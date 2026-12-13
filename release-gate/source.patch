@@ -1,167 +1,108 @@
 diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
-index 3ccc8cf..c7e28f6 100644
+index c7e28f6..2a0a7d9 100644
 --- a/NQT/LevelGuideBatchView.lua
 +++ b/NQT/LevelGuideBatchView.lua
-@@ -12658,12 +12658,16 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
-                 end
-                 local board=areaPicker.planBoard
-                 if board and board:IsShown() and not board.preview and not board.bagOnly
--                    and frame.activityCache and frame.activityCache.snapshot==w.result
--                    and read(AT.LevelingPreparedApproachChanged,frame.activityContextForBoard,frame.activityDecision)==true then
--                    -- Re-evaluate the open decision only. The longer Atlas
--                    -- plan, manual choices, offer census and route stay put.
--                    frame:RefreshLevelingActivity(true)
--                    frame:RefreshPlanBoard()
-+                    and frame.activityCache and frame.activityCache.snapshot==w.result then
-+                    local changed,carried=read(AT.LevelingPreparedApproachChanged,
-+                        frame.activityContextForBoard,frame.activityDecision,w.result)
-+                    if changed then
-+                        if carried and frame:RefreshCarriedForecastForVisit() then frame:Update();return end
-+                        -- Re-evaluate the open decision only. The longer Atlas
-+                        -- plan, manual choices, offer census and route stay put.
-+                        frame:RefreshLevelingActivity(true)
-+                        frame:RefreshPlanBoard()
-+                    end
-                 end
-                 desk:Moved()
-                 if areaPicker.expeditionFollow then areaPicker.expeditionFollow:Moved() end
-diff --git a/NQT/LevelingActivityPlanner.lua b/NQT/LevelingActivityPlanner.lua
-index 83b7b86..a56da6f 100644
---- a/NQT/LevelingActivityPlanner.lua
-+++ b/NQT/LevelingActivityPlanner.lua
-@@ -562,7 +562,8 @@ function AT.DecideLevelingActivity(context,candidates)
-                 local point=h.preparedPoint
-                 out.preparedApproaches=out.preparedApproaches or {}
-                 out.preparedApproaches[#out.preparedApproaches+1]={q=p.steps[1].questID,
--                    x=point.x,y=point.y,near=h.preparedHere==true}
-+                    actor=p.steps[1].actor,xp=p.evidence.reportedXP,x=point.x,y=point.y,near=h.preparedHere==true,
-+                    lastNear=h.preparedHere==true and get(GetTime) or nil}
-             end
+@@ -9847,7 +9847,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
+             and t.actor==visit.actor and t.mapID==visit.map and t.method=="native_ready_point"
+             and plan.evidence and plan.evidence.coversNextLevel==false then return plan end
+     end
+-    function frame:CanPauseOffChartLevelingPlan(area)
++    function frame:CanPauseOffChartLevelingPlan(area,outdoorFinish)
+         local s=w.result
+         local stamp=s and s.levelingOfferIdentity
+         local chart=s and s.currentMap
+@@ -9859,7 +9859,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
+             and stamp.rawMapID==chart and s.rawPlayerMap==chart
+             and read(C_Map and C_Map.GetBestMapForUnit,"player")==chart
+             and read(UnitOnTaxi,"player")==false and read(IsInRaid)==false and read(IsInInstance)==false
+-            and read(UnitIsDeadOrGhost,"player")==false and dungeonPreference(stamp.guid)~=false) then return end
++            and read(UnitIsDeadOrGhost,"player")==false
++            and (outdoorFinish==true or dungeonPreference(stamp.guid)~=false)) then return end
+         -- A work-zone label can hide a pickup here. Only interrupt an
+         -- actual trip, not a useful local start or a scout/unknown plan.
+         local reported
+@@ -9873,6 +9874,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
          end
+         return reported
      end
-@@ -1210,26 +1211,74 @@ local function preparedOrigin(c)
-         and c.faction==get(UnitFactionGroup,"player") and c.mapID==get(map.GetBestMapForUnit,"player")
-         and get(IsInInstance)==false and get(UnitOnTaxi,"player")==false and get(IsInRaid)==false) then return end
-     local pos=get(map.GetPlayerMapPosition,c.mapID,"player")
--    if not pos then return end
--    local ok,x,y=pcall(function() return pos:GetXY() end)
--    local sized,mw,mh=pcall(map.GetMapWorldSize,c.mapID)
--    if ok and coordinate(x) and coordinate(y) and sized and finite(mw,1000000) and finite(mh,1000000)
--        and mw>0 and mh>0 then return x,y,mw,mh end
-+    if pos then
-+        local ok,x,y=pcall(function() return pos:GetXY() end)
-+        local sized,mw,mh=pcall(map.GetMapWorldSize,c.mapID)
-+        if ok and coordinate(x) and coordinate(y) and sized and finite(mw,1000000) and finite(mh,1000000)
-+            and mw>0 and mh>0 then return x,y,mw,mh,true end
++    function frame:SameNearbyOutdoorFinish(a,b)
++        if a==b then return true end
++        return a and b and a.nearbyFinish and b.nearbyFinish
++            and a.id==b.id and a.actor==b.actor and a.recipientEntity==b.recipientEntity
++            and a.x==b.x and a.y==b.y and a.xp==b.xp and a.map==b.map and a.raw==b.raw
++            and a.owner==b.owner and a.guid==b.guid and a.faction==b.faction and a.level==b.level
++        -- Yards can change on either side of a settled result without
++        -- needing a redraw. A transition between work and nil does not.
 +    end
-+    -- The exact live character still owns this chart, but no distance
-+    -- was observed. Different scope is deliberately not this case.
-+    return nil,nil,nil,nil,true
- end
- local function preparedInRange(point,x,y,mw,mh)
-     return x~=nil and ((x-point.x)*mw)^2+((y-point.y)*mh)^2<=350^2
- end
--function AT.LevelingPreparedApproachChanged(c,decision)
-+local function preparedOfferStillVerified(c,p,s,Q)
-+    if not (Q and id(p.q) and id(p.xp) and get(UnitIsDeadOrGhost,"player")==false
-+        and get(Q.IsOnQuest,p.q)==false and get(Q.IsQuestFlaggedCompleted,p.q)==false
-+        and get(Q.IsQuestDisabledForSession,p.q)==false and get(Q.IsQuestTrivial,p.q)==false
-+        and get(Q.IsRepeatableQuest,p.q)==false and get(Q.IsQuestReplayable,p.q)~=true
-+        and get(Q.GetRequiredMoney,p.q)==0 and type(c.outdoorOptions)=="table"
-+        and type(s)=="table" and s.currentMap==c.mapID and s.rawPlayerMap==c.rawMapID) then return false end
-+    local progress,ceiling=get(UnitXP,"player"),get(UnitXPMax,"player")
-+    if not (n(progress) and id(ceiling) and progress<ceiling and p.xp>=ceiling-progress) then return false end
-+    local xp=get(_G.GetQuestLogRewardXP,p.q)
-+    if not id(xp) then xp=get(Q.GetQuestRewardXP,p.q) end
-+    if xp~=p.xp then return false end
-+    for i=1,min(4,#c.outdoorOptions) do
-+        local option=c.outdoorOptions[i]
-+        local a,item=option.area,option.step
-+        if item and item.id==p.q and item.actionable and item.action=="pick_up" and item.giver==p.actor
-+            and item.xpConfidence=="verified" and item.xp==p.xp
-+            and not (item.partyDeferred or item.completionWindow or item.delivery or item.crossChartWork)
-+            and a and a.map==c.mapID then
-+            local source=a.sources[item.id]
-+            if not (source and source.offerPlaceID==a.id and source.offerMap==c.mapID) then return false end
-+            local proof=get(AT.GetLevelingMaterialPrep,source.quest,a,s,{})
-+            return proof and id(proof.entity) and proof.actor==p.actor and proof.map==c.mapID
-+                and proof.x==p.x and proof.y==p.y
-+        end
-+    end
-+    return false
-+end
-+function AT.LevelingPreparedApproachChanged(c,decision,snapshot)
-     local watched=decision and decision.preparedApproaches
-     if not (c and watched) then return false end
--    local x,y,mw,mh=preparedOrigin(c)
-+    local x,y,mw,mh,sameScope=preparedOrigin(c)
-+    local now=get(GetTime)
-     local Q=C_QuestLog
-     for i=1,min(3,#watched) do
-         local p=watched[i]
--        local inside=preparedInRange(p,x,y,mw,mh)
--        if inside~=p.near and (not inside or Q and id(p.q)
--            and get(Q.IsOnQuest,p.q)==false and get(Q.IsQuestFlaggedCompleted,p.q)==false
--            and get(Q.IsQuestDisabledForSession,p.q)==false) then return true end
-+        if x==nil and p.near and sameScope and not p.missing and finite(now,2147483647)
-+            and finite(p.lastNear,2147483647) and now>=p.lastNear and now-p.lastNear<=4 then
-+            -- Keep one previous observed near decision through a blind
-+            -- read, never create one from it. Only this grace path checks
-+            -- the already known carried stacks. A changed stack uses
-+            -- the existing light forecast invalidation, not a census.
-+            if get(AT.CheckLevelingMaterialChange,snapshot)==true then return true,true end
-+            if not preparedOfferStillVerified(c,p,snapshot,Q) then return true end
-+            p.missing=true
-+        else
-+            local inside=preparedInRange(p,x,y,mw,mh)
-+            if inside~=p.near and (not inside or Q and id(p.q)
-+                and get(Q.IsOnQuest,p.q)==false and get(Q.IsQuestFlaggedCompleted,p.q)==false
-+                and get(Q.IsQuestDisabledForSession,p.q)==false) then return true end
-+            if x~=nil then
-+                p.missing=nil
-+                if inside and p.near then p.lastNear=now end
-+            end
-+        end
-     end
-     return false
- end
+     function frame:MatchNearbyDungeonHandIn(plan,allowed)
+         local t=plan and plan.token
+         -- Same proximity ceiling as a ready outdoor interruption. The
+@@ -12136,9 +12146,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
+         local autoNext=foregroundDungeon or emptyPane and emptyPane.compare and planner and knownLocation and not capped
+             and scoutRecovery~="full" and frame:PrimaryRecoveryAction(areas,chapterReview)
+         local automaticPayout=selected and not (chapterReview or visitWork or foregroundDungeon) and frame:AutomaticLevelingPayout()
+-        local nearbyFinish=planner and selected and selected.map~=w.result.currentMap and not selected.here
+-            and not (autoNext or visitWork or automaticPayout or chapterReview or frame.dungeonManualOwner)
++        local nearbyFinish=planner and selected and not (autoNext or visitWork or automaticPayout or chapterReview)
+             and desk and not (desk.autoOpenPickup or desk.focusStamp or desk.reading)
++            and frame:CanPauseOffChartLevelingPlan(selected,true)
+             and frame.activityDecision and frame.activityDecision.nearbyFinish
+         local afterRun=planner and selected and selected.map~=w.result.currentMap and not selected.here
+             and not (autoNext or visitWork or automaticPayout or nearbyFinish or chapterReview or frame.dungeonManualOwner)
+@@ -12626,14 +12636,24 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
+                 local c=read(AT.ReadLevelingActivityContext,w.result)
+                 local visit=frame:RecentDungeonExterior()
+                 local canCheckNearby=frame:CanPauseOffChartLevelingPlan(frame.activityBestArea)
+-                local nextPayout,_,ready=read(AT.ChooseLevelingPayout,w.result,c,cache.payoutSources,visit~=nil or canCheckNearby)
++                local nextPayout,nextFinish,ready=read(AT.ChooseLevelingPayout,w.result,c,cache.payoutSources,visit~=nil or canCheckNearby)
+                 local nextRun=frame:MatchAfterRunHandIn(ready,visit)
+                 local nextNearby=frame:MatchNearbyDungeonHandIn(ready,canCheckNearby)
+                 local old=frame.activityDecision
+                 local prior,priorRun,priorNearby=old and old.payout,old and old.afterRun,old and old.nearbyDungeonHandIn
++                -- This was already calculated by the scoped payout read,
++                -- but outdoor hand-ins did not wake on crossing 75 yards.
++                local shownFinish=emptyPane and emptyPane:IsShown() and emptyPane.work
++                    and emptyPane.work.nearbyFinish and emptyPane.work or nil
++                local oldFinish=old and old.nearbyFinish
++                local entered=nextFinish and not frame:SameNearbyOutdoorFinish(oldFinish,nextFinish)
++                local canFinish=(shownFinish or entered) and frame:CanPauseOffChartLevelingPlan(frame.activityBestArea,true)
++                local outdoorChanged=(shownFinish and not frame:SameNearbyOutdoorFinish(shownFinish,canFinish and nextFinish or nil)
++                    or entered and canFinish) and frame:GetLevelingColdScope()
+                 if (prior or nextPayout) and read(AT.SameLevelingPayout,prior,nextPayout)~=true
+                     or (priorRun or nextRun) and read(AT.SameLevelingPayout,priorRun,nextRun,true)~=true
+-                    or (priorNearby or nextNearby) and read(AT.SameLevelingPayout,priorNearby,nextNearby,true)~=true then
++                    or (priorNearby or nextNearby) and read(AT.SameLevelingPayout,priorNearby,nextNearby,true)~=true
++                    or outdoorChanged then
+                     frame:Update();return
+                 end
+             end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index 6a6795b..68efa9d 100644
+index 68efa9d..0352762 100644
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1891
-+## Version: 1.5.1892
+-## Version: 1.5.1892
++## Version: 1.5.1893
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 diff --git a/NQT/Route.lua b/NQT/Route.lua
-index bffe084..ab4591b 100644
+index ab4591b..991491f 100644
 --- a/NQT/Route.lua
 +++ b/NQT/Route.lua
-@@ -3797,6 +3797,7 @@ function AT.InitQuestRoute()
+@@ -3797,7 +3797,11 @@ function AT.InitQuestRoute()
              local pendingWaypoint,interior=questWaypoint,interiorWake
              local manual,endpoint,leftInterior=manualWake,selectedEndpointWake,indoorPinWake
              local chartManual=manual and rawequal(manualChartWake,manual) and not otherNormalEvent
-+            local chartEndpoint=normal and not otherNormalEvent and endpoint and endpoint.source==nil
+-            local chartEndpoint=normal and not otherNormalEvent and endpoint and endpoint.source==nil
++            -- A tagged sole-manual-watch objective has its own strict
++            -- current stock and watch proof, even when this same batch
++            -- contains an untagged notice for the unchanged player chart.
++            local chartEndpoint=normal and not otherNormalEvent and endpoint
++                and (endpoint.source==nil or endpoint.source=="watched")
              local indoorChart=leftInterior and rawequal(manualChartWake,leftInterior) and not otherNormalEvent
              local laterChart=delayedTaxiChart and rawequal(manualChartWake,delayedTaxiChart)
                  and not otherNormalEvent and delayedTaxiChart
-@@ -3885,7 +3886,13 @@ function AT.InitQuestRoute()
-                         manualTaxiWake=wakingManual
-                     end
-                 end
--                local confirmed=endpoint and not (normal or wake or advanced or moved or first or outside or wakingManual)
-+                -- Untagged map notices can share the current frame with
-+                -- the selected quest's new stock objective. Let that exact
-+                -- same-chart receipt prove itself before the ordinary poll.
-+                -- Other events, real chart changes and manual owners do not
-+                -- gain any endpoint authority from the map notification.
-+                local confirmed=endpoint and (not normal or chartEndpoint)
-+                    and not (wake or advanced or moved or first or outside or wakingManual)
-                     and selectedEndpointAdvance(endpoint)
-                 if confirmed then
-                     exteriorWake=confirmed

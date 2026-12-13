@@ -1,2 +1,2 @@
-- Selected quest routes follow the new objective if a map notification arrives at the same time without a real map change.
-- Compare Plans keeps a verified nearby recommendation during one brief missing location reading. Moving out of range, losing a required item, or losing eligibility still updates the result.
+- The Level Guide updates as you approach or leave the verified recipient of a ready outdoor quest. It can show the nearby hand-in before sending you elsewhere.
+- A sole manually watched quest now updates its route when the objective changes alongside a map notification without a real map change.
