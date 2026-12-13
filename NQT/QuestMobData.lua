@@ -11567,6 +11567,35 @@ AT.QuestMobData.creatures[9098]=AT.QuestMobData.creatures[9098] or {"Scarshield 
 -- Efficient Games WoW Forever 71139/71309/71346 (CC BY 4.0; see README).
 -- No coordinate, loot, time, source estimate or macro is authored here.
 AT.VerifiedNativeWorldKills={
+ -- Observed outdoor objective gains and typed quest records at c1bf99bc;
+ -- exact latest English b71346 objective identities at d74e9243 (both
+ -- Efficient Games CC BY 4.0). All excerpts are facts, not loot data.
+ -- Faction/hour/route are not inferred from quest text.
+ [25]={"Stonetalon Standstill",1440,"ffffffffffffffff",{{381548,"monster",3917,12,1440,"",{[3917]=71346},"befouled water elemental"}},"Horde",331},
+ [52]={"Protect the Frontier",1429,"ffffffffffffffff",{{379963,"monster",118,8,1429,"",{[118]=71346},"prowler"},{379964,"monster",822,5,1429,"",{[822]=71346},"young forest bear"}},"Alliance",12},
+ [203]={"The Second Rebellion",1434,"ffffffffffffffff",{{380035,"monster",937,15,1434,"",{[937]=71346},"kurzen jungle fighter"}},"Alliance",33},
+ [246]={"Assessing the Threat",1433,"ffffffffffffffff",{{380202,"monster",423,10,1433,"",{[423]=71346},"redridge mongrel"},{380203,"monster",424,6,1433,"",{[424]=71346},"redridge poacher"}},"Alliance",44},
+ [289]={"The Cursed Crew",1437,"ffffffffffffffff",{{379935,"monster",1157,13,1437,"",{[1157]=71346},"cursed sailor"},{379936,"monster",1158,5,1437,"",{[1158]=71346},"cursed marine"}},"Alliance",11},
+ [456]={"The Balance of Nature",1438,"ffffffffffffffff",{{380160,"monster",2031,7,1438,"",{[2031]=71346},"young nightsaber"},{380161,"monster",1984,4,1438,"",{[1984]=71346},"young thistle boar"}},"Alliance",188},
+ [487]={"The Road to Darnassus",1438,"ffffffffffffffff",{{380210,"monster",2152,6,1438,"",{[2152]=71346},"gnarlpine ambusher"}},"Alliance",141},
+ [505]={"Syndicate Assassins",1416,"ffffffffffffffff",{{381196,"monster",2240,12,1416,"",{[2240]=71346},"syndicate footpad"},{381197,"monster",2241,8,1416,"",{[2241]=71346},"syndicate thief"}},"Alliance",36},
+ [518]={"The Crown of Will",1416,"ffffffffffffffff",{{380277,"monster",2254,14,1416,"",{[2254]=71346},"crushridge mauler"}},"Horde",267},
+ [528]={"Battle of Hillsbrad",1424,"ffffffffffffffff",{{380543,"monster",2267,15,1424,"",{[2267]=71346},"hillsbrad peasant"}},"Horde",267},
+ [532]={"Battle of Hillsbrad",1424,"ffffffffffffffff",{{380562,"monster",2387,5,1424,"",{[2387]=71346},"hillsbrad councilman"}},"Horde",267},
+ [539]={"Battle of Hillsbrad",1424,"ffffffffffffffff",{{380311,"monster",2269,10,1424,"",{[2269]=71346},"hillsbrad miner"}},"Horde",267},
+ [569]={"The Defense of Grom'gol",1434,"ffffffffffffffff",{{380425,"monster",1142,10,1434,"",{[1142]=71346},"mosh'ogg brute"},{380426,"monster",1144,5,1434,"",{[1144]=71346},"mosh'ogg witch doctor"}},"Horde",33},
+ [678]={"Call to Arms",1417,"ffffffffffffffff",{{380586,"monster",2566,10,1417,"",{[2566]=71346},"boulderfist brute"},{380587,"monster",2567,4,1417,"",{[2567]=71346},"boulderfist magus"}},"Horde",45},
+ [745]={"Sharing the Land",1412,"ffffffffffffffff",{{380813,"monster",2949,10,1412,"",{[2949]=71346},"palemane tanner"},{380814,"monster",2950,8,1412,"",{[2950]=71346},"palemane skinner"},{380815,"monster",2951,5,1412,"",{[2951]=71346},"palemane poacher"}},"Horde",215},
+ [843]={"Gann's Reclamation",1413,"ffffffffffffffff",{{380798,"monster",3374,15,1413,"",{[3374]=71346},"bael'dun excavator"},{380799,"monster",3375,5,1413,"",{[3375]=71346},"bael'dun foreman"}},"Horde",17},
+ [871]={"Disrupt the Attacks",1413,"ffffffffffffffff",{{381074,"monster",3265,3,1413,"",{[3265]=71346},"razormane hunter"}},"Horde",17},
+ [1062]={"Goblin Invaders",1442,"ffffffffffffffff",{{381167,"monster",3989,15,1442,"",{[3989]=71346},"venture co. logger"}},"Horde",406},
+ [1175]={"A Bump in the Road",1441,"ffffffffffffffff",{{380710,"monster",4150,6,1441,"",{[4150]=71346},"saltstone gazer"}},"",400},
+ [1201]={"Theramore Spies",1445,"ffffffffffffffff",{{381124,"monster",4834,9,1445,"",{[4834]=71346},"theramore infiltrator"}},"Horde",15},
+ [2138]={"Cleansing of the Infected",1439,"ffffffffffffffff",{{381795,"monster",2164,20,1439,"",{[2164]=71346},"rabid thistle bear"}},"Alliance",148},
+ [6143]={"Other Fish to Fry",1443,"ffffffffffffffff",{{383535,"monster",4712,5,1443,"",{[4712]=71346},"slitherblade sorceress"}},"Horde",405},
+ [6548]={"Avenge My Village",1442,"ffffffffffffffff",{{383734,"monster",11910,8,1442,"",{[11910]=71346},"grimtotem ruffian"},{383735,"monster",11911,6,1442,"",{[11911]=71346},"grimtotem mercenary"}},"Horde",406},
+ [6629]={"Kill Grundig Darkcloud",1442,"ffffffffffffffff",{{382128,"monster",11912,6,1442,"",{[11912]=71346},"grimtotem brute"}},"Horde",406},
+ [99080]={"Drive Them Out",1412,"aa2aaaaa4e0ab3b2",{{479335,"monster",2968,4,1412,"",{[2968]=71346},"galak outrunner"}},"Horde",215},
  [7]={"Kobold Camp Cleanup",1429,"ffffffffffffffff",{{380079,"monster",6,10,1429,"",{[6]=71139},"kobold vermin"}}},
  [9]={"The Killing Fields",1436,"ffffffffffffffff",{{381068,"monster",114,20,1436,"",{[114]=71139},"harvest watcher"}}},
  [14]={"The People's Militia",1436,"ffffffffffffffff",{{379979,"monster",121,5,1436,"",{[121]=71139},"defias pathstalker"},{379980,"monster",449,5,1436,"",{[449]=71139},"defias knuckleduster"}}},

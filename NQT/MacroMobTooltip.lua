@@ -179,8 +179,10 @@ do
         for i=1,n do
             local q=read(Q.GetInfo,i)
             local id=type(q)=="table" and readable(q.questID) and q.questID
+            local signed=native and native[id] and native[id][5]~=nil
             if type(id)=="number" and (catalog and catalog[id] or native and native[id] or corpse and corpse[id]) and readable(q.isHeader)
                 and not q.isHeader and readable(q.isComplete) and q.isComplete~=true and q.isComplete~=1
+                and (not signed or readable(q.isHidden) and q.isHidden==false)
                 and (not Q.IsOnQuest or read(Q.IsOnQuest,id)==true)
                 and read(Q.IsFailed,id)~=true and read(Q.IsQuestDisabledForSession,id)~=true then
                 local ready=read(Q.ReadyForTurnIn,id)

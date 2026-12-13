@@ -6192,6 +6192,15 @@ function AT.GetVerifiedNativeWorldKillRows(qid,o,label,map,title)
     if not def or def[9]~=p[1] then return end
     local side=value(UnitFactionGroup,"player")
     if side~="Alliance" and side~="Horde" then return end
+    if p[5]~=nil then
+        -- Signed current outdoor additions carry their own faction and
+        -- exact data category; a readable current outdoor scene is necessary.
+        if p[5]~="" and p[5]~=side or def[3]~=p[6] or def[5]~=p[3]
+            or value(IsInInstance)~=false then return end
+        for _,k in ipairs({"typeID","typeId"}) do
+            if not public(o[k],"nil") and (not public(o[k],"number") or o[k]~=0) then return end
+        end
+    end
     if p[3]~="ffffffffffffffff" then
         if type(UnitRace)~="function" then return end
         local ok,_,_,race=pcall(UnitRace,"player")

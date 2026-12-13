@@ -1361,14 +1361,20 @@ end
 -- and have an on-use spell. Collection items and quest starters do not count
 -- from a matching name, a generic quest flag or an item-source backlink.
 local function liveQuestBagActions()
+    -- A native bag/item read can synchronously deliver an invalidating event.
+    -- Do not expose a half-built index to a nested refresh or revive it after invalidation.
+    if lifecycle.bagActionScan then return end
     if questBagActions then return questBagActions end
-    questBagActions={}
+    local snapshot={}
+    questBagActions=snapshot
     local bags=C_Container
-    if not (bags and bags.GetContainerItemQuestInfo and bags.GetContainerItemID and bags.GetContainerNumSlots) then return questBagActions end
+    if not (bags and bags.GetContainerItemQuestInfo and bags.GetContainerItemID and bags.GetContainerNumSlots) then return snapshot end
+    lifecycle.bagActionScan=true
     for bag=0,NUM_BAG_SLOTS or 4 do
         local slots=call(bags.GetContainerNumSlots,bag)
         if id(slots) and slots<=200 then
             for slot=1,slots do
+                if questBagActions~=snapshot then lifecycle.bagActionScan=nil;return end
                 local info=call(bags.GetContainerItemQuestInfo,bag,slot)
                 local quest=field(info,"questID")
                 if id(quest) and field(info,"isQuestItem")==true and field(info,"isActive")==true then
@@ -1376,8 +1382,8 @@ local function liveQuestBagActions()
                     if id(item) then
                         local _,spell=call(C_Item and C_Item.GetItemSpell or GetItemSpell,item)
                         if id(spell) then
-                            local list=questBagActions[quest] or {}
-                            questBagActions[quest]=list
+                            local list=snapshot[quest] or {}
+                            snapshot[quest]=list
                             if not list[item] then
                                 list[item]=call(bags.GetContainerItemLink,bag,slot) or ("item:"..item)
                             end
@@ -1389,6 +1395,7 @@ local function liveQuestBagActions()
             end
         end
     end
+    lifecycle.bagActionScan=nil
     return questBagActions
 end
 
@@ -1486,7 +1493,8 @@ local function questItemList(qid,index,assemblyState,landmarkSuppression)
         for _,item in ipairs(assemblyState and assemblyState.tiles or {}) do add("item:"..item,nil,1) end
         for _,item in ipairs(assemblyState and assemblyState.requests or {}) do requestRankQuestItemData(item) end
     end
-    local held=liveQuestBagActions()[qid]
+    local bagActions=liveQuestBagActions()
+    local held=bagActions and bagActions[qid]
     if held then
         local ids={}
         for item in pairs(held) do ids[#ids+1]=item end
@@ -5590,22 +5598,25 @@ local function applyAtlas(region,atlas,useNativeSize)
 end
 
 local function questHasBagItem(row)
-    if row.partyOnly or not Q then return false end
+    if row.partyOnly or not Q or lifecycle.bagScopeScan then return false end
     if not bagQuestItems then
-        bagQuestItems={held={},linked={}}
+        local snapshot={held={},linked={}}
+        bagQuestItems=snapshot
+        lifecycle.bagScopeScan=true
         local c=C_Container
         if c then
             local function scan(bag)
                 local n=call(c.GetContainerNumSlots,bag)
                 if not id(n) or n>200 then return end
                 for slot=1,n do
+                    if bagQuestItems~=snapshot then return end
                     local item=call(c.GetContainerItemID,bag,slot)
                     if id(item) then
-                        bagQuestItems.held[item]=true
+                        snapshot.held[item]=true
                         local info=call(c.GetContainerItemQuestInfo,bag,slot)
                         local q=field(info,"questID")
                         if id(q) and field(info,"isQuestItem")==true and field(info,"isActive")==true then
-                            bagQuestItems.linked[q]=true
+                            snapshot.linked[q]=true
                         end
                     end
                 end
@@ -5615,8 +5626,10 @@ local function questHasBagItem(row)
             local reagent=Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag
             if id(reagent) and reagent>last then scan(reagent) end
         end
+        lifecycle.bagScopeScan=nil
     end
     local q,bag=row.id,bagQuestItems
+    if not bag then return false end
     if bag.linked[q] then return true end
     if not next(bag.held) then return false end
     local index=call(Q.GetLogIndexForQuestID,q) or row.logIndex
