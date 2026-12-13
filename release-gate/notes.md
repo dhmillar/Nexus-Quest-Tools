@@ -1,5 +1,10 @@
-- **Character readability:** Added separate size controls for item-level numbers, enchant and gem text, stats text, and stats spacing. Applied enchants are green; confirmed missing enchants and gems are red. Gear annotations keep their full warning words.
-- **Stats panel:** A gear in the top right replaces the header and Edit button. Stat categories can be collapsed independently. The redesigned pane still only appears when **Enable Stats Edit** is on. **Enable Wide Stat Panel** uses two columns when the window has enough room to the right, and falls back to one when it does not.
-- **Level Guide → Compare Plans:** Browse other verified dungeon pickups without losing the recommended plan. Verified 19 previously missing choices across 11 distinct quests in eight dungeons; the Guide still does not assume entry, travel or XP.
-- **OpenMap:** Restored the surveyed Grom'gol-to-Orgrimmar zeppelin walking approach across 43 test starts. Guidance stops before the tower where the verified ground path ends; boarding and onward travel are not inferred.
-- **Rank Quest:** Added verified character-bank reminders for 109 Dungeon Set upgrade requirements across 70 quests. Banked gear is not counted as ready to turn in.
+## Character
+- Enable Drop Down Stats replaces wide mode. Additional sections sit below the Character window in matching artwork. In Stats Edit, drag section headers to rearrange or move them between the side and bottom. Each character keeps its own layout.
+- The stats gear is next to the Pet tab, leaving the full height available for stats. Removed the redundant WoW values footer.
+- The four Character scaling controls display their names and current values.
+- When Show Enchants is enabled, eligible ranged weapons with a confirmed empty permanent enhancement slot show Missing Scope. Wands, thrown weapons, and unresolved item details do not show a false warning.
+
+## Level Guide and map routes
+- The Leveling and Top 10 views no longer count 91 witnessed outdoor follow-ups across 22 charts as available pickup XP before their required turn-ins. A quest can qualify again when the prerequisite is paid and the game still confirms the offer.
+- OpenMap now displays two already-verified Orgrimmar–Undercity zeppelin walking approaches that were absent from its controller. The pin and original paths are unchanged. The line stops before boarding.
+- Rank Quest adds verified directions for 64 item objectives across 60 quests. Guidance disappears when the objective is satisfied, without changing tracking or pins.
