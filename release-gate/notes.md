@@ -1,2 +1,2 @@
-- The Level Guide updates as you approach or leave the verified recipient of a ready outdoor quest. It can show the nearby hand-in before sending you elsewhere.
-- A sole manually watched quest now updates its route when the objective changes alongside a map notification without a real map change.
+- After you level up in the same zone, the Level Guide and Top 10 now pick up newly eligible quests whose markers load late, even with an empty quest log.
+- Pinned walking routes stay visible across slow updates at verified neighboring-zone boundaries when the game still confirms the same route and pin.
