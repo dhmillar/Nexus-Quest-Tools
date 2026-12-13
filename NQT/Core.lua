@@ -16,6 +16,7 @@ local defaults = {
     companionEnabled = false,
     playerILVLEnabled = false,
     playerILVLFloating = false,
+    flightTimerEnabled = true,
     writCompletion = false,
     playerXPPercent = false,
     playerXPPercentSize = 12,
@@ -222,6 +223,7 @@ loader:SetScript("OnEvent", function(self, event, arg)
         safeInit("Smart Buff", AT.InitSmartBuff)
         safeInit("Companion", AT.RefreshCompanion)
         safeInit("Player ILVL", AT.RefreshPlayerILVL)
+        safeInit("Flight timer", AT.RefreshFlightTimer)
         safeInit("Settings", AT.InitOptions)
     end
 end)

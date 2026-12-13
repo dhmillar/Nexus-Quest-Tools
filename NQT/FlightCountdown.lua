@@ -45,7 +45,11 @@ local status
 local widgets = {}
 local current, pending, trip, dormant
 local lastHook, earlyHook, hookedMap
-local function enabled() return not NQT.db or NQT.db.enabled ~= false end
+local listening = false
+local function enabled()
+    local settings = NQT.db
+    return settings and settings.enabled ~= false and settings.flightTimerEnabled ~= false
+end
 local progress = 0
 local function textTime(n)
     n = math.max(0, math.ceil(n))
@@ -206,7 +210,7 @@ local function draw(t)
     if not status:IsShown() then status:Show() end
     local elapsed=math.max(0,t-trip.since)
     local value,seconds=0,elapsed
-    local unit=trip.partial and "SINCE RELOAD" or "ELAPSED"
+    local unit=trip.partial and not trip.resumed and "SINCE RELOAD" or "ELAPSED"
     local note
     if trip.early then
         note="Landing early"
@@ -505,8 +509,16 @@ local function getHooks()
     end
 end
 
+local function resumePartial(resumed)
+    if onTaxi() ~= true or trip or pending then return end
+    -- Reloading or enabling mid-flight cannot recover a proven departure.
+    local t = clock()
+    if t then trip = { since=t, cancelled=true, partial=true, resumed=resumed }; armTicks() end
+end
+
 frame:SetScript("OnEvent", function(_, event)
-    if event == "PLAYER_LOGIN" or event == "ADDON_LOADED" then
+    if not listening or not enabled() then return end
+    if event == "ADDON_LOADED" then
         getHooks()
     elseif event == "TAXIMAP_OPENED" then
         getHooks()
@@ -535,18 +547,27 @@ frame:SetScript("OnEvent", function(_, event)
             tick(frame, 0.15)
         end
     elseif event == "PLAYER_ENTERING_WORLD" then
-        if enabled() and onTaxi() == true and not trip and not pending then
-            -- Mid-flight reload: no proven departure, so don't learn or fabricate.
-            local t = clock()
-            if t then trip = { since=t, cancelled=true, partial=true }; armTicks() end
-        end
+        resumePartial()
     elseif event == "PLAYER_LEAVING_WORLD" or event == "PLAYER_DEAD" then
         current = nil
         endTrip()
     end
 end)
-for _, event in ipairs({"PLAYER_LOGIN","ADDON_LOADED","TAXIMAP_OPENED",
-    "TAXIMAP_CLOSED","TAXI_NODE_STATUS_CHANGED","PLAYER_CONTROL_LOST","PLAYER_CONTROL_GAINED",
-    "PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","PLAYER_DEAD"}) do
-    pcall(frame.RegisterEvent, frame, event)
+local events = {"ADDON_LOADED","TAXIMAP_OPENED","TAXIMAP_CLOSED",
+    "TAXI_NODE_STATUS_CHANGED","PLAYER_CONTROL_LOST","PLAYER_CONTROL_GAINED",
+    "PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","PLAYER_DEAD"}
+
+function NQT.RefreshFlightTimer(resumed)
+    local want = not not enabled()
+    if want == listening then return end
+    listening = want
+    if not listening then
+        current = nil
+        endTrip()
+        for _, event in ipairs(events) do pcall(frame.UnregisterEvent, frame, event) end
+        return
+    end
+    for _, event in ipairs(events) do pcall(frame.RegisterEvent, frame, event) end
+    getHooks()
+    resumePartial(resumed)
 end

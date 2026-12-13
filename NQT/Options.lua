@@ -89,6 +89,7 @@ AT.OnHunterAmmoPreviewChanged=refreshPanel
 local function updateState()
     -- Honor the global enable/pause immediately, even if a later unrelated
     -- settings refresh reports a client error.
+    if AT.RefreshFlightTimer then AT.RefreshFlightTimer(true) end
     if AT.RefreshEnemyThreatPercent then AT.RefreshEnemyThreatPercent() end
     if AT.RefreshSmartTargetButton then AT.RefreshSmartTargetButton() end
     if AT.RefreshSmartTargetBarKeys then AT.RefreshSmartTargetBarKeys() end
@@ -392,6 +393,11 @@ local function buildPanel()
             end
             local was=AT.db[key]
             AT.db[key] = self:GetChecked() and true or false
+            if key == "flightTimerEnabled" then
+                AT.RefreshFlightTimer(true)
+                refreshPanel()
+                return
+            end
             if key == "enemyThreatPercent" then
                 if AT.RefreshEnemyThreatPercent then AT.RefreshEnemyThreatPercent() end
                 refreshPanel()
@@ -703,6 +709,10 @@ local function buildPanel()
     setupButton(general,"Open Level Guide",196,314,-151,openLevelGuide,false,
         "Open Leveling, Top 10 Zones or Dungeons. Rank Quest and the Routing Engine can stay off. Shortcut: /nqt guide.")
     shellText(general,"Shortcut: /nqt guide",318,controlY(-181),13,{.78,.72,.61})
+    if AT.RefreshFlightTimer then
+        option(general,"flightTimerEnabled","Enable Flight Timer",-219,
+            "Show the NQT countdown on flight paths. Turn off to stop the timer and let other addons show theirs. On by default.",310,220)
+    end
     option(general,"playerXPPercent","Show XP Bar Percentage",-219,
         "Replace the player's default XP numbers with the current level's percentage. Turning this off restores the original text behavior. Off by default.")
     sizeSlider("playerXPPercentSize","XP percentage text size",-257,8,28,1,12," pt",
