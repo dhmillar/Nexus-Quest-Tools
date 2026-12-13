@@ -1571,6 +1571,39 @@ end
 function AT.ReadLevelGuideQuestSearchFlag(q)
     return completionFlag(q)
 end
+-- A paid outdoor prerequisite and a signed starter can identify the
+-- next contact to check. It does NOT verify an offer, quest reward or
+-- traversable route. Recheck exact live history on this character; the
+-- retained cold-history helper is suitable for withholding, not this cue.
+function AT.GetLevelGuidePaidContactCheck(q,d,place,g,side,held,owner,guid,faction,level)
+    local rule=AT.GetLevelGuideOutdoorPaidPrior(q,d,place)
+    if not (rule and not rule[12] and rule[7]==place.map and d[4]==0
+        and (rule[6]==0 or rule[6]==side) and g.map==rule[7] and g.npc==rule[8] and g.name==rule[9]
+        and AT.ExactLevelGuideOutdoorAlternativeMarker(q,rule,g,side)
+        and safe(Q and Q.IsQuestFlaggedCompleted,q)==false and safe(Q and Q.IsOnQuest,q)==false
+        and safe(Q and Q.IsQuestDisabledForSession,q)==false and safe(Q and Q.IsRepeatableQuest,q)==false
+        and safe(Q and Q.IsQuestReplayable,q)~=true and safe(Q and Q.IsQuestTrivial,q)~=true
+        and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false and safe(IsInRaid)==false
+        and owner==AT.char and guid==safe(UnitGUID,"player") and faction==safe(UnitFactionGroup,"player")
+        and level==AT.GetLiveLevelGuideLevel() and place.map==safe(M and M.GetBestMapForUnit,"player")) then return end
+    local first,count
+    local ledger=owner.levelGuideTurnIns
+    local function paid(id)
+        if not (AT.ForeverLevelGuideQuests[id] and safe(Q and Q.IsQuestReplayable,id)~=true
+            and safe(Q and Q.IsRepeatableQuest,id)==false and safe(Q and Q.IsQuestDisabledForSession,id)~=true) then return end
+        if completionFlag(id)==true or ledger and ledger[id]==true then
+            first,count=first or id,(count or 0)+1
+            return true
+        end
+    end
+    if AT.GetLevelGuideOutdoorPriorState(rule,paid,held,side)==true and first then
+        local title=AT.ForeverLevelGuideQuests[first][9]
+        if validName(title) then
+            return {prior=first,priorTitle=title,priorCount=count,actor=g.name,map=place.map,rawMap=place.map,
+                owner=owner,guid=guid,faction=faction,level=level,contactOnly=true,paidGate=true}
+        end
+    end
+end
 local function rememberTurnIn(q)
     if not AT.char then return end
     AT.char.levelGuideTurnIns=AT.char.levelGuideTurnIns or {}
@@ -4614,6 +4647,12 @@ function AT.BuildLevelGuide(playerLevel,size)
                                 p=anchor
                             end
                         end
+                    end
+                    if not score.levelingProjected and projectedOwner and recordedGiver and isDone==false
+                        and not xpTooLow and positive(score.potential) and currentArea==p and rawCurrent==p.map
+                        and plain(currentPOIs) and type(currentPOIs)=="table" and not (gossipOffer or carried) then
+                        score.levelingProjected=AT.GetLevelGuidePaidContactCheck(q,d,p,recordedGiver,side,held,
+                            pickupOwner,pickupGUID,faction,level)
                     end
                     score.held=h~=nil
                     score.journeyLiveIncomplete=liveIncomplete and true or nil

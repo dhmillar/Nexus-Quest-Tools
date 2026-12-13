@@ -124,7 +124,7 @@ end
 do
     local active,frame,hooked,indexedMap
     local byNPC,lootByNPC,lootReceiptByNPC,plates,units={},{},{},setmetatable({}, {__mode="k"}),{}
-    local contactsByNPC={}
+    local contactsByNPC,listedByNPC={},{}
     local indexedLootMode,lastGroupMode,lastReceiptPreference
     local watchedTooltip
     local queued,zoneGeneration,settling=false,0,false
@@ -161,7 +161,7 @@ do
         return AT.db and AT.db.rankQuestDropRates~=false
     end
     local function index()
-        byNPC,lootByNPC,lootReceiptByNPC,contactsByNPC,indexedLootMode={},{},{},{},nil
+        byNPC,lootByNPC,lootReceiptByNPC,contactsByNPC,listedByNPC,indexedLootMode={},{},{},{},{},nil
         local map=playerMap()
         if pendingChart then
             -- A chart notification can precede the player location data.
@@ -174,7 +174,8 @@ do
         local hostileMap=read(AT.IsExactOutdoorQuestMobMap,map)
         local contacts=AT.VerifiedWorldQuestContacts
         local contactMap=contacts and AT.IsWorldQuestContactMap(map) and read(IsInInstance)==false
-        if not hostileMap and not contactMap then return end
+        local listedMap=read(AT.IsRankQuestListedOutdoorChart,map)==true and read(IsInInstance)==false
+        if not hostileMap and not contactMap and not listedMap then return end
         local Q=C_QuestLog
         local n=read(Q.GetNumQuestLogEntries)
         if type(n)~="number" or n<1 or n>500 then return end
@@ -186,8 +187,9 @@ do
             local id=type(q)=="table" and readable(q.questID) and q.questID
             local signed=native and native[id] and native[id][5]~=nil
             local contact=contactMap and contacts[id]
+            local listed=listedMap and read(AT.GetRankQuestWorldListedSource,id)==true
             local hostile=hostileMap and (catalog and catalog[id] or native and native[id] or corpse and corpse[id])
-            if type(id)=="number" and (hostile or contact) and readable(q.isHeader)
+            if type(id)=="number" and (hostile or contact or listed) and readable(q.isHeader)
                 and not q.isHeader and readable(q.isComplete) and q.isComplete~=true and q.isComplete~=1
                 and (not signed or readable(q.isHidden) and q.isHidden==false)
                 then
@@ -196,11 +198,26 @@ do
                 local disabled=read(Q.IsQuestDisabledForSession,id)
                 local contactHeld=contact and held==true and failed==false and disabled==false
                 local hostileHeld=hostile and (not Q.IsOnQuest or held==true) and failed~=true and disabled~=true
-                local ready=(hostileHeld or contactHeld) and read(Q.ReadyForTurnIn,id)
-                local complete=(hostileHeld or contactHeld) and read(Q.IsComplete,id)
-                if (hostileHeld or contactHeld) and ready~=true and ready~=1 and complete~=true and complete~=1 then
+                local listedHeld=listed and held==true and failed==false and disabled==false
+                    and readable(q.isHidden) and q.isHidden==false
+                local ready=(hostileHeld or contactHeld or listedHeld) and read(Q.ReadyForTurnIn,id)
+                local complete=(hostileHeld or contactHeld or listedHeld) and read(Q.IsComplete,id)
+                if (hostileHeld or contactHeld or listedHeld) and ready~=true and ready~=1 and complete~=true and complete~=1 then
                     local list=read(Q.GetQuestObjectives,id)
                     if type(list)=="table" then
+                        if listedHeld and ready==false and read(Q.IsQuestFlaggedCompleted,id)==false then
+                            local names,ids,item,have,need=AT.GetRankQuestWorldListedActors(id,list[1],list,map)
+                            local title,label=plain(q.title),plain(item)
+                            if title and label then
+                                local line=("Listed quest source: %s · %s: %d/%d"):format(title,label,have,need)
+                                for _,name in ipairs(names) do
+                                    local actor=ids[name]
+                                    local entry=listedByNPC[actor]
+                                    if not entry then entry={name=name};listedByNPC[actor]=entry end
+                                    if entry.name==name then addLine(entry,"lines",line) end
+                                end
+                            end
+                        end
                         if contactHeld and readable(q.isHidden) and q.isHidden==false
                             and read(Q.IsQuestFlaggedCompleted,id)==false then
                             local rows=AT.GetVerifiedWorldQuestContacts(id,map,plain(q.title),list)
@@ -344,6 +361,15 @@ do
         local plate=C_NamePlate and read(C_NamePlate.GetNamePlateForUnit,unit)
         if plate and owner==plate then return owner end
     end
+    local function listedIdentity(t,id,unit,guid,info)
+        if not active or not id or indexedMap~=playerMap() or read(IsInInstance)~=false
+            or read(UnitIsPlayer,unit)~=false then return end
+        local entry=listedByNPC[id]
+        if not entry or entry.name~=plain(read(UnitName,unit)) then return end
+        info=info or nativeUnitInfo(t)
+        local owner=info and worldCursorOwner(t,info,unit,guid)
+        if owner then return entry.lines,info,owner end
+    end
     local function contactIdentity(t,unit)
         if not unit or not next(contactsByNPC) or read(UnitIsPlayer,unit)~=false
             or read(UnitCanAttack,"player",unit)~=false or read(UnitCanAssist,"player",unit)~=true
@@ -362,13 +388,15 @@ do
         return entry and entry.lines
     end
     local function tooltip(t)
-        if not active or not watchedTooltip and not next(byNPC) and not next(lootByNPC) and not next(contactsByNPC) then return end
+        if not active or not watchedTooltip and not next(byNPC) and not next(lootByNPC)
+            and not next(contactsByNPC) and not next(listedByNPC) then return end
         local _,unit=read(t.GetUnit,t)
         unit=plain(unit)
         local id,guid=npc(unit)
-        local regular,sources,contact,info,owner
+        local regular,sources,contact,info,owner,listed,listedOwner
         if id then
             regular,sources=tooltipRows(id)
+            listed,info,listedOwner=listedIdentity(t,id,unit,guid)
         else
             id,guid,info,owner=contactIdentity(t,unit)
             if id then contact=contactRows(id) end
@@ -387,16 +415,18 @@ do
         info=info or (regular or sources or sameUnit) and nativeUnitInfo(t)
         -- Observe only a real Unit tooltip to which we contributed, and
         -- remember its native identity through a finish -> needed transition.
-        if info and (regular or sources or contact or sameUnit and last.info==info) then
+        if info and (regular or sources or contact or listed or sameUnit and last.info==info) then
             if sameUnit and last.info==info and sameLines(last.regular,regular) and sameLines(last.sources,sources)
-                and sameLines(last.contact,contact) and last.contactOwner==owner then
+                and sameLines(last.contact,contact) and last.contactOwner==owner
+                and sameLines(last.listed,listed) and last.listedOwner==listedOwner then
                 last.pending=nil
-            else watchedTooltip={info=info,unit=unit,guid=guid,regular=regular,sources=sources,contact=contact,contactOwner=owner} end
+            else watchedTooltip={info=info,unit=unit,guid=guid,regular=regular,sources=sources,contact=contact,contactOwner=owner,listed=listed,listedOwner=listedOwner} end
         else watchedTooltip=nil end
-        if not regular and not sources and not contact then return end
+        if not regular and not sources and not contact and not listed then return end
         local count=whole(read(t.NumLines,t)) or 0
         if regular then appendRows(t,regular,count) end
         if sources then appendRows(t,sources,count) end
+        if listed then appendRows(t,listed,count) end
         if contact then
             for _,line in ipairs(contact) do
                 if count==0 or not alreadyHas(t,line,count) then t:AddLine(line,.39,.86,.81,true) end
@@ -405,18 +435,22 @@ do
     end
     local function refreshVisibleTooltip()
         local old,t=watchedTooltip,GameTooltip
-        if not old and (not active or not next(byNPC) and not next(lootByNPC) and not next(contactsByNPC)) then return end
+        if not old and (not active or not next(byNPC) and not next(lootByNPC) and not next(contactsByNPC)
+            and not next(listedByNPC)) then return end
         if not t or read(t.IsShown,t)~=true then watchedTooltip=nil;return end
         local info=nativeUnitInfo(t)
         if not info or old and (info~=old.info
                 or old.firstOwner and read(t.GetOwner,t)~=old.firstOwner
-                or old.contactOwner and read(t.GetOwner,t)~=old.contactOwner) then watchedTooltip=nil;return end
+                or old.contactOwner and read(t.GetOwner,t)~=old.contactOwner
+                or old.listedOwner and read(t.GetOwner,t)~=old.listedOwner) then watchedTooltip=nil;return end
         local _,unit=read(t.GetUnit,t)
         unit=plain(unit)
         local id,guid=npc(unit)
-        local regular,sources,contact,owner
+        local regular,sources,contact,owner,listed,listedOwner
         if id then
             regular,sources=tooltipRows(id)
+            local ignored
+            listed,ignored,listedOwner=listedIdentity(t,id,unit,guid,info)
         else
             local _
             id,guid,_,owner=contactIdentity(t,unit)
@@ -429,12 +463,13 @@ do
             -- The tooltip may have opened before this exact creature became
             -- needed. Only adopt a currently shown native Unit tooltip when
             -- the freshly indexed objective actually adds an eligible line.
-            if not regular and not sources and not contact then return end
-            owner=owner or worldCursorOwner(t,info,unit,guid)
+            if not regular and not sources and not contact and not listed then return end
+            owner=owner or listedOwner or worldCursorOwner(t,info,unit,guid)
             if not owner then return end
             old={info=info,unit=unit,guid=guid,firstOwner=owner,contactOwner=contact and owner}
             watchedTooltip=old
-        elseif old.pending or sameLines(old.regular,regular) and sameLines(old.sources,sources) and sameLines(old.contact,contact) then
+        elseif old.pending or sameLines(old.regular,regular) and sameLines(old.sources,sources) and sameLines(old.contact,contact)
+            and sameLines(old.listed,listed) and old.listedOwner==listedOwner then
             return
         end
         -- Let Blizzard do its ordinary next-update rebuild. It keeps native
@@ -466,7 +501,7 @@ do
         settling=true
         -- Invalidate the old chart immediately, even when the client still
         -- returns it during the zone event. Re-read at bounded arrival points.
-        byNPC,lootByNPC,lootReceiptByNPC,contactsByNPC,indexedLootMode={},{},{},{},nil
+        byNPC,lootByNPC,lootReceiptByNPC,contactsByNPC,listedByNPC,indexedLootMode={},{},{},{},{},nil
         refreshPlates();refreshVisibleTooltip()
         if C_Timer and type(C_Timer.After)=="function" then
             for _,delay in ipairs({.15,.65}) do
@@ -552,7 +587,7 @@ do
             if active then
                 active=false;zoneGeneration=zoneGeneration+1;settling=false;pendingChart=nil;lastChart,lastChartTime=nil,nil
                 frame:UnregisterAllEvents()
-                byNPC,lootByNPC,lootReceiptByNPC,contactsByNPC,units,indexedMap,indexedLootMode,lastGroupMode,lastReceiptPreference={},{},{},{},{},nil,nil,nil,nil
+                byNPC,lootByNPC,lootReceiptByNPC,contactsByNPC,listedByNPC,units,indexedMap,indexedLootMode,lastGroupMode,lastReceiptPreference={},{},{},{},{},{},nil,nil,nil,nil
                 for _,m in pairs(plates) do read(m.Hide,m) end
                 refreshVisibleTooltip()
                 watchedTooltip=nil

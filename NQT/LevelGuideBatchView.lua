@@ -1440,7 +1440,7 @@ function AT.BuildLevelingProspects(snapshot)
                                 -- a live action. No reported XP until an actual offer.
                                 local estimate=not projected.contactOnly and id(forecastEstimate) and forecastEstimate or nil
                                 row.projected={prior=projected.prior,priorTitle=projected.priorTitle,
-                                    actor=projected.actor,priorCount=projected.priorCount,estimatedXP=estimate}
+                                    actor=projected.actor,priorCount=projected.priorCount,estimatedXP=estimate,paidGate=projected.paidGate}
                                 a.projectedCount=a.projectedCount+1
                                 a.projectedEstimatedXP=a.projectedEstimatedXP+(estimate or 0)
                                 a.projectedUnknown=a.projectedUnknown+(estimate and 0 or 1)
@@ -1652,11 +1652,12 @@ function AT.GetLevelingTop10CatalogQuest(area,row)
     end
 end
 function AT.GetLevelingCatalogComparison(area,level)
-    local c={starts=0,followups=0,near=0,estimated=0,unknown=0}
+    local c={starts=0,followups=0,near=0,estimated=0,unknown=0,paidChecks=0}
     for _,row in ipairs(area.rows) do
         local q=AT.GetLevelingTop10CatalogQuest(area,row)
         if q then
             c.starts=c.starts+1
+            if row.projected and row.projected.paidGate then c.paidChecks=c.paidChecks+1 end
             if row.chain then c.followups=c.followups+1 end
             if id(q.level) and q.level>=level-4 and q.level<=level+4 then c.near=c.near+1 end
             local xp=q.levelingEstimatedXP
@@ -11171,6 +11172,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local x,y=catalogByArea[a.id],catalogByArea[b.id]
                 -- Compare level-fit and depth before XP. A missing reward
                 -- is never a zero, and partial estimates are not full totals.
+                if (x.paidChecks>0)~=(y.paidChecks>0) then return x.paidChecks>0 end
                 if x.near~=y.near then return x.near>y.near end
                 if x.starts~=y.starts then return x.starts>y.starts end
                 if x.unknown==y.unknown and x.estimated~=y.estimated then return x.estimated>y.estimated end
@@ -11232,7 +11234,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         areaHint:SetText(contextHint or areaNotice or firstStep and (capacity==0 and "Free a quest slot first.  |  " or "")..firstStep
             or comparisonRanks and #output>0 and (questlogSlots(C_QuestLog,w.result)==0
                     and "Quest log full. Plan ahead; catalog starts and XP are not confirmed."
-                or next(catalogRanks) and "# = live offers  /  ~ = catalog ranked by level-fit and remaining starts. Confirm at the quest giver."
+                or next(catalogRanks) and "# = live plans  /  ~ = catalog checks. Paid chapter contacts first, then level fit."
                 or not next(comparisonRanks) and groupComparisons
                     and "Confirmed group offers are shown without a rank for this party choice."
                 or "Plan totals use your party choice. Preview other offers. Active and completed quests are excluded.")

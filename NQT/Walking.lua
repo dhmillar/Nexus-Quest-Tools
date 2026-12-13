@@ -3205,12 +3205,42 @@ function AT.CanHoldStationaryNativePin(path,origin,goal,rawChart,openOwner)
         and (saved.floorWorld==0 or saved.floorWorld==1)) then return false end
     local points=path.waypoints
     local last=type(points)=="table" and points[#points]
-    if not (goodPlace(last) and last.map==goal.map and math.abs(last.x-goal.x)<=.000001
-        and math.abs(last.y-goal.y)<=.000001) then return false end
+    if not (clean(last) and goodPlace(last) and last.map==goal.map) then return false end
+    -- The ordinary graph often ends at the signed cell center rather
+    -- than the original pin's exact XY. This is not an approximate
+    -- arrival: both exact points must still name the same dry cell.
+    local costs=path.cumulativeYards
+    local coincident=math.abs(last.x-goal.x)<=.000001 and math.abs(last.y-goal.y)<=.000001
+    local proof=not coincident and token.cellTail or nil
+    if not coincident and not proof then return false end
+    local function traceCurrent()
+        if not proof then return true end
+        if not clean(costs) or type(costs)~="table" or #points~=#proof.trace or #costs~=#points or not rawequal(path.waypoints,points)
+            or not rawequal(path.cumulativeYards,costs) or not rawequal(proof.points,points)
+            or not rawequal(proof.costs,costs) or path.yards~=proof.yards or path.roadAware~=false
+            or path.verifiedDryFeeder or path.coldForwardWaypoint or path.continentProjectionCarrier
+            or path.openMapCrossZoneProjection or path.questSurveyPhase or path.caveStaging then return false end
+        for i=1,#points do
+            local p,r=points[i],proof.trace[i]
+            if not (clean(p) and rawequal(p,r[1]) and goodPlace(p) and p.map==r[2] and p.x==r[3]
+                and p.y==r[4] and finite(costs[i]) and costs[i]==r[5]) then return false end
+        end
+        return true
+    end
+    local function atlasCurrent()
+        return not proof or rawequal(AT.NQTDB,proof.atlas)
+            and rawequal(proof.atlas.RouteWorlds,proof.worlds)
+            and rawequal(proof.worlds[saved.floorWorld],proof.terrain)
+            and rawequal(proof.terrain.tiles,proof.tiles)
+            and rawequal(proof.ground,AT.IsRecoveredWaypointOriginGround)
+            and rawequal(proof.endpoint,AT.IsBundledColdOutdoorPin)
+            and rawequal(proof.cell,AT.IsBundledRawStockWaypointCell)
+            and rawequal(proof.city,maps.IsCityMap) and rawequal(proof.epoch,nativePinPlacementRevision)
+    end
     local side=saved.faction==1 and "Alliance" or saved.faction==2 and "Horde"
     if not side then return false end
     local function providerCurrent()
-        return lastPublished==saved and rawequal(token.maps,C_Map)
+        return lastPublished==saved and atlasCurrent() and rawequal(token.maps,C_Map)
             and (open and saved.stationaryOpen==token and token.epoch==nativePinPlacementRevision
                 and rawequal(token.open,openMapWalkOwner) and rawequal(token.module,openMapOwner)
                 and rawequal(token.reader,openMapReader) and rawequal(token.api,OpenMapAPI)
@@ -3259,6 +3289,21 @@ function AT.CanHoldStationaryNativePin(path,origin,goal,rawChart,openOwner)
             and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)
     end
     local openCheck
+    local function noOpenCompetitor()
+        local api,add=OpenMapAPI,OpenMap
+        if api==nil and add==nil then return true end
+        if not (clean(api) and type(api)=="table" and api.major==1 and finite(api.version) and api.version>=5
+            and clean(add) and type(add)=="table" and clean(add.GetModule) and type(add.GetModule)=="function") then return false end
+        local resolve=add.GetModule
+        local mod=safe(resolve,add,"worldmap",true)
+        if not (clean(mod) and type(mod)=="table" and clean(mod.WaypointPoint)
+            and type(mod.WaypointPoint)=="function") then return false end
+        local read=mod.WaypointPoint
+        local ok,id,x,y,owned=pcall(read)
+        return ok and clean(id) and id==nil and clean(x) and x==nil and clean(y) and y==nil
+            and clean(owned) and (owned==nil or owned==false) and rawequal(OpenMapAPI,api)
+            and rawequal(OpenMap,add) and rawequal(add.GetModule,resolve) and rawequal(mod.WaypointPoint,read)
+    end
     local function pinCurrent()
         if open then
             openCheck=openCheck or safe(token.pinProof,goal)
@@ -3268,7 +3313,8 @@ function AT.CanHoldStationaryNativePin(path,origin,goal,rawChart,openOwner)
         local service=safe(AT.IsActiveTownServiceWaypoint,goal)
         if not clean(exists) or exists~=true or not clean(service) or service==true then return false end
         local raw=rawNativeWaypoint()
-        return goodPlace(raw) and raw.map==rawChart and raw.x==goal.x and raw.y==goal.y
+        if proof and not noOpenCompetitor() then return false end
+        return clean(raw) and goodPlace(raw) and raw.map==rawChart and raw.x==goal.x and raw.y==goal.y
     end
     if not (context() and bestAbsent() and onGround() and pinCurrent()) then return false end
     local world=saved.floorWorld
@@ -3290,6 +3336,20 @@ function AT.CanHoldStationaryNativePin(path,origin,goal,rawChart,openOwner)
             or not finite(rawget(root,"parentMapID")) or rawget(root,"parentMapID")~=947
             or safe(token.city,origin.map)~=false or safe(token.city,goal.map)~=false
             or safe(token.endpoint,goal,world)~=true then return false end
+    end
+    if proof then
+        local function projected(p)
+            local W,v=safe(token.forward,p.map,safe(token.vector,p.x,p.y))
+            if not clean(v) or not v or not finite(W) or W~=world
+                or not isExactWorldOrigin(maps,W,v,p.map,p.x,p.y) then return end
+            local X,Y=safe(function() return v:GetXY()end)
+            if finite(X) and finite(Y) then return X,Y end
+        end
+        local X,Y=projected(goal)
+        if not (finite(X) and finite(Y) and projected(last)
+            and atlasCurrent() and traceCurrent() and safe(proof.city,origin.map)==false
+            and safe(proof.city,goal.map)==false and safe(proof.endpoint,goal,world)==true
+            and safe(proof.cell,last,world,X,Y)==true and atlasCurrent()) then return false end
     end
     local z,w,x,y=currentFloorSample()
     if not (finite(z) and w==world and (x-saved.floorX)^2+(y-saved.floorY)^2<=.03^2
@@ -3315,7 +3375,7 @@ function AT.CanHoldStationaryNativePin(path,origin,goal,rawChart,openOwner)
     local zz,ww,xx,yy=currentFloorSample()
     return finite(zz) and ww==world and math.abs(zz-z)<=.01
         and (xx-x)^2+(yy-y)^2<=.01^2 and onGround() and bestAbsent()
-        and context() and pinCurrent() and providerCurrent()
+        and context() and pinCurrent() and providerCurrent() and traceCurrent()
 end
 
 -- A held paint can outlive map coordinates briefly, but not positive
@@ -5174,6 +5234,42 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
                         best=maps.GetBestMapForUnit,pose=maps.GetPlayerMapPosition,info=maps.GetMapInfo,
                         forward=maps.GetWorldPosFromMapPos,inverse=maps.GetMapPosFromWorldPos,
                         body=UnitPosition,vector=CreateVector2D,has=maps.HasUserWaypoint,get=maps.GetUserWaypoint}
+                    -- Keep immutable geometry for this one prospective
+                    -- stationary best-map gap. No additional solve or cast.
+                    local points,costs=state.path.waypoints,state.path.cumulativeYards
+                    local n=type(points)=="table" and #points or 0
+                    local last=n>=2 and points[n]
+                    if state.from.map==state.best.map and safe(AT.IsActiveTownServiceWaypoint,state.best)==false
+                        and n>=2 and n<=128 and clean(last) and goodPlace(last) and last.map==state.best.map
+                        and (math.abs(last.x-state.best.x)>.000001 or math.abs(last.y-state.best.y)>.000001)
+                        and clean(costs) and type(costs)=="table" and #costs==n
+                        and finite(state.path.yards) and costs[n]==state.path.yards
+                        and not (state.path.verifiedDryFeeder or state.path.coldForwardWaypoint
+                            or state.path.continentProjectionCarrier or state.path.openMapCrossZoneProjection
+                            or state.path.measuredFloorOrigin or state.path.surveyedNarrowOrigin
+                            or state.path.questSurveyPhase or state.path.signedAlternative or state.path.caveStaging
+                            or state.path.nearbyApproach or state.path.observedApproach or state.path.verifiedTurnInApproach
+                            or state.path.durotarFloorArc or state.path.teldrassilFloorArc
+                            or state.path.gromgolApproach or state.path.freewindApproach) then
+                        local a=AT.NQTDB
+                        local worlds=a and a.RouteWorlds
+                        local w=state.originWorld
+                        local terrain=worlds and (w==0 or w==1) and worlds[w]
+                        if terrain and terrain.tiles then
+                            local trace={}
+                            for i=1,n do
+                                local p,d=points[i],costs[i]
+                                if not (clean(p) and goodPlace(p) and (p.map==state.from.map or p.map==state.best.map)
+                                    and finite(d) and d>=0 and (i==1 or d>=costs[i-1])) then break end
+                                trace[i]={p,p.map,p.x,p.y,d}
+                            end
+                            if #trace==n then
+                                token.cellTail={atlas=a,worlds=worlds,terrain=terrain,tiles=terrain.tiles,city=maps.IsCityMap,
+                                    endpoint=AT.IsBundledColdOutdoorPin,cell=AT.IsBundledRawStockWaypointCell,ground=AT.IsRecoveredWaypointOriginGround,
+                                    points=points,costs=costs,yards=state.path.yards,trace=trace,epoch=nativePinPlacementRevision}
+                            end
+                        end
+                    end
                     if stock then
                         lastPublished.stationaryStock=token
                         local service=safe(AT.GetConfirmedTownServiceNativeWaypoint)

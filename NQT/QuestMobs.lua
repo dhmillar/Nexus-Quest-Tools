@@ -4787,6 +4787,36 @@ function AT.GetRankQuestOutdoorLootActors(qid,item,o,list)
     return rankItemActorNames(p)
 end
 
+-- Make the same already-qualified Rank sources visible in a real world
+-- cursor tooltip on the authored outdoor chart. Creature loot metadata
+-- is not a witnessed kill, drop chance, dungeon floor, or spawn point.
+local listedOutdoorCharts={
+    [1411]=true,[1418]=true,[1419]=true,[1421]=true,[1433]=true,[1437]=true,[1447]=true,[2482]=true,
+}
+local listedOutdoorQuests={
+    [20]={1433,0},[91]={1433,0},[277]={1437,0},[429]={1421,0},
+    [464]={1437,0},[733]={1418,0},[827]={1411,0},[81917]={1419,0},
+    [86925]={1447,0},[89001]={1447,0},[91488]={1447,0},[92014]={2482,0},
+    [92147]={2482,3},[93833]={2482,0},[98072]={1437,1},
+}
+function AT.IsRankQuestListedOutdoorChart(map)
+    return pos(map) and listedOutdoorCharts[map]==true
+end
+function AT.GetRankQuestWorldListedSource(qid)
+    return pos(qid) and listedOutdoorQuests[qid]~=nil
+end
+function AT.GetRankQuestWorldListedActors(qid,o,list,map)
+    local ref=pos(qid) and listedOutdoorQuests[qid]
+    local p=ref and rankOutdoorItemActors[qid]
+    if not p or not pos(map) or map~=ref[1] or value(IsInInstance)~=false
+        or not public(o,"table") then return end
+    local slot=o.storageIndex
+    if not (public(slot,"nil") or public(slot,"number") and slot==ref[2]) then return end
+    local names,ids=AT.GetRankQuestOutdoorLootActors(qid,p[6],o,list)
+    local item=names and AT.ForeverQuestItemNames and AT.ForeverQuestItemNames[p[6]]
+    if public(item,"string") then return names,ids,item,o.numFulfilled,p[5] end
+end
+
 function AT.GetRankQuestDungeonLootActors(qid,item,o,list)
     local p=pos(qid) and rankDungeonItemActors[qid]
     if not p or not pos(item) or item~=p[6] or not exactNativeLootItem(qid,item,o,list,p,p[10]) then return end
