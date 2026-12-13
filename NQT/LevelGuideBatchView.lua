@@ -1879,7 +1879,8 @@ end
 function AT.SameLevelingRewardStop(a,b)
     if not a or not b then return not a and not b end
     if not sameContact(a.contact,b.contact) or #a.members~=#b.members
-        or (a.oneSlot==true)~=(b.oneSlot==true) then return false end
+        or (a.oneSlot==true)~=(b.oneSlot==true) or a.camp~=b.camp
+        or (a.secondContact or b.secondContact) and not sameContact(a.secondContact,b.secondContact) then return false end
     for i,r in ipairs(a.members) do
         local other=b.members[i]
         if r.id~=other.id or r.xp~=other.xp or r.name~=other.name then return false end
@@ -1895,18 +1896,20 @@ function AT.BuildLevelingRewardStop(stop,contact,area,pickup)
     local steps={pickup}
     if stop.oneSlot then
         local first,second=members[1],members[2]
+        local nextContact=stop.secondContact or contact
         local firstGoal=first and safeTitle(read(AT.GetLevelingFieldGoal,first.id))
         local secondGoal=second and safeTitle(read(AT.GetLevelingFieldGoal,second.id))
         if not (firstGoal and secondGoal and #members==2 and pickup.questID==first.id) then return end
         steps[2]={kind="objectives",title=first.name,detail=firstGoal,questID=first.id,routeEvidence="unknown",actionable=false}
         steps[3]={kind="turnin",title="Hand in "..first.name,detail="Return to "..contact.actor.." to free the quest-log slot.",
             actor=contact.actor,questID=first.id,mapID=contact.map,routeEvidence="unknown",actionable=false}
-        steps[4]={kind="pickup",title=second.name,detail="Recheck with "..contact.actor.." after the first hand-in and a free slot.",
-            actor=contact.actor,questID=second.id,mapID=contact.map,routeEvidence="unknown",actionable=false}
+        steps[4]={kind="pickup",title=second.name,detail="Recheck with "..nextContact.actor.." after the first hand-in and a free slot.",
+            actor=nextContact.actor,questID=second.id,mapID=nextContact.map,routeEvidence="unknown",actionable=false}
         steps[5]={kind="objectives",title=second.name,detail=secondGoal,questID=second.id,routeEvidence="unknown",actionable=false}
-        steps[6]={kind="turnin",title="Hand in "..second.name,detail="Return to "..contact.actor.." after the second quest is complete.",
-            actor=contact.actor,questID=second.id,mapID=contact.map,routeEvidence="unknown",actionable=false}
-        return steps,{pickup,steps[3],steps[4]},{contact=contact,members=members,oneSlot=true}
+        steps[6]={kind="turnin",title="Hand in "..second.name,detail="Return to "..nextContact.actor.." after the second quest is complete.",
+            actor=nextContact.actor,questID=second.id,mapID=nextContact.map,routeEvidence="unknown",actionable=false}
+        return steps,{pickup,steps[3],steps[4]},
+            {contact=contact,members=members,oneSlot=true,secondContact=stop.secondContact,camp=stop.camp}
     end
     for _,r in ipairs(members) do
         local goal=safeTitle(read(AT.GetLevelingFieldGoal,r.id))
@@ -2608,12 +2611,12 @@ end
 
 -- This exact sequence is a choice for one known standard quest slot,
 -- not a lower bound inferred from pending rows or the all-types cap.
-local function exactOneStandardSlot(Q,snapshot,capacity)
-    if capacity~=1 or snapshot.pendingLogSlots~=0 then return end
+local function exactKnownStandardSlots(Q,snapshot,capacity)
+    if not id(capacity) or snapshot.pendingLogSlots~=0 then return end
     local cap=read(Q and Q.GetMaxNumQuestsCanAccept)
     local entries,n=read(Q and Q.GetNumQuestLogEntries)
     if not (id(cap) and cap<=64 and logCount(entries) and entries<=128
-        and logCount(n) and n==cap-1 and entries>=n and snapshot.listedQuestCount==n) then return end
+        and logCount(n) and n==cap-capacity and entries>=n and snapshot.listedQuestCount==n) then return end
     -- XP events can repaint the open Board without a quest-log event.
     -- Reuse this bounded row evidence for that same census only. Use
     -- always reads a fresh census before committing the optional sequence.
@@ -2636,27 +2639,124 @@ local function exactOneStandardSlot(Q,snapshot,capacity)
     witnessed.ordinary=count==n
     return witnessed.ordinary
 end
+-- Named from captured native quest text and independently signed
+-- starter/recipient IDs. Two close markers alone are not a camp.
+local oneSlotContacts={
+    [1436]={[234]="Sentinel Hill",[821]="Sentinel Hill"},
+    [1411]={[3139]="Razor Hill",[3142]="Razor Hill"},
+    [1441]={[4452]="Shimmering Flats",[4453]="Shimmering Flats",[4454]="Shimmering Flats",[4630]="Shimmering Flats"},
+    [1433]={[341]="Lakeshire",[382]="Lakeshire",[415]="Lakeshire"},
+    [1413]={[3338]="The Crossroads",[3390]="The Crossroads",[3449]="The Crossroads",[3464]="The Crossroads",
+        [3446]="Ratchet",[3391]="Ratchet"},
+    [1425]={[14739]="Revantusk Village",[14741]="Revantusk Village"},
+    [2548]={[259961]="Powderfuse Port",[260231]="Powderfuse Port"},
+}
+function AT.ReadLevelingTwoContactGap(s)
+    return rewardGap(s)
+end
+function AT.IsLevelingTwoContactOffer(item,s)
+    local Q=C_QuestLog
+    local q=item and item.id
+    return id(q) and item.action=="pick_up" and item.actionable and item.xpConfidence=="verified" and id(item.xp)
+        and not (item.partyDeferred or item.groupAdvice or item.completionWindow or item.delivery or item.crossChartWork
+            or item.reputationGoal or item.fee or s.hiddenQuestIDs and s.hiddenQuestIDs[q]
+            or s.retiredPending and s.retiredPending[q] or AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[q])
+        and s.completed and s.completed[q]==false and read(Q and Q.IsOnQuest,q)==false
+        and read(Q.IsQuestFlaggedCompleted,q)==false and read(Q.IsQuestDisabledForSession,q)==false
+        and read(Q.IsQuestTrivial,q)==false and read(Q.IsRepeatableQuest,q)==false
+        and read(Q.GetRequiredMoney,q)==0 and read(_G.GetQuestLogRewardXP,q)==item.xp
+end
+local function exactTwoContactPin(q,contact)
+    if not contact then return end
+    local faction=contact.faction=="Alliance" and 1 or contact.faction=="Horde" and 2
+    if not faction then return end
+    local fresh
+    for _,r in ipairs(AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q] or {}) do
+        if r[4]==0 or r[4]==faction then
+            if fresh or r[1]~=contact.map or r[5]~=contact.npc or r[6]~=contact.actor
+                or r[7]==1 or type(r[2])~="number" or type(r[3])~="number"
+                or math.abs(r[2]-contact.x)>.000051 or math.abs(r[3]-contact.y)>.000051 then return end
+            fresh=true
+        end
+    end
+    return fresh
+end
+local function distinctOneSlotStop(area,first,s,capacity)
+    local map=area.map
+    local entries=first.camp and first.camp.group
+    local contacts=oneSlotContacts[map]
+    local stamp=s.levelingOfferIdentity
+    local gap=rewardGap(s)
+    local version,build=read(GetBuildInfo)
+    build=tonumber(build)
+    if not (contacts and entries and #entries>=2 and #entries<=8 and id(gap)
+        and first.previewContact and contacts[first.previewContact.npc]
+        and s.currentMap==map and s.rawPlayerMap==map and read(C_Map and C_Map.GetBestMapForUnit,"player")==map
+        and type(stamp)=="table" and stamp.rawMapID==map and stamp.owner==AT.char and stamp.guid==characterKey()
+        and stamp.faction==read(UnitFactionGroup,"player") and stamp.level==s.level and s.level==read(UnitLevel,"player")
+        and version=="1.60.1" and (build==71139 or build==71309 or build==71346)
+        and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false and read(IsInRaid)==false
+        and read(UnitIsDeadOrGhost,"player")==false and AT.IsLevelingTwoContactOffer(first.item,s)
+        and first.item.xp<gap) then return end
+    local firstContact=chapterContact(area,first.item,map)
+    local start=sameContact(first.previewContact,firstContact) and exactTwoContactPin(first.item.id,firstContact)
+        and localStopPayment(first,firstContact,s)
+    local goal=start and safeTitle(read(AT.GetLevelingFieldGoal,start.id))
+    if not goal then return end
+    local site=contacts[firstContact.npc]
+    local wide,high=read(C_Map and C_Map.GetMapWorldSize,map)
+    if not (type(wide)=="number" and wide>0 and wide<1000000 and type(high)=="number" and high>0 and high<1000000) then return end
+    local match
+    for _,other in ipairs(entries) do
+        if other~=first and AT.IsLevelingTwoContactOffer(other.item,s) then
+            local offered=chapterContact(area,other.item,map)
+            if offered and contacts[offered.npc]==site and sameContact(other.previewContact,offered)
+                and exactTwoContactPin(other.item.id,offered)
+                and ((offered.x-firstContact.x)*wide)^2+((offered.y-firstContact.y)*high)^2<=150^2 then
+                local leg=localStopPayment(other,offered,s)
+                if leg and safeTitle(read(AT.GetLevelingFieldGoal,leg.id)) then
+                    if leg.xp>=gap then return end -- a verified single reward suffices
+                    if not match and offered.npc~=firstContact.npc and (offered.x~=firstContact.x or offered.y~=firstContact.y)
+                        and pickupCompatible(first.item,other.item)
+                        and start.xp+leg.xp>=gap then
+                        match={leg=leg,site=offered}
+                    end
+                end
+            end
+        end
+    end
+    if not (match and exactKnownStandardSlots(C_QuestLog,s,capacity)) then return end
+    local other,contact=match.leg,match.site
+    return {members={start,other},xp=start.xp+other.xp,needed=gap,contact=firstContact.actor,
+        covers=true,oneSlot=true,secondContact=contact,camp=site},firstContact,
+        {questID=other.id,requires=start.id,title=other.name,contact=contact,areaID=area.id,exactXP=other.xp,conditional=true}
+end
+
 function AT.GetLevelingOneSlotStop(area,first,order,snapshot,capacity)
     if not (area.here and area.map==snapshot.currentMap and area.map==snapshot.rawPlayerMap
         and first and capacity==1) then return end
     -- Discover up to three independent offers at the same signed NPC.
     -- This doesn't instruct the player to pick them up simultaneously.
     local peers,_,contact=contactCompanions(order,first,4,true)
-    if not (peers and contact and sameContact(contact,chapterContact(area,first.item,contact.map))
-        and exactOneStandardSlot(C_QuestLog,snapshot,capacity)) then return end
-    local total=AT.GetLevelingLocalStopYield(area,first,peers,contact,snapshot)
-    if not (total and total.covers and not total.solo) then return end
-    local start=total.members[1]
-    for i=2,#total.members do
-        local other=total.members[i]
-        local nextEntry=order.byID[other.id]
-        local exact=nextEntry and chapterContact(area,nextEntry.item,contact.map)
-        if start.xp+other.xp>=total.needed and sameContact(contact,exact) then
-            return {members={start,other},xp=start.xp+other.xp,needed=total.needed,contact=contact.actor,covers=true,oneSlot=true},
-                contact,{questID=other.id,requires=start.id,title=other.name,contact=exact,areaID=area.id,
-                    exactXP=other.xp,conditional=true}
+    if peers and contact and sameContact(contact,chapterContact(area,first.item,contact.map))
+        and exactKnownStandardSlots(C_QuestLog,snapshot,capacity) then
+        local total=AT.GetLevelingLocalStopYield(area,first,peers,contact,snapshot)
+        if total and total.solo then return end
+        if total and total.covers then
+            local start=total.members[1]
+            for i=2,#total.members do
+                local other=total.members[i]
+                local nextEntry=order.byID[other.id]
+                local exact=nextEntry and chapterContact(area,nextEntry.item,contact.map)
+                if start.xp+other.xp>=total.needed and sameContact(contact,exact) then
+                    return {members={start,other},xp=start.xp+other.xp,needed=total.needed,contact=contact.actor,covers=true,oneSlot=true},
+                        contact,{questID=other.id,requires=start.id,title=other.name,contact=exact,areaID=area.id,
+                            exactXP=other.xp,conditional=true}
+                end
+            end
         end
     end
+    return distinctOneSlotStop(area,first,snapshot,capacity)
 end
 -- A chapter is two audited hard edges at most. These records describe
 -- conditions and a named future contact, never a live offer or an XP sum.
@@ -2880,6 +2980,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             edges=chapter,index=0,quest=first.item.id,contact=contact,accepted=false,waiting=false,
             pickup=chapterLegStamp(area,first.item),title=safeTitle(first.item.name),
             oneSlot=rewardStop and true or nil,oneSlotLevel=rewardStop and w.result.level,
+            twoContacts=rewardStop and rewardStop.secondContact~=nil or nil,
             stepXP=rewardStop and rewardStop.members[1].xp}
         watchChapterControls(true)
     end
@@ -2957,11 +3058,22 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local contacts=openPickupContacts({rows={item},sources=area.sources,id=area.id,map=area.map,kind=area.kind},snapshot)
         return contacts and contacts[item.id]==contact.actor
     end
+    local function activeChapterLog(q)
+        local Q=C_QuestLog
+        if read(Q and Q.IsOnQuest,q)~=true or read(Q.IsFailed,q)~=false then return end
+        local i=read(Q.GetLogIndexForQuestID,q)
+        local row=id(i) and i<=128 and read(Q.GetInfo,i)
+        return type(row)=="table" and ordinary(row.questID) and row.questID==q
+            and ordinary(row.isHeader) and row.isHeader==false and ordinary(row.isHidden) and row.isHidden==false
+            and ordinary(row.isTask) and row.isTask==false
+    end
     function desk:ObserveChapter(qid,accepted,liveMap,event)
         local r=self.chapterRun
         if not r or not w:IsShown() or not frame:IsShown() then return end
         if r.owner~=AT.char or r.guid~=characterKey() or r.faction~=read(UnitFactionGroup,"player") then self:StopChapter(r);return end
         if accepted and (read(UnitOnTaxi,"player")~=false or read(IsInInstance)~=false) then return end
+        if accepted and r.twoContacts and (read(C_Map and C_Map.GetBestMapForUnit,"player")~=r.map
+            or read(IsInRaid)~=false or read(UnitIsDeadOrGhost,"player")~=false) then return end
         local pending=r.openPickup
         if pending and r.waiting and accepted and pending.step.questID==qid and pending.snapshot==w.result
             and r.edges[r.index+1]==pending.step and pending.step.requires==r.quest
@@ -2975,7 +3087,16 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             r.pickup,r.title,r.stepXP=pending.pickup,safeTitle(pending.step.title),pending.step.exactXP
         elseif r.quest~=qid or r.waiting then return
         elseif accepted and read(liveMap)==r.map then
-            r.accepted=true
+            if r.twoContacts and not activeChapterLog(qid) then
+                r.acceptancePending=true
+                return
+            end
+            r.accepted,r.acceptancePending,r.withdrawn=true,nil,nil
+        elseif event=="QUEST_REMOVED" and r.twoContacts then
+            -- The removal packet can precede a real hand-in event. Keep
+            -- the witnessed acceptance, but never advance on removal.
+            r.acceptancePending=nil
+            r.withdrawn=true
         elseif event=="QUEST_TURNED_IN" and r.accepted then
             r.waiting=true
             retireChapterLeg(r)
@@ -2998,7 +3119,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local p=r.pickup
         local slot=questlogSlots(C_QuestLog,snap)
         if not (p and p.id==r.quest and p.areaID==r.source and id(slot)
-            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false) then return end
+            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
+            and (not r.twoContacts or exactKnownStandardSlots(C_QuestLog,snap,slot))) then return end
         local prev=r.index>0 and r.edges[r.index]
         local paid=prev and prev.requires
         if paid and not (snap.completed and snap.completed[paid]==true
@@ -3009,6 +3131,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
                     if row.id==r.quest and row.actionable and row.action=="pick_up" and not row.partyDeferred
                         and (not r.oneSlot or not row.groupAdvice and not row.completionWindow
                             and row.xpConfidence=="verified" and row.xp==r.stepXP)
+                        and (not r.twoContacts or AT.IsLevelingTwoContactOffer(row,snap))
                         and sameContact(chapterContact(a,row,r.map),r.contact) then
                         return a,row
                     end
@@ -3037,6 +3160,16 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         -- paid. Use the exact completed receipt, not a removed/log-ready
         -- row, before the later pickup can even be considered.
         local Q=C_QuestLog
+        if r.twoContacts then
+            if read(UnitOnTaxi,"player")~=false or read(C_Map and C_Map.GetBestMapForUnit,"player")~=r.map
+                or w.result.rawPlayerMap~=r.map or read(IsInRaid)~=false
+                or read(UnitIsDeadOrGhost,"player")~=false then return end
+            if r.acceptancePending and activeChapterLog(r.quest) then
+                r.accepted,r.acceptancePending,r.withdrawn=true,nil,nil
+            end
+            -- Imported completion is not payment for this chosen course.
+            paid=AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[r.quest]==true
+        end
         if r.accepted and not r.waiting and paid and read(Q and Q.IsOnQuest,r.quest)==false
             and read(Q and Q.IsRepeatableQuest,r.quest)~=true then
             r.waiting=true
@@ -3050,22 +3183,29 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             end
             local cap=questlogSlots(C_QuestLog,w.result)
             if not (cap and cap>0) then return end
+            if r.twoContacts then
+                r.gapSeen=AT.ReadLevelingTwoContactGap(w.result)
+                if read(Q and Q.IsOnQuest,r.quest)~=false or not r.gapSeen or r.gapSeen>nextStep.exactXP
+                    or not exactKnownStandardSlots(Q,w.result,cap) then return end
+            end
             for _,a in ipairs(areas) do
                 if a.id==r.source then
                     for _,row in ipairs(a.rows) do
                         if row.id==nextStep.questID and row.actionable and row.action=="pick_up" and not row.partyDeferred
                             and (not r.oneSlot or not row.groupAdvice and not row.completionWindow
-                                and row.xpConfidence=="verified" and row.xp==nextStep.exactXP) then
+                                and row.xpConfidence=="verified" and row.xp==nextStep.exactXP)
+                            and (not r.twoContacts or AT.IsLevelingTwoContactOffer(row,w.result)) then
                             local now=chapterContact(a,row,map)
                             local expected=nextStep.contact
-                            if sameChapterSite(now,expected) then
+                            if sameChapterSite(now,expected) and (not r.twoContacts or exactTwoContactPin(row.id,now)) then
                                 r.index,r.quest,r.contact,r.accepted,r.waiting=r.index+1,row.id,now,false,false
+                                r.withdrawn,r.acceptancePending=nil,nil
                                 r.pickup,r.title,r.stepXP=chapterLegStamp(a,row),safeTitle(row.name),nextStep.exactXP
                                 self.focus,self.reading=row.id,nil
                                 self.chosen={id=a.id,owner=r.owner,character=r.guid,scope="chapter",
                                     level=w.result.level,questID=row.id}
                                 return a
-                            elseif not now and nextStep.requires==r.quest and openChapterStep(a,row,expected,w.result) then
+                            elseif not r.twoContacts and not now and nextStep.requires==r.quest and openChapterStep(a,row,expected,w.result) then
                                 r.openPickup={step=nextStep,snapshot=w.result,pickup=chapterLegStamp(a,row)}
                                 self.focus,self.focusStamp,self.reading=row.id,nil,nil
                                 return a
@@ -3100,6 +3240,11 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             return {scope=r,questID=r.quest,title=r.title,actor=actor,stage=stage,note=note,current=true,travel=travel,
                 allowResume=travel=="away",groundMap=travel=="away" and snap.currentMap or nil,
                 groundRaw=travel=="away" and snap.rawPlayerMap or nil}
+        end
+        if r.twoContacts and r.withdrawn and not r.waiting and snap.currentMap==r.map and read(IsInInstance)==false
+            and not (AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[r.quest]) then
+            return {scope=r,questID=r.quest,title=r.title,actor=r.contact.actor,stage="Selected quest left your log",
+                note="A hand-in is not confirmed. The second pickup is not selected. You can resume Auto to compare other options.",current=true}
         end
         if not ((r.waiting or not r.accepted) and snap.currentMap==r.map and read(IsInInstance)==false
             and taxi~=true and not (w.HasJourneyLocationChanged and w:HasJourneyLocationChanged())) then return end
@@ -3152,12 +3297,17 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         elseif slots==0 then
             stage,note=current and "Make room for this chapter step" or "Make room for the next quest",
                 "Your quest log is full. The guide hasn't confirmed an offer it can advance to."
-        elseif not slots then
+        elseif not slots or r.twoContacts and not exactKnownStandardSlots(Q,snap,slots) then
             stage,note="Check quest-log space","The guide can't read how much room is left or confirm a usable pickup."
         end
         if r.oneSlot and stage=="Waiting for the next offer" then
             stage,note="Recheck the second pickup",
                 "The first quest was handed in. Wait for the same offer and reported reward before starting the second."
+            local edge=r.edges[r.index+1]
+            if r.twoContacts and edge and (not r.gapSeen or r.gapSeen>edge.exactXP) then
+                stage,note="Recheck the XP still needed",
+                    "Before starting the second quest, its reported reward must cover the current XP gap. You can resume Auto to compare other options."
+            end
         end
         return {scope=r,questID=qid,title=title,actor=actor,stage=stage,note=note,current=current}
     end
@@ -8372,6 +8522,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end
     function frame:UpdateAreaProgress()
         if not areaPicker:IsShown() then return end
+        local chapter=areaPicker.fieldGuide and areaPicker.fieldGuide.chapterRun
+        if self.areaMode=="leveling" and chapter and chapter.twoContacts and chapter.waiting
+            and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[chapter.quest]==true
+            and chapter.gapSeen~=AT.ReadLevelingTwoContactGap(w.result) then
+            chapter.gapSeen=AT.ReadLevelingTwoContactGap(w.result)
+            return self:Update()
+        end
         if self.areaMode=="leveling" and self.activityDecision then
             self:RefreshLevelingActivity(true)
             if self.RefreshPlanBoard then self:RefreshPlanBoard() end

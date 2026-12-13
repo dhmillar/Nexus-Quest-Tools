@@ -572,7 +572,10 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 if steady then note="Stays selected until you switch or run out of eligible starts." end
                 if h and h.yards then note=("Checked walk: about %s yd toward first pickup. No ETA."):format(numbers(math.floor(h.yards+.5)))
                 elseif short and h.unchecked then note="Travel time not verified. Returns to Auto after the quest closes or you level." end
-                if oneSlot then note="One slot: finish the first quest, then recheck the second. No time estimate." end
+                if oneSlot then
+                    note=stop.camp and ("Two contacts in %s. Hand in the first before rechecking the second."):format(stop.camp)
+                        or "One slot: finish the first quest, then recheck the second. No time estimate."
+                end
                 if chapterVisible then note="Later chapters are not available now. Verify each new offer after the previous hand-in." end
                 if mode=="unknownLocation" then note="Your location is still loading. Preview only." end
                 local actionY=cardHeight-35
