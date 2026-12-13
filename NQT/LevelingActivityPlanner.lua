@@ -1418,7 +1418,30 @@ end
 -- concurrent Ready flags can consume the same cloth, money or quest item.
 -- The full, unchanged stock objective shape and carried quantity must
 -- agree; we deliberately do not add same-item quests or any fee here.
-local function circuitRequirements(v,dungeon)
+local itemCounterKeys={"itemID","itemId","objectID","objectId"}
+local creatureCounterKeys={"npcID","creatureID","monsterID","objectID","objectId"}
+local function readyCounterIdentity(q,row,kind,entity,got,count)
+    local keys=kind=="item" and itemCounterKeys or creatureCounterKeys
+    local typed=false
+    for index,key in ipairs(keys) do
+        local n=row[key]
+        if not ordinary(n) or n~=nil and n~=entity then return false end
+        if n~=nil and index<=(kind=="item" and 2 or 3) then typed=true end
+    end
+    local caption=payoutField(row,"text")
+    if kind=="monster" and get(AT.IsScriptedQuestObjective,q,row,caption)==true then return false end
+    local name
+    if kind=="item" then
+        name=get(C_Item and C_Item.GetItemNameByID,entity) or payoutField(AT.ForeverQuestItemNames,entity)
+    else
+        name=payoutField(payoutField(payoutField(AT.QuestMobData,"creatures"),entity),1)
+    end
+    local expected=text(name) and (kind=="item" and "%s: %d/%d" or "%s slain: %d/%d"):format(name,got,count)
+    if expected and caption==expected then return true end
+    -- Known stock-looking text may not contradict the exact unit.
+    return typed and not (expected and text(caption) and caption:match(":%s*%d+%s*/%s*%d+%s*$"))
+end
+local function circuitRequirements(v,dungeon,checkIdentity)
     if v.outdoor~=(not dungeon) then return end
     local Q=C_QuestLog
     local q=v.questID
@@ -1433,6 +1456,7 @@ local function circuitRequirements(v,dungeon)
     local live=get(Q and Q.GetQuestObjectives,q)
     if not (type(live)=="table" and #live==#expected) then return end
     local items={}
+    local exact=checkIdentity and true or nil
     for i,o in ipairs(expected) do
         local r=live[i]
         local kind=o[1]==1 and "monster" or o[1]==2 and "item"
@@ -1441,13 +1465,14 @@ local function circuitRequirements(v,dungeon)
         if not (kind and id(o[2]) and id(count) and n(got) and got>=count
             and payoutField(r,"type")==kind and payoutField(r,"finished")==true
             and payoutField(r,"numRequired")==count) then return end
+        if exact and (got%1~=0 or not readyCounterIdentity(q,r,kind,o[2],got,count)) then exact=false end
         if kind=="item" then items[o[2]]=(items[o[2]] or 0)+count end
     end
     for item,needed in pairs(items) do
         local amount=get(C_Item and C_Item.GetItemCount,item,false,false,false,false)
         if not (n(amount) and amount>=needed) then return end
     end
-    return items
+    return items,exact
 end
 -- Freeing a log slot is useful even when this one payment cannot level
 -- the character. Reuse the available signed recipient and complete
@@ -1476,6 +1501,7 @@ local function samePayoutContact(a,b)
 end
 local function circuitCompatible(a,b)
     if a.proof.questID==b.proof.questID or a.proof.title==b.proof.title then return end
+    if (a.dungeonSource or b.dungeonSource) and not (a.exactCounters and b.exactCounters) then return end
     for item in pairs(a.items) do if b.items[item] then return end end
     -- Frozen authored dependencies may also expose two simultaneously
     -- advertised versions of one payout while the client updates.
@@ -1496,9 +1522,48 @@ local function circuitCompatible(a,b)
         end
         return #left>0
     end
+    local function signedDungeonDependency(e,other)
+        local place=e.dungeonSource
+        if not place then return end
+        local id=e.proof.questID
+        local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[id]
+        local rule=get(AT.GetLevelGuideDungeonPrerequisite,id,def,place)
+        for _,q in ipairs(payoutField(rule,9) or {}) do
+            if dependent(q,other.proof.questID) then return true end
+        end
+    end
     return not dependent(a.proof.questID,b.proof.questID) and not dependent(b.proof.questID,a.proof.questID)
+        and not signedDungeonDependency(a,b) and not signedDungeonDependency(b,a)
 end
-local function readyCircuit(eligible,gap)
+-- A dungeon-origin reward can join a local hand-in only after the
+-- native quest log has already settled its completed objectives. No
+-- instance entry, new offer, future payout or chart outside this stop.
+local function exactDungeonCircuitMember(s,c,source,e)
+    local Q=C_QuestLog
+    local v=e.proof
+    local q=v.questID
+    local row=source and source.quest
+    local place=source and source.place
+    local members=get(AT.ForeverDungeonsForQuest,q)
+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q]
+    if not (row and row.eligible==true and place and place.kind=="dungeon" and type(members)=="table"
+        and #members==1 and members[1]==place.name and row.exactXP==e.xp
+        and def and id(def[2]) and row.level==def[2] and get(Q.GetQuestDifficultyLevel,q)==def[2]
+        and s.listedQuestIDs and s.listedQuestIDs[q] and s.completed and s.completed[q]==false
+        and not (s.retiredPending and s.retiredPending[q] or s.hiddenQuestIDs and s.hiddenQuestIDs[q]
+            or row.journeyLiveIncomplete or row.journeySplitDungeonProgress
+            or get(AT.IsLevelGuideMixedDungeonQuest,q)
+            or get(AT.IsLevelingUpperBlackrockPrep,q,place.id))
+        and v.mapID==c.mapID and source.entity==v.entity and source.actor==v.actor
+        and get(Q.IsFailed,q)==false and get(Q.ReadyForTurnIn,q)==true) then return end
+    local index=get(Q.GetLogIndexForQuestID,q)
+    local native=id(index) and index<=512 and get(Q.GetInfo,index)
+    local done=payoutField(native,"isComplete")
+    return payoutField(native,"questID")==q and payoutField(native,"title")==v.title
+        and payoutField(native,"isHeader")==false and payoutField(native,"isHidden")==false
+        and payoutField(native,"isTask")==false and payoutField(native,"level")==def[2] and (done==true or done==1)
+end
+local function readyCircuit(s,c,sources,eligible,gap)
     local locale=get(GetLocale)
     if locale~="enUS" and locale~="enGB" then return end
     local groups={}
@@ -1509,13 +1574,26 @@ local function readyCircuit(eligible,gap)
         end
         if match then match[#match+1]=e else groups[#groups+1]={e} end
     end
+    local function closed(f) return not f or get(payoutField(f,"IsVisible"),f)==false end
+    local outside=c.dungeons==true and get(IsIndoors)==false and get(IsInRaid)==false
+        and get(UnitIsDeadOrGhost,"player")==false and closed(_G.QuestFrame) and closed(_G.GossipFrame)
     local selected
     for _,g in ipairs(groups) do
         if #g>=2 then
             local proven={}
+            local includesDungeon
+            if outside then
+                for _,e in ipairs(g) do if not e.proof.outdoor then includesDungeon=true;break end end
+            end
             for _,e in ipairs(g) do
-                e.items=circuitRequirements(e.proof)
-                if e.items then proven[#proven+1]=e end
+                local v=e.proof
+                local dungeon=not v.outdoor
+                local src=sources.byQuest[v.questID]
+                if not dungeon or outside and exactDungeonCircuitMember(s,c,src,e) then
+                    e.items,e.exactCounters=circuitRequirements(v,dungeon,includesDungeon)
+                    e.dungeonSource=dungeon and src.place or nil
+                    if e.items then proven[#proven+1]=e end
+                end
             end
             local best,bestXP
             local function offer(total,a,b,c)
@@ -1957,7 +2035,7 @@ function AT.ChooseLevelingPayout(s,c,sources,compareReady)
         end
     elseif #eligible>=2 and not nearby[9] then
         table.sort(eligible,byDistance)
-        bundle=readyCircuit(eligible,gap)
+        bundle=readyCircuit(s,c,sources,eligible,gap)
         best=bundle and bundle.members[1]
     end
     if not best then
