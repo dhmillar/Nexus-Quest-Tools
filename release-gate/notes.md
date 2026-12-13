@@ -1,5 +1,5 @@
-## Nexus Quest Tools 1.5.1832 · WoW Forever
+## Nexus Quest Tools 1.5.1833 · WoW Forever
 
-- **OpenMap:** Restored the drawn line for verified same-map walking routes when the pin was placed on the standard map but viewed in OpenMap. Covers 103 distinct walking pairs across 18 maps in regression tests. Cross-map or unverified-floor cases are not guessed.
-- **Level Guide:** Leveling and Top 10 can put a verified local quest first when it alone covers the XP left to level up and no individual quest in the leading remote zone does. Compare Plans still shows when the other zone has more total XP.
-- **Rank Quest:** Added 14 verified directions across 11 quests, including solo dungeon requirements, the correct targets for same-name items, and exact hand-in recipients.
+- **Level Guide:** Leveling and Top 10 account for verified free quest-log slots. When you can only take one or two quests, the guide can put a stronger local batch first without hiding the other zone’s full XP total. The broader ranking returns when space opens.
+- **Rank Quest:** Fixed 10 delivery quests that pointed back to earlier item sources. Delivering the Relic now points to Vestia Moonspear, and The Gordunni Orb points to Uthel’nay.
+- **OpenMap:** Fixed the blank lower-floor route for the verified Show of Force hand-in in Redridge. The walking path stays the same.
