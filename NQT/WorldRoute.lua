@@ -1517,6 +1517,123 @@ local function renderControllerQuestVoyage(map,status,quest,kind)
     return true
 end
 
+-- Only the current NQT-owned stock pin for Nearby Services can display
+-- its existing ordinary dry walk. A local service marker, another
+-- provider's pin, an unverified origin or a different floor cannot.
+local function captureControllerTownWalk(pad,path,goal,rawChart,openOwner)
+    local maps,module=pad.maps,pad.module
+    local ownerRead,rawRead=AT.GetConfirmedTownServiceNativeWaypoint,AT.GetNativeUserWaypoint
+    local published=AT.IsPublishedNativeTownWalk
+    local p=call(ownerRead)
+    local map,x,y=goal.map,goal.x,goal.y
+    if not (rawChart==map and openOwner==nil and sameTravelPoint(p,goal)
+        and clean(path) and type(path)=="table" and path.roadAware==false
+        and not (path.caveStaging or path.measuredFloorOrigin or path.surveyedNarrowOrigin
+            or path.signedAlternative or path.verifiedDryFeeder or path.coldForwardWaypoint
+            or path.questSurveyPhase or path.nearbyApproach or path.observedApproach or path.verifiedTurnInApproach
+            or path.durotarFloorArc or path.teldrassilFloorArc or path.gromgolApproach or path.freewindApproach)) then return end
+    local points,dist,yards=path.waypoints,path.cumulativeYards,path.yards
+    if not (clean(points) and type(points)=="table" and clean(dist) and type(dist)=="table"
+        and #points>=2 and #points<=128 and #points==#dist and finite(yards) and yards>0 and dist[#points]==yards) then return end
+    local _,build=call(GetBuildInfo)
+    if not (build=="71139" or build=="71309" or build=="71346") then return end
+    local get,has,best,pose,meta,city=maps.GetUserWaypoint,maps.HasUserWaypoint,maps.GetBestMapForUnit,
+        maps.GetPlayerMapPosition,maps.GetMapInfo,maps.IsCityMap
+    local fwd,inv,body,make=maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos,UnitPosition,CreateVector2D
+    local open,show=module.WaypointPoint,pad.api.Showing
+    local atlas=AT.NQTDB
+    local worlds=atlas and atlas.RouteWorlds
+    local endpoint,ground,cell=AT.IsBundledColdOutdoorPin,AT.IsRecoveredWaypointOriginGround,AT.IsBundledRawStockWaypointCell
+    if not (clean(open) and type(open)=="function" and worlds) then return end
+    local world,wx,wy
+    local function sampleWorld(u,v)
+        local w,p=call(fwd,map,call(make,u,v))
+        local X,Y=travelXY(p)
+        if (w==0 or w==1) and finite(X) and finite(Y) then return w,X,Y,p end
+    end
+    local function inverse(w,pos,u,v)
+        local id,point=call(inv,w,pos,map)
+        local U,V=travelXY(point)
+        return finite(id) and id==map and fraction(U,V) and math.abs(U-u)<=1e-7 and math.abs(V-v)<=1e-7
+    end
+    local dest
+    world,wx,wy,dest=sampleWorld(x,y)
+    local terrain=world and worlds[world]
+    local tiles=terrain and terrain.tiles
+    if not (tiles and inverse(world,dest,x,y) and call(endpoint,goal,world)==true
+        and call(cell,points[#points],world,wx,wy)==true) then return end
+    local trace={}
+    local previous=-1
+    for i=1,#points do
+        local v,d=points[i],dist[i]
+        if not clean(v) or type(v)~="table" or not finite(v.map) or v.map~=map or not fraction(v.x,v.y)
+            or not finite(d) or d<0 or d<previous then return end
+        trace[i]={v,v.x,v.y,d}
+        previous=d
+    end
+    local function identity()
+        return rawequal(maps,C_Map) and rawequal(AT.char,pad.character) and rawequal(AT.db,pad.settings)
+            and rawequal(OpenMapAPI,pad.api) and rawequal(module.WaypointPoint,open) and rawequal(pad.api.Showing,show)
+            and rawequal(AT.NQTDB,atlas) and rawequal(atlas.RouteWorlds,worlds)
+            and rawequal(worlds[world],terrain) and rawequal(terrain.tiles,tiles)
+            and rawequal(maps.GetUserWaypoint,get) and rawequal(maps.HasUserWaypoint,has)
+            and rawequal(maps.GetBestMapForUnit,best) and rawequal(maps.GetPlayerMapPosition,pose)
+            and rawequal(maps.GetMapInfo,meta) and rawequal(maps.IsCityMap,city)
+            and rawequal(maps.GetWorldPosFromMapPos,fwd) and rawequal(maps.GetMapPosFromWorldPos,inv)
+            and rawequal(UnitPosition,body) and rawequal(CreateVector2D,make)
+            and rawequal(AT.GetConfirmedTownServiceNativeWaypoint,ownerRead) and rawequal(AT.GetNativeUserWaypoint,rawRead)
+            and rawequal(AT.IsPublishedNativeTownWalk,published)
+            and rawequal(AT.IsBundledColdOutdoorPin,endpoint) and rawequal(AT.IsRecoveredWaypointOriginGround,ground)
+            and rawequal(AT.IsBundledRawStockWaypointCell,cell)
+            and goal.map==map and goal.x==x and goal.y==y and rawequal(path.waypoints,points)
+            and rawequal(path.cumulativeYards,dist) and path.yards==yards and path.roadAware==false
+    end
+    local function owns()
+        local _,epoch=call(AT.GetSignedOverviewPinEpoch)
+        local ok,id,a,b,on=pcall(open)
+        return ok and clean(id) and clean(a) and clean(b) and clean(on)
+            and id==nil and a==nil and b==nil and (on==nil or on==false)
+            and finite(epoch) and epoch==pad.epoch and call(has)==true
+            and sameTravelPoint(call(rawRead),goal) and rawequal(call(ownerRead),p)
+            and sameTravelPoint(p,goal) and call(published,path,goal,p,pad.side,build,world)==true
+    end
+    local function poseNow()
+        local row=call(meta,map)
+        local parent=world==0 and 1415 or 1414
+        local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+        local b=select(2,call(GetBuildInfo))
+        if not (controllerWalkPhase() and call(InCombatLockdown)==false and clean(b) and b==build
+            and call(UnitFactionGroup,"player")==pad.side and call(best,"player")==map and call(city,map)==false
+            and clean(row) and type(row)=="table") then return end
+        local id,kind,root=rawget(row,"mapID"),rawget(row,"mapType"),rawget(row,"parentMapID")
+        if not (finite(id) and id==map and finite(kind) and kind==zone and finite(root) and root==parent) then return end
+        local position=call(pose,map,"player")
+        local u,v=travelXY(position)
+        if not fraction(u,v) then return end
+        local w,X,Y,pt=sampleWorld(u,v)
+        local A,B,Z,W=call(body,"player")
+        if not (w==world and finite(W) and W==world and finite(A) and finite(B) and finite(Z)
+            and (A-X)^2+(B-Y)^2<=.02^2 and inverse(w,pt,u,v)
+            and call(ground,{map=map,x=u,y=v},w,A,B,Z)==true) then return end
+        return A,B,Z
+    end
+    if not (identity() and owns()) then return end
+    local X,Y,Z=poseNow()
+    if not X then return end
+    return function()
+        if not (identity() and owns() and #points==#trace and #dist==#trace) then return false end
+        for i=1,#trace do
+            local v,b=points[i],trace[i]
+            if not (clean(v) and rawequal(v,b[1]) and finite(v.map) and v.map==map and finite(v.x) and v.x==b[2]
+                and finite(v.y) and v.y==b[3] and finite(dist[i]) and dist[i]==b[4]) then return false end
+        end
+        local a,b,c=poseNow()
+        local w,gx,gy,q=sampleWorld(x,y)
+        return a==X and b==Y and c==Z and w==world and gx==wx and gy==wy and inverse(w,q,x,y)
+            and owns() and identity()
+    end
+end
+
 function AT.RenderWorldQuestRoute(status,quest,snapshot)
     local nav,kind=call(AT.GetWalkingNavigationID or AT.GetQuestNavigationID)
     local waypoint=kind=="waypoint" and finite(nav) and nav==quest
@@ -1610,12 +1727,16 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         local selected=snapshot.selected
         local current,openOwner,rawChart=call(AT.GetSelectedUserWaypoint)
         local match=call(AT.DoesPublishedWaypointMatch,snapshot.path,openOwner,rawChart)
+        if pad and match==true and clean(current) and type(current)=="table"
+            and call(AT.IsActiveTownServiceWaypoint,current)==true then
+            pad.town=call(captureControllerTownWalk,pad,snapshot.path,current,rawChart,openOwner)
+        end
         if not clean(selected) or type(selected)~="table" or not finite(selected.map)
             or not fraction(selected.x,selected.y)
             or not clean(current) or type(current)~="table" or not finite(current.map)
             or not fraction(current.x,current.y)
             or selected.map~=current.map or selected.x~=current.x or selected.y~=current.y
-            or match==false or pad and (match~=true or not controllerPinOwner(current,openOwner,rawChart)) then
+            or match==false or pad and (match~=true or not (pad.town or controllerPinOwner(current,openOwner,rawChart))) then
             AT.HideWorldQuestRoute("waypoint changed or loading")
             return
         end
@@ -1905,7 +2026,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             or not rawequal(prior.info,edgeScope.info) or not rawequal(prior.forward,edgeScope.forward)
             or not rawequal(prior.inverse,edgeScope.inverse) or not rawequal(prior.vector,edgeScope.vector))
             or prior and not edgeScope
-        if path~=projectedPath or id~=projectedMap or changed or pad and (pad.autoSource=="guide" or pad.explicitReady) then
+        if path~=projectedPath or id~=projectedMap or changed or pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town) then
             projectedPath,projectedMap,points=path,id,{coldForward=path.coldForwardWaypoint==true,
                 crossOpen=edgeScope~=nil,edgeBasis=edgeScope and {maps=edgeScope.maps,info=edgeScope.info,
                     forward=edgeScope.forward,inverse=edgeScope.inverse,vector=edgeScope.vector}}
@@ -1974,8 +2095,9 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
                     if not extends then flush();headX,headY=startX,startY end
                     tailX,tailY=u,v
                 end
-            elseif pad and (pad.autoSource=="guide" or pad.explicitReady) then
-                suspendWorldProjection(pad.explicitReady and "OpenMap hand-in projection incomplete" or "OpenMap Journey pickup projection incomplete")
+            elseif pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town) then
+                suspendWorldProjection(pad.town and "OpenMap service projection incomplete"
+                    or pad.explicitReady and "OpenMap hand-in projection incomplete" or "OpenMap Journey pickup projection incomplete")
                 return
             else
                 flush()
@@ -1986,6 +2108,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         if used>0 then
             text=(path.gromgolApproach and "ZEPPELIN APPROACH ONLY  |  TOWER WALK NOT VERIFIED"
                 or path.freewindApproach and "LIFT APPROACH ONLY  |  PLATFORM NOT VERIFIED" or snapshot.caveStaging and "CAVE STAGING POINT ONLY" or waypoint and "WALK TO WAYPOINT" or guide and "WALK TO QUEST START" or path.verifiedTurnInApproach and "WALK TO VERIFIED TURN-IN" or path.observedApproach and "WALK TO OBSERVED QUEST AREA" or status=="road" and "ROAD-AWARE WALK" or "WALKING ROUTE")
+            if pad and pad.town then text="WALK TO NEARBY SERVICE" end
             if pad and pad.explicitReady then text="WALK TO QUEST TURN-IN" end
             if turnIn then
                 local _,_,_,provenance=call(AT.GetQuestRouteDisplayPoint,quest)
@@ -2032,7 +2155,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         suspendWorldProjection("OpenMap controller coastal floor or pin changed")
         return
     end
-    local earlyLegend=pad and (pad.autoSource=="guide" or pad.explicitReady)
+    local earlyLegend=pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town)
     if earlyLegend then legend:SetText(text or "") end
     if pad then
         -- Both the shown provider and exact target can change inside a
@@ -2070,7 +2193,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
                 or not clean(p) or type(p)~="table" or not finite(p.map) or not fraction(p.x,p.y)
                 or p.map~=snapshot.selected.map or p.x~=snapshot.selected.x or p.y~=snapshot.selected.y
                 or call(AT.DoesPublishedWaypointMatch,snapshot.path,o,rawChart)~=true
-                or not controllerPinOwner(p,o,rawChart)
+                or not (pad.town and call(pad.town)==true or not pad.town and controllerPinOwner(p,o,rawChart))
                 or not rawequal(AT.char,pad.character) or not rawequal(AT.db,pad.settings)
                 or not AT.db or AT.db.enabled==false or AT.db.showQuestRoute==false
                 or call(UnitFactionGroup,"player")~=pad.side or not controllerWalkPhase()

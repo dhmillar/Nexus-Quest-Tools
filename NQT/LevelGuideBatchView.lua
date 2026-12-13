@@ -6945,7 +6945,9 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         local row=id(index) and read(Q and Q.GetInfo,index)
         if not (type(row)=="table" and id(row.questID) and row.questID==quest
             and ordinary(row.isHeader) and row.isHeader~=true and ordinary(row.isHidden) and row.isHidden~=true
-            and ordinary(row.isComplete) and (row.isComplete==false or row.isComplete==nil)
+            and ordinary(row.isComplete) and (row.isComplete==false or row.isComplete==nil or row.isComplete==0
+                or q.journeyOutdoorCounterConflict
+                    and read(AT.HasVerifiedOutdoorCombatRemaining,quest,map)==true)
             and safeTitle(row.title)==q.name) then return end
         local ready=read(Q and Q.ReadyForTurnIn,quest)
         if ready==true or ready==1 then return end
@@ -10597,10 +10599,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                             and failed~=true and read(Q.IsQuestFlaggedCompleted,quest)==false then
                             return true
                         end
-                        if phase=="Turn in" and (ready==false or ready==0)
-                            and (row.isComplete==false or row.isComplete==0 or row.isComplete==nil)
-                            and read(AT.IsQuestReadyForTurnIn,quest)~=true then
-                            return true
+                        if phase=="Turn in" and (ready==false or ready==0) then
+                            if (row.isComplete==false or row.isComplete==0 or row.isComplete==nil)
+                                and read(AT.IsQuestReadyForTurnIn,quest)~=true
+                                or read(AT.HasVerifiedOutdoorCombatRemaining,quest,s.currentMap)==true then
+                                return true
+                            end
                         end
                     end
                 end

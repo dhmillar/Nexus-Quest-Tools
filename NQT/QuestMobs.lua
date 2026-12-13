@@ -4035,6 +4035,8 @@ function AT.GetRankQuestRetiredToolTile(qid)
     if rule and rule[2] and not pending then return item end
 end
 
+local exactCurrentTileQuest
+
 -- Valthalak chain gear hand-ins and exact creature stages. The game can
 -- grant a future chain piece or a usable spell long before this step needs it.
 -- Original Forever quest templates: Efficient Games (CC BY 4.0).
@@ -4803,7 +4805,7 @@ function AT.GetRankQuestNativeListedCreatures(qid,item,o,list)
 end
 end
 
-local function exactCurrentTileQuest(qid,p)
+exactCurrentTileQuest=function(qid,p)
     local Q=C_QuestLog
     local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
     if not def or def[3]~=p[2] or def[5]~=p[3] or def[9]~=p[1]
@@ -4891,7 +4893,7 @@ local staffPhases={
         {480576,236501,1,14,"test the staff of the mountain"},{480577,267079,1,1,"staff of the mountain"}}},
     [92833]={"Ve'han's Fall",{{470343,260674,1,0,"ve'han talongrasp"}}},
 }
-local function exactStaffCounter(qid,o,r)
+local function exactNativePhaseCounter(qid,o,r)
     if not public(o,"table") or not public(o.type,"string") or o.type=="" or not public(o.finished,"boolean")
         or not public(o.text,"string") or #o.text>180 or not public(o.numRequired,"number") or o.numRequired~=r[3]
         or not public(o.numFulfilled,"number") or o.numFulfilled%1~=0 or o.numFulfilled<0 or o.numFulfilled>r[3]
@@ -4970,7 +4972,7 @@ function AT.GetRankQuestMountainStaffPhase(qid,list)
         if not pos(index) or index>#p[2] then return end
         local matched
         for i,r in ipairs(p[2]) do
-            local count=exactStaffCounter(qid,o,r)
+            local count=exactNativePhaseCounter(qid,o,r)
             if count~=nil then
                 if seen[i]~=nil or matched then return end
                 matched=i
@@ -4995,6 +4997,85 @@ function AT.GetRankQuestMountainStaffPhase(qid,list)
     -- tooltip without duplicating it or creating a targeting button.
     return nil,false,"Dispel Ve'han Talongrasp's protection before fighting him at Nordrassil Lodge."
 end
+-- Only NQT's optional action is retired. These exact b71346 quest
+-- templates and the packaged witnessed uses distinguish each tool's
+-- task from the rest of the quest (Efficient Games, CC BY 4.0).
+local toolHandoff={
+    [88812]={"Reclaiming Ravencrest",16,"55155555b1354c4d","Alliance",0,238449,{
+        {459396,207959,1,14,"first power stone"},{459397,207961,1,14,"second power stone"},
+        {459398,207963,1,14,"third power stone"},{459140,7885,5,0,"spitelash battlemaster"},
+        {459141,7886,5,0,"spitelash enchantress"},
+    }},
+    [95124]={"Admiral Lamora",16591,"ffffffffffffffff","",0,268520,{
+        {470103,268506,1,1,"lamora's loot"},{469875,257861,1,0,"admiral lamora"},
+    }},
+    [96018]={"Powering the Pylons",16651,"ffffffffffffffff","",0,271882,{
+        {471842,263435,1,0,"western pylon repaired"},{471843,263436,1,0,"eastern pylon repaired"},
+        {471808,255662,1,1,"mana sieve"},{471848,271882,1,1,"pile of pylon parts"},
+    }},
+}
+function AT.GetRankQuestToolPhaseHandoff(qid,list)
+    local p=pos(qid) and toolHandoff[qid]
+    if not p or not english() then return end
+    local build,version=cohortClientBuild()
+    if build~=71346 or version~="1.60.1" then return end
+    local Q=exactCurrentTileQuest(qid,p)
+    if not Q then return end
+    local history=Q.IsQuestFlaggedCompleted
+    if not public(history,"nil") then
+        if not public(history,"function") then return end
+        local ok,paid=pcall(history,qid)
+        if not ok or not (public(paid,"nil") or public(paid,"boolean") and not paid) then return end
+    end
+    local index=value(Q.GetLogIndexForQuestID,qid)
+    local info=pos(index) and value(Q.GetInfo,index)
+    if not public(info,"table") or not pos(info.questID) or info.questID~=qid
+        or not public(info.title,"string") or info.title~=p[1] then return end
+    for _,k in ipairs({"isHeader","isHidden","isFailed","isDisabled"}) do
+        local flag=info[k]
+        if not (public(flag,"nil") or public(flag,"boolean") and not flag) then return end
+    end
+    -- Revalidate on PreClick too: the visible tile may have been painted
+    -- before the objective event. Never require undocumented identity aliases.
+    if list==nil then list=value(Q.GetQuestObjectives,qid) end
+    local refs=p[7]
+    if not public(list,"table") or #list~=#refs then return end
+    local matched={}
+    for k,o in pairs(list) do
+        if not pos(k) or k%1~=0 or k>#refs then return end
+        local hit
+        for i,r in ipairs(refs) do
+            if exactNativePhaseCounter(qid,o,r)~=nil then
+                if hit or matched[i]~=nil then return end
+                hit=i
+                matched[i]=o.finished and 1 or 0
+            end
+        end
+        if not hit then return end
+    end
+    for i=1,#refs do if matched[i]==nil then return end end
+    if qid==88812 and matched[1]==1 and matched[2]==1 and matched[3]==1 then
+        if matched[4]==1 and matched[5]==1 then
+            return p[6],"The stones and Naga objectives are done. Wait for quest credit before reporting to Commander Truesong."
+        elseif matched[4]==1 then
+            return p[6],"The stones are done. Defeat the remaining Spitelash Enchantresses near Ravencrest Monument."
+        elseif matched[5]==1 then
+            return p[6],"The stones are done. Defeat the remaining Spitelash Battlemasters near Ravencrest Monument."
+        end
+        return p[6],"The stones are done. Defeat the remaining Spitelash Battlemasters and Enchantresses near Ravencrest Monument."
+    elseif qid==95124 then
+        if matched[1]==1 then return p[6] end
+        if matched[2]==1 then
+            local n=value(C_Item and C_Item.GetItemCount or GetItemCount,p[6],false,false,false,false)
+            if public(n,"number") and n==0 then
+                return nil,"No key in your bags. Check Lamora for the key before opening the Admiral's Treasure Chest."
+            end
+        end
+    elseif qid==96018 and matched[1]==1 and matched[2]==1 then
+        return p[6]
+    end
+end
+
 end
 
 function AT.GetRankQuestToolTileHint(qid,item)

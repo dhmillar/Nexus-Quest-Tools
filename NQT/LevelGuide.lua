@@ -2473,6 +2473,83 @@ local function coherentIncompleteObjective(q,requireExactSingleItem)
             and n<needed and field(o,"finished")==false then return true end
     end
 end
+-- Outdoor ordinary combat can still have an indexed/HUD ready bit
+-- after the server has withdrawn credit. With explicit native not-ready,
+-- prove the entire current combat set instead of routing to a stale hand-in.
+function AT.HasVerifiedOutdoorCombatRemaining(id,chart)
+    local version,build=safe(GetBuildInfo)
+    local locale=safe(GetLocale)
+    build=tonumber(build)
+    if not (positive(id) and id==floor(id) and positive(chart)
+        and version=="1.60.1" and (build==71139 or build==71309 or build==71346)
+        and (locale=="enUS" or locale=="enGB") and outdoor(chart)==chart
+        and safe(M and M.GetBestMapForUnit,"player")==chart
+        and safe(IsInInstance)==false and safe(IsIndoors)==false
+        and safe(UnitOnTaxi,"player")==false and safe(UnitIsDeadOrGhost,"player")==false) then return end
+    local a,b=safe(_G.GetQuestUiMapID,id,true),safe(Q and Q.GetQuestUiMapID,id,true)
+    if not ((a==chart or b==chart) and (a==nil or a==0 or a==chart) and (b==nil or b==0 or b==chart)) then return end
+    local template=field(AT.ForeverLevelGuideQuests,id)
+    local targets=field(template,10)
+    if not (field(template,4)==0 and type(targets)=="table" and #targets>=1 and #targets<=6
+        and validName(field(template,9)) and positive(field(template,2))
+        and safe(Q and Q.IsOnQuest,id)==true and safe(Q and Q.IsQuestFlaggedCompleted,id)==false
+        and safe(Q and Q.IsQuestDisabledForSession,id)==false and safe(Q and Q.IsFailed,id)==false
+        and safe(Q and Q.IsRepeatableQuest,id)==false and safe(Q and Q.IsQuestReplayable,id)~=true) then return end
+    local state=safe(Q and Q.ReadyForTurnIn,id)
+    if state~=false and state~=0 then return end
+    local i=safe(Q and Q.GetLogIndexForQuestID,id)
+    local row=positive(i) and i==floor(i) and i<=512 and safe(Q and Q.GetInfo,i)
+    if not (field(row,"questID")==id and field(row,"title")==template[9] and field(row,"level")==template[2]
+        and field(row,"isHeader")==false and field(row,"isTask")==false and field(row,"isHidden")==false
+        and characterAcceptances()[id]~=false) then return end
+    local objectives=safe(Q and Q.GetQuestObjectives,id)
+    if not (type(objectives)=="table" and #objectives==#targets) then return end
+    local count=0
+    for n,o in pairs(objectives) do
+        if not (positive(n) and n<=#targets and floor(n)==n and plain(o) and type(o)=="table") then return end
+        count=count+1
+    end
+    if count~=#targets then return end
+    local mobs=field(AT.QuestMobData,"creatures")
+    local matched,seen,remaining,objectiveIDs={},{},false,{}
+    for _,o in ipairs(objectives) do
+        local one,two=o.objectiveID,o.objectiveId
+        if not (plain(one) and plain(two) and (one==nil or positive(one)) and (two==nil or positive(two))
+            and (one==nil or two==nil or one==two)) then return end
+        local k=one or two
+        if k and objectiveIDs[k] then return end
+        if k then objectiveIDs[k]=true end
+    end
+    for _,t in ipairs(targets) do
+        local mob,need=field(t,2),field(t,3)
+        local creature=field(mobs,mob)
+        local name,rank=field(creature,1),field(creature,4)
+        if field(t,1)~=1 or not (positive(mob) and positive(need) and need==floor(need)
+            and validName(name) and not seen[mob] and positive(field(creature,2)) and positive(field(creature,3))
+            and (rank=="normal" or rank=="elite" or rank=="rare" or rank=="rareelite" or rank=="worldboss"))
+            or safe(AT.IsScriptedQuestObjective,id,{type="monster",npcID=mob},name.." slain")~=false then return end
+        seen[mob]=true
+        local which
+        for j,o in ipairs(objectives) do
+            local have=field(o,"numFulfilled")
+            local finished=field(o,"finished")
+            if field(o,"type")=="monster" and field(o,"numRequired")==need
+                and number(have) and have<=need and have==floor(have) and finished==(have==need)
+                and field(o,"text")==("%s slain: %d/%d"):format(name,have,need)
+                and safe(AT.IsScriptedQuestObjective,id,o,o.text)==false then
+                for _,k in ipairs({"npcID","creatureID","monsterID","objectID","objectId"}) do
+                    if not plain(o[k]) or o[k]~=nil and o[k]~=mob then return end
+                end
+                if which or matched[j] then return end
+                which=j
+                if not finished then remaining=true end
+            end
+        end
+        if not which then return end
+        matched[which]=true
+    end
+    return remaining
+end
 -- Blizzard Dec 9: a completed Elrick step permits a replacement item
 -- at the inn. This is a recorded vendor lead, never a native quest offer.
 function AT.IsLevelGuideBloodyMissiveRecovery()
@@ -3637,6 +3714,8 @@ function AT.BuildLevelGuide(playerLevel,size)
         local legacy=ready[q] or safe(AT.IsQuestReadyForTurnIn,q)==true
         -- Only an explicit native negative plus coherent, incomplete live
         -- progress outweighs a stale ready bit. Unknown stays compatible.
+        if legacy and (state==false or state==0) and not dungeon and currentArea and currentArea.kind=="zone"
+            and AT.HasVerifiedOutdoorCombatRemaining(q,currentMap) then return false,"outdoor_combat" end
         if legacy and (state==false or state==0) and (coherentIncompleteObjective(q,true)
             or AT.HasUnfinishedLevelGuideExploration(q)
             or (AT.HasExactIncompleteGuideCollection and AT.HasExactIncompleteGuideCollection(q))
@@ -4537,7 +4616,8 @@ function AT.BuildLevelGuide(playerLevel,size)
                         end
                     end
                     score.held=h~=nil
-                    score.journeyLiveIncomplete=liveIncomplete or nil
+                    score.journeyLiveIncomplete=liveIncomplete and true or nil
+                    score.journeyOutdoorCounterConflict=liveIncomplete=="outdoor_combat" or nil
                     score.dungeonCombatPhaseCheck=status=="Turn in" and not dialogReady and p.kind=="dungeon" and canConsider
                         and level==reported and pickupOwner==AT.char and validName(pickupGUID) and true or nil
                     score.journeyFailed=failed or nil

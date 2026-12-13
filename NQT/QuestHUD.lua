@@ -1460,6 +1460,7 @@ local function questItemList(qid,index,assemblyState,landmarkSuppression)
         landmarkSuppression=item
     end
     local retiredTool=call(AT.GetRankQuestRetiredToolTile,qid)
+    local finishedTool=call(AT.GetRankQuestToolPhaseHandoff,qid)
     local chainSuppression=call(AT.GetRankQuestChainTileSuppression,qid)
     local _,staffRetired=call(AT.GetRankQuestMountainStaffPhase,qid)
     if staffRetired then chainSuppression={[267079]=true} end
@@ -1469,7 +1470,7 @@ local function questItemList(qid,index,assemblyState,landmarkSuppression)
     local function addVerifiedUses(pack)
         for _,record in ipairs(pack and pack[qid] or {}) do
             local item,expectedSpell=unpack(record)
-            if item~=landmarkSuppression and item~=retiredTool and not (chainSuppression and chainSuppression[item]) and not seen[item] and not (assemblyFirst and item>=assemblyFirst and item<=assemblyLast) then
+            if item~=landmarkSuppression and item~=retiredTool and item~=finishedTool and not (chainSuppression and chainSuppression[item]) and not seen[item] and not (assemblyFirst and item>=assemblyFirst and item<=assemblyLast) then
                 local count=call(C_Item and C_Item.GetItemCount or GetItemCount,item,false,false)
                 if id(count) then
                     local _,spell=call(C_Item and C_Item.GetItemSpell or GetItemSpell,item)
@@ -1505,7 +1506,7 @@ local function questItemList(qid,index,assemblyState,landmarkSuppression)
         for item in pairs(held) do ids[#ids+1]=item end
         table.sort(ids)
         for _,item in ipairs(ids) do
-            if item~=landmarkSuppression and item~=retiredTool and not (chainSuppression and chainSuppression[item]) and not seen[item] and not (assemblyFirst and item>=assemblyFirst and item<=assemblyLast) then
+            if item~=landmarkSuppression and item~=retiredTool and item~=finishedTool and not (chainSuppression and chainSuppression[item]) and not seen[item] and not (assemblyFirst and item>=assemblyFirst and item<=assemblyLast) then
                 local count=call(C_Item and C_Item.GetItemCount or GetItemCount,item,false,false)
                 if id(count) then add(held[item],nil,count) end
             end
@@ -5891,7 +5892,8 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
         end
         local missingTool=call(AT.GetRankQuestMissingToolHint,row.id,list)
         if is(missingTool,"string") then add(missingTool,0,1,.68,.40) end
-        local nextAction=call(AT.GetRankQuestHeldItemStep,row.id,list) or landmarkHint
+        local _,phaseAction=call(AT.GetRankQuestToolPhaseHandoff,row.id,list)
+        local nextAction=phaseAction or call(AT.GetRankQuestHeldItemStep,row.id,list) or landmarkHint
         if is(nextAction,"string") and nextAction~="" then
             add("|cff9bd6d4Next: "..nextAction.."|r",0)
         end

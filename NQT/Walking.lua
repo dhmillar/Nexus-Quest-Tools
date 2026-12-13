@@ -2416,6 +2416,18 @@ function AT.DoesPublishedWaypointMatch(path,openOwner,rawChart)
         and rawequal(saved.openOwner,openOwner) and saved.nativeRawChart==rawChart
 end
 
+-- A controller service line cannot reuse a route solved for another
+-- character, build, faction, physical world, or unowned native marker.
+function AT.IsPublishedNativeTownWalk(path,goal,service,side,build,world)
+    local saved=lastPublished
+    local t=saved and saved.townPaint
+    return t~=nil and rawequal(t.service,service) and t.build==build and t.world==world
+        and rawequal(t.maps,C_Map) and rawequal(t.character,AT.char) and rawequal(t.db,AT.db)
+        and (side=="Alliance" and saved.faction==1 or side=="Horde" and saved.faction==2)
+        and goal.map==saved.map and exactDryRetryGoal(saved.target,goal)
+        and AT.DoesPublishedWaypointMatch(path,nil,goal.map)==true
+end
+
 -- Read-only paint authority for an already solved Journey-owned local
 -- walk. It neither creates a quest focus/pin nor directs the player to a
 -- different destination when the recorded pickup cannot be reached.
@@ -5157,7 +5169,15 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
                         best=maps.GetBestMapForUnit,pose=maps.GetPlayerMapPosition,info=maps.GetMapInfo,
                         forward=maps.GetWorldPosFromMapPos,inverse=maps.GetMapPosFromWorldPos,
                         body=UnitPosition,vector=CreateVector2D,has=maps.HasUserWaypoint,get=maps.GetUserWaypoint}
-                    if stock then lastPublished.stationaryStock=token else
+                    if stock then
+                        lastPublished.stationaryStock=token
+                        local service=safe(AT.GetConfirmedTownServiceNativeWaypoint)
+                        if clean(service) and goodPlace(service) and exactDryRetryGoal(service,state.best)
+                            and state.from.map==service.map and (state.originWorld==0 or state.originWorld==1) then
+                            token.service,token.world=service,state.originWorld
+                            lastPublished.townPaint=token
+                        end
+                    else
                         token.open,token.epoch,token.module,token.reader=state.openOwner,nativePinPlacementRevision,openMapOwner,openMapReader
                         token.api,token.addon,token.resolver=OpenMapAPI,OpenMap,openMapResolverSeen
                         local atlas=AT.NQTDB
