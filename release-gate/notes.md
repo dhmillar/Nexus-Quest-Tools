@@ -1,10 +1,5 @@
 ## Character
-- Enable Drop Down Stats replaces wide mode. Additional sections sit below the Character window in matching artwork. In Stats Edit, drag section headers to rearrange or move them between the side and bottom. Each character keeps its own layout.
-- The stats gear is next to the Pet tab, leaving the full height available for stats. Removed the redundant WoW values footer.
-- The four Character scaling controls display their names and current values.
-- When Show Enchants is enabled, eligible ranged weapons with a confirmed empty permanent enhancement slot show Missing Scope. Wands, thrown weapons, and unresolved item details do not show a false warning.
-
-## Level Guide and map routes
-- The Leveling and Top 10 views no longer count 91 witnessed outdoor follow-ups across 22 charts as available pickup XP before their required turn-ins. A quest can qualify again when the prerequisite is paid and the game still confirms the offer.
-- OpenMap now displays two already-verified Orgrimmar–Undercity zeppelin walking approaches that were absent from its controller. The pin and original paths are unchanged. The line stops before boarding.
-- Rank Quest adds verified directions for 64 item objectives across 60 quests. Guidance disappears when the objective is satisfied, without changing tracking or pins.
+- Hit Chance turns green at 8% for melee and ranged and at 17% for spells. The Hit Chance tooltip shows both targets alongside the original info. Unrelated stats and ambiguous mixed-role rows keep their normal colors.
+- Enchant text sizing applies to applied as well as missing enhancements. Labels space themselves around neighboring equipment instead of overlapping, including the weapon row.
+- Drop Down Stats fills the main stats column first, moving only whole sections that do not fit into the expansion below. Your manual section order remains saved. The lower extension continues the Character frame's gold trim instead of drawing a border between the two areas.
+- Show Weapon Skill displays the game's current skill and maximum beneath each equipped weapon icon, with reported bonuses separate. No values are inferred for unsupported items or unavailable skills. The setting is on by default in Character.
