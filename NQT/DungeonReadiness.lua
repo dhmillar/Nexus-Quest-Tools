@@ -409,10 +409,10 @@ do
         if field(q,"status")=="Recorded start" then return "unknown","Recorded lead" end
         return "unknown"
     end
-    function AT.RecordDungeonBrowseFact(facts,place,id,name,level,min,isDone,reason,prior)
+    function AT.RecordDungeonBrowseFact(facts,place,id,name,level,min,isDone,reason,prior,exterior)
         local members=facts[place]
         if not members then members={};facts[place]=members end
-        members[id]={name=name,level=level,min=min,done=isDone,reason=reason,prior=prior}
+        members[id]={name=name,level=level,min=min,done=isDone,reason=reason,prior=prior,exterior=exterior}
     end
     local function prepareCatalog(place,facts,definitionsData)
         if field(place,"kind")~="dungeon" then return end
@@ -434,6 +434,8 @@ do
             if not positive(id) or seen[id] then return end
             seen[id]=true
             local state,text=catalogState(base,f,waits[id])
+            local exterior=not base and f and f.done==false and not f.reason and f.exterior
+            if exterior then state,text=exterior.ready and "ready" or "inProgress",nil end
             local q={}
             if base then for k,v in pairs(base) do q[k]=v end end
             if not base then
@@ -450,7 +452,12 @@ do
             end
             local action=state=="ready" or state=="inProgress" or state=="available" or state=="waiting"
             q.dungeonCatalogState,q.dungeonCatalogText=state,text or stages[state][2]
-            q.dungeonReference=not action or nil
+            q.dungeonReference=not action or exterior and true or nil
+            if exterior then
+                q.held=true
+                q.status=exterior.ready and "Turn in" or "In log"
+                q.dungeonExteriorPhase=exterior
+            end
             if q.dungeonReference then
                 -- Existing passive giver/chain text can be inspected, but no
                 -- reference may enter a live pickup, XP, or waypoint path.

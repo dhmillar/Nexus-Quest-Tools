@@ -2833,11 +2833,14 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn,exp
             and exactDryRetryGoal(saved.primary,goal) and exactDryRetryGoal(c.points[1],goal)) then return end
     elseif not (warm and not saved.turnIn and not c.turnIn and exactDryRetryGoal(saved.autoAuthority,goal)
         and exactDryRetryGoal(c.autoAuthority,goal)) then return end
-    local scene=turnIn and (explicitReady and issued.scene or not explicit and safe(AT.CaptureOpenMapStaticReadyPaint,quest,goal))
+    local bound=nativeReady and issued.readyBinding
+    local authority=bound or issued
+    local revalidateReadyTrace=bound and issued.readyRebound
+    local scene=turnIn and (explicitReady and authority.scene or not explicit and safe(AT.CaptureOpenMapStaticReadyPaint,quest,goal))
     if not warm or turnIn and type(scene)~="function" then return end
     local points=path.waypoints
     if not clean(points) or type(points)~="table" or #points<2 or #points>((turnIn or nativeTraced) and 128 or 512) then return end
-    local trace=(turnIn or nativeTraced) and {} or nil
+    local trace=revalidateReadyTrace and issued.readyTrace or (turnIn or nativeTraced) and {} or nil
     local fencedCost=explicitReady or nativeTraced
     local distances,yards=fencedCost and path.cumulativeYards,path.yards
     if nativeWatched then
@@ -2852,9 +2855,9 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn,exp
         if not goodPlace(p) or p.map~=goal.map then return end
         local d=distances and distances[i]
         if fencedCost and not finite(d) then return end
-        if nativeWatched then
+        if nativeWatched or revalidateReadyTrace then
             local r=trace[i]
-            if not rawequal(p,r[1]) or p.map~=r[2] or p.x~=r[3] or p.y~=r[4] or d~=r[5] then return end
+            if not r or not rawequal(p,r[1]) or p.map~=r[2] or p.x~=r[3] or p.y~=r[4] or d~=r[5] then return end
         elseif trace then trace[i]={p,p.map,p.x,p.y,d} end
     end
     local side=warm.side
@@ -2890,7 +2893,8 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn,exp
             and rawequal(C_Map,maps) and rawequal(C_QuestLog,log) and rawequal(C_SuperTrack,stock)
             and rawequal(AT.char,character) and rawequal(AT.db,settings) and settings.enabled~=false
             and settings.showQuestRoute~=false
-            and (explicit and safe(issued.current)==true
+            and (not bound or rawequal(issued.readyBinding,bound))
+            and (explicit and safe(authority.current)==true
                 or not explicit and settings.autoFocus==true and warm.generation==warmNativeGeneration)
             and rawequal(warm.maps,maps) and rawequal(warm.owner,character) and rawequal(warm.settings,settings)
             and rawequal(warm.stock,stock) and rawequal(warm.log,log) and epoch==nativePinPlacementRevision
@@ -3021,8 +3025,15 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn,exp
             and math.abs(A-goalX)<=1e-7 and math.abs(B-goalY)<=1e-7
             and safe(cell,goal,w,X,Y)==true and rawequal(mapHit,maps.GetMapInfoAtPosition)
     end
+    local function frozenReadyTrace()
+        local signed=issued.readyTrace
+        return signed and epoch==issued.readyEpoch and path.yards==issued.readyYards
+            and rawequal(path.waypoints,issued.readyPoints) and rawequal(path.cumulativeYards,issued.readyDistances)
+            and #signed==#points and distances and #distances==#points
+    end
     local function pointCurrent()
         if turnIn or nativeTraced then
+            if revalidateReadyTrace and not frozenReadyTrace() then return false end
             if turnIn and safe(scene)~=true or #trace~=#points or fencedCost and (not rawequal(path.cumulativeYards,distances)
                 or path.yards~=yards or #distances~=#trace or path.roadAware~=false) then return false end
             for i=1,#trace do
@@ -3151,6 +3162,17 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn,exp
         return true
     end
     if check() then return check end
+    -- The same quest can stay "turn-in" as Blizzard changes its native
+    -- selection. Accept another receipt, never a replacement route or pin.
+    if not (bound and issued.readyScope and rawequal(issued.readyBinding,bound)
+        and frozenReadyTrace() and noPin()) then return end
+    local nextRole=safe(issued.readyScope.alternate,bound.watchOnly)
+    if not (nextRole and nextRole.watchOnly~=bound.watchOnly
+        and type(nextRole.current)=="function" and type(nextRole.scene)=="function") then return end
+    authority,scene,revalidateReadyTrace,trace=nextRole,nextRole.scene,true,issued.readyTrace
+    if not check() then return end
+    issued.readyBinding,issued.readyRebound,bound=nextRole,true,nextRole
+    return check
 end
 
 -- This is a read-only draw of the one already-solved measured exterior
@@ -5828,7 +5850,26 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
                             if explicitReady and type(explicitReady.current)=="function" and type(explicitReady.scene)=="function"
                                 and safe(explicitReady.current)==true then
                                 issued.current,issued.scene=explicitReady.current,explicitReady.scene
-                                if state.source=="turn-in" then lastPublished.nativeReadyController=issued
+                                if state.source=="turn-in" then
+                                    lastPublished.nativeReadyController=issued
+                                    local p=state.path
+                                    local points,dist=p.waypoints,p.cumulativeYards
+                                    if type(explicitReady.alternate)=="function" and clean(points) and type(points)=="table"
+                                        and #points>=2 and #points<=128 and clean(dist) and type(dist)=="table"
+                                        and #dist==#points and finite(p.yards) and dist[#points]==p.yards then
+                                        local trace={}
+                                        for i=1,#points do
+                                            local v,n=points[i],dist[i]
+                                            if not goodPlace(v) or v.map~=state.from.map or not finite(n)
+                                                or n<0 or i>1 and n<dist[i-1] then break end
+                                            trace[i]={v,v.map,v.x,v.y,n}
+                                        end
+                                        if #trace==#points then
+                                            issued.readyScope,issued.readyBinding=explicitReady,explicitReady
+                                            issued.readyTrace,issued.readyPoints,issued.readyDistances=trace,points,dist
+                                            issued.readyYards,issued.readyEpoch=p.yards,nativePinPlacementRevision
+                                        end
+                                    end
                                 else lastPublished.explicitReadyController=issued end
                             end
                         end

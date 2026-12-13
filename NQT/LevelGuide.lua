@@ -3916,7 +3916,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         return id==62 or id==41 or id==83 or id==84 or id==85 or id==88 or id==89
             or tags and (id==tags.Raid or id==tags.Raid10 or id==tags.Raid25 or id==tags.PvP)
     end
-    local dungeonCensus={}
+    local dungeonCensus={exterior={}}
     for q in pairs(hiddenQuestIDs) do candidates[q]=nil end
     for q in pairs(candidates) do
         local d,h=data[q],held[q]
@@ -4041,15 +4041,19 @@ function AT.BuildLevelGuide(playerLevel,size)
             local heldMap=AT.GetHeldDiscoveryGuideMap(q)
             if heldMap and zones[heldMap] then p,outdoors=zones[heldMap],true end
         end
-        -- These exact ready dungeon quests turn in outside the instance.
-        -- Never move an unfinished objective.
+        -- Keep the exact exterior phase in the zone planner. Independent
+        -- Dungeon Browse membership can describe the same held entry.
         if h and q==704 and AT.GetHeldAgmondExteriorPhase()==1418 and zones[1418] then
             p,outdoors=zones[1418],true
+            dungeonCensus.exterior[q]={map=1418,text="Collect the remaining Carved Stone Urns at the dig site outside Uldaman in Badlands."}
         end
         if h and (q==704 or q==4123 or q==4132 or q==4134 or q==4136 or q==7201 or q==5214
             or q==7064 or q==7065 or q==7066 or q==7067 or q==7068 or q==7070 or q==1199 or q==1200 or q==6561 or q==6563 or q==6564 or q==6565 or q==6921 or q==3341 or q==96773 or q==97196 or q==6626 or q==3636 or q==6521 or q==2198 or q==2199 or q==2283 or q==2318 or q==2338 or q==2340 or q==2341) then
-            local handoffMap=AT.GetHeldDungeonExteriorHandoff(q)
-            if handoffMap and zones[handoffMap] then p,outdoors=zones[handoffMap],true end
+            local handoffMap,actor,note=AT.GetHeldDungeonExteriorHandoff(q)
+            if handoffMap and zones[handoffMap] then
+                p,outdoors=zones[handoffMap],true
+                dungeonCensus.exterior[q]={map=handoffMap,ready=true,actor=actor,text=note}
+            end
         end
         -- Verified ready hand-ins leave their earlier hunt/dungeon; pending
         -- blood remains Upper Blackrock Spire for either faction.
@@ -4918,6 +4922,36 @@ function AT.BuildLevelGuide(playerLevel,size)
                         p.lockedChains=p.lockedChains or {}
                         p.lockedChains[#p.lockedChains+1]=score
                     else p.quests[#p.quests+1]=score end
+                    do
+                        local exterior=dungeonCensus.exterior[q]
+                        if exterior and p.kind=="zone" and p.map==exterior.map and h and listedQuestIDs[q]
+                            and isDone==false and not (retired[q] or hiddenQuestIDs[q] or score.journeyUnavailable
+                                or score.journeyFailed or score.journeyLiveIncomplete or score.levelingPayoutDelay
+                                or score.waitingForWool or score.waitingForSilk)
+                            and (not exterior.ready or not (positive(score.journeyTurnInMap) and score.journeyTurnInMap~=exterior.map
+                                or validName(score.journeyTurnInActor) and score.journeyTurnInActor~=exterior.actor
+                                or validName(score.journeyDialogActor) and score.journeyDialogActor~=exterior.actor))
+                            and score.confirmed and score.eligible and d and d[4]==81 and d[9]==score.name
+                            and positive(d[2]) and qLevel==d[2] and level==reported
+                            and (exterior.ready and status=="Turn in" or not exterior.ready and status=="In log")
+                            and type(pickupOwner)=="table" and pickupOwner==AT.char and type(pickupGUID)=="string"
+                            and pickupGUID:match("^Player%-%d+%-%x+$") and pickupGUID==safe(UnitGUID,"player")
+                            and faction==safe(UnitFactionGroup,"player") and safe(UnitLevel,"player")==level
+                            and rawCurrent==safe(M and M.GetBestMapForUnit,"player") then
+                            local names=safe(AT.ForeverDungeonsForQuest,q)
+                            local original=type(names)=="table" and #names==1 and dungeons[dungeonKey(names[1])]
+                            local owned,_,row=safe(AT.GetDungeonGuideNativeLogEvidence,q,true)
+                            local nativeReady=safe(Q and Q.ReadyForTurnIn,q)
+                            if original and owned==true and field(row,"questID")==q and field(row,"title")==score.name
+                                and field(row,"level")==d[2] and field(row,"isHeader")==false and field(row,"isHidden")==false
+                                and field(row,"isTask")==false and safe(Q and Q.IsQuestFlaggedCompleted,q)==false
+                                and safe(Q and Q.IsQuestDisabledForSession,q)==false and safe(Q and Q.IsFailed,q)==false
+                                and (not exterior.ready and (nativeReady==false or nativeReady==0)
+                                    or exterior.ready and (nativeReady==true or nativeReady==1)) then
+                                exterior.place=original.id
+                            end
+                        end
+                    end
                     if p.kind=="dungeon" then
                         for _,name in ipairs(safe(AT.ForeverDungeonsForQuest,q) or {}) do
                             local also=dungeons[dungeonKey(name)]
@@ -5121,12 +5155,18 @@ function AT.BuildLevelGuide(playerLevel,size)
                     elseif class and classMask and not maskHas(classMask,class) then reason="Different class"
                     elseif d and positive(d[1]) and level<d[1] then reason="Requires level "..d[1] end
                     if not dungeonCensus[p] then dungeonCensus[p]=facts end
-                    AT.RecordDungeonBrowseFact(dungeonCensus,p,id,name,field(d,2),field(d,1),done(id),reason)
+                    local stage=dungeonCensus.exterior[id]
+                    local completed=done(id)
+                    AT.RecordDungeonBrowseFact(dungeonCensus,p,id,name,field(d,2),field(d,1),completed,reason,nil,
+                        not reason and completed==false and stage and stage.place==p.id and stage or nil)
                 end
             end
             p.dungeonCatalogFacts=facts
             local known,held=0,0
-            for _ in pairs(facts) do known=known+1 end
+            for _,fact in pairs(facts) do
+                known=known+1
+                if fact.exterior then held=held+1 end
+            end
             for _,q in ipairs(p.quests) do
                 if not facts[q.id] then known=known+1 end
                 if q.held then held=held+1 end
@@ -8133,7 +8173,7 @@ local function drawGuideObjectives(w,q,location,place)
     local dossier=w.dungeonDossier
     local chainView=dossier and w.dungeonDossierChain
     local rows=not chainView and AT.GetLevelGuideObjectiveRows(q.id) or {}
-    if not chainView and w.mode=="dungeons" and place then
+    if not chainView and w.mode=="dungeons" and place and not q.dungeonExteriorPhase then
         local steps=AT.GetDungeonGuideWalkthrough(q,place,w.result)
         for i=#steps,1,-1 do table.insert(rows,1,steps[i]) end
     end
@@ -8177,9 +8217,14 @@ local function drawGuideObjectives(w,q,location,place)
                 rows[#rows+1]={kind="description",text="Unverified links are not included."}
             end
         else
-            table.insert(rows,1,{kind="description",text=pickup,focus=true})
-            if info~="" and info~=pickup and (q.held or not q.dungeonReference and not dossier.itemStarter) then
-                table.insert(rows,2,{kind="description",text=info})
+            if q.dungeonExteriorPhase and info~="" then
+                table.insert(rows,1,{kind="description",text=info,focus=true})
+                if #dossier.places>0 then table.insert(rows,2,{kind="description",text=pickup}) end
+            else
+                table.insert(rows,1,{kind="description",text=pickup,focus=true})
+                if info~="" and info~=pickup and (q.held or not q.dungeonReference and not dossier.itemStarter) then
+                    table.insert(rows,2,{kind="description",text=info})
+                end
             end
         end
     elseif w.mode=="dungeons" and q.held then
@@ -16190,7 +16235,12 @@ render=function()
             or validName(actor) and ("Ask "..actor..". No verified pickup map.")
             or "No verified pickup map. Check the quest giver before entering."
     end
-    if selectedHeld and not selectedQuest.journeyFailed then
+    local exteriorBrowse=selectedHeld and field(selectedQuest,"dungeonExteriorPhase")
+    if exteriorBrowse then
+        -- It's an exact current zone, not an NPC point or travel proof.
+        heldPreview,dest,pinKey,location=exteriorBrowse.map,nil,nil,exteriorBrowse.text
+        w.heldBrowse=nil
+    elseif selectedHeld and not selectedQuest.journeyFailed then
         -- A census refresh returns fresh quest records. Pan, layout and
         -- navigation-only redraws can reuse the proof for the same record.
         local cache=w.heldBrowse
@@ -16216,7 +16266,8 @@ render=function()
         selectedQuest,chosen,result,pickupProof,heldPreview) end
     if selectedQuest then
         local start=dungeonPrep and location or startDescription(selectedStart)
-        w.heroAction:SetText(selectedQuest.dungeonReference and w.dungeonDossier and w.dungeonDossier.status
+        w.heroAction:SetText(exteriorBrowse and exteriorBrowse.text
+            or selectedQuest.dungeonReference and w.dungeonDossier and w.dungeonDossier.status
             or accessAction or dungeonPlan and dungeonPlan.next.kind~="scout" and dungeonPlan.next.label
             or selectedQuest.levelingReputationHint
             or not selectedQuest.waitingForSpace and start and start~="" and start or AT.GetLevelGuideActionText(selectedQuest) or "")
@@ -16473,7 +16524,7 @@ render=function()
             local g=q.giver
             local heldTrack=heldTrackState(q)
             row.heldTrack=heldTrack
-            local canTrack=heldTrack~=nil or g and not q.levelingReputationDelay and not q.dungeonBrowseLowXP and not g.displayOnly and positive(g.map) and validPoint(g.x,g.y)
+            local canTrack=not q.dungeonReference and (heldTrack~=nil or g and not q.levelingReputationDelay and not q.dungeonBrowseLowXP and not g.displayOnly and positive(g.map) and validPoint(g.x,g.y))
             row.dungeonPickupProof=nil
             local preparing=w.mode=="dungeons" and not q.held
             local start=preparing and AT.GetDungeonBrowsePickupProof(q,chosen,result)
@@ -16498,7 +16549,9 @@ render=function()
             end
             if q.chain then row.detail:SetText("Follow-up  |  "..row.detail:GetText())
             elseif not q.confirmed and not q.dungeonReference then row.detail:SetText("Unverified lead  |  "..row.detail:GetText()) end
-            if q.dungeonReference and not g then row.detail:SetText(caption[q.kind] or "Quest") end
+            if q.dungeonExteriorPhase then
+                row.detail:SetText((q.status=="Turn in" and "Hand-in outside dungeon" or "Objectives outside dungeon"))
+            elseif q.dungeonReference and not g then row.detail:SetText(caption[q.kind] or "Quest") end
             local payout=safe(AT.GetLevelGuideDungeonRewardGate,q,chosen)
             if payout then
                 local reason=payout=="mixed" and "XP requires work outside this dungeon"
@@ -17353,6 +17406,21 @@ local function buildWindow()
         for _,place in ipairs(self.result.places or {}) do
             if place.id==area and place.kind=="dungeon" then
                 local rows=AT.GetUniqueDungeonQuestRows(place,true)
+                for id,fact in pairs(place.dungeonCatalogFacts or {}) do
+                    local exterior=fact.exterior
+                    if exterior then
+                        local owner=safe(AT.GetDungeonGuideNativeLogEvidence,id,true)
+                        local ready=safe(Q and Q.ReadyForTurnIn,id)
+                        local chart=safe(Q and Q.GetQuestUiMapID,id,false)
+                        if owner==false or owner=="hidden" or safe(Q and Q.IsOnQuest,id)==false
+                            or positive(chart) and chart~=exterior.map
+                            or (ready==true or ready==1) and not exterior.ready
+                            or (ready==false or ready==0) and exterior.ready
+                            or safe(Q and Q.IsQuestFlaggedCompleted,id)==true
+                            or safe(Q and Q.IsFailed,id)==true
+                            or safe(Q and Q.IsQuestDisabledForSession,id)==true then return true end
+                    end
+                end
                 if positive(inspectedID) then
                     local q=safe(AT.GetDungeonBrowseCatalogRow,place,inspectedID)
                     if q and not q.held and q.dungeonCatalogState~="completed" then
