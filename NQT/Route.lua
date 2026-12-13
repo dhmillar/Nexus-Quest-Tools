@@ -2280,6 +2280,49 @@ local function walk(d, scale, xLimit, yLimit, mask)
     elseif d.path.freewindApproach or d.path.gromgolApproach then
         arrival=nil
         if remaining<=6 then return 0,d.path.gromgolApproach and "zeppelin_staging" or "lift_staging" end
+        local approach=d.path.freewindApproach
+        -- The signed lower dry stop can be in front of the bounded progress
+        -- scan after a missed refresh. It is not the pin or a lift platform.
+        if ordinary(approach) and type(approach)=="table" and approach.stage==1
+            and scopeWaypoint and d.quest==-1 and d.rawPlayerChart==1441 and d.origin.map==1441
+            and not d.metricWitness and d.path.roadAware==false and worldRetreadPoint(d.selected)
+            and d.selected.map==1441 and d.path.waypoints[count].map==1441 then
+            local ox,oy=offset(d,count)
+            if ox and ox*ox+oy*oy<=6^2 then
+                local revision,chart,owner,pin=worldRetreadOwner(d)
+                local proof=AT.GetFreewindWalkStageAt
+                if revision and (chart==1441 or owner and chart==nil) and worldRetreadPoint(pin)
+                    and pin.map==1441 and pin.x==d.selected.x and pin.y==d.selected.y then
+                    local isPad=AT.IsOpenMapPadSurfaceActive
+                    local pad=call(isPad)
+                    if not ordinary(pad) then pad=nil end
+                    local addon,api=OpenMap,OpenMapAPI
+                    local get=ordinary(addon) and type(addon)=="table" and addon.GetModule
+                    local mod=not owner and pad==true and call(get,addon,"worldmap",true)
+                    local read=ordinary(mod) and type(mod)=="table" and mod.WaypointPoint
+                    local echo=AT.IsNoncompetingOpenMapNativePin
+                    local function uncontested()
+                        if owner or pad==false then return true end
+                        if not (pad==true and ordinary(read) and type(read)=="function"
+                            and rawequal(addon,OpenMap) and rawequal(api,OpenMapAPI)
+                            and rawequal(get,addon.GetModule) and rawequal(mod,call(get,addon,"worldmap",true))
+                            and rawequal(read,mod.WaypointPoint) and rawequal(echo,AT.IsNoncompetingOpenMapNativePin)) then return false end
+                        local ok,a,b,c,h=pcall(read)
+                        return call(echo,ok,a,b,c,h,pin)==true
+                    end
+                    if uncontested() then
+                        local stage,still=call(proof,d.origin,d.selected,d.path)
+                        if stage=="lower" and rawequal(proof,AT.GetFreewindWalkStageAt) then
+                            local now,raw,current,target=worldRetreadOwner(d)
+                            if now==revision and raw==chart and rawequal(current,owner) and worldRetreadPoint(target)
+                                and target.map==pin.map and target.x==pin.x and target.y==pin.y
+                                and rawequal(isPad,AT.IsOpenMapPadSurfaceActive) and rawequal(pad,call(isPad)) and uncontested()
+                                and call(still)==true then return 0,"lift_staging" end
+                        end
+                    end
+                end
+            end
+        end
     elseif not d.caveStaging and insideObjectiveArea(d,targetX,targetY,remaining) then return 0 end
     if not targetX or not targetY or remaining==math.huge then arrival = nil end
     -- Geometry follows a one-way trim for this solved path, independent

@@ -11565,11 +11565,12 @@ local function freewindApproachScope(from,goal)
             and (U-px)^2+(V-py)^2<=.10^2 and abs(Z-z)<=.25
             and no(has) and sameFreewindPin(raw,freewindDirectPin(read,goal)) and current()) then return end
     end
-    return stage,D,A,B,order,x,y,raw
+    return stage,D,A,B,order,x,y,raw,z
 end
 local function freewindApproachPath(from,goal)
     local stage,D,A,B,order,_,_,raw=freewindApproachScope(from,goal)
     if not stage or #order==0 then return end
+    local _,epoch=call(AT.GetSignedOverviewPinEpoch)
     local maps,character=C_Map,AT.char
     local h=factionHazards(1);if not h then return end
     local function exactPoint(x,y)
@@ -11606,8 +11607,10 @@ local function freewindApproachPath(from,goal)
     local after,geo,U,V,again,_,_,recent=freewindApproachScope(from,goal)
     if after~=stage or geo~=D or U~=A or V~=B or again~=order
         or not sameFreewindPin(raw,recent) then return end
+    local _,finalEpoch=call(AT.GetSignedOverviewPinEpoch)
     return {waypoints=p,cumulativeYards=c,yards=dist,navVersion=api.NavVersion(),roadAware=false,targetIndex=1,
-        freewindApproach={stage=stage,goal=raw,maps=maps,character=character}}
+        freewindApproach={stage=stage,goal=raw,maps=maps,character=character,
+            dryStopEpoch=finite(epoch) and finite(finalEpoch) and epoch==finalEpoch and epoch or nil}}
 end
 function AT.IsFreewindWalkStageCurrent(path,from)
     local mark=path.freewindApproach
@@ -11616,12 +11619,55 @@ function AT.IsFreewindWalkStageCurrent(path,from)
     local stage,_,_,_,_,_,_,recent=freewindApproachScope(from,mark.goal)
     return stage==mark.stage and sameFreewindPin(mark.goal,recent)
 end
-function AT.GetFreewindWalkStageAt(from,goal)
-    local stage,_,_,_,_,x,y=freewindApproachScope(from,goal)
+function AT.GetFreewindWalkStageAt(from,goal,path)
+    local stage,_,_,_,_,x,y,pin,floorZ=freewindApproachScope(from,goal)
     if not stage then return end
     local s=freewindWalkStages[stage]
     local A,B=(s.x+.5)*TILE/67,(s.y+.5)*TILE/67
-    if (x-A)^2+(y-B)^2<=6^2 then return stage==1 and "lower" or "upper" end
+    if (x-A)^2+(y-B)^2>6^2 then return end
+    if path~=nil then
+        -- The visual recovery must prove the last vertex of the very same
+        -- already solved dry approach. Do not accept a destination proxy.
+        local function plain(v) return not issecretvalue or not issecretvalue(v) end
+        local mark=plain(path) and type(path)=="table" and path.freewindApproach
+        local _,epoch=call(AT.GetSignedOverviewPinEpoch)
+        if not (plain(mark) and type(mark)=="table" and mark.stage==1 and stage==1
+            and rawequal(mark.maps,C_Map) and rawequal(mark.character,AT.char)
+            and finite(epoch) and finite(mark.dryStopEpoch) and mark.dryStopEpoch==epoch
+            and plain(mark.goal) and type(mark.goal)=="table" and finite(mark.goal.map) and finite(mark.goal.x) and finite(mark.goal.y)
+            and mark.goal.map==goal.map and mark.goal.x==goal.x and mark.goal.y==goal.y
+            and sameFreewindPin(mark.goal,pin) and plain(path.waypoints) and type(path.waypoints)=="table") then return end
+        local last=path.waypoints[#path.waypoints]
+        if not (plain(last) and type(last)=="table" and last.map==1441) then return end
+        local W,X,Y=project(last)
+        if W~=1 or not finite(X) or not finite(Y) or (X-A)^2+(Y-B)^2>.10^2 then return end
+        local maps,settings,character=C_Map,AT.db,AT.char
+        local body,best,pose=UnitPosition,maps.GetBestMapForUnit,maps.GetPlayerMapPosition
+        return "lower",function()
+            local function no(fn,...)
+                local value=call(fn,...)
+                return plain(value) and value==false
+            end
+            local _,build=call(GetBuildInfo)
+            local active=call(best,"player")
+            if not (rawequal(maps,C_Map) and rawequal(settings,AT.db) and rawequal(character,AT.char)
+                and rawequal(body,UnitPosition) and rawequal(best,maps.GetBestMapForUnit) and rawequal(pose,maps.GetPlayerMapPosition)
+                and settings.enabled~=false and settings.showQuestRoute~=false and settings.showQuestFlightAdvice~=false
+                and playerSide()==2 and plain(build) and build=="71346" and finite(active) and active==1441) then return false end
+            local bx,by,z,world=call(body,"player")
+            local sample=call(pose,1441,"player")
+            local u,v
+            if plain(sample) and (type(sample)=="table" or type(sample)=="userdata") then u,v=call(sample.GetXY,sample) end
+            return finite(bx) and finite(by) and finite(z) and finite(world) and world==1
+                and (bx-x)^2+(by-y)^2<=.10^2 and abs(z-floorZ)<=.25
+                and finite(u) and finite(v) and abs(u-from.x)<1e-7 and abs(v-from.y)<1e-7
+                and no(IsIndoors) and no(IsInInstance) and no(IsSwimming)
+                and no(IsFlying) and no(IsFalling) and no(InCombatLockdown)
+                and no(UnitOnTaxi,"player") and no(UnitInVehicle,"player") and no(UnitIsDeadOrGhost,"player")
+                and rawequal(maps,C_Map) and rawequal(settings,AT.db) and rawequal(character,AT.char)
+        end
+    end
+    return stage==1 and "lower" or "upper"
 end
 
 local gromgolSignedStage={

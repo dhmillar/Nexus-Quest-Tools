@@ -16934,13 +16934,24 @@ function AT.PeekLevelingPaidUnlock(w,s,probe)
             candidates[id]=matched and candidates[id]~=false or false
         end
     end
+    local wake
     for id,match in pairs(candidates) do
         if match and safe(Q and Q.IsOnQuest,id)==false and completionFlag(id)==false
             and safe(Q and Q.IsQuestDisabledForSession,id)==false
             and safe(Q and Q.IsRepeatableQuest,id)==false then
-            probe.unlock=nil
-            return true
+            u.ids[id]=nil
+            wake=true
         end
+    end
+    if wake then
+        -- One native marker is evidence for that quest, not its siblings.
+        -- Keep only independent signed requests with the original remaining
+        -- probes; do not re-arm the event or rescan a settled/seen quest.
+        for id,expected in pairs(u.ids) do
+            if not expected.rule then u.ids[id]=nil end
+        end
+        if not next(u.ids) then probe.unlock=nil end
+        return true
     end
 end
 do
