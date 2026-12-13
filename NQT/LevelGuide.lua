@@ -8145,7 +8145,7 @@ local function drawGuideObjectives(w,q,location,place)
     local info=location or startDescription(q.giver)
     if dossier then
         panel.start:SetText(dossier.status.."\n"..dossier.xp)
-        local pickup=AT.GetDungeonDossierPickupText(dossier.places[w.dungeonDossierChoice],dossier.reason)
+        local pickup=AT.GetDungeonDossierPickupText(dossier.places[w.dungeonDossierChoice],dossier.reason,dossier.itemStarter)
         if chainView then
             local chain=dossier.chain
             local n=#chain.list
@@ -8154,6 +8154,7 @@ local function drawGuideObjectives(w,q,location,place)
             w.dungeonDossierPage=page
             if n<2 then
                 rows[#rows+1]={kind="description",text="No verified quest chain. Similar titles do not prove order."}
+                if dossier.itemStarter then rows[#rows+1]={kind="description",text=pickup,focus=true} end
             else
                 local first,last=(page-1)*pageSize+1,min(n,page*pageSize)
                 local label=chain.cycle and "Recorded links (order partly unresolved)" or "Verified chain"
@@ -8177,7 +8178,7 @@ local function drawGuideObjectives(w,q,location,place)
             end
         else
             table.insert(rows,1,{kind="description",text=pickup,focus=true})
-            if info~="" and info~=pickup and (q.held or not q.dungeonReference) then
+            if info~="" and info~=pickup and (q.held or not q.dungeonReference and not dossier.itemStarter) then
                 table.insert(rows,2,{kind="description",text=info})
             end
         end

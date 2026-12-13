@@ -62,13 +62,100 @@ function AT.GetDungeonDossierPickups(quest,live)
     end)
     return locations,get(proof,"reason") or "missing"
 end
-function AT.GetDungeonDossierPickupText(g,reason)
+-- Item-start evidence is distinct from NPC offers and loot objectives.
+-- The packed table alone is not authority: a declared item has to agree
+-- with the exact Forever starter witness or the live-only witness set.
+local function itemStarter(q,result,liveRow,reason,who)
+    if reason~="item" or not id(q) or not who or get(liveRow,"dungeonCatalogState")=="restricted" then return end
+    local faction=call(UnitFactionGroup,"player")
+    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+    local version,build
+    if type(GetBuildInfo)=="function" then
+        local ok
+        ok,version,build=pcall(GetBuildInfo)
+        if not (ok and plain(version) and plain(build)) then return end
+        build=tonumber(build)
+    end
+    local locale=call(GetLocale)
+    if not (side and version=="1.60.1" and (build==71139 or build==71309 or build==71346)
+        and (locale=="enUS" or locale=="enGB")) then return end
+    local raw=get(AT.LevelGuideItemStarts,q)
+    local witness=get(get(AT.NQTDB,"ItemStarterWitnesses"),q)
+    local camp=get(get(AT.NQTDB,"QuestSearchTradeCampEvidence"),q)
+    local signed=id(get(witness,1)) or id(get(camp,2))
+    local rawItem=id(get(raw,1))
+    local sideOnly=get(raw,3)
+    if sideOnly and sideOnly~=side then return end
+    if (q==2198 or q==4264 or q==92752 or q==92753) and side~=1
+        or q==6564 and side~=2 then return end
+    if not signed and rawItem and get(AT.LiveOnlyItemStarterWitnesses,rawItem)==q then signed=rawItem end
+
+    -- A verified carried phase may settle an intentionally shared item,
+    -- without giving other phases any historical or NPC-source authority.
+    local stamp=get(result,"levelingOfferIdentity")
+    local reported=get(get(result,"carriedStarts"),q)
+    local carried=liveRow and get(liveRow,"confirmed")==true and get(liveRow,"status")=="Pick up"
+        and get(liveRow,"eligible")==true and not (liveRow.held or liveRow.locked or liveRow.journeyUnavailable
+            or liveRow.journeyFailed or get(get(result,"pendingAccepted"),q) or get(get(result,"hiddenQuestIDs"),q))
+        and get(stamp,"owner")==AT.char and get(stamp,"guid")==who and get(stamp,"faction")==faction
+        and get(stamp,"level")==get(result,"level") and get(stamp,"level")==call(UnitLevel,"player")
+        and id(get(stamp,"rawMapID")) and get(stamp,"rawMapID")==call(C_Map and C_Map.GetBestMapForUnit,"player")
+        and id(reported) and reported==get(liveRow,"journeyCarriedStartItem")
+        and (not signed or reported==signed) and (not rawItem or reported==rawItem)
+        and call(AT.RecheckLevelGuideCarriedStarter,q,reported)==true
+    if not signed and carried then signed=reported end
+    if not signed or rawItem and signed~=rawItem then return end
+    local name=text(call(C_Item and C_Item.GetItemNameByID,signed)) or text(get(AT.ForeverQuestItemNames,signed))
+        or ("Item #%d"):format(signed)
+    local sources={}
+    local label=text(get(witness,4))
+    local area=text(get(witness,5))
+    if id(get(witness,1))==signed and (get(witness,2)==1 or get(witness,2)==2) and label then
+        sources[1]=label..(area and (" · "..area) or "")
+    else
+        local creatures=get(AT.QuestMobData,"creatures")
+        local seen={}
+        for _,r in ipairs(get(raw,2) or {}) do
+            local unit,n=get(r,6),text(get(r,7))
+            local where=text(get(r,8))
+            local territory=get(r,9)
+            -- Only exact creature identities. Do not guess points, a
+            -- generic map, or an entity from a vague descriptive source.
+            local value=n and (n..(where and (" · "..where) or ""))
+            if value and get(r,5)==1 and id(unit) and get(get(creatures,unit),1)==n
+                and (territory==nil or territory==0 or territory==side) and not seen[value] and #sources<3 then
+                seen[value]=true;sources[#sources+1]=value
+            end
+        end
+    end
+    if q==4264 and signed==11446 and side==1 and #sources==0 then
+        -- Same Blizzard Forever attunement witness used by the picker.
+        -- It reports only an enemy family and the dungeon.
+        sources[1]="Anvilrage dwarves · Blackrock Depths"
+    end
+    table.sort(sources)
+    local slots=carried and call(AT.GetLevelGuideFreeSlots,C_QuestLog,result)
+    return {id=signed,name=name,sources=sources,carried=carried==true,space=not not (carried and id(slots))}
+end
+
+function AT.GetDungeonDossierPickupText(g,reason,item)
     if g and g.x then
         return ("%s: %s\n%s (%.1f, %.1f)"):format(g.source=="current" and "Current pickup" or "Recorded pickup",
             g.name,g.area,100*g.x,100*g.y)
     elseif g then
         return (g.source=="lead" and "Recorded pickup lead: " or "Pickup area: ")..g.area
             ..(g.name and (" · "..g.name) or "").."\nExact location not verified"
+    elseif item then
+        local lines={"Starting item: "..item.name}
+        if item.carried then
+            lines[#lines+1]=item.space and "In your bags. Open it to review the quest offer."
+                or "In your bags. Check quest-log space before taking it."
+        elseif #item.sources>0 then
+            lines[#lines+1]="Recorded source: "..table.concat(item.sources," / ")
+        else
+            lines[#lines+1]="Acquisition location not verified."
+        end
+        return table.concat(lines,"\n")
     elseif reason=="item" then return "Item starts this quest. No fixed NPC pickup verified."
     elseif reason=="object" then return "This quest starts at an object. No exact location verified."
     elseif reason=="faction" or reason=="restricted" then return "No pickup verified for this character."
@@ -147,8 +234,13 @@ function AT.GetLevelGuideDungeonQuestDossier(cache,q,place,result,live,focus)
     end
     -- Keep the root's chain caption aligned even when inspecting a peer.
     root.dungeonScopeStatus=text(get(q,"dungeonCatalogText"))
+    local item
+    if #(cache.places or {})==0 then
+        local scoped=node.id==quest and q or call(AT.GetDungeonBrowseCatalogRow,place,node.id)
+        item=itemStarter(node.id,result,scoped,cache.reason,who)
+    end
     return {id=quest,focus=node.id,node=node,root=root,chain=chain,places=cache.places,reason=cache.reason,
-        status=status,xp=AT.GetDungeonDossierXP(node,cache)}
+        itemStarter=item,status=status,xp=AT.GetDungeonDossierXP(node,cache)}
 end
 function AT.GetDungeonDossierChainText(chain,node)
     if not (chain and node) then return end

@@ -2029,7 +2029,7 @@ end
 -- A missing draw is not a new solve. An earlier retry is allowed only with
 -- the same published manual pin, supported outdoor body, and actual current
 -- projection/chart. Nothing here chooses a target or mutates route state.
-local function previewRecoveryCurrent(snapshot,pad,id,isVisible,map,pending)
+local function previewRecoveryCurrent(snapshot,pad,id,isVisible,map,pending,single)
     local maps,path=C_Map,snapshot.path
     if not maps or not controllerWalkPhase() or call(InCombatLockdown)~=false
         or call(AT.GetWalkingTravelSuspension)~=nil then return end
@@ -2059,6 +2059,41 @@ local function previewRecoveryCurrent(snapshot,pad,id,isVisible,map,pending)
     if owner==nil then raw=call(rawRead) end
     if not raw or not finite(raw.map) or not fraction(raw.x,raw.y) then return end
     local pmap,px,py=raw.map,raw.x,raw.y
+    local providerCheck
+    if single then
+        local api,addon=OpenMapAPI,OpenMap
+        local pin,epochSource=AT.GetManualTaxiWalkingPin,AT.IsNoncompetingOpenMapNativePin
+        if not clean(api) or not clean(addon) or type(pin)~="function" or not clean(pin)
+            or type(epochSource)~="function" or not clean(epochSource) then return end
+        local resolve,module,read
+        if api~=nil or addon~=nil then
+            if not (type(api)=="table" and type(addon)=="table" and clean(api.major) and api.major==1
+                and finite(api.version) and api.version>=7 and type(addon.GetModule)=="function"
+                and clean(addon.GetModule)) then return end
+            resolve=addon.GetModule
+            module=call(resolve,addon,"worldmap",true)
+            if not (clean(module) and type(module)=="table" and type(module.WaypointPoint)=="function"
+                and clean(module.WaypointPoint) and (not pad or rawequal(module,pad.module))) then return end
+            read=module.WaypointPoint
+        elseif pad or owner~=nil then return end
+        providerCheck=function()
+            if not (rawequal(api,OpenMapAPI) and rawequal(addon,OpenMap)
+                and rawequal(pin,AT.GetManualTaxiWalkingPin) and rawequal(epochSource,AT.IsNoncompetingOpenMapNativePin)) then return false end
+            local point,token,e,source=call(pin,selected.map)
+            if not (sameTravelPoint(point,selected) and finite(e) and e==epoch
+                and clean(source) and (owner==nil and source=="native" and sameTravelPoint(point,raw)
+                    or owner~=nil and source=="openmap" and rawequal(token,owner))
+                and (owner~=nil or rawChart==selected.map)) then return false end
+            if not read then return true end
+            if not (rawequal(resolve,addon.GetModule) and rawequal(module,call(resolve,addon,"worldmap",true))
+                and rawequal(read,module.WaypointPoint)) then return false end
+            local ok,id,x,y,claim=pcall(read)
+            if owner==nil then return call(epochSource,ok,id,x,y,claim,raw)==true end
+            return ok and finite(id) and id==pmap and fraction(x,y) and x==px and y==py
+                and clean(claim) and claim==true
+        end
+        if not providerCheck() then return end
+    end
     local origin=call(pose,mapID,"player")
     local u,v
     if clean(origin) and origin then u,v=call(origin.GetXY,origin) end
@@ -2114,6 +2149,7 @@ local function previewRecoveryCurrent(snapshot,pad,id,isVisible,map,pending)
         local _,final=call(epochRead)
         return ok and finite(final) and final==epoch and finite(X) and finite(Y) and finite(Z) and finite(W)
             and W==w and Z==z and (X-x)^2+(Y-y)^2<=.10^2 and a==u and b==v
+            and (not providerCheck or providerCheck())
     end
 end
 
@@ -2570,21 +2606,43 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             -- is published. Its existing, bounded queue should not keep two
             -- adjacent verified vertices blank after both recover together.
             local a,b=q[q.head],q[q.head+1]
-            if recoverPending and a and b and a[3] and b[3] and a[1]==first and b[1]==first+1
-                and finite(now) and now>=a[2]-1.75 and now<a[2] and now<b[2]
+            local leadingPair=a and b and a[3] and b[3] and a[1]==first and b[1]==first+1
+            local before,after=points[first],points[first+2]
+            local single=a and a[3] and a[1]==first+1 and type(before)=="table" and type(after)=="table"
+                and not before[3] and not after[3]
+            local recoverBurst
+            if recoverPending and (leadingPair or single)
+                and finite(now) and now>=a[2]-1.75 and now<a[2] and (not leadingPair or now<b[2])
                 and (not points.recoveryAt or now>=points.recoveryAt+.25)
                 and (points.recoveryCount or 0)<3 then
                 points.recoveryAt,points.recoveryCount=now,(points.recoveryCount or 0)+1
                 if pad then pad.dimensions={w,h} end
-                local witness=previewRecoveryCurrent(snapshot,pad,id,map.IsVisible,map,points)
+                local witness=previewRecoveryCurrent(snapshot,pad,id,map.IsVisible,map,points,single)
                 if witness then
-                    local firstPoint,secondPoint=attempt(a[1],true),attempt(b[1],true)
-                    tried=2
-                    if firstPoint and secondPoint and witness() then
-                        points[a[1]],points[b[1]]=firstPoint,secondPoint
-                        q[q.head],q[q.head+1]=nil,nil
-                        q.head=q.head+2
-                        recoveryUsed=witness
+                    if leadingPair then
+                        local firstPoint,secondPoint=attempt(a[1],true),attempt(b[1],true)
+                        tried=2
+                        if firstPoint and secondPoint and witness() then
+                            points[a[1]],points[b[1]]=firstPoint,secondPoint
+                            q[q.head],q[q.head+1]=nil,nil
+                            q.head=q.head+2
+                            recoveryUsed,recoverBurst=witness,true
+                        end
+                    else
+                        -- A single missing next vertex is not permission
+                        -- to connect its neighbors. Re-read the three
+                        -- exact vertices and verify both existing ends
+                        -- before restoring the two original edges.
+                        local p,mid,r=attempt(first,true),attempt(first+1,true),attempt(first+2,true)
+                        tried=3
+                        if p and mid and r and not p[3] and not mid[3] and not r[3]
+                            and p[1]==before[1] and p[2]==before[2] and r[1]==after[1] and r[2]==after[2]
+                            and witness() then
+                            points[first+1]=mid
+                            q[q.head]=nil
+                            q.head=q.head+1
+                            recoveryUsed=witness
+                        end
                     end
                 end
             end
@@ -2593,7 +2651,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
                 if not entry then break end
                 local i=entry[1]
                 if now<entry[2] then
-                    if not recoveryUsed or not entry[3] or i<first then break end
+                    if not recoverBurst or not entry[3] or i<first then break end
                     local point=attempt(i,true)
                     if not point then break end
                     points[i]=point
