@@ -1,2 +1,2 @@
-- Navigation restores the walking line on the first verified outdoor map update when leaving an indoor area, even when the notifications arrive together.
-- Opening Compare Plans refreshes available XP for eligible nearby dungeon prep so newly loaded rewards can update the ordering. Outdoor priorities, manual choices and map pins stay unchanged.
+- The Level Guide can recommend a nearby pickup ahead of a farther plan when you already carry all its required items and the confirmed reward covers your next level. Top 10 and manual choices remain available.
+- OpenMap keeps the next zeppelin instruction visible after the verified dry walking approach ends. The walking line still stops at the approach endpoint.
