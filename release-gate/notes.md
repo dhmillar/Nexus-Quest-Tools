@@ -1,9 +1,8 @@
-### Level Guide: Dungeons
-- Compare Plans and held Dungeon Plans name the next unfinished objective and show the game's exact current count where available. A quest with one reported unit left can lead among held dungeon reviews without overriding a verified pickup or outdoor plan.
-- Mixed pickup and in-log plans still identify the first verified pickup. Preview updates its counters and refuses stale actions if the first quest changes.
- 
-### Rank Quest
-- Shows verified personal-bank stock for 62 ordinary recipe and profession objectives across 29 quests. Closed-bank counts are marked last known. Banked items never count as carried or ready to turn in.
+### Level Guide
+- Names the exact standing that is blocking verified held Desolace and Timbermaw quests instead of showing a blank recommendation. Leveling and Compare recheck those requirements and only restore or count a turn-in after WoW confirms it.
 
-### OpenMap Auto Focus
-- Draws the existing verified Auto Focus trail on the active OpenMap controller. Recovered 59 route/objective combinations across 16 quests and seven zones in replays, without changing which quest is selected, manual pins, or route geometry.
+### OpenMap
+- Restores the visible Auto Focus line for 40 existing approaches to verified ready-to-turn-in NPCs. Uses the existing surveyed route, without changing manual pins, selected quests or routing.
+
+### Rank Quest
+- Restores countdowns for 24 verified timed quests when the timed-quest list is incomplete but WoW independently reports an active clock for that exact quest. Uses the game's live elapsed time and duration, not a guessed timer.
