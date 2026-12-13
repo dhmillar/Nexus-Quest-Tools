@@ -338,7 +338,10 @@ local function project(src,x,y,dst,allowSibling,chart,strictWake)
     if chart and allowSibling and dstKind==3 and srcKind==3 and AT.RepairRouteZoneInverse then
         a,b=AT.RepairRouteZoneInverse(world,vec,dst,chart,a,b)
     end
-    if strictWake then
+    if strictWake or chart and chart.stockProofActive then
+        -- Ordinary stock continent coordinates can be readable but
+        -- still identify the wrong physical point. Do not cache it as
+        -- a verified stroke or treat it as an early-recovery nil.
         if not fraction(a,b) or a==0 and b==0 or not (dst==1414 and world==1 or dst==1415 and world==0) then return end
         local actual,sample=call(C_Map.GetWorldPosFromMapPos,dst,CreateVector2D(a,b))
         local wx,wy=call(vec.GetXY,vec)
@@ -2266,6 +2269,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         end
         if type(pad.auto)~="function" then suspendWorldProjection("OpenMap objective not currently verified");return end
     end
+    local directStockPin
     if walk and waypoint and type(AT.GetSelectedUserWaypoint)=="function" then
         -- All manual destinations share the same internal ID. A pin can
         -- move between the walking update and world painting; require the
@@ -2285,6 +2289,9 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             or match==false or pad and match~=true then
             AT.HideWorldQuestRoute("waypoint changed or loading")
             return
+        end
+        if not pad and match==true and openOwner==nil and rawChart==current.map then
+            directStockPin=current
         end
         if pad and not pad.town and not controllerPinOwner(current,openOwner,rawChart) then
             if openOwner==nil and rawChart==current.map then
@@ -2488,7 +2495,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     legend:ClearAllPoints()
     legend:SetPoint("TOP",canvas,"TOPLEFT",w*(viewBounds[1]+viewBounds[2])/2,-h*viewBounds[3]-15)
     local used,x,y,text=0
-    local edgeScope,recoveryUsed
+    local edgeScope,recoveryUsed,stockWitness,stockChecked
     if walk then
         local path=snapshot.path
         local recoverPending=waypoint and path.roadAware==false and not path.coldForwardWaypoint
@@ -2589,14 +2596,23 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
                 return true
             end
         end
+        local stockRoundTrip=recoverPending==true and directStockPin~=nil
+            and #path.waypoints<=128 and not (pad or stitch or mapWise or ownCanvas) and (id==1414 or id==1415)
+        local maps=C_Map
+        local forward,inverse=maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos
         local prior=points and points.edgeBasis
-        local changed=edgeScope and (not prior or not rawequal(prior.maps,edgeScope.maps)
+        local changed=points and (points.stockRoundTrip~=stockRoundTrip
+                or stockRoundTrip and (not rawequal(points.stockMaps,maps)
+                    or not rawequal(points.stockForward,forward) or not rawequal(points.stockInverse,inverse)))
+            or edgeScope and (not prior or not rawequal(prior.maps,edgeScope.maps)
             or not rawequal(prior.info,edgeScope.info) or not rawequal(prior.forward,edgeScope.forward)
             or not rawequal(prior.inverse,edgeScope.inverse) or not rawequal(prior.vector,edgeScope.vector))
             or prior and not edgeScope
         if path~=projectedPath or id~=projectedMap or changed or pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town or pad.nativeObjective or pad.cave or pad.nativeStage) then
             projectedPath,projectedMap,points=path,id,{coldForward=path.coldForwardWaypoint==true,
-                recoverPending=recoverPending==true,
+                recoverPending=recoverPending==true,stockRoundTrip=stockRoundTrip,
+                stockMaps=stockRoundTrip and maps or nil,stockForward=stockRoundTrip and forward or nil,
+                stockInverse=stockRoundTrip and inverse or nil,
                 crossOpen=edgeScope~=nil,edgeBasis=edgeScope and {maps=edgeScope.maps,info=edgeScope.info,
                     forward=edgeScope.forward,inverse=edgeScope.inverse,vector=edgeScope.vector}}
         end
@@ -2605,6 +2621,55 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         local function attempt(i,early)
             local pt=path.waypoints[i]
             if not clean(pt) or type(pt)~="table" then return end
+            if stockRoundTrip and not stockChecked then
+                stockChecked=true
+                local _,stockBuild=call(GetBuildInfo)
+                points.stockProofActive=clean(stockBuild) and (stockBuild=="71139" or stockBuild=="71309" or stockBuild=="71346")
+                    and call(AT.IsActiveTownServiceWaypoint,directStockPin)==false
+                    and (not AT.IsLevelGuideNativeWaypoint or call(AT.IsLevelGuideNativeWaypoint,directStockPin)==false)
+                if points.stockProofActive then
+                    -- Capture once per paint with new vertices. Cached,
+                    -- healthy contours make no extra projection calls.
+                    local character,settings=AT.char,AT.db
+                    local best,info=maps.GetBestMapForUnit,maps.GetMapInfo
+                    local navRead,pinRead,rawRead=AT.GetWalkingNavigationID,AT.GetSelectedUserWaypoint,AT.GetNativeUserWaypoint
+                    local epochRead,owns=AT.GetSignedOverviewPinEpoch,AT.DoesPublishedWaypointMatch
+                    local view,isVisible,readCanvas,vector=map.GetMapID,map.IsVisible,map.GetCanvas,CreateVector2D
+                    local source=call(best,"player")
+                    local side=call(UnitFactionGroup,"player")
+                    local outdoors,inCombat=controllerWalkPhase(),call(InCombatLockdown)
+                    local token,epoch=call(epochRead)
+                    stockWitness=function()
+                        local who,k=call(navRead)
+                        local p,o,r=call(pinRead)
+                        local n,e=call(epochRead)
+                        local _,ver=call(GetBuildInfo)
+                        return finite(source) and call(best,"player")==source
+                            and finite(who) and who==quest and k=="waypoint"
+                            and (side=="Alliance" or side=="Horde") and call(UnitFactionGroup,"player")==side
+                            and stockBuild==ver
+                            and clean(o) and o==nil and finite(r) and r==directStockPin.map
+                            and finite(epoch) and e==epoch and token and rawequal(n,token)
+                            and sameTravelPoint(p,directStockPin) and sameTravelPoint(p,call(rawRead))
+                            and call(owns,path,o,r)==true and call(maps.HasUserWaypoint)==true
+                            and rawequal(maps,C_Map) and rawequal(info,maps.GetMapInfo)
+                            and rawequal(vector,CreateVector2D)
+                            and rawequal(forward,maps.GetWorldPosFromMapPos) and rawequal(inverse,maps.GetMapPosFromWorldPos)
+                            and rawequal(best,maps.GetBestMapForUnit) and rawequal(navRead,AT.GetWalkingNavigationID)
+                            and rawequal(pinRead,AT.GetSelectedUserWaypoint) and rawequal(rawRead,AT.GetNativeUserWaypoint)
+                            and rawequal(epochRead,AT.GetSignedOverviewPinEpoch) and rawequal(owns,AT.DoesPublishedWaypointMatch)
+                            and rawequal(character,AT.char) and rawequal(settings,AT.db) and settings
+                            and settings.enabled~=false and settings.showQuestRoute~=false and rawequal(map,WorldMapFrame)
+                            and rawequal(view,map.GetMapID) and call(view,map)==id
+                            and rawequal(isVisible,map.IsVisible) and call(isVisible,map)==true
+                            and rawequal(readCanvas,map.GetCanvas) and rawequal(call(readCanvas,map),parent)
+                            and call(parent.GetWidth,parent)==w and call(parent.GetHeight,parent)==h
+                            and controllerWalkPhase()==outdoors and call(InCombatLockdown)==inCombat
+                            and call(AT.GetWalkingTravelSuspension)==nil
+                            and not AT.IsOpenMapPadSurfaceActive() and not AT.IsOpenMapDungeonSurfaceActive()
+                    end
+                end
+            end
             local u,v,outside,blank=project(pt.map,pt.x,pt.y,id,true,points,early)
             if u then
                 local p={u,v,outside}
@@ -2886,6 +2951,10 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     if snapshot and snapshot.metricWitness and call(snapshot.metricWitness)~=true then
         suspendWorldProjection("world-map placement or calibrated scale changed")
         return false
+    end
+    if stockWitness and stockWitness()~=true then
+        suspendWorldProjection("stock continent waypoint changed during projection")
+        return
     end
     if recoveryUsed and recoveryUsed()~=true then
         suspendWorldProjection("world-map placement or ground changed during preview recovery")

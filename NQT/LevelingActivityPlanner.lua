@@ -1959,9 +1959,9 @@ local function nearbyOutdoorFinish(s,c,sources,eligible)
     end
     return chosen
 end
--- Compare only: present one nearby, already-earned dungeon reward as
--- its own optional action. This does not rank a new pickup, promote a
--- dungeon run, or replace an outdoor plan or a genuine level-up hand-in.
+-- Present one nearby, already-earned dungeon reward separately. The
+-- caller may show it before a new Auto trip, not as a dungeon run,
+-- outdoor rank, or replacement for a genuine level-up hand-in.
 local function readyDungeonReview(s,c,sources,eligible,gap,unread)
     local Q=C_QuestLog
     if get(IsIndoors)~=false or get(IsInRaid)~=false or get(UnitIsDeadOrGhost,"player")~=false then return end
@@ -1996,7 +1996,7 @@ local function readyDungeonReview(s,c,sources,eligible,gap,unread)
     if not winner then return end
     local v=winner.proof
     return {id="payout:"..v.questID..":"..v.entity,kind="payout",stage="ready_turnin",
-        title=v.title,mapID=v.mapID,disposition="actionable",
+        title=v.title,mapID=v.mapID,disposition="actionable",directYards=winner.distance,
         evidence={available=1,reportedXP=winner.xp,estimatedXP=0,unknownRewards=0,scouts=0,
             rewardScope="observed_ready_turnin",coversNextLevel=false},
         steps={{kind="turnin",title=v.title,
