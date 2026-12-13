@@ -1,5 +1,5 @@
-## Nexus Quest Tools 1.5.1833 · WoW Forever
+## Nexus Quest Tools 1.5.1834 · WoW Forever
 
-- **Level Guide:** Leveling and Top 10 account for verified free quest-log slots. When you can only take one or two quests, the guide can put a stronger local batch first without hiding the other zone’s full XP total. The broader ranking returns when space opens.
-- **Rank Quest:** Fixed 10 delivery quests that pointed back to earlier item sources. Delivering the Relic now points to Vestia Moonspear, and The Gordunni Orb points to Uthel’nay.
-- **OpenMap:** Fixed the blank lower-floor route for the verified Show of Force hand-in in Redridge. The walking path stays the same.
+- **Level Guide:** Fixed a timing bug that could leave newly unlocked quests out of Leveling and Top 10. The guide now waits for the game to confirm the prerequisite turn-in before refreshing.
+- **Rank Quest:** Added verified trainer portraits to 22 Cooking and Riding objectives. Click a portrait to target the exact trainer when they’re nearby. The addon does not learn skills or buy anything.
+- **OpenMap:** Restored eight verified walking lines for standard-map pins across zone borders, including Wetlands to Arathi and Thousand Needles to and from Tanaris. The routes and minimap stayed unchanged.
