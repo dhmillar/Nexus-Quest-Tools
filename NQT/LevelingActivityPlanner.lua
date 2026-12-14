@@ -1484,8 +1484,16 @@ function AT.CollectLevelingPayoutSources(s,c)
         if id(q) and payoutField(r,"isQuestStart")==false and payoutField(r,"inProgress")==false then
             local x,y=payoutField(r,"x"),payoutField(r,"y")
             local prev=spots[q]
+            -- The stock POI schema allows an omitted childDepth. Accept
+            -- ordinary nil on the exact ready map, not a protected field,
+            -- projected child, or conflicting destination alias.
+            local depth,ui=r.childDepth,r.uiMapID
             if payoutField(r,"mapID")==c.mapID and payoutField(r,"isMapIndicatorQuest")==false
-                and payoutField(r,"childDepth")==0 and coordinate(x) and coordinate(y) and prev~=false
+                and ordinary(depth) and (depth==nil or depth==0)
+                and ordinary(ui) and (ui==nil or ui==c.mapID)
+                and ordinary(r.isMapTransition) and (r.isMapTransition==nil or r.isMapTransition==false)
+                and ordinary(r.isHidden) and (r.isHidden==nil or r.isHidden==false)
+                and coordinate(x) and coordinate(y) and prev~=false
                 and (not prev or prev.x==x and prev.y==y) then spots[q]={x=x,y=y}
             else spots[q]=false end
         end

@@ -4434,6 +4434,74 @@ function padOpenWake.floor(r)
     return W,X,Y,Z,side,build
 end
 
+
+-- One already published, ordinary local pin may sponsor a world-only reveal
+-- of its exact clipped pixels. The stitched callback never supplies a pin,
+-- a walk, a floor, or motion evidence.
+function AT.CaptureClippedStitchedPin(snapshot,map)
+    local p=painted
+    local v=call(GetUnitSpeed,"player")
+    if not (rawequal(map,padOpenWake.stitchedHideMap) and rawequal(map,WorldMapFrame)
+        and mapRoute==snapshot and p and p.snapshot==snapshot and p.minimapData
+        and not (p.coldGround or positionLost) and finite(p.at) and finite(lastRefreshAt) and p.at>=lastRefreshAt
+        and routeStatus=="routed" and statusQuest==-1 and selectionSource=="waypoint" and scopeWaypoint
+        and wantRoute() and finite(v) and v==0) then return end
+    local path,goal=snapshot.path,snapshot.selected
+    local readGuide=AT.IsLevelGuideNativeWaypoint
+    local guide=call(readGuide,goal)
+    local api,addon,maps=OpenMapAPI,OpenMap,C_Map
+    if not (path==currentPath and worldRetreadPoint(goal) and p.map==goal.map
+        and p.minimapData.rawPlayerChart==goal.map and call(map.GetMapID,map)==goal.map
+        and call(AT.IsActiveTownServiceWaypoint,goal)==false
+        and ordinary(guide) and guide~=true
+        and ordinary(api) and type(api)=="table" and ordinary(addon) and type(addon)=="table"
+        and ordinary(maps) and type(maps)=="table") then return end
+    local resolve=addon.GetModule
+    local module=call(resolve,addon,"worldmap",true)
+    if not (ordinary(module) and type(module)=="table" and call(module.OwnViewOn)==false
+        and ordinary(module.WaypointPoint) and type(module.WaypointPoint)=="function") then return end
+    local visible,display,side,settings,character=map.IsVisible,map.GetMapID,routeFaction(),AT.db,AT.char
+    local speed,show,ownView=GetUnitSpeed,api.Showing,module.OwnViewOn
+    local r={goal={map=goal.map,x=goal.x,y=goal.y},path=path,addon=addon,module=module,resolve=resolve,
+        read=module.WaypointPoint,manual=AT.GetManualTaxiWalkingPin,match=AT.DoesPublishedWaypointMatch,
+        echo=AT.IsNoncompetingOpenMapNativePin,epochRead=AT.GetSignedOverviewPinEpoch,
+        maps=maps,best=maps.GetBestMapForUnit,pose=maps.GetPlayerMapPosition,forward=maps.GetWorldPosFromMapPos,
+        body=UnitPosition,ground=AT.IsRecoveredWaypointOriginGround,info=maps.GetMapInfo,city=maps.IsCityMap}
+    local sampled,points,costs,yards,seg,frac0=
+        lastRefreshAt,path.waypoints,path.cumulativeYards,path.yards,snapshot.segment,snapshot.fraction
+    local function same()
+        local now,v=call(GetTime),call(speed,"player")
+        local guide=call(readGuide,r.goal)
+        return rawequal(readGuide,AT.IsLevelGuideNativeWaypoint) and ordinary(guide) and guide~=true and finite(v) and v==0 and finite(now) and finite(sampled) and now>=sampled and now-sampled<=refreshPeriod
+            and lastRefreshAt==sampled and mapRoute==snapshot and currentPath==path and painted==p
+            and routeStatus=="routed" and statusQuest==-1 and selectionSource=="waypoint" and scopeWaypoint
+            and wantRoute() and rawequal(settings,AT.db) and rawequal(character,AT.char)
+            and routeFaction()==side and rawequal(map,WorldMapFrame) and rawequal(visible,map.IsVisible)
+            and call(visible,map)==true and rawequal(display,map.GetMapID) and call(display,map)==r.goal.map
+            and rawequal(api,OpenMapAPI) and rawequal(show,api.Showing) and call(show)=="stitched"
+            and rawequal(addon,OpenMap) and rawequal(resolve,addon.GetModule)
+            and rawequal(ownView,module.OwnViewOn) and call(ownView)==false
+            and rawequal(r.manual,AT.GetManualTaxiWalkingPin) and rawequal(r.match,AT.DoesPublishedWaypointMatch)
+            and rawequal(r.echo,AT.IsNoncompetingOpenMapNativePin) and rawequal(r.epochRead,AT.GetSignedOverviewPinEpoch)
+            and rawequal(maps,C_Map) and rawequal(r.best,maps.GetBestMapForUnit)
+            and rawequal(r.pose,maps.GetPlayerMapPosition) and rawequal(r.forward,maps.GetWorldPosFromMapPos)
+            and rawequal(r.info,maps.GetMapInfo) and rawequal(r.city,maps.IsCityMap)
+            and rawequal(r.body,UnitPosition) and rawequal(r.ground,AT.IsRecoveredWaypointOriginGround)
+            and rawequal(speed,GetUnitSpeed)
+            and rawequal(path.waypoints,points) and rawequal(path.cumulativeYards,costs) and path.yards==yards
+            and snapshot.segment==seg and snapshot.fraction==frac0 and worldRetreadPoint(snapshot.selected)
+            and snapshot.selected.map==r.goal.map and snapshot.selected.x==r.goal.x and snapshot.selected.y==r.goal.y
+    end
+    if not same() then return end
+    r.owner,r.epoch,r.kind=padOpenWake.owner(r)
+    if not r.owner then return end
+    r.world,r.x,r.y,r.z,r.side,r.build=padOpenWake.floor(r)
+    if not r.world or not same() then return end
+    return function()
+        return same() and padOpenWake.floor(r)~=nil and padOpenWake.owner(r)~=nil and same()
+    end
+end
+
 function padOpenWake.arm(map)
     if not (scopeWaypoint and statusQuest==-1 and selectionSource=="waypoint" and routeStatus=="routed"
         and call(AT.GetWorldRouteDisplayStatus)=="walking path (Blizzard)") then return end
@@ -4520,7 +4588,12 @@ local function hookMap()
             pcall(padOpenWake.arm,map)
         else refreshControl() end
     end)
-    if ok then mapHooked=map end
+    if ok then
+        mapHooked=map
+        if type(AT.ClearClippedStitchedPin)=="function" and pcall(map.HookScript,map,"OnHide",function()
+            if rawequal(padOpenWake.stitchedHideMap,map) then pcall(AT.ClearClippedStitchedPin) end
+        end) then padOpenWake.stitchedHideMap=map end
+    end
 end
 
 local function ensureRouteArt()
@@ -4864,6 +4937,7 @@ function AT.InitQuestRoute()
             if painted then painted.turn,painted.turnBasis=nil,nil end
         end
         if event=="USER_WAYPOINT_UPDATED" then
+            call(AT.ClearClippedStitchedPin)
             delayedTaxiChart=nil
             if taxiManual then setTaxiRouteReceipts(taxiAuto,nil) end
             if indoorManual then setIndoorPinReceipt(nil) end

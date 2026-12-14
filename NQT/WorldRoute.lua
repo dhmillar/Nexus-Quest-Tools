@@ -4,6 +4,7 @@ local projectedPath, projectedMap, points
 local stitch,viewBounds,mapWise,mapWiseKey
 local surfaces={}
 local controller,crossingNoticeViewport
+local stitchedWake={}
 
 local function clean(v)
     return not issecretvalue or not issecretvalue(v)
@@ -364,8 +365,9 @@ local function project(src,x,y,dst,allowSibling,chart,strictWake)
 end
 
 -- Clip across visible map bounds without connecting missing or unsupported segments.
-local function clip(ax,ay,bx,by)
-    local left,right,top,bottom=viewBounds[1],viewBounds[2],viewBounds[3],viewBounds[4]
+local function clip(ax,ay,bx,by,bounds)
+    bounds=bounds or viewBounds
+    local left,right,top,bottom=bounds[1],bounds[2],bounds[3],bounds[4]
     local lowX,highX=math.min(ax,bx),math.max(ax,bx)
     local lowY,highY=math.min(ay,by),math.max(ay,by)
     if highX<left or lowX>right or highY<top or lowY>bottom then return end
@@ -423,8 +425,8 @@ local function checkedOpenMapEdge(scope,A,B,a,b,u,v,startX,startY)
     return good
 end
 
-local function line(i,w,h,ax,ay,bx,by,turnIn,artScale,waypoint)
-    local x,y,u,v=clip(ax,ay,bx,by)
+local function line(i,w,h,ax,ay,bx,by,turnIn,artScale,waypoint,bounds)
+    local x,y,u,v=clip(ax,ay,bx,by,bounds)
     if not x or (controller and x==u and y==v)
         or not controller and (math.abs(x-u)+math.abs(y-v))<.00001 then return false end
     local region=lines[i]
@@ -562,11 +564,145 @@ local function objective(quest,id,guide)
 end
 
 local worldRouteDisplay="hidden"
+
+local function clearStitchedWake()
+    local r=stitchedWake.pending
+    if not r then return end
+    stitchedWake.pending=nil
+    pcall(r.unregister,r,"OpenMap_ViewChanged")
+end
+AT.ClearClippedStitchedPin=clearStitchedWake
+
+local function liveStitchedViewport(r)
+    local api,map=r.api,r.map
+    if not (not controller and not mapWise and rawequal(stitch,api) and rawequal(api,OpenMapAPI)
+        and rawequal(r.overlay,overlay) and rawequal(r.legend,legend) and rawequal(r.lines,lines)
+        and rawequal(r.parent,canvas) and rawequal(projectedPath,r.path) and rawequal(projectedMap,r.id)
+        and rawequal(r.projected,points) and rawequal(r.maps,C_Map)
+        and rawequal(r.forward,r.maps.GetWorldPosFromMapPos) and rawequal(r.inverse,r.maps.GetMapPosFromWorldPos)
+        and rawequal(r.info,r.maps.GetMapInfo) and rawequal(r.vector,CreateVector2D) and rawequal(map,WorldMapFrame) and measurable(map)
+        and rawequal(r.visible,map.IsVisible) and call(r.visible,map)==true
+        and rawequal(r.getCanvas,map.GetCanvas) and rawequal(call(r.getCanvas,map),canvas)
+        and rawequal(r.getMap,map.GetMapID) and call(r.getMap,map)==r.id
+        and rawequal(r.port,map.ScrollContainer) and measurable(r.port) and measurable(canvas)
+        and rawequal(r.project,api.CanvasFromWorldPos) and rawequal(r.show,api.Showing)
+        and rawequal(r.active,api.IsStitched) and rawequal(r.getView,api.GetView)
+        and rawequal(r.register,api.RegisterCallback) and rawequal(r.unregister,api.UnregisterCallback)
+        and call(r.show)=="stitched" and call(r.active)==true and clean(MapWiseAPI) and MapWiseAPI==nil
+        and not AT.IsOpenMapDungeonSurfaceActive()
+        and call(canvas.GetWidth,canvas)==r.w and call(canvas.GetHeight,canvas)==r.h) then return end
+    local port=r.port
+    local l,b,pw,ph=call(port.GetRect,port)
+    local cl,cb,_,ch=call(canvas.GetRect,canvas)
+    local ps,cs=call(port.GetEffectiveScale,port),call(canvas.GetEffectiveScale,canvas)
+    if not finite(l) or not finite(b) or not finite(pw) or not finite(ph) or pw<=0 or ph<=0
+        or not finite(cl) or not finite(cb) or not finite(ch) or ch~=r.h
+        or not finite(ps) or not finite(cs) or ps<=0 or cs<=0 then return end
+    local u,v,zoom=call(r.getView)
+    if not fraction(u,v) or not finite(zoom) or zoom<=0 then return end
+    local x0,x1=(l*ps-cl*cs)/(r.w*cs),((l+pw)*ps-cl*cs)/(r.w*cs)
+    local y0,y1=((cb+ch)*cs-(b+ph)*ps)/(r.h*cs),((cb+ch)*cs-b*ps)/(r.h*cs)
+    if x1<=x0 or y1<=y0 then return end
+    return {x0,x1,y0,y1},math.max(1,cs/ps),u,v,zoom
+end
+
+local function armClippedStitchedPin(map,api,id,port,snapshot,w,h,strokes)
+    if not (strokes and #strokes>0 and #strokes<=127 and clean(api) and finite(api.major)
+        and api.major==1 and finite(api.version) and api.version>=7 and type(api.GetView)=="function"
+        and type(api.RegisterCallback)=="function" and type(api.UnregisterCallback)=="function"
+        and type(AT.CaptureClippedStitchedPin)=="function") then return end
+    local path=snapshot.path
+    local basis=points and points.stitchedBasis
+    if not (basis and rawequal(api,basis.api) and rawequal(api.CanvasFromWorldPos,basis.project)
+        and rawequal(C_Map,basis.maps) and rawequal(C_Map.GetWorldPosFromMapPos,basis.forward)
+        and rawequal(C_Map.GetMapPosFromWorldPos,basis.inverse) and rawequal(C_Map.GetMapInfo,basis.info)
+        and rawequal(CreateVector2D,basis.vector)) then return end
+    if path.coldForwardWaypoint or path.roadAware~=false or path.openMapCrossZoneProjection
+        or path.continentProjectionCarrier or path.verifiedDryFeeder or path.measuredFloorOrigin
+        or path.surveyedNarrowOrigin or path.questSurveyPhase or path.signedAlternative
+        or path.caveStaging or path.freewindApproach or path.gromgolApproach
+        or path.nearbyApproach or path.observedApproach or path.verifiedTurnInApproach
+        or path.durotarFloorArc or path.teldrassilFloorArc or snapshot.caveStaging
+        or snapshot.worldRetread or snapshot.metricWitness or snapshot.zeroAutoOrigin then return end
+    for i,pt in ipairs(path.waypoints) do
+        local xy=points[i]
+        if not (clean(pt) and type(pt)=="table" and pt.map==id and fraction(pt.x,pt.y)
+            and xy and not xy[3] and fraction(xy[1],xy[2])
+            and math.abs(pt.x-xy[1])<=.000001 and math.abs(pt.y-xy[2])<=.000001) then return end
+    end
+    local r={map=map,api=api,id=id,port=port,parent=canvas,overlay=overlay,legend=legend,lines=lines,
+        path=path,projected=points,w=w,h=h,visible=map.IsVisible,getCanvas=map.GetCanvas,getMap=map.GetMapID,
+        show=api.Showing,active=api.IsStitched,project=api.CanvasFromWorldPos,getView=api.GetView,
+        register=api.RegisterCallback,unregister=api.UnregisterCallback,maps=basis.maps,forward=basis.forward,
+        inverse=basis.inverse,info=basis.info,vector=basis.vector}
+    local old,_,u,v,zoom=liveStitchedViewport(r)
+    if not old then return end
+    for i=1,4 do if old[i]~=viewBounds[i] then return end end
+    local current=call(AT.CaptureClippedStitchedPin,snapshot,map)
+    if type(current)~="function" then return end
+    local function endpoints()
+        for _,i in ipairs({snapshot.segment,#path.waypoints}) do
+            local pt,xy=path.waypoints[i],r.projected[i]
+            local w,pos=call(r.forward,id,call(r.vector,pt.x,pt.y))
+            local x,y
+            if clean(pos) and pos then x,y=call(pos.GetXY,pos) end
+            if not finite(w) or not finite(x) or not finite(y) then return false end
+            local u,v=call(r.project,w,x,y)
+            if not fraction(u,v) or math.abs(u-xy[1])>.000001 or math.abs(v-xy[2])>.000001 then return false end
+        end
+        return true
+    end
+    stitchedWake.pending=r
+    local ok=pcall(r.register,r,"OpenMap_ViewChanged",function(event,a,b,z)
+        if stitchedWake.pending~=r then return end
+        if event~="OpenMap_ViewChanged" or not fraction(a,b) or not finite(z) then clearStitchedWake();return end
+        if a==u and b==v and z==zoom then return end
+        local bounds,scale,U,V,Z=liveStitchedViewport(r)
+        if not bounds or a~=U or b~=V or z~=Z or call(current)~=true then clearStitchedWake();return end
+        u,v,zoom=a,b,z
+        for _,s in ipairs(strokes) do
+            local x,y,p,q=clip(s[1],s[2],s[3],s[4],bounds)
+            if x and math.abs(x-p)+math.abs(y-q)>=.00001 then
+                clearStitchedWake()
+                local fresh,nowScale,c,d,e=liveStitchedViewport(r)
+                if not fresh or c~=a or d~=b or e~=z or nowScale~=scale or call(current)~=true then return end
+                for i=1,4 do if bounds[i]~=fresh[i] then return end end
+                if not endpoints() or call(current)~=true then return end
+                local n=0
+                for _,edge in ipairs(strokes) do
+                    if line(n+1,w,h,edge[1],edge[2],edge[3],edge[4],false,scale,true,bounds) then n=n+1 end
+                end
+                local settled,doneScale,j,k,f=liveStitchedViewport(r)
+                local invariant=settled and j==a and k==b and f==z and doneScale==scale and call(current)==true
+                if invariant then for i=1,4 do if settled[i]~=bounds[i] then invariant=false;break end end end
+                if not invariant or n==0 then
+                    if rawequal(overlay,r.overlay) then AT.HideWorldQuestRoute("OpenMap clipped pin changed") end
+                    return
+                end
+                legend:ClearAllPoints()
+                legend:SetPoint("TOP",canvas,"TOPLEFT",w*(bounds[1]+bounds[2])/2,-h*bounds[3]-15)
+                legend:SetTextColor(.40,.75,1)
+                legend:SetText("WALK TO WAYPOINT")
+                worldRouteDisplay="walking path (OpenMap)"
+                overlay:Show()
+                if call(current)~=true and rawequal(overlay,r.overlay) then
+                    AT.HideWorldQuestRoute("OpenMap clipped pin changed")
+                end
+                return
+            end
+        end
+    end)
+    if not ok or not rawequal(stitchedWake.pending,r) then
+        if stitchedWake.pending==r then clearStitchedWake() else pcall(r.unregister,r,"OpenMap_ViewChanged") end
+    end
+end
+
 function AT.GetWorldRouteDisplayStatus()
     return worldRouteDisplay
 end
 
 function AT.HideWorldQuestRoute(reason)
+    clearStitchedWake()
     worldRouteDisplay=type(reason)=="string" and reason or "hidden"
     if overlay then call(overlay.Hide,overlay) end
     if lines then
@@ -585,6 +721,7 @@ end
 -- world-map canvas. Drop only projected pixels; the walking route and pin
 -- are still valid and the minimap can keep painting them independently.
 function AT.InvalidateWorldRouteProjection()
+    clearStitchedWake()
     projectedPath,projectedMap,points=nil,nil,nil
 end
 local function suspendWorldProjection(reason)
@@ -2436,6 +2573,7 @@ function AT.IsClosedIdleRouteLookupCurrent(r,character,order)
 end
 
 function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
+    clearStitchedWake()
     local nav,kind
     if idle and status=="no_quest" and quest==nil and snapshot==nil
         and type(AT.ReadIdleWalkingNavigationID)=="function" then
@@ -2765,6 +2903,10 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     legend:ClearAllPoints()
     legend:SetPoint("TOP",canvas,"TOPLEFT",w*(viewBounds[1]+viewBounds[2])/2,-h*viewBounds[3]-15)
     local used,x,y,text=0
+    local clippedStrokes
+    local watchClipped=stitch and not (pad or m or ownCanvas or flight) and port and waypoint and status=="routed"
+        and walk and #snapshot.path.waypoints<=128 and snapshot.selected and snapshot.selected.map==id
+        and finite(stitch.version) and stitch.version>=7 and type(port.GetRect)=="function" and type(canvas.GetRect)=="function"
     local edgeScope,recoveryUsed,stockWitness,stockChecked
     if walk then
         local path=snapshot.path
@@ -2883,6 +3025,8 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
                 recoverPending=recoverPending==true,stockRoundTrip=stockRoundTrip,
                 stockMaps=stockRoundTrip and maps or nil,stockForward=stockRoundTrip and forward or nil,
                 stockInverse=stockRoundTrip and inverse or nil,
+                stitchedBasis=stitch and {api=stitch,project=stitch.CanvasFromWorldPos,maps=C_Map,vector=CreateVector2D,
+                    forward=C_Map.GetWorldPosFromMapPos,inverse=C_Map.GetMapPosFromWorldPos,info=C_Map.GetMapInfo},
                 crossOpen=edgeScope~=nil,edgeBasis=edgeScope and {maps=edgeScope.maps,info=edgeScope.info,
                     forward=edgeScope.forward,inverse=edgeScope.inverse,vector=edgeScope.vector}}
         end
@@ -3054,7 +3198,15 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         local a,b,edge=at(first)
         local headX,headY,tailX,tailY
         local function flush()
-            if headX and line(used+1,w,h,headX,headY,tailX,tailY,turnIn,artScale,waypoint) then used=used+1 end
+            if headX then
+                if line(used+1,w,h,headX,headY,tailX,tailY,turnIn,artScale,waypoint) then
+                    used=used+1
+                    clippedStrokes=nil
+                elseif watchClipped and used==0 then
+                    clippedStrokes=clippedStrokes or {}
+                    clippedStrokes[#clippedStrokes+1]={headX,headY,tailX,tailY}
+                end
+            end
             headX,headY,tailX,tailY=nil,nil,nil,nil
         end
         for i=first,last-1 do
@@ -3239,5 +3391,6 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         or calculating and "planning"
         or "no walking geometry"
     if text or used>0 then overlay:Show() else overlay:Hide() end
+    if used==0 and clippedStrokes then armClippedStitchedPin(map,stitch,id,port,snapshot,w,h,clippedStrokes) end
 end
 
