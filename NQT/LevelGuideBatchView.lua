@@ -1137,6 +1137,14 @@ local campaignStarterNames={
     [86804]="Elder Bramblesnap", [86925]="Legashi Cauldron", [86926]="Legashi Cauldron",
     [86927]="Legashi Cauldron", [86812]="Elder Bramblesnap", [86813]="Elder Bramblesnap",
 }
+local function appendCampaignContinuation(index,pred,entry)
+    local list=index[pred]
+    if list==nil then list={};index[pred]=list end
+    if not list then return end
+    for _,e in ipairs(list) do if e.questID==entry.questID then return end end
+    if #list<3 then list[#list+1]=entry
+    else index[pred]=false end -- no speculative choice among many branches
+end
 local function addCampaignPreview(index,q,p,snapshot,chartNames)
     local actor=campaignStarterNames[q.id]
     local data=AT.ForeverLevelGuideQuests
@@ -1170,16 +1178,47 @@ local function addCampaignPreview(index,q,p,snapshot,chartNames)
     if #needed==0 then return end
     local entry={questID=q.id,title=q.name,actor=actor,chart=chart,mapID=rule[8],
         dungeon=p.kind=="dungeon" and safeTitle(p.name) or nil,paid=paid,waiting=waiting}
-    for _,pred in ipairs(needed) do
-        local list=index[pred]
-        if list==nil then list={};index[pred]=list end
-        if list then
-            local fresh=true
-            for _,e in ipairs(list) do if e.questID==q.id then fresh=false;break end end
-            if fresh and #list<3 then list[#list+1]=entry
-            elseif fresh then index[pred]=false end
-        end
+    for _,pred in ipairs(needed) do appendCampaignContinuation(index,pred,entry) end
+end
+-- An all-of outdoor chapter can be useful before it has only one gate
+-- left. This uses the same signed rule that withholds the native offer.
+-- It is an optional continuation preview, not extra ranked/earned XP.
+local function addOutdoorGateCampaign(index,q,p,snapshot,chartNames,rule)
+    local family=rule and rule[10]
+    if not (type(family)=="table" and #family>=2 and #family<=3 and not rule[11] and not rule[12]
+        and p.kind=="zone" and p.map==snapshot.currentMap and p.id==snapshot.currentPlaceID
+        and p.map==rule[7] and q.name==rule[5] and q.levelingOutdoorHardPrior=="unpaid_outdoor_prior") then return end
+    local identity=snapshot.levelingOfferIdentity
+    local side=identity and (identity.faction=="Alliance" and 1 or identity.faction=="Horde" and 2)
+    local g=q.giver
+    if not (side and (rule[6]==0 or rule[6]==side) and g and g.map==p.map and g.entity==rule[8] and g.name==rule[9]
+        and not (g.displayOnly or g.startReference or g.pickup)) then return end
+    local actor,entity=read(AT.MatchLevelGuideMapOfferContact,q.id,p.map,g.x,g.y,side)
+    if actor~=rule[9] or entity~=rule[8] then return end
+    local chart=chartNames[p.map]
+    if chart==nil then
+        local info=read(C_Map and C_Map.GetMapInfo,p.map)
+        chart=type(info)=="table" and ordinary(info.mapType) and info.mapType==3 and safeTitle(info.name) or false
+        chartNames[p.map]=chart
     end
+    if not chart then return end
+    local data,history=AT.ForeverLevelGuideQuests,snapshot.completed
+    local paid,waiting,needed,seen,requirements={},{},{},{},{}
+    for _,pred in ipairs(family) do
+        local row=id(pred) and data and data[pred]
+        local title=row and safeTitle(row[9])
+        local done=history and history[pred]
+        if not (title and row[8]==0 and pred~=q.id and not seen[pred] and ordinary(done)
+            and type(done)=="boolean" and not (snapshot.hiddenQuestIDs and snapshot.hiddenQuestIDs[pred])) then return end
+        seen[pred]=true
+        requirements[#requirements+1]={id=pred,title=title,paid=done}
+        if done then paid[#paid+1]=title
+        else waiting[#waiting+1]=title;needed[#needed+1]=pred end
+    end
+    if #needed<2 then return end -- use the existing exact last-gate path
+    local entry={questID=q.id,title=q.name,actor=actor,chart=chart,mapID=p.map,
+        paid=paid,waiting=waiting,outdoorGateRequirements=requirements}
+    for _,pred in ipairs(needed) do appendCampaignContinuation(index,pred,entry) end
 end
 -- A short, documented hand-off can cross a chart or change from
 -- outdoor prep to dungeon work without becoming part of today's pickup plan.
@@ -1200,7 +1239,14 @@ local function strictProspectUnlocks(places,snapshot)
                         -- Ambiguous even if the alternate isn't in this area's rows.
                         unlocks[earlier]=false
                     end
-                elseif not link then addCampaignPreview(campaigns,q,p,snapshot,charts) end
+                elseif not link then
+                    addCampaignPreview(campaigns,q,p,snapshot,charts)
+                    if q.levelingOutdoorHardPrior=="unpaid_outdoor_prior" and p.map==snapshot.currentMap then
+                        local data=AT.ForeverLevelGuideQuests
+                        local rule=read(AT.GetLevelGuideOutdoorPaidPrior,q.id,data and data[q.id],p)
+                        addOutdoorGateCampaign(campaigns,q,p,snapshot,charts,rule)
+                    end
+                end
             end
         end
     end
@@ -3271,6 +3317,51 @@ local function unlockInstruction(area,item)
 end
 -- This is only a prerequisite overview, not a Chapter to arm. The
 -- audience must still be the character whose chart/level/offer was read.
+local function currentOutdoorGateContinuation(entry,area,item,snapshot)
+    local Q=C_QuestLog
+    if not Q then return end
+    if read(Q.IsOnQuest,entry.questID)~=false or read(Q.IsQuestFlaggedCompleted,entry.questID)~=false
+        or read(Q.IsQuestDisabledForSession,entry.questID)~=false or read(Q.IsRepeatableQuest,entry.questID)~=false
+        or read(Q.IsQuestReplayable,entry.questID)==true then return end
+    local copy={}
+    for k,v in pairs(entry) do copy[k]=v end
+    copy.held,copy.alsoAvailable,copy.deferred={}, {}, {}
+    local incomplete=0
+    for _,req in ipairs(entry.outdoorGateRequirements) do
+        local quest=req.id
+        local held=read(Q.IsOnQuest,quest)
+        local paid=read(Q.IsQuestFlaggedCompleted,quest)
+        local redeemed=AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[quest]==true
+        if (held~=true and held~=false) or read(Q.IsRepeatableQuest,quest)~=false
+            or read(Q.IsQuestReplayable,quest)==true or read(Q.IsQuestDisabledForSession,quest)~=false then return end
+        if req.paid then
+            if held~=false or not (paid==true or redeemed) then return end
+        else
+            if paid~=false or redeemed then return end
+            incomplete=incomplete+1
+            if quest~=item.id then
+                if held then
+                    if not (snapshot.listedQuestIDs and snapshot.listedQuestIDs[quest])
+                        or read(Q.IsFailed,quest)~=false then return end
+                    copy.held[#copy.held+1]=req.title
+                else
+                    local src=area.sources[quest]
+                    local q=src and src.quest
+                    local offer=src and src.offerPlaceID
+                    local giver=q and q.giver
+                    local actor=src and src.offerMap==entry.mapID and hasOffer(q,offer)
+                        and read(AT.GetLevelGuideOfferActor,q,offer)
+                    if safeTitle(actor) and giver and actor==giver.name
+                        and not (giver.displayOnly or giver.startReference or giver.pickup
+                            or q.journeyCarriedStartItem or q.journeyReadyElsewhere) then
+                        copy.alsoAvailable[#copy.alsoAvailable+1]=req.title.." from "..actor
+                    else copy.deferred[#copy.deferred+1]=req.title end
+                end
+            end
+        end
+    end
+    return incomplete>=2 and copy or nil
+end
 function AT.GetLevelingCampaignContinuations(area,item,snapshot)
     local group=area and item and area.campaignNext and area.campaignNext[item.id]
     local stamp=snapshot and snapshot.levelingOfferIdentity
@@ -3288,9 +3379,32 @@ function AT.GetLevelingCampaignContinuations(area,item,snapshot)
     if not (from and from.offerMap==snapshot.currentMap and hasOffer(from.quest,from.offerPlaceID)
         and from.quest.eligible==true) then return end
     local locale=read(GetLocale)
-    if locale=="enUS" or locale=="enGB" then return group end
+    if locale~="enUS" and locale~="enGB" then return end
+    local visible={}
+    for _,entry in ipairs(group) do
+        if entry.outdoorGateRequirements then
+            entry=currentOutdoorGateContinuation(entry,area,item,snapshot)
+        end
+        if entry then visible[#visible+1]=entry end
+    end
+    return #visible>0 and visible or nil
 end
 function AT.FormatLevelingCampaignContinuation(r,compact)
+    if r.outdoorGateRequirements then
+        local contact=r.actor.." in "..r.chart
+        local progress=("%d/%d required hand-ins done."):format(#r.paid,#r.outdoorGateRequirements)
+        if compact then
+            return progress.." Still needed: "..table.concat(r.waiting,", ")
+                ..". Then check "..contact.."; pickup not confirmed."
+        end
+        return r.title.." requires all listed hand-ins. "..progress
+            .."\nStill needed: "..table.concat(r.waiting,", ").."."
+            ..(#r.paid>0 and ("\nHanded in: "..table.concat(r.paid,", ")..".") or "")
+            ..(#r.held>0 and ("\nAlready in your log: "..table.concat(r.held,", ")..".") or "")
+            ..(#r.alsoAvailable>0 and ("\nAlso offered here: "..table.concat(r.alsoAvailable,", ")..".") or "")
+            ..(#r.deferred>0 and ("\nPickup not confirmed for: "..table.concat(r.deferred,", ")..".") or "")
+            .."\nAfter those hand-ins, check "..contact..". Follow-up pickup not confirmed."
+    end
     local all=#r.waiting==1
     local contact=r.actor.." in "..r.chart
     if compact then
@@ -4523,6 +4637,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
     details.body:SetPoint("TOPLEFT",content,"TOPLEFT")
     details.acquireHead=ink(content,12,mint)
     details.acquireText=ink(content,14,white,true)
+    details.gatesHead=ink(content,12,mint)
+    details.gatesText=ink(content,14,white,true)
     details.finishHead=ink(content,12,mint)
     details.finishText=ink(content,14,white,true)
     details.xpHead=ink(content,12,mint)
@@ -4567,7 +4683,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         face(b.caption,12)
         return b
     end
-    for i=1,4 do
+    for i=1,5 do
         local j=i
         details.jumps[i]=stepClick("",function()
             local r=details.sections[j]
@@ -5012,7 +5128,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             legend(not ax and "Area only" or not selected and "Stop off view" or #taken>1 and "Select a stop" or "Wheel to zoom")
         end
     end
-    function desk:ReadStep(boxX,boxY,boxW,boxH,item,goal,contact,finish,whyXP)
+    function desk:ReadStep(boxX,boxY,boxW,boxH,item,goal,contact,finish,whyXP,gates)
         details:SetShown(self.reading~=nil and self.reading.id==item.id)
         if not details:IsShown() then self.reading=nil;details.rendered=nil;return end
         box(details,self,boxX,boxY,boxW,boxH)
@@ -5043,6 +5159,10 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         details.acquireHead:SetShown(hasAcquisition);details.acquireText:SetShown(hasAcquisition)
         if hasAcquisition then block(details.acquireHead,details.acquireText,"ACQUISITION",acquisition,"Sources")
         else details.acquireText:SetText("") end
+        local hasGates=type(gates)=="string" and gates~=""
+        details.gatesHead:SetShown(hasGates);details.gatesText:SetShown(hasGates)
+        if hasGates then block(details.gatesHead,details.gatesText,"CHAPTER PREREQUISITES",gates,"Chapter")
+        else details.gatesText:SetText("") end
         block(details.finishHead,details.finishText,"AFTER THE OBJECTIVES",finish,"Hand-in")
         block(details.xpHead,details.xpText,"QUEST XP",whyXP,"XP")
         local overflow=h+4>sh+3
@@ -5336,12 +5456,19 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local goal=item.fee and AT.LevelingForecastFeeText(item.fee) or item.reputationGoal or read(AT.GetLevelingFieldGoal,item.id)
         local unlock=unlockInstruction(a,item)
         local continuation=AT.GetLevelingCampaignContinuations(a,item,w.result)
+        local gateProgress,gates,gateCount=nil,{},0
         for _,option in ipairs(continuation or {}) do
             local line=AT.FormatLevelingCampaignContinuation(option)
-            unlock=unlock and (unlock.."\n\n"..line) or line
+            if option.outdoorGateRequirements then
+                gateCount=gateCount+1
+                gates[#gates+1]=line
+                gateProgress=("%d/%d hand-ins for %s. See Steps."):format(
+                    #option.paid,#option.outdoorGateRequirements,option.title)
+            else unlock=unlock and (unlock.."\n\n"..line) or line end
         end
+        if gateCount>1 then gateProgress=("%d follow-ups need more hand-ins. See Steps."):format(gateCount) end
         local goalLabel=goal and (item.fee and "BEFORE PAYMENT" or item.actionable and "AFTER ACCEPTING" or "IF OFFERED") or "BEFORE MOVING ON"
-        label(self.goalLabel,self,x,line+(short and 5 or 10),r,16,goalLabel..(unlock and "  /  CHAIN IN STEPS" or ""))
+        label(self.goalLabel,self,x,line+(short and 5 or 10),r,16,goalLabel..((unlock or gateProgress) and "  /  CHAIN IN STEPS" or ""))
         local goalBottom=buttons-(noticeText and 36 or 7)
         local sweep,shared,killOnly,groupHere,totalHere,previewContact
         if courseFirst then
@@ -5354,7 +5481,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         else self.contactGroup=nil end
         self:RememberStockContact(a,e,not sole and not courseFirst and groupHere,not sole and not courseFirst and previewContact)
         local heldPair=not (sole or shared or groupHere) and AT.GetLevelingHeldFieldPair(a,e,w.result,cap)
-        if heldPair and not unlock then
+        if heldPair and not unlock and not gateProgress then
             label(self.goalLabel,self,x,line+(short and 5 or 10),r,16,goalLabel.."  /  SHARED FIELD")
         end
         local contactText=groupHere and contactPlanText(item,previewContact,groupHere,totalHere)
@@ -5430,6 +5557,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
                 or heldPair and ("Shared target: "..heldPair.target..". Pick up this quest first. See Steps.")
                 or contactText and "Pick up the other quests at this contact. See Steps for the order." or instruction)
             or "Use Steps to read the details."
+        if gateProgress and not alternate and not (elsewhere or shared or heldPair or contactText or item.fee)
+            and goalBottom-goalY>=42 then inline=instruction.."\n"..gateProgress end
         if alternate then
             self.goalLabel:SetText(variant.key=="work" and "AFTER PICKUP" or "AFTER OBJECTIVES")
             inline=variant.direction
@@ -5452,7 +5581,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
                 offset=offset+span+4
             end
         end
-        self:ReadStep(left+8,bodyTop,pane,foot-bodyTop-7,item,full,actor,finish,whyXP)
+        self:ReadStep(left+8,bodyTop,pane,foot-bodyTop-7,item,full,actor,finish,whyXP,table.concat(gates,"\n\n"))
         local cw=math.floor((width-16)/3)
         local match=id(a.lo) and id(a.hi) and a.lo<=w.result.level and w.result.level<=a.hi
         local alt=zones[rank==1 and 2 or 1]

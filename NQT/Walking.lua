@@ -2012,7 +2012,7 @@ local function switchedStockPoints(t,available)
             if needsPOI then
                 -- Only the documented stock objective marker, not a
                 -- map indicator, starter, ambiguous projection or hint.
-                if rawget(p,"isMapIndicatorQuest")~=false then return false end
+                if rawget(p,"isMapIndicatorQuest")~=false or t.uniquePOI and seen then return false end
                 if not goal then goal={map=t.map,x=px,y=py};packet="poi" end
                 seen=true
             end
@@ -2200,6 +2200,113 @@ function AT.GetWarmAutomaticNativeQuestRouteToken(waypointOnly)
     end
 end
 
+-- Same automatic quest, new objective. A typed native POI can settle
+-- before either waypoint reader. Do not extend cold/different-ID, manual,
+-- cross-chart, credit-retired or pending-job authority to this case.
+local function wakeWarmPOI(expected,current,job)
+    local old=expected.autoAuthority
+    local claim=expected.warmNative
+    local maps,log,stock=claim.maps,claim.log,claim.stock
+    local now=time()
+    local p=job and job.path
+    if not (expected==current and not expected.stale and not expected.turnIn and old and old.map==expected.map
+        and finite(now) and now>=expected.at and now-expected.at<=.8 and job and job==state and not job.cancel
+        and job.source=="nearby" and p and lastPublished and lastPublished.path==p and not job.road and not job.turnIn
+        and exactDryRetryGoal(job.best,old) and exactDryRetryGoal(lastPublished.target,old)
+        and p.roadAware==false and not (p.signedAlternative or p.surveyedNarrowOrigin or p.measuredFloorOrigin
+            or p.verifiedDryFeeder or p.caveStaging or p.questSurveyPhase or p.verifiedTurnInApproach
+            or p.durotarFloorArc or p.teldrassilFloorArc or p.observedApproach or p.nearbyApproach
+            or p.gromgolApproach or p.freewindApproach)) then return false end
+    local _,build=safe(GetBuildInfo)
+    local world=job.originWorld
+    if not (clean(build) and (build=="71139" or build=="71309" or build=="71346")
+        and (world==0 or world==1) and (claim.side=="Alliance" or claim.side=="Horde")) then return false end
+    local root=world==0 and 1415 or 1414
+    local t={quest=expected.quest,map=expected.map,at=now,uniquePOI=true,warmNative={
+        generation=claim.generation,owner=claim.owner,settings=claim.settings,
+        maps=maps,stock=stock,log=log,side=claim.side,build=build,parent=root},
+        scoped=log.GetNextWaypointForMap,global=log.GetNextWaypoint,poi=log.GetQuestsOnMap,
+        mapReader=maps.GetPlayerMapPosition,forward=maps.GetWorldPosFromMapPos,inverse=maps.GetMapPosFromWorldPos,
+        ownerRead=stock.GetSuperTrackedQuestID,readyRead=log.ReadyForTurnIn}
+    local api,addon=OpenMapAPI,OpenMap
+    if not clean(api) or not clean(addon) then return false end
+    local resolve,module,read,version
+    if api~=nil or addon~=nil then
+        if type(api)~="table" or type(addon)~="table" or not finite(api.version) or api.version<7
+            or not clean(api.major) or api.major~=1 then return false end
+        version,resolve=api.version,addon.GetModule
+        module=safe(resolve,addon,"worldmap",true)
+        if not clean(module) or type(module)~="table" then return false end
+        read=module.WaypointPoint
+        if not clean(read) or type(read)~="function" then return false end
+    end
+    local has,get=maps.HasUserWaypoint,maps.GetUserWaypoint
+    local best,body,hit,info,city,vector=maps.GetBestMapForUnit,UnitPosition,maps.GetMapInfoAtPosition,
+        maps.GetMapInfo,maps.IsCityMap,CreateVector2D
+    local generation=nativePinPlacementRevision
+    local function identities()
+        return rawequal(maps,C_Map) and generation==nativePinPlacementRevision
+            and rawequal(has,maps.HasUserWaypoint) and rawequal(get,maps.GetUserWaypoint)
+            and rawequal(best,maps.GetBestMapForUnit) and rawequal(body,UnitPosition)
+            and rawequal(hit,maps.GetMapInfoAtPosition) and rawequal(info,maps.GetMapInfo)
+            and rawequal(city,maps.IsCityMap) and rawequal(vector,CreateVector2D)
+            and rawequal(api,OpenMapAPI) and rawequal(addon,OpenMap)
+            and (not module or finite(api.version) and api.version==version and clean(api.major) and api.major==1
+                and rawequal(resolve,addon.GetModule) and rawequal(read,module.WaypointPoint))
+            and rawequal(claim.owner,AT.char) and rawequal(claim.settings,AT.db) and switchedReadersMatch(t)
+    end
+    local function freePin()
+        if not identities() then return false end
+        if module then
+            if not rawequal(safe(resolve,addon,"worldmap",true),module) then return false end
+            local ok,m,x,y,owns=pcall(read)
+            if not (ok and clean(m) and m==nil and clean(x) and x==nil and clean(y) and y==nil
+                and clean(owns) and (owns==nil or owns==false)) then return false end
+        end
+        local ok,seen=pcall(has)
+        local clear,raw=pcall(get)
+        return ok and clean(seen) and seen==false and clear and clean(raw) and raw==nil and identities()
+    end
+    local function typed(row,id,kind,up)
+        local a,b,c
+        if clean(row) and type(row)=="table" then a,b,c=rawget(row,"mapID"),rawget(row,"mapType"),rawget(row,"parentMapID") end
+        return finite(a) and a==id and finite(b) and b==kind and finite(c) and c==up
+    end
+    local function currentGround()
+        local kinds=Enum and Enum.UIMapType
+        local urban=safe(city,t.map)
+        local bx,by,z,w=safe(body,"player")
+        if not (clean(urban) and urban==false and finite(bx) and finite(by) and finite(z) and finite(w) and w==world
+            and typed(safe(info,root),root,kinds and kinds.Continent or 2,947)) then return false end
+        local id,v=safe(t.inverse,w,safe(vector,bx,by),root)
+        local u,k=safe(function()return v:GetXY()end)
+        if not (finite(id) and id==root and goodPlace({map=id,x=u,y=k}) and (u~=0 or k~=0)) then return false end
+        local W,r=safe(t.forward,root,v)
+        local x,y=safe(function()return r:GetXY()end)
+        return finite(W) and W==w and finite(x) and finite(y) and (x-bx)^2+(y-by)^2<=.10^2
+            and typed(safe(hit,root,u,k),t.map,kinds and kinds.Zone or 3,root)
+    end
+    local function current(goal)
+        if not (freePin() and switchedQuestUsable(t) and switchedDryGround(t,goal)
+            and currentGround() and switchCanonicalObjective(t,goal)
+            and exactDryRetryGoal(switchedStockPoints(t,"poi"),goal)) then return false end
+        return freePin() and postCreditContext(t)
+    end
+    if not (freePin() and postCreditContext(t) and switchedQuestUsable(t)) then return false end
+    local goal=switchedStockPoints(t,"poi")
+    if not goal or exactDryRetryGoal(goal,old)
+        or candidateCache~=expected or state~=job or job.path~=p then return false end
+    local function revalidate()
+        return candidateCache==expected and state==job and job.path==p and current(goal)
+    end
+    local fresh=currentTargets(t.quest,t.map,true,{cache=expected,point=goal,revalidate=revalidate})
+    if not fresh then return false end
+    fresh.firstSwitchPOI={scope=t,point=goal,packet="poi",warmPOI=current}
+    clear()
+    lastPublished,lastRouteProgress=nil,nil
+    return true
+end
+
 function AT.WakeWarmAutomaticNativeQuestRoute(expected,waypointOnly)
     if waypointOnly then
         -- The QuestLog notification carries no owner or point. Its only
@@ -2255,6 +2362,9 @@ function AT.WakeWarmAutomaticNativeQuestRoute(expected,waypointOnly)
         -- partial, hidden, sentinel or cross-chart sample as that gap.
         local ok
         ok,m,x,y=readGlobal()
+        if not resumed and ok and clean(m) and m==nil and clean(x) and x==nil and clean(y) and y==nil then
+            return wakeWarmPOI(expected,current,job)
+        end
         if not ok or not finite(m) or m~=expected.map then return false end
         mx,my=x,y
     end
@@ -4027,6 +4137,9 @@ local function failActiveDestination(job,why,projectionReady)
 end
 
 local function firstSwitchStillCurrent(first,cache)
+    if first.warmPOI then
+        return exactDryRetryGoal(cache.autoAuthority,first.point) and safe(first.warmPOI,first.point)==true
+    end
     return (not first.latePose or rawequal(first.scope.latePoseBody,UnitPosition))
         and exactDryRetryGoal(cache.autoAuthority,first.point) and switchedReadersMatch(first.scope) and switchedQuestUsable(first.scope)
         and switchedDryGround(first.scope,first.point,true,first.bodyOnly) and switchCanonicalObjective(first.scope,first.point)
@@ -4308,10 +4421,40 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
             job.path=path
             if ownAutoQuest(job.quest,job.source) and AT.QueueCurrentAutoQuestPaint then
                 local owner=AT.char
+                local checkPOI
+                if first and first.warmPOI then
+                    local last=path.waypoints[#path.waypoints]
+                    local cell=AT.IsBundledRawStockWaypointCell
+                    local n,yards=#path.waypoints,path.yards
+                    local points,costs,nav=path.waypoints,path.cumulativeYards,path.navVersion
+                    local map,x,y=last.map,last.x,last.y
+                    checkPOI=function(geometryOnly)
+                        if not (path.roadAware==false and not job.usingBackup and not (path.signedAlternative
+                            or path.verifiedDryFeeder or path.measuredFloorOrigin or path.surveyedNarrowOrigin
+                            or path.questSurveyPhase or path.caveStaging or path.verifiedTurnInApproach
+                            or path.nearbyApproach or path.observedApproach or path.gromgolApproach or path.freewindApproach
+                            or path.durotarFloorArc or path.teldrassilFloorArc)
+                            and exactDryRetryGoal(job.best,first.point) and map==first.point.map
+                            and rawequal(points,path.waypoints) and rawequal(costs,path.cumulativeYards)
+                            and #points==n and rawequal(points[n],last) and goodPlace(last)
+                            and last.map==map and last.x==x and last.y==y and path.yards==yards and path.navVersion==nav
+                            and clean(costs) and type(costs)=="table" and #costs==n and costs[n]==yards
+                            and rawequal(cell,AT.IsBundledRawStockWaypointCell)) then return false end
+                        local w,v=safe(first.scope.forward,map,safe(CreateVector2D,x,y))
+                        local u,k=safe(function()return v:GetXY()end)
+                        return finite(w) and w==job.originWorld and finite(u) and finite(k)
+                            and safe(cell,first.point,w,u,k)==true
+                            and (geometryOnly or safe(first.warmPOI,first.point)==true)
+                            and rawequal(cell,AT.IsBundledRawStockWaypointCell)
+                    end
+                    if not checkPOI(true) then clear();return end
+                end
                 AT.QueueCurrentAutoQuestPaint(path,function()
                     return owner==AT.char and state==job and job.path==path and ownAutoQuest(job.quest,job.source)
-                        and isTurnIn(job.quest)==job.turnIn and not travelSuspension()
-                end)
+                        and isTurnIn(job.quest)==job.turnIn and not travelSuspension() and (not checkPOI or checkPOI())
+                end,checkPOI and function()
+                    if state==job and job.path==path then clear() end
+                end or nil)
             elseif cooperative and (job.source=="selected" or job.source=="watched" and job.from.selectedTaxiPaint
                 and job.from.selectedTaxiPaint.watched) and not job.road
                 and job.from.selectedTaxiPaint and AT.QueueCurrentAutoQuestPaint then
