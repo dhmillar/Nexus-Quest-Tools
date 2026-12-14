@@ -1,143 +1,173 @@
 diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
-index ba6d14f..11212dd 100644
+index 11212dd..681f4c8 100644
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -16895,6 +16895,18 @@ function AT.WatchLevelingPaidUnlock(w,paid)
-         and s.currentMap==safe(M and M.GetBestMapForUnit,"player") and safe(IsInInstance)==false
-         and safe(UnitOnTaxi,"player")==false and s.completed[paid]~=true
-         and safe(Q and Q.IsRepeatableQuest,paid)==false) then return end
-+    local pending=probe.unlock
-+    if pending and (pending.scope~=scope or pending.owner~=stamp.owner or pending.guid~=stamp.guid
-+        or pending.level~=stamp.level or pending.faction~=stamp.faction or pending.raw~=stamp.rawMapID) then
-+        probe.unlock,pending=nil,nil
-+    end
-+    -- A burst of different payouts can precede one native quest update.
-+    -- Do not evict the first known gate, replenish a duplicate, or turn
-+    -- unrelated payouts into an unbounded local scan.
-+    if pending then
-+        if #pending>=3 then return end
-+        for _,entry in ipairs(pending) do if entry.paid==paid then return end end
-+    end
-     local data,db=AT.ForeverLevelGuideQuests,AT.NQTDB
-     local ids,n,hasSigned={},0,false
-     local side=stamp.faction=="Alliance" and 1 or stamp.faction=="Horde" and 2
-@@ -16934,21 +16946,16 @@ function AT.WatchLevelingPaidUnlock(w,paid)
-             break
-         end
+@@ -17733,6 +17733,12 @@ local function buildWindow()
      end
--    if n>0 then probe.unlock={paid=paid,scope=scope,left=3,ids=ids,stamp=stamp,side=side,
--        settling=hasSigned and 5 or nil} end
--end
--function AT.PeekLevelingPaidUnlock(w,s,probe)
--    local u=probe.unlock
--    if not u then return end
--    local stamp,view=s.levelingOfferIdentity,w.batchView
--    if not (stamp and stamp.owner==u.stamp.owner and stamp.owner==AT.char
--        and stamp.guid==u.stamp.guid and stamp.guid==safe(UnitGUID,"player")
--        and stamp.faction==u.stamp.faction and stamp.faction==safe(UnitFactionGroup,"player")
--        and stamp.level==u.stamp.level and stamp.level==AT.GetLiveLevelGuideLevel()
--        and stamp.rawMapID==u.stamp.rawMapID and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
--        and view and view:GetLevelingUnlockScope()==u.scope) then
--        probe.unlock=nil;return
-+    if n>0 then
-+        if not pending then
-+            pending={scope=scope,owner=stamp.owner,guid=stamp.guid,level=stamp.level,faction=stamp.faction,raw=stamp.rawMapID}
-+            probe.unlock=pending
+     function w:HasDungeonBrowseLogChanged(area,inspectedID)
+         if not area or not self.result or not AT.GetDungeonGuideNativeLogEvidence then return false end
++        -- The actual row click needs the same negative native phases as
++        -- tab entry (abandoned, no longer ready, failed, unavailable).
++        -- Do not put this individual recheck on recurring Browse renders.
++        if positive(inspectedID) and safe(self.HasSelectedDungeonPhaseChanged,self,area,inspectedID)==true then
++            return true
 +        end
-+        pending[#pending+1]={paid=paid,left=3,ids=ids,side=side,settling=hasSigned and 5 or nil}
-     end
-+end
-+do
-+local function peekOnePaidUnlock(s,u,localOffers)
-     if u.settling then
-         local ok,index=pcall(Q and Q.GetLogIndexForQuestID,u.paid)
-         local departed=ok and plain(index) and (index==nil or index==0)
-@@ -16958,7 +16965,7 @@ function AT.PeekLevelingPaidUnlock(w,s,probe)
-             and safe(Q and Q.IsQuestReplayable,u.paid)~=true
-         if not departed then
-             u.settling=u.settling-1
--            if u.settling==0 then probe.unlock=nil end
-+            if u.settling==0 then u.done=true end
-             return
+         for _,place in ipairs(self.result.places or {}) do
+             if place.id==area and place.kind=="dungeon" then
+                 local rows=AT.GetUniqueDungeonQuestRows(place,true)
+@@ -18473,7 +18479,13 @@ local function buildWindow()
+                         if p.kind=="dungeon" and p.id==placeID then
+                             local rows=safe(AT.GetDungeonBrowseCatalog,p,false) or AT.GetDungeonGuideQuestList(p,false)
+                             for _,q in ipairs(rows) do
+-                                if q.id==id then selectGuideQuest(w,q);render();return end
++                                if q.id==id then
++                                    selectGuideQuest(w,q)
++                                    -- A confirmed phase can reorder a long visible list.
++                                    -- Let the standard Browse reveal only this same choice.
++                                    w.selectedQuest=nil
++                                    render();return
++                                end
+                             end
+                             break
+                         end
+diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
+index a92460f..5f3c213 100644
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -9720,16 +9720,28 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
          end
-         -- The event ledger can say paid while its indexed row is still
-@@ -16967,7 +16974,7 @@ function AT.PeekLevelingPaidUnlock(w,s,probe)
-         u.settling=nil
-         u.settled=true
+         return false
      end
--    if not u.settled and s.completed[u.paid]~=true then probe.unlock=nil;return end
-+    if not u.settled and s.completed[u.paid]~=true then u.done=true;return end
-     -- If the ordinary event census has already learned these exact
-     -- starts or a later phase, it needs no extra chart read.
-     for _,p in ipairs(s.places) do
-@@ -16982,10 +16989,10 @@ function AT.PeekLevelingPaidUnlock(w,s,probe)
-     for id in pairs(u.ids) do
-         if s.completed[id]==true or s.listedQuestIDs[id] or s.pendingAccepted[id] then u.ids[id]=nil end
-     end
--    if not next(u.ids) or u.left<=0 then probe.unlock=nil;return end
-+    if not next(u.ids) or u.left<=0 then u.done=true;return end
-     u.left=u.left-1
--    if u.left==0 then probe.unlock=nil end
--    local rows=safe(Q and Q.GetQuestsOnMap,s.currentMap)
-+    if u.left==0 then u.done=true end
-+    local rows=localOffers()
-     if not (plain(rows) and type(rows)=="table" and #rows<=128) then return end
-     local candidates={}
-     for _,v in ipairs(rows) do
-@@ -17032,10 +17039,42 @@ function AT.PeekLevelingPaidUnlock(w,s,probe)
-         for id,expected in pairs(u.ids) do
-             if not expected.rule then u.ids[id]=nil end
-         end
--        if not next(u.ids) then probe.unlock=nil end
-+        if not next(u.ids) then u.done=true end
-         return true
-     end
- end
-+function AT.PeekLevelingPaidUnlock(w,s,probe)
-+    local pending=probe.unlock
-+    if not pending then return end
-+    local stamp,view=s.levelingOfferIdentity,w.batchView
-+    if not (stamp and stamp.owner==pending.owner and stamp.owner==AT.char
-+        and stamp.guid==pending.guid and stamp.guid==safe(UnitGUID,"player")
-+        and stamp.faction==pending.faction and stamp.faction==safe(UnitFactionGroup,"player")
-+        and stamp.level==pending.level and stamp.level==AT.GetLiveLevelGuideLevel()
-+        and stamp.rawMapID==pending.raw and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
-+        and view and view:GetLevelingUnlockScope()==pending.scope) then
-+        probe.unlock=nil;return
-+    end
-+    -- Each original payout keeps its own bounded settlement/read budget.
-+    -- All of them see the same local-chart reply from this pulse, even
-+    -- if it is nil. A match only wakes one ordinary evidence census.
-+    local readOnce,rows,wake
-+    local function localOffers()
-+        if not readOnce then readOnce=true;rows=safe(Q and Q.GetQuestsOnMap,s.currentMap) end
-+        return rows
-+    end
-+    local keep=0
-+    for i=1,#pending do
-+        local u=pending[i]
-+        if peekOnePaidUnlock(s,u,localOffers) then wake=true end
-+        if not u.done then keep=keep+1;pending[keep]=u end
-+    end
-+    for i=keep+1,#pending do pending[i]=nil end
-+    if keep==0 then probe.unlock=nil end
-+    return wake
-+end
-+end
-+
- do
- local function levelGuideReadableStarts(rows)
-     if not (plain(rows) and type(rows)=="table" and #rows<=128) then return false end
+-    function w:HasSelectedDungeonPhaseChanged(selected)
++    function w:HasSelectedDungeonPhaseChanged(selected,inspectedID)
+         local Q=C_QuestLog
+         if not Q or type(selected)~="string" then return false end
++        if inspectedID~=nil then
++            local s=self.result
++            local stamp=s and s.levelingOfferIdentity
++            -- An individual Browse click can arrive before a native log
++            -- event. Only recheck that row on this exact owner's census.
++            if not (id(inspectedID) and stamp and type(stamp.owner)=="table" and stamp.owner==AT.char
++                and stamp.guid and stamp.guid==characterKey() and (stamp.faction=="Alliance" or stamp.faction=="Horde")
++                and stamp.faction==read(UnitFactionGroup,"player") and id(stamp.level) and stamp.level==s.level
++                and stamp.level==read(AT.GetLiveLevelGuideLevel)
++                and id(stamp.rawMapID) and stamp.rawMapID==s.rawPlayerMap
++                and stamp.rawMapID==read(C_Map and C_Map.GetBestMapForUnit,"player")) then return false end
++        end
+         for _,p in ipairs(self.result and self.result.places or {}) do
+             if p.kind=="dungeon" and p.id==selected then
+                 for _,q in ipairs(p.quests or {}) do
+                     local pickup=q.status=="Pick up" and q.fits and not q.held
+                     local objective=q.status=="In log" and q.held and not q.journeyFailed
+                     local payable=q.status=="Turn in" and q.held and not q.journeyActiveRepeat
+-                    if id(q.id) and q.confirmed then
++                    if (not inspectedID or q.id==inspectedID) and id(q.id) and q.confirmed then
+                         -- A cached native offer can become ineligible even
+                         -- without being accepted or leaving the chart.
+                         if pickup and exactHeldDeparture(Q,q.id)
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index a17f70e..23ab8f0 100644
+index 23ab8f0..b84b878 100644
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1914
-+## Version: 1.5.1915
+-## Version: 1.5.1915
++## Version: 1.5.1916
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/Route.lua b/NQT/Route.lua
+index ae7b093..a6ab8bf 100644
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -944,6 +944,7 @@ local function notePausedManualPin(map,prior,inside,seated)
+         indoor=inside,indoorReader=inside and IsIndoors or nil,
+         taxiChartHit=not inside and not seated and m.GetMapInfoAtPosition or nil,
+         seatReader=seated and UnitInVehicle or nil,seatChart=seated and m.GetMapInfoAtPosition or nil,
++        seatAtlas=seated and AT.NQTDB or nil,
+         char=AT.char,db=AT.db,side=side,build=build,maps=m,pin=AT.GetManualTaxiWalkingPin,
+         best=m.GetBestMapForUnit,info=m.GetMapInfo,position=m.GetPlayerMapPosition,forward=m.GetWorldPosFromMapPos,
+         inverse=m.GetMapPosFromWorldPos,city=m.IsCityMap,body=UnitPosition,taxi=UnitOnTaxi,vector=CreateVector2D,
+@@ -964,23 +965,43 @@ local function manualTaxiPose(t,initial)
+     local nav,source=call(AT.GetWalkingNavigationID)
+     if not finite(nav) or nav~=-1 or not ordinary(source) or source~="waypoint" then return end
+     local function xy(v)
+-        if ordinary(v) and v then return call(v.GetXY,v) end
+-    end
+-    local dx,dy=xy(call(t.position,t.map,"player"))
+-    if not frac(dx,dy) or dx==0 and dy==0 then return end
++        if ordinary(v) and v then return call(function()return v:GetXY()end) end
++    end
++    local function nativePosition()
++        local ok,v=pcall(t.position,t.map,"player")
++        if not ok or not ordinary(v) then return end
++        local a,b=xy(v)
++        local blank=v==nil or finite(a) and finite(b) and a==0 and b==0
++        return a,b,blank
++    end
++    local dx,dy,blank=nativePosition()
++    -- An actual, already observed seat exit may use the current native
++    -- body + exact inverse below while JUST its stock vector is blank.
++    -- Taxi, loading, ordinary samples and contradictory vectors do not.
++    local seatInverse=t.seatReader and t.goal.map==t.map and blank==true or nil
++    if seatInverse then
++        if not t.seatAtlas or not rawequal(t.seatAtlas,AT.NQTDB) then return end
++    elseif not frac(dx,dy) or dx==0 and dy==0 then return end
+     local ok,x,y,z,w=pcall(t.body,"player")
+     if not (ok and finite(x) and finite(y) and finite(z) and finite(w) and w==t.world
+         and (x~=0 or y~=0)) then return end
+     if not initial then
+-        if dx~=t.x or dy~=t.y or (x-t.wx)^2+(y-t.wy)^2>.10^2 or math.abs(z-t.z)>.2 then return end
++        if t.seatInverse~=seatInverse or not seatInverse and (dx~=t.x or dy~=t.y)
++            or (x-t.wx)^2+(y-t.wy)^2>.10^2 or math.abs(z-t.z)>.2 then return end
++    end
++    if not seatInverse then
++        local actual,p=call(t.forward,t.map,call(t.vector,dx,dy))
++        local u,v=xy(p)
++        if not (finite(actual) and actual==w and finite(u) and finite(v)
++            and (u-x)^2+(v-y)^2<=.10^2) then return end
+     end
+-    local actual,p=call(t.forward,t.map,call(t.vector,dx,dy))
+-    local u,v=xy(p)
+-    if not (finite(actual) and actual==w and finite(u) and finite(v)
+-        and (u-x)^2+(v-y)^2<=.10^2) then return end
+     local id,q=call(t.inverse,w,call(t.vector,x,y),t.map)
+     local qx,qy=xy(q)
+     if not finite(id) or id~=t.map or not frac(qx,qy) or qx==0 and qy==0 then return end
++    if seatInverse then
++        if not initial and (qx~=t.x or qy~=t.y) then return end
++        dx,dy=qx,qy
++    end
+     local back,r=call(t.forward,id,q)
+     local bx,by=xy(r)
+     if not (finite(back) and back==w and finite(bx) and finite(by)
+@@ -1046,7 +1067,15 @@ local function manualTaxiPose(t,initial)
+         if not (finite(finalTime) and finalTime>=now and finalTime-t.at<=.8
+             and manualTaxiPhase(t,false)) then return end
+     end
+-    if initial then t.x,t.y,t.wx,t.wy,t.z=dx,dy,x,y,z end
++    if seatInverse then
++        local _,_,stillBlank=nativePosition()
++        if stillBlank~=true or not manualPinProviderCurrent(t) or not manualTaxiPhase(t,false)
++            or not rawequal(t.seatAtlas,AT.NQTDB) then return end
++        local ok,X,Y,Z,W=pcall(t.body,"player")
++        if not (ok and finite(X) and finite(Y) and finite(Z) and finite(W) and W==w
++            and (X-x)^2+(Y-y)^2<=.10^2 and math.abs(Z-z)<=.2 and manualTaxiPhase(t,false)) then return end
++    end
++    if initial then t.x,t.y,t.wx,t.wy,t.z,t.seatInverse=dx,dy,x,y,z,seatInverse end
+     return true
+ end
+ 
+@@ -1466,7 +1495,9 @@ local function data(quest)
+         if gap and playerMap==rawChart and not staging then return nil,"position",playerMap end
+         return
+     end
+-    if manualExit and (recovered or px~=manualExit.x or py~=manualExit.y) then return nil,"position_conflict" end
++    if manualExit and (px~=manualExit.x or py~=manualExit.y
++        or (recovered==true)~=(manualExit.seatInverse==true)
++        or manualExit.seatInverse and (playerMap~=rawChart or coldGround~=false)) then return nil,"position_conflict" end
+     local w,h=routeMapSize(playerMap)
+     local metrics,metricMap,metricX,metricY
+     if not finite(w) and scopeWaypoint and playerMap==rawChart and not (manualExit or recovered or coldGround
