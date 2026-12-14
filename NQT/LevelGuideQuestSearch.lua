@@ -439,7 +439,8 @@ end
 -- Native next pointers, breadcrumbs and downstream handoffs aren't gates.
 local function requiredTree(tree,selected)
     local view={rows={},index={},stubs={},links={},lanes=1,isRequiredView=true,
-        requiredCount=0,choiceCount=0,unknownChoices=0}
+        requiredCount=0,requiredDone=0,requiredUnknown=0,choiceCount=0,choicesDone=0,
+        choicesActive=0,choicesUnknown=0,unknownChoices=0,choiceGroups={}}
     local focus=tree.index[selected] and tree.rows[tree.index[selected]]
     if not focus then return view end
     local queue,visited={selected},{[selected]=true}
@@ -468,8 +469,25 @@ local function requiredTree(tree,selected)
             elseif e.kind=="hard_any" then
                 proof[#proof+1]=e
                 if e.group then
-                    local key=id..":"..e.group
-                    if not anyGroup[key] then anyGroup[key]=true;view.choiceCount=view.choiceCount+1 end
+                    local key="required-choice:"..id..":"..e.group
+                    local group=anyGroup[key]
+                    if not group then
+                        group={id=key,target=id,targetTitle=node.title,seen={},options={}}
+                        anyGroup[key]=group
+                        view.choiceGroups[key]=group
+                        view.choiceCount=view.choiceCount+1
+                    end
+                    if not group.seen[e.from] then
+                        group.seen[e.from]=true
+                        local option=tree.rows[tree.index[e.from]]
+                        if option then
+                            local state=option.state
+                            group.options[#group.options+1]=option
+                            group.done=group.done or state=="completed" or nil
+                            group.active=group.active or state=="ready" or state=="in_progress" or nil
+                            group.unknown=group.unknown or state=="unknown" or nil
+                        else group.unknown=true end
+                    end
                 else view.unknownChoices=view.unknownChoices+1 end
             end
         end
@@ -520,6 +538,17 @@ local function requiredTree(tree,selected)
     end
     append(focus)
     view.requiredCount=#view.rows-1
+    for _,row in ipairs(view.rows) do
+        if row.id~=selected then
+            if row.state=="completed" then view.requiredDone=view.requiredDone+1
+            elseif row.state=="unknown" then view.requiredUnknown=view.requiredUnknown+1 end
+        end
+    end
+    for _,group in pairs(view.choiceGroups) do
+        if group.done then view.choicesDone=view.choicesDone+1
+        elseif group.active then view.choicesActive=view.choicesActive+1
+        elseif group.unknown then view.choicesUnknown=view.choicesUnknown+1 end
+    end
     local occupied={}
     table.sort(edges,function(a,b)
         if view.index[a.from]~=view.index[b.from] then return view.index[a.from]<view.index[b.from] end
@@ -608,6 +637,58 @@ local function addEarlier(tree,view,selected,show)
         view.lanes=max(view.lanes,lane)
     end
     view.rows,view.index,view.links=list,index,links
+end
+
+-- A grouped OR is itself a requirement, even if none of its members
+-- is individually necessary. Use a distinct disclosure, not fake serial
+-- steps or extra links to unrelated branches.
+local function discloseRequirements(view,expanded)
+    if not view.choiceCount or view.choiceCount==0 then return end
+    local byTarget={}
+    for _,group in pairs(view.choiceGroups) do
+        if #group.options>0 then
+            local list=byTarget[group.target] or {}
+            list[#list+1]=group
+            byTarget[group.target]=list
+        end
+    end
+    for _,list in pairs(byTarget) do table.sort(list,function(a,b)return a.id<b.id end) end
+    local rows,index={},{}
+    for _,row in ipairs(view.rows) do
+        for _,g in ipairs(byTarget[row.id] or {}) do
+            local opened=expanded and expanded[g.id]==true
+            local labels={("Needed for: %s (#%d)"):format(g.targetTitle,g.target)}
+            for _,option in ipairs(g.options) do
+                local state=tone[option.state or "unknown"][1]
+                labels[#labels+1]=("%s (#%d) · %s"):format(option.title,option.id,state)
+            end
+            local count=#g.options
+            local line=g.done and "Choice met" or g.active and "In your log" or g.unknown and "Unverified" or "Choose one"
+            view.stubs[g.id]=#rows+1
+            rows[#rows+1]={stub=true,choiceGroup=true,group=g,open=opened,proof="hard_any",main=true,
+                title=count==1 and "One known choice" or ("Any one of %d quests"):format(count),
+                summary=line,labels=labels}
+            if opened then
+                for _,option in ipairs(g.options) do
+                    -- A separately proven mandatory row already owns its
+                    -- canonical position; keep it listed in the choice
+                    -- tooltip without duplicating or relabeling that row.
+                    if not view.index[option.id] then
+                        local copy={}
+                        for k,v in pairs(option) do copy[k]=v end
+                        copy.choiceOption=true;copy.main=false;copy.step=nil
+                        copy.requiredLens=true;copy.onPath=false;copy.sideLeaf=nil
+                        copy.requirementLabel="Option, not required";copy.requirementTargets=nil
+                        copy.incoming={}
+                        rows[#rows+1]=copy
+                    end
+                end
+            end
+        end
+        rows[#rows+1]=row;index[row.id]=#rows
+    end
+    for _,e in ipairs(view.links) do e.first,e.last=index[e.from],index[e.to] end
+    view.rows,view.index=rows,index
 end
 
 local connectorPaint={
@@ -1305,7 +1386,8 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         local f=command(right,"",function(self)
             if not (absolute(self) and pane:IsShown() and self.row) then return end
             hideTip(self)
-            if self.row.stub then pane:ToggleBranch(self.row.group.id)
+            if self.row.choiceGroup then pane:ToggleRequirementChoice(self.row.group.id)
+            elseif self.row.stub then pane:ToggleBranch(self.row.group.id)
             elseif self.row.id then pane:Select(self.row,true) end
         end)
         f.caption:SetJustifyH("LEFT")
@@ -1315,7 +1397,11 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         f.branchRule=fill(f,"BORDER",gold)
         f:SetScript("OnEnter",function(self)
             local q=self.row
-            if q and q.stub then
+            if q and q.choiceGroup then
+                tip(self,q.title,("Any one listed option can satisfy this requirement. Availability can differ. %s.\n%s\n\n%s"):format(
+                    q.summary,q.open and "Click to hide options." or "Click to see each option.",
+                    table.concat(q.labels,"\n")))
+            elseif q and q.stub then
                 local extra={}
                 for i,link in ipairs(q.labels) do if i<=6 then extra[#extra+1]=link end end
                 if #q.labels>#extra then extra[#extra+1]=("%d more linked exits"):format(#q.labels-#extra) end
@@ -1328,6 +1414,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                 local before=q.requirementTargets and ("Needed for: "..table.concat(q.requirementTargets,", ")..".") or ""
                 local rules=q.contextEarlier and "Recorded before this quest. Not a verified requirement for the selected quest."
                     or (not q.requiredLens or #q.incoming>0) and edgeCopy(q,true)
+                    or q.choiceOption and "This is one option, not an individual requirement."
                     or not q.requirementTargets and "No verified prerequisites in the catalog." or ""
                 local proof=before..(before~="" and rules~="" and "\n" or "")..rules
                 tip(self,q.title,("%s#%d  /  %s\n%s  ·  %s\n\n%s"):format(position,q.id,q.zoneLabel..witness(q),
@@ -1497,6 +1584,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         if not pane:IsShown() or not idOf(quest.id) then return end
         self.giverConfirm=nil
         self.showEarlier=false
+        self.expandedRequirementChoices=nil
         self.selected,self.selectedRow=quest.id,quest
         if not branch then self.treeOffset=0;self.expandedBranches={};self.fullChain=false
         elseif not self.fullChain then self.treeOffset=0 end
@@ -1507,7 +1595,10 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     end
     function pane:UpdateChainView()
         self.chainView=self.fullChain and projectTree(self.tree,self.expandedBranches) or requiredTree(self.tree,self.selected)
-        if not self.fullChain then addEarlier(self.tree,self.chainView,self.selected,self.showEarlier) end
+        if not self.fullChain then
+            addEarlier(self.tree,self.chainView,self.selected,self.showEarlier)
+            discloseRequirements(self.chainView,self.expandedRequirementChoices)
+        end
         prepareConnectorEvidence(self.tree,self.chainView,self.selected)
         self.treeCount=#self.chainView.rows
         self.treeOffset=max(0,min(self.treeOffset,max(0,self.treeCount-self.treeCap)))
@@ -1516,6 +1607,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         if not (self:IsShown() and self.selected and self.tree and (self.tree.edgeCount or 0)>0) then return end
         self.fullChain=not self.fullChain
         self.showEarlier=false
+        self.expandedRequirementChoices=nil
         self.treeOffset=0
         self:UpdateChainView()
         self:PaintTree()
@@ -1524,6 +1616,20 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         if not (not self.fullChain and self:IsShown() and self.chainView and (self.chainView.earlierCount or 0)>0) then return end
         self.showEarlier=not self.showEarlier
         self.treeOffset=0;self:UpdateChainView();self:PaintTree()
+    end
+    function pane:ToggleRequirementChoice(id)
+        local view=self.chainView
+        if self.fullChain or not self:IsShown() or not (view and view.choiceGroups[id] and view.stubs[id]) then return end
+        local choices=self.expandedRequirementChoices or {}
+        self.expandedRequirementChoices=choices
+        local opening=not choices[id]
+        choices[id]=opening and true or nil
+        self:UpdateChainView()
+        local at=self.chainView.stubs[id]
+        if at and (at<self.treeOffset+1 or opening and at>=self.treeOffset+self.treeCap-1) then
+            self.treeOffset=max(0,min(at-1,max(0,self.treeCount-self.treeCap)))
+        end
+        self:PaintTree()
     end
     function pane:ToggleBranch(id)
         if not (self.fullChain and self:IsShown() and self.tree and self.tree.groupByID[id]) then return end
@@ -1725,9 +1831,16 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         else
             local phase=focus and tone[focus.state or "unknown"]
             local parts={}
-            if view.requiredCount>0 then parts[#parts+1]=("%d required"):format(view.requiredCount) end
-            if view.choiceCount>0 then
-                parts[#parts+1]=view.choiceCount==1 and "Choose one alternative" or ("Choose one from each of %d groups"):format(view.choiceCount)
+            if view.requiredCount>0 then
+                parts[#parts+1]=("%d/%d required complete"):format(view.requiredDone,view.requiredCount)
+                if view.requiredUnknown>0 then parts[#parts+1]="Progress partial" end
+            end
+            if view.choiceCount==1 then
+                parts[#parts+1]=view.choicesDone==1 and "Alternative completed"
+                    or view.choicesActive==1 and "Finish one alternative"
+                    or view.choicesUnknown==1 and "Choice progress unverified" or "Choose one alternative"
+            elseif view.choiceCount>1 then
+                parts[#parts+1]=("%d/%d choices met"):format(view.choicesDone,view.choiceCount)
             end
             if view.unknownChoices>0 then parts[#parts+1]="Alternative grouping unverified" end
             if view.partialRequirements then parts[#parts+1]="Partial prerequisite evidence" end
@@ -1778,7 +1891,8 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                     textAt(f.step,f,5,4,26,17,row.open and "−" or "+")
                     f.step:SetTextColor(unpack(gold))
                     textAt(f.status,f,max(70,paintW-89),4,82,16,row.summary)
-                    f.status:SetTextColor(unpack(muted))
+                    f.status:SetTextColor(unpack(row.choiceGroup and (row.group.done and completedGreen
+                        or row.group.active and gold) or muted))
                     textAt(f.caption,f,35,4,paintW-128,17,(row.step and row.step.."  " or "")..row.title)
                     f.caption:SetTextColor(unpack(ink))
                     textAt(f.detail,f,10,23,paintW-17,16,table.concat(row.labels,"  /  "))

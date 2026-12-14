@@ -656,7 +656,7 @@ local function manualTerminalFallback(origin,goal,first,second,snapshot)
     if not positiveID(hops) or hops>math.min(count-1,64) then return end
     local last=safe(TaxiGetNodeSlot,slot,hops,false)
     if not positiveID(last) or last>count or last==slot then return end
-    local board,lead,other=first.board.id,first.land.id,second.land.id
+    local board,lead,other=first.board.id,first.land.id,second and second.land.id
     local _,wrong,firstTrace=liveFlightChain(board,lead,snapshot,true)
     if not wrong then return end
     local proof=manualFlightWitness(origin,goal,snapshot)
@@ -674,10 +674,53 @@ local function manualTerminalFallback(origin,goal,first,second,snapshot)
             and rawequal(selectPin,AT.GetSelectedUserWaypoint) and rawequal(pinEpoch,AT.GetSignedOverviewPinEpoch)
     end
     if not stillSelected() then return end
-    local left,right=safe(liveLandingButton,first.land,snapshot),safe(liveLandingButton,second.land,snapshot)
-    if not ordinary(left) or not left or not ordinary(right) or not right or rawequal(left,right) then return end
+    local left=safe(liveLandingButton,first.land,snapshot)
+    if not ordinary(left) or not left then return end
+    local function sameChain(a,b)
+        if not a or not b or #a~=#b then return false end
+        for i=1,#a do if a[i]~=b[i] then return false end end
+        return true
+    end
+    local function conflict()
+        -- A verified mismatch is not an alternate itinerary. Remove the
+        -- actionable marker only while both the original button and its
+        -- different native last stop are witnessed on this exact board.
+        local contradictory=location(snapshot.map,snapshot.nodes[wrong])
+        if not contradictory then return end
+        local terminal=safe(liveLandingButton,contradictory,snapshot)
+        if not ordinary(terminal) or not terminal or rawequal(terminal,left) then return end
+        local function current()
+            if not transitEnabled() or not open or openGeneration~=proof.generation
+                or not rawequal(proof.board,liveBoard) or not stillSelected() then return end
+            local latest=currentTaxiSnapshot()
+            if not latest or latest.alternate or latest.board~=board or latest.map~=snapshot.map
+                or latest.generation~=snapshot.generation then return end
+            local _,ending,trace=liveFlightChain(board,lead,latest,true)
+            if ending~=wrong or not sameChain(firstTrace,trace) or not taxiFlag(GetNumRoutes,hops,slot)
+                or not taxiFlag(TaxiGetNodeSlot,last,slot,hops,false) then return end
+            -- The hop read itself may refresh the board or stale a slot.
+            -- Re-bind directory, buttons, actor, phase and pin afterwards.
+            local directory,dup=discovered(snapshot.map,true,1024)
+            if not dup then return end
+            for _,p in ipairs({first.board,first.land,contradictory}) do
+                local d=directory[p.id]
+                if dup[p.id] or not d or d.name~=p.name or d.x~=p.x or d.y~=p.y
+                    or latest.slots[p.id]~=snapshot.slots[p.id]
+                    or not freshLandingMatches(snapshot.map,latest.nodes[p.id],p) then return end
+            end
+            return rawequal(left,safe(liveLandingButton,first.land,latest))
+                and rawequal(terminal,safe(liveLandingButton,contradictory,latest))
+                and sameManualFlightWitness(proof,manualFlightWitness(origin,goal,latest))
+                and stillSelected() and open and openGeneration==proof.generation
+                and rawequal(proof.character,AT.char) and rawequal(proof.board,liveBoard)
+        end
+        if current() then return nil,nil,nil,current end
+    end
+    if not second then return conflict() end
+    local right=safe(liveLandingButton,second.land,snapshot)
+    if not ordinary(right) or not right or rawequal(left,right) then return conflict() end
     local chain=liveFlightChain(board,other,snapshot)
-    if not chain then return end
+    if not chain then return conflict() end
     local latest=currentTaxiSnapshot()
     if not latest or latest.alternate or latest.board~=board or latest.map~=snapshot.map
         or latest.generation~=snapshot.generation then return end
@@ -691,11 +734,6 @@ local function manualTerminalFallback(origin,goal,first,second,snapshot)
             and freshLandingMatches(latest.map,latest.nodes[p.id],p)
     end
     if not sameNode(first.board) or not sameNode(first.land) or not sameNode(second.land) then return end
-    local function sameChain(a,b)
-        if not a or not b or #a~=#b then return false end
-        for i=1,#a do if a[i]~=b[i] then return false end end
-        return true
-    end
     local function currentChoice()
         -- The caller still needs to anchor/wrap the advice. Check once
         -- more at publication, not on a timer or after the board closes.
@@ -842,9 +880,11 @@ local function flightAdvice(origin,goal,currentOnly,snapshot)
         local chain=confirmedSameBoardChoice(origin,goal,best,bestActionable,snapshot)
         if chain then best=bestActionable;best.liveChain=chain end
     end
-    if firstCurrent and nextCurrent and best.board.id==firstCurrent.board.id and best.land.id==firstCurrent.land.id then
-        local alternate,chain,stillCurrent=manualTerminalFallback(origin,goal,firstCurrent,nextCurrent,snapshot)
-        if alternate then best=alternate;best.liveChain=chain;best.liveTerminal=stillCurrent end
+    local liveConflict
+    if firstCurrent and best.board.id==firstCurrent.board.id and best.land.id==firstCurrent.land.id then
+        local alternate,chain,stillCurrent,contradiction=manualTerminalFallback(origin,goal,firstCurrent,nextCurrent,snapshot)
+        if alternate then best=alternate;best.liveChain=chain;best.liveTerminal=stillCurrent
+        else liveConflict=contradiction end
     end
     -- A recovered screen must expose the actual ordered stock route.
     -- Never backfill missing hops from local or previously learned topology.
@@ -854,6 +894,10 @@ local function flightAdvice(origin,goal,currentOnly,snapshot)
     end
     local gap=distance(origin,best.board)
     if snapshot and snapshot.board==best.board.id and gap and gap<=150 then
+        if liveConflict then
+            return {instruction="Flight not confirmed: the game reports a different last stop. Check the flight map.",
+                stage="confirm_flight",liveConflict=liveConflict}
+        end
         best.instruction="Optional flight: select "..best.land.name.." on the flight map."
         best.stage="choose_flight"
     elseif gap and gap<=40 then
@@ -881,6 +925,7 @@ function AT.GetFlightRouteAdvice(origin,goal,currentOnly)
         manualCuePending=openGeneration
     end
     local advice=flightAdvice(origin,goal,currentOnly,snapshot)
+    if advice and advice.liveConflict and not advice.liveConflict() then return end
     if not advice or advice.stage~="choose_flight" then return advice end
     -- Reachable directory rows do not by themselves identify a selectable
     -- button on the open stock board. The private overlay keeps its
@@ -2544,6 +2589,11 @@ local function updateTaxiCue()
     if kind~="waypoint" and kind~="guide" and safe(AT.GetFerryRouteAdvice,origin,goal,quest) then return syncManualTaxiCue() end
     local snapshot=currentTaxiSnapshot()
     local flight=flightAdvice(origin,goal,true,snapshot)
+    if flight and flight.liveConflict then
+        syncManualTaxiCue()
+        if flight.liveConflict() then taxiText:SetText(flight.instruction) end
+        return
+    end
     if not flight or flight.stage~="choose_flight" then return syncManualTaxiCue() end
     local button,unavailable=liveLandingButton(flight.land,snapshot)
     if unavailable then return syncManualTaxiCue() end
