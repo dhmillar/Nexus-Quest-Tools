@@ -1,3 +1,6 @@
-## Level Guide and minimap
-- **Level Guide:** A ready hand-in can now show a verified optional pickup from the same NPC as your next step. It separates the XP for the hand-in from the XP for completing the next quest and leaves Top 10 rankings unchanged.
-- **Minimap:** Briefly backtracking around a verified bend on a manually pinned route no longer makes the line cut across the corner. The map draws the existing bend without recalculating the path or changing the displayed distance.
+# Nexus Quest Tools 1.5.1931
+
+- Level Guide and Top 10: a bag count that WoW is not currently reporting no longer counts as having all the materials. The guide keeps the confirmed pickup and objective zone visible as a bag check, without adding the reward to runnable XP, and updates when a real bag count returns. Stronger available quests stay ranked.
+- Routing: an already-solved manual pin route follows the visible OpenMap world-map canvas when it opens, rather than waiting for the next routine redraw. The minimap route, pin, and solved geometry remain unchanged.
+
+Verified using offline UI-entry fixtures for WoW Forever builds 71139, 71309, and 71346. No in-game test is claimed.
