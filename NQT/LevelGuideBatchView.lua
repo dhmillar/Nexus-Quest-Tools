@@ -5399,8 +5399,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             if not w:RefreshJourneyEvidence() then return end
             frame:Update()
         elseif frame:RefreshNearbyPartyForVisit() then
-            -- A foreground comparison can precede the next stock range
-            -- event. Repaint the existing census and the Auto header.
+            -- Fresh quest advice or nearby Auto help can change the
+            -- recommendation without a new quest or offer census.
             w.OnJourneyViewChanged()
         elseif frame.RefreshCarriedForecastForVisit and frame:RefreshCarriedForecastForVisit() then
             frame:Update()
@@ -10487,18 +10487,21 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     function frame:RefreshNearbyPartyForVisit()
         local s=w.result
         local stamp=s and s.levelingOfferIdentity
-        if not (w.partyAuto and stamp and stamp.owner==AT.char and stamp.guid==characterKey()
+        if not (stamp and stamp.owner==AT.char and stamp.guid==characterKey()
             and stamp.faction==read(UnitFactionGroup,"player") and stamp.level==s.level
             and stamp.level==read(AT.GetLiveLevelGuideLevel) and id(stamp.rawMapID)
             and stamp.rawMapID==s.rawPlayerMap and stamp.rawMapID==read(C_Map and C_Map.GetBestMapForUnit,"player")
             and self:GetLevelingColdScope()) then return end
+        -- An exact quest-size suggestion can settle while a manual party
+        -- size is selected. Refresh that advice without inspecting a roster,
+        -- changing the deliberate size, or rediscovering the same offers.
         local old=s.levelingNearbyParty
-        local fresh=read(AT.ReadLevelGuideNearbyParty,s)
+        local auto=w.partyAuto
+        local fresh=auto and read(AT.ReadLevelGuideNearbyParty,s)
         local changed=self:RefreshForecastGroupAdvice(s)
-        if (old and old.key)==(fresh and fresh.key) and not changed then return end
-        -- Party information changes an Auto comparison, not the native
-        -- pickup identities, current quests, paid history or reward values.
-        s.levelingNearbyParty=fresh
+        local rosterChanged=auto and (old and old.key)~=(fresh and fresh.key)
+        if not rosterChanged and not changed then return end
+        if auto then s.levelingNearbyParty=fresh end
         self:InvalidateLevelingPartyProspects()
         if self.activityCache then self.activityCache.outdoors=nil end
         return true

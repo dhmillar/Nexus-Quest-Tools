@@ -447,13 +447,185 @@ end
 local openMapClickHooks=setmetatable({}, {__mode="k"})
 local openMapPoolsHooked=setmetatable({}, {__mode="k"})
 local openMapScanWaiting=setmetatable({}, {__mode="k"})
+
+-- The v7 stitched provider still owns the accepted icon action. A click
+-- may only hand an otherwise unowned route its current signed objective.
+-- Never read a cursor/atlas marker as a target or change native tracking.
+local stitchedClick={scanned=setmetatable({}, {__mode="k"}),dirty=setmetatable({}, {__mode="k"})}
+local function v7Proof(r)
+    local function checked(fn,...)
+        if type(fn)~="function" or not readable(fn) then return end
+        local ok,a,b,c=pcall(fn,...)
+        if ok and readable(a) and readable(b) and readable(c) then return true,a,b,c end
+    end
+    local function is(fn,value,...)
+        local ok,a=checked(fn,...)
+        return ok and a==value
+    end
+    local function finite(n)
+        return readable(n) and type(n)=="number" and n==n and math.abs(n)<math.huge
+    end
+    local function point(x,y)
+        return finite(x) and finite(y) and x>=0 and x<=1 and y>=0 and y<=1 and (x~=0 or y~=0)
+    end
+    local api,addon,pool,map=r.api,r.addon,r.pool,r.map
+    if not (AT.db==r.db and r.db.enabled==true and r.db.showQuestRoute~=false
+        and AT.char==r.char and C_Map==r.maps and C_QuestLog==r.log and OpenMapAPI==api and OpenMap==addon
+        and WorldMapFrame==map and readable(MapWiseAPI) and MapWiseAPI==nil
+        and plainMapQuest(r.id) and is(InCombatLockdown,false)
+        and invoke(map,"IsVisible")==true and readFrame(api,"major")==1 and readFrame(api,"version")==7
+        and invoke(api,"Showing")=="stitched" and invoke(api,"IsStitched")==true
+        and type(readFrame(api,"CanvasFromWorldPos"))=="function"
+        and readFrame(addon,"MapStitch")==pool and readFrame(pool,"GetPinSet")==r.find
+        and readFrame(r.pin,"OnClick")==r.handler and readFrame(r.pin,"data")==r.data
+        and readFrame(r.data,"id")==r.id and readFrame(r.data,"map")==r.zone and readFrame(r.data,"complete")==false
+        and invoke(r.pin,"IsShown")==true and invoke(r.pin,"IsVisible")==true) then return end
+    local ok,set=checked(r.find,"quests")
+    local pins=readFrame(set,"pins")
+    local parent=invoke(r.pin,"GetParent")
+    local holder=readFrame(set,"frame")
+    if not (ok and set==r.set and holder==r.holder and invoke(holder,"IsVisible")==true
+        and (parent==holder or invoke(parent,"GetParent")==holder)
+        and type(pins)=="table" and #pins>0 and #pins<=512) then return end
+    local found
+    for _,pin in ipairs(pins) do
+        if rawequal(pin,r.pin) then found=true;break end
+    end
+    if not found or not is(UnitOnTaxi,false,"player") or not is(UnitInVehicle,false,"player")
+        or not is(IsIndoors,false) or not is(IsInInstance,false) or not is(IsSwimming,false)
+        or not is(IsFalling,false) or not is(IsFlying,false) or not is(UnitIsDeadOrGhost,false,"player")
+        or not is(AT.GetWalkingTravelSuspension,nil) or not is(AT.HasPriorityWaypoint,false)
+        or not is(r.maps.HasUserWaypoint,false) or not is(r.maps.GetUserWaypoint,nil)
+        or not is(r.log.IsOnQuest,true,r.id) or not is(r.log.ReadyForTurnIn,false,r.id)
+        or not is(r.log.IsFailed,false,r.id) or not is(r.log.IsQuestDisabledForSession,false,r.id)
+        or not is(r.log.GetQuestWatchType,nil,r.id) or not is(AT.IsQuestExcluded,false,r.id) then return end
+    local current,id,role=checked(AT.GetWalkingNavigationID)
+    local tracked,owner,epoch=checked(AT.GetSignedOverviewPinEpoch)
+    local known,module=checked(readFrame(addon,"GetModule"),addon,"worldmap",true)
+    if not (current and id==nil and role==nil and tracked and owner==nil and finite(epoch)
+        and known and module and invoke(module,"OwnViewOn")==false and invoke(module,"DungeonViewShown")==false
+        and (not r.proof or r.proof.module==module and r.proof.epoch==epoch)) then return end
+    -- Read the published waypoint directly, including its fourth value.
+    -- An unpublished/pending echo or unreadable priority is not emptiness.
+    local read=readFrame(module,"WaypointPoint")
+    if type(read)~="function" then return end
+    local clear,p1,p2,p3,owns=pcall(read)
+    if not (clear and readable(p1) and p1==nil and readable(p2) and p2==nil
+        and readable(p3) and p3==nil and readable(owns) and owns==false) then return end
+    local m=r.maps
+    local bindings=r.bindings
+    if not (bindings[1]==r.log.GetQuestsOnMap and bindings[2]==r.log.GetNextWaypointForMap
+        and bindings[3]==r.log.GetNextWaypoint and bindings[4]==r.log.IsOnQuest
+        and bindings[5]==r.log.ReadyForTurnIn and bindings[6]==r.log.GetQuestWatchType
+        and bindings[7]==m.GetBestMapForUnit and bindings[8]==m.GetMapInfo
+        and bindings[9]==m.GetPlayerMapPosition and bindings[10]==m.GetWorldPosFromMapPos
+        and bindings[11]==UnitPosition and bindings[12]==AT.IsRecoveredWaypointOriginGround
+        and bindings[13]==AT.IsBundledColdOutdoorPin and bindings[14]==AT.GetWalkingNavigationID
+        and bindings[15]==AT.GetSignedOverviewPinEpoch) then return end
+    local loc,zone=checked(m.GetBestMapForUnit,"player")
+    local knownMeta,info=checked(m.GetMapInfo,r.zone)
+    local typeZone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+    local continent=readFrame(info,"parentMapID")
+    local world=continent==1415 and 0 or continent==1414 and 1 or nil
+    local _,build=checked(function()return select(2,GetBuildInfo())end)
+    local _,side=checked(UnitFactionGroup,"player")
+    if not (loc and zone==r.zone and knownMeta and type(info)=="table"
+        and readFrame(info,"mapID")==r.zone and readFrame(info,"mapType")==typeZone
+        and world and is(m.IsCityMap,false,r.zone) and (build=="71139" or build=="71309" or build=="71346")
+        and (side=="Alliance" or side=="Horde")) then return end
+    local scoped,x,y=checked(r.log.GetNextWaypointForMap,r.id,r.zone)
+    local global,j,u,v=checked(r.log.GetNextWaypoint,r.id)
+    if not (scoped and point(x,y) and global and j==r.zone and x==u and y==v) then return end
+    local rowsOK,rows=checked(r.log.GetQuestsOnMap,r.zone)
+    if not rowsOK or type(rows)~="table" or #rows>256 then return end
+    local marker
+    for _,row in ipairs(rows) do
+        local q=readFrame(row,"questID")
+        if not validID(q) then return end
+        if q==r.id then
+            if type(row)~="table" then return end
+            local transition,hidden=rawget(row,"isMapTransition"),rawget(row,"isHidden")
+            if marker or readFrame(row,"mapID")~=r.zone
+                or readFrame(row,"inProgress")~=true or readFrame(row,"isQuestStart")~=false
+                or readFrame(row,"isMapIndicatorQuest")~=false
+                or not readable(transition) or not (transition==nil or transition==false)
+                or not readable(hidden) or not (hidden==nil or hidden==false)
+                or readFrame(row,"x")~=x or readFrame(row,"y")~=y then return end
+            marker=true
+        end
+    end
+    local destination={map=r.zone,x=x,y=y}
+    if not marker or not is(AT.IsBundledColdOutdoorPin,true,destination,world)
+        or not is(AT.IsFactionWalkSegmentSafe,true,destination,destination) then return end
+    local poseOK,vec=checked(m.GetPlayerMapPosition,r.zone,"player")
+    local uv,a,b=checked(readFrame(vec,"GetXY"),vec)
+    local worldOK,w,wp=checked(m.GetWorldPosFromMapPos,r.zone,vec)
+    local projected,p,q=checked(readFrame(wp,"GetXY"),wp)
+    local body,X,Y,Z,W=pcall(UnitPosition,"player")
+    if not (poseOK and uv and point(a,b) and worldOK and w==world and projected and finite(p) and finite(q)
+        and body and finite(X) and finite(Y) and finite(Z) and finite(W) and W==world
+        and (X-p)^2+(Y-q)^2<=.10^2 and is(AT.IsRecoveredWaypointOriginGround,true,{map=r.zone,x=a,y=b},world,X,Y,Z)) then return end
+    local origin={map=r.zone,x=a,y=b}
+    if not is(AT.IsFactionWalkSegmentSafe,true,origin,origin) then return end
+    local prev=r.proof
+    if prev and (prev.x~=x or prev.y~=y or prev.side~=side or prev.build~=build or prev.world~=world
+        or prev.read~=read or (X-prev.X)^2+(Y-prev.Y)^2>.50^2 or math.abs(Z-prev.Z)>.15) then return end
+    local now=GetTime and GetTime()
+    if not finite(now) or prev and (now<prev.at or now-prev.at>.22) then return end
+    local lastScoped,sx,sy=checked(bindings[2],r.id,r.zone)
+    local lastGlobal,gm,gx,gy=checked(bindings[3],r.id)
+    if not (lastScoped and lastGlobal and sx==x and sy==y and gm==r.zone and gx==x and gy==y) then return end
+    local final,finalID,finalRole=checked(AT.GetWalkingNavigationID)
+    local currentPin,native,e=checked(AT.GetSignedOverviewPinEpoch)
+    if not (final and finalID==nil and finalRole==nil and currentPin and native==nil and e==epoch
+        and r.log.GetNextWaypointForMap==bindings[2] and r.log.GetNextWaypoint==bindings[3]
+        and WorldMapFrame==map and OpenMapAPI==api and OpenMap==addon and C_Map==m and C_QuestLog==r.log
+        and AT.db==r.db and AT.char==r.char and invoke(map,"IsVisible")==true and invoke(api,"Showing")=="stitched"
+        and readFrame(r.pin,"data")==r.data and readFrame(r.pin,"OnClick")==r.handler
+        and readFrame(r.data,"id")==r.id and readFrame(r.data,"map")==r.zone and readFrame(r.data,"complete")==false
+        and invoke(r.pin,"IsVisible")==true and is(r.log.IsOnQuest,true,r.id)
+        and is(r.log.ReadyForTurnIn,false,r.id) and is(r.log.GetQuestWatchType,nil,r.id)
+        and is(r.log.IsFailed,false,r.id) and is(r.log.IsQuestDisabledForSession,false,r.id)) then return end
+    return {x=x,y=y,world=world,X=X,Y=Y,Z=Z,build=build,side=side,module=module,read=read,epoch=epoch,at=now}
+end
+
+function stitchedClick.accept(pin,api,addon,pool,find,set)
+    if OpenMapAPI~=api or OpenMap~=addon or invoke(api,"Showing")~="stitched" then return end
+    stitchedClick.pending=nil
+    local data=readFrame(pin,"data")
+    local id,zone=readFrame(data,"id"),readFrame(data,"map")
+    if not (validID(id) and validID(zone) and type(data)=="table" and AT.db and AT.char) then return end
+    local m,q=C_Map,C_QuestLog
+    if not (readable(m) and type(m)=="table" and readable(q) and type(q)=="table") then return end
+    local r={id=id,zone=zone,api=api,addon=addon,pool=pool,find=find,set=set,holder=readFrame(set,"frame"),
+        pin=pin,data=data,handler=readFrame(pin,"OnClick"),map=WorldMapFrame,db=AT.db,char=AT.char,maps=m,log=q,
+        bindings={q.GetQuestsOnMap,q.GetNextWaypointForMap,q.GetNextWaypoint,q.IsOnQuest,q.ReadyForTurnIn,q.GetQuestWatchType,
+            m.GetBestMapForUnit,m.GetMapInfo,m.GetPlayerMapPosition,m.GetWorldPosFromMapPos,UnitPosition,
+            AT.IsRecoveredWaypointOriginGround,AT.IsBundledColdOutdoorPin,AT.GetWalkingNavigationID,AT.GetSignedOverviewPinEpoch}}
+    local ok,current=pcall(v7Proof,r)
+    if not ok or not current then return end
+    r.proof=current
+    stitchedClick.pending=r
+    if stitchedClick.waiting then return end
+    stitchedClick.waiting=true
+    C_Timer.After(0,function()
+        local pending=stitchedClick.pending
+        stitchedClick.waiting,stitchedClick.pending=nil,nil
+        if not pending then return end
+        local clean,proof=pcall(v7Proof,pending)
+        if clean and proof and AT.FocusQuestFromOpenMap then AT.FocusQuestFromOpenMap(pending.id) end
+    end)
+end
+
 local function scanOpenMapQuestPins()
     if not (hooksecurefunc and AT.FocusQuestFromOpenMap and C_Timer and C_Timer.After
         and invoke(WorldMapFrame,"IsShown")==true) then return end
     local api,addon=OpenMapAPI,OpenMap
     local version=readFrame(api,"version")
-    if readFrame(api,"major")~=1 or (version~=5 and version~=6) then return end
-    if invoke(api,"IsStitched")~=true and (not AT.IsOpenMapPadSurfaceActive or AT.IsOpenMapPadSurfaceActive()~=true) then return end
+    if readFrame(api,"major")~=1 or (version~=5 and version~=6 and version~=7) then return end
+    if version==7 then
+        if invoke(api,"Showing")~="stitched" or invoke(api,"IsStitched")~=true then return end
+    elseif invoke(api,"IsStitched")~=true and (not AT.IsOpenMapPadSurfaceActive or AT.IsOpenMapPadSurfaceActive()~=true) then return end
     local pool=readFrame(addon,"MapStitch")
     local find=readFrame(pool,"GetPinSet")
     if type(find)~="function" then return end
@@ -463,8 +635,9 @@ local function scanOpenMapQuestPins()
     end
     if not openMapPoolsHooked[pool] and type(readFrame(pool,"AddPin"))=="function" then
         openMapPoolsHooked[pool]=pcall(hooksecurefunc,pool,"AddPin",function(set)
-            if set~=setNow() or openMapScanWaiting[pool] or not questMenusEnabled()
-                or invoke(WorldMapFrame,"IsShown")~=true then return end
+            if set~=setNow() or not questMenusEnabled() or invoke(WorldMapFrame,"IsShown")~=true then return end
+            if readFrame(OpenMapAPI,"version")==7 then stitchedClick.dirty[pool]=true end
+            if openMapScanWaiting[pool] then return end
             openMapScanWaiting[pool]=true
             C_Timer.After(0,function()
                 openMapScanWaiting[pool]=nil
@@ -475,10 +648,20 @@ local function scanOpenMapQuestPins()
     local set=setNow()
     local pins=readFrame(set,"pins")
     if type(pins)~="table" then return end
+    if version==7 then
+        if not openMapPoolsHooked[pool] or #pins>512 then return end
+        if stitchedClick.scanned[pool]==set and not stitchedClick.dirty[pool] then return end
+        stitchedClick.scanned[pool],stitchedClick.dirty[pool]=set,nil
+    end
     for _,pin in ipairs(pins) do
         local fn=readFrame(pin,"OnClick")
         if type(fn)=="function" and openMapClickHooks[pin]~=fn then
             local function accepted(p)
+                if version==7 then
+                    stitchedClick.accept(p,api,addon,pool,find,set)
+                    return
+                end
+                if readFrame(OpenMapAPI,"version")==7 then return end
                 local id=readFrame(readFrame(p,"data"),"id")
                 if not plainMapQuest(id) or (InCombatLockdown and InCombatLockdown()) then return end
                 C_Timer.After(0,function()
