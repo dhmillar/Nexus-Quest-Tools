@@ -6,6 +6,7 @@ local surfaces={}
 local controller,crossingNoticeViewport
 local stitchedWake={}
 local stockChartInk={}
+local modeWake={}
 
 local function clean(v)
     return not issecretvalue or not issecretvalue(v)
@@ -704,6 +705,7 @@ end
 
 function AT.HideWorldQuestRoute(reason)
     stockChartInk.paint=nil
+    if not modeWake.serving then modeWake.clear() end
     clearStitchedWake()
     worldRouteDisplay=type(reason)=="string" and reason or "hidden"
     if overlay then call(overlay.Hide,overlay) end
@@ -723,6 +725,7 @@ end
 -- world-map canvas. Drop only projected pixels; the walking route and pin
 -- are still valid and the minimap can keep painting them independently.
 function AT.InvalidateWorldRouteProjection()
+    modeWake.clear()
     stockChartInk.paint=nil
     clearStitchedWake()
     projectedPath,projectedMap,points=nil,nil,nil
@@ -2656,7 +2659,202 @@ function AT.RefreshStockChartRouteInk(map,snapshot,capture)
     if not ok then suspendWorldProjection("world-map chart projection unavailable") end
 end
 
+
+function modeWake.clear()
+    local r=modeWake.lease
+    if not r then return end
+    modeWake.lease=nil
+    pcall(r.unregister,r,"OpenMap_Showing")
+end
+AT.ClearVisibleRouteModeLease=modeWake.clear
+
+-- A controller style change leaves the world map open. The public
+-- notice is only a wake: both the now-visible host and the exact
+-- already-published direct pin must prove themselves independently.
+function modeWake.basis(r)
+    local map,api,mod=r.map,r.api,r.module
+    return clean(MapWiseAPI) and MapWiseAPI==nil and rawequal(map,WorldMapFrame)
+        and measurable(map) and rawequal(r.visible,map.IsVisible) and call(r.visible,map)==true
+        and rawequal(r.chart,map.GetMapID) and call(r.chart,map)==r.id
+        and rawequal(r.getCanvas,map.GetCanvas) and rawequal(r.scroll,map.ScrollContainer)
+        and measurable(r.scroll) and rawequal(r.stock,r.scroll.Child)
+        and rawequal(call(r.getCanvas,map),r.stock) and measurable(r.stock)
+        and rawequal(r.alpha,r.stock.GetAlpha) and rawequal(r.stockVisible,r.stock.IsVisible)
+        and rawequal(api,OpenMapAPI) and finite(api.major) and api.major==1 and finite(api.version) and api.version==7
+        and rawequal(r.show,api.Showing) and rawequal(r.stitched,api.IsStitched) and call(r.stitched)==false
+        and rawequal(r.getPad,api.GetPadMap) and rawequal(r.toWorld,api.WorldFromMap)
+        and rawequal(r.fromWorld,api.MapFromWorld) and rawequal(r.register,api.RegisterCallback)
+        and rawequal(r.unregister,api.UnregisterCallback) and clean(OpenMap) and rawequal(r.addon,OpenMap)
+        and rawequal(r.resolve,r.addon.GetModule) and rawequal(mod,call(r.resolve,r.addon,"worldmap",true))
+        and rawequal(r.waypoint,mod.WaypointPoint) and rawequal(r.padOn,mod.PadViewOn)
+        and rawequal(r.ownView,mod.OwnViewOn) and call(r.ownView)==false
+        and rawequal(r.dungeon,mod.DungeonViewShown) and call(r.dungeon)==false
+        and rawequal(r.paint,AT.RenderWorldQuestRoute)
+end
+
+function modeWake.host(r,v)
+    if (v~=false and v~="pad") or not modeWake.basis(r) or call(r.show)~=v then return end
+    local pad
+    if v=="pad" then
+        if call(r.alpha,r.stock)~=0 or call(r.padOn)~=true then return end
+        pad=controllerSurface(r.map)
+        if not (pad and rawequal(pad.api,r.api) and rawequal(pad.module,r.module)) then return end
+    else
+        local ok,a,b,c,d,e=pcall(r.getPad)
+        if not (ok and clean(a) and a==nil and clean(b) and b==nil and clean(c) and c==nil
+            and clean(d) and d==nil and clean(e) and e==nil
+            and call(r.padOn)==false and call(r.alpha,r.stock)==1 and call(r.stockVisible,r.stock)==true) then return end
+    end
+    local frame,port=pad and pad.host or r.stock,pad and pad.port or r.scroll
+    local w,h=call(frame.GetWidth,frame),call(frame.GetHeight,frame)
+    if not (finite(w) and w>=1 and finite(h) and h>=1) then return end
+    local bounds
+    if pad then
+        bounds={controllerBounds(pad,w,h)}
+        if not bounds[1] then return end
+    else
+        local a,b,c,d=call(port.GetRect,port)
+        local x,y,i,j=call(frame.GetRect,frame)
+        local s,t=call(port.GetEffectiveScale,port),call(frame.GetEffectiveScale,frame)
+        if not (finite(a) and finite(b) and finite(c) and c>0 and finite(d) and d>0
+            and finite(x) and finite(y) and finite(i) and math.abs(i-w)<=.02
+            and finite(j) and math.abs(j-h)<=.02 and finite(s) and s>0 and finite(t) and t>0) then return end
+        bounds={a,b,c,d,x,y,i,j,s,t}
+    end
+    return {frame=frame,port=port,w=w,h=h,bounds=bounds,pad=pad}
+end
+
+function modeWake.sameHost(a,b)
+    if not (a and b and rawequal(a.frame,b.frame) and rawequal(a.port,b.port)
+        and a.w==b.w and a.h==b.h and #a.bounds==#b.bounds) then return false end
+    if (a.pad or b.pad) and not (sameControllerBasis(a.pad,b.pad)
+        and a.pad.u==b.pad.u and a.pad.v==b.pad.v and a.pad.zoom==b.pad.zoom and a.pad.top==b.pad.top) then return false end
+    for i=1,#a.bounds do if a.bounds[i]~=b.bounds[i] then return false end end
+    return true
+end
+
+function modeWake.shape(path)
+    local points,cost=path.waypoints,path.cumulativeYards
+    if not (clean(points) and type(points)=="table" and clean(cost) and type(cost)=="table"
+        and #points>=2 and #points<=128 and #points==#cost and finite(path.yards) and cost[#cost]==path.yards) then return end
+    local record={path=path,points=points,cost=cost,yards=path.yards}
+    local prior
+    for i,p in ipairs(points) do
+        local n=cost[i]
+        if not (clean(p) and type(p)=="table" and finite(p.map) and fraction(p.x,p.y)
+            and finite(n) and (i==1 and n==0 or prior and n>=prior)) then return end
+        prior=n
+        record[i]={point=p,id=p.map,x=p.x,y=p.y,cost=n}
+    end
+    if #record~=#points then return end
+    return record
+end
+
+function modeWake.sameShape(r)
+    local p=r.path
+    if not (rawequal(r.points,p.waypoints) and rawequal(r.cost,p.cumulativeYards)
+        and r.yards==p.yards and #r==#r.points and #r==#r.cost) then return false end
+    for i,a in ipairs(r) do
+        local b=r.points[i]
+        if not rawequal(b,a.point) or not finite(b.map) or b.map~=a.id or not fraction(b.x,b.y)
+            or b.x~=a.x or b.y~=a.y or not finite(r.cost[i]) or r.cost[i]~=a.cost then return false end
+    end
+    return true
+end
+
+function modeWake.wake(r,event,v)
+    if not rawequal(modeWake.lease,r) or modeWake.serving or event~="OpenMap_Showing"
+        or not clean(v) or v~=false and v~="pad" or v==r.view or r.remaining<=0 then return end
+    local current=call(r.show)
+    if current~=v then return end
+    local new=modeWake.host(r,v)
+    local origin=r.prior
+    if not (new and origin and not rawequal(new.frame,origin.frame) and origin.frame==canvas
+        and rawequal(r.snapshot.path,projectedPath) and overlay and call(overlay.IsShown,overlay)==true
+        and modeWake.sameShape(r.shape)) then
+        modeWake.clear()
+        return
+    end
+    r.remaining=r.remaining-1
+    local witness=call(r.capture,r.snapshot,r.waypoint)
+    local function valid()
+        return rawequal(modeWake.lease,r) and call(witness)==true
+            and modeWake.sameHost(new,modeWake.host(r,v)) and modeWake.sameShape(r.shape)
+    end
+    if not valid() then
+        suspendWorldProjection("map mode route no longer verified")
+        return
+    end
+    modeWake.serving={snapshot=r.snapshot,witness=valid,pad=v=="pad"}
+    local ok=pcall(r.paint,"routed",-1,r.snapshot)
+    modeWake.serving=nil
+    if not ok or not valid() then suspendWorldProjection("map mode route no longer verified");return end
+    if canvas~=new.frame or worldRouteDisplay~=(v=="pad" and "walking path (OpenMap controller)" or "walking path (Blizzard)") then
+        modeWake.clear()
+        return
+    end
+    r.view,r.prior=v,new
+    if r.remaining==0 then modeWake.clear() end
+end
+
+-- Install at most one lease on the existing full periodic paint.
+-- Cheap basis bookkeeping only: the expensive signed proof is lazy.
+function AT.UpdateVisibleRouteModeLease(s,capture)
+    local r=modeWake.lease
+    if not (s and type(capture)=="function" and clean(s) and type(s)=="table" and s.quest==-1
+        and clean(s.selected) and type(s.selected)=="table" and finite(s.selected.map)
+        and clean(s.path) and type(s.path)=="table" and s.path==projectedPath and not (stitch or mapWise)
+        and (worldRouteDisplay=="walking path (Blizzard)" or worldRouteDisplay=="walking path (OpenMap controller)")) then
+        modeWake.clear();return
+    end
+    if r and rawequal(r.prior.frame,canvas) and rawequal(r.shape.path,s.path)
+        and rawequal(r.capture,capture) and r.id==s.selected.map and rawequal(r.map,WorldMapFrame)
+        and rawequal(r.api,OpenMapAPI) and rawequal(r.addon,OpenMap)
+        and rawequal(r.show,r.api.Showing) and call(r.show)==r.view then
+        r.snapshot,r.remaining=s,2
+        return
+    end
+    modeWake.clear()
+    local map,api,addon=WorldMapFrame,OpenMapAPI,OpenMap
+    if not (clean(MapWiseAPI) and MapWiseAPI==nil and measurable(map) and clean(api) and type(api)=="table"
+        and finite(api.major) and api.major==1 and finite(api.version) and api.version==7
+        and clean(addon) and type(addon)=="table" and type(api.Showing)=="function" and type(api.IsStitched)=="function"
+        and type(api.GetPadMap)=="function" and type(api.RegisterCallback)=="function"
+        and type(api.UnregisterCallback)=="function" and type(map.GetCanvas)=="function") then return end
+    local scroll=map.ScrollContainer
+    local stock=measurable(scroll) and scroll.Child
+    local mod=call(addon.GetModule,addon,"worldmap",true)
+    if not (measurable(stock) and type(stock.GetAlpha)=="function" and type(stock.IsVisible)=="function"
+        and clean(mod) and type(mod)=="table" and type(mod.PadViewOn)=="function"
+        and type(mod.WaypointPoint)=="function") then return end
+    local v=call(api.Showing)
+    if (v==false and worldRouteDisplay~="walking path (Blizzard)")
+        or (v=="pad" and worldRouteDisplay~="walking path (OpenMap controller)") or v~=false and v~="pad" then return end
+    local shape=modeWake.shape(s.path)
+    if not shape then return end
+    r={map=map,visible=map.IsVisible,chart=map.GetMapID,id=s.selected.map,getCanvas=map.GetCanvas,
+        scroll=scroll,stock=stock,alpha=stock.GetAlpha,stockVisible=stock.IsVisible,api=api,addon=addon,
+        resolve=addon.GetModule,module=mod,waypoint=mod.WaypointPoint,ownView=mod.OwnViewOn,dungeon=mod.DungeonViewShown,
+        padOn=mod.PadViewOn,show=api.Showing,stitched=api.IsStitched,getPad=api.GetPadMap,
+        toWorld=api.WorldFromMap,fromWorld=api.MapFromWorld,shape=shape,
+        register=api.RegisterCallback,unregister=api.UnregisterCallback,paint=AT.RenderWorldQuestRoute,
+        capture=capture,snapshot=s,view=v,remaining=2}
+    r.prior=modeWake.host(r,v)
+    if not (r.prior and rawequal(r.prior.frame,canvas)) then return end
+    modeWake.lease=r
+    local ok=pcall(r.register,r,"OpenMap_Showing",function(event,mode)
+        local called=pcall(modeWake.wake,r,event,mode)
+        if not called and rawequal(modeWake.lease,r) then
+            modeWake.serving=nil
+            suspendWorldProjection("map mode route no longer verified")
+        end
+    end)
+    if not ok then modeWake.clear() end
+end
+
 function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
+    local modeInk=modeWake.serving
+    modeInk=modeInk and rawequal(modeInk.snapshot,snapshot) and modeInk or nil
     local chartInk=stockChartInk.serving
     chartInk=chartInk and rawequal(chartInk.snapshot,snapshot) and chartInk.witness or nil
     clearStitchedWake()
@@ -2668,11 +2866,11 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         nav,kind=call(AT.GetWalkingNavigationID or AT.GetQuestNavigationID)
     end
     local waypoint=kind=="waypoint" and finite(nav) and nav==quest
-    if not chartInk and AT.ObserveReadyQuestFlightScope then AT.ObserveReadyQuestFlightScope(nav,kind,status) end
+    if not (chartInk or modeInk) and AT.ObserveReadyQuestFlightScope then AT.ObserveReadyQuestFlightScope(nav,kind,status) end
     local map=WorldMapFrame
     -- Cave/instance routes have no outdoor geometry. Do not query map
     -- providers, inspect the canvas, or create an overlay just to hide it.
-    if not chartInk then call(AT.UpdateWorldWaypointControl) end
+    if not (chartInk or modeInk) then call(AT.UpdateWorldWaypointControl) end
     if status=="interior" then
         AT.HideWorldQuestRoute("no walking geometry")
         return
@@ -2686,8 +2884,10 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     -- begins. Retire stale pin geometry and hints, not the original pin.
     if finite(nav) and nav==quest and (status=="routed" or status=="road")
         and call(AT.IsWalkingVehicleSuspended)==true then
-        lastFlight=nil
-        call(AT.CancelQuestWalking)
+        if not modeInk then
+            lastFlight=nil
+            call(AT.CancelQuestWalking)
+        end
         suspendWorldProjection("inactive")
         return
     end
@@ -2703,6 +2903,10 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     local padActive=not mw and AT.IsOpenMapPadSurfaceActive()
     if chartInk and (mw or padActive or not nativeVisible) then
         suspendWorldProjection("world-map stock surface changed")
+        return
+    end
+    if modeInk and (mw or nativeVisible~=true or (not not padActive)~=modeInk.pad) then
+        suspendWorldProjection("map mode host unavailable")
         return
     end
     if padActive then
@@ -2868,7 +3072,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     end
     local staging=usable and snapshot.caveStaging or quest==10 and call(AT.GetScrimshankStagingTarget,10,1446)
     local flight
-    if not chartInk and not pad and not staging and not (walk and (snapshot.path.freewindApproach or snapshot.path.gromgolApproach)) then
+    if not (chartInk or modeInk) and not pad and not staging and not (walk and (snapshot.path.freewindApproach or snapshot.path.gromgolApproach)) then
         flight=call(flightInstruction,status,quest,kind,snapshot)
     end
     local calculating=status=="planning" or status=="replan" or status=="loading"
@@ -2897,7 +3101,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     end
     local nextStitch,ownCanvas,ownPort,pinLevel,ownUnavailable
     if not pad then nextStitch,ownCanvas,ownPort,pinLevel,ownUnavailable=openMapSurface(map,r~=nil) end
-    if chartInk and (nextStitch or ownCanvas or ownUnavailable) then
+    if (chartInk or modeInk) and (nextStitch or ownCanvas or ownUnavailable) then
         suspendWorldProjection("world-map stock surface changed")
         return
     end
@@ -3179,8 +3383,8 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
                     end
                 end
             end
-            if chartInk and pt.map~=snapshot.selected.map then return end
-            local u,v,outside,blank=project(pt.map,pt.x,pt.y,id,true,points,early or chartInk~=nil)
+            if (chartInk or modeInk) and pt.map~=snapshot.selected.map then return end
+            local u,v,outside,blank=project(pt.map,pt.x,pt.y,id,true,points,early or chartInk~=nil or modeInk~=nil)
             if u then
                 local p={u,v,outside}
                 if not early then points[i]=p end
@@ -3330,7 +3534,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
                     if not extends then flush();headX,headY=startX,startY end
                     tailX,tailY=u,v
                 end
-            elseif chartInk then
+            elseif chartInk or modeInk then
                 suspendWorldProjection("world-map chart projection incomplete")
                 return
             elseif pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town or pad.nativeObjective or pad.cave or pad.nativeStage) then
@@ -3489,7 +3693,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         or flight and "travel advice only"
         or calculating and "planning"
         or "no walking geometry"
-    if chartInk and call(chartInk)~=true then
+    if chartInk and call(chartInk)~=true or modeInk and call(modeInk.witness)~=true then
         suspendWorldProjection("world-map chart witness changed")
         return
     end

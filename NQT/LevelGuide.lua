@@ -1801,7 +1801,8 @@ local function introShape(d,f,area)
     return d and d[1]==f[3] and d[2]==f[4] and d[3]==area and d[4]==0
         and d[8]==0 and d[9]==f[1] and type(d[10])=="table" and #d[10]==0
 end
-function AT.GetLevelGuideIntroAlternate(q,d,p,side)
+function AT.GetLevelGuideIntroAlternate(q,d,p,side,modernOnly)
+    if modernOnly and not c93Modern[q] then return end
     local r=introActors[q]
     if not (r and p.kind=="zone" and p.map==r[2]) then return end
     local f=introFamilies[r[1]]
@@ -1820,17 +1821,20 @@ function AT.GetLevelGuideIntroAlternate(q,d,p,side)
         if member[1]==q and introShape(d,f,member[2]) then return r,f end
     end
 end
-function AT.LevelGuideIntroAlreadyPaid(q,f,owner,completed,historyLoaded,held)
+function AT.LevelGuideIntroAlreadyPaid(q,f,owner,completed,historyLoaded,held,newlyPaid)
     local all=AT.ForeverLevelGuideQuests
     local old=owner.levelGuideTurnIns
     for _,member in ipairs(f[5]) do
         local other=member[1]
-        if other~=q and introShape(all[other],f,member[2])
-            and not held[other] and safe(Q and Q.IsOnQuest,other)==false
-            and (safe(Q and Q.IsQuestFlaggedCompleted,other)==true
-                or historyLoaded and completed[other]==true or old and old[other]==true)
-            and safe(Q and Q.IsRepeatableQuest,other)==false
-            and safe(Q and Q.IsQuestReplayable,other)~=true then return true end
+        if other~=q and introShape(all[other],f,member[2]) then
+            if newlyPaid then
+                if newlyPaid(other)==true then return true end
+            elseif not held[other] and safe(Q and Q.IsOnQuest,other)==false
+                and (safe(Q and Q.IsQuestFlaggedCompleted,other)==true
+                    or historyLoaded and completed[other]==true or old and old[other]==true)
+                and safe(Q and Q.IsRepeatableQuest,other)==false
+                and safe(Q and Q.IsQuestReplayable,other)~=true then return true end
+        end
     end
 end
 function AT.LevelGuideIntroOmittedWhileSiblingActive(q,r,f,menu,place,point,kind,side,held,listed,owner,completed)

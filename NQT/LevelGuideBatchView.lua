@@ -13438,6 +13438,35 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         return lateDungeonPickupInput(s,Q,open,reward)
     end
+    local function freshIntroSiblingPayout(s,Q,q,point)
+        local side=s.levelingOfferIdentity.faction=="Alliance" and 1 or s.levelingOfferIdentity.faction=="Horde" and 2
+        if not side then return false end
+        local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id]
+        local rule,family=read(AT.GetLevelGuideIntroAlternate,q.id,def,{kind="zone",map=s.currentMap},side,true)
+        if not (rule and family and rule[3]==point.catalogEntity and rule[4]==point.catalogActor
+            and frame:GetLevelingColdScope() and s.completed[q.id]==false
+            and not (s.listedQuestIDs[q.id] or s.hiddenQuestIDs[q.id] or s.pendingAccepted[q.id] or s.retiredPending[q.id])) then
+            return false
+        end
+        -- A current direct NPC offer can still prove itself independently.
+        -- The ordinary census owns that exception and all other admission.
+        for _,pane in ipairs({_G.QuestFrame or false,_G.GossipFrame or false}) do
+            if pane and read(pane.IsVisible,pane)~=false then return false end
+        end
+        local actor,entity=read(AT.MatchLevelGuideMapOfferContact,q.id,s.currentMap,point.x,point.y,side)
+        if actor~=rule[4] or entity~=rule[3] or not exactHeldDeparture(Q,q.id)
+            or read(Q.IsQuestFlaggedCompleted,q.id)~=false or read(Q.IsQuestDisabledForSession,q.id)~=false
+            or read(Q.IsQuestTrivial,q.id)~=false or read(Q.IsFailed,q.id)~=false
+            or read(Q.IsRepeatableQuest,q.id)~=false or read(Q.IsQuestReplayable,q.id)~=false then return false end
+        local owner=s.levelingOfferIdentity.owner
+        local ledger=owner.levelGuideTurnIns
+        return read(AT.LevelGuideIntroAlreadyPaid,q.id,family,owner,s.completed,s.historyLoaded,s.listedQuestIDs,function(other)
+            return s.completed[other]~=true and not (ledger and ledger[other]==true)
+                and exactHeldDeparture(Q,other) and read(Q.IsQuestFlaggedCompleted,other)==true
+                and read(Q.IsFailed,other)==false and read(Q.IsRepeatableQuest,other)==false
+                and read(Q.IsQuestReplayable,other)==false
+        end)==true
+    end
     -- A native phase flag can change before the same stock map marker
     -- changes. Only deliberate Auto visits can recheck these exact IDs.
     -- The normal census still owns all offer, history and reward decisions.
@@ -13456,7 +13485,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 and q.journeyOffers[src.offerPlaceID]=="map_offer" and point and point.map==map
                 and point.stockAnonymous and id(point.catalogEntity) and safeTitle(point.catalogActor)) then return false end
             checked[row.id],n=true,n+1
-            return read(Q.IsQuestDisabledForSession,row.id)==true
+            local disabled=read(Q.IsQuestDisabledForSession,row.id)
+            return disabled==true or disabled==false and freshIntroSiblingPayout(s,Q,q,point)
         end
         if desk.census==s and withdraw(desk.area,desk.item) then return true end
         for i=1,math.min(2,#(prospectRank or {})) do

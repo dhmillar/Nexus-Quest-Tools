@@ -4048,6 +4048,7 @@ refresh=function(periodic)
     end
     if perf then AT.PerfEnd("Quest route",perf) end
     refreshing=nil
+    call(AT.UpdateVisibleRouteModeLease,periodic==true and mapRoute or nil,padOpenWake.stockChartProof)
 end
 
 local function enabled()
@@ -4782,7 +4783,10 @@ local function hookMap()
             end)
         end
         if type(AT.ClearClippedStitchedPin)=="function" and pcall(map.HookScript,map,"OnHide",function()
-            if rawequal(padOpenWake.stitchedHideMap,map) then pcall(AT.ClearClippedStitchedPin) end
+            if rawequal(padOpenWake.stitchedHideMap,map) then
+                pcall(AT.ClearClippedStitchedPin)
+                call(AT.ClearVisibleRouteModeLease)
+            end
         end) then padOpenWake.stitchedHideMap=map end
     end
 end
