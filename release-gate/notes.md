@@ -1,3 +1,3 @@
-## Level Guide and routing
-- **Leveling and Compare Plans** drop a companion quest and its XP when WoW says that pickup is unavailable. The available quest from the same NPC stays in the plan. Verified across eight zones and both factions.
-- **Idle routing** skips redundant quest lookups when the map is closed and there is no target or saved quest order. Pin, service, and travel checks still run, and opening the map immediately uses the normal path. This reduces measured lookup calls in offline tests; live FPS was not measured.
+## Level Guide and minimap
+- **Level Guide:** A ready hand-in can now show a verified optional pickup from the same NPC as your next step. It separates the XP for the hand-in from the XP for completing the next quest and leaves Top 10 rankings unchanged.
+- **Minimap:** Briefly backtracking around a verified bend on a manually pinned route no longer makes the line cut across the corner. The map draws the existing bend without recalculating the path or changing the displayed distance.
