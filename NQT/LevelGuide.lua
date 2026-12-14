@@ -16895,6 +16895,18 @@ function AT.WatchLevelingPaidUnlock(w,paid)
         and s.currentMap==safe(M and M.GetBestMapForUnit,"player") and safe(IsInInstance)==false
         and safe(UnitOnTaxi,"player")==false and s.completed[paid]~=true
         and safe(Q and Q.IsRepeatableQuest,paid)==false) then return end
+    local pending=probe.unlock
+    if pending and (pending.scope~=scope or pending.owner~=stamp.owner or pending.guid~=stamp.guid
+        or pending.level~=stamp.level or pending.faction~=stamp.faction or pending.raw~=stamp.rawMapID) then
+        probe.unlock,pending=nil,nil
+    end
+    -- A burst of different payouts can precede one native quest update.
+    -- Do not evict the first known gate, replenish a duplicate, or turn
+    -- unrelated payouts into an unbounded local scan.
+    if pending then
+        if #pending>=3 then return end
+        for _,entry in ipairs(pending) do if entry.paid==paid then return end end
+    end
     local data,db=AT.ForeverLevelGuideQuests,AT.NQTDB
     local ids,n,hasSigned={},0,false
     local side=stamp.faction=="Alliance" and 1 or stamp.faction=="Horde" and 2
@@ -16934,21 +16946,16 @@ function AT.WatchLevelingPaidUnlock(w,paid)
             break
         end
     end
-    if n>0 then probe.unlock={paid=paid,scope=scope,left=3,ids=ids,stamp=stamp,side=side,
-        settling=hasSigned and 5 or nil} end
-end
-function AT.PeekLevelingPaidUnlock(w,s,probe)
-    local u=probe.unlock
-    if not u then return end
-    local stamp,view=s.levelingOfferIdentity,w.batchView
-    if not (stamp and stamp.owner==u.stamp.owner and stamp.owner==AT.char
-        and stamp.guid==u.stamp.guid and stamp.guid==safe(UnitGUID,"player")
-        and stamp.faction==u.stamp.faction and stamp.faction==safe(UnitFactionGroup,"player")
-        and stamp.level==u.stamp.level and stamp.level==AT.GetLiveLevelGuideLevel()
-        and stamp.rawMapID==u.stamp.rawMapID and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
-        and view and view:GetLevelingUnlockScope()==u.scope) then
-        probe.unlock=nil;return
+    if n>0 then
+        if not pending then
+            pending={scope=scope,owner=stamp.owner,guid=stamp.guid,level=stamp.level,faction=stamp.faction,raw=stamp.rawMapID}
+            probe.unlock=pending
+        end
+        pending[#pending+1]={paid=paid,left=3,ids=ids,side=side,settling=hasSigned and 5 or nil}
     end
+end
+do
+local function peekOnePaidUnlock(s,u,localOffers)
     if u.settling then
         local ok,index=pcall(Q and Q.GetLogIndexForQuestID,u.paid)
         local departed=ok and plain(index) and (index==nil or index==0)
@@ -16958,7 +16965,7 @@ function AT.PeekLevelingPaidUnlock(w,s,probe)
             and safe(Q and Q.IsQuestReplayable,u.paid)~=true
         if not departed then
             u.settling=u.settling-1
-            if u.settling==0 then probe.unlock=nil end
+            if u.settling==0 then u.done=true end
             return
         end
         -- The event ledger can say paid while its indexed row is still
@@ -16967,7 +16974,7 @@ function AT.PeekLevelingPaidUnlock(w,s,probe)
         u.settling=nil
         u.settled=true
     end
-    if not u.settled and s.completed[u.paid]~=true then probe.unlock=nil;return end
+    if not u.settled and s.completed[u.paid]~=true then u.done=true;return end
     -- If the ordinary event census has already learned these exact
     -- starts or a later phase, it needs no extra chart read.
     for _,p in ipairs(s.places) do
@@ -16982,10 +16989,10 @@ function AT.PeekLevelingPaidUnlock(w,s,probe)
     for id in pairs(u.ids) do
         if s.completed[id]==true or s.listedQuestIDs[id] or s.pendingAccepted[id] then u.ids[id]=nil end
     end
-    if not next(u.ids) or u.left<=0 then probe.unlock=nil;return end
+    if not next(u.ids) or u.left<=0 then u.done=true;return end
     u.left=u.left-1
-    if u.left==0 then probe.unlock=nil end
-    local rows=safe(Q and Q.GetQuestsOnMap,s.currentMap)
+    if u.left==0 then u.done=true end
+    local rows=localOffers()
     if not (plain(rows) and type(rows)=="table" and #rows<=128) then return end
     local candidates={}
     for _,v in ipairs(rows) do
@@ -17032,10 +17039,42 @@ function AT.PeekLevelingPaidUnlock(w,s,probe)
         for id,expected in pairs(u.ids) do
             if not expected.rule then u.ids[id]=nil end
         end
-        if not next(u.ids) then probe.unlock=nil end
+        if not next(u.ids) then u.done=true end
         return true
     end
 end
+function AT.PeekLevelingPaidUnlock(w,s,probe)
+    local pending=probe.unlock
+    if not pending then return end
+    local stamp,view=s.levelingOfferIdentity,w.batchView
+    if not (stamp and stamp.owner==pending.owner and stamp.owner==AT.char
+        and stamp.guid==pending.guid and stamp.guid==safe(UnitGUID,"player")
+        and stamp.faction==pending.faction and stamp.faction==safe(UnitFactionGroup,"player")
+        and stamp.level==pending.level and stamp.level==AT.GetLiveLevelGuideLevel()
+        and stamp.rawMapID==pending.raw and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
+        and view and view:GetLevelingUnlockScope()==pending.scope) then
+        probe.unlock=nil;return
+    end
+    -- Each original payout keeps its own bounded settlement/read budget.
+    -- All of them see the same local-chart reply from this pulse, even
+    -- if it is nil. A match only wakes one ordinary evidence census.
+    local readOnce,rows,wake
+    local function localOffers()
+        if not readOnce then readOnce=true;rows=safe(Q and Q.GetQuestsOnMap,s.currentMap) end
+        return rows
+    end
+    local keep=0
+    for i=1,#pending do
+        local u=pending[i]
+        if peekOnePaidUnlock(s,u,localOffers) then wake=true end
+        if not u.done then keep=keep+1;pending[keep]=u end
+    end
+    for i=keep+1,#pending do pending[i]=nil end
+    if keep==0 then probe.unlock=nil end
+    return wake
+end
+end
+
 do
 local function levelGuideReadableStarts(rows)
     if not (plain(rows) and type(rows)=="table" and #rows<=128) then return false end
