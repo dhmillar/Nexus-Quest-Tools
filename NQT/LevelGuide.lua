@@ -1145,9 +1145,10 @@ function AT.GetLevelGuideQuestSearchOutdoorEdges()
     for _,rules in ipairs({outdoorPaidPrior,outdoorPaidGroup,outdoorPaidAlternative}) do
         for q,r in pairs(rules) do
             if AT.GetLevelGuideOutdoorPaidPrior(q,data[q],{kind="zone",map=r[7]}) then
-                for _,prior in ipairs(type(r[10])=="table" and r[10] or {r[10]}) do
+                for i,prior in ipairs(type(r[10])=="table" and r[10] or {r[10]}) do
                     edges[#edges+1]={from=prior,to=q,kind=r[11] and "hard_any" or "hard_all",
-                        group=r[11] and ("outdoor:"..q) or nil}
+                        group=r[11] and ("outdoor:"..q) or nil,
+                        optionSide=r[11] and r[11][i],targetSide=r[11] and r[6]}
                 end
             end
         end

@@ -837,6 +837,8 @@ local function manualTaxiPhase(t,onTaxi,inside,awaitChart,seated)
     if t.indoor and not rawequal(t.indoorReader,IsIndoors) then return false end
     if t.seatReader and not (rawequal(t.seatReader,UnitInVehicle) and ordinary(t.seatChart)
         and type(t.seatChart)=="function" and rawequal(t.seatChart,m.GetMapInfoAtPosition)) then return false end
+    if t.sameTaxiChart and not (ordinary(t.taxiChartHit) and type(t.taxiChartHit)=="function"
+        and rawequal(t.taxiChartHit,m.GetMapInfoAtPosition)) then return false end
     local function indoorMatches()
         local value=call(IsIndoors)
         return ordinary(value) and value==(inside==true)
@@ -940,6 +942,7 @@ local function notePausedManualPin(map,prior,inside,seated)
     if not pin or inside and pin.map~=map then return end
     local t={map=map,world=parent==1415 and 0 or 1,goal=pin,owner=owner,epoch=epoch,at=now,
         indoor=inside,indoorReader=inside and IsIndoors or nil,
+        taxiChartHit=not inside and not seated and m.GetMapInfoAtPosition or nil,
         seatReader=seated and UnitInVehicle or nil,seatChart=seated and m.GetMapInfoAtPosition or nil,
         char=AT.char,db=AT.db,side=side,build=build,maps=m,pin=AT.GetManualTaxiWalkingPin,
         best=m.GetBestMapForUnit,info=m.GetMapInfo,position=m.GetPlayerMapPosition,forward=m.GetWorldPosFromMapPos,
@@ -957,7 +960,7 @@ end
 local function manualTaxiPose(t,initial)
     local now=call(GetTime)
     if not finite(now) or now<t.at or now-t.at>.8 or not manualTaxiPhase(t,false)
-        or (t.indoor or t.changedTaxiChart or t.seatReader) and not manualPinProviderCurrent(t) then return end
+        or (t.indoor or t.changedTaxiChart or t.seatReader or t.sameTaxiChart) and not manualPinProviderCurrent(t) then return end
     local nav,source=call(AT.GetWalkingNavigationID)
     if not finite(nav) or nav~=-1 or not ordinary(source) or source~="waypoint" then return end
     local function xy(v)
@@ -983,10 +986,9 @@ local function manualTaxiPose(t,initial)
     if not (finite(back) and back==w and finite(bx) and finite(by)
         and (bx-x)^2+(by-y)^2<=.10^2
         and call(t.ground,{map=t.map,x=dx,y=dy},w,x,y,z)==true) then return end
-    if t.seatReader then
-        -- A map rectangle can contain the same body on more than one
-        -- chart. Ask the native continent hit-test at the exact body
-        -- point before the exit event can start an ordinary ground job.
+    if t.seatReader or t.sameTaxiChart then
+        -- A rectangle can overlap a different player chart. Confirm the
+        -- typed chart at the exact body, not the old in-flight chart.
         local parent=w==0 and 1415 or 1414
         local root=call(t.info,parent)
         local kinds=Enum and Enum.UIMapType
@@ -1003,7 +1005,7 @@ local function manualTaxiPose(t,initial)
         local X,Y=xy(P)
         if not (finite(W) and W==w and finite(X) and finite(Y)
             and (X-x)^2+(Y-y)^2<=.10^2) then return end
-        local hit=call(t.seatChart,parent,u,k)
+        local hit=call(t.sameTaxiChart and t.taxiChartHit or t.seatChart,parent,u,k)
         if not typed(hit,t.map,kinds and kinds.Zone or 3,parent) then return end
     end
     if initial or t.goal.map~=t.map then
@@ -1028,7 +1030,7 @@ local function manualTaxiPose(t,initial)
     end
     if not sameTaxiPin(t,call(t.pin,t.map)) or not manualTaxiPhase(t,false) then return end
     -- Reject a phase/position swap from the last native owner observation.
-    if t.indoor or t.changedTaxiChart or t.seatReader then
+    if t.indoor or t.changedTaxiChart or t.seatReader or t.sameTaxiChart then
         if not manualPinProviderCurrent(t) then return end
         local outside=call(t.indoor and t.indoorReader or IsIndoors)
         if not ordinary(outside) or outside~=false then return end
@@ -1039,7 +1041,7 @@ local function manualTaxiPose(t,initial)
         and (a-x)^2+(b-y)^2<=.10^2 and math.abs(c-z)<=.2 and
         rawequal(UnitPosition,t.body) and rawequal(AT.char,t.char) and rawequal(AT.db,t.db)
         and ordinary(stillOff) and stillOff==false and finite(raw) and raw==t.map) then return end
-    if t.seatReader then
+    if t.seatReader or t.sameTaxiChart then
         local finalTime=call(GetTime)
         if not (finite(finalTime) and finalTime>=now and finalTime-t.at<=.8
             and manualTaxiPhase(t,false)) then return end
@@ -1052,10 +1054,21 @@ end
 -- already-owned receipt only to try the ordinary solver from a new,
 -- independently verified ground pose. The receipt's world and pin do
 -- not change, and the captured chart never supplies new coordinates.
-local function currentManualTaxiGround(t)
+local function currentManualTaxiGround(t,isolatedReturn)
     local map=call(t.best,"player")
     if not finite(map) or map<=0 or map%1~=0 then return end
     if map==t.map then
+        -- A taxi may already report this chart before controls return.
+        -- The ordinary signed solver can end at the pin's cell center;
+        -- bind that first paint only to current dry chart and pin proof.
+        if isolatedReturn and t.taxiPinProvider and t.goal.map==map
+            and ordinary(t.taxiChartHit) and type(t.taxiChartHit)=="function"
+            and not (t.indoor or t.seatReader) then
+            local ground={}
+            for k,v in pairs(t) do ground[k]=v end
+            ground.sameTaxiChart=true
+            if manualTaxiPose(ground,true) then return ground end
+        end
         if manualTaxiPose(t,true) then return t end
         return
     end
@@ -1480,8 +1493,9 @@ local function data(quest)
         end}
     end
     if manualExit then
-        origin.manualTaxiPaint={goal=manualExit.goal,strict=manualExit.indoor or manualExit.seatReader~=nil,
-            changedTaxiChart=manualExit.changedTaxiChart,boundTerminal=manualExit.coalescedIndoor or manualExit.seatReader~=nil,
+        origin.manualTaxiPaint={goal=manualExit.goal,strict=manualExit.indoor or manualExit.seatReader~=nil or manualExit.sameTaxiChart,
+            changedTaxiChart=manualExit.changedTaxiChart,
+            boundTerminal=manualExit.coalescedIndoor or manualExit.seatReader~=nil or manualExit.sameTaxiChart,
             crossChart=manualExit.goal.map~=manualExit.map,current=function()return manualTaxiPose(manualExit,false) end}
     end
     local path, selected, why
@@ -1502,7 +1516,7 @@ local function data(quest)
     if bodyGoal and path and not sameColdQuestPath(path,selected,bodyGoal) then path,selected,why=nil,nil,"position" end
     if manualExit and path and (not selected or selected.map~=manualExit.goal.map
         or selected.x~=manualExit.goal.x or selected.y~=manualExit.goal.y or path.roadAware
-        or (manualExit.indoor or manualExit.seatReader or manualExit.goal.map~=manualExit.map)
+        or (manualExit.indoor or manualExit.seatReader or manualExit.sameTaxiChart or manualExit.goal.map~=manualExit.map)
             and (not sameColdQuestPath(path,selected,manualExit.goal) or path.verifiedDryFeeder
                 or path.durotarFloorArc or path.teldrassilFloorArc)
         or not manualTaxiPose(manualExit,false)) then
@@ -4298,7 +4312,7 @@ function AT.InitQuestRoute()
                     -- same one-shot pin receipt can paint on completion.
                     local chart=chartManual and call(manual.best,"player")
                     if not normal or finite(chart) and chart~=manual.map then
-                        wakingManual=currentManualTaxiGround(manual)
+                        wakingManual=currentManualTaxiGround(manual,not normal)
                         if normal and wakingManual and not wakingManual.changedTaxiChart then wakingManual=nil end
                     end
                     if wakingManual then manualTaxiWake=wakingManual

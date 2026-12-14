@@ -114,6 +114,14 @@ local function readTree(data,focused,selected)
     local result={rows={},index={},related={},links={},lanes=0,current=nil,tail=false}
     if not data then return result end
     local strand,focusLinks={},{}
+    result.faction=data.characterSide==1 and 1 or data.characterSide==2 and 2 or nil
+    result.missingChoices={}
+    for _,m in ipairs(tab(data.missingChoices) or {}) do
+        if tab(m) and idOf(m.to) and idOf(m.count) and s(m.group,nil) then
+            local list=result.missingChoices[m.to] or {}
+            list[#list+1]=m;result.missingChoices[m.to]=list
+        end
+    end
     for _,q in ipairs(focused and tab(focused.nodes) or {}) do
         if tab(q) and idOf(q.id) then strand[q.id]=true end
     end
@@ -143,7 +151,8 @@ local function readTree(data,focused,selected)
                 dedup[sig]=true
                 local child,parent=nodes[e.to],nodes[e.from]
                 local link={from=e.from,to=e.to,kind=e.kind,group=group,witnessBuild=idOf(e.witnessBuild),
-                    onPath=focusLinks[sig]==true,fromTitle=parent.title,toTitle=child.title,fromState=parent.state}
+                    onPath=focusLinks[sig]==true,fromTitle=parent.title,toTitle=child.title,fromState=parent.state,
+                    optionSide=e.optionSide,targetSide=e.targetSide}
                 child.incoming[#child.incoming+1]=link
                 parent.after[#parent.after+1]=link
                 result.links[#result.links+1]=link
@@ -440,11 +449,25 @@ end
 local function requiredTree(tree,selected)
     local view={rows={},index={},stubs={},links={},lanes=1,isRequiredView=true,
         requiredCount=0,requiredDone=0,requiredUnknown=0,choiceCount=0,choicesDone=0,
-        choicesActive=0,choicesUnknown=0,unknownChoices=0,choiceGroups={}}
+        choicesActive=0,choicesUnknown=0,choicesForeign=0,unknownChoices=0,choiceGroups={}}
     local focus=tree.index[selected] and tree.rows[tree.index[selected]]
     if not focus then return view end
     local queue,visited={selected},{[selected]=true}
     local neededFor,incoming,anyGroup,edges,seenEdges={},{},{},{},{}
+    local function groupFor(node,name,targetSide)
+        local key="required-choice:"..node.id..":"..name
+        local g=anyGroup[key]
+        if not g then
+            g={id=key,target=node.id,targetTitle=node.title,seen={},options={},scopes={},
+                targetSide=targetSide,faction=tree.faction}
+            anyGroup[key]=g
+            view.choiceGroups[key]=g
+            view.choiceCount=view.choiceCount+1
+        elseif targetSide~=nil and g.targetSide~=nil and targetSide~=g.targetSide then
+            g.scopeUnknown=true
+        elseif g.targetSide==nil then g.targetSide=targetSide end
+        return g
+    end
     for _,id in ipairs(queue) do
         local node=tree.rows[tree.index[id]]
         local proof={}
@@ -469,27 +492,25 @@ local function requiredTree(tree,selected)
             elseif e.kind=="hard_any" then
                 proof[#proof+1]=e
                 if e.group then
-                    local key="required-choice:"..id..":"..e.group
-                    local group=anyGroup[key]
-                    if not group then
-                        group={id=key,target=id,targetTitle=node.title,seen={},options={}}
-                        anyGroup[key]=group
-                        view.choiceGroups[key]=group
-                        view.choiceCount=view.choiceCount+1
-                    end
+                    local group=groupFor(node,e.group,e.targetSide)
+                    group.scoped=group.scoped or e.optionSide~=nil or e.targetSide~=nil
                     if not group.seen[e.from] then
                         group.seen[e.from]=true
                         local option=tree.rows[tree.index[e.from]]
                         if option then
-                            local state=option.state
                             group.options[#group.options+1]=option
-                            group.done=group.done or state=="completed" or nil
-                            group.active=group.active or state=="ready" or state=="in_progress" or nil
-                            group.unknown=group.unknown or state=="unknown" or nil
+                            group.scopes[e.from]=e.optionSide
                         else group.unknown=true end
                     end
                 else view.unknownChoices=view.unknownChoices+1 end
             end
+        end
+        for _,m in ipairs(tree.missingChoices[id] or {}) do
+            local group=groupFor(node,m.group,m.targetSide)
+            group.scoped=group.scoped or m.scoped==true
+            group.missing=m.count
+            group.missingBySide=tab(m.bySide) or {}
+            view.partialRequirements=true
         end
     end
     local function append(raw,targets)
@@ -545,7 +566,28 @@ local function requiredTree(tree,selected)
         end
     end
     for _,group in pairs(view.choiceGroups) do
-        if group.done then view.choicesDone=view.choicesDone+1
+        local side=group.faction
+        group.inScope={};group.available=0
+        local missing=group.missingBySide or {}
+        group.missingRelevant=group.scoped and side
+            and ((missing[0] or 0)+(missing[side] or 0)) or group.missing or 0
+        group.foreignTarget=group.targetSide and group.targetSide>0 and side and group.targetSide~=side or nil
+        for _,option in ipairs(group.options) do
+            local scope=group.scopes[option.id]
+            local applicable=not group.scopeUnknown and (not group.scoped or side) and not group.foreignTarget
+                and (not scope or scope==0 or scope==side)
+            group.inScope[option.id]=applicable and true or false
+            if applicable then
+                group.available=group.available+1
+                local state=option.state
+                group.done=group.done or state=="completed" or nil
+                group.active=group.active or state=="ready" or state=="in_progress" or nil
+                group.unknown=group.unknown or state=="unknown" or nil
+            end
+        end
+        group.unknown=group.unknown or group.scopeUnknown or group.scoped and not side or group.missingRelevant>0 or nil
+        if group.foreignTarget then view.choicesForeign=view.choicesForeign+1
+        elseif group.done then view.choicesDone=view.choicesDone+1
         elseif group.active then view.choicesActive=view.choicesActive+1
         elseif group.unknown then view.choicesUnknown=view.choicesUnknown+1 end
     end
@@ -646,28 +688,37 @@ local function discloseRequirements(view,expanded)
     if not view.choiceCount or view.choiceCount==0 then return end
     local byTarget={}
     for _,group in pairs(view.choiceGroups) do
-        if #group.options>0 then
-            local list=byTarget[group.target] or {}
-            list[#list+1]=group
-            byTarget[group.target]=list
-        end
+        local list=byTarget[group.target] or {}
+        list[#list+1]=group;byTarget[group.target]=list
     end
     for _,list in pairs(byTarget) do table.sort(list,function(a,b)return a.id<b.id end) end
+    local factionName={[1]="Alliance",[2]="Horde"}
     local rows,index={},{}
     for _,row in ipairs(view.rows) do
         for _,g in ipairs(byTarget[row.id] or {}) do
-            local opened=expanded and expanded[g.id]==true
-            local labels={("Needed for: %s (#%d)"):format(g.targetTitle,g.target)}
+            local count=#g.options
+            local opened=count>0 and expanded and expanded[g.id]==true
+            local labels={("For: %s (#%d)"):format(g.targetTitle,g.target)}
+            if (g.missing or 0)>0 then
+                labels[#labels+1]=g.missing==1 and "One recorded option is not cataloged"
+                    or ("%d recorded options are not cataloged"):format(g.missing)
+            end
             for _,option in ipairs(g.options) do
                 local state=tone[option.state or "unknown"][1]
-                labels[#labels+1]=("%s (#%d) · %s"):format(option.title,option.id,state)
+                local where=factionName[g.scopes[option.id]]
+                labels[#labels+1]=("%s (#%d) · %s%s"):format(option.title,option.id,where and (where.." · ") or "",state)
             end
-            local count=#g.options
-            local line=g.done and "Choice met" or g.active and "In your log" or g.unknown and "Unverified" or "Choose one"
+            local side=factionName[g.faction]
+            local line=g.foreignTarget and "Other faction" or g.done and "Choice met" or g.active and "In your log"
+                or g.unknown and "Unverified" or "Choose one"
+            local title=count==0 and "Options not cataloged"
+                or g.foreignTarget and "Other faction's choices"
+                or (g.missing or 0)>0 and ("%d listed option%s"):format(count,count==1 and "" or "s")
+                or g.scoped and side and g.available<count and ("%d for %s"):format(g.available,side)
+                or count==1 and "One known choice" or ("Any one of %d quests"):format(count)
             view.stubs[g.id]=#rows+1
             rows[#rows+1]={stub=true,choiceGroup=true,group=g,open=opened,proof="hard_any",main=true,
-                title=count==1 and "One known choice" or ("Any one of %d quests"):format(count),
-                summary=line,labels=labels}
+                canDisclose=count>0,title=title,summary=line,labels=labels}
             if opened then
                 for _,option in ipairs(g.options) do
                     -- A separately proven mandatory row already owns its
@@ -679,7 +730,13 @@ local function discloseRequirements(view,expanded)
                         copy.choiceOption=true;copy.main=false;copy.step=nil
                         copy.requiredLens=true;copy.onPath=false;copy.sideLeaf=nil
                         copy.requirementLabel="Option, not required";copy.requirementTargets=nil
+                        copy.optionSide=factionName[g.scopes[option.id]]
+                        copy.otherOption=not g.inScope[option.id] and g.faction and (g.foreignTarget
+                            or g.scopes[option.id] and g.scopes[option.id]>0 and g.scopes[option.id]~=g.faction) or nil
                         copy.incoming={}
+                        for _,e in ipairs(option.incoming) do
+                            if e.kind=="hard_all" or e.kind=="hard_any" then copy.incoming[#copy.incoming+1]=e end
+                        end
                         rows[#rows+1]=copy
                     end
                 end
@@ -1398,9 +1455,11 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         f:SetScript("OnEnter",function(self)
             local q=self.row
             if q and q.choiceGroup then
-                tip(self,q.title,("Any one listed option can satisfy this requirement. Availability can differ. %s.\n%s\n\n%s"):format(
-                    q.summary,q.open and "Click to hide options." or "Click to see each option.",
-                    table.concat(q.labels,"\n")))
+                local hint=q.group.scoped and "Only an option for the applicable faction can count."
+                    or "Any one applicable option can count. Availability can differ."
+                local action=not q.canDisclose and "No options can be opened from this catalog."
+                    or q.open and "Click to hide options." or "Click to see each listed option."
+                tip(self,q.title,("%s %s.\n%s\n\n%s"):format(hint,q.summary,action,table.concat(q.labels,"\n")))
             elseif q and q.stub then
                 local extra={}
                 for i,link in ipairs(q.labels) do if i<=6 then extra[#extra+1]=link end end
@@ -1413,8 +1472,11 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                 local context=q.requiredLens and q.requirementLabel or branchState(q)
                 local before=q.requirementTargets and ("Needed for: "..table.concat(q.requirementTargets,", ")..".") or ""
                 local rules=q.contextEarlier and "Recorded before this quest. Not a verified requirement for the selected quest."
+                    or q.choiceOption and ((q.optionSide and (q.optionSide..". ") or "")
+                        ..(q.otherOption and "This branch does not count for your faction's requirement."
+                            or "This is one option, not an individual requirement.")
+                        ..(#q.incoming>0 and ("\nFor this option: "..edgeCopy(q,true)) or ""))
                     or (not q.requiredLens or #q.incoming>0) and edgeCopy(q,true)
-                    or q.choiceOption and "This is one option, not an individual requirement."
                     or not q.requirementTargets and "No verified prerequisites in the catalog." or ""
                 local proof=before..(before~="" and rules~="" and "\n" or "")..rules
                 tip(self,q.title,("%s#%d  /  %s\n%s  ·  %s\n\n%s"):format(position,q.id,q.zoneLabel..witness(q),
@@ -1619,7 +1681,8 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     end
     function pane:ToggleRequirementChoice(id)
         local view=self.chainView
-        if self.fullChain or not self:IsShown() or not (view and view.choiceGroups[id] and view.stubs[id]) then return end
+        if self.fullChain or not self:IsShown() or not (view and view.choiceGroups[id] and view.stubs[id]
+            and #view.choiceGroups[id].options>0) then return end
         local choices=self.expandedRequirementChoices or {}
         self.expandedRequirementChoices=choices
         local opening=not choices[id]
@@ -1835,12 +1898,15 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                 parts[#parts+1]=("%d/%d required complete"):format(view.requiredDone,view.requiredCount)
                 if view.requiredUnknown>0 then parts[#parts+1]="Progress partial" end
             end
-            if view.choiceCount==1 then
+            local choiceCount=view.choiceCount-view.choicesForeign
+            if choiceCount==1 then
                 parts[#parts+1]=view.choicesDone==1 and "Alternative completed"
                     or view.choicesActive==1 and "Finish one alternative"
                     or view.choicesUnknown==1 and "Choice progress unverified" or "Choose one alternative"
-            elseif view.choiceCount>1 then
-                parts[#parts+1]=("%d/%d choices met"):format(view.choicesDone,view.choiceCount)
+            elseif choiceCount>1 then
+                parts[#parts+1]=("%d/%d choices met"):format(view.choicesDone,choiceCount)
+            elseif view.choicesForeign>0 then
+                parts[#parts+1]="For a different faction"
             end
             if view.unknownChoices>0 then parts[#parts+1]="Alternative grouping unverified" end
             if view.partialRequirements then parts[#parts+1]="Partial prerequisite evidence" end
@@ -1888,7 +1954,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                     f.bg:SetColorTexture(row.open and .112 or .085,row.open and .104 or .080,.069,1)
                     f.branchRule:SetColorTexture(unpack(edgeTone[row.proof] or gold))
                     place(f.branchRule,f,0,0,2,rowHeight)
-                    textAt(f.step,f,5,4,26,17,row.open and "−" or "+")
+                    textAt(f.step,f,5,4,26,17,row.choiceGroup and not row.canDisclose and "·" or row.open and "−" or "+")
                     f.step:SetTextColor(unpack(gold))
                     textAt(f.status,f,max(70,paintW-89),4,82,16,row.summary)
                     f.status:SetTextColor(unpack(row.choiceGroup and (row.group.done and completedGreen
@@ -1905,14 +1971,14 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                     f.branchRule:SetColorTexture(unpack(selected and gold
                         or row.contextEarlier and {.43,.63,.61,1} or row.main and {.58,.49,.31,1} or {.24,.23,.19,1}))
                     place(f.branchRule,f,0,0,2,rowHeight)
-                    f.caption:SetTextColor(unpack(state[2]))
-                    local status=live and "Current" or state[1]
+                    f.caption:SetTextColor(unpack(row.otherOption and muted or state[2]))
+                    local status=row.otherOption and "Other faction" or live and "Current" or state[1]
                     f.status:SetText(status)
                     local measured=invoke(f.status.GetUnboundedStringWidth,f.status)
                     local statusW=min(floor(paintW*.46),max(72,payload(measured,"number") and measured>0
                         and math.ceil(measured)+4 or 132))
                     textAt(f.status,f,paintW-statusW-7,4,statusW,16)
-                    f.status:SetTextColor(unpack(state[2]))
+                    f.status:SetTextColor(unpack(row.otherOption and muted or state[2]))
                     local badgeW=row.requiredLens and 18 or 34
                     textAt(f.step,f,5,4,badgeW,17,row.requiredLens and (selected and "›" or "•") or row.step or "—")
                     f.step:SetTextColor(unpack(row.onPath and gold or muted))
@@ -1924,7 +1990,10 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                     if row.sideLeaf then desc=desc.."  /  Not a recorded requirement" end
                     -- Relationship text can be long; exact titles and each AND/
                     -- OR/optional/sequence distinction remain in the tooltip.
-                    if #row.incoming>0 then desc=desc.."  /  "..edgeCopy(row,false) end
+                    if row.choiceOption then
+                        desc=(row.optionSide and (row.optionSide.." · ") or "")
+                            ..(#row.incoming>0 and (edgeCopy(row,false).."  /  ") or "")..desc
+                    elseif #row.incoming>0 then desc=desc.."  /  "..edgeCopy(row,false) end
                     textAt(f.detail,f,10,23,paintW-17,16,desc..witness(row))
                 end
             else f:Disable() end

@@ -291,24 +291,43 @@ local function build()
         table.sort(group.hits,titleOrder);group.count=#group.hits
         for _,row in ipairs(group.hits) do directory[#directory+1]=row end
     end
-    local byNode,seen,unresolved={},{},{}
-    local function edge(from,to,kind,group)
+    local byNode,seen,unresolved,missingChoices={},{},{},{}
+    local function edge(from,to,kind,group,optionSide,targetSide)
         if not id(from) or not id(to) then return end
         if from==to then unresolved[from]=true;return end
-        if not byID[from] or not byID[to] or byID[from].source=="internal" or byID[to].source=="internal" then
-            if byID[from] then unresolved[from]=true end;if byID[to] then unresolved[to]=true end
-            return
-        end
         local k=from..":"..to..":"..kind..":"..(group or "")
         if seen[k] then return end;seen[k]=true
-        local e={from=from,to=to,kind=kind,group=group,
+        local a,b=byID[from],byID[to]
+        optionSide=(optionSide==0 or optionSide==1 or optionSide==2) and optionSide or nil
+        targetSide=(targetSide==0 or targetSide==1 or targetSide==2) and targetSide or nil
+        if not a or not b or a.source=="internal" or b.source=="internal" then
+            if a then unresolved[from]=true end;if b then unresolved[to]=true end
+            -- A catalog gap can hide an OR arm. Keep only the validated
+            -- group's coverage and faction, never an invented quest row.
+            local key=kind=="hard_any" and b and b.source~="internal"
+                and (caption(group) or (id(group) and tostring(group)))
+            if key then
+                local groups=missingChoices[to]
+                if not groups then groups={};missingChoices[to]=groups end
+                local m=groups[key]
+                if not m then
+                    m={to=to,group=key,count=0,bySide={},targetSide=targetSide}
+                    groups[key]=m
+                end
+                local side=optionSide or 0
+                m.count=m.count+1;m.bySide[side]=(m.bySide[side] or 0)+1
+                m.scoped=m.scoped or optionSide~=nil or targetSide~=nil
+            end
+            return
+        end
+        local e={from=from,to=to,kind=kind,group=group,optionSide=optionSide,targetSide=targetSide,
             witnessBuild=kind=="sequence" and (AT.QuestSearchPriorWitness or {})[from] or nil}
         for _,n in ipairs({from,to}) do byNode[n]=byNode[n] or {};byNode[n][#byNode[n]+1]=e end
     end
     local hard={}
-    local function prerequisite(from,to,k,g)
+    local function prerequisite(from,to,k,g,optionSide,targetSide)
         if id(from) and id(to) and byID[from] and byID[to] then hard[from..":"..to]=true end
-        edge(from,to,k,g)
+        edge(from,to,k,g,optionSide,targetSide)
     end
     local db=AT.NQTDB or {}
     for to,list in pairs(db.RecordedStartPrerequisites or {}) do
@@ -339,7 +358,7 @@ local function build()
         prerequisite(e.from,e.to,e.kind,e.group)
     end
     for _,e in ipairs(call(AT.GetLevelGuideQuestSearchOutdoorEdges) or {}) do
-        prerequisite(e.from,e.to,e.kind,e.group)
+        prerequisite(e.from,e.to,e.kind,e.group,e.optionSide,e.targetSide)
     end
     if AT.GetLevelGuideCampaignRule then
         for to,d in pairs(base) do
@@ -376,7 +395,7 @@ local function build()
             elseif id(to) and not hard[from..":"..to] then edge(from,to,"sequence") end
         end
     end
-    cache={ordered=ordered,directory=directory,byZone=byZone,byID=byID,zones=zones,byNode=byNode,related=related,unresolved=unresolved}
+    cache={ordered=ordered,directory=directory,byZone=byZone,byID=byID,zones=zones,byNode=byNode,related=related,unresolved=unresolved,missingChoices=missingChoices}
     return cache
 end
 
@@ -864,11 +883,22 @@ local function searchChain(q,snapshot,focused)
             for key in pairs(c.related[v] or {}) do if not have[key] then relatedSet[key]=true end end
         end
     end
-    for _,e in ipairs(allEdges) do edges[#edges+1]={from=e.from,to=e.to,kind=e.kind,group=e.group,witnessBuild=e.witnessBuild} end
+    for _,e in ipairs(allEdges) do edges[#edges+1]={from=e.from,to=e.to,kind=e.kind,group=e.group,
+        witnessBuild=e.witnessBuild,optionSide=e.optionSide,targetSide=e.targetSide} end
     local related={}
     for v in pairs(relatedSet) do related[#related+1]=rowCopy(c.byID[v]) end
     table.sort(related,function(a,b)return a.id<b.id end)
+    local gaps={}
+    for _,v in ipairs(ids) do
+        for _,m in pairs(c.missingChoices[v] or {}) do
+            gaps[#gaps+1]={to=m.to,group=m.group,count=m.count,scoped=m.scoped,targetSide=m.targetSide,
+                bySide={[0]=m.bySide[0],[1]=m.bySide[1],[2]=m.bySide[2]}}
+        end
+    end
+    table.sort(gaps,function(a,b)return a.to==b.to and a.group<b.group or a.to<b.to end)
+    local faction=s and call(UnitFactionGroup,"player")
     local result={nodes=nodes,edges=edges,currentQuestID=nCurrent==1 and current or nil,related=related,
+        characterSide=faction=="Alliance" and 1 or faction=="Horde" and 2 or nil,missingChoices=gaps,
         chainCoverage=(partial or cyclic) and "partial" or #edges==0 and "unknown" or "connected",hasCycle=cyclic}
     if focused then
         local external={}
