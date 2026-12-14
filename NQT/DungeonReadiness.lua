@@ -880,7 +880,7 @@ end
 -- A hard-locked quest isn't an available quest row. Keep each eligible
 -- independent blocker in a separate read-only Browse review. Never award
 -- pickup availability, XP, party access or a route from a prerequisite.
-local function dungeonPrerequisiteRecoveries(result,place,plan,scope)
+local function dungeonPrerequisiteRecoveries(result,place,plan,scope,focusID)
     local step,barrier=field(plan.next,"kind"),plan.entryBarrier
     -- Informational key/door checks retain their own headline. The
     -- blocked quests may still be inspected below; actionable key work
@@ -888,8 +888,9 @@ local function dungeonPrerequisiteRecoveries(result,place,plan,scope)
     local supplemental=field(barrier,"scope")=="scholomance_door" and field(barrier,"priority")==false
         and (step=="check_key" or step=="check_contact" or step=="check_door")
     local verifiedPickup=step=="pick_up" and plan.readyPickupCount>0
-    if not (scope and (step=="scout" or supplemental or verifiedPickup)
-        and plan.pending==0 and plan.accessStatus=="not_verified" and not (plan.aboveBand or plan.belowBand)
+    local focused=positive(focusID) and step=="prerequisite" and field(plan.next,"questID")==focusID
+    if not (scope and (focused or not focusID and (step=="scout" or supplemental or verifiedPickup))
+        and (focused or plan.pending==0) and plan.accessStatus=="not_verified" and not (plan.aboveBand or plan.belowBand)
         and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false) then return end
     local version,build=safe(GetBuildInfo)
     build=tonumber(build)
@@ -901,7 +902,8 @@ local function dungeonPrerequisiteRecoveries(result,place,plan,scope)
         local q=r.quest
         local state=field(q,"dungeonHardPrior")
         local locked=r.questID
-        if r.state=="locked" and positive(locked) and (state=="unpaid_dungeon_prior" or state=="unknown_dungeon_prior") then
+        if r.state=="locked" and positive(locked) and (not focusID or focusID==locked)
+            and (state=="unpaid_dungeon_prior" or state=="unknown_dungeon_prior") then
             local rule=safe(AT.GetLevelGuideDungeonPrerequisite,locked,field(known,locked),place)
             local predecessors=field(rule,9)
             if usable(predecessors,"table") and #predecessors>=1 and #predecessors<=2
@@ -922,7 +924,7 @@ local function dungeonPrerequisiteRecoveries(result,place,plan,scope)
     end
     -- A confirmed pickup or separate held dungeon quest stays in charge.
     -- Show the signed gates beside it, never as a competing first action.
-    plan.prerequisiteInHeadline=step=="scout" and not otherHeld
+    plan.prerequisiteInHeadline=focused or step=="scout" and not otherHeld
     local owner=scope.owner
     -- A locked dungeon follow-up can have an independently confirmed
     -- outdoor prerequisite pickup. Reuse the exact current offer census;
@@ -953,8 +955,9 @@ local function dungeonPrerequisiteRecoveries(result,place,plan,scope)
                                 and (nativeEntity==nil or nativeEntity==entity) then
                                 local previous=pickup[q.id]
                                 if previous==nil then
-                                    pickup[q.id]={actor=actor,entity=entity,map=out.map,area=area}
-                                elseif previous and (previous.entity~=entity or previous.map~=out.map) then
+                                    pickup[q.id]={actor=actor,entity=entity,map=out.map,area=area,x=point.x,y=point.y}
+                                elseif previous and (previous.entity~=entity or previous.map~=out.map
+                                    or previous.x~=point.x or previous.y~=point.y) then
                                     pickup[q.id]=false -- multiple verified alternatives, no one contact chosen
                                 end
                             end
@@ -965,25 +968,32 @@ local function dungeonPrerequisiteRecoveries(result,place,plan,scope)
         end
     end
     local function verifiedRecipient(prior,name)
-        local map,actor
+        local map,actor,x,y
         for _,out in ipairs(field(result,"places") or {}) do
-            if field(out,"kind")=="zone" then
+            -- A prerequisite is sometimes itself a dungeon quest (e.g.
+            -- Scholomance). Its exact outside recipient is independent
+            -- of which catalog owns the held objective/quest.
+            if field(out,"kind")=="zone" or field(out,"kind")=="dungeon" then
                 for _,q in ipairs(field(out,"quests") or {}) do
                     if field(q,"id")==prior and field(q,"name")==name and field(q,"held")==true
                         and field(q,"confirmed")==true and field(q,"status")=="Turn in"
                         and not (field(q,"journeyUnavailable") or field(q,"journeyFailed")
                             or field(q,"journeyLiveIncomplete") or field(q,"levelingPayoutDelay")
                             or field(q,"levelingReputationDelay") or field(q,"journeyActiveRepeat")) then
-                        local destination,contact=safe(AT.GetLevelGuideReadyHandoff,q,result.currentMap,result,true)
+                        local destination,contact,px,py=safe(AT.GetLevelGuideReadyHandoff,q,result.currentMap,result,true)
                         if chart(destination) and title(contact) then
                             if map and (map~=destination or actor~=contact) then return end
+                            if xy(px,py) then
+                                if x and (x~=px or y~=py) then return end
+                                x,y=px,py
+                            end
                             map,actor=destination,contact
                         end
                     end
                 end
             end
         end
-        if map then return actor,chart(map) end
+        if map then return actor,chart(map),map,x,y end
     end
     local function corroboratedReady(prior,record)
         local definitions=field(record,10)
@@ -1055,14 +1065,18 @@ local function dungeonPrerequisiteRecoveries(result,place,plan,scope)
         else
             label="Check whether you completed "..phrase.."."
         end
-        local actor,area
-        if qualified and found.phase=="ready" then actor,area=verifiedRecipient(found.id,found.name) end
+        local actor,area,recipientMap,recipientX,recipientY
+        if qualified and found.phase=="ready" then
+            actor,area,recipientMap,recipientX,recipientY=verifiedRecipient(found.id,found.name)
+        end
         if contact then actor,area=contact.actor,contact.area end
         return {owner=owner,guid=scope.guid,faction=scope.faction,level=scope.level,raw=scope.rawMapID,place=place.id,
             blockedID=candidate.id,blockedName=candidate.name,priorID=qualified and found.id or contact and offered or nil,
             phase=qualified and found.phase or contact and "pickup" or nil,
             priorName=(qualified or contact) and name or nil,label=label,actor=actor,area=area,
-            entity=contact and contact.entity or nil,contactMap=contact and contact.map or nil}
+            entity=contact and contact.entity or nil,contactMap=contact and contact.map or nil,
+            x=contact and contact.x or nil,y=contact and contact.y or nil,
+            recipientMap=recipientMap,recipientX=recipientX,recipientY=recipientY}
     end
     local reviews={}
     for _,candidate in ipairs(candidates) do
@@ -1078,16 +1092,28 @@ local function dungeonPrerequisiteRecoveries(result,place,plan,scope)
     return #reviews>0 and reviews or nil
 end
 
-function AT.SameDungeonPrerequisiteReview(a,b,samePhase)
+local function sameDungeonPrerequisite(a,b)
     if not (a and b and positive(a.priorID) and a.priorID==b.priorID) then return false end
     for _,k in ipairs({"owner","guid","faction","level","raw","place","blockedID","blockedName","priorName"}) do
         if a[k]~=b[k] then return false end
     end
+    return true
+end
+function AT.SameDungeonPrerequisiteReview(a,b,samePhase)
+    if not sameDungeonPrerequisite(a,b) then return false end
     if a.phase=="pickup" or b.phase=="pickup" then
         return a.phase==b.phase and a.actor==b.actor and a.area==b.area
-            and a.entity==b.entity and a.contactMap==b.contactMap
+            and a.entity==b.entity and a.contactMap==b.contactMap and (not samePhase or a.x==b.x and a.y==b.y)
     end
     return not samePhase or a.phase==b.phase
+end
+
+function AT.SameFocusedDungeonPrerequisite(a,b)
+    if AT.SameDungeonPrerequisiteReview(a,b) then return true end
+    -- The player is reading a particular prerequisite, not approving
+    -- picked coordinates. Native acceptance can advance that same
+    -- read-only detail; a different OR arm or a fresh offer cannot.
+    return sameDungeonPrerequisite(a,b) and a.phase=="pickup" and (b.phase=="objectives" or b.phase=="ready")
 end
 
 function AT.ReadDungeonPrerequisiteReviewText(recovery)
@@ -1687,8 +1713,8 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
             plan.next=step
         end
     end
-    if inspectScene and not selectedQuestID then
-        plan.prerequisiteRecoveries=dungeonPrerequisiteRecoveries(result,place,plan,scope)
+    if inspectScene and (not selectedQuestID or selected and selected.state=="locked") then
+        plan.prerequisiteRecoveries=dungeonPrerequisiteRecoveries(result,place,plan,scope,selectedQuestID)
         -- Preserve consumers that expect a unique, unambiguous blocker.
         if plan.prerequisiteRecoveries and #plan.prerequisiteRecoveries==1 then
             plan.prerequisiteRecovery=plan.prerequisiteRecoveries[1]

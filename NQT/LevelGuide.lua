@@ -8237,7 +8237,8 @@ local function drawGuideObjectives(w,q,location,place)
     else panel.start:SetText(info~="" and info or "Quest start not recorded") end
     local startH=max(13,min(43,safe(panel.start.GetStringHeight,panel.start) or 13))
     panel.scroll:ClearAllPoints()
-    panel.scroll:SetPoint("TOPLEFT",9,-31-startH);panel.scroll:SetPoint("BOTTOMRIGHT",-9,6)
+    panel.scroll:SetPoint("TOPLEFT",9,-31-startH)
+    panel.scroll:SetPoint("BOTTOMRIGHT",-9,w.mode=="dungeons" and w.reviewDungeonPrerequisite.proof and 29 or 6)
     if panel.questID~=q.id then panel.scroll:SetVerticalScroll(0) end
     panel.questID=q.id
     panel.title:SetText(dossier and dossier.node.title or q.name)
@@ -16146,17 +16147,21 @@ render=function()
         local levelBand=band and ("LEVELS  "..band.."   /   ") or ""
         w.heroBand:SetText(levelBand.."Entrance area: "..entryName..(foreign and (" ("..territory.." territory)") or ""))
     end
-    local reviews=not selectedQuest and field(dungeonPlan,"prerequisiteRecoveries")
+    local reviews=field(dungeonPlan,"prerequisiteRecoveries")
     local prior,priorIndex
     if reviews and #reviews>0 then
         prior,priorIndex=reviews[1],1
-        if w.selectedDungeonPrerequisite and w.selectedDungeonPrerequisite.place==chosen.id then
+        if not selectedQuest and w.selectedDungeonPrerequisite and w.selectedDungeonPrerequisite.place==chosen.id then
             for i,r in ipairs(reviews) do
                 if r.blockedID==w.selectedDungeonPrerequisite.id then prior,priorIndex=r,i;break end
             end
         end
     end
-    if not (not selectedQuest and AT.SameDungeonPrerequisiteReview(w.openDungeonPrerequisite,prior)) then
+    if selectedQuest then
+        if prior and prior.blockedID==selectedQuest.id and AT.SameFocusedDungeonPrerequisite(w.openDungeonPrerequisite,prior) then
+            w.openDungeonPrerequisite=prior
+        else w.openDungeonPrerequisite=nil end
+    elseif not AT.SameDungeonPrerequisiteReview(w.openDungeonPrerequisite,prior) then
         w.openDungeonPrerequisite=nil
     end
     local accessStep=dungeonPlan and field(dungeonPlan.accessEvidence,"next")
@@ -16288,6 +16293,7 @@ render=function()
     if selectedQuest then
         local start=dungeonPrep and location or startDescription(selectedStart)
         w.heroAction:SetText(exteriorBrowse and exteriorBrowse.text
+            or prior and dungeonPlan.prerequisiteInHeadline and prior.label
             or selectedQuest.dungeonReference and w.dungeonDossier and w.dungeonDossier.status
             or accessAction or dungeonPlan and dungeonPlan.next.kind~="scout" and dungeonPlan.next.label
             or selectedQuest.levelingReputationHint
@@ -16326,9 +16332,10 @@ render=function()
     w.objectives.empty:SetShown(selectedQuest==nil)
     w.objectives.start:SetShown(selectedQuest~=nil)
     if w.reviewDungeonPrerequisite then
-        w.reviewDungeonPrerequisite.proof=not selectedQuest and prior and positive(prior.priorID) and prior or nil
+        w.reviewDungeonPrerequisite.proof=prior and positive(prior.priorID) and prior or nil
         w.reviewDungeonPrerequisite:SetShown(w.reviewDungeonPrerequisite.proof~=nil)
-        w.reviewDungeonPrerequisite.caption:SetText(w.openDungeonPrerequisite and "Back to dungeon" or "Review prerequisite")
+        w.reviewDungeonPrerequisite.caption:SetText(w.openDungeonPrerequisite
+            and (selectedQuest and "Back to quest" or "Back to dungeon") or "Review prerequisite")
         local multiple=reviews and #reviews>1
         if w.cycleDungeonPrerequisite then
             w.cycleDungeonPrerequisite.entries=multiple and reviews or nil
@@ -16343,7 +16350,7 @@ render=function()
         w.reviewDungeonPrerequisite:SetWidth(width)
         fitLine(w.reviewDungeonPrerequisite.caption,width-8)
     end
-    if selectedQuest then
+    if selectedQuest and not w.openDungeonPrerequisite then
         local detailQuest=selectedQuest
         if starterSlotUnverified then
             detailQuest={}
@@ -16355,7 +16362,11 @@ render=function()
     elseif w.openDungeonPrerequisite and prior then
         local detail=w.objectives
         detail.title:SetText(prior.priorName)
+        detail.start:Hide()
         detail.empty:Hide();detail.scroll:Show();detail.text:Show()
+        if selectedQuest then
+            w.dungeonDossierTab:Hide();w.dungeonDossierToggle:Hide();w.dungeonDossierChoiceButton:Hide()
+        end
         detail.scroll:ClearAllPoints()
         detail.scroll:SetPoint("TOPLEFT",9,-26);detail.scroll:SetPoint("BOTTOMRIGHT",-9,29)
         for _,row in ipairs(detail.rows) do row:Hide() end
@@ -16438,6 +16449,29 @@ render=function()
             or selectedQuest.status=="Turn in" and "TURN-IN MAP UNKNOWN" or "OBJECTIVE MAP UNKNOWN"
     elseif w.dungeonDossier and selectedQuest.dungeonReference then
         w.mapButton:Hide();w.nextDungeonMap:Hide()
+    end
+    if selectedQuest and w.openDungeonPrerequisite and prior then
+        -- Do not offer the dungeon entrance or fallback pickup as the
+        -- prerequisite objective. A current verified offer can be drawn
+        -- on its own in-panel chart only; never open/track the native map.
+        viewMap,map,dest,pinKey=nil,nil,nil,nil
+        w.mapButton:Hide();w.nextDungeonMap:Hide()
+        w.mapButton.map,w.nextDungeonMap.proof=nil,nil
+        if prior.phase=="pickup" and positive(prior.contactMap) and validPoint(prior.x,prior.y) then
+            map=prior.contactMap
+            dest={map=map,x=prior.x,y=prior.y,name=prior.actor,phase="pickup"}
+            pinKey=("%d:%d:%.5f:%.5f"):format(prior.priorID,map,prior.x,prior.y)
+            dossierLabel="PREREQUISITE PICKUP"
+        elseif prior.phase=="ready" and positive(prior.recipientMap) then
+            map=prior.recipientMap
+            if validPoint(prior.recipientX,prior.recipientY) then
+                dest={map=map,x=prior.recipientX,y=prior.recipientY,name=prior.actor,phase="turn_in"}
+                pinKey=("%d:handin:%d:%.5f:%.5f"):format(prior.priorID,map,prior.recipientX,prior.recipientY)
+            end
+            dossierLabel="PREREQUISITE HAND-IN"
+        else
+            dossierLabel=prior.phase=="ready" and "PREREQUISITE HAND-IN" or "PREREQUISITE OBJECTIVES"
+        end
     end
     local starts,considered={},{}
     if positive(map) and not dossierLabel and not (w.dungeonDossier and selectedHeld) then
@@ -18132,8 +18166,8 @@ local function buildWindow()
     end
     w.reviewDungeonPrerequisite=button(details,"Review prerequisite",174,20,0,0,function(self)
         local before=self.proof
-        if not (before and self:IsShown() and w:IsShown() and w.mode=="dungeons" and not w.selectedQuest
-            and w.renderedPlaceID==before.place and not (w.batchView and w.batchView:IsShown())) then return end
+        if not (before and self:IsShown() and w:IsShown() and w.mode=="dungeons"
+            and (not w.selectedQuest or w.selectedQuest==before.blockedID) and w.renderedPlaceID==before.place and not (w.batchView and w.batchView:IsShown())) then return end
         if AT.SameDungeonPrerequisiteReview(w.openDungeonPrerequisite,before) then
             w.openDungeonPrerequisite=nil
             render();return
@@ -18141,7 +18175,8 @@ local function buildWindow()
         if not w:RefreshJourneyEvidence() then return end
         for _,place in ipairs(w.result.places or {}) do
             if place.id==before.place and place.kind=="dungeon" then
-                local plan=AT.GetLevelGuideDungeonPlan(w.result,place,nil,{intent=false})
+                local selected=w.selectedQuest
+                local plan=AT.GetLevelGuideDungeonPlan(w.result,place,selected,{intent=selected~=nil})
                 for _,after in ipairs(plan and plan.prerequisiteRecoveries or {}) do
                     if AT.SameDungeonPrerequisiteReview(before,after,true) then
                         w.openDungeonPrerequisite=after

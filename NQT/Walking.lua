@@ -4049,6 +4049,8 @@ local function queueManualFirstPaint(job,path,latest)
     local r=job.manualFirstPaint
     job.manualFirstPaint=nil
     local finish=path.waypoints[#path.waypoints]
+    local literal=goodPlace(finish) and finish.map==job.best.map and math.abs(finish.x-job.best.x)<=1e-10
+        and math.abs(finish.y-job.best.y)<=1e-10
     if not (r and not job.dryRetry and AT.QueueCurrentAutoQuestPaint and path.roadAware==false
         and #path.waypoints>=2 and path.yards>12
         and not (path.measuredFloorOrigin or path.surveyedNarrowOrigin or path.verifiedDryFeeder
@@ -4056,8 +4058,7 @@ local function queueManualFirstPaint(job,path,latest)
             or path.verifiedTurnInApproach or path.signedAlternative or path.gromgolApproach
             or path.freewindApproach or path.durotarFloorArc or path.teldrassilFloorArc or path.caveStaging)
         and exactDryRetryGoal(job.best,latest.directManualRaw) and latest.key==job.key
-        and finish.map==job.best.map and math.abs(finish.x-job.best.x)<=1e-10
-        and math.abs(finish.y-job.best.y)<=1e-10 and latest.points[1]
+        and goodPlace(finish) and finish.map==job.best.map and latest.points[1]
         and exactDryRetryGoal(latest.points[1],job.best) and #latest.points==1
         and nativePinPlacementRevision==r.epoch and rawequal(AT.char,r.character)
         and rawequal(AT.db,r.db) and rawequal(C_Map,r.maps)) then return end
@@ -4099,6 +4100,68 @@ local function queueManualFirstPaint(job,path,latest)
             and math.abs(z-job.originZ)<=.20 and (x-job.originWorldX)^2+(y-job.originWorldY)^2<=.10^2) then return end
         return x,y,z,w
     end
+    local terminalCurrent,contourCurrent
+    if not literal then
+        -- A bundled ordinary walk can finish at the center of the exact
+        -- dry cell clicked by the user. This fills its first paint only:
+        -- never move the pin, add a terminal stroke, or grant arrival.
+        local cell,atlas=r.cell,r.atlas
+        if not (clean(cell) and type(cell)=="function" and rawequal(cell,AT.IsBundledRawStockWaypointCell)
+            and rawequal(atlas,AT.NQTDB) and (job.originWorld==0 or job.originWorld==1) and owner()) then return end
+        local points,costs,goal=path.waypoints,path.cumulativeYards,job.best
+        local n,yards,nav=#points,path.yards,path.navVersion
+        local gm,gx,gy=goal.map,goal.x,goal.y
+        local fm,fx,fy=finish.map,finish.x,finish.y
+        if not (clean(costs) and type(costs)=="table" and #costs==n and costs[n]==yards) then return end
+        local api,addon=OpenMapAPI,OpenMap
+        local resolve,mod,read
+        local noncompeting=AT.IsNoncompetingOpenMapNativePin
+        if not clean(api) or not clean(addon) then return end
+        if addon~=nil or api~=nil then
+            if type(api)~="table" or not finite(api.version) or api.version<7 or not clean(api.major)
+                or api.major~=1 or type(addon)~="table" then return end
+            resolve=addon.GetModule
+            mod=safe(resolve,addon,"worldmap",true)
+            if not clean(mod) or type(mod)~="table" then return end
+            read=mod.WaypointPoint
+            if not clean(read) or type(read)~="function" then return end
+        elseif not job.nativeOwner then return end
+        local function authority()
+            if not (rawequal(api,OpenMapAPI) and rawequal(addon,OpenMap)
+                and rawequal(noncompeting,AT.IsNoncompetingOpenMapNativePin)) then return false end
+            if not mod then return not job.openOwner end
+            if not (rawequal(resolve,addon.GetModule) and rawequal(safe(resolve,addon,"worldmap",true),mod)
+                and rawequal(read,mod.WaypointPoint)) then return false end
+            local ok,id,x,y,owns=pcall(read)
+            if not (rawequal(api,OpenMapAPI) and rawequal(addon,OpenMap) and rawequal(read,mod.WaypointPoint)) then return false end
+            if job.nativeOwner then return safe(noncompeting,ok,id,x,y,owns,goal)==true end
+            return ok and finite(id) and id==gm and finite(x) and x==gx and finite(y) and y==gy and clean(owns) and owns==true
+        end
+        contourCurrent=function()
+            return rawequal(path.waypoints,points) and rawequal(path.cumulativeYards,costs)
+                and #points==n and #costs==n and costs[n]==yards and path.yards==yards and path.navVersion==nav
+                and rawequal(points[n],finish) and goodPlace(finish) and finish.map==fm and finish.x==fx and finish.y==fy
+                and rawequal(job.best,goal) and goodPlace(goal) and goal.map==gm and goal.x==gx and goal.y==gy
+        end
+        local world=job.originWorld
+        local priorX,priorY
+        terminalCurrent=function()
+            if not (owner() and contourCurrent() and rawequal(atlas,AT.NQTDB) and rawequal(cell,AT.IsBundledRawStockWaypointCell)) then return false end
+            local w,p=safe(r.forward,fm,safe(r.vector,fx,fy))
+            local x,y=readXY(p)
+            if not (finite(w) and w==world and finite(x) and finite(y)
+                and (not priorX or (x-priorX)^2+(y-priorY)^2<=1e-10)) then return false end
+            local id,v=safe(r.inverse,w,safe(r.vector,x,y),fm)
+            local u,k=readXY(v)
+            if not (finite(id) and id==fm and finite(u) and finite(k)
+                and math.abs(u-fx)<=1e-6 and math.abs(k-fy)<=1e-6
+                and safe(r.endpoint,finish,w)==true and safe(cell,goal,w,x,y)==true and authority()
+                and owner() and contourCurrent() and rawequal(atlas,AT.NQTDB) and rawequal(cell,AT.IsBundledRawStockWaypointCell)) then return false end
+            priorX,priorY=x,y
+            return true
+        end
+        if not terminalCurrent() then return end
+    end
     AT.QueueCurrentAutoQuestPaint(path,function()
         local at=time()
         if not (finite(at) and at>=ended and at-ended<=.25 and owner()) then return false end
@@ -4125,13 +4188,40 @@ local function queueManualFirstPaint(job,path,latest)
         local g,h=exact(job.best)
         if not (a and g and (x-a)^2+(y-b)^2<=.10^2 and (x-g)^2+(y-h)^2>12^2
             and safe(r.ground,job.from,w,x,y,z)==true and safe(r.endpoint,job.best,w)==true) then return false end
+        if terminalCurrent then
+            -- Require the live native point-in-zone read too. An affine
+            -- transform through two overlapping boxes cannot establish
+            -- which outdoor chart currently owns the player's feet.
+            local parent=w==0 and 1415 or 1414
+            local kinds=Enum and Enum.UIMapType
+            local function typed(row,id,kind,up)
+                if not clean(row) or type(row)~="table" then return false end
+                local a,b,c=rawget(row,"mapID"),rawget(row,"mapType"),rawget(row,"parentMapID")
+                return finite(a) and a==id and finite(b) and b==kind and finite(c) and c==up
+            end
+            if not (clean(r.hit) and type(r.hit)=="function" and rawequal(r.hit,r.maps.GetMapInfoAtPosition)
+                and typed(safe(r.info,parent),parent,kinds and kinds.Continent or 2,947)) then return false end
+            local id,v=safe(r.inverse,w,safe(r.vector,x,y),parent)
+            local U,V=readXY(v)
+            if not (finite(id) and id==parent and goodPlace({map=id,x=U,y=V}) and (U~=0 or V~=0)) then return false end
+            local W,b=safe(r.forward,parent,v)
+            local A,B=readXY(b)
+            if not (finite(W) and W==w and finite(A) and finite(B) and (A-x)^2+(B-y)^2<=.10^2
+                and typed(safe(r.hit,parent,U,V),job.from.map,zone,parent) and terminalCurrent()) then return false end
+        end
         local p,actualOwner,epoch=safe(AT.GetManualTaxiWalkingPin,job.from.map)
         local X,Y,Z=pose()
         at=time()
         return X~=nil and (X-x)^2+(Y-y)^2<=.10^2 and math.abs(Z-z)<=.20
             and finite(at) and at>=ended and at-ended<=.25 and owner() and epoch==r.epoch
             and rawequal(actualOwner,job.nativeOwner or job.openOwner) and exactDryRetryGoal(p,job.best)
-    end)
+            and (not contourCurrent or contourCurrent() and rawequal(r.cell,AT.IsBundledRawStockWaypointCell)
+                and rawequal(r.atlas,AT.NQTDB) and rawequal(r.hit,r.maps.GetMapInfoAtPosition))
+    end,contourCurrent and function()
+        -- A lost native witness alone may still use the ordinary later
+        -- poll. Only discard this job if its result was actually altered.
+        if state==job and job.path==path and not contourCurrent() then clear() end
+    end or nil)
 end
 
 local function acceptPath(job,path,why,projectionReady,cooperative)
@@ -5866,7 +5956,8 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
                     build=build,body=UnitPosition,best=maps.GetBestMapForUnit,position=maps.GetPlayerMapPosition,
                     info=maps.GetMapInfo,forward=maps.GetWorldPosFromMapPos,inverse=maps.GetMapPosFromWorldPos,
                     city=maps.IsCityMap,pinRead=maps.GetUserWaypoint,pinHas=maps.HasUserWaypoint,vector=CreateVector2D,
-                    ground=AT.IsRecoveredWaypointOriginGround,endpoint=AT.IsBundledColdOutdoorPin}
+                    ground=AT.IsRecoveredWaypointOriginGround,endpoint=AT.IsBundledColdOutdoorPin,
+                    cell=AT.IsBundledRawStockWaypointCell,atlas=AT.NQTDB,hit=maps.GetMapInfoAtPosition}
             end
         end
         local prior=providerBackoff[api]
