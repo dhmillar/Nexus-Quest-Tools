@@ -1,6 +1,5 @@
-## Nexus Quest Tools 1.5.1948
+## Nexus Quest Tools 1.5.1949
 
-- Quest Search now shows an approximate recorded pickup area for 27 quests that start at world objects, including wanted posters and boards. These are read-only map previews, not exact spawn pins or confirmation that the quest is currently available. Capture corroboration: Efficient Games, CC BY 4.0 (see in-source attribution and pinned revision).
-- Level Guide Browse no longer describes historical or opened-loot-window data as a per-kill drop chance. Verified across 77 quests. This changes the labels, not the leveling scores.
-- Six quests now show when you have the ingredients to use a supplied quest tool, without using it for you.
-- When the game temporarily stops reporting a quest’s XP, the guide can briefly show the last observed order with a recheck label, without treating the old XP as current.
+Quest Search now shows an approximate **Recorded NPC offer** for 126 quests across 32 zones that previously appeared to start only from an item. The item remains listed separately. The map corrects eight wrong pickup zones and restores eight empty maps.
+
+These are historical, read-only previews. They do not confirm that a quest is available now, create a pin, or change routes. Verified offline across the three supported builds, including unchanged map previews for the existing 27 object-start quests. Native capture corroboration: Efficient Games, CC BY 4.0 (pinned source credited in code).

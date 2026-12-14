@@ -1,804 +1,304 @@
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
-index b468a25..4b9434d 100644
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -159,12 +159,14 @@ local function probability(q,item,size)
-     local function offer(n,p)
-         if positive(p) and p<=1 and (not best or p>best) then best,mob=p,n end
-     end
-+    -- Display provenance only: 1 item history, 2 quest loot windows,
-+    -- 3 archived estimate, 4 explicitly death-adjusted slot estimate.
-     if not grouped then
-         local sample=AT.ForeverQuestDropSamples and AT.ForeverQuestDropSamples[q]
-         for _,r in ipairs(sample and sample[item] or {}) do
-             if positive(r[2]) then offer(r[1],min(1,r[2]/10000)) end
-         end
--        if best then return best,mob end
-+        if best then return best,mob,3 end
-     end
-     local corpse=AT.NQTDB and AT.NQTDB.ExactQuestCorpseRates
-     local perQuest=corpse and corpse[q]
-@@ -173,7 +175,7 @@ local function probability(q,item,size)
-         -- Exact quest/item/mode, corrected for known empty deaths.
-         offer(r[1],r[2]*r[4]/(r[3]*r[5]))
-     end
--    if best then return best,mob end
-+    if best then return best,mob,4 end
-     local function windows(n,drops,opened)
-         if positive(drops) and positive(opened) and drops<=opened then offer(n,drops/opened) end
-     end
-@@ -187,7 +189,7 @@ local function probability(q,item,size)
-             if r[1]==item and r[7]==mode then windows(r[2],r[3],r[4]) end
-         end
-     end
--    if best then return best,mob end
-+    if best then return best,mob,2 end
-     local pack=AT.ObservedQuestDrops
-     for _,r in ipairs(pack and pack.items and pack.items[item] or {}) do
-         -- Source/item opened-loot-window ratio, used as a planning proxy only.
-@@ -196,7 +198,7 @@ local function probability(q,item,size)
-             if not best or p>best then best,mob=p,r[1] end
-         end
-     end
--    return best,mob
-+    return best,mob,best and 1 or nil
- end
- local areaLabels={}
- local function objectiveType(ty,line)
-@@ -1246,7 +1248,7 @@ function AT.ScoreLevelGuideQuest(q,data,level,size,info)
-     local personalLoot=({1,1.65,2.20})[size] or 1
-     local shared=partyDrops[q]
-     local killByMob,collectByMob={},{}
--    local slowest,someKills,someItems
-+    local slowest,someKills,someItems,lootEvidence
-     local shopMap,shopSide=info.shopMap,info.shopSide
-     local db=AT.NQTDB
-     local shopFacts=positive(shopMap) and (shopSide==1 or shopSide==2) and info.status~="Turn in"
-@@ -1264,10 +1266,11 @@ function AT.ScoreLevelGuideQuest(q,data,level,size,info)
-         elseif kind==2 then
-             someItems=true;items=items+n
-             if n>0 then
--                local p,mob=probability(q,item,size)
-+                local p,mob,evidence=probability(q,item,size)
-                 local perParty=shared and shared[item] and 1 or personalLoot
-                 if p then
-                     slowest=min(slowest or 1,p)
-+                    lootEvidence=min(lootEvidence or evidence,evidence)
-                     local expected=n/max(.01,p)*perParty
-                     if positive(mob) then collectByMob[mob]=(collectByMob[mob] or 0)+expected
-                     else collectionWork=collectionWork+expected end
-@@ -1310,7 +1313,7 @@ function AT.ScoreLevelGuideQuest(q,data,level,size,info)
-     if noPayout then relative=0 end
-     return {kind=category,remainingKind=remainingKind,work=work,potential=relative,exactXP=apiXP,
-         levelingNoPayout=noPayout or nil,
--        lowRate=slowest,unknown=unknown>0,kills=kills,items=items,level=qLevel,vendorItems=shopTypes,vendorVisits=visits,
-+        lowRate=slowest,lootEvidence=lootEvidence,unknown=unknown>0,kills=kills,items=items,level=qLevel,vendorItems=shopTypes,vendorVisits=visits,
-         journeySplitDungeonProgress=splitProgress}
- end
- -- Observed reward samples are not base XP. Prefer the exact quest at
-@@ -7284,7 +7287,18 @@ local function suggestion(p)
- end
- local caption={kill="Kill",collect="Collect",mixed="Mixed",other="Other"}
- local function rateLine(q)
--    if q.lowRate then return ("  |  %d%% slowest known drop"):format(ceil(q.lowRate*100-1e-8)) end
-+    -- Do not present an opened-window ratio or an unbound item sample
-+    -- as the quest's kill odds. In mixed/partial rows use the weakest basis.
-+    if q.lowRate then
-+        if q.unknown or q.lootEvidence==1 or not q.lootEvidence then return "  |  Drop rate unknown" end
-+        if q.lootEvidence==2 then return "  |  Loot-window sample" end
-+        if q.lootEvidence==3 then return "  |  Historical loot estimate" end
-+        if q.lootEvidence==4 then
-+            local amount=q.lowRate<.01 and "<0.01" or ("%.2f"):format(q.lowRate)
-+            return "  |  Est. "..amount.." loot slots/kill"
-+        end
-+        return "  |  Drop rate unknown"
-+    end
-     if q.unknown and (q.kind=="collect" or q.kind=="mixed") then return "  |  Drop rate unknown" end
-     return ""
- end
-@@ -8829,7 +8843,155 @@ local function browseObservedLoot(w,q,place,original)
-     return ("Observed loot (historical): %s. %d item slots / %d opened %s loot windows (Forever b71346). Not a drop chance."):
-         format(actor,slots,windows,group and "party" or "solo")
- end
--drawGuideObjectives=function(w,q,location,place)
-+
-+-- A selected held result can advance from "collect" to a manual use step
-+-- without changing its native counter. Only these reviewed current recipes
-+-- can use the signed Rank ingredient cue, and only from the carried bags.
-+local browseCarriedMethods={
-+    [1016]={1440,1440,3,1,381063,5455,1,5456,{{5456,1},{12220,5}},
-+        "You have 5 Intact Elemental Bracers. Use the Divining Scroll to prepare the Divined Scroll."},
-+    [3785]={1457,1457,2,1,381627,11040,10,11020,{{11020,1},{11022,1},{11018,2}},
-+        "The seeds and soil are in your bags. Try the Evergreen Pouch; it may grow something other than Morrowgrain."},
-+    [3786]={1456,1456,2,2,381819,11040,10,11020,{{11020,1},{11022,1},{11018,2}},
-+        "The seeds and soil are in your bags. Try the Evergreen Pouch; it may grow something other than Morrowgrain."},
-+    [5801]={1446,1449,3,1,383766,14645,1,14644,{{14644,1},{12359,2}},
-+        "You have the mold and 2 Thorium Bars. Use the Skeleton Key Mold by the lava lake atop Fire Plume Ridge."},
-+    [5802]={1446,1449,3,2,383718,14645,1,14644,{{14644,1},{12359,2}},
-+        "You have the mold and 2 Thorium Bars. Use the Skeleton Key Mold by the lava lake atop Fire Plume Ridge."},
-+    [6022]={1423,1423,3,2,383927,15448,1,15454,{{15454,1},{15447,7}},
-+        "You have 7 Living Rot. Use the Mortar and Pestle before the rot expires."},
-+}
-+local function carriedDetailVisible(w,q,place,result)
-+    return field(AT.db,"enabled")==true and w:IsVisible() and w.objectives:IsVisible()
-+        and w.mode=="zones" and w.selectedQuest==q.id and rawequal(w.result,result)
-+        and q.held and q.confirmed and q.status=="In log" and not (q.journeyFailed or q.journeyUnavailable)
-+        and place and place.kind=="zone" and not w.dungeonDossier and not w.openDungeonPrerequisite
-+        and not (w.batchView and w.batchView:IsShown())
-+end
-+local function carriedMethodRead(w,q,place,result,original)
-+    local id=q.id
-+    local p=browseCarriedMethods[id]
-+    if not p or not original or original.kind~="collect" or original.done~=false
-+        or original.item~=p[6] or not validName(original.text)
-+        or not carriedDetailVisible(w,q,place,result) or place.map~=p[1]
-+        or not rawequal(Q,C_QuestLog) or not rawequal(M,C_Map) then return end
-+    local buildRead,localeRead=GetBuildInfo,GetLocale
-+    local scene=function()
-+        local version,build=safe(buildRead)
-+        local locale=safe(localeRead)
-+        return version=="1.60.1" and (build==71346 or build=="71346") and (locale=="enUS" or locale=="enGB")
-+    end
-+    if not scene() then return end
-+    local char,guid=AT.char,safe(UnitGUID,"player")
-+    local faction=p[4]==1 and "Alliance" or "Horde"
-+    local catalog=AT.ForeverLevelGuideQuests
-+    local model=catalog and catalog[id]
-+    local entry=model and model[10] and #model[10]==1 and model[10][1]
-+    local _,_,race=safe(UnitRace,"player")
-+    local itemAPI,logItem,rank=C_Item,GetQuestLogSpecialItemInfo,AT.GetRankQuestSuppliedToolMethods
-+    local count=itemAPI and itemAPI.GetItemCount
-+    local name=itemAPI and itemAPI.GetItemNameByID
-+    local itemName=AT.ForeverQuestItemNames and AT.ForeverQuestItemNames[p[6]]
-+    if not char or not validName(guid) or not (entry and entry[1]==2 and entry[2]==p[6] and entry[3]==p[7]
-+        and model[9]==q.name and validName(itemName) and positive(race) and race==floor(race)
-+        and safe(AT.QuestCatalogRaceAllows,model[5],race,p[4])==true and type(count)=="function" and type(name)=="function"
-+        and type(logItem)=="function" and type(rank)=="function") then return end
-+    local function aliases(row,keys,expected)
-+        for _,k in ipairs(keys) do
-+            local v=rawget(row,k)
-+            if not plain(v) or v~=nil and v~=expected then return end
-+        end
-+        return true
-+    end
-+    local function current()
-+        if not carriedDetailVisible(w,q,place,result) or place.map~=p[1]
-+            or not rawequal(C_QuestLog,Q) or not rawequal(C_Map,M) or not rawequal(AT.char,char)
-+            or not rawequal(C_Item,itemAPI) or not rawequal(itemAPI.GetItemCount,count)
-+            or not rawequal(itemAPI.GetItemNameByID,name) or not rawequal(logItem,GetQuestLogSpecialItemInfo)
-+            or not rawequal(rank,AT.GetRankQuestSuppliedToolMethods) or not rawequal(AT.ForeverLevelGuideQuests,catalog)
-+            or not rawequal(catalog[id],model) or not rawequal(GetBuildInfo,buildRead) or not rawequal(GetLocale,localeRead)
-+            or safe(UnitGUID,"player")~=guid or not scene() or select(3,safe(UnitRace,"player"))~=race
-+            or safe(UnitFactionGroup,"player")~=faction or safe(name,p[6])~=itemName
-+            or safe(IsInInstance)~=false or safe(IsIndoors)~=false or safe(IsSwimming)~=false or safe(IsFlying)~=false
-+            or safe(UnitOnTaxi,"player")~=false or safe(UnitInVehicle,"player")~=false or safe(UnitIsDeadOrGhost,"player")~=false
-+            or safe(M.GetBestMapForUnit,"player")~=p[2] or safe(Q.GetQuestUiMapID,id,false)~=p[1]
-+            or safe(w.heroAction.GetText,w.heroAction)~="Next objective: "..original.text then return end
-+        local map=mapInfo(p[2])
-+        if field(map,"mapID")~=p[2] or field(map,"mapType")~=p[3] then return end
-+        local pose=safe(M.GetPlayerMapPosition,p[2],"player")
-+        if type(pose)~="table" and type(pose)~="userdata" then return end
-+        local x,y=safe(pose.GetXY,pose)
-+        if not validPoint(x,y) then return end
-+        local complete=safe(Q.IsComplete,id)
-+        return safe(Q.IsOnQuest,id)==true and safe(Q.ReadyForTurnIn,id)==false and (complete==false or complete==0)
-+            and safe(Q.IsFailed,id)==false and safe(Q.IsQuestDisabledForSession,id)==false
-+            and safe(Q.IsQuestFlaggedCompleted,id)==false and safe(Q.GetTitleForQuestID,id)==q.name
-+    end
-+    local function objective(had)
-+        local index=safe(Q.GetLogIndexForQuestID,id)
-+        local log=positive(index) and safe(Q.GetInfo,index)
-+        if field(log,"questID")~=id or field(log,"title")~=q.name
-+            or not aliases(log,{"isHidden","isHeader","isTask"},false) then return end
-+        local flag=rawget(log,"isComplete")
-+        if not plain(flag) or flag~=nil and flag~=false and flag~=0 then return end
-+        local link=safe(logItem,index)
-+        local tool=validName(link) and #link<=256 and tonumber(link:match("^item:(%d+)$") or link:match("|Hitem:(%d+)[:|]"))
-+        if tool~=p[8] then return end
-+        local list=safe(Q.GetQuestObjectives,id)
-+        if type(list)~="table" or getmetatable(list)~=nil or next(list)~=1 or next(list,1)~=nil then return end
-+        local o=rawget(list,1)
-+        if type(o)~="table" or not plain(o) or getmetatable(o)~=nil or field(o,"type")~="item"
-+            or field(o,"finished")~=false or field(o,"numRequired")~=p[7] or field(o,"text")~=original.text then return end
-+        local have=field(o,"numFulfilled")
-+        if not number(have) or have>=p[7] or have~=floor(have) or had~=nil and have~=had
-+            or (original.text~=("%s: %d/%d"):format(itemName,have,p[7]) and original.text~=("%d/%d %s"):format(have,p[7],itemName))
-+            or not aliases(o,{"questID","questId"},id) or not aliases(o,{"objectiveID","objectiveId"},p[5])
-+            or not aliases(o,{"itemID","itemId","objectID","objectId"},p[6])
-+            or not aliases(o,{"typeID","typeId","objectiveType"},1) or not aliases(o,{"storageIndex"},0)
-+            or not aliases(o,{"hidden","isHidden","isLocked"},false) or not aliases(o,{"isAvailable"},true)
-+            or not aliases(o,{"npcID","npcId","creatureID","creatureId","monsterID","monsterId","gameObjectID","gameObjectId",
-+                "worldObjectID","worldObjectId","spellID","spellId","areaTriggerID","areaTriggerId"},nil) then return end
-+        return list,have
-+    end
-+    if not current() then return end
-+    local list,have=objective()
-+    if not list then return end
-+    local function carried()
-+        for _,entry in ipairs(p[9]) do
-+            local n=safe(count,entry[1],false,false,false,false)
-+            if not number(n) or n~=floor(n) or n<entry[2] then return end
-+        end
-+        -- Native completion can lag an item already in the bags.
-+        return safe(count,p[6],false,false,false,false)==have
-+    end
-+    if not carried() then return true end -- keep the existing bag wake for this exact visible owner
-+    local cues=safe(rank,id,list)
-+    if type(cues)~="table" or next(cues)~=1 or next(cues,1)~=nil or field(cues,1)~=p[10] then return true end
-+    if current() and objective(have) and carried() then return true,p[10] end
-+end
-+-- Repaint only this still-selected detail, and only when its cue changes.
-+-- The existing event supplies the cadence: no listener, timer, or recensus.
-+local function carriedReceiptCurrent(w,r)
-+    return rawequal(AT.char,r.char) and safe(UnitGUID,"player")==r.guid
-+        and w.browseCarriedMethod==r and carriedDetailVisible(w,r.q,r.place,r.result)
-+end
-+function AT.RefreshSignedBrowseCarriedMethod(w)
-+    local receipt=w.browseCarriedMethod
-+    if not receipt then return end
-+    if not carriedReceiptCurrent(w,receipt) then
-+        if receipt.row then receipt.row:Hide() end
-+        w.browseCarriedMethod=nil
-+        return
-+    end
-+    local armed,cue=carriedMethodRead(w,receipt.q,receipt.place,receipt.result,receipt.objective)
-+    if not carriedReceiptCurrent(w,receipt) then armed,cue=nil,nil end
-+    if cue~=receipt.cue then
-+        drawGuideObjectives(w,receipt.q,receipt.location,receipt.place,{receipt=receipt,armed=armed,cue=cue})
-+    elseif not armed then
-+        w.browseCarriedMethod=nil
-+    end
-+end
-+drawGuideObjectives=function(w,q,location,place,carriedWake)
-     local panel,content=w.objectives,w.objectivesContent
-     local dossier=w.dungeonDossier
-     local chainView=dossier and w.dungeonDossierChain
-@@ -8842,6 +9004,30 @@ drawGuideObjectives=function(w,q,location,place)
-     if direction then
-         table.insert(rows,2,{kind="description",text="How to complete: "..direction})
-     end
-+    local oldCarried=carriedWake and carriedWake.receipt
-+    local wakeCurrent=oldCarried and carriedReceiptCurrent(w,oldCarried)
-+    w.browseCarriedMethod=nil
-+    if not dossier and not chainView and not direction then
-+        local armed,method
-+        if not carriedWake then
-+            armed,method=carriedMethodRead(w,q,place,w.result,rows[1])
-+        elseif wakeCurrent and carriedWake.armed then
-+            if carriedWake.cue then
-+                armed,method=carriedMethodRead(w,q,place,oldCarried.result,rows[1])
-+                if method~=carriedWake.cue then armed,method=nil,nil end
-+            else
-+                -- A failed/no-result first read must never reacquire on this
-+                -- same event while withdrawing the old cue.
-+                armed=true
-+            end
-+            if not rawequal(AT.char,oldCarried.char) or safe(UnitGUID,"player")~=oldCarried.guid then armed,method=nil,nil end
-+        end
-+        if armed then
-+            w.browseCarriedMethod={q=q,place=place,result=w.result,location=location,objective=rows[1],cue=method,
-+                char=AT.char,guid=safe(UnitGUID,"player")}
-+            if method then table.insert(rows,2,{kind="description",text=method,browseCarriedMethod=true}) end
-+        end
-+    end
-     local observed=not chainView and not dossier and browseObservedLoot(w,q,place,rows[1])
-     if observed then table.insert(rows,direction and 3 or 2,{kind="description",text=observed}) end
-     if not chainView and w.mode=="dungeons" and place and not q.dungeonExteriorPhase then
-@@ -8945,6 +9131,7 @@ drawGuideObjectives=function(w,q,location,place)
-         local inset=data.inset or 0
-         row.dossierNode,row.dossierPage=data.node,data.page
-         row.browseBankHint=data.browseBankHint
-+        if data.browseCarriedMethod and w.browseCarriedMethod then w.browseCarriedMethod.row=row end
-         row:EnableMouse(not not (data.node or data.page))
-         row.dossierHover:SetShown(not not (data.node or data.page))
-         row.text:ClearAllPoints();row.text:SetPoint("TOPLEFT",withIcon and 27 or inset,-1)
-@@ -19610,6 +19797,7 @@ local function buildWindow()
-         if event=="PLAYER_ENTERING_WORLD" then AT.levelGuideBrowseBank.observe(event,w) end
-         if event=="BAG_UPDATE_DELAYED" then
-             w.RefreshSuntaraRecovery()
-+            if w.browseCarriedMethod then AT.RefreshSignedBrowseCarriedMethod(w) end
-             if AT.levelGuideBrowseBank.session then AT.levelGuideBrowseBank.refresh(w) end
-             safe(AT.InvalidateLevelGuideBagStarts)
-             local result=w.result
-diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
-index 44c13cf..4222ac5 100644
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -6537,6 +6537,10 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
-             reasonTitle=self.followHere and "LOCAL PREVIEW" or "AREA PREVIEW"
-             comparison="Viewing your selection"
-             upside="Resume Auto for a recommendation"
-+        elseif frame.directRankLead==a and rank==1 and not scope then
-+            reasonTitle="XP RECHECK"
-+            comparison="Last observed lead"
-+            upside="No new XP reported"
-         elseif rank==1 and not scope then
-             local r=AT.GetLevelingDecisionReceipt(a,zones,frame.levelingProspectAreas,w.result)
-             self.reason.receipt=r
-@@ -10590,7 +10594,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
-     function frame:ShowTopZones()
-         -- Do not open a ranking from a previous level or character after a
-         -- failed fresh read. Keep the current surface intact until retry.
-+        local priorOrder=self:CaptureDirectRankOrder()
-         if not refreshEvidence() then return false end
-+        self.directRankOrder,self.directRankOrderSeed=nil,priorOrder
-         if self.areaPicker.planBoard then self.areaPicker.planBoard:Close() end
-         if self.areaPicker.expeditionFollow then self.areaPicker.expeditionFollow:PauseForReview() end
-         nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage,areaNotice=nil,nil,nil,1,nil
-@@ -13055,6 +13061,147 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
-             and not step.mapID and step.routeEvidence=="none" then return p end
-     end
-     local prospectCensus,prospectAreas,prospectRank
-+    -- A failed reward read is not a changed reward. Keep one short
-+    -- already-visible ordering, never the old XP values or offer rows.
-+    local function rankOrderScope(s)
-+        local t=s and s.levelingOfferIdentity
-+        local Q=C_QuestLog
-+        if not (t and Q and AT.db and AT.db.enabled and frame:GetLevelingColdScope()
-+            and type(t.owner)=="table" and t.owner==AT.char and t.guid==characterKey()
-+            and t.faction==read(UnitFactionGroup,"player") and id(s.level) and s.level<60
-+            and t.level==s.level and t.level==read(AT.GetLiveLevelGuideLevel)
-+            and id(s.currentMap) and s.currentPlaceID=="zone:"..s.currentMap
-+            and t.rawMapID==s.rawPlayerMap and s.rawPlayerMap==s.currentMap
-+            and t.rawMapID==read(C_Map and C_Map.GetBestMapForUnit,"player")
-+            and s.listedQuestCount==0 and select(2,read(Q.GetNumQuestLogEntries))==0
-+            and s.size==(w.size or 1) and not s.levelingNearbyParty
-+            and read(IsInGroup)==false and read(IsInRaid)==false and read(IsInInstance)==false
-+            and read(UnitOnTaxi,"player")==false and read(UnitIsDeadOrGhost,"player")==false
-+            and not (read(_G.QuestFrame and _G.QuestFrame.IsVisible,_G.QuestFrame)==true
-+                or read(_G.GossipFrame and _G.GossipFrame.IsVisible,_G.GossipFrame)==true)) then return end
-+        local slots,race,class=questlogSlots(Q,s),read(AT.ReadLevelGuideRaceIdentity),read(AT.ReadLevelGuideClassIdentity)
-+        local xp,cap=read(UnitXP,"player"),read(UnitXPMax,"player")
-+        if not (id(slots) and id(race) and id(class) and id(cap) and type(xp)=="number"
-+            and xp>=0 and xp<cap) then return end
-+        return {t.owner,t.guid,t.faction,t.level,t.rawMapID,slots,race,class,xp,cap,
-+            w.size or 1,w.partyAuto==true,dungeonPreference(t.guid)~=false}
-+    end
-+    local function sameRankOrderScope(a,b)
-+        if not (a and b and #a==#b) then return false end
-+        for i=1,#a do if a[i]~=b[i] then return false end end
-+        return true
-+    end
-+    local function oneRankOrderOffer(a,s)
-+        if not (a and a.kind=="zone" and a.id=="zone:"..a.map and a.confirmed==1
-+            and a.preferredCount==1 and a.pickupZero==0) then return end
-+        local Q=C_QuestLog
-+        local faction=s.levelingOfferIdentity.faction
-+        local side=faction=="Alliance" and 1 or faction=="Horde" and 2
-+        for i,row in ipairs(a.rows) do
-+            if i>12 then return end
-+            local q=row.id
-+            if row.actionable and row.action=="pick_up" then
-+                local source=a.sources[q]
-+                local def=source and source.quest
-+                local point=def and def.levelingOfferPoints and def.levelingOfferPoints[a.id]
-+                if not (side and id(q) and source and def and not (row.partyDeferred or row.groupAdvice or row.fee or row.delivery
-+                    or row.crossChartWork or row.materialsReady or row.reputationGoal or row.completionWindow)
-+                    and source.offerMap==a.map and source.offerPlaceID==a.id and def.confirmed and not def.held
-+                    and def.eligible and def.status=="Pick up" and def.journeyOffers and def.journeyOffers[a.id]=="map_offer"
-+                    and type(point)=="table" and point.map==a.map and point.stockAnonymous
-+                    and id(point.catalogEntity) and safeTitle(point.catalogActor) and point.catalogActor==row.giver
-+                    and s.completed[q]==false and not (s.hiddenQuestIDs[q] or s.pendingAccepted[q] or s.retiredPending[q])
-+                    and exactHeldDeparture(Q,q) and read(Q.IsQuestFlaggedCompleted,q)==false
-+                    and read(Q.IsQuestDisabledForSession,q)==false and read(Q.IsQuestTrivial,q)==false
-+                    and read(Q.IsFailed,q)==false and read(Q.IsRepeatableQuest,q)==false
-+                    and read(Q.IsQuestReplayable,q)~=true) then return end
-+                local actor,npc=read(AT.MatchLevelGuideMapOfferContact,q,a.map,point.x,point.y,side)
-+                if actor==point.catalogActor and npc==point.catalogEntity then
-+                    return {a.id,a.map,q,actor,npc,point.x,point.y,def.exactXP or false}
-+                end
-+                return
-+            end
-+        end
-+    end
-+    local function sameRankOrderOffer(a,b)
-+        if not (a and b) then return false end
-+        for i=1,7 do if a[i]~=b[i] then return false end end
-+        return true
-+    end
-+    local function rankOrderReward(q)
-+        local Q=C_QuestLog
-+        if not (Q and type(_G.GetQuestLogRewardXP)=="function" and type(Q.GetQuestRewardXP)=="function") then return end
-+        local a,x=pcall(_G.GetQuestLogRewardXP,q)
-+        local b,y=pcall(Q.GetQuestRewardXP,q)
-+        if not (a and b and ordinary(x) and ordinary(y)) then return end
-+        if id(x) and (not id(y) or x==y) then return x end
-+        if x==nil and id(y) then return y end
-+        if x==nil and y==nil then return "missing" end
-+    end
-+    function frame:CaptureDirectRankOrder()
-+        local s=w.result
-+        local now=read(GetTime)
-+        if not (self.areaMode=="leveling" and desk:IsVisible() and s==prospectCensus
-+            and not self.directRankOrder and type(now)=="number" and type(self.directRankReadAt)=="number"
-+            and now>=self.directRankReadAt and now-self.directRankReadAt<=5 and prospectRank and prospectRank[2]) then return end
-+        local a,b=prospectRank[1],prospectRank[2]
-+        if not (a and a==self.activityBestArea and a.here and a.map==s.currentMap and b.map~=a.map) then return end
-+        local scope=rankOrderScope(s)
-+        local c=self.activityContextForBoard
-+        if not (scope and c and c.owner==scope[1] and c.guid==scope[2]
-+            and c.slots==scope[6] and c.xp==scope[9] and c.xpMax==scope[10]
-+            and c.aboveBandDungeonPrep==scope[13]) then return end
-+        local first,other=oneRankOrderOffer(a,s),oneRankOrderOffer(b,s)
-+        if first and other and id(first[8]) and id(other[8]) and first[8]>other[8]
-+            and desk.active and desk.active.item.id==first[3] then
-+            return {scope=scope,first=first,other=other,now=now,readAt=self.directRankReadAt}
-+        end
-+    end
-+    function frame:ApplyDirectRankOrder(s,ranked)
-+        local seed=self.directRankOrderSeed
-+        self.directRankOrderSeed=nil
-+        local now=read(GetTime)
-+        if not (seed and self.areaMode=="topZones" and ranked and ranked[2] and type(now)=="number"
-+            and now>=seed.now and now-seed.now<=2 and now-seed.readAt<=5
-+            and sameRankOrderScope(seed.scope,rankOrderScope(s))) then return end
-+        local a,b=ranked[2],ranked[1]
-+        local first,other=oneRankOrderOffer(a,s),oneRankOrderOffer(b,s)
-+        if not (sameRankOrderOffer(first,seed.first) and sameRankOrderOffer(other,seed.other)
-+            and first[8]==false and other[8]==seed.other[8] and rankOrderReward(first[3])=="missing") then return end
-+        local order={a,b}
-+        for i=3,#ranked do order[i]=ranked[i] end
-+        self.directRankOrder={snapshot=s,rank=ranked,order=order,scope=seed.scope,first=first,other=other,
-+            expires=math.min(now+2,seed.readAt+5),at=now}
-+    end
-+    function frame:ReadDirectRankOrder(s,tick)
-+        local evidence=self.directRankOrder
-+        if not evidence then return end
-+        local now=read(GetTime)
-+        if evidence.snapshot~=s or evidence.rank~=prospectRank or not (type(now)=="number" and now>=evidence.at and now<evidence.expires)
-+            or not sameRankOrderScope(evidence.scope,rankOrderScope(s)) then
-+            self.directRankOrder=nil
-+            return nil,true
-+        end
-+        local Q=C_QuestLog
-+        local q,r=evidence.first[3],evidence.other[3]
-+        if not (Q and read(Q.IsOnQuest,q)==false and read(Q.IsOnQuest,r)==false
-+            and read(Q.IsQuestFlaggedCompleted,q)==false and read(Q.IsQuestFlaggedCompleted,r)==false
-+            and read(Q.IsQuestDisabledForSession,q)==false and read(Q.IsQuestDisabledForSession,r)==false
-+            and read(Q.IsFailed,q)==false and read(Q.IsFailed,r)==false
-+            and read(Q.IsQuestTrivial,q)==false and read(Q.IsQuestTrivial,r)==false) then
-+            self.directRankOrder=nil
-+            return nil,true
-+        end
-+        if tick and not (w.HasQueuedGuideCensus and w:HasQueuedGuideCensus()) then
-+            local localXP,otherXP=rankOrderReward(evidence.first[3]),rankOrderReward(evidence.other[3])
-+            if localXP~="missing" or otherXP~=evidence.other[8] then
-+                self.directRankOrder=nil
-+                if id(localXP) or id(otherXP) and otherXP~=evidence.other[8] then read(w.RefreshJourneyEvidence,w) end
-+                return nil,true
-+            end
-+        end
-+        return evidence.order
-+    end
-     function frame:RefreshForecastGroupAdvice(snapshot)
-         if prospectCensus==snapshot then return AT.RefreshLevelingForegroundGroupAdvice(snapshot,prospectRank) end
-     end
-@@ -14141,13 +14288,18 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
-             if prospectCensus~=w.result or not prospectAreas then
-                 prospectCensus=w.result
-                 prospectAreas,prospectRank,frame.prospectApproachArea=AT.BuildLevelingProspects(w.result)
-+                frame:ApplyDirectRankOrder(w.result,prospectRank)
-+                frame.directRankReadAt=read(GetTime)
-                 frame.localOffersPending=frame:ReconcileLocalOfferRead(w.result,prospectRank)
-             else
-                 frame:RefreshNextLevelForecast()
-                 if planner then frame:RefreshLocalMaterialApproaches() end
-             end
--            areas,topZones=prospectAreas,prospectRank
-+            local observedOrder=frame:ReadDirectRankOrder(w.result)
-+            frame.directRankLead=observedOrder and observedOrder[1] or nil
-+            areas,topZones=prospectAreas,observedOrder or prospectRank
-         else
-+            frame.directRankLead,frame.directRankOrder=nil,nil
-             areas=bestAreas(w,dungeon,heldPreview and areaChoice or nil,
-                 nextAreaPreviewRecord and nextAreaPreviewRecord.skipped,heldPreview and "held" or nil)
-         end
-@@ -14437,6 +14589,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
-                 and "No eligible quest starts verified. Full quest history is unavailable."
-                 or "No eligible quest starts are confirmed for this character right now."))
-         areaHint:SetText(areaPicker.frontierMode and "Finish the listed hand-ins first. Not included in the totals below."
-+            or top and not selected and frame.directRankLead and "* Last observed order. The game is rechecking quest XP."
-             or contextHint or areaNotice or firstStep and (capacity==0 and "Free a quest slot first.  |  " or "")..firstStep
-             or comparisonRanks and #output>0 and (questlogSlots(C_QuestLog,w.result)==0
-                     and "Quest log full. Plan ahead; catalog starts and XP are not confirmed."
-@@ -14618,7 +14771,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
-                 local ordinal=comparing and (comparisonRanks and comparisonRanks[item.id]
-                     or not comparisonRanks and ((areaPage-1)*areaPageSize+i))
-                 local refRank=comparing and catalogRanks and catalogRanks[item.id]
--                row.name:SetText((ordinal and ("#%d   "):format(ordinal)
-+                row.name:SetText((ordinal and (frame.directRankLead==item and ("%d*   "):format(ordinal)
-+                    or ("#%d   "):format(ordinal))
-                     or refRank and ("~%d   "):format(refRank) or "")..(safeTitle(item.name) or "Unknown quest"))
-                 row.name:SetWidth(comparing and ww[1]-8 or math.max(200,canvas:GetWidth()-230))
-                 row.detail:SetWidth(comparing and ww[1]-8 or math.max(200,canvas:GetWidth()-230))
-@@ -14827,6 +14981,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
-                 if frame:RefreshSettlingMainTurnIn() then return end
-                 if emptyPane and emptyPane:RefreshFinalMarkerApproach() then fieldElapsed=0;return end
-                 if frame:RefreshExteriorPrepApproach() then fieldElapsed=0;return end
-+                if frame.directRankOrder then
-+                    local _,changed=frame:ReadDirectRankOrder(w.result,true)
-+                    if changed then frame:Update();return end
-+                end
-                 if frame:RefreshNextLevelForecast(true) then frame:Update();return end
-             end
-         else locationElapsed=0 end
 diff --git a/NQT/LevelGuideQuestSearch.lua b/NQT/LevelGuideQuestSearch.lua
-index c0036b7..8061b13 100644
+index 8061b13..1104449 100644
 --- a/NQT/LevelGuideQuestSearch.lua
 +++ b/NQT/LevelGuideQuestSearch.lua
-@@ -2,6 +2,8 @@ local _,AT=...
- local floor,min,max=math.floor,math.min,math.max
- local ink,gold,muted={.94,.91,.84,1},{1,.80,.49,1},{.70,.67,.61,1}
+@@ -4,6 +4,7 @@ local ink,gold,muted={.94,.91,.84,1},{1,.80,.49,1},{.70,.67,.61,1}
  local cold={.64,.65,.67,1}
-+local pickupAreaInk={.58,.88,.92,1}
-+local pickupAreaLabel="Recorded pickup area (approx.)"
+ local pickupAreaInk={.58,.88,.92,1}
+ local pickupAreaLabel="Recorded pickup area (approx.)"
++local npcOfferAreaLabel="Recorded NPC offer (approx.)"
  local completedGreen={.36,1,.29,1}
  local tone={
      completed={"Completed",cold},
-@@ -1000,6 +1002,23 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
-     local mapArtStatus=font(mapCanvas,"",muted);pane.mapArtStatus=mapArtStatus
-     local markerPool,tiles={},{};pane.giverMarkers,pane.giverTiles=markerPool,tiles
-     local location=font(giverView,"",muted);pane.giverLocation=location
-+    local objectNote=font(giverView,pickupAreaLabel,pickupAreaInk);pane.objectPickupNote=objectNote
-+    objectNote:Hide()
-+    -- Pure map art: unlike NPC ! markers this is not a button and never
-+    -- supplies choice, route, waypoint, inherited tooltip or click state.
-+    local objectMark=CreateFrame("Frame",nil,mapCanvas);pane.objectPickupMark=objectMark
-+    objectMark:EnableMouse(false);objectMark:Hide()
-+    for i=1,16 do
-+        local theta=2*math.pi*(i-1)/16
-+        local x,y=9*math.cos(theta),9*math.sin(theta)
-+        local dot=objectMark:CreateTexture(nil,"OVERLAY")
-+        dot:SetPoint("CENTER",objectMark,"CENTER",x,y);dot:SetSize(2.2,2.2)
-+        dot:SetColorTexture(.53,.91,.96,.96)
-+    end
-+    local core=objectMark:CreateTexture(nil,"OVERLAY")
-+    core:SetColorTexture(.55,.90,.94,1)
-+    core:SetPoint("CENTER",objectMark,"CENTER",0,0);core:SetSize(4,4)
-+    if core.SetRotation then core:SetRotation(math.pi*.25) end
-     local chartPrev=command(giverView,"<",function() pane:MoveGiverChart(-1) end)
-     local chartNext=command(giverView,">",function() pane:MoveGiverChart(1) end)
-     local giverPrev=command(giverView,"<",function() pane:MoveGiverChoice(-1) end)
-@@ -1153,6 +1172,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
-             f.choice=nil;f:Hide()
-         end
-         pane.giverGeometry=nil
-+        objectMark:Hide()
-         if not src then return end
-         local inset=17
-         local fit=min((cw-2*inset)/src.w,(ch-2*inset)/src.h)
-@@ -1184,6 +1204,15 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
+@@ -1204,7 +1205,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                  tex:SetSize(x2-x1,y2-y1);tex:Show()
              end
          end
-+        local object=active.objectPreview
-+        if object then
-+            local x,y=x0+object.x*w,y0+object.y*h
-+            local size=24
-+            if x>=size*.5 and y>=size*.5 and x<=cw-size*.5 and y<=ch-size*.5 then
-+                place(objectMark,mapCanvas,x-size*.5,y-size*.5,size,size)
-+                objectMark:Show()
+-        local object=active.objectPreview
++        local object=active.objectPreview or active.npcOfferPreview
+         if object then
+             local x,y=x0+object.x*w,y0+object.y*h
+             local size=24
+@@ -1339,8 +1340,16 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
+             and rawequal(object.character,self.owner) and idOf(object.object) and idOf(object.map)
+             and s(object.name) and s(object.area) and coordinate(object.x) and coordinate(object.y) then
+             groups[1]={map=object.map,name=object.area,options={},index=1,objectPreview=object}
+-        elseif #groups==0 and data and idOf(data.previewMap) and s(data.previewName) then
+-            groups[1]={map=data.previewMap,name=data.previewName,options={},index=1}
++        else
++            local recorded=data and tab(data.npcOfferPreview)
++            if #groups==0 and recorded and recorded.quest==self.selected and recorded.owner==self.character
++                and rawequal(recorded.character,self.owner) and idOf(recorded.actor) and idOf(recorded.item)
++                and idOf(recorded.map) and s(recorded.name) and s(recorded.area)
++                and coordinate(recorded.x) and coordinate(recorded.y) then
++                groups[1]={map=recorded.map,name=recorded.area,options={},index=1,npcOfferPreview=recorded}
++            elseif #groups==0 and data and idOf(data.previewMap) and s(data.previewName) then
++                groups[1]={map=data.previewMap,name=data.previewName,options={},index=1}
 +            end
-+        end
-         for i,g in ipairs(active.options) do
-             local x,y=x0+g.x*w,y0+g.y*h
-             local size=28
-@@ -1277,6 +1306,13 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
-         self.giverChoice=active.options[(i-1+delta)%#active.options+1]
-         self.giverOutcome=nil;self.giverConfirm=nil;self:PaintGiver()
-     end
-+    local function currentObjectScope(object)
-+        if not object then return end
-+        local side=s(invoke(UnitFactionGroup,"player"))
-+        local current=side=="Alliance" and 1 or side=="Horde" and 2
-+        return current==object.side and rawequal(AT.char,object.character)
-+            and s(invoke(UnitGUID,"player"))==object.owner and s(invoke(GetLocale))=="enUS"
-+    end
-     function pane:LoadGiver()
-         if self.giverQuest~=self.selected then
-             self:StopMapDrag()
-@@ -1285,7 +1321,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
-         local prior=self.giverQuest==self.selected and self.giverChoice
-         local shown=self.giverQuest==self.selected and self.giverCharts and self.giverCharts[self.giverChart]
-         self.giverQuest=self.selected
--        local data=self.selected and tab(invoke(AT.GetLevelGuideQuestSearchGivers,self.selected))
-+        local data=self.selected and tab(invoke(AT.GetLevelGuideQuestSearchGivers,self.selected,true))
-         local groups,byMap={},{}
-         local chosen
-         for _,g in ipairs(data and tab(data.options) or {}) do
-@@ -1298,7 +1334,12 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
-                 if prior and prior.map==g.map and prior.npc==g.npc and prior.x==g.x and prior.y==g.y then chosen=g end
-             end
-         end
--        if #groups==0 and data and idOf(data.previewMap) and s(data.previewName) then
-+        local object=data and tab(data.objectPreview)
-+        if #groups==0 and object and object.quest==self.selected and object.owner==self.character
-+            and rawequal(object.character,self.owner) and idOf(object.object) and idOf(object.map)
-+            and s(object.name) and s(object.area) and coordinate(object.x) and coordinate(object.y) then
-+            groups[1]={map=object.map,name=object.area,options={},index=1,objectPreview=object}
-+        elseif #groups==0 and data and idOf(data.previewMap) and s(data.previewName) then
-             groups[1]={map=data.previewMap,name=data.previewName,options={},index=1}
          end
          local active=byMap[chosen and chosen.map or shown and shown.map or data and data.previewMap or 0] or groups[1]
-@@ -1323,13 +1364,22 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
-     function pane:PaintRequiredGiver()
+         self.giverCharts,self.giverChart,self.giverData=groups,active and active.index or nil,data
+@@ -1365,8 +1374,9 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
          if self.fullChain or not self.rightW then return end
          local actor=self.giverChoice and s(self.giverChoice.name)
--        clipped(self.chainLegend,actor and ("Verified giver: "..actor) or "",self.rightW-22)
-+        local active=self.giverCharts and self.giverCharts[self.giverChart or 0]
-+        clipped(self.chainLegend,active and active.objectPreview and pickupAreaLabel
-+            or actor and ("Verified giver: "..actor) or "",self.rightW-22)
+         local active=self.giverCharts and self.giverCharts[self.giverChart or 0]
+-        clipped(self.chainLegend,active and active.objectPreview and pickupAreaLabel
+-            or actor and ("Verified giver: "..actor) or "",self.rightW-22)
++        local npc=active and active.npcOfferPreview
++        clipped(self.chainLegend,npc and ("Item #%d is listed separately; its start role is unverified."):format(npc.item)
++            or active and active.objectPreview and pickupAreaLabel or actor and ("Verified giver: "..actor) or "",self.rightW-22)
      end
      function pane:PaintGiver()
          if not self.giverW then return end
-         self:PaintRequiredGiver()
+@@ -1374,11 +1384,13 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
          local groups,data=self.giverCharts or {},self.giverData
          local active=groups[self.giverChart or 0]
-+        local object=active and active.objectPreview
-+        if object and not currentObjectScope(object) then
-+            self:LoadGiver()
-+            groups,data=self.giverCharts or {},self.giverData
-+            active=groups[self.giverChart or 0]
-+            object=active and active.objectPreview
-+        end
+         local object=active and active.objectPreview
+-        if object and not currentObjectScope(object) then
++        local npc=active and active.npcOfferPreview
++        if (object or npc) and not currentObjectScope(object or npc) then
+             self:LoadGiver()
+             groups,data=self.giverCharts or {},self.giverData
+             active=groups[self.giverChart or 0]
+             object=active and active.objectPreview
++            npc=active and active.npcOfferPreview
+         end
          local map,choice=active and active.map,self.giverChoice
          local w,h=self.giverW,self.giverH
-         local art=map and C_Map and idOf(invoke(C_Map.GetMapArtID,map)) or nil
-@@ -1343,11 +1393,17 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
-         chartPrev:SetShown(#groups>1);chartNext:SetShown(#groups>1)
+@@ -1394,12 +1406,15 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
          self:PaintGiverMap()
          local options=active and active.options or {}
-+        giverTitle:SetText(object and "QUEST START MAP" or "QUEST GIVER MAP")
-+        objectNote:SetShown(object~=nil)
+         giverTitle:SetText(object and "QUEST START MAP" or "QUEST GIVER MAP")
+-        objectNote:SetShown(object~=nil)
++        objectNote:SetText(npc and npcOfferAreaLabel or pickupAreaLabel)
++        objectNote:SetShown(object~=nil or npc~=nil)
          local many=#options>1 or #options==1 and data and #data.options>1
          giverPrev:SetShown(many);giverNext:SetShown(many)
          location:SetWidth(many and w-67 or w-14)
--        location:SetText(choice and choice.name or (#options>0 and ("Choose a giver (%d)"):format(#options)
--            or self.selected and (giverWhy[data and data.reason] or giverWhy.missing) or "Select a quest"))
-+        if object then
-+            clipped(location,"Object: "..object.name,w-20)
-+        else
-+            location:SetText(choice and choice.name or (#options>0 and ("Choose a giver (%d)"):format(#options)
-+                or self.selected and (giverWhy[data and data.reason] or giverWhy.missing) or "Select a quest"))
-+        end
-         local block,old
-         if choice then block,old=invoke(AT.GetLevelGuideQuestSearchPinBlock,choice.map) end
-         local confirm=self.giverConfirm
-@@ -2025,11 +2081,14 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
-             -- Identity changes discard cached marker bindings even when the
-             -- map tab won't repaint until the new character asks for it.
-             drawChart()
-+            objectNote:Hide()
-             pin:Hide();cancelPin:Hide()
-             self:ShowLeftTab("search")
-             self.rebinding=true;search:SetText("");self.rebinding=nil
+         if object then
+             clipped(location,"Object: "..object.name,w-20)
++        elseif npc then
++            clipped(location,"NPC: "..npc.name,w-20)
+         else
+             location:SetText(choice and choice.name or (#options>0 and ("Choose a giver (%d)"):format(#options)
+                 or self.selected and (giverWhy[data and data.reason] or giverWhy.missing) or "Select a quest"))
+@@ -2088,7 +2103,8 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
          end
          self:RefreshResults();self:RefreshTree(false)
-+        local active=self.giverCharts and self.giverCharts[self.giverChart or 0]
-+        if active and active.objectPreview and not currentObjectScope(active.objectPreview) then self:PaintGiver() end
+         local active=self.giverCharts and self.giverCharts[self.giverChart or 0]
+-        if active and active.objectPreview and not currentObjectScope(active.objectPreview) then self:PaintGiver() end
++        local recorded=active and (active.objectPreview or active.npcOfferPreview)
++        if recorded and not currentObjectScope(recorded) then self:PaintGiver() end
      end
      function pane:Layout(w,h)
          local pad,header,gap=17,94,12
-@@ -2075,6 +2134,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
-         textAt(mapEmpty,mapCanvas,7,max(0,floor((innerH-100-34)*.5)),mapW-28,34)
-         textAt(mapArtStatus,mapCanvas,7,1,mapW-28,15)
-         textAt(location,giverView,10,innerH-43,mapW-20,18)
-+        textAt(objectNote,giverView,10,innerH-23,mapW-20,18)
-         place(giverPrev,giverView,mapW-51,innerH-43,20,17);place(giverNext,giverView,mapW-28,innerH-43,21,17)
-         place(pin,giverView,6,innerH-23,mapW-12,19)
-         place(cancelPin,giverView,mapW-69,innerH-23,63,19)
 diff --git a/NQT/LevelGuideQuestSearchData.lua b/NQT/LevelGuideQuestSearchData.lua
-index aff5db1..58fc427 100644
+index 58fc427..2796f96 100644
 --- a/NQT/LevelGuideQuestSearchData.lua
 +++ b/NQT/LevelGuideQuestSearchData.lua
-@@ -580,7 +580,76 @@ local function nativeContact(q,row,side)
+@@ -649,6 +649,178 @@ local function recordedObjectStart(q,row,side,owner,items,extra,authored)
      end
-     return here
+     return found
  end
--function AT.GetLevelGuideQuestSearchGivers(q)
 +-- Data from Efficient Games (https://efficient.games), licensed CC BY 4.0
-+-- (https://creativecommons.org/licenses/by/4.0/). Adapted: only checked
-+-- identity and pickup-area corroboration from captured offer windows in
-+-- supported builds 71139/71309/71346 at the pinned source below. Coordinates
-+-- and names are reused from LevelGuideGivers, not imported positions.
++-- (https://creativecommons.org/licenses/by/4.0/). Adapted: exact IDs,
++-- matching observed offers and native Accept-window speakers corroborate
++-- the existing typed NQT location; no raw point or game text is imported.
 +-- https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf
-+-- Observers stood near the object; this is not an exact spawn, current
-+-- offer, NPC, destination for Pin or route, nor evidence for availability.
-+local reviewedObjectStarts={
-+ [398]={711,1420,6071,5155,0,2509087745,1659426989},
-+ [585]={2076,1434,3220,2778,0,634127208,302724895},
-+ [586]={2076,1434,3220,2778,0,634127208,2020998673},
-+ [588]={2076,1434,3223,2771,0,634127208,1331454614},
-+ [597]={2083,1434,2722,6944,0,1165555335,1655171350},
-+ [642]={138492,1417,6241,3396,0,1137648483,283330517},
-+ [895]={3972,1413,6260,3752,0,3055184378,2763306987},
-+ [900]={4141,1413,5236,1166,0,89387356,1166238850},
-+ [901]={4141,1413,5236,1166,0,89387356,1166238850},
-+ [1003]={17184,1439,5128,2458,1,507217864,507252188},
-+ [1261]={2076,1434,3223,2768,0,634127208,175260207},
-+ [3844]={161505,1449,6290,6883,0,654695350,562544721},
-+ [4081]={164867,1418,384,4747,0,3055184378,105652869},
-+ [4501]={174682,1449,4359,833,0,183156948,183156948},
-+ [4740]={175320,1439,3721,4434,0,2044174612,2044174612},
-+ [5147]={176115,1441,4593,5081,0,2592464352,685056517},
-+ [7861]={179913,1425,7891,7900,0,1612446210,441341200},
-+ [7862]={179913,1425,7891,7900,0,1612446210,701696500},
-+ [79007]={415106,1413,4635,7386,0,917747371,1916580081},
-+ [92914]={577959,2652,4368,3453,0,2423689864,122710122},
-+ [95120]={628948,2548,7847,5397,0,549698181,804415137},
-+ [95254]={628948,2548,7847,5397,0,549698181,2948196041},
-+ [95260]={629761,2548,7227,6180,0,1825438049,1780143924},
-+ [95912]={707245,2548,6593,8114,0,253844742,1584390948},
-+ [95991]={645166,2548,6557,8070,0,549698181,1813358553},
-+ [96255]={652449,2482,4067,8028,0,814034534,1308571309},
-+ [97328]={661516,1434,3156,1290,0,959430210,154990664},
++-- A historical NPC offer does not prove this character's current
++-- eligibility, how an item is used, an exact spawn, or a pin destination.
++local reviewedNpcItemConflicts={
++ [8]={7628,6784,1420,3822,5678,2,2,2250673776,3041461800},
++ [32]={8594,7724,1446,5025,2746,0,0,973561360,916993969},
++ [36]={2832,238,1436,5991,1943,1,1,2614876873,2140714381},
++ [54]={745,197,1429,4886,4169,1,1,845913316,2125169736},
++ [61]={957,253,1429,4329,6590,1,1,1182601274,1060488103},
++ [81]={8685,7801,1425,2667,4847,0,0,168585573,1113796753},
++ [106]={1208,251,1429,4311,8959,1,1,1685152493,441447565},
++ [107]={1252,248,1429,3491,8395,1,1,2084018255,1753957937},
++ [113]={8594,5594,1446,5096,2699,0,0,2083622163,1892883477},
++ [144]={1408,234,1436,5626,4762,1,1,767933192,2767647479},
++ [149]={1453,265,1431,7575,4543,1,1,1893449367,705145584},
++ [154]={1518,302,1431,8188,5937,1,1,2720442215,1031440731},
++ [157]={1596,265,1431,7575,4543,1,1,1893449367,2240467589},
++ [160]={1637,289,1431,2810,3149,1,1,679570614,2677003876},
++ [161]={2563,1093,1432,4601,1360,1,1,786571232,834508603},
++ [164]={1922,633,1431,7532,4860,1,1,703864864,134416535},
++ [240]={2250,272,1431,7382,4359,1,1,1024478061,2241355954},
++ [251]={1637,263,1431,7187,4653,1,1,2054963556,2786520219},
++ [252]={1656,268,1431,7256,4764,1,1,2970512246,862389776},
++ [262]={2161,311,1431,775,3425,1,1,750443899,1363305358},
++ [265]={2161,265,1431,7575,4543,1,1,1893449367,593012992},
++ [266]={2161,267,1431,7258,4690,1,1,2993286075,2669175511},
++ [268]={2560,288,1431,1817,5652,1,1,2674486623,617065614},
++ [269]={2560,311,1431,775,3425,1,1,750443899,1843883689},
++ [393]={8687,1646,1453,5761,4782,1,1,712670623,2077228919},
++ [405]={3017,1499,1420,6117,5087,2,2,897510854,203404017},
++ [407]={3035,1518,1420,5952,5233,2,2,3039330484,408206381},
++ [430]={3165,1937,1421,4290,4093,2,2,1412909126,308525181},
++ [445]={3238,1518,1420,5952,5233,2,2,3039330484,2124756994},
++ [449]={3252,1950,1421,5355,1346,2,2,1305561471,2439568145},
++ [481]={3353,2121,1421,4398,4101,2,2,2517418425,3072986841},
++ [492]={3460,1518,1420,5952,5226,2,2,3039330484,480824459},
++ [607]={3922,2502,1434,2690,7365,0,0,2888989401,1527450731},
++ [674]={4526,2706,1417,7469,3647,2,2,932135194,238908124},
++ [763]={4783,2981,1412,4397,7676,2,2,1204554749,2101704643},
++ [831]={4883,3139,1411,5203,4345,2,2,2839341,1142045440},
++ [840]={4992,3336,1411,5079,4365,2,2,597543406,109156024},
++ [853]={5027,3390,1413,5147,3015,2,2,2229581414,2920157624},
++ [974]={12472,10302,1449,3088,5060,0,0,371233874,1216388689},
++ [1188]={5862,4706,1441,8032,7620,0,0,1436648156,2258817912},
++ [1189]={5865,4708,1446,5101,2722,0,0,1728988002,2258817912},
++ [1321]={5919,4926,1445,3636,3180,2,2,170577823,1332975225},
++ [1359]={10283,1937,1421,4292,4088,2,2,1412909126,1537639606},
++ [1429]={6193,1443,1435,4787,5501,2,2,2851903053,1129815300},
++ [1656]={7626,6775,1412,3921,8130,2,2,2903521969,1532688931},
++ [2159]={7627,6780,1438,6116,4754,1,1,680180225,2401475833},
++ [2161]={7629,6786,1411,5201,6826,2,2,192938617,2057072634},
++ [2606]={8603,7564,1446,5177,2863,0,0,979501970,1563630650},
++ [2661]={8528,7583,1446,5110,2694,0,0,2964300002,615713052},
++ [2874]={9245,7881,1446,6704,2398,0,0,2181905562,2240422744},
++ [2932]={15002,2497,1434,3213,2778,2,2,1668201496,386231333},
++ [2950]={9362,3412,1454,7583,2527,2,2,177269565,1287907494},
++ [3097]={9569,1569,1420,3090,6623,2,2,1833937916,1334880173},
++ [3123]={9618,8115,1444,7442,4346,2,2,195509254,252700471},
++ [3124]={9619,8115,1444,7448,4338,2,2,195509254,802060342},
++ [3161]={9978,7771,1446,5274,4589,0,0,2197797323,2750470073},
++ [3369]={10649,8418,1413,4818,3285,0,0,1643662042,3059137647},
++ [3446]={10466,7771,1446,5275,4595,0,0,2197797323,1010584804},
++ [3528]={10465,8579,1446,6695,2240,0,0,518562027,34608657},
++ [3568]={10695,8390,1458,4855,7126,2,2,1612114592,2847094353},
++ [3883]={11132,9271,1449,4391,737,0,0,340396707,2135678205},
++ [3905]={11125,9296,1429,5073,3944,1,1,1669765806,2700406126},
++ [3908]={11133,8737,1449,4467,829,0,0,2510417672,562544721},
++ [4024]={11231,9459,1428,9506,3166,0,0,2452808084,1537508441},
++ [4146]={11319,8496,1413,6246,3871,0,0,108973719,2905893169},
++ [4292]={11568,9619,1449,7156,7609,0,0,1627869777,2105227392},
++ [4491]={11804,9999,1449,5189,4994,0,0,2865742948,2547498900},
++ [4492]={15722,9997,1449,4367,834,0,0,2601859063,1112319398},
++ [4505]={12566,9996,1448,3424,5228,2,2,601385241,180579527},
++ [4506]={12565,9996,1448,3424,5242,2,2,601385241,56974847},
++ [4507]={11833,5594,1446,5096,2699,0,0,2083622163,112886049},
++ [4581]={12060,3845,1440,3470,4893,1,1,1007771341,1236492206},
++ [5151]={12942,10941,1441,2141,3256,2,2,1593183939,1299627446},
++ [5158]={12907,10922,1448,5124,8229,0,0,2259973691,931680737},
++ [5159]={12906,5901,1413,6579,4378,0,0,2073972500,2556448615},
++ [5361]={13507,10537,1441,4569,5091,2,2,953442838,575911101},
++ [5441]={16114,11378,1411,4463,6866,2,2,86593442,1632072709},
++ [6029]={15788,10431,1452,6131,3893,0,0,1391104120,1464258568},
++ [6030]={15790,10431,1452,6131,3893,0,0,1391104120,378792499},
++ [6062]={15917,3171,1411,5192,4351,2,2,334044730,1288330847},
++ [6082]={15920,3171,1411,5192,4351,2,2,334044730,1288330847},
++ [6083]={15919,3171,1411,5192,4351,2,2,334044730,1288330847},
++ [6323]={16209,2226,1421,4560,4260,2,2,2619456102,1755003816},
++ [7003]={18904,14637,1444,4485,4338,0,0,3015524030,1935600653},
++ [7029]={17693,11823,1443,2322,7019,2,2,1201738713,508874728},
++ [7843]={19036,14738,1425,7929,7915,2,2,927890316,1046656466},
++ [91772]={247970,248415,1429,5120,4092,1,1,1624537983,2363592564},
++ [91775]={279935,240,1429,4216,6602,1,1,1904081237,1504081795},
++ [92009]={250725,228216,1452,6131,3696,0,0,177030099,795404310},
++ [92020]={275903,9271,1449,4391,737,0,0,340396707,2231558261},
++ [92434]={279469,2410,1424,6151,2088,2,2,2816427384,1673412027},
++ [92742]={254545,253092,1436,5247,5304,1,1,917381109,2549345348},
++ [92752]={254553,11026,1453,6190,3084,1,1,118975843,2898334289},
++ [92753]={254553,253092,1436,5251,5311,1,1,917381109,1384107937},
++ [92959]={248975,248366,2482,5366,8431,0,0,2451376308,2156915985},
++ [93747]={269944,256222,2482,7331,8185,0,0,1133018521,2799087678},
++ [94618]={267178,258317,2548,5487,7312,1,1,1799500833,759917432},
++ [94843]={266161,256438,2548,4113,6294,1,1,1906502684,1795988423},
++ [94887]={267256,257558,2548,6658,8100,1,1,150823978,965579039},
++ [94907]={268646,257591,2548,6672,8108,1,1,1871985124,623750059},
++ [94928]={267263,259352,2548,5956,6397,1,1,2540618631,777328758},
++ [94999]={267244,259050,2548,4343,8241,1,1,1333648884,2962412281},
++ [95066]={274981,259352,2548,5956,6397,1,1,2540618631,1923321040},
++ [95147]={263931,260026,2548,2361,6778,1,1,46663201,1073858429},
++ [95148]={268421,259353,2548,3956,7471,1,1,88543847,613935301},
++ [95165]={268505,259961,2548,7943,5276,0,0,2900631906,2269058210},
++ [95267]={268647,260231,2548,7990,5251,0,0,2310946449,2926842196},
++ [95293]={268824,255897,2548,7707,5297,0,0,425061173,825968394},
++ [95379]={274414,263757,2482,4927,7727,0,0,613435657,2710060102},
++ [95805]={277199,2982,1412,4251,9009,2,2,2802567777,149514330},
++ [95983]={271777,263316,2548,6160,5874,0,0,1022455896,195333792},
++ [95986]={271779,259352,2548,5956,6397,1,1,2540618631,2327252541},
++ [95988]={276101,255894,2548,7877,5411,0,0,2531872104,2150029407},
++ [96018]={271882,253471,2652,3496,4657,0,0,922364507,2183453158},
++ [96084]={281229,262031,2548,6178,8318,1,1,956883103,1149286739},
++ [96241]={273015,264074,1412,3254,2072,0,0,1059672059,671245969},
++ [96435]={273296,263757,2482,4927,7727,0,0,613435657,1650263062},
++ [96659]={275019,2981,1412,4397,7676,2,2,1204554749,885150178},
++ [96796]={272977,256222,2482,7331,8185,0,0,1133018521,730702676},
++ [96984]={277507,269127,1421,6864,4516,0,0,108326646,2752163058},
++ [97891]={279020,7683,1458,5815,5504,2,2,1478405857,2897163087},
++ [98209]={279924,270844,1437,796,5590,1,1,716015222,148770619},
++ [98477]={281371,272633,1412,3343,2256,0,0,344510644,1620367146},
++ [98545]={282065,267008,1420,2203,4480,0,0,1996739149,2117065316},
++ [98575]={282346,3143,1411,4208,6838,2,2,2005368425,780499125},
++ [99134]={286176,1515,1420,6063,5183,2,2,653491027,1200462842},
 +}
-+local function objectLabelKey(v)
-+    if not caption(v) then return end
-+    local n=0
-+    for i=1,#v do n=(n*131+v:byte(i))%3074457349 end
-+    return n
-+end
-+local function recordedObjectStart(q,row,side,owner,items,extra,authored)
-+    local w=reviewedObjectStarts[q]
-+    if not (w and owner and type(AT.char)=="table" and (w[5]==0 or w[5]==side)
-+        and objectLabelKey(field(row,"title"))==w[7]) then return end
++local function recordedNpcDespiteItem(q,row,side,owner,db,camp,item)
++    local w=reviewedNpcItemConflicts[q]
++    local locations=field(item,2)
++    if not (w and owner and type(AT.char)=="table" and (w[7]==0 or w[7]==side)
++        and field(item,1)==w[1] and plain(item[3]) and item[3]==nil
++        and type(locations)=="table" and next(locations)==nil
++        and objectLabelKey(field(row,"title"))==w[9]) then return end
++    local function absent(t,k)
++        return plain(t) and type(t)=="table" and plain(t[k]) and t[k]==nil
++    end
++    local c=field(db,"QuestSearchTradeCampEvidence")
++    if not (absent(field(db,"ItemStarterWitnesses"),q) and absent(AT.LiveOnlyItemStarterWitnesses,w[1])
++        and absent(AT.LevelGuideWorldStartAreas,q)
++        and (absent(c,q) or type(camp)=="table" and absent(camp,2))) then return end
 +    if call(GetLocale)~="enUS" or type(GetBuildInfo)~="function" then return end
 +    local ok,version,b=pcall(GetBuildInfo)
 +    b=plain(b) and tonumber(b)
 +    if not (ok and plain(version) and version=="1.60.1"
 +        and (b==71139 or b==71309 or b==71346)) then return end
-+    local map=w[2]
++    local map=w[3]
 +    local info=call(C_Map and C_Map.GetMapInfo,map)
-+    local area=caption(field(info,"name"))
-+    if not (area and field(info,"mapID")==map and field(info,"mapType")==3) then return end
++    local area,kind=caption(field(info,"name")),field(info,"mapType")
++    if not (area and field(info,"mapID")==map and (kind==3 or kind==2 and map>=1453 and map<=1458)) then return end
 +    local found
-+    for _,src in ipairs({items,extra,authored}) do
-+        for _,r in ipairs(src) do
-+            local kind,id,mapID,x,y,mask,name=field(r,7),field(r,5),field(r,1),field(r,2),field(r,3),field(r,4),field(r,6)
-+            -- An alternate or changed tuple needs new review, not a
-+            -- computed point or arbitrarily chosen historical location.
-+            if kind~=1 or id~=w[1] or mapID~=map or mask~=w[5] or not coords(x,y)
-+                or x~=w[3]/10000 or y~=w[4]/10000 or objectLabelKey(name)~=w[6] then return end
-+            found={quest=q,map=map,x=x,y=y,name=name,area=area,object=id,owner=owner,character=AT.char,side=side}
++    for _,set in ipairs({AT.LevelGuideQuestGivers or false,AT.LevelGuideMoreOffers or false,db.Starts or false}) do
++        if not plain(set) or type(set)~="table" then return end
++        local src=set[q]
++        if not plain(src) or src~=nil and type(src)~="table" then return end
++        for _,r in ipairs(src or {}) do
++            local kind,id,chartID,x,y,mask,name=field(r,7),field(r,5),field(r,1),field(r,2),field(r,3),field(r,4),field(r,6)
++            if type(r)~="table" or not plain(r[7]) or kind~=0 and kind~=nil or id~=w[2] or chartID~=map or mask~=w[6]
++                or not coords(x,y) or x~=w[4]/10000 or y~=w[5]/10000 or objectLabelKey(name)~=w[8] then return end
++            found={quest=q,map=map,x=x,y=y,name=name,area=area,actor=id,item=w[1],owner=owner,character=AT.char,side=side}
 +        end
 +    end
 +    return found
 +end
-+function AT.GetLevelGuideQuestSearchGivers(q,includeObject)
+ function AT.GetLevelGuideQuestSearchGivers(q,includeObject)
      local row=id(q) and build().byID[q]
      if not row then return end
-     local previewMap=row.previewMap
-@@ -618,6 +687,8 @@ function AT.GetLevelGuideQuestSearchGivers(q)
-             return
-         end
-         if kind==1 then object=true;return end
-+        local reviewed=reviewedObjectStarts[q]
-+        if reviewed and npc==reviewed[1] then invalid=true;return end
-         if kind~=0 and kind~=nil or not id(npc) or not caption(name) or not coords(x,y) then return end
-         if sideOf==0 and opposing[npc] then other=true;return end
-         local area=chart(map)
-@@ -654,6 +725,10 @@ function AT.GetLevelGuideQuestSearchGivers(q)
-         data.reason=(object or field(AT.LevelGuideWorldStartAreas,q)) and "object" or other and "faction"
-             or invalid and "chart" or "missing"
+@@ -667,8 +839,11 @@ function AT.GetLevelGuideQuestSearchGivers(q,includeObject)
+         data.reason=(compatible==false or campSide and campSide~=side) and "restricted" or "character";return data
      end
-+    if includeObject==true and data.reason=="object" and object
-+        and not (other or invalid or field(AT.LevelGuideWorldStartAreas,q)) then
-+        data.objectPreview=recordedObjectStart(q,row,side,data.owner,items,extra,authored)
-+    end
-     return data
- end
- end
+ 
+-    if field(AT.LevelGuideItemStarts,q) or field(db.ItemStarterWitnesses,q) or field(camp,2) then
+-        data.reason="item";return data
++    local item=field(AT.LevelGuideItemStarts,q)
++    if item or field(db.ItemStarterWitnesses,q) or field(camp,2) then
++        data.reason="item"
++        if includeObject==true then data.npcOfferPreview=recordedNpcDespiteItem(q,row,side,data.owner,db,camp,item) end
++        return data
+     end
+     local items=AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q] or {}
+     local extra=AT.LevelGuideMoreOffers and AT.LevelGuideMoreOffers[q] or {}
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index 9e4ec33..467c353 100644
+index 467c353..136fb9e 100644
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1947
-+## Version: 1.5.1948
+-## Version: 1.5.1948
++## Version: 1.5.1949
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
