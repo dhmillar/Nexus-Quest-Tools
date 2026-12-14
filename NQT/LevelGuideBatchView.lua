@@ -11208,7 +11208,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local actual=ordinary(xp) and type(xp)=="number" and xp>=0 and xp%1==0 and xp<=2147483647 and xp or nil
         planBoard:RecordReviewedHandIn(quest,actual)
     end
-    local function dungeonBoardCard(picked)
+    local function dungeonBoardCard(picked,options,primary)
         local source=picked.steps[1]
         local first={}
         for k,v in pairs(source) do first[k]=v end
@@ -11242,6 +11242,43 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 end
             end
         end
+        -- The count at a proved stock contact can include a second offer
+        -- even when no combined reward course was proved. Show what to
+        -- check before leaving, without combining future payouts.
+        local stop={}
+        local t,c,s=picked.token,frame.activityContextForBoard,w.result
+        if not group and not upper and options and t and c and s
+            and picked.disposition=="actionable" and id(t.entity) and t.method=="map_offer"
+            and not (t.inPerson or t.earlyMenu or t.prepAboveBand or t.prepBelowBand)
+            and c.owner==t.owner and c.guid==t.guid and c.faction==t.faction and c.level==t.level
+            and c.rawMapID==t.mapID and c.mapID==t.mapID and c.onTaxi==false and c.inInstance==false
+            and c.raid==false and id(c.slots) and c.slots>=2 and (picked.evidence.available or 0)>=2 then
+            local limit=math.min(3,c.slots-1,picked.evidence.available-1)
+            local seen={[t.questID]=true}
+            local function add(other)
+                local u,leg=other.token,other.steps and other.steps[1]
+                if #stop<limit and other.disposition=="actionable" and u and leg and id(u.questID)
+                    and not seen[u.questID] and u.owner==t.owner and u.guid==t.guid
+                    and u.level==t.level and u.faction==t.faction and u.placeID==t.placeID
+                    and u.mapID==t.mapID and u.actor==t.actor and u.entity==t.entity and u.x==t.x and u.y==t.y
+                    and u.method=="map_offer" and not (u.inPerson or u.earlyMenu or u.prepAboveBand or u.prepBelowBand)
+                    and leg.kind=="pickup" and leg.questID==u.questID and leg.routeEvidence=="scene"
+                    and s.completed and s.completed[u.questID]==false
+                    and not (s.listedQuestIDs and s.listedQuestIDs[u.questID]) then
+                    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[u.questID]
+                    local label=def and safeTitle(def[9])
+                    if label then
+                        seen[u.questID]=true
+                        stop[#stop+1]=u.questID
+                        steps[#steps+1]={kind="pickup",title=label,questID=u.questID,
+                            detail="While at "..t.actor..", pick up only if still offered.",
+                            routeEvidence="none"}
+                    end
+                end
+            end
+            if primary then add(primary) end
+            for _,other in ipairs(options) do add(other) end
+        end
         steps[#steps+1]={kind="enter",title=upper and "Verify Upper-wing group access" or "Verify entry with your party",
             detail=upper and "Confirm quest credit with the group before entering." or "Entrance and travel path not verified.",
             routeEvidence="unknown"}
@@ -11264,17 +11301,20 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             mapID=picked.mapID,disposition=picked.disposition,evidence=picked.evidence,
             readiness=picked.readiness,provenance=picked.provenance,steps=steps,
             dungeonRewardCourse=picked.dungeonRewardCourse,dungeonRemaining=picked.dungeonRemaining,
+            sameStopCheck=#stop>0 and stop or nil,
             blockers=picked.blockers,token=picked.token}
     end
-    local function nextDungeonAlternatives(activity)
+    local function nextDungeonAlternatives(activity,showStop)
         for _,p in ipairs(activity and activity.ranked or {}) do
             if p.kind=="dungeon" and p.stage=="prep" and p.steps and p.steps[1]
                 and p.steps[1].kind=="pickup" then
-                local primary=dungeonBoardCard(p)
                 local raw=activity.prepOptions and activity.prepOptions[p.id]
+                local primary=dungeonBoardCard(p,showStop and raw)
                 if raw then
                     local options={primary}
-                    for _,alt in ipairs(raw) do options[#options+1]=dungeonBoardCard(alt) end
+                    for _,alt in ipairs(raw) do
+                        options[#options+1]=dungeonBoardCard(alt,showStop and raw,p)
+                    end
                     return primary,options,activity.prepDifferentContacts and activity.prepDifferentContacts[p.id]
                 end
                 return primary
@@ -11299,10 +11339,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 and t and type(t.placeID)=="string" and not seen[t.placeID] and step and step.kind=="pickup" then
                 seen[t.placeID]=true
                 local options={}
-                for _,alt in ipairs(activity.prepOptions and activity.prepOptions[p.id] or {}) do
-                    options[#options+1]=dungeonBoardCard(alt)
+                local raw=activity.prepOptions and activity.prepOptions[p.id]
+                for _,alt in ipairs(raw or {}) do
+                    options[#options+1]=dungeonBoardCard(alt,raw,p)
                 end
-                choices[#choices+1]={plan=dungeonBoardCard(p),pickups=options,
+                choices[#choices+1]={plan=dungeonBoardCard(p,raw),pickups=options,
                     different=activity.prepDifferentContacts and activity.prepDifferentContacts[p.id]}
             end
         end
@@ -11317,7 +11358,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local snapshot=w.result or {}
         local known=id(snapshot.currentMap)
         local activity=self.activityDecision
-        local dungeonPlan,dungeonOptions,differentContacts=nextDungeonAlternatives(activity)
+        local dungeonPlan,dungeonOptions,differentContacts=nextDungeonAlternatives(activity,true)
         -- A local dungeon pickup is a distinct alternative, not a reason
         -- to erase the answer to the next-level vs longer-zone question.
         local comparison=activity and activity.comparison
