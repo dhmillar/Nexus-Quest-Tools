@@ -1,5 +1,5 @@
 ## Level Guide
-- Main and Top 10 can pick up eligible quests when the game confirms a completed prerequisite after the initial character history loads. An unreadable response is still not treated as completion; the guide waits for positive confirmation and keeps unavailable quests out of the totals.
+- The current zone’s Top 10 preview can show a separate Locked view for verified follow-ups. It lists the remaining prerequisites and distinguishes “complete all” from “complete any one.” These quests never add to available quest counts or XP.
 
-## Manual map pins
-- A new walking line no longer stays blank just because you moved a short distance along its first verified segment while it was drawing. The pin, original path and distance stay unchanged. Off-path movement, another floor and uncertain position still cannot publish a stale line.
+## Minimap routing
+- The line stays aligned with the player arrow at a verified turn when the regular position reading briefly trails your character. It no longer draws the piece you have already walked in that case. World-map routes, turn alerts and path distance are unchanged.

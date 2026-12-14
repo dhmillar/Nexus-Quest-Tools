@@ -1,233 +1,441 @@
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
-index 681f4c8..9d0c3c2 100644
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -1565,6 +1565,24 @@ local function completionFlag(q)
-     if b==true then return true end
-     if a==false or b==false then return false end
- end
-+-- A readable bulk table proves the listed positives, not a readable
-+-- per-ID answer for every omitted prerequisite. This only distinguishes
-+-- an unknown exact gate from an explicit native negative, for the capped
-+-- local signed marker census below; it cannot grant completion or XP.
-+function AT.IsLevelGuidePartialBulkPriorUnreadable(rule,knownDone,held,side)
-+    local unread
-+    local state=AT.GetLevelGuideOutdoorPriorState(rule,function(prior)
-+        local known=knownDone(prior)
-+        if known==false and safe(Q and Q.IsOnQuest,prior)==false
-+            and safe(Q and Q.IsRepeatableQuest,prior)==false and safe(Q and Q.IsQuestReplayable,prior)~=true
-+            and safe(Q and Q.IsFailed,prior)==false and completionFlag(prior)==nil then
-+            unread=true
-+            return
-+        end
-+        return known
-+    end,held,side)
-+    return unread and state==nil
-+end
- -- Keep Quest Search on the same modern/legacy completion rules as Guide.
- function AT.ReadLevelGuideQuestSearchHistory()
-     return completedQuestIDs()
-@@ -3286,6 +3304,7 @@ function AT.BuildLevelGuide(playerLevel,size)
-     local documentedChains=db.GuideChainPredecessors or {}
-     local estimate=xpEstimator(data,db.GuideMeasuredQuestXP or {},db.GuideSameLevelObservedXP or {})
-     local completed,historyLoaded=completedQuestIDs()
-+    fieldPoints.hasBulkReceipt=next(completed)~=nil or nil
-     local observedStarts,gossipOffers,blockedStarts={},{},{}
-     local priorComplete,historyWitness=observedGuideCompletions()
-     local retainedCold
-@@ -4565,8 +4584,12 @@ function AT.BuildLevelGuide(playerLevel,size)
-                                     and (not pending or #pending<12)
-                                     and AT.ExactLevelGuideOutdoorAlternativeMarker(q,rule,point,side) then
-                                     if not pending then pending={};p.levelingGatedStockStarts=pending end
--                                    pending[#pending+1]={quest=q,rule=rule,
--                                        historyPending=not historyLoaded and outdoorHard=="unknown_outdoor_prior" or nil}
-+                                    local historyPending=not historyLoaded and outdoorHard=="unknown_outdoor_prior" or nil
-+                                    if historyLoaded and fieldPoints.hasBulkReceipt and AT.IsLevelGuidePartialBulkPriorUnreadable(rule,checkPrior,held,side) then
-+                                        historyPending="partial_bulk"
-+                                        p.levelingPartialBulkPending=true
-+                                    end
-+                                    pending[#pending+1]={quest=q,rule=rule,historyPending=historyPending}
-                                 end
-                             end
-                         end
-@@ -5225,6 +5248,7 @@ function AT.BuildLevelGuide(playerLevel,size)
-         levelingLocalExclusions=currentArea and currentArea.levelingLocalExclusions,
-         disabledLevelingStarts=currentArea and currentArea.disabledLevelingStarts,
-         levelingGatedStockStarts=currentArea and currentArea.levelingGatedStockStarts,
-+        levelingPartialBulkPending=currentArea and currentArea.levelingPartialBulkPending,
-         levelingOfferIdentity=type(pickupOwner)=="table" and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$")
-             and {owner=pickupOwner,guid=pickupGUID,faction=faction,level=level,rawMapID=rawCurrent} or nil,
-         -- The native API may return nothing. A readable empty list and
-@@ -17210,7 +17234,7 @@ function AT.PeekColdLevelingHistory(w,s,raw,probe)
-     local pending=probe.history
-     if pending and pending.left==0 then return end
-     local rows=s.levelingGatedStockStarts
--    if s.historyLoaded or type(rows)~="table" or #rows==0 or #rows>12 then return end
-+    if s.historyLoaded and not s.levelingPartialBulkPending or type(rows)~="table" or #rows==0 or #rows>12 then return end
-     local stamp=s.levelingOfferIdentity
-     local scope=levelAdvanceScope(w,s,raw)
-     if not scope then
 diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
-index d63d87a..9a81443 100644
+index 9a81443..93ca6a8 100644
 --- a/NQT/LevelGuideBatchView.lua
 +++ b/NQT/LevelGuideBatchView.lua
-@@ -12504,15 +12504,17 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
-         local cache={}
-         for _,entry in ipairs(s.levelingGatedStockStarts) do
-             local q=entry.quest
-+            local partialBulk=coldOnly and entry.historyPending=="partial_bulk"
-             if (not coldOnly or entry.historyPending and read(Q.IsQuestDisabledForSession,q)==false
--                and read(Q.IsQuestTrivial,q)==false)
-+                and read(Q.IsQuestTrivial,q)==false and (not partialBulk or read(Q.IsFailed,q)==false))
-                 and read(Q.IsQuestFlaggedCompleted,q)==false and read(Q.IsOnQuest,q)==false
-                 and read(Q.IsQuestDisabledForSession,q)~=true then
-                 local changed=false
-                 local function paid(prior)
-                     local proof=cache[prior]
-                     if not proof then
--                        local yes=(not coldOnly or not (s.listedQuestIDs and s.listedQuestIDs[prior]))
-+                        local yes=(not partialBulk or read(Q.IsFailed,prior)==false)
-+                            and (not coldOnly or not (s.listedQuestIDs and s.listedQuestIDs[prior]))
-                             and exactHeldDeparture(Q,prior) and read(Q.IsRepeatableQuest,prior)==false
-                             and read(Q.IsQuestReplayable,prior)~=true and read(Q.IsQuestFlaggedCompleted,prior)==true
-                         proof={paid=not not yes,changed=yes and
+@@ -2457,6 +2457,88 @@ local function prospectPreview(area,level,top)
+     parts[#parts+1]=prospectProgress(area,level)
+     return table.concat(parts,"  /  ")
+ end
++-- Top 10's local preview may explain a known future gate. Keep these
++-- rows out of the plan, catalog estimate, clicks and location/pin paths.
++function AT.GetLevelingTop10FrontierSide(area,snapshot)
++    local stamp=snapshot and snapshot.levelingOfferIdentity
++    local map=area and area.map
++    local guid=stamp and characterKey()
++    if not (guid and area.prospects and area.kind=="zone" and id(map)
++        and AT.GetLevelingPartyPlanEvidence(area)>0 and area.id=="zone:"..map
++        and map==snapshot.currentMap and area.id==snapshot.currentPlaceID and map==snapshot.rawPlayerMap
++        and map==read(C_Map and C_Map.GetBestMapForUnit,"player") and read(IsInInstance)==false
++        and read(UnitOnTaxi,"player")==false and snapshot.historyLoaded==true
++        and stamp.rawMapID==map and stamp.owner==AT.char and stamp.guid==guid and stamp.faction==read(UnitFactionGroup,"player")
++        and stamp.level==snapshot.level and read(UnitLevel,"player")==snapshot.level and snapshot.level<60) then return end
++    return stamp.faction=="Alliance" and 1 or stamp.faction=="Horde" and 2 or nil
++end
++function AT.ReadLevelingTop10LockedFrontier(area,snapshot)
++    local side=AT.GetLevelingTop10FrontierSide(area,snapshot)
++    if not side then return end
++    local Q,data=C_QuestLog,AT.ForeverLevelGuideQuests
++    if not (Q and data and snapshot.completed and snapshot.listedQuestIDs) then return end
++    local place
++    for _,p in ipairs(snapshot.places or {}) do if p.id==area.id and p.map==area.map then place=p;break end end
++    if not (place and type(place.lockedChains)=="table") then return end
++    local out,seen={},{}
++    for _,q in ipairs(place.lockedChains) do
++        local def=data[q.id]
++        local rule=def and read(AT.GetLevelGuideOutdoorPaidPrior,q.id,def,place)
++        local family=rule and rule[10]
++        local g=q.giver
++        if not seen[q.id] and type(family)=="table" and #family>=2 and #family<=3 and not rule[12]
++            and (rule[6]==0 or rule[6]==side) and rule[7]==area.map and q.min==rule[1] and q.level==rule[2]
++            and q.name==rule[5] and safeTitle(q.name) and q.eligible==true and q.fits and not q.lowXP
++            and q.locked and q.status=="Locked follow-up" and not (q.confirmed or q.held)
++            and q.levelingOutdoorHardPrior=="unpaid_outdoor_prior"
++            and g and g.map==area.map and g.entity==rule[8] and g.npc==rule[8] and g.name==rule[9]
++            and not (g.displayOnly or g.startReference or g.pickup)
++            and not (snapshot.listedQuestIDs[q.id] or snapshot.hiddenQuestIDs and snapshot.hiddenQuestIDs[q.id])
++            and snapshot.completed[q.id]==false and read(Q.IsQuestFlaggedCompleted,q.id)==false
++            and read(Q.IsOnQuest,q.id)==false and read(Q.IsQuestDisabledForSession,q.id)==false
++            and read(Q.IsQuestTrivial,q.id)==false and read(Q.IsFailed,q.id)==false
++            and read(Q.IsRepeatableQuest,q.id)==false and read(Q.IsQuestReplayable,q.id)~=true then
++            local actor,entity=read(AT.MatchLevelGuideMapOfferContact,q.id,area.map,g.x,g.y,side)
++            if actor==rule[9] and entity==rule[8] then
++                local remaining,remainingIDs,titles,total,valid={},{},{},0,true
++                for i,prior in ipairs(family) do
++                    if not rule[11] or rule[11][i]==0 or rule[11][i]==side then
++                        local prev=data[prior]
++                        local title=prev and safeTitle(prev[9])
++                        local listed=snapshot.listedQuestIDs[prior]
++                        local active=read(Q.IsOnQuest,prior)
++                        local state=read(Q.IsQuestFlaggedCompleted,prior)
++                        if not (id(prior) and prior~=q.id and title and prev[8]==0
++                            and not (snapshot.hiddenQuestIDs and snapshot.hiddenQuestIDs[prior])
++                            and read(Q.IsRepeatableQuest,prior)==false and read(Q.IsQuestReplayable,prior)~=true
++                            and read(Q.IsQuestDisabledForSession,prior)==false and read(Q.IsFailed,prior)==false
++                            and (active==true and listed or active==false and not listed
++                                and (state==false or state==true or snapshot.completed[prior]==true))) then valid=false;break end
++                        total=total+1
++                        if active==true or state==false and snapshot.completed[prior]~=true then
++                            remaining[#remaining+1],remainingIDs[#remainingIDs+1]=title,prior
++                            titles[title]=(titles[title] or 0)+1
++                        end
++                    end
++                end
++                local any=rule[11]~=nil and total>1
++                if valid and #remaining>0 and (not any or #remaining==total) and total>0 then
++                    for i,title in ipairs(remaining) do
++                        if titles[title]>1 then remaining[i]=title.." (#"..remainingIDs[i]..")" end
++                    end
++                    local summary
++                    if any then summary="Turn in any one: "..table.concat(remaining," or ")
++                    else summary=("Turn in: %s (%d/%d done)"):format(table.concat(remaining," and "),total-#remaining,total) end
++                    seen[q.id]=true
++                    out[#out+1]={id=q.id,name=q.name,action="locked_followup",actionable=false,
++                        recordedDetail=summary,remaining=remaining,remainingIDs=remainingIDs,any=any,total=total,paid=total-#remaining}
++                end
++            end
++        end
++    end
++    table.sort(out,function(a,b)return a.name==b.name and a.id<b.id or a.name<b.name end)
++    return out
++end
+ local function areaProjection(area,level)
+     local lo,hi=area.lo,area.hi
+     local band=id(lo) and id(hi) and lo<=hi and hi<=60 and ("Levels %d-%d"):format(lo,hi) or "Level band unavailable"
+@@ -10509,6 +10591,20 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
+         if w.OnJourneyViewChanged then w.OnJourneyViewChanged() end
+     end)
+     areaBack:ClearAllPoints();areaBack:SetPoint("TOPRIGHT",areaPicker,"TOPRIGHT",-14,-12)
++    if dynamic then
++        areaPicker.frontierToggle=theme.button(areaPicker,"Locked follow-ups",125,21,0,0,function(button)
++            if not (w:IsShown() and frame:IsShown() and areaPicker:IsShown() and frame.areaMode=="topZones"
++                and button:IsShown() and focusedArea and areaChoice and focusedArea.id==areaChoice.id
++                and AT.GetLevelingTop10FrontierSide(focusedArea,w.result)) then return end
++            areaPicker.frontierCache=nil -- refresh only this already selected zone, not the census
++            areaPicker.frontierMode=not areaPicker.frontierMode and characterKey() or nil
++            areaPage,areaNotice=1,nil
++            frame:Update()
++        end)
++        areaPicker.frontierToggle:ClearAllPoints()
++        areaPicker.frontierToggle:SetPoint("RIGHT",areaBack,"LEFT",-8,0)
++        areaPicker.frontierToggle:Hide()
++    end
+     if dynamic then
+         frame.areaScope=theme.button(areaPicker,"Zones only",92,21,0,0,function()
+             if not dungeon then return end
+@@ -10916,6 +11012,21 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
+         row.detail=theme.label(row,"GameFontHighlightSmall","")
+         row.detail:SetPoint("TOPLEFT",3,-21)
+         row.detail:SetWordWrap(false)
++        row:SetScript("OnEnter",function(self)
++            local item=self.item
++            if not (GameTooltip and item and item.action=="locked_followup" and self:IsVisible()
++                and AT.GetLevelingTop10FrontierSide(self.area,w.result)) then return end
++            GameTooltip:SetOwner(self,"ANCHOR_CURSOR")
++            GameTooltip:AddLine(item.name,.98,.82,.57,true)
++            GameTooltip:AddLine(item.any and "Turn in any one of these quests:" or "Still needs these hand-ins:",.90,.84,.73,true)
++            for _,name in ipairs(item.remaining) do GameTooltip:AddLine(name,1,.95,.86,true) end
++            GameTooltip:AddLine("Offer not confirmed. Not included in leveling totals.",.75,.74,.69,true)
++            GameTooltip:Show()
++        end)
++        row:SetScript("OnLeave",function(self)
++            if GameTooltip and read(GameTooltip.IsOwned,GameTooltip,self)==true then GameTooltip:Hide() end
++        end)
++        row:EnableMouse(false)
+         row.comparison={}
+         row.compareRule=theme.fill(row,"BORDER",{.30,.24,.17,1})
+         row.compareRule:Hide()
+@@ -10927,7 +11038,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
+         row.catalogUnknown=comparisonInk(row,"",headings[7][2])
+         row.catalogFollowups:Hide();row.catalogUnknown:Hide()
+         row.preview=theme.button(row,"Preview",76,20,0,0,function()
+-            if row.area then areaChoice,areaPage,areaNotice=row.area,1,nil;frame:Update() end
++            if row.area then
++                areaPicker.frontierMode,areaPicker.frontierCache=nil,nil
++                areaChoice,areaPage,areaNotice=row.area,1,nil;frame:Update()
++            end
+         end)
+         row.preview:ClearAllPoints();row.preview:SetPoint("RIGHT",row,"RIGHT",-88,0)
+         row.map=theme.button(row,"Map",76,20,0,0,function() openRankedMap(row) end)
+@@ -13244,8 +13358,24 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
+             leadButton:SetShown(not not canBrowseLeads)
+             leadButton.caption:SetText(showLeads and "Quest steps" or "Recorded starts")
+         end
++        if areaPicker.frontierToggle then
++            if top and selected and areaChoice and not recordedOnly and AT.GetLevelingTop10FrontierSide(selected,w.result) then
++                if not areaPicker.frontierCache or areaPicker.frontierCache.snapshot~=w.result then
++                    areaPicker.frontierCache={snapshot=w.result,rows=AT.ReadLevelingTop10LockedFrontier(selected,w.result)}
++                end
++                if areaPicker.frontierMode~=characterKey() then areaPicker.frontierMode=nil end
++            else areaPicker.frontierCache,areaPicker.frontierMode=nil,nil end
++            areaPicker.frontierRows=areaPicker.frontierCache and areaPicker.frontierCache.rows
++            local locked=areaPicker.frontierRows and #areaPicker.frontierRows or 0
++            if locked==0 then areaPicker.frontierMode=nil end
++            areaPicker.frontierToggle:SetShown(locked>0)
++            if locked>0 then
++                areaPicker.frontierToggle.caption:SetText(areaPicker.frontierMode and "Back to offers" or ("Locked (%d)"):format(locked))
++            end
++        end
+         if selected then
+-            if not showLeads then
++            if areaPicker.frontierMode then output=areaPicker.frontierRows
++            elseif not showLeads then
+                 for _,q in ipairs(selected.rows) do
+                     if not top or q.action~="investigate" or AT.GetLevelingTop10CatalogQuest(selected,q) then output[#output+1]=q end
+                 end
+@@ -13317,6 +13447,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
+         areaTitle:SetText(planner and (selected and ("Level next: "..selected.name)
+                 or "Level Guide  /  "..(safeTitle(w.result and w.result.currentPlaceName) or "Locating player..."))
+             or showLeads and ("Recorded starts: "..selected.name)
++            or areaPicker.frontierMode and "Locked follow-ups"
+             or selected and ("Preview: "..selected.name) or recordedOnly and "Recorded starts to check"
+             or (comparisonRanks and not next(comparisonRanks) and not next(catalogRanks) and #output>0 and "Zone previews / No ranked leveling plans"
+                 or top and "Top 10 leveling zones" or "Best areas to level"))
+@@ -13338,7 +13469,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
+             or not selected and #output==0 and (not w.result.historyLoaded
+                 and "No eligible quest starts verified. Full quest history is unavailable."
+                 or "No eligible quest starts are confirmed for this character right now."))
+-        areaHint:SetText(contextHint or areaNotice or firstStep and (capacity==0 and "Free a quest slot first.  |  " or "")..firstStep
++        areaHint:SetText(areaPicker.frontierMode and "Finish the listed hand-ins first. Not included in the totals below."
++            or contextHint or areaNotice or firstStep and (capacity==0 and "Free a quest slot first.  |  " or "")..firstStep
+             or comparisonRanks and #output>0 and (questlogSlots(C_QuestLog,w.result)==0
+                     and "Quest log full. Plan ahead; catalog starts and XP are not confirmed."
+                 or next(catalogRanks) and "# = live plans  /  ~ = catalog checks. Paid chapter contacts first, then level fit."
+@@ -13508,6 +13640,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
+             row.chart,row.mapOwner,row.mapCharacter=nil,nil,nil
+             row.browseOwner,row.browseCharacter=nil,nil
+             row.map:Hide()
++            row:EnableMouse(item~=nil and item.action=="locked_followup")
+             row:SetShown(item~=nil)
+             if item then
+                 local ordinal=comparing and (comparisonRanks and comparisonRanks[item.id]
+@@ -13568,6 +13701,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
+                     local last=#headings
+                     column(row.compareRule,row,0,AREA_ROW_HEIGHT-1,xx[last]+ww[last]-3,1)
+                     row.compareRule:Show();row.preview:Show();row.browse:Hide()
++                elseif areaPicker.frontierMode then
++                    row.name:SetText("|cffe6ba70Locked:|r "..item.name)
++                    row.name:SetWidth(math.max(200,canvas:GetWidth()-56))
++                    row.detail:SetWidth(math.max(200,canvas:GetWidth()-56))
++                    row.detail:SetText(item.recordedDetail)
++                    row.preview:Hide();row.browse:Hide()
+                 elseif selected then
+                     local summaries={turn_in="Turn in",objective="Do objectives",pick_up="Pick up"}
+                     local stage=item.action=="investigate" and item.giver and ("Check with "..item.giver) or summaries[item.action] or "Review"
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index 1f2cf4b..18a6782 100644
+index 18a6782..c258396 100644
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1919
-+## Version: 1.5.1920
+-## Version: 1.5.1920
++## Version: 1.5.1921
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Walking.lua b/NQT/Walking.lua
-index 0491391..b95d052 100644
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -4199,6 +4199,26 @@ local function queueManualFirstPaint(job,path,latest)
-     local function readXY(v)
-         if clean(v) and v then return safe(function()return v:GetXY() end) end
+diff --git a/NQT/Route.lua b/NQT/Route.lua
+index 4ca9f60..0958b61 100644
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -2155,7 +2155,7 @@ end
+ -- the same signed ordinary edge or its contiguous next edge. The stock
+ -- route trim/high-water stays exactly what the walking renderer found.
+ local function paintMinimapFromBody(d,scale,xLimit,yLimit,segment,fraction,mask)
+-    d.bodyPainted=nil
++    d.bodyPainted,d.cornerPainted=nil,nil
+     local bodyCurrent=d.bodyCurrent
+     d.bodyCurrent=nil
+     if not (scopeWaypoint and finite(d.bodyX) and finite(d.bodyY) and not d.recoveredOrigin
+@@ -2190,34 +2190,89 @@ local function paintMinimapFromBody(d,scale,xLimit,yLimit,segment,fraction,mask)
+         return paintMinimap(d,scale,xLimit,yLimit,segment,fraction,mask)
      end
-+    -- A moving first paint may only refer to the existing first two
-+    -- samples of the same local ordinary cell-terminal walk.
-+    local motion,motionProviderCurrent
-+    if not crossing and not literal and job.from.map==job.best.map
-+        and clean(r.step) and type(r.step)=="function" then
-+        local points,costs=path.waypoints,path.cumulativeYards
-+        local a,b=points[1],points[2]
-+        local c,d=clean(costs) and type(costs)=="table" and costs[1],clean(costs) and type(costs)=="table" and costs[2]
-+        if goodPlace(a) and goodPlace(b) and a.map==job.from.map and b.map==a.map
-+            and finite(c) and finite(d) and d>c and d<=path.yards then
-+            local ax,ay,bx,by=a.x,a.y,b.x,b.y
-+            motion=function()
-+                return rawequal(path.waypoints,points) and rawequal(path.cumulativeYards,costs)
-+                    and rawequal(points[1],a) and rawequal(points[2],b)
-+                    and a.map==job.from.map and b.map==job.from.map
-+                    and a.x==ax and a.y==ay and b.x==bx and b.y==by and costs[1]==c and costs[2]==d
-+                    and rawequal(r.step,AT.IsReciprocalWaypointSeamStep)
-+            end
-+        end
-+    end
-     local function pose()
-         local nav,source=safe(AT.GetWalkingNavigationID)
-         local _,build=safe(GetBuildInfo)
-@@ -4213,8 +4233,11 @@ local function queueManualFirstPaint(job,path,latest)
-         local z,w,x,y=currentFloorSample()
-         if not (finite(z) and finite(x) and finite(y) and w==job.originWorld
-             and finite(job.originZ) and finite(job.originWorldX) and finite(job.originWorldY)
--            and math.abs(z-job.originZ)<=.20 and (x-job.originWorldX)^2+(y-job.originWorldY)^2<=.10^2) then return end
--        return x,y,z,w
-+            and math.abs(z-job.originZ)<=.20) then return end
-+        local delta=(x-job.originWorldX)^2+(y-job.originWorldY)^2
-+        local advancing=delta>.10^2
-+        if advancing and not (motion and delta>=.50^2 and delta<=1.5^2) then return end
-+        return x,y,z,w,advancing
-     end
-     local terminalCurrent,contourCurrent,crossTraceCurrent
-     if crossing or not literal then
-@@ -4257,6 +4280,7 @@ local function queueManualFirstPaint(job,path,latest)
-             if job.nativeOwner then return safe(noncompeting,ok,id,x,y,owns,goal)==true end
-             return ok and finite(id) and id==gm and finite(x) and x==gx and finite(y) and y==gy and clean(owns) and owns==true
-         end
-+        if motion then motionProviderCurrent=authority end
-         contourCurrent=function()
-             return rawequal(path.waypoints,points) and rawequal(path.cumulativeYards,costs)
-                 and #points==n and #costs==n and costs[n]==yards and path.yards==yards and path.navVersion==nav
-@@ -4319,7 +4343,7 @@ local function queueManualFirstPaint(job,path,latest)
-     AT.QueueCurrentAutoQuestPaint(path,function()
-         local at=time()
-         if not (finite(at) and at>=ended and at-ended<=.25 and owner()) then return false end
--        local x,y,z,w=pose()
-+        local x,y,z,w,advancing=pose()
-         if not x or (w~=0 and w~=1) then return false end
-         local chart=safe(r.info,job.from.map)
-         local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
-@@ -4328,7 +4352,7 @@ local function queueManualFirstPaint(job,path,latest)
-         if not (finite(id) and id==job.from.map and finite(kind) and kind==zone
-             and finite(parent) and parent==(w==0 and 1415 or 1414)) then return false end
-         local u,v=readXY(safe(r.position,job.from.map,"player"))
--        if not (finite(u) and finite(v) and u==job.from.x and v==job.from.y) then return false end
-+        if not (finite(u) and finite(v) and (advancing or u==job.from.x and v==job.from.y)) then return false end
-         local function exact(p)
-             local W,pos=safe(r.forward,p.map,safe(r.vector,p.x,p.y))
-             local X,Y=readXY(pos)
-@@ -4340,8 +4364,28 @@ local function queueManualFirstPaint(job,path,latest)
-         end
-         local a,b=exact(job.from)
-         local g,h=exact(job.best)
--        if not (a and g and (x-a)^2+(y-b)^2<=.10^2 and (x-g)^2+(y-h)^2>12^2
--            and safe(r.ground,job.from,w,x,y,z)==true and safe(r.endpoint,job.best,w)==true) then return false end
-+        if not (a and g and (x-g)^2+(y-h)^2>12^2) then return false end
-+        if advancing then
-+            -- Reconcile only measured forward movement on the returned
-+            -- prefix. This grants no origin snap, arrival or new search.
-+            if not (terminalCurrent and motion() and (a-job.originWorldX)^2+(b-job.originWorldY)^2<=.03^2) then return false end
-+            local current={map=job.from.map,x=u,y=v}
-+            if not goodPlace(current) or u==0 and v==0 then return false end
-+            local px,py=exact(current)
-+            if not px or (px-x)^2+(py-y)^2>.03^2 then return false end
-+            local first,next=path.waypoints[1],path.waypoints[2]
-+            if math.abs(first.x-job.from.x)>1e-8 or math.abs(first.y-job.from.y)>1e-8 then return false end
-+            local C,D=exact(next)
-+            if not C then return false end
-+            local dx,dy=C-a,D-b
-+            local ss=dx*dx+dy*dy
-+            if ss<=.50^2 or ss>18^2 then return false end
-+            local ratio=((x-a)*dx+(y-b)*dy)/ss
-+            if ratio<=0 or ratio>=1 or (x-a-ratio*dx)^2+(y-b-ratio*dy)^2>.03^2
-+                or not motion()
-+                or safe(r.step,job.from,w,job.originWorldX,job.originWorldY,job.originZ,x,y,z,"direct-stock-cell")~=true then return false end
-+        elseif (x-a)^2+(y-b)^2>.10^2 or safe(r.ground,job.from,w,x,y,z)~=true then return false end
-+        if safe(r.endpoint,job.best,w)~=true then return false end
-         if terminalCurrent then
-             -- Require the live native point-in-zone read too. An affine
-             -- transform through two overlapping boxes cannot establish
-@@ -4374,9 +4418,15 @@ local function queueManualFirstPaint(job,path,latest)
-                     and typed(safe(r.hit,parent,X,Y),gm,zone,parent)) then return false end
+     local cursor=a+(b-a)*fraction
+-    local best,progress,trailing
+-    -- Query only the prior, active and contiguous following edge. If a
+-    -- second physical interpretation fits, leave the normal paint alone.
++    local best,progress,trailing,junction
++    -- Two different positions are still ambiguous. The active edge's
++    -- end and next edge's start can name the very same signed corner.
+     for i=math.max(1,segment-1),math.min(#points-1,segment+1) do
+         local t,fit=edge(i,x,y)
+         if fit and fit<=.10^2 then
+-            if best or i<segment or not finite(cost[i]) or not finite(cost[i+1]) or cost[i+1]<=cost[i] then
++            if i<segment or not finite(cost[i]) or not finite(cost[i+1]) or cost[i+1]<=cost[i] then
+                 return paintMinimap(d,scale,xLimit,yLimit,segment,fraction,mask)
              end
+-            local walked=cost[i]+(cost[i+1]-cost[i])*t-cursor
+-            if walked<.15 or walked>2.5 then
+-                -- A readable stock XY can also lead the verified body.
+-                -- Restore only the missing head of the very same edge.
+-                -- Do not unwind a true trim, a corner, a floor or an owner.
+-                if walked>-.15 or walked < -1.75 or i~=segment
+-                    or math.abs(oldT-fraction)*(b-a)>.10
+-                    or type(bodyCurrent)~="function" or path.surveyedNarrowOrigin
+-                    or path.questSurveyPhase or path.durotarFloorArc or path.teldrassilFloorArc
+-                    or path.observedApproach or path.verifiedTurnInApproach or path.verifiedDryFeeder then
++            if best then
++                local corner=points[i]
++                local delta=b-cursor
++                if not (best==segment and i==segment+1 and progress>=1-1e-8 and t<=1e-8
++                    and ((corner.x-x)*w)^2+((corner.y-y)*h)^2<=1e-10
++                    and delta>=.15 and delta<=2.5 and math.abs(oldT-fraction)*(b-a)<=.10
++                    and finite(d.minimapEpoch) and type(bodyCurrent)=="function"
++                    and not (path.surveyedNarrowOrigin or path.questSurveyPhase or path.durotarFloorArc
++                        or path.teldrassilFloorArc or path.observedApproach or path.verifiedTurnInApproach
++                        or path.verifiedDryFeeder or path.coldForwardWaypoint or path.continentProjectionCarrier
++                        or path.openMapCrossZoneProjection)) then
+                     return paintMinimap(d,scale,xLimit,yLimit,segment,fraction,mask)
+                 end
+-                trailing=true
++                local _,nextFit=edge(i+1,x,y)
++                local _,oldFit=edge(segment-2,x,y)
++                local first,last=points[segment],points[i+1]
++                local vx,vy=(corner.x-first.x)*w,(corner.y-first.y)*h
++                local wx,wy=(last.x-corner.x)*w,(last.y-corner.y)*h
++                local dot=(vx*wx+vy*wy)/math.sqrt((vx*vx+vy*vy)*(wx*wx+wy*wy))
++                if (nextFit and nextFit<=.10^2) or (oldFit and oldFit<=.10^2) or dot>=.88 or dot<=-.65 then
++                    return paintMinimap(d,scale,xLimit,yLimit,segment,fraction,mask)
++                end
++                local ax,ay,bx,by,cx,cy=first.x,first.y,corner.x,corner.y,last.x,last.y
++                local tail,yards,version=cost[i+1],path.yards,path.navVersion
++                junction=function()
++                    return rawequal(points,path.waypoints) and rawequal(cost,path.cumulativeYards)
++                        and rawequal(points[segment],first) and rawequal(points[i],corner) and rawequal(points[i+1],last)
++                        and first.map==origin.map and corner.map==origin.map and last.map==origin.map
++                        and first.x==ax and first.y==ay and corner.x==bx and corner.y==by and last.x==cx and last.y==cy
++                        and cost[segment]==a and cost[i]==b and cost[i+1]==tail and path.yards==yards and path.navVersion==version
++                end
++                best,progress=i,0
++            else
++                local walked=cost[i]+(cost[i+1]-cost[i])*t-cursor
++                if walked<.15 or walked>2.5 then
++                    -- A readable stock XY can also lead the verified body.
++                    -- Restore only the missing head of the very same edge.
++                    -- Do not unwind a true trim, a corner, a floor or an owner.
++                    if walked>-.15 or walked < -1.75 or i~=segment
++                        or math.abs(oldT-fraction)*(b-a)>.10
++                        or type(bodyCurrent)~="function" or path.surveyedNarrowOrigin
++                        or path.questSurveyPhase or path.durotarFloorArc or path.teldrassilFloorArc
++                        or path.observedApproach or path.verifiedTurnInApproach or path.verifiedDryFeeder then
++                        return paintMinimap(d,scale,xLimit,yLimit,segment,fraction,mask)
++                    end
++                    trailing=true
++                end
++                best,progress=i,t
+             end
+-            best,progress=i,t
          end
-+        if advancing then
-+            local U,V=readXY(safe(r.position,job.from.map,"player"))
-+            if not (finite(U) and finite(V) and U==u and V==v) then return false end
+     end
+     if not best then return paintMinimap(d,scale,xLimit,yLimit,segment,fraction,mask) end
+-    if trailing then
++    if junction then
++        -- The normal fast paint already read both positions. Reuse the
++        -- bounded fresh-body check before confirming the original pin.
++        local epochRead=AT.GetSignedOverviewPinEpoch
++        local native,epoch=call(epochRead)
++        if epoch~=d.minimapEpoch or call(bodyCurrent)~=true then
++            return paintMinimap(d,scale,xLimit,yLimit,segment,fraction,mask)
 +        end
-         local p,actualOwner,epoch=safe(AT.GetManualTaxiWalkingPin,job.from.map)
--        local X,Y,Z=pose()
-+        local X,Y,Z,_,stillAdvancing=pose()
-         at=time()
-+        if advancing and not (stillAdvancing and (X-x)^2+(Y-y)^2<=.03^2
-+            and math.abs(Z-z)<=.03 and motionProviderCurrent() and motion()) then return false end
-         return X~=nil and (X-x)^2+(Y-y)^2<=.10^2 and math.abs(Z-z)<=.20
-             and finite(at) and at>=ended and at-ended<=.25 and owner() and epoch==r.epoch
-             and rawequal(actualOwner,job.nativeOwner or job.openOwner) and exactDryRetryGoal(p,job.best)
-@@ -6157,6 +6207,7 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
-                     info=maps.GetMapInfo,forward=maps.GetWorldPosFromMapPos,inverse=maps.GetMapPosFromWorldPos,
-                     city=maps.IsCityMap,pinRead=maps.GetUserWaypoint,pinHas=maps.HasUserWaypoint,vector=CreateVector2D,
-                     ground=AT.IsRecoveredWaypointOriginGround,endpoint=AT.IsBundledColdOutdoorPin,
-+                    step=not crossFirst and AT.IsReciprocalWaypointSeamStep or nil,
-                     cell=AT.IsBundledRawStockWaypointCell,atlas=AT.NQTDB,hit=maps.GetMapInfoAtPosition}
-                 if crossFirst then
-                     local r=state.manualFirstPaint
++        local target,owner,raw=call(AT.GetSelectedUserWaypoint)
++        local exact=d.selected
++        local live,revision=call(epochRead)
++        if not (ordinary(target) and type(target)=="table" and exact and target.map==exact.map
++            and target.x==exact.x and target.y==exact.y
++            and (raw==origin.map and owner==nil and native or raw==nil and ordinary(owner) and type(owner)=="table" and native==nil)
++            and exact.map==origin.map and rawequal(native,live) and revision==epoch
++            and rawequal(epochRead,AT.GetSignedOverviewPinEpoch) and currentPath==path
++            and call(AT.IsActiveTownServiceWaypoint,target)==false
++            and (not AT.IsLevelGuideNativeWaypoint or call(AT.IsLevelGuideNativeWaypoint,target)==false)
++            and call(AT.DoesPublishedWaypointMatch,path,owner,raw)==true and junction()) then
++            return paintMinimap(d,scale,xLimit,yLimit,segment,fraction,mask)
++        end
++    elseif trailing then
+         local nav,source=call(AT.GetWalkingNavigationID)
+         local target,owner,raw=call(AT.GetSelectedUserWaypoint)
+         local exact=d.selected
+@@ -2232,7 +2287,9 @@ local function paintMinimapFromBody(d,scale,xLimit,yLimit,segment,fraction,mask)
+     d.origin={map=origin.map,x=x,y=y}
+     local shown=paintMinimap(d,scale,xLimit,yLimit,best,progress,mask)
+     d.origin=origin
+-    if shown then d.bodyPainted=true end
++    if shown then
++        if junction then d.cornerPainted=true else d.bodyPainted=true end
++    end
+     return shown
+ end
+ 
+@@ -3030,7 +3087,7 @@ local function holdPainted(quest,from)
+     mapRoute,travelDetail,routeStatus=painted.snapshot,painted.detail,painted.status
+     -- The world route may outlive one position sample, but old minimap
+     -- pixels no longer describe it after a zoom or mask/size change.
+-    if painted.bodyX or not painted.minimapAt or now-painted.minimapAt>(extended and 3 or 1.25)
++    if painted.bodyX or painted.cornerX or not painted.minimapAt or now-painted.minimapAt>(extended and 3 or 1.25)
+         or not heldMinimapProjectionMatches(painted,extended) then
+         painted.minimapAt=nil
+         frame:Hide()
+@@ -3543,7 +3600,7 @@ local function draw()
+     local minimapAt=count and now
+     local pixelRotation,pixelCosine,pixelSine
+     if count then pixelRotation,pixelCosine,pixelSine=d.rotating,d.cosine,d.sine end
+-    if not count and not d.minimapProjection and painted and not painted.bodyX and painted.snapshot.path==d.path
++    if not count and not d.minimapProjection and painted and not (painted.bodyX or painted.cornerX) and painted.snapshot.path==d.path
+         and painted.map==d.origin.map and painted.minimapAt and now-painted.minimapAt<=1.25
+         and heldMinimapProjectionMatches(painted) then
+         pixelRotation,pixelCosine,pixelSine=painted.minimapRotating,painted.minimapCosine,painted.minimapSine
+@@ -3556,6 +3613,10 @@ local function draw()
+         bodyX=d.bodyPainted and d.bodyX or nil,bodyY=d.bodyPainted and d.bodyY or nil,
+         minimapSegment=d.minimapSegment,minimapFraction=d.minimapFraction,minimapRecovering=d.minimapRecovering}
+     if count then
++        if waypoint then
++            local _,epoch=call(AT.GetSignedOverviewPinEpoch)
++            painted.minimapEpoch=epoch
++        end
+         painted.turn,painted.turnBasis=localPinTurn(d,oldPaint,painted.faction)
+         if painted.turn then painted.turnSeenAt=lastRefreshAt end
+     end
+@@ -3733,6 +3794,7 @@ local function fastMinimap()
+     if not (p and p.minimapAt and p.minimapData and trimSegment and finite(now) and finite(lastRefreshAt)
+         and now>=lastRefreshAt and now-lastRefreshAt<refreshPeriod-.001 and call(frame.IsShown,frame)~=false) then return false end
+     local cached=p.minimapData
++    local paintedX,paintedY=p.bodyX or p.cornerX,p.bodyY or p.cornerY
+     if p.turn and call(InCombatLockdown)~=false then clearTurnCue();p.turn=nil end
+     if cached.path~=currentPath or cached.origin.map~=currentProjectionMap or not projected
+         or p.faction~=routeFaction() or cached.metricWitness and not cached.metricWitness() then return false end
+@@ -3774,16 +3836,16 @@ local function fastMinimap()
+     end
+     if not frac(x,y) or (x==0 and y==0) then
+         clearTurnCue();p.turn,p.turnBasis=nil,nil
+-        if p.coldGround or p.bodyX then return false end
++        if p.coldGround or paintedX then return false end
+         return holdFastMinimapWithoutPosition(p,cached,nav,now)
+     end
+     p.coldGround=coldGround==true
+     if (cached.path.signedAlternative or cached.path.measuredFloorOrigin or cached.path.freewindApproach or cached.path.gromgolApproach)
+         and not routeFloorCurrent(cached.path,{map=map,x=x,y=y}) then return false end
+     local rotating=rotateEnabled()
+-    if not ordinary(rotating) or type(rotating)~="boolean" then clearTurnCue();p.turn,p.turnBasis=nil,nil;return not p.bodyX and heldMinimapProjectionMatches(p) end
++    if not ordinary(rotating) or type(rotating)~="boolean" then clearTurnCue();p.turn,p.turnBasis=nil,nil;return not paintedX and heldMinimapProjectionMatches(p) end
+     local heading=rotating and call(GetPlayerFacing) or (not rotating and 0)
+-    if not finite(heading) then clearTurnCue();p.turn,p.turnBasis=nil,nil;return not p.bodyX and heldMinimapProjectionMatches(p) end
++    if not finite(heading) then clearTurnCue();p.turn,p.turnBasis=nil,nil;return not paintedX and heldMinimapProjectionMatches(p) end
+     local cosine,sine=math.cos(heading),math.sin(heading)
+     local prev=p.minimapOrigin or cached.origin
+     local px,py=(x-prev.x)*cached.w,(y-prev.y)*cached.h
+@@ -3795,8 +3857,8 @@ local function fastMinimap()
+         if not goal or not old or goal.map~=old.map or goal.x~=old.x or goal.y~=old.y
+             or call(AT.DoesPublishedWaypointMatch,cached.path,owner,rawChart)==false then return false end
+     else bodyX,bodyY=nil,nil end
+-    local bodyChanged=bodyX and (not p.bodyX or ((bodyX-p.bodyX)*cached.w)^2+((bodyY-p.bodyY)*cached.h)^2>.035^2)
+-        or not bodyX and p.bodyX
++    local bodyChanged=bodyX and (not paintedX or ((bodyX-paintedX)*cached.w)^2+((bodyY-paintedY)*cached.h)^2>.035^2)
++        or not bodyX and paintedX
+     if not bodyChanged and px*px+py*py<.04 and math.abs(cosine-(p.minimapCosine or cached.cosine))<.008
+         and math.abs(sine-(p.minimapSine or cached.sine))<.008 and rotating==p.minimapRotating and minimapProjectionMatches(p) then return true end
+     local scale,xLimit,yLimit,mask=minimapBounds(call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap),viewYards())
+@@ -3804,6 +3866,7 @@ local function fastMinimap()
+     local d={origin={map=map,x=x,y=y},path=cached.path,w=cached.w,h=cached.h,cosine=cosine,sine=sine,
+         recoveredOrigin=recovered==true or coldGround==true,caveStaging=cached.caveStaging}
+     d.bodyX,d.bodyY,d.bodyCurrent,d.selected=bodyX,bodyY,bodyCurrent,p.snapshot.selected
++    d.minimapEpoch=p.minimapEpoch
+     local visualSegment,visualFraction=p.minimapSegment or trimSegment,p.minimapFraction or trimFraction
+     local segment,pct,best=visualSegment,visualFraction
+     local initialFraction,initialDistance
+@@ -3864,6 +3927,7 @@ local function fastMinimap()
+     local count=paintMinimapFromBody(d,scale,xLimit,yLimit,segment,pct,mask)
+     if not count then return false end
+     p.bodyX,p.bodyY=d.bodyPainted and bodyX or nil,d.bodyPainted and bodyY or nil
++    p.cornerX,p.cornerY=d.cornerPainted and bodyX or nil,d.cornerPainted and bodyY or nil
+     if earlier then p.minimapRecovering=true end
+     if not p.minimapRecovering then trimSegment,trimFraction=segment,pct end
+     p.minimapSegment,p.minimapFraction=segment,pct
