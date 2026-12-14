@@ -8247,6 +8247,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         place(self.summary,self,15,69,width-31,46);self.summary:SetText(summary)
         place(self.next,self,15,118,width-31,34);self.next:SetText(nextText)
         place(self.action,self,15,154,155,28)
+        if self.compare then place(self.compare,self,15,154,128,28) end
         self.destination=destination
         self.action:SetShown(destination~=nil)
         self.action.caption:SetText(destination=="rank" and "Preview Top 10 Zones" or "Open Dungeons")
@@ -8293,6 +8294,35 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self.action:Hide()
         place(self.dungeonWork,self,15,(exit or preparation or openHandIn) and 184 or 154,exit and 200 or 160,28)
         self.dungeonWork:Show()
+    end
+    function pane:PaintDungeonPickupPoint(plan,step)
+        local t=plan.token
+        local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[t.questID]
+        local name=def and safeTitle(def[9])
+        local chart=safeTitle(w.result and w.result.currentPlaceName)
+        if not (name and chart and t.method=="map_offer" and step.routeEvidence=="scene"
+            and safeTitle(step.actor) and type(step.x)=="number" and step.x>0 and step.x<1
+            and type(step.y)=="number" and step.y>0 and step.y<1) then return end
+        local width=self:GetWidth()
+        local compact=width<480
+        local height=compact and 235 or 220
+        place(self,parent,14,14,width,height);place(stripe,self,0,0,3,height)
+        place(self.title,self,15,30,width-31,42)
+        place(self.summary,self,15,75,width-31,compact and 58 or 48)
+        place(self.next,self,15,compact and 137 or 128,width-31,45)
+        self.title:SetText(name)
+        self.summary:SetText(("Pick up from %s\n%s (%.1f, %.1f)"):format(step.actor,chart,step.x*100,step.y*100))
+        local e=plan.evidence
+        local payout=id(e.reportedXP) and ("%s reported XP after hand-in."):format(rewardNumber(e.reportedXP))
+            or id(e.estimatedXP) and ("About %s XP after hand-in (estimate)."):format(rewardNumber(e.estimatedXP))
+            or "Quest XP not confirmed."
+        local band=plan.readiness.prepAboveBand and "Above the normal run range. "
+            or plan.readiness.prepBelowBand and "Below the normal run range. " or ""
+        self.next:SetText(payout.."\n"..band.."Check party and entry before travel. No route verified.")
+        place(self.compare,self,15,height-39,128,28)
+        self.compare.caption:SetText("Review pickup")
+        self.compare:Show()
+        return true
     end
     function pane:PaintStalledWork(work)
         self.tag:SetText("ALREADY IN YOUR LOG / ON HOLD")
@@ -11709,9 +11739,30 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         for _,a in ipairs(areas) do
             if a.preferredCount>(a.preferredZero or 0) then return end
         end
-        if p.kind=="dungeon" and p.stage=="prep" and id(t.entity)
+        if p.kind=="dungeon" and p.stage=="prep"
             and step.kind=="pickup" and step.mapID==t.mapID and safeTitle(step.actor)
-            and read(IsInRaid)==false and dungeonPreference(t.guid)~=false then return p end
+            and read(IsInRaid)==false and dungeonPreference(t.guid)~=false then
+            if id(t.entity) then return p end
+            -- Some stock offers have a verified chart contact, but their
+            -- Compare token does not carry the numeric NPC ID. Match the
+            -- exact same signed contact afresh for a read-only next step.
+            -- Do not attach an NPC ID, route, or advance an owned plan.
+            local s=w.result
+            if t.entity==nil and t.method=="map_offer" and not (self.dungeonManualOwner
+                or t.inPerson or t.earlyMenu or t.prepAboveBand or t.prepBelowBand)
+                and s.rawPlayerMap==t.mapID and s.currentPlaceID=="zone:"..t.mapID
+                and s.completed and s.completed[t.questID]==false
+                and not (s.listedQuestIDs and s.listedQuestIDs[t.questID])
+                and step.routeEvidence=="scene" and step.actor==t.actor
+                and type(t.x)=="number" and t.x>0 and t.x<1
+                and type(t.y)=="number" and t.y>0 and t.y<1
+                and step.x==t.x and step.y==t.y and id(questlogSlots(C_QuestLog,s))
+                and (t.faction=="Alliance" or t.faction=="Horde") then
+                local actor,entity=read(AT.MatchLevelGuideMapOfferContact,t.questID,t.mapID,t.x,t.y,
+                    t.faction=="Alliance" and 1 or 2)
+                if actor==t.actor and id(entity) then return p end
+            end
+        end
         if p.kind=="bag" and p.stage=="bag_start" and t.method=="native_bag_item"
             and step.kind=="open_item" and id(step.itemID) and t.itemID==step.itemID
             and not step.mapID and step.routeEvidence=="none" then return p end
@@ -12807,7 +12858,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     emptyPane.next:SetText(("%s reported XP after completion. Party, entry and travel are not verified.")
                         :format(rewardNumber(xp)))
                     emptyPane.compare.caption:SetText("Compare plans")
-                else emptyPane.compare.caption:SetText("Review pickup") end
+                elseif not emptyPane:PaintDungeonPickupPoint(p,step) then
+                    emptyPane.compare.caption:SetText("Review pickup")
+                end
                 emptyPane.compare:Show()
             elseif payout and emptyPane.compare then
                 emptyPane:PaintLevelingPayout(payout,automaticPayout and #topZones>0)
