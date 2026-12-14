@@ -1082,6 +1082,57 @@ function AT.GetLevelGuideExteriorPrepCandidates(result)
     if #resultSet>0 then return resultSet end
 end
 
+-- Only the focused, independently signed pairs with a verified outdoor
+-- predecessor contact. A native open detail is not a map point or a route.
+local openDetailPriors={[166]=155,[914]=1490,[1445]=1444,[2936]=2935,
+    [3527]=3520,[3528]=4787,[4024]=4023,[4063]=4062}
+local function signedOpenPrerequisite(q,out,result,scope)
+    local id,map,name=field(q,"id"),field(out,"map"),field(q,"name")
+    local definition=field(AT.ForeverLevelGuideQuests,id)
+    local actor,entity=field(q,"journeyLiveOfferActor"),field(q,"journeyLiveOfferEntity")
+    local Q=C_QuestLog
+    if not (map==scope.rawMapID and map==result.currentMap and out.id==result.currentPlaceID
+        and out.id=="zone:"..map and title(name) and name==field(definition,9)
+        and positive(field(definition,1)) and scope.level>=definition[1]
+        and title(actor) and positive(entity) and safe(GetQuestID)==id and safe(GetTitleText)==name
+        and safe(Q and Q.IsOnQuest,id)==false and safe(Q and Q.IsQuestFlaggedCompleted,id)==false
+        and safe(Q and Q.IsFailed,id)==false and safe(UnitExists,"questnpc")==true
+        and safe(UnitIsPlayer,"questnpc")==false and safe(UnitName,"questnpc")==actor) then return end
+    local panel,accept,info=_G.QuestFrameDetailPanel,_G.QuestFrameAcceptButton,_G.QuestInfoFrame
+    local function open()
+        return panel and accept and field(info,"acceptButton")==accept
+            and plain(info.questLog) and info.questLog~=true and plain(info.mapView) and info.mapView~=true
+            and safe(panel.IsVisible,panel)==true and safe(accept.IsVisible,accept)==true
+            and safe(accept.IsEnabled,accept)==true
+    end
+    if not open() or type(Q.GetLogIndexForQuestID)~="function" then return end
+    local ok,index=pcall(Q.GetLogIndexForQuestID,id)
+    if not ok or not plain(index) or (index~=nil and index~=0) then return end
+    local spawn=safe(UnitGUID,"questnpc")
+    if not (title(spawn) and #spawn<=128
+        and tonumber(spawn:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-[%x]+$"))==entity) then return end
+    local side=scope.faction=="Alliance" and 1 or 2
+    local matched
+    for _,g in ipairs(field(AT.LevelGuideQuestGivers,id) or {}) do
+        if field(g,1)==map and (field(g,4)==0 or field(g,4)==side) and field(g,5)==entity
+            and field(g,6)==actor and field(g,7)~=1 and xy(field(g,2),field(g,3)) then
+            local signed,npc=safe(AT.MatchLevelGuideMapOfferContact,id,map,g[2],g[3],side)
+            if signed==actor and npc==entity then
+                if matched then return end
+                matched=true
+            end
+        end
+    end
+    if matched and offerScope(result)==scope and open() and safe(GetQuestID)==id and safe(GetTitleText)==name
+        and safe(UnitName,"questnpc")==actor and safe(UnitGUID,"questnpc")==spawn
+        and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
+        and safe(IsInRaid)==false and safe(UnitIsDeadOrGhost,"player")==false
+        and safe(Q.IsOnQuest,id)==false and safe(Q.IsQuestFlaggedCompleted,id)==false
+        and safe(Q.IsQuestDisabledForSession,id)==false then
+        return {id=id,actor=actor}
+    end
+end
+
 -- A hard-locked quest isn't an available quest row. Keep each eligible
 -- independent blocker in a separate read-only Browse review. Never award
 -- pickup availability, XP, party access or a route from a prerequisite.
@@ -1135,12 +1186,15 @@ local function dungeonPrerequisiteRecoveries(result,place,plan,scope,focusID)
     -- outdoor prerequisite pickup. Reuse the exact current offer census;
     -- recorded names, objectives and saved markers cannot stand in.
     local pickup={}
+    local directID=focused and openDetailPriors[focusID]
+    local direct
     local slots=safe(AT.GetLevelGuideFreeSlots,Q,result)
     if positive(slots) and safe(IsInRaid)==false and safe(UnitIsDeadOrGhost,"player")==false then
         local side=scope.faction=="Alliance" and 1 or 2
         for _,out in ipairs(field(result,"places") or {}) do
             if out.kind=="zone" and positive(out.map) and out.id=="zone:"..out.map then
                 for _,q in ipairs(field(out,"quests") or {}) do
+                    local method=predecessorSet[q.id] and field(q.journeyOffers,out.id)
                     if predecessorSet[q.id] and q.name==field(field(known,q.id),9)
                         and q.confirmed==true and q.eligible==true and q.status=="Pick up"
                         and not (q.held or q.locked or q.journeyUnavailable or q.journeyFailed
@@ -1150,20 +1204,27 @@ local function dungeonPrerequisiteRecoveries(result,place,plan,scope,focusID)
                             or field(owner.levelGuideTurnIns,q.id))
                         and field(result.completed,q.id)==false and safe(Q.IsQuestDisabledForSession,q.id)==false
                         and safe(Q.IsRepeatableQuest,q.id)==false and safe(Q.GetRequiredMoney,q.id)==0
-                        and field(q.journeyOffers,out.id)=="map_offer" then
-                        local point=field(q.levelingOfferPoints,out.id)
-                        if field(point,"map")==out.map and xy(point.x,point.y) then
-                            local actor,entity=safe(AT.MatchLevelGuideMapOfferContact,q.id,out.map,point.x,point.y,side)
-                            local observed,_,nativeEntity=safe(AT.GetLevelGuideOfferActor,q,out.id)
-                            local area=title(actor) and chart(out.map)
-                            if area and positive(entity) and actor==observed
-                                and (nativeEntity==nil or nativeEntity==entity) then
-                                local previous=pickup[q.id]
-                                if previous==nil then
-                                    pickup[q.id]={actor=actor,entity=entity,map=out.map,area=area,x=point.x,y=point.y}
-                                elseif previous and (previous.entity~=entity or previous.map~=out.map
-                                    or previous.x~=point.x or previous.y~=point.y) then
-                                    pickup[q.id]=false -- multiple verified alternatives, no one contact chosen
+                        and (method=="map_offer" or method=="detail" and q.id==directID) then
+                        if method=="detail" then
+                            local verified=signedOpenPrerequisite(q,out,result,scope)
+                            if verified then
+                                if direct~=nil then direct=false else direct=verified end
+                            end
+                        else
+                            local point=field(q.levelingOfferPoints,out.id)
+                            if field(point,"map")==out.map and xy(point.x,point.y) then
+                                local actor,entity=safe(AT.MatchLevelGuideMapOfferContact,q.id,out.map,point.x,point.y,side)
+                                local observed,_,nativeEntity=safe(AT.GetLevelGuideOfferActor,q,out.id)
+                                local area=title(actor) and chart(out.map)
+                                if area and positive(entity) and actor==observed
+                                    and (nativeEntity==nil or nativeEntity==entity) then
+                                    local previous=pickup[q.id]
+                                    if previous==nil then
+                                        pickup[q.id]={actor=actor,entity=entity,map=out.map,area=area,x=point.x,y=point.y}
+                                    elseif previous and (previous.entity~=entity or previous.map~=out.map
+                                        or previous.x~=point.x or previous.y~=point.y) then
+                                        pickup[q.id]=false -- multiple verified alternatives, no one contact chosen
+                                    end
                                 end
                             end
                         end
@@ -1267,7 +1328,11 @@ local function dungeonPrerequisiteRecoveries(result,place,plan,scope,focusID)
         end
         local contact=not (found or multiOffer) and remaining and state=="unpaid_dungeon_prior"
             and offered and pickup[offered]
-        local root=found and found.id or contact and offered or predecessors[1]
+        -- A current exact Accept receipt is only a headline for this
+        -- deliberately selected blocker. Never offer a new map or button.
+        local inPerson=direct and directID and candidate.id==focusID and not (found or offered or multiOffer)
+            and remaining and state=="unpaid_dungeon_prior" and direct
+        local root=found and found.id or contact and offered or inPerson and inPerson.id or predecessors[1]
         local name=suffix[root]
         local orBranches=#predecessors==2
         local qualified=found and remaining and not ambiguous and state=="unpaid_dungeon_prior"
@@ -1278,6 +1343,9 @@ local function dungeonPrerequisiteRecoveries(result,place,plan,scope,focusID)
             label=(found.phase=="ready" and "Ready to hand in: " or "Finish the objectives for ")..phrase..period
         elseif contact then
             label=("Pick up %s from %s in %s%s."):format(phrase,contact.actor,contact.area,
+                orBranches and " (one prerequisite option)" or "")
+        elseif inPerson then
+            label=("Accept %s from %s in the open quest window%s."):format(phrase,inPerson.actor,
                 orBranches and " (one prerequisite option)" or "")
         elseif orBranches then
             label=state=="unpaid_dungeon_prior" and "Complete either earlier A Taste of Flame quest (#4022 or #4023)."
@@ -1295,7 +1363,8 @@ local function dungeonPrerequisiteRecoveries(result,place,plan,scope,focusID)
         local objective=qualified and found.phase=="objectives" and verifiedPrerequisiteObjective(found.id,found.name) or nil
         return {owner=owner,guid=scope.guid,faction=scope.faction,level=scope.level,raw=scope.rawMapID,place=place.id,
             blockedID=candidate.id,blockedName=candidate.name,priorID=qualified and found.id or contact and offered or nil,
-            phase=qualified and found.phase or contact and "pickup" or nil,
+            phase=qualified and found.phase or contact and "pickup" or inPerson and "open_detail" or nil,
+            openPrerequisiteID=inPerson and inPerson.id or nil,
             priorName=(qualified or contact) and name or nil,label=label,actor=actor,area=area,
             entity=contact and contact.entity or nil,contactMap=contact and contact.map or nil,
             x=contact and contact.x or nil,y=contact and contact.y or nil,
@@ -2197,10 +2266,10 @@ end
 -- verified run, a combined XP total, or a new recommendation.
 -- The existing census owns membership/eligibility; refresh the same exact
 -- stock held phase on use, without reading or writing routes.
-local function heldReviewCandidate(plan)
+local function heldReviewCandidate(plan,readyCount)
     local entry,arrival=plan.entry,plan.arrival
     return plan.inLogCount>=1 and plan.inLogCount<=3
-        and plan.readyToTurnIn==0 and not (plan.exteriorPickupCount or plan.openPickup or plan.openMenuPickup
+        and plan.readyToTurnIn==(readyCount or 0) and not (plan.exteriorPickupCount or plan.openPickup or plan.openMenuPickup
             or plan.belowBand or plan.aboveBand or plan.accessStatus~="not_verified"
             or splitOrGatedRuns[arrival.instanceID] or entry.territoryWarning)
         and positive(entry.mapID) and positive(arrival.instanceID)
@@ -2214,10 +2283,26 @@ local function heldReviewScope(snapshot,c,map)
         and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false and safe(IsInRaid)==false
         and safe(UnitIsDeadOrGhost,"player")==false and safe(AT.GetLevelGuidePlayerZoneChart,map)==map
 end
-local function buildHeldDungeonReview(plan,place,snapshot,c,owner,guid,map)
+local function buildHeldDungeonReview(plan,place,snapshot,c,owner,guid,map,ready)
     local Q=C_QuestLog
     local known,db=AT.ForeverLevelGuideQuests,AT.NQTDB or {}
     local members,seen,items,amount={},{},{},0
+    if ready then
+        local q=ready.quest
+        local def=field(known,ready.questID)
+        local recipe=field(def,10)
+        -- The independently displayed payout does not make related work a
+        -- second recommendation. Keep the ordinary anti-overlap checks.
+        if not title(q.name) or q.name~=field(def,9) or not usable(recipe,"table") then return end
+        seen[q.name]=true
+        for _,o in ipairs(recipe) do
+            if field(o,1)==2 then
+                local item=field(o,2)
+                if not positive(item) then return end
+                items[item]=ready.questID
+            end
+        end
+    end
     for _,r in ipairs(plan.rows) do
         if r.state=="held" or r.state=="reward_deferred" then
             local q,id=r.quest,r.questID
@@ -2243,6 +2328,8 @@ local function buildHeldDungeonReview(plan,place,snapshot,c,owner,guid,map)
                 and safe(Q.IsRepeatableQuest,id)==false and safe(Q.GetRequiredMoney,id)==0) then return end
             local unfinished,progress=heldDungeonPayout(q,def,snapshot,true)
             if not unfinished then return end
+            if ready and (dungeonHasDependency(id,ready.questID,known,db,place)
+                or dungeonHasDependency(ready.questID,id,known,db,place)) then return end
             for _,m in ipairs(members) do
                 if dungeonHasDependency(id,m.id,known,db,place) or dungeonHasDependency(m.id,id,known,db,place) then return end
             end
@@ -2282,6 +2369,43 @@ local function buildHeldDungeonReview(plan,place,snapshot,c,owner,guid,map)
         evidence={available=0,reportedXP=amount,estimatedXP=0,unknownRewards=0},
         token={owner=owner,guid=guid,level=c.level,faction=c.faction,mapID=map,rawMapID=map,placeID=place.id,
             questID=first.id,party=plan.groupStatus,entryMap=plan.entry.mapID,method="held_dungeon_review"}}
+end
+
+-- Compare already has a separate, scene-verified single hand-in. Retain
+-- the other accepted work only for that exact ready row of the same
+-- already assessed dungeon. Never reuse the ready row or its XP.
+function AT.GetLevelingHeldDungeonReviewAlongsidePayout(snapshot,c,list,payout)
+    local t=payout and payout.token
+    local e=payout and payout.evidence
+    local step=payout and payout.steps and #payout.steps==1 and payout.steps[1]
+    local block=t and list and list.mixedHeldReviews
+    local record=block and t.questID and block[t.questID]
+    if not (record and list.mixedHeldSnapshot==snapshot
+        and #list.heldReviews<2 and heldReviewScope(snapshot,c,c.mapID)
+        and c.owner==AT.char and c.guid==safe(UnitGUID,"player") and c.faction==safe(UnitFactionGroup,"player")
+        and t.owner==c.owner and t.guid==c.guid and t.mapID==c.mapID and t.rawMapID==c.rawMapID
+        and t.faction==c.faction and t.level==c.level and t.placeID==snapshot.currentPlaceID
+        and t.outdoor==false and t.method=="native_ready_point"
+        and payout.kind=="payout" and payout.stage=="ready_turnin" and payout.disposition=="actionable"
+        and e and e.available==1 and e.rewardScope=="observed_ready_turnin" and e.coversNextLevel==false
+        and positive(e.reportedXP) and step and step.kind=="turnin" and step.questID==t.questID
+        and step.actionable==true and step.reportedXP==e.reportedXP
+        and step.mapID==c.mapID and step.actor==t.actor and xy(t.x,t.y) and step.x==t.x and step.y==t.y) then return end
+    -- The stock captured recipient is authority for the exact point.
+    -- An independently readable conflicting native destination blocks
+    -- only the additional held review, not the existing payout card.
+    local function agrees(fn)
+        if type(fn)~="function" then return true end
+        local ok,m=pcall(fn,t.questID,true)
+        return ok and plain(m) and (m==nil or m==0 or m==c.mapID)
+    end
+    if not agrees(_G.GetQuestUiMapID) or not agrees(C_QuestLog and C_QuestLog.GetQuestUiMapID) then return end
+    local plan,place,ready=record.plan,record.place,record.ready
+    if plan.inLogCount>list.mixedHeldBudget or not heldReviewCandidate(plan,1)
+        or ready.state~="ready" or ready.questID~=t.questID
+        or not ready.quest.held or not ready.quest.confirmed or ready.quest.name~=step.title
+        or ready.quest.status~="Turn in" or ready.quest.exactXP~=e.reportedXP then return end
+    return buildHeldDungeonReview(plan,place,snapshot,c,c.owner,c.guid,c.mapID,ready)
 end
 
 function AT.SameLevelingHeldDungeonReview(a,b)
@@ -2377,6 +2501,7 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
     local courses,earlyMenus,heldReviews={},{},{}
     local canHeldReview=heldReviewScope(snapshot,context,map)
     local heldBudget=6
+    local mixedHeld,mixedCount={},0
     local rememberReward=aboveBandRewardObserver(list,snapshot,context)
     for _,place in ipairs(field(snapshot,"places") or {}) do
         if matchingPlace(place) and #(field(place,"quests") or {})>0 then
@@ -2398,6 +2523,17 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
                 heldBudget=heldBudget-plan.inLogCount
                 local review=buildHeldDungeonReview(plan,place,snapshot,context,owner,guid,map)
                 if review then heldReviews[#heldReviews+1]=review end
+            elseif canHeldReview and mixedCount<6 and #heldReviews<2 and plan and heldReviewCandidate(plan,1) then
+                -- Save only the assessed rows. No new stock or quest reads
+                -- unless Compare proves the matching ready payout.
+                for _,r in ipairs(plan.rows) do
+                    if r.state=="ready" then
+                        local id=r.questID
+                        mixedHeld[id]=mixedHeld[id]==nil and {plan=plan,place=place,ready=r} or false
+                        mixedCount=mixedCount+1
+                        break
+                    end
+                end
             end
             if step and step.kind=="pick_up" then
                 local p,quest,stillUnheld,openActor,menuLevel
@@ -2575,6 +2711,9 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
         end
     end
     table.sort(list,function(a,b) return a.id<b.id end)
-    if #heldReviews>0 then list.heldReviews=heldReviews end
+    if #heldReviews>0 or mixedCount>0 then list.heldReviews=heldReviews end
+    if mixedCount>0 and #heldReviews<2 and heldBudget>0 then
+        list.mixedHeldReviews,list.mixedHeldSnapshot,list.mixedHeldBudget=mixedHeld,snapshot,heldBudget
+    end
     return list
 end

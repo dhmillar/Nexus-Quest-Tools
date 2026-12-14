@@ -11382,6 +11382,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             compareReady or visit~=nil or canCheckNearby)
         self.activityDecision.payout,self.activityDecision.nearbyFinish=payout,nearbyFinish
         self.activityDecision.readyReview=compareReady and readyReview or nil
+        if self.activityDecision.readyReview then
+            local remaining=read(AT.GetLevelingHeldDungeonReviewAlongsidePayout,w.result,c,cached.dungeon,readyReview)
+            if remaining then
+                local reviews=self.activityDecision.heldDungeons
+                local separate={remaining}
+                for _,plan in ipairs(reviews or {}) do separate[#separate+1]=plan end
+                self.activityDecision.heldDungeons=separate
+            end
+        end
         self.activityDecision.afterRun=self:MatchAfterRunHandIn(readyReview,visit)
         self.activityDecision.nearbyDungeonHandIn=self:MatchNearbyDungeonHandIn(readyReview,canCheckNearby)
         local field=areaPicker.fieldGuide
