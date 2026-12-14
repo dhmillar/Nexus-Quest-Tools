@@ -1583,6 +1583,69 @@ function AT.RefreshLevelingForegroundGroupAdvice(snapshot,ranked)
     end
     return changed
 end
+-- A few normal Forever quests have no AreaTable category because
+-- the client catalogs them under a class or general section. Preserve
+-- the reviewed exact starter + work-chart pairs as catalog checks only.
+-- Contact, item, total, place and class are rejoined below against the
+-- shipped native-capture data; no native offer is created here.
+local areaLessChartChecks={
+    [866]={1413,3446,5056,8,0,0},  -- Root Samples
+    [1485]={1411,5765,6487,6,2,9,nil,{1470,1499}}, -- Vile Familiars
+    [1516]={1411,5887,6640,2,2,7}, -- Call of Earth
+    [2178]={1439,3702,5469,5,1,0}, -- Easy Strider Living
+    [4161]={1438,6286,5465,7,1,0}, -- Recipe of the Kaldorei
+    [8251]={1447,8379,20028,10,0,8,8250,{8252,8253}}, -- Magic Dust
+    [8252]={1447,8379,20029,6,0,8,8251,{8253}}, -- The Siren's Coral
+}
+local function areaLessCatalogChart(q,place,snapshot)
+    local rule=areaLessChartChecks[q.id]
+    local def=rule and AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id]
+    local g=q.giver
+    local complete=snapshot.completed
+    local stamp=snapshot.levelingOfferIdentity
+    local Q=C_QuestLog
+    if not (def and def[3]==0 and def[4]==0 and id(def[6]) and id(def[7])
+        and def[9]==q.name and id(def[1]) and snapshot.level>=def[1]
+        and place.kind=="zone" and place.map==rule[1] and place.id=="zone:"..rule[1]
+        and g and g.map==rule[1] and g.npc==rule[2] and g.entity==rule[2]
+        and not (g.pickup or g.startReference or g.displayOnly) and safeTitle(g.name)
+        and complete and complete[q.id]==false and stamp and stamp.guid and stamp.owner==AT.char
+        and stamp.guid==characterKey() and stamp.level==snapshot.level
+        and stamp.faction==read(UnitFactionGroup,"player")
+        and read(Q and Q.IsOnQuest,q.id)==false
+        and read(Q and Q.IsQuestDisabledForSession,q.id)==false
+        and read(Q and Q.IsQuestTrivial,q.id)~=true
+        and read(Q and Q.IsRepeatableQuest,q.id)==false
+        and read(Q and Q.IsQuestReplayable,q.id)~=true) then return end
+    local side=stamp.faction=="Alliance" and 1 or stamp.faction=="Horde" and 2
+    if not side or rule[5]>0 and rule[5]~=side
+        or rule[6]>0 and read(AT.ReadLevelGuideClassIdentity)~=rule[6] then return end
+    -- A class sequence can have another active step. Only count the
+    -- checkpoint after observing previous payment; still call it a check,
+    -- not a requirement claim or proof of what the server will offer.
+    if rule[7] and (complete[rule[7]]~=true or read(Q.IsOnQuest,rule[7])~=false
+        or snapshot.listedQuestIDs and snapshot.listedQuestIDs[rule[7]]) then return end
+    for _,peer in ipairs(rule[8] or {}) do
+        if read(Q.IsOnQuest,peer)~=false or read(Q.IsQuestFlaggedCompleted,peer)~=false
+            or complete[peer]==true or snapshot.listedQuestIDs and snapshot.listedQuestIDs[peer] then return end
+    end
+    local actor,entity=read(AT.MatchLevelGuideMapOfferContact,q.id,place.map,g.x,g.y,side)
+    if actor~=g.name or entity~=rule[2] then return end
+    local t=type(def[10])=="table" and #def[10]==1 and def[10][1]
+    local spots=AT.NQTDB and AT.NQTDB.ObjectiveSpots and AT.NQTDB.ObjectiveSpots[q.id]
+    if not (t and t[1]==2 and t[2]==rule[3] and t[3]==rule[4]
+        and type(spots)=="table" and #spots==1) then return end
+    local o=spots[1]
+    local points=o and o[4]
+    if not (o and o[1]=="item" and o[2]==t[2] and o[3]==t[3]
+        and type(points)=="table" and #points>=1 and #points<=32) then return end
+    for _,p in ipairs(points) do
+        if p[1]~=rule[1] or not (type(p[2])=="number" and p[2]>0 and p[2]<1
+            and type(p[3])=="number" and p[3]>0 and p[3]<1) then return end
+    end
+    return rule[1]
+end
+
 function AT.BuildLevelingProspects(snapshot)
     local level=snapshot and snapshot.level
     if not id(level) or level>=60 then return {},{} end
@@ -1727,6 +1790,7 @@ function AT.BuildLevelingProspects(snapshot)
                                 actorEvidence=actorEvidence,groupAdvice=advice,nearbyParty=matchedNearby,
                                 partyDeferred=partyDeferred or nil,
                                 recordedPoint=not proof and ("%.1f, %.1f"):format(g.x*100,g.y*100) or nil,
+                                recordedWorkChart=recorded and areaLessCatalogChart(q,p,snapshot) or nil,
                                 offerPlaceName=proof and offer.id~=p.id and safeTitle(offer.name) or nil,
                                 crossChartWork=outgoing[q]==p and safeTitle(p.name) or nil,
                                 fieldItemsInBags=proof and carriedField[q] or nil,chain=q.chain==true}
@@ -1953,7 +2017,8 @@ function AT.GetLevelingTop10CatalogQuest(area,row)
         local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[row.id]
         -- A start coordinate alone does not identify ordinary outdoor
         -- content (e.g. Darkmoon or the Fishing Extravaganza).
-        if q and q.status=="Recorded start" and d and id(d[3]) then return q end
+        if q and q.status=="Recorded start" and d and (id(d[3])
+            or row.recordedWorkChart and row.recordedWorkChart==area.map) then return q end
     end
 end
 function AT.GetLevelingCatalogComparison(area,level)

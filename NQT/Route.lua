@@ -1123,7 +1123,7 @@ local function setVehiclePinReceipt(t)
     end
 end
 
-local function exteriorProof(t)
+local function exteriorProof(t,poseOnly)
     local now=call(GetTime)
     if not finite(now) or now<t.at or now-t.at>.8 or not exteriorScope(t,false) then return end
     local x,y=call(function()
@@ -1144,6 +1144,18 @@ local function exteriorProof(t)
     if not (finite(back) and back==world and finite(qx) and finite(qy) and (qx-bx)^2+(qy-by)^2<=.1^2
         and call(AT.IsRecoveredWaypointOriginGround,{map=t.map,x=x,y=y},world,bx,by,z)==true) then return end
     if t.crossChart and not t.crossChart(bx,by,world) then return end
+    if t.markerChart and not t.markerChart(bx,by,world) then return end
+    local saved=t.markerPose
+    if saved and (x~=saved.x or y~=saved.y or world~=saved.world
+        or (bx-saved.wx)^2+(by-saved.wy)^2>.10^2 or math.abs(z-saved.z)>.20) then return end
+    if poseOnly then
+        local ok,X,Y,Z,W=pcall(t.body,"player")
+        if ok and finite(X) and finite(Y) and finite(Z) and finite(W) and W==world
+            and (X-bx)^2+(Y-by)^2<=.03^2 and math.abs(Z-z)<=.20 and exteriorScope(t,false) then
+            return {x=x,y=y,wx=bx,wy=by,z=z,world=world}
+        end
+        return
+    end
     local manual=(t.taxi or t.advance) and t.source=="selected" or t.advance and t.source=="watched"
     local goal=call(manual and t.selectedReader or AT.ReadAutomaticExteriorPoint,t.quest,t.map,t.source)
     if manual then
@@ -1190,6 +1202,60 @@ local function awaitingSelectedTaxiChart(t)
         and call(AT.IsBundledColdOutdoorPin,g,t.parent==1415 and 0 or 1)==true
         and rawequal(t.loadingReader,AT.ReadLoadingSelectedTaxiObjective) and exteriorScope(t,false,false,true)) then return end
     return {taxi=t,goal={map=g.map,x=g.x,y=g.y}}
+end
+
+-- The chart and footing can already be settled while Blizzard still
+-- supplies no objective. Keep only this exact, previously committed
+-- goal across one native marker notification, never a boarded ride.
+local function awaitingSelectedTaxiMarker(t)
+    local goal=t.markerGoal
+    local m=t.maps
+    local map=call(t.chart,"player")
+    if not (goal and finite(map) and map==goal.map and selectedTaxiEpoch(t)) then return end
+    local g={}
+    for k,v in pairs(t) do g[k]=v end
+    g.map,g.lateGoal=map,goal
+    if not exteriorScope(g,false) then return end
+    local a,x,y=pcall(t.scoped,t.quest,map)
+    local b,n,u,v=pcall(t.general,t.quest)
+    if not (a and b and ordinary(x) and x==nil and ordinary(y) and y==nil
+        and ordinary(n) and n==nil and ordinary(u) and u==nil and ordinary(v) and v==nil) then return end
+    local rows=call(t.poi,map)
+    if not ordinary(rows) or type(rows)~="table" or #rows>256 then return end
+    for _,p in ipairs(rows) do
+        if not ordinary(p) or type(p)~="table" then return end
+        local q=rawget(p,"questID")
+        if not finite(q) or q==t.quest then return end
+    end
+    local info,hit,vector,ground=m.GetMapInfo,m.GetMapInfoAtPosition,CreateVector2D,AT.IsRecoveredWaypointOriginGround
+    if not (ordinary(info) and type(info)=="function" and ordinary(hit) and type(hit)=="function"
+        and ordinary(vector) and type(vector)=="function" and ordinary(ground) and type(ground)=="function") then return end
+    local parent=t.parent
+    local kinds=Enum and Enum.UIMapType
+    local zone,continent=kinds and kinds.Zone or 3,kinds and kinds.Continent or 2
+    local function typed(row,id,kind,up)
+        if not ordinary(row) or type(row)~="table" then return false end
+        local a,b,c=rawget(row,"mapID"),rawget(row,"mapType"),rawget(row,"parentMapID")
+        return finite(a) and a==id and finite(b) and b==kind and finite(c) and c==up
+    end
+    g.markerChart=function(x,y,w)
+        local function readers()
+            return rawequal(m,C_Map) and rawequal(m.GetMapInfo,info) and rawequal(m.GetMapInfoAtPosition,hit)
+                and rawequal(vector,CreateVector2D) and rawequal(ground,AT.IsRecoveredWaypointOriginGround)
+        end
+        if not readers() or not typed(call(info,parent),parent,continent,947) then return false end
+        local id,v=call(t.inverse,w,call(vector,x,y),parent)
+        local a,b=call(function()return v:GetXY()end)
+        if not (finite(id) and id==parent and frac(a,b) and (a~=0 or b~=0)) then return false end
+        local W,p=call(t.forward,parent,v)
+        local X,Y=call(function()return p:GetXY()end)
+        return finite(W) and W==w and finite(X) and finite(Y) and (X-x)^2+(Y-y)^2<=.10^2
+            and typed(call(hit,parent,a,b),map,zone,parent) and readers()
+    end
+    local pose=exteriorProof(g,true)
+    if not pose or call(AT.IsBundledColdOutdoorPin,goal,pose.world)~=true then return end
+    g.markerPose=pose
+    return {taxi=g,goal=goal,marker=true}
 end
 
 local function currentSelectedTaxiGround(t,expected,lateGoal)
@@ -3286,7 +3352,31 @@ local function draw()
         if routeStatus=="not_walking" and observedTaxi and finite(pausedChart) then
             delayedTaxiChart,delayedSelectedTaxi=nil,nil
             if waypoint and quest==-1 then setTaxiRouteReceipts(nil,notePausedManualPin(pausedChart,taxiManual))
-            else setTaxiRouteReceipts(notePausedAutomaticRoute(quest,origin,pausedChart,taxiAuto,true)) end
+            else
+                local prior=taxiAuto
+                local current=notePausedAutomaticRoute(quest,origin,pausedChart,prior,true)
+                if current and current.source=="selected" and not current.markerGoal and selectedTaxiEpoch(current) then
+                    local snap=oldPaint and oldPaint.snapshot
+                    local goal=snap and snap.selected
+                    if oldSource=="selected" and snap and snap.quest==quest and oldPaint.status=="routed"
+                        and oldPaint.faction==current.side and finite(oldPaint.at) and current.at>=oldPaint.at
+                        and current.at-oldPaint.at<=.8 and sameColdQuestPath(snap.path,goal,goal)
+                        and not (snap.path.verifiedDryFeeder or snap.path.durotarFloorArc or snap.path.teldrassilFloorArc)
+                        and call(AT.IsBundledColdOutdoorPin,goal,current.parent==1415 and 0 or 1)==true then
+                        current.markerGoal={map=goal.map,x=goal.x,y=goal.y}
+                    elseif prior and prior.markerGoal and prior.quest==current.quest and prior.side==current.side
+                        and prior.build==current.build and prior.parent==current.parent and prior.lateEpoch==current.lateEpoch
+                        and rawequal(prior.pinOwner,current.pinOwner) and rawequal(prior.pinEpoch,current.pinEpoch)
+                        and rawequal(prior.owner,current.owner) and rawequal(prior.maps,current.maps)
+                        and rawequal(prior.log,current.log) and rawequal(prior.stock,current.stock)
+                        and rawequal(prior.selectedReader,current.selectedReader)
+                        and rawequal(prior.scoped,current.scoped) and rawequal(prior.general,current.general)
+                        and rawequal(prior.poi,current.poi) and rawequal(prior.body,current.body) then
+                        current.markerGoal=prior.markerGoal
+                    end
+                end
+                setTaxiRouteReceipts(current)
+            end
         else setTaxiRouteReceipts(nil) end
         if routeStatus=="not_walking" and observedSeat and waypoint and quest==-1 and finite(pausedChart) then
             setVehiclePinReceipt(notePausedManualPin(pausedChart,vehicleManual,false,true))
@@ -3880,7 +3970,8 @@ function AT.InitQuestRoute()
     local nativeChanged,nativePathUpdated,warmPath,normalEvent,positionWake,movingReady,firstReady,visibleReady,visiblePacket,questWaypoint
     local interiorWake,manualWake,selectedEndpointWake,indoorPinWake
     local manualChartWake,otherNormalEvent,vehicleExitWake,vehicleChartWake
-    local selectedTaxiEvents={await=awaitingSelectedTaxiChart,captureSwitch=selectedQuestSwitch,applySwitch=currentSelectedQuestSwitch}
+    local selectedTaxiEvents={await=awaitingSelectedTaxiChart,awaitMarker=awaitingSelectedTaxiMarker,
+        exterior=exteriorProof,captureSwitch=selectedQuestSwitch,applySwitch=currentSelectedQuestSwitch}
     -- Stock's two separate signals can describe one selection on a new
     -- chart. Only remember the exact coalesced pair, never a position or
     -- a means of reaching that chart. Ordinary reconciliation still runs.
@@ -3934,7 +4025,14 @@ function AT.InitQuestRoute()
     end
     local function onEvent(_,event,questID,nextMap)
         local held=delayedSelectedTaxi
-        if held then
+        if held and held.marker then
+            local empty=ordinary(questID) and questID==nil and ordinary(nextMap) and nextMap==nil
+            if empty and event=="SUPER_TRACKING_PATH_UPDATED" then selectedTaxiEvents.settled=held
+            else
+                local map=empty and event=="ZONE_CHANGED_NEW_AREA" and call(held.taxi.chart,"player")
+                if not finite(map) or map~=held.goal.map then delayedSelectedTaxi,selectedTaxiEvents.settled=nil,nil end
+            end
+        elseif held then
             local tagged=event=="PLAYER_MAP_CHANGED" and finite(questID) and questID==held.taxi.map
                 and finite(nextMap) and nextMap==held.goal.map
             local zone=event=="ZONE_CHANGED_NEW_AREA" and ordinary(questID) and questID==nil
@@ -3971,6 +4069,8 @@ function AT.InitQuestRoute()
             local taxi=call(UnitOnTaxi,"player")
             if not ordinary(taxi) or taxi~=false then return end
             if taxiManual then manualWake=taxiManual else interiorWake=taxiAuto end
+        elseif event=="SUPER_TRACKING_PATH_UPDATED" and selectedTaxiEvents.settled and selectedTaxiEvents.settled.marker then
+            -- The one scoped settlement below will validate this wake.
         elseif event=="SUPER_TRACKING_PATH_UPDATED" then
             local cold=call(AT.HasColdAutomaticNativeQuestRoute,false,true)==true
             local warm=not cold and call(AT.GetWarmAutomaticNativeQuestRouteToken)
@@ -4155,7 +4255,9 @@ function AT.InitQuestRoute()
                         local chart=normal and selectedNotice and rawequal(selectedNotice.t,interior) and selectedNotice.map
                         local ground=(not normal or chart) and currentSelectedTaxiGround(interior,chart or nil)
                         if ground then exteriorWake,outside=ground,true
-                        elseif not normal then delayedSelectedTaxi=selectedTaxiEvents.await(interior) end
+                        elseif not normal then
+                            delayedSelectedTaxi=selectedTaxiEvents.await(interior) or selectedTaxiEvents.awaitMarker(interior)
+                        end
                     end
                 elseif settled and rawequal(settled,delayedSelectedTaxi) then
                     -- This one native wake consumes the receipt regardless of
@@ -4163,7 +4265,12 @@ function AT.InitQuestRoute()
                     delayedSelectedTaxi=nil
                     if (routeStatus=="not_walking" or routeStatus=="position") and not exteriorWake
                         and not (wake or advanced or moved or first) then
-                        local ground=currentSelectedTaxiGround(settled.taxi,settled.goal.map,settled.goal)
+                        local ground
+                        if settled.marker then
+                            if selectedTaxiEvents.exterior(settled.taxi) then ground=settled.taxi end
+                        else
+                            ground=currentSelectedTaxiGround(settled.taxi,settled.goal.map,settled.goal)
+                        end
                         if ground then exteriorWake,outside=ground,true end
                     end
                 else
