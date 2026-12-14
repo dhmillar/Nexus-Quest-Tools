@@ -11312,6 +11312,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end
     -- Policy/result handoff for the Plan Board. The chart and existing
     -- preview controls remain in charge of what is on screen.
+    function frame:AllowsMainDungeonReview()
+        return dungeonPreference(characterKey())~=false
+    end
     function frame:RefreshLevelingActivity(reuseContacts)
         if self.areaMode~="leveling" or not self:IsShown() or not areaPicker:IsShown() or not w:IsShown()
             or type(AT.BuildLevelingActivityDecision)~="function" then
@@ -11378,6 +11381,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local board=areaPicker.planBoard
         local compareReady=board and board:IsShown() and not board.bagOnly
         local canCheckNearby=self:CanPauseOffChartLevelingPlan(self.activityBestArea)
+            or self.emptyReadyReview~=nil and self.emptyReadyReview==w.result
         local payout,nearbyFinish,readyReview=read(AT.ChooseLevelingPayout,w.result,c,cached.payoutSources,
             compareReady or visit~=nil or canCheckNearby)
         self.activityDecision.payout,self.activityDecision.nearbyFinish=payout,nearbyFinish
@@ -13993,9 +13997,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local follow=areaPicker.expeditionFollow
         -- Capture ownership before the normal empty renderer clears
         -- transient chart controls. A paused outdoor Follow stays in charge.
-        frame.dungeonManualOwner=planner and (areaChoice or nextAreaPreviewRecord or planBoard and planBoard:IsShown()
+        local manualJourney=planner and (areaChoice or nextAreaPreviewRecord
             or desk and (desk.chosen or desk.chapterRun or desk.preview or desk.roadbook or desk.followHere)
             or follow and follow:HasAcceptedIntent()) or nil
+        frame.dungeonManualOwner=manualJourney or planner and planBoard and planBoard:IsShown() or nil
         local prospectView=planner or top
         if frame.areaScope then
             frame.areaScope:SetShown(dungeon==true and not prospectView)
@@ -14043,6 +14048,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         frame.levelingProspectAreas=planner and areas or nil
         frame.activityBestArea=planner and topZones and topZones[1] or nil
         frame.activityBoardZones=planner and topZones or nil
+        -- In empty Auto, reuse a verified current local hand-in rather
+        -- than requiring an outdoor plan just to open its Review. The
+        -- Compare overlay does not own or change the underlying choice.
+        frame.emptyReadyReview=planner and knownLevel and knownLocation and not capped and desk
+            and not (selected or manualJourney or chapterReview or desk.focusStamp or desk.reading
+                or desk.autoOpenPickup or desk.legChoice or scoutRecovery=="full")
+            and frame:AllowsMainDungeonReview() and w.result or nil
         if planner then frame:RefreshLevelingActivity()
         else frame.activityDecision,frame.activityCache=nil,nil end
         -- The outdoor offer catalog can stay populated while inside a
@@ -14399,6 +14411,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             elseif reputationWork and not (outdoorWork or gate or heldReview or dungeonPlan or scoutRecovery=="full"
                 or scoutRecovery=="local_unreadable" or scoutRecovery=="group_deferred") then
                 emptyPane:PaintReputationWork(reputationWork)
+            elseif live and frame.emptyReadyReview==w.result and live.nearbyDungeonHandIn and emptyPane.compare
+                and not (gate or outdoorWork or stalledWork or reputationWork or heldReview or bag
+                    or frame.nearbyExteriorPrep or dungeonPlan and dungeonPlan.disposition=="actionable") then
+                emptyPane:PaintAfterRunHandIn(live.nearbyDungeonHandIn,true)
+                emptyPane.action:SetShown(#topZones>0)
             elseif gate or outdoorWork or scoutRecovery and not (autoNext or heldReview) then
                 emptyPane:PaintScoutRecovery(scoutRecovery or "scout",#areas>0,areas,gate,outdoorWork)
                 if scoutRecovery=="local_unreadable" and not (gate or outdoorWork or frame.dungeonManualOwner) then
@@ -14655,6 +14672,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local c=read(AT.ReadLevelingActivityContext,w.result)
                 local visit=frame:RecentDungeonExterior()
                 local canCheckNearby=frame:CanPauseOffChartLevelingPlan(frame.activityBestArea)
+                    or frame.emptyReadyReview~=nil and frame.emptyReadyReview==w.result
                 local nextPayout,nextFinish,ready=read(AT.ChooseLevelingPayout,w.result,c,cache.payoutSources,visit~=nil or canCheckNearby)
                 local nextRun=frame:MatchAfterRunHandIn(ready,visit)
                 local nextNearby=frame:MatchNearbyDungeonHandIn(ready,canCheckNearby)

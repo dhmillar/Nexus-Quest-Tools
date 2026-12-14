@@ -8353,6 +8353,233 @@ function AT.GetDungeonBrowseStatusText(q,wait)
     return q.status
 end
 local drawGuideObjectives
+
+-- Exact 71346 food/profession tuples also attested in Rank Quest's ordinary
+-- bank profiles, narrowed to verified Browse recipients. Never reserve stock.
+do
+local b={profiles={
+    [22]={1,40,"Goretusk Liver Pie","ffffffffffffffff",{{380107,723,8,"Goretusk Liver",0}},1436},
+    [38]={1,40,"Westfall Stew","ffffffffffffffff",{{380058,729,3,"Stringy Vulture Meat",0},{380059,730,3,"Murloc Eye",1},{380060,731,3,"Goretusk Snout",2},{380061,732,3,"Okra",3}},1436},
+    [92]={1,44,"Redridge Goulash","ffffffffffffffff",{{380896,2296,5,"Great Goretusk Snout",0},{380897,1080,5,"Tough Condor Meat",1},{380898,1081,5,"Crisp Spider Meat",2}},1433},
+    [93]={1,10,"Dusky Crab Cakes","ffffffffffffffff",{{380143,2251,6,"Gooey Spider Leg",0}},1431},
+    [2761]={0,0,"Smelt On, Smelt Off","ffffffffffffffff",{{381710,3575,40,"Iron Bar",0},{381711,3860,40,"Mithril Bar",1}},1434},
+    [2763]={0,0,"The Art of the Imbue","ffffffffffffffff",{{381624,3860,40,"Mithril Bar",0},{381625,3864,4,"Citrine",1}},1434},
+    [4161]={1,0,"Recipe of the Kaldorei","ffffffffffffffff",{{382372,5465,7,"Small Spider Leg",0}},1438},
+    [5141]={1,0,"Dragonscale Leatherworking","ffffffffffffffff",{{382222,8203,2,"Tough Scorpid Breastplate",0},{382223,8204,2,"Tough Scorpid Gloves",1},{382224,8165,10,"Worn Dragonscale",2}},1447},
+    [5143]={1,0,"Tribal Leatherworking","ffffffffffffffff",{{381666,8211,1,"Wild Leather Vest",0},{381667,8214,1,"Wild Leather Helmet",1}},1444},
+    [5145]={2,0,"Dragonscale Leatherworking","ffffffffffffffff",{{381605,8203,2,"Tough Scorpid Breastplate",0},{381606,8204,2,"Tough Scorpid Gloves",1},{381607,8165,10,"Worn Dragonscale",2}},1418},
+    [5146]={2,0,"Elemental Leatherworking","ffffffffffffffff",{{381786,7077,2,"Heart of Fire",0},{381787,7079,2,"Globe of Water",1},{381788,7075,2,"Core of Earth",2},{381789,7081,2,"Breath of Wind",3}},1417},
+    [5148]={2,0,"Tribal Leatherworking","ffffffffffffffff",{{381703,8211,1,"Wild Leather Vest",0},{381704,8214,1,"Wild Leather Helmet",1}},1434},
+    [92109]={1,40,"My First Alchemy Set","55155555b1354c4d",{{464212,3371,5,"Empty Vial",0},{464213,2447,5,"Peacebloom",1},{464214,765,5,"Silverleaf",2}},1436},
+}}
+AT.levelGuideBrowseBank=b
+local function int(n)
+    return number(n) and n==floor(n)
+end
+local function build()
+    local v,x=safe(GetBuildInfo)
+    local loc=safe(GetLocale)
+    return v=="1.60.1" and (type(x)=="string" or int(x)) and tonumber(x)==71346
+        and (loc=="enUS" or loc=="enGB")
+end
+local function baseBank()
+    if not build() then return end
+    local frame,bank,who=BankFrame,C_Bank,safe(UnitGUID,"player")
+    local kind=field(field(Enum,"BankType"),"Character")
+    if not (plain(frame) and (type(frame)=="table" or type(frame)=="userdata") and int(kind)
+        and validName(who) and type(bank)=="table" and plain(bank)) then return end
+    return frame,bank,who,kind
+end
+local function access(s)
+    if not s or b.session~=s then return end
+    local frame,bank,who,kind=baseBank()
+    if not frame or not rawequal(frame,s.frame) or not rawequal(bank,s.bank)
+        or who~=s.who or kind~=s.kind or not rawequal(s.owner,AT.char) then return end
+    return safe(frame.IsVisible,frame)==true and safe(frame.GetActiveBankType,frame)==kind
+        and safe(bank.CanViewBank,kind)==true and safe(bank.CanUseBank,kind)==true
+        and b.session==s and rawequal(BankFrame,frame) and rawequal(C_Bank,bank)
+end
+function b.refresh(w)
+    local p=w.browseBankDraw
+    if not p or w.browseBankBusy then return end
+    if not p.painted and not access(b.session) then return end
+    if w:IsVisible() and w.mode=="zones" and w.selectedQuest==p.q.id and w.result==p.result
+        and w.objectives:IsVisible() and not (w.batchView and w.batchView:IsShown())
+        and not w.openDungeonPrerequisite then
+        w.browseBankBusy=true
+        drawGuideObjectives(w,p.q,p.location,p.place)
+        w.browseBankBusy=nil
+    else
+        for _,row in ipairs(w.objectives.rows) do
+            if row.browseBankHint then row:Hide();row.browseBankHint=nil end
+        end
+        w.browseBankDraw=nil
+    end
+end
+function b.observe(event,w)
+    if event=="BANKFRAME_CLOSED" or event=="PLAYER_ENTERING_WORLD" then
+        b.session=nil
+    elseif event=="BANKFRAME_OPENED" then
+        b.session=nil
+        local frame,bank,who,kind=baseBank()
+        if frame then
+            b.hooks=b.hooks or setmetatable({}, {__mode="k"})
+            local hook=b.hooks[frame]
+            if not hook then hook={};b.hooks[frame]=hook end
+            local function changed(x,hidden)
+                if not b.session or not rawequal(b.session.frame,x) then return end
+                if hidden then b.session=nil end
+                if b.window then b.refresh(b.window) end
+            end
+            if not hook.tab and type(frame.SetTab)=="function" and type(hooksecurefunc)=="function" then
+                hook.tab=pcall(hooksecurefunc,frame,"SetTab",function(x) changed(x,false) end)
+            end
+            if type(frame.HookScript)=="function" then
+                if not hook.hide then hook.hide=pcall(frame.HookScript,frame,"OnHide",function(x) changed(x,true) end) end
+                if not hook.show then hook.show=pcall(frame.HookScript,frame,"OnShow",function(x) changed(x,false) end) end
+            end
+            if hook.tab and hook.hide and hook.show then b.session={frame=frame,bank=bank,who=who,kind=kind,owner=AT.char} end
+        end
+    end
+    if w then b.refresh(w) end
+end
+local function status(id)
+    local done=safe(Q.IsComplete,id)
+    return (done==false or done==0) and safe(Q.IsOnQuest,id)==true and safe(Q.ReadyForTurnIn,id)==false
+        and safe(Q.IsFailed,id)==false and safe(Q.IsQuestDisabledForSession,id)==false
+        and safe(Q.IsQuestFlaggedCompleted,id)==false
+end
+local function cleanFlags(t,id,keys)
+    for _,key in ipairs(keys) do
+        local v=rawget(t,key)
+        local want=(key=="questID" or key=="questId") and id or key=="isAvailable"
+        if not plain(v) or v~=nil and v~=want and (key~="isComplete" or v~=0) then return end
+    end
+    return true
+end
+local function typed(t,keys,want)
+    for _,k in ipairs(keys) do
+        local v=rawget(t,k)
+        if not plain(v) or v~=nil and v~=want then return end
+    end
+    return true
+end
+local records={"objectiveID","objectiveId"}
+local items={"itemID","itemId","objectID","objectId"}
+local types={"typeID","typeId","objectiveType"}
+local slots={"storageIndex"}
+local foreign={"npcID","npcId","creatureID","creatureId","monsterID","monsterId","gameObjectID","gameObjectId",
+    "worldObjectID","worldObjectId","spellID","spellId","areaTriggerID","areaTriggerId"}
+local function caption(o,item,have,need)
+    local text=field(o,"text")
+    return text==("%s: %d/%d"):format(item[4],have,need) or text==("%d/%d %s"):format(have,need,item[4])
+end
+local function progress(id,p,previous)
+    local idx=safe(Q.GetLogIndexForQuestID,id)
+    local log=positive(idx) and safe(Q.GetInfo,idx)
+    if field(log,"questID")~=id or field(log,"title")~=p[3]
+        or not cleanFlags(log,id,{"isHidden","isHeader","isTask","isComplete"}) then return end
+    local list=safe(Q.GetQuestObjectives,id)
+    if not plain(list) or type(list)~="table" or getmetatable(list)~=nil or #list~=#p[5] then return end
+    local n=0
+    for k in next,list do
+        if not int(k) or k<1 or k>#p[5] then return end
+        n=n+1
+    end
+    if n~=#p[5] then return end
+    local values={}
+    for i,item in ipairs(p[5]) do
+        local o=rawget(list,i)
+        local have=field(o,"numFulfilled")
+        if type(o)~="table" or not plain(o) or getmetatable(o)~=nil
+            or not int(have) or have>item[3] or field(o,"numRequired")~=item[3]
+            or field(o,"type")~="item" or field(o,"finished")~=(have==item[3])
+            or not caption(o,item,have,item[3])
+            or not typed(o,records,item[1]) or not typed(o,items,item[2]) or not typed(o,types,1)
+            or not typed(o,slots,i-1) or not typed(o,foreign,nil)
+            or not cleanFlags(o,id,{"isHidden","hidden","isLocked","isAvailable","questID","questId"})
+            or previous and previous[i]~=have then return end
+        values[i]=have
+    end
+    return values
+end
+function b.notes(w,q,place,objectives)
+    local p=b.profiles[q.id]
+    if not p or not place or place.kind~="zone" or place.map~=p[6] or #objectives<#p[5]
+        or not(q.held and q.confirmed and q.status=="In log") or q.journeyFailed or q.journeyUnavailable
+        or not (Q and M) or not w:IsVisible() or w.mode~="zones" or w.selectedQuest~=q.id
+        or w.openDungeonPrerequisite or w.batchView and w.batchView:IsShown() then return end
+    -- Remember the current real detail, not any bag counts or bank advice.
+    b.window=w
+    w.browseBankDraw={q=q,place=place,result=w.result}
+    local s,id=b.session,q.id
+    if not (AT.db and AT.db.enabled~=false) or not access(s) then return end
+    local side=safe(UnitFactionGroup,"player")
+    local _,_,race=safe(UnitRace,"player")
+    side=side=="Alliance" and 1 or side=="Horde" and 2
+    local body=safe(M.GetBestMapForUnit,"player")
+    local itemAPI=C_Item
+    local count=itemAPI and itemAPI.GetItemCount
+    local name=itemAPI and itemAPI.GetItemNameByID
+    local catalog=AT.ForeverLevelGuideQuests
+    local model=catalog and catalog[id]
+    if not side or p[1]~=0 and p[1]~=side or not model or model[3]~=p[2] or model[5]~=p[4]
+        or model[9]~=p[3] or q.name~=p[3] or safe(Q.GetTitleForQuestID,id)~=p[3]
+        or p[4]~="ffffffffffffffff" and safe(AT.QuestCatalogRaceAllows,p[4],race,side)~=true
+        or type(count)~="function" or type(name)~="function" or not positive(body) or safe(M.IsCityMap,body)~=true then return end
+    local set=model[10]
+    if type(set)~="table" or #set~=#p[5] then return end
+    local byRecord,byItem,byName={},{},{}
+    for i,item in ipairs(p[5]) do
+        local entry=set[i]
+        if not entry or entry[1]~=2 or entry[2]~=item[2] or entry[3]~=item[3] or item[5]~=i-1
+            or byRecord[item[1]] or byItem[item[2]] or byName[item[4]] then return end
+        byRecord[item[1]],byItem[item[2]],byName[item[4]]=true,true,true
+    end
+    local function selected()
+        return rawequal(Q,C_QuestLog) and rawequal(M,C_Map)
+            and rawequal(C_Item,itemAPI) and rawequal(itemAPI.GetItemCount,count) and rawequal(itemAPI.GetItemNameByID,name)
+            and AT.db and AT.db.enabled~=false and w:IsVisible() and w.mode=="zones" and w.selectedQuest==id
+            and w.browseBankDraw and rawequal(w.browseBankDraw.q,q) and rawequal(w.browseBankDraw.result,w.result)
+            and not w.openDungeonPrerequisite and not(w.batchView and w.batchView:IsShown())
+    end
+    local function current()
+        return selected() and access(s)
+            and safe(UnitFactionGroup,"player")== (side==1 and "Alliance" or "Horde")
+            and (p[4]=="ffffffffffffffff" or select(3,safe(UnitRace,"player"))==race)
+            and safe(M.GetBestMapForUnit,"player")==body and safe(M.IsCityMap,body)==true
+            and safe(Q.GetQuestUiMapID,id,false)==p[6]
+            and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
+            and safe(UnitInVehicle,"player")==false and safe(UnitIsDeadOrGhost,"player")==false
+            and status(id)
+    end
+    if not current() then return end
+    local have=progress(id,p)
+    if not have then return end
+    for _,item in ipairs(p[5]) do
+        if safe(name,item[2])~=item[4] then return end
+    end
+    if not current() then return end
+    for i,item in ipairs(p[5]) do
+        if have[i]<item[3] and (not selected() or not access(s) or safe(count,item[2],false,false,false,false)~=have[i]) then return end
+    end
+    local hint={}
+    for i,item in ipairs(p[5]) do
+        local missing=item[3]-have[i]
+        if missing>0 then
+            if not selected() or not access(s) then return end
+            local total=safe(count,item[2],true,false,false,false)
+            if not int(total) or total<have[i] then return end
+            local stored=min(total-have[i],missing)
+            if stored>0 then
+                hint[#hint+1]=("Retrieve %d × %s from your character bank."):format(stored,item[4])
+                    ..(stored<missing and (" %d still missing."):format(missing-stored) or "")
+            end
+        end
+    end
+    if #hint>0 and current() and progress(id,p,have) then return hint end
+end
+end
 do
 -- An existing signed Rank instruction can fill a bare Browse counter.
 -- Each surveyed row binds the site and typed objective, not a target pin.
@@ -8469,6 +8696,10 @@ drawGuideObjectives=function(w,q,location,place)
     local dossier=w.dungeonDossier
     local chainView=dossier and w.dungeonDossierChain
     local rows=not chainView and AT.GetLevelGuideObjectiveRows(q.id) or {}
+    w.browseBankDraw=nil
+    local bank=not dossier and AT.levelGuideBrowseBank.notes(w,q,place,rows)
+    if w.browseBankDraw then w.browseBankDraw.location=location;w.browseBankDraw.painted=bank~=nil end
+    for _,note in ipairs(bank or {}) do rows[#rows+1]={kind="description",text=note,browseBankHint=true} end
     local direction=not chainView and browseFieldInstruction(w,q,place,rows[1])
     if direction then
         table.insert(rows,2,{kind="description",text="How to complete: "..direction})
@@ -8573,6 +8804,7 @@ drawGuideObjectives=function(w,q,location,place)
         local withIcon=data.kind~="description"
         local inset=data.inset or 0
         row.dossierNode,row.dossierPage=data.node,data.page
+        row.browseBankHint=data.browseBankHint
         row:EnableMouse(not not (data.node or data.page))
         row.dossierHover:SetShown(not not (data.node or data.page))
         row.text:ClearAllPoints();row.text:SetPoint("TOPLEFT",withIcon and 27 or inset,-1)
@@ -19125,6 +19357,7 @@ local function buildWindow()
         refreshLayout()
     end
     w:SetScript("OnHide",function()
+        w.browseBankDraw=nil
         w.dungeonDossierInputEpoch=(w.dungeonDossierInputEpoch or 0)+1
         AT.CancelDungeonBrowseTrackPress(w)
         w.openDungeonPrerequisite=nil
@@ -19231,10 +19464,13 @@ local function buildWindow()
         end
         if event=="BANKFRAME_OPENED" or event=="BANKFRAME_CLOSED" or event=="PLAYERBANKSLOTS_CHANGED" then
             w.RefreshSuntaraRecovery()
+            AT.levelGuideBrowseBank.observe(event,w)
             return
         end
+        if event=="PLAYER_ENTERING_WORLD" then AT.levelGuideBrowseBank.observe(event,w) end
         if event=="BAG_UPDATE_DELAYED" then
             w.RefreshSuntaraRecovery()
+            if AT.levelGuideBrowseBank.session then AT.levelGuideBrowseBank.refresh(w) end
             safe(AT.InvalidateLevelGuideBagStarts)
             local result=w.result
             if w:IsShown() and result then
@@ -19522,11 +19758,15 @@ end
 do
     local witness=safe(CreateFrame,"Frame")
     if witness then
-        for _,event in ipairs({"QUEST_TURNED_IN","QUEST_ACCEPTED","QUEST_REMOVED"}) do
+        for _,event in ipairs({"QUEST_TURNED_IN","QUEST_ACCEPTED","QUEST_REMOVED","BANKFRAME_OPENED","BANKFRAME_CLOSED","PLAYER_ENTERING_WORLD"}) do
             safe(witness.RegisterEvent,witness,event)
         end
         safe(witness.SetScript,witness,"OnEvent",function(_,event,qid,second)
             if guide then return end
+            if event=="BANKFRAME_OPENED" or event=="BANKFRAME_CLOSED" or event=="PLAYER_ENTERING_WORLD" then
+                AT.levelGuideBrowseBank.observe(event)
+                return
+            end
             if event=="QUEST_TURNED_IN" and positive(qid) and qid~=WATER_POUCH_REPEAT and not pixDungeonWeekly[qid] then
                 safe(AT.RecordLevelGuideQuestSearchEarnedXP,qid,second)
             end
