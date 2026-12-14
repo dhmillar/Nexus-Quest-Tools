@@ -1,2 +1,2 @@
-## Level Guide
-- Compare Plans rechecks nearby dungeon pickup recommendations and removes stale XP when WoW confirms a quest is completed, unavailable for this session, or now trivial. Valid dungeon options, manual previews, and pins remain unchanged.
+## Routing
+- Draws the verified walking route when you switch between two tracked quests on the same outdoor map, instead of waiting for the next refresh. Keeps your manual pin, route geometry, and distance unchanged.
