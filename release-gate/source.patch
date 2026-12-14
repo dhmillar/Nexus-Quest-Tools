@@ -1,208 +1,86 @@
 diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
-index 7a7f1bb..11f3975 100644
+index 11f3975..c5f1fe0 100644
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -4537,7 +4537,8 @@ function AT.BuildLevelGuide(playerLevel,size)
-                                     and (not pending or #pending<12)
-                                     and AT.ExactLevelGuideOutdoorAlternativeMarker(q,rule,point,side) then
-                                     if not pending then pending={};p.levelingGatedStockStarts=pending end
--                                    pending[#pending+1]={quest=q,rule=rule}
-+                                    pending[#pending+1]={quest=q,rule=rule,
-+                                        historyPending=not historyLoaded and outdoorHard=="unknown_outdoor_prior" or nil}
-                                 end
-                             end
-                         end
-@@ -17098,6 +17099,40 @@ local function advancedLevelingOffer(rows,s,watch)
-         end
-     end
+@@ -17042,7 +17042,7 @@ end
+ -- A stationary chart's arrival window can be long exhausted when a
+ -- genuine level-up lands before the new level's native starter markers.
+ -- Reuse the existing visible forecast tick; no extra timer or map scan.
+-local function levelAdvanceScope(w,s,raw)
++local function levelAdvanceScope(w,s,raw,includeTaxi)
+     local stamp,view=s.levelingOfferIdentity,w.batchView
+     return positive(raw) and s.currentMap==raw and s.rawPlayerMap==raw
+         and s.currentPlaceID=="zone:"..raw and stamp and stamp.rawMapID==raw
+@@ -17050,12 +17050,41 @@ local function levelAdvanceScope(w,s,raw)
+         and (stamp.faction=="Alliance" or stamp.faction=="Horde")
+         and stamp.faction==safe(UnitFactionGroup,"player") and stamp.level==s.level
+         and s.level==AT.GetLiveLevelGuideLevel() and s.level<60
+-        and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
++        and safe(IsInInstance)==false and (includeTaxi or safe(UnitOnTaxi,"player")==false)
+         and view and view.GetLevelingColdScope and view:GetLevelingColdScope()
  end
-+-- A reload can expose a real signed starter marker before the player’s
-+-- earlier completion flags load. Unlike the turn-in watcher, this does
-+-- not require a new award event or an active prerequisite in the log.
-+function AT.PeekColdLevelingHistory(w,s,raw,probe)
-+    local pending=probe.history
-+    if pending and pending.left==0 then return end
-+    local rows=s.levelingGatedStockStarts
-+    if s.historyLoaded or type(rows)~="table" or #rows==0 or #rows>12 then return end
+ local function sameLevelAdvanceOwner(a,b)
+     return a and b and a.owner==b.owner and a.guid==b.guid and a.faction==b.faction and a.rawMapID==b.rawMapID
+ end
++-- The destination chart can become current a long time before landing.
++-- Its normal five offer reads can be over before the native NPC markers
++-- become available. Detect a real taxi exit on the same scoped chart;
++-- it only rearms those existing reads, never a waypoint or a route.
++function AT.RearmLevelingTaxiArrival(w,s,raw,probe)
++    local on=safe(UnitOnTaxi,"player")
++    local landing,riding=probe.landingStamp,probe.taxiStamp
++    if not landing and not riding and on~=true then return end
 +    local stamp=s.levelingOfferIdentity
-+    local scope=levelAdvanceScope(w,s,raw)
-+    if not scope then
-+        if pending then pending.left=0 end
++    if not levelAdvanceScope(w,s,raw,true) then
++        if landing then probe.left=0 end
++        probe.landingStamp,probe.taxiStamp,probe.taxiSeen=nil,nil,nil
 +        return
 +    end
-+    local now=safe(GetTime)
-+    if not number(now) then return end
-+    if not pending then
-+        local found
-+        for _,entry in ipairs(rows) do if entry.historyPending then found=true;break end end
-+        if not found then return end
-+        pending={stamp=stamp,scope=scope,left=3,delay=3,began=now}
-+        probe.history=pending
-+    elseif scope~=pending.scope or not sameLevelAdvanceOwner(pending.stamp,stamp)
-+        or pending.stamp.level~=stamp.level or now<pending.began or now-pending.began>17 then
-+        pending.left=0;return
++    if landing and (not sameLevelAdvanceOwner(landing,stamp) or landing.level~=stamp.level) then
++        probe.left,probe.landingStamp=0,nil
 +    end
-+    pending.delay=pending.delay-1
-+    if pending.delay>0 then return end
-+    pending.left=pending.left-1
-+    pending.delay=pending.left==2 and 4 or pending.left==1 and 8 or 0
-+    -- Probe only the already matched local rows, without a map or bulk
-+    -- history request. A positive flag can wake, never itself admit a start.
-+    if safe(w.HasFreshLevelingPaidPrerequisiteInput,w,true)==true then return stamp end
++    if on==true then
++        if probe.landingStamp then probe.left,probe.landingStamp=0,nil end
++        if sameLevelAdvanceOwner(riding,stamp) and riding.level==stamp.level then
++            probe.taxiSeen=true -- avoid treating a single transient positive as a ride
++        else probe.taxiStamp,probe.taxiSeen=stamp,nil end
++    elseif on==false then
++        if probe.taxiSeen and sameLevelAdvanceOwner(riding,stamp) and riding.level==stamp.level then
++            probe.left,probe.landingStamp=5,stamp
++        end
++        probe.taxiStamp,probe.taxiSeen=nil,nil
++    elseif not probe.taxiSeen then probe.taxiStamp=nil end -- an unread state is not a landing
 +end
- -- Native level can settle after the level-up event/census. A visible
- -- forecast cannot keep offering work from the old level until a tab click.
- function AT.RefreshVisibleLevelingPlayerLevel(self)
-@@ -17204,6 +17239,10 @@ function AT.FollowLevelingLocation(self)
-         or probe.cold.stamp~=snap.levelingOfferIdentity) and levelGuideColdInput(self,snap,raw) then
-         changed=reconsiderColdLeveling(snap,probe)
+ function AT.WatchLevelingLevelAdvance(w,before)
+     local after,probe=w.result,w.levelingProbe
+     if not (probe and before and after and positive(before.level) and positive(after.level)
+@@ -17213,6 +17242,7 @@ function AT.FollowLevelingLocation(self)
+             or not zone and field(mapInfo(raw),"mapType")==4 and snap.currentPlaceID
+                 and snap.currentPlaceID:match("^zone:")
      end
-+    if not changed and not watch and not probe.unlock then
-+        levelRefresh=AT.PeekColdLevelingHistory(self,snap,raw,probe)
-+        changed=levelRefresh~=nil
-+    end
-     if changed then
-         if self:RefreshJourneyEvidence(levelRefresh and levelRefresh.level,levelRefresh) then render() end
-         return true
-diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
-index ad29f10..c20947d 100644
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -11869,22 +11869,27 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
-     -- A paid gate can become readable without changing the already
-     -- captured marker. Recheck only the signed local hints on an explicit
-     -- visit. Payment wakes an ordinary census; it cannot admit a pickup.
--    function w:HasFreshLevelingPaidPrerequisiteInput()
-+    function w:HasFreshLevelingPaidPrerequisiteInput(coldOnly)
-         local s,Q=autoProspectSnapshot(self)
-         if not (s and self:IsShown() and prospectCensus==s and s.rawPlayerMap==s.currentMap
-             and type(s.levelingGatedStockStarts)=="table" and #s.levelingGatedStockStarts<=12) then return false end
-+        if coldOnly and (read(_G.QuestFrame and _G.QuestFrame.IsVisible,_G.QuestFrame)==true
-+            or read(_G.GossipFrame and _G.GossipFrame.IsVisible,_G.GossipFrame)==true) then return false end
-         local side=s.levelingOfferIdentity.faction=="Alliance" and 1 or s.levelingOfferIdentity.faction=="Horde" and 2
-         if not side then return false end
-         local cache={}
-         for _,entry in ipairs(s.levelingGatedStockStarts) do
-             local q=entry.quest
--            if read(Q.IsQuestFlaggedCompleted,q)==false and read(Q.IsOnQuest,q)==false
-+            if (not coldOnly or entry.historyPending and read(Q.IsQuestDisabledForSession,q)==false
-+                and read(Q.IsQuestTrivial,q)==false)
-+                and read(Q.IsQuestFlaggedCompleted,q)==false and read(Q.IsOnQuest,q)==false
-                 and read(Q.IsQuestDisabledForSession,q)~=true then
-                 local changed=false
-                 local function paid(prior)
-                     local proof=cache[prior]
-                     if not proof then
--                        local yes=exactHeldDeparture(Q,prior) and read(Q.IsRepeatableQuest,prior)==false
-+                        local yes=(not coldOnly or not (s.listedQuestIDs and s.listedQuestIDs[prior]))
-+                            and exactHeldDeparture(Q,prior) and read(Q.IsRepeatableQuest,prior)==false
-                             and read(Q.IsQuestReplayable,prior)~=true and read(Q.IsQuestFlaggedCompleted,prior)==true
-                         proof={paid=not not yes,changed=yes and
-                             (not (s.completed and s.completed[prior]==true) or s.listedQuestIDs and s.listedQuestIDs[prior])}
++    if not changed and positive(raw) then AT.RearmLevelingTaxiArrival(self,snap,raw,probe) end
+     if not changed and probe.left>0 and positive(snap.currentMap) then
+         probe.left=probe.left-1
+         -- An eligible profile can hydrate after the arrival event. Reuse
+@@ -17228,6 +17258,8 @@ function AT.FollowLevelingLocation(self)
+                 changed=AT.LevelingOfferKey(safe(Q and Q.GetQuestsOnMap,raw))~=snap.microKey
+             end
+         end
++        if changed and probe.landingStamp then levelRefresh=probe.landingStamp end
++        if probe.left==0 then probe.landingStamp=nil end
+     elseif not changed and probe.unlock then
+         changed=AT.PeekLevelingPaidUnlock(self,snap,probe)
+     elseif not changed and watch then
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index 15f2377..ee12a24 100644
+index ee12a24..25e6c80 100644
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1899
-+## Version: 1.5.1900
+-## Version: 1.5.1900
++## Version: 1.5.1901
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Route.lua b/NQT/Route.lua
-index 54e9ce4..8568965 100644
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -1143,9 +1143,9 @@ local function exteriorProof(t)
-     return goal,x,y
- end
- 
--local function currentSelectedTaxiGround(t)
-+local function currentSelectedTaxiGround(t,expected)
-     local map=call(t.chart,"player")
--    if not finite(map) or map<=0 or map%1~=0 then return end
-+    if not finite(map) or map<=0 or map%1~=0 or expected and map~=expected then return end
-     local current={}
-     for k,v in pairs(t) do current[k]=v end
-     -- No previous player position is carried. exteriorProof keeps the
-@@ -3747,6 +3747,7 @@ function AT.InitQuestRoute()
-     local nativeChanged,nativePathUpdated,warmPath,normalEvent,positionWake,movingReady,firstReady,visibleReady,visiblePacket,questWaypoint
-     local interiorWake,manualWake,selectedEndpointWake,indoorPinWake
-     local manualChartWake,otherNormalEvent,vehicleExitWake,vehicleChartWake
-+    local selectedTaxiNotice,selectedTaxiConflict
-     local function plottedReadyFinisher()
-         local snapshot=painted and painted.snapshot
-         if scopeTurnIn and selectionSource=="nearby-turn-in" and snapshot and snapshot.path
-@@ -3754,7 +3755,7 @@ function AT.InitQuestRoute()
-             and snapshot.selected.liveFinisher==true then return snapshot.selected end
-         return nil
-     end
--    local function onEvent(_,event,questID)
-+    local function onEvent(_,event,questID,nextMap)
-         if event=="ZONE_CHANGED_INDOORS" then
-             local phase=call(IsIndoors)
-             if interiorWake or indoorPinWake or not (ordinary(questID) and questID==nil and routeStatus=="interior"
-@@ -3837,6 +3838,23 @@ function AT.InitQuestRoute()
-             else return end
-         else
-             normalEvent=true
-+            local selected=taxiAuto
-+            if selected and selected.source=="selected" and routeStatus=="not_walking" then
-+                -- A chart event can share the return frame. It only
-+                -- corroborates the already observed selected taxi, not
-+                -- landing or a target. Contradictory/other events still
-+                -- leave their own ordinary route reconciliation alone.
-+                local tagged=event=="PLAYER_MAP_CHANGED" and finite(questID) and questID==selected.map
-+                    and finite(nextMap) and nextMap>0 and nextMap%1==0 and nextMap~=questID
-+                local zone=event=="ZONE_CHANGED_NEW_AREA" and ordinary(questID) and questID==nil
-+                    and ordinary(nextMap) and nextMap==nil
-+                local chart=tagged and nextMap or zone and call(selected.chart,"player")
-+                if finite(chart) and chart>0 and chart%1==0 and chart~=selected.map
-+                    and (not selectedTaxiNotice or rawequal(selectedTaxiNotice.t,selected)
-+                        and selectedTaxiNotice.map==chart) then
-+                    selectedTaxiNotice=selectedTaxiNotice or {t=selected,map=chart}
-+                else selectedTaxiConflict=true end
-+            end
-             if (event=="PLAYER_MAP_CHANGED" or event=="ZONE_CHANGED_NEW_AREA")
-                 and ordinary(questID) and questID==nil then
-                 if taxiManual and routeStatus=="not_walking" then manualChartWake=taxiManual
-@@ -3867,7 +3885,10 @@ function AT.InitQuestRoute()
-             call(AT.OnPinnedTravelNativeWaypointChanged)
-         end
-         if event=="PLAYER_REGEN_ENABLED" and not wantRoute() then
--            if not eventPending then normalEvent,manualChartWake,otherNormalEvent,vehicleChartWake=nil,nil,nil,nil end
-+            if not eventPending then
-+                normalEvent,manualChartWake,otherNormalEvent,vehicleChartWake=nil,nil,nil,nil
-+                selectedTaxiNotice,selectedTaxiConflict=nil,nil
-+            end
-             pcall(updateStockQuestArrow);updateObserver();return
-         end
-         if eventPending then return end
-@@ -3876,6 +3897,8 @@ function AT.InitQuestRoute()
-             eventPending=nil
-             local normal,changed,path,previous,pose,ready,initial,visible,packet=normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake,movingReady,firstReady,visibleReady,visiblePacket
-             local pendingWaypoint,interior=questWaypoint,interiorWake
-+            local selectedNotice=not selectedTaxiConflict and selectedTaxiNotice
-+            selectedTaxiNotice,selectedTaxiConflict=nil,nil
-             local manual,endpoint,leftInterior=manualWake,selectedEndpointWake,indoorPinWake
-             local vehicle=vehicleExitWake
-             local vehicleChart=vehicle and rawequal(vehicleChartWake,vehicle) and not otherNormalEvent
-@@ -3916,10 +3939,12 @@ function AT.InitQuestRoute()
-                 if interior and interior.source=="selected" then
-                     if interior.taxi and taxiAuto==interior and routeStatus=="not_walking" then
-                         -- A generic control event consumes the confirmed
--                        -- taxi receipt. Do not wait or retry on invalid
--                        -- footing, and let an ordinary map event take priority.
-+                        -- taxi receipt. Permit a compatible chart notice
-+                        -- only if the currently dry chart actually changed;
-+                        -- every other normal event keeps ordinary priority.
-                         setTaxiRouteReceipts(nil)
--                        local ground=not normal and currentSelectedTaxiGround(interior)
-+                        local chart=normal and selectedNotice and rawequal(selectedNotice.t,interior) and selectedNotice.map
-+                        local ground=(not normal or chart) and currentSelectedTaxiGround(interior,chart or nil)
-                         if ground then exteriorWake,outside=ground,true end
-                     end
-                 else
