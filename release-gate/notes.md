@@ -1,3 +1,2 @@
-# Nexus Quest Tools 1.5.1936
-
-- Leveling and Compare Plans no longer suggest accepting a dungeon quest you already picked up when another quest leaves the log at the same time. The guide verifies the exact new log entry and keeps other eligible pickups and stronger plans. Tested 40 quests across 21 dungeons on all three supported WoW Forever builds.
+- Level Guide and Compare Plans can recover 24 verified dungeon quest pickups across 14 dungeons when previously missing game-reported quest XP becomes readable. Dungeon run recommendations, quest eligibility, and manual previews are unchanged.
+- The route advances to the verified turn-in on 11 supported walking routes when a manually watched objective becomes ready. This uses the normal routing solver without changing route geometry, direction, or map pins.
