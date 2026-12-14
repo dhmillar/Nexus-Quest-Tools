@@ -1,2 +1,2 @@
-- Level Guide and Compare Plans can recover 24 verified dungeon quest pickups across 14 dungeons when previously missing game-reported quest XP becomes readable. Dungeon run recommendations, quest eligibility, and manual previews are unchanged.
-- The route advances to the verified turn-in on 11 supported walking routes when a manually watched objective becomes ready. This uses the normal routing solver without changing route geometry, direction, or map pins.
+- Keep verified walking directions visible when switching between the stock and OpenMap controller views on an already-open map. Tested 32 existing routes without changing paths, pins or the minimap.
+- Level Guide stops recommending seven obsolete one-time introductions when the game confirms the equivalent quest was turned in. A currently offered quest or a separate faction path remains eligible.
