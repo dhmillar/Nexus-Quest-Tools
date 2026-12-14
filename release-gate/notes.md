@@ -1,6 +1,6 @@
-# Nexus Quest Tools 1.5.1934
+# Nexus Quest Tools 1.5.1935
 
-- Leveling and Compare Plans refresh the game's latest group-size recommendations without overriding your chosen party size. This prevents stale advice from ruling out a suitable quest or recommending one that requires more players.
-- Restored routing from a deliberate left-click on a verified active quest icon in the OpenMap stitched world map on API 7. Dragging, alternate clicks, and existing waypoints are unaffected.
+- Leveling and Compare Plans now show verified dungeon pickups when the game confirms their prerequisites were turned in, without needing an unrelated refresh. Alternative prerequisites and stronger outdoor plans are preserved.
+- When you change zones or continents on the Blizzard world map, eligible pinned walking routes redraw on the correct chart or clear if the route does not belong there. The minimap route and waypoint are unchanged.
 
-Verified in offline fixtures for WoW Forever builds 71139, 71309, and 71346.
+Verified offline on WoW Forever builds 71139, 71309, and 71346.
