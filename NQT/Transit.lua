@@ -1843,6 +1843,128 @@ local function menethilThroughPin(origin,goal,x,y,tx,ty,side)
     end
     if current() then return current,inland end
 end
+-- Retain only these existing directed options when a verified dry
+-- player pose temporarily has no stock map vector. The checked pin is
+-- the original transport stop, not a boarding or walking destination.
+local function recoveredLocalVessel(origin,goal,x,y,tx,ty,side,owns)
+    local from,to,via,mode
+    if side=="Alliance" and origin.map==1437 and goal.map==1424 then
+        from,to,mode=menethilLoop,southshoreLoop,"ferry"
+    elseif side=="Alliance" and origin.map==1424 and goal.map==1437 then
+        from,to,via,mode=southshoreLoop,menethilLoop,auberdineLoop,"ferry"
+    elseif side=="Horde" and origin.map==1434 and goal.map==1420 then
+        from,to,mode=gromgolToUndercity,undercityToGromgol,"zeppelin"
+    elseif side=="Horde" and origin.map==1420 and goal.map==1434 then
+        from,to,mode=undercityToGromgol,gromgolToUndercity,"zeppelin"
+    else return end
+    if (tx-to.wx)^2+(ty-to.wy)^2>.10^2 then return end
+    local maps,db,character,api,addon=C_Map,AT.db,AT.char,OpenMapAPI,OpenMap
+    local info,best,position,forward,inverse,city,hit=maps.GetMapInfo,maps.GetBestMapForUnit,
+        maps.GetPlayerMapPosition,maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos,maps.IsCityMap,maps.GetMapInfoAtPosition
+    local get,has,vector,body,ground=maps.GetUserWaypoint,maps.HasUserWaypoint,
+        CreateVector2D,UnitPosition,AT.IsRecoveredWaypointOriginGround
+    local read,nav=AT.GetManualTaxiWalkingPin,AT.GetWalkingNavigationID
+    local build,atlas=buildEpoch(),AT.NQTDB
+    local pin,owner,epoch,source=safe(read,goal.map)
+    local function exact(p)
+        return checkedPoint(p) and p.map==goal.map and p.x==goal.x and p.y==goal.y
+    end
+    if not (ordinary(hit) and type(hit)=="function" and exact(pin) and ordinary(owner)
+        and type(owner)=="table" and num(epoch) and ordinary(source) and (source=="native" or source=="openmap")
+        and ordinary(api) and ordinary(addon) and atlas) then return end
+    local resolve,module,waypoint,noncompeting
+    if api~=nil or addon~=nil then
+        if not (ordinary(api) and type(api)=="table" and field(api,"major")==1
+            and num(field(api,"version")) and api.version>=7 and ordinary(addon) and type(addon)=="table") then return end
+        resolve=field(addon,"GetModule")
+        module=safe(resolve,addon,"worldmap",true)
+        waypoint=field(module,"WaypointPoint")
+        noncompeting=AT.IsNoncompetingOpenMapNativePin
+        if not (ordinary(waypoint) and type(waypoint)=="function") then return end
+    elseif source~="native" then return end
+    local kinds=Enum and Enum.UIMapType
+    local zone,continent=kinds and kinds.Zone or 3,kinds and kinds.Continent or 2
+    local function typed(row,id,kind,parent)
+        return field(row,"mapID")==id and field(row,"mapType")==kind and field(row,"parentMapID")==parent
+    end
+    local function readers()
+        return rawequal(maps,C_Map) and rawequal(db,AT.db) and rawequal(character,AT.char)
+            and rawequal(atlas,AT.NQTDB) and rawequal(api,OpenMapAPI) and rawequal(addon,OpenMap)
+            and rawequal(read,AT.GetManualTaxiWalkingPin) and rawequal(nav,AT.GetWalkingNavigationID)
+            and rawequal(info,maps.GetMapInfo) and rawequal(hit,maps.GetMapInfoAtPosition)
+            and rawequal(best,maps.GetBestMapForUnit) and rawequal(position,maps.GetPlayerMapPosition)
+            and rawequal(forward,maps.GetWorldPosFromMapPos) and rawequal(inverse,maps.GetMapPosFromWorldPos)
+            and rawequal(city,maps.IsCityMap) and rawequal(get,maps.GetUserWaypoint) and rawequal(has,maps.HasUserWaypoint)
+            and rawequal(body,UnitPosition) and rawequal(vector,CreateVector2D)
+            and rawequal(ground,AT.IsRecoveredWaypointOriginGround)
+            and (not module or rawequal(addon.GetModule,resolve) and rawequal(module.WaypointPoint,waypoint)
+                and rawequal(noncompeting,AT.IsNoncompetingOpenMapNativePin))
+    end
+    local function pinNow()
+        local q,kind=safe(nav)
+        if not (num(q) and q==-1 and ordinary(kind) and kind=="waypoint"
+            and (not module or field(api,"major")==1 and num(field(api,"version")) and api.version>=7
+                and rawequal(safe(resolve,addon,"worldmap",true),module))) then return false end
+        if module and source=="native" then
+            local ok,m,a,b,active=pcall(waypoint)
+            if safe(noncompeting,ok,m,a,b,active,pin)~=true then return false end
+        end
+        local p,o,e,k=safe(read,goal.map)
+        return exact(p) and rawequal(o,owner) and num(e) and e==epoch and ordinary(k) and k==source and owns() and readers()
+    end
+    local function phaseNow()
+        return readers() and transitEnabled() and buildEpoch()==build
+            and taxiFlag(UnitFactionGroup,side,"player") and taxiFlag(best,origin.map,"player")
+            and taxiFlag(UnitInVehicle,false,"player") and taxiFlag(IsFalling,false)
+            and taxiFlag(UnitIsDeadOrGhost,false,"player") and taxiFlag(IsIndoors,false) and taxiFlag(IsInInstance,false)
+            and taxiFlag(IsSwimming,false) and taxiFlag(IsFlying,false) and taxiFlag(InCombatLockdown,false)
+            and taxiFlag(UnitOnTaxi,false,"player")
+    end
+    local sampledZ
+    local function bodyNow()
+        local a,b,z,w=safe(body,"player")
+        if not (num(a) and num(b) and num(z) and num(w) and w==0
+            and (a-x)^2+(b-y)^2<=.10^2 and (not sampledZ or math.abs(z-sampledZ)<=.20)
+            and safe(ground,origin,0,a,b,z)==true) then return false end
+        sampledZ=sampledZ or z
+        return readers()
+    end
+    local function dryNow()
+        local ok,p=pcall(position,origin.map,"player")
+        if not ok or not ordinary(p) then return false end
+        if p~=nil then
+            local u,v=safe(function()return p:GetXY()end)
+            if not num(u) or not num(v) or u~=0 or v~=0 then return false end
+        end
+        if not (phaseNow() and bodyNow()
+            and typed(safe(info,1415),1415,continent,947) and typed(safe(info,origin.map),origin.map,zone,1415)
+            and typed(safe(info,goal.map),goal.map,zone,1415)
+            and taxiFlag(city,false,origin.map) and taxiFlag(city,false,goal.map)) then return false end
+        local m,v=safe(inverse,0,safe(vector,x,y),1415)
+        local u,k=coordinates(v)
+        if not (num(m) and m==1415 and u and (u~=0 or k~=0)) then return false end
+        local w,p=safe(forward,1415,v)
+        local a,b
+        if ordinary(p) and p then a,b=safe(p.GetXY,p) end
+        return num(w) and w==0 and num(a) and num(b) and (a-x)^2+(b-y)^2<=.10^2
+            and typed(safe(hit,1415,u,k),origin.map,zone,1415) and bodyNow() and phaseNow()
+    end
+    if not (pinNow() and dryNow()) then return end
+    local board,land=projectShipStop(from),projectShipStop(to)
+    local middle=via and projectShipStop(via)
+    if not (board and land and (not via or middle and classicTravelChart(middle.map,1,false))) then return end
+    local function stop(p,s)
+        local w,x,y=fromMap(p.map,p)
+        return num(w) and w==s.world and num(x) and num(y) and (x-s.wx)^2+(y-s.wy)^2<=.10^2
+    end
+    if not (stop(board,from) and stop(land,to) and (not via or stop(middle,via))
+        and pinNow() and dryNow() and pinNow() and bodyNow() and phaseNow()) then return end
+    local instruction=("At %s (%.1f, %.1f), look for the %s to %s%s. Walking and boarding paths are unverified."):format(
+        from.name,board.x*100,board.y*100,mode,to.name,middle and (" via "..via.name.."; stay aboard there") or "")
+    return {{id=("local-verified-%d>%d"):format(from.map,to.map),stage="recovered_local_vessel",
+        mode=mode.."_option",complete=false,board=board,land=land,via=middle,
+        goal={map=goal.map,x=goal.x,y=goal.y},instruction=instruction}}
+end
 function AT.GetOverseasPinCrossings(origin,goal)
     if not transitEnabled() or not verifiedTransportBuild() or not checkedPoint(origin) or not checkedPoint(goal)
         or safe(IsIndoors)~=false or safe(IsInInstance)~=false or safe(IsSwimming)~=false
@@ -1925,7 +2047,13 @@ function AT.GetOverseasPinCrossings(origin,goal)
         elseif w~=goalCapitalWorld then return end
         endWorld,tx,ty=w,x,y
     else endWorld,tx,ty=checkedWorld(goal,goalCapitalWorld) end
-    if startWorld==nil or endWorld==nil or (not island and startWorld==endWorld) then return end
+    if startWorld==nil or endWorld==nil then return end
+    if not island and startWorld==endWorld then
+        if ownsOrigin and startWorld==0 and not (originCapital or goalCapital or targetStock) then
+            return recoveredLocalVessel(origin,goal,x,y,tx,ty,side,ownsOrigin)
+        end
+        return
+    end
     if ownsOrigin and (startWorld==endWorld or originCapital
         or not recoveredDryPose(origin,startWorld,x,y)) then return end
     if island and ((originIsland and startWorld~=1) or (goalIsland and endWorld~=1)

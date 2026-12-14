@@ -1276,6 +1276,8 @@ local function renderControllerCrossing(map,status,quest,snapshot)
         and (status=="unreachable" or status=="offmesh" or status=="provider_missing")
         and (side=="Horde" and (origin.map==1434 and goal.map==1420 or origin.map==1420 and goal.map==1434)
             and "zeppelin" or side=="Alliance" and (origin.map==1437 and goal.map==1424 or southshoreThrough) and "ferry")
+    local recoveredLocal=sw==0 and gw==0 and not alias and not stock and recovered
+        and not (liftStaging or zeppelinStaging) and optionStatus(status)
     -- The existing Freewind walk has ended on its signed approach,
     -- not at the pin or on a moving lift.
     local lift=liftStaging and build=="71346" and side=="Horde" and sw==1 and gw==1
@@ -1312,7 +1314,7 @@ local function renderControllerCrossing(map,status,quest,snapshot)
         end
         return call(ground,origin,sw,x,y,z)==true
     end
-    if not ((lift or zeppelinStaging or skycutter or (sw==0 or sw==1) and (gw==0 or gw==1) and (sw~=gw or sameIslandCrossing or feralas or localMode))
+    if not ((lift or zeppelinStaging or skycutter or (sw==0 or sw==1) and (gw==0 or gw==1) and (sw~=gw or sameIslandCrossing or feralas or localMode or recoveredLocal))
         and startWorld==sw and finite(X) and finite(Y) and finite(startX) and finite(startY) and finite(startZ)
         and (startX-X)^2+(startY-Y)^2<=.10^2 and call(best,"player")==origin.map
         and signedGround(startX,startY,startZ)) then return false end
@@ -1514,7 +1516,8 @@ local function renderControllerCrossing(map,status,quest,snapshot)
         and (lift or zeppelinStaging or skycutter or feralas or localMode or first.complete==false and (first.mode=="ferry_option" or first.mode=="zeppelin_option")
             and (sameIslandCrossing and islandOption(first) or not sameIslandCrossing
                 and (first.stage=="crossing_option" or first.stage=="ferry_transfer_option" or first.stage=="named_crossing_option"
-                    or first.stage=="menethil_through_inland_option" and first.menethilThrough==true))
+                    or first.stage=="menethil_through_inland_option" and first.menethilThrough==true
+                    or recoveredLocal and first.stage=="recovered_local_vessel"))
             and sameTravelPoint(first.goal,goal) and first.board and first.land and not first.eta and not first.waypoints)) then return false end
     local function islandTransferKey(v)
         if not (clean(v) and type(v)=="table" and v.stage=="ferry_transfer_option" and v.mode=="ferry_option"
@@ -1626,6 +1629,16 @@ local function renderControllerCrossing(map,status,quest,snapshot)
                 return fresh~=nil and fresh.instruction==first.instruction
                     and sameTravelPoint(fresh.board,first.board) and sameTravelPoint(fresh.land,first.land)
                     and (not southshoreThrough or sameTravelPoint(fresh.via,first.via))
+                    and current(false) and skyOwns() and samePin()
+            elseif recoveredLocal then
+                local again=ferryChoices(origin,target,nil,recovered)
+                local v=clean(again) and type(again)=="table" and rawget(again,1)
+                return first.stage=="recovered_local_vessel" and clean(v) and type(v)=="table"
+                    and v.stage==first.stage and v.id==first.id and v.mode==first.mode and v.instruction==first.instruction
+                    and v.complete==false and not v.eta and not v.waypoints and not v.transfer
+                    and sameTravelPoint(v.goal,goal) and sameTravelPoint(v.board,first.board)
+                    and sameTravelPoint(v.land,first.land)
+                    and (v.via==nil and first.via==nil or sameTravelPoint(v.via,first.via))
                     and current(false) and skyOwns() and samePin()
             elseif first.menethilThrough==true then
                 local again=ferryChoices(origin,target,stock,recovered)

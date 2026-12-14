@@ -10385,6 +10385,18 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         -- Yards can change on either side of a settled result without
         -- needing a redraw. A transition between work and nil does not.
     end
+    -- Readiness may first settle on an XP event, just before the
+    -- movement tick. Test the currently shown action against the same
+    -- transition in either path without querying another map or route.
+    function frame:NearbyOutdoorFinishChanged(prior,nextFinish)
+        local pane=areaPicker.recovery
+        local shown=pane and pane:IsShown() and pane.work and pane.work.nearbyFinish and pane.work or nil
+        local entered=nextFinish and not self:SameNearbyOutdoorFinish(prior,nextFinish)
+        if not (shown or entered) or not self:GetLevelingColdScope() then return end
+        local allowed=self:CanPauseOffChartLevelingPlan(self.activityBestArea,true)
+        return shown and not self:SameNearbyOutdoorFinish(shown,allowed and nextFinish or nil)
+            or entered and allowed
+    end
     function frame:MatchNearbyDungeonHandIn(plan,allowed)
         local t=plan and plan.token
         -- Same proximity ceiling as a ready outdoor interruption. The
@@ -10501,7 +10513,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             return self:Update()
         end
         if self.areaMode=="leveling" and self.activityDecision then
+            local previous=self.activityDecision.nearbyFinish
             self:RefreshLevelingActivity(true)
+            -- A fresh XP read must not consume a nearby hand-in before
+            -- its first render. updateAreas already owns the normal paint
+            -- when skipRank is set; never re-enter it from its own render.
+            if not skipRank and self:NearbyOutdoorFinishChanged(previous,
+                self.activityDecision and self.activityDecision.nearbyFinish) then return self:Update() end
             if self.RefreshPlanBoard then self:RefreshPlanBoard() end
             if self.ReconcileRecoveryPayout then self:ReconcileRecoveryPayout() end
         end
@@ -13251,15 +13269,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local nextNearby=frame:MatchNearbyDungeonHandIn(ready,canCheckNearby)
                 local old=frame.activityDecision
                 local prior,priorRun,priorNearby=old and old.payout,old and old.afterRun,old and old.nearbyDungeonHandIn
-                -- This was already calculated by the scoped payout read,
-                -- but outdoor hand-ins did not wake on crossing 75 yards.
-                local shownFinish=emptyPane and emptyPane:IsShown() and emptyPane.work
-                    and emptyPane.work.nearbyFinish and emptyPane.work or nil
-                local oldFinish=old and old.nearbyFinish
-                local entered=nextFinish and not frame:SameNearbyOutdoorFinish(oldFinish,nextFinish)
-                local canFinish=(shownFinish or entered) and frame:CanPauseOffChartLevelingPlan(frame.activityBestArea,true)
-                local outdoorChanged=(shownFinish and not frame:SameNearbyOutdoorFinish(shownFinish,canFinish and nextFinish or nil)
-                    or entered and canFinish) and frame:GetLevelingColdScope()
+                local outdoorChanged=frame:NearbyOutdoorFinishChanged(old and old.nearbyFinish,nextFinish)
                 if (prior or nextPayout) and read(AT.SameLevelingPayout,prior,nextPayout)~=true
                     or (priorRun or nextRun) and read(AT.SameLevelingPayout,priorRun,nextRun,true)~=true
                     or (priorNearby or nextNearby) and read(AT.SameLevelingPayout,priorNearby,nextNearby,true)~=true
