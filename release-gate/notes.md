@@ -1,6 +1,6 @@
-# Nexus Quest Tools 1.5.1931
+# Nexus Quest Tools 1.5.1932
 
-- Level Guide and Top 10: a bag count that WoW is not currently reporting no longer counts as having all the materials. The guide keeps the confirmed pickup and objective zone visible as a bag check, without adding the reward to runnable XP, and updates when a real bag count returns. Stronger available quests stay ranked.
-- Routing: an already-solved manual pin route follows the visible OpenMap world-map canvas when it opens, rather than waiting for the next routine redraw. The minimap route, pin, and solved geometry remain unchanged.
+- Dungeon Guide: opening a linked quest step now reflects a newly accepted quest, a quest ready to turn in, or a quest just completed, without asking you to close the chain or select a different quest.
+- The embedded Dungeon Guide map now marks verified outdoor hand-in NPCs instead of showing only the zone when the current game marker and recorded recipient agree. It leaves your existing waypoint and tracking alone.
 
-Verified using offline UI-entry fixtures for WoW Forever builds 71139, 71309, and 71346. No in-game test is claimed.
+Verified offline on WoW Forever builds 71139, 71309, and 71346.
