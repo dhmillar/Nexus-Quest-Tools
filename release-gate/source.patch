@@ -1,126 +1,375 @@
-diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
-index 925d045..6e210eb 100644
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -7981,8 +7981,8 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
-         b=tonumber(b)
-         if v~="1.60.1" or not (b==71139 or b==71309 or b==71346) then return end
-         local here=currentRankingPosition(map)
--        if not here then return end
-         local best,checked
-+        local contacts={}
-         local source=AT.NQTDB and AT.NQTDB.ObjectiveSpots
-         for _,p in ipairs(s.places or {}) do
-             if p.kind=="zone" and p.id==s.currentPlaceID and p.map==map then
-@@ -8016,9 +8016,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
-                             local x,y=read(Q.GetNextWaypointForMap,quest,map)
-                             if o and o.type=="monster" and not o.finished and o.numRequired-o.numFulfilled==1
-                                 and type(x)=="number" and x>0 and x<1 and type(y)=="number" and y>0 and y<1 then
--                                local dx,dy=(x-here.x)*here.w,(y-here.y)*here.h
--                                local dist=dx*dx+dy*dy
--                                if dist<=100^2 and (not best or dist<best.finalDistance) then
-+                                do
-                                     local matching=false
-                                     for _,s in ipairs(witness[4]) do
-                                         if s[1]~=map then matching=false;break end
-@@ -8034,9 +8032,17 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
-                                         if verified and verified.phase=="objectives" and not verified.textOnly
-                                             and verified.x==x and verified.y==y and reward==q.exactXP
-                                             and safeTitle(o.text) then
--                                            verified.finalDistance=dist
--                                            verified.objective=o.text
--                                            best=verified
-+                                            contacts[#contacts+1]={id=quest,x=x,y=y}
-+                                            if here then
-+                                                local dx,dy=(x-here.x)*here.w,(y-here.y)*here.h
-+                                                local dist=dx*dx+dy*dy
-+                                                if dist<=100^2 and (not best or dist<best.finalDistance
-+                                                    or dist==best.finalDistance and quest<best.id) then
-+                                                    verified.finalDistance=dist
-+                                                    verified.objective=o.text
-+                                                    best=verified
-+                                                end
-+                                            end
-                                         end
-                                     end
-                                 end
-@@ -8047,8 +8053,50 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
-                 break
-             end
-         end
-+        if #contacts>0 then
-+            self.finalMarkerApproach={snapshot=s,stamp=stamp,chart=map,contacts=contacts,near=best and best.id}
-+        end
-         return best
-     end
-+    function pane:RefreshFinalMarkerApproach()
-+        local prior=self.finalMarkerApproach
-+        if not prior then return end
-+        local s=w.result
-+        local stamp=s and s.levelingOfferIdentity
-+        local chart=prior.chart
-+        if prior.snapshot~=s or prior.stamp~=stamp or not stamp or not frame:GetLevelingColdScope()
-+            or frame.dungeonManualOwner or stamp.owner~=AT.char or stamp.guid~=characterKey()
-+            or stamp.faction~=read(UnitFactionGroup,"player") or stamp.level~=read(AT.GetLiveLevelGuideLevel)
-+            or chart~=read(C_Map and C_Map.GetBestMapForUnit,"player") then
-+            self.finalMarkerApproach=nil
-+            return
-+        end
-+        if read(UnitOnTaxi,"player")~=false or read(IsIndoors)~=false or read(IsInRaid)~=false
-+            or read(IsInInstance)~=false or read(UnitIsDeadOrGhost,"player")~=false then
-+            self.finalMarkerApproach=nil
-+            if prior.near then frame:Update();return true end
-+            return
-+        end
-+        if w:HasQueuedGuideCensus() then return end
-+        local here=currentRankingPosition(chart)
-+        if not here then return end
-+        local candidate,nearest
-+        for _,p in ipairs(prior.contacts) do
-+            local dx,dy=(p.x-here.x)*here.w,(p.y-here.y)*here.h
-+            local distance=dx*dx+dy*dy
-+            if distance<=100^2 and (not nearest or distance<nearest or distance==nearest and p.id<candidate) then
-+                candidate,nearest=p.id,distance
+diff --git a/NQT/DungeonReadiness.lua b/NQT/DungeonReadiness.lua
+index 96ae6ae..451b801 100644
+--- a/NQT/DungeonReadiness.lua
++++ b/NQT/DungeonReadiness.lua
+@@ -877,6 +877,89 @@ local function openPickupMenu(row,result,scope,place,memo)
+     return menu.guid,difficulty
+ end
+ 
++-- Accept a held exterior objective only where live quest identity,
++-- phase, native map/point, and a matching unfinished objective witness
++-- all agree. This is an objective preview, never instance access or XP.
++local function heldExteriorObjective(result,q,scope)
++    if not (scope and field(q,"held")==true and field(q,"confirmed")==true and field(q,"status")=="In log"
++        and not (q.journeyUnavailable or q.journeyFailed or q.journeyActiveRepeat or q.levelingPayoutDelay
++            or q.levelingReputationDelay or q.journeySplitDungeonProgress or q.journeyWingMap~=nil)
++        and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
++        and safe(IsInRaid)==false and safe(UnitIsDeadOrGhost,"player")==false) then return end
++    local version,build=safe(GetBuildInfo)
++    build=tonumber(build)
++    if version~="1.60.1" or build~=71139 and build~=71309 and build~=71346 then return end
++    local id=q.id
++    local Q=C_QuestLog
++    local def=field(AT.ForeverLevelGuideQuests,id)
++    local signed=field(field(AT.NQTDB,"ObjectiveSpots"),id)
++    if not (positive(id) and title(q.name) and field(def,9)==q.name and usable(signed,"table")
++        and #signed>=1 and #signed<=8 and field(result.completed,id)==false
++        and field(result.listedQuestIDs,id)==true and not (field(result.hiddenQuestIDs,id)
++            or field(result.retiredPending,id) or field(field(scope.owner,"levelGuideTurnIns"),id))
++        and safe(Q.IsOnQuest,id)==true and safe(Q.IsQuestFlaggedCompleted,id)==false
++        and safe(Q.IsQuestDisabledForSession,id)==false and safe(Q.IsFailed,id)==false
++        and safe(Q.IsRepeatableQuest,id)==false and safe(Q.IsQuestReplayable,id)~=true
++        and safe(Q.ReadyForTurnIn,id)==false) then return end
++    local starterSide,allowed
++    local side=scope.faction=="Alliance" and 1 or 2
++    for _,pack in ipairs({AT.LevelGuideQuestGivers or {},AT.LevelGuideMoreOffers or {}}) do
++        for _,r in ipairs(field(pack,id) or {}) do
++            local faction=field(r,4)
++            if faction==0 or faction==1 or faction==2 then
++                starterSide=true
++                allowed=allowed or faction==0 or faction==side
 +            end
 +        end
-+        if candidate~=prior.near then
-+            -- Only movement relative to an already proved marker wakes
-+            -- the normal display. Revalidate its exact quest and phase
-+            -- there; this position check does not scan the quest log.
-+            self.finalMarkerApproach=nil
-+            frame:Update()
-+            return true
++    end
++    if starterSide and not allowed then return end
++    local index=safe(Q.GetLogIndexForQuestID,id)
++    local row=positive(index) and index<=128 and safe(Q.GetInfo,index)
++    local complete=field(row,"isComplete")
++    if not (field(row,"questID")==id and field(row,"title")==q.name and field(row,"level")==field(def,2)
++        and field(row,"isHeader")==false and field(row,"isHidden")==false and field(row,"isTask")==false
++        and (complete==false or complete==0)) then return end
++    local m=safe(Q.GetQuestUiMapID,id,true)
++    local also=safe(_G.GetQuestUiMapID,id,true)
++    local area=chart(m)
++    if not (area and safe(AT.GetLevelGuidePlayerZoneChart,m)==m and (also==nil or also==0 or also==m)) then return end
++    local x,y=safe(Q.GetNextWaypointForMap,id,m)
++    if not (xy(x,y) and x>0 and y>0 and x<1 and y<1) then return end
++    local phase=safe(AT.GetLevelGuideFollowHeldMapProof,q,"objectives",result)
++    if field(phase,"map")~=m or phase.x~=x or phase.y~=y then return end
++    local data,live=field(def,10),safe(Q.GetQuestObjectives,id)
++    if not (usable(data,"table") and usable(live,"table") and #data>=1 and #data<=8 and #live==#data) then return end
++    local matched=false
++    local count=0
++    for i,o in pairs(live) do
++        count=count+1
++        if not positive(i) or i>#data or count>#data then return end
++        local d=data[i]
++        local kind=field(d,1)==1 and "monster" or field(d,1)==2 and "item"
++        local entity,n=field(d,2),field(d,3)
++        local liveID=kind=="item" and field(o,"itemID") or field(o,"npcID") or field(o,"creatureID")
++        local done,have=field(o,"finished"),field(o,"numFulfilled")
++        local text=field(o,"text")
++        if not (kind and positive(entity) and positive(n) and field(o,"type")==kind and field(o,"numRequired")==n
++            and (liveID==nil or liveID==entity) and title(text) and type(done)=="boolean" and number(have)
++            and have%1==0 and have<=n and done==(have==n)
++            and safe(AT.IsScriptedQuestObjective,id,o,text)==false) then return end
++        for _,w in ipairs(signed) do
++            local points=field(w,4)
++            if field(w,1)==kind and field(w,2)==entity and field(w,3)==n
++                and usable(points,"table") and #points>=1 and #points<=128 then
++                for _,p in ipairs(points) do
++                    if field(p,1)==m and xy(field(p,2),field(p,3)) and math.abs(x-p[2])+math.abs(y-p[3])<=.018 then
++                        if done then return end -- old completed point cannot drive this phase
++                        matched=true
++                    end
++                end
++            end
 +        end
 +    end
-     local function sameWork(a,b)
-         return a and b and a.id==b.id and a.phase==b.phase and a.actor==b.actor and a.map==b.map and a.raw==b.raw
-             and a.level==b.level and a.owner==b.owner and a.guid==b.guid and a.name==b.name and a.place.id==b.place.id
-@@ -12504,6 +12552,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
-     end
-     local function updateAreas()
-         if emptyPane then
-+            emptyPane.finalMarkerApproach=nil
-             emptyPane:Hide();emptyPane.chapter,emptyPane.autoPrep,emptyPane.autoBag=nil,nil,nil;emptyPane.resume:Hide()
-             if emptyPane.compare then emptyPane.compare:Hide() end
++    if matched and count==#data then return {map=m,area=area,x=x,y=y} end
++end
++
+ -- A hard-locked quest isn't an available quest row. Keep each eligible
+ -- independent blocker in a separate read-only Browse review. Never award
+ -- pickup availability, XP, party access or a route from a prerequisite.
+@@ -995,6 +1078,23 @@ local function dungeonPrerequisiteRecoveries(result,place,plan,scope,focusID)
          end
-@@ -13147,6 +13196,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
-                 if AT.FollowLevelingLocation(w) or frame:RefreshSettledLevelingRoster()
-                     or frame:RefreshSettlingLevelingWork() then fieldElapsed=0;return end
-                 if frame:RefreshSettlingMainTurnIn() then return end
-+                if emptyPane and emptyPane:RefreshFinalMarkerApproach() then fieldElapsed=0;return end
-                 if frame:RefreshNextLevelForecast(true) then frame:Update();return end
+         if map then return actor,chart(map),map,x,y end
+     end
++    local function verifiedPrerequisiteObjective(prior,name)
++        local point
++        for _,place in ipairs(field(result,"places") or {}) do
++            if place.kind=="zone" or place.kind=="dungeon" then
++                for _,q in ipairs(place.quests or {}) do
++                    if q.id==prior and q.name==name and q.held and q.confirmed then
++                        local here=heldExteriorObjective(result,q,scope)
++                        if here then
++                            if point and (point.map~=here.map or point.x~=here.x or point.y~=here.y) then return end
++                            point=here
++                        end
++                    end
++                end
++            end
++        end
++        return point
++    end
+     local function corroboratedReady(prior,record)
+         local definitions=field(record,10)
+         local objectives=safe(Q.GetQuestObjectives,prior)
+@@ -1070,13 +1170,14 @@ local function dungeonPrerequisiteRecoveries(result,place,plan,scope,focusID)
+             actor,area,recipientMap,recipientX,recipientY=verifiedRecipient(found.id,found.name)
+         end
+         if contact then actor,area=contact.actor,contact.area end
++        local objective=qualified and found.phase=="objectives" and verifiedPrerequisiteObjective(found.id,found.name) or nil
+         return {owner=owner,guid=scope.guid,faction=scope.faction,level=scope.level,raw=scope.rawMapID,place=place.id,
+             blockedID=candidate.id,blockedName=candidate.name,priorID=qualified and found.id or contact and offered or nil,
+             phase=qualified and found.phase or contact and "pickup" or nil,
+             priorName=(qualified or contact) and name or nil,label=label,actor=actor,area=area,
+             entity=contact and contact.entity or nil,contactMap=contact and contact.map or nil,
+             x=contact and contact.x or nil,y=contact and contact.y or nil,
+-            recipientMap=recipientMap,recipientX=recipientX,recipientY=recipientY}
++            recipientMap=recipientMap,recipientX=recipientX,recipientY=recipientY,objective=objective}
+     end
+     local reviews={}
+     for _,candidate in ipairs(candidates) do
+@@ -1140,6 +1241,8 @@ function AT.ReadDungeonPrerequisiteReviewText(recovery)
+             .."Then recheck the dungeon follow-up."
+     end
+     if recovery.phase~="ready" then
++        local area=field(recovery.objective,"area")
++        if title(area) then opening=opening.." Current objective in "..area..". This map does not plot a route." end
+         opening=opening.."\n\n"..(#lines>0 and table.concat(lines,"\n") or "Check its remaining steps in WoW's quest log.")
+     end
+     return opening
+@@ -1378,6 +1481,9 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
+         local objectiveChart=field(r.quest,"journeyLocalObjectiveMap")
+         local substep=safe(AT.GetLevelGuideDungeonSubstep,r.quest)
+         local submap,subtitle=field(substep,"map"),field(substep,"text")
++        local outside=inspectScene and selected and not (substep or upperWing or prep
++            or plan.preparation and plan.preparation.activeLabel or chart(objectiveChart))
++            and heldExteriorObjective(result,r.quest,scope)
+         if chart(submap) and title(subtitle) then
+             next("objectives",subtitle,r,submap)
+         elseif field(substep,"resolveBeforeEntry")==true then
+@@ -1389,6 +1495,9 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
+                 plan.preparation.phase=="objectives" and "exact_quest_requirements" or "quest_requirements_only")
+         elseif chart(objectiveChart) then
+             next("objectives","Continue "..r.name.." in "..chart(objectiveChart)..".",r,objectiveChart)
++        elseif outside then
++            next("objectives","Continue "..r.name.." in "..outside.area.." before entering the dungeon.",
++                r,outside.map,nil,nil,nil,"verified_exterior_objective")
+         elseif isHere then
+             next("objectives","Continue "..r.name.." inside "..plan.title..".",r,floorID)
+         elseif prep then
+diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
+index c5f1fe0..ae8f405 100644
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -16479,6 +16479,13 @@ render=function()
+                 pinKey=("%d:handin:%d:%.5f:%.5f"):format(prior.priorID,map,prior.recipientX,prior.recipientY)
              end
-         else locationElapsed=0 end
+             dossierLabel="PREREQUISITE HAND-IN"
++        elseif prior.phase=="objectives" and prior.objective and positive(prior.objective.map)
++            and validPoint(prior.objective.x,prior.objective.y) then
++            local objective=prior.objective
++            map=objective.map
++            dest={map=map,x=objective.x,y=objective.y,name="Current prerequisite objective",phase="objectives"}
++            pinKey=("%d:objective:%d:%.5f:%.5f"):format(prior.priorID,map,objective.x,objective.y)
++            dossierLabel="PREREQUISITE OBJECTIVE"
+         else
+             dossierLabel=prior.phase=="ready" and "PREREQUISITE HAND-IN" or "PREREQUISITE OBJECTIVES"
+         end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index c35c1e1..09255f5 100644
+index 09255f5..52581dc 100644
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1907
-+## Version: 1.5.1908
+-## Version: 1.5.1908
++## Version: 1.5.1909
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/Route.lua b/NQT/Route.lua
+index 8083711..c699332 100644
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -1143,6 +1143,7 @@ local function exteriorProof(t)
+     local qx,qy=call(function()return projected:GetXY()end)
+     if not (finite(back) and back==world and finite(qx) and finite(qy) and (qx-bx)^2+(qy-by)^2<=.1^2
+         and call(AT.IsRecoveredWaypointOriginGround,{map=t.map,x=x,y=y},world,bx,by,z)==true) then return end
++    if t.crossChart and not t.crossChart(bx,by,world) then return end
+     local manual=(t.taxi or t.advance) and t.source=="selected" or t.advance and t.source=="watched"
+     local goal=call(manual and t.selectedReader or AT.ReadAutomaticExteriorPoint,t.quest,t.map,t.source)
+     if manual then
+@@ -1203,7 +1204,7 @@ local function currentSelectedTaxiGround(t,expected,lateGoal)
+     if exteriorProof(current) then return current end
+ end
+ 
+-local function selectedQuestSwitch()
++local function selectedQuestSwitch(cross)
+     local old=painted
+     local snap=old and old.snapshot
+     local prior=snap and snap.selected
+@@ -1215,15 +1216,52 @@ local function selectedQuestSwitch()
+         and not (snap.path.verifiedDryFeeder or snap.path.durotarFloorArc or snap.path.teldrassilFloorArc)
+         and finite(now) and finite(old.at) and now>=old.at and now-old.at<=.8) then return end
+     local map=call(C_Map and C_Map.GetBestMapForUnit,"player")
+-    if not finite(map) or map~=old.map then return end
++    if not finite(map) then return end
++    if not cross and map~=old.map then return nil,map end
++    if cross and (
++        not rawequal(cross.paint,old) or cross.from~=old.map or cross.to~=map or cross.from==map
++        or not old.minimapData or old.minimapData.rawPlayerChart~=old.map
++        or old.minimapData.recoveredOrigin or old.coldGround or old.bodyX) then return end
+     local quest,source=call(AT.GetWalkingNavigationID)
+-    if not (finite(quest) and quest>0 and quest~=snap.quest and ordinary(source) and source=="selected") then return end
+-    local t=notePausedAutomaticRoute(quest,"selected",old.map,nil,false,true)
++    if not (finite(quest) and quest>0 and quest~=snap.quest and ordinary(source) and source=="selected")
++        or cross and quest~=cross.quest then return end
++    local t=notePausedAutomaticRoute(quest,"selected",map,nil,false,true)
+     if not (t and t.side==old.faction and rawequal(painted,old)) then return end
+     local owner,epoch=call(t.pinEpoch)
+     if not ordinary(owner) or not finite(epoch) or epoch~=t.epoch then return end
++    if cross then
++        if epoch~=cross.epoch or not rawequal(cross.owner,owner) or not rawequal(cross.epochReader,t.pinEpoch)
++            or not rawequal(cross.maps,t.maps) or not rawequal(cross.char,t.owner) then return end
++        local maps=t.maps
++        local info,hit,vector=maps.GetMapInfo,maps.GetMapInfoAtPosition,CreateVector2D
++        if not (ordinary(info) and type(info)=="function" and ordinary(hit) and type(hit)=="function"
++            and ordinary(vector) and type(vector)=="function") then return end
++        local kinds=Enum and Enum.UIMapType
++        local zone,continent=kinds and kinds.Zone or 3,kinds and kinds.Continent or 2
++        local parent=t.parent
++        local function typed(row,id,kind,up)
++            if not ordinary(row) or type(row)~="table" then return false end
++            local a,b,c=rawget(row,"mapID"),rawget(row,"mapType"),rawget(row,"parentMapID")
++            return finite(a) and a==id and finite(b) and b==kind and finite(c) and c==up
++        end
++        t.crossChart=function(x,y,w)
++            if not (rawequal(info,maps.GetMapInfo) and rawequal(hit,maps.GetMapInfoAtPosition)
++                and rawequal(vector,CreateVector2D) and w==(parent==1415 and 0 or 1)
++                and typed(call(info,cross.from),cross.from,zone,parent)
++                and typed(call(info,parent),parent,continent,947)) then return false end
++            local id,v=call(t.inverse,w,call(vector,x,y),parent)
++            local a,b=call(function()return v:GetXY()end)
++            if not (finite(id) and id==parent and frac(a,b) and (a~=0 or b~=0)) then return false end
++            local world,p=call(t.forward,parent,v)
++            local u,k=call(function()return p:GetXY()end)
++            return finite(world) and world==w and finite(u) and finite(k) and (u-x)^2+(k-y)^2<=.10^2
++                and typed(call(hit,parent,a,b),t.map,zone,parent)
++                and rawequal(info,maps.GetMapInfo) and rawequal(hit,maps.GetMapInfoAtPosition)
++                and rawequal(vector,CreateVector2D)
++        end
++    end
+     local point,x,y=exteriorProof(t)
+-    if not point or point.map~=old.map or point.x==prior.x and point.y==prior.y or not rawequal(painted,old) then return end
++    if not point or point.map~=map or not cross and point.x==prior.x and point.y==prior.y or not rawequal(painted,old) then return end
+     t.stockSwitch,t.switchX,t.switchY,t.pinOwner=true,x,y,owner
+     return {scope=t,old=old}
+ end
+@@ -3843,6 +3881,50 @@ function AT.InitQuestRoute()
+     local interiorWake,manualWake,selectedEndpointWake,indoorPinWake
+     local manualChartWake,otherNormalEvent,vehicleExitWake,vehicleChartWake
+     local selectedTaxiEvents={await=awaitingSelectedTaxiChart,captureSwitch=selectedQuestSwitch,applySwitch=currentSelectedQuestSwitch}
++    -- Stock's two separate signals can describe one selection on a new
++    -- chart. Only remember the exact coalesced pair, never a position or
++    -- a means of reaching that chart. Ordinary reconciliation still runs.
++    function selectedTaxiEvents.noteChartSwitch(event,first,second,seenMap)
++        if selectedTaxiEvents.chartSwitchBlocked then return end
++        local old=painted
++        if not (AT.db and AT.db.autoFocus==false and old and old.minimapData
++            and old.minimapData.rawPlayerChart==old.map and selectionSource=="selected" and routeStatus=="routed"
++            and not (scopeTurnIn or scopeGuide or scopeWaypoint or exteriorWake)) then return end
++        local selected=event=="SUPER_TRACKING_CHANGED" and ordinary(first) and first==nil
++            and ordinary(second) and second==nil
++        local tagged=event=="PLAYER_MAP_CHANGED" and finite(first) and first==old.map
++            and finite(second) and second>0 and second%1==0 and second~=first
++        local pending=selectedTaxiEvents.chartSwitch
++        local zone=pending and event=="ZONE_CHANGED_NEW_AREA" and ordinary(first) and first==nil
++            and ordinary(second) and second==nil
++        if not (selected or tagged or zone) then selectedTaxiEvents.chartSwitchBlocked=true;return end
++        if selected and not (pending or seenMap) then return end
++        local maps=C_Map
++        local map=seenMap or call(maps and maps.GetBestMapForUnit,"player")
++        if not finite(map) or map<=0 or map%1~=0 or map==old.map or tagged and map~=second then
++            selectedTaxiEvents.chartSwitchBlocked=true;return
++        end
++        if zone then
++            if pending.to~=map or not rawequal(pending.paint,old) or not rawequal(pending.maps,maps)
++                or not rawequal(pending.char,AT.char) then selectedTaxiEvents.chartSwitchBlocked=true end
++            return
++        end
++        local r=pending
++        if not r then
++            local read=AT.GetSignedOverviewPinEpoch
++            local owner,epoch=call(read)
++            if not ordinary(owner) or not finite(epoch) then selectedTaxiEvents.chartSwitchBlocked=true;return end
++            r={paint=old,from=old.map,to=map,epochReader=read,owner=owner,epoch=epoch,maps=maps,char=AT.char}
++            selectedTaxiEvents.chartSwitch=r
++        elseif not rawequal(r.paint,old) or r.to~=map or not rawequal(r.maps,maps) or not rawequal(r.char,AT.char) then
++            selectedTaxiEvents.chartSwitchBlocked=true;return
++        end
++        if tagged then r.tagged=true;return end
++        local quest,source=call(AT.GetWalkingNavigationID)
++        if not finite(quest) or quest<=0 or quest==scopeQuest or not ordinary(source) or source~="selected"
++            or r.quest and r.quest~=quest then selectedTaxiEvents.chartSwitchBlocked=true;return end
++        r.quest=quest
++    end
+     local function plottedReadyFinisher()
+         local snapshot=painted and painted.snapshot
+         if scopeTurnIn and selectionSource=="nearby-turn-in" and snapshot and snapshot.path
+@@ -3942,6 +4024,7 @@ function AT.InitQuestRoute()
+             else return end
+         else
+             normalEvent=true
++            local switchChart
+             if event=="SUPER_TRACKING_CHANGED" and ordinary(questID) and questID==nil and ordinary(nextMap) and nextMap==nil then
+                 if not selectedTaxiEvents.switchBlocked and AT.db and AT.db.autoFocus==false then
+                     local pending=selectedTaxiEvents.questSwitch
+@@ -3951,11 +4034,12 @@ function AT.InitQuestRoute()
+                             selectedTaxiEvents.switchBlocked=true
+                         end
+                     else
+-                        selectedTaxiEvents.questSwitch=selectedTaxiEvents.captureSwitch()
++                        selectedTaxiEvents.questSwitch,switchChart=selectedTaxiEvents.captureSwitch()
+                         if not selectedTaxiEvents.questSwitch then selectedTaxiEvents.switchBlocked=true end
+                     end
+                 end
+             else selectedTaxiEvents.switchBlocked=true end
++            selectedTaxiEvents.noteChartSwitch(event,questID,nextMap,switchChart)
+             local selected=taxiAuto
+             if selected and selected.source=="selected" and routeStatus=="not_walking" then
+                 -- A chart event can share the return frame. It only
+@@ -4007,6 +4091,7 @@ function AT.InitQuestRoute()
+                 normalEvent,manualChartWake,otherNormalEvent,vehicleChartWake=nil,nil,nil,nil
+                 selectedTaxiEvents.notice,selectedTaxiEvents.conflict,selectedTaxiEvents.settled=nil,nil,nil
+                 selectedTaxiEvents.questSwitch,selectedTaxiEvents.switchBlocked=nil,nil
++                selectedTaxiEvents.chartSwitch,selectedTaxiEvents.chartSwitchBlocked=nil,nil
+             end
+             pcall(updateStockQuestArrow);updateObserver();return
+         end
+@@ -4019,8 +4104,10 @@ function AT.InitQuestRoute()
+             local selectedNotice=not selectedTaxiEvents.conflict and selectedTaxiEvents.notice
+             local settled=selectedTaxiEvents.settled
+             local questSwitch=not selectedTaxiEvents.switchBlocked and selectedTaxiEvents.questSwitch
++            local chartSwitch=not selectedTaxiEvents.chartSwitchBlocked and selectedTaxiEvents.chartSwitch
+             selectedTaxiEvents.notice,selectedTaxiEvents.conflict,selectedTaxiEvents.settled=nil,nil,nil
+             selectedTaxiEvents.questSwitch,selectedTaxiEvents.switchBlocked=nil,nil
++            selectedTaxiEvents.chartSwitch,selectedTaxiEvents.chartSwitchBlocked=nil,nil
+             local manual,endpoint,leftInterior=manualWake,selectedEndpointWake,indoorPinWake
+             local vehicle=vehicleExitWake
+             local vehicleChart=vehicle and rawequal(vehicleChartWake,vehicle) and not otherNormalEvent
+@@ -4152,6 +4239,10 @@ function AT.InitQuestRoute()
+                 elseif questSwitch and not (wake or advanced or moved or first or outside or wakingManual) then
+                     local replacement=selectedTaxiEvents.applySwitch(questSwitch)
+                     if replacement then exteriorWake=replacement end
++                elseif chartSwitch and chartSwitch.tagged and chartSwitch.quest
++                    and not (wake or advanced or moved or first or outside or wakingManual or exteriorWake) then
++                    local replacement=selectedTaxiEvents.captureSwitch(chartSwitch)
++                    if replacement then exteriorWake=replacement.scope end
+                 end
+                 if normal or wake or advanced or moved or first or outside or wakingManual or confirmed
+                     or pose and wakeNewFocusPose(pose) then AT.RefreshQuestRoute() end

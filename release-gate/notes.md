@@ -1,1 +1,2 @@
-The Level Guide now surfaces a verified final outdoor objective when you get close and returns to your previous leveling recommendation when you move away. Covers 38 outdoor quests; does not change tracking or pins.
+* Fixed delayed walking route display when the game changes the tracked quest and zone together. Covers 20 verified existing paths across three borders, without changing their path, destination, or pins.
+* Dungeon Browse now prioritizes a verified outdoor objective before directing you to the dungeon entrance. In Uldaman's focused prerequisite view, the verified Badlands objective is shown before the quest is ready to turn in.
