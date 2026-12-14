@@ -764,7 +764,9 @@ end
 do
     local function current(s)
         local stamp=s and s.levelingOfferIdentity
-        return stamp and stamp.owner==AT.char and stamp.guid and stamp.guid==characterKey()
+        -- The native map can be absent even in a real current instance.
+        -- Matching nil chart fields do not prove an outdoor location.
+        return stamp and id(s.currentMap) and stamp.owner==AT.char and stamp.guid and stamp.guid==characterKey()
             and stamp.level==s.level and stamp.level==read(AT.GetLiveLevelGuideLevel)
             and stamp.faction==read(UnitFactionGroup,"player") and stamp.rawMapID==s.rawPlayerMap
             and s.rawPlayerMap==s.currentMap and stamp.rawMapID==read(C_Map and C_Map.GetBestMapForUnit,"player")
