@@ -4,6 +4,7 @@ local ink,gold,muted={.94,.91,.84,1},{1,.80,.49,1},{.70,.67,.61,1}
 local cold={.64,.65,.67,1}
 local pickupAreaInk={.58,.88,.92,1}
 local pickupAreaLabel="Recorded pickup area (approx.)"
+local npcOfferAreaLabel="Recorded NPC offer (approx.)"
 local completedGreen={.36,1,.29,1}
 local tone={
     completed={"Completed",cold},
@@ -1204,7 +1205,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                 tex:SetSize(x2-x1,y2-y1);tex:Show()
             end
         end
-        local object=active.objectPreview
+        local object=active.objectPreview or active.npcOfferPreview
         if object then
             local x,y=x0+object.x*w,y0+object.y*h
             local size=24
@@ -1339,8 +1340,16 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             and rawequal(object.character,self.owner) and idOf(object.object) and idOf(object.map)
             and s(object.name) and s(object.area) and coordinate(object.x) and coordinate(object.y) then
             groups[1]={map=object.map,name=object.area,options={},index=1,objectPreview=object}
-        elseif #groups==0 and data and idOf(data.previewMap) and s(data.previewName) then
-            groups[1]={map=data.previewMap,name=data.previewName,options={},index=1}
+        else
+            local recorded=data and tab(data.npcOfferPreview)
+            if #groups==0 and recorded and recorded.quest==self.selected and recorded.owner==self.character
+                and rawequal(recorded.character,self.owner) and idOf(recorded.actor) and idOf(recorded.item)
+                and idOf(recorded.map) and s(recorded.name) and s(recorded.area)
+                and coordinate(recorded.x) and coordinate(recorded.y) then
+                groups[1]={map=recorded.map,name=recorded.area,options={},index=1,npcOfferPreview=recorded}
+            elseif #groups==0 and data and idOf(data.previewMap) and s(data.previewName) then
+                groups[1]={map=data.previewMap,name=data.previewName,options={},index=1}
+            end
         end
         local active=byMap[chosen and chosen.map or shown and shown.map or data and data.previewMap or 0] or groups[1]
         self.giverCharts,self.giverChart,self.giverData=groups,active and active.index or nil,data
@@ -1365,8 +1374,9 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         if self.fullChain or not self.rightW then return end
         local actor=self.giverChoice and s(self.giverChoice.name)
         local active=self.giverCharts and self.giverCharts[self.giverChart or 0]
-        clipped(self.chainLegend,active and active.objectPreview and pickupAreaLabel
-            or actor and ("Verified giver: "..actor) or "",self.rightW-22)
+        local npc=active and active.npcOfferPreview
+        clipped(self.chainLegend,npc and ("Item #%d is listed separately; its start role is unverified."):format(npc.item)
+            or active and active.objectPreview and pickupAreaLabel or actor and ("Verified giver: "..actor) or "",self.rightW-22)
     end
     function pane:PaintGiver()
         if not self.giverW then return end
@@ -1374,11 +1384,13 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         local groups,data=self.giverCharts or {},self.giverData
         local active=groups[self.giverChart or 0]
         local object=active and active.objectPreview
-        if object and not currentObjectScope(object) then
+        local npc=active and active.npcOfferPreview
+        if (object or npc) and not currentObjectScope(object or npc) then
             self:LoadGiver()
             groups,data=self.giverCharts or {},self.giverData
             active=groups[self.giverChart or 0]
             object=active and active.objectPreview
+            npc=active and active.npcOfferPreview
         end
         local map,choice=active and active.map,self.giverChoice
         local w,h=self.giverW,self.giverH
@@ -1394,12 +1406,15 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         self:PaintGiverMap()
         local options=active and active.options or {}
         giverTitle:SetText(object and "QUEST START MAP" or "QUEST GIVER MAP")
-        objectNote:SetShown(object~=nil)
+        objectNote:SetText(npc and npcOfferAreaLabel or pickupAreaLabel)
+        objectNote:SetShown(object~=nil or npc~=nil)
         local many=#options>1 or #options==1 and data and #data.options>1
         giverPrev:SetShown(many);giverNext:SetShown(many)
         location:SetWidth(many and w-67 or w-14)
         if object then
             clipped(location,"Object: "..object.name,w-20)
+        elseif npc then
+            clipped(location,"NPC: "..npc.name,w-20)
         else
             location:SetText(choice and choice.name or (#options>0 and ("Choose a giver (%d)"):format(#options)
                 or self.selected and (giverWhy[data and data.reason] or giverWhy.missing) or "Select a quest"))
@@ -2088,7 +2103,8 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         end
         self:RefreshResults();self:RefreshTree(false)
         local active=self.giverCharts and self.giverCharts[self.giverChart or 0]
-        if active and active.objectPreview and not currentObjectScope(active.objectPreview) then self:PaintGiver() end
+        local recorded=active and (active.objectPreview or active.npcOfferPreview)
+        if recorded and not currentObjectScope(recorded) then self:PaintGiver() end
     end
     function pane:Layout(w,h)
         local pad,header,gap=17,94,12
