@@ -4749,6 +4749,31 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
     end)
     desk.chartFrame=theme.journeyChart and theme.journeyChart(desk)
+    desk.exteriorPrep=theme.button(desk,"",136,22,0,0,function(btn)
+        frame:OpenNearbyExteriorPrep(btn,desk)
+    end)
+    desk.exteriorPrep:SetScript("OnMouseDown",function(btn,mouse)
+        if mouse=="LeftButton" then btn.pressed=btn.proof or false end
+    end)
+    desk.exteriorPrep:SetScript("OnEnter",function(btn)
+        local p=btn.proof
+        if not (p and btn:IsVisible() and GameTooltip) then return end
+        GameTooltip:SetOwner(btn,"ANCHOR_RIGHT")
+        GameTooltip:SetText(p.quest.name)
+        GameTooltip:AddLine(p.objective,1,.98,.84,true)
+        GameTooltip:AddLine(("Outdoor objective in %s. Review before entering %s."):format(p.area,p.place.name),.55,.9,.8,true)
+        GameTooltip:Show()
+    end)
+    desk.exteriorPrep:SetScript("OnLeave",function(btn)
+        if GameTooltip and read(GameTooltip.IsOwned,GameTooltip,btn)==true then GameTooltip:Hide() end
+    end)
+    desk.exteriorPrep:HookScript("OnHide",function(btn)
+        if btn.pressed then btn.pressed=false end
+        if GameTooltip and read(GameTooltip.IsOwned,GameTooltip,btn)==true then GameTooltip:Hide() end
+    end)
+    desk.StyleAction(desk.exteriorPrep,false)
+    face(desk.exteriorPrep.caption,12)
+    desk.exteriorPrep:Hide()
     desk.map=click("Open map",function()
         if desk.OpenDisplayedMap then return desk:OpenDisplayedMap() end
         openMap(desk)
@@ -5663,6 +5688,22 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         self.legOptions,self.legShown=options,variant
         local alternate=variant and variant.key~="pickup"
         local chartHeight=foot-bodyTop-103
+        local prep=self.exteriorPrep
+        local exterior=not (self.reading or self.focusStamp or self.autoOpenPickup or self.roadbook
+            or self.preview or self.followHere or self.chosen or self.chapterRun or self.legChoice)
+            and frame.nearbyExteriorPrep or nil
+        prep.proof=exterior
+        prep:SetShown(exterior~=nil)
+        if exterior then
+            local caption="Nearby: "..exterior.quest.name.."  >"
+            prep.caption:SetWidth(left-34)
+            prep.caption:SetText(caption)
+            if (read(prep.caption.GetUnboundedStringWidth,prep.caption) or 0)>left-34 then
+                prep.caption:SetText("Review nearby dungeon step  >")
+            end
+            box(prep,self,12,foot-57,left-22,23)
+            chartHeight=chartHeight-27
+        end
         local raised=options and chartHeight>=159 and 24 or 0
         local tabY=bodyTop+(raised>0 and 47 or 22)
         local tabX,number=12,0
@@ -8515,6 +8556,23 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         place(stripe,self,0,0,3,height+24)
         place(self.lastAward,self,15,height+2,width-31,18)
         self.lastAward:SetText(copy);self.lastAward:Show()
+    end
+    function pane:PaintExteriorPrep(work)
+        local width,prep=self:GetWidth(),self.exteriorPrep
+        local noteY=width<490 and 145 or 132
+        local buttonY=noteY+51
+        place(self,parent,14,14,width,buttonY+41);place(stripe,self,0,0,3,buttonY+41)
+        self.tag:SetText("NEARBY / DUNGEON QUEST")
+        self.title:SetText("Continue a quest outside")
+        place(self.summary,self,15,69,width-31,noteY-72)
+        self.summary:SetText(work.quest.name.."\n"..work.objective)
+        place(self.next,self,15,noteY,width-31,46)
+        self.next:SetText(("Do this part in %s. You don't need to enter %s for this objective. No route checked.")
+            :format(work.area,work.place.name))
+        self.action:Hide()
+        prep.proof=work
+        place(prep,self,15,buttonY,145,28)
+        prep:Show()
     end
     function pane:PaintCurrentPartyWork(work)
         self.dungeonReview=work
@@ -11840,6 +11898,76 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end
     local emptyPane=dynamic and newPlannerEmptyPane(areaPicker,w,frame,canvas,theme)
     areaPicker.recovery=emptyPane
+    local function sameExteriorPrep(a,b)
+        return a and b and a.questID==b.questID and a.place.id==b.place.id and a.quest.name==b.quest.name
+            and a.owner==b.owner and a.guid==b.guid and a.faction==b.faction and a.level==b.level
+            and a.mapID==b.mapID and a.area==b.area and a.x==b.x and a.y==b.y and a.objective==b.objective
+    end
+    local function currentExteriorPrepScope(s)
+        if frame.areaMode~="leveling" or not frame:GetLevelingColdScope() or not s
+            or frame.dungeonManualOwner or desk and (desk.autoOpenPickup or desk.legChoice)
+            or not id(s.currentMap) or s.rawPlayerMap~=s.currentMap then return end
+        local map=s.currentMap
+        local stamp=s.levelingOfferIdentity
+        if not (stamp and stamp.owner==AT.char and stamp.guid==characterKey()
+            and stamp.faction==read(UnitFactionGroup,"player") and stamp.level==read(AT.GetLiveLevelGuideLevel)
+            and stamp.rawMapID==map and map==read(C_Map and C_Map.GetBestMapForUnit,"player")
+            and read(IsInInstance)==false and read(IsIndoors)==false and read(UnitOnTaxi,"player")==false
+            and read(IsInRaid)==false and read(UnitIsDeadOrGhost,"player")==false) then return end
+        for _,native in ipairs({_G.QuestFrame or false,_G.GossipFrame or false}) do
+            if native and (read(native.IsVisible,native)==true or not native.IsVisible and read(native.IsShown,native)==true) then
+                return
+            end
+        end
+        return map
+    end
+    function frame:NearestExteriorPrep(points,map)
+        local from=points and map and currentRankingPosition(map)
+        if not from then return end
+        local nearest,best
+        for _,p in ipairs(points) do
+            local d=((p.x-from.x)*from.w)^2+((p.y-from.y)*from.h)^2
+            if d<=75^2 and (not best or d<best or d==best and p.questID<nearest.questID) then
+                best,nearest=d,p
+            end
+        end
+        return nearest
+    end
+    function frame:RefreshExteriorPrepApproach()
+        local points=self.exteriorPrepPoints
+        if not points or self.exteriorPrepCensus~=w.result then return end
+        -- Share the existing movement cadence, without querying any
+        -- quest, map markers, objective counts, rewards, or routes.
+        local fresh=self:NearestExteriorPrep(points,currentExteriorPrepScope(w.result))
+        local old=self.nearbyExteriorPrep
+        if (old or fresh) and not sameExteriorPrep(old,fresh) then self:Update();return true end
+    end
+    function frame:OpenNearbyExteriorPrep(btn,source)
+        local before,pressed=btn.proof,btn.pressed
+        btn.pressed=nil
+        if not (before and (pressed==nil or sameExteriorPrep(before,pressed))
+            and btn:IsVisible() and source:IsVisible() and self.exteriorPrepCensus==w.result
+            and currentExteriorPrepScope(w.result)
+            and read(w.RefreshJourneyEvidence,w)==true) then return end
+        self:Update()
+        local current=btn.proof
+        if btn:IsVisible() and source:IsVisible() and sameExteriorPrep(before,current) then
+            read(w.ShowCurrentDungeonWork,current)
+        end
+    end
+    if emptyPane then
+        local prep=theme.button(emptyPane,"Review objective",145,28,0,0,function(btn)
+            frame:OpenNearbyExteriorPrep(btn,emptyPane)
+        end)
+        prep:SetScript("OnMouseDown",function(btn,mouse)
+            if mouse=="LeftButton" then btn.pressed=btn.proof or false end
+        end)
+        prep:HookScript("OnHide",function(btn)
+            if btn.pressed then btn.pressed=false end
+        end)
+        prep:Hide()
+        emptyPane.exteriorPrep=prep
+    end
     function frame:IsWatchingCurrentDungeon()
         local area=w.result and w.result.currentPlaceID
         return self:IsShown() and self.areaMode=="leveling" and areaPicker:IsShown()
@@ -12806,7 +12934,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             emptyPane.finalMarkerApproach=nil
             emptyPane:Hide();emptyPane.chapter,emptyPane.autoPrep,emptyPane.autoBag=nil,nil,nil;emptyPane.resume:Hide()
             if emptyPane.compare then emptyPane.compare:Hide() end
+            if emptyPane.exteriorPrep then emptyPane.exteriorPrep.proof=nil;emptyPane.exteriorPrep:Hide() end
         end
+        frame.exteriorPrepPoints,frame.exteriorPrepCensus,frame.nearbyExteriorPrep=nil,nil,nil
         comparison:Hide()
         for _,row in ipairs(list) do
             row.compareRule:Hide()
@@ -12950,6 +13080,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             end
         end
         if autoNext or automaticPayout or nearbyFinish or afterRun or finalObjective then selected,rank,focusedArea=nil,nil,nil end
+        if planner and knownLocation and not capped and not (chapterReview or visitWork or autoNext or automaticPayout
+            or nearbyFinish or afterRun or finalObjective or frame.mainTurnIn) then
+            local map=currentExteriorPrepScope(w.result)
+            if map and (not selected or selected.map~=map and not selected.here) then
+                local points=read(AT.GetLevelGuideExteriorPrepCandidates,w.result)
+                frame.exteriorPrepPoints,frame.exteriorPrepCensus=points,points and w.result or nil
+                frame.nearbyExteriorPrep=frame:NearestExteriorPrep(points,map)
+            end
+        end
         if desk then
             desk.explore:SetShown(not not (top and knownLocation and selected and #selected.rows>0))
             if desk.explore:IsShown() then desk.mapOwner,desk.mapCharacter=AT.char,characterKey() end
@@ -13170,6 +13309,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 emptyPane:PaintAfterRunHandIn(afterRun,afterRun~=frame.activityDecision.afterRun)
             elseif finalObjective then
                 emptyPane:PaintFinalNearbyObjective(finalObjective,areas)
+            elseif frame.nearbyExteriorPrep and not (outdoorWork or stalledWork or reputationWork
+                or chapterReview or autoNext or payout or bag or gate
+                or dungeonPlan and dungeonPlan.disposition=="actionable")
+                and not (frame.activityBestArea and frame.activityBestArea.confirmed>0) then
+                emptyPane:PaintExteriorPrep(frame.nearbyExteriorPrep)
             elseif stalledWork and not (outdoorWork or gate or heldReview or dungeonPlan or scoutRecovery=="full"
                 or scoutRecovery=="local_unreadable" or scoutRecovery=="group_deferred") then
                 emptyPane:PaintStalledWork(stalledWork)
@@ -13440,6 +13584,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     or frame:RefreshSettlingLevelingWork() then fieldElapsed=0;return end
                 if frame:RefreshSettlingMainTurnIn() then return end
                 if emptyPane and emptyPane:RefreshFinalMarkerApproach() then fieldElapsed=0;return end
+                if frame:RefreshExteriorPrepApproach() then fieldElapsed=0;return end
                 if frame:RefreshNextLevelForecast(true) then frame:Update();return end
             end
         else locationElapsed=0 end

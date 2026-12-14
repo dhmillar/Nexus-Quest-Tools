@@ -929,7 +929,7 @@ local function heldExteriorObjective(result,q,scope)
     if field(phase,"map")~=m or phase.x~=x or phase.y~=y then return end
     local data,live=field(def,10),safe(Q.GetQuestObjectives,id)
     if not (usable(data,"table") and usable(live,"table") and #data>=1 and #data<=8 and #live==#data) then return end
-    local matched=false
+    local matched,matchedText,matchIndex=false,nil,nil
     local count=0
     for i,o in pairs(live) do
         count=count+1
@@ -952,12 +952,76 @@ local function heldExteriorObjective(result,q,scope)
                     if field(p,1)==m and xy(field(p,2),field(p,3)) and math.abs(x-p[2])+math.abs(y-p[3])<=.018 then
                         if done then return end -- old completed point cannot drive this phase
                         matched=true
+                        if matchIndex==nil then matchIndex,matchedText=i,text
+                        elseif matchIndex~=i then matchedText=nil end
                     end
                 end
             end
         end
     end
-    if matched and count==#data then return {map=m,area=area,x=x,y=y} end
+    if matched and count==#data then return {map=m,area=area,x=x,y=y,objective=matchedText} end
+end
+
+-- Read-only Main guide alternative. A dungeon membership is not
+-- evidence that the next objective requires entering its instance.
+-- Limit native verification to listed, single-instance candidates with
+-- an existing signed outdoor witness on this exact current chart.
+function AT.GetLevelGuideExteriorPrepCandidates(result)
+    local scope=offerScope(result)
+    local map=field(result,"currentMap")
+    if not (scope and scope.rawMapID==map and field(result,"currentPlaceID")=="zone:"..map
+        and chart(map) and safe(AT.GetLevelGuidePlayerZoneChart,map)==map
+        and scope.level<60 and safe(IsInInstance)==false and safe(IsIndoors)==false
+        and safe(UnitOnTaxi,"player")==false and safe(IsInRaid)==false
+        and safe(UnitIsDeadOrGhost,"player")==false) then return end
+    local signed=field(AT.NQTDB,"ObjectiveSpots")
+    local possible={}
+    for id,present in pairs(field(result,"listedQuestIDs") or {}) do
+        local spots=present==true and field(signed,id)
+        if usable(spots,"table") then
+            for _,spot in ipairs(spots) do
+                for _,p in ipairs(field(spot,4) or {}) do
+                    if field(p,1)==map then possible[id]=true;break end
+                end
+                if possible[id] then break end
+            end
+        end
+    end
+    if not next(possible) then return end
+    local witnessed={}
+    for _,place in ipairs(field(result,"places") or {}) do
+        if matchingPlace(place) then
+            for _,q in ipairs(field(place,"quests") or {}) do
+                local id=field(q,"id")
+                if possible[id] and field(q,"held")==true and field(q,"confirmed")==true
+                    and field(q,"status")=="In log" and field(q,"eligible")==true and not field(q,"lowXP") then
+                    local d=safe(AT.ForeverDungeonsForQuest,id)
+                    if usable(d,"table") and #d==1 and field(d,1)==place.name then
+                        if witnessed[id]~=nil then witnessed[id]=false
+                        else witnessed[id]={place=place,quest=q} end
+                    end
+                end
+            end
+        end
+    end
+    local ids={}
+    for id,entry in pairs(witnessed) do
+        if entry then
+            ids[#ids+1]=id
+            if #ids>6 then return end -- too many plausible holds to pick a reliable cheap shortlist
+        end
+    end
+    table.sort(ids)
+    local resultSet={}
+    for _,id in ipairs(ids) do
+        local entry=witnessed[id]
+        local p=heldExteriorObjective(result,entry.quest,scope)
+        if p and p.map==map and title(p.objective) then
+            resultSet[#resultSet+1]={questID=id,place=entry.place,quest=entry.quest,objective=p.objective,area=p.area,
+                mapID=map,x=p.x,y=p.y,owner=scope.owner,guid=scope.guid,faction=scope.faction,level=scope.level}
+        end
+    end
+    if #resultSet>0 then return resultSet end
 end
 
 -- A hard-locked quest isn't an available quest row. Keep each eligible

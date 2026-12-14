@@ -107,7 +107,11 @@ function AT.GetTrackingOrderCount()
     return order and math.min(#order, ORDER_LIMIT) or 0
 end
 
-local function orderChanged()
+local function orderChanged(explicit)
+    if explicit then
+        AT.RefreshQuests()
+        if runtime.wakeOrderedRoute then runtime.wakeOrderedRoute() end
+    end
     if AT.RefreshQuestOrderBadges then AT.RefreshQuestOrderBadges() end
 end
 
@@ -115,8 +119,7 @@ function AT.ResetTrackingOrder()
     if type(AT.char) ~= "table" then return false end
     AT.char.trackingOrder = {}
     AT.char.questOrderPaused = nil
-    AT.RefreshQuests()
-    orderChanged()
+    orderChanged(true)
     return true
 end
 
@@ -127,8 +130,7 @@ function AT.ToggleQuestTrackingOrder(id)
     if position then
         table.remove(order, position)
         AT.char.questOrderPaused = nil
-        AT.RefreshQuests()
-        orderChanged()
+        orderChanged(true)
         return true, "removed"
     end
     if AT.IsQuestExcluded(id) then return false, "excluded" end
@@ -137,8 +139,7 @@ function AT.ToggleQuestTrackingOrder(id)
     if #order >= ORDER_LIMIT then return false, "full" end
     order[#order + 1] = id
     AT.char.questOrderPaused = nil
-    AT.RefreshQuests()
-    orderChanged()
+    orderChanged(true)
     return true, "added", AT.GetQuestOrderPosition(id)
 end
 
@@ -2985,6 +2986,64 @@ readPairedOutdoorObjective=function(id,map,rows)
         end
     end
     if seen then return exactAutomaticObjective(id,{id=map,points=rows},{map=map,x=x,y=y}) end
+end
+
+-- An explicit order can own the route even when Blizzard refuses its
+-- watch. RefreshQuests has already tried normal reconciliation; only
+-- wake an older painted order/stock objective that still has the wrong ID.
+function runtime.wakeOrderedRoute()
+    local db,char=AT.db,AT.char
+    local nav=AT.GetWalkingNavigationID
+    if not (db and char and db.enabled==true and db.showQuestRoute~=false
+        and Q and Q==C_QuestLog and M and M==C_Map and S and S==C_SuperTrack
+        and call(InCombatLockdown)==false and call(IsIndoors)==false and call(IsInInstance)==false) then return end
+    local id,kind=call(nav)
+    if not (validID(id) and (kind=="order" or kind=="selected")) then return end
+    local ok,status,prior,_,previous=pcall(AT.GetQuestRouteStatus)
+    if not (ok and ordinary(status) and status=="routed" and validID(prior) and prior~=id
+        and ordinary(previous) and (previous=="order" or previous=="selected" and kind=="order")) then return end
+    if kind=="selected" and not call(AT.CaptureOpenMapNativeSelectedScope,id) then return end
+    local safe,suspended=pcall(AT.GetWalkingTravelSuspension)
+    if not (safe and ordinary(suspended) and suspended==nil and call(IsFalling)==false
+        and call(UnitIsDeadOrGhost,"player")==false) then return end
+    local map=call(M.GetBestMapForUnit,"player")
+    local info=validID(map) and call(M.GetMapInfo,map)
+    local parent=field(info,"parentMapID")
+    local side=call(UnitFactionGroup,"player")
+    local _,build=call(GetBuildInfo)
+    if not (field(info,"mapID")==map and field(info,"mapType")== (Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3)
+        and (parent==1414 or parent==1415) and (side=="Alliance" or side=="Horde")
+        and (build=="71139" or build=="71309" or build=="71346")
+        and call(Q.ReadyForTurnIn,id)==false and call(Q.IsFailed,id)==false
+        and call(Q.IsQuestDisabledForSession,id)==false) then return end
+    local here=call(M.GetPlayerMapPosition,map,"player")
+    local x,y=call(function()return here:GetXY()end)
+    if not xyValid(x,y) then return end
+    local w,wx,wy=worldPosition(map,x,y)
+    local body,px,py,pz,world=pcall(UnitPosition,"player")
+    if not (body and finite(px) and finite(py) and finite(pz) and finite(world) and world==w
+        and finite(wx) and finite(wy) and (wx-px)^2+(wy-py)^2<=.5^2
+        and call(AT.IsRecoveredWaypointOriginGround,{map=map,x=x,y=y},w,px,py,pz)==true) then return end
+    local point=readPairedOutdoorObjective(id,map)
+    if not point or call(AT.IsBundledColdOutdoorPin,point,w)~=true then return end
+    local pinOK,pin=pcall(M.GetUserWaypoint)
+    if not (pinOK and ordinary(pin) and pin==nil and call(M.HasUserWaypoint)==false) then return end
+    local addon,api=OpenMap,OpenMapAPI
+    if not ordinary(addon) or not ordinary(api) then return end
+    if addon~=nil or api~=nil then
+        if not (isType(addon,"table") and field(api,"major")==1
+            and finite(field(api,"version")) and field(api,"version")>=7) then return end
+        local module=call(field(addon,"GetModule"),addon,"worldmap",true)
+        local has,a,b,c,v=pcall(field(module,"WaypointPoint"))
+        if not call(AT.IsNoncompetingOpenMapNativePin,has,a,b,c,v) then return end
+    end
+    local current,source=call(nav)
+    if current==id and source==kind and rawequal(nav,AT.GetWalkingNavigationID)
+        and rawequal(char,AT.char) and rawequal(db,AT.db) and db.enabled==true and db.showQuestRoute~=false
+        and rawequal(addon,OpenMap) and rawequal(api,OpenMapAPI) and call(M.GetBestMapForUnit,"player")==map
+        and call(InCombatLockdown)==false and call(IsIndoors)==false and call(IsInInstance)==false then
+        call(AT.RefreshQuestRoute)
+    end
 end
 
 -- A selected native objective can resume its own exterior route after
