@@ -12504,15 +12504,17 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local cache={}
         for _,entry in ipairs(s.levelingGatedStockStarts) do
             local q=entry.quest
+            local partialBulk=coldOnly and entry.historyPending=="partial_bulk"
             if (not coldOnly or entry.historyPending and read(Q.IsQuestDisabledForSession,q)==false
-                and read(Q.IsQuestTrivial,q)==false)
+                and read(Q.IsQuestTrivial,q)==false and (not partialBulk or read(Q.IsFailed,q)==false))
                 and read(Q.IsQuestFlaggedCompleted,q)==false and read(Q.IsOnQuest,q)==false
                 and read(Q.IsQuestDisabledForSession,q)~=true then
                 local changed=false
                 local function paid(prior)
                     local proof=cache[prior]
                     if not proof then
-                        local yes=(not coldOnly or not (s.listedQuestIDs and s.listedQuestIDs[prior]))
+                        local yes=(not partialBulk or read(Q.IsFailed,prior)==false)
+                            and (not coldOnly or not (s.listedQuestIDs and s.listedQuestIDs[prior]))
                             and exactHeldDeparture(Q,prior) and read(Q.IsRepeatableQuest,prior)==false
                             and read(Q.IsQuestReplayable,prior)~=true and read(Q.IsQuestFlaggedCompleted,prior)==true
                         proof={paid=not not yes,changed=yes and

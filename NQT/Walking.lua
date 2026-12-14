@@ -4199,6 +4199,26 @@ local function queueManualFirstPaint(job,path,latest)
     local function readXY(v)
         if clean(v) and v then return safe(function()return v:GetXY() end) end
     end
+    -- A moving first paint may only refer to the existing first two
+    -- samples of the same local ordinary cell-terminal walk.
+    local motion,motionProviderCurrent
+    if not crossing and not literal and job.from.map==job.best.map
+        and clean(r.step) and type(r.step)=="function" then
+        local points,costs=path.waypoints,path.cumulativeYards
+        local a,b=points[1],points[2]
+        local c,d=clean(costs) and type(costs)=="table" and costs[1],clean(costs) and type(costs)=="table" and costs[2]
+        if goodPlace(a) and goodPlace(b) and a.map==job.from.map and b.map==a.map
+            and finite(c) and finite(d) and d>c and d<=path.yards then
+            local ax,ay,bx,by=a.x,a.y,b.x,b.y
+            motion=function()
+                return rawequal(path.waypoints,points) and rawequal(path.cumulativeYards,costs)
+                    and rawequal(points[1],a) and rawequal(points[2],b)
+                    and a.map==job.from.map and b.map==job.from.map
+                    and a.x==ax and a.y==ay and b.x==bx and b.y==by and costs[1]==c and costs[2]==d
+                    and rawequal(r.step,AT.IsReciprocalWaypointSeamStep)
+            end
+        end
+    end
     local function pose()
         local nav,source=safe(AT.GetWalkingNavigationID)
         local _,build=safe(GetBuildInfo)
@@ -4213,8 +4233,11 @@ local function queueManualFirstPaint(job,path,latest)
         local z,w,x,y=currentFloorSample()
         if not (finite(z) and finite(x) and finite(y) and w==job.originWorld
             and finite(job.originZ) and finite(job.originWorldX) and finite(job.originWorldY)
-            and math.abs(z-job.originZ)<=.20 and (x-job.originWorldX)^2+(y-job.originWorldY)^2<=.10^2) then return end
-        return x,y,z,w
+            and math.abs(z-job.originZ)<=.20) then return end
+        local delta=(x-job.originWorldX)^2+(y-job.originWorldY)^2
+        local advancing=delta>.10^2
+        if advancing and not (motion and delta>=.50^2 and delta<=1.5^2) then return end
+        return x,y,z,w,advancing
     end
     local terminalCurrent,contourCurrent,crossTraceCurrent
     if crossing or not literal then
@@ -4257,6 +4280,7 @@ local function queueManualFirstPaint(job,path,latest)
             if job.nativeOwner then return safe(noncompeting,ok,id,x,y,owns,goal)==true end
             return ok and finite(id) and id==gm and finite(x) and x==gx and finite(y) and y==gy and clean(owns) and owns==true
         end
+        if motion then motionProviderCurrent=authority end
         contourCurrent=function()
             return rawequal(path.waypoints,points) and rawequal(path.cumulativeYards,costs)
                 and #points==n and #costs==n and costs[n]==yards and path.yards==yards and path.navVersion==nav
@@ -4319,7 +4343,7 @@ local function queueManualFirstPaint(job,path,latest)
     AT.QueueCurrentAutoQuestPaint(path,function()
         local at=time()
         if not (finite(at) and at>=ended and at-ended<=.25 and owner()) then return false end
-        local x,y,z,w=pose()
+        local x,y,z,w,advancing=pose()
         if not x or (w~=0 and w~=1) then return false end
         local chart=safe(r.info,job.from.map)
         local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
@@ -4328,7 +4352,7 @@ local function queueManualFirstPaint(job,path,latest)
         if not (finite(id) and id==job.from.map and finite(kind) and kind==zone
             and finite(parent) and parent==(w==0 and 1415 or 1414)) then return false end
         local u,v=readXY(safe(r.position,job.from.map,"player"))
-        if not (finite(u) and finite(v) and u==job.from.x and v==job.from.y) then return false end
+        if not (finite(u) and finite(v) and (advancing or u==job.from.x and v==job.from.y)) then return false end
         local function exact(p)
             local W,pos=safe(r.forward,p.map,safe(r.vector,p.x,p.y))
             local X,Y=readXY(pos)
@@ -4340,8 +4364,28 @@ local function queueManualFirstPaint(job,path,latest)
         end
         local a,b=exact(job.from)
         local g,h=exact(job.best)
-        if not (a and g and (x-a)^2+(y-b)^2<=.10^2 and (x-g)^2+(y-h)^2>12^2
-            and safe(r.ground,job.from,w,x,y,z)==true and safe(r.endpoint,job.best,w)==true) then return false end
+        if not (a and g and (x-g)^2+(y-h)^2>12^2) then return false end
+        if advancing then
+            -- Reconcile only measured forward movement on the returned
+            -- prefix. This grants no origin snap, arrival or new search.
+            if not (terminalCurrent and motion() and (a-job.originWorldX)^2+(b-job.originWorldY)^2<=.03^2) then return false end
+            local current={map=job.from.map,x=u,y=v}
+            if not goodPlace(current) or u==0 and v==0 then return false end
+            local px,py=exact(current)
+            if not px or (px-x)^2+(py-y)^2>.03^2 then return false end
+            local first,next=path.waypoints[1],path.waypoints[2]
+            if math.abs(first.x-job.from.x)>1e-8 or math.abs(first.y-job.from.y)>1e-8 then return false end
+            local C,D=exact(next)
+            if not C then return false end
+            local dx,dy=C-a,D-b
+            local ss=dx*dx+dy*dy
+            if ss<=.50^2 or ss>18^2 then return false end
+            local ratio=((x-a)*dx+(y-b)*dy)/ss
+            if ratio<=0 or ratio>=1 or (x-a-ratio*dx)^2+(y-b-ratio*dy)^2>.03^2
+                or not motion()
+                or safe(r.step,job.from,w,job.originWorldX,job.originWorldY,job.originZ,x,y,z,"direct-stock-cell")~=true then return false end
+        elseif (x-a)^2+(y-b)^2>.10^2 or safe(r.ground,job.from,w,x,y,z)~=true then return false end
+        if safe(r.endpoint,job.best,w)~=true then return false end
         if terminalCurrent then
             -- Require the live native point-in-zone read too. An affine
             -- transform through two overlapping boxes cannot establish
@@ -4374,9 +4418,15 @@ local function queueManualFirstPaint(job,path,latest)
                     and typed(safe(r.hit,parent,X,Y),gm,zone,parent)) then return false end
             end
         end
+        if advancing then
+            local U,V=readXY(safe(r.position,job.from.map,"player"))
+            if not (finite(U) and finite(V) and U==u and V==v) then return false end
+        end
         local p,actualOwner,epoch=safe(AT.GetManualTaxiWalkingPin,job.from.map)
-        local X,Y,Z=pose()
+        local X,Y,Z,_,stillAdvancing=pose()
         at=time()
+        if advancing and not (stillAdvancing and (X-x)^2+(Y-y)^2<=.03^2
+            and math.abs(Z-z)<=.03 and motionProviderCurrent() and motion()) then return false end
         return X~=nil and (X-x)^2+(Y-y)^2<=.10^2 and math.abs(Z-z)<=.20
             and finite(at) and at>=ended and at-ended<=.25 and owner() and epoch==r.epoch
             and rawequal(actualOwner,job.nativeOwner or job.openOwner) and exactDryRetryGoal(p,job.best)
@@ -6157,6 +6207,7 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
                     info=maps.GetMapInfo,forward=maps.GetWorldPosFromMapPos,inverse=maps.GetMapPosFromWorldPos,
                     city=maps.IsCityMap,pinRead=maps.GetUserWaypoint,pinHas=maps.HasUserWaypoint,vector=CreateVector2D,
                     ground=AT.IsRecoveredWaypointOriginGround,endpoint=AT.IsBundledColdOutdoorPin,
+                    step=not crossFirst and AT.IsReciprocalWaypointSeamStep or nil,
                     cell=AT.IsBundledRawStockWaypointCell,atlas=AT.NQTDB,hit=maps.GetMapInfoAtPosition}
                 if crossFirst then
                     local r=state.manualFirstPaint

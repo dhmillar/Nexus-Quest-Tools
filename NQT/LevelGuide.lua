@@ -1565,6 +1565,24 @@ local function completionFlag(q)
     if b==true then return true end
     if a==false or b==false then return false end
 end
+-- A readable bulk table proves the listed positives, not a readable
+-- per-ID answer for every omitted prerequisite. This only distinguishes
+-- an unknown exact gate from an explicit native negative, for the capped
+-- local signed marker census below; it cannot grant completion or XP.
+function AT.IsLevelGuidePartialBulkPriorUnreadable(rule,knownDone,held,side)
+    local unread
+    local state=AT.GetLevelGuideOutdoorPriorState(rule,function(prior)
+        local known=knownDone(prior)
+        if known==false and safe(Q and Q.IsOnQuest,prior)==false
+            and safe(Q and Q.IsRepeatableQuest,prior)==false and safe(Q and Q.IsQuestReplayable,prior)~=true
+            and safe(Q and Q.IsFailed,prior)==false and completionFlag(prior)==nil then
+            unread=true
+            return
+        end
+        return known
+    end,held,side)
+    return unread and state==nil
+end
 -- Keep Quest Search on the same modern/legacy completion rules as Guide.
 function AT.ReadLevelGuideQuestSearchHistory()
     return completedQuestIDs()
@@ -3286,6 +3304,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     local documentedChains=db.GuideChainPredecessors or {}
     local estimate=xpEstimator(data,db.GuideMeasuredQuestXP or {},db.GuideSameLevelObservedXP or {})
     local completed,historyLoaded=completedQuestIDs()
+    fieldPoints.hasBulkReceipt=next(completed)~=nil or nil
     local observedStarts,gossipOffers,blockedStarts={},{},{}
     local priorComplete,historyWitness=observedGuideCompletions()
     local retainedCold
@@ -4565,8 +4584,12 @@ function AT.BuildLevelGuide(playerLevel,size)
                                     and (not pending or #pending<12)
                                     and AT.ExactLevelGuideOutdoorAlternativeMarker(q,rule,point,side) then
                                     if not pending then pending={};p.levelingGatedStockStarts=pending end
-                                    pending[#pending+1]={quest=q,rule=rule,
-                                        historyPending=not historyLoaded and outdoorHard=="unknown_outdoor_prior" or nil}
+                                    local historyPending=not historyLoaded and outdoorHard=="unknown_outdoor_prior" or nil
+                                    if historyLoaded and fieldPoints.hasBulkReceipt and AT.IsLevelGuidePartialBulkPriorUnreadable(rule,checkPrior,held,side) then
+                                        historyPending="partial_bulk"
+                                        p.levelingPartialBulkPending=true
+                                    end
+                                    pending[#pending+1]={quest=q,rule=rule,historyPending=historyPending}
                                 end
                             end
                         end
@@ -5225,6 +5248,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         levelingLocalExclusions=currentArea and currentArea.levelingLocalExclusions,
         disabledLevelingStarts=currentArea and currentArea.disabledLevelingStarts,
         levelingGatedStockStarts=currentArea and currentArea.levelingGatedStockStarts,
+        levelingPartialBulkPending=currentArea and currentArea.levelingPartialBulkPending,
         levelingOfferIdentity=type(pickupOwner)=="table" and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$")
             and {owner=pickupOwner,guid=pickupGUID,faction=faction,level=level,rawMapID=rawCurrent} or nil,
         -- The native API may return nothing. A readable empty list and
@@ -17210,7 +17234,7 @@ function AT.PeekColdLevelingHistory(w,s,raw,probe)
     local pending=probe.history
     if pending and pending.left==0 then return end
     local rows=s.levelingGatedStockStarts
-    if s.historyLoaded or type(rows)~="table" or #rows==0 or #rows>12 then return end
+    if s.historyLoaded and not s.levelingPartialBulkPending or type(rows)~="table" or #rows==0 or #rows>12 then return end
     local stamp=s.levelingOfferIdentity
     local scope=levelAdvanceScope(w,s,raw)
     if not scope then
