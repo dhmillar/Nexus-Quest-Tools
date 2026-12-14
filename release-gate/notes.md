@@ -1,2 +1,2 @@
-## Level Guide
-- Main and Top 10 recheck local quest availability after supported flight-path arrivals, even if the destination zone was already visible during the flight. Existing manual previews and pins are unchanged.
+## Routing
+- Restores an existing selected quest's walking line when WoW reports the destination map shortly after a flight path lands. It waits for the same verified destination and ground position, without replacing a map pin.
