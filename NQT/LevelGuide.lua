@@ -2209,6 +2209,20 @@ function AT.LevelGuideMapOfferOwnsChart(v,chart,areaMap)
     end
     return not positive(actual) or actual==chart or actual==areaMap
 end
+-- An ID can be mentioned by a projected, hidden or stale parent
+-- marker without having a usable current-chart pickup. Record only
+-- the exact stock shape, separate from eligibility and native offer XP.
+function AT.LevelingCompareOwnedStart(v,chart,areaMap)
+    local q,x,y=field(v,"questID"),field(v,"x"),field(v,"y")
+    if not (positive(q) and q%1==0 and field(v,"isQuestStart")==true
+        and field(v,"mapID")==chart and AT.LevelGuideMapOfferOwnsChart(v,chart,areaMap)
+        and field(v,"inProgress")==false and validPoint(x,y)
+        and x>0 and x<1 and y>0 and y<1) then return false end
+    for _,key in ipairs({"isHidden","isOnQuest","isAccountCompleted"}) do
+        if not plain(v[key]) or v[key]~=nil and v[key]~=false then return false end
+    end
+    return true
+end
 -- Proven local work can cross the quest's original catalog boundary.
 -- Keep this evidence-scoped: #633's Wetlands entry has an independently
 -- verified live object-echo target on the Arathi side of the bridge.
@@ -3421,6 +3435,16 @@ function AT.BuildLevelGuide(playerLevel,size)
     local function pinStarts(list,p,questLines,nativeMap,admissionOnly)
         if type(list)~="table" then return end
         local strictProof={}
+        local compareLocal
+        if not questLines and currentArea and p==currentArea and p.kind=="zone"
+            and (nativeMap==currentMap or admissionOnly and nativeMap==rawCurrent)
+            and plain(list) and #list<=128 then
+            -- An empty verified shape set differs from an unreadable or
+            -- over-budget prior reply. Only verified old scope can heal.
+            local owned=fieldPoints.compareOwnedStarts
+            if not owned then owned={};fieldPoints.compareOwnedStarts=owned end
+            compareLocal={};owned[nativeMap]=compareLocal
+        end
         if not questLines then
             for _,v in ipairs(list) do
                 local q=field(v,"questID")
@@ -3444,6 +3468,9 @@ function AT.BuildLevelGuide(playerLevel,size)
         for _,v in ipairs(list) do
             local q=field(v,"questID")
             local actual=field(v,"startMapID")
+            if compareLocal and AT.LevelingCompareOwnedStart(v,nativeMap,p.map) then
+                compareLocal[q]=true
+            end
             local localMap=questLines and (not positive(actual) or actual==p.map or actual==nativeMap)
                 or not questLines and AT.LevelGuideMapOfferOwnsChart(v,nativeMap,p.map)
             local valid=field(v,"isQuestStart")==true and localMap
@@ -5204,6 +5231,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         localStarterUnreadable=currentArea and currentArea.kind=="zone" and rawCurrent==currentMap
             and not (plain(currentPOIs) and type(currentPOIs)=="table") or nil,
         offerKey=AT.LevelingOfferKey(currentPOIs),microKey=handoffPOIs.microKey,
+        compareOwnedStarts=fieldPoints.compareOwnedStarts,
         completed=completed,historyLoaded=historyLoaded,pendingAccepted=pending,readyTurnInsHere=readyTurnInsHere,readyTurnInsElsewhere=readyTurnInsElsewhere,
         levelingLocalHeldPhases=levelingLocalHeldPhases,levelingHeldStanding=levelingHeldStanding,retiredPending=retired,hiddenQuestIDs=hiddenQuestIDs,woolPair=woolPair,woolTier=woolTier,silkPair=silkPair,silkTier=silkTier,capturedPOIs=capturedPOIs,capturedReadyPOIs=capturedReadyPOIs,
         pendingLogSlots=pendingLogSlots,listedQuestCount=listedQuestCount,listedQuestIDs=listedQuestIDs,carriedStarts=carriedStarts,pickupCapacity=pickupCapacity,

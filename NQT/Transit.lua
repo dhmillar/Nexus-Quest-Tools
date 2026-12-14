@@ -194,6 +194,70 @@ local function taxiGroundPose()
     local x,y,z,w=safe(UnitPosition,"player")
     if num(x) and num(y) and num(z) and num(w) and (w==0 or w==1) then return w,x,y,z end
 end
+-- An exact OpenMap v7 placement can sponsor a matching instruction
+-- on the current native taxi board. It is not a native pin, does not
+-- enter the stock fallback, and never changes the map destination.
+local function openTaxiPinScope(origin)
+    local maps,api=C_Map,OpenMapAPI
+    local binder=AT.GetDirectOpenMapWalkProjectionOwner
+    if not (maps and ordinary(api) and type(api)=="table" and field(api,"major")==1
+        and num(field(api,"version")) and api.version>=7 and ordinary(binder) and type(binder)=="function") then return end
+    local nav,source=safe(AT.GetWalkingNavigationID)
+    if not num(nav) or nav~=-1 or not ordinary(source) or source~="waypoint" then return end
+    local p,owner,raw=safe(AT.GetSelectedUserWaypoint)
+    if not (checkedPoint(p) and ordinary(owner) and type(owner)=="table" and ordinary(raw) and raw==nil
+        and not (p.x==0 and p.y==0)) then return end
+    local info,inverse,forward,city,hit,vector,ground=maps.GetMapInfo,maps.GetMapPosFromWorldPos,
+        maps.GetWorldPosFromMapPos,maps.IsCityMap,maps.GetMapInfoAtPosition,CreateVector2D,AT.IsRecoveredWaypointOriginGround
+    local function readable(fn)
+        return ordinary(fn) and type(fn)=="function"
+    end
+    if not (readable(info) and readable(inverse) and readable(forward) and readable(city)
+        and readable(hit) and readable(vector) and readable(ground)) then return end
+    local target={map=p.map,x=p.x,y=p.y}
+    local verify,still=safe(binder,target)
+    if not (ordinary(verify) and type(verify)=="function" and ordinary(still) and type(still)=="function") then return end
+    local world=fromMap(target.map,target)
+    local kinds=Enum and Enum.UIMapType
+    local zone,cont=kinds and kinds.Zone or 3,kinds and kinds.Continent or 2
+    local parent=world==0 and 1415 or world==1 and 1414
+    local function typed(row,id,kind,up)
+        return field(row,"mapID")==id and field(row,"mapType")==kind and field(row,"parentMapID")==up
+    end
+    local function current(o,g,w,x,y,z)
+        local nav,source=safe(AT.GetWalkingNavigationID)
+        if not (parent and w==world and o.map==origin.map and num(nav) and nav==-1
+            and ordinary(source) and source=="waypoint"
+            and checkedPoint(g) and g.map==target.map and g.x==target.x and g.y==target.y
+            and rawequal(maps,C_Map) and rawequal(api,OpenMapAPI) and rawequal(binder,AT.GetDirectOpenMapWalkProjectionOwner)
+            and rawequal(info,maps.GetMapInfo) and rawequal(inverse,maps.GetMapPosFromWorldPos)
+            and rawequal(forward,maps.GetWorldPosFromMapPos) and rawequal(city,maps.IsCityMap)
+            and rawequal(hit,maps.GetMapInfoAtPosition) and rawequal(vector,CreateVector2D)
+            and rawequal(ground,AT.IsRecoveredWaypointOriginGround)
+            and taxiFlag(city,false,o.map) and taxiFlag(city,false,g.map)
+            and typed(safe(info,o.map),o.map,zone,parent) and typed(safe(info,g.map),g.map,zone,parent)
+            and typed(safe(info,parent),parent,cont,947) and safe(verify)==true) then return end
+        local id,pos=safe(inverse,w,safe(vector,x,y),parent)
+        local a,b=coordinates(pos)
+        if not (num(id) and id==parent and a) then return end
+        local W,p=safe(forward,parent,pos)
+        local X,Y
+        if ordinary(p) and p then X,Y=safe(p.GetXY,p) end
+        if not num(W) or W~=w or not num(X) or not num(Y) or (X-x)^2+(Y-y)^2>.10^2
+            or not typed(safe(hit,parent,a,b),o.map,zone,parent) or safe(ground,o,w,x,y,z)~=true then return end
+        local pW,pX,pY=fromMap(target.map,target)
+        if not num(pW) or pW~=w or not num(pX) or not num(pY) then return end
+        local gid,gv=safe(inverse,w,safe(vector,pX,pY),target.map)
+        local u,v=coordinates(gv)
+        if not (num(gid) and gid==target.map and u and math.abs(u-target.x)<=1e-6 and math.abs(v-target.y)<=1e-6
+            and rawequal(maps,C_Map) and rawequal(hit,maps.GetMapInfoAtPosition)
+            and safe(verify)==true and safe(still)==true) then return end
+        local W,A,B,Z=taxiGroundPose()
+        return W==w and (A-x)^2+(B-y)^2<=.03^2 and math.abs(Z-z)<=.20
+            and rawequal(maps,C_Map) and rawequal(hit,maps.GetMapInfoAtPosition) and safe(still)==true
+    end
+    return {goal=target,world=world,current=current}
+end
 local function sameTaxiPose(expected,actual,M,x,y)
     if not expected or not actual or expected.id~=actual.id or expected.name~=actual.name then return false end
     local w,X,Y=fromMap(actual.map,actual)
@@ -327,14 +391,19 @@ local function capture()
     local alternative=secondary and rememberSecondaryTaxiBoard(result,secondary,origin,state)
     if not manualBoardOpening or manualBoardOpening.generation~=openGeneration then
         local raw=rawTaxiPin()
-        if raw and taxiFlag(TaxiFrame and TaxiFrame.IsVisible,true,TaxiFrame) then
-            local world,X,Y,z=taxiGroundPose()
-            local w,a,b=fromMap(origin.map,origin)
-            if num(world) and w==world and (X-a)^2+(Y-b)^2<=.10^2 then
-                local _,epoch=safe(AT.GetSignedOverviewPinEpoch)
-                manualBoardOpening={generation=openGeneration,id=result.id,character=AT.char,
-                    map=raw.map,x=raw.x,y=raw.y,world=world,bodyZ=z,bodyX=X,bodyY=Y,
-                    terminalEpoch=num(epoch) and epoch or nil}
+        if taxiFlag(TaxiFrame and TaxiFrame.IsVisible,true,TaxiFrame) then
+            local scoped=not raw and openTaxiPinScope(origin)
+            local pin=raw or scoped and scoped.goal
+            if pin then
+                local world,X,Y,z=taxiGroundPose()
+                local w,a,b=fromMap(origin.map,origin)
+                if num(world) and w==world and (X-a)^2+(Y-b)^2<=.10^2
+                    and (not scoped or scoped.current(origin,pin,world,X,Y,z)) then
+                    local _,epoch=safe(AT.GetSignedOverviewPinEpoch)
+                    manualBoardOpening={generation=openGeneration,id=result.id,character=AT.char,
+                        map=pin.map,x=pin.x,y=pin.y,world=world,bodyZ=z,bodyX=X,bodyY=Y,
+                        terminalEpoch=not scoped and num(epoch) and epoch or nil,openScope=scoped or nil}
+                end
             end
         end
     end
@@ -575,7 +644,7 @@ local function rawPinCoversGoal(goal)
     local W,X,Y=fromMap(goal.map,goal)
     if num(w) and W==w and (x-X)^2+(y-Y)^2<=.10^2 then return raw,w end
 end
-local function manualFlightWitness(origin,goal,snapshot)
+local function manualFlightWitness(origin,goal,snapshot,allowOpen)
     local board,m,taxi,character=liveBoard,C_Map,C_TaxiMap,AT.char
     local opening=manualBoardOpening
     if not open or not board or not opening or opening.generation~=openGeneration or opening.id~=board.id
@@ -585,7 +654,12 @@ local function manualFlightWitness(origin,goal,snapshot)
     local build=buildEpoch()
     if build~="71139" and build~="71309" and build~="71346" or board.build~=build
         or not taxiFlag(UnitFactionGroup,board.faction,"player") then return end
-    local raw,pinWorld=rawPinCoversGoal(goal)
+    local raw,pinWorld
+    local scoped=opening.openScope
+    if scoped then
+        if not allowOpen then return end
+        raw,pinWorld=scoped.goal,scoped.world
+    else raw,pinWorld=rawPinCoversGoal(goal) end
     if not raw or opening.map~=raw.map or opening.x~=raw.x or opening.y~=raw.y then return end
     local w,x,y,z=taxiGroundPose()
     if w~=pinWorld or w~=opening.world or math.abs(z-opening.bodyZ)>3
@@ -597,8 +671,9 @@ local function manualFlightWitness(origin,goal,snapshot)
     if not u then return end
     local A,X,Y=fromMap(origin.map,origin)
     local B,px,py=fromMap(origin.map,{x=u,y=v})
-    if A~=w or B~=w or (X-x)^2+(Y-y)^2>.10^2 or (px-x)^2+(py-y)^2>.10^2 then return end
-    return {map=raw.map,x=raw.x,y=raw.y,world=w,bodyX=x,bodyY=y,bodyZ=z,
+    if A~=w or B~=w or (X-x)^2+(Y-y)^2>.10^2 or (px-x)^2+(py-y)^2>.10^2
+        or scoped and not scoped.current(origin,goal,w,x,y,z) then return end
+    return {map=raw.map,x=raw.x,y=raw.y,world=w,bodyX=x,bodyY=y,bodyZ=z,openScope=scoped,
         character=character,board=board,api=m,taxi=taxi,best=m.GetBestMapForUnit,
         position=m.GetPlayerMapPosition,forward=m.GetWorldPosFromMapPos,info=m.GetMapInfo,
         all=taxi.GetAllTaxiNodes,directory=taxi.GetTaxiNodesForMap,native=AT.GetNativeUserWaypoint,
@@ -607,7 +682,7 @@ local function manualFlightWitness(origin,goal,snapshot)
         stockHops=GetNumRoutes,stockSlot=TaxiGetNodeSlot}
 end
 local function sameManualFlightWitness(a,b)
-    return b and a.map==b.map and a.x==b.x and a.y==b.y and a.world==b.world
+    return b and rawequal(a.openScope,b.openScope) and a.map==b.map and a.x==b.x and a.y==b.y and a.world==b.world
         and (a.bodyX-b.bodyX)^2+(a.bodyY-b.bodyY)^2<=.10^2 and math.abs(a.bodyZ-b.bodyZ)<=1
         and a.generation==b.generation and rawequal(a.character,b.character) and rawequal(a.board,b.board)
         and rawequal(a.api,b.api) and rawequal(a.taxi,b.taxi) and rawequal(a.best,b.best)
@@ -755,6 +830,40 @@ local function manualTerminalFallback(origin,goal,first,second,snapshot)
     return second,chain,currentChoice
 end
 
+-- The normal native overlay already has this choice. Match its
+-- actionable chain only for the active, independently verified v7
+-- point and the actual button that was offered on this same open board.
+local function confirmedOpenBoardChoice(origin,goal,choice,snapshot)
+    if not (manualBoardOpening and manualBoardOpening.openScope and not snapshot.alternate) then return end
+    local proof=manualFlightWitness(origin,goal,snapshot,true)
+    local button=proof and safe(liveLandingButton,choice.land,snapshot)
+    if not ordinary(button) or not button then return end
+    local board,land=choice.board.id,choice.land.id
+    local chain=liveFlightChain(board,land,snapshot)
+    if not chain then return end
+    local function current()
+        local latest=currentTaxiSnapshot()
+        if not latest or latest.alternate or latest.board~=board or latest.map~=snapshot.map
+            or latest.generation~=snapshot.generation or latest.slots[board]~=snapshot.slots[board]
+            or latest.slots[land]~=snapshot.slots[land] then return end
+        local actual=liveFlightChain(board,land,latest)
+        if not actual or #actual~=#chain then return end
+        for i=1,#chain do if chain[i]~=actual[i] then return end end
+        local directory,dups=discovered(snapshot.map,true,1024)
+        if not dups then return end
+        for _,node in ipairs({choice.board,choice.land}) do
+            local other=directory[node.id]
+            if dups[node.id] or not other or other.name~=node.name or other.x~=node.x or other.y~=node.y
+                or not freshLandingMatches(latest.map,latest.nodes[node.id],node) then return end
+        end
+        return rawequal(safe(liveLandingButton,choice.land,latest),button)
+            and sameManualFlightWitness(proof,manualFlightWitness(origin,goal,latest,true))
+            and rawequal(safe(liveLandingButton,choice.land,latest),button)
+            and open and openGeneration==proof.generation and rawequal(liveBoard,proof.board)
+    end
+    if current() then return chain,current end
+end
+
 local function flightAdvice(origin,goal,currentOnly,snapshot)
     if not transitEnabled() then return end
     if not checkedPoint(origin) or not checkedPoint(goal) then return end
@@ -870,10 +979,17 @@ local function flightAdvice(origin,goal,currentOnly,snapshot)
     best=bestLive or best
     if not best then return end
     if bestActionable and best.board.id~=bestActionable.board.id then
-        local proof=manualFlightWitness(origin,goal,snapshot)
-        local chain=proof and liveFlightChain(bestActionable.board.id,bestActionable.land.id,snapshot)
-        if chain and sameManualFlightWitness(proof,manualFlightWitness(origin,goal,snapshot)) then
-            best=bestActionable;best.liveChain=chain
+        if manualBoardOpening and manualBoardOpening.openScope then
+            if bestActionable.land.id==overlayLanding then
+                local chain,current=confirmedOpenBoardChoice(origin,goal,bestActionable,snapshot)
+                if chain then best=bestActionable;best.liveChain=chain;best.liveOpenChoice=current end
+            end
+        else
+            local proof=manualFlightWitness(origin,goal,snapshot)
+            local chain=proof and liveFlightChain(bestActionable.board.id,bestActionable.land.id,snapshot)
+            if chain and sameManualFlightWitness(proof,manualFlightWitness(origin,goal,snapshot)) then
+                best=bestActionable;best.liveChain=chain
+            end
         end
     elseif bestActionable and not bestSelectable and best.land.id~=bestActionable.land.id
         and bestActionable.land.id==overlayLanding then
@@ -944,6 +1060,7 @@ function AT.GetFlightRouteAdvice(origin,goal,currentOnly)
         advice.stage="confirm_flight"
     end
     if advice.liveTerminal and (advice.stage~="choose_flight" or not advice.liveTerminal()) then return end
+    if advice.liveOpenChoice and (advice.stage~="choose_flight" or not advice.liveOpenChoice()) then return end
     return advice
 end
 

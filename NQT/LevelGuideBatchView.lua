@@ -12315,16 +12315,31 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local function compareCandidate(p)
                 if not compareNewOnly then return true end
                 local q=p.questID
-                -- Only a new, explicit, current-chart pickup can wake the
-                -- single normal census. Neither this marker nor a cold
-                -- native result grants eligibility, XP, or a route.
-                return not earlier[q] and AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q]
-                    and ordinary(p.isMapIndicatorQuest) and p.isMapIndicatorQuest==false
+                local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q]
+                -- New IDs retain their existing comparison gate. A
+                -- previously mentioned ID needs a *new usable start*, not
+                -- changed coordinates or spelling for a real earlier one.
+                local sameID=earlier[q]
+                local priorShape=s.compareOwnedStarts and s.compareOwnedStarts[chart]
+                if sameID and (type(priorShape)~="table" or priorShape[q] or
+                    read(AT.LevelingCompareOwnedStart,p,chart,s.currentMap)~=true) then return false end
+                if not (def and ordinary(p.isMapIndicatorQuest) and p.isMapIndicatorQuest==false
                     and ordinary(p.childDepth) and (p.childDepth==nil or p.childDepth==0)
                     and ordinary(p.x) and type(p.x)=="number" and p.x>0 and p.x<1
                     and ordinary(p.y) and type(p.y)=="number" and p.y>0 and p.y<1
                     and read(Q.IsOnQuest,q)==false and read(Q.IsQuestFlaggedCompleted,q)==false
-                    and read(Q.IsQuestDisabledForSession,q)==false and read(Q.IsQuestTrivial,q)~=true
+                    and read(Q.IsQuestDisabledForSession,q)==false and read(Q.IsQuestTrivial,q)~=true) then return false end
+                if sameID then
+                    if s.completed[q]~=false or s.listedQuestIDs[q] or s.hiddenQuestIDs[q] or s.pendingAccepted[q]
+                        or not id(def[1]) or s.level<def[1] or read(Q.IsRepeatableQuest,q)~=false
+                        or read(Q.IsQuestReplayable,q)==true then return false end
+                    local stamp=s.levelingOfferIdentity
+                    local side=stamp.faction=="Alliance" and 1 or stamp.faction=="Horde" and 2
+                    local actor,entity=read(AT.MatchLevelGuideMapOfferContact,q,chart,p.x,p.y,side)
+                    if not (safeTitle(actor) and id(entity) and ordinary(p.questGiverName)
+                        and (p.questGiverName==nil or p.questGiverName==actor)) then return false end
+                end
+                return true
             end
             local usable={}
             for _,p in ipairs(list) do
