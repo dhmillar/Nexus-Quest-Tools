@@ -9689,6 +9689,21 @@ function AT.GetQuestDropMobNames(item,qid,objective)
     itemNames[key]=#names>0 and names or false
     return itemNames[key] or nil,key,(exactOutdoor or missing) and itemSources[key]
 end
+
+-- Verify an actor the renderer already resolved. Never supply a target ID.
+function AT.IsRankQuestObservedLootActor(qid,item,npc,name)
+    if not pos(qid) or not pos(item) or not pos(npc) or not public(name,"string")
+        or itemNamesPack~=AT.ObservedQuestDrops or itemNamesData~=AT.QuestMobData then return end
+    local indexed=itemSources and itemSources[qid..":"..item]
+    if not indexed or indexed[name]~=npc then return end
+    local function has(pool)
+        local q=pool and pool[qid]
+        local rows=q and q[item]
+        if not rows or #rows>48 then return end
+        for _,id in ipairs(rows) do if id==npc then return true end end
+    end
+    return has(AT.ObservedQuestCorpseSources) or has(AT.ObservedQuestCorpseSupplements)
+end
 function AT.GetQuestMobDisplayID(name,exactName,qid,sourceItem,explicitNPC)
     if not english() or (not exactName and AT.IsPartialTarget and AT.IsPartialTarget()) then return end
     local key=normalize(name)

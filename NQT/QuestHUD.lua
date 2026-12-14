@@ -3378,6 +3378,91 @@ local function inspectedCorpseNote(qid,item,r,o,list)
         r[8]==71346 and "Recorded" or "Historical",r[8],r[9],r[10],r[11])
 end
 
+
+-- The existing scoped source pool and the original public Everloot row
+-- must independently agree. No quest-conditioned or per-kill inference.
+lifecycle.everlootScope={
+    [209]={1524,380022,18,0,{[780]=true}},
+    [496]={3476,380599,10,2,{[2354]=true}},
+    [515]={3509,380394,5,2,{[2371]=true}},
+    [748]={4758,380973,6,2,{[2959]=true}},
+    [821]={4895,381058,1,2,{[3240]=true}},
+    [1113]={5805,381015,20,2,{[4283]=true,[4287]=true}},
+    [1366]={6067,381234,15,2,{[4640]=true,[4641]=true,[4642]=true}},
+    [93224]={254432,466320,5,1,{[4640]=true,[4641]=true,[4642]=true}},
+    [93225]={254432,466323,5,2,{[4640]=true,[4641]=true,[4642]=true}},
+    [94925]={266888,469337,8,1,{[259055]=true}},
+    [94975]={267091,469490,15,2,{[258042]=true}},
+}
+function lifecycle.everlootSourceNote(qid,item,o,list,npc,name)
+    local e=lifecycle.everlootScope[qid]
+    if not e or e[1]~=item or not id(npc) or not e[5][npc]
+        or not AT.db or AT.db.rankQuestDropRates==false or AT.db.questHUDCollapsed
+        or not lifecycle.wants() or not is(list,"table") or #list<1 or #list>32
+        or not lifecycle.overflowSignature(o) or not Q then return end
+    local version,raw=call(GetBuildInfo)
+    local build=(is(raw,"number") or is(raw,"string")) and tonumber(raw)
+    local locale,faction=call(GetLocale),call(UnitFactionGroup,"player")
+    local side=is(faction,"string") and (faction=="Alliance" and 1 or faction=="Horde" and 2)
+    local _,_,race=call(UnitRace,"player")
+    if not is(version,"string") or version~="1.60.1" or (build~=71139 and build~=71309 and build~=71346)
+        or not is(locale,"string") or (locale~="enUS" and locale~="enGB") or not side or e[4]~=0 and side~=e[4]
+        or not id(race) or race>64 and race~=95 and race~=96
+        or not is(call(IsInGroup),"boolean") then return end
+    local native=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    local title=call(Q.GetTitleForQuestID,qid)
+    local active,paid,ready=call(Q.IsOnQuest,qid),call(Q.IsQuestFlaggedCompleted,qid),call(Q.ReadyForTurnIn,qid)
+    if not native or not is(title,"string") or title~=native[9]
+        or call(AT.QuestCatalogRaceAllows,native[5],race,side)~=true
+        or not is(active,"boolean") or not active or not is(paid,"boolean") or paid
+        or not is(ready,"boolean") or ready or not lifecycle.currentVendorQuest(qid,true) then return end
+    local itemName=AT.ForeverQuestItemNames and AT.ForeverQuestItemNames[item]
+    if not is(itemName,"string") then return end
+    local label,record,need=lifecycle.vendorObjectiveProof(qid,o,item,itemName)
+    if not label or record~=e[2] or need~=e[3]
+        or field(o,"itemID")~=item and field(o,"itemId")~=item and field(o,"objectID")~=item and field(o,"objectId")~=item then return end
+    for _,key in ipairs({"objectiveType","typeId","typeID","questId","questID",
+        "hidden","isHidden","isLocked","isAvailable"}) do
+        local value=o[key]
+        local want=key=="isAvailable" and true or (key=="questId" or key=="questID") and qid
+            or (key=="objectiveType" or key=="typeId" or key=="typeID") and 1 or false
+        if not ordinary(value) or value~=nil and value~=want then return end
+    end
+    for _,key in ipairs(lifecycle.overflowForeignIDs) do
+        if not ordinary(o[key]) or o[key]~=nil then return end
+    end
+    local matched
+    for _,other in ipairs(list) do
+        if not is(other,"table") then return end
+        if other==o or field(other,"type")=="item"
+            and (lifecycle.overflowRecord(other)==record or dropName(field(other,"text"))==label) then
+            if matched then return end
+            matched=other
+        end
+    end
+    local origin=AT.ForeverQuestItemOrigins and AT.ForeverQuestItemOrigins[item]
+    local only=AT.NQTDB and AT.NQTDB.ContainerOnlyQuestItems
+    if matched~=o or origin and origin[qid]==2 or only and only[qid] and only[qid][item]
+        or call(AT.IsRankQuestObservedLootActor,qid,item,npc,name)~=true then return end
+    local pack=AT.ObservedQuestDrops
+    local rows=pack and pack.items and pack.items[item]
+    if not rows or #rows>64 then return end
+    local sample
+    for _,r in ipairs(rows) do
+        if r[1]==npc and r[6]==0 then
+            if sample then return end
+            sample=r
+        end
+    end
+    if not sample then return end
+    local present,total=sample[2],sample[3]
+    local date=id(sample[5]) and pack.dates and pack.dates[sample[5]]
+    if not id(present) or present<3 or not id(total) or total<20 or present>total
+        or not id(sample[4]) or sample[4]<3 or not is(date,"string")
+        or (not date:match("^%d%d%d%d%-%d%d%-%d%d$") and not date:match("^%d%d%d%d%-%d%d%-%d%d %d%d:%d%d UTC$")) then return end
+    return ("Everloot snapshot %s\nItem appeared in %d/%d opened loot windows (%.1f%%).\nQuest eligibility and group mode unknown. Not a drop chance per kill."):format(
+        date,present,total,100*present/total)
+end
 local function showObjectiveMobTip(owner,liveCombat)
     local name=owner.mobName
     if not name then
@@ -3503,9 +3588,17 @@ local function showObjectiveMobTip(owner,liveCombat)
             showComparison=loot~=nil
         end
     end
+    local historical
+    if not loot and owner.allowLootSample and not owner.sharedDropPortrait
+        and not owner.vendorItem and not owner.npcObjective and not owner.objectiveAction
+        and lifecycle.everlootScope[qid] and AT.db.rankQuestDropRates~=false then
+        local current,live,list=lifecycle.lootClickCurrent(owner)
+        if current then historical=lifecycle.everlootSourceNote(qid,item,live,list,npc,name) end
+        if historical then loot=historical end
+    end
     tip.sparseOpenedReceipt=not not recent or recorded~=nil or sparse~=nil
     tip.exactChoiceOpenedReceipt=not not recent or recorded~=nil
-    tip.publishedLootReceipt=not not recent or sample~=nil or showComparison or source~=nil or inspected~=nil
+    tip.publishedLootReceipt=not not recent or sample~=nil or showComparison or source~=nil or inspected~=nil or historical~=nil
     local combatArea=lifecycle.rankCombatAreaText(owner,liveCombat)
     tip.combatAreaReceipt=combatArea~=nil
     local context=itemContext or combatArea
@@ -5082,6 +5175,7 @@ function lifecycle.overflowMobInfo(qid,item,objective,name,explicitNPC)
     end
     local other,otherMode=lifecycle.otherModeOpenedSample(qid,item,objective,npc)
     if other then return otherModeLootText(other,otherMode),true end
+    return nil,nil,nil,npc
 end
 
 function lifecycle.openOverflow(owner,row)
@@ -5108,19 +5202,24 @@ function lifecycle.openOverflow(owner,row)
                     end
                     if objective then
                         local ids=owner.overflowNPCs
-                        local note,comparison,area=lifecycle.overflowMobInfo(qid,item,objective,name,ids and ids[name])
+                        local note,comparison,area,npc=lifecycle.overflowMobInfo(qid,item,objective,name,ids and ids[name])
                         local inspected
                         if lifecycle.inspectedSoloCorpseRecords[qid] and AT.db.rankQuestDropRates~=false then
                             local _,npc,shared=call(AT.GetQuestMobDisplayID,name,true,qid,item,ids and ids[name])
                             local r=not shared and inspectedCorpseRecord(qid,item,npc)
                             inspected=inspectedCorpseNote(qid,item,r,objective,list)
                         end
-                        if comparison or area or inspected then
+                        local historical
+                        if not note and not inspected and id(npc) then
+                            historical=lifecycle.everlootSourceNote(qid,item,objective,list,npc,name)
+                            if historical then note=historical end
+                        end
+                        if comparison or area or inspected or historical then
                             local anchor=call(tip.GetOwner,tip)
                             if anchor and type(tip.Hide)=="function" then
                                 lifecycle.otherModeMenuTip={tip=tip,owner=anchor,qid=qid}
                             else
-                                if comparison then note=nil end
+                                if comparison or historical then note=nil end
                                 area,inspected=nil,nil
                             end
                         end

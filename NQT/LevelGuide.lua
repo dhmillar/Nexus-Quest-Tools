@@ -15999,6 +15999,33 @@ function AT.GetLevelGuideCurrentDungeonReadyWork(result)
     end
 end
 end
+-- A Browse Track button is recycled with its row. The newly
+-- painted quest can never inherit the original mouse-down intent.
+function AT.SameDungeonBrowseTrackPress(w,row,press,live)
+    local q,a,b=row.record,press and press.proof,row.dungeonPickupProof
+    if not (press and w.mode=="dungeons" and w.renderedPlaceID==press.place
+        and q and q.id==press.id and q.status==press.status and (q.held==true)==press.held
+        and row.heldTrack==press.heldTrack) then return false end
+    if not press.held and not (a and b and b.kind=="point" and b.id==a.id and b.place==a.place
+        and b.method==a.method and b.actor==a.actor and b.actorEvidence==a.actorEvidence
+        and b.map==a.map and b.x==a.x and b.y==a.y and b.entity==a.entity
+        and b.owner==a.owner and b.guid==a.guid) then return false end
+    if not live then return true end
+    return w:IsShown() and w.browseLayer:IsVisible() and row:IsVisible() and row.waypoint:IsVisible()
+        and press.owner==AT.char and press.guid==safe(UnitGUID,"player")
+        and press.chart==safe(M and M.GetBestMapForUnit,"player")
+        and press.faction==safe(UnitFactionGroup,"player") and press.level==safe(UnitLevel,"player")
+        and press.tracking==trackedGiver and press.native==safe(C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID)
+        and press.manual==safe(AT.GetQuestHUDManualFocus)
+end
+function AT.CancelDungeonBrowseTrackPress(w)
+    local button=w.dungeonTrackButton
+    if not button then return end
+    -- Keep a cancellation sentinel until the original click is consumed.
+    -- A later ordinary press can always capture a clean new intent.
+    button.dungeonTrackPress=false
+    w.dungeonTrackButton=nil
+end
 render=function()
     local w=guide
     if not w or not w:IsShown() then return end
@@ -16019,6 +16046,9 @@ render=function()
     local ranking=journey and w.batchView.IsTopZonesShown and w.batchView:IsTopZonesShown()
     -- Separate tab ownership, not an overlay: Browse rows and map controls
     -- must neither draw outside Journey nor receive input behind it.
+    if w.dungeonTrackButton and (journey or questSearch or w.mode~="dungeons") then
+        AT.CancelDungeonBrowseTrackPress(w)
+    end
     w.browseLayer:SetShown(not (journey or questSearch))
     if w.inQuestLog then w.inQuestLog:SetShown(not (journey or questSearch)) end
     if journey or questSearch then w.npcMenu:Hide() end
@@ -16708,6 +16738,9 @@ render=function()
                 row.dungeonPickupProof=start and start.kind=="point" and start or nil
                 canTrack=row.dungeonPickupProof~=nil and not q.dungeonBrowseLowXP and not q.waitingForSpace
             end
+            if w.dungeonTrackButton==row.waypoint and not AT.SameDungeonBrowseTrackPress(w,row,row.waypoint.dungeonTrackPress) then
+                AT.CancelDungeonBrowseTrackPress(w)
+            end
             row.waypoint:SetShown(canTrack and true or false)
             if q.levelingReputationHint then row.detail:SetText(q.levelingReputationHint)
             elseif q.levelingCentaurPayout then row.detail:SetText(q.levelingPayoutHint)
@@ -16757,6 +16790,8 @@ render=function()
             row.name:SetTextColor(unpack(status=="Pick up" and palette.teal or status=="Turn in" and palette.gold or palette.ink))
             row.status:SetTextColor(unpack(q.dungeonCatalogState=="available" and not (picked and starterSlotUnverified) and palette.teal
                 or status=="Turn in" and palette.gold or status=="Pick up" and palette.teal or palette.dim))
+        elseif w.dungeonTrackButton==row.waypoint then
+            AT.CancelDungeonBrowseTrackPress(w)
         end
     end
 end
@@ -18623,7 +18658,38 @@ local function buildWindow()
         row.name=label(row,"GameFontHighlight","");row.name:SetPoint("TOPLEFT",29,-3);row.name:SetWidth(400);row.name:SetWordWrap(false)
         row.detail=label(row,"GameFontHighlightSmall","",palette.dim);row.detail:SetPoint("TOPLEFT",29,-16)
         row.status=label(row,"GameFontHighlightSmall","",palette.teal);row.status:SetPoint("TOPRIGHT",-90,-4);row.status:SetJustifyH("RIGHT")
-        row.waypoint=button(row,"Track",53,20,0,0,function()trackBrowseQuest(w,row) end)
+        row.waypoint=button(row,"Track",53,20,0,0,function(self)
+            local p=self.dungeonTrackPress
+            self.dungeonTrackPress=nil
+            if w.dungeonTrackButton==self then w.dungeonTrackButton=nil end
+            if p~=nil and (p==false or p.mode~=w.mode
+                or p.mode=="dungeons" and not AT.SameDungeonBrowseTrackPress(w,row,p,true)) then return end
+            -- The original handler still owns native freshness, blocking
+            -- other waypoints, and programmatic/keyboard activation.
+            trackBrowseQuest(w,row)
+        end)
+        row.waypoint:SetScript("OnMouseDown",function(self,mouse)
+            if mouse~="LeftButton" then return end
+            AT.CancelDungeonBrowseTrackPress(w)
+            if w.mode~="dungeons" then self.dungeonTrackPress={mode=w.mode};return end
+            local q,p=row.record,row.dungeonPickupProof
+            local guid,chart,side,level=safe(UnitGUID,"player"),safe(M and M.GetBestMapForUnit,"player"),
+                safe(UnitFactionGroup,"player"),safe(UnitLevel,"player")
+            self.dungeonTrackPress=false
+            if not (w:IsShown() and row:IsVisible() and self:IsVisible() and q and positive(q.id)
+                and validName(w.renderedPlaceID) and (q.held or p and p.kind=="point")
+                and validName(guid) and positive(chart) and positive(level)
+                and (side=="Alliance" or side=="Horde") and type(AT.char)=="table") then return end
+            self.dungeonTrackPress={mode=w.mode,place=w.renderedPlaceID,id=q.id,status=q.status,held=q.held==true,
+                heldTrack=row.heldTrack,proof=p,owner=AT.char,guid=guid,chart=chart,faction=side,level=level,
+                tracking=trackedGiver,native=safe(C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID),
+                manual=safe(AT.GetQuestHUDManualFocus)}
+            w.dungeonTrackButton=self
+        end)
+        row.waypoint:HookScript("OnHide",function()
+            if w.dungeonTrackButton==row.waypoint then AT.CancelDungeonBrowseTrackPress(w)
+            elseif row.waypoint.dungeonTrackPress~=nil then row.waypoint.dungeonTrackPress=false end
+        end)
         local trackIcon=row.waypoint:CreateTexture(nil,"ARTWORK")
         trackIcon:SetSize(12,12);trackIcon:SetPoint("LEFT",4,0)
         if not safe(function()
@@ -18820,6 +18886,7 @@ local function buildWindow()
         refreshLayout()
     end
     w:SetScript("OnHide",function()
+        AT.CancelDungeonBrowseTrackPress(w)
         w.openDungeonPrerequisite=nil
         AT.SetLevelGuideIntroMenu(false)
         w.RefreshSuntaraRecovery()
