@@ -1162,6 +1162,11 @@ local function exteriorProof(t)
     end
     local last=t.goal
     local late=t.lateGoal
+    if t.stockSwitch then
+        local owner,epoch=call(t.pinEpoch)
+        if x~=t.switchX or y~=t.switchY or not ordinary(owner) or not rawequal(t.pinOwner,owner)
+            or not finite(epoch) or epoch~=t.epoch then return end
+    end
     if not (goal and (not late or goal.map==late.map and goal.x==late.x and goal.y==late.y)
         and (not last or goal.x==last.x and goal.y==last.y) and
         call(AT.IsBundledColdOutdoorPin,goal,world)==true and exteriorScope(t,false)) then return end
@@ -1196,6 +1201,39 @@ local function currentSelectedTaxiGround(t,expected,lateGoal)
     current.map=map
     current.lateGoal=lateGoal
     if exteriorProof(current) then return current end
+end
+
+local function selectedQuestSwitch()
+    local old=painted
+    local snap=old and old.snapshot
+    local prior=snap and snap.selected
+    local now=call(GetTime)
+    if not (old and snap and old.status=="routed" and routeStatus=="routed"
+        and selectionSource=="selected" and not (scopeTurnIn or scopeGuide or scopeWaypoint or exteriorWake)
+        and finite(statusQuest) and snap.quest==statusQuest and statusQuest==scopeQuest
+        and rawequal(mapRoute,snap) and sameColdQuestPath(snap.path,prior,prior) and prior.map==old.map
+        and not (snap.path.verifiedDryFeeder or snap.path.durotarFloorArc or snap.path.teldrassilFloorArc)
+        and finite(now) and finite(old.at) and now>=old.at and now-old.at<=.8) then return end
+    local map=call(C_Map and C_Map.GetBestMapForUnit,"player")
+    if not finite(map) or map~=old.map then return end
+    local quest,source=call(AT.GetWalkingNavigationID)
+    if not (finite(quest) and quest>0 and quest~=snap.quest and ordinary(source) and source=="selected") then return end
+    local t=notePausedAutomaticRoute(quest,"selected",old.map,nil,false,true)
+    if not (t and t.side==old.faction and rawequal(painted,old)) then return end
+    local owner,epoch=call(t.pinEpoch)
+    if not ordinary(owner) or not finite(epoch) or epoch~=t.epoch then return end
+    local point,x,y=exteriorProof(t)
+    if not point or point.map~=old.map or point.x==prior.x and point.y==prior.y or not rawequal(painted,old) then return end
+    t.stockSwitch,t.switchX,t.switchY,t.pinOwner=true,x,y,owner
+    return {scope=t,old=old}
+end
+
+local function currentSelectedQuestSwitch(p)
+    if not (p and rawequal(p.old,painted) and rawequal(p.old.snapshot,mapRoute)
+        and selectionSource=="selected" and not exteriorWake and routeStatus=="routed"
+        and p.old.snapshot.quest==scopeQuest and scopeQuest==statusQuest) then return end
+    local t=p.scope
+    if exteriorProof(t) then return t end
 end
 
 local function selectedEndpointAdvance(packet)
@@ -1331,7 +1369,7 @@ local function data(quest)
         autoExactExitGoal=exactExit}
     if exactExit and (exit.source=="selected" or exit.advance and exit.source=="watched") then
         origin.selectedTaxiPaint={goal=exactExit,watched=exit.source=="watched" or nil,
-            late=exit.lateGoal~=nil or nil,current=function()
+            late=(exit.lateGoal~=nil or exit.stockSwitch) or nil,current=function()
             if not rawequal(exteriorWake,exit) then return false end
             local point=exteriorProof(exit)
             return point~=nil and point.map==exactExit.map and point.x==exactExit.x and point.y==exactExit.y
@@ -3147,7 +3185,12 @@ local function draw()
     local turnIn=not waypoint and quest and AT.IsQuestTurnInNavigation and AT.IsQuestTurnInNavigation(quest) or false
     local guide=origin=="guide"
     if quest~=scopeQuest or turnIn~=scopeTurnIn or guide~=scopeGuide or waypoint~=scopeWaypoint then
-        newFocusPose,handedOffPose,indoorAuto,exteriorWake,delayedTaxiChart,delayedSelectedTaxi=nil,nil,nil,nil,nil,nil
+        -- Only the exact new native selection can carry its own proof
+        -- through retiring the old quest. Neither the old path nor its
+        -- geometry is reused. data() rechecks the target and footing.
+        local newSwitch=exteriorWake and exteriorWake.stockSwitch and exteriorWake.quest==quest
+            and origin=="selected" and not (turnIn or guide or waypoint) and exteriorWake or nil
+        newFocusPose,handedOffPose,indoorAuto,exteriorWake,delayedTaxiChart,delayedSelectedTaxi=nil,nil,nil,newSwitch,nil,nil
         -- One quest ID can transition from its Guide pickup to a different
         -- held objective. Never reuse the previous role's route or yards.
         metadata=nil
@@ -3799,7 +3842,7 @@ function AT.InitQuestRoute()
     local nativeChanged,nativePathUpdated,warmPath,normalEvent,positionWake,movingReady,firstReady,visibleReady,visiblePacket,questWaypoint
     local interiorWake,manualWake,selectedEndpointWake,indoorPinWake
     local manualChartWake,otherNormalEvent,vehicleExitWake,vehicleChartWake
-    local selectedTaxiEvents={await=awaitingSelectedTaxiChart}
+    local selectedTaxiEvents={await=awaitingSelectedTaxiChart,captureSwitch=selectedQuestSwitch,applySwitch=currentSelectedQuestSwitch}
     local function plottedReadyFinisher()
         local snapshot=painted and painted.snapshot
         if scopeTurnIn and selectionSource=="nearby-turn-in" and snapshot and snapshot.path
@@ -3899,6 +3942,20 @@ function AT.InitQuestRoute()
             else return end
         else
             normalEvent=true
+            if event=="SUPER_TRACKING_CHANGED" and ordinary(questID) and questID==nil and ordinary(nextMap) and nextMap==nil then
+                if not selectedTaxiEvents.switchBlocked and AT.db and AT.db.autoFocus==false then
+                    local pending=selectedTaxiEvents.questSwitch
+                    if pending then
+                        local quest,source=call(AT.GetWalkingNavigationID)
+                        if not finite(quest) or quest~=pending.scope.quest or not ordinary(source) or source~="selected" then
+                            selectedTaxiEvents.switchBlocked=true
+                        end
+                    else
+                        selectedTaxiEvents.questSwitch=selectedTaxiEvents.captureSwitch()
+                        if not selectedTaxiEvents.questSwitch then selectedTaxiEvents.switchBlocked=true end
+                    end
+                end
+            else selectedTaxiEvents.switchBlocked=true end
             local selected=taxiAuto
             if selected and selected.source=="selected" and routeStatus=="not_walking" then
                 -- A chart event can share the return frame. It only
@@ -3949,6 +4006,7 @@ function AT.InitQuestRoute()
             if not eventPending then
                 normalEvent,manualChartWake,otherNormalEvent,vehicleChartWake=nil,nil,nil,nil
                 selectedTaxiEvents.notice,selectedTaxiEvents.conflict,selectedTaxiEvents.settled=nil,nil,nil
+                selectedTaxiEvents.questSwitch,selectedTaxiEvents.switchBlocked=nil,nil
             end
             pcall(updateStockQuestArrow);updateObserver();return
         end
@@ -3960,7 +4018,9 @@ function AT.InitQuestRoute()
             local pendingWaypoint,interior=questWaypoint,interiorWake
             local selectedNotice=not selectedTaxiEvents.conflict and selectedTaxiEvents.notice
             local settled=selectedTaxiEvents.settled
+            local questSwitch=not selectedTaxiEvents.switchBlocked and selectedTaxiEvents.questSwitch
             selectedTaxiEvents.notice,selectedTaxiEvents.conflict,selectedTaxiEvents.settled=nil,nil,nil
+            selectedTaxiEvents.questSwitch,selectedTaxiEvents.switchBlocked=nil,nil
             local manual,endpoint,leftInterior=manualWake,selectedEndpointWake,indoorPinWake
             local vehicle=vehicleExitWake
             local vehicleChart=vehicle and rawequal(vehicleChartWake,vehicle) and not otherNormalEvent
@@ -4089,6 +4149,9 @@ function AT.InitQuestRoute()
                     exteriorWake=confirmed
                     painted,metadata=nil,nil
                     call(AT.CancelQuestWalking)
+                elseif questSwitch and not (wake or advanced or moved or first or outside or wakingManual) then
+                    local replacement=selectedTaxiEvents.applySwitch(questSwitch)
+                    if replacement then exteriorWake=replacement end
                 end
                 if normal or wake or advanced or moved or first or outside or wakingManual or confirmed
                     or pose and wakeNewFocusPose(pose) then AT.RefreshQuestRoute() end
