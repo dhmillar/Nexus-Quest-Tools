@@ -17042,7 +17042,7 @@ end
 -- A stationary chart's arrival window can be long exhausted when a
 -- genuine level-up lands before the new level's native starter markers.
 -- Reuse the existing visible forecast tick; no extra timer or map scan.
-local function levelAdvanceScope(w,s,raw)
+local function levelAdvanceScope(w,s,raw,includeTaxi)
     local stamp,view=s.levelingOfferIdentity,w.batchView
     return positive(raw) and s.currentMap==raw and s.rawPlayerMap==raw
         and s.currentPlaceID=="zone:"..raw and stamp and stamp.rawMapID==raw
@@ -17050,11 +17050,40 @@ local function levelAdvanceScope(w,s,raw)
         and (stamp.faction=="Alliance" or stamp.faction=="Horde")
         and stamp.faction==safe(UnitFactionGroup,"player") and stamp.level==s.level
         and s.level==AT.GetLiveLevelGuideLevel() and s.level<60
-        and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
+        and safe(IsInInstance)==false and (includeTaxi or safe(UnitOnTaxi,"player")==false)
         and view and view.GetLevelingColdScope and view:GetLevelingColdScope()
 end
 local function sameLevelAdvanceOwner(a,b)
     return a and b and a.owner==b.owner and a.guid==b.guid and a.faction==b.faction and a.rawMapID==b.rawMapID
+end
+-- The destination chart can become current a long time before landing.
+-- Its normal five offer reads can be over before the native NPC markers
+-- become available. Detect a real taxi exit on the same scoped chart;
+-- it only rearms those existing reads, never a waypoint or a route.
+function AT.RearmLevelingTaxiArrival(w,s,raw,probe)
+    local on=safe(UnitOnTaxi,"player")
+    local landing,riding=probe.landingStamp,probe.taxiStamp
+    if not landing and not riding and on~=true then return end
+    local stamp=s.levelingOfferIdentity
+    if not levelAdvanceScope(w,s,raw,true) then
+        if landing then probe.left=0 end
+        probe.landingStamp,probe.taxiStamp,probe.taxiSeen=nil,nil,nil
+        return
+    end
+    if landing and (not sameLevelAdvanceOwner(landing,stamp) or landing.level~=stamp.level) then
+        probe.left,probe.landingStamp=0,nil
+    end
+    if on==true then
+        if probe.landingStamp then probe.left,probe.landingStamp=0,nil end
+        if sameLevelAdvanceOwner(riding,stamp) and riding.level==stamp.level then
+            probe.taxiSeen=true -- avoid treating a single transient positive as a ride
+        else probe.taxiStamp,probe.taxiSeen=stamp,nil end
+    elseif on==false then
+        if probe.taxiSeen and sameLevelAdvanceOwner(riding,stamp) and riding.level==stamp.level then
+            probe.left,probe.landingStamp=5,stamp
+        end
+        probe.taxiStamp,probe.taxiSeen=nil,nil
+    elseif not probe.taxiSeen then probe.taxiStamp=nil end -- an unread state is not a landing
 end
 function AT.WatchLevelingLevelAdvance(w,before)
     local after,probe=w.result,w.levelingProbe
@@ -17213,6 +17242,7 @@ function AT.FollowLevelingLocation(self)
             or not zone and field(mapInfo(raw),"mapType")==4 and snap.currentPlaceID
                 and snap.currentPlaceID:match("^zone:")
     end
+    if not changed and positive(raw) then AT.RearmLevelingTaxiArrival(self,snap,raw,probe) end
     if not changed and probe.left>0 and positive(snap.currentMap) then
         probe.left=probe.left-1
         -- An eligible profile can hydrate after the arrival event. Reuse
@@ -17228,6 +17258,8 @@ function AT.FollowLevelingLocation(self)
                 changed=AT.LevelingOfferKey(safe(Q and Q.GetQuestsOnMap,raw))~=snap.microKey
             end
         end
+        if changed and probe.landingStamp then levelRefresh=probe.landingStamp end
+        if probe.left==0 then probe.landingStamp=nil end
     elseif not changed and probe.unlock then
         changed=AT.PeekLevelingPaidUnlock(self,snap,probe)
     elseif not changed and watch then
