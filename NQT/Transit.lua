@@ -1575,8 +1575,22 @@ end
 local function menethilThroughPin(origin,goal,x,y,tx,ty,side)
     local maps,character,db=C_Map,AT.char,AT.db
     if side~="Alliance" or origin.map~=1437 or goal.map~=1439
-        or (tx-auberdineLoop.wx)^2+(ty-auberdineLoop.wy)^2>.10^2
         or not maps or not character or not db then return end
+    local inland=(tx-auberdineLoop.wx)^2+(ty-auberdineLoop.wy)^2>.10^2
+    local endpoint,hit=AT.IsBundledColdOutdoorPin,maps.GetMapInfoAtPosition
+    if inland then
+        -- Keep the separate exact pier products unchanged. A nearby
+        -- click without a reliable stop projection is not an inland pin.
+        for _,pair in ipairs(knownShipPairs) do
+            for i=1,2 do
+                local p=pair[i]
+                if p.map==goal.map and math.abs(goal.x-p.x)<=.017 and math.abs(goal.y-p.y)<=.017 then
+                    local port=projectShipStop(p)
+                    if not port or dockMatch(goal,port) then return end
+                end
+            end
+        end
+    end
     local best,pose,forward,inverse,body=maps.GetBestMapForUnit,maps.GetPlayerMapPosition,
         maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos,UnitPosition
     local get,has,info,city,vec=maps.GetUserWaypoint,maps.HasUserWaypoint,maps.GetMapInfo,maps.IsCityMap,CreateVector2D
@@ -1601,6 +1615,7 @@ local function menethilThroughPin(origin,goal,x,y,tx,ty,side)
             and rawequal(body,UnitPosition) and rawequal(vec,CreateVector2D)
             and rawequal(pin,AT.GetManualTaxiWalkingPin) and rawequal(selectNav,AT.GetWalkingNavigationID)
             and rawequal(ground,AT.IsRecoveredWaypointOriginGround) and rawequal(native,AT.GetNativeUserWaypoint)
+            and (not inland or rawequal(endpoint,AT.IsBundledColdOutdoorPin) and rawequal(hit,maps.GetMapInfoAtPosition))
             and rawequal(api,OpenMapAPI) and rawequal(addon,OpenMap)
             and (addon==nil and api==nil or type(addon)=="table" and ordinary(addon)
                 and rawequal(addon.GetModule,resolve) and ordinary(module) and type(module)=="table"
@@ -1625,6 +1640,23 @@ local function menethilThroughPin(origin,goal,x,y,tx,ty,side)
         elseif kind~="native" then return false end
         return safe(has)==true and same(safe(native))
     end
+    local function nativeZone(w,x,y,expected)
+        local parent=w==0 and 1415 or 1414
+        local kinds=Enum and Enum.UIMapType
+        local root=safe(info,parent)
+        if field(root,"mapID")~=parent or field(root,"mapType")~=(kinds and kinds.Continent or 2)
+            or field(root,"parentMapID")~=947 then return false end
+        local id,v=safe(inverse,w,safe(vec,x,y),parent)
+        local u,k=coordinates(v)
+        if not (num(id) and id==parent and u and checkedPoint({map=id,x=u,y=k}) and (u~=0 or k~=0)) then return false end
+        local W,p=safe(forward,parent,v)
+        if not ordinary(p) or not p then return false end
+        local a,b=safe(p.GetXY,p)
+        if not (num(W) and W==w and num(a) and num(b) and (a-x)^2+(b-y)^2<=.10^2) then return false end
+        local live=safe(hit,parent,u,k)
+        return field(live,"mapID")==expected and field(live,"mapType")== (kinds and kinds.Zone or 3)
+            and field(live,"parentMapID")==parent
+    end
     local function current()
         if not (provenance() and transitEnabled() and verifiedTransportBuild() and buildEpoch()==build
             and safe(UnitFactionGroup,"player")=="Alliance" and safe(best,"player")==origin.map
@@ -1643,9 +1675,11 @@ local function menethilThroughPin(origin,goal,x,y,tx,ty,side)
         local id,v=safe(inverse,area,safe(vec,gx,gy),goal.map)
         local u,k=coordinates(v)
         return num(id) and id==goal.map and u and math.abs(u-goal.x)<=1e-7 and math.abs(k-goal.y)<=1e-7
+            and (not inland or safe(endpoint,goal,1)==true and nativeZone(0,X,Y,origin.map)
+                and nativeZone(1,gx,gy,goal.map))
             and provenance() and ownerNow()
     end
-    if current() then return current end
+    if current() then return current,inland end
 end
 function AT.GetOverseasPinCrossings(origin,goal)
     if not transitEnabled() or not verifiedTransportBuild() or not checkedPoint(origin) or not checkedPoint(goal)
@@ -1829,18 +1863,24 @@ function AT.GetOverseasPinCrossings(origin,goal)
             for _,trip in ipairs(remoteCircuit) do crossing(trip[1],trip[2],"ferry",trip[3]) end
         end
     end
-    local through,current
+    local through,current,inland
     if not targetStock and not ownsOrigin and startWorld==0 and endWorld==1 and side=="Alliance"
         and origin.map==menethilLoop.map and goal.map==auberdineLoop.map then
-        current=menethilThroughPin(origin,goal,x,y,tx,ty,side)
+        current,inland=menethilThroughPin(origin,goal,x,y,tx,ty,side)
         if current then
             local n=#choices
             add(menethilLoop,auberdineLoop,"ferry",southshoreLoop)
             if #choices>n then
                 through=table.remove(choices)
                 through.menethilThrough=true
-                through.instruction=("Board at Menethil Harbor (%.1f, %.1f). Stay aboard at Southshore. Get off at Auberdine. Walking approaches not verified."):format(
-                    through.board.x*100,through.board.y*100)
+                if inland then
+                    through.stage="menethil_through_inland_option"
+                    through.instruction=("Ferry option: Board at Menethil Harbor (%.1f, %.1f). Stay aboard at Southshore. Get off at Auberdine, then recheck your Darkshore pin. Walking approaches not verified."):format(
+                        through.board.x*100,through.board.y*100)
+                else
+                    through.instruction=("Board at Menethil Harbor (%.1f, %.1f). Stay aboard at Southshore. Get off at Auberdine. Walking approaches not verified."):format(
+                        through.board.x*100,through.board.y*100)
+                end
             end
         end
     end

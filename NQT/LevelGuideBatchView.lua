@@ -771,8 +771,10 @@ do
     end
     local function inside(witness,s)
         local gap=rewardGap(s)
+        local approach=witness.prepared or witness.localContact
         return not not (gap and gap>witness.remotePeak and gap<=witness.localXP
-            and (not witness.prepared or materialApproachNear(witness.prepared,currentRankingPosition(s.currentMap))))
+            and (not witness.localContact or id(questlogSlots(C_QuestLog,s)))
+            and (not approach or materialApproachNear(approach,currentRankingPosition(s.currentMap))))
     end
     local function clusterChoice(options,s)
         local gap=rewardGap(s)
@@ -788,7 +790,7 @@ do
             local chosen=id(slots) and slots>=5 and clusterChoice(window.clusters,s) or nil
             return not preparedOnly and chosen~=window.selected
         end
-        return (not preparedOnly or window.prepared) and inside(window,s)~=window.applied
+        return (not preparedOnly or window.prepared or window.localContact) and inside(window,s)~=window.applied
     end
     function AT.LevelingSlotRankChanged(s)
         local applied=s and s.levelingSlotRank
@@ -894,15 +896,94 @@ do
             end
         end
     end
+    -- A local reported payout and a distant estimate are not equally
+    -- certain ways to reach the next level. Keep all offers visible and
+    -- compare only a nearby, fully witnessed single local quest.
+    local function preferReportedOverEstimate(candidates,s,slots)
+        local first=candidates[1]
+        local far=first.area
+        if not (far.map~=s.currentMap and far.preferredVerified==0 and id(far.preferredEstimated)
+            and far.preferredCount>=2 and far.preferredCount<=16 and far.preferredZero==0
+            and read(UnitIsDeadOrGhost,"player")==false) then return end
+        local Q=C_QuestLog
+        if not Q then return end
+        local function reward(q)
+            local xp=read(_G.GetQuestLogRewardXP,q)
+            return id(xp) and xp or read(Q.GetQuestRewardXP,q)
+        end
+        local function unpaid(q)
+            return s.completed and s.completed[q]==false and read(Q.IsOnQuest,q)==false
+                and read(Q.IsQuestFlaggedCompleted,q)==false and read(Q.IsQuestDisabledForSession,q)==false
+                and read(Q.IsQuestTrivial,q)==false and read(Q.IsRepeatableQuest,q)==false
+                and read(Q.IsQuestReplayable,q)==false and read(Q.GetRequiredMoney,q)==0
+        end
+        local unknown,estimated,offers=0,0,0
+        for _,row in ipairs(far.rows) do
+            if row.actionable then
+                if row.partyDeferred then return end
+                local src=far.sources[row.id]
+                local q=src and src.quest
+                if not (src and src.offerMap==far.map and src.offerPlaceID==far.id
+                    and row.action=="pick_up" and row.xpConfidence~="verified" and q and q.eligible==true
+                    and not (row.groupAdvice or row.completionWindow or row.delivery or row.crossChartWork
+                        or row.fee or row.reputationGoal or row.objectStarter or row.materialsReady
+                        or q.levelingNoPayout or q.journeyUnavailable)
+                    and hasOffer(q,far.id) and unpaid(row.id) and not id(reward(row.id))) then return end
+                offers=offers+1
+                if row.xpConfidence=="estimate" and id(row.xp) then estimated=estimated+row.xp
+                elseif row.xpConfidence=="none" then unknown=unknown+1 else return end
+            end
+        end
+        if offers~=far.preferredCount or estimated~=far.preferredEstimated or unknown~=far.preferredUnknown then return end
+        local bound,option,near=0,nil,nil
+        for i=2,#candidates do
+            local c=candidates[i]
+            if c.tier~=2 then break end
+            if c.area.here and c.area.map==s.currentMap and c.area.id==s.currentPlaceID then option,near=i,c.area
+            elseif id(c.area.preferredVerified) then bound=math.max(bound,c.area.preferredVerified) end
+        end
+        if not (near and near.confirmed==1 and near.preferredCount==1 and near.preferredUnknown==0
+            and near.preferredEstimated==0 and near.preferredZero==0 and id(near.preferredVerified)
+            and near.preferredVerified>bound) then return end
+        local row
+        for _,r in ipairs(near.rows) do if r.actionable then row=r;break end end
+        if not (row and row.action=="pick_up" and row.xpConfidence=="verified" and row.xp==near.preferredVerified
+            and not (row.partyDeferred or row.groupAdvice or row.completionWindow or row.delivery or row.crossChartWork
+                or row.fee or row.reputationGoal or row.objectStarter or row.materialsReady)
+            and unpaid(row.id) and reward(row.id)==row.xp and safeTitle(row.name)) then return end
+        local src=near.sources[row.id]
+        local q=src and src.quest
+        local point=q and q.levelingOfferPoints and q.levelingOfferPoints[near.id]
+        if not (src and src.offerMap==near.map and src.offerPlaceID==near.id and q and q.eligible==true
+            and hasOffer(q,near.id) and q.journeyOffers[near.id]=="map_offer"
+            and type(point)=="table" and point.map==near.map) then return end
+        local side=read(UnitFactionGroup,"player")=="Alliance" and 1 or 2
+        local actor,entity=read(AT.MatchLevelGuideMapOfferContact,row.id,near.map,point.x,point.y,side)
+        if not (safeTitle(actor) and actor==row.giver and id(entity)) then return end
+        local proof=read(AT.GetLevelingLocalPayoutEvidence,near,s,slots)
+        if not (proof and proof.reported==row.xp and proof.count==1 and not proof.carriedPreparation) then return end
+        local witness={otherId=far.id,quest=row.id,questName=row.name,actor=actor,localXP=row.xp,count=1,
+            remotePeak=bound,remoteEstimated=estimated,remoteUnknown=unknown,
+            localContact={map=near.map,x=point.x,y=point.y}}
+        s.levelingNextLevelRank=witness
+        witness.applied=inside(witness,s)
+        if witness.applied then
+            near.nextLevelComparison=witness
+            local choice=table.remove(candidates,option)
+            table.insert(candidates,1,choice)
+        end
+    end
     function AT.ApplyLevelingNextLevelRank(candidates,snapshot,slots)
         if not snapshot then return end
         snapshot.levelingNextLevelRank=nil
         local first=candidates[1]
         local far=first and first.area
         if not (current(snapshot) and id(slots) and first and first.tier==2
-            and far.prospects and not far.here and not far.offerComparison
-            and far.preferredUnknown==0 and far.preferredEstimated==0
-            and far.preferredCount-far.preferredZero>=2
+            and far.prospects and not far.here and not far.offerComparison) then return end
+        if far.preferredVerified==0 and id(far.preferredEstimated) then
+            return preferReportedOverEstimate(candidates,snapshot,slots)
+        end
+        if not (far.preferredUnknown==0 and far.preferredEstimated==0 and far.preferredCount-far.preferredZero>=2
             and far.preferredCount-far.preferredZero<=16) then return end
         local Q=C_QuestLog
         if not Q then return end
@@ -1966,7 +2047,10 @@ function AT.FormatLevelingDecisionLine(receipt)
     end
     local advance=receipt.localNextLevel
     if advance then
-        if advance.prepared then
+        if advance.remoteEstimated then
+            return ("%s: %s reported XP from one local hand-in can cover your next level. %s has no reported rewards.")
+                :format(a.name,rewardNumber(advance.localXP),b.name)
+        elseif advance.prepared then
             return ("Materials in your bags. %s XP after hand-in if credited; %s has more total XP.")
                 :format(rewardNumber(advance.localXP),b.name)
         elseif advance.count==2 then
@@ -2028,7 +2112,10 @@ local function showDecisionReceipt(button)
                 slot.actor,rewardNumber(slot.localXP),rewardNumber(slot.remoteBound)),.85,.84,.75,true)
     end
     local advance=decision.localNextLevel
-    if advance and advance.prepared then
+    if advance and advance.remoteEstimated then
+        tip:AddLine(("%s: %s reported XP after hand-in. The confirmed pickup is nearby, and its recorded work and recipient are in this zone. %s only has estimated or unknown rewards. No travel-time comparison.")
+            :format(advance.questName,rewardNumber(advance.localXP),decision.compared.name),.85,.84,.75,true)
+    elseif advance and advance.prepared then
         tip:AddLine(("%s: you carry %s. Accept from %s and check credit before returning to the same NPC for %s reported XP. %s has %s total reported XP; travel time is unknown.")
             :format(advance.questName,advance.prepared.list,advance.prepared.actor,rewardNumber(advance.localXP),
                 decision.compared.name,rewardNumber(advance.remoteXP)),.85,.84,.75,true)
@@ -5623,7 +5710,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
                 local n=r.localNextLevel.count
                 comparison=fmt(r.localNextLevel.localXP)..(n>=3 and (" XP after %d hand-ins"):format(n)
                     or n==2 and " XP after two hand-ins" or " XP after one hand-in")
-                upside=r.compared.name.." / more total XP"
+                upside=r.compared.name..(r.localNextLevel.remoteEstimated and " / rewards not reported" or " / more total XP")
             elseif r and r.localPayout then
                 comparison=fmt(r.localPayout.reported).." XP reported here"
                 upside=r.compared.name..(r.localPayout.mixedTravel and " / extra zone on every quest"

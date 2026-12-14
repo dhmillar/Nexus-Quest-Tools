@@ -1101,7 +1101,7 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target,stock,
         lastFlight.text=advice.instruction
         -- A live, named port choice must not survive losing current
         -- manual pin ownership or outdoor/floor authorization.
-        lastFlight.namedCrossing=advice.stage=="named_crossing_option"
+        lastFlight.namedCrossing=advice.stage=="named_crossing_option" or advice.stage=="menethil_through_inland_option"
         lastFlight.liveFlight=clean(advice.stage)
             and (advice.stage=="choose_flight" or advice.stage=="confirm_flight")
         lastFlight.mode=clean(advice.mode) and advice.mode or nil
@@ -1513,7 +1513,8 @@ local function renderControllerCrossing(map,status,quest,snapshot)
         and #first.instruction<=510 and not first.instruction:find("[%c|]")
         and (lift or zeppelinStaging or skycutter or feralas or localMode or first.complete==false and (first.mode=="ferry_option" or first.mode=="zeppelin_option")
             and (sameIslandCrossing and islandOption(first) or not sameIslandCrossing
-                and (first.stage=="crossing_option" or first.stage=="ferry_transfer_option" or first.stage=="named_crossing_option"))
+                and (first.stage=="crossing_option" or first.stage=="ferry_transfer_option" or first.stage=="named_crossing_option"
+                    or first.stage=="menethil_through_inland_option" and first.menethilThrough==true))
             and sameTravelPoint(first.goal,goal) and first.board and first.land and not first.eta and not first.waypoints)) then return false end
     local function islandTransferKey(v)
         if not (clean(v) and type(v)=="table" and v.stage=="ferry_transfer_option" and v.mode=="ferry_option"
@@ -1629,7 +1630,8 @@ local function renderControllerCrossing(map,status,quest,snapshot)
             elseif first.menethilThrough==true then
                 local again=ferryChoices(origin,target,stock,recovered)
                 local v=clean(again) and type(again)=="table" and rawget(again,1)
-                return clean(v) and type(v)=="table" and v.menethilThrough==true
+                return clean(v) and type(v)=="table" and v.menethilThrough==true and v.stage==first.stage
+                    and (v.stage~="menethil_through_inland_option" or not v.transfer)
                     and clean(v.mode) and v.mode=="ferry_option" and v.complete==false and not v.eta and not v.waypoints
                     and sameTravelPoint(v.board,first.board) and sameTravelPoint(v.via,first.via)
                     and sameTravelPoint(v.land,first.land) and sameTravelPoint(v.goal,goal)
