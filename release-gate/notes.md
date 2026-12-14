@@ -1,3 +1,2 @@
-- Level Guide now adds verified “How to complete” instructions next to progress for 27 tested quest details across 16 zones. It keeps the current objective and any stronger existing directions.
-- Eight multi-step dungeon quests now give their verified next action from the game’s stock objective text, even when it doesn’t provide objective IDs.
-- Corrected Forever hotfix directions for Screecher Spirits (Isle of Dread), Agamaggan’s Blood (outside Razorfen Downs), and Zephras Herbalism (Shen’dar Village). No route or pin changes.
+- Compare Plans keeps verified unfinished dungeon quest work visible alongside a separate ready hand-in. The ready reward stays primary, stronger outdoor choices are preserved, and XP is not counted twice.
+- For eight signed prerequisites, Dungeon Browse tells you which quest to pick up when WoW already has the exact NPC offer open and its Accept button is available. Either-or prerequisites are still labeled as options, and the addon never clicks Accept.
