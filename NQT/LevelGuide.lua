@@ -4537,7 +4537,8 @@ function AT.BuildLevelGuide(playerLevel,size)
                                     and (not pending or #pending<12)
                                     and AT.ExactLevelGuideOutdoorAlternativeMarker(q,rule,point,side) then
                                     if not pending then pending={};p.levelingGatedStockStarts=pending end
-                                    pending[#pending+1]={quest=q,rule=rule}
+                                    pending[#pending+1]={quest=q,rule=rule,
+                                        historyPending=not historyLoaded and outdoorHard=="unknown_outdoor_prior" or nil}
                                 end
                             end
                         end
@@ -17098,6 +17099,40 @@ local function advancedLevelingOffer(rows,s,watch)
         end
     end
 end
+-- A reload can expose a real signed starter marker before the player’s
+-- earlier completion flags load. Unlike the turn-in watcher, this does
+-- not require a new award event or an active prerequisite in the log.
+function AT.PeekColdLevelingHistory(w,s,raw,probe)
+    local pending=probe.history
+    if pending and pending.left==0 then return end
+    local rows=s.levelingGatedStockStarts
+    if s.historyLoaded or type(rows)~="table" or #rows==0 or #rows>12 then return end
+    local stamp=s.levelingOfferIdentity
+    local scope=levelAdvanceScope(w,s,raw)
+    if not scope then
+        if pending then pending.left=0 end
+        return
+    end
+    local now=safe(GetTime)
+    if not number(now) then return end
+    if not pending then
+        local found
+        for _,entry in ipairs(rows) do if entry.historyPending then found=true;break end end
+        if not found then return end
+        pending={stamp=stamp,scope=scope,left=3,delay=3,began=now}
+        probe.history=pending
+    elseif scope~=pending.scope or not sameLevelAdvanceOwner(pending.stamp,stamp)
+        or pending.stamp.level~=stamp.level or now<pending.began or now-pending.began>17 then
+        pending.left=0;return
+    end
+    pending.delay=pending.delay-1
+    if pending.delay>0 then return end
+    pending.left=pending.left-1
+    pending.delay=pending.left==2 and 4 or pending.left==1 and 8 or 0
+    -- Probe only the already matched local rows, without a map or bulk
+    -- history request. A positive flag can wake, never itself admit a start.
+    if safe(w.HasFreshLevelingPaidPrerequisiteInput,w,true)==true then return stamp end
+end
 -- Native level can settle after the level-up event/census. A visible
 -- forecast cannot keep offering work from the old level until a tab click.
 function AT.RefreshVisibleLevelingPlayerLevel(self)
@@ -17203,6 +17238,10 @@ function AT.FollowLevelingLocation(self)
     elseif not changed and positive(raw) and (not probe.cold or probe.cold.delay
         or probe.cold.stamp~=snap.levelingOfferIdentity) and levelGuideColdInput(self,snap,raw) then
         changed=reconsiderColdLeveling(snap,probe)
+    end
+    if not changed and not watch and not probe.unlock then
+        levelRefresh=AT.PeekColdLevelingHistory(self,snap,raw,probe)
+        changed=levelRefresh~=nil
     end
     if changed then
         if self:RefreshJourneyEvidence(levelRefresh and levelRefresh.level,levelRefresh) then render() end

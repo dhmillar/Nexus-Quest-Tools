@@ -1143,9 +1143,9 @@ local function exteriorProof(t)
     return goal,x,y
 end
 
-local function currentSelectedTaxiGround(t)
+local function currentSelectedTaxiGround(t,expected)
     local map=call(t.chart,"player")
-    if not finite(map) or map<=0 or map%1~=0 then return end
+    if not finite(map) or map<=0 or map%1~=0 or expected and map~=expected then return end
     local current={}
     for k,v in pairs(t) do current[k]=v end
     -- No previous player position is carried. exteriorProof keeps the
@@ -3747,6 +3747,7 @@ function AT.InitQuestRoute()
     local nativeChanged,nativePathUpdated,warmPath,normalEvent,positionWake,movingReady,firstReady,visibleReady,visiblePacket,questWaypoint
     local interiorWake,manualWake,selectedEndpointWake,indoorPinWake
     local manualChartWake,otherNormalEvent,vehicleExitWake,vehicleChartWake
+    local selectedTaxiNotice,selectedTaxiConflict
     local function plottedReadyFinisher()
         local snapshot=painted and painted.snapshot
         if scopeTurnIn and selectionSource=="nearby-turn-in" and snapshot and snapshot.path
@@ -3754,7 +3755,7 @@ function AT.InitQuestRoute()
             and snapshot.selected.liveFinisher==true then return snapshot.selected end
         return nil
     end
-    local function onEvent(_,event,questID)
+    local function onEvent(_,event,questID,nextMap)
         if event=="ZONE_CHANGED_INDOORS" then
             local phase=call(IsIndoors)
             if interiorWake or indoorPinWake or not (ordinary(questID) and questID==nil and routeStatus=="interior"
@@ -3837,6 +3838,23 @@ function AT.InitQuestRoute()
             else return end
         else
             normalEvent=true
+            local selected=taxiAuto
+            if selected and selected.source=="selected" and routeStatus=="not_walking" then
+                -- A chart event can share the return frame. It only
+                -- corroborates the already observed selected taxi, not
+                -- landing or a target. Contradictory/other events still
+                -- leave their own ordinary route reconciliation alone.
+                local tagged=event=="PLAYER_MAP_CHANGED" and finite(questID) and questID==selected.map
+                    and finite(nextMap) and nextMap>0 and nextMap%1==0 and nextMap~=questID
+                local zone=event=="ZONE_CHANGED_NEW_AREA" and ordinary(questID) and questID==nil
+                    and ordinary(nextMap) and nextMap==nil
+                local chart=tagged and nextMap or zone and call(selected.chart,"player")
+                if finite(chart) and chart>0 and chart%1==0 and chart~=selected.map
+                    and (not selectedTaxiNotice or rawequal(selectedTaxiNotice.t,selected)
+                        and selectedTaxiNotice.map==chart) then
+                    selectedTaxiNotice=selectedTaxiNotice or {t=selected,map=chart}
+                else selectedTaxiConflict=true end
+            end
             if (event=="PLAYER_MAP_CHANGED" or event=="ZONE_CHANGED_NEW_AREA")
                 and ordinary(questID) and questID==nil then
                 if taxiManual and routeStatus=="not_walking" then manualChartWake=taxiManual
@@ -3867,7 +3885,10 @@ function AT.InitQuestRoute()
             call(AT.OnPinnedTravelNativeWaypointChanged)
         end
         if event=="PLAYER_REGEN_ENABLED" and not wantRoute() then
-            if not eventPending then normalEvent,manualChartWake,otherNormalEvent,vehicleChartWake=nil,nil,nil,nil end
+            if not eventPending then
+                normalEvent,manualChartWake,otherNormalEvent,vehicleChartWake=nil,nil,nil,nil
+                selectedTaxiNotice,selectedTaxiConflict=nil,nil
+            end
             pcall(updateStockQuestArrow);updateObserver();return
         end
         if eventPending then return end
@@ -3876,6 +3897,8 @@ function AT.InitQuestRoute()
             eventPending=nil
             local normal,changed,path,previous,pose,ready,initial,visible,packet=normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake,movingReady,firstReady,visibleReady,visiblePacket
             local pendingWaypoint,interior=questWaypoint,interiorWake
+            local selectedNotice=not selectedTaxiConflict and selectedTaxiNotice
+            selectedTaxiNotice,selectedTaxiConflict=nil,nil
             local manual,endpoint,leftInterior=manualWake,selectedEndpointWake,indoorPinWake
             local vehicle=vehicleExitWake
             local vehicleChart=vehicle and rawequal(vehicleChartWake,vehicle) and not otherNormalEvent
@@ -3916,10 +3939,12 @@ function AT.InitQuestRoute()
                 if interior and interior.source=="selected" then
                     if interior.taxi and taxiAuto==interior and routeStatus=="not_walking" then
                         -- A generic control event consumes the confirmed
-                        -- taxi receipt. Do not wait or retry on invalid
-                        -- footing, and let an ordinary map event take priority.
+                        -- taxi receipt. Permit a compatible chart notice
+                        -- only if the currently dry chart actually changed;
+                        -- every other normal event keeps ordinary priority.
                         setTaxiRouteReceipts(nil)
-                        local ground=not normal and currentSelectedTaxiGround(interior)
+                        local chart=normal and selectedNotice and rawequal(selectedNotice.t,interior) and selectedNotice.map
+                        local ground=(not normal or chart) and currentSelectedTaxiGround(interior,chart or nil)
                         if ground then exteriorWake,outside=ground,true end
                     end
                 else

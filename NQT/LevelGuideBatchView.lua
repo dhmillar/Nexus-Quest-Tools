@@ -11869,22 +11869,27 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     -- A paid gate can become readable without changing the already
     -- captured marker. Recheck only the signed local hints on an explicit
     -- visit. Payment wakes an ordinary census; it cannot admit a pickup.
-    function w:HasFreshLevelingPaidPrerequisiteInput()
+    function w:HasFreshLevelingPaidPrerequisiteInput(coldOnly)
         local s,Q=autoProspectSnapshot(self)
         if not (s and self:IsShown() and prospectCensus==s and s.rawPlayerMap==s.currentMap
             and type(s.levelingGatedStockStarts)=="table" and #s.levelingGatedStockStarts<=12) then return false end
+        if coldOnly and (read(_G.QuestFrame and _G.QuestFrame.IsVisible,_G.QuestFrame)==true
+            or read(_G.GossipFrame and _G.GossipFrame.IsVisible,_G.GossipFrame)==true) then return false end
         local side=s.levelingOfferIdentity.faction=="Alliance" and 1 or s.levelingOfferIdentity.faction=="Horde" and 2
         if not side then return false end
         local cache={}
         for _,entry in ipairs(s.levelingGatedStockStarts) do
             local q=entry.quest
-            if read(Q.IsQuestFlaggedCompleted,q)==false and read(Q.IsOnQuest,q)==false
+            if (not coldOnly or entry.historyPending and read(Q.IsQuestDisabledForSession,q)==false
+                and read(Q.IsQuestTrivial,q)==false)
+                and read(Q.IsQuestFlaggedCompleted,q)==false and read(Q.IsOnQuest,q)==false
                 and read(Q.IsQuestDisabledForSession,q)~=true then
                 local changed=false
                 local function paid(prior)
                     local proof=cache[prior]
                     if not proof then
-                        local yes=exactHeldDeparture(Q,prior) and read(Q.IsRepeatableQuest,prior)==false
+                        local yes=(not coldOnly or not (s.listedQuestIDs and s.listedQuestIDs[prior]))
+                            and exactHeldDeparture(Q,prior) and read(Q.IsRepeatableQuest,prior)==false
                             and read(Q.IsQuestReplayable,prior)~=true and read(Q.IsQuestFlaggedCompleted,prior)==true
                         proof={paid=not not yes,changed=yes and
                             (not (s.completed and s.completed[prior]==true) or s.listedQuestIDs and s.listedQuestIDs[prior])}
