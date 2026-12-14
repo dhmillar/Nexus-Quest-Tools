@@ -1,2 +1,2 @@
-* Compare Plans now rechecks newly confirmed local quest starts even if the game previously showed unusable markers for the same quests. It uses the same eligibility, XP, and ranking rules and does not change existing pins.
-* For a directly placed OpenMap pin, flight guidance uses the confirmed choice on the current flight board rather than sending you to another master. No flight routes, times, or pin locations change.
+* Required-only Quest Search labels faction-specific alternatives and their verified prerequisites. Completing an opposite-faction option no longer marks the requirement met. Missing catalog options are disclosed without guessing names.
+* Restores the walking line for a manual pin after flight controls return when the destination map is already loaded. Verified in offline tests on 72 existing routes across 15 zones on stock and OpenMap. Paths, pins and distances are unchanged.

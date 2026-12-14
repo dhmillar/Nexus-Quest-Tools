@@ -1,333 +1,538 @@
 diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
-index ae8f405..a0b3a0d 100644
+index a0b3a0d..ba6d14f 100644
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -2209,6 +2209,20 @@ function AT.LevelGuideMapOfferOwnsChart(v,chart,areaMap)
-     end
-     return not positive(actual) or actual==chart or actual==areaMap
- end
-+-- An ID can be mentioned by a projected, hidden or stale parent
-+-- marker without having a usable current-chart pickup. Record only
-+-- the exact stock shape, separate from eligibility and native offer XP.
-+function AT.LevelingCompareOwnedStart(v,chart,areaMap)
-+    local q,x,y=field(v,"questID"),field(v,"x"),field(v,"y")
-+    if not (positive(q) and q%1==0 and field(v,"isQuestStart")==true
-+        and field(v,"mapID")==chart and AT.LevelGuideMapOfferOwnsChart(v,chart,areaMap)
-+        and field(v,"inProgress")==false and validPoint(x,y)
-+        and x>0 and x<1 and y>0 and y<1) then return false end
-+    for _,key in ipairs({"isHidden","isOnQuest","isAccountCompleted"}) do
-+        if not plain(v[key]) or v[key]~=nil and v[key]~=false then return false end
-+    end
-+    return true
-+end
- -- Proven local work can cross the quest's original catalog boundary.
- -- Keep this evidence-scoped: #633's Wetlands entry has an independently
- -- verified live object-echo target on the Arathi side of the bridge.
-@@ -3421,6 +3435,16 @@ function AT.BuildLevelGuide(playerLevel,size)
-     local function pinStarts(list,p,questLines,nativeMap,admissionOnly)
-         if type(list)~="table" then return end
-         local strictProof={}
-+        local compareLocal
-+        if not questLines and currentArea and p==currentArea and p.kind=="zone"
-+            and (nativeMap==currentMap or admissionOnly and nativeMap==rawCurrent)
-+            and plain(list) and #list<=128 then
-+            -- An empty verified shape set differs from an unreadable or
-+            -- over-budget prior reply. Only verified old scope can heal.
-+            local owned=fieldPoints.compareOwnedStarts
-+            if not owned then owned={};fieldPoints.compareOwnedStarts=owned end
-+            compareLocal={};owned[nativeMap]=compareLocal
-+        end
-         if not questLines then
-             for _,v in ipairs(list) do
-                 local q=field(v,"questID")
-@@ -3444,6 +3468,9 @@ function AT.BuildLevelGuide(playerLevel,size)
-         for _,v in ipairs(list) do
-             local q=field(v,"questID")
-             local actual=field(v,"startMapID")
-+            if compareLocal and AT.LevelingCompareOwnedStart(v,nativeMap,p.map) then
-+                compareLocal[q]=true
-+            end
-             local localMap=questLines and (not positive(actual) or actual==p.map or actual==nativeMap)
-                 or not questLines and AT.LevelGuideMapOfferOwnsChart(v,nativeMap,p.map)
-             local valid=field(v,"isQuestStart")==true and localMap
-@@ -5204,6 +5231,7 @@ function AT.BuildLevelGuide(playerLevel,size)
-         localStarterUnreadable=currentArea and currentArea.kind=="zone" and rawCurrent==currentMap
-             and not (plain(currentPOIs) and type(currentPOIs)=="table") or nil,
-         offerKey=AT.LevelingOfferKey(currentPOIs),microKey=handoffPOIs.microKey,
-+        compareOwnedStarts=fieldPoints.compareOwnedStarts,
-         completed=completed,historyLoaded=historyLoaded,pendingAccepted=pending,readyTurnInsHere=readyTurnInsHere,readyTurnInsElsewhere=readyTurnInsElsewhere,
-         levelingLocalHeldPhases=levelingLocalHeldPhases,levelingHeldStanding=levelingHeldStanding,retiredPending=retired,hiddenQuestIDs=hiddenQuestIDs,woolPair=woolPair,woolTier=woolTier,silkPair=silkPair,silkTier=silkTier,capturedPOIs=capturedPOIs,capturedReadyPOIs=capturedReadyPOIs,
-         pendingLogSlots=pendingLogSlots,listedQuestCount=listedQuestCount,listedQuestIDs=listedQuestIDs,carriedStarts=carriedStarts,pickupCapacity=pickupCapacity,
-diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
-index 30d78bd..d04f310 100644
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -12315,16 +12315,31 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
-             local function compareCandidate(p)
-                 if not compareNewOnly then return true end
-                 local q=p.questID
--                -- Only a new, explicit, current-chart pickup can wake the
--                -- single normal census. Neither this marker nor a cold
--                -- native result grants eligibility, XP, or a route.
--                return not earlier[q] and AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q]
--                    and ordinary(p.isMapIndicatorQuest) and p.isMapIndicatorQuest==false
-+                local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q]
-+                -- New IDs retain their existing comparison gate. A
-+                -- previously mentioned ID needs a *new usable start*, not
-+                -- changed coordinates or spelling for a real earlier one.
-+                local sameID=earlier[q]
-+                local priorShape=s.compareOwnedStarts and s.compareOwnedStarts[chart]
-+                if sameID and (type(priorShape)~="table" or priorShape[q] or
-+                    read(AT.LevelingCompareOwnedStart,p,chart,s.currentMap)~=true) then return false end
-+                if not (def and ordinary(p.isMapIndicatorQuest) and p.isMapIndicatorQuest==false
-                     and ordinary(p.childDepth) and (p.childDepth==nil or p.childDepth==0)
-                     and ordinary(p.x) and type(p.x)=="number" and p.x>0 and p.x<1
-                     and ordinary(p.y) and type(p.y)=="number" and p.y>0 and p.y<1
-                     and read(Q.IsOnQuest,q)==false and read(Q.IsQuestFlaggedCompleted,q)==false
--                    and read(Q.IsQuestDisabledForSession,q)==false and read(Q.IsQuestTrivial,q)~=true
-+                    and read(Q.IsQuestDisabledForSession,q)==false and read(Q.IsQuestTrivial,q)~=true) then return false end
-+                if sameID then
-+                    if s.completed[q]~=false or s.listedQuestIDs[q] or s.hiddenQuestIDs[q] or s.pendingAccepted[q]
-+                        or not id(def[1]) or s.level<def[1] or read(Q.IsRepeatableQuest,q)~=false
-+                        or read(Q.IsQuestReplayable,q)==true then return false end
-+                    local stamp=s.levelingOfferIdentity
-+                    local side=stamp.faction=="Alliance" and 1 or stamp.faction=="Horde" and 2
-+                    local actor,entity=read(AT.MatchLevelGuideMapOfferContact,q,chart,p.x,p.y,side)
-+                    if not (safeTitle(actor) and id(entity) and ordinary(p.questGiverName)
-+                        and (p.questGiverName==nil or p.questGiverName==actor)) then return false end
-+                end
-+                return true
+@@ -1145,9 +1145,10 @@ function AT.GetLevelGuideQuestSearchOutdoorEdges()
+     for _,rules in ipairs({outdoorPaidPrior,outdoorPaidGroup,outdoorPaidAlternative}) do
+         for q,r in pairs(rules) do
+             if AT.GetLevelGuideOutdoorPaidPrior(q,data[q],{kind="zone",map=r[7]}) then
+-                for _,prior in ipairs(type(r[10])=="table" and r[10] or {r[10]}) do
++                for i,prior in ipairs(type(r[10])=="table" and r[10] or {r[10]}) do
+                     edges[#edges+1]={from=prior,to=q,kind=r[11] and "hard_any" or "hard_all",
+-                        group=r[11] and ("outdoor:"..q) or nil}
++                        group=r[11] and ("outdoor:"..q) or nil,
++                        optionSide=r[11] and r[11][i],targetSide=r[11] and r[6]}
+                 end
              end
-             local usable={}
-             for _,p in ipairs(list) do
+         end
+diff --git a/NQT/LevelGuideQuestSearch.lua b/NQT/LevelGuideQuestSearch.lua
+index dffd8a0..c0036b7 100644
+--- a/NQT/LevelGuideQuestSearch.lua
++++ b/NQT/LevelGuideQuestSearch.lua
+@@ -114,6 +114,14 @@ local function readTree(data,focused,selected)
+     local result={rows={},index={},related={},links={},lanes=0,current=nil,tail=false}
+     if not data then return result end
+     local strand,focusLinks={},{}
++    result.faction=data.characterSide==1 and 1 or data.characterSide==2 and 2 or nil
++    result.missingChoices={}
++    for _,m in ipairs(tab(data.missingChoices) or {}) do
++        if tab(m) and idOf(m.to) and idOf(m.count) and s(m.group,nil) then
++            local list=result.missingChoices[m.to] or {}
++            list[#list+1]=m;result.missingChoices[m.to]=list
++        end
++    end
+     for _,q in ipairs(focused and tab(focused.nodes) or {}) do
+         if tab(q) and idOf(q.id) then strand[q.id]=true end
+     end
+@@ -143,7 +151,8 @@ local function readTree(data,focused,selected)
+                 dedup[sig]=true
+                 local child,parent=nodes[e.to],nodes[e.from]
+                 local link={from=e.from,to=e.to,kind=e.kind,group=group,witnessBuild=idOf(e.witnessBuild),
+-                    onPath=focusLinks[sig]==true,fromTitle=parent.title,toTitle=child.title,fromState=parent.state}
++                    onPath=focusLinks[sig]==true,fromTitle=parent.title,toTitle=child.title,fromState=parent.state,
++                    optionSide=e.optionSide,targetSide=e.targetSide}
+                 child.incoming[#child.incoming+1]=link
+                 parent.after[#parent.after+1]=link
+                 result.links[#result.links+1]=link
+@@ -440,11 +449,25 @@ end
+ local function requiredTree(tree,selected)
+     local view={rows={},index={},stubs={},links={},lanes=1,isRequiredView=true,
+         requiredCount=0,requiredDone=0,requiredUnknown=0,choiceCount=0,choicesDone=0,
+-        choicesActive=0,choicesUnknown=0,unknownChoices=0,choiceGroups={}}
++        choicesActive=0,choicesUnknown=0,choicesForeign=0,unknownChoices=0,choiceGroups={}}
+     local focus=tree.index[selected] and tree.rows[tree.index[selected]]
+     if not focus then return view end
+     local queue,visited={selected},{[selected]=true}
+     local neededFor,incoming,anyGroup,edges,seenEdges={},{},{},{},{}
++    local function groupFor(node,name,targetSide)
++        local key="required-choice:"..node.id..":"..name
++        local g=anyGroup[key]
++        if not g then
++            g={id=key,target=node.id,targetTitle=node.title,seen={},options={},scopes={},
++                targetSide=targetSide,faction=tree.faction}
++            anyGroup[key]=g
++            view.choiceGroups[key]=g
++            view.choiceCount=view.choiceCount+1
++        elseif targetSide~=nil and g.targetSide~=nil and targetSide~=g.targetSide then
++            g.scopeUnknown=true
++        elseif g.targetSide==nil then g.targetSide=targetSide end
++        return g
++    end
+     for _,id in ipairs(queue) do
+         local node=tree.rows[tree.index[id]]
+         local proof={}
+@@ -469,28 +492,26 @@ local function requiredTree(tree,selected)
+             elseif e.kind=="hard_any" then
+                 proof[#proof+1]=e
+                 if e.group then
+-                    local key="required-choice:"..id..":"..e.group
+-                    local group=anyGroup[key]
+-                    if not group then
+-                        group={id=key,target=id,targetTitle=node.title,seen={},options={}}
+-                        anyGroup[key]=group
+-                        view.choiceGroups[key]=group
+-                        view.choiceCount=view.choiceCount+1
+-                    end
++                    local group=groupFor(node,e.group,e.targetSide)
++                    group.scoped=group.scoped or e.optionSide~=nil or e.targetSide~=nil
+                     if not group.seen[e.from] then
+                         group.seen[e.from]=true
+                         local option=tree.rows[tree.index[e.from]]
+                         if option then
+-                            local state=option.state
+                             group.options[#group.options+1]=option
+-                            group.done=group.done or state=="completed" or nil
+-                            group.active=group.active or state=="ready" or state=="in_progress" or nil
+-                            group.unknown=group.unknown or state=="unknown" or nil
++                            group.scopes[e.from]=e.optionSide
+                         else group.unknown=true end
+                     end
+                 else view.unknownChoices=view.unknownChoices+1 end
+             end
+         end
++        for _,m in ipairs(tree.missingChoices[id] or {}) do
++            local group=groupFor(node,m.group,m.targetSide)
++            group.scoped=group.scoped or m.scoped==true
++            group.missing=m.count
++            group.missingBySide=tab(m.bySide) or {}
++            view.partialRequirements=true
++        end
+     end
+     local function append(raw,targets)
+         local row={}
+@@ -545,7 +566,28 @@ local function requiredTree(tree,selected)
+         end
+     end
+     for _,group in pairs(view.choiceGroups) do
+-        if group.done then view.choicesDone=view.choicesDone+1
++        local side=group.faction
++        group.inScope={};group.available=0
++        local missing=group.missingBySide or {}
++        group.missingRelevant=group.scoped and side
++            and ((missing[0] or 0)+(missing[side] or 0)) or group.missing or 0
++        group.foreignTarget=group.targetSide and group.targetSide>0 and side and group.targetSide~=side or nil
++        for _,option in ipairs(group.options) do
++            local scope=group.scopes[option.id]
++            local applicable=not group.scopeUnknown and (not group.scoped or side) and not group.foreignTarget
++                and (not scope or scope==0 or scope==side)
++            group.inScope[option.id]=applicable and true or false
++            if applicable then
++                group.available=group.available+1
++                local state=option.state
++                group.done=group.done or state=="completed" or nil
++                group.active=group.active or state=="ready" or state=="in_progress" or nil
++                group.unknown=group.unknown or state=="unknown" or nil
++            end
++        end
++        group.unknown=group.unknown or group.scopeUnknown or group.scoped and not side or group.missingRelevant>0 or nil
++        if group.foreignTarget then view.choicesForeign=view.choicesForeign+1
++        elseif group.done then view.choicesDone=view.choicesDone+1
+         elseif group.active then view.choicesActive=view.choicesActive+1
+         elseif group.unknown then view.choicesUnknown=view.choicesUnknown+1 end
+     end
+@@ -646,28 +688,37 @@ local function discloseRequirements(view,expanded)
+     if not view.choiceCount or view.choiceCount==0 then return end
+     local byTarget={}
+     for _,group in pairs(view.choiceGroups) do
+-        if #group.options>0 then
+-            local list=byTarget[group.target] or {}
+-            list[#list+1]=group
+-            byTarget[group.target]=list
+-        end
++        local list=byTarget[group.target] or {}
++        list[#list+1]=group;byTarget[group.target]=list
+     end
+     for _,list in pairs(byTarget) do table.sort(list,function(a,b)return a.id<b.id end) end
++    local factionName={[1]="Alliance",[2]="Horde"}
+     local rows,index={},{}
+     for _,row in ipairs(view.rows) do
+         for _,g in ipairs(byTarget[row.id] or {}) do
+-            local opened=expanded and expanded[g.id]==true
+-            local labels={("Needed for: %s (#%d)"):format(g.targetTitle,g.target)}
++            local count=#g.options
++            local opened=count>0 and expanded and expanded[g.id]==true
++            local labels={("For: %s (#%d)"):format(g.targetTitle,g.target)}
++            if (g.missing or 0)>0 then
++                labels[#labels+1]=g.missing==1 and "One recorded option is not cataloged"
++                    or ("%d recorded options are not cataloged"):format(g.missing)
++            end
+             for _,option in ipairs(g.options) do
+                 local state=tone[option.state or "unknown"][1]
+-                labels[#labels+1]=("%s (#%d) · %s"):format(option.title,option.id,state)
++                local where=factionName[g.scopes[option.id]]
++                labels[#labels+1]=("%s (#%d) · %s%s"):format(option.title,option.id,where and (where.." · ") or "",state)
+             end
+-            local count=#g.options
+-            local line=g.done and "Choice met" or g.active and "In your log" or g.unknown and "Unverified" or "Choose one"
++            local side=factionName[g.faction]
++            local line=g.foreignTarget and "Other faction" or g.done and "Choice met" or g.active and "In your log"
++                or g.unknown and "Unverified" or "Choose one"
++            local title=count==0 and "Options not cataloged"
++                or g.foreignTarget and "Other faction's choices"
++                or (g.missing or 0)>0 and ("%d listed option%s"):format(count,count==1 and "" or "s")
++                or g.scoped and side and g.available<count and ("%d for %s"):format(g.available,side)
++                or count==1 and "One known choice" or ("Any one of %d quests"):format(count)
+             view.stubs[g.id]=#rows+1
+             rows[#rows+1]={stub=true,choiceGroup=true,group=g,open=opened,proof="hard_any",main=true,
+-                title=count==1 and "One known choice" or ("Any one of %d quests"):format(count),
+-                summary=line,labels=labels}
++                canDisclose=count>0,title=title,summary=line,labels=labels}
+             if opened then
+                 for _,option in ipairs(g.options) do
+                     -- A separately proven mandatory row already owns its
+@@ -679,7 +730,13 @@ local function discloseRequirements(view,expanded)
+                         copy.choiceOption=true;copy.main=false;copy.step=nil
+                         copy.requiredLens=true;copy.onPath=false;copy.sideLeaf=nil
+                         copy.requirementLabel="Option, not required";copy.requirementTargets=nil
++                        copy.optionSide=factionName[g.scopes[option.id]]
++                        copy.otherOption=not g.inScope[option.id] and g.faction and (g.foreignTarget
++                            or g.scopes[option.id] and g.scopes[option.id]>0 and g.scopes[option.id]~=g.faction) or nil
+                         copy.incoming={}
++                        for _,e in ipairs(option.incoming) do
++                            if e.kind=="hard_all" or e.kind=="hard_any" then copy.incoming[#copy.incoming+1]=e end
++                        end
+                         rows[#rows+1]=copy
+                     end
+                 end
+@@ -1398,9 +1455,11 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
+         f:SetScript("OnEnter",function(self)
+             local q=self.row
+             if q and q.choiceGroup then
+-                tip(self,q.title,("Any one listed option can satisfy this requirement. Availability can differ. %s.\n%s\n\n%s"):format(
+-                    q.summary,q.open and "Click to hide options." or "Click to see each option.",
+-                    table.concat(q.labels,"\n")))
++                local hint=q.group.scoped and "Only an option for the applicable faction can count."
++                    or "Any one applicable option can count. Availability can differ."
++                local action=not q.canDisclose and "No options can be opened from this catalog."
++                    or q.open and "Click to hide options." or "Click to see each listed option."
++                tip(self,q.title,("%s %s.\n%s\n\n%s"):format(hint,q.summary,action,table.concat(q.labels,"\n")))
+             elseif q and q.stub then
+                 local extra={}
+                 for i,link in ipairs(q.labels) do if i<=6 then extra[#extra+1]=link end end
+@@ -1413,8 +1472,11 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
+                 local context=q.requiredLens and q.requirementLabel or branchState(q)
+                 local before=q.requirementTargets and ("Needed for: "..table.concat(q.requirementTargets,", ")..".") or ""
+                 local rules=q.contextEarlier and "Recorded before this quest. Not a verified requirement for the selected quest."
++                    or q.choiceOption and ((q.optionSide and (q.optionSide..". ") or "")
++                        ..(q.otherOption and "This branch does not count for your faction's requirement."
++                            or "This is one option, not an individual requirement.")
++                        ..(#q.incoming>0 and ("\nFor this option: "..edgeCopy(q,true)) or ""))
+                     or (not q.requiredLens or #q.incoming>0) and edgeCopy(q,true)
+-                    or q.choiceOption and "This is one option, not an individual requirement."
+                     or not q.requirementTargets and "No verified prerequisites in the catalog." or ""
+                 local proof=before..(before~="" and rules~="" and "\n" or "")..rules
+                 tip(self,q.title,("%s#%d  /  %s\n%s  ·  %s\n\n%s"):format(position,q.id,q.zoneLabel..witness(q),
+@@ -1619,7 +1681,8 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
+     end
+     function pane:ToggleRequirementChoice(id)
+         local view=self.chainView
+-        if self.fullChain or not self:IsShown() or not (view and view.choiceGroups[id] and view.stubs[id]) then return end
++        if self.fullChain or not self:IsShown() or not (view and view.choiceGroups[id] and view.stubs[id]
++            and #view.choiceGroups[id].options>0) then return end
+         local choices=self.expandedRequirementChoices or {}
+         self.expandedRequirementChoices=choices
+         local opening=not choices[id]
+@@ -1835,12 +1898,15 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
+                 parts[#parts+1]=("%d/%d required complete"):format(view.requiredDone,view.requiredCount)
+                 if view.requiredUnknown>0 then parts[#parts+1]="Progress partial" end
+             end
+-            if view.choiceCount==1 then
++            local choiceCount=view.choiceCount-view.choicesForeign
++            if choiceCount==1 then
+                 parts[#parts+1]=view.choicesDone==1 and "Alternative completed"
+                     or view.choicesActive==1 and "Finish one alternative"
+                     or view.choicesUnknown==1 and "Choice progress unverified" or "Choose one alternative"
+-            elseif view.choiceCount>1 then
+-                parts[#parts+1]=("%d/%d choices met"):format(view.choicesDone,view.choiceCount)
++            elseif choiceCount>1 then
++                parts[#parts+1]=("%d/%d choices met"):format(view.choicesDone,choiceCount)
++            elseif view.choicesForeign>0 then
++                parts[#parts+1]="For a different faction"
+             end
+             if view.unknownChoices>0 then parts[#parts+1]="Alternative grouping unverified" end
+             if view.partialRequirements then parts[#parts+1]="Partial prerequisite evidence" end
+@@ -1888,7 +1954,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
+                     f.bg:SetColorTexture(row.open and .112 or .085,row.open and .104 or .080,.069,1)
+                     f.branchRule:SetColorTexture(unpack(edgeTone[row.proof] or gold))
+                     place(f.branchRule,f,0,0,2,rowHeight)
+-                    textAt(f.step,f,5,4,26,17,row.open and "−" or "+")
++                    textAt(f.step,f,5,4,26,17,row.choiceGroup and not row.canDisclose and "·" or row.open and "−" or "+")
+                     f.step:SetTextColor(unpack(gold))
+                     textAt(f.status,f,max(70,paintW-89),4,82,16,row.summary)
+                     f.status:SetTextColor(unpack(row.choiceGroup and (row.group.done and completedGreen
+@@ -1905,14 +1971,14 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
+                     f.branchRule:SetColorTexture(unpack(selected and gold
+                         or row.contextEarlier and {.43,.63,.61,1} or row.main and {.58,.49,.31,1} or {.24,.23,.19,1}))
+                     place(f.branchRule,f,0,0,2,rowHeight)
+-                    f.caption:SetTextColor(unpack(state[2]))
+-                    local status=live and "Current" or state[1]
++                    f.caption:SetTextColor(unpack(row.otherOption and muted or state[2]))
++                    local status=row.otherOption and "Other faction" or live and "Current" or state[1]
+                     f.status:SetText(status)
+                     local measured=invoke(f.status.GetUnboundedStringWidth,f.status)
+                     local statusW=min(floor(paintW*.46),max(72,payload(measured,"number") and measured>0
+                         and math.ceil(measured)+4 or 132))
+                     textAt(f.status,f,paintW-statusW-7,4,statusW,16)
+-                    f.status:SetTextColor(unpack(state[2]))
++                    f.status:SetTextColor(unpack(row.otherOption and muted or state[2]))
+                     local badgeW=row.requiredLens and 18 or 34
+                     textAt(f.step,f,5,4,badgeW,17,row.requiredLens and (selected and "›" or "•") or row.step or "—")
+                     f.step:SetTextColor(unpack(row.onPath and gold or muted))
+@@ -1924,7 +1990,10 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
+                     if row.sideLeaf then desc=desc.."  /  Not a recorded requirement" end
+                     -- Relationship text can be long; exact titles and each AND/
+                     -- OR/optional/sequence distinction remain in the tooltip.
+-                    if #row.incoming>0 then desc=desc.."  /  "..edgeCopy(row,false) end
++                    if row.choiceOption then
++                        desc=(row.optionSide and (row.optionSide.." · ") or "")
++                            ..(#row.incoming>0 and (edgeCopy(row,false).."  /  ") or "")..desc
++                    elseif #row.incoming>0 then desc=desc.."  /  "..edgeCopy(row,false) end
+                     textAt(f.detail,f,10,23,paintW-17,16,desc..witness(row))
+                 end
+             else f:Disable() end
+diff --git a/NQT/LevelGuideQuestSearchData.lua b/NQT/LevelGuideQuestSearchData.lua
+index 0feb4c6..aff5db1 100644
+--- a/NQT/LevelGuideQuestSearchData.lua
++++ b/NQT/LevelGuideQuestSearchData.lua
+@@ -291,24 +291,43 @@ local function build()
+         table.sort(group.hits,titleOrder);group.count=#group.hits
+         for _,row in ipairs(group.hits) do directory[#directory+1]=row end
+     end
+-    local byNode,seen,unresolved={},{},{}
+-    local function edge(from,to,kind,group)
++    local byNode,seen,unresolved,missingChoices={},{},{},{}
++    local function edge(from,to,kind,group,optionSide,targetSide)
+         if not id(from) or not id(to) then return end
+         if from==to then unresolved[from]=true;return end
+-        if not byID[from] or not byID[to] or byID[from].source=="internal" or byID[to].source=="internal" then
+-            if byID[from] then unresolved[from]=true end;if byID[to] then unresolved[to]=true end
+-            return
+-        end
+         local k=from..":"..to..":"..kind..":"..(group or "")
+         if seen[k] then return end;seen[k]=true
+-        local e={from=from,to=to,kind=kind,group=group,
++        local a,b=byID[from],byID[to]
++        optionSide=(optionSide==0 or optionSide==1 or optionSide==2) and optionSide or nil
++        targetSide=(targetSide==0 or targetSide==1 or targetSide==2) and targetSide or nil
++        if not a or not b or a.source=="internal" or b.source=="internal" then
++            if a then unresolved[from]=true end;if b then unresolved[to]=true end
++            -- A catalog gap can hide an OR arm. Keep only the validated
++            -- group's coverage and faction, never an invented quest row.
++            local key=kind=="hard_any" and b and b.source~="internal"
++                and (caption(group) or (id(group) and tostring(group)))
++            if key then
++                local groups=missingChoices[to]
++                if not groups then groups={};missingChoices[to]=groups end
++                local m=groups[key]
++                if not m then
++                    m={to=to,group=key,count=0,bySide={},targetSide=targetSide}
++                    groups[key]=m
++                end
++                local side=optionSide or 0
++                m.count=m.count+1;m.bySide[side]=(m.bySide[side] or 0)+1
++                m.scoped=m.scoped or optionSide~=nil or targetSide~=nil
++            end
++            return
++        end
++        local e={from=from,to=to,kind=kind,group=group,optionSide=optionSide,targetSide=targetSide,
+             witnessBuild=kind=="sequence" and (AT.QuestSearchPriorWitness or {})[from] or nil}
+         for _,n in ipairs({from,to}) do byNode[n]=byNode[n] or {};byNode[n][#byNode[n]+1]=e end
+     end
+     local hard={}
+-    local function prerequisite(from,to,k,g)
++    local function prerequisite(from,to,k,g,optionSide,targetSide)
+         if id(from) and id(to) and byID[from] and byID[to] then hard[from..":"..to]=true end
+-        edge(from,to,k,g)
++        edge(from,to,k,g,optionSide,targetSide)
+     end
+     local db=AT.NQTDB or {}
+     for to,list in pairs(db.RecordedStartPrerequisites or {}) do
+@@ -339,7 +358,7 @@ local function build()
+         prerequisite(e.from,e.to,e.kind,e.group)
+     end
+     for _,e in ipairs(call(AT.GetLevelGuideQuestSearchOutdoorEdges) or {}) do
+-        prerequisite(e.from,e.to,e.kind,e.group)
++        prerequisite(e.from,e.to,e.kind,e.group,e.optionSide,e.targetSide)
+     end
+     if AT.GetLevelGuideCampaignRule then
+         for to,d in pairs(base) do
+@@ -376,7 +395,7 @@ local function build()
+             elseif id(to) and not hard[from..":"..to] then edge(from,to,"sequence") end
+         end
+     end
+-    cache={ordered=ordered,directory=directory,byZone=byZone,byID=byID,zones=zones,byNode=byNode,related=related,unresolved=unresolved}
++    cache={ordered=ordered,directory=directory,byZone=byZone,byID=byID,zones=zones,byNode=byNode,related=related,unresolved=unresolved,missingChoices=missingChoices}
+     return cache
+ end
+ 
+@@ -864,11 +883,22 @@ local function searchChain(q,snapshot,focused)
+             for key in pairs(c.related[v] or {}) do if not have[key] then relatedSet[key]=true end end
+         end
+     end
+-    for _,e in ipairs(allEdges) do edges[#edges+1]={from=e.from,to=e.to,kind=e.kind,group=e.group,witnessBuild=e.witnessBuild} end
++    for _,e in ipairs(allEdges) do edges[#edges+1]={from=e.from,to=e.to,kind=e.kind,group=e.group,
++        witnessBuild=e.witnessBuild,optionSide=e.optionSide,targetSide=e.targetSide} end
+     local related={}
+     for v in pairs(relatedSet) do related[#related+1]=rowCopy(c.byID[v]) end
+     table.sort(related,function(a,b)return a.id<b.id end)
++    local gaps={}
++    for _,v in ipairs(ids) do
++        for _,m in pairs(c.missingChoices[v] or {}) do
++            gaps[#gaps+1]={to=m.to,group=m.group,count=m.count,scoped=m.scoped,targetSide=m.targetSide,
++                bySide={[0]=m.bySide[0],[1]=m.bySide[1],[2]=m.bySide[2]}}
++        end
++    end
++    table.sort(gaps,function(a,b)return a.to==b.to and a.group<b.group or a.to<b.to end)
++    local faction=s and call(UnitFactionGroup,"player")
+     local result={nodes=nodes,edges=edges,currentQuestID=nCurrent==1 and current or nil,related=related,
++        characterSide=faction=="Alliance" and 1 or faction=="Horde" and 2 or nil,missingChoices=gaps,
+         chainCoverage=(partial or cyclic) and "partial" or #edges==0 and "unknown" or "connected",hasCycle=cyclic}
+     if focused then
+         local external={}
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index 166b28b..c5fcbb1 100644
+index c5fcbb1..cdca13c 100644
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1911
-+## Version: 1.5.1912
+-## Version: 1.5.1912
++## Version: 1.5.1913
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Transit.lua b/NQT/Transit.lua
-index 8bd99ae..2ceebbd 100644
---- a/NQT/Transit.lua
-+++ b/NQT/Transit.lua
-@@ -194,6 +194,70 @@ local function taxiGroundPose()
-     local x,y,z,w=safe(UnitPosition,"player")
-     if num(x) and num(y) and num(z) and num(w) and (w==0 or w==1) then return w,x,y,z end
- end
-+-- An exact OpenMap v7 placement can sponsor a matching instruction
-+-- on the current native taxi board. It is not a native pin, does not
-+-- enter the stock fallback, and never changes the map destination.
-+local function openTaxiPinScope(origin)
-+    local maps,api=C_Map,OpenMapAPI
-+    local binder=AT.GetDirectOpenMapWalkProjectionOwner
-+    if not (maps and ordinary(api) and type(api)=="table" and field(api,"major")==1
-+        and num(field(api,"version")) and api.version>=7 and ordinary(binder) and type(binder)=="function") then return end
-+    local nav,source=safe(AT.GetWalkingNavigationID)
-+    if not num(nav) or nav~=-1 or not ordinary(source) or source~="waypoint" then return end
-+    local p,owner,raw=safe(AT.GetSelectedUserWaypoint)
-+    if not (checkedPoint(p) and ordinary(owner) and type(owner)=="table" and ordinary(raw) and raw==nil
-+        and not (p.x==0 and p.y==0)) then return end
-+    local info,inverse,forward,city,hit,vector,ground=maps.GetMapInfo,maps.GetMapPosFromWorldPos,
-+        maps.GetWorldPosFromMapPos,maps.IsCityMap,maps.GetMapInfoAtPosition,CreateVector2D,AT.IsRecoveredWaypointOriginGround
-+    local function readable(fn)
-+        return ordinary(fn) and type(fn)=="function"
-+    end
-+    if not (readable(info) and readable(inverse) and readable(forward) and readable(city)
-+        and readable(hit) and readable(vector) and readable(ground)) then return end
-+    local target={map=p.map,x=p.x,y=p.y}
-+    local verify,still=safe(binder,target)
-+    if not (ordinary(verify) and type(verify)=="function" and ordinary(still) and type(still)=="function") then return end
-+    local world=fromMap(target.map,target)
-+    local kinds=Enum and Enum.UIMapType
-+    local zone,cont=kinds and kinds.Zone or 3,kinds and kinds.Continent or 2
-+    local parent=world==0 and 1415 or world==1 and 1414
-+    local function typed(row,id,kind,up)
-+        return field(row,"mapID")==id and field(row,"mapType")==kind and field(row,"parentMapID")==up
-+    end
-+    local function current(o,g,w,x,y,z)
-+        local nav,source=safe(AT.GetWalkingNavigationID)
-+        if not (parent and w==world and o.map==origin.map and num(nav) and nav==-1
-+            and ordinary(source) and source=="waypoint"
-+            and checkedPoint(g) and g.map==target.map and g.x==target.x and g.y==target.y
-+            and rawequal(maps,C_Map) and rawequal(api,OpenMapAPI) and rawequal(binder,AT.GetDirectOpenMapWalkProjectionOwner)
-+            and rawequal(info,maps.GetMapInfo) and rawequal(inverse,maps.GetMapPosFromWorldPos)
-+            and rawequal(forward,maps.GetWorldPosFromMapPos) and rawequal(city,maps.IsCityMap)
-+            and rawequal(hit,maps.GetMapInfoAtPosition) and rawequal(vector,CreateVector2D)
-+            and rawequal(ground,AT.IsRecoveredWaypointOriginGround)
-+            and taxiFlag(city,false,o.map) and taxiFlag(city,false,g.map)
-+            and typed(safe(info,o.map),o.map,zone,parent) and typed(safe(info,g.map),g.map,zone,parent)
-+            and typed(safe(info,parent),parent,cont,947) and safe(verify)==true) then return end
-+        local id,pos=safe(inverse,w,safe(vector,x,y),parent)
-+        local a,b=coordinates(pos)
-+        if not (num(id) and id==parent and a) then return end
-+        local W,p=safe(forward,parent,pos)
-+        local X,Y
-+        if ordinary(p) and p then X,Y=safe(p.GetXY,p) end
-+        if not num(W) or W~=w or not num(X) or not num(Y) or (X-x)^2+(Y-y)^2>.10^2
-+            or not typed(safe(hit,parent,a,b),o.map,zone,parent) or safe(ground,o,w,x,y,z)~=true then return end
-+        local pW,pX,pY=fromMap(target.map,target)
-+        if not num(pW) or pW~=w or not num(pX) or not num(pY) then return end
-+        local gid,gv=safe(inverse,w,safe(vector,pX,pY),target.map)
-+        local u,v=coordinates(gv)
-+        if not (num(gid) and gid==target.map and u and math.abs(u-target.x)<=1e-6 and math.abs(v-target.y)<=1e-6
-+            and rawequal(maps,C_Map) and rawequal(hit,maps.GetMapInfoAtPosition)
-+            and safe(verify)==true and safe(still)==true) then return end
-+        local W,A,B,Z=taxiGroundPose()
-+        return W==w and (A-x)^2+(B-y)^2<=.03^2 and math.abs(Z-z)<=.20
-+            and rawequal(maps,C_Map) and rawequal(hit,maps.GetMapInfoAtPosition) and safe(still)==true
-+    end
-+    return {goal=target,world=world,current=current}
-+end
- local function sameTaxiPose(expected,actual,M,x,y)
-     if not expected or not actual or expected.id~=actual.id or expected.name~=actual.name then return false end
-     local w,X,Y=fromMap(actual.map,actual)
-@@ -327,14 +391,19 @@ local function capture()
-     local alternative=secondary and rememberSecondaryTaxiBoard(result,secondary,origin,state)
-     if not manualBoardOpening or manualBoardOpening.generation~=openGeneration then
-         local raw=rawTaxiPin()
--        if raw and taxiFlag(TaxiFrame and TaxiFrame.IsVisible,true,TaxiFrame) then
--            local world,X,Y,z=taxiGroundPose()
--            local w,a,b=fromMap(origin.map,origin)
--            if num(world) and w==world and (X-a)^2+(Y-b)^2<=.10^2 then
--                local _,epoch=safe(AT.GetSignedOverviewPinEpoch)
--                manualBoardOpening={generation=openGeneration,id=result.id,character=AT.char,
--                    map=raw.map,x=raw.x,y=raw.y,world=world,bodyZ=z,bodyX=X,bodyY=Y,
--                    terminalEpoch=num(epoch) and epoch or nil}
-+        if taxiFlag(TaxiFrame and TaxiFrame.IsVisible,true,TaxiFrame) then
-+            local scoped=not raw and openTaxiPinScope(origin)
-+            local pin=raw or scoped and scoped.goal
-+            if pin then
-+                local world,X,Y,z=taxiGroundPose()
-+                local w,a,b=fromMap(origin.map,origin)
-+                if num(world) and w==world and (X-a)^2+(Y-b)^2<=.10^2
-+                    and (not scoped or scoped.current(origin,pin,world,X,Y,z)) then
-+                    local _,epoch=safe(AT.GetSignedOverviewPinEpoch)
-+                    manualBoardOpening={generation=openGeneration,id=result.id,character=AT.char,
-+                        map=pin.map,x=pin.x,y=pin.y,world=world,bodyZ=z,bodyX=X,bodyY=Y,
-+                        terminalEpoch=not scoped and num(epoch) and epoch or nil,openScope=scoped or nil}
-+                end
-             end
-         end
+diff --git a/NQT/Route.lua b/NQT/Route.lua
+index d079986..ae7b093 100644
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -837,6 +837,8 @@ local function manualTaxiPhase(t,onTaxi,inside,awaitChart,seated)
+     if t.indoor and not rawequal(t.indoorReader,IsIndoors) then return false end
+     if t.seatReader and not (rawequal(t.seatReader,UnitInVehicle) and ordinary(t.seatChart)
+         and type(t.seatChart)=="function" and rawequal(t.seatChart,m.GetMapInfoAtPosition)) then return false end
++    if t.sameTaxiChart and not (ordinary(t.taxiChartHit) and type(t.taxiChartHit)=="function"
++        and rawequal(t.taxiChartHit,m.GetMapInfoAtPosition)) then return false end
+     local function indoorMatches()
+         local value=call(IsIndoors)
+         return ordinary(value) and value==(inside==true)
+@@ -940,6 +942,7 @@ local function notePausedManualPin(map,prior,inside,seated)
+     if not pin or inside and pin.map~=map then return end
+     local t={map=map,world=parent==1415 and 0 or 1,goal=pin,owner=owner,epoch=epoch,at=now,
+         indoor=inside,indoorReader=inside and IsIndoors or nil,
++        taxiChartHit=not inside and not seated and m.GetMapInfoAtPosition or nil,
+         seatReader=seated and UnitInVehicle or nil,seatChart=seated and m.GetMapInfoAtPosition or nil,
+         char=AT.char,db=AT.db,side=side,build=build,maps=m,pin=AT.GetManualTaxiWalkingPin,
+         best=m.GetBestMapForUnit,info=m.GetMapInfo,position=m.GetPlayerMapPosition,forward=m.GetWorldPosFromMapPos,
+@@ -957,7 +960,7 @@ end
+ local function manualTaxiPose(t,initial)
+     local now=call(GetTime)
+     if not finite(now) or now<t.at or now-t.at>.8 or not manualTaxiPhase(t,false)
+-        or (t.indoor or t.changedTaxiChart or t.seatReader) and not manualPinProviderCurrent(t) then return end
++        or (t.indoor or t.changedTaxiChart or t.seatReader or t.sameTaxiChart) and not manualPinProviderCurrent(t) then return end
+     local nav,source=call(AT.GetWalkingNavigationID)
+     if not finite(nav) or nav~=-1 or not ordinary(source) or source~="waypoint" then return end
+     local function xy(v)
+@@ -983,10 +986,9 @@ local function manualTaxiPose(t,initial)
+     if not (finite(back) and back==w and finite(bx) and finite(by)
+         and (bx-x)^2+(by-y)^2<=.10^2
+         and call(t.ground,{map=t.map,x=dx,y=dy},w,x,y,z)==true) then return end
+-    if t.seatReader then
+-        -- A map rectangle can contain the same body on more than one
+-        -- chart. Ask the native continent hit-test at the exact body
+-        -- point before the exit event can start an ordinary ground job.
++    if t.seatReader or t.sameTaxiChart then
++        -- A rectangle can overlap a different player chart. Confirm the
++        -- typed chart at the exact body, not the old in-flight chart.
+         local parent=w==0 and 1415 or 1414
+         local root=call(t.info,parent)
+         local kinds=Enum and Enum.UIMapType
+@@ -1003,7 +1005,7 @@ local function manualTaxiPose(t,initial)
+         local X,Y=xy(P)
+         if not (finite(W) and W==w and finite(X) and finite(Y)
+             and (X-x)^2+(Y-y)^2<=.10^2) then return end
+-        local hit=call(t.seatChart,parent,u,k)
++        local hit=call(t.sameTaxiChart and t.taxiChartHit or t.seatChart,parent,u,k)
+         if not typed(hit,t.map,kinds and kinds.Zone or 3,parent) then return end
      end
-@@ -575,7 +644,7 @@ local function rawPinCoversGoal(goal)
-     local W,X,Y=fromMap(goal.map,goal)
-     if num(w) and W==w and (x-X)^2+(y-Y)^2<=.10^2 then return raw,w end
- end
--local function manualFlightWitness(origin,goal,snapshot)
-+local function manualFlightWitness(origin,goal,snapshot,allowOpen)
-     local board,m,taxi,character=liveBoard,C_Map,C_TaxiMap,AT.char
-     local opening=manualBoardOpening
-     if not open or not board or not opening or opening.generation~=openGeneration or opening.id~=board.id
-@@ -585,7 +654,12 @@ local function manualFlightWitness(origin,goal,snapshot)
-     local build=buildEpoch()
-     if build~="71139" and build~="71309" and build~="71346" or board.build~=build
-         or not taxiFlag(UnitFactionGroup,board.faction,"player") then return end
--    local raw,pinWorld=rawPinCoversGoal(goal)
-+    local raw,pinWorld
-+    local scoped=opening.openScope
-+    if scoped then
-+        if not allowOpen then return end
-+        raw,pinWorld=scoped.goal,scoped.world
-+    else raw,pinWorld=rawPinCoversGoal(goal) end
-     if not raw or opening.map~=raw.map or opening.x~=raw.x or opening.y~=raw.y then return end
-     local w,x,y,z=taxiGroundPose()
-     if w~=pinWorld or w~=opening.world or math.abs(z-opening.bodyZ)>3
-@@ -597,8 +671,9 @@ local function manualFlightWitness(origin,goal,snapshot)
-     if not u then return end
-     local A,X,Y=fromMap(origin.map,origin)
-     local B,px,py=fromMap(origin.map,{x=u,y=v})
--    if A~=w or B~=w or (X-x)^2+(Y-y)^2>.10^2 or (px-x)^2+(py-y)^2>.10^2 then return end
--    return {map=raw.map,x=raw.x,y=raw.y,world=w,bodyX=x,bodyY=y,bodyZ=z,
-+    if A~=w or B~=w or (X-x)^2+(Y-y)^2>.10^2 or (px-x)^2+(py-y)^2>.10^2
-+        or scoped and not scoped.current(origin,goal,w,x,y,z) then return end
-+    return {map=raw.map,x=raw.x,y=raw.y,world=w,bodyX=x,bodyY=y,bodyZ=z,openScope=scoped,
-         character=character,board=board,api=m,taxi=taxi,best=m.GetBestMapForUnit,
-         position=m.GetPlayerMapPosition,forward=m.GetWorldPosFromMapPos,info=m.GetMapInfo,
-         all=taxi.GetAllTaxiNodes,directory=taxi.GetTaxiNodesForMap,native=AT.GetNativeUserWaypoint,
-@@ -607,7 +682,7 @@ local function manualFlightWitness(origin,goal,snapshot)
-         stockHops=GetNumRoutes,stockSlot=TaxiGetNodeSlot}
- end
- local function sameManualFlightWitness(a,b)
--    return b and a.map==b.map and a.x==b.x and a.y==b.y and a.world==b.world
-+    return b and rawequal(a.openScope,b.openScope) and a.map==b.map and a.x==b.x and a.y==b.y and a.world==b.world
-         and (a.bodyX-b.bodyX)^2+(a.bodyY-b.bodyY)^2<=.10^2 and math.abs(a.bodyZ-b.bodyZ)<=1
-         and a.generation==b.generation and rawequal(a.character,b.character) and rawequal(a.board,b.board)
-         and rawequal(a.api,b.api) and rawequal(a.taxi,b.taxi) and rawequal(a.best,b.best)
-@@ -755,6 +830,40 @@ local function manualTerminalFallback(origin,goal,first,second,snapshot)
-     return second,chain,currentChoice
- end
- 
-+-- The normal native overlay already has this choice. Match its
-+-- actionable chain only for the active, independently verified v7
-+-- point and the actual button that was offered on this same open board.
-+local function confirmedOpenBoardChoice(origin,goal,choice,snapshot)
-+    if not (manualBoardOpening and manualBoardOpening.openScope and not snapshot.alternate) then return end
-+    local proof=manualFlightWitness(origin,goal,snapshot,true)
-+    local button=proof and safe(liveLandingButton,choice.land,snapshot)
-+    if not ordinary(button) or not button then return end
-+    local board,land=choice.board.id,choice.land.id
-+    local chain=liveFlightChain(board,land,snapshot)
-+    if not chain then return end
-+    local function current()
-+        local latest=currentTaxiSnapshot()
-+        if not latest or latest.alternate or latest.board~=board or latest.map~=snapshot.map
-+            or latest.generation~=snapshot.generation or latest.slots[board]~=snapshot.slots[board]
-+            or latest.slots[land]~=snapshot.slots[land] then return end
-+        local actual=liveFlightChain(board,land,latest)
-+        if not actual or #actual~=#chain then return end
-+        for i=1,#chain do if chain[i]~=actual[i] then return end end
-+        local directory,dups=discovered(snapshot.map,true,1024)
-+        if not dups then return end
-+        for _,node in ipairs({choice.board,choice.land}) do
-+            local other=directory[node.id]
-+            if dups[node.id] or not other or other.name~=node.name or other.x~=node.x or other.y~=node.y
-+                or not freshLandingMatches(latest.map,latest.nodes[node.id],node) then return end
+     if initial or t.goal.map~=t.map then
+@@ -1028,7 +1030,7 @@ local function manualTaxiPose(t,initial)
+     end
+     if not sameTaxiPin(t,call(t.pin,t.map)) or not manualTaxiPhase(t,false) then return end
+     -- Reject a phase/position swap from the last native owner observation.
+-    if t.indoor or t.changedTaxiChart or t.seatReader then
++    if t.indoor or t.changedTaxiChart or t.seatReader or t.sameTaxiChart then
+         if not manualPinProviderCurrent(t) then return end
+         local outside=call(t.indoor and t.indoorReader or IsIndoors)
+         if not ordinary(outside) or outside~=false then return end
+@@ -1039,7 +1041,7 @@ local function manualTaxiPose(t,initial)
+         and (a-x)^2+(b-y)^2<=.10^2 and math.abs(c-z)<=.2 and
+         rawequal(UnitPosition,t.body) and rawequal(AT.char,t.char) and rawequal(AT.db,t.db)
+         and ordinary(stillOff) and stillOff==false and finite(raw) and raw==t.map) then return end
+-    if t.seatReader then
++    if t.seatReader or t.sameTaxiChart then
+         local finalTime=call(GetTime)
+         if not (finite(finalTime) and finalTime>=now and finalTime-t.at<=.8
+             and manualTaxiPhase(t,false)) then return end
+@@ -1052,10 +1054,21 @@ end
+ -- already-owned receipt only to try the ordinary solver from a new,
+ -- independently verified ground pose. The receipt's world and pin do
+ -- not change, and the captured chart never supplies new coordinates.
+-local function currentManualTaxiGround(t)
++local function currentManualTaxiGround(t,isolatedReturn)
+     local map=call(t.best,"player")
+     if not finite(map) or map<=0 or map%1~=0 then return end
+     if map==t.map then
++        -- A taxi may already report this chart before controls return.
++        -- The ordinary signed solver can end at the pin's cell center;
++        -- bind that first paint only to current dry chart and pin proof.
++        if isolatedReturn and t.taxiPinProvider and t.goal.map==map
++            and ordinary(t.taxiChartHit) and type(t.taxiChartHit)=="function"
++            and not (t.indoor or t.seatReader) then
++            local ground={}
++            for k,v in pairs(t) do ground[k]=v end
++            ground.sameTaxiChart=true
++            if manualTaxiPose(ground,true) then return ground end
 +        end
-+        return rawequal(safe(liveLandingButton,choice.land,latest),button)
-+            and sameManualFlightWitness(proof,manualFlightWitness(origin,goal,latest,true))
-+            and rawequal(safe(liveLandingButton,choice.land,latest),button)
-+            and open and openGeneration==proof.generation and rawequal(liveBoard,proof.board)
-+    end
-+    if current() then return chain,current end
-+end
-+
- local function flightAdvice(origin,goal,currentOnly,snapshot)
-     if not transitEnabled() then return end
-     if not checkedPoint(origin) or not checkedPoint(goal) then return end
-@@ -870,10 +979,17 @@ local function flightAdvice(origin,goal,currentOnly,snapshot)
-     best=bestLive or best
-     if not best then return end
-     if bestActionable and best.board.id~=bestActionable.board.id then
--        local proof=manualFlightWitness(origin,goal,snapshot)
--        local chain=proof and liveFlightChain(bestActionable.board.id,bestActionable.land.id,snapshot)
--        if chain and sameManualFlightWitness(proof,manualFlightWitness(origin,goal,snapshot)) then
--            best=bestActionable;best.liveChain=chain
-+        if manualBoardOpening and manualBoardOpening.openScope then
-+            if bestActionable.land.id==overlayLanding then
-+                local chain,current=confirmedOpenBoardChoice(origin,goal,bestActionable,snapshot)
-+                if chain then best=bestActionable;best.liveChain=chain;best.liveOpenChoice=current end
-+            end
-+        else
-+            local proof=manualFlightWitness(origin,goal,snapshot)
-+            local chain=proof and liveFlightChain(bestActionable.board.id,bestActionable.land.id,snapshot)
-+            if chain and sameManualFlightWitness(proof,manualFlightWitness(origin,goal,snapshot)) then
-+                best=bestActionable;best.liveChain=chain
-+            end
-         end
-     elseif bestActionable and not bestSelectable and best.land.id~=bestActionable.land.id
-         and bestActionable.land.id==overlayLanding then
-@@ -944,6 +1060,7 @@ function AT.GetFlightRouteAdvice(origin,goal,currentOnly)
-         advice.stage="confirm_flight"
+         if manualTaxiPose(t,true) then return t end
+         return
      end
-     if advice.liveTerminal and (advice.stage~="choose_flight" or not advice.liveTerminal()) then return end
-+    if advice.liveOpenChoice and (advice.stage~="choose_flight" or not advice.liveOpenChoice()) then return end
-     return advice
- end
- 
+@@ -1480,8 +1493,9 @@ local function data(quest)
+         end}
+     end
+     if manualExit then
+-        origin.manualTaxiPaint={goal=manualExit.goal,strict=manualExit.indoor or manualExit.seatReader~=nil,
+-            changedTaxiChart=manualExit.changedTaxiChart,boundTerminal=manualExit.coalescedIndoor or manualExit.seatReader~=nil,
++        origin.manualTaxiPaint={goal=manualExit.goal,strict=manualExit.indoor or manualExit.seatReader~=nil or manualExit.sameTaxiChart,
++            changedTaxiChart=manualExit.changedTaxiChart,
++            boundTerminal=manualExit.coalescedIndoor or manualExit.seatReader~=nil or manualExit.sameTaxiChart,
+             crossChart=manualExit.goal.map~=manualExit.map,current=function()return manualTaxiPose(manualExit,false) end}
+     end
+     local path, selected, why
+@@ -1502,7 +1516,7 @@ local function data(quest)
+     if bodyGoal and path and not sameColdQuestPath(path,selected,bodyGoal) then path,selected,why=nil,nil,"position" end
+     if manualExit and path and (not selected or selected.map~=manualExit.goal.map
+         or selected.x~=manualExit.goal.x or selected.y~=manualExit.goal.y or path.roadAware
+-        or (manualExit.indoor or manualExit.seatReader or manualExit.goal.map~=manualExit.map)
++        or (manualExit.indoor or manualExit.seatReader or manualExit.sameTaxiChart or manualExit.goal.map~=manualExit.map)
+             and (not sameColdQuestPath(path,selected,manualExit.goal) or path.verifiedDryFeeder
+                 or path.durotarFloorArc or path.teldrassilFloorArc)
+         or not manualTaxiPose(manualExit,false)) then
+@@ -4298,7 +4312,7 @@ function AT.InitQuestRoute()
+                     -- same one-shot pin receipt can paint on completion.
+                     local chart=chartManual and call(manual.best,"player")
+                     if not normal or finite(chart) and chart~=manual.map then
+-                        wakingManual=currentManualTaxiGround(manual)
++                        wakingManual=currentManualTaxiGround(manual,not normal)
+                         if normal and wakingManual and not wakingManual.changedTaxiChart then wakingManual=nil end
+                     end
+                     if wakingManual then manualTaxiWake=wakingManual
