@@ -178,8 +178,10 @@ local function plainMapQuest(id)
         and not (IsAltKeyDown and IsAltKeyDown())
 end
 local function plainMapClick(button,id)
-    if button=="LeftButton" and plainMapQuest(id)
-        and AT.FocusQuestFromWorldMap then AT.FocusQuestFromWorldMap(id) end
+    if button=="LeftButton" and plainMapQuest(id) and AT.FocusQuestFromWorldMap then
+        if AT.InvalidateStitchedQuestClickLease then AT.InvalidateStitchedQuestClickLease(WorldMapFrame) end
+        AT.FocusQuestFromWorldMap(id)
+    end
 end
 
 local function attachClick(row, data, intercept, strict)
@@ -449,9 +451,97 @@ local openMapPoolsHooked=setmetatable({}, {__mode="k"})
 local openMapScanWaiting=setmetatable({}, {__mode="k"})
 
 -- The v7 stitched provider still owns the accepted icon action. A click
--- may only hand an otherwise unowned route its current signed objective.
+-- may hand an unowned route its signed objective, or replace its own
+-- previously accepted, still painted objective on the same fixed host.
 -- Never read a cursor/atlas marker as a target or change native tracking.
 local stitchedClick={scanned=setmetatable({}, {__mode="k"}),dirty=setmetatable({}, {__mode="k"})}
+local function clearStitchedChoice(map)
+    local r,p=stitchedClick.choice,stitchedClick.pending
+    if p and (map==nil or rawequal(map,p.map)) then stitchedClick.pending=nil end
+    if not r or map~=nil and not rawequal(map,r.map) then return end
+    stitchedClick.choice=nil
+    pcall(r.unregister,r,"OpenMap_Showing")
+end
+
+function AT.InvalidateStitchedQuestClickLease(map)
+    clearStitchedChoice(map)
+end
+
+local function fixedStitchedHost(r,module)
+    local host=invoke(r.map,"GetMapID")
+    return validID(host) and host~=r.zone and readFrame(readFrame(module,"db"),"autoSwitch")==false
+        and invoke(module,"HostMap")==host and host or nil
+end
+
+-- A second click can replace only our own accepted intent. It cannot
+-- clear a compass pin, compete with native tracking or select for Auto Focus.
+local function stitchedChoicePath(r,id,role,module,epoch,checked,is)
+    if id==nil and role==nil then return true end
+    local a=stitchedClick.choice
+    if not (a and a.id==id and id~=r.id and role=="hud" and a.epoch==epoch
+        and rawequal(a.api,r.api) and rawequal(a.addon,r.addon) and rawequal(a.module,module)
+        and rawequal(a.pool,r.pool) and rawequal(a.set,r.set) and rawequal(a.holder,r.holder)
+        and rawequal(a.map,r.map) and rawequal(a.char,r.char) and rawequal(a.db,r.db)
+        and rawequal(a.maps,r.maps) and rawequal(a.log,r.log) and a.zone==r.zone
+        and rawequal(a.hostRead,readFrame(module,"HostMap"))
+        and rawequal(a.moduleSettings,readFrame(module,"db"))
+        and rawequal(a.mapRead,readFrame(r.map,"GetMapID"))
+        and rawequal(a.register,readFrame(r.api,"RegisterCallback"))
+        and rawequal(a.unregister,readFrame(r.api,"UnregisterCallback"))
+        and rawequal(a.paint,AT.GetStitchedQuestObjectivePaint)
+        and rawequal(a.capture,AT.CaptureExplicitOpenMapObjectiveScope)
+        and rawequal(a.super,C_SuperTrack) and a.host==fixedStitchedHost(r,module)
+        and r.db.autoFocus==false and is(a.scope,true)
+        and readFrame(a.pin,"data")==a.data and readFrame(a.pin,"OnClick")==a.handler
+        and readFrame(a.data,"id")==a.id and readFrame(a.data,"map")==a.zone
+        and readFrame(a.data,"complete")==false and invoke(a.pin,"IsVisible")==true) then return end
+    local order=rawget(r.char,"trackingOrder")
+    if not readable(order) or order~=nil and (type(order)~="table" or getmetatable(order)~=nil or next(order)~=nil) then return end
+    local s=a.super
+    local readStock,stock=checked(a.stockID)
+    if not (readStock and (stock==nil or stock==0) and rawequal(a.stockID,s.GetSuperTrackedQuestID) and rawequal(a.stockQuest,s.IsSuperTrackingQuest)
+        and rawequal(a.stockPin,s.IsSuperTrackingUserWaypoint) and rawequal(a.stockType,s.GetHighestPrioritySuperTrackingType)
+        and rawequal(a.watchCount,r.log.GetNumQuestWatches)
+        and is(a.stockQuest,false) and is(a.stockPin,false) and is(a.stockType,nil)
+        and is(a.watchCount,0)
+        and is(r.log.GetQuestWatchType,nil,a.id) and is(r.log.IsOnQuest,true,a.id)
+        and is(r.log.ReadyForTurnIn,false,a.id) and is(r.log.IsFailed,false,a.id)
+        and is(r.log.IsQuestDisabledForSession,false,a.id) and is(AT.IsQuestExcluded,false,a.id)) then return end
+    local ok,u,v=checked(r.log.GetNextWaypointForMap,a.id,a.zone)
+    local fresh,map,x,y=checked(r.log.GetNextWaypoint,a.id)
+    if not (ok and fresh and map==a.zone and x==a.x and y==a.y and u==x and v==y) then return end
+    local found,path=checked(a.paint,a.id,a.zone,a.x,a.y)
+    if found and type(path)=="table" and rawequal(stitchedClick.choice,a) then return true,a,path end
+end
+
+local function armStitchedChoice(r,proof)
+    clearStitchedChoice()
+    local module=proof.module
+    local host=fixedStitchedHost(r,module)
+    local register,unregister=readFrame(r.api,"RegisterCallback"),readFrame(r.api,"UnregisterCallback")
+    local capture,paint=AT.CaptureExplicitOpenMapObjectiveScope,AT.GetStitchedQuestObjectivePaint
+    local super=C_SuperTrack
+    if not (host and host==proof.host and r.db.autoFocus==false and type(register)=="function" and type(unregister)=="function"
+        and OpenMapAPI==r.api and OpenMap==r.addon and WorldMapFrame==r.map and AT.char==r.char and AT.db==r.db
+        and invoke(r.api,"Showing")=="stitched" and invoke(r.holder,"IsVisible")==true and invoke(r.pin,"IsVisible")==true
+        and type(capture)=="function" and type(paint)=="function" and readable(super) and type(super)=="table") then return end
+    local ok,scope=pcall(capture,r.id)
+    if not ok or not readable(scope) or type(scope)~="function" then return end
+    r.scope,r.x,r.y,r.epoch,r.module=scope,proof.x,proof.y,proof.epoch,module
+    r.register,r.unregister,r.capture,r.paint=register,unregister,capture,paint
+    r.host,r.hostRead,r.mapRead,r.super=host,readFrame(module,"HostMap"),readFrame(r.map,"GetMapID"),super
+    r.moduleSettings=readFrame(module,"db")
+    r.proof,r.bindings=nil,nil -- never chain earlier clicks or retain their paths
+    r.stockID,r.stockQuest,r.stockPin,r.stockType,r.watchCount=readFrame(super,"GetSuperTrackedQuestID"),
+        readFrame(super,"IsSuperTrackingQuest"),readFrame(super,"IsSuperTrackingUserWaypoint"),
+        readFrame(super,"GetHighestPrioritySuperTrackingType"),readFrame(r.log,"GetNumQuestWatches")
+    stitchedClick.choice=r
+    local watching=pcall(register,r,"OpenMap_Showing",function()
+        if rawequal(stitchedClick.choice,r) then clearStitchedChoice(r.map) end
+    end)
+    if not watching and rawequal(stitchedClick.choice,r) then clearStitchedChoice(r.map) end
+end
+
 local function v7Proof(r)
     local function checked(fn,...)
         if type(fn)~="function" or not readable(fn) then return end
@@ -502,9 +592,13 @@ local function v7Proof(r)
     local current,id,role=checked(AT.GetWalkingNavigationID)
     local tracked,owner,epoch=checked(AT.GetSignedOverviewPinEpoch)
     local known,module=checked(readFrame(addon,"GetModule"),addon,"worldmap",true)
-    if not (current and id==nil and role==nil and tracked and owner==nil and finite(epoch)
+    if not (current and tracked and owner==nil and finite(epoch)
         and known and module and invoke(module,"OwnViewOn")==false and invoke(module,"DungeonViewShown")==false
         and (not r.proof or r.proof.module==module and r.proof.epoch==epoch)) then return end
+    local host=fixedStitchedHost(r,module)
+    local navOK,old,oldPath=stitchedChoicePath(r,id,role,module,epoch,checked,is)
+    if not navOK or r.proof and (host~=r.proof.host or not rawequal(old,r.proof.old)
+        or not rawequal(oldPath,r.proof.oldPath)) then return end
     -- Read the published waypoint directly, including its fourth value.
     -- An unpublished/pending echo or unreadable priority is not emptiness.
     local read=readFrame(module,"WaypointPoint")
@@ -577,7 +671,9 @@ local function v7Proof(r)
     if not (lastScoped and lastGlobal and sx==x and sy==y and gm==r.zone and gx==x and gy==y) then return end
     local final,finalID,finalRole=checked(AT.GetWalkingNavigationID)
     local currentPin,native,e=checked(AT.GetSignedOverviewPinEpoch)
-    if not (final and finalID==nil and finalRole==nil and currentPin and native==nil and e==epoch
+    local still,finalOld,finalPath=stitchedChoicePath(r,finalID,finalRole,module,epoch,checked,is)
+    if not (final and still and rawequal(old,finalOld) and rawequal(oldPath,finalPath)
+        and currentPin and native==nil and e==epoch
         and r.log.GetNextWaypointForMap==bindings[2] and r.log.GetNextWaypoint==bindings[3]
         and WorldMapFrame==map and OpenMapAPI==api and OpenMap==addon and C_Map==m and C_QuestLog==r.log
         and AT.db==r.db and AT.char==r.char and invoke(map,"IsVisible")==true and invoke(api,"Showing")=="stitched"
@@ -586,7 +682,8 @@ local function v7Proof(r)
         and invoke(r.pin,"IsVisible")==true and is(r.log.IsOnQuest,true,r.id)
         and is(r.log.ReadyForTurnIn,false,r.id) and is(r.log.GetQuestWatchType,nil,r.id)
         and is(r.log.IsFailed,false,r.id) and is(r.log.IsQuestDisabledForSession,false,r.id)) then return end
-    return {x=x,y=y,world=world,X=X,Y=Y,Z=Z,build=build,side=side,module=module,read=read,epoch=epoch,at=now}
+    return {x=x,y=y,world=world,X=X,Y=Y,Z=Z,build=build,side=side,module=module,read=read,
+        epoch=epoch,at=now,host=host,old=old,oldPath=oldPath}
 end
 
 function stitchedClick.accept(pin,api,addon,pool,find,set)
@@ -603,7 +700,11 @@ function stitchedClick.accept(pin,api,addon,pool,find,set)
             m.GetBestMapForUnit,m.GetMapInfo,m.GetPlayerMapPosition,m.GetWorldPosFromMapPos,UnitPosition,
             AT.IsRecoveredWaypointOriginGround,AT.IsBundledColdOutdoorPin,AT.GetWalkingNavigationID,AT.GetSignedOverviewPinEpoch}}
     local ok,current=pcall(v7Proof,r)
-    if not ok or not current then return end
+    if not ok or not current then
+        local old=stitchedClick.choice
+        if old and id~=old.id then clearStitchedChoice() end
+        return
+    end
     r.proof=current
     stitchedClick.pending=r
     if stitchedClick.waiting then return end
@@ -613,7 +714,10 @@ function stitchedClick.accept(pin,api,addon,pool,find,set)
         stitchedClick.waiting,stitchedClick.pending=nil,nil
         if not pending then return end
         local clean,proof=pcall(v7Proof,pending)
-        if clean and proof and AT.FocusQuestFromOpenMap then AT.FocusQuestFromOpenMap(pending.id) end
+        if not (clean and proof and AT.FocusQuestFromOpenMap) then clearStitchedChoice();return end
+        if AT.FocusQuestFromOpenMap(pending.id)==true then
+            pcall(armStitchedChoice,pending,proof)
+        else clearStitchedChoice() end
     end)
 end
 
@@ -724,6 +828,7 @@ local menuTicker,menuWasEnabled
 function AT.RefreshQuestOrderBadges()
     local enabled=questMenusEnabled()
     if not enabled then
+        clearStitchedChoice()
         if menuTicker then
             if menuTicker.Cancel then menuTicker:Cancel() end
             menuTicker=nil

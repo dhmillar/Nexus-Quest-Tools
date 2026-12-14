@@ -3960,6 +3960,24 @@ function AT.GetWaypointWalkingDistance(point)
     end
 end
 
+-- Read only at an accepted stitched quest click. A matching quest
+-- choice without both currently published route surfaces is not enough.
+function AT.GetStitchedQuestObjectivePaint(quest,map,u,v)
+    local p=painted
+    local s=p and p.snapshot
+    local d=p and p.minimapData
+    local goal=s and s.selected
+    if not (finite(quest) and routeStatus=="routed" and statusQuest==quest and scopeQuest==quest
+        and selectionSource=="hud" and not (scopeTurnIn or scopeGuide or scopeWaypoint or positionLost)
+        and p and d and s==mapRoute and s.path~=nil and s.path==currentPath
+        and p.map==map and d.rawPlayerChart==map and d.path==s.path
+        and not (p.coldGround or d.coldGround or d.recoveredOrigin or d.metricWitness or s.caveStaging)
+        and goal and goal.map==map and goal.x==u and goal.y==v
+        and call(frame and frame.IsShown,frame)==true
+        and call(AT.GetWorldRouteDisplayStatus)=="walking path (OpenMap)") then return end
+    return s.path
+end
+
 function AT.GetQuestRouteStatus()
     local m=scopeWaypoint and metaFor(statusQuest) or metadata and metadata.quest==statusQuest and metadata or nil
     local details=string.format("quest source: %s; location: %s; distance: %s; minimap: %s%s",
@@ -5138,6 +5156,7 @@ local function hookMap()
     if type(map.HookScript)~="function" then return end
     local ok=pcall(map.HookScript,map,"OnShow",function()
         if not enabled() then return end
+        call(AT.InvalidateStitchedQuestClickLease,map)
         -- OpenMap can close and reopen between route polls. The map's
         -- own entry point still has to reproject from its live atlas.
         if AT.InvalidateWorldRouteProjection then AT.InvalidateWorldRouteProjection() end
@@ -5150,6 +5169,7 @@ local function hookMap()
         mapHooked=map
         if type(hooksecurefunc)=="function" and type(map.OnMapChanged)=="function" then
             pcall(hooksecurefunc,map,"OnMapChanged",function(self)
+                if rawequal(self,map) then call(AT.InvalidateStitchedQuestClickLease,map) end
                 if rawequal(self,map) and rawequal(map,WorldMapFrame) and AT.db and AT.db.enabled~=false
                     and AT.db.showQuestRoute~=false and scopeWaypoint and routeStatus=="routed" and statusQuest==-1
                     and not refreshing and mapRoute and mapRoute.path==currentPath then
@@ -5158,6 +5178,7 @@ local function hookMap()
             end)
         end
         if type(AT.ClearClippedStitchedPin)=="function" and pcall(map.HookScript,map,"OnHide",function()
+            call(AT.InvalidateStitchedQuestClickLease,map)
             if rawequal(padOpenWake.stitchedHideMap,map) then
                 pcall(AT.ClearClippedStitchedPin)
                 call(AT.ClearVisibleRouteModeLease)
