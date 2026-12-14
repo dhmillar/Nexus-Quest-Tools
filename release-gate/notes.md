@@ -1,5 +1,4 @@
-## Level Guide
-- Opening Leveling or Compare Plans replaces the current remote recommendation if WoW now confirms that quest is disabled. Unknown status and manually selected itineraries are left alone.
-
-## Border walking routes
-- Five verified walking approaches across the Swamp of Sorrows–Redridge and Tanaris–Thousand Needles borders now draw when you drop a pin after starting a short way along the first segment. The route uses the original pin and remaining waypoints, and only deducts the distance already walked.
+## Level Guide and routing
+- **Leveling and Top 10:** When WoW enables a nearby quest that was temporarily unavailable, the open guide rechecks the verified quest giver and updates recommendations without a tab switch. It doesn't change your manual choice or tracked quest.
+- **Find route:** The Level Guide can check for a walking route to a verified quest giver in another outdoor zone on the same continent. It starts guidance only after finding a route, keeps existing navigation intact, and leaves **Open map** available if it can't verify a path.
+- **OpenMap:** Restored the optional Everlook to Gadgetzan flight hint for three ready quest turn-ins when the native flight map recently showed the same selectable route. No automatic boarding or availability promise.
