@@ -1,87 +1,275 @@
+diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
+index caa800e..b468a25 100644
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -8691,6 +8691,144 @@ local function browseFieldInstruction(w,q,place,original)
+         or safe(hero.GetText,hero)~="Next objective: "..text then return end
+     return note
+ end
++
++-- Only those selected, signed ordinary outdoor item objectives whose exact
++-- archived Rank observation and chart receipt both agree. This is historical
++-- context below the live counter, not the objective's next action or a route.
++local browseLootObservations={
++    [20]={1433,380091,3014,10,1,nil,485},
++    [91]={1433,379960,1075,10,1,nil,433},
++    [464]={1437,381179,3337,8,1,nil,1034},
++    [899]={1413,380760,5085,60,2,3263,3261},
++    [907]={1413,381220,5143,3,2,3239},
++    [92473]={2521,464786,251918,6,2,250926},
++    [92515]={2521,465002,252670,10,2,nil,251245},
++    [92684]={2521,465409,253597,7,2,nil,251707},
++    [92685]={2521,465408,253596,7,2,nil,252820},
++    [95774]={1413,475545,277277,4,2,268624},
++    [98072]={1437,476845,279385,8,3,1043},
++    [98245]={1437,477104,280103,10,1,1018},
++}
++local function browseObservedLoot(w,q,place,original)
++    local id=q.id
++    local spec=browseLootObservations[id]
++    if not spec or not original or original.kind~="collect" or original.done~=false
++        or not (q.held and q.confirmed and q.status=="In log") or q.journeyFailed or q.journeyUnavailable
++        or not place or place.kind~="zone" or place.map~=spec[1]
++        or not (Q and M and AT.char and type(AT.db)=="table" and plain(AT.db))
++        or not w:IsVisible() or not w.objectives:IsVisible() or w.mode~="zones" or w.selectedQuest~=id or w.openDungeonPrerequisite
++        or (w.batchView and w.batchView:IsShown()) then return end
++    local function buildCheck()
++        local version,client=safe(GetBuildInfo)
++        local locale=safe(GetLocale)
++        return version=="1.60.1" and (client=="71346" or client==71346)
++            and (locale=="enUS" or locale=="enGB")
++    end
++    if not buildCheck() or field(AT.db,"enabled")~=true then return end
++    local site,record,item,need=spec[1],spec[2],spec[3],spec[4]
++    if original.item~=item then return end
++    local model=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[id]
++    local profile=AT.VerifiedNativeWorldLoot and AT.VerifiedNativeWorldLoot[id]
++    local witness=profile and profile[4] and #profile[4]==1 and profile[4][1]
++    local catalog=model and model[10] and #model[10]==1 and model[10][1]
++    local itemName=AT.ForeverQuestItemNames and AT.ForeverQuestItemNames[item]
++    if not (model and profile and witness and catalog and catalog[1]==2 and catalog[2]==item and catalog[3]==need
++        and model[9]==q.name and profile[1]==q.name and profile[2]==site and profile[3]==model[5]
++        and witness[1]==record and witness[2]==item and witness[3]==need and validName(itemName)) then return end
++    local faction=safe(UnitFactionGroup,"player")
++    local _,_,race=safe(UnitRace,"player")
++    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
++    local group=safe(IsInGroup)
++    if not side or spec[5]~=3 and spec[5]~=side or type(group)~="boolean"
++        or not positive(race) or race~=floor(race) or (race>64 and race~=95 and race~=96)
++        or safe(AT.QuestCatalogRaceAllows,model[5],race,side)~=true then return end
++    local mode=group and 1 or 0
++    local wantedNPC=spec[6+mode]
++    if not wantedNPC then return end
++    local char,db,result,itemAPI,profileTable,catalogTable=AT.char,AT.db,w.result,C_Item,AT.VerifiedNativeWorldLoot,AT.ForeverLevelGuideQuests
++    local character=safe(UnitGUID,"player")
++    local evidence,history,receipts=AT.ForeverPublishedLootEvidence,AT.ForeverHistoryLootEvidence,AT.VerifiedNativeWorldLootReceipts
++    if not validName(character) then return end
++    local name=itemAPI and itemAPI.GetItemNameByID
++    local getSample,getArea,getActor=AT.GetRankQuestOpenedLootSample,AT.GetRankQuestMatchedLootArea,AT.GetForeverDropSampleSourceName
++    if type(name)~="function" or type(getSample)~="function" or type(getArea)~="function" or type(getActor)~="function" then return end
++    local function current()
++        if not rawequal(Q,C_QuestLog) or not rawequal(M,C_Map) or not rawequal(C_Item,itemAPI)
++            or not rawequal(itemAPI.GetItemNameByID,name) or not rawequal(AT.char,char) or not rawequal(AT.db,db)
++            or not rawequal(w.result,result) or not rawequal(AT.VerifiedNativeWorldLoot,profileTable)
++            or not rawequal(AT.ForeverPublishedLootEvidence,evidence) or not rawequal(AT.ForeverHistoryLootEvidence,history)
++            or not rawequal(AT.VerifiedNativeWorldLootReceipts,receipts) or safe(UnitGUID,"player")~=character
++            or not rawequal(AT.ForeverLevelGuideQuests,catalogTable) or profileTable[id]~=profile or catalogTable[id]~=model
++            or not rawequal(getSample,AT.GetRankQuestOpenedLootSample) or not rawequal(getArea,AT.GetRankQuestMatchedLootArea)
++            or not rawequal(getActor,AT.GetForeverDropSampleSourceName) then return end
++        if not w:IsVisible() or not w.objectives:IsVisible() or w.mode~="zones" or w.selectedQuest~=id or w.openDungeonPrerequisite
++            or (w.batchView and w.batchView:IsShown()) or place.map~=site or place.kind~="zone"
++            or field(db,"enabled")~=true or not plain(db.rankQuestDropRates)
++            or db.rankQuestDropRates~=nil and db.rankQuestDropRates~=true
++            or safe(UnitFactionGroup,"player")~=faction or select(3,safe(UnitRace,"player"))~=race
++            or safe(IsInGroup)~=group or not buildCheck() then return end
++        if safe(IsInInstance)~=false or safe(IsIndoors)~=false or safe(IsSwimming)~=false or safe(IsFlying)~=false
++            or safe(UnitOnTaxi,"player")~=false or safe(UnitInVehicle,"player")~=false
++            or safe(UnitIsDeadOrGhost,"player")~=false then return end
++        local chart=mapInfo(site)
++        if field(chart,"mapID")~=site or field(chart,"mapType")~=3
++            or safe(M.GetBestMapForUnit,"player")~=site or safe(Q.GetQuestUiMapID,id,false)~=site then return end
++        local position=safe(M.GetPlayerMapPosition,site,"player")
++        if type(position)~="table" and type(position)~="userdata" then return end
++        local x,y=safe(position.GetXY,position)
++        if not validPoint(x,y) or safe(name,item)~=itemName then return end
++        local done=safe(Q.IsComplete,id)
++        return (done==false or done==0) and safe(Q.IsOnQuest,id)==true and safe(Q.ReadyForTurnIn,id)==false
++            and safe(Q.IsFailed,id)==false and safe(Q.IsQuestDisabledForSession,id)==false
++            and safe(Q.IsQuestFlaggedCompleted,id)==false and safe(Q.GetTitleForQuestID,id)==q.name
++    end
++    local function typed(row,keys,expected)
++        for _,key in ipairs(keys) do
++            local v=rawget(row,key)
++            if not plain(v) or v~=nil and v~=expected then return end
++        end
++        return true
++    end
++    local function objective(had)
++        local index=safe(Q.GetLogIndexForQuestID,id)
++        local log=positive(index) and safe(Q.GetInfo,index)
++        if field(log,"questID")~=id or field(log,"title")~=q.name
++            or not typed(log,{"isHidden","isHeader","isTask"},false) then return end
++        local complete=rawget(log,"isComplete")
++        if not plain(complete) or complete~=nil and complete~=false and complete~=0 then return end
++        local list=safe(Q.GetQuestObjectives,id)
++        if type(list)~="table" or not plain(list) or getmetatable(list)~=nil
++            or next(list)~=1 or next(list,1)~=nil then return end
++        local row=rawget(list,1)
++        if type(row)~="table" or not plain(row) or getmetatable(row)~=nil or field(row,"type")~="item"
++            or field(row,"finished")~=false or field(row,"numRequired")~=need then return end
++        local have,text=field(row,"numFulfilled"),field(row,"text")
++        if not number(have) or have~=floor(have) or have>=need or had and have~=had or text~=original.text
++            or (text~=("%s: %d/%d"):format(itemName,have,need) and text~=("%d/%d %s"):format(have,need,itemName))
++            or not typed(row,{"objectiveID","objectiveId"},record) or not typed(row,{"itemID","itemId","objectID","objectId"},item)
++            or not typed(row,{"typeID","typeId","objectiveType"},1) or not typed(row,{"storageIndex"},0)
++            or not typed(row,{"questID","questId"},id) or not typed(row,{"isHidden","hidden","isLocked"},false)
++            or not typed(row,{"isAvailable"},true)
++            or not typed(row,{"npcID","npcId","creatureID","creatureId","monsterID","monsterId","gameObjectID","gameObjectId",
++                "worldObjectID","worldObjectId","spellID","spellId","areaTriggerID","areaTriggerId"},nil) then return end
++        return row,have
++    end
++    if not current() then return end
++    local row,have=objective()
++    if not row then return end
++    local sample,sampleMode,rejected=safe(getSample,id,item,row,nil,true)
++    local slots,windows,contrib,tier=field(sample,2),field(sample,3),field(sample,4),field(sample,6)
++    if rejected or sampleMode~=mode or field(sample,1)~=wantedNPC or field(sample,5)~=71346
++        or not positive(slots) or slots~=floor(slots) or not positive(windows) or windows~=floor(windows)
++        or slots>windows or windows<5 or not positive(contrib) or contrib~=floor(contrib)
++        or tier~=0 and tier~=1 or safe(getArea,id,item,row,wantedNPC,sample,mode)~=site then return end
++    local actor=safe(getActor,wantedNPC)
++    if not validName(actor) or #actor>80 or not actor:find("%S") or actor:find("[|%c]") then return end
++    if not current() or not objective(have) or field(sample,1)~=wantedNPC or field(sample,2)~=slots
++        or field(sample,3)~=windows or field(sample,4)~=contrib or field(sample,5)~=71346 or field(sample,6)~=tier then return end
++    return ("Observed loot (historical): %s. %d item slots / %d opened %s loot windows (Forever b71346). Not a drop chance."):
++        format(actor,slots,windows,group and "party" or "solo")
++end
+ drawGuideObjectives=function(w,q,location,place)
+     local panel,content=w.objectives,w.objectivesContent
+     local dossier=w.dungeonDossier
+@@ -8704,6 +8842,8 @@ drawGuideObjectives=function(w,q,location,place)
+     if direction then
+         table.insert(rows,2,{kind="description",text="How to complete: "..direction})
+     end
++    local observed=not chainView and not dossier and browseObservedLoot(w,q,place,rows[1])
++    if observed then table.insert(rows,direction and 3 or 2,{kind="description",text=observed}) end
+     if not chainView and w.mode=="dungeons" and place and not q.dungeonExteriorPhase then
+         local steps=AT.GetDungeonGuideWalkthrough(q,place,w.result)
+         for i=#steps,1,-1 do table.insert(rows,1,steps[i]) end
 diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
-index 06ae5ac..b8fa93c 100644
+index b8fa93c..44c13cf 100644
 --- a/NQT/LevelGuideBatchView.lua
 +++ b/NQT/LevelGuideBatchView.lua
-@@ -13646,9 +13646,69 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
-         for _,yes in pairs(witnessed) do if yes then return true end end
-         return false
-     end
-+    -- Only an explicit Leveling-tab visit may recheck the exact missing
-+    -- successor of a visible, paid, intentionally followed chapter.
-+    -- A late stock marker can wake the normal census, never admit a step.
-+    local function freshPaidChapterOffer(self)
-+        local s,Q=self.result,C_QuestLog
-+        local r=desk.chapterRun
-+        local step=r and r.edges[r.index+1]
-+        local contact=step and step.contact
-+        local shown=emptyPane and emptyPane.chapter
-+        local map=s and s.currentMap
-+        local stamp=s and s.levelingOfferIdentity
-+        if not (Q and s and stamp and shown and emptyPane:IsVisible()
-+            and shown.scope==r and shown.current==false and not shown.travel
-+            and step and id(step.questID) and shown.questID==step.questID and step.requires==r.quest
-+            and not (step.dungeon or r.oneSlot or r.openPickup or r.flight or desk.preview or desk.roadbook or desk.followHere)
-+            and r.accepted and r.waiting and r.owner==AT.char and r.guid==characterKey()
-+            and AT.db and AT.db.enabled and id(map) and s.rawPlayerMap==map and map==r.map
-+            and s.currentPlaceID=="zone:"..map and r.source==s.currentPlaceID and step.areaID==r.source
-+            and contact and contact.map==map and contact.faction==r.faction
-+            and stamp.rawMapID==map and stamp.owner==r.owner and stamp.guid==r.guid and stamp.faction==r.faction
-+            and s.level==stamp.level and id(s.level) and s.level<60 and s.level==read(AT.GetLiveLevelGuideLevel)
-+            and r.faction==read(UnitFactionGroup,"player") and read(C_Map and C_Map.GetBestMapForUnit,"player")==map
-+            and frame.areaMode=="leveling" and self:IsShown() and frame:IsShown() and areaPicker:IsShown()
-+            and not (planBoard and planBoard:IsShown())
-+            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false and read(IsInRaid)==false
-+            and read(UnitIsDeadOrGhost,"player")==false and id(questlogSlots(Q,s))) then return false end
-+        local nextID=step.questID
-+        local side=r.faction=="Alliance" and 1 or r.faction=="Horde" and 2
-+        local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[nextID]
-+        local knownStarts=s.compareOwnedStarts and s.compareOwnedStarts[map]
-+        if not (side and def and id(def[1]) and s.level>=def[1] and safeTitle(def[9]) and def[4]==0
-+            and s.completed and s.completed[r.quest]==true and s.completed[nextID]==false
-+            and not (knownStarts and knownStarts[nextID] or s.listedQuestIDs and s.listedQuestIDs[nextID]
-+                or s.hiddenQuestIDs and s.hiddenQuestIDs[nextID] or s.pendingAccepted and s.pendingAccepted[nextID]
-+                or s.retiredPending and s.retiredPending[nextID]
-+                or AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[nextID])
-+            and exactHeldDeparture(Q,r.quest) and read(Q.IsQuestFlaggedCompleted,r.quest)==true
-+            and read(Q.IsRepeatableQuest,r.quest)==false and read(Q.IsQuestReplayable,r.quest)~=true
-+            and exactHeldDeparture(Q,nextID) and read(Q.IsQuestFlaggedCompleted,nextID)==false
-+            and read(Q.IsQuestDisabledForSession,nextID)==false and read(Q.IsQuestTrivial,nextID)==false
-+            and read(Q.IsFailed,nextID)==false and read(Q.IsRepeatableQuest,nextID)==false
-+            and read(Q.IsQuestReplayable,nextID)~=true) then return false end
-+        local actor,npc=read(AT.MatchLevelGuideMapOfferContact,nextID,map,contact.x,contact.y,side)
-+        if not (id(npc) and npc==contact.npc and safeTitle(actor) and actor==contact.actor) then return false end
-+        local packet=read(Q.GetQuestsOnMap,map)
-+        if type(packet)~="table" or #packet==0 or #packet>128 then return false end
-+        local found
-+        for _,row in ipairs(packet) do
-+            if type(row)=="table" and ordinary(row) and ordinary(row.questID) and row.questID==nextID then
-+                local name=row.questGiverName
-+                if read(AT.LevelingCompareOwnedStart,row,map,map)~=true
-+                    or math.abs(row.x-contact.x)+math.abs(row.y-contact.y)>.0015
-+                    or not ordinary(name) or name~=nil and name~=actor then return false end
-+                found=true
+@@ -4580,11 +4580,23 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
+                 return
+             end
+             r.accepted,r.acceptancePending,r.withdrawn=true,nil,nil
++            r.departedQuest=nil
+         elseif event=="QUEST_REMOVED" and r.twoContacts then
+             -- The removal packet can precede a real hand-in event. Keep
+             -- the witnessed acceptance, but never advance on removal.
+             r.acceptancePending=nil
+             r.withdrawn=true
++        elseif event=="QUEST_REMOVED" and r.accepted and not r.oneSlot then
++            -- Remember the event only when this chapter's accepted row
++            -- was present in the last owned census. Do not infer payment.
++            local s=w.result
++            local stamp=s and s.levelingOfferIdentity
++            if stamp and stamp.owner==r.owner and stamp.guid==r.guid and stamp.faction==r.faction
++                and stamp.rawMapID==r.map and s.rawPlayerMap==r.map and s.currentMap==r.map
++                and read(C_Map and C_Map.GetBestMapForUnit,"player")==r.map
++                and s.listedQuestIDs and s.listedQuestIDs[qid] and s.completed and s.completed[qid]==false then
++                r.departedQuest=qid
 +            end
-+        end
-+        return found==true and self.result==s and desk.chapterRun==r and r.owner==AT.char and r.guid==characterKey()
-+            and read(C_Map and C_Map.GetBestMapForUnit,"player")==map
+         elseif event=="QUEST_TURNED_IN" and r.accepted then
+             r.waiting=true
+             retireChapterLeg(r)
+@@ -4710,6 +4722,37 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
+             if row then self.focus=row.id;return area end
+         end
+     end
++    function desk:ConfirmedChapterDeparture()
++        local r,s=self.chapterRun,w.result
++        local stamp=s and s.levelingOfferIdentity
++        local Q=C_QuestLog
++        local q=r and r.quest
++        local known=s and s.compareOwnedStarts and s.compareOwnedStarts[s.currentMap]
++        if not (r and id(q) and r.departedQuest==q and r.accepted and not r.waiting and not r.oneSlot
++            and not (self.preview or self.followHere or self.roadbook or r.flight or r.openPickup)
++            and r.owner==AT.char and r.guid==characterKey() and r.faction==read(UnitFactionGroup,"player")
++            and stamp and stamp.owner==r.owner and stamp.guid==r.guid and stamp.faction==r.faction
++            and stamp.rawMapID==r.map and s.rawPlayerMap==r.map and s.currentMap==r.map and s.currentPlaceID==r.source
++            and id(s.level) and s.level<60 and stamp.level==s.level and read(AT.GetLiveLevelGuideLevel)==s.level
++            and read(C_Map and C_Map.GetBestMapForUnit,"player")==r.map
++            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
++            and not (read(_G.QuestFrame and _G.QuestFrame.IsVisible,_G.QuestFrame)==true
++                or read(_G.GossipFrame and _G.GossipFrame.IsVisible,_G.GossipFrame)==true)
++            and frame.areaMode=="leveling" and w:IsShown() and frame:IsShown() and picker:IsShown()
++            and not (picker.planBoard and picker.planBoard:IsShown())
++            and s.completed and s.completed[q]==false and s.listedQuestIDs and not s.listedQuestIDs[q]
++            and not (s.pendingAccepted and s.pendingAccepted[q] or known and known[q]
++                or r.owner.levelGuideTurnIns and r.owner.levelGuideTurnIns[q])
++            and Q and type(Q.GetLogIndexForQuestID)=="function" and read(Q.IsOnQuest,q)==false
++            and read(Q.IsQuestFlaggedCompleted,q)==false and read(Q.ReadyForTurnIn,q)==false) then return end
++        local ok,index=pcall(Q.GetLogIndexForQuestID,q)
++        if not (ok and ordinary(index) and (index==nil or index==0)) then return end
++        local actor=r.contact and safeTitle(r.contact.actor)
++        if not (actor and r.title) then return end
++        return {scope=r,questID=q,title=r.title,actor=actor,stage="Selected quest left your log",
++            note="Hand-in isn't confirmed. Wait for WoW to update, or resume Auto to find other work.",
++            current=true,departure=true}
 +    end
-     -- Explicit Leveling-tab entry can precede QUEST_* notifications.
-     -- A bad/empty chart response does not revoke a confirmed old offer.
-     function w:HasFreshLevelingProspectInput(compareNewOnly)
-+        if not compareNewOnly and desk and desk.chapterRun then return freshPaidChapterOffer(self) end
-         local s,Q=autoProspectSnapshot(self)
-         if not s then return false end
-         -- Compare is a foreground read, not consent to replace a pinned
+     function desk:ChapterReview(areas)
+         local r,snap=self.chapterRun,w.result
+         if not (r and snap and id(snap.level) and snap.level<60 and read(AT.GetLiveLevelGuideLevel)==snap.level
+@@ -8517,17 +8560,22 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
+     pane.action.caption:SetTextColor(unpack(bronze))
+     local function sameChapterReview(a,b)
+         return a and b and a.scope==b.scope and a.questID==b.questID and a.current==b.current
+-            and a.travel==b.travel and a.groundMap==b.groundMap and a.groundRaw==b.groundRaw
++            and a.departure==b.departure and a.travel==b.travel and a.groundMap==b.groundMap and a.groundRaw==b.groundRaw
+     end
+     pane.resume=theme.button(pane,"Resume Auto",114,28,0,0,function(b)
+         local shown,desk,pressed=pane.chapter,parent.fieldGuide,pane.resumePress
+         pane.resumePress=nil
+-        if pressed and (pressed.travel or shown and shown.travel) and not sameChapterReview(pressed,shown) then return end
++        if pressed and (pressed.travel or pressed.departure or shown and (shown.travel or shown.departure))
++            and not sameChapterReview(pressed,shown) then return end
+         if not (shown and desk and b:IsShown() and pane:IsShown() and w:IsShown() and frame:IsShown() and parent:IsShown()
+             and frame.areaMode=="leveling" and pane.census==w.result
+             and pane.owner==AT.char and pane.character==characterKey() and desk.chapterRun==shown.scope) then return end
+         local refreshed=read(w.RefreshJourneyEvidence,w)
+-        local fresh=refreshed and desk:ChapterReview()
++        local fresh
++        if refreshed then
++            if shown.departure then fresh=desk:ConfirmedChapterDeparture()
++            else fresh=desk:ChapterReview() end
++        end
+         if sameChapterReview(fresh,shown) and fresh.allowResume~=false then
+             if parent.expeditionFollow then parent.expeditionFollow:Clear() end
+             desk:Reset()
+@@ -9447,6 +9495,11 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
+             end
+             self.next:SetText("Compare these quests in Top 10, or change your party choice to see a suitable plan.")
+         else
++            -- Keep any useful scout or reoffer above. Add a truthful
++            -- recovery only where the owned chapter otherwise vanishes.
++            local desk=parent.fieldGuide
++            local departed=why=="scout" and desk and desk:ConfirmedChapterDeparture()
++            if departed then self:PaintChapter(departed,hasZones);return end
+             self.title:SetText("No verified leveling pickup")
+             self.summary:SetText("Recorded leads aren't confirmed quests. There isn't a verified reason to travel for them.")
+             self.next:SetText("The guide updates as the game reports new offers or quest history.")
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index a64c55f..3dcd153 100644
+index 3dcd153..9e4ec33 100644
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1945
-+## Version: 1.5.1946
+-## Version: 1.5.1946
++## Version: 1.5.1947
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
