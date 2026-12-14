@@ -18,6 +18,7 @@ local delayedSelectedTaxi
 local watchingTaxiReturn,watchingIndoorPin,watchingManualObjective=false,false,false
 local watchingVehicleExit=false
 local worldRetread
+local watchedSwitch={}
 
 local function ordinary(value)
     return not issecretvalue or not issecretvalue(value)
@@ -1421,6 +1422,58 @@ local function selectedEndpointAdvance(packet)
         and call(AT.IsBundledRawStockWaypointCell,goal,w,nx,ny)==false
         and exteriorScope(t,false) and rawequal(painted,old) and rawequal(mapRoute,snapshot)) then return end
     return t
+end
+
+-- A new sole manual watch can lose its first position sample before it
+-- has a route. Its tagged native wake may retry the ordinary path once.
+-- No old route or old position survives this receipt.
+function watchedSwitch.capture(old,prior,quest)
+    local data=old and old.minimapData
+    local snap=old and old.snapshot
+    local goal=snap and snap.selected
+    local map=old and old.map
+    local now=call(GetTime)
+    local notice=watchedSwitch.renderList
+    if not (notice and rawequal(notice.paint,old) and (notice.quest==nil or notice.quest==quest)
+        and finite(notice.at) and finite(now) and now>=notice.at and now-notice.at<=.2
+        and finite(prior) and prior>0 and finite(quest) and quest>0 and prior~=quest
+        and data and data.rawPlayerChart==map and data.origin and data.origin.map==map
+        and not (old.coldGround or old.bodyX or data.recoveredOrigin)
+        and old.status=="routed" and snap.quest==prior and goal and goal.map==map
+        and sameColdQuestPath(snap.path,goal,goal) and not (snap.path.verifiedDryFeeder
+        or snap.path.durotarFloorArc or snap.path.teldrassilFloorArc)
+        and finite(now) and finite(old.at) and now>=old.at and now-old.at<=.8) then return end
+    local maps=C_Map
+    local position=maps and maps.GetPlayerMapPosition
+    local ok,value=pcall(position,map,"player")
+    -- A protected result, a contradictory position, or an unknown chart
+    -- is not a clean, temporary absence of the native player position.
+    if not (ok and ordinary(value) and value==nil) then return end
+    local t=notePausedAutomaticRoute(quest,"watched",map,nil,false,true)
+    if not t or t.side~=old.faction or not rawequal(t.position,position) then return end
+    local owner,epoch=call(t.pinEpoch)
+    local next=call(t.selectedReader,quest,map)
+    if not (ordinary(owner) and owner==nil and finite(epoch) and epoch==t.epoch
+        and ordinary(next) and type(next)=="table" and next.map==map and frac(next.x,next.y)
+        and (next.x~=goal.x or next.y~=goal.y) and (next.x~=0 or next.y~=0)
+        and call(AT.IsBundledColdOutdoorPin,next,t.parent==1415 and 0 or 1)==true) then return end
+    t.goal={map=map,x=next.x,y=next.y}
+    -- This also rechecks the original no-owner placement epoch on every
+    -- use of the existing exterior/advance validation and paint gate.
+    t.selectedWatch=true
+    if exteriorScope(t,false) then return t end
+end
+
+function watchedSwitch.fresh(t)
+    local now=call(GetTime)
+    return finite(now) and now>=t.at and now-t.at<=.8
+end
+
+function watchedSwitch.resume(t)
+    if not (watchedSwitch.fresh(t) and routeStatus=="position" and not painted and not exteriorWake
+        and selectionSource=="watched" and scopeQuest==t.quest and statusQuest==t.quest
+        and not (scopeTurnIn or scopeGuide or scopeWaypoint)) then return end
+    if exteriorProof(t) then return t end
 end
 
 local function data(quest)
@@ -3364,6 +3417,7 @@ local function localPinTurn(d,previous,side)
 end
 
 local function draw()
+    if watchedSwitch.pending and not watchedSwitch.fresh(watchedSwitch.pending) then watchedSwitch.pending=nil end
     travelDetail,mapRoute=nil,nil
     if delayedTaxiChart then
         local now=call(GetTime)
@@ -3381,6 +3435,7 @@ local function draw()
         lastWalkAt,lastWalkMap=nil,nil
         painted,taskArrivalAt,currentPath=nil,nil,nil
         routeStatus,statusQuest,newFocusPose="disabled",nil,nil
+        watchedSwitch.pending,watchedSwitch.wake,watchedSwitch.list=nil,nil,nil
         indoorAuto,exteriorWake=nil,nil
         setTaxiRouteReceipts(nil)
         setIndoorPinReceipt(nil)
@@ -3396,6 +3451,7 @@ local function draw()
     local turnIn=not waypoint and quest and AT.IsQuestTurnInNavigation and AT.IsQuestTurnInNavigation(quest) or false
     local guide=origin=="guide"
     if quest~=scopeQuest or turnIn~=scopeTurnIn or guide~=scopeGuide or waypoint~=scopeWaypoint then
+        watchedSwitch.pending,watchedSwitch.wake,watchedSwitch.list=nil,nil,nil
         -- Only the exact new native selection can carry its own proof
         -- through retiring the old quest. Neither the old path nor its
         -- geometry is reused. data() rechecks the target and footing.
@@ -3455,6 +3511,10 @@ local function draw()
             newFocusPose=nil
         end
         routeStatus=reason or "position"
+        if ok and routeStatus=="position" and old~=quest and oldSource=="watched" and origin=="watched"
+            and not (turnIn or guide or waypoint or exteriorWake) then
+            watchedSwitch.pending=watchedSwitch.capture(oldPaint,old,quest)
+        elseif routeStatus~="position" or origin~="watched" then watchedSwitch.pending=nil end
         if delayedSelectedTaxi and (not ok or routeStatus~="position") then delayedSelectedTaxi=nil end
         if routeStatus=="not_walking" and observedTaxi and finite(pausedChart) then
             delayedTaxiChart,delayedSelectedTaxi=nil,nil
@@ -3525,6 +3585,7 @@ local function draw()
     setIndoorPinReceipt(nil)
     setVehiclePinReceipt(nil)
     if not d.readyBody then newFocusPose=nil end
+    watchedSwitch.pending=nil
     if d.caveStagingAt then
         painted,currentPath,arrival,taskArrivalAt=nil,nil,nil,nil
         if AT.CancelQuestWalking then AT.CancelQuestWalking() end
@@ -3746,6 +3807,7 @@ local function wantRoute()
 end
 
 stopRoute=function()
+    watchedSwitch.pending,watchedSwitch.wake,watchedSwitch.list=nil,nil,nil
     autoPaintPending,handedOffPose,indoorAuto,exteriorWake,delayedTaxiChart,delayedSelectedTaxi=nil,nil,nil,nil,nil,nil
     setTaxiRouteReceipts(nil)
     setIndoorPinReceipt(nil)
@@ -3985,8 +4047,10 @@ local function updateObserver()
             else call(observer.UnregisterEvent,observer,routeEvents[i]) end
         end
     end
-    local objective=active and (selectionSource=="watched" or selectionSource=="selected" and not scopeTurnIn)
+    local objective=active and ((selectionSource=="watched" or selectionSource=="selected" and not scopeTurnIn)
         and routeStatus=="routed" and painted~=nil
+        or watchedSwitch.pending and routeStatus=="position" and selectionSource=="watched")
+    objective=not not objective
     if objective~=watchingManualObjective then
         watchingManualObjective=objective
         if objective then call(observer.RegisterEvent,observer,"QUEST_WATCH_UPDATE")
@@ -4086,7 +4150,7 @@ function AT.InitQuestRoute()
     local interiorWake,manualWake,selectedEndpointWake,indoorPinWake
     local manualChartWake,otherNormalEvent,vehicleExitWake,vehicleChartWake
     local selectedTaxiEvents={await=awaitingSelectedTaxiChart,awaitMarker=awaitingSelectedTaxiMarker,
-        exterior=exteriorProof,captureSwitch=selectedQuestSwitch,applySwitch=currentSelectedQuestSwitch}
+        exterior=exteriorProof,captureSwitch=selectedQuestSwitch,applySwitch=currentSelectedQuestSwitch,watch=watchedSwitch}
     function selectedTaxiEvents.queueObjectiveWatch(first,second)
         -- A tagged update can arrive before PATH for the same stock
         -- selection. This is a wake, not new objective or pin authority.
@@ -4167,6 +4231,20 @@ function AT.InitQuestRoute()
         return nil
     end
     local function onEvent(_,event,questID,nextMap)
+        if selectedTaxiEvents.watch.pending and event~="QUEST_WATCH_UPDATE" and event~="SUPER_TRACKING_PATH_UPDATED" then
+            selectedTaxiEvents.watch.pending,selectedTaxiEvents.watch.wake=nil,nil
+            updateObserver()
+        end
+        if event=="QUEST_WATCH_LIST_CHANGED" and selectionSource=="watched" and routeStatus=="routed"
+            and painted and ordinary(questID) and ordinary(nextMap) then
+            if questID==nil and nextMap==nil or finite(questID) and nextMap==true then
+                local list=selectedTaxiEvents.watch.list
+                if list==nil then selectedTaxiEvents.watch.list={paint=painted,quest=questID,at=call(GetTime)}
+                elseif list and (list.quest~=questID or not rawequal(list.paint,painted)) then selectedTaxiEvents.watch.list=false end
+            elseif not (questID==scopeQuest and nextMap==false) then selectedTaxiEvents.watch.list=false end
+        elseif selectedTaxiEvents.watch.list~=nil and event~="QUEST_WATCH_UPDATE" and event~="SUPER_TRACKING_PATH_UPDATED" then
+            selectedTaxiEvents.watch.list=false
+        end
         local held=delayedSelectedTaxi
         if held and held.marker then
             local empty=ordinary(questID) and questID==nil and ordinary(nextMap) and nextMap==nil
@@ -4240,6 +4318,15 @@ function AT.InitQuestRoute()
                 end
                 if not (firstReady or movingReady or visibleReady or visiblePacket) then return end
             else return end
+        elseif event=="QUEST_WATCH_UPDATE" and selectedTaxiEvents.watch.pending then
+            local t=selectedTaxiEvents.watch.pending
+            if not (finite(questID) and questID==t.quest and ordinary(nextMap) and nextMap==nil
+                and selectedTaxiEvents.watch.fresh(t)) then
+                selectedTaxiEvents.watch.pending,selectedTaxiEvents.watch.wake=nil,nil
+                updateObserver()
+                return
+            end
+            selectedTaxiEvents.watch.wake=t
         elseif event=="QUEST_WATCH_UPDATE" and selectionSource=="watched" then
             -- Only the currently painted native watch may consume its
             -- tagged objective update, coalesced with the current frame.
@@ -4387,7 +4474,12 @@ function AT.InitQuestRoute()
             interiorWake,manualWake,selectedEndpointWake,indoorPinWake=nil,nil,nil,nil
             manualChartWake,otherNormalEvent=nil,nil
             normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake,movingReady,firstReady,visibleReady,visiblePacket,questWaypoint=nil,nil,nil,nil,nil,nil,nil,nil,nil,nil
+            local watched,list=selectedTaxiEvents.watch.wake,selectedTaxiEvents.watch.list
+            selectedTaxiEvents.watch.wake,selectedTaxiEvents.watch.list=nil,nil
+            if watched and selectedTaxiEvents.watch.pending==watched then selectedTaxiEvents.watch.pending=nil else watched=nil end
             if wantRoute() then
+                local watchResumed=watched and not normal and selectedTaxiEvents.watch.resume(watched)
+                if watchResumed then exteriorWake=watchResumed end
                 local wake=(changed or path) and call(AT.WakeColdAutomaticNativeQuestRoute,changed,path)==true
                 local advanced=not wake and previous and call(AT.WakeWarmAutomaticNativeQuestRoute,previous)==true
                 if not wake and not advanced and pendingWaypoint
@@ -4517,7 +4609,11 @@ function AT.InitQuestRoute()
                     if replacement then exteriorWake=replacement.scope end
                 end
                 if normal or wake or advanced or moved or first or outside or wakingManual or confirmed
-                    or pose and wakeNewFocusPose(pose) then AT.RefreshQuestRoute() end
+                    or watchResumed or pose and wakeNewFocusPose(pose) then
+                    selectedTaxiEvents.watch.renderList=normal and list or nil
+                    AT.RefreshQuestRoute()
+                    selectedTaxiEvents.watch.renderList=nil
+                elseif watched then updateObserver() end
                 manualTaxiWake=nil
             elseif normal and enabled() then refreshControl() end
         end

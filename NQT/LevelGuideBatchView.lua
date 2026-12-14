@@ -2773,6 +2773,9 @@ local function stockPreviewContact(area,item,snapshot)
         return {map=current,x=p.x,y=p.y,npc=entity,actor=actor,faction=faction}
     end
 end
+function AT.GetLevelingLocalComparisonContact(a,row,s)
+    return pickupContact(a,row,s.currentMap) or stockPreviewContact(a,row,s)
+end
 local function sameContact(a,b)
     return a and b and a.map==b.map and a.x==b.x and a.y==b.y and a.npc==b.npc
         and a.actor==b.actor and a.faction==b.faction
@@ -11690,6 +11693,65 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             token={snapshot=snapshot,owner=AT.char,character=characterKey(),faction=read(UnitFactionGroup,"player"),
                 area=a,step=first and first.item}}
     end
+    -- A different comparison, not a new rank or recommendation. Use the
+    -- already-built local list and a small exact native reward/phase check.
+    -- This never searches maps, promotes scout leads or estimates trip time.
+    function frame:LocalComparisonPlan(a,s,capacity,origin)
+        local map=s.currentMap
+        local Q=C_QuestLog
+        local stamp=s.levelingOfferIdentity
+        local who=characterKey()
+        local rows,xp={},0
+        if not (a and a.here and a.map==map and id(map) and s.currentPlaceID==a.id and s.rawPlayerMap==map
+            and stamp and stamp.owner==AT.char and who and stamp.guid==who and stamp.level==s.level
+            and stamp.rawMapID==map and stamp.level==read(UnitLevel,"player")
+            and stamp.faction==read(UnitFactionGroup,"player") and id(capacity)
+            and read(C_Map and C_Map.GetBestMapForUnit,"player")==map
+            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
+            and read(IsInRaid)==false and read(UnitIsDeadOrGhost,"player")==false
+            and a.preferredCount-a.preferredZero>=1 and a.preferredCount-a.preferredZero<=8
+            and id(a.preferredVerified) and a.preferredEstimated==0 and a.preferredUnknown==0) then return end
+        local expected=a.preferredCount-a.preferredZero
+        for _,r in ipairs(a.rows) do
+            -- Actionable compatible rows are first in the existing sort.
+            -- Never walk the zone's historical scout rows to build a card.
+            if #rows==expected or not r.actionable or r.partyDeferred then break end
+            if not knownNoXP(r) then
+                local src=a.sources[r.id]
+                local q=src and src.quest
+                local point=q and q.levelingOfferPoints and q.levelingOfferPoints[a.id]
+                if not (q and src.offerMap==map and src.offerPlaceID==a.id and hasOffer(q,a.id)
+                    and q.journeyOffers[a.id]=="map_offer" and r.xpConfidence=="verified" and id(r.xp)
+                    and not (r.fee or r.groupAdvice or r.delivery or r.crossChartWork or r.completionWindow
+                        or r.reputationGoal or r.objectStarter or q.locked or q.journeyUnavailable)
+                    and type(point)=="table" and point.map==map and safeTitle(r.giver)
+                    and (point.stockAnonymous and id(point.catalogEntity) and point.catalogActor==r.giver
+                        or r.actorEvidence=="native_actor" and AT.GetLevelingLocalComparisonContact(a,r,s))
+                    and s.completed and s.completed[r.id]==false
+                    and not (s.listedQuestIDs[r.id] or s.hiddenQuestIDs[r.id] or s.pendingAccepted[r.id])) then return end
+                local now=read(_G.GetQuestLogRewardXP,r.id)
+                if not id(now) then now=read(Q and Q.GetQuestRewardXP,r.id) end
+                if now~=r.xp or read(Q and Q.IsQuestFlaggedCompleted,r.id)~=false
+                    or read(Q and Q.IsOnQuest,r.id)~=false or read(Q and Q.IsQuestDisabledForSession,r.id)~=false
+                    or read(Q and Q.IsQuestTrivial,r.id)~=false or read(Q and Q.IsFailed,r.id)~=false
+                    or read(Q and Q.IsRepeatableQuest,r.id)~=false or read(Q and Q.IsQuestReplayable,r.id)==true then return end
+                rows[#rows+1],xp=r,xp+r.xp
+            end
+        end
+        if #rows~=expected or xp~=a.preferredVerified then return end
+        local localOnly={}
+        for k,v in pairs(a) do localOnly[k]=v end
+        localOnly.rows,localOnly.leads=rows,0
+        local p=fromOutdoor(localOnly,s,capacity,openPickupContacts(localOnly,s),origin)
+        local r=p and p.token.step
+        local leg=p and p.steps[1]
+        local contact=r and AT.GetLevelingLocalComparisonContact(a,r,s)
+        if not (p and p.disposition=="actionable" and p.evidence.available==expected and p.evidence.reportedXP==xp
+            and contact and leg and leg.actionable and leg.kind=="pickup" and leg.questID==r.id
+            and leg.mapID==map and leg.actor==contact.actor and leg.x==contact.x and leg.y==contact.y) then return end
+        p.localComparison,p.token.area=true,a
+        return p
+    end
     function frame:RevalidateDungeonBoardPickup(before)
         if not (before and before.token and before.stage=="prep" and type(AT.SameLevelingActivityChoice)=="function"
             and w:RefreshJourneyEvidence()) then return end
@@ -11860,7 +11922,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local contacts=fresh and openPickupContacts(fresh,w.result)
                 local order=fresh and expedition(fresh,w.result,contacts,cap)
                 local first=order and (AT.GetLevelingRankedCourseEntries(fresh,order,cap) or order.entries[1])
-                local updated=fresh and fromOutdoor(fresh,w.result,cap,contacts,nil,p.horizon and p.horizon.kind=="quick_level")
+                local updated
+                if fresh then
+                    if p.localComparison then updated=frame:LocalComparisonPlan(fresh,w.result,cap)
+                    else updated=fromOutdoor(fresh,w.result,cap,contacts,nil,p.horizon and p.horizon.kind=="quick_level") end
+                end
                 local firstLeg=updated and updated.steps[1]
                 if not (fresh and first and firstLeg and updated.disposition=="actionable" and
                     firstLeg.title==p.steps[1].title and firstLeg.detail==p.steps[1].detail and
@@ -12334,6 +12400,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             elseif not dungeonPlan then
                 table.insert(d.alternatives,1,bag)
             end
+        end
+        local a=desk and desk.localArea
+        if a and self.activityCache and self.activityCache.snapshot==snapshot and d.winner and d.winner.kind=="outdoor" and d.winner.mapID~=a.map
+            and not planBoard.bagOnly and not (planBoard.preview and not planBoard.preview.localComparison) then
+            local duplicate
+            for _,p in ipairs(d.alternatives) do
+                if p.kind=="outdoor" and p.id==a.id and p.disposition=="actionable" then duplicate=true;break end
+            end
+            if not duplicate then d.localComparison=self:LocalComparisonPlan(a,snapshot,capacity,origin) end
         end
         planBoard:Paint(d,{width=math.floor(canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT),
             height=math.floor(canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM),

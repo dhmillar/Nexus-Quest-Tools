@@ -230,8 +230,11 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
     end)
     sheet.handIn:Hide()
     sheet.compareAlternative=button(sheet,"Compare zone plan",145,function()
-        if not sheet.preview then
-            sheet.compareOutdoor=not sheet.compareOutdoor or nil
+        local nextMode=sheet.nextComparison
+        if sheet:IsShown() and sheet.compareAlternative:IsShown() and not sheet.preview
+            and not sheet.bagOnly and handlers.allowed() and nextMode then
+            sheet.compareLocal=nextMode.localZone
+            sheet.compareOutdoor=nextMode.outdoor
             sheet.dungeonChoice=nil
             handlers.refresh()
         end
@@ -249,7 +252,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 sheet.notice=nextPlan.stage=="held_review" and "Those held dungeon quests changed. Review the refreshed plans."
                     or "That dungeon pickup changed. Review the refreshed plans."
             end
-            sheet.compareOutdoor=nil
+            sheet.compareOutdoor,sheet.compareLocal=nil,nil
             handlers.refresh()
         end
     end)
@@ -387,7 +390,8 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         self.payoutReview=nil
         self.preview,self.compareOutdoor,self.bagOnly,self.bagOffset,self.payout,self.chapterOnly,self.reviewChange=nil,nil,nil,nil,nil,nil,nil
         self.stepAnchor,self.dungeonChoice,self.nextDungeon=nil,nil,nil
-        self.moreDungeons:Hide()
+        self.compareLocal,self.nextComparison=nil,nil
+        self.compareAlternative:Hide();self.moreDungeons:Hide()
         for _,c in ipairs(self.cards) do hideStepPager(c) end
         recovery:Hide();self.reviewPlans:Hide()
         self:SetScript("OnUpdate",nil);walkRefresh=0;self:Hide()
@@ -398,6 +402,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
             self.payoutReview=nil
             self.preview,self.compareOutdoor,self.bagOnly,self.bagOffset,self.reviewChange=nil,nil,nil,nil,nil
             self.stepAnchor,self.dungeonChoice,self.nextDungeon=nil,nil,nil
+            self.compareLocal,self.nextComparison=nil,nil
             self:Show()
             if handlers.refreshBag then handlers.refreshBag() end
             handlers.refresh()
@@ -415,6 +420,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         recovery:Hide();self.reviewPlans:Hide();self.dungeons:Show()
         self:SetScript("OnUpdate",decision.walkMonitor and updateWalk or nil)
         local choices=sortedDecision(decision)
+        local localPlan=context.mode~="unknownLocation" and not self.bagOnly and decision.localComparison
         local bagPlans=type(decision.bagPlans)=="table" and decision.bagPlans or {}
         if #bagPlans==0 then self.bagOnly,self.bagOffset=nil,nil end
         if self.bagOnly then
@@ -453,6 +459,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 if samePreview(before,own) then preview=own end
                 if before.stage=="prep" then scope=group or choices end
             end
+            if before.localComparison and samePreview(before,localPlan) then preview=localPlan end
             if not preview then
                 for _,p in ipairs(scope) do
                     if samePreview(before,p) then preview=p;break end
@@ -519,9 +526,14 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         end
         local switch=outdoor and dungeon and mode~="unknownLocation"
         if not switch then self.compareOutdoor=nil end
-        local primarySecond=switch and (self.compareOutdoor and outdoor or dungeon) or choices[2]
+        if not (localPlan and self.compareLocal==localPlan.id) and not preview and not self.bagOnly then
+            self.compareLocal=nil
+        end
+        local comparingHere=localPlan and self.compareLocal==localPlan.id
+        local primarySecond=comparingHere and localPlan
+            or switch and (self.compareOutdoor and outdoor or dungeon) or choices[2]
         local selected,alternate
-        if not self.bagOnly and mode~="unknownLocation" and not self.compareOutdoor then
+        if not self.bagOnly and mode~="unknownLocation" and not self.compareOutdoor and not comparingHere then
             for i,g in ipairs(extra) do
                 if g.plan.id==self.dungeonChoice then selected,alternate=i,g.plan;break end
             end
@@ -562,6 +574,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                     or steady and "SUSTAINED / ZONE PLAN"
                     or earlier and (h.yards and "SHORTER CHECKED WALK" or "EARLIER VERIFIED PICKUP")
                     or held and "DUNGEON / ALREADY IN LOG"
+                    or p and p.localComparison and "LOCAL PICKUPS / OPTIONAL"
                     or p and (samePlan(p,decision.winner) and "RECOMMENDED / " or "")
                     ..(dungeon and p.stage=="prep" and ((aboveBand or belowBand) and "DUNGEON QUEST ONLY" or "DUNGEON PREP") or kinds[p.kind])
                 fieldText(c.tag,c,12,10,fieldW,15,tag or "PLAN STATUS")
@@ -599,7 +612,8 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                     end
                 elseif short then
                     risk=("%s XP after hand-in / %s XP needed"):format(numbers(int(h.payout)),numbers(int(h.gap)))
-                elseif steady then risk="Compare the full zone's confirmed opportunities" end
+                elseif steady then risk="Compare the full zone's confirmed opportunities"
+                elseif p and p.localComparison then risk="Reported XP after hand-ins" end
                 local stop=p and p.stopYield
                 if stop and not short and not earlier and not chapterVisible then
                     risk=p.rewardFirst and ("%s reported XP / %s needed"):format(numbers(stop.xp),numbers(stop.needed))
@@ -740,11 +754,24 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
             end
         end
         box(self.dungeons,self,w-102,h-33,88,24)
-        local showSwitch=not not (switch and not preview)
+        local nextMode,label
+        if not preview and not self.bagOnly then
+            if comparingHere then
+                nextMode,label={outdoor=switch and true or nil},switch and "Compare zone plan" or "Back to zone plans"
+            elseif switch and self.compareOutdoor then
+                nextMode,label={},"Compare dungeon"
+            elseif localPlan then
+                nextMode,label={localZone=localPlan.id},"Compare local"
+            elseif switch then
+                nextMode,label={outdoor=true},"Compare zone plan"
+            end
+        end
+        self.nextComparison=nextMode
+        local showSwitch=nextMode~=nil
         self.compareAlternative:SetShown(showSwitch)
         if showSwitch then
             box(self.compareAlternative,self,14,h-33,145,24)
-            self.compareAlternative.caption:SetText(self.compareOutdoor and "Compare dungeon" or "Compare zone plan")
+            self.compareAlternative.caption:SetText(label)
         end
         local showMore=self.bagOnly and #bagPlans>2 and not preview
         self.bagMore:SetShown(not not showMore)
