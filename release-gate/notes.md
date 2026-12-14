@@ -1,3 +1,3 @@
-## Dungeon guide and routing
-- **Dungeons → Chain:** Selecting a linked quest you're ready to turn in now opens the verified hand-in instead of showing where it started. Active objectives use verified locations when known, and **Pickup** remains available for reference. This doesn't change tracking or pins.
-- **OpenMap:** Restored the walking line for selected quests when WoW reports the same waypoint on both a continent and its local map. Tested on 58 paths across 15 zones; existing Stock and minimap lines were unchanged.
+## Dungeon Guide and Rank Quest
+- **Dungeon Track:** If a list refreshes while you're clicking Track, the click will no longer send you to a different quest giver. A fresh click still tracks the quest you pick. Verified across 22 dungeons.
+- **Rank Quest:** Selected creature tooltips now show 15 historical Everloot samples across 11 quests, including in **More Targets**. Each sample shows its date and how often the item appeared in opened loot windows. They're not odds per kill, and stronger loot evidence still takes priority.

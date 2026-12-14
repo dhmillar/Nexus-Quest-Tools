@@ -1,252 +1,305 @@
 diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
-index fa07272..8d7da41 100644
+index 8d7da41..752ec2a 100644
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -6365,6 +6365,34 @@ local function heldBrowseLocation(q,status,dialogMap,dialogActor)
+@@ -15999,6 +15999,33 @@ function AT.GetLevelGuideCurrentDungeonReadyWork(result)
      end
-     return nil,nil,kind.." location not verified"
  end
-+-- Passive Chain inspection reuses the selected quest's exact map
-+-- evidence. It never uses the next-step tracker or a starter fallback.
-+function AT.GetLevelGuideDungeonDossierLocation(q)
-+    local exterior=q.dungeonExteriorPhase
-+    if exterior then return {map=exterior.map,text=exterior.text} end
-+    local map,point,text=heldBrowseLocation(q)
-+    if q.status=="In log" and not point then
-+        -- The ordinary root view may show a dungeon entrance or world
-+        -- overview. A chain step's objective map needs actual work
-+        -- evidence, not either borrowed location.
-+        return {text="Objective location not verified. Check this quest in your quest log."}
-+    end
-+    if point then
-+        local label=field(mapInfo(map),"name")
-+        text=point.phase=="turn_in" and ("Turn in to "..point.name) or "Current quest objective"
-+        if validName(label) then text=text.." in "..label end
-+        text=text..(" (%.1f, %.1f)."):format(point.x*100,point.y*100)
-+    elseif q.status=="Turn in" and positive(map) and map==q.journeyTurnInMap then
-+        local actor=q.journeyDialogActor or q.journeyTurnInActor
-+        local label=field(mapInfo(map),"name")
-+        if validName(actor) and validName(label) then
-+            -- An exact chart and named recipient can be shown without
-+            -- turning an approximate archive point into a map marker.
-+            text="Turn in to "..actor.." in "..label.."."
-+        end
-+    end
-+    return {map=map,point=point,text=text}
+ end
++-- A Browse Track button is recycled with its row. The newly
++-- painted quest can never inherit the original mouse-down intent.
++function AT.SameDungeonBrowseTrackPress(w,row,press,live)
++    local q,a,b=row.record,press and press.proof,row.dungeonPickupProof
++    if not (press and w.mode=="dungeons" and w.renderedPlaceID==press.place
++        and q and q.id==press.id and q.status==press.status and (q.held==true)==press.held
++        and row.heldTrack==press.heldTrack) then return false end
++    if not press.held and not (a and b and b.kind=="point" and b.id==a.id and b.place==a.place
++        and b.method==a.method and b.actor==a.actor and b.actorEvidence==a.actorEvidence
++        and b.map==a.map and b.x==a.x and b.y==a.y and b.entity==a.entity
++        and b.owner==a.owner and b.guid==a.guid) then return false end
++    if not live then return true end
++    return w:IsShown() and w.browseLayer:IsVisible() and row:IsVisible() and row.waypoint:IsVisible()
++        and press.owner==AT.char and press.guid==safe(UnitGUID,"player")
++        and press.chart==safe(M and M.GetBestMapForUnit,"player")
++        and press.faction==safe(UnitFactionGroup,"player") and press.level==safe(UnitLevel,"player")
++        and press.tracking==trackedGiver and press.native==safe(C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID)
++        and press.manual==safe(AT.GetQuestHUDManualFocus)
 +end
- -- Reuse the already checked quest phase labels. In particular a
- -- mixed dungeon quest may require outdoor work rather than entering.
- function AT.GetLevelGuideDungeonSubstep(q)
-@@ -8261,17 +8289,21 @@ local function drawGuideObjectives(w,q,location,place)
-             else
-                 local first,last=(page-1)*pageSize+1,min(n,page*pageSize)
-                 local label=chain.cycle and "Recorded links (order partly unresolved)" or "Verified chain"
--                rows[#rows+1]={kind="description",text=("%s  •  %d–%d of %d\nSelect a step to preview its pickup."):format(label,first,last,n)}
-+                rows[#rows+1]={kind="description",text=("%s  •  %d–%d of %d\nSelect a step to review its current work or recorded pickup."):format(label,first,last,n)}
-                 if page>1 then rows[#rows+1]={kind="description",text="< Previous chain steps",page=page-1} end
-                 for k=first,last do
-                     local node=chain.list[k]
-                     local state,requirements=AT.GetDungeonDossierChainText(chain,node)
-                     local isFocus=node.id==dossier.focus
-+                    if isFocus and dossier.focusPhase and dossier.focusPhase.phase=="unknown" then state=dossier.status end
-                     local prefix=isFocus and "> " or ""
-                     local detail=("%s%d. %s  ·  %s"):format(prefix,k,node.title,state)
-                     if node.zone then detail=detail.."\n"..node.zone end
-                     if requirements then detail=detail.."\n"..requirements end
--                    if isFocus then detail=detail.."\n"..pickup end
-+                    if isFocus then
-+                        local current=dossier.focusPhase
-+                        detail=detail.."\n"..(current and w.dungeonDossierShowing=="quest" and current.text or pickup)
-+                    end
-                     rows[#rows+1]={kind="description",text=detail,node=node.id,inset=min(3,node.depth or 0)*6,focus=isFocus,done=node.status=="completed"}
-                 end
-                 if last<n then rows[#rows+1]={kind="description",text="Next chain steps >",page=page+1} end
-@@ -16481,7 +16513,19 @@ render=function()
-         w.nextDungeonMap:SetShown(w.nextDungeonMap.proof~=nil)
-     end
-     local dossierLabel
--    if w.dungeonDossier and w.dungeonDossierShowing=="pickup" then
-+    if w.dungeonDossier and w.dungeonDossierShowing=="quest" and w.dungeonDossier.focusPhase then
-+        local d=w.dungeonDossier
-+        local current=d.focusPhase
-+        -- This is a read-only alternate node, never the root's native
-+        -- action. Keep the existing ownership and choice of quest.
-+        w.mapButton:Hide();w.nextDungeonMap:Hide()
-+        w.mapButton.map,w.nextDungeonMap.proof=nil,nil
-+        map,dest=current.map,current.point
-+        pinKey=dest and ("%d:chain:%d:%s:%.5f:%.5f"):format(d.id,d.focus,current.phase,dest.x,dest.y) or nil
-+        dossierLabel=current.phase=="turn_in" and (map and "TURN-IN MAP" or "TURN-IN MAP UNKNOWN")
-+            or current.phase=="objectives" and (map and "QUEST OBJECTIVES" or "OBJECTIVE MAP UNKNOWN")
-+            or "CURRENT PHASE NOT VERIFIED"
-+    elseif w.dungeonDossier and w.dungeonDossierShowing=="pickup" then
-         local d=w.dungeonDossier
-         local g=d.places[w.dungeonDossierChoice]
-         local passive=d.focus~=d.id or selectedQuest.dungeonReference or not (g and pickupProof and g.map==pickupProof.map
-@@ -18354,7 +18398,7 @@ local function buildWindow()
-     w.dungeonDossierTab:Hide()
-     w.dungeonDossierToggle=button(preview,"Quest map",90,19,5,-28,function(self)
-         if not dungeonDossierVisible() or not self:IsShown() then return end
--        w.dungeonDossierFocus=nil;w.dungeonDossierChoice=1
-+        w.dungeonDossierChoice=1
-         w.dungeonDossierMap=w.dungeonDossierShowing=="quest" and "pickup" or "quest"
-         render()
-     end)
-@@ -18372,7 +18416,15 @@ local function buildWindow()
-             self.dungeonDossierPage=row.dossierPage
-             details.scroll:SetVerticalScroll(0)
-         elseif row.dossierNode and self.dungeonDossier.chain.byID[row.dossierNode] then
--            self.dungeonDossierFocus=row.dossierNode
-+            local inspected=row.dossierNode
-+            local stamp=self.result and self.result.levelingOfferIdentity
-+            if stamp and safe(self.HasSelectedDungeonPhaseChanged,self,self.dungeonDossierScopePlace,inspected)==true then
-+                -- One targeted native recheck, not a scan of the chain or a
-+                -- new selection in the visible roster.
-+                if not self:RefreshJourneyEvidence(stamp.level,stamp) then return end
++function AT.CancelDungeonBrowseTrackPress(w)
++    local button=w.dungeonTrackButton
++    if not button then return end
++    -- Keep a cancellation sentinel until the original click is consumed.
++    -- A later ordinary press can always capture a clean new intent.
++    button.dungeonTrackPress=false
++    w.dungeonTrackButton=nil
++end
+ render=function()
+     local w=guide
+     if not w or not w:IsShown() then return end
+@@ -16019,6 +16046,9 @@ render=function()
+     local ranking=journey and w.batchView.IsTopZonesShown and w.batchView:IsTopZonesShown()
+     -- Separate tab ownership, not an overlay: Browse rows and map controls
+     -- must neither draw outside Journey nor receive input behind it.
++    if w.dungeonTrackButton and (journey or questSearch or w.mode~="dungeons") then
++        AT.CancelDungeonBrowseTrackPress(w)
++    end
+     w.browseLayer:SetShown(not (journey or questSearch))
+     if w.inQuestLog then w.inQuestLog:SetShown(not (journey or questSearch)) end
+     if journey or questSearch then w.npcMenu:Hide() end
+@@ -16708,6 +16738,9 @@ render=function()
+                 row.dungeonPickupProof=start and start.kind=="point" and start or nil
+                 canTrack=row.dungeonPickupProof~=nil and not q.dungeonBrowseLowXP and not q.waitingForSpace
+             end
++            if w.dungeonTrackButton==row.waypoint and not AT.SameDungeonBrowseTrackPress(w,row,row.waypoint.dungeonTrackPress) then
++                AT.CancelDungeonBrowseTrackPress(w)
 +            end
-+            self.dungeonDossierFocus=inspected
-+            self.dungeonDossierCache.livePhase=nil -- fresh exact proof for the intentional selection
-             self.dungeonDossierMap=nil;self.dungeonDossierChoice=1
-         else return end
-         render()
-@@ -18393,16 +18445,18 @@ local function buildWindow()
-         self.dungeonDossierTab:SetShown(not not d)
-         self.dungeonDossierTab.caption:SetText(self.dungeonDossierChain and "Details" or "Chain")
-         active(self.dungeonDossierTab,self.dungeonDossierChain)
--        local showMap=d and not q.dungeonReference and (q.held or #d.places>0)
-+        local focused=d and d.focus~=d.id
-+        local phase=focused and d.focusPhase
-+        local showMap=d and (focused and phase or not focused and not q.dungeonReference and (q.held or #d.places>0))
-         if not showMap then self.dungeonDossierMap=nil end
-         local choices=d and #d.places or 0
--        -- A chosen chain node still inspects its own giver. The root
--        -- defaults to the live held phase; an explicit choice persists
--        -- across a progress redraw of the same quest, not across roots.
--        self.dungeonDossierShowing=d and (d.focus~=d.id and "pickup" or self.dungeonDossierMap
--            or q.held and "quest" or "pickup") or nil
-+        -- A linked quest's current phase takes precedence over its old
-+        -- starter. Historical Pickup is a deliberate, persistent choice.
-+        self.dungeonDossierShowing=d and (self.dungeonDossierMap
-+            or (focused and phase or not focused and q.held) and "quest" or "pickup") or nil
-         self.dungeonDossierToggle:SetShown(not not showMap)
-         self.dungeonDossierToggle.caption:SetText(self.dungeonDossierShowing=="quest" and "Pickup map"
-+            or phase and (phase.phase=="turn_in" and "Turn-in map" or "Current phase")
-             or q and q.held and (q.status=="Turn in" and "Turn-in map" or "Objectives") or "Overview")
-         self.dungeonDossierChoice=min(self.dungeonDossierChoice or 1,max(1,choices))
-         self.dungeonDossierChoiceButton:SetShown(choices>1 and self.dungeonDossierShowing=="pickup")
-diff --git a/NQT/LevelGuideDungeonQuestDetail.lua b/NQT/LevelGuideDungeonQuestDetail.lua
-index 77941cc..9180308 100644
---- a/NQT/LevelGuideDungeonQuestDetail.lua
-+++ b/NQT/LevelGuideDungeonQuestDetail.lua
-@@ -166,7 +166,7 @@ local function prepare(cache,result,who,place)
-         cache.result,cache.owner,cache.guid,cache.place=result,AT.char,who,place
-         cache.snapshot=call(AT.GetLevelGuideQuestSearchSnapshot)
-         cache.xp=call(AT.PrepareLevelGuideQuestSearchXP,result,cache.snapshot)
--        cache.root,cache.chain,cache.picked=nil,nil,nil
-+        cache.root,cache.chain,cache.picked,cache.livePhase=nil,nil,nil,nil
+             row.waypoint:SetShown(canTrack and true or false)
+             if q.levelingReputationHint then row.detail:SetText(q.levelingReputationHint)
+             elseif q.levelingCentaurPayout then row.detail:SetText(q.levelingPayoutHint)
+@@ -16757,6 +16790,8 @@ render=function()
+             row.name:SetTextColor(unpack(status=="Pick up" and palette.teal or status=="Turn in" and palette.gold or palette.ink))
+             row.status:SetTextColor(unpack(q.dungeonCatalogState=="available" and not (picked and starterSlotUnverified) and palette.teal
+                 or status=="Turn in" and palette.gold or status=="Pick up" and palette.teal or palette.dim))
++        elseif w.dungeonTrackButton==row.waypoint then
++            AT.CancelDungeonBrowseTrackPress(w)
+         end
      end
  end
- local function scopedPhase(row)
-@@ -215,6 +215,54 @@ function AT.GetDungeonDossierXP(row,cache)
-     if get(picked,"capped")==true then return "No leveling XP at cap" end
-     return "XP not verified"
- end
-+-- No current phase is inferred from an archived chain relation. Inspect
-+-- only the exact same-dungeon owned step. Unreadable or conflicting
-+-- live evidence may hide a map, but never sends the player to a starter.
-+local function focusedLivePhase(cache,q,place,result,who)
-+    local quest=id(get(q,"id"))
-+    local state=get(q,"dungeonCatalogState")
-+    if not (quest and get(q,"held")==true and state~="restricted") then return end
-+    local claimed
-+    for _,d in ipairs(call(AT.ForeverDungeonsForQuest,quest) or {}) do
-+        if d==place.name then claimed=true;break end
-+    end
-+    if not claimed then return end
-+    local stamp=get(result,"levelingOfferIdentity")
-+    if not (get(stamp,"owner")==AT.char and get(stamp,"guid")==who and get(stamp,"faction")==call(UnitFactionGroup,"player")
-+        and get(stamp,"level")==call(UnitLevel,"player") and id(get(stamp,"rawMapID"))
-+        and get(stamp,"rawMapID")==call(C_Map and C_Map.GetBestMapForUnit,"player")) then
-+        return {phase="unknown",text="Current quest phase not verified."}
-+    end
-+    local phase=state=="ready" and get(q,"status")=="Turn in" and "turn_in"
-+        or state=="inProgress" and get(q,"status")=="In log" and "objectives"
-+    local cached=cache.livePhase
-+    if cached and cached.row==q and cached.phase==phase then return cached.view end
-+    local Q=C_QuestLog
-+    local index=call(Q and Q.GetLogIndexForQuestID,quest)
-+    local row=id(index) and index<=512 and call(Q.GetInfo,index)
-+    local native=call(Q and Q.ReadyForTurnIn,quest)
-+    local live=phase and get(row,"questID")==quest and text(get(row,"title"))==text(get(q,"name"))
-+        and get(row,"isHeader")==false and get(row,"isHidden")==false and call(Q.IsOnQuest,quest)==true
-+        and call(Q.IsQuestDisabledForSession,quest)==false and call(Q.IsFailed,quest)==false
-+        and call(Q.IsQuestFlaggedCompleted,quest)==false and not (get(get(result,"retiredPending"),quest)
-+            or get(get(result,"hiddenQuestIDs"),quest) or get(q,"journeyUnavailable") or get(q,"journeyFailed"))
-+        and (phase=="turn_in" and (native==true or native==1)
-+            or phase=="objectives" and (native==false or native==0)
-+                and (get(row,"isComplete")==false or get(row,"isComplete")==0))
-+    if not live then
-+        return {phase="unknown",text="Current quest phase not verified."}
-+    end
-+    local proof=call(AT.GetLevelGuideDungeonDossierLocation,q)
-+    local map=id(get(proof,"map"))
-+    local name=map and chart(map)
-+    local point=get(proof,"point")
-+    local exact=name and get(point,"map")==map and get(point,"phase")==phase
-+        and xy(get(point,"x")) and xy(get(point,"y")) and text(get(point,"name"))
-+    local textHint=text(get(proof,"text")) or (phase=="turn_in" and "Turn-in location not verified." or "Objective location not verified.")
-+    local view={phase=phase,map=name and map or nil,point=exact and point or nil,text=textHint}
-+    cache.livePhase={row=q,phase=phase,view=view}
-+    return view
-+end
- function AT.GetLevelGuideDungeonQuestDossier(cache,q,place,result,live,focus)
-     local who=call(UnitGUID,"player")
-     local quest=id(get(q,"id"))
-@@ -243,8 +291,12 @@ function AT.GetLevelGuideDungeonQuestDossier(cache,q,place,result,live,focus)
-     if not restricted and #(cache.places or {})==0 then
-         item=itemStarter(node.id,result,scoped,cache.reason,who)
+@@ -18623,7 +18658,38 @@ local function buildWindow()
+         row.name=label(row,"GameFontHighlight","");row.name:SetPoint("TOPLEFT",29,-3);row.name:SetWidth(400);row.name:SetWordWrap(false)
+         row.detail=label(row,"GameFontHighlightSmall","",palette.dim);row.detail:SetPoint("TOPLEFT",29,-16)
+         row.status=label(row,"GameFontHighlightSmall","",palette.teal);row.status:SetPoint("TOPRIGHT",-90,-4);row.status:SetJustifyH("RIGHT")
+-        row.waypoint=button(row,"Track",53,20,0,0,function()trackBrowseQuest(w,row) end)
++        row.waypoint=button(row,"Track",53,20,0,0,function(self)
++            local p=self.dungeonTrackPress
++            self.dungeonTrackPress=nil
++            if w.dungeonTrackButton==self then w.dungeonTrackButton=nil end
++            if p~=nil and (p==false or p.mode~=w.mode
++                or p.mode=="dungeons" and not AT.SameDungeonBrowseTrackPress(w,row,p,true)) then return end
++            -- The original handler still owns native freshness, blocking
++            -- other waypoints, and programmatic/keyboard activation.
++            trackBrowseQuest(w,row)
++        end)
++        row.waypoint:SetScript("OnMouseDown",function(self,mouse)
++            if mouse~="LeftButton" then return end
++            AT.CancelDungeonBrowseTrackPress(w)
++            if w.mode~="dungeons" then self.dungeonTrackPress={mode=w.mode};return end
++            local q,p=row.record,row.dungeonPickupProof
++            local guid,chart,side,level=safe(UnitGUID,"player"),safe(M and M.GetBestMapForUnit,"player"),
++                safe(UnitFactionGroup,"player"),safe(UnitLevel,"player")
++            self.dungeonTrackPress=false
++            if not (w:IsShown() and row:IsVisible() and self:IsVisible() and q and positive(q.id)
++                and validName(w.renderedPlaceID) and (q.held or p and p.kind=="point")
++                and validName(guid) and positive(chart) and positive(level)
++                and (side=="Alliance" or side=="Horde") and type(AT.char)=="table") then return end
++            self.dungeonTrackPress={mode=w.mode,place=w.renderedPlaceID,id=q.id,status=q.status,held=q.held==true,
++                heldTrack=row.heldTrack,proof=p,owner=AT.char,guid=guid,chart=chart,faction=side,level=level,
++                tracking=trackedGiver,native=safe(C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID),
++                manual=safe(AT.GetQuestHUDManualFocus)}
++            w.dungeonTrackButton=self
++        end)
++        row.waypoint:HookScript("OnHide",function()
++            if w.dungeonTrackButton==row.waypoint then AT.CancelDungeonBrowseTrackPress(w)
++            elseif row.waypoint.dungeonTrackPress~=nil then row.waypoint.dungeonTrackPress=false end
++        end)
+         local trackIcon=row.waypoint:CreateTexture(nil,"ARTWORK")
+         trackIcon:SetSize(12,12);trackIcon:SetPoint("LEFT",4,0)
+         if not safe(function()
+@@ -18820,6 +18886,7 @@ local function buildWindow()
+         refreshLayout()
      end
-+    local phase=node.id~=quest and focusedLivePhase(cache,scoped,place,result,who) or nil
-+    if phase and phase.phase=="unknown" and (status=="Ready to turn in" or status=="Accepted · In progress") then
-+        status="Current phase not verified"
-+    end
-     return {id=quest,focus=node.id,node=node,root=root,chain=chain,places=cache.places,reason=cache.reason,
--        itemStarter=item,status=status,xp=AT.GetDungeonDossierXP(node,cache)}
-+        itemStarter=item,status=status,focusPhase=phase,xp=AT.GetDungeonDossierXP(node,cache)}
- end
- function AT.GetDungeonDossierChainText(chain,node)
-     if not (chain and node) then return end
+     w:SetScript("OnHide",function()
++        AT.CancelDungeonBrowseTrackPress(w)
+         w.openDungeonPrerequisite=nil
+         AT.SetLevelGuideIntroMenu(false)
+         w.RefreshSuntaraRecovery()
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index 2962c1b..dc8283a 100644
+index dc8283a..df1702a 100644
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1924
-+## Version: 1.5.1925
+-## Version: 1.5.1925
++## Version: 1.5.1926
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Walking.lua b/NQT/Walking.lua
-index b95d052..0450061 100644
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -3208,8 +3208,15 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn,exp
-         local lok,a,b=pcall(localRead,quest,map)
-         local gok,m,u,v=pcall(globalRead,quest)
-         if not (lok and gok and clean(a) and clean(b) and clean(m) and clean(u) and clean(v)) then return false end
--        if explicit and not (finite(m) and m==map and finite(a) and finite(b) and finite(u) and finite(v)
--            and a==goalX and b==goalY and u==goalX and v==goalY and currentOrdinaryPOI()) then return false end
-+        -- A stock-selected local objective can publish its identical
-+        -- global point on the continent. Only this owner can reach the
-+        -- existing typed parent/child round-trip below; a watched or
-+        -- explicitly chosen HUD objective still needs the direct pair.
-+        if explicit and not (finite(m) and finite(a) and finite(b) and finite(u) and finite(v)
-+            and a==goalX and b==goalY
-+            and (m==map and u==goalX and v==goalY
-+                or nativeSelected and m~=map and (m==1414 or m==1415))
-+            and currentOrdinaryPOI()) then return false end
-         if a==nil and b==nil and m==nil and u==nil and v==nil then
-             -- The stock map can load an exact typed objective before
-             -- either waypoint accessor. A throw/partial answer never
+diff --git a/NQT/QuestHUD.lua b/NQT/QuestHUD.lua
+index 9417cfb..0ed4f4a 100644
+--- a/NQT/QuestHUD.lua
++++ b/NQT/QuestHUD.lua
+@@ -3378,6 +3378,91 @@ local function inspectedCorpseNote(qid,item,r,o,list)
+         r[8]==71346 and "Recorded" or "Historical",r[8],r[9],r[10],r[11])
+ end
+ 
++
++-- The existing scoped source pool and the original public Everloot row
++-- must independently agree. No quest-conditioned or per-kill inference.
++lifecycle.everlootScope={
++    [209]={1524,380022,18,0,{[780]=true}},
++    [496]={3476,380599,10,2,{[2354]=true}},
++    [515]={3509,380394,5,2,{[2371]=true}},
++    [748]={4758,380973,6,2,{[2959]=true}},
++    [821]={4895,381058,1,2,{[3240]=true}},
++    [1113]={5805,381015,20,2,{[4283]=true,[4287]=true}},
++    [1366]={6067,381234,15,2,{[4640]=true,[4641]=true,[4642]=true}},
++    [93224]={254432,466320,5,1,{[4640]=true,[4641]=true,[4642]=true}},
++    [93225]={254432,466323,5,2,{[4640]=true,[4641]=true,[4642]=true}},
++    [94925]={266888,469337,8,1,{[259055]=true}},
++    [94975]={267091,469490,15,2,{[258042]=true}},
++}
++function lifecycle.everlootSourceNote(qid,item,o,list,npc,name)
++    local e=lifecycle.everlootScope[qid]
++    if not e or e[1]~=item or not id(npc) or not e[5][npc]
++        or not AT.db or AT.db.rankQuestDropRates==false or AT.db.questHUDCollapsed
++        or not lifecycle.wants() or not is(list,"table") or #list<1 or #list>32
++        or not lifecycle.overflowSignature(o) or not Q then return end
++    local version,raw=call(GetBuildInfo)
++    local build=(is(raw,"number") or is(raw,"string")) and tonumber(raw)
++    local locale,faction=call(GetLocale),call(UnitFactionGroup,"player")
++    local side=is(faction,"string") and (faction=="Alliance" and 1 or faction=="Horde" and 2)
++    local _,_,race=call(UnitRace,"player")
++    if not is(version,"string") or version~="1.60.1" or (build~=71139 and build~=71309 and build~=71346)
++        or not is(locale,"string") or (locale~="enUS" and locale~="enGB") or not side or e[4]~=0 and side~=e[4]
++        or not id(race) or race>64 and race~=95 and race~=96
++        or not is(call(IsInGroup),"boolean") then return end
++    local native=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
++    local title=call(Q.GetTitleForQuestID,qid)
++    local active,paid,ready=call(Q.IsOnQuest,qid),call(Q.IsQuestFlaggedCompleted,qid),call(Q.ReadyForTurnIn,qid)
++    if not native or not is(title,"string") or title~=native[9]
++        or call(AT.QuestCatalogRaceAllows,native[5],race,side)~=true
++        or not is(active,"boolean") or not active or not is(paid,"boolean") or paid
++        or not is(ready,"boolean") or ready or not lifecycle.currentVendorQuest(qid,true) then return end
++    local itemName=AT.ForeverQuestItemNames and AT.ForeverQuestItemNames[item]
++    if not is(itemName,"string") then return end
++    local label,record,need=lifecycle.vendorObjectiveProof(qid,o,item,itemName)
++    if not label or record~=e[2] or need~=e[3]
++        or field(o,"itemID")~=item and field(o,"itemId")~=item and field(o,"objectID")~=item and field(o,"objectId")~=item then return end
++    for _,key in ipairs({"objectiveType","typeId","typeID","questId","questID",
++        "hidden","isHidden","isLocked","isAvailable"}) do
++        local value=o[key]
++        local want=key=="isAvailable" and true or (key=="questId" or key=="questID") and qid
++            or (key=="objectiveType" or key=="typeId" or key=="typeID") and 1 or false
++        if not ordinary(value) or value~=nil and value~=want then return end
++    end
++    for _,key in ipairs(lifecycle.overflowForeignIDs) do
++        if not ordinary(o[key]) or o[key]~=nil then return end
++    end
++    local matched
++    for _,other in ipairs(list) do
++        if not is(other,"table") then return end
++        if other==o or field(other,"type")=="item"
++            and (lifecycle.overflowRecord(other)==record or dropName(field(other,"text"))==label) then
++            if matched then return end
++            matched=other
++        end
++    end
++    local origin=AT.ForeverQuestItemOrigins and AT.ForeverQuestItemOrigins[item]
++    local only=AT.NQTDB and AT.NQTDB.ContainerOnlyQuestItems
++    if matched~=o or origin and origin[qid]==2 or only and only[qid] and only[qid][item]
++        or call(AT.IsRankQuestObservedLootActor,qid,item,npc,name)~=true then return end
++    local pack=AT.ObservedQuestDrops
++    local rows=pack and pack.items and pack.items[item]
++    if not rows or #rows>64 then return end
++    local sample
++    for _,r in ipairs(rows) do
++        if r[1]==npc and r[6]==0 then
++            if sample then return end
++            sample=r
++        end
++    end
++    if not sample then return end
++    local present,total=sample[2],sample[3]
++    local date=id(sample[5]) and pack.dates and pack.dates[sample[5]]
++    if not id(present) or present<3 or not id(total) or total<20 or present>total
++        or not id(sample[4]) or sample[4]<3 or not is(date,"string")
++        or (not date:match("^%d%d%d%d%-%d%d%-%d%d$") and not date:match("^%d%d%d%d%-%d%d%-%d%d %d%d:%d%d UTC$")) then return end
++    return ("Everloot snapshot %s\nItem appeared in %d/%d opened loot windows (%.1f%%).\nQuest eligibility and group mode unknown. Not a drop chance per kill."):format(
++        date,present,total,100*present/total)
++end
+ local function showObjectiveMobTip(owner,liveCombat)
+     local name=owner.mobName
+     if not name then
+@@ -3503,9 +3588,17 @@ local function showObjectiveMobTip(owner,liveCombat)
+             showComparison=loot~=nil
+         end
+     end
++    local historical
++    if not loot and owner.allowLootSample and not owner.sharedDropPortrait
++        and not owner.vendorItem and not owner.npcObjective and not owner.objectiveAction
++        and lifecycle.everlootScope[qid] and AT.db.rankQuestDropRates~=false then
++        local current,live,list=lifecycle.lootClickCurrent(owner)
++        if current then historical=lifecycle.everlootSourceNote(qid,item,live,list,npc,name) end
++        if historical then loot=historical end
++    end
+     tip.sparseOpenedReceipt=not not recent or recorded~=nil or sparse~=nil
+     tip.exactChoiceOpenedReceipt=not not recent or recorded~=nil
+-    tip.publishedLootReceipt=not not recent or sample~=nil or showComparison or source~=nil or inspected~=nil
++    tip.publishedLootReceipt=not not recent or sample~=nil or showComparison or source~=nil or inspected~=nil or historical~=nil
+     local combatArea=lifecycle.rankCombatAreaText(owner,liveCombat)
+     tip.combatAreaReceipt=combatArea~=nil
+     local context=itemContext or combatArea
+@@ -5082,6 +5175,7 @@ function lifecycle.overflowMobInfo(qid,item,objective,name,explicitNPC)
+     end
+     local other,otherMode=lifecycle.otherModeOpenedSample(qid,item,objective,npc)
+     if other then return otherModeLootText(other,otherMode),true end
++    return nil,nil,nil,npc
+ end
+ 
+ function lifecycle.openOverflow(owner,row)
+@@ -5108,19 +5202,24 @@ function lifecycle.openOverflow(owner,row)
+                     end
+                     if objective then
+                         local ids=owner.overflowNPCs
+-                        local note,comparison,area=lifecycle.overflowMobInfo(qid,item,objective,name,ids and ids[name])
++                        local note,comparison,area,npc=lifecycle.overflowMobInfo(qid,item,objective,name,ids and ids[name])
+                         local inspected
+                         if lifecycle.inspectedSoloCorpseRecords[qid] and AT.db.rankQuestDropRates~=false then
+                             local _,npc,shared=call(AT.GetQuestMobDisplayID,name,true,qid,item,ids and ids[name])
+                             local r=not shared and inspectedCorpseRecord(qid,item,npc)
+                             inspected=inspectedCorpseNote(qid,item,r,objective,list)
+                         end
+-                        if comparison or area or inspected then
++                        local historical
++                        if not note and not inspected and id(npc) then
++                            historical=lifecycle.everlootSourceNote(qid,item,objective,list,npc,name)
++                            if historical then note=historical end
++                        end
++                        if comparison or area or inspected or historical then
+                             local anchor=call(tip.GetOwner,tip)
+                             if anchor and type(tip.Hide)=="function" then
+                                 lifecycle.otherModeMenuTip={tip=tip,owner=anchor,qid=qid}
+                             else
+-                                if comparison then note=nil end
++                                if comparison or historical then note=nil end
+                                 area,inspected=nil,nil
+                             end
+                         end
+diff --git a/NQT/QuestMobs.lua b/NQT/QuestMobs.lua
+index cd84d7b..6da193d 100644
+--- a/NQT/QuestMobs.lua
++++ b/NQT/QuestMobs.lua
+@@ -9689,6 +9689,21 @@ function AT.GetQuestDropMobNames(item,qid,objective)
+     itemNames[key]=#names>0 and names or false
+     return itemNames[key] or nil,key,(exactOutdoor or missing) and itemSources[key]
+ end
++
++-- Verify an actor the renderer already resolved. Never supply a target ID.
++function AT.IsRankQuestObservedLootActor(qid,item,npc,name)
++    if not pos(qid) or not pos(item) or not pos(npc) or not public(name,"string")
++        or itemNamesPack~=AT.ObservedQuestDrops or itemNamesData~=AT.QuestMobData then return end
++    local indexed=itemSources and itemSources[qid..":"..item]
++    if not indexed or indexed[name]~=npc then return end
++    local function has(pool)
++        local q=pool and pool[qid]
++        local rows=q and q[item]
++        if not rows or #rows>48 then return end
++        for _,id in ipairs(rows) do if id==npc then return true end end
++    end
++    return has(AT.ObservedQuestCorpseSources) or has(AT.ObservedQuestCorpseSupplements)
++end
+ function AT.GetQuestMobDisplayID(name,exactName,qid,sourceItem,explicitNPC)
+     if not english() or (not exactName and AT.IsPartialTarget and AT.IsPartialTarget()) then return end
+     local key=normalize(name)
