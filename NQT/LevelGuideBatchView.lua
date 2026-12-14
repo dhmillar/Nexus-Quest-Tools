@@ -7981,8 +7981,8 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         b=tonumber(b)
         if v~="1.60.1" or not (b==71139 or b==71309 or b==71346) then return end
         local here=currentRankingPosition(map)
-        if not here then return end
         local best,checked
+        local contacts={}
         local source=AT.NQTDB and AT.NQTDB.ObjectiveSpots
         for _,p in ipairs(s.places or {}) do
             if p.kind=="zone" and p.id==s.currentPlaceID and p.map==map then
@@ -8016,9 +8016,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
                             local x,y=read(Q.GetNextWaypointForMap,quest,map)
                             if o and o.type=="monster" and not o.finished and o.numRequired-o.numFulfilled==1
                                 and type(x)=="number" and x>0 and x<1 and type(y)=="number" and y>0 and y<1 then
-                                local dx,dy=(x-here.x)*here.w,(y-here.y)*here.h
-                                local dist=dx*dx+dy*dy
-                                if dist<=100^2 and (not best or dist<best.finalDistance) then
+                                do
                                     local matching=false
                                     for _,s in ipairs(witness[4]) do
                                         if s[1]~=map then matching=false;break end
@@ -8034,9 +8032,17 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
                                         if verified and verified.phase=="objectives" and not verified.textOnly
                                             and verified.x==x and verified.y==y and reward==q.exactXP
                                             and safeTitle(o.text) then
-                                            verified.finalDistance=dist
-                                            verified.objective=o.text
-                                            best=verified
+                                            contacts[#contacts+1]={id=quest,x=x,y=y}
+                                            if here then
+                                                local dx,dy=(x-here.x)*here.w,(y-here.y)*here.h
+                                                local dist=dx*dx+dy*dy
+                                                if dist<=100^2 and (not best or dist<best.finalDistance
+                                                    or dist==best.finalDistance and quest<best.id) then
+                                                    verified.finalDistance=dist
+                                                    verified.objective=o.text
+                                                    best=verified
+                                                end
+                                            end
                                         end
                                     end
                                 end
@@ -8047,7 +8053,49 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
                 break
             end
         end
+        if #contacts>0 then
+            self.finalMarkerApproach={snapshot=s,stamp=stamp,chart=map,contacts=contacts,near=best and best.id}
+        end
         return best
+    end
+    function pane:RefreshFinalMarkerApproach()
+        local prior=self.finalMarkerApproach
+        if not prior then return end
+        local s=w.result
+        local stamp=s and s.levelingOfferIdentity
+        local chart=prior.chart
+        if prior.snapshot~=s or prior.stamp~=stamp or not stamp or not frame:GetLevelingColdScope()
+            or frame.dungeonManualOwner or stamp.owner~=AT.char or stamp.guid~=characterKey()
+            or stamp.faction~=read(UnitFactionGroup,"player") or stamp.level~=read(AT.GetLiveLevelGuideLevel)
+            or chart~=read(C_Map and C_Map.GetBestMapForUnit,"player") then
+            self.finalMarkerApproach=nil
+            return
+        end
+        if read(UnitOnTaxi,"player")~=false or read(IsIndoors)~=false or read(IsInRaid)~=false
+            or read(IsInInstance)~=false or read(UnitIsDeadOrGhost,"player")~=false then
+            self.finalMarkerApproach=nil
+            if prior.near then frame:Update();return true end
+            return
+        end
+        if w:HasQueuedGuideCensus() then return end
+        local here=currentRankingPosition(chart)
+        if not here then return end
+        local candidate,nearest
+        for _,p in ipairs(prior.contacts) do
+            local dx,dy=(p.x-here.x)*here.w,(p.y-here.y)*here.h
+            local distance=dx*dx+dy*dy
+            if distance<=100^2 and (not nearest or distance<nearest or distance==nearest and p.id<candidate) then
+                candidate,nearest=p.id,distance
+            end
+        end
+        if candidate~=prior.near then
+            -- Only movement relative to an already proved marker wakes
+            -- the normal display. Revalidate its exact quest and phase
+            -- there; this position check does not scan the quest log.
+            self.finalMarkerApproach=nil
+            frame:Update()
+            return true
+        end
     end
     local function sameWork(a,b)
         return a and b and a.id==b.id and a.phase==b.phase and a.actor==b.actor and a.map==b.map and a.raw==b.raw
@@ -12504,6 +12552,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end
     local function updateAreas()
         if emptyPane then
+            emptyPane.finalMarkerApproach=nil
             emptyPane:Hide();emptyPane.chapter,emptyPane.autoPrep,emptyPane.autoBag=nil,nil,nil;emptyPane.resume:Hide()
             if emptyPane.compare then emptyPane.compare:Hide() end
         end
@@ -13147,6 +13196,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 if AT.FollowLevelingLocation(w) or frame:RefreshSettledLevelingRoster()
                     or frame:RefreshSettlingLevelingWork() then fieldElapsed=0;return end
                 if frame:RefreshSettlingMainTurnIn() then return end
+                if emptyPane and emptyPane:RefreshFinalMarkerApproach() then fieldElapsed=0;return end
                 if frame:RefreshNextLevelForecast(true) then frame:Update();return end
             end
         else locationElapsed=0 end
