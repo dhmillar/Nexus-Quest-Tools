@@ -1,2 +1,2 @@
-- Keep verified walking directions visible when switching between the stock and OpenMap controller views on an already-open map. Tested 32 existing routes without changing paths, pins or the minimap.
-- Level Guide stops recommending seven obsolete one-time introductions when the game confirms the equivalent quest was turned in. A currently offered quest or a separate faction path remains eligible.
+- Restore the already-selected quest route after clearing a Blizzard map pin. Verified 43 existing paths across 15 zones in the default map and OpenMap, without changing the pin, selected quest, route or distance.
+- Level Guide now considers six more verified local group quests when Auto confirms enough nearby party members. Manual choices and stronger alternatives stay intact; the guide does not assume quest credit.

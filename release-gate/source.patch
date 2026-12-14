@@ -1,445 +1,463 @@
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
-index ad00020..b213856 100644
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -1801,7 +1801,8 @@ local function introShape(d,f,area)
-     return d and d[1]==f[3] and d[2]==f[4] and d[3]==area and d[4]==0
-         and d[8]==0 and d[9]==f[1] and type(d[10])=="table" and #d[10]==0
- end
--function AT.GetLevelGuideIntroAlternate(q,d,p,side)
-+function AT.GetLevelGuideIntroAlternate(q,d,p,side,modernOnly)
-+    if modernOnly and not c93Modern[q] then return end
-     local r=introActors[q]
-     if not (r and p.kind=="zone" and p.map==r[2]) then return end
-     local f=introFamilies[r[1]]
-@@ -1820,17 +1821,20 @@ function AT.GetLevelGuideIntroAlternate(q,d,p,side)
-         if member[1]==q and introShape(d,f,member[2]) then return r,f end
-     end
- end
--function AT.LevelGuideIntroAlreadyPaid(q,f,owner,completed,historyLoaded,held)
-+function AT.LevelGuideIntroAlreadyPaid(q,f,owner,completed,historyLoaded,held,newlyPaid)
-     local all=AT.ForeverLevelGuideQuests
-     local old=owner.levelGuideTurnIns
-     for _,member in ipairs(f[5]) do
-         local other=member[1]
--        if other~=q and introShape(all[other],f,member[2])
--            and not held[other] and safe(Q and Q.IsOnQuest,other)==false
--            and (safe(Q and Q.IsQuestFlaggedCompleted,other)==true
--                or historyLoaded and completed[other]==true or old and old[other]==true)
--            and safe(Q and Q.IsRepeatableQuest,other)==false
--            and safe(Q and Q.IsQuestReplayable,other)~=true then return true end
-+        if other~=q and introShape(all[other],f,member[2]) then
-+            if newlyPaid then
-+                if newlyPaid(other)==true then return true end
-+            elseif not held[other] and safe(Q and Q.IsOnQuest,other)==false
-+                and (safe(Q and Q.IsQuestFlaggedCompleted,other)==true
-+                    or historyLoaded and completed[other]==true or old and old[other]==true)
-+                and safe(Q and Q.IsRepeatableQuest,other)==false
-+                and safe(Q and Q.IsQuestReplayable,other)~=true then return true end
-+        end
-     end
- end
- function AT.LevelGuideIntroOmittedWhileSiblingActive(q,r,f,menu,place,point,kind,side,held,listed,owner,completed)
 diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
-index c185215..8e403c4 100644
+index 8e403c4..0712da1 100644
 --- a/NQT/LevelGuideBatchView.lua
 +++ b/NQT/LevelGuideBatchView.lua
-@@ -13438,6 +13438,35 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
-         end
-         return lateDungeonPickupInput(s,Q,open,reward)
+@@ -705,7 +705,9 @@ local function preferCoherentLocalPayout(candidates,snapshot,slots)
+             -- payout. A clearly larger known reward remains first.
+             local xp=localArea.area.preferredVerified
+             if id(xp) and 5*xp>=4*reported then
+-                local proof=read(AT.GetLevelingLocalPayoutEvidence,localArea.area,snapshot,slots)
++                -- The nearby group exception is only for a signed
++                -- extra-chart payout, not for a timed/ordinary rival.
++                local proof=read(AT.GetLevelingLocalPayoutEvidence,localArea.area,snapshot,slots,kind=="delivery")
+                 if proof and proof.reported==xp then
+                     local pick=table.remove(candidates,i)
+                     table.insert(candidates,1,pick)
+@@ -714,7 +716,7 @@ local function preferCoherentLocalPayout(candidates,snapshot,slots)
+                         fieldWork=kind=="field" or nil,pickupChart=kind=="field" and not multiple and departure or nil,
+                         mixedTravel=kind=="mixed" or nil,fieldCount=kind=="mixed" and fields or nil,
+                         deliveryCount=kind=="mixed" and deliveries or nil,
+-                        timed=kind=="timed" or nil,carriedPreparation=proof.carriedPreparation or nil}
++                        timed=kind=="timed" or nil,carriedPreparation=proof.carriedPreparation or nil,nearbyGroup=proof.nearbyGroup}
+                 end
+             end
+             break
+@@ -2445,7 +2447,10 @@ function AT.FormatLevelingDecisionLine(receipt)
+             :format(a.name,rewardNumber(advance.localXP),b.name)
      end
-+    local function freshIntroSiblingPayout(s,Q,q,point)
-+        local side=s.levelingOfferIdentity.faction=="Alliance" and 1 or s.levelingOfferIdentity.faction=="Horde" and 2
-+        if not side then return false end
-+        local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id]
-+        local rule,family=read(AT.GetLevelGuideIntroAlternate,q.id,def,{kind="zone",map=s.currentMap},side,true)
-+        if not (rule and family and rule[3]==point.catalogEntity and rule[4]==point.catalogActor
-+            and frame:GetLevelingColdScope() and s.completed[q.id]==false
-+            and not (s.listedQuestIDs[q.id] or s.hiddenQuestIDs[q.id] or s.pendingAccepted[q.id] or s.retiredPending[q.id])) then
-+            return false
-+        end
-+        -- A current direct NPC offer can still prove itself independently.
-+        -- The ordinary census owns that exception and all other admission.
-+        for _,pane in ipairs({_G.QuestFrame or false,_G.GossipFrame or false}) do
-+            if pane and read(pane.IsVisible,pane)~=false then return false end
-+        end
-+        local actor,entity=read(AT.MatchLevelGuideMapOfferContact,q.id,s.currentMap,point.x,point.y,side)
-+        if actor~=rule[4] or entity~=rule[3] or not exactHeldDeparture(Q,q.id)
-+            or read(Q.IsQuestFlaggedCompleted,q.id)~=false or read(Q.IsQuestDisabledForSession,q.id)~=false
-+            or read(Q.IsQuestTrivial,q.id)~=false or read(Q.IsFailed,q.id)~=false
-+            or read(Q.IsRepeatableQuest,q.id)~=false or read(Q.IsQuestReplayable,q.id)~=false then return false end
-+        local owner=s.levelingOfferIdentity.owner
-+        local ledger=owner.levelGuideTurnIns
-+        return read(AT.LevelGuideIntroAlreadyPaid,q.id,family,owner,s.completed,s.historyLoaded,s.listedQuestIDs,function(other)
-+            return s.completed[other]~=true and not (ledger and ledger[other]==true)
-+                and exactHeldDeparture(Q,other) and read(Q.IsQuestFlaggedCompleted,other)==true
-+                and read(Q.IsFailed,other)==false and read(Q.IsRepeatableQuest,other)==false
-+                and read(Q.IsQuestReplayable,other)==false
-+        end)==true
+     local r=receipt.localPayout
+-    if r and r.mixedTravel then
++    if r and r.nearbyGroup then
++        return ("%s XP after hand-in here, group of %d suggested. %s pays %s XP with another zone needed.")
++            :format(rewardNumber(r.reported),r.nearbyGroup,b.name,rewardNumber(r.comparedReported))
++    elseif r and r.mixedTravel then
+         return ("%s: %s XP here%s. %s: %s XP; every quest needs another zone. Travel time unknown.")
+             :format(a.name,rewardNumber(r.reported),r.carriedPreparation and " with materials in bags" or "",
+                 b.name,rewardNumber(r.comparedReported))
+@@ -2538,6 +2543,10 @@ local function showDecisionReceipt(button)
+     if r and r.carriedPreparation then
+         tip:AddLine("The required materials for one quest are already in your bags. Accept it and verify credit before handing it in.",.85,.84,.75,true)
+     end
++    if r and r.nearbyGroup then
++        tip:AddLine(("Auto found enough nearby party members for the suggested group of %d. Check that they are joining the quest. No quest credit or route is verified.")
++            :format(r.nearbyGroup),.85,.84,.75,true)
 +    end
-     -- A native phase flag can change before the same stock map marker
-     -- changes. Only deliberate Auto visits can recheck these exact IDs.
-     -- The normal census still owns all offer, history and reward decisions.
-@@ -13456,7 +13485,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
-                 and q.journeyOffers[src.offerPlaceID]=="map_offer" and point and point.map==map
-                 and point.stockAnonymous and id(point.catalogEntity) and safeTitle(point.catalogActor)) then return false end
-             checked[row.id],n=true,n+1
--            return read(Q.IsQuestDisabledForSession,row.id)==true
-+            local disabled=read(Q.IsQuestDisabledForSession,row.id)
-+            return disabled==true or disabled==false and freshIntroSiblingPayout(s,Q,q,point)
+     if decision.incompleteComparison then
+         tip:AddLine("Compared confirmed XP prospects because reward coverage differs.",.85,.84,.75,true)
+     end
+@@ -6495,7 +6504,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
+                     or n==2 and " XP after two hand-ins" or " XP after one hand-in")
+                 upside=r.compared.name..(r.localNextLevel.remoteEstimated and " / rewards not reported" or " / more total XP")
+             elseif r and r.localPayout then
+-                comparison=fmt(r.localPayout.reported).." XP reported here"
++                comparison=fmt(r.localPayout.reported)..(r.localPayout.nearbyGroup
++                    and " XP (group)" or " XP reported here")
+                 upside=r.compared.name..(r.localPayout.mixedTravel and " / extra zone on every quest"
+                     or r.localPayout.fieldWork and " / pickup in another zone"
+                     or r.localPayout.timed and " / timed work"
+diff --git a/NQT/LevelingActivityPlanner.lua b/NQT/LevelingActivityPlanner.lua
+index 4d8f73c..aede809 100644
+--- a/NQT/LevelingActivityPlanner.lua
++++ b/NQT/LevelingActivityPlanner.lua
+@@ -1015,9 +1015,44 @@ function AT.GetLevelingSameChartPayout(q,chart,s)
+     end
+ end
+ 
++-- A deliberate manual party size is not nearby players. Only the
++-- extra-chart comparison can consider a live Auto group offer. Reuse the
++-- same native range, phase and roster checks as the Auto forecast.
++local function currentGroupPayout(area,s,row,q,def)
++    local Q=C_QuestLog
++    local need=row.groupAdvice
++    local old=s.levelingNearbyParty
++    if not (Q and id(need) and need>=2 and need<=5 and id(row.nearbyParty)
++        and row.nearbyParty>=need and type(old)=="table"
++        and area.preferredCount==1 and area.preferredZero==0
++        and row.xp==q.exactXP and id(row.xp)
++        and q.confirmed==true and q.eligible==true and q.status=="Pick up"
++        and not (row.materialsReady or row.fee or row.reputationGoal or row.objectStarter
++            or q.held or q.locked or q.lowXP or q.journeyUnavailable or q.journeyCarriedStartItem)
++        and s.completed and s.completed[row.id]==false and s.currentPlaceID==area.id
++        and def[9]==q.name and id(def[1]) and def[1]==q.min and s.level>=def[1]
++        and q.verifiedLevel==true and def[2]==q.level
++        and not get(AT.ForeverDungeonsForQuest,row.id)
++        and get(IsInRaid)==false and get(UnitIsDeadOrGhost,"player")==false
++        and get(Q.IsOnQuest,row.id)==false and get(Q.IsQuestFlaggedCompleted,row.id)==false
++        and get(Q.IsQuestDisabledForSession,row.id)==false and get(Q.IsQuestTrivial,row.id)==false
++        and get(Q.IsRepeatableQuest,row.id)==false and get(Q.IsQuestReplayable,row.id)==false
++        and get(Q.GetRequiredMoney,row.id)==0 and get(Q.GetQuestDifficultyLevel,row.id)==q.level
++        and get(Q.GetSuggestedGroupSize,row.id)==need) then return end
++    local xp=get(_G.GetQuestLogRewardXP,row.id)
++    if not id(xp) then xp=get(Q.GetQuestRewardXP,row.id) end
++    if xp~=row.xp then return end
++    local nearby=get(AT.ReadLevelGuideNearbyParty,s)
++    if type(nearby)~="table" or nearby.key~=old.key then return end
++    local size=1
++    for _,level in ipairs(nearby.levels or {}) do
++        if id(level) and level>=def[1] then size=size+1 end
++    end
++    if size==row.nearbyParty and size>=need then return need end
++end
+ -- Exact chartered work for a competitive first action. A static finish
+ -- or one checked walking leg alone does not make an expedition local.
+-function AT.GetLevelingLocalPayoutEvidence(area,s,slots)
++function AT.GetLevelingLocalPayoutEvidence(area,s,slots,extraChartGroup)
+     if not (type(area)=="table" and area.kind=="zone" and type(s)=="table"
+         and area.here and area.map==s.currentMap and s.rawPlayerMap==s.currentMap and id(slots)
+         and get(UnitOnTaxi,"player")==false and area.preferredUnknown==0
+@@ -1033,7 +1068,7 @@ function AT.GetLevelingLocalPayoutEvidence(area,s,slots)
+         and (build=="71139" or build=="71309" or build=="71346")
+         and (ordinary(interface) and (interface==16000 or interface==16001))) then return end
+     local source=AT.NQTDB and AT.NQTDB.ObjectiveSpots
+-    local sum,count,prepared=0,0,0
++    local sum,count,prepared,group=0,0,0,nil
+     for _,row in ipairs(area.rows) do
+         if row.actionable and not row.partyDeferred and row.xp>0 then
+             local from=area.sources[row.id]
+@@ -1054,7 +1089,8 @@ function AT.GetLevelingLocalPayoutEvidence(area,s,slots)
+             local goals=def and def[10]
+             local spots=source and source[row.id]
+             if not (def and type(goals)=="table" and #goals>0 and #goals<=8 and type(spots)=="table") then return end
+-            local localWork,elsewhere=matched==actor and def[4]==0 and #spots==#goals,false
++            local checkGroup=extraChartGroup==true and def[4]==1 and row.nearbyParty
++            local localWork,elsewhere=matched==actor and (def[4]==0 or checkGroup) and #spots==#goals,false
+             for i,o in ipairs(goals) do
+                 local record=spots[i]
+                 local kind=o[1]==1 and "monster" or o[1]==2 and "item"
+@@ -1072,6 +1108,10 @@ function AT.GetLevelingLocalPayoutEvidence(area,s,slots)
+                     end
+                 end
+             end
++            if localWork and checkGroup then
++                group=currentGroupPayout(area,s,row,q,def)
++                if not group then return end
++            end
+             if not localWork then
+                 -- A known loot source on another chart is not a trip the
+                 -- player must make when they already carry every item.
+@@ -1108,7 +1148,7 @@ function AT.GetLevelingLocalPayoutEvidence(area,s,slots)
          end
-         if desk.census==s and withdraw(desk.area,desk.item) then return true end
-         for i=1,math.min(2,#(prospectRank or {})) do
+     end
+     if count>0 and sum==area.preferredVerified and count==area.preferredCount-area.preferredZero then
+-        return {reported=sum,count=count,carriedPreparation=prepared>0 or nil}
++        return {reported=sum,count=count,carriedPreparation=prepared>0 or nil,nearbyGroup=group}
+     end
+ end
+ 
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index 83ced99..612ab13 100644
+index 612ab13..fde3e67 100644
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1937
-+## Version: 1.5.1938
+-## Version: 1.5.1938
++## Version: 1.5.1939
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 diff --git a/NQT/Route.lua b/NQT/Route.lua
-index 73731c5..7712c3b 100644
+index 7712c3b..b0f261d 100644
 --- a/NQT/Route.lua
 +++ b/NQT/Route.lua
-@@ -4048,6 +4048,7 @@ refresh=function(periodic)
+@@ -1594,6 +1594,11 @@ local function data(quest)
+             or call(readyHandoff.current)~=true then return nil,"position" end
+         origin.selectedReadyPaint=readyHandoff
      end
-     if perf then AT.PerfEnd("Quest route",perf) end
-     refreshing=nil
-+    call(AT.UpdateVisibleRouteModeLease,periodic==true and mapRoute or nil,padOpenWake.stockChartProof)
- end
- 
- local function enabled()
-@@ -4782,7 +4783,10 @@ local function hookMap()
-             end)
++    local released=watchedSwitch.pinClearPaint
++    if released and not (exit or manualExit or recovered or coldGround or metrics or bodyX or bodyY
++        or scopeWaypoint or scopeTurnIn or scopeGuide) and selectionSource=="selected"
++        and released.quest==quest and released.map==playerMap and rawChart==playerMap
++        and call(released.current)==true then origin.nativePinClearPaint=released end
+     if exactExit and (exit.source=="selected" or exit.advance and exit.source=="watched") then
+         origin.selectedTaxiPaint={goal=exactExit,watched=exit.source=="watched" or nil,
+             late=(exit.lateGoal~=nil or exit.stockSwitch) or nil,current=function()
+@@ -3919,6 +3924,7 @@ local function draw()
+         if waypoint then
+             local _,epoch=call(AT.GetSignedOverviewPinEpoch)
+             painted.minimapEpoch=epoch
++            painted.pinClearSeed=watchedSwitch.pinClearSeed(d,oldPaint,epoch)
          end
-         if type(AT.ClearClippedStitchedPin)=="function" and pcall(map.HookScript,map,"OnHide",function()
--            if rawequal(padOpenWake.stitchedHideMap,map) then pcall(AT.ClearClippedStitchedPin) end
-+            if rawequal(padOpenWake.stitchedHideMap,map) then
-+                pcall(AT.ClearClippedStitchedPin)
-+                call(AT.ClearVisibleRouteModeLease)
-+            end
-         end) then padOpenWake.stitchedHideMap=map end
+         painted.turn,painted.turnBasis=localPinTurn(d,oldPaint,painted.faction)
+         if painted.turn then painted.turnSeenAt=lastRefreshAt end
+@@ -4661,6 +4667,137 @@ function padOpenWake.stockChartProof(s,openRead)
      end
  end
-diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
-index 9adda99..c6d5430 100644
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -6,6 +6,7 @@ local surfaces={}
- local controller,crossingNoticeViewport
- local stitchedWake={}
- local stockChartInk={}
-+local modeWake={}
- 
- local function clean(v)
-     return not issecretvalue or not issecretvalue(v)
-@@ -704,6 +705,7 @@ end
- 
- function AT.HideWorldQuestRoute(reason)
-     stockChartInk.paint=nil
-+    if not modeWake.serving then modeWake.clear() end
-     clearStitchedWake()
-     worldRouteDisplay=type(reason)=="string" and reason or "hidden"
-     if overlay then call(overlay.Hide,overlay) end
-@@ -723,6 +725,7 @@ end
- -- world-map canvas. Drop only projected pixels; the walking route and pin
- -- are still valid and the minimap can keep painting them independently.
- function AT.InvalidateWorldRouteProjection()
-+    modeWake.clear()
-     stockChartInk.paint=nil
-     clearStitchedWake()
-     projectedPath,projectedMap,points=nil,nil,nil
-@@ -2656,7 +2659,202 @@ function AT.RefreshStockChartRouteInk(map,snapshot,capture)
-     if not ok then suspendWorldProjection("world-map chart projection unavailable") end
- end
  
 +
-+function modeWake.clear()
-+    local r=modeWake.lease
-+    if not r then return end
-+    modeWake.lease=nil
-+    pcall(r.unregister,r,"OpenMap_Showing")
-+end
-+AT.ClearVisibleRouteModeLease=modeWake.clear
-+
-+-- A controller style change leaves the world map open. The public
-+-- notice is only a wake: both the now-visible host and the exact
-+-- already-published direct pin must prove themselves independently.
-+function modeWake.basis(r)
-+    local map,api,mod=r.map,r.api,r.module
-+    return clean(MapWiseAPI) and MapWiseAPI==nil and rawequal(map,WorldMapFrame)
-+        and measurable(map) and rawequal(r.visible,map.IsVisible) and call(r.visible,map)==true
-+        and rawequal(r.chart,map.GetMapID) and call(r.chart,map)==r.id
-+        and rawequal(r.getCanvas,map.GetCanvas) and rawequal(r.scroll,map.ScrollContainer)
-+        and measurable(r.scroll) and rawequal(r.stock,r.scroll.Child)
-+        and rawequal(call(r.getCanvas,map),r.stock) and measurable(r.stock)
-+        and rawequal(r.alpha,r.stock.GetAlpha) and rawequal(r.stockVisible,r.stock.IsVisible)
-+        and rawequal(api,OpenMapAPI) and finite(api.major) and api.major==1 and finite(api.version) and api.version==7
-+        and rawequal(r.show,api.Showing) and rawequal(r.stitched,api.IsStitched) and call(r.stitched)==false
-+        and rawequal(r.getPad,api.GetPadMap) and rawequal(r.toWorld,api.WorldFromMap)
-+        and rawequal(r.fromWorld,api.MapFromWorld) and rawequal(r.register,api.RegisterCallback)
-+        and rawequal(r.unregister,api.UnregisterCallback) and clean(OpenMap) and rawequal(r.addon,OpenMap)
-+        and rawequal(r.resolve,r.addon.GetModule) and rawequal(mod,call(r.resolve,r.addon,"worldmap",true))
-+        and rawequal(r.waypoint,mod.WaypointPoint) and rawequal(r.padOn,mod.PadViewOn)
-+        and rawequal(r.ownView,mod.OwnViewOn) and call(r.ownView)==false
-+        and rawequal(r.dungeon,mod.DungeonViewShown) and call(r.dungeon)==false
-+        and rawequal(r.paint,AT.RenderWorldQuestRoute)
-+end
-+
-+function modeWake.host(r,v)
-+    if (v~=false and v~="pad") or not modeWake.basis(r) or call(r.show)~=v then return end
-+    local pad
-+    if v=="pad" then
-+        if call(r.alpha,r.stock)~=0 or call(r.padOn)~=true then return end
-+        pad=controllerSurface(r.map)
-+        if not (pad and rawequal(pad.api,r.api) and rawequal(pad.module,r.module)) then return end
-+    else
-+        local ok,a,b,c,d,e=pcall(r.getPad)
-+        if not (ok and clean(a) and a==nil and clean(b) and b==nil and clean(c) and c==nil
-+            and clean(d) and d==nil and clean(e) and e==nil
-+            and call(r.padOn)==false and call(r.alpha,r.stock)==1 and call(r.stockVisible,r.stock)==true) then return end
-+    end
-+    local frame,port=pad and pad.host or r.stock,pad and pad.port or r.scroll
-+    local w,h=call(frame.GetWidth,frame),call(frame.GetHeight,frame)
-+    if not (finite(w) and w>=1 and finite(h) and h>=1) then return end
-+    local bounds
-+    if pad then
-+        bounds={controllerBounds(pad,w,h)}
-+        if not bounds[1] then return end
-+    else
-+        local a,b,c,d=call(port.GetRect,port)
-+        local x,y,i,j=call(frame.GetRect,frame)
-+        local s,t=call(port.GetEffectiveScale,port),call(frame.GetEffectiveScale,frame)
-+        if not (finite(a) and finite(b) and finite(c) and c>0 and finite(d) and d>0
-+            and finite(x) and finite(y) and finite(i) and math.abs(i-w)<=.02
-+            and finite(j) and math.abs(j-h)<=.02 and finite(s) and s>0 and finite(t) and t>0) then return end
-+        bounds={a,b,c,d,x,y,i,j,s,t}
-+    end
-+    return {frame=frame,port=port,w=w,h=h,bounds=bounds,pad=pad}
-+end
-+
-+function modeWake.sameHost(a,b)
-+    if not (a and b and rawequal(a.frame,b.frame) and rawequal(a.port,b.port)
-+        and a.w==b.w and a.h==b.h and #a.bounds==#b.bounds) then return false end
-+    if (a.pad or b.pad) and not (sameControllerBasis(a.pad,b.pad)
-+        and a.pad.u==b.pad.u and a.pad.v==b.pad.v and a.pad.zoom==b.pad.zoom and a.pad.top==b.pad.top) then return false end
-+    for i=1,#a.bounds do if a.bounds[i]~=b.bounds[i] then return false end end
-+    return true
-+end
-+
-+function modeWake.shape(path)
-+    local points,cost=path.waypoints,path.cumulativeYards
-+    if not (clean(points) and type(points)=="table" and clean(cost) and type(cost)=="table"
-+        and #points>=2 and #points<=128 and #points==#cost and finite(path.yards) and cost[#cost]==path.yards) then return end
-+    local record={path=path,points=points,cost=cost,yards=path.yards}
-+    local prior
-+    for i,p in ipairs(points) do
-+        local n=cost[i]
-+        if not (clean(p) and type(p)=="table" and finite(p.map) and fraction(p.x,p.y)
-+            and finite(n) and (i==1 and n==0 or prior and n>=prior)) then return end
-+        prior=n
-+        record[i]={point=p,id=p.map,x=p.x,y=p.y,cost=n}
-+    end
-+    if #record~=#points then return end
-+    return record
-+end
-+
-+function modeWake.sameShape(r)
-+    local p=r.path
-+    if not (rawequal(r.points,p.waypoints) and rawequal(r.cost,p.cumulativeYards)
-+        and r.yards==p.yards and #r==#r.points and #r==#r.cost) then return false end
-+    for i,a in ipairs(r) do
-+        local b=r.points[i]
-+        if not rawequal(b,a.point) or not finite(b.map) or b.map~=a.id or not fraction(b.x,b.y)
-+            or b.x~=a.x or b.y~=a.y or not finite(r.cost[i]) or r.cost[i]~=a.cost then return false end
-+    end
-+    return true
-+end
-+
-+function modeWake.wake(r,event,v)
-+    if not rawequal(modeWake.lease,r) or modeWake.serving or event~="OpenMap_Showing"
-+        or not clean(v) or v~=false and v~="pad" or v==r.view or r.remaining<=0 then return end
-+    local current=call(r.show)
-+    if current~=v then return end
-+    local new=modeWake.host(r,v)
-+    local origin=r.prior
-+    if not (new and origin and not rawequal(new.frame,origin.frame) and origin.frame==canvas
-+        and rawequal(r.snapshot.path,projectedPath) and overlay and call(overlay.IsShown,overlay)==true
-+        and modeWake.sameShape(r.shape)) then
-+        modeWake.clear()
-+        return
-+    end
-+    r.remaining=r.remaining-1
-+    local witness=call(r.capture,r.snapshot,r.waypoint)
-+    local function valid()
-+        return rawequal(modeWake.lease,r) and call(witness)==true
-+            and modeWake.sameHost(new,modeWake.host(r,v)) and modeWake.sameShape(r.shape)
-+    end
-+    if not valid() then
-+        suspendWorldProjection("map mode route no longer verified")
-+        return
-+    end
-+    modeWake.serving={snapshot=r.snapshot,witness=valid,pad=v=="pad"}
-+    local ok=pcall(r.paint,"routed",-1,r.snapshot)
-+    modeWake.serving=nil
-+    if not ok or not valid() then suspendWorldProjection("map mode route no longer verified");return end
-+    if canvas~=new.frame or worldRouteDisplay~=(v=="pad" and "walking path (OpenMap controller)" or "walking path (Blizzard)") then
-+        modeWake.clear()
-+        return
-+    end
-+    r.view,r.prior=v,new
-+    if r.remaining==0 then modeWake.clear() end
-+end
-+
-+-- Install at most one lease on the existing full periodic paint.
-+-- Cheap basis bookkeeping only: the expensive signed proof is lazy.
-+function AT.UpdateVisibleRouteModeLease(s,capture)
-+    local r=modeWake.lease
-+    if not (s and type(capture)=="function" and clean(s) and type(s)=="table" and s.quest==-1
-+        and clean(s.selected) and type(s.selected)=="table" and finite(s.selected.map)
-+        and clean(s.path) and type(s.path)=="table" and s.path==projectedPath and not (stitch or mapWise)
-+        and (worldRouteDisplay=="walking path (Blizzard)" or worldRouteDisplay=="walking path (OpenMap controller)")) then
-+        modeWake.clear();return
-+    end
-+    if r and rawequal(r.prior.frame,canvas) and rawequal(r.shape.path,s.path)
-+        and rawequal(r.capture,capture) and r.id==s.selected.map and rawequal(r.map,WorldMapFrame)
-+        and rawequal(r.api,OpenMapAPI) and rawequal(r.addon,OpenMap)
-+        and rawequal(r.show,r.api.Showing) and call(r.show)==r.view then
-+        r.snapshot,r.remaining=s,2
-+        return
-+    end
-+    modeWake.clear()
++-- The ordinary native pin may hide a different, already selected quest.
++-- Observe that exact objective once per published pin; never set focus.
++-- Bind the observed host, not an event's chart or a mode guess.
++function watchedSwitch.pinClearSurface(chart)
 +    local map,api,addon=WorldMapFrame,OpenMapAPI,OpenMap
-+    if not (clean(MapWiseAPI) and MapWiseAPI==nil and measurable(map) and clean(api) and type(api)=="table"
-+        and finite(api.major) and api.major==1 and finite(api.version) and api.version==7
-+        and clean(addon) and type(addon)=="table" and type(api.Showing)=="function" and type(api.IsStitched)=="function"
-+        and type(api.GetPadMap)=="function" and type(api.RegisterCallback)=="function"
-+        and type(api.UnregisterCallback)=="function" and type(map.GetCanvas)=="function") then return end
-+    local scroll=map.ScrollContainer
-+    local stock=measurable(scroll) and scroll.Child
-+    local mod=call(addon.GetModule,addon,"worldmap",true)
-+    if not (measurable(stock) and type(stock.GetAlpha)=="function" and type(stock.IsVisible)=="function"
-+        and clean(mod) and type(mod)=="table" and type(mod.PadViewOn)=="function"
-+        and type(mod.WaypointPoint)=="function") then return end
-+    local v=call(api.Showing)
-+    if (v==false and worldRouteDisplay~="walking path (Blizzard)")
-+        or (v=="pad" and worldRouteDisplay~="walking path (OpenMap controller)") or v~=false and v~="pad" then return end
-+    local shape=modeWake.shape(s.path)
-+    if not shape then return end
-+    r={map=map,visible=map.IsVisible,chart=map.GetMapID,id=s.selected.map,getCanvas=map.GetCanvas,
-+        scroll=scroll,stock=stock,alpha=stock.GetAlpha,stockVisible=stock.IsVisible,api=api,addon=addon,
-+        resolve=addon.GetModule,module=mod,waypoint=mod.WaypointPoint,ownView=mod.OwnViewOn,dungeon=mod.DungeonViewShown,
-+        padOn=mod.PadViewOn,show=api.Showing,stitched=api.IsStitched,getPad=api.GetPadMap,
-+        toWorld=api.WorldFromMap,fromWorld=api.MapFromWorld,shape=shape,
-+        register=api.RegisterCallback,unregister=api.UnregisterCallback,paint=AT.RenderWorldQuestRoute,
-+        capture=capture,snapshot=s,view=v,remaining=2}
-+    r.prior=modeWake.host(r,v)
-+    if not (r.prior and rawequal(r.prior.frame,canvas)) then return end
-+    modeWake.lease=r
-+    local ok=pcall(r.register,r,"OpenMap_Showing",function(event,mode)
-+        local called=pcall(modeWake.wake,r,event,mode)
-+        if not called and rawequal(modeWake.lease,r) then
-+            modeWake.serving=nil
-+            suspendWorldProjection("map mode route no longer verified")
++    if not (ordinary(map) and type(map)=="table" and call(map.IsVisible,map)==true
++        and call(map.GetMapID,map)==chart and ordinary(MapWiseAPI) and MapWiseAPI==nil) then return end
++    local visible,display,scroll=map.IsVisible,map.GetMapID,map.ScrollContainer
++    local mode,read,host,hostVisible,scope,resolve,dungeon,ownView
++    if api~=nil or addon~=nil then
++        if not (ordinary(api) and type(api)=="table" and finite(api.major) and api.major==1
++            and finite(api.version) and api.version==7 and ordinary(addon) and type(addon)=="table") then return end
++        mode=call(api.Showing)
++        resolve=addon.GetModule
++        scope=call(resolve,addon,"worldmap",true)
++        if not (ordinary(mode) and ordinary(scope) and type(scope)=="table") then return end
++        dungeon,ownView=scope.DungeonViewShown,scope.OwnViewOn
++        if not (call(dungeon)==false and call(ownView)==false) then return end
++        if mode=="pad" then
++            read=api.GetPadMap
++            local id
++            host,id=call(read)
++            if not (ordinary(host) and type(host)=="table" and finite(id) and id==947
++                and call(host.IsVisible,host)==true) then return end
++            hostVisible=host.IsVisible
++        elseif not (ordinary(mode) and mode==false) then return end
++    end
++    local world=mode=="pad" and "walking path (OpenMap controller)" or "walking path (Blizzard)"
++    local show=api and api.Showing
++    return function()
++        if not (rawequal(map,WorldMapFrame) and rawequal(api,OpenMapAPI) and rawequal(addon,OpenMap)
++            and ordinary(MapWiseAPI) and MapWiseAPI==nil
++            and rawequal(map.IsVisible,visible) and call(visible,map)==true
++            and rawequal(map.GetMapID,display) and call(display,map)==chart and rawequal(scroll,map.ScrollContainer)) then return false end
++        if api then
++            local currentMode=call(show)
++            if not (rawequal(show,api.Showing) and ordinary(currentMode) and currentMode==mode
++                and rawequal(resolve,addon.GetModule) and rawequal(scope,call(resolve,addon,"worldmap",true))
++                and rawequal(dungeon,scope.DungeonViewShown) and rawequal(ownView,scope.OwnViewOn)
++                and call(dungeon)==false and call(ownView)==false) then return false end
 +        end
-+    end)
-+    if not ok then modeWake.clear() end
++        if not read then return true end
++        local frame,id=call(read)
++        return rawequal(api.GetPadMap,read) and ordinary(frame) and rawequal(host,frame) and finite(id) and id==947
++            and rawequal(host.IsVisible,hostVisible) and call(hostVisible,host)==true
++    end,world
 +end
 +
- function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
-+    local modeInk=modeWake.serving
-+    modeInk=modeInk and rawequal(modeInk.snapshot,snapshot) and modeInk or nil
-     local chartInk=stockChartInk.serving
-     chartInk=chartInk and rawequal(chartInk.snapshot,snapshot) and chartInk.witness or nil
-     clearStitchedWake()
-@@ -2668,11 +2866,11 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
-         nav,kind=call(AT.GetWalkingNavigationID or AT.GetQuestNavigationID)
-     end
-     local waypoint=kind=="waypoint" and finite(nav) and nav==quest
--    if not chartInk and AT.ObserveReadyQuestFlightScope then AT.ObserveReadyQuestFlightScope(nav,kind,status) end
-+    if not (chartInk or modeInk) and AT.ObserveReadyQuestFlightScope then AT.ObserveReadyQuestFlightScope(nav,kind,status) end
-     local map=WorldMapFrame
-     -- Cave/instance routes have no outdoor geometry. Do not query map
-     -- providers, inspect the canvas, or create an overlay just to hide it.
--    if not chartInk then call(AT.UpdateWorldWaypointControl) end
-+    if not (chartInk or modeInk) then call(AT.UpdateWorldWaypointControl) end
-     if status=="interior" then
-         AT.HideWorldQuestRoute("no walking geometry")
-         return
-@@ -2686,8 +2884,10 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
-     -- begins. Retire stale pin geometry and hints, not the original pin.
-     if finite(nav) and nav==quest and (status=="routed" or status=="road")
-         and call(AT.IsWalkingVehicleSuspended)==true then
--        lastFlight=nil
--        call(AT.CancelQuestWalking)
-+        if not modeInk then
-+            lastFlight=nil
-+            call(AT.CancelQuestWalking)
-+        end
-         suspendWorldProjection("inactive")
-         return
-     end
-@@ -2705,6 +2905,10 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
-         suspendWorldProjection("world-map stock surface changed")
-         return
-     end
-+    if modeInk and (mw or nativeVisible~=true or (not not padActive)~=modeInk.pad) then
-+        suspendWorldProjection("map mode host unavailable")
-+        return
++function watchedSwitch.pinClearSeed(d,old,epoch)
++    if old and old.snapshot.path==d.path and old.minimapEpoch==epoch then return old.pinClearSeed end
++    local goal,path=d.selected,d.path
++    if not (AT.db and AT.db.autoFocus==false and finite(epoch) and worldRetreadPoint(goal)
++        and d.rawPlayerChart==goal.map and d.origin.map==goal.map and not (d.recoveredOrigin or d.coldGround
++            or d.bodyX or d.metricWitness or d.caveStaging) and sameColdQuestPath(path,goal,goal)
++        and not (path.verifiedDryFeeder or path.continentProjectionCarrier or path.coldForwardWaypoint
++            or path.durotarFloorArc or path.teldrassilFloorArc)
++        and call(AT.IsActiveTownServiceWaypoint,goal)==false) then return end
++    local pin=AT.GetManualTaxiWalkingPin
++    local ok,p,owner,revision,source=pcall(pin,goal.map)
++    if not (ok and worldRetreadPoint(p) and p.map==goal.map and p.x==goal.x and p.y==goal.y
++        and ordinary(owner) and type(owner)=="table" and finite(revision) and revision==epoch
++        and ordinary(source) and source=="native" and call(AT.DoesPublishedWaypointMatch,path,nil,p.map)==true) then return end
++    local reader=AT.ReadSelectedTaxiObjective
++    local nav,role=call(AT.GetQuestNavigationID)
++    local stock=C_SuperTrack
++    local kind=Enum and Enum.SuperTrackingType and Enum.SuperTrackingType.Quest
++    if not (finite(nav) and nav>0 and ordinary(role) and role=="selected" and stock
++        and finite(kind) and call(stock.GetHighestPrioritySuperTrackingType)==kind) then return end
++    local target=call(reader,nav,goal.map)
++    if not (worldRetreadPoint(target) and target.map==goal.map and (target.x~=goal.x or target.y~=goal.y)) then return end
++    local nowOwner,nowEpoch=call(AT.GetSignedOverviewPinEpoch)
++    if not (ordinary(nowOwner) and rawequal(nowOwner,owner) and finite(nowEpoch) and nowEpoch==epoch
++        and call(AT.DoesPublishedWaypointMatch,path,nil,p.map)==true) then return end
++    local surface,world=watchedSwitch.pinClearSurface(goal.map)
++    if not surface then return end
++    return {path=path,owner=owner,epoch=epoch,quest=nav,map=goal.map,surface=surface,world=world,
++        goal={map=target.map,x=target.x,y=target.y},reader=reader,db=AT.db,char=AT.char,maps=C_Map,stock=stock,log=C_QuestLog,
++        api=OpenMapAPI,addon=OpenMap}
++end
++
++function watchedSwitch.notePinClear(first,second)
++    -- An extra notification can stand for a different placement/clear.
++    -- Keep its ordinary reconciliation, not the earlier paint authority.
++    if watchedSwitch.pinClear~=nil then watchedSwitch.pinClear=false;return end
++    local p=painted
++    local r=p and p.pinClearSeed
++    if not (r and scopeWaypoint and selectionSource=="waypoint" and routeStatus=="routed"
++        and statusQuest==-1 and p.snapshot==mapRoute and p.snapshot.path==r.path
++        and currentPath==r.path and p.minimapEpoch==r.epoch and p.minimapData
++        and call(r.surface)==true and call(AT.GetWorldRouteDisplayStatus)==r.world
++        and ordinary(first) and first==nil and ordinary(second) and second==nil) then return end
++    local _,before=call(AT.GetSignedOverviewPinEpoch)
++    local now=call(GetTime)
++    if not (finite(before) and before==r.epoch and finite(now) and finite(p.at)
++        and now>=p.at and now-p.at<=.8) then return end
++    watchedSwitch.pinClear={r=r,paint=p,at=now}
++end
++
++function watchedSwitch.consumePinClear()
++    local request=watchedSwitch.pinClear
++    watchedSwitch.pinClear=nil
++    local r=request and request.r
++    local now=call(GetTime)
++    if not (r and request.paint==painted and painted.snapshot==mapRoute and mapRoute.path==r.path
++        and routeStatus=="routed" and selectionSource=="waypoint" and scopeWaypoint
++        and rawequal(r.reader,AT.ReadSelectedTaxiObjective) and rawequal(r.db,AT.db) and rawequal(r.char,AT.char)
++        and rawequal(r.maps,C_Map) and rawequal(r.log,C_QuestLog) and rawequal(r.stock,C_SuperTrack)
++        and rawequal(r.api,OpenMapAPI) and rawequal(r.addon,OpenMap)
++        and finite(now) and now>=request.at and now-request.at<=.8
++        and call(r.maps.GetBestMapForUnit,"player")==r.map and call(r.surface)==true) then return end
++    local q,kind=call(AT.GetWalkingNavigationID)
++    local owner,epoch=call(AT.GetSignedOverviewPinEpoch)
++    if not (finite(q) and q==r.quest and kind=="selected" and ordinary(owner) and owner==nil
++        and finite(epoch) and epoch==r.epoch+1) then return end
++    local t=notePausedAutomaticRoute(q,"selected",r.map,nil,false,true)
++    if not (t and t.epoch==epoch and t.side==painted.faction) then return end
++    local pose=exteriorProof(t,true)
++    if not pose then return end
++    t.markerPose=pose
++    t.stockSwitch,t.switchX,t.switchY,t.pinOwner=true,pose.x,pose.y,nil
++    local g=exteriorProof(t)
++    if not (g and g.map==r.map and g.x==r.goal.x and g.y==r.goal.y) then return end
++    local function current()
++        local a,b,c=exteriorProof(t)
++        return a~=nil and a.map==r.map and a.x==r.goal.x and a.y==r.goal.y
++            and b==pose.x and c==pose.y and call(r.surface)==true
 +    end
-     if padActive then
-         if waypoint and (optionStatus(status) or status=="lift_staging" or status=="zeppelin_staging") then
-             if not call(renderControllerCrossing,map,status,quest,snapshot) then
-@@ -2868,7 +3072,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
-     end
-     local staging=usable and snapshot.caveStaging or quest==10 and call(AT.GetScrimshankStagingTarget,10,1446)
-     local flight
--    if not chartInk and not pad and not staging and not (walk and (snapshot.path.freewindApproach or snapshot.path.gromgolApproach)) then
-+    if not (chartInk or modeInk) and not pad and not staging and not (walk and (snapshot.path.freewindApproach or snapshot.path.gromgolApproach)) then
-         flight=call(flightInstruction,status,quest,kind,snapshot)
-     end
-     local calculating=status=="planning" or status=="replan" or status=="loading"
-@@ -2897,7 +3101,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
-     end
-     local nextStitch,ownCanvas,ownPort,pinLevel,ownUnavailable
-     if not pad then nextStitch,ownCanvas,ownPort,pinLevel,ownUnavailable=openMapSurface(map,r~=nil) end
--    if chartInk and (nextStitch or ownCanvas or ownUnavailable) then
-+    if (chartInk or modeInk) and (nextStitch or ownCanvas or ownUnavailable) then
-         suspendWorldProjection("world-map stock surface changed")
++    return {quest=q,map=r.map,goal=r.goal,current=current}
++end
++
+ -- A tagged manual watch can complete the exact stock-selected objective.
+ -- No recorded-only or newly inferred recipient grants that one-shot wake.
+ function watchedSwitch.captureReadyRole(quest,paint)
+@@ -4806,15 +4943,16 @@ end
+ 
+ -- Walking finishes cooperatively. Give the exact current job one shared
+ -- minimap/world-map repaint instead of waiting for an unrelated poll.
+-function AT.QueueCurrentAutoQuestPaint(path,stillCurrent,discard)
++function AT.QueueCurrentAutoQuestPaint(path,stillCurrent,discard,verifyPinClear)
+     if not (observer and wantRoute() and type(stillCurrent)=="function"
+         and type(path)=="table" and C_Timer and C_Timer.After) then call(discard);return end
+     if autoPaintPending then
+         if autoPaintPending.path~=path then call(autoPaintPending.discard) end
+         autoPaintPending.valid,autoPaintPending.path,autoPaintPending.discard=stillCurrent,path,discard
++        autoPaintPending.verifyPinClear=verifyPinClear==true
          return
      end
-@@ -3179,8 +3383,8 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
-                     end
-                 end
-             end
--            if chartInk and pt.map~=snapshot.selected.map then return end
--            local u,v,outside,blank=project(pt.map,pt.x,pt.y,id,true,points,early or chartInk~=nil)
-+            if (chartInk or modeInk) and pt.map~=snapshot.selected.map then return end
-+            local u,v,outside,blank=project(pt.map,pt.x,pt.y,id,true,points,early or chartInk~=nil or modeInk~=nil)
-             if u then
-                 local p={u,v,outside}
-                 if not early then points[i]=p end
-@@ -3330,7 +3534,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
-                     if not extends then flush();headX,headY=startX,startY end
-                     tailX,tailY=u,v
-                 end
--            elseif chartInk then
-+            elseif chartInk or modeInk then
-                 suspendWorldProjection("world-map chart projection incomplete")
-                 return
-             elseif pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town or pad.nativeObjective or pad.cave or pad.nativeStage) then
-@@ -3489,7 +3693,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
-         or flight and "travel advice only"
-         or calculating and "planning"
-         or "no walking geometry"
--    if chartInk and call(chartInk)~=true then
-+    if chartInk and call(chartInk)~=true or modeInk and call(modeInk.witness)~=true then
-         suspendWorldProjection("world-map chart witness changed")
-         return
+-    local pending={valid=stillCurrent,path=path,discard=discard}
++    local pending={valid=stillCurrent,path=path,discard=discard,verifyPinClear=verifyPinClear==true}
+     autoPaintPending=pending
+     C_Timer.After(0,function()
+         if autoPaintPending~=pending then return end
+@@ -4822,6 +4960,14 @@ function AT.QueueCurrentAutoQuestPaint(path,stillCurrent,discard)
+         if mapRoute and mapRoute.path==pending.path then return end
+         if not refreshing and wantRoute() and call(InCombatLockdown)~=true and call(pending.valid)==true then
+             AT.RefreshQuestRoute()
++            if pending.verifyPinClear and mapRoute and mapRoute.path==pending.path and call(pending.valid)~=true then
++                -- Suppress only this obsolete early paint. No pin, quest,
++                -- solver state, or scheduled reconciliation is changed.
++                painted,mapRoute,travelDetail=nil,nil,nil
++                routeStatus="position"
++                hide()
++                call(AT.HideWorldQuestRoute,"selected objective changed")
++            end
+         else
+             -- The scoped taxi-cell solve may not survive a withheld paint,
+             -- even when combat stops us before its live read can run.
+@@ -4941,6 +5087,9 @@ function AT.InitQuestRoute()
+         return nil
      end
+     local function onEvent(_,event,questID,nextMap)
++        if selectedTaxiEvents.watch.pinClear and event~="USER_WAYPOINT_UPDATED"
++            and not (event=="SUPER_TRACKING_CHANGED" and ordinary(questID) and questID==nil
++                and ordinary(nextMap) and nextMap==nil) then selectedTaxiEvents.watch.pinClear=false end
+         local readyRole=selectedTaxiEvents.readyRole
+         if readyRole and event~="SUPER_TRACKING_PATH_UPDATED"
+             and not (event=="QUEST_WATCH_UPDATE" and finite(questID) and questID==readyRole.quest
+@@ -5139,6 +5288,7 @@ function AT.InitQuestRoute()
+             if painted then painted.turn,painted.turnBasis=nil,nil end
+         end
+         if event=="USER_WAYPOINT_UPDATED" then
++            selectedTaxiEvents.watch.notePinClear(questID,nextMap)
+             call(AT.ClearClippedStitchedPin)
+             delayedTaxiChart=nil
+             if taxiManual then setTaxiRouteReceipts(taxiAuto,nil) end
+@@ -5194,6 +5344,7 @@ function AT.InitQuestRoute()
+             local watched,list=selectedTaxiEvents.watch.wake,selectedTaxiEvents.watch.list
+             selectedTaxiEvents.watch.wake,selectedTaxiEvents.watch.list=nil,nil
+             if watched and selectedTaxiEvents.watch.pending==watched then selectedTaxiEvents.watch.pending=nil else watched=nil end
++            local pinClear=selectedTaxiEvents.watch.consumePinClear()
+             if wantRoute() then
+                 local watchResumed=watched and not normal and selectedTaxiEvents.watch.resume(watched)
+                 if watchResumed then exteriorWake=watchResumed end
+@@ -5340,8 +5491,10 @@ function AT.InitQuestRoute()
+                 if roleWake or normal or wake or advanced or moved or first or outside or wakingManual or confirmed
+                     or watchResumed or pose and wakeNewFocusPose(pose) then
+                     selectedTaxiEvents.watch.renderList=normal and list or nil
++                    if normal and not (roleWake or wake or advanced or moved or first or outside or wakingManual
++                        or confirmed or watchResumed or exteriorWake) then selectedTaxiEvents.watch.pinClearPaint=pinClear end
+                     AT.RefreshQuestRoute()
+-                    selectedTaxiEvents.watch.renderList=nil
++                    selectedTaxiEvents.watch.pinClearPaint,selectedTaxiEvents.watch.renderList=nil,nil
+                 elseif watched then updateObserver() end
+                 manualTaxiWake=nil
+                 selectedTaxiEvents.watch.armReadyRole(nil)
+diff --git a/NQT/Walking.lua b/NQT/Walking.lua
+index d1e97e8..ad2f44c 100644
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -4645,9 +4645,10 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
+                 end or nil)
+             elseif cooperative and (job.source=="selected" or job.source=="watched" and job.from.selectedTaxiPaint
+                 and job.from.selectedTaxiPaint.watched) and not job.road
+-                and job.from.selectedTaxiPaint and AT.QueueCurrentAutoQuestPaint then
+-                local taxi=job.from.selectedTaxiPaint
+-                job.from.selectedTaxiPaint=nil
++                and (job.from.selectedTaxiPaint or job.from.nativePinClearPaint) and AT.QueueCurrentAutoQuestPaint then
++                local released=job.from.nativePinClearPaint
++                local taxi=job.from.selectedTaxiPaint or released
++                job.from.selectedTaxiPaint,job.from.nativePinClearPaint=nil,nil
+                 local last=path.waypoints[#path.waypoints]
+                 local map=C_Map
+                 local world,point
+@@ -4659,11 +4660,37 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
+                     and not path.caveStaging and not path.signedAlternative and path.yards>35
+                     and exactDryRetryGoal(job.best,taxi.goal) and finite(world) and world==job.originWorld
+                     and finite(x) and finite(y) and safe(AT.IsBundledRawStockWaypointCell,taxi.goal,world,x,y)==true then
+-                    AT.QueueCurrentAutoQuestPaint(path,function()
+-                        return state==job and job.path==path and safe(taxi.current)==true
+-                    end,(taxi.watched or taxi.late) and function()
+-                        if state==job and job.path==path then clear() end
+-                    end or nil)
++                    local shape
++                    if released then
++                        local points,cost,yards=path.waypoints,path.cumulativeYards,path.yards
++                        if not (clean(points) and type(points)=="table" and clean(cost) and type(cost)=="table"
++                            and #points>=2 and #points<=128 and #points==#cost and cost[#cost]==yards
++                            and not (job.usingBackup or path.measuredFloorOrigin or path.surveyedNarrowOrigin
++                                or path.nearbyApproach or path.observedApproach or path.verifiedTurnInApproach
++                                or path.durotarFloorArc or path.teldrassilFloorArc or path.gromgolApproach or path.freewindApproach)) then return end
++                        local trace={}
++                        for i,v in ipairs(points) do
++                            if not goodPlace(v) or v.map~=taxi.goal.map or not finite(cost[i]) then return end
++                            trace[i]={v,v.x,v.y,cost[i]}
++                        end
++                        shape=function()
++                            if not (rawequal(points,path.waypoints) and rawequal(cost,path.cumulativeYards)
++                                and #points==#trace and #cost==#trace and path.yards==yards) then return false end
++                            for i,v in ipairs(points) do
++                                local r=trace[i]
++                                if not (rawequal(r[1],v) and goodPlace(v) and v.map==taxi.goal.map
++                                    and r[2]==v.x and r[3]==v.y and finite(cost[i]) and r[4]==cost[i]) then return false end
++                            end
++                            return true
++                        end
++                    end
++                    if not shape or shape() then
++                        AT.QueueCurrentAutoQuestPaint(path,function()
++                            return state==job and job.path==path and safe(taxi.current)==true and (not shape or shape())
++                        end,not released and (taxi.watched or taxi.late) and function()
++                            if state==job and job.path==path then clear() end
++                        end or nil,released~=nil)
++                    end
+                 end
+             elseif job.quest==WAYPOINT_ID and not job.road and job.from.manualTaxiPaint and AT.QueueCurrentAutoQuestPaint then
+                 local taxi=job.from.manualTaxiPaint
+@@ -4937,7 +4964,7 @@ chooseWalkingPath = function(job)
+         if budget(why) or tryVerifiedBackup(job,why) or tryTanarisCoastObjective(job,why) or tryNearbyApproach(job,why) then return end
+         if type(path)=="table" and finite(path.targetIndex) then job.best=job.targets[path.targetIndex] end
+         if not job.best then failActiveDestination(job,why);return end
+-        acceptPath(job,path,why,nil,job.from.selectedTaxiPaint and cooperative)
++        acceptPath(job,path,why,nil,(job.from.selectedTaxiPaint or job.from.nativePinClearPaint) and cooperative)
+     end,function(why) return budget(why) or tryVerifiedBackup(job,why) or tryTanarisCoastObjective(job,why) or tryNearbyApproach(job,why) or tryAutomaticAlternate(job,why) end)
+ end
+ 
