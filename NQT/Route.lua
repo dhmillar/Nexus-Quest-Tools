@@ -13,8 +13,9 @@ local distanceSource, selectionSource, drawFailure
 local lastWalkAt,lastWalkMap
 local painted,trimSegment,trimFraction,taskArrivalAt,projectionWaitAt
 local newFocusPose,handedOffPose,indoorAuto,exteriorWake,taxiAuto
-local taxiManual,manualTaxiWake,indoorManual,delayedTaxiChart
+local taxiManual,manualTaxiWake,indoorManual,delayedTaxiChart,vehicleManual
 local watchingTaxiReturn,watchingIndoorPin,watchingManualObjective=false,false,false
+local watchingVehicleExit=false
 local worldRetread
 
 local function ordinary(value)
@@ -807,9 +808,11 @@ local function notePausedAutomaticRoute(quest,source,map,prior,onTaxi,advance)
 end
 
 
-local function manualTaxiPhase(t,onTaxi,inside,awaitChart)
+local function manualTaxiPhase(t,onTaxi,inside,awaitChart,seated)
     local m=t.maps
     if t.indoor and not rawequal(t.indoorReader,IsIndoors) then return false end
+    if t.seatReader and not (rawequal(t.seatReader,UnitInVehicle) and ordinary(t.seatChart)
+        and type(t.seatChart)=="function" and rawequal(t.seatChart,m.GetMapInfoAtPosition)) then return false end
     local function indoorMatches()
         local value=call(IsIndoors)
         return ordinary(value) and value==(inside==true)
@@ -829,10 +832,11 @@ local function manualTaxiPhase(t,onTaxi,inside,awaitChart)
         and rawequal(AT.IsBundledColdOutdoorPin,t.endpoint)) then return false end
     local _,build=call(GetBuildInfo)
     local side,taxi=call(UnitFactionGroup,"player"),call(t.taxi,"player")
+    local seat=call(UnitInVehicle,"player")
     if not (ordinary(side) and side==t.side and ordinary(build) and build==t.build
         and ordinary(taxi) and taxi==onTaxi and indoorMatches()
         and off(IsInInstance) and off(IsSwimming)
-        and off(UnitInVehicle,"player") and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)
+        and ordinary(seat) and seat==(seated==true) and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)
         and (onTaxi or off(IsFlying) and off(IsFalling))) then return false end
     if awaitChart then
         local ok,chart=pcall(t.best,"player")
@@ -886,10 +890,12 @@ local function captureManualPinProvider(t,kind)
     return manualPinProviderCurrent(t)
 end
 
-local function notePausedManualPin(map,prior,inside)
+local function notePausedManualPin(map,prior,inside,seated)
     local m,now=C_Map,call(GetTime)
     inside=inside==true
-    if prior and prior.indoor==inside and prior.map==map and rawequal(prior.maps,m)
+    if prior and (prior.seatReader~=nil)==(seated==true) and prior.indoor==inside
+        and (not seated or rawequal(prior.seatReader,UnitInVehicle))
+        and prior.map==map and rawequal(prior.maps,m)
         and rawequal(prior.char,AT.char) and rawequal(prior.db,AT.db)
         and rawequal(prior.taxi,UnitOnTaxi) and finite(now) and now>=prior.at then
         -- draw has freshly observed the blocking phase and raw chart.
@@ -910,14 +916,16 @@ local function notePausedManualPin(map,prior,inside)
     if not pin or inside and pin.map~=map then return end
     local t={map=map,world=parent==1415 and 0 or 1,goal=pin,owner=owner,epoch=epoch,at=now,
         indoor=inside,indoorReader=inside and IsIndoors or nil,
+        seatReader=seated and UnitInVehicle or nil,seatChart=seated and m.GetMapInfoAtPosition or nil,
         char=AT.char,db=AT.db,side=side,build=build,maps=m,pin=AT.GetManualTaxiWalkingPin,
         best=m.GetBestMapForUnit,info=m.GetMapInfo,position=m.GetPlayerMapPosition,forward=m.GetWorldPosFromMapPos,
         inverse=m.GetMapPosFromWorldPos,city=m.IsCityMap,body=UnitPosition,taxi=UnitOnTaxi,vector=CreateVector2D,
         ground=AT.IsRecoveredWaypointOriginGround,endpoint=AT.IsBundledColdOutdoorPin}
     local capturedProvider=captureManualPinProvider(t,kind)
     t.taxiPinProvider=not inside and capturedProvider or nil
-    if (not inside or capturedProvider)
-        and manualTaxiPhase(t,not inside,inside) and sameTaxiPin(t,call(t.pin,map)) then return t end
+    if (not (inside or seated) or capturedProvider)
+        and manualTaxiPhase(t,not (inside or seated),inside,false,seated) and sameTaxiPin(t,call(t.pin,map))
+        and (not seated or manualTaxiPhase(t,false,false,false,true) and manualPinProviderCurrent(t)) then return t end
 end
 
 -- The control signal is not position, a flight ID, or arrival. Only the
@@ -925,7 +933,7 @@ end
 local function manualTaxiPose(t,initial)
     local now=call(GetTime)
     if not finite(now) or now<t.at or now-t.at>.8 or not manualTaxiPhase(t,false)
-        or (t.indoor or t.changedTaxiChart) and not manualPinProviderCurrent(t) then return end
+        or (t.indoor or t.changedTaxiChart or t.seatReader) and not manualPinProviderCurrent(t) then return end
     local nav,source=call(AT.GetWalkingNavigationID)
     if not finite(nav) or nav~=-1 or not ordinary(source) or source~="waypoint" then return end
     local function xy(v)
@@ -951,6 +959,29 @@ local function manualTaxiPose(t,initial)
     if not (finite(back) and back==w and finite(bx) and finite(by)
         and (bx-x)^2+(by-y)^2<=.10^2
         and call(t.ground,{map=t.map,x=dx,y=dy},w,x,y,z)==true) then return end
+    if t.seatReader then
+        -- A map rectangle can contain the same body on more than one
+        -- chart. Ask the native continent hit-test at the exact body
+        -- point before the exit event can start an ordinary ground job.
+        local parent=w==0 and 1415 or 1414
+        local root=call(t.info,parent)
+        local kinds=Enum and Enum.UIMapType
+        local function typed(row,id,kind,up)
+            if not (ordinary(row) and type(row)=="table") then return false end
+            local a,b,c=rawget(row,"mapID"),rawget(row,"mapType"),rawget(row,"parentMapID")
+            return finite(a) and a==id and finite(b) and b==kind and finite(c) and c==up
+        end
+        if not typed(root,parent,kinds and kinds.Continent or 2,947) then return end
+        local id,v=call(t.inverse,w,call(t.vector,x,y),parent)
+        local u,k=xy(v)
+        if not (finite(id) and id==parent and frac(u,k) and (u~=0 or k~=0)) then return end
+        local W,P=call(t.forward,parent,v)
+        local X,Y=xy(P)
+        if not (finite(W) and W==w and finite(X) and finite(Y)
+            and (X-x)^2+(Y-y)^2<=.10^2) then return end
+        local hit=call(t.seatChart,parent,u,k)
+        if not typed(hit,t.map,kinds and kinds.Zone or 3,parent) then return end
+    end
     if initial or t.goal.map~=t.map then
         local goal=t.goal
         local targetWorld,s=call(t.forward,goal.map,call(t.vector,goal.x,goal.y))
@@ -973,7 +1004,7 @@ local function manualTaxiPose(t,initial)
     end
     if not sameTaxiPin(t,call(t.pin,t.map)) or not manualTaxiPhase(t,false) then return end
     -- Reject a phase/position swap from the last native owner observation.
-    if t.indoor or t.changedTaxiChart then
+    if t.indoor or t.changedTaxiChart or t.seatReader then
         if not manualPinProviderCurrent(t) then return end
         local outside=call(t.indoor and t.indoorReader or IsIndoors)
         if not ordinary(outside) or outside~=false then return end
@@ -984,6 +1015,11 @@ local function manualTaxiPose(t,initial)
         and (a-x)^2+(b-y)^2<=.10^2 and math.abs(c-z)<=.2 and
         rawequal(UnitPosition,t.body) and rawequal(AT.char,t.char) and rawequal(AT.db,t.db)
         and ordinary(stillOff) and stillOff==false and finite(raw) and raw==t.map) then return end
+    if t.seatReader then
+        local finalTime=call(GetTime)
+        if not (finite(finalTime) and finalTime>=now and finalTime-t.at<=.8
+            and manualTaxiPhase(t,false)) then return end
+    end
     if initial then t.x,t.y,t.wx,t.wy,t.z=dx,dy,x,y,z end
     return true
 end
@@ -1042,6 +1078,24 @@ local function setIndoorPinReceipt(t)
         watchingIndoorPin=active
         if active then call(observer.RegisterEvent,observer,"ZONE_CHANGED_INDOORS")
         else call(observer.UnregisterEvent,observer,"ZONE_CHANGED_INDOORS") end
+    end
+end
+
+-- An actual positive vehicle seat may suppress an existing manual route.
+-- Its native exit event requests a fresh ground check, not a vessel or
+-- an arrival coordinate. No watch or poll is added outside that receipt.
+local function setVehiclePinReceipt(t)
+    vehicleManual=t
+    local active=t~=nil
+    if observer and active~=watchingVehicleExit then
+        watchingVehicleExit=active
+        if active then
+            call(observer.RegisterEvent,observer,"UNIT_EXITED_VEHICLE")
+            call(observer.RegisterEvent,observer,"UNIT_ENTERED_VEHICLE")
+        else
+            call(observer.UnregisterEvent,observer,"UNIT_EXITED_VEHICLE")
+            call(observer.UnregisterEvent,observer,"UNIT_ENTERED_VEHICLE")
+        end
     end
 end
 
@@ -1146,6 +1200,11 @@ local function data(quest)
                 local tmap=call(C_Map and C_Map.GetBestMapForUnit,"player")
                 return nil,suspended,nil,tmap,true
             end
+            local seat=scopeWaypoint and ordinary(taxi) and taxi==false and call(UnitInVehicle,"player")
+            if ordinary(seat) and seat==true then
+                local vmap=call(C_Map and C_Map.GetBestMapForUnit,"player")
+                return nil,suspended,nil,vmap,false,true
+            end
         end
         return nil,suspended
     end
@@ -1234,8 +1293,8 @@ local function data(quest)
         end}
     end
     if manualExit then
-        origin.manualTaxiPaint={goal=manualExit.goal,strict=manualExit.indoor,changedTaxiChart=manualExit.changedTaxiChart,
-            coalescedIndoor=manualExit.coalescedIndoor,
+        origin.manualTaxiPaint={goal=manualExit.goal,strict=manualExit.indoor or manualExit.seatReader~=nil,
+            changedTaxiChart=manualExit.changedTaxiChart,boundTerminal=manualExit.coalescedIndoor or manualExit.seatReader~=nil,
             crossChart=manualExit.goal.map~=manualExit.map,current=function()return manualTaxiPose(manualExit,false) end}
     end
     local path, selected, why
@@ -1256,7 +1315,7 @@ local function data(quest)
     if bodyGoal and path and not sameColdQuestPath(path,selected,bodyGoal) then path,selected,why=nil,nil,"position" end
     if manualExit and path and (not selected or selected.map~=manualExit.goal.map
         or selected.x~=manualExit.goal.x or selected.y~=manualExit.goal.y or path.roadAware
-        or (manualExit.indoor or manualExit.goal.map~=manualExit.map)
+        or (manualExit.indoor or manualExit.seatReader or manualExit.goal.map~=manualExit.map)
             and (not sameColdQuestPath(path,selected,manualExit.goal) or path.verifiedDryFeeder
                 or path.durotarFloorArc or path.teldrassilFloorArc)
         or not manualTaxiPose(manualExit,false)) then
@@ -3026,6 +3085,7 @@ local function draw()
         indoorAuto,exteriorWake=nil,nil
         setTaxiRouteReceipts(nil)
         setIndoorPinReceipt(nil)
+        setVehiclePinReceipt(nil)
         hide(); return
     end
     local source=AT.GetWalkingNavigationID or AT.GetQuestNavigationID or AT.GetFocusedQuestID
@@ -3058,9 +3118,10 @@ local function draw()
         worldRetread=nil
         setTaxiRouteReceipts(nil)
         setIndoorPinReceipt(nil)
+        setVehiclePinReceipt(nil)
         routeStatus="no_quest"; hide(); return
     end
-    local ok,d,reason,gapMap,pausedChart,observedTaxi=pcall(data,quest)
+    local ok,d,reason,gapMap,pausedChart,observedTaxi,observedSeat=pcall(data,quest)
     if not ok or not d then
         if oldPaint then oldPaint.turn,oldPaint.turnBasis=nil,nil end
         worldRetread=nil
@@ -3094,6 +3155,9 @@ local function draw()
             if waypoint and quest==-1 then setTaxiRouteReceipts(nil,notePausedManualPin(pausedChart,taxiManual))
             else setTaxiRouteReceipts(notePausedAutomaticRoute(quest,origin,pausedChart,taxiAuto,true)) end
         else setTaxiRouteReceipts(nil) end
+        if routeStatus=="not_walking" and observedSeat and waypoint and quest==-1 and finite(pausedChart) then
+            setVehiclePinReceipt(notePausedManualPin(pausedChart,vehicleManual,false,true))
+        else setVehiclePinReceipt(nil) end
         if routeStatus=="interior" and finite(pausedChart) then
             if waypoint and quest==-1 then
                 indoorAuto=nil
@@ -3129,6 +3193,7 @@ local function draw()
     positionLost,indoorAuto=nil,nil
     setTaxiRouteReceipts(nil)
     setIndoorPinReceipt(nil)
+    setVehiclePinReceipt(nil)
     if not d.readyBody then newFocusPose=nil end
     if d.caveStagingAt then
         painted,currentPath,arrival,taskArrivalAt=nil,nil,nil,nil
@@ -3350,6 +3415,7 @@ stopRoute=function()
     autoPaintPending,handedOffPose,indoorAuto,exteriorWake,delayedTaxiChart=nil,nil,nil,nil,nil
     setTaxiRouteReceipts(nil)
     setIndoorPinReceipt(nil)
+    setVehiclePinReceipt(nil)
     if AT.ResetNativeWaypointArrival then AT.ResetNativeWaypointArrival() end
     if AT.CancelQuestWalking then AT.CancelQuestWalking() end
     if AT.ReleaseBundledWalkingCaches then AT.ReleaseBundledWalkingCaches() end
@@ -3680,7 +3746,7 @@ function AT.InitQuestRoute()
     observer=CreateFrame("Frame")
     local nativeChanged,nativePathUpdated,warmPath,normalEvent,positionWake,movingReady,firstReady,visibleReady,visiblePacket,questWaypoint
     local interiorWake,manualWake,selectedEndpointWake,indoorPinWake
-    local manualChartWake,otherNormalEvent
+    local manualChartWake,otherNormalEvent,vehicleExitWake,vehicleChartWake
     local function plottedReadyFinisher()
         local snapshot=painted and painted.snapshot
         if scopeTurnIn and selectionSource=="nearby-turn-in" and snapshot and snapshot.path
@@ -3696,6 +3762,19 @@ function AT.InitQuestRoute()
             if indoorManual and scopeWaypoint then indoorPinWake=indoorManual
             elseif indoorAuto then interiorWake=indoorAuto
             else return end
+        elseif event=="UNIT_ENTERED_VEHICLE" then
+            if ordinary(questID) and questID=="player" then
+                vehicleExitWake=nil
+                setVehiclePinReceipt(nil)
+            end
+            return
+        elseif event=="UNIT_EXITED_VEHICLE" then
+            local t=vehicleManual
+            if vehicleExitWake or not (t and scopeWaypoint and routeStatus=="not_walking"
+                and ordinary(questID) and questID=="player" and rawequal(t.seatReader,UnitInVehicle)) then return end
+            local seat,taxi=call(t.seatReader,"player"),call(t.taxi,"player")
+            if not (ordinary(seat) and seat==false and ordinary(taxi) and taxi==false) then return end
+            vehicleExitWake=t
         elseif event=="PLAYER_CONTROL_GAINED" then
             -- This is a generic control event, not native evidence of a
             -- flight or a landing. A currently owned, actually observed
@@ -3763,6 +3842,7 @@ function AT.InitQuestRoute()
                 if taxiManual and routeStatus=="not_walking" then manualChartWake=taxiManual
                 elseif indoorManual and routeStatus=="interior" then manualChartWake=indoorManual
                 elseif delayedTaxiChart then manualChartWake=delayedTaxiChart end
+                if vehicleManual and routeStatus=="not_walking" then vehicleChartWake=vehicleManual end
             else
                 otherNormalEvent=true
                 delayedTaxiChart=nil
@@ -3781,12 +3861,13 @@ function AT.InitQuestRoute()
             delayedTaxiChart=nil
             if taxiManual then setTaxiRouteReceipts(taxiAuto,nil) end
             if indoorManual then setIndoorPinReceipt(nil) end
+            if vehicleManual then setVehiclePinReceipt(nil) end
             call(AT.RevokeStationaryNativePinHold)
             if AT.ResetNativeWaypointArrival then AT.ResetNativeWaypointArrival() end
             call(AT.OnPinnedTravelNativeWaypointChanged)
         end
         if event=="PLAYER_REGEN_ENABLED" and not wantRoute() then
-            if not eventPending then normalEvent,manualChartWake,otherNormalEvent=nil,nil,nil end
+            if not eventPending then normalEvent,manualChartWake,otherNormalEvent,vehicleChartWake=nil,nil,nil,nil end
             pcall(updateStockQuestArrow);updateObserver();return
         end
         if eventPending then return end
@@ -3796,6 +3877,9 @@ function AT.InitQuestRoute()
             local normal,changed,path,previous,pose,ready,initial,visible,packet=normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake,movingReady,firstReady,visibleReady,visiblePacket
             local pendingWaypoint,interior=questWaypoint,interiorWake
             local manual,endpoint,leftInterior=manualWake,selectedEndpointWake,indoorPinWake
+            local vehicle=vehicleExitWake
+            local vehicleChart=vehicle and rawequal(vehicleChartWake,vehicle) and not otherNormalEvent
+            vehicleExitWake,vehicleChartWake=nil,nil
             local chartManual=manual and rawequal(manualChartWake,manual) and not otherNormalEvent
             -- A tagged sole-manual-watch objective has its own strict
             -- current stock and watch proof, even when this same batch
@@ -3848,7 +3932,13 @@ function AT.InitQuestRoute()
                     end
                 end
                 local wakingManual
-                if manual and taxiManual==manual and routeStatus=="not_walking" then
+                if vehicle and rawequal(vehicleManual,vehicle) and routeStatus=="not_walking" then
+                    -- One-shot. No valid dry pose means the ordinary route
+                    -- stays withheld; never wait for a guessed exit chart.
+                    setVehiclePinReceipt(nil)
+                    if not normal or vehicleChart then wakingManual=currentManualTaxiGround(vehicle) end
+                    if wakingManual then manualTaxiWake=wakingManual end
+                elseif manual and taxiManual==manual and routeStatus=="not_walking" then
                     -- Consume the observed taxi. Only a clean missing
                     -- chart can defer the same authority to a later event.
                     setTaxiRouteReceipts(taxiAuto,nil)

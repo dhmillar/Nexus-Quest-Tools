@@ -774,9 +774,21 @@ do
         return not not (gap and gap>witness.remotePeak and gap<=witness.localXP
             and (not witness.prepared or materialApproachNear(witness.prepared,currentRankingPosition(s.currentMap))))
     end
+    local function clusterChoice(options,s)
+        local gap=rewardGap(s)
+        for i,choice in ipairs(options) do
+            if gap and gap>choice.remotePeak and gap<=choice.localXP then return i end
+        end
+    end
     function AT.HasLevelingNextLevelRankChange(s,preparedOnly)
         local window=s and s.levelingNextLevelRank
-        return window and (not preparedOnly or window.prepared) and current(s) and inside(window,s)~=window.applied
+        if not (window and current(s)) then return end
+        if window.clusters then
+            local slots=questlogSlots(C_QuestLog,s)
+            local chosen=id(slots) and slots>=5 and clusterChoice(window.clusters,s) or nil
+            return not preparedOnly and chosen~=window.selected
+        end
+        return (not preparedOnly or window.prepared) and inside(window,s)~=window.applied
     end
     function AT.LevelingSlotRankChanged(s)
         local applied=s and s.levelingSlotRank
@@ -912,6 +924,45 @@ do
             if candidate.tier~=2 then break end
             local near=candidate.area
             if near.here and near.map==snapshot.currentMap then
+                -- One verified local course can coexist with other local
+                -- contacts. Compare only that complete course, never
+                -- borrow XP or prerequisites from another pickup.
+                if slots>=5 and near.confirmed>=3 and near.confirmed<=16 and count>=3
+                    and total>near.preferredVerified and exactKnownStandardSlots(Q,snapshot,slots) then
+                    local clusters=read(AT.GetLevelingIndependentLocalCourses,near,snapshot,math.min(4,count-1),slots)
+                    if clusters then
+                        local choices={}
+                        for _,c in ipairs(clusters) do
+                            local bound=math.max(0,c.localXP-c.least)
+                            local optimistic=0
+                            for j=1,c.count do optimistic=optimistic+awards[j] end
+                            c.remotePeak=math.max(bound,optimistic)
+                            if c.localXP>c.remotePeak and c.localXP<total then choices[#choices+1]=c end
+                        end
+                        if #choices>0 then
+                            for _,r in ipairs(far.rows) do
+                                if r.actionable and not r.partyDeferred and not knownNoXP(r) then
+                                    local live=read(_G.GetQuestLogRewardXP,r.id)
+                                    if not id(live) then live=read(Q.GetQuestRewardXP,r.id) end
+                                    if not (live==r.xp and read(Q.IsOnQuest,r.id)==false
+                                        and read(Q.IsQuestFlaggedCompleted,r.id)==false and read(Q.IsQuestDisabledForSession,r.id)==false
+                                        and read(Q.IsQuestTrivial,r.id)==false and read(Q.IsRepeatableQuest,r.id)==false
+                                        and read(Q.GetRequiredMoney,r.id)==0) then return end
+                                end
+                            end
+                            local chosen=clusterChoice(choices,snapshot)
+                            snapshot.levelingNextLevelRank={clusters=choices,selected=chosen}
+                            if chosen then
+                                local c=choices[chosen]
+                                c.otherId,c.remoteXP=far.id,total
+                                near.nextLevelComparison=c
+                                table.remove(candidates,i)
+                                table.insert(candidates,1,candidate)
+                            end
+                            return
+                        end
+                    end
+                end
                 -- This is a first-level choice, not a replacement for
                 -- the larger complete-zone forecast. Only compare bounded
                 -- same-contact courses with space, apart from slot ranking.
@@ -2307,6 +2358,91 @@ function AT.GetLevelingLocalLevelCourse(area,rows,s)
         end
     end
     return start.actor
+end
+-- Within a small local forecast, partition by exact live NPC starts;
+-- an incomplete/disqualified member can never lend a reward to its group.
+function AT.GetLevelingIndependentLocalCourses(area,s,limit,slots)
+    local faction=read(UnitFactionGroup,"player")
+    if not (id(limit) and limit<=4 and area.map==s.currentMap and s.currentPlaceID==area.id
+        and faction and read(UnitIsDeadOrGhost,"player")==false and read(IsInInstance)==false
+        and read(UnitOnTaxi,"player")==false and read(IsInRaid)==false) then return end
+    local Q=C_QuestLog
+    local groups,contacts={},0
+    for _,row in ipairs(area.rows) do
+        if row.actionable and row.action=="pick_up" and row.giver and not row.partyDeferred then
+            local start=pickupContact(area,row,area.map) or stockPreviewContact(area,row,s)
+            if start and start.faction==faction then
+                local npc=start.npc
+                if not groups[npc] then groups[npc]={actor=start.actor,rows={},sum=0};contacts=contacts+1 end
+                local g=groups[npc]
+                if not g.blocked then
+                    local q=row.id
+                    local src=area.sources[q]
+                    local live=read(_G.GetQuestLogRewardXP,q)
+                    if not id(live) then live=read(Q.GetQuestRewardXP,q) end
+                    if not (src and src.offerMap==area.map and src.offerPlaceID==area.id
+                        and src.quest and src.quest.eligible==true and src.quest.confirmed==true
+                        and safeTitle(row.name) and safeTitle(read(AT.GetLevelingFieldGoal,q)) and g.actor==start.actor and row.xpConfidence=="verified" and id(row.xp) and live==row.xp
+                        and not (row.groupAdvice or row.materialsReady or row.reputationGoal or row.delivery
+                            or row.crossChartWork or row.completionWindow or row.fee or row.objectStarter)
+                        and s.completed and s.completed[q]==false and read(Q.IsOnQuest,q)==false
+                        and read(Q.IsQuestFlaggedCompleted,q)==false and read(Q.IsQuestDisabledForSession,q)==false
+                        and read(Q.IsQuestTrivial,q)==false and read(Q.IsRepeatableQuest,q)==false
+                        and read(Q.IsQuestReplayable,q)==false and read(Q.GetRequiredMoney,q)==0) then
+                        g.blocked=true
+                    else
+                        g.rows[#g.rows+1]=row;g.sum=g.sum+row.xp
+                    end
+                end
+            end
+        end
+    end
+    if contacts<2 then return end -- the original whole-zone comparison still applies
+    local options={}
+    for npc,g in pairs(groups) do
+        local rows=g.rows
+        if not g.blocked and #rows>=2 and #rows<=limit then
+            local scoped={id=area.id,kind="zone",map=area.map,here=true,rows=rows,sources=area.sources,
+                preferredVerified=g.sum,preferredEstimated=0,preferredUnknown=0,preferredCount=#rows,preferredZero=0}
+            local localWork=read(AT.GetLevelingLocalPayoutEvidence,scoped,s,slots)
+            local actor=localWork and not localWork.carriedPreparation and read(AT.GetLevelingLocalLevelCourse,area,rows,s)
+            if actor and localWork.count==#rows and localWork.reported==g.sum then
+                local ids,titles,least={}, {},rows[1].xp
+                for i,r in ipairs(rows) do
+                    ids[i],titles[i]=r.id,r.name
+                    least=math.min(least,r.xp)
+                end
+                options[#options+1]={npc=npc,actor=actor,quest=ids[1],questName=titles[1],peer=ids[2],peerName=titles[2],
+                    titles=titles,ids=ids,count=#ids,localXP=g.sum,least=least}
+            end
+        end
+    end
+    if #options==0 then return end
+    table.sort(options,function(a,b)
+        if a.count~=b.count then return a.count<b.count end
+        if a.localXP~=b.localXP then return a.localXP>b.localXP end
+        return a.quest<b.quest
+    end)
+    return options
+end
+-- Read only the selected course, and only where the current itinerary
+-- still contains its genuine matching contact. Manual area previews
+-- keep their usual order and all other quests remain browsable.
+function AT.GetLevelingRankedCourseEntries(area,plan,capacity)
+    local course=area.nextLevelComparison
+    if not (course and course.ids and id(capacity) and capacity>=course.count) then return end
+    local first=plan.byID[course.quest]
+    local ref=first and first.previewContact
+    if not (ref and ref.npc==course.npc and ref.actor==course.actor and ref.map==area.map) then return end
+    local peers={}
+    for i=2,#course.ids do
+        local e=plan.byID[course.ids[i]]
+        local at=e and e.previewContact
+        if not (at and at.npc==ref.npc and at.actor==ref.actor and at.map==ref.map and at.faction==ref.faction
+            and math.abs(at.x-ref.x)+math.abs(at.y-ref.y)<=.003) then return end
+        peers[#peers+1]=e
+    end
+    return first,peers,ref
 end
 -- Keep the two-member evidence API for adjacent planner paths/tests.
 function AT.GetLevelingLocalLevelPair(area,first,peer,s)
@@ -5025,7 +5161,11 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         if reading and not sameStep(reading,stepStamp(entry,a)) then
             self.reading,entry=nil,nil
         end
-        local e=entry or direct or selected or plan.entries[1]
+        local courseFirst,courseGroup,courseContact
+        if not (entry or direct or selected or self.preview or self.followHere or self.chosen or self.roadbook) and rank==1 then
+            courseFirst,courseGroup,courseContact=AT.GetLevelingRankedCourseEntries(a,plan,cap)
+        end
+        local e=entry or direct or selected or courseFirst or plan.entries[1]
         local item,camp=e.item,e.camp
         self.area,self.item,self.active=a,item,e
         self.mapOwner,self.mapCharacter=AT.char,characterKey()
@@ -5204,12 +5344,15 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         label(self.goalLabel,self,x,line+(short and 5 or 10),r,16,goalLabel..(unlock and "  /  CHAIN IN STEPS" or ""))
         local goalBottom=buttons-(noticeText and 36 or 7)
         local sweep,shared,killOnly,groupHere,totalHere,previewContact
-        if not sole then
+        if courseFirst then
+            groupHere,totalHere,previewContact=courseGroup,#courseGroup+1,courseContact
+            self.contactGroup=nil -- advisory only, no automatic acceptance-to-route handoff
+        elseif not sole then
             sweep,shared,killOnly=fieldPartner(a,e,plan.byID,cap)
             self.contactGroup=contactCompanions(plan,e,cap)
             groupHere,totalHere,previewContact=contactCompanions(plan,e,cap,true)
         else self.contactGroup=nil end
-        self:RememberStockContact(a,e,not sole and groupHere,not sole and previewContact)
+        self:RememberStockContact(a,e,not sole and not courseFirst and groupHere,not sole and not courseFirst and previewContact)
         local heldPair=not (sole or shared or groupHere) and AT.GetLevelingHeldFieldPair(a,e,w.result,cap)
         if heldPair and not unlock then
             label(self.goalLabel,self,x,line+(short and 5 or 10),r,16,goalLabel.."  /  SHARED FIELD")
@@ -10348,7 +10491,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if not a or not (a.prospects and #a.rows>0) then return end
         local playerLocation=id(snapshot.currentMap) and id(snapshot.level)
         local order=expedition(a,snapshot,contacts,capacity,origin)
-        local first=order.entries[1]
+        local courseFirst,coursePeers,courseContact=AT.GetLevelingRankedCourseEntries(a,order,capacity)
+        local first=courseFirst or order.entries[1]
         local starts,reported,estimated,unknown,groups,zero=AT.GetLevelingPartyPlanEvidence(a)
         local canChoose=playerLocation and capacity and capacity>0 and starts>0
             and first and first.item.actionable and not first.item.partyDeferred and not knownNoXP(first.item)
@@ -10361,7 +10505,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         elseif capacity==0 then blocks[1]="Free a quest log slot before accepting."
         elseif not capacity then blocks[1]="Quest log capacity is not reported." end
         if order.rewardFirst then blocks[1]="Finish the separate objectives and hand in each quest. No travel time verified." end
-        local single=canChoose and order.singleReward
+        local single=canChoose and not courseFirst and order.singleReward
         if single then blocks[1]="This quest's reported XP is paid after hand-in. Travel time is not verified." end
         local take={}
         local stopYield,stopOrder,compactSteps,sequentialStep,fieldPair,heldField
@@ -10385,8 +10529,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local excluded={[first.item.id]=true}
             local buddies,contact
             if not single then
-                local group,_,proof=contactCompanions(order,first,capacity,true)
-                buddies,contact=group,proof
+                if courseFirst then buddies,contact=coursePeers,courseContact
+                else
+                    local group,_,proof=contactCompanions(order,first,capacity,true)
+                    buddies,contact=group,proof
+                end
             end
             local names
             if buddies then
@@ -10502,7 +10649,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         local chapter,canFollow=AT.GetLevelingChapterHorizon(a,first,snapshot)
         return {id=a.id,kind="outdoor",stage="expedition",title=a.name,mapID=a.map,chapter=chapter,canFollow=canFollow,stopYield=stopYield,
-            rewardFirst=order.rewardFirst,singleReward=single,fieldPair=fieldPair,heldField=heldField,
+            rewardFirst=courseFirst and stopOrder~=nil or order.rewardFirst,singleReward=single,fieldPair=fieldPair,heldField=heldField,
             horizon=single and {kind="quick_level",payout=single.payout,gap=single.gap,unchecked=true,sameCamp=true} or nil,
             stopOrder=stopOrder,compactSteps=compactSteps,sequentialStep=stopOrder and sequentialStep or nil,
             disposition=canChoose and "actionable" or "preview",steps=take,blockers=blocks,
@@ -10679,7 +10826,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local fresh,ranked=freshRankedArea(t.area)
                 local cap=questlogSlots(C_QuestLog,w.result)
                 local contacts=fresh and openPickupContacts(fresh,w.result)
-                local first=fresh and expedition(fresh,w.result,contacts,cap).entries[1]
+                local order=fresh and expedition(fresh,w.result,contacts,cap)
+                local first=order and (AT.GetLevelingRankedCourseEntries(fresh,order,cap) or order.entries[1])
                 local updated=fresh and fromOutdoor(fresh,w.result,cap,contacts,nil,p.horizon and p.horizon.kind=="quick_level")
                 local firstLeg=updated and updated.steps[1]
                 if not (fresh and first and firstLeg and updated.disposition=="actionable" and

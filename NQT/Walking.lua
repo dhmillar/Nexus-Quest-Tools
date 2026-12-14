@@ -4261,7 +4261,7 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
                     local x,y=safe(function()return point:GetXY()end)
                     endpoint=finite(world) and world==job.originWorld and finite(x) and finite(y)
                         and safe(cell,taxi.goal,world,x,y)==true
-                    if endpoint and (taxi.changedTaxiChart or taxi.coalescedIndoor) then
+                    if endpoint and (taxi.changedTaxiChart or taxi.boundTerminal) then
                         local atlas,points,distances=AT.NQTDB,path.waypoints,path.cumulativeYards
                         local l,m,n=last.map,last.x,last.y
                         local count,yards,nav=#points,path.yards,path.navVersion
@@ -4271,7 +4271,7 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
                                 and rawequal(AT.IsBundledRawStockWaypointCell,cell)
                                 and rawequal(path.waypoints,points) and rawequal(path.cumulativeYards,distances)
                                 and #points==count and path.yards==yards and path.navVersion==nav
-                                and (not taxi.coalescedIndoor or finite(yards) and clean(distances) and type(distances)=="table"
+                                and (not taxi.boundTerminal or finite(yards) and clean(distances) and type(distances)=="table"
                                     and #distances==count and distances[count]==yards)
                                 and rawequal(points[count],last) and last.map==l and last.x==m and last.y==n
                                 and exactDryRetryGoal(job.best,taxi.goal)) then return false end
@@ -4282,9 +4282,9 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
                         end
                     end
                 end
-                if endpoint and taxi.coalescedIndoor and not recheckTaxiCell then
-                    -- A coalesced indoor exit also binds an exact endpoint:
-                    -- a later callback cannot substitute a path/cost/target.
+                if endpoint and taxi.boundTerminal and not recheckTaxiCell then
+                    -- Strict exit wakes bind even an exact endpoint. A later
+                    -- callback cannot substitute the path, cost or target.
                     local points,costs=path.waypoints,path.cumulativeYards
                     local count,yards,version=#points,path.yards,path.navVersion
                     local l,m,n=last.map,last.x,last.y
