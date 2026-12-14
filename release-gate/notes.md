@@ -1,6 +1,6 @@
-# Nexus Quest Tools 1.5.1932
+# Nexus Quest Tools 1.5.1933
 
-- Dungeon Guide: opening a linked quest step now reflects a newly accepted quest, a quest ready to turn in, or a quest just completed, without asking you to close the chain or select a different quest.
-- The embedded Dungeon Guide map now marks verified outdoor hand-in NPCs instead of showing only the zone when the current game marker and recorded recipient agree. It leaves your existing waypoint and tracking alone.
+- Level Guide keeps a verified nearby turn-in in the leveling plan when the game leaves an optional map-marker field blank. A nearby hand-in that gets you to the next level won't be skipped in favor of a distant pickup for that reason.
+- Existing pinned walking routes reappear when you pan or zoom them back into view in OpenMap's stitched world map. This redraw reuses the checked route. It does not move the pin or start a new route calculation.
 
-Verified offline on WoW Forever builds 71139, 71309, and 71346.
+Verified in offline fixtures for WoW Forever builds 71139, 71309, and 71346.
