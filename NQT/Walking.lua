@@ -4162,6 +4162,7 @@ local function queueManualFirstPaint(job,path,latest)
     local r=job.manualFirstPaint
     job.manualFirstPaint=nil
     local finish=path.waypoints[#path.waypoints]
+    local crossing=r and r.crossing
     local literal=goodPlace(finish) and finish.map==job.best.map and math.abs(finish.x-job.best.x)<=1e-10
         and math.abs(finish.y-job.best.y)<=1e-10
     if not (r and not job.dryRetry and AT.QueueCurrentAutoQuestPaint and path.roadAware==false
@@ -4171,8 +4172,10 @@ local function queueManualFirstPaint(job,path,latest)
             or path.verifiedTurnInApproach or path.signedAlternative or path.gromgolApproach
             or path.freewindApproach or path.durotarFloorArc or path.teldrassilFloorArc or path.caveStaging)
         and exactDryRetryGoal(job.best,latest.directManualRaw) and latest.key==job.key
-        and goodPlace(finish) and finish.map==job.best.map and latest.points[1]
-        and exactDryRetryGoal(latest.points[1],job.best) and #latest.points==1
+        and goodPlace(finish) and (finish.map==job.best.map or crossing and finish.map==job.from.map)
+        and latest.points[1] and exactDryRetryGoal(latest.points[1],job.best) and #latest.points==1
+        and (not crossing or not latest.nativeProjection and not path.continentProjectionCarrier
+            and not path.openMapCrossZoneProjection and not path.coldForwardWaypoint)
         and nativePinPlacementRevision==r.epoch and rawequal(AT.char,r.character)
         and rawequal(AT.db,r.db) and rawequal(C_Map,r.maps)) then return end
     local ended=time()
@@ -4213,8 +4216,8 @@ local function queueManualFirstPaint(job,path,latest)
             and math.abs(z-job.originZ)<=.20 and (x-job.originWorldX)^2+(y-job.originWorldY)^2<=.10^2) then return end
         return x,y,z,w
     end
-    local terminalCurrent,contourCurrent
-    if not literal then
+    local terminalCurrent,contourCurrent,crossTraceCurrent
+    if crossing or not literal then
         -- A bundled ordinary walk can finish at the center of the exact
         -- dry cell clicked by the user. This fills its first paint only:
         -- never move the pin, add a terminal stroke, or grant arrival.
@@ -4229,6 +4232,8 @@ local function queueManualFirstPaint(job,path,latest)
         local api,addon=OpenMapAPI,OpenMap
         local resolve,mod,read
         local noncompeting=AT.IsNoncompetingOpenMapNativePin
+        if crossing and (not rawequal(r.crossAPI,api) or not rawequal(r.crossAddon,addon)
+            or not rawequal(r.crossRead,AT.GetManualTaxiWalkingPin) or not rawequal(r.crossNoncompeting,noncompeting)) then return end
         if not clean(api) or not clean(addon) then return end
         if addon~=nil or api~=nil then
             if type(api)~="table" or not finite(api.version) or api.version<7 or not clean(api.major)
@@ -4239,6 +4244,8 @@ local function queueManualFirstPaint(job,path,latest)
             read=mod.WaypointPoint
             if not clean(read) or type(read)~="function" then return end
         elseif not job.nativeOwner then return end
+        if crossing and (not rawequal(r.crossModule,mod) or not rawequal(r.crossResolver,resolve)
+            or not rawequal(r.crossWaypoint,read)) then return end
         local function authority()
             if not (rawequal(api,OpenMapAPI) and rawequal(addon,OpenMap)
                 and rawequal(noncompeting,AT.IsNoncompetingOpenMapNativePin)) then return false end
@@ -4257,6 +4264,33 @@ local function queueManualFirstPaint(job,path,latest)
                 and rawequal(job.best,goal) and goodPlace(goal) and goal.map==gm and goal.x==gx and goal.y==gy
         end
         local world=job.originWorld
+        if crossing then
+            -- A cooperative solve has not yet reached either renderer.
+            -- Bind only this ordinary trace and its entire cost prefix;
+            -- never repair, append, or retry a different cross-zone path.
+            if n>512 or not clean(points[1]) or not goodPlace(points[1]) or points[1].map~=job.from.map
+                or not rawequal(atlas.RouteWorlds,r.crossWorlds) or not rawequal(r.crossWorlds[world],r.crossTerrain)
+                or not rawequal(r.crossTerrain.tiles,r.crossTiles) then return end
+            local trace,previous={},nil
+            for i=1,n do
+                local p,c=points[i],costs[i]
+                if not clean(p) or not goodPlace(p) or (p.map~=job.from.map and p.map~=gm) or not finite(c)
+                    or (previous and c<previous) then return end
+                trace[i]={p,p.map,p.x,p.y,c}
+                previous=c
+            end
+            crossTraceCurrent=function()
+                if not contourCurrent() or not rawequal(r.crossRead,AT.GetManualTaxiWalkingPin)
+                    or not rawequal(atlas.RouteWorlds,r.crossWorlds) or not rawequal(r.crossWorlds[world],r.crossTerrain)
+                    or not rawequal(r.crossTerrain.tiles,r.crossTiles) then return false end
+                for i,t in ipairs(trace) do
+                    local p,c=points[i],costs[i]
+                    if not rawequal(p,t[1]) or not clean(p) or not goodPlace(p) or p.map~=t[2] or p.x~=t[3] or p.y~=t[4]
+                        or not finite(c) or c~=t[5] then return false end
+                end
+                return true
+            end
+        end
         local priorX,priorY
         terminalCurrent=function()
             if not (owner() and contourCurrent() and rawequal(atlas,AT.NQTDB) and rawequal(cell,AT.IsBundledRawStockWaypointCell)) then return false end
@@ -4268,8 +4302,15 @@ local function queueManualFirstPaint(job,path,latest)
             local u,k=readXY(v)
             if not (finite(id) and id==fm and finite(u) and finite(k)
                 and math.abs(u-fx)<=1e-6 and math.abs(k-fy)<=1e-6
-                and safe(r.endpoint,finish,w)==true and safe(cell,goal,w,x,y)==true and authority()
+                and (crossing or safe(r.endpoint,finish,w)==true) and safe(cell,goal,w,x,y)==true and authority()
                 and owner() and contourCurrent() and rawequal(atlas,AT.NQTDB) and rawequal(cell,AT.IsBundledRawStockWaypointCell)) then return false end
+            if crossing then
+                local W,v=safe(r.forward,gm,safe(r.vector,gx,gy))
+                local A,B=readXY(v)
+                if not (finite(W) and W==w and finite(A) and finite(B)
+                    and safe(r.endpoint,goal,w)==true and safe(cell,goal,w,A,B)==true
+                    and (fm==gm or safe(cell,finish,w,A,B)==true)) then return false end
+            end
             priorX,priorY=x,y
             return true
         end
@@ -4321,6 +4362,17 @@ local function queueManualFirstPaint(job,path,latest)
             local A,B=readXY(b)
             if not (finite(W) and W==w and finite(A) and finite(B) and (A-x)^2+(B-y)^2<=.10^2
                 and typed(safe(r.hit,parent,U,V),job.from.map,zone,parent) and terminalCurrent()) then return false end
+            if crossing then
+                local gm=job.best.map
+                local map,pos=safe(r.inverse,w,safe(r.vector,g,h),parent)
+                local X,Y=readXY(pos)
+                if not (typed(safe(r.info,gm),gm,zone,parent) and off(r.city,gm)
+                    and finite(map) and map==parent and goodPlace({map=map,x=X,y=Y}) and (X~=0 or Y~=0)) then return false end
+                local bw,q=safe(r.forward,parent,pos)
+                local gx,gy=readXY(q)
+                if not (finite(bw) and bw==w and finite(gx) and finite(gy) and (gx-g)^2+(gy-h)^2<=.10^2
+                    and typed(safe(r.hit,parent,X,Y),gm,zone,parent)) then return false end
+            end
         end
         local p,actualOwner,epoch=safe(AT.GetManualTaxiWalkingPin,job.from.map)
         local X,Y,Z=pose()
@@ -4330,10 +4382,11 @@ local function queueManualFirstPaint(job,path,latest)
             and rawequal(actualOwner,job.nativeOwner or job.openOwner) and exactDryRetryGoal(p,job.best)
             and (not contourCurrent or contourCurrent() and rawequal(r.cell,AT.IsBundledRawStockWaypointCell)
                 and rawequal(r.atlas,AT.NQTDB) and rawequal(r.hit,r.maps.GetMapInfoAtPosition))
+            and (not crossTraceCurrent or crossTraceCurrent())
     end,contourCurrent and function()
         -- A lost native witness alone may still use the ordinary later
-        -- poll. Only discard this job if its result was actually altered.
-        if state==job and job.path==path and not contourCurrent() then clear() end
+        -- poll. Discard only altered result geometry or terrain provenance.
+        if state==job and job.path==path and (not contourCurrent() or crossTraceCurrent and not crossTraceCurrent()) then clear() end
     end or nil)
 end
 
@@ -6089,9 +6142,13 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
         -- Only capture a receipt for an ordinary, literal outdoor pin on
         -- this chart. All positive native reads happen once after its async
         -- solve; hidden/overview/quest/taxi and steady-state paths stay put.
+        local raw=cache.directManualRaw
+        local crossFirst=raw and raw.map~=from.map and not cache.nativeProjection
+            and (cache.nativeOwner and not cache.openOwner and cache.nativeRawChart==raw.map
+                or cache.openOwner and not cache.nativeOwner and cache.nativeRawChart==nil)
         if quest==WAYPOINT_ID and not road and (cache.nativeOwner or cache.openOwner)
             and not (from.manualTaxiPaint or from.surveyedNarrowOrigin or from.coldCapitalSource or from.autoReadyBody)
-            and cache.directManualRaw and #cache.points==1 and cache.directManualRaw.map==from.map and C_Map then
+            and raw and #cache.points==1 and (raw.map==from.map or crossFirst) and C_Map then
             local _,build=safe(GetBuildInfo)
             if clean(build) and (build=="71139" or build=="71309" or build=="71346") then
                 local maps=C_Map
@@ -6101,6 +6158,26 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
                     city=maps.IsCityMap,pinRead=maps.GetUserWaypoint,pinHas=maps.HasUserWaypoint,vector=CreateVector2D,
                     ground=AT.IsRecoveredWaypointOriginGround,endpoint=AT.IsBundledColdOutdoorPin,
                     cell=AT.IsBundledRawStockWaypointCell,atlas=AT.NQTDB,hit=maps.GetMapInfoAtPosition}
+                if crossFirst then
+                    local r=state.manualFirstPaint
+                    local worlds=r.atlas and r.atlas.RouteWorlds
+                    local terrain=worlds and worlds[state.originWorld]
+                    local api,addon=OpenMapAPI,OpenMap
+                    local resolver,mod,read
+                    if clean(addon) and type(addon)=="table" then
+                        resolver=addon.GetModule
+                        mod=safe(resolver,addon,"worldmap",true)
+                        if clean(mod) and type(mod)=="table" then read=mod.WaypointPoint end
+                    end
+                    if terrain and terrain.tiles and clean(addon) and clean(api) and (addon==nil and api==nil and cache.nativeOwner
+                        or clean(api) and type(api)=="table" and finite(api.version) and api.version>=7
+                            and clean(api.major) and api.major==1 and clean(mod) and type(mod)=="table"
+                            and clean(read) and type(read)=="function") then
+                        r.crossing,r.crossWorlds,r.crossTerrain,r.crossTiles=true,worlds,terrain,terrain.tiles
+                        r.crossAddon,r.crossAPI,r.crossResolver,r.crossModule,r.crossWaypoint=addon,api,resolver,mod,read
+                        r.crossRead,r.crossNoncompeting=AT.GetManualTaxiWalkingPin,AT.IsNoncompetingOpenMapNativePin
+                    else state.manualFirstPaint=nil end
+                end
             end
         end
         local prior=providerBackoff[api]
