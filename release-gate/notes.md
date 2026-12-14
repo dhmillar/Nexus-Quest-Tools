@@ -1,2 +1,5 @@
-- The Level Guide now considers a verified set of quests from the same NPC even when another NPC in the zone has a separate offer. That set can take priority if its confirmed XP gets you to the next level before a competing travel plan can.
-- Pinned walking directions resume after you exit a vehicle and the game confirms you're on the ground, without waiting for the next regular update.
+## Dungeons
+- Selecting a locked quest keeps its verified prerequisite visible through pickup, active objectives, and turn-in. The follow-up becomes a pickup only when the game confirms it.
+
+## Routing
+- Draws eligible same-zone walking routes on the first completed solve for standard pins and OpenMap. The verified route, distance, and selected pin are unchanged.
