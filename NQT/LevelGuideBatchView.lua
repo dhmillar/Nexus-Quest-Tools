@@ -10602,7 +10602,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             frame:Update()
         end)
         areaPicker.frontierToggle:ClearAllPoints()
-        areaPicker.frontierToggle:SetPoint("RIGHT",areaBack,"LEFT",-8,0)
+        -- Leave the header's View itinerary button unobstructed.
+        areaPicker.frontierToggle:SetPoint("BOTTOMLEFT",areaPicker,"BOTTOMLEFT",110,AREA_FOOTER_INSET)
         areaPicker.frontierToggle:Hide()
     end
     if dynamic then
@@ -13331,6 +13332,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             areaTitle:SetWidth(math.max(200,canvas:GetWidth()-290));areaTitle:SetWordWrap(false)
         end
         if desk and planner and selected then
+            -- The selected Atlas returns before the Top 10 controls below.
+            -- Do not carry a preview-only footer or its mode into Leveling.
+            if areaPicker.frontierToggle then
+                areaPicker.frontierMode,areaPicker.frontierCache,areaPicker.frontierRows=nil,nil,nil
+                areaPicker.frontierToggle:Hide()
+            end
             for _,row in ipairs(list) do row:Hide();row.item=nil;row.area=nil end
             for _,o in ipairs({areaTitle,areaHint,areaProgress,chooseAreas,browseArea,pageBack,pageNext,areaPicker.leadToggle}) do o:Hide() end
             desk:Paint(selected,topZones,rank,areaNotice)
