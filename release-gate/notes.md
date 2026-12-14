@@ -1,3 +1,3 @@
-## Dungeon Guide and Rank Quest
-- **Dungeon Track:** If a list refreshes while you're clicking Track, the click will no longer send you to a different quest giver. A fresh click still tracks the quest you pick. Verified across 22 dungeons.
-- **Rank Quest:** Selected creature tooltips now show 15 historical Everloot samples across 11 quests, including in **More Targets**. Each sample shows its date and how often the item appeared in opened loot windows. They're not odds per kill, and stronger loot evidence still takes priority.
+## Level Guide and routing
+- **Compare Plans** can now show verified quests near you alongside a longer leveling trip. It displays the known remaining pickup XP and next quest, updates as you accept quests, and keeps the regular zone and dungeon comparisons available. It doesn't change Top 10 rankings.
+- **Walking routes** now resume when switching your only watched quest during a brief loss of position data. Once WoW provides the new quest update and position, the addon uses the normal route without keeping the old line or adding background polling.
