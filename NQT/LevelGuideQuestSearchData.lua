@@ -580,7 +580,76 @@ local function nativeContact(q,row,side)
     end
     return here
 end
-function AT.GetLevelGuideQuestSearchGivers(q)
+-- Data from Efficient Games (https://efficient.games), licensed CC BY 4.0
+-- (https://creativecommons.org/licenses/by/4.0/). Adapted: only checked
+-- identity and pickup-area corroboration from captured offer windows in
+-- supported builds 71139/71309/71346 at the pinned source below. Coordinates
+-- and names are reused from LevelGuideGivers, not imported positions.
+-- https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf
+-- Observers stood near the object; this is not an exact spawn, current
+-- offer, NPC, destination for Pin or route, nor evidence for availability.
+local reviewedObjectStarts={
+ [398]={711,1420,6071,5155,0,2509087745,1659426989},
+ [585]={2076,1434,3220,2778,0,634127208,302724895},
+ [586]={2076,1434,3220,2778,0,634127208,2020998673},
+ [588]={2076,1434,3223,2771,0,634127208,1331454614},
+ [597]={2083,1434,2722,6944,0,1165555335,1655171350},
+ [642]={138492,1417,6241,3396,0,1137648483,283330517},
+ [895]={3972,1413,6260,3752,0,3055184378,2763306987},
+ [900]={4141,1413,5236,1166,0,89387356,1166238850},
+ [901]={4141,1413,5236,1166,0,89387356,1166238850},
+ [1003]={17184,1439,5128,2458,1,507217864,507252188},
+ [1261]={2076,1434,3223,2768,0,634127208,175260207},
+ [3844]={161505,1449,6290,6883,0,654695350,562544721},
+ [4081]={164867,1418,384,4747,0,3055184378,105652869},
+ [4501]={174682,1449,4359,833,0,183156948,183156948},
+ [4740]={175320,1439,3721,4434,0,2044174612,2044174612},
+ [5147]={176115,1441,4593,5081,0,2592464352,685056517},
+ [7861]={179913,1425,7891,7900,0,1612446210,441341200},
+ [7862]={179913,1425,7891,7900,0,1612446210,701696500},
+ [79007]={415106,1413,4635,7386,0,917747371,1916580081},
+ [92914]={577959,2652,4368,3453,0,2423689864,122710122},
+ [95120]={628948,2548,7847,5397,0,549698181,804415137},
+ [95254]={628948,2548,7847,5397,0,549698181,2948196041},
+ [95260]={629761,2548,7227,6180,0,1825438049,1780143924},
+ [95912]={707245,2548,6593,8114,0,253844742,1584390948},
+ [95991]={645166,2548,6557,8070,0,549698181,1813358553},
+ [96255]={652449,2482,4067,8028,0,814034534,1308571309},
+ [97328]={661516,1434,3156,1290,0,959430210,154990664},
+}
+local function objectLabelKey(v)
+    if not caption(v) then return end
+    local n=0
+    for i=1,#v do n=(n*131+v:byte(i))%3074457349 end
+    return n
+end
+local function recordedObjectStart(q,row,side,owner,items,extra,authored)
+    local w=reviewedObjectStarts[q]
+    if not (w and owner and type(AT.char)=="table" and (w[5]==0 or w[5]==side)
+        and objectLabelKey(field(row,"title"))==w[7]) then return end
+    if call(GetLocale)~="enUS" or type(GetBuildInfo)~="function" then return end
+    local ok,version,b=pcall(GetBuildInfo)
+    b=plain(b) and tonumber(b)
+    if not (ok and plain(version) and version=="1.60.1"
+        and (b==71139 or b==71309 or b==71346)) then return end
+    local map=w[2]
+    local info=call(C_Map and C_Map.GetMapInfo,map)
+    local area=caption(field(info,"name"))
+    if not (area and field(info,"mapID")==map and field(info,"mapType")==3) then return end
+    local found
+    for _,src in ipairs({items,extra,authored}) do
+        for _,r in ipairs(src) do
+            local kind,id,mapID,x,y,mask,name=field(r,7),field(r,5),field(r,1),field(r,2),field(r,3),field(r,4),field(r,6)
+            -- An alternate or changed tuple needs new review, not a
+            -- computed point or arbitrarily chosen historical location.
+            if kind~=1 or id~=w[1] or mapID~=map or mask~=w[5] or not coords(x,y)
+                or x~=w[3]/10000 or y~=w[4]/10000 or objectLabelKey(name)~=w[6] then return end
+            found={quest=q,map=map,x=x,y=y,name=name,area=area,object=id,owner=owner,character=AT.char,side=side}
+        end
+    end
+    return found
+end
+function AT.GetLevelGuideQuestSearchGivers(q,includeObject)
     local row=id(q) and build().byID[q]
     if not row then return end
     local previewMap=row.previewMap
@@ -618,6 +687,8 @@ function AT.GetLevelGuideQuestSearchGivers(q)
             return
         end
         if kind==1 then object=true;return end
+        local reviewed=reviewedObjectStarts[q]
+        if reviewed and npc==reviewed[1] then invalid=true;return end
         if kind~=0 and kind~=nil or not id(npc) or not caption(name) or not coords(x,y) then return end
         if sideOf==0 and opposing[npc] then other=true;return end
         local area=chart(map)
@@ -653,6 +724,10 @@ function AT.GetLevelGuideQuestSearchGivers(q)
     if #data.options==0 then
         data.reason=(object or field(AT.LevelGuideWorldStartAreas,q)) and "object" or other and "faction"
             or invalid and "chart" or "missing"
+    end
+    if includeObject==true and data.reason=="object" and object
+        and not (other or invalid or field(AT.LevelGuideWorldStartAreas,q)) then
+        data.objectPreview=recordedObjectStart(q,row,side,data.owner,items,extra,authored)
     end
     return data
 end

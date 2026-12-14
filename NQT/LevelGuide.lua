@@ -159,12 +159,14 @@ local function probability(q,item,size)
     local function offer(n,p)
         if positive(p) and p<=1 and (not best or p>best) then best,mob=p,n end
     end
+    -- Display provenance only: 1 item history, 2 quest loot windows,
+    -- 3 archived estimate, 4 explicitly death-adjusted slot estimate.
     if not grouped then
         local sample=AT.ForeverQuestDropSamples and AT.ForeverQuestDropSamples[q]
         for _,r in ipairs(sample and sample[item] or {}) do
             if positive(r[2]) then offer(r[1],min(1,r[2]/10000)) end
         end
-        if best then return best,mob end
+        if best then return best,mob,3 end
     end
     local corpse=AT.NQTDB and AT.NQTDB.ExactQuestCorpseRates
     local perQuest=corpse and corpse[q]
@@ -173,7 +175,7 @@ local function probability(q,item,size)
         -- Exact quest/item/mode, corrected for known empty deaths.
         offer(r[1],r[2]*r[4]/(r[3]*r[5]))
     end
-    if best then return best,mob end
+    if best then return best,mob,4 end
     local function windows(n,drops,opened)
         if positive(drops) and positive(opened) and drops<=opened then offer(n,drops/opened) end
     end
@@ -187,7 +189,7 @@ local function probability(q,item,size)
             if r[1]==item and r[7]==mode then windows(r[2],r[3],r[4]) end
         end
     end
-    if best then return best,mob end
+    if best then return best,mob,2 end
     local pack=AT.ObservedQuestDrops
     for _,r in ipairs(pack and pack.items and pack.items[item] or {}) do
         -- Source/item opened-loot-window ratio, used as a planning proxy only.
@@ -196,7 +198,7 @@ local function probability(q,item,size)
             if not best or p>best then best,mob=p,r[1] end
         end
     end
-    return best,mob
+    return best,mob,best and 1 or nil
 end
 local areaLabels={}
 local function objectiveType(ty,line)
@@ -1246,7 +1248,7 @@ function AT.ScoreLevelGuideQuest(q,data,level,size,info)
     local personalLoot=({1,1.65,2.20})[size] or 1
     local shared=partyDrops[q]
     local killByMob,collectByMob={},{}
-    local slowest,someKills,someItems
+    local slowest,someKills,someItems,lootEvidence
     local shopMap,shopSide=info.shopMap,info.shopSide
     local db=AT.NQTDB
     local shopFacts=positive(shopMap) and (shopSide==1 or shopSide==2) and info.status~="Turn in"
@@ -1264,10 +1266,11 @@ function AT.ScoreLevelGuideQuest(q,data,level,size,info)
         elseif kind==2 then
             someItems=true;items=items+n
             if n>0 then
-                local p,mob=probability(q,item,size)
+                local p,mob,evidence=probability(q,item,size)
                 local perParty=shared and shared[item] and 1 or personalLoot
                 if p then
                     slowest=min(slowest or 1,p)
+                    lootEvidence=min(lootEvidence or evidence,evidence)
                     local expected=n/max(.01,p)*perParty
                     if positive(mob) then collectByMob[mob]=(collectByMob[mob] or 0)+expected
                     else collectionWork=collectionWork+expected end
@@ -1310,7 +1313,7 @@ function AT.ScoreLevelGuideQuest(q,data,level,size,info)
     if noPayout then relative=0 end
     return {kind=category,remainingKind=remainingKind,work=work,potential=relative,exactXP=apiXP,
         levelingNoPayout=noPayout or nil,
-        lowRate=slowest,unknown=unknown>0,kills=kills,items=items,level=qLevel,vendorItems=shopTypes,vendorVisits=visits,
+        lowRate=slowest,lootEvidence=lootEvidence,unknown=unknown>0,kills=kills,items=items,level=qLevel,vendorItems=shopTypes,vendorVisits=visits,
         journeySplitDungeonProgress=splitProgress}
 end
 -- Observed reward samples are not base XP. Prefer the exact quest at
@@ -7284,7 +7287,18 @@ local function suggestion(p)
 end
 local caption={kill="Kill",collect="Collect",mixed="Mixed",other="Other"}
 local function rateLine(q)
-    if q.lowRate then return ("  |  %d%% slowest known drop"):format(ceil(q.lowRate*100-1e-8)) end
+    -- Do not present an opened-window ratio or an unbound item sample
+    -- as the quest's kill odds. In mixed/partial rows use the weakest basis.
+    if q.lowRate then
+        if q.unknown or q.lootEvidence==1 or not q.lootEvidence then return "  |  Drop rate unknown" end
+        if q.lootEvidence==2 then return "  |  Loot-window sample" end
+        if q.lootEvidence==3 then return "  |  Historical loot estimate" end
+        if q.lootEvidence==4 then
+            local amount=q.lowRate<.01 and "<0.01" or ("%.2f"):format(q.lowRate)
+            return "  |  Est. "..amount.." loot slots/kill"
+        end
+        return "  |  Drop rate unknown"
+    end
     if q.unknown and (q.kind=="collect" or q.kind=="mixed") then return "  |  Drop rate unknown" end
     return ""
 end
@@ -8829,7 +8843,155 @@ local function browseObservedLoot(w,q,place,original)
     return ("Observed loot (historical): %s. %d item slots / %d opened %s loot windows (Forever b71346). Not a drop chance."):
         format(actor,slots,windows,group and "party" or "solo")
 end
-drawGuideObjectives=function(w,q,location,place)
+
+-- A selected held result can advance from "collect" to a manual use step
+-- without changing its native counter. Only these reviewed current recipes
+-- can use the signed Rank ingredient cue, and only from the carried bags.
+local browseCarriedMethods={
+    [1016]={1440,1440,3,1,381063,5455,1,5456,{{5456,1},{12220,5}},
+        "You have 5 Intact Elemental Bracers. Use the Divining Scroll to prepare the Divined Scroll."},
+    [3785]={1457,1457,2,1,381627,11040,10,11020,{{11020,1},{11022,1},{11018,2}},
+        "The seeds and soil are in your bags. Try the Evergreen Pouch; it may grow something other than Morrowgrain."},
+    [3786]={1456,1456,2,2,381819,11040,10,11020,{{11020,1},{11022,1},{11018,2}},
+        "The seeds and soil are in your bags. Try the Evergreen Pouch; it may grow something other than Morrowgrain."},
+    [5801]={1446,1449,3,1,383766,14645,1,14644,{{14644,1},{12359,2}},
+        "You have the mold and 2 Thorium Bars. Use the Skeleton Key Mold by the lava lake atop Fire Plume Ridge."},
+    [5802]={1446,1449,3,2,383718,14645,1,14644,{{14644,1},{12359,2}},
+        "You have the mold and 2 Thorium Bars. Use the Skeleton Key Mold by the lava lake atop Fire Plume Ridge."},
+    [6022]={1423,1423,3,2,383927,15448,1,15454,{{15454,1},{15447,7}},
+        "You have 7 Living Rot. Use the Mortar and Pestle before the rot expires."},
+}
+local function carriedDetailVisible(w,q,place,result)
+    return field(AT.db,"enabled")==true and w:IsVisible() and w.objectives:IsVisible()
+        and w.mode=="zones" and w.selectedQuest==q.id and rawequal(w.result,result)
+        and q.held and q.confirmed and q.status=="In log" and not (q.journeyFailed or q.journeyUnavailable)
+        and place and place.kind=="zone" and not w.dungeonDossier and not w.openDungeonPrerequisite
+        and not (w.batchView and w.batchView:IsShown())
+end
+local function carriedMethodRead(w,q,place,result,original)
+    local id=q.id
+    local p=browseCarriedMethods[id]
+    if not p or not original or original.kind~="collect" or original.done~=false
+        or original.item~=p[6] or not validName(original.text)
+        or not carriedDetailVisible(w,q,place,result) or place.map~=p[1]
+        or not rawequal(Q,C_QuestLog) or not rawequal(M,C_Map) then return end
+    local buildRead,localeRead=GetBuildInfo,GetLocale
+    local scene=function()
+        local version,build=safe(buildRead)
+        local locale=safe(localeRead)
+        return version=="1.60.1" and (build==71346 or build=="71346") and (locale=="enUS" or locale=="enGB")
+    end
+    if not scene() then return end
+    local char,guid=AT.char,safe(UnitGUID,"player")
+    local faction=p[4]==1 and "Alliance" or "Horde"
+    local catalog=AT.ForeverLevelGuideQuests
+    local model=catalog and catalog[id]
+    local entry=model and model[10] and #model[10]==1 and model[10][1]
+    local _,_,race=safe(UnitRace,"player")
+    local itemAPI,logItem,rank=C_Item,GetQuestLogSpecialItemInfo,AT.GetRankQuestSuppliedToolMethods
+    local count=itemAPI and itemAPI.GetItemCount
+    local name=itemAPI and itemAPI.GetItemNameByID
+    local itemName=AT.ForeverQuestItemNames and AT.ForeverQuestItemNames[p[6]]
+    if not char or not validName(guid) or not (entry and entry[1]==2 and entry[2]==p[6] and entry[3]==p[7]
+        and model[9]==q.name and validName(itemName) and positive(race) and race==floor(race)
+        and safe(AT.QuestCatalogRaceAllows,model[5],race,p[4])==true and type(count)=="function" and type(name)=="function"
+        and type(logItem)=="function" and type(rank)=="function") then return end
+    local function aliases(row,keys,expected)
+        for _,k in ipairs(keys) do
+            local v=rawget(row,k)
+            if not plain(v) or v~=nil and v~=expected then return end
+        end
+        return true
+    end
+    local function current()
+        if not carriedDetailVisible(w,q,place,result) or place.map~=p[1]
+            or not rawequal(C_QuestLog,Q) or not rawequal(C_Map,M) or not rawequal(AT.char,char)
+            or not rawequal(C_Item,itemAPI) or not rawequal(itemAPI.GetItemCount,count)
+            or not rawequal(itemAPI.GetItemNameByID,name) or not rawequal(logItem,GetQuestLogSpecialItemInfo)
+            or not rawequal(rank,AT.GetRankQuestSuppliedToolMethods) or not rawequal(AT.ForeverLevelGuideQuests,catalog)
+            or not rawequal(catalog[id],model) or not rawequal(GetBuildInfo,buildRead) or not rawequal(GetLocale,localeRead)
+            or safe(UnitGUID,"player")~=guid or not scene() or select(3,safe(UnitRace,"player"))~=race
+            or safe(UnitFactionGroup,"player")~=faction or safe(name,p[6])~=itemName
+            or safe(IsInInstance)~=false or safe(IsIndoors)~=false or safe(IsSwimming)~=false or safe(IsFlying)~=false
+            or safe(UnitOnTaxi,"player")~=false or safe(UnitInVehicle,"player")~=false or safe(UnitIsDeadOrGhost,"player")~=false
+            or safe(M.GetBestMapForUnit,"player")~=p[2] or safe(Q.GetQuestUiMapID,id,false)~=p[1]
+            or safe(w.heroAction.GetText,w.heroAction)~="Next objective: "..original.text then return end
+        local map=mapInfo(p[2])
+        if field(map,"mapID")~=p[2] or field(map,"mapType")~=p[3] then return end
+        local pose=safe(M.GetPlayerMapPosition,p[2],"player")
+        if type(pose)~="table" and type(pose)~="userdata" then return end
+        local x,y=safe(pose.GetXY,pose)
+        if not validPoint(x,y) then return end
+        local complete=safe(Q.IsComplete,id)
+        return safe(Q.IsOnQuest,id)==true and safe(Q.ReadyForTurnIn,id)==false and (complete==false or complete==0)
+            and safe(Q.IsFailed,id)==false and safe(Q.IsQuestDisabledForSession,id)==false
+            and safe(Q.IsQuestFlaggedCompleted,id)==false and safe(Q.GetTitleForQuestID,id)==q.name
+    end
+    local function objective(had)
+        local index=safe(Q.GetLogIndexForQuestID,id)
+        local log=positive(index) and safe(Q.GetInfo,index)
+        if field(log,"questID")~=id or field(log,"title")~=q.name
+            or not aliases(log,{"isHidden","isHeader","isTask"},false) then return end
+        local flag=rawget(log,"isComplete")
+        if not plain(flag) or flag~=nil and flag~=false and flag~=0 then return end
+        local link=safe(logItem,index)
+        local tool=validName(link) and #link<=256 and tonumber(link:match("^item:(%d+)$") or link:match("|Hitem:(%d+)[:|]"))
+        if tool~=p[8] then return end
+        local list=safe(Q.GetQuestObjectives,id)
+        if type(list)~="table" or getmetatable(list)~=nil or next(list)~=1 or next(list,1)~=nil then return end
+        local o=rawget(list,1)
+        if type(o)~="table" or not plain(o) or getmetatable(o)~=nil or field(o,"type")~="item"
+            or field(o,"finished")~=false or field(o,"numRequired")~=p[7] or field(o,"text")~=original.text then return end
+        local have=field(o,"numFulfilled")
+        if not number(have) or have>=p[7] or have~=floor(have) or had~=nil and have~=had
+            or (original.text~=("%s: %d/%d"):format(itemName,have,p[7]) and original.text~=("%d/%d %s"):format(have,p[7],itemName))
+            or not aliases(o,{"questID","questId"},id) or not aliases(o,{"objectiveID","objectiveId"},p[5])
+            or not aliases(o,{"itemID","itemId","objectID","objectId"},p[6])
+            or not aliases(o,{"typeID","typeId","objectiveType"},1) or not aliases(o,{"storageIndex"},0)
+            or not aliases(o,{"hidden","isHidden","isLocked"},false) or not aliases(o,{"isAvailable"},true)
+            or not aliases(o,{"npcID","npcId","creatureID","creatureId","monsterID","monsterId","gameObjectID","gameObjectId",
+                "worldObjectID","worldObjectId","spellID","spellId","areaTriggerID","areaTriggerId"},nil) then return end
+        return list,have
+    end
+    if not current() then return end
+    local list,have=objective()
+    if not list then return end
+    local function carried()
+        for _,entry in ipairs(p[9]) do
+            local n=safe(count,entry[1],false,false,false,false)
+            if not number(n) or n~=floor(n) or n<entry[2] then return end
+        end
+        -- Native completion can lag an item already in the bags.
+        return safe(count,p[6],false,false,false,false)==have
+    end
+    if not carried() then return true end -- keep the existing bag wake for this exact visible owner
+    local cues=safe(rank,id,list)
+    if type(cues)~="table" or next(cues)~=1 or next(cues,1)~=nil or field(cues,1)~=p[10] then return true end
+    if current() and objective(have) and carried() then return true,p[10] end
+end
+-- Repaint only this still-selected detail, and only when its cue changes.
+-- The existing event supplies the cadence: no listener, timer, or recensus.
+local function carriedReceiptCurrent(w,r)
+    return rawequal(AT.char,r.char) and safe(UnitGUID,"player")==r.guid
+        and w.browseCarriedMethod==r and carriedDetailVisible(w,r.q,r.place,r.result)
+end
+function AT.RefreshSignedBrowseCarriedMethod(w)
+    local receipt=w.browseCarriedMethod
+    if not receipt then return end
+    if not carriedReceiptCurrent(w,receipt) then
+        if receipt.row then receipt.row:Hide() end
+        w.browseCarriedMethod=nil
+        return
+    end
+    local armed,cue=carriedMethodRead(w,receipt.q,receipt.place,receipt.result,receipt.objective)
+    if not carriedReceiptCurrent(w,receipt) then armed,cue=nil,nil end
+    if cue~=receipt.cue then
+        drawGuideObjectives(w,receipt.q,receipt.location,receipt.place,{receipt=receipt,armed=armed,cue=cue})
+    elseif not armed then
+        w.browseCarriedMethod=nil
+    end
+end
+drawGuideObjectives=function(w,q,location,place,carriedWake)
     local panel,content=w.objectives,w.objectivesContent
     local dossier=w.dungeonDossier
     local chainView=dossier and w.dungeonDossierChain
@@ -8841,6 +9003,30 @@ drawGuideObjectives=function(w,q,location,place)
     local direction=not chainView and browseFieldInstruction(w,q,place,rows[1])
     if direction then
         table.insert(rows,2,{kind="description",text="How to complete: "..direction})
+    end
+    local oldCarried=carriedWake and carriedWake.receipt
+    local wakeCurrent=oldCarried and carriedReceiptCurrent(w,oldCarried)
+    w.browseCarriedMethod=nil
+    if not dossier and not chainView and not direction then
+        local armed,method
+        if not carriedWake then
+            armed,method=carriedMethodRead(w,q,place,w.result,rows[1])
+        elseif wakeCurrent and carriedWake.armed then
+            if carriedWake.cue then
+                armed,method=carriedMethodRead(w,q,place,oldCarried.result,rows[1])
+                if method~=carriedWake.cue then armed,method=nil,nil end
+            else
+                -- A failed/no-result first read must never reacquire on this
+                -- same event while withdrawing the old cue.
+                armed=true
+            end
+            if not rawequal(AT.char,oldCarried.char) or safe(UnitGUID,"player")~=oldCarried.guid then armed,method=nil,nil end
+        end
+        if armed then
+            w.browseCarriedMethod={q=q,place=place,result=w.result,location=location,objective=rows[1],cue=method,
+                char=AT.char,guid=safe(UnitGUID,"player")}
+            if method then table.insert(rows,2,{kind="description",text=method,browseCarriedMethod=true}) end
+        end
     end
     local observed=not chainView and not dossier and browseObservedLoot(w,q,place,rows[1])
     if observed then table.insert(rows,direction and 3 or 2,{kind="description",text=observed}) end
@@ -8945,6 +9131,7 @@ drawGuideObjectives=function(w,q,location,place)
         local inset=data.inset or 0
         row.dossierNode,row.dossierPage=data.node,data.page
         row.browseBankHint=data.browseBankHint
+        if data.browseCarriedMethod and w.browseCarriedMethod then w.browseCarriedMethod.row=row end
         row:EnableMouse(not not (data.node or data.page))
         row.dossierHover:SetShown(not not (data.node or data.page))
         row.text:ClearAllPoints();row.text:SetPoint("TOPLEFT",withIcon and 27 or inset,-1)
@@ -19610,6 +19797,7 @@ local function buildWindow()
         if event=="PLAYER_ENTERING_WORLD" then AT.levelGuideBrowseBank.observe(event,w) end
         if event=="BAG_UPDATE_DELAYED" then
             w.RefreshSuntaraRecovery()
+            if w.browseCarriedMethod then AT.RefreshSignedBrowseCarriedMethod(w) end
             if AT.levelGuideBrowseBank.session then AT.levelGuideBrowseBank.refresh(w) end
             safe(AT.InvalidateLevelGuideBagStarts)
             local result=w.result

@@ -2,6 +2,8 @@ local _,AT=...
 local floor,min,max=math.floor,math.min,math.max
 local ink,gold,muted={.94,.91,.84,1},{1,.80,.49,1},{.70,.67,.61,1}
 local cold={.64,.65,.67,1}
+local pickupAreaInk={.58,.88,.92,1}
+local pickupAreaLabel="Recorded pickup area (approx.)"
 local completedGreen={.36,1,.29,1}
 local tone={
     completed={"Completed",cold},
@@ -1000,6 +1002,23 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     local mapArtStatus=font(mapCanvas,"",muted);pane.mapArtStatus=mapArtStatus
     local markerPool,tiles={},{};pane.giverMarkers,pane.giverTiles=markerPool,tiles
     local location=font(giverView,"",muted);pane.giverLocation=location
+    local objectNote=font(giverView,pickupAreaLabel,pickupAreaInk);pane.objectPickupNote=objectNote
+    objectNote:Hide()
+    -- Pure map art: unlike NPC ! markers this is not a button and never
+    -- supplies choice, route, waypoint, inherited tooltip or click state.
+    local objectMark=CreateFrame("Frame",nil,mapCanvas);pane.objectPickupMark=objectMark
+    objectMark:EnableMouse(false);objectMark:Hide()
+    for i=1,16 do
+        local theta=2*math.pi*(i-1)/16
+        local x,y=9*math.cos(theta),9*math.sin(theta)
+        local dot=objectMark:CreateTexture(nil,"OVERLAY")
+        dot:SetPoint("CENTER",objectMark,"CENTER",x,y);dot:SetSize(2.2,2.2)
+        dot:SetColorTexture(.53,.91,.96,.96)
+    end
+    local core=objectMark:CreateTexture(nil,"OVERLAY")
+    core:SetColorTexture(.55,.90,.94,1)
+    core:SetPoint("CENTER",objectMark,"CENTER",0,0);core:SetSize(4,4)
+    if core.SetRotation then core:SetRotation(math.pi*.25) end
     local chartPrev=command(giverView,"<",function() pane:MoveGiverChart(-1) end)
     local chartNext=command(giverView,">",function() pane:MoveGiverChart(1) end)
     local giverPrev=command(giverView,"<",function() pane:MoveGiverChoice(-1) end)
@@ -1153,6 +1172,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             f.choice=nil;f:Hide()
         end
         pane.giverGeometry=nil
+        objectMark:Hide()
         if not src then return end
         local inset=17
         local fit=min((cw-2*inset)/src.w,(ch-2*inset)/src.h)
@@ -1182,6 +1202,15 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                 tex:SetTexCoord((x1-x)/(t.tw*scale),(x2-x)/(t.tw*scale),(y1-y)/(t.th*scale),(y2-y)/(t.th*scale))
                 tex:ClearAllPoints();tex:SetPoint("TOPLEFT",mapCanvas,"TOPLEFT",x1,-y1)
                 tex:SetSize(x2-x1,y2-y1);tex:Show()
+            end
+        end
+        local object=active.objectPreview
+        if object then
+            local x,y=x0+object.x*w,y0+object.y*h
+            local size=24
+            if x>=size*.5 and y>=size*.5 and x<=cw-size*.5 and y<=ch-size*.5 then
+                place(objectMark,mapCanvas,x-size*.5,y-size*.5,size,size)
+                objectMark:Show()
             end
         end
         for i,g in ipairs(active.options) do
@@ -1277,6 +1306,13 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         self.giverChoice=active.options[(i-1+delta)%#active.options+1]
         self.giverOutcome=nil;self.giverConfirm=nil;self:PaintGiver()
     end
+    local function currentObjectScope(object)
+        if not object then return end
+        local side=s(invoke(UnitFactionGroup,"player"))
+        local current=side=="Alliance" and 1 or side=="Horde" and 2
+        return current==object.side and rawequal(AT.char,object.character)
+            and s(invoke(UnitGUID,"player"))==object.owner and s(invoke(GetLocale))=="enUS"
+    end
     function pane:LoadGiver()
         if self.giverQuest~=self.selected then
             self:StopMapDrag()
@@ -1285,7 +1321,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         local prior=self.giverQuest==self.selected and self.giverChoice
         local shown=self.giverQuest==self.selected and self.giverCharts and self.giverCharts[self.giverChart]
         self.giverQuest=self.selected
-        local data=self.selected and tab(invoke(AT.GetLevelGuideQuestSearchGivers,self.selected))
+        local data=self.selected and tab(invoke(AT.GetLevelGuideQuestSearchGivers,self.selected,true))
         local groups,byMap={},{}
         local chosen
         for _,g in ipairs(data and tab(data.options) or {}) do
@@ -1298,7 +1334,12 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                 if prior and prior.map==g.map and prior.npc==g.npc and prior.x==g.x and prior.y==g.y then chosen=g end
             end
         end
-        if #groups==0 and data and idOf(data.previewMap) and s(data.previewName) then
+        local object=data and tab(data.objectPreview)
+        if #groups==0 and object and object.quest==self.selected and object.owner==self.character
+            and rawequal(object.character,self.owner) and idOf(object.object) and idOf(object.map)
+            and s(object.name) and s(object.area) and coordinate(object.x) and coordinate(object.y) then
+            groups[1]={map=object.map,name=object.area,options={},index=1,objectPreview=object}
+        elseif #groups==0 and data and idOf(data.previewMap) and s(data.previewName) then
             groups[1]={map=data.previewMap,name=data.previewName,options={},index=1}
         end
         local active=byMap[chosen and chosen.map or shown and shown.map or data and data.previewMap or 0] or groups[1]
@@ -1323,13 +1364,22 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     function pane:PaintRequiredGiver()
         if self.fullChain or not self.rightW then return end
         local actor=self.giverChoice and s(self.giverChoice.name)
-        clipped(self.chainLegend,actor and ("Verified giver: "..actor) or "",self.rightW-22)
+        local active=self.giverCharts and self.giverCharts[self.giverChart or 0]
+        clipped(self.chainLegend,active and active.objectPreview and pickupAreaLabel
+            or actor and ("Verified giver: "..actor) or "",self.rightW-22)
     end
     function pane:PaintGiver()
         if not self.giverW then return end
         self:PaintRequiredGiver()
         local groups,data=self.giverCharts or {},self.giverData
         local active=groups[self.giverChart or 0]
+        local object=active and active.objectPreview
+        if object and not currentObjectScope(object) then
+            self:LoadGiver()
+            groups,data=self.giverCharts or {},self.giverData
+            active=groups[self.giverChart or 0]
+            object=active and active.objectPreview
+        end
         local map,choice=active and active.map,self.giverChoice
         local w,h=self.giverW,self.giverH
         local art=map and C_Map and idOf(invoke(C_Map.GetMapArtID,map)) or nil
@@ -1343,11 +1393,17 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         chartPrev:SetShown(#groups>1);chartNext:SetShown(#groups>1)
         self:PaintGiverMap()
         local options=active and active.options or {}
+        giverTitle:SetText(object and "QUEST START MAP" or "QUEST GIVER MAP")
+        objectNote:SetShown(object~=nil)
         local many=#options>1 or #options==1 and data and #data.options>1
         giverPrev:SetShown(many);giverNext:SetShown(many)
         location:SetWidth(many and w-67 or w-14)
-        location:SetText(choice and choice.name or (#options>0 and ("Choose a giver (%d)"):format(#options)
-            or self.selected and (giverWhy[data and data.reason] or giverWhy.missing) or "Select a quest"))
+        if object then
+            clipped(location,"Object: "..object.name,w-20)
+        else
+            location:SetText(choice and choice.name or (#options>0 and ("Choose a giver (%d)"):format(#options)
+                or self.selected and (giverWhy[data and data.reason] or giverWhy.missing) or "Select a quest"))
+        end
         local block,old
         if choice then block,old=invoke(AT.GetLevelGuideQuestSearchPinBlock,choice.map) end
         local confirm=self.giverConfirm
@@ -2025,11 +2081,14 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             -- Identity changes discard cached marker bindings even when the
             -- map tab won't repaint until the new character asks for it.
             drawChart()
+            objectNote:Hide()
             pin:Hide();cancelPin:Hide()
             self:ShowLeftTab("search")
             self.rebinding=true;search:SetText("");self.rebinding=nil
         end
         self:RefreshResults();self:RefreshTree(false)
+        local active=self.giverCharts and self.giverCharts[self.giverChart or 0]
+        if active and active.objectPreview and not currentObjectScope(active.objectPreview) then self:PaintGiver() end
     end
     function pane:Layout(w,h)
         local pad,header,gap=17,94,12
@@ -2075,6 +2134,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         textAt(mapEmpty,mapCanvas,7,max(0,floor((innerH-100-34)*.5)),mapW-28,34)
         textAt(mapArtStatus,mapCanvas,7,1,mapW-28,15)
         textAt(location,giverView,10,innerH-43,mapW-20,18)
+        textAt(objectNote,giverView,10,innerH-23,mapW-20,18)
         place(giverPrev,giverView,mapW-51,innerH-43,20,17);place(giverNext,giverView,mapW-28,innerH-43,21,17)
         place(pin,giverView,6,innerH-23,mapW-12,19)
         place(cancelPin,giverView,mapW-69,innerH-23,63,19)

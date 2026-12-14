@@ -6537,6 +6537,10 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             reasonTitle=self.followHere and "LOCAL PREVIEW" or "AREA PREVIEW"
             comparison="Viewing your selection"
             upside="Resume Auto for a recommendation"
+        elseif frame.directRankLead==a and rank==1 and not scope then
+            reasonTitle="XP RECHECK"
+            comparison="Last observed lead"
+            upside="No new XP reported"
         elseif rank==1 and not scope then
             local r=AT.GetLevelingDecisionReceipt(a,zones,frame.levelingProspectAreas,w.result)
             self.reason.receipt=r
@@ -10590,7 +10594,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     function frame:ShowTopZones()
         -- Do not open a ranking from a previous level or character after a
         -- failed fresh read. Keep the current surface intact until retry.
+        local priorOrder=self:CaptureDirectRankOrder()
         if not refreshEvidence() then return false end
+        self.directRankOrder,self.directRankOrderSeed=nil,priorOrder
         if self.areaPicker.planBoard then self.areaPicker.planBoard:Close() end
         if self.areaPicker.expeditionFollow then self.areaPicker.expeditionFollow:PauseForReview() end
         nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage,areaNotice=nil,nil,nil,1,nil
@@ -13055,6 +13061,147 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and not step.mapID and step.routeEvidence=="none" then return p end
     end
     local prospectCensus,prospectAreas,prospectRank
+    -- A failed reward read is not a changed reward. Keep one short
+    -- already-visible ordering, never the old XP values or offer rows.
+    local function rankOrderScope(s)
+        local t=s and s.levelingOfferIdentity
+        local Q=C_QuestLog
+        if not (t and Q and AT.db and AT.db.enabled and frame:GetLevelingColdScope()
+            and type(t.owner)=="table" and t.owner==AT.char and t.guid==characterKey()
+            and t.faction==read(UnitFactionGroup,"player") and id(s.level) and s.level<60
+            and t.level==s.level and t.level==read(AT.GetLiveLevelGuideLevel)
+            and id(s.currentMap) and s.currentPlaceID=="zone:"..s.currentMap
+            and t.rawMapID==s.rawPlayerMap and s.rawPlayerMap==s.currentMap
+            and t.rawMapID==read(C_Map and C_Map.GetBestMapForUnit,"player")
+            and s.listedQuestCount==0 and select(2,read(Q.GetNumQuestLogEntries))==0
+            and s.size==(w.size or 1) and not s.levelingNearbyParty
+            and read(IsInGroup)==false and read(IsInRaid)==false and read(IsInInstance)==false
+            and read(UnitOnTaxi,"player")==false and read(UnitIsDeadOrGhost,"player")==false
+            and not (read(_G.QuestFrame and _G.QuestFrame.IsVisible,_G.QuestFrame)==true
+                or read(_G.GossipFrame and _G.GossipFrame.IsVisible,_G.GossipFrame)==true)) then return end
+        local slots,race,class=questlogSlots(Q,s),read(AT.ReadLevelGuideRaceIdentity),read(AT.ReadLevelGuideClassIdentity)
+        local xp,cap=read(UnitXP,"player"),read(UnitXPMax,"player")
+        if not (id(slots) and id(race) and id(class) and id(cap) and type(xp)=="number"
+            and xp>=0 and xp<cap) then return end
+        return {t.owner,t.guid,t.faction,t.level,t.rawMapID,slots,race,class,xp,cap,
+            w.size or 1,w.partyAuto==true,dungeonPreference(t.guid)~=false}
+    end
+    local function sameRankOrderScope(a,b)
+        if not (a and b and #a==#b) then return false end
+        for i=1,#a do if a[i]~=b[i] then return false end end
+        return true
+    end
+    local function oneRankOrderOffer(a,s)
+        if not (a and a.kind=="zone" and a.id=="zone:"..a.map and a.confirmed==1
+            and a.preferredCount==1 and a.pickupZero==0) then return end
+        local Q=C_QuestLog
+        local faction=s.levelingOfferIdentity.faction
+        local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+        for i,row in ipairs(a.rows) do
+            if i>12 then return end
+            local q=row.id
+            if row.actionable and row.action=="pick_up" then
+                local source=a.sources[q]
+                local def=source and source.quest
+                local point=def and def.levelingOfferPoints and def.levelingOfferPoints[a.id]
+                if not (side and id(q) and source and def and not (row.partyDeferred or row.groupAdvice or row.fee or row.delivery
+                    or row.crossChartWork or row.materialsReady or row.reputationGoal or row.completionWindow)
+                    and source.offerMap==a.map and source.offerPlaceID==a.id and def.confirmed and not def.held
+                    and def.eligible and def.status=="Pick up" and def.journeyOffers and def.journeyOffers[a.id]=="map_offer"
+                    and type(point)=="table" and point.map==a.map and point.stockAnonymous
+                    and id(point.catalogEntity) and safeTitle(point.catalogActor) and point.catalogActor==row.giver
+                    and s.completed[q]==false and not (s.hiddenQuestIDs[q] or s.pendingAccepted[q] or s.retiredPending[q])
+                    and exactHeldDeparture(Q,q) and read(Q.IsQuestFlaggedCompleted,q)==false
+                    and read(Q.IsQuestDisabledForSession,q)==false and read(Q.IsQuestTrivial,q)==false
+                    and read(Q.IsFailed,q)==false and read(Q.IsRepeatableQuest,q)==false
+                    and read(Q.IsQuestReplayable,q)~=true) then return end
+                local actor,npc=read(AT.MatchLevelGuideMapOfferContact,q,a.map,point.x,point.y,side)
+                if actor==point.catalogActor and npc==point.catalogEntity then
+                    return {a.id,a.map,q,actor,npc,point.x,point.y,def.exactXP or false}
+                end
+                return
+            end
+        end
+    end
+    local function sameRankOrderOffer(a,b)
+        if not (a and b) then return false end
+        for i=1,7 do if a[i]~=b[i] then return false end end
+        return true
+    end
+    local function rankOrderReward(q)
+        local Q=C_QuestLog
+        if not (Q and type(_G.GetQuestLogRewardXP)=="function" and type(Q.GetQuestRewardXP)=="function") then return end
+        local a,x=pcall(_G.GetQuestLogRewardXP,q)
+        local b,y=pcall(Q.GetQuestRewardXP,q)
+        if not (a and b and ordinary(x) and ordinary(y)) then return end
+        if id(x) and (not id(y) or x==y) then return x end
+        if x==nil and id(y) then return y end
+        if x==nil and y==nil then return "missing" end
+    end
+    function frame:CaptureDirectRankOrder()
+        local s=w.result
+        local now=read(GetTime)
+        if not (self.areaMode=="leveling" and desk:IsVisible() and s==prospectCensus
+            and not self.directRankOrder and type(now)=="number" and type(self.directRankReadAt)=="number"
+            and now>=self.directRankReadAt and now-self.directRankReadAt<=5 and prospectRank and prospectRank[2]) then return end
+        local a,b=prospectRank[1],prospectRank[2]
+        if not (a and a==self.activityBestArea and a.here and a.map==s.currentMap and b.map~=a.map) then return end
+        local scope=rankOrderScope(s)
+        local c=self.activityContextForBoard
+        if not (scope and c and c.owner==scope[1] and c.guid==scope[2]
+            and c.slots==scope[6] and c.xp==scope[9] and c.xpMax==scope[10]
+            and c.aboveBandDungeonPrep==scope[13]) then return end
+        local first,other=oneRankOrderOffer(a,s),oneRankOrderOffer(b,s)
+        if first and other and id(first[8]) and id(other[8]) and first[8]>other[8]
+            and desk.active and desk.active.item.id==first[3] then
+            return {scope=scope,first=first,other=other,now=now,readAt=self.directRankReadAt}
+        end
+    end
+    function frame:ApplyDirectRankOrder(s,ranked)
+        local seed=self.directRankOrderSeed
+        self.directRankOrderSeed=nil
+        local now=read(GetTime)
+        if not (seed and self.areaMode=="topZones" and ranked and ranked[2] and type(now)=="number"
+            and now>=seed.now and now-seed.now<=2 and now-seed.readAt<=5
+            and sameRankOrderScope(seed.scope,rankOrderScope(s))) then return end
+        local a,b=ranked[2],ranked[1]
+        local first,other=oneRankOrderOffer(a,s),oneRankOrderOffer(b,s)
+        if not (sameRankOrderOffer(first,seed.first) and sameRankOrderOffer(other,seed.other)
+            and first[8]==false and other[8]==seed.other[8] and rankOrderReward(first[3])=="missing") then return end
+        local order={a,b}
+        for i=3,#ranked do order[i]=ranked[i] end
+        self.directRankOrder={snapshot=s,rank=ranked,order=order,scope=seed.scope,first=first,other=other,
+            expires=math.min(now+2,seed.readAt+5),at=now}
+    end
+    function frame:ReadDirectRankOrder(s,tick)
+        local evidence=self.directRankOrder
+        if not evidence then return end
+        local now=read(GetTime)
+        if evidence.snapshot~=s or evidence.rank~=prospectRank or not (type(now)=="number" and now>=evidence.at and now<evidence.expires)
+            or not sameRankOrderScope(evidence.scope,rankOrderScope(s)) then
+            self.directRankOrder=nil
+            return nil,true
+        end
+        local Q=C_QuestLog
+        local q,r=evidence.first[3],evidence.other[3]
+        if not (Q and read(Q.IsOnQuest,q)==false and read(Q.IsOnQuest,r)==false
+            and read(Q.IsQuestFlaggedCompleted,q)==false and read(Q.IsQuestFlaggedCompleted,r)==false
+            and read(Q.IsQuestDisabledForSession,q)==false and read(Q.IsQuestDisabledForSession,r)==false
+            and read(Q.IsFailed,q)==false and read(Q.IsFailed,r)==false
+            and read(Q.IsQuestTrivial,q)==false and read(Q.IsQuestTrivial,r)==false) then
+            self.directRankOrder=nil
+            return nil,true
+        end
+        if tick and not (w.HasQueuedGuideCensus and w:HasQueuedGuideCensus()) then
+            local localXP,otherXP=rankOrderReward(evidence.first[3]),rankOrderReward(evidence.other[3])
+            if localXP~="missing" or otherXP~=evidence.other[8] then
+                self.directRankOrder=nil
+                if id(localXP) or id(otherXP) and otherXP~=evidence.other[8] then read(w.RefreshJourneyEvidence,w) end
+                return nil,true
+            end
+        end
+        return evidence.order
+    end
     function frame:RefreshForecastGroupAdvice(snapshot)
         if prospectCensus==snapshot then return AT.RefreshLevelingForegroundGroupAdvice(snapshot,prospectRank) end
     end
@@ -14141,13 +14288,18 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             if prospectCensus~=w.result or not prospectAreas then
                 prospectCensus=w.result
                 prospectAreas,prospectRank,frame.prospectApproachArea=AT.BuildLevelingProspects(w.result)
+                frame:ApplyDirectRankOrder(w.result,prospectRank)
+                frame.directRankReadAt=read(GetTime)
                 frame.localOffersPending=frame:ReconcileLocalOfferRead(w.result,prospectRank)
             else
                 frame:RefreshNextLevelForecast()
                 if planner then frame:RefreshLocalMaterialApproaches() end
             end
-            areas,topZones=prospectAreas,prospectRank
+            local observedOrder=frame:ReadDirectRankOrder(w.result)
+            frame.directRankLead=observedOrder and observedOrder[1] or nil
+            areas,topZones=prospectAreas,observedOrder or prospectRank
         else
+            frame.directRankLead,frame.directRankOrder=nil,nil
             areas=bestAreas(w,dungeon,heldPreview and areaChoice or nil,
                 nextAreaPreviewRecord and nextAreaPreviewRecord.skipped,heldPreview and "held" or nil)
         end
@@ -14437,6 +14589,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 and "No eligible quest starts verified. Full quest history is unavailable."
                 or "No eligible quest starts are confirmed for this character right now."))
         areaHint:SetText(areaPicker.frontierMode and "Finish the listed hand-ins first. Not included in the totals below."
+            or top and not selected and frame.directRankLead and "* Last observed order. The game is rechecking quest XP."
             or contextHint or areaNotice or firstStep and (capacity==0 and "Free a quest slot first.  |  " or "")..firstStep
             or comparisonRanks and #output>0 and (questlogSlots(C_QuestLog,w.result)==0
                     and "Quest log full. Plan ahead; catalog starts and XP are not confirmed."
@@ -14618,7 +14771,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local ordinal=comparing and (comparisonRanks and comparisonRanks[item.id]
                     or not comparisonRanks and ((areaPage-1)*areaPageSize+i))
                 local refRank=comparing and catalogRanks and catalogRanks[item.id]
-                row.name:SetText((ordinal and ("#%d   "):format(ordinal)
+                row.name:SetText((ordinal and (frame.directRankLead==item and ("%d*   "):format(ordinal)
+                    or ("#%d   "):format(ordinal))
                     or refRank and ("~%d   "):format(refRank) or "")..(safeTitle(item.name) or "Unknown quest"))
                 row.name:SetWidth(comparing and ww[1]-8 or math.max(200,canvas:GetWidth()-230))
                 row.detail:SetWidth(comparing and ww[1]-8 or math.max(200,canvas:GetWidth()-230))
@@ -14827,6 +14981,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 if frame:RefreshSettlingMainTurnIn() then return end
                 if emptyPane and emptyPane:RefreshFinalMarkerApproach() then fieldElapsed=0;return end
                 if frame:RefreshExteriorPrepApproach() then fieldElapsed=0;return end
+                if frame.directRankOrder then
+                    local _,changed=frame:ReadDirectRankOrder(w.result,true)
+                    if changed then frame:Update();return end
+                end
                 if frame:RefreshNextLevelForecast(true) then frame:Update();return end
             end
         else locationElapsed=0 end
