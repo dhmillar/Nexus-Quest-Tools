@@ -1,6 +1,3 @@
-# Nexus Quest Tools 1.5.1935
+# Nexus Quest Tools 1.5.1936
 
-- Leveling and Compare Plans now show verified dungeon pickups when the game confirms their prerequisites were turned in, without needing an unrelated refresh. Alternative prerequisites and stronger outdoor plans are preserved.
-- When you change zones or continents on the Blizzard world map, eligible pinned walking routes redraw on the correct chart or clear if the route does not belong there. The minimap route and waypoint are unchanged.
-
-Verified offline on WoW Forever builds 71139, 71309, and 71346.
+- Leveling and Compare Plans no longer suggest accepting a dungeon quest you already picked up when another quest leaves the log at the same time. The guide verifies the exact new log entry and keeps other eligible pickups and stronger plans. Tested 40 quests across 21 dungeons on all three supported WoW Forever builds.
