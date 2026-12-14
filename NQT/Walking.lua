@@ -4574,7 +4574,13 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
                 return
             end
             job.path=path
-            if ready then
+            local paintOnly=job.from.pinClearReadyPaint
+            job.from.pinClearReadyPaint=nil
+            if ready or not ready and paintOnly and cooperative and job.turnIn and job.source=="turn-in"
+                and not (job.usingBackup or job.road or latest.stale or latest.liveUnit)
+                and latest.turnIn and #latest.points==1 and exactDryRetryGoal(latest.points[1],paintOnly.goal)
+                and exactDryRetryGoal(job.best,paintOnly.goal) and safe(paintOnly.current)==true then
+                if ready then paintOnly=nil else ready=paintOnly end
                 job.from.selectedReadyPaint=nil
                 local points,costs=path.waypoints,path.cumulativeYards
                 local n,yards,version=#points,path.yards,path.navVersion
@@ -4601,11 +4607,31 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
                         and safe(cell,ready.goal,w,u,v)==true
                 end
                 if cooperative and AT.QueueCurrentAutoQuestPaint and exactTerminal() then
+                    local trace
+                    if paintOnly then
+                        trace={}
+                        for i=1,n do
+                            local p,c=points[i],costs[i]
+                            if not goodPlace(p) or p.map~=m or not finite(c) then return end
+                            trace[i]={p,p.x,p.y,c}
+                        end
+                    end
+                    local function sameTrace()
+                        if trace then
+                            if #points~=n or #costs~=n then return false end
+                            for i=1,n do
+                                local r,p,c=trace[i],points[i],costs[i]
+                                if not rawequal(r[1],p) or not goodPlace(p) or p.map~=m or r[2]~=p.x
+                                    or r[3]~=p.y or not finite(c) or r[4]~=c then return false end
+                            end
+                        end
+                        return true
+                    end
                     AT.QueueCurrentAutoQuestPaint(path,function()
-                        return exactTerminal() and safe(ready.current)==true and exactTerminal()
-                    end,function()
+                        return exactTerminal() and sameTrace() and safe(ready.current)==true and exactTerminal() and sameTrace()
+                    end,not paintOnly and function()
                         if state==job and job.path==path then clear() end
-                    end)
+                    end or nil,paintOnly~=nil)
                 end
             elseif ownAutoQuest(job.quest,job.source) and AT.QueueCurrentAutoQuestPaint then
                 local owner=AT.char

@@ -2283,7 +2283,30 @@ local function heldReviewScope(snapshot,c,map)
         and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false and safe(IsInRaid)==false
         and safe(UnitIsDeadOrGhost,"player")==false and safe(AT.GetLevelGuidePlayerZoneChart,map)==map
 end
-local function buildHeldDungeonReview(plan,place,snapshot,c,owner,guid,map,ready)
+-- This is only an accepted-quest review beside a plan. A signed local
+-- contact helps scope the review; its position is never used as an action.
+local function signedAboveBandHeld(q,def,c,map)
+    local side=c.faction=="Alliance" and 1 or c.faction=="Horde" and 2
+    local _,_,race=safe(UnitRace,"player")
+    local locale=safe(GetLocale)
+    if not (side and positive(race) and c.level==safe(UnitLevel,"player")
+        and q.fits==false and safe(AT.QuestCatalogRaceAllows,field(def,5),race,side)==true
+        and (locale=="enUS" or locale=="enGB")) then return end
+    local match
+    for _,g in ipairs(field(AT.LevelGuideQuestGivers,q.id) or {}) do
+        local actor,npc=field(g,6),field(g,5)
+        if field(g,1)==map and (field(g,4)==0 or field(g,4)==side)
+            and title(actor) and positive(npc) and field(g,7)~=1 and xy(field(g,2),field(g,3)) then
+            local a,n=safe(AT.MatchLevelGuideMapOfferContact,q.id,map,g[2],g[3],side)
+            if a==actor and n==npc then
+                if match then return end
+                match=true
+            end
+        end
+    end
+    return match
+end
+local function buildHeldDungeonReview(plan,place,snapshot,c,owner,guid,map,ready,aboveBand)
     local Q=C_QuestLog
     local known,db=AT.ForeverLevelGuideQuests,AT.NQTDB or {}
     local members,seen,items,amount={},{},{},0
@@ -2313,7 +2336,8 @@ local function buildHeldDungeonReview(plan,place,snapshot,c,owner,guid,map,ready
             local nativeLevel=safe(Q and Q.GetQuestDifficultyLevel,id)
             if not (r.state=="held" and kind==81 and title(questName) and questName==q.name
                 and positive(minimum) and minimum==q.min and c.level>=minimum and positive(nativeLevel)
-                and nativeLevel==q.level and nativeLevel==field(def,2) and q.verifiedLevel and q.confirmed and q.fits
+                and nativeLevel==q.level and nativeLevel==field(def,2) and q.verifiedLevel and q.confirmed
+                and (aboveBand and signedAboveBandHeld(q,def,c,map) or not aboveBand and q.fits)
                 and positive(q.exactXP) and field(snapshot.completed,id)==false and not seen[questName]
                 and usable(memberships,"table") and #memberships==1 and field(memberships,1)==place.name
                 and usable(objs,"table") and #objs>=1 and #objs<=8
@@ -2327,7 +2351,8 @@ local function buildHeldDungeonReview(plan,place,snapshot,c,owner,guid,map,ready
                 and safe(Q.IsQuestDisabledForSession,id)==false and safe(Q.IsQuestTrivial,id)==false
                 and safe(Q.IsRepeatableQuest,id)==false and safe(Q.GetRequiredMoney,id)==0) then return end
             local unfinished,progress=heldDungeonPayout(q,def,snapshot,true)
-            if not unfinished then return end
+            if not unfinished or aboveBand and not (progress and progress.ordinary
+                and AT.GetLevelingHeldDungeonObjectiveText(progress)) then return end
             if ready and (dungeonHasDependency(id,ready.questID,known,db,place)
                 or dungeonHasDependency(ready.questID,id,known,db,place)) then return end
             for _,m in ipairs(members) do
@@ -2361,14 +2386,21 @@ local function buildHeldDungeonReview(plan,place,snapshot,c,owner,guid,map,ready
     end
     local entryName=plan.entry.name
     if not title(entryName) then return end
-    steps[#steps+1]={kind="inspect",title="Check party and entry",
-        detail="Recorded entrance area: "..entryName..". Entry, travel and one run are not verified.",
-        actionable=false,routeEvidence="unknown"}
+    if aboveBand then
+        steps[#steps+1]={kind="inspect",title="Quest review only",
+            detail="Your level is above the usual run range. No entry, travel or run is recommended.",
+            actionable=false,routeEvidence="none"}
+    else
+        steps[#steps+1]={kind="inspect",title="Check party and entry",
+            detail="Recorded entrance area: "..entryName..". Entry, travel and one run are not verified.",
+            actionable=false,routeEvidence="unknown"}
+    end
     return {kind="dungeon",stage="held_review",id=place.id..":held:"..first.id,title=place.name,mapID=map,
         disposition="actionable",steps=steps,heldMembers=members,
         evidence={available=0,reportedXP=amount,estimatedXP=0,unknownRewards=0},
         token={owner=owner,guid=guid,level=c.level,faction=c.faction,mapID=map,rawMapID=map,placeID=place.id,
-            questID=first.id,party=plan.groupStatus,entryMap=plan.entry.mapID,method="held_dungeon_review"}}
+            questID=first.id,party=plan.groupStatus,entryMap=plan.entry.mapID,
+            method=aboveBand and "above_band_held_quest_review" or "held_dungeon_review"}}
 end
 
 -- Compare already has a separate, scene-verified single hand-in. Retain
@@ -2424,6 +2456,18 @@ function AT.SameLevelingHeldDungeonReview(a,b)
     return true
 end
 
+-- Only an open Compare board consumes these already assessed sources.
+-- At most two single-quest candidates; no new offer or dungeon census.
+function AT.GetLevelingAboveBandHeldQuestReview(snapshot,c,list)
+    local sources=list.aboveBandHeldSources
+    if not sources or list.aboveBandHeldSnapshot~=snapshot or c.aboveBandDungeonPrep~=true
+        or c.owner~=AT.char or c.guid~=safe(UnitGUID,"player") or c.faction~=safe(UnitFactionGroup,"player")
+        or not heldReviewScope(snapshot,c,c.mapID) then return end
+    for _,candidate in ipairs(sources) do
+        local review=buildHeldDungeonReview(candidate.plan,candidate.place,snapshot,c,c.owner,c.guid,c.mapID,nil,true)
+        if review then return review end
+    end
+end
 -- Take the selected pickup's stop, not the dungeon's availability count.
 -- Only exact independently assessed points at this same actor/position
 -- share the stop count. This does not sum their rewards or assure slots
@@ -2517,6 +2561,18 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
                 step,verifiedRow=outsideBandPickup(snapshot,place,owner,guid,map,plan.belowBand,earlyMenus)
                 above=verifiedRow~=nil and plan.aboveBand
                 below=verifiedRow~=nil and plan.belowBand
+            end
+            if canHeldReview and context.aboveBandDungeonPrep==true and plan and plan.aboveBand and not plan.belowBand
+                and plan.inLogCount==1 and plan.readyToTurnIn==0
+                and (plan.accessStatus=="not_verified" or plan.accessStatus=="requires_attunement_check")
+                and field(field(plan,"entry"),"territoryWarning")~=true
+                and positive(field(field(plan,"entry"),"mapID")) then
+                local sources=list.aboveBandHeldSources
+                if not sources or #sources<2 then
+                    sources=sources or {}
+                    sources[#sources+1]={plan=plan,place=place}
+                    list.aboveBandHeldSources,list.aboveBandHeldSnapshot=sources,snapshot
+                end
             end
             if canHeldReview and #heldReviews<2 and plan
                 and heldReviewCandidate(plan) and plan.inLogCount<=heldBudget then

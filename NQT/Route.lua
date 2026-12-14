@@ -1596,9 +1596,12 @@ local function data(quest)
     end
     local released=watchedSwitch.pinClearPaint or watchedSwitch.readyItemPaint
     if released and not (exit or manualExit or recovered or coldGround or metrics or bodyX or bodyY
-        or scopeWaypoint or scopeTurnIn or scopeGuide) and selectionSource=="selected"
-        and released.quest==quest and released.map==playerMap and rawChart==playerMap
-        and call(released.current)==true then origin.scopedSelectedPaint=released end
+        or scopeWaypoint or scopeGuide) and released.quest==quest and released.map==playerMap and rawChart==playerMap then
+        if released.ready and scopeTurnIn and selectionSource=="turn-in" and not readyHandoff
+            and call(released.current)==true then origin.pinClearReadyPaint=released
+        elseif not released.ready and not scopeTurnIn and selectionSource=="selected"
+            and call(released.current)==true then origin.scopedSelectedPaint=released end
+    end
     if exactExit and (exit.source=="selected" or exit.advance and exit.source=="watched") then
         origin.selectedTaxiPaint={goal=exactExit,watched=exit.source=="watched" or nil,
             late=(exit.lateGoal~=nil or exit.stockSwitch) or nil,current=function()
@@ -4720,6 +4723,70 @@ function watchedSwitch.pinClearSurface(chart)
     end,world
 end
 
+-- The ready case is still an underlying native selection. Pin removal
+-- does not name a recipient, and an archived-only receiver cannot seed it.
+function watchedSwitch.seedPinClearReady(d,id,epoch)
+    local log,maps,stock=C_QuestLog,C_Map,C_SuperTrack
+    local map=d.origin.map
+    local endpoint=AT.IsBundledColdOutdoorPin
+    local global,scoped=log and log.GetNextWaypoint,log and log.GetNextWaypointForMap
+    local area,x,y=call(global,id)
+    local ax,ay=call(scoped,id,map)
+    if not (finite(area) and area==map and frac(x,y) and (x~=0 or y~=0)
+        and finite(ax) and finite(ay) and ax==x and ay==y and call(log.ReadyForTurnIn,id)==true) then return end
+    local point={map=map,x=x,y=y}
+    local capture=AT.CaptureExplicitOpenMapReadyScope
+    local authority=call(capture,id,point,true)
+    if not (ordinary(authority) and type(authority)=="table" and authority.watchOnly==false
+        and authority.awaitingNative==nil and call(authority.scene)==true) then return end
+    local _,build=call(GetBuildInfo)
+    local r={quest=id,map=map,goal=point,maps=maps,stock=stock,log=log,db=AT.db,char=AT.char,
+        body=UnitPosition,best=maps.GetBestMapForUnit,pose=maps.GetPlayerMapPosition,
+        forward=maps.GetWorldPosFromMapPos,info=maps.GetMapInfo,city=maps.IsCityMap,ground=AT.IsRecoveredWaypointOriginGround,
+        openAPI=OpenMapAPI,openAddon=OpenMap,nativeRead=maps.GetUserWaypoint,nativeHas=maps.HasUserWaypoint,
+        side=routeFaction(),build=build,epoch=epoch,epochRead=AT.GetSignedOverviewPinEpoch}
+    r.world,r.x,r.y,r.z=padOpenWake.floor(r)
+    if not finite(r.world) or call(endpoint,point,r.world)~=true
+        or call(AT.IsFactionWalkSegmentSafe,point,point)~=true then return end
+    if not ordinary(r.openAddon) or not ordinary(r.openAPI) then return end
+    if r.openAddon~=nil then
+        if type(r.openAddon)~="table" then return end
+        r.openResolve=r.openAddon.GetModule
+        r.openModule=call(r.openResolve,r.openAddon,"worldmap",true)
+        if not ordinary(r.openModule) or type(r.openModule)~="table" then return end
+        r.openRead=r.openModule.WaypointPoint
+        if type(r.openRead)~="function" then return end
+    elseif r.openAPI~=nil then return end
+    local safeSegment=AT.IsFactionWalkSegmentSafe
+    local scene=authority.scene
+    local guide=AT.IsLevelGuideNativeWaypoint
+    if guide~=nil and call(guide,d.selected)~=false then return end
+    function r.current(at)
+        local now=call(GetTime)
+        if not (finite(now) and finite(at) and now>=at and now-at<=.8 and wantRoute() and AT.db.autoFocus==false
+            and rawequal(r.char,AT.char) and rawequal(r.db,AT.db) and rawequal(log,C_QuestLog)
+            and rawequal(maps,C_Map) and rawequal(stock,C_SuperTrack) and rawequal(r.body,UnitPosition)
+            and rawequal(r.best,maps.GetBestMapForUnit) and rawequal(r.pose,maps.GetPlayerMapPosition)
+            and rawequal(r.forward,maps.GetWorldPosFromMapPos) and rawequal(r.info,maps.GetMapInfo)
+            and rawequal(r.city,maps.IsCityMap) and rawequal(r.ground,AT.IsRecoveredWaypointOriginGround)
+            and rawequal(r.epochRead,AT.GetSignedOverviewPinEpoch) and rawequal(capture,AT.CaptureExplicitOpenMapReadyScope)
+            and rawequal(scene,authority.scene) and rawequal(global,log.GetNextWaypoint)
+            and rawequal(scoped,log.GetNextWaypointForMap) and rawequal(endpoint,AT.IsBundledColdOutdoorPin)
+            and rawequal(safeSegment,AT.IsFactionWalkSegmentSafe) and rawequal(guide,AT.IsLevelGuideNativeWaypoint)
+            and point.map==map and point.x==x and point.y==y and selectedTaxiNoPin(r)
+            and call(AT.HasPriorityWaypoint)==false and padOpenWake.floor(r)==r.world) then return false end
+        local q,role=call(AT.GetWalkingNavigationID)
+        local m,u,v=call(global,id)
+        local a,b=call(scoped,id,map)
+        if not (finite(q) and q==id and ordinary(role) and role=="turn-in" and finite(m) and m==map
+            and frac(u,v) and u==x and v==y and frac(a,b) and a==x and b==y and call(scene)==true
+            and call(endpoint,point,r.world)==true and call(safeSegment,point,point)==true) then return false end
+        local owner,rev=call(r.epochRead)
+        return ordinary(owner) and owner==nil and finite(rev) and rev==epoch+1 and selectedTaxiNoPin(r)
+    end
+    return r
+end
+
 function watchedSwitch.pinClearSeed(d,old,epoch)
     if old and old.snapshot.path==d.path and old.minimapEpoch==epoch then return old.pinClearSeed end
     local goal,path=d.selected,d.path
@@ -4738,9 +4805,15 @@ function watchedSwitch.pinClearSeed(d,old,epoch)
     local nav,role=call(AT.GetQuestNavigationID)
     local stock=C_SuperTrack
     local kind=Enum and Enum.SuperTrackingType and Enum.SuperTrackingType.Quest
-    if not (finite(nav) and nav>0 and ordinary(role) and role=="selected" and stock
+    if not (finite(nav) and nav>0 and ordinary(role) and (role=="selected" or role=="turn-in") and stock
         and finite(kind) and call(stock.GetHighestPrioritySuperTrackingType)==kind) then return end
-    local target=call(reader,nav,goal.map)
+    local ready
+    local target
+    if role=="selected" then target=call(reader,nav,goal.map)
+    else
+        ready=watchedSwitch.seedPinClearReady(d,nav,epoch)
+        target=ready and ready.goal
+    end
     if not (worldRetreadPoint(target) and target.map==goal.map and (target.x~=goal.x or target.y~=goal.y)) then return end
     local nowOwner,nowEpoch=call(AT.GetSignedOverviewPinEpoch)
     if not (ordinary(nowOwner) and rawequal(nowOwner,owner) and finite(nowEpoch) and nowEpoch==epoch
@@ -4749,7 +4822,7 @@ function watchedSwitch.pinClearSeed(d,old,epoch)
     if not surface then return end
     return {path=path,owner=owner,epoch=epoch,quest=nav,map=goal.map,surface=surface,world=world,
         goal={map=target.map,x=target.x,y=target.y},reader=reader,db=AT.db,char=AT.char,maps=C_Map,stock=stock,log=C_QuestLog,
-        api=OpenMapAPI,addon=OpenMap}
+        api=OpenMapAPI,addon=OpenMap,ready=ready}
 end
 
 function watchedSwitch.notePinClear(first,second)
@@ -4784,8 +4857,15 @@ function watchedSwitch.consumePinClear()
         and call(r.maps.GetBestMapForUnit,"player")==r.map and call(r.surface)==true) then return end
     local q,kind=call(AT.GetWalkingNavigationID)
     local owner,epoch=call(AT.GetSignedOverviewPinEpoch)
-    if not (finite(q) and q==r.quest and kind=="selected" and ordinary(owner) and owner==nil
-        and finite(epoch) and epoch==r.epoch+1) then return end
+    if not (finite(q) and q==r.quest and ordinary(kind) and kind==(r.ready and "turn-in" or "selected")
+        and ordinary(owner) and owner==nil and finite(epoch) and epoch==r.epoch+1) then return end
+    if r.ready then
+        local function current()
+            return call(r.surface)==true and call(r.ready.current,request.at)==true and call(r.surface)==true
+        end
+        if current() then return {quest=q,map=r.map,goal=r.ready.goal,world=r.ready.world,current=current,ready=true} end
+        return
+    end
     local t=notePausedAutomaticRoute(q,"selected",r.map,nil,false,true)
     if not (t and t.epoch==epoch and t.side==painted.faction) then return end
     local pose=exteriorProof(t,true)

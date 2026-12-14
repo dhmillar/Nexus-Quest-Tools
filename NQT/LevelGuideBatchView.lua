@@ -11386,6 +11386,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             compareReady or visit~=nil or canCheckNearby)
         self.activityDecision.payout,self.activityDecision.nearbyFinish=payout,nearbyFinish
         self.activityDecision.readyReview=compareReady and readyReview or nil
+        if compareReady and board:IsVisible() then
+            self.activityDecision.aboveBandHeldQuest=read(AT.GetLevelingAboveBandHeldQuestReview,w.result,c,cached.dungeon)
+        end
         if self.activityDecision.readyReview then
             local remaining=read(AT.GetLevelingHeldDungeonReviewAlongsidePayout,w.result,c,cached.dungeon,readyReview)
             if remaining then
@@ -12067,6 +12070,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     function frame:RevalidateHeldDungeonBoard(before)
         if not (before and before.stage=="held_review" and read(w.RefreshJourneyEvidence,w)==true) then return end
         local fresh=self:RefreshLevelingActivity()
+        if before.token and before.token.method=="above_band_held_quest_review" then
+            local after=fresh and fresh.aboveBandHeldQuest
+            if read(AT.SameLevelingHeldDungeonReview,before,after)==true then return after end
+            return
+        end
         for _,after in ipairs(fresh and fresh.heldDungeons or {}) do
             if read(AT.SameLevelingHeldDungeonReview,before,after)==true then return after end
         end
@@ -12626,6 +12634,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         if not dungeonPlan or dungeonPlan.disposition~="actionable" then
             local held=activity and activity.heldDungeons
+            if (not held or not held[1]) and activity and activity.aboveBandHeldQuest then
+                held={activity.aboveBandHeldQuest}
+            end
             if held and held[1] then
                 -- Held work is a distinct secondary card, never a new
                 -- available quest, ranking input, or a recommended run.
@@ -12674,6 +12685,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         -- Expose independently actionable dungeon pickups, not estimated
         -- routes/entry or extra XP. The recommended card does not move.
         d.otherDungeonPlans=otherDungeonPlans(activity,dungeonPlan)
+        if dungeonPlan and dungeonPlan.disposition=="actionable" and activity and activity.aboveBandHeldQuest then
+            -- Optional, after the existing confirmed preparation choices.
+            local extra=d.otherDungeonPlans or {}
+            extra[#extra+1]={plan=activity.aboveBandHeldQuest,pickups={}}
+            d.otherDungeonPlans=extra
+        end
         d.payout=activity and activity.payout
         d.readyReview=activity and activity.readyReview
         if d.payout and not d.winner then table.insert(d.alternatives,1,d.payout) end
