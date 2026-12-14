@@ -973,6 +973,139 @@ do
             table.insert(candidates,1,choice)
         end
     end
+    -- Compare the next level, not an ETA, when the higher-total area
+    -- mixes ordinary work with signed outside-zone requirements. Give
+    -- every unclear reward full credit and assume one extra chart pays
+    -- everything tied to that chart, even if the real itinerary cannot.
+    local function preferMixedTravelHorizon(candidates,s,slots)
+        local far=candidates[1].area
+        local Q=C_QuestLog
+        if not (Q and id(far.map) and far.map~=s.currentMap and read(UnitIsDeadOrGhost,"player")==false
+            and far.preferredCount-far.preferredZero>=3 and far.preferredCount-far.preferredZero<=16
+            and far.preferredEstimated==0 and far.preferredUnknown==0 and id(far.preferredVerified)
+            and type(s.listedQuestIDs)=="table" and type(s.hiddenQuestIDs)=="table"
+            and type(s.pendingAccepted)=="table") then return end
+        local field,delivery
+        for _,r in ipairs(far.rows) do
+            if r.actionable and not r.partyDeferred and not knownNoXP(r) then
+                field=field or r.crossChartWork==far.name
+                delivery=delivery or r.delivery~=nil
+                if field and delivery then break end
+            end
+        end
+        -- Ordinary rankings must not cause a fresh by-ID reward or map
+        -- read. This path is only for already marked mixed itineraries.
+        if not (field and delivery) then return end
+        local function stillExact(r,src)
+            local q=src and src.quest
+            local xp=read(_G.GetQuestLogRewardXP,r.id)
+            if not id(xp) then xp=read(Q.GetQuestRewardXP,r.id) end
+            return q and q.confirmed and q.eligible==true and not (q.held or q.locked or q.journeyUnavailable)
+                and s.completed and s.completed[r.id]==false and not (s.listedQuestIDs[r.id]
+                    or s.hiddenQuestIDs[r.id] or s.pendingAccepted[r.id] or AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[r.id])
+                and r.action=="pick_up" and r.xpConfidence=="verified" and id(r.xp) and xp==r.xp
+                and not (r.completionWindow or r.groupAdvice or r.partyDeferred or r.fee or r.reputationGoal or r.objectStarter)
+                and id(src.offerMap) and src.offerPlaceID=="zone:"..src.offerMap
+                and q.journeyOffers and q.journeyOffers[src.offerPlaceID]=="map_offer"
+                and read(Q.IsOnQuest,r.id)==false and read(Q.IsQuestFlaggedCompleted,r.id)==false
+                and read(Q.IsQuestDisabledForSession,r.id)==false and read(Q.IsQuestTrivial,r.id)==false
+                and read(Q.IsRepeatableQuest,r.id)==false and read(Q.IsQuestReplayable,r.id)==false
+                and read(Q.GetRequiredMoney,r.id)==0
+        end
+        local function needsFieldWork(idq)
+            local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[idq]
+            local objectives=def and def[10]
+            if type(objectives)~="table" or #objectives<1 or #objectives>8 then return end
+            local need
+            for _,o in ipairs(objectives) do
+                if o[1]==1 then need=true
+                elseif o[1]==2 and id(o[2]) and id(o[3]) then
+                    -- The pickup census may precede the bag event. If the
+                    -- objective can be satisfied from carried stock now,
+                    -- give its full XP the optimistic (not extra) credit.
+                    local carried=read(C_Item and C_Item.GetItemCount,o[2],false,false,false,false)
+                    if not (ordinary(carried) and type(carried)=="number" and carried>=0
+                        and carried<=2147483647 and carried%1==0) then return end
+                    if carried<o[3] then need=true end
+                else return end
+            end
+            return need
+        end
+        local base,total,n,groups,largest,fields,deliveries,ordinaryCount=0,0,0,0,0,0,0,0
+        local extra={}
+        for _,r in ipairs(far.rows) do
+            if r.actionable and not r.partyDeferred and not knownNoXP(r) then
+                local src=far.sources[r.id]
+                if not stillExact(r,src) or src.offerMap==s.currentMap then return end
+                local d=r.delivery
+                local other,kind
+                if not d and src.offerMap~=far.map and r.crossChartWork==far.name and safeTitle(r.offerPlaceName)
+                    and needsFieldWork(r.id) then
+                    other,kind=src.offerMap,"field"
+                elseif d and src.offerMap==far.map and id(d.map) and d.map~=far.map and safeTitle(d.area) then
+                    other,kind=d.map,"delivery"
+                end
+                local chart=other and read(C_Map and C_Map.GetMapInfo,other)
+                -- Normalize for comparison only. Unreadable charts and
+                -- overlaps with today's chart give no distinct-leg proof.
+                if other and other~=s.currentMap and type(chart)=="table" and ordinary(chart.mapType)
+                    and chart.mapType==3 and ordinary(chart.mapID) and chart.mapID==other then
+                    if not extra[other] then groups=groups+1 end
+                    extra[other]=(extra[other] or 0)+r.xp
+                    largest=math.max(largest,extra[other])
+                    if kind=="field" then fields=fields+1 else deliveries=deliveries+1 end
+                else
+                    base,ordinaryCount=base+r.xp,ordinaryCount+1
+                end
+                total,n=total+r.xp,n+1
+            end
+        end
+        if ordinaryCount==0 or groups<2 or fields==0 or deliveries==0 or total~=far.preferredVerified
+            or n~=far.preferredCount-far.preferredZero then return end
+        local optimistic,near,at=base+largest
+        local baselineBound=optimistic
+        for i=2,#candidates do
+            local c=candidates[i]
+            if c.tier~=2 then break end
+            local a=c.area
+            if a.here and a.map==s.currentMap and a.id==s.currentPlaceID then near,at=a,i
+            else
+                -- Don't steal the recommendation from a separate plan
+                -- that may already pay this much without the extra work.
+                if a.preferredEstimated~=0 or a.preferredUnknown~=0 then return end
+                if id(a.preferredVerified) then optimistic=math.max(optimistic,a.preferredVerified) end
+            end
+        end
+        if not (near and near.confirmed==1 and near.preferredCount==1 and near.preferredZero==0
+            and near.preferredEstimated==0 and near.preferredUnknown==0 and id(near.preferredVerified)
+            and near.preferredVerified>optimistic and near.preferredVerified<total
+            and 5*near.preferredVerified>=4*total) then return end
+        local row
+        for _,r in ipairs(near.rows) do if r.actionable then row=r;break end end
+        local source=row and near.sources[row.id]
+        if not (row and source and source.offerMap==near.map and stillExact(row,source)
+            and not (row.crossChartWork or row.delivery or row.materialsReady)
+            and safeTitle(row.name)) then return end
+        local pt=source.quest.levelingOfferPoints and source.quest.levelingOfferPoints[near.id]
+        if not (type(pt)=="table" and ordinary(pt.x) and ordinary(pt.y) and type(pt.x)=="number"
+            and pt.x>0 and pt.x<1 and type(pt.y)=="number" and pt.y>0 and pt.y<1) then return end
+        local side=read(UnitFactionGroup,"player")=="Alliance" and 1 or 2
+        local actor,npc=read(AT.MatchLevelGuideMapOfferContact,row.id,near.map,pt.x,pt.y,side)
+        local proof=read(AT.GetLevelingLocalPayoutEvidence,near,s,slots)
+        if not (safeTitle(actor) and id(npc) and row.giver==actor and proof and proof.count==1
+            and not proof.carriedPreparation and proof.reported==row.xp and row.xp==near.preferredVerified) then return end
+        local window={mixedHorizon=true,otherId=far.id,quest=row.id,questName=row.name,actor=actor,
+            count=1,localXP=row.xp,remoteXP=total,remotePeak=optimistic,singleChartBound=baselineBound,
+            fieldCount=fields,deliveryCount=deliveries,localContact={map=near.map,x=pt.x,y=pt.y}}
+        window.applied=inside(window,s)
+        s.levelingNextLevelRank=window
+        if window.applied then
+            near.nextLevelComparison=window
+            local selected=table.remove(candidates,at)
+            table.insert(candidates,1,selected)
+        end
+        return true
+    end
     function AT.ApplyLevelingNextLevelRank(candidates,snapshot,slots)
         if not snapshot then return end
         snapshot.levelingNextLevelRank=nil
@@ -985,6 +1118,7 @@ do
         end
         if not (far.preferredUnknown==0 and far.preferredEstimated==0 and far.preferredCount-far.preferredZero>=2
             and far.preferredCount-far.preferredZero<=16) then return end
+        if preferMixedTravelHorizon(candidates,snapshot,slots) then return end
         local Q=C_QuestLog
         if not Q then return end
         local awards,total,count={},0,0
@@ -2112,7 +2246,10 @@ function AT.FormatLevelingDecisionLine(receipt)
     end
     local advance=receipt.localNextLevel
     if advance then
-        if advance.remoteEstimated then
+        if advance.mixedHorizon then
+            return ("%s: %s XP after a local hand-in can cover your next level. %s needs work across extra zones to reach it.")
+                :format(a.name,rewardNumber(advance.localXP),b.name)
+        elseif advance.remoteEstimated then
             return ("%s: %s reported XP from one local hand-in can cover your next level. %s has no reported rewards.")
                 :format(a.name,rewardNumber(advance.localXP),b.name)
         elseif advance.prepared then
@@ -2177,7 +2314,11 @@ local function showDecisionReceipt(button)
                 slot.actor,rewardNumber(slot.localXP),rewardNumber(slot.remoteBound)),.85,.84,.75,true)
     end
     local advance=decision.localNextLevel
-    if advance and advance.remoteEstimated then
+    if advance and advance.mixedHorizon then
+        tip:AddLine(("%s: %s reported XP after hand-in here. %s offers %s total reported XP, but ordinary work plus any one proved extra chart adds at most %s. Travel time is unknown.")
+            :format(advance.questName,rewardNumber(advance.localXP),decision.compared.name,rewardNumber(advance.remoteXP),
+                rewardNumber(advance.singleChartBound)),.85,.84,.75,true)
+    elseif advance and advance.remoteEstimated then
         tip:AddLine(("%s: %s reported XP after hand-in. The confirmed pickup is nearby, and its recorded work and recipient are in this zone. %s only has estimated or unknown rewards. No travel-time comparison.")
             :format(advance.questName,rewardNumber(advance.localXP),decision.compared.name),.85,.84,.75,true)
     elseif advance and advance.prepared then

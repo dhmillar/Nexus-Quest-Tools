@@ -694,9 +694,9 @@ local function exteriorScope(t,indoor,onTaxi,loadingTaxi)
     if (loadingTaxi or t.lateGoal) and not selectedTaxiEpoch(t) then return false end
     if (t.taxi or t.advance) and not rawequal(t.taxiReader,UnitOnTaxi) then return false end
     if t.advance then
-        local _,epoch=call(t.pinEpoch)
+        local pinOwner,epoch=call(t.pinEpoch)
         if not rawequal(t.pinEpoch,AT.GetSignedOverviewPinEpoch) or not finite(epoch)
-            or epoch~=t.epoch then return false end
+            or epoch~=t.epoch or t.selectedWatch and not (ordinary(pinOwner) and pinOwner==nil) then return false end
     end
     local maps,quest,stock,log=t.maps,t.quest,t.stock,t.log
     local q,source=call(AT.GetWalkingNavigationID)
@@ -1394,6 +1394,11 @@ local function selectedEndpointAdvance(packet)
         and not (scopeTurnIn or scopeWaypoint or scopeGuide or exteriorWake)
         and finite(statusQuest) and statusQuest==scopeQuest and snapshot and snapshot.quest==statusQuest
         and sameColdQuestPath(snapshot.path,goal,goal) and goal.map==old.map) then return end
+    local watch=packet.selectedWatch
+    if watch and not (rawequal(watch.char,AT.char) and rawequal(watch.settings,AT.db)
+        and rawequal(watch.maps,C_Map) and rawequal(watch.stock,C_SuperTrack) and rawequal(watch.log,C_QuestLog)
+        and rawequal(watch.open,OpenMap) and rawequal(watch.api,OpenMapAPI)
+        and rawequal(watch.reader,AT.GetSignedOverviewPinEpoch)) then return end
     -- Cheap negative preflight only; a changed scoped hint grants no
     -- authority without the complete paired marker and ground proof.
     local log=C_QuestLog
@@ -1401,8 +1406,8 @@ local function selectedEndpointAdvance(packet)
     if not frac(nx,ny) or (nx==0 and ny==0)
         or math.abs(nx-goal.x)<=1e-6 and math.abs(ny-goal.y)<=1e-6 then return end
     local t=notePausedAutomaticRoute(statusQuest,source,old.map,nil,false,true)
-    if not t or t.side~=old.faction then return end
-    t.at=packet.at
+    if not t or t.side~=old.faction or watch and t.epoch~=watch.epoch then return end
+    t.at,t.selectedWatch=packet.at,watch
     -- The native marker read is objective proof only; this receipt
     -- does not represent travel or a change to what the player watches.
     local nextGoal=exteriorProof(t)
@@ -3916,10 +3921,11 @@ local function updateObserver()
             else call(observer.UnregisterEvent,observer,routeEvents[i]) end
         end
     end
-    local watched=active and selectionSource=="watched" and routeStatus=="routed" and painted~=nil
-    if watched~=watchingManualObjective then
-        watchingManualObjective=watched
-        if watched then call(observer.RegisterEvent,observer,"QUEST_WATCH_UPDATE")
+    local objective=active and (selectionSource=="watched" or selectionSource=="selected" and not scopeTurnIn)
+        and routeStatus=="routed" and painted~=nil
+    if objective~=watchingManualObjective then
+        watchingManualObjective=objective
+        if objective then call(observer.RegisterEvent,observer,"QUEST_WATCH_UPDATE")
         else call(observer.UnregisterEvent,observer,"QUEST_WATCH_UPDATE") end
     end
     local controls=enabled() and true or false
@@ -4017,6 +4023,21 @@ function AT.InitQuestRoute()
     local manualChartWake,otherNormalEvent,vehicleExitWake,vehicleChartWake
     local selectedTaxiEvents={await=awaitingSelectedTaxiChart,awaitMarker=awaitingSelectedTaxiMarker,
         exterior=exteriorProof,captureSwitch=selectedQuestSwitch,applySwitch=currentSelectedQuestSwitch}
+    function selectedTaxiEvents.queueObjectiveWatch(first,second)
+        -- A tagged update can arrive before PATH for the same stock
+        -- selection. This is a wake, not new objective or pin authority.
+        if not (finite(first) and first==scopeQuest and first==statusQuest
+            and ordinary(second) and second==nil and not (exteriorWake or scopeTurnIn or scopeGuide or scopeWaypoint)
+            and painted and routeStatus=="routed" and AT.db and AT.db.autoFocus==false) then return end
+        if not selectedEndpointWake then
+            local read=AT.GetSignedOverviewPinEpoch
+            local ok,owner,epoch=pcall(read)
+            if not (ok and ordinary(owner) and owner==nil and finite(epoch)) then return end
+            selectedEndpointWake={paint=painted,at=call(GetTime),selectedWatch={reader=read,epoch=epoch,
+                char=AT.char,settings=AT.db,maps=C_Map,stock=C_SuperTrack,log=C_QuestLog,open=OpenMap,api=OpenMapAPI}}
+        end
+        return true
+    end
     -- Stock's two separate signals can describe one selection on a new
     -- chart. Only remember the exact coalesced pair, never a position or
     -- a means of reaching that chart. Ordinary reconciliation still runs.
@@ -4124,7 +4145,10 @@ function AT.InitQuestRoute()
             elseif newFocusPose then positionWake=newFocusPose
             elseif finite(statusQuest) and selectionSource=="selected" and not scopeTurnIn
                 and painted and not exteriorWake then
-                selectedEndpointWake=selectedEndpointWake or {paint=painted,at=call(GetTime)}
+                -- PATH already owns this handoff when both notices coalesce.
+                if not selectedEndpointWake or selectedEndpointWake.selectedWatch then
+                    selectedEndpointWake={paint=painted,at=call(GetTime)}
+                end
             elseif scopeTurnIn and selectionSource=="nearby-turn-in" then
                 if routeStatus=="turnin_missing" then
                     firstReady=firstReady or call(AT.GetAwaitingNativeTurnInRouteToken)
@@ -4145,6 +4169,8 @@ function AT.InitQuestRoute()
             if not (finite(questID) and questID==scopeQuest and questID==statusQuest and painted
                 and not exteriorWake and not scopeTurnIn and routeStatus=="routed") then return end
             selectedEndpointWake=selectedEndpointWake or {paint=painted,at=call(GetTime),source="watched"}
+        elseif event=="QUEST_WATCH_UPDATE" and selectionSource=="selected" then
+            if not selectedTaxiEvents.queueObjectiveWatch(questID,nextMap) then return end
         elseif event=="WAYPOINT_UPDATE" or event=="QUEST_WATCH_UPDATE" then
             -- These QuestLog signals cannot provide a map pin, objective
             -- point, or turn-in recipient. They only wake existing proof.
