@@ -12788,6 +12788,28 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 if withdraw(area,row) then return true end
             end
         end
+        -- The displayed Auto leg can be on another chart. An explicit
+        -- native disable for that exact, already signed stock offer is
+        -- stronger than its old marker; absence, unknown or comparison
+        -- rows outside this leg are not withdrawal. Reuse the old budget.
+        local a,row=desk.area,desk.item
+        if n<6 and frame.areaMode=="leveling" and desk:IsVisible() and desk.census==s
+            and a and prospectRank and a==prospectRank[1] and a.kind=="zone" and id(a.map) and a.map~=map
+            and row and row.actionable and row.action=="pick_up" and not row.partyDeferred
+            and desk.active and desk.active.item==row and id(row.id) and not checked[row.id] then
+            local src=a.sources[row.id]
+            local q=src and src.quest
+            local point=q and q.levelingOfferPoints and q.levelingOfferPoints[src.offerPlaceID]
+            if q and q.confirmed and not q.held and q.status=="Pick up" and src.offerMap==a.map
+                and src.offerPlaceID==a.id and a.id=="zone:"..a.map
+                and q.journeyOffers and q.journeyOffers[src.offerPlaceID]=="map_offer"
+                and point and point.map==a.map and point.stockAnonymous and id(point.catalogEntity)
+                and safeTitle(point.catalogActor) and s.completed and s.completed[row.id]==false
+                and not (s.listedQuestIDs and s.listedQuestIDs[row.id] or s.hiddenQuestIDs and s.hiddenQuestIDs[row.id]
+                    or s.pendingAccepted and s.pendingAccepted[row.id])
+                and read(Q.IsQuestDisabledForSession,row.id)==true
+                and read(Q.IsOnQuest,row.id)==false and read(Q.IsQuestFlaggedCompleted,row.id)==false then return true end
+        end
         local old=s.disabledLevelingStarts
         if type(old)~="table" then return false end
         local reconsider={}
