@@ -1,118 +1,105 @@
 diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
-index f472021..a7607c0 100644
+index a7607c0..925d045 100644
 --- a/NQT/LevelGuideBatchView.lua
 +++ b/NQT/LevelGuideBatchView.lua
-@@ -11208,7 +11208,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
-         local actual=ordinary(xp) and type(xp)=="number" and xp>=0 and xp%1==0 and xp<=2147483647 and xp or nil
-         planBoard:RecordReviewedHandIn(quest,actual)
+@@ -8247,6 +8247,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
+         place(self.summary,self,15,69,width-31,46);self.summary:SetText(summary)
+         place(self.next,self,15,118,width-31,34);self.next:SetText(nextText)
+         place(self.action,self,15,154,155,28)
++        if self.compare then place(self.compare,self,15,154,128,28) end
+         self.destination=destination
+         self.action:SetShown(destination~=nil)
+         self.action.caption:SetText(destination=="rank" and "Preview Top 10 Zones" or "Open Dungeons")
+@@ -8294,6 +8295,35 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
+         place(self.dungeonWork,self,15,(exit or preparation or openHandIn) and 184 or 154,exit and 200 or 160,28)
+         self.dungeonWork:Show()
      end
--    local function dungeonBoardCard(picked)
-+    local function dungeonBoardCard(picked,options,primary)
-         local source=picked.steps[1]
-         local first={}
-         for k,v in pairs(source) do first[k]=v end
-@@ -11242,6 +11242,43 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
-                 end
-             end
++    function pane:PaintDungeonPickupPoint(plan,step)
++        local t=plan.token
++        local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[t.questID]
++        local name=def and safeTitle(def[9])
++        local chart=safeTitle(w.result and w.result.currentPlaceName)
++        if not (name and chart and t.method=="map_offer" and step.routeEvidence=="scene"
++            and safeTitle(step.actor) and type(step.x)=="number" and step.x>0 and step.x<1
++            and type(step.y)=="number" and step.y>0 and step.y<1) then return end
++        local width=self:GetWidth()
++        local compact=width<480
++        local height=compact and 235 or 220
++        place(self,parent,14,14,width,height);place(stripe,self,0,0,3,height)
++        place(self.title,self,15,30,width-31,42)
++        place(self.summary,self,15,75,width-31,compact and 58 or 48)
++        place(self.next,self,15,compact and 137 or 128,width-31,45)
++        self.title:SetText(name)
++        self.summary:SetText(("Pick up from %s\n%s (%.1f, %.1f)"):format(step.actor,chart,step.x*100,step.y*100))
++        local e=plan.evidence
++        local payout=id(e.reportedXP) and ("%s reported XP after hand-in."):format(rewardNumber(e.reportedXP))
++            or id(e.estimatedXP) and ("About %s XP after hand-in (estimate)."):format(rewardNumber(e.estimatedXP))
++            or "Quest XP not confirmed."
++        local band=plan.readiness.prepAboveBand and "Above the normal run range. "
++            or plan.readiness.prepBelowBand and "Below the normal run range. " or ""
++        self.next:SetText(payout.."\n"..band.."Check party and entry before travel. No route verified.")
++        place(self.compare,self,15,height-39,128,28)
++        self.compare.caption:SetText("Review pickup")
++        self.compare:Show()
++        return true
++    end
+     function pane:PaintStalledWork(work)
+         self.tag:SetText("ALREADY IN YOUR LOG / ON HOLD")
+         self.title:SetText(work.phase=="failed" and "A local quest failed" or "A local quest is unavailable")
+@@ -11709,9 +11739,30 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
+         for _,a in ipairs(areas) do
+             if a.preferredCount>(a.preferredZero or 0) then return end
          end
-+        -- The count at a proved stock contact can include a second offer
-+        -- even when no combined reward course was proved. Show what to
-+        -- check before leaving, without combining future payouts.
-+        local stop={}
-+        local t,c,s=picked.token,frame.activityContextForBoard,w.result
-+        if not group and not upper and options and t and c and s
-+            and picked.disposition=="actionable" and id(t.entity) and t.method=="map_offer"
-+            and not (t.inPerson or t.earlyMenu or t.prepAboveBand or t.prepBelowBand)
-+            and c.owner==t.owner and c.guid==t.guid and c.faction==t.faction and c.level==t.level
-+            and c.rawMapID==t.mapID and c.mapID==t.mapID and c.onTaxi==false and c.inInstance==false
-+            and c.raid==false and id(c.slots) and c.slots>=2 and (picked.evidence.available or 0)>=2 then
-+            local limit=math.min(3,c.slots-1,picked.evidence.available-1)
-+            local seen={[t.questID]=true}
-+            local function add(other)
-+                local u,leg=other.token,other.steps and other.steps[1]
-+                if #stop<limit and other.disposition=="actionable" and u and leg and id(u.questID)
-+                    and not seen[u.questID] and u.owner==t.owner and u.guid==t.guid
-+                    and u.level==t.level and u.faction==t.faction and u.placeID==t.placeID
-+                    and u.mapID==t.mapID and u.actor==t.actor and u.entity==t.entity and u.x==t.x and u.y==t.y
-+                    and u.method=="map_offer" and not (u.inPerson or u.earlyMenu or u.prepAboveBand or u.prepBelowBand)
-+                    and leg.kind=="pickup" and leg.questID==u.questID and leg.routeEvidence=="scene"
-+                    and s.completed and s.completed[u.questID]==false
-+                    and not (s.listedQuestIDs and s.listedQuestIDs[u.questID]) then
-+                    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[u.questID]
-+                    local label=def and safeTitle(def[9])
-+                    if label then
-+                        seen[u.questID]=true
-+                        stop[#stop+1]=u.questID
-+                        steps[#steps+1]={kind="pickup",title=label,questID=u.questID,
-+                            detail="While at "..t.actor..", pick up only if still offered.",
-+                            routeEvidence="none"}
-+                    end
-+                end
+-        if p.kind=="dungeon" and p.stage=="prep" and id(t.entity)
++        if p.kind=="dungeon" and p.stage=="prep"
+             and step.kind=="pickup" and step.mapID==t.mapID and safeTitle(step.actor)
+-            and read(IsInRaid)==false and dungeonPreference(t.guid)~=false then return p end
++            and read(IsInRaid)==false and dungeonPreference(t.guid)~=false then
++            if id(t.entity) then return p end
++            -- Some stock offers have a verified chart contact, but their
++            -- Compare token does not carry the numeric NPC ID. Match the
++            -- exact same signed contact afresh for a read-only next step.
++            -- Do not attach an NPC ID, route, or advance an owned plan.
++            local s=w.result
++            if t.entity==nil and t.method=="map_offer" and not (self.dungeonManualOwner
++                or t.inPerson or t.earlyMenu or t.prepAboveBand or t.prepBelowBand)
++                and s.rawPlayerMap==t.mapID and s.currentPlaceID=="zone:"..t.mapID
++                and s.completed and s.completed[t.questID]==false
++                and not (s.listedQuestIDs and s.listedQuestIDs[t.questID])
++                and step.routeEvidence=="scene" and step.actor==t.actor
++                and type(t.x)=="number" and t.x>0 and t.x<1
++                and type(t.y)=="number" and t.y>0 and t.y<1
++                and step.x==t.x and step.y==t.y and id(questlogSlots(C_QuestLog,s))
++                and (t.faction=="Alliance" or t.faction=="Horde") then
++                local actor,entity=read(AT.MatchLevelGuideMapOfferContact,t.questID,t.mapID,t.x,t.y,
++                    t.faction=="Alliance" and 1 or 2)
++                if actor==t.actor and id(entity) then return p end
 +            end
-+            if primary then add(primary) end
-+            for _,other in ipairs(options) do add(other) end
 +        end
-         steps[#steps+1]={kind="enter",title=upper and "Verify Upper-wing group access" or "Verify entry with your party",
-             detail=upper and "Confirm quest credit with the group before entering." or "Entrance and travel path not verified.",
-             routeEvidence="unknown"}
-@@ -11264,17 +11301,20 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
-             mapID=picked.mapID,disposition=picked.disposition,evidence=picked.evidence,
-             readiness=picked.readiness,provenance=picked.provenance,steps=steps,
-             dungeonRewardCourse=picked.dungeonRewardCourse,dungeonRemaining=picked.dungeonRemaining,
-+            sameStopCheck=#stop>0 and stop or nil,
-             blockers=picked.blockers,token=picked.token}
-     end
--    local function nextDungeonAlternatives(activity)
-+    local function nextDungeonAlternatives(activity,showStop)
-         for _,p in ipairs(activity and activity.ranked or {}) do
-             if p.kind=="dungeon" and p.stage=="prep" and p.steps and p.steps[1]
-                 and p.steps[1].kind=="pickup" then
--                local primary=dungeonBoardCard(p)
-                 local raw=activity.prepOptions and activity.prepOptions[p.id]
-+                local primary=dungeonBoardCard(p,showStop and raw)
-                 if raw then
-                     local options={primary}
--                    for _,alt in ipairs(raw) do options[#options+1]=dungeonBoardCard(alt) end
-+                    for _,alt in ipairs(raw) do
-+                        options[#options+1]=dungeonBoardCard(alt,showStop and raw,p)
-+                    end
-                     return primary,options,activity.prepDifferentContacts and activity.prepDifferentContacts[p.id]
-                 end
-                 return primary
-@@ -11299,10 +11339,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
-                 and t and type(t.placeID)=="string" and not seen[t.placeID] and step and step.kind=="pickup" then
-                 seen[t.placeID]=true
-                 local options={}
--                for _,alt in ipairs(activity.prepOptions and activity.prepOptions[p.id] or {}) do
--                    options[#options+1]=dungeonBoardCard(alt)
-+                local raw=activity.prepOptions and activity.prepOptions[p.id]
-+                for _,alt in ipairs(raw or {}) do
-+                    options[#options+1]=dungeonBoardCard(alt,raw,p)
-                 end
--                choices[#choices+1]={plan=dungeonBoardCard(p),pickups=options,
-+                choices[#choices+1]={plan=dungeonBoardCard(p,raw),pickups=options,
-                     different=activity.prepDifferentContacts and activity.prepDifferentContacts[p.id]}
-             end
-         end
-@@ -11317,7 +11358,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
-         local snapshot=w.result or {}
-         local known=id(snapshot.currentMap)
-         local activity=self.activityDecision
--        local dungeonPlan,dungeonOptions,differentContacts=nextDungeonAlternatives(activity)
-+        local dungeonPlan,dungeonOptions,differentContacts=nextDungeonAlternatives(activity,true)
-         -- A local dungeon pickup is a distinct alternative, not a reason
-         -- to erase the answer to the next-level vs longer-zone question.
-         local comparison=activity and activity.comparison
+         if p.kind=="bag" and p.stage=="bag_start" and t.method=="native_bag_item"
+             and step.kind=="open_item" and id(step.itemID) and t.itemID==step.itemID
+             and not step.mapID and step.routeEvidence=="none" then return p end
+@@ -12807,7 +12858,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
+                     emptyPane.next:SetText(("%s reported XP after completion. Party, entry and travel are not verified.")
+                         :format(rewardNumber(xp)))
+                     emptyPane.compare.caption:SetText("Compare plans")
+-                else emptyPane.compare.caption:SetText("Review pickup") end
++                elseif not emptyPane:PaintDungeonPickupPoint(p,step) then
++                    emptyPane.compare.caption:SetText("Review pickup")
++                end
+                 emptyPane.compare:Show()
+             elseif payout and emptyPane.compare then
+                 emptyPane:PaintLevelingPayout(payout,automaticPayout and #topZones>0)
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index 0fbf66d..f135afd 100644
+index f135afd..cc14178 100644
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1904
-+## Version: 1.5.1905
+-## Version: 1.5.1905
++## Version: 1.5.1906
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
