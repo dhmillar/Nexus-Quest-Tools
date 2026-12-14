@@ -1594,11 +1594,11 @@ local function data(quest)
             or call(readyHandoff.current)~=true then return nil,"position" end
         origin.selectedReadyPaint=readyHandoff
     end
-    local released=watchedSwitch.pinClearPaint
+    local released=watchedSwitch.pinClearPaint or watchedSwitch.readyItemPaint
     if released and not (exit or manualExit or recovered or coldGround or metrics or bodyX or bodyY
         or scopeWaypoint or scopeTurnIn or scopeGuide) and selectionSource=="selected"
         and released.quest==quest and released.map==playerMap and rawChart==playerMap
-        and call(released.current)==true then origin.nativePinClearPaint=released end
+        and call(released.current)==true then origin.scopedSelectedPaint=released end
     if exactExit and (exit.source=="selected" or exit.advance and exit.source=="watched") then
         origin.selectedTaxiPaint={goal=exactExit,watched=exit.source=="watched" or nil,
             late=(exit.lateGoal~=nil or exit.stockSwitch) or nil,current=function()
@@ -3925,6 +3925,9 @@ local function draw()
             local _,epoch=call(AT.GetSignedOverviewPinEpoch)
             painted.minimapEpoch=epoch
             painted.pinClearSeed=watchedSwitch.pinClearSeed(d,oldPaint,epoch)
+        elseif scopeTurnIn and selectionSource=="turn-in" then
+            painted.readyItem=watchedSwitch.seedReadyItem(d,oldPaint,quest)
+            painted.readyItemChecked=true
         end
         painted.turn,painted.turnBasis=localPinTurn(d,oldPaint,painted.faction)
         if painted.turn then painted.turnSeenAt=lastRefreshAt end
@@ -4333,7 +4336,8 @@ local function updateObserver()
     end
     local objective=active and ((selectionSource=="watched" or selectionSource=="selected" and not scopeTurnIn)
         and routeStatus=="routed" and painted~=nil
-        or watchedSwitch.pending and routeStatus=="position" and selectionSource=="watched")
+        or watchedSwitch.pending and routeStatus=="position" and selectionSource=="watched"
+        or painted and painted.readyItem and routeStatus=="routed" and scopeTurnIn and selectionSource=="turn-in")
     objective=not not objective
     if objective~=watchingManualObjective then
         watchingManualObjective=objective
@@ -4798,6 +4802,160 @@ function watchedSwitch.consumePinClear()
     return {quest=q,map=r.map,goal=r.goal,current=current}
 end
 
+
+-- A ready path can stop being relevant while the same native quest is still
+-- watched. A tagged notice only wakes the exact, newly short item objective.
+function watchedSwitch.readyItemRead(quest,completed)
+    local log=C_QuestLog
+    local data=AT.NQTDB
+    local facts=AT.ForeverQuestFacts and AT.ForeverQuestFacts[quest]
+    local refs=data and data.ObjectiveSpots and data.ObjectiveSpots[quest]
+    if not (log and ordinary(facts) and type(facts)=="table" and rawget(facts,4)==nil
+        and ordinary(refs) and type(refs)=="table" and #refs==1 and next(refs,1)==nil) then return end
+    local f,r=rawget(facts,3),rawget(refs,1)
+    if not (ordinary(f) and type(f)=="table" and ordinary(r) and type(r)=="table"
+        and rawget(r,1)=="item") then return end
+    local item,required,record=rawget(r,2),rawget(r,3),rawget(r,6)
+    if not (finite(item) and item>0 and item%1==0 and finite(required) and required>0 and required%1==0
+        and rawget(f,1)==item and rawget(f,2)==required) then return end
+    local list=call(log.GetQuestObjectives,quest)
+    if not (ordinary(list) and type(list)=="table" and #list==1 and next(list,1)==nil) then return end
+    local o=rawget(list,1)
+    if not (ordinary(o) and type(o)=="table") then return end
+    local kind,count,have,done=rawget(o,"type"),rawget(o,"numRequired"),rawget(o,"numFulfilled"),rawget(o,"finished")
+    local ready=call(log.ReadyForTurnIn,quest)
+    if not (ordinary(kind) and kind=="item" and finite(count) and count==required
+        and finite(have) and have%1==0 and have>=0 and ordinary(done) and done==completed
+        and (completed and have==required or not completed and have<required)
+        and ordinary(ready) and ready==completed) then return end
+    for _,key in ipairs({"itemID","itemId","objectiveID","objectiveId"}) do
+        local value=rawget(o,key)
+        if not ordinary(value) or value~=nil and (not finite(value)
+            or value~=((key=="itemID" or key=="itemId") and item or record)) then return end
+    end
+    local seen=rawget(o,"itemID") or rawget(o,"itemId")
+    local finishedText=rawget(o,"text")
+    if not ordinary(finishedText) or finishedText~=nil and type(finishedText)~="string" then return end
+    if not seen or finishedText and finishedText~="" then
+        local locale=call(GetLocale)
+        local names=AT.ForeverQuestItemNames
+        local label=names and names[item]
+        if ordinary(label) and type(label)=="string" and label~=""
+            and (locale=="enUS" or locale=="enGB") and finishedText and #finishedText<=220 then
+            local plain,n,d=finishedText:match("^%s*(.-)%s*:%s*(%d+)%s*/%s*(%d+)%s*$")
+            if not plain then n,d,plain=finishedText:match("^%s*(%d+)%s*/%s*(%d+)%s+(.-)%s*$") end
+            if not plain then plain,n,d=finishedText:match("^%s*(.-)%s+(%d+)%s*/%s*(%d+)%s*$") end
+            if not plain or plain~=label or tonumber(n)~=have or tonumber(d)~=required then return end
+        else return end
+    end
+    return item,required,have
+end
+
+function watchedSwitch.readyItemManual(r)
+    local log,stock=r.log,r.stock
+    local nav,role=call(AT.GetWalkingNavigationID)
+    local types=Enum and Enum.QuestWatchType
+    local tracks=Enum and Enum.SuperTrackingType
+    if not (rawequal(log,C_QuestLog) and rawequal(stock,C_SuperTrack) and rawequal(r.db,AT.db)
+        and rawequal(r.character,AT.char) and AT.db and AT.db.autoFocus==false and wantRoute()
+        and finite(nav) and nav==r.quest and ordinary(role) and (role=="turn-in" or role=="selected")
+        and finite(types and types.Manual) and finite(tracks and tracks.Quest)
+        and rawequal(r.watch,log.GetQuestWatchType) and rawequal(r.index,log.GetQuestIDForQuestWatchIndex)
+        and rawequal(r.count,log.GetNumQuestWatches) and rawequal(r.objectives,log.GetQuestObjectives)
+        and rawequal(r.ready,log.ReadyForTurnIn) and rawequal(r.reader,AT.ReadSelectedTaxiObjective)
+        and rawequal(r.epochRead,AT.GetSignedOverviewPinEpoch)) then return end
+    local count,id,mode=call(r.count),call(r.index,1),call(r.watch,r.quest)
+    local priority,tracking,selected=call(stock.GetHighestPrioritySuperTrackingType),
+        call(stock.IsSuperTrackingQuest),call(stock.GetSuperTrackedQuestID)
+    local held,hasPin=call(log.IsOnQuest,r.quest),call(AT.HasPriorityWaypoint)
+    if not (finite(count) and count==1 and finite(id) and id==r.quest and finite(mode) and mode==types.Manual
+        and finite(priority) and priority==tracks.Quest and ordinary(tracking) and tracking==true
+        and finite(selected) and selected==r.quest and ordinary(held) and held==true
+        and ordinary(hasPin) and hasPin==false) then return end
+    local owner,epoch=call(r.epochRead)
+    if ordinary(owner) and owner==nil and finite(epoch) and epoch==r.epoch then return role end
+end
+
+function watchedSwitch.seedReadyItem(d,old,quest)
+    local log,maps,stock=C_QuestLog,C_Map,C_SuperTrack
+    local path,goal=d.path,d.selected
+    if not (finite(quest) and quest>0 and routeStatus=="routed" and worldRetreadPoint(goal)
+        and goal.map==d.origin.map and d.rawPlayerChart==goal.map and log and maps and stock
+        and AT.db and AT.db.autoFocus==false and (AT.ForeverQuestFacts and AT.ForeverQuestFacts[quest])
+        and not (d.recoveredOrigin or d.coldGround or d.metricWitness or d.bodyX or d.bodyY or d.caveStaging)
+        and sameColdQuestPath(path,goal,goal) and not (path.verifiedDryFeeder or path.continentProjectionCarrier
+            or path.durotarFloorArc or path.teldrassilFloorArc or path.gromgolApproach or path.freewindApproach)) then return end
+    if old and old.snapshot.path==path and old.readyItemChecked then return old.readyItem end
+    local owner,epoch=call(AT.GetSignedOverviewPinEpoch)
+    if not (ordinary(owner) and owner==nil and finite(epoch)) then return end
+    local r={quest=quest,path=path,goal={map=goal.map,x=goal.x,y=goal.y},maps=maps,log=log,stock=stock,
+        watch=log.GetQuestWatchType,index=log.GetQuestIDForQuestWatchIndex,count=log.GetNumQuestWatches,
+        ready=log.ReadyForTurnIn,objectives=log.GetQuestObjectives,epochRead=AT.GetSignedOverviewPinEpoch,epoch=epoch,
+        reader=AT.ReadSelectedTaxiObjective,character=AT.char,db=AT.db}
+    if watchedSwitch.readyItemManual(r)~="turn-in" then return end
+    local ready=call(AT.CaptureExplicitOpenMapReadyScope,quest,goal,true)
+    if not (ordinary(ready) and type(ready)=="table" and ready.watchOnly==false
+        and ready.awaitingNative==nil and call(ready.scene)==true) then return end
+    local item,limit=watchedSwitch.readyItemRead(quest,true)
+    if not item then return end
+    local surface,world=watchedSwitch.pinClearSurface(goal.map)
+    if not surface then return end
+    r.item,r.limit,r.surface,r.world=item,limit,surface,world
+    return r
+end
+
+function watchedSwitch.noteReadyItem(quest,tag)
+    local p=painted
+    local r=p and p.readyItem
+    if not (r and finite(quest) and quest==r.quest and ordinary(tag) and tag==nil
+        and selectionSource=="turn-in" and scopeTurnIn and scopeQuest==quest and statusQuest==quest
+        and routeStatus=="routed" and p.snapshot==mapRoute and currentPath==r.path
+        and call(r.surface)==true and call(AT.GetWorldRouteDisplayStatus)==r.world) then return end
+    local now=call(GetTime)
+    if not (finite(now) and finite(p.at) and now>=p.at and now-p.at<=.8
+        and watchedSwitch.readyItemManual(r)=="selected") then return end
+    local item,n,have=watchedSwitch.readyItemRead(quest,false)
+    if item~=r.item or n~=r.limit then return end
+    local pending=watchedSwitch.readyItemPending
+    if pending==false then return end
+    if pending then
+        if pending.r~=r or pending.have~=have or pending.paint~=p then watchedSwitch.readyItemPending=false end
+    else watchedSwitch.readyItemPending={r=r,paint=p,have=have,at=now} end
+    return true
+end
+
+function watchedSwitch.consumeReadyItem()
+    local pending=watchedSwitch.readyItemPending
+    watchedSwitch.readyItemPending=nil
+    local r=pending and pending.r
+    local now=call(GetTime)
+    if not (r and pending.paint==painted and painted.snapshot==mapRoute and mapRoute.path==r.path
+        and scopeTurnIn and selectionSource=="turn-in" and statusQuest==r.quest
+        and rawequal(r.maps,C_Map) and call(r.surface)==true and finite(now) and now>=pending.at
+        and now-pending.at<=.8 and watchedSwitch.readyItemManual(r)=="selected") then return end
+    local q,map=r.quest,r.goal.map
+    local t=notePausedAutomaticRoute(q,"selected",map,nil,false,true)
+    if not (t and t.epoch==r.epoch and t.side==painted.faction) then return end
+    local pose=exteriorProof(t,true)
+    if not pose then return end
+    t.markerPose=pose
+    t.stockSwitch,t.switchX,t.switchY,t.pinOwner=true,pose.x,pose.y,nil
+    local g=exteriorProof(t)
+    if not (g and g.map==map and (g.x~=r.goal.x or g.y~=r.goal.y)
+        and call(AT.IsBundledColdOutdoorPin,r.goal,pose.world)==true) then return end
+    local item,n,have=watchedSwitch.readyItemRead(q,false)
+    if item~=r.item or n~=r.limit or have~=pending.have then return end
+    local wanted={map=map,x=g.x,y=g.y}
+    local function current()
+        if watchedSwitch.readyItemManual(r)~="selected" or call(r.surface)~=true then return false end
+        local point,x,y=exteriorProof(t)
+        local id,count,held=watchedSwitch.readyItemRead(q,false)
+        return point~=nil and point.map==map and point.x==wanted.x and point.y==wanted.y
+            and x==pose.x and y==pose.y and id==item and count==n and held==have
+    end
+    return {quest=q,map=map,goal=wanted,current=current}
+end
+
 -- A tagged manual watch can complete the exact stock-selected objective.
 -- No recorded-only or newly inferred recipient grants that one-shot wake.
 function watchedSwitch.captureReadyRole(quest,paint)
@@ -4943,16 +5101,16 @@ end
 
 -- Walking finishes cooperatively. Give the exact current job one shared
 -- minimap/world-map repaint instead of waiting for an unrelated poll.
-function AT.QueueCurrentAutoQuestPaint(path,stillCurrent,discard,verifyPinClear)
+function AT.QueueCurrentAutoQuestPaint(path,stillCurrent,discard,verifyScopedPaint)
     if not (observer and wantRoute() and type(stillCurrent)=="function"
         and type(path)=="table" and C_Timer and C_Timer.After) then call(discard);return end
     if autoPaintPending then
         if autoPaintPending.path~=path then call(autoPaintPending.discard) end
         autoPaintPending.valid,autoPaintPending.path,autoPaintPending.discard=stillCurrent,path,discard
-        autoPaintPending.verifyPinClear=verifyPinClear==true
+        autoPaintPending.verifyScopedPaint=verifyScopedPaint==true
         return
     end
-    local pending={valid=stillCurrent,path=path,discard=discard,verifyPinClear=verifyPinClear==true}
+    local pending={valid=stillCurrent,path=path,discard=discard,verifyScopedPaint=verifyScopedPaint==true}
     autoPaintPending=pending
     C_Timer.After(0,function()
         if autoPaintPending~=pending then return end
@@ -4960,7 +5118,7 @@ function AT.QueueCurrentAutoQuestPaint(path,stillCurrent,discard,verifyPinClear)
         if mapRoute and mapRoute.path==pending.path then return end
         if not refreshing and wantRoute() and call(InCombatLockdown)~=true and call(pending.valid)==true then
             AT.RefreshQuestRoute()
-            if pending.verifyPinClear and mapRoute and mapRoute.path==pending.path and call(pending.valid)~=true then
+            if pending.verifyScopedPaint and mapRoute and mapRoute.path==pending.path and call(pending.valid)~=true then
                 -- Suppress only this obsolete early paint. No pin, quest,
                 -- solver state, or scheduled reconciliation is changed.
                 painted,mapRoute,travelDetail=nil,nil,nil
@@ -5087,6 +5245,12 @@ function AT.InitQuestRoute()
         return nil
     end
     local function onEvent(_,event,questID,nextMap)
+        local item=selectedTaxiEvents.watch.readyItemPending
+        if item and not (event=="QUEST_WATCH_UPDATE" and finite(questID) and questID==item.r.quest
+            and ordinary(nextMap) and nextMap==nil or event=="SUPER_TRACKING_PATH_UPDATED"
+                and ordinary(questID) and questID==nil and ordinary(nextMap) and nextMap==nil) then
+            selectedTaxiEvents.watch.readyItemPending=false
+        end
         if selectedTaxiEvents.watch.pinClear and event~="USER_WAYPOINT_UPDATED"
             and not (event=="SUPER_TRACKING_CHANGED" and ordinary(questID) and questID==nil
                 and ordinary(nextMap) and nextMap==nil) then selectedTaxiEvents.watch.pinClear=false end
@@ -5198,6 +5362,11 @@ function AT.InitQuestRoute()
             selectedEndpointWake=selectedEndpointWake or {paint=painted,at=call(GetTime),source="watched"}
         elseif event=="QUEST_WATCH_UPDATE" and selectionSource=="selected" then
             if not selectedTaxiEvents.queueObjectiveWatch(questID,nextMap) then return end
+        elseif event=="QUEST_WATCH_UPDATE" and selectionSource=="turn-in" and scopeTurnIn then
+            if not selectedTaxiEvents.watch.noteReadyItem(questID,nextMap) then
+                if item then selectedTaxiEvents.watch.readyItemPending=false end
+                return
+            end
         elseif event=="WAYPOINT_UPDATE" or event=="QUEST_WATCH_UPDATE" then
             -- These QuestLog signals cannot provide a map pin, objective
             -- point, or turn-in recipient. They only wake existing proof.
@@ -5345,6 +5514,7 @@ function AT.InitQuestRoute()
             selectedTaxiEvents.watch.wake,selectedTaxiEvents.watch.list=nil,nil
             if watched and selectedTaxiEvents.watch.pending==watched then selectedTaxiEvents.watch.pending=nil else watched=nil end
             local pinClear=selectedTaxiEvents.watch.consumePinClear()
+            local readyItem=selectedTaxiEvents.watch.consumeReadyItem()
             if wantRoute() then
                 local watchResumed=watched and not normal and selectedTaxiEvents.watch.resume(watched)
                 if watchResumed then exteriorWake=watchResumed end
@@ -5488,13 +5658,16 @@ function AT.InitQuestRoute()
                 local roleWake=readyRole and not (normal or wake or advanced or moved or first or outside or wakingManual
                     or confirmed or watchResumed or exteriorWake or scopeTurnIn)
                     and selectedTaxiEvents.watch.armReadyRole(readyRole)
-                if roleWake or normal or wake or advanced or moved or first or outside or wakingManual or confirmed
+                local itemWake=readyItem and not (normal or roleWake or wake or advanced or moved or first or outside
+                    or wakingManual or confirmed or watchResumed or exteriorWake or pinClear)
+                if itemWake or roleWake or normal or wake or advanced or moved or first or outside or wakingManual or confirmed
                     or watchResumed or pose and wakeNewFocusPose(pose) then
                     selectedTaxiEvents.watch.renderList=normal and list or nil
                     if normal and not (roleWake or wake or advanced or moved or first or outside or wakingManual
                         or confirmed or watchResumed or exteriorWake) then selectedTaxiEvents.watch.pinClearPaint=pinClear end
+                    if itemWake then selectedTaxiEvents.watch.readyItemPaint=readyItem end
                     AT.RefreshQuestRoute()
-                    selectedTaxiEvents.watch.pinClearPaint,selectedTaxiEvents.watch.renderList=nil,nil
+                    selectedTaxiEvents.watch.pinClearPaint,selectedTaxiEvents.watch.readyItemPaint,selectedTaxiEvents.watch.renderList=nil,nil,nil
                 elseif watched then updateObserver() end
                 manualTaxiWake=nil
                 selectedTaxiEvents.watch.armReadyRole(nil)

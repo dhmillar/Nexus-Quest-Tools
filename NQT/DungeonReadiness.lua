@@ -181,8 +181,20 @@ local function exactDungeonObjectiveRecord(id,dungeon,collection)
     local record=field(AT.ForeverLevelGuideQuests,id)
     local objectives=field(record,10)
     if not (usable(membership,"table") and #membership==1 and field(membership,1)==dungeon
-        and field(record,4)==81 and usable(objectives,"table") and #objectives>=(collection and 2 or 1) and #objectives<=6
+        and field(record,4)==81 and usable(objectives,"table") and #objectives>=1 and #objectives<=6
         and positive(field(record,2)) and title(field(record,9))) then return end
+    local singleton=collection and #objectives==1
+    if singleton then
+        -- Only a signed ordinary stack can contradict a stale Ready bit.
+        -- A one-off key or scripted object is not this collection case.
+        local item=field(objectives,1)
+        local need=field(item,3)
+        local faction=safe(UnitFactionGroup,"player")
+        local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+        local race=safe(AT.ReadLevelGuideRaceIdentity)
+        if field(item,1)~=2 or not (positive(need) and need>=2 and side and positive(race)
+            and safe(AT.QuestCatalogRaceAllows,field(record,5),race,side)==true) then return end
+    end
     if collection then
         local hasItem=false
         for i=1,#objectives do
@@ -200,7 +212,9 @@ local function exactDungeonObjectiveRecord(id,dungeon,collection)
         or safe(Q and Q.IsQuestFlaggedCompleted,id)~=false or safe(Q and Q.IsRepeatableQuest,id)~=false
         or safe(Q and Q.IsFailed,id)~=false or safe(Q and Q.IsQuestDisabledForSession,id)~=false then return end
     local ready=safe(Q and Q.ReadyForTurnIn,id)
-    if ready~=false and not (collection and ready==0) then return end
+    if ready~=false and not (collection and not singleton and ready==0) then return end
+    if singleton and (safe(Q and Q.IsQuestReplayable,id)~=false
+        or field(field(AT.char,"levelGuideTurnIns"),id)) then return end
     return objectives
 end
 
@@ -251,6 +265,7 @@ end
 function AT.HasVerifiedDungeonCollectionRemaining(id,dungeon)
     local objectives=exactDungeonObjectiveRecord(id,dungeon,true)
     if not objectives then return end
+    local singleton=#objectives==1
     local live=safe(C_QuestLog and C_QuestLog.GetQuestObjectives,id)
     if not (usable(live,"table") and #live==#objectives) then return end
     local count=0
@@ -278,6 +293,7 @@ function AT.HasVerifiedDungeonCollectionRemaining(id,dungeon)
         -- Hot-cache native names only: no item-data requests beyond this
         -- exact phase check. A typed ID still works while the name is cold.
         local name=item and safe(C_Item and C_Item.GetItemNameByID,object)
+        if singleton and (not title(name) or name~=field(AT.ForeverQuestItemNames,object)) then return end
         if not item then
             name=field(field(names,object),1)
             if not title(name) then return end
@@ -297,7 +313,12 @@ function AT.HasVerifiedDungeonCollectionRemaining(id,dungeon)
                     and stamp and not nameMatches
                 local knownMonster=not item and nameMatches and safe(AT.IsScriptedQuestObjective,id,o,text)==false
                     and safe(AT.IsScriptedQuestObjective,id,{type="monster",npcID=object},name.." slain")==false
-                if coherent and (item and not contradictory and (typed or nameMatches) or knownMonster) then
+                -- Stock single-stack rows do not expose itemID. Require
+                -- the exact English name and count; the legacy typed
+                -- singleton and full multi-objective paths stay separate.
+                local knownItem=item and not contradictory and (singleton and not typed and nameMatches
+                    or not singleton and (typed or nameMatches))
+                if coherent and (knownItem or knownMonster) then
                     if matched or checked[j] then return end
                     matched=j
                     if not finish then remaining=true end

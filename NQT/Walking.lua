@@ -4645,10 +4645,10 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
                 end or nil)
             elseif cooperative and (job.source=="selected" or job.source=="watched" and job.from.selectedTaxiPaint
                 and job.from.selectedTaxiPaint.watched) and not job.road
-                and (job.from.selectedTaxiPaint or job.from.nativePinClearPaint) and AT.QueueCurrentAutoQuestPaint then
-                local released=job.from.nativePinClearPaint
+                and (job.from.selectedTaxiPaint or job.from.scopedSelectedPaint) and AT.QueueCurrentAutoQuestPaint then
+                local released=job.from.scopedSelectedPaint
                 local taxi=job.from.selectedTaxiPaint or released
-                job.from.selectedTaxiPaint,job.from.nativePinClearPaint=nil,nil
+                job.from.selectedTaxiPaint,job.from.scopedSelectedPaint=nil,nil
                 local last=path.waypoints[#path.waypoints]
                 local map=C_Map
                 local world,point
@@ -4964,7 +4964,7 @@ chooseWalkingPath = function(job)
         if budget(why) or tryVerifiedBackup(job,why) or tryTanarisCoastObjective(job,why) or tryNearbyApproach(job,why) then return end
         if type(path)=="table" and finite(path.targetIndex) then job.best=job.targets[path.targetIndex] end
         if not job.best then failActiveDestination(job,why);return end
-        acceptPath(job,path,why,nil,(job.from.selectedTaxiPaint or job.from.nativePinClearPaint) and cooperative)
+        acceptPath(job,path,why,nil,(job.from.selectedTaxiPaint or job.from.scopedSelectedPaint) and cooperative)
     end,function(why) return budget(why) or tryVerifiedBackup(job,why) or tryTanarisCoastObjective(job,why) or tryNearbyApproach(job,why) or tryAutomaticAlternate(job,why) end)
 end
 
