@@ -1,3 +1,3 @@
 ## Level Guide and routing
-- **Leveling and Top 10** no longer drop a verified nearby quest that already covers your next-level XP gap simply because a second local quest becomes available. The guide still accounts for stronger alternatives and keeps all eligible quests in view. The offline tests included a level-58 Mount Hyjal versus Felwood comparison.
-- **After landing:** A walking route can now appear after an exact landing position update when the zone was already known but the position was temporarily unavailable. Verified for an existing Westfall flight context in Stock and OpenMap. No new path or background polling.
+- **Leveling and Compare Plans** drop a companion quest and its XP when WoW says that pickup is unavailable. The available quest from the same NPC stays in the plan. Verified across eight zones and both factions.
+- **Idle routing** skips redundant quest lookups when the map is closed and there is no target or saved quest order. Pin, service, and travel checks still run, and opening the map immediately uses the normal path. This reduces measured lookup calls in offline tests; live FPS was not measured.
