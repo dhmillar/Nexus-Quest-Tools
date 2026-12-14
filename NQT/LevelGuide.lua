@@ -5958,7 +5958,7 @@ function AT.ViewLevelingProspectZone(map)
 end
 
 local render,refreshGuideNavigation
-local function selectGuideQuest(w,q)
+local function selectGuideQuest(w,q,dungeonRow)
     w.selectedQuest=q.id
     if w:IsShown() and w.mode~="forYou" and w.renderedPlaceID
         and not (w.batchView and w.batchView:IsShown()) then
@@ -5968,7 +5968,8 @@ local function selectGuideQuest(w,q)
             and previous.owner==AT.char and previous.guid==safe(UnitGUID,"player") and previous.recipientChart
         w.browseQuest={id=q.id,place=w.selection,owner=AT.char,guid=safe(UnitGUID,"player"),
             held=q.held==true,confirmed=q.confirmed==true,recipientChart=recipientChart,
-            recipientActor=recipientChart and previous.recipientActor}
+            recipientActor=recipientChart and previous.recipientActor,
+            dungeonRow=dungeonRow==true and w.mode=="dungeons"}
     end
 end
 local function sameWaypoint(giver)
@@ -16089,6 +16090,7 @@ local function rememberedBrowseQuest(w,result)
     if choice.owner==AT.char then
         for _,p in ipairs(result.places) do
             if p.id==choice.place then
+                if choice.reviewPaidDungeon and (p.kind~="dungeon" or w.mode~="dungeons") then break end
                 if choice.held and p.kind=="dungeon" then
                     for _,name in ipairs(safe(AT.ForeverDungeonsForQuest,choice.id) or {}) do
                         if dungeonKey(p.name)==dungeonKey(name) then heldDungeon=true;break end
@@ -16096,6 +16098,15 @@ local function rememberedBrowseQuest(w,result)
                 end
                 if p.kind=="dungeon" and w.mode=="dungeons" then
                     local q=safe(AT.GetDungeonBrowseCatalogRow,p,choice.id)
+                    if choice.reviewPaidDungeon then
+                        -- A turn-in on another tab can only restore passive,
+                        -- freshly completed detail, never the old held action.
+                        if not (q and q.id==choice.id and not q.held and q.dungeonCatalogState=="completed"
+                            and validName(choice.guid) and choice.guid==safe(UnitGUID,"player")
+                            and safe(Q and Q.IsOnQuest,choice.id)==false
+                            and safe(Q and Q.IsQuestDisabledForSession,choice.id)==false) then break end
+                        choice.reviewPaidDungeon=nil
+                    end
                     if q and validName(choice.guid) and choice.guid==safe(UnitGUID,"player")
                         and (q.held or q.dungeonCatalogState=="completed" or not choice.held
                             and not field(result.pendingAccepted,choice.id)) then
@@ -16115,7 +16126,8 @@ local function rememberedBrowseQuest(w,result)
         end
     end
     local id=choice.id
-    if choice.owner==AT.char and validName(choice.guid) and choice.guid==safe(UnitGUID,"player")
+    if not choice.reviewPaidDungeon
+        and choice.owner==AT.char and validName(choice.guid) and choice.guid==safe(UnitGUID,"player")
         and choice.confirmed and (heldDungeon or not choice.held and result.pendingAccepted and result.pendingAccepted[id])
         and not (result.hiddenQuestIDs and result.hiddenQuestIDs[id])
         and not (result.retiredPending and result.retiredPending[id])
@@ -19424,7 +19436,7 @@ local function buildWindow()
                             local rows=safe(AT.GetDungeonBrowseCatalog,p,false) or AT.GetDungeonGuideQuestList(p,false)
                             for _,q in ipairs(rows) do
                                 if q.id==id then
-                                    selectGuideQuest(w,q)
+                                    selectGuideQuest(w,q,true)
                                     -- A confirmed phase can reorder a long visible list.
                                     -- Let the standard Browse reveal only this same choice.
                                     w.selectedQuest=nil
@@ -19437,7 +19449,7 @@ local function buildWindow()
                 end
                 render();return
             end
-            selectGuideQuest(w,self.record);render()
+            selectGuideQuest(w,self.record,true);render()
         end)
         row:SetScript("OnEnter",function(self)
             local q=self.record
@@ -20035,7 +20047,17 @@ local function buildWindow()
                 if not inspect then w.browseQuest,w.selectedQuest=nil,nil end
             end
             for mode,choice in pairs(browseTabs) do
-                if choice.id==qid then browseTabs[mode]=nil end
+                if choice.id==qid then
+                    local review=event=="QUEST_TURNED_IN" and mode=="dungeons" and w.mode~="dungeons"
+                        and w:IsShown() and choice.dungeonRow and choice.held and choice.confirmed and not choice.recipientChart
+                        and choice.owner==AT.char and validName(choice.guid) and choice.guid==safe(UnitGUID,"player")
+                        and qid~=WATER_POUCH_REPEAT and not pixDungeonWeekly[qid]
+                        and safe(Q and Q.IsRepeatableQuest,qid)==false
+                        and (type(field(Q,"IsQuestReplayable"))~="function" or safe(Q.IsQuestReplayable,qid)==false)
+                        and safe(Q and Q.IsQuestDisabledForSession,qid)==false
+                    if review then choice.reviewPaidDungeon=true
+                    else browseTabs[mode]=nil end
+                end
             end
             if batchView then safe(batchView.ObserveLocalAcceptance,batchView,qid,false,nil,event) end
             local accepted=characterAcceptances()
