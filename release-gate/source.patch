@@ -1,40 +1,279 @@
 diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
-index 93ca6a8..7d7f29e 100644
+index 7d7f29e..4dfa78f 100644
 --- a/NQT/LevelGuideBatchView.lua
 +++ b/NQT/LevelGuideBatchView.lua
-@@ -10602,7 +10602,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
-             frame:Update()
-         end)
-         areaPicker.frontierToggle:ClearAllPoints()
--        areaPicker.frontierToggle:SetPoint("RIGHT",areaBack,"LEFT",-8,0)
-+        -- Leave the header's View itinerary button unobstructed.
-+        areaPicker.frontierToggle:SetPoint("BOTTOMLEFT",areaPicker,"BOTTOMLEFT",110,AREA_FOOTER_INSET)
-         areaPicker.frontierToggle:Hide()
-     end
-     if dynamic then
-@@ -13331,6 +13332,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
-             areaTitle:SetWidth(math.max(200,canvas:GetWidth()-290));areaTitle:SetWordWrap(false)
+@@ -12788,6 +12788,28 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
+                 if withdraw(area,row) then return true end
+             end
          end
-         if desk and planner and selected then
-+            -- The selected Atlas returns before the Top 10 controls below.
-+            -- Do not carry a preview-only footer or its mode into Leveling.
-+            if areaPicker.frontierToggle then
-+                areaPicker.frontierMode,areaPicker.frontierCache,areaPicker.frontierRows=nil,nil,nil
-+                areaPicker.frontierToggle:Hide()
-+            end
-             for _,row in ipairs(list) do row:Hide();row.item=nil;row.area=nil end
-             for _,o in ipairs({areaTitle,areaHint,areaProgress,chooseAreas,browseArea,pageBack,pageNext,areaPicker.leadToggle}) do o:Hide() end
-             desk:Paint(selected,topZones,rank,areaNotice)
++        -- The displayed Auto leg can be on another chart. An explicit
++        -- native disable for that exact, already signed stock offer is
++        -- stronger than its old marker; absence, unknown or comparison
++        -- rows outside this leg are not withdrawal. Reuse the old budget.
++        local a,row=desk.area,desk.item
++        if n<6 and frame.areaMode=="leveling" and desk:IsVisible() and desk.census==s
++            and a and prospectRank and a==prospectRank[1] and a.kind=="zone" and id(a.map) and a.map~=map
++            and row and row.actionable and row.action=="pick_up" and not row.partyDeferred
++            and desk.active and desk.active.item==row and id(row.id) and not checked[row.id] then
++            local src=a.sources[row.id]
++            local q=src and src.quest
++            local point=q and q.levelingOfferPoints and q.levelingOfferPoints[src.offerPlaceID]
++            if q and q.confirmed and not q.held and q.status=="Pick up" and src.offerMap==a.map
++                and src.offerPlaceID==a.id and a.id=="zone:"..a.map
++                and q.journeyOffers and q.journeyOffers[src.offerPlaceID]=="map_offer"
++                and point and point.map==a.map and point.stockAnonymous and id(point.catalogEntity)
++                and safeTitle(point.catalogActor) and s.completed and s.completed[row.id]==false
++                and not (s.listedQuestIDs and s.listedQuestIDs[row.id] or s.hiddenQuestIDs and s.hiddenQuestIDs[row.id]
++                    or s.pendingAccepted and s.pendingAccepted[row.id])
++                and read(Q.IsQuestDisabledForSession,row.id)==true
++                and read(Q.IsOnQuest,row.id)==false and read(Q.IsQuestFlaggedCompleted,row.id)==false then return true end
++        end
+         local old=s.disabledLevelingStarts
+         if type(old)~="table" then return false end
+         local reconsider={}
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index c258396..641045f 100644
+index 641045f..680803e 100644
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1921
-+## Version: 1.5.1922
+-## Version: 1.5.1922
++## Version: 1.5.1923
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/NQTDBWalking.lua b/NQT/NQTDBWalking.lua
+index 1413f61..58d6d86 100644
+--- a/NQT/NQTDBWalking.lua
++++ b/NQT/NQTDBWalking.lua
+@@ -7813,19 +7813,19 @@ do
+         local j4={row=119,bridge={-851,-436,-852,-436,3715,3766,2,1651353562},join="15533333353",firstRev=false,secondRev=true,firstScope={1446,1441,-6833.8308457711446,-3538.3084577114428,-6801.9900497512435,-3546.2686567164178},secondScope={1441,1441,-6778.1094527363184,-3466.666666666667,-6770.1492537313434,-3466.666666666667},heights={128,100,92,98}}
+         local extends={
+  [1435]={
+-  {goal=1433,side=1,row=184,origin={-9970.149253731344,-3371.144278606965,-1253,-424},target={-9882.587064676618,-3395.024875621891,-1242,-427,186},bridge={-1253,-423,-1244,-423,3376,3431,5,2647292639},follow=j1,head="3",tail="48"}, -- r135-red-001
++  {goal=1433,side=1,row=184,origin={-9970.149253731344,-3371.144278606965,-1253,-424},target={-9882.587064676618,-3395.024875621891,-1242,-427,186},bridge={-1253,-423,-1244,-423,3376,3431,5,2647292639},follow=j1,head="3",tail="48",trimFirst=true}, -- r135-red-001
+   {goal=1433,side=1,row=184,origin={-9970.149253731344,-3363.18407960199,-1253,-423},target={-9874.626865671642,-3387.064676616916,-1241,-426,190},bridge={-1253,-423,-1244,-423,3376,3431,5,2647292639},follow=j1,head="",tail="4"}, -- r135-red-002
+   {goal=1433,side=1,row=184,origin={-9970.149253731344,-3371.144278606965,-1253,-424},target={-9874.626865671642,-3402.985074626866,-1241,-428,190},bridge={-1253,-423,-1244,-423,3376,3431,5,2647292639},follow=j1,head="3",tail="444"}, -- r135-red-003
+   {goal=1433,side=1,row=184,origin={-9970.149253731344,-3371.144278606965,-1253,-424},target={-9890.547263681592,-3402.985074626866,-1243,-428,182},bridge={-1253,-423,-1244,-423,3376,3431,5,2647292639},follow=j1,head="3",tail="488"}, -- r135-red-004
+   {goal=1433,side=1,row=184,origin={-9970.149253731344,-3363.18407960199,-1253,-423},target={-9874.626865671642,-3418.905472636816,-1241,-430,184},bridge={-1253,-423,-1244,-423,3376,3431,5,2647292639},follow=j1,head="",tail="44444"}, -- r135-red-005
+   {goal=1433,side=1,row=184,origin={-9970.149253731344,-3371.144278606965,-1253,-424},target={-9882.587064676618,-3410.945273631841,-1242,-429,186},bridge={-1253,-423,-1244,-423,3376,3431,5,2647292639},follow=j1,head="3",tail="4448"}, -- r135-red-006
+   {goal=1433,side=1,row=184,origin={-9970.149253731344,-3363.18407960199,-1253,-423},target={-9866.666666666666,-3426.865671641791,-1240,-431,184},bridge={-1253,-423,-1244,-423,3376,3431,5,2647292639},follow=j1,head="",tail="444446"}, -- r135-red-007
+-  {goal=1433,side=2,row=184,origin={-9970.149253731344,-3371.144278606965,-1253,-424},target={-9882.587064676618,-3402.985074626866,-1242,-428,186},bridge={-1253,-423,-1244,-423,3376,3431,5,2647292639},follow=j1,head="3",tail="484"}, -- r135-red-008
++  {goal=1433,side=2,row=184,origin={-9970.149253731344,-3371.144278606965,-1253,-424},target={-9882.587064676618,-3402.985074626866,-1242,-428,186},bridge={-1253,-423,-1244,-423,3376,3431,5,2647292639},follow=j1,head="3",tail="484",trimFirst=true}, -- r135-red-008
+   {goal=1433,side=2,row=184,origin={-9970.149253731344,-3371.144278606965,-1253,-424},target={-9882.587064676618,-3418.905472636816,-1242,-430,182},bridge={-1253,-423,-1244,-423,3376,3431,5,2647292639},follow=j1,head="3",tail="44484"}, -- r135-red-010
+   {goal=1433,side=2,row=184,origin={-9970.149253731344,-3371.144278606965,-1253,-424},target={-9866.666666666666,-3418.905472636816,-1240,-430,188},bridge={-1253,-423,-1244,-423,3376,3431,5,2647292639},follow=j1,head="3",tail="44446"}, -- r135-red-011
+   {goal=1433,side=2,row=184,origin={-9970.149253731344,-3371.144278606965,-1253,-424},target={-9874.626865671642,-3426.865671641791,-1241,-431,180},bridge={-1253,-423,-1244,-423,3376,3431,5,2647292639},follow=j1,head="3",tail="444444"}, -- r135-red-012
+   {goal=1433,side=1,row=185,origin={-9970.149253731344,-3363.18407960199,-1253,-423},target={-9898.507462686568,-3371.144278606965,-1244,-424,162},bridge={-1253,-423,-1241,-425,3376,3441,11,2373695973},follow=j2,head="",tail=""}, -- r135-red-013
+-  {goal=1433,side=1,row=187,origin={-9938.308457711442,-3371.144278606965,-1249,-424},target={-9874.626865671642,-3418.905472636816,-1241,-430,184},bridge={-1247,-424,-1244,-424,3399,3431,2,2443489222},follow=j3,head="3645",tail="44444"}, -- r135-red-015
++  {goal=1433,side=1,row=187,origin={-9938.308457711442,-3371.144278606965,-1249,-424},target={-9874.626865671642,-3418.905472636816,-1241,-430,184},bridge={-1247,-424,-1244,-424,3399,3431,2,2443489222},follow=j3,head="3645",tail="44444",trimFirst=true}, -- r135-red-015
+   {goal=1433,side=1,row=187,origin={-9914.427860696518,-3363.18407960199,-1246,-423},target={-9866.666666666666,-3426.865671641791,-1240,-431,184},bridge={-1247,-424,-1244,-424,3399,3431,2,2443489222},follow=j3,head="483",tail="444446"}, -- r135-red-016
+   {goal=1433,side=1,row=187,origin={-9930.348258706468,-3363.18407960199,-1248,-423},target={-9866.666666666666,-3426.865671641791,-1240,-431,184},bridge={-1247,-424,-1244,-424,3399,3431,2,2443489222},follow=j3,head="445",tail="444446"}, -- r135-red-017
+   {goal=1433,side=1,row=187,origin={-9946.268656716418,-3379.10447761194,-1250,-425},target={-9882.587064676618,-3402.985074626866,-1242,-428,186},bridge={-1247,-424,-1244,-424,3399,3431,2,2443489222},follow=j3,head="53645",tail="484"}, -- r135-red-018
+@@ -7839,7 +7839,7 @@ do
+   {goal=1433,side=1,row=187,origin={-9930.348258706468,-3363.18407960199,-1248,-423},target={-9890.547263681592,-3410.945273631841,-1243,-429,182},bridge={-1247,-424,-1244,-424,3399,3431,2,2443489222},follow=j3,head="445",tail="4848"}, -- r135-red-026
+   {goal=1433,side=1,row=187,origin={-9938.308457711442,-3371.144278606965,-1249,-424},target={-9882.587064676618,-3402.985074626866,-1242,-428,186},bridge={-1247,-424,-1244,-424,3399,3431,2,2443489222},follow=j3,head="3645",tail="484"}, -- r135-red-027
+   {goal=1433,side=1,row=187,origin={-9946.268656716418,-3379.10447761194,-1250,-425},target={-9874.626865671642,-3395.024875621891,-1241,-427,192},bridge={-1247,-424,-1244,-424,3399,3431,2,2443489222},follow=j3,head="53645",tail="44"}, -- r135-red-028
+-  {goal=1433,side=2,row=187,origin={-9938.308457711442,-3379.10447761194,-1249,-425},target={-9874.626865671642,-3410.945273631841,-1241,-429,188},bridge={-1247,-424,-1244,-424,3399,3431,2,2443489222},follow=j3,head="33645",tail="4444"}, -- r135-red-029
++  {goal=1433,side=2,row=187,origin={-9938.308457711442,-3379.10447761194,-1249,-425},target={-9874.626865671642,-3410.945273631841,-1241,-429,188},bridge={-1247,-424,-1244,-424,3399,3431,2,2443489222},follow=j3,head="33645",tail="4444",trimFirst=true}, -- r135-red-029
+   {goal=1433,side=2,row=187,origin={-9938.308457711442,-3363.18407960199,-1249,-423},target={-9874.626865671642,-3426.865671641791,-1241,-431,180},bridge={-1247,-424,-1244,-424,3399,3431,2,2443489222},follow=j3,head="645",tail="444444"}, -- r135-red-030
+   {goal=1433,side=2,row=187,origin={-9938.308457711442,-3379.10447761194,-1249,-425},target={-9890.547263681592,-3402.985074626866,-1243,-428,182},bridge={-1247,-424,-1244,-424,3399,3431,2,2443489222},follow=j3,head="33645",tail="488"}, -- r135-red-031
+   {goal=1433,side=2,row=187,origin={-9914.427860696518,-3363.18407960199,-1246,-423},target={-9874.626865671642,-3426.865671641791,-1241,-431,180},bridge={-1247,-424,-1244,-424,3399,3431,2,2443489222},follow=j3,head="483",tail="444444"}, -- r135-red-032
+@@ -7856,7 +7856,7 @@ do
+  },
+  [1446]={
+   {goal=1441,side=1,row=116,origin={-6833.830845771145,-3538.308457711443,-859,-445},target={-6778.109452736318,-3466.666666666667,-852,-436,98},bridge={-859,-445,-855,-446,3663,3715,5,2359054393},follow=j4,head="",tail=""}, -- r135-red-043
+-  {goal=1441,side=2,row=116,origin={-6841.79104477612,-3538.308457711443,-860,-445},target={-6778.109452736318,-3466.666666666667,-852,-436,98},bridge={-859,-445,-855,-446,3663,3715,5,2359054393},follow=j4,head="1",tail=""}, -- r135-red-044
++  {goal=1441,side=2,row=116,origin={-6841.79104477612,-3538.308457711443,-860,-445},target={-6778.109452736318,-3466.666666666667,-852,-436,98},bridge={-859,-445,-855,-446,3663,3715,5,2359054393},follow=j4,head="1",tail="",trimFirst=true}, -- r135-red-044
+  },
+         }
+         for m,rows in pairs(extends) do
+@@ -10586,12 +10586,33 @@ local function exactDryPinFeeder(rows,from,to)
+     local W,X,Y=project(to)
+     if world~=D.world or W~=world then return end
+     local function exact(a,b,c,d) return (a-c)^2+(b-d)^2<.002^2 end
+-    local witness,index,bank
++    local witness,index,bank,trimRow,trimIndex
+     for i,r in ipairs(rows) do
+-        if r.goal==to.map and r.side==side and exact(x,y,r.origin[1],r.origin[2])
+-            and exact(X,Y,r.target[1],r.target[2]) then witness,index,bank=r,i,rows;break end
++        if r.goal==to.map and r.side==side then
++            local ox,oy=r.origin[1],r.origin[2]
++            if exact(x,y,ox,oy) and exact(X,Y,r.target[1],r.target[2]) then
++                witness,index,bank=r,i,rows;break
++            end
++            if r.trimFirst==true and type(r.head)=="string" and exact(X,Y,r.target[1],r.target[2]) then
++                local d=r.head:byte(1)
++                if d and d>=49 and d<=52 then
++                    d=d-48
++                    local u,v=x-ox,y-oy
++                    local along=u*dx[d]+v*dy[d]
++                    -- Numerical line membership only; never a radius,
++                    -- a move toward the anchor, or another part of the path.
++                    if along>.25 and along<=1 and abs(u*dy[d]-v*dx[d])<.00001 then
++                        if trimRow==nil then trimRow,trimIndex=r,i else trimRow=false end
++                    end
++                end
++            end
++        end
+     end
++    -- A trimmed start may never displace an exact existing witness.
++    local trim=witness==nil and trimRow and true or false
++    if trim then witness,index,bank=trimRow,trimIndex,rows end
+     if not witness then return end
++    local trimStarted=trim and call(debugprofilestop) or nil
+     local apiMap,owner=C_Map,AT.char
+     local function clean(a) return not issecretvalue or not issecretvalue(a) end
+     local function outside(fn,...)
+@@ -10797,12 +10818,15 @@ local function exactDryPinFeeder(rows,from,to)
+             if not rawequal(restartEpoch,AT.GetSignedOverviewPinEpoch) or not rawequal(token,restoreOwner)
+                 or not finite(revision) or revision~=restoreRevision then return end
+         end
+-        if confirmSource then
++        if confirmSource or trim then
+             local id,source=call(AT.GetWalkingNavigationID)
+             if not finite(id) or id~=-1 or not clean(source) or source~="waypoint" then return end
+         end
+         local ok,active,open,raw,gap,rawPoint=pcall(AT.GetSelectedUserWaypoint)
+         if not ok or not same(active,to) then return end
++        if trim and not (clean(raw) and clean(gap) and gap==nil and same(rawPoint,to)
++            and (raw==to.map and clean(open) and open==nil
++                or raw==nil and same(open,to) and call(apiMap.HasUserWaypoint)==false)) then return end
+         if restartEpoch then
+             if not clean(gap) or gap~=nil or not clean(open) or not clean(raw) then return end
+             if raw==to.map and restoreOwner and open==nil and same(rawPoint,to) and call(apiMap.HasUserWaypoint)==true then
+@@ -10832,6 +10856,86 @@ local function exactDryPinFeeder(rows,from,to)
+     if not unblocked() then return end
+     local owned,open,native=pin(true)
+     if not owned then return end
++    local trimCurrent,trimWitnessStatic
++    if trim then
++        local epoch,settings=AT.GetSignedOverviewPinEpoch,AT.db
++        local token,revision=call(epoch)
++        local cast,forward,pose,body=apiMap.GetMapPosFromWorldPos,apiMap.GetWorldPosFromMapPos,
++            apiMap.GetPlayerMapPosition,UnitPosition
++        local vector,selected,rawPin=CreateVector2D,AT.GetSelectedUserWaypoint,apiMap.GetUserWaypoint
++        local has,guide,service=apiMap.HasUserWaypoint,AT.IsLevelGuideNativeWaypoint,AT.IsActiveTownServiceWaypoint
++        local nativePoint=AT.GetNativeUserWaypoint
++        local addon,api,resolve,module,read,mirror=OpenMap,OpenMapAPI
++        if addon~=nil or api~=nil then
++            if not (clean(addon) and type(addon)=="table" and clean(api) and type(api)=="table"
++                and finite(api.version) and api.version>=7 and type(addon.GetModule)=="function") then return end
++            resolve=addon.GetModule
++            module=call(resolve,addon,"worldmap",true)
++            if not (clean(module) and type(module)=="table" and type(module.WaypointPoint)=="function") then return end
++            read,mirror=module.WaypointPoint,AT.IsNoncompetingOpenMapNativePin
++        end
++        if not (finite(revision) and finite(trimStarted) and settings and type(cast)=="function"
++            and type(forward)=="function" and type(pose)=="function" and type(body)=="function"
++            and not overview and ((native and token and not open) or (open and not token and read))) then return end
++        local startMap,goalMap=from.map,to.map
++        local sx,sy,tx,ty=from.x,from.y,to.x,to.y
++        local anchor,terminal,head,tail,collar=witness.origin,witness.target,witness.head,witness.tail,witness.follow
++        local ax,ay,bx,by=anchor[1],anchor[2],terminal[1],terminal[2]
++        local ai,aj,bi,bj,z0=anchor[3],anchor[4],terminal[3],terminal[4],terminal[5]
++        trimWitnessStatic=function()
++            return rawequal(C_Map,apiMap) and rawequal(AT.char,owner) and rawequal(settings,AT.db)
++                and settings.enabled~=false and settings.showQuestRoute~=false
++                and rawequal(epoch,AT.GetSignedOverviewPinEpoch) and rawequal(cast,apiMap.GetMapPosFromWorldPos)
++                and rawequal(forward,apiMap.GetWorldPosFromMapPos) and rawequal(pose,apiMap.GetPlayerMapPosition)
++                and rawequal(body,UnitPosition) and rawequal(vector,CreateVector2D)
++                and rawequal(selected,AT.GetSelectedUserWaypoint) and rawequal(rawPin,apiMap.GetUserWaypoint)
++                and rawequal(has,apiMap.HasUserWaypoint) and rawequal(nativePoint,AT.GetNativeUserWaypoint)
++                and rawequal(service,AT.IsActiveTownServiceWaypoint)
++                and rawequal(guide,AT.IsLevelGuideNativeWaypoint) and rawequal(addon,OpenMap) and rawequal(api,OpenMapAPI)
++                and (not read or rawequal(resolve,addon.GetModule) and rawequal(read,module.WaypointPoint))
++                and from.map==startMap and from.x==sx and from.y==sy and to.map==goalMap and to.x==tx and to.y==ty
++                and witness.trimFirst==true and rawequal(anchor,witness.origin) and rawequal(terminal,witness.target)
++                and witness.head==head and witness.tail==tail and rawequal(collar,witness.follow)
++                and anchor[1]==ax and anchor[2]==ay and terminal[1]==bx and terminal[2]==by
++                and anchor[3]==ai and anchor[4]==aj and terminal[3]==bi and terminal[4]==bj and terminal[5]==z0
++        end
++        local function orient(chart,u,v,e,f)
++            local map,vec=call(cast,world,call(vector,e,f),chart)
++            if not finite(map) or map~=chart or not clean(vec) or not vec then return false end
++            local a,b=call(vec.GetXY,vec)
++            if not (finite(a) and finite(b) and abs(a-u)<=1e-7 and abs(b-v)<=1e-7) then return false end
++            local w,p=call(forward,chart,vec)
++            if not (finite(w) and w==world and clean(p) and p) then return false end
++            local X,Y=call(p.GetXY,p)
++            return finite(X) and finite(Y) and exact(X,Y,e,f)
++        end
++        trimCurrent=function(h)
++            if not trimWitnessStatic() or not outside(InCombatLockdown) or not outside(IsFalling)
++                or not outside(UnitInVehicle,"player") or not outside(UnitIsDeadOrGhost,"player")
++                or not outside(service,to) or type(guide)=="function" and not outside(guide,to) then return false end
++            local function ground()
++                local U,V,z,w=call(body,"player")
++                if finite(U) and finite(V) and finite(z) and finite(w) and w==world
++                    and exact(U,V,x,y) and abs(z-h)<=.8 then return U,V end
++            end
++            local U,V=ground()
++            if not U or not orient(startMap,sx,sy,U,V) or not orient(goalMap,tx,ty,X,Y) then return false end
++            if read then
++                if not rawequal(call(resolve,addon,"worldmap",true),module) then return false end
++                local ok,m,u,v,owns=pcall(read)
++                if native then
++                    if not rawequal(mirror,AT.IsNoncompetingOpenMapNativePin) or call(mirror,ok,m,u,v,owns,native)~=true then return false end
++                elseif not (ok and clean(owns) and owns==true and finite(m) and m==to.map
++                    and finite(u) and u==to.x and finite(v) and v==to.y) then return false end
++            end
++            local ownerProof=call(has)
++            if (native and (ownerProof~=true or not same(to,call(nativePoint))))
++                or (open and ownerProof~=false) then return false end
++            local current,n=call(epoch)
++            return rawequal(current,token) and finite(n) and n==revision
++                and ground()~=nil and trimWitnessStatic()
++        end
++    end
+     local function liveGround(h)
+         local U,V,z,w=call(UnitPosition,"player")
+         if not (finite(U) and finite(V) and finite(z) and finite(w) and w==world and exact(U,V,x,y) and abs(z-h)<=.8) then return false end
+@@ -10884,7 +10988,10 @@ local function exactDryPinFeeder(rows,from,to)
+     local hx,hy=cellCenter(D,A,B)
+     local tx,ty=cellCenter(D,U,V)
+     if not (m and M and not layer and not narrow and not stacked and not thin and H==last[5]
+-        and exact(hx,hy,x,y) and exact(tx,ty,X,Y) and liveGround(h)) then return end
++        and exact(tx,ty,X,Y) and liveGround(h)) then return end
++    if trim then
++        if not exact(hx,hy,first[1],first[2]) or not trimCurrent(h) then return end
++    elseif not exact(hx,hy,x,y) then return end
+     local hazards=factionHazards(world)
+     if not hazards or not approachSafe(D,hazards,from,A,B) or not approachSafe(D,hazards,to,U,V)
+         or cutSeparated(D,A,B,U,V) then return end
+@@ -10933,7 +11040,7 @@ local function exactDryPinFeeder(rows,from,to)
+         -- Check both ends against the frozen bridge identity.
+         return px==i and py==j and component(D,i,j)==g
+     end
+-    if not vertex(hx,hy)
++    if not vertex(trim and x or hx,trim and y or hy)
+         or not feeder(s,meta[1]-D.tx*D.cells,meta[2]-D.ty*D.cells,meta[5]) then return end
+     local hash=2166136261
+     local rows=bridge[5]
+@@ -10993,7 +11100,7 @@ local function exactDryPinFeeder(rows,from,to)
+     -- The prelude is bounded by 12 dry steps and 32 signed witnesses.
+     -- Like the existing solver, time the native projection work itself.
+     -- No extra callbacks and no partial path on a failure.
+-    local begin=overviewStarted or call(debugprofilestop)
++    local begin=trimStarted or overviewStarted or call(debugprofilestop)
+     local function inBudget()
+         if not finite(begin) then return true end
+         local now=call(debugprofilestop)
+@@ -11015,6 +11122,7 @@ local function exactDryPinFeeder(rows,from,to)
+         or reverse and (not rawequal(rows,bridge[5])
+             or not matchesReverseDryFeeder(all,domain,bridge,witness,reverse,world,side,from,to,meta)) then return end
+     local stillOwned,nextOpen,nextNative=pin()
++    if trim and (not stillOwned or not unblocked() or not trimCurrent(h)) then return end
+     if not inBudget() or not stillOwned or not rawequal(open,nextOpen) or native and not same(native,nextNative) then return end
+     if reentry and (witness.reentry~=reentry or reentry.rev~=settledRev or witness.requiresReentry~=true
+         or AT.NQTDB.MapPinDryLinks~=all or all[world]~=domain or domain.build~="71139"
+@@ -11147,7 +11255,7 @@ local function exactDryPinFeeder(rows,from,to)
+     -- A literal Blizzard zone pin needs its own immutable route receipt
+     -- before a delayed chart change can reuse the same signed dry cell.
+     -- Ordinary solves still succeed if the bounded receipt is unavailable.
+-    if native and not open and not overview and from.map~=to.map and same(native,to)
++    if not trim and native and not open and not overview and from.map~=to.map and same(native,to)
+         and not witness.restart and not reentry and not witness.requiresReentry and #points<=48
+         and #rows<=32 and inBudget() then
+         local epoch,settings=AT.GetSignedOverviewPinEpoch,AT.db
