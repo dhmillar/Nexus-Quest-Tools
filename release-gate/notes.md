@@ -1,2 +1,2 @@
-* Required-only Quest Search labels faction-specific alternatives and their verified prerequisites. Completing an opposite-faction option no longer marks the requirement met. Missing catalog options are disclosed without guessing names.
-* Restores the walking line for a manual pin after flight controls return when the destination map is already loaded. Verified in offline tests on 72 existing routes across 15 zones on stock and OpenMap. Paths, pins and distances are unchanged.
+* The Level Guide now shows a verified nearby quest hand-in when an XP update arrives just as you approach the recipient. Leaving range restores the previous recommendation. No additional quest scan or waypoint changes.
+* Existing ferry and zeppelin suggestions stay visible on supported dry ground when the game temporarily omits your map position. Covers four existing itinerary directions without changing travel paths, pins or times.
