@@ -1,352 +1,111 @@
+diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
+index c20947d..f472021 100644
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -11905,9 +11905,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
+     end
+     -- Dungeon prep uses a separate provider and isn't in prospectRank.
+     -- Inspect a few previously verified local starts only on deliberate
+-    -- Leveling/Compare entry. A recovered reward wakes the normal census;
+-    -- never upgrade estimates or change a cached offer in this probe.
+-    local function lateDungeonPickupReward(s,Q,open,reward)
++    -- Leveling/Compare entry. An exact withdrawal or recovered reward
++    -- wakes the normal census; never change a cached offer in this probe.
++    local function lateDungeonPickupInput(s,Q,open,reward)
+         local cache,stamp=frame.activityCache,s.levelingOfferIdentity
+         if not (cache and cache.snapshot==s and cache.owner==stamp.owner and cache.guid==stamp.guid
+             and cache.faction==stamp.faction and cache.level==stamp.level and cache.rawMapID==cache.mapID
+@@ -11921,25 +11921,41 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
+             local f=_G[panel]
+             if f and read(f.IsVisible,f)==true then return false end
+         end
+-        local seen,n={},0
++        local seen,n,band={},0,0
+         local function changed(p)
+             local t,step,e=p.token,p.steps and p.steps[1],p.evidence
+             local q=t and t.questID
+-            if not (n<12 and p.kind=="dungeon" and p.stage=="prep" and p.disposition=="actionable" and id(q)
++            local outside=t and (t.prepBelowBand or t.prepAboveBand)
++            if not ((outside and band<4 or not outside and n<12) and p.kind=="dungeon" and p.stage=="prep" and p.disposition=="actionable" and id(q)
+                 and q~=open and not seen[q] and t.method=="map_offer" and not t.inPerson
+-                and not (t.prepBelowBand or t.prepAboveBand) and id(t.entity)
+                 and t.owner==stamp.owner and t.guid==stamp.guid and t.faction==stamp.faction and t.level==stamp.level
+                 and t.mapID==s.currentMap and safeTitle(t.actor) and pickupCoord(t.x) and pickupCoord(t.y)
+                 and step and step.kind=="pickup" and step.actionable==true and step.routeEvidence=="scene"
+                 and step.questID==q and step.mapID==t.mapID and step.actor==t.actor and step.x==t.x and step.y==t.y
+                 and e and e.rewardScope=="after_dungeon_quest" and id(e.available)
+                 and not (id(e.deferredRewards) or id(e.reportedZeroRewards))) then return false end
+-            seen[q],n=true,n+1
++            -- Native withdrawal is tied to the exact quest ID, and is
++            -- allowed at an independently matched chart contact that is
++            -- missing a numeric NPC ID. Keep that ID required for XP.
++            if not id(t.entity) and read(AT.MatchLevelGuideMapOfferContact,q,t.mapID,t.x,t.y,
++                t.faction=="Alliance" and 1 or 2)~=t.actor then return false end
++            seen[q]=true
++            if outside then band=band+1 else n=n+1 end
+             local places=read(AT.ForeverDungeonsForQuest,q)
+-            if not (type(places)=="table" and #places==1 and places[1]==p.title
+-                and read(Q.IsOnQuest,q)==false and read(Q.IsQuestFlaggedCompleted,q)==false
+-                and read(Q.IsQuestDisabledForSession,q)==false and read(Q.IsQuestTrivial,q)==false
+-                and read(Q.IsRepeatableQuest,q)==false and read(Q.IsQuestReplayable,q)~=true) then return false end
++            if not (type(places)=="table" and #places==1 and places[1]==p.title) then return false end
++            local disabled,trivial=read(Q.IsQuestDisabledForSession,q),read(Q.IsQuestTrivial,q)
++            if disabled==true or trivial==true then return true end
++            local paid=read(Q.IsQuestFlaggedCompleted,q)
++            local repeatable=read(Q.IsRepeatableQuest,q)
++            local replay=read(Q.IsQuestReplayable,q)
++            if paid==true then
++                return repeatable==false and replay~=true and exactFreshRedemption(Q,s,q) or false
++            end
++            local held=read(Q.IsOnQuest,q)
++            -- Out-of-band quests are individual preparation only. They
++            -- can lose a confirmed pickup but gain no XP comparison here.
++            if t.prepBelowBand or t.prepAboveBand or not id(t.entity) or held~=false or paid~=false
++                or disabled~=false or trivial~=false or repeatable~=false or replay==true then return false end
+             local value=read(reward,q)
+             if not id(value) then value=read(Q.GetQuestRewardXP,q) end
+             return id(value) and value<=2147483647 and value~=e.reportedXP
+@@ -11954,7 +11970,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
+                 local rows=p[key]
+                 for j=1,type(rows)=="table" and math.min(4,#rows) or 0 do
+                     if changed(rows[j]) then return true end
+-                    if n>=12 then return false end
++                    if n>=12 and band>=4 then return false end
+                 end
+             end
+         end
+@@ -11967,8 +11983,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
+     function w:HasFreshLevelingRewardInput()
+         local s,Q=autoProspectSnapshot(self)
+         local reward=_G.GetQuestLogRewardXP
+-        if not s or prospectCensus~=s or (type(reward)~="function"
+-            and type(Q.GetQuestRewardXP)~="function") then return false end
++        if not s or prospectCensus~=s then return false end
++        if type(reward)~="function" and type(Q.GetQuestRewardXP)~="function" then
++            return lateDungeonPickupInput(s,Q,nil,reward)
++        end
+         local panel,accept=_G.QuestFrameDetailPanel,_G.QuestFrameAcceptButton
+         local open=panel and accept and read(panel.IsVisible,panel)==true
+             and read(accept.IsVisible,accept)==true and read(GetQuestID) or nil
+@@ -11999,7 +12017,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
+                 end
+             end
+         end
+-        return lateDungeonPickupReward(s,Q,open,reward)
++        return lateDungeonPickupInput(s,Q,open,reward)
+     end
+     -- A native phase flag can change before the same stock map marker
+     -- changes. Only deliberate Auto visits can recheck these exact IDs.
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index 25e6c80..b242a03 100644
+index b242a03..c52614d 100644
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1901
-+## Version: 1.5.1902
+-## Version: 1.5.1902
++## Version: 1.5.1903
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Quests.lua b/NQT/Quests.lua
-index 60b0362..090637d 100644
---- a/NQT/Quests.lua
-+++ b/NQT/Quests.lua
-@@ -852,16 +852,21 @@ end
- 
- -- A native player supertrack may already drive a verified local walk when
- -- Auto Focus is off. This receipt allows its draw only, not another choice.
--function AT.CaptureOpenMapNativeSelectedScope(id)
-+function AT.CaptureOpenMapNativeSelectedScope(id,loadingTaxi)
-     local db,char,log,maps,stock=AT.db,AT.char,C_QuestLog,C_Map,C_SuperTrack
-     if not (validID(id) and db and char and log and maps and stock and db.autoFocus==false) then return end
-     local _,build=call(GetBuildInfo)
-     local side=call(UnitFactionGroup,"player")
--    local map=call(maps.GetBestMapForUnit,"player")
-+    local best=maps.GetBestMapForUnit
-+    local function cleanMissingMap()
-+        local ok,raw=pcall(best,"player")
-+        return ok and ordinary(raw) and raw==nil
-+    end
-+    local map=not loadingTaxi and call(best,"player")
-     if not (build=="71139" or build=="71309" or build=="71346")
--        or (side~="Alliance" and side~="Horde") or not validID(map) then return end
--    local tracked,tracking,best,held,ready=stock.GetSuperTrackedQuestID,stock.IsSuperTrackingQuest,
--        maps.GetBestMapForUnit,log.IsOnQuest,log.ReadyForTurnIn
-+        or (side~="Alliance" and side~="Horde")
-+        or (loadingTaxi and not cleanMissingMap() or not loadingTaxi and not validID(map)) then return end
-+    local tracked,tracking,held,ready=stock.GetSuperTrackedQuestID,stock.IsSuperTrackingQuest,log.IsOnQuest,log.ReadyForTurnIn
-     local function current()
-         local q,source=AT.GetQuestNavigationID()
-         local _,b=call(GetBuildInfo)
-@@ -871,7 +876,8 @@ function AT.CaptureOpenMapNativeSelectedScope(id)
-             and rawequal(maps,C_Map) and rawequal(maps,M) and rawequal(stock,C_SuperTrack) and rawequal(stock,S)
-             and rawequal(tracked,stock.GetSuperTrackedQuestID) and rawequal(tracking,stock.IsSuperTrackingQuest)
-             and rawequal(best,maps.GetBestMapForUnit) and rawequal(held,log.IsOnQuest) and rawequal(ready,log.ReadyForTurnIn)
--            and call(best,"player")==map and call(UnitFactionGroup,"player")==side
-+            and (loadingTaxi and cleanMissingMap() or not loadingTaxi and call(best,"player")==map)
-+            and call(UnitFactionGroup,"player")==side
-             and call(tracked)==id and call(tracking)==true and call(held,id)==true and call(ready,id)==false
-     end
-     return current() and current or nil
-@@ -2992,6 +2998,17 @@ function AT.ReadSelectedTaxiObjective(id,map)
-     if point and witness() then return point end
- end
- 
-+-- During a clean taxi chart gap the stock quest may still expose its
-+-- exact paired objective. This read is not a player or arrival position.
-+function AT.ReadLoadingSelectedTaxiObjective(id)
-+    local witness=AT.CaptureOpenMapNativeSelectedScope(id,true)
-+    if not witness or call(Q.IsFailed,id)~=false or call(Q.IsQuestDisabledForSession,id)~=false then return end
-+    local map=call(Q.GetNextWaypoint,id)
-+    if not validID(map) then return end
-+    local point=readPairedOutdoorObjective(id,map)
-+    if point and witness() then return point end
-+end
-+
- -- A tagged watch update can retire the old leg of the one exact
- -- manually watched quest. The signal itself supplies no objective.
- function AT.ReadNativeWatchedAdvanceObjective(id,map)
-diff --git a/NQT/Route.lua b/NQT/Route.lua
-index 8568965..3c8c74b 100644
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -14,6 +14,7 @@ local lastWalkAt,lastWalkMap
- local painted,trimSegment,trimFraction,taskArrivalAt,projectionWaitAt
- local newFocusPose,handedOffPose,indoorAuto,exteriorWake,taxiAuto
- local taxiManual,manualTaxiWake,indoorManual,delayedTaxiChart,vehicleManual
-+local delayedSelectedTaxi
- local watchingTaxiReturn,watchingIndoorPin,watchingManualObjective=false,false,false
- local watchingVehicleExit=false
- local worldRetread
-@@ -680,10 +681,17 @@ local function selectedTaxiNoPin(t)
-         and rawequal(t.openModule.WaypointPoint,t.openRead)
- end
- 
-+local function selectedTaxiEpoch(t)
-+    if not t.lateEpoch or not rawequal(t.pinEpoch,AT.GetSignedOverviewPinEpoch) then return false end
-+    local owner,epoch=call(t.pinEpoch)
-+    return ordinary(owner) and rawequal(owner,t.pinOwner) and finite(epoch) and epoch==t.lateEpoch
-+end
-+
- -- Remember a positively shielded quest leg on its actual outdoor chart.
- -- Selected work needs either a witnessed taxi phase or a new native
- -- endpoint for the same already painted, nonautomatic quest.
--local function exteriorScope(t,indoor,onTaxi)
-+local function exteriorScope(t,indoor,onTaxi,loadingTaxi)
-+    if (loadingTaxi or t.lateGoal) and not selectedTaxiEpoch(t) then return false end
-     if (t.taxi or t.advance) and not rawequal(t.taxiReader,UnitOnTaxi) then return false end
-     if t.advance then
-         local _,epoch=call(t.pinEpoch)
-@@ -708,8 +716,17 @@ local function exteriorScope(t,indoor,onTaxi)
-         and rawequal(t.body,UnitPosition) and rawequal(t.poi,log.GetQuestsOnMap)
-         and rawequal(t.scoped,log.GetNextWaypointForMap) and rawequal(t.general,log.GetNextWaypoint)
-         and rawequal(t.ready,log.ReadyForTurnIn) and rawequal(t.track,stock.GetSuperTrackedQuestID)) then return false end
--    local map,info=call(t.chart,"player"),call(maps.GetMapInfo,t.map)
--    if not finite(map) or map~=t.map or not ordinary(info) or type(info)~="table" then return false end
-+    local map
-+    if loadingTaxi then
-+        local ok,raw=pcall(t.chart,"player")
-+        if not (t.taxi and t.source=="selected" and not t.advance and ok and ordinary(raw) and raw==nil) then return false end
-+        map=t.map
-+    else
-+        map=call(t.chart,"player")
-+        if not finite(map) or map~=t.map then return false end
-+    end
-+    local info=call(maps.GetMapInfo,t.map)
-+    if not ordinary(info) or type(info)~="table" then return false end
-     local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
-     local id,kind,parent=rawget(info,"mapID"),rawget(info,"mapType"),rawget(info,"parentMapID")
-     if not (finite(id) and id==map and finite(kind) and kind==zone and finite(parent) and parent==t.parent) then return false end
-@@ -745,8 +762,9 @@ local function exteriorScope(t,indoor,onTaxi)
-         if not (rawequal(t.selectedReader,watched and AT.ReadNativeWatchedAdvanceObjective or AT.ReadSelectedTaxiObjective)
-             and rawequal(t.selectedScope,watched and AT.CaptureOpenMapNativeWatchedScope or AT.CaptureOpenMapNativeSelectedScope)
-             and selectedTaxiNoPin(t)) then return false end
--        local scope=call(t.selectedScope,quest)
-+        local scope=call(t.selectedScope,quest,loadingTaxi)
-         return type(scope)=="function" and call(scope)==true and selectedTaxiNoPin(t)
-+            and (not (loadingTaxi or t.lateGoal) or selectedTaxiEpoch(t))
-     end
-     return true
- end
-@@ -789,6 +807,12 @@ local function notePausedAutomaticRoute(quest,source,map,prior,onTaxi,advance)
-         local watched=source=="watched"
-         t.selectedScope=watched and AT.CaptureOpenMapNativeWatchedScope or AT.CaptureOpenMapNativeSelectedScope
-         t.selectedReader=watched and AT.ReadNativeWatchedAdvanceObjective or AT.ReadSelectedTaxiObjective
-+        if onTaxi and source=="selected" then
-+            t.loadingReader=AT.ReadLoadingSelectedTaxiObjective
-+            t.pinEpoch=AT.GetSignedOverviewPinEpoch
-+            local owner,epoch=call(t.pinEpoch)
-+            if ordinary(owner) and finite(epoch) then t.pinOwner,t.lateEpoch=owner,epoch end
-+        end
-         t.nativeRead,t.nativeHas=maps.GetUserWaypoint,maps.HasUserWaypoint
-         t.openAddon,t.openAPI=OpenMap,OpenMapAPI
-         if not ordinary(t.openAddon) or not ordinary(t.openAPI) then return end
-@@ -1137,13 +1161,32 @@ local function exteriorProof(t)
-             and (X-bx)^2+(Y-by)^2<=.03^2 and math.abs(Z-z)<=.20) then return end
-     end
-     local last=t.goal
--    if not (goal and (not last or goal.x==last.x and goal.y==last.y) and
-+    local late=t.lateGoal
-+    if not (goal and (not late or goal.map==late.map and goal.x==late.x and goal.y==late.y)
-+        and (not last or goal.x==last.x and goal.y==last.y) and
-         call(AT.IsBundledColdOutdoorPin,goal,world)==true and exteriorScope(t,false)) then return end
-     t.goal=goal
-     return goal,x,y
- end
- 
--local function currentSelectedTaxiGround(t,expected)
-+local function awaitingSelectedTaxiChart(t)
-+    local now=call(GetTime)
-+    if not (finite(now) and now>=t.at and now-t.at<=.8 and type(t.loadingReader)=="function"
-+        and rawequal(t.loadingReader,AT.ReadLoadingSelectedTaxiObjective) and exteriorScope(t,false,false,true)) then return end
-+    local g=call(t.loadingReader,t.quest)
-+    local row=ordinary(g) and type(g)=="table" and finite(g.map) and call(t.maps.GetMapInfo,g.map)
-+    if not ordinary(row) or type(row)~="table" then return end
-+    local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
-+    local id,kind,parent=rawget(row,"mapID"),rawget(row,"mapType"),rawget(row,"parentMapID")
-+    if not (g.map~=t.map and frac(g.x,g.y) and finite(id) and id==g.map and finite(kind) and kind==zone
-+        and finite(parent) and parent==t.parent
-+        and call(t.maps.IsCityMap,g.map)==false
-+        and call(AT.IsBundledColdOutdoorPin,g,t.parent==1415 and 0 or 1)==true
-+        and rawequal(t.loadingReader,AT.ReadLoadingSelectedTaxiObjective) and exteriorScope(t,false,false,true)) then return end
-+    return {taxi=t,goal={map=g.map,x=g.x,y=g.y}}
-+end
-+
-+local function currentSelectedTaxiGround(t,expected,lateGoal)
-     local map=call(t.chart,"player")
-     if not finite(map) or map<=0 or map%1~=0 or expected and map~=expected then return end
-     local current={}
-@@ -1151,6 +1194,7 @@ local function currentSelectedTaxiGround(t,expected)
-     -- No previous player position is carried. exteriorProof keeps the
-     -- original parent world and proves the actual now-dry outdoor chart.
-     current.map=map
-+    current.lateGoal=lateGoal
-     if exteriorProof(current) then return current end
- end
- 
-@@ -1286,7 +1330,8 @@ local function data(quest)
-         surveyedNarrowOrigin=surveyedNarrow==true or nil,autoColdGoal=coldGoal,autoReadyBody=readyBody,
-         autoExactExitGoal=exactExit}
-     if exactExit and (exit.source=="selected" or exit.advance and exit.source=="watched") then
--        origin.selectedTaxiPaint={goal=exactExit,watched=exit.source=="watched" or nil,current=function()
-+        origin.selectedTaxiPaint={goal=exactExit,watched=exit.source=="watched" or nil,
-+            late=exit.lateGoal~=nil or nil,current=function()
-             if not rawequal(exteriorWake,exit) then return false end
-             local point=exteriorProof(exit)
-             return point~=nil and point.map==exactExit.map and point.x==exactExit.x and point.y==exactExit.y
-@@ -3075,8 +3120,13 @@ local function draw()
-         local now=call(GetTime)
-         if not finite(now) or now<delayedTaxiChart.at or now-delayedTaxiChart.at>.8 then delayedTaxiChart=nil end
-     end
-+    if delayedSelectedTaxi then
-+        local now=call(GetTime)
-+        local at=delayedSelectedTaxi.taxi.at
-+        if not finite(now) or now<at or now-at>.8 then delayedSelectedTaxi=nil end
-+    end
-     if not (frame and Minimap and AT.db and AT.db.enabled ~= false and AT.db.showQuestRoute ~= false) then
--        worldRetread,delayedTaxiChart=nil,nil
-+        worldRetread,delayedTaxiChart,delayedSelectedTaxi=nil,nil,nil
-         if AT.CancelQuestWalking then AT.CancelQuestWalking() end
-         arrival,scopeQuest,scopeTurnIn,scopeGuide,scopeWaypoint,positionLost = nil,nil,nil,nil,nil,nil
-         lastWalkAt,lastWalkMap=nil,nil
-@@ -3097,7 +3147,7 @@ local function draw()
-     local turnIn=not waypoint and quest and AT.IsQuestTurnInNavigation and AT.IsQuestTurnInNavigation(quest) or false
-     local guide=origin=="guide"
-     if quest~=scopeQuest or turnIn~=scopeTurnIn or guide~=scopeGuide or waypoint~=scopeWaypoint then
--        newFocusPose,handedOffPose,indoorAuto,exteriorWake,delayedTaxiChart=nil,nil,nil,nil,nil
-+        newFocusPose,handedOffPose,indoorAuto,exteriorWake,delayedTaxiChart,delayedSelectedTaxi=nil,nil,nil,nil,nil,nil
-         -- One quest ID can transition from its Guide pickup to a different
-         -- held objective. Never reuse the previous role's route or yards.
-         metadata=nil
-@@ -3114,6 +3164,7 @@ local function draw()
-         call(AT.CancelQuestWalking)
-     end
-     statusQuest=quest
-+    if delayedSelectedTaxi and (quest~=delayedSelectedTaxi.taxi.quest or origin~="selected") then delayedSelectedTaxi=nil end
-     if not waypoint and (not finite(quest) or quest<=0) then
-         worldRetread=nil
-         setTaxiRouteReceipts(nil)
-@@ -3150,8 +3201,9 @@ local function draw()
-             newFocusPose=nil
-         end
-         routeStatus=reason or "position"
-+        if delayedSelectedTaxi and (not ok or routeStatus~="position") then delayedSelectedTaxi=nil end
-         if routeStatus=="not_walking" and observedTaxi and finite(pausedChart) then
--            delayedTaxiChart=nil
-+            delayedTaxiChart,delayedSelectedTaxi=nil,nil
-             if waypoint and quest==-1 then setTaxiRouteReceipts(nil,notePausedManualPin(pausedChart,taxiManual))
-             else setTaxiRouteReceipts(notePausedAutomaticRoute(quest,origin,pausedChart,taxiAuto,true)) end
-         else setTaxiRouteReceipts(nil) end
-@@ -3190,7 +3242,7 @@ local function draw()
-         painted=nil
-         hide(); return
-     end
--    positionLost,indoorAuto=nil,nil
-+    positionLost,indoorAuto,delayedSelectedTaxi=nil,nil,nil
-     setTaxiRouteReceipts(nil)
-     setIndoorPinReceipt(nil)
-     setVehiclePinReceipt(nil)
-@@ -3412,7 +3464,7 @@ local function wantRoute()
- end
- 
- stopRoute=function()
--    autoPaintPending,handedOffPose,indoorAuto,exteriorWake,delayedTaxiChart=nil,nil,nil,nil,nil
-+    autoPaintPending,handedOffPose,indoorAuto,exteriorWake,delayedTaxiChart,delayedSelectedTaxi=nil,nil,nil,nil,nil,nil
-     setTaxiRouteReceipts(nil)
-     setIndoorPinReceipt(nil)
-     setVehiclePinReceipt(nil)
-@@ -3747,7 +3799,7 @@ function AT.InitQuestRoute()
-     local nativeChanged,nativePathUpdated,warmPath,normalEvent,positionWake,movingReady,firstReady,visibleReady,visiblePacket,questWaypoint
-     local interiorWake,manualWake,selectedEndpointWake,indoorPinWake
-     local manualChartWake,otherNormalEvent,vehicleExitWake,vehicleChartWake
--    local selectedTaxiNotice,selectedTaxiConflict
-+    local selectedTaxiEvents={await=awaitingSelectedTaxiChart}
-     local function plottedReadyFinisher()
-         local snapshot=painted and painted.snapshot
-         if scopeTurnIn and selectionSource=="nearby-turn-in" and snapshot and snapshot.path
-@@ -3756,6 +3808,15 @@ function AT.InitQuestRoute()
-         return nil
-     end
-     local function onEvent(_,event,questID,nextMap)
-+        local held=delayedSelectedTaxi
-+        if held then
-+            local tagged=event=="PLAYER_MAP_CHANGED" and finite(questID) and questID==held.taxi.map
-+                and finite(nextMap) and nextMap==held.goal.map
-+            local zone=event=="ZONE_CHANGED_NEW_AREA" and ordinary(questID) and questID==nil
-+                and ordinary(nextMap) and nextMap==nil and call(held.taxi.chart,"player")
-+            if tagged or finite(zone) and zone==held.goal.map then selectedTaxiEvents.settled=held
-+            else delayedSelectedTaxi,selectedTaxiEvents.settled=nil,nil end
-+        end
-         if event=="ZONE_CHANGED_INDOORS" then
-             local phase=call(IsIndoors)
-             if interiorWake or indoorPinWake or not (ordinary(questID) and questID==nil and routeStatus=="interior"
-@@ -3850,10 +3911,10 @@ function AT.InitQuestRoute()
-                     and ordinary(nextMap) and nextMap==nil
-                 local chart=tagged and nextMap or zone and call(selected.chart,"player")
-                 if finite(chart) and chart>0 and chart%1==0 and chart~=selected.map
--                    and (not selectedTaxiNotice or rawequal(selectedTaxiNotice.t,selected)
--                        and selectedTaxiNotice.map==chart) then
--                    selectedTaxiNotice=selectedTaxiNotice or {t=selected,map=chart}
--                else selectedTaxiConflict=true end
-+                    and (not selectedTaxiEvents.notice or rawequal(selectedTaxiEvents.notice.t,selected)
-+                        and selectedTaxiEvents.notice.map==chart) then
-+                    selectedTaxiEvents.notice=selectedTaxiEvents.notice or {t=selected,map=chart}
-+                else selectedTaxiEvents.conflict=true end
-             end
-             if (event=="PLAYER_MAP_CHANGED" or event=="ZONE_CHANGED_NEW_AREA")
-                 and ordinary(questID) and questID==nil then
-@@ -3887,7 +3948,7 @@ function AT.InitQuestRoute()
-         if event=="PLAYER_REGEN_ENABLED" and not wantRoute() then
-             if not eventPending then
-                 normalEvent,manualChartWake,otherNormalEvent,vehicleChartWake=nil,nil,nil,nil
--                selectedTaxiNotice,selectedTaxiConflict=nil,nil
-+                selectedTaxiEvents.notice,selectedTaxiEvents.conflict,selectedTaxiEvents.settled=nil,nil,nil
-             end
-             pcall(updateStockQuestArrow);updateObserver();return
-         end
-@@ -3897,8 +3958,9 @@ function AT.InitQuestRoute()
-             eventPending=nil
-             local normal,changed,path,previous,pose,ready,initial,visible,packet=normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake,movingReady,firstReady,visibleReady,visiblePacket
-             local pendingWaypoint,interior=questWaypoint,interiorWake
--            local selectedNotice=not selectedTaxiConflict and selectedTaxiNotice
--            selectedTaxiNotice,selectedTaxiConflict=nil,nil
-+            local selectedNotice=not selectedTaxiEvents.conflict and selectedTaxiEvents.notice
-+            local settled=selectedTaxiEvents.settled
-+            selectedTaxiEvents.notice,selectedTaxiEvents.conflict,selectedTaxiEvents.settled=nil,nil,nil
-             local manual,endpoint,leftInterior=manualWake,selectedEndpointWake,indoorPinWake
-             local vehicle=vehicleExitWake
-             local vehicleChart=vehicle and rawequal(vehicleChartWake,vehicle) and not otherNormalEvent
-@@ -3945,6 +4007,16 @@ function AT.InitQuestRoute()
-                         setTaxiRouteReceipts(nil)
-                         local chart=normal and selectedNotice and rawequal(selectedNotice.t,interior) and selectedNotice.map
-                         local ground=(not normal or chart) and currentSelectedTaxiGround(interior,chart or nil)
-+                        if ground then exteriorWake,outside=ground,true
-+                        elseif not normal then delayedSelectedTaxi=selectedTaxiEvents.await(interior) end
-+                    end
-+                elseif settled and rawequal(settled,delayedSelectedTaxi) then
-+                    -- This one native wake consumes the receipt regardless of
-+                    -- result. No stored origin, arrival or second load attempt.
-+                    delayedSelectedTaxi=nil
-+                    if (routeStatus=="not_walking" or routeStatus=="position") and not exteriorWake
-+                        and not (wake or advanced or moved or first) then
-+                        local ground=currentSelectedTaxiGround(settled.taxi,settled.goal.map,settled.goal)
-                         if ground then exteriorWake,outside=ground,true end
-                     end
-                 else
-diff --git a/NQT/Walking.lua b/NQT/Walking.lua
-index 2a86b4f..755d8da 100644
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -4473,7 +4473,7 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
-                     and finite(x) and finite(y) and safe(AT.IsBundledRawStockWaypointCell,taxi.goal,world,x,y)==true then
-                     AT.QueueCurrentAutoQuestPaint(path,function()
-                         return state==job and job.path==path and safe(taxi.current)==true
--                    end,taxi.watched and function()
-+                    end,(taxi.watched or taxi.late) and function()
-                         if state==job and job.path==path then clear() end
-                     end or nil)
-                 end

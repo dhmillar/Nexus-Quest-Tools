@@ -1,2 +1,2 @@
-## Routing
-- Restores an existing selected quest's walking line when WoW reports the destination map shortly after a flight path lands. It waits for the same verified destination and ground position, without replacing a map pin.
+## Level Guide
+- Compare Plans rechecks nearby dungeon pickup recommendations and removes stale XP when WoW confirms a quest is completed, unavailable for this session, or now trivial. Valid dungeon options, manual previews, and pins remain unchanged.
