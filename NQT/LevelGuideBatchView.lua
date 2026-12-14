@@ -1435,11 +1435,45 @@ local function addOutdoorGateCampaign(index,q,p,snapshot,chartNames,rule)
         paid=paid,waiting=waiting,outdoorGateRequirements=requirements}
     for _,pred in ipairs(needed) do appendCampaignContinuation(index,pred,entry) end
 end
+-- This is the other side of a single final gate: several separate
+-- documented future quests, not alternate requirements, an offer, or
+-- license to silently advance the one-branch Follow flow.
+local function finalForkContact(q,p,earlier,snapshot,charts)
+    if not (q.levelingOutdoorHardPrior=="unpaid_outdoor_prior" and q.levelingOutdoorPriorID==earlier
+        and p.kind=="zone" and p.id==snapshot.currentPlaceID and p.map==snapshot.currentMap) then return end
+    local data=AT.ForeverLevelGuideQuests
+    local def=data and data[q.id]
+    local rule=read(AT.GetLevelGuideOutdoorPaidPrior,q.id,def,p)
+    local stamp=snapshot.levelingOfferIdentity
+    local side=stamp and (stamp.faction=="Alliance" and 1 or stamp.faction=="Horde" and 2)
+    local g=q.giver
+    if not (side and rule and q.name==rule[5] and q.min==rule[1] and q.level==rule[2]
+        and snapshot.level>=rule[1] and p.map==rule[7] and (rule[6]==0 or rule[6]==side)
+        and g and g.map==p.map and g.entity==rule[8] and g.name==rule[9]
+        and not (g.displayOnly or g.startReference or g.pickup)) then return end
+    local object=rule[12]==true
+    if object then
+        if g.npc or read(AT.ExactLevelGuideOutdoorAlternativeMarker,q.id,rule,g,side)~=true then return end
+    else
+        local actor,entity=read(AT.MatchLevelGuideMapOfferContact,q.id,p.map,g.x,g.y,side)
+        if g.npc~=rule[8] or actor~=rule[9] or entity~=rule[8] then return end
+    end
+    local chart=charts and charts[p.map]
+    if chart==nil then
+        local view=read(C_Map and C_Map.GetMapInfo,p.map)
+        chart=type(view)=="table" and ordinary(view.mapType) and view.mapType==3 and safeTitle(view.name) or false
+        if charts then charts[p.map]=chart end
+    end
+    if not chart then return end
+    return {questID=q.id,title=q.name,actor=g.name,chart=chart,mapID=p.map,
+        finalFork={quest=q,place=p,prior=earlier,side=side,entity=g.entity,object=object}},rule
+end
+
 -- A short, documented hand-off can cross a chart or change from
 -- outdoor prep to dungeon work without becoming part of today's pickup plan.
 local function strictProspectUnlocks(places,snapshot)
     local links=AT.NQTDB and AT.NQTDB.RecordedStartPrerequisites
-    local unlocks,campaigns,charts={},{},{}
+    local unlocks,campaigns,charts,forks={},{},{},{}
     for _,p in ipairs(places) do
         for _,q in ipairs(p.lockedChains or {}) do
             local link=links and links[q.id]
@@ -1454,6 +1488,10 @@ local function strictProspectUnlocks(places,snapshot)
                         -- Ambiguous even if the alternate isn't in this area's rows.
                         unlocks[earlier]=false
                     end
+                    if q.levelingOutdoorPriorID==earlier and q.levelingOutdoorHardPrior=="unpaid_outdoor_prior"
+                        and p.kind=="zone" and p.id==snapshot.currentPlaceID and p.map==snapshot.currentMap then
+                        appendCampaignContinuation(forks,earlier,{questID=q.id,quest=q,place=p})
+                    end
                 elseif not link then
                     addCampaignPreview(campaigns,q,p,snapshot,charts)
                     if q.levelingOutdoorHardPrior=="unpaid_outdoor_prior" and p.map==snapshot.currentMap then
@@ -1461,6 +1499,30 @@ local function strictProspectUnlocks(places,snapshot)
                         local rule=read(AT.GetLevelGuideOutdoorPaidPrior,q.id,data and data[q.id],p)
                         addOutdoorGateCampaign(campaigns,q,p,snapshot,charts,rule)
                     end
+                end
+            end
+        end
+    end
+    for prior,list in pairs(forks) do
+        -- Keep the former single follow-up path (and its ownership) exactly
+        -- as-is. Only a real collision of equally conditional branches
+        -- needs this separately labelled, non-actionable presentation.
+        if unlocks[prior]==false and list and #list>=2 then
+            local group=campaigns[prior]
+            if group~=false then
+                local known,extra={},{}
+                for _,entry in ipairs(group or {}) do known[entry.questID]=true end
+                local verified=0
+                for _,record in ipairs(list) do
+                    local entry=finalForkContact(record.quest,record.place,prior,snapshot,charts)
+                    if entry then
+                        verified=verified+1
+                        if not known[entry.questID] then extra[#extra+1]=entry end
+                    end
+                end
+                if verified>=2 and #(group or {})+#extra<=6 and #extra>0 then
+                    if not group then group={};campaigns[prior]=group end
+                    for _,entry in ipairs(extra) do group[#group+1]=entry end
                 end
             end
         end
@@ -3655,6 +3717,42 @@ local function currentOutdoorGateContinuation(entry,area,item,snapshot)
     end
     return incomplete>=2 and copy or nil
 end
+local function recheckFinalFork(entry,area,item,snapshot)
+    local proof=entry.finalFork
+    local idNow=entry.questID
+    local Q=C_QuestLog
+    local done=snapshot.completed
+    local ledger=AT.char and AT.char.levelGuideTurnIns
+    local held=snapshot.listedQuestIDs or {}
+    if not (Q and proof and proof.prior==item.id and area.id==proof.place.id and area.map==entry.mapID
+        and area.sources and not area.sources[idNow] and done and done[idNow]==false and done[item.id]==false
+        and item.xpConfidence=="verified" and id(item.xp) and read(_G.GetQuestLogRewardXP,item.id)==item.xp
+        and not (held[idNow] or held[item.id] or ledger and (ledger[idNow] or ledger[item.id])
+            or snapshot.pendingAccepted and (snapshot.pendingAccepted[idNow] or snapshot.pendingAccepted[item.id])
+            or snapshot.hiddenQuestIDs and (snapshot.hiddenQuestIDs[idNow] or snapshot.hiddenQuestIDs[item.id]))) then return end
+    local function unstarted(q)
+        local ok,index=pcall(Q.GetLogIndexForQuestID,q)
+        return ok and ordinary(index) and (index==nil or index==0) and read(Q.IsOnQuest,q)==false
+            and read(Q.IsQuestFlaggedCompleted,q)==false and read(Q.IsQuestDisabledForSession,q)==false
+            and read(Q.IsQuestTrivial,q)==false and read(Q.IsRepeatableQuest,q)==false
+            and read(Q.IsQuestReplayable,q)~=true
+    end
+    if not (unstarted(item.id) and unstarted(idNow)) then return end
+    local fresh,rule=finalForkContact(proof.quest,proof.place,item.id,snapshot)
+    if not (fresh and fresh.actor==entry.actor and fresh.chart==entry.chart and fresh.finalFork.side==proof.side
+        and fresh.finalFork.entity==proof.entity and fresh.finalFork.object==proof.object) then return end
+    local function currentPaid(q)
+        local native=read(Q.IsQuestFlaggedCompleted,q)
+        if read(Q.IsOnQuest,q)~=false or read(Q.IsRepeatableQuest,q)~=false
+            or read(Q.IsQuestReplayable,q)==true then return end
+        if native==true and done[q]==true then return true end
+        if native==false and done[q]==false and not (ledger and ledger[q]) then return false end
+    end
+    local state,last=read(AT.GetLevelGuideOutdoorPriorState,rule,currentPaid,held,proof.side)
+    if state~=false or last~=item.id then return end
+    return entry
+end
+
 function AT.GetLevelingCampaignContinuations(area,item,snapshot)
     local group=area and item and area.campaignNext and area.campaignNext[item.id]
     local stamp=snapshot and snapshot.levelingOfferIdentity
@@ -3675,7 +3773,9 @@ function AT.GetLevelingCampaignContinuations(area,item,snapshot)
     if locale~="enUS" and locale~="enGB" then return end
     local visible={}
     for _,entry in ipairs(group) do
-        if entry.outdoorGateRequirements then
+        if entry.finalFork then
+            entry=recheckFinalFork(entry,area,item,snapshot)
+        elseif entry.outdoorGateRequirements then
             entry=currentOutdoorGateContinuation(entry,area,item,snapshot)
         end
         if entry then visible[#visible+1]=entry end
@@ -3683,6 +3783,16 @@ function AT.GetLevelingCampaignContinuations(area,item,snapshot)
     return #visible>0 and visible or nil
 end
 function AT.FormatLevelingCampaignContinuation(r,compact)
+    if r.finalFork then
+        local defs=AT.ForeverLevelGuideQuests
+        local previous=defs and defs[r.finalFork.prior]
+        local name=previous and safeTitle(previous[9]) or "this quest"
+        local contact=r.actor.." in "..r.chart
+        local actor=r.finalFork.object and ("Check the object "..contact..".") or ("Check with "..contact..".")
+        local gate="After handing in "..name.."."
+        if compact then return gate.." "..actor.." Pickup not confirmed." end
+        return r.title.."\n"..gate.." "..actor.." Pickup not confirmed."
+    end
     if r.outdoorGateRequirements then
         local contact=r.actor.." in "..r.chart
         local progress=("%d/%d required hand-ins done."):format(#r.paid,#r.outdoorGateRequirements)
@@ -5790,10 +5900,13 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local goal=item.fee and AT.LevelingForecastFeeText(item.fee) or item.reputationGoal or read(AT.GetLevelingFieldGoal,item.id)
         local unlock=unlockInstruction(a,item)
         local continuation=AT.GetLevelingCampaignContinuations(a,item,w.result)
-        local gateProgress,gates,gateCount=nil,{},0
+        local gateProgress,gates,gateCount,forks=nil,{},0,0
         for _,option in ipairs(continuation or {}) do
             local line=AT.FormatLevelingCampaignContinuation(option)
-            if option.outdoorGateRequirements then
+            if option.finalFork then
+                forks=forks+1
+                gates[#gates+1]=line
+            elseif option.outdoorGateRequirements then
                 gateCount=gateCount+1
                 gates[#gates+1]=line
                 gateProgress=("%d/%d hand-ins for %s. See Steps."):format(
@@ -5801,6 +5914,10 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             else unlock=unlock and (unlock.."\n\n"..line) or line end
         end
         if gateCount>1 then gateProgress=("%d follow-ups need more hand-ins. See Steps."):format(gateCount) end
+        if forks>0 then
+            local summary=("%d recorded follow-up%s after this hand-in. See Steps."):format(forks,forks==1 and "" or "s")
+            gateProgress=gateProgress and (gateProgress.." "..summary) or summary
+        end
         local goalLabel=goal and (item.fee and "BEFORE PAYMENT" or item.actionable and "AFTER ACCEPTING" or "IF OFFERED") or "BEFORE MOVING ON"
         label(self.goalLabel,self,x,line+(short and 5 or 10),r,16,goalLabel..((unlock or gateProgress) and "  /  CHAIN IN STEPS" or ""))
         local goalBottom=buttons-(noticeText and 36 or 7)
@@ -11227,12 +11344,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             table.insert(take,2,{kind="objectives",title="Shared field: "..heldField.target,questID=heldField.held,
                 detail=heldField.detail,routeEvidence="unknown",actionable=false})
         end
-        if canChoose and first and not single then
+        if canChoose and first then
             local continuation=AT.GetLevelingCampaignContinuations(a,first.item,snapshot)
             for _,r in ipairs(continuation or {}) do
-                take[#take+1]={kind="inspect",title=r.title.." (after prerequisites)",
-                    detail=AT.FormatLevelingCampaignContinuation(r,true),actor=r.actor,questID=r.questID,
-                    mapID=r.mapID,routeEvidence="unknown",actionable=false}
+                local fork=r.finalFork
+                if fork or not single then
+                    take[#take+1]={kind="inspect",title=r.title..(fork and " (after hand-in)" or " (after prerequisites)"),
+                        detail=AT.FormatLevelingCampaignContinuation(r,true),actor=not fork and r.actor or nil,questID=r.questID,
+                        mapID=not fork and r.mapID or nil,routeEvidence="unknown",actionable=false}
+                end
             end
         end
         local chapter,canFollow=AT.GetLevelingChapterHorizon(a,first,snapshot)

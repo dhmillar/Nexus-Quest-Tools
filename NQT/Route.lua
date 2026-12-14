@@ -1083,9 +1083,9 @@ end
 -- already-owned receipt only to try the ordinary solver from a new,
 -- independently verified ground pose. The receipt's world and pin do
 -- not change, and the captured chart never supplies new coordinates.
-local function currentManualTaxiGround(t,isolatedReturn)
+local function currentManualTaxiGround(t,isolatedReturn,taggedMap)
     local map=call(t.best,"player")
-    if not finite(map) or map<=0 or map%1~=0 then return end
+    if not finite(map) or map<=0 or map%1~=0 or taggedMap and map~=taggedMap then return end
     if map==t.map then
         -- A taxi may already report this chart before controls return.
         -- The ordinary signed solver can end at the pin's cell center;
@@ -4038,6 +4038,19 @@ function AT.InitQuestRoute()
         end
         return true
     end
+    -- A tagged dry-chart notice can only corroborate a previously
+    -- observed manual taxi with the same exact destination-zone pin.
+    -- The tag is not a position or evidence of boarding or arrival.
+    function selectedTaxiEvents.noteManualTag(event,from,to)
+        if event~="PLAYER_MAP_CHANGED" or not (finite(from) and finite(to) and to>0 and to%1==0 and from~=to) then return end
+        local t=routeStatus=="not_walking" and taxiManual
+        if not t and (routeStatus=="not_walking" or routeStatus=="position") then t=delayedTaxiChart end
+        if not (t and t.taxiPinProvider and t.map==from and t.goal.map==to) then return end
+        local prior=selectedTaxiEvents.manualNotice
+        if prior and (not rawequal(prior.t,t) or prior.map~=to) then return end
+        selectedTaxiEvents.manualNotice=prior or {t=t,map=to}
+        return t
+    end
     -- Stock's two separate signals can describe one selection on a new
     -- chart. Only remember the exact coalesced pair, never a position or
     -- a means of reaching that chart. Ordinary reconciliation still runs.
@@ -4228,14 +4241,26 @@ function AT.InitQuestRoute()
                     selectedTaxiEvents.notice=selectedTaxiEvents.notice or {t=selected,map=chart}
                 else selectedTaxiEvents.conflict=true end
             end
-            if (event=="PLAYER_MAP_CHANGED" or event=="ZONE_CHANGED_NEW_AREA")
+            local manualTag=selectedTaxiEvents.noteManualTag(event,questID,nextMap)
+            if manualTag then
+                -- Classify as an ordinary tagged event for every other
+                -- route owner. Only this exact taxi receipt can use it.
+                otherNormalEvent=true
+                manualChartWake=manualTag
+            elseif (event=="PLAYER_MAP_CHANGED" or event=="ZONE_CHANGED_NEW_AREA")
                 and ordinary(questID) and questID==nil then
-                if taxiManual and routeStatus=="not_walking" then manualChartWake=taxiManual
+                if (taxiManual and routeStatus=="not_walking" or delayedTaxiChart)
+                    and not (ordinary(nextMap) and nextMap==nil) then
+                    otherNormalEvent=true
+                    selectedTaxiEvents.manualNoticeBlocked=true
+                    delayedTaxiChart=nil
+                elseif taxiManual and routeStatus=="not_walking" then manualChartWake=taxiManual
                 elseif indoorManual and routeStatus=="interior" then manualChartWake=indoorManual
                 elseif delayedTaxiChart then manualChartWake=delayedTaxiChart end
                 if vehicleManual and routeStatus=="not_walking" then vehicleChartWake=vehicleManual end
             else
                 otherNormalEvent=true
+                selectedTaxiEvents.manualNoticeBlocked=true
                 delayedTaxiChart=nil
             end
             if event=="SUPER_TRACKING_CHANGED" and call(AT.HasColdAutomaticNativeQuestRoute,true,false)==true then
@@ -4262,7 +4287,7 @@ function AT.InitQuestRoute()
                 normalEvent,manualChartWake,otherNormalEvent,vehicleChartWake=nil,nil,nil,nil
                 selectedTaxiEvents.notice,selectedTaxiEvents.conflict,selectedTaxiEvents.settled=nil,nil,nil
                 selectedTaxiEvents.questSwitch,selectedTaxiEvents.switchBlocked=nil,nil
-                selectedTaxiEvents.chartSwitch,selectedTaxiEvents.chartSwitchBlocked=nil,nil
+                selectedTaxiEvents.chartSwitch,selectedTaxiEvents.chartSwitchBlocked,selectedTaxiEvents.manualNotice,selectedTaxiEvents.manualNoticeBlocked=nil,nil,nil,nil
             end
             pcall(updateStockQuestArrow);updateObserver();return
         end
@@ -4276,6 +4301,8 @@ function AT.InitQuestRoute()
             local settled=selectedTaxiEvents.settled
             local questSwitch=not selectedTaxiEvents.switchBlocked and selectedTaxiEvents.questSwitch
             local chartSwitch=not selectedTaxiEvents.chartSwitchBlocked and selectedTaxiEvents.chartSwitch
+            local manualTag=not selectedTaxiEvents.manualNoticeBlocked and selectedTaxiEvents.manualNotice
+            selectedTaxiEvents.manualNotice,selectedTaxiEvents.manualNoticeBlocked=nil,nil
             selectedTaxiEvents.notice,selectedTaxiEvents.conflict,selectedTaxiEvents.settled=nil,nil,nil
             selectedTaxiEvents.questSwitch,selectedTaxiEvents.switchBlocked=nil,nil
             selectedTaxiEvents.chartSwitch,selectedTaxiEvents.chartSwitchBlocked=nil,nil
@@ -4283,7 +4310,8 @@ function AT.InitQuestRoute()
             local vehicle=vehicleExitWake
             local vehicleChart=vehicle and rawequal(vehicleChartWake,vehicle) and not otherNormalEvent
             vehicleExitWake,vehicleChartWake=nil,nil
-            local chartManual=manual and rawequal(manualChartWake,manual) and not otherNormalEvent
+            local chartManual=manual and rawequal(manualChartWake,manual)
+                and (not otherNormalEvent or manualTag and rawequal(manualTag.t,manual))
             -- A tagged sole-manual-watch objective has its own strict
             -- current stock and watch proof, even when this same batch
             -- contains an untagged notice for the unchanged player chart.
@@ -4291,7 +4319,7 @@ function AT.InitQuestRoute()
                 and (endpoint.source==nil or endpoint.source=="watched")
             local indoorChart=leftInterior and rawequal(manualChartWake,leftInterior) and not otherNormalEvent
             local laterChart=delayedTaxiChart and rawequal(manualChartWake,delayedTaxiChart)
-                and not otherNormalEvent and delayedTaxiChart
+                and (not otherNormalEvent or manualTag and rawequal(manualTag.t,delayedTaxiChart)) and delayedTaxiChart
             interiorWake,manualWake,selectedEndpointWake,indoorPinWake=nil,nil,nil,nil
             manualChartWake,otherNormalEvent=nil,nil
             normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake,movingReady,firstReady,visibleReady,visiblePacket,questWaypoint=nil,nil,nil,nil,nil,nil,nil,nil,nil,nil
@@ -4368,8 +4396,9 @@ function AT.InitQuestRoute()
                     -- They may wake the usual route poll, but only this
                     -- same one-shot pin receipt can paint on completion.
                     local chart=chartManual and call(manual.best,"player")
-                    if not normal or finite(chart) and chart~=manual.map then
-                        wakingManual=currentManualTaxiGround(manual,not normal)
+                    if not normal or finite(chart) and chart~=manual.map
+                        and (not manualTag or rawequal(manualTag.t,manual) and manualTag.map==chart) then
+                        wakingManual=currentManualTaxiGround(manual,not normal,manualTag and manualTag.map)
                         if normal and wakingManual and not wakingManual.changedTaxiChart then wakingManual=nil end
                     end
                     if wakingManual then manualTaxiWake=wakingManual
@@ -4380,10 +4409,11 @@ function AT.InitQuestRoute()
                     -- Do not consume a second still-clean loading sample
                     -- or schedule a retry while awaiting native settlement.
                     local ok,chart=pcall(laterChart.best,"player")
-                    if not (ok and ordinary(chart) and chart==nil and awaitingManualTaxiChart(laterChart)) then
+                    if not (not manualTag and ok and ordinary(chart) and chart==nil and awaitingManualTaxiChart(laterChart)) then
                         delayedTaxiChart=nil
                         local land=ok and finite(chart) and chart>0 and chart%1==0 and chart~=laterChart.map
-                            and currentManualTaxiGround(laterChart)
+                            and (not manualTag or rawequal(manualTag.t,laterChart) and manualTag.map==chart)
+                            and currentManualTaxiGround(laterChart,nil,manualTag and manualTag.map)
                         if land and land.map==chart and land.changedTaxiChart then
                             wakingManual,manualTaxiWake=land,land
                         end
