@@ -1,28 +1,364 @@
-diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
-index 0712da1..a80699c 100644
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -764,7 +764,9 @@ end
- do
-     local function current(s)
-         local stamp=s and s.levelingOfferIdentity
--        return stamp and stamp.owner==AT.char and stamp.guid and stamp.guid==characterKey()
-+        -- The native map can be absent even in a real current instance.
-+        -- Matching nil chart fields do not prove an outdoor location.
-+        return stamp and id(s.currentMap) and stamp.owner==AT.char and stamp.guid and stamp.guid==characterKey()
-             and stamp.level==s.level and stamp.level==read(AT.GetLiveLevelGuideLevel)
-             and stamp.faction==read(UnitFactionGroup,"player") and stamp.rawMapID==s.rawPlayerMap
-             and s.rawPlayerMap==s.currentMap and stamp.rawMapID==read(C_Map and C_Map.GetBestMapForUnit,"player")
+diff --git a/NQT/DungeonPreparationEvidence.lua b/NQT/DungeonPreparationEvidence.lua
+index 506b5f2..8453bea 100644
+--- a/NQT/DungeonPreparationEvidence.lua
++++ b/NQT/DungeonPreparationEvidence.lua
+@@ -33,15 +33,75 @@ local function profile(qid,place)
+     end
+     return p
+ end
+-local function presentReady(qid)
+-    local Q=C_QuestLog
+-    return safe(Q and Q.ReadyForTurnIn,qid)==true or safe(Q and Q.IsComplete,qid)==true
++-- Stock QuestObjectiveInfo has no IDs. Limit text matching to independently
++-- signed party-instance profiles with ordinary named kill/item counters.
++-- The Challenge's proxy encounter caption is deliberately not in this set.
++local stockInstances={[5127]=229,[8967]=429,[8968]=329,[8969]=289,
++    [8990]=429,[8991]=329,[8992]=289,[8995]=229}
++local function stockInstance(qid,instance,ready,complete)
++    if stockInstances[qid]~=instance or ready~=false or complete~=false then return end
++    local version,build=safe(GetBuildInfo)
++    build=(type(build)=="number" or type(build)=="string") and tonumber(build) or nil
++    if version=="1.60.1" and (build==71139 or build==71309 or build==71346)
++        and safe(C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted,qid)==false then return instance end
++end
++local function ordinaryLabel(value)
++    return public(value) and type(value)=="string" and #value>0 and #value<=192
++        and not value:find("[%c|]")
++end
++local function stockCaption(template,name,have,need)
++    if not ordinaryLabel(template) then return end
++    local remaining,positional=template:gsub("%%[123]%$[sd]","")
++    if positional>0 then
++        if positional~=3 or not template:find("%1$s",1,true) or not template:find("%2$d",1,true)
++            or not template:find("%3$d",1,true) then return end
++    else
++        local names,counts
++        remaining,names=remaining:gsub("%%s","")
++        remaining,counts=remaining:gsub("%%d","")
++        if names~=1 or counts~=2 then return end
++    end
++    if remaining:find("%",1,true) then return end
++    return safe(format or string.format,template,name,have,need)
+ end
+-local function actualCounters(qid,p)
++local function stockCounter(o,p,instance,kind)
++    local text,amount,required,done=f(o,"text"),f(o,"numFulfilled"),f(o,"numRequired"),f(o,"finished")
++    if not ordinaryLabel(text) or not number(amount) or not id(required) or amount>required
++        or type(done)~="boolean" or done~=(amount==required) or (kind~=1 and kind~=2) then return end
++    local template=kind==1 and QUEST_MONSTERS_KILLED or QUEST_ITEMS_NEEDED
++    if kind==1 and not ordinaryLabel(QUEST_MONSTERS_KILLED) then return end
++    local bosses=kind==1 and safe(AT.GetForeverDungeonBossFacts,instance)
++    local match
++    for _,r in ipairs(p[6]) do
++        if kind==r[1] and required==r[4] then
++            local name
++            if kind==2 then
++                name=f(AT.ForeverQuestItemNames,r[3])
++                if not ordinaryLabel(name) or safe(C_Item and C_Item.GetItemNameByID,r[3])~=name then return end
++            elseif tbl(bosses) then
++                for _,b in ipairs(bosses) do
++                    if f(b,1)==r[3] then
++                        if name then return end
++                        name=f(b,2)
++                        if not ordinaryLabel(name) then return end
++                    end
++                end
++            end
++            if not ordinaryLabel(name) then return end
++            if stockCaption(template,name,amount,required)==text then
++                if match then return end
++                match=r
++            end
++        end
++    end
++    return match
++end
++local function actualCounters(qid,p,stock)
+     local Q=C_QuestLog
+     local a=safe(Q and Q.GetQuestObjectives,qid)
+     if not tbl(a) or #a~=#p[6] then return end
+     local states,allDone,killed,killGoals={},true,0,0
++    local textOnly
+     for _,o in ipairs(a) do
+         if not tbl(o) or not public(o.objectiveID) or not public(o.objectiveId) then return end
+         local objective,alias=f(o,"objectiveID"),f(o,"objectiveId")
+@@ -76,7 +136,14 @@ local function actualCounters(qid,p)
+             -- omit IDs. This cannot disambiguate multi-row/boss handoffs.
+             info=p[6][1]
+         end
+-        if not info or states[info[2]] then return end
++        local fromText=false
++        if not info and stock and #a>1 and oID==nil and exactId==nil then
++            info=stockCounter(o,p,stock,kind)
++            fromText=true
++        end
++        -- A mixed packet must not be upgraded by comparing just its readable rows.
++        if not info or states[info[2]] or textOnly~=nil and fromText~=textOnly then return end
++        textOnly=fromText
+         local done,amount,required=f(o,"finished"),f(o,"numFulfilled"),f(o,"numRequired")
+         if type(done)~="boolean" or required~=nil and required~=info[4]
+             or amount~=nil and (not number(amount) or amount>info[4] or done~=(amount==info[4])) then return end
+@@ -84,15 +151,26 @@ local function actualCounters(qid,p)
+         allDone=allDone and done
+         if info[1]==1 then killGoals=killGoals+1;if done then killed=killed+1 end end
+     end
++    if textOnly then
++        local seen=0
++        for index in pairs(a) do
++            if not id(index) or index>#p[6] then return end
++            seen=seen+1
++        end
++        for _,r in ipairs(p[6]) do if not states[r[2]] then return end end
++        if seen~=#p[6] then return end
++    end
+     return {complete=allDone,allKills=killGoals>0 and killed==killGoals,states=states}
+ end
+ local cache=setmetatable({},{__mode="k"})
+-local function progress(result,qid,p,owner,guid)
++local function progress(result,qid,p,owner,guid,stock)
+     local c=cache[result]
+     if not c or c.owner~=owner or c.guid~=guid then c={owner=owner,guid=guid,quests={}};cache[result]=c end
+     local seen=c.quests[qid]
+-    if seen==nil then seen=actualCounters(qid,p) or false;c.quests[qid]=seen end
+-    return seen or nil
++    if not seen or seen.stock~=stock then
++        seen={stock=stock,value=actualCounters(qid,p,stock)};c.quests[qid]=seen
++    end
++    return seen.value
+ end
+ -- Give a carried-stock note only for a signed single tool, not a
+ -- supplied kit/container or multi-tool task. No bank, charges or bag scan.
+@@ -164,12 +242,21 @@ function AT.GetDungeonPreparationEvidence(result,place,quest,status,arrival)
+         s.note="After pickup: "..p[4]
+         return s
+     end
+-    if status~="held" or live~=true or f(quest,"held")~=true or f(quest,"status")~="In log" or presentReady(qid) then return end
+-    local progress=progress(result,qid,p,owner,guid)
++    if status~="held" or live~=true or f(quest,"held")~=true or f(quest,"status")~="In log" then return end
++    local ready=safe(Q and Q.ReadyForTurnIn,qid)
++    if ready==true then return end
++    local complete=safe(Q and Q.IsComplete,qid)
++    if complete==true then return end
++    local inside,kind=safe(IsInInstance)
++    local function nativeID() if GetInstanceInfo then return select(8,GetInstanceInfo()) end end
++    local expected=f(arrival,"instanceID")
++    local isHere=not p[8] and inside==true and kind=="party" and f(arrival,"inside")==true and id(expected)
++        and safe(nativeID)==expected and safe(AT.ForeverDungeonName,expected)==p[2]
++    local stock=isHere and stockInstance(qid,expected,ready,complete) or nil
++    local progress=progress(result,qid,p,owner,guid,stock)
+     if progress and progress.complete then return end
+     s.phase="preparation"
+     s.activeLabel=p[4]
+-    local inside,kind=safe(IsInInstance)
+     if p[8] then
+         -- Seal follow-up is outdoors in the Wyrmbog even though the
+         -- preceding Lower Blackrock Spire leg shared the same quest title.
+@@ -190,10 +277,6 @@ function AT.GetDungeonPreparationEvidence(result,place,quest,status,arrival)
+             s.note="Quest tool not in your bags. "..p[4]
+         end
+     end
+-    local function nativeID() if GetInstanceInfo then return select(8,GetInstanceInfo()) end end
+-    local expected=f(arrival,"instanceID")
+-    local isHere=inside==true and kind=="party" and f(arrival,"inside")==true and id(expected)
+-        and safe(nativeID)==expected and safe(AT.ForeverDungeonName,expected)==p[2]
+     if isHere and progress then
+         s.phase="objectives"
+         s.activeLabel=progress.allKills and p[7] or p[5]
+diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
+index b213856..5e6bc37 100644
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -8352,11 +8352,127 @@ function AT.GetDungeonBrowseStatusText(q,wait)
+     if q.held then return q.status=="Turn in" and not wait and "Ready to turn in" or "In progress" end
+     return q.status
+ end
+-local function drawGuideObjectives(w,q,location,place)
++local drawGuideObjectives
++do
++-- An existing signed Rank instruction can fill a bare Browse counter.
++-- Each surveyed row binds the site and typed objective, not a target pin.
++local browseFieldSites={
++    [559]={1424,3,381400,3716,"item"},
++    [1003]={1439,3,380986,5414,"item"},
++    [2078]={1439,1,382065,6669,"monster"},
++    [2118]={1439,1,381874,11836,"monster"},
++    [6135]={1423,3,383449,15850,"item"},
++    [6389]={1422,2,383866,15044,"item"},
++    [6390]={1422,2,383889,15044,"item"},
++    [89037]={1447,3,459545,238385,"item"},
++    [91725]={1429,3,463308,247805,"item"},
++    [91770]={2482,2,463415,248366,"monster"},
++    [92329]={2482,1,464808,251488,"monster"},
++    [92528]={2521,2,464975,252078,"monster"},
++    [92834]={2521,3,465649,255658,"item"},
++    [92959]={2482,1,475157,268220,"monster"},
++    [93831]={2482,3,470335,262818,"item"},
++    [93949]={2521,1,468000,257066,"monster"},
++    [94481]={2548,1,468777,256749,"monster"},
++    [95041]={1426,3,469660,267413,"item"},
++    [95508]={1413,1,470749,261367,"monster"},
++    [95534]={1416,2,470850,217305,"monster"},
++    [95611]={2482,1,471046,262049,"monster"},
++    [95955]={2548,1,471711,263190,"monster"},
++    [96435]={2482,2,474262,266513,"monster"},
++    [97536]={1446,1,476060,269319,"monster"},
++    [98293]={1437,3,477300,280369,"item"},
++    [99411]={1412,1,480147,277154,"monster"},
++    [99435]={1453,2,480182,12580,"monster"},
++}
++local function browseFieldInstruction(w,q,place,original)
++    local spec=browseFieldSites[q.id]
++    if not spec or w.mode~="zones" or w.selectedQuest~=q.id or not (q.held and q.confirmed and q.status=="In log")
++        or q.journeyFailed or q.journeyUnavailable or not place or place.kind~="zone" or place.map~=spec[1]
++        or not original or not (Q and M) or not rawequal(Q,C_QuestLog) or not rawequal(M,C_Map) then return end
++    local id,site,character=q.id,spec[1],AT.char
++    local faction=safe(UnitFactionGroup,"player")
++    local version,build=safe(GetBuildInfo)
++    local function outside()
++        return rawequal(AT.char,character) and w.mode=="zones" and w.selectedQuest==id
++            and safe(UnitFactionGroup,"player")==faction and safe(IsInInstance)==false and safe(IsIndoors)==false
++            and safe(IsSwimming)==false and safe(IsFlying)==false and safe(UnitOnTaxi,"player")==false
++            and safe(UnitInVehicle,"player")==false and safe(UnitIsDeadOrGhost,"player")==false
++    end
++    if version~="1.60.1" or not build or (faction~="Alliance" and faction~="Horde") or not outside() then return end
++    local function atSite()
++        local chart=mapInfo(site)
++        local kind=field(chart,"mapType")
++        return field(chart,"mapID")==site and (kind==3 or site==1453 and kind==2)
++            and safe(M.GetBestMapForUnit,"player")==site and safe(Q.GetQuestUiMapID,id,false)==site
++    end
++    local function open()
++        local complete=safe(Q.IsComplete,id)
++        return (complete==false or complete==0) and safe(Q.IsOnQuest,id)==true and safe(Q.ReadyForTurnIn,id)==false
++            and safe(Q.IsFailed,id)==false and safe(Q.IsQuestDisabledForSession,id)==false
++            and safe(Q.IsQuestFlaggedCompleted,id)==false
++    end
++    if not atSite() or not open() then return end
++    local index=safe(Q.GetLogIndexForQuestID,id)
++    local log=positive(index) and safe(Q.GetInfo,index)
++    if field(log,"questID")~=id or field(log,"title")~=q.name then return end
++    for _,k in ipairs({"isHidden","isHeader","isComplete","isTask"}) do
++        local value=rawget(log,k)
++        if not plain(value) or value~=nil and value~=false and (k~="isComplete" or value~=0) then return end
++    end
++    local function typed(row,keys,expected)
++        local present
++        for _,key in ipairs(keys) do
++            local value=rawget(row,key)
++            if not plain(value) or value~=nil and value~=expected then return end
++            if value==expected then present=true end
++        end
++        return present
++    end
++    local function objective(list,text,have,need)
++        if not plain(list) or type(list)~="table" or next(list)~=1 or #list~=1 or next(list,1)~=nil then return end
++        local o=rawget(list,1)
++        if type(o)~="table" or not plain(o) or field(o,"finished")~=false or field(o,"type")~=spec[5]
++            or field(o,"text")~=text or field(o,"numRequired")~=need or field(o,"numFulfilled")~=have
++            or not typed(o,{"objectiveID","objectiveId"},spec[3])
++            or not typed(o,spec[5]=="item" and {"itemID","itemId"}
++                or {"npcID","npcId","creatureID","creatureId","monsterID","monsterId"},spec[4]) then return end
++        for _,k in ipairs({"isHidden","hidden","isLocked","isAvailable","questID","questId"}) do
++            local value=rawget(o,k)
++            local wanted=(k=="questID" or k=="questId") and id or k=="isAvailable"
++            if not plain(value) or value~=nil and value~=wanted then return end
++        end
++        return o
++    end
++    local hero=w.heroAction
++    local text=original.text
++    if not validName(text) or #text>190 or safe(hero and hero.GetText,hero)~="Next objective: "..text then return end
++    local list=safe(Q.GetQuestObjectives,id)
++    if type(list)~="table" or not plain(list) then return end
++    local first=rawget(list,1)
++    local count,total=field(first,"numFulfilled"),field(first,"numRequired")
++    if not number(count) or not positive(total) or count~=floor(count) or total~=floor(total) or count>=total then return end
++    local row=objective(list,text,count,total)
++    if not row then return end
++    local note
++    if spec[2]==1 then note=safe(AT.GetRankQuestCreditActionHint,id,row)
++    elseif spec[2]==2 then note=safe(AT.GetRankQuestNativeActionNote,id,row,list)
++    else note=safe(AT.GetRankQuestAuthoredCollectionPlace,id,spec[4],row,list) end
++    local currentVersion,currentBuild=safe(GetBuildInfo)
++    if not validName(note) or #note>260 or currentVersion~=version or currentBuild~=build or not outside() or note:find("[|%c]") or not rawequal(C_Map,M) or not rawequal(C_QuestLog,Q)
++        or not atSite() or not open() or not objective(safe(Q.GetQuestObjectives,id),text,count,total)
++        or safe(hero.GetText,hero)~="Next objective: "..text then return end
++    return note
++end
++drawGuideObjectives=function(w,q,location,place)
+     local panel,content=w.objectives,w.objectivesContent
+     local dossier=w.dungeonDossier
+     local chainView=dossier and w.dungeonDossierChain
+     local rows=not chainView and AT.GetLevelGuideObjectiveRows(q.id) or {}
++    local direction=not chainView and browseFieldInstruction(w,q,place,rows[1])
++    if direction then
++        table.insert(rows,2,{kind="description",text="How to complete: "..direction})
++    end
+     if not chainView and w.mode=="dungeons" and place and not q.dungeonExteriorPhase then
+         local steps=AT.GetDungeonGuideWalkthrough(q,place,w.result)
+         for i=#steps,1,-1 do table.insert(rows,1,steps[i]) end
+@@ -8486,6 +8602,7 @@ local function drawGuideObjectives(w,q,location,place)
+     local scroll=panel.scroll
+     scroll:SetVerticalScroll(min(scroll:GetVerticalScroll(),max(0,content:GetHeight()-scroll:GetHeight())))
+ end
++end
+ startDescription=function(g)
+     if not g then return "" end
+     local mapName=positive(g.map) and field(mapInfo(g.map),"name")
+diff --git a/NQT/LevelGuideObjectiveText.lua b/NQT/LevelGuideObjectiveText.lua
+index e74a5a7..58ab865 100644
+--- a/NQT/LevelGuideObjectiveText.lua
++++ b/NQT/LevelGuideObjectiveText.lua
+@@ -4765,7 +4765,7 @@ AT.LevelGuideObjectiveSummaries={
+  [97964]="Speak with Aedi Thriceforged in Shen'dar Village to learn to craft a camping item for your profession once you have shown proficiency in your skill.",
+  [97965]="Speak with Naleeia Tattermend in Shen'dar Village to learn to craft a camping item for your profession once you have shown proficiency in your skill.",
+  [97967]="Speak with Fenn Fairweather in Shen'dar Village to learn to craft a camping item for your profession once you have shown proficiency in your skill.",
+- [97968]="Speak with Syriel Nightrain in Valanaar to learn to craft a camping item for your profession once you have shown proficiency in your skill.",
++ [97968]="Reach Herbalism skill 20, then speak with Halassa Fernbreeze in Shen'dar Village for the camping recipe.",
+  [97969]="Speak with Indari Sunseam in Shen'dar Village to learn to craft a camping item for your profession once you have shown proficiency in your skill.",
+  [97970]="Speak with Messana Crestwind in Shen'dar Village to learn to craft a camping item for your profession once you have shown proficiency in your skill.",
+  [97971]="Speak with Mendalass Tattermend in Shen'dar Village to learn to craft a camping item for your profession once you have shown proficiency in your skill.",
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index f5de00c..0a2e081 100644
+index 0a2e081..ce22acf 100644
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1940
-+## Version: 1.5.1941
+-## Version: 1.5.1941
++## Version: 1.5.1942
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/QuestMobs.lua b/NQT/QuestMobs.lua
+index 6da193d..70ebcd9 100644
+--- a/NQT/QuestMobs.lua
++++ b/NQT/QuestMobs.lua
+@@ -2143,7 +2143,7 @@ local nativeTrainingObjectives={
+     [97964]={{476624,231158,"raise your blacksmithing skill to 20"},false,71139,"Camping 101: Blacksmithing","ffffffffffffffff","Aedi Thriceforged","in Shen'dar Village",0},
+     [97965]={{476626,231162,"raise your first aid skill to 20"},false,71139,"Camping 101: First Aid","ffffffffffffffff","Naleeia Tattermend","in Shen'dar Village",0},
+     [97967]={{476628,231164,"raise your fishing skill to 20"},false,71139,"Camping 101: Fishing","ffffffffffffffff","Fenn Fairweather","in Shen'dar Village",0},
+-    [97968]={{476630,231166,"raise your herbalism skill to 20"},false,71346,"Camping 101: Herbalism","ffffffffffffffff","Syriel Nightrain","in Valanaar",0},
++    [97968]={{476630,231166,"raise your herbalism skill to 20"},false,71346,"Camping 101: Herbalism","ffffffffffffffff","Halassa Fernbreeze","in Shen'dar Village",0},
+     [97969]={{476632,231168,"raise your leatherworking skill to 20"},false,71139,"Camping 101: Leatherworking","ffffffffffffffff","Indari Sunseam","in Shen'dar Village",0},
+     [97970]={{476634,231170,"raise your mining skill to 20"},false,71139,"Camping 101: Mining","ffffffffffffffff","Messana Crestwind","in Shen'dar Village",0},
+     [97971]={{476636,231172,"raise your skinning skill to 20"},false,71139,"Camping 101: Skinning","ffffffffffffffff","Mendalass Tattermend","in Shen'dar Village",0},
+@@ -7356,7 +7356,7 @@ local fieldCreditActions={
+     [2078]={"Gyromast's Revenge","ffffffffffffffff","A",{"gelkak's first mate",382065,6669,"monster",0,1,71139,"Use Gelkak's key on the Threshwackonator 4100, then lead it back to Gelkak."}},
+     [2118]={"Plagued Lands","ffffffffffffffff","A",{"rabid thistle bear captured",381874,11836,"monster",0,1,71139,"Set Tharnariun's trap in the forest. Lure a living Rabid Thistle Bear through it and lead the docile bear back. Do not kill it."}},
+     [2681]={"The Stones That Bind Us","ffffffffffffffff","",{"servants of razelikh freed",382016,7668,"monster",0,9,71139,"Shatter the stones binding the servants and stay close to each stone until the servant is freed."},{"servants of grol freed",382017,7669,"monster",0,3,71139,"Shatter the stones binding the servants and stay close to each stone until the servant is freed."},{"servants of allistarj freed",382018,7670,"monster",0,3,71139,"Shatter the stones binding the servants and stay close to each stone until the servant is freed."},{"servants of sevine freed",382019,7671,"monster",0,3,71139,"Shatter the stones binding the servants and stay close to each stone until the servant is freed."}},
+-    [3520]={"Screecher Spirits","ffffffffffffffff","",{"screecher spirits collected",382468,8612,"monster",0,3,71139,"Defeat a vale screecher in central or southern Feralas. Use Yeh'kinya's bramble on the corpse, then touch the spirit."}},
++    [3520]={"Screecher Spirits","ffffffffffffffff","",{"screecher spirits collected",382468,8612,"monster",0,3,71139,"Defeat a vale screecher on the Isle of Dread coastline. Use Yeh'kinya's bramble on the corpse, then touch the spirit."}},
+     [3912]={"Meet at the Grave","ffffffffffffffff","",{"videre elixir used at gravestone",477491,271897,"monster",0,1,71139,"Drink the Videre Elixir at the graveyard outside Gadgetzan. In your other form, go north to Gaeriyan in the rocky crevices."}},
+     [5098]={"All Along the Watchtowers","ffffffffffffffff","H",{"tower one marked",382816,10902,"monster",0,1,71139,"Stand in each Andorhal tower doorway to use the Beacon Torch. It only has five charges."},{"tower two marked",382817,10903,"monster",0,1,71139,"Stand in each Andorhal tower doorway to use the Beacon Torch. It only has five charges."},{"tower three marked",382818,10904,"monster",0,1,71139,"Stand in each Andorhal tower doorway to use the Beacon Torch. It only has five charges."},{"tower four marked",382819,10905,"monster",0,1,71139,"Stand in each Andorhal tower doorway to use the Beacon Torch. It only has five charges."}},
+     [5211]={"Defenders of Darrowshire","ffffffffffffffff","",{"darrowshire spirits freed",382881,11064,"monster",0,15,71139,"Hunt Cannibal Ghouls, Gibbering Ghouls or Diseased Flayers around Plaguewood and Corin's Crossing to release the spirits."}},
+@@ -7767,7 +7767,7 @@ do
+         [78676]={78676,"The Eye of Bhossca",0,"ffffffffffffffff","",{{444792,210953,1,0,"eye of bhossca","Recover the Eye from Scarlet Monastery solo. The quest suggests a disguise from the grounds. Return it to C's dead drop near Pyrewood Village."}},nil,4},
+         [80411]={80411,"The Talisman of Kazdor",0,"ffffffffffffffff","",{{447907,217609,1,1,"talisman of kazdor","Recover the Talisman from Zul'Farrak solo, then take it to Fahrad at Ravenholdt Manor before approaching Caius."}},nil,4},
+         [92066]={92066,"The Twin Bears",16554,"ffffffffffffffff","",{{464116,249694,1,0,"totem of ursoc","Search inside Blackmaw Hold for the Totem of Ursoc, then bring it to Lorekeeper Nok at Ursolan."},{464117,249693,1,1,"totem of ursol","Search inside Blackmaw Hold for the separate Totem of Ursol, then bring it to Lorekeeper Nok at Ursolan."}},nil,0},
+-        [93604]={93604,"Agamaggan's Blood",722,"ffffffffffffffff","",{{466969,260237,1,0,"virulent blood of agamaggan","Find the Virulent Blood in Razorfen Downs. Regular Blood of Agamaggan from Razorfen Kraul will not count."}},nil,0},
++        [93604]={93604,"Agamaggan's Blood",722,"ffffffffffffffff","",{{466969,260237,1,0,"virulent blood of agamaggan","Find the Virulent Blood of Agamaggan in the elite area outside Razorfen Downs. Regular Blood of Agamaggan from Razorfen Kraul will not count."}},nil,0},
+         [76156]={76156,"Stalk With The Earthmother",215,"0000000000000020","H",{{436338,206157,5,0,"seaforium mining charge","Use the supplied disguise to get past the guards. Look in carts of blasting supplies inside the Venture Company mine southeast of Thunder Bluff."}},nil,4},
+         [65602]={65602,"What Is Love?",0,"ffffffffffffffff","A",{{423141,190309,1,0,"wooden figurine","Look in the house among the trees past Maestra's Post in western Ashenvale. Gakin in Stormwind is the hand-in, not the source."}},nil,9},
+         [93546]={93546,"Spectral Iron Ore",16651,"ffffffffffffffff","",{{466722,259226,10,0,"spectral iron ore","Vindael supplies a ghostly pickaxe. Look for Spectral Iron Deposits around Shen'dralas, not ordinary ore veins."}},nil,0},

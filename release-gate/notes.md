@@ -1,2 +1,3 @@
-- Level Guide opens even when the game has not reported your world map or dungeon floor yet. Dungeon quest details remain available without guessing your position, and recommendations resume when the map becomes available.
-- Verified the opening fix in ten signed dungeon instances, an unidentified instance and two outdoor contexts. Nearby-party ranking and collection quest progress still pass their regression checks.
+- Level Guide now adds verified “How to complete” instructions next to progress for 27 tested quest details across 16 zones. It keeps the current objective and any stronger existing directions.
+- Eight multi-step dungeon quests now give their verified next action from the game’s stock objective text, even when it doesn’t provide objective IDs.
+- Corrected Forever hotfix directions for Screecher Spirits (Isle of Dread), Agamaggan’s Blood (outside Razorfen Downs), and Zephras Herbalism (Shen’dar Village). No route or pin changes.
