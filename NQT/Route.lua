@@ -944,6 +944,7 @@ local function notePausedManualPin(map,prior,inside,seated)
         indoor=inside,indoorReader=inside and IsIndoors or nil,
         taxiChartHit=not inside and not seated and m.GetMapInfoAtPosition or nil,
         seatReader=seated and UnitInVehicle or nil,seatChart=seated and m.GetMapInfoAtPosition or nil,
+        seatAtlas=seated and AT.NQTDB or nil,
         char=AT.char,db=AT.db,side=side,build=build,maps=m,pin=AT.GetManualTaxiWalkingPin,
         best=m.GetBestMapForUnit,info=m.GetMapInfo,position=m.GetPlayerMapPosition,forward=m.GetWorldPosFromMapPos,
         inverse=m.GetMapPosFromWorldPos,city=m.IsCityMap,body=UnitPosition,taxi=UnitOnTaxi,vector=CreateVector2D,
@@ -964,23 +965,43 @@ local function manualTaxiPose(t,initial)
     local nav,source=call(AT.GetWalkingNavigationID)
     if not finite(nav) or nav~=-1 or not ordinary(source) or source~="waypoint" then return end
     local function xy(v)
-        if ordinary(v) and v then return call(v.GetXY,v) end
+        if ordinary(v) and v then return call(function()return v:GetXY()end) end
     end
-    local dx,dy=xy(call(t.position,t.map,"player"))
-    if not frac(dx,dy) or dx==0 and dy==0 then return end
+    local function nativePosition()
+        local ok,v=pcall(t.position,t.map,"player")
+        if not ok or not ordinary(v) then return end
+        local a,b=xy(v)
+        local blank=v==nil or finite(a) and finite(b) and a==0 and b==0
+        return a,b,blank
+    end
+    local dx,dy,blank=nativePosition()
+    -- An actual, already observed seat exit may use the current native
+    -- body + exact inverse below while JUST its stock vector is blank.
+    -- Taxi, loading, ordinary samples and contradictory vectors do not.
+    local seatInverse=t.seatReader and t.goal.map==t.map and blank==true or nil
+    if seatInverse then
+        if not t.seatAtlas or not rawequal(t.seatAtlas,AT.NQTDB) then return end
+    elseif not frac(dx,dy) or dx==0 and dy==0 then return end
     local ok,x,y,z,w=pcall(t.body,"player")
     if not (ok and finite(x) and finite(y) and finite(z) and finite(w) and w==t.world
         and (x~=0 or y~=0)) then return end
     if not initial then
-        if dx~=t.x or dy~=t.y or (x-t.wx)^2+(y-t.wy)^2>.10^2 or math.abs(z-t.z)>.2 then return end
+        if t.seatInverse~=seatInverse or not seatInverse and (dx~=t.x or dy~=t.y)
+            or (x-t.wx)^2+(y-t.wy)^2>.10^2 or math.abs(z-t.z)>.2 then return end
     end
-    local actual,p=call(t.forward,t.map,call(t.vector,dx,dy))
-    local u,v=xy(p)
-    if not (finite(actual) and actual==w and finite(u) and finite(v)
-        and (u-x)^2+(v-y)^2<=.10^2) then return end
+    if not seatInverse then
+        local actual,p=call(t.forward,t.map,call(t.vector,dx,dy))
+        local u,v=xy(p)
+        if not (finite(actual) and actual==w and finite(u) and finite(v)
+            and (u-x)^2+(v-y)^2<=.10^2) then return end
+    end
     local id,q=call(t.inverse,w,call(t.vector,x,y),t.map)
     local qx,qy=xy(q)
     if not finite(id) or id~=t.map or not frac(qx,qy) or qx==0 and qy==0 then return end
+    if seatInverse then
+        if not initial and (qx~=t.x or qy~=t.y) then return end
+        dx,dy=qx,qy
+    end
     local back,r=call(t.forward,id,q)
     local bx,by=xy(r)
     if not (finite(back) and back==w and finite(bx) and finite(by)
@@ -1046,7 +1067,15 @@ local function manualTaxiPose(t,initial)
         if not (finite(finalTime) and finalTime>=now and finalTime-t.at<=.8
             and manualTaxiPhase(t,false)) then return end
     end
-    if initial then t.x,t.y,t.wx,t.wy,t.z=dx,dy,x,y,z end
+    if seatInverse then
+        local _,_,stillBlank=nativePosition()
+        if stillBlank~=true or not manualPinProviderCurrent(t) or not manualTaxiPhase(t,false)
+            or not rawequal(t.seatAtlas,AT.NQTDB) then return end
+        local ok,X,Y,Z,W=pcall(t.body,"player")
+        if not (ok and finite(X) and finite(Y) and finite(Z) and finite(W) and W==w
+            and (X-x)^2+(Y-y)^2<=.10^2 and math.abs(Z-z)<=.2 and manualTaxiPhase(t,false)) then return end
+    end
+    if initial then t.x,t.y,t.wx,t.wy,t.z,t.seatInverse=dx,dy,x,y,z,seatInverse end
     return true
 end
 
@@ -1466,7 +1495,9 @@ local function data(quest)
         if gap and playerMap==rawChart and not staging then return nil,"position",playerMap end
         return
     end
-    if manualExit and (recovered or px~=manualExit.x or py~=manualExit.y) then return nil,"position_conflict" end
+    if manualExit and (px~=manualExit.x or py~=manualExit.y
+        or (recovered==true)~=(manualExit.seatInverse==true)
+        or manualExit.seatInverse and (playerMap~=rawChart or coldGround~=false)) then return nil,"position_conflict" end
     local w,h=routeMapSize(playerMap)
     local metrics,metricMap,metricX,metricY
     if not finite(w) and scopeWaypoint and playerMap==rawChart and not (manualExit or recovered or coldGround

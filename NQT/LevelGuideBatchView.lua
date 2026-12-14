@@ -9720,16 +9720,28 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         return false
     end
-    function w:HasSelectedDungeonPhaseChanged(selected)
+    function w:HasSelectedDungeonPhaseChanged(selected,inspectedID)
         local Q=C_QuestLog
         if not Q or type(selected)~="string" then return false end
+        if inspectedID~=nil then
+            local s=self.result
+            local stamp=s and s.levelingOfferIdentity
+            -- An individual Browse click can arrive before a native log
+            -- event. Only recheck that row on this exact owner's census.
+            if not (id(inspectedID) and stamp and type(stamp.owner)=="table" and stamp.owner==AT.char
+                and stamp.guid and stamp.guid==characterKey() and (stamp.faction=="Alliance" or stamp.faction=="Horde")
+                and stamp.faction==read(UnitFactionGroup,"player") and id(stamp.level) and stamp.level==s.level
+                and stamp.level==read(AT.GetLiveLevelGuideLevel)
+                and id(stamp.rawMapID) and stamp.rawMapID==s.rawPlayerMap
+                and stamp.rawMapID==read(C_Map and C_Map.GetBestMapForUnit,"player")) then return false end
+        end
         for _,p in ipairs(self.result and self.result.places or {}) do
             if p.kind=="dungeon" and p.id==selected then
                 for _,q in ipairs(p.quests or {}) do
                     local pickup=q.status=="Pick up" and q.fits and not q.held
                     local objective=q.status=="In log" and q.held and not q.journeyFailed
                     local payable=q.status=="Turn in" and q.held and not q.journeyActiveRepeat
-                    if id(q.id) and q.confirmed then
+                    if (not inspectedID or q.id==inspectedID) and id(q.id) and q.confirmed then
                         -- A cached native offer can become ineligible even
                         -- without being accepted or leaving the chart.
                         if pickup and exactHeldDeparture(Q,q.id)

@@ -17733,6 +17733,12 @@ local function buildWindow()
     end
     function w:HasDungeonBrowseLogChanged(area,inspectedID)
         if not area or not self.result or not AT.GetDungeonGuideNativeLogEvidence then return false end
+        -- The actual row click needs the same negative native phases as
+        -- tab entry (abandoned, no longer ready, failed, unavailable).
+        -- Do not put this individual recheck on recurring Browse renders.
+        if positive(inspectedID) and safe(self.HasSelectedDungeonPhaseChanged,self,area,inspectedID)==true then
+            return true
+        end
         for _,place in ipairs(self.result.places or {}) do
             if place.id==area and place.kind=="dungeon" then
                 local rows=AT.GetUniqueDungeonQuestRows(place,true)
@@ -18473,7 +18479,13 @@ local function buildWindow()
                         if p.kind=="dungeon" and p.id==placeID then
                             local rows=safe(AT.GetDungeonBrowseCatalog,p,false) or AT.GetDungeonGuideQuestList(p,false)
                             for _,q in ipairs(rows) do
-                                if q.id==id then selectGuideQuest(w,q);render();return end
+                                if q.id==id then
+                                    selectGuideQuest(w,q)
+                                    -- A confirmed phase can reorder a long visible list.
+                                    -- Let the standard Browse reveal only this same choice.
+                                    w.selectedQuest=nil
+                                    render();return
+                                end
                             end
                             break
                         end
