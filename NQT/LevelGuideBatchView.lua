@@ -13150,17 +13150,66 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         return false
     end
+    -- Only a deliberate Leveling/Compare visit can wake an exterior
+    -- dungeon pickup from newly paid history. Reuse the signed gate and
+    -- one bounded current-chart reply; the usual census admits the offer.
+    function frame:HasFreshDungeonPaidStart(s,Q,side)
+        local hints=s.levelingDungeonPaidStarts
+        if not (type(hints)=="table" and #hints>0 and #hints<=6
+            and self:GetLevelingColdScope() and dungeonPreference(s.levelingOfferIdentity.guid)~=false
+            and read(AT.ReadLevelGuideRaceIdentity)==hints.race and read(AT.ReadLevelGuideClassIdentity)==hints.class
+            and read(IsInRaid)==false and read(UnitIsDeadOrGhost,"player")==false
+            and id(questlogSlots(Q,s))) then return false end
+        for _,f in ipairs({_G.QuestFrame or false,_G.GossipFrame or false}) do
+            if f and read(f.IsVisible,f)~=false then return false end
+        end
+        local function paid(q)
+            return s.completed[q]~=true and exactHeldDeparture(Q,q)
+                and read(Q.IsQuestFlaggedCompleted,q)==true and read(Q.IsFailed,q)==false
+                and read(Q.IsRepeatableQuest,q)==false and read(Q.IsQuestReplayable,q)~=true
+        end
+        local ready={}
+        for _,entry in ipairs(hints) do
+            local q,r=entry.quest,entry.rule
+            if r[6]==s.currentMap and (r[5]==0 or r[5]==side)
+                and s.completed[q]==false and not (s.listedQuestIDs[q] or s.hiddenQuestIDs[q] or s.pendingAccepted[q])
+                and exactHeldDeparture(Q,q) and read(Q.IsQuestFlaggedCompleted,q)==false
+                and read(Q.IsQuestDisabledForSession,q)==false and read(Q.IsQuestTrivial,q)==false
+                and read(Q.IsFailed,q)==false and read(Q.IsRepeatableQuest,q)==false
+                and read(Q.IsQuestReplayable,q)~=true
+                and read(AT.GetLevelGuideDungeonPriorState,r,paid,s.listedQuestIDs)==true then
+                ready[q]=entry
+            end
+        end
+        if not next(ready) then return false end
+        local rows=read(Q.GetQuestsOnMap,s.currentMap)
+        if type(rows)~="table" or #rows==0 or #rows>128 then return false end
+        local matched={}
+        for _,v in ipairs(rows) do
+            local q=ordinary(v) and type(v)=="table" and v.questID
+            local e=id(q) and ready[q]
+            if e then
+                local actor=v.questGiverName
+                local same=read(AT.LevelingCompareOwnedStart,v,s.currentMap,s.currentMap)==true
+                    and v.x==e.x and v.y==e.y and ordinary(actor) and (actor==nil or actor==e.rule[8])
+                matched[q]=same and matched[q]~=false
+            end
+        end
+        for _,same in pairs(matched) do if same then return true end end
+        return false
+    end
     -- A paid gate can become readable without changing the already
     -- captured marker. Recheck only the signed local hints on an explicit
     -- visit. Payment wakes an ordinary census; it cannot admit a pickup.
     function w:HasFreshLevelingPaidPrerequisiteInput(coldOnly)
         local s,Q=autoProspectSnapshot(self)
-        if not (s and self:IsShown() and prospectCensus==s and s.rawPlayerMap==s.currentMap
-            and type(s.levelingGatedStockStarts)=="table" and #s.levelingGatedStockStarts<=12) then return false end
+        if not (s and self:IsShown() and prospectCensus==s and s.rawPlayerMap==s.currentMap) then return false end
         if coldOnly and (read(_G.QuestFrame and _G.QuestFrame.IsVisible,_G.QuestFrame)==true
             or read(_G.GossipFrame and _G.GossipFrame.IsVisible,_G.GossipFrame)==true) then return false end
         local side=s.levelingOfferIdentity.faction=="Alliance" and 1 or s.levelingOfferIdentity.faction=="Horde" and 2
         if not side then return false end
+        if not coldOnly and frame:HasFreshDungeonPaidStart(s,Q,side) then return true end
+        if type(s.levelingGatedStockStarts)~="table" or #s.levelingGatedStockStarts>12 then return false end
         local cache={}
         for _,entry in ipairs(s.levelingGatedStockStarts) do
             local q=entry.quest

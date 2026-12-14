@@ -4574,6 +4574,84 @@ function padOpenWake.arm(map)
     if not ok then padOpenWake.clear() end
 end
 
+-- The stock atlas can change chart without changing either the player or
+-- pin. The native callback may repaint only an extant signed local walk.
+function padOpenWake.stockChartProof(s,openRead)
+    local p=painted
+    local d=p and p.minimapData
+    local path,goal=s.path,s.selected
+    local maps,body,speed=C_Map,UnitPosition,GetUnitSpeed
+    local owner,match,epochRead=AT.GetManualTaxiWalkingPin,AT.DoesPublishedWaypointMatch,AT.GetSignedOverviewPinEpoch
+    local echo,ground=AT.IsNoncompetingOpenMapNativePin,AT.IsRecoveredWaypointOriginGround
+    local sampled,character,settings=lastRefreshAt,AT.char,AT.db
+    if not (d and mapRoute==s and p.snapshot==s and p.status=="routed" and finite(sampled)
+        and path==currentPath and ordinary(maps) and type(maps)=="table" and worldRetreadPoint(goal)
+        and p.map==goal.map and d.rawPlayerChart==goal.map and d.path==path and finite(p.minimapEpoch)
+        and not (p.coldGround or d.recoveredOrigin or positionLost or s.metricWitness or s.caveStaging)
+        and finite(d.freshX) and finite(d.freshY) and finite(d.freshZ) and finite(d.freshWorld)
+        and rawequal(d.freshMaps,maps) and rawequal(d.freshBody,body)
+        and rawequal(d.freshPosition,maps.GetPlayerMapPosition) and rawequal(d.freshForward,maps.GetWorldPosFromMapPos)) then return end
+    local points,costs,seg,pct,yards=path.waypoints,path.cumulativeYards,s.segment,s.fraction,path.yards
+    if not (ordinary(points) and type(points)=="table" and ordinary(costs) and type(costs)=="table"
+        and #points>=2 and #points<=128 and #points==#costs and finite(yards) and costs[#points]==yards
+        and path.roadAware==false and not (path.verifiedDryFeeder or path.openMapCrossZoneProjection
+            or path.coldForwardWaypoint or path.continentProjectionCarrier or path.measuredFloorOrigin
+            or path.surveyedNarrowOrigin or path.questSurveyPhase or path.signedAlternative or path.caveStaging
+            or path.freewindApproach or path.gromgolApproach or path.nearbyApproach or path.observedApproach
+            or path.verifiedTurnInApproach or path.durotarFloorArc or path.teldrassilFloorArc)) then return end
+    local terminal=points[#points]
+    if not (worldRetreadPoint(terminal) and terminal.map==goal.map and sameColdQuestPath(path,goal,goal)) then return end
+    local r={goal={map=goal.map,x=goal.x,y=goal.y},world=d.freshWorld,x=d.freshX,y=d.freshY,z=d.freshZ,
+        maps=maps,body=body,ground=ground,best=maps.GetBestMapForUnit,pose=maps.GetPlayerMapPosition,
+        forward=maps.GetWorldPosFromMapPos,info=maps.GetMapInfo,city=maps.IsCityMap}
+    local cell,vector=AT.IsBundledRawStockWaypointCell,CreateVector2D
+    local w,pos=call(r.forward,r.goal.map,call(vector,r.goal.x,r.goal.y))
+    local gx,gy
+    if ordinary(pos) and pos then gx,gy=call(pos.GetXY,pos) end
+    if not (finite(w) and w==r.world and finite(gx) and finite(gy) and call(cell,terminal,w,gx,gy)==true) then return end
+    local tx,ty=terminal.x,terminal.y
+    local pinToken,pinKind
+    local function current()
+        local now,v=call(GetTime),call(speed,"player")
+        return not refreshing and finite(now) and now>=sampled and now-sampled<refreshPeriod
+            and finite(v) and v==0 and wantRoute() and rawequal(speed,GetUnitSpeed)
+            and lastRefreshAt==sampled and selectionSource=="waypoint" and statusQuest==-1
+            and scopeWaypoint and routeStatus=="routed" and painted==p and mapRoute==s and currentPath==path
+            and rawequal(character,AT.char) and rawequal(settings,AT.db) and routeFaction()==p.faction
+            and rawequal(maps,C_Map) and rawequal(body,UnitPosition) and rawequal(r.best,maps.GetBestMapForUnit)
+            and rawequal(r.pose,maps.GetPlayerMapPosition) and rawequal(r.forward,maps.GetWorldPosFromMapPos)
+            and rawequal(r.info,maps.GetMapInfo) and rawequal(r.city,maps.IsCityMap) and rawequal(ground,AT.IsRecoveredWaypointOriginGround)
+            and rawequal(cell,AT.IsBundledRawStockWaypointCell) and rawequal(vector,CreateVector2D)
+            and rawequal(owner,AT.GetManualTaxiWalkingPin) and rawequal(match,AT.DoesPublishedWaypointMatch)
+            and rawequal(epochRead,AT.GetSignedOverviewPinEpoch) and rawequal(echo,AT.IsNoncompetingOpenMapNativePin)
+            and rawequal(path.waypoints,points) and rawequal(path.cumulativeYards,costs) and path.yards==yards
+            and rawequal(points[#points],terminal) and terminal.x==tx and terminal.y==ty and terminal.map==r.goal.map
+            and s.segment==seg and s.fraction==pct and worldRetreadPoint(s.selected)
+            and s.selected.map==r.goal.map and s.selected.x==r.goal.x and s.selected.y==r.goal.y
+    end
+    return function()
+        if not current() or not padOpenWake.floor(r) then return false end
+        local ok,point,token,epoch,kind=pcall(owner,r.goal.map)
+        if not (ok and worldRetreadPoint(point) and point.map==r.goal.map and point.x==r.goal.x and point.y==r.goal.y
+            and ordinary(token) and type(token)=="table" and finite(epoch) and epoch==p.minimapEpoch
+            and (kind=="native" or kind=="openmap" and openRead)
+            and (not pinToken or rawequal(pinToken,token) and pinKind==kind)
+            and call(match,path,kind=="openmap" and token or nil,kind=="native" and point.map or nil)==true) then return false end
+        if openRead then
+            local ok,id,x,y,owns=pcall(openRead)
+            if kind=="native" then
+                if call(echo,ok,id,x,y,owns,point)~=true then return false end
+            elseif not (ok and ordinary(owns) and owns==true and finite(id) and id==point.map
+                and frac(x,y) and x==point.x and y==point.y) then return false end
+        end
+        local native,liveEpoch=call(epochRead)
+        if not (liveEpoch==epoch and (kind=="native" and rawequal(native,token) or kind=="openmap" and native==nil)
+            and current()) then return false end
+        pinToken,pinKind=token,kind
+        return true
+    end
+end
+
 local function hookMap()
     local map=WorldMapFrame
     if not map or map==mapHooked or not ordinary(map) or call(map.IsForbidden,map)==true then return end
@@ -4590,6 +4668,15 @@ local function hookMap()
     end)
     if ok then
         mapHooked=map
+        if type(hooksecurefunc)=="function" and type(map.OnMapChanged)=="function" then
+            pcall(hooksecurefunc,map,"OnMapChanged",function(self)
+                if rawequal(self,map) and rawequal(map,WorldMapFrame) and AT.db and AT.db.enabled~=false
+                    and AT.db.showQuestRoute~=false and scopeWaypoint and routeStatus=="routed" and statusQuest==-1
+                    and not refreshing and mapRoute and mapRoute.path==currentPath then
+                    call(AT.RefreshStockChartRouteInk,map,mapRoute,padOpenWake.stockChartProof)
+                end
+            end)
+        end
         if type(AT.ClearClippedStitchedPin)=="function" and pcall(map.HookScript,map,"OnHide",function()
             if rawequal(padOpenWake.stitchedHideMap,map) then pcall(AT.ClearClippedStitchedPin) end
         end) then padOpenWake.stitchedHideMap=map end

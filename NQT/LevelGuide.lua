@@ -4530,6 +4530,27 @@ function AT.BuildLevelGuide(playerLevel,size)
                             else
                                 pendingChain=paid==false and "unpaid_dungeon_prior" or "unknown_dungeon_prior"
                                 strictReady,canOffer,liveOffer=false,false,false
+                                -- Keep an already captured starter only as a
+                                -- bounded foreground wake hint. A paid flag
+                                -- does not grant an offer or a reward.
+                                local place=currentArea
+                                if place and place.kind=="zone" and place.map==rule[6] and rawCurrent==place.map
+                                    and level==reported and level>=rule[1] and positive(race) and positive(class)
+                                    and isDone==false and not (gossipOffer or blockedStarts[q] or hiddenQuestIDs[q])
+                                    and liveStart and liveStart[place.id]==place and offerEvidence[q]
+                                    and offerEvidence[q][place.id]=="map_offer"
+                                    and field(field(fieldPoints.compareOwnedStarts,place.map),q)==true then
+                                    local point=field(fieldPoints[q],place.id)
+                                    local hints=place.levelingDungeonPaidStarts
+                                    if type(point)=="table" and point.stockAnonymous and point.map==place.map
+                                        and point.catalogEntity==rule[7] and point.catalogActor==rule[8]
+                                        and validPoint(point.x,point.y) and (not hints or #hints<6) then
+                                        if not hints then
+                                            hints={race=race,class=class};place.levelingDungeonPaidStarts=hints
+                                        end
+                                        hints[#hints+1]={quest=q,rule=rule,x=point.x,y=point.y}
+                                    end
+                                end
                             end
                         end
                     end
@@ -5256,6 +5277,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         levelingLocalExclusions=currentArea and currentArea.levelingLocalExclusions,
         disabledLevelingStarts=currentArea and currentArea.disabledLevelingStarts,
         levelingGatedStockStarts=currentArea and currentArea.levelingGatedStockStarts,
+        levelingDungeonPaidStarts=currentArea and currentArea.levelingDungeonPaidStarts,
         levelingPartialBulkPending=currentArea and currentArea.levelingPartialBulkPending,
         levelingOfferIdentity=type(pickupOwner)=="table" and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$")
             and {owner=pickupOwner,guid=pickupGUID,faction=faction,level=level,rawMapID=rawCurrent} or nil,

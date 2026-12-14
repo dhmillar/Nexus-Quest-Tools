@@ -5,6 +5,7 @@ local stitch,viewBounds,mapWise,mapWiseKey
 local surfaces={}
 local controller,crossingNoticeViewport
 local stitchedWake={}
+local stockChartInk={}
 
 local function clean(v)
     return not issecretvalue or not issecretvalue(v)
@@ -702,6 +703,7 @@ function AT.GetWorldRouteDisplayStatus()
 end
 
 function AT.HideWorldQuestRoute(reason)
+    stockChartInk.paint=nil
     clearStitchedWake()
     worldRouteDisplay=type(reason)=="string" and reason or "hidden"
     if overlay then call(overlay.Hide,overlay) end
@@ -721,6 +723,7 @@ end
 -- world-map canvas. Drop only projected pixels; the walking route and pin
 -- are still valid and the minimap can keep painting them independently.
 function AT.InvalidateWorldRouteProjection()
+    stockChartInk.paint=nil
     clearStitchedWake()
     projectedPath,projectedMap,points=nil,nil,nil
 end
@@ -2572,7 +2575,90 @@ function AT.IsClosedIdleRouteLookupCurrent(r,character,order)
     return ok and clean(visible) and rawequal(visible,r.visible)
 end
 
+-- Only a real change to the visible Blizzard chart may consume its old
+-- walking projection. A chart ID is not a destination or a player pose.
+local function ordinaryStockNil(v) return clean(v) and v==nil end
+function AT.RefreshStockChartRouteInk(map,snapshot,capture)
+    local old=stockChartInk.paint
+    if stockChartInk.serving or not (old and old.map==map and old.path==snapshot.path
+        and rawequal(map,WorldMapFrame) and rawequal(old.show,map.IsVisible)
+        and rawequal(old.display,map.GetMapID) and rawequal(old.getCanvas,map.GetCanvas)) then return end
+    local id=call(old.display,map)
+    if not (finite(id) and id>0 and id%1==0 and id~=old.id) then return end
+    local selected=snapshot.selected
+    if not (clean(selected) and type(selected)=="table" and finite(selected.map)) then return end
+    local zone=selected.map
+    local maps=C_Map
+    if not clean(maps) or type(maps)~="table" then return end
+    local info,canvasHost=maps.GetMapInfo,old.canvas
+    local forward,inverse,vector=maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos,CreateVector2D
+    local priorID=old.id
+    local kinds=Enum and Enum.UIMapType
+    local function typed(i,kind,parent)
+        local row=call(info,i)
+        return clean(row) and type(row)=="table" and finite(rawget(row,"mapID"))
+            and rawget(row,"mapID")==i and finite(rawget(row,"mapType")) and rawget(row,"mapType")==kind
+            and finite(rawget(row,"parentMapID")) and rawget(row,"parentMapID")==parent
+    end
+    local row=call(info,zone)
+    local parent=clean(row) and type(row)=="table" and rawget(row,"parentMapID")
+    if not finite(parent) or (parent~=1414 and parent~=1415) then return end
+    local unrelated=parent==1414 and 1415 or 1414
+    local positive=(old.id==zone and id==parent) or (old.id==parent and id==zone)
+    if not (positive or (old.id==zone or old.id==parent) and id==unrelated) then return end
+    local api,addon,wise=OpenMapAPI,OpenMap,MapWiseAPI
+    if not (ordinaryStockNil(wise) and clean(api) and clean(addon) and rawequal(api,old.api) and rawequal(addon,old.addon)) then return end
+    local module,resolve,reader,show,stitching,ownView,dungeonView
+    if not (ordinaryStockNil(api) and ordinaryStockNil(addon)) then
+        if not (clean(api) and type(api)=="table" and finite(api.major) and api.major==1
+            and finite(api.version) and api.version==7 and clean(addon) and type(addon)=="table") then return end
+        resolve,show,stitching=addon.GetModule,api.Showing,api.IsStitched
+        module=call(resolve,addon,"worldmap",true)
+        if not clean(module) or type(module)~="table" then return end
+        reader,ownView,dungeonView=module.WaypointPoint,module.OwnViewOn,module.DungeonViewShown
+        if not clean(reader) or type(reader)~="function" then return end
+    end
+    local function current()
+        return stockChartInk.paint==old and old.id==priorID and old.path==snapshot.path
+            and rawequal(WorldMapFrame,map) and measurable(map) and measurable(canvasHost)
+            and rawequal(map.IsVisible,old.show) and call(old.show,map)==true
+            and rawequal(map.GetMapID,old.display) and call(old.display,map)==id
+            and rawequal(map.GetCanvas,old.getCanvas) and rawequal(call(old.getCanvas,map),canvasHost)
+            and rawequal(C_Map,maps) and rawequal(maps.GetMapInfo,info)
+            and rawequal(maps.GetWorldPosFromMapPos,forward) and rawequal(maps.GetMapPosFromWorldPos,inverse)
+            and rawequal(CreateVector2D,vector)
+            and typed(zone,kinds and kinds.Zone or 3,parent)
+            and typed(parent,kinds and kinds.Continent or 2,947)
+            and (positive or typed(unrelated,kinds and kinds.Continent or 2,947))
+            and ordinaryStockNil(MapWiseAPI) and clean(OpenMapAPI) and clean(OpenMap)
+            and rawequal(OpenMapAPI,api) and rawequal(OpenMap,addon)
+            and (not module or finite(api.major) and api.major==1 and finite(api.version) and api.version==7
+                and rawequal(api.Showing,show) and call(show)==false and rawequal(api.IsStitched,stitching)
+                and call(stitching)==false and rawequal(addon.GetModule,resolve)
+                and rawequal(call(resolve,addon,"worldmap",true),module) and rawequal(module.WaypointPoint,reader)
+                and rawequal(module.OwnViewOn,ownView) and call(ownView)==false
+                and rawequal(module.DungeonViewShown,dungeonView) and call(dungeonView)==false)
+    end
+    if not current() then return end
+    local valid=call(capture,snapshot,reader)
+    if type(valid)~="function" then return end
+    local function witness()
+        return current() and call(valid)==true and current()
+    end
+    if not witness() then return end
+    if not positive then
+        suspendWorldProjection("path outside view or projection unavailable")
+        return
+    end
+    stockChartInk.serving={snapshot=snapshot,witness=witness}
+    local ok=pcall(AT.RenderWorldQuestRoute,"routed",-1,snapshot)
+    stockChartInk.serving=nil
+    if not ok then suspendWorldProjection("world-map chart projection unavailable") end
+end
+
 function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
+    local chartInk=stockChartInk.serving
+    chartInk=chartInk and rawequal(chartInk.snapshot,snapshot) and chartInk.witness or nil
     clearStitchedWake()
     local nav,kind
     if idle and status=="no_quest" and quest==nil and snapshot==nil
@@ -2582,11 +2668,11 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         nav,kind=call(AT.GetWalkingNavigationID or AT.GetQuestNavigationID)
     end
     local waypoint=kind=="waypoint" and finite(nav) and nav==quest
-    if AT.ObserveReadyQuestFlightScope then AT.ObserveReadyQuestFlightScope(nav,kind,status) end
+    if not chartInk and AT.ObserveReadyQuestFlightScope then AT.ObserveReadyQuestFlightScope(nav,kind,status) end
     local map=WorldMapFrame
     -- Cave/instance routes have no outdoor geometry. Do not query map
     -- providers, inspect the canvas, or create an overlay just to hide it.
-    call(AT.UpdateWorldWaypointControl)
+    if not chartInk then call(AT.UpdateWorldWaypointControl) end
     if status=="interior" then
         AT.HideWorldQuestRoute("no walking geometry")
         return
@@ -2614,7 +2700,12 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     local nativeVisible=not mw and measurable(map) and call(map.IsVisible,map)
     if not mw and not nativeVisible then suspendWorldProjection("closed or unavailable");return end
     local pad
-    if not mw and AT.IsOpenMapPadSurfaceActive() then
+    local padActive=not mw and AT.IsOpenMapPadSurfaceActive()
+    if chartInk and (mw or padActive or not nativeVisible) then
+        suspendWorldProjection("world-map stock surface changed")
+        return
+    end
+    if padActive then
         if waypoint and (optionStatus(status) or status=="lift_staging" or status=="zeppelin_staging") then
             if not call(renderControllerCrossing,map,status,quest,snapshot) then
                 suspendWorldProjection("OpenMap crossing unavailable")
@@ -2777,7 +2868,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     end
     local staging=usable and snapshot.caveStaging or quest==10 and call(AT.GetScrimshankStagingTarget,10,1446)
     local flight
-    if not pad and not staging and not (walk and (snapshot.path.freewindApproach or snapshot.path.gromgolApproach)) then
+    if not chartInk and not pad and not staging and not (walk and (snapshot.path.freewindApproach or snapshot.path.gromgolApproach)) then
         flight=call(flightInstruction,status,quest,kind,snapshot)
     end
     local calculating=status=="planning" or status=="replan" or status=="loading"
@@ -2806,6 +2897,10 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     end
     local nextStitch,ownCanvas,ownPort,pinLevel,ownUnavailable
     if not pad then nextStitch,ownCanvas,ownPort,pinLevel,ownUnavailable=openMapSurface(map,r~=nil) end
+    if chartInk and (nextStitch or ownCanvas or ownUnavailable) then
+        suspendWorldProjection("world-map stock surface changed")
+        return
+    end
     if ownUnavailable then suspendWorldProjection("OpenMap canvas unavailable");return end
     local parent=pad and pad.host or m and m.view or ownCanvas or (map and call(map.GetCanvas,map))
     local sizeHost=m and m.canvas or parent
@@ -3084,7 +3179,8 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
                     end
                 end
             end
-            local u,v,outside,blank=project(pt.map,pt.x,pt.y,id,true,points,early)
+            if chartInk and pt.map~=snapshot.selected.map then return end
+            local u,v,outside,blank=project(pt.map,pt.x,pt.y,id,true,points,early or chartInk~=nil)
             if u then
                 local p={u,v,outside}
                 if not early then points[i]=p end
@@ -3234,6 +3330,9 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
                     if not extends then flush();headX,headY=startX,startY end
                     tailX,tailY=u,v
                 end
+            elseif chartInk then
+                suspendWorldProjection("world-map chart projection incomplete")
+                return
             elseif pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town or pad.nativeObjective or pad.cave or pad.nativeStage) then
                 suspendWorldProjection(pad.town and "OpenMap service projection incomplete"
                     or pad.explicitReady and "OpenMap hand-in projection incomplete"
@@ -3390,6 +3489,19 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         or flight and "travel advice only"
         or calculating and "planning"
         or "no walking geometry"
+    if chartInk and call(chartInk)~=true then
+        suspendWorldProjection("world-map chart witness changed")
+        return
+    end
+    if used>0 and waypoint and walk and status=="routed" and not (pad or m or stitch or ownCanvas or flight) then
+        local record=stockChartInk.paint or {}
+        record.map,record.id,record.canvas,record.path=map,id,canvas,snapshot.path
+        record.show,record.display,record.getCanvas=map.IsVisible,map.GetMapID,map.GetCanvas
+        record.api,record.addon=OpenMapAPI,OpenMap
+        stockChartInk.paint=record
+    else
+        stockChartInk.paint=nil
+    end
     if text or used>0 then overlay:Show() else overlay:Hide() end
     if used==0 and clippedStrokes then armClippedStitchedPin(map,stitch,id,port,snapshot,w,h,clippedStrokes) end
 end
