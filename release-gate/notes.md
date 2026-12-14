@@ -1,5 +1,5 @@
-## Dungeons
-- Selecting a locked quest keeps its verified prerequisite visible through pickup, active objectives, and turn-in. The follow-up becomes a pickup only when the game confirms it.
+## Level Guide
+- Outdoor chains now show the other confirmed prerequisites for their follow-up, distinguishing available, active, and completed steps without calling a locked follow-up available.
 
 ## Routing
-- Draws eligible same-zone walking routes on the first completed solve for standard pins and OpenMap. The verified route, distance, and selected pin are unchanged.
+- Auto Focus now draws the newly reported, verified objective for the same quest even when WoW's waypoint readers are empty. Existing pins and ambiguous routes are not affected.
