@@ -1,377 +1,281 @@
-diff --git a/NQT/LevelingActivityPlanner.lua b/NQT/LevelingActivityPlanner.lua
-index a56da6f..4d8f73c 100644
---- a/NQT/LevelingActivityPlanner.lua
-+++ b/NQT/LevelingActivityPlanner.lua
-@@ -1484,8 +1484,16 @@ function AT.CollectLevelingPayoutSources(s,c)
-         if id(q) and payoutField(r,"isQuestStart")==false and payoutField(r,"inProgress")==false then
-             local x,y=payoutField(r,"x"),payoutField(r,"y")
-             local prev=spots[q]
-+            -- The stock POI schema allows an omitted childDepth. Accept
-+            -- ordinary nil on the exact ready map, not a protected field,
-+            -- projected child, or conflicting destination alias.
-+            local depth,ui=r.childDepth,r.uiMapID
-             if payoutField(r,"mapID")==c.mapID and payoutField(r,"isMapIndicatorQuest")==false
--                and payoutField(r,"childDepth")==0 and coordinate(x) and coordinate(y) and prev~=false
-+                and ordinary(depth) and (depth==nil or depth==0)
-+                and ordinary(ui) and (ui==nil or ui==c.mapID)
-+                and ordinary(r.isMapTransition) and (r.isMapTransition==nil or r.isMapTransition==false)
-+                and ordinary(r.isHidden) and (r.isHidden==nil or r.isHidden==false)
-+                and coordinate(x) and coordinate(y) and prev~=false
-                 and (not prev or prev.x==x and prev.y==y) then spots[q]={x=x,y=y}
-             else spots[q]=false end
-         end
+diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
+index 7f004a7..b6dcb01 100644
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -5399,8 +5399,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
+             if not w:RefreshJourneyEvidence() then return end
+             frame:Update()
+         elseif frame:RefreshNearbyPartyForVisit() then
+-            -- A foreground comparison can precede the next stock range
+-            -- event. Repaint the existing census and the Auto header.
++            -- Fresh quest advice or nearby Auto help can change the
++            -- recommendation without a new quest or offer census.
+             w.OnJourneyViewChanged()
+         elseif frame.RefreshCarriedForecastForVisit and frame:RefreshCarriedForecastForVisit() then
+             frame:Update()
+@@ -10487,18 +10487,21 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
+     function frame:RefreshNearbyPartyForVisit()
+         local s=w.result
+         local stamp=s and s.levelingOfferIdentity
+-        if not (w.partyAuto and stamp and stamp.owner==AT.char and stamp.guid==characterKey()
++        if not (stamp and stamp.owner==AT.char and stamp.guid==characterKey()
+             and stamp.faction==read(UnitFactionGroup,"player") and stamp.level==s.level
+             and stamp.level==read(AT.GetLiveLevelGuideLevel) and id(stamp.rawMapID)
+             and stamp.rawMapID==s.rawPlayerMap and stamp.rawMapID==read(C_Map and C_Map.GetBestMapForUnit,"player")
+             and self:GetLevelingColdScope()) then return end
++        -- An exact quest-size suggestion can settle while a manual party
++        -- size is selected. Refresh that advice without inspecting a roster,
++        -- changing the deliberate size, or rediscovering the same offers.
+         local old=s.levelingNearbyParty
+-        local fresh=read(AT.ReadLevelGuideNearbyParty,s)
++        local auto=w.partyAuto
++        local fresh=auto and read(AT.ReadLevelGuideNearbyParty,s)
+         local changed=self:RefreshForecastGroupAdvice(s)
+-        if (old and old.key)==(fresh and fresh.key) and not changed then return end
+-        -- Party information changes an Auto comparison, not the native
+-        -- pickup identities, current quests, paid history or reward values.
+-        s.levelingNearbyParty=fresh
++        local rosterChanged=auto and (old and old.key)~=(fresh and fresh.key)
++        if not rosterChanged and not changed then return end
++        if auto then s.levelingNearbyParty=fresh end
+         self:InvalidateLevelingPartyProspects()
+         if self.activityCache then self.activityCache.outdoors=nil end
+         return true
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index 08a8d9b..4d829c1 100644
+index 4d829c1..04a64b7 100644
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1932
-+## Version: 1.5.1933
+-## Version: 1.5.1933
++## Version: 1.5.1934
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Route.lua b/NQT/Route.lua
-index 0618225..952d8ba 100644
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -4434,6 +4434,74 @@ function padOpenWake.floor(r)
-     return W,X,Y,Z,side,build
- end
- 
+diff --git a/NQT/QuestMenu.lua b/NQT/QuestMenu.lua
+index 4a66c4a..532caf9 100644
+--- a/NQT/QuestMenu.lua
++++ b/NQT/QuestMenu.lua
+@@ -447,13 +447,185 @@ end
+ local openMapClickHooks=setmetatable({}, {__mode="k"})
+ local openMapPoolsHooked=setmetatable({}, {__mode="k"})
+ local openMapScanWaiting=setmetatable({}, {__mode="k"})
 +
-+-- One already published, ordinary local pin may sponsor a world-only reveal
-+-- of its exact clipped pixels. The stitched callback never supplies a pin,
-+-- a walk, a floor, or motion evidence.
-+function AT.CaptureClippedStitchedPin(snapshot,map)
-+    local p=painted
-+    local v=call(GetUnitSpeed,"player")
-+    if not (rawequal(map,padOpenWake.stitchedHideMap) and rawequal(map,WorldMapFrame)
-+        and mapRoute==snapshot and p and p.snapshot==snapshot and p.minimapData
-+        and not (p.coldGround or positionLost) and finite(p.at) and finite(lastRefreshAt) and p.at>=lastRefreshAt
-+        and routeStatus=="routed" and statusQuest==-1 and selectionSource=="waypoint" and scopeWaypoint
-+        and wantRoute() and finite(v) and v==0) then return end
-+    local path,goal=snapshot.path,snapshot.selected
-+    local readGuide=AT.IsLevelGuideNativeWaypoint
-+    local guide=call(readGuide,goal)
-+    local api,addon,maps=OpenMapAPI,OpenMap,C_Map
-+    if not (path==currentPath and worldRetreadPoint(goal) and p.map==goal.map
-+        and p.minimapData.rawPlayerChart==goal.map and call(map.GetMapID,map)==goal.map
-+        and call(AT.IsActiveTownServiceWaypoint,goal)==false
-+        and ordinary(guide) and guide~=true
-+        and ordinary(api) and type(api)=="table" and ordinary(addon) and type(addon)=="table"
-+        and ordinary(maps) and type(maps)=="table") then return end
-+    local resolve=addon.GetModule
-+    local module=call(resolve,addon,"worldmap",true)
-+    if not (ordinary(module) and type(module)=="table" and call(module.OwnViewOn)==false
-+        and ordinary(module.WaypointPoint) and type(module.WaypointPoint)=="function") then return end
-+    local visible,display,side,settings,character=map.IsVisible,map.GetMapID,routeFaction(),AT.db,AT.char
-+    local speed,show,ownView=GetUnitSpeed,api.Showing,module.OwnViewOn
-+    local r={goal={map=goal.map,x=goal.x,y=goal.y},path=path,addon=addon,module=module,resolve=resolve,
-+        read=module.WaypointPoint,manual=AT.GetManualTaxiWalkingPin,match=AT.DoesPublishedWaypointMatch,
-+        echo=AT.IsNoncompetingOpenMapNativePin,epochRead=AT.GetSignedOverviewPinEpoch,
-+        maps=maps,best=maps.GetBestMapForUnit,pose=maps.GetPlayerMapPosition,forward=maps.GetWorldPosFromMapPos,
-+        body=UnitPosition,ground=AT.IsRecoveredWaypointOriginGround,info=maps.GetMapInfo,city=maps.IsCityMap}
-+    local sampled,points,costs,yards,seg,frac0=
-+        lastRefreshAt,path.waypoints,path.cumulativeYards,path.yards,snapshot.segment,snapshot.fraction
-+    local function same()
-+        local now,v=call(GetTime),call(speed,"player")
-+        local guide=call(readGuide,r.goal)
-+        return rawequal(readGuide,AT.IsLevelGuideNativeWaypoint) and ordinary(guide) and guide~=true and finite(v) and v==0 and finite(now) and finite(sampled) and now>=sampled and now-sampled<=refreshPeriod
-+            and lastRefreshAt==sampled and mapRoute==snapshot and currentPath==path and painted==p
-+            and routeStatus=="routed" and statusQuest==-1 and selectionSource=="waypoint" and scopeWaypoint
-+            and wantRoute() and rawequal(settings,AT.db) and rawequal(character,AT.char)
-+            and routeFaction()==side and rawequal(map,WorldMapFrame) and rawequal(visible,map.IsVisible)
-+            and call(visible,map)==true and rawequal(display,map.GetMapID) and call(display,map)==r.goal.map
-+            and rawequal(api,OpenMapAPI) and rawequal(show,api.Showing) and call(show)=="stitched"
-+            and rawequal(addon,OpenMap) and rawequal(resolve,addon.GetModule)
-+            and rawequal(ownView,module.OwnViewOn) and call(ownView)==false
-+            and rawequal(r.manual,AT.GetManualTaxiWalkingPin) and rawequal(r.match,AT.DoesPublishedWaypointMatch)
-+            and rawequal(r.echo,AT.IsNoncompetingOpenMapNativePin) and rawequal(r.epochRead,AT.GetSignedOverviewPinEpoch)
-+            and rawequal(maps,C_Map) and rawequal(r.best,maps.GetBestMapForUnit)
-+            and rawequal(r.pose,maps.GetPlayerMapPosition) and rawequal(r.forward,maps.GetWorldPosFromMapPos)
-+            and rawequal(r.info,maps.GetMapInfo) and rawequal(r.city,maps.IsCityMap)
-+            and rawequal(r.body,UnitPosition) and rawequal(r.ground,AT.IsRecoveredWaypointOriginGround)
-+            and rawequal(speed,GetUnitSpeed)
-+            and rawequal(path.waypoints,points) and rawequal(path.cumulativeYards,costs) and path.yards==yards
-+            and snapshot.segment==seg and snapshot.fraction==frac0 and worldRetreadPoint(snapshot.selected)
-+            and snapshot.selected.map==r.goal.map and snapshot.selected.x==r.goal.x and snapshot.selected.y==r.goal.y
++-- The v7 stitched provider still owns the accepted icon action. A click
++-- may only hand an otherwise unowned route its current signed objective.
++-- Never read a cursor/atlas marker as a target or change native tracking.
++local stitchedClick={scanned=setmetatable({}, {__mode="k"}),dirty=setmetatable({}, {__mode="k"})}
++local function v7Proof(r)
++    local function checked(fn,...)
++        if type(fn)~="function" or not readable(fn) then return end
++        local ok,a,b,c=pcall(fn,...)
++        if ok and readable(a) and readable(b) and readable(c) then return true,a,b,c end
 +    end
-+    if not same() then return end
-+    r.owner,r.epoch,r.kind=padOpenWake.owner(r)
-+    if not r.owner then return end
-+    r.world,r.x,r.y,r.z,r.side,r.build=padOpenWake.floor(r)
-+    if not r.world or not same() then return end
-+    return function()
-+        return same() and padOpenWake.floor(r)~=nil and padOpenWake.owner(r)~=nil and same()
++    local function is(fn,value,...)
++        local ok,a=checked(fn,...)
++        return ok and a==value
 +    end
-+end
-+
- function padOpenWake.arm(map)
-     if not (scopeWaypoint and statusQuest==-1 and selectionSource=="waypoint" and routeStatus=="routed"
-         and call(AT.GetWorldRouteDisplayStatus)=="walking path (Blizzard)") then return end
-@@ -4520,7 +4588,12 @@ local function hookMap()
-             pcall(padOpenWake.arm,map)
-         else refreshControl() end
-     end)
--    if ok then mapHooked=map end
-+    if ok then
-+        mapHooked=map
-+        if type(AT.ClearClippedStitchedPin)=="function" and pcall(map.HookScript,map,"OnHide",function()
-+            if rawequal(padOpenWake.stitchedHideMap,map) then pcall(AT.ClearClippedStitchedPin) end
-+        end) then padOpenWake.stitchedHideMap=map end
++    local function finite(n)
++        return readable(n) and type(n)=="number" and n==n and math.abs(n)<math.huge
 +    end
- end
- 
- local function ensureRouteArt()
-@@ -4864,6 +4937,7 @@ function AT.InitQuestRoute()
-             if painted then painted.turn,painted.turnBasis=nil,nil end
-         end
-         if event=="USER_WAYPOINT_UPDATED" then
-+            call(AT.ClearClippedStitchedPin)
-             delayedTaxiChart=nil
-             if taxiManual then setTaxiRouteReceipts(taxiAuto,nil) end
-             if indoorManual then setIndoorPinReceipt(nil) end
-diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
-index 5a1e137..a6e59cb 100644
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -4,6 +4,7 @@ local projectedPath, projectedMap, points
- local stitch,viewBounds,mapWise,mapWiseKey
- local surfaces={}
- local controller,crossingNoticeViewport
-+local stitchedWake={}
- 
- local function clean(v)
-     return not issecretvalue or not issecretvalue(v)
-@@ -364,8 +365,9 @@ local function project(src,x,y,dst,allowSibling,chart,strictWake)
- end
- 
- -- Clip across visible map bounds without connecting missing or unsupported segments.
--local function clip(ax,ay,bx,by)
--    local left,right,top,bottom=viewBounds[1],viewBounds[2],viewBounds[3],viewBounds[4]
-+local function clip(ax,ay,bx,by,bounds)
-+    bounds=bounds or viewBounds
-+    local left,right,top,bottom=bounds[1],bounds[2],bounds[3],bounds[4]
-     local lowX,highX=math.min(ax,bx),math.max(ax,bx)
-     local lowY,highY=math.min(ay,by),math.max(ay,by)
-     if highX<left or lowX>right or highY<top or lowY>bottom then return end
-@@ -423,8 +425,8 @@ local function checkedOpenMapEdge(scope,A,B,a,b,u,v,startX,startY)
-     return good
- end
- 
--local function line(i,w,h,ax,ay,bx,by,turnIn,artScale,waypoint)
--    local x,y,u,v=clip(ax,ay,bx,by)
-+local function line(i,w,h,ax,ay,bx,by,turnIn,artScale,waypoint,bounds)
-+    local x,y,u,v=clip(ax,ay,bx,by,bounds)
-     if not x or (controller and x==u and y==v)
-         or not controller and (math.abs(x-u)+math.abs(y-v))<.00001 then return false end
-     local region=lines[i]
-@@ -562,11 +564,145 @@ local function objective(quest,id,guide)
- end
- 
- local worldRouteDisplay="hidden"
-+
-+local function clearStitchedWake()
-+    local r=stitchedWake.pending
-+    if not r then return end
-+    stitchedWake.pending=nil
-+    pcall(r.unregister,r,"OpenMap_ViewChanged")
-+end
-+AT.ClearClippedStitchedPin=clearStitchedWake
-+
-+local function liveStitchedViewport(r)
-+    local api,map=r.api,r.map
-+    if not (not controller and not mapWise and rawequal(stitch,api) and rawequal(api,OpenMapAPI)
-+        and rawequal(r.overlay,overlay) and rawequal(r.legend,legend) and rawequal(r.lines,lines)
-+        and rawequal(r.parent,canvas) and rawequal(projectedPath,r.path) and rawequal(projectedMap,r.id)
-+        and rawequal(r.projected,points) and rawequal(r.maps,C_Map)
-+        and rawequal(r.forward,r.maps.GetWorldPosFromMapPos) and rawequal(r.inverse,r.maps.GetMapPosFromWorldPos)
-+        and rawequal(r.info,r.maps.GetMapInfo) and rawequal(r.vector,CreateVector2D) and rawequal(map,WorldMapFrame) and measurable(map)
-+        and rawequal(r.visible,map.IsVisible) and call(r.visible,map)==true
-+        and rawequal(r.getCanvas,map.GetCanvas) and rawequal(call(r.getCanvas,map),canvas)
-+        and rawequal(r.getMap,map.GetMapID) and call(r.getMap,map)==r.id
-+        and rawequal(r.port,map.ScrollContainer) and measurable(r.port) and measurable(canvas)
-+        and rawequal(r.project,api.CanvasFromWorldPos) and rawequal(r.show,api.Showing)
-+        and rawequal(r.active,api.IsStitched) and rawequal(r.getView,api.GetView)
-+        and rawequal(r.register,api.RegisterCallback) and rawequal(r.unregister,api.UnregisterCallback)
-+        and call(r.show)=="stitched" and call(r.active)==true and clean(MapWiseAPI) and MapWiseAPI==nil
-+        and not AT.IsOpenMapDungeonSurfaceActive()
-+        and call(canvas.GetWidth,canvas)==r.w and call(canvas.GetHeight,canvas)==r.h) then return end
-+    local port=r.port
-+    local l,b,pw,ph=call(port.GetRect,port)
-+    local cl,cb,_,ch=call(canvas.GetRect,canvas)
-+    local ps,cs=call(port.GetEffectiveScale,port),call(canvas.GetEffectiveScale,canvas)
-+    if not finite(l) or not finite(b) or not finite(pw) or not finite(ph) or pw<=0 or ph<=0
-+        or not finite(cl) or not finite(cb) or not finite(ch) or ch~=r.h
-+        or not finite(ps) or not finite(cs) or ps<=0 or cs<=0 then return end
-+    local u,v,zoom=call(r.getView)
-+    if not fraction(u,v) or not finite(zoom) or zoom<=0 then return end
-+    local x0,x1=(l*ps-cl*cs)/(r.w*cs),((l+pw)*ps-cl*cs)/(r.w*cs)
-+    local y0,y1=((cb+ch)*cs-(b+ph)*ps)/(r.h*cs),((cb+ch)*cs-b*ps)/(r.h*cs)
-+    if x1<=x0 or y1<=y0 then return end
-+    return {x0,x1,y0,y1},math.max(1,cs/ps),u,v,zoom
-+end
-+
-+local function armClippedStitchedPin(map,api,id,port,snapshot,w,h,strokes)
-+    if not (strokes and #strokes>0 and #strokes<=127 and clean(api) and finite(api.major)
-+        and api.major==1 and finite(api.version) and api.version>=7 and type(api.GetView)=="function"
-+        and type(api.RegisterCallback)=="function" and type(api.UnregisterCallback)=="function"
-+        and type(AT.CaptureClippedStitchedPin)=="function") then return end
-+    local path=snapshot.path
-+    local basis=points and points.stitchedBasis
-+    if not (basis and rawequal(api,basis.api) and rawequal(api.CanvasFromWorldPos,basis.project)
-+        and rawequal(C_Map,basis.maps) and rawequal(C_Map.GetWorldPosFromMapPos,basis.forward)
-+        and rawequal(C_Map.GetMapPosFromWorldPos,basis.inverse) and rawequal(C_Map.GetMapInfo,basis.info)
-+        and rawequal(CreateVector2D,basis.vector)) then return end
-+    if path.coldForwardWaypoint or path.roadAware~=false or path.openMapCrossZoneProjection
-+        or path.continentProjectionCarrier or path.verifiedDryFeeder or path.measuredFloorOrigin
-+        or path.surveyedNarrowOrigin or path.questSurveyPhase or path.signedAlternative
-+        or path.caveStaging or path.freewindApproach or path.gromgolApproach
-+        or path.nearbyApproach or path.observedApproach or path.verifiedTurnInApproach
-+        or path.durotarFloorArc or path.teldrassilFloorArc or snapshot.caveStaging
-+        or snapshot.worldRetread or snapshot.metricWitness or snapshot.zeroAutoOrigin then return end
-+    for i,pt in ipairs(path.waypoints) do
-+        local xy=points[i]
-+        if not (clean(pt) and type(pt)=="table" and pt.map==id and fraction(pt.x,pt.y)
-+            and xy and not xy[3] and fraction(xy[1],xy[2])
-+            and math.abs(pt.x-xy[1])<=.000001 and math.abs(pt.y-xy[2])<=.000001) then return end
++    local function point(x,y)
++        return finite(x) and finite(y) and x>=0 and x<=1 and y>=0 and y<=1 and (x~=0 or y~=0)
 +    end
-+    local r={map=map,api=api,id=id,port=port,parent=canvas,overlay=overlay,legend=legend,lines=lines,
-+        path=path,projected=points,w=w,h=h,visible=map.IsVisible,getCanvas=map.GetCanvas,getMap=map.GetMapID,
-+        show=api.Showing,active=api.IsStitched,project=api.CanvasFromWorldPos,getView=api.GetView,
-+        register=api.RegisterCallback,unregister=api.UnregisterCallback,maps=basis.maps,forward=basis.forward,
-+        inverse=basis.inverse,info=basis.info,vector=basis.vector}
-+    local old,_,u,v,zoom=liveStitchedViewport(r)
-+    if not old then return end
-+    for i=1,4 do if old[i]~=viewBounds[i] then return end end
-+    local current=call(AT.CaptureClippedStitchedPin,snapshot,map)
-+    if type(current)~="function" then return end
-+    local function endpoints()
-+        for _,i in ipairs({snapshot.segment,#path.waypoints}) do
-+            local pt,xy=path.waypoints[i],r.projected[i]
-+            local w,pos=call(r.forward,id,call(r.vector,pt.x,pt.y))
-+            local x,y
-+            if clean(pos) and pos then x,y=call(pos.GetXY,pos) end
-+            if not finite(w) or not finite(x) or not finite(y) then return false end
-+            local u,v=call(r.project,w,x,y)
-+            if not fraction(u,v) or math.abs(u-xy[1])>.000001 or math.abs(v-xy[2])>.000001 then return false end
++    local api,addon,pool,map=r.api,r.addon,r.pool,r.map
++    if not (AT.db==r.db and r.db.enabled==true and r.db.showQuestRoute~=false
++        and AT.char==r.char and C_Map==r.maps and C_QuestLog==r.log and OpenMapAPI==api and OpenMap==addon
++        and WorldMapFrame==map and readable(MapWiseAPI) and MapWiseAPI==nil
++        and plainMapQuest(r.id) and is(InCombatLockdown,false)
++        and invoke(map,"IsVisible")==true and readFrame(api,"major")==1 and readFrame(api,"version")==7
++        and invoke(api,"Showing")=="stitched" and invoke(api,"IsStitched")==true
++        and type(readFrame(api,"CanvasFromWorldPos"))=="function"
++        and readFrame(addon,"MapStitch")==pool and readFrame(pool,"GetPinSet")==r.find
++        and readFrame(r.pin,"OnClick")==r.handler and readFrame(r.pin,"data")==r.data
++        and readFrame(r.data,"id")==r.id and readFrame(r.data,"map")==r.zone and readFrame(r.data,"complete")==false
++        and invoke(r.pin,"IsShown")==true and invoke(r.pin,"IsVisible")==true) then return end
++    local ok,set=checked(r.find,"quests")
++    local pins=readFrame(set,"pins")
++    local parent=invoke(r.pin,"GetParent")
++    local holder=readFrame(set,"frame")
++    if not (ok and set==r.set and holder==r.holder and invoke(holder,"IsVisible")==true
++        and (parent==holder or invoke(parent,"GetParent")==holder)
++        and type(pins)=="table" and #pins>0 and #pins<=512) then return end
++    local found
++    for _,pin in ipairs(pins) do
++        if rawequal(pin,r.pin) then found=true;break end
++    end
++    if not found or not is(UnitOnTaxi,false,"player") or not is(UnitInVehicle,false,"player")
++        or not is(IsIndoors,false) or not is(IsInInstance,false) or not is(IsSwimming,false)
++        or not is(IsFalling,false) or not is(IsFlying,false) or not is(UnitIsDeadOrGhost,false,"player")
++        or not is(AT.GetWalkingTravelSuspension,nil) or not is(AT.HasPriorityWaypoint,false)
++        or not is(r.maps.HasUserWaypoint,false) or not is(r.maps.GetUserWaypoint,nil)
++        or not is(r.log.IsOnQuest,true,r.id) or not is(r.log.ReadyForTurnIn,false,r.id)
++        or not is(r.log.IsFailed,false,r.id) or not is(r.log.IsQuestDisabledForSession,false,r.id)
++        or not is(r.log.GetQuestWatchType,nil,r.id) or not is(AT.IsQuestExcluded,false,r.id) then return end
++    local current,id,role=checked(AT.GetWalkingNavigationID)
++    local tracked,owner,epoch=checked(AT.GetSignedOverviewPinEpoch)
++    local known,module=checked(readFrame(addon,"GetModule"),addon,"worldmap",true)
++    if not (current and id==nil and role==nil and tracked and owner==nil and finite(epoch)
++        and known and module and invoke(module,"OwnViewOn")==false and invoke(module,"DungeonViewShown")==false
++        and (not r.proof or r.proof.module==module and r.proof.epoch==epoch)) then return end
++    -- Read the published waypoint directly, including its fourth value.
++    -- An unpublished/pending echo or unreadable priority is not emptiness.
++    local read=readFrame(module,"WaypointPoint")
++    if type(read)~="function" then return end
++    local clear,p1,p2,p3,owns=pcall(read)
++    if not (clear and readable(p1) and p1==nil and readable(p2) and p2==nil
++        and readable(p3) and p3==nil and readable(owns) and owns==false) then return end
++    local m=r.maps
++    local bindings=r.bindings
++    if not (bindings[1]==r.log.GetQuestsOnMap and bindings[2]==r.log.GetNextWaypointForMap
++        and bindings[3]==r.log.GetNextWaypoint and bindings[4]==r.log.IsOnQuest
++        and bindings[5]==r.log.ReadyForTurnIn and bindings[6]==r.log.GetQuestWatchType
++        and bindings[7]==m.GetBestMapForUnit and bindings[8]==m.GetMapInfo
++        and bindings[9]==m.GetPlayerMapPosition and bindings[10]==m.GetWorldPosFromMapPos
++        and bindings[11]==UnitPosition and bindings[12]==AT.IsRecoveredWaypointOriginGround
++        and bindings[13]==AT.IsBundledColdOutdoorPin and bindings[14]==AT.GetWalkingNavigationID
++        and bindings[15]==AT.GetSignedOverviewPinEpoch) then return end
++    local loc,zone=checked(m.GetBestMapForUnit,"player")
++    local knownMeta,info=checked(m.GetMapInfo,r.zone)
++    local typeZone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
++    local continent=readFrame(info,"parentMapID")
++    local world=continent==1415 and 0 or continent==1414 and 1 or nil
++    local _,build=checked(function()return select(2,GetBuildInfo())end)
++    local _,side=checked(UnitFactionGroup,"player")
++    if not (loc and zone==r.zone and knownMeta and type(info)=="table"
++        and readFrame(info,"mapID")==r.zone and readFrame(info,"mapType")==typeZone
++        and world and is(m.IsCityMap,false,r.zone) and (build=="71139" or build=="71309" or build=="71346")
++        and (side=="Alliance" or side=="Horde")) then return end
++    local scoped,x,y=checked(r.log.GetNextWaypointForMap,r.id,r.zone)
++    local global,j,u,v=checked(r.log.GetNextWaypoint,r.id)
++    if not (scoped and point(x,y) and global and j==r.zone and x==u and y==v) then return end
++    local rowsOK,rows=checked(r.log.GetQuestsOnMap,r.zone)
++    if not rowsOK or type(rows)~="table" or #rows>256 then return end
++    local marker
++    for _,row in ipairs(rows) do
++        local q=readFrame(row,"questID")
++        if not validID(q) then return end
++        if q==r.id then
++            if type(row)~="table" then return end
++            local transition,hidden=rawget(row,"isMapTransition"),rawget(row,"isHidden")
++            if marker or readFrame(row,"mapID")~=r.zone
++                or readFrame(row,"inProgress")~=true or readFrame(row,"isQuestStart")~=false
++                or readFrame(row,"isMapIndicatorQuest")~=false
++                or not readable(transition) or not (transition==nil or transition==false)
++                or not readable(hidden) or not (hidden==nil or hidden==false)
++                or readFrame(row,"x")~=x or readFrame(row,"y")~=y then return end
++            marker=true
 +        end
-+        return true
 +    end
-+    stitchedWake.pending=r
-+    local ok=pcall(r.register,r,"OpenMap_ViewChanged",function(event,a,b,z)
-+        if stitchedWake.pending~=r then return end
-+        if event~="OpenMap_ViewChanged" or not fraction(a,b) or not finite(z) then clearStitchedWake();return end
-+        if a==u and b==v and z==zoom then return end
-+        local bounds,scale,U,V,Z=liveStitchedViewport(r)
-+        if not bounds or a~=U or b~=V or z~=Z or call(current)~=true then clearStitchedWake();return end
-+        u,v,zoom=a,b,z
-+        for _,s in ipairs(strokes) do
-+            local x,y,p,q=clip(s[1],s[2],s[3],s[4],bounds)
-+            if x and math.abs(x-p)+math.abs(y-q)>=.00001 then
-+                clearStitchedWake()
-+                local fresh,nowScale,c,d,e=liveStitchedViewport(r)
-+                if not fresh or c~=a or d~=b or e~=z or nowScale~=scale or call(current)~=true then return end
-+                for i=1,4 do if bounds[i]~=fresh[i] then return end end
-+                if not endpoints() or call(current)~=true then return end
-+                local n=0
-+                for _,edge in ipairs(strokes) do
-+                    if line(n+1,w,h,edge[1],edge[2],edge[3],edge[4],false,scale,true,bounds) then n=n+1 end
-+                end
-+                local settled,doneScale,j,k,f=liveStitchedViewport(r)
-+                local invariant=settled and j==a and k==b and f==z and doneScale==scale and call(current)==true
-+                if invariant then for i=1,4 do if settled[i]~=bounds[i] then invariant=false;break end end end
-+                if not invariant or n==0 then
-+                    if rawequal(overlay,r.overlay) then AT.HideWorldQuestRoute("OpenMap clipped pin changed") end
++    local destination={map=r.zone,x=x,y=y}
++    if not marker or not is(AT.IsBundledColdOutdoorPin,true,destination,world)
++        or not is(AT.IsFactionWalkSegmentSafe,true,destination,destination) then return end
++    local poseOK,vec=checked(m.GetPlayerMapPosition,r.zone,"player")
++    local uv,a,b=checked(readFrame(vec,"GetXY"),vec)
++    local worldOK,w,wp=checked(m.GetWorldPosFromMapPos,r.zone,vec)
++    local projected,p,q=checked(readFrame(wp,"GetXY"),wp)
++    local body,X,Y,Z,W=pcall(UnitPosition,"player")
++    if not (poseOK and uv and point(a,b) and worldOK and w==world and projected and finite(p) and finite(q)
++        and body and finite(X) and finite(Y) and finite(Z) and finite(W) and W==world
++        and (X-p)^2+(Y-q)^2<=.10^2 and is(AT.IsRecoveredWaypointOriginGround,true,{map=r.zone,x=a,y=b},world,X,Y,Z)) then return end
++    local origin={map=r.zone,x=a,y=b}
++    if not is(AT.IsFactionWalkSegmentSafe,true,origin,origin) then return end
++    local prev=r.proof
++    if prev and (prev.x~=x or prev.y~=y or prev.side~=side or prev.build~=build or prev.world~=world
++        or prev.read~=read or (X-prev.X)^2+(Y-prev.Y)^2>.50^2 or math.abs(Z-prev.Z)>.15) then return end
++    local now=GetTime and GetTime()
++    if not finite(now) or prev and (now<prev.at or now-prev.at>.22) then return end
++    local lastScoped,sx,sy=checked(bindings[2],r.id,r.zone)
++    local lastGlobal,gm,gx,gy=checked(bindings[3],r.id)
++    if not (lastScoped and lastGlobal and sx==x and sy==y and gm==r.zone and gx==x and gy==y) then return end
++    local final,finalID,finalRole=checked(AT.GetWalkingNavigationID)
++    local currentPin,native,e=checked(AT.GetSignedOverviewPinEpoch)
++    if not (final and finalID==nil and finalRole==nil and currentPin and native==nil and e==epoch
++        and r.log.GetNextWaypointForMap==bindings[2] and r.log.GetNextWaypoint==bindings[3]
++        and WorldMapFrame==map and OpenMapAPI==api and OpenMap==addon and C_Map==m and C_QuestLog==r.log
++        and AT.db==r.db and AT.char==r.char and invoke(map,"IsVisible")==true and invoke(api,"Showing")=="stitched"
++        and readFrame(r.pin,"data")==r.data and readFrame(r.pin,"OnClick")==r.handler
++        and readFrame(r.data,"id")==r.id and readFrame(r.data,"map")==r.zone and readFrame(r.data,"complete")==false
++        and invoke(r.pin,"IsVisible")==true and is(r.log.IsOnQuest,true,r.id)
++        and is(r.log.ReadyForTurnIn,false,r.id) and is(r.log.GetQuestWatchType,nil,r.id)
++        and is(r.log.IsFailed,false,r.id) and is(r.log.IsQuestDisabledForSession,false,r.id)) then return end
++    return {x=x,y=y,world=world,X=X,Y=Y,Z=Z,build=build,side=side,module=module,read=read,epoch=epoch,at=now}
++end
++
++function stitchedClick.accept(pin,api,addon,pool,find,set)
++    if OpenMapAPI~=api or OpenMap~=addon or invoke(api,"Showing")~="stitched" then return end
++    stitchedClick.pending=nil
++    local data=readFrame(pin,"data")
++    local id,zone=readFrame(data,"id"),readFrame(data,"map")
++    if not (validID(id) and validID(zone) and type(data)=="table" and AT.db and AT.char) then return end
++    local m,q=C_Map,C_QuestLog
++    if not (readable(m) and type(m)=="table" and readable(q) and type(q)=="table") then return end
++    local r={id=id,zone=zone,api=api,addon=addon,pool=pool,find=find,set=set,holder=readFrame(set,"frame"),
++        pin=pin,data=data,handler=readFrame(pin,"OnClick"),map=WorldMapFrame,db=AT.db,char=AT.char,maps=m,log=q,
++        bindings={q.GetQuestsOnMap,q.GetNextWaypointForMap,q.GetNextWaypoint,q.IsOnQuest,q.ReadyForTurnIn,q.GetQuestWatchType,
++            m.GetBestMapForUnit,m.GetMapInfo,m.GetPlayerMapPosition,m.GetWorldPosFromMapPos,UnitPosition,
++            AT.IsRecoveredWaypointOriginGround,AT.IsBundledColdOutdoorPin,AT.GetWalkingNavigationID,AT.GetSignedOverviewPinEpoch}}
++    local ok,current=pcall(v7Proof,r)
++    if not ok or not current then return end
++    r.proof=current
++    stitchedClick.pending=r
++    if stitchedClick.waiting then return end
++    stitchedClick.waiting=true
++    C_Timer.After(0,function()
++        local pending=stitchedClick.pending
++        stitchedClick.waiting,stitchedClick.pending=nil,nil
++        if not pending then return end
++        local clean,proof=pcall(v7Proof,pending)
++        if clean and proof and AT.FocusQuestFromOpenMap then AT.FocusQuestFromOpenMap(pending.id) end
++    end)
++end
++
+ local function scanOpenMapQuestPins()
+     if not (hooksecurefunc and AT.FocusQuestFromOpenMap and C_Timer and C_Timer.After
+         and invoke(WorldMapFrame,"IsShown")==true) then return end
+     local api,addon=OpenMapAPI,OpenMap
+     local version=readFrame(api,"version")
+-    if readFrame(api,"major")~=1 or (version~=5 and version~=6) then return end
+-    if invoke(api,"IsStitched")~=true and (not AT.IsOpenMapPadSurfaceActive or AT.IsOpenMapPadSurfaceActive()~=true) then return end
++    if readFrame(api,"major")~=1 or (version~=5 and version~=6 and version~=7) then return end
++    if version==7 then
++        if invoke(api,"Showing")~="stitched" or invoke(api,"IsStitched")~=true then return end
++    elseif invoke(api,"IsStitched")~=true and (not AT.IsOpenMapPadSurfaceActive or AT.IsOpenMapPadSurfaceActive()~=true) then return end
+     local pool=readFrame(addon,"MapStitch")
+     local find=readFrame(pool,"GetPinSet")
+     if type(find)~="function" then return end
+@@ -463,8 +635,9 @@ local function scanOpenMapQuestPins()
+     end
+     if not openMapPoolsHooked[pool] and type(readFrame(pool,"AddPin"))=="function" then
+         openMapPoolsHooked[pool]=pcall(hooksecurefunc,pool,"AddPin",function(set)
+-            if set~=setNow() or openMapScanWaiting[pool] or not questMenusEnabled()
+-                or invoke(WorldMapFrame,"IsShown")~=true then return end
++            if set~=setNow() or not questMenusEnabled() or invoke(WorldMapFrame,"IsShown")~=true then return end
++            if readFrame(OpenMapAPI,"version")==7 then stitchedClick.dirty[pool]=true end
++            if openMapScanWaiting[pool] then return end
+             openMapScanWaiting[pool]=true
+             C_Timer.After(0,function()
+                 openMapScanWaiting[pool]=nil
+@@ -475,10 +648,20 @@ local function scanOpenMapQuestPins()
+     local set=setNow()
+     local pins=readFrame(set,"pins")
+     if type(pins)~="table" then return end
++    if version==7 then
++        if not openMapPoolsHooked[pool] or #pins>512 then return end
++        if stitchedClick.scanned[pool]==set and not stitchedClick.dirty[pool] then return end
++        stitchedClick.scanned[pool],stitchedClick.dirty[pool]=set,nil
++    end
+     for _,pin in ipairs(pins) do
+         local fn=readFrame(pin,"OnClick")
+         if type(fn)=="function" and openMapClickHooks[pin]~=fn then
+             local function accepted(p)
++                if version==7 then
++                    stitchedClick.accept(p,api,addon,pool,find,set)
 +                    return
 +                end
-+                legend:ClearAllPoints()
-+                legend:SetPoint("TOP",canvas,"TOPLEFT",w*(bounds[1]+bounds[2])/2,-h*bounds[3]-15)
-+                legend:SetTextColor(.40,.75,1)
-+                legend:SetText("WALK TO WAYPOINT")
-+                worldRouteDisplay="walking path (OpenMap)"
-+                overlay:Show()
-+                if call(current)~=true and rawequal(overlay,r.overlay) then
-+                    AT.HideWorldQuestRoute("OpenMap clipped pin changed")
-+                end
-+                return
-+            end
-+        end
-+    end)
-+    if not ok or not rawequal(stitchedWake.pending,r) then
-+        if stitchedWake.pending==r then clearStitchedWake() else pcall(r.unregister,r,"OpenMap_ViewChanged") end
-+    end
-+end
-+
- function AT.GetWorldRouteDisplayStatus()
-     return worldRouteDisplay
- end
- 
- function AT.HideWorldQuestRoute(reason)
-+    clearStitchedWake()
-     worldRouteDisplay=type(reason)=="string" and reason or "hidden"
-     if overlay then call(overlay.Hide,overlay) end
-     if lines then
-@@ -585,6 +721,7 @@ end
- -- world-map canvas. Drop only projected pixels; the walking route and pin
- -- are still valid and the minimap can keep painting them independently.
- function AT.InvalidateWorldRouteProjection()
-+    clearStitchedWake()
-     projectedPath,projectedMap,points=nil,nil,nil
- end
- local function suspendWorldProjection(reason)
-@@ -2436,6 +2573,7 @@ function AT.IsClosedIdleRouteLookupCurrent(r,character,order)
- end
- 
- function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
-+    clearStitchedWake()
-     local nav,kind
-     if idle and status=="no_quest" and quest==nil and snapshot==nil
-         and type(AT.ReadIdleWalkingNavigationID)=="function" then
-@@ -2765,6 +2903,10 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
-     legend:ClearAllPoints()
-     legend:SetPoint("TOP",canvas,"TOPLEFT",w*(viewBounds[1]+viewBounds[2])/2,-h*viewBounds[3]-15)
-     local used,x,y,text=0
-+    local clippedStrokes
-+    local watchClipped=stitch and not (pad or m or ownCanvas or flight) and port and waypoint and status=="routed"
-+        and walk and #snapshot.path.waypoints<=128 and snapshot.selected and snapshot.selected.map==id
-+        and finite(stitch.version) and stitch.version>=7 and type(port.GetRect)=="function" and type(canvas.GetRect)=="function"
-     local edgeScope,recoveryUsed,stockWitness,stockChecked
-     if walk then
-         local path=snapshot.path
-@@ -2883,6 +3025,8 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
-                 recoverPending=recoverPending==true,stockRoundTrip=stockRoundTrip,
-                 stockMaps=stockRoundTrip and maps or nil,stockForward=stockRoundTrip and forward or nil,
-                 stockInverse=stockRoundTrip and inverse or nil,
-+                stitchedBasis=stitch and {api=stitch,project=stitch.CanvasFromWorldPos,maps=C_Map,vector=CreateVector2D,
-+                    forward=C_Map.GetWorldPosFromMapPos,inverse=C_Map.GetMapPosFromWorldPos,info=C_Map.GetMapInfo},
-                 crossOpen=edgeScope~=nil,edgeBasis=edgeScope and {maps=edgeScope.maps,info=edgeScope.info,
-                     forward=edgeScope.forward,inverse=edgeScope.inverse,vector=edgeScope.vector}}
-         end
-@@ -3054,7 +3198,15 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
-         local a,b,edge=at(first)
-         local headX,headY,tailX,tailY
-         local function flush()
--            if headX and line(used+1,w,h,headX,headY,tailX,tailY,turnIn,artScale,waypoint) then used=used+1 end
-+            if headX then
-+                if line(used+1,w,h,headX,headY,tailX,tailY,turnIn,artScale,waypoint) then
-+                    used=used+1
-+                    clippedStrokes=nil
-+                elseif watchClipped and used==0 then
-+                    clippedStrokes=clippedStrokes or {}
-+                    clippedStrokes[#clippedStrokes+1]={headX,headY,tailX,tailY}
-+                end
-+            end
-             headX,headY,tailX,tailY=nil,nil,nil,nil
-         end
-         for i=first,last-1 do
-@@ -3239,5 +3391,6 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
-         or calculating and "planning"
-         or "no walking geometry"
-     if text or used>0 then overlay:Show() else overlay:Hide() end
-+    if used==0 and clippedStrokes then armClippedStitchedPin(map,stitch,id,port,snapshot,w,h,clippedStrokes) end
- end
- 
++                if readFrame(OpenMapAPI,"version")==7 then return end
+                 local id=readFrame(readFrame(p,"data"),"id")
+                 if not plainMapQuest(id) or (InCombatLockdown and InCombatLockdown()) then return end
+                 C_Timer.After(0,function()
