@@ -13646,9 +13646,69 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         for _,yes in pairs(witnessed) do if yes then return true end end
         return false
     end
+    -- Only an explicit Leveling-tab visit may recheck the exact missing
+    -- successor of a visible, paid, intentionally followed chapter.
+    -- A late stock marker can wake the normal census, never admit a step.
+    local function freshPaidChapterOffer(self)
+        local s,Q=self.result,C_QuestLog
+        local r=desk.chapterRun
+        local step=r and r.edges[r.index+1]
+        local contact=step and step.contact
+        local shown=emptyPane and emptyPane.chapter
+        local map=s and s.currentMap
+        local stamp=s and s.levelingOfferIdentity
+        if not (Q and s and stamp and shown and emptyPane:IsVisible()
+            and shown.scope==r and shown.current==false and not shown.travel
+            and step and id(step.questID) and shown.questID==step.questID and step.requires==r.quest
+            and not (step.dungeon or r.oneSlot or r.openPickup or r.flight or desk.preview or desk.roadbook or desk.followHere)
+            and r.accepted and r.waiting and r.owner==AT.char and r.guid==characterKey()
+            and AT.db and AT.db.enabled and id(map) and s.rawPlayerMap==map and map==r.map
+            and s.currentPlaceID=="zone:"..map and r.source==s.currentPlaceID and step.areaID==r.source
+            and contact and contact.map==map and contact.faction==r.faction
+            and stamp.rawMapID==map and stamp.owner==r.owner and stamp.guid==r.guid and stamp.faction==r.faction
+            and s.level==stamp.level and id(s.level) and s.level<60 and s.level==read(AT.GetLiveLevelGuideLevel)
+            and r.faction==read(UnitFactionGroup,"player") and read(C_Map and C_Map.GetBestMapForUnit,"player")==map
+            and frame.areaMode=="leveling" and self:IsShown() and frame:IsShown() and areaPicker:IsShown()
+            and not (planBoard and planBoard:IsShown())
+            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false and read(IsInRaid)==false
+            and read(UnitIsDeadOrGhost,"player")==false and id(questlogSlots(Q,s))) then return false end
+        local nextID=step.questID
+        local side=r.faction=="Alliance" and 1 or r.faction=="Horde" and 2
+        local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[nextID]
+        local knownStarts=s.compareOwnedStarts and s.compareOwnedStarts[map]
+        if not (side and def and id(def[1]) and s.level>=def[1] and safeTitle(def[9]) and def[4]==0
+            and s.completed and s.completed[r.quest]==true and s.completed[nextID]==false
+            and not (knownStarts and knownStarts[nextID] or s.listedQuestIDs and s.listedQuestIDs[nextID]
+                or s.hiddenQuestIDs and s.hiddenQuestIDs[nextID] or s.pendingAccepted and s.pendingAccepted[nextID]
+                or s.retiredPending and s.retiredPending[nextID]
+                or AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[nextID])
+            and exactHeldDeparture(Q,r.quest) and read(Q.IsQuestFlaggedCompleted,r.quest)==true
+            and read(Q.IsRepeatableQuest,r.quest)==false and read(Q.IsQuestReplayable,r.quest)~=true
+            and exactHeldDeparture(Q,nextID) and read(Q.IsQuestFlaggedCompleted,nextID)==false
+            and read(Q.IsQuestDisabledForSession,nextID)==false and read(Q.IsQuestTrivial,nextID)==false
+            and read(Q.IsFailed,nextID)==false and read(Q.IsRepeatableQuest,nextID)==false
+            and read(Q.IsQuestReplayable,nextID)~=true) then return false end
+        local actor,npc=read(AT.MatchLevelGuideMapOfferContact,nextID,map,contact.x,contact.y,side)
+        if not (id(npc) and npc==contact.npc and safeTitle(actor) and actor==contact.actor) then return false end
+        local packet=read(Q.GetQuestsOnMap,map)
+        if type(packet)~="table" or #packet==0 or #packet>128 then return false end
+        local found
+        for _,row in ipairs(packet) do
+            if type(row)=="table" and ordinary(row) and ordinary(row.questID) and row.questID==nextID then
+                local name=row.questGiverName
+                if read(AT.LevelingCompareOwnedStart,row,map,map)~=true
+                    or math.abs(row.x-contact.x)+math.abs(row.y-contact.y)>.0015
+                    or not ordinary(name) or name~=nil and name~=actor then return false end
+                found=true
+            end
+        end
+        return found==true and self.result==s and desk.chapterRun==r and r.owner==AT.char and r.guid==characterKey()
+            and read(C_Map and C_Map.GetBestMapForUnit,"player")==map
+    end
     -- Explicit Leveling-tab entry can precede QUEST_* notifications.
     -- A bad/empty chart response does not revoke a confirmed old offer.
     function w:HasFreshLevelingProspectInput(compareNewOnly)
+        if not compareNewOnly and desk and desk.chapterRun then return freshPaidChapterOffer(self) end
         local s,Q=autoProspectSnapshot(self)
         if not s then return false end
         -- Compare is a foreground read, not consent to replace a pinned
