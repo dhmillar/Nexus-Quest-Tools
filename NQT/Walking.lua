@@ -716,7 +716,10 @@ function AT.GetWaypointInputStatus()
     return "no active waypoint"
 end
 
-function AT.GetWalkingNavigationID()
+do
+local questAtLoad=AT.GetQuestNavigationID
+local fullNavigation
+local function walkingNavigation(idle)
     local pin,_,present,held=nativeForRouting()
     local source=AT.GetQuestNavigationID or AT.GetFocusedQuestID
     if present then
@@ -729,7 +732,37 @@ function AT.GetWalkingNavigationID()
         return WAYPOINT_ID,"waypoint"
     end
     if openMapPresent() or townWaypoint() then return WAYPOINT_ID,"waypoint" end
-    if source then return source() end
+    if source then
+        if idle then
+            local character,order=safe(AT.GetIdleWalkingOrder)
+            if character and safe(AT.IsClosedIdleRouteLookupCurrent,idle,character,order)==true
+                and rawequal(source,questAtLoad) then return end
+        end
+        return source()
+    end
+end
+
+fullNavigation=function() return walkingNavigation() end
+AT.GetWalkingNavigationID=fullNavigation
+
+function AT.GetIdleWalkingOrder()
+    if type(questAtLoad)~="function" or not rawequal(AT.GetQuestNavigationID,questAtLoad)
+        or not rawequal(AT.GetWalkingNavigationID,fullNavigation) then return end
+    local character=AT.char
+    if not clean(character) or type(character)~="table" or getmetatable(character)~=nil then return end
+    local order=rawget(character,"trackingOrder")
+    -- Quest resolution still owns normalization, and any saved order.
+    if clean(order) and type(order)=="table" and getmetatable(order)==nil and next(order)==nil then
+        return character,order
+    end
+end
+
+function AT.ReadIdleWalkingNavigationID(idle)
+    if not rawequal(AT.GetWalkingNavigationID,fullNavigation) then
+        return safe(AT.GetWalkingNavigationID or AT.GetQuestNavigationID)
+    end
+    return walkingNavigation(idle)
+end
 end
 
 -- Capture the positively identified owner and location displayed by the

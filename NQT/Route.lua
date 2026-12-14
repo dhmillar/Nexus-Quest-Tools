@@ -3765,7 +3765,7 @@ local function updateStockQuestArrow()
     end
 end
 
-refresh=function()
+refresh=function(periodic)
     if refreshing then return end
     refreshing=true
     lastRefreshAt=call(GetTime)
@@ -3780,9 +3780,16 @@ refresh=function()
     if not distanceOK then yards=nil end
     pcall(drawMeter,yards)
     pcall(updateStockQuestArrow)
+    -- Share one same-pulse visibility read. Only terminal idle consumers
+    -- can omit their otherwise unused quest fallback, not their pin reads.
+    local idle=periodic and routeStatus=="no_quest" and statusQuest==nil and mapRoute==nil
+        and call(AT.CaptureClosedIdleRouteLookup)
     if routeStatus=="position_conflict" then
         if AT.HidePinnedFerryCard then pcall(AT.HidePinnedFerryCard) end
-    elseif AT.UpdatePinnedFerryCard then pcall(AT.UpdatePinnedFerryCard,routeStatus,statusQuest) end
+    elseif AT.UpdatePinnedFerryCard then
+        if idle then pcall(AT.UpdatePinnedFerryCard,routeStatus,statusQuest,idle)
+        else pcall(AT.UpdatePinnedFerryCard,routeStatus,statusQuest) end
+    end
     if AT.RenderWorldQuestRoute then
         local visual=mapRoute
         local proof=mapRoute and mapRoute.worldRetread
@@ -3790,7 +3797,9 @@ refresh=function()
             visual={path=mapRoute.path,selected=mapRoute.selected,quest=mapRoute.quest,
                 segment=proof.segment,fraction=proof.fraction,caveStaging=mapRoute.caveStaging}
         end
-        local mapOK,mapError=pcall(AT.RenderWorldQuestRoute, routeStatus, statusQuest, visual)
+        local mapOK,mapError
+        if idle then mapOK,mapError=pcall(AT.RenderWorldQuestRoute,routeStatus,statusQuest,visual,idle)
+        else mapOK,mapError=pcall(AT.RenderWorldQuestRoute,routeStatus,statusQuest,visual) end
         if mapOK and mapError==false and visual and visual.metricWitness then
             -- A late ownership change detected by the world canvas must
             -- not leave its earlier supplemental-scale minimap visible.
@@ -4015,7 +4024,7 @@ end
 local function pulseRoute()
     local ok,cached=pcall(fastMinimap)
     if ok and cached then return end
-    refresh()
+    refresh(true)
     if scopeWaypoint and AT.UpdateNativeWaypointArrival then pcall(AT.UpdateNativeWaypointArrival) end
 end
 

@@ -2414,8 +2414,35 @@ local function previewRecoveryCurrent(snapshot,pad,id,isVisible,map,pending,sing
     end
 end
 
-function AT.RenderWorldQuestRoute(status,quest,snapshot)
-    local nav,kind=call(AT.GetWalkingNavigationID or AT.GetQuestNavigationID)
+local closedIdleKey={}
+function AT.CaptureClosedIdleRouteLookup()
+    local character,order=call(AT.GetIdleWalkingOrder)
+    if not character or not clean(MapWiseAPI) or MapWiseAPI~=nil then return end
+    local map=WorldMapFrame
+    if not measurable(map) then return end
+    local ok,visible=pcall(frameMember,map,"IsVisible")
+    if not ok or not clean(visible) or type(visible)~="function" or call(visible,map)~=false
+        or not rawequal(WorldMapFrame,map) or not clean(MapWiseAPI) or MapWiseAPI~=nil then return end
+    return {key=closedIdleKey,map=map,visible=visible,character=character,order=order,settings=AT.db}
+end
+
+function AT.IsClosedIdleRouteLookupCurrent(r,character,order)
+    if not (clean(r) and type(r)=="table" and rawequal(rawget(r,"key"),closedIdleKey)
+        and rawequal(WorldMapFrame,r.map) and rawequal(character,r.character)
+        and rawequal(order,r.order) and rawequal(AT.db,r.settings)
+        and clean(MapWiseAPI) and MapWiseAPI==nil) then return false end
+    local ok,visible=pcall(frameMember,r.map,"IsVisible")
+    return ok and clean(visible) and rawequal(visible,r.visible)
+end
+
+function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
+    local nav,kind
+    if idle and status=="no_quest" and quest==nil and snapshot==nil
+        and type(AT.ReadIdleWalkingNavigationID)=="function" then
+        nav,kind=call(AT.ReadIdleWalkingNavigationID,idle)
+    else
+        nav,kind=call(AT.GetWalkingNavigationID or AT.GetQuestNavigationID)
+    end
     local waypoint=kind=="waypoint" and finite(nav) and nav==quest
     if AT.ObserveReadyQuestFlightScope then AT.ObserveReadyQuestFlightScope(nav,kind,status) end
     local map=WorldMapFrame

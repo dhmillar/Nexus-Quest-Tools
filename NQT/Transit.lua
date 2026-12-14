@@ -2703,8 +2703,13 @@ local function captureVehicleCard(status,mode,stock)
         build=build,maps=maps,character=AT.char,
         reader=maps.GetUserWaypoint,has=maps.HasUserWaypoint}
 end
-function AT.UpdatePinnedFerryCard(status,quest)
-    local nav,kind=safe(AT.GetWalkingNavigationID or AT.GetQuestNavigationID)
+function AT.UpdatePinnedFerryCard(status,quest,idle)
+    local nav,kind
+    if idle and status=="no_quest" and quest==nil and type(AT.ReadIdleWalkingNavigationID)=="function" then
+        nav,kind=safe(AT.ReadIdleWalkingNavigationID,idle)
+    else
+        nav,kind=safe(AT.GetWalkingNavigationID or AT.GetQuestNavigationID)
+    end
     if not transitEnabled()
         or kind~="waypoint" or not num(nav) or nav~=quest then
         AT.HidePinnedFerryCard(true)

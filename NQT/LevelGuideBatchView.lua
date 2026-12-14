@@ -13180,26 +13180,58 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             end
         end
         -- The displayed Auto leg can be on another chart. An explicit
-        -- native disable for that exact, already signed stock offer is
-        -- stronger than its old marker; absence, unknown or comparison
-        -- rows outside this leg are not withdrawal. Reuse the old budget.
+        -- disable outweighs a cached offer only within this visible stop.
+        -- Spend the same budget: one primary, then at most its displayed
+        -- companion. Never search the other rows of a remote area.
         local a,row=desk.area,desk.item
         if n<6 and frame.areaMode=="leveling" and desk:IsVisible() and desk.census==s
             and a and prospectRank and a==prospectRank[1] and a.kind=="zone" and id(a.map) and a.map~=map
-            and row and row.actionable and row.action=="pick_up" and not row.partyDeferred
-            and desk.active and desk.active.item==row and id(row.id) and not checked[row.id] then
-            local src=a.sources[row.id]
-            local q=src and src.quest
-            local point=q and q.levelingOfferPoints and q.levelingOfferPoints[src.offerPlaceID]
-            if q and q.confirmed and not q.held and q.status=="Pick up" and src.offerMap==a.map
-                and src.offerPlaceID==a.id and a.id=="zone:"..a.map
-                and q.journeyOffers and q.journeyOffers[src.offerPlaceID]=="map_offer"
-                and point and point.map==a.map and point.stockAnonymous and id(point.catalogEntity)
-                and safeTitle(point.catalogActor) and s.completed and s.completed[row.id]==false
-                and not (s.listedQuestIDs and s.listedQuestIDs[row.id] or s.hiddenQuestIDs and s.hiddenQuestIDs[row.id]
-                    or s.pendingAccepted and s.pendingAccepted[row.id])
-                and read(Q.IsQuestDisabledForSession,row.id)==true
-                and read(Q.IsOnQuest,row.id)==false and read(Q.IsQuestFlaggedCompleted,row.id)==false then return true end
+            and a.id=="zone:"..a.map and desk.active and desk.active.item==row then
+            local function remotePoint(item)
+                if not (item and item.actionable and item.action=="pick_up" and not item.partyDeferred
+                    and id(item.id) and not checked[item.id]) then return end
+                local src=a.sources[item.id]
+                local q=src and src.quest
+                local p=q and q.levelingOfferPoints and q.levelingOfferPoints[src.offerPlaceID]
+                if q and q.confirmed and not q.held and q.status=="Pick up" and src.offerMap==a.map
+                    and src.offerPlaceID==a.id and q.journeyOffers and q.journeyOffers[a.id]=="map_offer"
+                    and p and p.map==a.map and p.stockAnonymous and id(p.catalogEntity)
+                    and safeTitle(p.catalogActor) and s.completed and s.completed[item.id]==false
+                    and not (s.listedQuestIDs and s.listedQuestIDs[item.id]
+                        or s.hiddenQuestIDs and s.hiddenQuestIDs[item.id]
+                        or s.pendingAccepted and s.pendingAccepted[item.id]) then return p end
+            end
+            local anchor=remotePoint(row)
+            if anchor then
+                local primary=read(Q.IsQuestDisabledForSession,row.id)
+                if primary==true and read(Q.IsOnQuest,row.id)==false
+                    and read(Q.IsQuestFlaggedCompleted,row.id)==false then return true end
+                local e,plan=desk.companion,desk.plan
+                local other=e and e.item
+                if primary==false and n<5 and frame:GetLevelingColdScope() and not frame.dungeonManualOwner
+                    and not desk.autoOpenPickup and not desk.legChoice and desk.partner:IsVisible()
+                    and plan and plan.byID[row.id]==desk.active and other and id(other.id) and other.id~=row.id
+                    and plan.byID[other.id]==e and e.camp==desk.active.camp and e.map==a.map
+                    and row.xpConfidence=="verified" and id(row.xp)
+                    and other.xpConfidence=="verified" and id(other.xp)
+                    and read(AT.LookupIndependentLevelingSlotPair,row,other)==true then
+                    local p=remotePoint(other)
+                    if p and row.giver==anchor.catalogActor and other.giver==p.catalogActor
+                        and p.catalogActor==anchor.catalogActor and p.catalogEntity==anchor.catalogEntity
+                        and p.x==anchor.x and p.y==anchor.y and ordinary(p.x) and ordinary(p.y)
+                        and type(p.x)=="number" and p.x>0 and p.x<1
+                        and type(p.y)=="number" and p.y>0 and p.y<1 then
+                        local faction=s.levelingOfferIdentity.faction
+                        local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+                        local who,npc=read(AT.MatchLevelGuideMapOfferContact,row.id,a.map,p.x,p.y,side)
+                        local peer,entity=read(AT.MatchLevelGuideMapOfferContact,other.id,a.map,p.x,p.y,side)
+                        if side and who==p.catalogActor and peer==who and npc==p.catalogEntity and entity==npc
+                            and read(Q.IsOnQuest,row.id)==false and read(Q.IsQuestFlaggedCompleted,row.id)==false
+                            and read(Q.IsOnQuest,other.id)==false and read(Q.IsQuestFlaggedCompleted,other.id)==false
+                            and read(Q.IsQuestDisabledForSession,other.id)==true then return true end
+                    end
+                end
+            end
         end
         return self:HasFreshLevelingEnabledStockInput(s)
     end
