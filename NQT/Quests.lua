@@ -852,16 +852,21 @@ end
 
 -- A native player supertrack may already drive a verified local walk when
 -- Auto Focus is off. This receipt allows its draw only, not another choice.
-function AT.CaptureOpenMapNativeSelectedScope(id)
+function AT.CaptureOpenMapNativeSelectedScope(id,loadingTaxi)
     local db,char,log,maps,stock=AT.db,AT.char,C_QuestLog,C_Map,C_SuperTrack
     if not (validID(id) and db and char and log and maps and stock and db.autoFocus==false) then return end
     local _,build=call(GetBuildInfo)
     local side=call(UnitFactionGroup,"player")
-    local map=call(maps.GetBestMapForUnit,"player")
+    local best=maps.GetBestMapForUnit
+    local function cleanMissingMap()
+        local ok,raw=pcall(best,"player")
+        return ok and ordinary(raw) and raw==nil
+    end
+    local map=not loadingTaxi and call(best,"player")
     if not (build=="71139" or build=="71309" or build=="71346")
-        or (side~="Alliance" and side~="Horde") or not validID(map) then return end
-    local tracked,tracking,best,held,ready=stock.GetSuperTrackedQuestID,stock.IsSuperTrackingQuest,
-        maps.GetBestMapForUnit,log.IsOnQuest,log.ReadyForTurnIn
+        or (side~="Alliance" and side~="Horde")
+        or (loadingTaxi and not cleanMissingMap() or not loadingTaxi and not validID(map)) then return end
+    local tracked,tracking,held,ready=stock.GetSuperTrackedQuestID,stock.IsSuperTrackingQuest,log.IsOnQuest,log.ReadyForTurnIn
     local function current()
         local q,source=AT.GetQuestNavigationID()
         local _,b=call(GetBuildInfo)
@@ -871,7 +876,8 @@ function AT.CaptureOpenMapNativeSelectedScope(id)
             and rawequal(maps,C_Map) and rawequal(maps,M) and rawequal(stock,C_SuperTrack) and rawequal(stock,S)
             and rawequal(tracked,stock.GetSuperTrackedQuestID) and rawequal(tracking,stock.IsSuperTrackingQuest)
             and rawequal(best,maps.GetBestMapForUnit) and rawequal(held,log.IsOnQuest) and rawequal(ready,log.ReadyForTurnIn)
-            and call(best,"player")==map and call(UnitFactionGroup,"player")==side
+            and (loadingTaxi and cleanMissingMap() or not loadingTaxi and call(best,"player")==map)
+            and call(UnitFactionGroup,"player")==side
             and call(tracked)==id and call(tracking)==true and call(held,id)==true and call(ready,id)==false
     end
     return current() and current or nil
@@ -2988,6 +2994,17 @@ function AT.ReadSelectedTaxiObjective(id,map)
     local witness=AT.CaptureOpenMapNativeSelectedScope(id)
     if not witness or call(M.GetBestMapForUnit,"player")~=map
         or call(Q.IsFailed,id)~=false or call(Q.IsQuestDisabledForSession,id)~=false then return end
+    local point=readPairedOutdoorObjective(id,map)
+    if point and witness() then return point end
+end
+
+-- During a clean taxi chart gap the stock quest may still expose its
+-- exact paired objective. This read is not a player or arrival position.
+function AT.ReadLoadingSelectedTaxiObjective(id)
+    local witness=AT.CaptureOpenMapNativeSelectedScope(id,true)
+    if not witness or call(Q.IsFailed,id)~=false or call(Q.IsQuestDisabledForSession,id)~=false then return end
+    local map=call(Q.GetNextWaypoint,id)
+    if not validID(map) then return end
     local point=readPairedOutdoorObjective(id,map)
     if point and witness() then return point end
 end

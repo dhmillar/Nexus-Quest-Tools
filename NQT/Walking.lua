@@ -4473,7 +4473,7 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
                     and finite(x) and finite(y) and safe(AT.IsBundledRawStockWaypointCell,taxi.goal,world,x,y)==true then
                     AT.QueueCurrentAutoQuestPaint(path,function()
                         return state==job and job.path==path and safe(taxi.current)==true
-                    end,taxi.watched and function()
+                    end,(taxi.watched or taxi.late) and function()
                         if state==job and job.path==path then clear() end
                     end or nil)
                 end
