@@ -1,3 +1,5 @@
 ## Level Guide
-- Top 10 and Main now recover when WoW finishes loading your character level after you open the guide, without waiting for a new event or adding a timer.
-- Continues to exclude completed and accepted quests from new pickup recommendations.
+- A nearby verified quest that can cover your remaining XP now takes priority over a distant recommendation that depends on estimated or unknown XP. Distant options and their published estimates remain visible.
+
+## Routing
+- Shows the existing Menethil ferry option via Southshore to Auberdine for supported inland Darkshore pins. This is a travel option, not a verified departure time or walking route.
