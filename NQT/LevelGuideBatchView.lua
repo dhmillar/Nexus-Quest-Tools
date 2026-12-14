@@ -13247,7 +13247,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if not (cache and cache.snapshot==s and cache.owner==stamp.owner and cache.guid==stamp.guid
             and cache.faction==stamp.faction and cache.level==stamp.level and cache.rawMapID==cache.mapID
             and cache.mapID==s.currentMap and cache.dungeons==true and type(cache.dungeon)=="table"
-            and s.rawPlayerMap==s.currentMap and id(questlogSlots(Q,s))
+            and s.rawPlayerMap==s.currentMap
             and not (areaChoice or nextAreaPreviewRecord or planBoard and planBoard:IsShown()
                 or desk.focus or desk.pickupHandoff
                 or areaPicker.expeditionFollow and areaPicker.expeditionFollow:HasAcceptedIntent())
@@ -13256,6 +13256,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local f=_G[panel]
             if f and read(f.IsVisible,f)==true then return false end
         end
+        local slots=questlogSlots(Q,s)
+        if not id(slots) then return false end
         local seen,n,band={},0,0
         local function changed(p)
             local t,step,e=p.token,p.steps and p.steps[1],p.evidence
@@ -13287,6 +13289,43 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 return repeatable==false and replay~=true and exactFreshRedemption(Q,s,q) or false
             end
             local held=read(Q.IsOnQuest,q)
+            if held==true and slots==cache.slots and paid==false and disabled==false and trivial==false
+                and repeatable==false and replay~=true and frame:GetLevelingColdScope()
+                and s.completed[q]==false and not (s.listedQuestIDs[q] or s.hiddenQuestIDs[q]
+                    or s.pendingAccepted[q] or s.retiredPending[q]) then
+                -- Equal occupancy can leave the displayed mapped pickup
+                -- cached after a different log row departed. Only wake the
+                -- normal census for its own exact visible native hold.
+                local visible
+                local decision=frame.activityDecision
+                for _,shown in ipairs(decision and decision.ranked or {}) do
+                    if shown.token==t then visible=true;break end
+                    for _,alt in ipairs(decision.prepOptions and decision.prepOptions[shown.id] or {}) do
+                        if alt.token==t then visible=true;break end
+                    end
+                    if visible then break end
+                end
+                if not visible then return false end
+                local side=t.faction=="Alliance" and 1 or t.faction=="Horde" and 2
+                local actor,entity=read(AT.MatchLevelGuideMapOfferContact,q,t.mapID,t.x,t.y,side)
+                if actor~=t.actor or not id(entity) or id(t.entity) and t.entity~=entity then return false end
+                local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q]
+                local index=read(Q.GetLogIndexForQuestID,q)
+                local row=id(index) and index<=128 and read(Q.GetInfo,index)
+                local name=def and safeTitle(def[9])
+                if not (name and def[4]==81 and type(row)=="table" and id(row.questID) and row.questID==q
+                    and safeTitle(row.title)==name and ordinary(row.questLogIndex)
+                    and (row.questLogIndex==nil or row.questLogIndex==index)
+                    and ordinary(row.isHeader) and row.isHeader==false
+                    and ordinary(row.isHidden) and row.isHidden==false
+                    and ordinary(row.isTask) and row.isTask==false and read(Q.IsFailed,q)==false
+                    and ordinary(row.isComplete)) then return false end
+                local complete=row.isComplete
+                if complete==nil then complete=read(Q.IsComplete,q) end
+                local ready=read(Q.ReadyForTurnIn,q)
+                return (complete==true or complete==1) and (ready==true or ready==1)
+                    or (complete==false or complete==0) and (ready==false or ready==0)
+            end
             -- Out-of-band quests are individual preparation only. They
             -- can lose a confirmed pickup but gain no XP comparison here.
             if t.prepBelowBand or t.prepAboveBand or not id(t.entity) or held~=false or paid~=false
