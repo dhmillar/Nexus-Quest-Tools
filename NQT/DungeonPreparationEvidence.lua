@@ -33,15 +33,75 @@ local function profile(qid,place)
     end
     return p
 end
-local function presentReady(qid)
-    local Q=C_QuestLog
-    return safe(Q and Q.ReadyForTurnIn,qid)==true or safe(Q and Q.IsComplete,qid)==true
+-- Stock QuestObjectiveInfo has no IDs. Limit text matching to independently
+-- signed party-instance profiles with ordinary named kill/item counters.
+-- The Challenge's proxy encounter caption is deliberately not in this set.
+local stockInstances={[5127]=229,[8967]=429,[8968]=329,[8969]=289,
+    [8990]=429,[8991]=329,[8992]=289,[8995]=229}
+local function stockInstance(qid,instance,ready,complete)
+    if stockInstances[qid]~=instance or ready~=false or complete~=false then return end
+    local version,build=safe(GetBuildInfo)
+    build=(type(build)=="number" or type(build)=="string") and tonumber(build) or nil
+    if version=="1.60.1" and (build==71139 or build==71309 or build==71346)
+        and safe(C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted,qid)==false then return instance end
 end
-local function actualCounters(qid,p)
+local function ordinaryLabel(value)
+    return public(value) and type(value)=="string" and #value>0 and #value<=192
+        and not value:find("[%c|]")
+end
+local function stockCaption(template,name,have,need)
+    if not ordinaryLabel(template) then return end
+    local remaining,positional=template:gsub("%%[123]%$[sd]","")
+    if positional>0 then
+        if positional~=3 or not template:find("%1$s",1,true) or not template:find("%2$d",1,true)
+            or not template:find("%3$d",1,true) then return end
+    else
+        local names,counts
+        remaining,names=remaining:gsub("%%s","")
+        remaining,counts=remaining:gsub("%%d","")
+        if names~=1 or counts~=2 then return end
+    end
+    if remaining:find("%",1,true) then return end
+    return safe(format or string.format,template,name,have,need)
+end
+local function stockCounter(o,p,instance,kind)
+    local text,amount,required,done=f(o,"text"),f(o,"numFulfilled"),f(o,"numRequired"),f(o,"finished")
+    if not ordinaryLabel(text) or not number(amount) or not id(required) or amount>required
+        or type(done)~="boolean" or done~=(amount==required) or (kind~=1 and kind~=2) then return end
+    local template=kind==1 and QUEST_MONSTERS_KILLED or QUEST_ITEMS_NEEDED
+    if kind==1 and not ordinaryLabel(QUEST_MONSTERS_KILLED) then return end
+    local bosses=kind==1 and safe(AT.GetForeverDungeonBossFacts,instance)
+    local match
+    for _,r in ipairs(p[6]) do
+        if kind==r[1] and required==r[4] then
+            local name
+            if kind==2 then
+                name=f(AT.ForeverQuestItemNames,r[3])
+                if not ordinaryLabel(name) or safe(C_Item and C_Item.GetItemNameByID,r[3])~=name then return end
+            elseif tbl(bosses) then
+                for _,b in ipairs(bosses) do
+                    if f(b,1)==r[3] then
+                        if name then return end
+                        name=f(b,2)
+                        if not ordinaryLabel(name) then return end
+                    end
+                end
+            end
+            if not ordinaryLabel(name) then return end
+            if stockCaption(template,name,amount,required)==text then
+                if match then return end
+                match=r
+            end
+        end
+    end
+    return match
+end
+local function actualCounters(qid,p,stock)
     local Q=C_QuestLog
     local a=safe(Q and Q.GetQuestObjectives,qid)
     if not tbl(a) or #a~=#p[6] then return end
     local states,allDone,killed,killGoals={},true,0,0
+    local textOnly
     for _,o in ipairs(a) do
         if not tbl(o) or not public(o.objectiveID) or not public(o.objectiveId) then return end
         local objective,alias=f(o,"objectiveID"),f(o,"objectiveId")
@@ -76,7 +136,14 @@ local function actualCounters(qid,p)
             -- omit IDs. This cannot disambiguate multi-row/boss handoffs.
             info=p[6][1]
         end
-        if not info or states[info[2]] then return end
+        local fromText=false
+        if not info and stock and #a>1 and oID==nil and exactId==nil then
+            info=stockCounter(o,p,stock,kind)
+            fromText=true
+        end
+        -- A mixed packet must not be upgraded by comparing just its readable rows.
+        if not info or states[info[2]] or textOnly~=nil and fromText~=textOnly then return end
+        textOnly=fromText
         local done,amount,required=f(o,"finished"),f(o,"numFulfilled"),f(o,"numRequired")
         if type(done)~="boolean" or required~=nil and required~=info[4]
             or amount~=nil and (not number(amount) or amount>info[4] or done~=(amount==info[4])) then return end
@@ -84,15 +151,26 @@ local function actualCounters(qid,p)
         allDone=allDone and done
         if info[1]==1 then killGoals=killGoals+1;if done then killed=killed+1 end end
     end
+    if textOnly then
+        local seen=0
+        for index in pairs(a) do
+            if not id(index) or index>#p[6] then return end
+            seen=seen+1
+        end
+        for _,r in ipairs(p[6]) do if not states[r[2]] then return end end
+        if seen~=#p[6] then return end
+    end
     return {complete=allDone,allKills=killGoals>0 and killed==killGoals,states=states}
 end
 local cache=setmetatable({},{__mode="k"})
-local function progress(result,qid,p,owner,guid)
+local function progress(result,qid,p,owner,guid,stock)
     local c=cache[result]
     if not c or c.owner~=owner or c.guid~=guid then c={owner=owner,guid=guid,quests={}};cache[result]=c end
     local seen=c.quests[qid]
-    if seen==nil then seen=actualCounters(qid,p) or false;c.quests[qid]=seen end
-    return seen or nil
+    if not seen or seen.stock~=stock then
+        seen={stock=stock,value=actualCounters(qid,p,stock)};c.quests[qid]=seen
+    end
+    return seen.value
 end
 -- Give a carried-stock note only for a signed single tool, not a
 -- supplied kit/container or multi-tool task. No bank, charges or bag scan.
@@ -164,12 +242,21 @@ function AT.GetDungeonPreparationEvidence(result,place,quest,status,arrival)
         s.note="After pickup: "..p[4]
         return s
     end
-    if status~="held" or live~=true or f(quest,"held")~=true or f(quest,"status")~="In log" or presentReady(qid) then return end
-    local progress=progress(result,qid,p,owner,guid)
+    if status~="held" or live~=true or f(quest,"held")~=true or f(quest,"status")~="In log" then return end
+    local ready=safe(Q and Q.ReadyForTurnIn,qid)
+    if ready==true then return end
+    local complete=safe(Q and Q.IsComplete,qid)
+    if complete==true then return end
+    local inside,kind=safe(IsInInstance)
+    local function nativeID() if GetInstanceInfo then return select(8,GetInstanceInfo()) end end
+    local expected=f(arrival,"instanceID")
+    local isHere=not p[8] and inside==true and kind=="party" and f(arrival,"inside")==true and id(expected)
+        and safe(nativeID)==expected and safe(AT.ForeverDungeonName,expected)==p[2]
+    local stock=isHere and stockInstance(qid,expected,ready,complete) or nil
+    local progress=progress(result,qid,p,owner,guid,stock)
     if progress and progress.complete then return end
     s.phase="preparation"
     s.activeLabel=p[4]
-    local inside,kind=safe(IsInInstance)
     if p[8] then
         -- Seal follow-up is outdoors in the Wyrmbog even though the
         -- preceding Lower Blackrock Spire leg shared the same quest title.
@@ -190,10 +277,6 @@ function AT.GetDungeonPreparationEvidence(result,place,quest,status,arrival)
             s.note="Quest tool not in your bags. "..p[4]
         end
     end
-    local function nativeID() if GetInstanceInfo then return select(8,GetInstanceInfo()) end end
-    local expected=f(arrival,"instanceID")
-    local isHere=inside==true and kind=="party" and f(arrival,"inside")==true and id(expected)
-        and safe(nativeID)==expected and safe(AT.ForeverDungeonName,expected)==p[2]
     if isHere and progress then
         s.phase="objectives"
         s.activeLabel=progress.allKills and p[7] or p[5]

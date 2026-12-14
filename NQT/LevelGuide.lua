@@ -8352,11 +8352,127 @@ function AT.GetDungeonBrowseStatusText(q,wait)
     if q.held then return q.status=="Turn in" and not wait and "Ready to turn in" or "In progress" end
     return q.status
 end
-local function drawGuideObjectives(w,q,location,place)
+local drawGuideObjectives
+do
+-- An existing signed Rank instruction can fill a bare Browse counter.
+-- Each surveyed row binds the site and typed objective, not a target pin.
+local browseFieldSites={
+    [559]={1424,3,381400,3716,"item"},
+    [1003]={1439,3,380986,5414,"item"},
+    [2078]={1439,1,382065,6669,"monster"},
+    [2118]={1439,1,381874,11836,"monster"},
+    [6135]={1423,3,383449,15850,"item"},
+    [6389]={1422,2,383866,15044,"item"},
+    [6390]={1422,2,383889,15044,"item"},
+    [89037]={1447,3,459545,238385,"item"},
+    [91725]={1429,3,463308,247805,"item"},
+    [91770]={2482,2,463415,248366,"monster"},
+    [92329]={2482,1,464808,251488,"monster"},
+    [92528]={2521,2,464975,252078,"monster"},
+    [92834]={2521,3,465649,255658,"item"},
+    [92959]={2482,1,475157,268220,"monster"},
+    [93831]={2482,3,470335,262818,"item"},
+    [93949]={2521,1,468000,257066,"monster"},
+    [94481]={2548,1,468777,256749,"monster"},
+    [95041]={1426,3,469660,267413,"item"},
+    [95508]={1413,1,470749,261367,"monster"},
+    [95534]={1416,2,470850,217305,"monster"},
+    [95611]={2482,1,471046,262049,"monster"},
+    [95955]={2548,1,471711,263190,"monster"},
+    [96435]={2482,2,474262,266513,"monster"},
+    [97536]={1446,1,476060,269319,"monster"},
+    [98293]={1437,3,477300,280369,"item"},
+    [99411]={1412,1,480147,277154,"monster"},
+    [99435]={1453,2,480182,12580,"monster"},
+}
+local function browseFieldInstruction(w,q,place,original)
+    local spec=browseFieldSites[q.id]
+    if not spec or w.mode~="zones" or w.selectedQuest~=q.id or not (q.held and q.confirmed and q.status=="In log")
+        or q.journeyFailed or q.journeyUnavailable or not place or place.kind~="zone" or place.map~=spec[1]
+        or not original or not (Q and M) or not rawequal(Q,C_QuestLog) or not rawequal(M,C_Map) then return end
+    local id,site,character=q.id,spec[1],AT.char
+    local faction=safe(UnitFactionGroup,"player")
+    local version,build=safe(GetBuildInfo)
+    local function outside()
+        return rawequal(AT.char,character) and w.mode=="zones" and w.selectedQuest==id
+            and safe(UnitFactionGroup,"player")==faction and safe(IsInInstance)==false and safe(IsIndoors)==false
+            and safe(IsSwimming)==false and safe(IsFlying)==false and safe(UnitOnTaxi,"player")==false
+            and safe(UnitInVehicle,"player")==false and safe(UnitIsDeadOrGhost,"player")==false
+    end
+    if version~="1.60.1" or not build or (faction~="Alliance" and faction~="Horde") or not outside() then return end
+    local function atSite()
+        local chart=mapInfo(site)
+        local kind=field(chart,"mapType")
+        return field(chart,"mapID")==site and (kind==3 or site==1453 and kind==2)
+            and safe(M.GetBestMapForUnit,"player")==site and safe(Q.GetQuestUiMapID,id,false)==site
+    end
+    local function open()
+        local complete=safe(Q.IsComplete,id)
+        return (complete==false or complete==0) and safe(Q.IsOnQuest,id)==true and safe(Q.ReadyForTurnIn,id)==false
+            and safe(Q.IsFailed,id)==false and safe(Q.IsQuestDisabledForSession,id)==false
+            and safe(Q.IsQuestFlaggedCompleted,id)==false
+    end
+    if not atSite() or not open() then return end
+    local index=safe(Q.GetLogIndexForQuestID,id)
+    local log=positive(index) and safe(Q.GetInfo,index)
+    if field(log,"questID")~=id or field(log,"title")~=q.name then return end
+    for _,k in ipairs({"isHidden","isHeader","isComplete","isTask"}) do
+        local value=rawget(log,k)
+        if not plain(value) or value~=nil and value~=false and (k~="isComplete" or value~=0) then return end
+    end
+    local function typed(row,keys,expected)
+        local present
+        for _,key in ipairs(keys) do
+            local value=rawget(row,key)
+            if not plain(value) or value~=nil and value~=expected then return end
+            if value==expected then present=true end
+        end
+        return present
+    end
+    local function objective(list,text,have,need)
+        if not plain(list) or type(list)~="table" or next(list)~=1 or #list~=1 or next(list,1)~=nil then return end
+        local o=rawget(list,1)
+        if type(o)~="table" or not plain(o) or field(o,"finished")~=false or field(o,"type")~=spec[5]
+            or field(o,"text")~=text or field(o,"numRequired")~=need or field(o,"numFulfilled")~=have
+            or not typed(o,{"objectiveID","objectiveId"},spec[3])
+            or not typed(o,spec[5]=="item" and {"itemID","itemId"}
+                or {"npcID","npcId","creatureID","creatureId","monsterID","monsterId"},spec[4]) then return end
+        for _,k in ipairs({"isHidden","hidden","isLocked","isAvailable","questID","questId"}) do
+            local value=rawget(o,k)
+            local wanted=(k=="questID" or k=="questId") and id or k=="isAvailable"
+            if not plain(value) or value~=nil and value~=wanted then return end
+        end
+        return o
+    end
+    local hero=w.heroAction
+    local text=original.text
+    if not validName(text) or #text>190 or safe(hero and hero.GetText,hero)~="Next objective: "..text then return end
+    local list=safe(Q.GetQuestObjectives,id)
+    if type(list)~="table" or not plain(list) then return end
+    local first=rawget(list,1)
+    local count,total=field(first,"numFulfilled"),field(first,"numRequired")
+    if not number(count) or not positive(total) or count~=floor(count) or total~=floor(total) or count>=total then return end
+    local row=objective(list,text,count,total)
+    if not row then return end
+    local note
+    if spec[2]==1 then note=safe(AT.GetRankQuestCreditActionHint,id,row)
+    elseif spec[2]==2 then note=safe(AT.GetRankQuestNativeActionNote,id,row,list)
+    else note=safe(AT.GetRankQuestAuthoredCollectionPlace,id,spec[4],row,list) end
+    local currentVersion,currentBuild=safe(GetBuildInfo)
+    if not validName(note) or #note>260 or currentVersion~=version or currentBuild~=build or not outside() or note:find("[|%c]") or not rawequal(C_Map,M) or not rawequal(C_QuestLog,Q)
+        or not atSite() or not open() or not objective(safe(Q.GetQuestObjectives,id),text,count,total)
+        or safe(hero.GetText,hero)~="Next objective: "..text then return end
+    return note
+end
+drawGuideObjectives=function(w,q,location,place)
     local panel,content=w.objectives,w.objectivesContent
     local dossier=w.dungeonDossier
     local chainView=dossier and w.dungeonDossierChain
     local rows=not chainView and AT.GetLevelGuideObjectiveRows(q.id) or {}
+    local direction=not chainView and browseFieldInstruction(w,q,place,rows[1])
+    if direction then
+        table.insert(rows,2,{kind="description",text="How to complete: "..direction})
+    end
     if not chainView and w.mode=="dungeons" and place and not q.dungeonExteriorPhase then
         local steps=AT.GetDungeonGuideWalkthrough(q,place,w.result)
         for i=#steps,1,-1 do table.insert(rows,1,steps[i]) end
@@ -8485,6 +8601,7 @@ local function drawGuideObjectives(w,q,location,place)
     content:SetHeight(max(25,offset+3))
     local scroll=panel.scroll
     scroll:SetVerticalScroll(min(scroll:GetVerticalScroll(),max(0,content:GetHeight()-scroll:GetHeight())))
+end
 end
 startDescription=function(g)
     if not g then return "" end
