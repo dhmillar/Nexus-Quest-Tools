@@ -11905,9 +11905,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end
     -- Dungeon prep uses a separate provider and isn't in prospectRank.
     -- Inspect a few previously verified local starts only on deliberate
-    -- Leveling/Compare entry. A recovered reward wakes the normal census;
-    -- never upgrade estimates or change a cached offer in this probe.
-    local function lateDungeonPickupReward(s,Q,open,reward)
+    -- Leveling/Compare entry. An exact withdrawal or recovered reward
+    -- wakes the normal census; never change a cached offer in this probe.
+    local function lateDungeonPickupInput(s,Q,open,reward)
         local cache,stamp=frame.activityCache,s.levelingOfferIdentity
         if not (cache and cache.snapshot==s and cache.owner==stamp.owner and cache.guid==stamp.guid
             and cache.faction==stamp.faction and cache.level==stamp.level and cache.rawMapID==cache.mapID
@@ -11921,25 +11921,41 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local f=_G[panel]
             if f and read(f.IsVisible,f)==true then return false end
         end
-        local seen,n={},0
+        local seen,n,band={},0,0
         local function changed(p)
             local t,step,e=p.token,p.steps and p.steps[1],p.evidence
             local q=t and t.questID
-            if not (n<12 and p.kind=="dungeon" and p.stage=="prep" and p.disposition=="actionable" and id(q)
+            local outside=t and (t.prepBelowBand or t.prepAboveBand)
+            if not ((outside and band<4 or not outside and n<12) and p.kind=="dungeon" and p.stage=="prep" and p.disposition=="actionable" and id(q)
                 and q~=open and not seen[q] and t.method=="map_offer" and not t.inPerson
-                and not (t.prepBelowBand or t.prepAboveBand) and id(t.entity)
                 and t.owner==stamp.owner and t.guid==stamp.guid and t.faction==stamp.faction and t.level==stamp.level
                 and t.mapID==s.currentMap and safeTitle(t.actor) and pickupCoord(t.x) and pickupCoord(t.y)
                 and step and step.kind=="pickup" and step.actionable==true and step.routeEvidence=="scene"
                 and step.questID==q and step.mapID==t.mapID and step.actor==t.actor and step.x==t.x and step.y==t.y
                 and e and e.rewardScope=="after_dungeon_quest" and id(e.available)
                 and not (id(e.deferredRewards) or id(e.reportedZeroRewards))) then return false end
-            seen[q],n=true,n+1
+            -- Native withdrawal is tied to the exact quest ID, and is
+            -- allowed at an independently matched chart contact that is
+            -- missing a numeric NPC ID. Keep that ID required for XP.
+            if not id(t.entity) and read(AT.MatchLevelGuideMapOfferContact,q,t.mapID,t.x,t.y,
+                t.faction=="Alliance" and 1 or 2)~=t.actor then return false end
+            seen[q]=true
+            if outside then band=band+1 else n=n+1 end
             local places=read(AT.ForeverDungeonsForQuest,q)
-            if not (type(places)=="table" and #places==1 and places[1]==p.title
-                and read(Q.IsOnQuest,q)==false and read(Q.IsQuestFlaggedCompleted,q)==false
-                and read(Q.IsQuestDisabledForSession,q)==false and read(Q.IsQuestTrivial,q)==false
-                and read(Q.IsRepeatableQuest,q)==false and read(Q.IsQuestReplayable,q)~=true) then return false end
+            if not (type(places)=="table" and #places==1 and places[1]==p.title) then return false end
+            local disabled,trivial=read(Q.IsQuestDisabledForSession,q),read(Q.IsQuestTrivial,q)
+            if disabled==true or trivial==true then return true end
+            local paid=read(Q.IsQuestFlaggedCompleted,q)
+            local repeatable=read(Q.IsRepeatableQuest,q)
+            local replay=read(Q.IsQuestReplayable,q)
+            if paid==true then
+                return repeatable==false and replay~=true and exactFreshRedemption(Q,s,q) or false
+            end
+            local held=read(Q.IsOnQuest,q)
+            -- Out-of-band quests are individual preparation only. They
+            -- can lose a confirmed pickup but gain no XP comparison here.
+            if t.prepBelowBand or t.prepAboveBand or not id(t.entity) or held~=false or paid~=false
+                or disabled~=false or trivial~=false or repeatable~=false or replay==true then return false end
             local value=read(reward,q)
             if not id(value) then value=read(Q.GetQuestRewardXP,q) end
             return id(value) and value<=2147483647 and value~=e.reportedXP
@@ -11954,7 +11970,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local rows=p[key]
                 for j=1,type(rows)=="table" and math.min(4,#rows) or 0 do
                     if changed(rows[j]) then return true end
-                    if n>=12 then return false end
+                    if n>=12 and band>=4 then return false end
                 end
             end
         end
@@ -11967,8 +11983,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     function w:HasFreshLevelingRewardInput()
         local s,Q=autoProspectSnapshot(self)
         local reward=_G.GetQuestLogRewardXP
-        if not s or prospectCensus~=s or (type(reward)~="function"
-            and type(Q.GetQuestRewardXP)~="function") then return false end
+        if not s or prospectCensus~=s then return false end
+        if type(reward)~="function" and type(Q.GetQuestRewardXP)~="function" then
+            return lateDungeonPickupInput(s,Q,nil,reward)
+        end
         local panel,accept=_G.QuestFrameDetailPanel,_G.QuestFrameAcceptButton
         local open=panel and accept and read(panel.IsVisible,panel)==true
             and read(accept.IsVisible,accept)==true and read(GetQuestID) or nil
@@ -11999,7 +12017,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 end
             end
         end
-        return lateDungeonPickupReward(s,Q,open,reward)
+        return lateDungeonPickupInput(s,Q,open,reward)
     end
     -- A native phase flag can change before the same stock map marker
     -- changes. Only deliberate Auto visits can recheck these exact IDs.
