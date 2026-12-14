@@ -1,2 +1,2 @@
-* Fixed delayed walking route display when the game changes the tracked quest and zone together. Covers 20 verified existing paths across three borders, without changing their path, destination, or pins.
-* Dungeon Browse now prioritizes a verified outdoor objective before directing you to the dungeon entrance. In Uldaman's focused prerequisite view, the verified Badlands objective is shown before the quest is ready to turn in.
+* Quest Search's Required-only view now shows a collapsible choice when one of several quests can satisfy a prerequisite. It marks the choice met once an option is completed.
+* Flight guidance no longer points to a button that the game reports has a different final stop when no verified alternative is available. Valid flight instructions are preserved.
