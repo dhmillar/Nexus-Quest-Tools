@@ -1143,6 +1143,7 @@ local function exteriorProof(t)
     local qx,qy=call(function()return projected:GetXY()end)
     if not (finite(back) and back==world and finite(qx) and finite(qy) and (qx-bx)^2+(qy-by)^2<=.1^2
         and call(AT.IsRecoveredWaypointOriginGround,{map=t.map,x=x,y=y},world,bx,by,z)==true) then return end
+    if t.crossChart and not t.crossChart(bx,by,world) then return end
     local manual=(t.taxi or t.advance) and t.source=="selected" or t.advance and t.source=="watched"
     local goal=call(manual and t.selectedReader or AT.ReadAutomaticExteriorPoint,t.quest,t.map,t.source)
     if manual then
@@ -1203,7 +1204,7 @@ local function currentSelectedTaxiGround(t,expected,lateGoal)
     if exteriorProof(current) then return current end
 end
 
-local function selectedQuestSwitch()
+local function selectedQuestSwitch(cross)
     local old=painted
     local snap=old and old.snapshot
     local prior=snap and snap.selected
@@ -1215,15 +1216,52 @@ local function selectedQuestSwitch()
         and not (snap.path.verifiedDryFeeder or snap.path.durotarFloorArc or snap.path.teldrassilFloorArc)
         and finite(now) and finite(old.at) and now>=old.at and now-old.at<=.8) then return end
     local map=call(C_Map and C_Map.GetBestMapForUnit,"player")
-    if not finite(map) or map~=old.map then return end
+    if not finite(map) then return end
+    if not cross and map~=old.map then return nil,map end
+    if cross and (
+        not rawequal(cross.paint,old) or cross.from~=old.map or cross.to~=map or cross.from==map
+        or not old.minimapData or old.minimapData.rawPlayerChart~=old.map
+        or old.minimapData.recoveredOrigin or old.coldGround or old.bodyX) then return end
     local quest,source=call(AT.GetWalkingNavigationID)
-    if not (finite(quest) and quest>0 and quest~=snap.quest and ordinary(source) and source=="selected") then return end
-    local t=notePausedAutomaticRoute(quest,"selected",old.map,nil,false,true)
+    if not (finite(quest) and quest>0 and quest~=snap.quest and ordinary(source) and source=="selected")
+        or cross and quest~=cross.quest then return end
+    local t=notePausedAutomaticRoute(quest,"selected",map,nil,false,true)
     if not (t and t.side==old.faction and rawequal(painted,old)) then return end
     local owner,epoch=call(t.pinEpoch)
     if not ordinary(owner) or not finite(epoch) or epoch~=t.epoch then return end
+    if cross then
+        if epoch~=cross.epoch or not rawequal(cross.owner,owner) or not rawequal(cross.epochReader,t.pinEpoch)
+            or not rawequal(cross.maps,t.maps) or not rawequal(cross.char,t.owner) then return end
+        local maps=t.maps
+        local info,hit,vector=maps.GetMapInfo,maps.GetMapInfoAtPosition,CreateVector2D
+        if not (ordinary(info) and type(info)=="function" and ordinary(hit) and type(hit)=="function"
+            and ordinary(vector) and type(vector)=="function") then return end
+        local kinds=Enum and Enum.UIMapType
+        local zone,continent=kinds and kinds.Zone or 3,kinds and kinds.Continent or 2
+        local parent=t.parent
+        local function typed(row,id,kind,up)
+            if not ordinary(row) or type(row)~="table" then return false end
+            local a,b,c=rawget(row,"mapID"),rawget(row,"mapType"),rawget(row,"parentMapID")
+            return finite(a) and a==id and finite(b) and b==kind and finite(c) and c==up
+        end
+        t.crossChart=function(x,y,w)
+            if not (rawequal(info,maps.GetMapInfo) and rawequal(hit,maps.GetMapInfoAtPosition)
+                and rawequal(vector,CreateVector2D) and w==(parent==1415 and 0 or 1)
+                and typed(call(info,cross.from),cross.from,zone,parent)
+                and typed(call(info,parent),parent,continent,947)) then return false end
+            local id,v=call(t.inverse,w,call(vector,x,y),parent)
+            local a,b=call(function()return v:GetXY()end)
+            if not (finite(id) and id==parent and frac(a,b) and (a~=0 or b~=0)) then return false end
+            local world,p=call(t.forward,parent,v)
+            local u,k=call(function()return p:GetXY()end)
+            return finite(world) and world==w and finite(u) and finite(k) and (u-x)^2+(k-y)^2<=.10^2
+                and typed(call(hit,parent,a,b),t.map,zone,parent)
+                and rawequal(info,maps.GetMapInfo) and rawequal(hit,maps.GetMapInfoAtPosition)
+                and rawequal(vector,CreateVector2D)
+        end
+    end
     local point,x,y=exteriorProof(t)
-    if not point or point.map~=old.map or point.x==prior.x and point.y==prior.y or not rawequal(painted,old) then return end
+    if not point or point.map~=map or not cross and point.x==prior.x and point.y==prior.y or not rawequal(painted,old) then return end
     t.stockSwitch,t.switchX,t.switchY,t.pinOwner=true,x,y,owner
     return {scope=t,old=old}
 end
@@ -3843,6 +3881,50 @@ function AT.InitQuestRoute()
     local interiorWake,manualWake,selectedEndpointWake,indoorPinWake
     local manualChartWake,otherNormalEvent,vehicleExitWake,vehicleChartWake
     local selectedTaxiEvents={await=awaitingSelectedTaxiChart,captureSwitch=selectedQuestSwitch,applySwitch=currentSelectedQuestSwitch}
+    -- Stock's two separate signals can describe one selection on a new
+    -- chart. Only remember the exact coalesced pair, never a position or
+    -- a means of reaching that chart. Ordinary reconciliation still runs.
+    function selectedTaxiEvents.noteChartSwitch(event,first,second,seenMap)
+        if selectedTaxiEvents.chartSwitchBlocked then return end
+        local old=painted
+        if not (AT.db and AT.db.autoFocus==false and old and old.minimapData
+            and old.minimapData.rawPlayerChart==old.map and selectionSource=="selected" and routeStatus=="routed"
+            and not (scopeTurnIn or scopeGuide or scopeWaypoint or exteriorWake)) then return end
+        local selected=event=="SUPER_TRACKING_CHANGED" and ordinary(first) and first==nil
+            and ordinary(second) and second==nil
+        local tagged=event=="PLAYER_MAP_CHANGED" and finite(first) and first==old.map
+            and finite(second) and second>0 and second%1==0 and second~=first
+        local pending=selectedTaxiEvents.chartSwitch
+        local zone=pending and event=="ZONE_CHANGED_NEW_AREA" and ordinary(first) and first==nil
+            and ordinary(second) and second==nil
+        if not (selected or tagged or zone) then selectedTaxiEvents.chartSwitchBlocked=true;return end
+        if selected and not (pending or seenMap) then return end
+        local maps=C_Map
+        local map=seenMap or call(maps and maps.GetBestMapForUnit,"player")
+        if not finite(map) or map<=0 or map%1~=0 or map==old.map or tagged and map~=second then
+            selectedTaxiEvents.chartSwitchBlocked=true;return
+        end
+        if zone then
+            if pending.to~=map or not rawequal(pending.paint,old) or not rawequal(pending.maps,maps)
+                or not rawequal(pending.char,AT.char) then selectedTaxiEvents.chartSwitchBlocked=true end
+            return
+        end
+        local r=pending
+        if not r then
+            local read=AT.GetSignedOverviewPinEpoch
+            local owner,epoch=call(read)
+            if not ordinary(owner) or not finite(epoch) then selectedTaxiEvents.chartSwitchBlocked=true;return end
+            r={paint=old,from=old.map,to=map,epochReader=read,owner=owner,epoch=epoch,maps=maps,char=AT.char}
+            selectedTaxiEvents.chartSwitch=r
+        elseif not rawequal(r.paint,old) or r.to~=map or not rawequal(r.maps,maps) or not rawequal(r.char,AT.char) then
+            selectedTaxiEvents.chartSwitchBlocked=true;return
+        end
+        if tagged then r.tagged=true;return end
+        local quest,source=call(AT.GetWalkingNavigationID)
+        if not finite(quest) or quest<=0 or quest==scopeQuest or not ordinary(source) or source~="selected"
+            or r.quest and r.quest~=quest then selectedTaxiEvents.chartSwitchBlocked=true;return end
+        r.quest=quest
+    end
     local function plottedReadyFinisher()
         local snapshot=painted and painted.snapshot
         if scopeTurnIn and selectionSource=="nearby-turn-in" and snapshot and snapshot.path
@@ -3942,6 +4024,7 @@ function AT.InitQuestRoute()
             else return end
         else
             normalEvent=true
+            local switchChart
             if event=="SUPER_TRACKING_CHANGED" and ordinary(questID) and questID==nil and ordinary(nextMap) and nextMap==nil then
                 if not selectedTaxiEvents.switchBlocked and AT.db and AT.db.autoFocus==false then
                     local pending=selectedTaxiEvents.questSwitch
@@ -3951,11 +4034,12 @@ function AT.InitQuestRoute()
                             selectedTaxiEvents.switchBlocked=true
                         end
                     else
-                        selectedTaxiEvents.questSwitch=selectedTaxiEvents.captureSwitch()
+                        selectedTaxiEvents.questSwitch,switchChart=selectedTaxiEvents.captureSwitch()
                         if not selectedTaxiEvents.questSwitch then selectedTaxiEvents.switchBlocked=true end
                     end
                 end
             else selectedTaxiEvents.switchBlocked=true end
+            selectedTaxiEvents.noteChartSwitch(event,questID,nextMap,switchChart)
             local selected=taxiAuto
             if selected and selected.source=="selected" and routeStatus=="not_walking" then
                 -- A chart event can share the return frame. It only
@@ -4007,6 +4091,7 @@ function AT.InitQuestRoute()
                 normalEvent,manualChartWake,otherNormalEvent,vehicleChartWake=nil,nil,nil,nil
                 selectedTaxiEvents.notice,selectedTaxiEvents.conflict,selectedTaxiEvents.settled=nil,nil,nil
                 selectedTaxiEvents.questSwitch,selectedTaxiEvents.switchBlocked=nil,nil
+                selectedTaxiEvents.chartSwitch,selectedTaxiEvents.chartSwitchBlocked=nil,nil
             end
             pcall(updateStockQuestArrow);updateObserver();return
         end
@@ -4019,8 +4104,10 @@ function AT.InitQuestRoute()
             local selectedNotice=not selectedTaxiEvents.conflict and selectedTaxiEvents.notice
             local settled=selectedTaxiEvents.settled
             local questSwitch=not selectedTaxiEvents.switchBlocked and selectedTaxiEvents.questSwitch
+            local chartSwitch=not selectedTaxiEvents.chartSwitchBlocked and selectedTaxiEvents.chartSwitch
             selectedTaxiEvents.notice,selectedTaxiEvents.conflict,selectedTaxiEvents.settled=nil,nil,nil
             selectedTaxiEvents.questSwitch,selectedTaxiEvents.switchBlocked=nil,nil
+            selectedTaxiEvents.chartSwitch,selectedTaxiEvents.chartSwitchBlocked=nil,nil
             local manual,endpoint,leftInterior=manualWake,selectedEndpointWake,indoorPinWake
             local vehicle=vehicleExitWake
             local vehicleChart=vehicle and rawequal(vehicleChartWake,vehicle) and not otherNormalEvent
@@ -4152,6 +4239,10 @@ function AT.InitQuestRoute()
                 elseif questSwitch and not (wake or advanced or moved or first or outside or wakingManual) then
                     local replacement=selectedTaxiEvents.applySwitch(questSwitch)
                     if replacement then exteriorWake=replacement end
+                elseif chartSwitch and chartSwitch.tagged and chartSwitch.quest
+                    and not (wake or advanced or moved or first or outside or wakingManual or exteriorWake) then
+                    local replacement=selectedTaxiEvents.captureSwitch(chartSwitch)
+                    if replacement then exteriorWake=replacement.scope end
                 end
                 if normal or wake or advanced or moved or first or outside or wakingManual or confirmed
                     or pose and wakeNewFocusPose(pose) then AT.RefreshQuestRoute() end

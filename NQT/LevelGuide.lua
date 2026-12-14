@@ -16479,6 +16479,13 @@ render=function()
                 pinKey=("%d:handin:%d:%.5f:%.5f"):format(prior.priorID,map,prior.recipientX,prior.recipientY)
             end
             dossierLabel="PREREQUISITE HAND-IN"
+        elseif prior.phase=="objectives" and prior.objective and positive(prior.objective.map)
+            and validPoint(prior.objective.x,prior.objective.y) then
+            local objective=prior.objective
+            map=objective.map
+            dest={map=map,x=objective.x,y=objective.y,name="Current prerequisite objective",phase="objectives"}
+            pinKey=("%d:objective:%d:%.5f:%.5f"):format(prior.priorID,map,objective.x,objective.y)
+            dossierLabel="PREREQUISITE OBJECTIVE"
         else
             dossierLabel=prior.phase=="ready" and "PREREQUISITE HAND-IN" or "PREREQUISITE OBJECTIVES"
         end

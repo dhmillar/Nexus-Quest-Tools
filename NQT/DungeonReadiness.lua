@@ -877,6 +877,89 @@ local function openPickupMenu(row,result,scope,place,memo)
     return menu.guid,difficulty
 end
 
+-- Accept a held exterior objective only where live quest identity,
+-- phase, native map/point, and a matching unfinished objective witness
+-- all agree. This is an objective preview, never instance access or XP.
+local function heldExteriorObjective(result,q,scope)
+    if not (scope and field(q,"held")==true and field(q,"confirmed")==true and field(q,"status")=="In log"
+        and not (q.journeyUnavailable or q.journeyFailed or q.journeyActiveRepeat or q.levelingPayoutDelay
+            or q.levelingReputationDelay or q.journeySplitDungeonProgress or q.journeyWingMap~=nil)
+        and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
+        and safe(IsInRaid)==false and safe(UnitIsDeadOrGhost,"player")==false) then return end
+    local version,build=safe(GetBuildInfo)
+    build=tonumber(build)
+    if version~="1.60.1" or build~=71139 and build~=71309 and build~=71346 then return end
+    local id=q.id
+    local Q=C_QuestLog
+    local def=field(AT.ForeverLevelGuideQuests,id)
+    local signed=field(field(AT.NQTDB,"ObjectiveSpots"),id)
+    if not (positive(id) and title(q.name) and field(def,9)==q.name and usable(signed,"table")
+        and #signed>=1 and #signed<=8 and field(result.completed,id)==false
+        and field(result.listedQuestIDs,id)==true and not (field(result.hiddenQuestIDs,id)
+            or field(result.retiredPending,id) or field(field(scope.owner,"levelGuideTurnIns"),id))
+        and safe(Q.IsOnQuest,id)==true and safe(Q.IsQuestFlaggedCompleted,id)==false
+        and safe(Q.IsQuestDisabledForSession,id)==false and safe(Q.IsFailed,id)==false
+        and safe(Q.IsRepeatableQuest,id)==false and safe(Q.IsQuestReplayable,id)~=true
+        and safe(Q.ReadyForTurnIn,id)==false) then return end
+    local starterSide,allowed
+    local side=scope.faction=="Alliance" and 1 or 2
+    for _,pack in ipairs({AT.LevelGuideQuestGivers or {},AT.LevelGuideMoreOffers or {}}) do
+        for _,r in ipairs(field(pack,id) or {}) do
+            local faction=field(r,4)
+            if faction==0 or faction==1 or faction==2 then
+                starterSide=true
+                allowed=allowed or faction==0 or faction==side
+            end
+        end
+    end
+    if starterSide and not allowed then return end
+    local index=safe(Q.GetLogIndexForQuestID,id)
+    local row=positive(index) and index<=128 and safe(Q.GetInfo,index)
+    local complete=field(row,"isComplete")
+    if not (field(row,"questID")==id and field(row,"title")==q.name and field(row,"level")==field(def,2)
+        and field(row,"isHeader")==false and field(row,"isHidden")==false and field(row,"isTask")==false
+        and (complete==false or complete==0)) then return end
+    local m=safe(Q.GetQuestUiMapID,id,true)
+    local also=safe(_G.GetQuestUiMapID,id,true)
+    local area=chart(m)
+    if not (area and safe(AT.GetLevelGuidePlayerZoneChart,m)==m and (also==nil or also==0 or also==m)) then return end
+    local x,y=safe(Q.GetNextWaypointForMap,id,m)
+    if not (xy(x,y) and x>0 and y>0 and x<1 and y<1) then return end
+    local phase=safe(AT.GetLevelGuideFollowHeldMapProof,q,"objectives",result)
+    if field(phase,"map")~=m or phase.x~=x or phase.y~=y then return end
+    local data,live=field(def,10),safe(Q.GetQuestObjectives,id)
+    if not (usable(data,"table") and usable(live,"table") and #data>=1 and #data<=8 and #live==#data) then return end
+    local matched=false
+    local count=0
+    for i,o in pairs(live) do
+        count=count+1
+        if not positive(i) or i>#data or count>#data then return end
+        local d=data[i]
+        local kind=field(d,1)==1 and "monster" or field(d,1)==2 and "item"
+        local entity,n=field(d,2),field(d,3)
+        local liveID=kind=="item" and field(o,"itemID") or field(o,"npcID") or field(o,"creatureID")
+        local done,have=field(o,"finished"),field(o,"numFulfilled")
+        local text=field(o,"text")
+        if not (kind and positive(entity) and positive(n) and field(o,"type")==kind and field(o,"numRequired")==n
+            and (liveID==nil or liveID==entity) and title(text) and type(done)=="boolean" and number(have)
+            and have%1==0 and have<=n and done==(have==n)
+            and safe(AT.IsScriptedQuestObjective,id,o,text)==false) then return end
+        for _,w in ipairs(signed) do
+            local points=field(w,4)
+            if field(w,1)==kind and field(w,2)==entity and field(w,3)==n
+                and usable(points,"table") and #points>=1 and #points<=128 then
+                for _,p in ipairs(points) do
+                    if field(p,1)==m and xy(field(p,2),field(p,3)) and math.abs(x-p[2])+math.abs(y-p[3])<=.018 then
+                        if done then return end -- old completed point cannot drive this phase
+                        matched=true
+                    end
+                end
+            end
+        end
+    end
+    if matched and count==#data then return {map=m,area=area,x=x,y=y} end
+end
+
 -- A hard-locked quest isn't an available quest row. Keep each eligible
 -- independent blocker in a separate read-only Browse review. Never award
 -- pickup availability, XP, party access or a route from a prerequisite.
@@ -995,6 +1078,23 @@ local function dungeonPrerequisiteRecoveries(result,place,plan,scope,focusID)
         end
         if map then return actor,chart(map),map,x,y end
     end
+    local function verifiedPrerequisiteObjective(prior,name)
+        local point
+        for _,place in ipairs(field(result,"places") or {}) do
+            if place.kind=="zone" or place.kind=="dungeon" then
+                for _,q in ipairs(place.quests or {}) do
+                    if q.id==prior and q.name==name and q.held and q.confirmed then
+                        local here=heldExteriorObjective(result,q,scope)
+                        if here then
+                            if point and (point.map~=here.map or point.x~=here.x or point.y~=here.y) then return end
+                            point=here
+                        end
+                    end
+                end
+            end
+        end
+        return point
+    end
     local function corroboratedReady(prior,record)
         local definitions=field(record,10)
         local objectives=safe(Q.GetQuestObjectives,prior)
@@ -1070,13 +1170,14 @@ local function dungeonPrerequisiteRecoveries(result,place,plan,scope,focusID)
             actor,area,recipientMap,recipientX,recipientY=verifiedRecipient(found.id,found.name)
         end
         if contact then actor,area=contact.actor,contact.area end
+        local objective=qualified and found.phase=="objectives" and verifiedPrerequisiteObjective(found.id,found.name) or nil
         return {owner=owner,guid=scope.guid,faction=scope.faction,level=scope.level,raw=scope.rawMapID,place=place.id,
             blockedID=candidate.id,blockedName=candidate.name,priorID=qualified and found.id or contact and offered or nil,
             phase=qualified and found.phase or contact and "pickup" or nil,
             priorName=(qualified or contact) and name or nil,label=label,actor=actor,area=area,
             entity=contact and contact.entity or nil,contactMap=contact and contact.map or nil,
             x=contact and contact.x or nil,y=contact and contact.y or nil,
-            recipientMap=recipientMap,recipientX=recipientX,recipientY=recipientY}
+            recipientMap=recipientMap,recipientX=recipientX,recipientY=recipientY,objective=objective}
     end
     local reviews={}
     for _,candidate in ipairs(candidates) do
@@ -1140,6 +1241,8 @@ function AT.ReadDungeonPrerequisiteReviewText(recovery)
             .."Then recheck the dungeon follow-up."
     end
     if recovery.phase~="ready" then
+        local area=field(recovery.objective,"area")
+        if title(area) then opening=opening.." Current objective in "..area..". This map does not plot a route." end
         opening=opening.."\n\n"..(#lines>0 and table.concat(lines,"\n") or "Check its remaining steps in WoW's quest log.")
     end
     return opening
@@ -1378,6 +1481,9 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
         local objectiveChart=field(r.quest,"journeyLocalObjectiveMap")
         local substep=safe(AT.GetLevelGuideDungeonSubstep,r.quest)
         local submap,subtitle=field(substep,"map"),field(substep,"text")
+        local outside=inspectScene and selected and not (substep or upperWing or prep
+            or plan.preparation and plan.preparation.activeLabel or chart(objectiveChart))
+            and heldExteriorObjective(result,r.quest,scope)
         if chart(submap) and title(subtitle) then
             next("objectives",subtitle,r,submap)
         elseif field(substep,"resolveBeforeEntry")==true then
@@ -1389,6 +1495,9 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
                 plan.preparation.phase=="objectives" and "exact_quest_requirements" or "quest_requirements_only")
         elseif chart(objectiveChart) then
             next("objectives","Continue "..r.name.." in "..chart(objectiveChart)..".",r,objectiveChart)
+        elseif outside then
+            next("objectives","Continue "..r.name.." in "..outside.area.." before entering the dungeon.",
+                r,outside.map,nil,nil,nil,"verified_exterior_objective")
         elseif isHere then
             next("objectives","Continue "..r.name.." inside "..plan.title..".",r,floorID)
         elseif prep then
