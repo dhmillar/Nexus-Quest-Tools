@@ -1,2 +1,2 @@
-- Dungeon Browse correctly shows missing item counts instead of directing you to turn in 15 incomplete collection quests across 11 dungeons. Ready returns when the game confirms the items have been collected.
-- For eight signed item quests across five zones, the selected route returns to the item objective if the game withdraws readiness and confirms that items are missing. The normal solver and pin ownership stay unchanged.
+- Level Guide opens even when the game has not reported your world map or dungeon floor yet. Dungeon quest details remain available without guessing your position, and recommendations resume when the map becomes available.
+- Verified the opening fix in ten signed dungeon instances, an unidentified instance and two outdoor contexts. Nearby-party ranking and collection quest progress still pass their regression checks.
