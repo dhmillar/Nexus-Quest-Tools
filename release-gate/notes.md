@@ -1,5 +1,5 @@
-## Dungeon Browse
-- Selecting a quest checks its current status immediately. Failed or disabled quests, lost turn-in readiness, and quests that leave the log no longer show stale badges or totals. The selected quest stays visible if its status moves it down the list.
+## Level Guide
+- Near the next level, Main and Top 10 can recommend a nearby set of eligible quests that covers the remaining XP instead of a higher-total plan split between distant zones. Quests that share a destination count together, and unclear travel or rewards are not used to overrule the current recommendation.
 
-## Walking routes
-- After a confirmed vehicle exit, same-zone walking directions to an existing pin recover when the normal position reading is briefly blank and the addon can independently verify dry ground. Unproven or cross-zone handoffs are unchanged.
+## Quest directions
+- A verified objective change can update the line for the quest you already selected, without waiting for a separate path event. Duplicate notifications do not trigger a second route calculation. Manual pins and existing routes stay intact.
