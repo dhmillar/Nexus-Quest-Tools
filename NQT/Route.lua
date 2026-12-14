@@ -959,7 +959,7 @@ end
 
 -- The control signal is not position, a flight ID, or arrival. Only the
 -- current ordinary dry position under this same exact pin can wake a walk.
-local function manualTaxiPose(t,initial)
+local function manualTaxiPose(t,initial,noteMissingPosition)
     local now=call(GetTime)
     if not finite(now) or now<t.at or now-t.at>.8 or not manualTaxiPhase(t,false)
         or (t.indoor or t.changedTaxiChart or t.seatReader or t.sameTaxiChart) and not manualPinProviderCurrent(t) then return end
@@ -973,16 +973,23 @@ local function manualTaxiPose(t,initial)
         if not ok or not ordinary(v) then return end
         local a,b=xy(v)
         local blank=v==nil or finite(a) and finite(b) and a==0 and b==0
-        return a,b,blank
+        return a,b,blank,v==nil
     end
-    local dx,dy,blank=nativePosition()
+    local dx,dy,blank,missing=nativePosition()
     -- An actual, already observed seat exit may use the current native
     -- body + exact inverse below while JUST its stock vector is blank.
     -- Taxi, loading, ordinary samples and contradictory vectors do not.
     local seatInverse=t.seatReader and t.goal.map==t.map and blank==true or nil
     if seatInverse then
         if not t.seatAtlas or not rawequal(t.seatAtlas,AT.NQTDB) then return end
-    elseif not frac(dx,dy) or dx==0 and dy==0 then return end
+    elseif not frac(dx,dy) or dx==0 and dy==0 then
+        -- An isolated off-taxi signal can arrive before the stock player
+        -- vector on a known destination chart. Keep authority, not a pose.
+        if noteMissingPosition and missing and t.changedTaxiChart and t.goal.map==t.map
+            and sameTaxiPin(t,call(t.pin,t.map)) and manualPinProviderCurrent(t)
+            and manualTaxiPhase(t,false) then return nil,true end
+        return
+    end
     local ok,x,y,z,w=pcall(t.body,"player")
     if not (ok and finite(x) and finite(y) and finite(z) and finite(w) and w==t.world
         and (x~=0 or y~=0)) then return end
@@ -1111,7 +1118,9 @@ local function currentManualTaxiGround(t,isolatedReturn,taggedMap)
     -- the same uncontested provider observed in flight, not a new owner.
     if t.taxiPinProvider and manualPinProviderCurrent(t) then ground.changedTaxiChart=true end
     -- Existing exact-terminal continuation retains its normal path.
-    if manualTaxiPose(ground,true) then return ground end
+    local ready,waiting=manualTaxiPose(ground,true,isolatedReturn)
+    if ready then return ground end
+    if waiting then return nil,map end
 end
 
 -- A serviced control event may precede the first readable exterior
@@ -4552,12 +4561,16 @@ function AT.InitQuestRoute()
                     -- They may wake the usual route poll, but only this
                     -- same one-shot pin receipt can paint on completion.
                     local chart=chartManual and call(manual.best,"player")
+                    local waitingPoseMap
                     if not normal or finite(chart) and chart~=manual.map
                         and (not manualTag or rawequal(manualTag.t,manual) and manualTag.map==chart) then
-                        wakingManual=currentManualTaxiGround(manual,not normal,manualTag and manualTag.map)
+                        wakingManual,waitingPoseMap=currentManualTaxiGround(manual,not normal,manualTag and manualTag.map)
                         if normal and wakingManual and not wakingManual.changedTaxiChart then wakingManual=nil end
                     end
                     if wakingManual then manualTaxiWake=wakingManual
+                    elseif waitingPoseMap then
+                        manual.waitingPoseMap=waitingPoseMap
+                        delayedTaxiChart=manual
                     elseif not normal and awaitingManualTaxiChart(manual) then delayedTaxiChart=manual end
                 elseif laterChart and (routeStatus=="not_walking" or routeStatus=="position") then
                     -- The first settled chart has to prove a new ordinary
@@ -4565,9 +4578,14 @@ function AT.InitQuestRoute()
                     -- Do not consume a second still-clean loading sample
                     -- or schedule a retry while awaiting native settlement.
                     local ok,chart=pcall(laterChart.best,"player")
-                    if not (not manualTag and ok and ordinary(chart) and chart==nil and awaitingManualTaxiChart(laterChart)) then
+                    local waitingPoseMap=laterChart.waitingPoseMap
+                    if waitingPoseMap
+                        or not (not manualTag and ok and ordinary(chart) and chart==nil and awaitingManualTaxiChart(laterChart)) then
                         delayedTaxiChart=nil
+                        -- A known chart with a missing vector gets only one
+                        -- exact typed settlement, never another loading wait.
                         local land=ok and finite(chart) and chart>0 and chart%1==0 and chart~=laterChart.map
+                            and (not waitingPoseMap or chart==waitingPoseMap and manualTag)
                             and (not manualTag or rawequal(manualTag.t,laterChart) and manualTag.map==chart)
                             and currentManualTaxiGround(laterChart,nil,manualTag and manualTag.map)
                         if land and land.map==chart and land.changedTaxiChart then

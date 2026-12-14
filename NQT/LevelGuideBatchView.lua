@@ -1106,6 +1106,104 @@ do
         end
         return true
     end
+    -- The one-quest payout does not disappear when another, independent
+    -- local offer becomes available. This is a first-reward comparison,
+    -- not an efficiency estimate or a replacement for a true multi-quest
+    -- course. Use it only where the whole-zone comparison cannot run.
+    local function independentNearbyHandIn(candidates,at,s,slots,awards,remoteXP)
+        local near,far=candidates[at].area,candidates[1].area
+        local Q=C_QuestLog
+        if not (Q and slots>=5 and #awards==2 and near.here and near.map==s.currentMap
+            and near.id==s.currentPlaceID and near.confirmed>=2 and near.confirmed<=8
+            and near.preferredCount==near.confirmed and near.preferredZero==0
+            and near.preferredEstimated==0 and near.preferredUnknown==0
+            and id(near.preferredVerified) and near.preferredVerified<remoteXP
+            and type(s.completed)=="table" and type(s.listedQuestIDs)=="table"
+            and type(s.hiddenQuestIDs)=="table" and type(s.pendingAccepted)=="table"
+            and read(UnitIsDeadOrGhost,"player")==false) then return end
+        local bound=awards[1] -- credit either remote quest without committing to a trip
+        for i=2,#candidates do
+            local c=candidates[i]
+            if c.tier~=2 then break end
+            if i~=at then
+                local a=c.area
+                -- Optimistic for a serious third choice: give it all
+                -- reported payouts, or defer if its reward is unresolved.
+                if a.preferredEstimated~=0 or a.preferredUnknown~=0 then return end
+                bound=math.max(bound,a.preferredVerified)
+            end
+        end
+        local faction=read(UnitFactionGroup,"player")
+        local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+        if not side then return end
+        local function live(a,r)
+            local src=a.sources[r.id]
+            local q=src and src.quest
+            local p=q and q.levelingOfferPoints and q.levelingOfferPoints[a.id]
+            local xp=read(_G.GetQuestLogRewardXP,r.id)
+            if not id(xp) then xp=read(Q.GetQuestRewardXP,r.id) end
+            if not (src and src.offerMap==a.map and src.offerPlaceID==a.id and q and q.eligible==true
+                and hasOffer(q,a.id) and q.journeyOffers[a.id]=="map_offer"
+                and type(p)=="table" and p.map==a.map and r.xpConfidence=="verified" and id(r.xp) and xp==r.xp
+                and not (r.groupAdvice or r.completionWindow or r.delivery or r.crossChartWork
+                    or r.fee or r.reputationGoal or r.objectStarter or r.materialsReady or q.journeyUnavailable
+                    or q.locked or s.listedQuestIDs[r.id] or s.hiddenQuestIDs[r.id] or s.pendingAccepted[r.id])
+                and s.completed[r.id]==false and read(Q.IsOnQuest,r.id)==false
+                and read(Q.IsQuestFlaggedCompleted,r.id)==false and read(Q.IsQuestDisabledForSession,r.id)==false
+                and read(Q.IsQuestTrivial,r.id)==false and read(Q.IsFailed,r.id)==false
+                and read(Q.IsRepeatableQuest,r.id)==false and read(Q.IsQuestReplayable,r.id)==false
+                and read(Q.GetRequiredMoney,r.id)==0) then return end
+            local actor,npc=read(AT.MatchLevelGuideMapOfferContact,r.id,a.map,p.x,p.y,side)
+            if safeTitle(actor) and actor==r.giver and id(npc) then
+                return {map=a.map,x=p.x,y=p.y,npc=npc,actor=actor}
+            end
+        end
+        local rows,sum={},0
+        for _,r in ipairs(near.rows) do
+            if not r.actionable then break end -- later rows are scout leads
+            local p=live(near,r)
+            if not p then return end
+            rows[#rows+1]={row=r,point=p}
+            sum=sum+r.xp
+        end
+        if #rows~=near.confirmed or sum~=near.preferredVerified then return end
+        local pos=currentRankingPosition(near.map)
+        local best
+        for _,member in ipairs(rows) do
+            local r,p=member.row,member.point
+            if r.xp>bound then
+                local separate=true
+                for _,other in ipairs(rows) do
+                    if other~=member and read(AT.LookupIndependentLevelingSlotPair,r,other.row)~=true then
+                        separate=false;break
+                    end
+                end
+                local scoped={id=near.id,kind="zone",map=near.map,here=true,rows={r},sources=near.sources,
+                    preferredVerified=r.xp,preferredEstimated=0,preferredUnknown=0,preferredCount=1,preferredZero=0}
+                local proof=separate and read(AT.GetLevelingLocalPayoutEvidence,scoped,s,slots)
+                if proof and proof.reported==r.xp and proof.count==1 and not proof.carriedPreparation then
+                    local here=materialApproachNear(p,pos)
+                    if not best or here and not best.here or here==best.here and (r.xp>best.row.xp
+                        or r.xp==best.row.xp and r.id<best.row.id) then
+                        best={row=r,point=p,here=here}
+                    end
+                end
+            end
+        end
+        if not best then return end
+        for _,r in ipairs(far.rows) do
+            if r.actionable and not r.partyDeferred and not knownNoXP(r) and not live(far,r) then return end
+        end
+        local r,p=best.row,best.point
+        local witness={independentSingle=true,otherId=far.id,quest=r.id,questName=r.name,actor=p.actor,npc=p.npc,
+            ids={r.id},count=1,localXP=r.xp,remotePeak=bound,remoteXP=remoteXP,localContact=p}
+        witness.applied=inside(witness,s)
+        s.levelingNextLevelRank=witness
+        if witness.applied then
+            near.nextLevelComparison=witness
+            table.insert(candidates,1,table.remove(candidates,at))
+        end
+    end
     function AT.ApplyLevelingNextLevelRank(candidates,snapshot,slots)
         if not snapshot then return end
         snapshot.levelingNextLevelRank=nil
@@ -1183,7 +1281,10 @@ do
                 -- same-contact courses with space, apart from slot ranking.
                 local n=near.confirmed
                 local course=n>=2 and n<=4 and count>n and slots>=5
-                if n~=1 and not course then return end
+                if n~=1 and not course then
+                    independentNearbyHandIn(candidates,i,snapshot,slots,awards,total)
+                    return
+                end
                 local bound=0
                 for j=1,n do bound=bound+awards[j] end
                 if not (near.prospects and near.preferredCount==n
@@ -2920,6 +3021,12 @@ function AT.GetLevelingRankedCourseEntries(area,plan,capacity)
     local first=plan.byID[course.quest]
     local ref=first and first.previewContact
     if not (ref and ref.npc==course.npc and ref.actor==course.actor and ref.map==area.map) then return end
+    if course.independentSingle then
+        local p=course.localContact
+        if p and ref.x==p.x and ref.y==p.y and first.item.xp==course.localXP
+            and first.item.actionable and first.item.xpConfidence=="verified" then return first end
+        return
+    end
     local peers={}
     for i=2,#course.ids do
         local e=plan.byID[course.ids[i]]
@@ -6211,7 +6318,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local goalBottom=buttons-(noticeText and 36 or 7)
         local sweep,shared,killOnly,groupHere,totalHere,previewContact
         if courseFirst then
-            groupHere,totalHere,previewContact=courseGroup,#courseGroup+1,courseContact
+            if courseGroup then groupHere,totalHere,previewContact=courseGroup,#courseGroup+1,courseContact end
             self.contactGroup=nil -- advisory only, no automatic acceptance-to-route handoff
         elseif not sole then
             sweep,shared,killOnly=fieldPartner(a,e,plan.byID,cap)
@@ -11584,7 +11691,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 if full then take,compactSteps,stopOrder=full,compact,receipt end
             end
             local partner
-            if canChoose and not (single or singleComparison or stopOrder or buddies) then
+            if canChoose and not (single or singleComparison or stopOrder or buddies or courseFirst and not coursePeers) then
                 partner,fieldPair=AT.CompareLevelingFieldPair(a,first,order,snapshot,capacity)
                 if not fieldPair then heldField=AT.GetLevelingHeldFieldPair(a,first,snapshot,capacity) end
             end
