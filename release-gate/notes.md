@@ -1,5 +1,4 @@
-## Nexus Quest Tools 1.5.1945
+## Nexus Quest Tools 1.5.1946
 
-- Compare Plans keeps already-accepted dungeon quests visible even when your character is above the guide's recommended level for the run. You can review the remaining work without bumping a stronger outdoor plan or being told to enter the dungeon. Verified across 20 quests in 13 dungeons.
-- Clearing a Blizzard map pin now returns to the selected quest's verified hand-in route without waiting for the next route refresh in 11 tested cases. Stock and OpenMap use the same existing path and distance.
-- Verified offline across the three supported builds. Live game rendering was not part of this check.
+- If you're following a chapter and have just turned in its current quest, click **Leveling** to refresh the next quest when its marker becomes available. You no longer need to switch to Top 10 and back.
+- Tested the fix across 40 quest handoffs in 10 outdoor zones on all three supported builds. It doesn't accept quests, change tracking, or change zone rankings.
