@@ -1015,9 +1015,44 @@ function AT.GetLevelingSameChartPayout(q,chart,s)
     end
 end
 
+-- A deliberate manual party size is not nearby players. Only the
+-- extra-chart comparison can consider a live Auto group offer. Reuse the
+-- same native range, phase and roster checks as the Auto forecast.
+local function currentGroupPayout(area,s,row,q,def)
+    local Q=C_QuestLog
+    local need=row.groupAdvice
+    local old=s.levelingNearbyParty
+    if not (Q and id(need) and need>=2 and need<=5 and id(row.nearbyParty)
+        and row.nearbyParty>=need and type(old)=="table"
+        and area.preferredCount==1 and area.preferredZero==0
+        and row.xp==q.exactXP and id(row.xp)
+        and q.confirmed==true and q.eligible==true and q.status=="Pick up"
+        and not (row.materialsReady or row.fee or row.reputationGoal or row.objectStarter
+            or q.held or q.locked or q.lowXP or q.journeyUnavailable or q.journeyCarriedStartItem)
+        and s.completed and s.completed[row.id]==false and s.currentPlaceID==area.id
+        and def[9]==q.name and id(def[1]) and def[1]==q.min and s.level>=def[1]
+        and q.verifiedLevel==true and def[2]==q.level
+        and not get(AT.ForeverDungeonsForQuest,row.id)
+        and get(IsInRaid)==false and get(UnitIsDeadOrGhost,"player")==false
+        and get(Q.IsOnQuest,row.id)==false and get(Q.IsQuestFlaggedCompleted,row.id)==false
+        and get(Q.IsQuestDisabledForSession,row.id)==false and get(Q.IsQuestTrivial,row.id)==false
+        and get(Q.IsRepeatableQuest,row.id)==false and get(Q.IsQuestReplayable,row.id)==false
+        and get(Q.GetRequiredMoney,row.id)==0 and get(Q.GetQuestDifficultyLevel,row.id)==q.level
+        and get(Q.GetSuggestedGroupSize,row.id)==need) then return end
+    local xp=get(_G.GetQuestLogRewardXP,row.id)
+    if not id(xp) then xp=get(Q.GetQuestRewardXP,row.id) end
+    if xp~=row.xp then return end
+    local nearby=get(AT.ReadLevelGuideNearbyParty,s)
+    if type(nearby)~="table" or nearby.key~=old.key then return end
+    local size=1
+    for _,level in ipairs(nearby.levels or {}) do
+        if id(level) and level>=def[1] then size=size+1 end
+    end
+    if size==row.nearbyParty and size>=need then return need end
+end
 -- Exact chartered work for a competitive first action. A static finish
 -- or one checked walking leg alone does not make an expedition local.
-function AT.GetLevelingLocalPayoutEvidence(area,s,slots)
+function AT.GetLevelingLocalPayoutEvidence(area,s,slots,extraChartGroup)
     if not (type(area)=="table" and area.kind=="zone" and type(s)=="table"
         and area.here and area.map==s.currentMap and s.rawPlayerMap==s.currentMap and id(slots)
         and get(UnitOnTaxi,"player")==false and area.preferredUnknown==0
@@ -1033,7 +1068,7 @@ function AT.GetLevelingLocalPayoutEvidence(area,s,slots)
         and (build=="71139" or build=="71309" or build=="71346")
         and (ordinary(interface) and (interface==16000 or interface==16001))) then return end
     local source=AT.NQTDB and AT.NQTDB.ObjectiveSpots
-    local sum,count,prepared=0,0,0
+    local sum,count,prepared,group=0,0,0,nil
     for _,row in ipairs(area.rows) do
         if row.actionable and not row.partyDeferred and row.xp>0 then
             local from=area.sources[row.id]
@@ -1054,7 +1089,8 @@ function AT.GetLevelingLocalPayoutEvidence(area,s,slots)
             local goals=def and def[10]
             local spots=source and source[row.id]
             if not (def and type(goals)=="table" and #goals>0 and #goals<=8 and type(spots)=="table") then return end
-            local localWork,elsewhere=matched==actor and def[4]==0 and #spots==#goals,false
+            local checkGroup=extraChartGroup==true and def[4]==1 and row.nearbyParty
+            local localWork,elsewhere=matched==actor and (def[4]==0 or checkGroup) and #spots==#goals,false
             for i,o in ipairs(goals) do
                 local record=spots[i]
                 local kind=o[1]==1 and "monster" or o[1]==2 and "item"
@@ -1071,6 +1107,10 @@ function AT.GetLevelingLocalPayoutEvidence(area,s,slots)
                         end
                     end
                 end
+            end
+            if localWork and checkGroup then
+                group=currentGroupPayout(area,s,row,q,def)
+                if not group then return end
             end
             if not localWork then
                 -- A known loot source on another chart is not a trip the
@@ -1108,7 +1148,7 @@ function AT.GetLevelingLocalPayoutEvidence(area,s,slots)
         end
     end
     if count>0 and sum==area.preferredVerified and count==area.preferredCount-area.preferredZero then
-        return {reported=sum,count=count,carriedPreparation=prepared>0 or nil}
+        return {reported=sum,count=count,carriedPreparation=prepared>0 or nil,nearbyGroup=group}
     end
 end
 

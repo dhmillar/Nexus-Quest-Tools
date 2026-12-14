@@ -4645,9 +4645,10 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
                 end or nil)
             elseif cooperative and (job.source=="selected" or job.source=="watched" and job.from.selectedTaxiPaint
                 and job.from.selectedTaxiPaint.watched) and not job.road
-                and job.from.selectedTaxiPaint and AT.QueueCurrentAutoQuestPaint then
-                local taxi=job.from.selectedTaxiPaint
-                job.from.selectedTaxiPaint=nil
+                and (job.from.selectedTaxiPaint or job.from.nativePinClearPaint) and AT.QueueCurrentAutoQuestPaint then
+                local released=job.from.nativePinClearPaint
+                local taxi=job.from.selectedTaxiPaint or released
+                job.from.selectedTaxiPaint,job.from.nativePinClearPaint=nil,nil
                 local last=path.waypoints[#path.waypoints]
                 local map=C_Map
                 local world,point
@@ -4659,11 +4660,37 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
                     and not path.caveStaging and not path.signedAlternative and path.yards>35
                     and exactDryRetryGoal(job.best,taxi.goal) and finite(world) and world==job.originWorld
                     and finite(x) and finite(y) and safe(AT.IsBundledRawStockWaypointCell,taxi.goal,world,x,y)==true then
-                    AT.QueueCurrentAutoQuestPaint(path,function()
-                        return state==job and job.path==path and safe(taxi.current)==true
-                    end,(taxi.watched or taxi.late) and function()
-                        if state==job and job.path==path then clear() end
-                    end or nil)
+                    local shape
+                    if released then
+                        local points,cost,yards=path.waypoints,path.cumulativeYards,path.yards
+                        if not (clean(points) and type(points)=="table" and clean(cost) and type(cost)=="table"
+                            and #points>=2 and #points<=128 and #points==#cost and cost[#cost]==yards
+                            and not (job.usingBackup or path.measuredFloorOrigin or path.surveyedNarrowOrigin
+                                or path.nearbyApproach or path.observedApproach or path.verifiedTurnInApproach
+                                or path.durotarFloorArc or path.teldrassilFloorArc or path.gromgolApproach or path.freewindApproach)) then return end
+                        local trace={}
+                        for i,v in ipairs(points) do
+                            if not goodPlace(v) or v.map~=taxi.goal.map or not finite(cost[i]) then return end
+                            trace[i]={v,v.x,v.y,cost[i]}
+                        end
+                        shape=function()
+                            if not (rawequal(points,path.waypoints) and rawequal(cost,path.cumulativeYards)
+                                and #points==#trace and #cost==#trace and path.yards==yards) then return false end
+                            for i,v in ipairs(points) do
+                                local r=trace[i]
+                                if not (rawequal(r[1],v) and goodPlace(v) and v.map==taxi.goal.map
+                                    and r[2]==v.x and r[3]==v.y and finite(cost[i]) and r[4]==cost[i]) then return false end
+                            end
+                            return true
+                        end
+                    end
+                    if not shape or shape() then
+                        AT.QueueCurrentAutoQuestPaint(path,function()
+                            return state==job and job.path==path and safe(taxi.current)==true and (not shape or shape())
+                        end,not released and (taxi.watched or taxi.late) and function()
+                            if state==job and job.path==path then clear() end
+                        end or nil,released~=nil)
+                    end
                 end
             elseif job.quest==WAYPOINT_ID and not job.road and job.from.manualTaxiPaint and AT.QueueCurrentAutoQuestPaint then
                 local taxi=job.from.manualTaxiPaint
@@ -4937,7 +4964,7 @@ chooseWalkingPath = function(job)
         if budget(why) or tryVerifiedBackup(job,why) or tryTanarisCoastObjective(job,why) or tryNearbyApproach(job,why) then return end
         if type(path)=="table" and finite(path.targetIndex) then job.best=job.targets[path.targetIndex] end
         if not job.best then failActiveDestination(job,why);return end
-        acceptPath(job,path,why,nil,job.from.selectedTaxiPaint and cooperative)
+        acceptPath(job,path,why,nil,(job.from.selectedTaxiPaint or job.from.nativePinClearPaint) and cooperative)
     end,function(why) return budget(why) or tryVerifiedBackup(job,why) or tryTanarisCoastObjective(job,why) or tryNearbyApproach(job,why) or tryAutomaticAlternate(job,why) end)
 end
 

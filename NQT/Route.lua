@@ -1594,6 +1594,11 @@ local function data(quest)
             or call(readyHandoff.current)~=true then return nil,"position" end
         origin.selectedReadyPaint=readyHandoff
     end
+    local released=watchedSwitch.pinClearPaint
+    if released and not (exit or manualExit or recovered or coldGround or metrics or bodyX or bodyY
+        or scopeWaypoint or scopeTurnIn or scopeGuide) and selectionSource=="selected"
+        and released.quest==quest and released.map==playerMap and rawChart==playerMap
+        and call(released.current)==true then origin.nativePinClearPaint=released end
     if exactExit and (exit.source=="selected" or exit.advance and exit.source=="watched") then
         origin.selectedTaxiPaint={goal=exactExit,watched=exit.source=="watched" or nil,
             late=(exit.lateGoal~=nil or exit.stockSwitch) or nil,current=function()
@@ -3919,6 +3924,7 @@ local function draw()
         if waypoint then
             local _,epoch=call(AT.GetSignedOverviewPinEpoch)
             painted.minimapEpoch=epoch
+            painted.pinClearSeed=watchedSwitch.pinClearSeed(d,oldPaint,epoch)
         end
         painted.turn,painted.turnBasis=localPinTurn(d,oldPaint,painted.faction)
         if painted.turn then painted.turnSeenAt=lastRefreshAt end
@@ -4661,6 +4667,137 @@ function padOpenWake.stockChartProof(s,openRead)
     end
 end
 
+
+-- The ordinary native pin may hide a different, already selected quest.
+-- Observe that exact objective once per published pin; never set focus.
+-- Bind the observed host, not an event's chart or a mode guess.
+function watchedSwitch.pinClearSurface(chart)
+    local map,api,addon=WorldMapFrame,OpenMapAPI,OpenMap
+    if not (ordinary(map) and type(map)=="table" and call(map.IsVisible,map)==true
+        and call(map.GetMapID,map)==chart and ordinary(MapWiseAPI) and MapWiseAPI==nil) then return end
+    local visible,display,scroll=map.IsVisible,map.GetMapID,map.ScrollContainer
+    local mode,read,host,hostVisible,scope,resolve,dungeon,ownView
+    if api~=nil or addon~=nil then
+        if not (ordinary(api) and type(api)=="table" and finite(api.major) and api.major==1
+            and finite(api.version) and api.version==7 and ordinary(addon) and type(addon)=="table") then return end
+        mode=call(api.Showing)
+        resolve=addon.GetModule
+        scope=call(resolve,addon,"worldmap",true)
+        if not (ordinary(mode) and ordinary(scope) and type(scope)=="table") then return end
+        dungeon,ownView=scope.DungeonViewShown,scope.OwnViewOn
+        if not (call(dungeon)==false and call(ownView)==false) then return end
+        if mode=="pad" then
+            read=api.GetPadMap
+            local id
+            host,id=call(read)
+            if not (ordinary(host) and type(host)=="table" and finite(id) and id==947
+                and call(host.IsVisible,host)==true) then return end
+            hostVisible=host.IsVisible
+        elseif not (ordinary(mode) and mode==false) then return end
+    end
+    local world=mode=="pad" and "walking path (OpenMap controller)" or "walking path (Blizzard)"
+    local show=api and api.Showing
+    return function()
+        if not (rawequal(map,WorldMapFrame) and rawequal(api,OpenMapAPI) and rawequal(addon,OpenMap)
+            and ordinary(MapWiseAPI) and MapWiseAPI==nil
+            and rawequal(map.IsVisible,visible) and call(visible,map)==true
+            and rawequal(map.GetMapID,display) and call(display,map)==chart and rawequal(scroll,map.ScrollContainer)) then return false end
+        if api then
+            local currentMode=call(show)
+            if not (rawequal(show,api.Showing) and ordinary(currentMode) and currentMode==mode
+                and rawequal(resolve,addon.GetModule) and rawequal(scope,call(resolve,addon,"worldmap",true))
+                and rawequal(dungeon,scope.DungeonViewShown) and rawequal(ownView,scope.OwnViewOn)
+                and call(dungeon)==false and call(ownView)==false) then return false end
+        end
+        if not read then return true end
+        local frame,id=call(read)
+        return rawequal(api.GetPadMap,read) and ordinary(frame) and rawequal(host,frame) and finite(id) and id==947
+            and rawequal(host.IsVisible,hostVisible) and call(hostVisible,host)==true
+    end,world
+end
+
+function watchedSwitch.pinClearSeed(d,old,epoch)
+    if old and old.snapshot.path==d.path and old.minimapEpoch==epoch then return old.pinClearSeed end
+    local goal,path=d.selected,d.path
+    if not (AT.db and AT.db.autoFocus==false and finite(epoch) and worldRetreadPoint(goal)
+        and d.rawPlayerChart==goal.map and d.origin.map==goal.map and not (d.recoveredOrigin or d.coldGround
+            or d.bodyX or d.metricWitness or d.caveStaging) and sameColdQuestPath(path,goal,goal)
+        and not (path.verifiedDryFeeder or path.continentProjectionCarrier or path.coldForwardWaypoint
+            or path.durotarFloorArc or path.teldrassilFloorArc)
+        and call(AT.IsActiveTownServiceWaypoint,goal)==false) then return end
+    local pin=AT.GetManualTaxiWalkingPin
+    local ok,p,owner,revision,source=pcall(pin,goal.map)
+    if not (ok and worldRetreadPoint(p) and p.map==goal.map and p.x==goal.x and p.y==goal.y
+        and ordinary(owner) and type(owner)=="table" and finite(revision) and revision==epoch
+        and ordinary(source) and source=="native" and call(AT.DoesPublishedWaypointMatch,path,nil,p.map)==true) then return end
+    local reader=AT.ReadSelectedTaxiObjective
+    local nav,role=call(AT.GetQuestNavigationID)
+    local stock=C_SuperTrack
+    local kind=Enum and Enum.SuperTrackingType and Enum.SuperTrackingType.Quest
+    if not (finite(nav) and nav>0 and ordinary(role) and role=="selected" and stock
+        and finite(kind) and call(stock.GetHighestPrioritySuperTrackingType)==kind) then return end
+    local target=call(reader,nav,goal.map)
+    if not (worldRetreadPoint(target) and target.map==goal.map and (target.x~=goal.x or target.y~=goal.y)) then return end
+    local nowOwner,nowEpoch=call(AT.GetSignedOverviewPinEpoch)
+    if not (ordinary(nowOwner) and rawequal(nowOwner,owner) and finite(nowEpoch) and nowEpoch==epoch
+        and call(AT.DoesPublishedWaypointMatch,path,nil,p.map)==true) then return end
+    local surface,world=watchedSwitch.pinClearSurface(goal.map)
+    if not surface then return end
+    return {path=path,owner=owner,epoch=epoch,quest=nav,map=goal.map,surface=surface,world=world,
+        goal={map=target.map,x=target.x,y=target.y},reader=reader,db=AT.db,char=AT.char,maps=C_Map,stock=stock,log=C_QuestLog,
+        api=OpenMapAPI,addon=OpenMap}
+end
+
+function watchedSwitch.notePinClear(first,second)
+    -- An extra notification can stand for a different placement/clear.
+    -- Keep its ordinary reconciliation, not the earlier paint authority.
+    if watchedSwitch.pinClear~=nil then watchedSwitch.pinClear=false;return end
+    local p=painted
+    local r=p and p.pinClearSeed
+    if not (r and scopeWaypoint and selectionSource=="waypoint" and routeStatus=="routed"
+        and statusQuest==-1 and p.snapshot==mapRoute and p.snapshot.path==r.path
+        and currentPath==r.path and p.minimapEpoch==r.epoch and p.minimapData
+        and call(r.surface)==true and call(AT.GetWorldRouteDisplayStatus)==r.world
+        and ordinary(first) and first==nil and ordinary(second) and second==nil) then return end
+    local _,before=call(AT.GetSignedOverviewPinEpoch)
+    local now=call(GetTime)
+    if not (finite(before) and before==r.epoch and finite(now) and finite(p.at)
+        and now>=p.at and now-p.at<=.8) then return end
+    watchedSwitch.pinClear={r=r,paint=p,at=now}
+end
+
+function watchedSwitch.consumePinClear()
+    local request=watchedSwitch.pinClear
+    watchedSwitch.pinClear=nil
+    local r=request and request.r
+    local now=call(GetTime)
+    if not (r and request.paint==painted and painted.snapshot==mapRoute and mapRoute.path==r.path
+        and routeStatus=="routed" and selectionSource=="waypoint" and scopeWaypoint
+        and rawequal(r.reader,AT.ReadSelectedTaxiObjective) and rawequal(r.db,AT.db) and rawequal(r.char,AT.char)
+        and rawequal(r.maps,C_Map) and rawequal(r.log,C_QuestLog) and rawequal(r.stock,C_SuperTrack)
+        and rawequal(r.api,OpenMapAPI) and rawequal(r.addon,OpenMap)
+        and finite(now) and now>=request.at and now-request.at<=.8
+        and call(r.maps.GetBestMapForUnit,"player")==r.map and call(r.surface)==true) then return end
+    local q,kind=call(AT.GetWalkingNavigationID)
+    local owner,epoch=call(AT.GetSignedOverviewPinEpoch)
+    if not (finite(q) and q==r.quest and kind=="selected" and ordinary(owner) and owner==nil
+        and finite(epoch) and epoch==r.epoch+1) then return end
+    local t=notePausedAutomaticRoute(q,"selected",r.map,nil,false,true)
+    if not (t and t.epoch==epoch and t.side==painted.faction) then return end
+    local pose=exteriorProof(t,true)
+    if not pose then return end
+    t.markerPose=pose
+    t.stockSwitch,t.switchX,t.switchY,t.pinOwner=true,pose.x,pose.y,nil
+    local g=exteriorProof(t)
+    if not (g and g.map==r.map and g.x==r.goal.x and g.y==r.goal.y) then return end
+    local function current()
+        local a,b,c=exteriorProof(t)
+        return a~=nil and a.map==r.map and a.x==r.goal.x and a.y==r.goal.y
+            and b==pose.x and c==pose.y and call(r.surface)==true
+    end
+    return {quest=q,map=r.map,goal=r.goal,current=current}
+end
+
 -- A tagged manual watch can complete the exact stock-selected objective.
 -- No recorded-only or newly inferred recipient grants that one-shot wake.
 function watchedSwitch.captureReadyRole(quest,paint)
@@ -4806,15 +4943,16 @@ end
 
 -- Walking finishes cooperatively. Give the exact current job one shared
 -- minimap/world-map repaint instead of waiting for an unrelated poll.
-function AT.QueueCurrentAutoQuestPaint(path,stillCurrent,discard)
+function AT.QueueCurrentAutoQuestPaint(path,stillCurrent,discard,verifyPinClear)
     if not (observer and wantRoute() and type(stillCurrent)=="function"
         and type(path)=="table" and C_Timer and C_Timer.After) then call(discard);return end
     if autoPaintPending then
         if autoPaintPending.path~=path then call(autoPaintPending.discard) end
         autoPaintPending.valid,autoPaintPending.path,autoPaintPending.discard=stillCurrent,path,discard
+        autoPaintPending.verifyPinClear=verifyPinClear==true
         return
     end
-    local pending={valid=stillCurrent,path=path,discard=discard}
+    local pending={valid=stillCurrent,path=path,discard=discard,verifyPinClear=verifyPinClear==true}
     autoPaintPending=pending
     C_Timer.After(0,function()
         if autoPaintPending~=pending then return end
@@ -4822,6 +4960,14 @@ function AT.QueueCurrentAutoQuestPaint(path,stillCurrent,discard)
         if mapRoute and mapRoute.path==pending.path then return end
         if not refreshing and wantRoute() and call(InCombatLockdown)~=true and call(pending.valid)==true then
             AT.RefreshQuestRoute()
+            if pending.verifyPinClear and mapRoute and mapRoute.path==pending.path and call(pending.valid)~=true then
+                -- Suppress only this obsolete early paint. No pin, quest,
+                -- solver state, or scheduled reconciliation is changed.
+                painted,mapRoute,travelDetail=nil,nil,nil
+                routeStatus="position"
+                hide()
+                call(AT.HideWorldQuestRoute,"selected objective changed")
+            end
         else
             -- The scoped taxi-cell solve may not survive a withheld paint,
             -- even when combat stops us before its live read can run.
@@ -4941,6 +5087,9 @@ function AT.InitQuestRoute()
         return nil
     end
     local function onEvent(_,event,questID,nextMap)
+        if selectedTaxiEvents.watch.pinClear and event~="USER_WAYPOINT_UPDATED"
+            and not (event=="SUPER_TRACKING_CHANGED" and ordinary(questID) and questID==nil
+                and ordinary(nextMap) and nextMap==nil) then selectedTaxiEvents.watch.pinClear=false end
         local readyRole=selectedTaxiEvents.readyRole
         if readyRole and event~="SUPER_TRACKING_PATH_UPDATED"
             and not (event=="QUEST_WATCH_UPDATE" and finite(questID) and questID==readyRole.quest
@@ -5139,6 +5288,7 @@ function AT.InitQuestRoute()
             if painted then painted.turn,painted.turnBasis=nil,nil end
         end
         if event=="USER_WAYPOINT_UPDATED" then
+            selectedTaxiEvents.watch.notePinClear(questID,nextMap)
             call(AT.ClearClippedStitchedPin)
             delayedTaxiChart=nil
             if taxiManual then setTaxiRouteReceipts(taxiAuto,nil) end
@@ -5194,6 +5344,7 @@ function AT.InitQuestRoute()
             local watched,list=selectedTaxiEvents.watch.wake,selectedTaxiEvents.watch.list
             selectedTaxiEvents.watch.wake,selectedTaxiEvents.watch.list=nil,nil
             if watched and selectedTaxiEvents.watch.pending==watched then selectedTaxiEvents.watch.pending=nil else watched=nil end
+            local pinClear=selectedTaxiEvents.watch.consumePinClear()
             if wantRoute() then
                 local watchResumed=watched and not normal and selectedTaxiEvents.watch.resume(watched)
                 if watchResumed then exteriorWake=watchResumed end
@@ -5340,8 +5491,10 @@ function AT.InitQuestRoute()
                 if roleWake or normal or wake or advanced or moved or first or outside or wakingManual or confirmed
                     or watchResumed or pose and wakeNewFocusPose(pose) then
                     selectedTaxiEvents.watch.renderList=normal and list or nil
+                    if normal and not (roleWake or wake or advanced or moved or first or outside or wakingManual
+                        or confirmed or watchResumed or exteriorWake) then selectedTaxiEvents.watch.pinClearPaint=pinClear end
                     AT.RefreshQuestRoute()
-                    selectedTaxiEvents.watch.renderList=nil
+                    selectedTaxiEvents.watch.pinClearPaint,selectedTaxiEvents.watch.renderList=nil,nil
                 elseif watched then updateObserver() end
                 manualTaxiWake=nil
                 selectedTaxiEvents.watch.armReadyRole(nil)

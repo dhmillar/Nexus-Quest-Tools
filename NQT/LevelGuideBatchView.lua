@@ -705,7 +705,9 @@ local function preferCoherentLocalPayout(candidates,snapshot,slots)
             -- payout. A clearly larger known reward remains first.
             local xp=localArea.area.preferredVerified
             if id(xp) and 5*xp>=4*reported then
-                local proof=read(AT.GetLevelingLocalPayoutEvidence,localArea.area,snapshot,slots)
+                -- The nearby group exception is only for a signed
+                -- extra-chart payout, not for a timed/ordinary rival.
+                local proof=read(AT.GetLevelingLocalPayoutEvidence,localArea.area,snapshot,slots,kind=="delivery")
                 if proof and proof.reported==xp then
                     local pick=table.remove(candidates,i)
                     table.insert(candidates,1,pick)
@@ -714,7 +716,7 @@ local function preferCoherentLocalPayout(candidates,snapshot,slots)
                         fieldWork=kind=="field" or nil,pickupChart=kind=="field" and not multiple and departure or nil,
                         mixedTravel=kind=="mixed" or nil,fieldCount=kind=="mixed" and fields or nil,
                         deliveryCount=kind=="mixed" and deliveries or nil,
-                        timed=kind=="timed" or nil,carriedPreparation=proof.carriedPreparation or nil}
+                        timed=kind=="timed" or nil,carriedPreparation=proof.carriedPreparation or nil,nearbyGroup=proof.nearbyGroup}
                 end
             end
             break
@@ -2445,7 +2447,10 @@ function AT.FormatLevelingDecisionLine(receipt)
             :format(a.name,rewardNumber(advance.localXP),b.name)
     end
     local r=receipt.localPayout
-    if r and r.mixedTravel then
+    if r and r.nearbyGroup then
+        return ("%s XP after hand-in here, group of %d suggested. %s pays %s XP with another zone needed.")
+            :format(rewardNumber(r.reported),r.nearbyGroup,b.name,rewardNumber(r.comparedReported))
+    elseif r and r.mixedTravel then
         return ("%s: %s XP here%s. %s: %s XP; every quest needs another zone. Travel time unknown.")
             :format(a.name,rewardNumber(r.reported),r.carriedPreparation and " with materials in bags" or "",
                 b.name,rewardNumber(r.comparedReported))
@@ -2537,6 +2542,10 @@ local function showDecisionReceipt(button)
     end
     if r and r.carriedPreparation then
         tip:AddLine("The required materials for one quest are already in your bags. Accept it and verify credit before handing it in.",.85,.84,.75,true)
+    end
+    if r and r.nearbyGroup then
+        tip:AddLine(("Auto found enough nearby party members for the suggested group of %d. Check that they are joining the quest. No quest credit or route is verified.")
+            :format(r.nearbyGroup),.85,.84,.75,true)
     end
     if decision.incompleteComparison then
         tip:AddLine("Compared confirmed XP prospects because reward coverage differs.",.85,.84,.75,true)
@@ -6495,7 +6504,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
                     or n==2 and " XP after two hand-ins" or " XP after one hand-in")
                 upside=r.compared.name..(r.localNextLevel.remoteEstimated and " / rewards not reported" or " / more total XP")
             elseif r and r.localPayout then
-                comparison=fmt(r.localPayout.reported).." XP reported here"
+                comparison=fmt(r.localPayout.reported)..(r.localPayout.nearbyGroup
+                    and " XP (group)" or " XP reported here")
                 upside=r.compared.name..(r.localPayout.mixedTravel and " / extra zone on every quest"
                     or r.localPayout.fieldWork and " / pickup in another zone"
                     or r.localPayout.timed and " / timed work"
