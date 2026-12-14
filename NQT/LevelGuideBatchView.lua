@@ -4580,11 +4580,23 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
                 return
             end
             r.accepted,r.acceptancePending,r.withdrawn=true,nil,nil
+            r.departedQuest=nil
         elseif event=="QUEST_REMOVED" and r.twoContacts then
             -- The removal packet can precede a real hand-in event. Keep
             -- the witnessed acceptance, but never advance on removal.
             r.acceptancePending=nil
             r.withdrawn=true
+        elseif event=="QUEST_REMOVED" and r.accepted and not r.oneSlot then
+            -- Remember the event only when this chapter's accepted row
+            -- was present in the last owned census. Do not infer payment.
+            local s=w.result
+            local stamp=s and s.levelingOfferIdentity
+            if stamp and stamp.owner==r.owner and stamp.guid==r.guid and stamp.faction==r.faction
+                and stamp.rawMapID==r.map and s.rawPlayerMap==r.map and s.currentMap==r.map
+                and read(C_Map and C_Map.GetBestMapForUnit,"player")==r.map
+                and s.listedQuestIDs and s.listedQuestIDs[qid] and s.completed and s.completed[qid]==false then
+                r.departedQuest=qid
+            end
         elseif event=="QUEST_TURNED_IN" and r.accepted then
             r.waiting=true
             retireChapterLeg(r)
@@ -4709,6 +4721,37 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             local area,row=self:CurrentChapterOffer(r,areas,w.result)
             if row then self.focus=row.id;return area end
         end
+    end
+    function desk:ConfirmedChapterDeparture()
+        local r,s=self.chapterRun,w.result
+        local stamp=s and s.levelingOfferIdentity
+        local Q=C_QuestLog
+        local q=r and r.quest
+        local known=s and s.compareOwnedStarts and s.compareOwnedStarts[s.currentMap]
+        if not (r and id(q) and r.departedQuest==q and r.accepted and not r.waiting and not r.oneSlot
+            and not (self.preview or self.followHere or self.roadbook or r.flight or r.openPickup)
+            and r.owner==AT.char and r.guid==characterKey() and r.faction==read(UnitFactionGroup,"player")
+            and stamp and stamp.owner==r.owner and stamp.guid==r.guid and stamp.faction==r.faction
+            and stamp.rawMapID==r.map and s.rawPlayerMap==r.map and s.currentMap==r.map and s.currentPlaceID==r.source
+            and id(s.level) and s.level<60 and stamp.level==s.level and read(AT.GetLiveLevelGuideLevel)==s.level
+            and read(C_Map and C_Map.GetBestMapForUnit,"player")==r.map
+            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
+            and not (read(_G.QuestFrame and _G.QuestFrame.IsVisible,_G.QuestFrame)==true
+                or read(_G.GossipFrame and _G.GossipFrame.IsVisible,_G.GossipFrame)==true)
+            and frame.areaMode=="leveling" and w:IsShown() and frame:IsShown() and picker:IsShown()
+            and not (picker.planBoard and picker.planBoard:IsShown())
+            and s.completed and s.completed[q]==false and s.listedQuestIDs and not s.listedQuestIDs[q]
+            and not (s.pendingAccepted and s.pendingAccepted[q] or known and known[q]
+                or r.owner.levelGuideTurnIns and r.owner.levelGuideTurnIns[q])
+            and Q and type(Q.GetLogIndexForQuestID)=="function" and read(Q.IsOnQuest,q)==false
+            and read(Q.IsQuestFlaggedCompleted,q)==false and read(Q.ReadyForTurnIn,q)==false) then return end
+        local ok,index=pcall(Q.GetLogIndexForQuestID,q)
+        if not (ok and ordinary(index) and (index==nil or index==0)) then return end
+        local actor=r.contact and safeTitle(r.contact.actor)
+        if not (actor and r.title) then return end
+        return {scope=r,questID=q,title=r.title,actor=actor,stage="Selected quest left your log",
+            note="Hand-in isn't confirmed. Wait for WoW to update, or resume Auto to find other work.",
+            current=true,departure=true}
     end
     function desk:ChapterReview(areas)
         local r,snap=self.chapterRun,w.result
@@ -8517,17 +8560,22 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
     pane.action.caption:SetTextColor(unpack(bronze))
     local function sameChapterReview(a,b)
         return a and b and a.scope==b.scope and a.questID==b.questID and a.current==b.current
-            and a.travel==b.travel and a.groundMap==b.groundMap and a.groundRaw==b.groundRaw
+            and a.departure==b.departure and a.travel==b.travel and a.groundMap==b.groundMap and a.groundRaw==b.groundRaw
     end
     pane.resume=theme.button(pane,"Resume Auto",114,28,0,0,function(b)
         local shown,desk,pressed=pane.chapter,parent.fieldGuide,pane.resumePress
         pane.resumePress=nil
-        if pressed and (pressed.travel or shown and shown.travel) and not sameChapterReview(pressed,shown) then return end
+        if pressed and (pressed.travel or pressed.departure or shown and (shown.travel or shown.departure))
+            and not sameChapterReview(pressed,shown) then return end
         if not (shown and desk and b:IsShown() and pane:IsShown() and w:IsShown() and frame:IsShown() and parent:IsShown()
             and frame.areaMode=="leveling" and pane.census==w.result
             and pane.owner==AT.char and pane.character==characterKey() and desk.chapterRun==shown.scope) then return end
         local refreshed=read(w.RefreshJourneyEvidence,w)
-        local fresh=refreshed and desk:ChapterReview()
+        local fresh
+        if refreshed then
+            if shown.departure then fresh=desk:ConfirmedChapterDeparture()
+            else fresh=desk:ChapterReview() end
+        end
         if sameChapterReview(fresh,shown) and fresh.allowResume~=false then
             if parent.expeditionFollow then parent.expeditionFollow:Clear() end
             desk:Reset()
@@ -9447,6 +9495,11 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
             end
             self.next:SetText("Compare these quests in Top 10, or change your party choice to see a suitable plan.")
         else
+            -- Keep any useful scout or reoffer above. Add a truthful
+            -- recovery only where the owned chapter otherwise vanishes.
+            local desk=parent.fieldGuide
+            local departed=why=="scout" and desk and desk:ConfirmedChapterDeparture()
+            if departed then self:PaintChapter(departed,hasZones);return end
             self.title:SetText("No verified leveling pickup")
             self.summary:SetText("Recorded leads aren't confirmed quests. There isn't a verified reason to travel for them.")
             self.next:SetText("The guide updates as the game reports new offers or quest history.")

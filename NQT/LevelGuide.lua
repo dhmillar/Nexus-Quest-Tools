@@ -8691,6 +8691,144 @@ local function browseFieldInstruction(w,q,place,original)
         or safe(hero.GetText,hero)~="Next objective: "..text then return end
     return note
 end
+
+-- Only those selected, signed ordinary outdoor item objectives whose exact
+-- archived Rank observation and chart receipt both agree. This is historical
+-- context below the live counter, not the objective's next action or a route.
+local browseLootObservations={
+    [20]={1433,380091,3014,10,1,nil,485},
+    [91]={1433,379960,1075,10,1,nil,433},
+    [464]={1437,381179,3337,8,1,nil,1034},
+    [899]={1413,380760,5085,60,2,3263,3261},
+    [907]={1413,381220,5143,3,2,3239},
+    [92473]={2521,464786,251918,6,2,250926},
+    [92515]={2521,465002,252670,10,2,nil,251245},
+    [92684]={2521,465409,253597,7,2,nil,251707},
+    [92685]={2521,465408,253596,7,2,nil,252820},
+    [95774]={1413,475545,277277,4,2,268624},
+    [98072]={1437,476845,279385,8,3,1043},
+    [98245]={1437,477104,280103,10,1,1018},
+}
+local function browseObservedLoot(w,q,place,original)
+    local id=q.id
+    local spec=browseLootObservations[id]
+    if not spec or not original or original.kind~="collect" or original.done~=false
+        or not (q.held and q.confirmed and q.status=="In log") or q.journeyFailed or q.journeyUnavailable
+        or not place or place.kind~="zone" or place.map~=spec[1]
+        or not (Q and M and AT.char and type(AT.db)=="table" and plain(AT.db))
+        or not w:IsVisible() or not w.objectives:IsVisible() or w.mode~="zones" or w.selectedQuest~=id or w.openDungeonPrerequisite
+        or (w.batchView and w.batchView:IsShown()) then return end
+    local function buildCheck()
+        local version,client=safe(GetBuildInfo)
+        local locale=safe(GetLocale)
+        return version=="1.60.1" and (client=="71346" or client==71346)
+            and (locale=="enUS" or locale=="enGB")
+    end
+    if not buildCheck() or field(AT.db,"enabled")~=true then return end
+    local site,record,item,need=spec[1],spec[2],spec[3],spec[4]
+    if original.item~=item then return end
+    local model=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[id]
+    local profile=AT.VerifiedNativeWorldLoot and AT.VerifiedNativeWorldLoot[id]
+    local witness=profile and profile[4] and #profile[4]==1 and profile[4][1]
+    local catalog=model and model[10] and #model[10]==1 and model[10][1]
+    local itemName=AT.ForeverQuestItemNames and AT.ForeverQuestItemNames[item]
+    if not (model and profile and witness and catalog and catalog[1]==2 and catalog[2]==item and catalog[3]==need
+        and model[9]==q.name and profile[1]==q.name and profile[2]==site and profile[3]==model[5]
+        and witness[1]==record and witness[2]==item and witness[3]==need and validName(itemName)) then return end
+    local faction=safe(UnitFactionGroup,"player")
+    local _,_,race=safe(UnitRace,"player")
+    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+    local group=safe(IsInGroup)
+    if not side or spec[5]~=3 and spec[5]~=side or type(group)~="boolean"
+        or not positive(race) or race~=floor(race) or (race>64 and race~=95 and race~=96)
+        or safe(AT.QuestCatalogRaceAllows,model[5],race,side)~=true then return end
+    local mode=group and 1 or 0
+    local wantedNPC=spec[6+mode]
+    if not wantedNPC then return end
+    local char,db,result,itemAPI,profileTable,catalogTable=AT.char,AT.db,w.result,C_Item,AT.VerifiedNativeWorldLoot,AT.ForeverLevelGuideQuests
+    local character=safe(UnitGUID,"player")
+    local evidence,history,receipts=AT.ForeverPublishedLootEvidence,AT.ForeverHistoryLootEvidence,AT.VerifiedNativeWorldLootReceipts
+    if not validName(character) then return end
+    local name=itemAPI and itemAPI.GetItemNameByID
+    local getSample,getArea,getActor=AT.GetRankQuestOpenedLootSample,AT.GetRankQuestMatchedLootArea,AT.GetForeverDropSampleSourceName
+    if type(name)~="function" or type(getSample)~="function" or type(getArea)~="function" or type(getActor)~="function" then return end
+    local function current()
+        if not rawequal(Q,C_QuestLog) or not rawequal(M,C_Map) or not rawequal(C_Item,itemAPI)
+            or not rawequal(itemAPI.GetItemNameByID,name) or not rawequal(AT.char,char) or not rawequal(AT.db,db)
+            or not rawequal(w.result,result) or not rawequal(AT.VerifiedNativeWorldLoot,profileTable)
+            or not rawequal(AT.ForeverPublishedLootEvidence,evidence) or not rawequal(AT.ForeverHistoryLootEvidence,history)
+            or not rawequal(AT.VerifiedNativeWorldLootReceipts,receipts) or safe(UnitGUID,"player")~=character
+            or not rawequal(AT.ForeverLevelGuideQuests,catalogTable) or profileTable[id]~=profile or catalogTable[id]~=model
+            or not rawequal(getSample,AT.GetRankQuestOpenedLootSample) or not rawequal(getArea,AT.GetRankQuestMatchedLootArea)
+            or not rawequal(getActor,AT.GetForeverDropSampleSourceName) then return end
+        if not w:IsVisible() or not w.objectives:IsVisible() or w.mode~="zones" or w.selectedQuest~=id or w.openDungeonPrerequisite
+            or (w.batchView and w.batchView:IsShown()) or place.map~=site or place.kind~="zone"
+            or field(db,"enabled")~=true or not plain(db.rankQuestDropRates)
+            or db.rankQuestDropRates~=nil and db.rankQuestDropRates~=true
+            or safe(UnitFactionGroup,"player")~=faction or select(3,safe(UnitRace,"player"))~=race
+            or safe(IsInGroup)~=group or not buildCheck() then return end
+        if safe(IsInInstance)~=false or safe(IsIndoors)~=false or safe(IsSwimming)~=false or safe(IsFlying)~=false
+            or safe(UnitOnTaxi,"player")~=false or safe(UnitInVehicle,"player")~=false
+            or safe(UnitIsDeadOrGhost,"player")~=false then return end
+        local chart=mapInfo(site)
+        if field(chart,"mapID")~=site or field(chart,"mapType")~=3
+            or safe(M.GetBestMapForUnit,"player")~=site or safe(Q.GetQuestUiMapID,id,false)~=site then return end
+        local position=safe(M.GetPlayerMapPosition,site,"player")
+        if type(position)~="table" and type(position)~="userdata" then return end
+        local x,y=safe(position.GetXY,position)
+        if not validPoint(x,y) or safe(name,item)~=itemName then return end
+        local done=safe(Q.IsComplete,id)
+        return (done==false or done==0) and safe(Q.IsOnQuest,id)==true and safe(Q.ReadyForTurnIn,id)==false
+            and safe(Q.IsFailed,id)==false and safe(Q.IsQuestDisabledForSession,id)==false
+            and safe(Q.IsQuestFlaggedCompleted,id)==false and safe(Q.GetTitleForQuestID,id)==q.name
+    end
+    local function typed(row,keys,expected)
+        for _,key in ipairs(keys) do
+            local v=rawget(row,key)
+            if not plain(v) or v~=nil and v~=expected then return end
+        end
+        return true
+    end
+    local function objective(had)
+        local index=safe(Q.GetLogIndexForQuestID,id)
+        local log=positive(index) and safe(Q.GetInfo,index)
+        if field(log,"questID")~=id or field(log,"title")~=q.name
+            or not typed(log,{"isHidden","isHeader","isTask"},false) then return end
+        local complete=rawget(log,"isComplete")
+        if not plain(complete) or complete~=nil and complete~=false and complete~=0 then return end
+        local list=safe(Q.GetQuestObjectives,id)
+        if type(list)~="table" or not plain(list) or getmetatable(list)~=nil
+            or next(list)~=1 or next(list,1)~=nil then return end
+        local row=rawget(list,1)
+        if type(row)~="table" or not plain(row) or getmetatable(row)~=nil or field(row,"type")~="item"
+            or field(row,"finished")~=false or field(row,"numRequired")~=need then return end
+        local have,text=field(row,"numFulfilled"),field(row,"text")
+        if not number(have) or have~=floor(have) or have>=need or had and have~=had or text~=original.text
+            or (text~=("%s: %d/%d"):format(itemName,have,need) and text~=("%d/%d %s"):format(have,need,itemName))
+            or not typed(row,{"objectiveID","objectiveId"},record) or not typed(row,{"itemID","itemId","objectID","objectId"},item)
+            or not typed(row,{"typeID","typeId","objectiveType"},1) or not typed(row,{"storageIndex"},0)
+            or not typed(row,{"questID","questId"},id) or not typed(row,{"isHidden","hidden","isLocked"},false)
+            or not typed(row,{"isAvailable"},true)
+            or not typed(row,{"npcID","npcId","creatureID","creatureId","monsterID","monsterId","gameObjectID","gameObjectId",
+                "worldObjectID","worldObjectId","spellID","spellId","areaTriggerID","areaTriggerId"},nil) then return end
+        return row,have
+    end
+    if not current() then return end
+    local row,have=objective()
+    if not row then return end
+    local sample,sampleMode,rejected=safe(getSample,id,item,row,nil,true)
+    local slots,windows,contrib,tier=field(sample,2),field(sample,3),field(sample,4),field(sample,6)
+    if rejected or sampleMode~=mode or field(sample,1)~=wantedNPC or field(sample,5)~=71346
+        or not positive(slots) or slots~=floor(slots) or not positive(windows) or windows~=floor(windows)
+        or slots>windows or windows<5 or not positive(contrib) or contrib~=floor(contrib)
+        or tier~=0 and tier~=1 or safe(getArea,id,item,row,wantedNPC,sample,mode)~=site then return end
+    local actor=safe(getActor,wantedNPC)
+    if not validName(actor) or #actor>80 or not actor:find("%S") or actor:find("[|%c]") then return end
+    if not current() or not objective(have) or field(sample,1)~=wantedNPC or field(sample,2)~=slots
+        or field(sample,3)~=windows or field(sample,4)~=contrib or field(sample,5)~=71346 or field(sample,6)~=tier then return end
+    return ("Observed loot (historical): %s. %d item slots / %d opened %s loot windows (Forever b71346). Not a drop chance."):
+        format(actor,slots,windows,group and "party" or "solo")
+end
 drawGuideObjectives=function(w,q,location,place)
     local panel,content=w.objectives,w.objectivesContent
     local dossier=w.dungeonDossier
@@ -8704,6 +8842,8 @@ drawGuideObjectives=function(w,q,location,place)
     if direction then
         table.insert(rows,2,{kind="description",text="How to complete: "..direction})
     end
+    local observed=not chainView and not dossier and browseObservedLoot(w,q,place,rows[1])
+    if observed then table.insert(rows,direction and 3 or 2,{kind="description",text=observed}) end
     if not chainView and w.mode=="dungeons" and place and not q.dungeonExteriorPhase then
         local steps=AT.GetDungeonGuideWalkthrough(q,place,w.result)
         for i=#steps,1,-1 do table.insert(rows,1,steps[i]) end
