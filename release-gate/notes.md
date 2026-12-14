@@ -1,2 +1,1 @@
-## Routing
-- Verified cross-zone walking paths now draw as soon as they’re ready for supported manual pins on the standard map and OpenMap. The pin, route, and distance stay unchanged. Unsupported travel remains unverified.
+The Level Guide now surfaces a verified final outdoor objective when you get close and returns to your previous leveling recommendation when you move away. Covers 38 outdoor quests; does not change tracking or pins.
