@@ -166,7 +166,7 @@ local function prepare(cache,result,who,place)
         cache.result,cache.owner,cache.guid,cache.place=result,AT.char,who,place
         cache.snapshot=call(AT.GetLevelGuideQuestSearchSnapshot)
         cache.xp=call(AT.PrepareLevelGuideQuestSearchXP,result,cache.snapshot)
-        cache.root,cache.chain,cache.picked=nil,nil,nil
+        cache.root,cache.chain,cache.picked,cache.livePhase=nil,nil,nil,nil
     end
 end
 local function scopedPhase(row)
@@ -215,6 +215,54 @@ function AT.GetDungeonDossierXP(row,cache)
     if get(picked,"capped")==true then return "No leveling XP at cap" end
     return "XP not verified"
 end
+-- No current phase is inferred from an archived chain relation. Inspect
+-- only the exact same-dungeon owned step. Unreadable or conflicting
+-- live evidence may hide a map, but never sends the player to a starter.
+local function focusedLivePhase(cache,q,place,result,who)
+    local quest=id(get(q,"id"))
+    local state=get(q,"dungeonCatalogState")
+    if not (quest and get(q,"held")==true and state~="restricted") then return end
+    local claimed
+    for _,d in ipairs(call(AT.ForeverDungeonsForQuest,quest) or {}) do
+        if d==place.name then claimed=true;break end
+    end
+    if not claimed then return end
+    local stamp=get(result,"levelingOfferIdentity")
+    if not (get(stamp,"owner")==AT.char and get(stamp,"guid")==who and get(stamp,"faction")==call(UnitFactionGroup,"player")
+        and get(stamp,"level")==call(UnitLevel,"player") and id(get(stamp,"rawMapID"))
+        and get(stamp,"rawMapID")==call(C_Map and C_Map.GetBestMapForUnit,"player")) then
+        return {phase="unknown",text="Current quest phase not verified."}
+    end
+    local phase=state=="ready" and get(q,"status")=="Turn in" and "turn_in"
+        or state=="inProgress" and get(q,"status")=="In log" and "objectives"
+    local cached=cache.livePhase
+    if cached and cached.row==q and cached.phase==phase then return cached.view end
+    local Q=C_QuestLog
+    local index=call(Q and Q.GetLogIndexForQuestID,quest)
+    local row=id(index) and index<=512 and call(Q.GetInfo,index)
+    local native=call(Q and Q.ReadyForTurnIn,quest)
+    local live=phase and get(row,"questID")==quest and text(get(row,"title"))==text(get(q,"name"))
+        and get(row,"isHeader")==false and get(row,"isHidden")==false and call(Q.IsOnQuest,quest)==true
+        and call(Q.IsQuestDisabledForSession,quest)==false and call(Q.IsFailed,quest)==false
+        and call(Q.IsQuestFlaggedCompleted,quest)==false and not (get(get(result,"retiredPending"),quest)
+            or get(get(result,"hiddenQuestIDs"),quest) or get(q,"journeyUnavailable") or get(q,"journeyFailed"))
+        and (phase=="turn_in" and (native==true or native==1)
+            or phase=="objectives" and (native==false or native==0)
+                and (get(row,"isComplete")==false or get(row,"isComplete")==0))
+    if not live then
+        return {phase="unknown",text="Current quest phase not verified."}
+    end
+    local proof=call(AT.GetLevelGuideDungeonDossierLocation,q)
+    local map=id(get(proof,"map"))
+    local name=map and chart(map)
+    local point=get(proof,"point")
+    local exact=name and get(point,"map")==map and get(point,"phase")==phase
+        and xy(get(point,"x")) and xy(get(point,"y")) and text(get(point,"name"))
+    local textHint=text(get(proof,"text")) or (phase=="turn_in" and "Turn-in location not verified." or "Objective location not verified.")
+    local view={phase=phase,map=name and map or nil,point=exact and point or nil,text=textHint}
+    cache.livePhase={row=q,phase=phase,view=view}
+    return view
+end
 function AT.GetLevelGuideDungeonQuestDossier(cache,q,place,result,live,focus)
     local who=call(UnitGUID,"player")
     local quest=id(get(q,"id"))
@@ -243,8 +291,12 @@ function AT.GetLevelGuideDungeonQuestDossier(cache,q,place,result,live,focus)
     if not restricted and #(cache.places or {})==0 then
         item=itemStarter(node.id,result,scoped,cache.reason,who)
     end
+    local phase=node.id~=quest and focusedLivePhase(cache,scoped,place,result,who) or nil
+    if phase and phase.phase=="unknown" and (status=="Ready to turn in" or status=="Accepted · In progress") then
+        status="Current phase not verified"
+    end
     return {id=quest,focus=node.id,node=node,root=root,chain=chain,places=cache.places,reason=cache.reason,
-        itemStarter=item,status=status,xp=AT.GetDungeonDossierXP(node,cache)}
+        itemStarter=item,status=status,focusPhase=phase,xp=AT.GetDungeonDossierXP(node,cache)}
 end
 function AT.GetDungeonDossierChainText(chain,node)
     if not (chain and node) then return end

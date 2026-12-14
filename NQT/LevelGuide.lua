@@ -6365,6 +6365,34 @@ local function heldBrowseLocation(q,status,dialogMap,dialogActor)
     end
     return nil,nil,kind.." location not verified"
 end
+-- Passive Chain inspection reuses the selected quest's exact map
+-- evidence. It never uses the next-step tracker or a starter fallback.
+function AT.GetLevelGuideDungeonDossierLocation(q)
+    local exterior=q.dungeonExteriorPhase
+    if exterior then return {map=exterior.map,text=exterior.text} end
+    local map,point,text=heldBrowseLocation(q)
+    if q.status=="In log" and not point then
+        -- The ordinary root view may show a dungeon entrance or world
+        -- overview. A chain step's objective map needs actual work
+        -- evidence, not either borrowed location.
+        return {text="Objective location not verified. Check this quest in your quest log."}
+    end
+    if point then
+        local label=field(mapInfo(map),"name")
+        text=point.phase=="turn_in" and ("Turn in to "..point.name) or "Current quest objective"
+        if validName(label) then text=text.." in "..label end
+        text=text..(" (%.1f, %.1f)."):format(point.x*100,point.y*100)
+    elseif q.status=="Turn in" and positive(map) and map==q.journeyTurnInMap then
+        local actor=q.journeyDialogActor or q.journeyTurnInActor
+        local label=field(mapInfo(map),"name")
+        if validName(actor) and validName(label) then
+            -- An exact chart and named recipient can be shown without
+            -- turning an approximate archive point into a map marker.
+            text="Turn in to "..actor.." in "..label.."."
+        end
+    end
+    return {map=map,point=point,text=text}
+end
 -- Reuse the already checked quest phase labels. In particular a
 -- mixed dungeon quest may require outdoor work rather than entering.
 function AT.GetLevelGuideDungeonSubstep(q)
@@ -8261,17 +8289,21 @@ local function drawGuideObjectives(w,q,location,place)
             else
                 local first,last=(page-1)*pageSize+1,min(n,page*pageSize)
                 local label=chain.cycle and "Recorded links (order partly unresolved)" or "Verified chain"
-                rows[#rows+1]={kind="description",text=("%s  •  %d–%d of %d\nSelect a step to preview its pickup."):format(label,first,last,n)}
+                rows[#rows+1]={kind="description",text=("%s  •  %d–%d of %d\nSelect a step to review its current work or recorded pickup."):format(label,first,last,n)}
                 if page>1 then rows[#rows+1]={kind="description",text="< Previous chain steps",page=page-1} end
                 for k=first,last do
                     local node=chain.list[k]
                     local state,requirements=AT.GetDungeonDossierChainText(chain,node)
                     local isFocus=node.id==dossier.focus
+                    if isFocus and dossier.focusPhase and dossier.focusPhase.phase=="unknown" then state=dossier.status end
                     local prefix=isFocus and "> " or ""
                     local detail=("%s%d. %s  ·  %s"):format(prefix,k,node.title,state)
                     if node.zone then detail=detail.."\n"..node.zone end
                     if requirements then detail=detail.."\n"..requirements end
-                    if isFocus then detail=detail.."\n"..pickup end
+                    if isFocus then
+                        local current=dossier.focusPhase
+                        detail=detail.."\n"..(current and w.dungeonDossierShowing=="quest" and current.text or pickup)
+                    end
                     rows[#rows+1]={kind="description",text=detail,node=node.id,inset=min(3,node.depth or 0)*6,focus=isFocus,done=node.status=="completed"}
                 end
                 if last<n then rows[#rows+1]={kind="description",text="Next chain steps >",page=page+1} end
@@ -16481,7 +16513,19 @@ render=function()
         w.nextDungeonMap:SetShown(w.nextDungeonMap.proof~=nil)
     end
     local dossierLabel
-    if w.dungeonDossier and w.dungeonDossierShowing=="pickup" then
+    if w.dungeonDossier and w.dungeonDossierShowing=="quest" and w.dungeonDossier.focusPhase then
+        local d=w.dungeonDossier
+        local current=d.focusPhase
+        -- This is a read-only alternate node, never the root's native
+        -- action. Keep the existing ownership and choice of quest.
+        w.mapButton:Hide();w.nextDungeonMap:Hide()
+        w.mapButton.map,w.nextDungeonMap.proof=nil,nil
+        map,dest=current.map,current.point
+        pinKey=dest and ("%d:chain:%d:%s:%.5f:%.5f"):format(d.id,d.focus,current.phase,dest.x,dest.y) or nil
+        dossierLabel=current.phase=="turn_in" and (map and "TURN-IN MAP" or "TURN-IN MAP UNKNOWN")
+            or current.phase=="objectives" and (map and "QUEST OBJECTIVES" or "OBJECTIVE MAP UNKNOWN")
+            or "CURRENT PHASE NOT VERIFIED"
+    elseif w.dungeonDossier and w.dungeonDossierShowing=="pickup" then
         local d=w.dungeonDossier
         local g=d.places[w.dungeonDossierChoice]
         local passive=d.focus~=d.id or selectedQuest.dungeonReference or not (g and pickupProof and g.map==pickupProof.map
@@ -18354,7 +18398,7 @@ local function buildWindow()
     w.dungeonDossierTab:Hide()
     w.dungeonDossierToggle=button(preview,"Quest map",90,19,5,-28,function(self)
         if not dungeonDossierVisible() or not self:IsShown() then return end
-        w.dungeonDossierFocus=nil;w.dungeonDossierChoice=1
+        w.dungeonDossierChoice=1
         w.dungeonDossierMap=w.dungeonDossierShowing=="quest" and "pickup" or "quest"
         render()
     end)
@@ -18372,7 +18416,15 @@ local function buildWindow()
             self.dungeonDossierPage=row.dossierPage
             details.scroll:SetVerticalScroll(0)
         elseif row.dossierNode and self.dungeonDossier.chain.byID[row.dossierNode] then
-            self.dungeonDossierFocus=row.dossierNode
+            local inspected=row.dossierNode
+            local stamp=self.result and self.result.levelingOfferIdentity
+            if stamp and safe(self.HasSelectedDungeonPhaseChanged,self,self.dungeonDossierScopePlace,inspected)==true then
+                -- One targeted native recheck, not a scan of the chain or a
+                -- new selection in the visible roster.
+                if not self:RefreshJourneyEvidence(stamp.level,stamp) then return end
+            end
+            self.dungeonDossierFocus=inspected
+            self.dungeonDossierCache.livePhase=nil -- fresh exact proof for the intentional selection
             self.dungeonDossierMap=nil;self.dungeonDossierChoice=1
         else return end
         render()
@@ -18393,16 +18445,18 @@ local function buildWindow()
         self.dungeonDossierTab:SetShown(not not d)
         self.dungeonDossierTab.caption:SetText(self.dungeonDossierChain and "Details" or "Chain")
         active(self.dungeonDossierTab,self.dungeonDossierChain)
-        local showMap=d and not q.dungeonReference and (q.held or #d.places>0)
+        local focused=d and d.focus~=d.id
+        local phase=focused and d.focusPhase
+        local showMap=d and (focused and phase or not focused and not q.dungeonReference and (q.held or #d.places>0))
         if not showMap then self.dungeonDossierMap=nil end
         local choices=d and #d.places or 0
-        -- A chosen chain node still inspects its own giver. The root
-        -- defaults to the live held phase; an explicit choice persists
-        -- across a progress redraw of the same quest, not across roots.
-        self.dungeonDossierShowing=d and (d.focus~=d.id and "pickup" or self.dungeonDossierMap
-            or q.held and "quest" or "pickup") or nil
+        -- A linked quest's current phase takes precedence over its old
+        -- starter. Historical Pickup is a deliberate, persistent choice.
+        self.dungeonDossierShowing=d and (self.dungeonDossierMap
+            or (focused and phase or not focused and q.held) and "quest" or "pickup") or nil
         self.dungeonDossierToggle:SetShown(not not showMap)
         self.dungeonDossierToggle.caption:SetText(self.dungeonDossierShowing=="quest" and "Pickup map"
+            or phase and (phase.phase=="turn_in" and "Turn-in map" or "Current phase")
             or q and q.held and (q.status=="Turn in" and "Turn-in map" or "Objectives") or "Overview")
         self.dungeonDossierChoice=min(self.dungeonDossierChoice or 1,max(1,choices))
         self.dungeonDossierChoiceButton:SetShown(choices>1 and self.dungeonDossierShowing=="pickup")

@@ -3208,8 +3208,15 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn,exp
         local lok,a,b=pcall(localRead,quest,map)
         local gok,m,u,v=pcall(globalRead,quest)
         if not (lok and gok and clean(a) and clean(b) and clean(m) and clean(u) and clean(v)) then return false end
-        if explicit and not (finite(m) and m==map and finite(a) and finite(b) and finite(u) and finite(v)
-            and a==goalX and b==goalY and u==goalX and v==goalY and currentOrdinaryPOI()) then return false end
+        -- A stock-selected local objective can publish its identical
+        -- global point on the continent. Only this owner can reach the
+        -- existing typed parent/child round-trip below; a watched or
+        -- explicitly chosen HUD objective still needs the direct pair.
+        if explicit and not (finite(m) and finite(a) and finite(b) and finite(u) and finite(v)
+            and a==goalX and b==goalY
+            and (m==map and u==goalX and v==goalY
+                or nativeSelected and m~=map and (m==1414 or m==1415))
+            and currentOrdinaryPOI()) then return false end
         if a==nil and b==nil and m==nil and u==nil and v==nil then
             -- The stock map can load an exact typed objective before
             -- either waypoint accessor. A throw/partial answer never
