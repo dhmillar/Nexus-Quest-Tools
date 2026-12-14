@@ -1,7 +1,7 @@
 local _, AT = ...
 local frame, lines, elapsed = nil, nil, 0
 local observer, routePolling, controlEvents, eventPending, mapHooked, routeTimer
-local refresh, stopRoute
+local refresh, stopRoute, viewYards
 local autoPaintPending,refreshing
 local refreshPeriod, enterAreaYards, leaveAreaYards = 0.3, 35, 52
 local minimapPeriod, lastRefreshAt = .075, nil
@@ -1528,6 +1528,7 @@ local function data(quest)
         if ok and ordinary(inside) and inside==true then return {insideTaskArea=true} end
     end
     local px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital,surveyedNarrow,coldGoal,gap,readyBody,bodyCurrent
+    local freshX,freshY,freshZ,freshWorld,freshBody,freshPosition,freshForward,freshMaps
     local exactExit,ex,ey
     local zeroAuto
     local exit=exteriorWake
@@ -1546,7 +1547,9 @@ local function data(quest)
         end
     end
     if scopeWaypoint and AT.GetWaypointPlayerCoordinates then
-        px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital,surveyedNarrow,bodyCurrent=AT.GetWaypointPlayerCoordinates(playerMap,true,nil,true)
+        px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital,surveyedNarrow,bodyCurrent,
+            freshX,freshY,freshZ,freshWorld,freshBody,freshPosition,freshForward,freshMaps=
+            AT.GetWaypointPlayerCoordinates(playerMap,true,nil,true)
         if originReason then return nil,originReason end
     else
         px,py,coldGoal,gap,originReason,readyBody,zeroAuto=nearbyQuestPosition(maps,playerMap,quest,selectionSource)
@@ -1641,7 +1644,8 @@ local function data(quest)
         recoveredOrigin=recovered, metricWitness=metrics,
         readyBody=readyBody,zeroAuto=zeroAuto==true,
         coldGround=coldGround==true,caveStaging=staging~=nil, rotating=minimapProjection and rotating,bodyX=bodyX,bodyY=bodyY,bodyCurrent=bodyCurrent,
-        rawPlayerChart=rawChart}
+        rawPlayerChart=rawChart,freshX=freshX,freshY=freshY,freshZ=freshZ,freshWorld=freshWorld,
+        freshBody=freshBody,freshPosition=freshPosition,freshForward=freshForward,freshMaps=freshMaps}
 end
 
 local function place(line, x1, y1, x2, y2)
@@ -2476,6 +2480,216 @@ local function worldRetreadOwner(d)
     if read and ordinary(native) and native==nil then return revision,nil,open,target end
 end
 
+-- A short reciprocal turn can be below the ordinary retread distance.
+-- Require successive player/stock samples on the outgoing leg, the
+-- literal vertex, and the incoming leg. This never changes route trim.
+local shortCorner={}
+function shortCorner.eligible(d)
+    local path,from=d.path,d.origin
+    return scopeWaypoint and d.quest==-1 and from.map==d.rawPlayerChart
+        and d.freshMaps==C_Map and finite(d.freshX) and finite(d.freshY) and finite(d.freshZ)
+        and (d.freshWorld==0 or d.freshWorld==1)
+        and not (d.recoveredOrigin or d.metricWitness or d.caveStaging or d.bodyX or d.minimapRecovering)
+        and path.roadAware==false and not (path.nearbyApproach or path.observedApproach or path.verifiedTurnInApproach
+            or path.measuredFloorOrigin or path.surveyedNarrowOrigin or path.questSurveyPhase or path.verifiedDryFeeder
+            or path.durotarFloorArc or path.teldrassilFloorArc or path.gromgolApproach or path.freewindApproach
+            or path.signedAlternative or path.coldForwardWaypoint or path.continentProjectionCarrier or path.openMapCrossZoneProjection)
+end
+
+function shortCorner.sameSample(a,b)
+    return a and b and a.path==b.path and a.origin.map==b.origin.map
+        and rawequal(a.freshMaps,b.freshMaps) and rawequal(a.freshBody,b.freshBody)
+        and rawequal(a.freshPosition,b.freshPosition) and rawequal(a.freshForward,b.freshForward)
+        and a.freshWorld==b.freshWorld and finite(a.freshZ) and finite(b.freshZ)
+        and math.abs(a.freshZ-b.freshZ)<=.20
+end
+
+function shortCorner.fit(t,i,origin)
+    local a,b=t.points[i],t.points[i+1]
+    if not worldRetreadPoint(a) or not worldRetreadPoint(b) or a.map~=t.map or b.map~=t.map then return end
+    local x,y=(a.x-origin.x)*t.w,(a.y-origin.y)*t.h
+    local dx,dy=(b.x-a.x)*t.w,(b.y-a.y)*t.h
+    local len=dx*dx+dy*dy
+    if len<=.01 then return end
+    local f=math.max(0,math.min(1,-(x*dx+y*dy)/len))
+    return f,(x+dx*f)^2+(y+dy*f)^2
+end
+
+function shortCorner.unique(t,origin,first,second)
+    for i=math.max(1,t.high-2),math.min(t.high+1,#t.points-1) do
+        local _,fit=shortCorner.fit(t,i,origin)
+        if not fit or (fit<=.10^2)~=(i==first or i==second) then return false end
+    end
+    return true
+end
+
+function shortCorner.owner(t,d)
+    local map=t.map
+    local checked,pin,owner,epoch,kind=pcall(AT.GetManualTaxiWalkingPin,map)
+    local native,rev=call(AT.GetSignedOverviewPinEpoch)
+    local goal=t.goal
+    if not (checked and worldRetreadPoint(pin) and pin.map==map and pin.x==goal.x and pin.y==goal.y
+        and d.selected and d.selected.map==map and d.selected.x==goal.x and d.selected.y==goal.y
+        and finite(epoch) and epoch==t.epoch and rev==epoch and ordinary(owner) and type(owner)=="table"
+        and (kind=="native" and rawequal(native,owner) and call(AT.DoesPublishedWaypointMatch,d.path,nil,map)==true
+            or kind=="openmap" and native==nil and call(AT.DoesPublishedWaypointMatch,d.path,owner,nil)==true)) then return end
+    local api,addon=OpenMapAPI,OpenMap
+    if not (ordinary(api) and ordinary(addon) and rawequal(api,t.api) and rawequal(addon,t.addon)) then return end
+    if addon~=nil or api~=nil then
+        if not (type(api)=="table" and finite(api.version) and api.version>=7 and ordinary(api.major) and api.major==1
+            and type(addon)=="table" and rawequal(addon.GetModule,t.resolve)) then return end
+        local mod=call(t.resolve,addon,"worldmap",true)
+        local read=ordinary(mod) and type(mod)=="table" and mod.WaypointPoint
+        if not ordinary(read) or type(read)~="function" then return end
+        local ok,m,x,y,p=pcall(read)
+        if not rawequal(mod,call(t.resolve,addon,"worldmap",true)) or not rawequal(mod.WaypointPoint,read)
+            or not rawequal(api,OpenMapAPI) or not rawequal(addon,OpenMap) then return end
+        if kind=="native" then
+            if call(AT.IsNoncompetingOpenMapNativePin,ok,m,x,y,p,pin)~=true then return end
+        elseif not (ok and finite(m) and m==map and frac(x,y) and x==pin.x and y==pin.y and ordinary(p) and p==true) then
+            return
+        end
+        if t.owner and (not rawequal(mod,t.module) or not rawequal(read,t.reader)) then return end
+        return owner,mod,read
+    end
+    if kind=="native" then return owner end
+end
+
+function shortCorner.current(d,t,now,high,fraction,scale,xLimit,yLimit,mask)
+    if not (t and finite(now) and now>=t.at and now-t.at<=.52
+        and t.high==high and t.fraction==fraction and shortCorner.eligible(d)
+        and currentPath==t.path and d.path==t.path and d.origin.map==t.map
+        and t.yards==d.path.yards and t.version==d.path.navVersion and d.w==t.w and d.h==t.h
+        and rawequal(d.path.waypoints,t.points) and rawequal(d.path.cumulativeYards,t.costs)
+        and #t.points==t.n and #t.costs==t.n and t.costs[t.n]==t.yards
+        and rawequal(AT.char,t.character) and rawequal(AT.db,t.db)
+        and AT.db and AT.db.enabled~=false and AT.db.showQuestRoute~=false
+        and rawequal(d.freshMaps,t.maps) and rawequal(d.freshBody,UnitPosition)
+        and rawequal(d.freshPosition,t.maps.GetPlayerMapPosition)
+        and rawequal(d.freshForward,t.maps.GetWorldPosFromMapPos)
+        and rawequal(C_Map,t.maps) and rawequal(UnitPosition,t.body)
+        and rawequal(t.best,t.maps.GetBestMapForUnit) and rawequal(t.position,t.maps.GetPlayerMapPosition)
+        and rawequal(t.forward,t.maps.GetWorldPosFromMapPos) and rawequal(t.inverse,t.maps.GetMapPosFromWorldPos)
+        and rawequal(t.info,t.maps.GetMapInfo) and rawequal(t.ground,AT.IsRecoveredWaypointOriginGround)
+        and rawequal(t.atlas,AT.NQTDB) and rawequal(t.proofRead,AT.ProveReciprocalWaypointSeamTurn)) then return end
+    for i=1,3 do
+        local x=t.geometry[i]
+        local p=t.points[high+i-2]
+        if not (rawequal(p,x.p) and p.map==t.map and p.x==x.x and p.y==x.y and t.costs[high+i-2]==x.cost) then return end
+    end
+    local t0,fit=shortCorner.fit(t,high-1,d.origin)
+    if not (fit and fit<=.03^2 and shortCorner.unique(t,d.origin,high-1)) then return end
+    local incoming=(1-t0)*(t.geometry[2].cost-t.geometry[1].cost)
+    if incoming<.50 or incoming>3.5 or incoming+t.outgoing>=6 then return end
+    local before,vertex,after=t.before,t.vertex,t.after
+    local wx,wy,z,world=d.freshX,d.freshY,d.freshZ,d.freshWorld
+    if not (world==t.world and math.abs(z-vertex.z)<=.20 and math.abs(z-after.z)<=.20
+        and (wx-vertex.x)^2+(wy-vertex.y)^2>=.50^2
+        and (wx-vertex.x)^2+(wy-vertex.y)^2<=3.5^2) then return end
+    if before and ((before.x-wx)^2+(before.y-wy)^2>.03^2 or before.z~=z
+        or before.origin.x~=d.origin.x or before.origin.y~=d.origin.y) then return end
+    local function off(fn,...)
+        local b=call(fn,...)
+        return ordinary(b) and b==false
+    end
+    local _,build=call(GetBuildInfo)
+    local side=call(UnitFactionGroup,"player")
+    if not (ordinary(side) and side==t.side and ordinary(build) and build==t.build
+        and call(t.best,"player")==t.map and off(t.maps.IsCityMap,t.map)
+        and off(IsIndoors) and off(IsInInstance) and off(IsSwimming) and off(IsFlying) and off(IsFalling)
+        and off(UnitOnTaxi,"player") and off(UnitInVehicle,"player")
+        and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)) then return end
+    local row=call(t.info,t.map)
+    local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+    if not (ordinary(row) and type(row)=="table" and finite(rawget(row,"mapID")) and rawget(row,"mapID")==t.map
+        and finite(rawget(row,"mapType")) and rawget(row,"mapType")==zone
+        and finite(rawget(row,"parentMapID")) and rawget(row,"parentMapID")== (d.freshWorld==0 and 1415 or 1414)) then return end
+    local owner,provider,reader=shortCorner.owner(t,d)
+    if not owner or t.owner and not rawequal(owner,t.owner) then return end
+    if not (call(t.ground,after.origin,world,after.x,after.y,after.z)==true
+        and call(t.ground,vertex.origin,world,vertex.x,vertex.y,vertex.z)==true
+        and call(t.ground,d.origin,world,wx,wy,z)==true) then return end
+    local proof=call(t.proofRead,d.origin,world,wx,wy,z,t.geometry[2].p,vertex.x,vertex.y,after.x,after.y,after.z)
+    if type(proof)~="function" or call(proof)~=true then return end
+    local b,p=call(t.inverse,world,call(CreateVector2D,wx,wy),t.map)
+    local u,v
+    if ordinary(p) and p then u,v=call(p.GetXY,p) end
+    if b~=t.map or not frac(u,v) or ((u-d.origin.x)*d.w)^2+((v-d.origin.y)*d.h)^2>.03^2 then return end
+    local s,l,r,k=minimapBounds(call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap),viewYards())
+    local rotated=rotateEnabled()
+    if s~=scale or l~=xLimit or r~=yLimit or k~=mask or not ordinary(rotated) or rotated~=d.rotating then return end
+    if rotated then
+        local heading=call(GetPlayerFacing)
+        if not finite(heading) or math.abs(math.cos(heading)-d.cosine)>.000001
+            or math.abs(math.sin(heading)-d.sine)>.000001 then return end
+    end
+    local currentOwner,currentProvider,currentReader=shortCorner.owner(t,d)
+    if not (rawequal(currentOwner,owner) and rawequal(currentProvider,provider) and rawequal(currentReader,reader)) then return end
+    local stock=call(t.position,t.map,"player")
+    local x,y
+    if ordinary(stock) and stock then x,y=call(stock.GetXY,stock) end
+    local read,X,Y,Z,W=pcall(t.body,"player")
+    if not (frac(x,y) and x==d.origin.x and y==d.origin.y
+        and read and finite(X) and finite(Y) and finite(Z) and finite(W) and W==world
+        and (X-wx)^2+(Y-wy)^2<=.03^2 and math.abs(Z-z)<=.10
+        and rawequal(AT.char,t.character) and rawequal(AT.db,t.db) and rawequal(C_Map,t.maps)
+        and currentPath==d.path and call(t.best,"player")==t.map and call(proof)==true) then return end
+    local pin,epoch=call(AT.GetSignedOverviewPinEpoch)
+    if epoch~=t.epoch or pin~=nil and not rawequal(pin,owner)
+        or not rawequal(AT.char,t.character) or not rawequal(AT.db,t.db) or currentPath~=d.path then return end
+    if not t.before then
+        t.before={origin=d.origin,x=wx,y=wy,z=z}
+        t.owner,t.module,t.reader=owner,provider,reader
+    end
+    return high-1,t0
+end
+
+function shortCorner.note(d,p,now,high,fraction)
+    local base=p.minimapData
+    local path=d.path
+    local points,costs=path.waypoints,path.cumulativeYards
+    if not (shortCorner.eligible(d) and shortCorner.sameSample(base,d) and finite(high) and high>1
+        and finite(fraction) and fraction>0 and fraction<1 and finite(p.at) and now>p.at and now-p.at<=.30
+        and finite(p.minimapEpoch) and rawequal(p.shortCharacter,AT.char) and rawequal(p.shortSettings,AT.db)
+        and ordinary(costs) and type(costs)=="table" and #costs==#points and costs[1]==0
+        and finite(path.yards) and costs[#costs]==path.yards) then return end
+    local a,b,c=points[high-1],points[high],points[high+1]
+    local n,j,k=costs[high-1],costs[high],costs[high+1]
+    if not (worldRetreadPoint(a) and worldRetreadPoint(b) and worldRetreadPoint(c)
+        and a.map==b.map and b.map==c.map and b.map==d.origin.map
+        and math.abs(d.origin.x-b.x)*d.w<=.02 and math.abs(d.origin.y-b.y)*d.h<=.02
+        and finite(n) and finite(j) and finite(k) and n>=0 and j>n and k>j
+        and worldRetreadPoint(d.selected) and d.selected.map==b.map) then return end
+    local reached=(k-j)*fraction
+    if reached<.50 or reached>3.5 then return end
+    local vx,vy=(b.x-a.x)*d.w,(b.y-a.y)*d.h
+    local wx,wy=(c.x-b.x)*d.w,(c.y-b.y)*d.h
+    local dot=(vx*wx+vy*wy)/math.sqrt((vx*vx+vy*vy)*(wx*wx+wy*wy))
+    if not finite(dot) or dot>=.88 or dot<=-.65 then return end
+    local maps,addon=C_Map,OpenMap
+    local _,build=call(GetBuildInfo)
+    local t={at=now,path=path,w=d.w,h=d.h,map=b.map,high=high,fraction=fraction,outgoing=reached,
+        n=#points,yards=path.yards,version=path.navVersion,costs=costs,points=points,
+        geometry={{p=a,x=a.x,y=a.y,cost=n},{p=b,x=b.x,y=b.y,cost=j},{p=c,x=c.x,y=c.y,cost=k}},
+        goal={map=d.selected.map,x=d.selected.x,y=d.selected.y},epoch=p.minimapEpoch,
+        world=d.freshWorld,side=p.faction,build=build,character=AT.char,db=AT.db,maps=maps,
+        body=d.freshBody,position=d.freshPosition,forward=d.freshForward,info=maps.GetMapInfo,
+        inverse=maps.GetMapPosFromWorldPos,best=maps.GetBestMapForUnit,atlas=AT.NQTDB,
+        ground=AT.IsRecoveredWaypointOriginGround,proofRead=AT.ProveReciprocalWaypointSeamTurn,
+        addon=addon,api=OpenMapAPI,resolve=ordinary(addon) and type(addon)=="table" and addon.GetModule,
+        vertex={origin=d.origin,x=d.freshX,y=d.freshY,z=d.freshZ},
+        after={origin=base.origin,x=base.freshX,y=base.freshY,z=base.freshZ}}
+    if not ordinary(build) or (build~="71139" and build~="71309" and build~="71346")
+        or (t.side~="Alliance" and t.side~="Horde") then return end
+    local f,s=shortCorner.fit(t,high,base.origin)
+    if s and s<=.03^2 and math.abs(f-fraction)*(k-j)<=.08
+        and (base.freshX-d.freshX)^2+(base.freshY-d.freshY)^2>=.50^2
+        and (base.freshX-d.freshX)^2+(base.freshY-d.freshY)^2<=3.5^2
+        and shortCorner.unique(t,base.origin,high) and shortCorner.unique(t,d.origin,high-1,high) then
+        return t
+    end
+end
+
 local function visualRetread(d,segment,fraction,best,high,atHigh)
     local path=d.path
     if not scopeWaypoint or best>.10^2 or d.recoveredOrigin or d.metricWitness or d.caveStaging or path.roadAware~=false
@@ -2772,6 +2986,14 @@ local function walk(d, scale, xLimit, yLimit, mask)
         end
     end
     d.minimapSegment,d.minimapFraction=candidate,fraction
+    local proof=painted and painted.shortProven
+    if proof and not d.minimapRecovering then
+        local leg,pct=shortCorner.current(d,proof,call(GetTime),trimSegment,trimFraction,scale,xLimit,yLimit,mask)
+        if leg then
+            local count=paintMinimap(d,scale,xLimit,yLimit,leg,pct,mask)
+            if count then d.shortProven=proof;return count end
+        end
+    end
     return paintMinimapFromBody(d,scale,xLimit,yLimit,candidate,fraction,mask)
 end
 
@@ -3014,7 +3236,7 @@ local function makeMeter()
     meter=labelFrame
 end
 
-local function viewYards()
+viewYards=function()
     if C_Minimap and C_Minimap.GetViewRadius then
         local ok,yards=pcall(C_Minimap.GetViewRadius)
         if ok and finite(yards) and yards>0 then return yards end
@@ -3149,7 +3371,7 @@ local function holdPainted(quest,from)
     mapRoute,travelDetail,routeStatus=painted.snapshot,painted.detail,painted.status
     -- The world route may outlive one position sample, but old minimap
     -- pixels no longer describe it after a zoom or mask/size change.
-    if painted.bodyX or painted.cornerX or not painted.minimapAt or now-painted.minimapAt>(extended and 3 or 1.25)
+    if painted.bodyX or painted.cornerX or painted.shortVisible or not painted.minimapAt or now-painted.minimapAt>(extended and 3 or 1.25)
         or not heldMinimapProjectionMatches(painted,extended) then
         painted.minimapAt=nil
         frame:Hide()
@@ -3670,7 +3892,7 @@ local function draw()
     local minimapAt=count and now
     local pixelRotation,pixelCosine,pixelSine
     if count then pixelRotation,pixelCosine,pixelSine=d.rotating,d.cosine,d.sine end
-    if not count and not d.minimapProjection and painted and not (painted.bodyX or painted.cornerX) and painted.snapshot.path==d.path
+    if not count and not d.minimapProjection and painted and not (painted.bodyX or painted.cornerX or painted.shortVisible) and painted.snapshot.path==d.path
         and painted.map==d.origin.map and painted.minimapAt and now-painted.minimapAt<=1.25
         and heldMinimapProjectionMatches(painted) then
         pixelRotation,pixelCosine,pixelSine=painted.minimapRotating,painted.minimapCosine,painted.minimapSine
@@ -3681,7 +3903,9 @@ local function draw()
         minimapScale=minimapScale,xLimit=xLimit,yLimit=yLimit,minimapMask=minimapMask,minimapData=count and d or nil,
         coldGround=d.coldGround,minimapRotating=pixelRotation,minimapCosine=pixelCosine,minimapSine=pixelSine,
         bodyX=d.bodyPainted and d.bodyX or nil,bodyY=d.bodyPainted and d.bodyY or nil,
-        minimapSegment=d.minimapSegment,minimapFraction=d.minimapFraction,minimapRecovering=d.minimapRecovering}
+        minimapSegment=d.minimapSegment,minimapFraction=d.minimapFraction,minimapRecovering=d.minimapRecovering,
+        shortCharacter=finite(d.freshX) and AT.char or nil,shortSettings=finite(d.freshX) and AT.db or nil,
+        shortProven=d.shortProven,shortVisible=d.shortProven~=nil}
     if count then
         if waypoint then
             local _,epoch=call(AT.GetSignedOverviewPinEpoch)
@@ -3871,6 +4095,9 @@ end
 
 local function fastMinimap()
     local p,now=painted,call(GetTime)
+    local pending=p and p.shortPending
+    local accepted=p and p.shortProven
+    if p then p.shortPending,p.shortProven=nil,nil end
     if not (p and p.minimapAt and p.minimapData and trimSegment and finite(now) and finite(lastRefreshAt)
         and now>=lastRefreshAt and now-lastRefreshAt<refreshPeriod-.001 and call(frame.IsShown,frame)~=false) then return false end
     local cached=p.minimapData
@@ -3894,15 +4121,19 @@ local function fastMinimap()
     local maps=C_Map
     local map=call(maps and maps.GetBestMapForUnit,"player")
     if not finite(map) then return false end
+    local rawMap=map
     map=walkingPlayerChart(maps,map)
     if map~=cached.origin.map then return false end
     -- A fast minimap paint can precede the next full refresh. Share the
     -- published pin's floor sampler, including when map XY is unreadable.
     if scopeWaypoint and call(AT.IsPublishedWaypointFloorCurrent,cached.path,map)==false then return false end
     local x,y,originReason,recovered,coldGround,bodyX,bodyY,coldGoal,bodyCurrent
+    local freshX,freshY,freshZ,freshWorld,freshBody,freshPosition,freshForward,freshMaps
     if scopeWaypoint and AT.GetWaypointPlayerCoordinates then
         local capital,narrow
-        x,y,originReason,recovered,coldGround,bodyX,bodyY,capital,narrow,bodyCurrent=AT.GetWaypointPlayerCoordinates(map,true,nil,true)
+        x,y,originReason,recovered,coldGround,bodyX,bodyY,capital,narrow,bodyCurrent,
+            freshX,freshY,freshZ,freshWorld,freshBody,freshPosition,freshForward,freshMaps=
+            AT.GetWaypointPlayerCoordinates(map,true,nil,true)
         if originReason then return false end
     else
         local ignored,readyBody
@@ -3916,16 +4147,16 @@ local function fastMinimap()
     end
     if not frac(x,y) or (x==0 and y==0) then
         clearTurnCue();p.turn,p.turnBasis=nil,nil
-        if p.coldGround or paintedX then return false end
+        if p.coldGround or paintedX or p.shortVisible then return false end
         return holdFastMinimapWithoutPosition(p,cached,nav,now)
     end
     p.coldGround=coldGround==true
     if (cached.path.signedAlternative or cached.path.measuredFloorOrigin or cached.path.freewindApproach or cached.path.gromgolApproach)
         and not routeFloorCurrent(cached.path,{map=map,x=x,y=y}) then return false end
     local rotating=rotateEnabled()
-    if not ordinary(rotating) or type(rotating)~="boolean" then clearTurnCue();p.turn,p.turnBasis=nil,nil;return not paintedX and heldMinimapProjectionMatches(p) end
+    if not ordinary(rotating) or type(rotating)~="boolean" then clearTurnCue();p.turn,p.turnBasis=nil,nil;return not paintedX and not p.shortVisible and heldMinimapProjectionMatches(p) end
     local heading=rotating and call(GetPlayerFacing) or (not rotating and 0)
-    if not finite(heading) then clearTurnCue();p.turn,p.turnBasis=nil,nil;return not paintedX and heldMinimapProjectionMatches(p) end
+    if not finite(heading) then clearTurnCue();p.turn,p.turnBasis=nil,nil;return not paintedX and not p.shortVisible and heldMinimapProjectionMatches(p) end
     local cosine,sine=math.cos(heading),math.sin(heading)
     local prev=p.minimapOrigin or cached.origin
     local px,py=(x-prev.x)*cached.w,(y-prev.y)*cached.h
@@ -3939,7 +4170,7 @@ local function fastMinimap()
     else bodyX,bodyY=nil,nil end
     local bodyChanged=bodyX and (not paintedX or ((bodyX-paintedX)*cached.w)^2+((bodyY-paintedY)*cached.h)^2>.035^2)
         or not bodyX and paintedX
-    if not bodyChanged and px*px+py*py<.04 and math.abs(cosine-(p.minimapCosine or cached.cosine))<.008
+    if not bodyChanged and not p.shortVisible and px*px+py*py<.04 and math.abs(cosine-(p.minimapCosine or cached.cosine))<.008
         and math.abs(sine-(p.minimapSine or cached.sine))<.008 and rotating==p.minimapRotating and minimapProjectionMatches(p) then return true end
     local scale,xLimit,yLimit,mask=minimapBounds(call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap),viewYards())
     if not scale then return false end
@@ -3947,6 +4178,9 @@ local function fastMinimap()
         recoveredOrigin=recovered==true or coldGround==true,caveStaging=cached.caveStaging}
     d.bodyX,d.bodyY,d.bodyCurrent,d.selected=bodyX,bodyY,bodyCurrent,p.snapshot.selected
     d.minimapEpoch=p.minimapEpoch
+    d.quest,d.rawPlayerChart,d.rotating=nav,rawMap,rotating
+    d.freshX,d.freshY,d.freshZ,d.freshWorld=freshX,freshY,freshZ,freshWorld
+    d.freshBody,d.freshPosition,d.freshForward,d.freshMaps=freshBody,freshPosition,freshForward,freshMaps
     local visualSegment,visualFraction=p.minimapSegment or trimSegment,p.minimapFraction or trimFraction
     local segment,pct,best=visualSegment,visualFraction
     local initialFraction,initialDistance
@@ -4004,8 +4238,23 @@ local function fastMinimap()
     if earlier then segment,pct,best=earlier,oldFraction,oldDistance end
     if not best or best>offPathYards^2+.000001 then return false end
     d.minimapRecovering=earlier~=nil or p.minimapRecovering
-    local count=paintMinimapFromBody(d,scale,xLimit,yLimit,segment,pct,mask)
+    local proof=accepted or pending
+    local count
+    if proof and not d.minimapRecovering and segment==trimSegment and pct==trimFraction then
+        local leg,f=shortCorner.current(d,proof,now,trimSegment,trimFraction,scale,xLimit,yLimit,mask)
+        if leg then
+            count=paintMinimap(d,scale,xLimit,yLimit,leg,f,mask)
+            if count then p.shortProven=proof end
+        end
+    end
+    if not count then
+        if finite(d.freshX) and not d.minimapRecovering and segment==trimSegment and pct==trimFraction then
+            p.shortPending=shortCorner.note(d,p,now,trimSegment,trimFraction)
+        end
+        count=paintMinimapFromBody(d,scale,xLimit,yLimit,segment,pct,mask)
+    end
     if not count then return false end
+    p.shortVisible=p.shortProven~=nil
     p.bodyX,p.bodyY=d.bodyPainted and bodyX or nil,d.bodyPainted and bodyY or nil
     p.cornerX,p.cornerY=d.cornerPainted and bodyX or nil,d.cornerPainted and bodyY or nil
     if earlier then p.minimapRecovering=true end

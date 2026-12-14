@@ -1310,7 +1310,8 @@ function AT.GetWaypointPlayerCoordinates(map, allowRecovery,rawSample,minimapVis
     local hasWorld=finite(wx) and finite(wy) and finite(z) and finite(world) and (wx~=0 or wy~=0)
     if readable then
         if hasWorld then
-            local area,raw=safe(maps.GetWorldPosFromMapPos,map,pos)
+            local forward=maps.GetWorldPosFromMapPos
+            local area,raw=safe(forward,map,pos)
             local u,v=vectorXY(raw)
             -- Ignore an unproved transform, not a positive contradiction.
             if finite(area) and finite(u) and finite(v) and (u~=0 or v~=0)
@@ -1322,6 +1323,11 @@ function AT.GetWaypointPlayerCoordinates(map, allowRecovery,rawSample,minimapVis
                 if d>.20^2 and d<=1.75^2 then
                     local a,b,current=waypointMinimapBody(maps,map,wx,wy,z,world,x,y,u,v,body,pose)
                     if a then return x,y,nil,nil,nil,a,b,nil,nil,current end
+                elseif d<=.03^2 and rawequal(C_Map,maps) and rawequal(UnitPosition,body)
+                    and rawequal(maps.GetPlayerMapPosition,pose) and rawequal(maps.GetWorldPosFromMapPos,forward) then
+                    -- Preserve the already-read agreement for the minimap
+                    -- only. It cannot change the ordinary provider's XY.
+                    return x,y,nil,nil,nil,nil,nil,nil,nil,nil,wx,wy,z,world,body,pose,forward,maps
                 end
             end
         end

@@ -8361,6 +8361,88 @@ local function afterFreeSlot(s,context,cache,work,areas)
     return found
 end
 
+-- A ready award and an independent, still-unaccepted quest at this
+-- recipient are two actions. The latter is not earned XP and must not
+-- change the offer-only zone ranking or imply any walking path.
+local function nearbyReadyPickupAvailable(s,work,pick)
+    local Q=C_QuestLog
+    local stamp=s.levelingOfferIdentity
+    local gap=rewardGap(s)
+    local slots=questlogSlots(Q,s)
+    if not (stamp and stamp.owner==AT.char and stamp.owner==work.owner
+        and stamp.guid==characterKey() and stamp.guid==work.guid
+        and stamp.faction==read(UnitFactionGroup,"player") and stamp.faction==work.faction
+        and stamp.level==s.level and stamp.level==work.level and stamp.rawMapID==work.map
+        and work.map==s.currentMap and work.map==s.rawPlayerMap
+        and work.map==read(C_Map and C_Map.GetBestMapForUnit,"player")
+        and id(slots) and id(gap) and work.xp<gap and pick.xp<gap and work.xp+pick.xp>=gap
+        and pick.rivalXP<gap and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
+        and read(IsInRaid)==false and read(UnitIsDeadOrGhost,"player")==false
+        and s.completed and s.completed[pick.id]==false and s.completed[work.id]==false
+        and not (s.pendingAccepted and s.pendingAccepted[pick.id]
+            or s.listedQuestIDs and s.listedQuestIDs[pick.id]
+            or s.hiddenQuestIDs and s.hiddenQuestIDs[pick.id])) then return end
+    if not (read(Q and Q.IsOnQuest,pick.id)==false and read(Q.IsQuestFlaggedCompleted,pick.id)==false
+        and read(Q.IsQuestDisabledForSession,pick.id)==false and read(Q.IsFailed,pick.id)==false
+        and read(Q.IsQuestTrivial,pick.id)==false and read(Q.IsRepeatableQuest,pick.id)==false
+        and read(Q.IsQuestReplayable,pick.id)==false and read(Q.GetRequiredMoney,pick.id)==0
+        and read(Q.IsOnQuest,work.id)==true and read(Q.ReadyForTurnIn,work.id)==true) then return end
+    local value=read(_G.GetQuestLogRewardXP,pick.id)
+    if not id(value) then value=read(Q.GetQuestRewardXP,pick.id) end
+    return value==pick.xp
+end
+local function nearbyReadyPickup(s,work,ranked,remote)
+    if not (work and work.nearbyFinish and type(ranked)=="table" and ranked[1]==remote
+        and remote and remote.prospects and id(remote.map) and remote.map~=work.map) then return end
+    -- Give any other fully reported area's whole reward the optimistic
+    -- upper bound. An unread or estimated competing offer remains unknown
+    -- and is never the basis for claiming the local course covers it.
+    local localArea,remoteTotal=nil,0
+    local gap=rewardGap(s)
+    if not (id(gap) and id(work.xp) and work.xp<gap) then return end
+    for _,a in ipairs(ranked) do
+        if a.prospects and a.here and a.map==work.map and a.id==s.currentPlaceID then localArea=a
+        elseif a.prospects and a.preferredCount>(a.preferredZero or 0) then
+            local total=a.preferredVerified
+            if a.preferredEstimated~=0 or a.preferredUnknown~=0 or not id(total) or total>=gap then return end
+            remoteTotal=math.max(remoteTotal,total)
+        end
+    end
+    if not (localArea and localArea.confirmed==1 and localArea.preferredCount==1
+        and localArea.preferredZero==0 and localArea.preferredUnknown==0
+        and localArea.preferredEstimated==0 and id(remoteTotal)) then return end
+    local pick
+    for i,r in ipairs(localArea.rows) do
+        if i>12 then return end
+        if r.actionable then pick=r;break end
+    end
+    if not (pick and pick.action=="pick_up" and id(pick.id) and pick.id~=work.id
+        and pick.giver==work.actor and pick.xpConfidence=="verified" and id(pick.xp) and safeTitle(pick.name)
+        and not (pick.partyDeferred or pick.groupAdvice or pick.fee or pick.completionWindow
+            or pick.crossChartWork or pick.delivery or pick.materialsReady or pick.reputationGoal or pick.objectStarter)
+        and pickupCompatible({id=work.id,name=work.name},pick)) then return end
+    local option={id=pick.id,name=pick.name,xp=pick.xp,rivalXP=remoteTotal}
+    if not nearbyReadyPickupAvailable(s,work,option) then return end
+    local current=stockPreviewContact(localArea,pick,s)
+    if not (current and current.actor==work.actor and current.npc==work.recipientEntity
+        and current.map==work.map and current.x==work.x and current.y==work.y) then return end
+    local ending=read(AT.GetLevelingSameChartPayout,pick.id,work.map,s)
+    local proof=read(AT.GetLevelingLocalPayoutEvidence,localArea,s,questlogSlots(C_QuestLog,s))
+    if not (ending and ending.map==work.map and ending.entity==current.npc and ending.actor==current.actor
+        and proof and proof.count==1 and proof.reported==pick.xp and not proof.carriedPreparation) then return end
+    local data=AT.ForeverLevelGuideQuests
+    local first=data and data[work.id] and data[work.id][10]
+    local nextGoals=data and data[pick.id] and data[pick.id][10]
+    if not (type(first)=="table" and #first>0 and #first<=8
+        and type(nextGoals)=="table" and #nextGoals>0 and #nextGoals<=8) then return end
+    for _,x in ipairs(first) do
+        for _,y in ipairs(nextGoals) do
+            if x[1]==y[1] and x[2]==y[2] then return end -- independently payable
+        end
+    end
+    return option
+end
+
 local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
     local pane=CreateFrame("Frame",nil,parent)
     pane.GetGate=chapterGateRecovery
@@ -9026,6 +9108,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
     pane.unlock:Hide()
     function pane:Paint(knownLevel,knownLocation,capped,hasRows)
         self.chapter,self.work,self.unlockGate,self.shownPayout,self.afterSlot,self.remotePlan,self.shownAfterRun=nil,nil,nil,nil,nil,nil,nil
+        self.nearbyPickup=nil
         self.resume:Hide();self.localWork:Hide();self.unlock:Hide();self.lastAward:Hide()
         local width=math.max(320,math.min(690,canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT-48))
         place(self,parent,14,14,width,194)
@@ -9333,8 +9416,32 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self:PaintScoutRecovery("nearby",#areas>0,areas,nil,work)
         self.tag:SetText("NEXT ACTION / READY NEARBY")
         self.title:SetText("Hand in nearby before leaving")
-        self.next:SetText(("%s reported XP / %d yd direct. Hand in manually; no walking path is verified.")
-            :format(rewardNumber(work.xp),math.floor(work.yards+.5)))
+        local pick=frame:GetLevelingColdScope()
+            and nearbyReadyPickup(w.result,work,frame.activityBoardZones,frame.activityBestArea) or nil
+        self.nearbyPickup=pick
+        local now=("%s reported XP at hand-in / %d yd direct. No walking path verified.")
+            :format(rewardNumber(work.xp),math.floor(work.yards+.5))
+        if pick then
+            local width=self:GetWidth()
+            local compact=width<490
+            local body,note=compact and 70 or 56,compact and 98 or 77
+            local y=78+body+note
+            place(self,parent,14,14,width,y+40);place(stripe,self,0,0,3,y+40)
+            place(self.summary,self,15,68,width-31,body)
+            place(self.next,self,15,73+body,width-31,note)
+            place(self.localWork,self,15,y,143,28)
+            place(self.action,self,171,y,compact and 135 or 155,28)
+            self.next:SetText(now..("\nThen, if still offered: %s at the same NPC. %s reported XP after completing it.")
+                :format(pick.name,rewardNumber(pick.xp)))
+        else
+            self.next:SetText(("%s reported XP / %d yd direct. Hand in manually; no walking path is verified.")
+                :format(rewardNumber(work.xp),math.floor(work.yards+.5)))
+        end
+    end
+    function pane:HasWithdrawnNearbyPickup(s,work)
+        -- Existing ready-pane motion/XP tick only: recheck the already
+        -- shown candidate, never search for a new pickup on this path.
+        return self.nearbyPickup and work and not nearbyReadyPickupAvailable(s,work,self.nearbyPickup)
     end
     function pane:PaintFinalNearbyObjective(work,areas)
         self:PaintScoutRecovery("nearby",#areas>0,areas,nil,work)
@@ -11138,7 +11245,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local entered=nextFinish and not self:SameNearbyOutdoorFinish(prior,nextFinish)
         if not (shown or entered) or not self:GetLevelingColdScope() then return end
         local allowed=self:CanPauseOffChartLevelingPlan(self.activityBestArea,true)
-        return shown and not self:SameNearbyOutdoorFinish(shown,allowed and nextFinish or nil)
+        return shown and (not self:SameNearbyOutdoorFinish(shown,allowed and nextFinish or nil)
+                or pane:HasWithdrawnNearbyPickup(w.result,nextFinish))
             or entered and allowed
     end
     function frame:MatchNearbyDungeonHandIn(plan,allowed)
@@ -13629,6 +13737,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if emptyPane then
             emptyPane.finalMarkerApproach=nil
             emptyPane:Hide();emptyPane.chapter,emptyPane.autoPrep,emptyPane.autoBag=nil,nil,nil;emptyPane.resume:Hide()
+            emptyPane.nearbyPickup=nil
             if emptyPane.compare then emptyPane.compare:Hide() end
             if emptyPane.exteriorPrep then emptyPane.exteriorPrep.proof=nil;emptyPane.exteriorPrep:Hide() end
         end
