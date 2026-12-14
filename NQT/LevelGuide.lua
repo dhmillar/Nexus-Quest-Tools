@@ -3202,7 +3202,16 @@ function AT.BuildLevelGuide(playerLevel,size)
     size=positive(size) and max(1,min(3,floor(size))) or 1
     -- A delayed/restricted player read is not a level-one character. Return
     -- an empty non-actionable snapshot without scanning offers or estimating XP.
-    if not level then return {size=size,places={},completed={},contextMissing="level"} end
+    if not level then
+        -- No catalog, quest-log or offer reads before the game supplies an
+        -- actual level. Keep only a startup scope for the visible recovery.
+        local guid,faction=safe(UnitGUID,"player"),safe(UnitFactionGroup,"player")
+        local raw=safe(M and M.GetBestMapForUnit,"player")
+        return {size=size,places={},completed={},contextMissing="level",coldOwner=AT.char,
+            coldGUID=validName(guid) and guid:match("^Player%-%d+%-%x+$") and guid or nil,
+            coldFaction=(faction=="Alliance" or faction=="Horde") and faction or nil,
+            coldMap=positive(raw) and raw%1==0 and raw or nil}
+    end
     local greenRange=level==reported and safe(GetQuestGreenRange)
     -- The live client owns the gray threshold. Use a widening Classic-style
     -- estimate only when the API is absent or the requested level is hypothetical.
@@ -17098,6 +17107,31 @@ function AT.RefreshVisibleLevelingPlayerLevel(self)
         and (view.areaMode=="leveling" or view.areaMode=="topZones")) then return end
     local live=AT.GetLiveLevelGuideLevel()
     if not live or live==s.level then return end
+    if s.contextMissing=="level" and not s.level then
+        -- A cold snapshot has no normal level/offer stamp. On the existing
+        -- visible tick only, recover once after the native identity is
+        -- coherent. Don't treat a tab opening, fallback value, or raw map
+        -- browse as evidence of the player's level.
+        if self.levelingColdAttempt==s or type(s.coldOwner)~="table" or s.coldOwner~=AT.char
+            or not (view.GetLevelingColdScope and view:GetLevelingColdScope())
+            or safe(UnitOnTaxi,"player")~=false then return end
+        local guid,faction=safe(UnitGUID,"player"),safe(UnitFactionGroup,"player")
+        local raw=safe(M and M.GetBestMapForUnit,"player")
+        if not (validName(guid) and guid:match("^Player%-%d+%-%x+$")
+            and (faction=="Alliance" or faction=="Horde") and positive(raw) and raw%1==0) then return end
+        if (s.coldGUID and s.coldGUID~=guid) or (s.coldFaction and s.coldFaction~=faction)
+            or (s.coldMap and s.coldMap~=raw) then
+            self.levelingColdAttempt=s
+            return -- changed context is owned by the normal native event
+        end
+        self.levelingColdAttempt=s
+        if self:RefreshJourneyEvidence(live,{owner=AT.char,guid=guid,faction=faction,rawMapID=raw}) then
+            self.levelingColdAttempt=nil
+            render()
+            return true
+        end
+        return
+    end
     local stamp=s.levelingOfferIdentity
     local raw=safe(M and M.GetBestMapForUnit,"player")
     if not (stamp and stamp.owner==AT.char and stamp.guid==safe(UnitGUID,"player")
@@ -17117,8 +17151,9 @@ end
 -- so a late POI batch can recover even without a second game event.
 function AT.FollowLevelingLocation(self)
     local snap=self.result
-    if not snap or not positive(snap.level) or self:HasQueuedGuideCensus() or not self:IsShown() then return end
+    if not snap or self:HasQueuedGuideCensus() or not self:IsShown() then return end
     if AT.RefreshVisibleLevelingPlayerLevel(self) then return true end
+    if not positive(snap.level) then return end
     local raw=safe(M and M.GetBestMapForUnit,"player")
     local probe=self.levelingProbe
     if not probe or probe.map~=snap.currentMap or probe.raw~=snap.rawPlayerMap then
@@ -18519,7 +18554,7 @@ local function buildWindow()
         w.openDungeonPrerequisite=nil
         AT.SetLevelGuideIntroMenu(false)
         w.RefreshSuntaraRecovery()
-        w.levelingProbe=nil
+        w.levelingProbe,w.levelingColdAttempt=nil,nil
         w.dalaranBrowseAccess=nil
         local who=safe(UnitGUID,"player")
         local section=w.sectionNav.current
