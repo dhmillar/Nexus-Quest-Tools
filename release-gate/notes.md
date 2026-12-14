@@ -1,2 +1,2 @@
-- Restore the already-selected quest route after clearing a Blizzard map pin. Verified 43 existing paths across 15 zones in the default map and OpenMap, without changing the pin, selected quest, route or distance.
-- Level Guide now considers six more verified local group quests when Auto confirms enough nearby party members. Manual choices and stronger alternatives stay intact; the guide does not assume quest credit.
+- Dungeon Browse correctly shows missing item counts instead of directing you to turn in 15 incomplete collection quests across 11 dungeons. Ready returns when the game confirms the items have been collected.
+- For eight signed item quests across five zones, the selected route returns to the item objective if the game withdraws readiness and confirms that items are missing. The normal solver and pin ownership stay unchanged.
