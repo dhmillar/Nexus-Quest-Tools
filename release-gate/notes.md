@@ -1,2 +1,2 @@
-- After you level up in the same zone, the Level Guide and Top 10 now pick up newly eligible quests whose markers load late, even with an empty quest log.
-- Pinned walking routes stay visible across slow updates at verified neighboring-zone boundaries when the game still confirms the same route and pin.
+- The Level Guide now considers a verified set of quests from the same NPC even when another NPC in the zone has a separate offer. That set can take priority if its confirmed XP gets you to the next level before a competing travel plan can.
+- Pinned walking directions resume after you exit a vehicle and the game confirms you're on the ground, without waiting for the next regular update.
