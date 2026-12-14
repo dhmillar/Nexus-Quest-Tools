@@ -2155,7 +2155,7 @@ end
 -- the same signed ordinary edge or its contiguous next edge. The stock
 -- route trim/high-water stays exactly what the walking renderer found.
 local function paintMinimapFromBody(d,scale,xLimit,yLimit,segment,fraction,mask)
-    d.bodyPainted=nil
+    d.bodyPainted,d.cornerPainted=nil,nil
     local bodyCurrent=d.bodyCurrent
     d.bodyCurrent=nil
     if not (scopeWaypoint and finite(d.bodyX) and finite(d.bodyY) and not d.recoveredOrigin
@@ -2190,34 +2190,89 @@ local function paintMinimapFromBody(d,scale,xLimit,yLimit,segment,fraction,mask)
         return paintMinimap(d,scale,xLimit,yLimit,segment,fraction,mask)
     end
     local cursor=a+(b-a)*fraction
-    local best,progress,trailing
-    -- Query only the prior, active and contiguous following edge. If a
-    -- second physical interpretation fits, leave the normal paint alone.
+    local best,progress,trailing,junction
+    -- Two different positions are still ambiguous. The active edge's
+    -- end and next edge's start can name the very same signed corner.
     for i=math.max(1,segment-1),math.min(#points-1,segment+1) do
         local t,fit=edge(i,x,y)
         if fit and fit<=.10^2 then
-            if best or i<segment or not finite(cost[i]) or not finite(cost[i+1]) or cost[i+1]<=cost[i] then
+            if i<segment or not finite(cost[i]) or not finite(cost[i+1]) or cost[i+1]<=cost[i] then
                 return paintMinimap(d,scale,xLimit,yLimit,segment,fraction,mask)
             end
-            local walked=cost[i]+(cost[i+1]-cost[i])*t-cursor
-            if walked<.15 or walked>2.5 then
-                -- A readable stock XY can also lead the verified body.
-                -- Restore only the missing head of the very same edge.
-                -- Do not unwind a true trim, a corner, a floor or an owner.
-                if walked>-.15 or walked < -1.75 or i~=segment
-                    or math.abs(oldT-fraction)*(b-a)>.10
-                    or type(bodyCurrent)~="function" or path.surveyedNarrowOrigin
-                    or path.questSurveyPhase or path.durotarFloorArc or path.teldrassilFloorArc
-                    or path.observedApproach or path.verifiedTurnInApproach or path.verifiedDryFeeder then
+            if best then
+                local corner=points[i]
+                local delta=b-cursor
+                if not (best==segment and i==segment+1 and progress>=1-1e-8 and t<=1e-8
+                    and ((corner.x-x)*w)^2+((corner.y-y)*h)^2<=1e-10
+                    and delta>=.15 and delta<=2.5 and math.abs(oldT-fraction)*(b-a)<=.10
+                    and finite(d.minimapEpoch) and type(bodyCurrent)=="function"
+                    and not (path.surveyedNarrowOrigin or path.questSurveyPhase or path.durotarFloorArc
+                        or path.teldrassilFloorArc or path.observedApproach or path.verifiedTurnInApproach
+                        or path.verifiedDryFeeder or path.coldForwardWaypoint or path.continentProjectionCarrier
+                        or path.openMapCrossZoneProjection)) then
                     return paintMinimap(d,scale,xLimit,yLimit,segment,fraction,mask)
                 end
-                trailing=true
+                local _,nextFit=edge(i+1,x,y)
+                local _,oldFit=edge(segment-2,x,y)
+                local first,last=points[segment],points[i+1]
+                local vx,vy=(corner.x-first.x)*w,(corner.y-first.y)*h
+                local wx,wy=(last.x-corner.x)*w,(last.y-corner.y)*h
+                local dot=(vx*wx+vy*wy)/math.sqrt((vx*vx+vy*vy)*(wx*wx+wy*wy))
+                if (nextFit and nextFit<=.10^2) or (oldFit and oldFit<=.10^2) or dot>=.88 or dot<=-.65 then
+                    return paintMinimap(d,scale,xLimit,yLimit,segment,fraction,mask)
+                end
+                local ax,ay,bx,by,cx,cy=first.x,first.y,corner.x,corner.y,last.x,last.y
+                local tail,yards,version=cost[i+1],path.yards,path.navVersion
+                junction=function()
+                    return rawequal(points,path.waypoints) and rawequal(cost,path.cumulativeYards)
+                        and rawequal(points[segment],first) and rawequal(points[i],corner) and rawequal(points[i+1],last)
+                        and first.map==origin.map and corner.map==origin.map and last.map==origin.map
+                        and first.x==ax and first.y==ay and corner.x==bx and corner.y==by and last.x==cx and last.y==cy
+                        and cost[segment]==a and cost[i]==b and cost[i+1]==tail and path.yards==yards and path.navVersion==version
+                end
+                best,progress=i,0
+            else
+                local walked=cost[i]+(cost[i+1]-cost[i])*t-cursor
+                if walked<.15 or walked>2.5 then
+                    -- A readable stock XY can also lead the verified body.
+                    -- Restore only the missing head of the very same edge.
+                    -- Do not unwind a true trim, a corner, a floor or an owner.
+                    if walked>-.15 or walked < -1.75 or i~=segment
+                        or math.abs(oldT-fraction)*(b-a)>.10
+                        or type(bodyCurrent)~="function" or path.surveyedNarrowOrigin
+                        or path.questSurveyPhase or path.durotarFloorArc or path.teldrassilFloorArc
+                        or path.observedApproach or path.verifiedTurnInApproach or path.verifiedDryFeeder then
+                        return paintMinimap(d,scale,xLimit,yLimit,segment,fraction,mask)
+                    end
+                    trailing=true
+                end
+                best,progress=i,t
             end
-            best,progress=i,t
         end
     end
     if not best then return paintMinimap(d,scale,xLimit,yLimit,segment,fraction,mask) end
-    if trailing then
+    if junction then
+        -- The normal fast paint already read both positions. Reuse the
+        -- bounded fresh-body check before confirming the original pin.
+        local epochRead=AT.GetSignedOverviewPinEpoch
+        local native,epoch=call(epochRead)
+        if epoch~=d.minimapEpoch or call(bodyCurrent)~=true then
+            return paintMinimap(d,scale,xLimit,yLimit,segment,fraction,mask)
+        end
+        local target,owner,raw=call(AT.GetSelectedUserWaypoint)
+        local exact=d.selected
+        local live,revision=call(epochRead)
+        if not (ordinary(target) and type(target)=="table" and exact and target.map==exact.map
+            and target.x==exact.x and target.y==exact.y
+            and (raw==origin.map and owner==nil and native or raw==nil and ordinary(owner) and type(owner)=="table" and native==nil)
+            and exact.map==origin.map and rawequal(native,live) and revision==epoch
+            and rawequal(epochRead,AT.GetSignedOverviewPinEpoch) and currentPath==path
+            and call(AT.IsActiveTownServiceWaypoint,target)==false
+            and (not AT.IsLevelGuideNativeWaypoint or call(AT.IsLevelGuideNativeWaypoint,target)==false)
+            and call(AT.DoesPublishedWaypointMatch,path,owner,raw)==true and junction()) then
+            return paintMinimap(d,scale,xLimit,yLimit,segment,fraction,mask)
+        end
+    elseif trailing then
         local nav,source=call(AT.GetWalkingNavigationID)
         local target,owner,raw=call(AT.GetSelectedUserWaypoint)
         local exact=d.selected
@@ -2232,7 +2287,9 @@ local function paintMinimapFromBody(d,scale,xLimit,yLimit,segment,fraction,mask)
     d.origin={map=origin.map,x=x,y=y}
     local shown=paintMinimap(d,scale,xLimit,yLimit,best,progress,mask)
     d.origin=origin
-    if shown then d.bodyPainted=true end
+    if shown then
+        if junction then d.cornerPainted=true else d.bodyPainted=true end
+    end
     return shown
 end
 
@@ -3030,7 +3087,7 @@ local function holdPainted(quest,from)
     mapRoute,travelDetail,routeStatus=painted.snapshot,painted.detail,painted.status
     -- The world route may outlive one position sample, but old minimap
     -- pixels no longer describe it after a zoom or mask/size change.
-    if painted.bodyX or not painted.minimapAt or now-painted.minimapAt>(extended and 3 or 1.25)
+    if painted.bodyX or painted.cornerX or not painted.minimapAt or now-painted.minimapAt>(extended and 3 or 1.25)
         or not heldMinimapProjectionMatches(painted,extended) then
         painted.minimapAt=nil
         frame:Hide()
@@ -3543,7 +3600,7 @@ local function draw()
     local minimapAt=count and now
     local pixelRotation,pixelCosine,pixelSine
     if count then pixelRotation,pixelCosine,pixelSine=d.rotating,d.cosine,d.sine end
-    if not count and not d.minimapProjection and painted and not painted.bodyX and painted.snapshot.path==d.path
+    if not count and not d.minimapProjection and painted and not (painted.bodyX or painted.cornerX) and painted.snapshot.path==d.path
         and painted.map==d.origin.map and painted.minimapAt and now-painted.minimapAt<=1.25
         and heldMinimapProjectionMatches(painted) then
         pixelRotation,pixelCosine,pixelSine=painted.minimapRotating,painted.minimapCosine,painted.minimapSine
@@ -3556,6 +3613,10 @@ local function draw()
         bodyX=d.bodyPainted and d.bodyX or nil,bodyY=d.bodyPainted and d.bodyY or nil,
         minimapSegment=d.minimapSegment,minimapFraction=d.minimapFraction,minimapRecovering=d.minimapRecovering}
     if count then
+        if waypoint then
+            local _,epoch=call(AT.GetSignedOverviewPinEpoch)
+            painted.minimapEpoch=epoch
+        end
         painted.turn,painted.turnBasis=localPinTurn(d,oldPaint,painted.faction)
         if painted.turn then painted.turnSeenAt=lastRefreshAt end
     end
@@ -3733,6 +3794,7 @@ local function fastMinimap()
     if not (p and p.minimapAt and p.minimapData and trimSegment and finite(now) and finite(lastRefreshAt)
         and now>=lastRefreshAt and now-lastRefreshAt<refreshPeriod-.001 and call(frame.IsShown,frame)~=false) then return false end
     local cached=p.minimapData
+    local paintedX,paintedY=p.bodyX or p.cornerX,p.bodyY or p.cornerY
     if p.turn and call(InCombatLockdown)~=false then clearTurnCue();p.turn=nil end
     if cached.path~=currentPath or cached.origin.map~=currentProjectionMap or not projected
         or p.faction~=routeFaction() or cached.metricWitness and not cached.metricWitness() then return false end
@@ -3774,16 +3836,16 @@ local function fastMinimap()
     end
     if not frac(x,y) or (x==0 and y==0) then
         clearTurnCue();p.turn,p.turnBasis=nil,nil
-        if p.coldGround or p.bodyX then return false end
+        if p.coldGround or paintedX then return false end
         return holdFastMinimapWithoutPosition(p,cached,nav,now)
     end
     p.coldGround=coldGround==true
     if (cached.path.signedAlternative or cached.path.measuredFloorOrigin or cached.path.freewindApproach or cached.path.gromgolApproach)
         and not routeFloorCurrent(cached.path,{map=map,x=x,y=y}) then return false end
     local rotating=rotateEnabled()
-    if not ordinary(rotating) or type(rotating)~="boolean" then clearTurnCue();p.turn,p.turnBasis=nil,nil;return not p.bodyX and heldMinimapProjectionMatches(p) end
+    if not ordinary(rotating) or type(rotating)~="boolean" then clearTurnCue();p.turn,p.turnBasis=nil,nil;return not paintedX and heldMinimapProjectionMatches(p) end
     local heading=rotating and call(GetPlayerFacing) or (not rotating and 0)
-    if not finite(heading) then clearTurnCue();p.turn,p.turnBasis=nil,nil;return not p.bodyX and heldMinimapProjectionMatches(p) end
+    if not finite(heading) then clearTurnCue();p.turn,p.turnBasis=nil,nil;return not paintedX and heldMinimapProjectionMatches(p) end
     local cosine,sine=math.cos(heading),math.sin(heading)
     local prev=p.minimapOrigin or cached.origin
     local px,py=(x-prev.x)*cached.w,(y-prev.y)*cached.h
@@ -3795,8 +3857,8 @@ local function fastMinimap()
         if not goal or not old or goal.map~=old.map or goal.x~=old.x or goal.y~=old.y
             or call(AT.DoesPublishedWaypointMatch,cached.path,owner,rawChart)==false then return false end
     else bodyX,bodyY=nil,nil end
-    local bodyChanged=bodyX and (not p.bodyX or ((bodyX-p.bodyX)*cached.w)^2+((bodyY-p.bodyY)*cached.h)^2>.035^2)
-        or not bodyX and p.bodyX
+    local bodyChanged=bodyX and (not paintedX or ((bodyX-paintedX)*cached.w)^2+((bodyY-paintedY)*cached.h)^2>.035^2)
+        or not bodyX and paintedX
     if not bodyChanged and px*px+py*py<.04 and math.abs(cosine-(p.minimapCosine or cached.cosine))<.008
         and math.abs(sine-(p.minimapSine or cached.sine))<.008 and rotating==p.minimapRotating and minimapProjectionMatches(p) then return true end
     local scale,xLimit,yLimit,mask=minimapBounds(call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap),viewYards())
@@ -3804,6 +3866,7 @@ local function fastMinimap()
     local d={origin={map=map,x=x,y=y},path=cached.path,w=cached.w,h=cached.h,cosine=cosine,sine=sine,
         recoveredOrigin=recovered==true or coldGround==true,caveStaging=cached.caveStaging}
     d.bodyX,d.bodyY,d.bodyCurrent,d.selected=bodyX,bodyY,bodyCurrent,p.snapshot.selected
+    d.minimapEpoch=p.minimapEpoch
     local visualSegment,visualFraction=p.minimapSegment or trimSegment,p.minimapFraction or trimFraction
     local segment,pct,best=visualSegment,visualFraction
     local initialFraction,initialDistance
@@ -3864,6 +3927,7 @@ local function fastMinimap()
     local count=paintMinimapFromBody(d,scale,xLimit,yLimit,segment,pct,mask)
     if not count then return false end
     p.bodyX,p.bodyY=d.bodyPainted and bodyX or nil,d.bodyPainted and bodyY or nil
+    p.cornerX,p.cornerY=d.cornerPainted and bodyX or nil,d.cornerPainted and bodyY or nil
     if earlier then p.minimapRecovering=true end
     if not p.minimapRecovering then trimSegment,trimFraction=segment,pct end
     p.minimapSegment,p.minimapFraction=segment,pct

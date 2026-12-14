@@ -2457,6 +2457,88 @@ local function prospectPreview(area,level,top)
     parts[#parts+1]=prospectProgress(area,level)
     return table.concat(parts,"  /  ")
 end
+-- Top 10's local preview may explain a known future gate. Keep these
+-- rows out of the plan, catalog estimate, clicks and location/pin paths.
+function AT.GetLevelingTop10FrontierSide(area,snapshot)
+    local stamp=snapshot and snapshot.levelingOfferIdentity
+    local map=area and area.map
+    local guid=stamp and characterKey()
+    if not (guid and area.prospects and area.kind=="zone" and id(map)
+        and AT.GetLevelingPartyPlanEvidence(area)>0 and area.id=="zone:"..map
+        and map==snapshot.currentMap and area.id==snapshot.currentPlaceID and map==snapshot.rawPlayerMap
+        and map==read(C_Map and C_Map.GetBestMapForUnit,"player") and read(IsInInstance)==false
+        and read(UnitOnTaxi,"player")==false and snapshot.historyLoaded==true
+        and stamp.rawMapID==map and stamp.owner==AT.char and stamp.guid==guid and stamp.faction==read(UnitFactionGroup,"player")
+        and stamp.level==snapshot.level and read(UnitLevel,"player")==snapshot.level and snapshot.level<60) then return end
+    return stamp.faction=="Alliance" and 1 or stamp.faction=="Horde" and 2 or nil
+end
+function AT.ReadLevelingTop10LockedFrontier(area,snapshot)
+    local side=AT.GetLevelingTop10FrontierSide(area,snapshot)
+    if not side then return end
+    local Q,data=C_QuestLog,AT.ForeverLevelGuideQuests
+    if not (Q and data and snapshot.completed and snapshot.listedQuestIDs) then return end
+    local place
+    for _,p in ipairs(snapshot.places or {}) do if p.id==area.id and p.map==area.map then place=p;break end end
+    if not (place and type(place.lockedChains)=="table") then return end
+    local out,seen={},{}
+    for _,q in ipairs(place.lockedChains) do
+        local def=data[q.id]
+        local rule=def and read(AT.GetLevelGuideOutdoorPaidPrior,q.id,def,place)
+        local family=rule and rule[10]
+        local g=q.giver
+        if not seen[q.id] and type(family)=="table" and #family>=2 and #family<=3 and not rule[12]
+            and (rule[6]==0 or rule[6]==side) and rule[7]==area.map and q.min==rule[1] and q.level==rule[2]
+            and q.name==rule[5] and safeTitle(q.name) and q.eligible==true and q.fits and not q.lowXP
+            and q.locked and q.status=="Locked follow-up" and not (q.confirmed or q.held)
+            and q.levelingOutdoorHardPrior=="unpaid_outdoor_prior"
+            and g and g.map==area.map and g.entity==rule[8] and g.npc==rule[8] and g.name==rule[9]
+            and not (g.displayOnly or g.startReference or g.pickup)
+            and not (snapshot.listedQuestIDs[q.id] or snapshot.hiddenQuestIDs and snapshot.hiddenQuestIDs[q.id])
+            and snapshot.completed[q.id]==false and read(Q.IsQuestFlaggedCompleted,q.id)==false
+            and read(Q.IsOnQuest,q.id)==false and read(Q.IsQuestDisabledForSession,q.id)==false
+            and read(Q.IsQuestTrivial,q.id)==false and read(Q.IsFailed,q.id)==false
+            and read(Q.IsRepeatableQuest,q.id)==false and read(Q.IsQuestReplayable,q.id)~=true then
+            local actor,entity=read(AT.MatchLevelGuideMapOfferContact,q.id,area.map,g.x,g.y,side)
+            if actor==rule[9] and entity==rule[8] then
+                local remaining,remainingIDs,titles,total,valid={},{},{},0,true
+                for i,prior in ipairs(family) do
+                    if not rule[11] or rule[11][i]==0 or rule[11][i]==side then
+                        local prev=data[prior]
+                        local title=prev and safeTitle(prev[9])
+                        local listed=snapshot.listedQuestIDs[prior]
+                        local active=read(Q.IsOnQuest,prior)
+                        local state=read(Q.IsQuestFlaggedCompleted,prior)
+                        if not (id(prior) and prior~=q.id and title and prev[8]==0
+                            and not (snapshot.hiddenQuestIDs and snapshot.hiddenQuestIDs[prior])
+                            and read(Q.IsRepeatableQuest,prior)==false and read(Q.IsQuestReplayable,prior)~=true
+                            and read(Q.IsQuestDisabledForSession,prior)==false and read(Q.IsFailed,prior)==false
+                            and (active==true and listed or active==false and not listed
+                                and (state==false or state==true or snapshot.completed[prior]==true))) then valid=false;break end
+                        total=total+1
+                        if active==true or state==false and snapshot.completed[prior]~=true then
+                            remaining[#remaining+1],remainingIDs[#remainingIDs+1]=title,prior
+                            titles[title]=(titles[title] or 0)+1
+                        end
+                    end
+                end
+                local any=rule[11]~=nil and total>1
+                if valid and #remaining>0 and (not any or #remaining==total) and total>0 then
+                    for i,title in ipairs(remaining) do
+                        if titles[title]>1 then remaining[i]=title.." (#"..remainingIDs[i]..")" end
+                    end
+                    local summary
+                    if any then summary="Turn in any one: "..table.concat(remaining," or ")
+                    else summary=("Turn in: %s (%d/%d done)"):format(table.concat(remaining," and "),total-#remaining,total) end
+                    seen[q.id]=true
+                    out[#out+1]={id=q.id,name=q.name,action="locked_followup",actionable=false,
+                        recordedDetail=summary,remaining=remaining,remainingIDs=remainingIDs,any=any,total=total,paid=total-#remaining}
+                end
+            end
+        end
+    end
+    table.sort(out,function(a,b)return a.name==b.name and a.id<b.id or a.name<b.name end)
+    return out
+end
 local function areaProjection(area,level)
     local lo,hi=area.lo,area.hi
     local band=id(lo) and id(hi) and lo<=hi and hi<=60 and ("Levels %d-%d"):format(lo,hi) or "Level band unavailable"
@@ -10510,6 +10592,20 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end)
     areaBack:ClearAllPoints();areaBack:SetPoint("TOPRIGHT",areaPicker,"TOPRIGHT",-14,-12)
     if dynamic then
+        areaPicker.frontierToggle=theme.button(areaPicker,"Locked follow-ups",125,21,0,0,function(button)
+            if not (w:IsShown() and frame:IsShown() and areaPicker:IsShown() and frame.areaMode=="topZones"
+                and button:IsShown() and focusedArea and areaChoice and focusedArea.id==areaChoice.id
+                and AT.GetLevelingTop10FrontierSide(focusedArea,w.result)) then return end
+            areaPicker.frontierCache=nil -- refresh only this already selected zone, not the census
+            areaPicker.frontierMode=not areaPicker.frontierMode and characterKey() or nil
+            areaPage,areaNotice=1,nil
+            frame:Update()
+        end)
+        areaPicker.frontierToggle:ClearAllPoints()
+        areaPicker.frontierToggle:SetPoint("RIGHT",areaBack,"LEFT",-8,0)
+        areaPicker.frontierToggle:Hide()
+    end
+    if dynamic then
         frame.areaScope=theme.button(areaPicker,"Zones only",92,21,0,0,function()
             if not dungeon then return end
             nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage,areaNotice=nil,nil,nil,1,nil
@@ -10916,6 +11012,21 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         row.detail=theme.label(row,"GameFontHighlightSmall","")
         row.detail:SetPoint("TOPLEFT",3,-21)
         row.detail:SetWordWrap(false)
+        row:SetScript("OnEnter",function(self)
+            local item=self.item
+            if not (GameTooltip and item and item.action=="locked_followup" and self:IsVisible()
+                and AT.GetLevelingTop10FrontierSide(self.area,w.result)) then return end
+            GameTooltip:SetOwner(self,"ANCHOR_CURSOR")
+            GameTooltip:AddLine(item.name,.98,.82,.57,true)
+            GameTooltip:AddLine(item.any and "Turn in any one of these quests:" or "Still needs these hand-ins:",.90,.84,.73,true)
+            for _,name in ipairs(item.remaining) do GameTooltip:AddLine(name,1,.95,.86,true) end
+            GameTooltip:AddLine("Offer not confirmed. Not included in leveling totals.",.75,.74,.69,true)
+            GameTooltip:Show()
+        end)
+        row:SetScript("OnLeave",function(self)
+            if GameTooltip and read(GameTooltip.IsOwned,GameTooltip,self)==true then GameTooltip:Hide() end
+        end)
+        row:EnableMouse(false)
         row.comparison={}
         row.compareRule=theme.fill(row,"BORDER",{.30,.24,.17,1})
         row.compareRule:Hide()
@@ -10927,7 +11038,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         row.catalogUnknown=comparisonInk(row,"",headings[7][2])
         row.catalogFollowups:Hide();row.catalogUnknown:Hide()
         row.preview=theme.button(row,"Preview",76,20,0,0,function()
-            if row.area then areaChoice,areaPage,areaNotice=row.area,1,nil;frame:Update() end
+            if row.area then
+                areaPicker.frontierMode,areaPicker.frontierCache=nil,nil
+                areaChoice,areaPage,areaNotice=row.area,1,nil;frame:Update()
+            end
         end)
         row.preview:ClearAllPoints();row.preview:SetPoint("RIGHT",row,"RIGHT",-88,0)
         row.map=theme.button(row,"Map",76,20,0,0,function() openRankedMap(row) end)
@@ -13244,8 +13358,24 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             leadButton:SetShown(not not canBrowseLeads)
             leadButton.caption:SetText(showLeads and "Quest steps" or "Recorded starts")
         end
+        if areaPicker.frontierToggle then
+            if top and selected and areaChoice and not recordedOnly and AT.GetLevelingTop10FrontierSide(selected,w.result) then
+                if not areaPicker.frontierCache or areaPicker.frontierCache.snapshot~=w.result then
+                    areaPicker.frontierCache={snapshot=w.result,rows=AT.ReadLevelingTop10LockedFrontier(selected,w.result)}
+                end
+                if areaPicker.frontierMode~=characterKey() then areaPicker.frontierMode=nil end
+            else areaPicker.frontierCache,areaPicker.frontierMode=nil,nil end
+            areaPicker.frontierRows=areaPicker.frontierCache and areaPicker.frontierCache.rows
+            local locked=areaPicker.frontierRows and #areaPicker.frontierRows or 0
+            if locked==0 then areaPicker.frontierMode=nil end
+            areaPicker.frontierToggle:SetShown(locked>0)
+            if locked>0 then
+                areaPicker.frontierToggle.caption:SetText(areaPicker.frontierMode and "Back to offers" or ("Locked (%d)"):format(locked))
+            end
+        end
         if selected then
-            if not showLeads then
+            if areaPicker.frontierMode then output=areaPicker.frontierRows
+            elseif not showLeads then
                 for _,q in ipairs(selected.rows) do
                     if not top or q.action~="investigate" or AT.GetLevelingTop10CatalogQuest(selected,q) then output[#output+1]=q end
                 end
@@ -13317,6 +13447,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         areaTitle:SetText(planner and (selected and ("Level next: "..selected.name)
                 or "Level Guide  /  "..(safeTitle(w.result and w.result.currentPlaceName) or "Locating player..."))
             or showLeads and ("Recorded starts: "..selected.name)
+            or areaPicker.frontierMode and "Locked follow-ups"
             or selected and ("Preview: "..selected.name) or recordedOnly and "Recorded starts to check"
             or (comparisonRanks and not next(comparisonRanks) and not next(catalogRanks) and #output>0 and "Zone previews / No ranked leveling plans"
                 or top and "Top 10 leveling zones" or "Best areas to level"))
@@ -13338,7 +13469,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or not selected and #output==0 and (not w.result.historyLoaded
                 and "No eligible quest starts verified. Full quest history is unavailable."
                 or "No eligible quest starts are confirmed for this character right now."))
-        areaHint:SetText(contextHint or areaNotice or firstStep and (capacity==0 and "Free a quest slot first.  |  " or "")..firstStep
+        areaHint:SetText(areaPicker.frontierMode and "Finish the listed hand-ins first. Not included in the totals below."
+            or contextHint or areaNotice or firstStep and (capacity==0 and "Free a quest slot first.  |  " or "")..firstStep
             or comparisonRanks and #output>0 and (questlogSlots(C_QuestLog,w.result)==0
                     and "Quest log full. Plan ahead; catalog starts and XP are not confirmed."
                 or next(catalogRanks) and "# = live plans  /  ~ = catalog checks. Paid chapter contacts first, then level fit."
@@ -13508,6 +13640,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             row.chart,row.mapOwner,row.mapCharacter=nil,nil,nil
             row.browseOwner,row.browseCharacter=nil,nil
             row.map:Hide()
+            row:EnableMouse(item~=nil and item.action=="locked_followup")
             row:SetShown(item~=nil)
             if item then
                 local ordinal=comparing and (comparisonRanks and comparisonRanks[item.id]
@@ -13568,6 +13701,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     local last=#headings
                     column(row.compareRule,row,0,AREA_ROW_HEIGHT-1,xx[last]+ww[last]-3,1)
                     row.compareRule:Show();row.preview:Show();row.browse:Hide()
+                elseif areaPicker.frontierMode then
+                    row.name:SetText("|cffe6ba70Locked:|r "..item.name)
+                    row.name:SetWidth(math.max(200,canvas:GetWidth()-56))
+                    row.detail:SetWidth(math.max(200,canvas:GetWidth()-56))
+                    row.detail:SetText(item.recordedDetail)
+                    row.preview:Hide();row.browse:Hide()
                 elseif selected then
                     local summaries={turn_in="Turn in",objective="Do objectives",pick_up="Pick up"}
                     local stage=item.action=="investigate" and item.giver and ("Check with "..item.giver) or summaries[item.action] or "Review"
