@@ -1,3 +1,3 @@
 ## Level Guide and routing
-- **Compare Plans** can now show verified quests near you alongside a longer leveling trip. It displays the known remaining pickup XP and next quest, updates as you accept quests, and keeps the regular zone and dungeon comparisons available. It doesn't change Top 10 rankings.
-- **Walking routes** now resume when switching your only watched quest during a brief loss of position data. Once WoW provides the new quest update and position, the addon uses the normal route without keeping the old line or adding background polling.
+- **Leveling and Top 10** no longer drop a verified nearby quest that already covers your next-level XP gap simply because a second local quest becomes available. The guide still accounts for stronger alternatives and keeps all eligible quests in view. The offline tests included a level-58 Mount Hyjal versus Felwood comparison.
+- **After landing:** A walking route can now appear after an exact landing position update when the zone was already known but the position was temporarily unavailable. Verified for an existing Westfall flight context in Stock and OpenMap. No new path or background polling.

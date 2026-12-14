@@ -1,451 +1,250 @@
 diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
-index 0876c0e..438e5ce 100644
+index 438e5ce..8bd2d9c 100644
 --- a/NQT/LevelGuideBatchView.lua
 +++ b/NQT/LevelGuideBatchView.lua
-@@ -2773,6 +2773,9 @@ local function stockPreviewContact(area,item,snapshot)
-         return {map=current,x=p.x,y=p.y,npc=entity,actor=actor,faction=faction}
+@@ -1106,6 +1106,104 @@ do
+         end
+         return true
      end
- end
-+function AT.GetLevelingLocalComparisonContact(a,row,s)
-+    return pickupContact(a,row,s.currentMap) or stockPreviewContact(a,row,s)
-+end
- local function sameContact(a,b)
-     return a and b and a.map==b.map and a.x==b.x and a.y==b.y and a.npc==b.npc
-         and a.actor==b.actor and a.faction==b.faction
-@@ -11690,6 +11693,65 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
-             token={snapshot=snapshot,owner=AT.char,character=characterKey(),faction=read(UnitFactionGroup,"player"),
-                 area=a,step=first and first.item}}
-     end
-+    -- A different comparison, not a new rank or recommendation. Use the
-+    -- already-built local list and a small exact native reward/phase check.
-+    -- This never searches maps, promotes scout leads or estimates trip time.
-+    function frame:LocalComparisonPlan(a,s,capacity,origin)
-+        local map=s.currentMap
++    -- The one-quest payout does not disappear when another, independent
++    -- local offer becomes available. This is a first-reward comparison,
++    -- not an efficiency estimate or a replacement for a true multi-quest
++    -- course. Use it only where the whole-zone comparison cannot run.
++    local function independentNearbyHandIn(candidates,at,s,slots,awards,remoteXP)
++        local near,far=candidates[at].area,candidates[1].area
 +        local Q=C_QuestLog
-+        local stamp=s.levelingOfferIdentity
-+        local who=characterKey()
-+        local rows,xp={},0
-+        if not (a and a.here and a.map==map and id(map) and s.currentPlaceID==a.id and s.rawPlayerMap==map
-+            and stamp and stamp.owner==AT.char and who and stamp.guid==who and stamp.level==s.level
-+            and stamp.rawMapID==map and stamp.level==read(UnitLevel,"player")
-+            and stamp.faction==read(UnitFactionGroup,"player") and id(capacity)
-+            and read(C_Map and C_Map.GetBestMapForUnit,"player")==map
-+            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
-+            and read(IsInRaid)==false and read(UnitIsDeadOrGhost,"player")==false
-+            and a.preferredCount-a.preferredZero>=1 and a.preferredCount-a.preferredZero<=8
-+            and id(a.preferredVerified) and a.preferredEstimated==0 and a.preferredUnknown==0) then return end
-+        local expected=a.preferredCount-a.preferredZero
-+        for _,r in ipairs(a.rows) do
-+            -- Actionable compatible rows are first in the existing sort.
-+            -- Never walk the zone's historical scout rows to build a card.
-+            if #rows==expected or not r.actionable or r.partyDeferred then break end
-+            if not knownNoXP(r) then
-+                local src=a.sources[r.id]
-+                local q=src and src.quest
-+                local point=q and q.levelingOfferPoints and q.levelingOfferPoints[a.id]
-+                if not (q and src.offerMap==map and src.offerPlaceID==a.id and hasOffer(q,a.id)
-+                    and q.journeyOffers[a.id]=="map_offer" and r.xpConfidence=="verified" and id(r.xp)
-+                    and not (r.fee or r.groupAdvice or r.delivery or r.crossChartWork or r.completionWindow
-+                        or r.reputationGoal or r.objectStarter or q.locked or q.journeyUnavailable)
-+                    and type(point)=="table" and point.map==map and safeTitle(r.giver)
-+                    and (point.stockAnonymous and id(point.catalogEntity) and point.catalogActor==r.giver
-+                        or r.actorEvidence=="native_actor" and AT.GetLevelingLocalComparisonContact(a,r,s))
-+                    and s.completed and s.completed[r.id]==false
-+                    and not (s.listedQuestIDs[r.id] or s.hiddenQuestIDs[r.id] or s.pendingAccepted[r.id])) then return end
-+                local now=read(_G.GetQuestLogRewardXP,r.id)
-+                if not id(now) then now=read(Q and Q.GetQuestRewardXP,r.id) end
-+                if now~=r.xp or read(Q and Q.IsQuestFlaggedCompleted,r.id)~=false
-+                    or read(Q and Q.IsOnQuest,r.id)~=false or read(Q and Q.IsQuestDisabledForSession,r.id)~=false
-+                    or read(Q and Q.IsQuestTrivial,r.id)~=false or read(Q and Q.IsFailed,r.id)~=false
-+                    or read(Q and Q.IsRepeatableQuest,r.id)~=false or read(Q and Q.IsQuestReplayable,r.id)==true then return end
-+                rows[#rows+1],xp=r,xp+r.xp
++        if not (Q and slots>=5 and #awards==2 and near.here and near.map==s.currentMap
++            and near.id==s.currentPlaceID and near.confirmed>=2 and near.confirmed<=8
++            and near.preferredCount==near.confirmed and near.preferredZero==0
++            and near.preferredEstimated==0 and near.preferredUnknown==0
++            and id(near.preferredVerified) and near.preferredVerified<remoteXP
++            and type(s.completed)=="table" and type(s.listedQuestIDs)=="table"
++            and type(s.hiddenQuestIDs)=="table" and type(s.pendingAccepted)=="table"
++            and read(UnitIsDeadOrGhost,"player")==false) then return end
++        local bound=awards[1] -- credit either remote quest without committing to a trip
++        for i=2,#candidates do
++            local c=candidates[i]
++            if c.tier~=2 then break end
++            if i~=at then
++                local a=c.area
++                -- Optimistic for a serious third choice: give it all
++                -- reported payouts, or defer if its reward is unresolved.
++                if a.preferredEstimated~=0 or a.preferredUnknown~=0 then return end
++                bound=math.max(bound,a.preferredVerified)
 +            end
 +        end
-+        if #rows~=expected or xp~=a.preferredVerified then return end
-+        local localOnly={}
-+        for k,v in pairs(a) do localOnly[k]=v end
-+        localOnly.rows,localOnly.leads=rows,0
-+        local p=fromOutdoor(localOnly,s,capacity,openPickupContacts(localOnly,s),origin)
-+        local r=p and p.token.step
-+        local leg=p and p.steps[1]
-+        local contact=r and AT.GetLevelingLocalComparisonContact(a,r,s)
-+        if not (p and p.disposition=="actionable" and p.evidence.available==expected and p.evidence.reportedXP==xp
-+            and contact and leg and leg.actionable and leg.kind=="pickup" and leg.questID==r.id
-+            and leg.mapID==map and leg.actor==contact.actor and leg.x==contact.x and leg.y==contact.y) then return end
-+        p.localComparison,p.token.area=true,a
-+        return p
-+    end
-     function frame:RevalidateDungeonBoardPickup(before)
-         if not (before and before.token and before.stage=="prep" and type(AT.SameLevelingActivityChoice)=="function"
-             and w:RefreshJourneyEvidence()) then return end
-@@ -11860,7 +11922,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
-                 local contacts=fresh and openPickupContacts(fresh,w.result)
-                 local order=fresh and expedition(fresh,w.result,contacts,cap)
-                 local first=order and (AT.GetLevelingRankedCourseEntries(fresh,order,cap) or order.entries[1])
--                local updated=fresh and fromOutdoor(fresh,w.result,cap,contacts,nil,p.horizon and p.horizon.kind=="quick_level")
-+                local updated
-+                if fresh then
-+                    if p.localComparison then updated=frame:LocalComparisonPlan(fresh,w.result,cap)
-+                    else updated=fromOutdoor(fresh,w.result,cap,contacts,nil,p.horizon and p.horizon.kind=="quick_level") end
++        local faction=read(UnitFactionGroup,"player")
++        local side=faction=="Alliance" and 1 or faction=="Horde" and 2
++        if not side then return end
++        local function live(a,r)
++            local src=a.sources[r.id]
++            local q=src and src.quest
++            local p=q and q.levelingOfferPoints and q.levelingOfferPoints[a.id]
++            local xp=read(_G.GetQuestLogRewardXP,r.id)
++            if not id(xp) then xp=read(Q.GetQuestRewardXP,r.id) end
++            if not (src and src.offerMap==a.map and src.offerPlaceID==a.id and q and q.eligible==true
++                and hasOffer(q,a.id) and q.journeyOffers[a.id]=="map_offer"
++                and type(p)=="table" and p.map==a.map and r.xpConfidence=="verified" and id(r.xp) and xp==r.xp
++                and not (r.groupAdvice or r.completionWindow or r.delivery or r.crossChartWork
++                    or r.fee or r.reputationGoal or r.objectStarter or r.materialsReady or q.journeyUnavailable
++                    or q.locked or s.listedQuestIDs[r.id] or s.hiddenQuestIDs[r.id] or s.pendingAccepted[r.id])
++                and s.completed[r.id]==false and read(Q.IsOnQuest,r.id)==false
++                and read(Q.IsQuestFlaggedCompleted,r.id)==false and read(Q.IsQuestDisabledForSession,r.id)==false
++                and read(Q.IsQuestTrivial,r.id)==false and read(Q.IsFailed,r.id)==false
++                and read(Q.IsRepeatableQuest,r.id)==false and read(Q.IsQuestReplayable,r.id)==false
++                and read(Q.GetRequiredMoney,r.id)==0) then return end
++            local actor,npc=read(AT.MatchLevelGuideMapOfferContact,r.id,a.map,p.x,p.y,side)
++            if safeTitle(actor) and actor==r.giver and id(npc) then
++                return {map=a.map,x=p.x,y=p.y,npc=npc,actor=actor}
++            end
++        end
++        local rows,sum={},0
++        for _,r in ipairs(near.rows) do
++            if not r.actionable then break end -- later rows are scout leads
++            local p=live(near,r)
++            if not p then return end
++            rows[#rows+1]={row=r,point=p}
++            sum=sum+r.xp
++        end
++        if #rows~=near.confirmed or sum~=near.preferredVerified then return end
++        local pos=currentRankingPosition(near.map)
++        local best
++        for _,member in ipairs(rows) do
++            local r,p=member.row,member.point
++            if r.xp>bound then
++                local separate=true
++                for _,other in ipairs(rows) do
++                    if other~=member and read(AT.LookupIndependentLevelingSlotPair,r,other.row)~=true then
++                        separate=false;break
++                    end
 +                end
-                 local firstLeg=updated and updated.steps[1]
-                 if not (fresh and first and firstLeg and updated.disposition=="actionable" and
-                     firstLeg.title==p.steps[1].title and firstLeg.detail==p.steps[1].detail and
-@@ -12335,6 +12401,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
-                 table.insert(d.alternatives,1,bag)
-             end
-         end
-+        local a=desk and desk.localArea
-+        if a and self.activityCache and self.activityCache.snapshot==snapshot and d.winner and d.winner.kind=="outdoor" and d.winner.mapID~=a.map
-+            and not planBoard.bagOnly and not (planBoard.preview and not planBoard.preview.localComparison) then
-+            local duplicate
-+            for _,p in ipairs(d.alternatives) do
-+                if p.kind=="outdoor" and p.id==a.id and p.disposition=="actionable" then duplicate=true;break end
-+            end
-+            if not duplicate then d.localComparison=self:LocalComparisonPlan(a,snapshot,capacity,origin) end
-+        end
-         planBoard:Paint(d,{width=math.floor(canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT),
-             height=math.floor(canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM),
-             notice=planBoard.notice or self.walkNoteSnapshot==w.result and self.walkNote,
-diff --git a/NQT/LevelGuidePlanBoard.lua b/NQT/LevelGuidePlanBoard.lua
-index c63542c..c92cb12 100644
---- a/NQT/LevelGuidePlanBoard.lua
-+++ b/NQT/LevelGuidePlanBoard.lua
-@@ -230,8 +230,11 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
-     end)
-     sheet.handIn:Hide()
-     sheet.compareAlternative=button(sheet,"Compare zone plan",145,function()
--        if not sheet.preview then
--            sheet.compareOutdoor=not sheet.compareOutdoor or nil
-+        local nextMode=sheet.nextComparison
-+        if sheet:IsShown() and sheet.compareAlternative:IsShown() and not sheet.preview
-+            and not sheet.bagOnly and handlers.allowed() and nextMode then
-+            sheet.compareLocal=nextMode.localZone
-+            sheet.compareOutdoor=nextMode.outdoor
-             sheet.dungeonChoice=nil
-             handlers.refresh()
-         end
-@@ -249,7 +252,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
-                 sheet.notice=nextPlan.stage=="held_review" and "Those held dungeon quests changed. Review the refreshed plans."
-                     or "That dungeon pickup changed. Review the refreshed plans."
-             end
--            sheet.compareOutdoor=nil
-+            sheet.compareOutdoor,sheet.compareLocal=nil,nil
-             handlers.refresh()
-         end
-     end)
-@@ -387,7 +390,8 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
-         self.payoutReview=nil
-         self.preview,self.compareOutdoor,self.bagOnly,self.bagOffset,self.payout,self.chapterOnly,self.reviewChange=nil,nil,nil,nil,nil,nil,nil
-         self.stepAnchor,self.dungeonChoice,self.nextDungeon=nil,nil,nil
--        self.moreDungeons:Hide()
-+        self.compareLocal,self.nextComparison=nil,nil
-+        self.compareAlternative:Hide();self.moreDungeons:Hide()
-         for _,c in ipairs(self.cards) do hideStepPager(c) end
-         recovery:Hide();self.reviewPlans:Hide()
-         self:SetScript("OnUpdate",nil);walkRefresh=0;self:Hide()
-@@ -398,6 +402,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
-             self.payoutReview=nil
-             self.preview,self.compareOutdoor,self.bagOnly,self.bagOffset,self.reviewChange=nil,nil,nil,nil,nil
-             self.stepAnchor,self.dungeonChoice,self.nextDungeon=nil,nil,nil
-+            self.compareLocal,self.nextComparison=nil,nil
-             self:Show()
-             if handlers.refreshBag then handlers.refreshBag() end
-             handlers.refresh()
-@@ -415,6 +420,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
-         recovery:Hide();self.reviewPlans:Hide();self.dungeons:Show()
-         self:SetScript("OnUpdate",decision.walkMonitor and updateWalk or nil)
-         local choices=sortedDecision(decision)
-+        local localPlan=context.mode~="unknownLocation" and not self.bagOnly and decision.localComparison
-         local bagPlans=type(decision.bagPlans)=="table" and decision.bagPlans or {}
-         if #bagPlans==0 then self.bagOnly,self.bagOffset=nil,nil end
-         if self.bagOnly then
-@@ -453,6 +459,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
-                 if samePreview(before,own) then preview=own end
-                 if before.stage=="prep" then scope=group or choices end
-             end
-+            if before.localComparison and samePreview(before,localPlan) then preview=localPlan end
-             if not preview then
-                 for _,p in ipairs(scope) do
-                     if samePreview(before,p) then preview=p;break end
-@@ -519,9 +526,14 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
-         end
-         local switch=outdoor and dungeon and mode~="unknownLocation"
-         if not switch then self.compareOutdoor=nil end
--        local primarySecond=switch and (self.compareOutdoor and outdoor or dungeon) or choices[2]
-+        if not (localPlan and self.compareLocal==localPlan.id) and not preview and not self.bagOnly then
-+            self.compareLocal=nil
-+        end
-+        local comparingHere=localPlan and self.compareLocal==localPlan.id
-+        local primarySecond=comparingHere and localPlan
-+            or switch and (self.compareOutdoor and outdoor or dungeon) or choices[2]
-         local selected,alternate
--        if not self.bagOnly and mode~="unknownLocation" and not self.compareOutdoor then
-+        if not self.bagOnly and mode~="unknownLocation" and not self.compareOutdoor and not comparingHere then
-             for i,g in ipairs(extra) do
-                 if g.plan.id==self.dungeonChoice then selected,alternate=i,g.plan;break end
-             end
-@@ -562,6 +574,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
-                     or steady and "SUSTAINED / ZONE PLAN"
-                     or earlier and (h.yards and "SHORTER CHECKED WALK" or "EARLIER VERIFIED PICKUP")
-                     or held and "DUNGEON / ALREADY IN LOG"
-+                    or p and p.localComparison and "LOCAL PICKUPS / OPTIONAL"
-                     or p and (samePlan(p,decision.winner) and "RECOMMENDED / " or "")
-                     ..(dungeon and p.stage=="prep" and ((aboveBand or belowBand) and "DUNGEON QUEST ONLY" or "DUNGEON PREP") or kinds[p.kind])
-                 fieldText(c.tag,c,12,10,fieldW,15,tag or "PLAN STATUS")
-@@ -599,7 +612,8 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
-                     end
-                 elseif short then
-                     risk=("%s XP after hand-in / %s XP needed"):format(numbers(int(h.payout)),numbers(int(h.gap)))
--                elseif steady then risk="Compare the full zone's confirmed opportunities" end
-+                elseif steady then risk="Compare the full zone's confirmed opportunities"
-+                elseif p and p.localComparison then risk="Reported XP after hand-ins" end
-                 local stop=p and p.stopYield
-                 if stop and not short and not earlier and not chapterVisible then
-                     risk=p.rewardFirst and ("%s reported XP / %s needed"):format(numbers(stop.xp),numbers(stop.needed))
-@@ -740,11 +754,24 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
-             end
-         end
-         box(self.dungeons,self,w-102,h-33,88,24)
--        local showSwitch=not not (switch and not preview)
-+        local nextMode,label
-+        if not preview and not self.bagOnly then
-+            if comparingHere then
-+                nextMode,label={outdoor=switch and true or nil},switch and "Compare zone plan" or "Back to zone plans"
-+            elseif switch and self.compareOutdoor then
-+                nextMode,label={},"Compare dungeon"
-+            elseif localPlan then
-+                nextMode,label={localZone=localPlan.id},"Compare local"
-+            elseif switch then
-+                nextMode,label={outdoor=true},"Compare zone plan"
++                local scoped={id=near.id,kind="zone",map=near.map,here=true,rows={r},sources=near.sources,
++                    preferredVerified=r.xp,preferredEstimated=0,preferredUnknown=0,preferredCount=1,preferredZero=0}
++                local proof=separate and read(AT.GetLevelingLocalPayoutEvidence,scoped,s,slots)
++                if proof and proof.reported==r.xp and proof.count==1 and not proof.carriedPreparation then
++                    local here=materialApproachNear(p,pos)
++                    if not best or here and not best.here or here==best.here and (r.xp>best.row.xp
++                        or r.xp==best.row.xp and r.id<best.row.id) then
++                        best={row=r,point=p,here=here}
++                    end
++                end
 +            end
 +        end
-+        self.nextComparison=nextMode
-+        local showSwitch=nextMode~=nil
-         self.compareAlternative:SetShown(showSwitch)
-         if showSwitch then
-             box(self.compareAlternative,self,14,h-33,145,24)
--            self.compareAlternative.caption:SetText(self.compareOutdoor and "Compare dungeon" or "Compare zone plan")
-+            self.compareAlternative.caption:SetText(label)
-         end
-         local showMore=self.bagOnly and #bagPlans>2 and not preview
-         self.bagMore:SetShown(not not showMore)
++        if not best then return end
++        for _,r in ipairs(far.rows) do
++            if r.actionable and not r.partyDeferred and not knownNoXP(r) and not live(far,r) then return end
++        end
++        local r,p=best.row,best.point
++        local witness={independentSingle=true,otherId=far.id,quest=r.id,questName=r.name,actor=p.actor,npc=p.npc,
++            ids={r.id},count=1,localXP=r.xp,remotePeak=bound,remoteXP=remoteXP,localContact=p}
++        witness.applied=inside(witness,s)
++        s.levelingNextLevelRank=witness
++        if witness.applied then
++            near.nextLevelComparison=witness
++            table.insert(candidates,1,table.remove(candidates,at))
++        end
++    end
+     function AT.ApplyLevelingNextLevelRank(candidates,snapshot,slots)
+         if not snapshot then return end
+         snapshot.levelingNextLevelRank=nil
+@@ -1183,7 +1281,10 @@ do
+                 -- same-contact courses with space, apart from slot ranking.
+                 local n=near.confirmed
+                 local course=n>=2 and n<=4 and count>n and slots>=5
+-                if n~=1 and not course then return end
++                if n~=1 and not course then
++                    independentNearbyHandIn(candidates,i,snapshot,slots,awards,total)
++                    return
++                end
+                 local bound=0
+                 for j=1,n do bound=bound+awards[j] end
+                 if not (near.prospects and near.preferredCount==n
+@@ -2920,6 +3021,12 @@ function AT.GetLevelingRankedCourseEntries(area,plan,capacity)
+     local first=plan.byID[course.quest]
+     local ref=first and first.previewContact
+     if not (ref and ref.npc==course.npc and ref.actor==course.actor and ref.map==area.map) then return end
++    if course.independentSingle then
++        local p=course.localContact
++        if p and ref.x==p.x and ref.y==p.y and first.item.xp==course.localXP
++            and first.item.actionable and first.item.xpConfidence=="verified" then return first end
++        return
++    end
+     local peers={}
+     for i=2,#course.ids do
+         local e=plan.byID[course.ids[i]]
+@@ -6211,7 +6318,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
+         local goalBottom=buttons-(noticeText and 36 or 7)
+         local sweep,shared,killOnly,groupHere,totalHere,previewContact
+         if courseFirst then
+-            groupHere,totalHere,previewContact=courseGroup,#courseGroup+1,courseContact
++            if courseGroup then groupHere,totalHere,previewContact=courseGroup,#courseGroup+1,courseContact end
+             self.contactGroup=nil -- advisory only, no automatic acceptance-to-route handoff
+         elseif not sole then
+             sweep,shared,killOnly=fieldPartner(a,e,plan.byID,cap)
+@@ -11584,7 +11691,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
+                 if full then take,compactSteps,stopOrder=full,compact,receipt end
+             end
+             local partner
+-            if canChoose and not (single or singleComparison or stopOrder or buddies) then
++            if canChoose and not (single or singleComparison or stopOrder or buddies or courseFirst and not coursePeers) then
+                 partner,fieldPair=AT.CompareLevelingFieldPair(a,first,order,snapshot,capacity)
+                 if not fieldPair then heldField=AT.GetLevelingHeldFieldPair(a,first,snapshot,capacity) end
+             end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index df1702a..e1c8659 100644
+index e1c8659..86c1a04 100644
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1926
-+## Version: 1.5.1927
+-## Version: 1.5.1927
++## Version: 1.5.1928
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 diff --git a/NQT/Route.lua b/NQT/Route.lua
-index 0958b61..a12ddcb 100644
+index a12ddcb..21d6cda 100644
 --- a/NQT/Route.lua
 +++ b/NQT/Route.lua
-@@ -18,6 +18,7 @@ local delayedSelectedTaxi
- local watchingTaxiReturn,watchingIndoorPin,watchingManualObjective=false,false,false
- local watchingVehicleExit=false
- local worldRetread
-+local watchedSwitch={}
+@@ -959,7 +959,7 @@ end
  
- local function ordinary(value)
-     return not issecretvalue or not issecretvalue(value)
-@@ -1423,6 +1424,58 @@ local function selectedEndpointAdvance(packet)
-     return t
- end
- 
-+-- A new sole manual watch can lose its first position sample before it
-+-- has a route. Its tagged native wake may retry the ordinary path once.
-+-- No old route or old position survives this receipt.
-+function watchedSwitch.capture(old,prior,quest)
-+    local data=old and old.minimapData
-+    local snap=old and old.snapshot
-+    local goal=snap and snap.selected
-+    local map=old and old.map
-+    local now=call(GetTime)
-+    local notice=watchedSwitch.renderList
-+    if not (notice and rawequal(notice.paint,old) and (notice.quest==nil or notice.quest==quest)
-+        and finite(notice.at) and finite(now) and now>=notice.at and now-notice.at<=.2
-+        and finite(prior) and prior>0 and finite(quest) and quest>0 and prior~=quest
-+        and data and data.rawPlayerChart==map and data.origin and data.origin.map==map
-+        and not (old.coldGround or old.bodyX or data.recoveredOrigin)
-+        and old.status=="routed" and snap.quest==prior and goal and goal.map==map
-+        and sameColdQuestPath(snap.path,goal,goal) and not (snap.path.verifiedDryFeeder
-+        or snap.path.durotarFloorArc or snap.path.teldrassilFloorArc)
-+        and finite(now) and finite(old.at) and now>=old.at and now-old.at<=.8) then return end
-+    local maps=C_Map
-+    local position=maps and maps.GetPlayerMapPosition
-+    local ok,value=pcall(position,map,"player")
-+    -- A protected result, a contradictory position, or an unknown chart
-+    -- is not a clean, temporary absence of the native player position.
-+    if not (ok and ordinary(value) and value==nil) then return end
-+    local t=notePausedAutomaticRoute(quest,"watched",map,nil,false,true)
-+    if not t or t.side~=old.faction or not rawequal(t.position,position) then return end
-+    local owner,epoch=call(t.pinEpoch)
-+    local next=call(t.selectedReader,quest,map)
-+    if not (ordinary(owner) and owner==nil and finite(epoch) and epoch==t.epoch
-+        and ordinary(next) and type(next)=="table" and next.map==map and frac(next.x,next.y)
-+        and (next.x~=goal.x or next.y~=goal.y) and (next.x~=0 or next.y~=0)
-+        and call(AT.IsBundledColdOutdoorPin,next,t.parent==1415 and 0 or 1)==true) then return end
-+    t.goal={map=map,x=next.x,y=next.y}
-+    -- This also rechecks the original no-owner placement epoch on every
-+    -- use of the existing exterior/advance validation and paint gate.
-+    t.selectedWatch=true
-+    if exteriorScope(t,false) then return t end
-+end
-+
-+function watchedSwitch.fresh(t)
-+    local now=call(GetTime)
-+    return finite(now) and now>=t.at and now-t.at<=.8
-+end
-+
-+function watchedSwitch.resume(t)
-+    if not (watchedSwitch.fresh(t) and routeStatus=="position" and not painted and not exteriorWake
-+        and selectionSource=="watched" and scopeQuest==t.quest and statusQuest==t.quest
-+        and not (scopeTurnIn or scopeGuide or scopeWaypoint)) then return end
-+    if exteriorProof(t) then return t end
-+end
-+
- local function data(quest)
-     local suspended=call(AT.GetWalkingTravelSuspension)
-     if suspended then
-@@ -3364,6 +3417,7 @@ local function localPinTurn(d,previous,side)
- end
- 
- local function draw()
-+    if watchedSwitch.pending and not watchedSwitch.fresh(watchedSwitch.pending) then watchedSwitch.pending=nil end
-     travelDetail,mapRoute=nil,nil
-     if delayedTaxiChart then
-         local now=call(GetTime)
-@@ -3381,6 +3435,7 @@ local function draw()
-         lastWalkAt,lastWalkMap=nil,nil
-         painted,taskArrivalAt,currentPath=nil,nil,nil
-         routeStatus,statusQuest,newFocusPose="disabled",nil,nil
-+        watchedSwitch.pending,watchedSwitch.wake,watchedSwitch.list=nil,nil,nil
-         indoorAuto,exteriorWake=nil,nil
-         setTaxiRouteReceipts(nil)
-         setIndoorPinReceipt(nil)
-@@ -3396,6 +3451,7 @@ local function draw()
-     local turnIn=not waypoint and quest and AT.IsQuestTurnInNavigation and AT.IsQuestTurnInNavigation(quest) or false
-     local guide=origin=="guide"
-     if quest~=scopeQuest or turnIn~=scopeTurnIn or guide~=scopeGuide or waypoint~=scopeWaypoint then
-+        watchedSwitch.pending,watchedSwitch.wake,watchedSwitch.list=nil,nil,nil
-         -- Only the exact new native selection can carry its own proof
-         -- through retiring the old quest. Neither the old path nor its
-         -- geometry is reused. data() rechecks the target and footing.
-@@ -3455,6 +3511,10 @@ local function draw()
-             newFocusPose=nil
-         end
-         routeStatus=reason or "position"
-+        if ok and routeStatus=="position" and old~=quest and oldSource=="watched" and origin=="watched"
-+            and not (turnIn or guide or waypoint or exteriorWake) then
-+            watchedSwitch.pending=watchedSwitch.capture(oldPaint,old,quest)
-+        elseif routeStatus~="position" or origin~="watched" then watchedSwitch.pending=nil end
-         if delayedSelectedTaxi and (not ok or routeStatus~="position") then delayedSelectedTaxi=nil end
-         if routeStatus=="not_walking" and observedTaxi and finite(pausedChart) then
-             delayedTaxiChart,delayedSelectedTaxi=nil,nil
-@@ -3525,6 +3585,7 @@ local function draw()
-     setIndoorPinReceipt(nil)
-     setVehiclePinReceipt(nil)
-     if not d.readyBody then newFocusPose=nil end
-+    watchedSwitch.pending=nil
-     if d.caveStagingAt then
-         painted,currentPath,arrival,taskArrivalAt=nil,nil,nil,nil
-         if AT.CancelQuestWalking then AT.CancelQuestWalking() end
-@@ -3746,6 +3807,7 @@ local function wantRoute()
- end
- 
- stopRoute=function()
-+    watchedSwitch.pending,watchedSwitch.wake,watchedSwitch.list=nil,nil,nil
-     autoPaintPending,handedOffPose,indoorAuto,exteriorWake,delayedTaxiChart,delayedSelectedTaxi=nil,nil,nil,nil,nil,nil
-     setTaxiRouteReceipts(nil)
-     setIndoorPinReceipt(nil)
-@@ -3985,8 +4047,10 @@ local function updateObserver()
-             else call(observer.UnregisterEvent,observer,routeEvents[i]) end
-         end
+ -- The control signal is not position, a flight ID, or arrival. Only the
+ -- current ordinary dry position under this same exact pin can wake a walk.
+-local function manualTaxiPose(t,initial)
++local function manualTaxiPose(t,initial,noteMissingPosition)
+     local now=call(GetTime)
+     if not finite(now) or now<t.at or now-t.at>.8 or not manualTaxiPhase(t,false)
+         or (t.indoor or t.changedTaxiChart or t.seatReader or t.sameTaxiChart) and not manualPinProviderCurrent(t) then return end
+@@ -973,16 +973,23 @@ local function manualTaxiPose(t,initial)
+         if not ok or not ordinary(v) then return end
+         local a,b=xy(v)
+         local blank=v==nil or finite(a) and finite(b) and a==0 and b==0
+-        return a,b,blank
++        return a,b,blank,v==nil
      end
--    local objective=active and (selectionSource=="watched" or selectionSource=="selected" and not scopeTurnIn)
-+    local objective=active and ((selectionSource=="watched" or selectionSource=="selected" and not scopeTurnIn)
-         and routeStatus=="routed" and painted~=nil
-+        or watchedSwitch.pending and routeStatus=="position" and selectionSource=="watched")
-+    objective=not not objective
-     if objective~=watchingManualObjective then
-         watchingManualObjective=objective
-         if objective then call(observer.RegisterEvent,observer,"QUEST_WATCH_UPDATE")
-@@ -4086,7 +4150,7 @@ function AT.InitQuestRoute()
-     local interiorWake,manualWake,selectedEndpointWake,indoorPinWake
-     local manualChartWake,otherNormalEvent,vehicleExitWake,vehicleChartWake
-     local selectedTaxiEvents={await=awaitingSelectedTaxiChart,awaitMarker=awaitingSelectedTaxiMarker,
--        exterior=exteriorProof,captureSwitch=selectedQuestSwitch,applySwitch=currentSelectedQuestSwitch}
-+        exterior=exteriorProof,captureSwitch=selectedQuestSwitch,applySwitch=currentSelectedQuestSwitch,watch=watchedSwitch}
-     function selectedTaxiEvents.queueObjectiveWatch(first,second)
-         -- A tagged update can arrive before PATH for the same stock
-         -- selection. This is a wake, not new objective or pin authority.
-@@ -4167,6 +4231,20 @@ function AT.InitQuestRoute()
-         return nil
-     end
-     local function onEvent(_,event,questID,nextMap)
-+        if selectedTaxiEvents.watch.pending and event~="QUEST_WATCH_UPDATE" and event~="SUPER_TRACKING_PATH_UPDATED" then
-+            selectedTaxiEvents.watch.pending,selectedTaxiEvents.watch.wake=nil,nil
-+            updateObserver()
-+        end
-+        if event=="QUEST_WATCH_LIST_CHANGED" and selectionSource=="watched" and routeStatus=="routed"
-+            and painted and ordinary(questID) and ordinary(nextMap) then
-+            if questID==nil and nextMap==nil or finite(questID) and nextMap==true then
-+                local list=selectedTaxiEvents.watch.list
-+                if list==nil then selectedTaxiEvents.watch.list={paint=painted,quest=questID,at=call(GetTime)}
-+                elseif list and (list.quest~=questID or not rawequal(list.paint,painted)) then selectedTaxiEvents.watch.list=false end
-+            elseif not (questID==scopeQuest and nextMap==false) then selectedTaxiEvents.watch.list=false end
-+        elseif selectedTaxiEvents.watch.list~=nil and event~="QUEST_WATCH_UPDATE" and event~="SUPER_TRACKING_PATH_UPDATED" then
-+            selectedTaxiEvents.watch.list=false
-+        end
-         local held=delayedSelectedTaxi
-         if held and held.marker then
-             local empty=ordinary(questID) and questID==nil and ordinary(nextMap) and nextMap==nil
-@@ -4240,6 +4318,15 @@ function AT.InitQuestRoute()
-                 end
-                 if not (firstReady or movingReady or visibleReady or visiblePacket) then return end
-             else return end
-+        elseif event=="QUEST_WATCH_UPDATE" and selectedTaxiEvents.watch.pending then
-+            local t=selectedTaxiEvents.watch.pending
-+            if not (finite(questID) and questID==t.quest and ordinary(nextMap) and nextMap==nil
-+                and selectedTaxiEvents.watch.fresh(t)) then
-+                selectedTaxiEvents.watch.pending,selectedTaxiEvents.watch.wake=nil,nil
-+                updateObserver()
-+                return
-+            end
-+            selectedTaxiEvents.watch.wake=t
-         elseif event=="QUEST_WATCH_UPDATE" and selectionSource=="watched" then
-             -- Only the currently painted native watch may consume its
-             -- tagged objective update, coalesced with the current frame.
-@@ -4387,7 +4474,12 @@ function AT.InitQuestRoute()
-             interiorWake,manualWake,selectedEndpointWake,indoorPinWake=nil,nil,nil,nil
-             manualChartWake,otherNormalEvent=nil,nil
-             normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake,movingReady,firstReady,visibleReady,visiblePacket,questWaypoint=nil,nil,nil,nil,nil,nil,nil,nil,nil,nil
-+            local watched,list=selectedTaxiEvents.watch.wake,selectedTaxiEvents.watch.list
-+            selectedTaxiEvents.watch.wake,selectedTaxiEvents.watch.list=nil,nil
-+            if watched and selectedTaxiEvents.watch.pending==watched then selectedTaxiEvents.watch.pending=nil else watched=nil end
-             if wantRoute() then
-+                local watchResumed=watched and not normal and selectedTaxiEvents.watch.resume(watched)
-+                if watchResumed then exteriorWake=watchResumed end
-                 local wake=(changed or path) and call(AT.WakeColdAutomaticNativeQuestRoute,changed,path)==true
-                 local advanced=not wake and previous and call(AT.WakeWarmAutomaticNativeQuestRoute,previous)==true
-                 if not wake and not advanced and pendingWaypoint
-@@ -4517,7 +4609,11 @@ function AT.InitQuestRoute()
-                     if replacement then exteriorWake=replacement.scope end
-                 end
-                 if normal or wake or advanced or moved or first or outside or wakingManual or confirmed
--                    or pose and wakeNewFocusPose(pose) then AT.RefreshQuestRoute() end
-+                    or watchResumed or pose and wakeNewFocusPose(pose) then
-+                    selectedTaxiEvents.watch.renderList=normal and list or nil
-+                    AT.RefreshQuestRoute()
-+                    selectedTaxiEvents.watch.renderList=nil
-+                elseif watched then updateObserver() end
-                 manualTaxiWake=nil
-             elseif normal and enabled() then refreshControl() end
-         end
+-    local dx,dy,blank=nativePosition()
++    local dx,dy,blank,missing=nativePosition()
+     -- An actual, already observed seat exit may use the current native
+     -- body + exact inverse below while JUST its stock vector is blank.
+     -- Taxi, loading, ordinary samples and contradictory vectors do not.
+     local seatInverse=t.seatReader and t.goal.map==t.map and blank==true or nil
+     if seatInverse then
+         if not t.seatAtlas or not rawequal(t.seatAtlas,AT.NQTDB) then return end
+-    elseif not frac(dx,dy) or dx==0 and dy==0 then return end
++    elseif not frac(dx,dy) or dx==0 and dy==0 then
++        -- An isolated off-taxi signal can arrive before the stock player
++        -- vector on a known destination chart. Keep authority, not a pose.
++        if noteMissingPosition and missing and t.changedTaxiChart and t.goal.map==t.map
++            and sameTaxiPin(t,call(t.pin,t.map)) and manualPinProviderCurrent(t)
++            and manualTaxiPhase(t,false) then return nil,true end
++        return
++    end
+     local ok,x,y,z,w=pcall(t.body,"player")
+     if not (ok and finite(x) and finite(y) and finite(z) and finite(w) and w==t.world
+         and (x~=0 or y~=0)) then return end
+@@ -1111,7 +1118,9 @@ local function currentManualTaxiGround(t,isolatedReturn,taggedMap)
+     -- the same uncontested provider observed in flight, not a new owner.
+     if t.taxiPinProvider and manualPinProviderCurrent(t) then ground.changedTaxiChart=true end
+     -- Existing exact-terminal continuation retains its normal path.
+-    if manualTaxiPose(ground,true) then return ground end
++    local ready,waiting=manualTaxiPose(ground,true,isolatedReturn)
++    if ready then return ground end
++    if waiting then return nil,map end
+ end
+ 
+ -- A serviced control event may precede the first readable exterior
+@@ -4552,12 +4561,16 @@ function AT.InitQuestRoute()
+                     -- They may wake the usual route poll, but only this
+                     -- same one-shot pin receipt can paint on completion.
+                     local chart=chartManual and call(manual.best,"player")
++                    local waitingPoseMap
+                     if not normal or finite(chart) and chart~=manual.map
+                         and (not manualTag or rawequal(manualTag.t,manual) and manualTag.map==chart) then
+-                        wakingManual=currentManualTaxiGround(manual,not normal,manualTag and manualTag.map)
++                        wakingManual,waitingPoseMap=currentManualTaxiGround(manual,not normal,manualTag and manualTag.map)
+                         if normal and wakingManual and not wakingManual.changedTaxiChart then wakingManual=nil end
+                     end
+                     if wakingManual then manualTaxiWake=wakingManual
++                    elseif waitingPoseMap then
++                        manual.waitingPoseMap=waitingPoseMap
++                        delayedTaxiChart=manual
+                     elseif not normal and awaitingManualTaxiChart(manual) then delayedTaxiChart=manual end
+                 elseif laterChart and (routeStatus=="not_walking" or routeStatus=="position") then
+                     -- The first settled chart has to prove a new ordinary
+@@ -4565,9 +4578,14 @@ function AT.InitQuestRoute()
+                     -- Do not consume a second still-clean loading sample
+                     -- or schedule a retry while awaiting native settlement.
+                     local ok,chart=pcall(laterChart.best,"player")
+-                    if not (not manualTag and ok and ordinary(chart) and chart==nil and awaitingManualTaxiChart(laterChart)) then
++                    local waitingPoseMap=laterChart.waitingPoseMap
++                    if waitingPoseMap
++                        or not (not manualTag and ok and ordinary(chart) and chart==nil and awaitingManualTaxiChart(laterChart)) then
+                         delayedTaxiChart=nil
++                        -- A known chart with a missing vector gets only one
++                        -- exact typed settlement, never another loading wait.
+                         local land=ok and finite(chart) and chart>0 and chart%1==0 and chart~=laterChart.map
++                            and (not waitingPoseMap or chart==waitingPoseMap and manualTag)
+                             and (not manualTag or rawequal(manualTag.t,laterChart) and manualTag.map==chart)
+                             and currentManualTaxiGround(laterChart,nil,manualTag and manualTag.map)
+                         if land and land.map==chart and land.changedTaxiChart then
