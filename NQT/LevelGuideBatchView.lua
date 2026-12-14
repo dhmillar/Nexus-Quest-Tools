@@ -4098,6 +4098,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
     desk:SetFrameLevel(picker:GetFrameLevel()+2)
     desk:Hide()
     desk:HookScript("OnHide",function()
+        if desk.StopRemoteGiverCheck then desk:StopRemoteGiverCheck() end
+        desk.remoteGiverNotice,desk.remoteGiverOrder=nil,nil
         desk.pickupHandoff=nil;desk.contactGroup=nil
         if desk.CloseOverlaps then desk.CloseOverlaps() end
         if desk.CloseLegPreview then desk:CloseLegPreview() end
@@ -4205,6 +4207,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         end
     end
     function desk:Reset(keepChoice)
+        if self.StopRemoteGiverCheck then self:StopRemoteGiverCheck() end
+        self.remoteGiverNotice,self.remoteGiverOrder=nil,nil
         if self.CloseOverlaps then self.CloseOverlaps() end
         if self.CloseLegPreview then self:CloseLegPreview() end
         if not keepChoice then
@@ -4970,7 +4974,202 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         if desk.OpenDisplayedMap then return desk:OpenDisplayedMap() end
         openMap(desk)
     end)
-    desk.browse=click("Track",function() track(desk) end)
+    -- Only the recommended, verified remote NPC gets this deliberate
+    -- path check. Paint may show a place, but never starts a dry search.
+    function desk:RemoteGiverCandidate(a,item)
+        local s=w.result
+        local stamp=s and s.levelingOfferIdentity
+        local Q,M=C_QuestLog,C_Map
+        if not (s and stamp and Q and M and a.prospects and a.kind=="zone" and id(a.map)
+            and id(s.currentMap) and a.map~=s.currentMap and a.here~=true
+            and s.currentPlaceID=="zone:"..s.currentMap and s.rawPlayerMap==s.currentMap
+            and stamp.rawMapID==s.currentMap and stamp.owner==AT.char and stamp.guid==characterKey()
+            and stamp.level==s.level and read(UnitLevel,"player")==s.level
+            and stamp.faction==read(UnitFactionGroup,"player") and id(s.level) and s.level<60
+            and read(M.GetBestMapForUnit,"player")==s.currentMap and read(IsInInstance)==false
+            and read(UnitOnTaxi,"player")==false and read(InCombatLockdown)==false
+            and not (self.preview or self.followHere or self.chosen or self.roadbook or self.reading or self.focus or self.focusStamp)
+            and item and item.action=="pick_up" and item.actionable and id(item.id) and not item.partyDeferred
+            and not (item.fee or item.objectStarter or item.crossChartWork or item.delivery or item.completionWindow
+                or item.reputationGoal or item.groupAdvice or item.materialsReady)
+            and id(questlogSlots(Q,s)) and s.completed and s.completed[item.id]==false) then return end
+        local side=stamp.faction=="Alliance" and 1 or stamp.faction=="Horde" and 2
+        local src=a.sources[item.id]
+        local q=src and src.quest
+        local p=q and q.levelingOfferPoints and q.levelingOfferPoints[src.offerPlaceID]
+        local g=q and q.giver
+        local origin,goal=read(M.GetMapInfo,s.currentMap),read(M.GetMapInfo,a.map)
+        local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+        local parent=type(origin)=="table" and read(function()return origin.parentMapID end)
+        if not (side and type(goal)=="table" and (parent==1414 or parent==1415)
+            and ordinary(origin.mapID) and origin.mapID==s.currentMap
+            and ordinary(origin.mapType) and origin.mapType==zone
+            and ordinary(goal.mapID) and goal.mapID==a.map and ordinary(goal.mapType) and goal.mapType==zone
+            and ordinary(goal.parentMapID) and goal.parentMapID==parent
+            and read(M.IsCityMap,s.currentMap)==false and read(M.IsCityMap,a.map)==false
+            and q and q.confirmed and not (q.held or q.lowXP or q.journeyUnavailable or q.journeyCarriedStartItem)
+            and q.status=="Pick up" and src.offerMap==a.map and src.offerPlaceID==a.id and a.id=="zone:"..a.map
+            and q.journeyOffers and q.journeyOffers[a.id]=="map_offer"
+            and type(p)=="table" and p.stockAnonymous and p.map==a.map
+            and safeTitle(p.catalogActor) and id(p.catalogEntity) and g and g.map==a.map and g.x==p.x and g.y==p.y
+            and not (g.pickup or g.displayOnly or g.startReference)
+            and (g.name==nil or safeTitle(g.name)==p.catalogActor)
+            and (g.npc==nil or g.npc==p.catalogEntity) and (g.entity==nil or g.entity==p.catalogEntity)
+            -- A remote offer is normally unverified for Local Track.
+            -- All competing native, add-on and already-owned routes stay unchanged.
+            and read(AT.GetLevelGuideJourneyTrackState,q,"pick_up")=="unverified") then return end
+        local actor,entity=read(AT.MatchLevelGuideMapOfferContact,item.id,a.map,p.x,p.y,side)
+        if actor==p.catalogActor and entity==p.catalogEntity then
+            return {snapshot=s,owner=stamp.owner,guid=stamp.guid,side=side,level=s.level,maps=M,
+                origin=s.currentMap,world=parent==1415 and 0 or 1,quest=item.id,source=q,
+                map=a.map,x=p.x,y=p.y,actor=actor,entity=entity}
+        end
+    end
+    local function sameRemoteGiver(a,b)
+        return a and b and a.snapshot==b.snapshot and a.owner==b.owner and a.guid==b.guid and a.side==b.side
+            and a.level==b.level and a.maps==b.maps and a.origin==b.origin and a.world==b.world
+            and a.quest==b.quest and a.source==b.source and a.map==b.map and a.x==b.x and a.y==b.y
+            and a.actor==b.actor and a.entity==b.entity
+    end
+    function desk:StopRemoteGiverCheck()
+        local pending=self.remoteGiverCheck
+        self.remoteGiverCheck=nil
+        if pending then
+            local cancel=pending.cancel
+            pending.cancel=nil
+            if cancel then read(cancel) end
+        end
+    end
+    local function freshRemoteStock(p)
+        local Q=C_QuestLog
+        if not (read(Q and Q.IsOnQuest,p.quest)==false and read(Q.IsQuestFlaggedCompleted,p.quest)==false
+            and read(Q.IsQuestDisabledForSession,p.quest)==false and read(Q.IsQuestTrivial,p.quest)==false
+            and read(Q.IsFailed,p.quest)==false and read(Q.IsRepeatableQuest,p.quest)==false
+            and read(Q.IsQuestReplayable,p.quest)~=true) then return false end
+        local rows=read(Q.GetQuestsOnMap,p.map)
+        if type(rows)~="table" or #rows<1 or #rows>128 then return false end
+        local match=false
+        for _,r in ipairs(rows) do
+            if not ordinary(r) or type(r)~="table" or not ordinary(r.questID) then return false end
+            if r.questID==p.quest then
+                if match or read(AT.LevelingCompareOwnedStart,r,p.map,p.map)~=true
+                    or not ordinary(r.questGiverName) or r.questGiverName~=nil
+                    or not ordinary(r.x) or not ordinary(r.y) or r.x~=p.x or r.y~=p.y then return false end
+                match=true
+            end
+        end
+        return match
+    end
+    local function remotePhysical(M,chart,x,y)
+        local position=read(CreateVector2D,x,y)
+        local world,worldPos=read(M.GetWorldPosFromMapPos,chart,position)
+        local wx,wy
+        if worldPos then wx,wy=read(function()return worldPos:GetXY() end) end
+        if (world==0 or world==1) and type(wx)=="number" and math.abs(wx)<100000
+            and type(wy)=="number" and math.abs(wy)<100000 and (wx~=0 or wy~=0) then return world,wx,wy,worldPos end
+    end
+    local function remotePose(p)
+        local M=p.maps
+        if M~=C_Map or read(IsIndoors)~=false or read(IsFlying)~=false or read(IsSwimming)~=false
+            or read(IsFalling)~=false or read(UnitInVehicle,"player")~=false
+            or read(UnitIsDeadOrGhost,"player")~=false then return end
+        local from=read(M.GetPlayerMapPosition,p.origin,"player")
+        local x,y
+        if from then x,y=read(function()return from:GetXY() end) end
+        if not (type(x)=="number" and x>0 and x<1 and type(y)=="number" and y>0 and y<1) then return end
+        local world,wx,wy=remotePhysical(M,p.origin,x,y)
+        local liveX,liveY,z,liveWorld=read(UnitPosition,"player")
+        local targetWorld,tx,ty,worldPos=remotePhysical(M,p.map,p.x,p.y)
+        if world~=p.world or targetWorld~=world or world~=liveWorld or type(z)~="number" or not (math.abs(z)<100000)
+            or type(liveX)~="number" or type(liveY)~="number" or not ((liveX-wx)^2+(liveY-wy)^2<=1) then return end
+        local check,point=read(M.GetMapPosFromWorldPos,world,worldPos,p.map)
+        local gx,gy
+        if point then gx,gy=read(function()return point:GetXY() end) end
+        if check~=p.map or type(gx)~="number" or type(gy)~="number"
+            or not (math.abs(gx-p.x)<=.000001 and math.abs(gy-p.y)<=.000001) then return end
+        return {map=p.origin,x=x,y=y},wx,wy,z,tx,ty
+    end
+    function desk:CheckRemoteGiverPath(shown)
+        if self.remoteGiverCheck then return end
+        local p=self:RemoteGiverCandidate(self.area,self.item)
+        if not sameRemoteGiver(shown,p) or not self:IsVisible() or self.census~=w.result then return end
+        local from,wx,wy,z,tx,ty=remotePose(p)
+        local started=read(GetTime)
+        local goal={map=p.map,x=p.x,y=p.y}
+        local api=from and read(AT.GetBundledWalkingAPI,from,nil,goal,false)
+        local function note(text)
+            self.remoteGiverNotice={quest=p.quest,snapshot=p.snapshot,text=text}
+            frame:Update()
+        end
+        local nav=type(api)=="table" and safeTitle(read(api.NavVersion))
+        if not (nav and api.version==2 and api.exactSingleGoal==true and api.progressCallbacks==true
+            and type(api.WalkBestPath)=="function" and type(started)=="number" and started>=0 and started<math.huge
+            and freshRemoteStock(p)) then
+            note("No verified walking route. Open map for the pickup area.");return
+        end
+        p.work=0;self.remoteGiverCheck=p
+        local function current()
+            local now=read(GetTime)
+            return self.remoteGiverCheck==p and frame.areaMode=="leveling" and self:IsVisible() and w.result==p.snapshot and self.census==p.snapshot
+                and self.item and self.item.id==p.quest and C_Map==p.maps
+                and type(now)=="number" and now>=started and now-started<=12 and p.work<=320
+        end
+        local function terminal(path)
+            if self.remoteGiverCheck~=p then return end
+            local sequence=ordinary(path) and type(path)=="table" and path.waypoints
+            local function close(point,ax,ay)
+                if type(point)~="table" or not ordinary(point.map) or not id(point.map)
+                    or not ordinary(point.x) or not ordinary(point.y) then return false end
+                local world,x,y=remotePhysical(p.maps,point.map,point.x,point.y)
+                return world==p.world and (x-ax)^2+(y-ay)^2<=6^2
+            end
+            local valid=current() and ordinary(sequence) and type(sequence)=="table" and #sequence>=2 and #sequence<=512
+                and path.roadAware==false and path.targetIndex==1 and path.navVersion==nav and read(api.NavVersion)==nav
+                and type(path.yards)=="number" and path.yards>=1 and path.yards<=5500
+                and not (path.nearbyApproach or path.gromgolApproach or path.freewindApproach or path.caveStaging
+                    or path.measuredFloorOrigin or path.verifiedDryFeeder or path.signedAlternative)
+                and close(sequence[1],wx,wy) and close(sequence[#sequence],tx,ty)
+                and sameRemoteGiver(p,self:RemoteGiverCandidate(self.area,self.item))
+            local fresh,fx,fy,fz
+            if valid then fresh,fx,fy,fz=remotePose(p) end
+            local witnessed=fresh and (fx-wx)^2+(fy-wy)^2<=4 and math.abs(fz-z)<=1 and freshRemoteStock(p)
+            self:StopRemoteGiverCheck()
+            if witnessed then
+                -- Route only this NPC; never promote a cached quest's
+                -- future objective or replace the native waypoint.
+                local q={}
+                for k,v in pairs(p.source) do q[k]=v end
+                q.giver={map=p.map,x=p.x,y=p.y,name=p.actor,npc=p.entity,entity=p.entity}
+                if read(AT.TrackLevelGuideGiver,q,true,false)==true then
+                    note("Walking to "..p.actor..".");return
+                end
+            end
+            note("No verified walking route. Your navigation was kept.")
+        end
+        local ok,cancel=pcall(api.WalkBestPath,"NQTGuideRemotePickup",from,{goal},terminal,function()
+            p.work=p.work+1
+            if self.remoteGiverCheck==p and not current() then
+                self:StopRemoteGiverCheck()
+                note("Route check ended. Your navigation was kept.")
+            end
+        end)
+        if self.remoteGiverCheck~=p then if ok and type(cancel)=="function" then read(cancel) end;return end
+        if not ok or type(cancel)~="function" then terminal(nil);return end
+        p.cancel=cancel
+        note("Checking walking route to "..p.actor..".")
+    end
+    desk.browse=click("Track",function()
+        local button=desk.browse
+        local remote=button.remotePress
+        button.remotePress=nil
+        if remote==nil then remote=desk.remoteGiverOrder end
+        if remote then desk:CheckRemoteGiverPath(remote)
+        elseif not desk.remoteGiverOrder and not desk.remoteGiverCheck then track(desk) end
+    end)
+    desk.browse:SetScript("OnMouseDown",function(button,mouse)
+        if mouse=="LeftButton" then button.remotePress=desk.remoteGiverOrder or false end
+    end)
+    desk.browse:HookScript("OnHide",function(button) button.remotePress=nil end)
     desk.first=click("Resume auto",function()
         if w:RefreshJourneyEvidence() then
             if picker.expeditionFollow then picker.expeditionFollow:Clear() end
@@ -5969,8 +6168,12 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             and sameContact(nextStock.contact,e.previewContact) and self:IsNearStockContact(w.result,nextStock.contact)) then
             self.stockNext,nextStock=nil,nil
         end
+        local remoteNotice=self.remoteGiverNotice
+        if remoteNotice and (remoteNotice.snapshot~=w.result or remoteNotice.quest~=item.id) then
+            self.remoteGiverNotice,remoteNotice=nil,nil
+        end
         local noticeText=self.localPickupNotice and self.localPickupNotice.text
-            or self.legNotice or nextStock and ("Another offer at "..nextStock.contact.actor..".") or notice
+            or remoteNotice and remoteNotice.text or self.legNotice or nextStock and ("Another offer at "..nextStock.contact.actor..".") or notice
         local capacityNote=cap and cap>0 and cap<#camp.group and ("Only %d free slot%s for this stop."):format(cap,cap==1 and "" or "s")
         local award=not (noticeText or self.preview or self.followHere or self.reading)
             and frame:FormatMainTurnIn(frame.mainTurnIn)
@@ -6102,8 +6305,14 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         self.note:SetShown(not not noticeText)
         self.map.caption:SetText(alternate and "Area map" or "Open map")
         self.map:SetShown(alternate or id(self.chart))
-        self.browse.caption:SetText(trackState=="active" and "Tracking" or "Track")
-        self.browse:SetShown(not alternate and not not (trackState=="active" or trackState=="available" and cap and cap>0))
+        self.remoteGiverOrder=not (alternate or trackState) and self:RemoteGiverCandidate(a,item) or nil
+        if self.remoteGiverCheck and not sameRemoteGiver(self.remoteGiverCheck,self.remoteGiverOrder) then
+            self:StopRemoteGiverCheck()
+        end
+        self.browse.caption:SetText(self.remoteGiverCheck and "Checking" or self.remoteGiverOrder and "Find route"
+            or trackState=="active" and "Tracking" or "Track")
+        self.browse:SetShown(not alternate and not not
+            (self.remoteGiverOrder or trackState=="active" or trackState=="available" and cap and cap>0))
         self.read:Show();self.first:SetShown(not not (self.focus or self.preview or self.followHere or self.chosen))
         local offset=0
         for _,b in ipairs({self.read,self.browse,self.map,self.first}) do
@@ -12810,13 +13019,27 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 and read(Q.IsQuestDisabledForSession,row.id)==true
                 and read(Q.IsOnQuest,row.id)==false and read(Q.IsQuestFlaggedCompleted,row.id)==false then return true end
         end
+        return self:HasFreshLevelingEnabledStockInput(s)
+    end
+    -- Shared with the bounded visible settlement pulse. Keep the
+    -- existing deliberate-entry recheck, and require exact native
+    -- status (not missing or opaque data) for an automatic wake.
+    function w:HasFreshLevelingEnabledStockInput(s,settling)
+        local now,Q=autoProspectSnapshot(self)
+        if not (s and s==now and s==prospectCensus and s.rawPlayerMap==s.currentMap)
+            or settling and (not self:IsShown() or not frame:GetLevelingColdScope()) then return false end
+        local map=s.currentMap
         local old=s.disabledLevelingStarts
-        if type(old)~="table" then return false end
+        if type(old)~="table" or not id(old.count) or old.count>6 then return false end
         local reconsider={}
         for q,proof in pairs(old) do
             if id(q) and s.completed and s.completed[q]==false and read(Q.IsQuestDisabledForSession,q)==false
                 and read(Q.IsOnQuest,q)==false and read(Q.IsQuestFlaggedCompleted,q)==false
-                and read(Q.IsQuestTrivial,q)~=true then reconsider[q]=proof end
+                and (not settling and read(Q.IsQuestTrivial,q)~=true
+                    or settling and read(Q.IsQuestTrivial,q)==false and read(Q.IsFailed,q)==false
+                        and read(Q.IsRepeatableQuest,q)==false and read(Q.IsQuestReplayable,q)~=true
+                        and not (s.listedQuestIDs and s.listedQuestIDs[q] or s.hiddenQuestIDs and s.hiddenQuestIDs[q]
+                            or s.pendingAccepted and s.pendingAccepted[q])) then reconsider[q]=proof end
         end
         if not next(reconsider) then return false end
         -- Only the fresh live marker at its earlier independently matched

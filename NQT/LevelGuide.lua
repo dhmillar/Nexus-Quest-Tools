@@ -17261,6 +17261,38 @@ function AT.PeekColdLevelingHistory(w,s,raw,probe)
     -- history request. A positive flag can wake, never itself admit a start.
     if safe(w.HasFreshLevelingPaidPrerequisiteInput,w,true)==true then return stamp end
 end
+-- A stock marker can stay identical when the client's disabled
+-- bit settles. Reuse the visible guide pulse after arrival, only for
+-- already captured exact local NPCs and at most three times per scope.
+function AT.PeekEnabledLevelingStocks(w,s,raw,probe)
+    local rows=s.disabledLevelingStarts
+    if type(rows)~="table" or not positive(rows.count) or rows.count>6 then return end
+    local pending=probe.localEnable
+    -- No additional live reads once this exact census's budget is gone.
+    if pending and pending.stopped==s.levelingOfferIdentity then return end
+    local scope=levelAdvanceScope(w,s,raw)
+    if not scope then
+        if pending then pending.left,pending.stopped=0,s.levelingOfferIdentity end
+        return
+    end
+    local stamp=s.levelingOfferIdentity
+    local now=safe(GetTime)
+    if not number(now) then return end
+    if not pending or scope~=pending.scope or not sameLevelAdvanceOwner(pending.stamp,stamp)
+        or pending.stamp.level~=stamp.level then
+        probe.localEnable={scope=scope,stamp=stamp,started=now,due=now+2,left=3}
+        return
+    end
+    if pending.left==0 or now<pending.started or now-pending.started>12 then
+        pending.left,pending.stopped=0,s.levelingOfferIdentity
+        return
+    end
+    if now<pending.due then return end
+    pending.left=pending.left-1
+    if pending.left==0 then pending.stopped=s.levelingOfferIdentity end
+    pending.due=pending.started+(pending.left==2 and 5 or 9)
+    if safe(w.HasFreshLevelingEnabledStockInput,w,s,true)==true then return stamp end
+end
 -- Native level can settle after the level-up event/census. A visible
 -- forecast cannot keep offering work from the old level until a tab click.
 function AT.RefreshVisibleLevelingPlayerLevel(self)
@@ -17372,7 +17404,8 @@ function AT.FollowLevelingLocation(self)
     end
     if not changed and not watch and not probe.unlock then
         levelRefresh=AT.PeekColdLevelingHistory(self,snap,raw,probe)
-        changed=levelRefresh~=nil
+            or probe.left==0 and AT.PeekEnabledLevelingStocks(self,snap,raw,probe)
+        changed=not not levelRefresh
     end
     if changed then
         if self:RefreshJourneyEvidence(levelRefresh and levelRefresh.level,levelRefresh) then render() end

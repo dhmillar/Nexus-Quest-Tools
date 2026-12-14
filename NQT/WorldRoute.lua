@@ -1877,6 +1877,175 @@ local function renderControllerQuestVoyage(map,status,quest,kind)
     return true
 end
 
+-- These three ready recipients share an existing, observed flight option.
+-- The native quest packet, not these actor IDs, supplies the coordinates.
+local readyFlightActors={[94277]=7408,[94289]=14743,[94313]=6568}
+function AT.CaptureReadyQuestFlightEndpoint(quest,origin,goal)
+    local actor=finite(quest) and readyFlightActors[quest]
+    local maps,log,track,db,char=C_Map,C_QuestLog,C_SuperTrack,AT.db,AT.char
+    if not (actor and clean(origin) and type(origin)=="table" and clean(goal) and type(goal)=="table"
+        and finite(origin.map) and origin.map==1452 and finite(goal.map) and goal.map==1446
+        and fraction(origin.x,origin.y) and fraction(goal.x,goal.y) and maps and log and track and db and char) then return end
+    local _,build=call(GetBuildInfo)
+    if build~="71139" and build~="71309" and build~="71346" then return end
+    local addon=OpenMap
+    local resolver=addon and clean(addon) and type(addon)=="table" and addon.GetModule
+    local provider=type(resolver)=="function" and call(resolver,addon,"worldmap",true)
+    local providerRead=clean(provider) and type(provider)=="table" and provider.WaypointPoint
+    local refs=AT.ForeverSupplementalTurnInReferences
+    local rows=refs and refs[quest]
+    local reference=rows and rows[1]
+    if not (type(rows)=="table" and #rows==1 and clean(reference) and type(reference)=="table"
+        and reference[1]==1446 and reference[4]==1 and reference[5]==actor and (reference[6]==0 or reference[6]==2)
+        and clean(reference[7]) and type(reference[7])=="string" and reference[7]~=""
+        and fraction(reference[2],reference[3])) then return end
+    local u,v,px,py,rx,ry=origin.x,origin.y,goal.x,goal.y,reference[2],reference[3]
+    local name,side=reference[7],reference[6]
+    local best,info,pose,forward,inverse,has,raw=maps.GetBestMapForUnit,maps.GetMapInfo,
+        maps.GetPlayerMapPosition,maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos,maps.HasUserWaypoint,maps.GetUserWaypoint
+    local nav,turn,body,ground,make=AT.GetWalkingNavigationID,AT.IsQuestTurnInNavigation,
+        UnitPosition,AT.IsRecoveredWaypointOriginGround,CreateVector2D
+    local ready,held,failed,disabled,global,scoped,pins=log.ReadyForTurnIn,log.IsOnQuest,log.IsFailed,
+        log.IsQuestDisabledForSession,log.GetNextWaypoint,log.GetNextWaypointForMap,log.GetQuestsOnMap
+    local selected,super,priority=track.GetSuperTrackedQuestID,track.IsSuperTrackingQuest,track.GetHighestPrioritySuperTrackingType
+    local active=Enum and Enum.SuperTrackingType and Enum.SuperTrackingType.Quest
+    local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone
+    if not (finite(active) and finite(zone) and type(raw)=="function" and type(global)=="function"
+        and type(scoped)=="function" and type(pins)=="function") then return end
+    local function stable()
+        return rawequal(C_Map,maps) and rawequal(C_QuestLog,log) and rawequal(C_SuperTrack,track)
+            and rawequal(AT.db,db) and rawequal(AT.char,char)
+            and rawequal(maps.GetBestMapForUnit,best) and rawequal(maps.GetMapInfo,info)
+            and rawequal(maps.GetPlayerMapPosition,pose) and rawequal(maps.GetWorldPosFromMapPos,forward)
+            and rawequal(maps.GetMapPosFromWorldPos,inverse) and rawequal(maps.HasUserWaypoint,has)
+            and rawequal(maps.GetUserWaypoint,raw) and rawequal(AT.GetWalkingNavigationID,nav)
+            and rawequal(AT.IsQuestTurnInNavigation,turn) and rawequal(UnitPosition,body)
+            and rawequal(AT.IsRecoveredWaypointOriginGround,ground) and rawequal(CreateVector2D,make)
+            and rawequal(log.ReadyForTurnIn,ready) and rawequal(log.IsOnQuest,held) and rawequal(log.IsFailed,failed)
+            and rawequal(log.IsQuestDisabledForSession,disabled) and rawequal(log.GetNextWaypoint,global)
+            and rawequal(log.GetNextWaypointForMap,scoped) and rawequal(log.GetQuestsOnMap,pins)
+            and rawequal(track.GetSuperTrackedQuestID,selected) and rawequal(track.IsSuperTrackingQuest,super)
+            and rawequal(track.GetHighestPrioritySuperTrackingType,priority)
+            and rawequal(refs,AT.ForeverSupplementalTurnInReferences) and rawequal(refs[quest],rows)
+            and #rows==1 and rawequal(rows[1],reference) and reference[1]==1446
+            and reference[2]==rx and reference[3]==ry and reference[4]==1 and reference[5]==actor
+            and reference[6]==side and reference[7]==name
+            and origin.map==1452 and origin.x==u and origin.y==v and goal.map==1446 and goal.x==px and goal.y==py
+            and db.enabled==true and db.showQuestRoute~=false and db.showQuestFlightAdvice~=false and db.autoFocus==false
+    end
+    local function currentlySelected()
+        local q,kind=call(nav)
+        local _,b=call(GetBuildInfo)
+        return finite(q) and q==quest and clean(kind) and kind=="turn-in" and b==build
+            and call(selected)==quest and call(super)==true and call(priority)==active and call(turn,quest)==true
+            and call(held,quest)==true and call(ready,quest)==true and call(failed,quest)==false
+            and call(disabled,quest)==false and call(UnitFactionGroup,"player")=="Horde" and call(best,"player")==1452
+            and controllerWalkPhase() and call(InCombatLockdown)==false and call(has)==false
+    end
+    local function noCompetingPin()
+        local ok,p=pcall(raw)
+        if not ok or not clean(p) or p~=nil or call(has)~=false then return false end
+        local currentAPI,currentAddon=OpenMapAPI,OpenMap
+        -- The same provider may legitimately switch from the stock canvas
+        -- to its v7 controller between the two separate observations.
+        if not clean(currentAPI) or not clean(currentAddon) then return false end
+        if currentAPI==nil and currentAddon==nil then return true end
+        if not (type(currentAPI)=="table" and currentAPI.major==1 and finite(currentAPI.version) and currentAPI.version>=7
+            and type(currentAddon)=="table" and rawequal(currentAddon,addon) and type(resolver)=="function"
+            and rawequal(currentAddon.GetModule,resolver)) then return false end
+        local resolve=resolver
+        local mod=call(resolve,currentAddon,"worldmap",true)
+        if not clean(mod) or not rawequal(mod,provider) or type(providerRead)~="function" or not rawequal(mod.WaypointPoint,providerRead) then return false end
+        local reader=providerRead
+        local ok,id,x,y,owns=pcall(reader)
+        return ok and clean(id) and id==nil and clean(x) and x==nil and clean(y) and y==nil and clean(owns)
+            and (owns==nil or owns==false) and rawequal(currentAPI,OpenMapAPI) and rawequal(currentAddon,OpenMap)
+            and rawequal(resolve,currentAddon.GetModule) and rawequal(reader,mod.WaypointPoint)
+    end
+    local function chart(id)
+        local t=call(info,id)
+        return clean(t) and type(t)=="table" and rawget(t,"mapID")==id and rawget(t,"mapType")==zone
+            and rawget(t,"parentMapID")==1414
+    end
+    local function projected(id,x,y)
+        local w,vector=call(forward,id,call(make,x,y))
+        local a,b=travelXY(vector)
+        if w~=1 or not finite(a) or not finite(b) then return end
+        local back,v=call(inverse,w,vector,id)
+        local j,k=travelXY(v)
+        if back==id and fraction(j,k) and math.abs(j-x)<=1e-7 and math.abs(k-y)<=1e-7 then return a,b end
+    end
+    local function exactNativePacket()
+        local map,x,y=call(global,quest)
+        local a,b=call(scoped,quest,1446)
+        if not (finite(map) and map==1446 and fraction(x,y) and fraction(a,b) and x==px and y==py and a==px and b==py) then return false end
+        local list=call(pins,1446)
+        if not clean(list) or type(list)~="table" or #list>256 then return false end
+        local record
+        for k,p in ipairs(list) do
+            if not clean(p) or type(p)~="table" then return false end
+            local id=rawget(p,"questID")
+            if not finite(id) then return false end
+            if id==quest then
+                local other=rawget(p,"uiMapID")
+                local map,x,y=rawget(p,"mapID"),rawget(p,"x"),rawget(p,"y")
+                local progress,start,indicator=rawget(p,"inProgress"),rawget(p,"isQuestStart"),rawget(p,"isMapIndicatorQuest")
+                if record or not finite(map) or map~=1446 or not clean(other) or (other~=nil and other~=1446)
+                    or not clean(progress) or progress~=false or not clean(start) or start~=false
+                    or not clean(indicator) or indicator~=false or not fraction(x,y) or x~=px or y~=py then return false end
+                local hidden,transition=rawget(p,"isHidden"),rawget(p,"isMapTransition")
+                if not clean(hidden) or (hidden~=nil and hidden~=false)
+                    or not clean(transition) or (transition~=nil and transition~=false) then return false end
+                record=true
+            end
+        end
+        return record==true
+    end
+    return function()
+        if not stable() or not currentlySelected() or not noCompetingPin() or not chart(1452) or not chart(1446)
+            or not exactNativePacket() then return false end
+        local U,V=travelXY(call(pose,1452,"player"))
+        local a,b,z,w=call(body,"player")
+        if not (fraction(U,V) and U==u and V==v and finite(a) and finite(b) and finite(z) and finite(w) and w==1) then return false end
+        local X,Y=projected(1452,U,V)
+        if not X or (X-a)^2+(Y-b)^2>.10^2 or call(ground,origin,1,a,b,z)~=true then return false end
+        local gx,gy=projected(1446,px,py)
+        local tx,ty=projected(1446,rx,ry)
+        return gx~=nil and tx~=nil and (gx-tx)^2+(gy-ty)^2<=2^2 and currentlySelected()
+            and noCompetingPin() and stable()
+    end
+end
+
+local function renderControllerReadyQuestFlight(map,status,quest,kind)
+    if status~="offmesh" or kind~="turn-in" or not readyFlightActors[quest] then return false end
+    local pad=controllerSurface(map)
+    if not pad then return false end
+    local read=AT.ReadReadyQuestFlightCue
+    local receipt=call(read,quest)
+    if not receipt then return false end
+    local w,h=call(pad.host.GetWidth,pad.host),call(pad.host.GetHeight,pad.host)
+    if not finite(w) or not finite(h) then return false end
+    local bounds={controllerBounds(pad,w,h)}
+    if not bounds[1] or bounds[3]<320 or bounds[4]<100 or not setup(pad.port) then return false end
+    overlay:Hide()
+    legend:ClearAllPoints()
+    legend:SetPoint("TOPLEFT",pad.port,"TOPLEFT",14,-17)
+    legend:SetPoint("TOPRIGHT",pad.port,"TOPRIGHT",-14,-17)
+    legend:SetJustifyH("CENTER")
+    legend:SetWordWrap(true)
+    legend:SetTextColor(.62,.88,1)
+    legend:SetText("Optional flight: ask the flight master at Everlook whether Gadgetzan is available.")
+    overlay:SetFrameLevel(math.max(pad.top+2,(call(pad.port.GetFrameLevel,pad.port) or 0)+15))
+    local after=controllerSurface(map)
+    if not sameControllerBasis(pad,after) or after.u~=pad.u or after.v~=pad.v or after.zoom~=pad.zoom or after.top~=pad.top
+        or not rawequal(read,AT.ReadReadyQuestFlightCue) or not rawequal(call(read,quest),receipt) then return false end
+    local box={controllerBounds(after,w,h)}
+    for i=1,9 do if box[i]~=bounds[i] then return false end end
+    worldRouteDisplay="quest flight option (OpenMap controller)"
+    overlay:Show()
+    return true
+end
+
 -- Only the current NQT-owned stock pin for Nearby Services can display
 -- its existing ordinary dry walk. A local service marker, another
 -- provider's pin, an unverified origin or a different floor cannot.
@@ -2248,6 +2417,7 @@ end
 function AT.RenderWorldQuestRoute(status,quest,snapshot)
     local nav,kind=call(AT.GetWalkingNavigationID or AT.GetQuestNavigationID)
     local waypoint=kind=="waypoint" and finite(nav) and nav==quest
+    if AT.ObserveReadyQuestFlightScope then AT.ObserveReadyQuestFlightScope(nav,kind,status) end
     local map=WorldMapFrame
     -- Cave/instance routes have no outdoor geometry. Do not query map
     -- providers, inspect the canvas, or create an overlay just to hide it.
@@ -2288,6 +2458,8 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         end
         if not waypoint and finite(nav) and nav==quest and (quest==94946 or quest==95349 or powderfuseVoyages[quest])
             and optionStatus(status) and call(renderControllerQuestVoyage,map,status,quest,kind) then return end
+        if not waypoint and finite(nav) and nav==quest
+            and call(renderControllerReadyQuestFlight,map,status,quest,kind) then return end
         -- The controller can display a previously solved manual walk or
         -- the exact current nearby objective or static native hand-in. Neither supplies
         -- a target, changes focus, or grants any route/arrival authority.

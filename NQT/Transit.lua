@@ -4,6 +4,9 @@ local open, openGeneration = false, 0
 local liveBoard, taxiCue, taxiText, taxiMark
 local manualCueGeneration,manualCueBoard,manualCueLanding,manualCuePending
 local manualBoardOpening
+-- Short-lived evidence from an actual native taxi-map observation. It
+-- never persists learned slots or claims that a closed board is selectable.
+local readyQuestFlight,readyQuestFlightAttempt
 local refreshTaxiCue, liveFlightChain, liveLandingButton
 local MAX_BOARDS, MAX_LANDS = 64, 320
 local flightEvents={"TAXIMAP_OPENED","TAXIMAP_CLOSED","TAXI_NODE_STATUS_CHANGED"}
@@ -417,6 +420,7 @@ function AT.InitFlightRoutes()
     if not transitEnabled() then
         if watching then
             watching=false
+            readyQuestFlight,readyQuestFlightAttempt=nil,nil
             open=false
             openGeneration=openGeneration+1
             liveBoard=nil
@@ -436,12 +440,20 @@ function AT.InitFlightRoutes()
             -- Advice changes with native reachability and taxi-map visibility.
             if event~="TAXI_NODE_STATUS_CHANGED" or open then safe(AT.InvalidateTravelAdvice) end
             if event=="TAXIMAP_CLOSED" then
+                if open and readyQuestFlight and not readyQuestFlight.closed then
+                    local stamp=safe(GetTime)
+                    local t=readyQuestFlight
+                    if t.generation==openGeneration and num(stamp) and num(t.seen)
+                        and stamp>=t.seen and stamp-t.seen<=1.25 then t.closed=stamp
+                    else readyQuestFlight=nil end
+                end
                 open=false
                 liveBoard=nil
                 if taxiCue then taxiCue:Hide() end
                 return
             end
             if event=="TAXIMAP_OPENED" then
+                readyQuestFlight,readyQuestFlightAttempt=nil,nil
                 open=true
                 liveBoard=nil
                 openGeneration=openGeneration+1
@@ -2824,7 +2836,72 @@ local function syncManualTaxiCue(snapshot,flight,chain,button,quest,kind,goal)
     end
 end
 
+local readyQuestFlights={[94277]=true,[94289]=true,[94313]=true}
+local function noteReadyQuestFlight(snapshot,flight,chain,button,quest,kind,origin,goal)
+    local active=readyQuestFlight
+    local matches=positiveID(quest) and readyQuestFlights[quest]==true and ordinary(kind) and kind=="turn-in" and snapshot and flight and button
+        and snapshot.generation==openGeneration and snapshot.board==53
+        and flight.board.id==53 and flight.board.name=="Everlook"
+        and flight.land.id==40 and flight.land.name=="Gadgetzan"
+        and type(chain)=="table" and #chain>=2 and #chain<=65 and chain[1]==53 and chain[#chain]==40
+    local stamp=safe(GetTime)
+    if not matches or not num(stamp) then readyQuestFlight=nil;return end
+    if active then
+        if active.quest~=quest or active.generation~=snapshot.generation or active.button~=button
+            or #active.chain~=#chain or not samePinPoint(active.goal,goal)
+            or not samePinPoint(active.origin,origin) then readyQuestFlight=nil;return end
+        for i,id in ipairs(chain) do if active.chain[i]~=id then readyQuestFlight=nil;return end end
+        active.seen=stamp
+        return
+    end
+    if readyQuestFlightAttempt==openGeneration then return end
+    readyQuestFlightAttempt=openGeneration
+    local bind=AT.CaptureReadyQuestFlightEndpoint
+    local proof=safe(bind,quest,origin,goal)
+    if type(proof)~="function" or safe(proof)~=true then return end
+    local copy={}
+    for i,id in ipairs(chain) do copy[i]=id end
+    readyQuestFlight={quest=quest,goal=goal,origin=origin,button=button,chain=copy,seen=stamp,
+        generation=snapshot.generation,character=AT.char,settings=AT.db,build=buildEpoch(),bind=bind,proof=proof}
+end
+
+function AT.ObserveReadyQuestFlightScope(quest,kind,status)
+    local t=readyQuestFlight
+    if t and (quest~=t.quest or kind~="turn-in" or status=="arrival" or status=="interior"
+        or status=="not_walking" or status=="hostile_settlement" or status=="disabled" or status=="no_quest"
+        or t.closed and status~="offmesh" and status~="planning" and status~="replan") then
+        readyQuestFlight=nil
+    end
+end
+
+function AT.ReadReadyQuestFlightCue(quest)
+    local t=readyQuestFlight
+    if not t or open or not t.closed then return end
+    local stamp=safe(GetTime)
+    local saved=evidence(false)
+    local board=saved and saved[53]
+    local lands=board and board.land
+    local learned
+    if type(lands)=="table" and #lands<=MAX_LANDS then
+        for _,id in ipairs(lands) do if id==40 then learned=true;break end end
+    end
+    if quest~=t.quest or not learned or not num(stamp) or stamp<t.closed or stamp-t.closed>45
+        or not rawequal(t.character,AT.char) or not rawequal(t.settings,AT.db) or t.build~=buildEpoch()
+        or not transitEnabled() or not taxiFlag(TaxiFrame and TaxiFrame.IsVisible,false,TaxiFrame)
+        or not rawequal(t.bind,AT.CaptureReadyQuestFlightEndpoint) or safe(t.proof)~=true
+        or not rawequal(readyQuestFlight,t) then
+        readyQuestFlight=nil;return
+    end
+    return t
+end
+
 local function updateTaxiCue()
+    local prior=readyQuestFlight
+    if prior then
+        -- If this existing refresh loses the confirmed route, discard
+        -- its receipt. Do not ask the native taxi map a second time.
+        prior.seen=nil
+    end
     taxiText:SetText("")
     taxiMark:Hide()
     if not transitEnabled() or not open or not liveBoard or safe(InCombatLockdown)==true then return syncManualTaxiCue() end
@@ -2845,6 +2922,9 @@ local function updateTaxiCue()
     local title="NQT suggested landing: "..flight.land.name
     local chain=flight.liveChain or liveFlightChain(flight.board.id,flight.land.id,snapshot)
     if flight.liveTerminal and not flight.liveTerminal() then return syncManualTaxiCue() end
+    if readyQuestFlight or (positiveID(quest) and readyQuestFlights[quest]) then
+        noteReadyQuestFlight(snapshot,flight,chain,button,quest,kind,origin,goal)
+    end
     syncManualTaxiCue(snapshot,flight,chain,button,quest,kind,goal)
     if chain and #chain>2 then title=title.." ("..(#chain-1).." legs; stay on)" end
     taxiText:SetText(title)
