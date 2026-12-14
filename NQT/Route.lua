@@ -2,6 +2,7 @@ local _, AT = ...
 local frame, lines, elapsed = nil, nil, 0
 local observer, routePolling, controlEvents, eventPending, mapHooked, routeTimer
 local refresh, stopRoute, viewYards
+local padOpenWake={}
 local autoPaintPending,refreshing
 local refreshPeriod, enterAreaYards, leaveAreaYards = 0.3, 35, 52
 local minimapPeriod, lastRefreshAt = .075, nil
@@ -3991,6 +3992,7 @@ end
 
 refresh=function(periodic)
     if refreshing then return end
+    if padOpenWake.pending then padOpenWake.clear() end
     refreshing=true
     lastRefreshAt=call(GetTime)
     local perf=AT.PerfBegin and AT.PerfBegin()
@@ -4338,6 +4340,172 @@ local function refreshControl()
     if AT.UpdateWorldWaypointControl then pcall(AT.UpdateWorldWaypointControl) end
 end
 
+-- The map's OnShow can paint on Blizzard before OpenMap shows its own
+-- controller host and makes Blizzard's canvas transparent. Only this
+-- documented, settled handoff may immediately repaint already solved
+-- geometry; keep ordinary routing and its timer as the fallback.
+function padOpenWake.clear()
+    local r=padOpenWake.pending
+    if not r then return end
+    padOpenWake.pending=nil
+    pcall(r.unregister,r,"OpenMap_Showing")
+end
+
+function padOpenWake.owner(r)
+    local checked,p,o,e,k=pcall(r.manual,r.goal.map)
+    if not (checked and worldRetreadPoint(p) and p.map==r.goal.map and p.x==r.goal.x and p.y==r.goal.y
+        and ordinary(o) and type(o)=="table" and finite(e) and ordinary(k)
+        and (k=="native" or k=="openmap")
+        and (not r.owner or rawequal(o,r.owner) and e==r.epoch and k==r.kind)
+        and call(r.match,r.path,k=="openmap" and o or nil,k=="native" and p.map or nil)==true
+        and rawequal(call(r.resolve,r.addon,"worldmap",true),r.module)
+        and rawequal(r.read,r.module.WaypointPoint)) then return end
+    local ok,i,x,y,own=pcall(r.read)
+    if k=="native" then
+        if call(r.echo,ok,i,x,y,own,p)~=true then return end
+    elseif not (ok and finite(i) and i==p.map and frac(x,y) and x==p.x and y==p.y and ordinary(own) and own==true) then return end
+    local native,epoch=call(r.epochRead)
+    if epoch~=e or k=="native" and not rawequal(o,native) or k=="openmap" and native~=nil then return end
+    return o,e,k
+end
+
+function padOpenWake.same(r)
+    return mapRoute==r.snapshot and currentPath==r.path and routeStatus=="routed" and statusQuest==-1
+        and scopeWaypoint and selectionSource=="waypoint" and rawequal(r.character,AT.char)
+        and rawequal(r.settings,AT.db) and wantRoute() and rawequal(r.map,WorldMapFrame)
+        and rawequal(r.visible,r.map.IsVisible) and call(r.visible,r.map)==true
+        and rawequal(r.display,r.map.GetMapID) and call(r.display,r.map)==r.displayed
+        and rawequal(r.api,OpenMapAPI) and finite(r.api.major) and r.api.major==1
+        and finite(r.api.version) and r.api.version==r.version
+        and rawequal(r.addon,OpenMap) and rawequal(r.resolve,r.addon.GetModule)
+        and rawequal(r.show,r.api.Showing) and rawequal(r.getPad,r.api.GetPadMap)
+        and rawequal(r.toWorld,r.api.WorldFromMap) and rawequal(r.fromWorld,r.api.MapFromWorld)
+        and rawequal(r.padEnabled,r.module.PadViewOn) and call(r.padEnabled)==true
+        and rawequal(r.register,r.api.RegisterCallback) and rawequal(r.unregister,r.api.UnregisterCallback)
+        and rawequal(r.read,r.module.WaypointPoint)
+        and rawequal(r.manual,AT.GetManualTaxiWalkingPin) and rawequal(r.match,AT.DoesPublishedWaypointMatch)
+        and rawequal(r.echo,AT.IsNoncompetingOpenMapNativePin) and rawequal(r.epochRead,AT.GetSignedOverviewPinEpoch)
+        and rawequal(r.renderer,AT.RenderWorldQuestRoute) and rawequal(C_Map,r.maps) and rawequal(UnitPosition,r.body)
+        and rawequal(r.best,r.maps.GetBestMapForUnit) and rawequal(r.pose,r.maps.GetPlayerMapPosition)
+        and rawequal(r.forward,r.maps.GetWorldPosFromMapPos) and rawequal(r.ground,AT.IsRecoveredWaypointOriginGround)
+        and rawequal(r.info,r.maps.GetMapInfo) and rawequal(r.city,r.maps.IsCityMap)
+        and rawequal(r.cell,AT.IsBundledRawStockWaypointCell) and rawequal(r.vector,CreateVector2D)
+        and rawequal(r.terminal,r.points[#r.points]) and r.terminal.map==r.goal.map
+        and r.terminal.x==r.tx and r.terminal.y==r.ty
+        and rawequal(r.path.waypoints,r.points) and rawequal(r.path.cumulativeYards,r.costs)
+        and r.path.yards==r.yards and r.path.roadAware==false
+        and r.snapshot.segment==r.segment and r.snapshot.fraction==r.fraction
+        and worldRetreadPoint(r.snapshot.selected) and r.goal.map==r.snapshot.selected.map
+        and r.goal.x==r.snapshot.selected.x and r.goal.y==r.snapshot.selected.y
+end
+
+function padOpenWake.floor(r)
+    local function off(fn,...)
+        local v=call(fn,...)
+        return ordinary(v) and v==false
+    end
+    local _,build=call(GetBuildInfo)
+    local side=call(UnitFactionGroup,"player")
+    if not (ordinary(side) and (side=="Alliance" or side=="Horde") and ordinary(build)
+        and (build=="71139" or build=="71309" or build=="71346")
+        and (not r.side or side==r.side and build==r.build) and call(r.best,"player")==r.goal.map
+        and off(r.city,r.goal.map) and off(InCombatLockdown) and off(IsIndoors) and off(IsInInstance)
+        and off(IsSwimming) and off(IsFlying) and off(IsFalling)
+        and off(UnitInVehicle,"player") and off(UnitOnTaxi,"player") and off(UnitIsDeadOrGhost,"player")
+        and call(AT.GetWalkingTravelSuspension)==nil) then return end
+    local chart=call(r.info,r.goal.map)
+    if not (ordinary(chart) and type(chart)=="table" and finite(rawget(chart,"mapID"))
+        and rawget(chart,"mapID")==r.goal.map and finite(rawget(chart,"mapType"))
+        and rawget(chart,"mapType")== (Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3)) then return end
+    local pose=call(r.pose,r.goal.map,"player")
+    local x,y
+    if ordinary(pose) and pose then x,y=call(pose.GetXY,pose) end
+    if not frac(x,y) or x==0 and y==0 then return end
+    local p={map=r.goal.map,x=x,y=y}
+    local ok,X,Y,Z,W=pcall(r.body,"player")
+    if not (ok and finite(X) and finite(Y) and finite(Z) and finite(W) and (W==0 or W==1)
+        and finite(rawget(chart,"parentMapID")) and rawget(chart,"parentMapID")== (W==0 and 1415 or 1414)
+        and (not r.world or W==r.world and (X-r.x)^2+(Y-r.y)^2<=.10^2 and math.abs(Z-r.z)<=.12)) then return end
+    local world,vec=call(r.forward,p.map,pose)
+    local a,b
+    if ordinary(vec) and vec then a,b=call(vec.GetXY,vec) end
+    if not (finite(world) and world==W and finite(a) and finite(b) and (X-a)^2+(Y-b)^2<=.10^2
+        and call(r.ground,p,W,X,Y,Z)==true) then return end
+    return W,X,Y,Z,side,build
+end
+
+function padOpenWake.arm(map)
+    if not (scopeWaypoint and statusQuest==-1 and selectionSource=="waypoint" and routeStatus=="routed"
+        and call(AT.GetWorldRouteDisplayStatus)=="walking path (Blizzard)") then return end
+    local snapshot,api,addon,maps=mapRoute,OpenMapAPI,OpenMap,C_Map
+    if not (snapshot and snapshot.path==currentPath and worldRetreadPoint(snapshot.selected)
+        and ordinary(api) and type(api)=="table" and finite(api.major) and api.major==1
+        and finite(api.version) and api.version>=7 and call(api.Showing)==false
+        and ordinary(addon) and type(addon)=="table" and ordinary(maps) and type(maps)=="table") then return end
+    local path,goal=snapshot.path,snapshot.selected
+    local points,costs=path.waypoints,path.cumulativeYards
+    if not (type(points)=="table" and type(costs)=="table" and #points==#costs and #points>=2 and #points<=128
+        and finite(path.yards) and finite(costs[#points]) and path.yards==costs[#points] and path.roadAware==false
+        and not (path.verifiedDryFeeder or path.openMapCrossZoneProjection or path.coldForwardWaypoint
+            or path.continentProjectionCarrier or path.measuredFloorOrigin or path.surveyedNarrowOrigin
+            or path.questSurveyPhase or path.signedAlternative or path.caveStaging or snapshot.caveStaging
+            or path.freewindApproach or path.gromgolApproach or path.nearbyApproach or path.observedApproach
+            or path.verifiedTurnInApproach or path.durotarFloorArc or path.teldrassilFloorArc
+            or snapshot.metricWitness or snapshot.zeroAutoOrigin)) then return end
+    local terminal=points[#points]
+    if not (worldRetreadPoint(terminal) and terminal.map==goal.map) then return end
+    for _,v in ipairs(points) do
+        if not worldRetreadPoint(v) or v.map~=goal.map then return end
+    end
+    local resolve=addon.GetModule
+    local module=call(resolve,addon,"worldmap",true)
+    if not (ordinary(module) and type(module)=="table" and type(module.WaypointPoint)=="function"
+        and ordinary(module.WaypointPoint) and type(api.GetPadMap)=="function"
+        and ordinary(api.GetPadMap) and type(api.WorldFromMap)=="function" and ordinary(api.WorldFromMap)
+        and type(api.MapFromWorld)=="function" and ordinary(api.MapFromWorld) and type(api.RegisterCallback)=="function" and ordinary(api.RegisterCallback)
+        and type(api.UnregisterCallback)=="function" and ordinary(api.UnregisterCallback)) then return end
+    local now,shown=call(GetTime),call(map.GetMapID,map)
+    if not (finite(shown) and finite(now) and finite(lastRefreshAt) and now>=lastRefreshAt and now-lastRefreshAt<=.10) then return end
+    local r={at=now,snapshot=snapshot,path=path,points=points,costs=costs,yards=path.yards,
+        segment=snapshot.segment,fraction=snapshot.fraction,goal={map=goal.map,x=goal.x,y=goal.y},
+        terminal=terminal,tx=terminal.x,ty=terminal.y,cell=AT.IsBundledRawStockWaypointCell,vector=CreateVector2D,
+        character=AT.char,settings=AT.db,map=map,visible=map.IsVisible,display=map.GetMapID,displayed=shown,
+        api=api,version=api.version,addon=addon,module=module,toWorld=api.WorldFromMap,fromWorld=api.MapFromWorld,padEnabled=module.PadViewOn,
+        resolve=resolve,read=module.WaypointPoint,show=api.Showing,getPad=api.GetPadMap,
+        register=api.RegisterCallback,unregister=api.UnregisterCallback,renderer=AT.RenderWorldQuestRoute,
+        manual=AT.GetManualTaxiWalkingPin,match=AT.DoesPublishedWaypointMatch,
+        echo=AT.IsNoncompetingOpenMapNativePin,epochRead=AT.GetSignedOverviewPinEpoch,
+        maps=maps,best=maps.GetBestMapForUnit,pose=maps.GetPlayerMapPosition,forward=maps.GetWorldPosFromMapPos,
+        body=UnitPosition,ground=AT.IsRecoveredWaypointOriginGround,info=maps.GetMapInfo,city=maps.IsCityMap}
+    if not padOpenWake.same(r) then return end
+    r.owner,r.epoch,r.kind=padOpenWake.owner(r)
+    if not r.owner then return end
+    r.world,r.x,r.y,r.z,r.side,r.build=padOpenWake.floor(r)
+    if not r.world or not padOpenWake.same(r) then return end
+    local w,v=call(r.forward,goal.map,call(r.vector,goal.x,goal.y))
+    local x,y
+    if ordinary(v) and v then x,y=call(v.GetXY,v) end
+    if not (finite(w) and w==r.world and finite(x) and finite(y) and call(r.cell,terminal,w,x,y)==true
+        and padOpenWake.same(r) and padOpenWake.owner(r)) then return end
+    padOpenWake.pending=r
+    local ok=pcall(r.register,r,"OpenMap_Showing",function(event,view)
+        if padOpenWake.pending~=r then return end
+        padOpenWake.clear()
+        local t=call(GetTime)
+        if event~="OpenMap_Showing" or not ordinary(view) or view~="pad"
+            or not finite(t) or t<r.at or t-r.at>.10 or refreshing or not padOpenWake.same(r)
+            or call(r.show)~="pad" then return end
+        local host,id,u=call(r.getPad)
+        if not ordinary(host) or not host or not finite(id) or id~=947 or not finite(u)
+            or (type(host)~="table" and type(host)~="userdata") or call(host.IsVisible,host)~=true or not padOpenWake.floor(r) or not padOpenWake.owner(r)
+            or not padOpenWake.same(r) or call(r.show)~="pad" then return end
+        -- The normal controller renderer still verifies both transforms,
+        -- chart, viewport, visible host and owner before keeping any pixels.
+        pcall(r.renderer,"routed",-1,r.snapshot)
+    end)
+    if not ok then padOpenWake.clear() end
+end
+
 local function hookMap()
     local map=WorldMapFrame
     if not map or map==mapHooked or not ordinary(map) or call(map.IsForbidden,map)==true then return end
@@ -4347,7 +4515,10 @@ local function hookMap()
         -- OpenMap can close and reopen between route polls. The map's
         -- own entry point still has to reproject from its live atlas.
         if AT.InvalidateWorldRouteProjection then AT.InvalidateWorldRouteProjection() end
-        if wantRoute() then AT.RefreshQuestRoute() else refreshControl() end
+        if wantRoute() then
+            AT.RefreshQuestRoute()
+            pcall(padOpenWake.arm,map)
+        else refreshControl() end
     end)
     if ok then mapHooked=map end
 end
@@ -4403,6 +4574,7 @@ function AT.RefreshQuestRoute()
             call(routeTimer.Cancel,routeTimer);routeTimer=nil;queuePoll()
         end
     else
+        padOpenWake.clear()
         if routeStatus~="disabled" or next(hiddenQuestArrows) then stopRoute() end
         refreshControl()
     end

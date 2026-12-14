@@ -1747,7 +1747,7 @@ local function workDestination(q,p,places,localArea,snapshot,materialCounts)
             and (tonumber(build)==71139 or tonumber(build)==71309 or tonumber(build)==71346)
             and type(chart)=="table" and ordinary(chart.mapType) and chart.mapType==3
     end
-    local needsTravel=false
+    local needsTravel,unreadableBags=false,false
     for i=1,n do
         local kind,objectiveID,count,observations
         if exact then kind,objectiveID,count,observations=unpack(r[8][i])
@@ -1763,8 +1763,8 @@ local function workDestination(q,p,places,localArea,snapshot,materialCounts)
             local carried=read(C_Item and C_Item.GetItemCount,objectiveID,false,false,false,false)
             if not (type(carried)=="number" and carried>=0 and carried<=2147483647 and carried%1==0) then carried=false end
             materialCounts[objectiveID]=carried -- reuse the visible forecast's existing bag-event recheck
-            if carried==false then return end
-            if carried<count then needsTravel=true end
+            if carried==false then unreadableBags=true
+            elseif carried<count then needsTravel=true end
         elseif exact then needsTravel=true end
         for _,spot in ipairs(objective[4]) do
             if spot[1]~=r[2] or type(spot[2])~="number" or spot[2]<=0 or spot[2]>=1
@@ -1772,6 +1772,9 @@ local function workDestination(q,p,places,localArea,snapshot,materialCounts)
         end
     end
     if not (exact or legacyCarried) or needsTravel then return dest end
+    -- The objective chart stays known while carried stock is unreadable.
+    -- Keep its offer as a check, not as zero stock or a waived travel leg.
+    if unreadableBags then return dest,nil,true end
     return nil,true -- full verified item quantities in bags, not objective credit
 end
 
@@ -1963,14 +1966,15 @@ function AT.BuildLevelingProspects(snapshot)
     local unlocks,campaigns=strictProspectUnlocks(places,snapshot)
     local byID,areas={},{}
     for _,p in ipairs(places) do byID[p.id]=p end
-    local outgoing,incoming,carriedField={},{},{}
+    local outgoing,incoming,carriedField,unreadField={},{},{},{}
     local playerPlace=byID[currentPlace]
     for _,p in ipairs(places) do
         if p.kind=="zone" then
             for _,q in ipairs(p.quests or {}) do
                 if remoteWorldWork[q.id] or remoteMultiKillWork[q.id] or remoteFieldWork[q.id] then
-                    local dest,carried=workDestination(q,p,byID,playerPlace,snapshot,materialCounts)
+                    local dest,carried,pending=workDestination(q,p,byID,playerPlace,snapshot,materialCounts)
                     if carried then carriedField[q]=true end
+                    if pending then unreadField[q]=true end
                     if dest then
                         outgoing[q]=dest
                         local transfer=incoming[dest]
@@ -1986,7 +1990,7 @@ function AT.BuildLevelingProspects(snapshot)
             local a={id=p.id,map=p.map,kind="zone",name=safeTitle(p.name) or ("Map "..p.map),
                 lo=p.rangeKnown and p.lo,hi=p.rangeKnown and p.hi,here=p.id==currentPlace,
                 rows={},sources={},blocked={},recorded={},leads=0,unknownXP=0,starts=0,followups=0,
-                reputationStarts=0,feeStarts=0,
+                reputationStarts=0,feeStarts=0,materialChecks=0,
                 verified=0,estimated=0,pickupEstimated=0,leadEstimated=0,pickupWork=0,pickupUnknown=0,pickupZero=0,
                 projectedCount=0,projectedEstimatedXP=0,projectedUnknown=0,projectedWork=0,
                 preferredCount=0,preferredZero=0,preferredVerified=0,preferredEstimated=0,preferredUnknown=0,preferredWork=0,
@@ -2035,6 +2039,18 @@ function AT.BuildLevelingProspects(snapshot)
                                 actionable=false,blockedReason="reputation_payout",localOffer=offer.map==currentMap,
                                 recordedDetail="Offer confirmed. "..q.levelingPayoutHint,requirement=q.levelingPayoutHint}
                         end
+                    elseif new and offer and unreadField[q] then
+                        local name=safeTitle(q.name) or ("Quest #"..q.id)
+                        local actor=safeTitle(read(AT.GetLevelGuideOfferActor,q,offer.id))
+                        local origin=safeTitle(offer.name) or ("Map "..offer.map)
+                        local xp=id(q.exactXP) and q.exactXP or nil
+                        unique[q.id],unique[tostring(q.variantKey or q.id)]=true,true
+                        a.materialChecks=a.materialChecks+1
+                        a.blocked[#a.blocked+1]={id=q.id,name=name,action="materials_check",actionable=false,
+                            blockedReason="materials_unreadable",giver=actor,offerPlaceName=origin,
+                            offerConfirmed=true,offerMap=offer.map,objectiveArea=a.name,objectiveMap=a.map,
+                            xp=xp,xpConfidence=xp and "verified" or "none"}
+                        a.sources[q.id]={quest=q,offerMap=offer.map,offerPlaceID=offer.id}
                     elseif new then
                         local tag=tostring(q.variantKey or q.id)
                         if not unique[tag] then
@@ -2201,7 +2217,7 @@ function AT.BuildLevelingProspects(snapshot)
                     end
                 end
             end
-            if #a.rows>0 or a.reputationStarts>0 then
+            if #a.rows>0 or a.reputationStarts>0 or a.materialChecks>0 then
                 if slots and slots>0 and currentMap==p.map then
                     local bestOther=0
                     for _,row in ipairs(a.rows) do
@@ -5008,7 +5024,9 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         if best and best.confirmed<=(best.pickupZero or 0) then return nil,nil,"scout" end
         if AT.LevelingPartyDeferredArea(best) then return nil,nil,"group_deferred" end
         if not best then
-            for _,a in ipairs(areas) do if (a.reputationStarts or 0)>0 then return nil,nil,"scout" end end
+            for _,a in ipairs(areas) do
+                if (a.reputationStarts or 0)>0 or (a.materialChecks or 0)>0 then return nil,nil,"scout" end
+            end
         end
         return best,1
     end
@@ -9299,8 +9317,14 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         local here=safeTitle(w.result.currentPlaceName)
         self.work=work
         local check
-        local rep,fee
+        local rep,fee,materials
         for _,a in ipairs(areas or {}) do
+            if (a.materialChecks or 0)>0 then
+                for _,row in ipairs(a.blocked) do
+                    if row.action=="materials_check" and row.offerMap==w.result.currentMap
+                        and (not materials or row.id<materials.id) then materials=row end
+                end
+            end
             if (a.feeStarts or 0)>0 and a.here then
                 for _,row in ipairs(a.rows) do if row.fee and (not fee or row.id<fee.id) then fee=row end end
             end
@@ -9390,6 +9414,13 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
             self.title:SetText("A quest offer here needs reputation for XP")
             self.summary:SetText(rep.name.." is offered. It can be accepted now if there's space.")
             self.next:SetText(rep.requirement.." This reward isn't counted yet.")
+        elseif materials then
+            self.title:SetText("Check the quest items in your bags")
+            self.summary:SetText(("%s is offered%s in %s."):format(materials.name,
+                materials.giver and (" by "..materials.giver) or "",materials.offerPlaceName))
+            self.next:SetText(("Recorded work: %s. Bag count unavailable; travel may not be needed. %s")
+                :format(materials.objectiveArea,materials.xp and (rewardNumber(materials.xp)
+                    .." reported XP after completion, not counted in the plan.") or "No XP reported."))
         elseif why=="group_deferred" then
             self.title:SetText("No leveling pickup fits this party choice")
             self.summary:SetText("The confirmed offers with possible XP have group suggestions outside your current plan.")
@@ -11442,6 +11473,18 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         row.detail:SetWordWrap(false)
         row:SetScript("OnEnter",function(self)
             local item=self.item
+            if GameTooltip and item and item.action=="materials_check" and self:IsVisible()
+                and frame.areaMode=="topZones" and self.area and self.area.map==item.objectiveMap then
+                GameTooltip:SetOwner(self,"ANCHOR_CURSOR")
+                GameTooltip:AddLine(item.name,.98,.82,.57,true)
+                GameTooltip:AddLine(("Current offer%s in %s."):format(item.giver and (" from "..item.giver) or "",
+                    item.offerPlaceName),.90,.84,.73,true)
+                GameTooltip:AddLine("Recorded work: "..item.objectiveArea..". Check your bags before deciding whether to travel.",1,.95,.86,true)
+                GameTooltip:AddLine(item.xp and (rewardNumber(item.xp).." reported XP after completion; not counted in this plan.")
+                    or "XP not reported; not counted in this plan.",.75,.74,.69,true)
+                GameTooltip:Show()
+                return
+            end
             if not (GameTooltip and item and item.action=="locked_followup" and self:IsVisible()
                 and AT.GetLevelingTop10FrontierSide(self.area,w.result)) then return end
             GameTooltip:SetOwner(self,"ANCHOR_CURSOR")
@@ -13951,10 +13994,20 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if selected then
             if areaPicker.frontierMode then output=areaPicker.frontierRows
             elseif not showLeads then
-                for _,q in ipairs(selected.rows) do
-                    if not top or q.action~="investigate" or AT.GetLevelingTop10CatalogQuest(selected,q) then output[#output+1]=q end
+                local needsBags=top and (selected.materialChecks or 0)>0
+                if needsBags then
+                    for _,q in ipairs(selected.rows) do if q.actionable then output[#output+1]=q end end
+                    for _,q in ipairs(selected.blocked) do if q.action=="materials_check" then output[#output+1]=q end end
                 end
-                for _,q in ipairs(selected.blocked) do output[#output+1]=q end
+                for _,q in ipairs(selected.rows) do
+                    if (not needsBags or not q.actionable)
+                        and (not top or q.action~="investigate" or AT.GetLevelingTop10CatalogQuest(selected,q)) then
+                        output[#output+1]=q
+                    end
+                end
+                for _,q in ipairs(selected.blocked) do
+                    if not needsBags or q.action~="materials_check" then output[#output+1]=q end
+                end
             end
             if recordedPreview or showLeads then
                 for _,q in ipairs(selected.recorded or {}) do output[#output+1]=q end
@@ -13973,10 +14026,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 for _,a in ipairs(areas) do comparison.catalogByArea[a.id]=AT.GetLevelingCatalogComparison(a,level) end
             end
             catalogByArea=comparison.catalogByArea
-            local catalog,other={},{}
+            local catalog,other,materials={},{},{}
             for _,a in ipairs(areas) do
                 if not comparisonRanks[a.id] then
-                    if catalogByArea[a.id].starts>0 then catalog[#catalog+1]=a
+                    if (a.materialChecks or 0)>0 then materials[#materials+1]=a
+                    elseif catalogByArea[a.id].starts>0 then catalog[#catalog+1]=a
                     elseif a.confirmed<=(a.pickupZero or 0) or AT.LevelingPartyDeferredArea(a) then other[#other+1]=a end
                 end
             end
@@ -13993,6 +14047,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 if a.name~=b.name then return a.name<b.name end
                 return a.id<b.id
             end)
+            table.sort(materials,function(a,b)
+                if a.here~=b.here then return a.here end
+                if a.name~=b.name then return a.name<b.name end
+                return a.id<b.id
+            end)
+            for _,a in ipairs(materials) do
+                if #output>=10 then break end
+                output[#output+1]=a
+            end
             for i,a in ipairs(catalog) do
                 if #output>=10 then break end
                 output[#output+1]=a;catalogRanks[a.id]=i
@@ -14215,7 +14278,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             row.chart,row.mapOwner,row.mapCharacter=nil,nil,nil
             row.browseOwner,row.browseCharacter=nil,nil
             row.map:Hide()
-            row:EnableMouse(item~=nil and item.action=="locked_followup")
+            row:EnableMouse(item~=nil and (item.action=="locked_followup" or item.action=="materials_check"))
             row:SetShown(item~=nil)
             if item then
                 local ordinal=comparing and (comparisonRanks and comparisonRanks[item.id]
@@ -14231,23 +14294,25 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     local count,reported,estimated,unknown,groups,zero=AT.GetLevelingPartyPlanEvidence(item)
                     local catalog=catalogByArea and catalogByArea[item.id]
                     local caption=not (id(item.lo) and id(item.hi)) and "" or ("Lv %d-%d"):format(item.lo,item.hi)
-                    local unpayable,fees=item.reputationStarts or 0,item.feeStarts or 0
+                    local unpayable,fees,materials=item.reputationStarts or 0,item.feeStarts or 0,item.materialChecks or 0
                     if not ordinal then
                         caption=(AT.LevelingPartyDeferredArea(item) and "Group offer"
                             or fees>0 and "Coins needed for XP" or unpayable>0 and "Rep. needed for XP"
+                            or materials>0 and ("%d material %s"):format(materials,materials==1 and "check" or "checks")
                             or refRank and "Catalog check" or zero>0 and "Zero XP" or "Scout only")
                             ..(caption~="" and "  /  "..caption or "")
-                    elseif groups>0 or unpayable>0 or fees>0 then
+                    elseif groups>0 or unpayable>0 or fees>0 or materials>0 then
                         -- Put the exclusions first so the party count
                         -- survives the narrowest visible column.
                         local notes={}
                         if groups>0 then notes[#notes+1]=("%d group"):format(groups) end
                         if unpayable>0 then notes[#notes+1]=("%d need rep."):format(unpayable) end
                         if fees>0 then notes[#notes+1]=("%d need coins"):format(fees) end
+                        if materials>0 then notes[#notes+1]=("%d need bag check"):format(materials) end
                         if caption~="" then notes[#notes+1]=caption end
                         caption=table.concat(notes," | ")
                     end
-                    if count==0 and groups==0 and unpayable==0 and fees==0 and (item.projectedCount or 0)>0 then
+                    if count==0 and groups==0 and unpayable==0 and fees==0 and materials==0 and (item.projectedCount or 0)>0 then
                         caption=("%d recorded chapter %s"):format(item.projectedCount,item.projectedCount==1 and "check" or "checks")
                     end
                     row.detail:SetText(caption)
@@ -14281,6 +14346,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     row.name:SetWidth(math.max(200,canvas:GetWidth()-56))
                     row.detail:SetWidth(math.max(200,canvas:GetWidth()-56))
                     row.detail:SetText(item.recordedDetail)
+                    row.preview:Hide();row.browse:Hide()
+                elseif selected and item.action=="materials_check" then
+                    row.name:SetText("|cffe6ba70Check bags:|r "..item.name)
+                    row.detail:SetText("Bags unreadable"
+                        ..(item.xp and (" | "..rewardNumber(item.xp).." XP not counted") or " | XP not reported")
+                        .." | Offer in "..item.offerPlaceName)
                     row.preview:Hide();row.browse:Hide()
                 elseif selected then
                     local summaries={turn_in="Turn in",objective="Do objectives",pick_up="Pick up"}
