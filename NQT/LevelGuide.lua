@@ -5010,6 +5010,14 @@ function AT.BuildLevelGuide(playerLevel,size)
                                 and (not exterior.ready and (nativeReady==false or nativeReady==0)
                                     or exterior.ready and (nativeReady==true or nativeReady==1)) then
                                 exterior.place=original.id
+                                if exterior.ready then
+                                    exterior.point=safe(AT.GetLevelGuideCapturedExteriorRecipient,q,exterior,
+                                        capturedReadyPOIs(exterior.map,q),faction)
+                                    if exterior.point then
+                                        exterior.owner,exterior.guid,exterior.faction=pickupOwner,pickupGUID,faction
+                                        exterior.level,exterior.rawMapID=level,rawCurrent
+                                    end
+                                end
                             end
                         end
                     end
@@ -6365,11 +6373,70 @@ local function heldBrowseLocation(q,status,dialogMap,dialogActor)
     end
     return nil,nil,kind.." location not verified"
 end
+-- Use the already captured native ready packet and independently signed
+-- recipient. The general ready resolver also serves historic references
+-- and is not an authority for a current exterior preview marker.
+function AT.GetLevelGuideCapturedExteriorRecipient(id,phase,points,faction)
+    local map,actor=field(phase,"map"),field(phase,"actor")
+    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+    local db=AT.NQTDB
+    if not (side and field(phase,"ready")==true and positive(map) and outdoor(map)==map
+        and validName(actor) and plain(points) and type(points)=="table" and #points<=128)
+        or field(db and db.RoamingTurnInIdentities,id) then return end
+    local x,y
+    for _,p in ipairs(points) do
+        if field(p,"questID")==id then
+            local chart,ui=field(p,"mapID"),field(p,"uiMapID")
+            local px,py,who=field(p,"x"),field(p,"y"),field(p,"questGiverName")
+            local function absentOrFalse(k) return plain(p[k]) and (p[k]==nil or p[k]==false) end
+            if not (plain(p.mapID) and plain(p.uiMapID) and (chart==map or ui==map)
+                and (chart==nil or chart==map) and (ui==nil or ui==map)
+                and field(p,"isQuestStart")==false and field(p,"inProgress")==false
+                and absentOrFalse("isMapTransition") and absentOrFalse("isMapIndicatorQuest")
+                and absentOrFalse("isHidden") and plain(p.childDepth) and (p.childDepth==nil or p.childDepth==0)
+                and plain(p.questGiverName) and (who==nil or who==actor)
+                and validPoint(px,py) and (x==nil or x==px and y==py)) then return end
+            x,y=px,py
+        end
+    end
+    if not x then return end
+    local npc,close
+    for _,ref in ipairs({AT.ForeverVerifiedEndpointReferences or {},AT.ForeverSupplementalTurnInReferences or {}}) do
+        for _,r in ipairs(ref[id] or {}) do
+            if r[6]==0 or r[6]==side then
+                if r[1]~=map or r[4]~=1 or not positive(r[5]) or r[7]~=actor
+                    or npc and npc~=r[5] or not validPoint(r[2],r[3]) then return end
+                npc=r[5]
+                close=close or abs(x-r[2])+abs(y-r[3])<=.004
+            end
+        end
+    end
+    if npc and close then return {map=map,x=x,y=y,name=actor,entity=npc,phase="turn_in",nativeExterior=true} end
+end
+
+-- A view may outlive the census across a phase or character change.
+-- This check is for the one displayed point only and does not scan POIs.
+function AT.GetLevelGuideVisibleExteriorRecipient(q)
+    local e=field(q,"dungeonExteriorPhase")
+    local point=field(e,"point")
+    if not (point and q.held and q.status=="Turn in" and q.id and Q==C_QuestLog and M==C_Map
+        and e.owner==AT.char and e.guid==safe(UnitGUID,"player")
+        and e.faction==safe(UnitFactionGroup,"player") and e.level==safe(UnitLevel,"player")
+        and e.rawMapID==safe(M and M.GetBestMapForUnit,"player")
+        and e.map==safe(Q and Q.GetQuestUiMapID,q.id,false)
+        and safe(Q and Q.IsOnQuest,q.id)==true and safe(Q and Q.IsQuestFlaggedCompleted,q.id)==false
+        and safe(Q and Q.IsFailed,q.id)==false and safe(Q and Q.IsQuestDisabledForSession,q.id)==false) then return end
+    local ready=safe(Q and Q.ReadyForTurnIn,q.id)
+    if ready==true or ready==1 then return point end
+end
+
 -- Passive Chain inspection reuses the selected quest's exact map
 -- evidence. It never uses the next-step tracker or a starter fallback.
 function AT.GetLevelGuideDungeonDossierLocation(q)
     local exterior=q.dungeonExteriorPhase
-    if exterior then return {map=exterior.map,text=exterior.text} end
+    if exterior then
+        return {map=exterior.map,point=AT.GetLevelGuideVisibleExteriorRecipient(q),text=exterior.text}
+    end
     local map,point,text=heldBrowseLocation(q)
     if q.status=="In log" and not point then
         -- The ordinary root view may show a dungeon entrance or world
@@ -8348,6 +8415,11 @@ local function drawGuideObjectives(w,q,location,place)
             panel.rows[i]=row
             row.dossierHover=fill(row,"HIGHLIGHT",{.83,.60,.29,.13});row.dossierHover:SetAllPoints()
             row:RegisterForClicks("LeftButtonUp")
+            row:SetScript("OnMouseDown",function(self,key)
+                if key=="LeftButton" and self.dossierNode and self:IsVisible() and w.dungeonDossierChain then
+                    self.dossierPress={node=self.dossierNode,scope=w.dungeonDossierScope,epoch=w.dungeonDossierInputEpoch}
+                else self.dossierPress=nil end
+            end)
             row:SetScript("OnClick",function(self)
                 if w.OnDungeonDossierStep then w:OnDungeonDossierStep(self) end
             end)
@@ -16383,8 +16455,11 @@ render=function()
     end
     local exteriorBrowse=selectedHeld and field(selectedQuest,"dungeonExteriorPhase")
     if exteriorBrowse then
-        -- It's an exact current zone, not an NPC point or travel proof.
-        heldPreview,dest,pinKey,location=exteriorBrowse.map,nil,nil,exteriorBrowse.text
+        -- An exterior record is passive. If this census also has an
+        -- independently corroborated native ready point, display it without
+        -- granting a waypoint, tracking, or any travel action.
+        heldPreview,dest,location=exteriorBrowse.map,AT.GetLevelGuideVisibleExteriorRecipient(selectedQuest),exteriorBrowse.text
+        pinKey=dest and ("%d:exterior:%d:%.5f:%.5f"):format(selectedQuest.id,dest.map,dest.x,dest.y) or nil
         w.heldBrowse=nil
     elseif selectedHeld and not selectedQuest.journeyFailed then
         -- A census refresh returns fresh quest records. Pan, layout and
@@ -16799,6 +16874,7 @@ local function update()
     if not guide or not guide:IsShown() then return end
     AT.LevelGuidePartyPreference(guide)
     local previous=guide.result
+    guide.dungeonDossierInputEpoch=(guide.dungeonDossierInputEpoch or 0)+1
     guide.result=AT.BuildLevelGuide(nil,guide.size)
     if AT.WatchLevelingLevelAdvance then AT.WatchLevelingLevelAdvance(guide,previous) end
     if guide.partyAuto then guide.result.levelingNearbyParty=AT.ReadLevelGuideNearbyParty(guide.result) end
@@ -17932,6 +18008,7 @@ local function buildWindow()
         end
         if self.partyAuto then result.levelingNearbyParty=AT.ReadLevelGuideNearbyParty(result) end
         local previous=self.result
+        self.dungeonDossierInputEpoch=(self.dungeonDossierInputEpoch or 0)+1
         self.result=result
         AT.WatchLevelingLevelAdvance(self,previous)
         -- An explicit click just read the full census. Consume its older
@@ -18419,6 +18496,7 @@ local function buildWindow()
     end
     w.dungeonDossierTab=button(details,"Chain",57,19,0,0,function(self)
         if not dungeonDossierVisible() or not self:IsShown() then return end
+        w.dungeonDossierInputEpoch=(w.dungeonDossierInputEpoch or 0)+1
         w.dungeonDossierChain=not w.dungeonDossierChain
         if not w.dungeonDossierChain then
             w.dungeonDossierFocus=nil;w.dungeonDossierChoice=1
@@ -18446,16 +18524,33 @@ local function buildWindow()
         guideWheel(control,function(_,delta) zoomGuideMap(preview,delta) end)
     end
     function w:OnDungeonDossierStep(row)
-        if not dungeonDossierVisible() or not self.dungeonDossierChain or not row:IsShown() then return end
+        local press=row.dossierPress
+        row.dossierPress=nil
+        if not dungeonDossierVisible() or not self.dungeonDossierChain or not row:IsVisible() then return end
+        if press and (press.node~=row.dossierNode or press.scope~=self.dungeonDossierScope
+            or press.epoch~=self.dungeonDossierInputEpoch) then return end
         if row.dossierPage then
             self.dungeonDossierPage=row.dossierPage
             details.scroll:SetVerticalScroll(0)
         elseif row.dossierNode and self.dungeonDossier.chain.byID[row.dossierNode] then
             local inspected=row.dossierNode
-            local stamp=self.result and self.result.levelingOfferIdentity
-            if stamp and safe(self.HasSelectedDungeonPhaseChanged,self,self.dungeonDossierScopePlace,inspected)==true then
-                -- One targeted native recheck, not a scan of the chain or a
-                -- new selection in the visible roster.
+            local snapshot=self.result
+            local stamp=snapshot and snapshot.levelingOfferIdentity
+            local placeID=self.dungeonDossierScopePlace
+            local changed=stamp and safe(self.HasSelectedDungeonPhaseChanged,self,placeID,inspected)==true
+            if stamp and not changed and inspected~=self.dungeonDossier.id then
+                -- Existing phase recovery only sees quests already in the
+                -- recommendation roster. An intentional visible Chain click
+                -- may also settle its one catalog-only child.
+                for _,place in ipairs(snapshot.places or {}) do
+                    if place.id==placeID then
+                        changed=safe(AT.HasNewDungeonDossierPhase,place,inspected,snapshot)==true
+                        break
+                    end
+                end
+            end
+            if changed then
+                -- One evidence refresh, no new selection in the roster.
                 if not self:RefreshJourneyEvidence(stamp.level,stamp) then return end
             end
             self.dungeonDossierFocus=inspected
@@ -18469,6 +18564,7 @@ local function buildWindow()
         if not self.dungeonDossierCache then self.dungeonDossierCache={} end
         local who=scope and safe(UnitGUID,"player")
         if self.dungeonDossierScope~=scope or self.dungeonDossierOwner~=AT.char or self.dungeonDossierGUID~=who then
+            self.dungeonDossierInputEpoch=(self.dungeonDossierInputEpoch or 0)+1
             self.dungeonDossierScope,self.dungeonDossierOwner,self.dungeonDossierGUID=scope,AT.char,who
             self.dungeonDossierScopePlace=scope and place.id or nil
             self.dungeonDossierFocus,self.dungeonDossierMap,self.dungeonDossierChain=nil,nil,nil
@@ -18886,6 +18982,7 @@ local function buildWindow()
         refreshLayout()
     end
     w:SetScript("OnHide",function()
+        w.dungeonDossierInputEpoch=(w.dungeonDossierInputEpoch or 0)+1
         AT.CancelDungeonBrowseTrackPress(w)
         w.openDungeonPrerequisite=nil
         AT.SetLevelGuideIntroMenu(false)

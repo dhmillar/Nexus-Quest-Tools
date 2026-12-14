@@ -157,7 +157,7 @@ function AT.GetDungeonGuideNativeLogEvidence(id,inspectIndex)
             held=true
             local ready=safe(Q and Q.ReadyForTurnIn,id)
             local marker=field(row,"isComplete")
-            return held,ready==true or ready==1 or marker==true or marker==1,row
+            return held,ready==true or ready==1 or marker==true or marker==1,row,ready
         end
     end
     if held==true then
@@ -327,6 +327,43 @@ end
 
 -- Revalidating a cached UI row must use this character's exact census,
 -- not the former level/zone/character; native positive readiness wins.
+-- A deliberate Chain click can arrive before the ordinary NPC/quest log
+-- refresh. Only the already-displayed, exact catalog child can settle a
+-- phase here. Stale or uncertain native fields never grant a phase/point.
+function AT.HasNewDungeonDossierPhase(place,quest,result)
+    if not (positive(quest) and matchingPlace(place) and offerScope(result)) then return false end
+    local q=safe(AT.GetDungeonBrowseCatalogRow,place,quest)
+    local fact=field(field(place,"dungeonCatalogFacts"),quest)
+    local state=field(q,"dungeonCatalogState")
+    if not (field(q,"id")==quest and field(q,"held")==false and field(q,"dungeonReference")==true
+        and (state=="unknown" or state=="locked") and field(fact,"done")==false
+        and not field(fact,"reason") and sameQuest(q,place) and title(field(q,"name"))
+        and not field(field(result,"hiddenQuestIDs"),quest) and not field(field(result,"retiredPending"),quest)) then return false end
+    local Q=C_QuestLog
+    if not (Q and type(Q.GetLogIndexForQuestID)=="function"
+        and safe(Q.IsQuestDisabledForSession,quest)==false and safe(Q.IsFailed,quest)==false
+        and safe(Q.IsRepeatableQuest,quest)==false) then return false end
+    local held,paid=safe(Q.IsOnQuest,quest),safe(Q.IsQuestFlaggedCompleted,quest)
+    if held==true and paid==false then
+        local visible,_,row,ready=AT.GetDungeonGuideNativeLogEvidence(quest,true)
+        if not (visible==true and field(row,"questID")==quest and field(row,"title")==q.name
+            and field(row,"isHeader")==false and field(row,"isHidden")==false
+            and plain(row.isTask) and row.isTask~=true) then return false end
+        local complete=field(row,"isComplete")
+        return ((ready==true or ready==1) and (complete==true or complete==1))
+            or ((ready==false or ready==0) and (complete==false or complete==0))
+    elseif held==false and paid==true then
+        -- Nil is meaningful only from a successfully read native index;
+        -- errors or protected data cannot certify departure and payment.
+        local ok,index=pcall(Q.GetLogIndexForQuestID,quest)
+        if not (ok and plain(index) and (index==nil or index==0)) then return false end
+        if type(Q.ReadyForTurnIn)~="function" then return false end
+        local read,ready=pcall(Q.ReadyForTurnIn,quest)
+        return read and plain(ready) and (ready==nil or ready==false or ready==0)
+    end
+    return false
+end
+
 function AT.HasStaleLevelGuideDungeonCollection(q,place,snapshot)
     if field(q,"dungeonCombatPhaseCheck")~=true or field(q,"status")~="Turn in"
         or field(q,"journeyDialogActor") or field(q,"journeyFailed") or field(q,"journeyUnavailable") then return end

@@ -236,7 +236,10 @@ local function focusedLivePhase(cache,q,place,result,who)
     local phase=state=="ready" and get(q,"status")=="Turn in" and "turn_in"
         or state=="inProgress" and get(q,"status")=="In log" and "objectives"
     local cached=cache.livePhase
-    if cached and cached.row==q and cached.phase==phase then return cached.view end
+    if cached and cached.row==q and cached.phase==phase then
+        local point=cached.view.point
+        if not (point and point.nativeExterior) or call(AT.GetLevelGuideVisibleExteriorRecipient,q)==point then return cached.view end
+    end
     local Q=C_QuestLog
     local index=call(Q and Q.GetLogIndexForQuestID,quest)
     local row=id(index) and index<=512 and call(Q.GetInfo,index)
