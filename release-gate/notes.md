@@ -1,5 +1,3 @@
 ## Level Guide
-- Outdoor chains now show the other confirmed prerequisites for their follow-up, distinguishing available, active, and completed steps without calling a locked follow-up available.
-
-## Routing
-- Auto Focus now draws the newly reported, verified objective for the same quest even when WoW's waypoint readers are empty. Existing pins and ambiguous routes are not affected.
+- Top 10 and Main now recover when WoW finishes loading your character level after you open the guide, without waiting for a new event or adding a timer.
+- Continues to exclude completed and accepted quests from new pickup recommendations.
