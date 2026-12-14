@@ -1411,6 +1411,7 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
         local r={state=state,questID=q.id,name=title(q.name) and q.name or ("Quest #"..q.id),proof=proof,quest=q,
             stillUnheld=stillUnheld or nil}
         plan.rows[#plan.rows+1]=r
+        if plan.aboveBand and opts.aboveBandReward then opts.aboveBandReward(r,place) end
         if q.id==selectedQuestID then selected=r end
         local reward=plan.rewardKnowledge
         if state=="quest_only_pickup" then
@@ -2305,6 +2306,44 @@ local function dungeonPrepStopCounts(plan,place,owner,guid,map)
     return function(proof) return counts[key(proof)] or 1 end
 end
 
+-- Reuse the ordinary plan's already assessed rows. One exact local
+-- candidate with no payout proof is only a wake hint, never an offer.
+local function aboveBandRewardObserver(list,result,c)
+    if not (c.aboveBandDungeonPrep==true and c.rawMapID==c.mapID and result.currentPlaceID=="zone:"..c.mapID
+        and c.raid==false and c.inInstance==false and c.onTaxi==false and positive(c.slots)) then return end
+    local side=c.faction=="Alliance" and 1 or c.faction=="Horde" and 2
+    local owned=field(result.compareOwnedStarts,c.mapID)
+    if not (side and usable(owned,"table") and next(owned)) then return end
+    return function(row,place)
+        local q,id=row.quest,row.questID
+        local hints=list.aboveBandRewardHints
+        if hints and #hints>=4 then return end
+        if field(owned,id)==true and (row.state=="out_of_band" or row.state=="pickup")
+            and q.confirmed and q.availableHere and q.verifiedLevel and q.eligible==true
+            and q.status=="Pick up" and q.held==false and not q.lowXP and q.exactXP==nil
+            and field(q.journeyOffers,result.currentPlaceID)=="map_offer"
+            and not (q.levelingNoPayout or q.levelingPayoutDelay or q.levelingReputationDelay
+                or q.levelingStandingGoal or q.journeyCarriedStartItem or q.dungeonNeedsPrior)
+            and field(result.completed,id)==false and not AT.IsLevelingUpperBlackrockPrep(id,place.id)
+            and safe(AT.IsLevelingRazorfenExteriorQuest,id,place.id)~=true then
+            local point=field(q.levelingOfferPoints,result.currentPlaceID)
+            local minimum=field(field(AT.ForeverLevelGuideQuests,id),1)
+            local memberships=safe(AT.ForeverDungeonsForQuest,id)
+            if field(point,"stockAnonymous")==true and point.map==c.mapID and xy(point.x,point.y)
+                and title(point.catalogActor) and positive(point.catalogEntity)
+                and positive(minimum) and minimum==q.min and c.level>=minimum
+                and usable(memberships,"table") and #memberships==1 and memberships[1]==place.name then
+                local actor,entity=safe(AT.MatchLevelGuideMapOfferContact,id,c.mapID,point.x,point.y,side)
+                if actor==point.catalogActor and entity==point.catalogEntity then
+                    hints=hints or {}
+                    hints[#hints+1]={questID=id,actor=actor,entity=entity,x=point.x,y=point.y}
+                    list.aboveBandRewardHints=hints
+                end
+            end
+        end
+    end
+end
+
 function AT.CollectLevelingDungeonActivities(snapshot,context)
     local list={}
     local owner,guid,map=field(context,"owner"),field(context,"guid"),field(context,"mapID")
@@ -2317,11 +2356,13 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
     local courses,earlyMenus,heldReviews={},{},{}
     local canHeldReview=heldReviewScope(snapshot,context,map)
     local heldBudget=6
+    local rememberReward=aboveBandRewardObserver(list,snapshot,context)
     for _,place in ipairs(field(snapshot,"places") or {}) do
         if matchingPlace(place) and #(field(place,"quests") or {})>0 then
             local plan=AT.GetLevelGuideDungeonPlan(snapshot,place,nil,{passive=true,
                 openDetail=field(context,"aboveBandDungeonPrep")~=false,
-                openMenus=field(context,"aboveBandDungeonPrep")~=false and earlyMenus or nil})
+                openMenus=field(context,"aboveBandDungeonPrep")~=false and earlyMenus or nil,
+                aboveBandReward=rememberReward})
             local step=plan and plan.available and plan.next
             local above,below,verifiedRow
             if plan and (plan.aboveBand or plan.belowBand) and field(context,"aboveBandDungeonPrep")==true

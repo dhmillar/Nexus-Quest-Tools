@@ -13238,6 +13238,51 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         return false
     end
+    function frame:HasFreshAboveBandReward(s,Q,cache,reward)
+        local hints=cache.dungeon.aboveBandRewardHints
+        if not (type(hints)=="table" and #hints>0 and #hints<=4
+            and cache.aboveBandDungeonPrep==true and self:GetLevelingColdScope()) then return false end
+        local side=cache.faction=="Alliance" and 1 or cache.faction=="Horde" and 2
+        if not side then return false end
+        local ready
+        for _,h in ipairs(hints) do
+            local q=h.questID
+            if id(q) and s.completed[q]==false and not (s.listedQuestIDs[q] or s.hiddenQuestIDs[q]
+                or s.pendingAccepted[q] or s.retiredPending[q])
+                and exactHeldDeparture(Q,q) and read(Q.IsQuestFlaggedCompleted,q)==false
+                and read(Q.IsQuestDisabledForSession,q)==false and read(Q.IsQuestTrivial,q)==false
+                and read(Q.IsFailed,q)==false and read(Q.IsRepeatableQuest,q)==false
+                and read(Q.IsQuestReplayable,q)~=true then
+                local value=read(reward,q)
+                if not id(value) then value=read(Q.GetQuestRewardXP,q) end
+                local actor,entity
+                if id(value) then
+                    actor,entity=read(AT.MatchLevelGuideMapOfferContact,q,s.currentMap,h.x,h.y,side)
+                end
+                if actor==h.actor and entity==h.entity and id(entity) then
+                    ready=ready or {};ready[q]=h
+                end
+            end
+        end
+        if not ready then return false end
+        -- Check the current packet only after a positive by-ID reward,
+        -- not on stable paint or when the previous eligibility is opaque.
+        local rows=read(Q.GetQuestsOnMap,s.currentMap)
+        if type(rows)~="table" or #rows==0 or #rows>128 then return false end
+        local matched={}
+        for _,row in ipairs(rows) do
+            local q=ordinary(row) and type(row)=="table" and row.questID
+            local h=id(q) and ready[q]
+            if h then
+                local actor=row.questGiverName
+                local same=read(AT.LevelingCompareOwnedStart,row,s.currentMap,s.currentMap)==true
+                    and row.x==h.x and row.y==h.y and ordinary(actor) and (actor==nil or actor==h.actor)
+                matched[q]=same and matched[q]~=false
+            end
+        end
+        for _,same in pairs(matched) do if same then return true end end
+        return false
+    end
     -- Dungeon prep uses a separate provider and isn't in prospectRank.
     -- Inspect a few previously verified local starts only on deliberate
     -- Leveling/Compare entry. An exact withdrawal or recovered reward
@@ -13348,7 +13393,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 end
             end
         end
-        return false
+        return frame:HasFreshAboveBandReward(s,Q,cache,reward)
     end
     -- An explicit Leveling/Compare click can arrive before any QUEST_*
     -- event even though an existing offer's by-ID total has loaded. Probe

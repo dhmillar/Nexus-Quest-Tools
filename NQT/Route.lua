@@ -1531,6 +1531,8 @@ local function data(quest)
     local px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital,surveyedNarrow,coldGoal,gap,readyBody,bodyCurrent
     local freshX,freshY,freshZ,freshWorld,freshBody,freshPosition,freshForward,freshMaps
     local exactExit,ex,ey
+    local readyHandoff=padOpenWake.readyRoleWake
+    padOpenWake.readyRoleWake=nil
     local zeroAuto
     local exit=exteriorWake
     local manualExit=manualTaxiWake
@@ -1586,6 +1588,12 @@ local function data(quest)
     local origin = {map=playerMap,x=px,y=py,coldCapitalSource=coldCapital==true or nil,
         surveyedNarrowOrigin=surveyedNarrow==true or nil,autoColdGoal=coldGoal,autoReadyBody=readyBody,
         autoExactExitGoal=exactExit}
+    if readyHandoff then
+        if selectionSource~="turn-in" or not scopeTurnIn or quest~=readyHandoff.quest
+            or playerMap~=rawChart or recovered or coldGround or metrics or readyHandoff.goal.map~=playerMap
+            or call(readyHandoff.current)~=true then return nil,"position" end
+        origin.selectedReadyPaint=readyHandoff
+    end
     if exactExit and (exit.source=="selected" or exit.advance and exit.source=="watched") then
         origin.selectedTaxiPaint={goal=exactExit,watched=exit.source=="watched" or nil,
             late=(exit.lateGoal~=nil or exit.stockSwitch) or nil,current=function()
@@ -4652,6 +4660,102 @@ function padOpenWake.stockChartProof(s,openRead)
     end
 end
 
+-- A tagged manual watch can complete the exact stock-selected objective.
+-- No recorded-only or newly inferred recipient grants that one-shot wake.
+function watchedSwitch.captureReadyRole(quest,paint)
+    local snap=paint and paint.snapshot
+    local data=paint and paint.minimapData
+    local old=snap and snap.selected
+    local path=snap and snap.path
+    local log,maps,stock=C_QuestLog,C_Map,C_SuperTrack
+    local now=call(GetTime)
+    if not (log and maps and stock and AT.db and AT.db.autoFocus==false and snap==mapRoute
+        and snap.quest==quest and data and data.path==path and worldRetreadPoint(old) and old.map==paint.map
+        and data.rawPlayerChart==old.map and not (paint.coldGround or data.recoveredOrigin or positionLost)
+        and sameColdQuestPath(path,old,old) and not (path.verifiedDryFeeder or path.durotarFloorArc or path.teldrassilFloorArc)
+        and finite(now) and finite(paint.at) and now>=paint.at and now-paint.at<=.8
+        and call(log.ReadyForTurnIn,quest)==true) then return end
+    local count,index,watch=log.GetNumQuestWatches,log.GetQuestIDForQuestWatchIndex,log.GetQuestWatchType
+    local types=Enum and Enum.QuestWatchType
+    local manual=types and types.Manual
+    if not (finite(manual) and call(count)==1 and call(index,1)==quest and call(watch,quest)==manual) then return end
+    local global,scoped=log.GetNextWaypoint,log.GetNextWaypointForMap
+    local id,x,y=call(global,quest)
+    local u,v=call(scoped,quest,old.map)
+    if not (finite(id) and id==old.map and frac(x,y) and (x~=0 or y~=0) and u==x and v==y
+        and (old.x~=x or old.y~=y)) then return end
+    local goal={map=id,x=x,y=y}
+    local capture=AT.CaptureExplicitOpenMapReadyScope
+    local authority=call(capture,quest,goal,true)
+    if not (ordinary(authority) and type(authority)=="table" and authority.watchOnly==false
+        and authority.awaitingNative==nil and type(authority.scene)=="function") then return end
+    local t={quest=quest,goal=goal,at=now,paint=paint,side=paint.faction,maps=maps,stock=stock,log=log,
+        best=maps.GetBestMapForUnit,pose=maps.GetPlayerMapPosition,forward=maps.GetWorldPosFromMapPos,
+        info=maps.GetMapInfo,city=maps.IsCityMap,body=UnitPosition,ground=AT.IsRecoveredWaypointOriginGround,
+        nativeHas=maps.HasUserWaypoint,nativeRead=maps.GetUserWaypoint,openAddon=OpenMap,openAPI=OpenMapAPI}
+    local _,build=call(GetBuildInfo)
+    t.build=build
+    if not (ordinary(t.openAddon) and ordinary(t.openAPI)) then return end
+    if t.openAddon then
+        if type(t.openAddon)~="table" or type(t.openAPI)~="table" or not finite(t.openAPI.major) or t.openAPI.major~=1
+            or not finite(t.openAPI.version) or t.openAPI.version<5 or t.openAPI.version>7 then return end
+        t.openResolve=t.openAddon.GetModule
+        t.openModule=call(t.openResolve,t.openAddon,"worldmap",true)
+        if not ordinary(t.openModule) or type(t.openModule)~="table" then return end
+        t.openRead=t.openModule.WaypointPoint
+    elseif t.openAPI~=nil then return end
+    local owner,settings,vector=AT.char,AT.db,CreateVector2D
+    local epochRead,nav,endpoint=AT.GetSignedOverviewPinEpoch,AT.GetWalkingNavigationID,AT.IsBundledColdOutdoorPin
+    local pin,epoch=call(epochRead)
+    if not (ordinary(pin) and pin==nil and finite(epoch)) then return end
+    t.world,t.x,t.y,t.z=padOpenWake.floor(t)
+    if t.world==nil or call(endpoint,goal,t.world)~=true or call(endpoint,old,t.world)~=true then return end
+    local w,vec=call(t.forward,goal.map,call(vector,goal.x,goal.y))
+    local gx,gy
+    if ordinary(vec) and vec then gx,gy=call(vec.GetXY,vec) end
+    if not (finite(w) and w==t.world and finite(gx) and finite(gy)
+        and (gx-t.x)^2+(gy-t.y)^2>35^2 and call(AT.IsFactionWalkSegmentSafe,goal,goal)==true) then return end
+    local scene=authority.scene
+    function t.current()
+        if not (wantRoute() and rawequal(owner,AT.char) and rawequal(settings,AT.db) and settings.autoFocus==false
+            and rawequal(log,C_QuestLog) and rawequal(stock,C_SuperTrack) and rawequal(maps,C_Map)
+            and rawequal(log.GetNumQuestWatches,count) and rawequal(log.GetQuestIDForQuestWatchIndex,index)
+            and rawequal(log.GetQuestWatchType,watch) and rawequal(types,Enum and Enum.QuestWatchType)
+            and ordinary(types.Manual) and types.Manual==manual and call(count)==1 and call(index,1)==quest and call(watch,quest)==manual
+            and rawequal(t.body,UnitPosition) and rawequal(t.ground,AT.IsRecoveredWaypointOriginGround)
+            and rawequal(t.best,maps.GetBestMapForUnit) and rawequal(t.pose,maps.GetPlayerMapPosition)
+            and rawequal(t.forward,maps.GetWorldPosFromMapPos) and rawequal(t.info,maps.GetMapInfo)
+            and rawequal(t.city,maps.IsCityMap) and rawequal(vector,CreateVector2D)
+            and rawequal(capture,AT.CaptureExplicitOpenMapReadyScope) and rawequal(scene,authority.scene)
+            and rawequal(nav,AT.GetWalkingNavigationID) and rawequal(epochRead,AT.GetSignedOverviewPinEpoch)
+            and rawequal(global,log.GetNextWaypoint) and rawequal(scoped,log.GetNextWaypointForMap)
+            and rawequal(endpoint,AT.IsBundledColdOutdoorPin)
+            and goal.map==id and goal.x==x and goal.y==y and selectedTaxiNoPin(t)
+            and call(AT.HasPriorityWaypoint)==false and padOpenWake.floor(t)~=nil) then return false end
+        local q,source=call(nav)
+        local a,b,c=call(global,quest)
+        local e,f=call(scoped,quest,id)
+        if not (finite(q) and q==quest and ordinary(source) and source=="turn-in"
+            and finite(a) and a==id and frac(b,c) and b==x and c==y
+            and frac(e,f) and e==x and f==y and call(scene)==true) then return false end
+        local live,rev=call(epochRead)
+        return ordinary(live) and live==nil and finite(rev) and rev==epoch and selectedTaxiNoPin(t)
+            and call(endpoint,goal,t.world)==true and call(AT.IsFactionWalkSegmentSafe,goal,goal)==true
+    end
+    if t.current() then return t end
+end
+
+function watchedSwitch.armReadyRole(t)
+    if not t then padOpenWake.readyRoleWake=nil;return end
+    local now=call(GetTime)
+    if painted==t.paint and mapRoute==painted.snapshot and selectionSource=="selected"
+        and statusQuest==t.quest and scopeQuest==t.quest and finite(now)
+        and now>=t.at and now-t.at<=.8 and call(t.current)==true then
+        padOpenWake.readyRoleWake=t
+        return true
+    end
+end
+
 local function hookMap()
     local map=WorldMapFrame
     if not map or map==mapHooked or not ordinary(map) or call(map.IsForbidden,map)==true then return end
@@ -4763,6 +4867,9 @@ function AT.InitQuestRoute()
             selectedEndpointWake={paint=painted,at=call(GetTime),selectedWatch={reader=read,epoch=epoch,
                 char=AT.char,settings=AT.db,maps=C_Map,stock=C_SuperTrack,log=C_QuestLog,open=OpenMap,api=OpenMapAPI}}
         end
+        if selectedTaxiEvents.readyRole==nil then
+            selectedTaxiEvents.readyRole=selectedTaxiEvents.watch.captureReadyRole(first,painted) or false
+        end
         return true
     end
     -- A tagged dry-chart notice can only corroborate a previously
@@ -4830,6 +4937,10 @@ function AT.InitQuestRoute()
         return nil
     end
     local function onEvent(_,event,questID,nextMap)
+        local readyRole=selectedTaxiEvents.readyRole
+        if readyRole and event~="SUPER_TRACKING_PATH_UPDATED"
+            and not (event=="QUEST_WATCH_UPDATE" and finite(questID) and questID==readyRole.quest
+                and ordinary(nextMap) and nextMap==nil) then selectedTaxiEvents.readyRole=false end
         if selectedTaxiEvents.watch.pending and event~="QUEST_WATCH_UPDATE" and event~="SUPER_TRACKING_PATH_UPDATED" then
             selectedTaxiEvents.watch.pending,selectedTaxiEvents.watch.wake=nil,nil
             updateObserver()
@@ -5048,6 +5159,8 @@ function AT.InitQuestRoute()
             eventPending=nil
             local normal,changed,path,previous,pose,ready,initial,visible,packet=normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake,movingReady,firstReady,visibleReady,visiblePacket
             local pendingWaypoint,interior=questWaypoint,interiorWake
+            local readyRole=selectedTaxiEvents.readyRole
+            selectedTaxiEvents.readyRole=nil
             local selectedNotice=not selectedTaxiEvents.conflict and selectedTaxiEvents.notice
             local settled=selectedTaxiEvents.settled
             local questSwitch=not selectedTaxiEvents.switchBlocked and selectedTaxiEvents.questSwitch
@@ -5217,13 +5330,17 @@ function AT.InitQuestRoute()
                     local replacement=selectedTaxiEvents.captureSwitch(chartSwitch)
                     if replacement then exteriorWake=replacement.scope end
                 end
-                if normal or wake or advanced or moved or first or outside or wakingManual or confirmed
+                local roleWake=readyRole and not (normal or wake or advanced or moved or first or outside or wakingManual
+                    or confirmed or watchResumed or exteriorWake or scopeTurnIn)
+                    and selectedTaxiEvents.watch.armReadyRole(readyRole)
+                if roleWake or normal or wake or advanced or moved or first or outside or wakingManual or confirmed
                     or watchResumed or pose and wakeNewFocusPose(pose) then
                     selectedTaxiEvents.watch.renderList=normal and list or nil
                     AT.RefreshQuestRoute()
                     selectedTaxiEvents.watch.renderList=nil
                 elseif watched then updateObserver() end
                 manualTaxiWake=nil
+                selectedTaxiEvents.watch.armReadyRole(nil)
             elseif normal and enabled() then refreshControl() end
         end
         if C_Timer and C_Timer.After then C_Timer.After(0,update) else update() end

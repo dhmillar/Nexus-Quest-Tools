@@ -4567,8 +4567,47 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
                 receipt.parked=time()
             end
         else
+            local ready=job.from.selectedReadyPaint
+            if ready and (not job.turnIn or job.source~="turn-in" or job.usingBackup or job.road
+                or not exactDryRetryGoal(job.best,ready.goal) or safe(ready.current)~=true) then
+                clear()
+                return
+            end
             job.path=path
-            if ownAutoQuest(job.quest,job.source) and AT.QueueCurrentAutoQuestPaint then
+            if ready then
+                job.from.selectedReadyPaint=nil
+                local points,costs=path.waypoints,path.cumulativeYards
+                local n,yards,version=#points,path.yards,path.navVersion
+                local last=points[n]
+                local m,x,y=last.map,last.x,last.y
+                local forward=C_Map and C_Map.GetWorldPosFromMapPos
+                local vector,cell=CreateVector2D,AT.IsBundledRawStockWaypointCell
+                local function exactTerminal()
+                    if not (state==job and job.path==path and n>=2 and n<=128 and path.roadAware==false
+                        and not (path.verifiedDryFeeder or path.questSurveyPhase or path.nearbyApproach
+                            or path.verifiedTurnInApproach or path.observedApproach or path.caveStaging
+                            or path.signedAlternative or path.measuredFloorOrigin or path.surveyedNarrowOrigin
+                            or path.durotarFloorArc or path.teldrassilFloorArc or path.freewindApproach or path.gromgolApproach)
+                        and m==ready.goal.map and path.yards==yards and path.navVersion==version
+                        and rawequal(points,path.waypoints) and rawequal(costs,path.cumulativeYards)
+                        and rawequal(last,points[n]) and last.x==x and last.y==y and last.map==m
+                        and clean(costs) and type(costs)=="table" and #costs==n and costs[n]==yards
+                        and rawequal(forward,C_Map and C_Map.GetWorldPosFromMapPos)
+                        and rawequal(vector,CreateVector2D) and rawequal(cell,AT.IsBundledRawStockWaypointCell)
+                        and exactDryRetryGoal(job.best,ready.goal)) then return false end
+                    local w,p=safe(forward,m,safe(vector,x,y))
+                    local u,v=safe(function()return p:GetXY()end)
+                    return finite(w) and w==ready.world and finite(u) and finite(v)
+                        and safe(cell,ready.goal,w,u,v)==true
+                end
+                if cooperative and AT.QueueCurrentAutoQuestPaint and exactTerminal() then
+                    AT.QueueCurrentAutoQuestPaint(path,function()
+                        return exactTerminal() and safe(ready.current)==true and exactTerminal()
+                    end,function()
+                        if state==job and job.path==path then clear() end
+                    end)
+                end
+            elseif ownAutoQuest(job.quest,job.source) and AT.QueueCurrentAutoQuestPaint then
                 local owner=AT.char
                 local checkPOI
                 if first and first.warmPOI then
@@ -4833,10 +4872,12 @@ local function requestPath(job)
             and job.source=="nearby" and exactDryRetryGoal(job.best,job.autoAuthority)
             and type(projectionReady)=="function" then job.autoProjectionReceipt=projectionReady end
         if job.autoProjectionRetry and why then fail(job,why);return end
+        if job.from.selectedReadyPaint and why then clear();return end
         if not tryVerifiedBackup(job,why) and not tryTanarisCoastObjective(job,why) and not tryNearbyApproach(job,why) then
             acceptPath(job,path,why,projectionReady,cooperative)
         end
     end,function(why)
+        if job.from.selectedReadyPaint then clear();return true end
         if job.autoProjectionRetry then fail(job,why);return true end
         return failDestination(job,why)
     end)
@@ -4874,6 +4915,10 @@ local function estimateNext(job, first)
 end
 
 chooseWalkingPath = function(job)
+    if job.from.selectedReadyPaint and not (#job.targets==1 and not job.road and job.api.exactSingleGoal==true) then
+        clear()
+        return
+    end
     if #job.targets==1 and not job.road and job.api.exactSingleGoal==true then
         -- The standalone graph's single-target search is identical to a
         -- singleton multi-goal query. Do not estimate the same censored
@@ -5959,6 +6004,9 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
         saved=nil
     end
     local cache = currentTargets(quest, from.map)
+    local ready=from.selectedReadyPaint
+    if ready and (cache.stale or not cache.turnIn or #cache.points~=1 or cache.liveUnit
+        or not exactDryRetryGoal(cache.points[1],ready.goal) or safe(ready.current)~=true) then return nil,nil,"position" end
     if from.autoReadyBody and (cache.stale or not cache.turnIn or #cache.points~=1
         or not exactDryRetryGoal(cache.points[1],from.autoReadyBody)) then return nil,nil,"position" end
     local selectedExit=from.selectedTaxiPaint
