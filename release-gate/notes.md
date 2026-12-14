@@ -1,2 +1,2 @@
-* Quest Search's Required-only view now shows a collapsible choice when one of several quests can satisfy a prerequisite. It marks the choice met once an option is completed.
-* Flight guidance no longer points to a button that the game reports has a different final stop when no verified alternative is available. Valid flight instructions are preserved.
+* The guide's Top 10 catalog includes seven verified outdoor quest starts across five areas even when the game leaves their area field blank. Unconfirmed offers remain separate from XP and availability confirmed by the game.
+* Restores a tracked quest's walking route after a verified flight handoff if the game loads its quest marker late. Covers 72 existing routes without changing destinations, distances, or pins.
