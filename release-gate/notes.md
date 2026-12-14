@@ -1,2 +1,1 @@
-* The Level Guide now shows a verified nearby quest hand-in when an XP update arrives just as you approach the recipient. Leaving range restores the previous recommendation. No additional quest scan or waypoint changes.
-* Existing ferry and zeppelin suggestions stay visible on supported dry ground when the game temporarily omits your map position. Covers four existing itinerary directions without changing travel paths, pins or times.
+* Fixed the Level Guide dropping one follow-up when two separate quests are turned in close together. Main and Top 10 update as each verified offer appears, without changing quest eligibility or your tracking.
