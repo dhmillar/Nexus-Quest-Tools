@@ -1704,12 +1704,16 @@ end
 local function retriesProjection(failure,owner,now)
     if not (failure and failure.quest==WAYPOINT_ID and failure.reason=="projection" and not failure.retriedProjection
         and owner and (owner.nativeOwner or owner.openOwner) and (failure.nativeOwner or failure.openOwner)) then return false end
-    if not rawequal(owner.nativeOwner,failure.nativeOwner) or not rawequal(owner.openOwner,failure.openOwner) then return true end
+    local scoped=failure.surveyedProjectionEpoch
+    if scoped and scoped~=nativePinPlacementRevision then return false end
+    if not rawequal(owner.nativeOwner,failure.nativeOwner) or not rawequal(owner.openOwner,failure.openOwner) then
+        return not scoped
+    end
     -- Same pin, same owner: release the cooldown once only after a
     -- positive round trip at the exact failed vertex. No blind solve and
     -- no repeated API scan while the client is still returning no chart.
     if owner.nativeRawChart~=failure.nativeRawChart then return false end
-    local z,world=currentFloorSample()
+    local z,world,x,y=currentFloorSample()
     if z==nil or failure.originZ==nil or world~=failure.originWorld or math.abs(z-failure.originZ)>=RETRY_FLOOR_YARDS then
         return false
     end
@@ -1718,7 +1722,7 @@ local function retriesProjection(failure,owner,now)
     local at=failure.probeAt
     if not finite(now) or not finite(at) or now<at or now-at<.25 then return false end
     failure.probeAt=now
-    if safe(failure.projectionReady)==true then
+    if safe(failure.projectionReady,x,y,z,world,owner)==true then
         failure.probeReady,failure.projectionReady=true,nil
         return true
     end
@@ -4087,6 +4091,9 @@ local function fail(job, reason, projectionReady)
         autoAuthority=job.autoAuthority,
         retriedProjection=retriedProjection,probeAt=now,
         projectionReady=reason=="projection" and not job.road and type(projectionReady)=="function" and projectionReady or nil,
+        surveyedProjectionEpoch=reason=="projection" and type(projectionReady)=="function"
+            and job.surveyedChartRaw and rawequal(job.surveyedChartRaw.projectionReady,projectionReady)
+            and nativePinPlacementRevision or nil,
         -- A provider refusal is evidence only for the settlement rules
         -- that were known when that solve began.
         faction=job.faction,originZ=job.originZ,originWorld=job.originWorld,
@@ -4946,6 +4953,33 @@ end
 local function requestPath(job)
     if not job.best then failDestination(job,"unreachable"); return end
     local method=job.quest==WAYPOINT_ID and not job.road and job.api.WalkPinnedPath or job.api.WalkPath
+    local surveyed=job.surveyedChartRaw
+    if surveyed and exactDryRetryGoal(surveyed,job.best)
+        and AT.IsBundledSurveyedPinProjectionMethod and AT.IsBundledSurveyedPinProjectionMethod(method) then
+        local original,chart=C_Map,job.nativeRawChart
+        local place,native=method,job.nativeOwner
+        local px,py,pz,pw=job.originWorldX,job.originWorldY,job.originZ,job.originWorld
+        local db,character,epoch=AT.db,AT.char,nativePinPlacementRevision
+        local forward,inverse=original.GetWorldPosFromMapPos,original.GetMapPosFromWorldPos
+        local function current(owner,x,y,z,world)
+            if C_Map~=original or AT.db~=db or AT.char~=character
+                or db.enabled==false or db.showQuestRoute==false
+                or original.GetWorldPosFromMapPos~=forward or original.GetMapPosFromWorldPos~=inverse
+                or nativePinPlacementRevision~=epoch or not rawequal(nativeRoutingOwner,native) then return false end
+            if not owner then
+                if type(x)=="function" then surveyed.projectionReady=x end
+                return true
+            end
+            return rawequal(owner.nativeOwner,native) and not owner.openOwner and not owner.nativeProjection
+                and owner.nativeRawChart==chart and exactDryRetryGoal(owner.directManualRaw,surveyed)
+                and finite(x) and finite(y) and finite(z) and world==pw
+                and math.abs(z-pz)<=.10
+                and (x-px)^2+(y-py)^2<=.20^2
+        end
+        method=function(owner,from,target,done,onWork)
+            return place(owner,from,target,done,onWork,nil,current)
+        end
+    end
     local raw=job.directRestartRaw
     if raw and method==job.api.WalkPinnedPath and exactDryRetryGoal(raw,job.best) then
         local original=method
@@ -6353,6 +6387,17 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic)
             rawPin=cache.rawPin,nativeProjection=cache.nativeProjection,autoAuthority=cache.autoAuthority,
             firstSwitchPOI=cache.firstSwitchPOI,firstNativeReady=cache.firstNativeReady}
         local nativeRestart=cache.directManualRaw
+        if quest==WAYPOINT_ID and source=="waypoint" and not road and nativeRestart
+            and cache.nativeOwner and not cache.openOwner and not cache.nativeProjection
+            and cache.nativeRawChart==nativeRestart.map
+            and finite(originZ) and finite(originWorldX) and finite(originWorldY)
+            and not (from.surveyedNarrowOrigin or from.manualTaxiPaint or from.coldCapitalSource)
+            and ((originWorld==1 and ((from.map==1444 and nativeRestart.map==1443)
+                    or (from.map==1443 and nativeRestart.map==1444)
+                    or (from.map==1441 and nativeRestart.map==1446)))
+                or (originWorld==0 and from.map==1425 and nativeRestart.map==1424)) then
+            state.surveyedChartRaw={map=nativeRestart.map,x=nativeRestart.x,y=nativeRestart.y}
+        end
         if quest==WAYPOINT_ID and not road and (from.map==1442 or from.map==1445)
             and cache.nativeOwner and not cache.openOwner and not cache.nativeProjection
             and cache.nativeRawChart==from.map and nativeRestart and nativeRestart.map==from.map then

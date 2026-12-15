@@ -4858,7 +4858,7 @@ local function atlasBucket(side,fromMap,toMap,I,J)
   end
  end
 end
-local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative,typedNative,narrowRecovery,directSecond)
+local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative,typedNative,narrowRecovery,directSecond,retryScope)
     local packed=AT.GetPackedNativeSurveyHeader and AT.NQTDB and not rawget(AT.NQTDB,"NativeSurveyLegs") and not rawget(AT.NQTDB,"HordeNativeSurveyLegs")
     local r,store
     if from and to and packed then r,store=AT.GetPackedNativeSurveyHeader(from.map,playerSide())
@@ -5036,11 +5036,36 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative,type
             if not D or D.navigationBuild~=tonumber(build) or not h then return end
             if checkOnly then return true end
             local p,c,d={from},{0},0
+            -- Only a literal, surveyed cross-zone pin can witness a loading
+            -- projection. All exact track/owner gates above still apply.
+            local retry=retryScope and pinTarget and leg.maps and leg.pinOnly and leg.forwardOnly
+                and not (leg.questOnly or rev or midX or tail or secondRestart) and first==1
+                and ((w==1 and ((from.map==1444 and to.map==1443) or (from.map==1443 and to.map==1444)))
+                    -- Match only the corroborated authored rows and exact current
+                    -- survey cells, not a chart-wide departure or its reverse.
+                    or (i==a[1] and j==a[2] and I==b[1] and J==b[2]
+                        and ((w==0 and from.map==1425 and to.map==1424 and b[1]==8933 and b[2]==8361
+                                and (a[1]==9401 and a[2]==8149 or a[1]==9383 and a[2]==8101))
+                            or (w==1 and from.map==1441 and to.map==1446 and a[1]==9872 and a[2]==11347
+                                and b[1]==9870 and b[2]==11562))))
             local function push(X,Y,v)
                 if intersects(h.rows,x,y,X,Y) then return false end
                 local dl=sqrt((X-x)^2+(Y-y)^2)
                 if dl>.00001 then
-                    local projected=v or projectOut(w,X,Y,from.map) or (leg.maps and projectOut(w,X,Y,to.map))
+                    local projected=v or projectOut(w,X,Y,from.map)
+                    if not projected and leg.maps then
+                        if retry then
+                            local missing,blank
+                            projected,missing,blank=projectOut(w,X,Y,to.map,true)
+                            if blank and not projected then
+                                local chart=to.map
+                                return false,function(px,py,pz,pw,owner)
+                                    return retryScope(owner,px,py,pz,pw)
+                                        and projectOut(w,X,Y,chart,true)~=nil
+                                end
+                            end
+                        else projected=projectOut(w,X,Y,to.map) end
+                    end
                     if not projected then return false end
                     d=d+dl;p[#p+1]=projected;c[#p]=d
                 end
@@ -5049,7 +5074,8 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative,type
             if midX and not push(midX,midY) then return end
             for k=first,rev and 1 or #leg[3],rev and -1 or 1 do
                 local v=leg[3][k]
-                if not push(v[1],v[2]) then return end
+                local done,projected=push(v[1],v[2])
+                if not done then return nil,projected end
             end
             if tail then
                 for k=#tail,1,-1 do if not push(tail[k][1],tail[k][2]) then return end end
@@ -5957,9 +5983,29 @@ local function fixedGatewayTerminal(D,from,to,side,tail,sx,sy,tx,ty,startGroup,g
     end
 end
 
-local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective,directSecond)
+local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective,directSecond,retryScope)
+    local ordinaryPin=api.WalkPath
     if not coastObjective then
-        local leg=surveyedLeg(from,to,false,true,nil,nil,nil,directSecond);if leg then callback(leg);return function()end end
+        local leg,ready=surveyedLeg(from,to,false,true,nil,nil,nil,directSecond,retryScope)
+        if leg then callback(leg);return function()end end
+        if ready then
+            local finish=callback
+            callback=function(path,why,...)
+                if not path and why=="offmesh" and retryScope(nil,ready) then
+                    return finish(nil,"projection",nil,ready)
+                end
+                return finish(path,why,...)
+            end
+            local walk=ordinaryPin
+            ordinaryPin=function(a,b,c,cb,work,strict)
+                local cancel,why=walk(a,b,c,cb,work,strict)
+                if not cancel and why=="offmesh" and retryScope() then
+                    cb(nil,why)
+                    return function()end
+                end
+                return cancel,why
+            end
+        end
     end
     local D=data(from)
     local db=AT.NQTDB and AT.NQTDB.MapPinDryLinks
@@ -6019,7 +6065,7 @@ local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective,dire
         and (from.map==1445 and to.map==1411 or from.map==1411 and to.map==1445)
     local eastOrder=not (coastObjective or same or shortcut or allowReverse or allowRelay) and D and D.world==0
         and from and to and from.map==1420 and to.map==1437
-    if not (domainOK or allowReverse or allowRelay or same or shortcut or corridor or eastOrder) then return api.WalkPath(owner,from,to,callback,onWork,true) end
+    if not (domainOK or allowReverse or allowRelay or same or shortcut or corridor or eastOrder) then return ordinaryPin(owner,from,to,callback,onWork,true) end
     local saved=verified[from]
     local _,sx,sy,witness=startCell(from)
     local tx,ty=transform(D,to,false)
@@ -6028,7 +6074,7 @@ local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective,dire
     local function existing()
         verified[from]=saved
         if coastObjective then return nil,"unreachable" end
-        return api.WalkPath(owner,from,to,callback,onWork,true)
+        return ordinaryPin(owner,from,to,callback,onWork,true)
     end
     if not coastObjective and sx and not tx then
         local approach,why=knownPinApproach(D,from,to,build)
@@ -11450,10 +11496,10 @@ local function verifyColdNativeCounterpart(rows,from,to)
     return goal,verify
 end
 
-local function walkPinnedWithDryFeeders(owner,from,to,callback,onWork,directSecond)
+local function walkPinnedWithDryFeeders(owner,from,to,callback,onWork,directSecond,retryScope)
     local bank=AT.NQTDB and AT.NQTDB.VerifiedDryPinFeeds
     local rows=bank and from and bank[from.map]
-    if not rows then return walkGatewayPath(owner,from,to,callback,onWork,nil,directSecond) end
+    if not rows then return walkGatewayPath(owner,from,to,callback,onWork,nil,directSecond,retryScope) end
     -- Never preempt an existing route or convert a busy/wrong-floor/unsafe
     -- refusal into a signed one. This is a fallback for genuine graph misses.
     local function resolved(path,reason,...)
@@ -11463,7 +11509,7 @@ local function walkPinnedWithDryFeeders(owner,from,to,callback,onWork,directSeco
         end
         return callback(path,reason,...)
     end
-    local cancel,reason=walkGatewayPath(owner,from,to,resolved,onWork,nil,directSecond)
+    local cancel,reason=walkGatewayPath(owner,from,to,resolved,onWork,nil,directSecond,retryScope)
     if not cancel and reason=="unreachable" then
         local path=exactDryPinFeeder(rows,from,to)
         if path then callback(path);return function() end end
@@ -11471,11 +11517,11 @@ local function walkPinnedWithDryFeeders(owner,from,to,callback,onWork,directSeco
     return cancel,reason
 end
 
-local function walkPinnedStock(owner,from,to,callback,onWork,directSecond)
+local function walkPinnedStock(owner,from,to,callback,onWork,directSecond,retryScope)
     local proofs=AT.NQTDB and AT.NQTDB.NativeColdChartCounterparts
     local scoped=proofs and from and proofs[from.map]
     local native=scoped and to and scoped[to.map]
-    if not native then return walkPinnedWithDryFeeders(owner,from,to,callback,onWork,directSecond) end
+    if not native then return walkPinnedWithDryFeeders(owner,from,to,callback,onWork,directSecond,retryScope) end
     local stopped,primary,alternate
     local function fallback()
         if stopped then return false end
@@ -11507,7 +11553,7 @@ local function walkPinnedStock(owner,from,to,callback,onWork,directSecond)
         return callback(path,reason,...)
     end
     local reason
-    primary,reason=walkPinnedWithDryFeeders(owner,from,to,resolved,onWork,directSecond)
+    primary,reason=walkPinnedWithDryFeeders(owner,from,to,resolved,onWork,directSecond,retryScope)
     if not primary and not (reason=="unreachable" and fallback()) then return nil,reason end
     return function()
         stopped=true
@@ -13546,7 +13592,11 @@ function AT.GetPublishedOpenMapSurveyedChart(path,verify,module,expectedRead)
     if stock and path.surveyedNarrowOrigin and stock.current(path,module,expectedRead) then return stock.map,true end
 end
 
-function api.WalkPinnedPath(owner,from,to,callback,onWork,directRaw)
+function AT.IsBundledSurveyedPinProjectionMethod(method)
+    return rawequal(method,api.WalkPinnedPath)
+end
+
+function api.WalkPinnedPath(owner,from,to,callback,onWork,directRaw,retryScope)
     if from and from.surveyedNarrowOrigin then
         local W,X,Y=project(from)
         local _,_,z=call(UnitPosition,"player")
@@ -13596,7 +13646,7 @@ function api.WalkPinnedPath(owner,from,to,callback,onWork,directRaw)
         local directSecond=from and to and (from.map==1442 or from.map==1445)
             and from.map==to.map and type(directRaw)=="table" and directRaw.map==to.map
             and directRaw.x==to.x and directRaw.y==to.y
-        return walkPinnedStock(owner,from,to,callback,onWork,directSecond)
+        return walkPinnedStock(owner,from,to,callback,onWork,directSecond,retryScope)
     end
     local function resolved(path,why,...)
         if not path and why=="unreachable" then

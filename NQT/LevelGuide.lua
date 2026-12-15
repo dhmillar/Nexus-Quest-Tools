@@ -394,11 +394,12 @@ local dungeonObjectiveSplits={
 -- Localized native rows can be ID-less. Request only known item ids in
 -- documented objective phases, never an ID guessed from displayed text.
 local requestedPhaseItems={}
-local function phaseItemName(id,englishName)
+local function phaseItemName(id,englishName,cachedOnly)
     local name=safe(C_Item and C_Item.GetItemNameByID,id)
     if validName(name) then return name end
     local locale=safe(GetLocale)
     if locale=="enUS" or locale=="enGB" then return englishName end
+    if cachedOnly then return end
     if requestedPhaseItems[id]~="pending" then
         name=safe(GetItemInfo,id)
         if validName(name) then return name end
@@ -408,7 +409,7 @@ local function phaseItemName(id,englishName)
         safe(C_Item.RequestLoadItemDataByID,id)
     end
 end
-local function splitDungeonProgress(q,catalog,live)
+local function splitDungeonProgress(q,catalog,live,cachedOnly)
     local split=dungeonObjectiveSplits[q]
     local template=catalog and catalog[10]
     if not split then return end
@@ -434,7 +435,7 @@ local function splitDungeonProgress(q,catalog,live)
         local m=labels[label]
         if m~=nil then return m end
         for item,part in pairs(ids) do
-            local name=phaseItemName(item,part[3])
+            local name=phaseItemName(item,part[3],cachedOnly)
             if name==label then
                 if m then m=false;break end
                 m=item
@@ -479,7 +480,7 @@ local function splitDungeonProgress(q,catalog,live)
                 -- source NPC, or reward. Foreign clients need the item name
                 -- from their own locale rather than an English guess.
                 if not caption and (line==nil or line=="") then
-                    local name=phaseItemName(item,part[3])
+                    local name=phaseItemName(item,part[3],cachedOnly)
                     if validName(name) then caption=("%s: %d/%d"):format(name,count,need) end
                 end
                 if caption then pendingText[key],pendingIDs[key]=caption,item end
@@ -1123,7 +1124,7 @@ local outdoorWitnessedPaid={
 do
     -- Index only authored local payout edges. Search never scans a zone
     -- or queries the client for possible starters.
-    local chartsByPrior,groupsByPrior={},{}
+    local chartsByPrior,groupsByPrior,alternativesByPrior={},{},{}
     for _,rules in ipairs({outdoorPaidPrior,outdoorWitnessedPaid}) do
         for _,rule in pairs(rules) do
             local prior,chart=rule[10],rule[7]
@@ -1146,6 +1147,28 @@ do
             end
         end
     end
+    local function oneFactionAlternative(rule,paid,side)
+        if not (rule and not rule[12] and positive(rule[7])
+            and not (rule[7]>=1453 and rule[7]<=1458) -- stock capital charts are not qualified
+            and positive(rule[8]) and validName(rule[9]) and (side==1 or side==2)
+            and (rule[6]==0 or rule[6]==side)) then return end
+        local required,sides=rule[10],rule[11]
+        if not (type(required)=="table" and #required==2 and positive(required[1]) and positive(required[2])
+            and required[1]~=required[2] and type(sides)=="table" and #sides==2
+            and (sides[1]==1 and sides[2]==2 or sides[1]==2 and sides[2]==1)) then return end
+        return required[sides[1]==side and 1 or 2]==paid
+    end
+    for q,rule in pairs(outdoorPaidAlternative) do
+        for i,paid in ipairs(rule[10]) do
+            local side=rule[11][i]
+            if oneFactionAlternative(rule,paid,side) then
+                local charts=alternativesByPrior[paid] or {}
+                local bucket=charts[rule[7]] or {}
+                bucket[#bucket+1]={quest=q,side=side,minimum=rule[1]}
+                charts[rule[7]],alternativesByPrior[paid]=bucket,charts
+            end
+        end
+    end
     function AT.HasLevelingSearchPayoutEdge(paid,chart,s)
         local charts=chartsByPrior[paid]
         if charts and charts[chart]==true then return true end
@@ -1153,24 +1176,39 @@ do
         local bucket=group and group[chart]
         local stamp=s and s.levelingOfferIdentity
         local side=stamp and (stamp.faction=="Alliance" and 1 or stamp.faction=="Horde" and 2)
-        if not (side and bucket and #bucket<=2 and s.completed and s.listedQuestIDs
+        if not (side and s.completed and s.listedQuestIDs
             and s.pendingAccepted and s.hiddenQuestIDs) then return end
-        for _,entry in ipairs(bucket) do
-            local q=entry.quest
-            if (entry.side==0 or entry.side==side) and s.completed[q]==false
-                and not (s.listedQuestIDs[q] or s.pendingAccepted[q] or s.hiddenQuestIDs[q]) then
-                local settled=true
-                for _,prior in ipairs(entry.required) do
-                    if prior~=paid and (s.completed[prior]~=true or s.listedQuestIDs[prior]
-                        or s.pendingAccepted[prior] or s.hiddenQuestIDs[prior]) then settled=false;break end
+        local function unheldSearchTarget(q)
+            return s.completed[q]==false and not (s.listedQuestIDs[q] or s.pendingAccepted[q] or s.hiddenQuestIDs[q])
+        end
+        if bucket and #bucket<=2 then
+            for _,entry in ipairs(bucket) do
+                if (entry.side==0 or entry.side==side) and unheldSearchTarget(entry.quest) then
+                    local settled=true
+                    for _,prior in ipairs(entry.required) do
+                        if prior~=paid and (s.completed[prior]~=true or s.listedQuestIDs[prior]
+                            or s.pendingAccepted[prior] or s.hiddenQuestIDs[prior]) then settled=false;break end
+                    end
+                    if settled then return true end
                 end
-                if settled then return true end
+            end
+        end
+        -- Only this chart and the one applicable faction edge can retain
+        -- a deferred witness; there is no history or native read here.
+        local alternatives=alternativesByPrior[paid]
+        local options=alternatives and alternatives[chart]
+        if options and #options<=2 and positive(s.level) then
+            for _,entry in ipairs(options) do
+                if entry.side==side and s.level>=entry.minimum and unheldSearchTarget(entry.quest) then return true end
             end
         end
     end
     function AT.IsDeferredLevelingSearchGroup(q,rule)
         return rule~=nil and rule==outdoorPaidGroup[q] and type(rule[10])=="table"
             and #rule[10]>=2 and #rule[10]<=3 and not rule[11]
+    end
+    function AT.IsDeferredLevelingSearchAlternative(q,rule,paid,side)
+        return rule~=nil and rule==outdoorPaidAlternative[q] and oneFactionAlternative(rule,paid,side)
     end
 end
 local function verifiedOutdoorWitness(q,d,place,rule)
@@ -18327,7 +18365,8 @@ function AT.WatchLevelingPaidUnlock(w,paid,before,expires)
                         elseif strict and s.completed[prior]~=true then others=false end
                     end
                 end
-                if (not before or signed and (signed[10]==paid or AT.IsDeferredLevelingSearchGroup(q.id,signed)))
+                if (not before or signed and (signed[10]==paid or AT.IsDeferredLevelingSearchGroup(q.id,signed)
+                    or AT.IsDeferredLevelingSearchAlternative(q.id,signed,paid,side)))
                     and needs and others and q.fits and q.status=="Locked follow-up" and not q.lowXP
                     and g and g.map==p.map and validPoint(g.x,g.y) and validName(g.name) and positive(g.entity)
                     and not (g.displayOnly or g.startReference or g.pickup) and not ids[q.id] then
@@ -18819,6 +18858,48 @@ function AT.FollowLevelingLocation(self)
     end
 end
 end
+-- An item update can settle one dungeon leg without changing the
+-- quest's overall Ready flag. Recheck only the displayed current root.
+function AT.HasFocusedDungeonSplitLegChange(self)
+    local s,d,q=self.result,self.dungeonDossier,self.mapButton and self.mapButton.quest
+    local scope=s and s.levelingOfferIdentity
+    local place=self.renderedPlaceID
+    local id=q and q.id
+    local progress=q and q.journeySplitDungeonProgress
+    if not (positive(id) and dungeonObjectiveSplits[id] and q.held and q.confirmed and q.status=="In log"
+        and not (q.journeyFailed or q.journeyUnavailable) and q.journeySplitDungeonID==place
+        and type(progress)=="table" and positive(progress.pending) and type(progress[place])=="boolean"
+        and self:IsVisible() and AT.db and AT.db.enabled~=false and self.dungeonDossierTab:IsVisible()
+        and self.dungeonDossierShowing=="quest" and self.selectedQuest==id and d and d.id==id and d.focus==id
+        and self.dungeonDossierScopePlace==place and not self.openDungeonPrerequisite
+        and scope and scope.owner==AT.char and scope.owner==self.dungeonDossierOwner
+        and validName(scope.guid) and scope.guid==self.dungeonDossierGUID and scope.guid==safe(UnitGUID,"player")
+        and scope.faction==safe(UnitFactionGroup,"player") and (scope.faction=="Alliance" or scope.faction=="Horde")
+        and scope.level==s.level and scope.level==AT.GetLiveLevelGuideLevel()
+        and positive(scope.rawMapID) and scope.rawMapID==s.rawPlayerMap
+        and scope.rawMapID==safe(M and M.GetBestMapForUnit,"player")
+        and s.listedQuestIDs[id] and not s.hiddenQuestIDs[id]
+        and not s.retiredPending[id]) then return false end
+    local version,build=safe(GetBuildInfo)
+    if version~="1.60.1" or (build~="71139" and build~="71309" and build~="71346") then return false end
+    local members=safe(AT.ForeverDungeonsForQuest,id)
+    if type(members)~="table" or #members<2 then return false end
+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[id]
+    if not (def and def[9]==q.name and safe(Q and Q.IsOnQuest,id)==true
+        and safe(Q and Q.IsFailed,id)==false and safe(Q and Q.IsQuestDisabledForSession,id)==false
+        and safe(Q and Q.IsQuestFlaggedCompleted,id)==false and not AT.HasLevelGuideReadyPopup(id)) then return false end
+    local index=safe(Q and Q.GetLogIndexForQuestID,id)
+    local row=positive(index) and index%1==0 and index<=512 and safe(Q and Q.GetInfo,index)
+    local ready=safe(Q and Q.ReadyForTurnIn,id)
+    if not (field(row,"questID")==id and field(row,"title")==q.name and field(row,"isHeader")==false
+        and field(row,"isHidden")==false and field(row,"isTask")==false and plain(row.isComplete)
+        and (row.isComplete==nil or row.isComplete==false or row.isComplete==0)
+        and (ready==false or ready==0)) then return false end
+    local fresh=splitDungeonProgress(id,def,safe(Q and Q.GetQuestObjectives,id),true)
+    return type(fresh)=="table" and positive(fresh.pending) and type(fresh[place])=="boolean"
+        and fresh[place]~=progress[place]
+end
+
 local function buildWindow()
     -- The Guide and Options share the NQT visual vocabulary: warm surfaces,
     -- bronze rule, gold category stripe. This is a persistent shell, not a
@@ -19180,6 +19261,7 @@ local function buildWindow()
             or self.batchView and self.batchView:IsShown() then return false end
         local scope=self.result.levelingOfferIdentity
         if not scope or scope.owner~=AT.char or scope.guid~=safe(UnitGUID,"player") then return false end
+        if not self:HasQueuedGuideCensus() and AT.HasFocusedDungeonSplitLegChange(self) then return true end
         for _,place in ipairs(self.result.places or {}) do
             if place.id==self.renderedPlaceID and place.kind=="dungeon" then
                 for _,q in ipairs(place.quests or {}) do

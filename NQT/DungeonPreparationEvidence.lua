@@ -287,6 +287,15 @@ function AT.GetDungeonPreparationEvidence(result,place,quest,status,arrival)
         elseif qid==5282 then
             local spirit=progress.states[382541]
             if number(spirit.amount) then s.activeLabel=("%d/15 souls freed. %s"):format(spirit.amount,p[5]) end
+        elseif stock==329 and (qid==8968 or qid==8991) then
+            -- The shared encounter has two separate signed kill objectives.
+            -- Do not send the player back to the brazier after one is credited.
+            local jarien,sothos=progress.states[p[6][1][2]],progress.states[p[6][2][2]]
+            if jarien.done and jarien.amount==1 and not sothos.done and sothos.amount==0 then
+                s.activeLabel="Jarien is credited. Finish Sothos."
+            elseif sothos.done and sothos.amount==1 and not jarien.done and jarien.amount==0 then
+                s.activeLabel="Sothos is credited. Finish Jarien."
+            end
         end
     elseif isHere then
         -- If the stock client doesn't report precise progress, this is
