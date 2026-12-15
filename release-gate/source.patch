@@ -1,197 +1,157 @@
 diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
-index 7045c8e7673635345c0fb0065f3f8d90389bee5e..b8b2b8c655e684487a3a8053d975a6837d197283 100644
+index b8b2b8c655e684487a3a8053d975a6837d197283..d65c25fc8c0c714631c28f1aa07733885f856475 100644
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -4861,6 +4861,22 @@ function AT.BuildLevelGuide(playerLevel,size)
-                         score.levelingProjected=AT.GetLevelGuidePaidContactCheck(q,d,p,recordedGiver,side,held,
-                             pickupOwner,pickupGUID,faction,level)
-                     end
-+                    -- Keep the catalog area and its forecast untouched. A signed
-+                    -- starter on the current chart can still be a passive check.
-+                    if not score.levelingProjected and projectedOwner and status=="Recorded start"
-+                        and isDone==false and not xpTooLow and positive(score.potential)
-+                        and currentArea and p~=currentArea and p.kind=="zone" and currentArea.kind=="zone"
-+                        and d and d[4]==0 and recordedGiver and recordedGiver.map==rawCurrent
-+                        and rawCurrent==currentArea.map and not (recordedGiver.displayOnly or recordedGiver.pickup)
-+                        and plain(currentPOIs) and type(currentPOIs)=="table" and not (gossipOffer or carried)
-+                        and not (currentArea.levelingOffChartContact and currentArea.levelingOffChartContact.quest<q) then
-+                        local proof=AT.GetLevelGuidePaidContactCheck(q,d,currentArea,recordedGiver,side,held,
-+                            pickupOwner,pickupGUID,faction,level)
-+                        if proof then
-+                            proof.quest,proof.title=q,qname
-+                            currentArea.levelingOffChartContact=proof
-+                        end
-+                    end
-                     score.held=h~=nil
-                     score.journeyLiveIncomplete=liveIncomplete and true or nil
-                     score.journeyOutdoorCounterConflict=liveIncomplete=="outdoor_combat" or nil
-@@ -5368,6 +5384,7 @@ function AT.BuildLevelGuide(playerLevel,size)
-     return {level=level,size=size,places=places,currentMap=currentMap,currentPlaceID=currentArea and currentArea.id,
-         rawPlayerMap=rawCurrent,currentPlaceName=currentArea and currentArea.name,
-         levelingLocalExclusions=currentArea and currentArea.levelingLocalExclusions,
-+        levelingOffChartContact=currentArea and currentArea.levelingOffChartContact,
-         disabledLevelingStarts=currentArea and currentArea.disabledLevelingStarts,
-         levelingGatedStockStarts=currentArea and currentArea.levelingGatedStockStarts,
-         levelingDungeonPaidStarts=currentArea and currentArea.levelingDungeonPaidStarts,
-diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
-index 13be988789da1912e6bfcc2d9547fbab85aa3720..2ebdcb43e13b0c5219b8e48ab7aebb0e6769014e 100644
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -6711,13 +6711,25 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
-             elseif r and r.compared and not r.incompleteComparison then
-                 local here=r.compared
-                 if here.paid>0 or here.active>0 or here.confirmed==0 and a.confirmed>0 then
--                    comparison=("%d vs %d confirmed"):format(a.confirmed,here.confirmed)
--                    local detail=(here.fees or 0)>0 and ("%d need coins before payout"):format(here.fees)
--                        or here.paid>0 and ("%d already done"):format(here.paid)
--                        or here.active>0 and ("%d already in log"):format(here.active)
--                        or here.scouts>0 and ("%d scout only"):format(here.scouts)
--                        or "no starts confirmed"
--                    upside=here.name.." / "..detail
-+                    local lead=r.recommended
-+                    if r.localComparison and (lead.group>0 or here.group>0) then
-+                        -- Use the same party scope as Top 10 and the hover
-+                        -- receipt. The offer remains real, but isn't a plan start.
-+                        comparison=("%d vs %d plan starts"):format(lead.confirmed,here.confirmed)
-+                        upside=here.group>0 and lead.group>0 and "Group offers outside both plans"
-+                            or here.group>0 and ("%d group %s outside the local plan"):format(
-+                                here.group,here.group==1 and "offer" or "offers")
-+                            or ("%d destination group %s not counted"):format(
-+                                lead.group,lead.group==1 and "offer" or "offers")
-+                    else
-+                        comparison=("%d vs %d confirmed"):format(a.confirmed,here.confirmed)
-+                        local detail=(here.fees or 0)>0 and ("%d need coins before payout"):format(here.fees)
-+                            or here.paid>0 and ("%d already done"):format(here.paid)
-+                            or here.active>0 and ("%d already in log"):format(here.active)
-+                            or here.scouts>0 and ("%d scout only"):format(here.scouts)
-+                            or "no starts confirmed"
-+                        upside=here.name.." / "..detail
-+                    end
-                 end
+@@ -1121,10 +1121,9 @@ local outdoorWitnessedPaid={
+     [99101]={4,9,215,0,"Our Ancient Enemy",2,1412,3222,"Brave Wildrunner",99081,nil,nil,"Grim Tidings",0.4683,0.6383,"aa2aaaaa4e0ab3b2"},
+ }
+ do
+-    -- The deferred Search path is limited to already-authored single,
+-    -- local payout edges. Index these definitions once; the Search event
+-    -- must not scan a zone or query the client for possible starters.
+-    local chartsByPrior={}
++    -- Index only authored local payout edges. Search never scans a zone
++    -- or queries the client for possible starters.
++    local chartsByPrior,groupsByPrior={},{}
+     for _,rules in ipairs({outdoorPaidPrior,outdoorWitnessedPaid}) do
+         for _,rule in pairs(rules) do
+             local prior,chart=rule[10],rule[7]
+@@ -1134,9 +1133,44 @@ do
              end
          end
-@@ -9691,9 +9703,29 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
-                 self.summary:SetText(work.name.."\n"..work.text)
-                 self.next:SetText("No verified route for this step.")
-             else
--                self.title:SetText("No verified leveling pickup")
--                self.summary:SetText("Recorded leads aren't confirmed quests. There isn't a verified reason to travel for them.")
--                self.next:SetText("The guide updates as the game reports new offers or quest history.")
-+                local snapshot=w.result
-+                local proof=why=="scout" and frame.areaMode=="leveling" and snapshot.levelingOffChartContact
-+                local follow=parent.expeditionFollow
-+                if proof and not (gate or snapshot.localStarterUnreadable or frame.dungeonManualOwner
-+                    or not desk or desk.preview or desk.followHere or desk.chosen or desk.chapterRun
-+                    or desk.roadbook or desk.focusStamp or desk.reading or follow and follow:HasAcceptedIntent())
-+                    and proof.owner==AT.char and proof.guid==characterKey()
-+                    and proof.faction==read(UnitFactionGroup,"player") and proof.level==read(AT.GetLiveLevelGuideLevel)
-+                    and proof.map==snapshot.currentMap and proof.rawMap==read(C_Map and C_Map.GetBestMapForUnit,"player")
-+                    and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false and read(IsInRaid)==false
-+                    and safeTitle(proof.title) and safeTitle(proof.actor) and safeTitle(proof.priorTitle) then
-+                    self.tag:SetText(here and ("CHAPTER CHECK / "..here) or "LOCAL CHAPTER CHECK")
-+                    self.title:SetText("Check the next chapter nearby")
-+                    self.summary:SetText(("%s / Ask %s about this quest."):format(proof.title,proof.actor))
-+                    local paid=proof.priorCount>1 and ("Completed all "..proof.priorCount.." required steps.")
-+                        or proof.priorTitle==proof.title and "Previous step completed."
-+                        or ("Completed "..proof.priorTitle..".")
-+                    self.next:SetText(paid.." Pickup unconfirmed. XP not verified.")
-+                else
-+                    self.title:SetText("No verified leveling pickup")
-+                    self.summary:SetText("Recorded leads aren't confirmed quests. There isn't a verified reason to travel for them.")
-+                    self.next:SetText("The guide updates as the game reports new offers or quest history.")
+     end
+-    function AT.HasLevelingSearchPayoutEdge(paid,chart)
++    for q,rule in pairs(outdoorPaidGroup) do
++        local chart,required=rule[7],rule[10]
++        if positive(chart) and type(required)=="table" and #required>=2 and #required<=3 and not rule[11] then
++            for _,prior in ipairs(required) do
++                if positive(prior) then
++                    local charts=groupsByPrior[prior] or {}
++                    local bucket=charts[chart] or {}
++                    bucket[#bucket+1]={quest=q,side=rule[6],required=required}
++                    charts[chart],groupsByPrior[prior]=bucket,charts
 +                end
-             end
++            end
++        end
++    end
++    function AT.HasLevelingSearchPayoutEdge(paid,chart,s)
+         local charts=chartsByPrior[paid]
+-        return charts and charts[chart]==true
++        if charts and charts[chart]==true then return true end
++        local group=groupsByPrior[paid]
++        local bucket=group and group[chart]
++        local stamp=s and s.levelingOfferIdentity
++        local side=stamp and (stamp.faction=="Alliance" and 1 or stamp.faction=="Horde" and 2)
++        if not (side and bucket and #bucket<=2 and s.completed and s.listedQuestIDs
++            and s.pendingAccepted and s.hiddenQuestIDs) then return end
++        for _,entry in ipairs(bucket) do
++            local q=entry.quest
++            if (entry.side==0 or entry.side==side) and s.completed[q]==false
++                and not (s.listedQuestIDs[q] or s.pendingAccepted[q] or s.hiddenQuestIDs[q]) then
++                local settled=true
++                for _,prior in ipairs(entry.required) do
++                    if prior~=paid and (s.completed[prior]~=true or s.listedQuestIDs[prior]
++                        or s.pendingAccepted[prior] or s.hiddenQuestIDs[prior]) then settled=false;break end
++                end
++                if settled then return true end
++            end
++        end
++    end
++    function AT.IsDeferredLevelingSearchGroup(q,rule)
++        return rule~=nil and rule==outdoorPaidGroup[q] and type(rule[10])=="table"
++            and #rule[10]>=2 and #rule[10]<=3 and not rule[11]
+     end
+ end
+ local function verifiedOutdoorWitness(q,d,place,rule)
+@@ -1487,12 +1521,46 @@ function AT.GetLevelGuideQuestSearchZoneResolver()
          end
-         self.destination="rank"
+     end
+     local givers={AT.LevelGuideQuestGivers or {},AT.LevelGuideMoreOffers or {},AT.NQTDB and AT.NQTDB.ClassicStarts or {}}
++    local function outsideCatalogStart(q,area)
++        local d=(AT.ForeverLevelGuideQuests or {})[q]
++        if not (d and d[3]==area and safe(AT.IsForeverOutdoorQuest,q)==true) then return end
++        local native,other=givers[1][q],givers[2][q]
++        if not (plain(native) and type(native)=="table" and #native==1 and plain(other) and type(other)=="table" and #other==1) then return end
++        local r=native[1]
++        local chart=field(r,1)
++        local place=positive(chart) and zones[chart]
++        if not place or starts[q]~=nil and starts[q]~=place then return end
++        local info=mapInfo(chart)
++        local kind,reportedChart=field(info,"mapType"),field(info,"mapID")
++        if reportedChart~=nil and reportedChart~=chart or not (kind==3 or kind==2 and chart>=1453 and chart<=1458) then return end
++        local side,npc,name=field(r,4),field(r,5),field(r,6)
++        if not ((side==0 or side==1 or side==2) and positive(npc) and validName(name)) then return end
++        local x,y=field(r,2),field(r,3)
++        if not (positive(x) and x<1 and positive(y) and y<1) then return end
++        local function same(entry)
++            if not (plain(entry) and type(entry)=="table" and plain(entry[7])) then return end
++            local xx,yy,source=field(entry,2),field(entry,3),field(entry,7)
++            return field(entry,1)==chart and field(entry,4)==side and field(entry,5)==npc and field(entry,6)==name
++                and (source==nil or source==0) and positive(xx) and xx<1 and positive(yy) and yy<1
++                and abs(x-xx)+abs(y-yy)<=.004
++        end
++        if not (same(r) and same(other[1])) then return end
++        for _,entry in ipairs(givers[3][q] or {}) do if not same(entry) then return end end
++        return place
++    end
+     return function(area,q)
+         local linked=AT.ForeverDungeonsForQuest and AT.ForeverDungeonsForQuest(q)
+         if linked and #linked==1 then
+             local dungeon=dungeons[dungeonKey(linked[1])]
+             if dungeon then return {key=dungeon.id,label=dungeon.name,previewMap=dungeon.artMap} end
+         end
++        local oldDungeon=positive(area) and not linked and not categories[area] and dungeonAreas[area]
++        local outside=oldDungeon and outsideCatalogStart(q,area)
++        if outside then
++            -- Correct only the Search grouping. The quest's historical
++            -- preview and its independently verified giver remain separate.
++            return {key=outside.id,label=outside.name,previewMap=oldDungeon.artMap}
++        end
+         if positive(area) then
+             local cached=fromArea[area]
+             if cached==nil then
+@@ -18259,7 +18327,8 @@ function AT.WatchLevelingPaidUnlock(w,paid,before,expires)
+                         elseif strict and s.completed[prior]~=true then others=false end
+                     end
+                 end
+-                if (not before or signed and signed[10]==paid) and needs and others and q.fits and q.status=="Locked follow-up" and not q.lowXP
++                if (not before or signed and (signed[10]==paid or AT.IsDeferredLevelingSearchGroup(q.id,signed)))
++                    and needs and others and q.fits and q.status=="Locked follow-up" and not q.lowXP
+                     and g and g.map==p.map and validPoint(g.x,g.y) and validName(g.name) and positive(g.entity)
+                     and not (g.displayOnly or g.startReference or g.pickup) and not ids[q.id] then
+                     ids[q.id],n={x=g.x,y=g.y,name=g.name,entity=g.entity,rule=signed},n+1
+@@ -18306,7 +18375,7 @@ function AT.RememberLevelingSearchPayout(w,paid)
+         and stamp.owner==AT.char and stamp.level==s.level and s.level<60
+         and s.rawPlayerMap==s.currentMap and s.currentPlaceID=="zone:"..s.currentMap
+         and s.listedQuestIDs and s.listedQuestIDs[paid] and not s.hiddenQuestIDs[paid]
+-        and s.completed[paid]~=true and AT.HasLevelingSearchPayoutEdge(paid,s.currentMap)) then return end
++        and s.completed[paid]~=true and AT.HasLevelingSearchPayoutEdge(paid,s.currentMap,s)) then return end
+     local now=safe(GetTime)
+     if number(now) then w.deferredSearchPayout={before=s,paid=paid,expires=now+8} end
+ end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index c376149ac85c589ce31d548544940061cf4a6b1c..d29c87af66a2abb6e65b3c6e76c9f7d236790bfe 100644
+index d29c87af66a2abb6e65b3c6e76c9f7d236790bfe..70061b2a091ab53b2a5665dd4e30368169bf87a0 100644
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1956
-+## Version: 1.5.1957
+-## Version: 1.5.1957
++## Version: 1.5.1958
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Quests.lua b/NQT/Quests.lua
-index 6484ef2624e15f8908d093d38833d3bc561fc84f..33333656ab5c274bac9283fc46926519db58d2d4 100644
---- a/NQT/Quests.lua
-+++ b/NQT/Quests.lua
-@@ -2799,7 +2799,15 @@ local function confirmedAutoCompletedMarker(id,map,x,y)
+diff --git a/NQT/Route.lua b/NQT/Route.lua
+index 7126f45e51641ccfbd6460fc45dedd3f6b6dcc06..74de5e701bd8b966a121b28ad9f8e43529038ca4 100644
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -3170,7 +3170,7 @@ local function distanceStatus()
+     if ok and finite(yards) then
+         distanceSource="map coordinates"
+         local direct=scopeWaypoint and statusQuest==-1 and selectionSource=="waypoint"
+-            and meta.exactNative and from and from.map~=meta.map
++            and meta.exactNative and from and (from.map~=meta.map or routeStatus=="planning" and yards>=.5)
+         return yards,true,direct
      end
-     if not marker then return false end
-     local current,source=call(AT.GetWalkingNavigationID)
--    if current~=id or source~="nearby" or call(M.GetBestMapForUnit,"player")~=map
-+    -- Do not carry Nearby's proof into another provider or a user pin.
-+    -- These directly selected markers have independently verified typed credit and ground.
-+    local selected=(id==835 or id==451 or id==99130) and source=="selected"
-+        and AT.db and AT.db.enabled==true
-+        and AT.db.autoFocus==false and AT.db.showQuestRoute~=false and ownedSuper~=id
-+        and rawequal(Q,C_QuestLog) and rawequal(M,C_Map) and S and rawequal(S,C_SuperTrack)
-+        and ordinary(OpenMap) and OpenMap==nil and ordinary(OpenMapAPI) and OpenMapAPI==nil
-+        and ordinary(MapWiseAPI) and MapWiseAPI==nil
-+    if current~=id or (source~="nearby" and not selected) or call(M.GetBestMapForUnit,"player")~=map
-         or zoneID(map)~=map or call(IsIndoors)~=false or call(IsInInstance)~=false
-         or call(UnitFactionGroup,"player")~=profile[2] or call(Q.IsOnQuest,id)~=true
-         or call(Q.ReadyForTurnIn,id)~=false or completed(id)
-@@ -2810,6 +2818,22 @@ local function confirmedAutoCompletedMarker(id,map,x,y)
-     if not (isType(build,"string") or finite(build)) then return false end
-     build=tonumber(build)
-     if build~=71139 and build~=71309 and build~=71346 then return false end
-+    local live,typed
-+    if selected then
-+        -- Do not project terrain or re-read the native marker while its
-+        -- known objective is still in progress or cannot be identified.
-+        live=call(Q.GetQuestObjectives,id)
-+        if not isType(live,"table") or #live<2 or #live>3 then return false end
-+        typed=exactCompletedPhaseRows(id,profile,live)
-+        if not typed then return false end
-+        local credit,pending=false,false
-+        for _,o in ipairs(typed) do
-+            if not o.finished then pending=true
-+            elseif o.type==marker[3] and (o.itemID or o.npcID)==marker[4]
-+                and o.numRequired==marker[5] then credit=true end
-+        end
-+        if not credit or not pending then return false end
-+    end
-     local player=call(M.GetPlayerMapPosition,map,"player")
-     local u,v
-     if player and ordinary(player) then u,v=call(player.GetXY,player) end
-@@ -2821,10 +2845,12 @@ local function confirmedAutoCompletedMarker(id,map,x,y)
-         or call(AT.IsRecoveredWaypointOriginGround,{map=map,x=u,y=v},w,PX,PY,Z)~=true then return false end
-     local here,wx,wy=worldPosition(map,x,y)
-     if here~=w then return false end
--    local live=call(Q.GetQuestObjectives,id)
--    if not isType(live,"table") or #live<2 or #live>3 then return false end
--    local typed=exactCompletedPhaseRows(id,profile,live)
--    if not typed then return false end
-+    if not selected then
-+        live=call(Q.GetQuestObjectives,id)
-+        if not isType(live,"table") or #live<2 or #live>3 then return false end
-+        typed=exactCompletedPhaseRows(id,profile,live)
-+        if not typed then return false end
-+    end
-     local _,_,bySlot=AT.GetObservedQuestObjectiveSpots(id,map,false,true,true,typed)
-     if not bySlot then return false end
-     local marked,pending=false,0
-@@ -2846,7 +2872,16 @@ local function confirmedAutoCompletedMarker(id,map,x,y)
-             elseif not done and d<=8^2 then return false end
-         end
-     end
--    if marked and pending>0 then return true,typed end
-+    if marked and pending>0 then
-+        if selected then
-+            local a,b=call(Q.GetNextWaypointForMap,id,map)
-+            local target,u,v=call(Q.GetNextWaypoint,id)
-+            if target~=map or not xyValid(a,b) or not xyValid(u,v) or a~=u or b~=v
-+                or math.abs(a-x)>1e-9 or math.abs(b-y)>1e-9
-+                or call(S.IsSuperTrackingQuest)~=true or getSuper()~=id then return false end
-+        end
-+        return true,typed
-+    end
-     return false
- end
- 
+     if not scopeTurnIn and not scopeWaypoint and not (IsIndoors and IsIndoors()) and C_QuestLog then
