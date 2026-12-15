@@ -1,157 +1,506 @@
+diff --git a/NQT/DungeonPreparationEvidence.lua b/NQT/DungeonPreparationEvidence.lua
+index 8453bea17dd260e05e4c3b018bbac8d5e38ac725..75b4a5077c8e280a98b40254b6519d847e064f79 100644
+--- a/NQT/DungeonPreparationEvidence.lua
++++ b/NQT/DungeonPreparationEvidence.lua
+@@ -287,6 +287,15 @@ function AT.GetDungeonPreparationEvidence(result,place,quest,status,arrival)
+         elseif qid==5282 then
+             local spirit=progress.states[382541]
+             if number(spirit.amount) then s.activeLabel=("%d/15 souls freed. %s"):format(spirit.amount,p[5]) end
++        elseif stock==329 and (qid==8968 or qid==8991) then
++            -- The shared encounter has two separate signed kill objectives.
++            -- Do not send the player back to the brazier after one is credited.
++            local jarien,sothos=progress.states[p[6][1][2]],progress.states[p[6][2][2]]
++            if jarien.done and jarien.amount==1 and not sothos.done and sothos.amount==0 then
++                s.activeLabel="Jarien is credited. Finish Sothos."
++            elseif sothos.done and sothos.amount==1 and not jarien.done and jarien.amount==0 then
++                s.activeLabel="Sothos is credited. Finish Jarien."
++            end
+         end
+     elseif isHere then
+         -- If the stock client doesn't report precise progress, this is
 diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
-index b8b2b8c655e684487a3a8053d975a6837d197283..d65c25fc8c0c714631c28f1aa07733885f856475 100644
+index d65c25fc8c0c714631c28f1aa07733885f856475..052fd45a86999cdd791f4ef0f84f7e39988d259c 100644
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -1121,10 +1121,9 @@ local outdoorWitnessedPaid={
-     [99101]={4,9,215,0,"Our Ancient Enemy",2,1412,3222,"Brave Wildrunner",99081,nil,nil,"Grim Tidings",0.4683,0.6383,"aa2aaaaa4e0ab3b2"},
- }
+@@ -394,11 +394,12 @@ local dungeonObjectiveSplits={
+ -- Localized native rows can be ID-less. Request only known item ids in
+ -- documented objective phases, never an ID guessed from displayed text.
+ local requestedPhaseItems={}
+-local function phaseItemName(id,englishName)
++local function phaseItemName(id,englishName,cachedOnly)
+     local name=safe(C_Item and C_Item.GetItemNameByID,id)
+     if validName(name) then return name end
+     local locale=safe(GetLocale)
+     if locale=="enUS" or locale=="enGB" then return englishName end
++    if cachedOnly then return end
+     if requestedPhaseItems[id]~="pending" then
+         name=safe(GetItemInfo,id)
+         if validName(name) then return name end
+@@ -408,7 +409,7 @@ local function phaseItemName(id,englishName)
+         safe(C_Item.RequestLoadItemDataByID,id)
+     end
+ end
+-local function splitDungeonProgress(q,catalog,live)
++local function splitDungeonProgress(q,catalog,live,cachedOnly)
+     local split=dungeonObjectiveSplits[q]
+     local template=catalog and catalog[10]
+     if not split then return end
+@@ -434,7 +435,7 @@ local function splitDungeonProgress(q,catalog,live)
+         local m=labels[label]
+         if m~=nil then return m end
+         for item,part in pairs(ids) do
+-            local name=phaseItemName(item,part[3])
++            local name=phaseItemName(item,part[3],cachedOnly)
+             if name==label then
+                 if m then m=false;break end
+                 m=item
+@@ -479,7 +480,7 @@ local function splitDungeonProgress(q,catalog,live)
+                 -- source NPC, or reward. Foreign clients need the item name
+                 -- from their own locale rather than an English guess.
+                 if not caption and (line==nil or line=="") then
+-                    local name=phaseItemName(item,part[3])
++                    local name=phaseItemName(item,part[3],cachedOnly)
+                     if validName(name) then caption=("%s: %d/%d"):format(name,count,need) end
+                 end
+                 if caption then pendingText[key],pendingIDs[key]=caption,item end
+@@ -1123,7 +1124,7 @@ local outdoorWitnessedPaid={
  do
--    -- The deferred Search path is limited to already-authored single,
--    -- local payout edges. Index these definitions once; the Search event
--    -- must not scan a zone or query the client for possible starters.
--    local chartsByPrior={}
-+    -- Index only authored local payout edges. Search never scans a zone
-+    -- or queries the client for possible starters.
-+    local chartsByPrior,groupsByPrior={},{}
+     -- Index only authored local payout edges. Search never scans a zone
+     -- or queries the client for possible starters.
+-    local chartsByPrior,groupsByPrior={},{}
++    local chartsByPrior,groupsByPrior,alternativesByPrior={},{},{}
      for _,rules in ipairs({outdoorPaidPrior,outdoorWitnessedPaid}) do
          for _,rule in pairs(rules) do
              local prior,chart=rule[10],rule[7]
-@@ -1134,9 +1133,44 @@ do
+@@ -1146,6 +1147,28 @@ do
              end
          end
      end
--    function AT.HasLevelingSearchPayoutEdge(paid,chart)
-+    for q,rule in pairs(outdoorPaidGroup) do
-+        local chart,required=rule[7],rule[10]
-+        if positive(chart) and type(required)=="table" and #required>=2 and #required<=3 and not rule[11] then
-+            for _,prior in ipairs(required) do
-+                if positive(prior) then
-+                    local charts=groupsByPrior[prior] or {}
-+                    local bucket=charts[chart] or {}
-+                    bucket[#bucket+1]={quest=q,side=rule[6],required=required}
-+                    charts[chart],groupsByPrior[prior]=bucket,charts
-+                end
++    local function oneFactionAlternative(rule,paid,side)
++        if not (rule and not rule[12] and positive(rule[7])
++            and not (rule[7]>=1453 and rule[7]<=1458) -- stock capital charts are not qualified
++            and positive(rule[8]) and validName(rule[9]) and (side==1 or side==2)
++            and (rule[6]==0 or rule[6]==side)) then return end
++        local required,sides=rule[10],rule[11]
++        if not (type(required)=="table" and #required==2 and positive(required[1]) and positive(required[2])
++            and required[1]~=required[2] and type(sides)=="table" and #sides==2
++            and (sides[1]==1 and sides[2]==2 or sides[1]==2 and sides[2]==1)) then return end
++        return required[sides[1]==side and 1 or 2]==paid
++    end
++    for q,rule in pairs(outdoorPaidAlternative) do
++        for i,paid in ipairs(rule[10]) do
++            local side=rule[11][i]
++            if oneFactionAlternative(rule,paid,side) then
++                local charts=alternativesByPrior[paid] or {}
++                local bucket=charts[rule[7]] or {}
++                bucket[#bucket+1]={quest=q,side=side,minimum=rule[1]}
++                charts[rule[7]],alternativesByPrior[paid]=bucket,charts
 +            end
 +        end
 +    end
-+    function AT.HasLevelingSearchPayoutEdge(paid,chart,s)
+     function AT.HasLevelingSearchPayoutEdge(paid,chart,s)
          local charts=chartsByPrior[paid]
--        return charts and charts[chart]==true
-+        if charts and charts[chart]==true then return true end
-+        local group=groupsByPrior[paid]
-+        local bucket=group and group[chart]
-+        local stamp=s and s.levelingOfferIdentity
-+        local side=stamp and (stamp.faction=="Alliance" and 1 or stamp.faction=="Horde" and 2)
-+        if not (side and bucket and #bucket<=2 and s.completed and s.listedQuestIDs
-+            and s.pendingAccepted and s.hiddenQuestIDs) then return end
-+        for _,entry in ipairs(bucket) do
-+            local q=entry.quest
-+            if (entry.side==0 or entry.side==side) and s.completed[q]==false
-+                and not (s.listedQuestIDs[q] or s.pendingAccepted[q] or s.hiddenQuestIDs[q]) then
-+                local settled=true
-+                for _,prior in ipairs(entry.required) do
-+                    if prior~=paid and (s.completed[prior]~=true or s.listedQuestIDs[prior]
-+                        or s.pendingAccepted[prior] or s.hiddenQuestIDs[prior]) then settled=false;break end
-+                end
-+                if settled then return true end
+         if charts and charts[chart]==true then return true end
+@@ -1153,18 +1176,30 @@ do
+         local bucket=group and group[chart]
+         local stamp=s and s.levelingOfferIdentity
+         local side=stamp and (stamp.faction=="Alliance" and 1 or stamp.faction=="Horde" and 2)
+-        if not (side and bucket and #bucket<=2 and s.completed and s.listedQuestIDs
++        if not (side and s.completed and s.listedQuestIDs
+             and s.pendingAccepted and s.hiddenQuestIDs) then return end
+-        for _,entry in ipairs(bucket) do
+-            local q=entry.quest
+-            if (entry.side==0 or entry.side==side) and s.completed[q]==false
+-                and not (s.listedQuestIDs[q] or s.pendingAccepted[q] or s.hiddenQuestIDs[q]) then
+-                local settled=true
+-                for _,prior in ipairs(entry.required) do
+-                    if prior~=paid and (s.completed[prior]~=true or s.listedQuestIDs[prior]
+-                        or s.pendingAccepted[prior] or s.hiddenQuestIDs[prior]) then settled=false;break end
++        local function unheldSearchTarget(q)
++            return s.completed[q]==false and not (s.listedQuestIDs[q] or s.pendingAccepted[q] or s.hiddenQuestIDs[q])
++        end
++        if bucket and #bucket<=2 then
++            for _,entry in ipairs(bucket) do
++                if (entry.side==0 or entry.side==side) and unheldSearchTarget(entry.quest) then
++                    local settled=true
++                    for _,prior in ipairs(entry.required) do
++                        if prior~=paid and (s.completed[prior]~=true or s.listedQuestIDs[prior]
++                            or s.pendingAccepted[prior] or s.hiddenQuestIDs[prior]) then settled=false;break end
++                    end
++                    if settled then return true end
+                 end
+-                if settled then return true end
 +            end
 +        end
-+    end
-+    function AT.IsDeferredLevelingSearchGroup(q,rule)
-+        return rule~=nil and rule==outdoorPaidGroup[q] and type(rule[10])=="table"
-+            and #rule[10]>=2 and #rule[10]<=3 and not rule[11]
++        -- Only this chart and the one applicable faction edge can retain
++        -- a deferred witness; there is no history or native read here.
++        local alternatives=alternativesByPrior[paid]
++        local options=alternatives and alternatives[chart]
++        if options and #options<=2 and positive(s.level) then
++            for _,entry in ipairs(options) do
++                if entry.side==side and s.level>=entry.minimum and unheldSearchTarget(entry.quest) then return true end
+             end
+         end
      end
+@@ -1172,6 +1207,9 @@ do
+         return rule~=nil and rule==outdoorPaidGroup[q] and type(rule[10])=="table"
+             and #rule[10]>=2 and #rule[10]<=3 and not rule[11]
+     end
++    function AT.IsDeferredLevelingSearchAlternative(q,rule,paid,side)
++        return rule~=nil and rule==outdoorPaidAlternative[q] and oneFactionAlternative(rule,paid,side)
++    end
  end
  local function verifiedOutdoorWitness(q,d,place,rule)
-@@ -1487,12 +1521,46 @@ function AT.GetLevelGuideQuestSearchZoneResolver()
-         end
-     end
-     local givers={AT.LevelGuideQuestGivers or {},AT.LevelGuideMoreOffers or {},AT.NQTDB and AT.NQTDB.ClassicStarts or {}}
-+    local function outsideCatalogStart(q,area)
-+        local d=(AT.ForeverLevelGuideQuests or {})[q]
-+        if not (d and d[3]==area and safe(AT.IsForeverOutdoorQuest,q)==true) then return end
-+        local native,other=givers[1][q],givers[2][q]
-+        if not (plain(native) and type(native)=="table" and #native==1 and plain(other) and type(other)=="table" and #other==1) then return end
-+        local r=native[1]
-+        local chart=field(r,1)
-+        local place=positive(chart) and zones[chart]
-+        if not place or starts[q]~=nil and starts[q]~=place then return end
-+        local info=mapInfo(chart)
-+        local kind,reportedChart=field(info,"mapType"),field(info,"mapID")
-+        if reportedChart~=nil and reportedChart~=chart or not (kind==3 or kind==2 and chart>=1453 and chart<=1458) then return end
-+        local side,npc,name=field(r,4),field(r,5),field(r,6)
-+        if not ((side==0 or side==1 or side==2) and positive(npc) and validName(name)) then return end
-+        local x,y=field(r,2),field(r,3)
-+        if not (positive(x) and x<1 and positive(y) and y<1) then return end
-+        local function same(entry)
-+            if not (plain(entry) and type(entry)=="table" and plain(entry[7])) then return end
-+            local xx,yy,source=field(entry,2),field(entry,3),field(entry,7)
-+            return field(entry,1)==chart and field(entry,4)==side and field(entry,5)==npc and field(entry,6)==name
-+                and (source==nil or source==0) and positive(xx) and xx<1 and positive(yy) and yy<1
-+                and abs(x-xx)+abs(y-yy)<=.004
-+        end
-+        if not (same(r) and same(other[1])) then return end
-+        for _,entry in ipairs(givers[3][q] or {}) do if not same(entry) then return end end
-+        return place
-+    end
-     return function(area,q)
-         local linked=AT.ForeverDungeonsForQuest and AT.ForeverDungeonsForQuest(q)
-         if linked and #linked==1 then
-             local dungeon=dungeons[dungeonKey(linked[1])]
-             if dungeon then return {key=dungeon.id,label=dungeon.name,previewMap=dungeon.artMap} end
-         end
-+        local oldDungeon=positive(area) and not linked and not categories[area] and dungeonAreas[area]
-+        local outside=oldDungeon and outsideCatalogStart(q,area)
-+        if outside then
-+            -- Correct only the Search grouping. The quest's historical
-+            -- preview and its independently verified giver remain separate.
-+            return {key=outside.id,label=outside.name,previewMap=oldDungeon.artMap}
-+        end
-         if positive(area) then
-             local cached=fromArea[area]
-             if cached==nil then
-@@ -18259,7 +18327,8 @@ function AT.WatchLevelingPaidUnlock(w,paid,before,expires)
+     if not (rule and d and place.kind=="zone" and place.map==rule[7] and d[5]==rule[16]) then return end
+@@ -18327,7 +18365,8 @@ function AT.WatchLevelingPaidUnlock(w,paid,before,expires)
                          elseif strict and s.completed[prior]~=true then others=false end
                      end
                  end
--                if (not before or signed and signed[10]==paid) and needs and others and q.fits and q.status=="Locked follow-up" and not q.lowXP
-+                if (not before or signed and (signed[10]==paid or AT.IsDeferredLevelingSearchGroup(q.id,signed)))
-+                    and needs and others and q.fits and q.status=="Locked follow-up" and not q.lowXP
+-                if (not before or signed and (signed[10]==paid or AT.IsDeferredLevelingSearchGroup(q.id,signed)))
++                if (not before or signed and (signed[10]==paid or AT.IsDeferredLevelingSearchGroup(q.id,signed)
++                    or AT.IsDeferredLevelingSearchAlternative(q.id,signed,paid,side)))
+                     and needs and others and q.fits and q.status=="Locked follow-up" and not q.lowXP
                      and g and g.map==p.map and validPoint(g.x,g.y) and validName(g.name) and positive(g.entity)
                      and not (g.displayOnly or g.startReference or g.pickup) and not ids[q.id] then
-                     ids[q.id],n={x=g.x,y=g.y,name=g.name,entity=g.entity,rule=signed},n+1
-@@ -18306,7 +18375,7 @@ function AT.RememberLevelingSearchPayout(w,paid)
-         and stamp.owner==AT.char and stamp.level==s.level and s.level<60
-         and s.rawPlayerMap==s.currentMap and s.currentPlaceID=="zone:"..s.currentMap
-         and s.listedQuestIDs and s.listedQuestIDs[paid] and not s.hiddenQuestIDs[paid]
--        and s.completed[paid]~=true and AT.HasLevelingSearchPayoutEdge(paid,s.currentMap)) then return end
-+        and s.completed[paid]~=true and AT.HasLevelingSearchPayoutEdge(paid,s.currentMap,s)) then return end
-     local now=safe(GetTime)
-     if number(now) then w.deferredSearchPayout={before=s,paid=paid,expires=now+8} end
+@@ -18819,6 +18858,48 @@ function AT.FollowLevelingLocation(self)
+     end
  end
+ end
++-- An item update can settle one dungeon leg without changing the
++-- quest's overall Ready flag. Recheck only the displayed current root.
++function AT.HasFocusedDungeonSplitLegChange(self)
++    local s,d,q=self.result,self.dungeonDossier,self.mapButton and self.mapButton.quest
++    local scope=s and s.levelingOfferIdentity
++    local place=self.renderedPlaceID
++    local id=q and q.id
++    local progress=q and q.journeySplitDungeonProgress
++    if not (positive(id) and dungeonObjectiveSplits[id] and q.held and q.confirmed and q.status=="In log"
++        and not (q.journeyFailed or q.journeyUnavailable) and q.journeySplitDungeonID==place
++        and type(progress)=="table" and positive(progress.pending) and type(progress[place])=="boolean"
++        and self:IsVisible() and AT.db and AT.db.enabled~=false and self.dungeonDossierTab:IsVisible()
++        and self.dungeonDossierShowing=="quest" and self.selectedQuest==id and d and d.id==id and d.focus==id
++        and self.dungeonDossierScopePlace==place and not self.openDungeonPrerequisite
++        and scope and scope.owner==AT.char and scope.owner==self.dungeonDossierOwner
++        and validName(scope.guid) and scope.guid==self.dungeonDossierGUID and scope.guid==safe(UnitGUID,"player")
++        and scope.faction==safe(UnitFactionGroup,"player") and (scope.faction=="Alliance" or scope.faction=="Horde")
++        and scope.level==s.level and scope.level==AT.GetLiveLevelGuideLevel()
++        and positive(scope.rawMapID) and scope.rawMapID==s.rawPlayerMap
++        and scope.rawMapID==safe(M and M.GetBestMapForUnit,"player")
++        and s.listedQuestIDs[id] and not s.hiddenQuestIDs[id]
++        and not s.retiredPending[id]) then return false end
++    local version,build=safe(GetBuildInfo)
++    if version~="1.60.1" or (build~="71139" and build~="71309" and build~="71346") then return false end
++    local members=safe(AT.ForeverDungeonsForQuest,id)
++    if type(members)~="table" or #members<2 then return false end
++    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[id]
++    if not (def and def[9]==q.name and safe(Q and Q.IsOnQuest,id)==true
++        and safe(Q and Q.IsFailed,id)==false and safe(Q and Q.IsQuestDisabledForSession,id)==false
++        and safe(Q and Q.IsQuestFlaggedCompleted,id)==false and not AT.HasLevelGuideReadyPopup(id)) then return false end
++    local index=safe(Q and Q.GetLogIndexForQuestID,id)
++    local row=positive(index) and index%1==0 and index<=512 and safe(Q and Q.GetInfo,index)
++    local ready=safe(Q and Q.ReadyForTurnIn,id)
++    if not (field(row,"questID")==id and field(row,"title")==q.name and field(row,"isHeader")==false
++        and field(row,"isHidden")==false and field(row,"isTask")==false and plain(row.isComplete)
++        and (row.isComplete==nil or row.isComplete==false or row.isComplete==0)
++        and (ready==false or ready==0)) then return false end
++    local fresh=splitDungeonProgress(id,def,safe(Q and Q.GetQuestObjectives,id),true)
++    return type(fresh)=="table" and positive(fresh.pending) and type(fresh[place])=="boolean"
++        and fresh[place]~=progress[place]
++end
++
+ local function buildWindow()
+     -- The Guide and Options share the NQT visual vocabulary: warm surfaces,
+     -- bronze rule, gold category stripe. This is a persistent shell, not a
+@@ -19180,6 +19261,7 @@ local function buildWindow()
+             or self.batchView and self.batchView:IsShown() then return false end
+         local scope=self.result.levelingOfferIdentity
+         if not scope or scope.owner~=AT.char or scope.guid~=safe(UnitGUID,"player") then return false end
++        if not self:HasQueuedGuideCensus() and AT.HasFocusedDungeonSplitLegChange(self) then return true end
+         for _,place in ipairs(self.result.places or {}) do
+             if place.id==self.renderedPlaceID and place.kind=="dungeon" then
+                 for _,q in ipairs(place.quests or {}) do
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index d29c87af66a2abb6e65b3c6e76c9f7d236790bfe..70061b2a091ab53b2a5665dd4e30368169bf87a0 100644
+index 70061b2a091ab53b2a5665dd4e30368169bf87a0..cb3bda902f0526e04d7c70a30b6c3b2bdaed0cbe 100644
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1957
-+## Version: 1.5.1958
+-## Version: 1.5.1958
++## Version: 1.5.1959
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Route.lua b/NQT/Route.lua
-index 7126f45e51641ccfbd6460fc45dedd3f6b6dcc06..74de5e701bd8b966a121b28ad9f8e43529038ca4 100644
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -3170,7 +3170,7 @@ local function distanceStatus()
-     if ok and finite(yards) then
-         distanceSource="map coordinates"
-         local direct=scopeWaypoint and statusQuest==-1 and selectionSource=="waypoint"
--            and meta.exactNative and from and from.map~=meta.map
-+            and meta.exactNative and from and (from.map~=meta.map or routeStatus=="planning" and yards>=.5)
-         return yards,true,direct
+diff --git a/NQT/NQTDBWalking.lua b/NQT/NQTDBWalking.lua
+index 99d84fc669b4741e45065c68ee04df23f7589000..4a0baaae338e3d97a578ac435e8ca4f12da42971 100644
+--- a/NQT/NQTDBWalking.lua
++++ b/NQT/NQTDBWalking.lua
+@@ -4858,7 +4858,7 @@ local function atlasBucket(side,fromMap,toMap,I,J)
+   end
+  end
+ end
+-local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative,typedNative,narrowRecovery,directSecond)
++local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative,typedNative,narrowRecovery,directSecond,retryScope)
+     local packed=AT.GetPackedNativeSurveyHeader and AT.NQTDB and not rawget(AT.NQTDB,"NativeSurveyLegs") and not rawget(AT.NQTDB,"HordeNativeSurveyLegs")
+     local r,store
+     if from and to and packed then r,store=AT.GetPackedNativeSurveyHeader(from.map,playerSide())
+@@ -5036,11 +5036,36 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative,type
+             if not D or D.navigationBuild~=tonumber(build) or not h then return end
+             if checkOnly then return true end
+             local p,c,d={from},{0},0
++            -- Only a literal, surveyed cross-zone pin can witness a loading
++            -- projection. All exact track/owner gates above still apply.
++            local retry=retryScope and pinTarget and leg.maps and leg.pinOnly and leg.forwardOnly
++                and not (leg.questOnly or rev or midX or tail or secondRestart) and first==1
++                and ((w==1 and ((from.map==1444 and to.map==1443) or (from.map==1443 and to.map==1444)))
++                    -- Match only the corroborated authored rows and exact current
++                    -- survey cells, not a chart-wide departure or its reverse.
++                    or (i==a[1] and j==a[2] and I==b[1] and J==b[2]
++                        and ((w==0 and from.map==1425 and to.map==1424 and b[1]==8933 and b[2]==8361
++                                and (a[1]==9401 and a[2]==8149 or a[1]==9383 and a[2]==8101))
++                            or (w==1 and from.map==1441 and to.map==1446 and a[1]==9872 and a[2]==11347
++                                and b[1]==9870 and b[2]==11562))))
+             local function push(X,Y,v)
+                 if intersects(h.rows,x,y,X,Y) then return false end
+                 local dl=sqrt((X-x)^2+(Y-y)^2)
+                 if dl>.00001 then
+-                    local projected=v or projectOut(w,X,Y,from.map) or (leg.maps and projectOut(w,X,Y,to.map))
++                    local projected=v or projectOut(w,X,Y,from.map)
++                    if not projected and leg.maps then
++                        if retry then
++                            local missing,blank
++                            projected,missing,blank=projectOut(w,X,Y,to.map,true)
++                            if blank and not projected then
++                                local chart=to.map
++                                return false,function(px,py,pz,pw,owner)
++                                    return retryScope(owner,px,py,pz,pw)
++                                        and projectOut(w,X,Y,chart,true)~=nil
++                                end
++                            end
++                        else projected=projectOut(w,X,Y,to.map) end
++                    end
+                     if not projected then return false end
+                     d=d+dl;p[#p+1]=projected;c[#p]=d
+                 end
+@@ -5049,7 +5074,8 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative,type
+             if midX and not push(midX,midY) then return end
+             for k=first,rev and 1 or #leg[3],rev and -1 or 1 do
+                 local v=leg[3][k]
+-                if not push(v[1],v[2]) then return end
++                local done,projected=push(v[1],v[2])
++                if not done then return nil,projected end
+             end
+             if tail then
+                 for k=#tail,1,-1 do if not push(tail[k][1],tail[k][2]) then return end end
+@@ -5957,9 +5983,29 @@ local function fixedGatewayTerminal(D,from,to,side,tail,sx,sy,tx,ty,startGroup,g
      end
-     if not scopeTurnIn and not scopeWaypoint and not (IsIndoors and IsIndoors()) and C_QuestLog then
+ end
+ 
+-local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective,directSecond)
++local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective,directSecond,retryScope)
++    local ordinaryPin=api.WalkPath
+     if not coastObjective then
+-        local leg=surveyedLeg(from,to,false,true,nil,nil,nil,directSecond);if leg then callback(leg);return function()end end
++        local leg,ready=surveyedLeg(from,to,false,true,nil,nil,nil,directSecond,retryScope)
++        if leg then callback(leg);return function()end end
++        if ready then
++            local finish=callback
++            callback=function(path,why,...)
++                if not path and why=="offmesh" and retryScope(nil,ready) then
++                    return finish(nil,"projection",nil,ready)
++                end
++                return finish(path,why,...)
++            end
++            local walk=ordinaryPin
++            ordinaryPin=function(a,b,c,cb,work,strict)
++                local cancel,why=walk(a,b,c,cb,work,strict)
++                if not cancel and why=="offmesh" and retryScope() then
++                    cb(nil,why)
++                    return function()end
++                end
++                return cancel,why
++            end
++        end
+     end
+     local D=data(from)
+     local db=AT.NQTDB and AT.NQTDB.MapPinDryLinks
+@@ -6019,7 +6065,7 @@ local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective,dire
+         and (from.map==1445 and to.map==1411 or from.map==1411 and to.map==1445)
+     local eastOrder=not (coastObjective or same or shortcut or allowReverse or allowRelay) and D and D.world==0
+         and from and to and from.map==1420 and to.map==1437
+-    if not (domainOK or allowReverse or allowRelay or same or shortcut or corridor or eastOrder) then return api.WalkPath(owner,from,to,callback,onWork,true) end
++    if not (domainOK or allowReverse or allowRelay or same or shortcut or corridor or eastOrder) then return ordinaryPin(owner,from,to,callback,onWork,true) end
+     local saved=verified[from]
+     local _,sx,sy,witness=startCell(from)
+     local tx,ty=transform(D,to,false)
+@@ -6028,7 +6074,7 @@ local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective,dire
+     local function existing()
+         verified[from]=saved
+         if coastObjective then return nil,"unreachable" end
+-        return api.WalkPath(owner,from,to,callback,onWork,true)
++        return ordinaryPin(owner,from,to,callback,onWork,true)
+     end
+     if not coastObjective and sx and not tx then
+         local approach,why=knownPinApproach(D,from,to,build)
+@@ -11450,10 +11496,10 @@ local function verifyColdNativeCounterpart(rows,from,to)
+     return goal,verify
+ end
+ 
+-local function walkPinnedWithDryFeeders(owner,from,to,callback,onWork,directSecond)
++local function walkPinnedWithDryFeeders(owner,from,to,callback,onWork,directSecond,retryScope)
+     local bank=AT.NQTDB and AT.NQTDB.VerifiedDryPinFeeds
+     local rows=bank and from and bank[from.map]
+-    if not rows then return walkGatewayPath(owner,from,to,callback,onWork,nil,directSecond) end
++    if not rows then return walkGatewayPath(owner,from,to,callback,onWork,nil,directSecond,retryScope) end
+     -- Never preempt an existing route or convert a busy/wrong-floor/unsafe
+     -- refusal into a signed one. This is a fallback for genuine graph misses.
+     local function resolved(path,reason,...)
+@@ -11463,7 +11509,7 @@ local function walkPinnedWithDryFeeders(owner,from,to,callback,onWork,directSeco
+         end
+         return callback(path,reason,...)
+     end
+-    local cancel,reason=walkGatewayPath(owner,from,to,resolved,onWork,nil,directSecond)
++    local cancel,reason=walkGatewayPath(owner,from,to,resolved,onWork,nil,directSecond,retryScope)
+     if not cancel and reason=="unreachable" then
+         local path=exactDryPinFeeder(rows,from,to)
+         if path then callback(path);return function() end end
+@@ -11471,11 +11517,11 @@ local function walkPinnedWithDryFeeders(owner,from,to,callback,onWork,directSeco
+     return cancel,reason
+ end
+ 
+-local function walkPinnedStock(owner,from,to,callback,onWork,directSecond)
++local function walkPinnedStock(owner,from,to,callback,onWork,directSecond,retryScope)
+     local proofs=AT.NQTDB and AT.NQTDB.NativeColdChartCounterparts
+     local scoped=proofs and from and proofs[from.map]
+     local native=scoped and to and scoped[to.map]
+-    if not native then return walkPinnedWithDryFeeders(owner,from,to,callback,onWork,directSecond) end
++    if not native then return walkPinnedWithDryFeeders(owner,from,to,callback,onWork,directSecond,retryScope) end
+     local stopped,primary,alternate
+     local function fallback()
+         if stopped then return false end
+@@ -11507,7 +11553,7 @@ local function walkPinnedStock(owner,from,to,callback,onWork,directSecond)
+         return callback(path,reason,...)
+     end
+     local reason
+-    primary,reason=walkPinnedWithDryFeeders(owner,from,to,resolved,onWork,directSecond)
++    primary,reason=walkPinnedWithDryFeeders(owner,from,to,resolved,onWork,directSecond,retryScope)
+     if not primary and not (reason=="unreachable" and fallback()) then return nil,reason end
+     return function()
+         stopped=true
+@@ -13546,7 +13592,11 @@ function AT.GetPublishedOpenMapSurveyedChart(path,verify,module,expectedRead)
+     if stock and path.surveyedNarrowOrigin and stock.current(path,module,expectedRead) then return stock.map,true end
+ end
+ 
+-function api.WalkPinnedPath(owner,from,to,callback,onWork,directRaw)
++function AT.IsBundledSurveyedPinProjectionMethod(method)
++    return rawequal(method,api.WalkPinnedPath)
++end
++
++function api.WalkPinnedPath(owner,from,to,callback,onWork,directRaw,retryScope)
+     if from and from.surveyedNarrowOrigin then
+         local W,X,Y=project(from)
+         local _,_,z=call(UnitPosition,"player")
+@@ -13596,7 +13646,7 @@ function api.WalkPinnedPath(owner,from,to,callback,onWork,directRaw)
+         local directSecond=from and to and (from.map==1442 or from.map==1445)
+             and from.map==to.map and type(directRaw)=="table" and directRaw.map==to.map
+             and directRaw.x==to.x and directRaw.y==to.y
+-        return walkPinnedStock(owner,from,to,callback,onWork,directSecond)
++        return walkPinnedStock(owner,from,to,callback,onWork,directSecond,retryScope)
+     end
+     local function resolved(path,why,...)
+         if not path and why=="unreachable" then
+diff --git a/NQT/Walking.lua b/NQT/Walking.lua
+index b6c6250df99d6eb1f383596192094c7a29c3350b..5fa63c716d8e4d691db617bee20a47141c6d9239 100644
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -1704,12 +1704,16 @@ end
+ local function retriesProjection(failure,owner,now)
+     if not (failure and failure.quest==WAYPOINT_ID and failure.reason=="projection" and not failure.retriedProjection
+         and owner and (owner.nativeOwner or owner.openOwner) and (failure.nativeOwner or failure.openOwner)) then return false end
+-    if not rawequal(owner.nativeOwner,failure.nativeOwner) or not rawequal(owner.openOwner,failure.openOwner) then return true end
++    local scoped=failure.surveyedProjectionEpoch
++    if scoped and scoped~=nativePinPlacementRevision then return false end
++    if not rawequal(owner.nativeOwner,failure.nativeOwner) or not rawequal(owner.openOwner,failure.openOwner) then
++        return not scoped
++    end
+     -- Same pin, same owner: release the cooldown once only after a
+     -- positive round trip at the exact failed vertex. No blind solve and
+     -- no repeated API scan while the client is still returning no chart.
+     if owner.nativeRawChart~=failure.nativeRawChart then return false end
+-    local z,world=currentFloorSample()
++    local z,world,x,y=currentFloorSample()
+     if z==nil or failure.originZ==nil or world~=failure.originWorld or math.abs(z-failure.originZ)>=RETRY_FLOOR_YARDS then
+         return false
+     end
+@@ -1718,7 +1722,7 @@ local function retriesProjection(failure,owner,now)
+     local at=failure.probeAt
+     if not finite(now) or not finite(at) or now<at or now-at<.25 then return false end
+     failure.probeAt=now
+-    if safe(failure.projectionReady)==true then
++    if safe(failure.projectionReady,x,y,z,world,owner)==true then
+         failure.probeReady,failure.projectionReady=true,nil
+         return true
+     end
+@@ -4087,6 +4091,9 @@ local function fail(job, reason, projectionReady)
+         autoAuthority=job.autoAuthority,
+         retriedProjection=retriedProjection,probeAt=now,
+         projectionReady=reason=="projection" and not job.road and type(projectionReady)=="function" and projectionReady or nil,
++        surveyedProjectionEpoch=reason=="projection" and type(projectionReady)=="function"
++            and job.surveyedChartRaw and rawequal(job.surveyedChartRaw.projectionReady,projectionReady)
++            and nativePinPlacementRevision or nil,
+         -- A provider refusal is evidence only for the settlement rules
+         -- that were known when that solve began.
+         faction=job.faction,originZ=job.originZ,originWorld=job.originWorld,
+@@ -4946,6 +4953,33 @@ end
+ local function requestPath(job)
+     if not job.best then failDestination(job,"unreachable"); return end
+     local method=job.quest==WAYPOINT_ID and not job.road and job.api.WalkPinnedPath or job.api.WalkPath
++    local surveyed=job.surveyedChartRaw
++    if surveyed and exactDryRetryGoal(surveyed,job.best)
++        and AT.IsBundledSurveyedPinProjectionMethod and AT.IsBundledSurveyedPinProjectionMethod(method) then
++        local original,chart=C_Map,job.nativeRawChart
++        local place,native=method,job.nativeOwner
++        local px,py,pz,pw=job.originWorldX,job.originWorldY,job.originZ,job.originWorld
++        local db,character,epoch=AT.db,AT.char,nativePinPlacementRevision
++        local forward,inverse=original.GetWorldPosFromMapPos,original.GetMapPosFromWorldPos
++        local function current(owner,x,y,z,world)
++            if C_Map~=original or AT.db~=db or AT.char~=character
++                or db.enabled==false or db.showQuestRoute==false
++                or original.GetWorldPosFromMapPos~=forward or original.GetMapPosFromWorldPos~=inverse
++                or nativePinPlacementRevision~=epoch or not rawequal(nativeRoutingOwner,native) then return false end
++            if not owner then
++                if type(x)=="function" then surveyed.projectionReady=x end
++                return true
++            end
++            return rawequal(owner.nativeOwner,native) and not owner.openOwner and not owner.nativeProjection
++                and owner.nativeRawChart==chart and exactDryRetryGoal(owner.directManualRaw,surveyed)
++                and finite(x) and finite(y) and finite(z) and world==pw
++                and math.abs(z-pz)<=.10
++                and (x-px)^2+(y-py)^2<=.20^2
++        end
++        method=function(owner,from,target,done,onWork)
++            return place(owner,from,target,done,onWork,nil,current)
++        end
++    end
+     local raw=job.directRestartRaw
+     if raw and method==job.api.WalkPinnedPath and exactDryRetryGoal(raw,job.best) then
+         local original=method
+@@ -6353,6 +6387,17 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic)
+             rawPin=cache.rawPin,nativeProjection=cache.nativeProjection,autoAuthority=cache.autoAuthority,
+             firstSwitchPOI=cache.firstSwitchPOI,firstNativeReady=cache.firstNativeReady}
+         local nativeRestart=cache.directManualRaw
++        if quest==WAYPOINT_ID and source=="waypoint" and not road and nativeRestart
++            and cache.nativeOwner and not cache.openOwner and not cache.nativeProjection
++            and cache.nativeRawChart==nativeRestart.map
++            and finite(originZ) and finite(originWorldX) and finite(originWorldY)
++            and not (from.surveyedNarrowOrigin or from.manualTaxiPaint or from.coldCapitalSource)
++            and ((originWorld==1 and ((from.map==1444 and nativeRestart.map==1443)
++                    or (from.map==1443 and nativeRestart.map==1444)
++                    or (from.map==1441 and nativeRestart.map==1446)))
++                or (originWorld==0 and from.map==1425 and nativeRestart.map==1424)) then
++            state.surveyedChartRaw={map=nativeRestart.map,x=nativeRestart.x,y=nativeRestart.y}
++        end
+         if quest==WAYPOINT_ID and not road and (from.map==1442 or from.map==1445)
+             and cache.nativeOwner and not cache.openOwner and not cache.nativeProjection
+             and cache.nativeRawChart==from.map and nativeRestart and nativeRestart.map==from.map then
