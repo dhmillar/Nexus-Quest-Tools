@@ -1,8 +1,8 @@
-## Nexus Quest Tools 1.5.1960
+## Nexus Quest Tools 1.5.1961
 
-- Magecraft gives the verified Azshara preparation instruction instead of a Sunken Temple objective marker when the exterior contact is the current step.
-- The Lordaeron dungeon dossier flags seven selected quests when Ready conflicts with verified missing item or boss credit.
-- Quest Search separates recorded same-level XP references from current low-level payout; no recommendation or expected reward was changed.
-- Stock GPS no longer switches back to an old OpenMap pin when its verified newer native waypoint is temporarily unreadable. It waits for a confirmed native result without drawing a guessed path.
-- Unreachable same-chart native pins now clearly label map-coordinate distance as direct, not the length of a route.
-- Rank Quest item and merchant work stops when Rank Quest is disabled; the bag input watcher and Shift-right-click interception stop when neither relevant setting is enabled.
+- Level Guide handles the verified Tanaris quest-level edge cases and restores the matching Feralas trainer pickups when you return from Quest Search.
+- Quest Search shows an explicitly unconfirmed, approximate recorded NPC contact for 12 more Alliance quests when no stronger current pickup is known. These historical contacts do not add pins or routes.
+- Clearing a World Map waypoint through OpenMap no longer deletes a newer Blizzard waypoint when the game has not made the newer marker readable yet. Normal clears still work.
+- Bag locks follow the actual item when stock bag slots are reused. An outdated lock cannot change the lock on the item that replaced it.
+- Vendor page changes clear stale item-level and rarity labels without making the addon rescan the bags. Reused Auction House rows no longer carry a completed-Writ badge into a different or still-loading listing.
+- Disabled Hunter Deadzone, Map Coordinates, macro portraits, and bag item-level displays stop their corresponding background work where tested. Turning item levels back on refreshes the current items, and Map Coordinates do not keep sampling while the map is closed.

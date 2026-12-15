@@ -1,863 +1,1445 @@
-diff --git a/NQT/BagItemLocks.lua b/NQT/BagItemLocks.lua
-index bc525977ca7724f0b5e00cc0438813be19aa99fd..f38d4097df4253f3d6bf9c40dc76620d80ae255e 100644
+--- a/NQT/BagItemLevels.lua
++++ b/NQT/BagItemLevels.lua
+@@ -1,10 +1,12 @@
+ local _, AT = ...
+ local buttons = setmetatable({}, {__mode = "k"})
+ local frames = setmetatable({}, {__mode = "k"})
+-local requested, pending = {}, {}
++local requested, pending, merchantPending = {}, {}, {}
+ local generation = 0
+-local eventFrame, scheduled
+-local customCore, merchantFrame, merchantHooks
++local eventFrame, scheduled, merchantScheduled
++local customCore,merchantHost,merchantHooks
++local merchantWatched=setmetatable({},{__mode="k"})
++local running=false
+ local bgrFrames=setmetatable({}, {__mode="k"})
+ local merchantEntries=setmetatable({}, {__mode="k"})
+ local merchantClosed=false
+@@ -60,9 +62,10 @@
+     entry.label:SetTextColor(itemColor(entry.quality))
+     entry.label:Show()
+ end
+-local function waitForData(itemID)
++local function waitForData(itemID,forMerchant)
+     if not is(itemID, "number") or itemID <= 0 then return end
+-    pending[itemID] = true
++    local waiting=forMerchant and merchantPending or pending
++    waiting[itemID] = true
+     if requested[itemID] then return end
+     requested[itemID] = true
+     call(C_Item and C_Item.RequestLoadItemDataByID, itemID)
+@@ -118,12 +121,17 @@
+     if not buttons[button] then
+         if call(InCombatLockdown) then return end
+         buttons[button] = {}
++        local function repaint(b)
++            if enabled() then paint(b) end
++        end
+         if hooksecurefunc and type(button.Update) == "function" then
+-            pcall(hooksecurefunc, button, "Update", paint)
++            pcall(hooksecurefunc, button, "Update", repaint)
+         end
+         if type(button.HookScript) == "function" then
+-            pcall(button.HookScript, button, "OnShow", paint)
+-            pcall(button.HookScript, button, "OnHide", function(b) clear(buttons[b]) end)
++            pcall(button.HookScript, button, "OnShow", repaint)
++            pcall(button.HookScript, button, "OnHide", function(b)
++                if enabled() then clear(buttons[b]) end
++            end)
+         end
+     end
+     paint(button)
+@@ -154,11 +162,29 @@
+     end
+     refreshFrame(frame)
+ end
++local function cancelRefresh()
++    local old=scheduled
++    scheduled=nil
++    if old and old.timer then call(old.timer.Cancel,old.timer) end
++end
++local function cancelMerchantRefresh()
++    local old=merchantScheduled
++    merchantScheduled=nil
++    if old and old.timer then call(old.timer.Cancel,old.timer) end
++end
+ local function refreshSoon()
+     if scheduled or not enabled() then return end
+-    scheduled = true
+-    local function run() scheduled = nil; AT.RefreshBagItemLevels() end
+-    if C_Timer and C_Timer.After then C_Timer.After(0, run) else run() end
++    cancelMerchantRefresh() -- the pending bag pass already includes merchant
++    local ticket={}
++    scheduled=ticket
++    local function run()
++        if scheduled~=ticket then return end
++        scheduled=nil
++        if enabled() then AT.RefreshBagItemLevels() end
++    end
++    if C_Timer and type(C_Timer.NewTimer)=="function" then ticket.timer=C_Timer.NewTimer(0,run)
++    elseif C_Timer and type(C_Timer.After)=="function" then C_Timer.After(0,run)
++    else run() end
+ end
+ local function visitCustomBags()
+     local q = _G.EnhanceQoL
+@@ -187,9 +213,23 @@
+     end
+ end
+ local function clearMerchant()
++    merchantPending={}
+     for _,entry in pairs(merchantEntries) do clear(entry) end
+ end
++local function merchantRow(frame,slot,button,perPage)
++    local page=frame.page
++    if not is(page,"number") or page<1 or page%1~=0 or not is(perPage,"number")
++        or perPage<1 or perPage>50 or perPage%1~=0 or not button
++        or not is(button.hasItem,"boolean") or not button.hasItem
++        or call(button.IsVisible,button)~=true then return end
++    local index=call(button.GetID,button)
++    if not is(index,"number") or index~=(page-1)*perPage+slot then return end
++    local link=button.link
++    if not is(link,"string") then link=nil end
++    return index,link
++end
+ local function paintMerchant()
++    merchantPending={}
+     local frame=_G.MerchantFrame
+     if not enabled() or merchantClosed or not frame or call(frame.IsShown,frame)~=true or frame.selectedTab~=1 then
+         clearMerchant()
+@@ -200,47 +240,109 @@
+     local seen={}
+     for slot=1,perPage do
+         local button=_G["MerchantItem"..slot.."ItemButton"]
+-        local index=button and call(button.GetID,button)
+-        if button and call(button.IsShown,button)==true and is(index,"number") and index>=1 and index<=count then
++        local index,boundLink=merchantRow(frame,slot,button,perPage)
++        if index and index<=count then
+             seen[button]=true
+             local entry=merchantEntries[button] or {}
+             merchantEntries[button]=entry
+             local link=call(GetMerchantItemLink,index)
+             local itemID=call(GetMerchantItemID,index)
+-            entry.level=nil
+-            if is(link,"string") and link:find("|Hitem:",1,true) then
++            entry.level,entry.host,entry.slot,entry.index,entry.link=nil,frame,slot,index,boundLink
++            if boundLink and is(link,"string") and link==boundLink and link:find("|Hitem:",1,true) then
+                 local id,_,_,equip=call(C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant,link)
+-                itemID=is(id,"number") and id or itemID
+-                if not is(equip,"string") then waitForData(itemID)
++                if is(id,"number") and is(itemID,"number") and id~=itemID then
++                    clear(entry)
++                elseif not is(equip,"string") then waitForData(is(id,"number") and id or itemID,true)
+                 elseif gear[equip] then
+                     local _,_,q=call(C_Item and C_Item.GetItemInfo or GetItemInfo,link)
+                     local level=call(C_Item and C_Item.GetDetailedItemLevelInfo or GetDetailedItemLevelInfo,link)
+                     if is(q,"number") and q>=2 and is(level,"number") and level>0 then
+                         entry.level,entry.quality=level,q
+-                    elseif not is(q,"number") or (q>=2 and not is(level,"number")) then waitForData(itemID) end
++                    elseif not is(q,"number") or (q>=2 and not is(level,"number")) then waitForData(itemID,true) end
+                 end
+-            else waitForData(itemID) end
++            else
++                if not boundLink or not is(link,"string") then waitForData(itemID,true) end
++            end
+             render(button,entry)
+         end
+     end
+     for button,entry in pairs(merchantEntries) do if not seen[button] then clear(entry) end end
+ end
+-local function hookMerchant()
+-    local frame=_G.MerchantFrame
+-    if frame and frame~=merchantFrame and type(frame.HookScript)=="function" then
+-        pcall(frame.HookScript,frame,"OnHide",clearMerchant)
+-        merchantFrame=frame
++local function merchantLayoutChanged()
++    if not running or not enabled() or merchantClosed then return end
++    local host=_G.MerchantFrame
++    if not host or call(host.IsShown,host)~=true or host.selectedTab~=1 then return end
++    -- Native already rebound the row index and item link. Remove only old
++    -- labels whose visible stock owners changed, then paint just the vendor.
++    for button,entry in pairs(merchantEntries) do
++        if entry.label and call(entry.label.IsShown,entry.label)==true then
++            local index,link=merchantRow(host,entry.slot,button,MERCHANT_ITEMS_PER_PAGE)
++            if entry.host~=host or _G["MerchantItem"..entry.slot.."ItemButton"]~=button
++                or not index or index~=entry.index or not link or link~=entry.link then clear(entry) end
++        end
++    end
++    if merchantScheduled and merchantScheduled.host~=host then cancelMerchantRefresh() end
++    if scheduled or merchantScheduled then return end
++    local ticket={host=host}
++    merchantScheduled=ticket
++    local function run()
++        if merchantScheduled~=ticket then return end
++        merchantScheduled=nil
++        if running and enabled() and _G.MerchantFrame==host then paintMerchant() end
++    end
++    if C_Timer and type(C_Timer.NewTimer)=="function" then ticket.timer=C_Timer.NewTimer(0,run)
++    elseif C_Timer and type(C_Timer.After)=="function" then C_Timer.After(0,run)
++    else run() end
++end
++local function hookMerchant(frame)
++    if call(InCombatLockdown)==true then return end
++    if frame and not merchantWatched[frame] and type(frame.HookScript)=="function" then
++        merchantWatched[frame]=pcall(frame.HookScript,frame,"OnHide",function(owned)
++            if enabled() and owned==merchantHost and owned==_G.MerchantFrame then
++                cancelMerchantRefresh();clearMerchant()
++            end
++        end) or nil
+     end
+     if hooksecurefunc and not merchantHooks and type(_G.MerchantFrame_UpdateMerchantInfo)=="function" then
+-        local ok=pcall(hooksecurefunc,"MerchantFrame_UpdateMerchantInfo",refreshSoon)
++        local ok=pcall(hooksecurefunc,"MerchantFrame_UpdateMerchantInfo",merchantLayoutChanged)
+         if type(_G.MerchantFrame_UpdateBuybackInfo)=="function" then
+-            pcall(hooksecurefunc,"MerchantFrame_UpdateBuybackInfo",clearMerchant)
++            pcall(hooksecurefunc,"MerchantFrame_UpdateBuybackInfo",function()
++                if enabled() then cancelMerchantRefresh();clearMerchant() end
++            end)
+         end
+         merchantHooks=ok
+     end
+ end
++local events={"ADDON_LOADED","BAG_OPEN","BAG_UPDATE_DELAYED","PLAYER_REGEN_ENABLED",
++    "PLAYER_ENTERING_WORLD","GET_ITEM_INFO_RECEIVED","ITEM_DATA_LOAD_RESULT","PLAYER_LEVEL_UP",
++    "MERCHANT_SHOW","MERCHANT_CLOSED","MERCHANT_UPDATE"}
++local function syncLifecycle(want)
++    if not eventFrame or running==want then return end
++    running=want
++    cancelRefresh()
++    cancelMerchantRefresh()
++    for _,event in ipairs(events) do
++        call(want and eventFrame.RegisterEvent or eventFrame.UnregisterEvent,eventFrame,event)
++    end
++    if want then
++        -- Same hyperlink can gain a new effective level while we were off.
++        generation=generation+1
++        merchantClosed=false
++    else merchantHost=nil end
++end
++local function refreshMerchantHost()
++    local host=_G.MerchantFrame
++    if host~=merchantHost then
++        cancelMerchantRefresh()
++        clearMerchant()
++        merchantHost=host
++    end
++    if host and not merchantClosed and call(host.IsShown,host)==true then hookMerchant(host) end
++end
+ function AT.RefreshBagItemLevels()
+-    if not enabled() then
++    local want=enabled() and true or false
++    syncLifecycle(want)
++    if not want then
+         pending, requested = {}, {}
+         for _, entry in pairs(buttons) do clear(entry) end
+         clearMerchant()
+@@ -262,22 +364,26 @@
+         end)
+         AT.VisitBaganatorBagButtons(visit)
+     end
++    refreshMerchantHost()
++    cancelMerchantRefresh()
+     paintMerchant()
+ end
+ function AT.InitBagItemLevels()
+     if eventFrame then return end
+     eventFrame = CreateFrame("Frame")
+-    for _, event in ipairs({"ADDON_LOADED", "BAG_OPEN", "BAG_UPDATE_DELAYED", "PLAYER_REGEN_ENABLED",
+-        "PLAYER_ENTERING_WORLD", "GET_ITEM_INFO_RECEIVED", "ITEM_DATA_LOAD_RESULT", "PLAYER_LEVEL_UP",
+-        "MERCHANT_SHOW","MERCHANT_CLOSED","MERCHANT_UPDATE"}) do
+-        pcall(eventFrame.RegisterEvent, eventFrame, event)
+-    end
+     eventFrame:SetScript("OnEvent", function(_, event, itemID)
+-        if event=="MERCHANT_CLOSED" then merchantClosed=true;clearMerchant();return end
+-        if event=="MERCHANT_SHOW" then merchantClosed=false;hookMerchant() end
+         if not enabled() then return end
++        if event=="MERCHANT_CLOSED" then merchantClosed=true;cancelMerchantRefresh();clearMerchant();return end
++        if event=="MERCHANT_SHOW" then merchantClosed=false end
++        if event=="MERCHANT_SHOW" or event=="MERCHANT_UPDATE" then
++            refreshMerchantHost()
++            merchantLayoutChanged()
++            return
++        end
+         if event == "GET_ITEM_INFO_RECEIVED" or event == "ITEM_DATA_LOAD_RESULT" then
+-            if not is(itemID, "number") or not pending[itemID] then return end
++            if is(itemID,"number") and pending[itemID] then refreshSoon()
++            elseif is(itemID,"number") and merchantPending[itemID] then merchantLayoutChanged() end
++            return
+         elseif event == "PLAYER_LEVEL_UP" or event == "PLAYER_ENTERING_WORLD" then
+             generation = generation + 1
+             requested = {}
 --- a/NQT/BagItemLocks.lua
 +++ b/NQT/BagItemLocks.lua
-@@ -3,7 +3,8 @@ local _,AT=...
- -- item functions. We do not buy back items, modify merchant actions, or
+@@ -4,7 +4,7 @@
  -- claim to intercept server-side/bulk/addon inventory transactions.
  local armed,unsupported=setmetatable({},{__mode="k"}),setmetatable({},{__mode="k"})
--local driver, queued
-+local driver, queued, syncBagWatcher
-+local observedMode=0
+ local driver, queued, syncBagWatcher
+-local observedMode=0
++local observedMode,ownershipEpoch=0,0
  local lockTexture="Interface\\AddOns\\NQT\\ItemLockRed.tga"
  local observedFrames=setmetatable({},{__mode="k"})
  local observedCore=setmetatable({},{__mode="k"})
-@@ -19,6 +20,11 @@ end
- local function active()
-     return AT.db and AT.db.enabled~=false and AT.db.bagItemLocks==true and type(AT.char)=="table"
+@@ -79,6 +79,7 @@
+         toggle:Hide();unsupported[button]=true;return
+     end
+     local block=CreateFrame("Button",nil,button)
++    local row={toggle=toggle,block=block}
+     for _,f in ipairs({toggle,block}) do
+         f:SetAllPoints(button);f:SetFrameLevel((safe(button.GetFrameLevel,button) or 1)+10)
+         f:EnableMouse(true)
+@@ -86,13 +87,34 @@
+         else f:RegisterForClicks("RightButtonUp","LeftButtonUp");f:RegisterForDrag("LeftButton","RightButton") end
+         f:SetScript("OnDragStart",function() end)
+         f:SetScript("OnReceiveDrag",function() end)
+-        f:SetScript("OnClick",function(_,mouse,down)
++        f:SetScript("OnMouseDown",function(self,mouse)
++            if mouse~="RightButton" then return end
++            row.press=nil
++            if active() and ctrl() then
++                row.press={owner=self,epoch=ownershipEpoch,bag=row.bag,idx=row.idx,
++                    guid=self==block and row.lastLocked or row.guid}
++            end
++        end)
++        f:SetScript("OnClick",function(self,mouse,down)
++            if mouse=="RightButton" and down then return end
++            local press=row.press
++            row.press=nil
+             if AT.OpenBagQuestLink and AT.OpenBagQuestLink(button,mouse,down) then return end
+             if not active() or mouse~="RightButton" or not ctrl()
+                 or safe(CursorHasItem)==true or safe(SpellIsTargeting)==true then return end
+-            local guid=identity(button)
++            local guid,bag,idx=identity(button)
+             if not guid then say("WoW did not identify this item. It wasn't locked.");return end
+             local db=locks()
++            local stale=row.bag~=bag or row.idx~=idx
++                or self==block and (row.lastLocked~=guid or db[guid]~=true)
++                or self==toggle and ((row.guid and row.guid~=guid) or db[guid]==true)
++                or press and (press.owner~=self or press.epoch~=ownershipEpoch or press.bag~=bag
++                    or press.idx~=idx or press.guid and press.guid~=guid)
++            if stale then
++                AT.RefreshBagItemLocks()
++                say("That bag slot changed. Ctrl-right-click the item again.")
++                return
++            end
+             db[guid]=not db[guid] and true or nil
+             AT.RefreshBagItemLocks()
+         end)
+@@ -105,7 +127,6 @@
+     local icon=block:CreateTexture(nil,"OVERLAY",nil,7)
+     icon:SetSize(23,23);icon:SetPoint("TOPRIGHT",block,"TOPRIGHT",-1,-1)
+     icon:SetTexture(lockTexture)
+-    local row={toggle=toggle,block=block}
+     armed[button]=row
+     return row
  end
-+local function captureMode()
-+    local mode=active() and 1 or 0
-+    if safe(AT.IsBagQuestLinkEnabled)==true then mode=mode+2 end
-+    return mode
+@@ -175,12 +196,31 @@
+     if GameTooltip and safe(GameTooltip.IsOwned,GameTooltip,shield)==true then GameTooltip:Hide() end
+     shield:Hide()
+ end
++local function linkGesture(mode)
++    return mode>=2 and AT.CanOpenBagQuestLink
++        and safe(AT.IsBagQuestLinkGesture,"RightButton",false)==true
 +end
- local function locks()
-     if type(AT.char.lockedBagItemGUIDs)~="table" then AT.char.lockedBagItemGUIDs={} end
-     return AT.char.lockedBagItemGUIDs
-@@ -49,10 +55,14 @@ end
- local function say(s)if AT.Say then AT.Say(s) end end
- local function tooltip(owner,button)
-     if not GameTooltip then return end
--    local guid,b,i=identity(button)
--    if not guid then return end
-+    local locking=active()
-+    local guid,b,i
-+    if locking then guid,b,i=identity(button)
-+    else b,i=slot(button) end
-+    if locking and not guid or b==nil then return end
-     GameTooltip:SetOwner(owner,"ANCHOR_RIGHT")
-     safe(GameTooltip.SetBagItem,GameTooltip,b,i)
-+    if not locking then GameTooltip:Show();return end
-     if locks()[guid] then
-         GameTooltip:AddLine("|T"..lockTexture..":16:16:0:0|t Locked",1,.32,.35)
-         GameTooltip:AddLine("Ctrl-right-click to unlock.",.85,.85,.85)
-@@ -161,12 +171,18 @@ local function eachVisible(fn)
-     AT.VisitBaganatorBagButtons(visit)
-     return visited
- end
-+local function hideShield(shield)
-+    if GameTooltip and safe(GameTooltip.IsOwned,GameTooltip,shield)==true then GameTooltip:Hide() end
-+    shield:Hide()
++local function refreshButton(button,locking,linking,modified,db)
++    local guid,bag,idx
++    if locking then guid,bag,idx=identity(button) else bag,idx=slot(button) end
++    local questCapture=linking and bag~=nil and AT.CanOpenBagQuestLink(bag,idx)
++    local row=armed[button]
++    local locked=guid and db[guid]==true
++    local pendingHold=not guid and bag~=nil and row and row.bag==bag and row.idx==idx
++        and row.lastLocked and db[row.lastLocked]==true
++    if not row and (locked or questCapture or modified and bag~=nil) and safe(InCombatLockdown)~=true then row=shields(button) end
++    if not row then return end
++    if not pendingHold then row.lastLocked=locked and guid or nil end
++    row.bag,row.idx,row.guid=bag,idx,guid
++    if locked or pendingHold then row.toggle:Hide();row.block:Show()
++    elseif questCapture or modified and bag~=nil then row.block:Hide();row.toggle:Show()
++    else row.block:Hide();row.toggle:Hide() end
 +end
  function AT.RefreshBagItemLocks()
--    local locking=active()
--    local linking=AT.IsBagQuestLinkGesture and AT.CanOpenBagQuestLink
--        and AT.IsBagQuestLinkGesture("RightButton",false)
-+    local mode=captureMode()
-+    if syncBagWatcher then syncBagWatcher(mode) end
-+    local locking=mode%2==1
-+    local linking=mode>=2 and AT.CanOpenBagQuestLink
-+        and safe(AT.IsBagQuestLinkGesture,"RightButton",false)==true
+     local mode=captureMode()
+     if syncBagWatcher then syncBagWatcher(mode) end
+     local locking=mode%2==1
+-    local linking=mode>=2 and AT.CanOpenBagQuestLink
+-        and safe(AT.IsBagQuestLinkGesture,"RightButton",false)==true
++    local linking=linkGesture(mode)
      if not locking and not linking then
--        for _,row in pairs(armed) do row.block:Hide();row.toggle:Hide() end
-+        for _,row in pairs(armed) do hideShield(row.block);hideShield(row.toggle) end
+         for _,row in pairs(armed) do hideShield(row.block);hideShield(row.toggle) end
          return
-     end
-     local modified=locking and ctrl()
-@@ -192,13 +208,22 @@ function AT.RefreshBagItemLocks()
+@@ -189,20 +229,7 @@
+     local db=locking and locks() or {}
+     if not modified and not linking and not next(db) and not next(armed) then return end
+     local seen=eachVisible(function(button)
+-        local guid,bag,idx
+-        if locking then guid,bag,idx=identity(button) else bag,idx=slot(button) end
+-        local questCapture=linking and bag~=nil and AT.CanOpenBagQuestLink(bag,idx)
+-        local row=armed[button]
+-        local locked=guid and db[guid]==true
+-        local pendingHold=not guid and bag~=nil and row and row.bag==bag and row.idx==idx
+-            and row.lastLocked and db[row.lastLocked]==true
+-        if not row and (locked or questCapture or modified and bag~=nil) and safe(InCombatLockdown)~=true then row=shields(button) end
+-        if not row then return end
+-        if not pendingHold then row.lastLocked=locked and guid or nil end
+-        row.bag,row.idx=bag,idx
+-        if locked or pendingHold then row.toggle:Hide();row.block:Show()
+-        elseif questCapture or modified and bag~=nil then row.block:Hide();row.toggle:Show()
+-        else row.block:Hide();row.toggle:Hide() end
++        refreshButton(button,locking,linking,modified,db)
+     end)
+     for button,row in pairs(armed) do
          if not seen[button] then row.block:Hide();row.toggle:Hide() end
-     end
+@@ -225,9 +252,27 @@
+     if type(C_Timer.NewTimer)=="function" then queued=ticket;ticket.timer=C_Timer.NewTimer(0,run)
+     elseif type(C_Timer.After)=="function" then queued=ticket;C_Timer.After(0,run) end
  end
-+local function cancelSoon()
-+    local ticket=queued
-+    queued=nil
-+    if ticket and ticket.timer then safe(ticket.timer.Cancel,ticket.timer) end
++local function stockLayoutChanged(frame)
++    if not active() or safe(frame.IsVisible,frame)~=true
++        or type(frame.EnumerateValidItems)~="function" then refreshSoon();return end
++    local saved=AT.char.lockedBagItemGUIDs
++    if type(saved)~="table" or not next(saved) then refreshSoon();return end
++    local linking=linkGesture(captureMode())
++    local modified=ctrl()
++    -- A completed stock repaint has already rebound the visible controls.
++    -- Reconcile only this host before input, not all bags and providers.
++    local ok=pcall(function()
++        for _,button in frame:EnumerateValidItems() do
++            if safe(button.IsVisible,button)==true then
++                refreshButton(button,true,linking,modified,saved)
++            end
++        end
++    end)
++    if not ok then refreshSoon() end
 +end
- local function refreshSoon()
--    if queued or not AT.db or AT.db.enabled==false or not C_Timer or not C_Timer.After then return end
--    queued=true
--    C_Timer.After(0,function()
-+    local mode=captureMode()
-+    if queued or mode==0 or not C_Timer then return end
-+    local ticket={}
-+    local function run()
-+        if queued~=ticket then return end
-         queued=nil
--        AT.RefreshBagItemLocks()
--    end)
-+        if captureMode()==mode then AT.RefreshBagItemLocks() end
-+    end
-+    if type(C_Timer.NewTimer)=="function" then queued=ticket;ticket.timer=C_Timer.NewTimer(0,run)
-+    elseif type(C_Timer.After)=="function" then queued=ticket;C_Timer.After(0,run) end
- end
  local function hookBags()
      if safe(InCombatLockdown)==true then return end
-@@ -224,13 +249,25 @@ local function hookBags()
-         observedCore[core]=pcall(hooksecurefunc,core,"AssignStableButtonsToLayout",refreshSoon)
+-    local function watch(frame)
++    local function watch(frame,stock)
+         if not frame or observedFrames[frame] then return end
+         if type(frame.HookScript)=="function" then
+             pcall(frame.HookScript,frame,"OnShow",refreshSoon)
+@@ -235,13 +280,17 @@
+         end
+         if hooksecurefunc then
+             for _,method in ipairs({"UpdateItems","OnFinished"}) do
+-                if type(frame[method])=="function" then pcall(hooksecurefunc,frame,method,refreshSoon) end
++                if type(frame[method])=="function" then
++                    local callback=refreshSoon
++                    if stock and method=="UpdateItems" then callback=function() stockLayoutChanged(frame) end end
++                    pcall(hooksecurefunc,frame,method,callback)
++                end
+             end
+         end
+         observedFrames[frame]=true
      end
- end
-+local watcherEvents={"BAG_OPEN","BAG_CLOSED","BAG_UPDATE","BAG_UPDATE_DELAYED",
-+    "MODIFIER_STATE_CHANGED","PLAYER_REGEN_ENABLED","PLAYER_ENTERING_WORLD","ADDON_LOADED"}
-+syncBagWatcher=function(mode)
-+    if not driver or observedMode==mode then return end
-+    local was=observedMode
-+    observedMode=mode
-+    cancelSoon()
-+    if was==0 or mode==0 then
-+        for _,event in ipairs(watcherEvents) do
-+            safe(mode>0 and driver.RegisterEvent or driver.UnregisterEvent,driver,event)
-+        end
-+        if mode>0 then hookBags() end
-+    end
-+end
- function AT.InitBagItemLocks()
-     if driver or not CreateFrame then return end
-     driver=CreateFrame("Frame")
--    for _,event in ipairs({"BAG_OPEN","BAG_CLOSED","BAG_UPDATE","BAG_UPDATE_DELAYED","MODIFIER_STATE_CHANGED","PLAYER_REGEN_ENABLED","PLAYER_ENTERING_WORLD","ADDON_LOADED"}) do
--        pcall(driver.RegisterEvent,driver,event)
--    end
-     driver:SetScript("OnEvent",function(_,event,key)
-+        if captureMode()==0 then return end
-         if event=="MODIFIER_STATE_CHANGED" then
-             if not clean(key) or type(key)~="string" or not (key:find("CTRL",1,true) or key:find("ALT",1,true) or key:find("SHIFT",1,true)) then return end
-         elseif event~="BAG_UPDATE" and event~="BAG_UPDATE_DELAYED" and event~="BAG_CLOSED" then
-@@ -240,12 +277,11 @@ function AT.InitBagItemLocks()
-         -- Finish after the client updates the key state or finishes showing items.
-         if event=="MODIFIER_STATE_CHANGED" or event=="BAG_OPEN" or event=="BAG_UPDATE_DELAYED" then refreshSoon() end
-     end)
--    hookBags()
-     AT.RefreshBagItemLocks()
-     if type(SlashCmdList)=="table" then
-         SLASH_NQTBAGCHECK1="/nqtbagcheck"
-         SlashCmdList.NQTBAGCHECK=function()
--            hookBags()
-+            if captureMode()>0 then hookBags() end
-             AT.RefreshBagItemLocks()
-             local visible,baganator,known,blocked,unavailable=0,0,0,0,0
-             AT.VisitBaganatorBagButtons(function()baganator=baganator+1 end)
-diff --git a/NQT/DungeonReadiness.lua b/NQT/DungeonReadiness.lua
-index bd90a52124dd9142747f7621b234e05e6ae2b1f5..d8f7899405c30d9b58f6fad393e576b175974920 100644
---- a/NQT/DungeonReadiness.lua
-+++ b/NQT/DungeonReadiness.lua
-@@ -1609,6 +1609,37 @@ function AT.ReadDungeonPrerequisiteReviewText(recovery)
-     return opening
- end
+-    watch(_G.ContainerFrameCombinedBags)
+-    for i=1,(NUM_CONTAINER_FRAMES or 13) do watch(_G["ContainerFrame"..i]) end
++    watch(_G.ContainerFrameCombinedBags,true)
++    for i=1,(NUM_CONTAINER_FRAMES or 13) do watch(_G["ContainerFrame"..i],true) end
+     watch(_G.BagsMainFrame)
+     AT.VisitBaganatorBackpacks(watch)
+     local core=_G.EnhanceQoL and _G.EnhanceQoL.Bags and _G.EnhanceQoL.Bags.Core
+@@ -255,6 +304,7 @@
+     if not driver or observedMode==mode then return end
+     local was=observedMode
+     observedMode=mode
++    ownershipEpoch=ownershipEpoch+1
+     cancelSoon()
+     if was==0 or mode==0 then
+         for _,event in ipairs(watcherEvents) do
+--- a/NQT/HunterDeadzone.lua
++++ b/NQT/HunterDeadzone.lua
+@@ -1,6 +1,7 @@
+ local _, AT = ...
  
-+-- This is the outside Magecraft contact step, not a Sunken Temple objective.
-+-- Reuse the signed existing objective summary only for the live selected row.
-+function AT.IsLevelGuideMagecraftExteriorPrep(result,q,scope,inside,instance)
-+    if instance~=109 or inside~=false or not scope or scope.faction~="Horde"
-+        or scope.level<50 or field(q,"id")~=8250 or q.name~="Magecraft"
-+        or q.held~=true or q.confirmed~=true or q.status~="In log" or q.journeyUnavailable or q.journeyFailed
-+        or safe(AT.ReadLevelGuideClassIdentity)~=8 or safe(UnitOnTaxi,"player")~=false
-+        or safe(IsInRaid)~=false or safe(UnitIsDeadOrGhost,"player")~=false then return end
-+    local locale=safe(GetLocale)
-+    local version,build=safe(GetBuildInfo)
-+    build=tonumber(build)
-+    if (locale~="enUS" and locale~="enGB") or version~="1.60.1"
-+        or build~=71139 and build~=71309 and build~=71346 then return end
-+    local d=field(AT.ForeverLevelGuideQuests,8250)
-+    local text=field(AT.LevelGuideObjectiveSummaries,8250)
-+    if field(d,1)~=50 or field(d,2)~=52 or field(d,3)~=0 or field(d,4)~=0 or field(d,9)~=q.name
-+        or not usable(field(d,10),"table") or #d[10]~=0
-+        or text~="Seek out Sanath Lim-yo and gain passage to see Archmage Xylem."
-+        or field(field(result,"listedQuestIDs"),8250)~=true or field(field(result,"completed"),8250)~=false
-+        or field(field(result,"hiddenQuestIDs"),8250) or field(field(result,"retiredPending"),8250) then return end
-+    local Q=C_QuestLog
-+    if safe(Q and Q.IsOnQuest,8250)~=true or safe(Q and Q.ReadyForTurnIn,8250)~=false
-+        or safe(Q and Q.IsQuestFlaggedCompleted,8250)~=false or safe(Q and Q.IsFailed,8250)~=false
-+        or safe(Q and Q.IsQuestDisabledForSession,8250)~=false then return end
-+    local index=safe(Q and Q.GetLogIndexForQuestID,8250)
-+    local row=positive(index) and safe(Q and Q.GetInfo,index)
-+    return field(row,"questID")==8250 and field(row,"title")==q.name
-+        and field(row,"isHeader")==false and field(row,"isHidden")==false and field(row,"isTask")==false
-+        and field(row,"isComplete")==false
+ local icon, watcher
++local subscribed,polling
+ local elapsed = 0
+ local INTERVAL = 0.08
+ local ICON_SIZE = 45
+@@ -23,6 +24,11 @@
+     if type(fn) ~= "function" then return end
+     local ok, a, b = pcall(fn, ...)
+     if ok then return a, b end
 +end
 +
- function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
-     local spec=matchingPlace(place)
-     if not spec or not usable(result,"table") then return end
-@@ -1860,6 +1891,10 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
-         elseif outside then
-             next("objectives","Continue "..r.name.." in "..outside.area.." before entering the dungeon.",
-                 r,outside.map,nil,nil,nil,"verified_exterior_objective")
-+        elseif inspectScene and selected and r.questID==8250
-+            and AT.IsLevelGuideMagecraftExteriorPrep(result,r.quest,scope,inside,spec[2]) then
-+            next("check_remaining","In Azshara, ask Sanath Lim-yo for passage to Archmage Xylem.",r,
-+                nil,nil,nil,nil,"recorded_magecraft_exterior_lead")
-         elseif isHere then
-             next("objectives","Continue "..r.name.." inside "..plan.title..".",r,floorID)
-         elseif prep then
-@@ -2109,6 +2144,13 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
-         local ruins=safe(AT.GetLordaeronQuestEvidence,result,place,r.quest,status)
-         if ruins then
-             plan.lordaeronQuest=ruins
-+            if scope and ruins.verifiedReadyConflict and ruins.stage=="check_credit" then
-+                local version,build=safe(GetBuildInfo)
-+                build=tonumber(build)
-+                if version=="1.60.1" and (build==71139 or build==71309 or build==71346) then
-+                    plan.lordaeronReadyConflict=ruins.questID -- current selected root display only
-+                end
++local function hunter()
++    local _,class=call(UnitClass,"player")
++    return readable(class,"string") and class=="HUNTER"
+ end
+ 
+ local function spellRange(id)
+@@ -71,6 +77,31 @@
+     if x >= 0 and x <= width and y >= 0 and y <= height then return x, y end
+ end
+ 
++-- Reacquire only on enable, zone entry, or deliberate Move preview.
++-- The visible registry can recover a personal token when a nameplate
++-- already existed while this optional feature was asleep.
++local function recoverPersonalPlate()
++    ownPlateUnit=nil
++    local api=C_NamePlate
++    if not api then return end
++    local direct=call(api.GetNamePlateForUnit,"player")
++    if readable(direct,"table") and call(direct.IsForbidden,direct)==false
++        and call(direct.IsVisible,direct)==true then return end
++    local plates=call(api.GetNamePlates)
++    if not readable(plates,"table") then return end
++    for i=1,math.min(#plates,64) do
++        local plate=plates[i]
++        if readable(plate,"table") and call(plate.IsForbidden,plate)==false
++            and call(plate.IsVisible,plate)==true then
++            local unit=call(function() return plate.namePlateUnitToken end)
++            if readable(unit,"string") and unit:match("^nameplate%d+$")
++                and boolean(call(UnitIsUnit,unit,"player"))==true then
++                ownPlateUnit=unit;return
 +            end
-             plan.preparation={note=ruins.note}
-             if ruins.next then
-                 if ruins.stage=="handoff" and plan.next.kind=="turn_in" and plan.next.actor==ruins.next.actor
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
-index 052fd45a86999cdd791f4ef0f84f7e39988d259c..46b1799792a344a3deb8a9839bb58fc46d50b07b 100644
++        end
++    end
++end
++
+ local function anchor()
+     local width, height, scale = UIParent:GetWidth(), UIParent:GetHeight(), UIParent:GetEffectiveScale()
+     local x, y
+@@ -113,26 +144,6 @@
+         AT.db.hunterDeadzoneY = offset("hunterDeadzoneY") + y - dragY
+     end
+     dragX, dragY = nil, nil
+-end
+-
+-local function tick(_, dt)
+-    elapsed = elapsed + dt
+-    if elapsed < INTERVAL then return end
+-    elapsed = 0
+-    if not fighting() then watcher:SetScript("OnUpdate", nil); if not preview then icon:Hide() end; return end
+-    paint()
+-end
+-
+-function AT.RefreshHunterDeadzone()
+-    if not watcher then return end
+-    elapsed = 0
+-    if fighting() then
+-        watcher:SetScript("OnUpdate", tick)
+-        paint()
+-    else
+-        watcher:SetScript("OnUpdate", nil)
+-        if not preview then icon:Hide() end
+-    end
+ end
+ 
+ local function ensureIcon()
+@@ -158,53 +169,114 @@
+     icon:Hide()
+ end
+ 
++local events={"PLAYER_ENTERING_WORLD","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED",
++    "PLAYER_TARGET_CHANGED","PLAYER_DEAD","PLAYER_ALIVE","NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED"}
++
++local function stopTick()
++    elapsed=0
++    if polling then
++        polling=nil
++        watcher:SetScript("OnUpdate",nil)
++    end
++end
++local function tick(_,dt)
++    elapsed=elapsed+dt
++    if elapsed<INTERVAL then return end
++    elapsed=0
++    if not enabled() then AT.RefreshHunterDeadzone();return end
++    if not fighting() then stopTick();if not preview then icon:Hide() end;return end
++    paint()
++end
++
++local function endPreview()
++    if not preview then return end
++    endDrag()
++    preview=false
++    icon:SetFrameStrata("MEDIUM")
++    icon:EnableMouse(false)
++    icon:Hide()
++end
++
++local function onEvent(_,event,unit)
++    if not subscribed or not enabled() then AT.RefreshHunterDeadzone();return end
++    if event=="NAME_PLATE_UNIT_ADDED" then
++        if not readable(unit,"string") then return end
++        local owner=boolean(call(UnitIsUnit,unit,"player"))
++        if owner==true then ownPlateUnit=unit
++        elseif unit==ownPlateUnit then ownPlateUnit=nil
++        else return end
++    elseif event=="NAME_PLATE_UNIT_REMOVED" then
++        if not readable(unit,"string") or unit~=ownPlateUnit then return end
++        ownPlateUnit=nil
++    elseif event=="PLAYER_ENTERING_WORLD" then
++        if hunter() then recoverPersonalPlate() end
++    elseif event=="PLAYER_REGEN_ENABLED" or event=="PLAYER_DEAD" then
++        stopTick()
++        if not preview then icon:Hide() end
++        return
++    end
++    AT.RefreshHunterDeadzone()
++end
++
++function AT.RefreshHunterDeadzone()
++    local isHunter=hunter()
++    if not isHunter then endPreview() end
++    if not isHunter or not enabled() then
++        stopTick()
++        if subscribed then
++            for _,event in ipairs(events) do watcher:UnregisterEvent(event) end
++            subscribed=nil
++        end
++        ownPlateUnit=nil
++        if icon and not preview then icon:Hide() end
++        return
++    end
++    ensureIcon()
++    if not watcher then
++        watcher=CreateFrame("Frame",nil,UIParent)
++        watcher:SetScript("OnEvent",onEvent)
++    end
++    if not subscribed then
++        for _,event in ipairs(events) do watcher:RegisterEvent(event) end
++        subscribed=true
++        recoverPersonalPlate()
++    end
++    elapsed=0
++    if not preview and fighting() then
++        if not polling then
++            watcher:SetScript("OnUpdate",tick)
++            polling=true
++        end
++        paint()
++    else
++        stopTick()
++        if not preview then icon:Hide() end
++    end
++end
++
+ function AT.IsHunterDeadzonePreview()
+-    return preview == true
++    return preview==true
+ end
+ 
+ function AT.SetHunterDeadzonePreview(on)
+-    if (on == true) == (preview == true) then return end
++    if (on==true)==(preview==true) then return end
++    if not on then
++        endPreview()
++        AT.RefreshHunterDeadzone()
++        return
++    end
++    if not hunter() then return end
+     ensureIcon()
+-    if on then
+-        preview = true
+-        icon:SetFrameStrata("TOOLTIP")
+-        icon:EnableMouse(true)
+-        position()
+-        icon:Show()
+-    else
+-        endDrag()
+-        preview = false
+-        icon:SetFrameStrata("MEDIUM")
+-        icon:EnableMouse(false)
+-        icon:Hide()
+-        AT.RefreshHunterDeadzone()
+-    end
++    preview=true
++    stopTick()
++    icon:SetFrameStrata("TOOLTIP")
++    icon:EnableMouse(true)
++    if not subscribed then recoverPersonalPlate() end
++    position()
++    if not subscribed then ownPlateUnit=nil end
++    icon:Show()
+ end
+ 
+ function AT.InitHunterDeadzone()
+-    local _, class = call(UnitClass, "player")
+-    if class ~= "HUNTER" or watcher then return end
+-    ensureIcon()
+-    watcher = CreateFrame("Frame", nil, UIParent)
+-    for _, event in ipairs({"PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
+-        "PLAYER_TARGET_CHANGED", "PLAYER_DEAD", "PLAYER_ALIVE", "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED"}) do
+-        watcher:RegisterEvent(event)
+-    end
+-    watcher:SetScript("OnEvent", function(_, event, unit)
+-        if event == "NAME_PLATE_UNIT_ADDED" then
+-            if not readable(unit, "string") or boolean(call(UnitIsUnit, unit, "player")) ~= true then return end
+-            ownPlateUnit = unit
+-        elseif event == "NAME_PLATE_UNIT_REMOVED" then
+-            if not readable(unit, "string") or unit ~= ownPlateUnit then return end
+-            ownPlateUnit = nil
+-        elseif event == "PLAYER_ENTERING_WORLD" then
+-            ownPlateUnit = nil
+-        elseif event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_DEAD" then
+-            watcher:SetScript("OnUpdate", nil)
+-            if not preview then icon:Hide() end
+-            return
+-        end
+-        AT.RefreshHunterDeadzone()
+-    end)
+     AT.RefreshHunterDeadzone()
+ end
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -5599,6 +5599,15 @@ function AT.PrepareLevelGuideQuestSearchXP(result,progress)
-     receipt.side=faction=="Alliance" and 1 or 2
-     local green=safe(GetQuestGreenRange)
-     receipt.green=number(green) and green<=30 and green%1==0 and green or nil
-+    if not receipt.green and level<60 then
-+        local effective=safe(UnitEffectiveLevel,"player")
-+        if number(effective) and effective==level then
-+            local range=safe(UnitQuestTrivialLevelRange,"player")
-+            -- Equal levels are non-gray under either stock comparator.
-+            -- A catalogue row does not tell us how to compare unequal levels.
-+            receipt.sameLevelReference=number(range) and range<=30 and range%1==0 and true or nil
+@@ -768,6 +768,49 @@
+     local r=campaign[q]
+     if r and d and d[1]==r[1] and d[2]==r[2] and d[3]==r[3] and d[4]==r[4] and d[9]==r[5] then
+         return r
++    end
++end
++-- The six observed Horde Jangdor offers may wake the already-visible
++-- Auto guide on Search return. The campaign still owns their eligibility.
++local leatherSearchByPaid={}
++for q=2855,2860 do
++    local r=campaign[q]
++    if r and r[6]==2 and r[8]==1444 and r[9]==7854 and r[10]==225 and not r[11] then
++        for _,paid in ipairs(r[7] or {}) do
++            local bucket=leatherSearchByPaid[paid] or {}
++            bucket[#bucket+1]=q;leatherSearchByPaid[paid]=bucket
 +        end
 +    end
-     local stamp=field(result,"levelingOfferIdentity")
-     if not (field(stamp,"owner")==owner and field(stamp,"guid")==guid and field(stamp,"faction")==faction
-         and field(stamp,"level")==level and field(result,"level")==level) then return receipt end
-@@ -5659,9 +5668,9 @@ local function questSearchReferenceXP(id,row,e)
-     -- Guide tables. Do not run the population fit for an unconfirmed quest.
-     local data=field(AT.ForeverLevelGuideQuests,id)
-     local minLevel,qLevel=field(data,1),field(data,2)
--    if not (e.green and positive(minLevel) and minLevel<=e.level and positive(qLevel) and qLevel<=60
--        and qLevel>=e.level-e.green and field(data,9)==field(row,"title")
--        and positive(field(data,7))) then return end
-+    if not (positive(minLevel) and minLevel<=e.level and positive(qLevel) and qLevel<=60
-+        and (e.green and qLevel>=e.level-e.green or e.sameLevelReference and qLevel==e.level)
-+        and field(data,9)==field(row,"title") and positive(field(data,7))) then return end
-     local classMask=AT.GetLevelingGuideClassMask(id,data)
-     if not (e.race and AT.QuestCatalogRaceAllows(field(data,5),e.race,e.side)
-         and (not classMask or e.class and maskHas(classMask,e.class))) then return end
-@@ -5674,8 +5683,28 @@ local function questSearchReferenceXP(id,row,e)
-     -- entry. Character-observed dungeon rewards above use the native census.
-     if field(data,4)==81 or id==1878 or id==WATER_POUCH_REPEAT then return end
-     local db=AT.NQTDB
--    return questSearchXpNumber(field(field(field(db,"GuideMeasuredQuestXP"),id),e.level))
-+    local reference=questSearchXpNumber(field(field(field(db,"GuideMeasuredQuestXP"),id),e.level))
-         or questSearchXpNumber(field(field(field(db,"GuideSameLevelObservedXP"),id),e.level))
-+    if reference and not e.green then
-+        local sources=AT.LevelGuideQuestGivers
-+        if type(sources)~="table" or not plain(sources) then return end
-+        local givers=sources[id]
-+        if not plain(givers) then return end
-+        if givers==nil then
-+            -- Without a recorded starter, require an existing explicit
-+            -- faction rule instead of treating an unrestricted row as proof.
-+            if side~=e.faction and req~=e.side and AT.QuestCatalogRaceAllows(field(data,5),nil,3-e.side) then return end
-+        else
-+            if type(givers)~="table" or #givers==0 or #givers>16 then return end
-+            for i=1,#givers do
-+                local giver=field(givers,i)
-+                local starterSide=field(giver,4)
-+                if (starterSide~=0 and starterSide~=e.side) or not questSearchXPId(field(giver,5))
-+                    or not questSearchXPId(field(giver,1)) then return end
++end
++function AT.GetFeralasLeatherSearchPayout(paid,chart,s,target,latest)
++    local bucket=leatherSearchByPaid[paid]
++    if not bucket or #bucket>3 or chart~=1444 then return end
++    local function scoped(view)
++        local stamp=view and view.levelingOfferIdentity
++        local skill=view and view.leatherEligibility
++        local build=skill and skill.build
++        return stamp and skill and stamp.faction=="Horde" and view.currentPlaceID=="zone:1444"
++            and view.currentMap==1444 and view.rawPlayerMap==1444 and stamp.rawMapID==1444
++            and skill.tier==225 and (build==71139 or build==71309 or build==71346)
++    end
++    if not scoped(s) or (latest and not scoped(latest)) then return end
++    local function clear(view,q)
++        return type(view.listedQuestIDs)=="table" and type(view.pendingAccepted)=="table"
++            and type(view.hiddenQuestIDs)=="table" and type(view.retiredPending)=="table"
++            and not (field(view.listedQuestIDs,q) or field(view.pendingAccepted,q)
++            or field(view.hiddenQuestIDs,q) or field(view.retiredPending,q))
++    end
++    for _,q in ipairs(bucket) do
++        local r=AT.GetLevelGuideCampaignRule(q,field(AT.ForeverLevelGuideQuests,q))
++        if (not target or q==target) and r==campaign[q] and field(s.completed,q)==false
++            and clear(s,q) and (not latest or field(latest.completed,q)==false and clear(latest,q)) then
++            local settled=true
++            for _,prior in ipairs(r[7]) do
++                if prior~=paid and (field(s.completed,prior)~=true or not clear(s,prior)
++                    or latest and (field(latest.completed,prior)~=true or not clear(latest,prior))) then settled=false;break end
++            end
++            if settled then return r end
++        end
+     end
+ end
+ function AT.IsLevelGuideCampaignOffer(rule,offer,chart)
+@@ -1202,6 +1245,7 @@
+                 if entry.side==side and s.level>=entry.minimum and unheldSearchTarget(entry.quest) then return true end
+             end
+         end
++        return AT.GetFeralasLeatherSearchPayout(paid,chart,s)~=nil
+     end
+     function AT.IsDeferredLevelingSearchGroup(q,rule)
+         return rule~=nil and rule==outdoorPaidGroup[q] and type(rule[10])=="table"
+@@ -3433,14 +3477,6 @@
+     -- The live client owns the gray threshold. Use a widening Classic-style
+     -- estimate only when the API is absent or the requested level is hypothetical.
+     if not number(greenRange) or greenRange<0 or greenRange>30 or greenRange~=floor(greenRange) then greenRange=5+floor(level/10) end
+-    local function trivial(q,qLevel,clientKnown)
+-        local native=level==reported and safe(Q and Q.IsQuestTrivial,q)
+-        if native==true then return true end
+-        -- Only trust a negative answer for an explicit client offer or log
+-        -- entry; an absent quest may report false before its data is loaded.
+-        if clientKnown and level==reported and native==false then return false end
+-        return positive(qLevel) and qLevel<level-greenRange
+-    end
+     local race=AT.ReadLevelGuideRaceIdentity()
+     local class=AT.ReadLevelGuideClassIdentity()
+     local faction=safe(UnitFactionGroup,"player")
+@@ -3779,6 +3815,43 @@
+         pinStarts(safe(C_QuestLine and C_QuestLine.GetAvailableQuestLines,map),p,true,map)
+     end
+     for map,p in pairs(dungeonMaps) do capturePOIs(map,p) end
++    local function trivial(q,qLevel,clientKnown,localContact)
++        local native=level==reported and safe(Q and Q.IsQuestTrivial,q)
++        if native==true then return true end
++        -- An explicit native answer remains stronger than the secondary
++        -- stock title difficulty, and a catalogue entry alone is not proof.
++        if clientKnown and level==reported and native==false then return false end
++        if native==nil and localContact and projectedOwner and pickupOwner==AT.char
++            and type(currentPOIs)=="table" and plain(currentPOIs) and #currentPOIs<=12
++            and safe(HaveQuestData,q)==true then
++            local function samePlayer()
++                return pickupOwner==AT.char and safe(UnitGUID,"player")==pickupGUID
++                    and safe(UnitFactionGroup,"player")==faction and safe(UnitLevel,"player")==level
++                    and safe(UnitEffectiveLevel,"player")==level
++                    and safe(M and M.GetBestMapForUnit,"player")==rawCurrent
++                    and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
++            end
++            if samePlayer() then
++                -- Camelot's stock title uses this exact per-quest enum. It
++                -- distinguishes scaling as reported by the client, not by
++                -- applying a fixed range to an untyped quest.
++                local enum=field(Enum,"RelativeContentDifficulty")
++                local known={}
++                for _,name in ipairs({"Trivial","Easy","Fair","Difficult","Impossible"}) do
++                    local entry=field(enum,name)
++                    if not number(entry) or entry%1~=0 or known[entry] then known=nil;break end
++                    known[entry]=true
++                end
++                if known then
++                    local value=safe(field(C_PlayerInfo,"GetContentDifficultyQuestForPlayer"),q)
++                    if number(value) and known[value] and samePlayer() then
++                        return value==field(enum,"Trivial")
++                    end
++                end
 +            end
 +        end
++        return positive(qLevel) and qLevel<level-greenRange
 +    end
-+    return reference
- end
- local function questSearchClassExcludes(id,e)
-     -- A searchable record can be definitely outside this character's reward scope.
-@@ -17611,6 +17640,8 @@ render=function()
-         fact=entryPrep.fact.."  |  "..(fact:match("^.-  |  (.*)$") or fact)
-         w.dungeonPlan=nil
-     else w.dungeonPlan=nil end
-+    w.lordaeronReadyConflict=selectedQuest and dungeonPlan and dungeonPlan.lordaeronReadyConflict==selectedQuest.id
-+        and selectedQuest.id or nil
-     local summary=chosen and summaries[chosen.id]
-     local shownView=summary and summary.dungeonView
-     if shownView then
-@@ -17669,6 +17700,11 @@ render=function()
-             w.heldBrowse=cache
+     -- The active outdoor microchart can have its own server offer list
+     -- even when the parent zone reports none. Attribute eligibility to
+     -- the verified parent, but never carry microchart XY into zone routes.
+@@ -4575,7 +4648,7 @@
+                     end
+                 end
+                 if campaign and campaign[10] and canConsider and not h and isDone~=true and p.kind=="zone" then
+-                    leather=leather or {tier=level==reported and AT.ReadLevelGuideLeatherTier() or false}
++                    leather=leather or {tier=level==reported and AT.ReadLevelGuideLeatherTier() or false,build=projectedOwner}
+                     if campaign[11] and not leather.checked and (leather.tier==false or leather.tier==225) then
+                         leather.specialty=level==reported and AT.ReadLevelGuideLeatherSpecialization() or false
+                         leather.checked=true
+@@ -4902,7 +4975,13 @@
+                     if not validName(qname) then qname=d and d[9] or "Quest #"..q end
+                     local zeroXPRepeat=(q==7806 or q==7812) and d and d[6]==0
+                         and safe(Q and Q.IsRepeatableQuest,q)==true
+-                    local xpTooLow=trivial(q,qLevel,h~=nil or liveOffer==true) or q==WATER_POUCH_REPEAT or zeroXPRepeat or (d and d[7]==0)
++                    local xpTooLow=trivial(q,qLevel,h~=nil or liveOffer==true,
++                        liveOffer==true and isDone==false and not (h or carried or pendingChain or failed or zeroXPRepeat)
++                        and d and d[4]==0 and positive(d[7]) and q~=WATER_POUCH_REPEAT and p==currentArea and p.kind=="zone"
++                        and p.map==currentMap and p.map==rawCurrent and field(offerEvidence[q],p.id)=="map_offer"
++                        and namedPoint and namedPoint.map==rawCurrent and namedPoint.stockAnonymous==true
++                        and validName(namedPoint.catalogActor) and positive(namedPoint.catalogEntity))
++                        or q==WATER_POUCH_REPEAT or zeroXPRepeat or (d and d[7]==0)
+                     local score=AT.ScoreLevelGuideQuest(q,d,level,size,{held=h~=nil,status=status,level=qLevel,
+                         shopMap=(h or liveOffer) and p.kind=="zone" and p.map or nil,shopSide=side,
+                         dialogueXP=not h and liveOffer and q==openRewardID and currentArea and rawCurrent
+@@ -18393,6 +18472,8 @@
+                 local linked=strict or field(db and db.GuideChainPredecessors,q.id)
+                 local signed=AT.GetLevelGuideOutdoorPaidPrior(q.id,definition,p)
+                 local g=q.giver
++                local leather=before and g and g.map==1444 and g.entity==7854 and g.name=="Jangdor Swiftstrider"
++                    and AT.GetFeralasLeatherSearchPayout(paid,p.map,s,q.id,w.result)
+                 if not (signed and side and signed[7]==p.map and (signed[6]==0 or signed[6]==side)
+                     and g and g.entity==signed[8] and g.name==signed[9]
+                     and s.listedQuestIDs and s.listedQuestIDs[paid] and not s.hiddenQuestIDs[paid]) then signed=nil end
+@@ -18409,13 +18490,13 @@
+                         elseif strict and s.completed[prior]~=true then others=false end
+                     end
+                 end
+-                if (not before or signed and (signed[10]==paid or AT.IsDeferredLevelingSearchGroup(q.id,signed)
++                if (not before or leather or signed and (signed[10]==paid or AT.IsDeferredLevelingSearchGroup(q.id,signed)
+                     or AT.IsDeferredLevelingSearchAlternative(q.id,signed,paid,side)))
+                     and needs and others and q.fits and q.status=="Locked follow-up" and not q.lowXP
+                     and g and g.map==p.map and validPoint(g.x,g.y) and validName(g.name) and positive(g.entity)
+                     and not (g.displayOnly or g.startReference or g.pickup) and not ids[q.id] then
+-                    ids[q.id],n={x=g.x,y=g.y,name=g.name,entity=g.entity,rule=signed},n+1
+-                    hasSigned=hasSigned or signed~=nil
++                    ids[q.id],n={x=g.x,y=g.y,name=g.name,entity=g.entity,rule=signed,leather=leather or nil},n+1
++                    hasSigned=hasSigned or signed~=nil or not not leather
+                     if n==4 then break end
+                 end
+             end
+@@ -18498,8 +18579,11 @@
+             break
          end
-         heldPreview,dest,location=cache.map,cache.pin,cache.text
-+        if heldPreview==1435 and not dest and dungeonPlan and dungeonPlan.next
-+            and dungeonPlan.next.evidenceKind=="recorded_magecraft_exterior_lead" then
-+            -- This is only the root dungeon fallback, not an independently verified objective.
-+            heldPreview,location=nil,"Objective location not verified."
+     end
+-    for id in pairs(u.ids) do
+-        if s.completed[id]==true or s.listedQuestIDs[id] or s.pendingAccepted[id] then u.ids[id]=nil end
++    for id,expected in pairs(u.ids) do
++        if s.completed[id]==true or s.listedQuestIDs[id] or s.pendingAccepted[id]
++            or expected.leather and AT.GetFeralasLeatherSearchPayout(u.paid,s.currentMap,s,id)~=expected.leather then
++            u.ids[id]=nil
 +        end
-         if dest then
-             location=(dest.phase=="turn_in" and dest.name~="Turn in" and "Turn in: " or "")..startDescription(dest)
-             pinKey=("%d:%s:%.3f:%.3f"):format(selectedQuest.id,dest.phase,dest.x,dest.y)
-@@ -17684,6 +17720,12 @@ render=function()
-             or selectedQuest.status=="Turn in" and "Turn-in location not verified."
-             or "Objective location not verified."
      end
-+    if w.lordaeronReadyConflict and selectedHeld then
-+        -- The existing exact scene rejects Ready. The recipient belongs to
-+        -- future hand-in or historical review, not this current phase.
-+        heldPreview,dest,pinKey=nil,nil,nil
-+        location=dungeonPlan.next.label
-+    end
-     -- Resolve the view only after the current objective / recipient or
-     -- its explicit no-map guard has been decided independently.
-     if w.UpdateDungeonDossier then w:UpdateDungeonDossier(dungeonPrep or selectedHeld and w.mode=="dungeons",
-@@ -17817,6 +17859,7 @@ render=function()
-     if selectedHeld then viewMap=heldPreview end
-     if dungeonPrep then viewMap=pickupProof and pickupProof.map end
-     local recipientProof=selectedQuest and browseChoice and browseChoice.recipientChart and browseChoice
-+    if w.lordaeronReadyConflict then recipientProof=nil end
-     if recipientProof then viewMap=recipientProof.recipientChart end
-     if browseChoice and browseChoice.pending and not selectedQuest then viewMap=nil end
-     w.mapButton:SetShown(positive(viewMap) and not (selectedQuest and selectedQuest.journeyFailed))
-@@ -17826,7 +17869,7 @@ render=function()
-     w.mapButton.caption:SetText(prepMap and "Prep map" or pickupProof and (pickupProof.kind=="point" and "Pickup map"
-         or pickupProof.kind=="area" and "Pickup area" or "Lead map") or "View map")
-     w.mapButton:SetWidth(pickupProof and 94 or 72)
--    w.mapButton.quest=selectedHeld and selectedQuest or nil
-+    w.mapButton.quest=selectedHeld and not w.lordaeronReadyConflict and selectedQuest or nil
-     w.mapButton.pickup=not dungeonPrep and not selectedHeld and selectedQuest and selectedQuest.confirmed
-         and selectedQuest.status=="Pick up" and dest and dest.map==viewMap and selectedQuest.id or nil
-     w.mapButton.recipientProof=recipientProof
-@@ -17878,7 +17921,7 @@ render=function()
-         -- Do not silently display the general instance chart as that phase.
-         map,dest,pinKey=nil,nil,nil
-         if selectedQuest.dungeonReference then w.mapButton:Hide();w.nextDungeonMap:Hide() end
--        dossierLabel=selectedQuest.journeyFailed and "QUEST FAILED"
-+        dossierLabel=w.lordaeronReadyConflict and "CHECK QUEST CREDIT" or selectedQuest.journeyFailed and "QUEST FAILED"
-             or selectedQuest.status=="Turn in" and "TURN-IN MAP UNKNOWN" or "OBJECTIVE MAP UNKNOWN"
-     elseif w.dungeonDossier and selectedQuest.dungeonReference then
-         w.mapButton:Hide();w.nextDungeonMap:Hide()
-@@ -18083,11 +18126,12 @@ render=function()
-             local showHeld=w.mode=="dungeons" and (q.held==true or q.dungeonCatalogState~=nil)
-             fitLine(row.name,max(45,width-(showHeld and 130 or 0)))
-             fitLine(row.detail,width)
--            local status=picked and starterSlotUnverified and "Recorded start" or q.status
-+            local status=picked and starterSlotUnverified and "Recorded start"
-+                or picked and w.lordaeronReadyConflict==q.id and "In log" or q.status
-             if picked and starterSlotUnverified then row.detail:SetText("Check the quest offer on this item.") end
-             if showHeld then
-                 local _,caption=AT.GetDungeonBrowseViewState(q,picked and starterSlotUnverified,browsePaymentWaits[q.id])
--                row.status:SetText(caption)
-+                row.status:SetText(picked and w.lordaeronReadyConflict==q.id and "In progress · check credit" or caption)
-             else row.status:SetText(status) end
-             row.status:SetShown(showHeld)
-             if showHeld then
-@@ -19630,6 +19674,7 @@ local function buildWindow()
-         w.badges[i]=tile
-     end
-     w.mapButton=button(w.art,"View map",72,21,0,0,function(self)
-+        if w.mode=="dungeons" and w.lordaeronReadyConflict and w.lordaeronReadyConflict==w.selectedQuest then return end
-         local proof=self.recipientProof
-         if proof then
-             if w.browseQuest~=proof or not w:IsShown() or not self:IsShown() or not w:RefreshJourneyEvidence() then return end
-@@ -19675,6 +19720,9 @@ local function buildWindow()
+     if not next(u.ids) or u.left<=0 then u.done=true;return end
+     u.left=u.left-1
+@@ -18520,13 +18604,18 @@
+             for _,flag in ipairs({"isHidden","isOnQuest","isAccountCompleted"}) do
+                 if not plain(v[flag]) or v[flag]~=nil and v[flag]~=false then matched=false end
+             end
+-            if matched and expected.rule then
++            if matched and (expected.rule or expected.leather) then
+                 local who,entity=safe(AT.MatchLevelGuideMapOfferContact,id,s.currentMap,x,y,u.side)
+                 matched=who==expected.name and entity==expected.entity
+                     and field(v,"isMapIndicatorQuest")==false
+                     and plain(v.childDepth) and (v.childDepth==nil or field(v,"childDepth")==0)
+                     and safe(Q and Q.IsQuestTrivial,id)==false
+-                    and safe(AT.GetLevelGuideOutdoorPriorState,expected.rule,function(prior)
++            end
++            if matched and expected.leather then
++                matched=AT.GetFeralasLeatherSearchPayout(u.paid,s.currentMap,s,id)==expected.leather
++            end
++            if matched and expected.rule then
++                matched=safe(AT.GetLevelGuideOutdoorPriorState,expected.rule,function(prior)
+                         return safe(Q and Q.IsRepeatableQuest,prior)==false
+                             and safe(Q and Q.IsQuestReplayable,prior)~=true
+                             and safe(Q and Q.IsQuestFlaggedCompleted,prior)==true
+@@ -18549,7 +18638,7 @@
+         -- Keep only independent signed requests with the original remaining
+         -- probes; do not re-arm the event or rescan a settled/seen quest.
+         for id,expected in pairs(u.ids) do
+-            if not expected.rule then u.ids[id]=nil end
++            if not (expected.rule or expected.leather) then u.ids[id]=nil end
          end
-         local q=self.quest
-         if q then
-+            if w.mode=="dungeons" and w.renderedPlaceID=="dungeon:sunken temple"
-+                and q.id==8250 and q.status=="In log"
-+                and not (w:IsShown() and self:IsShown() and w.selectedQuest==q.id and positive(self.map)) then return end
-             if w.mode=="dungeons" and w.renderedPlaceID=="dungeon:blackfathom deeps"
-                 and AT.IsLevelGuideBfdInteriorBrowse(q) then
-                 if not (w:IsShown() and self:IsShown() and w.selectedQuest==q.id and positive(self.map)) then return end
-diff --git a/NQT/LordaeronQuestEvidence.lua b/NQT/LordaeronQuestEvidence.lua
-index 58bc8db0823390690c283ca0743e38b728c48b70..e2558778437ba95475795b9c677eb04277265021 100644
---- a/NQT/LordaeronQuestEvidence.lua
-+++ b/NQT/LordaeronQuestEvidence.lua
-@@ -161,6 +161,10 @@ function AT.GetLordaeronQuestEvidence(result,place,q,state)
-     local n,proof=objective(id,p)
-     local ready=liveReady(id)
-     local consistent=(not n or n==p[5]) and (p[11] or count and count>=p[5])
-+    -- Only the documented exact zero packet can contradict the visible
-+    -- Ready affordance. Unknown/partial evidence keeps the former behavior.
-+    s.verifiedReadyConflict=state=="ready" and ready==true and proof=="verified" and n==0
-+        and (p[11]==true or count==0) or nil
-     if proof=="conflict" or ((ready==true or state=="ready") and (ready==false or not consistent)) then
-         return step("check_credit","check_remaining","Check the exact objective and current quest credit before heading to the recipient.")
+         if not next(u.ids) then u.done=true end
+         return true
+--- a/NQT/LevelGuideQuestSearch.lua
++++ b/NQT/LevelGuideQuestSearch.lua
+@@ -1406,9 +1406,20 @@
+         chartPrev:SetShown(#groups>1);chartNext:SetShown(#groups>1)
+         self:PaintGiverMap()
+         local options=active and active.options or {}
++        local recorded=data and tab(data.recordedMissingContact)
++        if recorded and not (self.leftMode=="map" and data.reason=="missing" and #options==0
++            and not (choice or object or npc) and recorded.quest==self.selected
++            and recorded.owner==self.character and rawequal(recorded.character,self.owner)
++            and currentObjectScope(recorded)) then
++            if self.leftMode=="map" then data.recordedMissingContact=nil end
++            recorded=nil
++        end
+         giverTitle:SetText(object and "QUEST START MAP" or "QUEST GIVER MAP")
+-        objectNote:SetText(npc and npcOfferAreaLabel or pickupAreaLabel)
+-        objectNote:SetShown(object~=nil or npc~=nil)
++        if recorded then
++            clipped(objectNote,("Pickup unconfirmed. Approx. %s (%.1f, %.1f)"):format(
++                recorded.area,recorded.x*100,recorded.y*100),w-20)
++        else objectNote:SetText(npc and npcOfferAreaLabel or pickupAreaLabel) end
++        objectNote:SetShown(object~=nil or npc~=nil or recorded~=nil)
+         local many=#options>1 or #options==1 and data and #data.options>1
+         giverPrev:SetShown(many);giverNext:SetShown(many)
+         location:SetWidth(many and w-67 or w-14)
+@@ -1416,6 +1427,8 @@
+             clipped(location,"Object: "..object.name,w-20)
+         elseif npc then
+             clipped(location,"NPC: "..npc.name,w-20)
++        elseif recorded then
++            clipped(location,"Recorded NPC: "..recorded.name,w-20)
+         else
+             location:SetText(choice and choice.name or (#options>0 and ("Choose a giver (%d)"):format(#options)
+                 or self.selected and (giverWhy[data and data.reason] or giverWhy.missing) or "Select a quest"))
+@@ -2223,6 +2236,8 @@
+         local active=self.giverCharts and self.giverCharts[self.giverChart or 0]
+         local recorded=active and (active.objectPreview or active.npcOfferPreview)
+         if recorded and not currentObjectScope(recorded) then self:PaintGiver() end
++        local contact=self.leftMode=="map" and self.giverData and self.giverData.recordedMissingContact
++        if contact and not currentObjectScope(contact) then self:PaintGiver() end
      end
-diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index cb3bda902f0526e04d7c70a30b6c3b2bdaed0cbe..a3e8ec263f7c9a7d1f5513186f59c12e78135cc4 100644
+     function pane:Layout(w,h)
+         local pad,header,gap=17,94,12
+--- a/NQT/LevelGuideQuestSearchData.lua
++++ b/NQT/LevelGuideQuestSearchData.lua
+@@ -593,7 +593,7 @@
+     end
+     return true
+ end
+-local function nativeContact(q,row,side)
++local function nativeContact(q,row,side,checkAbsence)
+     local w=(AT.ForeverObservedOfferContacts or {})[q]
+     if not w or w[3]~=side or w[5]~=row.title then return end
+     if type(GetBuildInfo)~="function" then return end
+@@ -604,9 +604,12 @@
+         (build==71139 or build==71309 or build==71346) and (locale=="enUS" or locale=="enGB")) then return end
+     local matches=call(C_QuestLog and C_QuestLog.GetQuestsOnMap,w[2])
+     if type(matches)~="table" or #matches>2000 then return end
+-    local here
++    local count=#matches
++    local here,absent=nil,checkAbsence and count<=128
+     for _,r in ipairs(matches) do
+-        if field(r,"questID")==q then
++        local quest=field(r,"questID")
++        if not id(quest) then absent=false end
++        if quest==q then
+             local x,y=field(r,"x"),field(r,"y")
+             local who=field(r,"questGiverName")
+             if not (field(r,"isQuestStart")==true and field(r,"inProgress")==false and field(r,"mapID")==w[2]
+@@ -618,7 +621,15 @@
+             here={w[2],x,y,side,w[1],w[4],0}
+         end
+     end
+-    return here
++    if absent and not here then
++        local seen=0
++        for k in pairs(matches) do
++            if not id(k) or k>count then return here end
++            seen=seen+1
++        end
++        absent=seen==count
++    end
++    return here,absent and here==nil or nil
+ end
+ -- Data from Efficient Games (https://efficient.games), licensed CC BY 4.0
+ -- (https://creativecommons.org/licenses/by/4.0/). Adapted: only checked
+@@ -861,6 +872,49 @@
+     end
+     return found
+ end
++-- Passive historical search contacts only. Adapted from the Efficient Games
++-- EG Live Link NPC offers + interaction locations, CC BY 4.0:
++-- https://creativecommons.org/licenses/by/4.0/
++-- https://github.com/JIVESCORP/eg-link-output-wowf/tree/4b50025901f5978b3316423de0987830645e38ad/data/wowf
++-- Separate build captures identify the exact quest, actor, faction and chart.
++-- The displayed sample is within a tight recorded cluster. It is neither
++-- the NPC's exact location nor evidence of a current offer.
++local recordedMissingSearchContacts={
++ [219]={1,349,1433,2322,1277,"Corporal Keeshan","Missing In Action",71309,19,25,44,0},
++ [275]={1,1244,1437,5620,4049,"Rethiel the Greenwarden","Blisters on the Land",71309,20,26,11,0},
++ [276]={1,1244,1437,5625,4037,"Rethiel the Greenwarden","Tramping Paws",71139,20,21,11,0},
++ [277]={1,1244,1437,5620,4049,"Rethiel the Greenwarden","Fire Taboo",71309,20,23,11,0},
++ [281]={1,1242,1437,836,5853,"Karl Boran","Reclaiming Goods",71309,20,25,11,0},
++ [299]={1,1077,1437,3878,5239,"Prospector Whelgar","Uncovering the Past",71309,22,27,11,0},
++ [471]={1,2094,1437,852,5581,"James Halloran","Apprentice's Duties",71139,18,26,11,0},
++ [948]={1,3583,1439,3737,4368,"Barithras Moonshade","Onu",71139,12,17,148,0},
++ [98072]={1,2094,1437,855,5574,"James Halloran","Crocs of the Sky",71309,19,27,11,0},
++ [98245]={1,270637,1437,4933,4205,"Howin Kindfeather","Razormaw Needling",71309,21,29,11,0},
++ [98246]={1,270637,1437,4933,4205,"Howin Kindfeather","Trying Times",71309,21,29,11,0},
++ [98283]={1,1244,1437,5620,4049,"Rethiel the Greenwarden","Carnage",71309,22,30,11,1},
++}
++local function recordedMissingSearchContact(q,row,side,owner,db,noCurrentOffer)
++    local r=recordedMissingSearchContacts[q]
++    if not (noCurrentOffer and r and r[1]==side and r[7]==row.title and owner and type(AT.char)=="table"
++        and call(GetLocale)=="enUS" and type(GetBuildInfo)=="function") then return end
++    local d=field(AT.ForeverLevelGuideQuests,q)
++    if not (field(d,1)==r[9] and field(d,2)==r[10] and field(d,3)==r[11] and field(d,4)==r[12]
++        and field(d,9)==r[7]) then return end
++    local ok,version,b=pcall(GetBuildInfo)
++    b=plain(b) and tonumber(b)
++    if not (ok and plain(version) and version=="1.60.1" and (b==71139 or b==71309 or b==71346) and b>=r[8]) then return end
++    for _,set in ipairs({AT.LevelGuideQuestGivers or false,AT.LevelGuideMoreOffers or false,db.Starts or false}) do
++        if not plain(set) or type(set)~="table" or not plain(set[q]) or set[q]~=nil then return end
++    end
++    local w=field(AT.ForeverObservedOfferContacts,q)
++    if not (field(w,1)==r[2] and field(w,2)==r[3] and field(w,3)==side and field(w,4)==r[6]
++        and field(w,5)==r[7] and id(field(w,6)) and b>=w[6] and coords(field(w,7),field(w,8))
++        and math.abs(w[7]-r[4]/10000)+math.abs(w[8]-r[5]/10000)<=.004) then return end
++    local info=call(C_Map and C_Map.GetMapInfo,r[3])
++    local area,kind=caption(field(info,"name")),field(info,"mapType")
++    if not (area and field(info,"mapID")==r[3] and (kind==3 or kind==2 and r[3]>=1453 and r[3]<=1458)) then return end
++    return {quest=q,side=side,actor=r[2],map=r[3],x=r[4]/10000,y=r[5]/10000,name=r[6],area=area,owner=owner,character=AT.char}
++end
+ function AT.GetLevelGuideQuestSearchGivers(q,includeObject)
+     local row=id(q) and build().byID[q]
+     if not row then return end
+@@ -894,7 +948,7 @@
+             if r[4]==3-side and (r[7]==nil or r[7]==0) and id(r[5]) then opposing[r[5]]=true end
+         end
+     end
+-    local object,other,invalid
++    local object,other,invalid,noCurrentOffer
+     local function offer(r,provenance)
+         local map,x,y,sideOf,npc,name,kind=unpack(r)
+         if sideOf~=0 and sideOf~=side then
+@@ -924,7 +978,8 @@
+         local contact=field(camp,3)
+         if #data.options==0 and contact then offer(contact,"recorded") end
+         if #data.options==0 then
+-            local native=nativeContact(q,row,side)
++            local native
++            native,noCurrentOffer=nativeContact(q,row,side,includeObject==true and recordedMissingSearchContacts[q]~=nil)
+             if native then offer(native,"current") end
+         end
+     end
+@@ -943,6 +998,9 @@
+     if includeObject==true and data.reason=="object" and object
+         and not (other or invalid or field(AT.LevelGuideWorldStartAreas,q)) then
+         data.objectPreview=recordedObjectStart(q,row,side,data.owner,items,extra,authored)
++    end
++    if includeObject==true and data.reason=="missing" and camp==nil then
++        data.recordedMissingContact=recordedMissingSearchContact(q,row,side,data.owner,db,noCurrentOffer)
+     end
+     return data
+ end
+--- a/NQT/MapCoordinates.lua
++++ b/NQT/MapCoordinates.lua
+@@ -48,8 +48,8 @@
+     if label then label:Hide() end
+ end
+ 
+-local function update()
+-    if not AT.db or AT.db.enabled == false or read(AT.IsOpenMapPadSurfaceActive) == true
++local function update(map)
++    if read(AT.IsOpenMapPadSurfaceActive) == true
+         or read(AT.IsOpenMapDungeonSurfaceActive) == true then
+         hide()
+         return
+@@ -57,8 +57,6 @@
+     local ok, stitched = member(OpenMapAPI, "IsStitched")
+     if ok and read(stitched) == true then hide(); return end
+ 
+-    local map = WorldMapFrame
+-    if not readable(map) or frameRead(map, "IsVisible") ~= true then hide(); return end
+     local found, view = member(map, "ScrollContainer")
+     if not found or not readable(view) or frameRead(view, "IsMouseOver") ~= true then hide(); return end
+     local x, y = frameRead(view, "GetNormalizedCursorPosition")
+@@ -89,14 +87,84 @@
+     label:Show()
+ end
+ 
++local owner
++local watched=setmetatable({},{__mode="k"})
++local listening,updating,elapsed
++local function enabled()
++    return AT.db and AT.db.enabled~=false
++end
++local function stop()
++    if updating then driver:SetScript("OnUpdate",nil);updating=nil end
++    elapsed=0
++    hide()
++end
++local function tick(_,dt)
++    if not enabled() then AT.RefreshMapCoordinates();return end
++    elapsed=elapsed+dt
++    if elapsed<.35 then return end
++    elapsed=0
++    local map=WorldMapFrame
++    if not ordinary(map) or owner~=map or not readable(map)
++        or frameRead(map,"IsVisible")~=true then
++        AT.RefreshMapCoordinates()
++        return
++    end
++    update(map)
++end
++local function bind(map)
++    if not readable(map) then return false end
++    local ok,hook=member(map,"HookScript")
++    if not ok or type(hook)~="function" then return false end
++    local entry=watched[map]
++    if not entry then entry={};watched[map]=entry end
++    if not entry.show then
++        entry.show=pcall(hook,map,"OnShow",function(self)
++            if enabled() and ordinary(WorldMapFrame) and self==WorldMapFrame then AT.RefreshMapCoordinates() end
++        end)
++    end
++    if not entry.hide then
++        entry.hide=pcall(hook,map,"OnHide",function(self)
++            if self==owner then stop() end
++        end)
++    end
++    return entry.show and entry.hide
++end
++local function watchLateHost(want)
++    if listening==want then return end
++    listening=want
++    if want then driver:RegisterEvent("ADDON_LOADED")
++    else driver:UnregisterEvent("ADDON_LOADED") end
++end
++
++function AT.RefreshMapCoordinates()
++    if not enabled() then
++        if driver then watchLateHost(false);stop() end
++        owner=nil
++        return
++    end
++    local map=WorldMapFrame
++    local waiting=ordinary(map) and map==nil
++    local bound=bind(map)
++    if not driver and (waiting or bound) then
++        driver=CreateFrame("Frame")
++        driver:SetScript("OnEvent",function(_,event,addon)
++            if event=="ADDON_LOADED" and enabled()
++                and (addon=="Blizzard_WorldMap" or readable(WorldMapFrame)) then AT.RefreshMapCoordinates() end
++        end)
++    end
++    if not driver then return end
++    watchLateHost(waiting)
++    if not bound then owner=nil;stop();return end
++    owner=map
++    if frameRead(map,"IsVisible")~=true then stop();return end
++    if not updating then
++        elapsed=0
++        updating=true
++        driver:SetScript("OnUpdate",tick)
++    end
++    update(map)
++end
++
+ function AT.InitMapCoordinates()
+-    if driver or not CreateFrame then return end
+-    driver = CreateFrame("Frame")
+-    local elapsed = 0
+-    driver:SetScript("OnUpdate", function(_, dt)
+-        elapsed = elapsed + dt
+-        if elapsed < .35 then return end
+-        elapsed = 0
+-        update()
+-    end)
++    if CreateFrame then AT.RefreshMapCoordinates() end
+ end
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1959
-+## Version: 1.5.1960
+-## Version: 1.5.1960
++## Version: 1.5.1961
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/QuestHUD.lua b/NQT/QuestHUD.lua
-index 80cb1abfc5b018ec74cf906dbdefeedb36e508ed..91f1c7391396d7b1b9a79dc17334b115ab3498f9 100644
---- a/NQT/QuestHUD.lua
-+++ b/NQT/QuestHUD.lua
-@@ -7707,6 +7707,7 @@ function lifecycle.sync()
- end
+--- a/NQT/Options.lua
++++ b/NQT/Options.lua
+@@ -88,6 +88,7 @@
+ local function updateState()
+     -- Honor the global enable/pause immediately, even if a later unrelated
+     -- settings refresh reports a client error.
++    if AT.RefreshMapCoordinates then AT.RefreshMapCoordinates() end
+     if AT.RefreshFlightTimer then AT.RefreshFlightTimer(true) end
+     if AT.RefreshCharacterGear then AT.RefreshCharacterGear() end
+     if AT.RefreshCharacterStats then AT.RefreshCharacterStats() end
+--- a/NQT/Portrait.lua
++++ b/NQT/Portrait.lua
+@@ -4,7 +4,8 @@
+     "MultiBarRightButton", "MultiBarLeftButton", "MultiBar5Button",
+     "MultiBar6Button", "MultiBar7Button",
+ }
+-local portraits, scheduled = {}, false
++local portraits, scheduled = {}, nil
++local watcher,observing,syncLifecycle
+ local fireCat = "Interface\\AddOns\\NQT\\MinimapAT.tga"
+ local questionMark = "interface\\icons\\inv_misc_questionmark"
  
- function AT.RefreshQuestHUD()
-+    if AT.RefreshRankQuestItemsLifecycle then AT.RefreshRankQuestItemsLifecycle() end
-     if not lifecycle.wants() or AT.db.questHUDCollapsed or AT.db.rankQuestDropRates==false then lifecycle.stopOpenedReceipts() end
-     if not lifecycle.wants() or AT.db.questHUDCollapsed then
-         lifecycle.stopRankCombatArea()
-diff --git a/NQT/QuestItems.lua b/NQT/QuestItems.lua
-index 33720fe0f49cf8679e649f21aaac59bab920ea13..9c0bef14ce414a12a708b15f20e43f2ffc9d6694 100644
---- a/NQT/QuestItems.lua
-+++ b/NQT/QuestItems.lua
-@@ -1,9 +1,13 @@
- local _,AT=...
- local pool,targets={},{}
- local viewport,verify,observer
-+local syncItemActivity
- local suspended,preparedItems=false,false
- local elapsed,cooldownElapsed=0,0
- 
-+local function rankEnabled()
-+    return AT.db and AT.db.enabled~=false and AT.db.questHUDEnabled==true
-+end
- local function locked()
-     return InCombatLockdown and InCombatLockdown()
- end
-@@ -294,6 +298,7 @@ function AT.SuspendRankQuestItems(state)
-     suspended=state and true or false
-     if suspended then AT.InvalidateRankQuestItems() end
-     AT.RefreshRankQuestItemCooldowns()
-+    if syncItemActivity then syncItemActivity() end
- end
- function AT.SyncRankQuestItemButtons()
-     if locked() then return end
-@@ -370,11 +375,35 @@ function AT.SetRankQuestItemTargets(rows,scroll,callback)
+@@ -59,11 +60,16 @@
      end
-     AT.SyncRankQuestItemButtons()
-     AT.RefreshRankQuestItemCooldowns()
-+    if syncItemActivity then syncItemActivity() end
  end
  
- -- Stock merchant UI only. These are passive art regions, never click targets.
- local merchantArt={}
- local merchantHook,merchantBuybackHook,merchantFrameHook
-+local merchantEvents,merchantActive
-+local merchantJobs={}
-+local merchantEventNames={"MERCHANT_SHOW","MERCHANT_CLOSED","MERCHANT_UPDATE",
-+    "QUEST_LOG_UPDATE","BAG_UPDATE_DELAYED","GET_ITEM_INFO_RECEIVED"}
-+local function cancelMerchantJob(key)
-+    local job=merchantJobs[key]
-+    if not job then return end
-+    merchantJobs[key]=nil
-+    if job.timer then call(job.timer.Cancel,job.timer) end
++local function enabled()
++    return AT.db and AT.db.enabled~=false
 +end
-+local function queueMerchantJob(key,action)
-+    if not rankEnabled() or merchantJobs[key] then return end
++
+ function AT.RefreshPortrait()
++    if syncLifecycle then syncLifecycle() end
++    if not enabled() then hideAll();return end
+     if InCombatLockdown() then return end
+     if not (GetActionInfo and AT.IsOwnTargetMacro) then return end
+     local name = AT.GetTargetName()
+-    if AT.db and AT.db.enabled == false then name = nil end
+     local takePortrait = SetPortraitTexture and matchingTarget(name)
+     local displayID = name and SetPortraitTextureFromCreatureDisplayID and AT.GetQuestMobDisplayID
+         and AT.GetQuestMobDisplayID(name)
+@@ -121,18 +127,23 @@
+     end
+ end
+ 
++local function cancelPending()
++    local job=scheduled
++    scheduled=nil
++    if job and job.timer and job.timer.Cancel then pcall(job.timer.Cancel,job.timer) end
++end
+ local function queue()
+-    if InCombatLockdown() then return end
+-    if scheduled then return end
+-    if C_Timer and C_Timer.After then
+-        scheduled = true
+-        C_Timer.After(0, function()
+-            scheduled = false
+-            AT.RefreshPortrait()
+-        end)
+-    else
+-        AT.RefreshPortrait()
++    if not enabled() or InCombatLockdown() or scheduled then return end
 +    local job={}
-+    merchantJobs[key]=job
++    scheduled=job
 +    local function run()
-+        if merchantJobs[key]~=job then return end
-+        merchantJobs[key]=nil
-+        if rankEnabled() then action() end
-+    end
++        if scheduled~=job then return end
++        scheduled=nil
++        if enabled() then AT.RefreshPortrait() end
+     end
 +    if C_Timer and C_Timer.NewTimer then job.timer=C_Timer.NewTimer(0,run)
 +    elseif C_Timer and C_Timer.After then C_Timer.After(0,run)
 +    else run() end
-+end
- local function clearMerchantArt()
-     for _,regions in pairs(merchantArt) do
-         for _,r in ipairs(regions) do r:Hide() end
-@@ -410,6 +439,7 @@ local function drawMerchantBox(button)
-     for _,r in ipairs(art) do r:Show() end
- end
- local function refreshMerchantArt()
-+    if not rankEnabled() then return end
-     clearMerchantArt()
-     local frame=_G.MerchantFrame
-     if not frame or not call(frame.IsShown,frame) or frame.selectedTab~=1
-@@ -438,10 +468,7 @@ local function refreshMerchantArt()
-             if item and needed[item] and call(button.IsShown,button) then drawMerchantBox(button) end
-         end
-     end
--    if changed and AT.RefreshQuestHUD then
--        if C_Timer and C_Timer.After then C_Timer.After(0,AT.RefreshQuestHUD)
--        else AT.RefreshQuestHUD() end
--    end
-+    if changed and AT.RefreshQuestHUD then queueMerchantJob("hud",AT.RefreshQuestHUD) end
- end
- local function bindMerchantArt()
-     if not merchantHook and type(_G.MerchantFrame_UpdateMerchantInfo)=="function" then
-@@ -457,37 +484,100 @@ local function bindMerchantArt()
-         merchantFrameHook=true
-     end
- end
-+local function refreshMerchantActivity()
-+    if not merchantEvents then return end
-+    local want=rankEnabled() and true or false
-+    if want==merchantActive then return end
-+    merchantActive=want
-+    for _,event in ipairs(merchantEventNames) do
-+        if want then merchantEvents:RegisterEvent(event)
-+        else merchantEvents:UnregisterEvent(event) end
-+    end
-+    if not want then
-+        cancelMerchantJob("scan");cancelMerchantJob("hud")
-+        clearMerchantArt()
-+    elseif _G.MerchantFrame and call(_G.MerchantFrame.IsShown,_G.MerchantFrame) then
-+        bindMerchantArt()
-+        queueMerchantJob("scan",refreshMerchantArt)
-+    end
-+end
- function AT.InitRankQuestMerchantHighlights()
--    if type(CreateFrame)~="function" or type(hooksecurefunc)~="function" then return end
--    local events=CreateFrame("Frame")
--    for _,event in ipairs({"MERCHANT_SHOW","MERCHANT_CLOSED","MERCHANT_UPDATE",
--        "QUEST_LOG_UPDATE","BAG_UPDATE_DELAYED","GET_ITEM_INFO_RECEIVED"}) do events:RegisterEvent(event) end
--    local pending
--    events:SetScript("OnEvent",function(_,event)
--        if event=="MERCHANT_CLOSED" then clearMerchantArt();return end
--        if event=="MERCHANT_SHOW" then bindMerchantArt() end
--        if not _G.MerchantFrame or not call(_G.MerchantFrame.IsShown,_G.MerchantFrame) or pending then return end
--        if C_Timer and C_Timer.After then
--            pending=true
--            C_Timer.After(0,function() pending=false;refreshMerchantArt() end)
--        else refreshMerchantArt() end
-+    if merchantEvents or not rankEnabled()
-+        or type(CreateFrame)~="function" or type(hooksecurefunc)~="function" then return end
-+    merchantEvents=CreateFrame("Frame")
-+    merchantEvents:SetScript("OnEvent",function(_,event)
-+        if not rankEnabled() then return end
-+        if event=="MERCHANT_CLOSED" then cancelMerchantJob("scan");clearMerchantArt();return end
-+        if event=="MERCHANT_SHOW" then
-+            bindMerchantArt()
-+        elseif not _G.MerchantFrame or not call(_G.MerchantFrame.IsShown,_G.MerchantFrame) then
-+            return
-+        end
-+        queueMerchantJob("scan",refreshMerchantArt)
-     end)
-+    refreshMerchantActivity()
-+end
-+
-+local updating,cleanupOnRegen
-+local function itemTick(_,dt)
-+    cooldownElapsed=cooldownElapsed+dt
-+    if cooldownElapsed>=.20 then
-+        cooldownElapsed=0
-+        AT.RefreshRankQuestItemCooldowns()
-+    end
-+    elapsed=elapsed+dt
-+    if elapsed<.075 then return end
-+    elapsed=0
-+    AT.SyncRankQuestItemButtons()
-+end
-+syncItemActivity=function()
-+    if not observer then return end
-+    local want=rankEnabled() and not AT.db.questHUDCollapsed and not suspended and #targets>0 or false
-+    if want==updating then return end
-+    updating=want
-+    elapsed,cooldownElapsed=0,0
-+    observer:SetScript("OnUpdate",want and itemTick or nil)
-+end
-+local function finishItemCleanup()
-+    local deferred=cleanupOnRegen
-+    if deferred then
-+        observer:UnregisterEvent("PLAYER_REGEN_ENABLED")
-+        cleanupOnRegen=nil
-+    end
-+    -- The outer HUD may already have dropped its tiles in combat, when a
-+    -- pooled button is still protected and cannot release its bound row.
-+    if deferred or #targets>0 or viewport or verify or preparedItems then AT.SetRankQuestItemTargets() end
-+end
-+function AT.RefreshRankQuestItemsLifecycle()
-+    if not observer then return end
-+    syncItemActivity()
-+    refreshMerchantActivity()
-+    if rankEnabled() then
-+        AT.InitRankQuestMerchantHighlights()
-+        return
-+    end
-+    if locked() then
-+        -- Do not write or recycle protected combat bindings. A one-shot
-+        -- cleanup event is not a poll and does not re-arm disabled features.
-+        if not cleanupOnRegen and (#targets>0 or preparedItems or viewport or verify) then
-+            observer:RegisterEvent("PLAYER_REGEN_ENABLED")
-+            cleanupOnRegen=true
-+        end
-+        return
-+    end
-+    finishItemCleanup()
  end
  
- function AT.InitRankQuestItems()
--    if observer or not CreateFrame then return end
-+    if observer or not CreateFrame or not rankEnabled() then return end
-     observer=CreateFrame("Frame")
--    AT.InitRankQuestMerchantHighlights()
--    observer:SetScript("OnUpdate",function(_,dt)
--        if #targets==0 then return end
--        cooldownElapsed=cooldownElapsed+dt
--        if cooldownElapsed>=.20 then
--            cooldownElapsed=0
--            AT.RefreshRankQuestItemCooldowns()
+ local barChanges = {
+@@ -140,27 +151,36 @@
+     UPDATE_MACROS=true, UPDATE_SHAPESHIFT_FORM=true, UPDATE_OVERRIDE_ACTIONBAR=true,
+     UPDATE_VEHICLE_ACTIONBAR=true, UPDATE_POSSESS_BAR=true,
+ }
++local events={
++    "PLAYER_ENTERING_WORLD", "PLAYER_TARGET_CHANGED", "UNIT_PORTRAIT_UPDATE", "UNIT_MODEL_CHANGED",
++    "ACTIONBAR_SLOT_CHANGED", "ACTIONBAR_PAGE_CHANGED", "UPDATE_BONUS_ACTIONBAR", "UPDATE_MACROS",
++    "UPDATE_SHAPESHIFT_FORM", "UPDATE_OVERRIDE_ACTIONBAR", "UPDATE_VEHICLE_ACTIONBAR", "UPDATE_POSSESS_BAR",
++    "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
++}
++syncLifecycle=function()
++    if not watcher then return end
++    local want=enabled() and true or false
++    if observing==want then return end
++    observing=want
++    for _,event in ipairs(events) do
++        pcall(want and watcher.RegisterEvent or watcher.UnregisterEvent,watcher,event)
++    end
++    if not want then cancelPending() end
++end
+ 
+-local initialized
+ function AT.InitPortrait()
+-    if initialized then return end
+-    initialized = true
+-    local events = CreateFrame("Frame")
+-    for _, event in ipairs({
+-        "PLAYER_ENTERING_WORLD", "PLAYER_TARGET_CHANGED", "UNIT_PORTRAIT_UPDATE", "UNIT_MODEL_CHANGED",
+-        "ACTIONBAR_SLOT_CHANGED", "ACTIONBAR_PAGE_CHANGED", "UPDATE_BONUS_ACTIONBAR", "UPDATE_MACROS",
+-        "UPDATE_SHAPESHIFT_FORM", "UPDATE_OVERRIDE_ACTIONBAR", "UPDATE_VEHICLE_ACTIONBAR", "UPDATE_POSSESS_BAR",
+-        "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
+-    }) do pcall(events.RegisterEvent, events, event) end
+-    events:SetScript("OnEvent", function(_, event, unit)
++    if watcher then return end
++    watcher=CreateFrame("Frame")
++    watcher:SetScript("OnEvent",function(_,event,unit)
++        if not enabled() then AT.RefreshPortrait();return end
+         if InCombatLockdown() then
+             if barChanges[event] then hideAll() end
+             return
+         end
+-        if (event == "UNIT_PORTRAIT_UPDATE" or event == "UNIT_MODEL_CHANGED") and (not ordinary(unit) or (unit and unit ~= "target")) then
+-            return
 -        end
--        elapsed=elapsed+dt
--        if elapsed<.075 then return end
--        elapsed=0
--        AT.SyncRankQuestItemButtons()
-+    observer:SetScript("OnEvent",function(_,event)
-+        if event~="PLAYER_REGEN_ENABLED" or not cleanupOnRegen or locked() then return end
-+        if rankEnabled() then
-+            -- Rank Quest's active lifecycle will rebuild its bindings.
-+            observer:UnregisterEvent("PLAYER_REGEN_ENABLED")
-+            cleanupOnRegen=nil
-+        else finishItemCleanup() end
++        if (event=="UNIT_PORTRAIT_UPDATE" or event=="UNIT_MODEL_CHANGED")
++            and (not ordinary(unit) or (unit and unit~="target")) then return end
+         queue()
      end)
-+    AT.RefreshRankQuestItemsLifecycle()
++    syncLifecycle()
+     queue()
  end
-diff --git a/NQT/QuestLeftovers.lua b/NQT/QuestLeftovers.lua
-index dfde30a17d4e99055abdacc7883381f8e144eb4e..fae749c4c950d83c43f0dc860c738a89422b879d 100644
---- a/NQT/QuestLeftovers.lua
-+++ b/NQT/QuestLeftovers.lua
-@@ -503,14 +503,20 @@ local function associatedQuest(bag,slot)
- end
- 
- bagQuestLinks=associatedQuest
--function AT.IsBagQuestLinkGesture(mouse,down)
--    return mouse=="RightButton" and down~=true and AT.db and AT.db.enabled~=false
-+-- This only owns the interactive Rank Quest shortcut. Reading tooltip
-+-- links and painting leftover-item marks are independent features.
-+function AT.IsBagQuestLinkEnabled()
-+    return AT.db and AT.db.enabled~=false and AT.db.questHUDEnabled==true
-         and type(AT.SearchRankQuestItem)=="function"
-+end
-+function AT.IsBagQuestLinkGesture(mouse,down)
-+    return mouse=="RightButton" and down~=true and AT.IsBagQuestLinkEnabled()
-         and call(IsShiftKeyDown)==true and call(IsControlKeyDown)~=true and call(IsAltKeyDown)~=true
-         and call(InCombatLockdown)~=true
-         and call(CursorHasItem)~=true and call(SpellIsTargeting)~=true
- end
- function AT.CanOpenBagQuestLink(bag,slot)
-+    if not AT.IsBagQuestLinkEnabled() then return false end
-     local quest,refs=associatedQuest(bag,slot)
-     return quest~=nil or (refs and next(refs)~=nil)
- end
-diff --git a/NQT/Route.lua b/NQT/Route.lua
-index 74de5e701bd8b966a121b28ad9f8e43529038ca4..9f85736caa5326d83ad5c63d1818a4cc90ce7ffc 100644
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -3170,7 +3170,7 @@ local function distanceStatus()
-     if ok and finite(yards) then
-         distanceSource="map coordinates"
-         local direct=scopeWaypoint and statusQuest==-1 and selectionSource=="waypoint"
--            and meta.exactNative and from and (from.map~=meta.map or routeStatus=="planning" and yards>=.5)
-+            and meta.exactNative and from and (from.map~=meta.map or (routeStatus=="planning" or routeStatus=="unreachable") and yards>=.5)
-         return yards,true,direct
-     end
-     if not scopeTurnIn and not scopeWaypoint and not (IsIndoors and IsIndoors()) and C_QuestLog then
-@@ -5620,7 +5620,8 @@ function AT.InitQuestRoute()
-             if taxiManual then setTaxiRouteReceipts(taxiAuto,nil) end
-             if indoorManual then setIndoorPinReceipt(nil) end
-             if vehicleManual then setVehiclePinReceipt(nil) end
--            call(AT.RevokeStationaryNativePinHold)
-+            selectedTaxiEvents.withNativePinPlacement=call(AT.RevokeStationaryNativePinHold,
-+                ordinary(questID) and questID==nil and ordinary(nextMap) and nextMap==nil)
-             if AT.ResetNativeWaypointArrival then AT.ResetNativeWaypointArrival() end
-             call(AT.OnPinnedTravelNativeWaypointChanged)
-         end
-@@ -5636,6 +5637,9 @@ function AT.InitQuestRoute()
-         if eventPending then return end
-         eventPending=true
-         local function update()
-+            local placement=selectedTaxiEvents.withNativePinPlacement
-+            selectedTaxiEvents.withNativePinPlacement=nil
-+            if placement then return placement(update) end
-             eventPending=nil
-             local normal,changed,path,previous,pose,ready,initial,visible,packet=normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake,movingReady,firstReady,visibleReady,visiblePacket
-             local pendingWaypoint,interior=questWaypoint,interiorWake
-diff --git a/NQT/Walking.lua b/NQT/Walking.lua
-index 5fa63c716d8e4d691db617bee20a47141c6d9239..9df32b41ad2ee7b7a36d74b93f5e9d778f8d1cee 100644
 --- a/NQT/Walking.lua
 +++ b/NQT/Walking.lua
-@@ -93,11 +93,11 @@ end
- -- On Forever a native pin can still be placed after Blizzard switches which
- -- thing is super-tracked. Placement, not super-tracking, owns navigation.
- local function rawNativeWaypoint()
--    local chart,hidden
-+    local chart,hidden,definiteNil
-     local ok,id,x,y=pcall(function()
-         local pin=C_Map and C_Map.GetUserWaypoint and C_Map.GetUserWaypoint()
-         if not clean(pin) then hidden=true;return end
--        if not pin then return end
-+        if not pin then definiteNil=pin==nil;return end
-         chart=pin.uiMapID
-         local pos=pin.position
-         -- A returned waypoint object is not the same as a readable nil.
-@@ -111,7 +111,7 @@ local function rawNativeWaypoint()
-     local point={map=id,x=x,y=y}
-     if ok and goodPlace(point) and (x~=0 or y~=0) then return point end
-     if finite(chart) and chart>0 and chart%1==0 then return nil,chart end
--    return nil,nil,not ok or hidden
-+    return nil,nil,not ok or hidden,definiteNil
- end
- 
- function AT.GetNativeUserWaypoint()
-@@ -125,10 +125,19 @@ end
- 
- -- A transient interruption of both native waypoint reads must not hand
- -- navigation to a quest or service. This cache keeps priority only.
--local nativeRoutingOwner
-+local openMapOwner,openMapReader,openMapCharacter,openMapSeenAt
-+local openMapAPISeen,openMapAddonSeen,openMapResolverSeen
-+local nativeRoutingOwner,nativePendingOwner
-+local nativePlacementPending,nativePlacementReading
+@@ -130,7 +130,14 @@
+ local nativeRoutingOwner,nativePendingOwner
+ local nativePlacementPending,nativePlacementReading
  local nativePinPlacementRevision=0
- local function nativeForRouting()
--    local pin,chart,getterFault=rawNativeWaypoint()
-+    -- Seal and consume just this native update before either existing read.
-+    -- An old, contradictory or reentrant read cannot donate a new receipt.
-+    local placement,reading=nativePlacementPending,nativePlacementReading
-+    nativePlacementPending=nil
-+    if reading then reading.reentered=true;placement=nil end
-+    if placement then nativePlacementReading=placement end
-+    local pin,chart,getterFault,definiteNil=rawNativeWaypoint()
-     local maps=C_Map
-     local has=maps and maps.HasUserWaypoint
-     local get=maps and maps.GetUserWaypoint
-@@ -152,16 +161,70 @@ local function nativeForRouting()
-     local same=usable and previous and rawequal(previous.maps,maps)
-         and rawequal(previous.owner,AT.char) and rawequal(previous.has,has)
-         and rawequal(previous.get,get)
-+    if placement then nativePlacementReading=nil end
-+    local reservation=nativePendingOwner
-+    if (unknown or present==false and definiteNil~=true) and not reservation and same and now>=previous.stamp then
-+        local published=lastPublished
-+        local proof=published and published.stationaryStock
-+        if proof and proof.pinPriorityEpoch==nativePinPlacementRevision and rawequal(published.nativeOwner,previous)
-+            and rawequal(proof.db,AT.db) and rawequal(proof.character,AT.char)
-+            and rawequal(proof.maps,maps) and rawequal(proof.has,has) and rawequal(proof.get,get)
-+            and rawequal(proof.buildReader,GetBuildInfo) and openMapOwner and openMapReader
-+            and rawequal(openMapCharacter,AT.char) and rawequal(openMapAddonSeen,OpenMap)
-+            and openMapAPISeen and openMapAPISeen.version==7
-+            and rawequal(openMapAPISeen,OpenMapAPI) and openMapResolverSeen
-+            and rawequal(openMapAddonSeen.GetModule,openMapResolverSeen)
-+            and rawequal(openMapOwner.WaypointPoint,openMapReader) then
-+            reservation={character=AT.char,db=AT.db,maps=maps,has=has,get=get,
-+                buildReader=GetBuildInfo,epoch=nativePinPlacementRevision,stamp=now,
-+                add=openMapAddonSeen,api=openMapAPISeen,resolver=openMapResolverSeen,
-+                mod=openMapOwner,reader=openMapReader,map=proof.pinMap,x=proof.pinX,y=proof.pinY}
-+            nativePendingOwner=reservation
+-local function nativeForRouting()
++local function nativeForRouting(proveEmpty)
++    local expectedMaps,expectedGet,expectedHas
++    if proveEmpty then
++        expectedMaps=C_Map
++        if clean(expectedMaps) and expectedMaps then
++            expectedGet,expectedHas=expectedMaps.GetUserWaypoint,expectedMaps.HasUserWaypoint
 +        end
 +    end
-+    if reservation then
-+        local db,add=AT.db,OpenMap
-+        if not (usable and now>=reservation.stamp and reservation.epoch==nativePinPlacementRevision
-+            and rawequal(reservation.db,db) and db.enabled~=false and db.showQuestRoute~=false
-+            and rawequal(reservation.character,AT.char) and rawequal(reservation.maps,maps)
-+            and rawequal(reservation.has,has) and rawequal(reservation.get,get)
-+            and rawequal(reservation.buildReader,GetBuildInfo) and rawequal(reservation.add,add)
-+            and rawequal(reservation.api,OpenMapAPI) and reservation.api.version==7
-+            and rawequal(reservation.resolver,add.GetModule)
-+            and rawequal(reservation.reader,reservation.mod.WaypointPoint)
-+            and (not pin or pin.map==reservation.map and pin.x==reservation.x and pin.y==reservation.y)) then
-+            nativePendingOwner,reservation=nil,nil
-+        else reservation.stamp=now end
-+    end
-+    -- Only a plain native nil accompanied by explicit false confirms
-+    -- withdrawal of this witnessed manual owner.
-+    if reservation and present==false and definiteNil~=true then present,unknown=nil,true end
-     if present then
-         if same then previous.stamp=now
-         elseif usable then nativeRoutingOwner={maps=maps,has=has,get=get,owner=AT.char,stamp=now}
-         else nativeRoutingOwner=nil end
-+        local owner=nativeRoutingOwner
-+        if owner and pin then
-+            local prior=owner.placement
-+            if prior and (owner.epoch~=nativePinPlacementRevision or prior.map~=pin.map or prior.x~=pin.x or prior.y~=pin.y) then
-+                owner.placement,owner.epoch=nil,nil
-+            end
-+            if placement and not placement.reentered and placement.epoch==nativePinPlacementRevision
-+                and rawequal(placement.maps,maps) and rawequal(placement.character,AT.char) and rawequal(placement.db,AT.db)
-+                and rawequal(placement.has,has) and rawequal(placement.get,get) then
-+                owner.placement,owner.epoch=pin,nativePinPlacementRevision
-+            end
-+        end
-         return pin,chart,true
-     end
-     -- A successful read returning nil is not a confirmed clear.
-     if unknown and same and now>=previous.stamp
-         and now-previous.stamp<=1.25 then return nil,nil,true,true end
-     nativeRoutingOwner=nil
-+    -- The exact observed manual pin still owns priority, not geometry or a
-+    -- clear target. An unreadable native state is not an OpenMap takeover.
-+    if unknown and reservation then return nil,nil,true,true end
-+    nativePendingOwner=nil
-     return nil,nil,false
+     -- Seal and consume just this native update before either existing read.
+     -- An old, contradictory or reentrant read cannot donate a new receipt.
+     local placement,reading=nativePlacementPending,nativePlacementReading
+@@ -225,7 +232,13 @@
+     -- clear target. An unreadable native state is not an OpenMap takeover.
+     if unknown and reservation then return nil,nil,true,true end
+     nativePendingOwner=nil
+-    return nil,nil,false
++    -- Only the explicit lower-owner clear caller asks for this receipt.
++    -- Reuse the existing raw read, then typed Has read; fault is not absence.
++    local empty=proveEmpty and usable and present==false and definiteNil==true
++        and type(has)=="function" and rawequal(expectedMaps,maps) and rawequal(C_Map,maps)
++        and rawequal(expectedGet,get) and rawequal(expectedHas,has)
++        and rawequal(maps.GetUserWaypoint,get) and rawequal(maps.HasUserWaypoint,has)
++    return nil,nil,false,nil,empty
  end
  local function nativePriority()
-@@ -219,8 +282,6 @@ end
- 
- -- OpenMap can draw its own manual waypoint even when Blizzard never
- -- receives one. Read only that exact active destination, not its POI pins.
--local openMapOwner,openMapReader,openMapCharacter,openMapSeenAt
--local openMapAPISeen,openMapAddonSeen,openMapResolverSeen
- local lastRoutingPin,openMapWalkOwner
- local function forgetOpenMapOwner()
-     openMapWalkOwner=nil
-@@ -2524,6 +2585,10 @@ clear=function()
+     local _,_,has=nativeForRouting()
+@@ -862,6 +875,25 @@
+         and a.id==b.id and rawequal(a.owner,b.owner)
  end
  
- function AT.CancelQuestWalking()
-+    local db=AT.db
-+    if not db or db.enabled==false or db.showQuestRoute==false then
-+        nativePendingOwner,nativePlacementPending=nil,nil
++local function canClearOpenMapPin(owner)
++    local api,addon=OpenMapAPI,OpenMap
++    if not (clean(api) and type(api)=="table" and finite(api.version) and api.version==7) then
++        return not nativePriority()
 +    end
-     clear()
-     candidateCache, lastGoodTargets, lastPublished, lastRouteProgress = nil, nil, nil, nil
-     lastSignedRefusal,autoProjectionBackoff,coldAutoNativeWake,retiredObjectiveGap,switchedNativeGap=nil,nil,nil,nil,nil
-@@ -3812,11 +3877,24 @@ function AT.GetDirectOpenMapWalkProjectionOwner(goal)
-     if verified() then return verified,unchanged end
- end
- 
--function AT.RevokeStationaryNativePinHold()
-+function AT.RevokeStationaryNativePinHold(explicit)
-     nativePinPlacementRevision=nativePinPlacementRevision+1
-     if lastPublished and lastPublished.quest==WAYPOINT_ID then
-         lastPublished.stationaryStock,lastPublished.stationaryOpen=nil,nil
++    -- This provider's ClearPin can clear the Blizzard pin as well as its
++    -- own. In particular, an unreadable native marker must not be removed.
++    local resolver,reader,clear,character=openMapResolverSeen,openMapReader,owner.ClearPin,AT.char
++    local _,_,_,_,empty=nativeForRouting(true)
++    return empty==true and rawequal(api,OpenMapAPI) and rawequal(api,openMapAPISeen)
++        and finite(api.version) and api.version==7
++        and rawequal(character,AT.char) and rawequal(character,openMapCharacter)
++        and rawequal(addon,OpenMap) and rawequal(addon,openMapAddonSeen)
++        and rawequal(owner,openMapOwner) and rawequal(resolver,openMapResolverSeen)
++        and rawequal(resolver,addon.GetModule)
++        and rawequal(reader,openMapReader) and rawequal(reader,owner.WaypointPoint)
++        and rawequal(clear,owner.ClearPin)
++end
++
+ local clearing,arrivalPin,arrivalAt
+ function AT.ResetNativeWaypointArrival()
+     arrivalPin,arrivalAt=nil,nil
+@@ -895,7 +927,7 @@
+                 or displayedTarget and not sameClearTarget(displayedTarget,
+                     {kind="openmap",map=current.map,x=current.x,y=current.y,owner=mod})
+                 or current.map~=own.map or current.x~=own.x or current.y~=own.y
+-                or nativePriority() or type(owner.ClearPin)~="function" then
++                or not canClearOpenMapPin(owner) or type(owner.ClearPin)~="function" then
+                 clearing=nil
+                 return false
+             end
+--- a/NQT/WritCompletion.lua
++++ b/NQT/WritCompletion.lua
+@@ -231,9 +231,34 @@
      end
-+    local db,maps=AT.db,C_Map
-+    if explicit~=true or not db or db.enabled==false or db.showQuestRoute==false or not maps then return end
-+    local token={epoch=nativePinPlacementRevision,db=db,maps=maps,character=AT.char,
-+        has=maps.HasUserWaypoint,get=maps.GetUserWaypoint}
-+    -- The already queued native wake may read zero, one or several times.
-+    -- This receipt belongs only to its first read and never outlives it.
-+    return function(run)
-+        if token.epoch~=nativePinPlacementRevision then return run() end
-+        nativePlacementPending=token
-+        local ok,err=pcall(run)
-+        if rawequal(nativePlacementPending,token) then nativePlacementPending=nil end
-+        if not ok then error(err,0) end
-+    end
  end
  
- -- Do not substitute a guessed zone when the best-map reader is blank.
-@@ -6585,8 +6663,9 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic)
-                     local points,costs=state.path.waypoints,state.path.cumulativeYards
-                     local n=type(points)=="table" and #points or 0
-                     local last=n>=2 and points[n]
--                    if state.from.map==state.best.map and safe(AT.IsActiveTownServiceWaypoint,state.best)==false
--                        and n>=2 and n<=128 and clean(last) and goodPlace(last) and last.map==state.best.map
-+                    local ordinaryManual=state.from.map==state.best.map
-+                        and safe(AT.IsActiveTownServiceWaypoint,state.best)==false
-+                    if ordinaryManual and n>=2 and n<=128 and clean(last) and goodPlace(last) and last.map==state.best.map
-                         and (math.abs(last.x-state.best.x)>.000001 or math.abs(last.y-state.best.y)>.000001)
-                         and clean(costs) and type(costs)=="table" and #costs==n
-                         and finite(state.path.yards) and costs[n]==state.path.yards
-@@ -6617,6 +6696,15 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic)
-                         end
-                     end
-                     if stock then
-+                        local owner=state.nativeOwner
-+                        if ordinaryManual and owner.epoch==nativePinPlacementRevision and not state.nativeProjection
-+                            and exactDryRetryGoal(cache.directManualRaw,state.best)
-+                            and exactDryRetryGoal(owner.placement,cache.directManualRaw)
-+                            and rawequal(owner,cache.nativeOwner) then
-+                            local direct=cache.directManualRaw
-+                            token.pinPriorityEpoch,token.buildReader=nativePinPlacementRevision,GetBuildInfo
-+                            token.pinMap,token.pinX,token.pinY=direct.map,direct.x,direct.y
-+                        end
-                         lastPublished.stationaryStock=token
-                         if token.cellTail and clean(maps.GetUserWaypointPositionForMap)
-                             and type(maps.GetUserWaypointPositionForMap)=="function"
++local function readable(v)
++    return not issecretvalue or not issecretvalue(v)
++end
++
++local function hasPending(v)
++    return not readable(v) or v~=nil
++end
++
++local function rowKey(rowData)
++    if readable(rowData) and type(rowData)=="table" then return rowData.itemKey end
++end
++
++local function keyID(key)
++    if readable(key) and type(key)=="table" then return itemID(key.itemID) end
++end
++
+ local function paintCell(cell,itemKey)
+-    if cell.pendingItemID or type(itemKey)~="table" then hide(cell);return end
+-    paint(cell,cell.Icon,itemKey.itemID)
++    if not enabled() or hasPending(cell.pendingItemID) then hide(cell);return end
++    local id=keyID(itemKey)
++    if not questID(id) or id~=keyID(rowKey(cell.rowData)) then hide(cell);return end
++    -- Stock blanks the row label when a key is pending, but may leave the old
++    -- icon in place. Hiding the pooled cell resets pendingItemID, not the label.
++    -- The native label is only a render-readiness signal, never item identity.
++    local label=cell.Text
++    if not readable(label) or not label then hide(cell);return end
++    local rendered=call(label.GetText,label)
++    if not readable(rendered) or type(rendered)~="string" or rendered=="" then hide(cell);return end
++    paint(cell,cell.Icon,id)
+ end
+ 
+ local function visitCells(row,depth)
+@@ -243,11 +268,10 @@
+             hooked[row]=true
+             hook(row,"UpdateDisplay",paintCell)
+             hook(row,"ClearDisplay",hide)
+-            hook(row,"Populate",function(cell,data) paintCell(cell,type(data)=="table" and data.itemKey) end)
++            hook(row,"Populate",function(cell,data) paintCell(cell,rowKey(data)) end)
+             watchHide(row,hide)
+         end
+-        local data=row.rowData
+-        paintCell(row,type(data)=="table" and data.itemKey)
++        paintCell(row,rowKey(row.rowData))
+     elseif depth>0 and type(row.GetChildren)=="function" then
+         for _,child in ipairs({row:GetChildren()}) do visitCells(child,depth-1) end
+     end
+@@ -274,6 +298,9 @@
+     local button=display.ItemButton
+     if not button then return end
+     modernOwners[button]=true
++    -- SetItemKey can leave the last listing's link and icon visible until
++    -- the selected item's metadata loads; never mark the previous listing.
++    if not enabled() or hasPending(display.pendingItemKey) then hide(button);return end
+     paint(button,button.icon or button.Icon,call(display.GetItemID,display) or call(display.GetItemLink,display))
+ end
+ 
