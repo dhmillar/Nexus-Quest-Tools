@@ -1,8 +1,8 @@
-# NQT 1.5.1955
+# NQT 1.5.1956
 
-- Quest Search clears stale remaining XP when you level up on the same map. The filter and selected chain distinguish the level cap from rewards that still need verification. Completed quests and earned XP stay intact.
-- Switching a linked dungeon prerequisite back to Current no longer sends you to a stale hand-in when the game confirms the quest is still in progress. The historical pickup preview remains available.
-- Stock manual map-pin routes can restart from the second verified point on supported short connector paths in Stonetalon Mountains and Dustwallow Marsh without taking over the pin.
-- The explicit `/at gps` (or `/autotrack gps`) command explains certain blocked routing states instead of pretending the route is available. Build 71427 routing is still unverified and is not enabled by this update.
+- Quest Search now finds supported multi-dungeon quests under each associated dungeon filter without duplicating the global listing. Completion, XP and giver previews stay tied to the same quest.
+- Returning from Quest Search to Auto Leveling can show a verified local follow-up as soon as the game makes it available after a turn-in. The guide won’t interrupt an open hand-in or change an existing route.
+- The `/at gps` and `/autotrack gps` commands now identify when the active route uses a recorded objective instead of the game’s quest marker.
+- A manual map pin is no longer cleared in certain cases where the game can’t verify arrival. Build 71427 routing remains unverified.
 
-Verified offline against the three established WoW Forever model inputs. No live gameplay or new build support is implied.
+Verified offline on the three established WoW Forever model inputs. No live gameplay or new build support is implied.
