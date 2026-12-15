@@ -6711,13 +6711,25 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             elseif r and r.compared and not r.incompleteComparison then
                 local here=r.compared
                 if here.paid>0 or here.active>0 or here.confirmed==0 and a.confirmed>0 then
-                    comparison=("%d vs %d confirmed"):format(a.confirmed,here.confirmed)
-                    local detail=(here.fees or 0)>0 and ("%d need coins before payout"):format(here.fees)
-                        or here.paid>0 and ("%d already done"):format(here.paid)
-                        or here.active>0 and ("%d already in log"):format(here.active)
-                        or here.scouts>0 and ("%d scout only"):format(here.scouts)
-                        or "no starts confirmed"
-                    upside=here.name.." / "..detail
+                    local lead=r.recommended
+                    if r.localComparison and (lead.group>0 or here.group>0) then
+                        -- Use the same party scope as Top 10 and the hover
+                        -- receipt. The offer remains real, but isn't a plan start.
+                        comparison=("%d vs %d plan starts"):format(lead.confirmed,here.confirmed)
+                        upside=here.group>0 and lead.group>0 and "Group offers outside both plans"
+                            or here.group>0 and ("%d group %s outside the local plan"):format(
+                                here.group,here.group==1 and "offer" or "offers")
+                            or ("%d destination group %s not counted"):format(
+                                lead.group,lead.group==1 and "offer" or "offers")
+                    else
+                        comparison=("%d vs %d confirmed"):format(a.confirmed,here.confirmed)
+                        local detail=(here.fees or 0)>0 and ("%d need coins before payout"):format(here.fees)
+                            or here.paid>0 and ("%d already done"):format(here.paid)
+                            or here.active>0 and ("%d already in log"):format(here.active)
+                            or here.scouts>0 and ("%d scout only"):format(here.scouts)
+                            or "no starts confirmed"
+                        upside=here.name.." / "..detail
+                    end
                 end
             end
         end
@@ -9691,9 +9703,29 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
                 self.summary:SetText(work.name.."\n"..work.text)
                 self.next:SetText("No verified route for this step.")
             else
-                self.title:SetText("No verified leveling pickup")
-                self.summary:SetText("Recorded leads aren't confirmed quests. There isn't a verified reason to travel for them.")
-                self.next:SetText("The guide updates as the game reports new offers or quest history.")
+                local snapshot=w.result
+                local proof=why=="scout" and frame.areaMode=="leveling" and snapshot.levelingOffChartContact
+                local follow=parent.expeditionFollow
+                if proof and not (gate or snapshot.localStarterUnreadable or frame.dungeonManualOwner
+                    or not desk or desk.preview or desk.followHere or desk.chosen or desk.chapterRun
+                    or desk.roadbook or desk.focusStamp or desk.reading or follow and follow:HasAcceptedIntent())
+                    and proof.owner==AT.char and proof.guid==characterKey()
+                    and proof.faction==read(UnitFactionGroup,"player") and proof.level==read(AT.GetLiveLevelGuideLevel)
+                    and proof.map==snapshot.currentMap and proof.rawMap==read(C_Map and C_Map.GetBestMapForUnit,"player")
+                    and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false and read(IsInRaid)==false
+                    and safeTitle(proof.title) and safeTitle(proof.actor) and safeTitle(proof.priorTitle) then
+                    self.tag:SetText(here and ("CHAPTER CHECK / "..here) or "LOCAL CHAPTER CHECK")
+                    self.title:SetText("Check the next chapter nearby")
+                    self.summary:SetText(("%s / Ask %s about this quest."):format(proof.title,proof.actor))
+                    local paid=proof.priorCount>1 and ("Completed all "..proof.priorCount.." required steps.")
+                        or proof.priorTitle==proof.title and "Previous step completed."
+                        or ("Completed "..proof.priorTitle..".")
+                    self.next:SetText(paid.." Pickup unconfirmed. XP not verified.")
+                else
+                    self.title:SetText("No verified leveling pickup")
+                    self.summary:SetText("Recorded leads aren't confirmed quests. There isn't a verified reason to travel for them.")
+                    self.next:SetText("The guide updates as the game reports new offers or quest history.")
+                end
             end
         end
         self.destination="rank"

@@ -2799,7 +2799,15 @@ local function confirmedAutoCompletedMarker(id,map,x,y)
     end
     if not marker then return false end
     local current,source=call(AT.GetWalkingNavigationID)
-    if current~=id or source~="nearby" or call(M.GetBestMapForUnit,"player")~=map
+    -- Do not carry Nearby's proof into another provider or a user pin.
+    -- These directly selected markers have independently verified typed credit and ground.
+    local selected=(id==835 or id==451 or id==99130) and source=="selected"
+        and AT.db and AT.db.enabled==true
+        and AT.db.autoFocus==false and AT.db.showQuestRoute~=false and ownedSuper~=id
+        and rawequal(Q,C_QuestLog) and rawequal(M,C_Map) and S and rawequal(S,C_SuperTrack)
+        and ordinary(OpenMap) and OpenMap==nil and ordinary(OpenMapAPI) and OpenMapAPI==nil
+        and ordinary(MapWiseAPI) and MapWiseAPI==nil
+    if current~=id or (source~="nearby" and not selected) or call(M.GetBestMapForUnit,"player")~=map
         or zoneID(map)~=map or call(IsIndoors)~=false or call(IsInInstance)~=false
         or call(UnitFactionGroup,"player")~=profile[2] or call(Q.IsOnQuest,id)~=true
         or call(Q.ReadyForTurnIn,id)~=false or completed(id)
@@ -2810,6 +2818,22 @@ local function confirmedAutoCompletedMarker(id,map,x,y)
     if not (isType(build,"string") or finite(build)) then return false end
     build=tonumber(build)
     if build~=71139 and build~=71309 and build~=71346 then return false end
+    local live,typed
+    if selected then
+        -- Do not project terrain or re-read the native marker while its
+        -- known objective is still in progress or cannot be identified.
+        live=call(Q.GetQuestObjectives,id)
+        if not isType(live,"table") or #live<2 or #live>3 then return false end
+        typed=exactCompletedPhaseRows(id,profile,live)
+        if not typed then return false end
+        local credit,pending=false,false
+        for _,o in ipairs(typed) do
+            if not o.finished then pending=true
+            elseif o.type==marker[3] and (o.itemID or o.npcID)==marker[4]
+                and o.numRequired==marker[5] then credit=true end
+        end
+        if not credit or not pending then return false end
+    end
     local player=call(M.GetPlayerMapPosition,map,"player")
     local u,v
     if player and ordinary(player) then u,v=call(player.GetXY,player) end
@@ -2821,10 +2845,12 @@ local function confirmedAutoCompletedMarker(id,map,x,y)
         or call(AT.IsRecoveredWaypointOriginGround,{map=map,x=u,y=v},w,PX,PY,Z)~=true then return false end
     local here,wx,wy=worldPosition(map,x,y)
     if here~=w then return false end
-    local live=call(Q.GetQuestObjectives,id)
-    if not isType(live,"table") or #live<2 or #live>3 then return false end
-    local typed=exactCompletedPhaseRows(id,profile,live)
-    if not typed then return false end
+    if not selected then
+        live=call(Q.GetQuestObjectives,id)
+        if not isType(live,"table") or #live<2 or #live>3 then return false end
+        typed=exactCompletedPhaseRows(id,profile,live)
+        if not typed then return false end
+    end
     local _,_,bySlot=AT.GetObservedQuestObjectiveSpots(id,map,false,true,true,typed)
     if not bySlot then return false end
     local marked,pending=false,0
@@ -2846,7 +2872,16 @@ local function confirmedAutoCompletedMarker(id,map,x,y)
             elseif not done and d<=8^2 then return false end
         end
     end
-    if marked and pending>0 then return true,typed end
+    if marked and pending>0 then
+        if selected then
+            local a,b=call(Q.GetNextWaypointForMap,id,map)
+            local target,u,v=call(Q.GetNextWaypoint,id)
+            if target~=map or not xyValid(a,b) or not xyValid(u,v) or a~=u or b~=v
+                or math.abs(a-x)>1e-9 or math.abs(b-y)>1e-9
+                or call(S.IsSuperTrackingQuest)~=true or getSuper()~=id then return false end
+        end
+        return true,typed
+    end
     return false
 end
 

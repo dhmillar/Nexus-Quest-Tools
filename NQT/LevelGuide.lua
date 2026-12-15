@@ -4861,6 +4861,22 @@ function AT.BuildLevelGuide(playerLevel,size)
                         score.levelingProjected=AT.GetLevelGuidePaidContactCheck(q,d,p,recordedGiver,side,held,
                             pickupOwner,pickupGUID,faction,level)
                     end
+                    -- Keep the catalog area and its forecast untouched. A signed
+                    -- starter on the current chart can still be a passive check.
+                    if not score.levelingProjected and projectedOwner and status=="Recorded start"
+                        and isDone==false and not xpTooLow and positive(score.potential)
+                        and currentArea and p~=currentArea and p.kind=="zone" and currentArea.kind=="zone"
+                        and d and d[4]==0 and recordedGiver and recordedGiver.map==rawCurrent
+                        and rawCurrent==currentArea.map and not (recordedGiver.displayOnly or recordedGiver.pickup)
+                        and plain(currentPOIs) and type(currentPOIs)=="table" and not (gossipOffer or carried)
+                        and not (currentArea.levelingOffChartContact and currentArea.levelingOffChartContact.quest<q) then
+                        local proof=AT.GetLevelGuidePaidContactCheck(q,d,currentArea,recordedGiver,side,held,
+                            pickupOwner,pickupGUID,faction,level)
+                        if proof then
+                            proof.quest,proof.title=q,qname
+                            currentArea.levelingOffChartContact=proof
+                        end
+                    end
                     score.held=h~=nil
                     score.journeyLiveIncomplete=liveIncomplete and true or nil
                     score.journeyOutdoorCounterConflict=liveIncomplete=="outdoor_combat" or nil
@@ -5368,6 +5384,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     return {level=level,size=size,places=places,currentMap=currentMap,currentPlaceID=currentArea and currentArea.id,
         rawPlayerMap=rawCurrent,currentPlaceName=currentArea and currentArea.name,
         levelingLocalExclusions=currentArea and currentArea.levelingLocalExclusions,
+        levelingOffChartContact=currentArea and currentArea.levelingOffChartContact,
         disabledLevelingStarts=currentArea and currentArea.disabledLevelingStarts,
         levelingGatedStockStarts=currentArea and currentArea.levelingGatedStockStarts,
         levelingDungeonPaidStarts=currentArea and currentArea.levelingDungeonPaidStarts,
