@@ -1,13 +1,8 @@
-## NQT 1.5.1954
+# NQT 1.5.1955
 
-### Level Guide and Quest Search
-- The Main guide updates the verified Undercroft objective after you collect the runestone, without changing your selected route.
-- Dungeon Chain shows verified historical quest order separately from required prerequisites. For supported upstream quests already ready to turn in, it shows the current hand-in contact instead of the recorded pickup location.
-- When you switch dungeon tiles, stale Ready counts clear if the game reports the quest is still in progress or no longer held. This does not mark an unpaid quest Complete.
-- Quest Search keeps all matching quests visible but no longer counts confirmed other-class quests as unknown remaining rewards for your character. Completed quests and earned XP stay intact.
+- Quest Search clears stale remaining XP when you level up on the same map. The filter and selected chain distinguish the level cap from rewards that still need verification. Completed quests and earned XP stay intact.
+- Switching a linked dungeon prerequisite back to Current no longer sends you to a stale hand-in when the game confirms the quest is still in progress. The historical pickup preview remains available.
+- Stock manual map-pin routes can restart from the second verified point on supported short connector paths in Stonetalon Mountains and Dustwallow Marsh without taking over the pin.
+- The explicit `/at gps` (or `/autotrack gps`) command explains certain blocked routing states instead of pretending the route is available. Build 71427 routing is still unverified and is not enabled by this update.
 
-### Routing and flight timer
-- Clears stale Stock World Map route lines immediately on the tested sibling-chart exchanges without changing the active pin or minimap route.
-- Labels community-based flight countdowns "EST. TIME LEFT" to distinguish them from timing learned on your own flights. No timing values were changed.
-
-Verified against the Forever 71139, 71309, and 71346 client models.
+Verified offline against the three established WoW Forever model inputs. No live gameplay or new build support is implied.
