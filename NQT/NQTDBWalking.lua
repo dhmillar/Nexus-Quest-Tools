@@ -14510,7 +14510,11 @@ end
 -- requested floor. The native arrival watcher must not infer it from XY.
 function AT.IsBundledWaypointEndpointLayered(point)
     local build=geometryEvidenceBuild()
-    if (issecretvalue and issecretvalue(build)) or build~="71139" then return false end
+    if issecretvalue and issecretvalue(build) then return false end
+    -- This receipt only withholds automatic native arrival without a verified path.
+    -- Keep the first legacy boolean and do not admit unverified terrain.
+    if build=="71427" then return false,"unverified_build_71427" end
+    if build~="71139" then return false end
     local info=C_Map and call(C_Map.GetMapInfo,point.map)
     if (issecretvalue and issecretvalue(info)) or type(info)~="table" or not finite(info.mapType)
         or info.mapType~=(Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3) then return false end

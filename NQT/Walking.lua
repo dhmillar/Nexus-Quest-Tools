@@ -1519,7 +1519,10 @@ function AT.WaypointArrivalReached(point,yards,native)
     if known then return remaining>=0 and remaining<=10 end
     -- A close XY sample cannot establish which floor an explicitly layered
     -- native endpoint is on. Nearby Services keeps its separate arrival policy.
-    return yards<=3 and (native~=true or safe(AT.IsBundledWaypointEndpointLayered,point)~=true)
+    if yards>3 then return false end
+    if native~=true then return true end
+    local layered,unverified=safe(AT.IsBundledWaypointEndpointLayered,point)
+    return layered~=true and not (clean(unverified) and unverified=="unverified_build_71427")
 end
 
 function AT.UpdateNativeWaypointArrival()
@@ -5148,7 +5151,7 @@ currentTargets = function(quest, map, force, warm)
     if #list>0 then lastGoodTargets=candidateCache
     elseif not turnIn then candidateCache.coldNative={owner=AT.char,maps=C_Map,stock=C_SuperTrack} end
     if switchedNativeGap then noteSwitchedFallback(candidateCache) end
-    return candidateCache
+    return candidateCache,ok and id==quest and #list>0 and #backups>0
 end
 
 local function carryCenterline(quest,from,width,height)
@@ -6088,7 +6091,7 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic)
         AT.CancelQuestWalking()
         saved=nil
     end
-    local cache = currentTargets(quest, from.map)
+    local cache, freshBackup = currentTargets(quest, from.map)
     local ready=from.selectedReadyPaint
     if ready and (cache.stale or not cache.turnIn or #cache.points~=1 or cache.liveUnit
         or not exactDryRetryGoal(cache.points[1],ready.goal) or safe(ready.current)~=true) then return nil,nil,"position" end
@@ -6211,6 +6214,22 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic)
     -- swap between the graph and direct bearing at tile seams/off-mesh.
     if saved and saved.quest==quest and saved.map==from.map and saved.turnIn==cache.turnIn
         and #cache.points>0 and (saved.key==cache.key or includesTarget(cache,saved.target)) then
+        -- This receipt is for the explicit report only. A cache hit
+        -- or a changed backup is intentionally not positive evidence.
+        if type(diagnostic)=="table" and freshBackup==true and quest~=WAYPOINT_ID
+            and not (cache.stale or cache.turnIn) and saved.path.observedApproach==true
+            and not saved.path.nearbyApproach and saved.path.roadAware==false
+            and #cache.points==1 and #cache.backups<=64 and cache.key==saved.key
+            and goodPlace(saved.target) and saved.target.map==from.map
+            and cache.points[1].map==from.map and not exactDryRetryGoal(cache.points[1],saved.target) then
+            for _,p in ipairs(cache.backups) do
+                if exactDryRetryGoal(p,saved.target) then
+                    diagnostic.recordedBackup={quest=quest,path=saved.path,target=saved.target,native=cache.points[1],
+                        character=AT.char,settings=AT.db,maps=C_Map}
+                    break
+                end
+            end
+        end
         return saved.path,saved.target,"routed"
     end
     local directAudit=type(diagnostic)=="table" and quest==WAYPOINT_ID and #cache.points==1 and cache.nativeOwner

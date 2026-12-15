@@ -1120,6 +1120,25 @@ local outdoorWitnessedPaid={
     [99082]={4,11,215,0,"The High Chieftain",2,1412,2993,"Baine Bloodhoof",99080,nil,nil,"Drive Them Out",0.4661,0.6347,"aa2aaaaa4e0ab3b2"},
     [99101]={4,9,215,0,"Our Ancient Enemy",2,1412,3222,"Brave Wildrunner",99081,nil,nil,"Grim Tidings",0.4683,0.6383,"aa2aaaaa4e0ab3b2"},
 }
+do
+    -- The deferred Search path is limited to already-authored single,
+    -- local payout edges. Index these definitions once; the Search event
+    -- must not scan a zone or query the client for possible starters.
+    local chartsByPrior={}
+    for _,rules in ipairs({outdoorPaidPrior,outdoorWitnessedPaid}) do
+        for _,rule in pairs(rules) do
+            local prior,chart=rule[10],rule[7]
+            if positive(prior) and positive(chart) then
+                local charts=chartsByPrior[prior] or {}
+                charts[chart],chartsByPrior[prior]=true,charts
+            end
+        end
+    end
+    function AT.HasLevelingSearchPayoutEdge(paid,chart)
+        local charts=chartsByPrior[paid]
+        return charts and charts[chart]==true
+    end
+end
 local function verifiedOutdoorWitness(q,d,place,rule)
     if not (rule and d and place.kind=="zone" and place.map==rule[7] and d[5]==rule[16]) then return end
     local earlier=field(AT.ForeverLevelGuideQuests,rule[10])
@@ -17156,6 +17175,9 @@ render=function()
     local journey=w.batchView and w.batchView:IsShown()
     local questSearch=not journey and w.mode=="questSearch" and w.questSearchPanel
     if w.questSearchPanel then w.questSearchPanel:SetShown(not not questSearch) end
+    if not questSearch and w.deferredSearchPayout then
+        w.deferredSearchPayout,w.searchPayoutFromAuto=nil,nil
+    end
     if not w.result and not questSearch then return end
     if not questSearch then w.scarletIllusionActive=AT.LevelGuideHasScarletIllusion() end
     if not journey and not questSearch then
@@ -18158,8 +18180,8 @@ end
 -- The turn-in event is synchronous, but a fresh successor POI need not
 -- already be part of that census. Only a signed, previously gated local
 -- start can ask the visible comparison for a few extra chart reads.
-function AT.WatchLevelingPaidUnlock(w,paid)
-    local s,probe,view=w.result,w.levelingProbe,w.batchView
+function AT.WatchLevelingPaidUnlock(w,paid,before,expires)
+    local s,probe,view=before or w.result,w.levelingProbe,w.batchView
     local stamp=s and s.levelingOfferIdentity
     local scope=view and view.GetLevelingUnlockScope and view:GetLevelingUnlockScope()
     if not (scope and probe and stamp and probe.map==s.currentMap and probe.raw==s.rawPlayerMap
@@ -18169,6 +18191,17 @@ function AT.WatchLevelingPaidUnlock(w,paid)
         and s.currentMap==safe(M and M.GetBestMapForUnit,"player") and safe(IsInInstance)==false
         and safe(UnitOnTaxi,"player")==false and s.completed[paid]~=true
         and safe(Q and Q.IsRepeatableQuest,paid)==false) then return end
+    if before then
+        local now,latest=safe(GetTime),w.result
+        local live=latest and latest.levelingOfferIdentity
+        if not (number(now) and number(expires) and now<expires
+            and live and live.owner==stamp.owner and live.guid==stamp.guid and live.faction==stamp.faction
+            and live.level==stamp.level and live.rawMapID==stamp.rawMapID
+            and latest.currentPlaceID==s.currentPlaceID and latest.currentMap==s.currentMap
+            and before.listedQuestIDs and before.listedQuestIDs[paid] and not before.hiddenQuestIDs[paid]
+            and view.areaMode=="leveling" and view.GetLevelingColdScope
+            and view:GetLevelingColdScope()==scope and not nativeTurnInDialog()) then return end
+    end
     local pending=probe.unlock
     if pending and (pending.scope~=scope or pending.owner~=stamp.owner or pending.guid~=stamp.guid
         or pending.level~=stamp.level or pending.faction~=stamp.faction or pending.raw~=stamp.rawMapID) then
@@ -18209,7 +18242,7 @@ function AT.WatchLevelingPaidUnlock(w,paid)
                         elseif strict and s.completed[prior]~=true then others=false end
                     end
                 end
-                if needs and others and q.fits and q.status=="Locked follow-up" and not q.lowXP
+                if (not before or signed and signed[10]==paid) and needs and others and q.fits and q.status=="Locked follow-up" and not q.lowXP
                     and g and g.map==p.map and validPoint(g.x,g.y) and validName(g.name) and positive(g.entity)
                     and not (g.displayOnly or g.startReference or g.pickup) and not ids[q.id] then
                     ids[q.id],n={x=g.x,y=g.y,name=g.name,entity=g.entity,rule=signed},n+1
@@ -18220,16 +18253,52 @@ function AT.WatchLevelingPaidUnlock(w,paid)
             break
         end
     end
+    if n>0 and before then
+        -- Re-entry may have already picked up this marker in the ordinary
+        -- census. A saved obligation can only fill a still-absent offer.
+        local latest=w.result
+        for id in pairs(ids) do
+            if latest.completed[id]==true or latest.listedQuestIDs[id] or latest.pendingAccepted[id] then ids[id]=nil end
+        end
+        for _,p in ipairs(latest.places) do
+            if p.id==latest.currentPlaceID then
+                for _,q in ipairs(p.quests or {}) do
+                    if ids[q.id] and (q.held or q.confirmed and q.status=="Pick up" and q.journeyOffers
+                        and q.journeyOffers[p.id]) then ids[q.id]=nil end
+                end
+                break
+            end
+        end
+        if not next(ids) then return end
+    end
     if n>0 then
         if not pending then
             pending={scope=scope,owner=stamp.owner,guid=stamp.guid,level=stamp.level,faction=stamp.faction,raw=stamp.rawMapID}
             probe.unlock=pending
         end
-        pending[#pending+1]={paid=paid,left=3,ids=ids,side=side,settling=hasSigned and 5 or nil}
+        pending[#pending+1]={paid=paid,left=3,ids=ids,side=side,settling=hasSigned and 5 or nil,expires=expires}
     end
+end
+-- Save only a reference to the already-built pre-payout census while
+-- searching. No signed-gate walk, pickup claim or probe runs on Search.
+function AT.RememberLevelingSearchPayout(w,paid)
+    local s,probe=w.result,w.levelingProbe
+    local stamp=s and s.levelingOfferIdentity
+    if not (w.searchPayoutFromAuto and not w.deferredSearchPayout and stamp
+        and probe and probe.map==s.currentMap and probe.raw==s.rawPlayerMap
+        and stamp.owner==AT.char and stamp.level==s.level and s.level<60
+        and s.rawPlayerMap==s.currentMap and s.currentPlaceID=="zone:"..s.currentMap
+        and s.listedQuestIDs and s.listedQuestIDs[paid] and not s.hiddenQuestIDs[paid]
+        and s.completed[paid]~=true and AT.HasLevelingSearchPayoutEdge(paid,s.currentMap)) then return end
+    local now=safe(GetTime)
+    if number(now) then w.deferredSearchPayout={before=s,paid=paid,expires=now+8} end
 end
 do
 local function peekOnePaidUnlock(s,u,localOffers)
+    if u.expires then
+        local t=safe(GetTime)
+        if not number(t) or t>=u.expires or nativeTurnInDialog() then u.done=true;return end
+    end
     if u.settling then
         local ok,index=pcall(Q and Q.GetLogIndexForQuestID,u.paid)
         local departed=ok and plain(index) and (index==nil or index==0)
@@ -19121,6 +19190,8 @@ local function buildWindow()
         w.batchView=AT.CreateLevelGuideBatchView(w,page,{fill=fill,label=label,button=button,wheel=guideWheel,journeyChart=createJourneyChart})
         if w.batchView then
             w.batchTab=button(w.sectionNav,"Leveling",107,21,0,0,function()
+                local resumingPayout=w.questSearchPanel and w.questSearchPanel:IsVisible() and w.deferredSearchPayout
+                w.deferredSearchPayout,w.searchPayoutFromAuto=nil,nil
                 -- Browse can retain a snapshot while the zone or level-up
                 -- notification is queued. Use only a valid native level.
                 -- An already-queued quest/gossip event may unlock the next
@@ -19143,6 +19214,9 @@ local function buildWindow()
                 if w.batchView.ShowLeveling then w.batchView:ShowLeveling()
                 else w.batchView:ShowJourney() end
                 render()
+                if resumingPayout then
+                    AT.WatchLevelingPaidUnlock(w,resumingPayout.paid,resumingPayout.before,resumingPayout.expires)
+                end
             end)
             w.sectionNav:Attach(w.batchTab,"leveling","Leveling","What to do next",1)
             if w.batchView.ShowTopZones then
@@ -19160,6 +19234,12 @@ local function buildWindow()
     if AT.CreateLevelGuideQuestSearch then
         w.questSearchPanel=AT.CreateLevelGuideQuestSearch(page,{fill=fill,label=label,button=button,wheel=guideWheel})
         w.searchTab=button(w.sectionNav,"Quest Search",105,21,0,0,function()
+            if not w.questSearchPanel:IsVisible() then
+                local view=w.batchView
+                w.deferredSearchPayout=nil
+                w.searchPayoutFromAuto=view and view.areaMode=="leveling" and view.GetLevelingColdScope
+                    and view:GetLevelingColdScope()~=nil or nil
+            end
             if w.batchView then
                 local p=w.batchView.areaPicker
                 if p and p.expeditionFollow then p.expeditionFollow:PauseForReview() end
@@ -20115,6 +20195,7 @@ local function buildWindow()
         refreshLayout()
     end
     w:SetScript("OnHide",function()
+        w.deferredSearchPayout,w.searchPayoutFromAuto=nil,nil
         w.browseBankDraw=nil
         w.dungeonDossierInputEpoch=(w.dungeonDossierInputEpoch or 0)+1
         AT.CancelDungeonBrowseTrackPress(w)
@@ -20144,7 +20225,10 @@ local function buildWindow()
         if searchPanel and searchPanel:IsVisible() and (event=="QUEST_LOG_UPDATE" or event=="QUEST_ACCEPTED"
             or event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN" or event=="QUEST_COMPLETE"
             or event=="QUEST_QUERY_COMPLETE" or event=="PLAYER_ENTERING_WORLD") then
-            if event=="QUEST_TURNED_IN" then safe(AT.NoteLevelGuideQuestSearchTurnIn,qid) end
+            if event=="QUEST_TURNED_IN" then
+                if w.mode=="questSearch" and positive(qid) then AT.RememberLevelingSearchPayout(w,qid) end
+                safe(AT.NoteLevelGuideQuestSearchTurnIn,qid)
+            end
             searchPanel:InvalidateProgress(event=="QUEST_TURNED_IN" and positive(qid)
                 and qid~=WATER_POUCH_REPEAT and not pixDungeonWeekly[qid] and qid or nil,event)
         end

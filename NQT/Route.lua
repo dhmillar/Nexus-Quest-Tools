@@ -4010,9 +4010,26 @@ local gpsDiagnosticKey={}
 function AT.GetQuestRouteStatus(key,diagnostic)
     if key~=gpsDiagnosticKey then diagnostic=nil end
     local m=scopeWaypoint and metaFor(statusQuest) or metadata and metadata.quest==statusQuest and metadata or nil
+    local location=m and (m.recordedArea and selectionSource=="selected" and routeStatus=="routed"
+        and not (scopeWaypoint or scopeTurnIn or scopeGuide) and "recorded objective area" or m.source) or "unavailable"
+    -- The explicit GPS read just refreshed the published route. Its accepted
+    -- recorded backup can differ from the native metadata without moving it.
+    if diagnostic and location=="native quest coordinates" and selectionSource=="selected" and routeStatus=="routed"
+        and not (scopeWaypoint or scopeTurnIn or scopeGuide) and statusQuest==scopeQuest
+        and mapRoute and mapRoute.quest==statusQuest and painted and painted.snapshot==mapRoute
+        and painted.status=="routed" and mapRoute.path==currentPath and currentPath
+        and currentPath.observedApproach==true and not currentPath.nearbyApproach and currentPath.roadAware==false then
+        local receipt=diagnostic.recordedBackup
+        local goal=mapRoute.selected
+        if receipt and rawequal(receipt.path,currentPath) and receipt.quest==statusQuest
+            and rawequal(receipt.character,AT.char) and rawequal(receipt.settings,AT.db) and rawequal(receipt.maps,C_Map)
+            and goal and rawequal(goal,receipt.target) and m.map==receipt.native.map
+            and m.x==receipt.native.x and m.y==receipt.native.y then
+            location="recorded objective area (fallback)"
+        end
+    end
     local details=string.format("quest source: %s; location: %s; distance: %s; minimap: %s%s",
-        selectionSource or "none",m and (m.recordedArea and selectionSource=="selected" and routeStatus=="routed"
-            and not (scopeWaypoint or scopeTurnIn or scopeGuide) and "recorded objective area" or m.source) or "unavailable",distanceSource or "unavailable",
+        selectionSource or "none",location,distanceSource or "unavailable",
         call(frame and frame.IsShown,frame)==true and "walking path" or "hidden",drawFailure and ("; rendering error: " .. drawFailure) or "")
     local worldDisplay=call(AT.GetWorldRouteDisplayStatus)
     if ordinary(worldDisplay) and type(worldDisplay)=="string" then details=details.."; world map: "..worldDisplay end

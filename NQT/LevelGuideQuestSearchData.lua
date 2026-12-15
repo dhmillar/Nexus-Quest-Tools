@@ -251,6 +251,11 @@ local function build()
     for k in pairs(supplemental) do if id(k) then ids[k]=true end end
     local classify=call(AT.GetLevelGuideQuestSearchZoneResolver)
     local ordered,byID,byZone,zones={},{},{},{}
+    local function addToZone(key,label,row)
+        local group=byZone[key]
+        if not group then group={key=key,label=label,hits={}};byZone[key]=group;zones[#zones+1]=group end
+        group.hits[#group.hits+1]=row
+    end
     for q in pairs(ids) do
         local live,old=supplemental[q],base[q]
         local name=caption(field(live,1)) or caption(field(old,9))
@@ -260,8 +265,8 @@ local function build()
             -- This is a catalog association, not a pickup, entry or reachability claim.
             local place=call(classify,area,q)
             local key,label=caption(field(place,"key")),caption(field(place,"label"))
+            local linked=not development and call(AT.ForeverDungeonsForQuest,q)
             if not key or not label then
-                local linked=call(AT.ForeverDungeonsForQuest,q)
                 if type(linked)=="table" and #linked==1 then
                     local dungeon=caption(field(linked,1))
                     if dungeon then key,label="dungeon:"..fold(dungeon),dungeon end
@@ -276,9 +281,24 @@ local function build()
             byID[q]=row
             if not development then
                 ordered[#ordered+1]=row
-                local group=byZone[key]
-                if not group then group={key=key,label=label,hits={}};byZone[key]=group;zones[#zones+1]=group end
-                group.hits[#group.hits+1]=row
+                addToZone(key,label,row)
+                -- Existing effective Dungeons Browse membership is a passive filter,
+                -- never a replacement for the canonical zone or preview source.
+                if type(linked)=="table" and #linked>1 then
+                    local filters={}
+                    for i=1,#linked do
+                        local dungeon=caption(field(linked,i))
+                        if dungeon then
+                            -- Match Level Guide's canonical dungeon keys, preserving punctuation.
+                            local scope="dungeon:"..(strlower or string.lower)(dungeon):gsub("’","'"):gsub("^the%s+",""):gsub("%s+$","")
+                            if scope~=key and not filters[scope] then
+                                filters[scope]=true
+                                addToZone(scope,dungeon,row)
+                            end
+                        end
+                    end
+                    row.dungeonFilters=filters
+                end
             end
         end
     end
@@ -288,8 +308,13 @@ local function build()
     table.sort(ordered,titleOrder)
     local directory={}
     for _,group in ipairs(zones) do
-        table.sort(group.hits,titleOrder);group.count=#group.hits
-        for _,row in ipairs(group.hits) do directory[#directory+1]=row end
+        table.sort(group.hits,titleOrder);group.count=#group.hits;group.primaryCount=0
+        for _,row in ipairs(group.hits) do
+            if row.zoneKey==group.key then
+                group.primaryCount=group.primaryCount+1
+                directory[#directory+1]=row
+            end
+        end
     end
     local byNode,seen,unresolved,missingChoices={},{},{},{}
     local function edge(from,to,kind,group,optionSide,targetSide)
@@ -414,14 +439,14 @@ function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantX
     if not plain(limit) or type(limit)~="number" or limit~=limit or limit<1 then limit=40 end
     offset=math.min(100000,math.floor(offset));limit=math.min(100,math.floor(limit))
     local bands={{},{},{},{}}
-    local total=0
+    local total,primaryTotal=0,0
     local terms={}
     for t in normalized:gmatch("%S+") do terms[#terms+1]=t end
 
     local countProgress=searchSnapshotValid and searchSnapshotValid(snapshot)
     local matched=(countProgress or wantXP) and {} or nil
     local function check(row)
-        if zoneKey and zoneKey~=row.zoneKey then return end
+        if zoneKey and zoneKey~=row.zoneKey and not (row.dungeonFilters and row.dungeonFilters[zoneKey]) then return end
         if row.source=="internal" and row.id~=literal then return end
         local score
         if literal then if row.id==literal then score=1 end
@@ -436,7 +461,9 @@ function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantX
             end
         end
         if score then
-            total=total+1;local b=bands[score];b[#b+1]=row
+            total=total+1
+            if not zoneKey or row.zoneKey==zoneKey then primaryTotal=primaryTotal+1 end
+            local b=bands[score];b[#b+1]=row
             if matched then matched[#matched+1]=row.id end
         end
     end
@@ -446,6 +473,7 @@ function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantX
     if literal then local q=c.byID[literal];if q then check(q) end
     elseif input=="" then
         total=#bucket
+        primaryTotal=group and group.primaryCount or total
         if matched then for _,row in ipairs(bucket) do matched[#matched+1]=row.id end end
         for j=offset+1,math.min(total,offset+limit) do found[#found+1]=rowCopy(bucket[j]) end
     else
@@ -486,14 +514,16 @@ function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantX
         -- the client cannot deliver bulk history. Never flag thousands of
         -- quests just because the search box changed.
         for _,r in ipairs(found) do
-            r.completed=searchListProgress(r.id,snapshot,not evidenceAvailable)=="completed"
+            -- Passive associations reuse the owner's existing held/paid/history
+            -- evidence; they do not add per-quest native completion probes.
+            r.completed=searchListProgress(r.id,snapshot,not evidenceAvailable and (not zoneKey or r.zoneKey==zoneKey))=="completed"
         end
         for index,id in ipairs(matched) do
-            local state=searchListProgress(id,snapshot,not evidenceAvailable and total<=64)
+            local row=c.byID[id]
+            local state=searchListProgress(id,snapshot,not evidenceAvailable and primaryTotal<=64 and (not zoneKey or row.zoneKey==zoneKey))
             if state=="completed" then complete=complete+1 end
             if state~="unknown" then checked=checked+1 end
             if rewardRows then
-                local row=c.byID[id]
                 -- Keep only already-held, historically unpaid real matches.
                 -- Copy neither the catalogue nor even the entire filter.
                 if row and row.source~="internal" and (state=="ready" or state=="in_progress")
