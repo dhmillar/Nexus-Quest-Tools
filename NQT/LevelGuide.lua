@@ -5546,19 +5546,15 @@ local function questSearchClassExcludes(id,e)
     local side=field(AT.GetLevelGuideCampaignRule(id,data),6)
     return (not faction or faction=="Both" or faction==e.faction) and (not positive(side) or side==e.side)
 end
-function AT.SummarizeLevelGuideQuestSearchXP(rows,edges,e,filterStats)
+local function summarizeQuestSearchXP(rows,edges,e,filterStats,valid,raw)
     local result={reportedXP=0,estimatedXP=0,referenceXP=0,reportedCount=0,estimatedCount=0,referenceCount=0,
         unknownCount=0,completedCount=0,excludedCount=0,alternativeCount=0,totalCount=0}
-    local owner,guid,faction,level,build=questSearchXPPlayer()
-    local valid=field(e,"valid")==true and owner~=nil and owner==e.owner and guid==e.guid and faction==e.faction
-        and level==e.level and build==e.build
     result.unavailable=not valid or nil
-    result.capped=valid and level>=60 or nil
-    local raw=valid and (filterStats or positive(e.raw)) and safe(M and M.GetBestMapForUnit,"player")
+    result.capped=valid and e.level>=60 or nil
     local hasOffers=valid and positive(e.raw) and e.raw==raw
     if filterStats and valid and positive(raw) then
         filterStats.owner,filterStats.guid,filterStats.faction,filterStats.level,filterStats.build,filterStats.raw=
-            owner,guid,faction,level,build,raw
+            e.owner,e.guid,e.faction,e.level,e.build,raw
         filterStats.rows={}
     end
     local scopeAlternatives,seen={groups={},byQuest={}},{ }
@@ -5611,6 +5607,34 @@ function AT.SummarizeLevelGuideQuestSearchXP(rows,edges,e,filterStats)
         end
     end
     return result
+end
+
+function AT.SummarizeLevelGuideQuestSearchXP(rows,edges,e,filterStats)
+    local owner,guid,faction,level,build=questSearchXPPlayer()
+    local valid=field(e,"valid")==true and owner~=nil and owner==e.owner and guid==e.guid and faction==e.faction
+        and level==e.level and build==e.build
+    local raw=valid and (filterStats or positive(e.raw)) and safe(M and M.GetBestMapForUnit,"player")
+    return summarizeQuestSearchXP(rows,edges,e,filterStats,valid,raw),raw
+end
+
+function AT.ReuseLevelGuideQuestSearchLevelXP(rows,edges,e,treeProgress,result,raw)
+    -- Only an already evaluated Search receipt for this settled draw. No
+    -- refresh of the native map, log, rewards or full catalogue from here.
+    local scope=field(result,"levelingOfferIdentity")
+    local prior=field(e,"progress")
+    if not plain(rows) or type(rows)~="table" or #rows>64 or not plain(edges) or type(edges)~="table" or #edges>192
+        or type(AT.char)~="table" or field(e,"valid")~=true
+        or field(scope,"owner")~=AT.char or e.owner~=AT.char or e.guid~=field(scope,"guid")
+        or e.level~=field(scope,"level") or e.level~=field(result,"level") or e.faction~=field(scope,"faction")
+        or field(treeProgress,"owner")~=e.owner or field(treeProgress,"guid")~=e.guid
+        or field(prior,"owner")~=e.owner or field(prior,"guid")~=e.guid
+        or positive(e.raw) and (e.raw~=raw or raw~=field(scope,"rawMapID")) then return end
+    for _,row in ipairs(rows) do
+        local id=questSearchXPId(field(row,"id"))
+        if not id or field(field(prior,"logged"),id)~=field(field(treeProgress,"logged"),id)
+            or (field(field(prior,"completed"),id)==true)~=(field(field(treeProgress,"completed"),id)==true) then return end
+    end
+    return summarizeQuestSearchXP(rows,edges,e,nil,true,raw)
 end
 
 function AT.ApplyLevelGuideQuestSearchFilterPayment(q,stats)
@@ -19600,6 +19624,17 @@ local function buildWindow()
     w.dungeonDossierTab:Hide()
     w.dungeonDossierToggle=button(preview,"Quest map",90,19,5,-28,function(self)
         if not dungeonDossierVisible() or not self:IsShown() then return end
+        local current=w.dungeonDossierShowing=="pickup"
+        local d=w.dungeonDossier
+        local phase=current and w.dungeonDossierChain and d.focus~=d.id and d.focusPhase
+        if phase and phase.phase=="turn_in" and not phase.passiveExternal and self:IsVisible()
+            and d.node and d.node.id==d.focus and w.dungeonDossierFocus==d.focus
+            and w.dungeonDossierOwner==AT.char and w.dungeonDossierGUID==safe(UnitGUID,"player") then
+            local result=w.result
+            local stamp=result and result.levelingOfferIdentity
+            if stamp and safe(AT.HasDungeonDossierReadyRetreat,w.dungeonDossierScopePlace,d.focus,d.node.title,result)==true
+                and not w:RefreshJourneyEvidence(stamp.level,stamp) then return end
+        end
         w.dungeonDossierChoice=1
         w.dungeonDossierMap=w.dungeonDossierShowing=="quest" and "pickup" or "quest"
         render()

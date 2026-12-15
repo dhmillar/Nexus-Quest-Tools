@@ -964,9 +964,13 @@ function AT.InitOptions()
                 AT.Say("Use /at excluded to find the ID, then /at include ID.")
             end
         elseif command == "gps" then
-            if AT.RefreshQuestRoute then AT.RefreshQuestRoute() end
-            local status,quest,details,source
-            if AT.GetQuestRouteStatus then status,quest,details,source=AT.GetQuestRouteStatus() end
+            local status,quest,details,source,unverified
+            if AT.GetOnDemandGpsStatus then
+                status,quest,details,source,unverified=AT.GetOnDemandGpsStatus()
+            else
+                if AT.RefreshQuestRoute then AT.RefreshQuestRoute() end
+                if AT.GetQuestRouteStatus then status,quest,details,source=AT.GetQuestRouteStatus() end
+            end
             local messages={
                 provider_missing="No compatible walking-route provider is loaded for this map.",
                 objective_missing="No usable objective coordinates on this walking map.",
@@ -981,6 +985,9 @@ function AT.InitOptions()
                 routed="Walking route ready.",
                 road="Road-aware walking route ready.",
             }
+            if status=="provider_missing" and unverified=="71427" then
+                messages.provider_missing="Bundled walking data is not verified for game build 71427."
+            end
             AT.Say("GPS" .. (source=="waypoint" and " waypoint" or quest and (" quest #" .. quest) or "") .. ": " ..
                 (messages[status] or ("No walking route available" .. (status and (" (" .. status .. ").") or "."))))
             if details then AT.Say(details) end

@@ -1486,7 +1486,7 @@ function watchedSwitch.resume(t)
     if exteriorProof(t) then return t end
 end
 
-local function data(quest)
+local function data(quest,diagnostic)
     local suspended=call(AT.GetWalkingTravelSuspension)
     if suspended then
         if suspended=="not_walking" and (scopeWaypoint or selectionSource=="nearby" or selectionSource=="nearby-turn-in"
@@ -1625,7 +1625,7 @@ local function data(quest)
     else
         staging,original=nil,nil
     end
-    if AT.GetFocusedQuestWalkingPath then path, selected, why = AT.GetFocusedQuestWalkingPath(quest, origin, w, h) end
+    if AT.GetFocusedQuestWalkingPath then path, selected, why = AT.GetFocusedQuestWalkingPath(quest, origin, w, h, diagnostic) end
     if metrics and path and (not selected or selected.map~=metricMap or selected.x~=metricX or selected.y~=metricY
         or path.roadAware~=false or path.coldForwardWaypoint or path.measuredFloorOrigin or path.surveyedNarrowOrigin
         or path.gromgolApproach or path.freewindApproach or path.durotarFloorArc or path.teldrassilFloorArc
@@ -3692,7 +3692,7 @@ local function localPinTurn(d,previous,side)
     return stable and {index=index,text=detail.turn,path=path,current=current} or nil,basis
 end
 
-local function draw()
+local function draw(diagnostic)
     if watchedSwitch.pending and not watchedSwitch.fresh(watchedSwitch.pending) then watchedSwitch.pending=nil end
     travelDetail,mapRoute=nil,nil
     if delayedTaxiChart then
@@ -3758,7 +3758,7 @@ local function draw()
         setVehiclePinReceipt(nil)
         routeStatus="no_quest"; hide(); return
     end
-    local ok,d,reason,gapMap,pausedChart,observedTaxi,observedSeat=pcall(data,quest)
+    local ok,d,reason,gapMap,pausedChart,observedTaxi,observedSeat=pcall(data,quest,diagnostic)
     if not ok or not d then
         if oldPaint then oldPaint.turn,oldPaint.turnBasis=nil,nil end
         worldRetread=nil
@@ -4006,7 +4006,9 @@ function AT.GetStitchedQuestObjectivePaint(quest,map,u,v)
     return s.path
 end
 
-function AT.GetQuestRouteStatus()
+local gpsDiagnosticKey={}
+function AT.GetQuestRouteStatus(key,diagnostic)
+    if key~=gpsDiagnosticKey then diagnostic=nil end
     local m=scopeWaypoint and metaFor(statusQuest) or metadata and metadata.quest==statusQuest and metadata or nil
     local details=string.format("quest source: %s; location: %s; distance: %s; minimap: %s%s",
         selectionSource or "none",m and (m.recordedArea and selectionSource=="selected" and routeStatus=="routed"
@@ -4014,12 +4016,13 @@ function AT.GetQuestRouteStatus()
         call(frame and frame.IsShown,frame)==true and "walking path" or "hidden",drawFailure and ("; rendering error: " .. drawFailure) or "")
     local worldDisplay=call(AT.GetWorldRouteDisplayStatus)
     if ordinary(worldDisplay) and type(worldDisplay)=="string" then details=details.."; world map: "..worldDisplay end
-    local input,rawChart=call(AT.GetWaypointInputStatus)
+    local input,rawChart,verified=call(AT.GetWaypointInputStatus,diagnostic)
     if ordinary(input) and type(input)=="string" then
         details=details.."; pin: "..input..(finite(rawChart) and (" #"..rawChart) or "")
         if scopeWaypoint and m and finite(m.map) and m.map~=rawChart then details=details.." → #"..m.map end
     end
-    return routeStatus,not scopeWaypoint and statusQuest or nil,details,selectionSource
+    return routeStatus,not scopeWaypoint and statusQuest or nil,details,selectionSource,
+        routeStatus=="provider_missing" and selectionSource=="waypoint" and verified==true and diagnostic and diagnostic.build or nil
 end
 -- Only the exposed quest-arrow artwork on the minimap is eligible. Do not
 -- toggle quest tracking, replace a shared blip sheet, or touch the player arrow.
@@ -4057,14 +4060,14 @@ local function updateStockQuestArrow()
     end
 end
 
-refresh=function(periodic)
+refresh=function(periodic,diagnostic)
     if refreshing then return end
     if padOpenWake.pending then padOpenWake.clear() end
     refreshing=true
     lastRefreshAt=call(GetTime)
     local perf=AT.PerfBegin and AT.PerfBegin()
     distanceSource,drawFailure=nil,nil
-    local ok,err = pcall(draw)
+    local ok,err = pcall(draw,diagnostic)
     if not ok then
         if ordinary(err) and type(err)=="string" then drawFailure=err:sub(1,140) end
         routeStatus,mapRoute="position",nil; hide()
@@ -5264,14 +5267,15 @@ function AT.QueueCurrentAutoQuestPaint(path,stillCurrent,discard,verifyScopedPai
     end)
 end
 
-function AT.RefreshQuestRoute()
+function AT.RefreshQuestRoute(key,diagnostic)
+    if key~=gpsDiagnosticKey then diagnostic=nil end
     if AT.InitFlightRoutes then AT.InitFlightRoutes() end
     if not observer then return end
     hookMap()
     ensureRouteArt()
     if wantRoute() and frame then
         local hadTarget=statusQuest~=nil
-        refresh()
+        refresh(nil,diagnostic)
         if routePolling and routeTimer and hadTarget~=(statusQuest~=nil) then
             call(routeTimer.Cancel,routeTimer);routeTimer=nil;queuePoll()
         end
@@ -5281,6 +5285,12 @@ function AT.RefreshQuestRoute()
         refreshControl()
     end
     updateObserver()
+end
+
+function AT.GetOnDemandGpsStatus()
+    local diagnostic={}
+    AT.RefreshQuestRoute(gpsDiagnosticKey,diagnostic)
+    return AT.GetQuestRouteStatus(gpsDiagnosticKey,diagnostic)
 end
 
 function AT.InitQuestRoute()

@@ -459,6 +459,40 @@ local function offerScope(result)
         and rawMapID==safe(C_Map and C_Map.GetBestMapForUnit,"player")) then return end
     return captured
 end
+-- A deliberate return from a linked step's historical map needs a fresh
+-- negative Ready witness only for that exact, already held dungeon step.
+function AT.HasDungeonDossierReadyRetreat(placeID,quest,name,snapshot)
+    local stamp=offerScope(snapshot)
+    if not (stamp and title(placeID) and positive(quest) and title(name)) then return false end
+    local place
+    for _,p in ipairs(snapshot.places or {}) do
+        if p.id==placeID and matchingPlace(p) then place=p;break end
+    end
+    if not place then return false end
+    local q=safe(AT.GetDungeonBrowseCatalogRow,place,quest)
+    if not (field(q,"id")==quest and field(q,"name")==name and field(q,"held")==true
+        and field(q,"dungeonCatalogState")=="ready" and field(q,"status")=="Turn in"
+        and not (field(q,"journeyUnavailable") or field(q,"journeyFailed") or field(q,"journeyActiveRepeat")
+            or field(field(snapshot,"hiddenQuestIDs"),quest) or field(field(snapshot,"retiredPending"),quest))) then return false end
+    local membership=safe(AT.ForeverDungeonsForQuest,quest)
+    local known
+    for _,dungeon in ipairs(usable(membership,"table") and membership or {}) do
+        if dungeon==place.name then known=true;break end
+    end
+    local Q=C_QuestLog
+    if not (known and safe(Q and Q.IsOnQuest,quest)==true
+        and safe(Q.IsQuestFlaggedCompleted,quest)==false and safe(Q.IsQuestDisabledForSession,quest)==false
+        and safe(Q.IsFailed,quest)==false and safe(Q.IsRepeatableQuest,quest)==false
+        and (type(Q.IsQuestReplayable)~="function" or safe(Q.IsQuestReplayable,quest)==false)
+        and safe(AT.HasLevelGuideReadyPopup,quest)==false) then return false end
+    local held,_,row,ready=AT.GetDungeonGuideNativeLogEvidence(quest,true)
+    return held==true and (ready==false or ready==0)
+        and field(row,"questID")==quest and field(row,"title")==name and field(row,"isHeader")==false
+        and field(row,"isHidden")==false and field(row,"isTask")==false
+        and (field(row,"isComplete")==false or field(row,"isComplete")==0)
+        and offerScope(snapshot)==stamp
+end
+
 function AT.HasCurrentDungeonPartialItemShortfall(q,place,snapshot)
     local id=field(q,"id")
     if not AT.IsLevelGuideDungeonPartialCollectionID(id) or field(q,"held")~=true or field(q,"confirmed")~=true

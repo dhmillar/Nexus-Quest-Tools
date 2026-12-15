@@ -704,10 +704,14 @@ end
 
 -- On-demand only: distinguish active pins from saved markers, without
 -- printing coordinates or taking ownership of any pin.
-function AT.GetWaypointInputStatus()
+function AT.GetWaypointInputStatus(diagnostic)
     local pin,chart,present=nativeForRouting()
     if present then
-        return pin and "Blizzard" or "Blizzard (position loading)",pin and pin.map or chart
+        local raw=type(diagnostic)=="table" and diagnostic.raw
+        local verified=pin and raw and diagnostic.build=="71427"
+            and rawequal(diagnostic.owner,nativeRoutingOwner) and diagnostic.epoch==nativePinPlacementRevision
+            and pin.map==raw.map and pin.x==raw.x and pin.y==raw.y
+        return pin and "Blizzard" or "Blizzard (position loading)",pin and pin.map or chart,verified
     end
     local own,_,owns=openMapWaypoint()
     if owns then return own and "OpenMap" or "OpenMap (position loading)",own and own.map end
@@ -1803,7 +1807,7 @@ local function retriesAutoProjection(failure,from,goal,owner,snapshot)
     return true
 end
 
-local function apiForWalking(from, quest, snapshot, key, targets, owner)
+local function apiForWalking(from, quest, snapshot, key, targets, owner, diagnostic)
     local now=time()
     local lastFailure
     local function checked(api, road)
@@ -1821,11 +1825,18 @@ local function apiForWalking(from, quest, snapshot, key, targets, owner)
         local ok, nav = pcall(api.NavVersion)
         if ok and type(nav) == "string" and nav ~= "" then return api, nav, road end
     end
-    local api,nav,road=checked(AT.GetBundledWalkingAPI and AT.GetBundledWalkingAPI(from,snapshot,targets and #targets==1 and targets[1] or nil,quest==WAYPOINT_ID),false)
+    local bundled,unverified
+    if AT.GetBundledWalkingAPI then
+        bundled,unverified=AT.GetBundledWalkingAPI(from,snapshot,targets and #targets==1 and targets[1] or nil,quest==WAYPOINT_ID,diagnostic)
+    end
+    local api,nav,road=checked(bundled,false)
     if api then return api,nav,road end
     if from.surveyedNarrowOrigin or from.autoReadyBody or from.autoExactExitGoal or from.manualTaxiPaint then return nil,nil,nil,lastFailure end
-    api,nav,road=checked(AT.GetRoadWalkingAPI and AT.GetRoadWalkingAPI(from),true)
-    return api,nav,road,lastFailure
+    if AT.GetRoadWalkingAPI then
+        api,nav,road=checked(AT.GetRoadWalkingAPI(from),true)
+        return api,nav,road,lastFailure
+    end
+    return api,nav,road,lastFailure,unverified
 end
 
 local function active(quest)
@@ -4497,6 +4508,14 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
         end
         -- Quest progress can replace objective POIs without changing the quest ID.
         local latest = currentTargets(job.quest, job.from.map, true)
+        if not why and type(path)=="table" and path.directZoneSecondRestart
+            and (not job.directRestartRaw or job.directRestartEpoch~=nativePinPlacementRevision
+                or not rawequal(job.nativeOwner,latest.nativeOwner) or latest.openOwner or latest.nativeProjection
+                or latest.nativeRawChart~=job.from.map
+                or not exactDryRetryGoal(latest.directManualRaw,job.directRestartRaw)) then
+            clear()
+            return
+        end
         local first=job.firstSwitchPOI
         if first and not firstSwitchStillCurrent(first,latest) then
             if first.latePose then rejectLatePoseCache(latest,first) end
@@ -4924,6 +4943,15 @@ end
 local function requestPath(job)
     if not job.best then failDestination(job,"unreachable"); return end
     local method=job.quest==WAYPOINT_ID and not job.road and job.api.WalkPinnedPath or job.api.WalkPath
+    local raw=job.directRestartRaw
+    if raw and method==job.api.WalkPinnedPath and exactDryRetryGoal(raw,job.best) then
+        local original=method
+        method=function(owner,from,target,done,onWork)
+            local direct=job.directRestartEpoch==nativePinPlacementRevision
+                and rawequal(job.nativeOwner,nativeRoutingOwner) and raw or nil
+            return original(owner,from,target,done,onWork,direct)
+        end
+    end
     request(job,method,job.best,function(path,why,projectionReady,cooperative)
         if why=="projection" and not job.road and not job.usingBackup and not job.turnIn
             and job.source=="nearby" and exactDryRetryGoal(job.best,job.autoAuthority)
@@ -6032,7 +6060,7 @@ local function replacedAutoAuthority(quest,to,old,goal)
         and not sameRouteGoal(old.autoAuthority,to) and not sameRouteGoal(goal,to)
 end
 
-function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
+function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic)
     if not active(quest) or not goodPlace(from) or not (finite(width) and width > 0 and finite(height) and height > 0)
         or (quest~=WAYPOINT_ID and not AT.GetFocusedQuestRouteTargets) then
         AT.CancelQuestWalking()
@@ -6185,7 +6213,10 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
         and #cache.points>0 and (saved.key==cache.key or includesTarget(cache,saved.target)) then
         return saved.path,saved.target,"routed"
     end
-    local api, nav, road, why = apiForWalking(from, quest,nil,cache.key,cache.points,cache)
+    local directAudit=type(diagnostic)=="table" and quest==WAYPOINT_ID and #cache.points==1 and cache.nativeOwner
+        and not cache.openOwner and not cache.nativeProjection and cache.directManualRaw
+        and cache.nativeRawChart==cache.directManualRaw.map and not cache.stale
+    local api,nav,road,why,unverified=apiForWalking(from,quest,nil,cache.key,cache.points,cache,directAudit)
     if not api then
         local carried,target,status=carryCenterline(quest,from,width,height)
         if carried then return carried,target,status end
@@ -6229,6 +6260,10 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
                         px=px,py=py,pz=pz,world=world,at=now}
                 end
             end
+        end
+        if directAudit and unverified=="71427" and not why then
+            diagnostic.build,diagnostic.raw=unverified,cache.directManualRaw
+            diagnostic.owner,diagnostic.epoch=cache.nativeOwner,nativePinPlacementRevision
         end
         return nil,nil,why or "provider_missing"
     end
@@ -6298,6 +6333,13 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
             nativeOwner=cache.nativeOwner,openOwner=cache.openOwner,nativeRawChart=cache.nativeRawChart,
             rawPin=cache.rawPin,nativeProjection=cache.nativeProjection,autoAuthority=cache.autoAuthority,
             firstSwitchPOI=cache.firstSwitchPOI,firstNativeReady=cache.firstNativeReady}
+        local nativeRestart=cache.directManualRaw
+        if quest==WAYPOINT_ID and not road and (from.map==1442 or from.map==1445)
+            and cache.nativeOwner and not cache.openOwner and not cache.nativeProjection
+            and cache.nativeRawChart==from.map and nativeRestart and nativeRestart.map==from.map then
+            state.directRestartRaw={map=nativeRestart.map,x=nativeRestart.x,y=nativeRestart.y}
+            state.directRestartEpoch=nativePinPlacementRevision
+        end
         if not road and source=="guide" and not turnIn and #cache.points==1 and cache.points[1].map==from.map then
             local reader=AT.CaptureLevelGuideJourneyWalk
             local _,build=safe(GetBuildInfo)

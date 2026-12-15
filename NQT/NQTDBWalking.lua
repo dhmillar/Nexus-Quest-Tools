@@ -1861,13 +1861,29 @@ local function hinterlandsFineRestart(i,j,I,J)
     end
     return coldFineRestarts[i..":"..j..":"..I..":"..J]
 end
+-- Second centers of exact independently collision-signed reciprocal routes.
+-- Only these four same-chart manual-pin restart seeds reuse the existing suffix.
+local secondFineRestart={
+    ["8725:7971:8732:7957"]={"8725:7972:8732:7957",120.3156967163086},
+    ["8731:7958:8725:7972"]={"8732:7957:8725:7972",104.96577453613281},
+    ["9308:9745:9298:9729"]={"9309:9745:9298:9729",135.12017822265625},
+    ["9297:9730:9309:9745"]={"9298:9729:9309:9745",107.44034576416016},
+}
 local stonetalonColdLegs
 local function stonetalonFineRestart(i,j,I,J)
     if not stonetalonColdLegs then stonetalonColdLegs={
         ["8725:7972:8732:7957"]={{8725,7972,122.02166748046875,457.29166666666788,-1111.4583333333321},{8732,7957,103.55817413330078,489.55223880597015,-1126.3681592039802},{{459.375,-1111.4583333333321},{461.45833333333212,-1113.5416666666679},{463.54166666666788,-1113.5416666666679},{465.625,-1113.5416666666679},{467.70833333333212,-1113.5416666666679},{469.79166666666788,-1113.5416666666679},{471.875,-1113.5416666666679},{473.95833333333212,-1113.5416666666679},{476.04166666666788,-1115.625},{478.125,-1117.7083333333321},{480.20833333333212,-1119.7916666666679},{482.29166666666788,-1121.875},{484.375,-1123.9583333333321},{486.45833333333212,-1123.9583333333321},{488.54166666666788,-1126.0416666666679}},{},pinOnly=true,forwardOnly=true},
         ["8732:7957:8725:7972"]={{8732,7957,103.55817413330078,488.54166666666788,-1126.0416666666679},{8725,7972,122.02166748046875,457.71144278606965,-1110.4477611940299},{{486.45833333333212,-1123.9583333333321},{484.375,-1123.9583333333321},{482.29166666666788,-1121.875},{480.20833333333212,-1119.7916666666679},{478.125,-1117.7083333333321},{476.04166666666788,-1115.625},{473.95833333333212,-1113.5416666666679},{471.875,-1113.5416666666679},{469.79166666666788,-1113.5416666666679},{467.70833333333212,-1113.5416666666679},{465.625,-1113.5416666666679},{463.54166666666788,-1113.5416666666679},{461.45833333333212,-1113.5416666666679},{459.375,-1111.4583333333321},{457.29166666666788,-1111.4583333333321}},{},pinOnly=true,forwardOnly=true},
     } end
-    return stonetalonColdLegs[i..":"..j..":"..I..":"..J]
+
+    local key=i..":"..j..":"..I..":"..J
+    local leg=stonetalonColdLegs[key]
+    if leg then return leg end
+    local second=secondFineRestart[key]
+    if second then
+        local canonical=stonetalonColdLegs[second[1]]
+        if canonical then return canonical,second[2] end
+    end
 end
 -- Directional first fine centers of the ash9158-0 collision-vetted dry trace.
 local dustwallowColdLegs
@@ -2146,7 +2162,15 @@ local function dustwallowFineRestart(i,j,I,J)
             {-3236.4583333333321,-2328.125}},
             {},pinOnly=true,forwardOnly=true},
     } end
-    return dustwallowColdLegs[i..":"..j..":"..I..":"..J]
+
+    local key=i..":"..j..":"..I..":"..J
+    local leg=dustwallowColdLegs[key]
+    if leg then return leg end
+    local second=secondFineRestart[key]
+    if second then
+        local canonical=dustwallowColdLegs[second[1]]
+        if canonical then return canonical,second[2] end
+    end
 end
 -- Signed dry pin suffix; deliberately excluded from the ready-quest ledger.
 local marshRimNorthbound={{9321,10499,113.19869995117188,-4807.291666666668,-2353.125},{9321,10474,87.5963134765625,-4756.218905472637,-2352.2388059701493},{
@@ -4834,7 +4858,7 @@ local function atlasBucket(side,fromMap,toMap,I,J)
   end
  end
 end
-local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative,typedNative,narrowRecovery)
+local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative,typedNative,narrowRecovery,directSecond)
     local packed=AT.GetPackedNativeSurveyHeader and AT.NQTDB and not rawget(AT.NQTDB,"NativeSurveyLegs") and not rawget(AT.NQTDB,"HordeNativeSurveyLegs")
     local r,store
     if from and to and packed then r,store=AT.GetPackedNativeSurveyHeader(from.map,playerSide())
@@ -4854,8 +4878,9 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative,type
     local i,j=index(x,y);local I,J=index(X,Y)
     local restart=pinTarget and r.world==0 and r.build=="71139" and from.map==1425 and to.map==1425
         and hinterlandsFineRestart(i,j,I,J)
-    if pinTarget and r.build=="71139" and r.world==1 and from.map==1445 and to.map==1445 then restart=dustwallowFineRestart(i,j,I,J) end
-    if pinTarget and r.side==2 and r.build=="71139" and r.world==1 and from.map==1442 and to.map==1442 then restart=stonetalonFineRestart(i,j,I,J) end
+    local restartSecondZ
+    if pinTarget and r.build=="71139" and r.world==1 and from.map==1445 and to.map==1445 then restart,restartSecondZ=dustwallowFineRestart(i,j,I,J) end
+    if pinTarget and r.side==2 and r.build=="71139" and r.world==1 and from.map==1442 and to.map==1442 then restart,restartSecondZ=stonetalonFineRestart(i,j,I,J) end
     if pinTarget and r.world==1 and r.build=="71139" and from.map==1441 and to.map==1413
         and I==9321 and J==10474 then
         -- The original exact center and only the explicitly indexed surveyed dry centers.
@@ -4875,9 +4900,11 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative,type
             restart=marshRimSouthbound
         end
     end
+    if not directSecond then restartSecondZ=nil end
     local legs
     if packed then
         local bucket=atlasBucket(r.side,from.map,to.map,I,J)
+        if bucket then restartSecondZ=nil end
         legs=AT.GetPackedNativeSurveyLegs(r,store,bucket)
     else legs=r.legs end
     if not legs then return end
@@ -4928,7 +4955,7 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative,type
         local a,b=leg[1],leg[2]
         if not(a and b and leg[4]) then return end
         local member=not narrowRecovery and leg[4][i*16384+j]
-        local rev,first,expectedZ,midX,midY,tail
+        local rev,first,expectedZ,midX,midY,tail,secondRestart
         for n=1,2 do
             local reverse=n==2;local src,dst=reverse and b or a, reverse and a or b
             local sourceMap,targetMap
@@ -4976,7 +5003,11 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative,type
             end
             if charts and (not leg.reverseObjectiveOnly or authorizedReturnReverse)
                 and (not leg.forwardOnly or not reverse or authorizedReturnReverse) and (exact or chain) then
-                if i==src[1] and j==src[2] and (x-src[4])^2+(y-src[5])^2<=exactRadius^2 then
+                local second=not reverse and not narrowRecovery and leg==restart and restartSecondZ and leg[3][1]
+                if second and (x-second[1])^2+(y-second[2])^2<=exactRadius^2 then
+                    rev,first,expectedZ=false,2,restartSecondZ
+                    secondRestart=true
+                elseif i==src[1] and j==src[2] and (x-src[4])^2+(y-src[5])^2<=exactRadius^2 then
                     rev,first,expectedZ=reverse,reverse and #leg[3] or 1,src[3]
                 elseif member then
                     local cx,cy=32*TILE-(j+.5)*cell,32*TILE-(i+.5)*cell
@@ -5024,7 +5055,7 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative,type
                 for k=#tail,1,-1 do if not push(tail[k][1],tail[k][2]) then return end end
             end
             if not push(X,Y,to) or #p<2 then return end
-            return {waypoints=p,cumulativeYards=c,yards=d,navVersion=api.NavVersion(),roadAware=false,targetIndex=1,questSurveyPhase=bandana and "northshire-bandana" or gelkis and "gelkis-shard" or soil and "ungoro-soil" or grog and "lost-grog" or fungal and "barrens-fungal-spores" or itemSurvey and (itemSurveySpec[5] and "exact-objective-survey" or "exact-item-survey") or nil,
+            return {waypoints=p,cumulativeYards=c,yards=d,navVersion=api.NavVersion(),roadAware=false,targetIndex=1,directZoneSecondRestart=secondRestart,questSurveyPhase=bandana and "northshire-bandana" or gelkis and "gelkis-shard" or soil and "ungoro-soil" or grog and "lost-grog" or fungal and "barrens-fungal-spores" or itemSurvey and (itemSurveySpec[5] and "exact-objective-survey" or "exact-item-survey") or nil,
                 questSurveySide=(gelkis or soil or grog or fungal or itemSurvey) and r.side or nil, questSurveyItemQuest=itemSurvey and leg.activeItem or nil,questSurveyItemGoal=itemSurvey and leg.activeGoal or nil}
         end
         end
@@ -5926,9 +5957,9 @@ local function fixedGatewayTerminal(D,from,to,side,tail,sx,sy,tx,ty,startGroup,g
     end
 end
 
-local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective)
+local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective,directSecond)
     if not coastObjective then
-        local leg=surveyedLeg(from,to,false,true);if leg then callback(leg);return function()end end
+        local leg=surveyedLeg(from,to,false,true,nil,nil,nil,directSecond);if leg then callback(leg);return function()end end
     end
     local D=data(from)
     local db=AT.NQTDB and AT.NQTDB.MapPinDryLinks
@@ -11419,10 +11450,10 @@ local function verifyColdNativeCounterpart(rows,from,to)
     return goal,verify
 end
 
-local function walkPinnedWithDryFeeders(owner,from,to,callback,onWork)
+local function walkPinnedWithDryFeeders(owner,from,to,callback,onWork,directSecond)
     local bank=AT.NQTDB and AT.NQTDB.VerifiedDryPinFeeds
     local rows=bank and from and bank[from.map]
-    if not rows then return walkGatewayPath(owner,from,to,callback,onWork) end
+    if not rows then return walkGatewayPath(owner,from,to,callback,onWork,nil,directSecond) end
     -- Never preempt an existing route or convert a busy/wrong-floor/unsafe
     -- refusal into a signed one. This is a fallback for genuine graph misses.
     local function resolved(path,reason,...)
@@ -11432,7 +11463,7 @@ local function walkPinnedWithDryFeeders(owner,from,to,callback,onWork)
         end
         return callback(path,reason,...)
     end
-    local cancel,reason=walkGatewayPath(owner,from,to,resolved,onWork)
+    local cancel,reason=walkGatewayPath(owner,from,to,resolved,onWork,nil,directSecond)
     if not cancel and reason=="unreachable" then
         local path=exactDryPinFeeder(rows,from,to)
         if path then callback(path);return function() end end
@@ -11440,11 +11471,11 @@ local function walkPinnedWithDryFeeders(owner,from,to,callback,onWork)
     return cancel,reason
 end
 
-local function walkPinnedStock(owner,from,to,callback,onWork)
+local function walkPinnedStock(owner,from,to,callback,onWork,directSecond)
     local proofs=AT.NQTDB and AT.NQTDB.NativeColdChartCounterparts
     local scoped=proofs and from and proofs[from.map]
     local native=scoped and to and scoped[to.map]
-    if not native then return walkPinnedWithDryFeeders(owner,from,to,callback,onWork) end
+    if not native then return walkPinnedWithDryFeeders(owner,from,to,callback,onWork,directSecond) end
     local stopped,primary,alternate
     local function fallback()
         if stopped then return false end
@@ -11476,7 +11507,7 @@ local function walkPinnedStock(owner,from,to,callback,onWork)
         return callback(path,reason,...)
     end
     local reason
-    primary,reason=walkPinnedWithDryFeeders(owner,from,to,resolved,onWork)
+    primary,reason=walkPinnedWithDryFeeders(owner,from,to,resolved,onWork,directSecond)
     if not primary and not (reason=="unreachable" and fallback()) then return nil,reason end
     return function()
         stopped=true
@@ -13515,7 +13546,7 @@ function AT.GetPublishedOpenMapSurveyedChart(path,verify,module,expectedRead)
     if stock and path.surveyedNarrowOrigin and stock.current(path,module,expectedRead) then return stock.map,true end
 end
 
-function api.WalkPinnedPath(owner,from,to,callback,onWork)
+function api.WalkPinnedPath(owner,from,to,callback,onWork,directRaw)
     if from and from.surveyedNarrowOrigin then
         local W,X,Y=project(from)
         local _,_,z=call(UnitPosition,"player")
@@ -13562,7 +13593,10 @@ function api.WalkPinnedPath(owner,from,to,callback,onWork)
         return cancel,why
     end
     if not (from and to and from.map==1441 and to.map==1441) then
-        return walkPinnedStock(owner,from,to,callback,onWork)
+        local directSecond=from and to and (from.map==1442 or from.map==1445)
+            and from.map==to.map and type(directRaw)=="table" and directRaw.map==to.map
+            and directRaw.x==to.x and directRaw.y==to.y
+        return walkPinnedStock(owner,from,to,callback,onWork,directSecond)
     end
     local function resolved(path,why,...)
         if not path and why=="unreachable" then
@@ -13855,11 +13889,14 @@ function api.WalkApproachPath(_,from,targets,callback,onWork)
     C_Timer.After(0,collect)
     return function() stopped=true;if cancel then cancel() end end
 end
-local function eligible(origin)
+local function eligible(origin,diagnostic)
     local D=data(origin)
     if not D or not C_Timer or type(C_Timer.After)~="function" or not C_Map or not C_Map.GetMapPosFromWorldPos then return end
     local build=geometryEvidenceBuild()
-    if not (build=="71037" or build=="71139") then return end
+    if not (build=="71037" or build=="71139") then
+        if diagnostic and build=="71427" and D.navigationBuild==71139 then return nil,build end
+        return
+    end
     if call(IsInInstance)==true or call(IsSwimming)==true
         or call(IsFlying)==true or call(UnitOnTaxi,"player")==true then return end
     return D
@@ -14230,8 +14267,9 @@ function AT.IsZephrasSkycutterGround(point,x,y,z)
     return mask~=nil and not layered and not narrow and abs(z-h)<=3
 end
 
-function AT.GetBundledWalkingAPI(origin,snapshot,goal,pinTarget)
-    local D=eligible(origin)
+function AT.GetBundledWalkingAPI(origin,snapshot,goal,pinTarget,diagnostic)
+    local D,unverified=eligible(origin,diagnostic)
+    if unverified then return nil,unverified end
     if origin and origin.surveyedNarrowOrigin then
         if D and goal and pinTarget and surveyedLeg(origin,goal,true,true,nil,nil,true) then return api end
         return

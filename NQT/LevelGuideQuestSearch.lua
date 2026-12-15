@@ -59,6 +59,7 @@ local function xpFootnote(earned,data,scope)
     end
     history=scope..". "..history
         .." Earlier unrecorded completions have unknown XP, not zero. One-time quest payments only."
+    if data and data.levelOnlyCap then return history.." Level cap reached; no further leveling XP." end
     if not data then return history.." Remaining rewards are not verified." end
     return history..("\nRemaining rewards: %s XP game-reported + %s XP estimated. %s XP reference only (not included); %s without trusted rewards, %s excluded."):format(
         formattedXP(data.reportedXP),formattedXP(data.estimatedXP),formattedXP(data.referenceXP),
@@ -1617,9 +1618,19 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             self.xpSnapshot,self.xpGuideSource=snapshot,self.guideXPSource
             self.xpEvidence=tab(invoke(AT.PrepareLevelGuideQuestSearchXP,self.guideXPSource,snapshot))
         end
-        return tab(invoke(AT.SummarizeLevelGuideQuestSearchXP,rows,edges,self.xpEvidence,filterStats))
+        local data,raw=invoke(AT.SummarizeLevelGuideQuestSearchXP,rows,edges,self.xpEvidence,filterStats)
+        data=tab(data)
+        local e=self.xpEvidence
+        if data and not data.unavailable and e and e.valid then
+            local prior=self.lastRewardScope
+            if not prior or prior.owner~=e.owner or prior.guid~=e.guid or prior.faction~=e.faction or prior.level~=e.level then
+                self.lastRewardScope={owner=e.owner,guid=e.guid,faction=e.faction,level=e.level}
+            end
+        end
+        return data,raw
     end
     function pane:PaintFilterStats(total,completed,complete,earned,xp)
+        self.shownRewardFilter=total and {query=trim(search:GetText() or ""),zone=self.zone,earned=earned} or nil
         resultTally:SetText(total and (("%d/%d %s"):format(completed,total,
             complete and "Completed" or "confirmed complete")) or "Waiting")
         resultEarned:SetText(total and earnedHeadline(earned) or "")
@@ -1673,7 +1684,12 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         local completed=data and data.completedCount
         if not payload(completed,"number") or completed<0 or completed>self.resultTotal then completed=0 end
         local filterStats=data and data.paidCandidates and {candidates=data.paidCandidates}
-        local xp=data and self:ReadXPTotals(data.matchedXPRows or data.matchedIDs,data.matchedEdges,self.resultProgress,filterStats)
+        local xp,raw
+        if data then xp,raw=self:ReadXPTotals(data.matchedXPRows or data.matchedIDs,data.matchedEdges,self.resultProgress,filterStats) end
+        local levelReward=self.levelReward
+        if levelReward and xp and not xp.unavailable then
+            self:RepaintSettledChainReward(levelReward,self.xpEvidence,raw)
+        end
         local earned
         if data then
             local cache=self.earnedFilter
@@ -1817,6 +1833,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         local focused=data and tab(invoke(path,self.selected,snapshot))
         self.treeQuest,self.treeRevision,self.chainProvider,self.pathProvider=self.selected,self.progressRevision,provider,path
         self.tree=readTree(data,focused,self.selected)
+        self.levelReward=nil
         self.treeXPRows,self.treeXPEdges,self.treeXPSnapshot=data and data.nodes,data and data.edges,snapshot
         self:LoadGiver()
         if self.selected and #self.tree.rows==0 and self.selectedRow then
@@ -1934,8 +1951,8 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             xp,earned=cache.xp,cache.earned
         end
         chainEarned:SetText(detail and earnedHeadline(earned) or "")
-        chainXP:SetText(detail and xpHeadline(xp) or "")
-        self.chainXPFootnote=xpFootnote(earned,xp,"All recorded connected quests, including collapsed branches")
+        self.shownChainEarned=earned
+        self:PaintRemainingChainReward(detail,xp,earned)
         chainMode:SetShown(focus~=nil and (tree.edgeCount or 0)>0)
         self.linkLegend:SetShown(#view.links>0 and width>=300)
         chainMode.caption:SetText(full and "Required only" or "Show full chain")
@@ -2118,16 +2135,62 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             tip(catalogStats,"Current quest filter",self.resultXPFootnote)
         end
     end
-    pane:SetScript("OnShow",function() pane.paidFilterStats=nil;pane:InvalidateProgress() end)
+    function pane:PaintRemainingChainReward(detail,xp,earned)
+        chainXP:SetText(detail and xpHeadline(xp) or "")
+        self.chainXPFootnote=xpFootnote(earned,xp,"All recorded connected quests, including collapsed branches")
+    end
+    function pane:RepaintSettledChainReward(change,e,raw)
+        if self.levelReward~=change or self.tree~=change.tree or self.treeRevision~=self.progressRevision
+            or self.guideXPSource~=change.source or self.owner~=change.owner or self.character~=change.guid
+            or not (self:IsShown() and absolute(chainRewardBar)) then return end
+        local xp=change.capped and {levelOnlyCap=true}
+            or e and tab(invoke(AT.ReuseLevelGuideQuestSearchLevelXP,
+                self.treeXPRows,self.treeXPEdges,e,self.treeXPSnapshot,change.source,raw))
+        self:PaintRemainingChainReward(self.selectedRow,xp,self.shownChainEarned)
+        if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(chainRewardBar) then
+            tip(chainRewardBar,"Recorded quest-chain XP",self.chainXPFootnote)
+        end
+        if xp then
+            self.levelReward=nil
+            -- Keep an existing exact earned projection; do not recompute
+            -- payout history just to change a remaining-reward label.
+            if not change.capped then
+                self.chainXPCache={tree=self.tree,source=self.guideXPSource,xp=xp,earned=self.shownChainEarned}
+            end
+        end
+    end
+    function pane:FindSettledRewardLevelChange(owner,guid,previous,result)
+        local witness=self.lastRewardScope
+        local a=tab(previous) and tab(previous.levelingOfferIdentity)
+        local b=tab(result) and tab(result.levelingOfferIdentity)
+        if previous==result or not (self:IsShown() and absolute(catalogStats) and tab(witness)
+            and owner==self.owner and guid==self.character and owner==witness.owner and guid==witness.guid
+            and a and b and a.owner==owner and b.owner==owner and a.guid==guid and b.guid==guid
+            and a.faction==b.faction and b.faction==witness.faction and a.rawMapID==b.rawMapID and idOf(b.rawMapID)
+            and idOf(a.level) and idOf(b.level) and a.level==previous.level and b.level==result.level
+            and a.level==witness.level and b.level>a.level and b.level<=60) then return end
+        return {owner=owner,guid=guid,source=result,tree=self.tree,capped=b.level==60,
+            level=b.level,faction=b.faction,raw=b.rawMapID}
+    end
+    pane:SetScript("OnShow",function() pane.paidFilterStats=nil;pane.levelReward=nil;pane:InvalidateProgress() end)
     function pane:Refresh(owner,character,guideResult)
+        local levelChange=self:FindSettledRewardLevelChange(owner,character,self.guideXPSource,guideResult)
         if self.guideXPSource~=guideResult then
+            local pending=self.levelReward
+            local scope=tab(guideResult) and tab(guideResult.levelingOfferIdentity)
+            if not levelChange and pending and scope and pending.owner==owner and pending.guid==character
+                and pending.owner==scope.owner and pending.guid==scope.guid and pending.raw==scope.rawMapID
+                and pending.level==scope.level and pending.faction==scope.faction then
+                pending.source=guideResult
+            else self.levelReward=levelChange end
             self.guideXPSource=guideResult
             self.xpEvidence,self.chainXPCache=nil,nil
         end
         if self.owner~=owner or self.character~=character then
             self.owner,self.character=owner,character
             self.selected,self.selectedRow,self.tree,self.cachedResults,self.resultProgress=nil,nil,nil,nil,nil
-            self.paidFilterStats=nil
+            self.paidFilterStats,self.lastRewardScope,self.shownRewardFilter=nil,nil,nil
+            self.levelReward=nil
             self.zone,self.resultOffset,self.treeOffset,self.zoneOffset="all",0,0,0
             self.giverQuest,self.giverChoice,self.giverMap,self.giverArt,self.giverOutcome,self.giverConfirm=nil,nil,nil,nil,nil,nil
             self.giverArtID,self.giverCharts,self.giverChart,self.giverData=nil,nil,nil,nil
@@ -2142,6 +2205,21 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             self.rebinding=true;search:SetText("");self.rebinding=nil
         end
         self:RefreshResults();self:RefreshTree(false);self:RefreshPaidFilterStats()
+        if levelChange then
+            local filter=self.shownRewardFilter
+            if self.leftMode=="map" and filter and filter.zone==self.zone and filter.query==trim(search:GetText() or "")
+                and absolute(catalogStats) then
+                -- The map shares the displayed header, but never rebuilds
+                -- a hidden list. No old-level numbers survive here.
+                local xp=levelChange.capped and {levelOnlyCap=true}
+                resultXP:SetText(xpHeadline(xp))
+                self.resultXPFootnote=xpFootnote(filter.earned,xp,"All quests matching the current name and zone filters, across pages")
+                if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(catalogStats) then
+                    tip(catalogStats,"Current quest filter",self.resultXPFootnote)
+                end
+            end
+            if self.tree==levelChange.tree and self.selected then self:RepaintSettledChainReward(levelChange) end
+        end
         local active=self.giverCharts and self.giverCharts[self.giverChart or 0]
         local recorded=active and (active.objectPreview or active.npcOfferPreview)
         if recorded and not currentObjectScope(recorded) then self:PaintGiver() end
