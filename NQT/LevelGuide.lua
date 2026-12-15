@@ -1121,10 +1121,9 @@ local outdoorWitnessedPaid={
     [99101]={4,9,215,0,"Our Ancient Enemy",2,1412,3222,"Brave Wildrunner",99081,nil,nil,"Grim Tidings",0.4683,0.6383,"aa2aaaaa4e0ab3b2"},
 }
 do
-    -- The deferred Search path is limited to already-authored single,
-    -- local payout edges. Index these definitions once; the Search event
-    -- must not scan a zone or query the client for possible starters.
-    local chartsByPrior={}
+    -- Index only authored local payout edges. Search never scans a zone
+    -- or queries the client for possible starters.
+    local chartsByPrior,groupsByPrior={},{}
     for _,rules in ipairs({outdoorPaidPrior,outdoorWitnessedPaid}) do
         for _,rule in pairs(rules) do
             local prior,chart=rule[10],rule[7]
@@ -1134,9 +1133,44 @@ do
             end
         end
     end
-    function AT.HasLevelingSearchPayoutEdge(paid,chart)
+    for q,rule in pairs(outdoorPaidGroup) do
+        local chart,required=rule[7],rule[10]
+        if positive(chart) and type(required)=="table" and #required>=2 and #required<=3 and not rule[11] then
+            for _,prior in ipairs(required) do
+                if positive(prior) then
+                    local charts=groupsByPrior[prior] or {}
+                    local bucket=charts[chart] or {}
+                    bucket[#bucket+1]={quest=q,side=rule[6],required=required}
+                    charts[chart],groupsByPrior[prior]=bucket,charts
+                end
+            end
+        end
+    end
+    function AT.HasLevelingSearchPayoutEdge(paid,chart,s)
         local charts=chartsByPrior[paid]
-        return charts and charts[chart]==true
+        if charts and charts[chart]==true then return true end
+        local group=groupsByPrior[paid]
+        local bucket=group and group[chart]
+        local stamp=s and s.levelingOfferIdentity
+        local side=stamp and (stamp.faction=="Alliance" and 1 or stamp.faction=="Horde" and 2)
+        if not (side and bucket and #bucket<=2 and s.completed and s.listedQuestIDs
+            and s.pendingAccepted and s.hiddenQuestIDs) then return end
+        for _,entry in ipairs(bucket) do
+            local q=entry.quest
+            if (entry.side==0 or entry.side==side) and s.completed[q]==false
+                and not (s.listedQuestIDs[q] or s.pendingAccepted[q] or s.hiddenQuestIDs[q]) then
+                local settled=true
+                for _,prior in ipairs(entry.required) do
+                    if prior~=paid and (s.completed[prior]~=true or s.listedQuestIDs[prior]
+                        or s.pendingAccepted[prior] or s.hiddenQuestIDs[prior]) then settled=false;break end
+                end
+                if settled then return true end
+            end
+        end
+    end
+    function AT.IsDeferredLevelingSearchGroup(q,rule)
+        return rule~=nil and rule==outdoorPaidGroup[q] and type(rule[10])=="table"
+            and #rule[10]>=2 and #rule[10]<=3 and not rule[11]
     end
 end
 local function verifiedOutdoorWitness(q,d,place,rule)
@@ -1487,11 +1521,45 @@ function AT.GetLevelGuideQuestSearchZoneResolver()
         end
     end
     local givers={AT.LevelGuideQuestGivers or {},AT.LevelGuideMoreOffers or {},AT.NQTDB and AT.NQTDB.ClassicStarts or {}}
+    local function outsideCatalogStart(q,area)
+        local d=(AT.ForeverLevelGuideQuests or {})[q]
+        if not (d and d[3]==area and safe(AT.IsForeverOutdoorQuest,q)==true) then return end
+        local native,other=givers[1][q],givers[2][q]
+        if not (plain(native) and type(native)=="table" and #native==1 and plain(other) and type(other)=="table" and #other==1) then return end
+        local r=native[1]
+        local chart=field(r,1)
+        local place=positive(chart) and zones[chart]
+        if not place or starts[q]~=nil and starts[q]~=place then return end
+        local info=mapInfo(chart)
+        local kind,reportedChart=field(info,"mapType"),field(info,"mapID")
+        if reportedChart~=nil and reportedChart~=chart or not (kind==3 or kind==2 and chart>=1453 and chart<=1458) then return end
+        local side,npc,name=field(r,4),field(r,5),field(r,6)
+        if not ((side==0 or side==1 or side==2) and positive(npc) and validName(name)) then return end
+        local x,y=field(r,2),field(r,3)
+        if not (positive(x) and x<1 and positive(y) and y<1) then return end
+        local function same(entry)
+            if not (plain(entry) and type(entry)=="table" and plain(entry[7])) then return end
+            local xx,yy,source=field(entry,2),field(entry,3),field(entry,7)
+            return field(entry,1)==chart and field(entry,4)==side and field(entry,5)==npc and field(entry,6)==name
+                and (source==nil or source==0) and positive(xx) and xx<1 and positive(yy) and yy<1
+                and abs(x-xx)+abs(y-yy)<=.004
+        end
+        if not (same(r) and same(other[1])) then return end
+        for _,entry in ipairs(givers[3][q] or {}) do if not same(entry) then return end end
+        return place
+    end
     return function(area,q)
         local linked=AT.ForeverDungeonsForQuest and AT.ForeverDungeonsForQuest(q)
         if linked and #linked==1 then
             local dungeon=dungeons[dungeonKey(linked[1])]
             if dungeon then return {key=dungeon.id,label=dungeon.name,previewMap=dungeon.artMap} end
+        end
+        local oldDungeon=positive(area) and not linked and not categories[area] and dungeonAreas[area]
+        local outside=oldDungeon and outsideCatalogStart(q,area)
+        if outside then
+            -- Correct only the Search grouping. The quest's historical
+            -- preview and its independently verified giver remain separate.
+            return {key=outside.id,label=outside.name,previewMap=oldDungeon.artMap}
         end
         if positive(area) then
             local cached=fromArea[area]
@@ -18259,7 +18327,8 @@ function AT.WatchLevelingPaidUnlock(w,paid,before,expires)
                         elseif strict and s.completed[prior]~=true then others=false end
                     end
                 end
-                if (not before or signed and signed[10]==paid) and needs and others and q.fits and q.status=="Locked follow-up" and not q.lowXP
+                if (not before or signed and (signed[10]==paid or AT.IsDeferredLevelingSearchGroup(q.id,signed)))
+                    and needs and others and q.fits and q.status=="Locked follow-up" and not q.lowXP
                     and g and g.map==p.map and validPoint(g.x,g.y) and validName(g.name) and positive(g.entity)
                     and not (g.displayOnly or g.startReference or g.pickup) and not ids[q.id] then
                     ids[q.id],n={x=g.x,y=g.y,name=g.name,entity=g.entity,rule=signed},n+1
@@ -18306,7 +18375,7 @@ function AT.RememberLevelingSearchPayout(w,paid)
         and stamp.owner==AT.char and stamp.level==s.level and s.level<60
         and s.rawPlayerMap==s.currentMap and s.currentPlaceID=="zone:"..s.currentMap
         and s.listedQuestIDs and s.listedQuestIDs[paid] and not s.hiddenQuestIDs[paid]
-        and s.completed[paid]~=true and AT.HasLevelingSearchPayoutEdge(paid,s.currentMap)) then return end
+        and s.completed[paid]~=true and AT.HasLevelingSearchPayoutEdge(paid,s.currentMap,s)) then return end
     local now=safe(GetTime)
     if number(now) then w.deferredSearchPayout={before=s,paid=paid,expires=now+8} end
 end

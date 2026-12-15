@@ -3170,7 +3170,7 @@ local function distanceStatus()
     if ok and finite(yards) then
         distanceSource="map coordinates"
         local direct=scopeWaypoint and statusQuest==-1 and selectionSource=="waypoint"
-            and meta.exactNative and from and from.map~=meta.map
+            and meta.exactNative and from and (from.map~=meta.map or routeStatus=="planning" and yards>=.5)
         return yards,true,direct
     end
     if not scopeTurnIn and not scopeWaypoint and not (IsIndoors and IsIndoors()) and C_QuestLog then
