@@ -1,14 +1,13 @@
+## NQT 1.5.1954
+
 ### Level Guide and Quest Search
-- Compare Plans explains when a confirmed pickup in your current zone wins over a higher reported reward elsewhere. Unverified offers, estimated rewards, and unknown rewards stay clearly labeled; this does not estimate travel time.
-- Guide previews show useful recorded pickup contacts and prerequisite locations without treating them as confirmed offers or changing your map pin.
-- Completion totals update while the Quest Search map is open without resetting the selected quest, filter, or map view.
+- The Main guide updates the verified Undercroft objective after you collect the runestone, without changing your selected route.
+- Dungeon Chain shows verified historical quest order separately from required prerequisites. For supported upstream quests already ready to turn in, it shows the current hand-in contact instead of the recorded pickup location.
+- When you switch dungeon tiles, stale Ready counts clear if the game reports the quest is still in progress or no longer held. This does not mark an unpaid quest Complete.
+- Quest Search keeps all matching quests visible but no longer counts confirmed other-class quests as unknown remaining rewards for your character. Completed quests and earned XP stay intact.
 
-### Dungeon quests
-- Dungeon Browse keeps verified pickup and hand-in locations separate from entrances and interior objectives. It no longer sends you to an outdoor map for the verified Blackfathom Deeps objectives that have no confirmed interior location.
-- Corrected incomplete collection and Ready states for six verified quests. Compare Plans can show a held dungeon quest for review even if its reward is unknown.
-- The verified recurring Pix Xizzix offer can reappear when it is actually offered, without rewriting the earlier completion record.
+### Routing and flight timer
+- Clears stale Stock World Map route lines immediately on the tested sibling-chart exchanges without changing the active pin or minimap route.
+- Labels community-based flight countdowns "EST. TIME LEFT" to distinguish them from timing learned on your own flights. No timing values were changed.
 
-### Routing, Rank Quest, and nameplates
-- Stock world-map quest clicks retain their intended quest when the game recycles the clicked icon. Native manual waypoints still take priority.
-- The Routing Engine switch updates the open Follow controls without changing your chosen quest. In Rank Quest, explicitly picking Current Zone or a dungeon clears the active global search instead of leaving it in control.
-- Friendly nameplates recover missing class colors when the game supplies a valid class for the same player. Disabled nameplate and Town Services views avoid unnecessary work.
+Verified against the Forever 71139, 71309, and 71346 client models.
