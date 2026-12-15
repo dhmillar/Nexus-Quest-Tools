@@ -29,7 +29,7 @@ local function addPickup(out,x)
     end
     out[#out+1]=x
 end
-function AT.GetDungeonDossierPickups(quest,live)
+function AT.GetDungeonDossierPickups(quest,live,allowPreview)
     local locations={}
     if not id(quest) then return locations,"missing" end
     local map,kind=get(live,"map"),get(live,"kind")
@@ -39,8 +39,11 @@ function AT.GetDungeonDossierPickups(quest,live)
         addPickup(locations,{map=map,name=name,area=area,x=live.x,y=live.y,source="current"})
     elseif area and (kind=="area" or kind=="lead") then
         addPickup(locations,{map=map,name=name,area=area,source=kind})
+        -- An exact current repeat dialog authenticates the pickup area.
+        -- Do not decorate it with a historical contact's coordinates.
+        if get(live,"repeatPickup") then return locations end
     end
-    local proof=call(AT.GetLevelGuideQuestSearchGivers,quest)
+    local proof=call(AT.GetLevelGuideQuestSearchGivers,quest,allowPreview==true)
     local current=call(UnitGUID,"player")
     if current and get(proof,"owner")==current then
         for _,g in ipairs(get(proof,"options") or {}) do
@@ -60,7 +63,8 @@ function AT.GetDungeonDossierPickups(quest,live)
         if a.x~=b.x then return (a.x or 0)<(b.x or 0) end
         return (a.y or 0)<(b.y or 0)
     end)
-    return locations,get(proof,"reason") or "missing"
+    local preview=allowPreview and #locations==0 and current and get(proof,"owner")==current and get(proof,"npcOfferPreview")
+    return locations,get(proof,"reason") or "missing",preview
 end
 -- Item-start evidence is distinct from NPC offers and loot objectives.
 -- The packed table alone is not authority: a declared item has to agree
@@ -139,7 +143,9 @@ local function itemStarter(q,result,liveRow,reason,who)
 end
 
 function AT.GetDungeonDossierPickupText(g,reason,item)
-    if g and g.x then
+    if g and g.source=="npc_offer_area" then
+        return "Recorded NPC offer (approx.)\n"..g.name.." · "..g.area..". Check availability."
+    elseif g and g.x then
         return ("%s: %s\n%s (%.1f, %.1f)"):format(g.source=="current" and "Current pickup" or "Recorded pickup",
             g.name,g.area,100*g.x,100*g.y)
     elseif g then
@@ -165,7 +171,7 @@ local function prepare(cache,result,who,place)
     if cache.result~=result or cache.owner~=AT.char or cache.guid~=who or cache.place~=place then
         cache.result,cache.owner,cache.guid,cache.place=result,AT.char,who,place
         cache.snapshot=call(AT.GetLevelGuideQuestSearchSnapshot)
-        cache.xp=call(AT.PrepareLevelGuideQuestSearchXP,result,cache.snapshot)
+        cache.xp,cache.xpPrepared=nil,nil
         cache.root,cache.chain,cache.picked,cache.livePhase=nil,nil,nil,nil
     end
 end
@@ -204,10 +210,16 @@ local function buildChain(q,cache,place)
     return filtered
 end
 function AT.GetDungeonDossierXP(row,cache)
-    local picked=call(AT.SummarizeLevelGuideQuestSearchXP,{row},nil,cache.xp)
     local paid=call(AT.SummarizeLevelGuideQuestSearchEarned,{row},cache.snapshot)
     if get(paid,"recorded")==1 and type(get(paid,"xp"))=="number" then return showXP(paid.xp).." XP earned" end
     if row.status=="completed" then return "Earned XP unrecorded" end
+    -- Earned captions do not use live forecasts or their map evidence.
+    -- An unpaid chain step can still request this scope's forecast later.
+    if not cache.xpPrepared then
+        cache.xpPrepared=true
+        cache.xp=call(AT.PrepareLevelGuideQuestSearchXP,cache.result,cache.snapshot)
+    end
+    local picked=call(AT.SummarizeLevelGuideQuestSearchXP,{row},nil,cache.xp)
     if get(picked,"reportedCount")==1 then return showXP(picked.reportedXP).." XP · game reported" end
     if get(picked,"estimatedCount")==1 then return "~"..showXP(picked.estimatedXP).." XP · estimate" end
     if get(picked,"referenceCount")==1 then return "~"..showXP(picked.referenceXP).." XP · same-level reference" end
@@ -279,8 +291,12 @@ function AT.GetLevelGuideDungeonQuestDossier(cache,q,place,result,live,focus)
     local liveKey=node.id==quest and live and table.concat({live.kind or "",live.map or "",live.actor or "",live.x or "",live.y or ""},":")
     if cache.picked~=node.id or cache.liveKey~=liveKey or cache.giverRoot~=quest or cache.restricted~=restricted then
         cache.picked,cache.liveKey,cache.giverRoot,cache.restricted=node.id,liveKey,quest,restricted
-        if restricted then cache.places,cache.reason={},"restricted"
-        else cache.places,cache.reason=AT.GetDungeonDossierPickups(node.id,node.id==quest and live or nil) end
+        if restricted then cache.places,cache.reason,cache.offerArea={},"restricted",nil
+        else
+            local passive=node.id==quest and not live and q.dungeonReference and not q.held
+                and (q.dungeonCatalogState=="unknown" or q.dungeonCatalogState=="locked")
+            cache.places,cache.reason,cache.offerArea=AT.GetDungeonDossierPickups(node.id,node.id==quest and live or nil,passive)
+        end
     end
     root.dungeonScopeStatus=scopedPhase(q)
     local scopedStatus=scopedPhase(scoped) or node.dungeonScopeStatus
@@ -298,7 +314,26 @@ function AT.GetLevelGuideDungeonQuestDossier(cache,q,place,result,live,focus)
     if phase and phase.phase=="unknown" and (status=="Ready to turn in" or status=="Accepted · In progress") then
         status="Current phase not verified"
     end
-    return {id=quest,focus=node.id,node=node,root=root,chain=chain,places=cache.places,reason=cache.reason,
+    -- Quest Search has already reviewed the apparent item/NPC conflict.
+    -- Reuse only its passive area, never a starter, waypoint or live offer.
+    local places,g=cache.places,cache.offerArea
+    if g and not item and not live and not restricted and #places==0 and cache.reason=="item"
+        and node.id==quest and node.status=="not_completed" and q.dungeonReference and not q.held
+        and (q.dungeonCatalogState=="unknown" or q.dungeonCatalogState=="locked")
+        and not (q.confirmed or q.journeyUnavailable or q.journeyFailed or q.journeyCarriedStartItem
+            or get(get(result,"carriedStarts"),quest) or get(get(result,"pendingAccepted"),quest)) then
+        local stamp=get(result,"levelingOfferIdentity")
+        local faction=get(stamp,"faction")
+        local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+        if side and faction==call(UnitFactionGroup,"player") and get(stamp,"level")==call(UnitLevel,"player")
+            and side==get(g,"side") and get(g,"quest")==quest and get(g,"owner")==who
+            and get(stamp,"guid")==who and rawequal(get(stamp,"owner"),AT.char) and rawequal(get(g,"character"),AT.char)
+            and id(get(g,"actor")) and id(get(g,"item")) and id(get(g,"map"))
+            and text(get(g,"name")) and text(get(g,"area")) and chart(g.map)==g.area and xy(get(g,"x")) and xy(get(g,"y")) then
+            places={{source="npc_offer_area",map=g.map,name=g.name,area=g.area,x=g.x,y=g.y}}
+        end
+    end
+    return {id=quest,focus=node.id,node=node,root=root,chain=chain,places=places,reason=cache.reason,
         itemStarter=item,status=status,focusPhase=phase,xp=AT.GetDungeonDossierXP(node,cache)}
 end
 function AT.GetDungeonDossierChainText(chain,node)

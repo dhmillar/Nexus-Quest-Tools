@@ -402,7 +402,7 @@ end
 local function rowCopy(x)
     return {id=x.id,title=x.title,zoneKey=x.zoneKey,zoneLabel=x.zoneLabel,level=x.level,source=x.source,observedBuild=x.observedBuild}
 end
-local searchSnapshotValid,searchListProgress
+local searchSnapshotValid,searchListProgress,searchEarnedLedger
 function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantXP)
     local c=build()
     if not plain(query) or type(query)~="string" then query="" end
@@ -479,6 +479,8 @@ function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantX
     local db=rewardRows and AT.NQTDB
     local measured=db and db.GuideMeasuredQuestXP
     local observed=db and db.GuideSameLevelObservedXP
+    local recorded=rewardRows and countProgress and searchEarnedLedger(snapshot.owner,snapshot.guid)
+    local paidCandidates
     if countProgress then
         -- Check only the displayed rows (or a small, focused filter) when
         -- the client cannot deliver bulk history. Never flag thousands of
@@ -492,6 +494,14 @@ function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantX
             if state~="unknown" then checked=checked+1 end
             if rewardRows then
                 local row=c.byID[id]
+                -- Keep only already-held, historically unpaid real matches.
+                -- Copy neither the catalogue nor even the entire filter.
+                if row and row.source~="internal" and (state=="ready" or state=="in_progress")
+                    and snapshot.logged[id]==state and field(snapshot.completed,id)~=true
+                    and field(field(snapshot.owner,"levelGuideTurnIns"),id)~=true
+                    and field(recorded and recorded.byQuest,id)==nil then
+                    paidCandidates=paidCandidates or {};paidCandidates[id]=true
+                end
                 -- Bare IDs suffice for native payouts. Keep exact title and
                 -- provenance only where a recorded reference might apply or
                 -- an explicit internal row must be excluded by the reducer.
@@ -505,7 +515,7 @@ function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantX
     return {rows=found,total=total,zones=zones,catalogCount=#c.ordered,
         completedCount=countProgress and complete or nil,
         completionComplete=total==0 or countProgress and (evidenceAvailable or checked==total) or false,
-        matchedIDs=wantXP and matched or nil,matchedXPRows=rewardRows,matchedEdges=relevantEdges,
+        matchedIDs=wantXP and matched or nil,matchedXPRows=rewardRows,matchedEdges=relevantEdges,paidCandidates=paidCandidates,
         exactMatchID=offset==0 and bands[1][1] and bands[1][1].id or nil}
 end
 
@@ -953,7 +963,7 @@ end
 -- already registered Guide lifecycle events, even before creating its window.
 do
     local limit=8192 -- more than the current playable catalog; no eviction or replay writes
-    local function ledger(owner,guid)
+    searchEarnedLedger=function(owner,guid)
         local book=field(owner,"levelGuideSearchEarned")
         if field(book,"version")==1 and field(book,"guid")==guid
             and type(field(book,"byQuest"))=="table" then return book end
@@ -969,7 +979,7 @@ do
         if call(log and log.IsRepeatableQuest,q)~=false then return end
         local replay=field(log,"IsQuestReplayable")
         if type(replay)=="function" and call(replay,q)~=false then return end
-        local book=ledger(owner,guid)
+        local book=searchEarnedLedger(owner,guid)
         if not book then
             -- Never reuse or overwrite a saved ledger held under another
             -- character identity, even if this owner table is still loaded.
@@ -982,10 +992,21 @@ do
         book.byQuest[q]=xp
         book.count=count+1
     end
+    function AT.ReadLevelGuideQuestSearchFilterPayment(q,owner,guid)
+        if not (id(q) and owner==AT.char and owner==ownerRef and guid==ownerKey
+            and player()==guid and turnInEvidence[q]==true) then return end
+        local log=C_QuestLog
+        if call(log and log.IsOnQuest,q)~=false or call(log and log.IsRepeatableQuest,q)~=false then return end
+        local replay=field(log,"IsQuestReplayable")
+        if type(replay)=="function" and call(replay,q)~=false then return end
+        local book=searchEarnedLedger(owner,guid)
+        local xp=book and field(book.byQuest,q)
+        return true,actual(xp) and xp or nil
+    end
     function AT.SummarizeLevelGuideQuestSearchEarned(rows,snapshot)
         if type(rows)~="table" or not plain(rows) or not searchSnapshotValid(snapshot) then return end
         local result={xp=0,recorded=0,completed=0,partial=false,total=0}
-        local book=ledger(snapshot.owner,snapshot.guid)
+        local book=searchEarnedLedger(snapshot.owner,snapshot.guid)
         local indexed=build().byID
         local seen={}
         for _,row in ipairs(rows) do

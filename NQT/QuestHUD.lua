@@ -7810,6 +7810,18 @@ local function dismissEmptySearch(search)
     arrange()
 end
 
+-- A deliberate picker choice leaves the ordinary global text search.
+-- Never interrupt an item-linked search or a locked item layout.
+function lifecycle.leaveGlobalTextSearch()
+    if itemSearchQuestID or #searchWords==0 or call(AT.IsRankQuestItemLayoutLocked) then return end
+    local search=hud.search
+    searchWords,searchOpen={},false
+    lifecycle.pickerClearsSearch=true
+    search:SetText("")
+    search:ClearFocus()
+    lifecycle.pickerClearsSearch=nil
+end
+
 local function containsMouse(parent,target)
     for _=1,32 do
         if not ordinary(target) then break end
@@ -8003,6 +8015,7 @@ function AT.InitQuestHUD()
     hud.searchToggle,hud.searchClear=openSearch,clearSearch
     search:Hide();clearSearch:Hide()
     search:SetScript("OnTextChanged",function(self)
+        if lifecycle.pickerClearsSearch then return end
         if not settingItemSearch then itemSearchQuestID=nil end
         searchWords={}
         local query=self:GetText() or ""
@@ -8187,6 +8200,7 @@ function AT.InitQuestHUD()
     hud.zoneMenu,hud.zoneMenuScroll,hud.zoneMenuContent,hud.zoneRows=menu,menuScroll,menuContent,{}
     hud.selectDungeon=function(key)
         viewedZone,selectedDungeon,popupOpen=nil,key,false
+        if key~=ALL_DUNGEONS then lifecycle.leaveGlobalTextSearch() end
         if not call(AT.IsRankQuestItemLayoutLocked) then hud.scroll:SetVerticalScroll(0) end
         arrange()
     end
@@ -8197,7 +8211,11 @@ function AT.InitQuestHUD()
         row:Hide()
         hud.scopeRows[i]=row
     end
-    scope(1,"Current Zone",function() if popupOpen then browse(nil) end end)
+    scope(1,"Current Zone",function()
+        if not popupOpen then return end
+        lifecycle.leaveGlobalTextSearch()
+        browse(nil)
+    end)
     scope(2,"All Zones",function() if popupOpen then browse(ALL_ZONES) end end)
     scope(3,"All Dungeons",function() if popupOpen then hud.selectDungeon(ALL_DUNGEONS) end end)
     hud.zonesHeading=text(menuContent,"GameFontNormalSmall");hud.zonesHeading:SetText("ZONES")

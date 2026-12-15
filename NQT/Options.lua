@@ -412,6 +412,9 @@ local function buildPanel()
             if (key == "rankQuestPartyAnnouncements" or key == "enabled") and AT.RefreshRankQuestAnnouncements then AT.RefreshRankQuestAnnouncements() end
             if (key == "questStartItemAlert" or key == "enabled") and AT.RefreshQuestStartItemAlert then AT.RefreshQuestStartItemAlert() end
             updateState()
+            if key=="showQuestRoute" and was~=AT.db[key] and AT.RefreshLevelGuideRoutingSetting then
+                AT.RefreshLevelGuideRoutingSetting()
+            end
         end)
         if check.SetHitRectInsets and text.GetStringWidth then
             check:SetHitRectInsets(0, -(width and width-30 or 5+text:GetStringWidth()), 0, 0)

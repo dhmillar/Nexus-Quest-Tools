@@ -331,6 +331,120 @@ function AT.HasVerifiedDungeonCollectionRemaining(id,dungeon)
     return remaining
 end
 
+-- Only these signed multi-unit requirements admit a partial objective
+-- snapshot. A bank total, absent row, or generic "Complete" bit cannot.
+
+-- Separate single-unit exterior families from the two recorded stacks.
+-- A known history edge or named dungeon source cannot certify acceptance,
+-- current progress, a recipient, or an interior map.
+local exteriorUnitPartial={
+    [3527]={"Zul'Farrak",0,2,{[10660]="First Mosh'aru Tablet",[10661]="Second Mosh'aru Tablet"}},
+    [5725]={"Ragefire Chasm",2,2,{[14395]="Spells of Shadow",[14396]="Incantations from the Nether"}},
+    [914]={"Wailing Caverns",2,4,{[9738]="Gem of Cobrahn",[9739]="Gem of Anacondra",
+        [9740]="Gem of Pythas",[9741]="Gem of Serpentis"}},
+    [92069]={"Blackmaw Hold",0,2,{[249697]="Claws of the Great Bear",[249696]="Tusks of the Unbroken"}},
+}
+function AT.IsLevelGuideDungeonExteriorUnitPartialID(id)
+    return exteriorUnitPartial[id]~=nil
+end
+function AT.IsLevelGuideDungeonPartialCollectionID(id)
+    return id==2418 or id==4063 or exteriorUnitPartial[id]~=nil
+end
+local function verifiedExteriorUnitPartial(id,dungeon)
+    local p=exteriorUnitPartial[id]
+    if not p or dungeon~=p[1] then return end
+    local Q,I=C_QuestLog,C_Item
+    local d=field(AT.ForeverLevelGuideQuests,id)
+    local faction=safe(UnitFactionGroup,"player")
+    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+    local race,level=safe(AT.ReadLevelGuideRaceIdentity),safe(UnitLevel,"player")
+    local guid=safe(UnitGUID,"player")
+    if not (usable(AT.char,"table") and title(guid) and guid:match("^Player%-%d+%-%x+$")
+        and side and (p[2]==0 or p[2]==side) and positive(race)
+        and safe(AT.QuestCatalogRaceAllows,field(d,5),race,side)==true
+        and positive(field(d,1)) and number(level) and level%1==0 and level>=d[1] and level<=60
+        and safe(Q and Q.ReadyForTurnIn,id)==false and safe(Q and Q.IsQuestReplayable,id)==false
+        and not field(field(AT.char,"levelGuideTurnIns"),id)
+        and safe(AT.HasLevelGuideReadyPopup,id)==false) then return end
+    local owner=AT.char
+    local signed=exactDungeonObjectiveRecord(id,dungeon,true)
+    if not (signed and #signed==p[3]) then return end
+    local byName,items={},{}
+    for _,o in ipairs(signed) do
+        local item=field(o,2)
+        local name=field(p[4],item)
+        if field(o,1)~=2 or field(o,3)~=1 or not title(name) or items[item] or byName[name]
+            or field(AT.ForeverQuestItemNames,item)~=name
+            or safe(I and I.GetItemNameByID,item)~=name then return end
+        items[item]=true
+        byName[name]=item
+    end
+    local rows=safe(Q and Q.GetQuestObjectives,id)
+    if not (usable(rows,"table") and #rows==1) then return end
+    for k in pairs(rows) do if not plain(k) or k~=1 then return end end
+    local row=field(rows,1)
+    if not usable(row,"table") then return end
+    for _,keys in ipairs({itemAliases,npcAliases,{"objectiveID","objectiveId"}}) do
+        for _,k in ipairs(keys) do if not plain(row[k]) or row[k]~=nil then return end end
+    end
+    local text=field(row,"text")
+    if field(row,"type")~="item" or field(row,"finished")~=false or field(row,"numRequired")~=1
+        or field(row,"numFulfilled")~=0 or not title(text) then return end
+    local missing=byName[text:match("^(.-): 0/1$")]
+    if not missing or safe(I and I.GetItemCount,missing,false,false,false,false)~=0 then return end
+    -- All other exact quest items must be present in carried inventory.
+    -- This scope is one shown row; do not infer missing companion credit.
+    -- The existing full native counter-set path handles credited siblings.
+    for item in pairs(items) do
+        if item~=missing then
+            local carried=safe(I and I.GetItemCount,item,false,false,false,false)
+            if not number(carried) or carried%1~=0 or carried<1 then return end
+        end
+    end
+    return owner==AT.char and guid==safe(UnitGUID,"player") and faction==safe(UnitFactionGroup,"player")
+        and level==safe(UnitLevel,"player") and safe(Q.ReadyForTurnIn,id)==false
+        and safe(AT.HasLevelGuideReadyPopup,id)==false
+end
+
+function AT.HasVerifiedDungeonPartialItemShortfall(id,dungeon)
+    local item,need,otherItem,otherNeed
+    if id==2418 and dungeon=="Uldaman" then item,need,otherItem,otherNeed=8052,8,8009,8
+    elseif id==4063 and dungeon=="Blackrock Depths" then item,need,otherItem,otherNeed=11269,10,11268,1
+    else return verifiedExteriorUnitPartial(id,dungeon) end
+    local Q=C_QuestLog
+    local objectives=exactDungeonObjectiveRecord(id,dungeon,true)
+    if not (objectives and #objectives==2 and safe(Q and Q.ReadyForTurnIn,id)==false
+        and safe(Q and Q.IsQuestReplayable,id)==false
+        and not field(field(AT.char,"levelGuideTurnIns"),id)
+        and safe(AT.HasLevelGuideReadyPopup,id)==false) then return end
+    local stock=field(AT.ForeverQuestItemNames,item)
+    local native=safe(C_Item and C_Item.GetItemNameByID,item)
+    if not title(stock) or native~=stock then return end
+    local signed,deferred
+    for _,o in ipairs(objectives) do
+        if field(o,1)~=2 then return end
+        if field(o,2)==item and field(o,3)==need and not signed then signed=true
+        elseif field(o,2)==otherItem and field(o,3)==otherNeed and not deferred then deferred=true
+        else return end
+    end
+    if not (signed and deferred) then return end
+    local rows=safe(Q and Q.GetQuestObjectives,id)
+    if not (usable(rows,"table") and #rows==1) then return end
+    local row=field(rows,1)
+    for k in pairs(rows) do if not plain(k) or k~=1 then return end end
+    if not usable(row,"table") then return end
+    -- Only documented stock text/type/counters. An untrusted alias in
+    -- this one-row shape may describe a different or custom objective.
+    for _,k in ipairs(itemAliases) do if not plain(row[k]) or row[k]~=nil then return end end
+    local have=field(row,"numFulfilled")
+    if field(row,"type")~="item" or field(row,"finished")~=false or field(row,"numRequired")~=need
+        or not number(have) or have%1~=0 or have>=need or have<0
+        or field(row,"text")~=("%s: %d/%d"):format(stock,have,need) then return end
+    local carried=safe(C_Item and C_Item.GetItemCount,item,false,false,false,false)
+    if not number(carried) or carried~=have then return end
+    return safe(Q.ReadyForTurnIn,id)==false and safe(AT.HasLevelGuideReadyPopup,id)==false
+end
+
 -- Runtime proof reads can describe an old row using today's player APIs.
 -- Require the census itself to have been captured by this character in
 -- this exact kit of level, faction and physical map before recommending.
@@ -344,6 +458,13 @@ local function offerScope(result)
         and level==safe(UnitLevel,"player") and positive(rawMapID) and rawMapID==result.rawPlayerMap
         and rawMapID==safe(C_Map and C_Map.GetBestMapForUnit,"player")) then return end
     return captured
+end
+function AT.HasCurrentDungeonPartialItemShortfall(q,place,snapshot)
+    local id=field(q,"id")
+    if not AT.IsLevelGuideDungeonPartialCollectionID(id) or field(q,"held")~=true or field(q,"confirmed")~=true
+        or field(q,"journeyFailed") or field(q,"journeyUnavailable")
+        or field(place,"kind")~="dungeon" or not offerScope(snapshot) then return end
+    return AT.HasVerifiedDungeonPartialItemShortfall(id,field(place,"name"))
 end
 
 -- Revalidating a cached UI row must use this character's exact census,
@@ -492,6 +613,11 @@ do
             if not positive(id) or seen[id] then return end
             seen[id]=true
             local state,text=catalogState(base,f,waits[id])
+            local repeatPickup=not base and f and f.done==true and not f.reason and f.repeatPickup
+            if repeatPickup and safe(AT.IsCurrentPixDungeonBrowseOffer,repeatPickup,place)~=true then repeatPickup=nil end
+            if repeatPickup then state,text="available",nil end
+            local partial=state=="ready" and field(base,"dungeonPartialItemShortfall")==true
+            if partial then state,text="inProgress",nil end
             local exterior=not base and f and f.done==false and not f.reason and f.exterior
             if exterior then state,text=exterior.ready and "ready" or "inProgress",nil end
             local q={}
@@ -507,6 +633,15 @@ do
                 q.efficiency,q.potential,q.work=0,0,1
                 q.confirmed,q.held,q.fits,q.availableHere=false,false,false,false
                 q.status=text or stages[state][2]
+            end
+            if repeatPickup then
+                q.status,q.confirmed,q.availableHere,q.fits="Pick up",true,true,true
+                q.dungeonRepeatPickup=repeatPickup
+                -- A Browse-only row never enters place.quests or forecast XP.
+            end
+            if partial then
+                -- Browse-only phase; original leveling/ranking row is unchanged.
+                q.status,q.journeyLiveIncomplete,q.dungeonPartialBrowse="In log",true,true
             end
             local action=state=="ready" or state=="inProgress" or state=="available" or state=="waiting"
             q.dungeonCatalogState,q.dungeonCatalogText=state,text or stages[state][2]
@@ -605,7 +740,8 @@ local function assess(q,result,place,pending,checkSelectedStarter,aboveBand,rech
     if done and not (held and safe(AT.IsLevelGuideActiveRepeat,id)==true) then return "completed" end
     if held and (field(q,"confirmed")==true or liveHeld==true) then
         if (liveReady==true or field(q,"status")=="Turn in") and not field(q,"journeyLiveIncomplete")
-            and not (recheckPhase and AT.HasStaleLevelGuideDungeonCollection(q,place,result)) then
+            and not (recheckPhase and (AT.HasStaleLevelGuideDungeonCollection(q,place,result)
+                or AT.HasCurrentDungeonPartialItemShortfall(q,place,result))) then
             return pending[id] and "reward_deferred" or "ready"
         end
         local split=field(q,"journeySplitDungeonProgress")
@@ -2066,7 +2202,7 @@ end
 local splitOrGatedRuns={[189]=true,[229]=true,[429]=true,[329]=true,[2959]=true}
 -- An already accepted dungeon quest needs no second slot. Only use
 -- complete, indexed native progress and the current by-ID reward.
-local function heldDungeonPayout(q,def,snapshot,strictIndex)
+local function heldDungeonPayout(q,def,snapshot,strictIndex,reviewWithoutXP)
     local Q,id=C_QuestLog,q.id
     local index=safe(Q and Q.GetLogIndexForQuestID,id)
     local log=positive(index) and index<=512 and safe(Q.GetInfo,index)
@@ -2076,12 +2212,36 @@ local function heldDungeonPayout(q,def,snapshot,strictIndex)
         and q.held==true and q.status=="In log" and q.eligible==true
         and field(field(snapshot,"listedQuestIDs"),id)==true
         and safe(Q.IsOnQuest,id)==true and safe(Q.ReadyForTurnIn,id)==false and safe(Q.IsComplete,id)==false
-        and safe(Q.IsFailed,id)==false and safe(Q.IsQuestFlaggedCompleted,id)==false
-        and safe(_G.GetQuestLogRewardXP,id)==q.exactXP) then return end
+        and safe(Q.IsFailed,id)==false and safe(Q.IsQuestFlaggedCompleted,id)==false) then return end
+    if reviewWithoutXP then
+        -- Only an ordinary returned nil means the reward is not reported.
+        -- Zero, contradictions, missing APIs and protected/failed reads do
+        -- not qualify for this optional review.
+        if type(_G.GetQuestLogRewardXP)~="function" or type(Q.GetQuestRewardXP)~="function" then return end
+        local a,reported=pcall(_G.GetQuestLogRewardXP,id)
+        local b,reward=pcall(Q.GetQuestRewardXP,id)
+        if not (a and b and plain(reported) and plain(reward) and reported==nil and reward==nil) then return end
+    elseif safe(_G.GetQuestLogRewardXP,id)~=q.exactXP then return end
     local recipe=field(def,10)
     local live=safe(Q.GetQuestObjectives,id)
     if not (usable(recipe,"table") and #recipe>=1 and #recipe<=8
         and usable(live,"table") and #live==#recipe) then return end
+    if reviewWithoutXP then
+        -- The optional review is limited to one exact ordinary objective.
+        -- Reuse the recorded identity with the stock named counter; do not
+        -- treat an unlabelled, conflicting or scripted counter as authority.
+        if #recipe~=1 then return end
+        local o,cur=field(recipe,1),field(live,1)
+        local kind,entity,units=field(o,1),field(o,2),field(o,3)
+        local credit=field(cur,"numFulfilled")
+        if not ((kind==1 or kind==2) and positive(entity) and positive(units)
+            and number(credit) and credit%1==0 and credit<units
+            and field(cur,"numRequired")==units and field(cur,"finished")==false
+            and field(cur,"type")== (kind==1 and "monster" or "item")) then return end
+        local name=kind==2 and field(AT.ForeverQuestItemNames,entity)
+            or kind==1 and field(field(field(AT.QuestMobData,"creatures"),entity),1)
+        if not title(name) or field(cur,"text")~=(kind==2 and "%s: %d/%d" or "%s slain: %d/%d"):format(name,credit,units) then return end
+    end
     local shapes,entities={},{}
     for i=1,#recipe do
         local o=recipe[i]
@@ -2306,7 +2466,7 @@ local function signedAboveBandHeld(q,def,c,map)
     end
     return match
 end
-local function buildHeldDungeonReview(plan,place,snapshot,c,owner,guid,map,ready,aboveBand)
+local function buildHeldDungeonReview(plan,place,snapshot,c,owner,guid,map,ready,aboveBand,reviewWithoutXP)
     local Q=C_QuestLog
     local known,db=AT.ForeverLevelGuideQuests,AT.NQTDB or {}
     local members,seen,items,amount={},{},{},0
@@ -2338,7 +2498,9 @@ local function buildHeldDungeonReview(plan,place,snapshot,c,owner,guid,map,ready
                 and positive(minimum) and minimum==q.min and c.level>=minimum and positive(nativeLevel)
                 and nativeLevel==q.level and nativeLevel==field(def,2) and q.verifiedLevel and q.confirmed
                 and (aboveBand and signedAboveBandHeld(q,def,c,map) or not aboveBand and q.fits)
-                and positive(q.exactXP) and field(snapshot.completed,id)==false and not seen[questName]
+                and (reviewWithoutXP and q.exactXP==nil and not q.levelingNoPayout
+                    or not reviewWithoutXP and positive(q.exactXP))
+                and field(snapshot.completed,id)==false and not seen[questName]
                 and usable(memberships,"table") and #memberships==1 and field(memberships,1)==place.name
                 and usable(objs,"table") and #objs>=1 and #objs<=8
                 and not (q.lowXP or q.journeyUnavailable or q.journeyFailed or q.journeyActiveRepeat or q.journeyCarriedStartItem
@@ -2350,8 +2512,16 @@ local function buildHeldDungeonReview(plan,place,snapshot,c,owner,guid,map,ready
                 and safe(AT.IsLevelingRazorfenExteriorQuest,id,place.id)~=true
                 and safe(Q.IsQuestDisabledForSession,id)==false and safe(Q.IsQuestTrivial,id)==false
                 and safe(Q.IsRepeatableQuest,id)==false and safe(Q.GetRequiredMoney,id)==0) then return end
-            local unfinished,progress=heldDungeonPayout(q,def,snapshot,true)
-            if not unfinished or aboveBand and not (progress and progress.ordinary
+            if reviewWithoutXP then
+                local faction=c.faction=="Alliance" and 1 or c.faction=="Horde" and 2
+                local race=safe(AT.ReadLevelGuideRaceIdentity)
+                local locale=safe(GetLocale)
+                if not (faction and positive(race) and (locale=="enUS" or locale=="enGB")
+                    and field(def,8)==0 and safe(AT.QuestCatalogRaceAllows,field(def,5),race,faction)==true
+                    and safe(Q.IsQuestReplayable,id)==false) then return end
+            end
+            local unfinished,progress=heldDungeonPayout(q,def,snapshot,true,reviewWithoutXP)
+            if not unfinished or (aboveBand or reviewWithoutXP) and not (progress and progress.ordinary
                 and AT.GetLevelingHeldDungeonObjectiveText(progress)) then return end
             if ready and (dungeonHasDependency(id,ready.questID,known,db,place)
                 or dungeonHasDependency(ready.questID,id,known,db,place)) then return end
@@ -2367,7 +2537,7 @@ local function buildHeldDungeonReview(plan,place,snapshot,c,owner,guid,map,ready
             end
             seen[questName]=true
             members[#members+1]={id=id,name=questName,xp=q.exactXP,progress=progress}
-            amount=amount+q.exactXP
+            if not reviewWithoutXP then amount=amount+q.exactXP end
         end
     end
     if #members~=plan.inLogCount then return end
@@ -2397,10 +2567,11 @@ local function buildHeldDungeonReview(plan,place,snapshot,c,owner,guid,map,ready
     end
     return {kind="dungeon",stage="held_review",id=place.id..":held:"..first.id,title=place.name,mapID=map,
         disposition="actionable",steps=steps,heldMembers=members,
-        evidence={available=0,reportedXP=amount,estimatedXP=0,unknownRewards=0},
+        evidence={available=0,reportedXP=amount,estimatedXP=0,unknownRewards=reviewWithoutXP and 1 or 0},
         token={owner=owner,guid=guid,level=c.level,faction=c.faction,mapID=map,rawMapID=map,placeID=place.id,
             questID=first.id,party=plan.groupStatus,entryMap=plan.entry.mapID,
-            method=aboveBand and "above_band_held_quest_review" or "held_dungeon_review"}}
+            method=reviewWithoutXP and "compare_held_quest_without_reported_xp"
+                or aboveBand and "above_band_held_quest_review" or "held_dungeon_review"}}
 end
 
 -- Compare already has a separate, scene-verified single hand-in. Retain
@@ -2449,11 +2620,34 @@ function AT.SameLevelingHeldDungeonReview(a,b)
     for _,k in ipairs({"owner","guid","faction","level","rawMapID","mapID","placeID","questID","party","entryMap","method"}) do
         if a.token[k]~=b.token[k] then return false end
     end
+    if a.token.method=="compare_held_quest_without_reported_xp"
+        and (a.token.forecastSize~=b.token.forecastSize or a.token.partyCount~=b.token.partyCount
+            or a.token.partyAuto~=b.token.partyAuto) then return false end
     for i,x in ipairs(a.heldMembers) do
         local y=b.heldMembers[i]
         if x.id~=y.id or x.name~=y.name or x.xp~=y.xp then return false end
     end
     return true
+end
+
+-- Compare may inspect only the exact currently selected ordinary held
+-- choice already assessed by this same snapshot. No new dungeon census.
+function AT.GetLevelingHeldCompareWithoutXP(snapshot,c,list,choice,forecastSize,partyAuto)
+    local map=field(c,"mapID")
+    local candidate=field(field(list,"heldCompareSources"),field(choice,"place"))
+    if not (candidate and field(list,"heldCompareSnapshot")==snapshot and c.dungeons==true
+        and c.aboveBandDungeonPrep==true and c.owner==AT.char and choice.owner==AT.char
+        and choice.guid==c.guid and c.guid==safe(UnitGUID,"player") and choice.held==true and choice.confirmed==true
+        and candidate.questID==choice.id and c.level==safe(UnitLevel,"player") and offerScope(snapshot)
+        and c.faction==safe(UnitFactionGroup,"player") and heldReviewScope(snapshot,c,map)
+        and number(c.partyCount) and c.partyCount==safe(GetNumGroupMembers)
+        and number(forecastSize) and forecastSize==snapshot.size and type(partyAuto)=="boolean"
+        and candidate.plan.groupStatus==group() and candidate.plan.inLogCount==1
+        and heldReviewCandidate(candidate.plan)) then return end
+    local review=buildHeldDungeonReview(candidate.plan,candidate.place,snapshot,c,c.owner,c.guid,map,nil,nil,true)
+    if not (review and review.token.questID==choice.id and #review.heldMembers==1) then return end
+    review.token.forecastSize,review.token.partyCount,review.token.partyAuto=forecastSize,c.partyCount,partyAuto
+    return review
 end
 
 -- Only an open Compare board consumes these already assessed sources.
@@ -2578,7 +2772,17 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
                 and heldReviewCandidate(plan) and plan.inLogCount<=heldBudget then
                 heldBudget=heldBudget-plan.inLogCount
                 local review=buildHeldDungeonReview(plan,place,snapshot,context,owner,guid,map)
-                if review then heldReviews[#heldReviews+1]=review end
+                if review then heldReviews[#heldReviews+1]=review
+                elseif plan.inLogCount==1 then
+                    for _,row in ipairs(plan.rows) do
+                        if row.state=="held" and row.quest.exactXP==nil and positive(row.questID) then
+                            local sources=list.heldCompareSources or {}
+                            sources[place.id]={plan=plan,place=place,questID=row.questID}
+                            list.heldCompareSources,list.heldCompareSnapshot=sources,snapshot
+                            break
+                        end
+                    end
+                end
             elseif canHeldReview and mixedCount<6 and #heldReviews<2 and plan and heldReviewCandidate(plan,1) then
                 -- Save only the assessed rows. No new stock or quest reads
                 -- unless Compare proves the matching ready payout.

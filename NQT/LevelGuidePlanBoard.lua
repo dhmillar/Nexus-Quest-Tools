@@ -295,6 +295,9 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         c.title=ink(theme,c,18,gold);c.available=ink(theme,c,13,mint)
         c.xp=ink(theme,c,12,blue);c.risk=ink(theme,c,11,muted)
         c.notice=ink(theme,c,11,muted,true)
+        c.recordedTag=ink(theme,c,11,blue)
+        c.recordedContact=ink(theme,c,11,muted,true)
+        c.recordedStatus=ink(theme,c,11,muted)
         c.stepRange=ink(theme,c,12,mint)
         c.stepRange:SetJustifyH("CENTER")
         local function page(direction)
@@ -363,6 +366,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
             c.plan,c.prepSibling=nil,nil
             for _,b in ipairs({c.preview,c.use,c.otherPickup,c.chapterToggle}) do b:Hide() end
             hideStepPager(c)
+            c.recordedTag:Hide();c.recordedContact:Hide();c.recordedStatus:Hide()
             c:Hide()
         end
         self.nextDungeon=nil
@@ -550,6 +554,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
             c.plan,c.prepSibling=p or nil,nil
             c.otherPickup:Hide()
             hideStepPager(c)
+            c.recordedTag:Hide();c.recordedContact:Hide();c.recordedStatus:Hide()
             c:SetShown(not not p or i==1 or not preview)
             if c:IsShown() then
                 local width=preview and w-28 or cardW
@@ -577,10 +582,23 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                     or p and p.localComparison and "LOCAL PICKUPS / OPTIONAL"
                     or p and (samePlan(p,decision.winner) and "RECOMMENDED / " or "")
                     ..(dungeon and p.stage=="prep" and ((aboveBand or belowBand) and "DUNGEON QUEST ONLY" or "DUNGEON PREP") or kinds[p.kind])
-                fieldText(c.tag,c,12,10,fieldW,15,tag or "PLAN STATUS")
+                local infoW=fieldW
+                if p and p==preview and not chapter and mode~="unknownLocation" and fieldW>=486
+                    and handlers.recordedNext then
+                    local title,actor,chart=handlers.recordedNext(p)
+                    if text(title) and text(actor) and text(chart) then
+                        local rw,x=248,width-260
+                        infoW=x-26
+                        fieldText(c.recordedTag,c,x,11,rw,16,"RECORDED NEXT CONTACT")
+                        fieldText(c.recordedContact,c,x,32,rw,40,title.."\n"..actor.." · "..chart)
+                        fieldText(c.recordedStatus,c,x,78,rw,16,"Pickup not confirmed")
+                        c.recordedTag:Show();c.recordedContact:Show();c.recordedStatus:Show()
+                    end
+                end
+                fieldText(c.tag,c,12,10,infoW,15,tag or "PLAN STATUS")
                 local title=p and p.title or empty and (i==1 and "No verified plan yet" or "Other options")
                     or "No second confirmed plan"
-                fieldText(c.title,c,12,26,fieldW,24,title)
+                fieldText(c.title,c,12,26,infoW,24,title)
                 local avail,xp,risk=labels(p and p.evidence or {},dungeon)
                 if dungeon and p.evidence then
                     if p.token and p.token.inPerson and int(p.evidence.reportedZeroRewards)>0 then
@@ -649,10 +667,13 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                     risk=remaining.gap and ("%s XP / %s to level"):format(numbers(remaining.amount),numbers(remaining.gap))
                         or ("%s XP after hand-ins"):format(numbers(remaining.amount))
                 end
+                if held and p.token and p.token.method=="compare_held_quest_without_reported_xp" then
+                    avail,xp,risk="Already in your log","Game-reported XP unknown","Not included in plan XP"
+                end
                 if chapter then avail=avail..("  /  %d conditional follow-up%s"):format(#chapter,#chapter==1 and "" or "s") end
-                fieldText(c.available,c,12,53,fieldW,16,p and avail or "")
-                fieldText(c.xp,c,12,71,fieldW,16,p and xp or "")
-                fieldText(c.risk,c,12,89,fieldW,16,p and risk or "")
+                fieldText(c.available,c,12,53,infoW,16,p and avail or "")
+                fieldText(c.xp,c,12,71,infoW,16,p and xp or "")
+                fieldText(c.risk,c,12,89,infoW,16,p and risk or "")
                 c.xp:SetShown(not chapterVisible);c.risk:SetShown(not chapterVisible)
                 local note=p and type(p.blockers)=="table" and text(p.blockers[1])
                     or p and p.steps[1] and route[p.steps[1].routeEvidence]
@@ -722,8 +743,22 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                     local y=stepY+(j-1)*stepSize
                     fieldText(row.no,c,12,y,21,18,step and ("%02d"):format(index))
                     local stepTitle=step and (text(step.title) or "Quest details")
+                    -- Non-clickable also describes valid secondary pickups.
+                    -- Only the exact source row can identify a deferred group.
+                    local verb=step and verbs[step.kind]
+                    if step and index>1 and step.kind=="pickup" and step.actionable==false
+                        and p.kind=="outdoor" and p.evidence and int(p.evidence.groupOffers)>0 and int(p.evidence.available)>0 then
+                        local area=p.token and p.token.area
+                        for _,row in ipairs(area and area.rows or {}) do
+                            if row.id==step.questID and row.actionable and row.action=="pick_up"
+                                and row.partyDeferred==true and row.groupAdvice then
+                                verb="Group offer outside plan"
+                                break
+                            end
+                        end
+                    end
                     local name=step and (dungeon and index==1 and stepTitle or
-                        ((verbs[step.kind] or "Review")..": "..stepTitle))
+                        ((verb or "Review")..": "..stepTitle))
                     if name then name=brief(name,preview and 100 or math.max(42,math.floor((fieldW-26)/8))) end
                     fieldText(row.title,c,38,y,fieldW-26,17,name)
                     local detail=step and (dungeon and index==1 and p.token and p.token.menuLevel

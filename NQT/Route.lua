@@ -3065,9 +3065,17 @@ end
 
 local function metaFor(quest)
     if scopeWaypoint and quest==scopeQuest then
-        local p=AT.GetSelectedUserWaypoint and AT.GetSelectedUserWaypoint()
-        return p and {map=p.map,x=p.x,y=p.y,source="native waypoint",
-            service=call(AT.IsActiveTownServiceWaypoint,p)==true} or {}
+        if not AT.GetSelectedUserWaypoint then return {} end
+        local p,owner,chart,gap,raw=AT.GetSelectedUserWaypoint()
+        if not p then return {} end
+        local service=call(AT.IsActiveTownServiceWaypoint,p)
+        -- Keep direct native coordinates distinct from converted charts,
+        -- nearby services and third-party pins. Reuse the existing sample.
+        local exact=service==false and owner==nil and gap==nil and finite(chart)
+            and chart==p.map and ordinary(raw) and type(raw)=="table"
+            and raw.map==chart and raw.x==p.x and raw.y==p.y
+        return {map=p.map,x=p.x,y=p.y,source="native waypoint",
+            service=service==true,exactNative=exact}
     end
     local now=GetTime and GetTime() or 0
     local turnIn=AT.IsQuestTurnInNavigation and AT.IsQuestTurnInNavigation(quest) or false
@@ -3077,7 +3085,14 @@ local function metaFor(quest)
     if AT.GetFocusedQuestRoutePoint then
         local ok,id,map,x,y,source=pcall(AT.GetFocusedQuestRoutePoint)
         if ok and id==quest and finite(map) and frac(x,y) then
-            if pointOK(map,x,y) then metadata.map,metadata.x,metadata.y,metadata.source=map,x,y,(turnIn and (source or "verified turn-in") or "native quest coordinates") end
+            if pointOK(map,x,y) then
+                metadata.map,metadata.x,metadata.y,metadata.source=map,x,y,(turnIn and (source or "verified turn-in") or "native quest coordinates")
+                -- The nearest recorded area need not be the solver's chosen
+                -- spot. Preserve the raw point, but keep its origin for GPS.
+                if not turnIn and ordinary(source) and source=="observed objective area" then
+                    metadata.recordedArea=true
+                end
+            end
         end
     end
     if not metadata.map and not turnIn then metadata.map,metadata.x,metadata.y,metadata.source=nativeOrParentPoint(quest) end
@@ -3085,7 +3100,7 @@ local function metaFor(quest)
 end
 
 function AT.GetQuestRouteDisplayPoint(quest)
-    if not finite(quest) or quest<=0 then return end
+    if not finite(quest) or quest<=0 or call(AT.IsConfirmedFailedSelectedQuestRoute,quest)==true then return end
     local m=metaFor(quest)
     return m.map,m.x,m.y,m.source
 end
@@ -3150,8 +3165,14 @@ local function distanceStatus()
         distanceSource="walking path"; return travelDetail.remain,false
     end
     if statusQuest==10 and call(AT.GetScrimshankStagingTarget,10,1446) then return end
-    local ok,yards=pcall(yardEstimate,metaFor(statusQuest))
-    if ok and finite(yards) then distanceSource="map coordinates"; return yards,true end
+    local meta=metaFor(statusQuest)
+    local ok,yards,_,_,from=pcall(yardEstimate,meta)
+    if ok and finite(yards) then
+        distanceSource="map coordinates"
+        local direct=scopeWaypoint and statusQuest==-1 and selectionSource=="waypoint"
+            and meta.exactNative and from and from.map~=meta.map
+        return yards,true,direct
+    end
     if not scopeTurnIn and not scopeWaypoint and not (IsIndoors and IsIndoors()) and C_QuestLog then
         local sq,same=call(C_QuestLog.GetDistanceSqToQuest,statusQuest)
         if finite(sq) and sq>0 and ordinary(same) and same==true then
@@ -3206,7 +3227,7 @@ local function showTurnCue(cue,segment,fraction,resize)
     end
 end
 
-local function drawMeter(yards)
+local function drawMeter(yards,estimated,direct)
     if not meter then return end
     if routeStatus=="routed" and painted and painted.turnSeenAt==lastRefreshAt and finite(yards) then
         showTurnCue(painted.turn,painted.minimapSegment,painted.minimapFraction,true)
@@ -3221,6 +3242,13 @@ local function drawMeter(yards)
         meter:ClearAllPoints()
         meter:SetPoint("BOTTOM",Minimap,"BOTTOM",0,offset)
         meter.atOffset=offset
+    end
+    -- Cross-chart pin range is not a walk or the distance to board.
+    if estimated==true and direct==true and distanceSource=="map coordinates"
+        and not mapRoute and not travelDetail
+        and (routeStatus=="planning" or routeStatus=="offmesh" or routeStatus=="unreachable") then
+        setHudLabel(meter.label,"~"..math.floor(yards+.5).." yd direct")
+        meter:Show();return
     end
     setHudLabel(meter.label,math.floor(yards+.5) .. (mapRoute and mapRoute.caveStaging and " yd  |  CAVE STAGING"
         or mapRoute and mapRoute.path and mapRoute.path.freewindApproach and " yd  |  LIFT APPROACH"
@@ -3981,7 +4009,8 @@ end
 function AT.GetQuestRouteStatus()
     local m=scopeWaypoint and metaFor(statusQuest) or metadata and metadata.quest==statusQuest and metadata or nil
     local details=string.format("quest source: %s; location: %s; distance: %s; minimap: %s%s",
-        selectionSource or "none",m and m.source or "unavailable",distanceSource or "unavailable",
+        selectionSource or "none",m and (m.recordedArea and selectionSource=="selected" and routeStatus=="routed"
+            and not (scopeWaypoint or scopeTurnIn or scopeGuide) and "recorded objective area" or m.source) or "unavailable",distanceSource or "unavailable",
         call(frame and frame.IsShown,frame)==true and "walking path" or "hidden",drawFailure and ("; rendering error: " .. drawFailure) or "")
     local worldDisplay=call(AT.GetWorldRouteDisplayStatus)
     if ordinary(worldDisplay) and type(worldDisplay)=="string" then details=details.."; world map: "..worldDisplay end
@@ -4040,9 +4069,9 @@ refresh=function(periodic)
         if ordinary(err) and type(err)=="string" then drawFailure=err:sub(1,140) end
         routeStatus,mapRoute="position",nil; hide()
     end
-    local distanceOK,yards=pcall(distanceStatus)
+    local distanceOK,yards,estimated,direct=pcall(distanceStatus)
     if not distanceOK then yards=nil end
-    pcall(drawMeter,yards)
+    pcall(drawMeter,yards,estimated,direct)
     pcall(updateStockQuestArrow)
     -- Share one same-pulse visibility read. Only terminal idle consumers
     -- can omit their otherwise unused quest fallback, not their pin reads.

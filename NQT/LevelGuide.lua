@@ -2493,6 +2493,9 @@ local function nativeTurnInChart(id)
     local q,name,stage=nativeTurnInDialog()
     if q==id then return outdoor(safe(M and M.GetBestMapForUnit,"player")),name,stage end
 end
+function AT.HasLevelGuideReadyPopup(id)
+    return nativeTurnInDialog()==id
+end
 local acceptedOwner,acceptedStarts=nil,{}
 local function characterAcceptances()
     if acceptedOwner~=AT.char then acceptedOwner,acceptedStarts=AT.char,{} end
@@ -2514,6 +2517,55 @@ function AT.IsLevelGuideActiveRepeat(id)
     -- The audited weekly must be uncompleted in the current native cycle.
     -- Keep older character history, but never treat it as this cycle's state.
     return id==WATER_POUCH_REPEAT or completionFlag(id)==false
+end
+do
+    -- Separate this witnessed repeat's current offer from historical paid
+    -- status. The dungeon catalog may display it; the planner must not.
+    local quest,chart,npc=96088,1434,227853
+    local title,actor="In Demand - Titan Relics","Pix Xizzix"
+    local memberships={["dungeon:blackmaw hold"]=true,["dungeon:shaper's terrace"]=true,["dungeon:sunken temple"]=true}
+    function AT.IsCurrentPixDungeonBrowseOffer(witness,place)
+        if not (field(place,"kind")=="dungeon" and memberships[field(place,"id")]
+            and field(witness,"id")==quest and field(witness,"owner")==AT.char
+            and validName(witness.guid) and witness.guid==safe(UnitGUID,"player")
+            and (witness.faction=="Alliance" or witness.faction=="Horde")
+            and witness.faction==safe(UnitFactionGroup,"player") and safe(UnitLevel,"player")==60
+            and safe(M and M.GetBestMapForUnit,"player")==chart and safe(IsInInstance)==false
+            and Q==C_QuestLog and safe(Q and Q.IsOnQuest,quest)==false
+            and characterAcceptances()[quest]~=true and safe(Q and Q.IsFailed,quest)==false
+            and safe(Q and Q.IsQuestDisabledForSession,quest)==false
+            and safe(Q and Q.IsRepeatableQuest,quest)==true and safe(Q and Q.IsQuestFlaggedCompleted,quest)==false) then return end
+        local detail,accept=_G.QuestFrameDetailPanel,_G.QuestFrameAcceptButton
+        local creature=safe(UnitGUID,"questnpc")
+        local info=_G.QuestInfoFrame
+        return field(info,"questLog")~=true and field(info,"mapView")~=true
+            and safe(detail and detail.IsVisible,detail)==true and safe(accept and accept.IsVisible,accept)==true
+            and validName(creature) and creature==witness.creature
+            and tonumber(creature:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-[%x]+$"))==npc
+            and safe(UnitExists,"questnpc")==true and safe(UnitIsPlayer,"questnpc")==false
+            and safe(UnitName,"questnpc")==actor and safe(GetQuestID)==quest and safe(GetTitleText)==title
+    end
+    function AT.CapturePixDungeonBrowseOffer(d,offer,place,owner,guid,faction,level,rawMap)
+        if not (level==60 and rawMap==chart and field(d,1)==60 and field(d,2)==60 and field(d,3)==35
+            and field(d,4)==0 and field(d,6)==0 and field(d,9)==title and field(offer,"direct")==true
+            and field(offer,"detail")==true and field(offer,"title")==title
+            and field(offer,"name")==actor and field(offer,"entity")==npc) then return end
+        local goals=field(d,10)
+        if type(goals)~="table" or #goals~=3 then return end
+        for i=1,3 do
+            local goal=field(goals,i)
+            if field(goal,1)~=2 or field(goal,2)~=272025+i or field(goal,3)~=1 then return end
+        end
+        -- The existing signed contact corroborates the actor/chart, not a
+        -- current point. The displayed area will not include its old XY.
+        local signed
+        for _,g in ipairs(field(AT.LevelGuideQuestGivers,quest) or {}) do
+            if field(g,1)==chart and field(g,4)==0 and field(g,5)==npc and field(g,6)==actor then signed=true end
+        end
+        if not signed then return end
+        local witness={id=quest,owner=owner,guid=guid,faction=faction,creature=safe(UnitGUID,"questnpc"),map=chart,actor=actor,entity=npc}
+        if AT.IsCurrentPixDungeonBrowseOffer(witness,place)==true then return witness end
+    end
 end
 -- For these exact quests, the observed objective chart is not the payout chart.
 local remoteOutdoorPayout={
@@ -4683,9 +4735,18 @@ function AT.BuildLevelGuide(playerLevel,size)
                     elseif positive(minLevel) and minLevel>level then reason="Requires level "..minLevel end
                     local name=field(nativeRow,"title") or field(h,"title") or field(d,9)
                     AT.RecordDungeonBrowseFact(dungeonCensus,p,q,name,qLevel,minLevel,isDone,reason,pendingChain)
+                    local reoffer=q==96088 and isDone==true and not h and not listedQuestIDs[q] and not hiddenQuestIDs[q]
+                        and not (reason or pendingChain) and canConsider and liveOffer
+                        and AT.CapturePixDungeonBrowseOffer(d,gossipOffer,p,pickupOwner,pickupGUID,faction,level,rawCurrent)
+                    if reoffer then dungeonCensus[p][q].repeatPickup=reoffer end
                     for _,member in ipairs(safe(AT.ForeverDungeonsForQuest,q) or {}) do
                         local also=dungeons[dungeonKey(member)]
-                        if also and also~=p then AT.RecordDungeonBrowseFact(dungeonCensus,also,q,name,qLevel,minLevel,isDone,reason,pendingChain) end
+                        if also and also~=p then
+                            AT.RecordDungeonBrowseFact(dungeonCensus,also,q,name,qLevel,minLevel,isDone,reason,pendingChain)
+                            if reoffer and AT.IsCurrentPixDungeonBrowseOffer(reoffer,also)==true then
+                                dungeonCensus[also][q].repeatPickup=reoffer
+                            end
+                        end
                     end
                 end
                 if (isDone~=true or repeatHeld) and (h or liveOffer or recordedGiver or carriedLead or locked) then
@@ -4786,6 +4847,12 @@ function AT.BuildLevelGuide(playerLevel,size)
                     score.journeyOutdoorCounterConflict=liveIncomplete=="outdoor_combat" or nil
                     score.dungeonCombatPhaseCheck=status=="Turn in" and not dialogReady and p.kind=="dungeon" and canConsider
                         and level==reported and pickupOwner==AT.char and validName(pickupGUID) and true or nil
+                    score.dungeonPartialItemShortfall=score.dungeonCombatPhaseCheck
+                        and AT.IsLevelGuideDungeonPartialCollectionID(q)
+                        and (not AT.IsLevelGuideDungeonExteriorUnitPartialID(q)
+                            or positive(rawCurrent) and rawCurrent==safe(M and M.GetBestMapForUnit,"player")
+                                and pickupGUID==safe(UnitGUID,"player") and faction==safe(UnitFactionGroup,"player"))
+                        and AT.HasVerifiedDungeonPartialItemShortfall(q,p.name)==true or nil
                     score.journeyFailed=failed or nil
                     score.waitingForWool=woolTier==0 and woolPair and status=="Turn in"
                         and (q==woolPair[1] or q==woolPair[2]) or nil
@@ -5468,7 +5535,7 @@ local function questSearchReferenceXP(id,row,e)
     return questSearchXpNumber(field(field(field(db,"GuideMeasuredQuestXP"),id),e.level))
         or questSearchXpNumber(field(field(field(db,"GuideSameLevelObservedXP"),id),e.level))
 end
-function AT.SummarizeLevelGuideQuestSearchXP(rows,edges,e)
+function AT.SummarizeLevelGuideQuestSearchXP(rows,edges,e,filterStats)
     local result={reportedXP=0,estimatedXP=0,referenceXP=0,reportedCount=0,estimatedCount=0,referenceCount=0,
         unknownCount=0,completedCount=0,excludedCount=0,alternativeCount=0,totalCount=0}
     local owner,guid,faction,level,build=questSearchXPPlayer()
@@ -5476,7 +5543,13 @@ function AT.SummarizeLevelGuideQuestSearchXP(rows,edges,e)
         and level==e.level and build==e.build
     result.unavailable=not valid or nil
     result.capped=valid and level>=60 or nil
-    local hasOffers=valid and positive(e.raw) and e.raw==safe(M and M.GetBestMapForUnit,"player")
+    local raw=valid and (filterStats or positive(e.raw)) and safe(M and M.GetBestMapForUnit,"player")
+    local hasOffers=valid and positive(e.raw) and e.raw==raw
+    if filterStats and valid and positive(raw) then
+        filterStats.owner,filterStats.guid,filterStats.faction,filterStats.level,filterStats.build,filterStats.raw=
+            owner,guid,faction,level,build,raw
+        filterStats.rows={}
+    end
     local scopeAlternatives,seen={groups={},byQuest={}},{ }
     markQuestSearchAlternatives(scopeAlternatives,edges)
     for _,row in ipairs(type(rows)=="table" and plain(rows) and rows or {}) do
@@ -5491,13 +5564,15 @@ function AT.SummarizeLevelGuideQuestSearchXP(rows,edges,e)
             local held=valid and e.held[id]
             local excluded=valid and (excludesQuestSearchAlternative(e.alternates,id,e)
                 or excludesQuestSearchAlternative(scopeAlternatives,id,e))
+            local kind,amount
             if source=="internal" then result.excludedCount=result.excludedCount+1
             elseif paid then result.completedCount=result.completedCount+1
             elseif excluded then result.alternativeCount=result.alternativeCount+1
                 result.excludedCount=result.excludedCount+1
-            elseif valid and (state=="failed" or e.blocked[id]) then result.excludedCount=result.excludedCount+1
+                kind="alternative"
+            elseif valid and (state=="failed" or e.blocked[id]) then result.excludedCount=result.excludedCount+1;kind="excluded"
             elseif not valid then result.unknownCount=result.unknownCount+1
-            elseif result.capped then result.excludedCount=result.excludedCount+1
+            elseif result.capped then result.excludedCount=result.excludedCount+1;kind="excluded"
             else
                 local live=held or hasOffers
                 local reported=live and e.reported[id]
@@ -5506,15 +5581,48 @@ function AT.SummarizeLevelGuideQuestSearchXP(rows,edges,e)
                     and source~="archive" and not held and questSearchReferenceXP(id,row,e)
                 if reported then
                     result.reportedXP,result.reportedCount=result.reportedXP+reported,result.reportedCount+1
+                    kind,amount="reported",reported
                 elseif estimated then
                     result.estimatedXP,result.estimatedCount=result.estimatedXP+estimated,result.estimatedCount+1
+                    kind,amount="estimated",estimated
                 elseif reference then
                     result.referenceXP,result.referenceCount=result.referenceXP+reference,result.referenceCount+1
-                else result.unknownCount=result.unknownCount+1 end
+                else result.unknownCount=result.unknownCount+1;kind="unknown" end
+            end
+            if kind and filterStats and filterStats.rows and filterStats.candidates[id]
+                and (state=="ready" or state=="in_progress") then
+                filterStats.rows[id]={kind,amount}
             end
         end
     end
     return result
+end
+
+function AT.ApplyLevelGuideQuestSearchFilterPayment(q,stats)
+    local row=stats.rows[q]
+    if not row then return end
+    local owner,guid,faction,level,build=questSearchXPPlayer()
+    if not (owner and owner==stats.owner and guid==stats.guid and faction==stats.faction and level==stats.level
+        and build==stats.build and stats.raw==safe(M and M.GetBestMapForUnit,"player")) then return end
+    local paid,earnedXP=AT.ReadLevelGuideQuestSearchFilterPayment(q,owner,guid)
+    if paid~=true then return end
+    local xp,earned,kind,amount=stats.xp,stats.earned,row[1],row[2]
+    local countKey=kind=="alternative" and "excludedCount" or kind.."Count"
+    local xpKey=amount and kind.."XP"
+    if xp[countKey]<1 or (xpKey and xp[xpKey]<amount)
+        or (kind=="alternative" and xp.alternativeCount<1)
+        or stats.completed>=stats.total then return end
+    -- A held alternative already blocked its peers; replacing its held
+    -- witness with a paid witness cannot change their saved contributions.
+    stats.rows[q]=nil
+    xp[countKey]=xp[countKey]-1
+    if xpKey then xp[xpKey]=xp[xpKey]-amount end
+    if kind=="alternative" then xp.alternativeCount=xp.alternativeCount-1 end
+    xp.completedCount=xp.completedCount+1
+    stats.completed=stats.completed+1
+    earned.completed=earned.completed+1
+    if earnedXP~=nil then earned.xp,earned.recorded=earned.xp+earnedXP,earned.recorded+1 end
+    return true
 end
 end
 
@@ -5797,7 +5905,7 @@ local function drawGuideMap(frame)
     serviceStatus(visibleServices)
     if destination then
         local x,y=x0+destination.x*imgW,y0+destination.y*imgH
-        if destination.pickup then
+        if destination.pickup or destination.offerArea then
             local areas=destination.areas
             if not areas or #areas==0 then areas={{x=destination.x,y=destination.y,radius=destination.radius}} end
             for i,area in ipairs(areas) do
@@ -5819,7 +5927,7 @@ local function drawGuideMap(frame)
                 end
             end
         end
-        if x>=8 and x<=fw-8 and y>=12 and y<=fh then
+        if not destination.offerArea and x>=8 and x<=fw-8 and y>=12 and y<=fh then
             frame.pin:ClearAllPoints();frame.pin:SetPoint("CENTER",frame,"TOPLEFT",x,-y+6)
             frame.pin:Show()
         end
@@ -6325,18 +6433,18 @@ local function journeyDestination(q,status)
         local function onMap(m)
             if not outdoor(m) then return end
             local x,y=safe(AT.GetNativeQuestRoutePointForMap,q.id,m)
-            if pendingPoint(m,x,y) then return m,x,y end
+            if pendingPoint(m,x,y) then return m,x,y,true end
             x,y=safe(Q and Q.GetNextWaypointForMap,q.id,m)
-            if pendingPoint(m,x,y) then return m,x,y end
+            if pendingPoint(m,x,y) then return m,x,y,true end
             local spots,near=safe(AT.GetObservedQuestObjectiveSpots,q.id,m,m==map)
             if m==map then offZone=near end
             for _,p in ipairs(type(spots)=="table" and spots or {}) do
                 if type(p)=="table" and p[1]==m and pendingPoint(m,p[2],p[3]) then return m,p[2],p[3] end
             end
         end
-        local m,x,y=onMap(queryMap)
-        if not m and queryMap~=map then m,x,y=onMap(map) end
-        if m then return m,x,y end
+        local m,x,y,live=onMap(queryMap)
+        if not m and queryMap~=map then m,x,y,live=onMap(map) end
+        if m then return m,x,y,live end
         -- An explicitly selected held step can use the routing engine's
         -- exact cross-chart objective evidence. Do not pick a single map
         -- pin from competing locations or infer one from its catalog zone.
@@ -6356,12 +6464,22 @@ local function journeyDestination(q,status)
             and outdoor(g.map)==map and validPoint(g.x,g.y) then return g.map,g.x,g.y end
     end
 end
+-- These signed Blackfathom tasks take place inside the instance. The
+-- legacy exterior chart (Darkshore) is not proof of their objective map.
+do
+    local interior={[971]=true,[1198]=true,[1199]=true,[1200]=true,
+        [6561]=true,[6565]=true,[6921]=true}
+    function AT.IsLevelGuideBfdInteriorBrowse(q)
+        return q.held and q.status=="In log" and q.journeyMap==1439 and q.journeyBrowseMap==nil
+            and interior[q.id]==true
+    end
+end
 -- Browse uses the same provenance as Journey, but never claims tracking.
 -- Keep approximate hand-ins chart-only; the last objective is not a
 -- substitute for a missing turn-in destination.
-local function heldBrowseLocation(q,status,dialogMap,dialogActor)
+local function heldBrowseLocation(q,status,dialogMap,dialogActor,bfdBrowse)
     local turnIn=status=="turn_in" or status==nil and q.status=="Turn in"
-    local m,x,y,exact,name
+    local m,x,y,exact,name,live
     if not turnIn then
         local lore=AT.GetLevelGuideLoreTravelChart(q)
         if lore then return lore,nil,lore==1458 and "Objective area: Undercity" or lore==1441 and "Objective area: Thousand Needles" or "Objective area: Stonetalon Mountains" end
@@ -6383,20 +6501,28 @@ local function heldBrowseLocation(q,status,dialogMap,dialogActor)
     elseif mixedDungeonQuests[q.id] then
         local chart,caption=mixedDungeonObjective(q)
         return chart,nil,caption
+    elseif q.dungeonPartialBrowse then
+        -- A short item does not establish new objective geometry. Retain
+        -- existing verified point resolution but do not use a root fallback.
+        m,x,y=journeyDestination(q,"objectives")
+        exact=m~=nil
     elseif q.journeyAlternateEntrance~=nil then
         -- A chart-only preview must not substitute the primary dungeon's
         -- outdoor point when the user is working in a different instance.
         m=q.journeyBrowseMap or q.journeyAlternateEntrance
     else
-        m,x,y=journeyDestination(q,"objectives")
+        m,x,y,live=journeyDestination(q,"objectives")
         exact=m~=nil
+        if bfdBrowse and not m and AT.IsLevelGuideBfdInteriorBrowse(q) then
+            return nil,nil,"Objective location not verified"
+        end
         m=m or q.journeyBrowseMap or q.journeyMap
     end
     local kind=turnIn and "Turn in" or "Objective"
     if positive(m) then
         if exact and validPoint(x,y) then
             local caption=turnIn and validName(name) and name or kind
-            return m,{map=m,x=x,y=y,name=caption,phase=turnIn and "turn_in" or "objectives"}
+            return m,{map=m,x=x,y=y,name=caption,phase=turnIn and "turn_in" or "objectives",nativeObjective=live}
         end
         local zone=field(mapInfo(m),"name")
         return m,nil,validName(zone) and (kind.." area: "..zone) or (kind.." location not verified")
@@ -6748,9 +6874,9 @@ function AT.GetLevelGuideFollowHeldMapProof(q,phase,snapshot)
         or outdoorForPlayer()~=snapshot.currentMap
         or not logIdentity(q.id,true) or characterAcceptances()[q.id]==false
         or safe(Q and Q.IsQuestDisabledForSession,q.id)==true or safe(Q and Q.IsFailed,q.id)==true then return end
-    local chart,x,y,actor
+    local chart,x,y,actor,live
     if phase=="objectives" and q.status=="In log" then
-        chart,x,y=journeyDestination(q,phase)
+        chart,x,y,live=journeyDestination(q,phase)
         if not (positive(chart) and validPoint(x,y)) then
             chart,x,y=AT.GetLevelGuideLoreTravelChart(q),nil,nil
         end
@@ -6763,7 +6889,7 @@ function AT.GetLevelGuideFollowHeldMapProof(q,phase,snapshot)
     if not validName(name) or (kind~=2 and kind~=3) then return end
     -- Any exact XY is returned only for proof reconciliation. This helper
     -- neither draws a new marker nor starts navigation.
-    return {id=q.id,phase=phase,map=chart,zone=name,actor=actor,
+    return {id=q.id,phase=phase,map=chart,zone=name,actor=actor,nativeObjective=live,
         x=validPoint(x,y) and x or nil,y=validPoint(x,y) and y or nil}
 end
 
@@ -6870,6 +6996,25 @@ function AT.GetLevelGuideFollowBlockedProgress(q,snapshot,scene)
     if actorInBlockedPane()==actor and outdoorForPlayer()==snapshot.currentMap then return actor,missing,trackBags end
 end
 
+function AT.CheckLevelGuideDungeonPartialMapChoice(w,q,button)
+    if w.mode~="dungeons" or not q.held or not AT.IsLevelGuideDungeonPartialCollectionID(q.id)
+        or (q.status~="Turn in" and not q.dungeonPartialBrowse) then return true end
+    if w.selectedQuest~=q.id or not button:IsShown() then return false end
+    for _,place in ipairs(w.result and w.result.places or {}) do
+        if place.id==w.renderedPlaceID then
+            local partial=safe(AT.HasCurrentDungeonPartialItemShortfall,q,place,w.result)==true
+            if q.status=="Turn in" and partial then return false end
+            if q.dungeonPartialBrowse then
+                local chart=partial and journeyDestination(q,"objectives")
+                if not positive(chart) or chart~=button.map then return false end
+                return true,chart
+            end
+            return true
+        end
+    end
+    return not q.dungeonPartialBrowse
+end
+
 local function heldGuideLivePhase(quest,status)
     local held,row=logIdentity(quest,true)
     if not held then return end
@@ -6964,6 +7109,16 @@ function AT.GetDungeonBrowsePickupProof(q,place,result)
         return {id=q.id,place=place.id,kind=kind,map=map,method=method,actor=actor,x=x,y=y,entity=entity,actorEvidence=actorEvidence,
             owner=AT.char,guid=safe(UnitGUID,"player")}
     end
+    local repeatOffer=q.dungeonRepeatPickup
+    if repeatOffer then
+        if q.id==repeatOffer.id and q.status=="Pick up" and q.confirmed
+            and AT.IsCurrentPixDungeonBrowseOffer(repeatOffer,place)==true then
+            local area=proof("area",repeatOffer.map,"detail",repeatOffer.actor,nil,nil,repeatOffer.entity,"dialog_actor")
+            area.repeatPickup=repeatOffer
+            return area
+        end
+        return
+    end
     if not q.confirmed then
         if q.status=="Recorded start" and positive(field(g,"map")) and validName(field(mapInfo(g.map),"name")) then
             return proof("lead",g.map,"recorded",g.name,nil,nil,g.entity)
@@ -7004,12 +7159,17 @@ function AT.RefreshDungeonBrowsePickup(w,shown)
         and w:RefreshJourneyEvidence() and shown.owner==AT.char and shown.guid==safe(UnitGUID,"player")) then return end
     for _,p in ipairs(w.result.places or {}) do
         if p.id==shown.place then
-            for _,q in ipairs(AT.GetDungeonGuideQuestList(p,w.hideHeld)) do
+            local rows=shown.repeatPickup and {AT.GetDungeonBrowseCatalogRow(p,shown.id)} or AT.GetDungeonGuideQuestList(p,w.hideHeld)
+            for _,q in ipairs(rows) do
                 if q.id==shown.id then
                     local fresh=AT.GetDungeonBrowsePickupProof(q,p,w.result)
                     if fresh and fresh.kind==shown.kind and fresh.map==shown.map and fresh.method==shown.method
                         and fresh.actor==shown.actor and fresh.entity==shown.entity and fresh.actorEvidence==shown.actorEvidence
-                        and fresh.x==shown.x and fresh.y==shown.y then return fresh,q end
+                        and fresh.x==shown.x and fresh.y==shown.y
+                        and (not (shown.repeatPickup or fresh.repeatPickup)
+                            or shown.repeatPickup and fresh.repeatPickup
+                                and shown.repeatPickup.creature==fresh.repeatPickup.creature
+                                and shown.repeatPickup.faction==fresh.repeatPickup.faction) then return fresh,q end
                     break
                 end
             end
@@ -7338,13 +7498,15 @@ heldItemProgressIdentity=function(qid,o)
     end
 end
 
-local function exactVisibleProgressHold(qid)
+local function exactVisibleProgressHold(qid,expectedTitle)
     local i=safe(Q and Q.GetLogIndexForQuestID,qid)
     local row=positive(i) and i==floor(i) and safe(Q and Q.GetInfo,i)
     -- Objective APIs may retain metadata after the quest leaves the log.
     return type(row)=="table" and field(row,"questID")==qid
         and plain(row.isHeader) and row.isHeader~=true
         and plain(row.isHidden) and row.isHidden~=true
+        and (not expectedTitle or not (field(row,"isTask")==true or not plain(row.isTask))
+            and field(row,"title")==expectedTitle)
         and safe(Q and Q.IsOnQuest,qid)==true
 end
 
@@ -8222,7 +8384,7 @@ local function outdoorDungeonLead(id)
         if locale=="enUS" or locale=="enGB" then return text end
     end
 end
-function AT.GetDungeonGuideWalkthrough(q,p,result)
+function AT.GetDungeonGuideWalkthrough(q,p,result,dossier)
     if not q or not p or p.kind~="dungeon" then return {} end
     local rows={}
     local function step(text) rows[#rows+1]={kind="description",text=(#rows+1)..". "..text} end
@@ -8271,6 +8433,8 @@ function AT.GetDungeonGuideWalkthrough(q,p,result)
         local source=startDescription(q.giver)
         local when=q.waitingForSpace and "Once there is room: " or ""
         local pickup=result and AT.GetDungeonBrowsePickupProof(q,p,result)
+        local area=dossier and dossier.id==q.id and dossier.focus==q.id
+            and dossier.places and dossier.places[1]
         if q.giver and q.giver.carried then step(when.."Use the quest-starting item in your bags: "..source:gsub("^In bags: ","")..".")
         elseif pickup and pickup.kind=="point" then
             local where=outdoor(pickup.map)==pickup.map and "Pick up before entering: " or "Pick up: "
@@ -8283,6 +8447,21 @@ function AT.GetDungeonGuideWalkthrough(q,p,result)
             step("No verified pickup map. Check the quest giver before entering.")
         elseif q.giver and q.giver.pickup then step(when..source..". Use the item to begin the quest.")
         elseif q.giver and q.giver.startReference then step("Possible pickup: "..source..". Confirm the offer before traveling.")
+        elseif area and area.source=="npc_offer_area" and q.dungeonReference
+            and (not pickup or pickup.kind=="lead" and pickup.method=="recorded"
+                and pickup.actor==area.name and pickup.map==area.map and not pickup.x and not pickup.y)
+            and not q.confirmed and not q.waitingForSpace and not dossier.itemStarter and source~=""
+            and q.giver and area.name==q.giver.name and area.map==q.giver.map
+            and area.x==q.giver.x and area.y==q.giver.y then
+            -- This numbered row is descriptive. The selected preview owns the area.
+            local prior=dossier.chain and dossier.chain.incoming and dossier.chain.incoming[q.id]
+            if q.dungeonCatalogState=="locked" and prior and prior[1] then
+                step("Open Chain to see which prerequisites to finish first.")
+            elseif q.locked or q.dungeonNeedsPrior or q.dungeonHardPrior or q.dungeonCatalogState=="locked" then
+                step("Check your quest history for missing prerequisites before traveling.")
+            else
+                step("Look inside the ring for the quest giver before entering the dungeon.")
+            end
         elseif source~="" then step(when..(q.confirmed and "Pick up: " or "Check this recorded starter: ")..source..".")
         elseif validName(q.journeyLiveOfferActor) then step(when.."Accept the quest from "..q.journeyLiveOfferActor..".")
         else step("The pickup location is not recorded. Check the available quest marker before traveling.") end
@@ -9032,7 +9211,7 @@ drawGuideObjectives=function(w,q,location,place,carriedWake)
     local observed=not chainView and not dossier and browseObservedLoot(w,q,place,rows[1])
     if observed then table.insert(rows,direction and 3 or 2,{kind="description",text=observed}) end
     if not chainView and w.mode=="dungeons" and place and not q.dungeonExteriorPhase then
-        local steps=AT.GetDungeonGuideWalkthrough(q,place,w.result)
+        local steps=AT.GetDungeonGuideWalkthrough(q,place,w.result,dossier)
         for i=#steps,1,-1 do table.insert(rows,1,steps[i]) end
     end
     local rewards=not chainView and AT.GetLevelGuideRewardRows(q.id) or {}
@@ -13060,7 +13239,119 @@ function AT.GetLevelGuideNextFieldDirection(q,rows,selected)
     end
 end
 
-function AT.GetLevelGuideActionText(q)
+-- A quest-level waypoint has no objective index. Caption it only when
+-- the live point and the complete signed per-row identities agree; catalog
+-- fallback geometry, shared points and finished rows cannot name a task.
+function AT.GetLevelGuideMappedHeldObjective(q,rows,point,snapshot)
+    if type(q)~="table" or not positive(q.id) or type(point)~="table"
+        or point.nativeObjective~=true or point.phase~="objectives" or not validPoint(point.x,point.y)
+        or not q.held or not q.confirmed or q.status~="In log"
+        or q.journeyFailed or q.journeyUnavailable or q.journeyActiveRepeat then return end
+    local map,quest=point.map,q.id
+    local stamp=snapshot and snapshot.levelingOfferIdentity
+    local faction=safe(UnitFactionGroup,"player")
+    local guid=safe(UnitGUID,"player")
+    local locale=safe(GetLocale)
+    if not (stamp and stamp.owner==AT.char and validName(guid) and stamp.guid==guid
+        and (faction=="Alliance" or faction=="Horde") and stamp.faction==faction
+        and (locale=="enUS" or locale=="enGB") and stamp.level==snapshot.level
+        and snapshot.level==safe(AT.GetLiveLevelGuideLevel) and stamp.rawMapID==map
+        and map==snapshot.currentMap and q.journeyNativeMap==map
+        and map==snapshot.rawPlayerMap and map==safe(M and M.GetBestMapForUnit,"player")
+        and safe(IsInInstance)==false and safe(IsIndoors)==false and safe(UnitOnTaxi,"player")==false
+        and snapshot.listedQuestIDs and snapshot.listedQuestIDs[quest]
+        and snapshot.completed and snapshot.completed[quest]==false
+        and not (snapshot.hiddenQuestIDs and snapshot.hiddenQuestIDs[quest]
+            or snapshot.retiredPending and snapshot.retiredPending[quest])
+        and safe(Q and Q.IsQuestFlaggedCompleted,quest)==false and safe(Q.ReadyForTurnIn,quest)==false
+        and safe(Q.IsFailed,quest)==false and safe(Q.IsQuestDisabledForSession,quest)==false
+        and exactVisibleProgressHold(quest,q.name)) then return end
+
+    local definitions=AT.ForeverLevelGuideQuests
+    local def=definitions and definitions[quest]
+    local template=def and def[4]==0 and def[9]==q.name and def[10]
+    local refs=AT.NQTDB and AT.NQTDB.ObjectiveSpots and AT.NQTDB.ObjectiveSpots[quest]
+    if not (plain(rows) and type(rows)=="table" and #rows>=2 and #rows<=6
+        and type(template)=="table" and #template==#rows and type(refs)=="table" and #refs==#rows) then return end
+    local count=0
+    for k in pairs(rows) do
+        count=count+1
+        if not positive(k) or k~=floor(k) or k>#rows or count>#rows then return end
+    end
+    if count~=#rows then return end
+    local sources,seen={},{}
+    for i=1,count do
+        local r,d,o=refs[i],template[i],rows[i]
+        local typ=type(d)=="table" and (d[1]==1 and "monster" or d[1]==2 and "item")
+        local have,need,done=field(o,"numFulfilled"),field(o,"numRequired"),field(o,"finished")
+        local text=field(o,"text")
+        -- Stock objective rows need not supply an entity ID. The strict
+        -- existing matcher resolves their exact quest-specific name and count.
+        if not (typ and type(r)=="table" and r[1]==typ and r[2]==d[2] and r[3]==d[3]
+            and type(r[4])=="table" and #r[4]>=1 and #r[4]<=32
+            and plain(o) and (field(o,"type")=="item" or field(o,"type")=="monster")
+            and positive(need) and need==floor(need) and number(have) and have>=0 and have<=need
+            and have==floor(have) and type(done)=="boolean" and done==(have==need)
+            and validName(text) and #text<=170 and not text:find("[|%c]") and not seen[text]
+            and safe(AT.IsScriptedQuestObjective,quest,o,text)==false) then return end
+        local a,b=text:match("^%s*(%d+)%s*/%s*(%d+)%s+")
+        if not a then a,b=text:match("(%d+)%s*/%s*(%d+)%s*$") end
+        if tonumber(a)~=have or tonumber(b)~=need then return end
+        seen[text]=true
+        for _,p in ipairs(r[4]) do
+            if type(p)~="table" or not positive(p[1]) or not validPoint(p[2],p[3]) or sources[p] then return end
+            sources[p]=r
+        end
+    end
+
+    local _,_,by=safe(AT.GetObservedQuestObjectiveSpots,quest,map,false,true,true,rows)
+    if type(by)~="table" then return end
+    local match,close,bound=nil,0,{}
+    for i=1,count do
+        local slot=by[i]
+        if type(slot)~="table" or #slot<1 or #slot>32 then return end
+        local src=sources[slot[1]]
+        if not src or bound[src] then return end
+        bound[src]=true
+        local o=rows[i]
+        local typ=field(o,"type")
+        if typ~=src[1] or field(o,"numRequired")~=src[3] then return end
+        local names=typ=="item" and AT.ForeverQuestItemNames or AT.QuestMobData and AT.QuestMobData.creatures
+        local expected=names and names[src[2]]
+        if type(expected)=="table" then expected=expected[1] end
+        local text=field(o,"text")
+        local caption=text:gsub("^%s*%d+%s*/%s*%d+%s+",""):gsub("%s*:?%s*%d+%s*/%s*%d+%s*$",""):match("^%s*(.-)%s*$")
+        if not validName(expected) or (lower(caption)~=lower(expected)
+            and (typ~="monster" or lower(caption)~=lower(expected).." slain")) then return end
+        local function alias(k,want)
+            local v=o[k]
+            return plain(v) and (v==nil or v==want)
+        end
+        if not (alias("itemID",typ=="item" and src[2] or nil)
+            and alias("itemId",typ=="item" and src[2] or nil)
+            and alias("npcID",typ=="monster" and src[2] or nil)
+            and alias("creatureID",typ=="monster" and src[2] or nil)
+            and alias("monsterID",typ=="monster" and src[2] or nil)
+            and alias("objectiveID",src[6]) and alias("objectiveId",src[6])
+            and alias("objectiveType",typ=="monster" and 0 or 1)) then return end
+        local distance
+        for _,p in ipairs(slot) do
+            if sources[p]~=src or p[1]~=map then return end
+            local d=abs(p[2]-point.x)+abs(p[3]-point.y)
+            distance=min(distance or d,d)
+        end
+        -- Tiny tolerance for native float precision vs the shipped four
+        -- decimals; reject even a nearly shared point across two rows.
+        if distance<=.002 then
+            close=close+1
+            if close>1 then return end
+            if distance<=.00015 and field(o,"finished")==false then match=field(o,"text") end
+        end
+    end
+    return match
+end
+
+function AT.GetLevelGuideActionText(q,point,snapshot)
     if type(q)~="table" or not positive(q.id) then return end
     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
     if q.journeyUnavailable then return "Quest unavailable in this session." end
@@ -16016,7 +16307,8 @@ function AT.GetLevelGuideActionText(q)
                     if validName(direction) then return direction end
                 end
                 if unfinished and validName(text) then
-                    return "Next objective: "..text
+                    local mapped=AT.GetLevelGuideMappedHeldObjective(q,list,point,snapshot)
+                    return "Next objective: "..(mapped or text)
                 end
             end
         end
@@ -17179,9 +17471,10 @@ render=function()
         -- A census refresh returns fresh quest records. Pan, layout and
         -- navigation-only redraws can reuse the proof for the same record.
         local cache=w.heldBrowse
-        if not cache or cache.q~=selectedQuest then
-            local m,p,caption=heldBrowseLocation(selectedQuest)
-            cache={q=selectedQuest,map=m,pin=p,text=caption}
+        local bfdBrowse=w.mode=="dungeons" and chosen and chosen.id=="dungeon:blackfathom deeps" or false
+        if not cache or cache.q~=selectedQuest or cache.bfdBrowse~=bfdBrowse then
+            local m,p,caption=heldBrowseLocation(selectedQuest,nil,nil,nil,bfdBrowse)
+            cache={q=selectedQuest,map=m,pin=p,text=caption,bfdBrowse=bfdBrowse}
             w.heldBrowse=cache
         end
         heldPreview,dest,location=cache.map,cache.pin,cache.text
@@ -17206,12 +17499,34 @@ render=function()
         selectedQuest,chosen,result,pickupProof) end
     if selectedQuest then
         local start=dungeonPrep and location or startDescription(selectedStart)
+        -- A signed map start and an unopened NPC menu are different evidence.
+        -- Clarify the selected headline only; never authorize a route or accept.
+        local step=dungeonPlan and dungeonPlan.next
+        local scene=dungeonPlan and dungeonPlan.scene
+        local scope=result.levelingOfferIdentity
+        local contact=step and step.kind=="check_contact" and scene and scene.next==step
+            and scene.kind=="drowned_quest_chain" and scene.completion and scene.completion.history=="done"
+            and scene.completion.cave=="done" and scene.completion.rubbings=="open"
+            and selectedQuest.id==step.questID and step.questID==95775 and selectedQuest.eligible
+            and selectedQuest.fits and not selectedQuest.lowXP and not selectedQuest.waitingForSpace
+            and not result.pickupCapacity and pickupProof and pickupProof.kind=="point"
+            and pickupProof.method=="map_offer" and pickupProof.actorEvidence=="catalog_match"
+            and pickupProof.entity==step.entity and pickupProof.actor==step.actor
+            and pickupProof.map==step.mapID and step.mapID==result.currentMap and result.rawPlayerMap==step.mapID
+            and scope and scope.owner==pickupProof.owner and scope.guid==pickupProof.guid
+            and validName(selectedQuest.name) and ("Map shows "..selectedQuest.name..". Confirm with "..step.actor.." in Grom'gol.")
         w.heroAction:SetText(exteriorBrowse and exteriorBrowse.text
+            or pickupProof and pickupProof.repeatPickup and location
+            or selectedQuest.dungeonPartialBrowse and (AT.IsLevelGuideDungeonExteriorUnitPartialID(selectedQuest.id)
+                and dungeonPlan and dungeonPlan.next and (dungeonPlan.next.kind=="objectives"
+                    or dungeonPlan.next.kind=="quest_preparation" or dungeonPlan.next.kind=="check_remaining")
+                and dungeonPlan.next.label or "Check the remaining items in your quest log.")
             or prior and dungeonPlan.prerequisiteInHeadline and prior.label
             or selectedQuest.dungeonReference and w.dungeonDossier and w.dungeonDossier.status
-            or accessAction or dungeonPlan and dungeonPlan.next.kind~="scout" and dungeonPlan.next.label
+            or accessAction or contact or step and step.kind~="scout" and step.label
             or selectedQuest.levelingReputationHint
-            or not selectedQuest.waitingForSpace and start and start~="" and start or AT.GetLevelGuideActionText(selectedQuest) or "")
+            or not selectedQuest.waitingForSpace and start and start~="" and start
+            or AT.GetLevelGuideActionText(selectedQuest,w.mode=="zones" and dest,result) or "")
     else
         w.heroAction:SetText(missingLevel and "Zone and dungeon checks resume when the game reports your level."
             or hereAction
@@ -17355,9 +17670,10 @@ render=function()
         end
         if g then
             map=g.map
-            dest=g.x and {map=g.map,x=g.x,y=g.y,name=g.name,phase="pickup"} or nil
+            dest=g.x and {map=g.map,x=g.x,y=g.y,name=g.name,phase="pickup",offerArea=g.source=="npc_offer_area" or nil} or nil
             pinKey=dest and ("%d:%d:%d:%.5f:%.5f"):format(d.id,d.focus,g.map,g.x,g.y) or nil
-            dossierLabel=(not dest and (g.source=="lead" and "LEAD AREA" or "PICKUP AREA")) or (g.source=="current" and "CURRENT PICKUP" or "RECORDED PICKUP")
+            dossierLabel=g.source=="npc_offer_area" and "NPC OFFER (APPROX.)"
+                or (not dest and (g.source=="lead" and "LEAD AREA" or "PICKUP AREA")) or (g.source=="current" and "CURRENT PICKUP" or "RECORDED PICKUP")
         else
             -- An explicit pickup lookup for a held quest must not swap in
             -- its objective or suggest the entrance is the pickup.
@@ -17376,7 +17692,9 @@ render=function()
     elseif w.dungeonDossier and selectedQuest.dungeonReference then
         w.mapButton:Hide();w.nextDungeonMap:Hide()
     end
-    if selectedQuest and w.openDungeonPrerequisite and prior then
+    if w.openDungeonPrerequisite and prior and (selectedQuest
+        or prior.phase=="pickup" and prior.owner==AT.char and prior.contactMap==prior.raw
+            and prior.contactMap~=viewMap and positive(prior.contactMap) and validPoint(prior.x,prior.y)) then
         -- Do not offer the dungeon entrance or fallback pickup as the
         -- prerequisite objective. A current verified offer can be drawn
         -- on its own in-panel chart only; never open/track the native map.
@@ -17618,6 +17936,15 @@ end
 refreshGuideNavigation=function() queueRefresh(false,true) end
 function AT.RefreshLevelGuide()
     queueRefresh()
+end
+-- Routing settings can affect a visible Follow affordance without
+-- reopening Guide, changing the plan, or scheduling another census.
+function AT.RefreshLevelGuideRoutingSetting()
+    if not (guide and guide:IsVisible()) then return end
+    local view=guide.batchView
+    local picker=view and view.areaPicker
+    local follow=picker and picker.expeditionFollow
+    if follow then safe(follow.RefreshRoutingSetting,follow) end
 end
 -- Journey owns a separate map surface. Share NQT's native tile and pin
 -- renderer, never the Browse frame or its filters, pins, and zoom state.
@@ -18010,7 +18337,7 @@ end
 -- A stationary chart's arrival window can be long exhausted when a
 -- genuine level-up lands before the new level's native starter markers.
 -- Reuse the existing visible forecast tick; no extra timer or map scan.
-local function levelAdvanceScope(w,s,raw,includeTaxi)
+local function levelAdvanceScope(w,s,raw,includeTaxi,passiveHistory)
     local stamp,view=s.levelingOfferIdentity,w.batchView
     return positive(raw) and s.currentMap==raw and s.rawPlayerMap==raw
         and s.currentPlaceID=="zone:"..raw and stamp and stamp.rawMapID==raw
@@ -18019,7 +18346,8 @@ local function levelAdvanceScope(w,s,raw,includeTaxi)
         and stamp.faction==safe(UnitFactionGroup,"player") and stamp.level==s.level
         and s.level==AT.GetLiveLevelGuideLevel() and s.level<60
         and safe(IsInInstance)==false and (includeTaxi or safe(UnitOnTaxi,"player")==false)
-        and view and view.GetLevelingColdScope and view:GetLevelingColdScope()
+        and view and (view.GetLevelingColdScope and view:GetLevelingColdScope()
+            or passiveHistory and view.GetLevelingPassiveHistoryScope and view:GetLevelingPassiveHistoryScope())
 end
 local function sameLevelAdvanceOwner(a,b)
     return a and b and a.owner==b.owner and a.guid==b.guid and a.faction==b.faction and a.rawMapID==b.rawMapID
@@ -18105,7 +18433,7 @@ function AT.PeekColdLevelingHistory(w,s,raw,probe)
     local rows=s.levelingGatedStockStarts
     if s.historyLoaded and not s.levelingPartialBulkPending or type(rows)~="table" or #rows==0 or #rows>12 then return end
     local stamp=s.levelingOfferIdentity
-    local scope=levelAdvanceScope(w,s,raw)
+    local scope=levelAdvanceScope(w,s,raw,false,true)
     if not scope then
         if pending then pending.left=0 end
         return
@@ -18128,7 +18456,7 @@ function AT.PeekColdLevelingHistory(w,s,raw,probe)
     pending.delay=pending.left==2 and 4 or pending.left==1 and 8 or 0
     -- Probe only the already matched local rows, without a map or bulk
     -- history request. A positive flag can wake, never itself admit a start.
-    if safe(w.HasFreshLevelingPaidPrerequisiteInput,w,true)==true then return stamp end
+    if safe(w.HasFreshLevelingPaidPrerequisiteInput,w,true,scope)==true then return stamp end
 end
 -- A stock marker can stay identical when the client's disabled
 -- bit settles. Reuse the visible guide pulse after arrival, only for
@@ -18646,7 +18974,11 @@ local function buildWindow()
         for _,place in ipairs(self.result.places or {}) do
             if place.id==self.renderedPlaceID and place.kind=="dungeon" then
                 for _,q in ipairs(place.quests or {}) do
-                    if safe(AT.HasStaleLevelGuideDungeonCollection,q,place,self.result)==true then return true end
+                    if q.status=="Turn in" and AT.IsLevelGuideDungeonPartialCollectionID(q.id) then
+                        local partial=safe(AT.HasCurrentDungeonPartialItemShortfall,q,place,self.result)==true
+                        if partial~=(q.dungeonPartialItemShortfall==true) then return true end
+                        if not partial and safe(AT.HasStaleLevelGuideDungeonCollection,q,place,self.result)==true then return true end
+                    elseif safe(AT.HasStaleLevelGuideDungeonCollection,q,place,self.result)==true then return true end
                     if q.held and q.journeyLiveIncomplete then
                         local state=safe(Q and Q.ReadyForTurnIn,q.id)
                         if state==true or state==1 then return true end
@@ -19025,7 +19357,8 @@ local function buildWindow()
             if not (self:IsShown() and w.selectedQuest==shown.id) then return end
             local evidence,fresh=AT.RefreshDungeonBrowsePickup(w,shown)
             if evidence then
-                if evidence.kind=="lead" then openMap(evidence.map)
+                if evidence.kind=="lead" or evidence.kind=="area" and evidence.repeatPickup then
+                    openMap(evidence.map) -- passive area, not a quest track or waypoint
                 else AT.ViewLevelGuideJourneyStep(fresh,"pick_up",evidence.map) end
             end
             render();return
@@ -19040,7 +19373,19 @@ local function buildWindow()
         end
         local q=self.quest
         if q then
+            if w.mode=="dungeons" and w.renderedPlaceID=="dungeon:blackfathom deeps"
+                and AT.IsLevelGuideBfdInteriorBrowse(q) then
+                if not (w:IsShown() and self:IsShown() and w.selectedQuest==q.id and positive(self.map)) then return end
+                local chart=heldBrowseLocation(q,nil,nil,nil,true)
+                if chart==self.map then AT.ViewLevelGuideJourneyStep(q,"objectives",chart,true) end
+                return
+            end
             local expected=q.status=="In log" and mixedDungeonQuests[q.id] and self.map or nil
+            do
+                local allowed,chart=AT.CheckLevelGuideDungeonPartialMapChoice(w,q,self)
+                if allowed==false then w:RefreshJourneyEvidence();render();return end
+                expected=chart or expected
+            end
             local split=q.status=="In log" and q.journeySplitDungeonProgress
             if type(split)=="table" and split[q.journeySplitDungeonID]==true then
                 -- A pending quest leg is not a historical atlas click.
@@ -19726,7 +20071,8 @@ local function buildWindow()
             or event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN" or event=="QUEST_COMPLETE"
             or event=="QUEST_QUERY_COMPLETE" or event=="PLAYER_ENTERING_WORLD") then
             if event=="QUEST_TURNED_IN" then safe(AT.NoteLevelGuideQuestSearchTurnIn,qid) end
-            searchPanel:InvalidateProgress()
+            searchPanel:InvalidateProgress(event=="QUEST_TURNED_IN" and positive(qid)
+                and qid~=WATER_POUCH_REPEAT and not pixDungeonWeekly[qid] and qid or nil,event)
         end
         if event=="FACTION_STANDING_CHANGED" then
             if positive(qid) and (qid==92 or qid==93 or qid==576) then queueRefresh() end

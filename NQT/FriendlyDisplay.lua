@@ -35,7 +35,7 @@ local function discard(u)
 end
 local function enqueue(u,full,initial)
     local row=jobs[u]
-    if row and initial then row.initial=true end
+    if row and initial then row.initial=true;row.classRecovery=nil end
     if row then
         if row.queue==priority or not full then return end
         detach(row.queue,row)
@@ -376,7 +376,7 @@ local function clear(u)
     local f=visual[u]
     if f then
         if f.owner==u then
-            f:Hide();f.horde:Hide();f.owner,f.guid=nil,nil
+            f:Hide();f.horde:Hide();f.owner,f.guid,f.classToken=nil,nil,nil
             if f.active then detach(active,f.active);f.active=nil end
         end
         visual[u]=nil
@@ -505,19 +505,45 @@ local function syncEnemyBadge(f,style,source,u)
     end
     f.horde:SetShown(show)
 end
-local function update(u)
+local function readClass(u)
+    if type(UnitClass)~="function" then return end
+    local ok,label,klass,id=pcall(UnitClass,u)
+    if not ok or not plain(klass) then return end
+    return klass,klass==nil and plain(label) and plain(id) and label==nil and id==nil
+end
+local function update(u,recovery)
     local plate=safe(nameplate.GetNamePlateForUnit,u)
-    if not available(plate) then clear(u);return end
+    if recovery and (plate~=recovery.plate or refreshStyle~=recovery.mode) then forgetRetry(u);return end
+    if not available(plate) then
+        if recovery then forgetRetry(u) else clear(u) end
+        return
+    end
     local style,source=mode(u,plate)
+    if recovery and (style~="friend" or source~=u) then forgetRetry(u);return end
     if not style then clear(u);return end
     local guid=safe(UnitGUID,u)
+    if recovery and guid~=recovery.guid then forgetRetry(u);return end
     if current[u] and (current[u]~=style or visual[u].guid and visual[u].guid~=guid) then clear(u) end
     local previous=pools[plate]
     if previous and previous.owner and previous.owner~=u then clear(previous.owner) end
-    local klass=select(2,call(UnitClass,source))
+    local klass,empty=readClass(source)
+    if recovery and klass~=recovery.class then
+        if not empty then forgetRetry(u) end
+        return
+    end
     local c=type(klass)=="string" and RAID_CLASS_COLORS and RAID_CLASS_COLORS[klass]
     if type(c)~="table" or not finite(c.r) or not finite(c.g) or not finite(c.b) then
-        if style~="enemy" then clear(u);return end
+        if recovery then forgetRetry(u);return end
+        if style~="enemy" then
+            local f=visual[u]
+            -- Leave native art intact; only a proven unchanged friendly
+            -- binding may borrow the two ordinary finite retry slots.
+            local lost=empty and f and f.plate==plate and f.owner==u and current[u]=="friend"
+                and type(guid)=="string" and guid~="" and f.guid==guid and type(f.classToken)=="string"
+                and {plate=plate,guid=guid,class=f.classToken,mode=refreshStyle}
+            clear(u)
+            return nil,lost
+        end
         c={r=1,g=.79,b=.19}
     end
     local d=AT.db
@@ -532,6 +558,7 @@ local function update(u)
     if not names and not bars and not hideName then clear(u);return end
     if visual[u] and visual[u]~=f then clear(u) end
     visual[u],current[u],f.owner,f.guid,f.generation=f,style,u,guid,censusSerial
+    f.classToken=style=="friend" and klass or nil
     if not f.active then f.active={u=u};append(active,f.active);scheduleMaintenance() end
     if names then
         f.name:SetFont(STANDARD_TEXT_FONT or "Fonts\\ARIALN.TTF",fontSize(d.friendlyNameSize,style=="enemy"),"OUTLINE")
@@ -623,20 +650,28 @@ local function retryMode(u,style)
     if not style and safe(UnitExists,u)==true and safe(UnitIsPlayer,u)==false then return end
     return (not style and friend) and "friend" or enemy and "enemy"
 end
-local function retryUnit(u,style)
+local function retryUnit(u,style,recovery)
     if retries[u] then return end
-    local mode=retryMode(u,style)
+    local mode=recovery and "friend" or retryMode(u,style)
     if not mode then return end
-    local p=safe(nameplate.GetNamePlateForUnit,u)
-    if p and not modifiable(p) then return end
+    if not recovery then
+        local p=safe(nameplate.GetNamePlateForUnit,u)
+        if p and not modifiable(p) then return end
+    end
     local now=safe(GetTime)
     if not finite(now) then return end
     -- A plate can be valid before unit class/name/visibility is ready.
     -- Retry finitely even with enemy styling off; native name/faction
     -- events remain another path to becoming ready.
     local row={u=u,first=now+.2,last=now+(mode=="friend" and 1.1 or .65),
-        queue=retryFirst,kind=mode}
+        queue=retryFirst,kind=mode,classRecovery=recovery}
     retries[u]=row;append(retryFirst,row);scheduleMaintenance()
+end
+local function enqueueRetry(row)
+    if not row.classRecovery then enqueue(row.u,true);return end
+    if jobs[row.u] or visual[row.u] then return end
+    enqueue(row.u,true)
+    jobs[row.u].classRecovery=row.classRecovery
 end
 local function beginCensus(findOnly)
     if not findOnly then censusSerial=(censusSerial or 0)+1 end
@@ -764,6 +799,7 @@ maintain=function()
     if finite(now) then
         -- Two FIFO deadline waves; no timer closure per crowded token.
         local function enabled(row)
+            if row.classRecovery and refreshStyle~=row.classRecovery.mode then return false end
             return row.kind=="friend" and friendOn() and outdoor() or row.kind=="enemy" and enemyOn() and enemyArea()
         end
         -- FIFO first wave (.2 s); later waves have separate deadlines
@@ -771,16 +807,20 @@ maintain=function()
         for _=1,24 do
             local row=retryFirst.first
             if not row or row.first>now then break end
-            detach(retryFirst,row)
-            row.queue=retryLast[row.kind];append(row.queue,row)
-            if enabled(row) then enqueue(row.u,true) end
+            local ready=enabled(row)
+            if row.classRecovery and not ready then forgetRetry(row.u)
+            else
+                detach(retryFirst,row)
+                row.queue=retryLast[row.kind];append(row.queue,row)
+                if ready then enqueueRetry(row) end
+            end
         end
         for _,q in pairs(retryLast) do
             for _=1,12 do
                 local row=q.first
                 if not row or row.last>now then break end
                 forgetRetry(row.u)
-                if enabled(row) then enqueue(row.u,true) end
+                if enabled(row) then enqueueRetry(row) end
             end
         end
     end
@@ -826,9 +866,10 @@ pump=function()
         elseif row then
             discard(row.u)
             if q==priority then
-                local style=update(row.u)
+                local style,lostClass=update(row.u,row.classRecovery)
                 if style then forgetWaiting(row.u) end
                 if style=="friend" then forgetRetry(row.u)
+                elseif lostClass then retryUnit(row.u,nil,lostClass)
                 elseif row.initial then
                     retryUnit(row.u,style)
                     if not style then rememberWaiting(row.u) end
@@ -871,6 +912,8 @@ local function attachStockWitness()
     stockHooked=pcall(hooksecurefunc,f,"OnNamePlateAdded",function(_,u)
         if not token(u) then return end
         learnTokenBound(u)
+        -- Keep the bounded token witness for a later enabled census.
+        if not friendOn() and not enemyOn() and not active.first and not pumpOn and not timerPending then return end
         wakePlate(u,safe(nameplate.GetNamePlateForUnit,u))
     end)
 end

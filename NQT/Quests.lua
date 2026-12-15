@@ -3287,9 +3287,21 @@ function AT.CommitAutomaticQuestRouteAlternative(choice,from,x,y,z,world,sameGro
     return fresh.alternate
 end
 
+-- This is routing eligibility, not a change to Blizzard's selection or
+-- the addon's general quest-intent resolver. Unknown API data is not failure.
+function AT.IsConfirmedFailedSelectedQuestRoute(id,source)
+    if not validID(id) or not ordinary(source) or (source~=nil and source~="selected")
+        or not Q or not rawequal(Q,C_QuestLog) or call(Q.IsFailed,id)~=true then return false end
+    if source==nil then
+        local selected,kind=AT.GetQuestNavigationID()
+        if selected~=id or kind~="selected" then return false end
+    end
+    return call(Q.IsOnQuest,id)==true
+end
+
 function AT.GetFocusedQuestRouteTargets(mapID)
     local id,source = AT.GetQuestNavigationID()
-    if not id then return end
+    if not id or (source=="selected" and AT.IsConfirmedFailedSelectedQuestRoute(id,source)) then return end
     local ctx = mapContext()
     if not ctx or ctx.id ~= mapID then return id end
     local split,point=readSplitObjective(id,ctx,source)
@@ -3544,7 +3556,7 @@ end
 function AT.GetFocusedQuestRoutePoint()
     local focus,source = AT.GetQuestNavigationID()
     if source=="guide" then return AT.GetLevelGuideRoutePoint() end
-    if not focus then return end
+    if not focus or (source=="selected" and AT.IsConfirmedFailedSelectedQuestRoute(focus,source)) then return end
     if AT.IsQuestTurnInNavigation(focus) then
         return focus, AT.GetQuestTurnInPoint(focus)
     end

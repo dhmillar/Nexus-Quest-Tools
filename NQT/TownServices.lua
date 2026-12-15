@@ -483,11 +483,22 @@ local function serviceSpecialty(r)
     if group=="" or group=="class" or group=="profession" then return end
     return (group:gsub("%s+"," "))
 end
-local function searchTownServices(role,group,single)
+local function searchTownServices(role,group,single,receipt)
     if not byRole[role] then return nil,"Unknown service." end
-    local _,_,_,_,px,py,instance,map=player()
+    local best,capital,_,_,px,py,instance,map
+    if receipt and receipt.pose then
+        local p=receipt.pose
+        best,capital,px,py,instance,map=p.best,p.capital,p.x,p.y,false,p.chart
+    else
+        best,capital,_,_,px,py,instance,map=player()
+    end
     if instance then return nil,"Search is available outdoors." end
-    if not point(map,px,py) then return nil,"Player position is unavailable.",true end
+    if not point(map,px,py) then
+        if receipt and instance==false then
+            receipt.missing,receipt.best,receipt.capital=true,best,capital
+        end
+        return nil,"Player position is unavailable.",true
+    end
     local continent,ox,oy=world(map,px,py)
     local chartWidth,chartHeight
     local function sizeOnChart()
@@ -1027,6 +1038,7 @@ local function fitHeight(optionCount,resultCount)
 end
 local resetResultsScroll,lastRenderedLists
 local searching,searchError,searchInTransit,searchRetries
+local searchRecovery
 local activeResults
 local function renderResultRows()
     if not activeResults then return end
@@ -1088,16 +1100,46 @@ local function renderResultRows()
     end
     for i=shown+1,#resultButtons do resultButtons[i]:Hide();resultButtons[i].result=nil end
 end
-local function refreshSearch(retry)
-    if not retry then searchRetries=3 end
-    local rows,err,positionMissing=AT.SearchTownServices(selected,selectedGroup)
-    if positionMissing and searchRetries>0 then
+local function refreshSearch(retry,recovered)
+    if not retry then searchRetries=3;searchRecovery=nil end
+    local receipt={pose=recovered}
+    local rows,err,positionMissing=searchTownServices(selected,selectedGroup,false,receipt)
+    if not recovered and positionMissing and searchRetries>0 then
         searchError=err
         return -- Keep the last confirmed rows until the new position is readable.
     end
+    if not recovered and receipt.missing and searchRetries==0 and finite(receipt.best)
+        and receipt.best>0 and receipt.best==activeMap and receipt.capital==activeCapital
+        and call(UnitOnTaxi,"player")==false then
+        local faction,now=side(),call(GetTime)
+        if faction>0 and finite(now) then
+            searchRecovery={remaining=6,started=now,deadline=now+7.5,role=selected,group=selectedGroup,
+                best=receipt.best,capital=receipt.capital,faction=faction,maps=C_Map,db=AT.db,character=AT.char}
+        end
+    end
     results,searchError,searchRetries=rows or {},err,nil
 end
+local function trySearchRecovery()
+    local r=searchRecovery
+    if not r then return end
+    if not searching or selected~=r.role or selectedGroup~=r.group or activeMap~=r.best
+        or activeCapital~=r.capital or C_Map~=r.maps or AT.db~=r.db or AT.char~=r.character
+        or not AT.db or AT.db.enabled==false or side()~=r.faction then searchRecovery=nil;return end
+    local now=call(GetTime)
+    if not finite(now) or now<r.started or now>r.deadline then searchRecovery=nil;return end
+    -- This already-visible window tick may check the pose, but never
+    -- runs the catalog or routing while the position is unavailable.
+    r.remaining=r.remaining-1
+    local best,capital,_,_,px,py,instance,map=player()
+    if best~=r.best or capital~=r.capital or instance~=false then searchRecovery=nil;return end
+    if point(map,px,py) then
+        searchRecovery=nil
+        refreshSearch(true,{best=best,capital=capital,x=px,y=py,chart=map})
+        render()
+    elseif r.remaining==0 then searchRecovery=nil end
+end
 local function choose(role,group)
+    searchRecovery=nil
     selected,selectedGroup=role,group
     if searching then
         results=nil
@@ -1111,12 +1153,14 @@ render=function()
     local map,capital,zone=AT.GetTownServiceContext()
     local changed=map~=activeMap or capital~=activeCapital
     if changed then
+        searchRecovery=nil
         activeMap,activeCapital=map,capital
         if not searching then selected,selectedGroup,results=nil,nil,nil end
         showUnavailable=false
     end
     if searching then
         local inTransit=call(UnitOnTaxi,"player")==true
+        if inTransit then searchRecovery=nil end
         if selected and not inTransit and (changed or searchInTransit) then refreshSearch() end
         searchInTransit=inTransit
     end
@@ -1286,6 +1330,7 @@ local function showCollapsed(value)
     local wasCollapsed=collapsed==true
     if not wasCollapsed then remember() end
     collapsed=value
+    if collapsed then searchRecovery=nil end
     state().min=collapsed or nil
     local w,h=dimensions()
     if collapsed then
@@ -1369,6 +1414,7 @@ local function setup()
     searchButton=button(window,"Search All",function()
         searching=not searching
         selected,selectedGroup,results,searchError,searchRetries=nil,nil,nil,nil,nil
+        searchRecovery=nil
         showUnavailable=false
         render()
         if catBody:GetHeight()>1 then catScroll:SetVerticalScroll(0) end
@@ -1388,6 +1434,7 @@ local function setup()
     status=label(body,"",10);status:SetPoint("BOTTOMLEFT",1,7);status:SetPoint("BOTTOMRIGHT",-13,7)
     backButton=button(body,"Back",function()
         selected,selectedGroup,results=nil,nil,nil
+        searchRecovery=nil
         render()
     end)
     backButton:SetPoint("BOTTOMRIGHT",-11,0);backButton:SetSize(49,21);backButton:Hide()
@@ -1405,22 +1452,26 @@ local function setup()
     window:SetScript("OnSizeChanged",function() if body and not collapsed and not layoutChanging then render() end end)
     local updateAt=0
     window:SetScript("OnUpdate",function(_,elapsed)
-        if collapsed then return end
+        if collapsed or not window:IsShown() then return end
         updateAt=updateAt+elapsed
         if updateAt<1.25 then return end
         updateAt=0
         if searching then
-            local inTransit=call(UnitOnTaxi,"player")==true
+            local taxi=call(UnitOnTaxi,"player")
+            local inTransit=taxi==true
+            if taxi~=false then searchRecovery=nil end
             if searchInTransit~=inTransit then
                 render()
             elseif selected and not inTransit and searchRetries and searchRetries>0 then
                 searchRetries=searchRetries-1
                 refreshSearch(true)
                 render()
+            elseif searchRecovery and taxi==false then
+                trySearchRecovery()
             end
         elseif queryServices()~=lastRenderedLists then render() end
     end)
-    window:SetScript("OnHide",function()window:StopMovingOrSizing()end)
+    window:SetScript("OnHide",function()searchRecovery=nil;window:StopMovingOrSizing()end)
     window:Hide()
     showCollapsed(d.min==true)
     local events=CreateFrame("Frame")
@@ -1455,6 +1506,7 @@ local function show()
     activeMap,activeCapital,selected,selectedGroup,results=nil,nil,nil,nil,nil
     heightSignature=nil
     searching,searchError,searchInTransit,searchRetries=nil,nil,nil,nil
+    searchRecovery=nil
     query=nil
     window:Show()
     render()

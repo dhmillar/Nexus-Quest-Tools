@@ -738,7 +738,11 @@ local function walkingNavigation(idle)
             if character and safe(AT.IsClosedIdleRouteLookupCurrent,idle,character,order)==true
                 and rawequal(source,questAtLoad) then return end
         end
-        return source()
+        local id,kind=source()
+        local failed=AT.IsConfirmedFailedSelectedQuestRoute
+        if clean(kind) and kind=="selected" and rawequal(source,questAtLoad)
+            and failed and failed(id,kind) then return end
+        return id,kind
     end
 end
 

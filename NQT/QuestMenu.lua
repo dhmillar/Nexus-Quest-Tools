@@ -777,6 +777,69 @@ local function scanOpenMapQuestPins()
         end
     end
 end
+-- Stock MapCanvas recycles QuestPinTemplate frames inside the synchronous
+-- watch notification raised by its own click. Identify the physical click
+-- before that notification and corroborate the native result, not the
+-- potentially rebound frame's post-click questID.
+local function bindStockWorldMapQuestPin(pin,map)
+    if type(readFrame(pin,"OnMouseDownAction"))~="function"
+        or type(readFrame(pin,"OnMouseUpAction"))~="function"
+        or type(readFrame(pin,"OnMouseClickAction"))~="function"
+        or type(readFrame(pin,"OnClick"))~="function"
+        or type(readFrame(pin,"OnReleased"))~="function" then return false end
+    local pressed,ready
+    local function clear()
+        pressed,ready=nil,nil
+    end
+    local function readOrigin(obj,key)
+        if obj~=pin or key~="LeftButton" or WorldMapFrame~=map
+            or invoke(obj,"GetMap")~=map or readFrame(obj,"pinTemplate")~="QuestPinTemplate"
+            or invoke(obj,"IsShown")~=true or (InCombatLockdown and InCombatLockdown()) then return end
+        local id,chart=worldMapPinID(obj),invoke(map,"GetMapID")
+        if plainMapQuest(id) and validID(chart) then return id,chart end
+    end
+    local function stockDown(obj,key)
+        clear()
+        local id,chart=readOrigin(obj,key)
+        if id then pressed={id=id,chart=chart,db=AT.db,char=AT.char} end
+    end
+    local function stockUp(obj,key,inside)
+        local r=pressed
+        clear()
+        if not r or inside~=true or r.db~=AT.db or r.char~=AT.char then return end
+        local id,chart=readOrigin(obj,key)
+        -- Native already-selected clicks clear rather than choose a target.
+        if id~=r.id or chart~=r.chart or invoke(obj,"IsSelected")~=false then return end
+        local get=readFrame(C_SuperTrack,"GetSuperTrackedQuestID")
+        if type(get)~="function" then return end
+        local ok,before=pcall(get)
+        if not ok or not readable(before) or before==id
+            or (before~=nil and before~=0 and not validID(before)) then return end
+        r.get=get
+        ready=r
+    end
+    local function stockAction(obj,key)
+        local r=ready
+        clear()
+        if not r or obj~=pin or key~="LeftButton" or not plainMapQuest(r.id)
+            or map~=WorldMapFrame or invoke(map,"GetMapID")~=r.chart or r.db~=AT.db or r.char~=AT.char
+            or (InCombatLockdown and InCombatLockdown()) then return end
+        if readFrame(C_SuperTrack,"GetSuperTrackedQuestID")~=r.get then return end
+        local ok,id=pcall(r.get)
+        if ok and validID(id) and id==r.id then plainMapClick(key,r.id) end
+    end
+    -- A pre-release recycle invalidates the press. Inside the accepted
+    -- action the ready ID instead survives native release/reacquire, and
+    -- the outer OnClick cleanup also disposes of a globally blocked click.
+    local hooks={
+        {"OnReleased",function() pressed=nil end},{"OnClick",clear},
+        {"OnMouseDownAction",stockDown},{"OnMouseUpAction",stockUp},{"OnMouseClickAction",stockAction},
+    }
+    for _,binding in ipairs(hooks) do
+        if not pcall(hooksecurefunc,pin,binding[1],binding[2]) then return false end
+    end
+    return true
+end
 local function scanWorldMapPins()
     local map=WorldMapFrame
     if not map or not hooksecurefunc then return end
@@ -798,7 +861,12 @@ local function scanWorldMapPins()
                 elseif type(readFrame(pin,"OnClick"))=="function" then
                     method="OnClick"
                 end
-                if method then
+                if template=="QuestPinTemplate" and method=="OnMouseClickAction" then
+                    -- Record attempted installation once; a partially installed
+                    -- secure hook should never be retried on this pooled frame.
+                    mapPinHooks[pin]=true
+                    bindStockWorldMapQuestPin(pin,map)
+                elseif method then
                     mapPinHooks[pin]=pcall(hooksecurefunc,pin,method,function(obj,key)
                         plainMapClick(key,worldMapPinID(obj))
                     end)

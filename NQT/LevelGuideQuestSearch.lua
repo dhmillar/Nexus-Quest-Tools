@@ -1611,13 +1611,20 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         self.treeOffset=max(0,min(max(0,self.treeCount-self.treeCap),self.treeOffset+dir*(lines or self.treeCap)))
         self:PaintTree()
     end
-    function pane:ReadXPTotals(rows,edges,snapshot)
+    function pane:ReadXPTotals(rows,edges,snapshot,filterStats)
         if type(rows)~="table" or not snapshot then return end
         if self.xpSnapshot~=snapshot or self.xpGuideSource~=self.guideXPSource then
             self.xpSnapshot,self.xpGuideSource=snapshot,self.guideXPSource
             self.xpEvidence=tab(invoke(AT.PrepareLevelGuideQuestSearchXP,self.guideXPSource,snapshot))
         end
-        return tab(invoke(AT.SummarizeLevelGuideQuestSearchXP,rows,edges,self.xpEvidence))
+        return tab(invoke(AT.SummarizeLevelGuideQuestSearchXP,rows,edges,self.xpEvidence,filterStats))
+    end
+    function pane:PaintFilterStats(total,completed,complete,earned,xp)
+        resultTally:SetText(total and (("%d/%d %s"):format(completed,total,
+            complete and "Completed" or "confirmed complete")) or "Waiting")
+        resultEarned:SetText(total and earnedHeadline(earned) or "")
+        resultXP:SetText(total and xpHeadline(xp) or "")
+        self.resultXPFootnote=xpFootnote(earned,xp,"All quests matching the current name and zone filters, across pages")
     end
     function pane:RefreshResults()
         if self.leftMode~="search" or not self.leftW or not (pane:IsShown() and absolute(pane)) then return end
@@ -1665,9 +1672,8 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         zoneButton.caption:SetText(self.zoneLabel or "All zones")
         local completed=data and data.completedCount
         if not payload(completed,"number") or completed<0 or completed>self.resultTotal then completed=0 end
-        resultTally:SetText(data and (("%d/%d %s"):format(completed,self.resultTotal,
-            data.completionComplete==true and "Completed" or "confirmed complete")) or "Waiting")
-        local xp=data and self:ReadXPTotals(data.matchedXPRows or data.matchedIDs,data.matchedEdges,self.resultProgress)
+        local filterStats=data and data.paidCandidates and {candidates=data.paidCandidates}
+        local xp=data and self:ReadXPTotals(data.matchedXPRows or data.matchedIDs,data.matchedEdges,self.resultProgress,filterStats)
         local earned
         if data then
             local cache=self.earnedFilter
@@ -1678,9 +1684,15 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             end
             earned=cache.value
         end
-        resultEarned:SetText(data and earnedHeadline(earned) or "")
-        resultXP:SetText(data and xpHeadline(xp) or "")
-        self.resultXPFootnote=xpFootnote(earned,xp,"All quests matching the current name and zone filters, across pages")
+        local complete=data and data.completionComplete==true
+        self:PaintFilterStats(data and self.resultTotal,completed,complete,earned,xp)
+        if filterStats and filterStats.rows and next(filterStats.rows) and earned and xp then
+            filterStats.candidates=nil
+            filterStats.query,filterStats.zone,filterStats.character=q,self.zone,self.character
+            filterStats.total,filterStats.completed,filterStats.complete=self.resultTotal,completed,complete
+            filterStats.earned,filterStats.xp=earned,xp
+            self.paidFilterStats=filterStats
+        else self.paidFilterStats=nil end
         if data and idOf(data.catalogCount) then subtitle:SetText(("Search %s cataloged quests, check verified requirements, and preview the giver."):format(data.catalogCount))
         else subtitle:SetText("Find a quest, check verified requirements, and preview its giver.") end
         resultEmpty:SetText(err or "No quests found. Try another name, ID, or zone.")
@@ -2075,11 +2087,38 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         available(chainPrev,self.treeOffset>0);available(chainNext,self.treeOffset+self.treeCap<visibleCount)
     end
 
-    function pane:InvalidateProgress()
+    function pane:CurrentPaidFilterStats()
+        local stats=self.paidFilterStats
+        if stats and self.leftMode=="map" and absolute(catalogStats) and self.owner==stats.owner
+            and self.character==stats.character and stats.zone==self.zone
+            and stats.query==trim(search:GetText() or "") then return stats end
+    end
+    function pane:InvalidateProgress(paid,event)
         self.progressRevision=(self.progressRevision or 0)+1
         self.cachedResults,self.resultProgress,self.earnedFilter=nil,nil,nil
+        if event=="PLAYER_ENTERING_WORLD" then self.paidFilterStats=nil;return end
+        local stats=paid and self:CurrentPaidFilterStats()
+        if stats and stats.rows[paid] then
+            stats.pending=stats.pending or {};stats.pending[paid]=true
+        end
     end
-    pane:SetScript("OnShow",function() pane:InvalidateProgress() end)
+    function pane:RefreshPaidFilterStats()
+        local stats=self:CurrentPaidFilterStats()
+        if not stats or not stats.pending then return end
+        local pending,changed=stats.pending,false
+        stats.pending=nil
+        for q in pairs(pending) do
+            if invoke(AT.ApplyLevelGuideQuestSearchFilterPayment,q,stats)==true then changed=true end
+        end
+        if not changed then return end
+        -- Only these three labels belong to the whole filter. Do not
+        -- refresh the hidden result list or move the selected giver.
+        self:PaintFilterStats(stats.total,stats.completed,stats.complete,stats.earned,stats.xp)
+        if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(catalogStats) then
+            tip(catalogStats,"Current quest filter",self.resultXPFootnote)
+        end
+    end
+    pane:SetScript("OnShow",function() pane.paidFilterStats=nil;pane:InvalidateProgress() end)
     function pane:Refresh(owner,character,guideResult)
         if self.guideXPSource~=guideResult then
             self.guideXPSource=guideResult
@@ -2088,6 +2127,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         if self.owner~=owner or self.character~=character then
             self.owner,self.character=owner,character
             self.selected,self.selectedRow,self.tree,self.cachedResults,self.resultProgress=nil,nil,nil,nil,nil
+            self.paidFilterStats=nil
             self.zone,self.resultOffset,self.treeOffset,self.zoneOffset="all",0,0,0
             self.giverQuest,self.giverChoice,self.giverMap,self.giverArt,self.giverOutcome,self.giverConfirm=nil,nil,nil,nil,nil,nil
             self.giverArtID,self.giverCharts,self.giverChart,self.giverData=nil,nil,nil,nil
@@ -2101,7 +2141,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             self:ShowLeftTab("search")
             self.rebinding=true;search:SetText("");self.rebinding=nil
         end
-        self:RefreshResults();self:RefreshTree(false)
+        self:RefreshResults();self:RefreshTree(false);self:RefreshPaidFilterStats()
         local active=self.giverCharts and self.giverCharts[self.giverChart or 0]
         local recorded=active and (active.objectPreview or active.npcOfferPreview)
         if recorded and not currentObjectScope(recorded) then self:PaintGiver() end
