@@ -5599,6 +5599,15 @@ function AT.PrepareLevelGuideQuestSearchXP(result,progress)
     receipt.side=faction=="Alliance" and 1 or 2
     local green=safe(GetQuestGreenRange)
     receipt.green=number(green) and green<=30 and green%1==0 and green or nil
+    if not receipt.green and level<60 then
+        local effective=safe(UnitEffectiveLevel,"player")
+        if number(effective) and effective==level then
+            local range=safe(UnitQuestTrivialLevelRange,"player")
+            -- Equal levels are non-gray under either stock comparator.
+            -- A catalogue row does not tell us how to compare unequal levels.
+            receipt.sameLevelReference=number(range) and range<=30 and range%1==0 and true or nil
+        end
+    end
     local stamp=field(result,"levelingOfferIdentity")
     if not (field(stamp,"owner")==owner and field(stamp,"guid")==guid and field(stamp,"faction")==faction
         and field(stamp,"level")==level and field(result,"level")==level) then return receipt end
@@ -5659,9 +5668,9 @@ local function questSearchReferenceXP(id,row,e)
     -- Guide tables. Do not run the population fit for an unconfirmed quest.
     local data=field(AT.ForeverLevelGuideQuests,id)
     local minLevel,qLevel=field(data,1),field(data,2)
-    if not (e.green and positive(minLevel) and minLevel<=e.level and positive(qLevel) and qLevel<=60
-        and qLevel>=e.level-e.green and field(data,9)==field(row,"title")
-        and positive(field(data,7))) then return end
+    if not (positive(minLevel) and minLevel<=e.level and positive(qLevel) and qLevel<=60
+        and (e.green and qLevel>=e.level-e.green or e.sameLevelReference and qLevel==e.level)
+        and field(data,9)==field(row,"title") and positive(field(data,7))) then return end
     local classMask=AT.GetLevelingGuideClassMask(id,data)
     if not (e.race and AT.QuestCatalogRaceAllows(field(data,5),e.race,e.side)
         and (not classMask or e.class and maskHas(classMask,e.class))) then return end
@@ -5674,8 +5683,28 @@ local function questSearchReferenceXP(id,row,e)
     -- entry. Character-observed dungeon rewards above use the native census.
     if field(data,4)==81 or id==1878 or id==WATER_POUCH_REPEAT then return end
     local db=AT.NQTDB
-    return questSearchXpNumber(field(field(field(db,"GuideMeasuredQuestXP"),id),e.level))
+    local reference=questSearchXpNumber(field(field(field(db,"GuideMeasuredQuestXP"),id),e.level))
         or questSearchXpNumber(field(field(field(db,"GuideSameLevelObservedXP"),id),e.level))
+    if reference and not e.green then
+        local sources=AT.LevelGuideQuestGivers
+        if type(sources)~="table" or not plain(sources) then return end
+        local givers=sources[id]
+        if not plain(givers) then return end
+        if givers==nil then
+            -- Without a recorded starter, require an existing explicit
+            -- faction rule instead of treating an unrestricted row as proof.
+            if side~=e.faction and req~=e.side and AT.QuestCatalogRaceAllows(field(data,5),nil,3-e.side) then return end
+        else
+            if type(givers)~="table" or #givers==0 or #givers>16 then return end
+            for i=1,#givers do
+                local giver=field(givers,i)
+                local starterSide=field(giver,4)
+                if (starterSide~=0 and starterSide~=e.side) or not questSearchXPId(field(giver,5))
+                    or not questSearchXPId(field(giver,1)) then return end
+            end
+        end
+    end
+    return reference
 end
 local function questSearchClassExcludes(id,e)
     -- A searchable record can be definitely outside this character's reward scope.
@@ -17611,6 +17640,8 @@ render=function()
         fact=entryPrep.fact.."  |  "..(fact:match("^.-  |  (.*)$") or fact)
         w.dungeonPlan=nil
     else w.dungeonPlan=nil end
+    w.lordaeronReadyConflict=selectedQuest and dungeonPlan and dungeonPlan.lordaeronReadyConflict==selectedQuest.id
+        and selectedQuest.id or nil
     local summary=chosen and summaries[chosen.id]
     local shownView=summary and summary.dungeonView
     if shownView then
@@ -17669,6 +17700,11 @@ render=function()
             w.heldBrowse=cache
         end
         heldPreview,dest,location=cache.map,cache.pin,cache.text
+        if heldPreview==1435 and not dest and dungeonPlan and dungeonPlan.next
+            and dungeonPlan.next.evidenceKind=="recorded_magecraft_exterior_lead" then
+            -- This is only the root dungeon fallback, not an independently verified objective.
+            heldPreview,location=nil,"Objective location not verified."
+        end
         if dest then
             location=(dest.phase=="turn_in" and dest.name~="Turn in" and "Turn in: " or "")..startDescription(dest)
             pinKey=("%d:%s:%.3f:%.3f"):format(selectedQuest.id,dest.phase,dest.x,dest.y)
@@ -17683,6 +17719,12 @@ render=function()
         location=selectedQuest.journeyFailed and "This quest failed. Check your quest log."
             or selectedQuest.status=="Turn in" and "Turn-in location not verified."
             or "Objective location not verified."
+    end
+    if w.lordaeronReadyConflict and selectedHeld then
+        -- The existing exact scene rejects Ready. The recipient belongs to
+        -- future hand-in or historical review, not this current phase.
+        heldPreview,dest,pinKey=nil,nil,nil
+        location=dungeonPlan.next.label
     end
     -- Resolve the view only after the current objective / recipient or
     -- its explicit no-map guard has been decided independently.
@@ -17817,6 +17859,7 @@ render=function()
     if selectedHeld then viewMap=heldPreview end
     if dungeonPrep then viewMap=pickupProof and pickupProof.map end
     local recipientProof=selectedQuest and browseChoice and browseChoice.recipientChart and browseChoice
+    if w.lordaeronReadyConflict then recipientProof=nil end
     if recipientProof then viewMap=recipientProof.recipientChart end
     if browseChoice and browseChoice.pending and not selectedQuest then viewMap=nil end
     w.mapButton:SetShown(positive(viewMap) and not (selectedQuest and selectedQuest.journeyFailed))
@@ -17826,7 +17869,7 @@ render=function()
     w.mapButton.caption:SetText(prepMap and "Prep map" or pickupProof and (pickupProof.kind=="point" and "Pickup map"
         or pickupProof.kind=="area" and "Pickup area" or "Lead map") or "View map")
     w.mapButton:SetWidth(pickupProof and 94 or 72)
-    w.mapButton.quest=selectedHeld and selectedQuest or nil
+    w.mapButton.quest=selectedHeld and not w.lordaeronReadyConflict and selectedQuest or nil
     w.mapButton.pickup=not dungeonPrep and not selectedHeld and selectedQuest and selectedQuest.confirmed
         and selectedQuest.status=="Pick up" and dest and dest.map==viewMap and selectedQuest.id or nil
     w.mapButton.recipientProof=recipientProof
@@ -17878,7 +17921,7 @@ render=function()
         -- Do not silently display the general instance chart as that phase.
         map,dest,pinKey=nil,nil,nil
         if selectedQuest.dungeonReference then w.mapButton:Hide();w.nextDungeonMap:Hide() end
-        dossierLabel=selectedQuest.journeyFailed and "QUEST FAILED"
+        dossierLabel=w.lordaeronReadyConflict and "CHECK QUEST CREDIT" or selectedQuest.journeyFailed and "QUEST FAILED"
             or selectedQuest.status=="Turn in" and "TURN-IN MAP UNKNOWN" or "OBJECTIVE MAP UNKNOWN"
     elseif w.dungeonDossier and selectedQuest.dungeonReference then
         w.mapButton:Hide();w.nextDungeonMap:Hide()
@@ -18083,11 +18126,12 @@ render=function()
             local showHeld=w.mode=="dungeons" and (q.held==true or q.dungeonCatalogState~=nil)
             fitLine(row.name,max(45,width-(showHeld and 130 or 0)))
             fitLine(row.detail,width)
-            local status=picked and starterSlotUnverified and "Recorded start" or q.status
+            local status=picked and starterSlotUnverified and "Recorded start"
+                or picked and w.lordaeronReadyConflict==q.id and "In log" or q.status
             if picked and starterSlotUnverified then row.detail:SetText("Check the quest offer on this item.") end
             if showHeld then
                 local _,caption=AT.GetDungeonBrowseViewState(q,picked and starterSlotUnverified,browsePaymentWaits[q.id])
-                row.status:SetText(caption)
+                row.status:SetText(picked and w.lordaeronReadyConflict==q.id and "In progress · check credit" or caption)
             else row.status:SetText(status) end
             row.status:SetShown(showHeld)
             if showHeld then
@@ -19630,6 +19674,7 @@ local function buildWindow()
         w.badges[i]=tile
     end
     w.mapButton=button(w.art,"View map",72,21,0,0,function(self)
+        if w.mode=="dungeons" and w.lordaeronReadyConflict and w.lordaeronReadyConflict==w.selectedQuest then return end
         local proof=self.recipientProof
         if proof then
             if w.browseQuest~=proof or not w:IsShown() or not self:IsShown() or not w:RefreshJourneyEvidence() then return end
@@ -19675,6 +19720,9 @@ local function buildWindow()
         end
         local q=self.quest
         if q then
+            if w.mode=="dungeons" and w.renderedPlaceID=="dungeon:sunken temple"
+                and q.id==8250 and q.status=="In log"
+                and not (w:IsShown() and self:IsShown() and w.selectedQuest==q.id and positive(self.map)) then return end
             if w.mode=="dungeons" and w.renderedPlaceID=="dungeon:blackfathom deeps"
                 and AT.IsLevelGuideBfdInteriorBrowse(q) then
                 if not (w:IsShown() and self:IsShown() and w.selectedQuest==q.id and positive(self.map)) then return end

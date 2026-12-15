@@ -1,9 +1,13 @@
 local _,AT=...
 local pool,targets={},{}
 local viewport,verify,observer
+local syncItemActivity
 local suspended,preparedItems=false,false
 local elapsed,cooldownElapsed=0,0
 
+local function rankEnabled()
+    return AT.db and AT.db.enabled~=false and AT.db.questHUDEnabled==true
+end
 local function locked()
     return InCombatLockdown and InCombatLockdown()
 end
@@ -294,6 +298,7 @@ function AT.SuspendRankQuestItems(state)
     suspended=state and true or false
     if suspended then AT.InvalidateRankQuestItems() end
     AT.RefreshRankQuestItemCooldowns()
+    if syncItemActivity then syncItemActivity() end
 end
 function AT.SyncRankQuestItemButtons()
     if locked() then return end
@@ -370,11 +375,35 @@ function AT.SetRankQuestItemTargets(rows,scroll,callback)
     end
     AT.SyncRankQuestItemButtons()
     AT.RefreshRankQuestItemCooldowns()
+    if syncItemActivity then syncItemActivity() end
 end
 
 -- Stock merchant UI only. These are passive art regions, never click targets.
 local merchantArt={}
 local merchantHook,merchantBuybackHook,merchantFrameHook
+local merchantEvents,merchantActive
+local merchantJobs={}
+local merchantEventNames={"MERCHANT_SHOW","MERCHANT_CLOSED","MERCHANT_UPDATE",
+    "QUEST_LOG_UPDATE","BAG_UPDATE_DELAYED","GET_ITEM_INFO_RECEIVED"}
+local function cancelMerchantJob(key)
+    local job=merchantJobs[key]
+    if not job then return end
+    merchantJobs[key]=nil
+    if job.timer then call(job.timer.Cancel,job.timer) end
+end
+local function queueMerchantJob(key,action)
+    if not rankEnabled() or merchantJobs[key] then return end
+    local job={}
+    merchantJobs[key]=job
+    local function run()
+        if merchantJobs[key]~=job then return end
+        merchantJobs[key]=nil
+        if rankEnabled() then action() end
+    end
+    if C_Timer and C_Timer.NewTimer then job.timer=C_Timer.NewTimer(0,run)
+    elseif C_Timer and C_Timer.After then C_Timer.After(0,run)
+    else run() end
+end
 local function clearMerchantArt()
     for _,regions in pairs(merchantArt) do
         for _,r in ipairs(regions) do r:Hide() end
@@ -410,6 +439,7 @@ local function drawMerchantBox(button)
     for _,r in ipairs(art) do r:Show() end
 end
 local function refreshMerchantArt()
+    if not rankEnabled() then return end
     clearMerchantArt()
     local frame=_G.MerchantFrame
     if not frame or not call(frame.IsShown,frame) or frame.selectedTab~=1
@@ -438,10 +468,7 @@ local function refreshMerchantArt()
             if item and needed[item] and call(button.IsShown,button) then drawMerchantBox(button) end
         end
     end
-    if changed and AT.RefreshQuestHUD then
-        if C_Timer and C_Timer.After then C_Timer.After(0,AT.RefreshQuestHUD)
-        else AT.RefreshQuestHUD() end
-    end
+    if changed and AT.RefreshQuestHUD then queueMerchantJob("hud",AT.RefreshQuestHUD) end
 end
 local function bindMerchantArt()
     if not merchantHook and type(_G.MerchantFrame_UpdateMerchantInfo)=="function" then
@@ -457,37 +484,100 @@ local function bindMerchantArt()
         merchantFrameHook=true
     end
 end
+local function refreshMerchantActivity()
+    if not merchantEvents then return end
+    local want=rankEnabled() and true or false
+    if want==merchantActive then return end
+    merchantActive=want
+    for _,event in ipairs(merchantEventNames) do
+        if want then merchantEvents:RegisterEvent(event)
+        else merchantEvents:UnregisterEvent(event) end
+    end
+    if not want then
+        cancelMerchantJob("scan");cancelMerchantJob("hud")
+        clearMerchantArt()
+    elseif _G.MerchantFrame and call(_G.MerchantFrame.IsShown,_G.MerchantFrame) then
+        bindMerchantArt()
+        queueMerchantJob("scan",refreshMerchantArt)
+    end
+end
 function AT.InitRankQuestMerchantHighlights()
-    if type(CreateFrame)~="function" or type(hooksecurefunc)~="function" then return end
-    local events=CreateFrame("Frame")
-    for _,event in ipairs({"MERCHANT_SHOW","MERCHANT_CLOSED","MERCHANT_UPDATE",
-        "QUEST_LOG_UPDATE","BAG_UPDATE_DELAYED","GET_ITEM_INFO_RECEIVED"}) do events:RegisterEvent(event) end
-    local pending
-    events:SetScript("OnEvent",function(_,event)
-        if event=="MERCHANT_CLOSED" then clearMerchantArt();return end
-        if event=="MERCHANT_SHOW" then bindMerchantArt() end
-        if not _G.MerchantFrame or not call(_G.MerchantFrame.IsShown,_G.MerchantFrame) or pending then return end
-        if C_Timer and C_Timer.After then
-            pending=true
-            C_Timer.After(0,function() pending=false;refreshMerchantArt() end)
-        else refreshMerchantArt() end
+    if merchantEvents or not rankEnabled()
+        or type(CreateFrame)~="function" or type(hooksecurefunc)~="function" then return end
+    merchantEvents=CreateFrame("Frame")
+    merchantEvents:SetScript("OnEvent",function(_,event)
+        if not rankEnabled() then return end
+        if event=="MERCHANT_CLOSED" then cancelMerchantJob("scan");clearMerchantArt();return end
+        if event=="MERCHANT_SHOW" then
+            bindMerchantArt()
+        elseif not _G.MerchantFrame or not call(_G.MerchantFrame.IsShown,_G.MerchantFrame) then
+            return
+        end
+        queueMerchantJob("scan",refreshMerchantArt)
     end)
+    refreshMerchantActivity()
+end
+
+local updating,cleanupOnRegen
+local function itemTick(_,dt)
+    cooldownElapsed=cooldownElapsed+dt
+    if cooldownElapsed>=.20 then
+        cooldownElapsed=0
+        AT.RefreshRankQuestItemCooldowns()
+    end
+    elapsed=elapsed+dt
+    if elapsed<.075 then return end
+    elapsed=0
+    AT.SyncRankQuestItemButtons()
+end
+syncItemActivity=function()
+    if not observer then return end
+    local want=rankEnabled() and not AT.db.questHUDCollapsed and not suspended and #targets>0 or false
+    if want==updating then return end
+    updating=want
+    elapsed,cooldownElapsed=0,0
+    observer:SetScript("OnUpdate",want and itemTick or nil)
+end
+local function finishItemCleanup()
+    local deferred=cleanupOnRegen
+    if deferred then
+        observer:UnregisterEvent("PLAYER_REGEN_ENABLED")
+        cleanupOnRegen=nil
+    end
+    -- The outer HUD may already have dropped its tiles in combat, when a
+    -- pooled button is still protected and cannot release its bound row.
+    if deferred or #targets>0 or viewport or verify or preparedItems then AT.SetRankQuestItemTargets() end
+end
+function AT.RefreshRankQuestItemsLifecycle()
+    if not observer then return end
+    syncItemActivity()
+    refreshMerchantActivity()
+    if rankEnabled() then
+        AT.InitRankQuestMerchantHighlights()
+        return
+    end
+    if locked() then
+        -- Do not write or recycle protected combat bindings. A one-shot
+        -- cleanup event is not a poll and does not re-arm disabled features.
+        if not cleanupOnRegen and (#targets>0 or preparedItems or viewport or verify) then
+            observer:RegisterEvent("PLAYER_REGEN_ENABLED")
+            cleanupOnRegen=true
+        end
+        return
+    end
+    finishItemCleanup()
 end
 
 function AT.InitRankQuestItems()
-    if observer or not CreateFrame then return end
+    if observer or not CreateFrame or not rankEnabled() then return end
     observer=CreateFrame("Frame")
-    AT.InitRankQuestMerchantHighlights()
-    observer:SetScript("OnUpdate",function(_,dt)
-        if #targets==0 then return end
-        cooldownElapsed=cooldownElapsed+dt
-        if cooldownElapsed>=.20 then
-            cooldownElapsed=0
-            AT.RefreshRankQuestItemCooldowns()
-        end
-        elapsed=elapsed+dt
-        if elapsed<.075 then return end
-        elapsed=0
-        AT.SyncRankQuestItemButtons()
+    observer:SetScript("OnEvent",function(_,event)
+        if event~="PLAYER_REGEN_ENABLED" or not cleanupOnRegen or locked() then return end
+        if rankEnabled() then
+            -- Rank Quest's active lifecycle will rebuild its bindings.
+            observer:UnregisterEvent("PLAYER_REGEN_ENABLED")
+            cleanupOnRegen=nil
+        else finishItemCleanup() end
     end)
+    AT.RefreshRankQuestItemsLifecycle()
 end

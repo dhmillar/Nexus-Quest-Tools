@@ -503,14 +503,20 @@ local function associatedQuest(bag,slot)
 end
 
 bagQuestLinks=associatedQuest
-function AT.IsBagQuestLinkGesture(mouse,down)
-    return mouse=="RightButton" and down~=true and AT.db and AT.db.enabled~=false
+-- This only owns the interactive Rank Quest shortcut. Reading tooltip
+-- links and painting leftover-item marks are independent features.
+function AT.IsBagQuestLinkEnabled()
+    return AT.db and AT.db.enabled~=false and AT.db.questHUDEnabled==true
         and type(AT.SearchRankQuestItem)=="function"
+end
+function AT.IsBagQuestLinkGesture(mouse,down)
+    return mouse=="RightButton" and down~=true and AT.IsBagQuestLinkEnabled()
         and call(IsShiftKeyDown)==true and call(IsControlKeyDown)~=true and call(IsAltKeyDown)~=true
         and call(InCombatLockdown)~=true
         and call(CursorHasItem)~=true and call(SpellIsTargeting)~=true
 end
 function AT.CanOpenBagQuestLink(bag,slot)
+    if not AT.IsBagQuestLinkEnabled() then return false end
     local quest,refs=associatedQuest(bag,slot)
     return quest~=nil or (refs and next(refs)~=nil)
 end

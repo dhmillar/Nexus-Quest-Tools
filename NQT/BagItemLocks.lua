@@ -3,7 +3,8 @@ local _,AT=...
 -- item functions. We do not buy back items, modify merchant actions, or
 -- claim to intercept server-side/bulk/addon inventory transactions.
 local armed,unsupported=setmetatable({},{__mode="k"}),setmetatable({},{__mode="k"})
-local driver, queued
+local driver, queued, syncBagWatcher
+local observedMode=0
 local lockTexture="Interface\\AddOns\\NQT\\ItemLockRed.tga"
 local observedFrames=setmetatable({},{__mode="k"})
 local observedCore=setmetatable({},{__mode="k"})
@@ -18,6 +19,11 @@ local function integer(n,max)
 end
 local function active()
     return AT.db and AT.db.enabled~=false and AT.db.bagItemLocks==true and type(AT.char)=="table"
+end
+local function captureMode()
+    local mode=active() and 1 or 0
+    if safe(AT.IsBagQuestLinkEnabled)==true then mode=mode+2 end
+    return mode
 end
 local function locks()
     if type(AT.char.lockedBagItemGUIDs)~="table" then AT.char.lockedBagItemGUIDs={} end
@@ -49,10 +55,14 @@ end
 local function say(s)if AT.Say then AT.Say(s) end end
 local function tooltip(owner,button)
     if not GameTooltip then return end
-    local guid,b,i=identity(button)
-    if not guid then return end
+    local locking=active()
+    local guid,b,i
+    if locking then guid,b,i=identity(button)
+    else b,i=slot(button) end
+    if locking and not guid or b==nil then return end
     GameTooltip:SetOwner(owner,"ANCHOR_RIGHT")
     safe(GameTooltip.SetBagItem,GameTooltip,b,i)
+    if not locking then GameTooltip:Show();return end
     if locks()[guid] then
         GameTooltip:AddLine("|T"..lockTexture..":16:16:0:0|t Locked",1,.32,.35)
         GameTooltip:AddLine("Ctrl-right-click to unlock.",.85,.85,.85)
@@ -161,12 +171,18 @@ local function eachVisible(fn)
     AT.VisitBaganatorBagButtons(visit)
     return visited
 end
+local function hideShield(shield)
+    if GameTooltip and safe(GameTooltip.IsOwned,GameTooltip,shield)==true then GameTooltip:Hide() end
+    shield:Hide()
+end
 function AT.RefreshBagItemLocks()
-    local locking=active()
-    local linking=AT.IsBagQuestLinkGesture and AT.CanOpenBagQuestLink
-        and AT.IsBagQuestLinkGesture("RightButton",false)
+    local mode=captureMode()
+    if syncBagWatcher then syncBagWatcher(mode) end
+    local locking=mode%2==1
+    local linking=mode>=2 and AT.CanOpenBagQuestLink
+        and safe(AT.IsBagQuestLinkGesture,"RightButton",false)==true
     if not locking and not linking then
-        for _,row in pairs(armed) do row.block:Hide();row.toggle:Hide() end
+        for _,row in pairs(armed) do hideShield(row.block);hideShield(row.toggle) end
         return
     end
     local modified=locking and ctrl()
@@ -192,13 +208,22 @@ function AT.RefreshBagItemLocks()
         if not seen[button] then row.block:Hide();row.toggle:Hide() end
     end
 end
+local function cancelSoon()
+    local ticket=queued
+    queued=nil
+    if ticket and ticket.timer then safe(ticket.timer.Cancel,ticket.timer) end
+end
 local function refreshSoon()
-    if queued or not AT.db or AT.db.enabled==false or not C_Timer or not C_Timer.After then return end
-    queued=true
-    C_Timer.After(0,function()
+    local mode=captureMode()
+    if queued or mode==0 or not C_Timer then return end
+    local ticket={}
+    local function run()
+        if queued~=ticket then return end
         queued=nil
-        AT.RefreshBagItemLocks()
-    end)
+        if captureMode()==mode then AT.RefreshBagItemLocks() end
+    end
+    if type(C_Timer.NewTimer)=="function" then queued=ticket;ticket.timer=C_Timer.NewTimer(0,run)
+    elseif type(C_Timer.After)=="function" then queued=ticket;C_Timer.After(0,run) end
 end
 local function hookBags()
     if safe(InCombatLockdown)==true then return end
@@ -224,13 +249,25 @@ local function hookBags()
         observedCore[core]=pcall(hooksecurefunc,core,"AssignStableButtonsToLayout",refreshSoon)
     end
 end
+local watcherEvents={"BAG_OPEN","BAG_CLOSED","BAG_UPDATE","BAG_UPDATE_DELAYED",
+    "MODIFIER_STATE_CHANGED","PLAYER_REGEN_ENABLED","PLAYER_ENTERING_WORLD","ADDON_LOADED"}
+syncBagWatcher=function(mode)
+    if not driver or observedMode==mode then return end
+    local was=observedMode
+    observedMode=mode
+    cancelSoon()
+    if was==0 or mode==0 then
+        for _,event in ipairs(watcherEvents) do
+            safe(mode>0 and driver.RegisterEvent or driver.UnregisterEvent,driver,event)
+        end
+        if mode>0 then hookBags() end
+    end
+end
 function AT.InitBagItemLocks()
     if driver or not CreateFrame then return end
     driver=CreateFrame("Frame")
-    for _,event in ipairs({"BAG_OPEN","BAG_CLOSED","BAG_UPDATE","BAG_UPDATE_DELAYED","MODIFIER_STATE_CHANGED","PLAYER_REGEN_ENABLED","PLAYER_ENTERING_WORLD","ADDON_LOADED"}) do
-        pcall(driver.RegisterEvent,driver,event)
-    end
     driver:SetScript("OnEvent",function(_,event,key)
+        if captureMode()==0 then return end
         if event=="MODIFIER_STATE_CHANGED" then
             if not clean(key) or type(key)~="string" or not (key:find("CTRL",1,true) or key:find("ALT",1,true) or key:find("SHIFT",1,true)) then return end
         elseif event~="BAG_UPDATE" and event~="BAG_UPDATE_DELAYED" and event~="BAG_CLOSED" then
@@ -240,12 +277,11 @@ function AT.InitBagItemLocks()
         -- Finish after the client updates the key state or finishes showing items.
         if event=="MODIFIER_STATE_CHANGED" or event=="BAG_OPEN" or event=="BAG_UPDATE_DELAYED" then refreshSoon() end
     end)
-    hookBags()
     AT.RefreshBagItemLocks()
     if type(SlashCmdList)=="table" then
         SLASH_NQTBAGCHECK1="/nqtbagcheck"
         SlashCmdList.NQTBAGCHECK=function()
-            hookBags()
+            if captureMode()>0 then hookBags() end
             AT.RefreshBagItemLocks()
             local visible,baganator,known,blocked,unavailable=0,0,0,0,0
             AT.VisitBaganatorBagButtons(function()baganator=baganator+1 end)

@@ -7707,6 +7707,7 @@ function lifecycle.sync()
 end
 
 function AT.RefreshQuestHUD()
+    if AT.RefreshRankQuestItemsLifecycle then AT.RefreshRankQuestItemsLifecycle() end
     if not lifecycle.wants() or AT.db.questHUDCollapsed or AT.db.rankQuestDropRates==false then lifecycle.stopOpenedReceipts() end
     if not lifecycle.wants() or AT.db.questHUDCollapsed then
         lifecycle.stopRankCombatArea()

@@ -161,6 +161,10 @@ function AT.GetLordaeronQuestEvidence(result,place,q,state)
     local n,proof=objective(id,p)
     local ready=liveReady(id)
     local consistent=(not n or n==p[5]) and (p[11] or count and count>=p[5])
+    -- Only the documented exact zero packet can contradict the visible
+    -- Ready affordance. Unknown/partial evidence keeps the former behavior.
+    s.verifiedReadyConflict=state=="ready" and ready==true and proof=="verified" and n==0
+        and (p[11]==true or count==0) or nil
     if proof=="conflict" or ((ready==true or state=="ready") and (ready==false or not consistent)) then
         return step("check_credit","check_remaining","Check the exact objective and current quest credit before heading to the recipient.")
     end

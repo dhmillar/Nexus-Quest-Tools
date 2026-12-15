@@ -1609,6 +1609,37 @@ function AT.ReadDungeonPrerequisiteReviewText(recovery)
     return opening
 end
 
+-- This is the outside Magecraft contact step, not a Sunken Temple objective.
+-- Reuse the signed existing objective summary only for the live selected row.
+function AT.IsLevelGuideMagecraftExteriorPrep(result,q,scope,inside,instance)
+    if instance~=109 or inside~=false or not scope or scope.faction~="Horde"
+        or scope.level<50 or field(q,"id")~=8250 or q.name~="Magecraft"
+        or q.held~=true or q.confirmed~=true or q.status~="In log" or q.journeyUnavailable or q.journeyFailed
+        or safe(AT.ReadLevelGuideClassIdentity)~=8 or safe(UnitOnTaxi,"player")~=false
+        or safe(IsInRaid)~=false or safe(UnitIsDeadOrGhost,"player")~=false then return end
+    local locale=safe(GetLocale)
+    local version,build=safe(GetBuildInfo)
+    build=tonumber(build)
+    if (locale~="enUS" and locale~="enGB") or version~="1.60.1"
+        or build~=71139 and build~=71309 and build~=71346 then return end
+    local d=field(AT.ForeverLevelGuideQuests,8250)
+    local text=field(AT.LevelGuideObjectiveSummaries,8250)
+    if field(d,1)~=50 or field(d,2)~=52 or field(d,3)~=0 or field(d,4)~=0 or field(d,9)~=q.name
+        or not usable(field(d,10),"table") or #d[10]~=0
+        or text~="Seek out Sanath Lim-yo and gain passage to see Archmage Xylem."
+        or field(field(result,"listedQuestIDs"),8250)~=true or field(field(result,"completed"),8250)~=false
+        or field(field(result,"hiddenQuestIDs"),8250) or field(field(result,"retiredPending"),8250) then return end
+    local Q=C_QuestLog
+    if safe(Q and Q.IsOnQuest,8250)~=true or safe(Q and Q.ReadyForTurnIn,8250)~=false
+        or safe(Q and Q.IsQuestFlaggedCompleted,8250)~=false or safe(Q and Q.IsFailed,8250)~=false
+        or safe(Q and Q.IsQuestDisabledForSession,8250)~=false then return end
+    local index=safe(Q and Q.GetLogIndexForQuestID,8250)
+    local row=positive(index) and safe(Q and Q.GetInfo,index)
+    return field(row,"questID")==8250 and field(row,"title")==q.name
+        and field(row,"isHeader")==false and field(row,"isHidden")==false and field(row,"isTask")==false
+        and field(row,"isComplete")==false
+end
+
 function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
     local spec=matchingPlace(place)
     if not spec or not usable(result,"table") then return end
@@ -1860,6 +1891,10 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
         elseif outside then
             next("objectives","Continue "..r.name.." in "..outside.area.." before entering the dungeon.",
                 r,outside.map,nil,nil,nil,"verified_exterior_objective")
+        elseif inspectScene and selected and r.questID==8250
+            and AT.IsLevelGuideMagecraftExteriorPrep(result,r.quest,scope,inside,spec[2]) then
+            next("check_remaining","In Azshara, ask Sanath Lim-yo for passage to Archmage Xylem.",r,
+                nil,nil,nil,nil,"recorded_magecraft_exterior_lead")
         elseif isHere then
             next("objectives","Continue "..r.name.." inside "..plan.title..".",r,floorID)
         elseif prep then
@@ -2109,6 +2144,13 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
         local ruins=safe(AT.GetLordaeronQuestEvidence,result,place,r.quest,status)
         if ruins then
             plan.lordaeronQuest=ruins
+            if scope and ruins.verifiedReadyConflict and ruins.stage=="check_credit" then
+                local version,build=safe(GetBuildInfo)
+                build=tonumber(build)
+                if version=="1.60.1" and (build==71139 or build==71309 or build==71346) then
+                    plan.lordaeronReadyConflict=ruins.questID -- current selected root display only
+                end
+            end
             plan.preparation={note=ruins.note}
             if ruins.next then
                 if ruins.stage=="handoff" and plan.next.kind=="turn_in" and plan.next.actor==ruins.next.actor

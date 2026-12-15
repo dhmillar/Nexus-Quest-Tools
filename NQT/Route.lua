@@ -3170,7 +3170,7 @@ local function distanceStatus()
     if ok and finite(yards) then
         distanceSource="map coordinates"
         local direct=scopeWaypoint and statusQuest==-1 and selectionSource=="waypoint"
-            and meta.exactNative and from and (from.map~=meta.map or routeStatus=="planning" and yards>=.5)
+            and meta.exactNative and from and (from.map~=meta.map or (routeStatus=="planning" or routeStatus=="unreachable") and yards>=.5)
         return yards,true,direct
     end
     if not scopeTurnIn and not scopeWaypoint and not (IsIndoors and IsIndoors()) and C_QuestLog then
@@ -5620,7 +5620,8 @@ function AT.InitQuestRoute()
             if taxiManual then setTaxiRouteReceipts(taxiAuto,nil) end
             if indoorManual then setIndoorPinReceipt(nil) end
             if vehicleManual then setVehiclePinReceipt(nil) end
-            call(AT.RevokeStationaryNativePinHold)
+            selectedTaxiEvents.withNativePinPlacement=call(AT.RevokeStationaryNativePinHold,
+                ordinary(questID) and questID==nil and ordinary(nextMap) and nextMap==nil)
             if AT.ResetNativeWaypointArrival then AT.ResetNativeWaypointArrival() end
             call(AT.OnPinnedTravelNativeWaypointChanged)
         end
@@ -5636,6 +5637,9 @@ function AT.InitQuestRoute()
         if eventPending then return end
         eventPending=true
         local function update()
+            local placement=selectedTaxiEvents.withNativePinPlacement
+            selectedTaxiEvents.withNativePinPlacement=nil
+            if placement then return placement(update) end
             eventPending=nil
             local normal,changed,path,previous,pose,ready,initial,visible,packet=normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake,movingReady,firstReady,visibleReady,visiblePacket
             local pendingWaypoint,interior=questWaypoint,interiorWake

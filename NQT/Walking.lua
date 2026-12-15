@@ -93,11 +93,11 @@ end
 -- On Forever a native pin can still be placed after Blizzard switches which
 -- thing is super-tracked. Placement, not super-tracking, owns navigation.
 local function rawNativeWaypoint()
-    local chart,hidden
+    local chart,hidden,definiteNil
     local ok,id,x,y=pcall(function()
         local pin=C_Map and C_Map.GetUserWaypoint and C_Map.GetUserWaypoint()
         if not clean(pin) then hidden=true;return end
-        if not pin then return end
+        if not pin then definiteNil=pin==nil;return end
         chart=pin.uiMapID
         local pos=pin.position
         -- A returned waypoint object is not the same as a readable nil.
@@ -111,7 +111,7 @@ local function rawNativeWaypoint()
     local point={map=id,x=x,y=y}
     if ok and goodPlace(point) and (x~=0 or y~=0) then return point end
     if finite(chart) and chart>0 and chart%1==0 then return nil,chart end
-    return nil,nil,not ok or hidden
+    return nil,nil,not ok or hidden,definiteNil
 end
 
 function AT.GetNativeUserWaypoint()
@@ -125,10 +125,19 @@ end
 
 -- A transient interruption of both native waypoint reads must not hand
 -- navigation to a quest or service. This cache keeps priority only.
-local nativeRoutingOwner
+local openMapOwner,openMapReader,openMapCharacter,openMapSeenAt
+local openMapAPISeen,openMapAddonSeen,openMapResolverSeen
+local nativeRoutingOwner,nativePendingOwner
+local nativePlacementPending,nativePlacementReading
 local nativePinPlacementRevision=0
 local function nativeForRouting()
-    local pin,chart,getterFault=rawNativeWaypoint()
+    -- Seal and consume just this native update before either existing read.
+    -- An old, contradictory or reentrant read cannot donate a new receipt.
+    local placement,reading=nativePlacementPending,nativePlacementReading
+    nativePlacementPending=nil
+    if reading then reading.reentered=true;placement=nil end
+    if placement then nativePlacementReading=placement end
+    local pin,chart,getterFault,definiteNil=rawNativeWaypoint()
     local maps=C_Map
     local has=maps and maps.HasUserWaypoint
     local get=maps and maps.GetUserWaypoint
@@ -152,16 +161,70 @@ local function nativeForRouting()
     local same=usable and previous and rawequal(previous.maps,maps)
         and rawequal(previous.owner,AT.char) and rawequal(previous.has,has)
         and rawequal(previous.get,get)
+    if placement then nativePlacementReading=nil end
+    local reservation=nativePendingOwner
+    if (unknown or present==false and definiteNil~=true) and not reservation and same and now>=previous.stamp then
+        local published=lastPublished
+        local proof=published and published.stationaryStock
+        if proof and proof.pinPriorityEpoch==nativePinPlacementRevision and rawequal(published.nativeOwner,previous)
+            and rawequal(proof.db,AT.db) and rawequal(proof.character,AT.char)
+            and rawequal(proof.maps,maps) and rawequal(proof.has,has) and rawequal(proof.get,get)
+            and rawequal(proof.buildReader,GetBuildInfo) and openMapOwner and openMapReader
+            and rawequal(openMapCharacter,AT.char) and rawequal(openMapAddonSeen,OpenMap)
+            and openMapAPISeen and openMapAPISeen.version==7
+            and rawequal(openMapAPISeen,OpenMapAPI) and openMapResolverSeen
+            and rawequal(openMapAddonSeen.GetModule,openMapResolverSeen)
+            and rawequal(openMapOwner.WaypointPoint,openMapReader) then
+            reservation={character=AT.char,db=AT.db,maps=maps,has=has,get=get,
+                buildReader=GetBuildInfo,epoch=nativePinPlacementRevision,stamp=now,
+                add=openMapAddonSeen,api=openMapAPISeen,resolver=openMapResolverSeen,
+                mod=openMapOwner,reader=openMapReader,map=proof.pinMap,x=proof.pinX,y=proof.pinY}
+            nativePendingOwner=reservation
+        end
+    end
+    if reservation then
+        local db,add=AT.db,OpenMap
+        if not (usable and now>=reservation.stamp and reservation.epoch==nativePinPlacementRevision
+            and rawequal(reservation.db,db) and db.enabled~=false and db.showQuestRoute~=false
+            and rawequal(reservation.character,AT.char) and rawequal(reservation.maps,maps)
+            and rawequal(reservation.has,has) and rawequal(reservation.get,get)
+            and rawequal(reservation.buildReader,GetBuildInfo) and rawequal(reservation.add,add)
+            and rawequal(reservation.api,OpenMapAPI) and reservation.api.version==7
+            and rawequal(reservation.resolver,add.GetModule)
+            and rawequal(reservation.reader,reservation.mod.WaypointPoint)
+            and (not pin or pin.map==reservation.map and pin.x==reservation.x and pin.y==reservation.y)) then
+            nativePendingOwner,reservation=nil,nil
+        else reservation.stamp=now end
+    end
+    -- Only a plain native nil accompanied by explicit false confirms
+    -- withdrawal of this witnessed manual owner.
+    if reservation and present==false and definiteNil~=true then present,unknown=nil,true end
     if present then
         if same then previous.stamp=now
         elseif usable then nativeRoutingOwner={maps=maps,has=has,get=get,owner=AT.char,stamp=now}
         else nativeRoutingOwner=nil end
+        local owner=nativeRoutingOwner
+        if owner and pin then
+            local prior=owner.placement
+            if prior and (owner.epoch~=nativePinPlacementRevision or prior.map~=pin.map or prior.x~=pin.x or prior.y~=pin.y) then
+                owner.placement,owner.epoch=nil,nil
+            end
+            if placement and not placement.reentered and placement.epoch==nativePinPlacementRevision
+                and rawequal(placement.maps,maps) and rawequal(placement.character,AT.char) and rawequal(placement.db,AT.db)
+                and rawequal(placement.has,has) and rawequal(placement.get,get) then
+                owner.placement,owner.epoch=pin,nativePinPlacementRevision
+            end
+        end
         return pin,chart,true
     end
     -- A successful read returning nil is not a confirmed clear.
     if unknown and same and now>=previous.stamp
         and now-previous.stamp<=1.25 then return nil,nil,true,true end
     nativeRoutingOwner=nil
+    -- The exact observed manual pin still owns priority, not geometry or a
+    -- clear target. An unreadable native state is not an OpenMap takeover.
+    if unknown and reservation then return nil,nil,true,true end
+    nativePendingOwner=nil
     return nil,nil,false
 end
 local function nativePriority()
@@ -219,8 +282,6 @@ end
 
 -- OpenMap can draw its own manual waypoint even when Blizzard never
 -- receives one. Read only that exact active destination, not its POI pins.
-local openMapOwner,openMapReader,openMapCharacter,openMapSeenAt
-local openMapAPISeen,openMapAddonSeen,openMapResolverSeen
 local lastRoutingPin,openMapWalkOwner
 local function forgetOpenMapOwner()
     openMapWalkOwner=nil
@@ -2524,6 +2585,10 @@ clear=function()
 end
 
 function AT.CancelQuestWalking()
+    local db=AT.db
+    if not db or db.enabled==false or db.showQuestRoute==false then
+        nativePendingOwner,nativePlacementPending=nil,nil
+    end
     clear()
     candidateCache, lastGoodTargets, lastPublished, lastRouteProgress = nil, nil, nil, nil
     lastSignedRefusal,autoProjectionBackoff,coldAutoNativeWake,retiredObjectiveGap,switchedNativeGap=nil,nil,nil,nil,nil
@@ -3812,10 +3877,23 @@ function AT.GetDirectOpenMapWalkProjectionOwner(goal)
     if verified() then return verified,unchanged end
 end
 
-function AT.RevokeStationaryNativePinHold()
+function AT.RevokeStationaryNativePinHold(explicit)
     nativePinPlacementRevision=nativePinPlacementRevision+1
     if lastPublished and lastPublished.quest==WAYPOINT_ID then
         lastPublished.stationaryStock,lastPublished.stationaryOpen=nil,nil
+    end
+    local db,maps=AT.db,C_Map
+    if explicit~=true or not db or db.enabled==false or db.showQuestRoute==false or not maps then return end
+    local token={epoch=nativePinPlacementRevision,db=db,maps=maps,character=AT.char,
+        has=maps.HasUserWaypoint,get=maps.GetUserWaypoint}
+    -- The already queued native wake may read zero, one or several times.
+    -- This receipt belongs only to its first read and never outlives it.
+    return function(run)
+        if token.epoch~=nativePinPlacementRevision then return run() end
+        nativePlacementPending=token
+        local ok,err=pcall(run)
+        if rawequal(nativePlacementPending,token) then nativePlacementPending=nil end
+        if not ok then error(err,0) end
     end
 end
 
@@ -6585,8 +6663,9 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic)
                     local points,costs=state.path.waypoints,state.path.cumulativeYards
                     local n=type(points)=="table" and #points or 0
                     local last=n>=2 and points[n]
-                    if state.from.map==state.best.map and safe(AT.IsActiveTownServiceWaypoint,state.best)==false
-                        and n>=2 and n<=128 and clean(last) and goodPlace(last) and last.map==state.best.map
+                    local ordinaryManual=state.from.map==state.best.map
+                        and safe(AT.IsActiveTownServiceWaypoint,state.best)==false
+                    if ordinaryManual and n>=2 and n<=128 and clean(last) and goodPlace(last) and last.map==state.best.map
                         and (math.abs(last.x-state.best.x)>.000001 or math.abs(last.y-state.best.y)>.000001)
                         and clean(costs) and type(costs)=="table" and #costs==n
                         and finite(state.path.yards) and costs[n]==state.path.yards
@@ -6617,6 +6696,15 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic)
                         end
                     end
                     if stock then
+                        local owner=state.nativeOwner
+                        if ordinaryManual and owner.epoch==nativePinPlacementRevision and not state.nativeProjection
+                            and exactDryRetryGoal(cache.directManualRaw,state.best)
+                            and exactDryRetryGoal(owner.placement,cache.directManualRaw)
+                            and rawequal(owner,cache.nativeOwner) then
+                            local direct=cache.directManualRaw
+                            token.pinPriorityEpoch,token.buildReader=nativePinPlacementRevision,GetBuildInfo
+                            token.pinMap,token.pinX,token.pinY=direct.map,direct.x,direct.y
+                        end
                         lastPublished.stationaryStock=token
                         if token.cellTail and clean(maps.GetUserWaypointPositionForMap)
                             and type(maps.GetUserWaypointPositionForMap)=="function"
