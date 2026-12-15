@@ -2608,7 +2608,69 @@ function AT.RefreshStockChartRouteInk(map,snapshot,capture)
     if not finite(parent) or (parent~=1414 and parent~=1415) then return end
     local unrelated=parent==1414 and 1415 or 1414
     local positive=(old.id==zone and id==parent) or (old.id==parent and id==zone)
-    if not (positive or (old.id==zone or old.id==parent) and id==unrelated) then return end
+    if not (positive or (old.id==zone or old.id==parent) and id==unrelated) then
+        -- The current route is still valid, but its old zone pixels cannot
+        -- stay on a different sibling canvas. Withdraw only this painted
+        -- Stock waypoint preview; the existing route poll owns all drawing.
+        if (id==zone or priorID==zone) and ordinaryStockNil(old.api) and ordinaryStockNil(old.addon)
+            and ordinaryStockNil(OpenMapAPI) and ordinaryStockNil(OpenMap) and ordinaryStockNil(MapWiseAPI)
+            and not modeWake.lease and not modeWake.serving and not stitchedWake.pending
+            and clean(AT.char) and type(AT.char)=="table" and ordinaryStockNil(rawget(AT.char,"townServicePin"))
+            and rawequal(old.character,AT.char) and rawequal(old.settings,AT.db) and old.pinOwner
+            and rawequal(old.pinRead,AT.GetNativeUserWaypoint) and rawequal(old.epochRead,AT.GetSignedOverviewPinEpoch)
+            and rawequal(old.has,maps.HasUserWaypoint) and rawequal(old.get,maps.GetUserWaypoint)
+            and finite(old.pinEpoch) and measurable(map) and measurable(canvasHost) and call(old.show,map)==true and rawequal(call(old.getCanvas,map),canvasHost) then
+            local path=snapshot.path
+            local source=call(maps.GetBestMapForUnit,"player")
+            local zoneKind=kinds and kinds.Zone or 3
+            local vertices=clean(path) and type(path)=="table" and path.waypoints
+            local terminal=clean(vertices) and type(vertices)=="table" and vertices[#vertices]
+            if finite(source) and source~=zone
+                and (priorID==source and id==zone or priorID==zone and id==source)
+                and clean(vertices) and type(vertices)=="table" and #vertices>=2 and path.roadAware==false
+                and clean(vertices[1]) and type(vertices[1])=="table" and vertices[1].map==source
+                and clean(terminal) and type(terminal)=="table" and (terminal.map==source or terminal.map==zone)
+                and fraction(terminal.x,terminal.y) and fraction(selected.x,selected.y)
+                and typed(source,zoneKind,parent) and typed(zone,zoneKind,parent)
+                and typed(parent,kinds and kinds.Continent or 2,947) then
+                -- A verified border contour can store its terminal in the
+                -- origin chart. Compare the original physical point, never draw it here.
+                local world,a=call(forward,zone,call(vector,selected.x,selected.y))
+                local endWorld,b=call(forward,terminal.map,call(vector,terminal.x,terminal.y))
+                local ax,ay=call(function()return a:GetXY() end)
+                local bx,by=call(function()return b:GetXY() end)
+                local exact=finite(world) and world==(parent==1415 and 0 or 1) and endWorld==world
+                    and finite(ax) and finite(ay) and finite(bx) and finite(by) and (ax-bx)^2+(ay-by)^2<=.10^2
+                -- Passive reads only. A current raw position may be refused;
+                -- don't invoke the routing resolver or write/reaffirm its owner.
+                local guide=AT.IsLevelGuideNativeWaypoint
+                local pin=exact and call(old.has)==true and call(old.pinRead)
+                local regular=sameTravelPoint(pin,selected) and clean(guide)
+                    and (guide==nil or call(guide,pin)==false)
+                local owner,epoch
+                if regular then owner,epoch=call(old.epochRead) end
+                if regular and rawequal(owner,old.pinOwner) and epoch==old.pinEpoch
+                    and call(AT.DoesPublishedWaypointMatch,path,nil,zone)==true
+                    and stockChartInk.paint==old and old.id==priorID
+                    and not modeWake.lease and not modeWake.serving and not stitchedWake.pending
+                    and rawequal(old.character,AT.char) and rawequal(old.settings,AT.db)
+                    and ordinaryStockNil(rawget(AT.char,"townServicePin")) and rawequal(guide,AT.IsLevelGuideNativeWaypoint)
+                    and rawequal(old.pinRead,AT.GetNativeUserWaypoint) and rawequal(old.epochRead,AT.GetSignedOverviewPinEpoch)
+                    and rawequal(old.has,maps.HasUserWaypoint) and rawequal(old.get,maps.GetUserWaypoint)
+                    and rawequal(C_Map,maps) and rawequal(WorldMapFrame,map)
+                    and measurable(map) and measurable(canvasHost)
+                    and rawequal(map.IsVisible,old.show) and rawequal(map.GetMapID,old.display)
+                    and rawequal(map.GetCanvas,old.getCanvas) and rawequal(maps.GetMapInfo,info)
+                    and ordinaryStockNil(OpenMapAPI) and ordinaryStockNil(OpenMap) and ordinaryStockNil(MapWiseAPI)
+                    and rawequal(forward,maps.GetWorldPosFromMapPos) and rawequal(vector,CreateVector2D)
+                    and call(old.show,map)==true and call(old.display,map)==id
+                    and rawequal(call(old.getCanvas,map),canvasHost) then
+                    AT.HideWorldQuestRoute("world-map chart changed; awaiting repaint")
+                end
+            end
+        end
+        return
+    end
     local api,addon,wise=OpenMapAPI,OpenMap,MapWiseAPI
     if not (ordinaryStockNil(wise) and clean(api) and clean(addon) and rawequal(api,old.api) and rawequal(addon,old.addon)) then return end
     local module,resolve,reader,show,stitching,ownView,dungeonView
@@ -3699,6 +3761,12 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     end
     if used>0 and waypoint and walk and status=="routed" and not (pad or m or stitch or ownCanvas or flight) then
         local record=stockChartInk.paint or {}
+        if record.path~=snapshot.path then
+            record.character,record.settings=AT.char,AT.db
+            record.pinRead,record.epochRead=AT.GetNativeUserWaypoint,AT.GetSignedOverviewPinEpoch
+            record.has,record.get=C_Map and C_Map.HasUserWaypoint,C_Map and C_Map.GetUserWaypoint
+            record.pinOwner,record.pinEpoch=call(record.epochRead)
+        end
         record.map,record.id,record.canvas,record.path=map,id,canvas,snapshot.path
         record.show,record.display,record.getCanvas=map.IsVisible,map.GetMapID,map.GetCanvas
         record.api,record.addon=OpenMapAPI,OpenMap

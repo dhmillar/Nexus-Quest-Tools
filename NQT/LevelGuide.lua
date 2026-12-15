@@ -5535,6 +5535,17 @@ local function questSearchReferenceXP(id,row,e)
     return questSearchXpNumber(field(field(field(db,"GuideMeasuredQuestXP"),id),e.level))
         or questSearchXpNumber(field(field(field(db,"GuideSameLevelObservedXP"),id),e.level))
 end
+local function questSearchClassExcludes(id,e)
+    -- A searchable record can be definitely outside this character's reward scope.
+    -- This does not assert a restriction, offer or reward for another character.
+    local data=field(AT.ForeverLevelGuideQuests,id)
+    if field(data,5)~="ffffffffffffffff" then return false end
+    local mask=AT.GetLevelingGuideClassMask(id,data)
+    if not (mask and not maskHas(mask,e.class)) then return false end
+    local faction=bundledFaction[id]
+    local side=field(AT.GetLevelGuideCampaignRule(id,data),6)
+    return (not faction or faction=="Both" or faction==e.faction) and (not positive(side) or side==e.side)
+end
 function AT.SummarizeLevelGuideQuestSearchXP(rows,edges,e,filterStats)
     local result={reportedXP=0,estimatedXP=0,referenceXP=0,reportedCount=0,estimatedCount=0,referenceCount=0,
         unknownCount=0,completedCount=0,excludedCount=0,alternativeCount=0,totalCount=0}
@@ -5587,6 +5598,10 @@ function AT.SummarizeLevelGuideQuestSearchXP(rows,edges,e,filterStats)
                     kind,amount="estimated",estimated
                 elseif reference then
                     result.referenceXP,result.referenceCount=result.referenceXP+reference,result.referenceCount+1
+                elseif e.class and e.race and not held and not field(e.conflicting,id)
+                    and (state=="not_completed" or state==nil and e.progress.historyAvailable==true)
+                    and questSearchClassExcludes(id,e) then
+                    result.excludedCount=result.excludedCount+1;kind="excluded"
                 else result.unknownCount=result.unknownCount+1;kind="unknown" end
             end
             if kind and filterStats and filterStats.rows and filterStats.candidates[id]
@@ -9225,12 +9240,14 @@ drawGuideObjectives=function(w,q,location,place,carriedWake)
         local pickup=AT.GetDungeonDossierPickupText(dossier.places[w.dungeonDossierChoice],dossier.reason,dossier.itemStarter)
         if chainView then
             local chain=dossier.chain
+            local advisory=safe(AT.GetDungeonDossierRecordedSequence,dossier,place,w.result)
             local n=#chain.list
             local pageSize=12
             local page=min(max(1,w.dungeonDossierPage or 1),max(1,ceil(n/pageSize)))
             w.dungeonDossierPage=page
             if n<2 then
-                rows[#rows+1]={kind="description",text="No verified quest chain. Similar titles do not prove order."}
+                rows[#rows+1]={kind="description",text=advisory and "No verified prerequisite chain."
+                    or "No verified quest chain. Similar titles do not prove order."}
                 if dossier.itemStarter then rows[#rows+1]={kind="description",text=pickup,focus=true} end
             else
                 local first,last=(page-1)*pageSize+1,min(n,page*pageSize)
@@ -9253,6 +9270,11 @@ drawGuideObjectives=function(w,q,location,place,carriedWake)
                     rows[#rows+1]={kind="description",text=detail,node=node.id,inset=min(3,node.depth or 0)*6,focus=isFocus,done=node.status=="completed"}
                 end
                 if last<n then rows[#rows+1]={kind="description",text="Next chain steps >",page=page+1} end
+            end
+            if advisory then
+                -- No node/page: a contextual note cannot be selected, open
+                -- a map, or enter the verified/Required relation graph.
+                rows[#rows+1]={kind="description",text=advisory}
             end
             if dossier.chain.coverage=="partial" or dossier.chain.cycle then
                 rows[#rows+1]={kind="description",text="Unverified links are not included."}
@@ -17496,7 +17518,7 @@ render=function()
     -- Resolve the view only after the current objective / recipient or
     -- its explicit no-map guard has been decided independently.
     if w.UpdateDungeonDossier then w:UpdateDungeonDossier(dungeonPrep or selectedHeld and w.mode=="dungeons",
-        selectedQuest,chosen,result,pickupProof) end
+        selectedQuest,chosen,result,pickupProof,not w.openDungeonPrerequisite and prior or nil) end
     if selectedQuest then
         local start=dungeonPrep and location or startDescription(selectedStart)
         -- A signed map start and an unopened NPC menu are different evidence.
@@ -17691,6 +17713,14 @@ render=function()
             or selectedQuest.status=="Turn in" and "TURN-IN MAP UNKNOWN" or "OBJECTIVE MAP UNKNOWN"
     elseif w.dungeonDossier and selectedQuest.dungeonReference then
         w.mapButton:Hide();w.nextDungeonMap:Hide()
+    end
+    local inspectedChainPhase=w.dungeonDossier and w.dungeonDossier.focusPhase
+    if inspectedChainPhase and inspectedChainPhase.passiveExternal then
+        -- Neither the current recipient nor deliberate historical pickup
+        -- supplies an action for the still-selected root quest.
+        local button=w.mapButton
+        button.map,button.quest,button.dungeonPickupProof,button.pickup,button.recipientProof,button.entryPrep=nil,nil,nil,nil,nil,nil
+        w.nextDungeonMap.proof=nil
     end
     if w.openDungeonPrerequisite and prior and (selectedQuest
         or prior.phase=="pickup" and prior.owner==AT.char and prior.contactMap==prior.raw
@@ -19618,7 +19648,7 @@ local function buildWindow()
         else return end
         render()
     end
-    function w:UpdateDungeonDossier(wanted,q,place,result,live)
+    function w:UpdateDungeonDossier(wanted,q,place,result,live,review)
         local scope=wanted and place and place.id and q and (place.id..":"..q.id)
         if not self.dungeonDossierCache then self.dungeonDossierCache={} end
         local who=scope and safe(UnitGUID,"player")
@@ -19630,7 +19660,7 @@ local function buildWindow()
             self.dungeonDossierChoice,self.dungeonDossierPage=1,1
         end
         local d=scope and AT.GetLevelGuideDungeonQuestDossier and AT.GetLevelGuideDungeonQuestDossier(
-            self.dungeonDossierCache,q,place,result,live,self.dungeonDossierFocus)
+            self.dungeonDossierCache,q,place,result,live,self.dungeonDossierFocus,self.dungeonDossierChain and review or nil)
         self.dungeonDossier=d or nil
         self.dungeonDossierTab:SetShown(not not d)
         self.dungeonDossierTab.caption:SetText(self.dungeonDossierChain and "Details" or "Chain")
@@ -19724,8 +19754,17 @@ local function buildWindow()
     for i=1,60 do
         local row=button(browse,"",286,32,17,-342-(i-1)*34,function(self)
             if not self.place then return end
-            menu:Hide();chooseBrowseArea(self.place.id)
-            w.selection=self.place.id;w.questOffset=1;w.selectedQuest,w.browseQuest=nil,nil;render()
+            menu:Hide()
+            local target=self.place.id
+            -- Explicit switching can precede the log event which
+            -- withdraws a cached Ready action. Do not poll during draws.
+            if w.mode=="dungeons" and target~=w.renderedPlaceID
+                and safe(w.HasSelectedDungeonPhaseChanged,w,target,nil,true)==true then
+                local stamp=w.result and w.result.levelingOfferIdentity
+                if not stamp or not w:RefreshJourneyEvidence(stamp.level,stamp) then return end
+            end
+            chooseBrowseArea(target)
+            w.selection=target;w.questOffset=1;w.selectedQuest,w.browseQuest=nil,nil;render()
         end)
         row.index=label(row,"GameFontHighlightSmall","",palette.gold);row.index:SetPoint("LEFT",8,0)
         row.name=label(row,"GameFontHighlight","");row.name:SetPoint("TOPLEFT",30,-4);row.name:SetWidth(247);row.name:SetWordWrap(false)
@@ -20288,6 +20327,8 @@ local function buildWindow()
                     and safe(AT.CheckLevelingMaterialChange,result)==true then
                     safe(w.batchView.InvalidateLevelingMaterialProspects,w.batchView)
                     queueRefresh(false,true) -- exact carried-material evidence on the visible forecast only
+                elseif w.batchView and safe(w.batchView.HasMainOutdoorDungeonWorkChange,w.batchView)==true then
+                    queueRefresh(false,true) -- one retained signed outdoor objective; no quest census
                 elseif (w.batchView and w.batchView:IsShown()
                     and (w.batchView.nextQuest==2770 or w.selectedQuest==2770)
                     or w.mode=="dungeons" and (w.renderedPlaceID=="dungeon:zul'farrak" or w.selectedQuest==2770)

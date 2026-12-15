@@ -9684,9 +9684,17 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
             local desk=parent.fieldGuide
             local departed=why=="scout" and desk and desk:ConfirmedChapterDeparture()
             if departed then self:PaintChapter(departed,hasZones);return end
-            self.title:SetText("No verified leveling pickup")
-            self.summary:SetText("Recorded leads aren't confirmed quests. There isn't a verified reason to travel for them.")
-            self.next:SetText("The guide updates as the game reports new offers or quest history.")
+            local work=why=="scout" and frame:RememberMainOutdoorDungeonWork(self)
+            if work then
+                self.tag:SetText("NEXT ACTION / ALREADY IN YOUR LOG")
+                self.title:SetText("Continue your current quest")
+                self.summary:SetText(work.name.."\n"..work.text)
+                self.next:SetText("No verified route for this step.")
+            else
+                self.title:SetText("No verified leveling pickup")
+                self.summary:SetText("Recorded leads aren't confirmed quests. There isn't a verified reason to travel for them.")
+                self.next:SetText("The guide updates as the game reports new offers or quest history.")
+            end
         end
         self.destination="rank"
         self.action.caption:SetText("Preview Top 10 Zones")
@@ -10853,20 +10861,22 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         return false
     end
-    function w:HasSelectedDungeonPhaseChanged(selected,inspectedID)
+    function w:HasSelectedDungeonPhaseChanged(selected,inspectedID,tileOnly)
         local Q=C_QuestLog
         if not Q or type(selected)~="string" then return false end
-        if inspectedID~=nil then
+        if inspectedID~=nil or tileOnly then
             local s=self.result
             local stamp=s and s.levelingOfferIdentity
             -- An individual Browse click can arrive before a native log
             -- event. Only recheck that row on this exact owner's census.
-            if not (id(inspectedID) and stamp and type(stamp.owner)=="table" and stamp.owner==AT.char
+            if not ((tileOnly and inspectedID==nil or id(inspectedID))
+                and stamp and type(stamp.owner)=="table" and stamp.owner==AT.char
                 and stamp.guid and stamp.guid==characterKey() and (stamp.faction=="Alliance" or stamp.faction=="Horde")
                 and stamp.faction==read(UnitFactionGroup,"player") and id(stamp.level) and stamp.level==s.level
                 and stamp.level==read(AT.GetLiveLevelGuideLevel)
                 and id(stamp.rawMapID) and stamp.rawMapID==s.rawPlayerMap
-                and stamp.rawMapID==read(C_Map and C_Map.GetBestMapForUnit,"player")) then return false end
+                and stamp.rawMapID==read(C_Map and C_Map.GetBestMapForUnit,"player")
+                and (not tileOnly or stamp.guid==owner)) then return false end
         end
         for _,p in ipairs(self.result and self.result.places or {}) do
             if p.kind=="dungeon" and p.id==selected then
@@ -10874,7 +10884,21 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     local pickup=q.status=="Pick up" and q.fits and not q.held
                     local objective=q.status=="In log" and q.held and not q.journeyFailed
                     local payable=q.status=="Turn in" and q.held and not q.journeyActiveRepeat
-                    if (not inspectedID or q.id==inspectedID) and id(q.id) and q.confirmed then
+                    if tileOnly then
+                        if payable and id(q.id) and q.confirmed and not (q.journeyUnavailable or q.journeyFailed)
+                            and read(Q.IsQuestFlaggedCompleted,q.id)==false and read(Q.IsRepeatableQuest,q.id)==false
+                            and read(Q.IsQuestDisabledForSession,q.id)==false and read(Q.IsFailed,q.id)==false then
+                            if exactHeldDeparture(Q,q.id) then return true end
+                            local ready=read(Q.ReadyForTurnIn,q.id)
+                            if ready==false or ready==0 then
+                                local held,row=exactVisibleNativeHold(Q,q.id)
+                                if held and row.isHeader==false and row.isHidden==false and row.isTask==false
+                                    and ordinary(row.title) and row.title==q.name and (row.isComplete==false or row.isComplete==0) then
+                                    return true
+                                end
+                            end
+                        end
+                    elseif (not inspectedID or q.id==inspectedID) and id(q.id) and q.confirmed then
                         -- A cached native offer can become ineligible even
                         -- without being accepted or leaving the chart.
                         if pickup and exactHeldDeparture(Q,q.id)
@@ -11072,6 +11096,60 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 end
             end
         end
+    end
+    -- Reuse the one previously signed mixed dungeon/outdoor continuation,
+    -- without changing the dungeon row, ranking, owner or any route action.
+    function frame:ReadMainOutdoorDungeonWork(quest)
+        local s,Q=w.result,C_QuestLog
+        local t=s and s.levelingOfferIdentity
+        local guid=characterKey()
+        if not (quest and quest.id==84330 and quest.held and quest.confirmed and quest.status=="In log"
+            and not (quest.lowXP or quest.journeyFailed or quest.journeyUnavailable or quest.journeyActiveRepeat)
+            and w:IsVisible() and self:IsVisible() and self.areaPicker:IsVisible() and self.areaMode=="leveling"
+            and w.sectionNav and w.sectionNav.current=="leveling" and not self.dungeonManualOwner
+            and AT.db and AT.db.enabled and t and t.owner==AT.char and guid and t.guid==guid
+            and t.faction==read(UnitFactionGroup,"player")
+            and (t.faction=="Alliance" or t.faction=="Horde") and t.level==s.level
+            and id(s.level) and s.level<60 and s.level==read(AT.GetLiveLevelGuideLevel)
+            and s.currentMap==1423 and s.rawPlayerMap==1423 and t.rawMapID==1423
+            and s.currentPlaceID=="zone:1423" and read(C_Map and C_Map.GetBestMapForUnit,"player")==1423
+            and s.listedQuestIDs and s.listedQuestIDs[quest.id] and not (s.hiddenQuestIDs and s.hiddenQuestIDs[quest.id])
+            and not (current and current.record and current.record.skipped and current.record.skipped[quest.id])
+            and Q and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
+            and read(UnitIsDeadOrGhost,"player")==false and read(IsInRaid)==false
+            and read(Q.IsOnQuest,quest.id)==true and read(Q.IsQuestFlaggedCompleted,quest.id)==false
+            and read(Q.IsFailed,quest.id)==false and read(Q.IsQuestDisabledForSession,quest.id)==false
+            and read(Q.ReadyForTurnIn,quest.id)==false and read(AT.HasLevelGuideReadyPopup,quest.id)==false
+            and exactVisibleNativeHold(Q,quest.id)) then return end
+        local step=read(AT.GetLevelGuideDungeonSubstep,quest)
+        if step and step.resolveBeforeEntry and step.map==s.currentMap and safeTitle(step.text) then
+            return {name=quest.name,text=step.text}
+        end
+    end
+    function frame:RememberMainOutdoorDungeonWork(pane)
+        local s=w.result
+        if not (s and s.currentMap==1423 and s.listedQuestIDs and s.listedQuestIDs[84330]) then return end
+        -- Resolve the existing census once while painting this empty pane;
+        -- the bag observer rechecks only this retained exact row.
+        for _,place in ipairs(s.places or {}) do
+            if place.id=="dungeon:stratholme" and place.kind=="dungeon" then
+                for _,q in ipairs(place.quests or {}) do
+                    if q.id==84330 and q.held and q.confirmed and q.status=="In log" then
+                        local work=self:ReadMainOutdoorDungeonWork(q)
+                        self.mainOutdoorDungeonWatch={snapshot=s,owner=AT.char,guid=characterKey(),quest=q,pane=pane,shown=work~=nil}
+                        return work
+                    end
+                end
+                return
+            end
+        end
+    end
+    function frame:HasMainOutdoorDungeonWorkChange()
+        local r=self.mainOutdoorDungeonWatch
+        if not (r and r.snapshot==w.result and r.owner==AT.char and r.guid==characterKey()
+            and w:IsVisible() and self:IsVisible() and self.areaPicker:IsVisible() and self.areaMode=="leveling"
+            and r.pane:IsVisible() and not self.dungeonManualOwner) then return false end
+        return (self:ReadMainOutdoorDungeonWork(r.quest)~=nil)~=r.shown
     end
     function frame:DynamicDungeonContinuation(map,area)
         if not (dynamic and dungeon and id(map) and area and read(IsInInstance)==true) then return end
@@ -14487,6 +14565,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         return true
     end
     local function updateAreas()
+        frame.mainOutdoorDungeonWatch=nil
         if emptyPane then
             emptyPane.finalMarkerApproach=nil
             emptyPane:Hide();emptyPane.chapter,emptyPane.autoPrep,emptyPane.autoBag=nil,nil,nil;emptyPane.resume:Hide()

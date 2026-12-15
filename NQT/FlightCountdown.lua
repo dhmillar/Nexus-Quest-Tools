@@ -217,7 +217,7 @@ local function draw(t)
     elseif trip.duration then
         seconds=math.max(0,trip.duration-elapsed)
         value=math.min(1,elapsed/trip.duration)
-        unit=trip.observedETA and "EST. TIME LEFT" or "TIME LEFT"
+        unit=(trip.observedETA or trip.community) and "EST. TIME LEFT" or "TIME LEFT"
         if seconds<=0 then
             note="Waiting for landing"
         elseif trip.timingKind=="measured" then

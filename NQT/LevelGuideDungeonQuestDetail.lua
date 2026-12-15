@@ -278,7 +278,44 @@ local function focusedLivePhase(cache,q,place,result,who)
     cache.livePhase={row=q,phase=phase,view=view}
     return view
 end
-function AT.GetLevelGuideDungeonQuestDossier(cache,q,place,result,live,focus)
+-- A locked dungeon quest can have an outdoor predecessor absent from
+-- that dungeon's catalog. Use only its freshly computed scoped Review
+-- receipt and a matching captured native recipient, never a starter.
+local function externalReadyPhase(q,node,place,result,who,review)
+    local stamp=get(result,"levelingOfferIdentity")
+    local faction=call(UnitFactionGroup,"player")
+    local level=get(stamp,"level")
+    local raw=get(stamp,"rawMapID")
+    local map=id(get(review,"recipientMap"))
+    local actor=text(get(review,"actor"))
+    local area=text(get(review,"area"))
+    local x,y=get(review,"recipientX"),get(review,"recipientY")
+    if not (get(node,"status")=="ready" and get(review,"phase")=="ready"
+        and get(review,"priorID")==node.id and text(node.title)==get(review,"priorName")
+        and get(review,"blockedID")==q.id and text(q.name)==get(review,"blockedName")
+        and get(review,"place")==place.id and get(review,"owner")==AT.char and get(stamp,"owner")==AT.char
+        and get(review,"guid")==who and get(stamp,"guid")==who and (faction=="Alliance" or faction=="Horde")
+        and get(review,"faction")==faction and get(stamp,"faction")==faction
+        and id(level) and level==get(review,"level") and level==get(result,"level") and level==call(UnitLevel,"player")
+        and id(raw) and raw==get(review,"raw") and raw==call(C_Map and C_Map.GetBestMapForUnit,"player")
+        and map and actor and area and xy(x) and xy(y)
+        and call(C_QuestLog and C_QuestLog.GetQuestUiMapID,node.id,false)==map) then return end
+    local rows=call(get(result,"capturedReadyPOIs"),map,node.id)
+    if type(rows)~="table" or #rows>256 then return end
+    local same
+    for _,r in ipairs(rows) do
+        if get(r,"questID")==node.id then
+            if get(r,"mapID")~=map or get(r,"questGiverName")~=actor or get(r,"x")~=x or get(r,"y")~=y
+                or get(r,"isQuestStart")~=false or get(r,"inProgress")~=false
+                or get(r,"isMapIndicatorQuest")~=false or get(r,"childDepth")~=0 then return end
+            same=true
+        end
+    end
+    if not same then return end
+    return {phase="turn_in",map=map,point={phase="turn_in",map=map,x=x,y=y,name=actor},
+        text=("Turn in to %s in %s (%.1f, %.1f)."):format(actor,area,x*100,y*100),passiveExternal=true}
+end
+function AT.GetLevelGuideDungeonQuestDossier(cache,q,place,result,live,focus,review)
     local who=call(UnitGUID,"player")
     local quest=id(get(q,"id"))
     if not (who and quest and get(place,"kind")=="dungeon" and get(place,"id")) then return end
@@ -311,6 +348,9 @@ function AT.GetLevelGuideDungeonQuestDossier(cache,q,place,result,live,focus)
         item=itemStarter(node.id,result,scoped,cache.reason,who)
     end
     local phase=node.id~=quest and focusedLivePhase(cache,scoped,place,result,who) or nil
+    if not phase and node.id~=quest and not scoped and review and #(cache.places or {})>0 then
+        phase=externalReadyPhase(q,node,place,result,who,review)
+    end
     if phase and phase.phase=="unknown" and (status=="Ready to turn in" or status=="Accepted · In progress") then
         status="Current phase not verified"
     end
@@ -335,6 +375,74 @@ function AT.GetLevelGuideDungeonQuestDossier(cache,q,place,result,live,focus)
     end
     return {id=quest,focus=node.id,node=node,root=root,chain=chain,places=places,reason=cache.reason,
         itemStarter=item,status=status,focusPhase=phase,xp=AT.GetDungeonDossierXP(node,cache)}
+end
+-- Exact historical continuation context only. The client templates in
+-- the retained 71139 observations identify the quests but omit the
+-- controlling links. They must never become unlock or route evidence.
+-- Forever quest reference: https://www.wowhead.com/forever/quest=3444
+-- Windsor recorded progression: https://foreverdb.net/de/quest/4322-jail-break
+local recordedChainDefinitions={
+    [3444]={"The Stone Circle",46,51,440,0,{10556}},
+    [3446]={"Into the Depths",46,51,1417,81,{10466}},
+    [3447]={"Secret of the Circle",46,51,1417,81,{}},
+    [4282]={"A Shred of Hope",50,58,1584,81,{11464,11465}},
+    [4322]={"Jail Break!",50,58,1584,81,{}},
+}
+local recordedChainContext={
+    [3446]={3444,3446,"dungeon:sunken temple","Sunken Temple",7771},
+    [3447]={3444,3447,"dungeon:sunken temple","Sunken Temple",7771},
+    [4282]={4282,4322,"dungeon:blackrock depths","Blackrock Depths",nil,"Alliance"},
+    [4322]={4282,4322,"dungeon:blackrock depths","Blackrock Depths",nil,"Alliance"},
+}
+local function recordedChainDefinition(quest,actor)
+    local record=recordedChainDefinitions[quest]
+    local template=get(AT.ForeverLevelGuideQuests,quest)
+    local req=get(template,10)
+    if not (record and get(template,9)==record[1] and get(template,1)==record[2]
+        and get(template,2)==record[3] and get(template,3)==record[4] and get(template,4)==record[5]
+        and type(req)=="table" and #req==#record[6]) then return end
+    for i,item in ipairs(record[6]) do
+        if get(req[i],1)~=2 or get(req[i],2)~=item or get(req[i],3)~=1 then return end
+    end
+    if actor then
+        local found
+        for _,row in ipairs(get(AT.LevelGuideQuestGivers,quest) or {}) do
+            if get(row,1)==1446 and get(row,4)==0 and get(row,5)==actor
+                and get(row,6)=="Marvon Rivetseeker" then found=true;break end
+        end
+        if not found then return end
+    end
+    return record[1]
+end
+function AT.GetDungeonDossierRecordedSequence(dossier,place,result)
+    local quest=id(get(dossier,"id"))
+    local record=quest and recordedChainContext[quest]
+    if not (record and get(dossier,"focus")==quest and get(place,"kind")=="dungeon"
+        and get(place,"id")==record[3] and get(place,"name")==record[4]
+        and get(dossier,"status")~="Different faction") then return end
+    local chain=get(dossier,"chain")
+    local nodes=get(chain,"byID")
+    local other=quest==record[1] and record[2] or record[1]
+    if not (nodes and get(nodes,quest) and not get(nodes,other) and get(chain,"cycle")==false) then return end
+    local stamp=get(result,"levelingOfferIdentity")
+    local who,faction=call(UnitGUID,"player"),call(UnitFactionGroup,"player")
+    local level=get(result,"level")
+    local locale=call(GetLocale)
+    if not (who and type(AT.char)=="table" and get(stamp,"guid")==who and get(stamp,"owner")==AT.char
+        and get(stamp,"faction")==faction and (faction=="Horde" or faction=="Alliance")
+        and (not record[6] or record[6]==faction) and id(level)
+        and level==get(stamp,"level") and level==call(UnitLevel,"player")
+        and level>=recordedChainDefinitions[quest][2] and (locale=="enUS" or locale=="enGB")
+        and call(AT.ForeverDungeonForQuest,quest,record[4])==record[4]) then return end
+    local api=C_QuestLog
+    for _,n in ipairs({record[1],record[2]}) do
+        if call(api and api.IsRepeatableQuest,n)==true or call(api and api.IsQuestReplayable,n)==true then return end
+    end
+    local from,to=recordedChainDefinition(record[1],record[5]),recordedChainDefinition(record[2],record[5])
+    if from and to then
+        return ("Recorded order (advisory)\n#%d %s, then #%d %s\nThis does not confirm pickup or prerequisites."):format(
+            record[1],from,record[2],to)
+    end
 end
 function AT.GetDungeonDossierChainText(chain,node)
     if not (chain and node) then return end
