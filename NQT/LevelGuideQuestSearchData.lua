@@ -593,7 +593,7 @@ local function allows(q,side)
     end
     return true
 end
-local function nativeContact(q,row,side)
+local function nativeContact(q,row,side,checkAbsence)
     local w=(AT.ForeverObservedOfferContacts or {})[q]
     if not w or w[3]~=side or w[5]~=row.title then return end
     if type(GetBuildInfo)~="function" then return end
@@ -604,9 +604,12 @@ local function nativeContact(q,row,side)
         (build==71139 or build==71309 or build==71346) and (locale=="enUS" or locale=="enGB")) then return end
     local matches=call(C_QuestLog and C_QuestLog.GetQuestsOnMap,w[2])
     if type(matches)~="table" or #matches>2000 then return end
-    local here
+    local count=#matches
+    local here,absent=nil,checkAbsence and count<=128
     for _,r in ipairs(matches) do
-        if field(r,"questID")==q then
+        local quest=field(r,"questID")
+        if not id(quest) then absent=false end
+        if quest==q then
             local x,y=field(r,"x"),field(r,"y")
             local who=field(r,"questGiverName")
             if not (field(r,"isQuestStart")==true and field(r,"inProgress")==false and field(r,"mapID")==w[2]
@@ -618,7 +621,15 @@ local function nativeContact(q,row,side)
             here={w[2],x,y,side,w[1],w[4],0}
         end
     end
-    return here
+    if absent and not here then
+        local seen=0
+        for k in pairs(matches) do
+            if not id(k) or k>count then return here end
+            seen=seen+1
+        end
+        absent=seen==count
+    end
+    return here,absent and here==nil or nil
 end
 -- Data from Efficient Games (https://efficient.games), licensed CC BY 4.0
 -- (https://creativecommons.org/licenses/by/4.0/). Adapted: only checked
@@ -861,6 +872,49 @@ local function recordedNpcDespiteItem(q,row,side,owner,db,camp,item)
     end
     return found
 end
+-- Passive historical search contacts only. Adapted from the Efficient Games
+-- EG Live Link NPC offers + interaction locations, CC BY 4.0:
+-- https://creativecommons.org/licenses/by/4.0/
+-- https://github.com/JIVESCORP/eg-link-output-wowf/tree/4b50025901f5978b3316423de0987830645e38ad/data/wowf
+-- Separate build captures identify the exact quest, actor, faction and chart.
+-- The displayed sample is within a tight recorded cluster. It is neither
+-- the NPC's exact location nor evidence of a current offer.
+local recordedMissingSearchContacts={
+ [219]={1,349,1433,2322,1277,"Corporal Keeshan","Missing In Action",71309,19,25,44,0},
+ [275]={1,1244,1437,5620,4049,"Rethiel the Greenwarden","Blisters on the Land",71309,20,26,11,0},
+ [276]={1,1244,1437,5625,4037,"Rethiel the Greenwarden","Tramping Paws",71139,20,21,11,0},
+ [277]={1,1244,1437,5620,4049,"Rethiel the Greenwarden","Fire Taboo",71309,20,23,11,0},
+ [281]={1,1242,1437,836,5853,"Karl Boran","Reclaiming Goods",71309,20,25,11,0},
+ [299]={1,1077,1437,3878,5239,"Prospector Whelgar","Uncovering the Past",71309,22,27,11,0},
+ [471]={1,2094,1437,852,5581,"James Halloran","Apprentice's Duties",71139,18,26,11,0},
+ [948]={1,3583,1439,3737,4368,"Barithras Moonshade","Onu",71139,12,17,148,0},
+ [98072]={1,2094,1437,855,5574,"James Halloran","Crocs of the Sky",71309,19,27,11,0},
+ [98245]={1,270637,1437,4933,4205,"Howin Kindfeather","Razormaw Needling",71309,21,29,11,0},
+ [98246]={1,270637,1437,4933,4205,"Howin Kindfeather","Trying Times",71309,21,29,11,0},
+ [98283]={1,1244,1437,5620,4049,"Rethiel the Greenwarden","Carnage",71309,22,30,11,1},
+}
+local function recordedMissingSearchContact(q,row,side,owner,db,noCurrentOffer)
+    local r=recordedMissingSearchContacts[q]
+    if not (noCurrentOffer and r and r[1]==side and r[7]==row.title and owner and type(AT.char)=="table"
+        and call(GetLocale)=="enUS" and type(GetBuildInfo)=="function") then return end
+    local d=field(AT.ForeverLevelGuideQuests,q)
+    if not (field(d,1)==r[9] and field(d,2)==r[10] and field(d,3)==r[11] and field(d,4)==r[12]
+        and field(d,9)==r[7]) then return end
+    local ok,version,b=pcall(GetBuildInfo)
+    b=plain(b) and tonumber(b)
+    if not (ok and plain(version) and version=="1.60.1" and (b==71139 or b==71309 or b==71346) and b>=r[8]) then return end
+    for _,set in ipairs({AT.LevelGuideQuestGivers or false,AT.LevelGuideMoreOffers or false,db.Starts or false}) do
+        if not plain(set) or type(set)~="table" or not plain(set[q]) or set[q]~=nil then return end
+    end
+    local w=field(AT.ForeverObservedOfferContacts,q)
+    if not (field(w,1)==r[2] and field(w,2)==r[3] and field(w,3)==side and field(w,4)==r[6]
+        and field(w,5)==r[7] and id(field(w,6)) and b>=w[6] and coords(field(w,7),field(w,8))
+        and math.abs(w[7]-r[4]/10000)+math.abs(w[8]-r[5]/10000)<=.004) then return end
+    local info=call(C_Map and C_Map.GetMapInfo,r[3])
+    local area,kind=caption(field(info,"name")),field(info,"mapType")
+    if not (area and field(info,"mapID")==r[3] and (kind==3 or kind==2 and r[3]>=1453 and r[3]<=1458)) then return end
+    return {quest=q,side=side,actor=r[2],map=r[3],x=r[4]/10000,y=r[5]/10000,name=r[6],area=area,owner=owner,character=AT.char}
+end
 function AT.GetLevelGuideQuestSearchGivers(q,includeObject)
     local row=id(q) and build().byID[q]
     if not row then return end
@@ -894,7 +948,7 @@ function AT.GetLevelGuideQuestSearchGivers(q,includeObject)
             if r[4]==3-side and (r[7]==nil or r[7]==0) and id(r[5]) then opposing[r[5]]=true end
         end
     end
-    local object,other,invalid
+    local object,other,invalid,noCurrentOffer
     local function offer(r,provenance)
         local map,x,y,sideOf,npc,name,kind=unpack(r)
         if sideOf~=0 and sideOf~=side then
@@ -924,7 +978,8 @@ function AT.GetLevelGuideQuestSearchGivers(q,includeObject)
         local contact=field(camp,3)
         if #data.options==0 and contact then offer(contact,"recorded") end
         if #data.options==0 then
-            local native=nativeContact(q,row,side)
+            local native
+            native,noCurrentOffer=nativeContact(q,row,side,includeObject==true and recordedMissingSearchContacts[q]~=nil)
             if native then offer(native,"current") end
         end
     end
@@ -943,6 +998,9 @@ function AT.GetLevelGuideQuestSearchGivers(q,includeObject)
     if includeObject==true and data.reason=="object" and object
         and not (other or invalid or field(AT.LevelGuideWorldStartAreas,q)) then
         data.objectPreview=recordedObjectStart(q,row,side,data.owner,items,extra,authored)
+    end
+    if includeObject==true and data.reason=="missing" and camp==nil then
+        data.recordedMissingContact=recordedMissingSearchContact(q,row,side,data.owner,db,noCurrentOffer)
     end
     return data
 end

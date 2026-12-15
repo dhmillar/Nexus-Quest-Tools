@@ -48,8 +48,8 @@ local function hide()
     if label then label:Hide() end
 end
 
-local function update()
-    if not AT.db or AT.db.enabled == false or read(AT.IsOpenMapPadSurfaceActive) == true
+local function update(map)
+    if read(AT.IsOpenMapPadSurfaceActive) == true
         or read(AT.IsOpenMapDungeonSurfaceActive) == true then
         hide()
         return
@@ -57,8 +57,6 @@ local function update()
     local ok, stitched = member(OpenMapAPI, "IsStitched")
     if ok and read(stitched) == true then hide(); return end
 
-    local map = WorldMapFrame
-    if not readable(map) or frameRead(map, "IsVisible") ~= true then hide(); return end
     local found, view = member(map, "ScrollContainer")
     if not found or not readable(view) or frameRead(view, "IsMouseOver") ~= true then hide(); return end
     local x, y = frameRead(view, "GetNormalizedCursorPosition")
@@ -89,14 +87,84 @@ local function update()
     label:Show()
 end
 
+local owner
+local watched=setmetatable({},{__mode="k"})
+local listening,updating,elapsed
+local function enabled()
+    return AT.db and AT.db.enabled~=false
+end
+local function stop()
+    if updating then driver:SetScript("OnUpdate",nil);updating=nil end
+    elapsed=0
+    hide()
+end
+local function tick(_,dt)
+    if not enabled() then AT.RefreshMapCoordinates();return end
+    elapsed=elapsed+dt
+    if elapsed<.35 then return end
+    elapsed=0
+    local map=WorldMapFrame
+    if not ordinary(map) or owner~=map or not readable(map)
+        or frameRead(map,"IsVisible")~=true then
+        AT.RefreshMapCoordinates()
+        return
+    end
+    update(map)
+end
+local function bind(map)
+    if not readable(map) then return false end
+    local ok,hook=member(map,"HookScript")
+    if not ok or type(hook)~="function" then return false end
+    local entry=watched[map]
+    if not entry then entry={};watched[map]=entry end
+    if not entry.show then
+        entry.show=pcall(hook,map,"OnShow",function(self)
+            if enabled() and ordinary(WorldMapFrame) and self==WorldMapFrame then AT.RefreshMapCoordinates() end
+        end)
+    end
+    if not entry.hide then
+        entry.hide=pcall(hook,map,"OnHide",function(self)
+            if self==owner then stop() end
+        end)
+    end
+    return entry.show and entry.hide
+end
+local function watchLateHost(want)
+    if listening==want then return end
+    listening=want
+    if want then driver:RegisterEvent("ADDON_LOADED")
+    else driver:UnregisterEvent("ADDON_LOADED") end
+end
+
+function AT.RefreshMapCoordinates()
+    if not enabled() then
+        if driver then watchLateHost(false);stop() end
+        owner=nil
+        return
+    end
+    local map=WorldMapFrame
+    local waiting=ordinary(map) and map==nil
+    local bound=bind(map)
+    if not driver and (waiting or bound) then
+        driver=CreateFrame("Frame")
+        driver:SetScript("OnEvent",function(_,event,addon)
+            if event=="ADDON_LOADED" and enabled()
+                and (addon=="Blizzard_WorldMap" or readable(WorldMapFrame)) then AT.RefreshMapCoordinates() end
+        end)
+    end
+    if not driver then return end
+    watchLateHost(waiting)
+    if not bound then owner=nil;stop();return end
+    owner=map
+    if frameRead(map,"IsVisible")~=true then stop();return end
+    if not updating then
+        elapsed=0
+        updating=true
+        driver:SetScript("OnUpdate",tick)
+    end
+    update(map)
+end
+
 function AT.InitMapCoordinates()
-    if driver or not CreateFrame then return end
-    driver = CreateFrame("Frame")
-    local elapsed = 0
-    driver:SetScript("OnUpdate", function(_, dt)
-        elapsed = elapsed + dt
-        if elapsed < .35 then return end
-        elapsed = 0
-        update()
-    end)
+    if CreateFrame then AT.RefreshMapCoordinates() end
 end

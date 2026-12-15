@@ -1406,9 +1406,20 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         chartPrev:SetShown(#groups>1);chartNext:SetShown(#groups>1)
         self:PaintGiverMap()
         local options=active and active.options or {}
+        local recorded=data and tab(data.recordedMissingContact)
+        if recorded and not (self.leftMode=="map" and data.reason=="missing" and #options==0
+            and not (choice or object or npc) and recorded.quest==self.selected
+            and recorded.owner==self.character and rawequal(recorded.character,self.owner)
+            and currentObjectScope(recorded)) then
+            if self.leftMode=="map" then data.recordedMissingContact=nil end
+            recorded=nil
+        end
         giverTitle:SetText(object and "QUEST START MAP" or "QUEST GIVER MAP")
-        objectNote:SetText(npc and npcOfferAreaLabel or pickupAreaLabel)
-        objectNote:SetShown(object~=nil or npc~=nil)
+        if recorded then
+            clipped(objectNote,("Pickup unconfirmed. Approx. %s (%.1f, %.1f)"):format(
+                recorded.area,recorded.x*100,recorded.y*100),w-20)
+        else objectNote:SetText(npc and npcOfferAreaLabel or pickupAreaLabel) end
+        objectNote:SetShown(object~=nil or npc~=nil or recorded~=nil)
         local many=#options>1 or #options==1 and data and #data.options>1
         giverPrev:SetShown(many);giverNext:SetShown(many)
         location:SetWidth(many and w-67 or w-14)
@@ -1416,6 +1427,8 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             clipped(location,"Object: "..object.name,w-20)
         elseif npc then
             clipped(location,"NPC: "..npc.name,w-20)
+        elseif recorded then
+            clipped(location,"Recorded NPC: "..recorded.name,w-20)
         else
             location:SetText(choice and choice.name or (#options>0 and ("Choose a giver (%d)"):format(#options)
                 or self.selected and (giverWhy[data and data.reason] or giverWhy.missing) or "Select a quest"))
@@ -2223,6 +2236,8 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         local active=self.giverCharts and self.giverCharts[self.giverChart or 0]
         local recorded=active and (active.objectPreview or active.npcOfferPreview)
         if recorded and not currentObjectScope(recorded) then self:PaintGiver() end
+        local contact=self.leftMode=="map" and self.giverData and self.giverData.recordedMissingContact
+        if contact and not currentObjectScope(contact) then self:PaintGiver() end
     end
     function pane:Layout(w,h)
         local pad,header,gap=17,94,12

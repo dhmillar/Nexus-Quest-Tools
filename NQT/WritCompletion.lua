@@ -231,9 +231,34 @@ local function refreshClassicAuction()
     end
 end
 
+local function readable(v)
+    return not issecretvalue or not issecretvalue(v)
+end
+
+local function hasPending(v)
+    return not readable(v) or v~=nil
+end
+
+local function rowKey(rowData)
+    if readable(rowData) and type(rowData)=="table" then return rowData.itemKey end
+end
+
+local function keyID(key)
+    if readable(key) and type(key)=="table" then return itemID(key.itemID) end
+end
+
 local function paintCell(cell,itemKey)
-    if cell.pendingItemID or type(itemKey)~="table" then hide(cell);return end
-    paint(cell,cell.Icon,itemKey.itemID)
+    if not enabled() or hasPending(cell.pendingItemID) then hide(cell);return end
+    local id=keyID(itemKey)
+    if not questID(id) or id~=keyID(rowKey(cell.rowData)) then hide(cell);return end
+    -- Stock blanks the row label when a key is pending, but may leave the old
+    -- icon in place. Hiding the pooled cell resets pendingItemID, not the label.
+    -- The native label is only a render-readiness signal, never item identity.
+    local label=cell.Text
+    if not readable(label) or not label then hide(cell);return end
+    local rendered=call(label.GetText,label)
+    if not readable(rendered) or type(rendered)~="string" or rendered=="" then hide(cell);return end
+    paint(cell,cell.Icon,id)
 end
 
 local function visitCells(row,depth)
@@ -243,11 +268,10 @@ local function visitCells(row,depth)
             hooked[row]=true
             hook(row,"UpdateDisplay",paintCell)
             hook(row,"ClearDisplay",hide)
-            hook(row,"Populate",function(cell,data) paintCell(cell,type(data)=="table" and data.itemKey) end)
+            hook(row,"Populate",function(cell,data) paintCell(cell,rowKey(data)) end)
             watchHide(row,hide)
         end
-        local data=row.rowData
-        paintCell(row,type(data)=="table" and data.itemKey)
+        paintCell(row,rowKey(row.rowData))
     elseif depth>0 and type(row.GetChildren)=="function" then
         for _,child in ipairs({row:GetChildren()}) do visitCells(child,depth-1) end
     end
@@ -274,6 +298,9 @@ local function paintDisplay(display)
     local button=display.ItemButton
     if not button then return end
     modernOwners[button]=true
+    -- SetItemKey can leave the last listing's link and icon visible until
+    -- the selected item's metadata loads; never mark the previous listing.
+    if not enabled() or hasPending(display.pendingItemKey) then hide(button);return end
     paint(button,button.icon or button.Icon,call(display.GetItemID,display) or call(display.GetItemLink,display))
 end
 

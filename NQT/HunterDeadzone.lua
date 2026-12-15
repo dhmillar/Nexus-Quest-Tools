@@ -1,6 +1,7 @@
 local _, AT = ...
 
 local icon, watcher
+local subscribed,polling
 local elapsed = 0
 local INTERVAL = 0.08
 local ICON_SIZE = 45
@@ -23,6 +24,11 @@ local function call(fn, ...)
     if type(fn) ~= "function" then return end
     local ok, a, b = pcall(fn, ...)
     if ok then return a, b end
+end
+
+local function hunter()
+    local _,class=call(UnitClass,"player")
+    return readable(class,"string") and class=="HUNTER"
 end
 
 local function spellRange(id)
@@ -71,6 +77,31 @@ local function platePoint(unit, width, height, uiScale)
     if x >= 0 and x <= width and y >= 0 and y <= height then return x, y end
 end
 
+-- Reacquire only on enable, zone entry, or deliberate Move preview.
+-- The visible registry can recover a personal token when a nameplate
+-- already existed while this optional feature was asleep.
+local function recoverPersonalPlate()
+    ownPlateUnit=nil
+    local api=C_NamePlate
+    if not api then return end
+    local direct=call(api.GetNamePlateForUnit,"player")
+    if readable(direct,"table") and call(direct.IsForbidden,direct)==false
+        and call(direct.IsVisible,direct)==true then return end
+    local plates=call(api.GetNamePlates)
+    if not readable(plates,"table") then return end
+    for i=1,math.min(#plates,64) do
+        local plate=plates[i]
+        if readable(plate,"table") and call(plate.IsForbidden,plate)==false
+            and call(plate.IsVisible,plate)==true then
+            local unit=call(function() return plate.namePlateUnitToken end)
+            if readable(unit,"string") and unit:match("^nameplate%d+$")
+                and boolean(call(UnitIsUnit,unit,"player"))==true then
+                ownPlateUnit=unit;return
+            end
+        end
+    end
+end
+
 local function anchor()
     local width, height, scale = UIParent:GetWidth(), UIParent:GetHeight(), UIParent:GetEffectiveScale()
     local x, y
@@ -115,26 +146,6 @@ local function endDrag()
     dragX, dragY = nil, nil
 end
 
-local function tick(_, dt)
-    elapsed = elapsed + dt
-    if elapsed < INTERVAL then return end
-    elapsed = 0
-    if not fighting() then watcher:SetScript("OnUpdate", nil); if not preview then icon:Hide() end; return end
-    paint()
-end
-
-function AT.RefreshHunterDeadzone()
-    if not watcher then return end
-    elapsed = 0
-    if fighting() then
-        watcher:SetScript("OnUpdate", tick)
-        paint()
-    else
-        watcher:SetScript("OnUpdate", nil)
-        if not preview then icon:Hide() end
-    end
-end
-
 local function ensureIcon()
     if icon then return end
     icon = CreateFrame("Frame", nil, UIParent)
@@ -158,53 +169,114 @@ local function ensureIcon()
     icon:Hide()
 end
 
+local events={"PLAYER_ENTERING_WORLD","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED",
+    "PLAYER_TARGET_CHANGED","PLAYER_DEAD","PLAYER_ALIVE","NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED"}
+
+local function stopTick()
+    elapsed=0
+    if polling then
+        polling=nil
+        watcher:SetScript("OnUpdate",nil)
+    end
+end
+local function tick(_,dt)
+    elapsed=elapsed+dt
+    if elapsed<INTERVAL then return end
+    elapsed=0
+    if not enabled() then AT.RefreshHunterDeadzone();return end
+    if not fighting() then stopTick();if not preview then icon:Hide() end;return end
+    paint()
+end
+
+local function endPreview()
+    if not preview then return end
+    endDrag()
+    preview=false
+    icon:SetFrameStrata("MEDIUM")
+    icon:EnableMouse(false)
+    icon:Hide()
+end
+
+local function onEvent(_,event,unit)
+    if not subscribed or not enabled() then AT.RefreshHunterDeadzone();return end
+    if event=="NAME_PLATE_UNIT_ADDED" then
+        if not readable(unit,"string") then return end
+        local owner=boolean(call(UnitIsUnit,unit,"player"))
+        if owner==true then ownPlateUnit=unit
+        elseif unit==ownPlateUnit then ownPlateUnit=nil
+        else return end
+    elseif event=="NAME_PLATE_UNIT_REMOVED" then
+        if not readable(unit,"string") or unit~=ownPlateUnit then return end
+        ownPlateUnit=nil
+    elseif event=="PLAYER_ENTERING_WORLD" then
+        if hunter() then recoverPersonalPlate() end
+    elseif event=="PLAYER_REGEN_ENABLED" or event=="PLAYER_DEAD" then
+        stopTick()
+        if not preview then icon:Hide() end
+        return
+    end
+    AT.RefreshHunterDeadzone()
+end
+
+function AT.RefreshHunterDeadzone()
+    local isHunter=hunter()
+    if not isHunter then endPreview() end
+    if not isHunter or not enabled() then
+        stopTick()
+        if subscribed then
+            for _,event in ipairs(events) do watcher:UnregisterEvent(event) end
+            subscribed=nil
+        end
+        ownPlateUnit=nil
+        if icon and not preview then icon:Hide() end
+        return
+    end
+    ensureIcon()
+    if not watcher then
+        watcher=CreateFrame("Frame",nil,UIParent)
+        watcher:SetScript("OnEvent",onEvent)
+    end
+    if not subscribed then
+        for _,event in ipairs(events) do watcher:RegisterEvent(event) end
+        subscribed=true
+        recoverPersonalPlate()
+    end
+    elapsed=0
+    if not preview and fighting() then
+        if not polling then
+            watcher:SetScript("OnUpdate",tick)
+            polling=true
+        end
+        paint()
+    else
+        stopTick()
+        if not preview then icon:Hide() end
+    end
+end
+
 function AT.IsHunterDeadzonePreview()
-    return preview == true
+    return preview==true
 end
 
 function AT.SetHunterDeadzonePreview(on)
-    if (on == true) == (preview == true) then return end
-    ensureIcon()
-    if on then
-        preview = true
-        icon:SetFrameStrata("TOOLTIP")
-        icon:EnableMouse(true)
-        position()
-        icon:Show()
-    else
-        endDrag()
-        preview = false
-        icon:SetFrameStrata("MEDIUM")
-        icon:EnableMouse(false)
-        icon:Hide()
+    if (on==true)==(preview==true) then return end
+    if not on then
+        endPreview()
         AT.RefreshHunterDeadzone()
+        return
     end
+    if not hunter() then return end
+    ensureIcon()
+    preview=true
+    stopTick()
+    icon:SetFrameStrata("TOOLTIP")
+    icon:EnableMouse(true)
+    if not subscribed then recoverPersonalPlate() end
+    position()
+    if not subscribed then ownPlateUnit=nil end
+    icon:Show()
 end
 
 function AT.InitHunterDeadzone()
-    local _, class = call(UnitClass, "player")
-    if class ~= "HUNTER" or watcher then return end
-    ensureIcon()
-    watcher = CreateFrame("Frame", nil, UIParent)
-    for _, event in ipairs({"PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
-        "PLAYER_TARGET_CHANGED", "PLAYER_DEAD", "PLAYER_ALIVE", "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED"}) do
-        watcher:RegisterEvent(event)
-    end
-    watcher:SetScript("OnEvent", function(_, event, unit)
-        if event == "NAME_PLATE_UNIT_ADDED" then
-            if not readable(unit, "string") or boolean(call(UnitIsUnit, unit, "player")) ~= true then return end
-            ownPlateUnit = unit
-        elseif event == "NAME_PLATE_UNIT_REMOVED" then
-            if not readable(unit, "string") or unit ~= ownPlateUnit then return end
-            ownPlateUnit = nil
-        elseif event == "PLAYER_ENTERING_WORLD" then
-            ownPlateUnit = nil
-        elseif event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_DEAD" then
-            watcher:SetScript("OnUpdate", nil)
-            if not preview then icon:Hide() end
-            return
-        end
-        AT.RefreshHunterDeadzone()
-    end)
     AT.RefreshHunterDeadzone()
 end

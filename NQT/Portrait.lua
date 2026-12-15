@@ -4,7 +4,8 @@ local buttonGroups = {
     "MultiBarRightButton", "MultiBarLeftButton", "MultiBar5Button",
     "MultiBar6Button", "MultiBar7Button",
 }
-local portraits, scheduled = {}, false
+local portraits, scheduled = {}, nil
+local watcher,observing,syncLifecycle
 local fireCat = "Interface\\AddOns\\NQT\\MinimapAT.tga"
 local questionMark = "interface\\icons\\inv_misc_questionmark"
 
@@ -59,11 +60,16 @@ local function hideAll()
     end
 end
 
+local function enabled()
+    return AT.db and AT.db.enabled~=false
+end
+
 function AT.RefreshPortrait()
+    if syncLifecycle then syncLifecycle() end
+    if not enabled() then hideAll();return end
     if InCombatLockdown() then return end
     if not (GetActionInfo and AT.IsOwnTargetMacro) then return end
     local name = AT.GetTargetName()
-    if AT.db and AT.db.enabled == false then name = nil end
     local takePortrait = SetPortraitTexture and matchingTarget(name)
     local displayID = name and SetPortraitTextureFromCreatureDisplayID and AT.GetQuestMobDisplayID
         and AT.GetQuestMobDisplayID(name)
@@ -121,18 +127,23 @@ function AT.RefreshPortrait()
     end
 end
 
+local function cancelPending()
+    local job=scheduled
+    scheduled=nil
+    if job and job.timer and job.timer.Cancel then pcall(job.timer.Cancel,job.timer) end
+end
 local function queue()
-    if InCombatLockdown() then return end
-    if scheduled then return end
-    if C_Timer and C_Timer.After then
-        scheduled = true
-        C_Timer.After(0, function()
-            scheduled = false
-            AT.RefreshPortrait()
-        end)
-    else
-        AT.RefreshPortrait()
+    if not enabled() or InCombatLockdown() or scheduled then return end
+    local job={}
+    scheduled=job
+    local function run()
+        if scheduled~=job then return end
+        scheduled=nil
+        if enabled() then AT.RefreshPortrait() end
     end
+    if C_Timer and C_Timer.NewTimer then job.timer=C_Timer.NewTimer(0,run)
+    elseif C_Timer and C_Timer.After then C_Timer.After(0,run)
+    else run() end
 end
 
 local barChanges = {
@@ -140,27 +151,36 @@ local barChanges = {
     UPDATE_MACROS=true, UPDATE_SHAPESHIFT_FORM=true, UPDATE_OVERRIDE_ACTIONBAR=true,
     UPDATE_VEHICLE_ACTIONBAR=true, UPDATE_POSSESS_BAR=true,
 }
+local events={
+    "PLAYER_ENTERING_WORLD", "PLAYER_TARGET_CHANGED", "UNIT_PORTRAIT_UPDATE", "UNIT_MODEL_CHANGED",
+    "ACTIONBAR_SLOT_CHANGED", "ACTIONBAR_PAGE_CHANGED", "UPDATE_BONUS_ACTIONBAR", "UPDATE_MACROS",
+    "UPDATE_SHAPESHIFT_FORM", "UPDATE_OVERRIDE_ACTIONBAR", "UPDATE_VEHICLE_ACTIONBAR", "UPDATE_POSSESS_BAR",
+    "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
+}
+syncLifecycle=function()
+    if not watcher then return end
+    local want=enabled() and true or false
+    if observing==want then return end
+    observing=want
+    for _,event in ipairs(events) do
+        pcall(want and watcher.RegisterEvent or watcher.UnregisterEvent,watcher,event)
+    end
+    if not want then cancelPending() end
+end
 
-local initialized
 function AT.InitPortrait()
-    if initialized then return end
-    initialized = true
-    local events = CreateFrame("Frame")
-    for _, event in ipairs({
-        "PLAYER_ENTERING_WORLD", "PLAYER_TARGET_CHANGED", "UNIT_PORTRAIT_UPDATE", "UNIT_MODEL_CHANGED",
-        "ACTIONBAR_SLOT_CHANGED", "ACTIONBAR_PAGE_CHANGED", "UPDATE_BONUS_ACTIONBAR", "UPDATE_MACROS",
-        "UPDATE_SHAPESHIFT_FORM", "UPDATE_OVERRIDE_ACTIONBAR", "UPDATE_VEHICLE_ACTIONBAR", "UPDATE_POSSESS_BAR",
-        "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
-    }) do pcall(events.RegisterEvent, events, event) end
-    events:SetScript("OnEvent", function(_, event, unit)
+    if watcher then return end
+    watcher=CreateFrame("Frame")
+    watcher:SetScript("OnEvent",function(_,event,unit)
+        if not enabled() then AT.RefreshPortrait();return end
         if InCombatLockdown() then
             if barChanges[event] then hideAll() end
             return
         end
-        if (event == "UNIT_PORTRAIT_UPDATE" or event == "UNIT_MODEL_CHANGED") and (not ordinary(unit) or (unit and unit ~= "target")) then
-            return
-        end
+        if (event=="UNIT_PORTRAIT_UPDATE" or event=="UNIT_MODEL_CHANGED")
+            and (not ordinary(unit) or (unit and unit~="target")) then return end
         queue()
     end)
+    syncLifecycle()
     queue()
 end

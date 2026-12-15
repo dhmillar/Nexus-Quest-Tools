@@ -770,6 +770,49 @@ function AT.GetLevelGuideCampaignRule(q,d)
         return r
     end
 end
+-- The six observed Horde Jangdor offers may wake the already-visible
+-- Auto guide on Search return. The campaign still owns their eligibility.
+local leatherSearchByPaid={}
+for q=2855,2860 do
+    local r=campaign[q]
+    if r and r[6]==2 and r[8]==1444 and r[9]==7854 and r[10]==225 and not r[11] then
+        for _,paid in ipairs(r[7] or {}) do
+            local bucket=leatherSearchByPaid[paid] or {}
+            bucket[#bucket+1]=q;leatherSearchByPaid[paid]=bucket
+        end
+    end
+end
+function AT.GetFeralasLeatherSearchPayout(paid,chart,s,target,latest)
+    local bucket=leatherSearchByPaid[paid]
+    if not bucket or #bucket>3 or chart~=1444 then return end
+    local function scoped(view)
+        local stamp=view and view.levelingOfferIdentity
+        local skill=view and view.leatherEligibility
+        local build=skill and skill.build
+        return stamp and skill and stamp.faction=="Horde" and view.currentPlaceID=="zone:1444"
+            and view.currentMap==1444 and view.rawPlayerMap==1444 and stamp.rawMapID==1444
+            and skill.tier==225 and (build==71139 or build==71309 or build==71346)
+    end
+    if not scoped(s) or (latest and not scoped(latest)) then return end
+    local function clear(view,q)
+        return type(view.listedQuestIDs)=="table" and type(view.pendingAccepted)=="table"
+            and type(view.hiddenQuestIDs)=="table" and type(view.retiredPending)=="table"
+            and not (field(view.listedQuestIDs,q) or field(view.pendingAccepted,q)
+            or field(view.hiddenQuestIDs,q) or field(view.retiredPending,q))
+    end
+    for _,q in ipairs(bucket) do
+        local r=AT.GetLevelGuideCampaignRule(q,field(AT.ForeverLevelGuideQuests,q))
+        if (not target or q==target) and r==campaign[q] and field(s.completed,q)==false
+            and clear(s,q) and (not latest or field(latest.completed,q)==false and clear(latest,q)) then
+            local settled=true
+            for _,prior in ipairs(r[7]) do
+                if prior~=paid and (field(s.completed,prior)~=true or not clear(s,prior)
+                    or latest and (field(latest.completed,prior)~=true or not clear(latest,prior))) then settled=false;break end
+            end
+            if settled then return r end
+        end
+    end
+end
 function AT.IsLevelGuideCampaignOffer(rule,offer,chart)
     if not (rule and offer and positive(rule[9]) and rule[8]==chart and offer.entity==rule[9]
         and safe(IsInInstance)==false) then return false end
@@ -1202,6 +1245,7 @@ do
                 if entry.side==side and s.level>=entry.minimum and unheldSearchTarget(entry.quest) then return true end
             end
         end
+        return AT.GetFeralasLeatherSearchPayout(paid,chart,s)~=nil
     end
     function AT.IsDeferredLevelingSearchGroup(q,rule)
         return rule~=nil and rule==outdoorPaidGroup[q] and type(rule[10])=="table"
@@ -3433,14 +3477,6 @@ function AT.BuildLevelGuide(playerLevel,size)
     -- The live client owns the gray threshold. Use a widening Classic-style
     -- estimate only when the API is absent or the requested level is hypothetical.
     if not number(greenRange) or greenRange<0 or greenRange>30 or greenRange~=floor(greenRange) then greenRange=5+floor(level/10) end
-    local function trivial(q,qLevel,clientKnown)
-        local native=level==reported and safe(Q and Q.IsQuestTrivial,q)
-        if native==true then return true end
-        -- Only trust a negative answer for an explicit client offer or log
-        -- entry; an absent quest may report false before its data is loaded.
-        if clientKnown and level==reported and native==false then return false end
-        return positive(qLevel) and qLevel<level-greenRange
-    end
     local race=AT.ReadLevelGuideRaceIdentity()
     local class=AT.ReadLevelGuideClassIdentity()
     local faction=safe(UnitFactionGroup,"player")
@@ -3779,6 +3815,43 @@ function AT.BuildLevelGuide(playerLevel,size)
         pinStarts(safe(C_QuestLine and C_QuestLine.GetAvailableQuestLines,map),p,true,map)
     end
     for map,p in pairs(dungeonMaps) do capturePOIs(map,p) end
+    local function trivial(q,qLevel,clientKnown,localContact)
+        local native=level==reported and safe(Q and Q.IsQuestTrivial,q)
+        if native==true then return true end
+        -- An explicit native answer remains stronger than the secondary
+        -- stock title difficulty, and a catalogue entry alone is not proof.
+        if clientKnown and level==reported and native==false then return false end
+        if native==nil and localContact and projectedOwner and pickupOwner==AT.char
+            and type(currentPOIs)=="table" and plain(currentPOIs) and #currentPOIs<=12
+            and safe(HaveQuestData,q)==true then
+            local function samePlayer()
+                return pickupOwner==AT.char and safe(UnitGUID,"player")==pickupGUID
+                    and safe(UnitFactionGroup,"player")==faction and safe(UnitLevel,"player")==level
+                    and safe(UnitEffectiveLevel,"player")==level
+                    and safe(M and M.GetBestMapForUnit,"player")==rawCurrent
+                    and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
+            end
+            if samePlayer() then
+                -- Camelot's stock title uses this exact per-quest enum. It
+                -- distinguishes scaling as reported by the client, not by
+                -- applying a fixed range to an untyped quest.
+                local enum=field(Enum,"RelativeContentDifficulty")
+                local known={}
+                for _,name in ipairs({"Trivial","Easy","Fair","Difficult","Impossible"}) do
+                    local entry=field(enum,name)
+                    if not number(entry) or entry%1~=0 or known[entry] then known=nil;break end
+                    known[entry]=true
+                end
+                if known then
+                    local value=safe(field(C_PlayerInfo,"GetContentDifficultyQuestForPlayer"),q)
+                    if number(value) and known[value] and samePlayer() then
+                        return value==field(enum,"Trivial")
+                    end
+                end
+            end
+        end
+        return positive(qLevel) and qLevel<level-greenRange
+    end
     -- The active outdoor microchart can have its own server offer list
     -- even when the parent zone reports none. Attribute eligibility to
     -- the verified parent, but never carry microchart XY into zone routes.
@@ -4575,7 +4648,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                     end
                 end
                 if campaign and campaign[10] and canConsider and not h and isDone~=true and p.kind=="zone" then
-                    leather=leather or {tier=level==reported and AT.ReadLevelGuideLeatherTier() or false}
+                    leather=leather or {tier=level==reported and AT.ReadLevelGuideLeatherTier() or false,build=projectedOwner}
                     if campaign[11] and not leather.checked and (leather.tier==false or leather.tier==225) then
                         leather.specialty=level==reported and AT.ReadLevelGuideLeatherSpecialization() or false
                         leather.checked=true
@@ -4902,7 +4975,13 @@ function AT.BuildLevelGuide(playerLevel,size)
                     if not validName(qname) then qname=d and d[9] or "Quest #"..q end
                     local zeroXPRepeat=(q==7806 or q==7812) and d and d[6]==0
                         and safe(Q and Q.IsRepeatableQuest,q)==true
-                    local xpTooLow=trivial(q,qLevel,h~=nil or liveOffer==true) or q==WATER_POUCH_REPEAT or zeroXPRepeat or (d and d[7]==0)
+                    local xpTooLow=trivial(q,qLevel,h~=nil or liveOffer==true,
+                        liveOffer==true and isDone==false and not (h or carried or pendingChain or failed or zeroXPRepeat)
+                        and d and d[4]==0 and positive(d[7]) and q~=WATER_POUCH_REPEAT and p==currentArea and p.kind=="zone"
+                        and p.map==currentMap and p.map==rawCurrent and field(offerEvidence[q],p.id)=="map_offer"
+                        and namedPoint and namedPoint.map==rawCurrent and namedPoint.stockAnonymous==true
+                        and validName(namedPoint.catalogActor) and positive(namedPoint.catalogEntity))
+                        or q==WATER_POUCH_REPEAT or zeroXPRepeat or (d and d[7]==0)
                     local score=AT.ScoreLevelGuideQuest(q,d,level,size,{held=h~=nil,status=status,level=qLevel,
                         shopMap=(h or liveOffer) and p.kind=="zone" and p.map or nil,shopSide=side,
                         dialogueXP=not h and liveOffer and q==openRewardID and currentArea and rawCurrent
@@ -18393,6 +18472,8 @@ function AT.WatchLevelingPaidUnlock(w,paid,before,expires)
                 local linked=strict or field(db and db.GuideChainPredecessors,q.id)
                 local signed=AT.GetLevelGuideOutdoorPaidPrior(q.id,definition,p)
                 local g=q.giver
+                local leather=before and g and g.map==1444 and g.entity==7854 and g.name=="Jangdor Swiftstrider"
+                    and AT.GetFeralasLeatherSearchPayout(paid,p.map,s,q.id,w.result)
                 if not (signed and side and signed[7]==p.map and (signed[6]==0 or signed[6]==side)
                     and g and g.entity==signed[8] and g.name==signed[9]
                     and s.listedQuestIDs and s.listedQuestIDs[paid] and not s.hiddenQuestIDs[paid]) then signed=nil end
@@ -18409,13 +18490,13 @@ function AT.WatchLevelingPaidUnlock(w,paid,before,expires)
                         elseif strict and s.completed[prior]~=true then others=false end
                     end
                 end
-                if (not before or signed and (signed[10]==paid or AT.IsDeferredLevelingSearchGroup(q.id,signed)
+                if (not before or leather or signed and (signed[10]==paid or AT.IsDeferredLevelingSearchGroup(q.id,signed)
                     or AT.IsDeferredLevelingSearchAlternative(q.id,signed,paid,side)))
                     and needs and others and q.fits and q.status=="Locked follow-up" and not q.lowXP
                     and g and g.map==p.map and validPoint(g.x,g.y) and validName(g.name) and positive(g.entity)
                     and not (g.displayOnly or g.startReference or g.pickup) and not ids[q.id] then
-                    ids[q.id],n={x=g.x,y=g.y,name=g.name,entity=g.entity,rule=signed},n+1
-                    hasSigned=hasSigned or signed~=nil
+                    ids[q.id],n={x=g.x,y=g.y,name=g.name,entity=g.entity,rule=signed,leather=leather or nil},n+1
+                    hasSigned=hasSigned or signed~=nil or not not leather
                     if n==4 then break end
                 end
             end
@@ -18498,8 +18579,11 @@ local function peekOnePaidUnlock(s,u,localOffers)
             break
         end
     end
-    for id in pairs(u.ids) do
-        if s.completed[id]==true or s.listedQuestIDs[id] or s.pendingAccepted[id] then u.ids[id]=nil end
+    for id,expected in pairs(u.ids) do
+        if s.completed[id]==true or s.listedQuestIDs[id] or s.pendingAccepted[id]
+            or expected.leather and AT.GetFeralasLeatherSearchPayout(u.paid,s.currentMap,s,id)~=expected.leather then
+            u.ids[id]=nil
+        end
     end
     if not next(u.ids) or u.left<=0 then u.done=true;return end
     u.left=u.left-1
@@ -18520,13 +18604,18 @@ local function peekOnePaidUnlock(s,u,localOffers)
             for _,flag in ipairs({"isHidden","isOnQuest","isAccountCompleted"}) do
                 if not plain(v[flag]) or v[flag]~=nil and v[flag]~=false then matched=false end
             end
-            if matched and expected.rule then
+            if matched and (expected.rule or expected.leather) then
                 local who,entity=safe(AT.MatchLevelGuideMapOfferContact,id,s.currentMap,x,y,u.side)
                 matched=who==expected.name and entity==expected.entity
                     and field(v,"isMapIndicatorQuest")==false
                     and plain(v.childDepth) and (v.childDepth==nil or field(v,"childDepth")==0)
                     and safe(Q and Q.IsQuestTrivial,id)==false
-                    and safe(AT.GetLevelGuideOutdoorPriorState,expected.rule,function(prior)
+            end
+            if matched and expected.leather then
+                matched=AT.GetFeralasLeatherSearchPayout(u.paid,s.currentMap,s,id)==expected.leather
+            end
+            if matched and expected.rule then
+                matched=safe(AT.GetLevelGuideOutdoorPriorState,expected.rule,function(prior)
                         return safe(Q and Q.IsRepeatableQuest,prior)==false
                             and safe(Q and Q.IsQuestReplayable,prior)~=true
                             and safe(Q and Q.IsQuestFlaggedCompleted,prior)==true
@@ -18549,7 +18638,7 @@ local function peekOnePaidUnlock(s,u,localOffers)
         -- Keep only independent signed requests with the original remaining
         -- probes; do not re-arm the event or rescan a settled/seen quest.
         for id,expected in pairs(u.ids) do
-            if not expected.rule then u.ids[id]=nil end
+            if not (expected.rule or expected.leather) then u.ids[id]=nil end
         end
         if not next(u.ids) then u.done=true end
         return true

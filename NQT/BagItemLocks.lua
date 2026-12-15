@@ -4,7 +4,7 @@ local _,AT=...
 -- claim to intercept server-side/bulk/addon inventory transactions.
 local armed,unsupported=setmetatable({},{__mode="k"}),setmetatable({},{__mode="k"})
 local driver, queued, syncBagWatcher
-local observedMode=0
+local observedMode,ownershipEpoch=0,0
 local lockTexture="Interface\\AddOns\\NQT\\ItemLockRed.tga"
 local observedFrames=setmetatable({},{__mode="k"})
 local observedCore=setmetatable({},{__mode="k"})
@@ -79,6 +79,7 @@ local function shields(button)
         toggle:Hide();unsupported[button]=true;return
     end
     local block=CreateFrame("Button",nil,button)
+    local row={toggle=toggle,block=block}
     for _,f in ipairs({toggle,block}) do
         f:SetAllPoints(button);f:SetFrameLevel((safe(button.GetFrameLevel,button) or 1)+10)
         f:EnableMouse(true)
@@ -86,13 +87,34 @@ local function shields(button)
         else f:RegisterForClicks("RightButtonUp","LeftButtonUp");f:RegisterForDrag("LeftButton","RightButton") end
         f:SetScript("OnDragStart",function() end)
         f:SetScript("OnReceiveDrag",function() end)
-        f:SetScript("OnClick",function(_,mouse,down)
+        f:SetScript("OnMouseDown",function(self,mouse)
+            if mouse~="RightButton" then return end
+            row.press=nil
+            if active() and ctrl() then
+                row.press={owner=self,epoch=ownershipEpoch,bag=row.bag,idx=row.idx,
+                    guid=self==block and row.lastLocked or row.guid}
+            end
+        end)
+        f:SetScript("OnClick",function(self,mouse,down)
+            if mouse=="RightButton" and down then return end
+            local press=row.press
+            row.press=nil
             if AT.OpenBagQuestLink and AT.OpenBagQuestLink(button,mouse,down) then return end
             if not active() or mouse~="RightButton" or not ctrl()
                 or safe(CursorHasItem)==true or safe(SpellIsTargeting)==true then return end
-            local guid=identity(button)
+            local guid,bag,idx=identity(button)
             if not guid then say("WoW did not identify this item. It wasn't locked.");return end
             local db=locks()
+            local stale=row.bag~=bag or row.idx~=idx
+                or self==block and (row.lastLocked~=guid or db[guid]~=true)
+                or self==toggle and ((row.guid and row.guid~=guid) or db[guid]==true)
+                or press and (press.owner~=self or press.epoch~=ownershipEpoch or press.bag~=bag
+                    or press.idx~=idx or press.guid and press.guid~=guid)
+            if stale then
+                AT.RefreshBagItemLocks()
+                say("That bag slot changed. Ctrl-right-click the item again.")
+                return
+            end
             db[guid]=not db[guid] and true or nil
             AT.RefreshBagItemLocks()
         end)
@@ -105,7 +127,6 @@ local function shields(button)
     local icon=block:CreateTexture(nil,"OVERLAY",nil,7)
     icon:SetSize(23,23);icon:SetPoint("TOPRIGHT",block,"TOPRIGHT",-1,-1)
     icon:SetTexture(lockTexture)
-    local row={toggle=toggle,block=block}
     armed[button]=row
     return row
 end
@@ -175,12 +196,31 @@ local function hideShield(shield)
     if GameTooltip and safe(GameTooltip.IsOwned,GameTooltip,shield)==true then GameTooltip:Hide() end
     shield:Hide()
 end
+local function linkGesture(mode)
+    return mode>=2 and AT.CanOpenBagQuestLink
+        and safe(AT.IsBagQuestLinkGesture,"RightButton",false)==true
+end
+local function refreshButton(button,locking,linking,modified,db)
+    local guid,bag,idx
+    if locking then guid,bag,idx=identity(button) else bag,idx=slot(button) end
+    local questCapture=linking and bag~=nil and AT.CanOpenBagQuestLink(bag,idx)
+    local row=armed[button]
+    local locked=guid and db[guid]==true
+    local pendingHold=not guid and bag~=nil and row and row.bag==bag and row.idx==idx
+        and row.lastLocked and db[row.lastLocked]==true
+    if not row and (locked or questCapture or modified and bag~=nil) and safe(InCombatLockdown)~=true then row=shields(button) end
+    if not row then return end
+    if not pendingHold then row.lastLocked=locked and guid or nil end
+    row.bag,row.idx,row.guid=bag,idx,guid
+    if locked or pendingHold then row.toggle:Hide();row.block:Show()
+    elseif questCapture or modified and bag~=nil then row.block:Hide();row.toggle:Show()
+    else row.block:Hide();row.toggle:Hide() end
+end
 function AT.RefreshBagItemLocks()
     local mode=captureMode()
     if syncBagWatcher then syncBagWatcher(mode) end
     local locking=mode%2==1
-    local linking=mode>=2 and AT.CanOpenBagQuestLink
-        and safe(AT.IsBagQuestLinkGesture,"RightButton",false)==true
+    local linking=linkGesture(mode)
     if not locking and not linking then
         for _,row in pairs(armed) do hideShield(row.block);hideShield(row.toggle) end
         return
@@ -189,20 +229,7 @@ function AT.RefreshBagItemLocks()
     local db=locking and locks() or {}
     if not modified and not linking and not next(db) and not next(armed) then return end
     local seen=eachVisible(function(button)
-        local guid,bag,idx
-        if locking then guid,bag,idx=identity(button) else bag,idx=slot(button) end
-        local questCapture=linking and bag~=nil and AT.CanOpenBagQuestLink(bag,idx)
-        local row=armed[button]
-        local locked=guid and db[guid]==true
-        local pendingHold=not guid and bag~=nil and row and row.bag==bag and row.idx==idx
-            and row.lastLocked and db[row.lastLocked]==true
-        if not row and (locked or questCapture or modified and bag~=nil) and safe(InCombatLockdown)~=true then row=shields(button) end
-        if not row then return end
-        if not pendingHold then row.lastLocked=locked and guid or nil end
-        row.bag,row.idx=bag,idx
-        if locked or pendingHold then row.toggle:Hide();row.block:Show()
-        elseif questCapture or modified and bag~=nil then row.block:Hide();row.toggle:Show()
-        else row.block:Hide();row.toggle:Hide() end
+        refreshButton(button,locking,linking,modified,db)
     end)
     for button,row in pairs(armed) do
         if not seen[button] then row.block:Hide();row.toggle:Hide() end
@@ -225,9 +252,27 @@ local function refreshSoon()
     if type(C_Timer.NewTimer)=="function" then queued=ticket;ticket.timer=C_Timer.NewTimer(0,run)
     elseif type(C_Timer.After)=="function" then queued=ticket;C_Timer.After(0,run) end
 end
+local function stockLayoutChanged(frame)
+    if not active() or safe(frame.IsVisible,frame)~=true
+        or type(frame.EnumerateValidItems)~="function" then refreshSoon();return end
+    local saved=AT.char.lockedBagItemGUIDs
+    if type(saved)~="table" or not next(saved) then refreshSoon();return end
+    local linking=linkGesture(captureMode())
+    local modified=ctrl()
+    -- A completed stock repaint has already rebound the visible controls.
+    -- Reconcile only this host before input, not all bags and providers.
+    local ok=pcall(function()
+        for _,button in frame:EnumerateValidItems() do
+            if safe(button.IsVisible,button)==true then
+                refreshButton(button,true,linking,modified,saved)
+            end
+        end
+    end)
+    if not ok then refreshSoon() end
+end
 local function hookBags()
     if safe(InCombatLockdown)==true then return end
-    local function watch(frame)
+    local function watch(frame,stock)
         if not frame or observedFrames[frame] then return end
         if type(frame.HookScript)=="function" then
             pcall(frame.HookScript,frame,"OnShow",refreshSoon)
@@ -235,13 +280,17 @@ local function hookBags()
         end
         if hooksecurefunc then
             for _,method in ipairs({"UpdateItems","OnFinished"}) do
-                if type(frame[method])=="function" then pcall(hooksecurefunc,frame,method,refreshSoon) end
+                if type(frame[method])=="function" then
+                    local callback=refreshSoon
+                    if stock and method=="UpdateItems" then callback=function() stockLayoutChanged(frame) end end
+                    pcall(hooksecurefunc,frame,method,callback)
+                end
             end
         end
         observedFrames[frame]=true
     end
-    watch(_G.ContainerFrameCombinedBags)
-    for i=1,(NUM_CONTAINER_FRAMES or 13) do watch(_G["ContainerFrame"..i]) end
+    watch(_G.ContainerFrameCombinedBags,true)
+    for i=1,(NUM_CONTAINER_FRAMES or 13) do watch(_G["ContainerFrame"..i],true) end
     watch(_G.BagsMainFrame)
     AT.VisitBaganatorBackpacks(watch)
     local core=_G.EnhanceQoL and _G.EnhanceQoL.Bags and _G.EnhanceQoL.Bags.Core
@@ -255,6 +304,7 @@ syncBagWatcher=function(mode)
     if not driver or observedMode==mode then return end
     local was=observedMode
     observedMode=mode
+    ownershipEpoch=ownershipEpoch+1
     cancelSoon()
     if was==0 or mode==0 then
         for _,event in ipairs(watcherEvents) do

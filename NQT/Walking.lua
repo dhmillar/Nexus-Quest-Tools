@@ -130,7 +130,14 @@ local openMapAPISeen,openMapAddonSeen,openMapResolverSeen
 local nativeRoutingOwner,nativePendingOwner
 local nativePlacementPending,nativePlacementReading
 local nativePinPlacementRevision=0
-local function nativeForRouting()
+local function nativeForRouting(proveEmpty)
+    local expectedMaps,expectedGet,expectedHas
+    if proveEmpty then
+        expectedMaps=C_Map
+        if clean(expectedMaps) and expectedMaps then
+            expectedGet,expectedHas=expectedMaps.GetUserWaypoint,expectedMaps.HasUserWaypoint
+        end
+    end
     -- Seal and consume just this native update before either existing read.
     -- An old, contradictory or reentrant read cannot donate a new receipt.
     local placement,reading=nativePlacementPending,nativePlacementReading
@@ -225,7 +232,13 @@ local function nativeForRouting()
     -- clear target. An unreadable native state is not an OpenMap takeover.
     if unknown and reservation then return nil,nil,true,true end
     nativePendingOwner=nil
-    return nil,nil,false
+    -- Only the explicit lower-owner clear caller asks for this receipt.
+    -- Reuse the existing raw read, then typed Has read; fault is not absence.
+    local empty=proveEmpty and usable and present==false and definiteNil==true
+        and type(has)=="function" and rawequal(expectedMaps,maps) and rawequal(C_Map,maps)
+        and rawequal(expectedGet,get) and rawequal(expectedHas,has)
+        and rawequal(maps.GetUserWaypoint,get) and rawequal(maps.HasUserWaypoint,has)
+    return nil,nil,false,nil,empty
 end
 local function nativePriority()
     local _,_,has=nativeForRouting()
@@ -862,6 +875,25 @@ local function sameClearTarget(a,b)
         and a.id==b.id and rawequal(a.owner,b.owner)
 end
 
+local function canClearOpenMapPin(owner)
+    local api,addon=OpenMapAPI,OpenMap
+    if not (clean(api) and type(api)=="table" and finite(api.version) and api.version==7) then
+        return not nativePriority()
+    end
+    -- This provider's ClearPin can clear the Blizzard pin as well as its
+    -- own. In particular, an unreadable native marker must not be removed.
+    local resolver,reader,clear,character=openMapResolverSeen,openMapReader,owner.ClearPin,AT.char
+    local _,_,_,_,empty=nativeForRouting(true)
+    return empty==true and rawequal(api,OpenMapAPI) and rawequal(api,openMapAPISeen)
+        and finite(api.version) and api.version==7
+        and rawequal(character,AT.char) and rawequal(character,openMapCharacter)
+        and rawequal(addon,OpenMap) and rawequal(addon,openMapAddonSeen)
+        and rawequal(owner,openMapOwner) and rawequal(resolver,openMapResolverSeen)
+        and rawequal(resolver,addon.GetModule)
+        and rawequal(reader,openMapReader) and rawequal(reader,owner.WaypointPoint)
+        and rawequal(clear,owner.ClearPin)
+end
+
 local clearing,arrivalPin,arrivalAt
 function AT.ResetNativeWaypointArrival()
     arrivalPin,arrivalAt=nil,nil
@@ -895,7 +927,7 @@ function AT.ClearNavigationWaypoint(expectedNative,allowOpenMap,displayedTarget)
                 or displayedTarget and not sameClearTarget(displayedTarget,
                     {kind="openmap",map=current.map,x=current.x,y=current.y,owner=mod})
                 or current.map~=own.map or current.x~=own.x or current.y~=own.y
-                or nativePriority() or type(owner.ClearPin)~="function" then
+                or not canClearOpenMapPin(owner) or type(owner.ClearPin)~="function" then
                 clearing=nil
                 return false
             end
