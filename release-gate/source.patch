@@ -1,57 +1,55 @@
-diff --git a/NQT/DungeonReadiness.lua b/NQT/DungeonReadiness.lua
---- a/NQT/DungeonReadiness.lua
-+++ b/NQT/DungeonReadiness.lua
-@@ -1693,6 +1693,9 @@
-         end
-     end) or {}
-     local firstPick,firstPickRank,firstReady,firstHeld,firstLocked,selected
-+    local browsePickupIDs=inspectScene and not intents and selectedQuestID==nil
-+        and field(opts,"browsePickupIDs")
-+    local hiddenPickup
-     local scope=offerScope(result)
-     local questOnly=inspectScene and scope and (plan.belowBand or plan.aboveBand)
-         and inside==false and safe(UnitOnTaxi,"player")==false and positive(result.currentMap)
-@@ -1740,7 +1743,9 @@
-             -- A no-coordinate review must not eclipse a signed point.
-             local rank=r.openDetailActor and 2.5 or r.openMenuActor and 2.4 or
-                 nextPickupRank(r,result.currentMap,scope,inside==false)
--            if not firstPickRank or rank>firstPickRank or rank==2.4 and firstPickRank==2.4
-+            if browsePickupIDs and not browsePickupIDs[q.id] then
-+                hiddenPickup=true
-+            elseif not firstPickRank or rank>firstPickRank or rank==2.4 and firstPickRank==2.4
-                 and plan.openMenuPickup==r then firstPick,firstPickRank=r,rank end
-             -- Snapshot XP, not XP/h, max-level XP or guaranteed payout.
-             -- Explicit multi-dungeon requirements stay deferred.
-@@ -1929,6 +1934,7 @@
-         next("check_remaining","The reward is waiting on another quest step.",r)
-     elseif prep and intents then next("access_check",prep.action or "Check attunement before traveling.",nil,prep.map,prep.actor)
-     elseif plan.belowBand or plan.aboveBand then next("scout","Outside your current recommended level band.")
-+    elseif hiddenPickup and not firstPick then next("browse_filter","No verified pickups match this filter. Clear it to see other offers.")
-     elseif status=="scout" or plan.scouts>0 then next("scout","Recorded starters are leads, not verified pickups.",r)
-     else next("scout","No new verified dungeon pickup right now.") end
-     if inspectScene and spec[2]==34 then
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -17938,8 +17938,17 @@
-         end
-         access=cached.detail
-     else w.dalaranBrowseAccess=nil end
-+    -- Quest-kind buttons filter the whole list, not just the displayed page.
-+    -- Limit the default Browse pickup to that same scope without changing
-+    -- any explicit quest, the census or the rest of the dungeon plan.
-+    local browsePickupIDs
-+    if w.mode=="dungeons" and chosen and not selectedQuest and w.questKind then
-+        browsePickupIDs={}
-+        for _,q in ipairs(list) do browsePickupIDs[q.id]=true end
+diff --git a/NQT/DungeonPreparationEvidence.lua b/NQT/DungeonPreparationEvidence.lua
+--- a/NQT/DungeonPreparationEvidence.lua
++++ b/NQT/DungeonPreparationEvidence.lua
+@@ -199,21 +199,42 @@
+     return safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
+ end
+ function AT.HasVisibleDungeonPrepToolChange(result,proof,questID)
+-    if not tbl(result) or not tbl(proof) or proof.questID~=questID or proof.owner~=AT.char
+-        or proof.guid~=safe(UnitGUID,"player") or not toolIsCurrent(questID,proof.item) then return false end
++    local stamp=f(result,"levelingOfferIdentity")
++    local guid=safe(UnitGUID,"player")
++    local faction=safe(UnitFactionGroup,"player")
++    local signed=f(AT.DungeonQuestPreparations,questID)
++    if not (tbl(proof) and f(proof,"questID")==questID and f(proof,"owner")==AT.char
++        and type(guid)=="string" and guid~="" and f(proof,"guid")==guid
++        and f(stamp,"owner")==AT.char and f(stamp,"guid")==guid
++        and (faction=="Alliance" or faction=="Horde") and f(stamp,"faction")==faction
++        and f(proof,"item")==f(signed,3) and toolIsCurrent(questID,proof.item)
++        and f(f(result,"listedQuestIDs"),questID)==true
++        and not f(f(result,"hiddenQuestIDs"),questID) and not f(f(result,"retiredPending"),questID)) then return false end
+     local Q=C_QuestLog
+     local changed
+     if not toolScene() or safe(Q and Q.IsOnQuest,questID)~=true
+-        or safe(Q and Q.IsFailed,questID)==true or safe(Q and Q.IsQuestDisabledForSession,questID)==true
+-        or presentReady(questID) then changed=proof.state~="unknown"
+-    else changed=carriedState(proof.item)~=proof.state end
++        or safe(Q and Q.IsFailed,questID)==true or safe(Q and Q.IsQuestDisabledForSession,questID)==true then
++        changed=proof.state~="unknown" -- retain the ordinary scoped withdrawal
++    else
++        -- The dungeon guide's existing single-quest probe supplies the
++        -- current visible row and native phase, not a new log/map census.
++        if type(AT.GetDungeonGuideNativeLogEvidence)~="function" then return false end
++        local ok,held,ready,row,nativeReady=pcall(AT.GetDungeonGuideNativeLogEvidence,questID,true)
++        if not (ok and held==true and f(row,"questID")==questID and f(row,"title")==f(signed,1)
++            and f(row,"isHeader")==false and f(row,"isHidden")==false and ready==false
++            and (nativeReady==false or nativeReady==0)) then return false end
++        -- A bag-only signal may not advance the quest to its Ready phase.
++        -- The existing quest-log event owns that transition.
++        if safe(Q and Q.IsComplete,questID)==true then return false end
++        changed=carriedState(proof.item)~=proof.state
 +    end
-     local dungeonPlan=w.mode=="dungeons" and chosen and safe(AT.GetLevelGuideDungeonPlan,result,chosen,
--        selectedQuest and selectedQuest.id or nil,{intent=selectedQuest~=nil,entryPrep=entryPrep,accessEvidence=access})
-+        selectedQuest and selectedQuest.id or nil,{intent=selectedQuest~=nil,entryPrep=entryPrep,accessEvidence=access,
-+            browsePickupIDs=browsePickupIDs})
-     local entryArea=field(dungeonPlan,"displayEntranceArea")
-     local entryName=field(entryArea,"name")
-     if validName(entryName) then
+     if changed then
+         -- Bag events can lead the quest-log update. Revalidate only this
+         -- selected quest's objective before repainting the receipt.
+         local c=cache[result]
+         if c and c.owner==proof.owner and c.guid==proof.guid then c.quests[questID]=nil end
+     end
+-    return changed
++    return changed==true
+ end
+ 
+ -- Only exact current Browse row; nothing enters the ranking, map-click,
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -59,142 +57,133 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1988
-+## Version: 1.5.1989
+-## Version: 1.5.1989
++## Version: 1.5.1990
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Route.lua b/NQT/Route.lua
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -5459,6 +5459,15 @@
-     end
- end
- 
-+-- Event-driven paint only: a closing stock map/taxi pane does not ask
-+-- for a new route or use a fallback when the current turn-in is not proved.
-+function AT.RefreshReadyQuestFlightCardFromRoute(q)
-+    if finite(q) and statusQuest==q and selectionSource=="turn-in" and scopeTurnIn
-+        and routeStatus=="offmesh" and wantRoute() then
-+        call(AT.ShowClosedReadyQuestFlightCard,routeStatus,q)
+diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -2192,6 +2192,69 @@
+         local tx,ty=projected(1446,rx,ry)
+         return gx~=nil and tx~=nil and (gx-tx)^2+(gy-ty)^2<=2^2 and currentlySelected()
+             and noCompetingPin() and stable()
 +    end
 +end
 +
- local function hookMap()
-     local map=WorldMapFrame
-     if not map or map==mapHooked or not ordinary(map) or call(map.IsForbidden,map)==true then return end
-@@ -5504,6 +5513,8 @@
-                 call(AT.ClearVisibleRouteModeLease)
-                 if rawequal(map,WorldMapFrame) and selectionSource=="hud" and wantRoute() then
-                     call(AT.OnStockQuestVoyageMapHidden,routeStatus,statusQuest)
-+                elseif rawequal(map,WorldMapFrame) and selectionSource=="turn-in" then
-+                    call(AT.RefreshReadyQuestFlightCardFromRoute,statusQuest)
-                 end
-             end
-         end) then padOpenWake.stitchedHideMap=map end
-diff --git a/NQT/Transit.lua b/NQT/Transit.lua
---- a/NQT/Transit.lua
-+++ b/NQT/Transit.lua
-@@ -7,6 +7,7 @@
- -- Short-lived evidence from an actual native taxi-map observation. It
- -- never persists learned slots or claims that a closed board is selectable.
- local readyQuestFlight,readyQuestFlightAttempt
-+local shownReadyFlight,dismissedReadyFlight
- local refreshTaxiCue, liveFlightChain, liveLandingButton
- local MAX_BOARDS, MAX_LANDS = 64, 320
- local flightEvents={"TAXIMAP_OPENED","TAXIMAP_CLOSED","TAXI_NODE_STATUS_CHANGED"}
-@@ -450,10 +451,13 @@
-                 open=false
-                 liveBoard=nil
-                 if taxiCue then taxiCue:Hide() end
-+                local closed=readyQuestFlight
-+                if closed and closed.closed then safe(AT.RefreshReadyQuestFlightCardFromRoute,closed.quest) end
-                 return
-             end
-             if event=="TAXIMAP_OPENED" then
--                readyQuestFlight,readyQuestFlightAttempt=nil,nil
-+                if shownReadyFlight then safe(AT.HidePinnedFerryCard) end
-+                readyQuestFlight,readyQuestFlightAttempt,dismissedReadyFlight=nil,nil,nil
-                 open=true
-                 liveBoard=nil
-                 openGeneration=openGeneration+1
-@@ -2652,13 +2656,14 @@
- end
- function AT.HidePinnedFerryCard(reset)
-     if pinCardVisible then pinCard:Hide();pinCardVisible=nil end
--    pinCardStock,pinCardVehicleProof,questVoyage=nil,nil,nil
-+    pinCardStock,pinCardVehicleProof,questVoyage,shownReadyFlight=nil,nil,nil,nil
-     if reset then
-         pinCardKey,pinCardDismissed,pinCardCharacter=nil,nil,nil
-         pinCardDismissedNative,nativeDismissal=nil,nil
++-- The controller has reached the same signed outdoor stop as Stock. Its
++-- only guidance here is the existing legend, never a cave floor or path.
++local function controllerCaveStageLegend(pad,s)
++    local maps,mod,map=pad.maps,pad.module,pad.map
++    local api,addon=pad.api,OpenMap
++    local resolve,read=addon and addon.GetModule,mod.WaypointPoint
++    local pin,has,best,pose=maps.GetUserWaypoint,maps.HasUserWaypoint,maps.GetBestMapForUnit,maps.GetPlayerMapPosition
++    local fwd,body,ground=maps.GetWorldPosFromMapPos,UnitPosition,AT.IsRecoveredWaypointOriginGround
++    local nav,stage,epoch=AT.GetWalkingNavigationID,AT.GetScrimshankStagingTarget,AT.GetSignedOverviewPinEpoch
++    local chartRead=map.GetMapID
++    local chart=call(chartRead,map)
++    local sGoal=s.selected
++    local u,v=sGoal.x,sGoal.y
++    local function current()
++        local _,build=call(GetBuildInfo)
++        return (build=="71139" or build=="71309" or build=="71346")
++            and (chart==1446 or chart==1414 or chart==947) and rawequal(map,WorldMapFrame)
++            and rawequal(chartRead,map.GetMapID) and call(chartRead,map)==chart and call(best,"player")==1446
++            and call(map.IsVisible,map)==true and call(pad.host.IsVisible,pad.host)==true
++            and rawequal(pad.character,AT.char) and rawequal(pad.settings,AT.db) and AT.db.enabled~=false
++            and AT.db.showQuestRoute~=false and call(UnitFactionGroup,"player")==pad.side
++            and type(resolve)=="function" and type(read)=="function" and type(pin)=="function"
++            and rawequal(maps,C_Map) and rawequal(mod,call(resolve,addon,"worldmap",true))
++            and rawequal(api,OpenMapAPI) and rawequal(addon,OpenMap) and call(api.Showing)=="pad"
++            and rawequal(resolve,addon.GetModule) and rawequal(read,mod.WaypointPoint)
++            and rawequal(pin,maps.GetUserWaypoint) and rawequal(has,maps.HasUserWaypoint)
++            and rawequal(best,maps.GetBestMapForUnit) and rawequal(pose,maps.GetPlayerMapPosition)
++            and rawequal(fwd,maps.GetWorldPosFromMapPos) and rawequal(body,UnitPosition)
++            and rawequal(ground,AT.IsRecoveredWaypointOriginGround) and rawequal(nav,AT.GetWalkingNavigationID)
++            and rawequal(stage,AT.GetScrimshankStagingTarget) and rawequal(epoch,AT.GetSignedOverviewPinEpoch)
++            and rawequal(sGoal,s.selected) and sGoal.map==1446 and sGoal.x==u and sGoal.y==v
++    end
++    local function unowned()
++        local ok,p=pcall(pin)
++        local got,m,x,y,own=pcall(read)
++        local token,rev=call(epoch)
++        return ok and clean(p) and p==nil and call(has)==false and got and clean(m) and m==nil
++            and clean(x) and x==nil and clean(y) and y==nil and clean(own) and (own==nil or own==false)
++            and clean(token) and token==nil and finite(rev) and rev==pad.epoch
++    end
++    return function()
++        if not current() or not unowned() then return false end
++        local stop,goal=call(stage,10,1446)
++        if not sameTravelPoint(goal,sGoal) or not clean(stop) or type(stop)~="table" or stop.map~=1446
++            or not fraction(stop.x,stop.y) then return false end
++        local pos=call(pose,1446,"player")
++        local a,b=travelXY(pos)
++        if not fraction(a,b) then return false end
++        local w,p=call(fwd,1446,pos)
++        local W,q=call(fwd,1446,call(CreateVector2D,stop.x,stop.y))
++        local X,Y=travelXY(p)
++        local U,V=travelXY(q)
++        local x,y,z,bodyWorld=call(body,"player")
++        if not (w==1 and W==w and bodyWorld==w and finite(X) and finite(Y) and finite(U) and finite(V)
++            and finite(x) and finite(y) and finite(z) and (X-U)^2+(Y-V)^2<=.24^2
++            and (X-x)^2+(Y-y)^2<=.10^2 and (U-x)^2+(V-y)^2<=.24^2
++            and call(ground,{map=1446,x=a,y=b},w,x,y,z)==true) then return false end
++        local id,source=call(nav)
++        return id==10 and source=="selected" and unowned() and controllerWalkPhase()
++            and call(AT.GetWalkingTravelSuspension)==nil and current()
      end
  end
- function AT.OnPinnedTravelNativeWaypointChanged()
-+    if shownReadyFlight then AT.HidePinnedFerryCard() end
-     pinCardVehicleProof=nil
-     local r=nativeDismissal
-     nativeDismissal=nil
-@@ -2692,6 +2697,11 @@
-     card:RegisterForClicks("RightButtonUp")
-     card:SetScript("OnClick",function(_,button)
-         if button=="RightButton" then
-+            if shownReadyFlight then
-+                dismissedReadyFlight=shownReadyFlight
-+                AT.HidePinnedFerryCard()
-+                return
-+            end
-             if questVoyage then
-                 questVoyageDismissed=questVoyage
-                 AT.HidePinnedFerryCard()
-@@ -2937,6 +2947,38 @@
-     if positiveID(q) and ferryTrips[q] then safe(questVoyageCard,status,q) end
- end
  
-+-- This renders only the existing closed native Ready-flight receipt.
-+-- Closing the board is not evidence that today's flight is still selectable.
-+function AT.ShowClosedReadyQuestFlightCard(status,q)
-+    local receipt=readyQuestFlight
-+    local map,taxi=WorldMapFrame,TaxiFrame
-+    if not (status=="offmesh" and positiveID(q) and receipt and receipt.quest==q and receipt.closed
-+        and not rawequal(dismissedReadyFlight,receipt) and transitEnabled() and verifiedTransportBuild()
-+        and ordinary(OpenMap) and OpenMap==nil and ordinary(OpenMapAPI) and OpenMapAPI==nil
-+        and ordinary(MapWiseAPI) and MapWiseAPI==nil and map and taxi
-+        and taxiFlag(map.IsVisible,false,map) and taxiFlag(taxi.IsVisible,false,taxi)
-+        and taxiFlag(UnitFactionGroup,"Horde","player")) then return end
-+    if not rawequal(safe(AT.ReadReadyQuestFlightCue,q),receipt)
-+        or not rawequal(map,WorldMapFrame) or not taxiFlag(map.IsVisible,false,map)
-+        or not rawequal(taxi,TaxiFrame) or not taxiFlag(taxi.IsVisible,false,taxi) then return end
-+    if not shownReadyFlight then AT.HidePinnedFerryCard(true) end
-+    if not pinCard then
-+        if not (CreateFrame and UIParent) then return end
-+        createPinCard()
-+    end
-+    shownReadyFlight=receipt
-+    local heading="Flight option"
-+    if pinCardTitleText~=heading then pinCardTitleText=heading;pinCardTitle:SetText(heading) end
-+    local text="Optional flight: ask the flight master at Everlook whether Gadgetzan is available."
-+    if pinCardInstruction~=text then
-+        pinCardInstruction=text;pinCardText:SetText(text)
-+        local height=safe(pinCardText.GetStringHeight,pinCardText)
-+        if num(height) and height>0 and height<=350 then safe(pinCard.SetHeight,pinCard,math.max(76,math.ceil(height)+51)) end
-+    end
-+    if not pinCardVisible then pinCard:Show();pinCardVisible=true end
-+    return true
-+end
-+
- function AT.UpdatePinnedFerryCard(status,quest,idle)
-     local nav,kind
-     if idle and status=="no_quest" and quest==nil and type(AT.ReadIdleWalkingNavigationID)=="function" then
-@@ -2961,10 +3003,11 @@
-             end
+@@ -3286,7 +3349,13 @@
+             and type(snapshot)=="table" and clean(snapshot) and type(snapshot.path)=="table"
+             and clean(snapshot.path) and snapshot.path.measuredFloorOrigin
+         local journey=not waypoint and finite(nav) and nav==quest and clean(kind) and kind=="guide"
+-        if (waypoint or auto or explicit or measured or journey) and status=="routed" and controllerWalkPhase() then
++        local stageOnly=not waypoint and quest==10 and nav==quest and kind=="selected" and status=="cave_staging"
++            and clean(snapshot) and type(snapshot)=="table" and snapshot.quest==quest and snapshot.caveStaging==true
++            and ordinaryStockNil(snapshot.path) and clean(snapshot.selected) and type(snapshot.selected)=="table"
++            and snapshot.selected.map==1446 and fraction(snapshot.selected.x,snapshot.selected.y)
++            and type(AT.db)=="table" and AT.db.enabled~=false and AT.db.showQuestRoute~=false
++            and call(AT.GetWalkingTravelSuspension)==nil
++        if (stageOnly or (waypoint or auto or explicit or measured or journey) and status=="routed") and controllerWalkPhase() then
+             pad=controllerSurface(map)
          end
-         if kind=="hud" and nav==quest and safe(questVoyageCard,status,quest)==true then return end
-+        if kind=="turn-in" and nav==quest and safe(AT.ShowClosedReadyQuestFlightCard,status,quest)==true then return end
-         AT.HidePinnedFerryCard(true)
-         return
+         if not pad then suspendWorldProjection("OpenMap controller view");return end
+@@ -3296,6 +3365,10 @@
+             suspendWorldProjection("OpenMap controller waypoint unavailable");return
+         end
+         pad.epoch,pad.side,pad.character,pad.settings=epoch,side,AT.char,AT.db
++        if stageOnly then
++            pad.caveLabel,pad.autoSource=true,kind
++            pad.auto=controllerCaveStageLegend(pad,snapshot)
++        end
      end
--    if questVoyage then AT.HidePinnedFerryCard() end
-+    if questVoyage or shownReadyFlight then AT.HidePinnedFerryCard() end
-     local r=nativeDismissal
-     if r and r.waiting then
-         local p=dismissalContext(r) and safe(r.raw)
+     if not mw and AT.IsOpenMapDungeonSurfaceActive() then suspendWorldProjection("OpenMap dungeon view");return end
+     local full=(status=="routed" or status=="road")
+@@ -3306,7 +3379,7 @@
+         and snapshot.segment<#snapshot.path.waypoints and finite(snapshot.fraction)
+         and snapshot.fraction>=0 and snapshot.fraction<=1
+     if full and not walk then AT.HideWorldQuestRoute("missing route geometry");return end
+-    if pad and not waypoint then
++    if pad and not waypoint and not pad.caveLabel then
+         pad.autoSource=kind
+         if kind=="selected" and walk and quest==10 and snapshot.caveStaging then
+             pad.cave=call(AT.CaptureOpenMapScrimshankApproach,snapshot.path,snapshot.selected,pad.module,kind)
+@@ -3398,7 +3471,7 @@
+         narrowRead=pad and pad.module.WaypointPoint
+         narrowChart,narrowStock=call(AT.GetPublishedOpenMapSurveyedChart,snapshot.path,false,pad and pad.module,narrowRead)
+     end
+-    if pad and (not walk or snapshot.path.roadAware or (snapshot.caveStaging or snapshot.path.caveStaging) and not pad.cave
++    if pad and not pad.caveLabel and (not walk or snapshot.path.roadAware or (snapshot.caveStaging or snapshot.path.caveStaging) and not pad.cave
+         or snapshot.path.freewindApproach and not padLift
+         or snapshot.path.gromgolApproach and not padStage or snapshot.path.measuredFloorOrigin and not pad.measured
+         or snapshot.path.surveyedNarrowOrigin and not narrowChart
+@@ -4066,6 +4139,7 @@
+     elseif turnIn then legend:SetTextColor(.42,1,.38) else legend:SetTextColor(1,.85,.30) end
+     worldRouteDisplay=used>0 and ("walking path ("..(pad and "OpenMap controller" or m and "MapWise" or stitch and "OpenMap" or "Blizzard")..")")
+         or walk and "path outside view or projection unavailable"
++        or pad and pad.caveLabel and "cave staging (OpenMap controller)"
+         or flight and "travel advice only"
+         or calculating and "planning"
+         or "no walking geometry"

@@ -1,4 +1,4 @@
-## Nexus Quest Tools 1.5.1989
+## Nexus Quest Tools 1.5.1990
 
-- For supported Horde quests ready to turn in near Everlook, NQT can show a dismissible Gadgetzan flight reminder after you close the flight map, but only after the addon has verified Gadgetzan on the flight map. It does not book a flight or predict its timing.
-- Dungeon Browse now recommends a first quest pickup from the selected quest type. If all verified pickups are excluded, it tells you instead of pointing to a quest hidden by that filter.
+- OpenMap’s controller view now keeps the same cave-staging notice as the stock map when you reach the verified outdoor stop for Scrimshank Redemption. It does not draw an indoor route.
+- Dungeon Browse now updates the selected quest’s required-tool note when the item is added to or removed from your bags. If the game can’t verify your inventory, the note doesn’t claim the tool is missing.
