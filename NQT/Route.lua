@@ -5449,6 +5449,13 @@ local function hookMap()
                     call(AT.RefreshStockChartRouteInk,map,mapRoute,padOpenWake.stockChartProof)
                 elseif rawequal(self,map) and rawequal(map,WorldMapFrame) then
                     call(AT.InvalidateStockRouteReturn,map)
+                    if AT.db and AT.db.enabled~=false and AT.db.showQuestRoute~=false and AT.db.autoFocus==true
+                        and selectionSource=="nearby" and routeStatus=="routed" and not (refreshing
+                            or scopeWaypoint or scopeGuide or scopeTurnIn) and mapRoute and mapRoute.quest==statusQuest
+                        and mapRoute.path==currentPath and mapRoute.selected and
+                            sameColdQuestPath(currentPath,mapRoute.selected,mapRoute.selected) then
+                        call(AT.WithdrawOldStockQuestInk,map,mapRoute)
+                    end
                 end
             end)
         end

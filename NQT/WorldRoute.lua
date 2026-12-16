@@ -704,7 +704,7 @@ function AT.GetWorldRouteDisplayStatus()
 end
 
 function AT.HideWorldQuestRoute(reason)
-    stockChartInk.paint=nil
+    stockChartInk.paint,stockChartInk.quest=nil,nil
     stockChartInk.returnLease,stockChartInk.returning=nil,nil
     if not modeWake.serving then modeWake.clear() end
     clearStitchedWake()
@@ -733,7 +733,7 @@ end
 -- are still valid and the minimap can keep painting them independently.
 function AT.InvalidateWorldRouteProjection()
     modeWake.clear()
-    stockChartInk.paint=nil
+    stockChartInk.paint,stockChartInk.quest=nil,nil
     stockChartInk.returnLease,stockChartInk.returning=nil,nil
     clearStitchedWake()
     projectedPath,projectedMap,points=nil,nil,nil
@@ -2759,6 +2759,56 @@ function AT.InvalidateStockRouteReturn(map)
     if inFlight and rawequal(map,WorldMapFrame) then stockChartInk.returning=nil end
 end
 
+-- The Stock callback may reuse its canvas for different chart coordinates.
+-- Retire only the stock quest overlay whose ordinary walking path was
+-- already painted. The regular route refresh owns all future drawings.
+function AT.WithdrawOldStockQuestInk(map,snapshot)
+    local r=stockChartInk.quest
+    if not (r and rawequal(r.map,map) and rawequal(map,WorldMapFrame) and rawequal(r.snapshot,snapshot)
+        and rawequal(r.art,overlay) and rawequal(r.canvas,canvas) and rawequal(r.maps,C_Map) and rawequal(r.stock,C_SuperTrack)
+        and rawequal(r.character,AT.char) and rawequal(r.settings,AT.db) and r.character.questSuperOwned==r.quest
+        and rawequal(r.display,map.GetMapID) and rawequal(r.visible,map.IsVisible) and rawequal(r.host,map.GetCanvas)
+        and rawequal(r.info,r.maps.GetMapInfo) and rawequal(r.best,r.maps.GetBestMapForUnit)
+        and rawequal(r.has,r.maps.HasUserWaypoint) and rawequal(r.pin,r.maps.GetUserWaypoint)
+        and rawequal(r.focus,r.stock.GetSuperTrackedQuestID) and rawequal(r.build,GetBuildInfo)
+        and ordinaryStockNil(OpenMapAPI) and ordinaryStockNil(OpenMap) and ordinaryStockNil(MapWiseAPI)
+        and not (modeWake.lease or modeWake.serving or stitchedWake.pending)
+        and sameTravelPoint(snapshot.selected,r.goal) and measurable(map) and measurable(canvas)
+        and call(r.visible,map)==true and rawequal(call(r.host,map),canvas)
+        and call(r.art.IsShown,r.art)==true) then return end
+    local id=call(r.display,map)
+    if id==r.id or not (finite(id) and (id==1414 or id==1415 or id==r.goal.map)) then return end
+    local _,ver=call(r.build)
+    if ver~="71139" and ver~="71309" and ver~="71346" then return end
+    local kinds=Enum and Enum.UIMapType
+    local continent,zone=kinds and kinds.Continent or 2,kinds and kinds.Zone or 3
+    local function chart(i)
+        local data=call(r.info,i)
+        if not clean(data) or type(data)~="table" then return end
+        local k,p,n=rawget(data,"mapType"),rawget(data,"parentMapID"),rawget(data,"mapID")
+        if finite(k) and finite(p) and finite(n) and n==i then return k,p end
+    end
+    local localKind,root=chart(r.goal.map)
+    if localKind~=zone or (root~=1414 and root~=1415) then return end
+    local oldKind,oldParent=r.kind,r.parent
+    if r.id~=r.goal.map and not (r.id==root and oldKind==continent and oldParent==947) then return end
+    if r.id==r.goal.map and not (oldKind==zone and oldParent==root) then return end
+    if id~=r.goal.map then
+        local k,p=chart(id)
+        if k~=continent or p~=947 then return end
+    end
+    if call(r.best,"player")~=r.goal.map or call(r.focus)~=r.quest or call(r.has)~=false
+        or call(InCombatLockdown)~=false or call(IsIndoors)~=false
+        or call(IsInInstance)~=false or call(UnitOnTaxi,"player")~=false
+        or call(UnitInVehicle,"player")~=false or call(IsFlying)~=false or call(IsSwimming)~=false
+        or type(r.pin)~="function" then return end
+    local ok,pin=pcall(r.pin)
+    if not ok or not ordinaryStockNil(pin) or stockChartInk.quest~=r or call(r.display,map)~=id then return end
+    stockChartInk.quest=nil
+    call(r.art.Hide,r.art)
+    worldRouteDisplay="stock quest chart changed"
+end
+
 function AT.RefreshStockChartRouteInk(map,snapshot,capture)
     if stockChartInk.serving or stockChartInk.returning then return end
     local old=stockChartInk.paint
@@ -3126,6 +3176,7 @@ function AT.UpdateVisibleRouteModeLease(s,capture)
 end
 
 function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
+    stockChartInk.quest=nil
     local modeInk=modeWake.serving
     modeInk=modeInk and rawequal(modeInk.snapshot,snapshot) and modeInk or nil
     local chartInk=stockChartInk.serving
@@ -3360,7 +3411,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     if not finite(id) and m then id=call(C_Map.GetBestMapForUnit,"player") end
     if not finite(id) then AT.HideWorldQuestRoute();return end
     local kinds=Enum and Enum.UIMapType
-    local kindOnMap=mapKind(id)
+    local kindOnMap,parentOnMap=mapKind(id)
     -- A visible map can publish its numeric ID before its chart metadata.
     -- No world-map drawing until we can rule out an instance/cave surface.
     -- The minimap and walking snapshot do not depend on the displayed chart.
@@ -4019,6 +4070,24 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         overlay.nqtDunemaulMuted=mute
     end
     if text or used>0 then overlay:Show() else overlay:Hide() end
+    if used>0 and kind=="nearby" and nav==quest and status=="routed" and walk
+        and not (turnIn or guide or flight or pad or m or stitch or ownCanvas or chartInk or modeInk
+            or recoveryUsed or snapshot.caveStaging or snapshot.zeppelinStop or snapshot.metricWitness)
+        and ordinaryStockNil(OpenMapAPI) and ordinaryStockNil(OpenMap) and ordinaryStockNil(MapWiseAPI)
+        and type(AT.char)=="table" and AT.char.questSuperOwned==quest and C_SuperTrack and snapshot.quest==quest then
+        local goal,path=snapshot.selected,snapshot.path
+        if goal and fraction(goal.x,goal.y) and finite(goal.map) and path and path.roadAware==false
+            and path.navVersion=="NQTDB-dry-multiworld-faction-1"
+            and not (path.verifiedDryFeeder or path.continentProjectionCarrier or path.durotarFloorArc or path.teldrassilFloorArc)
+            and (id==goal.map or id==1414 or id==1415) then
+            stockChartInk.quest={map=map,id=id,kind=kindOnMap,parent=parentOnMap,canvas=canvas,art=overlay,
+                snapshot=snapshot,quest=quest,goal={map=goal.map,x=goal.x,y=goal.y},
+                character=AT.char,settings=AT.db,maps=C_Map,stock=C_SuperTrack,
+                display=map.GetMapID,visible=map.IsVisible,host=map.GetCanvas,info=C_Map.GetMapInfo,
+                best=C_Map.GetBestMapForUnit,has=C_Map.HasUserWaypoint,pin=C_Map.GetUserWaypoint,
+                focus=C_SuperTrack.GetSuperTrackedQuestID,build=GetBuildInfo}
+        end
+    end
     if used==0 and clippedStrokes then armClippedStitchedPin(map,stitch,id,port,snapshot,w,h,clippedStrokes) end
 end
 
