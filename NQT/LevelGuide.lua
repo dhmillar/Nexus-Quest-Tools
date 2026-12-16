@@ -6037,6 +6037,7 @@ local function summarizeQuestSearchXP(rows,edges,e,filterStats,valid,raw)
         filterStats.owner,filterStats.guid,filterStats.faction,filterStats.level,filterStats.build,filterStats.raw=
             e.owner,e.guid,e.faction,e.level,e.build,raw
         filterStats.rows={}
+        if field(filterStats,"lateCandidates") then filterStats.lateRows={} end
     end
     local scopeAlternatives,seen={groups={},byQuest={}},{ }
     markQuestSearchAlternatives(scopeAlternatives,edges)
@@ -6075,15 +6076,23 @@ local function summarizeQuestSearchXP(rows,edges,e,filterStats,valid,raw)
                     kind,amount="estimated",estimated
                 elseif reference then
                     result.referenceXP,result.referenceCount=result.referenceXP+reference,result.referenceCount+1
+                    kind,amount="reference",reference
                 elseif e.class and e.race and not held and not field(e.conflicting,id)
                     and (state=="not_completed" or state==nil and e.progress.historyAvailable==true)
                     and questSearchClassExcludes(id,e) then
                     result.excludedCount=result.excludedCount+1;kind="excluded"
                 else result.unknownCount=result.unknownCount+1;kind="unknown" end
             end
-            if kind and filterStats and filterStats.rows and filterStats.candidates[id]
-                and (state=="ready" or state=="in_progress") then
-                filterStats.rows[id]={kind,amount}
+            if kind and filterStats and filterStats.rows then
+                if field(filterStats.candidates,id) and (state=="ready" or state=="in_progress") then
+                    filterStats.rows[id]={kind,amount}
+                elseif filterStats.lateRows and field(filterStats.lateCandidates,id)
+                    and (kind=="reported" or kind=="estimated" or kind=="reference" or kind=="unknown")
+                    and not (field(e.progress.logged,id) or field(e.progress.hiddenLogged,id) or paid
+                        or field(field(field(e.owner,"levelGuideSearchEarned"),"byQuest"),id)~=nil
+                        or field(field(e.owner,"levelGuideTurnIns"),id)==true) then
+                    filterStats.lateRows[id]={kind,amount}
+                end
             end
         end
     end
@@ -6118,14 +6127,7 @@ function AT.ReuseLevelGuideQuestSearchLevelXP(rows,edges,e,treeProgress,result,r
     return summarizeQuestSearchXP(rows,edges,e,nil,true,raw)
 end
 
-function AT.ApplyLevelGuideQuestSearchFilterPayment(q,stats,progress)
-    local row=stats.rows[q]
-    if not row or stats.levelHistoryOnly and not safe(AT.HasSettledLevelFilterPayment,q,stats.owner,stats.guid,progress) then return end
-    local owner,guid,faction,level,build=questSearchXPPlayer()
-    if not (owner and owner==stats.owner and guid==stats.guid and faction==stats.faction and level==stats.level
-        and build==stats.build and stats.raw==safe(M and M.GetBestMapForUnit,"player")) then return end
-    local paid,earnedXP=AT.ReadLevelGuideQuestSearchFilterPayment(q,owner,guid)
-    if paid~=true then return end
+local function applySearchFilterPayment(q,stats,row,earnedXP)
     if stats.completed>=stats.total then return end
     local earned=stats.earned
     if not stats.levelHistoryOnly then
@@ -6141,10 +6143,30 @@ function AT.ApplyLevelGuideQuestSearchFilterPayment(q,stats,progress)
         if kind=="alternative" then xp.alternativeCount=xp.alternativeCount-1 end
         xp.completedCount=xp.completedCount+1
     end
-    stats.rows[q]=nil
     stats.completed=stats.completed+1
     earned.completed=earned.completed+1
     if earnedXP~=nil then earned.xp,earned.recorded=earned.xp+earnedXP,earned.recorded+1 end
+    return true
+end
+function AT.ApplyLevelGuideQuestSearchFilterPayment(q,stats,progress)
+    local row=stats.rows[q]
+    if not row or stats.levelHistoryOnly and not safe(AT.HasSettledLevelFilterPayment,q,stats.owner,stats.guid,progress) then return end
+    local owner,guid,faction,level,build=questSearchXPPlayer()
+    if not (owner and owner==stats.owner and guid==stats.guid and faction==stats.faction and level==stats.level
+        and build==stats.build and stats.raw==safe(M and M.GetBestMapForUnit,"player")) then return end
+    local paid,earnedXP=AT.ReadLevelGuideQuestSearchFilterPayment(q,owner,guid)
+    if paid~=true or not applySearchFilterPayment(q,stats,row,earnedXP) then return end
+    stats.rows[q]=nil
+    return true
+end
+function AT.ApplyRenderedLevelGuideQuestSearchPayment(q,stats,progress)
+    local row=field(stats.lateRows,q)
+    if not row or stats.levelHistoryOnly or stats.owner~=AT.char then return end
+    -- The native one-time payout ledger and the already sampled quest log
+    -- settle this exact receipt; do not sample the hidden list or game here.
+    local paid,earnedXP=AT.HasSettledLevelFilterPayment(q,stats.owner,stats.guid,progress)
+    if paid~=true or not applySearchFilterPayment(q,stats,row,earnedXP) then return end
+    stats.lateRows[q]=nil
     return true
 end
 end
@@ -21037,6 +21059,7 @@ local function buildWindow()
         if event=="QUEST_TURNED_IN" and positive(qid) and qid~=WATER_POUCH_REPEAT and not pixDungeonWeekly[qid] then
             safe(AT.RecordLevelGuideQuestSearchEarnedXP,qid,second)
         end
+        local acceptedID=event=="QUEST_ACCEPTED" and acceptedEventQuestID(qid,second)
         local searchPanel=w.questSearchPanel
         if searchPanel and searchPanel:IsVisible() and (event=="QUEST_LOG_UPDATE" or event=="QUEST_ACCEPTED"
             or event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN" or event=="QUEST_COMPLETE"
@@ -21046,7 +21069,7 @@ local function buildWindow()
                 safe(AT.NoteLevelGuideQuestSearchTurnIn,qid)
             end
             searchPanel:InvalidateProgress(event=="QUEST_TURNED_IN" and positive(qid)
-                and qid~=WATER_POUCH_REPEAT and not pixDungeonWeekly[qid] and qid or nil,event)
+                and qid~=WATER_POUCH_REPEAT and not pixDungeonWeekly[qid] and qid or nil,event,acceptedID)
         end
         if event=="GROUP_ROSTER_UPDATE" then AT.InvalidateLevelingPaidUnlockTab(w) end
         if event=="FACTION_STANDING_CHANGED" then
@@ -21340,7 +21363,6 @@ local function buildWindow()
             or (event=="UNIT_LEVEL" or event=="UNIT_FACTION") and qid=="player" then
             AT.SetLevelGuideIntroMenu(false)
         end
-        local acceptedID=event=="QUEST_ACCEPTED" and acceptedEventQuestID(qid,second)
         local batchView=w.batchView
         if batchView and (event=="QUEST_LOG_UPDATE" or event=="QUEST_ITEM_UPDATE" or event=="QUEST_COMPLETE") then
             safe(batchView.ObserveSettlingLevelingWork,batchView)

@@ -2224,7 +2224,15 @@ local function paintMinimap(d, scale, xLimit, yLimit, candidate, fraction, mask)
                     local x0,y0=projectedPoint(d,i)
                     local tx,ty=projectedPoint(d,i+1)
                     local join=x0 and tx and {map=d.origin.map,x=x0+(tx-x0)*fraction,y=y0+(ty-y0)*fraction}
-                    if a and join and (not AT.IsFactionWalkSegmentSafe or AT.IsFactionWalkSegmentSafe(d.origin,join)) then
+                    local signedLead=a and join and scopeWaypoint and d.quest==-1 and d.rawPlayerChart==2521
+                        and d.origin.map==2521 and d.path.waypoints[i].map==2521 and d.path.waypoints[i+1].map==2521
+                        and d.path.roadAware==false and d.path.navVersion=="NQTDB-dry-multiworld-faction-1"
+                        and not (d.recoveredOrigin or d.minimapRecovering or d.metricWitness or d.path.signedAlternative
+                            or d.path.nearbyApproach or d.path.observedApproach or d.path.measuredFloorOrigin or d.path.surveyedNarrowOrigin)
+                        and ordinary(OpenMap) and OpenMap==nil and ordinary(OpenMapAPI) and OpenMapAPI==nil
+                        and ordinary(MapWiseAPI) and MapWiseAPI==nil
+                        and d.freshWorld==2991 and (c-ax)^2+(e-ay)^2<=.000001^2 and d or nil
+                    if a and join and (not AT.IsFactionWalkSegmentSafe or AT.IsFactionWalkSegmentSafe(d.origin,join,signedLead)) then
                         used=used+1
                         local lead=lineFor(used)
                         place(lead,a*scale,b*scale,c*scale,e*scale)

@@ -167,13 +167,15 @@ local function intersects(rows,x,y,X,Y)
 end
 -- One shared policy for solver endcaps, minimap fallback and world-map fallback.
 -- Without comparable coordinates there is no evidence that a direct line is safe.
-function AT.IsFactionWalkSegmentSafe(from,to)
+local zephrasLead={}
+function AT.IsFactionWalkSegmentSafe(from,to,minimapLead)
     if not(AT.NQTDB and AT.NQTDB.FactionSettlementHazards) then return true end
     local w,x,y=project(from)
     local v,X,Y=project(to)
     if not w or w~=v then return false end
     local h=factionHazards(w)
-    return not h or not intersects(h.rows,x,y,X,Y)
+    if h and intersects(h.rows,x,y,X,Y) then return false end
+    return not (minimapLead and w==2991 and zephrasLead.denied(from,to,x,y,X,Y,minimapLead))
 end
 local function cellCenter(D,x,y)
     return (D.tx+(x+.5)/D.cells)*TILE,(D.ty+(y+.5)/D.cells)*TILE
@@ -212,6 +214,53 @@ local function bits(D,x,y)
     local layerFlag=D.layerTransit and z%2 or 0
     return mask,z-layerFlag,layerFlag==1,false
 end
+-- Veto only an advisory axis-aligned Zephras minimap lead, never
+-- admit a connector or change the solved trace. The ordinary faction
+-- check has already provided both native world coordinates.
+function zephrasLead.denied(from,to,x,y,X,Y,sample)
+    local db=AT.NQTDB
+    local D=db and db.RouteTiles
+    local maps=sample.freshMaps
+    if not (D and D==zephrasLead.atlas and D.tiles==zephrasLead.tiles
+        and rawequal(zephrasLead.buildReader,GetBuildInfo)
+        and rawequal(maps,C_Map) and rawequal(sample.freshForward,maps.GetWorldPosFromMapPos)
+        and rawequal(sample.freshBody,UnitPosition) and rawequal(sample.freshPosition,maps.GetPlayerMapPosition)
+        and from.map==2521 and to.map==2521 and sample.freshWorld==2991
+        and finite(sample.freshX) and finite(sample.freshY) and finite(sample.freshZ)
+        and (x-sample.freshX)^2+(y-sample.freshY)^2<=.03^2) then return false end
+    local step=TILE/D.cells
+    local I,J=floor(x/step-D.tx*D.cells),floor(y/step-D.ty*D.cells)
+    local A,B=floor(X/step-D.tx*D.cells),floor(Y/step-D.ty*D.cells)
+    local function interior(v)
+        local part=v/step-floor(v/step)
+        return math.min(part,1-part)*step>=.12
+    end
+    -- Do not interpret near-corner or clipped/grazing rays, or allow a
+    -- missing tile or one-sided mask to stand in for a reciprocal refusal.
+    local alongX=J==B and math.abs(Y-y)<=.03 and I~=A
+    local alongY=I==A and math.abs(X-x)<=.03 and J~=B
+    if not (alongX or alongY) or math.abs(A-I)+math.abs(B-J)>8
+        or not (interior(x) and interior(y) and interior(X) and interior(Y)) then return false end
+    local dx=alongX and (A>I and 1 or -1) or 0
+    local dy=alongY and (B>J and 1 or -1) or 0
+    local forward,back
+    if dx==1 then forward,back=1,2 elseif dx==-1 then forward,back=2,1
+    elseif dy==1 then forward,back=4,8 else forward,back=8,4 end
+    local mask,z,layer,narrow=bits(D,I,J)
+    if not mask or layer or narrow or math.abs(sample.freshZ-z)>3 then return false end
+    local blocked=false
+    while I~=A or J~=B do
+        I,J=I+dx,J+dy
+        local nextMask,_,stacked,tight=bits(D,I,J)
+        if not nextMask or stacked or tight then return false end
+        local a,b=floor(mask/forward)%2,floor(nextMask/back)%2
+        if a~=b then return false end
+        if a==0 then blocked=true end
+        mask=nextMask
+    end
+    return blocked
+end
+
 local function component(D,x,y)
     local groups=AT.NQTDB and AT.NQTDB.DryComponents
     local data=groups and groups[D.world]
@@ -14082,6 +14131,13 @@ local function eligible(origin,diagnostic)
     local D=data(origin)
     if not D or not C_Timer or type(C_Timer.After)~="function" or not C_Map or not C_Map.GetMapPosFromWorldPos then return end
     local build=geometryEvidenceBuild()
+    if D.world==2991 then
+        -- Reuse the existing provider build read; a visual veto cannot
+        -- ask the client for another terrain or position sample.
+        local signed=build=="71139" and D.navigationBuild==71139 and D.endpointFlags2
+        zephrasLead.atlas,zephrasLead.tiles,zephrasLead.buildReader=signed and D or nil,
+            signed and D.tiles or nil,signed and GetBuildInfo or nil
+    end
     if not (build=="71037" or build=="71139") then
         if diagnostic and build=="71427" and D.navigationBuild==71139 then return nil,build end
         return

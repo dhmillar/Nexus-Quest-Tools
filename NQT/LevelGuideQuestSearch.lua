@@ -1753,7 +1753,19 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         zoneButton.caption:SetText(self.zoneLabel or "All zones")
         local completed=data and data.completedCount
         if not payload(completed,"number") or completed<0 or completed>self.resultTotal then completed=0 end
-        local filterStats=data and data.paidCandidates and {candidates=data.paidCandidates}
+        local progress=self.resultProgress
+        local lateCandidates
+        if data and data.completionComplete==true and self.resultTotal<=64 and progress
+            and progress.historyAvailable==true and progress.logComplete==true then
+            for i=1,min(8,#picks) do
+                local row=picks[i]
+                if not row.completed and row.source~="archive" and row.source~="internal" then
+                    lateCandidates=lateCandidates or {};lateCandidates[row.id]=true
+                end
+            end
+        end
+        local filterStats=data and (data.paidCandidates or lateCandidates)
+            and {candidates=data.paidCandidates,lateCandidates=lateCandidates}
         local xp,raw
         if data then xp,raw=self:ReadXPTotals(data.matchedXPRows or data.matchedIDs,data.matchedEdges,self.resultProgress,filterStats) end
         local levelReward=self.levelReward
@@ -1772,8 +1784,9 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         end
         local complete=data and data.completionComplete==true
         self:PaintFilterStats(data and self.resultTotal,completed,complete,earned,xp)
-        if filterStats and filterStats.rows and next(filterStats.rows) and earned and xp then
-            filterStats.candidates=nil
+        if filterStats and filterStats.rows and (next(filterStats.rows) or filterStats.lateRows and next(filterStats.lateRows))
+            and earned and xp then
+            filterStats.candidates,filterStats.lateCandidates=nil,nil
             filterStats.query,filterStats.zone,filterStats.character=q,self.zone,self.character
             filterStats.total,filterStats.completed,filterStats.complete=self.resultTotal,completed,complete
             filterStats.earned,filterStats.xp=earned,xp
@@ -2234,23 +2247,55 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             and self.character==stats.character and stats.zone==self.zone
             and stats.query==trim(search:GetText() or "") then return stats end
     end
-    function pane:InvalidateProgress(paid,event)
+    local function sameLatePaymentScope(stats,result)
+        local scope=tab(result) and tab(result.levelingOfferIdentity)
+        return scope and not stats.levelHistoryOnly and stats.owner==scope.owner and stats.guid==scope.guid
+            and stats.level==scope.level and stats.level==result.level and stats.faction==scope.faction
+            and stats.raw==scope.rawMapID and stats.raw==result.rawPlayerMap
+    end
+    function pane:InvalidateProgress(paid,event,accepted)
         self.progressRevision=(self.progressRevision or 0)+1
         self.cachedResults,self.resultProgress,self.earnedFilter=nil,nil,nil
         if event=="PLAYER_ENTERING_WORLD" then self.paidFilterStats=nil;return end
-        local stats=paid and self:CurrentPaidFilterStats()
-        if stats and stats.rows[paid] then
+        local stats=self:CurrentPaidFilterStats()
+        if not stats then return end
+        if paid and stats.rows[paid] then
             stats.pending=stats.pending or {};stats.pending[paid]=true
+        end
+        if stats.lateRows and sameLatePaymentScope(stats,self.guideXPSource) then
+            if idOf(accepted) and stats.lateRows[accepted] then
+                stats.late=stats.late or {}
+                -- Keep only receipts from this rendered small filter, with
+                -- one nonrenewing lifetime in existing progress revisions.
+                if not stats.late[accepted] then stats.late[accepted]={untilRevision=self.progressRevision+48} end
+            end
+            local receipt=paid and stats.late and stats.late[paid]
+            if receipt and receipt.held then receipt.paid=true end
         end
     end
     function pane:RefreshPaidFilterStats()
         local stats=self:CurrentPaidFilterStats()
-        if not stats or not stats.pending then return end
+        if not stats then return end
         local pending,changed=stats.pending,false
         stats.pending=nil
-        for q in pairs(pending) do
-            local progress=stats.levelHistoryOnly and self.treeRevision==self.progressRevision and self.treeXPSnapshot or nil
-            if invoke(AT.ApplyLevelGuideQuestSearchFilterPayment,q,stats,progress)==true then changed=true end
+        local progress=self.treeRevision==self.progressRevision and self.treeXPSnapshot
+        for q in pairs(pending or {}) do
+            if invoke(AT.ApplyLevelGuideQuestSearchFilterPayment,q,stats,stats.levelHistoryOnly and progress or nil)==true then changed=true end
+        end
+        if stats.lateRows and not sameLatePaymentScope(stats,self.guideXPSource) then
+            stats.lateRows,stats.late=nil,nil
+        elseif stats.late and progress and progress.owner==stats.owner and progress.guid==stats.guid and progress.logComplete==true then
+            for q,receipt in pairs(stats.late) do
+                if self.progressRevision>receipt.untilRevision then
+                    stats.late[q],stats.lateRows[q]=nil,nil
+                elseif receipt.paid then
+                    if invoke(AT.ApplyRenderedLevelGuideQuestSearchPayment,q,stats,progress)==true then
+                        stats.late[q]=nil;changed=true
+                    end
+                elseif progress.logged[q]=="ready" or progress.logged[q]=="in_progress" then
+                    receipt.held=true
+                end
+            end
         end
         if not changed then return end
         -- Only these three labels belong to the whole filter. Do not
@@ -2466,6 +2511,8 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     end
     search:SetScript("OnTextChanged",function(self)
         searchHint:SetShown(self:GetText()=="" and not (self.HasFocus and self:HasFocus()))
+        local stats=pane.paidFilterStats
+        if stats and stats.query~=trim(search:GetText() or "") then stats.lateRows,stats.late=nil,nil end
         if pane.rebinding or pane.leftMode~="search" then return end
         pane.resultOffset=0
         pane:RefreshResults()

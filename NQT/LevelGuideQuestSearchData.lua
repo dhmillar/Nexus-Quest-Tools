@@ -1119,7 +1119,8 @@ do
             and field(snapshot,"logComplete")==true and field(field(snapshot,"logged"),q)==nil
             and field(field(snapshot,"hiddenLogged"),q)~=true and turnInEvidence[q]==true) then return end
         local book=searchEarnedLedger(owner,guid)
-        return book and actual(field(book.byQuest,q)) or nil
+        local xp=book and field(book.byQuest,q)
+        if actual(xp) then return true,xp end
     end
     function AT.ReadLevelGuideQuestSearchFilterPayment(q,owner,guid)
         if not (id(q) and owner==AT.char and owner==ownerRef and guid==ownerKey
