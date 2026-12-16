@@ -3528,6 +3528,13 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         end
         if not pad and match==true and openOwner==nil and rawChart==current.map then
             directStockPin=current
+        elseif pad and pad.api.version==7 and snapshot.path.nearbyApproach==true and openOwner==nil and rawChart==1449
+            and current.map==1449 and not (snapshot.path.observedApproach or snapshot.caveStaging) then
+            local read=pad.module.WaypointPoint
+            if type(read)=="function" and clean(read) then
+                pad.authoredStand=call(AT.CaptureNativeAuthoredStandPaint,snapshot.path,current,pad.epoch,pad.side)
+                if pad.authoredStand then pad.authoredStandRead=read end
+            end
         end
         if pad and not pad.town and not controllerPinOwner(current,openOwner,rawChart) then
             if openOwner==nil and rawChart==current.map then
@@ -3580,7 +3587,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         or snapshot.path.gromgolApproach and not padStage or snapshot.path.measuredFloorOrigin and not pad.measured
         or snapshot.path.surveyedNarrowOrigin and not narrowChart
         or (snapshot.path.durotarFloorArc or snapshot.path.teldrassilFloorArc) and not padCoast
-        or snapshot.path.nearbyApproach or snapshot.path.observedApproach
+        or snapshot.path.nearbyApproach and not pad.authoredStand or snapshot.path.observedApproach
         or call(AT.GetWalkingTravelSuspension)~=nil) then
         suspendWorldProjection("OpenMap controller walk unavailable")
         return
@@ -4090,8 +4097,10 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             elseif chartInk and (not chartCross or crossInvalid) or modeInk and (not modeInk.cross or pad or crossInvalid) then
                 suspendWorldProjection("world-map chart projection incomplete")
                 return
-            elseif pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town or pad.nativeObjective or pad.cave or pad.nativeStage) then
-                suspendWorldProjection(pad.town and "OpenMap service projection incomplete"
+            elseif pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town or pad.nativeObjective or pad.cave
+                or pad.nativeStage or pad.authoredStand) then
+                suspendWorldProjection(pad.authoredStand and "OpenMap verified approach projection incomplete"
+                    or pad.town and "OpenMap service projection incomplete"
                     or pad.explicitReady and "OpenMap hand-in projection incomplete"
                     or pad.nativeObjective and "OpenMap tracked objective projection incomplete"
                     or (pad.cave or pad.nativeStage) and "OpenMap staging approach projection incomplete" or "OpenMap Journey pickup projection incomplete")
@@ -4106,6 +4115,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             text=(path.gromgolApproach and "ZEPPELIN APPROACH ONLY  |  TOWER WALK NOT VERIFIED"
                 or path.freewindApproach and "LIFT APPROACH ONLY  |  PLATFORM NOT VERIFIED" or snapshot.caveStaging and "CAVE STAGING POINT ONLY" or waypoint and "WALK TO WAYPOINT" or guide and "WALK TO QUEST START" or path.verifiedTurnInApproach and "WALK TO VERIFIED TURN-IN" or path.observedApproach and "WALK TO OBSERVED QUEST AREA" or status=="road" and "ROAD-AWARE WALK" or "WALKING ROUTE")
             if pad and pad.town then text="WALK TO NEARBY SERVICE" end
+            if pad and pad.authoredStand then text="WALK TO VERIFIED APPROACH  |  PIN BEYOND WALKABLE ROUTE" end
             if pad and pad.searchBookmark==true then text="WALK TO BOOKMARKED NPC" end
             if pad and pad.explicitReady then text="WALK TO QUEST TURN-IN" end
             if pad and pad.nativeSelected then text="WALK TO TRACKED QUEST OBJECTIVE" end
@@ -4160,6 +4170,20 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         or zeroAuto and pad.autoSource=="nearby")
     if earlyLegend then legend:SetText(text or "") end
     if pad then
+        if pad.authoredStand then
+            -- Require the live Pad to mirror this native pin, never its
+            -- own marker or unreadable state. The normal final checks
+            -- revalidate the viewport, path owner and pin after this read.
+            local read=pad.authoredStandRead
+            local classify=AT.IsNoncompetingOpenMapNativePin
+            local ok,id,x,y,owned=pcall(read)
+            if not rawequal(read,pad.module.WaypointPoint) then
+                suspendWorldProjection("OpenMap verified approach provider changed")
+                return
+            end
+            pad.authoredStandHidden=call(classify,ok,id,x,y,owned,snapshot.selected)~=true
+                or id~=1449 or owned~=false
+        end
         -- Both the shown provider and exact target can change inside a
         -- getter during resize/close/repin. Never leave stale pixels behind.
         local latest=controllerSurface(map)
@@ -4203,10 +4227,18 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
                 or not rawequal(AT.char,pad.character) or not rawequal(AT.db,pad.settings)
                 or not AT.db or AT.db.enabled==false or AT.db.showQuestRoute==false
                 or call(UnitFactionGroup,"player")~=pad.side or not controllerWalkPhase()
-                or call(AT.GetWalkingTravelSuspension)~=nil or call(pad.api.Showing)~="pad" then
+                or call(AT.GetWalkingTravelSuspension)~=nil or call(pad.api.Showing)~="pad"
+                or pad.authoredStand and call(pad.authoredStand)~=true then
                 suspendWorldProjection("OpenMap controller route changed")
                 return
             end
+        end
+        if pad.authoredStandHidden then
+            -- This exact still-current path and the same projection basis
+            -- survived all final checks. Hide its pixels without rebuilding
+            -- a long projection merely to recheck a foreign marker.
+            AT.HideWorldQuestRoute("OpenMap verified approach ownership changed")
+            return
         end
     end
     for i=used+1,#lines do

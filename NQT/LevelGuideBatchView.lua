@@ -15768,8 +15768,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 emptyPane.compare:Show()
             elseif heldReview and emptyPane.compare then
                 emptyPane.title:SetText("Dungeon quests already in progress")
-                emptyPane.summary:SetText("Review unfinished quests in "..held.title..". No new quest slots needed.")
-                emptyPane.next:SetText("Party, entry, travel and a single run are not verified.")
+                local partial=held.token and held.token.unavailableProgressQuest
+                emptyPane.summary:SetText((partial and "Review verified work in " or "Review unfinished quests in ")
+                    ..held.title..". No new quest slots needed.")
+                emptyPane.next:SetText(partial and "Other quest progress unavailable. Entry and travel unverified."
+                    or "Party, entry, travel and a single run are not verified.")
                 emptyPane.compare.caption:SetText("Review held quests")
                 emptyPane.compare:Show()
             elseif dungeonPlan and emptyPane.compare then

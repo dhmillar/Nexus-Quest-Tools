@@ -2299,7 +2299,7 @@ local splitOrGatedRuns={[189]=true,[229]=true,[429]=true,[329]=true,[2959]=true}
 -- catalog once, then expose the first still-pending row in stock order.
 local function exactUnknownHeldDungeonProgress(id,recipe,live)
     local n=#recipe
-    if n<2 or n>6 then return end
+    if n<1 or n>6 then return end
     local rows,objectiveIDs={},{}
     local count=0
     for i,o in pairs(live) do
@@ -2378,7 +2378,7 @@ local function sameUnknownHeldDungeonProgress(a,b)
     return true
 end
 
-local function heldDungeonPayout(q,def,snapshot,strictIndex,reviewWithoutXP)
+local function heldDungeonPayout(q,def,snapshot,strictIndex,reviewWithoutXP,mayOmitOne)
     local Q,id=C_QuestLog,q.id
     local index=safe(Q and Q.GetLogIndexForQuestID,id)
     local log=positive(index) and index<=512 and safe(Q.GetInfo,index)
@@ -2399,7 +2399,14 @@ local function heldDungeonPayout(q,def,snapshot,strictIndex,reviewWithoutXP)
         if not (a and b and plain(reported) and plain(reward) and reported==nil and reward==nil) then return end
     elseif safe(_G.GetQuestLogRewardXP,id)~=q.exactXP then return end
     local recipe=field(def,10)
-    local live=safe(Q.GetQuestObjectives,id)
+    local live
+    if mayOmitOne then
+        if type(Q.GetQuestObjectives)~="function" then return end
+        local ok,response=pcall(Q.GetQuestObjectives,id)
+        if not ok or not plain(response) then return end
+        if response==nil then return nil,nil,true end
+        live=response
+    else live=safe(Q.GetQuestObjectives,id) end
     if not (usable(recipe,"table") and #recipe>=1 and #recipe<=8
         and usable(live,"table") and #live==#recipe) then return end
     if reviewWithoutXP then
@@ -2474,7 +2481,7 @@ local function heldDungeonPayout(q,def,snapshot,strictIndex,reviewWithoutXP)
     if pending and readable then
         progress.near=progress.ordinary and progress.required-progress.credit==1
             and progress.total-progress.complete==1 and (progress.complete>0 or progress.credit>0)
-        return true,progress
+        return true,progress,nil,mayOmitOne and live or nil
     end
     return pending
 end
@@ -2618,7 +2625,7 @@ local function heldReviewScope(snapshot,c,map)
         and c.aboveBandDungeonPrep~=false and c.rawMapID==map and snapshot.currentPlaceID=="zone:"..map
         and c.inInstance==false and c.onTaxi==false and c.raid==false
         and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false and safe(IsInRaid)==false
-        and safe(UnitIsDeadOrGhost,"player")==false and safe(AT.GetLevelGuidePlayerZoneChart,map)==map
+        and safe(UnitIsDeadOrGhost,"player")==false and safe(AT.GetLevelGuidePlayerZoneChart,map)==map,build
 end
 -- This is only an accepted-quest review beside a plan. A signed local
 -- contact helps scope the review; its position is never used as an action.
@@ -2643,10 +2650,28 @@ local function signedAboveBandHeld(q,def,c,map)
     end
     return match
 end
-local function buildHeldDungeonReview(plan,place,snapshot,c,owner,guid,map,ready,aboveBand,reviewWithoutXP)
+local function partialHeldFaction(id,def,faction,build)
+    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+    if not side then return false end
+    for _,g in ipairs(field(AT.LevelGuideQuestGivers,id) or {}) do
+        local f=field(g,4)
+        if (f==0 or f==side) and positive(field(g,1)) and positive(field(g,5)) and title(field(g,6))
+            and field(g,7)~=1 then return true end
+    end
+    local g=field(AT.ForeverSourceLinkedQuestStarters,id)
+    return field(g,6)==build and field(g,5)==field(def,9)
+        and (field(g,3)==0 or field(g,3)==side) and positive(field(g,1)) and positive(field(g,2)) and title(field(g,4))
+end
+local function buildHeldDungeonReview(plan,place,snapshot,c,owner,guid,map,ready,aboveBand,reviewWithoutXP,reviewBuild)
     local Q=C_QuestLog
     local known,db=AT.ForeverLevelGuideQuests,AT.NQTDB or {}
     local members,seen,items,amount={},{},{},0
+    local checked,packets,unavailable={},nil,nil
+    -- The primary local review alone may salvage an ordinary two-quest
+    -- pair. A successful no-data response is not a progress or XP receipt.
+    local mayOmitOne=reviewBuild~=nil and plan.inLogCount==2
+        and not (ready or aboveBand or reviewWithoutXP)
+    if mayOmitOne then packets={} end
     if ready then
         local q=ready.quest
         local def=field(known,ready.questID)
@@ -2697,27 +2722,49 @@ local function buildHeldDungeonReview(plan,place,snapshot,c,owner,guid,map,ready
                     and field(def,8)==0 and safe(AT.QuestCatalogRaceAllows,field(def,5),race,faction)==true
                     and safe(Q.IsQuestReplayable,id)==false) then return end
             end
-            local unfinished,progress=heldDungeonPayout(q,def,snapshot,true,reviewWithoutXP)
-            if not unfinished or (aboveBand or reviewWithoutXP) and not (progress and progress.ordinary
+            local unfinished,progress,noPacket,packet=heldDungeonPayout(q,def,snapshot,true,reviewWithoutXP,mayOmitOne)
+            if noPacket then
+                if unavailable then return end
+                unavailable=id
+            elseif not unfinished or (aboveBand or reviewWithoutXP) and not (progress and progress.ordinary
                 and AT.GetLevelingHeldDungeonObjectiveText(progress)) then return end
             if ready and (dungeonHasDependency(id,ready.questID,known,db,place)
                 or dungeonHasDependency(ready.questID,id,known,db,place)) then return end
-            for _,m in ipairs(members) do
-                if dungeonHasDependency(id,m.id,known,db,place) or dungeonHasDependency(m.id,id,known,db,place) then return end
+            for _,other in ipairs(checked) do
+                if dungeonHasDependency(id,other,known,db,place) or dungeonHasDependency(other,id,known,db,place) then return end
             end
             for _,objective in ipairs(objs) do
-                if field(objective,1)==2 then
+                local k=field(objective,1)
+                if noPacket and ((k~=1 and k~=2) or not positive(field(objective,2))
+                    or not positive(field(objective,3))) then return end
+                if k==2 then
                     local item=field(objective,2)
                     if not positive(item) or items[item] and items[item]~=id then return end
                     items[item]=id
                 end
             end
             seen[questName]=true
-            members[#members+1]={id=id,name=questName,xp=q.exactXP,progress=progress}
-            if not reviewWithoutXP then amount=amount+q.exactXP end
+            checked[#checked+1]=id
+            if not noPacket then
+                members[#members+1]={id=id,name=questName,xp=q.exactXP,progress=progress}
+                if packets then packets[id]=packet end
+                if not reviewWithoutXP then amount=amount+q.exactXP end
+            end
         end
     end
-    if #members~=plan.inLogCount then return end
+    if #checked~=plan.inLogCount or #members==0 then return end
+    if unavailable then
+        -- A reduced card needs a fully matched ordinary objective on the
+        -- row we show, not just a compatible counter shape or a static XP.
+        local member=members[1]
+        local duplicates=field(snapshot,"duplicateListedQuestIDs")
+        if field(duplicates,member.id) or field(duplicates,unavailable)
+            or not partialHeldFaction(member.id,field(known,member.id),c.faction,reviewBuild)
+            or not partialHeldFaction(unavailable,field(known,unavailable),c.faction,reviewBuild) then return end
+        local exact,progress=exactUnknownHeldDungeonProgress(member.id,field(field(known,member.id),10),packets[member.id] or {})
+        if #members~=1 or not exact or not AT.GetLevelingHeldDungeonObjectiveText(progress) then return end
+        member.progress=progress
+    elseif #members~=plan.inLogCount then return end
     table.sort(members,function(a,b)
         local x,y=a.progress and a.progress.near==true,b.progress and b.progress.near==true
         if (not not x)~=(not not y) then return x==true end
@@ -2746,7 +2793,7 @@ local function buildHeldDungeonReview(plan,place,snapshot,c,owner,guid,map,ready
         disposition="actionable",steps=steps,heldMembers=members,
         evidence={available=0,reportedXP=amount,estimatedXP=0,unknownRewards=reviewWithoutXP and 1 or 0},
         token={owner=owner,guid=guid,level=c.level,faction=c.faction,mapID=map,rawMapID=map,placeID=place.id,
-            questID=first.id,party=plan.groupStatus,entryMap=plan.entry.mapID,
+            questID=first.id,party=plan.groupStatus,entryMap=plan.entry.mapID,unavailableProgressQuest=unavailable,
             method=reviewWithoutXP and "compare_held_quest_without_reported_xp"
                 or aboveBand and "above_band_held_quest_review" or "held_dungeon_review"}}
 end
@@ -2794,7 +2841,7 @@ function AT.SameLevelingHeldDungeonReview(a,b)
         and type(a.token)=="table" and type(b.token)=="table"
         and type(a.heldMembers)=="table" and type(b.heldMembers)=="table"
         and #a.heldMembers==#b.heldMembers) then return false end
-    for _,k in ipairs({"owner","guid","faction","level","rawMapID","mapID","placeID","questID","party","entryMap","method"}) do
+    for _,k in ipairs({"owner","guid","faction","level","rawMapID","mapID","placeID","questID","party","entryMap","method","unavailableProgressQuest"}) do
         if a.token[k]~=b.token[k] then return false end
     end
     if a.token.method=="compare_held_quest_without_reported_xp"
@@ -2916,7 +2963,7 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
         or field(context,"level")~=snapshot.level or not number(snapshot.level) or snapshot.level>=60
         or field(context,"faction")~=safe(UnitFactionGroup,"player") then return list end
     local courses,earlyMenus,heldReviews={},{},{}
-    local canHeldReview=heldReviewScope(snapshot,context,map)
+    local canHeldReview,heldBuild=heldReviewScope(snapshot,context,map)
     local heldBudget=6
     local mixedHeld,mixedCount={},0
     local rememberReward=aboveBandRewardObserver(list,snapshot,context)
@@ -2950,7 +2997,7 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
             if canHeldReview and #heldReviews<2 and plan
                 and heldReviewCandidate(plan) and plan.inLogCount<=heldBudget then
                 heldBudget=heldBudget-plan.inLogCount
-                local review=buildHeldDungeonReview(plan,place,snapshot,context,owner,guid,map)
+                local review=buildHeldDungeonReview(plan,place,snapshot,context,owner,guid,map,nil,nil,nil,heldBuild)
                 if review then heldReviews[#heldReviews+1]=review
                 elseif plan.inLogCount==1 then
                     for _,row in ipairs(plan.rows) do

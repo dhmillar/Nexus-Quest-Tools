@@ -785,6 +785,10 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                     avail=("%d already in your log"):format(#p.heldMembers)
                     xp=("%s reported XP after hand-in%s"):format(numbers(p.evidence.reportedXP),#p.heldMembers==1 and "" or "s")
                     risk="No new quest slot needed"
+                    if p.token and p.token.unavailableProgressQuest then
+                        xp=("%s reported XP for this quest"):format(numbers(p.evidence.reportedXP))
+                        risk="Other quest progress unavailable"
+                    end
                 elseif dungeonXP then
                     avail=("%d verified quest pickups"):format(#dungeonXP.own.members)
                     xp=("First quest: %s XP after hand-in"):format(numbers(int(p.evidence.reportedXP)))

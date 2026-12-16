@@ -29,12 +29,16 @@ end
 -- the complete signed nav and wall payloads (0: 736, 1: 988, 2991: 72) and six native
 -- map/liquid tables. See the release's client compatibility audit.
 -- This is not an open-ended minimum-version check.
-local function geometryEvidenceBuild()
+local function geometryEvidenceBuild(rawClient)
     local _,build=call(GetBuildInfo)
     if issecretvalue and issecretvalue(build) then return end
     -- 71346 has the same three world manifests, referenced terrain asset
     -- content keys, and routing-related table rows as verified 71309.
-    if build=="71309" or build=="71346" then return "71139" end
+    if build=="71309" or build=="71346" then
+        if rawClient then return "71139",build end
+        return "71139"
+    end
+    if rawClient then return build,build end
     return build
 end
 local digits={}
@@ -1417,6 +1421,10 @@ local function directProjectionOwner(D,from,to,coastOpen,allowOpen)
     return verify,verifyParent,root,open and {from.map,to.map,D.world} or nil
 end
 
+-- Private provenance for the five recorded native-pin stand points. The
+-- request point and the returned path keep independent weak lifetimes.
+local authoredStandPaint={requests=setmetatable({},{__mode="k"}),paths=setmetatable({},{__mode="k"})}
+
 local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifiedContours,compress,witnessOrigin,visitCap,ordinaryOnly,allowRegional,coldWaypoint,directPin)
     -- The origin proof belongs to this request, not future player movement or a later objective.
     local witness
@@ -1429,6 +1437,8 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
     local cancel=search(D,sx,sy,tx,ty,function(keys,yards,winner,vertexCosts)
         if not keys then callback(nil,yards);return end
         local to=targets[winner]
+        local standEnd=authoredStandPaint.requests[to]
+        local standStart=authoredStandPaint.requests[from]
         local points,cumulativeYards={},{}
         local W=D.ny*D.cells
         local i=#keys
@@ -1646,6 +1656,10 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
                 end
                 attempts=0
                 points[#points+1]=point
+                local recorded=(i==1 and standEnd) or (i==#keys and standStart)
+                if recorded and (x-recorded.x)^2+(y-recorded.y)^2<=.10^2 then
+                    recorded.vertex,recorded.map,recorded.u,recorded.v=point,point.map,point.x,point.y
+                end
                 -- Projected vertices and exact costs use the same retained
                 -- parent indices. A merged straight segment still has
                 -- linear progress in the original graph's cost units.
@@ -5407,7 +5421,32 @@ end
 -- A manually selected 2D pin can match a signed floor witness while the
 -- coarser grid still excludes that exact cell as a walking endpoint.
 -- Only return the verified stand; never set or replace the clicked pin.
-local function knownPinApproach(D,from,to,build)
+-- Check only geometry/packed ground already covered by the walk solver.
+-- Current navigation/body/chart authority is checked by Walking.
+function AT.IsBundledNativeAuthoredStandPaint(path,goal,x,y,z)
+    local q=authoredStandPaint.paths[path]
+    if not (q and path.nearbyApproach==true and path.roadAware==false and path.navVersion==q.nav
+        and (q.clientBuild=="71139" or q.clientBuild=="71309" or q.clientBuild=="71346")
+        and rawequal(q.buildRead,GetBuildInfo)
+        and goal.map==1449 and goal.x==q.goalX and goal.y==q.goalY and finite(x) and finite(y) and finite(z)
+        and rawequal(AT.NQTDB,q.atlas) and rawequal(q.atlas.MapPinApproachWitnesses,q.table)
+        and rawequal(q.table[1],q.source) and rawequal(q.source.rows,q.rows)
+        and #q.rows==5 and rawequal(q.rows[q.index],q.row)
+        and q.row[1]==q.recordX and q.row[2]==q.recordY and q.row[3]==q.cellX and q.row[4]==q.cellY
+        and q.row[5]==q.component and rawequal(q.row[6],q.trace)
+        and rawequal(q.atlas.RouteWorlds[1],q.terrain) and rawequal(q.terrain.tiles,q.tiles)
+        and rawequal(q.atlas.FactionSettlementHazards,q.hazards)
+        and rawequal(path.waypoints,q.points) and rawequal(path.cumulativeYards,q.costs)
+        and #path.waypoints==q.count and #path.cumulativeYards==q.count and path.yards==q.yards
+        and rawequal(path.waypoints[q.count],q.vertex) and q.vertex.map==q.map and q.vertex.x==q.u and q.vertex.y==q.v) then return false end
+    local D=q.terrain
+    local I,J=floor(x/TILE*D.cells-D.tx*D.cells),floor(y/TILE*D.cells-D.ty*D.cells)
+    local mask,h,layer,narrow=bits(D,I,J)
+    local hazards=q.risk.buckets[bucket(floor(x/TILE),floor(y/TILE))]
+    return mask~=nil and not layer and not narrow and abs(z-h)<=5 and not intersects(hazards or {},x,y,x,y)
+end
+
+local function knownPinApproach(D,from,to,build,clientBuild)
     local all=AT.NQTDB and AT.NQTDB.MapPinApproachWitnesses
     local src=all and all[D.world]
     if not(src and src.build==build and D.navigationBuild==tonumber(build)
@@ -5420,7 +5459,7 @@ local function knownPinApproach(D,from,to,build)
     local mask,_,layered,narrow=bits(D,u,v)
     if layered or mask and not narrow then return end
     local h=factionHazards(world)
-    for _,r in ipairs(src.rows) do
+    for row,r in ipairs(src.rows) do
         -- The static data proves a point on one floor, not every spot in
         -- its coarse cell. A clicked pin must match that same observation.
         if (x-r[1])^2+(y-r[2])^2<=.25^2 then
@@ -5440,7 +5479,15 @@ local function knownPinApproach(D,from,to,build)
             local p=projectOut(world,ax,ay,to.map)
             if not p then return nil,"projection" end
             local gi,gj=transform(D,p,false)
-            if gi==I and gj==J then return p end
+            if gi==I and gj==J then
+                local proof
+                if from.map==1446 and to.map==1449 and D.world==1 and h and #src.rows==5 and row<=5 then
+                    proof={x=ax,y=ay,goalX=to.x,goalY=to.y,table=all,source=src,rows=src.rows,index=row,
+                        row=r,atlas=AT.NQTDB,terrain=D,tiles=D.tiles,hazards=AT.NQTDB.FactionSettlementHazards,
+                        risk=h,clientBuild=clientBuild,buildRead=GetBuildInfo,recordX=r[1],recordY=r[2],cellX=r[3],cellY=r[4],component=r[5],trace=r[6]}
+                end
+                return p,nil,proof
+            end
             return nil,"projection"
         end
     end
@@ -6198,7 +6245,7 @@ local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective,dire
     local D=data(from)
     local db=AT.NQTDB and AT.NQTDB.MapPinDryLinks
     local domain=D and db and db[D.world]
-    local build=geometryEvidenceBuild()
+    local build,clientBuild=geometryEvidenceBuild(true)
     local worldProof=domain and type(domain.charts)=="table" and from and to and domain.build==build
         and D.navigationBuild==tonumber(build) and D.cells==67 and D.endpointFlags2
     local domainOK=worldProof and domain.charts[from.map] and domain.charts[to.map]
@@ -6265,12 +6312,27 @@ local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective,dire
         return ordinaryPin(owner,from,to,callback,onWork,true)
     end
     if not coastObjective and sx and not tx then
-        local approach,why=knownPinApproach(D,from,to,build)
+        local approach,why,proof=knownPinApproach(D,from,to,build,clientBuild)
         if why then return nil,why end
         if approach then
             verified[from]=saved
+            if proof then authoredStandPaint.requests[approach]=proof end
             return api.WalkPinnedPath(owner,from,approach,function(path,reason)
-                if path then path.nearbyApproach=true end
+                if path then
+                    path.nearbyApproach=true
+                    if proof and proof.vertex and not (path.continentProjectionCarrier or path.openMapCrossZoneProjection
+                        or path.surveyedNarrowOrigin or path.measuredFloorOrigin or path.verifiedDryFeeder)
+                        and path.roadAware==false and finite(path.yards) and path.yards>0 then
+                        local points,costs=path.waypoints,path.cumulativeYards
+                        local n=#points
+                        if n>=2 and n<=576 and #costs==n and rawequal(points[n],proof.vertex)
+                            and costs[1]==0 and costs[n]==path.yards then
+                            proof.points,proof.costs,proof.count,proof.yards,proof.nav=points,costs,n,path.yards,path.navVersion
+                            authoredStandPaint.paths[path]=proof
+                        end
+                    end
+                end
+                if proof then authoredStandPaint.requests[approach]=nil end
                 callback(path,reason)
             end,onWork)
         end

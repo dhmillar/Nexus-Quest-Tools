@@ -3155,6 +3155,36 @@ function AT.DoesPublishedWaypointMatch(path,openOwner,rawChart)
         and rawequal(saved.openOwner,openOwner) and saved.nativeRawChart==rawChart
 end
 
+-- Reuse the existing quarter-second cross-zone body receipt. A paint
+-- witness never asks the player position API again or changes the pin.
+function AT.CaptureNativeAuthoredStandPaint(path,goal,epoch,side)
+    local s=lastPublished
+    local body=s and s.nativeSeamPaint
+    local maps,read=C_Map,AT.IsBundledNativeAuthoredStandPaint
+    local owner=nativeRoutingOwner
+    local function current()
+        local t=time()
+        return s and rawequal(lastPublished,s) and rawequal(s.path,path)
+            and s.quest==WAYPOINT_ID and s.map==1446 and s.road==false and not s.openOwner
+            and s.nativeRawChart==1449 and not s.stockOverview and s.nativeProjection==nil
+            and not s.startedWithoutFloor and s.floorWorld==1 and rawequal(s.nativeOwner,owner)
+            and (not s.rawPin or exactDryRetryGoal(s.rawPin,goal)) and exactDryRetryGoal(s.target,goal)
+            and owner and exactDryRetryGoal(owner.placement,goal)
+            and rawequal(owner,nativeRoutingOwner) and nativePinPlacementRevision==epoch and owner.epoch==epoch
+            and body and rawequal(s.nativeSeamPaint,body) and body.map==1446 and body.world==1
+            and finite(t) and finite(body.at) and t>=body.at and t-body.at<.25
+            and not body.overview and body.epoch==epoch and rawequal(body.owner,owner)
+            and rawequal(maps,C_Map) and rawequal(body.maps,maps) and rawequal(body.body,UnitPosition)
+            and rawequal(body.pose,maps.GetPlayerMapPosition) and rawequal(body.has,maps.HasUserWaypoint)
+            and rawequal(body.get,maps.GetUserWaypoint) and rawequal(body.char,AT.char) and rawequal(body.db,AT.db)
+            and AT.db and AT.db.enabled~=false and AT.db.showQuestRoute~=false
+            and (side=="Alliance" and s.faction==1 or side=="Horde" and s.faction==2)
+            and rawequal(read,AT.IsBundledNativeAuthoredStandPaint)
+    end
+    if not (current() and safe(read,path,goal,body.x,body.y,body.z)==true and current()) then return end
+    return current
+end
+
 -- The projection retry may complete only an original terminal edge
 -- of the current ordinary directly owned manual pin. This proof does
 -- not choose a different pin, re-run walking, or authorize arrival.

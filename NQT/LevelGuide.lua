@@ -4216,9 +4216,13 @@ function AT.BuildLevelGuide(playerLevel,size)
             end
             -- Hidden quests can contribute to the native occupied count. Do
             -- not reserve the same ID again merely because it is not shown.
-            if positive(q) and q==floor(q) and plain(v.isHeader)
-                and field(v,"isHeader")~=true and not listedQuestIDs[q] then
-                listedQuestIDs[q],listedQuestCount=true,listedQuestCount+1
+            if positive(q) and q==floor(q) and plain(v.isHeader) and field(v,"isHeader")~=true then
+                if not listedQuestIDs[q] then
+                    listedQuestIDs[q],listedQuestCount=true,listedQuestCount+1
+                else
+                    fieldPoints.duplicateListedQuestIDs=fieldPoints.duplicateListedQuestIDs or {}
+                    fieldPoints.duplicateListedQuestIDs[q]=true
+                end
             end
             if positive(q) and field(v,"isHeader")~=true and field(v,"isHidden")==true then
                 hiddenQuestIDs[q]=true
@@ -5827,6 +5831,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         completed=completed,historyLoaded=historyLoaded,pendingAccepted=pending,readyTurnInsHere=readyTurnInsHere,readyTurnInsElsewhere=readyTurnInsElsewhere,
         levelingLocalHeldPhases=levelingLocalHeldPhases,levelingHeldStanding=levelingHeldStanding,retiredPending=retired,hiddenQuestIDs=hiddenQuestIDs,woolPair=woolPair,woolTier=woolTier,silkPair=silkPair,silkTier=silkTier,capturedPOIs=capturedPOIs,capturedReadyPOIs=capturedReadyPOIs,
         pendingLogSlots=pendingLogSlots,listedQuestCount=listedQuestCount,listedQuestIDs=listedQuestIDs,carriedStarts=carriedStarts,pickupCapacity=pickupCapacity,
+        duplicateListedQuestIDs=fieldPoints.duplicateListedQuestIDs,
         paymentDialog=currentArea and currentArea.paymentDialog,
         suntaraReportedOffer=currentMap==1427 and (nativeStarts[3368]~=nil or gossipOffers[3368]~=nil
             or observedStarts[3368]~=nil or dialogQuest==3368) or nil,
