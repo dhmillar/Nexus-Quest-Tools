@@ -1,245 +1,782 @@
---- a/NQT/Core.lua
-+++ b/NQT/Core.lua
-@@ -72,6 +72,8 @@
-     smartBuffEnabled = false,
-     smartBuffIconOnly = false,
-     smartBuffHunterAspect = "hawk",
-+    smartBuffDruidMark = true,
-+    smartBuffDruidThorns = false,
-     dungeonFinderTools = false,
-     dungeonFinderHomeEnabled = false,
-     dungeonFinderHomeTab = "browser",
+diff --git a/NQT/DungeonFinderTools.lua b/NQT/DungeonFinderTools.lua
+--- a/NQT/DungeonFinderTools.lua
++++ b/NQT/DungeonFinderTools.lua
+@@ -11,7 +11,9 @@
+ local tanks={DRUID=true,PALADIN=true,WARRIOR=true}
+ local healers={DRUID=true,PALADIN=true,PRIEST=true,SHAMAN=true}
+ local active,role,class,query=false,"ALL","ALL",""
+-local panel,watch,hookBrowse,refreshPending
++local panel,watch,hookBrowse
++local refreshPending,pendingResultUpdate,headerPending,searchReset
++local watchMode,initialized,restorePending,resumePending
+ local inZone=false
+ local contacted={}
+ local function public(v) return not issecretvalue or not issecretvalue(v) end
+@@ -587,7 +589,7 @@
+ end
+ local function redraw(browse,nativeRebuilt)
+     if not panel or hookBrowse~=browse or call(InCombatLockdown)==true then return end
+-    if nativeRebuilt then panel.filterKey=nil end
++    if nativeRebuilt then panel.filterKey,panel.filteredProvider=nil,nil end
+     updateButtons(browse)
+     panel.empty:Hide()
+     if not panel:IsShown() then return end
+@@ -599,7 +601,7 @@
+     panel.role:GenerateMenu()
+     panel.class:GenerateMenu()
+     if why or (role=="ALL" and class=="ALL" and queryString()=="" and not inZone) then
+-        if panel.filterKey~=nil and not nativeRebuilt then call(browse.UpdateResults,browse) end
++        if type(panel.filterKey)=="string" and not nativeRebuilt then call(browse.UpdateResults,browse) end
+         return
+     end
+     if inZone and #rows==0 then
+@@ -641,25 +643,38 @@
+     -- The native ScrollBox retains its factory, row artwork, scroll bar,
+     -- selection behavior, row menus, native whisper and native invite.
+     browse.ScrollBox:SetDataProvider(provider,ScrollBoxConstants.RetainScrollPosition)
++    panel.filteredProvider=provider
+ end
+ local function refreshBrowse()
+     if hookBrowse and hookBrowse:IsVisible() and not call(InCombatLockdown) then
+         call(hookBrowse.UpdateResults,hookBrowse)
+     end
+ end
+-local function requestRefresh()
+-    if refreshPending then return end
+-    refreshPending=true
+-    local function run() refreshPending=nil;refreshBrowse() end
++local function requestRefresh(text)
++    if not active or not enabled() then return end
++    if refreshPending then refreshPending.text=text;return end
++    local ticket={browse=hookBrowse,text=text}
++    refreshPending=ticket
++    local function run()
++        if refreshPending~=ticket then return end
++        refreshPending=nil
++        if active and enabled() and hookBrowse==ticket.browse and hookBrowse:IsVisible() then
++            query=ticket.text
++            refreshBrowse()
++        end
++    end
+     if C_Timer and C_Timer.After then C_Timer.After(.15,run) else run() end
+ end
+-local pendingResultUpdate
+ local function requestResultUpdate()
+-    if pendingResultUpdate then return end
+-    pendingResultUpdate=true
++    if not active or not enabled() or pendingResultUpdate then return end
++    local ticket={browse=hookBrowse}
++    pendingResultUpdate=ticket
+     local function run()
++        if pendingResultUpdate~=ticket then return end
+         pendingResultUpdate=nil
+-        if active and hookBrowse and hookBrowse:IsVisible() then redraw(hookBrowse,false) end
++        if active and enabled() and hookBrowse==ticket.browse and hookBrowse:IsVisible() then
++            redraw(hookBrowse,false)
++        end
+     end
+     if C_Timer and C_Timer.After then C_Timer.After(.15,run) else run() end
+ end
+@@ -687,7 +702,9 @@
+     search:SetScale(HEADER_SCALE);search:SetHeight(20)
+     search:SetAutoFocus(false);search:SetMaxLetters(80)
+     if search.Instructions then search.Instructions:SetText("Search") end
+-    search:HookScript("OnTextChanged",function(self) query=self:GetText();requestRefresh() end)
++    search:HookScript("OnTextChanged",function(self)
++        if not searchReset and active and enabled() and panel==f then requestRefresh(self:GetText()) end
++    end)
+     search:HookScript("OnEnterPressed",function(self)self:ClearFocus()end)
+     f.role=dropdown(100,0);f.class=dropdown(114,106)
+     local zone=CreateFrame("CheckButton",nil,f,"UICheckButtonTemplate")
+@@ -912,10 +929,13 @@
+         end
+     end
+ end
++local function stopHostControls()
++    if previousLayout then host.grip:Hide();host.titleDrag:Hide();host.stop() end
++end
+ local function restoreHost()
+     local stock=layoutStock
+     if not previousLayout then return end
+-    host.grip:Hide();host.titleDrag:Hide();host.stop()
++    stopHostControls()
+     if not layoutAllowed(stock) then return end
+     local saved=previousLayout;previousLayout=nil
+     restoreCategoryBars()
+@@ -989,11 +1009,13 @@
+     if not ok then restoreHost() end
+ end
+ local function scheduleHost(stock)
+-    if layoutPending then return end
+-    layoutPending=true
++    if not active or not enabled() or layoutPending then return end
++    local ticket={}
++    layoutPending=ticket
+     local function run()
++        if layoutPending~=ticket then return end
+         layoutPending=nil
+-        if stock==layoutStock then hostFinder(stock) end
++        if active and enabled() and stock==layoutStock then hostFinder(stock) end
+     end
+     if C_Timer and C_Timer.After then C_Timer.After(0,run) else run() end
+ end
+@@ -1058,7 +1080,7 @@
+     end)
+     stock:HookScript("OnHide",function(self)
+         opening=nil
+-        if self==layoutStock then restoreHost() end
++        if active and self==layoutStock then restoreHost() end
+     end)
+     -- Native keyboard and micro-button toggles finish before applying the
+     -- default. Direct tab clicks and explicit ShowFrame deep links retain
+@@ -1088,7 +1110,7 @@
+     if hookBrowse==browse then return end
+     if type(LFGListingCategorySelection_UpdateCategoryButtons)=="function" then
+         hooksecurefunc("LFGListingCategorySelection_UpdateCategoryButtons",function(view)
+-            if host and LFGListingFrame and view==LFGListingFrame.CategoryView then
++            if active and enabled() and host and LFGListingFrame and view==LFGListingFrame.CategoryView then
+                 fitCategoryBars(view,host:GetWidth())
+             end
+         end)
+@@ -1097,10 +1119,13 @@
+     panel=makeControls(browse);panel.extent=false
+     applyDensity(browse,true)
+     if type(LFGBrowseSearchEntry_SetSelection)=="function" then
+-        hooksecurefunc("LFGBrowseSearchEntry_SetSelection",selectRowOutline)
++        hooksecurefunc("LFGBrowseSearchEntry_SetSelection",function(row,selected)
++            if active and enabled() then selectRowOutline(row,selected) end
++        end)
+     end
+     if type(LFGBrowseSearchEntry_Update)=="function" then
+         hooksecurefunc("LFGBrowseSearchEntry_Update",function(row)
++            if not active or not enabled() then return end
+             local listing=public(row.resultID) and type(row.resultID)=="number"
+             if listing and enabled() then
+                 guardListingHover(row)
+@@ -1113,21 +1138,31 @@
+     end
+     if browse.ScrollBar and browse.ScrollBar.HookScript then
+         local function afterScrollbar()
+-            if C_Timer and C_Timer.After then
+-                C_Timer.After(0,function()layoutHeader(browse,enabled() and isDungeonBrowse(browse))end)
+-            end
++            if not active or not enabled() or hookBrowse~=browse or headerPending then return end
++            local ticket={}
++            headerPending=ticket
++            local function run()
++                if headerPending~=ticket then return end
++                headerPending=nil
++                if active and enabled() and hookBrowse==browse and browse:IsVisible() then
++                    layoutHeader(browse,isDungeonBrowse(browse))
++                end
++            end
++            if C_Timer and C_Timer.After then C_Timer.After(0,run) else run() end
+         end
+         browse.ScrollBar:HookScript("OnShow",afterScrollbar)
+         browse.ScrollBar:HookScript("OnHide",afterScrollbar)
+     end
+     hooksecurefunc(browse,"UpdateResults",function(self)
+-        if hookBrowse==self and panel then redraw(self,true) end
++        if hookBrowse~=self or not panel then return end
++        if active and enabled() then redraw(self,true)
++        elseif restorePending then panel.filterKey,panel.filteredProvider=nil,nil end -- Stock already replaced our list.
+     end)
+     hooksecurefunc(browse,"UpdateButtonState",function(self)
+-        if hookBrowse==self and panel then updateButtons(self) end
++        if active and enabled() and hookBrowse==self and panel then updateButtons(self) end
+     end)
+     browse:HookScript("OnHide",function()
+-        if hookBrowse==browse and panel then panel:Hide();panel.ready:Hide();panel.empty:Hide() end
++        if active and hookBrowse==browse and panel then panel:Hide();panel.ready:Hide();panel.empty:Hide() end
+     end)
+ end
+ function AT.OpenDungeonFinderTools()
+@@ -1145,28 +1180,125 @@
+     if not wasShown and homeTab()==2 then showHome(LFGParentFrame,tab) end
+     if tab==2 then refreshBrowse() end
+ end
++local events={"ADDON_LOADED","LFG_LIST_SEARCH_RESULT_UPDATED","LFG_LIST_ACTIVE_ENTRY_UPDATE",
++    "PLAYER_REGEN_ENABLED","ZONE_CHANGED_NEW_AREA","ZONE_CHANGED","PLAYER_ENTERING_WORLD"}
++local onFinderEvent
++local function watchFinder(mode)
++    if watchMode==mode then return end
++    if watch and watchMode then
++        for _,event in ipairs(events) do watch:UnregisterEvent(event) end
++    end
++    watchMode=mode
++    if not mode then if watch then watch:SetScript("OnEvent",nil) end;return end
++    watch=watch or CreateFrame("Frame")
++    watch:SetScript("OnEvent",onFinderEvent)
++    if mode=="restore" then
++        watch:RegisterEvent("PLAYER_REGEN_ENABLED")
++    else
++        for _,event in ipairs(events) do pcall(watch.RegisterEvent,watch,event) end
++    end
++end
++
++local function settleDisabled()
++    if not restorePending then return end
++    if call(InCombatLockdown)~=false or (previousLayout and not layoutAllowed(layoutStock))
++        or (panel and hookBrowse and not layoutAllowed(hookBrowse)) then
++        watchFinder("restore")
++        return
++    end
++    restoreHost()
++    if panel and hookBrowse then
++        local box=hookBrowse.ScrollBox
++        local owner=panel.filteredProvider
++        local restoreResults=type(owner)=="table" and box and call(box.GetDataProvider,box)==owner
++        panel.filterKey,panel.filteredProvider=nil,nil
++        applyDensity(hookBrowse,false)
++        layoutHeader(hookBrowse,false)
++        scaleStockHeader(hookBrowse,false)
++        for row,data in pairs(rowOutlines) do restoreRowOutline(row,data) end
++        for row,state in pairs(rowLocations) do clearRowLocation(row,state,true) end
++        resetListingHover()
++        panel:Hide();panel.ready:Hide();panel.empty:Hide();panel.feedback:Hide()
++        -- If native already owns the current list, don't rebuild it and erase
++        -- a valid stock selection merely because the addon was switched off.
++        if restoreResults then refreshBrowse() end
++    end
++    restorePending=nil
++    watchFinder(nil)
++end
++
++local function showResumedFinder()
++    if call(InCombatLockdown)~=false then return false end
++    if previousLayout and layoutAllowed(layoutStock) and layoutStock:IsShown() then
++        host.grip:Show();host.titleDrag:Show()
++    end
++    if panel and hookBrowse then
++        if panel.search:GetText()~=query then
++            searchReset=true
++            panel.search:SetText(query) -- keep applied text, not an abandoned timed edit
++            searchReset=nil
++        end
++        applyDensity(hookBrowse,true)
++        if hookBrowse:IsVisible() then
++            local box=hookBrowse.ScrollBox
++            -- Preserve selection when a stock provider already exists. If
++            -- Blizzard explicitly reports no provider, initialize its view normally.
++            if box and call(box.HasDataProvider,box)==false and not selectedID(hookBrowse) then
++                refreshBrowse()
++            else
++                redraw(hookBrowse,false)
++            end
++        end
++    end
++    return true
++end
++
++onFinderEvent=function(_,event,addon)
++    if not active or not enabled() then
++        if event=="PLAYER_REGEN_ENABLED" and restorePending then settleDisabled() end
++        return
++    end
++    if event=="ADDON_LOADED" then
++        if addon=="Blizzard_GroupFinder_VanillaStyle" then bind() end
++    elseif event=="PLAYER_REGEN_ENABLED" then
++        if previousLayout and not layoutStock:IsShown() then restoreHost() end
++        if not panel then bind() end
++        if layoutStock and layoutStock:IsShown() then scheduleHost(layoutStock) end
++        if resumePending then resumePending=not showResumedFinder()
++        elseif hookBrowse and panel and hookBrowse:IsVisible() then refreshBrowse() end
++    elseif hookBrowse and panel and hookBrowse:IsVisible() then
++        if (event=="ZONE_CHANGED_NEW_AREA" or event=="ZONE_CHANGED" or event=="PLAYER_ENTERING_WORLD") and inZone then requestResultUpdate()
++        elseif event=="LFG_LIST_SEARCH_RESULT_UPDATED" and panel:IsShown() then requestResultUpdate()
++        else updateButtons(hookBrowse) end
++    end
++end
++
+ function AT.RefreshDungeonFinderTools()
+     local before=active
+-    active=enabled()
+-    if active then
+-        bind()
+-        if not before and layoutStock then scheduleHost(layoutStock) end
+-    else restoreHost() end
+-    if panel and hookBrowse then
+-        applyDensity(hookBrowse,active)
+-        if not active then
+-            layoutHeader(hookBrowse,false)
+-            scaleStockHeader(hookBrowse,false)
+-            for row,data in pairs(rowOutlines) do restoreRowOutline(row,data) end
+-            for row,state in pairs(rowLocations) do clearRowLocation(row,state,true) end
+-            resetListingHover()
+-            panel:Hide();panel.ready:Hide();panel.empty:Hide()
+-        end
+-    end
+-    if active~=before then refreshBrowse() end
++    active=not not enabled()
++    if not active then
++        if before then
++            -- Retire only this feature's current asynchronous work. Legacy
++            -- After callbacks can still be delivered but no longer own a lease.
++            refreshPending,pendingResultUpdate,layoutPending,headerPending,resumePending=nil,nil,nil,nil,nil
++            if panel or previousLayout then
++                restorePending=true
++                if call(InCombatLockdown)~=false then stopHostControls() end
++            end
++        end
++        if restorePending then settleDisabled() else watchFinder(nil) end
++        return
++    end
++    restorePending=nil
++    watchFinder("active")
++    bind()
++    if not before and layoutStock then scheduleHost(layoutStock) end
++    if not before then resumePending=not showResumedFinder()
++    elseif panel and hookBrowse and call(InCombatLockdown)==false then applyDensity(hookBrowse,true) end
+ end
+ function AT.InitDungeonFinderTools()
+-    if watch then return end
++    if initialized then return end
++    initialized=true
+     if SlashCmdList then
+         SLASH_NQTLFGZONE1="/nqtlfgzone"
+         SlashCmdList.NQTLFGZONE=function()
+@@ -1181,24 +1313,5 @@
+             if #names>0 then AT.Say("Reported areas: "..table.concat(names,", ")) end
+         end
+     end
+-    watch=CreateFrame("Frame")
+-    for _,event in ipairs({"ADDON_LOADED","LFG_LIST_SEARCH_RESULT_UPDATED","LFG_LIST_ACTIVE_ENTRY_UPDATE","PLAYER_REGEN_ENABLED","ZONE_CHANGED_NEW_AREA","ZONE_CHANGED","PLAYER_ENTERING_WORLD"}) do
+-        pcall(watch.RegisterEvent,watch,event)
+-    end
+-    watch:SetScript("OnEvent",function(_,event,addon)
+-        if event=="PLAYER_REGEN_ENABLED" and previousLayout and (not active or not layoutStock:IsShown()) then restoreHost() end
+-        if not active then return end
+-        if event=="ADDON_LOADED" then
+-            if addon=="Blizzard_GroupFinder_VanillaStyle" then bind() end
+-        elseif event=="PLAYER_REGEN_ENABLED" then
+-            if not panel then bind() end
+-            if layoutStock and layoutStock:IsShown() then scheduleHost(layoutStock) end
+-            if hookBrowse and panel and hookBrowse:IsVisible() then refreshBrowse() end
+-        elseif hookBrowse and panel and hookBrowse:IsVisible() then
+-            if (event=="ZONE_CHANGED_NEW_AREA" or event=="ZONE_CHANGED" or event=="PLAYER_ENTERING_WORLD") and inZone then requestResultUpdate()
+-            elseif event=="LFG_LIST_SEARCH_RESULT_UPDATED" and panel:IsShown() then requestResultUpdate()
+-            else updateButtons(hookBrowse) end
+-        end
+-    end)
+     AT.RefreshDungeonFinderTools()
+ end
+diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -3912,11 +3912,12 @@
+ 
+ -- Match the future giver to a unique packaged exact NPC start. An
+ -- item, modern POI, reused actor name or alternate point cannot stand in.
+-local function verifiedUnlockContact(q)
++local function verifiedUnlockContact(q,cachedChart)
+     local g=q.giver
+     if type(g)~="table" or not id(g.map) or not id(g.npc) or g.npc~=g.entity
+         or g.displayOnly or g.startReference or g.pickup or not safeTitle(g.name) then return end
+-    local faction=read(UnitFactionGroup,"player")
++    local faction=cachedChart and cachedChart.faction or read(UnitFactionGroup,"player")
++    if cachedChart and cachedChart.map~=g.map then return end
+     local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+     if not side then return end
+     local seen
+@@ -3935,8 +3936,9 @@
+     local curated=AT.NQTDB and AT.NQTDB.Starts and AT.NQTDB.Starts[q.id]
+     if not check(starts,true) or not seen or not check(other,false) or not check(curated,false) then return end
+     if type(g.x)~="number" or type(g.y)~="number" or not (g.x>0 and g.x<1 and g.y>0 and g.y<1) then return end
+-    local chart=read(C_Map and C_Map.GetMapInfo,g.map)
+-    local title=type(chart)=="table" and ordinary(chart.mapType) and chart.mapType==3 and safeTitle(chart.name)
++    local chart=not cachedChart and read(C_Map and C_Map.GetMapInfo,g.map)
++    local title=cachedChart and safeTitle(cachedChart.title)
++        or type(chart)=="table" and ordinary(chart.mapType) and chart.mapType==3 and safeTitle(chart.name)
+     if title then
+         return ("%s in %s (%.1f, %.1f)"):format(g.name,title,g.x*100,g.y*100),
+             {map=g.map,npc=g.npc,actor=g.name,x=g.x,y=g.y,area=title,faction=faction}
+@@ -4127,7 +4129,7 @@
+ 
+ -- Chapter continuation can use the independent stock POI + exact
+ -- same-quest catalog NPC match. It does not create a shared pickup stop.
+-local function chapterContact(area,item,map)
++local function chapterContact(area,item,map,alreadyOutdoor)
+     local named=pickupContact(area,item,map)
+     if named then return named end
+     local source=item and item.actionable and item.action=="pick_up" and not item.partyDeferred and area.sources[item.id]
+@@ -4137,9 +4139,9 @@
+         and read(C_QuestLog and C_QuestLog.IsQuestDisabledForSession,item.id)~=true) then return end
+     local point=q.levelingOfferPoints and q.levelingOfferPoints[place]
+     local name,evidence,npc=read(AT.GetLevelGuideOfferActor,q,place)
+-    local chart=read(C_Map and C_Map.GetMapInfo,map)
++    local chart=not alreadyOutdoor and read(C_Map and C_Map.GetMapInfo,map)
+     local faction=read(UnitFactionGroup,"player")
+-    if not (type(chart)=="table" and ordinary(chart.mapType) and chart.mapType==3
++    if not ((alreadyOutdoor or type(chart)=="table" and ordinary(chart.mapType) and chart.mapType==3)
+         and (faction=="Alliance" or faction=="Horde") and evidence=="catalog_match"
+         and id(npc) and safeTitle(name) and name==item.giver and type(point)=="table" and point.map==map
+         and ordinary(point.x) and ordinary(point.y) and type(point.x)=="number" and type(point.y)=="number"
+@@ -4729,6 +4731,14 @@
+             end
+         elseif event=="QUEST_TURNED_IN" and r.accepted then
+             r.waiting=true
++            local nextStep=r.edges[r.index+1]
++            if nextStep and nextStep.retainedTerminal and nextStep.requires==qid
++                and w.result and w.result.rawPlayerMap==r.map and w.result.currentPlaceID==r.source
++                and (w.result.listedQuestIDs and w.result.listedQuestIDs[qid] or r.departedQuest==qid) then
++                -- This is the payout event. An earlier owned removal may identify
++                -- the leg, but never substitutes for confirmed payment.
++                r.terminalPaid=qid
++            end
+             retireChapterLeg(r)
+         end
+         local follow=picker.expeditionFollow
+@@ -4753,6 +4763,10 @@
+             and (not r.twoContacts or exactKnownStandardSlots(C_QuestLog,snap,slot))) then return end
+         local prev=r.index>0 and r.edges[r.index]
+         local paid=prev and prev.requires
++        -- The same visible, already verified census owns this chart metadata.
++        -- Still re-read the exact offer, actor and point on the existing path.
++        local sameCensus=prev and prev.retainedTerminal and self:IsShown() and self.census==snap
++            and self.item and self.item.id==r.quest and snap.rawPlayerMap==r.map
+         if paid and not (snap.completed and snap.completed[paid]==true
+             or AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[paid]==true) then return end
+         for _,a in ipairs(areas or {}) do
+@@ -4762,7 +4776,7 @@
+                         and (not r.oneSlot or not row.groupAdvice and not row.completionWindow
+                             and row.xpConfidence=="verified" and row.xp==r.stepXP)
+                         and (not r.twoContacts or AT.IsLevelingTwoContactOffer(row,snap))
+-                        and sameContact(chapterContact(a,row,r.map),r.contact) then
++                        and sameContact(chapterContact(a,row,r.map,sameCensus),r.contact) then
+                         return a,row
+                     end
+                 end
+@@ -4770,6 +4784,50 @@
+             end
+         end
+     end
++    -- The visible preview stays a two-link lookahead. Preserve one verified
++    -- continuation once the last previewed leg is actually held, using only
++    -- the in-scope census and a static signed contact; no new native reads.
++    function desk:RetainTerminalChapterLink(r,areas,s)
++        local stamp=s.levelingOfferIdentity
++        local held=s.levelingLocalHeldPhases and s.levelingLocalHeldPhases[r.quest]
++        local chosen=self.chosen
++        if not (self.chapterRun==r and chosen and chosen.scope=="chapter" and chosen.questID==r.quest
++            and r.accepted and not (r.waiting or r.oneSlot or r.twoContacts or r.departedQuest)
++            and r.index==2 and #r.edges==2 and r.edges[2].questID==r.quest and r.terminalChecked~=s
++            and held and (held.phase=="In log" or held.phase=="Turn in") and held.name==r.title
++            and s.listedQuestIDs and s.listedQuestIDs[r.quest] and s.completed and s.completed[r.quest]==false
++            and stamp and stamp.owner==r.owner and stamp.guid==r.guid and stamp.faction==r.faction
++            and stamp.level==s.level and stamp.rawMapID==r.map and s.rawPlayerMap==r.map
++            and s.currentPlaceID==r.source and not (s.awaitingRace or s.awaitingClass)) then return end
++        r.terminalChecked=s
++        for _,area in ipairs(areas) do
++            if area.id==r.source and area.map==r.map and area.kind=="zone" then
++                local step=area.nextUnlocks and area.nextUnlocks[r.quest]
++                local quest,place=step and step.quest,step and step.place
++                if not (quest and place and place.kind=="zone" and place.id==r.source and place.map==r.map
++                    and id(quest.id) and quest.id~=r.quest and quest.id~=r.edges[1].questID
++                    and quest.id~=r.edges[1].requires and quest.locked and not quest.confirmed
++                    and quest.status=="Locked follow-up" and quest.eligible==true and quest.fits and not quest.lowXP
++                    and s.completed[quest.id]==false and not s.listedQuestIDs[quest.id]
++                    and not (s.pendingAccepted and s.pendingAccepted[quest.id] or s.hiddenQuestIDs and s.hiddenQuestIDs[quest.id])
++                    and quest.levelingOutdoorHardPrior=="unpaid_outdoor_prior" and quest.levelingOutdoorPriorID==r.quest) then return end
++                local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[quest.id]
++                local rule=AT.GetLevelGuideOutdoorPaidPrior(quest.id,d,place)
++                local side=r.faction=="Alliance" and 1 or r.faction=="Horde" and 2
++                if not (rule and side and rule[10]==r.quest and rule[6]==side and rule[7]==r.map
++                    and rule[8]==r.contact.npc and rule[9]==r.contact.actor) then return end
++                local title=safeTitle(quest.name)
++                local _,contact=verifiedUnlockContact(quest,{map=r.map,faction=r.faction,title=s.currentPlaceName})
++                if not (title and contact and contact.npc==rule[8] and contact.actor==rule[9]) then return end
++                if title==r.title and id(quest.level) then title=title..(" (follow-up, quest level %d)"):format(quest.level) end
++                r.terminalChecked=nil
++                r.edges[3]={questID=quest.id,requires=r.quest,title=title,contact=contact,areaID=place.id,
++                    conditional=true,retainedTerminal=true}
++                return
++            end
++        end
++    end
++
+     function desk:ChapterChoice(areas)
+         local r=self.chapterRun
+         if not r then return end
+@@ -4780,10 +4838,12 @@
+         if self.followHere or self.preview or self.roadbook then return end
+         if r.owner~=AT.char or r.guid~=characterKey() or r.faction~=read(UnitFactionGroup,"player") then self:StopChapter(r);return end
+         if r.oneSlot and id(w.result.level) and w.result.level~=r.oneSlotLevel then self:StopChapter(r);return end
+-        if chapterTravel(r,w.result,read(UnitOnTaxi,"player")) then return end
++        local taxi=read(UnitOnTaxi,"player")
++        if chapterTravel(r,w.result,taxi) then return end
+         r.flight,r.groundEvent=nil,nil
+         if id(map) and map~=r.map then self:StopChapter(r);return end
+         if map~=r.map or read(IsInInstance)~=false then return end
++        if taxi==false then self:RetainTerminalChapterLink(r,areas,w.result) end
+         local paid=w.result.completed and w.result.completed[r.quest]==true
+             or AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[r.quest]==true
+         -- The Guide may have been closed while an already witnessed leg
+@@ -4811,6 +4871,10 @@
+                 self:StopChapter(r)
+                 return
+             end
++            if nextStep.retainedTerminal and not (r.terminalPaid==r.quest
++                and w.result.completed and w.result.completed[r.quest]==true
++                and w.result.listedQuestIDs and not w.result.listedQuestIDs[r.quest]
++                and not (w.result.pendingAccepted and w.result.pendingAccepted[r.quest])) then return end
+             local cap=questlogSlots(C_QuestLog,w.result)
+             if not (cap and cap>0) then return end
+             if r.twoContacts then
+@@ -5174,8 +5238,11 @@
+             end
+         end
+         if desired then
+-            for i,a in ipairs(zones) do if a.id==desired then return a,i end end
+-            for _,a in ipairs(areas) do if a.id==desired then return a,0 end end
++            local r=self.chapterRun
++            local edge=r and r.index>0 and r.edges[r.index]
++            local revalidated=branch and branch.id==desired and edge and edge.retainedTerminal
++            for i,a in ipairs(zones) do if a.id==desired then return a,i,nil,revalidated end end
++            for _,a in ipairs(areas) do if a.id==desired then return a,0,nil,revalidated end end
+         end
+         if self.preview or self.followHere then
+             self.preview,self.followHere,self.focus,self.reading=nil,nil,nil,nil
+@@ -5245,8 +5312,9 @@
+         if not GameTooltip or not desk.active then return end
+         GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
+         GameTooltip:SetText(desk.item.name)
+-        GameTooltip:AddLine(desk.contact:GetText(),1,.85,.58,true)
+-        GameTooltip:AddLine(desk.goal:GetText(),1,1,1,true)
++        local optional=self.optionalQuest==desk.item.id
++        GameTooltip:AddLine(optional and self.optionalActor or desk.contact:GetText(),1,.85,.58,true)
++        GameTooltip:AddLine(optional and self.optionalGoal or desk.goal:GetText(),1,1,1,true)
+         if desk.buddy:IsShown() then
+             GameTooltip:AddLine(desk.buddy:GetText(),.5,.88,.78,true)
+             GameTooltip:AddLine(desk.buddyGoal:GetText(),1,1,1,true)
+@@ -6254,6 +6322,31 @@
+         self.gain:SetText(projection
+             or group>0 and (group.." group "..(group==1 and "suggestion" or "suggestions")) or "")
+     end
++    function desk:HeldChapterForeground(a,item,deliberate)
++        local r,s,choice=self.chapterRun,w.result,self.chosen
++        if not (r and s and choice and choice.scope=="chapter" and choice.questID==r.quest
++            and choice.id==r.source and choice.owner==r.owner and choice.character==r.guid
++            and r.owner==AT.char and r.guid==self.mapCharacter and r.accepted and not r.waiting
++            and not (r.oneSlot or r.twoContacts or r.withdrawn or r.departedQuest or r.acceptancePending or r.flight)
++            and not (self.preview or self.followHere or self.roadbook or self.reading or self.legChoice or self.autoOpenPickup or deliberate
++                or self.focus and self.focus~=r.quest)
++            and a.kind=="zone" and a.id==r.source and a.here and a.map==r.map and s.currentMap==r.map
++            and s.rawPlayerMap==r.map and r.contact and r.contact.map==r.map
++            and id(r.quest) and item.id~=r.quest and item.actionable and item.action=="pick_up"
++            and not (item.fee or item.partyDeferred)) then return end
++        -- Read the existing settled local held census. A parallel offer is
++        -- still an option, not an instruction to leave the followed quest.
++        local stamp=s.levelingOfferIdentity
++        local held=s.levelingLocalHeldPhases and s.levelingLocalHeldPhases[r.quest]
++        if not (stamp and stamp.owner==r.owner and stamp.guid==r.guid and stamp.faction==r.faction
++            and stamp.level==s.level and stamp.rawMapID==s.rawPlayerMap and id(stamp.rawMapID)
++            and s.listedQuestIDs and s.listedQuestIDs[r.quest]
++            and s.completed and s.completed[r.quest]==false
++            and not (r.owner.levelGuideTurnIns and r.owner.levelGuideTurnIns[r.quest])
++            and held and held.name==r.title and safeTitle(r.title)) then return end
++        local phase=held.phase=="Turn in" and "Ready to hand in" or held.phase=="In log" and "In your log"
++        if phase then return r.title,phase end
++    end
+     function desk:Paint(a,zones,rank,notice,exteriorScene)
+         local width=math.floor(canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT)
+         local height=math.floor(canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM)
+@@ -6462,9 +6555,11 @@
+             alternate and "Area only   /   No verified route" or info.."   /   Not a walking route")
+         local top=bodyTop+(short and 7 or 13)
+         for _,o in ipairs({self.order,self.contact,self.detail,self.flag,self.goalLabel,self.goal,self.step,self.questHint}) do o:Show() end
+-        local text=cap==0 and "Free a quest slot first" or not cap and "Check quest-log space"
++        local heldTitle,heldPhase
++        if cap and cap>0 and not alternate then heldTitle,heldPhase=self:HeldChapterForeground(a,item,deliberate) end
++        local text=heldTitle or cap==0 and "Free a quest slot first" or not cap and "Check quest-log space"
+             or (item.fee and "Review " or item.partyDeferred and "Review " or item.actionable and "Pick up " or "Unconfirmed: ")..item.name
+-        label(self.flag,self,x,top,r-112,16,(self.roadbook and (self.roadbook.retry and "PICK UP AGAIN" or "NEXT CONTACT")
++        label(self.flag,self,x,top,r-112,16,heldTitle and "FOLLOWING CHAPTER" or (self.roadbook and (self.roadbook.retry and "PICK UP AGAIN" or "NEXT CONTACT")
+             or item.fee and "COINS NEEDED" or item.partyDeferred and "GROUP OFFER"
+             or direct and e==direct and "AT THIS NPC" or self.focus and "STEP PREVIEW"
+             or e.directActor and "AT THIS NPC" or at and "START HERE" or item.actionable and "ON ARRIVAL" or "SCOUTING LEG")..
+@@ -6483,7 +6578,7 @@
+         if recordedContact then actor="Look for "..recordedContact.." (recorded giver)" end
+         if item.objectStarter then actor="Interact with "..item.objectStarter end
+         local details=(not cap or cap==0) and (item.name.."  /  "..actor) or actor
+-        label(self.contact,self,x,headline+48,r,33,details)
++        label(self.contact,self,x,headline+48,r,33,heldTitle and (heldPhase.."\nOptional pickup: "..item.name) or details)
+         local xp=item.actionable and (item.xp>0 or item.xpConfidence=="verified")
+             and ("   /   "..fmt(item.xp)..(item.xpConfidence=="verified" and " XP" or " est. XP")) or ""
+         local sole=plan.singleReward and plan.singleReward.questID==item.id and not (self.preview
+@@ -6534,7 +6629,7 @@
+             local summary=("%d recorded follow-up%s after this hand-in. See Steps."):format(forks,forks==1 and "" or "s")
+             gateProgress=gateProgress and (gateProgress.." "..summary) or summary
+         end
+-        local goalLabel=goal and (item.fee and "BEFORE PAYMENT" or item.actionable and "AFTER ACCEPTING" or "IF OFFERED") or "BEFORE MOVING ON"
++        local goalLabel=heldTitle and "OPTIONAL PICKUP" or goal and (item.fee and "BEFORE PAYMENT" or item.actionable and "AFTER ACCEPTING" or "IF OFFERED") or "BEFORE MOVING ON"
+         label(self.goalLabel,self,x,line+(short and 5 or 10),r,16,goalLabel..((unlock or gateProgress) and "  /  CHAIN IN STEPS" or ""))
+         local goalBottom=buttons-(noticeText and 36 or 7)
+         local sweep,shared,killOnly,groupHere,totalHere,previewContact
+@@ -6573,7 +6668,10 @@
+             label(self.buddyGoal,self,x+12,by+52,r-20,insetHeight-56,contact..(objective and ("\n"..objective) or ""))
+             goalBottom=by-5
+         end
+-        box(self.questHint,self,x,headline,r,buttons-headline-3)
++        -- In split presentation, the existing prospect hover starts at
++        -- the optional pickup, not the followed chapter's headline.
++        local hintTop=heldTitle and headline+48 or headline
++        box(self.questHint,self,x,hintTop,r,buttons-hintTop-3)
+         local materials=item.materialsReady
+         local instruction=materials and ("In your bags: "..materials.list..". After accepting, check credit before gathering more.")
+             or goal or (item.actionable and "Read the objective at the giver before setting out."
+@@ -6630,6 +6728,15 @@
+             self.goalLabel:SetText(variant.key=="work" and "AFTER PICKUP" or "AFTER OBJECTIVES")
+             inline=variant.direction
+         end
++        local hint=self.questHint
++        local optional=heldTitle and item.id or nil
++        if (optional or hint.optionalQuest) and (hint.optionalQuest~=optional
++                or hint.optionalActor~=actor or hint.optionalGoal~=inline)
++            and GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(hint) then
++            GameTooltip:Hide()
++        end
++        hint.optionalQuest,hint.optionalActor,hint.optionalGoal=optional,optional and actor,optional and inline
++        if heldTitle then inline=actor..(goalBottom-goalY>=42 and ("\n"..inline) or "") end
+         label(self.goal,self,x,goalY,r,math.max(20,goalBottom-goalY),inline)
+         self.goal:SetShown(goalBottom-goalY>=20)
+         label(self.note,self,x,buttons-31,r,30,noticeText or "")
+@@ -14774,13 +14881,13 @@
+                 nextAreaPreviewRecord and nextAreaPreviewRecord.skipped,heldPreview and "held" or nil)
+         end
+         local recordedOnly
+-        local selected,rank,chapterReview,scoutRecovery
++        local selected,rank,chapterReview,scoutRecovery,retainedOfferVerified
+         if planner then
+             -- A chart being browsed is never evidence of where the player is.
+             -- Keep verified areas accessible in Top 10 while location loads.
+             if desk then
+-                if knownLocation then selected,rank,scoutRecovery=desk:Choice(topZones,areas) end
+-                chapterReview=desk:ChapterReview(areas)
++                if knownLocation then selected,rank,scoutRecovery,retainedOfferVerified=desk:Choice(topZones,areas) end
++                if not retainedOfferVerified then chapterReview=desk:ChapterReview(areas) end
+                 if chapterReview then selected,rank=nil,nil end
+             elseif knownLocation then selected=topZones[1] end
+         elseif areaChoice then
+diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1962
-+## Version: 1.5.1963
+-## Version: 1.5.1963
++## Version: 1.5.1964
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Options.lua
-+++ b/NQT/Options.lua
-@@ -396,6 +396,11 @@
-                 refreshPanel()
-                 return
-             end
-+            if key == "smartBuffDruidMark" or key == "smartBuffDruidThorns" then
-+                if AT.RefreshSmartBuff then AT.RefreshSmartBuff() end
-+                refreshPanel()
-+                return
-+            end
-             if key == "flightTimerEnabled" then
-                 AT.RefreshFlightTimer(true)
-                 refreshPanel()
-@@ -447,12 +452,13 @@
-     shellText(character,"Text size and spacing apply to the NQT stats panel only.",26,-417,13,{.78,.72,.61})
-     shellText(character,"These options affect your Character window, not the group item-level list.",20,-449,13,{.78,.72,.61})
-     option(general, "enabled", "Enable Nexus Quest Tools", -2, "Turn NQT features on or pause them without resetting your settings.")
--    local classNames={"Smart Buff","Hunter","Paladin","Warlock"}
-+    local classNames={"Smart Buff","Hunter","Paladin","Warlock","Druid"}
-     local classHelp={
-         "Configure shared buff reminders, the Smart Buff macro, and pet health bars.",
-         "Set up the Hunter Deadzone warning, pet XP, and ammo reminders.",
-         "Choose blessing assignments for your Paladin.",
-         "Choose a weapon-stone reminder for your Warlock.",
-+        "Choose which Druid buffs Smart Buff tracks and casts.",
-     }
-     local classPages,classTabs={},{}
-     local function showClassPage(which)
-@@ -469,14 +475,15 @@
-         page:SetPoint("BOTTOMRIGHT",0,0)
-         page:SetShown(i==1)
-         classPages[i]=page
--        local tab=setupButton(classes,name,132,18+(i-1)*142,0,function()showClassPage(index)end,false,classHelp[i])
-+        local tabX=17+(i-1)*112
-+        local tab=setupButton(classes,name,106,tabX,0,function()showClassPage(index)end,false,classHelp[i])
-         tab:ClearAllPoints()
--        tab:SetPoint("TOPLEFT",18+(i-1)*142,-51)
-+        tab:SetPoint("TOPLEFT",tabX,-51)
-         tab:SetHeight(30)
-         tab:SetNQTSelected(i==1)
-         classTabs[i]=tab
-     end
--    local smartBuff,hunter,paladin,warlock=unpack(classPages)
-+    local smartBuff,hunter,paladin,warlock,druid=unpack(classPages)
-     local function card(owner,y,height,name)
-         local bg=owner:CreateTexture(nil,"BACKGROUND")
-         bg:SetPoint("TOPLEFT",12,y);bg:SetPoint("TOPRIGHT",-12,y)
-@@ -507,12 +514,13 @@
-     buffPreviewButton = setupButton(smartBuff,"Preview / Move",158,397,-3,function()
-         if AT.SetSmartBuffPreview then AT.SetSmartBuffPreview(not AT.IsSmartBuffPreview());refreshPanel() end
-     end,false,"Show a sample Smart Buff reminder. Drag it where you want it, then click Done Moving.")
--    setupButton(smartBuff,"Place Smart Buff macro",172,18,-41,function()
-+    local function placeSmartBuff()
-         if not AT.PickupSmartBuffMacro then return end
-         local ok,why=AT.PickupSmartBuffMacro()
-         if ok then panel:Hide();AT.Say("Click an empty action-bar slot for Smart Buff.")
-         elseif why then AT.Say(why) end
--    end)
-+    end
-+    setupButton(smartBuff,"Place Smart Buff macro",172,18,-41,placeSmartBuff)
-     makeText(smartBuff,"GameFontHighlightSmall",-79,"One cast per press.")
-     smartBuff:HookScript("OnHide",function()
-         if AT.SetSmartBuffPreview then AT.SetSmartBuffPreview(false) end
-@@ -639,6 +647,18 @@
-             choose(nextStone[AT.GetSmartBuffWarlockStone()] or "off")
-         end
-     end,false,"Choose Spellstone, Firestone, or Off for all your Warlocks. Smart Buff reminds you when the selected weapon enhancement is missing. It never uses a stone automatically.")
-+    card(druid,-43,202,"Druid Smart Buff")
-+    makeText(druid,"GameFontHighlightSmall",-2,"Choose which buffs to track and cast.")
-+    option(druid,"smartBuffDruidMark","Mark of the Wild",-31,
-+        "Track and cast Mark of the Wild. Gift of the Wild also covers this buff.",19)
-+    option(druid,"smartBuffDruidThorns","Thorns",-31,
-+        "Track and cast Thorns independently of Mark of the Wild.",291)
-+    makeText(druid,"GameFontHighlightSmall",-65,"One missing buff per press, out of combat. You first, then nearby party and raid.")
-+    setupButton(druid,"Place Smart Buff macro",172,19,-90,placeSmartBuff)
-+    setupButton(druid,"Smart Buff settings",145,205,-90,function()showClassPage(1)end,false,
-+        "Open the shared Smart Buff options to turn on reminders and the macro.")
-+    makeText(druid,"GameFontHighlightSmall",-124,"Requires Smart Buff reminders to be enabled on the Smart Buff tab.")
-+
-     option(nameplates, "vendorIcons", "Vendor Icons", -12, "Show service icons for vendors and trainers with usable nameplates. Includes fixed-size NPC names and subtitles where WoW provides editable nameplates. The quest marker is untouched.")
-     option(nameplates, "friendlyNames", "Friendly Names", -109,
-         "Use class-colored friendly player names. In dungeons and raids, use WoW’s native options when supported; the custom name size only applies outdoors.")
---- a/NQT/SmartBuff.lua
-+++ b/NQT/SmartBuff.lua
-@@ -24,7 +24,7 @@
-     innerFire={mode="self",r={588,7128,602,1006,10951,10952}},
- }
- local plans={
--    DRUID={"mark"}, MAGE={"intellect","mageArmor"}, PRIEST={"fortitude","spirit","innerFire"},
-+    DRUID={"mark","thorns"}, MAGE={"intellect","mageArmor"}, PRIEST={"fortitude","spirit","innerFire"},
-     WARRIOR={"shout"}, SHAMAN={"shield","earth"}, HUNTER={"hawk","trueshot"},
-     WARLOCK={"demon"}, PALADIN={}, ROGUE={},
- }
-@@ -273,7 +273,7 @@
-     end
-     return list
- end
--local function inRange(spell,unit)
-+local function inRange(spell,unit,requireSpellRange)
-     if unit=="player" then return true end
-     if spell and spell.mode=="unit" then
-         local r=call(C_Spell and C_Spell.IsSpellInRange,spell.id,unit)
-@@ -281,11 +281,13 @@
-         if r==true or r==1 then return true end
-         if r==false or r==0 then return false end
-     end
-+    -- Druid buffs have a narrower range than UnitInRange. Unknown is not in range.
-+    if requireSpellRange then return false end
-     local r,checked=call(UnitInRange,unit)
-     return checked~=true or r~=false
- end
- local function auraSnapshot(unit)
--    local ids,names={},{}
-+    local ids,names,unknownNames={},{},{}
-     local api=C_UnitAuras and C_UnitAuras.GetAuraDataByIndex
-     if not api and type(UnitBuff)~="function" then return end
-     for i=1,80 do
-@@ -293,24 +295,30 @@
-         if api then
-             local ok,a=pcall(api,unit,i,"HELPFUL")
-             if not ok or not ordinary(a) then return end
--            if a==nil then return {ids=ids,names=names} end
-+            if a==nil then return {ids=ids,names=names,unknownNames=unknownNames} end
-             if type(a)~="table" then return end
-             name,id=safe(a.name),safe(a.spellId)
-         else
-             local ok,n,_,_,_,_,_,_,_,_,spell=pcall(UnitBuff,unit,i)
-             if not ok or not ordinary(n) then return end
--            if not n then return {ids=ids,names=names} end
-+            if not n then return {ids=ids,names=names,unknownNames=unknownNames} end
-             name,id=n,safe(spell)
-         end
-         if type(id)~="number" and type(name)~="string" then return end
-         if type(id)=="number" then ids[id]=true end
--        if type(name)=="string" then names[name]=true end
--    end
--end
--local function hasAura(snapshot,spell)
-+        if type(name)=="string" then
-+            names[name]=true
-+            if type(id)~="number" or id<=0 then unknownNames[name]=true end
-+        end
-+    end
-+end
-+local function hasAura(snapshot,spell,strictIDs)
-     if not snapshot then return nil end
-     for id in pairs(spell.ids) do if snapshot.ids[id] then return true end end
--    for name in pairs(spell.names) do if snapshot.names[name] then return true end end
-+    -- Trust a readable nonmatching ID over a same-name unrelated effect.
-+    -- A name-only match is still sufficient to avoid an unnecessary recast.
-+    local names=strictIDs and snapshot.unknownNames or snapshot.names
-+    for name in pairs(spell.names) do if names[name] then return true end end
-     return false
- end
- local function currentName(unit)
-@@ -355,6 +363,7 @@
-         return {}
-     end
-     local list,spells,units,snapshots={}, {}, recipients(),{}
-+    local druid=class=="DRUID"
-     local function get(key)
-         if spells[key]==nil then spells[key]=spellFor(key) or false end
-         return spells[key] or nil
-@@ -363,9 +372,9 @@
-         local unit=r.unit
-         local spell=get(key)
-         if not spell or spell.mode=="self" and unit~="player" or spell.mode=="group" and not r.subgroup
--            or spell.totem and call(GetTotemInfo,spell.totem)==true or not inRange(spell,unit) then return end
-+            or spell.totem and call(GetTotemInfo,spell.totem)==true or not inRange(spell,unit,druid) then return end
-         if snapshots[unit]==nil then snapshots[unit]=auraSnapshot(unit) or false end
--        if hasAura(snapshots[unit],spell)==false then
-+        if hasAura(snapshots[unit],spell,druid)==false then
-             local name,realm=currentName(unit)
-             local identity=nameKey(name,realm)
-             local castUnit=(spell.mode=="unit" and unit or "player")
-@@ -395,6 +404,19 @@
-                 end
-             end
-         end
-+    elseif druid then
+diff --git a/NQT/Walking.lua b/NQT/Walking.lua
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -127,7 +127,7 @@
+ -- navigation to a quest or service. This cache keeps priority only.
+ local openMapOwner,openMapReader,openMapCharacter,openMapSeenAt
+ local openMapAPISeen,openMapAddonSeen,openMapResolverSeen
+-local nativeRoutingOwner,nativePendingOwner
++local nativeRoutingOwner,nativePendingOwner,nativeBudgetOwner
+ local nativePlacementPending,nativePlacementReading
+ local nativePinPlacementRevision=0
+ local function nativeForRouting(proveEmpty)
+@@ -206,6 +206,35 @@
+     -- Only a plain native nil accompanied by explicit false confirms
+     -- withdrawal of this witnessed manual owner.
+     if reservation and present==false and definiteNil~=true then present,unknown=nil,true end
++    local placementCurrent=placement and not placement.reentered and placement.epoch==nativePinPlacementRevision
++        and rawequal(placement.maps,maps) and rawequal(placement.character,AT.char) and rawequal(placement.db,AT.db)
++        and rawequal(placement.has,has) and rawequal(placement.get,get)
++    local exhausted=nativeBudgetOwner
++    if exhausted then
++        local old=exhausted.failure.nativeOwner
 +        local db=AT.db
-+        local mark=not db or db.smartBuffDruidMark~=false
-+        local thorns=db and db.smartBuffDruidThorns==true
-+        if mark or thorns then
-+            for _,r in ipairs(units) do
-+                if eligible(r.unit) then
-+                    -- Finish the player's own selected buffs before moving to group members.
-+                    if mark then check("mark",r) end
-+                    if thorns then check("thorns",r) end
++        local direct=pin and pin.map==exhausted.map and pin.x==exhausted.x and pin.y==exhausted.y
++        if not (usable and now>=exhausted.at and now<exhausted.failure.untilTime and rawequal(db,exhausted.db)
++            and db.enabled~=false and db.showQuestRoute~=false and OpenMap==nil and OpenMapAPI==nil
++            and old.owner and old.owner.townServicePin==nil and rawequal(exhausted.resolver,AT.GetBundledWalkingAPI)
++            and rawequal(C_Map,maps) and rawequal(old.maps,maps) and rawequal(old.owner,AT.char)
++            and rawequal(old.has,has) and rawequal(old.get,get)
++            and rawequal(maps.HasUserWaypoint,has) and rawequal(maps.GetUserWaypoint,get)
++            and rawequal(exhausted.buildReader,GetBuildInfo) and rawequal(exhausted.body,UnitPosition)
++            and rawequal(exhausted.atlas,AT.NQTDB) and rawequal(exhausted.worlds,exhausted.atlas.RouteWorlds)) then
++            nativeBudgetOwner=nil
++        elseif exhausted.next then
++            if not (direct and previous==exhausted.next and exhausted.epoch==nativePinPlacementRevision) then
++                nativeBudgetOwner=nil
++            end
++        elseif present==false and definiteNil==true then
++            if placementCurrent and previous==old then exhausted.cleared=nativePinPlacementRevision
++            elseif previous or exhausted.cleared~=nativePinPlacementRevision then nativeBudgetOwner=nil end
++        elseif direct and exhausted.cleared and not previous and placementCurrent
++            and nativePinPlacementRevision==exhausted.cleared+1 then
++            exhausted.epoch=nativePinPlacementRevision
++        elseif not (direct and previous==old and not exhausted.cleared) then nativeBudgetOwner=nil end
++    end
+     if present then
+         if same then previous.stamp=now
+         elseif usable then nativeRoutingOwner={maps=maps,has=has,get=get,owner=AT.char,stamp=now}
+@@ -216,10 +245,10 @@
+             if prior and (owner.epoch~=nativePinPlacementRevision or prior.map~=pin.map or prior.x~=pin.x or prior.y~=pin.y) then
+                 owner.placement,owner.epoch=nil,nil
+             end
+-            if placement and not placement.reentered and placement.epoch==nativePinPlacementRevision
+-                and rawequal(placement.maps,maps) and rawequal(placement.character,AT.char) and rawequal(placement.db,AT.db)
+-                and rawequal(placement.has,has) and rawequal(placement.get,get) then
++            if placementCurrent then
+                 owner.placement,owner.epoch=pin,nativePinPlacementRevision
++                if exhausted and nativeBudgetOwner==exhausted and exhausted.cleared and not exhausted.next
++                    and exhausted.epoch==owner.epoch then exhausted.next=owner end
+             end
+         end
+         return pin,chart,true
+@@ -1919,6 +1948,23 @@
+             and not retriesProjection(failure,owner,now)
+             and not (not road and targets and #targets==1 and retriesAutoProjection(failure,from,targets[1],owner,snapshot))
+             and not (not road and targets and #targets==1 and retriesDrySurface(failure,from,targets[1],owner,api,snapshot,now)) then
++            local fresh=nativeBudgetOwner
++            local raw=owner and owner.directManualRaw
++            if not diagnostic and not road and fresh and fresh.failure==failure and fresh.next and raw and owner.nativeOwner==fresh.next
++                and nativeRoutingOwner==fresh.next and fresh.epoch==nativePinPlacementRevision
++                and not (owner.stale or owner.openOwner or owner.nativeProjection)
++                and owner.nativeRawChart==fresh.map and raw.map==fresh.map and raw.x==fresh.x and raw.y==fresh.y then
++                -- This is a newly placed native pin, not a retry of the old one.
++                -- Verify the same provider revision before retiring its old refusal.
++                local ok, nav = pcall(api.NavVersion)
++                local observed=nativeBudgetOwner==fresh
++                if observed then nativeBudgetOwner=nil end
++                if observed and ok and nav==fresh.nav and providerBackoff[api]==failure and nativeRoutingOwner==fresh.next
++                    and fresh.epoch==nativePinPlacementRevision then
++                    providerBackoff[api]=nil
++                    return api,nav,road
 +                end
 +            end
-+        end
-     else
-         for _,planned in ipairs(plans[class]) do
-             local key=planned
-@@ -484,7 +506,7 @@
-     overlay:SetShown(preview==true or entry~=nil)
+             lastFailure=lastFailure or failure.reason
+             return
+         end
+@@ -2619,7 +2665,7 @@
+ function AT.CancelQuestWalking()
+     local db=AT.db
+     if not db or db.enabled==false or db.showQuestRoute==false then
+-        nativePendingOwner,nativePlacementPending=nil,nil
++        nativePendingOwner,nativePlacementPending,nativeBudgetOwner=nil,nil,nil
+     end
+     clear()
+     candidateCache, lastGoodTargets, lastPublished, lastRouteProgress = nil, nil, nil, nil
+@@ -4217,6 +4263,15 @@
+         autoProjectionBackoff=job.backoff
+     end
+     providerBackoff[job.api] = job.backoff
++    local proof,point,owner=job.manualFirstPaint,job.targets[1],job.nativeOwner
++    if reason=="budget" and job.source=="waypoint" and not job.road and not job.openOwner
++        and not job.nativeProjection and owner and owner==nativeRoutingOwner and proof and not proof.crossing
++        and proof.db==AT.db and proof.maps==C_Map and proof.atlas==AT.NQTDB and proof.atlas and proof.atlas.RouteWorlds
++        and point and #job.targets==1 and point.map==job.from.map and job.nativeRawChart==point.map
++        and OpenMap==nil and OpenMapAPI==nil and AT.char and AT.char.townServicePin==nil then
++        nativeBudgetOwner={failure=job.backoff,db=proof.db,map=point.map,x=point.x,y=point.y,at=now,nav=job.nav,
++            atlas=proof.atlas,worlds=proof.atlas.RouteWorlds,body=proof.body,buildReader=GetBuildInfo,resolver=AT.GetBundledWalkingAPI}
++    end
  end
- local function updateReminderClick(entry)
--    if not clicker or call(InCombatLockdown)==true then return end
-+    if not clicker or call(InCombatLockdown) then return end
-     if preview or not entry or not entry.unit or not entry.id or not overlay:IsShown() then
-         clicker.bound=nil;clicker:Hide();clicker:SetAttribute("type1",nil)
-         clicker:SetAttribute("spell1",nil);clicker:SetAttribute("unit1",nil)
-@@ -510,7 +532,7 @@
-     clicker:Show()
- end
- local function createReminderClicker()
--    if type(RegisterStateDriver)~="function" or call(InCombatLockdown)==true then return end
-+    if type(RegisterStateDriver)~="function" or call(InCombatLockdown) then return end
-     local b=call(CreateFrame,"Button",nil,UIParent,"SecureActionButtonTemplate,SecureHandlerStateTemplate")
-     if not b then return end
-     b:Hide();b:EnableMouse(true);b:SetFrameStrata("HIGH")
-@@ -713,7 +735,7 @@
-     local enabled=AT.db.enabled~=false and AT.db.smartBuffEnabled==true
-     local class=shortClass()
-     local hunter=AT.db.enabled~=false and class=="HUNTER"
--    local fighting=call(InCombatLockdown)==true
-+    local fighting=not not call(InCombatLockdown)
-     refreshBuffWatch(enabled,hunter,fighting and (syncedBody~=nil or clicker~=nil))
-     local plan=enabled and makePlan(class) or nil
-     local melee=enabled and class=="HUNTER" and hunterMeleeReminder()
+ 
+ local function request(job, method, target, callback, refused)

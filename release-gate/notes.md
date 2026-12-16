@@ -1,4 +1,11 @@
-## Nexus Quest Tools 1.5.1963
+## Nexus Quest Tools 1.5.1964
 
-- Added Druid under Classes. Mark of the Wild and Thorns can be enabled separately. Mark stays on by default; Thorns is opt-in.
-- The existing Smart Buff macro tracks enabled buffs and offers one missing buff per press, starting with yourself before eligible group members. Gift of the Wild counts for Mark, not Thorns.
+### Level Guide
+- Following a Duskwood chapter now keeps the correct quest and step in view through acceptance and turn-in.
+- An explicitly followed quest stays at the top while it is in your log. Other nearby pickups are clearly marked optional and can still be opened.
+
+### Routing
+- A newly placed native waypoint at the same location can get one fresh routing attempt after the previous pin reached the solver limit. Unsupported routes still remain blank.
+
+### Dungeon Finder
+- Closing, disabling, or losing the finder clears pending search updates and callbacks so stale results do not return.
