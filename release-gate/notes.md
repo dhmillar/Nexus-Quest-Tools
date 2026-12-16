@@ -1,4 +1,4 @@
-## Nexus Quest Tools 1.5.1981
+## Nexus Quest Tools 1.5.1982
 
-- The Leveling Guide’s Atlas can now show the verified next quest when a confirmed quest reward and a level-up arrive close together. It won’t treat a level-up by itself as proof a quest was turned in.
-- For verified active quest routes, the map and minimap now switch to the next objective as soon as its marker settles after a brief loading gap, without waiting for the regular quest refresh.
+- Routes to verified, unfinished single-point quest interactions now stay visible until you get closer to the actual approach. General quest areas and multi-location objectives keep their existing behavior.
+- The Leveling Atlas now shows the known work area or tells you to verify carried-item credit after accepting the quest, using the same details already available under Steps and Compare.

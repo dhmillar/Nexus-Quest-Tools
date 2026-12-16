@@ -1,204 +1,30 @@
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -18694,8 +18694,12 @@
-             and closed(_G.QuestFrame) and closed(_G.GossipFrame)
-     end
-     function AT.InvalidateLevelingPaidUnlockTab(w)
--        local pending=w.levelingProbe and w.levelingProbe.unlock
--        for _,entry in ipairs(pending or {}) do
-+        local probe=w.levelingProbe
-+        local rise=probe and probe.levelAdvance
-+        for _,entry in ipairs(probe and probe.unlock or {}) do
-+            if entry.tabHandoff then entry.tabHandoff.invalid=true end
-+        end
-+        for _,entry in ipairs(rise and rise.paidUnlock or {}) do
-             if entry.tabHandoff then entry.tabHandoff.invalid=true end
+diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -6818,15 +6818,21 @@
+         else
+             whyXP="XP is not reported for this quest. The guide does not count it as a known reward."
          end
-     end
-@@ -18744,9 +18748,12 @@
-     if not (scope and probe and stamp and probe.map==s.currentMap and probe.raw==s.rawPlayerMap
-         and s.rawPlayerMap==s.currentMap and s.currentPlaceID=="zone:"..s.currentMap
-         and stamp.owner==AT.char and stamp.guid==safe(UnitGUID,"player") and stamp.faction==safe(UnitFactionGroup,"player")
--        and stamp.level==s.level and s.level==AT.GetLiveLevelGuideLevel() and s.level<60
--        and s.currentMap==safe(M and M.GetBestMapForUnit,"player") and safe(IsInInstance)==false
--        and safe(UnitOnTaxi,"player")==false and s.completed[paid]~=true
-+        and stamp.level==s.level and positive(s.level) and s.level<60) then return end
-+    local live=AT.GetLiveLevelGuideLevel()
-+    local crossing=not before and live==s.level+1 and live<60 and view.areaMode=="leveling"
-+        and view.GetLevelingPassiveUnlockTabScope and view:GetLevelingPassiveUnlockTabScope()==scope
-+    if not ((live==s.level or crossing) and s.currentMap==safe(M and M.GetBestMapForUnit,"player")
-+        and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false and s.completed[paid]~=true
-         and safe(Q and Q.IsRepeatableQuest,paid)==false) then return end
-     if before then
-         local now,latest=safe(GetTime),w.result
-@@ -18758,6 +18765,10 @@
-             and before.listedQuestIDs and before.listedQuestIDs[paid] and not before.hiddenQuestIDs[paid]
-             and view.areaMode=="leveling" and view.GetLevelingColdScope
-             and view:GetLevelingColdScope()==scope and not nativeTurnInDialog()) then return end
-+    end
-+    local rise=probe.levelAdvance
-+    if rise and probe.unlock and probe.unlock.level~=s.level then
-+        AT.CarryLevelingPaidUnlockAtLevel(w,s,probe,rise)
-     end
-     local pending=probe.unlock
-     if pending and (pending.scope~=scope or pending.owner~=stamp.owner or pending.guid~=stamp.guid
-@@ -18804,6 +18815,7 @@
-                 if (not before or leather or signed and (signed[10]==paid or AT.IsDeferredLevelingSearchGroup(q.id,signed)
-                     or AT.IsDeferredLevelingSearchAlternative(q.id,signed,paid,side)))
-                     and needs and others and q.fits and q.status=="Locked follow-up" and not q.lowXP
-+                    and (not crossing or signed and signed[10]==paid and positive(field(definition,1)) and definition[1]<=s.level)
-                     and g and g.map==p.map and validPoint(g.x,g.y) and validName(g.name) and positive(g.entity)
-                     and not (g.displayOnly or g.startReference or g.pickup) and not ids[q.id] then
-                     ids[q.id],n={x=g.x,y=g.y,name=g.name,entity=g.entity,rule=signed,leather=leather or nil},n+1
-@@ -18833,10 +18845,6 @@
-         if not next(ids) then return end
-     end
-     if n>0 then
--        if not pending then
--            pending={scope=scope,owner=stamp.owner,guid=stamp.guid,level=stamp.level,faction=stamp.faction,raw=stamp.rawMapID}
--            probe.unlock=pending
--        end
-         local entry={paid=paid,left=3,ids=ids,side=side,settling=hasSigned and 5 or nil,expires=expires}
-         if hasSigned and not before and view.GetLevelingPassiveUnlockTabScope and view:GetLevelingPassiveUnlockTabScope()==scope
-             and safe(IsInGroup)==false and safe(IsInRaid)==false and safe(GetNumGroupMembers)==0 then
-@@ -18844,6 +18852,11 @@
-             -- the later tab transition checks that the panel has closed.
-             local now=safe(GetTime)
-             if number(now) then entry.tabHandoff={at=now,expires=now+8,size=w.size,partyAuto=w.partyAuto} end
-+        end
-+        if crossing and not entry.tabHandoff then return end
-+        if not pending then
-+            pending={scope=scope,owner=stamp.owner,guid=stamp.guid,level=stamp.level,faction=stamp.faction,raw=stamp.rawMapID}
-+            probe.unlock=pending
-         end
-         pending[#pending+1]=entry
-     end
-@@ -18978,8 +18991,48 @@
-         return true
-     end
- end
--function AT.PeekLevelingPaidUnlock(w,s,probe)
--    local pending=probe.unlock
-+-- A real payout can share a level-up. Old-minimum successors are not
-+-- part of the generic level gate. Move only the already signed payout
-+-- receipt into the same-character +1 watch, keeping its original age
-+-- and remaining probes. The native settlement checks still run below.
-+function AT.CarryLevelingPaidUnlockAtLevel(w,s,probe,watch)
-+    local pending,stamp,view=probe.unlock,s.levelingOfferIdentity,w.batchView
-+    local nextStamp=watch.stamp
-+    if not (pending and not watch.paidUnlock and stamp and nextStamp and view and view.areaMode=="leveling"
-+        and watch.minimum==pending.level and s.level==pending.level+1 and s.level<60
-+        and nextStamp.level==s.level and nextStamp.owner==stamp.owner and nextStamp.guid==stamp.guid
-+        and nextStamp.faction==stamp.faction and nextStamp.rawMapID==stamp.rawMapID
-+        and stamp.level==s.level and stamp.owner==pending.owner and stamp.owner==AT.char
-+        and stamp.guid==pending.guid and stamp.faction==pending.faction and stamp.rawMapID==pending.raw
-+        and s.currentMap==pending.raw and s.rawPlayerMap==pending.raw and probe.map==pending.raw and probe.raw==pending.raw
-+        and view.GetLevelingPassiveUnlockTabScope and view:GetLevelingPassiveUnlockTabScope()==pending.scope) then return end
-+    local now=safe(GetTime)
-+    if not number(now) or now>watch.untilTime then return end
-+    local count=0
-+    for _,entry in ipairs(pending) do
-+        local lease=entry.tabHandoff
-+        if lease and not (lease.invalid or lease.moved or entry.done) and entry.left>0
-+            and now>=lease.at and now<lease.expires and lease.size==1 and w.size==lease.size
-+            and w.partyAuto==lease.partyAuto then
-+            for id,expected in pairs(entry.ids) do
-+                local minimum=field(field(AT.ForeverLevelGuideQuests,id),1)
-+                if not (expected.rule and expected.rule[10]==entry.paid and positive(minimum) and minimum<=pending.level) then
-+                    entry.ids[id]=nil
-+                end
-+            end
-+            if next(entry.ids) then
-+                count=count+1;pending[count]=entry
-+                entry.levelExpires=min(entry.expires or lease.expires,lease.expires,watch.untilTime)
-+            end
-+        end
-+    end
-+    for i=count+1,#pending do pending[i]=nil end
-+    probe.unlock=nil
-+    if count>0 then pending.level,watch.paidUnlock=s.level,pending end
-+end
-+function AT.PeekLevelingPaidUnlock(w,s,probe,sharedOffers,watch)
-+    local pending
-+    if watch then pending=watch.paidUnlock else pending=probe.unlock end
-     if not pending then return end
-     local stamp,view=s.levelingOfferIdentity,w.batchView
-     if not (stamp and stamp.owner==pending.owner and stamp.owner==AT.char
-@@ -18988,27 +19041,39 @@
-         and stamp.level==pending.level and stamp.level==AT.GetLiveLevelGuideLevel()
-         and stamp.rawMapID==pending.raw and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
-         and view and view:GetLevelingUnlockScope()==pending.scope) then
--        probe.unlock=nil;return
-+        if watch then watch.paidUnlock=nil else probe.unlock=nil end
-+        return
-     end
-     -- Each original payout keeps its own bounded settlement/read budget.
-     -- All of them see the same local-chart reply from this pulse, even
-     -- if it is nil. A match only wakes one ordinary evidence census.
-     local readOnce,rows,wake
-     local function localOffers()
-+        if sharedOffers then return sharedOffers() end
-         if not readOnce then readOnce=true;rows=safe(Q and Q.GetQuestsOnMap,s.currentMap) end
-         return rows
-     end
-     local keep=0
-+    local now,dialog
-+    if watch then now,dialog=safe(GetTime),nativeTurnInDialog() end
-     for i=1,#pending do
-         local u=pending[i]
--        if u.tabHandoff and u.tabHandoff.moved and (not view.GetLevelingPassiveUnlockTabScope
-+        if watch and (not u.tabHandoff or u.tabHandoff.invalid or not number(now) or now>=u.levelExpires
-+            or not view.GetLevelingPassiveUnlockTabScope or view:GetLevelingPassiveUnlockTabScope()~=pending.scope
-+            or view.areaMode~="leveling" or w.size~=u.tabHandoff.size or w.partyAuto~=u.tabHandoff.partyAuto) then u.done=true
-+        elseif watch and dialog then
-+            -- A still-open reward window must not bring another pickup
-+            -- forward. It gets no additional time or level-watch pulses.
-+        elseif u.tabHandoff and u.tabHandoff.moved and (not view.GetLevelingPassiveUnlockTabScope
-             or view:GetLevelingPassiveUnlockTabScope()~=pending.scope
-             or not AT.CanMoveLevelingPaidUnlockTab(w,u)) then u.done=true
-         elseif peekOnePaidUnlock(s,u,localOffers) then wake=true end
-         if not u.done then keep=keep+1;pending[keep]=u end
-     end
-     for i=keep+1,#pending do pending[i]=nil end
--    if keep==0 then probe.unlock=nil end
-+    if keep==0 then
-+        if watch then watch.paidUnlock=nil else probe.unlock=nil end
-+    end
-     return wake
- end
- end
-@@ -19289,6 +19354,9 @@
-                 and snap.currentPlaceID:match("^zone:")
-     end
-     if not changed and positive(raw) then AT.RearmLevelingTaxiArrival(self,snap,raw,probe) end
-+    if not changed and probe.left==0 and watch and probe.unlock and probe.unlock.level~=snap.level then
-+        AT.CarryLevelingPaidUnlockAtLevel(self,snap,probe,watch)
-+    end
-     if not changed and probe.left>0 and positive(snap.currentMap) then
-         probe.left=probe.left-1
-         -- An eligible profile can hydrate after the arrival event. Reuse
-@@ -19306,6 +19374,20 @@
-         end
-         if changed and probe.landingStamp then levelRefresh=probe.landingStamp end
-         if probe.left==0 then probe.landingStamp=nil end
-+    elseif not changed and watch and watch.paidUnlock then
-+        -- The generic and the signed payout tests share this one local
-+        -- reply and one existing level-watch pulse, even when it is nil.
-+        local readOnce,rows
-+        local function localOffers()
-+            if not readOnce then readOnce=true;rows=safe(Q and Q.GetQuestsOnMap,snap.currentMap) end
-+            return rows
-+        end
-+        local ordinaryUnlock=probe.unlock and AT.PeekLevelingPaidUnlock(self,snap,probe,localOffers)
-+        local paidUnlock=AT.PeekLevelingPaidUnlock(self,snap,probe,localOffers,watch)
-+        changed=ordinaryUnlock or paidUnlock or advancedLevelingOffer(localOffers(),snap,watch)
-+        watch.left=watch.left-1
-+        if watch.left==0 then probe.levelAdvance=nil end
-+        if changed then levelRefresh=watch.stamp end
-     elseif not changed and probe.unlock then
-         changed=AT.PeekLevelingPaidUnlock(self,snap,probe)
-     elseif not changed and watch then
++        -- Keep the short action in step with the signed work and bag
++        -- evidence already used in Steps. Carried items are not quest credit.
++        local fieldInstruction=not (materials or item.delivery) and (item.fieldItemsInBags
++            and "Items in your bags. After accepting, check quest credit." or item.crossChartWork
++            and ("After pickup: work in "..item.crossChartWork..". See Steps."))
++        local compactInstruction=fieldInstruction or instruction
+         local inline=item.fee and AT.LevelingForecastFeeText(item.fee) or goalBottom-goalY>=42
+             and (elsewhere and (handoff and "Hand-in is in a different area. See Steps for the recipient and location."
+                 or "Hand-in is in "..finishArea..". See Steps for objectives and the recipient.")
+                 or shared and ("Pick up both before field work. See Steps for the shared target"..(killOnly and "." or " and loot."))
+                 or heldPair and ("Shared target: "..heldPair.target..". Pick up this quest first. See Steps.")
+-                or contactText and "Pick up the other quests at this contact. See Steps for the order." or instruction)
++                or contactText and "Pick up the other quests at this contact. See Steps for the order." or compactInstruction)
+             or "Use Steps to read the details."
+         if gateProgress and not alternate and not (elsewhere or shared or heldPair or contactText or item.fee)
+-            and goalBottom-goalY>=42 then inline=instruction.."\n"..gateProgress end
++            and goalBottom-goalY>=42 then inline=compactInstruction.."\n"..gateProgress end
+         if alternate then
+             self.goalLabel:SetText(variant.key=="work" and "AFTER PICKUP" or "AFTER OBJECTIVES")
+             inline=variant.direction
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -206,205 +32,145 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1980
-+## Version: 1.5.1981
+-## Version: 1.5.1981
++## Version: 1.5.1982
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/Quests.lua b/NQT/Quests.lua
+--- a/NQT/Quests.lua
++++ b/NQT/Quests.lua
+@@ -2429,7 +2429,7 @@
+     proof[mob]=finished
+ end
+ 
+-function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone,includeMatchedObjectives,strictIdentity,liveSnapshot,routeProgress,dunemaulProof)
++function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone,includeMatchedObjectives,strictIdentity,liveSnapshot,routeProgress,dunemaulProof,pointWitness)
+     local db=AT.NQTDB
+     local refs=db and db.ObjectiveSpots and db.ObjectiveSpots[id]
+     local objects=db and db.ObjectPickupApproaches and db.ObjectPickupApproaches[id]
+@@ -2497,8 +2497,10 @@
+                 end
+             end
+             local fulfilled=routeProgress==true and (typ=="item" or typ=="monster") and field(o,"numFulfilled")
++            local pointPending=pointWitness and typ=="object" and field(o,"numFulfilled")
+             b[#b+1]={index=liveIndex,typed=typed,record=record,invalidRecord=invalid,blocked=blocked,unfinished=field(o,"finished")==false,
+                 routeCountFull=finite(fulfilled) and fulfilled==field(o,"numRequired"),
++                exactObjectPending=finite(pointPending) and pointPending==0,
+                 label=withLabel[key] and not typed and not record and not invalid and not blocked and exactObservedCreditLabel(o) or nil}
+         end
+     end
+@@ -2530,7 +2532,13 @@
+                     if xyValid(p[2],p[3]) then
+                         local accepted=p[1]==map or allowOffZone and matches==1
+                         if marked.unfinished and not walkExcluded then
+-                            if p[1]==map then points[#points+1]=p
++                            if p[1]==map then
++                                points[#points+1]=p
++                                if pointWitness and marked.exactObjectPending and matches==1 and entry.requireIdentity and r[1]=="object"
++                                    and r[3]==1 and #r[4]==1 and validID(r[6]) and marked.typed==r[2]
++                                    and marked.record==r[6] and p[2]==pointWitness.x and p[3]==pointWitness.y then
++                                    pointWitness.matched=(pointWitness.matched or 0)+1
++                                end
+                             -- Counts alone are never enough to route across a zone boundary.
+                             elseif accepted then offZone[#offZone+1]=p end
+                         end
+@@ -3752,7 +3760,17 @@
+     local nativeA=dunemaul and #targets==1 and waypointMap==mapID and runtime.dunemaulPoint(ox,oy)
+         and ox==x and oy==y and targets[1].map==mapID and targets[1].x==ox and targets[1].y==oy and targets[1] or nil
+     local credit=(nativeA or oldA) and {} or nil
+-    local localSpots,offZone=AT.GetObservedQuestObjectiveSpots(id,mapID,explicit,false,retiredProof~=nil,retiredProof,true,credit)
++    local objectPoint=automaticAuthority and id==ownedSuper and automaticAuthority.map==mapID
++        and rawequal(Q,C_QuestLog) and rawequal(M,C_Map) and rawequal(S,C_SuperTrack)
++        and ordinary(OpenMap) and OpenMap==nil and ordinary(OpenMapAPI) and OpenMapAPI==nil
++        and ordinary(MapWiseAPI) and MapWiseAPI==nil
++        and {x=automaticAuthority.x,y=automaticAuthority.y} or nil
++    local localSpots,offZone=AT.GetObservedQuestObjectiveSpots(id,mapID,explicit,false,retiredProof~=nil,retiredProof,true,credit,objectPoint)
++    -- A locally held objective gets point arrival only when the native
++    -- destination also matches the sole authored, typed interaction point.
++    if objectPoint and objectPoint.matched==1 and localSpots and #localSpots==1 then
++        automaticAuthority.exactObjectPoint=true
++    end
+     if credit and not credit.invalid and credit[5474]==false and credit[12046]==false then
+         if nativeA and credit[5472]==false
+             and runtime.sameDunemaulScene(dunemaul,runtime.dunemaulScene(id,source,ctx)) then
 diff --git a/NQT/Route.lua b/NQT/Route.lua
 --- a/NQT/Route.lua
 +++ b/NQT/Route.lua
-@@ -3724,6 +3724,7 @@
- end
- 
- local function draw(diagnostic)
-+    watchedSwitch.emptyCredit=nil
-     if watchedSwitch.pending and not watchedSwitch.fresh(watchedSwitch.pending) then watchedSwitch.pending=nil end
-     travelDetail,mapRoute=nil,nil
-     if delayedTaxiChart then
-@@ -4178,6 +4179,7 @@
- end
- 
- stopRoute=function()
-+    watchedSwitch.emptyCredit=nil
-     watchedSwitch.pending,watchedSwitch.wake,watchedSwitch.list=nil,nil,nil
-     autoPaintPending,handedOffPose,indoorAuto,exteriorWake,delayedTaxiChart,delayedSelectedTaxi=nil,nil,nil,nil,nil,nil
-     setTaxiRouteReceipts(nil)
-@@ -5550,6 +5552,33 @@
-     return scopeWaypoint and selectionSource=="waypoint" and statusQuest==-1
-         and (routeStatus=="provider_missing" or routeStatus=="objective_missing") and not painted and not currentPath
+@@ -1656,7 +1656,8 @@
+     else
+         staging,original=nil,nil
      end
-+    function selectedTaxiEvents.finishEmptyCredit(event,first,second,pending)
-+        local r=watchedSwitch.emptyCredit
-+        if not r then return end
-+        watchedSwitch.emptyCredit=nil
-+        if event=="WAYPOINT_UPDATE" and ordinary(first) and first==nil
-+            and ordinary(second) and second==nil and not (pending or refreshing or exteriorWake
-+                or scopeTurnIn or scopeGuide or scopeWaypoint)
-+            and wantRoute() and painted==r.paint and routeStatus=="routed" and selectionSource=="nearby"
-+            and scopeQuest==r.quest and statusQuest==r.quest and call(r.consume)==true then
-+            -- The registered callback already has exact new authority.
-+            -- Reuse the normal refresh, without a new timer/census.
-+            painted=nil
-+            AT.RefreshQuestRoute()
-+            return true
-+        end
-+    end
-+    function selectedTaxiEvents.armEmptyCredit(sampling,at)
-+        if not (painted and not painted.emptyCreditSeen
-+            and not (scopeTurnIn or scopeGuide or scopeWaypoint or exteriorWake)
-+            and routeStatus=="routed" and selectionSource=="nearby" and scopeQuest==sampling.quest
-+            and statusQuest==scopeQuest and painted.snapshot and painted.snapshot.path==currentPath) then return end
-+        local consume=call(AT.CaptureEmptyTypedCreditWatch,sampling,currentPath,at)
-+        if type(consume)=="function" then
-+            painted.emptyCreditSeen=true
-+            watchedSwitch.emptyCredit={paint=painted,quest=scopeQuest,consume=consume}
-+        end
-+    end
-     function selectedTaxiEvents.queueObjectiveWatch(first,second)
-         -- A tagged update can arrive before PATH for the same stock
-         -- selection. This is a wake, not new objective or pin authority.
-@@ -5633,6 +5662,7 @@
-         return nil
+-    if AT.GetFocusedQuestWalkingPath then path, selected, why = AT.GetFocusedQuestWalkingPath(quest, origin, w, h, diagnostic) end
++    local exactObjectPoint
++    if AT.GetFocusedQuestWalkingPath then path, selected, why, exactObjectPoint = AT.GetFocusedQuestWalkingPath(quest, origin, w, h, diagnostic) end
+     if metrics and path and (not selected or selected.map~=metricMap or selected.x~=metricX or selected.y~=metricY
+         or path.roadAware~=false or path.coldForwardWaypoint or path.measuredFloorOrigin or path.surveyedNarrowOrigin
+         or path.gromgolApproach or path.freewindApproach or path.durotarFloorArc or path.teldrassilFloorArc
+@@ -1689,6 +1690,8 @@
      end
-     local function onEvent(_,event,questID,nextMap)
-+        if selectedTaxiEvents.finishEmptyCredit(event,questID,nextMap,eventPending) then return end
-         local item=selectedTaxiEvents.watch.readyItemPending
-         if item and not (event=="QUEST_WATCH_UPDATE" and finite(questID) and questID==item.r.quest
-             and ordinary(nextMap) and nextMap==nil or event=="SUPER_TRACKING_PATH_UPDATED"
-@@ -5772,7 +5802,10 @@
-                 and (questID==654 or call(AT.HasVerifiedPairedWatchAdvance,questID)==true) and ordinary(nextMap) and nextMap==nil
-                 and scopeQuest==questID and statusQuest==questID and routeStatus=="routed" and painted
-                 and selectionSource=="nearby" and not (scopeTurnIn or exteriorWake) then
--                selectedTaxiEvents.sampling=selectedTaxiEvents.sampling or call(AT.GetWarmAutomaticNativeQuestRouteToken)
-+                if not selectedTaxiEvents.sampling then
-+                    selectedTaxiEvents.sampling=call(AT.GetWarmAutomaticNativeQuestRouteToken)
-+                    selectedTaxiEvents.samplingAt=call(GetTime)
-+                end
-                 if not selectedTaxiEvents.sampling then return end
-             else
-             local tagged=event=="QUEST_WATCH_UPDATE"
-@@ -5892,8 +5925,8 @@
-             eventPending=nil
-             local normal,changed,path,previous,pose,ready,initial,visible,packet=normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake,movingReady,firstReady,visibleReady,visiblePacket
-             local pendingWaypoint,interior=questWaypoint,interiorWake
--            local sampling=selectedTaxiEvents.sampling
--            selectedTaxiEvents.sampling=nil
-+            local sampling,samplingAt=selectedTaxiEvents.sampling,selectedTaxiEvents.samplingAt
-+            selectedTaxiEvents.sampling,selectedTaxiEvents.samplingAt=nil,nil
-             local readyRole=selectedTaxiEvents.readyRole
-             selectedTaxiEvents.readyRole=nil
-             local selectedNotice=not selectedTaxiEvents.conflict and selectedTaxiEvents.notice
-@@ -5938,9 +5971,11 @@
-                     and call(AT.WakeWarmAutomaticNativeQuestRoute,pendingWaypoint,true)==true then
-                     advanced,previous=true,pendingWaypoint
-                 end
--                if not (normal or wake or advanced or watched or interior or endpoint) and sampling
--                    and call(AT.WakeTypedCreditWatchRoute,sampling)==true then
--                    advanced=true
-+                if not (normal or wake or advanced or watched or interior or endpoint) and sampling then
-+                    if call(AT.WakeTypedCreditWatchRoute,sampling)==true then
-+                        advanced=true
-+                    else selectedTaxiEvents.armEmptyCredit(sampling,samplingAt)
-+                    end
-                 end
-                 -- Never hold the old path across a just-proven goal change,
-                 -- including when player coordinates briefly aren't readable.
+     return {quest=quest, origin=origin, w=w, h=h, cosine=math.cos(heading), sine=math.sin(heading),
+         path=path, selected=original or selected, reason=why, minimapProjection=minimapProjection,
++        exactObjectPoint=selectionSource=="nearby" and exactObjectPoint==true and not (scopeWaypoint
++            or scopeGuide or scopeTurnIn or staging or recovered or metrics) and playerMap==rawChart,
+         recoveredOrigin=recovered, metricWitness=metrics,
+         readyBody=readyBody,zeroAuto=zeroAuto==true,
+         coldGround=coldGround==true,caveStaging=staging~=nil, rotating=minimapProjection and rotating,bodyX=bodyX,bodyY=bodyY,bodyCurrent=bodyCurrent,
+@@ -1976,7 +1979,9 @@
+         same = dx*dx + dy*dy <= 4
+     end
+     -- A turn-in NPC or waypoint is a point, not a 35-yard objective area.
+-    local limit = (scopeTurnIn or scopeWaypoint or d.path.nearbyApproach) and (same and 12 or 8) or (same and leaveAreaYards or enterAreaYards)
++    local point=d.exactObjectPoint==true
++    local limit = (scopeTurnIn or scopeWaypoint or d.path.nearbyApproach or point) and (same and 12 or 8)
++        or (same and leaveAreaYards or enterAreaYards)
+     if distance > limit then
+         arrival = nil
+         return false
 diff --git a/NQT/Walking.lua b/NQT/Walking.lua
 --- a/NQT/Walking.lua
 +++ b/NQT/Walking.lua
-@@ -2742,6 +2742,94 @@
-         return floorCurrent(point) and exactDryRetryGoal(safe(method,id,old),point) and current()
-     end
-     return currentTargets(id,map,true,{cache=c,point=point,revalidate=revalidate})~=nil
-+end
-+
-+-- Borrow no destination from the WATCH notification. This receipt only
-+-- allows a subsequent ordinary WAYPOINT notice to use the existing
-+-- signed credit proof while the same painted native route still owns it.
-+function AT.CaptureEmptyTypedCreditWatch(c,path,at)
-+    local id,map=c and c.quest,c and c.map
-+    local tanaris=id==654 and map==1446
-+    if not tanaris and safe(AT.HasVerifiedPairedWatchAdvance,id,map)~=true then return end
-+    local claim=c and c.warmNative
-+    local old=c and c.autoAuthority
-+    local job,last=state,lastPublished
-+    if not (claim and old and old.map==map and path and path.roadAware==false
-+        and job and not job.road and not job.turnIn and job.quest==id and job.path==path
-+        and last and last.path==path and last.quest==id
-+        and exactDryRetryGoal(job.autoAuthority,old) and exactDryRetryGoal(last.target,old)
-+        and not (c.turnIn or c.stale) and c==candidateCache and finite(at)) then return end
-+    local maps,log,stock=claim.maps,claim.log,claim.stock
-+    local _,build=safe(GetBuildInfo)
-+    local info=safe(maps.GetMapInfo,map)
-+    local parent=clean(info) and type(info)=="table" and rawget(info,"parentMapID")
-+    if not (clean(build) and (build=="71139" or build=="71309" or build=="71346")
-+        and finite(parent) and (parent==1414 or parent==1415)) then return end
-+    local t={quest=id,map=map,at=at,warmNative={generation=claim.generation,owner=claim.owner,
-+        settings=claim.settings,maps=maps,stock=stock,log=log,side=claim.side,build=build,parent=parent},
-+        scoped=log.GetNextWaypointForMap,global=log.GetNextWaypoint,poi=log.GetQuestsOnMap,
-+        mapReader=maps.GetPlayerMapPosition,forward=maps.GetWorldPosFromMapPos,inverse=maps.GetMapPosFromWorldPos,
-+        ownerRead=stock.GetSuperTrackedQuestID,readyRead=log.ReadyForTurnIn}
-+    local pose,read,has,body,vector=maps.GetBestMapForUnit,maps.GetUserWaypoint,maps.HasUserWaypoint,UnitPosition,CreateVector2D
-+    local infoRead,ground,method,epoch=maps.GetMapInfo,AT.IsRecoveredWaypointOriginGround,
-+        AT.WakeTypedCreditWatchRoute,nativePinPlacementRevision
-+    local function current()
-+        local now=time()
-+        if not (candidateCache==c and state==job and job.path==path and lastPublished==last and last.path==path
-+            and c.autoAuthority==old and exactDryRetryGoal(last.target,old)
-+            and finite(now) and now>=at and now-at<.22 and now>=c.at and now-c.at<=.8
-+            and epoch==nativePinPlacementRevision and clean(nativeRoutingOwner) and nativeRoutingOwner==nil
-+            and clean(OpenMap) and OpenMap==nil and clean(OpenMapAPI) and OpenMapAPI==nil
-+            and clean(MapWiseAPI) and MapWiseAPI==nil and rawequal(infoRead,maps.GetMapInfo)
-+            and rawequal(body,UnitPosition) and rawequal(vector,CreateVector2D) and rawequal(pose,maps.GetBestMapForUnit)
-+            and rawequal(read,maps.GetUserWaypoint) and rawequal(has,maps.HasUserWaypoint)
-+            and rawequal(ground,AT.IsRecoveredWaypointOriginGround) and rawequal(method,AT.WakeTypedCreditWatchRoute)
-+            and switchedReadersMatch(t) and postCreditContext(t)) then return false end
-+        local ok,p=pcall(read)
-+        local present=safe(has)
-+        return ok and clean(p) and p==nil and clean(present) and present==false
-+            and epoch==nativePinPlacementRevision and safe(AT.HasPriorityWaypoint)==false
-+    end
-+    local function supportedBody()
-+        local pos=safe(t.mapReader,map,"player")
-+        local u,v=safe(function()return pos:GetXY() end)
-+        local x,y,z,w=safe(body,"player")
-+        if not (goodPlace({map=map,x=u,y=v}) and (u~=0 or v~=0)
-+            and finite(x) and finite(y) and finite(z) and finite(w) and w==(parent==1415 and 0 or 1)) then return false end
-+        local W,p=safe(t.forward,map,pos)
-+        local a,b=safe(function()return p:GetXY()end)
-+        local m,q=safe(t.inverse,w,safe(vector,x,y),map)
-+        local qx,qy=safe(function()return q:GetXY()end)
-+        if not (finite(W) and W==w and finite(a) and finite(b) and (a-x)^2+(b-y)^2<=.10^2
-+            and finite(m) and m==map and finite(qx) and finite(qy)
-+            and math.abs(qx-u)<=1e-6 and math.abs(qy-v)<=1e-6
-+            and safe(ground,{map=map,x=u,y=v},w,x,y,z)==true) then return false end
-+        local X,Y,Z,world=safe(body,"player")
-+        return finite(X) and finite(Y) and finite(Z) and finite(world) and world==w
-+            and (X-x)^2+(Y-y)^2<=.10^2 and math.abs(Z-z)<=.20
-+    end
-+    if not current() or not supportedBody() then return end
-+    local localOK,x,y=pcall(t.scoped,id,map)
-+    local globalOK,m,u,v=pcall(t.global,id)
-+    local poiOK,rows=pcall(t.poi,map)
-+    if not (localOK and globalOK and poiOK and clean(x) and x==nil and clean(y) and y==nil
-+        and clean(m) and m==nil and clean(u) and u==nil and clean(v) and v==nil
-+        and clean(rows) and type(rows)=="table" and #rows<=256) then return end
-+    for _,p in ipairs(rows) do
-+        if not clean(p) or type(p)~="table" then return end
-+        local quest,starter=rawget(p,"questID"),rawget(p,"isQuestStart")
-+        if not finite(quest) or not clean(starter) or quest==id and starter~=true then return end
-+    end
-+    if not current() then return end
-+    local used
-+    return function()
-+        if used then return false end
-+        used=true
-+        if not current() or not supportedBody() or not current() then return false end
-+        -- The existing exact typed reader independently checks A credit
-+        -- and the currently paired, still-pending B before any commit.
-+        return safe(method,c)==true
-+    end
+@@ -6656,6 +6656,23 @@
+     return nativeRoutingOwner==nil and tag.epoch==nativePinPlacementRevision
  end
  
- -- Keep the pre-existing private entry point for the Field Sampling fixtures.
++function AT.CanUseExactObjectPointArrival(p,c,from)
++    local point,owner=c.autoAuthority,c.warmNative
++    local path=p.path
++    return not (c.stale or c.turnIn) and point and point.exactObjectPoint==true and owner
++        and owner.generation==warmNativeGeneration and rawequal(owner.owner,AT.char)
++        and rawequal(owner.settings,AT.db) and rawequal(owner.maps,C_Map)
++        and rawequal(owner.stock,C_SuperTrack) and rawequal(owner.log,C_QuestLog)
++        and (owner.side=="Alliance" and p.faction==1 or owner.side=="Horde" and p.faction==2)
++        and clean(OpenMap) and OpenMap==nil and clean(OpenMapAPI) and OpenMapAPI==nil
++        and clean(MapWiseAPI) and MapWiseAPI==nil
++        and p.quest==c.quest and p.map==from.map and c.map==from.map and exactDryRetryGoal(point,p.target)
++        and p.road==false and p.nav=="NQTDB-dry-multiworld-faction-1" and path.roadAware==false
++        and path.navVersion==p.nav and not (path.nearbyApproach or path.observedApproach or path.signedAlternative
++            or path.verifiedDryFeeder or path.measuredFloorOrigin or path.surveyedNarrowOrigin
++            or path.caveStaging or path.freewindApproach or path.gromgolApproach)
++end
++
+ function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic)
+     if not active(quest) or not goodPlace(from) or not (finite(width) and width > 0 and finite(height) and height > 0)
+         or (quest~=WAYPOINT_ID and not AT.GetFocusedQuestRouteTargets) then
+@@ -6832,7 +6849,7 @@
+                 end
+             end
+         end
+-        return saved.path,saved.target,"routed"
++        return saved.path,saved.target,"routed",AT.CanUseExactObjectPointArrival(saved,cache,from)
+     end
+     local directAudit=type(diagnostic)=="table" and quest==WAYPOINT_ID and #cache.points==1 and cache.nativeOwner
+         and not cache.openOwner and not cache.nativeProjection and cache.directManualRaw
+@@ -7363,7 +7380,9 @@
+         end
+         publishedPinChangedFloor(lastPublished,quest,from.map) -- initialize the current floor, not the dispatch floor
+     end
+-    if lastPublished then return lastPublished.path,lastPublished.target,"routed" end
++    if lastPublished then
++        return lastPublished.path,lastPublished.target,"routed",AT.CanUseExactObjectPointArrival(lastPublished,cache,from)
++    end
+     return nil,nil,state and state.failure or "planning"
+ end
+ 
