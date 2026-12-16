@@ -1,6 +1,5 @@
-## Nexus Quest Tools 1.5.1966
+## Nexus Quest Tools 1.5.1967
 
-### Level Guide and Quest Search
-- Compare Plans can show a verified dungeon pickup even when the game does not report its XP. It is labeled for review only and does not change rankings or tracking.
-- Dungeon quests already in your log can show their next verified unfinished objective under Compare held quests even without a reported XP award. Changing the quest or objective invalidates old selections.
-- Quest Search Map filters update their completed count and earned XP when a verified quest turn-in also levels you up. Unknown remaining XP is not treated as zero.
+- Level Guide can pick up multiple verified follow-up unlocks after you turn in quests in the same zone and return from Quest Search to Auto. Tested with eight quest chains in Duskwood, Wetlands, Stranglethorn Vale, and Arathi Highlands.
+- Rank Quest no longer keeps showing Ready to turn in for seven verified dungeon quests when the live objective counters show you are still missing items. Valid turn-ins and reward dialogs still take priority.
+- When Auto Focus is off and ready-quest untracking is on, NQT checks the watched quests instead of rescanning the full quest log. Manual tracking is unchanged.
