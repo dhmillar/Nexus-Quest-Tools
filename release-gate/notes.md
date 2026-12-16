@@ -1,4 +1,4 @@
-## Nexus Quest Tools 1.5.1972
+## Nexus Quest Tools 1.5.1973
 
-- Restores pickup, objective and hand-in map previews for 17 verified quest itineraries that start or finish in a capital city. Quest rankings and route selection are unchanged.
-- Clears the old route line from the stock world map when you switch to the opposite continent. The minimap route stays intact. Tested across 40 verified cases.
+- The Level Guide can recommend a nearby quest known to level you up instead of a distant set of quests with entirely unknown XP. The distant plan remains available to compare.
+- Auto Focus redraws the route immediately after confirmed objective credit for four verified quest families in Darkshore, the Northern Barrens and Un'Goro. Manual pins are unchanged and duplicate updates don't recalculate the route.

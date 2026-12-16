@@ -1,100 +1,104 @@
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -6434,6 +6434,22 @@
- end
- function AT.ViewLevelingProspectZone(map)
-     return positive(map) and outdoor(map)==map and openMap(map) or false
-+end
-+
-+-- Capital charts are type 2 on this client, like continents. Only the
-+-- existing six city IDs can be a read-only itinerary leg, never a route.
-+function AT.GetLevelGuideCapitalItineraryName(map)
-+    if not (positive(map) and map>=1453 and map<=1458 and map%1==0
-+        and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false) then return end
-+    local v,b=safe(GetBuildInfo)
-+    b=(type(b)=="string" or type(b)=="number") and tonumber(b)
-+    if not (v=="1.60.1" and (b==71139 or b==71309 or b==71346)) then return end
-+    local info=mapInfo(map)
-+    local name=field(info,"name")
-+    if field(info,"mapID")==map and field(info,"mapType")==2 and validName(name) then return name end
-+end
-+function AT.ViewLevelingProspectCapitalLeg(map)
-+    return AT.GetLevelGuideCapitalItineraryName(map) and openMap(map) or false
- end
- 
- local render,refreshGuideNavigation
 diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
 --- a/NQT/LevelGuideBatchView.lua
 +++ b/NQT/LevelGuideBatchView.lua
-@@ -5829,13 +5829,17 @@
-         for k,v in pairs(b) do if a[k]~=v then return false end end
-         return true
-     end
--    local function outdoorName(m)
-+    local function outdoorName(m,allowCapital)
-         local chart=id(m) and read(C_Map and C_Map.GetMapInfo,m)
-         if type(chart)=="table" and ordinary(chart.mapType) and chart.mapType==3 then return safeTitle(chart.name) end
-+        if allowCapital and id(m) and m>=1453 and m<=1458 then
-+            local city=safeTitle(read(AT.GetLevelGuideCapitalItineraryName,m))
-+            if city then return city,true end
-+        end
-     end
-     local function sameLeg(a,b)
-         return a and b and a.key==b.key and a.map==b.map and a.zone==b.zone and a.direction==b.direction
--            and sameStep(a.step,b.step)
-+            and a.capital==b.capital and sameStep(a.step,b.step)
-     end
-     local function legsFor(e,a,finisher,finishMap,handoff,handoffMap)
-         local item=e.item
-@@ -5847,19 +5851,33 @@
-             and (work or id(destination) and destination~=e.map)
-             and read(IsInInstance)==false and read(UnitOnTaxi,"player")~=true) then return end
-         local workMap=work and a.map~=e.map and outdoorName(a.map)==work and a.map
--        local destinationName=outdoorName(destination)
-         local contact=safeTitle(handoff) or safeTitle(finisher) or delivery and safeTitle(delivery.actor)
-+        -- Only the existing signed work/return or courier endpoint can
-+        -- enable a city leg. This does not change the first action or rank.
-+        local namedCity=delivery and delivery.map==destination and delivery.actor==contact
-+            or workMap and destination==e.map and contact==item.giver
-+        local destinationName,endCapital=outdoorName(destination,namedCity)
-         if not workMap and not (destinationName and contact and destination~=e.map) then return end
--        local pickupName=outdoorName(e.map)
-+        local pickupName,startCapital=outdoorName(e.map,workMap or delivery)
-         local step=stepStamp(e,a)
-         if not (step and id(step.here) and id(step.raw) and pickupName) then return end
--        local out={pickup={key="pickup",map=e.map,zone=pickupName,step=step}}
-+        if startCapital or endCapital then
-+            local s=w.result
-+            local stamp=s.levelingOfferIdentity
-+            local Q=C_QuestLog
-+            if not (stamp and stamp.owner==step.owner and stamp.guid==step.who and stamp.faction==step.faction
-+                and stamp.level==step.level and stamp.rawMapID==step.raw and s.rawPlayerMap==step.raw
-+                and s.completed and s.completed[item.id]==false
-+                and read(Q and Q.IsOnQuest,item.id)==false and read(Q and Q.IsQuestFlaggedCompleted,item.id)==false
-+                and read(Q and Q.IsQuestDisabledForSession,item.id)==false) then return end
-+        end
-+        local out={pickup={key="pickup",map=e.map,zone=pickupName,capital=startCapital,step=step}}
-         if workMap then
-             out.work={key="work",map=workMap,zone=work,step=step,
-                 direction="After accepting, do the objectives in "..work..". This is an area preview, not a route."}
+@@ -905,13 +905,14 @@
+             end
          end
-         if destinationName and contact then
--            out.handin={key="handin",map=destination,zone=destinationName,step=step,
-+            out.handin={key="handin",map=destination,zone=destinationName,capital=endCapital,step=step,
-                 direction="After the objectives: "..contact..". Recorded hand-in; not ready yet."}
+     end
+-    -- A local reported payout and a distant estimate are not equally
+-    -- certain ways to reach the next level. Keep all offers visible and
+-    -- compare only a nearby, fully witnessed single local quest.
+-    local function preferReportedOverEstimate(candidates,s,slots)
++    -- A local reported payout and a distant estimate or unreported
++    -- reward are not equally certain ways to reach the next level.
++    -- Keep both plans visible; compare one fully witnessed local quest.
++    local function preferReportedOverEstimate(candidates,s,slots,unreported)
+         local first=candidates[1]
+         local far=first.area
+-        if not (far.map~=s.currentMap and far.preferredVerified==0 and id(far.preferredEstimated)
++        if not (far.map~=s.currentMap and far.preferredVerified==0
++            and (id(far.preferredEstimated) or unreported)
+             and far.preferredCount>=2 and far.preferredCount<=16 and far.preferredZero==0
+             and read(UnitIsDeadOrGhost,"player")==false) then return end
+         local Q=C_QuestLog
+@@ -938,6 +939,15 @@
+                         or row.fee or row.reputationGoal or row.objectStarter or row.materialsReady
+                         or q.levelingNoPayout or q.journeyUnavailable)
+                     and hasOffer(q,far.id) and unpaid(row.id) and not id(reward(row.id))) then return end
++                if unreported then
++                    -- A volume-based plan is still real only as far as
++                    -- its exact current offers, not a recorded starter.
++                    local point=q.levelingOfferPoints and q.levelingOfferPoints[far.id]
++                    if not (q.journeyOffers[far.id]=="map_offer" and not (q.held or q.locked)
++                        and type(point)=="table" and point.map==far.map and point.stockAnonymous==true
++                        and id(point.catalogEntity) and safeTitle(point.catalogActor)
++                        and point.catalogActor==row.giver) then return end
++                end
+                 offers=offers+1
+                 if row.xpConfidence=="estimate" and id(row.xp) then estimated=estimated+row.xp
+                 elseif row.xpConfidence=="none" then unknown=unknown+1 else return end
+@@ -972,7 +982,8 @@
+         local proof=read(AT.GetLevelingLocalPayoutEvidence,near,s,slots)
+         if not (proof and proof.reported==row.xp and proof.count==1 and not proof.carriedPreparation) then return end
+         local witness={otherId=far.id,quest=row.id,questName=row.name,actor=actor,localXP=row.xp,count=1,
+-            remotePeak=bound,remoteEstimated=estimated,remoteUnknown=unknown,
++            remotePeak=bound,remoteEstimated=not unreported and estimated or nil,
++            remoteUnreported=unreported or nil,remoteUnknown=unknown,
+             localContact={map=near.map,x=point.x,y=point.y}}
+         s.levelingNextLevelRank=witness
+         witness.applied=inside(witness,s)
+@@ -1219,9 +1230,18 @@
+         local first=candidates[1]
+         local far=first and first.area
+         if not (current(snapshot) and id(slots) and first and first.tier==2
+-            and far.prospects and not far.here and not far.offerComparison) then return end
+-        if far.preferredVerified==0 and id(far.preferredEstimated) then
+-            return preferReportedOverEstimate(candidates,snapshot,slots)
++            and far.prospects and not far.here) then return end
++        -- A wider area with wholly unreported XP remains a valid
++        -- longer-term option. Only its volume promotion over this exact
++        -- current zone may yield to a fully witnessed next-level pickup.
++        local offer=far.offerComparison
++        local unreported=offer and offer.otherId==snapshot.currentPlaceID
++            and snapshot.historyLoaded==true and not snapshot.localStarterUnreadable
++            and snapshot.level<60 and far.preferredVerified==0 and far.preferredEstimated==0
++            and id(far.preferredCount) and far.preferredUnknown==far.preferredCount
++        if offer and not unreported then return end
++        if unreported or far.preferredVerified==0 and id(far.preferredEstimated) then
++            return preferReportedOverEstimate(candidates,snapshot,slots,unreported)
          end
-         return out
-@@ -5929,7 +5947,8 @@
-         local checked=read(w.RefreshJourneyEvidence,w)
-         frame:Update()
-         if checked~=true or not mayPreviewLeg() or not sameLeg(shown,self.legShown) then previewChanged();return end
--        if read(AT.ViewLevelingProspectZone,shown.map)~=true then
-+        local view=shown.capital and AT.ViewLevelingProspectCapitalLeg or AT.ViewLevelingProspectZone
-+        if read(view,shown.map)~=true then
-             self.legNotice="Area map unavailable. Read Steps for the next leg."
-             frame:Update()
-         end
+         if not (far.preferredUnknown==0 and far.preferredEstimated==0 and far.preferredCount-far.preferredZero>=2
+             and far.preferredCount-far.preferredZero<=16) then return end
+@@ -2527,6 +2547,9 @@
+         if advance.mixedHorizon then
+             return ("%s: %s XP after a local hand-in can cover your next level. %s needs work across extra zones to reach it.")
+                 :format(a.name,rewardNumber(advance.localXP),b.name)
++        elseif advance.remoteUnreported then
++            return ("%s: one local hand-in can cover your next level (%s reported XP). %s has more confirmed starts; XP not reported.")
++                :format(a.name,rewardNumber(advance.localXP),b.name)
+         elseif advance.remoteEstimated then
+             return ("%s: %s reported XP from one local hand-in can cover your next level. %s has no reported rewards.")
+                 :format(a.name,rewardNumber(advance.localXP),b.name)
+@@ -2599,6 +2622,9 @@
+         tip:AddLine(("%s: %s reported XP after hand-in here. %s offers %s total reported XP, but ordinary work plus any one proved extra chart adds at most %s. Travel time is unknown.")
+             :format(advance.questName,rewardNumber(advance.localXP),decision.compared.name,rewardNumber(advance.remoteXP),
+                 rewardNumber(advance.singleChartBound)),.85,.84,.75,true)
++    elseif advance and advance.remoteUnreported then
++        tip:AddLine(("%s: %s reported XP after hand-in. Your pickup, work and hand-in are in this zone. %s has more confirmed starts, but their XP is not reported. No travel-time comparison.")
++            :format(advance.questName,rewardNumber(advance.localXP),decision.compared.name),.85,.84,.75,true)
+     elseif advance and advance.remoteEstimated then
+         tip:AddLine(("%s: %s reported XP after hand-in. The confirmed pickup is nearby, and its recorded work and recipient are in this zone. %s only has estimated or unknown rewards. No travel-time comparison.")
+             :format(advance.questName,rewardNumber(advance.localXP),decision.compared.name),.85,.84,.75,true)
+@@ -6843,7 +6869,8 @@
+                 local n=r.localNextLevel.count
+                 comparison=fmt(r.localNextLevel.localXP)..(n>=3 and (" XP after %d hand-ins"):format(n)
+                     or n==2 and " XP after two hand-ins" or " XP after one hand-in")
+-                upside=r.compared.name..(r.localNextLevel.remoteEstimated and " / rewards not reported" or " / more total XP")
++                upside=r.compared.name..((r.localNextLevel.remoteUnreported or r.localNextLevel.remoteEstimated)
++                    and " / rewards not reported" or " / more total XP")
+             elseif r and r.localPayout then
+                 comparison=fmt(r.localPayout.reported)..(r.localPayout.nearbyGroup
+                     and " XP (group)" or " XP reported here")
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -102,60 +106,217 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1971
-+## Version: 1.5.1972
+-## Version: 1.5.1972
++## Version: 1.5.1973
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -2641,7 +2641,8 @@
-     if not finite(parent) or (parent~=1414 and parent~=1415) then return end
-     local unrelated=parent==1414 and 1415 or 1414
-     local positive=(old.id==zone and id==parent) or (old.id==parent and id==zone)
--    if not (positive or (old.id==zone or old.id==parent) and id==unrelated) then
-+    local opposite=priorID==zone and id==unrelated
-+    if not (positive or (old.id==zone or old.id==parent) and id==unrelated) or opposite then
-         -- The current route is still valid, but its old zone pixels cannot
-         -- stay on a different sibling canvas. Withdraw only this painted
-         -- Stock waypoint preview; the existing route poll owns all drawing.
-@@ -2658,8 +2659,13 @@
-             local zoneKind=kinds and kinds.Zone or 3
-             local vertices=clean(path) and type(path)=="table" and path.waypoints
-             local terminal=clean(vertices) and type(vertices)=="table" and vertices[#vertices]
-+            local buildRead=GetBuildInfo
-+            local _,build
-+            if opposite then _,build=call(buildRead) end
-+            local knownOpposite=opposite and (build=="71139" or build=="71309" or build=="71346")
-+                and typed(unrelated,kinds and kinds.Continent or 2,947)
-             if finite(source) and source~=zone
--                and (priorID==source and id==zone or priorID==zone and id==source)
-+                and (priorID==source and id==zone or priorID==zone and id==source or knownOpposite)
-                 and clean(vertices) and type(vertices)=="table" and #vertices>=2 and path.roadAware==false
-                 and clean(vertices[1]) and type(vertices[1])=="table" and vertices[1].map==source
-                 and clean(terminal) and type(terminal)=="table" and (terminal.map==source or terminal.map==zone)
-@@ -2697,12 +2703,21 @@
-                     and ordinaryStockNil(OpenMapAPI) and ordinaryStockNil(OpenMap) and ordinaryStockNil(MapWiseAPI)
-                     and rawequal(forward,maps.GetWorldPosFromMapPos) and rawequal(vector,CreateVector2D)
-                     and call(old.show,map)==true and call(old.display,map)==id
--                    and rawequal(call(old.getCanvas,map),canvasHost) then
-+                    and rawequal(call(old.getCanvas,map),canvasHost)
-+                    and (not opposite or knownOpposite and rawequal(buildRead,GetBuildInfo)
-+                        and select(2,call(buildRead))==build and call(maps.GetBestMapForUnit,"player")==source
-+                        and typed(source,zoneKind,parent) and typed(zone,zoneKind,parent)
-+                        and typed(parent,kinds and kinds.Continent or 2,947)
-+                        and typed(unrelated,kinds and kinds.Continent or 2,947)) then
-+                    -- Do not carry the old destination-zone ink onto the
-+                    -- positively different continent. The minimap and
-+                    -- walking solver still own the same exact route.
-                     AT.HideWorldQuestRoute("world-map chart changed; awaiting repaint")
-+                    return
-                 end
-             end
+diff --git a/NQT/Quests.lua b/NQT/Quests.lua
+--- a/NQT/Quests.lua
++++ b/NQT/Quests.lua
+@@ -3157,6 +3157,63 @@
          end
--        return
-+        if not opposite then return end
      end
-     local api,addon,wise=OpenMapAPI,OpenMap,MapWiseAPI
-     if not (ordinaryStockNil(wise) and clean(api) and clean(addon) and rawequal(api,old.api) and rawequal(addon,old.addon)) then return end
+     if credited and pending and seen[8523] then return nextPoint end
++end
++
++do
++local verifiedWatchPairs={
++    [953]={1439,"Alliance"}, [3881]={1449}, [4503]={1449}, [871]={1413,"Horde"},
++}
++function AT.HasVerifiedPairedWatchAdvance(id,map)
++    local q=verifiedWatchPairs[id]
++    return q~=nil and (map==nil or q[1]==map)
++end
++
++function AT.ReadVerifiedPairedWatchAdvance(id,old)
++    local q=verifiedWatchPairs[id]
++    if not (q and isType(old,"table") and old.map==q[1] and (not q[2] or call(UnitFactionGroup,"player")==q[2])) then return end
++    local map=q[1]
++    local p=AT.ReadAutomaticExteriorPoint(id,map,"nearby")
++    if not p or p.x==old.x and p.y==old.y then return end
++    local db=AT.NQTDB
++    local pair=db and db.ExactDuplicateApproaches and db.ExactDuplicateApproaches[id]
++    local third=id==871 and db and db.ObjectiveSpots and db.ObjectiveSpots[id] and db.ObjectiveSpots[id][3]
++    local rows=call(Q.GetQuestObjectives,id)
++    if not (isType(pair,"table") and #pair==2 and isType(rows,"table") and #rows==(third and 3 or 2)
++        and (id~=871 or third)) then return end
++    local seen,prior,nextPoint={},false,false
++    for _,o in ipairs(rows) do
++        local kind=field(o,"type")
++        if kind=="gameObject" then kind="object" end
++        if kind~="item" and kind~="monster" and kind~="object" then return end
++        local entity,blocked=liveObjectiveID(id,o,kind)
++        local count,have,finished=field(o,"numRequired"),field(o,"numFulfilled"),field(o,"finished")
++        local record,alias=rawget(o,"objectiveID"),rawget(o,"objectiveId")
++        if blocked or not validID(entity) or not validID(count) or not finite(have) or have%1~=0
++            or have<0 or have>count or not isType(finished,"boolean") or finished~=(have==count)
++            or not ordinary(record) or not ordinary(alias) or record~=nil and not validID(record)
++            or alias~=nil and (not validID(alias) or record~=nil and record~=alias) then return end
++        record=record or alias
++        local hit
++        for k=1,third and 3 or 2 do
++            local ref=k==3 and third or pair[k]
++            if ref[1]==kind and ref[2]==entity and ref[3]==count and (ref[6]==nil or record==ref[6]) then hit=k;break end
++        end
++        if not hit or seen[hit] or hit==3 and not finished then return end
++        seen[hit]=true
++        local ref=hit==3 and third or pair[hit]
++        local a,b=false,false
++        for _,spot in ipairs(ref[4]) do
++            if spot[1]==map then
++                if spot[2]==old.x and spot[3]==old.y then a=true end
++                if spot[2]==p.x and spot[3]==p.y then b=true end
++            end
++        end
++        if a then if not finished or prior or hit==3 then return end;prior=true end
++        if b then if finished or nextPoint or hit==3 then return end;nextPoint=true end
++        if not finished and not b then return end
++    end
++    if prior and nextPoint then return p end
++end
+ end
+ 
+ -- A selected native objective can resume its own exterior route after
+diff --git a/NQT/Route.lua b/NQT/Route.lua
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -5549,8 +5549,9 @@
+             -- These QuestLog signals cannot provide a map pin, objective
+             -- point, or turn-in recipient. They only wake existing proof.
+             local token=call(AT.GetWarmAutomaticNativeQuestRouteToken,true)
+-            if not token and event=="QUEST_WATCH_UPDATE" and finite(questID) and questID==654 and ordinary(nextMap) and nextMap==nil
+-                and scopeQuest==654 and statusQuest==654 and routeStatus=="routed" and painted
++            if not token and event=="QUEST_WATCH_UPDATE" and finite(questID)
++                and (questID==654 or call(AT.HasVerifiedPairedWatchAdvance,questID)==true) and ordinary(nextMap) and nextMap==nil
++                and scopeQuest==questID and statusQuest==questID and routeStatus=="routed" and painted
+                 and selectionSource=="nearby" and not (scopeTurnIn or exteriorWake) then
+                 selectedTaxiEvents.sampling=selectedTaxiEvents.sampling or call(AT.GetWarmAutomaticNativeQuestRouteToken)
+                 if not selectedTaxiEvents.sampling then return end
+@@ -5716,7 +5717,7 @@
+                     advanced,previous=true,pendingWaypoint
+                 end
+                 if not (normal or wake or advanced or watched or interior or endpoint) and sampling
+-                    and call(AT.WakeTanarisSamplingWatchRoute,sampling)==true then
++                    and call(AT.WakeTypedCreditWatchRoute,sampling)==true then
+                     advanced=true
+                 end
+                 -- Never hold the old path across a just-proven goal change,
+diff --git a/NQT/Walking.lua b/NQT/Walking.lua
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -2516,19 +2516,25 @@
+ 
+ -- No extra sampling on ordinary polls. Only the tagged credit callback
+ -- can wake the exact published stock-owned route ahead of the usual census.
+-function AT.WakeTanarisSamplingWatchRoute(c)
++function AT.WakeTypedCreditWatchRoute(c)
++    local id,map=c and c.quest,c and c.map
++    local tanaris=id==654 and map==1446
++    if not tanaris and safe(AT.HasVerifiedPairedWatchAdvance,id,map)~=true then return false end
+     local old=c and c.autoAuthority
+     local job=lastPublished
+     local claim=c and c.warmNative
+     local now=time()
+-    if not (c and c==candidateCache and c.quest==654 and c.map==1446 and not (c.turnIn or c.stale)
+-        and old and old.map==1446 and job and job.path and not job.road and job.quest==654
++    if not (c and c==candidateCache and not (c.turnIn or c.stale)
++        and old and old.map==map and job and job.path and not job.road and job.quest==id
+         and exactDryRetryGoal(job.autoAuthority,old) and exactDryRetryGoal(job.target,old)
+         and claim and claim.generation==warmNativeGeneration and rawequal(claim.owner,AT.char)
+         and rawequal(claim.settings,AT.db) and rawequal(claim.maps,C_Map)
+         and rawequal(claim.stock,C_SuperTrack) and rawequal(claim.log,C_QuestLog)
+         and finite(now) and now>=c.at and now-c.at<=.8) then return false end
+-    local scope,method=state,AT.ReadTanarisSamplingAdvance
++    local scope,method=state,tanaris and AT.ReadTanarisSamplingAdvance or AT.ReadVerifiedPairedWatchAdvance
++    local function currentMethod()
++        return tanaris and AT.ReadTanarisSamplingAdvance or AT.ReadVerifiedPairedWatchAdvance
++    end
+     local function current()
+         local _,build=safe(GetBuildInfo)
+         local side=safe(UnitFactionGroup,"player")
+@@ -2543,21 +2549,78 @@
+             if not clean(kind) or kind~=types.Quest then return false end
+         end
+         return rawequal(candidateCache,c) and rawequal(lastPublished,job) and rawequal(state,scope)
+-            and rawequal(method,AT.ReadTanarisSamplingAdvance)
++            and rawequal(method,currentMethod())
+             and rawequal(claim.owner,AT.char) and rawequal(claim.settings,AT.db)
+             and rawequal(claim.maps,C_Map) and rawequal(claim.stock,C_SuperTrack) and rawequal(claim.log,C_QuestLog)
+-            and warmNativeGeneration==claim.generation and ownAutoQuest(654,"nearby")
++            and warmNativeGeneration==claim.generation and ownAutoQuest(id,"nearby")
+             and clean(build) and (build=="71139" or build=="71309" or build=="71346")
+             and clean(side) and side==claim.side and (side=="Horde" or side=="Alliance")
+-            and safe(C_Map.GetBestMapForUnit,"player")==1446 and verifiedOutdoors()
++            and safe(C_Map.GetBestMapForUnit,"player")==map and verifiedOutdoors()
+             and safe(InCombatLockdown)==false and not travelSuspension()
+             and clean(OpenMap) and OpenMap==nil and clean(OpenMapAPI) and OpenMapAPI==nil
+             and clean(MapWiseAPI) and MapWiseAPI==nil and safe(AT.HasPriorityWaypoint)==false
+     end
+     if not current() then return false end
+-    local point=safe(method,old)
+-    if not point or safe(AT.IsBundledColdOutdoorPin,point,1)~=true or not current() then return false end
+-    return currentTargets(654,1446,true,{cache=c,point=point,revalidate=current})~=nil
++    if tanaris then
++        local point=safe(method,old)
++        if not point or safe(AT.IsBundledColdOutdoorPin,point,1)~=true or not current() then return false end
++        return currentTargets(id,map,true,{cache=c,point=point,revalidate=current})~=nil
++    end
++    local maps=C_Map
++    local pos,forward,inv,vector=maps.GetPlayerMapPosition,maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos,CreateVector2D
++    local body,info,ground,endpoint=UnitPosition,maps.GetMapInfo,AT.IsRecoveredWaypointOriginGround,AT.IsBundledColdOutdoorPin
++    local read,has=maps.GetUserWaypoint,maps.HasUserWaypoint
++    local z,w,bx,by=currentFloorSample()
++    if not finite(z) or (w~=0 and w~=1) then return false end
++    local xy=safe(pos,map,"player")
++    local u,v=safe(function()return xy:GetXY() end)
++    local from={map=map,x=u,y=v}
++    if not goodPlace(from) or u==0 and v==0 then return false end
++    local function off(fn,...)
++        local value=safe(fn,...)
++        return clean(value) and value==false
++    end
++    local function floorCurrent(goal)
++        if not current() or not rawequal(pos,maps.GetPlayerMapPosition) or not rawequal(forward,maps.GetWorldPosFromMapPos)
++            or not rawequal(inv,maps.GetMapPosFromWorldPos) or not rawequal(vector,CreateVector2D)
++            or not rawequal(body,UnitPosition) or not rawequal(info,maps.GetMapInfo)
++            or not rawequal(ground,AT.IsRecoveredWaypointOriginGround) or not rawequal(endpoint,AT.IsBundledColdOutdoorPin)
++            or not rawequal(read,maps.GetUserWaypoint) or not rawequal(has,maps.HasUserWaypoint)
++            or not off(IsSwimming) or not off(IsFlying) or not off(IsFalling)
++            or not off(UnitInVehicle,"player") or not off(UnitOnTaxi,"player")
++            or not off(UnitIsDeadOrGhost,"player") then return false end
++        local readable,native=pcall(read)
++        if not readable or not clean(native) or native~=nil or not off(has) then return false end
++        local p=safe(pos,map,"player")
++        local a,b=safe(function()return p:GetXY() end)
++        local zz,ww,xx,yy=currentFloorSample()
++        if not (finite(a) and finite(b) and a==u and b==v and finite(zz) and finite(ww) and ww==w and math.abs(zz-z)<=.12
++            and (xx-bx)^2+(yy-by)^2<=.10^2) then return false end
++        local row=safe(info,map)
++        local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
++        if not (clean(row) and type(row)=="table" and finite(rawget(row,"mapID")) and rawget(row,"mapID")==map
++            and finite(rawget(row,"mapType")) and rawget(row,"mapType")==zone and finite(rawget(row,"parentMapID"))
++            and rawget(row,"parentMapID")== (w==0 and 1415 or 1414)) then return false end
++        local W,at=safe(forward,map,p)
++        local x,y=safe(function()return at:GetXY() end)
++        local m,back=safe(inv,w,safe(vector,bx,by),map)
++        local ix,iy=safe(function()return back:GetXY() end)
++        return finite(x) and finite(y) and finite(W) and W==w and (x-bx)^2+(y-by)^2<=.10^2
++            and finite(m) and m==map and finite(ix) and finite(iy) and math.abs(ix-u)<=1e-6 and math.abs(iy-v)<=1e-6
++            and safe(ground,from,w,bx,by,z)==true and safe(endpoint,goal,w)==true and current()
++            and rawequal(read,maps.GetUserWaypoint) and rawequal(has,maps.HasUserWaypoint)
++    end
++    local point=safe(method,id,old)
++    if not point or not floorCurrent(point) then return false end
++    local function revalidate()
++        return floorCurrent(point) and exactDryRetryGoal(safe(method,id,old),point) and current()
++    end
++    return currentTargets(id,map,true,{cache=c,point=point,revalidate=revalidate})~=nil
++end
++
++-- Keep the pre-existing private entry point for the Field Sampling fixtures.
++function AT.WakeTanarisSamplingWatchRoute(c)
++    return c and c.quest==654 and AT.WakeTypedCreditWatchRoute(c) or false
+ end
+ 
+ function AT.WakeWarmAutomaticNativeQuestRoute(expected,waypointOnly)
