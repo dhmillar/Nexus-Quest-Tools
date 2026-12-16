@@ -1,4 +1,4 @@
-## Nexus Quest Tools 1.5.1978
+## Nexus Quest Tools 1.5.1979
 
-- Quest Search rechecks missing visible completion records when WoW briefly returns only part of the character's quest history, so completed quests do not disappear from the completed count during loading.
-- Newly placed stock map pins start verified cross-zone routes as soon as WoW reports the pin's location, without waiting for the next refresh. This preserves the existing route, distance and provider rules.
+- Leveling Guide now compares verified capital-city hand-ins when choosing the next leveling step. It still recommends the better remote option when that payout outweighs the local one.
+- After browsing an unrelated continent, returning to either zone of a verified stock map-pin route redraws the line immediately. The minimap route stays put, and the line stays hidden on the unrelated continent.
