@@ -199,21 +199,42 @@ local function toolScene()
     return safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
 end
 function AT.HasVisibleDungeonPrepToolChange(result,proof,questID)
-    if not tbl(result) or not tbl(proof) or proof.questID~=questID or proof.owner~=AT.char
-        or proof.guid~=safe(UnitGUID,"player") or not toolIsCurrent(questID,proof.item) then return false end
+    local stamp=f(result,"levelingOfferIdentity")
+    local guid=safe(UnitGUID,"player")
+    local faction=safe(UnitFactionGroup,"player")
+    local signed=f(AT.DungeonQuestPreparations,questID)
+    if not (tbl(proof) and f(proof,"questID")==questID and f(proof,"owner")==AT.char
+        and type(guid)=="string" and guid~="" and f(proof,"guid")==guid
+        and f(stamp,"owner")==AT.char and f(stamp,"guid")==guid
+        and (faction=="Alliance" or faction=="Horde") and f(stamp,"faction")==faction
+        and f(proof,"item")==f(signed,3) and toolIsCurrent(questID,proof.item)
+        and f(f(result,"listedQuestIDs"),questID)==true
+        and not f(f(result,"hiddenQuestIDs"),questID) and not f(f(result,"retiredPending"),questID)) then return false end
     local Q=C_QuestLog
     local changed
     if not toolScene() or safe(Q and Q.IsOnQuest,questID)~=true
-        or safe(Q and Q.IsFailed,questID)==true or safe(Q and Q.IsQuestDisabledForSession,questID)==true
-        or presentReady(questID) then changed=proof.state~="unknown"
-    else changed=carriedState(proof.item)~=proof.state end
+        or safe(Q and Q.IsFailed,questID)==true or safe(Q and Q.IsQuestDisabledForSession,questID)==true then
+        changed=proof.state~="unknown" -- retain the ordinary scoped withdrawal
+    else
+        -- The dungeon guide's existing single-quest probe supplies the
+        -- current visible row and native phase, not a new log/map census.
+        if type(AT.GetDungeonGuideNativeLogEvidence)~="function" then return false end
+        local ok,held,ready,row,nativeReady=pcall(AT.GetDungeonGuideNativeLogEvidence,questID,true)
+        if not (ok and held==true and f(row,"questID")==questID and f(row,"title")==f(signed,1)
+            and f(row,"isHeader")==false and f(row,"isHidden")==false and ready==false
+            and (nativeReady==false or nativeReady==0)) then return false end
+        -- A bag-only signal may not advance the quest to its Ready phase.
+        -- The existing quest-log event owns that transition.
+        if safe(Q and Q.IsComplete,questID)==true then return false end
+        changed=carriedState(proof.item)~=proof.state
+    end
     if changed then
         -- Bag events can lead the quest-log update. Revalidate only this
         -- selected quest's objective before repainting the receipt.
         local c=cache[result]
         if c and c.owner==proof.owner and c.guid==proof.guid then c.quests[questID]=nil end
     end
-    return changed
+    return changed==true
 end
 
 -- Only exact current Browse row; nothing enters the ranking, map-click,

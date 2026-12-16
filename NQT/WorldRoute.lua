@@ -2195,6 +2195,69 @@ function AT.CaptureReadyQuestFlightEndpoint(quest,origin,goal)
     end
 end
 
+-- The controller has reached the same signed outdoor stop as Stock. Its
+-- only guidance here is the existing legend, never a cave floor or path.
+local function controllerCaveStageLegend(pad,s)
+    local maps,mod,map=pad.maps,pad.module,pad.map
+    local api,addon=pad.api,OpenMap
+    local resolve,read=addon and addon.GetModule,mod.WaypointPoint
+    local pin,has,best,pose=maps.GetUserWaypoint,maps.HasUserWaypoint,maps.GetBestMapForUnit,maps.GetPlayerMapPosition
+    local fwd,body,ground=maps.GetWorldPosFromMapPos,UnitPosition,AT.IsRecoveredWaypointOriginGround
+    local nav,stage,epoch=AT.GetWalkingNavigationID,AT.GetScrimshankStagingTarget,AT.GetSignedOverviewPinEpoch
+    local chartRead=map.GetMapID
+    local chart=call(chartRead,map)
+    local sGoal=s.selected
+    local u,v=sGoal.x,sGoal.y
+    local function current()
+        local _,build=call(GetBuildInfo)
+        return (build=="71139" or build=="71309" or build=="71346")
+            and (chart==1446 or chart==1414 or chart==947) and rawequal(map,WorldMapFrame)
+            and rawequal(chartRead,map.GetMapID) and call(chartRead,map)==chart and call(best,"player")==1446
+            and call(map.IsVisible,map)==true and call(pad.host.IsVisible,pad.host)==true
+            and rawequal(pad.character,AT.char) and rawequal(pad.settings,AT.db) and AT.db.enabled~=false
+            and AT.db.showQuestRoute~=false and call(UnitFactionGroup,"player")==pad.side
+            and type(resolve)=="function" and type(read)=="function" and type(pin)=="function"
+            and rawequal(maps,C_Map) and rawequal(mod,call(resolve,addon,"worldmap",true))
+            and rawequal(api,OpenMapAPI) and rawequal(addon,OpenMap) and call(api.Showing)=="pad"
+            and rawequal(resolve,addon.GetModule) and rawequal(read,mod.WaypointPoint)
+            and rawequal(pin,maps.GetUserWaypoint) and rawequal(has,maps.HasUserWaypoint)
+            and rawequal(best,maps.GetBestMapForUnit) and rawequal(pose,maps.GetPlayerMapPosition)
+            and rawequal(fwd,maps.GetWorldPosFromMapPos) and rawequal(body,UnitPosition)
+            and rawequal(ground,AT.IsRecoveredWaypointOriginGround) and rawequal(nav,AT.GetWalkingNavigationID)
+            and rawequal(stage,AT.GetScrimshankStagingTarget) and rawequal(epoch,AT.GetSignedOverviewPinEpoch)
+            and rawequal(sGoal,s.selected) and sGoal.map==1446 and sGoal.x==u and sGoal.y==v
+    end
+    local function unowned()
+        local ok,p=pcall(pin)
+        local got,m,x,y,own=pcall(read)
+        local token,rev=call(epoch)
+        return ok and clean(p) and p==nil and call(has)==false and got and clean(m) and m==nil
+            and clean(x) and x==nil and clean(y) and y==nil and clean(own) and (own==nil or own==false)
+            and clean(token) and token==nil and finite(rev) and rev==pad.epoch
+    end
+    return function()
+        if not current() or not unowned() then return false end
+        local stop,goal=call(stage,10,1446)
+        if not sameTravelPoint(goal,sGoal) or not clean(stop) or type(stop)~="table" or stop.map~=1446
+            or not fraction(stop.x,stop.y) then return false end
+        local pos=call(pose,1446,"player")
+        local a,b=travelXY(pos)
+        if not fraction(a,b) then return false end
+        local w,p=call(fwd,1446,pos)
+        local W,q=call(fwd,1446,call(CreateVector2D,stop.x,stop.y))
+        local X,Y=travelXY(p)
+        local U,V=travelXY(q)
+        local x,y,z,bodyWorld=call(body,"player")
+        if not (w==1 and W==w and bodyWorld==w and finite(X) and finite(Y) and finite(U) and finite(V)
+            and finite(x) and finite(y) and finite(z) and (X-U)^2+(Y-V)^2<=.24^2
+            and (X-x)^2+(Y-y)^2<=.10^2 and (U-x)^2+(V-y)^2<=.24^2
+            and call(ground,{map=1446,x=a,y=b},w,x,y,z)==true) then return false end
+        local id,source=call(nav)
+        return id==10 and source=="selected" and unowned() and controllerWalkPhase()
+            and call(AT.GetWalkingTravelSuspension)==nil and current()
+    end
+end
+
 local function renderControllerReadyQuestFlight(map,status,quest,kind)
     if status~="offmesh" or kind~="turn-in" or not readyFlightActors[quest] then return false end
     local pad=controllerSurface(map)
@@ -3286,7 +3349,13 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             and type(snapshot)=="table" and clean(snapshot) and type(snapshot.path)=="table"
             and clean(snapshot.path) and snapshot.path.measuredFloorOrigin
         local journey=not waypoint and finite(nav) and nav==quest and clean(kind) and kind=="guide"
-        if (waypoint or auto or explicit or measured or journey) and status=="routed" and controllerWalkPhase() then
+        local stageOnly=not waypoint and quest==10 and nav==quest and kind=="selected" and status=="cave_staging"
+            and clean(snapshot) and type(snapshot)=="table" and snapshot.quest==quest and snapshot.caveStaging==true
+            and ordinaryStockNil(snapshot.path) and clean(snapshot.selected) and type(snapshot.selected)=="table"
+            and snapshot.selected.map==1446 and fraction(snapshot.selected.x,snapshot.selected.y)
+            and type(AT.db)=="table" and AT.db.enabled~=false and AT.db.showQuestRoute~=false
+            and call(AT.GetWalkingTravelSuspension)==nil
+        if (stageOnly or (waypoint or auto or explicit or measured or journey) and status=="routed") and controllerWalkPhase() then
             pad=controllerSurface(map)
         end
         if not pad then suspendWorldProjection("OpenMap controller view");return end
@@ -3296,6 +3365,10 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             suspendWorldProjection("OpenMap controller waypoint unavailable");return
         end
         pad.epoch,pad.side,pad.character,pad.settings=epoch,side,AT.char,AT.db
+        if stageOnly then
+            pad.caveLabel,pad.autoSource=true,kind
+            pad.auto=controllerCaveStageLegend(pad,snapshot)
+        end
     end
     if not mw and AT.IsOpenMapDungeonSurfaceActive() then suspendWorldProjection("OpenMap dungeon view");return end
     local full=(status=="routed" or status=="road")
@@ -3306,7 +3379,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         and snapshot.segment<#snapshot.path.waypoints and finite(snapshot.fraction)
         and snapshot.fraction>=0 and snapshot.fraction<=1
     if full and not walk then AT.HideWorldQuestRoute("missing route geometry");return end
-    if pad and not waypoint then
+    if pad and not waypoint and not pad.caveLabel then
         pad.autoSource=kind
         if kind=="selected" and walk and quest==10 and snapshot.caveStaging then
             pad.cave=call(AT.CaptureOpenMapScrimshankApproach,snapshot.path,snapshot.selected,pad.module,kind)
@@ -3398,7 +3471,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         narrowRead=pad and pad.module.WaypointPoint
         narrowChart,narrowStock=call(AT.GetPublishedOpenMapSurveyedChart,snapshot.path,false,pad and pad.module,narrowRead)
     end
-    if pad and (not walk or snapshot.path.roadAware or (snapshot.caveStaging or snapshot.path.caveStaging) and not pad.cave
+    if pad and not pad.caveLabel and (not walk or snapshot.path.roadAware or (snapshot.caveStaging or snapshot.path.caveStaging) and not pad.cave
         or snapshot.path.freewindApproach and not padLift
         or snapshot.path.gromgolApproach and not padStage or snapshot.path.measuredFloorOrigin and not pad.measured
         or snapshot.path.surveyedNarrowOrigin and not narrowChart
@@ -4066,6 +4139,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     elseif turnIn then legend:SetTextColor(.42,1,.38) else legend:SetTextColor(1,.85,.30) end
     worldRouteDisplay=used>0 and ("walking path ("..(pad and "OpenMap controller" or m and "MapWise" or stitch and "OpenMap" or "Blizzard")..")")
         or walk and "path outside view or projection unavailable"
+        or pad and pad.caveLabel and "cave staging (OpenMap controller)"
         or flight and "travel advice only"
         or calculating and "planning"
         or "no walking geometry"
