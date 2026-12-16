@@ -1,4 +1,4 @@
-## Nexus Quest Tools 1.5.1996
+## Nexus Quest Tools 1.5.1997
 
-- The Blizzard world map now clears a verified, stale manual-pin walking line when you switch to the opposite continent. Your pin, route, and minimap stay in place.
-- The City of Dalaran guide can point Horde players to Image of Archmage Modera in Silverpine Forest after qualifying prerequisite quests. The quest offer is not verified.
+- OpenMap keeps the existing route to three verified Un’Goro item pickup locations when you clear active tracking and keep the same quest as your only manually watched quest.
+- The Blackrock Spire guide shows an optional Vaelan’s Gift note while the gift is in your bags and still relevant. It does not open the item or change your route.
