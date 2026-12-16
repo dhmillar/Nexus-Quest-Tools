@@ -18946,7 +18946,11 @@ end
 -- The turn-in event is synchronous, but a fresh successor POI need not
 -- already be part of that census. Only a signed, previously gated local
 -- start can ask the visible comparison for a few extra chart reads.
-function AT.WatchLevelingPaidUnlock(w,paid,before,expires)
+do
+-- These native coalesced turn-in sequences were verified independently.
+-- The existing signed group still owns the actual ordered prerequisites.
+local paidTogether={ [94727]=true,[96899]=true,[92745]=true }
+function AT.WatchLevelingPaidUnlock(w,paid,before,expires,entryTicket,recordedPaid)
     local s,probe,view=before or w.result,w.levelingProbe,w.batchView
     local stamp=s and s.levelingOfferIdentity
     local scope=view and view.GetLevelingUnlockScope and view:GetLevelingUnlockScope()
@@ -18987,6 +18991,13 @@ function AT.WatchLevelingPaidUnlock(w,paid,before,expires)
         if #pending>=3 then return end
         for _,entry in ipairs(pending) do if entry.paid==paid then return end end
     end
+    local mayRecord=recordedPaid==true and not (crossing or before) and view.areaMode=="leveling"
+        and view.GetLevelingPassiveUnlockTabScope and view:GetLevelingPassiveUnlockTabScope()==scope
+        and s.completed[paid]==false and s.listedQuestIDs and s.listedQuestIDs[paid]
+        and s.hiddenQuestIDs and not s.hiddenQuestIDs[paid]
+    local earlier=mayRecord and entryTicket and entryTicket.levelingAndPayments
+    if earlier and not (earlier.snapshot==s and earlier.stamp==stamp and earlier.scope==scope) then earlier=nil end
+    local relevant,usedReceipt
     local data,db=AT.ForeverLevelGuideQuests,AT.NQTDB
     local ids,n,hasSigned={},0,false
     local side=stamp.faction=="Alliance" and 1 or stamp.faction=="Horde" and 2
@@ -19004,12 +19015,19 @@ function AT.WatchLevelingPaidUnlock(w,paid,before,expires)
                 if not (signed and side and signed[7]==p.map and (signed[6]==0 or signed[6]==side)
                     and g and g.entity==signed[8] and g.name==signed[9]
                     and s.listedQuestIDs and s.listedQuestIDs[paid] and not s.hiddenQuestIDs[paid]) then signed=nil end
-                local needs,others=false,true
+                local exactAnd=mayRecord and paidTogether[q.id] and signed
+                    and AT.IsDeferredLevelingSearchGroup(q.id,signed) and #signed[10]==2
+                local needs,others,usedEarlier=false,true,false
                 if signed then
                     linked=type(signed[10])=="table" and signed[10] or {signed[10]}
                     for i,prior in ipairs(linked) do
                         if prior==paid and (not signed[11] or signed[11][i]==0 or signed[11][i]==side) then needs=true
-                        elseif not signed[11] and s.completed[prior]~=true then others=false end
+                        elseif not signed[11] and s.completed[prior]~=true then
+                            -- An earlier real reward can arrive in the same
+                            -- ordinary queued refresh, before its census bit.
+                            if exactAnd and earlier and earlier.ids[prior] then usedEarlier=true
+                            else others=false end
+                        end
                     end
                 else
                     for _,prior in ipairs(type(linked)=="table" and linked or {}) do
@@ -19017,13 +19035,18 @@ function AT.WatchLevelingPaidUnlock(w,paid,before,expires)
                         elseif strict and s.completed[prior]~=true then others=false end
                     end
                 end
+                if exactAnd and needs and q.fits and q.status=="Locked follow-up" and not q.lowXP
+                    and g and g.map==p.map and validPoint(g.x,g.y) and validName(g.name) and positive(g.entity)
+                    and not (g.displayOnly or g.startReference or g.pickup) then relevant=true end
                 if (not before or leather or signed and (signed[10]==paid or AT.IsDeferredLevelingSearchGroup(q.id,signed)
                     or AT.IsDeferredLevelingSearchAlternative(q.id,signed,paid,side)))
                     and needs and others and q.fits and q.status=="Locked follow-up" and not q.lowXP
                     and (not crossing or signed and signed[10]==paid and positive(field(definition,1)) and definition[1]<=s.level)
                     and g and g.map==p.map and validPoint(g.x,g.y) and validName(g.name) and positive(g.entity)
                     and not (g.displayOnly or g.startReference or g.pickup) and not ids[q.id] then
-                    ids[q.id],n={x=g.x,y=g.y,name=g.name,entity=g.entity,rule=signed,leather=leather or nil},n+1
+                    ids[q.id],n={x=g.x,y=g.y,name=g.name,entity=g.entity,rule=signed,leather=leather or nil,
+                        coalesced=usedEarlier or nil},n+1
+                    usedReceipt=usedReceipt or usedEarlier
                     hasSigned=hasSigned or signed~=nil or not not leather
                     if n==4 then break end
                 end
@@ -19050,7 +19073,8 @@ function AT.WatchLevelingPaidUnlock(w,paid,before,expires)
         if not next(ids) then return end
     end
     if n>0 then
-        local entry={paid=paid,left=3,ids=ids,side=side,settling=hasSigned and 5 or nil,expires=expires}
+        local entry={paid=paid,left=3,ids=ids,side=side,settling=hasSigned and 5 or nil,expires=expires,
+            coalesced=usedReceipt or nil}
         if hasSigned and not before and view.GetLevelingPassiveUnlockTabScope and view:GetLevelingPassiveUnlockTabScope()==scope
             and safe(IsInGroup)==false and safe(IsInRaid)==false and safe(GetNumGroupMembers)==0 then
             -- QUEST_TURNED_IN can precede the stock dialog closing. Only
@@ -19065,6 +19089,8 @@ function AT.WatchLevelingPaidUnlock(w,paid,before,expires)
         end
         pending[#pending+1]=entry
     end
+    if relevant then return {snapshot=s,stamp=stamp,scope=scope} end
+end
 end
 -- Save only a reference to the already-built pre-payout census while
 -- searching. No signed-gate walk, pickup claim or probe runs on Search.
@@ -19096,6 +19122,13 @@ function AT.RememberLevelingSearchPayout(w,paid)
     pending[#pending+1]={paid=paid,expires=now+8}
 end
 do
+local function signedPaidUnlockReady(rule,held,side)
+    return safe(AT.GetLevelGuideOutdoorPriorState,rule,function(prior)
+        return safe(Q and Q.IsRepeatableQuest,prior)==false
+            and safe(Q and Q.IsQuestReplayable,prior)~=true
+            and safe(Q and Q.IsQuestFlaggedCompleted,prior)==true
+    end,held,side)==true
+end
 local function peekOnePaidUnlock(s,u,localOffers)
     if u.expires then
         local t=safe(GetTime)
@@ -19140,6 +19173,21 @@ local function peekOnePaidUnlock(s,u,localOffers)
     if not next(u.ids) or u.left<=0 then u.done=true;return end
     u.left=u.left-1
     if u.left==0 then u.done=true end
+
+    local coalesced
+    if u.coalesced then
+        local readable
+        coalesced={}
+        for id,expected in pairs(u.ids) do
+            if expected.coalesced then
+                -- A sibling's event admits a watch, not a local map read
+                -- until all native paid facts and exact departures agree.
+                coalesced[id]=signedPaidUnlockReady(expected.rule,s.listedQuestIDs or {},u.side)
+                readable=readable or coalesced[id]
+            else readable=true end
+        end
+        if not readable then return end
+    end
     local rows=localOffers()
     if not (plain(rows) and type(rows)=="table" and #rows<=128) then return end
     local candidates={}
@@ -19167,11 +19215,8 @@ local function peekOnePaidUnlock(s,u,localOffers)
                 matched=AT.GetFeralasLeatherSearchPayout(u.paid,s.currentMap,s,id)==expected.leather
             end
             if matched and expected.rule then
-                matched=safe(AT.GetLevelGuideOutdoorPriorState,expected.rule,function(prior)
-                        return safe(Q and Q.IsRepeatableQuest,prior)==false
-                            and safe(Q and Q.IsQuestReplayable,prior)~=true
-                            and safe(Q and Q.IsQuestFlaggedCompleted,prior)==true
-                    end,{},u.side)==true
+                if expected.coalesced then matched=coalesced[id]
+                else matched=signedPaidUnlockReady(expected.rule,{},u.side) end
             end
             candidates[id]=matched and candidates[id]~=false or false
         end
@@ -21184,6 +21229,14 @@ local function buildWindow()
             recordedPaid=safe(AT.RecordLevelGuideQuestSearchEarnedXP,qid,second)
         end
         local acceptedID=event=="QUEST_ACCEPTED" and acceptedEventQuestID(qid,second)
+        local queuedAnd=refreshQueued and refreshQueued.levelingAndPayments
+        if queuedAnd and (acceptedID and queuedAnd.ids[acceptedID]
+            or event=="QUEST_REMOVED" and positive(qid) and queuedAnd.ids[qid] and plain(second) and second==true
+            or event=="PLAYER_ENTERING_WORLD" or event=="ZONE_CHANGED_NEW_AREA" or event=="ZONE_CHANGED_INDOORS"
+            or event=="PLAYER_LEVEL_UP" or event=="UNIT_LEVEL" and plain(qid) and qid=="player"
+            or event=="UNIT_FACTION" and plain(qid) and qid=="player" or event=="GROUP_ROSTER_UPDATE") then
+            refreshQueued.levelingAndPayments=nil
+        end
         if w.dungeonChainSettlement or event=="QUEST_REMOVED" or recordedPaid==true then
             local evidence
             if event=="QUEST_REMOVED" then evidence=second else evidence=recordedPaid end
@@ -21565,14 +21618,29 @@ local function buildWindow()
                 if positive(selected) and selected~=tracking.prior then stopGiver(false) end
             end
         end
+        local andPayment
         if event=="QUEST_TURNED_IN" and positive(qid) then
             if batchView then safe(batchView.NoteReviewedHandIn,batchView,qid,second) end
-            AT.WatchLevelingPaidUnlock(w,qid)
+            andPayment=AT.WatchLevelingPaidUnlock(w,qid,nil,nil,refreshQueued,recordedPaid)
             AT.InvalidateZoneQuestProgress(qid)
         elseif event=="QUEST_QUERY_COMPLETE" then zoneBulkLoaded=nil;zoneCompletionMisses={} end
         -- A pin or native tracker change affects ownership and route
         -- controls, not eligibility, objective progress or the catalog.
         queueRefresh(false,event=="USER_WAYPOINT_UPDATED" or event=="SUPER_TRACKING_CHANGED")
+        if andPayment and refreshQueued and andPayment.snapshot==w.result then
+            -- Store on this existing ticket, not on the character, its
+            -- snapshot, or the watcher. Replacing the ticket discards it.
+            local group=refreshQueued.levelingAndPayments
+            if not group then
+                group=andPayment
+                group.ids,group.count={},0
+                refreshQueued.levelingAndPayments=group
+            end
+            if group.snapshot==andPayment.snapshot and group.stamp==andPayment.stamp and group.scope==andPayment.scope
+                and group.count<3 and not group.ids[qid] then
+                group.ids[qid],group.count=true,group.count+1
+            end
+        end
     end)
     layout()
     for _,e in ipairs({"DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED","PLAYER_ENTERING_WORLD","PLAYER_LEVEL_UP","UNIT_LEVEL","PLAYER_XP_UPDATE","SKILL_LINES_CHANGED","SPELLS_CHANGED","UNIT_AURA","PLAYER_TARGET_CHANGED","PLAYER_REGEN_ENABLED","QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN",
