@@ -1,78 +1,211 @@
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -6542,15 +6542,25 @@
+diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -3315,6 +3315,23 @@
+     return result
+ end
  
- -- Capital charts are type 2 on this client, like continents. Only the
- -- existing six city IDs can be a read-only itinerary leg, never a route.
--function AT.GetLevelGuideCapitalItineraryName(map)
--    if not (positive(map) and map>=1453 and map<=1458 and map%1==0
--        and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false) then return end
--    local v,b=safe(GetBuildInfo)
--    b=(type(b)=="string" or type(b)=="number") and tonumber(b)
--    if not (v=="1.60.1" and (b==71139 or b==71309 or b==71346)) then return end
--    local info=mapInfo(map)
--    local name=field(info,"name")
--    if field(info,"mapID")==map and field(info,"mapType")==2 and validName(name) then return name end
-+do
-+    local function capitalItineraryBuild(v,b)
-+        if not (plain(v) and plain(b) and v=="1.60.1") then return false end
-+        b=(type(b)=="string" or type(b)=="number") and tonumber(b)
-+        return b==71139 or b==71309 or b==71346
++function AT.GetLevelingOneQuestReview(first,order,contact,proof,snapshot)
++    local solo=proof and proof.solo
++    local peer=solo and solo.id~=first.item.id and order.byID[solo.id]
++    local stamp=snapshot.levelingOfferIdentity
++    if not (peer and stamp and stamp.rawMapID==snapshot.rawPlayerMap
++        and first.from and first.from<=150 and peer.from and peer.from<=150 and peer.camp==first.camp
++        and sameContact(contact,peer.previewContact) and sameContact(contact,first.previewContact)
++        and safeTitle(solo.name) and solo.name==peer.item.name
++        and id(proof.needed) and id(first.item.xp) and first.item.xp<proof.needed
++        and id(solo.xp) and solo.xp==peer.item.xp and solo.xp>=proof.needed) then return end
++    return {id=solo.id,name=solo.name,xp=solo.xp,gap=proof.needed,actor=contact.actor,
++        npc=contact.npc,map=contact.map,x=contact.x,y=contact.y,level=snapshot.level,
++        faction=stamp.faction,guid=stamp.guid,owner=stamp.owner,
++        point=peer.place..(peer.coords and (" / "..peer.coords) or ""),
++        objective=safeTitle(AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[solo.id])}
++end
++
+ function AT.SameLevelingRewardStop(a,b)
+     if not a or not b then return not a and not b end
+     if not sameContact(a.contact,b.contact) or #a.members~=#b.members
+@@ -4317,7 +4334,7 @@
+     if peers and contact and sameContact(contact,chapterContact(area,first.item,contact.map))
+         and exactKnownStandardSlots(C_QuestLog,snapshot,capacity) then
+         local total=AT.GetLevelingLocalStopYield(area,first,peers,contact,snapshot)
+-        if total and total.solo then return end
++        if total and total.solo then return nil,contact,nil,total end
+         if total and total.covers then
+             local start=total.members[1]
+             for i=2,#total.members do
+@@ -12715,7 +12732,7 @@
+         local single=canChoose and not courseFirst and order.singleReward
+         if single then blocks[1]="This quest's reported XP is paid after hand-in. Travel time is not verified." end
+         local take={}
+-        local stopYield,stopOrder,compactSteps,sequentialStep,fieldPair,heldField
++        local stopYield,stopOrder,compactSteps,sequentialStep,fieldPair,heldField,oneQuest
+         if first then
+             local function pickup(e,names,actor)
+                 local detail=(e.item.giver and (e.item.giver.." in ") or "")..e.place..(e.coords and (" / "..e.coords) or "")
+@@ -12734,7 +12751,7 @@
+                     actionable=e.item.actionable and not e.item.partyDeferred and not knownNoXP(e.item) or false}
+             end
+             local excluded={[first.item.id]=true}
+-            local buddies,contact
++            local buddies,contact,oneSlotYield
+             if not single then
+                 if courseFirst then buddies,contact=coursePeers,courseContact
+                 else
+@@ -12748,7 +12765,13 @@
+                 for _,e in ipairs(buddies) do names[#names+1]=e.item.name;excluded[e.item.id]=true end
+                 stopYield=canChoose and AT.GetLevelingLocalStopYield(a,first,buddies,contact,snapshot) or nil
+             elseif canChoose and not single and capacity==1 then
+-                stopYield,contact,sequentialStep=AT.GetLevelingOneSlotStop(a,first,order,snapshot,capacity)
++                stopYield,contact,sequentialStep,oneSlotYield=AT.GetLevelingOneSlotStop(a,first,order,snapshot,capacity)
++            end
++            -- Compare already verifies this single hand-in while checking
++            -- the bundled reward. Keep both choices, without probing a
++            -- second time or choosing a different Atlas step.
++            if canChoose and not (single or courseFirst or singleComparison) then
++                oneQuest=AT.GetLevelingOneQuestReview(first,order,contact,oneSlotYield or stopYield,snapshot)
+             end
+             take[1]=pickup(first,names,buddies and contact.actor)
+             if stopYield and stopYield.covers then
+@@ -12861,7 +12884,7 @@
+         return {id=a.id,kind="outdoor",stage="expedition",title=a.name,mapID=a.map,chapter=chapter,canFollow=canFollow,stopYield=stopYield,
+             rewardFirst=courseFirst and stopOrder~=nil or order.rewardFirst,singleReward=single,fieldPair=fieldPair,heldField=heldField,
+             horizon=single and {kind="quick_level",payout=single.payout,gap=single.gap,unchecked=true,sameCamp=true} or nil,
+-            stopOrder=stopOrder,compactSteps=compactSteps,sequentialStep=stopOrder and sequentialStep or nil,
++            stopOrder=stopOrder,compactSteps=compactSteps,sequentialStep=stopOrder and sequentialStep or nil,oneQuest=oneQuest,
+             disposition=canChoose and "actionable" or "preview",steps=take,blockers=blocks,
+             evidence={available=starts,reportedXP=reported,estimatedXP=estimated,
+                 unknownRewards=unknown,scouts=a.leads,groupOffers=groups,knownZeroOffers=zero},
+diff --git a/NQT/LevelGuidePlanBoard.lua b/NQT/LevelGuidePlanBoard.lua
+--- a/NQT/LevelGuidePlanBoard.lua
++++ b/NQT/LevelGuidePlanBoard.lua
+@@ -197,12 +197,49 @@
+         self.preview,self.reviewChange,self.notice,self.chapterOnly,self.stepAnchor=nil,nil,nil,nil,nil
+     end
+     sheet.close=button(sheet,"Back",82,function()
++        if sheet.activeOneQuest then sheet:CloseOneQuest(true);return end
+         sheet.payoutReview=nil
+         if sheet.reviewChange then sheet:Close()
+         elseif sheet.preview then sheet.preview,sheet.chapterOnly,sheet.stepAnchor=nil,nil,nil;handlers.refresh()
+         elseif sheet.bagOnly then sheet.bagOnly,sheet.bagOffset=nil,nil;handlers.refresh()
+         else sheet:Close() end
+     end)
++    local one=CreateFrame("Frame",nil,sheet)
++    one:SetFrameLevel(sheet:GetFrameLevel()+4);one:EnableMouse(true);one:Hide()
++    fill(theme,one,panel):SetAllPoints()
++    one.header=ink(theme,one,11,mint)
++    one.quest=ink(theme,one,18,gold,true)
++    one.reward=ink(theme,one,12,blue,true)
++    one.pickup=ink(theme,one,14,white,true)
++    one.goal=ink(theme,one,13,white,true)
++    one.finish=ink(theme,one,13,white,true)
++    local function sameOneQuest(a,b)
++        return a and b and a.id==b.id and a.name==b.name and a.xp==b.xp and a.gap==b.gap
++            and a.actor==b.actor and a.npc==b.npc and a.map==b.map and a.x==b.x and a.y==b.y
++            and a.level==b.level and a.faction==b.faction and a.owner==b.owner and a.guid==b.guid
++            and a.point==b.point and a.objective==b.objective
 +    end
-+    -- Pure chart classification; callers must first establish live world scope.
-+    function AT.GetLevelGuideCapitalChartName(map,info,v,b)
-+        if not (positive(map) and map>=1453 and map<=1458 and map%1==0 and capitalItineraryBuild(v,b)) then return end
-+        local name=field(info,"name")
-+        if field(info,"mapID")==map and field(info,"mapType")==2 and validName(name) then return name end
++    function sheet:CloseOneQuest(restore)
++        local card=self.cards[1]
++        if restore and self.oneQuestUse and card.plan==self.preview then card.use:Show() end
++        self.activeOneQuest,self.oneQuestUse=nil,nil
++        one:Hide();self.oneQuestButton.caption:SetText("Review one quest")
 +    end
-+    function AT.GetLevelGuideCapitalItineraryName(map)
-+        if not (positive(map) and map>=1453 and map<=1458 and map%1==0
-+            and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false) then return end
-+        local v,b=safe(GetBuildInfo)
-+        if not capitalItineraryBuild(v,b) then return end
-+        return AT.GetLevelGuideCapitalChartName(map,mapInfo(map),v,b)
-+    end
- end
- function AT.ViewLevelingProspectCapitalLeg(map)
-     return AT.GetLevelGuideCapitalItineraryName(map) and openMap(map) or false
-diff --git a/NQT/LevelingActivityPlanner.lua b/NQT/LevelingActivityPlanner.lua
---- a/NQT/LevelingActivityPlanner.lua
-+++ b/NQT/LevelingActivityPlanner.lua
-@@ -638,9 +638,10 @@
- 
- local function foreverBagSchema()
-     if type(GetBuildInfo)~="function" then return false end
--    local ok,version,_,_,interface=pcall(GetBuildInfo)
-+    local ok,version,build,_,interface=pcall(GetBuildInfo)
-     return ok and ordinary(version) and ordinary(interface) and type(version)=="string"
--        and version:match("^1%.60%.%d+$")~=nil and id(interface) and interface>=16000 and interface<16100
-+        and version:match("^1%.60%.%d+$")~=nil and id(interface) and interface>=16000 and interface<16100,
-+        version,build
- end
- function AT.ReadLevelingActivityContext(snapshot)
-     if type(snapshot)~="table" then return {} end
-@@ -981,7 +982,9 @@
-     local faction=courierSide(s)
-     local locale=get(GetLocale)
-     local Q=C_QuestLog
--    if not (faction and foreverBagSchema() and (locale=="enUS" or locale=="enGB")
-+    local supported, version, build
-+    if faction then supported,version,build=foreverBagSchema() end
-+    if not (faction and supported and (locale=="enUS" or locale=="enGB")
-         and get(UnitOnTaxi,"player")==false and get(IsInRaid)==false
-         and get(UnitIsDeadOrGhost,"player")==false
-         and get(Q and Q.IsOnQuest,idq)==false and get(Q.IsQuestFlaggedCompleted,idq)==false
-@@ -996,7 +999,8 @@
-     local map=get(C_Map and C_Map.GetMapInfo,receipt.map)
-     if not (type(map)=="table" and text(map.name)
-         and ordinary(map.mapID) and map.mapID==receipt.map
--        and ordinary(map.mapType) and map.mapType==3) then return end
-+        and ordinary(map.mapType) and (map.mapType==3 or map.mapType==2
-+            and get(AT.GetLevelGuideCapitalChartName,receipt.map,map,version,build)==map.name)) then return end
-     receipt.area,receipt.report=map.name,true
-     return receipt
- end
++    sheet.oneQuestButton=button(sheet,"Review one quest",136,function()
++        local p=sheet.preview
++        local q=p and p.oneQuest
++        if sheet.activeOneQuest then sheet:CloseOneQuest(true);return end
++        if not (q and q.owner==AT.char and sheet.oneQuestShown==q) then return end
++        sheet.activeOneQuest=q
++        local card=sheet.cards[1]
++        sheet.oneQuestUse=card.use:IsShown()
++        card.use:Hide()
++        sheet.oneQuestButton.caption:SetText("Return to bundle")
++        one:Show()
++    end)
++    sheet.oneQuestButton:SetFrameLevel(sheet:GetFrameLevel()+6)
++    sheet.oneQuestButton:Hide()
++    sheet.oneQuestRead=one
+     sheet.dungeons=button(sheet,"Dungeons",88,function() sheet:Close();handlers.dungeons() end)
+     sheet.bags=button(sheet,"Bag quests",113,function()
+         sheet.payoutReview=nil
+@@ -402,6 +439,7 @@
+         recovery:Show();self.reviewPlans:Show()
+     end
+     function sheet:Close()
++        self:CloseOneQuest();self.oneQuestShown=nil;self.oneQuestButton:Hide()
+         self.payoutReview=nil
+         self.preview,self.compareOutdoor,self.bagOnly,self.bagOffset,self.payout,self.chapterOnly,self.reviewChange=nil,nil,nil,nil,nil,nil,nil
+         self.stepAnchor,self.dungeonChoice,self.nextDungeon=nil,nil,nil
+@@ -431,7 +469,10 @@
+             self.payoutReview,review=nil,nil
+         end
+         local receipt=review and inPayoutScene(review,scope) and review.receipt
+-        if self.reviewChange then paintRecovery(self,w,h);return end
++        if self.reviewChange then
++            self:CloseOneQuest();self.oneQuestShown=nil;self.oneQuestButton:Hide()
++            paintRecovery(self,w,h);return
++        end
+         recovery:Hide();self.reviewPlans:Hide();self.dungeons:Show()
+         self:SetScript("OnUpdate",decision.walkMonitor and updateWalk or nil)
+         local choices=sortedDecision(decision)
+@@ -486,12 +527,33 @@
+                 local previous=before.kind=="outdoor" and text(step and step.title) or text(before.title)
+                 self.reviewChange={title=previous or "Selected plan",reason=text(context.notice)}
+                 self.preview,self.chapterOnly,self.stepAnchor=nil,nil,nil
++                self:CloseOneQuest();self.oneQuestShown=nil;self.oneQuestButton:Hide()
+                 paintRecovery(self,w,h)
+                 return
+             end
+             self.preview=preview
+         end
+         if not (preview and preview.chapter and #preview.chapter>0) then self.chapterOnly=nil end
++        local q=preview and not self.chapterOnly and context.mode~="unknownLocation" and preview.oneQuest
++        if not (q and scope and scope.owner==q.owner and scope.guid==q.guid and scope.level==q.level
++            and scope.faction==q.faction and scope.mapID==q.map and scope.rawMapID==q.map
++            and scope.inInstance==false and scope.onTaxi==false and scope.raid==false) then q=nil end
++        self.oneQuestShown=q
++        if self.activeOneQuest and not sameOneQuest(self.activeOneQuest,q) then self:CloseOneQuest() end
++        self.oneQuestButton:SetShown(q~=nil)
++        if q then
++            box(self.oneQuestButton,self,w-236,11,136,24)
++            box(one,self,14,88,w-28,h-130)
++            local width=w-54
++            fieldText(one.header,one,13,10,width,14,"ONE QUEST TO LEVEL / PREVIEW ONLY")
++            fieldText(one.quest,one,13,29,width,44,q.name)
++            fieldText(one.reward,one,13,76,width,26,
++                ("%s reported XP after hand-in / %s XP needed"):format(numbers(q.xp),numbers(q.gap)))
++            fieldText(one.pickup,one,13,106,width,40,"1. Pick up only this quest from "..q.actor..". "..(q.point or ""))
++            fieldText(one.goal,one,13,150,width,49,"2. "..(q.objective or "Complete the quest's objectives after accepting."))
++            fieldText(one.finish,one,13,203,width,47,
++                "3. Return to "..q.actor.." for the reward. Travel and completion time are not verified.")
++        end
+         local empty=#choices==0
+         local heading=self.chapterOnly and "The rest of this chapter" or preview and (preview.kind=="bag" and "Review a bag quest"
+                 or preview.stage=="held_review" and "Review dungeon quests in your log"
+@@ -794,7 +856,8 @@
+                 fieldText(c.notice,c,12,noteY,fieldW,p and 24 or 65,note)
+                 box(c.preview,c,12,actionY,116,24)
+                 local fullCount=not chapterVisible and p and p.compactSteps and #p.steps or total
+-                c.preview.caption:SetText(fullCount>limit and ("Preview %d steps"):format(fullCount) or "Preview")
++                c.preview.caption:SetText(p and p.oneQuest and "Preview choices"
++                    or fullCount>limit and ("Preview %d steps"):format(fullCount) or "Preview")
+                 c.chapterToggle:SetShown(not not (p and preview and chapter))
+                 c.chapterToggle.caption:SetText(chapterVisible and "Current plan" or "Chapter details")
+                 box(c.chapterToggle,c,12,actionY,127,24)
+@@ -806,8 +869,10 @@
+                 c.use.caption:SetText(chapterVisible and "Follow chapter" or held and "Review in guide" or openedOffer and "Review in guide"
+                     or dungeon and "Use prep plan" or short and "Use next level"
+                     or oneSlot and "Use one-slot plan" or steady and "Use zone plan" or "Use this plan")
+-                c.use:SetShown(not not p and not bag and not payout and p.disposition=="actionable" and mode~="unknownLocation"
+-                    and (not chapterVisible or not short and p.canFollow==true))
++                local canUse=not not p and not bag and not payout and p.disposition=="actionable" and mode~="unknownLocation"
++                    and (not chapterVisible or not short and p.canFollow==true)
++                if self.activeOneQuest and p==preview then self.oneQuestUse=canUse end
++                c.use:SetShown(canUse and not self.activeOneQuest)
+             end
+         end
+         box(self.dungeons,self,w-102,h-33,88,24)
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -80,175 +213,156 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1978
-+## Version: 1.5.1979
+-## Version: 1.5.1979
++## Version: 1.5.1980
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/NQTDBWalking.lua b/NQT/NQTDBWalking.lua
+--- a/NQT/NQTDBWalking.lua
++++ b/NQT/NQTDBWalking.lua
+@@ -4915,6 +4915,31 @@
+         legs=AT.GetPackedNativeSurveyLegs(r,store,bucket)
+     else legs=r.legs end
+     if not legs then return end
++    if checkOnly=="native-taxi-return" then
++        -- Observe only the exact two signed samples. Do not reuse a
++        -- nearby/member cell, a restart, the ordinary solve's near-match
++        -- or a computed suffix as a passenger's present floor.
++        local px,py,z,world=call(UnitPosition,"player")
++        local D,h=data(from),factionHazards(w)
++        if not (pinTarget and from.map==to.map and D and D.navigationBuild==tonumber(build) and h
++            and finite(px) and finite(py) and finite(z) and finite(world) and world==w
++            and (px-x)^2+(py-y)^2<=.002^2 and not intersects(h.rows,px,py,px,py)) then return false end
++        for _,leg in ipairs(legs) do
++            if leg.pinOnly and not (leg.questOnly or leg.activeItem or leg.grog or leg.fungal or leg.soil
++                or leg.returnQuest or leg.reverseObjectiveQuest or leg.reverseObjectiveOnly)
++                and (not leg.maps or leg.maps[1]==from.map and leg.maps[2]==to.map) then
++                for k=1,leg.forwardOnly and 1 or 2 do
++                    local a,b=leg[k],leg[3-k]
++                    if a and b and i==a[1] and j==a[2] and I==b[1] and J==b[2]
++                        and abs(z-a[3])<=.20 and (px-a[4])^2+(py-a[5])^2<=.002^2
++                        and (X-b[4])^2+(Y-b[5])^2<=.002^2 then
++                        return true
++                    end
++                end
++            end
++        end
++        return false
++    end
+     for n=1,#legs+(restart and 1 or 0) do
+         local leg=legs[n] or restart
+         local selendra=not pinTarget and selendraReadyPin(r,from,leg)
+@@ -5200,6 +5225,10 @@
+ -- measured floor. Do not initiate a solve or construct any geometry.
+ function AT.CanSettleLiteralNativeSurveyPin(from,goal)
+     return from and goal and from.map~=goal.map and surveyedLeg(from,goal,"native-settlement",true)==true
++end
++
++function AT.CanResumeLiteralNativeTaxiPin(from,goal)
++    return from and goal and from.map==goal.map and surveyedLeg(from,goal,"native-taxi-return",true)==true
+ end
+ 
+ local function thorkCanonicalApproach(from,to,checkOnly,pinTarget)
 diff --git a/NQT/Route.lua b/NQT/Route.lua
 --- a/NQT/Route.lua
 +++ b/NQT/Route.lua
-@@ -5410,11 +5410,14 @@
-                     and AT.db.showQuestRoute~=false and scopeWaypoint and routeStatus=="routed" and statusQuest==-1
-                     and not refreshing and mapRoute and mapRoute.path==currentPath then
-                     call(AT.RefreshStockChartRouteInk,map,mapRoute,padOpenWake.stockChartProof)
-+                elseif rawequal(self,map) and rawequal(map,WorldMapFrame) then
-+                    call(AT.InvalidateStockRouteReturn,map)
-                 end
-             end)
-         end
-         if type(AT.ClearClippedStitchedPin)=="function" and pcall(map.HookScript,map,"OnHide",function()
-             call(AT.InvalidateStitchedQuestClickLease,map)
-+            call(AT.InvalidateStockRouteReturn,map)
-             if rawequal(padOpenWake.stitchedHideMap,map) then
-                 pcall(AT.ClearClippedStitchedPin)
-                 call(AT.ClearVisibleRouteModeLease)
-@@ -5825,6 +5828,7 @@
-         end
-         if event=="USER_WAYPOINT_UPDATED" then
-             selectedTaxiEvents.watch.notePinClear(questID,nextMap)
-+            call(AT.InvalidateStockRouteReturn,WorldMapFrame)
-             call(AT.ClearClippedStitchedPin)
-             delayedTaxiChart=nil
-             if taxiManual then setTaxiRouteReceipts(taxiAuto,nil) end
-diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -705,6 +705,7 @@
- 
- function AT.HideWorldQuestRoute(reason)
-     stockChartInk.paint=nil
-+    stockChartInk.returnLease,stockChartInk.returning=nil,nil
-     if not modeWake.serving then modeWake.clear() end
-     clearStitchedWake()
-     worldRouteDisplay=type(reason)=="string" and reason or "hidden"
-@@ -733,6 +734,7 @@
- function AT.InvalidateWorldRouteProjection()
-     modeWake.clear()
-     stockChartInk.paint=nil
-+    stockChartInk.returnLease,stockChartInk.returning=nil,nil
-     clearStitchedWake()
-     projectedPath,projectedMap,points=nil,nil,nil
- end
-@@ -2618,12 +2620,15 @@
- -- Repaint the signed sibling path on the same stock atlas, never the
- -- old screen geometry. On an unproved transition retire only our stale
- -- stock strokes; the ordinary route/minimap and both pin owners remain.
--function stockChartInk.sibling(old,map,snapshot,capture,id,cross)
-+function stockChartInk.sibling(old,map,snapshot,capture,id,cross,returning)
-     local host,port=old.canvas,map.ScrollContainer
-     local api,addon=old.api,old.addon
-     local prior,overlayBefore=old.id,overlay
-     local function ours()
--        return stockChartInk.paint==old and old.id==prior and rawequal(canvas,host)
-+        local receipt=returning and stockChartInk.returning==returning and returning.current()
-+            and stockChartInk.returning==returning
-+        return (receipt or not returning and stockChartInk.paint==old)
-+            and old.id==prior and rawequal(canvas,host)
-             and rawequal(overlay,overlayBefore) and rawequal(WorldMapFrame,map)
-             and rawequal(call(old.getCanvas,map),host) and call(old.display,map)==id
+@@ -954,6 +954,16 @@
+         ground=AT.IsRecoveredWaypointOriginGround,endpoint=AT.IsBundledColdOutdoorPin}
+     local capturedProvider=captureManualPinProvider(t,kind)
+     t.taxiPinProvider=not inside and capturedProvider or nil
++    if t.taxiPinProvider and kind=="native" and not seated and pin.map==map
++        and ordinary(OpenMapAPI) and OpenMapAPI==nil and ordinary(OpenMap) and OpenMap==nil
++        and ordinary(MapWiseAPI) and MapWiseAPI==nil then
++        local stock=WorldMapFrame
++        local shown=stock and stock.IsVisible
++        if ordinary(stock) and stock and call(shown,stock)==true then
++            t.signedTaxiWitness,t.signedTaxiAtlas=AT.CanResumeLiteralNativeTaxiPin,AT.NQTDB
++            t.signedTaxiStock,t.signedTaxiShown=stock,shown
++        end
++    end
+     if (not (inside or seated) or capturedProvider)
+         and manualTaxiPhase(t,not (inside or seated),inside,false,seated) and sameTaxiPin(t,call(t.pin,map))
+         and (not seated or manualTaxiPhase(t,false,false,false,true) and manualPinProviderCurrent(t)) then return t end
+@@ -1015,8 +1025,24 @@
+     local back,r=call(t.forward,id,q)
+     local bx,by=xy(r)
+     if not (finite(back) and back==w and finite(bx) and finite(by)
+-        and (bx-x)^2+(by-y)^2<=.10^2
+-        and call(t.ground,{map=t.map,x=dx,y=dy},w,x,y,z)==true) then return end
++        and (bx-x)^2+(by-y)^2<=.10^2) then return end
++    local point={map=t.map,x=dx,y=dy}
++    local dry=call(t.ground,point,w,x,y,z)
++    local signedTaxi
++    local function signedScope()
++        return initial and t.sameTaxiChart and t.signedTaxiControl and t.pinKind=="native" and t.goal.map==t.map
++            and t.signedTaxiAtlas and rawequal(t.signedTaxiAtlas,AT.NQTDB)
++            and type(t.signedTaxiWitness)=="function" and rawequal(t.signedTaxiWitness,AT.CanResumeLiteralNativeTaxiPin)
++            and rawequal(t.signedTaxiStock,WorldMapFrame)
++            and rawequal(t.signedTaxiShown,t.signedTaxiStock.IsVisible)
++            and call(t.signedTaxiShown,t.signedTaxiStock)==true
++            and ordinary(OpenMapAPI) and OpenMapAPI==nil and ordinary(OpenMap) and OpenMap==nil
++            and ordinary(MapWiseAPI) and MapWiseAPI==nil and manualPinProviderCurrent(t)
++    end
++    if dry~=true then
++        if dry~=false or not signedScope() or call(t.signedTaxiWitness,point,t.goal)~=true then return end
++        signedTaxi=true
++    end
+     if t.seatReader or t.sameTaxiChart then
+         -- A rectangle can overlap a different player chart. Confirm the
+         -- typed chart at the exact body, not the old in-flight chart.
+@@ -1044,7 +1070,7 @@
+         local targetWorld,s=call(t.forward,goal.map,call(t.vector,goal.x,goal.y))
+         local gx,gy=xy(s)
+         if not (finite(targetWorld) and targetWorld==w and finite(gx) and finite(gy)
+-            and (gx-x)^2+(gy-y)^2>12^2 and call(t.endpoint,goal,w)==true) then return end
++            and (gx-x)^2+(gy-y)^2>12^2 and (signedTaxi or call(t.endpoint,goal,w)==true)) then return end
+         if goal.map~=t.map then
+             -- At a cross-chart handoff the native goal must independently
+             -- round-trip on its OWN map. This is not evidence of a taxi
+@@ -1085,7 +1111,11 @@
+         if not (ok and finite(X) and finite(Y) and finite(Z) and finite(W) and W==w
+             and (X-x)^2+(Y-y)^2<=.10^2 and math.abs(Z-z)<=.2 and manualTaxiPhase(t,false)) then return end
      end
-@@ -2695,9 +2700,71 @@
-     if not ok then revoke() end
+-    if initial then t.x,t.y,t.wx,t.wy,t.z,t.seatInverse=dx,dy,x,y,z,seatInverse end
++    if signedTaxi and (not signedScope() or not sameTaxiPin(t,call(t.pin,t.map)) or not manualTaxiPhase(t,false)) then return end
++    if initial then
++        t.x,t.y,t.wx,t.wy,t.z,t.seatInverse=dx,dy,x,y,z,seatInverse
++        t.signedRefreshOnly=signedTaxi
++    end
+     return true
  end
  
-+-- The opposite-continent transition erases all projected pixels. Only
-+-- its single-use stock chart provenance can survive that blank view.
-+function stockChartInk.returnToRoute(map,snapshot,capture)
-+    local r=stockChartInk.returnLease
-+    if not r then return end
-+    stockChartInk.returnLease=nil
-+    local old=r.old
-+    if not (rawequal(old.map,map) and rawequal(WorldMapFrame,map)
-+        and rawequal(old.show,map.IsVisible) and call(old.show,map)==true
-+        and rawequal(old.display,map.GetMapID) and rawequal(old.getCanvas,map.GetCanvas)
-+        and rawequal(call(old.getCanvas,map),old.canvas)
-+        and ordinaryStockNil(OpenMapAPI) and ordinaryStockNil(OpenMap) and ordinaryStockNil(MapWiseAPI)
-+        and not modeWake.lease and not modeWake.serving and not stitchedWake.pending
-+        and snapshot.path==old.path and call(AT.GetSignedCrossAtlasPaintProof,snapshot.path)==r.cross
-+        and rawequal(old.character,AT.char) and rawequal(old.settings,AT.db)) then return end
-+    local id=call(old.display,map)
-+    local function current()
-+        local maps=C_Map
-+        local _,build=call(r.buildRead)
-+        if not (rawequal(maps,r.maps) and rawequal(r.buildRead,GetBuildInfo) and build==r.build
-+            and rawequal(r.info,maps.GetMapInfo) and rawequal(old.has,maps.HasUserWaypoint)
-+            and rawequal(old.get,maps.GetUserWaypoint) and rawequal(old.pinRead,AT.GetNativeUserWaypoint)
-+            and rawequal(old.epochRead,AT.GetSignedOverviewPinEpoch) and rawequal(old.character,AT.char)
-+            and rawequal(old.settings,AT.db) and clean(AT.char) and type(AT.char)=="table"
-+            and ordinaryStockNil(rawget(AT.char,"townServicePin"))
-+            and ordinaryStockNil(OpenMapAPI) and ordinaryStockNil(OpenMap) and ordinaryStockNil(MapWiseAPI)
-+            and call(old.has)==true and call(old.show,map)==true and call(old.display,map)==id) then return false end
-+        local other=call(r.info,r.opposite)
-+        local pin=call(old.pinRead)
-+        local owner,epoch=call(old.epochRead)
-+        if not clean(other) or type(other)~="table" then return false end
-+        local mapID,kind,parent=rawget(other,"mapID"),rawget(other,"mapType"),rawget(other,"parentMapID")
-+        return finite(mapID) and mapID==r.opposite and finite(kind) and kind==r.continentKind
-+            and finite(parent) and parent==947
-+            and sameTravelPoint(pin,r.cross.goal)
-+            and rawequal(owner,old.pinOwner) and epoch==old.pinEpoch
-+            and call(AT.DoesPublishedWaypointMatch,old.path,nil,r.cross.goal.map)==true
-+    end
-+    if not current() then return end
-+    if id==r.opposite then
-+        -- The map can repeat its callback for the still-blank continent.
-+        stockChartInk.returnLease=r
-+        return
-+    end
-+    if id~=r.cross.map and id~=r.cross.goal.map then return end
-+    local receipt={current=current}
-+    stockChartInk.returning=receipt
-+    local ok=pcall(stockChartInk.sibling,old,map,snapshot,capture,id,r.cross,receipt)
-+    stockChartInk.returning=nil
-+    if not ok then suspendWorldProjection("stock signed chart return unavailable") end
-+end
-+
-+function AT.InvalidateStockRouteReturn(map)
-+    local r=stockChartInk.returnLease
-+    if r and rawequal(r.old.map,map) then stockChartInk.returnLease=nil end
-+    local inFlight=stockChartInk.returning
-+    if inFlight and rawequal(map,WorldMapFrame) then stockChartInk.returning=nil end
-+end
-+
- function AT.RefreshStockChartRouteInk(map,snapshot,capture)
-+    if stockChartInk.serving or stockChartInk.returning then return end
-     local old=stockChartInk.paint
--    if stockChartInk.serving or not (old and old.map==map and old.path==snapshot.path
-+    if not old then return stockChartInk.returnToRoute(map,snapshot,capture) end
-+    stockChartInk.returnLease=nil
-+    if not (old.map==map and old.path==snapshot.path
-         and rawequal(map,WorldMapFrame) and rawequal(old.show,map.IsVisible)
-         and rawequal(old.display,map.GetMapID) and rawequal(old.getCanvas,map.GetCanvas)) then return end
-     local id=call(old.display,map)
-@@ -2797,7 +2864,17 @@
-                     -- Do not carry the old destination-zone ink onto the
-                     -- positively different continent. The minimap and
-                     -- walking solver still own the same exact route.
-+                    local returnLease
-+                    if knownOpposite and cross and cross.map==source and cross.goal.map==zone then
-+                        local valid=call(capture,snapshot,nil,cross)
-+                        if type(valid)=="function" and call(valid)==true and stockChartInk.paint==old
-+                            and call(old.display,map)==id and rawequal(call(old.getCanvas,map),canvasHost) then
-+                            returnLease={old=old,cross=cross,opposite=unrelated,maps=maps,info=info,
-+                                build=build,buildRead=buildRead,continentKind=kinds and kinds.Continent or 2}
-+                        end
-+                    end
-                     AT.HideWorldQuestRoute("world-map chart changed; awaiting repaint")
-+                    stockChartInk.returnLease=returnLease
-                     return
-                 end
-             end
-@@ -3914,6 +3991,12 @@
-         suspendWorldProjection("world-map chart witness changed")
-         return
-     end
-+    local returnLease=stockChartInk.returnLease
-+    if returnLease and not (used==0 and waypoint and walk and status=="routed"
-+        and not (pad or m or stitch or ownCanvas or flight) and id==returnLease.opposite
-+        and rawequal(map,returnLease.old.map) and rawequal(snapshot.path,returnLease.old.path)) then
-+        stockChartInk.returnLease=nil
-+    end
-     if used>0 and waypoint and walk and status=="routed" and not (pad or m or stitch or ownCanvas or flight) then
-         local record=stockChartInk.paint or {}
-         if record.path~=snapshot.path then
+@@ -5667,6 +5697,8 @@
+             if not (ordinary(seat) and seat==false and ordinary(taxi) and taxi==false) then return end
+             vehicleExitWake=t
+         elseif event=="PLAYER_CONTROL_GAINED" then
++            if manualWake and not (ordinary(questID) and questID==nil
++                and ordinary(nextMap) and nextMap==nil) then manualWake.signedTaxiControl=nil end
+             -- This is a generic control event, not native evidence of a
+             -- flight or a landing. A currently owned, actually observed
+             -- taxi phase must precede a positive native off-taxi read.
+@@ -5674,7 +5706,10 @@
+                 and routeStatus=="not_walking" and not exteriorWake) then return end
+             local taxi=call(UnitOnTaxi,"player")
+             if not ordinary(taxi) or taxi~=false then return end
+-            if taxiManual then manualWake=taxiManual else interiorWake=taxiAuto end
++            if taxiManual then
++                manualWake=taxiManual
++                manualWake.signedTaxiControl=ordinary(nextMap) and nextMap==nil or nil
++            else interiorWake=taxiAuto end
+         elseif event=="SUPER_TRACKING_PATH_UPDATED" and selectedTaxiEvents.settled and selectedTaxiEvents.settled.marker then
+             -- The one scoped settlement below will validate this wake.
+         elseif event=="SUPER_TRACKING_PATH_UPDATED" then
+@@ -5979,7 +6014,10 @@
+                         wakingManual,waitingPoseMap=currentManualTaxiGround(manual,not normal,manualTag and manualTag.map)
+                         if normal and wakingManual and not wakingManual.changedTaxiChart then wakingManual=nil end
+                     end
+-                    if wakingManual then manualTaxiWake=wakingManual
++                    if wakingManual then
++                        -- A literal local landing witnesses only the wake;
++                        -- re-enter the normal solver/renderer exactly once.
++                        if not wakingManual.signedRefreshOnly then manualTaxiWake=wakingManual end
+                     elseif waitingPoseMap then
+                         manual.waitingPoseMap=waitingPoseMap
+                         delayedTaxiChart=manual

@@ -1,4 +1,4 @@
-## Nexus Quest Tools 1.5.1979
+## Nexus Quest Tools 1.5.1980
 
-- Leveling Guide now compares verified capital-city hand-ins when choosing the next leveling step. It still recommends the better remote option when that payout outweighs the local one.
-- After browsing an unrelated continent, returning to either zone of a verified stock map-pin route redraws the line immediately. The minimap route stays put, and the line stays hidden on the unrelated continent.
+- Leveling Guide’s Compare preview can now show the exact nearby quest that would cover your remaining XP on its own. Review its giver, objective and hand-in, then return to the original bundle. This doesn’t change the Atlas recommendation or accept the quest.
+- After a taxi ride, verified local stock map-pin routes can resume as soon as WoW hands back control. The addon uses the same walking route; uncertain positions still wait for the normal refresh.
