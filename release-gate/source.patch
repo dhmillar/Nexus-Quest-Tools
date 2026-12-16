@@ -1,96 +1,137 @@
-diff --git a/NQT/LevelGuideDungeonQuestDetail.lua b/NQT/LevelGuideDungeonQuestDetail.lua
---- a/NQT/LevelGuideDungeonQuestDetail.lua
-+++ b/NQT/LevelGuideDungeonQuestDetail.lua
-@@ -235,7 +235,59 @@
- -- No current phase is inferred from an archived chain relation. Inspect
- -- only the exact same-dungeon owned step. Unreadable or conflicting
- -- live evidence may hide a map, but never sends the player to a starter.
--local function focusedLivePhase(cache,q,place,result,who)
-+-- The stock QuestInfo structure does not publish isComplete on these
-+-- Forever builds. For this small independently signed set of linked
-+-- follow-ups, report only the exact incomplete single objective. A
-+-- current objective caption is not a location or a new action.
-+local linkedStockWork={
-+    [1200]={1198,"dungeon:blackfathom deeps","Alliance","item",5881,"Head of Kelris","Head of Twilight Lord Kelris"},
-+    [6565]={6564,"dungeon:blackfathom deeps","Horde","monster",12902,"Lorgus Jett"},
-+    [4768]={4769,"dungeon:blackrock spire","Horde","item",12358,"Darkstone Tablet"},
-+}
-+local stockObjectiveFields={text=true,type=true,finished=true,numFulfilled=true,numRequired=true,objectiveType=true}
-+local function linkedStockPending(q,root,place,result,stamp,row,index)
-+    local witness=linkedStockWork[q.id]
-+    if not (witness and get(root,"id")==witness[1] and get(place,"id")==witness[2]
-+        and get(stamp,"faction")==witness[3] and get(root,"dungeonCatalogState")=="completed"
-+        and get(get(result,"completed"),witness[1])==true and get(get(result,"completed"),q.id)==false
-+        and get(stamp,"rawMapID")==get(result,"rawPlayerMap") and get(stamp,"level")==get(result,"level")
-+        and get(row,"questLogIndex")==index and get(row,"isTask")==false
-+        and plain(row.isComplete) and row.isComplete==nil) then return end
-+    local proof=get(get(AT.ForeverLevelGuideQuests,q.id),10)
-+    local objective=get(proof,1)
-+    if not (objective and #proof==1 and get(objective,1)==(witness[4]=="item" and 2 or 1)
-+        and get(objective,2)==witness[5] and get(objective,3)==1
-+        and get(get(AT.ForeverLevelGuideQuests,q.id),9)==q.name
-+        and get(get(AT.ForeverLevelGuideQuests,witness[1]),9)==get(root,"name")) then return end
-+    if type(GetBuildInfo)~="function" then return end
-+    local ok,version,build=pcall(GetBuildInfo)
-+    if not (ok and plain(version) and version=="1.60.1" and plain(build)) then return end
-+    build=tonumber(build)
-+    if build~=71139 and build~=71309 and build~=71346 then return end
-+    local locale=call(GetLocale)
-+    if locale~="enUS" and locale~="enGB" then return end
-+    local name,kind=witness[6],witness[4]
-+    local authored
-+    if kind=="item" then authored=get(AT.ForeverQuestItemNames,witness[5])
-+    else authored=get(get(get(AT.QuestMobData,"creatures"),witness[5]),1) end
-+    if authored~=name then return end
-+    local rows=call(C_QuestLog and C_QuestLog.GetQuestObjectives,q.id)
-+    local one=get(rows,1)
-+    if not (type(one)=="table" and getmetatable(rows)==nil and getmetatable(one)==nil and next(rows)==1 and next(rows,1)==nil) then return end
-+    for key in pairs(one) do if not (plain(key) and stockObjectiveFields[key]) then return end end
-+    if get(one,"type")~=kind or get(one,"finished")~=false or get(one,"numRequired")~=1
-+        or get(one,"numFulfilled")~=0 or not plain(one.objectiveType)
-+        or one.objectiveType~=nil and one.objectiveType~=(kind=="item" and 1 or 0) then return end
-+    local caption=get(one,"text")
-+    local tail=kind=="monster" and " slain: 0/1" or ": 0/1"
-+    local alias=witness[7]
-+    if caption~=name..tail and not (kind=="item" and (caption=="0/1 "..name
-+        or alias and (caption==alias..tail or caption=="0/1 "..alias))) then return end
-+    return {phase="objectives",text="Current objective: "..(kind=="monster" and ("Defeat "..name) or name)..
-+        " (0/1).\nObjective location not verified."}
-+end
-+
-+local function focusedLivePhase(cache,q,place,result,who,root)
-     local quest=id(get(q,"id"))
-     local state=get(q,"dungeonCatalogState")
-     if not (quest and get(q,"held")==true and state~="restricted") then return end
-@@ -266,10 +318,15 @@
-         and call(Q.IsQuestDisabledForSession,quest)==false and call(Q.IsFailed,quest)==false
-         and call(Q.IsQuestFlaggedCompleted,quest)==false and not (get(get(result,"retiredPending"),quest)
-             or get(get(result,"hiddenQuestIDs"),quest) or get(q,"journeyUnavailable") or get(q,"journeyFailed"))
--        and (phase=="turn_in" and (native==true or native==1)
--            or phase=="objectives" and (native==false or native==0)
--                and (get(row,"isComplete")==false or get(row,"isComplete")==0))
--    if not live then
-+    if live and phase=="objectives" and native==false then
-+        local pending=linkedStockPending(q,root,place,result,stamp,row,index)
-+        -- Don't retain the new result across paints or derive a map from
-+        -- this caption. Revalidate only the already-visible linked child.
-+        if pending then return pending end
+diff --git a/NQT/LevelGuidePlanBoard.lua b/NQT/LevelGuidePlanBoard.lua
+--- a/NQT/LevelGuidePlanBoard.lua
++++ b/NQT/LevelGuidePlanBoard.lua
+@@ -167,6 +167,40 @@
+             if sheet:IsShown() and b:IsShown() and handlers.allowed() then fn() end
+         end)
+     end
++    -- Compare cards are pooled. An ordinary game event can put a
++    -- different plan under the same button between press and release.
++    -- A real mouse press belongs to the visible plan, not the widget.
++    local function sameCardPress(c,b,press)
++        return press and c.plan and b:IsVisible() and press.owner==AT.char
++            and press.preview==(sheet.preview~=nil) and press.chapter==(sheet.chapterOnly==true)
++            and press.label==b.caption:GetText()
++            and (press.plan==c.plan or samePreview(press.plan,c.plan))
 +    end
-+    if not (live and (phase=="turn_in" and (native==true or native==1)
-+        or phase=="objectives" and (native==false or native==0)
-+            and (get(row,"isComplete")==false or get(row,"isComplete")==0))) then
-         return {phase="unknown",text="Current quest phase not verified."}
++    local function recheckCardPress(c,b)
++        if b.planPress and not sameCardPress(c,b,b.planPress) then b.planPress=false end
++    end
++    local function cardButton(c,label,width,fn)
++        local b=theme.button(c,label,width,24,0,0,function(self,mouse)
++            if mouse=="LeftButton" then
++                local press=self.planPress
++                self.planPress=nil
++                if press~=nil and not sameCardPress(c,self,press) then return end
++            elseif mouse~=nil then return end
++            if sheet:IsShown() and self:IsShown() and handlers.allowed() then fn() end
++        end)
++        b:SetScript("OnMouseDown",function(self,mouse)
++            if mouse=="LeftButton" then
++                self.planPress=self:IsVisible() and c.plan and {
++                    plan=c.plan,owner=AT.char,label=self.caption:GetText(),
++                    preview=sheet.preview~=nil,chapter=sheet.chapterOnly==true,
++                } or false
++            end
++        end)
++        b:HookScript("OnHide",function(self)
++            if self.planPress~=nil then self.planPress=false end
++        end)
++        return b
++    end
+     local function rememberReview(p)
+         local t=p and p.token
+         if not (p and p.kind=="payout" and t and type(t.owner)=="table" and text(t.guid)
+@@ -388,7 +422,7 @@
+             local s={no=ink(theme,c,14,mint),title=ink(theme,c,14,white),detail=ink(theme,c,11,muted,true)}
+             c.steps[i]=s
+         end
+-        c.preview=button(c,"Preview",116,function()
++        c.preview=cardButton(c,"Preview",116,function()
+             if not c.plan then return end
+             sheet.chapterOnly,sheet.stepAnchor=nil,nil
+             if c.plan.kind=="payout" then
+@@ -411,13 +445,19 @@
+             else sheet.payoutReview=nil;sheet.preview=c.plan end
+             handlers.refresh()
+         end)
+-        c.use=button(c,"Use this plan",112,function()
++        c.use=cardButton(c,"Use this plan",112,function()
+             if not c.plan or c.plan.kind=="bag" or c.plan.kind=="payout" or c.plan.disposition~="actionable" then return end
+             handlers.use(c.plan,sheet.chapterOnly==true)
+         end)
+         return c
      end
-     local proof=call(AT.GetLevelGuideDungeonDossierLocation,q)
-@@ -438,7 +495,7 @@
-     if not restricted and #(cache.places or {})==0 then
-         item=itemStarter(node.id,result,scoped,cache.reason,who)
-     end
--    local phase=node.id~=quest and focusedLivePhase(cache,scoped,place,result,who) or nil
-+    local phase=node.id~=quest and focusedLivePhase(cache,scoped,place,result,who,q) or nil
-     if not phase and node.id~=quest and not scoped and review then
-         phase=externalObjectivePhase(q,node,place,result,who,review)
-         -- A proved current recipient does not depend on an old pickup map.
+     sheet.cards={card(),card()}
++    sheet:HookScript("OnHide",function()
++        for _,c in ipairs(sheet.cards) do
++            if c.preview.planPress~=nil then c.preview.planPress=false end
++            if c.use.planPress~=nil then c.use.planPress=false end
++        end
++    end)
+     local function hideStepPager(c)
+         c.stepFirst,c.stepPage,c.stepTotal=nil,nil,nil
+         c.stepRange:Hide();c.prevStep:Hide();c.nextStep:Hide()
+@@ -947,6 +987,10 @@
+                 end
+                 c.use:SetShown(canUse and not self.activeOneQuest)
+             end
++            -- Retire a changed press at the rebind even if this plan
++            -- returns to the same card before the eventual release.
++            recheckCardPress(c,c.preview)
++            recheckCardPress(c,c.use)
+         end
+         box(self.dungeons,self,w-102,h-33,88,24)
+         local nextMode,label
+diff --git a/NQT/LevelingActivityPlanner.lua b/NQT/LevelingActivityPlanner.lua
+--- a/NQT/LevelingActivityPlanner.lua
++++ b/NQT/LevelingActivityPlanner.lua
+@@ -2066,6 +2066,12 @@
+             placeID=s.currentPlaceID,questID=qid,actor=actor,entity=r[1],actorGUID=who,method="native_reward_dialog"}}
+ end
+ 
++-- Exact outdoor hand-in scenes checked with ordinary Forever QuestInfo,
++-- which does not contain the legacy isComplete alias.
++local stockOutdoorFinish={
++    [3823]={1428,9177,"Alliance"}, -- Oralius, Burning Steppes
++    [6042]={1423,11878,"Horde"}, -- Nathanos Blightcaller, Eastern Plaguelands
++}
+ -- A close, already earned, ordinary award is separate from the next-level
+ -- payout decision. It can interrupt leaving the zone; it does not replace
+ -- a current plan or supply a terrain/route claim.
+@@ -2083,12 +2089,29 @@
+             local place=candidate and candidate.place
+             local index=get(Q and Q.GetLogIndexForQuestID,q)
+             local row=id(index) and index<=512 and get(Q.GetInfo,index)
++            local legacy=payoutField(row,"isComplete")
++            local scene=stockOutdoorFinish[q]
++            local stock=scene and type(row)=="table" and ordinary(row.isComplete) and row.isComplete==nil
++                and c.stockQuestInfoReady==true and v.method=="native_ready_point"
++                and c.mapID==scene[1] and v.mapID==scene[1] and v.entity==scene[2] and c.faction==scene[3]
++                and payoutField(row,"questLogIndex")==index and payoutField(row,"isTask")==false
++                and payoutField(candidate and candidate.quest,"held")==true
++                and payoutField(candidate.quest,"status")=="Turn in"
++                and payoutField(s.listedQuestIDs,q)==true and payoutField(s.completed,q)==false
++            local requirements
+             if v.outdoor and place and place.id==s.currentPlaceID and place.map==c.mapID
+                 and payoutField(row,"questID")==q and payoutField(row,"title")==v.title
+                 and payoutField(row,"isHeader")==false and payoutField(row,"isHidden")==false
+-                and payoutField(row,"isTask")~=true
+-                and (payoutField(row,"isComplete")==1 or payoutField(row,"isComplete")==true)
+-                and get(Q.IsFailed,q)==false and circuitRequirements(v) then
++                and payoutField(row,"isTask")~=true and (legacy==1 or legacy==true or stock)
++                and get(Q.IsFailed,q)==false then
++                -- The caller already checked true native Ready, the
++                -- current typed point, and a positive reported reward.
++                -- Missing isComplete only permits proof of all actual
++                -- objective rows; it is never evidence by itself.
++                local inputs,exact=circuitRequirements(v,false,stock)
++                requirements=inputs and (not stock or exact==true)
++            end
++            if requirements then
+                 if chosen and math.abs(e.distance-chosen.yards)<=5 and
+                     (v.entity~=chosen.recipientEntity or v.x~=chosen.x or v.y~=chosen.y) then return end
+                 if not chosen or e.distance<chosen.yards or e.distance==chosen.yards and q<chosen.id then
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -98,140 +139,129 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2008
-+## Version: 1.5.2009
+-## Version: 1.5.2009
++## Version: 1.5.2010
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 diff --git a/NQT/PlayerILVL.lua b/NQT/PlayerILVL.lua
 --- a/NQT/PlayerILVL.lua
 +++ b/NQT/PlayerILVL.lua
-@@ -162,6 +162,12 @@
- local bottomInset=20
- local textMin,textMax,textStep=85,160,5
- local textPrefs={pct=100,tableTop=92}
-+local function textKeyOwner(scope)
-+    return scope and AT.db==scope.db and AT.char==scope.char and AT.db.enabled==true
-+        and AT.db.playerILVLEnabled==true and scope.window==window and scope.drawer==textPrefs.drawer
-+        and scope.slider==textPrefs.slider and safe(scope.window.IsVisible,scope.window)==true
-+        and safe(scope.drawer.IsVisible,scope.drawer)==true and safe(scope.slider.IsVisible,scope.slider)==true
-+end
- local function textPercent(n)
-     if not finite(n) then return 100 end
-     return math.max(textMin,math.min(textMax,math.floor(n/textStep+.5)*textStep))
-@@ -443,7 +449,26 @@
-     end
-     if e=="PLAYER_REGEN_DISABLED" then
-         pending=nil;clearTimer()
--        if shown(textPrefs.drawer) and textPrefs.slider and textPrefs.slider.EnableKeyboard then textPrefs.slider:EnableKeyboard(false) end
-+        local scope=textPrefs.keyboardOwner
-+        textPrefs.keyboardOwner=nil
-+        local s=textPrefs.slider
-+        if shown(textPrefs.drawer) and s and type(s.EnableKeyboard)=="function" then
-+            local prior=textPrefs.resumeKeyboard
-+            local owned=textKeyOwner(scope)
-+            local arming=owned or textKeyOwner(prior)
-+            local was=arming and safe(s.IsKeyboardEnabled,s)
-+            local off=pcall(s.EnableKeyboard,s,false)
-+            if owned and was==true and off then textPrefs.resumeKeyboard=scope
-+            elseif not off or not prior or not arming or was~=false then textPrefs.resumeKeyboard=nil end
-+        else textPrefs.resumeKeyboard=nil end
-+    elseif e=="PLAYER_REGEN_ENABLED" then
-+        local scope=textPrefs.resumeKeyboard
-+        textPrefs.resumeKeyboard=nil
-+        if textKeyOwner(scope) and safe(InCombatLockdown)==false then
-+            local s=scope.slider
-+            if safe(s.IsKeyboardEnabled,s)==false and type(s.EnableKeyboard)=="function"
-+                and pcall(s.EnableKeyboard,s,true) then textPrefs.keyboardOwner=scope end
-+        end
-     end
-     paint();paintHover()
-     if interest() then schedule() end
-@@ -522,7 +547,13 @@
-     local less=button(drawer,"NQTPlayerILVLTextLess","−",25,21);less:SetPoint("TOPLEFT",12,-32)
-     local more=button(drawer,"NQTPlayerILVLTextMore","+",25,21);more:SetPoint("TOPRIGHT",-12,-32)
-     local function setControlKey(on)
--        if slider.EnableKeyboard then slider:EnableKeyboard(on and not combat()) end
-+        textPrefs.keyboardOwner,textPrefs.resumeKeyboard=nil,nil
-+        if type(slider.EnableKeyboard)=="function" then
-+            local want=on and safe(InCombatLockdown)==false
-+            if pcall(slider.EnableKeyboard,slider,not not want) and want and type(AT.char)=="table" and AT.db then
-+                textPrefs.keyboardOwner={db=AT.db,char=AT.char,window=window,drawer=drawer,slider=slider}
-+            end
-+        end
-         safe(slider.SetPropagateKeyboardInput,slider,true)
-     end
-     local function showTextDrawer(on)
-diff --git a/NQT/QuestStartAlert.lua b/NQT/QuestStartAlert.lua
---- a/NQT/QuestStartAlert.lua
-+++ b/NQT/QuestStartAlert.lua
-@@ -315,7 +315,22 @@
-         end
-     ]])
-     RegisterStateDriver(button,"startercombat","[combat] locked; free")
-+    -- A rejected manual click can leave a verified queued offer behind the
-+    -- old popup. Recover only the two independently signed native starters.
-+    local queueWitness={[11446]=4264,[5791]=1100}
-+    local rejected
-+    local function sameRecovery(r)
-+        return r and enabled() and active==nil and not button:IsShown()
-+            and AT.db==r.db and AT.char==r.character and offers==r.queue
-+            and offers[1]==r.head and offers[2]==r.next
-+    end
-+    local function stillRetired(head)
-+        return call(C_Item and C_Item.GetItemCount,head.item,false,false,false,false)==0
-+            or call(quests.IsOnQuest,head.quest)==true
-+            or call(quests.IsQuestFlaggedCompleted,head.quest)==true
-+    end
-     button:SetScript("PreClick",function(_,key)
-+        rejected=nil
-         if locked() then return end
-         local offer=active
-         if not offer then hide(); return end
-@@ -326,10 +341,32 @@
-         end
-         local _,starters=snapshot(function(item) return item==offer.item end)
-         local entry=starters[offer.item]
--        if not enabled() or not entry or entry.quest~=offer.quest then hide() end
-+        if not enabled() or not entry or entry.quest~=offer.quest then
-+            local head,nextOffer=offers[1],offers[2]
-+            if key=="LeftButton" and enabled() and readable(AT.char,"table")
-+                and head and nextOffer and head.item==offer.item and head.quest==offer.quest
-+                and queueWitness[head.item]==head.quest and queueWitness[nextOffer.item]==nextOffer.quest then
-+                rejected={db=AT.db,character=AT.char,queue=offers,head=head,next=nextOffer}
-+            end
-+            hide()
-+        end
-     end)
-     button:SetScript("PostClick",function(_,key)
--        if key=="RightButton" and not locked() then refresh() end
-+        local r=rejected
-+        rejected=nil
-+        if key=="RightButton" and not locked() then refresh();return end
-+        if key~="LeftButton" or not sameRecovery(r) or call(InCombatLockdown)~=false
-+            or call(UnitFactionGroup,"player")~="Alliance" or not stillRetired(r.head) then return end
-+        local _,starters=snapshot(function(item) return item==r.head.item or item==r.next.item end)
-+        local head,nextOffer=starters[r.head.item],starters[r.next.item]
-+        if head and head.quest==r.head.quest or not nextOffer or nextOffer.quest~=r.next.quest then return end
-+        local info=call(bags.GetContainerItemQuestInfo,nextOffer.bag,nextOffer.slot)
-+        if not currentNativeOffer(info,nextOffer.quest) or itemAt(nextOffer.bag,nextOffer.slot)~=nextOffer.item
-+            or not sameRecovery(r) or call(InCombatLockdown)~=false then return end
-+        table.remove(offers,1)
-+        -- Set up only the next popup. The native action phase of this
-+        -- click has already passed; another hardware click is required.
-+        render(starters)
-     end)
-     button:SetScript("OnEnter",function(self)
-         if not active or not GameTooltip then return end
-diff --git a/NQT/SmartBuff.lua b/NQT/SmartBuff.lua
---- a/NQT/SmartBuff.lua
-+++ b/NQT/SmartBuff.lua
-@@ -104,7 +104,7 @@
-     if not AT.db or not ordinary(key) or key~="hawk" and key~="beast" then return false end
-     if AT.db.smartBuffHunterAspect~=key then
-         AT.db.smartBuffHunterAspect=key
--        if AT.RefreshSmartBuff then AT.RefreshSmartBuff() end
-+        if shortClass()=="HUNTER" and AT.RefreshSmartBuff then AT.RefreshSmartBuff() end
-     end
-     return true
+@@ -68,26 +68,39 @@
  end
+ local function add(unit)
+     local guid=id(unit)
+-    if not guid or roster[guid] then return end
++    if not guid then return end
++    if roster[guid] then return guid end
+     local name=safe(GetUnitName,unit,true) or safe(UnitName,unit)
+     if type(name)~="string" or name=="" or name==UNKNOWNOBJECT then return end
+     local _,class=safe(UnitClass,unit)
+     local row={guid=guid,unit=unit,name=name,class=class}
+     roster[guid]=row;ordered[#ordered+1]=row
+-end
+-local function rebuild(reset)
++    return guid
++end
++local function rebuild(reset,proveHoverRoster)
+     ordered,roster={},{}
+-    add("player")
+-    local n=safe(GetNumGroupMembers)
+-    n=finite(n) and math.max(0,math.min(40,math.floor(n))) or 0
+-    if safe(IsInRaid)==true then
+-        for i=1,n do add("raid"..i) end
++    local self=add("player")
++    local count=safe(GetNumGroupMembers)
++    local n=finite(count) and math.max(0,math.min(40,math.floor(count))) or 0
++    local raid=safe(IsInRaid)
++    local raidSelf
++    if raid==true then
++        for i=1,n do
++            local guid=add("raid"..i)
++            if proveHoverRoster and guid and guid==self then raidSelf=true end
++        end
+     elseif n>1 then
+         for i=1,math.min(n-1,4) do add("party"..i) end
+     end
+     for k in pairs(cache) do if reset or not roster[k] then cache[k]=nil end end
+     for k in pairs(attempted) do if reset or not roster[k] then attempted[k]=nil end end
+     for k in pairs(retries) do if reset or not roster[k] then retries[k]=nil end end
++    -- The old normalization is fine for drawing a partial list, but cannot
++    -- prove a nearby hover actor is no longer in the group.
++    if proveHoverRoster and count==n then
++        if n==0 then return raid==false and #ordered==1 end
++        return n>=2 and ((raid==true and raidSelf) or (raid==false and n<=5)) and #ordered==n
++    end
+ end
+ local function fill(f,r,g,b,a)
+     local art="Interface/Buttons/WHITE8X8"
+@@ -327,12 +340,18 @@
+     local v=safe(UnitIsConnected,r.unit)~=false and levelText(current(r))
+     return "Equipped item level: "..(v or "Unavailable")
+ end
+-local function paintHover()
++local function paintHover(completeRoster)
+     local h=hover
+-    if not h or not shown(GameTooltip) or tooltipUnit(GameTooltip)~=h.guid or not roster[h.guid] then return end
++    if not h or not shown(GameTooltip) or tooltipUnit(GameTooltip)~=h.guid then return end
++    local r=roster[h.guid]
++    local remove=completeRoster and (not r or (r.unit=="player" and #ordered<2))
++    if not r and not remove then return end
+     local fs=h.index and _G["GameTooltipTextLeft"..h.index]
+-    if fs and safe(fs.GetText,fs)==h.text then
+-        h.text=tipString(roster[h.guid]);fs:SetText(h.text)
++    if remove then
++        if fs and safe(fs.GetText,fs)==h.text then fs:SetText("") end
++        hover=nil
++    elseif fs and safe(fs.GetText,fs)==h.text then
++        h.text=tipString(r);fs:SetText(h.text)
+     end
+ end
+ local function tooltip(t)
+@@ -442,8 +461,9 @@
+         paintHover();paint();schedule()
+         return
+     end
++    local hoverRoster
+     if e=="GROUP_ROSTER_UPDATE" or e=="PLAYER_ENTERING_WORLD" or e=="UNIT_NAME_UPDATE" then
+-        rebuild(e=="PLAYER_ENTERING_WORLD")
++        hoverRoster=rebuild(e=="PLAYER_ENTERING_WORLD",e=="GROUP_ROSTER_UPDATE" and hover~=nil)
+         if shown(window) then layoutWindow() end
+         if pending and not roster[pending.guid] then pending=nil;clearTimer() end
+     end
+@@ -470,7 +490,7 @@
+                 and pcall(s.EnableKeyboard,s,true) then textPrefs.keyboardOwner=scope end
+         end
+     end
+-    paint();paintHover()
++    paint();paintHover(hoverRoster)
+     if interest() then schedule() end
+ end
+ local function makeWindow()
+diff --git a/NQT/QuestLeftovers.lua b/NQT/QuestLeftovers.lua
+--- a/NQT/QuestLeftovers.lua
++++ b/NQT/QuestLeftovers.lua
+@@ -343,6 +343,10 @@
+     local covered=completeLog and "quest-log coverage verified" or "quest-log coverage not verified"
+     return "Bag marks: "..(enabled() and "enabled" or "disabled").."; "..covered.."; "..shown.." visible badges."
+ end
++local badgeRefreshEvents = {
++    QUEST_LOG_UPDATE=true, QUEST_ACCEPTED=true, QUEST_REMOVED=true,
++    QUEST_TURNED_IN=true, BAG_UPDATE_DELAYED=true,
++}
+ function AT.InitQuestLeftovers()
+     if type(SlashCmdList)=="table" then
+         SLASH_NEXUSQUESTBAGDIAGNOSTICS1="/nqtbag"
+@@ -357,6 +361,12 @@
+     local scheduled
+     local function refresh() scheduled=nil;AT.RefreshQuestLeftovers() end
+     frame:SetScript("OnEvent",function(_,event,qid,isReplay)
++        -- The independent tooltip link still needs discovery through load,
++        -- bag-open and world-entry events. Skip badge-only invalidations once
++        -- its current tooltip is hooked and badges were explicitly disabled.
++        if badgeRefreshEvents[event] and AT.db
++            and (AT.db.questLeftoverMarks==false or AT.db.enabled==false)
++            and hookedTooltips[GameTooltip] then return end
+         if event=="QUEST_TURNED_IN" then remember(qid)
+         elseif event=="QUEST_REMOVED" and not isReplay then remember(qid,true) end
+         -- Hide every old badge immediately before the next inventory/log pass.
