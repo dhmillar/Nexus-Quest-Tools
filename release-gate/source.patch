@@ -1,354 +1,204 @@
 diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -20152,6 +20152,30 @@
-         local choice=browseAreas[mode or w.mode]
-         if choice and choice.owner==AT.char and choice.guid==safe(UnitGUID,"player") then return choice.id end
-     end
-+    function w:RememberDormantDungeonPrep()
-+        if w.mode=="dungeons" and w:IsShown() and not (w.batchView and w.batchView:IsShown()) then
-+            w.browseDormantPrep=nil
-+            if w.temporaryDungeonReview then return end
-+            local r,p,q=w.result,w.dungeonPlan,w.selectedQuest
-+            local scope=r and r.levelingOfferIdentity
-+            local check
-+            if p and scope and scope.owner==AT.char and p.id==w.renderedPlaceID then
-+                if p.id=="dungeon:scholomance" and not q and p.entryBarrier then
-+                    check=AT.CheckScholomanceDoorBagChange
-+                elseif p.id=="dungeon:dire maul" and p.paladinCharger and p.paladinCharger.questID==q then
-+                    check=AT.CheckPaladinChargerBagChange
-+                elseif p.id=="dungeon:gnomeregan" and q==2930 and p.gnomereganGate and p.gnomereganGate.questID==q then
-+                    local stage=p.gnomereganGate.stage
-+                    if stage=="white_missing" or stage=="card_unknown" or type(stage)=="string" and stage:match("^terminal_[a-d]$") then
-+                        check=AT.CheckGnomereganGateBagChange
-+                    end
-+                end
-+            end
-+            -- Keep the identity of a previously visible preparation, not its
-+            -- carried count. Only the existing BAG event may dirty it.
-+            w.browseDormantPrep=check and {result=r,scope=scope,place=p.id,quest=q,check=check} or nil
-+        end
-+    end
-     local function rememberCurrentBrowseTab()
-         -- Only the explicit choice belongs to the tab; an automatically
-         -- displayed row, a Journey selection, or a route never does.
-@@ -20189,6 +20213,9 @@
-     for _,d in ipairs(tabs) do
-         local mode=d[1]
-         w.tabs[mode]=button(w.sectionNav,d[2],d[3],21,0,0,function()
-+            local dormantPrep=w.mode=="questSearch" and w.questSearchPanel and w.questSearchPanel:IsVisible()
-+                and w.browseDormantPrep
-+            w.browseDormantPrep=nil
-             -- Dungeon recommendations depend on level bands. An explicit
-             -- tab click can precede the queued level-up redraw.
-             if mode=="dungeons" and (w:HasQueuedGuideCensus() or w:HasGuideLevelChanged()
-@@ -20219,6 +20246,16 @@
-             -- The normal Browse renderer revalidates owner and quest
-             -- phase against its current census, then applies user filters.
-             w.selection,w.selectedQuest,w.browseQuest=choice and choice.place or rememberedBrowseArea(),nil,choice
-+            -- Recheck only the same dirty preparation before its ordinary
-+            -- Browse paint. If the census was rebuilt its new cache is enough.
-+            if dormantPrep and dormantPrep.dirty and w.result==dormantPrep.result
-+                and w.result.levelingOfferIdentity==dormantPrep.scope and dormantPrep.scope.owner==AT.char
-+                and dormantPrep.place==w.selection and dormantPrep.quest==(choice and choice.id)
-+                and (not choice or choice.owner==AT.char and choice.guid==dormantPrep.scope.guid)
-+                and dormantPrep.scope.guid==safe(UnitGUID,"player")
-+                and dormantPrep.scope.faction==safe(UnitFactionGroup,"player") then
-+                safe(dormantPrep.check,w.result,dormantPrep.quest)
-+            end
-             w.followSelection=w.selection~=nil
-             local anchor=w.browseAreaScroll[mode]
-             w.restoreBrowseAreaAnchor=nil
-@@ -20426,6 +20463,7 @@
-                 w.searchPayoutFromAuto=view and view.areaMode=="leveling" and view.GetLevelingColdScope
-                     and view:GetLevelingColdScope()~=nil and w.result and w.result.levelingOfferIdentity or nil
-             end
-+            w:RememberDormantDungeonPrep()
-             if w.batchView then
-                 local p=w.batchView.areaPicker
-                 if p and p.expeditionFollow then p.expeditionFollow:PauseForReview() end
-@@ -21455,6 +21493,7 @@
-     end
-     w:SetScript("OnHide",function()
-         w.dungeonChainSettlement=nil
-+        w.browseDormantPrep=nil
-         w.deferredSearchPayout,w.searchPayoutFromAuto=nil,nil
-         w.browseBankDraw=nil
-         w.dungeonDossierInputEpoch=(w.dungeonDossierInputEpoch or 0)+1
-@@ -21595,6 +21634,12 @@
-             safe(AT.InvalidateLevelGuideBagStarts)
-             local result=w.result
-             if w:IsShown() and result then
-+                local dormantPrep=w.browseDormantPrep
-+                if dormantPrep and w.mode=="questSearch" and w.questSearchPanel and w.questSearchPanel:IsVisible()
-+                    and dormantPrep.result==result and dormantPrep.scope==result.levelingOfferIdentity
-+                    and dormantPrep.scope.owner==AT.char then
-+                    dormantPrep.dirty=true -- no bag reads while Browse is covered
-+                end
-                 if w:HasVisibleDungeonCollectionChange() then queueRefresh() end
-                 local prep=w.dungeonPlan and w.dungeonPlan.preparation
-                 if w.mode=="dungeons" and prep and prep.toolProof and not (w.batchView and w.batchView:IsShown())
-diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -39,7 +39,7 @@
-     return ordinary(s) and type(s)=="string" and s~="" and #s<256 and not s:find("[|%z\1-\31\127]") and s or nil
+@@ -4571,7 +4571,7 @@
+         end
+         if h and (q==704 or q==4123 or q==4132 or q==4134 or q==4136 or q==7201 or q==5214
+             or q==7064 or q==7065 or q==7066 or q==7067 or q==7068 or q==7070 or q==1199 or q==1200 or q==6561 or q==6563 or q==6564 or q==6565 or q==6921 or q==3341 or q==96773 or q==97196 or q==6626 or q==3636 or q==6521 or q==2198 or q==2199 or q==2283 or q==2318 or q==2338 or q==2340 or q==2341) then
+-            local handoffMap,actor,note=AT.GetHeldDungeonExteriorHandoff(q)
++            local handoffMap,actor,note=AT.GetHeldDungeonExteriorHandoff(q,rawCurrent,reported)
+             if handoffMap and zones[handoffMap] then
+                 p,outdoors=zones[handoffMap],true
+                 dungeonCensus.exterior[q]={map=handoffMap,ready=true,actor=actor,text=note}
+@@ -8117,12 +8117,13 @@
+     local i=safe(Q and Q.GetLogIndexForQuestID,qid)
+     local row=positive(i) and i==floor(i) and safe(Q and Q.GetInfo,i)
+     -- Objective APIs may retain metadata after the quest leaves the log.
+-    return type(row)=="table" and field(row,"questID")==qid
++    local held=type(row)=="table" and field(row,"questID")==qid
+         and plain(row.isHeader) and row.isHeader~=true
+         and plain(row.isHidden) and row.isHidden~=true
+         and (not expectedTitle or not (field(row,"isTask")==true or not plain(row.isTask))
+             and field(row,"title")==expectedTitle)
+         and safe(Q and Q.IsOnQuest,qid)==true
++    return held,held and row or nil
  end
- local function logCount(v) return ordinary(v) and type(v)=="number" and v>=0 and v<=512 and v%1==0 end
--local function questlogSlots(Q,snapshot)
-+local function questlogSlots(Q,snapshot,why)
-     local entries,n=read(Q and Q.GetNumQuestLogEntries)
-     if not logCount(entries) and not logCount(n) then entries,n=read(_G.GetNumQuestLogEntries) end
-     local ceiling=read(Q and Q.GetMaxNumQuestsCanAccept)
-@@ -68,7 +68,7 @@
-             local least=math.max(n,listed+pending)
-             if least>=ceiling then return 0 end
-             local most=math.max(n,listed)+pending
--            if most>=ceiling then return end
-+            if most>=ceiling then return nil,why and "pending_overlap" or nil end
-             return ceiling-most -- every returned free slot is defensible
-         end
-         return math.max(0,ceiling-n)
-@@ -5416,7 +5416,7 @@
-         -- destination recommendation. Verified offers are still forecasts
-         -- when the character has no space to accept anything.
-         local best=zones[1]
--        local slots=questlogSlots(C_QuestLog,w.result)
-+        local slots,basis=questlogSlots(C_QuestLog,w.result,true)
-         if id(w.result.level) and w.result.level<60 and slots==0 then return nil,nil,"full" end
-         local follow=picker.expeditionFollow
-         if not (self.preview or self.followHere or self.chosen or self.chapterRun or self.roadbook
-@@ -5444,7 +5444,7 @@
-                 if (a.reputationStarts or 0)>0 or (a.materialChecks or 0)>0 then return nil,nil,"scout" end
-             end
-         end
--        return best,1
-+        return best,1,nil,nil,basis
-     end
-     paint(desk,dark):SetAllPoints()
-     local band=paint(desk,{.105,.088,.063,1})
-@@ -9868,6 +9868,16 @@
-         self.unlock.caption:SetText(self.readingGate and "Show next chapter" or "Read prerequisite")
-         self.unlock:Show()
-     end
-+    function pane:PaintCapacityOverlapHandIn(work)
-+        self.tag:SetText("ALREADY IN YOUR LOG / READY TO HAND IN")
-+        self.title:SetText("Turn in a quest here")
-+        self.summary:SetText(work.name.." / Return to "..work.actor..".")
-+        self.next:SetText("No new quest slot needed. Quest-log space for new pickups is still unknown.")
-+        self.action:Hide()
-+        self.compare.caption:SetText("Compare future pickups")
-+        place(self.compare,self,15,154,156,28)
-+        self.compare:Show()
-+    end
-     function pane:PaintLocalOfferWait(hasZones)
-         self.title:SetText("Waiting for local quest offers")
-         self.summary:SetText("WoW hasn't reported a readable quest list for your current zone. This doesn't mean you're out of quests.")
-@@ -15448,6 +15458,107 @@
-             -- Preserve any independent existing ready-payout money work.
-         end
-     end
-+    function frame:ReadCapacityOverlapHandIn(selected,basis)
-+        local s,c,Q=w.result,self.activityContextForBoard,C_QuestLog
-+        local stamp=s and s.levelingOfferIdentity
-+        local chart=s and s.currentMap
-+        if not (basis=="pending_overlap" and s and s.pickupCapacity=="unknown" and s==prospectCensus
-+            and logCount(s.pendingLogSlots) and s.pendingLogSlots>0 and id(chart) and s.currentPlaceID=="zone:"..chart
-+            and stamp and c and Q and stamp.owner==AT.char and stamp.guid and stamp.guid==c.guid
-+            and c.owner==stamp.owner and c.faction==stamp.faction
-+            and (c.faction=="Alliance" or c.faction=="Horde") and c.level==stamp.level and c.level==s.level
-+            and c.mapID==chart and c.rawMapID==chart and stamp.rawMapID==chart and s.rawPlayerMap==chart
-+            and c.slots==nil and c.inInstance==false and c.onTaxi==false and c.raid==false
-+            and self:GetLevelingColdScope() and not self.dungeonManualOwner and not w:HasQueuedGuideCensus()
-+            and not (desk.autoOpenPickup or desk.localPickupNotice or desk.legChoice or desk.pickupHandoff)
-+            and selected.kind=="zone" and selected.here and selected.map==chart and selected.id==s.currentPlaceID) then return end
-+        local first=selected.rows and selected.rows[1]
-+        local source=first and selected.sources and selected.sources[first.id]
-+        if not (first and first.actionable and first.action=="pick_up" and not first.partyDeferred
-+            and source and source.offerMap==chart and source.quest and source.quest.waitingForSpace=="unknown") then return end
-+        local function opened(f)
-+            return f and (read(f.IsVisible,f)==true or read(f.IsShown,f)==true)
-+        end
-+        if opened(_G.QuestFrame) or opened(_G.GossipFrame) then return end
-+        local phases=s.levelingLocalHeldPhases
-+        if type(phases)~="table" then return end
-+        local quest,phase,seen
-+        for key,v in pairs(phases) do
-+            seen=(seen or 0)+1
-+            if seen>24 then return end
-+            if v.phase=="Turn in" and id(key) and s.listedQuestIDs and s.listedQuestIDs[key]
-+                and s.completed and s.completed[key]==false
-+                and not (s.hiddenQuestIDs and s.hiddenQuestIDs[key] or s.retiredPending and s.retiredPending[key]
-+                    or s.duplicateListedQuestIDs and s.duplicateListedQuestIDs[key]) then
-+                if quest then return end
-+                quest,phase=key,v
+ 
+ -- Exact named Forever 71139 QuestObjective type-19 records (Efficient
+@@ -12519,17 +12520,61 @@
+     if item==4610 and need==4 and have>=0 and have<4 then return 1418,have end
+ end
+ 
+-function AT.GetHeldDungeonExteriorHandoff(qid)
++function AT.GetHeldDungeonExteriorHandoff(qid,censusChart,censusLevel)
+     local spec=dungeonExteriorHandoffs[qid]
+-    if not spec or not exactVisibleProgressHold(qid) then return end
++    if not spec then return end
++    local held,log=exactVisibleProgressHold(qid)
++    if not held then return end
+     local faction=safe(UnitFactionGroup,"player")
+-    if (faction~="Alliance" and faction~="Horde") or spec[2] and faction~=spec[2]
+-        or safe(Q and Q.IsFailed,qid)==true or safe(Q and Q.GetQuestUiMapID,qid,false)~=spec[1]
++    if (faction~="Alliance" and faction~="Horde") or spec[2] and faction~=spec[2] then return end
++    local failed=safe(Q and Q.IsFailed,qid)
++    if failed==true or safe(Q and Q.GetQuestUiMapID,qid,false)~=spec[1]
+         or outdoor(spec[1])~=spec[1] then return end
+     local ready=safe(Q and Q.ReadyForTurnIn,qid)
+     if not plain(ready) or ready~=true and ready~=1 then return end
+     local list=safe(Q and Q.GetQuestObjectives,qid)
+     if not plain(list) or type(list)~="table" then return end
++    if (qid==704 or qid==5214 or qid==7201) and censusChart==spec[1] and failed==false
++        and Q==C_QuestLog and M==C_Map and plain(AT.char) and type(AT.char)=="table"
++        and field(field(AT.char,"levelGuideTurnIns"),qid)~=true and positive(censusLevel) and censusLevel<=60 and getmetatable(list)==nil
++        and next(list)==1 and next(list,1)==nil then
++        -- Stock single-item counters need not expose private item or
++        -- objective IDs. Recover only these signed local Ready hand-ins
++        -- from the exact count-first native caption and full counter.
++        local row=list[1]
++        local otype=field(row,"objectiveType")
++        local d=field(AT.ForeverLevelGuideQuests,qid)
++        local recipe=field(d,10)
++        local item=field(recipe,1)
++        local name=field(AT.ForeverQuestItemNames,spec[5])
++        if field(row,"type")=="item" and getmetatable(row)==nil and plain(row.objectiveType) and (otype==nil or otype==1)
++            and field(row,"finished")==true and field(row,"numFulfilled")==spec[6] and field(row,"numRequired")==spec[6]
++            and validName(name) and field(row,"text")==("%d/%d %s"):format(spec[6],spec[6],name)
++            and field(d,4)==81 and positive(field(d,1)) and censusLevel>=d[1]
++            and field(log,"title")==field(d,9) and field(log,"level")==field(d,2)
++            and field(log,"isHeader")==false and field(log,"isHidden")==false and field(log,"isTask")==false
++            and type(recipe)=="table" and #recipe==1 and field(item,1)==2
++            and field(item,2)==spec[5] and field(item,3)==spec[6] then
++            local stockKeys={type=true,text=true,finished=true,numFulfilled=true,numRequired=true,objectiveType=true}
++            local stock=true
++            for k in pairs(row) do
++                if not plain(k) or not stockKeys[k] then stock=false;break end
 +            end
-+        end
-+        if not quest then return end
-+        local q
-+        for _,area in ipairs(s.places or {}) do
-+            if area.id==s.currentPlaceID and area.kind=="zone" and area.map==chart then
-+                if #(area.quests or {})>512 then return end
-+                for _,entry in ipairs(area.quests or {}) do
-+                    if entry.id==quest then
-+                        if q then return end
-+                        q=entry
-+                    end
++            if stock and safe(Q and Q.IsQuestFlaggedCompleted,qid)==false
++                and safe(Q and Q.IsQuestDisabledForSession,qid)==false and safe(Q and Q.IsRepeatableQuest,qid)==false
++                and safe(IsInInstance)==false
++                and safe(UnitOnTaxi,"player")==false then
++                local locale=safe(GetLocale)
++                local version,build=safe(GetBuildInfo)
++                build=tonumber(build)
++                if (locale=="enUS" or locale=="enGB") and version=="1.60.1"
++                    and (build==71139 or build==71309 or build==71346)
++                    and safe(C_Item and C_Item.GetItemNameByID,spec[5])==name then
++                    return spec[1],spec[3],spec[7]
 +                end
-+                break
 +            end
 +        end
-+        if not (q and q.held and q.confirmed and q.fits and q.eligible==true and q.status=="Turn in"
-+            and safeTitle(q.name) and q.name==phase.name and not (q.lowXP or q.journeyFailed or q.journeyUnavailable
-+                or q.journeyActiveRepeat or q.journeyLiveIncomplete or q.journeyDialogActor or q.journeyReadyElsewhere
-+                or q.levelingStandingGate or q.levelingReputationDelay or q.levelingPayoutDelay
-+                or q.levelingCentaurPayout or q.waitingForWool or q.waitingForSilk
-+                or c.owner.levelGuideTurnIns and c.owner.levelGuideTurnIns[quest])) then return end
-+        -- Both proofs belong to the current paint. A recorded actor alone
-+        -- cannot promote a hand-in, and no additional POI read is needed.
-+        local rows=type(s.capturedPOIs)=="function" and s.capturedPOIs(chart)
-+        if not ordinary(rows) or type(rows)~="table" or #rows==0 or #rows>128 then return end
-+        local point,actor,count
-+        for i,r in pairs(rows) do
-+            if not (id(i) and i<=#rows and ordinary(r) and type(r)=="table" and id(r.questID)) then return end
-+            count=(count or 0)+1
-+            if r.questID==quest then
-+                if point or not (ordinary(r.isQuestStart) and r.isQuestStart==false
-+                    and ordinary(r.inProgress) and r.inProgress==false
-+                    and read(AT.LevelGuideMapOfferOwnsChart,r,chart,chart)==true
-+                    and ordinary(r.isMapTransition) and (r.isMapTransition==nil or r.isMapTransition==false)
-+                    and ordinary(r.isHidden) and (r.isHidden==nil or r.isHidden==false)
-+                    and ordinary(r.x) and type(r.x)=="number" and r.x>0 and r.x<1
-+                    and ordinary(r.y) and type(r.y)=="number" and r.y>0 and r.y<1) then return end
-+                actor=safeTitle(r.questGiverName)
-+                if not actor then return end
-+                point=r
-+            end
-+        end
-+        if not point or count~=#rows then return end
-+        local authored=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[quest]
-+        if type(authored)~="table" or #authored==0 or #authored>8 then return end
-+        local side=c.faction=="Alliance" and 1 or 2
-+        local signed
-+        for _,r in ipairs(authored) do
-+            if r[4]==1 and (r[6]==0 or r[6]==side) then
-+                if r[1]~=chart or r[7]~=actor or not id(r[5]) or signed and signed~=r[5]
-+                    or not (type(r[2])=="number" and type(r[3])=="number")
-+                    or not (math.abs(r[2]-point.x)+math.abs(r[3]-point.y)<=.0002) then return end
-+                signed=r[5]
-+            end
-+        end
-+        if not signed or read(UnitIsDeadOrGhost,"player")~=false then return end
-+        -- The general Ready helper accepts a stale complete log flag in
-+        -- some paths. This optional foreground needs an explicit live yes.
-+        local held,now=exactVisibleNativeHold(Q,quest,true)
-+        if not (held and now.isHeader==false and now.isHidden==false and ordinary(now.isTask) and now.isTask==false
-+            and safeTitle(now.title)==q.name and (now.isComplete==true or now.isComplete==1)
-+            and explicitNativeReady(Q,quest) and read(Q.IsQuestFlaggedCompleted,quest)==false
-+            and read(Q.IsFailed,quest)==false and read(Q.IsQuestDisabledForSession,quest)==false
-+            and read(Q.IsRepeatableQuest,quest)==false and read(Q.GetRequiredMoney,quest)==0) then return end
-+        return {name=q.name,actor=actor}
 +    end
-     local function updateAreas(guideKey)
-         frame.mainOutdoorDungeonWatch=nil
-         if emptyPane then
-@@ -15510,12 +15621,12 @@
-                 (frame.areaMode==nil or frame.areaMode=="allAreas"),guideKey)
-         end
-         local recordedOnly
--        local selected,rank,chapterReview,scoutRecovery,retainedOfferVerified
-+        local selected,rank,chapterReview,scoutRecovery,retainedOfferVerified,capacityBasis
-         if planner then
-             -- A chart being browsed is never evidence of where the player is.
-             -- Keep verified areas accessible in Top 10 while location loads.
-             if desk then
--                if knownLocation then selected,rank,scoutRecovery,retainedOfferVerified=desk:Choice(topZones,areas) end
-+                if knownLocation then selected,rank,scoutRecovery,retainedOfferVerified,capacityBasis=desk:Choice(topZones,areas) end
-                 if not retainedOfferVerified then chapterReview=desk:ChapterReview(areas) end
-                 if chapterReview then selected,rank=nil,nil end
-             elseif knownLocation then selected=topZones[1] end
-@@ -15624,6 +15735,15 @@
-                 frame.exteriorPrepPoints,frame.exteriorPrepCensus=points,points and w.result or nil
-                 frame.nearbyExteriorPrep=frame:NearestExteriorPrep(points,exteriorScene)
-             end
-+        end
-+        local capacityHandIn
-+        if planner and selected and not capped and capacityBasis=="pending_overlap" and emptyPane and emptyPane.compare
-+            and not (chapterReview or visitWork or autoNext or automaticPayout or nearbyFinish or afterRun
-+                or finalObjective or frame.nearbyExteriorPrep or frame.mainTurnIn
-+                or frame.activityDecision and (frame.activityDecision.payout
-+                    or frame.activityDecision.winner and frame.activityDecision.winner.disposition=="actionable")) then
-+            capacityHandIn=frame:ReadCapacityOverlapHandIn(selected,capacityBasis)
-+            if capacityHandIn then selected,rank,focusedArea,scoutRecovery=nil,nil,nil,"capacity_hand_in" end
-         end
-         if desk then
-             desk.explore:SetShown(not not (top and knownLocation and selected and #selected.rows>0))
-@@ -15826,7 +15946,7 @@
-             if top and knownLevel and knownLocation and not capped and w.result.localStarterUnreadable then
-                 emptyPane:PaintLocalOfferWait(false)
-             end
--            local live=planner and knownLocation and not capped and frame.activityDecision
-+            local live=not capacityHandIn and planner and knownLocation and not capped and frame.activityDecision
-             local bag=autoNext and autoNext.kind=="bag" and autoNext or live and live.bags and live.bags[1]
-             local dungeonPlan=live and nextDungeonAlternatives(live)
-             local held=live and live.heldDungeons and live.heldDungeons[1]
-@@ -15857,14 +15977,16 @@
-             local partyWork=visitWork or handin or pickup or personal or exterior
-             local outdoorWork,stalledWork,reputationWork
-             -- A bag starter that cannot use a slot should not hide work already in the log.
--            if planner and knownLevel and knownLocation and not capped
-+            if not capacityHandIn and planner and knownLevel and knownLocation and not capped
-                 and not (chapterReview or autoNext or payout or frame.dungeonManualOwner or partyWork)
-                 and (not bag or scoutRecovery=="full" and w.result.pickupCapacity=="full"
-                     and frame.activityContextForBoard and frame.activityContextForBoard.slots==0
-                     and bag.disposition=="blocked") then
-                 outdoorWork,stalledWork,reputationWork=emptyPane:ReadCurrentWork()
-             end
--            if chapterReview then
-+            if capacityHandIn then
-+                emptyPane:PaintCapacityOverlapHandIn(capacityHandIn)
-+            elseif chapterReview then
-                 emptyPane:PaintChapter(chapterReview,#topZones>0)
-             elseif partyWork then
-                 emptyPane:PaintCurrentPartyWork(partyWork)
+     if qid==2318 or qid==2341 then
+         -- These native records are conversations, not collection counters.
+         if next(list)==nil then return spec[1],spec[3],spec[7] end
 diff --git a/NQT/LevelGuideQuestSearch.lua b/NQT/LevelGuideQuestSearch.lua
 --- a/NQT/LevelGuideQuestSearch.lua
 +++ b/NQT/LevelGuideQuestSearch.lua
-@@ -1894,9 +1894,9 @@
-         self.selected,self.selectedRow=quest.id,quest
-         if not branch then self.treeOffset=0;self.expandedBranches={};self.fullChain=false
-         elseif not self.fullChain then self.treeOffset=0 end
--        self:RefreshTree(true)
-+        self:RefreshTree(true,branch and self.fullChain)
-         -- A catalog result shows the beginning of its connected chain.
--        -- Choosing one of those full-chain rows keeps the current viewport.
-+        -- A full-chain row keeps its viewport unless it moves out of view.
-         if not branch then self:ShowLeftTab("map") else self:RefreshResults() end
-     end
-     function pane:UpdateChainView()
-@@ -1994,7 +1994,7 @@
-         self:PaintTree(treeOnly)
-         return true
-     end
--    function pane:RefreshTree(force)
-+    function pane:RefreshTree(force,keepSelectedInView)
-         if not self.rightW or not pane:IsShown() then return end
-         local provider,path=AT.GetLevelGuideQuestSearchChain,AT.GetLevelGuideQuestSearchPath
-         if self.tree and self.treeQuest==self.selected and self.treeRevision==self.progressRevision
-@@ -2015,6 +2015,13 @@
+@@ -1791,7 +1791,8 @@
+             if tab(raw) and idOf(raw.id) then
+                 local group=s(raw.zoneKey,nil) or (idOf(raw.zoneKey) and raw.zoneKey) or "unknown"
+                 picks[#picks+1]={id=raw.id,title=s(raw.title,("Quest #%d"):format(raw.id)),zoneKey=group,
+-                    source=s(raw.source,nil),observedBuild=idOf(raw.observedBuild),zoneLabel=s(raw.zoneLabel,"Unknown area"),level=idOf(raw.level),completed=raw.completed==true}
++                    source=s(raw.source,nil),observedBuild=idOf(raw.observedBuild),zoneLabel=s(raw.zoneLabel,"Unknown area"),level=idOf(raw.level),
++                    completed=raw.completed==true,currentPaidRepeat=raw.currentPaidRepeat==true or nil}
+             end
+             if #picks>=self.resultCap then break end
          end
-         arrangeTree(self.tree,self.selected)
-         self:UpdateChainView()
-+        if keepSelectedInView then
-+            local at=self.chainView.index[self.selected]
-+            -- The clicked quest may move when it becomes the new spine.
-+            -- Keep it visible with the smallest possible scroll adjustment.
-+            if at and at<=self.treeOffset then self.treeOffset=at-1
-+            elseif at and at>self.treeOffset+self.treeCap then self.treeOffset=at-self.treeCap end
-+        end
-         self:PaintTree()
+@@ -1821,7 +1822,7 @@
+             and progress.historyAvailable==true and progress.logComplete==true then
+             for i=1,min(8,#picks) do
+                 local row=picks[i]
+-                if not row.completed and row.source~="archive" and row.source~="internal" then
++                if not (row.completed or row.currentPaidRepeat) and row.source~="archive" and row.source~="internal" then
+                     lateCandidates=lateCandidates or {};lateCandidates[row.id]=true
+                 end
+             end
+diff --git a/NQT/LevelGuideQuestSearchData.lua b/NQT/LevelGuideQuestSearchData.lua
+--- a/NQT/LevelGuideQuestSearchData.lua
++++ b/NQT/LevelGuideQuestSearchData.lua
+@@ -514,6 +514,22 @@
      end
- 
+     local complete,checked=0,0
+     local evidenceAvailable=countProgress and snapshot.historyAvailable==true
++    local repeatScope=countProgress and snapshot.collapsedLogGap and field(field(AT,"levelGuideBrowseRepeat"),"ids")
++    local function currentPaidRepeat(q)
++        if field(snapshot.hiddenLogged,q)==true then return end
++        -- The already signed normal repeat can be current in a collapsed
++        -- log. Probe only a matched historical completion, once per snapshot.
++        local receipt=snapshot.collapsedRepeats
++        if not receipt then receipt={};snapshot.collapsedRepeats=receipt end
++        if receipt[q]~=nil then return receipt[q] end
++        if (receipt.count or 0)>=3 then return end
++        receipt.count=(receipt.count or 0)+1
++        local api=C_QuestLog
++        receipt[q]=call(api and api.IsOnQuest,q)==true
++            and call(api and api.IsRepeatableQuest,q)==true
++            and call(api and api.IsQuestFlaggedCompleted,q)==false
++        return receipt[q]
++    end
+     local rewardRows=wantXP and (countProgress and {} or matched) or nil
+     local db=rewardRows and AT.NQTDB
+     local measured=db and db.GuideMeasuredQuestXP
+@@ -527,12 +543,16 @@
+         for _,r in ipairs(found) do
+             -- Passive associations reuse the owner's existing held/paid/history
+             -- evidence; they do not add per-quest native completion probes.
+-            r.completed=searchListProgress(r.id,snapshot,not evidenceAvailable and (not zoneKey or r.zoneKey==zoneKey))=="completed"
++            local paid=searchListProgress(r.id,snapshot,not evidenceAvailable and (not zoneKey or r.zoneKey==zoneKey))=="completed"
++            r.currentPaidRepeat=paid and repeatScope and field(repeatScope,r.id)==true and currentPaidRepeat(r.id) or nil
++            r.completed=paid and not r.currentPaidRepeat
+         end
+         for index,id in ipairs(matched) do
+             local row=c.byID[id]
+             local state=searchListProgress(id,snapshot,not evidenceAvailable and primaryTotal<=64 and (not zoneKey or row.zoneKey==zoneKey))
+-            if state=="completed" then complete=complete+1 end
++            if state=="completed" and not (repeatScope and field(repeatScope,id)==true and currentPaidRepeat(id)) then
++                complete=complete+1
++            end
+             if state~="unknown" then checked=checked+1 end
+             if rewardRows then
+                 -- Keep only already-held, historically unpaid real matches.
+@@ -1075,13 +1095,26 @@
+         end
+     end
+     for k in pairs(turnInEvidence) do paid[k]=true end
+-    local count=call(q and q.GetNumQuestLogEntries)
++    local count,total
++    local getCount=q and q.GetNumQuestLogEntries
++    if plain(getCount) and type(getCount)=="function" then
++        local ok,shown,all=pcall(getCount)
++        if ok and plain(shown) then count=shown end
++        if ok and plain(all) then total=all end
++    end
+     local logComplete=type(count)=="number" and count>=0 and count<=1000 and count%1==0
+     local hiddenLogged
++    local collapsed,typedRows,shownQuests=false,true,0
+     if type(count)=="number" and count>=0 and count<=1000 then
+         for idx=1,math.floor(count) do
+             local row=call(q and q.GetInfo,idx);local n=field(row,"questID")
+-            if field(row,"isHeader")~=true then
++            local header=field(row,"isHeader")
++            if header==true then
++                if field(row,"isCollapsed")==true then collapsed=true end
++            elseif header==false and id(n) then
++                shownQuests=shownQuests+1
++            else typedRows=false end
++            if header~=true then
+                 if not id(n) then logComplete=false
+                 elseif field(row,"isHidden")==true then
+                     hiddenLogged=hiddenLogged or {}
+@@ -1096,7 +1129,10 @@
+             end
+         end
+     end
+-    return {guid=guid,owner=AT.char,logged=active,completed=paid,status={},historyAvailable=holdWitness,logComplete=logComplete,hiddenLogged=hiddenLogged}
++    local collapsedLogGap=logComplete and typedRows and collapsed and type(total)=="number"
++        and total>shownQuests and total<=1000 and total%1==0
++    return {guid=guid,owner=AT.char,logged=active,completed=paid,status={},historyAvailable=holdWitness,logComplete=logComplete,
++        hiddenLogged=hiddenLogged,collapsedLogGap=collapsedLogGap or nil}
+ end
+ function AT.NoteLevelGuideQuestSearchTurnIn(q)
+     local guid=player()
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -356,36 +206,192 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2004
-+## Version: 1.5.2005
+-## Version: 1.5.2005
++## Version: 1.5.2006
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/PlayerILVL.lua b/NQT/PlayerILVL.lua
---- a/NQT/PlayerILVL.lua
-+++ b/NQT/PlayerILVL.lua
-@@ -651,9 +651,22 @@
-             pcall(frame.RegisterEvent,frame,e)
+diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
+--- a/NQT/PartyProgress.lua
++++ b/NQT/PartyProgress.lua
+@@ -34,7 +34,8 @@
+         local name=call(GetUnitName,unit,true)
+         if not is(name,"string") then name=call(UnitName,unit) end
+         if is(guid,"string") and is(name,"string") and guid~="" and name~="" then
+-            local member={unit=unit,guid=guid,name=name,offline=eq(call(UnitIsConnected,unit),false)}
++            local connected=call(UnitIsConnected,unit)
++            local member={unit=unit,guid=guid,name=name,offline=eq(connected,false),connected=eq(connected,true)}
+             roster[#roster+1]=member
          end
-         if not inspectHooked and type(NotifyInspect)=="function" and hooksecurefunc then
--            inspectHooked=pcall(hooksecurefunc,"NotifyInspect",function()
-+            inspectHooked=pcall(hooksecurefunc,"NotifyInspect",function(unit)
-                 if active and not ownRequest then
--                    pending=nil;nextInspect=now()+interval
-+                    local t=now()
-+                    local request=pending
-+                    local row=request and roster[request.guid]
-+                    if shown(window) and row and row.unit==request.unit and t<request.deadline
-+                        and (retries[request.guid] or 0)>0 and plain(unit) and type(unit)=="string" then
-+                        local incoming=safe(UnitGUID,unit)
-+                        -- A known different inspectee supersedes this request. Keep
-+                        -- the original cooldown, but don't count it as a failure.
-+                        if type(incoming)=="string" and incoming:match("^Player%-") and incoming~=request.guid
-+                            and safe(UnitGUID,request.unit)==request.guid then
-+                            retries[request.guid]=retries[request.guid]-1
-+                        end
-+                    end
-+                    pending=nil;nextInspect=t+interval
-                     clearTimer()
-                     if interest() then schedule(interval) end
-                 end
+     end
+@@ -90,7 +91,7 @@
+         or text==status(_G.QUEST_OBJECTIVES_COMPLETE)
+ end
+ 
+-local function parse(qid,roster)
++local function parse(qid,roster,checkOmission)
+     local types=Enum and Enum.TooltipDataLineType
+     if not types or not C_TooltipInfo then return {} end
+     local byGUID,byName={},{}
+@@ -105,9 +106,30 @@
+     local parsed,active={},nil
+     if not is(lines,"table") then return parsed end
+     local sameQuest=true -- response already scoped to this quest ID
++    local omission=checkOmission and #lines>0 and #lines<=160 and is(myGUID,"string") and myGUID~=""
++    local exactActor,liveCount
+     for i=1,math.min(#lines,160) do
+         local line=lines[i]
+         local kind=field(line,"type")
++        -- A missing row means nothing if another row's identity or quest
++        -- could be hidden. Prove the scope during the existing pass.
++        if omission then
++            if not number(kind) then omission=false
++            elseif kind==types.QuestTitle then
++                local id=line.id
++                if not ordinary(id) or (id~=nil and id~=qid) then omission=false end
++                exactActor=nil
++            elseif kind==types.QuestPlayer then
++                local guid=field(line,"guid")
++                if not is(guid,"string") or guid=="" then omission=false
++                else exactActor=guid==myGUID or byGUID[guid] and byGUID[guid].connected end
++            elseif kind==types.QuestObjective then
++                if exactActor and not liveCount then
++                    local current,total=field(line,"numFulfilled"),field(line,"numRequired")
++                    liveCount=number(current) and number(total) and total>0 and current<=total and current%1==0 and total%1==0
++                end
++            end
++        end
+         if kind==nil then active=nil
+         else
+             if kind==types.QuestTitle then
+@@ -142,7 +164,7 @@
+         end
+     end
+     if active and #lines>160 then active.hasUnknown=true end
+-    return parsed
++    return parsed,omission and liveCount
+ end
+ 
+ 
+@@ -450,13 +472,17 @@
+     if not number(qid) or qid<=0 then return end
+     local roster=partyRoster()
+     if #roster==0 then AT.ClearRankQuestPartyProgress(); return end
+-    local keys={}
+-    for i,m in ipairs(roster) do keys[i]=m.guid..(m.offline and "-" or "+") end
++    local keys,checkOmission={}
++    for i,m in ipairs(roster) do
++        keys[i]=m.guid..(m.offline and "-" or "+")
++        if m.connected and nativeDone[m.guid] and nativeDone[m.guid][qid]
++            and not (remote[m.guid] and remote[m.guid][qid]) then checkOmission=true end
++    end
+     local membership=table.concat(keys,"|")
+     local now=call(GetTime)
+     local oldCache=cache[qid]
+     if not force and number(now) and oldCache and oldCache.membership==membership and now-oldCache.time<.55 then return oldCache.value end
+-    local reported=parse(qid,roster)
++    local reported,currentOmission=parse(qid,roster,checkOmission)
+     local remembered=pending[qid] or {}
+     local nextPending={}
+     local snapshot={members=roster}
+@@ -484,10 +510,20 @@
+             snapshot.hasSharedResolution=true
+             member.status=shared=="D" and "Objectives complete" or "No longer on this quest"
+         elseif seenDone and seenDone[qid] then
+-            -- An old addon progress packet must not hold the HUD after the client sees completion.
+-            snapshot.hasSharedResolution=true
+-            member.counts=nativeCompletes and native.counts or nil
+-            member.status="Objectives complete"
++            if member.connected and not shared and not native and currentOmission and eq(call(UnitIsVisible,member.unit),true)
++                and eq(call(UnitGUID,member.unit),member.guid)
++                and eq(call(C_QuestLog and C_QuestLog.IsUnitOnQuest,member.unit,qid),false)
++                and eq(call(UnitGUID,member.unit),member.guid) then
++                -- Current native absence for this same visible member is
++                -- stronger than a previously reported completion.
++                seenDone[qid]=nil
++                member.status="Not on this quest"
++            else
++                -- An old addon progress packet must not hold the HUD after the client sees completion.
++                snapshot.hasSharedResolution=true
++                member.counts=nativeCompletes and native.counts or nil
++                member.status="Objectives complete"
++            end
+         elseif data and data.needs then
+             if liveCounts then
+                 snapshot.hasSharedResolution=true -- render fresh rows, not the stock tooltip
+diff --git a/NQT/Walking.lua b/NQT/Walking.lua
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -1030,6 +1030,38 @@
+         and a.id==b.id and rawequal(a.owner,b.owner)
+ end
+ 
++local function separateJourneyBehindStockPin(native)
++    local char,db,maps=AT.char,AT.db,C_Map
++    local current=maps and maps.GetBestMapForUnit
++    local capture=AT.CaptureLevelGuideJourneyWalk
++    local function stockOnly()
++        return clean(OpenMap) and OpenMap==nil and clean(OpenMapAPI) and OpenMapAPI==nil
++            and clean(MapWiseAPI) and MapWiseAPI==nil
++    end
++    if not (db and db.enabled~=false and db.showQuestRoute~=false
++        and clean(char) and type(char)=="table" and rawget(char,"townServicePin")==nil
++        and type(current)=="function" and type(capture)=="function" and stockOnly()) then return end
++    local id,map,x,y=safe(AT.GetLevelGuideRoutePoint)
++    local guide={map=map,x=x,y=y}
++    local function currentScene()
++        local chart,combat=safe(current,"player"),safe(InCombatLockdown)
++        return finite(chart) and chart==map and verifiedOutdoors() and clean(combat) and combat==false
++    end
++    if not (finite(id) and id>0 and goodPlace(guide) and map==native.map
++        and (math.abs(x-native.x)>=.0001 or math.abs(y-native.y)>=.0001) and currentScene()) then return end
++    local town=safe(AT.IsActiveTownServiceWaypoint,native)
++    if not clean(town) or town~=false then return end
++    local witness=safe(capture,id,guide)
++    if not clean(witness) or type(witness)~="function" then return end
++    return function()
++        if not (rawequal(char,AT.char) and rawequal(db,AT.db) and db.enabled~=false and db.showQuestRoute~=false
++            and rawequal(maps,C_Map) and rawequal(current,maps.GetBestMapForUnit) and stockOnly()
++            and rawequal(capture,AT.CaptureLevelGuideJourneyWalk) and currentScene()) then return end
++        local valid=safe(witness)
++        return clean(valid) and valid==true
++    end
++end
++
+ local function canClearOpenMapPin(owner)
+     local api,addon=OpenMapAPI,OpenMap
+     if not (clean(api) and type(api)=="table" and finite(api.version) and api.version==7) then
+@@ -1062,12 +1094,23 @@
+         or native.x~=expectedNative.x or native.y~=expectedNative.y) then return false end
+     if displayedTarget and not sameClearTarget(displayedTarget,worldClearTarget(native,hasNative)) then return false end
+     clearing=true
++    local keepGuide
+     if hasNative then
++        -- Clear the displayed, different stock pin. An independently
++        -- tracked local Journey pickup was only paused by that pin.
++        local journey=allowOpenMap==true and not expectedNative and displayedTarget
++            and displayedTarget.kind=="native" and native and separateJourneyBehindStockPin(native)
+         safe(C_Map and C_Map.ClearUserWaypoint)
+-        if nativePriority() then
++        local present,empty
++        if journey then
++            local _,_,placed,_,provedEmpty=nativeForRouting(true)
++            present,empty=placed,provedEmpty
++        else present=nativePriority() end
++        if present then
+             clearing=nil
+             return false
+         end
++        if empty==true then keepGuide=safe(journey)==true end
+     elseif allowOpenMap==true and not expectedNative then
+         -- A native clear must not recurse into an OpenMap pin that becomes
+         -- visible after Blizzard removes its own waypoint.
+@@ -1098,7 +1141,7 @@
+         end
+     end
+     safe(AT.UntrackTownService,true)
+-    safe(AT.UntrackLevelGuideWaypoint)
++    if not keepGuide then safe(AT.UntrackLevelGuideWaypoint) end
+     arrivalPin,arrivalAt,clearing=nil,nil,nil
+     safe(AT.RefreshQuests)
+     safe(AT.RefreshQuestRoute)

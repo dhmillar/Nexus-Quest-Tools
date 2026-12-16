@@ -1,4 +1,6 @@
-- Leveling Atlas can now point to a verified nearby outdoor quest turn-in that needs no new slot when a recent acceptance leaves quest-log space uncertain. It still treats space for new pickups as uncertain.
-- Quest Search keeps a clicked quest visible when its Full Chain reorganizes. It won’t scroll if the quest is already visible.
-- Player iLvL can resume after a verified inspection of a different player interrupts its request. Blizzard’s Inspect panel keeps priority.
-- If your bags change while Quest Search is open, returning to the same Dungeon Preparation refreshes the supported Scholomance key, Dire Maul Paladin supplies, or Gnomeregan punch-card guidance.
+# Nexus Quest Tools 1.5.2006
+
+- Rank Quest no longer shows a stale “Objectives complete” status when current game data confirms that the same visible party member no longer has that quest.
+- Clear Waypoint removes the temporary stock map pin without canceling a separately tracked, verified local Guide pickup on the same outdoor map.
+- Quest Search no longer counts a currently held Dire Maul repeat as Completed just because its quest-log section is collapsed.
+- Dungeon Guide shows the current hand-in location for three verified Uldaman, Stratholme, and Blackrock Depths quests when the game confirms they are ready.
