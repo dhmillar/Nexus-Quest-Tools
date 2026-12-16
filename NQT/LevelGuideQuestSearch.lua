@@ -1894,9 +1894,9 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         self.selected,self.selectedRow=quest.id,quest
         if not branch then self.treeOffset=0;self.expandedBranches={};self.fullChain=false
         elseif not self.fullChain then self.treeOffset=0 end
-        self:RefreshTree(true)
+        self:RefreshTree(true,branch and self.fullChain)
         -- A catalog result shows the beginning of its connected chain.
-        -- Choosing one of those full-chain rows keeps the current viewport.
+        -- A full-chain row keeps its viewport unless it moves out of view.
         if not branch then self:ShowLeftTab("map") else self:RefreshResults() end
     end
     function pane:UpdateChainView()
@@ -1994,7 +1994,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         self:PaintTree(treeOnly)
         return true
     end
-    function pane:RefreshTree(force)
+    function pane:RefreshTree(force,keepSelectedInView)
         if not self.rightW or not pane:IsShown() then return end
         local provider,path=AT.GetLevelGuideQuestSearchChain,AT.GetLevelGuideQuestSearchPath
         if self.tree and self.treeQuest==self.selected and self.treeRevision==self.progressRevision
@@ -2015,6 +2015,13 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         end
         arrangeTree(self.tree,self.selected)
         self:UpdateChainView()
+        if keepSelectedInView then
+            local at=self.chainView.index[self.selected]
+            -- The clicked quest may move when it becomes the new spine.
+            -- Keep it visible with the smallest possible scroll adjustment.
+            if at and at<=self.treeOffset then self.treeOffset=at-1
+            elseif at and at>self.treeOffset+self.treeCap then self.treeOffset=at-self.treeCap end
+        end
         self:PaintTree()
     end
 

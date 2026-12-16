@@ -651,9 +651,22 @@ function AT.RefreshPlayerILVL()
             pcall(frame.RegisterEvent,frame,e)
         end
         if not inspectHooked and type(NotifyInspect)=="function" and hooksecurefunc then
-            inspectHooked=pcall(hooksecurefunc,"NotifyInspect",function()
+            inspectHooked=pcall(hooksecurefunc,"NotifyInspect",function(unit)
                 if active and not ownRequest then
-                    pending=nil;nextInspect=now()+interval
+                    local t=now()
+                    local request=pending
+                    local row=request and roster[request.guid]
+                    if shown(window) and row and row.unit==request.unit and t<request.deadline
+                        and (retries[request.guid] or 0)>0 and plain(unit) and type(unit)=="string" then
+                        local incoming=safe(UnitGUID,unit)
+                        -- A known different inspectee supersedes this request. Keep
+                        -- the original cooldown, but don't count it as a failure.
+                        if type(incoming)=="string" and incoming:match("^Player%-") and incoming~=request.guid
+                            and safe(UnitGUID,request.unit)==request.guid then
+                            retries[request.guid]=retries[request.guid]-1
+                        end
+                    end
+                    pending=nil;nextInspect=t+interval
                     clearTimer()
                     if interest() then schedule(interval) end
                 end

@@ -20152,6 +20152,30 @@ local function buildWindow()
         local choice=browseAreas[mode or w.mode]
         if choice and choice.owner==AT.char and choice.guid==safe(UnitGUID,"player") then return choice.id end
     end
+    function w:RememberDormantDungeonPrep()
+        if w.mode=="dungeons" and w:IsShown() and not (w.batchView and w.batchView:IsShown()) then
+            w.browseDormantPrep=nil
+            if w.temporaryDungeonReview then return end
+            local r,p,q=w.result,w.dungeonPlan,w.selectedQuest
+            local scope=r and r.levelingOfferIdentity
+            local check
+            if p and scope and scope.owner==AT.char and p.id==w.renderedPlaceID then
+                if p.id=="dungeon:scholomance" and not q and p.entryBarrier then
+                    check=AT.CheckScholomanceDoorBagChange
+                elseif p.id=="dungeon:dire maul" and p.paladinCharger and p.paladinCharger.questID==q then
+                    check=AT.CheckPaladinChargerBagChange
+                elseif p.id=="dungeon:gnomeregan" and q==2930 and p.gnomereganGate and p.gnomereganGate.questID==q then
+                    local stage=p.gnomereganGate.stage
+                    if stage=="white_missing" or stage=="card_unknown" or type(stage)=="string" and stage:match("^terminal_[a-d]$") then
+                        check=AT.CheckGnomereganGateBagChange
+                    end
+                end
+            end
+            -- Keep the identity of a previously visible preparation, not its
+            -- carried count. Only the existing BAG event may dirty it.
+            w.browseDormantPrep=check and {result=r,scope=scope,place=p.id,quest=q,check=check} or nil
+        end
+    end
     local function rememberCurrentBrowseTab()
         -- Only the explicit choice belongs to the tab; an automatically
         -- displayed row, a Journey selection, or a route never does.
@@ -20189,6 +20213,9 @@ local function buildWindow()
     for _,d in ipairs(tabs) do
         local mode=d[1]
         w.tabs[mode]=button(w.sectionNav,d[2],d[3],21,0,0,function()
+            local dormantPrep=w.mode=="questSearch" and w.questSearchPanel and w.questSearchPanel:IsVisible()
+                and w.browseDormantPrep
+            w.browseDormantPrep=nil
             -- Dungeon recommendations depend on level bands. An explicit
             -- tab click can precede the queued level-up redraw.
             if mode=="dungeons" and (w:HasQueuedGuideCensus() or w:HasGuideLevelChanged()
@@ -20219,6 +20246,16 @@ local function buildWindow()
             -- The normal Browse renderer revalidates owner and quest
             -- phase against its current census, then applies user filters.
             w.selection,w.selectedQuest,w.browseQuest=choice and choice.place or rememberedBrowseArea(),nil,choice
+            -- Recheck only the same dirty preparation before its ordinary
+            -- Browse paint. If the census was rebuilt its new cache is enough.
+            if dormantPrep and dormantPrep.dirty and w.result==dormantPrep.result
+                and w.result.levelingOfferIdentity==dormantPrep.scope and dormantPrep.scope.owner==AT.char
+                and dormantPrep.place==w.selection and dormantPrep.quest==(choice and choice.id)
+                and (not choice or choice.owner==AT.char and choice.guid==dormantPrep.scope.guid)
+                and dormantPrep.scope.guid==safe(UnitGUID,"player")
+                and dormantPrep.scope.faction==safe(UnitFactionGroup,"player") then
+                safe(dormantPrep.check,w.result,dormantPrep.quest)
+            end
             w.followSelection=w.selection~=nil
             local anchor=w.browseAreaScroll[mode]
             w.restoreBrowseAreaAnchor=nil
@@ -20426,6 +20463,7 @@ local function buildWindow()
                 w.searchPayoutFromAuto=view and view.areaMode=="leveling" and view.GetLevelingColdScope
                     and view:GetLevelingColdScope()~=nil and w.result and w.result.levelingOfferIdentity or nil
             end
+            w:RememberDormantDungeonPrep()
             if w.batchView then
                 local p=w.batchView.areaPicker
                 if p and p.expeditionFollow then p.expeditionFollow:PauseForReview() end
@@ -21455,6 +21493,7 @@ local function buildWindow()
     end
     w:SetScript("OnHide",function()
         w.dungeonChainSettlement=nil
+        w.browseDormantPrep=nil
         w.deferredSearchPayout,w.searchPayoutFromAuto=nil,nil
         w.browseBankDraw=nil
         w.dungeonDossierInputEpoch=(w.dungeonDossierInputEpoch or 0)+1
@@ -21595,6 +21634,12 @@ local function buildWindow()
             safe(AT.InvalidateLevelGuideBagStarts)
             local result=w.result
             if w:IsShown() and result then
+                local dormantPrep=w.browseDormantPrep
+                if dormantPrep and w.mode=="questSearch" and w.questSearchPanel and w.questSearchPanel:IsVisible()
+                    and dormantPrep.result==result and dormantPrep.scope==result.levelingOfferIdentity
+                    and dormantPrep.scope.owner==AT.char then
+                    dormantPrep.dirty=true -- no bag reads while Browse is covered
+                end
                 if w:HasVisibleDungeonCollectionChange() then queueRefresh() end
                 local prep=w.dungeonPlan and w.dungeonPlan.preparation
                 if w.mode=="dungeons" and prep and prep.toolProof and not (w.batchView and w.batchView:IsShown())

@@ -39,7 +39,7 @@ local function safeTitle(s)
     return ordinary(s) and type(s)=="string" and s~="" and #s<256 and not s:find("[|%z\1-\31\127]") and s or nil
 end
 local function logCount(v) return ordinary(v) and type(v)=="number" and v>=0 and v<=512 and v%1==0 end
-local function questlogSlots(Q,snapshot)
+local function questlogSlots(Q,snapshot,why)
     local entries,n=read(Q and Q.GetNumQuestLogEntries)
     if not logCount(entries) and not logCount(n) then entries,n=read(_G.GetNumQuestLogEntries) end
     local ceiling=read(Q and Q.GetMaxNumQuestsCanAccept)
@@ -68,7 +68,7 @@ local function questlogSlots(Q,snapshot)
             local least=math.max(n,listed+pending)
             if least>=ceiling then return 0 end
             local most=math.max(n,listed)+pending
-            if most>=ceiling then return end
+            if most>=ceiling then return nil,why and "pending_overlap" or nil end
             return ceiling-most -- every returned free slot is defensible
         end
         return math.max(0,ceiling-n)
@@ -5416,7 +5416,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         -- destination recommendation. Verified offers are still forecasts
         -- when the character has no space to accept anything.
         local best=zones[1]
-        local slots=questlogSlots(C_QuestLog,w.result)
+        local slots,basis=questlogSlots(C_QuestLog,w.result,true)
         if id(w.result.level) and w.result.level<60 and slots==0 then return nil,nil,"full" end
         local follow=picker.expeditionFollow
         if not (self.preview or self.followHere or self.chosen or self.chapterRun or self.roadbook
@@ -5444,7 +5444,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
                 if (a.reputationStarts or 0)>0 or (a.materialChecks or 0)>0 then return nil,nil,"scout" end
             end
         end
-        return best,1
+        return best,1,nil,nil,basis
     end
     paint(desk,dark):SetAllPoints()
     local band=paint(desk,{.105,.088,.063,1})
@@ -9867,6 +9867,16 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         place(self.unlock,self,160,181,145,28)
         self.unlock.caption:SetText(self.readingGate and "Show next chapter" or "Read prerequisite")
         self.unlock:Show()
+    end
+    function pane:PaintCapacityOverlapHandIn(work)
+        self.tag:SetText("ALREADY IN YOUR LOG / READY TO HAND IN")
+        self.title:SetText("Turn in a quest here")
+        self.summary:SetText(work.name.." / Return to "..work.actor..".")
+        self.next:SetText("No new quest slot needed. Quest-log space for new pickups is still unknown.")
+        self.action:Hide()
+        self.compare.caption:SetText("Compare future pickups")
+        place(self.compare,self,15,154,156,28)
+        self.compare:Show()
     end
     function pane:PaintLocalOfferWait(hasZones)
         self.title:SetText("Waiting for local quest offers")
@@ -15448,6 +15458,107 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             -- Preserve any independent existing ready-payout money work.
         end
     end
+    function frame:ReadCapacityOverlapHandIn(selected,basis)
+        local s,c,Q=w.result,self.activityContextForBoard,C_QuestLog
+        local stamp=s and s.levelingOfferIdentity
+        local chart=s and s.currentMap
+        if not (basis=="pending_overlap" and s and s.pickupCapacity=="unknown" and s==prospectCensus
+            and logCount(s.pendingLogSlots) and s.pendingLogSlots>0 and id(chart) and s.currentPlaceID=="zone:"..chart
+            and stamp and c and Q and stamp.owner==AT.char and stamp.guid and stamp.guid==c.guid
+            and c.owner==stamp.owner and c.faction==stamp.faction
+            and (c.faction=="Alliance" or c.faction=="Horde") and c.level==stamp.level and c.level==s.level
+            and c.mapID==chart and c.rawMapID==chart and stamp.rawMapID==chart and s.rawPlayerMap==chart
+            and c.slots==nil and c.inInstance==false and c.onTaxi==false and c.raid==false
+            and self:GetLevelingColdScope() and not self.dungeonManualOwner and not w:HasQueuedGuideCensus()
+            and not (desk.autoOpenPickup or desk.localPickupNotice or desk.legChoice or desk.pickupHandoff)
+            and selected.kind=="zone" and selected.here and selected.map==chart and selected.id==s.currentPlaceID) then return end
+        local first=selected.rows and selected.rows[1]
+        local source=first and selected.sources and selected.sources[first.id]
+        if not (first and first.actionable and first.action=="pick_up" and not first.partyDeferred
+            and source and source.offerMap==chart and source.quest and source.quest.waitingForSpace=="unknown") then return end
+        local function opened(f)
+            return f and (read(f.IsVisible,f)==true or read(f.IsShown,f)==true)
+        end
+        if opened(_G.QuestFrame) or opened(_G.GossipFrame) then return end
+        local phases=s.levelingLocalHeldPhases
+        if type(phases)~="table" then return end
+        local quest,phase,seen
+        for key,v in pairs(phases) do
+            seen=(seen or 0)+1
+            if seen>24 then return end
+            if v.phase=="Turn in" and id(key) and s.listedQuestIDs and s.listedQuestIDs[key]
+                and s.completed and s.completed[key]==false
+                and not (s.hiddenQuestIDs and s.hiddenQuestIDs[key] or s.retiredPending and s.retiredPending[key]
+                    or s.duplicateListedQuestIDs and s.duplicateListedQuestIDs[key]) then
+                if quest then return end
+                quest,phase=key,v
+            end
+        end
+        if not quest then return end
+        local q
+        for _,area in ipairs(s.places or {}) do
+            if area.id==s.currentPlaceID and area.kind=="zone" and area.map==chart then
+                if #(area.quests or {})>512 then return end
+                for _,entry in ipairs(area.quests or {}) do
+                    if entry.id==quest then
+                        if q then return end
+                        q=entry
+                    end
+                end
+                break
+            end
+        end
+        if not (q and q.held and q.confirmed and q.fits and q.eligible==true and q.status=="Turn in"
+            and safeTitle(q.name) and q.name==phase.name and not (q.lowXP or q.journeyFailed or q.journeyUnavailable
+                or q.journeyActiveRepeat or q.journeyLiveIncomplete or q.journeyDialogActor or q.journeyReadyElsewhere
+                or q.levelingStandingGate or q.levelingReputationDelay or q.levelingPayoutDelay
+                or q.levelingCentaurPayout or q.waitingForWool or q.waitingForSilk
+                or c.owner.levelGuideTurnIns and c.owner.levelGuideTurnIns[quest])) then return end
+        -- Both proofs belong to the current paint. A recorded actor alone
+        -- cannot promote a hand-in, and no additional POI read is needed.
+        local rows=type(s.capturedPOIs)=="function" and s.capturedPOIs(chart)
+        if not ordinary(rows) or type(rows)~="table" or #rows==0 or #rows>128 then return end
+        local point,actor,count
+        for i,r in pairs(rows) do
+            if not (id(i) and i<=#rows and ordinary(r) and type(r)=="table" and id(r.questID)) then return end
+            count=(count or 0)+1
+            if r.questID==quest then
+                if point or not (ordinary(r.isQuestStart) and r.isQuestStart==false
+                    and ordinary(r.inProgress) and r.inProgress==false
+                    and read(AT.LevelGuideMapOfferOwnsChart,r,chart,chart)==true
+                    and ordinary(r.isMapTransition) and (r.isMapTransition==nil or r.isMapTransition==false)
+                    and ordinary(r.isHidden) and (r.isHidden==nil or r.isHidden==false)
+                    and ordinary(r.x) and type(r.x)=="number" and r.x>0 and r.x<1
+                    and ordinary(r.y) and type(r.y)=="number" and r.y>0 and r.y<1) then return end
+                actor=safeTitle(r.questGiverName)
+                if not actor then return end
+                point=r
+            end
+        end
+        if not point or count~=#rows then return end
+        local authored=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[quest]
+        if type(authored)~="table" or #authored==0 or #authored>8 then return end
+        local side=c.faction=="Alliance" and 1 or 2
+        local signed
+        for _,r in ipairs(authored) do
+            if r[4]==1 and (r[6]==0 or r[6]==side) then
+                if r[1]~=chart or r[7]~=actor or not id(r[5]) or signed and signed~=r[5]
+                    or not (type(r[2])=="number" and type(r[3])=="number")
+                    or not (math.abs(r[2]-point.x)+math.abs(r[3]-point.y)<=.0002) then return end
+                signed=r[5]
+            end
+        end
+        if not signed or read(UnitIsDeadOrGhost,"player")~=false then return end
+        -- The general Ready helper accepts a stale complete log flag in
+        -- some paths. This optional foreground needs an explicit live yes.
+        local held,now=exactVisibleNativeHold(Q,quest,true)
+        if not (held and now.isHeader==false and now.isHidden==false and ordinary(now.isTask) and now.isTask==false
+            and safeTitle(now.title)==q.name and (now.isComplete==true or now.isComplete==1)
+            and explicitNativeReady(Q,quest) and read(Q.IsQuestFlaggedCompleted,quest)==false
+            and read(Q.IsFailed,quest)==false and read(Q.IsQuestDisabledForSession,quest)==false
+            and read(Q.IsRepeatableQuest,quest)==false and read(Q.GetRequiredMoney,quest)==0) then return end
+        return {name=q.name,actor=actor}
+    end
     local function updateAreas(guideKey)
         frame.mainOutdoorDungeonWatch=nil
         if emptyPane then
@@ -15510,12 +15621,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 (frame.areaMode==nil or frame.areaMode=="allAreas"),guideKey)
         end
         local recordedOnly
-        local selected,rank,chapterReview,scoutRecovery,retainedOfferVerified
+        local selected,rank,chapterReview,scoutRecovery,retainedOfferVerified,capacityBasis
         if planner then
             -- A chart being browsed is never evidence of where the player is.
             -- Keep verified areas accessible in Top 10 while location loads.
             if desk then
-                if knownLocation then selected,rank,scoutRecovery,retainedOfferVerified=desk:Choice(topZones,areas) end
+                if knownLocation then selected,rank,scoutRecovery,retainedOfferVerified,capacityBasis=desk:Choice(topZones,areas) end
                 if not retainedOfferVerified then chapterReview=desk:ChapterReview(areas) end
                 if chapterReview then selected,rank=nil,nil end
             elseif knownLocation then selected=topZones[1] end
@@ -15624,6 +15735,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 frame.exteriorPrepPoints,frame.exteriorPrepCensus=points,points and w.result or nil
                 frame.nearbyExteriorPrep=frame:NearestExteriorPrep(points,exteriorScene)
             end
+        end
+        local capacityHandIn
+        if planner and selected and not capped and capacityBasis=="pending_overlap" and emptyPane and emptyPane.compare
+            and not (chapterReview or visitWork or autoNext or automaticPayout or nearbyFinish or afterRun
+                or finalObjective or frame.nearbyExteriorPrep or frame.mainTurnIn
+                or frame.activityDecision and (frame.activityDecision.payout
+                    or frame.activityDecision.winner and frame.activityDecision.winner.disposition=="actionable")) then
+            capacityHandIn=frame:ReadCapacityOverlapHandIn(selected,capacityBasis)
+            if capacityHandIn then selected,rank,focusedArea,scoutRecovery=nil,nil,nil,"capacity_hand_in" end
         end
         if desk then
             desk.explore:SetShown(not not (top and knownLocation and selected and #selected.rows>0))
@@ -15826,7 +15946,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             if top and knownLevel and knownLocation and not capped and w.result.localStarterUnreadable then
                 emptyPane:PaintLocalOfferWait(false)
             end
-            local live=planner and knownLocation and not capped and frame.activityDecision
+            local live=not capacityHandIn and planner and knownLocation and not capped and frame.activityDecision
             local bag=autoNext and autoNext.kind=="bag" and autoNext or live and live.bags and live.bags[1]
             local dungeonPlan=live and nextDungeonAlternatives(live)
             local held=live and live.heldDungeons and live.heldDungeons[1]
@@ -15857,14 +15977,16 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local partyWork=visitWork or handin or pickup or personal or exterior
             local outdoorWork,stalledWork,reputationWork
             -- A bag starter that cannot use a slot should not hide work already in the log.
-            if planner and knownLevel and knownLocation and not capped
+            if not capacityHandIn and planner and knownLevel and knownLocation and not capped
                 and not (chapterReview or autoNext or payout or frame.dungeonManualOwner or partyWork)
                 and (not bag or scoutRecovery=="full" and w.result.pickupCapacity=="full"
                     and frame.activityContextForBoard and frame.activityContextForBoard.slots==0
                     and bag.disposition=="blocked") then
                 outdoorWork,stalledWork,reputationWork=emptyPane:ReadCurrentWork()
             end
-            if chapterReview then
+            if capacityHandIn then
+                emptyPane:PaintCapacityOverlapHandIn(capacityHandIn)
+            elseif chapterReview then
                 emptyPane:PaintChapter(chapterReview,#topZones>0)
             elseif partyWork then
                 emptyPane:PaintCurrentPartyWork(partyWork)
