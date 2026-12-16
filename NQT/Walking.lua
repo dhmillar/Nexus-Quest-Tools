@@ -1007,7 +1007,8 @@ end
 local function worldClearTarget(native,hasNative)
     if hasNative then
         if not native then return {kind="native-unreadable"} end
-        return {kind="native",map=native.map,x=native.x,y=native.y}
+        -- A fresh placement at the same coordinates is not this action.
+        return {kind="native",map=native.map,x=native.x,y=native.y,revision=nativePinPlacementRevision}
     end
     local p,owner,owns=openMapWaypoint()
     if p then return {kind="openmap",map=p.map,x=p.x,y=p.y,owner=owner} end
@@ -1028,6 +1029,7 @@ end
 local function sameClearTarget(a,b)
     return a and b and a.kind~="native-unreadable" and a.kind==b.kind and a.map==b.map and a.x==b.x and a.y==b.y
         and a.id==b.id and rawequal(a.owner,b.owner)
+        and (a.kind~="native" or a.revision==b.revision)
 end
 
 local function separateJourneyBehindStockPin(native)
@@ -1100,6 +1102,10 @@ function AT.ClearNavigationWaypoint(expectedNative,allowOpenMap,displayedTarget)
         -- tracked local Journey pickup was only paused by that pin.
         local journey=allowOpenMap==true and not expectedNative and displayedTarget
             and displayedTarget.kind=="native" and native and separateJourneyBehindStockPin(native)
+        if displayedTarget and displayedTarget.kind=="native" and displayedTarget.revision~=nativePinPlacementRevision then
+            clearing=nil
+            return false
+        end
         safe(C_Map and C_Map.ClearUserWaypoint)
         local present,empty
         if journey then

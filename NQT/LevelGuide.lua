@@ -3521,8 +3521,12 @@ function AT.ReadLevelGuideNearbyParty(snapshot)
         and (stamp.faction=="Alliance" or stamp.faction=="Horde")
         and positive(snapshot.currentMap) and positive(stamp.rawMapID)
         and stamp.rawMapID==safe(M and M.GetBestMapForUnit,"player")
-        and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
-        and safe(IsInGroup)==true and safe(IsInRaid)==false) then return end
+        and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false) then return end
+    local grouped=safe(IsInGroup)
+    -- The same native read can positively identify an ungrouped snapshot;
+    -- an unreadable answer or no nearby members does not prove Solo.
+    if grouped==false then return nil,true end
+    if grouped~=true or safe(IsInRaid)~=false then return end
     local count=safe(GetNumSubgroupMembers)
     if not positive(count) or count>4 or count%1~=0 then return end
     local levels,seen={},{}
@@ -18898,7 +18902,9 @@ local function update(searchGiverPOI)
     guide.dungeonDossierInputEpoch=(guide.dungeonDossierInputEpoch or 0)+1
     guide.result=AT.BuildLevelGuide(nil,guide.size)
     if AT.WatchLevelingLevelAdvance then AT.WatchLevelingLevelAdvance(guide,previous) end
-    if guide.partyAuto then guide.result.levelingNearbyParty=AT.ReadLevelGuideNearbyParty(guide.result) end
+    if guide.partyAuto then
+        guide.result.levelingNearbyParty,guide.result.levelingCatalogSolo=AT.ReadLevelGuideNearbyParty(guide.result)
+    end
     AT.RestoreSettledDungeonChain(guide,previous)
     render()
     if searchGiverPOI and guide.mode=="questSearch" then
@@ -20440,7 +20446,9 @@ local function buildWindow()
                 return false
             end
         end
-        if self.partyAuto then result.levelingNearbyParty=AT.ReadLevelGuideNearbyParty(result) end
+        if self.partyAuto then
+            result.levelingNearbyParty,result.levelingCatalogSolo=AT.ReadLevelGuideNearbyParty(result)
+        end
         local previous=self.result
         self.dungeonDossierInputEpoch=(self.dungeonDossierInputEpoch or 0)+1
         self.result=result
@@ -21592,7 +21600,10 @@ local function buildWindow()
             searchPanel:InvalidateProgress(event=="QUEST_TURNED_IN" and positive(qid)
                 and qid~=WATER_POUCH_REPEAT and not pixDungeonWeekly[qid] and qid or nil,event,acceptedID)
         end
-        if event=="GROUP_ROSTER_UPDATE" then AT.InvalidateLevelingPaidUnlockTab(w) end
+        if event=="GROUP_ROSTER_UPDATE" then
+            if w.result then w.result.levelingCatalogSolo=nil end
+            AT.InvalidateLevelingPaidUnlockTab(w)
+        end
         if event=="FACTION_STANDING_CHANGED" then
             if positive(qid) and (qid==92 or qid==93 or qid==576) then queueRefresh() end
             return

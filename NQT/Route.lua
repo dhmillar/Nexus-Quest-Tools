@@ -3093,6 +3093,22 @@ local function walk(d, scale, xLimit, yLimit, mask)
     local liveSegment,liveFraction=candidate,fraction
     candidate,fraction=trimSegment,trimFraction
     mapRoute={path=d.path, selected=d.selected, segment=candidate, fraction=fraction, quest=d.quest,caveStaging=d.caveStaging}
+    if scopeTurnIn and selectionSource=="turn-in" and d.path.nearbyApproach==true
+        and not (d.path.verifiedTurnInApproach or d.path.observedApproach or d.path.roadAware
+            or d.path.freewindApproach or d.path.gromgolApproach or d.path.measuredFloorOrigin
+            or d.path.surveyedNarrowOrigin or d.path.signedAlternative or d.path.verifiedDryFeeder
+            or d.caveStaging or d.recoveredOrigin or d.coldGround or d.metricWitness or d.readyBody)
+        and ordinary(OpenMap) and OpenMap==nil and ordinary(OpenMapAPI) and OpenMapAPI==nil
+        and ordinary(MapWiseAPI) and MapWiseAPI==nil and d.rawPlayerChart==d.origin.map then
+        -- Use the chart's existing walking dimensions and the actual last
+        -- dry vertex. This is a caption witness, not a route or arrival test.
+        local goal,last=d.selected,d.path.waypoints[count]
+        if worldRetreadPoint(goal) and worldRetreadPoint(last)
+            and goal.map==d.rawPlayerChart and last.map==goal.map then
+            local gap=((goal.x-last.x)*d.w)^2+((goal.y-last.y)*d.h)^2
+            if gap>3^2 and gap<=16^2 then mapRoute.turnInApproachOnly=true end
+        end
+    end
     if d.zeroAuto then mapRoute.zeroAutoOrigin={map=d.origin.map,x=d.origin.x,y=d.origin.y} end
     mapRoute.metricWitness=d.metricWitness
     mapRoute.worldRetread=visualRetread(d,liveSegment,liveFraction,best,candidate,fraction)

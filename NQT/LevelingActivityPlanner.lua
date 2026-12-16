@@ -651,10 +651,17 @@ function AT.ReadLevelingActivityContext(snapshot)
     local raw=get(C_Map and C_Map.GetBestMapForUnit,"player")
     if not id(raw) or raw~=snapshot.rawPlayerMap then return {} end
     local party=get(GetNumGroupMembers)
-    return {level=live,mapID=snapshot.currentMap,rawMapID=raw,guid=guid(get(UnitGUID,"player")),owner=AT.char,
+    local context={level=live,mapID=snapshot.currentMap,rawMapID=raw,guid=guid(get(UnitGUID,"player")),owner=AT.char,
         faction=get(UnitFactionGroup,"player"),slots=get(AT.GetLevelGuideFreeSlots,C_QuestLog,snapshot),
         xp=get(UnitXP,"player"),xpMax=get(UnitXPMax,"player"),partyCount=n(party) and party or nil,
-        raid=get(IsInRaid),inInstance=get(IsInInstance),onTaxi=get(UnitOnTaxi,"player"),bagFlavor=foreverBagSchema(),dungeons=true}
+        raid=get(IsInRaid),inInstance=get(IsInInstance),onTaxi=get(UnitOnTaxi,"player"),dungeons=true}
+    local bagFlavor,version,build=foreverBagSchema()
+    context.bagFlavor=bagFlavor
+    if bagFlavor and version=="1.60.1" and ordinary(build) and (type(build)=="string" or type(build)=="number") then
+        local b=tonumber(build)
+        context.stockQuestInfoReady=(b==71139 or b==71309 or b==71346) or nil
+    end
+    return context
 end
 
 local function walkScene(c)
@@ -2093,13 +2100,16 @@ local function readyDungeonReview(s,c,sources,eligible,gap,unread)
             local instance=get(AT.ForeverDungeonsForQuest,q)
             local index=get(Q and Q.GetLogIndexForQuestID,q)
             local row=id(index) and index<=512 and get(Q.GetInfo,index)
+            local legacyComplete=type(row)=="table" and row.isComplete
             if place and place.kind=="dungeon" and text(place.name)
                 and type(instance)=="table" and #instance==1 and instance[1]==place.name
                 and s.listedQuestIDs and s.listedQuestIDs[q] and s.completed and s.completed[q]==false
                 and payoutField(row,"questID")==q and payoutField(row,"title")==v.title
                 and payoutField(row,"isHeader")==false and payoutField(row,"isHidden")==false
                 and payoutField(row,"isTask")==false
-                and (payoutField(row,"isComplete")==1 or payoutField(row,"isComplete")==true)
+                -- The caller already confirmed this exact quest's native Ready. Stock QuestInfo does not promise a legacy alias.
+                and ordinary(legacyComplete) and (legacyComplete==1 or legacyComplete==true
+                    or legacyComplete==nil and c.stockQuestInfoReady==true)
                 and get(Q.IsFailed,q)==false and circuitRequirements(v,true) then
                 if unread and math.sqrt(unread.d)-e.distance<=5 then return end
                 if winner and math.abs(e.distance-winner.distance)<=5

@@ -4161,6 +4161,12 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             if pad and pad.explicitReady then text="WALK TO QUEST TURN-IN" end
             if pad and pad.nativeSelected then text="WALK TO TRACKED QUEST OBJECTIVE" end
             if pad and pad.nativeWatched then text="WALK TO WATCHED QUEST OBJECTIVE" end
+            if snapshot.turnInApproachOnly==true and turnIn==true and kind=="turn-in" and nav==quest
+                and not (pad or stitch or mapWise or ownCanvas) and snapshot.selected and snapshot.selected.map==id then
+                local span=w*(viewBounds[2]-viewBounds[1])
+                if span>=400 then text="APPROACH ONLY  |  FINAL LEG UNVERIFIED"
+                elseif span>=250 then text="APPROACH ONLY" end
+            end
             if turnIn then
                 local _,_,_,provenance=call(AT.GetQuestRouteDisplayPoint,quest)
                 if provenance=="recorded NPC location" then text=text.."  |  RECORDED NPC" end

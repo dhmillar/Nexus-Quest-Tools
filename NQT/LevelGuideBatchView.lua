@@ -10115,7 +10115,8 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
                     plan.actor,plan.quest,plan.point and (" ("..plan.point..")") or ""))
             end
         else
-            self.summary:SetText(plan.blocked and "Scout this zone; recorded prerequisites are still unfinished."
+            self.summary:SetText(plan.soloGroup and "Recorded group quest here. No ordinary contact verified for Solo."
+                or plan.blocked and "Scout this zone; recorded prerequisites are still unfinished."
                 or plan.uncertain and "Scout this zone; prerequisite completion is not verified."
                 or "Scout this zone; no specific pickup contact is verified.")
         end
@@ -12406,7 +12407,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end
     function comparison:CatalogJourney(areas,s)
         if not frame:CatalogJourneyScope(s) then return end
-        if self.catalogJourneySnapshot==s and self.catalogJourneyAreas==areas then
+        local tag=Enum and Enum.QuestTag and Enum.QuestTag.Group
+        local solo=ordinary(tag) and tag==1 and s==w.result and s.size==1 and w.size==1
+            and s.listedQuestCount==0 and s.pendingLogSlots==0
+            and (w.partyAuto==false or w.partyAuto==true and s.levelingCatalogSolo==true)
+        if self.catalogJourneySnapshot==s and self.catalogJourneyAreas==areas and self.catalogJourneySolo==solo then
             local plan=self.catalogJourneyPlan
             if plan and plan.id then
                 local listed,pending,paid=s.listedQuestIDs or {},s.pendingAccepted or {},s.completed or {}
@@ -12419,10 +12424,18 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             return plan
         end
         self.catalogJourneySnapshot,self.catalogJourneyAreas,self.catalogJourneyPlan=s,areas,nil
+        self.catalogJourneySolo=solo
         local order,stats=self:CatalogOrder(areas,s.level)
         local area=order[1]
         if not area then return end
         local best,quest,weight,prerequisite,blocked,uncertain
+        local ordinaryRow,ordinaryQuest,ordinaryWeight,ordinaryPrior
+        local listed,pending,paid,hidden=s.listedQuestIDs or {},s.pendingAccepted or {},s.completed or {},s.hiddenQuestIDs or {}
+        local function availableRecorded(row,q)
+            return paid[row.id]==false and q.eligible==true and q.fits==true
+                and id(q.min) and q.min<=s.level and not (listed[row.id] or pending[row.id] or hidden[row.id]
+                or q.held or q.confirmed or q.locked or q.journeyUnavailable)
+        end
         for _,row in ipairs(area.rows) do
             local q=AT.GetLevelingTop10CatalogQuest(area,row)
             if q and safeTitle(row.giver) and safeTitle(row.name) then
@@ -12439,14 +12452,33 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 end
                 if state==false then blocked=true
                 elseif state~=true then uncertain=true
-                elseif not weight or priority>weight then best,quest,weight,prerequisite=row,q,priority,prior end
+                else
+                    if not weight or priority>weight then best,quest,weight,prerequisite=row,q,priority,prior end
+                    if solo and (not ordinaryWeight or priority>ordinaryWeight) and availableRecorded(row,q) then
+                        local d=AT.ForeverLevelGuideQuests[row.id]
+                        local g=q.giver
+                        if d[4]==0 and d[9]==row.name and g and g.map==area.map and g.name==row.giver
+                            and id(g.entity) and (g.npc==g.entity or row.recordedObject)
+                            and not (g.displayOnly or g.pickup or g.startReference) and row.recordedPoint then
+                            ordinaryRow,ordinaryQuest,ordinaryWeight,ordinaryPrior=row,q,priority,prior
+                        end
+                    end
+                end
             end
+        end
+        local soloGroup
+        local groupRecord=solo and best and AT.ForeverLevelGuideQuests[best.id]
+        if groupRecord and groupRecord[4]==tag and groupRecord[9]==best.name and availableRecorded(best,quest) then
+            -- Change only the named recorded contact, not the zone rank,
+            -- total, or any actual live-offer or party guidance.
+            best,quest,prerequisite=ordinaryRow,ordinaryQuest,ordinaryPrior
+            soloGroup=not best or nil
         end
         local nearby=not area.here and stats[s.currentPlaceID]
         local alternate=nearby and nearby.starts>0 and safeTitle(s.currentPlaceName)
         local plan={zone=area.name,actor=best and best.giver,quest=best and best.name,
             id=best and best.id,prerequisite=prerequisite,
-            count=stats[area.id].starts,here=area.here==true,blocked=blocked,uncertain=uncertain,
+            count=stats[area.id].starts,here=area.here==true,blocked=blocked,uncertain=uncertain,soloGroup=soloGroup,
             point=best and best.recordedPoint,object=best and best.recordedObject,
             nearby=alternate and ("%s (%d recorded)"):format(alternate,nearby.starts),
             prior=best and best.projected and best.projected.paidGate and safeTitle(best.projected.priorTitle),
