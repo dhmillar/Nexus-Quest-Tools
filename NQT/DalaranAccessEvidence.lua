@@ -81,15 +81,20 @@ end
 local function phase(spec,snapshot,place,isTerminal)
     local id,Q=spec[1],C_QuestLog
     local row=snapQuest(snapshot,place,id)
-    if field(field(snapshot,"hiddenQuestIDs"),id)==true or field(field(snapshot,"retiredPending"),id)==true
-        or safe(Q and Q.IsQuestDisabledForSession,id)==true then return "blocked" end
-    local held=safe(Q and Q.IsOnQuest,id)==true
-    if held then
+    if field(field(snapshot,"hiddenQuestIDs"),id)==true or field(field(snapshot,"retiredPending"),id)==true then
+        return "blocked"
+    end
+    local disabled=safe(Q and Q.IsQuestDisabledForSession,id)
+    if disabled==true then return "blocked" end
+    local held=safe(Q and Q.IsOnQuest,id)
+    if held==true then
         if field(row,"journeyFailed") or field(row,"journeyUnavailable") or safe(Q and Q.IsFailed,id)==true then return "retry" end
         if not field(row,"journeyLiveIncomplete") and turnIn(id,isTerminal) then return "turn_in" end
         return "held"
     end
-    if safe(Q and Q.IsQuestFlaggedCompleted,id)==true or safe(_G.IsQuestFlaggedCompleted,id)==true then return "completed" end
+    local paid=safe(Q and Q.IsQuestFlaggedCompleted,id)
+    local scoped=disabled==false and held==false and not field(row,"held")
+    if paid==true or safe(_G.IsQuestFlaggedCompleted,id)==true then return "completed",scoped and paid==true end
     -- Cold/cross-map/anonymous POIs are not a current offer. Only accept
     -- this actual open native NPC dialogue for our exact local phase actor.
     if isTerminal and field(row,"confirmed")==true and field(row,"status")=="Pick up" then
@@ -107,7 +112,7 @@ local function phase(spec,snapshot,place,isTerminal)
             and field(proof,"guid")==safe(UnitGUID,"player") and field(proof,"map")==spec[2]
             and safe(C_Map and C_Map.GetBestMapForUnit,"player")==spec[2] then return "offered" end
     end
-    return "unknown"
+    return "unknown",scoped and paid==false
 end
 
 function AT.GetLevelGuideDalaranAccessEvidence(snapshot,place,keyState)
@@ -129,7 +134,7 @@ function AT.GetLevelGuideDalaranAccessEvidence(snapshot,place,keyState)
         return result
     end
     local t=side.terminal
-    local state=phase(t,snapshot,place,true)
+    local state,terminalUnpaid=phase(t,snapshot,place,true)
     result.terminalState=state
     local quest=AT.ForeverLevelGuideQuests[t[1]][9]
     if state=="turn_in" then
@@ -151,13 +156,36 @@ function AT.GetLevelGuideDalaranAccessEvidence(snapshot,place,keyState)
             modera,t[2],"native_contact_here")
     end
     if state=="blocked" then return next("check_entrance",t[1],"Heart of Disruption is unavailable in this session. Check sewer access separately.") end
+    local function sameSnapshotPayment(id,value)
+        return field(field(snapshot,"completed"),id)==value
+            and not (field(field(snapshot,"listedQuestIDs"),id) or field(field(snapshot,"pendingAccepted"),id)
+                or field(field(snapshot,"retiredPending"),id) or field(field(snapshot,"hiddenQuestIDs"),id))
+    end
+    local stamp=field(snapshot,"levelingOfferIdentity")
+    local raw=field(snapshot,"rawPlayerMap")
+    local terminalGivers=field(AT.LevelGuideQuestGivers,96984)
+    local recorded=type(terminalGivers)=="table" and #terminalGivers==1 and field(terminalGivers,1)
+    local moderaHandoff=faction=="Horde" and t[1]==96984 and inside==false and state=="unknown" and terminalUnpaid
+        and stamp and stamp.owner==AT.char and name(stamp.guid) and stamp.faction==faction
+        and stamp.level==field(snapshot,"level") and integer(stamp.level,30) and stamp.level<60
+        and integer(raw,1) and stamp.rawMapID==raw and field(snapshot,"currentMap")==raw
+        and field(snapshot,"currentPlaceID")=="zone:"..raw
+        and field(snapshot,"dalaranContactChart")==t[2] and sameSnapshotPayment(t[1],false)
+        and field(recorded,1)==t[2] and field(recorded,5)==t[3] and field(recorded,6)==t[4]
+        and field(recorded,2)==.6864 and field(recorded,3)==.4516
+        and not (field(field(snapshot,"listedQuestIDs"),92458) or field(field(snapshot,"pendingAccepted"),92458))
     local allOpened=true
     for _,p in ipairs(side.opening) do
-        if not witness(p,side) or phase(p,snapshot,place)~="completed" then allOpened=false end
+        local s,exact
+        if witness(p,side) then s,exact=phase(p,snapshot,place) end
+        if s~="completed" then allOpened=false end
+        moderaHandoff=moderaHandoff and s=="completed" and exact and sameSnapshotPayment(p[1],true)
     end
     for _,p in ipairs(side.observedOnly or {}) do
         local native=witness(p,side)
-        local s=native and phase(p,snapshot,place)
+        local s,exact
+        if native then s,exact=phase(p,snapshot,place) end
+        moderaHandoff=moderaHandoff and s=="completed" and exact and sameSnapshotPayment(p[1],true)
         if s=="held" or s=="turn_in" or s=="retry" then
             if s=="retry" then return next("retry",p[1],"Check how to retry "..native[9]..".") end
             if p[1]==545 and s=="turn_in" then
@@ -173,6 +201,14 @@ function AT.GetLevelGuideDalaranAccessEvidence(snapshot,place,keyState)
     if allOpened and faction=="Alliance" then
         return next("check_contact",t[1],"Ask the Image of Archmage Modera about Heart of Disruption. A current offer is not verified.",
             modera,t[2],"recorded_contact_area")
+    end
+    if allOpened and moderaHandoff then
+        -- Exact saved chain says Blood in the Streets leads to the
+        -- Horde Heart of Disruption. This is not a current quest offer.
+        result.next={kind="check_contact",questID=t[1],actor=modera,canRoute=false,
+            evidenceKind="recorded_contact_area",
+            label="If you still need the key, check with Modera in Silverpine Forest. Offer unverified."}
+        return result
     end
     if allOpened then return next("check_contact",nil,"Check the next attunement step with Magus Wordeen Voidglare in Tarren Mill.",
         voidglare,1424,"recorded_contact_area") end

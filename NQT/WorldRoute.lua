@@ -2910,6 +2910,99 @@ function AT.WithdrawOldStockQuestInk(map,snapshot)
     worldRouteDisplay="stock quest chart changed"
 end
 
+-- A local Stock walk can be painted on its zone or its own continent.
+-- When the same canvas opens the opposite continent, retire those pixels
+-- without changing or repainting the published route. The ordinary refresh
+-- still owns the next drawing, including a return to the original chart.
+function stockChartInk.withdrawLocal(old,map,snapshot,zone,parent,id,typed)
+    local path,goal=snapshot.path,snapshot.selected
+    local host,art=old.canvas,old.art
+    local port=map.ScrollContainer
+    local maps=C_Map
+    if not (snapshot.quest==-1 and not (modeWake.lease or modeWake.serving or stitchedWake.pending)
+        and ordinaryStockNil(old.api) and ordinaryStockNil(old.addon)
+        and ordinaryStockNil(OpenMapAPI) and ordinaryStockNil(OpenMap) and ordinaryStockNil(MapWiseAPI)
+        and old.pinOwner and finite(old.pinEpoch) and rawequal(old.maps,maps)
+        and rawequal(old.pinRead,AT.GetNativeUserWaypoint) and rawequal(old.epochRead,AT.GetSignedOverviewPinEpoch)
+        and rawequal(old.has,maps.HasUserWaypoint) and rawequal(old.get,maps.GetUserWaypoint)
+        and rawequal(old.character,AT.char) and rawequal(old.settings,AT.db)
+        and AT.db and AT.db.enabled~=false and AT.db.showQuestRoute~=false
+        and clean(AT.char) and type(AT.char)=="table" and ordinaryStockNil(rawget(AT.char,"townServicePin"))
+        and rawequal(art,overlay) and rawequal(host,canvas)
+        and projectedPath==path and projectedMap==old.id and worldRouteDisplay=="walking path (Blizzard)"
+        and measurable(map) and measurable(host) and measurable(port) and rawequal(port.Child,host)
+        and call(old.show,map)==true and rawequal(call(old.getCanvas,map),host)
+        and call(art.IsShown,art)==true and call(host.IsVisible,host)==true and call(host.GetAlpha,host)==1
+        and clean(path) and type(path)=="table" and path.roadAware==false
+        and path.navVersion=="NQTDB-dry-multiworld-faction-1"
+        and not (path.verifiedDryFeeder or path.openMapCrossZoneProjection or path.coldForwardWaypoint
+            or path.continentProjectionCarrier or path.measuredFloorOrigin or path.surveyedNarrowOrigin
+            or path.questSurveyPhase or path.signedAlternative or path.caveStaging
+            or path.gromgolApproach or path.freewindApproach or path.durotarFloorArc or path.teldrassilFloorArc)
+        and finite(goal.map) and goal.map==zone and fraction(goal.x,goal.y)) then return end
+    local buildRead=GetBuildInfo
+    local _,build=call(buildRead)
+    if build~="71139" and build~="71309" and build~="71346" then return end
+    local kinds=Enum and Enum.UIMapType
+    local continent,zoneKind=kinds and kinds.Continent or 2,kinds and kinds.Zone or 3
+    if not (typed(zone,zoneKind,parent) and typed(parent,continent,947) and typed(id,continent,947)) then return end
+    local vertices=path.waypoints
+    if not (clean(vertices) and type(vertices)=="table" and #vertices>=2 and #vertices<=128) then return end
+    for i=1,#vertices do
+        local pt=vertices[i]
+        if not (clean(pt) and type(pt)=="table" and clean(pt.map) and pt.map==zone and fraction(pt.x,pt.y)) then return end
+    end
+    local side=call(UnitFactionGroup,"player")
+    local best,position,forward,vector,body=maps.GetBestMapForUnit,maps.GetPlayerMapPosition,maps.GetWorldPosFromMapPos,CreateVector2D,UnitPosition
+    local info,walk,match=maps.GetMapInfo,AT.GetWalkingTravelSuspension,AT.DoesPublishedWaypointMatch
+    local isTown,isGuide=AT.IsActiveTownServiceWaypoint,AT.IsLevelGuideNativeWaypoint
+    local ground=AT.IsRecoveredWaypointOriginGround
+    local owner,epoch=call(old.epochRead)
+    if not ((side=="Alliance" or side=="Horde") and call(best,"player")==zone
+        and controllerWalkPhase() and call(InCombatLockdown)==false and call(walk)==nil
+        and call(old.has)==true and rawequal(owner,old.pinOwner) and epoch==old.pinEpoch
+        and call(match,path,nil,zone)==true) then return end
+    local pin=call(old.pinRead)
+    if not (sameTravelPoint(pin,goal) and call(isTown,pin)==false
+        and (ordinaryStockNil(isGuide) or call(isGuide,pin)==false)) then return end
+    -- A hidden, changed, or wrong-floor player sample isn't positive
+    -- ownership of this ordinary walking layer. Sample once, only here.
+    local u,v=travelXY(call(position,zone,"player"))
+    local x,y,z,world=call(body,"player")
+    if not (fraction(u,v) and finite(x) and finite(y) and finite(z) and finite(world)
+        and (parent==1414 and world==1 or parent==1415 and world==0)) then return end
+    local physical,p=call(forward,zone,call(vector,u,v))
+    local a,b=travelXY(p)
+    if not (finite(physical) and physical==world and finite(a) and finite(b) and (a-x)^2+(b-y)^2<=.10^2
+        and call(ground,{map=zone,x=u,y=v},world,x,y,z)==true) then return end
+    local current,revision=call(old.epochRead)
+    if not (rawequal(current,owner) and revision==epoch and call(match,path,nil,zone)==true
+        and rawequal(AT.char,old.character) and rawequal(AT.db,old.settings)
+        and AT.db.enabled~=false and AT.db.showQuestRoute~=false
+        and ordinaryStockNil(rawget(AT.char,"townServicePin"))
+        and rawequal(WorldMapFrame,map) and rawequal(map.IsVisible,old.show) and call(old.show,map)==true
+        and rawequal(map.GetMapID,old.display) and call(old.display,map)==id
+        and rawequal(map.GetCanvas,old.getCanvas) and rawequal(call(old.getCanvas,map),host)
+        and rawequal(map.ScrollContainer,port) and rawequal(port.Child,host)
+        and rawequal(C_Map,maps) and rawequal(maps.GetMapInfo,info) and rawequal(maps.GetBestMapForUnit,best)
+        and rawequal(maps.GetPlayerMapPosition,position) and rawequal(maps.GetWorldPosFromMapPos,forward)
+        and rawequal(CreateVector2D,vector) and rawequal(UnitPosition,body) and rawequal(GetBuildInfo,buildRead)
+        and call(UnitFactionGroup,"player")==side and controllerWalkPhase() and call(InCombatLockdown)==false
+        and rawequal(old.has,maps.HasUserWaypoint) and call(old.has)==true and rawequal(old.get,maps.GetUserWaypoint)
+        and rawequal(old.pinRead,AT.GetNativeUserWaypoint) and sameTravelPoint(call(old.pinRead),pin)
+        and rawequal(old.epochRead,AT.GetSignedOverviewPinEpoch) and rawequal(match,AT.DoesPublishedWaypointMatch)
+        and rawequal(walk,AT.GetWalkingTravelSuspension) and call(walk)==nil
+        and rawequal(ground,AT.IsRecoveredWaypointOriginGround)
+        and rawequal(isTown,AT.IsActiveTownServiceWaypoint) and rawequal(isGuide,AT.IsLevelGuideNativeWaypoint)
+        and ordinaryStockNil(OpenMapAPI) and ordinaryStockNil(OpenMap) and ordinaryStockNil(MapWiseAPI)
+        and stockChartInk.paint==old and rawequal(overlay,art) and rawequal(canvas,host)
+        and projectedPath==path and projectedMap==old.id and worldRouteDisplay=="walking path (Blizzard)"
+        and not (modeWake.lease or modeWake.serving or stitchedWake.pending)) then return end
+    call(art.Hide,art)
+    worldRouteDisplay="stock waypoint chart changed"
+    return true
+end
+
 function AT.RefreshStockChartRouteInk(map,snapshot,capture)
     if stockChartInk.serving or stockChartInk.returning then return end
     local old=stockChartInk.paint
@@ -2945,6 +3038,8 @@ function AT.RefreshStockChartRouteInk(map,snapshot,capture)
     local unrelated=parent==1414 and 1415 or 1414
     local positive=(old.id==zone and id==parent) or (old.id==parent and id==zone)
     local opposite=priorID==zone and id==unrelated
+    if not cross and (old.id==zone or old.id==parent) and id==unrelated
+        and stockChartInk.withdrawLocal(old,map,snapshot,zone,parent,id,typed) then return end
     if not (positive or (old.id==zone or old.id==parent) and id==unrelated) or opposite then
         -- The current route is still valid, but its old zone pixels cannot
         -- stay on a different sibling canvas. Withdraw only this painted
@@ -4170,7 +4265,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         end
         record.map,record.id,record.canvas,record.path=map,id,canvas,snapshot.path
         record.show,record.display,record.getCanvas=map.IsVisible,map.GetMapID,map.GetCanvas
-        record.api,record.addon=OpenMapAPI,OpenMap
+        record.api,record.addon,record.maps,record.art=OpenMapAPI,OpenMap,C_Map,overlay
         stockChartInk.paint=record
     else
         stockChartInk.paint=nil

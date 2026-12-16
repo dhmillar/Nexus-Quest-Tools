@@ -1530,8 +1530,17 @@ local function mapSet()
         return p
     end
     for _,d in ipairs(classicZones) do
-        local n=field(mapInfo(d[2]),"name") or d[5]
-        categories[d[1]]=addMap(d[2],n,d[3],d[4])
+        local native=mapInfo(d[2])
+        local n=field(native,"name") or d[5]
+        local place=addMap(d[2],n,d[3],d[4])
+        categories[d[1]]=place
+        -- The Dalaran handoff uses only the chart the normal census
+        -- already read. A recorded area label alone is not this proof.
+        if d[2]==1421 and place and field(native,"mapID")==1421
+            and field(native,"mapType")==3 and field(native,"parentMapID")==1415
+            and field(native,"name")=="Silverpine Forest" then
+            place.dalaranContactChart=1421
+        end
     end
     -- Forever chart 2482 is an outdoor child of Kalimdor (1414).
     -- Its name/children can load late and it is absent from OpenMap's
@@ -5798,6 +5807,8 @@ function AT.BuildLevelGuide(playerLevel,size)
     end)
     return {level=level,size=size,places=places,currentMap=currentMap,currentPlaceID=currentArea and currentArea.id,
         rawPlayerMap=rawCurrent,currentPlaceName=currentArea and currentArea.name,
+        dalaranContactChart=projectedOwner and currentArea and currentArea.kind=="zone"
+            and currentMap==rawCurrent and zones[1421] and zones[1421].dalaranContactChart or nil,
         levelingLocalExclusions=currentArea and currentArea.levelingLocalExclusions,
         levelingOffChartContact=currentArea and currentArea.levelingOffChartContact,
         disabledLevelingStarts=currentArea and currentArea.disabledLevelingStarts,
