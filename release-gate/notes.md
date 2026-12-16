@@ -1,4 +1,6 @@
-## Nexus Quest Tools 1.5.1970
+## Nexus Quest Tools 1.5.1971
 
-- Stock-map pins can recover after a brief cross-zone map projection gap. The retry uses the original verified path and leaves another addon's pins alone. Offline tests restored 30 affected routes and preserved 10 already working routes across three supported builds.
-- Dungeon Browse no longer opens the wrong quest if the list reorders between pressing and releasing a row. That click is canceled; a fresh click opens the intended quest.
+- Main and Top 10 stop recommending four Trade Camp quests while their confirmed prerequisites remain unpaid. After turn-in, the existing offer can be recommended normally.
+- Main identifies verified group-only offers as optional review, not ranked Solo plans. Tested across seven quest offers in six zones. True alternates, Top 10 ordering and XP estimates are preserved.
+- Stock-map travel guidance stops showing the old boarding instruction when your character is already on the other continent but the zone map has not caught up.
+- Right-click dismissal sticks when the game briefly loses track of the same travel pin. Explicitly placing a pin again reopens guidance.
