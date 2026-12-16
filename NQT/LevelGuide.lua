@@ -4794,6 +4794,21 @@ function AT.BuildLevelGuide(playerLevel,size)
                         canConsider=false
                     end
                 end
+                -- A current stock map hint cannot bypass an explicitly unpaid
+                -- December trades prerequisite. The old quest template lacks
+                -- these four new IDs, so check only their exact signed hints.
+                if projectedOwner==71346 and canConsider and not (h or gossipOffer or isDone==true or blockedStarts[q])
+                    and p==currentArea and p.kind=="zone" and p.map==rawCurrent and liveStart and liveStart[p.id]==p
+                    and field(offerEvidence[q],p.id)=="map_offer" then
+                    local prior=AT.GetLevelGuideWritMarkerPrerequisite(q,side,rawCurrent,field(fieldPoints[q],p.id))
+                    if prior and pickupOwner==AT.char and safe(UnitGUID,"player")==pickupGUID
+                        and safe(UnitFactionGroup,"player")==faction and safe(UnitLevel,"player")==level
+                        and safe(M and M.GetBestMapForUnit,"player")==rawCurrent and safe(IsInInstance)==false
+                        and safe(UnitOnTaxi,"player")==false and safe(Q and Q.IsOnQuest,q)==false
+                        and safe(Q and Q.IsQuestFlaggedCompleted,prior)==false and checkPrior(prior)==false then
+                        canConsider=false
+                    end
+                end
                 local canOffer=canConsider and strictReady
                 -- An in-person offer can override incomplete local history; a map preview cannot.
                 local observedStart=nativeStarts[q]
@@ -11761,6 +11776,30 @@ local hyjalGather={
     [92335]={"Look for Azgalor's Ashes in the middle of the ruins of Dae'gun", "Azgalor's Ashes", 253239, 472547, 1},
     [92500]={"Search in or near the Wormwing harpy nests for the Jewel of the Horizon", "Jewel of the Horizon", 272974, 472539, 1},
 }
+-- The Dec 8 Forever hotfix explicitly requires Shipping Label before
+-- You're Hired!, and You're Hired! before Special Deliveries. This join
+-- is for withholding a contradictory current stock hint only, not for
+-- making a pickup, handing in a quest, or proving this NPC's live position.
+function AT.GetLevelGuideWritMarkerPrerequisite(id,side,chart,point)
+    if id~=100360 and id~=100361 and id~=100362 and id~=100363 then return end
+    local hired=id<=100361
+    local alliance=id==100360 or id==100362
+    if side~=(alliance and 1 or 2) or chart~=(alliance and 1433 or 1413)
+        or field(point,"stockAnonymous")~=true or field(point,"map")~=chart
+        or not validPoint(field(point,"x"),field(point,"y")) then return end
+    local idPrior=hired and (alliance and 98247 or 98248) or (alliance and 100360 or 100361)
+    local db=AT.NQTDB
+    local witness=field(field(db,"QuestSearchTradeCampEvidence"),id)
+    local npc=field(witness,3)
+    local edge=field(field(field(db,"QuestSearchRecordedRelations"),id),1)
+    if field(witness,1)~=side or field(npc,1)~=chart or field(npc,4)~=side
+        or field(npc,5)~=(alliance and 256390 or 256386) or field(npc,6)~=(alliance and "Marcy Baker" or "Dokimi")
+        or field(edge,1)~=idPrior or field(edge,2)~="hard_all"
+        or not validPoint(field(npc,2),field(npc,3))
+        or abs(point.x-npc[2])+abs(point.y-npc[3])>.004 then return end
+    local title=safe(Q and Q.GetTitleForQuestID,id)
+    if validName(title) and key(title)==(hired and "you're hired!" or "special deliveries") then return idPrior end
+end
 -- December 8 hotfix: apply the new trades chain only to a live, matching
 -- quest. The older packaged catalog has none of these four entries.
 function AT.GetLevelGuideWritHotfixContext(id,title)

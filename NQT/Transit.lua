@@ -2539,16 +2539,49 @@ end
 local pinCard,pinCardText,pinCardKey,pinCardDismissed,pinCardInstruction,pinCardVisible
 local pinCardTitle,pinCardTitleText,pinCardCharacter
 local pinCardDismissedNative,pinCardStock,pinCardVehicleProof
+local nativeDismissal
+
+local function dismissalContext(r)
+    local maps=C_Map
+    return r and rawequal(r.maps,maps) and rawequal(r.character,AT.char)
+        and rawequal(r.settings,AT.db) and rawequal(r.reader,maps.GetUserWaypoint)
+        and rawequal(r.has,maps.HasUserWaypoint) and rawequal(r.raw,AT.GetNativeUserWaypoint)
+        and OpenMap==nil and OpenMapAPI==nil and buildEpoch()==r.build
+        and safe(UnitFactionGroup,"player")==r.side
+end
+
+local function dismissalPointMatches(r,p)
+    return checkedPoint(p) and p.map==r.map and p.x==r.x and p.y==r.y
+end
+
+local function dismissalNativeEmpty(r)
+    local ok,present=pcall(r.has)
+    if not ok or not ordinary(present) or present~=false then return false end
+    local readable,pin=pcall(r.reader)
+    return readable and ordinary(pin) and pin==nil
+end
 function AT.HidePinnedFerryCard(reset)
     if pinCardVisible then pinCard:Hide();pinCardVisible=nil end
     pinCardStock,pinCardVehicleProof=nil,nil
     if reset then
         pinCardKey,pinCardDismissed,pinCardCharacter=nil,nil,nil
-        pinCardDismissedNative=nil
+        pinCardDismissedNative,nativeDismissal=nil,nil
     end
 end
 function AT.OnPinnedTravelNativeWaypointChanged()
     pinCardVehicleProof=nil
+    local r=nativeDismissal
+    nativeDismissal=nil
+    if dismissalContext(r) then
+        -- A readable waypoint on an explicit placement notification is
+        -- a new action even if the player picked exactly the same spot.
+        local placed=safe(r.raw)
+        if dismissalContext(r) and (checkedPoint(placed) and safe(r.has)==true
+            or dismissalNativeEmpty(r)) then
+            AT.HidePinnedFerryCard(true)
+            return
+        end
+    end
     if not pinCardDismissedNative or not C_Map then return end
     local has,get=C_Map.HasUserWaypoint,C_Map.GetUserWaypoint
     if type(has)~="function" or type(get)~="function" then return end
@@ -2575,6 +2608,18 @@ local function createPinCard()
                 and (("%d:%.9f:%.9f"):format(native.map,native.x,native.y)==pinCardKey
                     or checkedPoint(pinCardStock) and pinCardStock.map==native.map
                         and pinCardStock.x==native.x and pinCardStock.y==native.y) or nil
+            local maps=C_Map
+            local side=safe(UnitFactionGroup,"player")
+            if pinCardDismissedNative and maps and verifiedTransportBuild()
+                and (side=="Alliance" or side=="Horde") and AT.char
+                and OpenMap==nil and OpenMapAPI==nil and type(maps.GetUserWaypoint)=="function"
+                and type(maps.HasUserWaypoint)=="function"
+                and safe(maps.HasUserWaypoint)==true
+                and ("%d:%.9f:%.9f"):format(native.map,native.x,native.y)==pinCardKey then
+                nativeDismissal={maps=maps,character=AT.char,settings=AT.db,reader=maps.GetUserWaypoint,
+                    has=maps.HasUserWaypoint,raw=AT.GetNativeUserWaypoint,build=buildEpoch(),side=side,
+                    map=native.map,x=native.x,y=native.y}
+            end
             AT.HidePinnedFerryCard()
             safe(AT.HideOpenMapCrossingNotice)
         end
@@ -2594,7 +2639,7 @@ local function acceptPinCardGoal(goal)
     local character=AT.char
     if pinCardKey~=key or not rawequal(pinCardCharacter,character) then
         pinCardKey,pinCardDismissed,pinCardCharacter=key,nil,character
-        pinCardDismissedNative=nil
+        pinCardDismissedNative,nativeDismissal=nil,nil
     end
     return pinCardDismissed~=key
 end
@@ -2710,10 +2755,38 @@ function AT.UpdatePinnedFerryCard(status,quest,idle)
     else
         nav,kind=safe(AT.GetWalkingNavigationID or AT.GetQuestNavigationID)
     end
-    if not transitEnabled()
-        or kind~="waypoint" or not num(nav) or nav~=quest then
+    if not transitEnabled() then
         AT.HidePinnedFerryCard(true)
         return
+    end
+    if kind~="waypoint" or not num(nav) or nav~=quest then
+        local r=nativeDismissal
+        if dismissalContext(r) and not dismissalNativeEmpty(r) then
+            local p=safe(r.raw)
+            if (not checkedPoint(p) or dismissalPointMatches(r,p)) and dismissalContext(r) then
+                -- Retain only the user's hide choice during this gap.
+                -- This does not retain a pin, route, or visible prompt.
+                r.waiting=true
+                AT.HidePinnedFerryCard()
+                return
+            end
+        end
+        AT.HidePinnedFerryCard(true)
+        return
+    end
+    local r=nativeDismissal
+    if r and r.waiting then
+        local p=dismissalContext(r) and safe(r.raw)
+        if not dismissalContext(r) or checkedPoint(p) and not dismissalPointMatches(r,p)
+            or dismissalNativeEmpty(r) then
+            AT.HidePinnedFerryCard(true)
+        elseif not dismissalPointMatches(r,p) or safe(r.has)~=true then
+            -- No different owner may inherit this opt-out while the
+            -- original stock waypoint is still unreadable.
+            return
+        else
+            r.waiting=nil
+        end
     end
     if status=="not_walking" and not knownInterior() and vehicleCardFlag(AT.IsWalkingVehicleSuspended,true)
         and holdCurrentVehicleCard(quest) then return end

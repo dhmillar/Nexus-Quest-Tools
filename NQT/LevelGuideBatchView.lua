@@ -569,6 +569,11 @@ function AT.LevelingPartyDeferredArea(area)
     return area and area.prospects and type(area.preferredCount)=="number"
         and area.confirmed>(area.pickupZero or 0) and area.preferredCount<=(area.preferredZero or 0)
 end
+-- Share only the live-plan eligibility boundary between Main's compare
+-- card and Top 10. Scout and party-deferred rows remain open as previews.
+function AT.HasLiveLevelingZonePlan(area)
+    return area and area.confirmed>(area.pickupZero or 0) and not AT.LevelingPartyDeferredArea(area)
+end
 local function expeditionEvidence(area)
     local e={offers=0,known=0,unknown=0,zero=0,verified=0,estimated=0,first=0,second=0,third=0}
     for _,row in ipairs(area.rows) do
@@ -6772,6 +6777,11 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local cw=math.floor((width-16)/3)
         local match=id(a.lo) and id(a.hi) and a.lo<=w.result.level and w.result.level<=a.hi
         local alt=zones[rank==1 and 2 or 1]
+        if rank==1 and alt and not AT.HasLiveLevelingZonePlan(alt) then
+            for i=3,#zones do
+                if AT.HasLiveLevelingZonePlan(zones[i]) then alt=zones[i];break end
+            end
+        end
         local comparison=a.firstHere and "Confirmed start on this map" or match and ("Fits level "..w.result.level) or "Reward and effort"
         if a.confirmed==0 then comparison="Scout leads, not ready pickups"
         elseif a.preferredCount==0 then comparison="Check group suggestions"
@@ -6884,7 +6894,19 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         -- Compare #2 is a plan teaser. Only split exact mixed offers; the
         -- explicit zone preview still reports every available pickup.
         local optionTag,optionBody
-        if rank==1 and alt and alt.prospects and alt.pickupZero==0 and (alt.preferredCount or 0)>0
+        if alt and not AT.HasLiveLevelingZonePlan(alt) then
+            if AT.LevelingPartyDeferredArea(alt) then
+                local _,_,_,_,groups=AT.GetLevelingPartyPlanEvidence(alt)
+                optionTag="GROUP OFFER  >"
+                optionBody=("%d %s / outside your plan"):format(groups,groups==1 and "offer" or "offers")
+            elseif (alt.feeStarts or 0)>0 or (alt.reputationStarts or 0)>0 or (alt.materialChecks or 0)>0 then
+                optionTag,optionBody="OFFER PREVIEW  >","Check payout requirements"
+            elseif alt.confirmed==0 then
+                optionTag,optionBody="CATALOG CHECK  >","Offer not confirmed"
+            else
+                optionTag,optionBody="OFFER PREVIEW  >","No XP-paying plan"
+            end
+        elseif rank==1 and alt and alt.prospects and alt.pickupZero==0 and (alt.preferredCount or 0)>0
             and alt.preferredCount<alt.confirmed then
             local starts,reported,estimated,unknown,groups=AT.GetLevelingPartyPlanEvidence(alt)
             if starts+groups==alt.confirmed and groups>0 then
@@ -15268,7 +15290,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             -- Native offers keep their own priority. Separate catalog
             -- reference order cannot change Auto, Compare Plans or Follow.
             for _,a in ipairs(topZones) do
-                if a.confirmed>(a.pickupZero or 0) and not AT.LevelingPartyDeferredArea(a) then
+                if AT.HasLiveLevelingZonePlan(a) then
                     output[#output+1]=a;comparisonRanks[a.id]=#output
                 end
             end

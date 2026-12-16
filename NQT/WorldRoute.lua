@@ -1095,6 +1095,29 @@ function AT.TakeScopedCapitalStock(origin,target)
         or not sameTravelPoint(p.native,call(AT.GetNativeUserWaypoint)) then return nil,true end
     return p,true
 end
+-- The native dock chart can lag behind the already readable body
+-- across a continental transfer. This is only a veto for the stale
+-- stock travel prompt, not proof of arrival, walking or the next leg.
+local function staleNativeDepartureChart(origin,target)
+    local maps=C_Map
+    local _,build=call(GetBuildInfo)
+    if not clean(maps) or type(maps)~="table" or (build~="71139" and build~="71309" and build~="71346")
+        or call(maps.GetBestMapForUnit,"player")~=origin.map then return false end
+    local physical=UnitPosition
+    local x,y,z,world=call(physical,"player")
+    if not (finite(x) and finite(y) and finite(z) and (x~=0 or y~=0) and (world==0 or world==1)) then return false end
+    local projected,vector=call(maps.GetWorldPosFromMapPos,origin.map,call(CreateVector2D,origin.x,origin.y))
+    if not ((projected==0 or projected==1) and projected~=world and vector) then return false end
+    local a,b=call(vector.GetXY,vector)
+    if not (finite(a) and finite(b) and (a~=0 or b~=0)
+        and call(maps.HasUserWaypoint)==true) then return false end
+    if type(AT.GetSelectedUserWaypoint)~="function" then return false end
+    local ok,selected,foreign,chart=pcall(AT.GetSelectedUserWaypoint)
+    return ok and clean(foreign) and sameTravelPoint(selected,target) and foreign==nil and finite(chart) and chart==target.map
+        and sameTravelPoint(call(AT.GetNativeUserWaypoint),target) and rawequal(C_Map,maps)
+        and rawequal(physical,UnitPosition) and call(maps.GetBestMapForUnit,"player")==origin.map
+end
+
 local function flightInstruction(status,quest,kind,snapshot,origin,target,stock,recovered)
     if status=="position_conflict" or suspendPinnedTravelAdvice(kind) or (not AT.GetFlightRouteAdvice and not AT.GetPinnedFerryRouteAdvice) or (AT.db and AT.db.showQuestFlightAdvice==false)
         or status=="interior" or status=="hostile_settlement" then return end
@@ -1117,6 +1140,10 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target,stock,
             and (first.mode=="ferry_option" or first.mode=="zeppelin_option") then
             return first.instruction,false,first.mode
         end
+        return
+    end
+    if kind=="waypoint" and staleNativeDepartureChart(origin,target) then
+        lastFlight=nil
         return
     end
     local playerMap=origin.map
