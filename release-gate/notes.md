@@ -1,5 +1,5 @@
-## Nexus Quest Tools 1.5.1967
+## Nexus Quest Tools 1.5.1968
 
-- Level Guide can pick up multiple verified follow-up unlocks after you turn in quests in the same zone and return from Quest Search to Auto. Tested with eight quest chains in Duskwood, Wetlands, Stranglethorn Vale, and Arathi Highlands.
-- Rank Quest no longer keeps showing Ready to turn in for seven verified dungeon quests when the live objective counters show you are still missing items. Valid turn-ins and reward dialogs still take priority.
-- When Auto Focus is off and ready-quest untracking is on, NQT checks the watched quests instead of rescanning the full quest log. Manual tracking is unchanged.
+- Level Guide identifies quests that start at objects instead of NPCs. In Top 10 Zones, Start map opens the recorded pickup location in Quest Search for 16 quest starts across nine zones. It does not set a pin or start tracking.
+- Solo players can open a separate Group-only quests here preview when verified local group quests are missing from Top 10. The ten ranked results and solo recommendations are unchanged.
+- Restores stock-map walking routes for 54 verified Horde Feralas departure and pin combinations across 18 destinations, without drawing a guessed shortcut. These routes were tested offline on three supported build profiles; OpenMap behavior is unchanged.
