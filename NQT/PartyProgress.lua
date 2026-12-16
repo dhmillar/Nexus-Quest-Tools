@@ -34,7 +34,8 @@ local function partyRoster()
         local name=call(GetUnitName,unit,true)
         if not is(name,"string") then name=call(UnitName,unit) end
         if is(guid,"string") and is(name,"string") and guid~="" and name~="" then
-            local member={unit=unit,guid=guid,name=name,offline=eq(call(UnitIsConnected,unit),false)}
+            local connected=call(UnitIsConnected,unit)
+            local member={unit=unit,guid=guid,name=name,offline=eq(connected,false),connected=eq(connected,true)}
             roster[#roster+1]=member
         end
     end
@@ -90,7 +91,7 @@ local function readyLine(line)
         or text==status(_G.QUEST_OBJECTIVES_COMPLETE)
 end
 
-local function parse(qid,roster)
+local function parse(qid,roster,checkOmission)
     local types=Enum and Enum.TooltipDataLineType
     if not types or not C_TooltipInfo then return {} end
     local byGUID,byName={},{}
@@ -105,9 +106,30 @@ local function parse(qid,roster)
     local parsed,active={},nil
     if not is(lines,"table") then return parsed end
     local sameQuest=true -- response already scoped to this quest ID
+    local omission=checkOmission and #lines>0 and #lines<=160 and is(myGUID,"string") and myGUID~=""
+    local exactActor,liveCount
     for i=1,math.min(#lines,160) do
         local line=lines[i]
         local kind=field(line,"type")
+        -- A missing row means nothing if another row's identity or quest
+        -- could be hidden. Prove the scope during the existing pass.
+        if omission then
+            if not number(kind) then omission=false
+            elseif kind==types.QuestTitle then
+                local id=line.id
+                if not ordinary(id) or (id~=nil and id~=qid) then omission=false end
+                exactActor=nil
+            elseif kind==types.QuestPlayer then
+                local guid=field(line,"guid")
+                if not is(guid,"string") or guid=="" then omission=false
+                else exactActor=guid==myGUID or byGUID[guid] and byGUID[guid].connected end
+            elseif kind==types.QuestObjective then
+                if exactActor and not liveCount then
+                    local current,total=field(line,"numFulfilled"),field(line,"numRequired")
+                    liveCount=number(current) and number(total) and total>0 and current<=total and current%1==0 and total%1==0
+                end
+            end
+        end
         if kind==nil then active=nil
         else
             if kind==types.QuestTitle then
@@ -142,7 +164,7 @@ local function parse(qid,roster)
         end
     end
     if active and #lines>160 then active.hasUnknown=true end
-    return parsed
+    return parsed,omission and liveCount
 end
 
 
@@ -450,13 +472,17 @@ function AT.GetQuestPartySnapshot(qid,force)
     if not number(qid) or qid<=0 then return end
     local roster=partyRoster()
     if #roster==0 then AT.ClearRankQuestPartyProgress(); return end
-    local keys={}
-    for i,m in ipairs(roster) do keys[i]=m.guid..(m.offline and "-" or "+") end
+    local keys,checkOmission={}
+    for i,m in ipairs(roster) do
+        keys[i]=m.guid..(m.offline and "-" or "+")
+        if m.connected and nativeDone[m.guid] and nativeDone[m.guid][qid]
+            and not (remote[m.guid] and remote[m.guid][qid]) then checkOmission=true end
+    end
     local membership=table.concat(keys,"|")
     local now=call(GetTime)
     local oldCache=cache[qid]
     if not force and number(now) and oldCache and oldCache.membership==membership and now-oldCache.time<.55 then return oldCache.value end
-    local reported=parse(qid,roster)
+    local reported,currentOmission=parse(qid,roster,checkOmission)
     local remembered=pending[qid] or {}
     local nextPending={}
     local snapshot={members=roster}
@@ -484,10 +510,20 @@ function AT.GetQuestPartySnapshot(qid,force)
             snapshot.hasSharedResolution=true
             member.status=shared=="D" and "Objectives complete" or "No longer on this quest"
         elseif seenDone and seenDone[qid] then
-            -- An old addon progress packet must not hold the HUD after the client sees completion.
-            snapshot.hasSharedResolution=true
-            member.counts=nativeCompletes and native.counts or nil
-            member.status="Objectives complete"
+            if member.connected and not shared and not native and currentOmission and eq(call(UnitIsVisible,member.unit),true)
+                and eq(call(UnitGUID,member.unit),member.guid)
+                and eq(call(C_QuestLog and C_QuestLog.IsUnitOnQuest,member.unit,qid),false)
+                and eq(call(UnitGUID,member.unit),member.guid) then
+                -- Current native absence for this same visible member is
+                -- stronger than a previously reported completion.
+                seenDone[qid]=nil
+                member.status="Not on this quest"
+            else
+                -- An old addon progress packet must not hold the HUD after the client sees completion.
+                snapshot.hasSharedResolution=true
+                member.counts=nativeCompletes and native.counts or nil
+                member.status="Objectives complete"
+            end
         elseif data and data.needs then
             if liveCounts then
                 snapshot.hasSharedResolution=true -- render fresh rows, not the stock tooltip

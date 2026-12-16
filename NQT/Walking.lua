@@ -1030,6 +1030,38 @@ local function sameClearTarget(a,b)
         and a.id==b.id and rawequal(a.owner,b.owner)
 end
 
+local function separateJourneyBehindStockPin(native)
+    local char,db,maps=AT.char,AT.db,C_Map
+    local current=maps and maps.GetBestMapForUnit
+    local capture=AT.CaptureLevelGuideJourneyWalk
+    local function stockOnly()
+        return clean(OpenMap) and OpenMap==nil and clean(OpenMapAPI) and OpenMapAPI==nil
+            and clean(MapWiseAPI) and MapWiseAPI==nil
+    end
+    if not (db and db.enabled~=false and db.showQuestRoute~=false
+        and clean(char) and type(char)=="table" and rawget(char,"townServicePin")==nil
+        and type(current)=="function" and type(capture)=="function" and stockOnly()) then return end
+    local id,map,x,y=safe(AT.GetLevelGuideRoutePoint)
+    local guide={map=map,x=x,y=y}
+    local function currentScene()
+        local chart,combat=safe(current,"player"),safe(InCombatLockdown)
+        return finite(chart) and chart==map and verifiedOutdoors() and clean(combat) and combat==false
+    end
+    if not (finite(id) and id>0 and goodPlace(guide) and map==native.map
+        and (math.abs(x-native.x)>=.0001 or math.abs(y-native.y)>=.0001) and currentScene()) then return end
+    local town=safe(AT.IsActiveTownServiceWaypoint,native)
+    if not clean(town) or town~=false then return end
+    local witness=safe(capture,id,guide)
+    if not clean(witness) or type(witness)~="function" then return end
+    return function()
+        if not (rawequal(char,AT.char) and rawequal(db,AT.db) and db.enabled~=false and db.showQuestRoute~=false
+            and rawequal(maps,C_Map) and rawequal(current,maps.GetBestMapForUnit) and stockOnly()
+            and rawequal(capture,AT.CaptureLevelGuideJourneyWalk) and currentScene()) then return end
+        local valid=safe(witness)
+        return clean(valid) and valid==true
+    end
+end
+
 local function canClearOpenMapPin(owner)
     local api,addon=OpenMapAPI,OpenMap
     if not (clean(api) and type(api)=="table" and finite(api.version) and api.version==7) then
@@ -1062,12 +1094,23 @@ function AT.ClearNavigationWaypoint(expectedNative,allowOpenMap,displayedTarget)
         or native.x~=expectedNative.x or native.y~=expectedNative.y) then return false end
     if displayedTarget and not sameClearTarget(displayedTarget,worldClearTarget(native,hasNative)) then return false end
     clearing=true
+    local keepGuide
     if hasNative then
+        -- Clear the displayed, different stock pin. An independently
+        -- tracked local Journey pickup was only paused by that pin.
+        local journey=allowOpenMap==true and not expectedNative and displayedTarget
+            and displayedTarget.kind=="native" and native and separateJourneyBehindStockPin(native)
         safe(C_Map and C_Map.ClearUserWaypoint)
-        if nativePriority() then
+        local present,empty
+        if journey then
+            local _,_,placed,_,provedEmpty=nativeForRouting(true)
+            present,empty=placed,provedEmpty
+        else present=nativePriority() end
+        if present then
             clearing=nil
             return false
         end
+        if empty==true then keepGuide=safe(journey)==true end
     elseif allowOpenMap==true and not expectedNative then
         -- A native clear must not recurse into an OpenMap pin that becomes
         -- visible after Blizzard removes its own waypoint.
@@ -1098,7 +1141,7 @@ function AT.ClearNavigationWaypoint(expectedNative,allowOpenMap,displayedTarget)
         end
     end
     safe(AT.UntrackTownService,true)
-    safe(AT.UntrackLevelGuideWaypoint)
+    if not keepGuide then safe(AT.UntrackLevelGuideWaypoint) end
     arrivalPin,arrivalAt,clearing=nil,nil,nil
     safe(AT.RefreshQuests)
     safe(AT.RefreshQuestRoute)

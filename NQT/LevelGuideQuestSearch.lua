@@ -1791,7 +1791,8 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             if tab(raw) and idOf(raw.id) then
                 local group=s(raw.zoneKey,nil) or (idOf(raw.zoneKey) and raw.zoneKey) or "unknown"
                 picks[#picks+1]={id=raw.id,title=s(raw.title,("Quest #%d"):format(raw.id)),zoneKey=group,
-                    source=s(raw.source,nil),observedBuild=idOf(raw.observedBuild),zoneLabel=s(raw.zoneLabel,"Unknown area"),level=idOf(raw.level),completed=raw.completed==true}
+                    source=s(raw.source,nil),observedBuild=idOf(raw.observedBuild),zoneLabel=s(raw.zoneLabel,"Unknown area"),level=idOf(raw.level),
+                    completed=raw.completed==true,currentPaidRepeat=raw.currentPaidRepeat==true or nil}
             end
             if #picks>=self.resultCap then break end
         end
@@ -1821,7 +1822,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             and progress.historyAvailable==true and progress.logComplete==true then
             for i=1,min(8,#picks) do
                 local row=picks[i]
-                if not row.completed and row.source~="archive" and row.source~="internal" then
+                if not (row.completed or row.currentPaidRepeat) and row.source~="archive" and row.source~="internal" then
                     lateCandidates=lateCandidates or {};lateCandidates[row.id]=true
                 end
             end

@@ -514,6 +514,22 @@ function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantX
     end
     local complete,checked=0,0
     local evidenceAvailable=countProgress and snapshot.historyAvailable==true
+    local repeatScope=countProgress and snapshot.collapsedLogGap and field(field(AT,"levelGuideBrowseRepeat"),"ids")
+    local function currentPaidRepeat(q)
+        if field(snapshot.hiddenLogged,q)==true then return end
+        -- The already signed normal repeat can be current in a collapsed
+        -- log. Probe only a matched historical completion, once per snapshot.
+        local receipt=snapshot.collapsedRepeats
+        if not receipt then receipt={};snapshot.collapsedRepeats=receipt end
+        if receipt[q]~=nil then return receipt[q] end
+        if (receipt.count or 0)>=3 then return end
+        receipt.count=(receipt.count or 0)+1
+        local api=C_QuestLog
+        receipt[q]=call(api and api.IsOnQuest,q)==true
+            and call(api and api.IsRepeatableQuest,q)==true
+            and call(api and api.IsQuestFlaggedCompleted,q)==false
+        return receipt[q]
+    end
     local rewardRows=wantXP and (countProgress and {} or matched) or nil
     local db=rewardRows and AT.NQTDB
     local measured=db and db.GuideMeasuredQuestXP
@@ -527,12 +543,16 @@ function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantX
         for _,r in ipairs(found) do
             -- Passive associations reuse the owner's existing held/paid/history
             -- evidence; they do not add per-quest native completion probes.
-            r.completed=searchListProgress(r.id,snapshot,not evidenceAvailable and (not zoneKey or r.zoneKey==zoneKey))=="completed"
+            local paid=searchListProgress(r.id,snapshot,not evidenceAvailable and (not zoneKey or r.zoneKey==zoneKey))=="completed"
+            r.currentPaidRepeat=paid and repeatScope and field(repeatScope,r.id)==true and currentPaidRepeat(r.id) or nil
+            r.completed=paid and not r.currentPaidRepeat
         end
         for index,id in ipairs(matched) do
             local row=c.byID[id]
             local state=searchListProgress(id,snapshot,not evidenceAvailable and primaryTotal<=64 and (not zoneKey or row.zoneKey==zoneKey))
-            if state=="completed" then complete=complete+1 end
+            if state=="completed" and not (repeatScope and field(repeatScope,id)==true and currentPaidRepeat(id)) then
+                complete=complete+1
+            end
             if state~="unknown" then checked=checked+1 end
             if rewardRows then
                 -- Keep only already-held, historically unpaid real matches.
@@ -1075,13 +1095,26 @@ function AT.GetLevelGuideQuestSearchSnapshot()
         end
     end
     for k in pairs(turnInEvidence) do paid[k]=true end
-    local count=call(q and q.GetNumQuestLogEntries)
+    local count,total
+    local getCount=q and q.GetNumQuestLogEntries
+    if plain(getCount) and type(getCount)=="function" then
+        local ok,shown,all=pcall(getCount)
+        if ok and plain(shown) then count=shown end
+        if ok and plain(all) then total=all end
+    end
     local logComplete=type(count)=="number" and count>=0 and count<=1000 and count%1==0
     local hiddenLogged
+    local collapsed,typedRows,shownQuests=false,true,0
     if type(count)=="number" and count>=0 and count<=1000 then
         for idx=1,math.floor(count) do
             local row=call(q and q.GetInfo,idx);local n=field(row,"questID")
-            if field(row,"isHeader")~=true then
+            local header=field(row,"isHeader")
+            if header==true then
+                if field(row,"isCollapsed")==true then collapsed=true end
+            elseif header==false and id(n) then
+                shownQuests=shownQuests+1
+            else typedRows=false end
+            if header~=true then
                 if not id(n) then logComplete=false
                 elseif field(row,"isHidden")==true then
                     hiddenLogged=hiddenLogged or {}
@@ -1096,7 +1129,10 @@ function AT.GetLevelGuideQuestSearchSnapshot()
             end
         end
     end
-    return {guid=guid,owner=AT.char,logged=active,completed=paid,status={},historyAvailable=holdWitness,logComplete=logComplete,hiddenLogged=hiddenLogged}
+    local collapsedLogGap=logComplete and typedRows and collapsed and type(total)=="number"
+        and total>shownQuests and total<=1000 and total%1==0
+    return {guid=guid,owner=AT.char,logged=active,completed=paid,status={},historyAvailable=holdWitness,logComplete=logComplete,
+        hiddenLogged=hiddenLogged,collapsedLogGap=collapsedLogGap or nil}
 end
 function AT.NoteLevelGuideQuestSearchTurnIn(q)
     local guid=player()

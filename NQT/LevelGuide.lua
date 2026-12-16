@@ -4571,7 +4571,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         end
         if h and (q==704 or q==4123 or q==4132 or q==4134 or q==4136 or q==7201 or q==5214
             or q==7064 or q==7065 or q==7066 or q==7067 or q==7068 or q==7070 or q==1199 or q==1200 or q==6561 or q==6563 or q==6564 or q==6565 or q==6921 or q==3341 or q==96773 or q==97196 or q==6626 or q==3636 or q==6521 or q==2198 or q==2199 or q==2283 or q==2318 or q==2338 or q==2340 or q==2341) then
-            local handoffMap,actor,note=AT.GetHeldDungeonExteriorHandoff(q)
+            local handoffMap,actor,note=AT.GetHeldDungeonExteriorHandoff(q,rawCurrent,reported)
             if handoffMap and zones[handoffMap] then
                 p,outdoors=zones[handoffMap],true
                 dungeonCensus.exterior[q]={map=handoffMap,ready=true,actor=actor,text=note}
@@ -8117,12 +8117,13 @@ local function exactVisibleProgressHold(qid,expectedTitle)
     local i=safe(Q and Q.GetLogIndexForQuestID,qid)
     local row=positive(i) and i==floor(i) and safe(Q and Q.GetInfo,i)
     -- Objective APIs may retain metadata after the quest leaves the log.
-    return type(row)=="table" and field(row,"questID")==qid
+    local held=type(row)=="table" and field(row,"questID")==qid
         and plain(row.isHeader) and row.isHeader~=true
         and plain(row.isHidden) and row.isHidden~=true
         and (not expectedTitle or not (field(row,"isTask")==true or not plain(row.isTask))
             and field(row,"title")==expectedTitle)
         and safe(Q and Q.IsOnQuest,qid)==true
+    return held,held and row or nil
 end
 
 -- Exact named Forever 71139 QuestObjective type-19 records (Efficient
@@ -12519,17 +12520,61 @@ function AT.GetHeldAgmondExteriorPhase()
     if item==4610 and need==4 and have>=0 and have<4 then return 1418,have end
 end
 
-function AT.GetHeldDungeonExteriorHandoff(qid)
+function AT.GetHeldDungeonExteriorHandoff(qid,censusChart,censusLevel)
     local spec=dungeonExteriorHandoffs[qid]
-    if not spec or not exactVisibleProgressHold(qid) then return end
+    if not spec then return end
+    local held,log=exactVisibleProgressHold(qid)
+    if not held then return end
     local faction=safe(UnitFactionGroup,"player")
-    if (faction~="Alliance" and faction~="Horde") or spec[2] and faction~=spec[2]
-        or safe(Q and Q.IsFailed,qid)==true or safe(Q and Q.GetQuestUiMapID,qid,false)~=spec[1]
+    if (faction~="Alliance" and faction~="Horde") or spec[2] and faction~=spec[2] then return end
+    local failed=safe(Q and Q.IsFailed,qid)
+    if failed==true or safe(Q and Q.GetQuestUiMapID,qid,false)~=spec[1]
         or outdoor(spec[1])~=spec[1] then return end
     local ready=safe(Q and Q.ReadyForTurnIn,qid)
     if not plain(ready) or ready~=true and ready~=1 then return end
     local list=safe(Q and Q.GetQuestObjectives,qid)
     if not plain(list) or type(list)~="table" then return end
+    if (qid==704 or qid==5214 or qid==7201) and censusChart==spec[1] and failed==false
+        and Q==C_QuestLog and M==C_Map and plain(AT.char) and type(AT.char)=="table"
+        and field(field(AT.char,"levelGuideTurnIns"),qid)~=true and positive(censusLevel) and censusLevel<=60 and getmetatable(list)==nil
+        and next(list)==1 and next(list,1)==nil then
+        -- Stock single-item counters need not expose private item or
+        -- objective IDs. Recover only these signed local Ready hand-ins
+        -- from the exact count-first native caption and full counter.
+        local row=list[1]
+        local otype=field(row,"objectiveType")
+        local d=field(AT.ForeverLevelGuideQuests,qid)
+        local recipe=field(d,10)
+        local item=field(recipe,1)
+        local name=field(AT.ForeverQuestItemNames,spec[5])
+        if field(row,"type")=="item" and getmetatable(row)==nil and plain(row.objectiveType) and (otype==nil or otype==1)
+            and field(row,"finished")==true and field(row,"numFulfilled")==spec[6] and field(row,"numRequired")==spec[6]
+            and validName(name) and field(row,"text")==("%d/%d %s"):format(spec[6],spec[6],name)
+            and field(d,4)==81 and positive(field(d,1)) and censusLevel>=d[1]
+            and field(log,"title")==field(d,9) and field(log,"level")==field(d,2)
+            and field(log,"isHeader")==false and field(log,"isHidden")==false and field(log,"isTask")==false
+            and type(recipe)=="table" and #recipe==1 and field(item,1)==2
+            and field(item,2)==spec[5] and field(item,3)==spec[6] then
+            local stockKeys={type=true,text=true,finished=true,numFulfilled=true,numRequired=true,objectiveType=true}
+            local stock=true
+            for k in pairs(row) do
+                if not plain(k) or not stockKeys[k] then stock=false;break end
+            end
+            if stock and safe(Q and Q.IsQuestFlaggedCompleted,qid)==false
+                and safe(Q and Q.IsQuestDisabledForSession,qid)==false and safe(Q and Q.IsRepeatableQuest,qid)==false
+                and safe(IsInInstance)==false
+                and safe(UnitOnTaxi,"player")==false then
+                local locale=safe(GetLocale)
+                local version,build=safe(GetBuildInfo)
+                build=tonumber(build)
+                if (locale=="enUS" or locale=="enGB") and version=="1.60.1"
+                    and (build==71139 or build==71309 or build==71346)
+                    and safe(C_Item and C_Item.GetItemNameByID,spec[5])==name then
+                    return spec[1],spec[3],spec[7]
+                end
+            end
+        end
+    end
     if qid==2318 or qid==2341 then
         -- These native records are conversations, not collection counters.
         if next(list)==nil then return spec[1],spec[3],spec[7] end
