@@ -343,6 +343,10 @@ function AT.GetQuestBagMarkStatus()
     local covered=completeLog and "quest-log coverage verified" or "quest-log coverage not verified"
     return "Bag marks: "..(enabled() and "enabled" or "disabled").."; "..covered.."; "..shown.." visible badges."
 end
+local badgeRefreshEvents = {
+    QUEST_LOG_UPDATE=true, QUEST_ACCEPTED=true, QUEST_REMOVED=true,
+    QUEST_TURNED_IN=true, BAG_UPDATE_DELAYED=true,
+}
 function AT.InitQuestLeftovers()
     if type(SlashCmdList)=="table" then
         SLASH_NEXUSQUESTBAGDIAGNOSTICS1="/nqtbag"
@@ -357,6 +361,12 @@ function AT.InitQuestLeftovers()
     local scheduled
     local function refresh() scheduled=nil;AT.RefreshQuestLeftovers() end
     frame:SetScript("OnEvent",function(_,event,qid,isReplay)
+        -- The independent tooltip link still needs discovery through load,
+        -- bag-open and world-entry events. Skip badge-only invalidations once
+        -- its current tooltip is hooked and badges were explicitly disabled.
+        if badgeRefreshEvents[event] and AT.db
+            and (AT.db.questLeftoverMarks==false or AT.db.enabled==false)
+            and hookedTooltips[GameTooltip] then return end
         if event=="QUEST_TURNED_IN" then remember(qid)
         elseif event=="QUEST_REMOVED" and not isReplay then remember(qid,true) end
         -- Hide every old badge immediately before the next inventory/log pass.

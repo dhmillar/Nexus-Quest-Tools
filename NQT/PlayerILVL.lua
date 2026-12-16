@@ -68,26 +68,39 @@ local function clearTimer()
 end
 local function add(unit)
     local guid=id(unit)
-    if not guid or roster[guid] then return end
+    if not guid then return end
+    if roster[guid] then return guid end
     local name=safe(GetUnitName,unit,true) or safe(UnitName,unit)
     if type(name)~="string" or name=="" or name==UNKNOWNOBJECT then return end
     local _,class=safe(UnitClass,unit)
     local row={guid=guid,unit=unit,name=name,class=class}
     roster[guid]=row;ordered[#ordered+1]=row
+    return guid
 end
-local function rebuild(reset)
+local function rebuild(reset,proveHoverRoster)
     ordered,roster={},{}
-    add("player")
-    local n=safe(GetNumGroupMembers)
-    n=finite(n) and math.max(0,math.min(40,math.floor(n))) or 0
-    if safe(IsInRaid)==true then
-        for i=1,n do add("raid"..i) end
+    local self=add("player")
+    local count=safe(GetNumGroupMembers)
+    local n=finite(count) and math.max(0,math.min(40,math.floor(count))) or 0
+    local raid=safe(IsInRaid)
+    local raidSelf
+    if raid==true then
+        for i=1,n do
+            local guid=add("raid"..i)
+            if proveHoverRoster and guid and guid==self then raidSelf=true end
+        end
     elseif n>1 then
         for i=1,math.min(n-1,4) do add("party"..i) end
     end
     for k in pairs(cache) do if reset or not roster[k] then cache[k]=nil end end
     for k in pairs(attempted) do if reset or not roster[k] then attempted[k]=nil end end
     for k in pairs(retries) do if reset or not roster[k] then retries[k]=nil end end
+    -- The old normalization is fine for drawing a partial list, but cannot
+    -- prove a nearby hover actor is no longer in the group.
+    if proveHoverRoster and count==n then
+        if n==0 then return raid==false and #ordered==1 end
+        return n>=2 and ((raid==true and raidSelf) or (raid==false and n<=5)) and #ordered==n
+    end
 end
 local function fill(f,r,g,b,a)
     local art="Interface/Buttons/WHITE8X8"
@@ -327,12 +340,18 @@ local function tipString(r)
     local v=safe(UnitIsConnected,r.unit)~=false and levelText(current(r))
     return "Equipped item level: "..(v or "Unavailable")
 end
-local function paintHover()
+local function paintHover(completeRoster)
     local h=hover
-    if not h or not shown(GameTooltip) or tooltipUnit(GameTooltip)~=h.guid or not roster[h.guid] then return end
+    if not h or not shown(GameTooltip) or tooltipUnit(GameTooltip)~=h.guid then return end
+    local r=roster[h.guid]
+    local remove=completeRoster and (not r or (r.unit=="player" and #ordered<2))
+    if not r and not remove then return end
     local fs=h.index and _G["GameTooltipTextLeft"..h.index]
-    if fs and safe(fs.GetText,fs)==h.text then
-        h.text=tipString(roster[h.guid]);fs:SetText(h.text)
+    if remove then
+        if fs and safe(fs.GetText,fs)==h.text then fs:SetText("") end
+        hover=nil
+    elseif fs and safe(fs.GetText,fs)==h.text then
+        h.text=tipString(r);fs:SetText(h.text)
     end
 end
 local function tooltip(t)
@@ -442,8 +461,9 @@ local function event(_,e,guid)
         paintHover();paint();schedule()
         return
     end
+    local hoverRoster
     if e=="GROUP_ROSTER_UPDATE" or e=="PLAYER_ENTERING_WORLD" or e=="UNIT_NAME_UPDATE" then
-        rebuild(e=="PLAYER_ENTERING_WORLD")
+        hoverRoster=rebuild(e=="PLAYER_ENTERING_WORLD",e=="GROUP_ROSTER_UPDATE" and hover~=nil)
         if shown(window) then layoutWindow() end
         if pending and not roster[pending.guid] then pending=nil;clearTimer() end
     end
@@ -470,7 +490,7 @@ local function event(_,e,guid)
                 and pcall(s.EnableKeyboard,s,true) then textPrefs.keyboardOwner=scope end
         end
     end
-    paint();paintHover()
+    paint();paintHover(hoverRoster)
     if interest() then schedule() end
 end
 local function makeWindow()

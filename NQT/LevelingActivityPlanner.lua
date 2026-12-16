@@ -2066,6 +2066,12 @@ local function openLevelingPayout(s,c,gap)
             placeID=s.currentPlaceID,questID=qid,actor=actor,entity=r[1],actorGUID=who,method="native_reward_dialog"}}
 end
 
+-- Exact outdoor hand-in scenes checked with ordinary Forever QuestInfo,
+-- which does not contain the legacy isComplete alias.
+local stockOutdoorFinish={
+    [3823]={1428,9177,"Alliance"}, -- Oralius, Burning Steppes
+    [6042]={1423,11878,"Horde"}, -- Nathanos Blightcaller, Eastern Plaguelands
+}
 -- A close, already earned, ordinary award is separate from the next-level
 -- payout decision. It can interrupt leaving the zone; it does not replace
 -- a current plan or supply a terrain/route claim.
@@ -2083,12 +2089,29 @@ local function nearbyOutdoorFinish(s,c,sources,eligible)
             local place=candidate and candidate.place
             local index=get(Q and Q.GetLogIndexForQuestID,q)
             local row=id(index) and index<=512 and get(Q.GetInfo,index)
+            local legacy=payoutField(row,"isComplete")
+            local scene=stockOutdoorFinish[q]
+            local stock=scene and type(row)=="table" and ordinary(row.isComplete) and row.isComplete==nil
+                and c.stockQuestInfoReady==true and v.method=="native_ready_point"
+                and c.mapID==scene[1] and v.mapID==scene[1] and v.entity==scene[2] and c.faction==scene[3]
+                and payoutField(row,"questLogIndex")==index and payoutField(row,"isTask")==false
+                and payoutField(candidate and candidate.quest,"held")==true
+                and payoutField(candidate.quest,"status")=="Turn in"
+                and payoutField(s.listedQuestIDs,q)==true and payoutField(s.completed,q)==false
+            local requirements
             if v.outdoor and place and place.id==s.currentPlaceID and place.map==c.mapID
                 and payoutField(row,"questID")==q and payoutField(row,"title")==v.title
                 and payoutField(row,"isHeader")==false and payoutField(row,"isHidden")==false
-                and payoutField(row,"isTask")~=true
-                and (payoutField(row,"isComplete")==1 or payoutField(row,"isComplete")==true)
-                and get(Q.IsFailed,q)==false and circuitRequirements(v) then
+                and payoutField(row,"isTask")~=true and (legacy==1 or legacy==true or stock)
+                and get(Q.IsFailed,q)==false then
+                -- The caller already checked true native Ready, the
+                -- current typed point, and a positive reported reward.
+                -- Missing isComplete only permits proof of all actual
+                -- objective rows; it is never evidence by itself.
+                local inputs,exact=circuitRequirements(v,false,stock)
+                requirements=inputs and (not stock or exact==true)
+            end
+            if requirements then
                 if chosen and math.abs(e.distance-chosen.yards)<=5 and
                     (v.entity~=chosen.recipientEntity or v.x~=chosen.x or v.y~=chosen.y) then return end
                 if not chosen or e.distance<chosen.yards or e.distance==chosen.yards and q<chosen.id then

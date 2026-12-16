@@ -167,6 +167,40 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
             if sheet:IsShown() and b:IsShown() and handlers.allowed() then fn() end
         end)
     end
+    -- Compare cards are pooled. An ordinary game event can put a
+    -- different plan under the same button between press and release.
+    -- A real mouse press belongs to the visible plan, not the widget.
+    local function sameCardPress(c,b,press)
+        return press and c.plan and b:IsVisible() and press.owner==AT.char
+            and press.preview==(sheet.preview~=nil) and press.chapter==(sheet.chapterOnly==true)
+            and press.label==b.caption:GetText()
+            and (press.plan==c.plan or samePreview(press.plan,c.plan))
+    end
+    local function recheckCardPress(c,b)
+        if b.planPress and not sameCardPress(c,b,b.planPress) then b.planPress=false end
+    end
+    local function cardButton(c,label,width,fn)
+        local b=theme.button(c,label,width,24,0,0,function(self,mouse)
+            if mouse=="LeftButton" then
+                local press=self.planPress
+                self.planPress=nil
+                if press~=nil and not sameCardPress(c,self,press) then return end
+            elseif mouse~=nil then return end
+            if sheet:IsShown() and self:IsShown() and handlers.allowed() then fn() end
+        end)
+        b:SetScript("OnMouseDown",function(self,mouse)
+            if mouse=="LeftButton" then
+                self.planPress=self:IsVisible() and c.plan and {
+                    plan=c.plan,owner=AT.char,label=self.caption:GetText(),
+                    preview=sheet.preview~=nil,chapter=sheet.chapterOnly==true,
+                } or false
+            end
+        end)
+        b:HookScript("OnHide",function(self)
+            if self.planPress~=nil then self.planPress=false end
+        end)
+        return b
+    end
     local function rememberReview(p)
         local t=p and p.token
         if not (p and p.kind=="payout" and t and type(t.owner)=="table" and text(t.guid)
@@ -388,7 +422,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
             local s={no=ink(theme,c,14,mint),title=ink(theme,c,14,white),detail=ink(theme,c,11,muted,true)}
             c.steps[i]=s
         end
-        c.preview=button(c,"Preview",116,function()
+        c.preview=cardButton(c,"Preview",116,function()
             if not c.plan then return end
             sheet.chapterOnly,sheet.stepAnchor=nil,nil
             if c.plan.kind=="payout" then
@@ -411,13 +445,19 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
             else sheet.payoutReview=nil;sheet.preview=c.plan end
             handlers.refresh()
         end)
-        c.use=button(c,"Use this plan",112,function()
+        c.use=cardButton(c,"Use this plan",112,function()
             if not c.plan or c.plan.kind=="bag" or c.plan.kind=="payout" or c.plan.disposition~="actionable" then return end
             handlers.use(c.plan,sheet.chapterOnly==true)
         end)
         return c
     end
     sheet.cards={card(),card()}
+    sheet:HookScript("OnHide",function()
+        for _,c in ipairs(sheet.cards) do
+            if c.preview.planPress~=nil then c.preview.planPress=false end
+            if c.use.planPress~=nil then c.use.planPress=false end
+        end
+    end)
     local function hideStepPager(c)
         c.stepFirst,c.stepPage,c.stepTotal=nil,nil,nil
         c.stepRange:Hide();c.prevStep:Hide();c.nextStep:Hide()
@@ -947,6 +987,10 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 end
                 c.use:SetShown(canUse and not self.activeOneQuest)
             end
+            -- Retire a changed press at the rebind even if this plan
+            -- returns to the same card before the eventual release.
+            recheckCardPress(c,c.preview)
+            recheckCardPress(c,c.use)
         end
         box(self.dungeons,self,w-102,h-33,88,24)
         local nextMode,label
