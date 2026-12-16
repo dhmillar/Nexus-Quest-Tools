@@ -954,6 +954,16 @@ local function notePausedManualPin(map,prior,inside,seated)
         ground=AT.IsRecoveredWaypointOriginGround,endpoint=AT.IsBundledColdOutdoorPin}
     local capturedProvider=captureManualPinProvider(t,kind)
     t.taxiPinProvider=not inside and capturedProvider or nil
+    if t.taxiPinProvider and kind=="native" and not seated and pin.map==map
+        and ordinary(OpenMapAPI) and OpenMapAPI==nil and ordinary(OpenMap) and OpenMap==nil
+        and ordinary(MapWiseAPI) and MapWiseAPI==nil then
+        local stock=WorldMapFrame
+        local shown=stock and stock.IsVisible
+        if ordinary(stock) and stock and call(shown,stock)==true then
+            t.signedTaxiWitness,t.signedTaxiAtlas=AT.CanResumeLiteralNativeTaxiPin,AT.NQTDB
+            t.signedTaxiStock,t.signedTaxiShown=stock,shown
+        end
+    end
     if (not (inside or seated) or capturedProvider)
         and manualTaxiPhase(t,not (inside or seated),inside,false,seated) and sameTaxiPin(t,call(t.pin,map))
         and (not seated or manualTaxiPhase(t,false,false,false,true) and manualPinProviderCurrent(t)) then return t end
@@ -1015,8 +1025,24 @@ local function manualTaxiPose(t,initial,noteMissingPosition)
     local back,r=call(t.forward,id,q)
     local bx,by=xy(r)
     if not (finite(back) and back==w and finite(bx) and finite(by)
-        and (bx-x)^2+(by-y)^2<=.10^2
-        and call(t.ground,{map=t.map,x=dx,y=dy},w,x,y,z)==true) then return end
+        and (bx-x)^2+(by-y)^2<=.10^2) then return end
+    local point={map=t.map,x=dx,y=dy}
+    local dry=call(t.ground,point,w,x,y,z)
+    local signedTaxi
+    local function signedScope()
+        return initial and t.sameTaxiChart and t.signedTaxiControl and t.pinKind=="native" and t.goal.map==t.map
+            and t.signedTaxiAtlas and rawequal(t.signedTaxiAtlas,AT.NQTDB)
+            and type(t.signedTaxiWitness)=="function" and rawequal(t.signedTaxiWitness,AT.CanResumeLiteralNativeTaxiPin)
+            and rawequal(t.signedTaxiStock,WorldMapFrame)
+            and rawequal(t.signedTaxiShown,t.signedTaxiStock.IsVisible)
+            and call(t.signedTaxiShown,t.signedTaxiStock)==true
+            and ordinary(OpenMapAPI) and OpenMapAPI==nil and ordinary(OpenMap) and OpenMap==nil
+            and ordinary(MapWiseAPI) and MapWiseAPI==nil and manualPinProviderCurrent(t)
+    end
+    if dry~=true then
+        if dry~=false or not signedScope() or call(t.signedTaxiWitness,point,t.goal)~=true then return end
+        signedTaxi=true
+    end
     if t.seatReader or t.sameTaxiChart then
         -- A rectangle can overlap a different player chart. Confirm the
         -- typed chart at the exact body, not the old in-flight chart.
@@ -1044,7 +1070,7 @@ local function manualTaxiPose(t,initial,noteMissingPosition)
         local targetWorld,s=call(t.forward,goal.map,call(t.vector,goal.x,goal.y))
         local gx,gy=xy(s)
         if not (finite(targetWorld) and targetWorld==w and finite(gx) and finite(gy)
-            and (gx-x)^2+(gy-y)^2>12^2 and call(t.endpoint,goal,w)==true) then return end
+            and (gx-x)^2+(gy-y)^2>12^2 and (signedTaxi or call(t.endpoint,goal,w)==true)) then return end
         if goal.map~=t.map then
             -- At a cross-chart handoff the native goal must independently
             -- round-trip on its OWN map. This is not evidence of a taxi
@@ -1085,7 +1111,11 @@ local function manualTaxiPose(t,initial,noteMissingPosition)
         if not (ok and finite(X) and finite(Y) and finite(Z) and finite(W) and W==w
             and (X-x)^2+(Y-y)^2<=.10^2 and math.abs(Z-z)<=.2 and manualTaxiPhase(t,false)) then return end
     end
-    if initial then t.x,t.y,t.wx,t.wy,t.z,t.seatInverse=dx,dy,x,y,z,seatInverse end
+    if signedTaxi and (not signedScope() or not sameTaxiPin(t,call(t.pin,t.map)) or not manualTaxiPhase(t,false)) then return end
+    if initial then
+        t.x,t.y,t.wx,t.wy,t.z,t.seatInverse=dx,dy,x,y,z,seatInverse
+        t.signedRefreshOnly=signedTaxi
+    end
     return true
 end
 
@@ -5667,6 +5697,8 @@ function AT.InitQuestRoute()
             if not (ordinary(seat) and seat==false and ordinary(taxi) and taxi==false) then return end
             vehicleExitWake=t
         elseif event=="PLAYER_CONTROL_GAINED" then
+            if manualWake and not (ordinary(questID) and questID==nil
+                and ordinary(nextMap) and nextMap==nil) then manualWake.signedTaxiControl=nil end
             -- This is a generic control event, not native evidence of a
             -- flight or a landing. A currently owned, actually observed
             -- taxi phase must precede a positive native off-taxi read.
@@ -5674,7 +5706,10 @@ function AT.InitQuestRoute()
                 and routeStatus=="not_walking" and not exteriorWake) then return end
             local taxi=call(UnitOnTaxi,"player")
             if not ordinary(taxi) or taxi~=false then return end
-            if taxiManual then manualWake=taxiManual else interiorWake=taxiAuto end
+            if taxiManual then
+                manualWake=taxiManual
+                manualWake.signedTaxiControl=ordinary(nextMap) and nextMap==nil or nil
+            else interiorWake=taxiAuto end
         elseif event=="SUPER_TRACKING_PATH_UPDATED" and selectedTaxiEvents.settled and selectedTaxiEvents.settled.marker then
             -- The one scoped settlement below will validate this wake.
         elseif event=="SUPER_TRACKING_PATH_UPDATED" then
@@ -5979,7 +6014,10 @@ function AT.InitQuestRoute()
                         wakingManual,waitingPoseMap=currentManualTaxiGround(manual,not normal,manualTag and manualTag.map)
                         if normal and wakingManual and not wakingManual.changedTaxiChart then wakingManual=nil end
                     end
-                    if wakingManual then manualTaxiWake=wakingManual
+                    if wakingManual then
+                        -- A literal local landing witnesses only the wake;
+                        -- re-enter the normal solver/renderer exactly once.
+                        if not wakingManual.signedRefreshOnly then manualTaxiWake=wakingManual end
                     elseif waitingPoseMap then
                         manual.waitingPoseMap=waitingPoseMap
                         delayedTaxiChart=manual

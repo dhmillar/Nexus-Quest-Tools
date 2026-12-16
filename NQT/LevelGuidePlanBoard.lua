@@ -197,12 +197,49 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         self.preview,self.reviewChange,self.notice,self.chapterOnly,self.stepAnchor=nil,nil,nil,nil,nil
     end
     sheet.close=button(sheet,"Back",82,function()
+        if sheet.activeOneQuest then sheet:CloseOneQuest(true);return end
         sheet.payoutReview=nil
         if sheet.reviewChange then sheet:Close()
         elseif sheet.preview then sheet.preview,sheet.chapterOnly,sheet.stepAnchor=nil,nil,nil;handlers.refresh()
         elseif sheet.bagOnly then sheet.bagOnly,sheet.bagOffset=nil,nil;handlers.refresh()
         else sheet:Close() end
     end)
+    local one=CreateFrame("Frame",nil,sheet)
+    one:SetFrameLevel(sheet:GetFrameLevel()+4);one:EnableMouse(true);one:Hide()
+    fill(theme,one,panel):SetAllPoints()
+    one.header=ink(theme,one,11,mint)
+    one.quest=ink(theme,one,18,gold,true)
+    one.reward=ink(theme,one,12,blue,true)
+    one.pickup=ink(theme,one,14,white,true)
+    one.goal=ink(theme,one,13,white,true)
+    one.finish=ink(theme,one,13,white,true)
+    local function sameOneQuest(a,b)
+        return a and b and a.id==b.id and a.name==b.name and a.xp==b.xp and a.gap==b.gap
+            and a.actor==b.actor and a.npc==b.npc and a.map==b.map and a.x==b.x and a.y==b.y
+            and a.level==b.level and a.faction==b.faction and a.owner==b.owner and a.guid==b.guid
+            and a.point==b.point and a.objective==b.objective
+    end
+    function sheet:CloseOneQuest(restore)
+        local card=self.cards[1]
+        if restore and self.oneQuestUse and card.plan==self.preview then card.use:Show() end
+        self.activeOneQuest,self.oneQuestUse=nil,nil
+        one:Hide();self.oneQuestButton.caption:SetText("Review one quest")
+    end
+    sheet.oneQuestButton=button(sheet,"Review one quest",136,function()
+        local p=sheet.preview
+        local q=p and p.oneQuest
+        if sheet.activeOneQuest then sheet:CloseOneQuest(true);return end
+        if not (q and q.owner==AT.char and sheet.oneQuestShown==q) then return end
+        sheet.activeOneQuest=q
+        local card=sheet.cards[1]
+        sheet.oneQuestUse=card.use:IsShown()
+        card.use:Hide()
+        sheet.oneQuestButton.caption:SetText("Return to bundle")
+        one:Show()
+    end)
+    sheet.oneQuestButton:SetFrameLevel(sheet:GetFrameLevel()+6)
+    sheet.oneQuestButton:Hide()
+    sheet.oneQuestRead=one
     sheet.dungeons=button(sheet,"Dungeons",88,function() sheet:Close();handlers.dungeons() end)
     sheet.bags=button(sheet,"Bag quests",113,function()
         sheet.payoutReview=nil
@@ -402,6 +439,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         recovery:Show();self.reviewPlans:Show()
     end
     function sheet:Close()
+        self:CloseOneQuest();self.oneQuestShown=nil;self.oneQuestButton:Hide()
         self.payoutReview=nil
         self.preview,self.compareOutdoor,self.bagOnly,self.bagOffset,self.payout,self.chapterOnly,self.reviewChange=nil,nil,nil,nil,nil,nil,nil
         self.stepAnchor,self.dungeonChoice,self.nextDungeon=nil,nil,nil
@@ -431,7 +469,10 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
             self.payoutReview,review=nil,nil
         end
         local receipt=review and inPayoutScene(review,scope) and review.receipt
-        if self.reviewChange then paintRecovery(self,w,h);return end
+        if self.reviewChange then
+            self:CloseOneQuest();self.oneQuestShown=nil;self.oneQuestButton:Hide()
+            paintRecovery(self,w,h);return
+        end
         recovery:Hide();self.reviewPlans:Hide();self.dungeons:Show()
         self:SetScript("OnUpdate",decision.walkMonitor and updateWalk or nil)
         local choices=sortedDecision(decision)
@@ -486,12 +527,33 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 local previous=before.kind=="outdoor" and text(step and step.title) or text(before.title)
                 self.reviewChange={title=previous or "Selected plan",reason=text(context.notice)}
                 self.preview,self.chapterOnly,self.stepAnchor=nil,nil,nil
+                self:CloseOneQuest();self.oneQuestShown=nil;self.oneQuestButton:Hide()
                 paintRecovery(self,w,h)
                 return
             end
             self.preview=preview
         end
         if not (preview and preview.chapter and #preview.chapter>0) then self.chapterOnly=nil end
+        local q=preview and not self.chapterOnly and context.mode~="unknownLocation" and preview.oneQuest
+        if not (q and scope and scope.owner==q.owner and scope.guid==q.guid and scope.level==q.level
+            and scope.faction==q.faction and scope.mapID==q.map and scope.rawMapID==q.map
+            and scope.inInstance==false and scope.onTaxi==false and scope.raid==false) then q=nil end
+        self.oneQuestShown=q
+        if self.activeOneQuest and not sameOneQuest(self.activeOneQuest,q) then self:CloseOneQuest() end
+        self.oneQuestButton:SetShown(q~=nil)
+        if q then
+            box(self.oneQuestButton,self,w-236,11,136,24)
+            box(one,self,14,88,w-28,h-130)
+            local width=w-54
+            fieldText(one.header,one,13,10,width,14,"ONE QUEST TO LEVEL / PREVIEW ONLY")
+            fieldText(one.quest,one,13,29,width,44,q.name)
+            fieldText(one.reward,one,13,76,width,26,
+                ("%s reported XP after hand-in / %s XP needed"):format(numbers(q.xp),numbers(q.gap)))
+            fieldText(one.pickup,one,13,106,width,40,"1. Pick up only this quest from "..q.actor..". "..(q.point or ""))
+            fieldText(one.goal,one,13,150,width,49,"2. "..(q.objective or "Complete the quest's objectives after accepting."))
+            fieldText(one.finish,one,13,203,width,47,
+                "3. Return to "..q.actor.." for the reward. Travel and completion time are not verified.")
+        end
         local empty=#choices==0
         local heading=self.chapterOnly and "The rest of this chapter" or preview and (preview.kind=="bag" and "Review a bag quest"
                 or preview.stage=="held_review" and "Review dungeon quests in your log"
@@ -794,7 +856,8 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 fieldText(c.notice,c,12,noteY,fieldW,p and 24 or 65,note)
                 box(c.preview,c,12,actionY,116,24)
                 local fullCount=not chapterVisible and p and p.compactSteps and #p.steps or total
-                c.preview.caption:SetText(fullCount>limit and ("Preview %d steps"):format(fullCount) or "Preview")
+                c.preview.caption:SetText(p and p.oneQuest and "Preview choices"
+                    or fullCount>limit and ("Preview %d steps"):format(fullCount) or "Preview")
                 c.chapterToggle:SetShown(not not (p and preview and chapter))
                 c.chapterToggle.caption:SetText(chapterVisible and "Current plan" or "Chapter details")
                 box(c.chapterToggle,c,12,actionY,127,24)
@@ -806,8 +869,10 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 c.use.caption:SetText(chapterVisible and "Follow chapter" or held and "Review in guide" or openedOffer and "Review in guide"
                     or dungeon and "Use prep plan" or short and "Use next level"
                     or oneSlot and "Use one-slot plan" or steady and "Use zone plan" or "Use this plan")
-                c.use:SetShown(not not p and not bag and not payout and p.disposition=="actionable" and mode~="unknownLocation"
-                    and (not chapterVisible or not short and p.canFollow==true))
+                local canUse=not not p and not bag and not payout and p.disposition=="actionable" and mode~="unknownLocation"
+                    and (not chapterVisible or not short and p.canFollow==true)
+                if self.activeOneQuest and p==preview then self.oneQuestUse=canUse end
+                c.use:SetShown(canUse and not self.activeOneQuest)
             end
         end
         box(self.dungeons,self,w-102,h-33,88,24)

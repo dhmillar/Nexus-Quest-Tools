@@ -3315,6 +3315,23 @@ function AT.GetLevelingLocalStopYield(area,first,group,contact,snapshot)
     return result
 end
 
+function AT.GetLevelingOneQuestReview(first,order,contact,proof,snapshot)
+    local solo=proof and proof.solo
+    local peer=solo and solo.id~=first.item.id and order.byID[solo.id]
+    local stamp=snapshot.levelingOfferIdentity
+    if not (peer and stamp and stamp.rawMapID==snapshot.rawPlayerMap
+        and first.from and first.from<=150 and peer.from and peer.from<=150 and peer.camp==first.camp
+        and sameContact(contact,peer.previewContact) and sameContact(contact,first.previewContact)
+        and safeTitle(solo.name) and solo.name==peer.item.name
+        and id(proof.needed) and id(first.item.xp) and first.item.xp<proof.needed
+        and id(solo.xp) and solo.xp==peer.item.xp and solo.xp>=proof.needed) then return end
+    return {id=solo.id,name=solo.name,xp=solo.xp,gap=proof.needed,actor=contact.actor,
+        npc=contact.npc,map=contact.map,x=contact.x,y=contact.y,level=snapshot.level,
+        faction=stamp.faction,guid=stamp.guid,owner=stamp.owner,
+        point=peer.place..(peer.coords and (" / "..peer.coords) or ""),
+        objective=safeTitle(AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[solo.id])}
+end
+
 function AT.SameLevelingRewardStop(a,b)
     if not a or not b then return not a and not b end
     if not sameContact(a.contact,b.contact) or #a.members~=#b.members
@@ -4317,7 +4334,7 @@ function AT.GetLevelingOneSlotStop(area,first,order,snapshot,capacity)
     if peers and contact and sameContact(contact,chapterContact(area,first.item,contact.map))
         and exactKnownStandardSlots(C_QuestLog,snapshot,capacity) then
         local total=AT.GetLevelingLocalStopYield(area,first,peers,contact,snapshot)
-        if total and total.solo then return end
+        if total and total.solo then return nil,contact,nil,total end
         if total and total.covers then
             local start=total.members[1]
             for i=2,#total.members do
@@ -12715,7 +12732,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local single=canChoose and not courseFirst and order.singleReward
         if single then blocks[1]="This quest's reported XP is paid after hand-in. Travel time is not verified." end
         local take={}
-        local stopYield,stopOrder,compactSteps,sequentialStep,fieldPair,heldField
+        local stopYield,stopOrder,compactSteps,sequentialStep,fieldPair,heldField,oneQuest
         if first then
             local function pickup(e,names,actor)
                 local detail=(e.item.giver and (e.item.giver.." in ") or "")..e.place..(e.coords and (" / "..e.coords) or "")
@@ -12734,7 +12751,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     actionable=e.item.actionable and not e.item.partyDeferred and not knownNoXP(e.item) or false}
             end
             local excluded={[first.item.id]=true}
-            local buddies,contact
+            local buddies,contact,oneSlotYield
             if not single then
                 if courseFirst then buddies,contact=coursePeers,courseContact
                 else
@@ -12748,7 +12765,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 for _,e in ipairs(buddies) do names[#names+1]=e.item.name;excluded[e.item.id]=true end
                 stopYield=canChoose and AT.GetLevelingLocalStopYield(a,first,buddies,contact,snapshot) or nil
             elseif canChoose and not single and capacity==1 then
-                stopYield,contact,sequentialStep=AT.GetLevelingOneSlotStop(a,first,order,snapshot,capacity)
+                stopYield,contact,sequentialStep,oneSlotYield=AT.GetLevelingOneSlotStop(a,first,order,snapshot,capacity)
+            end
+            -- Compare already verifies this single hand-in while checking
+            -- the bundled reward. Keep both choices, without probing a
+            -- second time or choosing a different Atlas step.
+            if canChoose and not (single or courseFirst or singleComparison) then
+                oneQuest=AT.GetLevelingOneQuestReview(first,order,contact,oneSlotYield or stopYield,snapshot)
             end
             take[1]=pickup(first,names,buddies and contact.actor)
             if stopYield and stopYield.covers then
@@ -12861,7 +12884,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         return {id=a.id,kind="outdoor",stage="expedition",title=a.name,mapID=a.map,chapter=chapter,canFollow=canFollow,stopYield=stopYield,
             rewardFirst=courseFirst and stopOrder~=nil or order.rewardFirst,singleReward=single,fieldPair=fieldPair,heldField=heldField,
             horizon=single and {kind="quick_level",payout=single.payout,gap=single.gap,unchecked=true,sameCamp=true} or nil,
-            stopOrder=stopOrder,compactSteps=compactSteps,sequentialStep=stopOrder and sequentialStep or nil,
+            stopOrder=stopOrder,compactSteps=compactSteps,sequentialStep=stopOrder and sequentialStep or nil,oneQuest=oneQuest,
             disposition=canChoose and "actionable" or "preview",steps=take,blockers=blocks,
             evidence={available=starts,reportedXP=reported,estimatedXP=estimated,
                 unknownRewards=unknown,scouts=a.leads,groupOffers=groups,knownZeroOffers=zero},

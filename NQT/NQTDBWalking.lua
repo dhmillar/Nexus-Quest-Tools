@@ -4915,6 +4915,31 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative,type
         legs=AT.GetPackedNativeSurveyLegs(r,store,bucket)
     else legs=r.legs end
     if not legs then return end
+    if checkOnly=="native-taxi-return" then
+        -- Observe only the exact two signed samples. Do not reuse a
+        -- nearby/member cell, a restart, the ordinary solve's near-match
+        -- or a computed suffix as a passenger's present floor.
+        local px,py,z,world=call(UnitPosition,"player")
+        local D,h=data(from),factionHazards(w)
+        if not (pinTarget and from.map==to.map and D and D.navigationBuild==tonumber(build) and h
+            and finite(px) and finite(py) and finite(z) and finite(world) and world==w
+            and (px-x)^2+(py-y)^2<=.002^2 and not intersects(h.rows,px,py,px,py)) then return false end
+        for _,leg in ipairs(legs) do
+            if leg.pinOnly and not (leg.questOnly or leg.activeItem or leg.grog or leg.fungal or leg.soil
+                or leg.returnQuest or leg.reverseObjectiveQuest or leg.reverseObjectiveOnly)
+                and (not leg.maps or leg.maps[1]==from.map and leg.maps[2]==to.map) then
+                for k=1,leg.forwardOnly and 1 or 2 do
+                    local a,b=leg[k],leg[3-k]
+                    if a and b and i==a[1] and j==a[2] and I==b[1] and J==b[2]
+                        and abs(z-a[3])<=.20 and (px-a[4])^2+(py-a[5])^2<=.002^2
+                        and (X-b[4])^2+(Y-b[5])^2<=.002^2 then
+                        return true
+                    end
+                end
+            end
+        end
+        return false
+    end
     for n=1,#legs+(restart and 1 or 0) do
         local leg=legs[n] or restart
         local selendra=not pinTarget and selendraReadyPin(r,from,leg)
@@ -5200,6 +5225,10 @@ end
 -- measured floor. Do not initiate a solve or construct any geometry.
 function AT.CanSettleLiteralNativeSurveyPin(from,goal)
     return from and goal and from.map~=goal.map and surveyedLeg(from,goal,"native-settlement",true)==true
+end
+
+function AT.CanResumeLiteralNativeTaxiPin(from,goal)
+    return from and goal and from.map==goal.map and surveyedLeg(from,goal,"native-taxi-return",true)==true
 end
 
 local function thorkCanonicalApproach(from,to,checkOnly,pinTarget)
