@@ -1693,6 +1693,9 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
         end
     end) or {}
     local firstPick,firstPickRank,firstReady,firstHeld,firstLocked,selected
+    local browsePickupIDs=inspectScene and not intents and selectedQuestID==nil
+        and field(opts,"browsePickupIDs")
+    local hiddenPickup
     local scope=offerScope(result)
     local questOnly=inspectScene and scope and (plan.belowBand or plan.aboveBand)
         and inside==false and safe(UnitOnTaxi,"player")==false and positive(result.currentMap)
@@ -1740,7 +1743,9 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
             -- A no-coordinate review must not eclipse a signed point.
             local rank=r.openDetailActor and 2.5 or r.openMenuActor and 2.4 or
                 nextPickupRank(r,result.currentMap,scope,inside==false)
-            if not firstPickRank or rank>firstPickRank or rank==2.4 and firstPickRank==2.4
+            if browsePickupIDs and not browsePickupIDs[q.id] then
+                hiddenPickup=true
+            elseif not firstPickRank or rank>firstPickRank or rank==2.4 and firstPickRank==2.4
                 and plan.openMenuPickup==r then firstPick,firstPickRank=r,rank end
             -- Snapshot XP, not XP/h, max-level XP or guaranteed payout.
             -- Explicit multi-dungeon requirements stay deferred.
@@ -1929,6 +1934,7 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
         next("check_remaining","The reward is waiting on another quest step.",r)
     elseif prep and intents then next("access_check",prep.action or "Check attunement before traveling.",nil,prep.map,prep.actor)
     elseif plan.belowBand or plan.aboveBand then next("scout","Outside your current recommended level band.")
+    elseif hiddenPickup and not firstPick then next("browse_filter","No verified pickups match this filter. Clear it to see other offers.")
     elseif status=="scout" or plan.scouts>0 then next("scout","Recorded starters are leads, not verified pickups.",r)
     else next("scout","No new verified dungeon pickup right now.") end
     if inspectScene and spec[2]==34 then

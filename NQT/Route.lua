@@ -5459,6 +5459,15 @@ function watchedSwitch.armReadyRole(t)
     end
 end
 
+-- Event-driven paint only: a closing stock map/taxi pane does not ask
+-- for a new route or use a fallback when the current turn-in is not proved.
+function AT.RefreshReadyQuestFlightCardFromRoute(q)
+    if finite(q) and statusQuest==q and selectionSource=="turn-in" and scopeTurnIn
+        and routeStatus=="offmesh" and wantRoute() then
+        call(AT.ShowClosedReadyQuestFlightCard,routeStatus,q)
+    end
+end
+
 local function hookMap()
     local map=WorldMapFrame
     if not map or map==mapHooked or not ordinary(map) or call(map.IsForbidden,map)==true then return end
@@ -5504,6 +5513,8 @@ local function hookMap()
                 call(AT.ClearVisibleRouteModeLease)
                 if rawequal(map,WorldMapFrame) and selectionSource=="hud" and wantRoute() then
                     call(AT.OnStockQuestVoyageMapHidden,routeStatus,statusQuest)
+                elseif rawequal(map,WorldMapFrame) and selectionSource=="turn-in" then
+                    call(AT.RefreshReadyQuestFlightCardFromRoute,statusQuest)
                 end
             end
         end) then padOpenWake.stitchedHideMap=map end

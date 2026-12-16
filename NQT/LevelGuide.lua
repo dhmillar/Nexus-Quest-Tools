@@ -17938,8 +17938,17 @@ render=function()
         end
         access=cached.detail
     else w.dalaranBrowseAccess=nil end
+    -- Quest-kind buttons filter the whole list, not just the displayed page.
+    -- Limit the default Browse pickup to that same scope without changing
+    -- any explicit quest, the census or the rest of the dungeon plan.
+    local browsePickupIDs
+    if w.mode=="dungeons" and chosen and not selectedQuest and w.questKind then
+        browsePickupIDs={}
+        for _,q in ipairs(list) do browsePickupIDs[q.id]=true end
+    end
     local dungeonPlan=w.mode=="dungeons" and chosen and safe(AT.GetLevelGuideDungeonPlan,result,chosen,
-        selectedQuest and selectedQuest.id or nil,{intent=selectedQuest~=nil,entryPrep=entryPrep,accessEvidence=access})
+        selectedQuest and selectedQuest.id or nil,{intent=selectedQuest~=nil,entryPrep=entryPrep,accessEvidence=access,
+            browsePickupIDs=browsePickupIDs})
     local entryArea=field(dungeonPlan,"displayEntranceArea")
     local entryName=field(entryArea,"name")
     if validName(entryName) then

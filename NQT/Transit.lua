@@ -7,6 +7,7 @@ local manualBoardOpening
 -- Short-lived evidence from an actual native taxi-map observation. It
 -- never persists learned slots or claims that a closed board is selectable.
 local readyQuestFlight,readyQuestFlightAttempt
+local shownReadyFlight,dismissedReadyFlight
 local refreshTaxiCue, liveFlightChain, liveLandingButton
 local MAX_BOARDS, MAX_LANDS = 64, 320
 local flightEvents={"TAXIMAP_OPENED","TAXIMAP_CLOSED","TAXI_NODE_STATUS_CHANGED"}
@@ -450,10 +451,13 @@ function AT.InitFlightRoutes()
                 open=false
                 liveBoard=nil
                 if taxiCue then taxiCue:Hide() end
+                local closed=readyQuestFlight
+                if closed and closed.closed then safe(AT.RefreshReadyQuestFlightCardFromRoute,closed.quest) end
                 return
             end
             if event=="TAXIMAP_OPENED" then
-                readyQuestFlight,readyQuestFlightAttempt=nil,nil
+                if shownReadyFlight then safe(AT.HidePinnedFerryCard) end
+                readyQuestFlight,readyQuestFlightAttempt,dismissedReadyFlight=nil,nil,nil
                 open=true
                 liveBoard=nil
                 openGeneration=openGeneration+1
@@ -2652,13 +2656,14 @@ local function dismissalNativeEmpty(r)
 end
 function AT.HidePinnedFerryCard(reset)
     if pinCardVisible then pinCard:Hide();pinCardVisible=nil end
-    pinCardStock,pinCardVehicleProof,questVoyage=nil,nil,nil
+    pinCardStock,pinCardVehicleProof,questVoyage,shownReadyFlight=nil,nil,nil,nil
     if reset then
         pinCardKey,pinCardDismissed,pinCardCharacter=nil,nil,nil
         pinCardDismissedNative,nativeDismissal=nil,nil
     end
 end
 function AT.OnPinnedTravelNativeWaypointChanged()
+    if shownReadyFlight then AT.HidePinnedFerryCard() end
     pinCardVehicleProof=nil
     local r=nativeDismissal
     nativeDismissal=nil
@@ -2692,6 +2697,11 @@ local function createPinCard()
     card:RegisterForClicks("RightButtonUp")
     card:SetScript("OnClick",function(_,button)
         if button=="RightButton" then
+            if shownReadyFlight then
+                dismissedReadyFlight=shownReadyFlight
+                AT.HidePinnedFerryCard()
+                return
+            end
             if questVoyage then
                 questVoyageDismissed=questVoyage
                 AT.HidePinnedFerryCard()
@@ -2937,6 +2947,38 @@ function AT.OnStockQuestVoyageMapHidden(status,q)
     if positiveID(q) and ferryTrips[q] then safe(questVoyageCard,status,q) end
 end
 
+-- This renders only the existing closed native Ready-flight receipt.
+-- Closing the board is not evidence that today's flight is still selectable.
+function AT.ShowClosedReadyQuestFlightCard(status,q)
+    local receipt=readyQuestFlight
+    local map,taxi=WorldMapFrame,TaxiFrame
+    if not (status=="offmesh" and positiveID(q) and receipt and receipt.quest==q and receipt.closed
+        and not rawequal(dismissedReadyFlight,receipt) and transitEnabled() and verifiedTransportBuild()
+        and ordinary(OpenMap) and OpenMap==nil and ordinary(OpenMapAPI) and OpenMapAPI==nil
+        and ordinary(MapWiseAPI) and MapWiseAPI==nil and map and taxi
+        and taxiFlag(map.IsVisible,false,map) and taxiFlag(taxi.IsVisible,false,taxi)
+        and taxiFlag(UnitFactionGroup,"Horde","player")) then return end
+    if not rawequal(safe(AT.ReadReadyQuestFlightCue,q),receipt)
+        or not rawequal(map,WorldMapFrame) or not taxiFlag(map.IsVisible,false,map)
+        or not rawequal(taxi,TaxiFrame) or not taxiFlag(taxi.IsVisible,false,taxi) then return end
+    if not shownReadyFlight then AT.HidePinnedFerryCard(true) end
+    if not pinCard then
+        if not (CreateFrame and UIParent) then return end
+        createPinCard()
+    end
+    shownReadyFlight=receipt
+    local heading="Flight option"
+    if pinCardTitleText~=heading then pinCardTitleText=heading;pinCardTitle:SetText(heading) end
+    local text="Optional flight: ask the flight master at Everlook whether Gadgetzan is available."
+    if pinCardInstruction~=text then
+        pinCardInstruction=text;pinCardText:SetText(text)
+        local height=safe(pinCardText.GetStringHeight,pinCardText)
+        if num(height) and height>0 and height<=350 then safe(pinCard.SetHeight,pinCard,math.max(76,math.ceil(height)+51)) end
+    end
+    if not pinCardVisible then pinCard:Show();pinCardVisible=true end
+    return true
+end
+
 function AT.UpdatePinnedFerryCard(status,quest,idle)
     local nav,kind
     if idle and status=="no_quest" and quest==nil and type(AT.ReadIdleWalkingNavigationID)=="function" then
@@ -2961,10 +3003,11 @@ function AT.UpdatePinnedFerryCard(status,quest,idle)
             end
         end
         if kind=="hud" and nav==quest and safe(questVoyageCard,status,quest)==true then return end
+        if kind=="turn-in" and nav==quest and safe(AT.ShowClosedReadyQuestFlightCard,status,quest)==true then return end
         AT.HidePinnedFerryCard(true)
         return
     end
-    if questVoyage then AT.HidePinnedFerryCard() end
+    if questVoyage or shownReadyFlight then AT.HidePinnedFerryCard() end
     local r=nativeDismissal
     if r and r.waiting then
         local p=dismissalContext(r) and safe(r.raw)
