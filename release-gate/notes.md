@@ -1,4 +1,4 @@
-## Nexus Quest Tools 1.5.1991
+## Nexus Quest Tools 1.5.1992
 
-- On verified stock Zephras pin routes, the minimap no longer draws a faint rejoin shortcut across a boundary the signed terrain graph blocks in both directions. The actual route and waypoint are unchanged.
-- Quest Search’s Map view now keeps the earned XP total current when you accept and turn in a quest that is already visible in a small filtered list.
+- GPS keeps both route lines visible until you get close to the actual pickup for The Fare of Lar'korwi and the remaining Expedition Salvation supply. Ordinary quest areas and manual waypoints are unchanged.
+- Dungeon Chain keeps the same chain open after a verified quest turn-in, even if the quest disappears from the log before the turn-in is confirmed. It does not select the next quest automatically, and abandoning the selected quest still clears the view.
