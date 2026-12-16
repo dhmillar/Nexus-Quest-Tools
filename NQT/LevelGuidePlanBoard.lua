@@ -464,6 +464,27 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         fieldText(self.foot,self,14,h-25,w-28,20,"This preview didn't select a plan or change your map pin.")
         recovery:Show();self.reviewPlans:Show()
     end
+    local function paintJointFee(c)
+        local p=c.plan
+        local fee=p and p.jointFee
+        if not c.jointFeeBase or not fee then return end
+        local status=fee.status
+        if not status then
+            c.xp:SetText(c.jointFeeBase.xp)
+            c.risk:SetText(c.jointFeeBase.risk)
+            c.jointFeeBase=nil
+            return
+        end
+        c.xp:SetText(("%s reported XP after hand-ins"):format(numbers(p.evidence.reportedXP)))
+        c.risk:SetText(fee.cost.." fees / "..(status=="short" and "Not enough coin"
+            or status=="covered" and "Funds cover both" or "Funds unverified"))
+    end
+    function sheet:RefreshJointFeeLabels(snapshot)
+        if not self:IsVisible() or self.reviewChange or self.chapterOnly or self.activeOneQuest then return end
+        for _,c in ipairs(self.cards) do
+            if c:IsVisible() and c.plan and c.plan.token and c.plan.token.snapshot==snapshot then paintJointFee(c) end
+        end
+    end
     function sheet:Close()
         self:CloseOneQuest();self.oneQuestShown=nil;self.oneQuestButton:Hide()
         self.payoutReview=nil
@@ -471,7 +492,10 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         self.stepAnchor,self.dungeonChoice,self.nextDungeon=nil,nil,nil
         self.compareLocal,self.nextComparison=nil,nil
         self.compareAlternative:Hide();self.moreDungeons:Hide()
-        for _,c in ipairs(self.cards) do hideStepPager(c) end
+        for _,c in ipairs(self.cards) do
+            hideStepPager(c)
+            c.jointFeeBase=nil
+        end
         recovery:Hide();self.reviewPlans:Hide()
         self:SetScript("OnUpdate",nil);walkRefresh=0;self:Hide()
         if handlers.close then handlers.close() end
@@ -652,7 +676,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         local first,second=preview or choices[1],not preview and (alternate or primarySecond) or nil
         for i,c in ipairs(self.cards) do
             local p=i==1 and first or i==2 and second
-            c.plan,c.prepSibling=p or nil,nil
+            c.plan,c.prepSibling,c.jointFeeBase=p or nil,nil,nil
             c.otherPickup:Hide()
             hideStepPager(c)
             c.recordedTag:Hide();c.recordedContact:Hide();c.recordedStatus:Hide()
@@ -783,6 +807,10 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 fieldText(c.xp,c,12,71,infoW,16,p and xp or "")
                 fieldText(c.risk,c,12,89,infoW,16,p and risk or "")
                 c.xp:SetShown(not chapterVisible);c.risk:SetShown(not chapterVisible)
+                if p and p.jointFee and p.jointFee.status and not (chapterVisible or q or mode=="unknownLocation") then
+                    c.jointFeeBase={xp=xp,risk=risk}
+                    paintJointFee(c)
+                end
                 local note=p and type(p.blockers)=="table" and text(p.blockers[1])
                     or p and p.steps[1] and route[p.steps[1].routeEvidence]
                     or (i==1 and "Wait for the game to report your current location and quest offers." or

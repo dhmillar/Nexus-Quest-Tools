@@ -3971,6 +3971,7 @@ local function draw(diagnostic)
         hide(); return
     end
     positionLost,indoorAuto,delayedSelectedTaxi=nil,nil,nil
+    if waypoint and quest==-1 and d.rawPlayerChart==1439 and finite(d.freshX) then watchedSwitch.travelCardDraw=d end
     setTaxiRouteReceipts(nil)
     setIndoorPinReceipt(nil)
     setVehiclePinReceipt(nil)
@@ -4197,8 +4198,10 @@ refresh=function(periodic,diagnostic)
     refreshing=true
     lastRefreshAt=call(GetTime)
     local perf=AT.PerfBegin and AT.PerfBegin()
-    distanceSource,drawFailure=nil,nil
+    distanceSource,drawFailure,watchedSwitch.travelCardDraw=nil,nil,nil
     local ok,err = pcall(draw,diagnostic)
+    local cardDraw=ok and watchedSwitch.travelCardDraw
+    watchedSwitch.travelCardDraw=nil
     if not ok then
         if ordinary(err) and type(err)=="string" then drawFailure=err:sub(1,140) end
         routeStatus,mapRoute="position",nil; hide()
@@ -4223,7 +4226,7 @@ refresh=function(periodic,diagnostic)
         if AT.HidePinnedFerryCard then pcall(AT.HidePinnedFerryCard) end
     elseif AT.UpdatePinnedFerryCard then
         if idle then pcall(AT.UpdatePinnedFerryCard,routeStatus,statusQuest,idle)
-        else pcall(AT.UpdatePinnedFerryCard,routeStatus,statusQuest) end
+        else pcall(AT.UpdatePinnedFerryCard,routeStatus,statusQuest,nil,cardDraw) end
     end
     if AT.RenderWorldQuestRoute then
         local visual=mapRoute
@@ -5995,6 +5998,9 @@ function AT.InitQuestRoute()
         end
         -- A manual clear/re-pin at the same coordinates is still a new
         -- destination. Invalidate synchronously, before coalescing paint.
+        if event=="PLAYER_MAP_CHANGED" or event=="ZONE_CHANGED_NEW_AREA" then
+            call(AT.NoteDismissedStockFerryTransferChart,event,questID,nextMap)
+        end
         if event=="PLAYER_MAP_CHANGED" or event=="ZONE_CHANGED_NEW_AREA" or event=="USER_WAYPOINT_UPDATED" then
             clearTurnCue()
             if painted then painted.turn,painted.turnBasis=nil,nil end

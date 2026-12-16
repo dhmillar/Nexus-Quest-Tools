@@ -987,7 +987,7 @@ function AT.GetTravelAdvicePoints(quest,kind,snapshot,originKey)
             or not rawequal(character,AT.char) or not rawequal(maps,C_Map) then return end
         recovered={character=character,maps=maps,side=faction}
     end
-    local target,stock
+    local target,stock,directCardStock
     local zeppelinScope
     if kind=="waypoint" then
         -- A city-chart arrival uses the same exact Grom'gol platform
@@ -1007,6 +1007,7 @@ function AT.GetTravelAdvicePoints(quest,kind,snapshot,originKey)
         local owner,chart
         target,owner,chart,stock=call(AT.GetWaypointForTravelAdvice,zeppelinScope,playerMap)
         if not target then return end
+        directCardStock=clean(owner) and owner==nil and finite(chart) and chart==target.map
         if recovered then
             if finite(chart) then
                 local native=call(AT.GetNativeUserWaypoint)
@@ -1043,7 +1044,7 @@ function AT.GetTravelAdvicePoints(quest,kind,snapshot,originKey)
     if capitalTarget and (call(IsIndoors)~=false or call(IsInInstance)~=false
         or not finite(call(AT.GetFriendlyCrossingCapitalWorld,target.map,side or call(UnitFactionGroup,"player")))) then return end
     if not outdoor(target.map) and not capitalTarget then return end
-    return origin,target,stock,recovered
+    return origin,target,stock,recovered,directCardStock
 end
 
 local pinAdviceSuppressed={routed=true,road=true,not_walking=true,arrival=true,disabled=true,
@@ -1120,7 +1121,7 @@ local function staleNativeDepartureChart(origin,target)
         and rawequal(physical,UnitPosition) and call(maps.GetBestMapForUnit,"player")==origin.map
 end
 
-local function flightInstruction(status,quest,kind,snapshot,origin,target,stock,recovered)
+local function flightInstruction(status,quest,kind,snapshot,origin,target,stock,recovered,freshCardChoice)
     if status=="position_conflict" or suspendPinnedTravelAdvice(kind) or (not AT.GetFlightRouteAdvice and not AT.GetPinnedFerryRouteAdvice) or (AT.db and AT.db.showQuestFlightAdvice==false)
         or status=="interior" or status=="hostile_settlement" then return end
     if not origin or not target then
@@ -1188,7 +1189,7 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target,stock,
     -- taxi snapshot, never the ordinary off-board advice cache.
     local scopedZone=clean(stock) and type(stock)=="table" and rawequal(stock.issuer,stockIssuance)
         and rawequal(stock.point,target) and stock.ordinaryZone==true
-    if not (capital or island or scopedZone or zephras) and current and not current.stockZone and not current.namedCrossing and not current.liveFlight and rawequal(current.character,character) and current.side==side and current.race==race and current.build==build
+    if not (capital or island or scopedZone or zephras or freshCardChoice) and current and not current.stockZone and not current.namedCrossing and not current.liveFlight and rawequal(current.character,character) and current.side==side and current.race==race and current.build==build
         and current.quest==quest and current.kind==kind and current.map==playerMap
         and current.ferryDeparture==ferryDeparture and current.status==status and current.goalMap==target.map and current.x==target.x and current.y==target.y
         and now>=current.at and now-current.at<.8 then
@@ -1197,7 +1198,7 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target,stock,
         if current.mode~="lift_board" and current.mode~="lift_approach"
             and (current.mode~="lift_option" or current.originX==origin.x and current.originY==origin.y)
             and (not current.dock or call(AT.IsAtFerryAdviceDock,origin,current.dock)==current.atDock) then
-            return current.text,current.ferry,current.mode
+            return current.text,current.ferry,current.mode,current.cardChoice
         end
     end
     lastFlight={character=character,side=side,race=race,build=build,quest=quest,kind=kind,map=playerMap,
@@ -1278,6 +1279,8 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target,stock,
     if clean(advice) and type(advice)=="table" and clean(advice.instruction)
         and type(advice.instruction)=="string" and advice.instruction~="" then
         lastFlight.text=advice.instruction
+        if kind=="waypoint" and clean(advice.stage) and (advice.stage=="ferry_transfer_option"
+            or advice.stage=="crossing_option" or advice.stage=="island_ferry_option") then lastFlight.cardChoice=advice end
         -- A live, named port choice must not survive losing current
         -- manual pin ownership or outdoor/floor authorization.
         lastFlight.namedCrossing=advice.stage=="named_crossing_option" or advice.stage=="menethil_through_inland_option"
@@ -1290,20 +1293,24 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target,stock,
             lastFlight.dock=advice.board
             lastFlight.atDock=call(AT.IsAtFerryAdviceDock,origin,advice.board)
         end
-        return lastFlight.text,lastFlight.ferry,lastFlight.mode
+        return lastFlight.text,lastFlight.ferry,lastFlight.mode,lastFlight.cardChoice
     end
 end
 
 -- The on-screen pin card and visible map share one bounded advice lookup.
 function AT.GetPinnedTravelCardInstruction(status,quest,origin,target)
-    return flightInstruction(status,quest,"waypoint",nil,origin,target)
+    local text,isFerry,mode=flightInstruction(status,quest,"waypoint",nil,origin,target)
+    return text,isFerry,mode
 end
 -- The card's key/dismiss check is read-only with respect to native input.
 -- Do not expose a token-taking renderer API for other callers or frames.
-function AT.GetPinnedTravelCardDecision(status,quest,allowGoal)
-    local origin,goal,stock,recovered=AT.GetTravelAdvicePoints(quest,"waypoint",nil,optionStatus(status) and crossingOriginKey)
+function AT.GetPinnedTravelCardDecision(status,quest,allowGoal,choiceSink,fresh)
+    local origin,goal,stock,recovered,directCardStock=AT.GetTravelAdvicePoints(quest,"waypoint",nil,optionStatus(status) and crossingOriginKey)
     if call(allowGoal,goal)~=true or not origin then return end
-    local text,isFerry,mode=flightInstruction(status,quest,"waypoint",nil,origin,goal,stock,recovered)
+    local text,isFerry,mode,choice=flightInstruction(status,quest,"waypoint",nil,origin,goal,stock,recovered,fresh)
+    if choiceSink and directCardStock and not (stock or recovered) and clean(choice) and type(choice)=="table" then
+        call(choiceSink,origin,goal,choice)
+    end
     return text,isFerry,mode,stock and stock.native
 end
 -- A controller map can show an independently verified travel option

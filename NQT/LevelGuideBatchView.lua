@@ -2036,7 +2036,7 @@ function AT.BuildLevelingProspects(snapshot)
         and read(UnitOnTaxi,"player")==false) then nearby=nil end
     local materialCounts,feeChecks={},{}
     snapshot.levelingMaterialCounts=materialCounts
-    snapshot.levelingForecastFees=nil
+    snapshot.levelingForecastFees,snapshot.levelingJointFeeEvidence=nil,nil
     local slots=questlogSlots(C_QuestLog,snapshot)
     local origin,checkedOrigin,approachArea
     local places=snapshot.places or {}
@@ -2359,6 +2359,7 @@ function AT.BuildLevelingProspects(snapshot)
         end
     end
     snapshot.levelingForecastFees=feeChecks.affordability
+    snapshot.levelingJointFeeEvidence=read(AT.GetLevelingJointFeeEvidence,snapshot,feeChecks)
     return areas,AT.RankJourneyLevelingZones(areas,level,true,snapshot,slots),approachArea
 end
 
@@ -12899,7 +12900,22 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             end
         end
         local chapter,canFollow=AT.GetLevelingChapterHorizon(a,first,snapshot)
+        local joint=snapshot.levelingJointFeeEvidence
+        if joint and canChoose and starts==2 and capacity>=2 and estimated==0 and unknown==0 and a.here
+            and a.map==snapshot.currentMap and a.id==snapshot.currentPlaceID and not (single or stopOrder or fieldPair) then
+            local deposit,customs=a.sources[94669],a.sources[95296]
+            local da,cu=order.byID[94669],order.byID[95296]
+            local shown={}
+            for _,step in ipairs(take) do
+                if step.kind=="pickup" and step.actionable then shown[step.questID]=true end
+            end
+            if not (shown[94669] and shown[95296] and deposit and deposit.quest==joint.deposit
+                and customs and customs.quest==joint.customs and da and cu and da.item.xpConfidence=="verified"
+                and cu.item.xpConfidence=="verified" and id(da.item.xp) and id(cu.item.xp)
+                and reported==da.item.xp+cu.item.xp) then joint=nil end
+        else joint=nil end
         return {id=a.id,kind="outdoor",stage="expedition",title=a.name,mapID=a.map,chapter=chapter,canFollow=canFollow,stopYield=stopYield,
+            jointFee=joint,
             rewardFirst=courseFirst and stopOrder~=nil or order.rewardFirst,singleReward=single,fieldPair=fieldPair,heldField=heldField,
             horizon=single and {kind="quick_level",payout=single.payout,gap=single.gap,unchecked=true,sameCamp=true} or nil,
             stopOrder=stopOrder,compactSteps=compactSteps,sequentialStep=stopOrder and sequentialStep or nil,oneQuest=oneQuest,
@@ -15240,11 +15256,22 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     frame.InvalidateLevelingPartyProspects=frame.InvalidateLevelingMaterialProspects
     function frame:RefreshProspectAffordability()
         if not (w:IsShown() and self:IsShown() and areaPicker:IsShown() and w.result==prospectCensus
-            and (self.areaMode=="leveling" or self.areaMode=="topZones")
-            and read(AT.LevelingForecastFeesChanged,w.result)==true) then return end
-        prospectCensus=nil
-        self:Update()
-        return true
+            and (self.areaMode=="leveling" or self.areaMode=="topZones")) then return end
+        local snapshot=w.result
+        local changed,status=read(AT.LevelingForecastFeesChanged,snapshot)
+        if changed==true then
+            prospectCensus=nil
+            self:Update()
+            return true
+        end
+        local joint=snapshot.levelingJointFeeEvidence
+        if joint and joint.status~=status then
+            joint.status=status
+            if not status then snapshot.levelingJointFeeEvidence=nil end
+            if planBoard and planBoard:IsVisible() then planBoard:RefreshJointFeeLabels(snapshot) end
+            -- Joint-only crossings change the visible note, not the plan.
+            -- Preserve any independent existing ready-payout money work.
+        end
     end
     local function updateAreas()
         frame.mainOutdoorDungeonWatch=nil

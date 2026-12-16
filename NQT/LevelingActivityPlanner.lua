@@ -1895,9 +1895,30 @@ function AT.GetLevelingForecastFee(s,q,offer,checks)
     end
     local status=forecastMoney(r[1],checks.balance)
     checks.affordability[r[1]]=status
+    -- Both exact Riverglades charges use the same native purse. Keep the
+    -- authenticated offer identities only for the optional Compare note.
+    if offer.map==s.currentMap and q.eligible==true and (q.id==94669 or q.id==95296) then
+        if not checks.joint then checks.joint={} end
+        checks.joint[q.id]=q
+    end
     if status=="short" then
         return {amount=r[1],actor=r[10],reportedXP=id(q.exactXP) and q.exactXP or nil}
     end
+end
+local function forecastCoins(n)
+    local g,si,c=math.floor(n/10000),math.floor(n/100)%100,n%100
+    local t={}
+    if g>0 then t[#t+1]=g.."g" end
+    if si>0 then t[#t+1]=si.."s" end
+    if c>0 or #t==0 then t[#t+1]=c.."c" end
+    return table.concat(t," ")
+end
+function AT.GetLevelingJointFeeEvidence(s,checks)
+    local pair=checks.joint
+    if not (pair and pair[94669] and pair[95296]) then return end
+    local total=forecastFees[94669][1]+forecastFees[95296][1]
+    return {deposit=pair[94669],customs=pair[95296],total=total,cost=forecastCoins(total),
+        status=forecastMoney(total,checks.balance)}
 end
 function AT.LevelingForecastFeesChanged(s)
     local prior=s.levelingForecastFees
@@ -1907,19 +1928,12 @@ function AT.LevelingForecastFeesChanged(s)
     for cost,was in pairs(prior) do
         if forecastMoney(cost,balance)~=was then return true end
     end
-    return false
+    local joint=s.levelingJointFeeEvidence
+    return false,joint and forecastMoney(joint.total,balance)
 end
 function AT.LevelingForecastFeeText(f)
     if not f then return end
-    local function coins(n)
-        local g,si,c=math.floor(n/10000),math.floor(n/100)%100,n%100
-        local t={}
-        if g>0 then t[#t+1]=g.."g" end
-        if si>0 then t[#t+1]=si.."s" end
-        if c>0 or #t==0 then t[#t+1]=c.."c" end
-        return table.concat(t," ")
-    end
-    return ("Needs %s before payout. Not enough carried coin."):format(coins(f.amount))
+    return ("Needs %s before payout. Not enough carried coin."):format(forecastCoins(f.amount))
 end
 function AT.LevelingPayoutAffordabilityChanged(c)
     local previous=type(c)=="table" and c.payoutFees

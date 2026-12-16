@@ -2633,6 +2633,7 @@ local pinCard,pinCardText,pinCardKey,pinCardDismissed,pinCardInstruction,pinCard
 local pinCardTitle,pinCardTitleText,pinCardCharacter
 local pinCardDismissedNative,pinCardStock,pinCardVehicleProof
 local nativeDismissal
+local transferCard={}
 local questVoyage,questVoyageDismissed
 
 local function dismissalContext(r)
@@ -2657,6 +2658,7 @@ end
 function AT.HidePinnedFerryCard(reset)
     if pinCardVisible then pinCard:Hide();pinCardVisible=nil end
     pinCardStock,pinCardVehicleProof,questVoyage,shownReadyFlight=nil,nil,nil,nil
+    transferCard.offered=nil
     if reset then
         pinCardKey,pinCardDismissed,pinCardCharacter=nil,nil,nil
         pinCardDismissedNative,nativeDismissal=nil,nil
@@ -2724,6 +2726,7 @@ local function createPinCard()
                 nativeDismissal={maps=maps,character=AT.char,settings=AT.db,reader=maps.GetUserWaypoint,
                     has=maps.HasUserWaypoint,raw=AT.GetNativeUserWaypoint,build=buildEpoch(),side=side,
                     map=native.map,x=native.x,y=native.y}
+                transferCard.onDismiss(nativeDismissal)
             end
             AT.HidePinnedFerryCard()
             safe(AT.HideOpenMapCrossingNotice)
@@ -2767,6 +2770,131 @@ end
 local function vehicleCardFlag(fn,want,...)
     local value=safe(fn,...)
     return ordinary(value) and value==want
+end
+
+-- A dismissed two-boat card is not a dismissal of a later, separately
+-- authenticated boarding step. Pin identity and both choices stay read-only.
+function transferCard.remember(origin,goal,option)
+    if not (num(origin and origin.map) and checkedPoint(goal) and type(option)=="table"
+        and option.stage=="ferry_transfer_option" and option.mode=="ferry_option" and option.complete==false
+        and ordinary(OpenMap) and OpenMap==nil and ordinary(OpenMapAPI) and OpenMapAPI==nil
+        and ordinary(MapWiseAPI) and MapWiseAPI==nil and verifiedTransportBuild()
+        and type(option.transfer)=="table" and not (option.eta or option.waypoints or option.transfer.eta
+            or option.transfer.waypoints or option.via) and samePinPoint(option.goal,goal)) then return end
+    local a,b,c,d=option.board,option.land,option.transfer.board,option.transfer.land
+    local via=option.transfer.via
+    local outbound=origin.map==1438 and goal.map==1424
+    local inbound=origin.map==1424 and goal.map==1438
+    if not (checkedPoint(a) and checkedPoint(b) and checkedPoint(c) and checkedPoint(d)
+        and a.map==origin.map and b.map==1439 and c.map==1439 and d.map==goal.map
+        and not samePinPoint(b,c) and (outbound and checkedPoint(via) and via.map==1437
+            or inbound and via==nil)) then return end
+    -- Reuse the pair's already audited trip identity, not arbitrary pier
+    -- coordinates or a localized instruction string.
+    local forward="1438:8532.0:1023.7>1439:6594.4:759.8>1439:6406.2:823.1>1424:-1102.6:-554.7"
+    local reverse="1424:-1102.6:-554.7>1439:6406.2:823.1>1439:6594.4:759.8>1438:8532.0:1023.7"
+    if option.id~=(outbound and forward or reverse) then return end
+    local function point(p) return {map=p.map,x=p.x,y=p.y} end
+    return {source=origin.map,goal=point(goal),board=point(c),land=point(d),via=via and point(via) or nil,
+        x=outbound and auberdineRuttheran.wx or auberdineLoop.wx,
+        y=outbound and auberdineRuttheran.wy or auberdineLoop.wy,
+        maps=C_Map,character=AT.char,settings=AT.db,build=buildEpoch(),atlas=AT.NQTDB,
+        decision=AT.GetPinnedTravelCardDecision,choice=AT.GetOverseasPinCrossings,
+        readEpoch=AT.GetSignedOverviewPinEpoch,select=AT.GetSelectedUserWaypoint,
+        body=UnitPosition,proj=C_Map and C_Map.GetWorldPosFromMapPos,
+        inverse=C_Map and C_Map.GetMapPosFromWorldPos,best=C_Map and C_Map.GetBestMapForUnit,
+        info=C_Map and C_Map.GetMapInfo,pose=C_Map and C_Map.GetPlayerMapPosition,
+        ground=AT.IsRecoveredWaypointOriginGround,nav=AT.GetWalkingNavigationID,
+        service=AT.IsActiveTownServiceWaypoint,guide=AT.IsLevelGuideNativeWaypoint}
+end
+
+function transferCard.context(r,x)
+    local m=C_Map
+    return r and x and r==nativeDismissal and dismissalContext(r) and r.side=="Alliance"
+        and ordinary(MapWiseAPI) and MapWiseAPI==nil and transitEnabled() and verifiedTransportBuild()
+        and m==x.maps and x.character==AT.char and x.settings==AT.db and x.atlas==AT.NQTDB and x.build==r.build
+        and x.decision==AT.GetPinnedTravelCardDecision and x.choice==AT.GetOverseasPinCrossings
+        and x.readEpoch==AT.GetSignedOverviewPinEpoch and x.select==AT.GetSelectedUserWaypoint
+        and x.body==UnitPosition and x.proj==m.GetWorldPosFromMapPos and x.inverse==m.GetMapPosFromWorldPos
+        and x.best==m.GetBestMapForUnit and x.info==m.GetMapInfo and x.pose==m.GetPlayerMapPosition
+        and x.ground==AT.IsRecoveredWaypointOriginGround and x.nav==AT.GetWalkingNavigationID
+        and x.service==AT.IsActiveTownServiceWaypoint and x.guide==AT.IsLevelGuideNativeWaypoint
+        and dismissalPointMatches(r,x.goal) and pinCardDismissed==exactCardKey(x.goal)
+end
+
+function transferCard.onDismiss(r)
+    local x=transferCard.offered
+    if not transferCard.context(r,x) then return end
+    local owner,epoch=safe(x.readEpoch)
+    if not (ordinary(owner) and type(owner)=="table" and num(epoch)) then return end
+    x.owner,x.epoch=owner,epoch
+    r.transfer=x
+end
+
+function AT.NoteDismissedStockFerryTransferChart(event,a,b)
+    local r=nativeDismissal
+    local x=r and r.transfer
+    if not x then return end
+    if not transferCard.context(r,x) then r.transfer=nil;return end
+    local tagged=event=="PLAYER_MAP_CHANGED" and num(a) and num(b)
+    local untagged=ordinary(a) and a==nil and ordinary(b) and b==nil
+    if x.noticeAt then
+        if tagged and a==1439 and b~=1439 or x.provenAt and untagged and safe(x.best,"player")~=1439 then
+            r.transfer=nil
+        end
+        return
+    end
+    if not (tagged and a==x.source and b==1439 or untagged and safe(x.best,"player")==1439) then return end
+    local now=safe(GetTime)
+    if num(now) then x.noticeAt=now end
+end
+
+function transferCard.ready(r,x,d,settled)
+    if not transferCard.context(r,x) then if r then r.transfer=nil end; return false end
+    local now,inNotice
+    if not x.active then
+        now=safe(GetTime)
+        if not (num(x.noticeAt) and num(now) and now>=x.noticeAt and not x.consumed) then return false end
+        inNotice=now-x.noticeAt<=.8
+        if not inNotice and not (settled and num(x.provenAt) and now>=x.provenAt and now-x.provenAt<=.45) then
+            if not x.provenAt or now-x.provenAt>.45 then r.transfer=nil end
+            return false
+        end
+    end
+    if not (ordinary(d) and type(d)=="table" and d.rawPlayerChart==1439 and d.freshWorld==1
+        and d.origin and d.origin.map==1439 and d.freshMaps==x.maps and d.freshBody==x.body
+        and d.freshPosition==x.pose and d.freshForward==x.proj and not (d.recoveredOrigin or d.coldGround)
+        and num(d.freshX) and num(d.freshY) and num(d.freshZ)
+        and (d.freshX-x.x)^2+(d.freshY-x.y)^2<=250^2
+        and vehicleCardFlag(IsIndoors,false) and vehicleCardFlag(IsInInstance,false)
+        and vehicleCardFlag(IsSwimming,false) and vehicleCardFlag(IsFlying,false) and vehicleCardFlag(IsFalling,false)
+        and vehicleCardFlag(InCombatLockdown,false) and vehicleCardFlag(UnitOnTaxi,false,"player")
+        and vehicleCardFlag(UnitInVehicle,false,"player") and vehicleCardFlag(UnitIsDeadOrGhost,false,"player")
+        and safe(AT.GetWalkingTravelSuspension)==nil) then return false end
+    local owner,epoch=safe(x.readEpoch)
+    if not (rawequal(owner,x.owner) and num(epoch) and epoch==x.epoch and safe(x.service,x.goal)==false
+        and (type(x.guide)~="function" or safe(x.guide,x.goal)==false)) then return false end
+    local g=x.signed
+    if not (g and d.freshX==g.x and d.freshY==g.y and d.freshZ==g.z) then
+        if safe(x.ground,d.origin,1,d.freshX,d.freshY,d.freshZ)~=true then return false end
+        x.signed={x=d.freshX,y=d.freshY,z=d.freshZ}
+    end
+    -- Cooperatively planning can precede the first terminal draw by one
+    -- existing pulse. Only the first freshly authenticated pose can bridge it.
+    if not settled then
+        if inNotice and not x.provenAt then x.provenAt=now end
+        return false
+    end
+    return true
+end
+
+function transferCard.matches(x,o,g,v,d)
+    return checkedPoint(o) and samePinPoint(o,d.origin) and samePinPoint(g,x.goal)
+        and type(v)=="table" and v.mode=="ferry_option" and v.complete==false
+        and (v.stage=="crossing_option" or v.stage=="island_ferry_option")
+        and not (v.transfer or v.eta or v.waypoints) and samePinPoint(v.goal,g)
+        and samePinPoint(v.board,x.board) and samePinPoint(v.land,x.land)
+        and (x.via==nil and v.via==nil or samePinPoint(v.via,x.via))
 end
 -- OpenMap-only pins cannot borrow a native ownership gap. A direct raw
 -- OpenMap point can retain the SAME previously visible voyage notice, but
@@ -2979,7 +3107,7 @@ function AT.ShowClosedReadyQuestFlightCard(status,q)
     return true
 end
 
-function AT.UpdatePinnedFerryCard(status,quest,idle)
+function AT.UpdatePinnedFerryCard(status,quest,idle,draw)
     local nav,kind
     if idle and status=="no_quest" and quest==nil and type(AT.ReadIdleWalkingNavigationID)=="function" then
         nav,kind=safe(AT.ReadIdleWalkingNavigationID,idle)
@@ -2992,6 +3120,7 @@ function AT.UpdatePinnedFerryCard(status,quest,idle)
     end
     if kind~="waypoint" or not num(nav) or nav~=quest then
         local r=nativeDismissal
+        if r then r.transfer=nil end
         if dismissalContext(r) and not dismissalNativeEmpty(r) then
             local p=safe(r.raw)
             if (not checkedPoint(p) or dismissalPointMatches(r,p)) and dismissalContext(r) then
@@ -3030,8 +3159,31 @@ function AT.UpdatePinnedFerryCard(status,quest,idle)
         return
     end
     local instruction,isFerry,mode,stockNative
+    local x=r and r.transfer
+    local allow,choice=acceptPinCardGoal,nil
+    local settled=status=="offmesh" or status=="unreachable"
+    local nextLeg=x and (settled or status=="planning" and not x.active)
+        and (x.active or x.noticeAt and not x.consumed) and transferCard.ready(r,x,draw,settled)
+    if x and x.active and not nextLeg then r.transfer=nil end
+    if nextLeg then
+        allow=function(goal)
+            if not samePinPoint(goal,x.goal) then return acceptPinCardGoal(goal) end
+            return transferCard.context(r,x)
+        end
+    end
     if AT.GetPinnedTravelCardDecision then
-        instruction,isFerry,mode,stockNative=safe(AT.GetPinnedTravelCardDecision,status,quest,acceptPinCardGoal)
+        local sink=settled and function(o,g,v) choice={origin=o,goal=g,value=v} end or nil
+        instruction,isFerry,mode,stockNative=safe(AT.GetPinnedTravelCardDecision,status,quest,allow,sink,nextLeg and not x.active or nil)
+        if nextLeg then
+            x.consumed=true
+            if not (ordinary(instruction) and type(instruction)=="string" and instruction~="" and choice
+                and transferCard.context(r,x) and transferCard.matches(x,choice.origin,choice.goal,choice.value,draw)) then
+                if not (choice and not samePinPoint(choice.goal,x.goal)) then instruction=nil end
+                if r==nativeDismissal then r.transfer=nil end
+            else
+                x.active=true
+            end
+        end
     else
         local origin,goal,stock=safe(AT.GetTravelAdvicePoints,quest,kind)
         if not acceptPinCardGoal(goal) or not checkedPoint(origin) then AT.HidePinnedFerryCard();return end
@@ -3058,6 +3210,8 @@ function AT.UpdatePinnedFerryCard(status,quest,idle)
         local height=safe(pinCardText.GetStringHeight,pinCardText)
         if num(height) and height>0 and height<=350 then safe(pinCard.SetHeight,pinCard,math.max(76,math.ceil(height)+51)) end
     end
+    transferCard.offered=not nextLeg and choice
+        and transferCard.remember(choice.origin,choice.goal,choice.value) or nil
     pinCardStock=stockNative
     pinCardVehicleProof=captureVehicleCard(status,mode,stockNative)
     if not pinCardVisible then pinCard:Show();pinCardVisible=true end
