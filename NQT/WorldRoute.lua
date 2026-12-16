@@ -1142,7 +1142,8 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target,stock,
         end
         return
     end
-    if kind=="waypoint" and staleNativeDepartureChart(origin,target) then
+    if kind=="waypoint" and (staleNativeDepartureChart(origin,target)
+        or optionStatus(status) and call(AT.HasStaleGroundedLocalFerryDeparture,origin,target)==true) then
         lastFlight=nil
         return
     end

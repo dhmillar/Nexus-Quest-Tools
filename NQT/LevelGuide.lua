@@ -3510,6 +3510,75 @@ function AT.LevelGuideHasActiveRequiredPrior(id,authored,nativeHeld,listed)
     end
     return held(exact and exact[id]) or held(authored)
 end
+do
+    -- Separate one-time donations to two quartermasters, not ID aliases.
+    -- Forever roles agree with the packaged exact item/recipient records:
+    -- https://github.com/Questie/QuestieDB/blob/master/data/Forever/foreverQuestDB.lua
+    local clothPairs={
+        [7804]={7809,1455,1,14723,14724,4338,"A Donation of Mageweave",40},
+        [7805]={7811,1455,1,14723,14724,14047,"A Donation of Runecloth",50},
+        [7827]={7834,1454,2,14726,14727,4306,"A Donation of Silk",26},
+        [7831]={7835,1454,2,14726,14727,4338,"A Donation of Mageweave",40},
+        [7824]={7836,1454,2,14726,14727,14047,"A Donation of Runecloth",50},
+    }
+    function AT.PreferLevelGuideOpenClothDonation(a,b,place,current,raw,level,side,build,owner,guid,faction)
+        if not (build and place==current and place.map==raw and place.kind=="zone"
+            and a.status=="Pick up" and b.status=="Pick up" and a.confirmed and b.confirmed
+            and not (a.held or b.held or a.locked or b.locked or a.lowXP or b.lowXP
+                or a.levelingNoPayout or b.levelingNoPayout or a.levelingReputationDelay or b.levelingReputationDelay
+                or a.completionWindow or b.completionWindow)
+            and a.fits and b.fits and a.eligible==true and b.eligible==true
+            and a.exactXP==b.exactXP and a.potential==b.potential and a.work==b.work
+            and a.levelingGroupAdvice==b.levelingGroupAdvice) then return end
+        local left,right=a,b
+        if left.id>right.id then left,right=right,left end
+        local r=clothPairs[left.id]
+        if not (r and right.id==r[1] and raw==r[2] and side==r[3] and level>=r[8] and level<60
+            and a.name==r[7] and b.name==r[7] and a.min==r[8] and b.min==r[8]
+            and a.level==60 and b.level==60) then return end
+        local function method(q) return q.journeyOffers and q.journeyOffers[place.id] end
+        local open,listed,npc,listedNPC=left,right,r[4],r[5]
+        if method(right)=="detail" then open,listed,npc,listedNPC=right,left,r[5],r[4] end
+        if method(open)~="detail" or method(listed)~="map_offer" then return end
+        local function endpoint(q,entity)
+            local definition=field(AT.ForeverLevelGuideQuests,q.id)
+            local goals=field(definition,10)
+            local goal=field(goals,1)
+            local entries=field(AT.ForeverSupplementalTurnInReferences,q.id)
+            local record=field(entries,1)
+            if field(definition,9)==r[7] and type(goals)=="table" and #goals==1
+                and field(goal,1)==2 and field(goal,2)==r[6] and field(goal,3)==60
+                and type(entries)=="table" and #entries==1 and field(record,1)==raw
+                and field(record,5)==entity and field(record,6)==side and validName(field(record,7)) then return record end
+        end
+        local contact,peer=endpoint(open,npc),endpoint(listed,listedNPC)
+        local point=listed.levelingOfferPoints and listed.levelingOfferPoints[place.id]
+        if not (contact and peer and point and point.stockAnonymous==true and point.map==raw
+            and validPoint(point.x,point.y) and validPoint(peer[2],peer[3])
+            and abs(point.x-peer[2])+abs(point.y-peer[3])<=.006
+            and open.journeyLiveOfferEntity==npc and open.journeyLiveOfferActor==contact[7]) then return end
+        local panel,button,info=_G.QuestFrameDetailPanel,_G.QuestFrameAcceptButton,_G.QuestInfoFrame
+        local creature=safe(UnitGUID,"questnpc")
+        if not (owner==AT.char and guid==safe(UnitGUID,"player") and faction==safe(UnitFactionGroup,"player")
+            and level==safe(UnitLevel,"player") and raw==safe(M and M.GetBestMapForUnit,"player")
+            and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
+            and safe(panel and panel.IsVisible,panel)==true and safe(button and button.IsVisible,button)==true
+            and field(info,"acceptButton")==button and plain(info.questLog) and info.questLog~=true
+            and plain(info.mapView) and info.mapView~=true
+            and safe(UnitExists,"questnpc")==true and safe(UnitIsPlayer,"questnpc")==false
+            and type(creature)=="string" and #creature<=128
+            and tonumber(creature:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-[%x]+$"))==npc
+            and safe(UnitName,"questnpc")==contact[7] and safe(GetQuestID)==open.id
+            and safe(GetTitleText)==r[7]) then return end
+        local function unpaid(q)
+            return safe(Q and Q.IsOnQuest,q.id)==false
+                and safe(Q and Q.IsQuestFlaggedCompleted,q.id)==false and safe(_G.IsQuestFlaggedCompleted,q.id)~=true
+                and safe(Q and Q.IsQuestDisabledForSession,q.id)==false
+                and safe(Q and Q.IsRepeatableQuest,q.id)==false and safe(Q and Q.IsQuestReplayable,q.id)==false
+        end
+        if unpaid(open) and unpaid(listed) then return open end
+    end
+end
 function AT.BuildLevelGuide(playerLevel,size)
     local function knownLevel(v)
         if positive(v) and v==floor(v) then return v end
@@ -5480,9 +5549,13 @@ function AT.BuildLevelGuide(playerLevel,size)
                 local old=unique[n]
                 local a,b=priority[q.status] or 0,priority[old.status] or 0
                 local gap,oldGap=abs(level-q.level),abs(level-old.level)
-                if (q.fits and not old.fits) or (q.fits==old.fits and (a>b or
+                -- Replace only the representative, never count the same
+                -- carried cloth or reward twice, or displace genuine held work.
+                local open=AT.PreferLevelGuideOpenClothDonation(q,old,p,currentArea,rawCurrent,level,
+                    side,projectedOwner,pickupOwner,pickupGUID,faction)
+                if open==q or not open and ((q.fits and not old.fits) or (q.fits==old.fits and (a>b or
                     a==b and (gap<oldGap or gap==oldGap and (q.efficiency>old.efficiency or
-                    q.efficiency==old.efficiency and q.id<old.id)))) then unique[n]=q end
+                    q.efficiency==old.efficiency and q.id<old.id))))) then unique[n]=q end
             end
         end
         p.quests=unique

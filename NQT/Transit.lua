@@ -1244,6 +1244,95 @@ projectShipStop=function(dock)
     return actual
 end
 
+-- Retire only the old boarding prompt while the stock map is still
+-- reporting the departure but the independent body has verified dry
+-- ground at the authored final shore. A berth itself has no floor
+-- certificate; this never proves arrival, a vessel, or any walking leg.
+function AT.HasStaleGroundedLocalFerryDeparture(origin,goal)
+    if not (checkedPoint(origin) and checkedPoint(goal)) then return false end
+    local from,to,shore,via
+    if origin.map==menethilLoop.map and goal.map==southshoreLoop.map then
+        from,to=menethilLoop,southshoreLoop
+    elseif origin.map==southshoreLoop.map and goal.map==menethilLoop.map then
+        from,to,via=southshoreLoop,menethilLoop,auberdineLoop
+    elseif origin.map==moonDock.map and goal.map==coastDock.map then
+        local direction=AT.GetFeralasFerryDeparture(origin,goal)
+        if direction==1 then from,to,shore=moonDock,coastDock,5422
+        elseif direction==2 then from,to,shore=coastDock,moonDock,6651 end
+    end
+    if not from or not to or not dockMatch(origin,from) or not dockMatch(goal,to) then return false end
+    local maps,settings,character=C_Map,AT.db,AT.char
+    local body,build=UnitPosition,buildEpoch()
+    if not (maps and settings and character and verifiedTransportBuild()
+        and ordinary(OpenMap) and OpenMap==nil and ordinary(OpenMapAPI) and OpenMapAPI==nil
+        and ordinary(MapWiseAPI) and MapWiseAPI==nil) then return false end
+    local best,info,pose=maps.GetBestMapForUnit,maps.GetMapInfo,maps.GetPlayerMapPosition
+    local fwd,inv,vector=maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos,CreateVector2D
+    local read,nav,epochRead=AT.GetNativeUserWaypoint,AT.GetWalkingNavigationID,AT.GetSignedOverviewPinEpoch
+    local ground,landShore=AT.IsRecoveredWaypointOriginGround,AT.GetFeathermoonDryShore
+    local has,get=maps.HasUserWaypoint,maps.GetUserWaypoint
+    local function nilAddon(v) return ordinary(v) and v==nil end
+    local function same(a,b)
+        return checkedPoint(a) and checkedPoint(b) and a.map==b.map and a.x==b.x and a.y==b.y
+    end
+    local function phase()
+        return C_Map==maps and AT.db==settings and AT.char==character and transitEnabled()
+            and nilAddon(OpenMap) and nilAddon(OpenMapAPI) and nilAddon(MapWiseAPI)
+            and buildEpoch()==build and safe(UnitFactionGroup,"player")=="Alliance"
+            and safe(InCombatLockdown)==false and safe(IsIndoors)==false and safe(IsInInstance)==false
+            and safe(IsSwimming)==false and safe(IsFlying)==false and safe(IsFalling)==false
+            and safe(UnitOnTaxi,"player")==false and safe(UnitInVehicle,"player")==false
+            and safe(UnitIsDeadOrGhost,"player")==false and nilAddon(safe(AT.GetWalkingTravelSuspension))
+            and rawequal(body,UnitPosition) and rawequal(maps.GetBestMapForUnit,best) and safe(best,"player")==origin.map
+            and rawequal(maps.GetMapInfo,info) and rawequal(maps.GetPlayerMapPosition,pose)
+            and rawequal(maps.GetWorldPosFromMapPos,fwd) and rawequal(maps.GetMapPosFromWorldPos,inv)
+            and rawequal(CreateVector2D,vector) and rawequal(AT.GetNativeUserWaypoint,read)
+            and rawequal(maps.HasUserWaypoint,has) and rawequal(maps.GetUserWaypoint,get)
+            and rawequal(AT.GetWalkingNavigationID,nav) and rawequal(AT.GetSignedOverviewPinEpoch,epochRead)
+            and rawequal(AT.IsRecoveredWaypointOriginGround,ground) and rawequal(AT.GetFeathermoonDryShore,landShore)
+    end
+    local function pin()
+        local q,k=safe(nav)
+        return num(q) and q==-1 and ordinary(k) and k=="waypoint" and safe(has)==true and same(safe(read),goal)
+            and (type(AT.IsLevelGuideNativeWaypoint)~="function" or safe(AT.IsLevelGuideNativeWaypoint,goal)==false)
+            and (type(AT.IsActiveTownServiceWaypoint)~="function" or safe(AT.IsActiveTownServiceWaypoint,goal)==false)
+    end
+    local function typed(id,t,parent)
+        local row=safe(info,id)
+        return field(row,"mapID")==id and field(row,"mapType")==t and field(row,"parentMapID")==parent
+    end
+    if not phase() then return false end
+    local X,Y,Z,W=safe(body,"player")
+    if not (num(X) and num(Y) and num(Z) and num(W) and W==to.world
+        and (X-to.wx)^2+(Y-to.wy)^2<=128^2 and (X-from.wx)^2+(Y-from.wy)^2>128^2) then return false end
+    local k=Enum and Enum.UIMapType
+    local root=W==0 and 1415 or 1414
+    if not (typed(root,k and k.Continent or 2,947) and typed(from.map,k and k.Zone or 3,root)
+        and typed(to.map,k and k.Zone or 3,root) and pin() and projectShipStop(from)
+        and projectShipStop(to) and (not via or projectShipStop(via))) then return false end
+    local token,epoch=safe(epochRead)
+    if not (ordinary(token) and type(token)=="table" and num(epoch)) then return false end
+    local u,v=coordinates(safe(pose,origin.map,"player"))
+    if not u or u~=origin.x or v~=origin.y then return false end
+    local w,a,b=fromMap(origin.map,origin)
+    local area,g,h=fromMap(goal.map,goal)
+    local id,dest=safe(inv,W,safe(vector,X,Y),to.map)
+    local U,V=coordinates(dest)
+    if not (w==W and area==W and num(a) and num(b) and num(g) and num(h)
+        and (a-from.wx)^2+(b-from.wy)^2<=2^2 and (g-to.wx)^2+(h-to.wy)^2<=.10^2
+        and id==to.map and U) then return false end
+    local landing={map=id,x=U,y=V}
+    local W2,x,y=fromMap(id,landing)
+    if not (W2==W and num(x) and num(y) and (x-X)^2+(y-Y)^2<=.10^2
+        and safe(ground,landing,W,X,Y,Z)==true and (not shore or safe(landShore,landing,false)==shore)) then return false end
+    if not phase() or not pin() then return false end
+    local A,B,C,D=safe(body,"player")
+    local p,q=coordinates(safe(pose,origin.map,"player"))
+    local n,e=safe(epochRead)
+    return phase() and rawequal(n,token) and num(e) and e==epoch and p==u and q==v
+        and num(A) and num(B) and num(C) and num(D) and D==W and (A-X)^2+(B-Y)^2<=.10^2 and math.abs(C-Z)<=.20
+end
+
 -- The opposite stop must be independently proved, with each native
 -- chart on its own continent. Platforms are not interchangeable and
 -- transport anchors never become walk goals.
