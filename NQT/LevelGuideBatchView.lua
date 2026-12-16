@@ -15653,8 +15653,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             end
             local partyWork=visitWork or handin or pickup or personal or exterior
             local outdoorWork,stalledWork,reputationWork
+            -- A bag starter that cannot use a slot should not hide work already in the log.
             if planner and knownLevel and knownLocation and not capped
-                and not (chapterReview or autoNext or payout or bag or frame.dungeonManualOwner or partyWork) then
+                and not (chapterReview or autoNext or payout or frame.dungeonManualOwner or partyWork)
+                and (not bag or scoutRecovery=="full" and w.result.pickupCapacity=="full"
+                    and frame.activityContextForBoard and frame.activityContextForBoard.slots==0
+                    and bag.disposition=="blocked") then
                 outdoorWork,stalledWork,reputationWork=emptyPane:ReadCurrentWork()
             end
             if chapterReview then
