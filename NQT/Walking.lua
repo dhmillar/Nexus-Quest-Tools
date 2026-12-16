@@ -2904,6 +2904,36 @@ end
 
 -- Renderers already resolved the selected pin this paint. Match the
 -- same owner as well as coordinates without a second native waypoint read.
+-- This is a draw receipt only for the currently published owned quest.
+-- Neither this check nor its caller can move the walking cursor.
+function AT.ConfirmAutomaticObjectiveBodyPaint(path,quest,map,goal)
+    local saved=lastPublished
+    local maps=C_Map
+    local char,db=AT.char,AT.db
+    local read=AT.ReadAutomaticExteriorPoint
+    local faction=safe(UnitFactionGroup,"player")
+    local _,build=safe(GetBuildInfo)
+    if not (saved and path and saved.path==path and saved.quest==quest and saved.map==map
+        and saved.road==false and not saved.turnIn and not saved.nativeOwner and not saved.openOwner
+        and exactDryRetryGoal(saved.target,goal) and goal.map==map and ownAutoQuest(quest,"nearby")
+        and (build=="71139" or build=="71309" or build=="71346")
+        and (faction=="Alliance" and saved.faction==1 or faction=="Horde" and saved.faction==2)
+        and maps and char and safe(maps.GetBestMapForUnit,"player")==map
+        and safe(maps.HasUserWaypoint)==false and type(maps.GetUserWaypoint)=="function"
+        and verifiedOutdoors() and travelSuspension()==nil
+        and OpenMap==nil and OpenMapAPI==nil and MapWiseAPI==nil) then return false end
+    local get,has=maps.GetUserWaypoint,maps.HasUserWaypoint
+    local ok,waypoint=pcall(get)
+    if not ok or not clean(waypoint) or waypoint~=nil then return false end
+    local point=safe(read,quest,map,"nearby")
+    return exactDryRetryGoal(point,goal) and lastPublished==saved and rawequal(maps,C_Map)
+        and OpenMap==nil and OpenMapAPI==nil and MapWiseAPI==nil
+        and rawequal(get,maps.GetUserWaypoint) and rawequal(has,maps.HasUserWaypoint)
+        and rawequal(char,AT.char) and rawequal(db,AT.db) and rawequal(read,AT.ReadAutomaticExteriorPoint)
+        and safe(UnitFactionGroup,"player")==faction and safe(maps.HasUserWaypoint)==false
+        and ownAutoQuest(quest,"nearby")
+end
+
 function AT.DoesPublishedWaypointMatch(path,openOwner,rawChart)
     local saved=lastPublished
     return saved~=nil and saved.path==path and saved.quest==WAYPOINT_ID

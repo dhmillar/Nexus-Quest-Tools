@@ -551,7 +551,8 @@ end
 -- Compare actionable outdoor batches on the same level-based scales.
 -- Do not interpret no advice as proof of soloability. A generic Group
 -- tag offers no basis to say two or three players satisfy a minimum.
-local function groupNotice(advice)
+local function groupNotice(advice,recorded)
+    if recorded then return "Group listed; size unknown" end
     if id(advice) and advice>1 then return ("%d players suggested"):format(advice) end
     if advice==true then return "Group quest; size unknown" end
 end
@@ -1916,7 +1917,7 @@ end
 local function forecastGroupAdvice(q,snapshot)
     local fresh=snapshot.levelingForegroundGroupAdvice
     local hint=fresh and fresh[q.id]
-    if hint~=nil then return hint or nil end -- an explicit one clears a coarse Group tag
+    if hint~=nil then return hint or nil,true end -- a fresh native answer supersedes recorded advice
     return q.levelingGroupAdvice
 end
 function AT.RefreshLevelingForegroundGroupAdvice(snapshot,ranked)
@@ -1943,8 +1944,10 @@ function AT.RefreshLevelingForegroundGroupAdvice(snapshot,ranked)
                 seen[q.id],selected,total=true,selected+1,total+1
                 if read(Q.IsOnQuest,q.id)==false and read(Q.IsQuestFlaggedCompleted,q.id)==false
                     and read(Q.IsQuestDisabledForSession,q.id)==false and read(Q.IsQuestTrivial,q.id)~=true then
-                    local hint,exact=read(AT.ReadLevelGuideGroupAdvice,q.id)
-                    if exact==true and forecastGroupAdvice(q,snapshot)~=hint then
+                    local hint,exact,tag=read(AT.ReadLevelGuideGroupAdvice,q.id)
+                    local before,fresh=forecastGroupAdvice(q,snapshot)
+                    local recorded=row.recordedGroup and not fresh
+                    if (exact==true or recorded and tag==true) and (recorded or before~=hint) then
                         local hints=snapshot.levelingForegroundGroupAdvice
                         if not hints then hints={};snapshot.levelingForegroundGroupAdvice=hints end
                         hints[q.id]=hint or false
@@ -2042,6 +2045,27 @@ function AT.BuildLevelingProspects(snapshot)
     for _,p in ipairs(places) do byID[p.id]=p end
     local outgoing,incoming,carriedField,unreadField={},{},{},{}
     local playerPlace=byID[currentPlace]
+    local groupScope
+    local function exactRecordedGroup(q,offer,actor)
+        -- Only defer a verified stock starter whose recorded quest identity
+        -- is already known. No numeric group size or acceptance gate is inferred.
+        local point=q.levelingOfferPoints and q.levelingOfferPoints[offer.id]
+        if not (q.levelingRecordedGroup and q.eligible==true and q.verifiedLevel and q.status=="Pick up"
+            and not (q.held or q.locked or q.journeyUnavailable)
+            and snapshot.completed and snapshot.completed[q.id]==false
+            and q.journeyOffers and q.journeyOffers[offer.id]=="map_offer"
+            and type(point)=="table" and point.stockAnonymous==true and point.map==offer.map
+            and actor and point.catalogActor==actor and id(point.catalogEntity)) then return end
+        if groupScope==nil then
+            local s=snapshot.levelingOfferIdentity
+            groupScope=not not (s and s.owner==AT.char and s.guid and s.guid==characterKey()
+                and s.faction==read(UnitFactionGroup,"player") and s.level==level and level==read(UnitLevel,"player")
+                and id(currentMap) and currentPlace=="zone:"..currentMap and s.rawMapID==currentMap
+                and s.rawMapID==snapshot.rawPlayerMap and s.rawMapID==read(C_Map and C_Map.GetBestMapForUnit,"player")
+                and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false)
+        end
+        return groupScope
+    end
     local function reviewedObject(q,g)
         if g.npc~=nil or not AT.MatchLevelGuideRecordedObject then return end
         local stamp=snapshot.levelingOfferIdentity
@@ -2163,7 +2187,11 @@ function AT.BuildLevelingProspects(snapshot)
                                     actor=safeTitle(q.journeyLiveOfferActor)
                                 end
                             end
-                            local advice=proof and forecastGroupAdvice(q,snapshot) or nil
+                            local advice,freshAdvice
+                            if proof then advice,freshAdvice=forecastGroupAdvice(q,snapshot) end
+                            local recordedGroup=proof and not (advice or freshAdvice) and q.levelingRecordedGroup
+                                and exactRecordedGroup(q,offer,actor)
+                            if recordedGroup then advice=true end
                             local matchedNearby
                             if nearby and id(advice) and advice>party and advice<=5 and id(q.min)
                                 and p.map==currentMap and offer.map==currentMap and outgoing[q]~=p then
@@ -2182,7 +2210,7 @@ function AT.BuildLevelingProspects(snapshot)
                                 -- or reused to infer pickup/route availability.
                                 catalogPace=pace,
                                 actorEvidence=actorEvidence,groupAdvice=advice,nearbyParty=matchedNearby,
-                                partyDeferred=partyDeferred or nil,
+                                recordedGroup=recordedGroup or nil,partyDeferred=partyDeferred or nil,
                                 recordedPoint=not proof and ("%.1f, %.1f"):format(g.x*100,g.y*100) or nil,
                                 recordedObject=recorded and reviewedObject(q,g) or nil,
                                 recordedWorkChart=recorded and areaLessCatalogChart(q,p,snapshot) or nil,
@@ -6640,7 +6668,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             and ("   /   "..fmt(item.xp)..(item.xpConfidence=="verified" and " XP" or " est. XP")) or ""
         local sole=plan.singleReward and plan.singleReward.questID==item.id and not (self.preview
             or self.followHere or self.focus or self.roadbook) and plan.singleReward
-        local group=groupNotice(item.groupAdvice)
+        local group=groupNotice(item.groupAdvice,item.recordedGroup)
         self.detail:SetTextColor(unpack(item.actionable and not item.partyDeferred and mint or gold))
         label(self.detail,self,x,headline+82,r,17,((item.actionable or item.fee) and "Offer confirmed" or "Offer unconfirmed")
             ..(group and ("  /  "..group) or sole and ("  /  "..fmt(sole.payout).." XP after hand-in") or xp))
@@ -6748,7 +6776,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         if recordedContact then full="Recorded giver near this map marker: "..recordedContact..".\n\n"..full end
         if unlock then full=full.."\n\n"..unlock end
         if group then
-            local context=item.groupAdvice==true and "The game marks this as a group quest but gives no group size. Check the objective or bring help."
+            local context=item.recordedGroup and "The catalog lists this as a group quest. The game hasn't reported a party size. This is not an acceptance requirement."
+                or item.groupAdvice==true and "The game marks this as a group quest but gives no group size. Check the objective or bring help."
                 or item.nearbyParty and ("%d nearby (including you); the game suggests %d. Quest credit for others is unverified."):format(item.nearbyParty,item.groupAdvice)
                 or ("The game suggests %d players for the objectives. This is not a minimum requirement."):format(item.groupAdvice)
             full=context..(item.xp>0 and ("\nReward: "..fmt(item.xp)..(item.xpConfidence=="verified" and " XP." or " estimated XP.")) or "").."\n\n"..full
@@ -9867,15 +9896,18 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
             self.title:SetText("No leveling pickup fits this party choice")
             self.summary:SetText("The confirmed offers with possible XP have group suggestions outside your current plan.")
             local first=frame.activityBestArea
+            local recorded
             for i,q in ipairs(first and first.rows or {}) do
                 if i>12 then break end
-                local note=q.actionable and q.partyDeferred and not knownNoXP(q) and groupNotice(q.groupAdvice)
+                local note=q.actionable and q.partyDeferred and not knownNoXP(q) and groupNotice(q.groupAdvice,q.recordedGroup)
                 if note then
                     self.summary:SetText(("Confirmed offer: %s. %s."):format(q.name,note))
+                    recorded=q.recordedGroup
                     break
                 end
             end
-            self.next:SetText("Compare these quests in Top 10, or change your party choice to see a suitable plan.")
+            self.next:SetText(recorded and "Review the offer in Top 10. Party size has not been verified."
+                or "Compare these quests in Top 10, or change your party choice to see a suitable plan.")
         else
             -- Keep any useful scout or reoffer above. Add a truthful
             -- recovery only where the owned chapter otherwise vanishes.
@@ -11754,8 +11786,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         return version=="1.60.1" and (build==71139 or build==71309 or build==71346)
             and self.areaMode=="topZones" and scope and scope==self.levelingUnlockScope
             and w:IsShown() and self:IsShown() and areaPicker:IsShown() and s==w.result
-            and AT.db and AT.db.enabled~=false and w.size==1 and s.size==1
-            and (w.partyAuto==false or w.partyAuto==true and read(IsInGroup)==false and read(IsInRaid)==false)
+            and AT.db and AT.db.enabled~=false and w.size==s.size
+            and (s.size==1 and (w.partyAuto==false
+                    or w.partyAuto==true and read(IsInGroup)==false and read(IsInRaid)==false)
+                or s.size==2 and w.partyAuto==false)
             and stamp and stamp.owner==AT.char and stamp.guid and stamp.guid==characterKey()
             and (stamp.faction=="Alliance" or stamp.faction=="Horde") and stamp.faction==read(UnitFactionGroup,"player")
             and id(s.level) and s.level<60 and stamp.level==s.level and s.level==read(AT.GetLiveLevelGuideLevel)
@@ -11771,7 +11805,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local side=stamp.faction=="Alliance" and 1 or 2
         for i,r in ipairs(a.rows) do
             if i>18 then break end
-            local src=r.actionable and r.action=="pick_up" and r.partyDeferred and not knownNoXP(r) and a.sources[r.id]
+            local src=r.actionable and r.action=="pick_up" and r.partyDeferred and not knownNoXP(r)
+                and (s.size==1 or r.recordedGroup) and a.sources[r.id]
             local q=src and src.quest
             local g=q and q.giver
             local point=q and q.levelingOfferPoints and q.levelingOfferPoints[a.id]
@@ -11798,7 +11833,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 if exact then
                     return {snapshot=s,scope=scope,area=a,item=r,entity=g.entity,x=g.x,y=g.y,actor=g.name,
                         map=a.map,owner=stamp.owner,guid=stamp.guid,level=s.level,faction=stamp.faction,
-                        auto=w.partyAuto,advice=r.groupAdvice}
+                        auto=w.partyAuto,size=s.size,advice=r.groupAdvice,recorded=r.recordedGroup}
                 end
             end
         end
@@ -11808,7 +11843,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and a.item.id==b.item.id and a.entity==b.entity and a.actor==b.actor
             and a.item.name==b.item.name and a.x==b.x and a.y==b.y and a.advice==b.advice
             and a.owner==b.owner and a.guid==b.guid and a.faction==b.faction
-            and a.auto==b.auto and a.level==b.level
+            and a.auto==b.auto and a.size==b.size and a.recorded==b.recorded and a.level==b.level
     end
     local function trackProspect(row)
         local area,item=row.area,row.item
@@ -12399,8 +12434,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local after=fresh and frame:LocalGroupReviewEvidence(w.result,fresh,p.scope)
         if frame:SameLocalGroupReview(p,after) then
             areaPicker.localGroupReturn={scope=p.scope,area=fresh.id,index=index,owner=p.owner,
-                guid=p.guid,map=p.map,level=p.level,faction=p.faction,auto=p.auto}
-            areaChoice,areaPage,areaNotice=fresh,1,"Group-only offers here; not included in your Solo plan."
+                guid=p.guid,map=p.map,level=p.level,faction=p.faction,auto=p.auto,size=p.size}
+            areaChoice,areaPage,areaNotice=fresh,1,p.recorded
+                and "Recorded group offers here; no party size confirmed."
+                or "Group-only offers here; not included in your Solo plan."
         end
         frame:Update()
     end)
@@ -12416,7 +12453,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local restore=back and areaChoice and areaChoice.id==back.area
             and frame:LocalGroupReviewContext(w.result,back.scope) and back.owner==AT.char
             and back.guid==characterKey() and back.map==w.result.currentMap and back.level==w.result.level
-            and back.auto==w.partyAuto and back.faction==w.result.levelingOfferIdentity.faction
+            and back.auto==w.partyAuto and back.size==w.size and back.faction==w.result.levelingOfferIdentity.faction
         local page=restore and 1+math.floor(back.index/areaPageSize) or 1
         nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage,areaNotice=nil,nil,nil,page,nil;frame:Update()
     end)
@@ -15414,6 +15451,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     if p then
                         areaPicker.localGroupReview=p
                         local groupReview=areaPicker.localGroupButton
+                        groupReview.caption:SetText(p.recorded and "Review group advice" or "Group-only quests here")
                         local width=read(groupReview.caption.GetUnboundedStringWidth,groupReview.caption)
                         groupReview:SetWidth(type(width)=="number" and width>=0 and width<10000
                             and math.max(188,math.min(260,math.ceil(width)+16)) or 218)
@@ -15764,7 +15802,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                             stage="Turn in to "..actor
                         end
                     end
-                    local group=groupNotice(item.groupAdvice)
+                    local group=groupNotice(item.groupAdvice,item.recordedGroup)
                     row.detail:SetText(item.recordedDetail or not selected.prospects and item.action=="investigate" and ("Check with "..item.giver.." | Offer unconfirmed")
                         or stage..source..(not item.recordedObject and item.recordedPoint and " | "..item.recordedPoint or "")..reason
                             ..(item.recordedObject and item.recordedPoint and " | Approx. "..item.recordedPoint or "")

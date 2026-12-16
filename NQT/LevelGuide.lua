@@ -2949,9 +2949,16 @@ function AT.ReadLevelGuideGroupAdvice(q)
         if suggested>1 then return suggested,true end
         return nil,true -- explicit one is stronger than a generic Group tag
     end
-    local tag=field(Enum and Enum.QuestTag,"Group")
-    if number(tag) and field(safe(Q and Q.GetQuestTagInfo,q),"tagID")==tag then
-        return true -- group-tagged, size unavailable
+    local tags=Enum and Enum.QuestTag
+    local tag=field(tags,"Group")
+    local actual=field(safe(Q and Q.GetQuestTagInfo,q),"tagID")
+    if number(tag) and number(actual) and actual>0 and actual%1==0 then
+        if actual==tag then return true,nil,true end -- group-tagged, size unavailable
+        if type(tags)=="table" and plain(tags) then
+            for _,known in pairs(tags) do
+                if number(known) and actual==known then return nil,nil,true end
+            end
+        end
     end
 end
 -- A comparison key for a few post-arrival checks, never an eligibility
@@ -5067,8 +5074,16 @@ function AT.BuildLevelGuide(playerLevel,size)
                         queryReward=not unlistedBag and level<60 and not failed and not xpTooLow and (h~=nil or level>=minLevel)})
                     score.id=q;score.name=qname;score.status=status;score.min=minLevel
                     if p.kind=="zone" and not h and liveOffer and not xpTooLow then
-                        if groupAdvice[q]==nil then groupAdvice[q]=AT.ReadLevelGuideGroupAdvice(q) or false end
-                        score.levelingGroupAdvice=groupAdvice[q] or nil
+                        if groupAdvice[q]==nil then
+                            local hint,exact,tag=AT.ReadLevelGuideGroupAdvice(q)
+                            if hint~=nil then groupAdvice[q]=hint
+                            elseif exact or tag then groupAdvice[q]=false
+                            else groupAdvice[q]=0 end -- neither native size nor tag was readable
+                        end
+                        local hint=groupAdvice[q]
+                        score.levelingGroupAdvice=hint~=0 and hint or nil
+                        score.levelingRecordedGroup=p.kind=="zone" and hint==0 and projectedOwner
+                            and d and d[4]==1 and d[1]==minLevel and status=="Pick up" and true or nil
                     end
                     if not h then score.giver=recordedGiver or carriedLead or chooseGiver(q,p,side,nativeStarts[q] or observedStarts[q]) end
                     local check=projectedOwner and recordedGiver and AT.LevelGuideProjectedChapterChecks[q]

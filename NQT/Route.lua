@@ -4197,6 +4197,50 @@ local function holdFastMinimapWithoutPosition(p,cached,nav,now)
     return true
 end
 
+-- Render a proven small body lead, not a second route position. Both
+-- points must lie on the same unique already-published ordinary edge.
+function shortCorner.automaticBody(d,p,segment,pct,x,y,verify,scale,xLimit,yLimit,mask)
+    local path=d.path
+    local points,cost=path.waypoints,path.cumulativeYards
+    local origin=d.origin
+    local a,b=points[segment],points[segment+1]
+    if not (a and b and a.map==origin.map and b.map==origin.map and
+        frac(a.x,a.y) and frac(b.x,b.y) and finite(cost[segment]) and finite(cost[segment+1])
+        and type(verify)=="function" and not d.minimapRecovering) then return end
+    local function edge(i,u,v)
+        local a,b=points[i],points[i+1]
+        if not a or not b or a.map~=origin.map or b.map~=origin.map
+            or not frac(a.x,a.y) or not frac(b.x,b.y) then return end
+        local dx,dy=(b.x-a.x)*d.w,(b.y-a.y)*d.h
+        local X,Y=(u-a.x)*d.w,(v-a.y)*d.h
+        local L=dx*dx+dy*dy
+        if L<=.25 then return end
+        local f=math.max(0,math.min(1,(X*dx+Y*dy)/L))
+        return f,(X-dx*f)^2+(Y-dy*f)^2,math.sqrt(L)
+    end
+    local f,fit,span=edge(segment,x,y)
+    local before,oldFit=edge(segment,origin.x,origin.y)
+    if not (f and before and fit<=.04^2 and oldFit<=.04^2 and (f-before)*span>=.20
+        and (f-before)*span<=1.45 and math.abs(before-pct)*span<=.05 and (1-f)*span>=.15) then return end
+    for i=math.max(1,segment-2),math.min(#points-1,segment+2) do
+        if i~=segment then
+            local _,neighbor=edge(i,x,y)
+            if neighbor and neighbor<=.12^2 then return end
+        end
+    end
+    local goal=p.snapshot.selected
+    local authority=AT.ConfirmAutomaticObjectiveBodyPaint
+    if not (path==currentPath and path==p.snapshot.path and d.quest==statusQuest and routeStatus=="routed"
+        and selectionSource=="nearby" and call(authority,path,d.quest,origin.map,goal)==true
+        and call(verify)==true and p==painted and path==currentPath and rawequal(authority,AT.ConfirmAutomaticObjectiveBodyPaint)
+        and goal==p.snapshot.selected and routeFaction()==p.faction) then return end
+    d.origin={map=origin.map,x=x,y=y}
+    local shown=paintMinimap(d,scale,xLimit,yLimit,segment,f,mask)
+    d.origin=origin
+    if shown then d.bodyPainted=true end
+    return shown
+end
+
 local function fastMinimap()
     local p,now=painted,call(GetTime)
     local pending=p and p.shortPending
@@ -4233,6 +4277,7 @@ local function fastMinimap()
     if scopeWaypoint and call(AT.IsPublishedWaypointFloorCurrent,cached.path,map)==false then return false end
     local x,y,originReason,recovered,coldGround,bodyX,bodyY,coldGoal,bodyCurrent
     local freshX,freshY,freshZ,freshWorld,freshBody,freshPosition,freshForward,freshMaps
+    local automaticBody
     if scopeWaypoint and AT.GetWaypointPlayerCoordinates then
         local capital,narrow
         x,y,originReason,recovered,coldGround,bodyX,bodyY,capital,narrow,bodyCurrent,
@@ -4247,6 +4292,21 @@ local function fastMinimap()
         if bodyGoal then
             if not sameColdQuestPath(cached.path,p.snapshot.selected,bodyGoal) then return false end
             recovered,coldGround=true,true
+        elseif source=="nearby" and not scopeTurnIn and not scopeGuide and rawMap==map and routeStatus=="routed"
+            and frac(x,y) and (x~=0 or y~=0) and not positionLost and OpenMap==nil and OpenMapAPI==nil and MapWiseAPI==nil
+            and call(AT.HasVerifiedPairedWatchAdvance,nav,map)==true
+            and p.snapshot.selected and p.snapshot.selected.map==map and sameColdQuestPath(cached.path,p.snapshot.selected,p.snapshot.selected)
+            and cached.path.roadAware==false and not cached.path.coldForwardWaypoint and not cached.path.verifiedDryFeeder
+            and not cached.path.durotarFloorArc and not cached.path.teldrassilFloorArc
+            and not cached.path.openMapCrossZoneProjection and not cached.path.continentProjectionCarrier
+            and type(AT.GetWaypointPlayerCoordinates)=="function" then
+            local ok,u0,v0,_,_,_,u,v,_,_,current=pcall(function()
+                return AT.GetWaypointPlayerCoordinates(map,true,CreateVector2D(x,y),true)
+            end)
+            if ok and u0==x and v0==y and frac(u,v) and type(current)=="function" then
+                bodyX,bodyY,bodyCurrent=u,v,current
+                automaticBody=true
+            end
         end
     end
     if not frac(x,y) or (x==0 and y==0) then
@@ -4264,7 +4324,13 @@ local function fastMinimap()
     local cosine,sine=math.cos(heading),math.sin(heading)
     local prev=p.minimapOrigin or cached.origin
     local px,py=(x-prev.x)*cached.w,(y-prev.y)*cached.h
-    if frac(bodyX,bodyY) then
+    if automaticBody then
+        -- Defer the exact objective/owner read to a usable same-edge paint.
+        local stableProjection=rotating==p.minimapRotating and minimapProjectionMatches(p)
+            and math.abs(cosine-(p.minimapCosine or cached.cosine))<1e-8
+            and math.abs(sine-(p.minimapSine or cached.sine))<1e-8
+        if not stableProjection then automaticBody,bodyX,bodyY,bodyCurrent=nil,nil,nil,nil end
+    elseif frac(bodyX,bodyY) then
         -- The native inverse was queried after the normal fast-paint
         -- ownership check. A repin in that interval must redraw normally.
         local goal,owner,rawChart=call(AT.GetSelectedUserWaypoint)
@@ -4272,7 +4338,7 @@ local function fastMinimap()
         if not goal or not old or goal.map~=old.map or goal.x~=old.x or goal.y~=old.y
             or call(AT.DoesPublishedWaypointMatch,cached.path,owner,rawChart)==false then return false end
     else bodyX,bodyY=nil,nil end
-    local bodyChanged=bodyX and (not paintedX or ((bodyX-paintedX)*cached.w)^2+((bodyY-paintedY)*cached.h)^2>.035^2)
+    local bodyChanged=automaticBody or bodyX and (not paintedX or ((bodyX-paintedX)*cached.w)^2+((bodyY-paintedY)*cached.h)^2>.035^2)
         or not bodyX and paintedX
     if not bodyChanged and not p.shortVisible and px*px+py*py<.04 and math.abs(cosine-(p.minimapCosine or cached.cosine))<.008
         and math.abs(sine-(p.minimapSine or cached.sine))<.008 and rotating==p.minimapRotating and minimapProjectionMatches(p) then return true end
@@ -4355,7 +4421,10 @@ local function fastMinimap()
         if finite(d.freshX) and not d.minimapRecovering and segment==trimSegment and pct==trimFraction then
             p.shortPending=shortCorner.note(d,p,now,trimSegment,trimFraction)
         end
-        count=paintMinimapFromBody(d,scale,xLimit,yLimit,segment,pct,mask)
+        if automaticBody and segment==trimSegment and pct==trimFraction then
+            count=shortCorner.automaticBody(d,p,segment,pct,bodyX,bodyY,bodyCurrent,scale,xLimit,yLimit,mask)
+        end
+        if not count then count=paintMinimapFromBody(d,scale,xLimit,yLimit,segment,pct,mask) end
     end
     if not count then return false end
     p.shortVisible=p.shortProven~=nil
