@@ -1,4 +1,5 @@
 ## What's changed
-- Level Guide Compare shows a different eligible quest when two cards would otherwise suggest versions of the same verified quest branch. Quest rankings and XP totals are unchanged. Compare also skips redundant scouting checks.
-- Rank Quest skips an unused map lookup during its regular refresh when the game confirms the player is outdoors.
-- Flight Timer shows elapsed time without a destination or estimate when conflicting taxi requests make the boarded route uncertain. It won't save a travel time under the wrong route. Previously saved times are unchanged.
+- Nearby Services keeps the last confirmed class or profession trainer results visible when you repeat the same Search All while flying or when your position briefly can't be read. Distance and clicks are disabled until your position is verified again.
+- An already-visible spell-rank upgrade prompt stays available if you reopen the same verified trainer before responding. Close the trainer before choosing Yes to update the eligible action-bar slots.
+- After turning in The Scrimshank Redemption, Atlas keeps the already-recorded local contact for Insect Part Analysis visible while the next pickup is unconfirmed. It does not claim pickup or XP.
+- Dungeon Guide can show two kinds of existing recorded evidence without treating either as a confirmed pickup: an approximate object area for the selected quest and a recorded contact in Dungeon Chain. Verified current pickups still take priority.
