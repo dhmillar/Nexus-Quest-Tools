@@ -1,250 +1,98 @@
 diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -2949,9 +2949,16 @@
-         if suggested>1 then return suggested,true end
-         return nil,true -- explicit one is stronger than a generic Group tag
+@@ -3509,6 +3509,75 @@
+         end
      end
--    local tag=field(Enum and Enum.QuestTag,"Group")
--    if number(tag) and field(safe(Q and Q.GetQuestTagInfo,q),"tagID")==tag then
--        return true -- group-tagged, size unavailable
-+    local tags=Enum and Enum.QuestTag
-+    local tag=field(tags,"Group")
-+    local actual=field(safe(Q and Q.GetQuestTagInfo,q),"tagID")
-+    if number(tag) and number(actual) and actual>0 and actual%1==0 then
-+        if actual==tag then return true,nil,true end -- group-tagged, size unavailable
-+        if type(tags)=="table" and plain(tags) then
-+            for _,known in pairs(tags) do
-+                if number(known) and actual==known then return nil,nil,true end
-+            end
+     return held(exact and exact[id]) or held(authored)
++end
++do
++    -- Separate one-time donations to two quartermasters, not ID aliases.
++    -- Forever roles agree with the packaged exact item/recipient records:
++    -- https://github.com/Questie/QuestieDB/blob/master/data/Forever/foreverQuestDB.lua
++    local clothPairs={
++        [7804]={7809,1455,1,14723,14724,4338,"A Donation of Mageweave",40},
++        [7805]={7811,1455,1,14723,14724,14047,"A Donation of Runecloth",50},
++        [7827]={7834,1454,2,14726,14727,4306,"A Donation of Silk",26},
++        [7831]={7835,1454,2,14726,14727,4338,"A Donation of Mageweave",40},
++        [7824]={7836,1454,2,14726,14727,14047,"A Donation of Runecloth",50},
++    }
++    function AT.PreferLevelGuideOpenClothDonation(a,b,place,current,raw,level,side,build,owner,guid,faction)
++        if not (build and place==current and place.map==raw and place.kind=="zone"
++            and a.status=="Pick up" and b.status=="Pick up" and a.confirmed and b.confirmed
++            and not (a.held or b.held or a.locked or b.locked or a.lowXP or b.lowXP
++                or a.levelingNoPayout or b.levelingNoPayout or a.levelingReputationDelay or b.levelingReputationDelay
++                or a.completionWindow or b.completionWindow)
++            and a.fits and b.fits and a.eligible==true and b.eligible==true
++            and a.exactXP==b.exactXP and a.potential==b.potential and a.work==b.work
++            and a.levelingGroupAdvice==b.levelingGroupAdvice) then return end
++        local left,right=a,b
++        if left.id>right.id then left,right=right,left end
++        local r=clothPairs[left.id]
++        if not (r and right.id==r[1] and raw==r[2] and side==r[3] and level>=r[8] and level<60
++            and a.name==r[7] and b.name==r[7] and a.min==r[8] and b.min==r[8]
++            and a.level==60 and b.level==60) then return end
++        local function method(q) return q.journeyOffers and q.journeyOffers[place.id] end
++        local open,listed,npc,listedNPC=left,right,r[4],r[5]
++        if method(right)=="detail" then open,listed,npc,listedNPC=right,left,r[5],r[4] end
++        if method(open)~="detail" or method(listed)~="map_offer" then return end
++        local function endpoint(q,entity)
++            local definition=field(AT.ForeverLevelGuideQuests,q.id)
++            local goals=field(definition,10)
++            local goal=field(goals,1)
++            local entries=field(AT.ForeverSupplementalTurnInReferences,q.id)
++            local record=field(entries,1)
++            if field(definition,9)==r[7] and type(goals)=="table" and #goals==1
++                and field(goal,1)==2 and field(goal,2)==r[6] and field(goal,3)==60
++                and type(entries)=="table" and #entries==1 and field(record,1)==raw
++                and field(record,5)==entity and field(record,6)==side and validName(field(record,7)) then return record end
 +        end
-     end
- end
- -- A comparison key for a few post-arrival checks, never an eligibility
-@@ -5067,8 +5074,16 @@
-                         queryReward=not unlistedBag and level<60 and not failed and not xpTooLow and (h~=nil or level>=minLevel)})
-                     score.id=q;score.name=qname;score.status=status;score.min=minLevel
-                     if p.kind=="zone" and not h and liveOffer and not xpTooLow then
--                        if groupAdvice[q]==nil then groupAdvice[q]=AT.ReadLevelGuideGroupAdvice(q) or false end
--                        score.levelingGroupAdvice=groupAdvice[q] or nil
-+                        if groupAdvice[q]==nil then
-+                            local hint,exact,tag=AT.ReadLevelGuideGroupAdvice(q)
-+                            if hint~=nil then groupAdvice[q]=hint
-+                            elseif exact or tag then groupAdvice[q]=false
-+                            else groupAdvice[q]=0 end -- neither native size nor tag was readable
-+                        end
-+                        local hint=groupAdvice[q]
-+                        score.levelingGroupAdvice=hint~=0 and hint or nil
-+                        score.levelingRecordedGroup=p.kind=="zone" and hint==0 and projectedOwner
-+                            and d and d[4]==1 and d[1]==minLevel and status=="Pick up" and true or nil
-                     end
-                     if not h then score.giver=recordedGiver or carriedLead or chooseGiver(q,p,side,nativeStarts[q] or observedStarts[q]) end
-                     local check=projectedOwner and recordedGiver and AT.LevelGuideProjectedChapterChecks[q]
-diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -551,7 +551,8 @@
- -- Compare actionable outdoor batches on the same level-based scales.
- -- Do not interpret no advice as proof of soloability. A generic Group
- -- tag offers no basis to say two or three players satisfy a minimum.
--local function groupNotice(advice)
-+local function groupNotice(advice,recorded)
-+    if recorded then return "Group listed; size unknown" end
-     if id(advice) and advice>1 then return ("%d players suggested"):format(advice) end
-     if advice==true then return "Group quest; size unknown" end
- end
-@@ -1916,7 +1917,7 @@
- local function forecastGroupAdvice(q,snapshot)
-     local fresh=snapshot.levelingForegroundGroupAdvice
-     local hint=fresh and fresh[q.id]
--    if hint~=nil then return hint or nil end -- an explicit one clears a coarse Group tag
-+    if hint~=nil then return hint or nil,true end -- a fresh native answer supersedes recorded advice
-     return q.levelingGroupAdvice
- end
- function AT.RefreshLevelingForegroundGroupAdvice(snapshot,ranked)
-@@ -1943,8 +1944,10 @@
-                 seen[q.id],selected,total=true,selected+1,total+1
-                 if read(Q.IsOnQuest,q.id)==false and read(Q.IsQuestFlaggedCompleted,q.id)==false
-                     and read(Q.IsQuestDisabledForSession,q.id)==false and read(Q.IsQuestTrivial,q.id)~=true then
--                    local hint,exact=read(AT.ReadLevelGuideGroupAdvice,q.id)
--                    if exact==true and forecastGroupAdvice(q,snapshot)~=hint then
-+                    local hint,exact,tag=read(AT.ReadLevelGuideGroupAdvice,q.id)
-+                    local before,fresh=forecastGroupAdvice(q,snapshot)
-+                    local recorded=row.recordedGroup and not fresh
-+                    if (exact==true or recorded and tag==true) and (recorded or before~=hint) then
-                         local hints=snapshot.levelingForegroundGroupAdvice
-                         if not hints then hints={};snapshot.levelingForegroundGroupAdvice=hints end
-                         hints[q.id]=hint or false
-@@ -2042,6 +2045,27 @@
-     for _,p in ipairs(places) do byID[p.id]=p end
-     local outgoing,incoming,carriedField,unreadField={},{},{},{}
-     local playerPlace=byID[currentPlace]
-+    local groupScope
-+    local function exactRecordedGroup(q,offer,actor)
-+        -- Only defer a verified stock starter whose recorded quest identity
-+        -- is already known. No numeric group size or acceptance gate is inferred.
-+        local point=q.levelingOfferPoints and q.levelingOfferPoints[offer.id]
-+        if not (q.levelingRecordedGroup and q.eligible==true and q.verifiedLevel and q.status=="Pick up"
-+            and not (q.held or q.locked or q.journeyUnavailable)
-+            and snapshot.completed and snapshot.completed[q.id]==false
-+            and q.journeyOffers and q.journeyOffers[offer.id]=="map_offer"
-+            and type(point)=="table" and point.stockAnonymous==true and point.map==offer.map
-+            and actor and point.catalogActor==actor and id(point.catalogEntity)) then return end
-+        if groupScope==nil then
-+            local s=snapshot.levelingOfferIdentity
-+            groupScope=not not (s and s.owner==AT.char and s.guid and s.guid==characterKey()
-+                and s.faction==read(UnitFactionGroup,"player") and s.level==level and level==read(UnitLevel,"player")
-+                and id(currentMap) and currentPlace=="zone:"..currentMap and s.rawMapID==currentMap
-+                and s.rawMapID==snapshot.rawPlayerMap and s.rawMapID==read(C_Map and C_Map.GetBestMapForUnit,"player")
-+                and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false)
++        local contact,peer=endpoint(open,npc),endpoint(listed,listedNPC)
++        local point=listed.levelingOfferPoints and listed.levelingOfferPoints[place.id]
++        if not (contact and peer and point and point.stockAnonymous==true and point.map==raw
++            and validPoint(point.x,point.y) and validPoint(peer[2],peer[3])
++            and abs(point.x-peer[2])+abs(point.y-peer[3])<=.006
++            and open.journeyLiveOfferEntity==npc and open.journeyLiveOfferActor==contact[7]) then return end
++        local panel,button,info=_G.QuestFrameDetailPanel,_G.QuestFrameAcceptButton,_G.QuestInfoFrame
++        local creature=safe(UnitGUID,"questnpc")
++        if not (owner==AT.char and guid==safe(UnitGUID,"player") and faction==safe(UnitFactionGroup,"player")
++            and level==safe(UnitLevel,"player") and raw==safe(M and M.GetBestMapForUnit,"player")
++            and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
++            and safe(panel and panel.IsVisible,panel)==true and safe(button and button.IsVisible,button)==true
++            and field(info,"acceptButton")==button and plain(info.questLog) and info.questLog~=true
++            and plain(info.mapView) and info.mapView~=true
++            and safe(UnitExists,"questnpc")==true and safe(UnitIsPlayer,"questnpc")==false
++            and type(creature)=="string" and #creature<=128
++            and tonumber(creature:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-[%x]+$"))==npc
++            and safe(UnitName,"questnpc")==contact[7] and safe(GetQuestID)==open.id
++            and safe(GetTitleText)==r[7]) then return end
++        local function unpaid(q)
++            return safe(Q and Q.IsOnQuest,q.id)==false
++                and safe(Q and Q.IsQuestFlaggedCompleted,q.id)==false and safe(_G.IsQuestFlaggedCompleted,q.id)~=true
++                and safe(Q and Q.IsQuestDisabledForSession,q.id)==false
++                and safe(Q and Q.IsRepeatableQuest,q.id)==false and safe(Q and Q.IsQuestReplayable,q.id)==false
 +        end
-+        return groupScope
++        if unpaid(open) and unpaid(listed) then return open end
 +    end
-     local function reviewedObject(q,g)
-         if g.npc~=nil or not AT.MatchLevelGuideRecordedObject then return end
-         local stamp=snapshot.levelingOfferIdentity
-@@ -2163,7 +2187,11 @@
-                                     actor=safeTitle(q.journeyLiveOfferActor)
-                                 end
-                             end
--                            local advice=proof and forecastGroupAdvice(q,snapshot) or nil
-+                            local advice,freshAdvice
-+                            if proof then advice,freshAdvice=forecastGroupAdvice(q,snapshot) end
-+                            local recordedGroup=proof and not (advice or freshAdvice) and q.levelingRecordedGroup
-+                                and exactRecordedGroup(q,offer,actor)
-+                            if recordedGroup then advice=true end
-                             local matchedNearby
-                             if nearby and id(advice) and advice>party and advice<=5 and id(q.min)
-                                 and p.map==currentMap and offer.map==currentMap and outgoing[q]~=p then
-@@ -2182,7 +2210,7 @@
-                                 -- or reused to infer pickup/route availability.
-                                 catalogPace=pace,
-                                 actorEvidence=actorEvidence,groupAdvice=advice,nearbyParty=matchedNearby,
--                                partyDeferred=partyDeferred or nil,
-+                                recordedGroup=recordedGroup or nil,partyDeferred=partyDeferred or nil,
-                                 recordedPoint=not proof and ("%.1f, %.1f"):format(g.x*100,g.y*100) or nil,
-                                 recordedObject=recorded and reviewedObject(q,g) or nil,
-                                 recordedWorkChart=recorded and areaLessCatalogChart(q,p,snapshot) or nil,
-@@ -6640,7 +6668,7 @@
-             and ("   /   "..fmt(item.xp)..(item.xpConfidence=="verified" and " XP" or " est. XP")) or ""
-         local sole=plan.singleReward and plan.singleReward.questID==item.id and not (self.preview
-             or self.followHere or self.focus or self.roadbook) and plan.singleReward
--        local group=groupNotice(item.groupAdvice)
-+        local group=groupNotice(item.groupAdvice,item.recordedGroup)
-         self.detail:SetTextColor(unpack(item.actionable and not item.partyDeferred and mint or gold))
-         label(self.detail,self,x,headline+82,r,17,((item.actionable or item.fee) and "Offer confirmed" or "Offer unconfirmed")
-             ..(group and ("  /  "..group) or sole and ("  /  "..fmt(sole.payout).." XP after hand-in") or xp))
-@@ -6748,7 +6776,8 @@
-         if recordedContact then full="Recorded giver near this map marker: "..recordedContact..".\n\n"..full end
-         if unlock then full=full.."\n\n"..unlock end
-         if group then
--            local context=item.groupAdvice==true and "The game marks this as a group quest but gives no group size. Check the objective or bring help."
-+            local context=item.recordedGroup and "The catalog lists this as a group quest. The game hasn't reported a party size. This is not an acceptance requirement."
-+                or item.groupAdvice==true and "The game marks this as a group quest but gives no group size. Check the objective or bring help."
-                 or item.nearbyParty and ("%d nearby (including you); the game suggests %d. Quest credit for others is unverified."):format(item.nearbyParty,item.groupAdvice)
-                 or ("The game suggests %d players for the objectives. This is not a minimum requirement."):format(item.groupAdvice)
-             full=context..(item.xp>0 and ("\nReward: "..fmt(item.xp)..(item.xpConfidence=="verified" and " XP." or " estimated XP.")) or "").."\n\n"..full
-@@ -9867,15 +9896,18 @@
-             self.title:SetText("No leveling pickup fits this party choice")
-             self.summary:SetText("The confirmed offers with possible XP have group suggestions outside your current plan.")
-             local first=frame.activityBestArea
-+            local recorded
-             for i,q in ipairs(first and first.rows or {}) do
-                 if i>12 then break end
--                local note=q.actionable and q.partyDeferred and not knownNoXP(q) and groupNotice(q.groupAdvice)
-+                local note=q.actionable and q.partyDeferred and not knownNoXP(q) and groupNotice(q.groupAdvice,q.recordedGroup)
-                 if note then
-                     self.summary:SetText(("Confirmed offer: %s. %s."):format(q.name,note))
-+                    recorded=q.recordedGroup
-                     break
-                 end
-             end
--            self.next:SetText("Compare these quests in Top 10, or change your party choice to see a suitable plan.")
-+            self.next:SetText(recorded and "Review the offer in Top 10. Party size has not been verified."
-+                or "Compare these quests in Top 10, or change your party choice to see a suitable plan.")
-         else
-             -- Keep any useful scout or reoffer above. Add a truthful
-             -- recovery only where the owned chapter otherwise vanishes.
-@@ -11754,8 +11786,10 @@
-         return version=="1.60.1" and (build==71139 or build==71309 or build==71346)
-             and self.areaMode=="topZones" and scope and scope==self.levelingUnlockScope
-             and w:IsShown() and self:IsShown() and areaPicker:IsShown() and s==w.result
--            and AT.db and AT.db.enabled~=false and w.size==1 and s.size==1
--            and (w.partyAuto==false or w.partyAuto==true and read(IsInGroup)==false and read(IsInRaid)==false)
-+            and AT.db and AT.db.enabled~=false and w.size==s.size
-+            and (s.size==1 and (w.partyAuto==false
-+                    or w.partyAuto==true and read(IsInGroup)==false and read(IsInRaid)==false)
-+                or s.size==2 and w.partyAuto==false)
-             and stamp and stamp.owner==AT.char and stamp.guid and stamp.guid==characterKey()
-             and (stamp.faction=="Alliance" or stamp.faction=="Horde") and stamp.faction==read(UnitFactionGroup,"player")
-             and id(s.level) and s.level<60 and stamp.level==s.level and s.level==read(AT.GetLiveLevelGuideLevel)
-@@ -11771,7 +11805,8 @@
-         local side=stamp.faction=="Alliance" and 1 or 2
-         for i,r in ipairs(a.rows) do
-             if i>18 then break end
--            local src=r.actionable and r.action=="pick_up" and r.partyDeferred and not knownNoXP(r) and a.sources[r.id]
-+            local src=r.actionable and r.action=="pick_up" and r.partyDeferred and not knownNoXP(r)
-+                and (s.size==1 or r.recordedGroup) and a.sources[r.id]
-             local q=src and src.quest
-             local g=q and q.giver
-             local point=q and q.levelingOfferPoints and q.levelingOfferPoints[a.id]
-@@ -11798,7 +11833,7 @@
-                 if exact then
-                     return {snapshot=s,scope=scope,area=a,item=r,entity=g.entity,x=g.x,y=g.y,actor=g.name,
-                         map=a.map,owner=stamp.owner,guid=stamp.guid,level=s.level,faction=stamp.faction,
--                        auto=w.partyAuto,advice=r.groupAdvice}
-+                        auto=w.partyAuto,size=s.size,advice=r.groupAdvice,recorded=r.recordedGroup}
-                 end
+ end
+ function AT.BuildLevelGuide(playerLevel,size)
+     local function knownLevel(v)
+@@ -5480,9 +5549,13 @@
+                 local old=unique[n]
+                 local a,b=priority[q.status] or 0,priority[old.status] or 0
+                 local gap,oldGap=abs(level-q.level),abs(level-old.level)
+-                if (q.fits and not old.fits) or (q.fits==old.fits and (a>b or
++                -- Replace only the representative, never count the same
++                -- carried cloth or reward twice, or displace genuine held work.
++                local open=AT.PreferLevelGuideOpenClothDonation(q,old,p,currentArea,rawCurrent,level,
++                    side,projectedOwner,pickupOwner,pickupGUID,faction)
++                if open==q or not open and ((q.fits and not old.fits) or (q.fits==old.fits and (a>b or
+                     a==b and (gap<oldGap or gap==oldGap and (q.efficiency>old.efficiency or
+-                    q.efficiency==old.efficiency and q.id<old.id)))) then unique[n]=q end
++                    q.efficiency==old.efficiency and q.id<old.id))))) then unique[n]=q end
              end
          end
-@@ -11808,7 +11843,7 @@
-             and a.item.id==b.item.id and a.entity==b.entity and a.actor==b.actor
-             and a.item.name==b.item.name and a.x==b.x and a.y==b.y and a.advice==b.advice
-             and a.owner==b.owner and a.guid==b.guid and a.faction==b.faction
--            and a.auto==b.auto and a.level==b.level
-+            and a.auto==b.auto and a.size==b.size and a.recorded==b.recorded and a.level==b.level
-     end
-     local function trackProspect(row)
-         local area,item=row.area,row.item
-@@ -12399,8 +12434,10 @@
-         local after=fresh and frame:LocalGroupReviewEvidence(w.result,fresh,p.scope)
-         if frame:SameLocalGroupReview(p,after) then
-             areaPicker.localGroupReturn={scope=p.scope,area=fresh.id,index=index,owner=p.owner,
--                guid=p.guid,map=p.map,level=p.level,faction=p.faction,auto=p.auto}
--            areaChoice,areaPage,areaNotice=fresh,1,"Group-only offers here; not included in your Solo plan."
-+                guid=p.guid,map=p.map,level=p.level,faction=p.faction,auto=p.auto,size=p.size}
-+            areaChoice,areaPage,areaNotice=fresh,1,p.recorded
-+                and "Recorded group offers here; no party size confirmed."
-+                or "Group-only offers here; not included in your Solo plan."
-         end
-         frame:Update()
-     end)
-@@ -12416,7 +12453,7 @@
-         local restore=back and areaChoice and areaChoice.id==back.area
-             and frame:LocalGroupReviewContext(w.result,back.scope) and back.owner==AT.char
-             and back.guid==characterKey() and back.map==w.result.currentMap and back.level==w.result.level
--            and back.auto==w.partyAuto and back.faction==w.result.levelingOfferIdentity.faction
-+            and back.auto==w.partyAuto and back.size==w.size and back.faction==w.result.levelingOfferIdentity.faction
-         local page=restore and 1+math.floor(back.index/areaPageSize) or 1
-         nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage,areaNotice=nil,nil,nil,page,nil;frame:Update()
-     end)
-@@ -15414,6 +15451,7 @@
-                     if p then
-                         areaPicker.localGroupReview=p
-                         local groupReview=areaPicker.localGroupButton
-+                        groupReview.caption:SetText(p.recorded and "Review group advice" or "Group-only quests here")
-                         local width=read(groupReview.caption.GetUnboundedStringWidth,groupReview.caption)
-                         groupReview:SetWidth(type(width)=="number" and width>=0 and width<10000
-                             and math.max(188,math.min(260,math.ceil(width)+16)) or 218)
-@@ -15764,7 +15802,7 @@
-                             stage="Turn in to "..actor
-                         end
-                     end
--                    local group=groupNotice(item.groupAdvice)
-+                    local group=groupNotice(item.groupAdvice,item.recordedGroup)
-                     row.detail:SetText(item.recordedDetail or not selected.prospects and item.action=="investigate" and ("Check with "..item.giver.." | Offer unconfirmed")
-                         or stage..source..(not item.recordedObject and item.recordedPoint and " | "..item.recordedPoint or "")..reason
-                             ..(item.recordedObject and item.recordedPoint and " | Approx. "..item.recordedPoint or "")
+         p.quests=unique
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -252,168 +100,120 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1974
-+## Version: 1.5.1975
+-## Version: 1.5.1975
++## Version: 1.5.1976
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Route.lua b/NQT/Route.lua
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -4197,6 +4197,50 @@
-     return true
+diff --git a/NQT/Transit.lua b/NQT/Transit.lua
+--- a/NQT/Transit.lua
++++ b/NQT/Transit.lua
+@@ -1244,6 +1244,95 @@
+     return actual
  end
  
-+-- Render a proven small body lead, not a second route position. Both
-+-- points must lie on the same unique already-published ordinary edge.
-+function shortCorner.automaticBody(d,p,segment,pct,x,y,verify,scale,xLimit,yLimit,mask)
-+    local path=d.path
-+    local points,cost=path.waypoints,path.cumulativeYards
-+    local origin=d.origin
-+    local a,b=points[segment],points[segment+1]
-+    if not (a and b and a.map==origin.map and b.map==origin.map and
-+        frac(a.x,a.y) and frac(b.x,b.y) and finite(cost[segment]) and finite(cost[segment+1])
-+        and type(verify)=="function" and not d.minimapRecovering) then return end
-+    local function edge(i,u,v)
-+        local a,b=points[i],points[i+1]
-+        if not a or not b or a.map~=origin.map or b.map~=origin.map
-+            or not frac(a.x,a.y) or not frac(b.x,b.y) then return end
-+        local dx,dy=(b.x-a.x)*d.w,(b.y-a.y)*d.h
-+        local X,Y=(u-a.x)*d.w,(v-a.y)*d.h
-+        local L=dx*dx+dy*dy
-+        if L<=.25 then return end
-+        local f=math.max(0,math.min(1,(X*dx+Y*dy)/L))
-+        return f,(X-dx*f)^2+(Y-dy*f)^2,math.sqrt(L)
++-- Retire only the old boarding prompt while the stock map is still
++-- reporting the departure but the independent body has verified dry
++-- ground at the authored final shore. A berth itself has no floor
++-- certificate; this never proves arrival, a vessel, or any walking leg.
++function AT.HasStaleGroundedLocalFerryDeparture(origin,goal)
++    if not (checkedPoint(origin) and checkedPoint(goal)) then return false end
++    local from,to,shore,via
++    if origin.map==menethilLoop.map and goal.map==southshoreLoop.map then
++        from,to=menethilLoop,southshoreLoop
++    elseif origin.map==southshoreLoop.map and goal.map==menethilLoop.map then
++        from,to,via=southshoreLoop,menethilLoop,auberdineLoop
++    elseif origin.map==moonDock.map and goal.map==coastDock.map then
++        local direction=AT.GetFeralasFerryDeparture(origin,goal)
++        if direction==1 then from,to,shore=moonDock,coastDock,5422
++        elseif direction==2 then from,to,shore=coastDock,moonDock,6651 end
 +    end
-+    local f,fit,span=edge(segment,x,y)
-+    local before,oldFit=edge(segment,origin.x,origin.y)
-+    if not (f and before and fit<=.04^2 and oldFit<=.04^2 and (f-before)*span>=.20
-+        and (f-before)*span<=1.45 and math.abs(before-pct)*span<=.05 and (1-f)*span>=.15) then return end
-+    for i=math.max(1,segment-2),math.min(#points-1,segment+2) do
-+        if i~=segment then
-+            local _,neighbor=edge(i,x,y)
-+            if neighbor and neighbor<=.12^2 then return end
-+        end
++    if not from or not to or not dockMatch(origin,from) or not dockMatch(goal,to) then return false end
++    local maps,settings,character=C_Map,AT.db,AT.char
++    local body,build=UnitPosition,buildEpoch()
++    if not (maps and settings and character and verifiedTransportBuild()
++        and ordinary(OpenMap) and OpenMap==nil and ordinary(OpenMapAPI) and OpenMapAPI==nil
++        and ordinary(MapWiseAPI) and MapWiseAPI==nil) then return false end
++    local best,info,pose=maps.GetBestMapForUnit,maps.GetMapInfo,maps.GetPlayerMapPosition
++    local fwd,inv,vector=maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos,CreateVector2D
++    local read,nav,epochRead=AT.GetNativeUserWaypoint,AT.GetWalkingNavigationID,AT.GetSignedOverviewPinEpoch
++    local ground,landShore=AT.IsRecoveredWaypointOriginGround,AT.GetFeathermoonDryShore
++    local has,get=maps.HasUserWaypoint,maps.GetUserWaypoint
++    local function nilAddon(v) return ordinary(v) and v==nil end
++    local function same(a,b)
++        return checkedPoint(a) and checkedPoint(b) and a.map==b.map and a.x==b.x and a.y==b.y
 +    end
-+    local goal=p.snapshot.selected
-+    local authority=AT.ConfirmAutomaticObjectiveBodyPaint
-+    if not (path==currentPath and path==p.snapshot.path and d.quest==statusQuest and routeStatus=="routed"
-+        and selectionSource=="nearby" and call(authority,path,d.quest,origin.map,goal)==true
-+        and call(verify)==true and p==painted and path==currentPath and rawequal(authority,AT.ConfirmAutomaticObjectiveBodyPaint)
-+        and goal==p.snapshot.selected and routeFaction()==p.faction) then return end
-+    d.origin={map=origin.map,x=x,y=y}
-+    local shown=paintMinimap(d,scale,xLimit,yLimit,segment,f,mask)
-+    d.origin=origin
-+    if shown then d.bodyPainted=true end
-+    return shown
++    local function phase()
++        return C_Map==maps and AT.db==settings and AT.char==character and transitEnabled()
++            and nilAddon(OpenMap) and nilAddon(OpenMapAPI) and nilAddon(MapWiseAPI)
++            and buildEpoch()==build and safe(UnitFactionGroup,"player")=="Alliance"
++            and safe(InCombatLockdown)==false and safe(IsIndoors)==false and safe(IsInInstance)==false
++            and safe(IsSwimming)==false and safe(IsFlying)==false and safe(IsFalling)==false
++            and safe(UnitOnTaxi,"player")==false and safe(UnitInVehicle,"player")==false
++            and safe(UnitIsDeadOrGhost,"player")==false and nilAddon(safe(AT.GetWalkingTravelSuspension))
++            and rawequal(body,UnitPosition) and rawequal(maps.GetBestMapForUnit,best) and safe(best,"player")==origin.map
++            and rawequal(maps.GetMapInfo,info) and rawequal(maps.GetPlayerMapPosition,pose)
++            and rawequal(maps.GetWorldPosFromMapPos,fwd) and rawequal(maps.GetMapPosFromWorldPos,inv)
++            and rawequal(CreateVector2D,vector) and rawequal(AT.GetNativeUserWaypoint,read)
++            and rawequal(maps.HasUserWaypoint,has) and rawequal(maps.GetUserWaypoint,get)
++            and rawequal(AT.GetWalkingNavigationID,nav) and rawequal(AT.GetSignedOverviewPinEpoch,epochRead)
++            and rawequal(AT.IsRecoveredWaypointOriginGround,ground) and rawequal(AT.GetFeathermoonDryShore,landShore)
++    end
++    local function pin()
++        local q,k=safe(nav)
++        return num(q) and q==-1 and ordinary(k) and k=="waypoint" and safe(has)==true and same(safe(read),goal)
++            and (type(AT.IsLevelGuideNativeWaypoint)~="function" or safe(AT.IsLevelGuideNativeWaypoint,goal)==false)
++            and (type(AT.IsActiveTownServiceWaypoint)~="function" or safe(AT.IsActiveTownServiceWaypoint,goal)==false)
++    end
++    local function typed(id,t,parent)
++        local row=safe(info,id)
++        return field(row,"mapID")==id and field(row,"mapType")==t and field(row,"parentMapID")==parent
++    end
++    if not phase() then return false end
++    local X,Y,Z,W=safe(body,"player")
++    if not (num(X) and num(Y) and num(Z) and num(W) and W==to.world
++        and (X-to.wx)^2+(Y-to.wy)^2<=128^2 and (X-from.wx)^2+(Y-from.wy)^2>128^2) then return false end
++    local k=Enum and Enum.UIMapType
++    local root=W==0 and 1415 or 1414
++    if not (typed(root,k and k.Continent or 2,947) and typed(from.map,k and k.Zone or 3,root)
++        and typed(to.map,k and k.Zone or 3,root) and pin() and projectShipStop(from)
++        and projectShipStop(to) and (not via or projectShipStop(via))) then return false end
++    local token,epoch=safe(epochRead)
++    if not (ordinary(token) and type(token)=="table" and num(epoch)) then return false end
++    local u,v=coordinates(safe(pose,origin.map,"player"))
++    if not u or u~=origin.x or v~=origin.y then return false end
++    local w,a,b=fromMap(origin.map,origin)
++    local area,g,h=fromMap(goal.map,goal)
++    local id,dest=safe(inv,W,safe(vector,X,Y),to.map)
++    local U,V=coordinates(dest)
++    if not (w==W and area==W and num(a) and num(b) and num(g) and num(h)
++        and (a-from.wx)^2+(b-from.wy)^2<=2^2 and (g-to.wx)^2+(h-to.wy)^2<=.10^2
++        and id==to.map and U) then return false end
++    local landing={map=id,x=U,y=V}
++    local W2,x,y=fromMap(id,landing)
++    if not (W2==W and num(x) and num(y) and (x-X)^2+(y-Y)^2<=.10^2
++        and safe(ground,landing,W,X,Y,Z)==true and (not shore or safe(landShore,landing,false)==shore)) then return false end
++    if not phase() or not pin() then return false end
++    local A,B,C,D=safe(body,"player")
++    local p,q=coordinates(safe(pose,origin.map,"player"))
++    local n,e=safe(epochRead)
++    return phase() and rawequal(n,token) and num(e) and e==epoch and p==u and q==v
++        and num(A) and num(B) and num(C) and num(D) and D==W and (A-X)^2+(B-Y)^2<=.10^2 and math.abs(C-Z)<=.20
 +end
 +
- local function fastMinimap()
-     local p,now=painted,call(GetTime)
-     local pending=p and p.shortPending
-@@ -4233,6 +4277,7 @@
-     if scopeWaypoint and call(AT.IsPublishedWaypointFloorCurrent,cached.path,map)==false then return false end
-     local x,y,originReason,recovered,coldGround,bodyX,bodyY,coldGoal,bodyCurrent
-     local freshX,freshY,freshZ,freshWorld,freshBody,freshPosition,freshForward,freshMaps
-+    local automaticBody
-     if scopeWaypoint and AT.GetWaypointPlayerCoordinates then
-         local capital,narrow
-         x,y,originReason,recovered,coldGround,bodyX,bodyY,capital,narrow,bodyCurrent,
-@@ -4247,6 +4292,21 @@
-         if bodyGoal then
-             if not sameColdQuestPath(cached.path,p.snapshot.selected,bodyGoal) then return false end
-             recovered,coldGround=true,true
-+        elseif source=="nearby" and not scopeTurnIn and not scopeGuide and rawMap==map and routeStatus=="routed"
-+            and frac(x,y) and (x~=0 or y~=0) and not positionLost and OpenMap==nil and OpenMapAPI==nil and MapWiseAPI==nil
-+            and call(AT.HasVerifiedPairedWatchAdvance,nav,map)==true
-+            and p.snapshot.selected and p.snapshot.selected.map==map and sameColdQuestPath(cached.path,p.snapshot.selected,p.snapshot.selected)
-+            and cached.path.roadAware==false and not cached.path.coldForwardWaypoint and not cached.path.verifiedDryFeeder
-+            and not cached.path.durotarFloorArc and not cached.path.teldrassilFloorArc
-+            and not cached.path.openMapCrossZoneProjection and not cached.path.continentProjectionCarrier
-+            and type(AT.GetWaypointPlayerCoordinates)=="function" then
-+            local ok,u0,v0,_,_,_,u,v,_,_,current=pcall(function()
-+                return AT.GetWaypointPlayerCoordinates(map,true,CreateVector2D(x,y),true)
-+            end)
-+            if ok and u0==x and v0==y and frac(u,v) and type(current)=="function" then
-+                bodyX,bodyY,bodyCurrent=u,v,current
-+                automaticBody=true
-+            end
+ -- The opposite stop must be independently proved, with each native
+ -- chart on its own continent. Platforms are not interchangeable and
+ -- transport anchors never become walk goals.
+diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -1142,7 +1142,8 @@
          end
+         return
      end
-     if not frac(x,y) or (x==0 and y==0) then
-@@ -4264,7 +4324,13 @@
-     local cosine,sine=math.cos(heading),math.sin(heading)
-     local prev=p.minimapOrigin or cached.origin
-     local px,py=(x-prev.x)*cached.w,(y-prev.y)*cached.h
--    if frac(bodyX,bodyY) then
-+    if automaticBody then
-+        -- Defer the exact objective/owner read to a usable same-edge paint.
-+        local stableProjection=rotating==p.minimapRotating and minimapProjectionMatches(p)
-+            and math.abs(cosine-(p.minimapCosine or cached.cosine))<1e-8
-+            and math.abs(sine-(p.minimapSine or cached.sine))<1e-8
-+        if not stableProjection then automaticBody,bodyX,bodyY,bodyCurrent=nil,nil,nil,nil end
-+    elseif frac(bodyX,bodyY) then
-         -- The native inverse was queried after the normal fast-paint
-         -- ownership check. A repin in that interval must redraw normally.
-         local goal,owner,rawChart=call(AT.GetSelectedUserWaypoint)
-@@ -4272,7 +4338,7 @@
-         if not goal or not old or goal.map~=old.map or goal.x~=old.x or goal.y~=old.y
-             or call(AT.DoesPublishedWaypointMatch,cached.path,owner,rawChart)==false then return false end
-     else bodyX,bodyY=nil,nil end
--    local bodyChanged=bodyX and (not paintedX or ((bodyX-paintedX)*cached.w)^2+((bodyY-paintedY)*cached.h)^2>.035^2)
-+    local bodyChanged=automaticBody or bodyX and (not paintedX or ((bodyX-paintedX)*cached.w)^2+((bodyY-paintedY)*cached.h)^2>.035^2)
-         or not bodyX and paintedX
-     if not bodyChanged and not p.shortVisible and px*px+py*py<.04 and math.abs(cosine-(p.minimapCosine or cached.cosine))<.008
-         and math.abs(sine-(p.minimapSine or cached.sine))<.008 and rotating==p.minimapRotating and minimapProjectionMatches(p) then return true end
-@@ -4355,7 +4421,10 @@
-         if finite(d.freshX) and not d.minimapRecovering and segment==trimSegment and pct==trimFraction then
-             p.shortPending=shortCorner.note(d,p,now,trimSegment,trimFraction)
-         end
--        count=paintMinimapFromBody(d,scale,xLimit,yLimit,segment,pct,mask)
-+        if automaticBody and segment==trimSegment and pct==trimFraction then
-+            count=shortCorner.automaticBody(d,p,segment,pct,bodyX,bodyY,bodyCurrent,scale,xLimit,yLimit,mask)
-+        end
-+        if not count then count=paintMinimapFromBody(d,scale,xLimit,yLimit,segment,pct,mask) end
+-    if kind=="waypoint" and staleNativeDepartureChart(origin,target) then
++    if kind=="waypoint" and (staleNativeDepartureChart(origin,target)
++        or optionStatus(status) and call(AT.HasStaleGroundedLocalFerryDeparture,origin,target)==true) then
+         lastFlight=nil
+         return
      end
-     if not count then return false end
-     p.shortVisible=p.shortProven~=nil
-diff --git a/NQT/Walking.lua b/NQT/Walking.lua
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -2904,6 +2904,36 @@
- 
- -- Renderers already resolved the selected pin this paint. Match the
- -- same owner as well as coordinates without a second native waypoint read.
-+-- This is a draw receipt only for the currently published owned quest.
-+-- Neither this check nor its caller can move the walking cursor.
-+function AT.ConfirmAutomaticObjectiveBodyPaint(path,quest,map,goal)
-+    local saved=lastPublished
-+    local maps=C_Map
-+    local char,db=AT.char,AT.db
-+    local read=AT.ReadAutomaticExteriorPoint
-+    local faction=safe(UnitFactionGroup,"player")
-+    local _,build=safe(GetBuildInfo)
-+    if not (saved and path and saved.path==path and saved.quest==quest and saved.map==map
-+        and saved.road==false and not saved.turnIn and not saved.nativeOwner and not saved.openOwner
-+        and exactDryRetryGoal(saved.target,goal) and goal.map==map and ownAutoQuest(quest,"nearby")
-+        and (build=="71139" or build=="71309" or build=="71346")
-+        and (faction=="Alliance" and saved.faction==1 or faction=="Horde" and saved.faction==2)
-+        and maps and char and safe(maps.GetBestMapForUnit,"player")==map
-+        and safe(maps.HasUserWaypoint)==false and type(maps.GetUserWaypoint)=="function"
-+        and verifiedOutdoors() and travelSuspension()==nil
-+        and OpenMap==nil and OpenMapAPI==nil and MapWiseAPI==nil) then return false end
-+    local get,has=maps.GetUserWaypoint,maps.HasUserWaypoint
-+    local ok,waypoint=pcall(get)
-+    if not ok or not clean(waypoint) or waypoint~=nil then return false end
-+    local point=safe(read,quest,map,"nearby")
-+    return exactDryRetryGoal(point,goal) and lastPublished==saved and rawequal(maps,C_Map)
-+        and OpenMap==nil and OpenMapAPI==nil and MapWiseAPI==nil
-+        and rawequal(get,maps.GetUserWaypoint) and rawequal(has,maps.HasUserWaypoint)
-+        and rawequal(char,AT.char) and rawequal(db,AT.db) and rawequal(read,AT.ReadAutomaticExteriorPoint)
-+        and safe(UnitFactionGroup,"player")==faction and safe(maps.HasUserWaypoint)==false
-+        and ownAutoQuest(quest,"nearby")
-+end
-+
- function AT.DoesPublishedWaypointMatch(path,openOwner,rawChart)
-     local saved=lastPublished
-     return saved~=nil and saved.path==path and saved.quest==WAYPOINT_ID

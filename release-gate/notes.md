@@ -1,4 +1,4 @@
-## Nexus Quest Tools 1.5.1975
+## Nexus Quest Tools 1.5.1976
 
-- Keeps 13 verified Group-tagged outdoor quests out of Solo or Duo rankings when the game cannot confirm party size. The offers and their rewards remain available to review, and live size information takes precedence when available.
-- On verified Auto Focus routes in Darkshore, the Northern Barrens, and Un'Goro, the minimap follows confirmed movement on the current segment before the map position catches up. It does not recalculate the route or move your pin.
+- Shows the quartermaster whose Accept window is open for five verified cloth donation pairs in Ironforge and Orgrimmar, without counting the same cloth or reward twice.
+- Clears stale ferry boarding prompts on confirmed dry land near the final stop in four supported directions, without changing intermediate-stop guidance or the active pin.
