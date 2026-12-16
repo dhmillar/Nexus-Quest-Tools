@@ -1,4 +1,4 @@
-- Best Areas counts a verified local dungeon quest turn-in once, in the outdoor area where it can be handed in. Estimated or unknown XP remains labeled as such.
-- Quest Search keeps a still-matching giver pin after quest acceptance or turn-in. It won’t restore a cleared or replaced pin.
-- Quest Search can show a verified giver that appears after you opened that quest’s map, without changing the view or placing a pin for you.
-- Nearby Services skips redundant waypoint checks while closed and no service waypoint is tracked or saved.
+- Leveling Atlas can now point to a verified nearby outdoor quest turn-in that needs no new slot when a recent acceptance leaves quest-log space uncertain. It still treats space for new pickups as uncertain.
+- Quest Search keeps a clicked quest visible when its Full Chain reorganizes. It won’t scroll if the quest is already visible.
+- Player iLvL can resume after a verified inspection of a different player interrupts its request. Blizzard’s Inspect panel keeps priority.
+- If your bags change while Quest Search is open, returning to the same Dungeon Preparation refreshes the supported Scholomance key, Dire Maul Paladin supplies, or Gnomeregan punch-card guidance.
