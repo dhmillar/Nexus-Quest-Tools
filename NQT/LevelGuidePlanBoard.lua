@@ -213,18 +213,42 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
     one.pickup=ink(theme,one,14,white,true)
     one.goal=ink(theme,one,13,white,true)
     one.finish=ink(theme,one,13,white,true)
-    local function sameOneQuest(a,b)
-        return a and b and a.id==b.id and a.name==b.name and a.xp==b.xp and a.gap==b.gap
-            and a.actor==b.actor and a.npc==b.npc and a.map==b.map and a.x==b.x and a.y==b.y
-            and a.level==b.level and a.faction==b.faction and a.owner==b.owner and a.guid==b.guid
-            and a.point==b.point and a.objective==b.objective
-    end
     function sheet:CloseOneQuest(restore)
         local card=self.cards[1]
         if restore and self.oneQuestUse and card.plan==self.preview then card.use:Show() end
         self.activeOneQuest,self.oneQuestUse=nil,nil
+        self.useOneQuest:Hide()
+        if self.useOneQuest.press~=nil then self.useOneQuest.press=false end
+        self.foot:Show()
         one:Hide();self.oneQuestButton.caption:SetText("Review one quest")
     end
+    local function oneQuestConsent()
+        local p,q=sheet.preview,sheet.activeOneQuest
+        if p and q and p.oneQuest and AT.SameLevelingOneQuestReview(q,sheet.oneQuestShown)
+            and AT.SameLevelingOneQuestReview(q,p.oneQuest) and sheet.oneQuestUse and one:IsVisible()
+            and sheet:IsVisible() and handlers.allowed() then return {plan=p,quest=q} end
+    end
+    local function useReviewedOneQuest(b,mouse)
+        local press=b.press
+        b.press=nil
+        if mouse and mouse~="LeftButton" then return end
+        local now=oneQuestConsent()
+        if not (now and b:IsVisible() and handlers.useOneQuest) then return end
+        if press~=nil and (not press or press.plan~=now.plan or not AT.SameLevelingOneQuestReview(press.quest,now.quest)) then
+            return
+        end
+        if not handlers.useOneQuest(now.plan,now.quest) then
+            sheet:CloseOneQuest(true)
+            sheet.notice="The one-quest plan changed. Review the current offers and XP."
+            handlers.refresh()
+        end
+    end
+    sheet.useOneQuest=theme.button(sheet,"Use one-quest plan",156,24,0,0,useReviewedOneQuest)
+    sheet.useOneQuest:SetFrameLevel(sheet:GetFrameLevel()+6)
+    sheet.useOneQuest:Hide()
+    sheet.useOneQuest:SetScript("OnMouseDown",function(b,mouse)
+        if mouse=="LeftButton" then b.press=oneQuestConsent() or false end
+    end)
     sheet.oneQuestButton=button(sheet,"Review one quest",136,function()
         local p=sheet.preview
         local q=p and p.oneQuest
@@ -236,6 +260,8 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         card.use:Hide()
         sheet.oneQuestButton.caption:SetText("Return to bundle")
         one:Show()
+        sheet.useOneQuest:SetShown(sheet.oneQuestUse and handlers.useOneQuest~=nil)
+        if sheet.useOneQuest:IsShown() then sheet.foot:Hide() end
     end)
     sheet.oneQuestButton:SetFrameLevel(sheet:GetFrameLevel()+6)
     sheet.oneQuestButton:Hide()
@@ -539,10 +565,11 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
             and scope.faction==q.faction and scope.mapID==q.map and scope.rawMapID==q.map
             and scope.inInstance==false and scope.onTaxi==false and scope.raid==false) then q=nil end
         self.oneQuestShown=q
-        if self.activeOneQuest and not sameOneQuest(self.activeOneQuest,q) then self:CloseOneQuest() end
+        if self.activeOneQuest and not AT.SameLevelingOneQuestReview(self.activeOneQuest,q) then self:CloseOneQuest() end
         self.oneQuestButton:SetShown(q~=nil)
         if q then
             box(self.oneQuestButton,self,w-236,11,136,24)
+            box(self.useOneQuest,self,w-268,h-33,156,24)
             box(one,self,14,88,w-28,h-130)
             local width=w-54
             fieldText(one.header,one,13,10,width,14,"ONE QUEST TO LEVEL / PREVIEW ONLY")
@@ -871,7 +898,11 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                     or oneSlot and "Use one-slot plan" or steady and "Use zone plan" or "Use this plan")
                 local canUse=not not p and not bag and not payout and p.disposition=="actionable" and mode~="unknownLocation"
                     and (not chapterVisible or not short and p.canFollow==true)
-                if self.activeOneQuest and p==preview then self.oneQuestUse=canUse end
+                if self.activeOneQuest and p==preview then
+                    self.oneQuestUse=canUse
+                    self.useOneQuest:SetShown(canUse and handlers.useOneQuest~=nil)
+                    self.foot:SetShown(not self.useOneQuest:IsShown())
+                end
                 c.use:SetShown(canUse and not self.activeOneQuest)
             end
         end

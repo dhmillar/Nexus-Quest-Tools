@@ -3332,6 +3332,13 @@ function AT.GetLevelingOneQuestReview(first,order,contact,proof,snapshot)
         objective=safeTitle(AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[solo.id])}
 end
 
+function AT.SameLevelingOneQuestReview(a,b)
+    return a and b and a.id==b.id and a.name==b.name and a.xp==b.xp and a.gap==b.gap
+        and a.actor==b.actor and a.npc==b.npc and a.map==b.map and a.x==b.x and a.y==b.y
+        and a.level==b.level and a.faction==b.faction and a.owner==b.owner and a.guid==b.guid
+        and a.point==b.point and a.objective==b.objective and a.size==b.size and a.partyAuto==b.partyAuto
+end
+
 function AT.SameLevelingRewardStop(a,b)
     if not a or not b then return not a and not b end
     if not sameContact(a.contact,b.contact) or #a.members~=#b.members
@@ -6968,6 +6975,10 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
                 reasonTitle,comparison,upside="NEXT LEVEL PLAN","One reported reward",fmt(self.chosen.firstPayoutXP).." XP after hand-in"
                 if item.id~=self.chosen.questID and read(C_QuestLog and C_QuestLog.IsOnQuest,self.chosen.questID)==true then
                     comparison,upside="Selected quest in your log","Reward is not yet earned"
+                elseif self.chosen.oneQuestReview and item.id==self.chosen.questID
+                    and (item.xpConfidence~="verified" or item.xp~=self.chosen.firstPayoutXP) then
+                    -- Retain the user's quest, not a payout assertion that no longer agrees.
+                    reasonTitle,comparison,upside="SELECTED QUEST","Reward needs rechecking","Resume Auto or review the offers"
                 end
             elseif sole and not self.chosen then
                 reasonTitle,comparison,upside="NEXT LEVEL / ONE QUEST","Reported reward after hand-in",
@@ -12778,6 +12789,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             -- second time or choosing a different Atlas step.
             if canChoose and not (single or courseFirst or singleComparison) then
                 oneQuest=AT.GetLevelingOneQuestReview(first,order,contact,oneSlotYield or stopYield,snapshot)
+                if oneQuest then oneQuest.size,oneQuest.partyAuto=snapshot.size,w.partyAuto end
             end
             take[1]=pickup(first,names,buddies and contact.actor)
             if stopYield and stopYield.covers then
@@ -13101,6 +13113,63 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local b=w.tabs and w.tabs.dungeons
                 local fn=b and b:GetScript("OnClick")
                 if fn and b:IsShown() then fn(b,"LeftButton") end
+            end,
+            useOneQuest=function(p,q)
+                local t,s=p and p.token,w.result
+                local stamp=s and s.levelingOfferIdentity
+                local oldScope=frame.activityContextForBoard
+                local Q=C_QuestLog
+                local function settled()
+                    return planBoard and planBoard:IsVisible() and planBoard.preview==p and planBoard.activeOneQuest==q
+                        and w:IsShown() and frame:IsShown() and areaPicker:IsShown() and frame.areaMode=="leveling"
+                        and AT.db and AT.db.enabled and stamp and AT.char==q.owner and stamp.owner==q.owner
+                        and characterKey()==q.guid and stamp.guid==q.guid and read(UnitFactionGroup,"player")==q.faction
+                        and stamp.faction==q.faction and q.level==stamp.level and read(UnitLevel,"player")==q.level
+                        and stamp.rawMapID==q.map and read(C_Map and C_Map.GetBestMapForUnit,"player")==q.map
+                        and w.size==q.size and w.partyAuto==q.partyAuto
+                        and oldScope and oldScope.owner==q.owner and oldScope.guid==q.guid and oldScope.partyCount~=nil and read(GetNumGroupMembers)==oldScope.partyCount
+                        and read(IsInRaid)==false and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
+                        and read(UnitIsDeadOrGhost,"player")==false
+                        and not (read(_G.QuestFrame and _G.QuestFrame.IsVisible,_G.QuestFrame)==true
+                            or read(_G.GossipFrame and _G.GossipFrame.IsVisible,_G.GossipFrame)==true)
+                end
+                if not (q and t and t.snapshot==s and t.owner==q.owner and t.character==q.guid and t.faction==q.faction
+                    and t.area.here and t.area.map==q.map and p.disposition=="actionable" and p.kind=="outdoor"
+                    and t.step and t.step.id~=q.id and settled()
+                    and AT.SameLevelingOneQuestReview(p.oneQuest,q)) then return end
+                local oldSize,oldAuto=w.size,w.partyAuto
+                -- The ordinary Use action refreshes once on purpose. Use the
+                -- same census, with an expected owner; do not retry for a different player.
+                if read(w.RefreshJourneyEvidence,w,q.level,stamp)~=true or not settled()
+                    or w.size~=oldSize or w.partyAuto~=oldAuto then return end
+                local nextSnap=w.result
+                local fresh
+                local areas=AT.BuildLevelingProspects(nextSnap,w.journeyStrategy)
+                for _,a in ipairs(areas or {}) do if a.id==t.area.id and a.here and a.map==q.map then fresh=a;break end end
+                local cap=questlogSlots(Q,nextSnap)
+                if not (fresh and id(cap)) then return end
+                local after=p.localComparison and frame:LocalComparisonPlan(fresh,nextSnap,cap)
+                    or not p.localComparison and fromOutdoor(fresh,nextSnap,cap,openPickupContacts(fresh,nextSnap))
+                local lead=after and after.token.step
+                if not (after and after.disposition=="actionable" and lead and lead.id==t.step.id
+                    and sameStart(t.area,t.step,fresh,lead)
+                    and AT.SameLevelingOneQuestReview(q,after.oneQuest)) then return end
+                local before,selected
+                for _,row in ipairs(t.area.rows) do if row.id==q.id then before=row;break end end
+                for _,row in ipairs(fresh.rows) do if row.id==q.id then selected=row;break end end
+                if not (before and selected and selected.actionable and selected.action=="pick_up"
+                    and not selected.partyDeferred and selected.xpConfidence=="verified" and selected.xp==q.xp
+                    and sameStart(t.area,before,fresh,selected)
+                    and read(Q and Q.IsOnQuest,q.id)==false and read(Q.IsQuestFlaggedCompleted,q.id)==false
+                    and read(Q.IsQuestDisabledForSession,q.id)==false and settled()) then return end
+                local follow=areaPicker.expeditionFollow
+                if follow then follow:Clear() end
+                desk:Reset()
+                desk.chosen={id=fresh.id,owner=q.owner,character=q.guid,scope="quick_level",
+                    level=q.level,questID=q.id,firstPayoutXP=q.xp,oneQuestReview=true}
+                if follow then follow:ArmQuick(desk.chosen,fresh,selected) end
+                planBoard:Close();frame:Update()
+                return true
             end,
             use=function(p,wantChapter)
                 if p.kind=="bag" or p.kind=="payout" then return end -- informational; the player acts in-game
