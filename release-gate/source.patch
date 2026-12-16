@@ -1,952 +1,245 @@
---- a/NQT/HunterAmmo.lua
-+++ b/NQT/HunterAmmo.lua
-@@ -6,7 +6,7 @@
- local DEFAULT_LIMIT, DEFAULT_SCALE = 200, 100
- local PREVIEW_ICON = "Interface\\Icons\\INV_Ammo_Arrow_02"
- local lastEquipped, dismissedID, watcher, badge, picture, number, border
--local preview, dragging
-+local preview, dragging, eventLease
- 
- local function readable(value)
-     return not issecretvalue or not issecretvalue(value)
-@@ -210,9 +210,36 @@
-     badge:Hide()
- end
- 
-+local badgeEvents = {"PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED", "UNIT_INVENTORY_CHANGED",
-+    "PLAYER_EQUIPMENT_CHANGED", "GET_ITEM_INFO_RECEIVED", "DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED"}
-+
-+local function watchBadge(active)
-+    if active then
-+        if eventLease then return end
-+        watcher = watcher or CreateFrame("Frame")
-+        local function onEvent(_, event, arg)
-+            if eventLease ~= onEvent then return end
-+            if event == "UNIT_INVENTORY_CHANGED" and stringValue(arg) ~= "player" then return end
-+            if event == "GET_ITEM_INFO_RECEIVED" and lastEquipped and positiveID(arg) ~= lastEquipped.itemID then return end
-+            Ammo.Refresh()
-+        end
-+        eventLease = onEvent
-+        watcher:SetScript("OnEvent", onEvent)
-+        for _, event in ipairs(badgeEvents) do pcall(watcher.RegisterEvent, watcher, event) end
-+    elseif eventLease then
-+        eventLease = nil
-+        watcher:SetScript("OnEvent", nil)
-+        for _, event in ipairs(badgeEvents) do watcher:UnregisterEvent(event) end
-+    end
-+end
-+
- function Ammo.Refresh()
-     local db = AT.db
--    local enabled = db and db.enabled and db.hunterAmmoAlertEnabled and hunter()
-+    local requested = db and db.enabled and db.hunterAmmoAlertEnabled
-+    local active = (requested or preview) and hunter()
-+    local enabled = requested and active
-+    -- Only the badge leases events. Nearby Ammo Vendor may still read GetState.
-+    watchBadge(active)
-     if not preview and not enabled then
-         dismissedID = nil
-         hide()
-@@ -257,16 +284,5 @@
- end
- 
- function Ammo.Init()
--    if watcher or not hunter() then return end
--    watcher = CreateFrame("Frame")
--    for _, event in ipairs({"PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED", "UNIT_INVENTORY_CHANGED",
--        "PLAYER_EQUIPMENT_CHANGED", "GET_ITEM_INFO_RECEIVED", "DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED"}) do
--        pcall(watcher.RegisterEvent, watcher, event)
--    end
--    watcher:SetScript("OnEvent", function(_, event, arg)
--        if event == "UNIT_INVENTORY_CHANGED" and stringValue(arg) ~= "player" then return end
--        if event == "GET_ITEM_INFO_RECEIVED" and lastEquipped and positiveID(arg) ~= lastEquipped.itemID then return end
--        Ammo.Refresh()
--    end)
--    Ammo.Refresh()
--end
-+    if not eventLease then Ammo.Refresh() end
-+end
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -1053,6 +1053,16 @@
- local outdoorWitnessedPaid={
-     -- Additional Forever payout witnesses for outdoor elite and late-band
-     -- offers. Neither the quest tag nor quest difficulty proves eligibility.
-+    -- Separate exact outdoor contacts for mandatory Search payout edges. A
-+    -- retained quest marker cannot replace a settled native prior.
-+    [79364]={30,33,0,0,"Eyes on the Sky",2,1441,4722,"Rau Cliffrunner",79360,nil,nil,"Elemental Aid",0.4614,0.5165,"ffffffffffffffff",true},
-+    [91294]={8,11,0,0,"Touring the Grounds",2,1420,246349,"Breton Samuels",91285,nil,nil,"Murlocs at the Gates",0.2184,0.4530,"0000000000000010",true},
-+    [92335]={54,59,616,0,"Ashes of the Legion Ascent",0,2482,259695,"Renalard",96964,nil,nil,"A Clever Creature",0.6000,0.4922,"ffffffffffffffff",true},
-+    [94435]={12,12,0,0,"A Lesson in Divinity",2,1458,257648,"Tanis Alderwood",94434,nil,nil,"A Lesson in Divinity",0.6575,0.3782,"0000000000000010",true},
-+    [95111]={20,25,0,0,"An Underrated Talent",2,1421,248840,"Trevan Rol",95036,nil,nil,"A Moon-Kissed Blade",0.4339,0.4105,"0000000000000010",true},
-+    [95125]={20,25,0,0,"Ott's Masterwork",2,1424,3539,"Ott",95111,nil,nil,"An Underrated Talent",0.6044,0.2618,"0000000000000010",true},
-+    [95126]={20,25,0,0,"The Moonsilver Blade",2,1424,3539,"Ott",95125,nil,nil,"Ott's Masterwork",0.6044,0.2618,"0000000000000010",true},
-+    [97222]={9,15,1519,0,"Gatehouse Goods",1,1453,483,"Elaine Trias",97220,nil,nil,"Philmor's Favor",0.6644,0.7355,"ffffffffffffffff",true},
-     [91752]={1,3,9,1,"The Big Picture",1,1429,247226,"Kelsey Fargo",91745,nil,nil,"Mining Consultant",0.4719,0.323,"ffffffffffffffff"},
-     [91775]={1,6,12,1,"Book Return",1,1429,240,"Marshal Dughan",91772,nil,nil,"Shhh! We're Hunting Kobolds",0.4216,0.6602,"ffffffffffffffff"},
-     [91777]={1,7,12,1,"Rare Books",1,1429,240,"Marshal Dughan",91775,nil,nil,"Book Return",0.4216,0.6602,"ffffffffffffffff"},
-@@ -1171,7 +1181,7 @@
-     for _,rules in ipairs({outdoorPaidPrior,outdoorWitnessedPaid}) do
-         for _,rule in pairs(rules) do
-             local prior,chart=rule[10],rule[7]
--            if positive(prior) and positive(chart) then
-+            if not rule[17] and positive(prior) and positive(chart) then
-                 local charts=chartsByPrior[prior] or {}
-                 charts[chart],chartsByPrior[prior]=true,charts
-             end
-@@ -1268,9 +1278,13 @@
-     if not outdoorAlternativeStarter(q,rule,{x=rule[14],y=rule[15]},rule[6]) then return end
-     return rule
- end
--function AT.GetLevelGuideOutdoorPaidPrior(q,d,place)
-+function AT.GetLevelGuideOutdoorPaidPrior(q,d,place,offerEligibility)
-+    local witness=outdoorWitnessedPaid[q]
-+    -- These records reject obsolete pickup markers; they are not a
-+    -- passive chapter contact or a reason to arm a new refresh.
-+    if witness and witness[17] and offerEligibility~=true then witness=nil end
-     local rule=outdoorPaidPrior[q] or outdoorPaidGroup[q] or outdoorPaidAlternative[q]
--        or verifiedOutdoorWitness(q,d,place,outdoorWitnessedPaid[q])
-+        or verifiedOutdoorWitness(q,d,place,witness)
-     if rule and d and d[1]==rule[1] and d[2]==rule[2] and d[3]==rule[3] and d[4]==rule[4] and d[9]==rule[5]
-         and place.kind=="zone" and (type(rule[10])~="table" or place.map==rule[7])
-         and (not rule[11] or outdoorAlternativeVerified(q,rule)) then return rule end
-@@ -4814,7 +4828,7 @@
-                 end
-                 local outdoorHard,latestOutdoorPrior
-                 do
--                    local rule=AT.GetLevelGuideOutdoorPaidPrior(q,d,p)
-+                    local rule=AT.GetLevelGuideOutdoorPaidPrior(q,d,p,liveOffer==true)
-                     if rule and not h and canConsider and isDone~=true and (liveStart or plausible) then
-                         if side<=0 or rule[6]>0 and side~=rule[6] then
-                             canConsider,canOffer,liveOffer=false,false,false
-@@ -4855,7 +4869,7 @@
-                                 -- bounded wake hint, never an offer or XP.
-                                 local point=fieldPoints[q] and fieldPoints[q][p.id]
-                                 local pending=p.levelingGatedStockStarts
--                                if p==currentArea and rawCurrent==currentMap and p.map==rule[7] and not rule[12]
-+                                if p==currentArea and rawCurrent==currentMap and p.map==rule[7] and not (rule[12] or rule[17])
-                                     and level==reported and not blockedStarts[q] and not hiddenQuestIDs[q]
-                                     and liveStart and liveStart[p.id] and offerEvidence[q] and offerEvidence[q][p.id]=="map_offer"
-                                     and (not observedStart or not validName(observedStart.name) or observedStart.name==rule[9])
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -8730,6 +8730,7 @@
-         if not (w:IsShown() and frame:IsShown() and parent:IsShown() and pane:IsShown()
-             and pane.action:IsShown() and pane.census==w.result and pane.mode==frame.areaMode
-             and pane.owner==AT.char and pane.character==characterKey()) then return end
-+        if pane.catalogJourney and (not frame.CatalogJourneyScope or not frame:CatalogJourneyScope(w.result)) then return end
-         if pane.destination=="known_remote" then
-             if pressed==false or pressed and not (frame.SameKnownRemotePlan
-                 and frame:SameKnownRemotePlan(pressed,pane.remotePlan,true)) then return end
-@@ -9352,7 +9353,7 @@
-     end)
-     pane.dungeonWork:Hide()
-     pane:HookScript("OnHide",function()
--        pane.remotePlan=nil
-+        pane.remotePlan,pane.catalogJourney=nil,nil
-         pane.dungeonReview,pane.dungeonFees=nil,nil;pane.dungeonWork:Hide()
-         if pane.dungeonPress then pane.dungeonPress=false end
-         pane.work,pane.unlockGate,pane.shownPayout,pane.afterSlot,pane.shownAfterRun=nil,nil,nil,nil,nil
-@@ -9382,7 +9383,7 @@
-     pane.unlock:Hide()
-     function pane:Paint(knownLevel,knownLocation,capped,hasRows)
-         self.chapter,self.work,self.unlockGate,self.shownPayout,self.afterSlot,self.remotePlan,self.shownAfterRun=nil,nil,nil,nil,nil,nil,nil
--        self.nearbyPickup=nil
-+        self.nearbyPickup,self.catalogJourney=nil,nil
-         self.resume:Hide();self.localWork:Hide();self.unlock:Hide();self.lastAward:Hide()
-         local width=math.max(320,math.min(690,canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT-48))
-         place(self,parent,14,14,width,194)
-@@ -9570,6 +9571,7 @@
-         self.action:Show()
-     end
-     function pane:PaintScoutRecovery(why,hasZones,areas,gate,work)
-+        local catalogFallback
-         local here=safeTitle(w.result.currentPlaceName)
-         self.work=work
-         local check
-@@ -9640,7 +9642,9 @@
-             self.localWork:Show()
-         elseif why=="local_unreadable" then
-             self:PaintLocalOfferWait(hasZones)
-+            catalogFallback=true
-         elseif check then
-+            catalogFallback=true
-             local proof=check.projected
-             self.tag:SetText(here and ("CHAPTER CHECK / "..here) or "LOCAL CHAPTER CHECK")
-             self.title:SetText("Check the next chapter nearby")
-@@ -9722,6 +9726,7 @@
-                         or ("Completed "..proof.priorTitle..".")
-                     self.next:SetText(paid.." Pickup unconfirmed. XP not verified.")
-                 else
-+                    catalogFallback=true
-                     self.title:SetText("No verified leveling pickup")
-                     self.summary:SetText("Recorded leads aren't confirmed quests. There isn't a verified reason to travel for them.")
-                     self.next:SetText("The guide updates as the game reports new offers or quest history.")
-@@ -9731,6 +9736,34 @@
-         self.destination="rank"
-         self.action.caption:SetText("Preview Top 10 Zones")
-         self.action:SetShown(hasZones)
-+        return catalogFallback
-+    end
-+    function pane:PaintCatalogJourney(plan,waiting)
-+        local width=self:GetWidth()
-+        local compact=width<490
-+        local body,note=compact and 77 or 62,compact and 86 or 67
-+        local y=76+body+note
-+        place(self,parent,14,14,width,y+43);place(stripe,self,0,0,3,y+43)
-+        place(self.title,self,15,30,width-31,34)
-+        place(self.summary,self,15,68,width-31,body);place(self.next,self,15,72+body,width-31,note)
-+        place(self.action,self,15,y,159,28)
-+        self.catalogJourney=true
-+        self.tag:SetText("LEVELING PLAN / RECORDED START")
-+        self.title:SetText("Leveling option: "..plan.zone)
-+        if plan.quest then
-+            self.summary:SetText(("%s %s about %s%s."):format(plan.here and "First stop: ask" or "Recorded contact: ask",
-+                plan.actor,plan.quest,plan.point and (" ("..plan.point..")") or ""))
-+        else
-+            self.summary:SetText(plan.blocked and "Scout this zone; recorded prerequisites are still unfinished."
-+                or plan.uncertain and "Scout this zone; prerequisite completion is not verified."
-+                or "Scout this zone; no specific pickup contact is verified.")
-+        end
-+        local prior=plan.prior and ("After "..plan.prior..". ") or ""
-+        self.next:SetText(("%s%d recorded %s here. %s %s%s"):format(prior,plan.count,
-+            plan.count==1 and "start" or "starts",waiting and "Local offers are loading; pickup not confirmed." or "Pickup not confirmed.",
-+            plan.estimate and ("~"..rewardNumber(plan.estimate).." XP if offered.") or "XP unknown.",
-+            plan.here and "" or plan.nearby and (" Local alternative: "..plan.nearby..".") or " Verify access before traveling."))
-+        self.destination="rank";self.action.caption:SetText("Compare leveling zones");self.action:Show()
-     end
-     function pane:PaintNearbyFinish(work,areas)
-         self:PaintScoutRecovery("nearby",#areas>0,areas,nil,work)
-@@ -11836,6 +11869,90 @@
-     comparison:SetAllPoints(areaPicker)
-     comparison:Hide()
-     areaPicker.zoneComparison=comparison
-+    function comparison:CatalogOrder(areas,level)
-+        if self.catalogAreas==areas and self.catalogLevel==level then return self.catalogOrder,self.catalogByArea end
-+        local catalog,stats={},{}
-+        for _,a in ipairs(areas) do
-+            local stat=AT.GetLevelingCatalogComparison(a,level)
-+            stats[a.id]=stat
-+            local live=a.confirmed>(a.pickupZero or 0) and not AT.LevelingPartyDeferredArea(a)
-+            if not live and (a.materialChecks or 0)==0 and stat.starts>0 then catalog[#catalog+1]=a end
-+        end
-+        table.sort(catalog,function(a,b)
-+            local x,y=stats[a.id],stats[b.id]
-+            -- Completion-aware recorded starts are a separate evidence tier.
-+            if (x.paidChecks>0)~=(y.paidChecks>0) then return x.paidChecks>0 end
-+            if x.near~=y.near then return x.near>y.near end
-+            if x.starts~=y.starts then return x.starts>y.starts end
-+            if x.unknown==y.unknown and x.estimated~=y.estimated then return x.estimated>y.estimated end
-+            if x.unknown~=y.unknown then return x.unknown<y.unknown end
-+            if a.here~=b.here then return a.here end
-+            if a.name~=b.name then return a.name<b.name end
-+            return a.id<b.id
-+        end)
-+        self.catalogAreas,self.catalogLevel,self.catalogOrder,self.catalogByArea=areas,level,catalog,stats
-+        return catalog,stats
-+    end
-+    function frame:CatalogJourneyScope(s)
-+        local stamp=s and s.levelingOfferIdentity
-+        if self.areaMode~="leveling" or not self:GetLevelingColdScope() or not (stamp and s.historyLoaded==true
-+            and stamp.owner==AT.char and stamp.guid==characterKey() and stamp.guid
-+            and (stamp.faction=="Alliance" or stamp.faction=="Horde") and stamp.faction==read(UnitFactionGroup,"player")
-+            and id(s.level) and s.level<60 and stamp.level==s.level and s.level==read(AT.GetLiveLevelGuideLevel)
-+            and id(s.currentMap) and s.currentPlaceID=="zone:"..s.currentMap and id(s.rawPlayerMap)
-+            and stamp.rawMapID==s.rawPlayerMap and s.rawPlayerMap==read(C_Map and C_Map.GetBestMapForUnit,"player")
-+            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false) then return end
-+        return true
-+    end
-+    function comparison:CatalogJourney(areas,s)
-+        if not frame:CatalogJourneyScope(s) then return end
-+        if self.catalogJourneySnapshot==s and self.catalogJourneyAreas==areas then
-+            local plan=self.catalogJourneyPlan
-+            if plan and plan.id then
-+                local listed,pending,paid=s.listedQuestIDs or {},s.pendingAccepted or {},s.completed or {}
-+                if listed[plan.id] or pending[plan.id] or paid[plan.id]==true
-+                    or plan.prerequisite and (listed[plan.prerequisite] or pending[plan.prerequisite]
-+                        or paid[plan.prerequisite]~=true) then
-+                    return {zone=plan.zone,count=plan.count,here=plan.here,nearby=plan.nearby,uncertain=true}
-+                end
-+            end
-+            return plan
-+        end
-+        self.catalogJourneySnapshot,self.catalogJourneyAreas,self.catalogJourneyPlan=s,areas,nil
-+        local order,stats=self:CatalogOrder(areas,s.level)
-+        local area=order[1]
-+        if not area then return end
-+        local best,quest,weight,prerequisite,blocked,uncertain
-+        for _,row in ipairs(area.rows) do
-+            local q=AT.GetLevelingTop10CatalogQuest(area,row)
-+            if q and safeTitle(row.giver) and safeTitle(row.name) then
-+                -- First visit a signed paid prerequisite handoff if present.
-+                -- Otherwise preserve the existing prospect order within level fit.
-+                local fit=id(q.level) and math.abs(q.level-s.level)<=4 and 1 or 0
-+                local priority=(row.projected and row.projected.paidGate and 2 or 0)+fit
-+                local prior=read(AT.GetLevelingCatalogPayoutPrerequisite,row.id,row.name)
-+                local state=prior==nil and true or nil
-+                if id(prior) then
-+                    if s.listedQuestIDs and s.listedQuestIDs[prior] or s.pendingAccepted and s.pendingAccepted[prior] then
-+                        state=false
-+                    elseif s.completed then state=s.completed[prior] end
-+                end
-+                if state==false then blocked=true
-+                elseif state~=true then uncertain=true
-+                elseif not weight or priority>weight then best,quest,weight,prerequisite=row,q,priority,prior end
-+            end
-+        end
-+        local nearby=not area.here and stats[s.currentPlaceID]
-+        local alternate=nearby and nearby.starts>0 and safeTitle(s.currentPlaceName)
-+        local plan={zone=area.name,actor=best and best.giver,quest=best and best.name,
-+            id=best and best.id,prerequisite=prerequisite,
-+            count=stats[area.id].starts,here=area.here==true,blocked=blocked,uncertain=uncertain,
-+            point=best and best.recordedPoint,nearby=alternate and ("%s (%d recorded)"):format(alternate,nearby.starts),
-+            prior=best and best.projected and best.projected.paidGate and safeTitle(best.projected.priorTitle),
-+            estimate=quest and id(quest.levelingEstimatedXP) and quest.levelingEstimatedXP or nil}
-+        self.catalogJourneyPlan=plan
-+        return plan
-+    end
-     local headings={{"Area",{.91,.83,.70,1}},{"Plan starts",{.48,.88,.78,1}},{"Plan XP",{1,.78,.40,1}},
-         {"Plan est. XP",{.67,.81,.95,1}},{"XP unknown",{.81,.79,.74,1}},
-         {"Catalog",{.86,.75,.54,1}},{"Catalog est. XP",{.86,.75,.54,1}}}
-@@ -14856,32 +14973,16 @@
-                     output[#output+1]=a;comparisonRanks[a.id]=#output
-                 end
-             end
--            if comparison.catalogAreas~=areas then
--                comparison.catalogAreas,comparison.catalogByArea=areas,{}
--                for _,a in ipairs(areas) do comparison.catalogByArea[a.id]=AT.GetLevelingCatalogComparison(a,level) end
--            end
--            catalogByArea=comparison.catalogByArea
--            local catalog,other,materials={},{},{}
-+            local catalog
-+            catalog,catalogByArea=comparison:CatalogOrder(areas,level)
-+            local other,materials={},{}
-             for _,a in ipairs(areas) do
-                 if not comparisonRanks[a.id] then
-                     if (a.materialChecks or 0)>0 then materials[#materials+1]=a
--                    elseif catalogByArea[a.id].starts>0 then catalog[#catalog+1]=a
--                    elseif a.confirmed<=(a.pickupZero or 0) or AT.LevelingPartyDeferredArea(a) then other[#other+1]=a end
--                end
--            end
--            table.sort(catalog,function(a,b)
--                local x,y=catalogByArea[a.id],catalogByArea[b.id]
--                -- Compare level-fit and depth before XP. A missing reward
--                -- is never a zero, and partial estimates are not full totals.
--                if (x.paidChecks>0)~=(y.paidChecks>0) then return x.paidChecks>0 end
--                if x.near~=y.near then return x.near>y.near end
--                if x.starts~=y.starts then return x.starts>y.starts end
--                if x.unknown==y.unknown and x.estimated~=y.estimated then return x.estimated>y.estimated end
--                if x.unknown~=y.unknown then return x.unknown<y.unknown end
--                if a.here~=b.here then return a.here end
--                if a.name~=b.name then return a.name<b.name end
--                return a.id<b.id
--            end)
-+                    elseif catalogByArea[a.id].starts==0
-+                        and (a.confirmed<=(a.pickupZero or 0) or AT.LevelingPartyDeferredArea(a)) then other[#other+1]=a end
-+                end
-+            end
-             table.sort(materials,function(a,b)
-                 if a.here~=b.here then return a.here end
-                 if a.name~=b.name then return a.name<b.name end
-@@ -15054,10 +15155,17 @@
-                 emptyPane:PaintAfterRunHandIn(live.nearbyDungeonHandIn,true)
-                 emptyPane.action:SetShown(#topZones>0)
-             elseif gate or outdoorWork or scoutRecovery and not (autoNext or heldReview) then
--                emptyPane:PaintScoutRecovery(scoutRecovery or "scout",#areas>0,areas,gate,outdoorWork)
--                if scoutRecovery=="local_unreadable" and not (gate or outdoorWork or frame.dungeonManualOwner) then
--                    local plan=frame:ReadKnownRemotePlan()
-+                local fallback=emptyPane:PaintScoutRecovery(scoutRecovery or "scout",#areas>0,areas,gate,outdoorWork)
-+                local waiting=scoutRecovery=="local_unreadable"
-+                local plan
-+                if waiting and not (gate or outdoorWork or frame.dungeonManualOwner) then
-+                    plan=frame:ReadKnownRemotePlan()
-                     if plan then emptyPane:PaintKnownRemotePlan(plan) end
-+                end
-+                if fallback and not (plan or gate or outdoorWork or frame.dungeonManualOwner or bag
-+                    or dungeonPlan and dungeonPlan.disposition=="actionable") then
-+                    local catalog=comparison:CatalogJourney(areas,w.result)
-+                    if catalog then emptyPane:PaintCatalogJourney(catalog,waiting) end
-                 end
-             elseif bag and emptyPane.compare and (bag==autoNext or not dungeonPlan) then
-                 local ready=bag.disposition=="actionable"
-@@ -15100,7 +15208,10 @@
-         comparison:SetShown(comparing)
-         local xx,ww
-         if comparing then xx,ww=compareColumns()
--        elseif not top then comparison.catalogAreas,comparison.catalogByArea=nil,nil end
-+        elseif not (top or planner) then
-+            comparison.catalogAreas,comparison.catalogLevel,comparison.catalogOrder,comparison.catalogByArea=nil,nil,nil,nil
-+            comparison.catalogJourneySnapshot,comparison.catalogJourneyAreas,comparison.catalogJourneyPlan=nil,nil,nil
-+        end
-         local frameHeight=canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM
-         local available=frameHeight-AREA_FOOTER_INSET-AREA_BUTTON_HEIGHT-AREA_FOOTER_GAP-AREA_ROW_TOP-AREA_ROW_HEIGHT
-         local slots=math.max(1,math.min(PAGE,1+math.floor(available/AREA_ROW_STRIDE)))
---- a/NQT/LevelGuideQuestSearchData.lua
-+++ b/NQT/LevelGuideQuestSearchData.lua
-@@ -240,6 +240,17 @@
-  [99258]={99257,"Mana Mania","A Heart of Crystal"},
-  [99260]={92850,"Fillion's Mission","The Missing Scholar"},
- }
-+-- A display-only veto for a named catalog reference. It does not grant an
-+-- offer, change ranking, read the Search index, or supply routing evidence.
-+function AT.GetLevelingCatalogPayoutPrerequisite(q,title)
-+    local row=id(q) and payoutPrior[q]
-+    if not row then return end
-+    local base=AT.ForeverLevelGuideQuests
-+    local from=field(row,1)
-+    if id(from) and caption(title) and title==field(row,2) and field(field(base,q),9)==title
-+        and field(field(base,from),9)==field(row,3) then return from end
-+    return false
-+end
- local cache
- local function build()
-     if cache then return cache end
+--- a/NQT/Core.lua
++++ b/NQT/Core.lua
+@@ -72,6 +72,8 @@
+     smartBuffEnabled = false,
+     smartBuffIconOnly = false,
+     smartBuffHunterAspect = "hawk",
++    smartBuffDruidMark = true,
++    smartBuffDruidThorns = false,
+     dungeonFinderTools = false,
+     dungeonFinderHomeEnabled = false,
+     dungeonFinderHomeTab = "browser",
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1961
-+## Version: 1.5.1962
+-## Version: 1.5.1962
++## Version: 1.5.1963
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Quests.lua
-+++ b/NQT/Quests.lua
-@@ -2395,7 +2395,34 @@
-     return validID(found) and found or nil,false
- end
- 
--function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone,includeMatchedObjectives,strictIdentity,liveSnapshot,routeProgress)
-+-- Read only within the existing three-row observed-target pass. Stock
-+-- does not supply actor IDs in every client: require the literal credit,
-+-- matching counters, and no conflicting optional identity.
-+function runtime.dunemaulCredit(proof,o)
-+    if proof.invalid then return end
-+    local text,kind=field(o,"text"),field(o,"type")
-+    if kind~="monster" or not isType(text,"string") or #text>100 then proof.invalid=true;return end
-+    local done,need,label=text:match("^%s*(%d+)%s*/%s*(%d+)%s+(.+)%s*$")
-+    if not label then label,done,need=text:match("^%s*(.-):%s*(%d+)%s*/%s*(%d+)%s*$") end
-+    local mob,record,count
-+    if label=="Dunemaul Enforcer slain" then mob,record,count=5472,383580,10
-+    elseif label=="Dunemaul Brute slain" then mob,record,count=5474,383579,10
-+    elseif label=="Gor'marok the Ravager slain" then mob,record,count=12046,383581,1 end
-+    local got,required,finished=field(o,"numFulfilled"),field(o,"numRequired"),field(o,"finished")
-+    if not mob or proof[mob]~=nil or not finite(got) or got%1~=0 or got<0 or got>count
-+        or required~=count or tonumber(done)~=got or tonumber(need)~=count or finished~=(got==count) then
-+        proof.invalid=true;return
-+    end
-+    for _,key in ipairs({"npcID","creatureID","monsterID","objectiveID","objectiveId","objectiveType"}) do
-+        local ok,v=pcall(function()return o[key]end)
-+        local expected=key=="objectiveType" and 0
-+            or (key=="objectiveID" or key=="objectiveId") and record or mob
-+        if not ok or not ordinary(v) or (v~=nil and v~=expected) then proof.invalid=true;return end
-+    end
-+    proof[mob]=finished
-+end
-+
-+function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone,includeMatchedObjectives,strictIdentity,liveSnapshot,routeProgress,dunemaulProof)
-     local db=AT.NQTDB
-     local refs=db and db.ObjectiveSpots and db.ObjectiveSpots[id]
-     local objects=db and db.ObjectPickupApproaches and db.ObjectPickupApproaches[id]
-@@ -2408,6 +2435,7 @@
-     if inside==true and kind~="none" or zoneID(map)~=map then return end
-     local live=liveSnapshot or call(Q.GetQuestObjectives,id)
-     if not isType(live,"table") then return end
-+    if dunemaulProof and #live~=3 then dunemaulProof.invalid=true end
- 
-     local rows,counts,buckets,withRecordID,withLabel={}, {}, {}, {}, {}
-     local function signature(typ,required)
-@@ -2445,6 +2473,7 @@
-     remember(sameCount,true,false,true)
-     table.sort(rows,function(a,b)return a.index<b.index end)
-     for liveIndex,o in ipairs(live) do
-+        if dunemaulProof then runtime.dunemaulCredit(dunemaulProof,o) end
-         local typ=field(o,"type")
-         if typ=="gameObject" then typ="object" end
-         local key=signature(typ,field(o,"numRequired"))
-@@ -3334,7 +3363,32 @@
-     return call(Q.IsOnQuest,id)==true
- end
- 
--function AT.GetFocusedQuestRouteTargets(mapID)
-+-- The marker coordinates are the single independently signed #5863
-+-- Enforcer point on the outdoor Tanaris chart, not a regional match.
-+function runtime.dunemaulPoint(x,y)
-+    return xyValid(x,y) and math.abs(x-.42178988619925484)<=1e-10
-+        and math.abs(y-.5401739130434781)<=1e-10
-+end
-+
-+function runtime.dunemaulScene(id,source,ctx)
-+    if not (id==5863 and source=="selected" and ctx.id==1446 and isType(ctx.points,"table")
-+        and AT.db.enabled==true and AT.db.autoFocus==false and AT.db.showQuestRoute~=false
-+        and ownedSuper~=id and rawequal(Q,C_QuestLog) and rawequal(M,C_Map)
-+        and S and rawequal(S,C_SuperTrack)
-+        and ordinary(OpenMap) and OpenMap==nil and ordinary(OpenMapAPI) and OpenMapAPI==nil
-+        and ordinary(MapWiseAPI) and MapWiseAPI==nil and type(AT.GetSignedOverviewPinEpoch)=="function"
-+        and isType(Q.GetNextWaypointForMap,"function") and isType(Q.GetNextWaypoint,"function")) then return end
-+    local native,epoch=AT.GetSignedOverviewPinEpoch()
-+    if not ordinary(native) or native~=nil or not finite(epoch) then return end
-+    return {char=AT.char,db=AT.db,epoch=epoch,scoped=Q.GetNextWaypointForMap,general=Q.GetNextWaypoint,
-+        stockRead=S.GetSuperTrackedQuestID,log=Q,maps=M,stock=S}
-+end
-+function runtime.sameDunemaulScene(a,b)
-+    return a and b and rawequal(a.char,b.char) and rawequal(a.db,b.db) and a.epoch==b.epoch
-+        and rawequal(a.scoped,b.scoped) and rawequal(a.general,b.general) and rawequal(a.stockRead,b.stockRead)
-+end
-+
-+function AT.GetFocusedQuestRouteTargets(mapID,priorDunemaul)
-     local id,source = AT.GetQuestNavigationID()
-     if not id or (source=="selected" and AT.IsConfirmedFailedSelectedQuestRoute(id,source)) then return end
-     local ctx = mapContext()
-@@ -3547,9 +3601,30 @@
-         local nx,ny=call(AT.GetNativeQuestRoutePointForMap,id,mapID)
-         captureNative(nx,ny)
+--- a/NQT/Options.lua
++++ b/NQT/Options.lua
+@@ -396,6 +396,11 @@
+                 refreshPanel()
+                 return
+             end
++            if key == "smartBuffDruidMark" or key == "smartBuffDruidThorns" then
++                if AT.RefreshSmartBuff then AT.RefreshSmartBuff() end
++                refreshPanel()
++                return
++            end
+             if key == "flightTimerEnabled" then
+                 AT.RefreshFlightTimer(true)
+                 refreshPanel()
+@@ -447,12 +452,13 @@
+     shellText(character,"Text size and spacing apply to the NQT stats panel only.",26,-417,13,{.78,.72,.61})
+     shellText(character,"These options affect your Character window, not the group item-level list.",20,-449,13,{.78,.72,.61})
+     option(general, "enabled", "Enable Nexus Quest Tools", -2, "Turn NQT features on or pause them without resetting your settings.")
+-    local classNames={"Smart Buff","Hunter","Paladin","Warlock"}
++    local classNames={"Smart Buff","Hunter","Paladin","Warlock","Druid"}
+     local classHelp={
+         "Configure shared buff reminders, the Smart Buff macro, and pet health bars.",
+         "Set up the Hunter Deadzone warning, pet XP, and ammo reminders.",
+         "Choose blessing assignments for your Paladin.",
+         "Choose a weapon-stone reminder for your Warlock.",
++        "Choose which Druid buffs Smart Buff tracks and casts.",
+     }
+     local classPages,classTabs={},{}
+     local function showClassPage(which)
+@@ -469,14 +475,15 @@
+         page:SetPoint("BOTTOMRIGHT",0,0)
+         page:SetShown(i==1)
+         classPages[i]=page
+-        local tab=setupButton(classes,name,132,18+(i-1)*142,0,function()showClassPage(index)end,false,classHelp[i])
++        local tabX=17+(i-1)*112
++        local tab=setupButton(classes,name,106,tabX,0,function()showClassPage(index)end,false,classHelp[i])
+         tab:ClearAllPoints()
+-        tab:SetPoint("TOPLEFT",18+(i-1)*142,-51)
++        tab:SetPoint("TOPLEFT",tabX,-51)
+         tab:SetHeight(30)
+         tab:SetNQTSelected(i==1)
+         classTabs[i]=tab
      end
--    local ox,oy=call(Q.GetNextWaypointForMap,id,mapID)
-+    local dunemaul=runtime.dunemaulScene(id,source,ctx)
-+    local ox,oy,scopedBlank
-+    if dunemaul then
-+        -- Same ordered, existing reader calls. Do not interpret a
-+        -- fault, opaque result, or malformed return as a clean absence.
-+        local ok,a,b=pcall(dunemaul.scoped,id,mapID)
-+        if ok then
-+            if ordinary(a) then ox=a end
-+            if ordinary(b) then oy=b end
-+            scopedBlank=ordinary(a) and a==nil and ordinary(b) and b==nil
-+        end
-+    else ox,oy=call(Q.GetNextWaypointForMap,id,mapID) end
-     captureNative(ox,oy)
--    local waypointMap, x, y = call(Q.GetNextWaypoint, id)
-+    local waypointMap,x,y,blankPair
-+    if dunemaul then
-+        local ok,m,a,b=pcall(dunemaul.general,id)
-+        if ok then
-+            if ordinary(m) then waypointMap=m end
-+            if ordinary(a) then x=a end
-+            if ordinary(b) then y=b end
-+            blankPair=scopedBlank and ordinary(m) and m==nil
-+                and ordinary(a) and a==nil and ordinary(b) and b==nil
-+        end
-+    else waypointMap,x,y=call(Q.GetNextWaypoint,id) end
-     if validID(waypointMap) then captureNative(x,y,waypointMap) end
-     for _, poi in ipairs(ctx.points or {}) do
-         if field(poi,"questID")==id and pointOnQuestMap(poi,mapID)
-@@ -3565,7 +3640,19 @@
-     -- Only explicitly tracked quests may use another zone's recorded
-     -- objectives. Automatic focus and the ordinary quest display stay local.
-     local explicit=source=="hud" or source=="order" or (source=="selected" and id~=ownedSuper)
--    local localSpots,offZone=AT.GetObservedQuestObjectiveSpots(id,mapID,explicit,false,retiredProof~=nil,retiredProof,true)
-+    local oldA=dunemaul and blankPair and #targets==0 and isType(priorDunemaul,"table")
-+        and priorDunemaul.map==mapID and runtime.dunemaulPoint(priorDunemaul.x,priorDunemaul.y)
-+        and runtime.sameDunemaulScene(priorDunemaul.dunemaulSelected,dunemaul) and priorDunemaul or nil
-+    local nativeA=dunemaul and #targets==1 and waypointMap==mapID and runtime.dunemaulPoint(ox,oy)
-+        and ox==x and oy==y and targets[1].map==mapID and targets[1].x==ox and targets[1].y==oy and targets[1] or nil
-+    local credit=(nativeA or oldA) and {} or nil
-+    local localSpots,offZone=AT.GetObservedQuestObjectiveSpots(id,mapID,explicit,false,retiredProof~=nil,retiredProof,true,credit)
-+    if credit and not credit.invalid and credit[5474]==false and credit[12046]==false then
-+        if nativeA and credit[5472]==false
-+            and runtime.sameDunemaulScene(dunemaul,runtime.dunemaulScene(id,source,ctx)) then
-+            nativeA.dunemaulSelected=dunemaul
-+        elseif not oldA or credit[5472]~=true then oldA=nil end
-+    else oldA=nil end
-     for _,p in ipairs(localSpots or {}) do capture(p[2],p[3],p[1],into) end
-     if explicit and #(localSpots or {})==0 then
-         for _,p in ipairs(nearbyObservedObjectiveSpots(ctx,offZone,seen) or {}) do
-@@ -3586,6 +3673,10 @@
+-    local smartBuff,hunter,paladin,warlock=unpack(classPages)
++    local smartBuff,hunter,paladin,warlock,druid=unpack(classPages)
+     local function card(owner,y,height,name)
+         local bg=owner:CreateTexture(nil,"BACKGROUND")
+         bg:SetPoint("TOPLEFT",12,y);bg:SetPoint("TOPRIGHT",-12,y)
+@@ -507,12 +514,13 @@
+     buffPreviewButton = setupButton(smartBuff,"Preview / Move",158,397,-3,function()
+         if AT.SetSmartBuffPreview then AT.SetSmartBuffPreview(not AT.IsSmartBuffPreview());refreshPanel() end
+     end,false,"Show a sample Smart Buff reminder. Drag it where you want it, then click Done Moving.")
+-    setupButton(smartBuff,"Place Smart Buff macro",172,18,-41,function()
++    local function placeSmartBuff()
+         if not AT.PickupSmartBuffMacro then return end
+         local ok,why=AT.PickupSmartBuffMacro()
+         if ok then panel:Hide();AT.Say("Click an empty action-bar slot for Smart Buff.")
+         elseif why then AT.Say(why) end
+-    end)
++    end
++    setupButton(smartBuff,"Place Smart Buff macro",172,18,-41,placeSmartBuff)
+     makeText(smartBuff,"GameFontHighlightSmall",-79,"One cast per press.")
+     smartBuff:HookScript("OnHide",function()
+         if AT.SetSmartBuffPreview then AT.SetSmartBuffPreview(false) end
+@@ -639,6 +647,18 @@
+             choose(nextStone[AT.GetSmartBuffWarlockStone()] or "off")
+         end
+     end,false,"Choose Spellstone, Firestone, or Off for all your Warlocks. Smart Buff reminds you when the selected weapon enhancement is missing. It never uses a stone automatically.")
++    card(druid,-43,202,"Druid Smart Buff")
++    makeText(druid,"GameFontHighlightSmall",-2,"Choose which buffs to track and cast.")
++    option(druid,"smartBuffDruidMark","Mark of the Wild",-31,
++        "Track and cast Mark of the Wild. Gift of the Wild also covers this buff.",19)
++    option(druid,"smartBuffDruidThorns","Thorns",-31,
++        "Track and cast Thorns independently of Mark of the Wild.",291)
++    makeText(druid,"GameFontHighlightSmall",-65,"One missing buff per press, out of combat. You first, then nearby party and raid.")
++    setupButton(druid,"Place Smart Buff macro",172,19,-90,placeSmartBuff)
++    setupButton(druid,"Smart Buff settings",145,205,-90,function()showClassPage(1)end,false,
++        "Open the shared Smart Buff options to turn on reminders and the macro.")
++    makeText(druid,"GameFontHighlightSmall",-124,"Requires Smart Buff reminders to be enabled on the Smart Buff tab.")
++
+     option(nameplates, "vendorIcons", "Vendor Icons", -12, "Show service icons for vendors and trainers with usable nameplates. Includes fixed-size NPC names and subtitles where WoW provides editable nameplates. The quest marker is untouched.")
+     option(nameplates, "friendlyNames", "Friendly Names", -109,
+         "Use class-colored friendly player names. In dungeons and raids, use WoW’s native options when supported; the custom name size only applies outdoors.")
+--- a/NQT/SmartBuff.lua
++++ b/NQT/SmartBuff.lua
+@@ -24,7 +24,7 @@
+     innerFire={mode="self",r={588,7128,602,1006,10951,10952}},
+ }
+ local plans={
+-    DRUID={"mark"}, MAGE={"intellect","mageArmor"}, PRIEST={"fortitude","spirit","innerFire"},
++    DRUID={"mark","thorns"}, MAGE={"intellect","mageArmor"}, PRIEST={"fortitude","spirit","innerFire"},
+     WARRIOR={"shout"}, SHAMAN={"shield","earth"}, HUNTER={"hawk","trueshot"},
+     WARLOCK={"demon"}, PALADIN={}, ROGUE={},
+ }
+@@ -273,7 +273,7 @@
      end
-     table.sort(targets,rank)
-     table.sort(backups,rank)
-+    if oldA and #targets==0 and #backups==0
-+        and runtime.sameDunemaulScene(dunemaul,runtime.dunemaulScene(id,source,ctx)) then
-+        return id,targets,backups,automaticAuthority,nil,nil,oldA
-+    end
-     return id,targets,backups,automaticAuthority
+     return list
  end
- function AT.GetFocusedQuestRoutePoint()
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -11,6 +11,7 @@
- local scopeQuest, scopeTurnIn, scopeGuide, scopeWaypoint, positionLost, routeStatus, statusQuest
- local meter, metadata, travelDetail, measure, mapRoute
- local distanceSource, selectionSource, drawFailure
-+local dunemaulDisplayMuted
- local lastWalkAt,lastWalkMap
- local painted,trimSegment,trimFraction,taskArrivalAt,projectionWaitAt
- local newFocusPose,handedOffPose,indoorAuto,exteriorWake,taxiAuto
-@@ -4091,6 +4092,14 @@
+-local function inRange(spell,unit)
++local function inRange(spell,unit,requireSpellRange)
+     if unit=="player" then return true end
+     if spell and spell.mode=="unit" then
+         local r=call(C_Spell and C_Spell.IsSpellInRange,spell.id,unit)
+@@ -281,11 +281,13 @@
+         if r==true or r==1 then return true end
+         if r==false or r==0 then return false end
      end
-     local distanceOK,yards,estimated,direct=pcall(distanceStatus)
-     if not distanceOK then yards=nil end
-+    local mute=routeStatus=="routed" and selectionSource=="selected" and statusQuest==5863
-+        and not (scopeTurnIn or scopeGuide or scopeWaypoint) and mapRoute
-+        and call(AT.IsDunemaulDisplayMuted,mapRoute.path)==true or false
-+    if mute~=(dunemaulDisplayMuted==true) then
-+        dunemaulDisplayMuted=mute
-+        if frame then frame:SetAlpha(mute and 0 or 1) end
-+        if meter then meter:SetAlpha(mute and 0 or 1) end
-+    end
-     pcall(drawMeter,yards,estimated,direct)
-     pcall(updateStockQuestArrow)
-     -- Share one same-pulse visibility read. Only terminal idle consumers
-@@ -4156,6 +4165,11 @@
-     lastRefreshAt=nil
-     hide()
-     if meter then meter:Hide() end
-+    if dunemaulDisplayMuted then
-+        dunemaulDisplayMuted=false
-+        if frame then frame:SetAlpha(1) end
-+        if meter then meter:SetAlpha(1) end
-+    end
-     pcall(updateStockQuestArrow)
-     if AT.HidePinnedFerryCard then pcall(AT.HidePinnedFerryCard,true) end
-     if AT.ReleaseWorldQuestRouteState then pcall(AT.ReleaseWorldQuestRouteState)
-@@ -5307,7 +5321,14 @@
- function AT.GetOnDemandGpsStatus()
-     local diagnostic={}
-     AT.RefreshQuestRoute(gpsDiagnosticKey,diagnostic)
--    return AT.GetQuestRouteStatus(gpsDiagnosticKey,diagnostic)
-+    local status,quest,details,source,build=AT.GetQuestRouteStatus(gpsDiagnosticKey,diagnostic)
-+    -- The retained solver path is not guidance while its completed marker
-+    -- is hidden. Keep this distinction local to the explicit GPS report.
-+    if dunemaulDisplayMuted==true and status=="routed" and quest==5863 and source=="selected" then
-+        return "objective_missing",quest,
-+            "quest source: selected; location: unavailable; distance: unavailable; minimap: hidden; world map: no walking geometry",source
-+    end
-+    return status,quest,details,source,build
++    -- Druid buffs have a narrower range than UnitInRange. Unknown is not in range.
++    if requireSpellRange then return false end
+     local r,checked=call(UnitInRange,unit)
+     return checked~=true or r~=false
  end
- 
- function AT.InitQuestRoute()
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -5187,7 +5187,7 @@
-     local changed=safe(AT.HasReplacedNativeQuestTurnInPoint,quest,point.map,point.x,point.y,true)
-     return clean(changed) and changed==true
- end
--currentTargets = function(quest, map, force, warm)
-+currentTargets = function(quest, map, force, warm, priorDunemaul)
-     if quest==WAYPOINT_ID then
-         -- Read on every waypoint job validation so replacement/clear never
-         -- publishes geometry for the previous pin or reuses quest POIs.
-@@ -5250,8 +5250,13 @@
-     -- while a path is being calculated. Never show the old objective route.
-     if not force and candidateCache and not candidateCache.liveUnit and candidateCache.turnIn==turnIn and candidateCache.quest == quest and candidateCache.map == map
-         and time() < candidateCache.at + SAMPLE_SECONDS then return candidateCache end
--    local ok,id,points,backup,authority,split,firstReady = pcall(AT.GetFocusedQuestRouteTargets,map)
--    if not ok or id~=quest or type(points)~="table" then points,backup,authority,firstReady={},nil,nil,nil end
-+    local ok,id,points,backup,authority,split,firstReady,retiredDunemaul
-+    if priorDunemaul then
-+        ok,id,points,backup,authority,split,firstReady,retiredDunemaul=pcall(AT.GetFocusedQuestRouteTargets,map,priorDunemaul)
-+    else
-+        ok,id,points,backup,authority,split,firstReady=pcall(AT.GetFocusedQuestRouteTargets,map)
-+    end
-+    if not ok or id~=quest or type(points)~="table" then points,backup,authority,firstReady,retiredDunemaul={},nil,nil,nil,nil end
-     local list,signature,backups={},{turnIn and "turn-in" or "objective"},{}
-     for _, point in ipairs(points) do
-         if goodPlace(point) then
-@@ -5269,6 +5274,17 @@
-         or not exactDryRetryGoal(authority,warm.point) or warm.revalidate and not warm.revalidate()
-         or candidateCache~=warm.cache) then return end
-     local now=time()
-+    local mutedDunemaul
-+    if priorDunemaul and rawequal(retiredDunemaul,priorDunemaul) and #list==0 and #backups==0
-+        and lastGoodTargets and lastGoodTargets.quest==quest and lastGoodTargets.map==map
-+        and #lastGoodTargets.points==1
-+        and exactDryRetryGoal(lastGoodTargets.points[1],priorDunemaul) then
-+        local a,b=lastGoodTargets.points[1].dunemaulSelected,priorDunemaul.dunemaulSelected
-+        if a and b and rawequal(a.char,b.char) and rawequal(a.db,b.db) and a.epoch==b.epoch
-+            and rawequal(a.scoped,b.scoped) and rawequal(a.general,b.general) and rawequal(a.stockRead,b.stockRead) then
-+            mutedDunemaul=priorDunemaul
+ local function auraSnapshot(unit)
+-    local ids,names={},{}
++    local ids,names,unknownNames={},{},{}
+     local api=C_UnitAuras and C_UnitAuras.GetAuraDataByIndex
+     if not api and type(UnitBuff)~="function" then return end
+     for i=1,80 do
+@@ -293,24 +295,30 @@
+         if api then
+             local ok,a=pcall(api,unit,i,"HELPFUL")
+             if not ok or not ordinary(a) then return end
+-            if a==nil then return {ids=ids,names=names} end
++            if a==nil then return {ids=ids,names=names,unknownNames=unknownNames} end
+             if type(a)~="table" then return end
+             name,id=safe(a.name),safe(a.spellId)
+         else
+             local ok,n,_,_,_,_,_,_,_,_,spell=pcall(UnitBuff,unit,i)
+             if not ok or not ordinary(n) then return end
+-            if not n then return {ids=ids,names=names} end
++            if not n then return {ids=ids,names=names,unknownNames=unknownNames} end
+             name,id=n,safe(spell)
+         end
+         if type(id)~="number" and type(name)~="string" then return end
+         if type(id)=="number" then ids[id]=true end
+-        if type(name)=="string" then names[name]=true end
+-    end
+-end
+-local function hasAura(snapshot,spell)
++        if type(name)=="string" then
++            names[name]=true
++            if type(id)~="number" or id<=0 then unknownNames[name]=true end
 +        end
 +    end
-     if split==true and #list==0 and lastGoodTargets and lastGoodTargets.quest==quest and lastGoodTargets.map==map then
-         lastGoodTargets=nil -- a formerly admitted split is no longer authenticated
++end
++local function hasAura(snapshot,spell,strictIDs)
+     if not snapshot then return nil end
+     for id in pairs(spell.ids) do if snapshot.ids[id] then return true end end
+-    for name in pairs(spell.names) do if snapshot.names[name] then return true end end
++    -- Trust a readable nonmatching ID over a same-name unrelated effect.
++    -- A name-only match is still sufficient to avoid an unnecessary recast.
++    local names=strictIDs and snapshot.unknownNames or snapshot.names
++    for name in pairs(spell.names) do if names[name] then return true end end
+     return false
+ end
+ local function currentName(unit)
+@@ -355,6 +363,7 @@
+         return {}
      end
-@@ -5280,13 +5296,13 @@
+     local list,spells,units,snapshots={}, {}, recipients(),{}
++    local druid=class=="DRUID"
+     local function get(key)
+         if spells[key]==nil then spells[key]=spellFor(key) or false end
+         return spells[key] or nil
+@@ -363,9 +372,9 @@
+         local unit=r.unit
+         local spell=get(key)
+         if not spell or spell.mode=="self" and unit~="player" or spell.mode=="group" and not r.subgroup
+-            or spell.totem and call(GetTotemInfo,spell.totem)==true or not inRange(spell,unit) then return end
++            or spell.totem and call(GetTotemInfo,spell.totem)==true or not inRange(spell,unit,druid) then return end
+         if snapshots[unit]==nil then snapshots[unit]=auraSnapshot(unit) or false end
+-        if hasAura(snapshots[unit],spell)==false then
++        if hasAura(snapshots[unit],spell,druid)==false then
+             local name,realm=currentName(unit)
+             local identity=nameKey(name,realm)
+             local castUnit=(spell.mode=="unit" and unit or "player")
+@@ -395,6 +404,19 @@
+                 end
              end
          end
-         if lastGoodTargets then
--            candidateCache={quest=quest,map=map,at=now,turnIn=turnIn,points=lastGoodTargets.points,backups=lastGoodTargets.backups,key=lastGoodTargets.key,stale=true}
-+            candidateCache={quest=quest,map=map,at=now,turnIn=turnIn,points=lastGoodTargets.points,backups=lastGoodTargets.backups,key=lastGoodTargets.key,stale=true,mutedDunemaul=mutedDunemaul}
-             return candidateCache
-         end
-     end
-     candidateCache = {quest=quest, map=map, at=now, turnIn=turnIn, points=list, backups=backups, key=table.concat(signature, "|"),
-         autoAuthority=not turnIn and #list==1 and list[1]==authority and authority or nil,
--        firstNativeReady=turnIn and #list==1 and firstReady or nil}
-+        firstNativeReady=turnIn and #list==1 and firstReady or nil,mutedDunemaul=mutedDunemaul}
-     if candidateCache.autoAuthority then
-         candidateCache.warmNative={generation=warmNativeGeneration,owner=AT.char,settings=AT.db,
-             maps=C_Map,stock=C_SuperTrack,log=C_QuestLog,side=safe(UnitFactionGroup,"player")}
-@@ -6207,6 +6223,23 @@
-         and not sameRouteGoal(old.autoAuthority,to) and not sameRouteGoal(goal,to)
- end
- 
-+-- Keep the solver's existing grace lease and mute only the old view.
-+function AT.IsDunemaulDisplayMuted(path)
-+    local saved,cache=lastPublished,candidateCache
-+    local old=cache and cache.mutedDunemaul
-+    local tag=old and old.dunemaulSelected
-+    if not (tag and saved and rawequal(saved.path,path) and saved.quest==5863
-+        and saved.road==false and saved.nav=="NQTDB-dry-multiworld-faction-1"
-+        and exactDryRetryGoal(saved.target,old)
-+        and rawequal(tag.char,AT.char) and rawequal(tag.db,AT.db)
-+        and rawequal(tag.log,C_QuestLog) and rawequal(tag.maps,C_Map) and rawequal(tag.stock,C_SuperTrack)
-+        and rawequal(tag.scoped,C_QuestLog.GetNextWaypointForMap) and rawequal(tag.general,C_QuestLog.GetNextWaypoint)
-+        and rawequal(tag.stockRead,C_SuperTrack.GetSuperTrackedQuestID)
-+        and clean(OpenMap) and OpenMap==nil and clean(OpenMapAPI) and OpenMapAPI==nil
-+        and clean(MapWiseAPI) and MapWiseAPI==nil) then return false end
-+    return nativeRoutingOwner==nil and tag.epoch==nativePinPlacementRevision
-+end
-+
- function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic)
-     if not active(quest) or not goodPlace(from) or not (finite(width) and width > 0 and finite(height) and height > 0)
-         or (quest~=WAYPOINT_ID and not AT.GetFocusedQuestRouteTargets) then
-@@ -6226,6 +6259,12 @@
-     -- Do not hold or publish a route based on a different settlement
-     -- policy, even if the coordinates and provider version are identical.
-     if saved and saved.faction~=walkingFaction(saved.api) then
-+        if saved.target and saved.target.dunemaulSelected then
-+            saved.target.dunemaulSelected=nil
-+            local good=lastGoodTargets and lastGoodTargets.quest==5863 and lastGoodTargets.points[1]
-+            if good then good.dunemaulSelected=nil end
-+            if candidateCache then candidateCache.mutedDunemaul=nil end
++    elseif druid then
++        local db=AT.db
++        local mark=not db or db.smartBuffDruidMark~=false
++        local thorns=db and db.smartBuffDruidThorns==true
++        if mark or thorns then
++            for _,r in ipairs(units) do
++                if eligible(r.unit) then
++                    -- Finish the player's own selected buffs before moving to group members.
++                    if mark then check("mark",r) end
++                    if thorns then check("thorns",r) end
++                end
++            end
 +        end
-         lastPublished,lastRouteProgress,saved=nil,nil,nil
-     end
-     if state and state.faction~=walkingFaction(state.api) then clear() end
-@@ -6235,7 +6274,10 @@
-         AT.CancelQuestWalking()
-         saved=nil
-     end
--    local cache, freshBackup = currentTargets(quest, from.map)
-+    local priorDunemaul=quest==5863 and saved and saved.quest==quest and saved.map==1446
-+        and saved.road==false and saved.nav=="NQTDB-dry-multiworld-faction-1" and not saved.turnIn
-+        and saved.target and saved.target.dunemaulSelected and saved.target or nil
-+    local cache, freshBackup = currentTargets(quest, from.map,nil,nil,priorDunemaul)
-     local ready=from.selectedReadyPaint
-     if ready and (cache.stale or not cache.turnIn or #cache.points~=1 or cache.liveUnit
-         or not exactDryRetryGoal(cache.points[1],ready.goal) or safe(ready.current)~=true) then return nil,nil,"position" end
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -708,7 +708,13 @@
-     if not modeWake.serving then modeWake.clear() end
-     clearStitchedWake()
-     worldRouteDisplay=type(reason)=="string" and reason or "hidden"
--    if overlay then call(overlay.Hide,overlay) end
-+    if overlay then
-+        call(overlay.Hide,overlay)
-+        if overlay.nqtDunemaulMuted then
-+            overlay:SetAlpha(1)
-+            overlay.nqtDunemaulMuted=nil
-+        end
-+    end
-     if lines then
-         for _,line in ipairs(lines) do
-             if line.nqtShown then
-@@ -3774,6 +3780,12 @@
      else
-         stockChartInk.paint=nil
-     end
-+    local mute=quest==5863 and kind=="selected" and walk and not (pad or m or stitch or ownCanvas)
-+        and call(AT.IsDunemaulDisplayMuted,snapshot.path)==true or false
-+    if mute~=(overlay.nqtDunemaulMuted==true) then
-+        overlay:SetAlpha(mute and 0 or 1)
-+        overlay.nqtDunemaulMuted=mute
-+    end
-     if text or used>0 then overlay:Show() else overlay:Hide() end
-     if used==0 and clippedStrokes then armClippedStitchedPin(map,stitch,id,port,snapshot,w,h,clippedStrokes) end
+         for _,planned in ipairs(plans[class]) do
+             local key=planned
+@@ -484,7 +506,7 @@
+     overlay:SetShown(preview==true or entry~=nil)
  end
---- a/NQT/WritCompletion.lua
-+++ b/NQT/WritCompletion.lua
-@@ -42,6 +42,7 @@
- local tooltipLine = "Already Completed"
- local cleanTexture = "Interface\\AddOns\\NQT\\WritBlocked.tga"
- local eventFrame, scheduled, tooltipProcessor, classicHook
-+local running=false
- local queueRefresh
- 
- local function hook(obj, method, callback)
-@@ -51,6 +52,10 @@
- local function hide(owner)
-     local overlay = owner and overlays[owner]
-     if overlay then overlay:Hide() end
-+end
-+
-+local function hideFromHook(owner)
-+    if enabled() then hide(owner) end
+ local function updateReminderClick(entry)
+-    if not clicker or call(InCombatLockdown)==true then return end
++    if not clicker or call(InCombatLockdown) then return end
+     if preview or not entry or not entry.unit or not entry.id or not overlay:IsShown() then
+         clicker.bound=nil;clicker:Hide();clicker:SetAttribute("type1",nil)
+         clicker:SetAttribute("spell1",nil);clicker:SetAttribute("unit1",nil)
+@@ -510,7 +532,7 @@
+     clicker:Show()
  end
- 
- local function paint(owner, icon, item)
-@@ -71,6 +76,7 @@
- end
- 
- local function paintBag(button)
-+    if not enabled() then return end
-     local bag,slot=call(button.GetBagID,button),call(button.GetID,button)
-     if type(bag)~="number" or bag%1~=0 or type(slot)~="number" or slot<1 or slot%1~=0
-         or not (bag>=0 and bag<=(NUM_BAG_SLOTS or 4) or (Enum and Enum.BagIndex and bag==Enum.BagIndex.ReagentBag)) then
-@@ -94,7 +100,7 @@
-         hook(button,"Update",paintBag)
-         if type(button.HookScript)=="function" then
-             pcall(button.HookScript,button,"OnShow",paintBag)
--            pcall(button.HookScript,button,"OnHide",hide)
-+            pcall(button.HookScript,button,"OnHide",hideFromHook)
-         end
-     end
-     paintBag(button)
-@@ -147,7 +153,7 @@
- end
- 
- local function addTooltip(tooltip, id)
--    if tooltip~=_G.GameTooltip and tooltip~=_G.ItemRefTooltip then return end
-+    if not enabled() or (tooltip~=_G.GameTooltip and tooltip~=_G.ItemRefTooltip) then return end
-     local _, link=call(tooltip.GetItem,tooltip)
-     local linked=itemID(link)
-     id=itemID(id)
-@@ -167,13 +173,13 @@
-                 pcall(tip.HookScript,tip,"OnTooltipSetItem",addTooltip)
-             end
-             hook(tip,"SetBagItem",function(t,b,s)
--                addTooltip(t,call(C_Container and C_Container.GetContainerItemID,b,s))
-+                if enabled() then addTooltip(t,call(C_Container and C_Container.GetContainerItemID,b,s)) end
-             end)
-             hook(tip,"SetAuctionItem",function(t,kind,index)
--                addTooltip(t,call(_G.GetAuctionItemLink,kind,index))
-+                if enabled() then addTooltip(t,call(_G.GetAuctionItemLink,kind,index)) end
-             end)
-             hook(tip,"SetItemKey",function(t,key)
--                addTooltip(t,type(key)=="table" and key.itemID or key)
-+                if enabled() then addTooltip(t,type(key)=="table" and key.itemID or key) end
-             end)
-             hook(tip,"SetHyperlink",addTooltip)
-         end
-@@ -181,7 +187,7 @@
-     if not tooltipProcessor and TooltipDataProcessor and Enum and Enum.TooltipDataType
-         and Enum.TooltipDataType.Item and type(TooltipDataProcessor.AddTooltipPostCall)=="function" then
-         tooltipProcessor=pcall(TooltipDataProcessor.AddTooltipPostCall,Enum.TooltipDataType.Item,function(t,data)
--            addTooltip(t,type(data)=="table" and data.id)
-+            if enabled() then addTooltip(t,type(data)=="table" and data.id) end
-         end)
-     end
- end
-@@ -194,7 +200,11 @@
- end
- 
- local function watchHide(frame, callback)
--    if type(frame.HookScript)=="function" then pcall(frame.HookScript,frame,"OnHide",callback) end
-+    if type(frame.HookScript)=="function" then
-+        pcall(frame.HookScript,frame,"OnHide",function(owner)
-+            if enabled() then callback(owner) end
-+        end)
-+    end
- end
- 
- local function refreshClassicAuction()
-@@ -248,7 +258,8 @@
- end
- 
- local function paintCell(cell,itemKey)
--    if not enabled() or hasPending(cell.pendingItemID) then hide(cell);return end
-+    if not enabled() then return end
-+    if hasPending(cell.pendingItemID) then hide(cell);return end
-     local id=keyID(itemKey)
-     if not questID(id) or id~=keyID(rowKey(cell.rowData)) then hide(cell);return end
-     -- Stock blanks the row label when a key is pending, but may leave the old
-@@ -267,8 +278,10 @@
-         if not hooked[row] and not call(InCombatLockdown) then
-             hooked[row]=true
-             hook(row,"UpdateDisplay",paintCell)
--            hook(row,"ClearDisplay",hide)
--            hook(row,"Populate",function(cell,data) paintCell(cell,rowKey(data)) end)
-+            hook(row,"ClearDisplay",hideFromHook)
-+            hook(row,"Populate",function(cell,data)
-+                if enabled() then paintCell(cell,rowKey(data)) end
-+            end)
-             watchHide(row,hide)
-         end
-         paintCell(row,rowKey(row.rowData))
-@@ -295,12 +308,13 @@
- end
- 
- local function paintDisplay(display)
-+    if not enabled() then return end
-     local button=display.ItemButton
-     if not button then return end
-     modernOwners[button]=true
-     -- SetItemKey can leave the last listing's link and icon visible until
-     -- the selected item's metadata loads; never mark the previous listing.
--    if not enabled() or hasPending(display.pendingItemKey) then hide(button);return end
-+    if hasPending(display.pendingItemKey) then hide(button);return end
-     paint(button,button.icon or button.Icon,call(display.GetItemID,display) or call(display.GetItemLink,display))
- end
- 
-@@ -310,7 +324,7 @@
-         hooked[display]=true
-         hook(display,"SetItemInternal",paintDisplay)
-         hook(display,"SetItemKey",paintDisplay)
--        hook(display,"Reset",function(d) hide(d.ItemButton) end)
-+        hook(display,"Reset",function(d) if enabled() then hide(d.ItemButton) end end)
-         watchHide(display,function(d) hide(d.ItemButton) end)
-     end
-     paintDisplay(display)
-@@ -335,18 +349,28 @@
-     end
- end
- 
-+local function cancelRefresh()
-+    local old=scheduled
-+    scheduled=nil
-+    if old and old.timer then call(old.timer.Cancel,old.timer) end
-+end
-+
- queueRefresh=function()
--    if scheduled or not enabled() then return end
--    scheduled=true
-+    if scheduled or not running or not enabled() then return end
-+    local ticket={}
-+    scheduled=ticket
-     local function run()
-+        if scheduled~=ticket then return end
-         scheduled=nil
--        if not enabled() then return end
-+        if not running or not enabled() then return end
-         hookTooltips()
-         refreshBags()
-         refreshClassicAuction()
-         refreshModernAuction()
-     end
--    if C_Timer and C_Timer.After then C_Timer.After(0,run) else run() end
-+    if C_Timer and type(C_Timer.NewTimer)=="function" then ticket.timer=C_Timer.NewTimer(0,run)
-+    elseif C_Timer and type(C_Timer.After)=="function" then C_Timer.After(0,run)
-+    else run() end
- end
- 
- local events={"ADDON_LOADED","BAG_OPEN","BAG_UPDATE_DELAYED","PLAYER_ENTERING_WORLD","PLAYER_REGEN_ENABLED",
-@@ -356,6 +380,9 @@
- 
- function AT.RefreshWritCompletion()
-     if not enabled() then
-+        cancelRefresh()
-+        if not running then return end
-+        running=false
-         if eventFrame then eventFrame:UnregisterAllEvents() end
-         for owner in pairs(overlays) do hide(owner) end
-         for tip in pairs(tooltips) do call(tip.Hide,tip);tooltips[tip]=nil end
-@@ -364,10 +391,14 @@
-     if not eventFrame then
-         eventFrame=CreateFrame("Frame")
-         eventFrame:SetScript("OnEvent",function(_,event)
-+            if not running or not enabled() then return end
-             if event=="AUCTION_HOUSE_CLOSED" then clearAuction();return end
-             queueRefresh()
-         end)
-     end
--    for _,event in ipairs(events) do pcall(eventFrame.RegisterEvent,eventFrame,event) end
-+    if not running then
-+        running=true
-+        for _,event in ipairs(events) do pcall(eventFrame.RegisterEvent,eventFrame,event) end
-+    end
-     queueRefresh()
- end
+ local function createReminderClicker()
+-    if type(RegisterStateDriver)~="function" or call(InCombatLockdown)==true then return end
++    if type(RegisterStateDriver)~="function" or call(InCombatLockdown) then return end
+     local b=call(CreateFrame,"Button",nil,UIParent,"SecureActionButtonTemplate,SecureHandlerStateTemplate")
+     if not b then return end
+     b:Hide();b:EnableMouse(true);b:SetFrameStrata("HIGH")
+@@ -713,7 +735,7 @@
+     local enabled=AT.db.enabled~=false and AT.db.smartBuffEnabled==true
+     local class=shortClass()
+     local hunter=AT.db.enabled~=false and class=="HUNTER"
+-    local fighting=call(InCombatLockdown)==true
++    local fighting=not not call(InCombatLockdown)
+     refreshBuffWatch(enabled,hunter,fighting and (syncedBody~=nil or clicker~=nil))
+     local plan=enabled and makePlan(class) or nil
+     local melee=enabled and class=="HUNTER" and hunterMeleeReminder()

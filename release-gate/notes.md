@@ -1,6 +1,4 @@
-## Nexus Quest Tools 1.5.1962
+## Nexus Quest Tools 1.5.1963
 
-- Level Guide can recommend a zone and a specific recorded quest contact even with an empty quest log. Recorded leads are labeled as scouting, not live pickups, and stronger verified actions still take priority. Top 10 remains available for comparison.
-- Corrected eight outdoor quest recommendations so stale markers can’t send you to pickups whose required quest hand-ins are still unresolved.
-- In The Dunemaul Compound, the Stock map and minimap stop directing you to a confirmed completed Enforcer when no replacement is verified. GPS no longer reports that retired leg; a verified next objective or manual pin still takes priority.
-- Low Ammo Icon and Writ Completion stop doing their own background work when disabled. Ammo preview and nearby vendor alerts remain independent, and Writ bag and Auction House checks still work when enabled.
+- Added Druid under Classes. Mark of the Wild and Thorns can be enabled separately. Mark stays on by default; Thorns is opt-in.
+- The existing Smart Buff macro tracks enabled buffs and offers one missing buff per press, starting with yourself before eligible group members. Gift of the Wild counts for Mark, not Thorns.
