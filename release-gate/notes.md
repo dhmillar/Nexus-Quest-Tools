@@ -1,4 +1,4 @@
-## Nexus Quest Tools 1.5.1980
+## Nexus Quest Tools 1.5.1981
 
-- Leveling Guide’s Compare preview can now show the exact nearby quest that would cover your remaining XP on its own. Review its giver, objective and hand-in, then return to the original bundle. This doesn’t change the Atlas recommendation or accept the quest.
-- After a taxi ride, verified local stock map-pin routes can resume as soon as WoW hands back control. The addon uses the same walking route; uncertain positions still wait for the normal refresh.
+- The Leveling Guide’s Atlas can now show the verified next quest when a confirmed quest reward and a level-up arrive close together. It won’t treat a level-up by itself as proof a quest was turned in.
+- For verified active quest routes, the map and minimap now switch to the next objective as soon as its marker settles after a brief loading gap, without waiting for the regular quest refresh.
