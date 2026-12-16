@@ -1,383 +1,76 @@
-diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -2017,6 +2017,12 @@
-     for _,p in ipairs(places) do byID[p.id]=p end
-     local outgoing,incoming,carriedField,unreadField={},{},{},{}
-     local playerPlace=byID[currentPlace]
-+    local function reviewedObject(q,g)
-+        if g.npc~=nil or not AT.MatchLevelGuideRecordedObject then return end
-+        local stamp=snapshot.levelingOfferIdentity
-+        local side=stamp and (stamp.faction=="Alliance" and 1 or stamp.faction=="Horde" and 2)
-+        return AT.MatchLevelGuideRecordedObject(q.id,q.name,g,side)
-+    end
-     for _,p in ipairs(places) do
-         if p.kind=="zone" then
-             for _,q in ipairs(p.quests or {}) do
-@@ -2153,6 +2159,7 @@
-                                 actorEvidence=actorEvidence,groupAdvice=advice,nearbyParty=matchedNearby,
-                                 partyDeferred=partyDeferred or nil,
-                                 recordedPoint=not proof and ("%.1f, %.1f"):format(g.x*100,g.y*100) or nil,
-+                                recordedObject=recorded and reviewedObject(q,g) or nil,
-                                 recordedWorkChart=recorded and areaLessCatalogChart(q,p,snapshot) or nil,
-                                 offerPlaceName=proof and offer.id~=p.id and safeTitle(offer.name) or nil,
-                                 crossChartWork=outgoing[q]==p and safeTitle(p.name) or nil,
-@@ -9855,11 +9862,16 @@
-         place(self.summary,self,15,68,width-31,body);place(self.next,self,15,72+body,width-31,note)
-         place(self.action,self,15,y,159,28)
-         self.catalogJourney=true
--        self.tag:SetText("LEVELING PLAN / RECORDED START")
-+        self.tag:SetText(plan.object and "LEVELING PLAN / RECORDED OBJECT" or "LEVELING PLAN / RECORDED START")
-         self.title:SetText("Leveling option: "..plan.zone)
-         if plan.quest then
--            self.summary:SetText(("%s %s about %s%s."):format(plan.here and "First stop: ask" or "Recorded contact: ask",
--                plan.actor,plan.quest,plan.point and (" ("..plan.point..")") or ""))
-+            if plan.object then
-+                self.summary:SetText(("%s %s for %s%s."):format(plan.here and "First stop: check the object" or "Recorded object: check",
-+                    plan.actor,plan.quest,plan.point and (" (approx. "..plan.point..")") or ""))
-+            else
-+                self.summary:SetText(("%s %s about %s%s."):format(plan.here and "First stop: ask" or "Recorded contact: ask",
-+                    plan.actor,plan.quest,plan.point and (" ("..plan.point..")") or ""))
-+            end
-         else
-             self.summary:SetText(plan.blocked and "Scout this zone; recorded prerequisites are still unfinished."
-                 or plan.uncertain and "Scout this zone; prerequisite completion is not verified."
-@@ -11665,6 +11677,71 @@
-         if not x or not y then return not x and not y end
-         return x.map==y.map and x.x==y.x and x.y==y.y and x.entity==y.entity
-     end
-+    -- This is a separate review, not a rank or a change to party mode.
-+    function frame:LocalGroupReviewContext(s,scope)
-+        if not s then return end
-+        local stamp=s.levelingOfferIdentity
-+        local version,build=read(GetBuildInfo)
-+        build=(type(build)=="string" or type(build)=="number") and tonumber(build)
-+        return version=="1.60.1" and (build==71139 or build==71309 or build==71346)
-+            and self.areaMode=="topZones" and scope and scope==self.levelingUnlockScope
-+            and w:IsShown() and self:IsShown() and areaPicker:IsShown() and s==w.result
-+            and AT.db and AT.db.enabled~=false and w.size==1 and s.size==1
-+            and (w.partyAuto==false or w.partyAuto==true and read(IsInGroup)==false and read(IsInRaid)==false)
-+            and stamp and stamp.owner==AT.char and stamp.guid and stamp.guid==characterKey()
-+            and (stamp.faction=="Alliance" or stamp.faction=="Horde") and stamp.faction==read(UnitFactionGroup,"player")
-+            and id(s.level) and s.level<60 and stamp.level==s.level and s.level==read(AT.GetLiveLevelGuideLevel)
-+            and id(s.currentMap) and s.currentPlaceID=="zone:"..s.currentMap and s.rawPlayerMap==s.currentMap
-+            and stamp.rawMapID==s.rawPlayerMap and s.rawPlayerMap==read(C_Map and C_Map.GetBestMapForUnit,"player")
-+            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
-+    end
-+    function frame:LocalGroupReviewEvidence(s,a,scope)
-+        if not (s and a and a.here and a.kind=="zone" and a.id==s.currentPlaceID and a.map==s.currentMap
-+            and AT.LevelingPartyDeferredArea(a) and self:LocalGroupReviewContext(s,scope)
-+            and id(questlogSlots(C_QuestLog,s))) then return end
-+        local stamp=s.levelingOfferIdentity
-+        local side=stamp.faction=="Alliance" and 1 or 2
-+        for i,r in ipairs(a.rows) do
-+            if i>18 then break end
-+            local src=r.actionable and r.action=="pick_up" and r.partyDeferred and not knownNoXP(r) and a.sources[r.id]
-+            local q=src and src.quest
-+            local g=q and q.giver
-+            local point=q and q.levelingOfferPoints and q.levelingOfferPoints[a.id]
-+            if q and id(r.id) and q.id==r.id and q.confirmed and q.status=="Pick up" and not q.held
-+                and src.offerMap==a.map and src.offerPlaceID==a.id and q.journeyOffers and q.journeyOffers[a.id]=="map_offer"
-+                and (r.groupAdvice==true or id(r.groupAdvice) and r.groupAdvice>1)
-+                and type(point)=="table" and point.stockAnonymous and point.map==a.map and g and g.map==a.map
-+                and id(g.entity) and safeTitle(g.name) and point.x==g.x and point.y==g.y
-+                and type(g.x)=="number" and g.x>0 and g.x<1 and type(g.y)=="number" and g.y>0 and g.y<1 then
-+                local exact=g.npc==g.entity and point.catalogEntity==g.entity and point.catalogActor==g.name
-+                if g.npc==nil and point.catalogEntity==nil then
-+                    local found,conflict=false,false
-+                    for _,list in ipairs({AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[r.id] or {},
-+                        AT.LevelGuideMoreOffers and AT.LevelGuideMoreOffers[r.id] or {}}) do
-+                        for _,record in ipairs(list) do
-+                            if record[1]==a.map and (record[4]==0 or record[4]==side) then
-+                                if record[7]==1 and record[5]==g.entity and record[6]==g.name
-+                                    and record[2]==g.x and record[3]==g.y then found=true else conflict=true end
-+                            end
-+                        end
-+                    end
-+                    exact=found and not conflict
-+                end
-+                if exact then
-+                    return {snapshot=s,scope=scope,area=a,item=r,entity=g.entity,x=g.x,y=g.y,actor=g.name,
-+                        map=a.map,owner=stamp.owner,guid=stamp.guid,level=s.level,faction=stamp.faction,
-+                        auto=w.partyAuto,advice=r.groupAdvice}
-+                end
-+            end
-+        end
-+    end
-+    function frame:SameLocalGroupReview(a,b)
-+        return a and b and a.scope==b.scope and a.area.id==b.area.id and a.map==b.map
-+            and a.item.id==b.item.id and a.entity==b.entity and a.actor==b.actor
-+            and a.item.name==b.item.name and a.x==b.x and a.y==b.y and a.advice==b.advice
-+            and a.owner==b.owner and a.guid==b.guid and a.faction==b.faction
-+            and a.auto==b.auto and a.level==b.level
-+    end
-     local function trackProspect(row)
-         local area,item=row.area,row.item
-         if not (w:IsShown() and areaPicker:IsShown() and row:IsShown() and row.browse:IsShown()
-@@ -11689,12 +11766,60 @@
-         areaNotice=not success and "Tracking unavailable. Your current navigation was kept." or nil
-         frame:Update()
-     end
-+    function frame:CanShowRecordedStartMap(s)
-+        local stamp=s and s.levelingOfferIdentity
-+        local faction=stamp and stamp.faction
-+        local version,build=read(GetBuildInfo)
-+        build=(type(build)=="string" or type(build)=="number") and tonumber(build)
-+        return stamp and stamp.owner==AT.char and stamp.guid==characterKey() and stamp.guid
-+            and (faction=="Alliance" or faction=="Horde") and stamp.level==s.level
-+            and id(s.rawPlayerMap) and id(s.currentMap) and stamp.rawMapID==s.rawPlayerMap
-+            and read(GetLocale)=="enUS" and version=="1.60.1"
-+            and (build==71139 or build==71309 or build==71346)
-+    end
-+    function frame:RecordedStartMapCurrent(s)
-+        local stamp=s and s.levelingOfferIdentity
-+        return self.areaMode=="topZones" and w:IsShown() and self:IsShown() and areaPicker:IsShown()
-+            and s==w.result and self:CanShowRecordedStartMap(s)
-+            and stamp.faction==read(UnitFactionGroup,"player") and stamp.level==read(AT.GetLiveLevelGuideLevel)
-+            and stamp.rawMapID==read(C_Map and C_Map.GetBestMapForUnit,"player")
-+            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
-+    end
-+    function frame:OpenReviewedObjectMap(snapshot,quest,giver,object)
-+        if not (self:RecordedStartMapCurrent(snapshot) and id(quest) and giver and id(object)
-+            and w.searchTab and w.searchTab:IsVisible() and w.questSearchPanel) then return end
-+        -- The existing Search provider is the only authority for an
-+        -- embedded preview. Do not use the catalog coordinate as a pin.
-+        local data=read(AT.GetLevelGuideQuestSearchGivers,quest,true)
-+        local p=data and data.reason=="object" and data.objectPreview
-+        local side=snapshot.levelingOfferIdentity.faction=="Alliance" and 1 or 2
-+        if not (p and p.quest==quest and p.object==object and p.character==AT.char
-+            and p.owner==characterKey() and p.side==side and p.map==giver.map
-+            and p.x==giver.x and p.y==giver.y and p.name==giver.name) then return end
-+        local hits=read(AT.QueryLevelGuideQuestSearch,"#"..quest,nil,0,1)
-+        local exact=hits and hits.total==1 and hits.rows and hits.rows[1]
-+        if not (exact and exact.id==quest and self:RecordedStartMapCurrent(snapshot)) then return end
-+        read(w.searchTab:GetScript("OnClick"),w.searchTab,"LeftButton")
-+        local pane=w.questSearchPanel
-+        if w.mode=="questSearch" and pane:IsVisible() then
-+            pane:Select(exact,false)
-+            return true
-+        end
-+    end
-     local function openRankedMap(row)
-         local area,item,shownMap=row.area,row.item,row.chart
-+        local pressed=row.map.objectPress
-+        row.map.objectPress=nil
-+        local object=row.recordedMapObject
-+        local objectClick=object or pressed and pressed~=false
-         if not (w:IsShown() and frame:IsShown() and areaPicker:IsShown() and focusedArea
-             and row:IsShown() and row.map:IsShown() and area and item and id(shownMap)
-             and area==focusedArea
-             and row.mapOwner==AT.char and row.mapCharacter==characterKey()) then return end
-+        local before=w.result
-+        if objectClick and not (object and pressed and pressed.quest==item.id
-+            and pressed.area==area.id and pressed.chart==shownMap and pressed.object==object
-+            and pressed.snapshot==before and frame:RecordedStartMapCurrent(before)) then return end
-         -- Recheck the same ranked area, quest, phase and chart on click;
-         -- an in-flight log event must not turn an old hand-in into a map
-         -- for a different phase. This never creates or changes a route.
-@@ -11702,6 +11827,17 @@
-         local opened
-         for _,q in ipairs(fresh and fresh.rows or {}) do
-             if q.id==item.id and q.action==item.action and (not area.prospects or sameStart(area,item,fresh,q)) then
-+                if objectClick then
-+                    local source=fresh.sources[q.id]
-+                    local g=source and source.quest.giver
-+                    if q.action=="investigate" and not q.actionable and q.recordedObject==object
-+                        and fresh.map==shownMap and g and g.map==shownMap
-+                        and w.result.rawPlayerMap==before.rawPlayerMap
-+                        and w.result.levelingOfferIdentity
-+                        and w.result.levelingOfferIdentity.faction==before.levelingOfferIdentity.faction
-+                        and frame:OpenReviewedObjectMap(w.result,q.id,g,object) then return end
-+                    break -- no zone-map fallback on a changed object receipt
-+                end
-                 local chart,quest,phase=rankedMap(fresh,q,w.result)
-                 if fresh.prospects and q.action=="investigate" and fresh.map==shownMap then
-                     opened=read(AT.ViewLevelingProspectZone,shownMap)
-@@ -12054,7 +12190,8 @@
-         local plan={zone=area.name,actor=best and best.giver,quest=best and best.name,
-             id=best and best.id,prerequisite=prerequisite,
-             count=stats[area.id].starts,here=area.here==true,blocked=blocked,uncertain=uncertain,
--            point=best and best.recordedPoint,nearby=alternate and ("%s (%d recorded)"):format(alternate,nearby.starts),
-+            point=best and best.recordedPoint,object=best and best.recordedObject,
-+            nearby=alternate and ("%s (%d recorded)"):format(alternate,nearby.starts),
-             prior=best and best.projected and best.projected.paidGate and safeTitle(best.projected.priorTitle),
-             estimate=quest and id(quest.levelingEstimatedXP) and quest.levelingEstimatedXP or nil}
-         self.catalogJourneyPlan=plan
-@@ -12145,6 +12282,11 @@
-         end)
-         row.preview:ClearAllPoints();row.preview:SetPoint("RIGHT",row,"RIGHT",-88,0)
-         row.map=theme.button(row,"Map",76,20,0,0,function() openRankedMap(row) end)
-+        row.map:SetScript("OnMouseDown",function(self,mouse)
-+            if mouse~="LeftButton" then self.objectPress=nil;return end
-+            self.objectPress=row.recordedMapObject and row.item and row.area and {object=row.recordedMapObject,
-+                quest=row.item.id,area=row.area.id,chart=row.chart,snapshot=w.result} or false
-+        end)
-         row.map:ClearAllPoints();row.map:SetPoint("RIGHT",row,"RIGHT",-88,0)
-         row.map:Hide()
-         row.browse=theme.button(row,"Browse",76,20,0,0,function()
-@@ -12177,8 +12319,38 @@
-     pageBack:ClearAllPoints();pageBack:SetPoint("BOTTOMRIGHT",areaPicker,"BOTTOMRIGHT",-76,AREA_FOOTER_INSET)
-     local pageNext=theme.button(areaPicker,"Next",54,AREA_BUTTON_HEIGHT,0,0,function()switchPage(1)end)
-     pageNext:ClearAllPoints();pageNext:SetPoint("BOTTOMRIGHT",areaPicker,"BOTTOMRIGHT",-14,AREA_FOOTER_INSET)
-+    local groupReview=theme.button(areaPicker,"Group-only quests here",188,AREA_BUTTON_HEIGHT,0,0,function(btn)
-+        local p,pressed=areaPicker.localGroupReview,btn.groupReviewPress
-+        btn.groupReviewPress=nil
-+        if not (btn:IsVisible() and p and pressed and p.snapshot==pressed.snapshot
-+            and frame:SameLocalGroupReview(pressed,p) and not areaChoice
-+            and frame:GetLevelingUnlockScope()==p.scope
-+            and frame:LocalGroupReviewContext(p.snapshot,p.scope)) then return end
-+        local index=(areaPage-1)*areaPageSize
-+        local fresh=freshRankedArea(p.area)
-+        local after=fresh and frame:LocalGroupReviewEvidence(w.result,fresh,p.scope)
-+        if frame:SameLocalGroupReview(p,after) then
-+            areaPicker.localGroupReturn={scope=p.scope,area=fresh.id,index=index,owner=p.owner,
-+                guid=p.guid,map=p.map,level=p.level,faction=p.faction,auto=p.auto}
-+            areaChoice,areaPage,areaNotice=fresh,1,"Group-only offers here; not included in your Solo plan."
-+        end
-+        frame:Update()
-+    end)
-+    groupReview:ClearAllPoints();groupReview:SetPoint("BOTTOMLEFT",areaPicker,"BOTTOMLEFT",14,AREA_FOOTER_INSET)
-+    groupReview:SetScript("OnMouseDown",function(btn,mouse)
-+        btn.groupReviewPress=mouse=="LeftButton" and areaPicker.localGroupReview or nil
-+    end)
-+    groupReview:Hide()
-+    areaPicker.localGroupButton=groupReview
-     local chooseAreas=theme.button(areaPicker,"All areas",90,21,0,0,function()
--        nextAreaPreviewRecord,nextAreaPreviewSteps=nil,nil;areaChoice,areaPage,areaNotice=nil,1,nil;frame:Update()
-+        local back=areaPicker.localGroupReturn
-+        areaPicker.localGroupReturn=nil
-+        local restore=back and areaChoice and areaChoice.id==back.area
-+            and frame:LocalGroupReviewContext(w.result,back.scope) and back.owner==AT.char
-+            and back.guid==characterKey() and back.map==w.result.currentMap and back.level==w.result.level
-+            and back.auto==w.partyAuto and back.faction==w.result.levelingOfferIdentity.faction
-+        local page=restore and 1+math.floor(back.index/areaPageSize) or 1
-+        nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage,areaNotice=nil,nil,nil,page,nil;frame:Update()
-     end)
-     chooseAreas:ClearAllPoints();chooseAreas:SetPoint("BOTTOMLEFT",areaPicker,"BOTTOMLEFT",14,AREA_FOOTER_INSET)
-     if theme.wheel then
-@@ -15041,6 +15213,7 @@
-         areaTitle:Show();areaHint:Show()
-         local output={}
-         local comparisonRanks,groupComparisons,catalogRanks,catalogByArea
-+        areaPicker.localGroupReview=nil;areaPicker.localGroupButton:Hide()
-         local recordedPreview=selected and recordedOnly and #selected.rows==0 and #selected.blocked==0
-         local leadButton=areaPicker.leadToggle
-         local canBrowseLeads=leadButton and selected and not capped and not selected.heldOnly
-@@ -15101,8 +15274,9 @@
-             end
-             local catalog
-             catalog,catalogByArea=comparison:CatalogOrder(areas,level)
--            local other,materials={},{}
-+            local other,materials,current={},{},nil
-             for _,a in ipairs(areas) do
-+                if a.here and a.id==w.result.currentPlaceID and AT.LevelingPartyDeferredArea(a) then current=a end
-                 if not comparisonRanks[a.id] then
-                     if (a.materialChecks or 0)>0 then materials[#materials+1]=a
-                     elseif catalogByArea[a.id].starts==0
-@@ -15139,6 +15313,24 @@
-                 if #output>=10 then break end
-                 output[#output+1]=a
-                 if AT.LevelingPartyDeferredArea(a) then groupComparisons=true end
-+            end
-+            -- Keep all ten ranks and their paging as-is. A positively
-+            -- observed local group offer displaced by unconfirmed catalog
-+            -- rows gets its own optional review, never a solo forecast.
-+            if current and #output==10 and next(catalogRanks) then
-+                local shown=false
-+                for _,a in ipairs(output) do if a.id==current.id then shown=true;break end end
-+                if not shown then
-+                    local p=frame:LocalGroupReviewEvidence(w.result,current,frame:GetLevelingUnlockScope())
-+                    if p then
-+                        areaPicker.localGroupReview=p
-+                        local groupReview=areaPicker.localGroupButton
-+                        local width=read(groupReview.caption.GetUnboundedStringWidth,groupReview.caption)
-+                        groupReview:SetWidth(type(width)=="number" and width>=0 and width<10000
-+                            and math.max(188,math.min(260,math.ceil(width)+16)) or 218)
-+                        groupReview:Show()
-+                    end
-+                end
-             end
-         elseif not automaticPayout and not nearbyFinish and not afterRun and not finalObjective and not visitWork and not chapterReview and not autoNext
-             and not scoutRecovery and (not planner or knownLocation) then
-@@ -15349,11 +15541,17 @@
-         areaPage=math.min(areaPage,maxPage)
-         pageBack:SetShown(areaPage>1);pageNext:SetShown(areaPage<maxPage)
-         chooseAreas:SetShown(selected~=nil and not planner);browseArea:SetShown(selected~=nil and not prospectView)
-+        local reviewedStartMap=top and selected and selected.prospects and frame:CanShowRecordedStartMap(w.result)
-         for i,row in ipairs(list) do
-             local item=i<=areaPageSize and output[(areaPage-1)*areaPageSize+i] or nil
-             row.area=selected or item
-             row.item=item
--            row.chart,row.mapOwner,row.mapCharacter=nil,nil,nil
-+            if row.recordedMapObject then
-+                row.map.caption:SetText("Map")
-+                row.map:SetWidth(76)
-+                row.map:ClearAllPoints();row.map:SetPoint("RIGHT",row,"RIGHT",-88,0)
-+            end
-+            row.chart,row.mapOwner,row.mapCharacter,row.recordedMapObject=nil,nil,nil,nil
-             row.browseOwner,row.browseCharacter=nil,nil
-             row.map:Hide()
-             row:EnableMouse(item~=nil and (item.action=="locked_followup" or item.action=="materials_check"))
-@@ -15434,7 +15632,9 @@
-                     row.preview:Hide();row.browse:Hide()
-                 elseif selected then
-                     local summaries={turn_in="Turn in",objective="Do objectives",pick_up="Pick up"}
--                    local stage=item.action=="investigate" and item.giver and ("Check with "..item.giver) or summaries[item.action] or "Review"
-+                    local stage=item.action=="investigate" and item.giver
-+                        and ((item.recordedObject and "Interact with " or "Check with ")..item.giver)
-+                        or summaries[item.action] or "Review"
-                     local reason=item.blockedReason=="log_full" and " | Waiting for quest-log space"
-                         or item.blockedReason=="capacity_unknown" and " | Quest-log space unknown"
-                         or selected.prospects and not item.actionable and " | Offer unconfirmed"
-@@ -15477,7 +15677,8 @@
-                     end
-                     local group=groupNotice(item.groupAdvice)
-                     row.detail:SetText(item.recordedDetail or not selected.prospects and item.action=="investigate" and ("Check with "..item.giver.." | Offer unconfirmed")
--                        or stage..source..(item.recordedPoint and " | "..item.recordedPoint or "")..reason
-+                        or stage..source..(not item.recordedObject and item.recordedPoint and " | "..item.recordedPoint or "")..reason
-+                            ..(item.recordedObject and item.recordedPoint and " | Approx. "..item.recordedPoint or "")
-                             ..(group and (" | "..group) or "")..xp)
-                     local track=selected.prospects and forecastTrack(selected,item)
-                     local slots=track and questlogSlots(C_QuestLog,w.result)
-@@ -15489,6 +15690,18 @@
-                     elseif selected.prospects and item.action=="investigate" then row.chart=selected.map end
-                     if id(row.chart) then
-                         row.mapOwner,row.mapCharacter=AT.char,characterKey()
-+                        if top and selected.prospects and item.recordedObject and item.action=="investigate" and not item.actionable then
-+                            if reviewedStartMap==nil then reviewedStartMap=frame:CanShowRecordedStartMap(w.result)==true end
-+                            if reviewedStartMap then
-+                                row.recordedMapObject=item.recordedObject
-+                                row.map.caption:SetText("Start map")
-+                                local textWidth=read(row.map.caption.GetUnboundedStringWidth,row.map.caption)
-+                                local buttonWidth=type(textWidth)=="number" and textWidth>=0 and textWidth<10000
-+                                    and math.max(90,math.min(146,math.ceil(textWidth)+14)) or 104
-+                                row.map:SetWidth(buttonWidth)
-+                                row.map:ClearAllPoints();row.map:SetPoint("RIGHT",row,"RIGHT",0,0)
-+                            end
-+                        end
-                         row.map:Show()
-                     end
-                 else
-diff --git a/NQT/LevelGuideQuestSearchData.lua b/NQT/LevelGuideQuestSearchData.lua
---- a/NQT/LevelGuideQuestSearchData.lua
-+++ b/NQT/LevelGuideQuestSearchData.lua
-@@ -685,6 +685,16 @@
-     for i=1,#v do n=(n*131+v:byte(i))%3074457349 end
-     return n
+diff --git a/NQT/LevelGuideDungeonQuestDetail.lua b/NQT/LevelGuideDungeonQuestDetail.lua
+--- a/NQT/LevelGuideDungeonQuestDetail.lua
++++ b/NQT/LevelGuideDungeonQuestDetail.lua
+@@ -278,27 +278,44 @@
+     cache.livePhase={row=q,phase=phase,view=view}
+     return view
  end
-+-- Fast membership check for an existing recorded Guide prospect. This
-+-- does not build the Search index, read client state, or grant map authority.
-+function AT.MatchLevelGuideRecordedObject(q,title,giver,side)
-+    local w=id(q) and reviewedObjectStarts[q]
-+    if w and (side==1 or side==2) and (w[5]==0 or w[5]==side)
-+        and objectLabelKey(title)==w[7] and field(giver,"entity")==w[1]
-+        and field(giver,"map")==w[2] and field(giver,"npc")==nil
-+        and field(giver,"x")==w[3]/10000 and field(giver,"y")==w[4]/10000
-+        and objectLabelKey(field(giver,"name"))==w[6] then return w[1] end
+--- A locked dungeon quest can have an outdoor predecessor absent from
+--- that dungeon's catalog. Use only its freshly computed scoped Review
+--- receipt and a matching captured native recipient, never a starter.
+-local function externalReadyPhase(q,node,place,result,who,review)
++-- A selected hard prerequisite can be outside this dungeon's census.
++-- Use only the current Browse Review's exact quest and character context.
++local function externalReviewMatches(q,node,place,result,who,review)
+     local stamp=get(result,"levelingOfferIdentity")
+     local faction=call(UnitFactionGroup,"player")
+     local level=get(stamp,"level")
+     local raw=get(stamp,"rawMapID")
+-    local map=id(get(review,"recipientMap"))
+-    local actor=text(get(review,"actor"))
+-    local area=text(get(review,"area"))
+-    local x,y=get(review,"recipientX"),get(review,"recipientY")
+-    if not (get(node,"status")=="ready" and get(review,"phase")=="ready"
+-        and get(review,"priorID")==node.id and text(node.title)==get(review,"priorName")
++    return get(review,"priorID")==node.id and text(node.title)==get(review,"priorName")
+         and get(review,"blockedID")==q.id and text(q.name)==get(review,"blockedName")
+         and get(review,"place")==place.id and get(review,"owner")==AT.char and get(stamp,"owner")==AT.char
+         and get(review,"guid")==who and get(stamp,"guid")==who and (faction=="Alliance" or faction=="Horde")
+         and get(review,"faction")==faction and get(stamp,"faction")==faction
+         and id(level) and level==get(review,"level") and level==get(result,"level") and level==call(UnitLevel,"player")
+         and id(raw) and raw==get(review,"raw") and raw==call(C_Map and C_Map.GetBestMapForUnit,"player")
+-        and map and actor and area and xy(x) and xy(y)
 +end
- local function recordedObjectStart(q,row,side,owner,items,extra,authored)
-     local w=reviewedObjectStarts[q]
-     if not (w and owner and type(AT.char)=="table" and (w[5]==0 or w[5]==side)
++local function externalObjectivePhase(q,node,place,result,who,review)
++    if not (get(node,"status")=="in_progress" and get(review,"phase")=="objectives"
++        and externalReviewMatches(q,node,place,result,who,review)) then return end
++    local lead=text(get(review,"label")) or ("Finish the objectives for "..node.title..".")
++    local proof=get(review,"objective")
++    local map=id(get(proof,"map"))
++    local area=text(get(proof,"area"))
++    local x,y=get(proof,"x"),get(proof,"y")
++    if map and area and xy(x) and xy(y) then
++        return {phase="objectives",map=map,point={phase="objectives",map=map,x=x,y=y,name="Current prerequisite objective"},
++            text=lead.."\n"..(text(get(proof,"objective")) or ("Current objective in "..area..".")),passiveExternal=true}
++    end
++    -- The past pickup may be inspected explicitly, but must not stand in
++    -- for a missing current objective location.
++    return {phase="objectives",text=lead.."\nObjective location not verified. Check your quest log.",passiveExternal=true}
++end
++local function externalReadyPhase(q,node,place,result,who,review)
++    local map=id(get(review,"recipientMap"))
++    local actor=text(get(review,"actor"))
++    local area=text(get(review,"area"))
++    local x,y=get(review,"recipientX"),get(review,"recipientY")
++    if not (get(node,"status")=="ready" and get(review,"phase")=="ready"
++        and externalReviewMatches(q,node,place,result,who,review) and map and actor and area and xy(x) and xy(y)
+         and call(C_QuestLog and C_QuestLog.GetQuestUiMapID,node.id,false)==map) then return end
+     local rows=call(get(result,"capturedReadyPOIs"),map,node.id)
+     if type(rows)~="table" or #rows>256 then return end
+@@ -348,8 +365,11 @@
+         item=itemStarter(node.id,result,scoped,cache.reason,who)
+     end
+     local phase=node.id~=quest and focusedLivePhase(cache,scoped,place,result,who) or nil
+-    if not phase and node.id~=quest and not scoped and review and #(cache.places or {})>0 then
+-        phase=externalReadyPhase(q,node,place,result,who,review)
++    if not phase and node.id~=quest and not scoped and review then
++        phase=externalObjectivePhase(q,node,place,result,who,review)
++        if not phase and #(cache.places or {})>0 then
++            phase=externalReadyPhase(q,node,place,result,who,review)
++        end
+     end
+     if phase and phase.phase=="unknown" and (status=="Ready to turn in" or status=="Accepted · In progress") then
+         status="Current phase not verified"
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -385,131 +78,160 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1967
-+## Version: 1.5.1968
+-## Version: 1.5.1968
++## Version: 1.5.1969
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/NQTDBWalking.lua b/NQT/NQTDBWalking.lua
---- a/NQT/NQTDBWalking.lua
-+++ b/NQT/NQTDBWalking.lua
-@@ -4955,7 +4955,7 @@
-         local a,b=leg[1],leg[2]
-         if not(a and b and leg[4]) then return end
-         local member=not narrowRecovery and leg[4][i*16384+j]
--        local rev,first,expectedZ,midX,midY,tail,secondRestart
-+        local rev,first,expectedZ,midX,midY,tail,secondRestart,prefixX,prefixY
-         for n=1,2 do
-             local reverse=n==2;local src,dst=reverse and b or a, reverse and a or b
-             local sourceMap,targetMap
-@@ -5014,6 +5014,46 @@
-                     if (x-cx)^2+(y-cy)^2<=.8^2 then
-                         rev,first,expectedZ,midX,midY=reverse,reverse and member[1] or member[2],member[3],cx,cy
-                     end
-+                elseif packed and directSecond and pinTarget and exact and not reverse and not narrowRecovery
-+                    and from.map==1444 and to.map==1444 and r.side==2 and r.world==1 and r.build=="71139"
-+                    and leg.forwardOnly and leg.pinOnly and not leg.maps and not chain
-+                    and (X-dst[4])^2+(Y-dst[5])^2<=.002^2 then
-+                    -- Only measured cells on the common Feralas departure.
-+                    -- Recover at the measured vertex, never connect a nearby origin to it.
-+                    local k=(abs(x+4392.70833)<.002 and (abs(y-273.95833)<.002 and 3 or abs(y-276.04167)<.002 and 4))
-+                        or (abs(x+4382.29167)<.002 and abs(y-269.79167)<.002 and 2)
-+                    local v=k and leg[3][k]
-+                    if v and (v[1]-x)^2+(v[2]-y)^2<=.002^2 then
-+                        -- The loose checks above are cheap rejects only. Require literal native
-+                        -- chart coordinates and either the signed position or its one exact
-+                        -- binary32 representation (X in -8192..-4096, Y in 256..512).
-+                        local ox,oy=call(UnitPosition,"player")
-+                        local same=finite(ox) and finite(oy) and
-+                            ((ox==v[1] and oy==v[2]) or
-+                            (ox==floor(v[1]*2048+.5)/2048 and oy==floor(v[2]*32768+.5)/32768))
-+                        local source=same and projectOut(w,ox,oy,from.map)
-+                        local target=source and source.x==from.x and source.y==from.y
-+                            and projectOut(w,dst[4],dst[5],to.map)
-+                        local witness=target and target.x==to.x and target.y==to.y and AT.GetPackedNativeSurveyLegs(r,store,k==2 and "0b" or "0a")
-+                        local donor=witness and witness[1]
-+                        local z
-+                        if donor and not donor.maps then
-+                            for u=1,2 do
-+                                local start=donor[u]
-+                                if start[4]==src[4] and start[5]==src[5] and start[3]==src[3] then z=start[3] end
-+                            end
-+                        end
-+                        if z then
-+                            for step=2,k do
-+                                local p=leg[3][step]
-+                                local ci,cj=index(p[1],p[2])
-+                                local h=donor[4][ci*16384+cj]
-+                                if not h or abs(h[3]-z)>1.4 then z=nil;break end
-+                                z=h[3]
-+                            end
-+                        end
-+                        if z then rev,first,expectedZ,secondRestart=false,k+1,z,true;prefixX,prefixY=ox,oy end
-+                    end
-                 end
-                 if rev~=nil then tail=chain;break end
-             end
-@@ -5031,7 +5071,7 @@
-         end
-         if rev~=nil then
-             local px,py,z,world=call(UnitPosition,"player")
--            if not(finite(px) and finite(py) and finite(z) and finite(world) and world==w and (px-x)^2+(py-y)^2<.02^2 and abs(z-expectedZ)<=(narrowRecovery and .8 or 2)) then return end
-+            if not(finite(px) and finite(py) and finite(z) and finite(world) and world==w and (not prefixX or px==prefixX and py==prefixY) and (px-x)^2+(py-y)^2<.02^2 and abs(z-expectedZ)<=(secondRestart and from.map==1444 and .25 or narrowRecovery and .8 or 2)) then return end
-             local D=data(from);local h=factionHazards(w)
-             if not D or D.navigationBuild~=tonumber(build) or not h then return end
-             if checkOnly then return true end
-@@ -13643,7 +13683,7 @@
-         return cancel,why
+diff --git a/NQT/Quests.lua b/NQT/Quests.lua
+--- a/NQT/Quests.lua
++++ b/NQT/Quests.lua
+@@ -3115,6 +3115,48 @@
+         and call(InCombatLockdown)==false and call(IsIndoors)==false and call(IsInInstance)==false then
+         call(AT.RefreshQuestRoute)
      end
-     if not (from and to and from.map==1441 and to.map==1441) then
--        local directSecond=from and to and (from.map==1442 or from.map==1445)
-+        local directSecond=from and to and (from.map==1442 or from.map==1445 or from.map==1444)
-             and from.map==to.map and type(directRaw)=="table" and directRaw.map==to.map
-             and directRaw.x==to.x and directRaw.y==to.y
-         return walkPinnedStock(owner,from,to,callback,onWork,directSecond,retryScope)
-@@ -14317,7 +14357,7 @@
-     return mask~=nil and not layered and not narrow and abs(z-h)<=3
++end
++
++-- A tagged Field Sampling update can attest credit for its measured old spot.
++-- Typed rows and a separately paired current native marker are required.
++function AT.ReadTanarisSamplingAdvance(old)
++    if type(old)~="table" or old.map~=1446 then return end
++    local nextPoint=AT.ReadAutomaticExteriorPoint(654,1446,"nearby")
++    if not nextPoint or nextPoint.x==old.x and nextPoint.y==old.y then return end
++    local refs=AT.NQTDB and AT.NQTDB.TargetedItemApproaches
++    refs=refs and refs[654]
++    local live=call(Q.GetQuestObjectives,654)
++    if not refs or not isType(live,"table") or #live~=4 then return end
++    local prior,current
++    for i=1,3 do
++        local row=refs[i]
++        local point=row and row[4] and row[4][1]
++        if type(point)~="table" or point[1]~=1446 then return end
++        if old.x==point[2] and old.y==point[3] then prior=row end
++        if nextPoint.x==point[2] and nextPoint.y==point[3] then current=row end
++    end
++    if not prior or not current then return end
++    local credited,pending,seen=false,false,{}
++    for _,o in ipairs(live) do
++        if field(o,"type")~="item" then return end
++        local item,blocked=liveObjectiveID(654,o,"item")
++        local record=field(o,"objectiveID")
++        local alias=rawget(o,"objectiveId")
++        if blocked or not validID(item) or not validID(record) or not ordinary(alias) or alias~=nil and alias~=record or seen[item] then return end
++        seen[item]=true
++        local required,done,count=field(o,"numRequired"),field(o,"finished"),field(o,"numFulfilled")
++        if item==8523 then
++            if record~=380424 or required~=1 or done~=true or count~=1 then return end
++        else
++            local row
++            for i=1,3 do if refs[i][2]==item and refs[i][6]==record then row=refs[i];break end end
++            if not row or required~=row[3] or type(done)~="boolean" or not finite(count)
++                or count<0 or count>required or count%1~=0 or done~=(count==required) then return end
++            if row==prior then credited=done end
++            if row==current then pending=not done end
++        end
++    end
++    if credited and pending and seen[8523] then return nextPoint end
  end
  
--function AT.GetBundledWalkingAPI(origin,snapshot,goal,pinTarget,diagnostic)
-+function AT.GetBundledWalkingAPI(origin,snapshot,goal,pinTarget,diagnostic,prefix)
-     local D,unverified=eligible(origin,diagnostic)
-     if unverified then return nil,unverified end
-     if origin and origin.surveyedNarrowOrigin then
-@@ -14327,7 +14367,7 @@
-     -- Layered targets remain invalid. An exact measured origin may use
-     -- its dedicated connector only while the current floor is proved.
-     if D and transform(D,origin,not snapshot,true) then return api end
--    if D and goal and (surveyedLeg(origin,goal,true,pinTarget) or thorkCanonicalApproach(origin,goal,true,pinTarget)) then return api end
-+    if D and goal and (surveyedLeg(origin,goal,true,pinTarget,nil,nil,nil,origin and origin.map==1444 and prefix==true) or thorkCanonicalApproach(origin,goal,true,pinTarget)) then return api end
-     if D and snapshot then
-         local _,_,witness=q1Origin(D,origin,true,true)
-         if witness and witness[8]=="measured-floor" then return api end
+ -- A selected native objective can resume its own exterior route after
+diff --git a/NQT/Route.lua b/NQT/Route.lua
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -5549,6 +5549,12 @@
+             -- These QuestLog signals cannot provide a map pin, objective
+             -- point, or turn-in recipient. They only wake existing proof.
+             local token=call(AT.GetWarmAutomaticNativeQuestRouteToken,true)
++            if not token and event=="QUEST_WATCH_UPDATE" and finite(questID) and questID==654 and ordinary(nextMap) and nextMap==nil
++                and scopeQuest==654 and statusQuest==654 and routeStatus=="routed" and painted
++                and selectionSource=="nearby" and not (scopeTurnIn or exteriorWake) then
++                selectedTaxiEvents.sampling=selectedTaxiEvents.sampling or call(AT.GetWarmAutomaticNativeQuestRouteToken)
++                if not selectedTaxiEvents.sampling then return end
++            else
+             local tagged=event=="QUEST_WATCH_UPDATE"
+             local matches=tagged and finite(questID) and questID==scopeQuest
+             local currentSignal=matches or not tagged and ordinary(questID) and questID==nil
+@@ -5567,6 +5573,7 @@
+                 if not ready or ready.quest~=scopeQuest then return end
+                 firstReady=ready
+             else return end
++            end
+         else
+             normalEvent=true
+             local switchChart
+@@ -5664,6 +5671,8 @@
+             eventPending=nil
+             local normal,changed,path,previous,pose,ready,initial,visible,packet=normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake,movingReady,firstReady,visibleReady,visiblePacket
+             local pendingWaypoint,interior=questWaypoint,interiorWake
++            local sampling=selectedTaxiEvents.sampling
++            selectedTaxiEvents.sampling=nil
+             local readyRole=selectedTaxiEvents.readyRole
+             selectedTaxiEvents.readyRole=nil
+             local selectedNotice=not selectedTaxiEvents.conflict and selectedTaxiEvents.notice
+@@ -5705,6 +5714,10 @@
+                 if not wake and not advanced and pendingWaypoint
+                     and call(AT.WakeWarmAutomaticNativeQuestRoute,pendingWaypoint,true)==true then
+                     advanced,previous=true,pendingWaypoint
++                end
++                if not (normal or wake or advanced or watched or interior or endpoint) and sampling
++                    and call(AT.WakeTanarisSamplingWatchRoute,sampling)==true then
++                    advanced=true
+                 end
+                 -- Never hold the old path across a just-proven goal change,
+                 -- including when player coordinates briefly aren't readable.
 diff --git a/NQT/Walking.lua b/NQT/Walking.lua
 --- a/NQT/Walking.lua
 +++ b/NQT/Walking.lua
-@@ -1973,7 +1973,14 @@
-     end
-     local bundled,unverified
-     if AT.GetBundledWalkingAPI then
--        bundled,unverified=AT.GetBundledWalkingAPI(from,snapshot,targets and #targets==1 and targets[1] or nil,quest==WAYPOINT_ID,diagnostic)
-+        local goal=targets and #targets==1 and targets[1] or nil
-+        local raw=quest==WAYPOINT_ID and from and from.map==1444 and goal and goal.map==1444
-+            and owner and owner.nativeOwner and rawequal(owner.nativeOwner,nativeRoutingOwner)
-+            and not (owner.openOwner or owner.nativeProjection or owner.stale)
-+            and (snapshot and owner.directRestartEpoch==nativePinPlacementRevision and owner.directRestartRaw
-+                or not snapshot and owner.nativeRawChart==1444 and owner.directManualRaw)
-+        local prefix=raw and raw.map==1444 and raw.x==goal.x and raw.y==goal.y
-+        bundled,unverified=AT.GetBundledWalkingAPI(from,snapshot,goal,quest==WAYPOINT_ID,diagnostic,prefix)
-     end
-     local api,nav,road=checked(bundled,false)
-     if api then return api,nav,road end
-@@ -6605,7 +6612,7 @@
-                 or (originWorld==0 and from.map==1425 and nativeRestart.map==1424)) then
-             state.surveyedChartRaw={map=nativeRestart.map,x=nativeRestart.x,y=nativeRestart.y}
-         end
--        if quest==WAYPOINT_ID and not road and (from.map==1442 or from.map==1445)
-+        if quest==WAYPOINT_ID and not road and (from.map==1442 or from.map==1445 or from.map==1444)
-             and cache.nativeOwner and not cache.openOwner and not cache.nativeProjection
-             and cache.nativeRawChart==from.map and nativeRestart and nativeRestart.map==from.map then
-             state.directRestartRaw={map=nativeRestart.map,x=nativeRestart.x,y=nativeRestart.y}
+@@ -2512,6 +2512,52 @@
+     clear()
+     lastPublished,lastRouteProgress=nil,nil
+     return true
++end
++
++-- No extra sampling on ordinary polls. Only the tagged credit callback
++-- can wake the exact published stock-owned route ahead of the usual census.
++function AT.WakeTanarisSamplingWatchRoute(c)
++    local old=c and c.autoAuthority
++    local job=lastPublished
++    local claim=c and c.warmNative
++    local now=time()
++    if not (c and c==candidateCache and c.quest==654 and c.map==1446 and not (c.turnIn or c.stale)
++        and old and old.map==1446 and job and job.path and not job.road and job.quest==654
++        and exactDryRetryGoal(job.autoAuthority,old) and exactDryRetryGoal(job.target,old)
++        and claim and claim.generation==warmNativeGeneration and rawequal(claim.owner,AT.char)
++        and rawequal(claim.settings,AT.db) and rawequal(claim.maps,C_Map)
++        and rawequal(claim.stock,C_SuperTrack) and rawequal(claim.log,C_QuestLog)
++        and finite(now) and now>=c.at and now-c.at<=.8) then return false end
++    local scope,method=state,AT.ReadTanarisSamplingAdvance
++    local function current()
++        local _,build=safe(GetBuildInfo)
++        local side=safe(UnitFactionGroup,"player")
++        if not clean(C_SuperTrack) or type(C_SuperTrack)~="table" then return false end
++        for _,name in ipairs(postCreditStockConflicts) do
++            local reader=rawget(C_SuperTrack,name)
++            if not clean(reader) or type(reader)=="function" and safe(reader)~=false then return false end
++        end
++        local types=Enum and Enum.SuperTrackingType
++        if types and types.Quest~=nil then
++            local kind=safe(C_SuperTrack.GetHighestPrioritySuperTrackingType)
++            if not clean(kind) or kind~=types.Quest then return false end
++        end
++        return rawequal(candidateCache,c) and rawequal(lastPublished,job) and rawequal(state,scope)
++            and rawequal(method,AT.ReadTanarisSamplingAdvance)
++            and rawequal(claim.owner,AT.char) and rawequal(claim.settings,AT.db)
++            and rawequal(claim.maps,C_Map) and rawequal(claim.stock,C_SuperTrack) and rawequal(claim.log,C_QuestLog)
++            and warmNativeGeneration==claim.generation and ownAutoQuest(654,"nearby")
++            and clean(build) and (build=="71139" or build=="71309" or build=="71346")
++            and clean(side) and side==claim.side and (side=="Horde" or side=="Alliance")
++            and safe(C_Map.GetBestMapForUnit,"player")==1446 and verifiedOutdoors()
++            and safe(InCombatLockdown)==false and not travelSuspension()
++            and clean(OpenMap) and OpenMap==nil and clean(OpenMapAPI) and OpenMapAPI==nil
++            and clean(MapWiseAPI) and MapWiseAPI==nil and safe(AT.HasPriorityWaypoint)==false
++    end
++    if not current() then return false end
++    local point=safe(method,old)
++    if not point or safe(AT.IsBundledColdOutdoorPin,point,1)~=true or not current() then return false end
++    return currentTargets(654,1446,true,{cache=c,point=point,revalidate=current})~=nil
+ end
+ 
+ function AT.WakeWarmAutomaticNativeQuestRoute(expected,waypointOnly)

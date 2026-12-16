@@ -1,5 +1,4 @@
-## Nexus Quest Tools 1.5.1968
+## Nexus Quest Tools 1.5.1969
 
-- Level Guide identifies quests that start at objects instead of NPCs. In Top 10 Zones, Start map opens the recorded pickup location in Quest Search for 16 quest starts across nine zones. It does not set a pin or start tracking.
-- Solo players can open a separate Group-only quests here preview when verified local group quests are missing from Top 10. The ten ranked results and solo recommendations are unchanged.
-- Restores stock-map walking routes for 54 verified Horde Feralas departure and pin combinations across 18 destinations, without drawing a guessed shortcut. These routes were tested offline on three supported build profiles; OpenMap behavior is unchanged.
+- Auto Focus on the stock map moves to the next verified Field Sampling objective in Tanaris as soon as quest credit arrives, without waiting for the next quest-log refresh or calculating the route twice. Offline tests covered 60 distinct transitions for both factions on three supported builds.
+- Dungeon Guide shows the current objective for nine accepted prerequisites across five dungeons instead of opening the old pickup map. It says when the objective location isn't verified and leaves the historical pickup available separately.
