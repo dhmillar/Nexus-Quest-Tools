@@ -2514,6 +2514,52 @@ local function wakeWarmPOI(expected,current,job)
     return true
 end
 
+-- No extra sampling on ordinary polls. Only the tagged credit callback
+-- can wake the exact published stock-owned route ahead of the usual census.
+function AT.WakeTanarisSamplingWatchRoute(c)
+    local old=c and c.autoAuthority
+    local job=lastPublished
+    local claim=c and c.warmNative
+    local now=time()
+    if not (c and c==candidateCache and c.quest==654 and c.map==1446 and not (c.turnIn or c.stale)
+        and old and old.map==1446 and job and job.path and not job.road and job.quest==654
+        and exactDryRetryGoal(job.autoAuthority,old) and exactDryRetryGoal(job.target,old)
+        and claim and claim.generation==warmNativeGeneration and rawequal(claim.owner,AT.char)
+        and rawequal(claim.settings,AT.db) and rawequal(claim.maps,C_Map)
+        and rawequal(claim.stock,C_SuperTrack) and rawequal(claim.log,C_QuestLog)
+        and finite(now) and now>=c.at and now-c.at<=.8) then return false end
+    local scope,method=state,AT.ReadTanarisSamplingAdvance
+    local function current()
+        local _,build=safe(GetBuildInfo)
+        local side=safe(UnitFactionGroup,"player")
+        if not clean(C_SuperTrack) or type(C_SuperTrack)~="table" then return false end
+        for _,name in ipairs(postCreditStockConflicts) do
+            local reader=rawget(C_SuperTrack,name)
+            if not clean(reader) or type(reader)=="function" and safe(reader)~=false then return false end
+        end
+        local types=Enum and Enum.SuperTrackingType
+        if types and types.Quest~=nil then
+            local kind=safe(C_SuperTrack.GetHighestPrioritySuperTrackingType)
+            if not clean(kind) or kind~=types.Quest then return false end
+        end
+        return rawequal(candidateCache,c) and rawequal(lastPublished,job) and rawequal(state,scope)
+            and rawequal(method,AT.ReadTanarisSamplingAdvance)
+            and rawequal(claim.owner,AT.char) and rawequal(claim.settings,AT.db)
+            and rawequal(claim.maps,C_Map) and rawequal(claim.stock,C_SuperTrack) and rawequal(claim.log,C_QuestLog)
+            and warmNativeGeneration==claim.generation and ownAutoQuest(654,"nearby")
+            and clean(build) and (build=="71139" or build=="71309" or build=="71346")
+            and clean(side) and side==claim.side and (side=="Horde" or side=="Alliance")
+            and safe(C_Map.GetBestMapForUnit,"player")==1446 and verifiedOutdoors()
+            and safe(InCombatLockdown)==false and not travelSuspension()
+            and clean(OpenMap) and OpenMap==nil and clean(OpenMapAPI) and OpenMapAPI==nil
+            and clean(MapWiseAPI) and MapWiseAPI==nil and safe(AT.HasPriorityWaypoint)==false
+    end
+    if not current() then return false end
+    local point=safe(method,old)
+    if not point or safe(AT.IsBundledColdOutdoorPin,point,1)~=true or not current() then return false end
+    return currentTargets(654,1446,true,{cache=c,point=point,revalidate=current})~=nil
+end
+
 function AT.WakeWarmAutomaticNativeQuestRoute(expected,waypointOnly)
     if waypointOnly then
         -- The QuestLog notification carries no owner or point. Its only

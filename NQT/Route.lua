@@ -5549,6 +5549,12 @@ function AT.InitQuestRoute()
             -- These QuestLog signals cannot provide a map pin, objective
             -- point, or turn-in recipient. They only wake existing proof.
             local token=call(AT.GetWarmAutomaticNativeQuestRouteToken,true)
+            if not token and event=="QUEST_WATCH_UPDATE" and finite(questID) and questID==654 and ordinary(nextMap) and nextMap==nil
+                and scopeQuest==654 and statusQuest==654 and routeStatus=="routed" and painted
+                and selectionSource=="nearby" and not (scopeTurnIn or exteriorWake) then
+                selectedTaxiEvents.sampling=selectedTaxiEvents.sampling or call(AT.GetWarmAutomaticNativeQuestRouteToken)
+                if not selectedTaxiEvents.sampling then return end
+            else
             local tagged=event=="QUEST_WATCH_UPDATE"
             local matches=tagged and finite(questID) and questID==scopeQuest
             local currentSignal=matches or not tagged and ordinary(questID) and questID==nil
@@ -5567,6 +5573,7 @@ function AT.InitQuestRoute()
                 if not ready or ready.quest~=scopeQuest then return end
                 firstReady=ready
             else return end
+            end
         else
             normalEvent=true
             local switchChart
@@ -5664,6 +5671,8 @@ function AT.InitQuestRoute()
             eventPending=nil
             local normal,changed,path,previous,pose,ready,initial,visible,packet=normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake,movingReady,firstReady,visibleReady,visiblePacket
             local pendingWaypoint,interior=questWaypoint,interiorWake
+            local sampling=selectedTaxiEvents.sampling
+            selectedTaxiEvents.sampling=nil
             local readyRole=selectedTaxiEvents.readyRole
             selectedTaxiEvents.readyRole=nil
             local selectedNotice=not selectedTaxiEvents.conflict and selectedTaxiEvents.notice
@@ -5705,6 +5714,10 @@ function AT.InitQuestRoute()
                 if not wake and not advanced and pendingWaypoint
                     and call(AT.WakeWarmAutomaticNativeQuestRoute,pendingWaypoint,true)==true then
                     advanced,previous=true,pendingWaypoint
+                end
+                if not (normal or wake or advanced or watched or interior or endpoint) and sampling
+                    and call(AT.WakeTanarisSamplingWatchRoute,sampling)==true then
+                    advanced=true
                 end
                 -- Never hold the old path across a just-proven goal change,
                 -- including when player coordinates briefly aren't readable.

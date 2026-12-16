@@ -3117,6 +3117,48 @@ function runtime.wakeOrderedRoute()
     end
 end
 
+-- A tagged Field Sampling update can attest credit for its measured old spot.
+-- Typed rows and a separately paired current native marker are required.
+function AT.ReadTanarisSamplingAdvance(old)
+    if type(old)~="table" or old.map~=1446 then return end
+    local nextPoint=AT.ReadAutomaticExteriorPoint(654,1446,"nearby")
+    if not nextPoint or nextPoint.x==old.x and nextPoint.y==old.y then return end
+    local refs=AT.NQTDB and AT.NQTDB.TargetedItemApproaches
+    refs=refs and refs[654]
+    local live=call(Q.GetQuestObjectives,654)
+    if not refs or not isType(live,"table") or #live~=4 then return end
+    local prior,current
+    for i=1,3 do
+        local row=refs[i]
+        local point=row and row[4] and row[4][1]
+        if type(point)~="table" or point[1]~=1446 then return end
+        if old.x==point[2] and old.y==point[3] then prior=row end
+        if nextPoint.x==point[2] and nextPoint.y==point[3] then current=row end
+    end
+    if not prior or not current then return end
+    local credited,pending,seen=false,false,{}
+    for _,o in ipairs(live) do
+        if field(o,"type")~="item" then return end
+        local item,blocked=liveObjectiveID(654,o,"item")
+        local record=field(o,"objectiveID")
+        local alias=rawget(o,"objectiveId")
+        if blocked or not validID(item) or not validID(record) or not ordinary(alias) or alias~=nil and alias~=record or seen[item] then return end
+        seen[item]=true
+        local required,done,count=field(o,"numRequired"),field(o,"finished"),field(o,"numFulfilled")
+        if item==8523 then
+            if record~=380424 or required~=1 or done~=true or count~=1 then return end
+        else
+            local row
+            for i=1,3 do if refs[i][2]==item and refs[i][6]==record then row=refs[i];break end end
+            if not row or required~=row[3] or type(done)~="boolean" or not finite(count)
+                or count<0 or count>required or count%1~=0 or done~=(count==required) then return end
+            if row==prior then credited=done end
+            if row==current then pending=not done end
+        end
+    end
+    if credited and pending and seen[8523] then return nextPoint end
+end
+
 -- A selected native objective can resume its own exterior route after
 -- a taxi. Selection remains with the stock actor; do not add a watch,
 -- change tracking or infer a different objective from a chart transition.

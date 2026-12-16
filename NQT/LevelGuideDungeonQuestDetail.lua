@@ -278,27 +278,44 @@ local function focusedLivePhase(cache,q,place,result,who)
     cache.livePhase={row=q,phase=phase,view=view}
     return view
 end
--- A locked dungeon quest can have an outdoor predecessor absent from
--- that dungeon's catalog. Use only its freshly computed scoped Review
--- receipt and a matching captured native recipient, never a starter.
-local function externalReadyPhase(q,node,place,result,who,review)
+-- A selected hard prerequisite can be outside this dungeon's census.
+-- Use only the current Browse Review's exact quest and character context.
+local function externalReviewMatches(q,node,place,result,who,review)
     local stamp=get(result,"levelingOfferIdentity")
     local faction=call(UnitFactionGroup,"player")
     local level=get(stamp,"level")
     local raw=get(stamp,"rawMapID")
-    local map=id(get(review,"recipientMap"))
-    local actor=text(get(review,"actor"))
-    local area=text(get(review,"area"))
-    local x,y=get(review,"recipientX"),get(review,"recipientY")
-    if not (get(node,"status")=="ready" and get(review,"phase")=="ready"
-        and get(review,"priorID")==node.id and text(node.title)==get(review,"priorName")
+    return get(review,"priorID")==node.id and text(node.title)==get(review,"priorName")
         and get(review,"blockedID")==q.id and text(q.name)==get(review,"blockedName")
         and get(review,"place")==place.id and get(review,"owner")==AT.char and get(stamp,"owner")==AT.char
         and get(review,"guid")==who and get(stamp,"guid")==who and (faction=="Alliance" or faction=="Horde")
         and get(review,"faction")==faction and get(stamp,"faction")==faction
         and id(level) and level==get(review,"level") and level==get(result,"level") and level==call(UnitLevel,"player")
         and id(raw) and raw==get(review,"raw") and raw==call(C_Map and C_Map.GetBestMapForUnit,"player")
-        and map and actor and area and xy(x) and xy(y)
+end
+local function externalObjectivePhase(q,node,place,result,who,review)
+    if not (get(node,"status")=="in_progress" and get(review,"phase")=="objectives"
+        and externalReviewMatches(q,node,place,result,who,review)) then return end
+    local lead=text(get(review,"label")) or ("Finish the objectives for "..node.title..".")
+    local proof=get(review,"objective")
+    local map=id(get(proof,"map"))
+    local area=text(get(proof,"area"))
+    local x,y=get(proof,"x"),get(proof,"y")
+    if map and area and xy(x) and xy(y) then
+        return {phase="objectives",map=map,point={phase="objectives",map=map,x=x,y=y,name="Current prerequisite objective"},
+            text=lead.."\n"..(text(get(proof,"objective")) or ("Current objective in "..area..".")),passiveExternal=true}
+    end
+    -- The past pickup may be inspected explicitly, but must not stand in
+    -- for a missing current objective location.
+    return {phase="objectives",text=lead.."\nObjective location not verified. Check your quest log.",passiveExternal=true}
+end
+local function externalReadyPhase(q,node,place,result,who,review)
+    local map=id(get(review,"recipientMap"))
+    local actor=text(get(review,"actor"))
+    local area=text(get(review,"area"))
+    local x,y=get(review,"recipientX"),get(review,"recipientY")
+    if not (get(node,"status")=="ready" and get(review,"phase")=="ready"
+        and externalReviewMatches(q,node,place,result,who,review) and map and actor and area and xy(x) and xy(y)
         and call(C_QuestLog and C_QuestLog.GetQuestUiMapID,node.id,false)==map) then return end
     local rows=call(get(result,"capturedReadyPOIs"),map,node.id)
     if type(rows)~="table" or #rows>256 then return end
@@ -348,8 +365,11 @@ function AT.GetLevelGuideDungeonQuestDossier(cache,q,place,result,live,focus,rev
         item=itemStarter(node.id,result,scoped,cache.reason,who)
     end
     local phase=node.id~=quest and focusedLivePhase(cache,scoped,place,result,who) or nil
-    if not phase and node.id~=quest and not scoped and review and #(cache.places or {})>0 then
-        phase=externalReadyPhase(q,node,place,result,who,review)
+    if not phase and node.id~=quest and not scoped and review then
+        phase=externalObjectivePhase(q,node,place,result,who,review)
+        if not phase and #(cache.places or {})>0 then
+            phase=externalReadyPhase(q,node,place,result,who,review)
+        end
     end
     if phase and phase.phase=="unknown" and (status=="Ready to turn in" or status=="Accepted · In progress") then
         status="Current phase not verified"
