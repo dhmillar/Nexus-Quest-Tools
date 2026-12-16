@@ -11,7 +11,9 @@ local classes={"DRUID","HUNTER","MAGE","PALADIN","PRIEST","ROGUE","SHAMAN","WARL
 local tanks={DRUID=true,PALADIN=true,WARRIOR=true}
 local healers={DRUID=true,PALADIN=true,PRIEST=true,SHAMAN=true}
 local active,role,class,query=false,"ALL","ALL",""
-local panel,watch,hookBrowse,refreshPending
+local panel,watch,hookBrowse
+local refreshPending,pendingResultUpdate,headerPending,searchReset
+local watchMode,initialized,restorePending,resumePending
 local inZone=false
 local contacted={}
 local function public(v) return not issecretvalue or not issecretvalue(v) end
@@ -587,7 +589,7 @@ local function updateRoleTotals(totals)
 end
 local function redraw(browse,nativeRebuilt)
     if not panel or hookBrowse~=browse or call(InCombatLockdown)==true then return end
-    if nativeRebuilt then panel.filterKey=nil end
+    if nativeRebuilt then panel.filterKey,panel.filteredProvider=nil,nil end
     updateButtons(browse)
     panel.empty:Hide()
     if not panel:IsShown() then return end
@@ -599,7 +601,7 @@ local function redraw(browse,nativeRebuilt)
     panel.role:GenerateMenu()
     panel.class:GenerateMenu()
     if why or (role=="ALL" and class=="ALL" and queryString()=="" and not inZone) then
-        if panel.filterKey~=nil and not nativeRebuilt then call(browse.UpdateResults,browse) end
+        if type(panel.filterKey)=="string" and not nativeRebuilt then call(browse.UpdateResults,browse) end
         return
     end
     if inZone and #rows==0 then
@@ -641,25 +643,38 @@ local function redraw(browse,nativeRebuilt)
     -- The native ScrollBox retains its factory, row artwork, scroll bar,
     -- selection behavior, row menus, native whisper and native invite.
     browse.ScrollBox:SetDataProvider(provider,ScrollBoxConstants.RetainScrollPosition)
+    panel.filteredProvider=provider
 end
 local function refreshBrowse()
     if hookBrowse and hookBrowse:IsVisible() and not call(InCombatLockdown) then
         call(hookBrowse.UpdateResults,hookBrowse)
     end
 end
-local function requestRefresh()
-    if refreshPending then return end
-    refreshPending=true
-    local function run() refreshPending=nil;refreshBrowse() end
+local function requestRefresh(text)
+    if not active or not enabled() then return end
+    if refreshPending then refreshPending.text=text;return end
+    local ticket={browse=hookBrowse,text=text}
+    refreshPending=ticket
+    local function run()
+        if refreshPending~=ticket then return end
+        refreshPending=nil
+        if active and enabled() and hookBrowse==ticket.browse and hookBrowse:IsVisible() then
+            query=ticket.text
+            refreshBrowse()
+        end
+    end
     if C_Timer and C_Timer.After then C_Timer.After(.15,run) else run() end
 end
-local pendingResultUpdate
 local function requestResultUpdate()
-    if pendingResultUpdate then return end
-    pendingResultUpdate=true
+    if not active or not enabled() or pendingResultUpdate then return end
+    local ticket={browse=hookBrowse}
+    pendingResultUpdate=ticket
     local function run()
+        if pendingResultUpdate~=ticket then return end
         pendingResultUpdate=nil
-        if active and hookBrowse and hookBrowse:IsVisible() then redraw(hookBrowse,false) end
+        if active and enabled() and hookBrowse==ticket.browse and hookBrowse:IsVisible() then
+            redraw(hookBrowse,false)
+        end
     end
     if C_Timer and C_Timer.After then C_Timer.After(.15,run) else run() end
 end
@@ -687,7 +702,9 @@ local function makeControls(browse)
     search:SetScale(HEADER_SCALE);search:SetHeight(20)
     search:SetAutoFocus(false);search:SetMaxLetters(80)
     if search.Instructions then search.Instructions:SetText("Search") end
-    search:HookScript("OnTextChanged",function(self) query=self:GetText();requestRefresh() end)
+    search:HookScript("OnTextChanged",function(self)
+        if not searchReset and active and enabled() and panel==f then requestRefresh(self:GetText()) end
+    end)
     search:HookScript("OnEnterPressed",function(self)self:ClearFocus()end)
     f.role=dropdown(100,0);f.class=dropdown(114,106)
     local zone=CreateFrame("CheckButton",nil,f,"UICheckButtonTemplate")
@@ -912,10 +929,13 @@ local function putPart(entry,parent,from)
         end
     end
 end
+local function stopHostControls()
+    if previousLayout then host.grip:Hide();host.titleDrag:Hide();host.stop() end
+end
 local function restoreHost()
     local stock=layoutStock
     if not previousLayout then return end
-    host.grip:Hide();host.titleDrag:Hide();host.stop()
+    stopHostControls()
     if not layoutAllowed(stock) then return end
     local saved=previousLayout;previousLayout=nil
     restoreCategoryBars()
@@ -989,11 +1009,13 @@ local function hostFinder(stock)
     if not ok then restoreHost() end
 end
 local function scheduleHost(stock)
-    if layoutPending then return end
-    layoutPending=true
+    if not active or not enabled() or layoutPending then return end
+    local ticket={}
+    layoutPending=ticket
     local function run()
+        if layoutPending~=ticket then return end
         layoutPending=nil
-        if stock==layoutStock then hostFinder(stock) end
+        if active and enabled() and stock==layoutStock then hostFinder(stock) end
     end
     if C_Timer and C_Timer.After then C_Timer.After(0,run) else run() end
 end
@@ -1058,7 +1080,7 @@ local function connectHost(stock)
     end)
     stock:HookScript("OnHide",function(self)
         opening=nil
-        if self==layoutStock then restoreHost() end
+        if active and self==layoutStock then restoreHost() end
     end)
     -- Native keyboard and micro-button toggles finish before applying the
     -- default. Direct tab clicks and explicit ShowFrame deep links retain
@@ -1088,7 +1110,7 @@ local function bind()
     if hookBrowse==browse then return end
     if type(LFGListingCategorySelection_UpdateCategoryButtons)=="function" then
         hooksecurefunc("LFGListingCategorySelection_UpdateCategoryButtons",function(view)
-            if host and LFGListingFrame and view==LFGListingFrame.CategoryView then
+            if active and enabled() and host and LFGListingFrame and view==LFGListingFrame.CategoryView then
                 fitCategoryBars(view,host:GetWidth())
             end
         end)
@@ -1097,10 +1119,13 @@ local function bind()
     panel=makeControls(browse);panel.extent=false
     applyDensity(browse,true)
     if type(LFGBrowseSearchEntry_SetSelection)=="function" then
-        hooksecurefunc("LFGBrowseSearchEntry_SetSelection",selectRowOutline)
+        hooksecurefunc("LFGBrowseSearchEntry_SetSelection",function(row,selected)
+            if active and enabled() then selectRowOutline(row,selected) end
+        end)
     end
     if type(LFGBrowseSearchEntry_Update)=="function" then
         hooksecurefunc("LFGBrowseSearchEntry_Update",function(row)
+            if not active or not enabled() then return end
             local listing=public(row.resultID) and type(row.resultID)=="number"
             if listing and enabled() then
                 guardListingHover(row)
@@ -1113,21 +1138,31 @@ local function bind()
     end
     if browse.ScrollBar and browse.ScrollBar.HookScript then
         local function afterScrollbar()
-            if C_Timer and C_Timer.After then
-                C_Timer.After(0,function()layoutHeader(browse,enabled() and isDungeonBrowse(browse))end)
+            if not active or not enabled() or hookBrowse~=browse or headerPending then return end
+            local ticket={}
+            headerPending=ticket
+            local function run()
+                if headerPending~=ticket then return end
+                headerPending=nil
+                if active and enabled() and hookBrowse==browse and browse:IsVisible() then
+                    layoutHeader(browse,isDungeonBrowse(browse))
+                end
             end
+            if C_Timer and C_Timer.After then C_Timer.After(0,run) else run() end
         end
         browse.ScrollBar:HookScript("OnShow",afterScrollbar)
         browse.ScrollBar:HookScript("OnHide",afterScrollbar)
     end
     hooksecurefunc(browse,"UpdateResults",function(self)
-        if hookBrowse==self and panel then redraw(self,true) end
+        if hookBrowse~=self or not panel then return end
+        if active and enabled() then redraw(self,true)
+        elseif restorePending then panel.filterKey,panel.filteredProvider=nil,nil end -- Stock already replaced our list.
     end)
     hooksecurefunc(browse,"UpdateButtonState",function(self)
-        if hookBrowse==self and panel then updateButtons(self) end
+        if active and enabled() and hookBrowse==self and panel then updateButtons(self) end
     end)
     browse:HookScript("OnHide",function()
-        if hookBrowse==browse and panel then panel:Hide();panel.ready:Hide();panel.empty:Hide() end
+        if active and hookBrowse==browse and panel then panel:Hide();panel.ready:Hide();panel.empty:Hide() end
     end)
 end
 function AT.OpenDungeonFinderTools()
@@ -1145,28 +1180,125 @@ function AT.OpenDungeonFinderTools()
     if not wasShown and homeTab()==2 then showHome(LFGParentFrame,tab) end
     if tab==2 then refreshBrowse() end
 end
-function AT.RefreshDungeonFinderTools()
-    local before=active
-    active=enabled()
-    if active then
-        bind()
-        if not before and layoutStock then scheduleHost(layoutStock) end
-    else restoreHost() end
+local events={"ADDON_LOADED","LFG_LIST_SEARCH_RESULT_UPDATED","LFG_LIST_ACTIVE_ENTRY_UPDATE",
+    "PLAYER_REGEN_ENABLED","ZONE_CHANGED_NEW_AREA","ZONE_CHANGED","PLAYER_ENTERING_WORLD"}
+local onFinderEvent
+local function watchFinder(mode)
+    if watchMode==mode then return end
+    if watch and watchMode then
+        for _,event in ipairs(events) do watch:UnregisterEvent(event) end
+    end
+    watchMode=mode
+    if not mode then if watch then watch:SetScript("OnEvent",nil) end;return end
+    watch=watch or CreateFrame("Frame")
+    watch:SetScript("OnEvent",onFinderEvent)
+    if mode=="restore" then
+        watch:RegisterEvent("PLAYER_REGEN_ENABLED")
+    else
+        for _,event in ipairs(events) do pcall(watch.RegisterEvent,watch,event) end
+    end
+end
+
+local function settleDisabled()
+    if not restorePending then return end
+    if call(InCombatLockdown)~=false or (previousLayout and not layoutAllowed(layoutStock))
+        or (panel and hookBrowse and not layoutAllowed(hookBrowse)) then
+        watchFinder("restore")
+        return
+    end
+    restoreHost()
     if panel and hookBrowse then
-        applyDensity(hookBrowse,active)
-        if not active then
-            layoutHeader(hookBrowse,false)
-            scaleStockHeader(hookBrowse,false)
-            for row,data in pairs(rowOutlines) do restoreRowOutline(row,data) end
-            for row,state in pairs(rowLocations) do clearRowLocation(row,state,true) end
-            resetListingHover()
-            panel:Hide();panel.ready:Hide();panel.empty:Hide()
+        local box=hookBrowse.ScrollBox
+        local owner=panel.filteredProvider
+        local restoreResults=type(owner)=="table" and box and call(box.GetDataProvider,box)==owner
+        panel.filterKey,panel.filteredProvider=nil,nil
+        applyDensity(hookBrowse,false)
+        layoutHeader(hookBrowse,false)
+        scaleStockHeader(hookBrowse,false)
+        for row,data in pairs(rowOutlines) do restoreRowOutline(row,data) end
+        for row,state in pairs(rowLocations) do clearRowLocation(row,state,true) end
+        resetListingHover()
+        panel:Hide();panel.ready:Hide();panel.empty:Hide();panel.feedback:Hide()
+        -- If native already owns the current list, don't rebuild it and erase
+        -- a valid stock selection merely because the addon was switched off.
+        if restoreResults then refreshBrowse() end
+    end
+    restorePending=nil
+    watchFinder(nil)
+end
+
+local function showResumedFinder()
+    if call(InCombatLockdown)~=false then return false end
+    if previousLayout and layoutAllowed(layoutStock) and layoutStock:IsShown() then
+        host.grip:Show();host.titleDrag:Show()
+    end
+    if panel and hookBrowse then
+        if panel.search:GetText()~=query then
+            searchReset=true
+            panel.search:SetText(query) -- keep applied text, not an abandoned timed edit
+            searchReset=nil
+        end
+        applyDensity(hookBrowse,true)
+        if hookBrowse:IsVisible() then
+            local box=hookBrowse.ScrollBox
+            -- Preserve selection when a stock provider already exists. If
+            -- Blizzard explicitly reports no provider, initialize its view normally.
+            if box and call(box.HasDataProvider,box)==false and not selectedID(hookBrowse) then
+                refreshBrowse()
+            else
+                redraw(hookBrowse,false)
+            end
         end
     end
-    if active~=before then refreshBrowse() end
+    return true
+end
+
+onFinderEvent=function(_,event,addon)
+    if not active or not enabled() then
+        if event=="PLAYER_REGEN_ENABLED" and restorePending then settleDisabled() end
+        return
+    end
+    if event=="ADDON_LOADED" then
+        if addon=="Blizzard_GroupFinder_VanillaStyle" then bind() end
+    elseif event=="PLAYER_REGEN_ENABLED" then
+        if previousLayout and not layoutStock:IsShown() then restoreHost() end
+        if not panel then bind() end
+        if layoutStock and layoutStock:IsShown() then scheduleHost(layoutStock) end
+        if resumePending then resumePending=not showResumedFinder()
+        elseif hookBrowse and panel and hookBrowse:IsVisible() then refreshBrowse() end
+    elseif hookBrowse and panel and hookBrowse:IsVisible() then
+        if (event=="ZONE_CHANGED_NEW_AREA" or event=="ZONE_CHANGED" or event=="PLAYER_ENTERING_WORLD") and inZone then requestResultUpdate()
+        elseif event=="LFG_LIST_SEARCH_RESULT_UPDATED" and panel:IsShown() then requestResultUpdate()
+        else updateButtons(hookBrowse) end
+    end
+end
+
+function AT.RefreshDungeonFinderTools()
+    local before=active
+    active=not not enabled()
+    if not active then
+        if before then
+            -- Retire only this feature's current asynchronous work. Legacy
+            -- After callbacks can still be delivered but no longer own a lease.
+            refreshPending,pendingResultUpdate,layoutPending,headerPending,resumePending=nil,nil,nil,nil,nil
+            if panel or previousLayout then
+                restorePending=true
+                if call(InCombatLockdown)~=false then stopHostControls() end
+            end
+        end
+        if restorePending then settleDisabled() else watchFinder(nil) end
+        return
+    end
+    restorePending=nil
+    watchFinder("active")
+    bind()
+    if not before and layoutStock then scheduleHost(layoutStock) end
+    if not before then resumePending=not showResumedFinder()
+    elseif panel and hookBrowse and call(InCombatLockdown)==false then applyDensity(hookBrowse,true) end
 end
 function AT.InitDungeonFinderTools()
-    if watch then return end
+    if initialized then return end
+    initialized=true
     if SlashCmdList then
         SLASH_NQTLFGZONE1="/nqtlfgzone"
         SlashCmdList.NQTLFGZONE=function()
@@ -1181,24 +1313,5 @@ function AT.InitDungeonFinderTools()
             if #names>0 then AT.Say("Reported areas: "..table.concat(names,", ")) end
         end
     end
-    watch=CreateFrame("Frame")
-    for _,event in ipairs({"ADDON_LOADED","LFG_LIST_SEARCH_RESULT_UPDATED","LFG_LIST_ACTIVE_ENTRY_UPDATE","PLAYER_REGEN_ENABLED","ZONE_CHANGED_NEW_AREA","ZONE_CHANGED","PLAYER_ENTERING_WORLD"}) do
-        pcall(watch.RegisterEvent,watch,event)
-    end
-    watch:SetScript("OnEvent",function(_,event,addon)
-        if event=="PLAYER_REGEN_ENABLED" and previousLayout and (not active or not layoutStock:IsShown()) then restoreHost() end
-        if not active then return end
-        if event=="ADDON_LOADED" then
-            if addon=="Blizzard_GroupFinder_VanillaStyle" then bind() end
-        elseif event=="PLAYER_REGEN_ENABLED" then
-            if not panel then bind() end
-            if layoutStock and layoutStock:IsShown() then scheduleHost(layoutStock) end
-            if hookBrowse and panel and hookBrowse:IsVisible() then refreshBrowse() end
-        elseif hookBrowse and panel and hookBrowse:IsVisible() then
-            if (event=="ZONE_CHANGED_NEW_AREA" or event=="ZONE_CHANGED" or event=="PLAYER_ENTERING_WORLD") and inZone then requestResultUpdate()
-            elseif event=="LFG_LIST_SEARCH_RESULT_UPDATED" and panel:IsShown() then requestResultUpdate()
-            else updateButtons(hookBrowse) end
-        end
-    end)
     AT.RefreshDungeonFinderTools()
 end

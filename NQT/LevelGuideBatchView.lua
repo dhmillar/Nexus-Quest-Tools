@@ -3912,11 +3912,12 @@ end
 
 -- Match the future giver to a unique packaged exact NPC start. An
 -- item, modern POI, reused actor name or alternate point cannot stand in.
-local function verifiedUnlockContact(q)
+local function verifiedUnlockContact(q,cachedChart)
     local g=q.giver
     if type(g)~="table" or not id(g.map) or not id(g.npc) or g.npc~=g.entity
         or g.displayOnly or g.startReference or g.pickup or not safeTitle(g.name) then return end
-    local faction=read(UnitFactionGroup,"player")
+    local faction=cachedChart and cachedChart.faction or read(UnitFactionGroup,"player")
+    if cachedChart and cachedChart.map~=g.map then return end
     local side=faction=="Alliance" and 1 or faction=="Horde" and 2
     if not side then return end
     local seen
@@ -3935,8 +3936,9 @@ local function verifiedUnlockContact(q)
     local curated=AT.NQTDB and AT.NQTDB.Starts and AT.NQTDB.Starts[q.id]
     if not check(starts,true) or not seen or not check(other,false) or not check(curated,false) then return end
     if type(g.x)~="number" or type(g.y)~="number" or not (g.x>0 and g.x<1 and g.y>0 and g.y<1) then return end
-    local chart=read(C_Map and C_Map.GetMapInfo,g.map)
-    local title=type(chart)=="table" and ordinary(chart.mapType) and chart.mapType==3 and safeTitle(chart.name)
+    local chart=not cachedChart and read(C_Map and C_Map.GetMapInfo,g.map)
+    local title=cachedChart and safeTitle(cachedChart.title)
+        or type(chart)=="table" and ordinary(chart.mapType) and chart.mapType==3 and safeTitle(chart.name)
     if title then
         return ("%s in %s (%.1f, %.1f)"):format(g.name,title,g.x*100,g.y*100),
             {map=g.map,npc=g.npc,actor=g.name,x=g.x,y=g.y,area=title,faction=faction}
@@ -4127,7 +4129,7 @@ end
 
 -- Chapter continuation can use the independent stock POI + exact
 -- same-quest catalog NPC match. It does not create a shared pickup stop.
-local function chapterContact(area,item,map)
+local function chapterContact(area,item,map,alreadyOutdoor)
     local named=pickupContact(area,item,map)
     if named then return named end
     local source=item and item.actionable and item.action=="pick_up" and not item.partyDeferred and area.sources[item.id]
@@ -4137,9 +4139,9 @@ local function chapterContact(area,item,map)
         and read(C_QuestLog and C_QuestLog.IsQuestDisabledForSession,item.id)~=true) then return end
     local point=q.levelingOfferPoints and q.levelingOfferPoints[place]
     local name,evidence,npc=read(AT.GetLevelGuideOfferActor,q,place)
-    local chart=read(C_Map and C_Map.GetMapInfo,map)
+    local chart=not alreadyOutdoor and read(C_Map and C_Map.GetMapInfo,map)
     local faction=read(UnitFactionGroup,"player")
-    if not (type(chart)=="table" and ordinary(chart.mapType) and chart.mapType==3
+    if not ((alreadyOutdoor or type(chart)=="table" and ordinary(chart.mapType) and chart.mapType==3)
         and (faction=="Alliance" or faction=="Horde") and evidence=="catalog_match"
         and id(npc) and safeTitle(name) and name==item.giver and type(point)=="table" and point.map==map
         and ordinary(point.x) and ordinary(point.y) and type(point.x)=="number" and type(point.y)=="number"
@@ -4729,6 +4731,14 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             end
         elseif event=="QUEST_TURNED_IN" and r.accepted then
             r.waiting=true
+            local nextStep=r.edges[r.index+1]
+            if nextStep and nextStep.retainedTerminal and nextStep.requires==qid
+                and w.result and w.result.rawPlayerMap==r.map and w.result.currentPlaceID==r.source
+                and (w.result.listedQuestIDs and w.result.listedQuestIDs[qid] or r.departedQuest==qid) then
+                -- This is the payout event. An earlier owned removal may identify
+                -- the leg, but never substitutes for confirmed payment.
+                r.terminalPaid=qid
+            end
             retireChapterLeg(r)
         end
         local follow=picker.expeditionFollow
@@ -4753,6 +4763,10 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             and (not r.twoContacts or exactKnownStandardSlots(C_QuestLog,snap,slot))) then return end
         local prev=r.index>0 and r.edges[r.index]
         local paid=prev and prev.requires
+        -- The same visible, already verified census owns this chart metadata.
+        -- Still re-read the exact offer, actor and point on the existing path.
+        local sameCensus=prev and prev.retainedTerminal and self:IsShown() and self.census==snap
+            and self.item and self.item.id==r.quest and snap.rawPlayerMap==r.map
         if paid and not (snap.completed and snap.completed[paid]==true
             or AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[paid]==true) then return end
         for _,a in ipairs(areas or {}) do
@@ -4762,7 +4776,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
                         and (not r.oneSlot or not row.groupAdvice and not row.completionWindow
                             and row.xpConfidence=="verified" and row.xp==r.stepXP)
                         and (not r.twoContacts or AT.IsLevelingTwoContactOffer(row,snap))
-                        and sameContact(chapterContact(a,row,r.map),r.contact) then
+                        and sameContact(chapterContact(a,row,r.map,sameCensus),r.contact) then
                         return a,row
                     end
                 end
@@ -4770,6 +4784,50 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             end
         end
     end
+    -- The visible preview stays a two-link lookahead. Preserve one verified
+    -- continuation once the last previewed leg is actually held, using only
+    -- the in-scope census and a static signed contact; no new native reads.
+    function desk:RetainTerminalChapterLink(r,areas,s)
+        local stamp=s.levelingOfferIdentity
+        local held=s.levelingLocalHeldPhases and s.levelingLocalHeldPhases[r.quest]
+        local chosen=self.chosen
+        if not (self.chapterRun==r and chosen and chosen.scope=="chapter" and chosen.questID==r.quest
+            and r.accepted and not (r.waiting or r.oneSlot or r.twoContacts or r.departedQuest)
+            and r.index==2 and #r.edges==2 and r.edges[2].questID==r.quest and r.terminalChecked~=s
+            and held and (held.phase=="In log" or held.phase=="Turn in") and held.name==r.title
+            and s.listedQuestIDs and s.listedQuestIDs[r.quest] and s.completed and s.completed[r.quest]==false
+            and stamp and stamp.owner==r.owner and stamp.guid==r.guid and stamp.faction==r.faction
+            and stamp.level==s.level and stamp.rawMapID==r.map and s.rawPlayerMap==r.map
+            and s.currentPlaceID==r.source and not (s.awaitingRace or s.awaitingClass)) then return end
+        r.terminalChecked=s
+        for _,area in ipairs(areas) do
+            if area.id==r.source and area.map==r.map and area.kind=="zone" then
+                local step=area.nextUnlocks and area.nextUnlocks[r.quest]
+                local quest,place=step and step.quest,step and step.place
+                if not (quest and place and place.kind=="zone" and place.id==r.source and place.map==r.map
+                    and id(quest.id) and quest.id~=r.quest and quest.id~=r.edges[1].questID
+                    and quest.id~=r.edges[1].requires and quest.locked and not quest.confirmed
+                    and quest.status=="Locked follow-up" and quest.eligible==true and quest.fits and not quest.lowXP
+                    and s.completed[quest.id]==false and not s.listedQuestIDs[quest.id]
+                    and not (s.pendingAccepted and s.pendingAccepted[quest.id] or s.hiddenQuestIDs and s.hiddenQuestIDs[quest.id])
+                    and quest.levelingOutdoorHardPrior=="unpaid_outdoor_prior" and quest.levelingOutdoorPriorID==r.quest) then return end
+                local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[quest.id]
+                local rule=AT.GetLevelGuideOutdoorPaidPrior(quest.id,d,place)
+                local side=r.faction=="Alliance" and 1 or r.faction=="Horde" and 2
+                if not (rule and side and rule[10]==r.quest and rule[6]==side and rule[7]==r.map
+                    and rule[8]==r.contact.npc and rule[9]==r.contact.actor) then return end
+                local title=safeTitle(quest.name)
+                local _,contact=verifiedUnlockContact(quest,{map=r.map,faction=r.faction,title=s.currentPlaceName})
+                if not (title and contact and contact.npc==rule[8] and contact.actor==rule[9]) then return end
+                if title==r.title and id(quest.level) then title=title..(" (follow-up, quest level %d)"):format(quest.level) end
+                r.terminalChecked=nil
+                r.edges[3]={questID=quest.id,requires=r.quest,title=title,contact=contact,areaID=place.id,
+                    conditional=true,retainedTerminal=true}
+                return
+            end
+        end
+    end
+
     function desk:ChapterChoice(areas)
         local r=self.chapterRun
         if not r then return end
@@ -4780,10 +4838,12 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         if self.followHere or self.preview or self.roadbook then return end
         if r.owner~=AT.char or r.guid~=characterKey() or r.faction~=read(UnitFactionGroup,"player") then self:StopChapter(r);return end
         if r.oneSlot and id(w.result.level) and w.result.level~=r.oneSlotLevel then self:StopChapter(r);return end
-        if chapterTravel(r,w.result,read(UnitOnTaxi,"player")) then return end
+        local taxi=read(UnitOnTaxi,"player")
+        if chapterTravel(r,w.result,taxi) then return end
         r.flight,r.groundEvent=nil,nil
         if id(map) and map~=r.map then self:StopChapter(r);return end
         if map~=r.map or read(IsInInstance)~=false then return end
+        if taxi==false then self:RetainTerminalChapterLink(r,areas,w.result) end
         local paid=w.result.completed and w.result.completed[r.quest]==true
             or AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[r.quest]==true
         -- The Guide may have been closed while an already witnessed leg
@@ -4811,6 +4871,10 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
                 self:StopChapter(r)
                 return
             end
+            if nextStep.retainedTerminal and not (r.terminalPaid==r.quest
+                and w.result.completed and w.result.completed[r.quest]==true
+                and w.result.listedQuestIDs and not w.result.listedQuestIDs[r.quest]
+                and not (w.result.pendingAccepted and w.result.pendingAccepted[r.quest])) then return end
             local cap=questlogSlots(C_QuestLog,w.result)
             if not (cap and cap>0) then return end
             if r.twoContacts then
@@ -5174,8 +5238,11 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             end
         end
         if desired then
-            for i,a in ipairs(zones) do if a.id==desired then return a,i end end
-            for _,a in ipairs(areas) do if a.id==desired then return a,0 end end
+            local r=self.chapterRun
+            local edge=r and r.index>0 and r.edges[r.index]
+            local revalidated=branch and branch.id==desired and edge and edge.retainedTerminal
+            for i,a in ipairs(zones) do if a.id==desired then return a,i,nil,revalidated end end
+            for _,a in ipairs(areas) do if a.id==desired then return a,0,nil,revalidated end end
         end
         if self.preview or self.followHere then
             self.preview,self.followHere,self.focus,self.reading=nil,nil,nil,nil
@@ -5245,8 +5312,9 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         if not GameTooltip or not desk.active then return end
         GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
         GameTooltip:SetText(desk.item.name)
-        GameTooltip:AddLine(desk.contact:GetText(),1,.85,.58,true)
-        GameTooltip:AddLine(desk.goal:GetText(),1,1,1,true)
+        local optional=self.optionalQuest==desk.item.id
+        GameTooltip:AddLine(optional and self.optionalActor or desk.contact:GetText(),1,.85,.58,true)
+        GameTooltip:AddLine(optional and self.optionalGoal or desk.goal:GetText(),1,1,1,true)
         if desk.buddy:IsShown() then
             GameTooltip:AddLine(desk.buddy:GetText(),.5,.88,.78,true)
             GameTooltip:AddLine(desk.buddyGoal:GetText(),1,1,1,true)
@@ -6254,6 +6322,31 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         self.gain:SetText(projection
             or group>0 and (group.." group "..(group==1 and "suggestion" or "suggestions")) or "")
     end
+    function desk:HeldChapterForeground(a,item,deliberate)
+        local r,s,choice=self.chapterRun,w.result,self.chosen
+        if not (r and s and choice and choice.scope=="chapter" and choice.questID==r.quest
+            and choice.id==r.source and choice.owner==r.owner and choice.character==r.guid
+            and r.owner==AT.char and r.guid==self.mapCharacter and r.accepted and not r.waiting
+            and not (r.oneSlot or r.twoContacts or r.withdrawn or r.departedQuest or r.acceptancePending or r.flight)
+            and not (self.preview or self.followHere or self.roadbook or self.reading or self.legChoice or self.autoOpenPickup or deliberate
+                or self.focus and self.focus~=r.quest)
+            and a.kind=="zone" and a.id==r.source and a.here and a.map==r.map and s.currentMap==r.map
+            and s.rawPlayerMap==r.map and r.contact and r.contact.map==r.map
+            and id(r.quest) and item.id~=r.quest and item.actionable and item.action=="pick_up"
+            and not (item.fee or item.partyDeferred)) then return end
+        -- Read the existing settled local held census. A parallel offer is
+        -- still an option, not an instruction to leave the followed quest.
+        local stamp=s.levelingOfferIdentity
+        local held=s.levelingLocalHeldPhases and s.levelingLocalHeldPhases[r.quest]
+        if not (stamp and stamp.owner==r.owner and stamp.guid==r.guid and stamp.faction==r.faction
+            and stamp.level==s.level and stamp.rawMapID==s.rawPlayerMap and id(stamp.rawMapID)
+            and s.listedQuestIDs and s.listedQuestIDs[r.quest]
+            and s.completed and s.completed[r.quest]==false
+            and not (r.owner.levelGuideTurnIns and r.owner.levelGuideTurnIns[r.quest])
+            and held and held.name==r.title and safeTitle(r.title)) then return end
+        local phase=held.phase=="Turn in" and "Ready to hand in" or held.phase=="In log" and "In your log"
+        if phase then return r.title,phase end
+    end
     function desk:Paint(a,zones,rank,notice,exteriorScene)
         local width=math.floor(canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT)
         local height=math.floor(canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM)
@@ -6462,9 +6555,11 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             alternate and "Area only   /   No verified route" or info.."   /   Not a walking route")
         local top=bodyTop+(short and 7 or 13)
         for _,o in ipairs({self.order,self.contact,self.detail,self.flag,self.goalLabel,self.goal,self.step,self.questHint}) do o:Show() end
-        local text=cap==0 and "Free a quest slot first" or not cap and "Check quest-log space"
+        local heldTitle,heldPhase
+        if cap and cap>0 and not alternate then heldTitle,heldPhase=self:HeldChapterForeground(a,item,deliberate) end
+        local text=heldTitle or cap==0 and "Free a quest slot first" or not cap and "Check quest-log space"
             or (item.fee and "Review " or item.partyDeferred and "Review " or item.actionable and "Pick up " or "Unconfirmed: ")..item.name
-        label(self.flag,self,x,top,r-112,16,(self.roadbook and (self.roadbook.retry and "PICK UP AGAIN" or "NEXT CONTACT")
+        label(self.flag,self,x,top,r-112,16,heldTitle and "FOLLOWING CHAPTER" or (self.roadbook and (self.roadbook.retry and "PICK UP AGAIN" or "NEXT CONTACT")
             or item.fee and "COINS NEEDED" or item.partyDeferred and "GROUP OFFER"
             or direct and e==direct and "AT THIS NPC" or self.focus and "STEP PREVIEW"
             or e.directActor and "AT THIS NPC" or at and "START HERE" or item.actionable and "ON ARRIVAL" or "SCOUTING LEG")..
@@ -6483,7 +6578,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         if recordedContact then actor="Look for "..recordedContact.." (recorded giver)" end
         if item.objectStarter then actor="Interact with "..item.objectStarter end
         local details=(not cap or cap==0) and (item.name.."  /  "..actor) or actor
-        label(self.contact,self,x,headline+48,r,33,details)
+        label(self.contact,self,x,headline+48,r,33,heldTitle and (heldPhase.."\nOptional pickup: "..item.name) or details)
         local xp=item.actionable and (item.xp>0 or item.xpConfidence=="verified")
             and ("   /   "..fmt(item.xp)..(item.xpConfidence=="verified" and " XP" or " est. XP")) or ""
         local sole=plan.singleReward and plan.singleReward.questID==item.id and not (self.preview
@@ -6534,7 +6629,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             local summary=("%d recorded follow-up%s after this hand-in. See Steps."):format(forks,forks==1 and "" or "s")
             gateProgress=gateProgress and (gateProgress.." "..summary) or summary
         end
-        local goalLabel=goal and (item.fee and "BEFORE PAYMENT" or item.actionable and "AFTER ACCEPTING" or "IF OFFERED") or "BEFORE MOVING ON"
+        local goalLabel=heldTitle and "OPTIONAL PICKUP" or goal and (item.fee and "BEFORE PAYMENT" or item.actionable and "AFTER ACCEPTING" or "IF OFFERED") or "BEFORE MOVING ON"
         label(self.goalLabel,self,x,line+(short and 5 or 10),r,16,goalLabel..((unlock or gateProgress) and "  /  CHAIN IN STEPS" or ""))
         local goalBottom=buttons-(noticeText and 36 or 7)
         local sweep,shared,killOnly,groupHere,totalHere,previewContact
@@ -6573,7 +6668,10 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             label(self.buddyGoal,self,x+12,by+52,r-20,insetHeight-56,contact..(objective and ("\n"..objective) or ""))
             goalBottom=by-5
         end
-        box(self.questHint,self,x,headline,r,buttons-headline-3)
+        -- In split presentation, the existing prospect hover starts at
+        -- the optional pickup, not the followed chapter's headline.
+        local hintTop=heldTitle and headline+48 or headline
+        box(self.questHint,self,x,hintTop,r,buttons-hintTop-3)
         local materials=item.materialsReady
         local instruction=materials and ("In your bags: "..materials.list..". After accepting, check credit before gathering more.")
             or goal or (item.actionable and "Read the objective at the giver before setting out."
@@ -6630,6 +6728,15 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             self.goalLabel:SetText(variant.key=="work" and "AFTER PICKUP" or "AFTER OBJECTIVES")
             inline=variant.direction
         end
+        local hint=self.questHint
+        local optional=heldTitle and item.id or nil
+        if (optional or hint.optionalQuest) and (hint.optionalQuest~=optional
+                or hint.optionalActor~=actor or hint.optionalGoal~=inline)
+            and GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(hint) then
+            GameTooltip:Hide()
+        end
+        hint.optionalQuest,hint.optionalActor,hint.optionalGoal=optional,optional and actor,optional and inline
+        if heldTitle then inline=actor..(goalBottom-goalY>=42 and ("\n"..inline) or "") end
         label(self.goal,self,x,goalY,r,math.max(20,goalBottom-goalY),inline)
         self.goal:SetShown(goalBottom-goalY>=20)
         label(self.note,self,x,buttons-31,r,30,noticeText or "")
@@ -14774,13 +14881,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 nextAreaPreviewRecord and nextAreaPreviewRecord.skipped,heldPreview and "held" or nil)
         end
         local recordedOnly
-        local selected,rank,chapterReview,scoutRecovery
+        local selected,rank,chapterReview,scoutRecovery,retainedOfferVerified
         if planner then
             -- A chart being browsed is never evidence of where the player is.
             -- Keep verified areas accessible in Top 10 while location loads.
             if desk then
-                if knownLocation then selected,rank,scoutRecovery=desk:Choice(topZones,areas) end
-                chapterReview=desk:ChapterReview(areas)
+                if knownLocation then selected,rank,scoutRecovery,retainedOfferVerified=desk:Choice(topZones,areas) end
+                if not retainedOfferVerified then chapterReview=desk:ChapterReview(areas) end
                 if chapterReview then selected,rank=nil,nil end
             elseif knownLocation then selected=topZones[1] end
         elseif areaChoice then

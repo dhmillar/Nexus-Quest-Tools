@@ -127,7 +127,7 @@ end
 -- navigation to a quest or service. This cache keeps priority only.
 local openMapOwner,openMapReader,openMapCharacter,openMapSeenAt
 local openMapAPISeen,openMapAddonSeen,openMapResolverSeen
-local nativeRoutingOwner,nativePendingOwner
+local nativeRoutingOwner,nativePendingOwner,nativeBudgetOwner
 local nativePlacementPending,nativePlacementReading
 local nativePinPlacementRevision=0
 local function nativeForRouting(proveEmpty)
@@ -206,6 +206,35 @@ local function nativeForRouting(proveEmpty)
     -- Only a plain native nil accompanied by explicit false confirms
     -- withdrawal of this witnessed manual owner.
     if reservation and present==false and definiteNil~=true then present,unknown=nil,true end
+    local placementCurrent=placement and not placement.reentered and placement.epoch==nativePinPlacementRevision
+        and rawequal(placement.maps,maps) and rawequal(placement.character,AT.char) and rawequal(placement.db,AT.db)
+        and rawequal(placement.has,has) and rawequal(placement.get,get)
+    local exhausted=nativeBudgetOwner
+    if exhausted then
+        local old=exhausted.failure.nativeOwner
+        local db=AT.db
+        local direct=pin and pin.map==exhausted.map and pin.x==exhausted.x and pin.y==exhausted.y
+        if not (usable and now>=exhausted.at and now<exhausted.failure.untilTime and rawequal(db,exhausted.db)
+            and db.enabled~=false and db.showQuestRoute~=false and OpenMap==nil and OpenMapAPI==nil
+            and old.owner and old.owner.townServicePin==nil and rawequal(exhausted.resolver,AT.GetBundledWalkingAPI)
+            and rawequal(C_Map,maps) and rawequal(old.maps,maps) and rawequal(old.owner,AT.char)
+            and rawequal(old.has,has) and rawequal(old.get,get)
+            and rawequal(maps.HasUserWaypoint,has) and rawequal(maps.GetUserWaypoint,get)
+            and rawequal(exhausted.buildReader,GetBuildInfo) and rawequal(exhausted.body,UnitPosition)
+            and rawequal(exhausted.atlas,AT.NQTDB) and rawequal(exhausted.worlds,exhausted.atlas.RouteWorlds)) then
+            nativeBudgetOwner=nil
+        elseif exhausted.next then
+            if not (direct and previous==exhausted.next and exhausted.epoch==nativePinPlacementRevision) then
+                nativeBudgetOwner=nil
+            end
+        elseif present==false and definiteNil==true then
+            if placementCurrent and previous==old then exhausted.cleared=nativePinPlacementRevision
+            elseif previous or exhausted.cleared~=nativePinPlacementRevision then nativeBudgetOwner=nil end
+        elseif direct and exhausted.cleared and not previous and placementCurrent
+            and nativePinPlacementRevision==exhausted.cleared+1 then
+            exhausted.epoch=nativePinPlacementRevision
+        elseif not (direct and previous==old and not exhausted.cleared) then nativeBudgetOwner=nil end
+    end
     if present then
         if same then previous.stamp=now
         elseif usable then nativeRoutingOwner={maps=maps,has=has,get=get,owner=AT.char,stamp=now}
@@ -216,10 +245,10 @@ local function nativeForRouting(proveEmpty)
             if prior and (owner.epoch~=nativePinPlacementRevision or prior.map~=pin.map or prior.x~=pin.x or prior.y~=pin.y) then
                 owner.placement,owner.epoch=nil,nil
             end
-            if placement and not placement.reentered and placement.epoch==nativePinPlacementRevision
-                and rawequal(placement.maps,maps) and rawequal(placement.character,AT.char) and rawequal(placement.db,AT.db)
-                and rawequal(placement.has,has) and rawequal(placement.get,get) then
+            if placementCurrent then
                 owner.placement,owner.epoch=pin,nativePinPlacementRevision
+                if exhausted and nativeBudgetOwner==exhausted and exhausted.cleared and not exhausted.next
+                    and exhausted.epoch==owner.epoch then exhausted.next=owner end
             end
         end
         return pin,chart,true
@@ -1919,6 +1948,23 @@ local function apiForWalking(from, quest, snapshot, key, targets, owner, diagnos
             and not retriesProjection(failure,owner,now)
             and not (not road and targets and #targets==1 and retriesAutoProjection(failure,from,targets[1],owner,snapshot))
             and not (not road and targets and #targets==1 and retriesDrySurface(failure,from,targets[1],owner,api,snapshot,now)) then
+            local fresh=nativeBudgetOwner
+            local raw=owner and owner.directManualRaw
+            if not diagnostic and not road and fresh and fresh.failure==failure and fresh.next and raw and owner.nativeOwner==fresh.next
+                and nativeRoutingOwner==fresh.next and fresh.epoch==nativePinPlacementRevision
+                and not (owner.stale or owner.openOwner or owner.nativeProjection)
+                and owner.nativeRawChart==fresh.map and raw.map==fresh.map and raw.x==fresh.x and raw.y==fresh.y then
+                -- This is a newly placed native pin, not a retry of the old one.
+                -- Verify the same provider revision before retiring its old refusal.
+                local ok, nav = pcall(api.NavVersion)
+                local observed=nativeBudgetOwner==fresh
+                if observed then nativeBudgetOwner=nil end
+                if observed and ok and nav==fresh.nav and providerBackoff[api]==failure and nativeRoutingOwner==fresh.next
+                    and fresh.epoch==nativePinPlacementRevision then
+                    providerBackoff[api]=nil
+                    return api,nav,road
+                end
+            end
             lastFailure=lastFailure or failure.reason
             return
         end
@@ -2619,7 +2665,7 @@ end
 function AT.CancelQuestWalking()
     local db=AT.db
     if not db or db.enabled==false or db.showQuestRoute==false then
-        nativePendingOwner,nativePlacementPending=nil,nil
+        nativePendingOwner,nativePlacementPending,nativeBudgetOwner=nil,nil,nil
     end
     clear()
     candidateCache, lastGoodTargets, lastPublished, lastRouteProgress = nil, nil, nil, nil
@@ -4217,6 +4263,15 @@ local function fail(job, reason, projectionReady)
         autoProjectionBackoff=job.backoff
     end
     providerBackoff[job.api] = job.backoff
+    local proof,point,owner=job.manualFirstPaint,job.targets[1],job.nativeOwner
+    if reason=="budget" and job.source=="waypoint" and not job.road and not job.openOwner
+        and not job.nativeProjection and owner and owner==nativeRoutingOwner and proof and not proof.crossing
+        and proof.db==AT.db and proof.maps==C_Map and proof.atlas==AT.NQTDB and proof.atlas and proof.atlas.RouteWorlds
+        and point and #job.targets==1 and point.map==job.from.map and job.nativeRawChart==point.map
+        and OpenMap==nil and OpenMapAPI==nil and AT.char and AT.char.townServicePin==nil then
+        nativeBudgetOwner={failure=job.backoff,db=proof.db,map=point.map,x=point.x,y=point.y,at=now,nav=job.nav,
+            atlas=proof.atlas,worlds=proof.atlas.RouteWorlds,body=proof.body,buildReader=GetBuildInfo,resolver=AT.GetBundledWalkingAPI}
+    end
 end
 
 local function request(job, method, target, callback, refused)
