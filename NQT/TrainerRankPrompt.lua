@@ -1,0 +1,578 @@
+-- Offer manual replacements for direct lower-rank spell slots after a stock trainer visit.
+-- Visit-boundary comparison inspired by Wowdee 2.1.46 (CurseForge file 10312126); no donor code or data.
+local _,AT=...
+local function enabled()
+    return AT.db and AT.db.enabled==true
+end
+local function ordinary(v)
+    return not issecretvalue or not issecretvalue(v)
+end
+local function call(fn,...)
+    if type(fn)~="function" then return false end
+    local ok,a,b,c,d,e,f=pcall(fn,...)
+    if not ok or not (ordinary(a) and ordinary(b) and ordinary(c) and ordinary(d) and ordinary(e) and ordinary(f)) then
+        return false
+    end
+    return true,a,b,c,d,e,f
+end
+local function value(fn,...)
+    local ok,v=call(fn,...)
+    if ok then return v end
+end
+local function field(t,k)
+    if ordinary(t) and type(t)=="table" and ordinary(t[k]) then return t[k] end
+end
+local function integer(n,lo,hi)
+    return type(n)=="number" and n>=lo and n<=hi and n==math.floor(n)
+end
+local function nonempty(s)
+    return type(s)=="string" and s~=""
+end
+local ok,version,build,_,interface=call(GetBuildInfo)
+if not ok or version~="1.60.1" or interface~=16001
+    or (build~="71346" and build~=71346 and build~="71427" and build~=71427) then return end
+
+local book,spell,bar,spec,trainer=C_SpellBook,C_Spell,C_ActionBar,C_SpecializationInfo,C_Trainer
+local playerBank=Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player
+local spellItem=Enum and Enum.SpellBookItemType and Enum.SpellBookItemType.Spell
+local futureItem=Enum and Enum.SpellBookItemType and Enum.SpellBookItemType.FutureSpell
+local petTrainer=Enum and Enum.TrainerType and Enum.TrainerType.Pet
+if not (book and spell and bar and spec and trainer and playerBank and spellItem and futureItem
+    and petTrainer and StaticPopupDialogs and C_Timer and LE_ACTIONBAR_STATE_MAIN~=nil and VIEWABLE_ACTION_BAR_PAGES
+    and NUM_ACTIONBAR_PAGES==6 and NUM_ACTIONBAR_BUTTONS==12) then return end
+local required={
+    {CreateFrame,hooksecurefunc,StaticPopup_Show,StaticPopup_Hide,BuyTrainerService,IsTradeskillTrainer,
+     UnitGUID,InCombatLockdown,UnitInVehicle,UnitOnTaxi,UnitIsDeadOrGhost,GetTime,GetActionInfo,
+     GetCursorInfo,ClearCursor,PlaceAction,ActionBarController_GetCurrentActionBarState,
+     MultiActionBar_GetBarForPage,CursorHasSpell,C_Timer.After,n=20},
+    {book.IsSpellKnown,book.FindSpellBookSlotForSpell,book.GetSpellBookItemInfo,
+     book.GetSpellBookSkillLineInfo,book.PickupSpellBookItem,book.IsSpellBookItemLowRank,n=6},
+    {spell.GetSpellInfo,spell.GetSpellSubtext,spell.IsSpellPassive,n=3},
+    {bar.GetActionBarPage,bar.HasBonusActionBar,bar.HasVehicleActionBar,
+     bar.HasOverrideActionBar,bar.HasTempShapeshiftActionBar,bar.GetBonusBarIndexForSlot,
+     bar.GetVehicleBarIndex,bar.GetOverrideBarIndex,bar.GetTempShapeshiftBarIndex,n=9},
+    {spec.GetActiveSpecGroup,spec.GetSpecialization,trainer.GetTrainerType,n=3},
+}
+for _,set in ipairs(required) do
+    for i=1,set.n do if type(set[i])~="function" then return end end
+end
+
+local POPUP="NQT_CONFIRM_TRAINED_SPELL_RANK"
+local SETTLE_SECONDS,MAX_SETTLE_SECONDS,PROMPT_SECONDS=1,3,30
+local generation,cursorSerial=0,0
+local frame,visit,pending,prompt,promptDialog,applying
+local watch
+local function off(fn,...)
+    local readable,result=call(fn,...)
+    return readable and (result==false or result==nil)
+end
+local function shown(frame)
+    return frame and value(frame.IsVisible,frame)==true
+end
+local function cooldownClock()
+    local t=value(GetTime)
+    if type(t)=="number" and t>=0 and t<math.huge then return t end
+end
+local function pose()
+    if not enabled() or not off(InCombatLockdown) or not off(UnitInVehicle,"player") or not off(UnitOnTaxi,"player")
+        or not off(UnitIsDeadOrGhost,"player") or value(bar.HasBonusActionBar)~=false or value(bar.HasOverrideActionBar)~=false
+        or value(bar.HasVehicleActionBar)~=false or value(bar.HasTempShapeshiftActionBar)~=false
+        or shown(PossessActionBar) or value(ActionBarController_GetCurrentActionBarState)~=LE_ACTIONBAR_STATE_MAIN then return end
+    local owner,group,page=value(UnitGUID,"player"),value(spec.GetActiveSpecGroup),value(bar.GetActionBarPage)
+    local got,tree=call(spec.GetSpecialization)
+    if nonempty(owner) and integer(group,1,20) and integer(page,1,6) and got
+        and (tree==nil or integer(tree,1,100)) then
+        return owner,group,tree or 0,page
+    end
+end
+local function unchanged(a)
+    local who,group,tree,page=pose()
+    return who==a.owner and group==a.group and tree==a.tree and page==a.page and a.generation==generation
+end
+local function trainerIdentity()
+    if not off(IsTradeskillTrainer) then return end
+    local kind=value(trainer.GetTrainerType)
+    if not integer(kind,0,255) or kind==petTrainer then return end
+    local npc=value(UnitGUID,"npc")
+    if nonempty(npc) and npc:match("^Creature%-") then return npc,kind end
+end
+
+local function spellDetails(id)
+    if not integer(id,1,2147483647) then return end
+    local data=value(spell.GetSpellInfo,id)
+    local name,icon=field(data,"name"),field(data,"iconID")
+    local caption=value(spell.GetSpellSubtext,id)
+    if field(data,"spellID")~=id or not nonempty(name) or not integer(icon,1,2147483647)
+        or not nonempty(caption) or value(spell.IsSpellPassive,id)~=false then return end
+    -- Rank API is optional for class spells (the native contract also covers recipes).
+    -- Only an exact native subtext with one ordinal and equal affixes can supply that ordinal.
+    local prefix,digits,suffix=caption:match("^(%D-)([1-9]%d*)(%D*)$")
+    if not prefix or (prefix=="" and suffix=="") then return end
+    local rank=tonumber(digits)
+    if not integer(rank,1,20) then return end
+    if type(spell.GetSpellSkillLineAbilityRank)=="function" then
+        local got,typed=call(spell.GetSpellSkillLineAbilityRank,id)
+        if not got or (typed~=nil and typed~=rank) then return end
+    end
+    return {id=id,name=name,icon=icon,rank=rank,caption=caption,prefix=prefix,suffix=suffix}
+end
+local function exactBook(id)
+    if value(book.IsSpellKnown,id,playerBank)~=true then return end
+    local got,slot,bank=call(book.FindSpellBookSlotForSpell,id,true,false,false,false)
+    if not got or bank~=playerBank or not integer(slot,1,4096) then return end
+    local d=value(book.GetSpellBookItemInfo,slot,playerBank)
+    local line=field(d,"skillLineIndex")
+    if field(d,"actionID")==id and field(d,"spellID")==id and field(d,"itemType")==spellItem
+        and field(d,"isPassive")==false and field(d,"isOffSpec")==false and integer(line,1,32) then
+        return d,slot,line
+    end
+end
+local function spellAction(slot)
+    local got,kind,id,sub=call(GetActionInfo,slot)
+    if got and kind=="spell" and (sub==nil or sub=="spell") and integer(id,1,2147483647) then return id end
+end
+local fixedNames={
+    MultiBarBottomLeft="MultiBarBottomLeftButton", MultiBarBottomRight="MultiBarBottomRightButton",
+    MultiBarLeft="MultiBarLeftButton", MultiBarRight="MultiBarRightButton",
+    MultiBar5="MultiBar5Button", MultiBar6="MultiBar6Button", MultiBar7="MultiBar7Button",
+}
+local function specialPages()
+    local vehicle,override,temp=value(bar.GetVehicleBarIndex),value(bar.GetOverrideBarIndex),value(bar.GetTempShapeshiftBarIndex)
+    if not (integer(vehicle,0,30) and integer(override,0,30) and integer(temp,0,30)) then return end
+    return {[vehicle]=true,[override]=true,[temp]=true}
+end
+local function nativeSlot(slot,excluded)
+    local page=math.floor((slot-1)/12)+1
+    if not excluded or excluded[page] then return end
+    local got,bonus=call(bar.GetBonusBarIndexForSlot,slot)
+    if not got or bonus~=nil then return end
+    local fixed,frame=call(MultiActionBar_GetBarForPage,page)
+    if not fixed then return end
+    if frame~=nil then
+        local label=value(frame.GetName,frame)
+        local prefix=fixedNames[label]
+        if not prefix or _G[label]~=frame then return end
+        local btn=_G[prefix..((slot-1)%12+1)]
+        if btn and value(btn.GetPagedID,btn)==slot then return btn end
+        return
+    end
+    if page<=6 and VIEWABLE_ACTION_BAR_PAGES[page]==1 then return true end
+end
+
+-- Only read skill lines belonging to direct native action-bar copies at visit start.
+-- A row with the same name but contradictory metadata quarantines just that family.
+local function readLine(line,names)
+    local info=value(book.GetSpellBookSkillLineInfo,line)
+    local offset,count=field(info,"itemIndexOffset"),field(info,"numSpellBookItems")
+    local name,icon=field(info,"name"),field(info,"iconID")
+    if not integer(offset,0,3840) or not integer(count,1,256) or not nonempty(name)
+        or not integer(icon,1,2147483647) or field(info,"isGuild")~=false
+        or not ordinary(info.offSpecID) or info.offSpecID~=nil then return end
+    local out={name=name,icon=icon,families={}}
+    for spellName in pairs(names) do
+        out.families[spellName]={byID={},ranks={},future={}}
+    end
+    for slot=offset+1,offset+count do
+        local d=value(book.GetSpellBookItemInfo,slot,playerBank)
+        local kind,rowName=field(d,"itemType"),field(d,"name")
+        if not integer(kind,0,255) or not nonempty(rowName) then return end
+        local family=out.families[rowName]
+        if family and not family.bad then
+            local id=field(d,"spellID")
+            local known=integer(id,1,2147483647) and value(book.IsSpellKnown,id,playerBank)
+            if kind==futureItem and integer(id,1,2147483647) and known==false and not family.future[id] then
+                family.future[id]=true
+            else
+                local old=spellDetails(id)
+                local _,proof,which=exactBook(id)
+                local low=proof and value(book.IsSpellBookItemLowRank,proof,playerBank)
+                if not old or old.name~=rowName or kind~=spellItem or proof~=slot or which~=line
+                    or field(d,"iconID")~=old.icon or field(d,"subName")~=old.caption
+                    or (low~=true and low~=false) or family.ranks[old.rank] or family.byID[id]
+                    or (family.native and (family.native.icon~=old.icon or family.native.prefix~=old.prefix
+                        or family.native.suffix~=old.suffix))
+                    or (low==false and family.top) then
+                    family.bad=true
+                else
+                    old.low,old.slot=low,slot
+                    family.native=family.native or old
+                    family.ranks[old.rank],family.byID[id]=old,old
+                    if low==false then family.top=old end
+                end
+            end
+        end
+    end
+    for spellName in pairs(names) do
+        local f=out.families[spellName]
+        if not f.bad and f.top then
+            for _,r in pairs(f.byID) do
+                if r.rank>f.top.rank or f.future[r.id] then f.bad=true end
+            end
+        end
+    end
+    return out
+end
+
+local function sameRank(a,b)
+    return a and b and a.id==b.id and a.rank==b.rank and a.name==b.name and a.icon==b.icon and a.caption==b.caption
+end
+local function nextTop(before,after)
+    if not before or not after or before.bad or after.bad or not before.top or not after.top then return end
+    local old,next=before.top,after.top
+    if next.rank<=old.rank or next.icon~=old.icon or next.prefix~=old.prefix or next.suffix~=old.suffix then return end
+    -- All observed prior rows must still exist unchanged; the former highest must now be positively lower.
+    for id,r in pairs(before.byID) do
+        local fresh=after.byID[id]
+        if not sameRank(r,fresh) or fresh.low~=true then return end
+    end
+    for id,r in pairs(after.byID) do
+        if not before.byID[id] and r.rank<=old.rank then return end
+    end
+    -- One or several actual ranks may be learned during a visit, with no unexplained ordinal gap.
+    for rank=old.rank+1,next.rank do
+        if not after.ranks[rank] then return end
+    end
+    return next
+end
+local function currentSlot(row)
+    local eligible=nativeSlot(row.slot,specialPages())
+    return not row.changed and eligible==row.origin and spellAction(row.slot)==row.id
+end
+local function bookRank(rank,line,low)
+    local d,slot,actual=exactBook(rank.id)
+    if not d or actual~=line or field(d,"name")~=rank.name or field(d,"iconID")~=rank.icon
+        or field(d,"subName")~=rank.caption or value(book.IsSpellBookItemLowRank,slot,playerBank)~=low then return end
+    if sameRank(rank,spellDetails(rank.id)) then return slot end
+end
+
+local function snapshot(npc,kind)
+    local owner,group,tree,page=pose()
+    local excluded=specialPages()
+    if not (owner and excluded) then return end
+    local a={owner=owner,group=group,tree=tree,page=page,npc=npc,kind=kind,generation=generation,rows={},lines={}}
+    local details={}
+    for slot=1,180 do
+        local origin=nativeSlot(slot,excluded)
+        local id=origin and spellAction(slot)
+        if id then
+            local r=details[id]
+            if r==nil then
+                r=spellDetails(id)
+                if r then
+                    local d,_,line=exactBook(id)
+                    if d and field(d,"name")==r.name and field(d,"subName")==r.caption and field(d,"iconID")==r.icon then
+                        r.line=line
+                    else r=nil end
+                end
+                details[id]=r or false
+            end
+            if r then
+                local l=a.lines[r.line]
+                if not l then l={names={}};a.lines[r.line]=l end
+                l.names[r.name]=true
+                a.rows[#a.rows+1]={slot=slot,id=id,origin=origin,old=r}
+            end
+        end
+    end
+    if #a.rows==0 then return end
+    for line,l in pairs(a.lines) do l.before=readLine(line,l.names) end
+    return a
+end
+
+local function readDestinations(a)
+    for line,l in pairs(a.lines) do
+        local before=l.before
+        l.destinations=nil
+        local after=before and readLine(line,l.names)
+        if after and after.name==before.name and after.icon==before.icon then
+            l.destinations={}
+            for name in pairs(l.names) do l.destinations[name]=nextTop(before.families[name],after.families[name]) end
+        end
+    end
+end
+local function changes(a)
+    readDestinations(a)
+    local rows,names,count={},{},0
+    for _,row in ipairs(a.rows) do
+        local l=a.lines[row.old.line]
+        local old=l.before and l.before.families[row.old.name]
+        local next=l.destinations and l.destinations[row.old.name]
+        if next and sameRank(row.old,old.byID[row.id]) and currentSlot(row) and bookRank(row.old,row.old.line,true) then
+            row.previous,row.target=old.top,next
+            rows[#rows+1]=row
+            if not names[next.id] then names[next.id]=true;count=count+1 end
+        end
+    end
+    return rows,count
+end
+
+local function cursor()
+    local got,kind,slot,bank,id,base,other=call(GetCursorInfo)
+    if not got or other~=nil then return end
+    local has=value(CursorHasSpell)
+    if kind==nil and slot==nil and bank==nil and id==nil and base==nil and has==false then return "empty" end
+    if kind=="spell" and has==true and (slot==nil or integer(slot,1,4096))
+        and (bank==nil or bank==playerBank or bank=="spell")
+        and (id==nil or integer(id,1,2147483647)) and (base==nil or integer(base,1,2147483647)) then
+        return "spell",id,slot,base
+    end
+end
+local function ownsSpell(id,slot,serial,allowSparse)
+    local kind,dragID,source,base=cursor()
+    if kind~="spell" or (dragID~=nil and dragID~=id) or (source~=nil and source~=slot)
+        or (base~=nil and base~=id) or cursorSerial>serial+1 then return false end
+    -- Opaque cursor form is usable only for our own single synchronous native transition.
+    return dragID==id or (allowSparse and cursorSerial==serial+1)
+end
+local function say(s)
+    local chat=DEFAULT_CHAT_FRAME
+    if chat and type(chat.AddMessage)=="function" then chat:AddMessage("|cffdfbf67NQT:|r "..s) end
+end
+
+local function cancel()
+    visit,pending=nil,nil
+    local stale=prompt
+    prompt,promptDialog=nil,nil
+    if stale then call(StaticPopup_Hide,POPUP,stale) end
+    if not applying then watch(false) end
+end
+local function knownSlots(row)
+    local line=row.old.line
+    local previous=bookRank(row.previous,line,true)
+    local old=bookRank(row.old,line,true)
+    local target=bookRank(row.target,line,false)
+    if previous and old and target then return target,old end
+end
+local function carries(row,id)
+    return nativeSlot(row.slot,specialPages())==row.origin and spellAction(row.slot)==id
+end
+
+-- Called synchronously from the single affirmative click. A failed readback or
+-- foreign cursor never grants permission to try the next slot or undo another action.
+local function transfer(a,row,from,fromSlot,to,toSlot,permitted)
+    local start=cursorSerial
+    local picked=call(book.PickupSpellBookItem,toSlot,playerBank)
+    if not picked or not unchanged(a) or not permitted()
+        or not ownsSpell(to.id,toSlot,start,true) then
+        if unchanged(a) and ownsSpell(to.id,toSlot,start,false) then call(ClearCursor) end
+        return false,cursor()~="empty"
+    end
+    local beforePlace=cursorSerial
+    local placed=call(PlaceAction,row.slot)
+    local actual=spellAction(row.slot)
+    local refused=false
+    if placed and actual==to.id and cursor()=="spell" and unchanged(a) then
+        if ownsSpell(from.id,fromSlot,beforePlace,true) then call(ClearCursor) end
+    elseif placed and actual==from.id and cursorSerial==beforePlace and unchanged(a)
+        and ownsSpell(to.id,toSlot,start,false) then
+        local cleared=call(ClearCursor)
+        refused=cleared and cursor()=="empty" and unchanged(a) and permitted()
+    end
+    actual=spellAction(row.slot)
+    if placed and actual==to.id then return true,cursor()~="empty" end
+    return false,cursor()~="empty",actual~=from.id,refused and actual==from.id
+end
+
+local function apply(dialog,a)
+    if not a or a~=prompt or dialog~=promptDialog or not shown(dialog) then return end
+    prompt,promptDialog=nil,nil
+    local now=cooldownClock()
+    if not now or now<a.shown or now>a.shown+PROMPT_SECONDS or not unchanged(a) then
+        watch(false)
+        say("The spell or action-bar layout changed. No spell ranks were replaced.")
+        return
+    end
+    if cursor()~="empty" then
+        watch(false)
+        say("Clear your cursor first. No spell ranks were replaced.")
+        return
+    end
+    local replaced,restored,cursorLeft,uncertain,refused=0,0,false,nil,false
+    local committed={}
+    a.written={}
+    applying=a
+    cursorSerial=0
+    frame:RegisterEvent("CURSOR_CHANGED")
+    readDestinations(a) -- Re-check the same approved choices; never expand them from a newer book.
+    for _,row in ipairs(a.rows) do
+        if not unchanged(a) or cursor()~="empty" then break end
+        local l=a.lines[row.old.line]
+        local next=l.destinations and l.destinations[row.old.name]
+        if sameRank(row.target,next) and currentSlot(row) then
+            local target,old=knownSlots(row)
+            if target then
+                local function still()
+                    local currentTarget,currentOld=knownSlots(row)
+                    return currentTarget==target and currentOld==old and currentSlot(row)
+                end
+                local done,left,doubt,noOp=transfer(a,row,row.old,old,row.target,target,still)
+                cursorLeft,refused=left,noOp
+                if doubt then uncertain=row.slot end
+                if done then
+                    replaced=replaced+1
+                    if not left and unchanged(a) then
+                        committed[#committed+1]=row
+                        a.written[row.slot]=row
+                    end
+                end
+                if not done or left then break end
+            end
+        end
+    end
+    -- Roll back only a proven no-op refusal, during this same click. If either
+    -- a slot or cursor no longer belongs to this transaction, leave it alone.
+    if refused and not cursorLeft and not uncertain then
+        for i=#committed,1,-1 do
+            if not unchanged(a) or cursor()~="empty" then break end
+            local row=committed[i]
+            if not row.writeChanged and carries(row,row.target.id) then
+                local target,old=knownSlots(row)
+                if target then
+                    local function still()
+                        local currentTarget,currentOld=knownSlots(row)
+                        return currentTarget==target and currentOld==old and not row.writeChanged and carries(row,row.target.id)
+                    end
+                    local done,left,doubt=transfer(a,row,row.target,target,row.old,old,still)
+                    a.written[row.slot]=nil
+                    cursorLeft=left
+                    if doubt then uncertain=row.slot end
+                    if done then restored=restored+1 end
+                    if not done or left then break end
+                end
+            end
+        end
+    end
+    frame:UnregisterEvent("CURSOR_CHANGED")
+    a.written=nil
+    applying=nil
+    watch(false)
+    local status=("Updated %d of %d action-bar slots."):format(replaced-restored,#a.rows)
+    if restored>0 then
+        status=status..(" Restored %d already-updated slot%s after the game refused another slot.")
+            :format(restored,restored==1 and "" or "s")
+    end
+    if uncertain then status=status..(" The game return could not be verified for slot %d; check your action bar."):format(uncertain) end
+    if cursorLeft then status=status.." Check your cursor before continuing." end
+    say(status)
+end
+local function dismissed(_,a)
+    if a==prompt then
+        prompt,promptDialog=nil,nil
+        if not applying then watch(false) end
+    end
+end
+StaticPopupDialogs[POPUP]={
+    text="%s",button1=YES or "Yes",button2=NO or "No",timeout=PROMPT_SECONDS,
+    hideOnEscape=true,whileDead=false,OnAccept=apply,OnEscape=dismissed,
+    OnCancel=dismissed,OnHide=dismissed,
+}
+local function offer(a)
+    if pending~=a then return end
+    pending=nil
+    local now=cooldownClock()
+    if not now or now<a.closed or now>a.closed+MAX_SETTLE_SECONDS or not unchanged(a) then watch(false);return end
+    local rows,count=changes(a)
+    if not unchanged(a) or #rows==0 then watch(false);return end
+    a.rows,a.shown=rows,now
+    prompt=a
+    local intro=count==1 and ("New rank after your trainer visit: %s (%s)."):format(rows[1].target.name,rows[1].target.caption)
+        or ("%d spells have new ranks after your trainer visit."):format(count)
+    local text=("%s\n\nReplace the lower-rank copies in %d action-bar slot%s? Macros and other actions won't change.")
+        :format(intro,#rows,#rows==1 and "" or "s")
+    local shownDialog=value(StaticPopup_Show,POPUP,text,nil,a)
+    if prompt==a and shownDialog then promptDialog=shownDialog else cancel() end
+end
+local function open()
+    if not enabled() then cancel();return end
+    local npc,kind=trainerIdentity()
+    if visit and visit.npc==npc and visit.kind==kind and unchanged(visit) then return end
+    generation=generation+1
+    cancel()
+    if not npc then return end
+    visit=snapshot(npc,kind)
+    if visit then watch(true) end
+end
+local function close()
+    local a=visit
+    visit=nil
+    if not a then return end -- Duplicated or out-of-order close does not cancel a valid post-close lease.
+    local now=cooldownClock()
+    if not a.attempt or not now or now<a.attempt or not unchanged(a) then watch(false);return end
+    a.closed=now
+    pending=a
+    local queued=call(C_Timer.After,SETTLE_SECONDS,function() offer(a) end)
+    if not queued then cancel() end
+end
+local function attempted(index)
+    local a=visit
+    if not a or not ordinary(index) or not integer(index,1,4096) or not unchanged(a) then return end
+    local npc,kind=trainerIdentity()
+    if npc==a.npc and kind==a.kind then
+        a.attempt=cooldownClock()
+    end
+end
+
+frame=CreateFrame("Frame")
+local boundaries={
+    PLAYER_REGEN_DISABLED=true,ACTIONBAR_PAGE_CHANGED=true,UPDATE_BONUS_ACTIONBAR=true,
+    UPDATE_OVERRIDE_ACTIONBAR=true,UPDATE_VEHICLE_ACTIONBAR=true,
+    ACTIVE_TALENT_GROUP_CHANGED=true,PLAYER_SPECIALIZATION_CHANGED=true,TRAIT_CONFIG_UPDATED=true,
+    UPDATE_SHAPESHIFT_FORM=true,PLAYER_DEAD=true,UNIT_ENTERED_VEHICLE=true,UNIT_EXITED_VEHICLE=true,
+    ACTIVE_PLAYER_SPECIALIZATION_CHANGED=true,
+}
+local isWatching=false
+watch=function(start)
+    if isWatching==start then return end
+    isWatching=start
+    local change=start and frame.RegisterEvent or frame.UnregisterEvent
+    change(frame,"ACTIONBAR_SLOT_CHANGED")
+    for event in pairs(boundaries) do change(frame,event) end
+end
+frame:SetScript("OnEvent",function(_,event,x)
+    if event=="TRAINER_SHOW" then open()
+    elseif event=="TRAINER_CLOSED" then close()
+    elseif event=="CURSOR_CHANGED" then
+        if applying then cursorSerial=cursorSerial+1 end
+    elseif boundaries[event] or event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_LEAVING_WORLD" then
+        if (event=="UNIT_ENTERED_VEHICLE" or event=="UNIT_EXITED_VEHICLE" or event=="PLAYER_SPECIALIZATION_CHANGED")
+            and ordinary(x) and x~=nil and x~="player" then return end
+        generation=generation+1
+        cancel()
+    elseif event=="ACTIONBAR_SLOT_CHANGED" then
+        if applying then
+            if not ordinary(x) or not integer(x,0,180) then
+                generation=generation+1
+                cancel()
+            elseif x~=0 then
+                local committed=applying.written[x]
+                if committed then committed.writeChanged=true end
+            else
+                for _,row in pairs(applying.written) do
+                    if not carries(row,row.target.id) then row.writeChanged=true end
+                end
+            end
+            return
+        end
+        local a=visit or pending or prompt
+        if not a then return end
+        if not ordinary(x) or not integer(x,0,180) then
+            generation=generation+1
+            cancel()
+        else
+            -- Slot 0 is a stock "all slots" notice (for example a rank refresh). Use actual readback.
+            for _,row in ipairs(a.rows) do
+                if not row.changed and (x==0 or row.slot==x) and spellAction(row.slot)~=row.id then
+                    row.changed=true
+                end
+            end
+        end
+    end
+end)
+if not call(hooksecurefunc,"BuyTrainerService",attempted) then StaticPopupDialogs[POPUP]=nil;return end
+function AT.CancelTrainerRankPrompt()
+    generation=generation+1
+    cancel()
+end
+for _,event in ipairs({"TRAINER_SHOW","TRAINER_CLOSED","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD"}) do
+    frame:RegisterEvent(event)
+end

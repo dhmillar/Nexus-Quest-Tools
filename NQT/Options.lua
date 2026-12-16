@@ -88,6 +88,7 @@ AT.OnHunterAmmoPreviewChanged=refreshPanel
 local function updateState()
     -- Honor the global enable/pause immediately, even if a later unrelated
     -- settings refresh reports a client error.
+    if AT.CancelTrainerRankPrompt and not AT.db.enabled then AT.CancelTrainerRankPrompt() end
     if AT.RefreshMapCoordinates then AT.RefreshMapCoordinates() end
     if AT.RefreshFlightTimer then AT.RefreshFlightTimer(true) end
     if AT.RefreshCharacterGear then AT.RefreshCharacterGear() end
