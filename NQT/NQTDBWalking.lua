@@ -4955,7 +4955,7 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative,type
         local a,b=leg[1],leg[2]
         if not(a and b and leg[4]) then return end
         local member=not narrowRecovery and leg[4][i*16384+j]
-        local rev,first,expectedZ,midX,midY,tail,secondRestart
+        local rev,first,expectedZ,midX,midY,tail,secondRestart,prefixX,prefixY
         for n=1,2 do
             local reverse=n==2;local src,dst=reverse and b or a, reverse and a or b
             local sourceMap,targetMap
@@ -5014,6 +5014,46 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative,type
                     if (x-cx)^2+(y-cy)^2<=.8^2 then
                         rev,first,expectedZ,midX,midY=reverse,reverse and member[1] or member[2],member[3],cx,cy
                     end
+                elseif packed and directSecond and pinTarget and exact and not reverse and not narrowRecovery
+                    and from.map==1444 and to.map==1444 and r.side==2 and r.world==1 and r.build=="71139"
+                    and leg.forwardOnly and leg.pinOnly and not leg.maps and not chain
+                    and (X-dst[4])^2+(Y-dst[5])^2<=.002^2 then
+                    -- Only measured cells on the common Feralas departure.
+                    -- Recover at the measured vertex, never connect a nearby origin to it.
+                    local k=(abs(x+4392.70833)<.002 and (abs(y-273.95833)<.002 and 3 or abs(y-276.04167)<.002 and 4))
+                        or (abs(x+4382.29167)<.002 and abs(y-269.79167)<.002 and 2)
+                    local v=k and leg[3][k]
+                    if v and (v[1]-x)^2+(v[2]-y)^2<=.002^2 then
+                        -- The loose checks above are cheap rejects only. Require literal native
+                        -- chart coordinates and either the signed position or its one exact
+                        -- binary32 representation (X in -8192..-4096, Y in 256..512).
+                        local ox,oy=call(UnitPosition,"player")
+                        local same=finite(ox) and finite(oy) and
+                            ((ox==v[1] and oy==v[2]) or
+                            (ox==floor(v[1]*2048+.5)/2048 and oy==floor(v[2]*32768+.5)/32768))
+                        local source=same and projectOut(w,ox,oy,from.map)
+                        local target=source and source.x==from.x and source.y==from.y
+                            and projectOut(w,dst[4],dst[5],to.map)
+                        local witness=target and target.x==to.x and target.y==to.y and AT.GetPackedNativeSurveyLegs(r,store,k==2 and "0b" or "0a")
+                        local donor=witness and witness[1]
+                        local z
+                        if donor and not donor.maps then
+                            for u=1,2 do
+                                local start=donor[u]
+                                if start[4]==src[4] and start[5]==src[5] and start[3]==src[3] then z=start[3] end
+                            end
+                        end
+                        if z then
+                            for step=2,k do
+                                local p=leg[3][step]
+                                local ci,cj=index(p[1],p[2])
+                                local h=donor[4][ci*16384+cj]
+                                if not h or abs(h[3]-z)>1.4 then z=nil;break end
+                                z=h[3]
+                            end
+                        end
+                        if z then rev,first,expectedZ,secondRestart=false,k+1,z,true;prefixX,prefixY=ox,oy end
+                    end
                 end
                 if rev~=nil then tail=chain;break end
             end
@@ -5031,7 +5071,7 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative,type
         end
         if rev~=nil then
             local px,py,z,world=call(UnitPosition,"player")
-            if not(finite(px) and finite(py) and finite(z) and finite(world) and world==w and (px-x)^2+(py-y)^2<.02^2 and abs(z-expectedZ)<=(narrowRecovery and .8 or 2)) then return end
+            if not(finite(px) and finite(py) and finite(z) and finite(world) and world==w and (not prefixX or px==prefixX and py==prefixY) and (px-x)^2+(py-y)^2<.02^2 and abs(z-expectedZ)<=(secondRestart and from.map==1444 and .25 or narrowRecovery and .8 or 2)) then return end
             local D=data(from);local h=factionHazards(w)
             if not D or D.navigationBuild~=tonumber(build) or not h then return end
             if checkOnly then return true end
@@ -13643,7 +13683,7 @@ function api.WalkPinnedPath(owner,from,to,callback,onWork,directRaw,retryScope)
         return cancel,why
     end
     if not (from and to and from.map==1441 and to.map==1441) then
-        local directSecond=from and to and (from.map==1442 or from.map==1445)
+        local directSecond=from and to and (from.map==1442 or from.map==1445 or from.map==1444)
             and from.map==to.map and type(directRaw)=="table" and directRaw.map==to.map
             and directRaw.x==to.x and directRaw.y==to.y
         return walkPinnedStock(owner,from,to,callback,onWork,directSecond,retryScope)
@@ -14317,7 +14357,7 @@ function AT.IsZephrasSkycutterGround(point,x,y,z)
     return mask~=nil and not layered and not narrow and abs(z-h)<=3
 end
 
-function AT.GetBundledWalkingAPI(origin,snapshot,goal,pinTarget,diagnostic)
+function AT.GetBundledWalkingAPI(origin,snapshot,goal,pinTarget,diagnostic,prefix)
     local D,unverified=eligible(origin,diagnostic)
     if unverified then return nil,unverified end
     if origin and origin.surveyedNarrowOrigin then
@@ -14327,7 +14367,7 @@ function AT.GetBundledWalkingAPI(origin,snapshot,goal,pinTarget,diagnostic)
     -- Layered targets remain invalid. An exact measured origin may use
     -- its dedicated connector only while the current floor is proved.
     if D and transform(D,origin,not snapshot,true) then return api end
-    if D and goal and (surveyedLeg(origin,goal,true,pinTarget) or thorkCanonicalApproach(origin,goal,true,pinTarget)) then return api end
+    if D and goal and (surveyedLeg(origin,goal,true,pinTarget,nil,nil,nil,origin and origin.map==1444 and prefix==true) or thorkCanonicalApproach(origin,goal,true,pinTarget)) then return api end
     if D and snapshot then
         local _,_,witness=q1Origin(D,origin,true,true)
         if witness and witness[8]=="measured-floor" then return api end

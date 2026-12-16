@@ -2017,6 +2017,12 @@ function AT.BuildLevelingProspects(snapshot)
     for _,p in ipairs(places) do byID[p.id]=p end
     local outgoing,incoming,carriedField,unreadField={},{},{},{}
     local playerPlace=byID[currentPlace]
+    local function reviewedObject(q,g)
+        if g.npc~=nil or not AT.MatchLevelGuideRecordedObject then return end
+        local stamp=snapshot.levelingOfferIdentity
+        local side=stamp and (stamp.faction=="Alliance" and 1 or stamp.faction=="Horde" and 2)
+        return AT.MatchLevelGuideRecordedObject(q.id,q.name,g,side)
+    end
     for _,p in ipairs(places) do
         if p.kind=="zone" then
             for _,q in ipairs(p.quests or {}) do
@@ -2153,6 +2159,7 @@ function AT.BuildLevelingProspects(snapshot)
                                 actorEvidence=actorEvidence,groupAdvice=advice,nearbyParty=matchedNearby,
                                 partyDeferred=partyDeferred or nil,
                                 recordedPoint=not proof and ("%.1f, %.1f"):format(g.x*100,g.y*100) or nil,
+                                recordedObject=recorded and reviewedObject(q,g) or nil,
                                 recordedWorkChart=recorded and areaLessCatalogChart(q,p,snapshot) or nil,
                                 offerPlaceName=proof and offer.id~=p.id and safeTitle(offer.name) or nil,
                                 crossChartWork=outgoing[q]==p and safeTitle(p.name) or nil,
@@ -9855,11 +9862,16 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         place(self.summary,self,15,68,width-31,body);place(self.next,self,15,72+body,width-31,note)
         place(self.action,self,15,y,159,28)
         self.catalogJourney=true
-        self.tag:SetText("LEVELING PLAN / RECORDED START")
+        self.tag:SetText(plan.object and "LEVELING PLAN / RECORDED OBJECT" or "LEVELING PLAN / RECORDED START")
         self.title:SetText("Leveling option: "..plan.zone)
         if plan.quest then
-            self.summary:SetText(("%s %s about %s%s."):format(plan.here and "First stop: ask" or "Recorded contact: ask",
-                plan.actor,plan.quest,plan.point and (" ("..plan.point..")") or ""))
+            if plan.object then
+                self.summary:SetText(("%s %s for %s%s."):format(plan.here and "First stop: check the object" or "Recorded object: check",
+                    plan.actor,plan.quest,plan.point and (" (approx. "..plan.point..")") or ""))
+            else
+                self.summary:SetText(("%s %s about %s%s."):format(plan.here and "First stop: ask" or "Recorded contact: ask",
+                    plan.actor,plan.quest,plan.point and (" ("..plan.point..")") or ""))
+            end
         else
             self.summary:SetText(plan.blocked and "Scout this zone; recorded prerequisites are still unfinished."
                 or plan.uncertain and "Scout this zone; prerequisite completion is not verified."
@@ -11665,6 +11677,71 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if not x or not y then return not x and not y end
         return x.map==y.map and x.x==y.x and x.y==y.y and x.entity==y.entity
     end
+    -- This is a separate review, not a rank or a change to party mode.
+    function frame:LocalGroupReviewContext(s,scope)
+        if not s then return end
+        local stamp=s.levelingOfferIdentity
+        local version,build=read(GetBuildInfo)
+        build=(type(build)=="string" or type(build)=="number") and tonumber(build)
+        return version=="1.60.1" and (build==71139 or build==71309 or build==71346)
+            and self.areaMode=="topZones" and scope and scope==self.levelingUnlockScope
+            and w:IsShown() and self:IsShown() and areaPicker:IsShown() and s==w.result
+            and AT.db and AT.db.enabled~=false and w.size==1 and s.size==1
+            and (w.partyAuto==false or w.partyAuto==true and read(IsInGroup)==false and read(IsInRaid)==false)
+            and stamp and stamp.owner==AT.char and stamp.guid and stamp.guid==characterKey()
+            and (stamp.faction=="Alliance" or stamp.faction=="Horde") and stamp.faction==read(UnitFactionGroup,"player")
+            and id(s.level) and s.level<60 and stamp.level==s.level and s.level==read(AT.GetLiveLevelGuideLevel)
+            and id(s.currentMap) and s.currentPlaceID=="zone:"..s.currentMap and s.rawPlayerMap==s.currentMap
+            and stamp.rawMapID==s.rawPlayerMap and s.rawPlayerMap==read(C_Map and C_Map.GetBestMapForUnit,"player")
+            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
+    end
+    function frame:LocalGroupReviewEvidence(s,a,scope)
+        if not (s and a and a.here and a.kind=="zone" and a.id==s.currentPlaceID and a.map==s.currentMap
+            and AT.LevelingPartyDeferredArea(a) and self:LocalGroupReviewContext(s,scope)
+            and id(questlogSlots(C_QuestLog,s))) then return end
+        local stamp=s.levelingOfferIdentity
+        local side=stamp.faction=="Alliance" and 1 or 2
+        for i,r in ipairs(a.rows) do
+            if i>18 then break end
+            local src=r.actionable and r.action=="pick_up" and r.partyDeferred and not knownNoXP(r) and a.sources[r.id]
+            local q=src and src.quest
+            local g=q and q.giver
+            local point=q and q.levelingOfferPoints and q.levelingOfferPoints[a.id]
+            if q and id(r.id) and q.id==r.id and q.confirmed and q.status=="Pick up" and not q.held
+                and src.offerMap==a.map and src.offerPlaceID==a.id and q.journeyOffers and q.journeyOffers[a.id]=="map_offer"
+                and (r.groupAdvice==true or id(r.groupAdvice) and r.groupAdvice>1)
+                and type(point)=="table" and point.stockAnonymous and point.map==a.map and g and g.map==a.map
+                and id(g.entity) and safeTitle(g.name) and point.x==g.x and point.y==g.y
+                and type(g.x)=="number" and g.x>0 and g.x<1 and type(g.y)=="number" and g.y>0 and g.y<1 then
+                local exact=g.npc==g.entity and point.catalogEntity==g.entity and point.catalogActor==g.name
+                if g.npc==nil and point.catalogEntity==nil then
+                    local found,conflict=false,false
+                    for _,list in ipairs({AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[r.id] or {},
+                        AT.LevelGuideMoreOffers and AT.LevelGuideMoreOffers[r.id] or {}}) do
+                        for _,record in ipairs(list) do
+                            if record[1]==a.map and (record[4]==0 or record[4]==side) then
+                                if record[7]==1 and record[5]==g.entity and record[6]==g.name
+                                    and record[2]==g.x and record[3]==g.y then found=true else conflict=true end
+                            end
+                        end
+                    end
+                    exact=found and not conflict
+                end
+                if exact then
+                    return {snapshot=s,scope=scope,area=a,item=r,entity=g.entity,x=g.x,y=g.y,actor=g.name,
+                        map=a.map,owner=stamp.owner,guid=stamp.guid,level=s.level,faction=stamp.faction,
+                        auto=w.partyAuto,advice=r.groupAdvice}
+                end
+            end
+        end
+    end
+    function frame:SameLocalGroupReview(a,b)
+        return a and b and a.scope==b.scope and a.area.id==b.area.id and a.map==b.map
+            and a.item.id==b.item.id and a.entity==b.entity and a.actor==b.actor
+            and a.item.name==b.item.name and a.x==b.x and a.y==b.y and a.advice==b.advice
+            and a.owner==b.owner and a.guid==b.guid and a.faction==b.faction
+            and a.auto==b.auto and a.level==b.level
+    end
     local function trackProspect(row)
         local area,item=row.area,row.item
         if not (w:IsShown() and areaPicker:IsShown() and row:IsShown() and row.browse:IsShown()
@@ -11689,12 +11766,60 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         areaNotice=not success and "Tracking unavailable. Your current navigation was kept." or nil
         frame:Update()
     end
+    function frame:CanShowRecordedStartMap(s)
+        local stamp=s and s.levelingOfferIdentity
+        local faction=stamp and stamp.faction
+        local version,build=read(GetBuildInfo)
+        build=(type(build)=="string" or type(build)=="number") and tonumber(build)
+        return stamp and stamp.owner==AT.char and stamp.guid==characterKey() and stamp.guid
+            and (faction=="Alliance" or faction=="Horde") and stamp.level==s.level
+            and id(s.rawPlayerMap) and id(s.currentMap) and stamp.rawMapID==s.rawPlayerMap
+            and read(GetLocale)=="enUS" and version=="1.60.1"
+            and (build==71139 or build==71309 or build==71346)
+    end
+    function frame:RecordedStartMapCurrent(s)
+        local stamp=s and s.levelingOfferIdentity
+        return self.areaMode=="topZones" and w:IsShown() and self:IsShown() and areaPicker:IsShown()
+            and s==w.result and self:CanShowRecordedStartMap(s)
+            and stamp.faction==read(UnitFactionGroup,"player") and stamp.level==read(AT.GetLiveLevelGuideLevel)
+            and stamp.rawMapID==read(C_Map and C_Map.GetBestMapForUnit,"player")
+            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
+    end
+    function frame:OpenReviewedObjectMap(snapshot,quest,giver,object)
+        if not (self:RecordedStartMapCurrent(snapshot) and id(quest) and giver and id(object)
+            and w.searchTab and w.searchTab:IsVisible() and w.questSearchPanel) then return end
+        -- The existing Search provider is the only authority for an
+        -- embedded preview. Do not use the catalog coordinate as a pin.
+        local data=read(AT.GetLevelGuideQuestSearchGivers,quest,true)
+        local p=data and data.reason=="object" and data.objectPreview
+        local side=snapshot.levelingOfferIdentity.faction=="Alliance" and 1 or 2
+        if not (p and p.quest==quest and p.object==object and p.character==AT.char
+            and p.owner==characterKey() and p.side==side and p.map==giver.map
+            and p.x==giver.x and p.y==giver.y and p.name==giver.name) then return end
+        local hits=read(AT.QueryLevelGuideQuestSearch,"#"..quest,nil,0,1)
+        local exact=hits and hits.total==1 and hits.rows and hits.rows[1]
+        if not (exact and exact.id==quest and self:RecordedStartMapCurrent(snapshot)) then return end
+        read(w.searchTab:GetScript("OnClick"),w.searchTab,"LeftButton")
+        local pane=w.questSearchPanel
+        if w.mode=="questSearch" and pane:IsVisible() then
+            pane:Select(exact,false)
+            return true
+        end
+    end
     local function openRankedMap(row)
         local area,item,shownMap=row.area,row.item,row.chart
+        local pressed=row.map.objectPress
+        row.map.objectPress=nil
+        local object=row.recordedMapObject
+        local objectClick=object or pressed and pressed~=false
         if not (w:IsShown() and frame:IsShown() and areaPicker:IsShown() and focusedArea
             and row:IsShown() and row.map:IsShown() and area and item and id(shownMap)
             and area==focusedArea
             and row.mapOwner==AT.char and row.mapCharacter==characterKey()) then return end
+        local before=w.result
+        if objectClick and not (object and pressed and pressed.quest==item.id
+            and pressed.area==area.id and pressed.chart==shownMap and pressed.object==object
+            and pressed.snapshot==before and frame:RecordedStartMapCurrent(before)) then return end
         -- Recheck the same ranked area, quest, phase and chart on click;
         -- an in-flight log event must not turn an old hand-in into a map
         -- for a different phase. This never creates or changes a route.
@@ -11702,6 +11827,17 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local opened
         for _,q in ipairs(fresh and fresh.rows or {}) do
             if q.id==item.id and q.action==item.action and (not area.prospects or sameStart(area,item,fresh,q)) then
+                if objectClick then
+                    local source=fresh.sources[q.id]
+                    local g=source and source.quest.giver
+                    if q.action=="investigate" and not q.actionable and q.recordedObject==object
+                        and fresh.map==shownMap and g and g.map==shownMap
+                        and w.result.rawPlayerMap==before.rawPlayerMap
+                        and w.result.levelingOfferIdentity
+                        and w.result.levelingOfferIdentity.faction==before.levelingOfferIdentity.faction
+                        and frame:OpenReviewedObjectMap(w.result,q.id,g,object) then return end
+                    break -- no zone-map fallback on a changed object receipt
+                end
                 local chart,quest,phase=rankedMap(fresh,q,w.result)
                 if fresh.prospects and q.action=="investigate" and fresh.map==shownMap then
                     opened=read(AT.ViewLevelingProspectZone,shownMap)
@@ -12054,7 +12190,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local plan={zone=area.name,actor=best and best.giver,quest=best and best.name,
             id=best and best.id,prerequisite=prerequisite,
             count=stats[area.id].starts,here=area.here==true,blocked=blocked,uncertain=uncertain,
-            point=best and best.recordedPoint,nearby=alternate and ("%s (%d recorded)"):format(alternate,nearby.starts),
+            point=best and best.recordedPoint,object=best and best.recordedObject,
+            nearby=alternate and ("%s (%d recorded)"):format(alternate,nearby.starts),
             prior=best and best.projected and best.projected.paidGate and safeTitle(best.projected.priorTitle),
             estimate=quest and id(quest.levelingEstimatedXP) and quest.levelingEstimatedXP or nil}
         self.catalogJourneyPlan=plan
@@ -12145,6 +12282,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end)
         row.preview:ClearAllPoints();row.preview:SetPoint("RIGHT",row,"RIGHT",-88,0)
         row.map=theme.button(row,"Map",76,20,0,0,function() openRankedMap(row) end)
+        row.map:SetScript("OnMouseDown",function(self,mouse)
+            if mouse~="LeftButton" then self.objectPress=nil;return end
+            self.objectPress=row.recordedMapObject and row.item and row.area and {object=row.recordedMapObject,
+                quest=row.item.id,area=row.area.id,chart=row.chart,snapshot=w.result} or false
+        end)
         row.map:ClearAllPoints();row.map:SetPoint("RIGHT",row,"RIGHT",-88,0)
         row.map:Hide()
         row.browse=theme.button(row,"Browse",76,20,0,0,function()
@@ -12177,8 +12319,38 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     pageBack:ClearAllPoints();pageBack:SetPoint("BOTTOMRIGHT",areaPicker,"BOTTOMRIGHT",-76,AREA_FOOTER_INSET)
     local pageNext=theme.button(areaPicker,"Next",54,AREA_BUTTON_HEIGHT,0,0,function()switchPage(1)end)
     pageNext:ClearAllPoints();pageNext:SetPoint("BOTTOMRIGHT",areaPicker,"BOTTOMRIGHT",-14,AREA_FOOTER_INSET)
+    local groupReview=theme.button(areaPicker,"Group-only quests here",188,AREA_BUTTON_HEIGHT,0,0,function(btn)
+        local p,pressed=areaPicker.localGroupReview,btn.groupReviewPress
+        btn.groupReviewPress=nil
+        if not (btn:IsVisible() and p and pressed and p.snapshot==pressed.snapshot
+            and frame:SameLocalGroupReview(pressed,p) and not areaChoice
+            and frame:GetLevelingUnlockScope()==p.scope
+            and frame:LocalGroupReviewContext(p.snapshot,p.scope)) then return end
+        local index=(areaPage-1)*areaPageSize
+        local fresh=freshRankedArea(p.area)
+        local after=fresh and frame:LocalGroupReviewEvidence(w.result,fresh,p.scope)
+        if frame:SameLocalGroupReview(p,after) then
+            areaPicker.localGroupReturn={scope=p.scope,area=fresh.id,index=index,owner=p.owner,
+                guid=p.guid,map=p.map,level=p.level,faction=p.faction,auto=p.auto}
+            areaChoice,areaPage,areaNotice=fresh,1,"Group-only offers here; not included in your Solo plan."
+        end
+        frame:Update()
+    end)
+    groupReview:ClearAllPoints();groupReview:SetPoint("BOTTOMLEFT",areaPicker,"BOTTOMLEFT",14,AREA_FOOTER_INSET)
+    groupReview:SetScript("OnMouseDown",function(btn,mouse)
+        btn.groupReviewPress=mouse=="LeftButton" and areaPicker.localGroupReview or nil
+    end)
+    groupReview:Hide()
+    areaPicker.localGroupButton=groupReview
     local chooseAreas=theme.button(areaPicker,"All areas",90,21,0,0,function()
-        nextAreaPreviewRecord,nextAreaPreviewSteps=nil,nil;areaChoice,areaPage,areaNotice=nil,1,nil;frame:Update()
+        local back=areaPicker.localGroupReturn
+        areaPicker.localGroupReturn=nil
+        local restore=back and areaChoice and areaChoice.id==back.area
+            and frame:LocalGroupReviewContext(w.result,back.scope) and back.owner==AT.char
+            and back.guid==characterKey() and back.map==w.result.currentMap and back.level==w.result.level
+            and back.auto==w.partyAuto and back.faction==w.result.levelingOfferIdentity.faction
+        local page=restore and 1+math.floor(back.index/areaPageSize) or 1
+        nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage,areaNotice=nil,nil,nil,page,nil;frame:Update()
     end)
     chooseAreas:ClearAllPoints();chooseAreas:SetPoint("BOTTOMLEFT",areaPicker,"BOTTOMLEFT",14,AREA_FOOTER_INSET)
     if theme.wheel then
@@ -15041,6 +15213,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         areaTitle:Show();areaHint:Show()
         local output={}
         local comparisonRanks,groupComparisons,catalogRanks,catalogByArea
+        areaPicker.localGroupReview=nil;areaPicker.localGroupButton:Hide()
         local recordedPreview=selected and recordedOnly and #selected.rows==0 and #selected.blocked==0
         local leadButton=areaPicker.leadToggle
         local canBrowseLeads=leadButton and selected and not capped and not selected.heldOnly
@@ -15101,8 +15274,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             end
             local catalog
             catalog,catalogByArea=comparison:CatalogOrder(areas,level)
-            local other,materials={},{}
+            local other,materials,current={},{},nil
             for _,a in ipairs(areas) do
+                if a.here and a.id==w.result.currentPlaceID and AT.LevelingPartyDeferredArea(a) then current=a end
                 if not comparisonRanks[a.id] then
                     if (a.materialChecks or 0)>0 then materials[#materials+1]=a
                     elseif catalogByArea[a.id].starts==0
@@ -15139,6 +15313,24 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 if #output>=10 then break end
                 output[#output+1]=a
                 if AT.LevelingPartyDeferredArea(a) then groupComparisons=true end
+            end
+            -- Keep all ten ranks and their paging as-is. A positively
+            -- observed local group offer displaced by unconfirmed catalog
+            -- rows gets its own optional review, never a solo forecast.
+            if current and #output==10 and next(catalogRanks) then
+                local shown=false
+                for _,a in ipairs(output) do if a.id==current.id then shown=true;break end end
+                if not shown then
+                    local p=frame:LocalGroupReviewEvidence(w.result,current,frame:GetLevelingUnlockScope())
+                    if p then
+                        areaPicker.localGroupReview=p
+                        local groupReview=areaPicker.localGroupButton
+                        local width=read(groupReview.caption.GetUnboundedStringWidth,groupReview.caption)
+                        groupReview:SetWidth(type(width)=="number" and width>=0 and width<10000
+                            and math.max(188,math.min(260,math.ceil(width)+16)) or 218)
+                        groupReview:Show()
+                    end
+                end
             end
         elseif not automaticPayout and not nearbyFinish and not afterRun and not finalObjective and not visitWork and not chapterReview and not autoNext
             and not scoutRecovery and (not planner or knownLocation) then
@@ -15349,11 +15541,17 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         areaPage=math.min(areaPage,maxPage)
         pageBack:SetShown(areaPage>1);pageNext:SetShown(areaPage<maxPage)
         chooseAreas:SetShown(selected~=nil and not planner);browseArea:SetShown(selected~=nil and not prospectView)
+        local reviewedStartMap=top and selected and selected.prospects and frame:CanShowRecordedStartMap(w.result)
         for i,row in ipairs(list) do
             local item=i<=areaPageSize and output[(areaPage-1)*areaPageSize+i] or nil
             row.area=selected or item
             row.item=item
-            row.chart,row.mapOwner,row.mapCharacter=nil,nil,nil
+            if row.recordedMapObject then
+                row.map.caption:SetText("Map")
+                row.map:SetWidth(76)
+                row.map:ClearAllPoints();row.map:SetPoint("RIGHT",row,"RIGHT",-88,0)
+            end
+            row.chart,row.mapOwner,row.mapCharacter,row.recordedMapObject=nil,nil,nil,nil
             row.browseOwner,row.browseCharacter=nil,nil
             row.map:Hide()
             row:EnableMouse(item~=nil and (item.action=="locked_followup" or item.action=="materials_check"))
@@ -15434,7 +15632,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     row.preview:Hide();row.browse:Hide()
                 elseif selected then
                     local summaries={turn_in="Turn in",objective="Do objectives",pick_up="Pick up"}
-                    local stage=item.action=="investigate" and item.giver and ("Check with "..item.giver) or summaries[item.action] or "Review"
+                    local stage=item.action=="investigate" and item.giver
+                        and ((item.recordedObject and "Interact with " or "Check with ")..item.giver)
+                        or summaries[item.action] or "Review"
                     local reason=item.blockedReason=="log_full" and " | Waiting for quest-log space"
                         or item.blockedReason=="capacity_unknown" and " | Quest-log space unknown"
                         or selected.prospects and not item.actionable and " | Offer unconfirmed"
@@ -15477,7 +15677,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     end
                     local group=groupNotice(item.groupAdvice)
                     row.detail:SetText(item.recordedDetail or not selected.prospects and item.action=="investigate" and ("Check with "..item.giver.." | Offer unconfirmed")
-                        or stage..source..(item.recordedPoint and " | "..item.recordedPoint or "")..reason
+                        or stage..source..(not item.recordedObject and item.recordedPoint and " | "..item.recordedPoint or "")..reason
+                            ..(item.recordedObject and item.recordedPoint and " | Approx. "..item.recordedPoint or "")
                             ..(group and (" | "..group) or "")..xp)
                     local track=selected.prospects and forecastTrack(selected,item)
                     local slots=track and questlogSlots(C_QuestLog,w.result)
@@ -15489,6 +15690,18 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     elseif selected.prospects and item.action=="investigate" then row.chart=selected.map end
                     if id(row.chart) then
                         row.mapOwner,row.mapCharacter=AT.char,characterKey()
+                        if top and selected.prospects and item.recordedObject and item.action=="investigate" and not item.actionable then
+                            if reviewedStartMap==nil then reviewedStartMap=frame:CanShowRecordedStartMap(w.result)==true end
+                            if reviewedStartMap then
+                                row.recordedMapObject=item.recordedObject
+                                row.map.caption:SetText("Start map")
+                                local textWidth=read(row.map.caption.GetUnboundedStringWidth,row.map.caption)
+                                local buttonWidth=type(textWidth)=="number" and textWidth>=0 and textWidth<10000
+                                    and math.max(90,math.min(146,math.ceil(textWidth)+14)) or 104
+                                row.map:SetWidth(buttonWidth)
+                                row.map:ClearAllPoints();row.map:SetPoint("RIGHT",row,"RIGHT",0,0)
+                            end
+                        end
                         row.map:Show()
                     end
                 else

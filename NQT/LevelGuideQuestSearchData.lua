@@ -685,6 +685,16 @@ local function objectLabelKey(v)
     for i=1,#v do n=(n*131+v:byte(i))%3074457349 end
     return n
 end
+-- Fast membership check for an existing recorded Guide prospect. This
+-- does not build the Search index, read client state, or grant map authority.
+function AT.MatchLevelGuideRecordedObject(q,title,giver,side)
+    local w=id(q) and reviewedObjectStarts[q]
+    if w and (side==1 or side==2) and (w[5]==0 or w[5]==side)
+        and objectLabelKey(title)==w[7] and field(giver,"entity")==w[1]
+        and field(giver,"map")==w[2] and field(giver,"npc")==nil
+        and field(giver,"x")==w[3]/10000 and field(giver,"y")==w[4]/10000
+        and objectLabelKey(field(giver,"name"))==w[6] then return w[1] end
+end
 local function recordedObjectStart(q,row,side,owner,items,extra,authored)
     local w=reviewedObjectStarts[q]
     if not (w and owner and type(AT.char)=="table" and (w[5]==0 or w[5]==side)

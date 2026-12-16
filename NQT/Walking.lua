@@ -1973,7 +1973,14 @@ local function apiForWalking(from, quest, snapshot, key, targets, owner, diagnos
     end
     local bundled,unverified
     if AT.GetBundledWalkingAPI then
-        bundled,unverified=AT.GetBundledWalkingAPI(from,snapshot,targets and #targets==1 and targets[1] or nil,quest==WAYPOINT_ID,diagnostic)
+        local goal=targets and #targets==1 and targets[1] or nil
+        local raw=quest==WAYPOINT_ID and from and from.map==1444 and goal and goal.map==1444
+            and owner and owner.nativeOwner and rawequal(owner.nativeOwner,nativeRoutingOwner)
+            and not (owner.openOwner or owner.nativeProjection or owner.stale)
+            and (snapshot and owner.directRestartEpoch==nativePinPlacementRevision and owner.directRestartRaw
+                or not snapshot and owner.nativeRawChart==1444 and owner.directManualRaw)
+        local prefix=raw and raw.map==1444 and raw.x==goal.x and raw.y==goal.y
+        bundled,unverified=AT.GetBundledWalkingAPI(from,snapshot,goal,quest==WAYPOINT_ID,diagnostic,prefix)
     end
     local api,nav,road=checked(bundled,false)
     if api then return api,nav,road end
@@ -6605,7 +6612,7 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic)
                 or (originWorld==0 and from.map==1425 and nativeRestart.map==1424)) then
             state.surveyedChartRaw={map=nativeRestart.map,x=nativeRestart.x,y=nativeRestart.y}
         end
-        if quest==WAYPOINT_ID and not road and (from.map==1442 or from.map==1445)
+        if quest==WAYPOINT_ID and not road and (from.map==1442 or from.map==1445 or from.map==1444)
             and cache.nativeOwner and not cache.openOwner and not cache.nativeProjection
             and cache.nativeRawChart==from.map and nativeRestart and nativeRestart.map==from.map then
             state.directRestartRaw={map=nativeRestart.map,x=nativeRestart.x,y=nativeRestart.y}
