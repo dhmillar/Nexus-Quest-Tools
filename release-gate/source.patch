@@ -1,30 +1,190 @@
 diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
 --- a/NQT/LevelGuideBatchView.lua
 +++ b/NQT/LevelGuideBatchView.lua
-@@ -6818,15 +6818,21 @@
-         else
-             whyXP="XP is not reported for this quest. The guide does not count it as a known reward."
+@@ -3332,6 +3332,13 @@
+         objective=safeTitle(AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[solo.id])}
+ end
+ 
++function AT.SameLevelingOneQuestReview(a,b)
++    return a and b and a.id==b.id and a.name==b.name and a.xp==b.xp and a.gap==b.gap
++        and a.actor==b.actor and a.npc==b.npc and a.map==b.map and a.x==b.x and a.y==b.y
++        and a.level==b.level and a.faction==b.faction and a.owner==b.owner and a.guid==b.guid
++        and a.point==b.point and a.objective==b.objective and a.size==b.size and a.partyAuto==b.partyAuto
++end
++
+ function AT.SameLevelingRewardStop(a,b)
+     if not a or not b then return not a and not b end
+     if not sameContact(a.contact,b.contact) or #a.members~=#b.members
+@@ -6968,6 +6975,10 @@
+                 reasonTitle,comparison,upside="NEXT LEVEL PLAN","One reported reward",fmt(self.chosen.firstPayoutXP).." XP after hand-in"
+                 if item.id~=self.chosen.questID and read(C_QuestLog and C_QuestLog.IsOnQuest,self.chosen.questID)==true then
+                     comparison,upside="Selected quest in your log","Reward is not yet earned"
++                elseif self.chosen.oneQuestReview and item.id==self.chosen.questID
++                    and (item.xpConfidence~="verified" or item.xp~=self.chosen.firstPayoutXP) then
++                    -- Retain the user's quest, not a payout assertion that no longer agrees.
++                    reasonTitle,comparison,upside="SELECTED QUEST","Reward needs rechecking","Resume Auto or review the offers"
+                 end
+             elseif sole and not self.chosen then
+                 reasonTitle,comparison,upside="NEXT LEVEL / ONE QUEST","Reported reward after hand-in",
+@@ -12778,6 +12789,7 @@
+             -- second time or choosing a different Atlas step.
+             if canChoose and not (single or courseFirst or singleComparison) then
+                 oneQuest=AT.GetLevelingOneQuestReview(first,order,contact,oneSlotYield or stopYield,snapshot)
++                if oneQuest then oneQuest.size,oneQuest.partyAuto=snapshot.size,w.partyAuto end
+             end
+             take[1]=pickup(first,names,buddies and contact.actor)
+             if stopYield and stopYield.covers then
+@@ -13101,6 +13113,63 @@
+                 local b=w.tabs and w.tabs.dungeons
+                 local fn=b and b:GetScript("OnClick")
+                 if fn and b:IsShown() then fn(b,"LeftButton") end
++            end,
++            useOneQuest=function(p,q)
++                local t,s=p and p.token,w.result
++                local stamp=s and s.levelingOfferIdentity
++                local oldScope=frame.activityContextForBoard
++                local Q=C_QuestLog
++                local function settled()
++                    return planBoard and planBoard:IsVisible() and planBoard.preview==p and planBoard.activeOneQuest==q
++                        and w:IsShown() and frame:IsShown() and areaPicker:IsShown() and frame.areaMode=="leveling"
++                        and AT.db and AT.db.enabled and stamp and AT.char==q.owner and stamp.owner==q.owner
++                        and characterKey()==q.guid and stamp.guid==q.guid and read(UnitFactionGroup,"player")==q.faction
++                        and stamp.faction==q.faction and q.level==stamp.level and read(UnitLevel,"player")==q.level
++                        and stamp.rawMapID==q.map and read(C_Map and C_Map.GetBestMapForUnit,"player")==q.map
++                        and w.size==q.size and w.partyAuto==q.partyAuto
++                        and oldScope and oldScope.owner==q.owner and oldScope.guid==q.guid and oldScope.partyCount~=nil and read(GetNumGroupMembers)==oldScope.partyCount
++                        and read(IsInRaid)==false and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
++                        and read(UnitIsDeadOrGhost,"player")==false
++                        and not (read(_G.QuestFrame and _G.QuestFrame.IsVisible,_G.QuestFrame)==true
++                            or read(_G.GossipFrame and _G.GossipFrame.IsVisible,_G.GossipFrame)==true)
++                end
++                if not (q and t and t.snapshot==s and t.owner==q.owner and t.character==q.guid and t.faction==q.faction
++                    and t.area.here and t.area.map==q.map and p.disposition=="actionable" and p.kind=="outdoor"
++                    and t.step and t.step.id~=q.id and settled()
++                    and AT.SameLevelingOneQuestReview(p.oneQuest,q)) then return end
++                local oldSize,oldAuto=w.size,w.partyAuto
++                -- The ordinary Use action refreshes once on purpose. Use the
++                -- same census, with an expected owner; do not retry for a different player.
++                if read(w.RefreshJourneyEvidence,w,q.level,stamp)~=true or not settled()
++                    or w.size~=oldSize or w.partyAuto~=oldAuto then return end
++                local nextSnap=w.result
++                local fresh
++                local areas=AT.BuildLevelingProspects(nextSnap,w.journeyStrategy)
++                for _,a in ipairs(areas or {}) do if a.id==t.area.id and a.here and a.map==q.map then fresh=a;break end end
++                local cap=questlogSlots(Q,nextSnap)
++                if not (fresh and id(cap)) then return end
++                local after=p.localComparison and frame:LocalComparisonPlan(fresh,nextSnap,cap)
++                    or not p.localComparison and fromOutdoor(fresh,nextSnap,cap,openPickupContacts(fresh,nextSnap))
++                local lead=after and after.token.step
++                if not (after and after.disposition=="actionable" and lead and lead.id==t.step.id
++                    and sameStart(t.area,t.step,fresh,lead)
++                    and AT.SameLevelingOneQuestReview(q,after.oneQuest)) then return end
++                local before,selected
++                for _,row in ipairs(t.area.rows) do if row.id==q.id then before=row;break end end
++                for _,row in ipairs(fresh.rows) do if row.id==q.id then selected=row;break end end
++                if not (before and selected and selected.actionable and selected.action=="pick_up"
++                    and not selected.partyDeferred and selected.xpConfidence=="verified" and selected.xp==q.xp
++                    and sameStart(t.area,before,fresh,selected)
++                    and read(Q and Q.IsOnQuest,q.id)==false and read(Q.IsQuestFlaggedCompleted,q.id)==false
++                    and read(Q.IsQuestDisabledForSession,q.id)==false and settled()) then return end
++                local follow=areaPicker.expeditionFollow
++                if follow then follow:Clear() end
++                desk:Reset()
++                desk.chosen={id=fresh.id,owner=q.owner,character=q.guid,scope="quick_level",
++                    level=q.level,questID=q.id,firstPayoutXP=q.xp,oneQuestReview=true}
++                if follow then follow:ArmQuick(desk.chosen,fresh,selected) end
++                planBoard:Close();frame:Update()
++                return true
+             end,
+             use=function(p,wantChapter)
+                 if p.kind=="bag" or p.kind=="payout" then return end -- informational; the player acts in-game
+diff --git a/NQT/LevelGuidePlanBoard.lua b/NQT/LevelGuidePlanBoard.lua
+--- a/NQT/LevelGuidePlanBoard.lua
++++ b/NQT/LevelGuidePlanBoard.lua
+@@ -213,18 +213,42 @@
+     one.pickup=ink(theme,one,14,white,true)
+     one.goal=ink(theme,one,13,white,true)
+     one.finish=ink(theme,one,13,white,true)
+-    local function sameOneQuest(a,b)
+-        return a and b and a.id==b.id and a.name==b.name and a.xp==b.xp and a.gap==b.gap
+-            and a.actor==b.actor and a.npc==b.npc and a.map==b.map and a.x==b.x and a.y==b.y
+-            and a.level==b.level and a.faction==b.faction and a.owner==b.owner and a.guid==b.guid
+-            and a.point==b.point and a.objective==b.objective
+-    end
+     function sheet:CloseOneQuest(restore)
+         local card=self.cards[1]
+         if restore and self.oneQuestUse and card.plan==self.preview then card.use:Show() end
+         self.activeOneQuest,self.oneQuestUse=nil,nil
++        self.useOneQuest:Hide()
++        if self.useOneQuest.press~=nil then self.useOneQuest.press=false end
++        self.foot:Show()
+         one:Hide();self.oneQuestButton.caption:SetText("Review one quest")
+     end
++    local function oneQuestConsent()
++        local p,q=sheet.preview,sheet.activeOneQuest
++        if p and q and p.oneQuest and AT.SameLevelingOneQuestReview(q,sheet.oneQuestShown)
++            and AT.SameLevelingOneQuestReview(q,p.oneQuest) and sheet.oneQuestUse and one:IsVisible()
++            and sheet:IsVisible() and handlers.allowed() then return {plan=p,quest=q} end
++    end
++    local function useReviewedOneQuest(b,mouse)
++        local press=b.press
++        b.press=nil
++        if mouse and mouse~="LeftButton" then return end
++        local now=oneQuestConsent()
++        if not (now and b:IsVisible() and handlers.useOneQuest) then return end
++        if press~=nil and (not press or press.plan~=now.plan or not AT.SameLevelingOneQuestReview(press.quest,now.quest)) then
++            return
++        end
++        if not handlers.useOneQuest(now.plan,now.quest) then
++            sheet:CloseOneQuest(true)
++            sheet.notice="The one-quest plan changed. Review the current offers and XP."
++            handlers.refresh()
++        end
++    end
++    sheet.useOneQuest=theme.button(sheet,"Use one-quest plan",156,24,0,0,useReviewedOneQuest)
++    sheet.useOneQuest:SetFrameLevel(sheet:GetFrameLevel()+6)
++    sheet.useOneQuest:Hide()
++    sheet.useOneQuest:SetScript("OnMouseDown",function(b,mouse)
++        if mouse=="LeftButton" then b.press=oneQuestConsent() or false end
++    end)
+     sheet.oneQuestButton=button(sheet,"Review one quest",136,function()
+         local p=sheet.preview
+         local q=p and p.oneQuest
+@@ -236,6 +260,8 @@
+         card.use:Hide()
+         sheet.oneQuestButton.caption:SetText("Return to bundle")
+         one:Show()
++        sheet.useOneQuest:SetShown(sheet.oneQuestUse and handlers.useOneQuest~=nil)
++        if sheet.useOneQuest:IsShown() then sheet.foot:Hide() end
+     end)
+     sheet.oneQuestButton:SetFrameLevel(sheet:GetFrameLevel()+6)
+     sheet.oneQuestButton:Hide()
+@@ -539,10 +565,11 @@
+             and scope.faction==q.faction and scope.mapID==q.map and scope.rawMapID==q.map
+             and scope.inInstance==false and scope.onTaxi==false and scope.raid==false) then q=nil end
+         self.oneQuestShown=q
+-        if self.activeOneQuest and not sameOneQuest(self.activeOneQuest,q) then self:CloseOneQuest() end
++        if self.activeOneQuest and not AT.SameLevelingOneQuestReview(self.activeOneQuest,q) then self:CloseOneQuest() end
+         self.oneQuestButton:SetShown(q~=nil)
+         if q then
+             box(self.oneQuestButton,self,w-236,11,136,24)
++            box(self.useOneQuest,self,w-268,h-33,156,24)
+             box(one,self,14,88,w-28,h-130)
+             local width=w-54
+             fieldText(one.header,one,13,10,width,14,"ONE QUEST TO LEVEL / PREVIEW ONLY")
+@@ -871,7 +898,11 @@
+                     or oneSlot and "Use one-slot plan" or steady and "Use zone plan" or "Use this plan")
+                 local canUse=not not p and not bag and not payout and p.disposition=="actionable" and mode~="unknownLocation"
+                     and (not chapterVisible or not short and p.canFollow==true)
+-                if self.activeOneQuest and p==preview then self.oneQuestUse=canUse end
++                if self.activeOneQuest and p==preview then
++                    self.oneQuestUse=canUse
++                    self.useOneQuest:SetShown(canUse and handlers.useOneQuest~=nil)
++                    self.foot:SetShown(not self.useOneQuest:IsShown())
++                end
+                 c.use:SetShown(canUse and not self.activeOneQuest)
+             end
          end
-+        -- Keep the short action in step with the signed work and bag
-+        -- evidence already used in Steps. Carried items are not quest credit.
-+        local fieldInstruction=not (materials or item.delivery) and (item.fieldItemsInBags
-+            and "Items in your bags. After accepting, check quest credit." or item.crossChartWork
-+            and ("After pickup: work in "..item.crossChartWork..". See Steps."))
-+        local compactInstruction=fieldInstruction or instruction
-         local inline=item.fee and AT.LevelingForecastFeeText(item.fee) or goalBottom-goalY>=42
-             and (elsewhere and (handoff and "Hand-in is in a different area. See Steps for the recipient and location."
-                 or "Hand-in is in "..finishArea..". See Steps for objectives and the recipient.")
-                 or shared and ("Pick up both before field work. See Steps for the shared target"..(killOnly and "." or " and loot."))
-                 or heldPair and ("Shared target: "..heldPair.target..". Pick up this quest first. See Steps.")
--                or contactText and "Pick up the other quests at this contact. See Steps for the order." or instruction)
-+                or contactText and "Pick up the other quests at this contact. See Steps for the order." or compactInstruction)
-             or "Use Steps to read the details."
-         if gateProgress and not alternate and not (elsewhere or shared or heldPair or contactText or item.fee)
--            and goalBottom-goalY>=42 then inline=instruction.."\n"..gateProgress end
-+            and goalBottom-goalY>=42 then inline=compactInstruction.."\n"..gateProgress end
-         if alternate then
-             self.goalLabel:SetText(variant.key=="work" and "AFTER PICKUP" or "AFTER OBJECTIVES")
-             inline=variant.direction
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -32,145 +192,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1981
-+## Version: 1.5.1982
+-## Version: 1.5.1982
++## Version: 1.5.1983
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Quests.lua b/NQT/Quests.lua
---- a/NQT/Quests.lua
-+++ b/NQT/Quests.lua
-@@ -2429,7 +2429,7 @@
-     proof[mob]=finished
- end
- 
--function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone,includeMatchedObjectives,strictIdentity,liveSnapshot,routeProgress,dunemaulProof)
-+function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone,includeMatchedObjectives,strictIdentity,liveSnapshot,routeProgress,dunemaulProof,pointWitness)
-     local db=AT.NQTDB
-     local refs=db and db.ObjectiveSpots and db.ObjectiveSpots[id]
-     local objects=db and db.ObjectPickupApproaches and db.ObjectPickupApproaches[id]
-@@ -2497,8 +2497,10 @@
-                 end
-             end
-             local fulfilled=routeProgress==true and (typ=="item" or typ=="monster") and field(o,"numFulfilled")
-+            local pointPending=pointWitness and typ=="object" and field(o,"numFulfilled")
-             b[#b+1]={index=liveIndex,typed=typed,record=record,invalidRecord=invalid,blocked=blocked,unfinished=field(o,"finished")==false,
-                 routeCountFull=finite(fulfilled) and fulfilled==field(o,"numRequired"),
-+                exactObjectPending=finite(pointPending) and pointPending==0,
-                 label=withLabel[key] and not typed and not record and not invalid and not blocked and exactObservedCreditLabel(o) or nil}
-         end
-     end
-@@ -2530,7 +2532,13 @@
-                     if xyValid(p[2],p[3]) then
-                         local accepted=p[1]==map or allowOffZone and matches==1
-                         if marked.unfinished and not walkExcluded then
--                            if p[1]==map then points[#points+1]=p
-+                            if p[1]==map then
-+                                points[#points+1]=p
-+                                if pointWitness and marked.exactObjectPending and matches==1 and entry.requireIdentity and r[1]=="object"
-+                                    and r[3]==1 and #r[4]==1 and validID(r[6]) and marked.typed==r[2]
-+                                    and marked.record==r[6] and p[2]==pointWitness.x and p[3]==pointWitness.y then
-+                                    pointWitness.matched=(pointWitness.matched or 0)+1
-+                                end
-                             -- Counts alone are never enough to route across a zone boundary.
-                             elseif accepted then offZone[#offZone+1]=p end
-                         end
-@@ -3752,7 +3760,17 @@
-     local nativeA=dunemaul and #targets==1 and waypointMap==mapID and runtime.dunemaulPoint(ox,oy)
-         and ox==x and oy==y and targets[1].map==mapID and targets[1].x==ox and targets[1].y==oy and targets[1] or nil
-     local credit=(nativeA or oldA) and {} or nil
--    local localSpots,offZone=AT.GetObservedQuestObjectiveSpots(id,mapID,explicit,false,retiredProof~=nil,retiredProof,true,credit)
-+    local objectPoint=automaticAuthority and id==ownedSuper and automaticAuthority.map==mapID
-+        and rawequal(Q,C_QuestLog) and rawequal(M,C_Map) and rawequal(S,C_SuperTrack)
-+        and ordinary(OpenMap) and OpenMap==nil and ordinary(OpenMapAPI) and OpenMapAPI==nil
-+        and ordinary(MapWiseAPI) and MapWiseAPI==nil
-+        and {x=automaticAuthority.x,y=automaticAuthority.y} or nil
-+    local localSpots,offZone=AT.GetObservedQuestObjectiveSpots(id,mapID,explicit,false,retiredProof~=nil,retiredProof,true,credit,objectPoint)
-+    -- A locally held objective gets point arrival only when the native
-+    -- destination also matches the sole authored, typed interaction point.
-+    if objectPoint and objectPoint.matched==1 and localSpots and #localSpots==1 then
-+        automaticAuthority.exactObjectPoint=true
-+    end
-     if credit and not credit.invalid and credit[5474]==false and credit[12046]==false then
-         if nativeA and credit[5472]==false
-             and runtime.sameDunemaulScene(dunemaul,runtime.dunemaulScene(id,source,ctx)) then
-diff --git a/NQT/Route.lua b/NQT/Route.lua
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -1656,7 +1656,8 @@
-     else
-         staging,original=nil,nil
-     end
--    if AT.GetFocusedQuestWalkingPath then path, selected, why = AT.GetFocusedQuestWalkingPath(quest, origin, w, h, diagnostic) end
-+    local exactObjectPoint
-+    if AT.GetFocusedQuestWalkingPath then path, selected, why, exactObjectPoint = AT.GetFocusedQuestWalkingPath(quest, origin, w, h, diagnostic) end
-     if metrics and path and (not selected or selected.map~=metricMap or selected.x~=metricX or selected.y~=metricY
-         or path.roadAware~=false or path.coldForwardWaypoint or path.measuredFloorOrigin or path.surveyedNarrowOrigin
-         or path.gromgolApproach or path.freewindApproach or path.durotarFloorArc or path.teldrassilFloorArc
-@@ -1689,6 +1690,8 @@
-     end
-     return {quest=quest, origin=origin, w=w, h=h, cosine=math.cos(heading), sine=math.sin(heading),
-         path=path, selected=original or selected, reason=why, minimapProjection=minimapProjection,
-+        exactObjectPoint=selectionSource=="nearby" and exactObjectPoint==true and not (scopeWaypoint
-+            or scopeGuide or scopeTurnIn or staging or recovered or metrics) and playerMap==rawChart,
-         recoveredOrigin=recovered, metricWitness=metrics,
-         readyBody=readyBody,zeroAuto=zeroAuto==true,
-         coldGround=coldGround==true,caveStaging=staging~=nil, rotating=minimapProjection and rotating,bodyX=bodyX,bodyY=bodyY,bodyCurrent=bodyCurrent,
-@@ -1976,7 +1979,9 @@
-         same = dx*dx + dy*dy <= 4
-     end
-     -- A turn-in NPC or waypoint is a point, not a 35-yard objective area.
--    local limit = (scopeTurnIn or scopeWaypoint or d.path.nearbyApproach) and (same and 12 or 8) or (same and leaveAreaYards or enterAreaYards)
-+    local point=d.exactObjectPoint==true
-+    local limit = (scopeTurnIn or scopeWaypoint or d.path.nearbyApproach or point) and (same and 12 or 8)
-+        or (same and leaveAreaYards or enterAreaYards)
-     if distance > limit then
-         arrival = nil
-         return false
-diff --git a/NQT/Walking.lua b/NQT/Walking.lua
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -6656,6 +6656,23 @@
-     return nativeRoutingOwner==nil and tag.epoch==nativePinPlacementRevision
- end
- 
-+function AT.CanUseExactObjectPointArrival(p,c,from)
-+    local point,owner=c.autoAuthority,c.warmNative
-+    local path=p.path
-+    return not (c.stale or c.turnIn) and point and point.exactObjectPoint==true and owner
-+        and owner.generation==warmNativeGeneration and rawequal(owner.owner,AT.char)
-+        and rawequal(owner.settings,AT.db) and rawequal(owner.maps,C_Map)
-+        and rawequal(owner.stock,C_SuperTrack) and rawequal(owner.log,C_QuestLog)
-+        and (owner.side=="Alliance" and p.faction==1 or owner.side=="Horde" and p.faction==2)
-+        and clean(OpenMap) and OpenMap==nil and clean(OpenMapAPI) and OpenMapAPI==nil
-+        and clean(MapWiseAPI) and MapWiseAPI==nil
-+        and p.quest==c.quest and p.map==from.map and c.map==from.map and exactDryRetryGoal(point,p.target)
-+        and p.road==false and p.nav=="NQTDB-dry-multiworld-faction-1" and path.roadAware==false
-+        and path.navVersion==p.nav and not (path.nearbyApproach or path.observedApproach or path.signedAlternative
-+            or path.verifiedDryFeeder or path.measuredFloorOrigin or path.surveyedNarrowOrigin
-+            or path.caveStaging or path.freewindApproach or path.gromgolApproach)
-+end
-+
- function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic)
-     if not active(quest) or not goodPlace(from) or not (finite(width) and width > 0 and finite(height) and height > 0)
-         or (quest~=WAYPOINT_ID and not AT.GetFocusedQuestRouteTargets) then
-@@ -6832,7 +6849,7 @@
-                 end
-             end
-         end
--        return saved.path,saved.target,"routed"
-+        return saved.path,saved.target,"routed",AT.CanUseExactObjectPointArrival(saved,cache,from)
-     end
-     local directAudit=type(diagnostic)=="table" and quest==WAYPOINT_ID and #cache.points==1 and cache.nativeOwner
-         and not cache.openOwner and not cache.nativeProjection and cache.directManualRaw
-@@ -7363,7 +7380,9 @@
-         end
-         publishedPinChangedFloor(lastPublished,quest,from.map) -- initialize the current floor, not the dispatch floor
-     end
--    if lastPublished then return lastPublished.path,lastPublished.target,"routed" end
-+    if lastPublished then
-+        return lastPublished.path,lastPublished.target,"routed",AT.CanUseExactObjectPointArrival(lastPublished,cache,from)
-+    end
-     return nil,nil,state and state.failure or "planning"
- end
- 
