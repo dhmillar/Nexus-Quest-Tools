@@ -1,190 +1,3 @@
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -18946,7 +18946,11 @@
- -- The turn-in event is synchronous, but a fresh successor POI need not
- -- already be part of that census. Only a signed, previously gated local
- -- start can ask the visible comparison for a few extra chart reads.
--function AT.WatchLevelingPaidUnlock(w,paid,before,expires)
-+do
-+-- These native coalesced turn-in sequences were verified independently.
-+-- The existing signed group still owns the actual ordered prerequisites.
-+local paidTogether={ [94727]=true,[96899]=true,[92745]=true }
-+function AT.WatchLevelingPaidUnlock(w,paid,before,expires,entryTicket,recordedPaid)
-     local s,probe,view=before or w.result,w.levelingProbe,w.batchView
-     local stamp=s and s.levelingOfferIdentity
-     local scope=view and view.GetLevelingUnlockScope and view:GetLevelingUnlockScope()
-@@ -18987,6 +18991,13 @@
-         if #pending>=3 then return end
-         for _,entry in ipairs(pending) do if entry.paid==paid then return end end
-     end
-+    local mayRecord=recordedPaid==true and not (crossing or before) and view.areaMode=="leveling"
-+        and view.GetLevelingPassiveUnlockTabScope and view:GetLevelingPassiveUnlockTabScope()==scope
-+        and s.completed[paid]==false and s.listedQuestIDs and s.listedQuestIDs[paid]
-+        and s.hiddenQuestIDs and not s.hiddenQuestIDs[paid]
-+    local earlier=mayRecord and entryTicket and entryTicket.levelingAndPayments
-+    if earlier and not (earlier.snapshot==s and earlier.stamp==stamp and earlier.scope==scope) then earlier=nil end
-+    local relevant,usedReceipt
-     local data,db=AT.ForeverLevelGuideQuests,AT.NQTDB
-     local ids,n,hasSigned={},0,false
-     local side=stamp.faction=="Alliance" and 1 or stamp.faction=="Horde" and 2
-@@ -19004,12 +19015,19 @@
-                 if not (signed and side and signed[7]==p.map and (signed[6]==0 or signed[6]==side)
-                     and g and g.entity==signed[8] and g.name==signed[9]
-                     and s.listedQuestIDs and s.listedQuestIDs[paid] and not s.hiddenQuestIDs[paid]) then signed=nil end
--                local needs,others=false,true
-+                local exactAnd=mayRecord and paidTogether[q.id] and signed
-+                    and AT.IsDeferredLevelingSearchGroup(q.id,signed) and #signed[10]==2
-+                local needs,others,usedEarlier=false,true,false
-                 if signed then
-                     linked=type(signed[10])=="table" and signed[10] or {signed[10]}
-                     for i,prior in ipairs(linked) do
-                         if prior==paid and (not signed[11] or signed[11][i]==0 or signed[11][i]==side) then needs=true
--                        elseif not signed[11] and s.completed[prior]~=true then others=false end
-+                        elseif not signed[11] and s.completed[prior]~=true then
-+                            -- An earlier real reward can arrive in the same
-+                            -- ordinary queued refresh, before its census bit.
-+                            if exactAnd and earlier and earlier.ids[prior] then usedEarlier=true
-+                            else others=false end
-+                        end
-                     end
-                 else
-                     for _,prior in ipairs(type(linked)=="table" and linked or {}) do
-@@ -19017,13 +19035,18 @@
-                         elseif strict and s.completed[prior]~=true then others=false end
-                     end
-                 end
-+                if exactAnd and needs and q.fits and q.status=="Locked follow-up" and not q.lowXP
-+                    and g and g.map==p.map and validPoint(g.x,g.y) and validName(g.name) and positive(g.entity)
-+                    and not (g.displayOnly or g.startReference or g.pickup) then relevant=true end
-                 if (not before or leather or signed and (signed[10]==paid or AT.IsDeferredLevelingSearchGroup(q.id,signed)
-                     or AT.IsDeferredLevelingSearchAlternative(q.id,signed,paid,side)))
-                     and needs and others and q.fits and q.status=="Locked follow-up" and not q.lowXP
-                     and (not crossing or signed and signed[10]==paid and positive(field(definition,1)) and definition[1]<=s.level)
-                     and g and g.map==p.map and validPoint(g.x,g.y) and validName(g.name) and positive(g.entity)
-                     and not (g.displayOnly or g.startReference or g.pickup) and not ids[q.id] then
--                    ids[q.id],n={x=g.x,y=g.y,name=g.name,entity=g.entity,rule=signed,leather=leather or nil},n+1
-+                    ids[q.id],n={x=g.x,y=g.y,name=g.name,entity=g.entity,rule=signed,leather=leather or nil,
-+                        coalesced=usedEarlier or nil},n+1
-+                    usedReceipt=usedReceipt or usedEarlier
-                     hasSigned=hasSigned or signed~=nil or not not leather
-                     if n==4 then break end
-                 end
-@@ -19050,7 +19073,8 @@
-         if not next(ids) then return end
-     end
-     if n>0 then
--        local entry={paid=paid,left=3,ids=ids,side=side,settling=hasSigned and 5 or nil,expires=expires}
-+        local entry={paid=paid,left=3,ids=ids,side=side,settling=hasSigned and 5 or nil,expires=expires,
-+            coalesced=usedReceipt or nil}
-         if hasSigned and not before and view.GetLevelingPassiveUnlockTabScope and view:GetLevelingPassiveUnlockTabScope()==scope
-             and safe(IsInGroup)==false and safe(IsInRaid)==false and safe(GetNumGroupMembers)==0 then
-             -- QUEST_TURNED_IN can precede the stock dialog closing. Only
-@@ -19065,6 +19089,8 @@
-         end
-         pending[#pending+1]=entry
-     end
-+    if relevant then return {snapshot=s,stamp=stamp,scope=scope} end
-+end
- end
- -- Save only a reference to the already-built pre-payout census while
- -- searching. No signed-gate walk, pickup claim or probe runs on Search.
-@@ -19096,6 +19122,13 @@
-     pending[#pending+1]={paid=paid,expires=now+8}
- end
- do
-+local function signedPaidUnlockReady(rule,held,side)
-+    return safe(AT.GetLevelGuideOutdoorPriorState,rule,function(prior)
-+        return safe(Q and Q.IsRepeatableQuest,prior)==false
-+            and safe(Q and Q.IsQuestReplayable,prior)~=true
-+            and safe(Q and Q.IsQuestFlaggedCompleted,prior)==true
-+    end,held,side)==true
-+end
- local function peekOnePaidUnlock(s,u,localOffers)
-     if u.expires then
-         local t=safe(GetTime)
-@@ -19140,6 +19173,21 @@
-     if not next(u.ids) or u.left<=0 then u.done=true;return end
-     u.left=u.left-1
-     if u.left==0 then u.done=true end
-+
-+    local coalesced
-+    if u.coalesced then
-+        local readable
-+        coalesced={}
-+        for id,expected in pairs(u.ids) do
-+            if expected.coalesced then
-+                -- A sibling's event admits a watch, not a local map read
-+                -- until all native paid facts and exact departures agree.
-+                coalesced[id]=signedPaidUnlockReady(expected.rule,s.listedQuestIDs or {},u.side)
-+                readable=readable or coalesced[id]
-+            else readable=true end
-+        end
-+        if not readable then return end
-+    end
-     local rows=localOffers()
-     if not (plain(rows) and type(rows)=="table" and #rows<=128) then return end
-     local candidates={}
-@@ -19167,11 +19215,8 @@
-                 matched=AT.GetFeralasLeatherSearchPayout(u.paid,s.currentMap,s,id)==expected.leather
-             end
-             if matched and expected.rule then
--                matched=safe(AT.GetLevelGuideOutdoorPriorState,expected.rule,function(prior)
--                        return safe(Q and Q.IsRepeatableQuest,prior)==false
--                            and safe(Q and Q.IsQuestReplayable,prior)~=true
--                            and safe(Q and Q.IsQuestFlaggedCompleted,prior)==true
--                    end,{},u.side)==true
-+                if expected.coalesced then matched=coalesced[id]
-+                else matched=signedPaidUnlockReady(expected.rule,{},u.side) end
-             end
-             candidates[id]=matched and candidates[id]~=false or false
-         end
-@@ -21184,6 +21229,14 @@
-             recordedPaid=safe(AT.RecordLevelGuideQuestSearchEarnedXP,qid,second)
-         end
-         local acceptedID=event=="QUEST_ACCEPTED" and acceptedEventQuestID(qid,second)
-+        local queuedAnd=refreshQueued and refreshQueued.levelingAndPayments
-+        if queuedAnd and (acceptedID and queuedAnd.ids[acceptedID]
-+            or event=="QUEST_REMOVED" and positive(qid) and queuedAnd.ids[qid] and plain(second) and second==true
-+            or event=="PLAYER_ENTERING_WORLD" or event=="ZONE_CHANGED_NEW_AREA" or event=="ZONE_CHANGED_INDOORS"
-+            or event=="PLAYER_LEVEL_UP" or event=="UNIT_LEVEL" and plain(qid) and qid=="player"
-+            or event=="UNIT_FACTION" and plain(qid) and qid=="player" or event=="GROUP_ROSTER_UPDATE") then
-+            refreshQueued.levelingAndPayments=nil
-+        end
-         if w.dungeonChainSettlement or event=="QUEST_REMOVED" or recordedPaid==true then
-             local evidence
-             if event=="QUEST_REMOVED" then evidence=second else evidence=recordedPaid end
-@@ -21565,14 +21618,29 @@
-                 if positive(selected) and selected~=tracking.prior then stopGiver(false) end
-             end
-         end
-+        local andPayment
-         if event=="QUEST_TURNED_IN" and positive(qid) then
-             if batchView then safe(batchView.NoteReviewedHandIn,batchView,qid,second) end
--            AT.WatchLevelingPaidUnlock(w,qid)
-+            andPayment=AT.WatchLevelingPaidUnlock(w,qid,nil,nil,refreshQueued,recordedPaid)
-             AT.InvalidateZoneQuestProgress(qid)
-         elseif event=="QUEST_QUERY_COMPLETE" then zoneBulkLoaded=nil;zoneCompletionMisses={} end
-         -- A pin or native tracker change affects ownership and route
-         -- controls, not eligibility, objective progress or the catalog.
-         queueRefresh(false,event=="USER_WAYPOINT_UPDATED" or event=="SUPER_TRACKING_CHANGED")
-+        if andPayment and refreshQueued and andPayment.snapshot==w.result then
-+            -- Store on this existing ticket, not on the character, its
-+            -- snapshot, or the watcher. Replacing the ticket discards it.
-+            local group=refreshQueued.levelingAndPayments
-+            if not group then
-+                group=andPayment
-+                group.ids,group.count={},0
-+                refreshQueued.levelingAndPayments=group
-+            end
-+            if group.snapshot==andPayment.snapshot and group.stamp==andPayment.stamp and group.scope==andPayment.scope
-+                and group.count<3 and not group.ids[qid] then
-+                group.ids[qid],group.count=true,group.count+1
-+            end
-+        end
-     end)
-     layout()
-     for _,e in ipairs({"DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED","PLAYER_ENTERING_WORLD","PLAYER_LEVEL_UP","UNIT_LEVEL","PLAYER_XP_UPDATE","SKILL_LINES_CHANGED","SPELLS_CHANGED","UNIT_AURA","PLAYER_TARGET_CHANGED","PLAYER_REGEN_ENABLED","QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN",
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -192,8 +5,89 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1993
-+## Version: 1.5.1994
+-## Version: 1.5.1994
++## Version: 1.5.1995
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/Walking.lua b/NQT/Walking.lua
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -3646,7 +3646,9 @@
+         return ok and clean(p) and p==nil and read and clean(id) and clean(x) and clean(y) and clean(own)
+             and id==nil and x==nil and y==nil and (own==nil or own==false)
+     end
+-    local function currentOrdinaryPOI()
++    local objectFrame=nativeSelected and (quest==953 or quest==905) and WorldMapFrame
++    local objectChart=clean(objectFrame) and objectFrame and objectFrame.GetMapID
++    local function currentOrdinaryPOI(directNativeSelected)
+         if not (rawequal(poi,log.GetQuestsOnMap) and rawequal(failed,log.IsFailed)
+             and rawequal(disabled,log.IsQuestDisabledForSession) and rawequal(observed,AT.GetObservedQuestObjectiveSpots)
+             and goal.map==goalMap and goal.x==goalX and goal.y==goalY and #points<=128
+@@ -3685,18 +3687,53 @@
+         if not witnessed then return false end
+         local live=safe(objectives,quest)
+         if not clean(live) or type(live)~="table" or #live<1 or #live>64 then return false end
++        -- Only these measured native credit families may reuse an already
++        -- published ordinary trace. Both waypoint readings must name the
++        -- same zone point; no parent alias or POI-only object is admitted.
++        local first,count
++        if directNativeSelected then
++            if quest==953 and goalMap==1439 and side=="Alliance" then first,count=381131,2
++            elseif quest==905 and goalMap==1413 and side=="Horde" then first,count=380716,3 end
++        end
++        local objectRows,pending,used
+         for i=1,#live do
+             local row=rawget(live,i)
+             if not clean(row) or type(row)~="table" then return false end
+             local n,N,done=rawget(row,"numFulfilled"),rawget(row,"numRequired"),rawget(row,"finished")
+             local objective=rawget(row,"type")
+             if not (finite(n) and n>=0 and finite(N) and N>0 and n<=N and clean(done) and type(done)=="boolean"
+-                and clean(objective) and (objective=="item" or objective=="monster")) then return false end
+-        end
++                and clean(objective)) then return false end
++            if objective~="item" and objective~="monster" then
++                if not (first and #live==count and (objective=="object" or objective=="gameObject")
++                    and N==1 and n==(done and 1 or 0)) then return false end
++                local rid,object=rawget(row,"objectiveID"),rawget(row,"objectID")
++                local recordAlias,objectAlias=rawget(row,"objectiveId"),rawget(row,"objectId")
++                if not (finite(rid) and rid%1==0 and rid>=first and rid<first+count and finite(object)
++                    and clean(recordAlias) and (recordAlias==nil or recordAlias==rid)
++                    and clean(objectAlias) and (objectAlias==nil or objectAlias==object)) then return false end
++                local pool=atlas.ExactDuplicateApproaches and atlas.ExactDuplicateApproaches[quest]
++                local proof=pool and rawget(pool,rid-first+1)
++                local sites=proof and proof[4]
++                if not (proof and proof[1]=="object" and proof[2]==object and proof[3]==1 and proof[6]==rid
++                    and type(sites)=="table" and #sites==1 and sites[1][1]==goalMap) then return false end
++                used=used or {}
++                if used[rid] then return false end
++                used[rid]=true
++                objectRows=(objectRows or 0)+1
++                if not done then
++                    if pending or sites[1][2]~=goalX or sites[1][3]~=goalY then return false end
++                    pending={x=goalX,y=goalY}
++                end
++            end
++        end
++        if objectRows and (objectRows~=#live or not pending or not clean(objectFrame)
++            or not objectFrame or not rawequal(objectFrame,WorldMapFrame)
++            or not rawequal(objectChart,objectFrame.GetMapID) or safe(objectChart,objectFrame)~=goalMap) then return false end
+         -- A catalog spot can corroborate this live POI only for the
+         -- exact still-needed slot. It can never supply a missing POI.
+-        local spots=safe(observed,quest,goalMap,false,false,true,live,true)
+-        if not clean(spots) or type(spots)~="table" or #spots>48 then return false end
++        local spots=safe(observed,quest,goalMap,false,false,true,live,true,nil,pending)
++        if not clean(spots) or type(spots)~="table" or #spots>48
++            or pending and (pending.matched~=1 or #spots~=1) then return false end
+         local matched
+         for _,spot in ipairs(spots) do
+             if rawget(spot,1)==goalMap and rawget(spot,2)==goalX and rawget(spot,3)==goalY then matched=true;break end
+@@ -3780,7 +3817,7 @@
+             and a==goalX and b==goalY
+             and (m==map and u==goalX and v==goalY
+                 or nativeSelected and m~=map and (m==1414 or m==1415))
+-            and currentOrdinaryPOI()) then return false end
++            and currentOrdinaryPOI(nativeSelected and m==map)) then return false end
+         if a==nil and b==nil and m==nil and u==nil and v==nil then
+             -- The stock map can load an exact typed objective before
+             -- either waypoint accessor. A throw/partial answer never
