@@ -3646,7 +3646,9 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn,exp
         return ok and clean(p) and p==nil and read and clean(id) and clean(x) and clean(y) and clean(own)
             and id==nil and x==nil and y==nil and (own==nil or own==false)
     end
-    local function currentOrdinaryPOI()
+    local objectFrame=nativeSelected and (quest==953 or quest==905) and WorldMapFrame
+    local objectChart=clean(objectFrame) and objectFrame and objectFrame.GetMapID
+    local function currentOrdinaryPOI(directNativeSelected)
         if not (rawequal(poi,log.GetQuestsOnMap) and rawequal(failed,log.IsFailed)
             and rawequal(disabled,log.IsQuestDisabledForSession) and rawequal(observed,AT.GetObservedQuestObjectiveSpots)
             and goal.map==goalMap and goal.x==goalX and goal.y==goalY and #points<=128
@@ -3685,18 +3687,53 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn,exp
         if not witnessed then return false end
         local live=safe(objectives,quest)
         if not clean(live) or type(live)~="table" or #live<1 or #live>64 then return false end
+        -- Only these measured native credit families may reuse an already
+        -- published ordinary trace. Both waypoint readings must name the
+        -- same zone point; no parent alias or POI-only object is admitted.
+        local first,count
+        if directNativeSelected then
+            if quest==953 and goalMap==1439 and side=="Alliance" then first,count=381131,2
+            elseif quest==905 and goalMap==1413 and side=="Horde" then first,count=380716,3 end
+        end
+        local objectRows,pending,used
         for i=1,#live do
             local row=rawget(live,i)
             if not clean(row) or type(row)~="table" then return false end
             local n,N,done=rawget(row,"numFulfilled"),rawget(row,"numRequired"),rawget(row,"finished")
             local objective=rawget(row,"type")
             if not (finite(n) and n>=0 and finite(N) and N>0 and n<=N and clean(done) and type(done)=="boolean"
-                and clean(objective) and (objective=="item" or objective=="monster")) then return false end
+                and clean(objective)) then return false end
+            if objective~="item" and objective~="monster" then
+                if not (first and #live==count and (objective=="object" or objective=="gameObject")
+                    and N==1 and n==(done and 1 or 0)) then return false end
+                local rid,object=rawget(row,"objectiveID"),rawget(row,"objectID")
+                local recordAlias,objectAlias=rawget(row,"objectiveId"),rawget(row,"objectId")
+                if not (finite(rid) and rid%1==0 and rid>=first and rid<first+count and finite(object)
+                    and clean(recordAlias) and (recordAlias==nil or recordAlias==rid)
+                    and clean(objectAlias) and (objectAlias==nil or objectAlias==object)) then return false end
+                local pool=atlas.ExactDuplicateApproaches and atlas.ExactDuplicateApproaches[quest]
+                local proof=pool and rawget(pool,rid-first+1)
+                local sites=proof and proof[4]
+                if not (proof and proof[1]=="object" and proof[2]==object and proof[3]==1 and proof[6]==rid
+                    and type(sites)=="table" and #sites==1 and sites[1][1]==goalMap) then return false end
+                used=used or {}
+                if used[rid] then return false end
+                used[rid]=true
+                objectRows=(objectRows or 0)+1
+                if not done then
+                    if pending or sites[1][2]~=goalX or sites[1][3]~=goalY then return false end
+                    pending={x=goalX,y=goalY}
+                end
+            end
         end
+        if objectRows and (objectRows~=#live or not pending or not clean(objectFrame)
+            or not objectFrame or not rawequal(objectFrame,WorldMapFrame)
+            or not rawequal(objectChart,objectFrame.GetMapID) or safe(objectChart,objectFrame)~=goalMap) then return false end
         -- A catalog spot can corroborate this live POI only for the
         -- exact still-needed slot. It can never supply a missing POI.
-        local spots=safe(observed,quest,goalMap,false,false,true,live,true)
-        if not clean(spots) or type(spots)~="table" or #spots>48 then return false end
+        local spots=safe(observed,quest,goalMap,false,false,true,live,true,nil,pending)
+        if not clean(spots) or type(spots)~="table" or #spots>48
+            or pending and (pending.matched~=1 or #spots~=1) then return false end
         local matched
         for _,spot in ipairs(spots) do
             if rawget(spot,1)==goalMap and rawget(spot,2)==goalX and rawget(spot,3)==goalY then matched=true;break end
@@ -3780,7 +3817,7 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn,exp
             and a==goalX and b==goalY
             and (m==map and u==goalX and v==goalY
                 or nativeSelected and m~=map and (m==1414 or m==1415))
-            and currentOrdinaryPOI()) then return false end
+            and currentOrdinaryPOI(nativeSelected and m==map)) then return false end
         if a==nil and b==nil and m==nil and u==nil and v==nil then
             -- The stock map can load an exact typed objective before
             -- either waypoint accessor. A throw/partial answer never
