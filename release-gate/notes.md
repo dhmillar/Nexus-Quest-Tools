@@ -1,6 +1,6 @@
-## Nexus Quest Tools 1.5.1999
+## Nexus Quest Tools 1.5.2000
 
-- OpenMap keeps the verified walking route for three Un’Goro item objectives when you clear tracking on the stock map, leave that quest as your only manually watched quest, and then open OpenMap.
-- Dungeon Browse now names the verified outdoor turn-in contact for three Ready quests instead of showing generic pickup instructions.
-- When a verified quest has one remaining dungeon and no verified floor map for it, you can open that dungeon’s quest details and see the unfinished objectives. The existing map button is unchanged where verified floor art is available.
-- Quest Search avoids processing the same results twice when a resize changes how many rows fit. Results, reward labels, and pagination are unchanged.
+- Supported native quest selections can switch the walking line on the first available update even when a scheduled route refresh gets there first. Stock and OpenMap still verify the new route, and manual pins keep priority.
+- Ferry instructions list the stops in travel order. From Auberdine toward Southshore, they tell you to stay aboard at Menethil Harbor before getting off at Southshore.
+- Dungeon Browse Review and the selected Quest Chain can show the verified Cyrus Therepentous and Lotwil Veriatus hand-ins from stock quest markers that don’t include names. Unverified or ambiguous markers still aren’t used.
+- Leveling Compare now says “Waiting for character data” instead of showing an unavailable outdoor Use button. You can still preview plans and rewards.
