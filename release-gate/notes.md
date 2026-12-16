@@ -1,6 +1,6 @@
-# Nexus Quest Tools 1.5.2007
+# Nexus Quest Tools 1.5.2008
 
-- The stock map's old Clear Waypoint control no longer removes a waypoint you just placed at the same spot.
-- A stock World Map route that stops short of a verified hand-in labels the walking approach without claiming a verified final leg.
-- Atlas no longer suggests a recorded group quest as the next Solo contact when a verified ordinary alternative exists in the same area. If it cannot verify an alternative, it says so.
-- Atlas Main can show a verified nearby dungeon hand-in when the game reports it Ready, even when the quest log doesn't supply a legacy completion field.
+- An update to your own pet's health no longer rescans other nameplates when Pet Bar can verify that its current display is still valid. Named-pet updates continue at their usual cadence.
+- Group Finder's In Zone filter now says when your current zone is unavailable instead of reporting that nobody is nearby.
+- Atlas can show when two verified Ready hand-ins at the same NPC cover the remaining XP to level up, for five tested pairs: Kibler (#4729/#4862), Shadowmage Vivian Lagrave (#4768/#7201), Loremaster Dibbs (#95787/#95788), Oralius (#4286/#3823), and Nathanos Blightcaller (#6163/#6042).
+- The Sparklematic 5200! (#2951) rechecks the carried Grime-Encrusted Object and the 3-silver fee when you return from Quest Search to its Gnomeregan entry if either changed while you were away.
