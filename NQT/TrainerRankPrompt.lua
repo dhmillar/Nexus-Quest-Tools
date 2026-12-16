@@ -329,12 +329,18 @@ local function say(s)
     if chat and type(chat.AddMessage)=="function" then chat:AddMessage("|cffdfbf67NQT:|r "..s) end
 end
 
-local function cancel()
-    visit,pending=nil,nil
+local function hidePrompt()
     local stale=prompt
     prompt,promptDialog=nil,nil
     if stale then call(StaticPopup_Hide,POPUP,stale) end
+end
+local function cancel()
+    visit,pending=nil,nil
+    hidePrompt()
     if not applying then watch(false) end
+end
+local function currentOffer(a,now)
+    return now and now>=a.shown and now<=a.shown+PROMPT_SECONDS and unchanged(a)
 end
 local function knownSlots(row)
     local line=row.old.line
@@ -375,10 +381,14 @@ end
 
 local function apply(dialog,a)
     if not a or a~=prompt or dialog~=promptDialog or not shown(dialog) then return end
+    local valid=currentOffer(a,cooldownClock())
+    if valid and visit and visit.browsedPrompt==a then
+        say("Close the trainer before updating your action bars.")
+        return true -- Keep this same native dialog and its original timeout.
+    end
     prompt,promptDialog=nil,nil
-    local now=cooldownClock()
-    if not now or now<a.shown or now>a.shown+PROMPT_SECONDS or not unchanged(a) then
-        watch(false)
+    if not valid then
+        if not visit then watch(false) end
         say("The spell or action-bar layout changed. No spell ranks were replaced.")
         return
     end
@@ -458,7 +468,7 @@ end
 local function dismissed(_,a)
     if a==prompt then
         prompt,promptDialog=nil,nil
-        if not applying then watch(false) end
+        if not applying and not visit then watch(false) end
     end
 end
 StaticPopupDialogs[POPUP]={
@@ -486,6 +496,17 @@ local function open()
     if not enabled() then cancel();return end
     local npc,kind=trainerIdentity()
     if visit and visit.npc==npc and visit.kind==kind and unchanged(visit) then return end
+    local offered=prompt
+    if npc and offered and offered.npc==npc and offered.kind==kind and shown(promptDialog)
+        and currentOffer(offered,cooldownClock()) then
+        -- Preserve only a visible, proved offer. A post-close timer is not a receipt.
+        local reopened=snapshot(npc,kind)
+        if reopened then
+            reopened.browsedPrompt=offered
+            visit=reopened
+            return
+        end
+    end
     generation=generation+1
     cancel()
     if not npc then return end
@@ -497,6 +518,10 @@ local function close()
     visit=nil
     if not a then return end -- Duplicated or out-of-order close does not cancel a valid post-close lease.
     local now=cooldownClock()
+    if prompt and a.browsedPrompt==prompt then
+        if not a.attempt and unchanged(a) and shown(promptDialog) and currentOffer(prompt,now) then return end
+        hidePrompt()
+    end
     if not a.attempt or not now or now<a.attempt or not unchanged(a) then watch(false);return end
     a.closed=now
     pending=a
@@ -505,6 +530,7 @@ local function close()
 end
 local function attempted(index)
     local a=visit
+    if a and prompt and a.browsedPrompt==prompt then hidePrompt() end
     if not a or not ordinary(index) or not integer(index,1,4096) or not unchanged(a) then return end
     local npc,kind=trainerIdentity()
     if npc==a.npc and kind==a.kind then
@@ -560,11 +586,15 @@ frame:SetScript("OnEvent",function(_,event,x)
             cancel()
         else
             -- Slot 0 is a stock "all slots" notice (for example a rank refresh). Use actual readback.
-            for _,row in ipairs(a.rows) do
-                if not row.changed and (x==0 or row.slot==x) and spellAction(row.slot)~=row.id then
-                    row.changed=true
+            local function markChanged(receipt)
+                for _,row in ipairs(receipt.rows) do
+                    if not row.changed and (x==0 or row.slot==x) and spellAction(row.slot)~=row.id then
+                        row.changed=true
+                    end
                 end
             end
+            markChanged(a)
+            if prompt and a==visit and a.browsedPrompt==prompt then markChanged(prompt) end
         end
     end
 end)

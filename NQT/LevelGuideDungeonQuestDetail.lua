@@ -29,7 +29,7 @@ local function addPickup(out,x)
     end
     out[#out+1]=x
 end
-function AT.GetDungeonDossierPickups(quest,live,allowPreview)
+function AT.GetDungeonDossierPickups(quest,live,allowPreview,allowRecordedContact)
     local locations={}
     if not id(quest) then return locations,"missing" end
     local map,kind=get(live,"map"),get(live,"kind")
@@ -43,7 +43,7 @@ function AT.GetDungeonDossierPickups(quest,live,allowPreview)
         -- Do not decorate it with a historical contact's coordinates.
         if get(live,"repeatPickup") then return locations end
     end
-    local proof=call(AT.GetLevelGuideQuestSearchGivers,quest,allowPreview==true)
+    local proof=call(AT.GetLevelGuideQuestSearchGivers,quest,allowPreview==true,allowRecordedContact==true)
     local current=call(UnitGUID,"player")
     if current and get(proof,"owner")==current then
         for _,g in ipairs(get(proof,"options") or {}) do
@@ -64,7 +64,10 @@ function AT.GetDungeonDossierPickups(quest,live,allowPreview)
         return (a.y or 0)<(b.y or 0)
     end)
     local preview=allowPreview and #locations==0 and current and get(proof,"owner")==current and get(proof,"npcOfferPreview")
-    return locations,get(proof,"reason") or "missing",preview
+    local localProof=#locations==0 and current and get(proof,"owner")==current
+    return locations,get(proof,"reason") or "missing",preview,
+        localProof and allowPreview and get(proof,"objectPreview"),
+        localProof and allowRecordedContact and get(proof,"recordedMissingContact")
 end
 -- Item-start evidence is distinct from NPC offers and loot objectives.
 -- The packed table alone is not authority: a declared item has to agree
@@ -143,7 +146,9 @@ local function itemStarter(q,result,liveRow,reason,who)
 end
 
 function AT.GetDungeonDossierPickupText(g,reason,item)
-    if g and g.source=="npc_offer_area" then
+    if g and g.source=="object_offer_area" then
+        return "Recorded object area (approx.)\nObject: "..g.name.." · "..g.area..". Pickup unconfirmed."
+    elseif g and g.source=="npc_offer_area" then
         return "Recorded NPC offer (approx.)\n"..g.name.." · "..g.area..". Check availability."
     elseif g and g.x then
         return ("%s: %s\n%s (%.1f, %.1f)"):format(g.source=="current" and "Current pickup" or "Recorded pickup",
@@ -337,6 +342,61 @@ local function externalReadyPhase(q,node,place,result,who,review)
     return {phase="turn_in",map=map,point={phase="turn_in",map=map,x=x,y=y,name=actor},
         text=("Turn in to %s in %s (%.1f, %.1f)."):format(actor,area,x*100,y*100),passiveExternal=true}
 end
+-- These passive cues use existing Search witnesses, not a live pickup or
+-- an archived chain link as authority. Only the dungeon's actual catalog
+-- owns the selected root. The linked outdoor note requires a directed,
+-- positively recorded sequence from that root.
+local function ownsDungeonMember(quest,place)
+    for _,name in ipairs(call(AT.ForeverDungeonsForQuest,quest) or {}) do
+        if name==place.name then return true end
+    end
+end
+local function hasRecordedSequence(chain,root,target)
+    if chain.cycle~=false then return end
+    local visited,budget={},8
+    local function walk(n,depth)
+        if n==root then return true end
+        if depth<=0 or budget<=0 or visited[n] then return end
+        visited[n],budget=true,budget-1
+        local edges=chain.incoming[n]
+        if not edges or #edges>4 then return end
+        for _,edge in ipairs(edges) do
+            if edge.kind=="sequence" and walk(edge.from,depth-1) then return true end
+        end
+    end
+    return walk(target,4)
+end
+local function recordedPickupScope(cache,result,who,quest)
+    local snapshot,stamp=cache.snapshot,get(result,"levelingOfferIdentity")
+    local level,raw,side=get(stamp,"level"),get(stamp,"rawMapID"),get(stamp,"faction")
+    local definition=get(AT.ForeverLevelGuideQuests,quest)
+    local minimum=id(get(definition,1))
+    if not (who and get(stamp,"guid")==who and rawequal(get(stamp,"owner"),AT.char)
+        and get(snapshot,"guid")==who and rawequal(get(snapshot,"owner"),AT.char)
+        and id(raw) and raw==get(result,"rawPlayerMap") and raw==get(result,"currentMap")
+        and id(level) and level==get(result,"level") and minimum and level>=minimum
+        and (side=="Alliance" or side=="Horde")
+        and get(snapshot,"historyAvailable")==true and get(snapshot,"logComplete")==true and get(result,"historyLoaded")==true
+        and get(get(result,"completed"),quest)==false and get(get(snapshot,"completed"),quest)==nil
+        and get(get(snapshot,"logged"),quest)==nil and get(get(snapshot,"hiddenLogged"),quest)~=true
+        and not (get(get(result,"listedQuestIDs"),quest) or get(get(result,"pendingAccepted"),quest)
+            or get(get(result,"retiredPending"),quest) or get(get(result,"hiddenQuestIDs"),quest)
+            or get(get(result,"carriedStarts"),quest) or get(get(AT.char,"levelGuideTurnIns"),quest))) then return end
+    return stamp
+end
+local function matchesRecordedPickup(g,stamp,who,node)
+    local map=get(g,"map")
+    local side=get(stamp,"faction")
+    -- The signed Search provider already authenticated the tuple and chart.
+    -- Recheck only this display candidate's current character and chart.
+    return stamp and get(g,"quest")==node.id and get(g,"owner")==who and rawequal(get(g,"character"),AT.char)
+        and map==get(stamp,"rawMapID") and get(g,"side")== (side=="Alliance" and 1 or 2)
+        and text(get(g,"name")) and text(get(g,"area")) and xy(get(g,"x")) and xy(get(g,"y"))
+        and call(C_Map and C_Map.GetBestMapForUnit,"player")==map
+        and call(UnitFactionGroup,"player")==side and call(UnitLevel,"player")==get(stamp,"level")
+        and call(C_QuestLog and C_QuestLog.IsOnQuest,node.id)==false
+        and call(C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted,node.id)==false
+end
 function AT.GetLevelGuideDungeonQuestDossier(cache,q,place,result,live,focus,review)
     local who=call(UnitGUID,"player")
     local quest=id(get(q,"id"))
@@ -348,13 +408,22 @@ function AT.GetLevelGuideDungeonQuestDossier(cache,q,place,result,live,focus,rev
     local scoped=node.id==quest and q or call(AT.GetDungeonBrowseCatalogRow,place,node.id)
     local restricted=get(scoped,"dungeonCatalogState")=="restricted"
     local liveKey=node.id==quest and live and table.concat({live.kind or "",live.map or "",live.actor or "",live.x or "",live.y or ""},":")
-    if cache.picked~=node.id or cache.liveKey~=liveKey or cache.giverRoot~=quest or cache.restricted~=restricted then
-        cache.picked,cache.liveKey,cache.giverRoot,cache.restricted=node.id,liveKey,quest,restricted
-        if restricted then cache.places,cache.reason,cache.offerArea={},"restricted",nil
+    local passive=node.id==quest and not live and q.dungeonReference and not q.held
+        and (q.dungeonCatalogState=="unknown" or q.dungeonCatalogState=="locked")
+    local inactive=node.status=="not_completed" and q.dungeonReference and not (q.held or q.confirmed
+        or q.journeyFailed or q.journeyUnavailable or q.waitingForSpace or q.journeyCarriedStartItem)
+    local stamp=inactive and recordedPickupScope(cache,result,who,node.id)
+    local contact=not not (stamp and focus==node.id and node.id~=quest and not scoped
+        and ownsDungeonMember(quest,place) and hasRecordedSequence(chain,quest,node.id)
+        and get(get(AT.ForeverObservedOfferContacts,node.id),2)==get(stamp,"rawMapID"))
+    if cache.picked~=node.id or cache.liveKey~=liveKey or cache.giverRoot~=quest
+        or cache.restricted~=restricted or cache.contactScope~=contact then
+        cache.picked,cache.liveKey,cache.giverRoot,cache.restricted,cache.contactScope=node.id,liveKey,quest,restricted,contact
+        if restricted then
+            cache.places,cache.reason,cache.offerArea,cache.objectArea,cache.recordedContact={},"restricted",nil,nil,nil
         else
-            local passive=node.id==quest and not live and q.dungeonReference and not q.held
-                and (q.dungeonCatalogState=="unknown" or q.dungeonCatalogState=="locked")
-            cache.places,cache.reason,cache.offerArea=AT.GetDungeonDossierPickups(node.id,node.id==quest and live or nil,passive)
+            cache.places,cache.reason,cache.offerArea,cache.objectArea,cache.recordedContact=
+                AT.GetDungeonDossierPickups(node.id,node.id==quest and live or nil,passive,contact)
         end
     end
     root.dungeonScopeStatus=scopedPhase(q)
@@ -397,8 +466,22 @@ function AT.GetLevelGuideDungeonQuestDossier(cache,q,place,result,live,focus,rev
             places={{source="npc_offer_area",map=g.map,name=g.name,area=g.area,x=g.x,y=g.y}}
         end
     end
+    local contactText
+    if stamp and #places==0 and not (item or phase or restricted or live or review) then
+        local object=cache.objectArea
+        if passive and cache.reason=="object" and q.dungeonCatalogState=="unknown"
+            and q.dungeonCatalogText=="Recorded lead" and ownsDungeonMember(quest,place) and id(get(object,"object"))
+            and matchesRecordedPickup(object,stamp,who,node) then
+            places={{source="object_offer_area",map=object.map,name=object.name,area=object.area,x=object.x,y=object.y}}
+        else
+            local g=cache.recordedContact
+            if contact and cache.reason=="missing" and id(get(g,"actor")) and matchesRecordedPickup(g,stamp,who,node) then
+                contactText="Recorded contact: "..g.name.." · "..g.area..". Pickup unconfirmed."
+            end
+        end
+    end
     return {id=quest,focus=node.id,node=node,root=root,chain=chain,places=places,reason=cache.reason,
-        itemStarter=item,status=status,focusPhase=phase,xp=AT.GetDungeonDossierXP(node,cache)}
+        itemStarter=item,recordedContact=contactText,status=status,focusPhase=phase,xp=AT.GetDungeonDossierXP(node,cache)}
 end
 -- Exact historical continuation context only. The client templates in
 -- the retained 71139 observations identify the quests but omit the

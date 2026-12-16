@@ -9910,7 +9910,8 @@ drawGuideObjectives=function(w,q,location,place,carriedWake)
                     if requirements then detail=detail.."\n"..requirements end
                     if isFocus then
                         local current=dossier.focusPhase
-                        detail=detail.."\n"..(current and w.dungeonDossierShowing=="quest" and current.text or pickup)
+                        detail=detail.."\n"..(current and w.dungeonDossierShowing=="quest" and current.text
+                            or dossier.recordedContact or pickup)
                     end
                     rows[#rows+1]={kind="description",text=detail,node=node.id,inset=min(3,node.depth or 0)*6,focus=isFocus,done=node.status=="completed"}
                 end
@@ -18458,9 +18459,11 @@ render=function()
         end
         if g then
             map=g.map
-            dest=g.x and {map=g.map,x=g.x,y=g.y,name=g.name,phase="pickup",offerArea=g.source=="npc_offer_area" or nil} or nil
+            local objectArea=g.source=="object_offer_area"
+            dest=g.x and {map=g.map,x=g.x,y=g.y,name=g.name,phase="pickup",
+                offerArea=(objectArea or g.source=="npc_offer_area") or nil} or nil
             pinKey=dest and ("%d:%d:%d:%.5f:%.5f"):format(d.id,d.focus,g.map,g.x,g.y) or nil
-            dossierLabel=g.source=="npc_offer_area" and "NPC OFFER (APPROX.)"
+            dossierLabel=objectArea and "OBJECT AREA (APPROX.)" or g.source=="npc_offer_area" and "NPC OFFER (APPROX.)"
                 or (not dest and (g.source=="lead" and "LEAD AREA" or "PICKUP AREA")) or (g.source=="current" and "CURRENT PICKUP" or "RECORDED PICKUP")
         else
             -- An explicit pickup lookup for a held quest must not swap in

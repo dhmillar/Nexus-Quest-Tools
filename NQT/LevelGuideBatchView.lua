@@ -9820,10 +9820,10 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self.action:Show()
     end
     function pane:PaintScoutRecovery(why,hasZones,areas,gate,work)
-        local catalogFallback
+        local catalogFallback,recentProjected
         local here=safeTitle(w.result.currentPlaceName)
         self.work=work
-        local check
+        local check,checkArea
         local rep,fee,materials
         for _,a in ipairs(areas or {}) do
             if (a.materialChecks or 0)>0 then
@@ -9842,7 +9842,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
             end
             if a.here and a.map==w.result.currentMap and a.confirmed==0 and (a.projectedCount or 0)>0 then
                 local r=a.rows[1]
-                if r and r.projected and not r.actionable then check=r end
+                if r and r.projected and not r.actionable then check,checkArea=r,a end
                 break
             end
         end
@@ -9895,6 +9895,29 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         elseif check then
             catalogFallback=true
             local proof=check.projected
+            local s,t,c=w.result,frame.mainTurnIn,frame.activityContextForBoard
+            local stamp=s.levelingOfferIdentity
+            local src=checkArea.sources[check.id]
+            local q=src and src.quest
+            -- This contact already passed the ordinary projection. A
+            -- current paid receipt can protect it from a remote scout,
+            -- not prove an offer or give it authority over real work.
+            recentProjected=why=="scout" and not gate and not frame.dungeonManualOwner
+                and checkArea.projectedCount==1 and proof.priorCount==1 and t and stamp and c
+                and t.scoutScope and t.scoutScope==frame.levelingUnlockScope
+                and t.scoutSize==w.size and t.scoutPartyAuto==w.partyAuto
+                and t.id==proof.prior and t.owner==AT.char and t.owner==stamp.owner and t.guid==stamp.guid
+                and t.faction==stamp.faction and t.level==s.level and t.map==s.currentMap
+                and t.map==s.rawPlayerMap and s.currentPlaceID==checkArea.id and t.map==checkArea.map
+                and c.owner==t.owner and c.guid==t.guid and c.faction==t.faction and c.level==t.level
+                and c.rawMapID==t.map and c.inInstance==false and c.onTaxi==false and c.raid==false and id(c.slots)
+                and s.historyLoaded==true and s.listedQuestCount==0 and s.pendingLogSlots==0
+                and not s.localStarterUnreadable and s.completed[t.id]==true and s.completed[check.id]==false
+                and not (s.listedQuestIDs[check.id] or s.hiddenQuestIDs[check.id] or s.pendingAccepted[check.id]
+                    or s.retiredPending[check.id])
+                and q and q.id==check.id and q.status=="Recorded start" and not (q.confirmed or q.held or q.lowXP
+                    or q.locked or q.journeyUnavailable) and q.giver and q.giver.map==t.map
+                and id(q.giver.npc) and q.giver.name==proof.actor and check.giver==proof.actor
             self.tag:SetText(here and ("CHAPTER CHECK / "..here) or "LOCAL CHAPTER CHECK")
             self.title:SetText("Check the next chapter nearby")
             self.summary:SetText(("%s / %s (%s)."):format(check.name,proof.actor,check.recordedPoint))
@@ -9988,7 +10011,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self.destination="rank"
         self.action.caption:SetText("Preview Top 10 Zones")
         self.action:SetShown(hasZones)
-        return catalogFallback
+        return catalogFallback,recentProjected
     end
     function pane:PaintCatalogJourney(plan,waiting)
         local width=self:GetWidth()
@@ -13358,7 +13381,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and not (old and old.id==quest and self:QuestTurnInContext(old,s,10)
                 or last and last.id==quest and self:QuestTurnInContext(last,s,120))) then return end
         local t={id=quest,title=title,owner=stamp.owner,guid=stamp.guid,faction=stamp.faction,level=s.level,
-            map=stamp.rawMapID,at=at,left=3}
+            map=stamp.rawMapID,at=at,left=3,
+            scoutScope=not (s.duplicateListedQuestIDs and s.duplicateListedQuestIDs[quest]) and self.levelingUnlockScope or nil,
+            scoutSize=w.size,scoutPartyAuto=w.partyAuto}
         if not self:QuestTurnInContext(t,s,10) then return end
         t.actual=ordinary(xp) and type(xp)=="number" and xp>=0 and xp%1==0 and xp<=2147483647 and xp or nil
         self.pendingMainTurnIn=t
@@ -15818,7 +15843,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 emptyPane:PaintAfterRunHandIn(live.nearbyDungeonHandIn,true)
                 emptyPane.action:SetShown(#topZones>0)
             elseif gate or outdoorWork or scoutRecovery and not (autoNext or heldReview) then
-                local fallback=emptyPane:PaintScoutRecovery(scoutRecovery or "scout",#areas>0,areas,gate,outdoorWork)
+                local fallback,recentProjected=emptyPane:PaintScoutRecovery(scoutRecovery or "scout",#areas>0,areas,gate,outdoorWork)
                 local waiting=scoutRecovery=="local_unreadable"
                 local plan
                 if waiting and not (gate or outdoorWork or frame.dungeonManualOwner) then
@@ -15828,7 +15853,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 if fallback and not (plan or gate or outdoorWork or frame.dungeonManualOwner or bag
                     or dungeonPlan and dungeonPlan.disposition=="actionable") then
                     local catalog=comparison:CatalogJourney(areas,w.result)
-                    if catalog then emptyPane:PaintCatalogJourney(catalog,waiting) end
+                    if catalog then
+                        if recentProjected and catalog.here==false then
+                            emptyPane.next:SetText("Pickup unconfirmed. XP not verified.")
+                        else emptyPane:PaintCatalogJourney(catalog,waiting) end
+                    end
                 end
             elseif bag and emptyPane.compare and (bag==autoNext or not dungeonPlan) then
                 local ready=bag.disposition=="actionable"

@@ -485,17 +485,18 @@ local function serviceSpecialty(r)
 end
 local function searchTownServices(role,group,single,receipt)
     if not byRole[role] then return nil,"Unknown service." end
-    local best,capital,_,_,px,py,instance,map
-    if receipt and receipt.pose then
-        local p=receipt.pose
-        best,capital,px,py,instance,map=p.best,p.capital,p.x,p.y,false,p.chart
+    local bestMap,capital,_,_,px,py,instance,map
+    local sample=receipt and (receipt.sample or receipt.pose)
+    if sample then
+        bestMap,capital,px,py,map=sample.best,sample.capital,sample.x,sample.y,sample.chart
+        if receipt.sample then instance=sample.instance else instance=false end
     else
-        best,capital,_,_,px,py,instance,map=player()
+        bestMap,capital,_,_,px,py,instance,map=player()
     end
     if instance then return nil,"Search is available outdoors." end
     if not point(map,px,py) then
         if receipt and instance==false then
-            receipt.missing,receipt.best,receipt.capital=true,best,capital
+            receipt.missing,receipt.best,receipt.capital=true,bestMap,capital
         end
         return nil,"Player position is unavailable.",true
     end
@@ -623,6 +624,9 @@ local function searchTownServices(role,group,single,receipt)
         row.distance=math.sqrt(row.rank)
         row.rank=row.distance
         row.specialty=nil
+    end
+    if receipt then
+        near.searchScope={best=bestMap,capital=capital,chart=map,faction=faction,maps=C_Map,db=AT.db,character=AT.char}
     end
     return near
 end
@@ -1043,6 +1047,7 @@ local activeResults
 local function renderResultRows()
     if not activeResults then return end
     local list,count,resultColumn,map=activeResults.list,activeResults.count,activeResults.width,activeResults.map
+    local lastConfirmed=list.lastConfirmed
     local first,shown=1,count
     if activeResults.reuse then
         local offset=call(listScroll.GetVerticalScroll,listScroll)
@@ -1057,7 +1062,9 @@ local function renderResultRows()
         local r=list[rowIndex]
         local b=resultButtons[i]
         if not b then
-            b=button(listBody,"",function(self) AT.TrackTownService(self.result) end);resultButtons[i]=b
+            b=button(listBody,"",function(self)
+                if not self.lastConfirmed then AT.TrackTownService(self.result) end
+            end);resultButtons[i]=b
             b:SetHeight(36)
             b.title:ClearAllPoints();b.title:SetPoint("TOPLEFT",7,-5)
             b.detail=label(b,"",9);b.detail:SetPoint("BOTTOMLEFT",7,5);b.detail:SetTextColor(.75,.73,.65)
@@ -1084,25 +1091,34 @@ local function renderResultRows()
         end
         b:ClearAllPoints();b:SetPoint("TOPLEFT",0,-(rowIndex-1)*39)
         b:SetWidth(resultColumn-3);b.title:SetWidth(resultColumn-61);b.detail:SetWidth(resultColumn-17)
-        b.distance:SetText(finite(r.distance) and (math.floor(r.distance+.5).." yd") or "")
+        if b.lastConfirmed~=lastConfirmed then
+            b.lastConfirmed=lastConfirmed
+            b:SetEnabled(not lastConfirmed)
+        end
+        b.distance:SetText(not lastConfirmed and finite(r.distance) and (math.floor(r.distance+.5).." yd") or "")
         if b.title.SetWordWrap then b.title:SetWordWrap(false);b.detail:SetWordWrap(false) end
         if b.result~=r and b.result and (b.result.trainerBuild or b.result.repairBuild or b.result.merchantBuild) and GameTooltip
             and GameTooltip.IsOwned and GameTooltip:IsOwned(b) then GameTooltip:Hide() end
-        b.result=r
         b.title:SetText(r.name)
-        local destination=call(C_Map and C_Map.GetMapInfo,r.map)
-        local area=r.map~=map and field(destination,"name")
-        local specialty=trainerSpecialty(r)
-        b.detail:SetText((specialty and (specialty.."  ·  ") or "")..(r.classicReference and "Classic location: " or "")
-            ..("%.1f, %.1f"):format(r.x*100,r.y*100)
-            ..(type(area)=="string" and ("  ·  "..area) or not specialty and r.group and ("  ·  "..r.group) or ""))
+        if not lastConfirmed or b.result~=r then
+            local area
+            if not lastConfirmed then
+                local destination=call(C_Map and C_Map.GetMapInfo,r.map)
+                area=r.map~=map and field(destination,"name")
+            end
+            local specialty=trainerSpecialty(r)
+            b.detail:SetText((specialty and (specialty.."  ·  ") or "")..(r.classicReference and "Classic location: " or "")
+                ..("%.1f, %.1f"):format(r.x*100,r.y*100)
+                ..(type(area)=="string" and ("  ·  "..area) or not specialty and r.group and ("  ·  "..r.group) or ""))
+        end
+        b.result=r
         b:Show()
     end
     for i=shown+1,#resultButtons do resultButtons[i]:Hide();resultButtons[i].result=nil end
 end
-local function refreshSearch(retry,recovered)
+local function refreshSearch(retry,recovered,sample)
     if not retry then searchRetries=3;searchRecovery=nil end
-    local receipt={pose=recovered}
+    local receipt={pose=recovered,sample=sample}
     local rows,err,positionMissing=searchTownServices(selected,selectedGroup,false,receipt)
     if not recovered and positionMissing and searchRetries>0 then
         searchError=err
@@ -1140,17 +1156,30 @@ local function trySearchRecovery()
 end
 local function choose(role,group)
     searchRecovery=nil
+    local repeatSearch=searching and selected==role and selectedGroup==group and results and #results>0
     selected,selectedGroup=role,group
-    if searching then
+    if searching and not repeatSearch then
         results=nil
         refreshSearch()
     end
     resetResultsScroll=true
-    render()
+    render(repeatSearch)
 end
-render=function()
+local function sameSearchScope(scope,map,capital)
+    return scope and finite(map) and scope.best==map and scope.capital==capital
+        and scope.maps==C_Map and scope.db==AT.db and scope.character and scope.character==AT.char
+end
+render=function(repeatSearch)
     if not window or layoutChanging or not window:IsShown() then return end
-    local map,capital,zone=AT.GetTownServiceContext()
+    local map,capital,zone,sample
+    if repeatSearch then
+        -- Use the current pose once for both window context and this explicit search.
+        local _,x,y,instance,chart
+        map,capital,_,zone,x,y,instance,chart=player()
+        sample={best=map,capital=capital,chart=chart,x=x,y=y,instance=instance}
+    else
+        map,capital,zone=AT.GetTownServiceContext()
+    end
     local changed=map~=activeMap or capital~=activeCapital
     if changed then
         searchRecovery=nil
@@ -1159,9 +1188,34 @@ render=function()
         showUnavailable=false
     end
     if searching then
-        local inTransit=call(UnitOnTaxi,"player")==true
+        local taxi=call(UnitOnTaxi,"player")
+        local inTransit=taxi==true
         if inTransit then searchRecovery=nil end
-        if selected and not inTransit and (changed or searchInTransit) then refreshSearch() end
+        if repeatSearch then
+            local scope=results and results.searchScope
+            local missing=not point(sample.chart,sample.x,sample.y)
+            local mayKeep=(inTransit or taxi==false and missing)
+                and sample.instance==false and sameSearchScope(scope,map,capital)
+                and finite(sample.chart) and scope.chart==sample.chart
+                and scope.faction>0 and scope.faction==side()
+            if mayKeep then
+                results.lastConfirmed=true
+                -- The existing landing redraw (taxi) or bounded pose retry (ground) replaces these rows.
+                if inTransit then searchRetries=nil else searchRetries=3 end
+            else
+                results=nil
+                if inTransit then
+                    searchError,searchRetries="Waiting for landing.",nil
+                else
+                    refreshSearch(false,nil,sample)
+                end
+            end
+        else
+            if results and results.lastConfirmed and (not sameSearchScope(results.searchScope,map,capital) or taxi==nil) then
+                results=nil
+            end
+            if selected and not inTransit and (changed or searchInTransit) then refreshSearch() end
+        end
         searchInTransit=inTransit
     end
     local lists=searching and emptyServices or queryServices()
@@ -1318,7 +1372,8 @@ render=function()
     status:ClearAllPoints()
     status:SetPoint("BOTTOMLEFT",body,"BOTTOMLEFT",1,7)
     status:SetPoint("BOTTOMRIGHT",body,"BOTTOMRIGHT",showingResults and -67 or -13,7)
-    if searching and selected and #list==0 then status:SetText(searchError or "No verified match.")
+    if showingResults and list.lastConfirmed then status:SetText("Last confirmed · "..(searchInTransit and "Waiting for landing" or "Updating position"))
+    elseif searching and selected and #list==0 then status:SetText(searchError or "No verified match.")
     elseif tracked then status:SetText("Tracking: "..(tracked.name or "Town service"))
     elseif selected and (not results or #results==0) then status:SetText(searching and searchError or "No verified destination nearby.")
     elseif not selected then status:SetText(searching and "Choose a category." or "Choose a service, then click an NPC.")

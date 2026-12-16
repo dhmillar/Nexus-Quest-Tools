@@ -936,7 +936,7 @@ local function recordedMissingSearchContact(q,row,side,owner,db,noCurrentOffer)
     if not (area and field(info,"mapID")==r[3] and (kind==3 or kind==2 and r[3]>=1453 and r[3]<=1458)) then return end
     return {quest=q,side=side,actor=r[2],map=r[3],x=r[4]/10000,y=r[5]/10000,name=r[6],area=area,owner=owner,character=AT.char}
 end
-function AT.GetLevelGuideQuestSearchGivers(q,includeObject)
+function AT.GetLevelGuideQuestSearchGivers(q,includeObject,includeRecordedContact)
     local row=id(q) and build().byID[q]
     if not row then return end
     local previewMap=row.previewMap
@@ -1000,7 +1000,8 @@ function AT.GetLevelGuideQuestSearchGivers(q,includeObject)
         if #data.options==0 and contact then offer(contact,"recorded") end
         if #data.options==0 then
             local native
-            native,noCurrentOffer=nativeContact(q,row,side,includeObject==true and recordedMissingSearchContacts[q]~=nil)
+            native,noCurrentOffer=nativeContact(q,row,side,(includeObject==true or includeRecordedContact==true)
+                and recordedMissingSearchContacts[q]~=nil)
             if native then offer(native,"current") end
         end
     end
@@ -1020,7 +1021,7 @@ function AT.GetLevelGuideQuestSearchGivers(q,includeObject)
         and not (other or invalid or field(AT.LevelGuideWorldStartAreas,q)) then
         data.objectPreview=recordedObjectStart(q,row,side,data.owner,items,extra,authored)
     end
-    if includeObject==true and data.reason=="missing" and camp==nil then
+    if (includeObject==true or includeRecordedContact==true) and data.reason=="missing" and camp==nil then
         data.recordedMissingContact=recordedMissingSearchContact(q,row,side,data.owner,db,noCurrentOffer)
     end
     return data
