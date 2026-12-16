@@ -1,4 +1,3 @@
-## Nexus Quest Tools 1.5.1993
+## Nexus Quest Tools 1.5.1994
 
-- On the verified Auberdine transfer, the connecting ferry prompt now appears for the same stock map pin even if you dismissed the first ferry prompt. You can still dismiss each leg separately.
-- Level Guide Compare marks combined XP as conditional if you cannot afford both Riverglades turn-ins, Pay to Play and Shipping and Handling.
+- The Level Guide can now show three verified Atlas follow-up quests after both prerequisites are turned in close together.

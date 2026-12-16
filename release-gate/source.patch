@@ -1,194 +1,190 @@
-diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -2036,7 +2036,7 @@
-         and read(UnitOnTaxi,"player")==false) then nearby=nil end
-     local materialCounts,feeChecks={},{}
-     snapshot.levelingMaterialCounts=materialCounts
--    snapshot.levelingForecastFees=nil
-+    snapshot.levelingForecastFees,snapshot.levelingJointFeeEvidence=nil,nil
-     local slots=questlogSlots(C_QuestLog,snapshot)
-     local origin,checkedOrigin,approachArea
-     local places=snapshot.places or {}
-@@ -2359,6 +2359,7 @@
-         end
+diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -18946,7 +18946,11 @@
+ -- The turn-in event is synchronous, but a fresh successor POI need not
+ -- already be part of that census. Only a signed, previously gated local
+ -- start can ask the visible comparison for a few extra chart reads.
+-function AT.WatchLevelingPaidUnlock(w,paid,before,expires)
++do
++-- These native coalesced turn-in sequences were verified independently.
++-- The existing signed group still owns the actual ordered prerequisites.
++local paidTogether={ [94727]=true,[96899]=true,[92745]=true }
++function AT.WatchLevelingPaidUnlock(w,paid,before,expires,entryTicket,recordedPaid)
+     local s,probe,view=before or w.result,w.levelingProbe,w.batchView
+     local stamp=s and s.levelingOfferIdentity
+     local scope=view and view.GetLevelingUnlockScope and view:GetLevelingUnlockScope()
+@@ -18987,6 +18991,13 @@
+         if #pending>=3 then return end
+         for _,entry in ipairs(pending) do if entry.paid==paid then return end end
      end
-     snapshot.levelingForecastFees=feeChecks.affordability
-+    snapshot.levelingJointFeeEvidence=read(AT.GetLevelingJointFeeEvidence,snapshot,feeChecks)
-     return areas,AT.RankJourneyLevelingZones(areas,level,true,snapshot,slots),approachArea
++    local mayRecord=recordedPaid==true and not (crossing or before) and view.areaMode=="leveling"
++        and view.GetLevelingPassiveUnlockTabScope and view:GetLevelingPassiveUnlockTabScope()==scope
++        and s.completed[paid]==false and s.listedQuestIDs and s.listedQuestIDs[paid]
++        and s.hiddenQuestIDs and not s.hiddenQuestIDs[paid]
++    local earlier=mayRecord and entryTicket and entryTicket.levelingAndPayments
++    if earlier and not (earlier.snapshot==s and earlier.stamp==stamp and earlier.scope==scope) then earlier=nil end
++    local relevant,usedReceipt
+     local data,db=AT.ForeverLevelGuideQuests,AT.NQTDB
+     local ids,n,hasSigned={},0,false
+     local side=stamp.faction=="Alliance" and 1 or stamp.faction=="Horde" and 2
+@@ -19004,12 +19015,19 @@
+                 if not (signed and side and signed[7]==p.map and (signed[6]==0 or signed[6]==side)
+                     and g and g.entity==signed[8] and g.name==signed[9]
+                     and s.listedQuestIDs and s.listedQuestIDs[paid] and not s.hiddenQuestIDs[paid]) then signed=nil end
+-                local needs,others=false,true
++                local exactAnd=mayRecord and paidTogether[q.id] and signed
++                    and AT.IsDeferredLevelingSearchGroup(q.id,signed) and #signed[10]==2
++                local needs,others,usedEarlier=false,true,false
+                 if signed then
+                     linked=type(signed[10])=="table" and signed[10] or {signed[10]}
+                     for i,prior in ipairs(linked) do
+                         if prior==paid and (not signed[11] or signed[11][i]==0 or signed[11][i]==side) then needs=true
+-                        elseif not signed[11] and s.completed[prior]~=true then others=false end
++                        elseif not signed[11] and s.completed[prior]~=true then
++                            -- An earlier real reward can arrive in the same
++                            -- ordinary queued refresh, before its census bit.
++                            if exactAnd and earlier and earlier.ids[prior] then usedEarlier=true
++                            else others=false end
++                        end
+                     end
+                 else
+                     for _,prior in ipairs(type(linked)=="table" and linked or {}) do
+@@ -19017,13 +19035,18 @@
+                         elseif strict and s.completed[prior]~=true then others=false end
+                     end
+                 end
++                if exactAnd and needs and q.fits and q.status=="Locked follow-up" and not q.lowXP
++                    and g and g.map==p.map and validPoint(g.x,g.y) and validName(g.name) and positive(g.entity)
++                    and not (g.displayOnly or g.startReference or g.pickup) then relevant=true end
+                 if (not before or leather or signed and (signed[10]==paid or AT.IsDeferredLevelingSearchGroup(q.id,signed)
+                     or AT.IsDeferredLevelingSearchAlternative(q.id,signed,paid,side)))
+                     and needs and others and q.fits and q.status=="Locked follow-up" and not q.lowXP
+                     and (not crossing or signed and signed[10]==paid and positive(field(definition,1)) and definition[1]<=s.level)
+                     and g and g.map==p.map and validPoint(g.x,g.y) and validName(g.name) and positive(g.entity)
+                     and not (g.displayOnly or g.startReference or g.pickup) and not ids[q.id] then
+-                    ids[q.id],n={x=g.x,y=g.y,name=g.name,entity=g.entity,rule=signed,leather=leather or nil},n+1
++                    ids[q.id],n={x=g.x,y=g.y,name=g.name,entity=g.entity,rule=signed,leather=leather or nil,
++                        coalesced=usedEarlier or nil},n+1
++                    usedReceipt=usedReceipt or usedEarlier
+                     hasSigned=hasSigned or signed~=nil or not not leather
+                     if n==4 then break end
+                 end
+@@ -19050,7 +19073,8 @@
+         if not next(ids) then return end
+     end
+     if n>0 then
+-        local entry={paid=paid,left=3,ids=ids,side=side,settling=hasSigned and 5 or nil,expires=expires}
++        local entry={paid=paid,left=3,ids=ids,side=side,settling=hasSigned and 5 or nil,expires=expires,
++            coalesced=usedReceipt or nil}
+         if hasSigned and not before and view.GetLevelingPassiveUnlockTabScope and view:GetLevelingPassiveUnlockTabScope()==scope
+             and safe(IsInGroup)==false and safe(IsInRaid)==false and safe(GetNumGroupMembers)==0 then
+             -- QUEST_TURNED_IN can precede the stock dialog closing. Only
+@@ -19065,6 +19089,8 @@
+         end
+         pending[#pending+1]=entry
+     end
++    if relevant then return {snapshot=s,stamp=stamp,scope=scope} end
++end
  end
- 
-@@ -12899,7 +12900,22 @@
+ -- Save only a reference to the already-built pre-payout census while
+ -- searching. No signed-gate walk, pickup claim or probe runs on Search.
+@@ -19096,6 +19122,13 @@
+     pending[#pending+1]={paid=paid,expires=now+8}
+ end
+ do
++local function signedPaidUnlockReady(rule,held,side)
++    return safe(AT.GetLevelGuideOutdoorPriorState,rule,function(prior)
++        return safe(Q and Q.IsRepeatableQuest,prior)==false
++            and safe(Q and Q.IsQuestReplayable,prior)~=true
++            and safe(Q and Q.IsQuestFlaggedCompleted,prior)==true
++    end,held,side)==true
++end
+ local function peekOnePaidUnlock(s,u,localOffers)
+     if u.expires then
+         local t=safe(GetTime)
+@@ -19140,6 +19173,21 @@
+     if not next(u.ids) or u.left<=0 then u.done=true;return end
+     u.left=u.left-1
+     if u.left==0 then u.done=true end
++
++    local coalesced
++    if u.coalesced then
++        local readable
++        coalesced={}
++        for id,expected in pairs(u.ids) do
++            if expected.coalesced then
++                -- A sibling's event admits a watch, not a local map read
++                -- until all native paid facts and exact departures agree.
++                coalesced[id]=signedPaidUnlockReady(expected.rule,s.listedQuestIDs or {},u.side)
++                readable=readable or coalesced[id]
++            else readable=true end
++        end
++        if not readable then return end
++    end
+     local rows=localOffers()
+     if not (plain(rows) and type(rows)=="table" and #rows<=128) then return end
+     local candidates={}
+@@ -19167,11 +19215,8 @@
+                 matched=AT.GetFeralasLeatherSearchPayout(u.paid,s.currentMap,s,id)==expected.leather
+             end
+             if matched and expected.rule then
+-                matched=safe(AT.GetLevelGuideOutdoorPriorState,expected.rule,function(prior)
+-                        return safe(Q and Q.IsRepeatableQuest,prior)==false
+-                            and safe(Q and Q.IsQuestReplayable,prior)~=true
+-                            and safe(Q and Q.IsQuestFlaggedCompleted,prior)==true
+-                    end,{},u.side)==true
++                if expected.coalesced then matched=coalesced[id]
++                else matched=signedPaidUnlockReady(expected.rule,{},u.side) end
+             end
+             candidates[id]=matched and candidates[id]~=false or false
+         end
+@@ -21184,6 +21229,14 @@
+             recordedPaid=safe(AT.RecordLevelGuideQuestSearchEarnedXP,qid,second)
+         end
+         local acceptedID=event=="QUEST_ACCEPTED" and acceptedEventQuestID(qid,second)
++        local queuedAnd=refreshQueued and refreshQueued.levelingAndPayments
++        if queuedAnd and (acceptedID and queuedAnd.ids[acceptedID]
++            or event=="QUEST_REMOVED" and positive(qid) and queuedAnd.ids[qid] and plain(second) and second==true
++            or event=="PLAYER_ENTERING_WORLD" or event=="ZONE_CHANGED_NEW_AREA" or event=="ZONE_CHANGED_INDOORS"
++            or event=="PLAYER_LEVEL_UP" or event=="UNIT_LEVEL" and plain(qid) and qid=="player"
++            or event=="UNIT_FACTION" and plain(qid) and qid=="player" or event=="GROUP_ROSTER_UPDATE") then
++            refreshQueued.levelingAndPayments=nil
++        end
+         if w.dungeonChainSettlement or event=="QUEST_REMOVED" or recordedPaid==true then
+             local evidence
+             if event=="QUEST_REMOVED" then evidence=second else evidence=recordedPaid end
+@@ -21565,14 +21618,29 @@
+                 if positive(selected) and selected~=tracking.prior then stopGiver(false) end
              end
          end
-         local chapter,canFollow=AT.GetLevelingChapterHorizon(a,first,snapshot)
-+        local joint=snapshot.levelingJointFeeEvidence
-+        if joint and canChoose and starts==2 and capacity>=2 and estimated==0 and unknown==0 and a.here
-+            and a.map==snapshot.currentMap and a.id==snapshot.currentPlaceID and not (single or stopOrder or fieldPair) then
-+            local deposit,customs=a.sources[94669],a.sources[95296]
-+            local da,cu=order.byID[94669],order.byID[95296]
-+            local shown={}
-+            for _,step in ipairs(take) do
-+                if step.kind=="pickup" and step.actionable then shown[step.questID]=true end
++        local andPayment
+         if event=="QUEST_TURNED_IN" and positive(qid) then
+             if batchView then safe(batchView.NoteReviewedHandIn,batchView,qid,second) end
+-            AT.WatchLevelingPaidUnlock(w,qid)
++            andPayment=AT.WatchLevelingPaidUnlock(w,qid,nil,nil,refreshQueued,recordedPaid)
+             AT.InvalidateZoneQuestProgress(qid)
+         elseif event=="QUEST_QUERY_COMPLETE" then zoneBulkLoaded=nil;zoneCompletionMisses={} end
+         -- A pin or native tracker change affects ownership and route
+         -- controls, not eligibility, objective progress or the catalog.
+         queueRefresh(false,event=="USER_WAYPOINT_UPDATED" or event=="SUPER_TRACKING_CHANGED")
++        if andPayment and refreshQueued and andPayment.snapshot==w.result then
++            -- Store on this existing ticket, not on the character, its
++            -- snapshot, or the watcher. Replacing the ticket discards it.
++            local group=refreshQueued.levelingAndPayments
++            if not group then
++                group=andPayment
++                group.ids,group.count={},0
++                refreshQueued.levelingAndPayments=group
 +            end
-+            if not (shown[94669] and shown[95296] and deposit and deposit.quest==joint.deposit
-+                and customs and customs.quest==joint.customs and da and cu and da.item.xpConfidence=="verified"
-+                and cu.item.xpConfidence=="verified" and id(da.item.xp) and id(cu.item.xp)
-+                and reported==da.item.xp+cu.item.xp) then joint=nil end
-+        else joint=nil end
-         return {id=a.id,kind="outdoor",stage="expedition",title=a.name,mapID=a.map,chapter=chapter,canFollow=canFollow,stopYield=stopYield,
-+            jointFee=joint,
-             rewardFirst=courseFirst and stopOrder~=nil or order.rewardFirst,singleReward=single,fieldPair=fieldPair,heldField=heldField,
-             horizon=single and {kind="quick_level",payout=single.payout,gap=single.gap,unchecked=true,sameCamp=true} or nil,
-             stopOrder=stopOrder,compactSteps=compactSteps,sequentialStep=stopOrder and sequentialStep or nil,oneQuest=oneQuest,
-@@ -15240,11 +15256,22 @@
-     frame.InvalidateLevelingPartyProspects=frame.InvalidateLevelingMaterialProspects
-     function frame:RefreshProspectAffordability()
-         if not (w:IsShown() and self:IsShown() and areaPicker:IsShown() and w.result==prospectCensus
--            and (self.areaMode=="leveling" or self.areaMode=="topZones")
--            and read(AT.LevelingForecastFeesChanged,w.result)==true) then return end
--        prospectCensus=nil
--        self:Update()
--        return true
-+            and (self.areaMode=="leveling" or self.areaMode=="topZones")) then return end
-+        local snapshot=w.result
-+        local changed,status=read(AT.LevelingForecastFeesChanged,snapshot)
-+        if changed==true then
-+            prospectCensus=nil
-+            self:Update()
-+            return true
++            if group.snapshot==andPayment.snapshot and group.stamp==andPayment.stamp and group.scope==andPayment.scope
++                and group.count<3 and not group.ids[qid] then
++                group.ids[qid],group.count=true,group.count+1
++            end
 +        end
-+        local joint=snapshot.levelingJointFeeEvidence
-+        if joint and joint.status~=status then
-+            joint.status=status
-+            if not status then snapshot.levelingJointFeeEvidence=nil end
-+            if planBoard and planBoard:IsVisible() then planBoard:RefreshJointFeeLabels(snapshot) end
-+            -- Joint-only crossings change the visible note, not the plan.
-+            -- Preserve any independent existing ready-payout money work.
-+        end
-     end
-     local function updateAreas()
-         frame.mainOutdoorDungeonWatch=nil
-diff --git a/NQT/LevelGuidePlanBoard.lua b/NQT/LevelGuidePlanBoard.lua
---- a/NQT/LevelGuidePlanBoard.lua
-+++ b/NQT/LevelGuidePlanBoard.lua
-@@ -464,6 +464,27 @@
-         fieldText(self.foot,self,14,h-25,w-28,20,"This preview didn't select a plan or change your map pin.")
-         recovery:Show();self.reviewPlans:Show()
-     end
-+    local function paintJointFee(c)
-+        local p=c.plan
-+        local fee=p and p.jointFee
-+        if not c.jointFeeBase or not fee then return end
-+        local status=fee.status
-+        if not status then
-+            c.xp:SetText(c.jointFeeBase.xp)
-+            c.risk:SetText(c.jointFeeBase.risk)
-+            c.jointFeeBase=nil
-+            return
-+        end
-+        c.xp:SetText(("%s reported XP after hand-ins"):format(numbers(p.evidence.reportedXP)))
-+        c.risk:SetText(fee.cost.." fees / "..(status=="short" and "Not enough coin"
-+            or status=="covered" and "Funds cover both" or "Funds unverified"))
-+    end
-+    function sheet:RefreshJointFeeLabels(snapshot)
-+        if not self:IsVisible() or self.reviewChange or self.chapterOnly or self.activeOneQuest then return end
-+        for _,c in ipairs(self.cards) do
-+            if c:IsVisible() and c.plan and c.plan.token and c.plan.token.snapshot==snapshot then paintJointFee(c) end
-+        end
-+    end
-     function sheet:Close()
-         self:CloseOneQuest();self.oneQuestShown=nil;self.oneQuestButton:Hide()
-         self.payoutReview=nil
-@@ -471,7 +492,10 @@
-         self.stepAnchor,self.dungeonChoice,self.nextDungeon=nil,nil,nil
-         self.compareLocal,self.nextComparison=nil,nil
-         self.compareAlternative:Hide();self.moreDungeons:Hide()
--        for _,c in ipairs(self.cards) do hideStepPager(c) end
-+        for _,c in ipairs(self.cards) do
-+            hideStepPager(c)
-+            c.jointFeeBase=nil
-+        end
-         recovery:Hide();self.reviewPlans:Hide()
-         self:SetScript("OnUpdate",nil);walkRefresh=0;self:Hide()
-         if handlers.close then handlers.close() end
-@@ -652,7 +676,7 @@
-         local first,second=preview or choices[1],not preview and (alternate or primarySecond) or nil
-         for i,c in ipairs(self.cards) do
-             local p=i==1 and first or i==2 and second
--            c.plan,c.prepSibling=p or nil,nil
-+            c.plan,c.prepSibling,c.jointFeeBase=p or nil,nil,nil
-             c.otherPickup:Hide()
-             hideStepPager(c)
-             c.recordedTag:Hide();c.recordedContact:Hide();c.recordedStatus:Hide()
-@@ -783,6 +807,10 @@
-                 fieldText(c.xp,c,12,71,infoW,16,p and xp or "")
-                 fieldText(c.risk,c,12,89,infoW,16,p and risk or "")
-                 c.xp:SetShown(not chapterVisible);c.risk:SetShown(not chapterVisible)
-+                if p and p.jointFee and p.jointFee.status and not (chapterVisible or q or mode=="unknownLocation") then
-+                    c.jointFeeBase={xp=xp,risk=risk}
-+                    paintJointFee(c)
-+                end
-                 local note=p and type(p.blockers)=="table" and text(p.blockers[1])
-                     or p and p.steps[1] and route[p.steps[1].routeEvidence]
-                     or (i==1 and "Wait for the game to report your current location and quest offers." or
-diff --git a/NQT/LevelingActivityPlanner.lua b/NQT/LevelingActivityPlanner.lua
---- a/NQT/LevelingActivityPlanner.lua
-+++ b/NQT/LevelingActivityPlanner.lua
-@@ -1895,9 +1895,30 @@
-     end
-     local status=forecastMoney(r[1],checks.balance)
-     checks.affordability[r[1]]=status
-+    -- Both exact Riverglades charges use the same native purse. Keep the
-+    -- authenticated offer identities only for the optional Compare note.
-+    if offer.map==s.currentMap and q.eligible==true and (q.id==94669 or q.id==95296) then
-+        if not checks.joint then checks.joint={} end
-+        checks.joint[q.id]=q
-+    end
-     if status=="short" then
-         return {amount=r[1],actor=r[10],reportedXP=id(q.exactXP) and q.exactXP or nil}
-     end
-+end
-+local function forecastCoins(n)
-+    local g,si,c=math.floor(n/10000),math.floor(n/100)%100,n%100
-+    local t={}
-+    if g>0 then t[#t+1]=g.."g" end
-+    if si>0 then t[#t+1]=si.."s" end
-+    if c>0 or #t==0 then t[#t+1]=c.."c" end
-+    return table.concat(t," ")
-+end
-+function AT.GetLevelingJointFeeEvidence(s,checks)
-+    local pair=checks.joint
-+    if not (pair and pair[94669] and pair[95296]) then return end
-+    local total=forecastFees[94669][1]+forecastFees[95296][1]
-+    return {deposit=pair[94669],customs=pair[95296],total=total,cost=forecastCoins(total),
-+        status=forecastMoney(total,checks.balance)}
- end
- function AT.LevelingForecastFeesChanged(s)
-     local prior=s.levelingForecastFees
-@@ -1907,19 +1928,12 @@
-     for cost,was in pairs(prior) do
-         if forecastMoney(cost,balance)~=was then return true end
-     end
--    return false
-+    local joint=s.levelingJointFeeEvidence
-+    return false,joint and forecastMoney(joint.total,balance)
- end
- function AT.LevelingForecastFeeText(f)
-     if not f then return end
--    local function coins(n)
--        local g,si,c=math.floor(n/10000),math.floor(n/100)%100,n%100
--        local t={}
--        if g>0 then t[#t+1]=g.."g" end
--        if si>0 then t[#t+1]=si.."s" end
--        if c>0 or #t==0 then t[#t+1]=c.."c" end
--        return table.concat(t," ")
--    end
--    return ("Needs %s before payout. Not enough carried coin."):format(coins(f.amount))
-+    return ("Needs %s before payout. Not enough carried coin."):format(forecastCoins(f.amount))
- end
- function AT.LevelingPayoutAffordabilityChanged(c)
-     local previous=type(c)=="table" and c.payoutFees
+     end)
+     layout()
+     for _,e in ipairs({"DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED","PLAYER_ENTERING_WORLD","PLAYER_LEVEL_UP","UNIT_LEVEL","PLAYER_XP_UPDATE","SKILL_LINES_CHANGED","SPELLS_CHANGED","UNIT_AURA","PLAYER_TARGET_CHANGED","PLAYER_REGEN_ENABLED","QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN",
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -196,363 +192,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1992
-+## Version: 1.5.1993
+-## Version: 1.5.1993
++## Version: 1.5.1994
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Route.lua b/NQT/Route.lua
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -3971,6 +3971,7 @@
-         hide(); return
-     end
-     positionLost,indoorAuto,delayedSelectedTaxi=nil,nil,nil
-+    if waypoint and quest==-1 and d.rawPlayerChart==1439 and finite(d.freshX) then watchedSwitch.travelCardDraw=d end
-     setTaxiRouteReceipts(nil)
-     setIndoorPinReceipt(nil)
-     setVehiclePinReceipt(nil)
-@@ -4197,8 +4198,10 @@
-     refreshing=true
-     lastRefreshAt=call(GetTime)
-     local perf=AT.PerfBegin and AT.PerfBegin()
--    distanceSource,drawFailure=nil,nil
-+    distanceSource,drawFailure,watchedSwitch.travelCardDraw=nil,nil,nil
-     local ok,err = pcall(draw,diagnostic)
-+    local cardDraw=ok and watchedSwitch.travelCardDraw
-+    watchedSwitch.travelCardDraw=nil
-     if not ok then
-         if ordinary(err) and type(err)=="string" then drawFailure=err:sub(1,140) end
-         routeStatus,mapRoute="position",nil; hide()
-@@ -4223,7 +4226,7 @@
-         if AT.HidePinnedFerryCard then pcall(AT.HidePinnedFerryCard) end
-     elseif AT.UpdatePinnedFerryCard then
-         if idle then pcall(AT.UpdatePinnedFerryCard,routeStatus,statusQuest,idle)
--        else pcall(AT.UpdatePinnedFerryCard,routeStatus,statusQuest) end
-+        else pcall(AT.UpdatePinnedFerryCard,routeStatus,statusQuest,nil,cardDraw) end
-     end
-     if AT.RenderWorldQuestRoute then
-         local visual=mapRoute
-@@ -5995,6 +5998,9 @@
-         end
-         -- A manual clear/re-pin at the same coordinates is still a new
-         -- destination. Invalidate synchronously, before coalescing paint.
-+        if event=="PLAYER_MAP_CHANGED" or event=="ZONE_CHANGED_NEW_AREA" then
-+            call(AT.NoteDismissedStockFerryTransferChart,event,questID,nextMap)
-+        end
-         if event=="PLAYER_MAP_CHANGED" or event=="ZONE_CHANGED_NEW_AREA" or event=="USER_WAYPOINT_UPDATED" then
-             clearTurnCue()
-             if painted then painted.turn,painted.turnBasis=nil,nil end
-diff --git a/NQT/Transit.lua b/NQT/Transit.lua
---- a/NQT/Transit.lua
-+++ b/NQT/Transit.lua
-@@ -2633,6 +2633,7 @@
- local pinCardTitle,pinCardTitleText,pinCardCharacter
- local pinCardDismissedNative,pinCardStock,pinCardVehicleProof
- local nativeDismissal
-+local transferCard={}
- local questVoyage,questVoyageDismissed
- 
- local function dismissalContext(r)
-@@ -2657,6 +2658,7 @@
- function AT.HidePinnedFerryCard(reset)
-     if pinCardVisible then pinCard:Hide();pinCardVisible=nil end
-     pinCardStock,pinCardVehicleProof,questVoyage,shownReadyFlight=nil,nil,nil,nil
-+    transferCard.offered=nil
-     if reset then
-         pinCardKey,pinCardDismissed,pinCardCharacter=nil,nil,nil
-         pinCardDismissedNative,nativeDismissal=nil,nil
-@@ -2724,6 +2726,7 @@
-                 nativeDismissal={maps=maps,character=AT.char,settings=AT.db,reader=maps.GetUserWaypoint,
-                     has=maps.HasUserWaypoint,raw=AT.GetNativeUserWaypoint,build=buildEpoch(),side=side,
-                     map=native.map,x=native.x,y=native.y}
-+                transferCard.onDismiss(nativeDismissal)
-             end
-             AT.HidePinnedFerryCard()
-             safe(AT.HideOpenMapCrossingNotice)
-@@ -2767,6 +2770,131 @@
- local function vehicleCardFlag(fn,want,...)
-     local value=safe(fn,...)
-     return ordinary(value) and value==want
-+end
-+
-+-- A dismissed two-boat card is not a dismissal of a later, separately
-+-- authenticated boarding step. Pin identity and both choices stay read-only.
-+function transferCard.remember(origin,goal,option)
-+    if not (num(origin and origin.map) and checkedPoint(goal) and type(option)=="table"
-+        and option.stage=="ferry_transfer_option" and option.mode=="ferry_option" and option.complete==false
-+        and ordinary(OpenMap) and OpenMap==nil and ordinary(OpenMapAPI) and OpenMapAPI==nil
-+        and ordinary(MapWiseAPI) and MapWiseAPI==nil and verifiedTransportBuild()
-+        and type(option.transfer)=="table" and not (option.eta or option.waypoints or option.transfer.eta
-+            or option.transfer.waypoints or option.via) and samePinPoint(option.goal,goal)) then return end
-+    local a,b,c,d=option.board,option.land,option.transfer.board,option.transfer.land
-+    local via=option.transfer.via
-+    local outbound=origin.map==1438 and goal.map==1424
-+    local inbound=origin.map==1424 and goal.map==1438
-+    if not (checkedPoint(a) and checkedPoint(b) and checkedPoint(c) and checkedPoint(d)
-+        and a.map==origin.map and b.map==1439 and c.map==1439 and d.map==goal.map
-+        and not samePinPoint(b,c) and (outbound and checkedPoint(via) and via.map==1437
-+            or inbound and via==nil)) then return end
-+    -- Reuse the pair's already audited trip identity, not arbitrary pier
-+    -- coordinates or a localized instruction string.
-+    local forward="1438:8532.0:1023.7>1439:6594.4:759.8>1439:6406.2:823.1>1424:-1102.6:-554.7"
-+    local reverse="1424:-1102.6:-554.7>1439:6406.2:823.1>1439:6594.4:759.8>1438:8532.0:1023.7"
-+    if option.id~=(outbound and forward or reverse) then return end
-+    local function point(p) return {map=p.map,x=p.x,y=p.y} end
-+    return {source=origin.map,goal=point(goal),board=point(c),land=point(d),via=via and point(via) or nil,
-+        x=outbound and auberdineRuttheran.wx or auberdineLoop.wx,
-+        y=outbound and auberdineRuttheran.wy or auberdineLoop.wy,
-+        maps=C_Map,character=AT.char,settings=AT.db,build=buildEpoch(),atlas=AT.NQTDB,
-+        decision=AT.GetPinnedTravelCardDecision,choice=AT.GetOverseasPinCrossings,
-+        readEpoch=AT.GetSignedOverviewPinEpoch,select=AT.GetSelectedUserWaypoint,
-+        body=UnitPosition,proj=C_Map and C_Map.GetWorldPosFromMapPos,
-+        inverse=C_Map and C_Map.GetMapPosFromWorldPos,best=C_Map and C_Map.GetBestMapForUnit,
-+        info=C_Map and C_Map.GetMapInfo,pose=C_Map and C_Map.GetPlayerMapPosition,
-+        ground=AT.IsRecoveredWaypointOriginGround,nav=AT.GetWalkingNavigationID,
-+        service=AT.IsActiveTownServiceWaypoint,guide=AT.IsLevelGuideNativeWaypoint}
-+end
-+
-+function transferCard.context(r,x)
-+    local m=C_Map
-+    return r and x and r==nativeDismissal and dismissalContext(r) and r.side=="Alliance"
-+        and ordinary(MapWiseAPI) and MapWiseAPI==nil and transitEnabled() and verifiedTransportBuild()
-+        and m==x.maps and x.character==AT.char and x.settings==AT.db and x.atlas==AT.NQTDB and x.build==r.build
-+        and x.decision==AT.GetPinnedTravelCardDecision and x.choice==AT.GetOverseasPinCrossings
-+        and x.readEpoch==AT.GetSignedOverviewPinEpoch and x.select==AT.GetSelectedUserWaypoint
-+        and x.body==UnitPosition and x.proj==m.GetWorldPosFromMapPos and x.inverse==m.GetMapPosFromWorldPos
-+        and x.best==m.GetBestMapForUnit and x.info==m.GetMapInfo and x.pose==m.GetPlayerMapPosition
-+        and x.ground==AT.IsRecoveredWaypointOriginGround and x.nav==AT.GetWalkingNavigationID
-+        and x.service==AT.IsActiveTownServiceWaypoint and x.guide==AT.IsLevelGuideNativeWaypoint
-+        and dismissalPointMatches(r,x.goal) and pinCardDismissed==exactCardKey(x.goal)
-+end
-+
-+function transferCard.onDismiss(r)
-+    local x=transferCard.offered
-+    if not transferCard.context(r,x) then return end
-+    local owner,epoch=safe(x.readEpoch)
-+    if not (ordinary(owner) and type(owner)=="table" and num(epoch)) then return end
-+    x.owner,x.epoch=owner,epoch
-+    r.transfer=x
-+end
-+
-+function AT.NoteDismissedStockFerryTransferChart(event,a,b)
-+    local r=nativeDismissal
-+    local x=r and r.transfer
-+    if not x then return end
-+    if not transferCard.context(r,x) then r.transfer=nil;return end
-+    local tagged=event=="PLAYER_MAP_CHANGED" and num(a) and num(b)
-+    local untagged=ordinary(a) and a==nil and ordinary(b) and b==nil
-+    if x.noticeAt then
-+        if tagged and a==1439 and b~=1439 or x.provenAt and untagged and safe(x.best,"player")~=1439 then
-+            r.transfer=nil
-+        end
-+        return
-+    end
-+    if not (tagged and a==x.source and b==1439 or untagged and safe(x.best,"player")==1439) then return end
-+    local now=safe(GetTime)
-+    if num(now) then x.noticeAt=now end
-+end
-+
-+function transferCard.ready(r,x,d,settled)
-+    if not transferCard.context(r,x) then if r then r.transfer=nil end; return false end
-+    local now,inNotice
-+    if not x.active then
-+        now=safe(GetTime)
-+        if not (num(x.noticeAt) and num(now) and now>=x.noticeAt and not x.consumed) then return false end
-+        inNotice=now-x.noticeAt<=.8
-+        if not inNotice and not (settled and num(x.provenAt) and now>=x.provenAt and now-x.provenAt<=.45) then
-+            if not x.provenAt or now-x.provenAt>.45 then r.transfer=nil end
-+            return false
-+        end
-+    end
-+    if not (ordinary(d) and type(d)=="table" and d.rawPlayerChart==1439 and d.freshWorld==1
-+        and d.origin and d.origin.map==1439 and d.freshMaps==x.maps and d.freshBody==x.body
-+        and d.freshPosition==x.pose and d.freshForward==x.proj and not (d.recoveredOrigin or d.coldGround)
-+        and num(d.freshX) and num(d.freshY) and num(d.freshZ)
-+        and (d.freshX-x.x)^2+(d.freshY-x.y)^2<=250^2
-+        and vehicleCardFlag(IsIndoors,false) and vehicleCardFlag(IsInInstance,false)
-+        and vehicleCardFlag(IsSwimming,false) and vehicleCardFlag(IsFlying,false) and vehicleCardFlag(IsFalling,false)
-+        and vehicleCardFlag(InCombatLockdown,false) and vehicleCardFlag(UnitOnTaxi,false,"player")
-+        and vehicleCardFlag(UnitInVehicle,false,"player") and vehicleCardFlag(UnitIsDeadOrGhost,false,"player")
-+        and safe(AT.GetWalkingTravelSuspension)==nil) then return false end
-+    local owner,epoch=safe(x.readEpoch)
-+    if not (rawequal(owner,x.owner) and num(epoch) and epoch==x.epoch and safe(x.service,x.goal)==false
-+        and (type(x.guide)~="function" or safe(x.guide,x.goal)==false)) then return false end
-+    local g=x.signed
-+    if not (g and d.freshX==g.x and d.freshY==g.y and d.freshZ==g.z) then
-+        if safe(x.ground,d.origin,1,d.freshX,d.freshY,d.freshZ)~=true then return false end
-+        x.signed={x=d.freshX,y=d.freshY,z=d.freshZ}
-+    end
-+    -- Cooperatively planning can precede the first terminal draw by one
-+    -- existing pulse. Only the first freshly authenticated pose can bridge it.
-+    if not settled then
-+        if inNotice and not x.provenAt then x.provenAt=now end
-+        return false
-+    end
-+    return true
-+end
-+
-+function transferCard.matches(x,o,g,v,d)
-+    return checkedPoint(o) and samePinPoint(o,d.origin) and samePinPoint(g,x.goal)
-+        and type(v)=="table" and v.mode=="ferry_option" and v.complete==false
-+        and (v.stage=="crossing_option" or v.stage=="island_ferry_option")
-+        and not (v.transfer or v.eta or v.waypoints) and samePinPoint(v.goal,g)
-+        and samePinPoint(v.board,x.board) and samePinPoint(v.land,x.land)
-+        and (x.via==nil and v.via==nil or samePinPoint(v.via,x.via))
- end
- -- OpenMap-only pins cannot borrow a native ownership gap. A direct raw
- -- OpenMap point can retain the SAME previously visible voyage notice, but
-@@ -2979,7 +3107,7 @@
-     return true
- end
- 
--function AT.UpdatePinnedFerryCard(status,quest,idle)
-+function AT.UpdatePinnedFerryCard(status,quest,idle,draw)
-     local nav,kind
-     if idle and status=="no_quest" and quest==nil and type(AT.ReadIdleWalkingNavigationID)=="function" then
-         nav,kind=safe(AT.ReadIdleWalkingNavigationID,idle)
-@@ -2992,6 +3120,7 @@
-     end
-     if kind~="waypoint" or not num(nav) or nav~=quest then
-         local r=nativeDismissal
-+        if r then r.transfer=nil end
-         if dismissalContext(r) and not dismissalNativeEmpty(r) then
-             local p=safe(r.raw)
-             if (not checkedPoint(p) or dismissalPointMatches(r,p)) and dismissalContext(r) then
-@@ -3030,8 +3159,31 @@
-         return
-     end
-     local instruction,isFerry,mode,stockNative
-+    local x=r and r.transfer
-+    local allow,choice=acceptPinCardGoal,nil
-+    local settled=status=="offmesh" or status=="unreachable"
-+    local nextLeg=x and (settled or status=="planning" and not x.active)
-+        and (x.active or x.noticeAt and not x.consumed) and transferCard.ready(r,x,draw,settled)
-+    if x and x.active and not nextLeg then r.transfer=nil end
-+    if nextLeg then
-+        allow=function(goal)
-+            if not samePinPoint(goal,x.goal) then return acceptPinCardGoal(goal) end
-+            return transferCard.context(r,x)
-+        end
-+    end
-     if AT.GetPinnedTravelCardDecision then
--        instruction,isFerry,mode,stockNative=safe(AT.GetPinnedTravelCardDecision,status,quest,acceptPinCardGoal)
-+        local sink=settled and function(o,g,v) choice={origin=o,goal=g,value=v} end or nil
-+        instruction,isFerry,mode,stockNative=safe(AT.GetPinnedTravelCardDecision,status,quest,allow,sink,nextLeg and not x.active or nil)
-+        if nextLeg then
-+            x.consumed=true
-+            if not (ordinary(instruction) and type(instruction)=="string" and instruction~="" and choice
-+                and transferCard.context(r,x) and transferCard.matches(x,choice.origin,choice.goal,choice.value,draw)) then
-+                if not (choice and not samePinPoint(choice.goal,x.goal)) then instruction=nil end
-+                if r==nativeDismissal then r.transfer=nil end
-+            else
-+                x.active=true
-+            end
-+        end
-     else
-         local origin,goal,stock=safe(AT.GetTravelAdvicePoints,quest,kind)
-         if not acceptPinCardGoal(goal) or not checkedPoint(origin) then AT.HidePinnedFerryCard();return end
-@@ -3058,6 +3210,8 @@
-         local height=safe(pinCardText.GetStringHeight,pinCardText)
-         if num(height) and height>0 and height<=350 then safe(pinCard.SetHeight,pinCard,math.max(76,math.ceil(height)+51)) end
-     end
-+    transferCard.offered=not nextLeg and choice
-+        and transferCard.remember(choice.origin,choice.goal,choice.value) or nil
-     pinCardStock=stockNative
-     pinCardVehicleProof=captureVehicleCard(status,mode,stockNative)
-     if not pinCardVisible then pinCard:Show();pinCardVisible=true end
-diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -987,7 +987,7 @@
-             or not rawequal(character,AT.char) or not rawequal(maps,C_Map) then return end
-         recovered={character=character,maps=maps,side=faction}
-     end
--    local target,stock
-+    local target,stock,directCardStock
-     local zeppelinScope
-     if kind=="waypoint" then
-         -- A city-chart arrival uses the same exact Grom'gol platform
-@@ -1007,6 +1007,7 @@
-         local owner,chart
-         target,owner,chart,stock=call(AT.GetWaypointForTravelAdvice,zeppelinScope,playerMap)
-         if not target then return end
-+        directCardStock=clean(owner) and owner==nil and finite(chart) and chart==target.map
-         if recovered then
-             if finite(chart) then
-                 local native=call(AT.GetNativeUserWaypoint)
-@@ -1043,7 +1044,7 @@
-     if capitalTarget and (call(IsIndoors)~=false or call(IsInInstance)~=false
-         or not finite(call(AT.GetFriendlyCrossingCapitalWorld,target.map,side or call(UnitFactionGroup,"player")))) then return end
-     if not outdoor(target.map) and not capitalTarget then return end
--    return origin,target,stock,recovered
-+    return origin,target,stock,recovered,directCardStock
- end
- 
- local pinAdviceSuppressed={routed=true,road=true,not_walking=true,arrival=true,disabled=true,
-@@ -1120,7 +1121,7 @@
-         and rawequal(physical,UnitPosition) and call(maps.GetBestMapForUnit,"player")==origin.map
- end
- 
--local function flightInstruction(status,quest,kind,snapshot,origin,target,stock,recovered)
-+local function flightInstruction(status,quest,kind,snapshot,origin,target,stock,recovered,freshCardChoice)
-     if status=="position_conflict" or suspendPinnedTravelAdvice(kind) or (not AT.GetFlightRouteAdvice and not AT.GetPinnedFerryRouteAdvice) or (AT.db and AT.db.showQuestFlightAdvice==false)
-         or status=="interior" or status=="hostile_settlement" then return end
-     if not origin or not target then
-@@ -1188,7 +1189,7 @@
-     -- taxi snapshot, never the ordinary off-board advice cache.
-     local scopedZone=clean(stock) and type(stock)=="table" and rawequal(stock.issuer,stockIssuance)
-         and rawequal(stock.point,target) and stock.ordinaryZone==true
--    if not (capital or island or scopedZone or zephras) and current and not current.stockZone and not current.namedCrossing and not current.liveFlight and rawequal(current.character,character) and current.side==side and current.race==race and current.build==build
-+    if not (capital or island or scopedZone or zephras or freshCardChoice) and current and not current.stockZone and not current.namedCrossing and not current.liveFlight and rawequal(current.character,character) and current.side==side and current.race==race and current.build==build
-         and current.quest==quest and current.kind==kind and current.map==playerMap
-         and current.ferryDeparture==ferryDeparture and current.status==status and current.goalMap==target.map and current.x==target.x and current.y==target.y
-         and now>=current.at and now-current.at<.8 then
-@@ -1197,7 +1198,7 @@
-         if current.mode~="lift_board" and current.mode~="lift_approach"
-             and (current.mode~="lift_option" or current.originX==origin.x and current.originY==origin.y)
-             and (not current.dock or call(AT.IsAtFerryAdviceDock,origin,current.dock)==current.atDock) then
--            return current.text,current.ferry,current.mode
-+            return current.text,current.ferry,current.mode,current.cardChoice
-         end
-     end
-     lastFlight={character=character,side=side,race=race,build=build,quest=quest,kind=kind,map=playerMap,
-@@ -1278,6 +1279,8 @@
-     if clean(advice) and type(advice)=="table" and clean(advice.instruction)
-         and type(advice.instruction)=="string" and advice.instruction~="" then
-         lastFlight.text=advice.instruction
-+        if kind=="waypoint" and clean(advice.stage) and (advice.stage=="ferry_transfer_option"
-+            or advice.stage=="crossing_option" or advice.stage=="island_ferry_option") then lastFlight.cardChoice=advice end
-         -- A live, named port choice must not survive losing current
-         -- manual pin ownership or outdoor/floor authorization.
-         lastFlight.namedCrossing=advice.stage=="named_crossing_option" or advice.stage=="menethil_through_inland_option"
-@@ -1290,20 +1293,24 @@
-             lastFlight.dock=advice.board
-             lastFlight.atDock=call(AT.IsAtFerryAdviceDock,origin,advice.board)
-         end
--        return lastFlight.text,lastFlight.ferry,lastFlight.mode
-+        return lastFlight.text,lastFlight.ferry,lastFlight.mode,lastFlight.cardChoice
-     end
- end
- 
- -- The on-screen pin card and visible map share one bounded advice lookup.
- function AT.GetPinnedTravelCardInstruction(status,quest,origin,target)
--    return flightInstruction(status,quest,"waypoint",nil,origin,target)
-+    local text,isFerry,mode=flightInstruction(status,quest,"waypoint",nil,origin,target)
-+    return text,isFerry,mode
- end
- -- The card's key/dismiss check is read-only with respect to native input.
- -- Do not expose a token-taking renderer API for other callers or frames.
--function AT.GetPinnedTravelCardDecision(status,quest,allowGoal)
--    local origin,goal,stock,recovered=AT.GetTravelAdvicePoints(quest,"waypoint",nil,optionStatus(status) and crossingOriginKey)
-+function AT.GetPinnedTravelCardDecision(status,quest,allowGoal,choiceSink,fresh)
-+    local origin,goal,stock,recovered,directCardStock=AT.GetTravelAdvicePoints(quest,"waypoint",nil,optionStatus(status) and crossingOriginKey)
-     if call(allowGoal,goal)~=true or not origin then return end
--    local text,isFerry,mode=flightInstruction(status,quest,"waypoint",nil,origin,goal,stock,recovered)
-+    local text,isFerry,mode,choice=flightInstruction(status,quest,"waypoint",nil,origin,goal,stock,recovered,fresh)
-+    if choiceSink and directCardStock and not (stock or recovered) and clean(choice) and type(choice)=="table" then
-+        call(choiceSink,origin,goal,choice)
-+    end
-     return text,isFerry,mode,stock and stock.native
- end
- -- A controller map can show an independently verified travel option
