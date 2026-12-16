@@ -85,6 +85,13 @@ end
 
 AT.OnHunterAmmoPreviewChanged=refreshPanel
 
+local function setGlobalEnabled(value)
+    -- Close with the current setting so Guide can park an accepted Follow
+    -- with the same ownership checks as the ordinary window close.
+    if AT.db.enabled and not value and AT.CloseLevelGuideForPause then AT.CloseLevelGuideForPause() end
+    AT.db.enabled=value
+end
+
 local function updateState()
     -- Honor the global enable/pause immediately, even if a later unrelated
     -- settings refresh reports a client error.
@@ -387,7 +394,8 @@ local function buildPanel()
                 return
             end
             local was=AT.db[key]
-            AT.db[key] = self:GetChecked() and true or false
+            local checked=self:GetChecked() and true or false
+            if key=="enabled" then setGlobalEnabled(checked) else AT.db[key]=checked end
             if key == "characterGearILVL" or key == "characterShowEnchants" then
                 if AT.RefreshCharacterGear then AT.RefreshCharacterGear() end
                 refreshPanel()
@@ -947,7 +955,7 @@ function AT.InitOptions()
     minimapButton:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
     minimapButton:SetScript("OnClick", function(_, button)
         if button == "RightButton" then
-            AT.db.enabled = not AT.db.enabled
+            setGlobalEnabled(not AT.db.enabled)
             updateState()
         elseif panel:IsShown() then panel:Hide() else panel:Show() end
     end)

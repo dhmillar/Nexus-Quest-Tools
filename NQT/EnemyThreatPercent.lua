@@ -284,10 +284,24 @@ local function collectLateStock(unit, plate)
     local custom = activePlaterFrame(plate)
     if not custom then return end
     local hp, witness = platerStockParts(plate, custom, unit)
-    if not hp or not accessible(witness) or method(witness, "IsShown") ~= true then return end
+    if not hp or not accessible(witness) then return end
+    local shown = method(witness, "IsShown")
     local owner = method(witness, "GetParent")
     if owner ~= plate and (not UIParent or owner ~= UIParent) then return end
-    waitingLateLayout[unit] = {plate = plate, custom = custom, bar = hp, witness = witness}
+    local hiddenPlater
+    if shown ~= true then
+        -- v664 can reuse a names-only witness without showing it on removal.
+        -- Allow that same detached object into the existing one-shot check.
+        -- The client still has to show and dock it to this exact stock bar.
+        if shown ~= false or not UIParent or owner ~= UIParent then return end
+        local renderer = Plater
+        local version = field(renderer, "versionString")
+        if version ~= "Plater-v664-Forever" then return end
+        local ok, _, build = pcall(GetBuildInfo)
+        if not ok or not plain(build) or build ~= "71346" then return end
+        hiddenPlater = renderer
+    end
+    waitingLateLayout[unit] = {plate = plate, custom = custom, bar = hp, witness = witness, hiddenPlater = hiddenPlater}
 end
 
 local function scheduleLateStock(after)
@@ -306,6 +320,8 @@ local function scheduleLateStock(after)
             if tracked[unit] and plateFor(unit) == plate and accessible(plate)
                 and boundUnit(plate) == unit and activePlaterFrame(plate) == expected.custom
                 and field(plate, "PlaterAnchorFrame") == expected.witness
+                and (not expected.hiddenPlater or plain(Plater) and rawequal(Plater, expected.hiddenPlater)
+                    and field(Plater, "versionString") == "Plater-v664-Forever")
                 and platerStockBar(plate, expected.custom, unit) == expected.bar then
                 update(unit)
             end

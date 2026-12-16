@@ -17814,7 +17814,7 @@ function AT.CancelDungeonBrowseTrackPress(w)
 end
 render=function()
     local w=guide
-    if not w or not w:IsShown() then return end
+    if not w or not w:IsShown() or AT.db and AT.db.enabled==false then return end
     local journey=w.batchView and w.batchView:IsShown()
     if w.dungeonChainSettlement and (journey or w.mode~="dungeons") then w.dungeonChainSettlement=nil end
     local questSearch=not journey and w.mode=="questSearch" and w.questSearchPanel
@@ -18835,7 +18835,7 @@ function AT.RestoreSettledDungeonChain(w,before)
 end
 end
 local function update()
-    if not guide or not guide:IsShown() then return end
+    if not guide or not guide:IsShown() or AT.db and AT.db.enabled==false then return end
     AT.LevelGuidePartyPreference(guide)
     local previous=guide.result
     guide.dungeonDossierInputEpoch=(guide.dungeonDossierInputEpoch or 0)+1
@@ -18846,7 +18846,7 @@ local function update()
     render()
 end
 local function queueRefresh(force,navigationOnly)
-    if not guide or not guide:IsShown() then return end
+    if not guide or not guide:IsShown() or AT.db and AT.db.enabled==false then return end
     if force or not (C_Timer and C_Timer.After) then
         local full=not navigationOnly or refreshQueued and refreshQueued.full
         refreshQueued=nil
@@ -18869,6 +18869,13 @@ end
 refreshGuideNavigation=function() queueRefresh(false,true) end
 function AT.RefreshLevelGuide()
     queueRefresh()
+end
+function AT.CloseLevelGuideForPause()
+    if not guide then return end
+    -- Reject this Guide's pending redraw and keep the usual close lifecycle.
+    -- The native quest receipt listeners remain available as before.
+    refreshQueued=nil
+    if guide:IsShown() then guide:Hide() end
 end
 -- Routing settings can affect a visible Follow affordance without
 -- reopening Guide, changing the plan, or scheduling another census.
@@ -21923,6 +21930,7 @@ do
     end
 end
 function AT.ToggleLevelGuide()
+    if AT.db and AT.db.enabled==false then return end
     if guide and guide:IsShown() then guide:Hide();return end
     local w=guide or buildWindow()
     if w then

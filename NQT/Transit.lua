@@ -2631,7 +2631,7 @@ end
 
 local pinCard,pinCardText,pinCardKey,pinCardDismissed,pinCardInstruction,pinCardVisible
 local pinCardTitle,pinCardTitleText,pinCardCharacter
-local pinCardDismissedNative,pinCardStock,pinCardVehicleProof
+local pinCardDismissedNative,pinCardStock,pinCardVehicleProof,pinCardStockLegend
 local nativeDismissal
 local transferCard={}
 local questVoyage,questVoyageDismissed
@@ -2657,7 +2657,7 @@ local function dismissalNativeEmpty(r)
 end
 function AT.HidePinnedFerryCard(reset)
     if pinCardVisible then pinCard:Hide();pinCardVisible=nil end
-    pinCardStock,pinCardVehicleProof,questVoyage,shownReadyFlight=nil,nil,nil,nil
+    pinCardStock,pinCardVehicleProof,pinCardStockLegend,questVoyage,shownReadyFlight=nil,nil,nil,nil,nil
     transferCard.offered=nil
     if reset then
         pinCardKey,pinCardDismissed,pinCardCharacter=nil,nil,nil
@@ -2725,8 +2725,9 @@ local function createPinCard()
                 and ("%d:%.9f:%.9f"):format(native.map,native.x,native.y)==pinCardKey then
                 nativeDismissal={maps=maps,character=AT.char,settings=AT.db,reader=maps.GetUserWaypoint,
                     has=maps.HasUserWaypoint,raw=AT.GetNativeUserWaypoint,build=buildEpoch(),side=side,
-                    map=native.map,x=native.x,y=native.y}
+                    map=native.map,x=native.x,y=native.y,legend=pinCardStockLegend}
                 transferCard.onDismiss(nativeDismissal)
+                safe(AT.HideDismissedStockTravelLegend)
             end
             AT.HidePinnedFerryCard()
             safe(AT.HideOpenMapCrossingNotice)
@@ -2762,6 +2763,22 @@ local function samePinPoint(a,b)
 end
 local function exactCardKey(goal)
     if checkedPoint(goal) then return ("%d:%.9f:%.9f"):format(goal.map,goal.x,goal.y) end
+end
+-- The two Stock surfaces match the same already-drawn direct leg. No
+-- position, pin or provider calls here: the normal paint has those reads.
+function AT.IsStockTravelLegDismissed(leg)
+    local r=nativeDismissal
+    local p=r and r.legend
+    local m=C_Map
+    return p and leg and r.maps==m and r.character==AT.char and r.settings==AT.db
+        and r.reader==m.GetUserWaypoint and r.has==m.HasUserWaypoint and r.raw==AT.GetNativeUserWaypoint
+        and ordinary(OpenMap) and OpenMap==nil and ordinary(OpenMapAPI) and OpenMapAPI==nil
+        and ordinary(MapWiseAPI) and MapWiseAPI==nil and transitEnabled()
+        and leg.side==r.side and p.side==r.side and leg.build==r.build and p.build==r.build
+        and leg.origin==p.origin and leg.mode==p.mode and leg.text==p.text
+        and dismissalPointMatches(r,leg.goal) and dismissalPointMatches(r,p.goal)
+        and samePinPoint(leg.board,p.board) and samePinPoint(leg.land,p.land)
+        and pinCardDismissed==exactCardKey(leg.goal)
 end
 local function namedVehicleCue(mode)
     return mode=="ferry" or mode=="zeppelin" or mode=="skycutter"
@@ -3158,7 +3175,7 @@ function AT.UpdatePinnedFerryCard(status,quest,idle,draw)
         AT.HidePinnedFerryCard()
         return
     end
-    local instruction,isFerry,mode,stockNative
+    local instruction,isFerry,mode,stockNative,stockLegend
     local x=r and r.transfer
     local allow,choice=acceptPinCardGoal,nil
     local settled=status=="offmesh" or status=="unreachable"
@@ -3173,7 +3190,8 @@ function AT.UpdatePinnedFerryCard(status,quest,idle,draw)
     end
     if AT.GetPinnedTravelCardDecision then
         local sink=settled and function(o,g,v) choice={origin=o,goal=g,value=v} end or nil
-        instruction,isFerry,mode,stockNative=safe(AT.GetPinnedTravelCardDecision,status,quest,allow,sink,nextLeg and not x.active or nil)
+        instruction,isFerry,mode,stockNative=safe(AT.GetPinnedTravelCardDecision,status,quest,allow,sink,nextLeg and not x.active or nil,
+            not nextLeg and function(leg)stockLegend=leg end or nil)
         if nextLeg then
             x.consumed=true
             if not (ordinary(instruction) and type(instruction)=="string" and instruction~="" and choice
@@ -3213,7 +3231,9 @@ function AT.UpdatePinnedFerryCard(status,quest,idle,draw)
     transferCard.offered=not nextLeg and choice
         and transferCard.remember(choice.origin,choice.goal,choice.value) or nil
     pinCardStock=stockNative
+    pinCardStockLegend=nil
     pinCardVehicleProof=captureVehicleCard(status,mode,stockNative)
+    if pinCardVehicleProof and not pinCardVehicleProof.openOwner then pinCardStockLegend=stockLegend end
     if not pinCardVisible then pinCard:Show();pinCardVisible=true end
 end
 

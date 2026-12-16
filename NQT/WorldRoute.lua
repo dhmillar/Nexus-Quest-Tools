@@ -6,6 +6,7 @@ local surfaces={}
 local controller,crossingNoticeViewport
 local stitchedWake={}
 local stockChartInk={}
+local stockTravelLegend
 local modeWake={}
 
 local function clean(v)
@@ -704,6 +705,7 @@ function AT.GetWorldRouteDisplayStatus()
 end
 
 function AT.HideWorldQuestRoute(reason)
+    stockTravelLegend=nil
     stockChartInk.paint,stockChartInk.quest=nil,nil
     stockChartInk.returnLease,stockChartInk.returning=nil,nil
     if not modeWake.serving then modeWake.clear() end
@@ -739,6 +741,7 @@ function AT.InvalidateWorldRouteProjection()
     projectedPath,projectedMap,points=nil,nil,nil
 end
 local function suspendWorldProjection(reason)
+    stockTravelLegend=nil
     AT.InvalidateWorldRouteProjection()
     AT.HideWorldQuestRoute(reason)
 end
@@ -923,12 +926,17 @@ local function coldNativeTravelPoint(selected,rawChart,sourceMap)
         sourceMap=coldZone and sourceMap or nil,mapAPI=coldZone and maps or nil,side=currentSide}
 end
 function AT.GetWaypointForTravelAdvice(zeppelinArrival,sourceMap)
-    local p,owner,chart=call(AT.GetSelectedUserWaypoint,zeppelinArrival)
+    local ok,p,owner,chart,_,raw=pcall(AT.GetSelectedUserWaypoint,zeppelinArrival)
+    if not ok then return end
+    if not clean(p) then p=nil end
+    if not clean(owner) then owner=nil end
+    if not clean(chart) then chart=nil end
+    if not clean(raw) then raw=nil end
     if finite(chart) and overviewWorld[chart]~=nil then
         local exact,proof=coldNativeTravelPoint(p,chart,sourceMap)
         if exact then return exact,owner,chart,proof end
     end
-    return p,owner,chart
+    return p,owner,chart,nil,raw
 end
 function AT.GetTravelAdvicePoints(quest,kind,snapshot,originKey)
     if suspendPinnedTravelAdvice(kind) or not C_Map or not finite(quest) or (quest<=0 and kind~="waypoint")
@@ -987,7 +995,7 @@ function AT.GetTravelAdvicePoints(quest,kind,snapshot,originKey)
             or not rawequal(character,AT.char) or not rawequal(maps,C_Map) then return end
         recovered={character=character,maps=maps,side=faction}
     end
-    local target,stock,directCardStock
+    local target,stock,directCardStock,literalStock
     local zeppelinScope
     if kind=="waypoint" then
         -- A city-chart arrival uses the same exact Grom'gol platform
@@ -1004,10 +1012,13 @@ function AT.GetTravelAdvicePoints(quest,kind,snapshot,originKey)
                 zeppelinScope=finite(x) and finite(y) and (x~=0 or y~=0)
             end
         end
-        local owner,chart
-        target,owner,chart,stock=call(AT.GetWaypointForTravelAdvice,zeppelinScope,playerMap)
-        if not target then return end
+        local ok,selected,owner,chart,proof,raw=pcall(AT.GetWaypointForTravelAdvice,zeppelinScope,playerMap)
+        if not ok or not clean(selected) or not selected then return end
+        if not clean(owner) then owner=nil end
+        if not clean(chart) then chart=nil end
+        target,stock=selected,clean(proof) and proof or nil
         directCardStock=clean(owner) and owner==nil and finite(chart) and chart==target.map
+        literalStock=directCardStock and clean(raw) and sameTravelPoint(raw,target) or nil
         if recovered then
             if finite(chart) then
                 local native=call(AT.GetNativeUserWaypoint)
@@ -1044,7 +1055,7 @@ function AT.GetTravelAdvicePoints(quest,kind,snapshot,originKey)
     if capitalTarget and (call(IsIndoors)~=false or call(IsInInstance)~=false
         or not finite(call(AT.GetFriendlyCrossingCapitalWorld,target.map,side or call(UnitFactionGroup,"player")))) then return end
     if not outdoor(target.map) and not capitalTarget then return end
-    return origin,target,stock,recovered,directCardStock
+    return origin,target,stock,recovered,directCardStock,literalStock
 end
 
 local pinAdviceSuppressed={routed=true,road=true,not_walking=true,arrival=true,disabled=true,
@@ -1121,11 +1132,12 @@ local function staleNativeDepartureChart(origin,target)
         and rawequal(physical,UnitPosition) and call(maps.GetBestMapForUnit,"player")==origin.map
 end
 
-local function flightInstruction(status,quest,kind,snapshot,origin,target,stock,recovered,freshCardChoice)
+local function flightInstruction(status,quest,kind,snapshot,origin,target,stock,recovered,freshCardChoice,directStock)
     if status=="position_conflict" or suspendPinnedTravelAdvice(kind) or (not AT.GetFlightRouteAdvice and not AT.GetPinnedFerryRouteAdvice) or (AT.db and AT.db.showQuestFlightAdvice==false)
         or status=="interior" or status=="hostile_settlement" then return end
     if not origin or not target then
-        origin,target,stock,recovered=AT.GetTravelAdvicePoints(quest,kind,snapshot,optionStatus(status) and crossingOriginKey)
+        local ownerHint
+        origin,target,stock,recovered,ownerHint,directStock=AT.GetTravelAdvicePoints(quest,kind,snapshot,optionStatus(status) and crossingOriginKey)
     end
     -- The card can supply explicit points rather than using the map
     -- reader above. Apply the same coordinate checks before caching.
@@ -1198,7 +1210,7 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target,stock,
         if current.mode~="lift_board" and current.mode~="lift_approach"
             and (current.mode~="lift_option" or current.originX==origin.x and current.originY==origin.y)
             and (not current.dock or call(AT.IsAtFerryAdviceDock,origin,current.dock)==current.atDock) then
-            return current.text,current.ferry,current.mode,current.cardChoice
+            return current.text,current.ferry,current.mode,current.cardChoice,directStock and not (stock or recovered) and current.directLeg or nil
         end
     end
     lastFlight={character=character,side=side,race=race,build=build,quest=quest,kind=kind,map=playerMap,
@@ -1293,7 +1305,18 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target,stock,
             lastFlight.dock=advice.board
             lastFlight.atDock=call(AT.IsAtFerryAdviceDock,origin,advice.board)
         end
-        return lastFlight.text,lastFlight.ferry,lastFlight.mode,lastFlight.cardChoice
+        if kind=="waypoint" and directStock and not (stock or recovered)
+            and clean(OpenMap) and OpenMap==nil and clean(OpenMapAPI) and OpenMapAPI==nil
+            and clean(MapWiseAPI) and MapWiseAPI==nil
+            and (lastFlight.mode=="ferry" or lastFlight.mode=="zeppelin") and clean(advice.stage) and advice.stage==nil
+            and clean(advice.board) and type(advice.board)=="table" and advice.board.map==origin.map
+            and fraction(advice.board.x,advice.board.y) and clean(advice.land) and type(advice.land)=="table"
+            and advice.land.map==target.map and fraction(advice.land.x,advice.land.y)
+            and math.abs(advice.land.x-target.x)<=.002 and math.abs(advice.land.y-target.y)<=.002 then
+            lastFlight.directLeg={origin=origin.map,goal=target,board=advice.board,land=advice.land,
+                mode=lastFlight.mode,text=lastFlight.text,side=side,build=build}
+        end
+        return lastFlight.text,lastFlight.ferry,lastFlight.mode,lastFlight.cardChoice,lastFlight.directLeg
     end
 end
 
@@ -1304,10 +1327,11 @@ function AT.GetPinnedTravelCardInstruction(status,quest,origin,target)
 end
 -- The card's key/dismiss check is read-only with respect to native input.
 -- Do not expose a token-taking renderer API for other callers or frames.
-function AT.GetPinnedTravelCardDecision(status,quest,allowGoal,choiceSink,fresh)
-    local origin,goal,stock,recovered,directCardStock=AT.GetTravelAdvicePoints(quest,"waypoint",nil,optionStatus(status) and crossingOriginKey)
+function AT.GetPinnedTravelCardDecision(status,quest,allowGoal,choiceSink,fresh,legendSink)
+    local origin,goal,stock,recovered,directCardStock,literalStock=AT.GetTravelAdvicePoints(quest,"waypoint",nil,optionStatus(status) and crossingOriginKey)
     if call(allowGoal,goal)~=true or not origin then return end
-    local text,isFerry,mode,choice=flightInstruction(status,quest,"waypoint",nil,origin,goal,stock,recovered,fresh)
+    local text,isFerry,mode,choice,leg=flightInstruction(status,quest,"waypoint",nil,origin,goal,stock,recovered,fresh,literalStock)
+    if leg then call(legendSink,leg) end
     if choiceSink and directCardStock and not (stock or recovered) and clean(choice) and type(choice)=="table" then
         call(choiceSink,origin,goal,choice)
     end
@@ -3371,7 +3395,21 @@ function AT.UpdateVisibleRouteModeLease(s,capture)
     if not ok then modeWake.clear() end
 end
 
+-- A travel-only legend has no walking art. Retire just the matching
+-- duplicate when Transit consumes the current floating-card dismissal.
+function AT.HideDismissedStockTravelLegend()
+    local r=stockTravelLegend
+    if r and r.canvas==canvas and r.overlay==overlay and r.map==WorldMapFrame
+        and worldRouteDisplay=="travel advice only" and call(AT.IsStockTravelLegDismissed,r.leg)==true then
+        legend:SetText("")
+        overlay:Hide()
+        worldRouteDisplay="stock travel advice dismissed"
+        stockTravelLegend=nil
+    end
+end
+
 function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
+    stockTravelLegend=nil
     stockChartInk.quest=nil
     local modeInk=modeWake.serving
     modeInk=modeInk and rawequal(modeInk.snapshot,snapshot) and modeInk or nil
@@ -3611,9 +3649,12 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         end
     end
     local staging=usable and snapshot.caveStaging or quest==10 and call(AT.GetScrimshankStagingTarget,10,1446)
-    local flight
+    local flight,directLeg
     if not (chartInk or modeInk) and not pad and not staging and not (walk and (snapshot.path.freewindApproach or snapshot.path.gromgolApproach)) then
-        flight=call(flightInstruction,status,quest,kind,snapshot)
+        local ok,text,_,_,_,leg=pcall(flightInstruction,status,quest,kind,snapshot)
+        if ok and clean(text) then flight=text end
+        if flight and waypoint and not (walk or mw) and nativeVisible==true and clean(leg) then directLeg=leg end
+        if directLeg and call(AT.IsStockTravelLegDismissed,directLeg)==true then flight,directLeg=nil,nil end
     end
     local calculating=status=="planning" or status=="replan" or status=="loading"
     local guide=finite(nav) and nav==quest and kind=="guide"
@@ -4309,6 +4350,9 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     if mute~=(overlay.nqtDunemaulMuted==true) then
         overlay:SetAlpha(mute and 0 or 1)
         overlay.nqtDunemaulMuted=mute
+    end
+    if directLeg and used==0 and flight and not (pad or m or stitch or ownCanvas) and worldRouteDisplay=="travel advice only" then
+        stockTravelLegend={leg=directLeg,map=map,canvas=canvas,overlay=overlay}
     end
     if text or used>0 then overlay:Show() else overlay:Hide() end
     if used>0 and pad and pad.commitNativeItemPaint then call(pad.commitNativeItemPaint) end

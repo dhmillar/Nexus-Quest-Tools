@@ -37,6 +37,7 @@ local function formattedXP(n)
 end
 local function xpHeadline(data)
     if not data then return "Remaining: unknown" end
+    if data.levelOnlyCap or data.capped then return "Remaining: level cap" end
     local r,e=xpInt(data.reportedXP),xpInt(data.estimatedXP)
     if r+e>0 then return "Remaining: "..(e>0 and "~" or "")..formattedXP(r+e).." XP" end
     if xpInt(data.unknownCount)>0 or xpInt(data.referenceCount)>0 or data.unavailable then return "Remaining: unknown" end
@@ -59,7 +60,7 @@ local function xpFootnote(earned,data,scope)
     end
     history=scope..". "..history
         .." Earlier unrecorded completions have unknown XP, not zero. One-time quest payments only."
-    if data and data.levelOnlyCap then return history.." Level cap reached; no further leveling XP." end
+    if data and (data.levelOnlyCap or data.capped) then return history.." Level cap reached; no further leveling XP." end
     if not data then return history.." Remaining rewards are not verified." end
     return history..("\nRemaining rewards: %s XP game-reported + %s XP estimated. %s XP reference only (not included); %s without trusted rewards, %s excluded."):format(
         formattedXP(data.reportedXP),formattedXP(data.estimatedXP),formattedXP(data.referenceXP),
