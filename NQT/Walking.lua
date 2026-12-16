@@ -128,8 +128,131 @@ end
 local openMapOwner,openMapReader,openMapCharacter,openMapSeenAt
 local openMapAPISeen,openMapAddonSeen,openMapResolverSeen
 local nativeRoutingOwner,nativePendingOwner,nativeBudgetOwner
-local nativePlacementPending,nativePlacementReading
+local nativePlacementPending,nativePlacementReading,nativeWaitingSurvey
 local nativePinPlacementRevision=0
+
+-- The explicit native placement returned a clean loading nil, not an
+-- empty or unowned pin. Keep only that receipt and independent body/map
+-- pose until one untagged settlement signal. The signal supplies no XY.
+do
+local function emptyAddons()
+    return clean(OpenMap) and OpenMap==nil and clean(OpenMapAPI) and OpenMapAPI==nil
+        and clean(MapWiseAPI) and MapWiseAPI==nil
+end
+local function off(fn,...)
+    local v=safe(fn,...)
+    return clean(v) and v==false
+end
+function AT.NotePendingLiteralStockSurvey(placement,owner,now)
+    local maps,body=C_Map,UnitPosition
+    local db,char=AT.db,AT.char
+    local buildReader,sideReader=GetBuildInfo,UnitFactionGroup
+    local _,build=safe(buildReader)
+    local side=safe(sideReader,"player")
+    if not (placement and owner and owner==nativeRoutingOwner and maps and char and db and finite(now)
+        and placement.epoch==nativePinPlacementRevision and emptyAddons()
+        and clean(side) and clean(build) and (side=="Alliance" or side=="Horde") and (build=="71139" or build=="71309" or build=="71346")
+        and verifiedOutdoors() and type(body)=="function") then return end
+    local atlas=AT.NQTDB
+    if not (atlas and atlas.RouteWorlds) then return end
+    local chart,info,pose,forward,inverse,vector,city=maps.GetBestMapForUnit,maps.GetMapInfo,maps.GetPlayerMapPosition,
+        maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos,CreateVector2D,maps.IsCityMap
+    local speed,clock,proof=GetUnitSpeed,GetTime,AT.CanSettleLiteralNativeSurveyPin
+    local map=safe(chart,"player")
+    local types=Enum and Enum.UIMapType
+    local zone,continent=types and types.Zone or 3,types and types.Continent or 2
+    if not finite(map) or not off(city,map) then return end
+    local function typed(id,k,parent)
+        local m=safe(info,id)
+        return clean(m) and type(m)=="table" and finite(rawget(m,"mapID")) and rawget(m,"mapID")==id
+            and finite(rawget(m,"mapType")) and rawget(m,"mapType")==k
+            and finite(rawget(m,"parentMapID")) and rawget(m,"parentMapID")==parent
+    end
+    local X,Y,Z,W=safe(body,"player")
+    if not (finite(X) and finite(Y) and finite(Z) and finite(W) and (W==0 or W==1)) then return end
+    local worlds,terrain=atlas.RouteWorlds,atlas.RouteWorlds[W]
+    local root=W==0 and 1415 or 1414
+    if not typed(root,continent,947) or not typed(map,zone,root) then return end
+    local suspension=AT.GetWalkingTravelSuspension
+    local function basis()
+        local t,v=safe(clock),safe(speed,"player")
+        local _,version=safe(buildReader)
+        local actor=safe(sideReader,"player")
+        local ready,phase=pcall(suspension)
+        return AT.db==db and db.enabled~=false and db.showQuestRoute~=false and AT.char==char and C_Map==maps
+            and emptyAddons() and nativePinPlacementRevision==placement.epoch and nativeRoutingOwner==owner
+            and rawequal(placement.get,maps.GetUserWaypoint) and rawequal(placement.has,maps.HasUserWaypoint)
+            and type(placement.get)=="function" and type(placement.has)=="function"
+            and rawequal(atlas,AT.NQTDB) and rawequal(atlas.RouteWorlds,worlds) and rawequal(worlds[W],terrain)
+            and rawequal(chart,maps.GetBestMapForUnit) and rawequal(info,maps.GetMapInfo)
+            and rawequal(pose,maps.GetPlayerMapPosition) and rawequal(forward,maps.GetWorldPosFromMapPos)
+            and rawequal(inverse,maps.GetMapPosFromWorldPos) and rawequal(vector,CreateVector2D)
+            and rawequal(body,UnitPosition) and rawequal(proof,AT.CanSettleLiteralNativeSurveyPin)
+            and rawequal(city,maps.IsCityMap) and rawequal(clock,GetTime) and rawequal(speed,GetUnitSpeed)
+            and finite(t) and t>=now and t-now<=.55 and finite(v) and v==0
+            and safe(chart,"player")==map and rawequal(buildReader,GetBuildInfo) and clean(version) and version==build
+            and rawequal(sideReader,UnitFactionGroup) and clean(actor) and actor==side
+            and verifiedOutdoors() and off(IsSwimming) and off(IsFlying) and off(IsFalling) and off(InCombatLockdown)
+            and off(UnitInVehicle,"player") and off(UnitOnTaxi,"player") and off(UnitIsDeadOrGhost,"player")
+            and rawequal(suspension,AT.GetWalkingTravelSuspension) and ready and clean(phase) and phase==nil and off(city,map)
+    end
+    local function coords(p,m)
+        local a,b
+        if clean(p) and p then a,b=safe(p.GetXY,p) end
+        local q={map=m,x=a,y=b}
+        if goodPlace(q) and (a~=0 or b~=0) then return q end
+    end
+    local function round(q,x,y)
+        local id,r=safe(inverse,W,safe(vector,x,y),q.map)
+        local n=coords(r,q.map)
+        return finite(id) and id==q.map and n and math.abs(n.x-q.x)<=1e-7 and math.abs(n.y-q.y)<=1e-7
+    end
+    local function nativePose()
+        local x,y,z,w=safe(body,"player")
+        if not (finite(x) and finite(y) and finite(z) and finite(w) and w==W
+            and (x-X)^2+(y-Y)^2<=.02^2 and math.abs(z-Z)<=.12) then return end
+        local q=coords(safe(pose,map,"player"),map)
+        if not q then return end
+        local area,v=safe(forward,map,safe(vector,q.x,q.y))
+        local a,b
+        if clean(v) and v then a,b=safe(v.GetXY,v) end
+        if finite(area) and area==W and finite(a) and finite(b)
+            and (a-x)^2+(b-y)^2<=.02^2 and round(q,x,y) then return q end
+    end
+    local function same(q,g)
+        return goodPlace(q) and goodPlace(g) and q.map==g.map and q.x==g.x and q.y==g.y
+    end
+    local observed=basis() and nativePose()
+    if not observed then return end
+    return {basis=basis,authorize=function(goal)
+        if not (basis() and goodPlace(goal) and goal.map~=map and typed(goal.map,zone,root)
+            and typed(map,zone,root) and typed(root,continent,947) and off(city,goal.map)
+            and safe(placement.has)==true and same(safe(AT.GetNativeUserWaypoint),goal)) then return false end
+        local nav,kind=safe(AT.GetWalkingNavigationID)
+        if not (finite(nav) and nav==-1 and clean(kind) and kind=="waypoint"
+            and safe(AT.IsActiveTownServiceWaypoint,goal)==false
+            and (type(AT.IsLevelGuideNativeWaypoint)~="function" or safe(AT.IsLevelGuideNativeWaypoint,goal)==false)) then return false end
+        local w,p=safe(forward,goal.map,safe(vector,goal.x,goal.y))
+        local a,b
+        if clean(p) and p then a,b=safe(p.GetXY,p) end
+        return finite(w) and w==W and finite(a) and finite(b) and round(goal,a,b)
+            and same(nativePose(),observed) and safe(proof,observed,goal)==true and basis()
+            and safe(placement.has)==true and same(safe(AT.GetNativeUserWaypoint),goal)
+    end,has=placement.has}
+end
+
+function AT.TakePendingLiteralStockSurvey()
+    local t=nativeWaitingSurvey
+    if not t then return end
+    if not t.basis() or safe(t.has)~=true then nativeWaitingSurvey=nil;return end
+    local point,chart,fault,missing=rawNativeWaypoint()
+    if not point and not chart and not fault and missing==true then return end
+    nativeWaitingSurvey=nil
+    if not (point and t.basis()) then return end
+    return function()return t.authorize(point) end
+end
+end
+
 local function nativeForRouting(proveEmpty)
     local expectedMaps,expectedGet,expectedHas
     if proveEmpty then
@@ -240,6 +363,9 @@ local function nativeForRouting(proveEmpty)
         elseif usable then nativeRoutingOwner={maps=maps,has=has,get=get,owner=AT.char,stamp=now}
         else nativeRoutingOwner=nil end
         local owner=nativeRoutingOwner
+        if placementCurrent and not previous and owner and not pin and not chart and not getterFault and definiteNil==true then
+            nativeWaitingSurvey=safe(AT.NotePendingLiteralStockSurvey,placement,owner,now)
+        end
         if owner and pin then
             local prior=owner.placement
             if prior and (owner.epoch~=nativePinPlacementRevision or prior.map~=pin.map or prior.x~=pin.x or prior.y~=pin.y) then
@@ -256,7 +382,7 @@ local function nativeForRouting(proveEmpty)
     -- A successful read returning nil is not a confirmed clear.
     if unknown and same and now>=previous.stamp
         and now-previous.stamp<=1.25 then return nil,nil,true,true end
-    nativeRoutingOwner=nil
+    nativeRoutingOwner,nativeWaitingSurvey=nil,nil
     -- The exact observed manual pin still owns priority, not geometry or a
     -- clear target. An unreadable native state is not an OpenMap takeover.
     if unknown and reservation then return nil,nil,true,true end
@@ -4103,6 +4229,7 @@ end
 
 function AT.RevokeStationaryNativePinHold(explicit)
     nativePinPlacementRevision=nativePinPlacementRevision+1
+    nativeWaitingSurvey=nil
     if lastPublished and lastPublished.quest==WAYPOINT_ID then
         lastPublished.stationaryStock,lastPublished.stationaryOpen=nil,nil
     end

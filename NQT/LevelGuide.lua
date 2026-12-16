@@ -1771,7 +1771,23 @@ function AT.IsLevelGuidePartialBulkPriorUnreadable(rule,knownDone,held,side)
 end
 -- Keep Quest Search on the same modern/legacy completion rules as Guide.
 function AT.ReadLevelGuideQuestSearchHistory()
-    return completedQuestIDs()
+    local records,complete=completedQuestIDs()
+    local witness,catalog=completionWitnesses,AT.ForeverLevelGuideQuests
+    if not (complete and witness and witness.extent>0 and type(catalog)=="table"
+        and completionOwner==AT.char and completionGUID==safe(UnitGUID,"player")
+        and witness.faction==safe(UnitFactionGroup,"player")) then return records,complete end
+    -- A readable packet can still lose most of its rows during load.
+    -- Reuse Guide's exact same-owner breadth only as an uncertainty signal.
+    -- No saved positive is returned here; Search's existing bounded checks
+    -- can ask for omitted visible IDs, without treating them as unpaid.
+    local extent=0
+    for id in pairs(records) do
+        if catalog[id] then
+            extent=extent+1
+            if extent>=witness.extent then return records,true end
+        end
+    end
+    return records,false
 end
 function AT.ReadLevelGuideQuestSearchFlag(q)
     return completionFlag(q)

@@ -5081,12 +5081,13 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative,type
             if not(finite(px) and finite(py) and finite(z) and finite(world) and world==w and (not prefixX or px==prefixX and py==prefixY) and (px-x)^2+(py-y)^2<.02^2 and abs(z-expectedZ)<=(secondRestart and from.map==1444 and .25 or narrowRecovery and .8 or 2)) then return end
             local D=data(from);local h=factionHazards(w)
             if not D or D.navigationBuild~=tonumber(build) or not h then return end
-            if checkOnly then return true end
-            local p,c,d={from},{0},0
             local literal=pinTarget and leg.maps and leg.pinOnly and leg.forwardOnly and not (leg.questOnly or rev
                 or midX or tail or secondRestart or narrowRecovery) and first==1 and from.map~=to.map
                 and (w==0 or w==1) and i==a[1] and j==a[2] and I==b[1] and J==b[2]
                 and (x-a[4])^2+(y-a[5])^2<=.002^2 and (X-b[4])^2+(Y-b[5])^2<=.002^2
+            if checkOnly=="native-settlement" then return literal==true end
+            if checkOnly then return true end
+            local p,c,d={from},{0},0
             local crossPoints=literal and {{x=x,y=y}} or nil
             -- Only a literal, surveyed cross-zone pin can witness a loading
             -- projection. All exact track/owner gates above still apply.
@@ -5195,6 +5196,12 @@ end
 -- The bundled #906 marker and the separately surveyed Thork stand are
 -- different points in the same layered cell. Keep the quest marker and
 -- reuse only the already-certified walk to the observed interaction stand.
+-- This checks only the literal existing surveyed direction and its
+-- measured floor. Do not initiate a solve or construct any geometry.
+function AT.CanSettleLiteralNativeSurveyPin(from,goal)
+    return from and goal and from.map~=goal.map and surveyedLeg(from,goal,"native-settlement",true)==true
+end
+
 local function thorkCanonicalApproach(from,to,checkOnly,pinTarget)
     if pinTarget or not from or not to or from.map~=1413 or to.map~=1413
         or not finite(to.x) or not finite(to.y) or abs(to.x-.5154)>1e-7 or abs(to.y-.3089)>1e-7

@@ -5513,6 +5513,10 @@ function AT.InitQuestRoute()
     local manualChartWake,otherNormalEvent,vehicleExitWake,vehicleChartWake
     local selectedTaxiEvents={await=awaitingSelectedTaxiChart,awaitMarker=awaitingSelectedTaxiMarker,
         exterior=exteriorProof,captureSwitch=selectedQuestSwitch,applySwitch=currentSelectedQuestSwitch,watch=watchedSwitch}
+    function selectedTaxiEvents.canSettleNativePin()
+    return scopeWaypoint and selectionSource=="waypoint" and statusQuest==-1
+        and (routeStatus=="provider_missing" or routeStatus=="objective_missing") and not painted and not currentPath
+    end
     function selectedTaxiEvents.queueObjectiveWatch(first,second)
         -- A tagged update can arrive before PATH for the same stock
         -- selection. This is a wake, not new objective or pin authority.
@@ -5718,6 +5722,10 @@ function AT.InitQuestRoute()
                 if item then selectedTaxiEvents.watch.readyItemPending=false end
                 return
             end
+        elseif event=="WAYPOINT_UPDATE" and selectedTaxiEvents.canSettleNativePin()
+            and ordinary(questID) and questID==nil and ordinary(nextMap) and nextMap==nil then
+            selectedTaxiEvents.nativePinSettlement=selectedTaxiEvents.nativePinSettlement or call(AT.TakePendingLiteralStockSurvey)
+            if not selectedTaxiEvents.nativePinSettlement then return end
         elseif event=="WAYPOINT_UPDATE" or event=="QUEST_WATCH_UPDATE" then
             -- These QuestLog signals cannot provide a map pin, objective
             -- point, or turn-in recipient. They only wake existing proof.
@@ -5878,6 +5886,8 @@ function AT.InitQuestRoute()
             local watched,list=selectedTaxiEvents.watch.wake,selectedTaxiEvents.watch.list
             selectedTaxiEvents.watch.wake,selectedTaxiEvents.watch.list=nil,nil
             if watched and selectedTaxiEvents.watch.pending==watched then selectedTaxiEvents.watch.pending=nil else watched=nil end
+            local nativePinSettlement=selectedTaxiEvents.nativePinSettlement
+            selectedTaxiEvents.nativePinSettlement=nil
             local pinClear=selectedTaxiEvents.watch.consumePinClear()
             local readyItem=selectedTaxiEvents.watch.consumeReadyItem()
             if wantRoute() then
@@ -6029,7 +6039,11 @@ function AT.InitQuestRoute()
                     and selectedTaxiEvents.watch.armReadyRole(readyRole)
                 local itemWake=readyItem and not (normal or roleWake or wake or advanced or moved or first or outside
                     or wakingManual or confirmed or watchResumed or exteriorWake or pinClear)
-                if itemWake or roleWake or normal or wake or advanced or moved or first or outside or wakingManual or confirmed
+                local settledPin=nativePinSettlement and not (normal or scopeTurnIn or exteriorWake
+                    or roleWake or wake or advanced or moved or first or outside or wakingManual or confirmed or watchResumed)
+                    and selectedTaxiEvents.canSettleNativePin()
+                    and call(nativePinSettlement)==true
+                if settledPin or itemWake or roleWake or normal or wake or advanced or moved or first or outside or wakingManual or confirmed
                     or watchResumed or pose and wakeNewFocusPose(pose) then
                     selectedTaxiEvents.watch.renderList=normal and list or nil
                     if normal and not (roleWake or wake or advanced or moved or first or outside or wakingManual
