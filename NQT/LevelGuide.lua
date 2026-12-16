@@ -18600,15 +18600,30 @@ end
 -- searching. No signed-gate walk, pickup claim or probe runs on Search.
 function AT.RememberLevelingSearchPayout(w,paid)
     local s,probe=w.result,w.levelingProbe
-    local stamp=s and s.levelingOfferIdentity
-    if not (w.searchPayoutFromAuto and not w.deferredSearchPayout and stamp
+    local stamp,origin=s and s.levelingOfferIdentity,w.searchPayoutFromAuto
+    if not (stamp and origin and stamp.owner==origin.owner and stamp.guid==origin.guid
+        and stamp.faction==origin.faction and stamp.level==origin.level and stamp.rawMapID==origin.rawMapID
         and probe and probe.map==s.currentMap and probe.raw==s.rawPlayerMap
         and stamp.owner==AT.char and stamp.level==s.level and s.level<60
         and s.rawPlayerMap==s.currentMap and s.currentPlaceID=="zone:"..s.currentMap
         and s.listedQuestIDs and s.listedQuestIDs[paid] and not s.hiddenQuestIDs[paid]
-        and s.completed[paid]~=true and AT.HasLevelingSearchPayoutEdge(paid,s.currentMap,s)) then return end
+        and s.completed[paid]~=true) then return end
+    local pending=w.deferredSearchPayout
+    if pending then
+        -- Match the ordinary paid-unlock watcher's cap. Duplicates do
+        -- not renew their original deadline or evict a different payout.
+        if #pending>=3 then return end
+        for _,entry in ipairs(pending) do if entry.paid==paid then return end end
+    end
+    -- Keep at most one pre-payout census. Additional receipts must already
+    -- have been visible unpaid holds in it, not newly discovered branches.
+    local before=pending and pending.before or s
+    if not (before.listedQuestIDs[paid] and not before.hiddenQuestIDs[paid]
+        and before.completed[paid]~=true and AT.HasLevelingSearchPayoutEdge(paid,s.currentMap,before)) then return end
     local now=safe(GetTime)
-    if number(now) then w.deferredSearchPayout={before=s,paid=paid,expires=now+8} end
+    if not number(now) then return end
+    if not pending then pending={before=before};w.deferredSearchPayout=pending end
+    pending[#pending+1]={paid=paid,expires=now+8}
 end
 do
 local function peekOnePaidUnlock(s,u,localOffers)
@@ -19583,7 +19598,9 @@ local function buildWindow()
                 else w.batchView:ShowJourney() end
                 render()
                 if resumingPayout then
-                    AT.WatchLevelingPaidUnlock(w,resumingPayout.paid,resumingPayout.before,resumingPayout.expires)
+                    for _,entry in ipairs(resumingPayout) do
+                        AT.WatchLevelingPaidUnlock(w,entry.paid,resumingPayout.before,entry.expires)
+                    end
                 end
             end)
             w.sectionNav:Attach(w.batchTab,"leveling","Leveling","What to do next",1)
@@ -19606,7 +19623,7 @@ local function buildWindow()
                 local view=w.batchView
                 w.deferredSearchPayout=nil
                 w.searchPayoutFromAuto=view and view.areaMode=="leveling" and view.GetLevelingColdScope
-                    and view:GetLevelingColdScope()~=nil or nil
+                    and view:GetLevelingColdScope()~=nil and w.result and w.result.levelingOfferIdentity or nil
             end
             if w.batchView then
                 local p=w.batchView.areaPicker

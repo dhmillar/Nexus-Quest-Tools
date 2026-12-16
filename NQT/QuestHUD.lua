@@ -386,6 +386,54 @@ local function browseZoneBucket(snapshot,key)
     return scoped
 end
 
+-- Rank's older indexed Ready bit can lag behind a new collection count.
+-- Reuse the exact Dungeon Guide evidence for this already visible held row.
+-- A hint from bags, an unreported readiness bit, or an open same-quest
+-- game turn-in never grants this display-only retreat.
+function lifecycle.dungeonCollectionDialogClear(q)
+    local popup=call(AT.HasLevelGuideReadyPopup,q)
+    if not ordinary(popup) or popup~=false then return false end
+    local reward,complete=_G.QuestFrameRewardPanel,_G.QuestFrameCompleteQuestButton
+    local rewardShown,completeShown=call(reward and reward.IsVisible,reward),call(complete and complete.IsVisible,complete)
+    if not (ordinary(rewardShown) and ordinary(completeShown)) then return false end
+    if rewardShown==true and completeShown==true then
+        local current=call(GetQuestID)
+        -- A visible reward with unreadable ownership is not a negative.
+        return id(current) and current~=q
+    end
+    return true
+end
+function lifecycle.dungeonCollectionRetreated(row,entry,dungeon)
+    local q=row.id
+    local logBit=field(entry,"isComplete")
+    if not row.complete or (logBit~=true and logBit~=1)
+        or type(AT.HasVerifiedDungeonCollectionRemaining)~="function"
+        or type(AT.HasLevelGuideReadyPopup)~="function" then return false end
+    local record=field(AT.ForeverLevelGuideQuests,q)
+    local objectives=field(record,10)
+    if field(record,4)~=81 or not is(objectives,"table") or #objectives<1 or #objectives>6 then return false end
+    local collection
+    for _,objective in ipairs(objectives) do
+        local need=field(objective,3)
+        if field(objective,1)==2 and (#objectives>1 or id(need) and need>=2) then collection=true;break end
+    end
+    if not collection or Q~=C_QuestLog then return false end
+    local ready=call(Q.ReadyForTurnIn,q)
+    if not ordinary(ready) or ready~=false and ready~=0 then return false end
+    local owner,settings,guid=AT.char,AT.db,call(UnitGUID,"player")
+    if not is(owner,"table") or not is(guid,"string") or not guid:match("^Player%-%d+%-%x+$")
+        or field(field(owner,"levelGuideTurnIns"),q)==true then return false end
+    if type(Q.IsQuestReplayable)=="function" then
+        local replay=call(Q.IsQuestReplayable,q)
+        if not ordinary(replay) or replay~=false then return false end
+    end
+    if not lifecycle.dungeonCollectionDialogClear(q) then return false end
+    local remaining=call(AT.HasVerifiedDungeonCollectionRemaining,q,dungeon)
+    if not ordinary(remaining) or remaining~=true or not lifecycle.dungeonCollectionDialogClear(q) then return false end
+    local currentReady,currentGUID=call(Q.ReadyForTurnIn,q),call(UnitGUID,"player")
+    return ordinary(currentReady) and currentReady==ready and is(currentGUID,"string") and currentGUID==guid
+        and rawequal(AT.char,owner) and rawequal(AT.db,settings) and Q==C_QuestLog and lifecycle.wants()
+end
 local function build(zoneID,zoneName,playerMap)
     local result={zones={},rows={},dungeons={},remoteReadyZones={},current=zoneID,total=0}
     if not Q then return result end
@@ -465,6 +513,7 @@ local function build(zoneID,zoneName,playerMap)
                 row.targetMap=target
                 local instance,memberships=dungeonFor(row,nameIndex,insidePOI[qid] and instanceName or nil,instanceName)
                 if instance then
+                    if lifecycle.dungeonCollectionRetreated(row,entry,instance) then row.complete=false end
                     row.dungeon=instance
                     row.dungeons=memberships or {instance}
                     for _,name in ipairs(row.dungeons) do associateDungeon(name,row) end

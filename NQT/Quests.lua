@@ -694,18 +694,20 @@ function AT.SampleQuestAreas(ids,previous)
     return result
 end
 
-local function snapshot()
+local function snapshot(watchesOnly)
     local ids = {}
-    local shown = call(Q.GetNumQuestLogEntries)
-    local size = finite(shown) and math.min(1000, math.max(0, shown)) or 0
-    for i = 1, size do
-        local info = call(Q.GetInfo, i)
-        local id = field(info, "questID")
-        if validID(id) and not field(info, "isHeader") and not field(info, "isHidden") then ids[id] = true end
-    end
-    if AT.GetCachedRankQuestIDs then
-        for id in pairs(AT.GetCachedRankQuestIDs() or {}) do
-            if validID(id) and call(Q.IsOnQuest,id)==true then ids[id]=true end
+    if not watchesOnly then
+        local shown = call(Q.GetNumQuestLogEntries)
+        local size = finite(shown) and math.min(1000, math.max(0, shown)) or 0
+        for i = 1, size do
+            local info = call(Q.GetInfo, i)
+            local id = field(info, "questID")
+            if validID(id) and not field(info, "isHeader") and not field(info, "isHidden") then ids[id] = true end
+        end
+        if AT.GetCachedRankQuestIDs then
+            for id in pairs(AT.GetCachedRankQuestIDs() or {}) do
+                if validID(id) and call(Q.IsOnQuest,id)==true then ids[id]=true end
+            end
         end
     end
     local watches = call(Q.GetNumQuestWatches)
@@ -967,7 +969,12 @@ local function run(early)
     if manualHUDQuest and not AT.GetQuestHUDManualFocus() then
         retiringManual,manualHUDQuest,manualWasReady,manualFromMap=manualHUDQuest,nil,nil,nil
     end
-    local ids, watchedIDs = snapshot()
+    -- Ready cleanup consults only native watches. When there is no focus
+    -- or ordered work, do not rescan the full log or the Rank Quest cache.
+    local watchesOnly=not early and db.autoFocus==false and db.hideCompleted==true
+        and not (focus or ownedWatch or ownedSuper or focusFromOrder or manualHUDQuest or retiringManual)
+        and (order==nil or type(order)=="table" and next(order)==nil)
+    local ids, watchedIDs = snapshot(watchesOnly)
     if not early then cleanFocusBeforeRanking(db,ids,watchedIDs) end
     if retiringManual then
         if focus==retiringManual and focus~=manualHUDQuest then release() end
