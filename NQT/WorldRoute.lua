@@ -2641,7 +2641,8 @@ function AT.RefreshStockChartRouteInk(map,snapshot,capture)
     if not finite(parent) or (parent~=1414 and parent~=1415) then return end
     local unrelated=parent==1414 and 1415 or 1414
     local positive=(old.id==zone and id==parent) or (old.id==parent and id==zone)
-    if not (positive or (old.id==zone or old.id==parent) and id==unrelated) then
+    local opposite=priorID==zone and id==unrelated
+    if not (positive or (old.id==zone or old.id==parent) and id==unrelated) or opposite then
         -- The current route is still valid, but its old zone pixels cannot
         -- stay on a different sibling canvas. Withdraw only this painted
         -- Stock waypoint preview; the existing route poll owns all drawing.
@@ -2658,8 +2659,13 @@ function AT.RefreshStockChartRouteInk(map,snapshot,capture)
             local zoneKind=kinds and kinds.Zone or 3
             local vertices=clean(path) and type(path)=="table" and path.waypoints
             local terminal=clean(vertices) and type(vertices)=="table" and vertices[#vertices]
+            local buildRead=GetBuildInfo
+            local _,build
+            if opposite then _,build=call(buildRead) end
+            local knownOpposite=opposite and (build=="71139" or build=="71309" or build=="71346")
+                and typed(unrelated,kinds and kinds.Continent or 2,947)
             if finite(source) and source~=zone
-                and (priorID==source and id==zone or priorID==zone and id==source)
+                and (priorID==source and id==zone or priorID==zone and id==source or knownOpposite)
                 and clean(vertices) and type(vertices)=="table" and #vertices>=2 and path.roadAware==false
                 and clean(vertices[1]) and type(vertices[1])=="table" and vertices[1].map==source
                 and clean(terminal) and type(terminal)=="table" and (terminal.map==source or terminal.map==zone)
@@ -2697,12 +2703,21 @@ function AT.RefreshStockChartRouteInk(map,snapshot,capture)
                     and ordinaryStockNil(OpenMapAPI) and ordinaryStockNil(OpenMap) and ordinaryStockNil(MapWiseAPI)
                     and rawequal(forward,maps.GetWorldPosFromMapPos) and rawequal(vector,CreateVector2D)
                     and call(old.show,map)==true and call(old.display,map)==id
-                    and rawequal(call(old.getCanvas,map),canvasHost) then
+                    and rawequal(call(old.getCanvas,map),canvasHost)
+                    and (not opposite or knownOpposite and rawequal(buildRead,GetBuildInfo)
+                        and select(2,call(buildRead))==build and call(maps.GetBestMapForUnit,"player")==source
+                        and typed(source,zoneKind,parent) and typed(zone,zoneKind,parent)
+                        and typed(parent,kinds and kinds.Continent or 2,947)
+                        and typed(unrelated,kinds and kinds.Continent or 2,947)) then
+                    -- Do not carry the old destination-zone ink onto the
+                    -- positively different continent. The minimap and
+                    -- walking solver still own the same exact route.
                     AT.HideWorldQuestRoute("world-map chart changed; awaiting repaint")
+                    return
                 end
             end
         end
-        return
+        if not opposite then return end
     end
     local api,addon,wise=OpenMapAPI,OpenMap,MapWiseAPI
     if not (ordinaryStockNil(wise) and clean(api) and clean(addon) and rawequal(api,old.api) and rawequal(addon,old.addon)) then return end

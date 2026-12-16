@@ -5829,13 +5829,17 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         for k,v in pairs(b) do if a[k]~=v then return false end end
         return true
     end
-    local function outdoorName(m)
+    local function outdoorName(m,allowCapital)
         local chart=id(m) and read(C_Map and C_Map.GetMapInfo,m)
         if type(chart)=="table" and ordinary(chart.mapType) and chart.mapType==3 then return safeTitle(chart.name) end
+        if allowCapital and id(m) and m>=1453 and m<=1458 then
+            local city=safeTitle(read(AT.GetLevelGuideCapitalItineraryName,m))
+            if city then return city,true end
+        end
     end
     local function sameLeg(a,b)
         return a and b and a.key==b.key and a.map==b.map and a.zone==b.zone and a.direction==b.direction
-            and sameStep(a.step,b.step)
+            and a.capital==b.capital and sameStep(a.step,b.step)
     end
     local function legsFor(e,a,finisher,finishMap,handoff,handoffMap)
         local item=e.item
@@ -5847,19 +5851,33 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             and (work or id(destination) and destination~=e.map)
             and read(IsInInstance)==false and read(UnitOnTaxi,"player")~=true) then return end
         local workMap=work and a.map~=e.map and outdoorName(a.map)==work and a.map
-        local destinationName=outdoorName(destination)
         local contact=safeTitle(handoff) or safeTitle(finisher) or delivery and safeTitle(delivery.actor)
+        -- Only the existing signed work/return or courier endpoint can
+        -- enable a city leg. This does not change the first action or rank.
+        local namedCity=delivery and delivery.map==destination and delivery.actor==contact
+            or workMap and destination==e.map and contact==item.giver
+        local destinationName,endCapital=outdoorName(destination,namedCity)
         if not workMap and not (destinationName and contact and destination~=e.map) then return end
-        local pickupName=outdoorName(e.map)
+        local pickupName,startCapital=outdoorName(e.map,workMap or delivery)
         local step=stepStamp(e,a)
         if not (step and id(step.here) and id(step.raw) and pickupName) then return end
-        local out={pickup={key="pickup",map=e.map,zone=pickupName,step=step}}
+        if startCapital or endCapital then
+            local s=w.result
+            local stamp=s.levelingOfferIdentity
+            local Q=C_QuestLog
+            if not (stamp and stamp.owner==step.owner and stamp.guid==step.who and stamp.faction==step.faction
+                and stamp.level==step.level and stamp.rawMapID==step.raw and s.rawPlayerMap==step.raw
+                and s.completed and s.completed[item.id]==false
+                and read(Q and Q.IsOnQuest,item.id)==false and read(Q and Q.IsQuestFlaggedCompleted,item.id)==false
+                and read(Q and Q.IsQuestDisabledForSession,item.id)==false) then return end
+        end
+        local out={pickup={key="pickup",map=e.map,zone=pickupName,capital=startCapital,step=step}}
         if workMap then
             out.work={key="work",map=workMap,zone=work,step=step,
                 direction="After accepting, do the objectives in "..work..". This is an area preview, not a route."}
         end
         if destinationName and contact then
-            out.handin={key="handin",map=destination,zone=destinationName,step=step,
+            out.handin={key="handin",map=destination,zone=destinationName,capital=endCapital,step=step,
                 direction="After the objectives: "..contact..". Recorded hand-in; not ready yet."}
         end
         return out
@@ -5929,7 +5947,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local checked=read(w.RefreshJourneyEvidence,w)
         frame:Update()
         if checked~=true or not mayPreviewLeg() or not sameLeg(shown,self.legShown) then previewChanged();return end
-        if read(AT.ViewLevelingProspectZone,shown.map)~=true then
+        local view=shown.capital and AT.ViewLevelingProspectCapitalLeg or AT.ViewLevelingProspectZone
+        if read(view,shown.map)~=true then
             self.legNotice="Area map unavailable. Read Steps for the next leg."
             frame:Update()
         end
