@@ -2516,19 +2516,25 @@ end
 
 -- No extra sampling on ordinary polls. Only the tagged credit callback
 -- can wake the exact published stock-owned route ahead of the usual census.
-function AT.WakeTanarisSamplingWatchRoute(c)
+function AT.WakeTypedCreditWatchRoute(c)
+    local id,map=c and c.quest,c and c.map
+    local tanaris=id==654 and map==1446
+    if not tanaris and safe(AT.HasVerifiedPairedWatchAdvance,id,map)~=true then return false end
     local old=c and c.autoAuthority
     local job=lastPublished
     local claim=c and c.warmNative
     local now=time()
-    if not (c and c==candidateCache and c.quest==654 and c.map==1446 and not (c.turnIn or c.stale)
-        and old and old.map==1446 and job and job.path and not job.road and job.quest==654
+    if not (c and c==candidateCache and not (c.turnIn or c.stale)
+        and old and old.map==map and job and job.path and not job.road and job.quest==id
         and exactDryRetryGoal(job.autoAuthority,old) and exactDryRetryGoal(job.target,old)
         and claim and claim.generation==warmNativeGeneration and rawequal(claim.owner,AT.char)
         and rawequal(claim.settings,AT.db) and rawequal(claim.maps,C_Map)
         and rawequal(claim.stock,C_SuperTrack) and rawequal(claim.log,C_QuestLog)
         and finite(now) and now>=c.at and now-c.at<=.8) then return false end
-    local scope,method=state,AT.ReadTanarisSamplingAdvance
+    local scope,method=state,tanaris and AT.ReadTanarisSamplingAdvance or AT.ReadVerifiedPairedWatchAdvance
+    local function currentMethod()
+        return tanaris and AT.ReadTanarisSamplingAdvance or AT.ReadVerifiedPairedWatchAdvance
+    end
     local function current()
         local _,build=safe(GetBuildInfo)
         local side=safe(UnitFactionGroup,"player")
@@ -2543,21 +2549,78 @@ function AT.WakeTanarisSamplingWatchRoute(c)
             if not clean(kind) or kind~=types.Quest then return false end
         end
         return rawequal(candidateCache,c) and rawequal(lastPublished,job) and rawequal(state,scope)
-            and rawequal(method,AT.ReadTanarisSamplingAdvance)
+            and rawequal(method,currentMethod())
             and rawequal(claim.owner,AT.char) and rawequal(claim.settings,AT.db)
             and rawequal(claim.maps,C_Map) and rawequal(claim.stock,C_SuperTrack) and rawequal(claim.log,C_QuestLog)
-            and warmNativeGeneration==claim.generation and ownAutoQuest(654,"nearby")
+            and warmNativeGeneration==claim.generation and ownAutoQuest(id,"nearby")
             and clean(build) and (build=="71139" or build=="71309" or build=="71346")
             and clean(side) and side==claim.side and (side=="Horde" or side=="Alliance")
-            and safe(C_Map.GetBestMapForUnit,"player")==1446 and verifiedOutdoors()
+            and safe(C_Map.GetBestMapForUnit,"player")==map and verifiedOutdoors()
             and safe(InCombatLockdown)==false and not travelSuspension()
             and clean(OpenMap) and OpenMap==nil and clean(OpenMapAPI) and OpenMapAPI==nil
             and clean(MapWiseAPI) and MapWiseAPI==nil and safe(AT.HasPriorityWaypoint)==false
     end
     if not current() then return false end
-    local point=safe(method,old)
-    if not point or safe(AT.IsBundledColdOutdoorPin,point,1)~=true or not current() then return false end
-    return currentTargets(654,1446,true,{cache=c,point=point,revalidate=current})~=nil
+    if tanaris then
+        local point=safe(method,old)
+        if not point or safe(AT.IsBundledColdOutdoorPin,point,1)~=true or not current() then return false end
+        return currentTargets(id,map,true,{cache=c,point=point,revalidate=current})~=nil
+    end
+    local maps=C_Map
+    local pos,forward,inv,vector=maps.GetPlayerMapPosition,maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos,CreateVector2D
+    local body,info,ground,endpoint=UnitPosition,maps.GetMapInfo,AT.IsRecoveredWaypointOriginGround,AT.IsBundledColdOutdoorPin
+    local read,has=maps.GetUserWaypoint,maps.HasUserWaypoint
+    local z,w,bx,by=currentFloorSample()
+    if not finite(z) or (w~=0 and w~=1) then return false end
+    local xy=safe(pos,map,"player")
+    local u,v=safe(function()return xy:GetXY() end)
+    local from={map=map,x=u,y=v}
+    if not goodPlace(from) or u==0 and v==0 then return false end
+    local function off(fn,...)
+        local value=safe(fn,...)
+        return clean(value) and value==false
+    end
+    local function floorCurrent(goal)
+        if not current() or not rawequal(pos,maps.GetPlayerMapPosition) or not rawequal(forward,maps.GetWorldPosFromMapPos)
+            or not rawequal(inv,maps.GetMapPosFromWorldPos) or not rawequal(vector,CreateVector2D)
+            or not rawequal(body,UnitPosition) or not rawequal(info,maps.GetMapInfo)
+            or not rawequal(ground,AT.IsRecoveredWaypointOriginGround) or not rawequal(endpoint,AT.IsBundledColdOutdoorPin)
+            or not rawequal(read,maps.GetUserWaypoint) or not rawequal(has,maps.HasUserWaypoint)
+            or not off(IsSwimming) or not off(IsFlying) or not off(IsFalling)
+            or not off(UnitInVehicle,"player") or not off(UnitOnTaxi,"player")
+            or not off(UnitIsDeadOrGhost,"player") then return false end
+        local readable,native=pcall(read)
+        if not readable or not clean(native) or native~=nil or not off(has) then return false end
+        local p=safe(pos,map,"player")
+        local a,b=safe(function()return p:GetXY() end)
+        local zz,ww,xx,yy=currentFloorSample()
+        if not (finite(a) and finite(b) and a==u and b==v and finite(zz) and finite(ww) and ww==w and math.abs(zz-z)<=.12
+            and (xx-bx)^2+(yy-by)^2<=.10^2) then return false end
+        local row=safe(info,map)
+        local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+        if not (clean(row) and type(row)=="table" and finite(rawget(row,"mapID")) and rawget(row,"mapID")==map
+            and finite(rawget(row,"mapType")) and rawget(row,"mapType")==zone and finite(rawget(row,"parentMapID"))
+            and rawget(row,"parentMapID")== (w==0 and 1415 or 1414)) then return false end
+        local W,at=safe(forward,map,p)
+        local x,y=safe(function()return at:GetXY() end)
+        local m,back=safe(inv,w,safe(vector,bx,by),map)
+        local ix,iy=safe(function()return back:GetXY() end)
+        return finite(x) and finite(y) and finite(W) and W==w and (x-bx)^2+(y-by)^2<=.10^2
+            and finite(m) and m==map and finite(ix) and finite(iy) and math.abs(ix-u)<=1e-6 and math.abs(iy-v)<=1e-6
+            and safe(ground,from,w,bx,by,z)==true and safe(endpoint,goal,w)==true and current()
+            and rawequal(read,maps.GetUserWaypoint) and rawequal(has,maps.HasUserWaypoint)
+    end
+    local point=safe(method,id,old)
+    if not point or not floorCurrent(point) then return false end
+    local function revalidate()
+        return floorCurrent(point) and exactDryRetryGoal(safe(method,id,old),point) and current()
+    end
+    return currentTargets(id,map,true,{cache=c,point=point,revalidate=revalidate})~=nil
+end
+
+-- Keep the pre-existing private entry point for the Field Sampling fixtures.
+function AT.WakeTanarisSamplingWatchRoute(c)
+    return c and c.quest==654 and AT.WakeTypedCreditWatchRoute(c) or false
 end
 
 function AT.WakeWarmAutomaticNativeQuestRoute(expected,waypointOnly)

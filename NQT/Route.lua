@@ -5549,8 +5549,9 @@ function AT.InitQuestRoute()
             -- These QuestLog signals cannot provide a map pin, objective
             -- point, or turn-in recipient. They only wake existing proof.
             local token=call(AT.GetWarmAutomaticNativeQuestRouteToken,true)
-            if not token and event=="QUEST_WATCH_UPDATE" and finite(questID) and questID==654 and ordinary(nextMap) and nextMap==nil
-                and scopeQuest==654 and statusQuest==654 and routeStatus=="routed" and painted
+            if not token and event=="QUEST_WATCH_UPDATE" and finite(questID)
+                and (questID==654 or call(AT.HasVerifiedPairedWatchAdvance,questID)==true) and ordinary(nextMap) and nextMap==nil
+                and scopeQuest==questID and statusQuest==questID and routeStatus=="routed" and painted
                 and selectionSource=="nearby" and not (scopeTurnIn or exteriorWake) then
                 selectedTaxiEvents.sampling=selectedTaxiEvents.sampling or call(AT.GetWarmAutomaticNativeQuestRouteToken)
                 if not selectedTaxiEvents.sampling then return end
@@ -5716,7 +5717,7 @@ function AT.InitQuestRoute()
                     advanced,previous=true,pendingWaypoint
                 end
                 if not (normal or wake or advanced or watched or interior or endpoint) and sampling
-                    and call(AT.WakeTanarisSamplingWatchRoute,sampling)==true then
+                    and call(AT.WakeTypedCreditWatchRoute,sampling)==true then
                     advanced=true
                 end
                 -- Never hold the old path across a just-proven goal change,

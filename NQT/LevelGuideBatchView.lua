@@ -905,13 +905,14 @@ do
             end
         end
     end
-    -- A local reported payout and a distant estimate are not equally
-    -- certain ways to reach the next level. Keep all offers visible and
-    -- compare only a nearby, fully witnessed single local quest.
-    local function preferReportedOverEstimate(candidates,s,slots)
+    -- A local reported payout and a distant estimate or unreported
+    -- reward are not equally certain ways to reach the next level.
+    -- Keep both plans visible; compare one fully witnessed local quest.
+    local function preferReportedOverEstimate(candidates,s,slots,unreported)
         local first=candidates[1]
         local far=first.area
-        if not (far.map~=s.currentMap and far.preferredVerified==0 and id(far.preferredEstimated)
+        if not (far.map~=s.currentMap and far.preferredVerified==0
+            and (id(far.preferredEstimated) or unreported)
             and far.preferredCount>=2 and far.preferredCount<=16 and far.preferredZero==0
             and read(UnitIsDeadOrGhost,"player")==false) then return end
         local Q=C_QuestLog
@@ -938,6 +939,15 @@ do
                         or row.fee or row.reputationGoal or row.objectStarter or row.materialsReady
                         or q.levelingNoPayout or q.journeyUnavailable)
                     and hasOffer(q,far.id) and unpaid(row.id) and not id(reward(row.id))) then return end
+                if unreported then
+                    -- A volume-based plan is still real only as far as
+                    -- its exact current offers, not a recorded starter.
+                    local point=q.levelingOfferPoints and q.levelingOfferPoints[far.id]
+                    if not (q.journeyOffers[far.id]=="map_offer" and not (q.held or q.locked)
+                        and type(point)=="table" and point.map==far.map and point.stockAnonymous==true
+                        and id(point.catalogEntity) and safeTitle(point.catalogActor)
+                        and point.catalogActor==row.giver) then return end
+                end
                 offers=offers+1
                 if row.xpConfidence=="estimate" and id(row.xp) then estimated=estimated+row.xp
                 elseif row.xpConfidence=="none" then unknown=unknown+1 else return end
@@ -972,7 +982,8 @@ do
         local proof=read(AT.GetLevelingLocalPayoutEvidence,near,s,slots)
         if not (proof and proof.reported==row.xp and proof.count==1 and not proof.carriedPreparation) then return end
         local witness={otherId=far.id,quest=row.id,questName=row.name,actor=actor,localXP=row.xp,count=1,
-            remotePeak=bound,remoteEstimated=estimated,remoteUnknown=unknown,
+            remotePeak=bound,remoteEstimated=not unreported and estimated or nil,
+            remoteUnreported=unreported or nil,remoteUnknown=unknown,
             localContact={map=near.map,x=point.x,y=point.y}}
         s.levelingNextLevelRank=witness
         witness.applied=inside(witness,s)
@@ -1219,9 +1230,18 @@ do
         local first=candidates[1]
         local far=first and first.area
         if not (current(snapshot) and id(slots) and first and first.tier==2
-            and far.prospects and not far.here and not far.offerComparison) then return end
-        if far.preferredVerified==0 and id(far.preferredEstimated) then
-            return preferReportedOverEstimate(candidates,snapshot,slots)
+            and far.prospects and not far.here) then return end
+        -- A wider area with wholly unreported XP remains a valid
+        -- longer-term option. Only its volume promotion over this exact
+        -- current zone may yield to a fully witnessed next-level pickup.
+        local offer=far.offerComparison
+        local unreported=offer and offer.otherId==snapshot.currentPlaceID
+            and snapshot.historyLoaded==true and not snapshot.localStarterUnreadable
+            and snapshot.level<60 and far.preferredVerified==0 and far.preferredEstimated==0
+            and id(far.preferredCount) and far.preferredUnknown==far.preferredCount
+        if offer and not unreported then return end
+        if unreported or far.preferredVerified==0 and id(far.preferredEstimated) then
+            return preferReportedOverEstimate(candidates,snapshot,slots,unreported)
         end
         if not (far.preferredUnknown==0 and far.preferredEstimated==0 and far.preferredCount-far.preferredZero>=2
             and far.preferredCount-far.preferredZero<=16) then return end
@@ -2527,6 +2547,9 @@ function AT.FormatLevelingDecisionLine(receipt)
         if advance.mixedHorizon then
             return ("%s: %s XP after a local hand-in can cover your next level. %s needs work across extra zones to reach it.")
                 :format(a.name,rewardNumber(advance.localXP),b.name)
+        elseif advance.remoteUnreported then
+            return ("%s: one local hand-in can cover your next level (%s reported XP). %s has more confirmed starts; XP not reported.")
+                :format(a.name,rewardNumber(advance.localXP),b.name)
         elseif advance.remoteEstimated then
             return ("%s: %s reported XP from one local hand-in can cover your next level. %s has no reported rewards.")
                 :format(a.name,rewardNumber(advance.localXP),b.name)
@@ -2599,6 +2622,9 @@ local function showDecisionReceipt(button)
         tip:AddLine(("%s: %s reported XP after hand-in here. %s offers %s total reported XP, but ordinary work plus any one proved extra chart adds at most %s. Travel time is unknown.")
             :format(advance.questName,rewardNumber(advance.localXP),decision.compared.name,rewardNumber(advance.remoteXP),
                 rewardNumber(advance.singleChartBound)),.85,.84,.75,true)
+    elseif advance and advance.remoteUnreported then
+        tip:AddLine(("%s: %s reported XP after hand-in. Your pickup, work and hand-in are in this zone. %s has more confirmed starts, but their XP is not reported. No travel-time comparison.")
+            :format(advance.questName,rewardNumber(advance.localXP),decision.compared.name),.85,.84,.75,true)
     elseif advance and advance.remoteEstimated then
         tip:AddLine(("%s: %s reported XP after hand-in. The confirmed pickup is nearby, and its recorded work and recipient are in this zone. %s only has estimated or unknown rewards. No travel-time comparison.")
             :format(advance.questName,rewardNumber(advance.localXP),decision.compared.name),.85,.84,.75,true)
@@ -6843,7 +6869,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
                 local n=r.localNextLevel.count
                 comparison=fmt(r.localNextLevel.localXP)..(n>=3 and (" XP after %d hand-ins"):format(n)
                     or n==2 and " XP after two hand-ins" or " XP after one hand-in")
-                upside=r.compared.name..(r.localNextLevel.remoteEstimated and " / rewards not reported" or " / more total XP")
+                upside=r.compared.name..((r.localNextLevel.remoteUnreported or r.localNextLevel.remoteEstimated)
+                    and " / rewards not reported" or " / more total XP")
             elseif r and r.localPayout then
                 comparison=fmt(r.localPayout.reported)..(r.localPayout.nearbyGroup
                     and " XP (group)" or " XP reported here")

@@ -3159,6 +3159,63 @@ function AT.ReadTanarisSamplingAdvance(old)
     if credited and pending and seen[8523] then return nextPoint end
 end
 
+do
+local verifiedWatchPairs={
+    [953]={1439,"Alliance"}, [3881]={1449}, [4503]={1449}, [871]={1413,"Horde"},
+}
+function AT.HasVerifiedPairedWatchAdvance(id,map)
+    local q=verifiedWatchPairs[id]
+    return q~=nil and (map==nil or q[1]==map)
+end
+
+function AT.ReadVerifiedPairedWatchAdvance(id,old)
+    local q=verifiedWatchPairs[id]
+    if not (q and isType(old,"table") and old.map==q[1] and (not q[2] or call(UnitFactionGroup,"player")==q[2])) then return end
+    local map=q[1]
+    local p=AT.ReadAutomaticExteriorPoint(id,map,"nearby")
+    if not p or p.x==old.x and p.y==old.y then return end
+    local db=AT.NQTDB
+    local pair=db and db.ExactDuplicateApproaches and db.ExactDuplicateApproaches[id]
+    local third=id==871 and db and db.ObjectiveSpots and db.ObjectiveSpots[id] and db.ObjectiveSpots[id][3]
+    local rows=call(Q.GetQuestObjectives,id)
+    if not (isType(pair,"table") and #pair==2 and isType(rows,"table") and #rows==(third and 3 or 2)
+        and (id~=871 or third)) then return end
+    local seen,prior,nextPoint={},false,false
+    for _,o in ipairs(rows) do
+        local kind=field(o,"type")
+        if kind=="gameObject" then kind="object" end
+        if kind~="item" and kind~="monster" and kind~="object" then return end
+        local entity,blocked=liveObjectiveID(id,o,kind)
+        local count,have,finished=field(o,"numRequired"),field(o,"numFulfilled"),field(o,"finished")
+        local record,alias=rawget(o,"objectiveID"),rawget(o,"objectiveId")
+        if blocked or not validID(entity) or not validID(count) or not finite(have) or have%1~=0
+            or have<0 or have>count or not isType(finished,"boolean") or finished~=(have==count)
+            or not ordinary(record) or not ordinary(alias) or record~=nil and not validID(record)
+            or alias~=nil and (not validID(alias) or record~=nil and record~=alias) then return end
+        record=record or alias
+        local hit
+        for k=1,third and 3 or 2 do
+            local ref=k==3 and third or pair[k]
+            if ref[1]==kind and ref[2]==entity and ref[3]==count and (ref[6]==nil or record==ref[6]) then hit=k;break end
+        end
+        if not hit or seen[hit] or hit==3 and not finished then return end
+        seen[hit]=true
+        local ref=hit==3 and third or pair[hit]
+        local a,b=false,false
+        for _,spot in ipairs(ref[4]) do
+            if spot[1]==map then
+                if spot[2]==old.x and spot[3]==old.y then a=true end
+                if spot[2]==p.x and spot[3]==p.y then b=true end
+            end
+        end
+        if a then if not finished or prior or hit==3 then return end;prior=true end
+        if b then if finished or nextPoint or hit==3 then return end;nextPoint=true end
+        if not finished and not b then return end
+    end
+    if prior and nextPoint then return p end
+end
+end
+
 -- A selected native objective can resume its own exterior route after
 -- a taxi. Selection remains with the stock actor; do not add a watch,
 -- change tracking or infer a different objective from a chart transition.
