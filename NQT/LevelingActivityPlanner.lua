@@ -1666,6 +1666,8 @@ local function samePayoutContact(a,b)
 end
 local function circuitCompatible(a,b)
     if a.proof.questID==b.proof.questID or a.proof.title==b.proof.title then return end
+    if a.stockCircuitPartner and a.stockCircuitPartner~=b.proof.questID
+        or b.stockCircuitPartner and b.stockCircuitPartner~=a.proof.questID then return end
     if (a.dungeonSource or b.dungeonSource) and not (a.exactCounters and b.exactCounters) then return end
     for item in pairs(a.items) do if b.items[item] then return end end
     -- Frozen authored dependencies may also expose two simultaneously
@@ -1703,7 +1705,18 @@ end
 -- A dungeon-origin reward can join a local hand-in only after the
 -- native quest log has already settled its completed objectives. No
 -- instance entry, new offer, future payout or chart outside this stop.
-local function exactDungeonCircuitMember(s,c,source,e)
+-- Exact independently held, same-recipient one-time pairs with nonoverlapping
+-- counters. The catalog ancestry is incomplete: it cannot qualify a new
+-- stock pair just because it does not record a dependency. Only the missing
+-- alias arm consumes this evidence; existing enriched pairs are unchanged.
+local stockReadyCircuitPartners={
+    [4729]=4862,[4862]=4729, -- Kibler, Blackrock Spire.
+    [4768]=7201,[7201]=4768, -- Shadowmage Vivian Lagrave, Spire / Depths.
+    [95787]=95788,[95788]=95787, -- Loremaster Dibbs, The Drowned City.
+    [4286]=3823, -- Oralius, Depths and a separate outdoor quest.
+    [6163]=6042, -- Nathanos Blightcaller, Stratholme and separate outdoor work.
+}
+local function exactDungeonCircuitMember(s,c,source,e,group)
     local Q=C_QuestLog
     local v=e.proof
     local q=v.questID
@@ -1723,10 +1736,17 @@ local function exactDungeonCircuitMember(s,c,source,e)
         and get(Q.IsFailed,q)==false and get(Q.ReadyForTurnIn,q)==true) then return end
     local index=get(Q.GetLogIndexForQuestID,q)
     local native=id(index) and index<=512 and get(Q.GetInfo,index)
-    local done=payoutField(native,"isComplete")
-    return payoutField(native,"questID")==q and payoutField(native,"title")==v.title
+    if not (payoutField(native,"questID")==q and payoutField(native,"title")==v.title
         and payoutField(native,"isHeader")==false and payoutField(native,"isHidden")==false
-        and payoutField(native,"isTask")==false and payoutField(native,"level")==def[2] and (done==true or done==1)
+        and payoutField(native,"isTask")==false and payoutField(native,"level")==def[2]) then return end
+    local done=native.isComplete
+    if not ordinary(done) then return end
+    if done==true or done==1 then return true end
+    local partner=stockReadyCircuitPartners[q]
+    if done~=nil or c.stockQuestInfoReady~=true or not partner then return end
+    for _,other in ipairs(group) do
+        if other.proof.questID==partner then e.stockCircuitPartner=partner;return true end
+    end
 end
 local function readyCircuit(s,c,sources,eligible,gap)
     local locale=get(GetLocale)
@@ -1754,7 +1774,7 @@ local function readyCircuit(s,c,sources,eligible,gap)
                 local v=e.proof
                 local dungeon=not v.outdoor
                 local src=sources.byQuest[v.questID]
-                if not dungeon or outside and exactDungeonCircuitMember(s,c,src,e) then
+                if not dungeon or outside and exactDungeonCircuitMember(s,c,src,e,g) then
                     e.items,e.exactCounters=circuitRequirements(v,dungeon,includesDungeon)
                     e.dungeonSource=dungeon and src.place or nil
                     if e.items then proven[#proven+1]=e end

@@ -7,7 +7,8 @@ local xpListening=false
 local masked={}
 local stockHooks=setmetatable({},{__mode="k"})
 local confirmedToken
-local namedDriver,namedElapsed
+local namedDriver,namedElapsed,namedWatchScope
+local ownHealthRefresh={}
 local namedBars,namedCache={},setmetatable({},{__mode="k"})
 local namedMasks,namedHooks,namedWriting={},setmetatable({},{__mode="k"})
 local settingMode,leasePending,writing,rangeMode
@@ -33,7 +34,8 @@ local function isCombat()
     return safe(InCombatLockdown)==true
 end
 local function outdoor()
-    return safe(IsInInstance)~=true
+    local inside=safe(IsInInstance)
+    return inside~=true,inside==false
 end
 local function setPetCVar(key,value)
     if writing then return false end
@@ -475,7 +477,7 @@ refreshOwnHealth=function()
     local maximum=read(UnitHealthMax,"pet","number")
     ownHealthReady=paintHealth(bar,"pet",health,maximum)==true
     renderStatus=not ownHealthReady and "WoW did not supply a displayable health value" or nil
-    return ownHealthReady
+    return ownHealthReady,finite(health) and finite(maximum) and maximum>0
 end
 
 local function nameKey(s)
@@ -629,7 +631,24 @@ local function updateNamed(token,plate)
     replaceNamedArt(e)
     d:Show()
 end
+-- Only a successfully scanned, currently armed named observer can stand
+-- in for an unrelated own-health refresh. Options and lifecycle events
+-- still take the full synchronous path.
+local function namedWatchCurrent(scope)
+    local api,db,owner=C_NamePlate,AT.db,AT.char
+    return scope and public(api) and type(api)=="table" and rawequal(api,scope.api)
+        and rawequal(api.GetNamePlates,scope.list) and rawequal(api.GetNamePlateForUnit,scope.byUnit)
+        and rawequal(UnitGUID,scope.guid) and rawequal(UnitName,scope.name) and rawequal(UnitIsUnit,scope.unit)
+        and public(db) and type(db)=="table" and rawequal(db,scope.db)
+        and public(owner) and type(owner)=="table" and rawequal(owner,scope.owner)
+        and public(db.petBarFriendlyNames) and db.petBarFriendlyNames==scope.names
+        and public(db.petBarWidth) and db.petBarWidth==scope.width
+        and public(db.petBarHeight) and db.petBarHeight==scope.height
+        and public(db.petBarShowPercent) and db.petBarShowPercent==scope.percent
+        and public(db.petBarExtendedRange) and db.petBarExtendedRange==scope.extended
+end
 local function syncNamed(wanted)
+    namedWatchScope=nil
     if not wanted then
         for plate in pairs(namedBars) do dropNamed(plate) end
         if namedDriver then namedDriver:UnregisterAllEvents();namedDriver:SetScript("OnUpdate",nil) end
@@ -661,13 +680,26 @@ local function syncNamed(wanted)
             end
         end
         for plate in pairs(namedBars) do if not seen[plate] then dropNamed(plate) end end
+        if type(list)~="table" then namedWatchScope=nil;return end
+        return true
     end
     namedElapsed=0
     namedDriver:SetScript("OnUpdate",function(_,dt)
         namedElapsed=namedElapsed+dt
         if namedElapsed>=.12 then namedElapsed=0;scan() end
     end)
-    scan()
+    if scan() then
+        local api,db,owner=C_NamePlate,AT.db,AT.char
+        if public(api) and type(api)=="table" and public(owner) and type(owner)=="table"
+            and type(api.GetNamePlates)=="function" and type(api.GetNamePlateForUnit)=="function"
+            and public(db.petBarFriendlyNames) and type(db.petBarFriendlyNames)=="string"
+            and public(db.petBarWidth) and public(db.petBarHeight)
+            and public(db.petBarShowPercent) and public(db.petBarExtendedRange) then
+            namedWatchScope={api=api,list=api.GetNamePlates,byUnit=api.GetNamePlateForUnit,
+                guid=UnitGUID,name=UnitName,unit=UnitIsUnit,db=db,owner=owner,names=db.petBarFriendlyNames,
+                width=db.petBarWidth,height=db.petBarHeight,percent=db.petBarShowPercent,extended=db.petBarExtendedRange}
+        end
+    end
 end
 
 local function scheduleBootstrap()
@@ -755,10 +787,10 @@ local function petEvent(_,event,unit)
         if AT.db.petBarEnabled==true and outdoor() and read(UnitExists,"pet","boolean")==true then filterExistingPlates() end
         scheduleBootstrap()
     elseif (event=="UNIT_HEALTH" or event=="UNIT_MAXHEALTH" or event=="UNIT_NAME_UPDATE") and unit=="pet" then
-        AT.RefreshPetBar()
+        AT.RefreshPetBar(event~="UNIT_NAME_UPDATE" and ownHealthRefresh or nil)
     end
 end
-function AT.RefreshPetBar()
+function AT.RefreshPetBar(reason)
     if not events or writing then return end
     local addonEnabled=AT.db and AT.db.enabled~=false
     local enabled=addonEnabled and AT.db.petBarEnabled==true
@@ -772,10 +804,16 @@ function AT.RefreshPetBar()
     local named=next(namesWanted)~=nil and C_NamePlate~=nil
     -- The native pet category is not a substitute for an inaccessible
     -- overhead bar in instances. Release only the setting NQT enabled.
-    local ownWanted=enabled and outdoor() and read(UnitExists,"pet","boolean")==true or false
+    local isOutdoor,knownOutdoor
+    if enabled then isOutdoor,knownOutdoor=outdoor() end
+    local ownWanted=isOutdoor and read(UnitExists,"pet","boolean")==true or false
     syncPetCVar(ownWanted or named and outdoor())
     syncNamedRange(named and outdoor() and AT.db.petBarExtendedRange==true)
-    syncNamed(named)
+    local scope=reason==ownHealthRefresh and ownWanted and knownOutdoor and named and ownHealthReady
+        and anchoredPlate and not namedBars[anchoredPlate] and public(anchoredToken)
+        and type(anchoredToken)=="string" and anchoredToken~="pet" and namedWatchScope
+    local deferNamed=scope and namedWatchCurrent(scope)
+    if not deferNamed then syncNamed(named) end
     if not ownWanted then restoreAllArt() end
     if not enabled and not named then
         bootstrapGeneration=(bootstrapGeneration or 0)+1
@@ -804,10 +842,15 @@ function AT.RefreshPetBar()
         if ownWanted then filterExistingPlates() end
     end
     if not enabled or read(UnitExists,"pet","boolean")~=true then
+        if deferNamed then syncNamed(named) end
         detach()
         return
     end
     local plate,token=petPlate()
+    if deferNamed and (plate~=anchoredPlate or token~=anchoredToken or not namedWatchCurrent(scope)) then
+        syncNamed(named)
+        deferNamed=nil
+    end
     if not plate then detach();return end
     if not bar then
         local ok,made=pcall(createBar)
@@ -816,7 +859,9 @@ function AT.RefreshPetBar()
     end
     if not bindToPlate(plate,token) then renderStatus="could not position the bar";return end
     refreshPetXP()
-    if not refreshOwnHealth() then
+    local healthReady,publicHealth=refreshOwnHealth()
+    if deferNamed and (not publicHealth or not namedWatchCurrent(scope)) then syncNamed(named) end
+    if not healthReady then
         bar:Hide()
         restorePetLabels()
         return

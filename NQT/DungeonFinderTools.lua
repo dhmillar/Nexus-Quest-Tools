@@ -222,7 +222,8 @@ function AT.GetDungeonFinderSnapshot(selectedRole,selectedClass,search,onlyMine,
     local q=type(search)=="string" and search:lower():match("^%s*(.-)%s*$") or ""
     local seen={}
     local zone=onlyZone and currentZone() or nil
-    for i=1,#ids do
+    local zoneUnavailable=zone~=nil and next(zone)==nil
+    for i=1,zoneUnavailable and 0 or #ids do
         local id=field(ids,i)
         if type(id)=="number" and id>0 and not seen[id] then
             seen[id]=true
@@ -254,7 +255,7 @@ function AT.GetDungeonFinderSnapshot(selectedRole,selectedClass,search,onlyMine,
         if a.name~=b.name then return a.name<b.name end
         return a.id<b.id
     end)
-    return filtered,available,own,nil,selectedClass,totals
+    return filtered,available,own,nil,selectedClass,totals,zoneUnavailable
 end
 -- Reports only area labels and totals, never character names. No /who
 -- requests or guesses from the activity name.
@@ -594,7 +595,7 @@ local function redraw(browse,nativeRebuilt)
     panel.empty:Hide()
     if not panel:IsShown() then return end
     if browse.searching or browse.searchFailed then updateRoleTotals(nil);return end
-    local rows,allowed,_,why,validClass,totals=AT.GetDungeonFinderSnapshot(role,class,query,false,inZone)
+    local rows,allowed,_,why,validClass,totals,zoneUnavailable=AT.GetDungeonFinderSnapshot(role,class,query,false,inZone)
     class=validClass or class
     updateRoleTotals(totals)
     panel.allowed=allowed
@@ -605,12 +606,17 @@ local function redraw(browse,nativeRebuilt)
         return
     end
     if inZone and #rows==0 then
-        local report=zoneReport()
-        local label=report.same>0 and "Local listings excluded by the other filters."
-            or report.other>0 and "No reported locations are in your zone."
-            or report.missing>0 and "WoW did not report locations for these listings."
-            or "No listing locations available yet."
-        panel.empty:SetText(label)
+        if zoneUnavailable then
+            panel.empty:SetText((browse.totalResults or 0)>0 and "Current zone unavailable."
+                or "No listing locations available yet.")
+        else
+            local report=zoneReport()
+            local label=report.same>0 and "Local listings excluded by the other filters."
+                or report.other>0 and "No reported locations are in your zone."
+                or report.missing>0 and "WoW did not report locations for these listings."
+                or "No listing locations available yet."
+            panel.empty:SetText(label)
+        end
     else
         panel.empty:SetText("No solo players match these filters.")
     end

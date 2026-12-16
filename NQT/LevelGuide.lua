@@ -20209,12 +20209,15 @@ local function buildWindow()
             if w.temporaryDungeonReview then return end
             local r,p,q=w.result,w.dungeonPlan,w.selectedQuest
             local scope=r and r.levelingOfferIdentity
-            local check
+            local check,moneyCheck
             if p and scope and scope.owner==AT.char and p.id==w.renderedPlaceID then
                 if p.id=="dungeon:scholomance" and not q and p.entryBarrier then
                     check=AT.CheckScholomanceDoorBagChange
                 elseif p.id=="dungeon:dire maul" and p.paladinCharger and p.paladinCharger.questID==q then
                     check=AT.CheckPaladinChargerBagChange
+                elseif p.id=="dungeon:gnomeregan" and q==2951 and p.gnomereganGate
+                    and p.gnomereganGate.questID==q and p.gnomereganGate.fee==300 then
+                    check,moneyCheck=AT.CheckGnomereganGateBagChange,AT.CheckGnomereganGateMoneyChange
                 elseif p.id=="dungeon:gnomeregan" and q==2930 and p.gnomereganGate and p.gnomereganGate.questID==q then
                     local stage=p.gnomereganGate.stage
                     if stage=="white_missing" or stage=="card_unknown" or type(stage)=="string" and stage:match("^terminal_[a-d]$") then
@@ -20223,8 +20226,8 @@ local function buildWindow()
                 end
             end
             -- Keep the identity of a previously visible preparation, not its
-            -- carried count. Only the existing BAG event may dirty it.
-            w.browseDormantPrep=check and {result=r,scope=scope,place=p.id,quest=q,check=check} or nil
+            -- carried count or coin. Only their existing resource events may dirty it.
+            w.browseDormantPrep=check and {result=r,scope=scope,place=p.id,quest=q,check=check,moneyCheck=moneyCheck} or nil
         end
     end
     local function rememberCurrentBrowseTab()
@@ -20299,13 +20302,14 @@ local function buildWindow()
             w.selection,w.selectedQuest,w.browseQuest=choice and choice.place or rememberedBrowseArea(),nil,choice
             -- Recheck only the same dirty preparation before its ordinary
             -- Browse paint. If the census was rebuilt its new cache is enough.
-            if dormantPrep and dormantPrep.dirty and w.result==dormantPrep.result
+            if dormantPrep and (dormantPrep.dirty or dormantPrep.moneyDirty) and w.result==dormantPrep.result
                 and w.result.levelingOfferIdentity==dormantPrep.scope and dormantPrep.scope.owner==AT.char
                 and dormantPrep.place==w.selection and dormantPrep.quest==(choice and choice.id)
                 and (not choice or choice.owner==AT.char and choice.guid==dormantPrep.scope.guid)
                 and dormantPrep.scope.guid==safe(UnitGUID,"player")
                 and dormantPrep.scope.faction==safe(UnitFactionGroup,"player") then
-                safe(dormantPrep.check,w.result,dormantPrep.quest)
+                if dormantPrep.dirty then safe(dormantPrep.check,w.result,dormantPrep.quest) end
+                if dormantPrep.moneyDirty then safe(dormantPrep.moneyCheck,w.result) end
             end
             w.followSelection=w.selection~=nil
             local anchor=w.browseAreaScroll[mode]
@@ -21667,6 +21671,12 @@ local function buildWindow()
             return
         end
         if event=="PLAYER_MONEY" then
+            local dormantPrep=w.browseDormantPrep
+            if dormantPrep and dormantPrep.moneyCheck and w:IsShown() and w.mode=="questSearch"
+                and w.questSearchPanel and w.questSearchPanel:IsVisible() and dormantPrep.result==w.result
+                and dormantPrep.scope==w.result.levelingOfferIdentity and dormantPrep.scope.owner==AT.char then
+                dormantPrep.moneyDirty=true -- no coin or quest reads while Browse is covered
+            end
             if w:IsShown() and w.result and w.batchView and w.batchView:IsShown() then
                 safe(w.batchView.RefreshPayoutAffordability,w.batchView)
             end
