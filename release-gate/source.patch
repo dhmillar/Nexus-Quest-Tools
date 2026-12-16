@@ -1,181 +1,96 @@
-diff --git a/NQT/DungeonFinderTools.lua b/NQT/DungeonFinderTools.lua
---- a/NQT/DungeonFinderTools.lua
-+++ b/NQT/DungeonFinderTools.lua
-@@ -222,7 +222,8 @@
-     local q=type(search)=="string" and search:lower():match("^%s*(.-)%s*$") or ""
-     local seen={}
-     local zone=onlyZone and currentZone() or nil
--    for i=1,#ids do
-+    local zoneUnavailable=zone~=nil and next(zone)==nil
-+    for i=1,zoneUnavailable and 0 or #ids do
-         local id=field(ids,i)
-         if type(id)=="number" and id>0 and not seen[id] then
-             seen[id]=true
-@@ -254,7 +255,7 @@
-         if a.name~=b.name then return a.name<b.name end
-         return a.id<b.id
-     end)
--    return filtered,available,own,nil,selectedClass,totals
-+    return filtered,available,own,nil,selectedClass,totals,zoneUnavailable
- end
- -- Reports only area labels and totals, never character names. No /who
- -- requests or guesses from the activity name.
-@@ -594,7 +595,7 @@
-     panel.empty:Hide()
-     if not panel:IsShown() then return end
-     if browse.searching or browse.searchFailed then updateRoleTotals(nil);return end
--    local rows,allowed,_,why,validClass,totals=AT.GetDungeonFinderSnapshot(role,class,query,false,inZone)
-+    local rows,allowed,_,why,validClass,totals,zoneUnavailable=AT.GetDungeonFinderSnapshot(role,class,query,false,inZone)
-     class=validClass or class
-     updateRoleTotals(totals)
-     panel.allowed=allowed
-@@ -605,12 +606,17 @@
-         return
-     end
-     if inZone and #rows==0 then
--        local report=zoneReport()
--        local label=report.same>0 and "Local listings excluded by the other filters."
--            or report.other>0 and "No reported locations are in your zone."
--            or report.missing>0 and "WoW did not report locations for these listings."
--            or "No listing locations available yet."
--        panel.empty:SetText(label)
-+        if zoneUnavailable then
-+            panel.empty:SetText((browse.totalResults or 0)>0 and "Current zone unavailable."
-+                or "No listing locations available yet.")
-+        else
-+            local report=zoneReport()
-+            local label=report.same>0 and "Local listings excluded by the other filters."
-+                or report.other>0 and "No reported locations are in your zone."
-+                or report.missing>0 and "WoW did not report locations for these listings."
-+                or "No listing locations available yet."
-+            panel.empty:SetText(label)
-+        end
-     else
-         panel.empty:SetText("No solo players match these filters.")
-     end
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -20209,12 +20209,15 @@
-             if w.temporaryDungeonReview then return end
-             local r,p,q=w.result,w.dungeonPlan,w.selectedQuest
-             local scope=r and r.levelingOfferIdentity
--            local check
-+            local check,moneyCheck
-             if p and scope and scope.owner==AT.char and p.id==w.renderedPlaceID then
-                 if p.id=="dungeon:scholomance" and not q and p.entryBarrier then
-                     check=AT.CheckScholomanceDoorBagChange
-                 elseif p.id=="dungeon:dire maul" and p.paladinCharger and p.paladinCharger.questID==q then
-                     check=AT.CheckPaladinChargerBagChange
-+                elseif p.id=="dungeon:gnomeregan" and q==2951 and p.gnomereganGate
-+                    and p.gnomereganGate.questID==q and p.gnomereganGate.fee==300 then
-+                    check,moneyCheck=AT.CheckGnomereganGateBagChange,AT.CheckGnomereganGateMoneyChange
-                 elseif p.id=="dungeon:gnomeregan" and q==2930 and p.gnomereganGate and p.gnomereganGate.questID==q then
-                     local stage=p.gnomereganGate.stage
-                     if stage=="white_missing" or stage=="card_unknown" or type(stage)=="string" and stage:match("^terminal_[a-d]$") then
-@@ -20223,8 +20226,8 @@
-                 end
-             end
-             -- Keep the identity of a previously visible preparation, not its
--            -- carried count. Only the existing BAG event may dirty it.
--            w.browseDormantPrep=check and {result=r,scope=scope,place=p.id,quest=q,check=check} or nil
-+            -- carried count or coin. Only their existing resource events may dirty it.
-+            w.browseDormantPrep=check and {result=r,scope=scope,place=p.id,quest=q,check=check,moneyCheck=moneyCheck} or nil
-         end
-     end
-     local function rememberCurrentBrowseTab()
-@@ -20299,13 +20302,14 @@
-             w.selection,w.selectedQuest,w.browseQuest=choice and choice.place or rememberedBrowseArea(),nil,choice
-             -- Recheck only the same dirty preparation before its ordinary
-             -- Browse paint. If the census was rebuilt its new cache is enough.
--            if dormantPrep and dormantPrep.dirty and w.result==dormantPrep.result
-+            if dormantPrep and (dormantPrep.dirty or dormantPrep.moneyDirty) and w.result==dormantPrep.result
-                 and w.result.levelingOfferIdentity==dormantPrep.scope and dormantPrep.scope.owner==AT.char
-                 and dormantPrep.place==w.selection and dormantPrep.quest==(choice and choice.id)
-                 and (not choice or choice.owner==AT.char and choice.guid==dormantPrep.scope.guid)
-                 and dormantPrep.scope.guid==safe(UnitGUID,"player")
-                 and dormantPrep.scope.faction==safe(UnitFactionGroup,"player") then
--                safe(dormantPrep.check,w.result,dormantPrep.quest)
-+                if dormantPrep.dirty then safe(dormantPrep.check,w.result,dormantPrep.quest) end
-+                if dormantPrep.moneyDirty then safe(dormantPrep.moneyCheck,w.result) end
-             end
-             w.followSelection=w.selection~=nil
-             local anchor=w.browseAreaScroll[mode]
-@@ -21667,6 +21671,12 @@
-             return
-         end
-         if event=="PLAYER_MONEY" then
-+            local dormantPrep=w.browseDormantPrep
-+            if dormantPrep and dormantPrep.moneyCheck and w:IsShown() and w.mode=="questSearch"
-+                and w.questSearchPanel and w.questSearchPanel:IsVisible() and dormantPrep.result==w.result
-+                and dormantPrep.scope==w.result.levelingOfferIdentity and dormantPrep.scope.owner==AT.char then
-+                dormantPrep.moneyDirty=true -- no coin or quest reads while Browse is covered
-+            end
-             if w:IsShown() and w.result and w.batchView and w.batchView:IsShown() then
-                 safe(w.batchView.RefreshPayoutAffordability,w.batchView)
-             end
-diff --git a/NQT/LevelingActivityPlanner.lua b/NQT/LevelingActivityPlanner.lua
---- a/NQT/LevelingActivityPlanner.lua
-+++ b/NQT/LevelingActivityPlanner.lua
-@@ -1666,6 +1666,8 @@
- end
- local function circuitCompatible(a,b)
-     if a.proof.questID==b.proof.questID or a.proof.title==b.proof.title then return end
-+    if a.stockCircuitPartner and a.stockCircuitPartner~=b.proof.questID
-+        or b.stockCircuitPartner and b.stockCircuitPartner~=a.proof.questID then return end
-     if (a.dungeonSource or b.dungeonSource) and not (a.exactCounters and b.exactCounters) then return end
-     for item in pairs(a.items) do if b.items[item] then return end end
-     -- Frozen authored dependencies may also expose two simultaneously
-@@ -1703,7 +1705,18 @@
- -- A dungeon-origin reward can join a local hand-in only after the
- -- native quest log has already settled its completed objectives. No
- -- instance entry, new offer, future payout or chart outside this stop.
--local function exactDungeonCircuitMember(s,c,source,e)
-+-- Exact independently held, same-recipient one-time pairs with nonoverlapping
-+-- counters. The catalog ancestry is incomplete: it cannot qualify a new
-+-- stock pair just because it does not record a dependency. Only the missing
-+-- alias arm consumes this evidence; existing enriched pairs are unchanged.
-+local stockReadyCircuitPartners={
-+    [4729]=4862,[4862]=4729, -- Kibler, Blackrock Spire.
-+    [4768]=7201,[7201]=4768, -- Shadowmage Vivian Lagrave, Spire / Depths.
-+    [95787]=95788,[95788]=95787, -- Loremaster Dibbs, The Drowned City.
-+    [4286]=3823, -- Oralius, Depths and a separate outdoor quest.
-+    [6163]=6042, -- Nathanos Blightcaller, Stratholme and separate outdoor work.
+diff --git a/NQT/LevelGuideDungeonQuestDetail.lua b/NQT/LevelGuideDungeonQuestDetail.lua
+--- a/NQT/LevelGuideDungeonQuestDetail.lua
++++ b/NQT/LevelGuideDungeonQuestDetail.lua
+@@ -235,7 +235,59 @@
+ -- No current phase is inferred from an archived chain relation. Inspect
+ -- only the exact same-dungeon owned step. Unreadable or conflicting
+ -- live evidence may hide a map, but never sends the player to a starter.
+-local function focusedLivePhase(cache,q,place,result,who)
++-- The stock QuestInfo structure does not publish isComplete on these
++-- Forever builds. For this small independently signed set of linked
++-- follow-ups, report only the exact incomplete single objective. A
++-- current objective caption is not a location or a new action.
++local linkedStockWork={
++    [1200]={1198,"dungeon:blackfathom deeps","Alliance","item",5881,"Head of Kelris","Head of Twilight Lord Kelris"},
++    [6565]={6564,"dungeon:blackfathom deeps","Horde","monster",12902,"Lorgus Jett"},
++    [4768]={4769,"dungeon:blackrock spire","Horde","item",12358,"Darkstone Tablet"},
 +}
-+local function exactDungeonCircuitMember(s,c,source,e,group)
-     local Q=C_QuestLog
-     local v=e.proof
-     local q=v.questID
-@@ -1723,10 +1736,17 @@
-         and get(Q.IsFailed,q)==false and get(Q.ReadyForTurnIn,q)==true) then return end
-     local index=get(Q.GetLogIndexForQuestID,q)
-     local native=id(index) and index<=512 and get(Q.GetInfo,index)
--    local done=payoutField(native,"isComplete")
--    return payoutField(native,"questID")==q and payoutField(native,"title")==v.title
-+    if not (payoutField(native,"questID")==q and payoutField(native,"title")==v.title
-         and payoutField(native,"isHeader")==false and payoutField(native,"isHidden")==false
--        and payoutField(native,"isTask")==false and payoutField(native,"level")==def[2] and (done==true or done==1)
-+        and payoutField(native,"isTask")==false and payoutField(native,"level")==def[2]) then return end
-+    local done=native.isComplete
-+    if not ordinary(done) then return end
-+    if done==true or done==1 then return true end
-+    local partner=stockReadyCircuitPartners[q]
-+    if done~=nil or c.stockQuestInfoReady~=true or not partner then return end
-+    for _,other in ipairs(group) do
-+        if other.proof.questID==partner then e.stockCircuitPartner=partner;return true end
++local stockObjectiveFields={text=true,type=true,finished=true,numFulfilled=true,numRequired=true,objectiveType=true}
++local function linkedStockPending(q,root,place,result,stamp,row,index)
++    local witness=linkedStockWork[q.id]
++    if not (witness and get(root,"id")==witness[1] and get(place,"id")==witness[2]
++        and get(stamp,"faction")==witness[3] and get(root,"dungeonCatalogState")=="completed"
++        and get(get(result,"completed"),witness[1])==true and get(get(result,"completed"),q.id)==false
++        and get(stamp,"rawMapID")==get(result,"rawPlayerMap") and get(stamp,"level")==get(result,"level")
++        and get(row,"questLogIndex")==index and get(row,"isTask")==false
++        and plain(row.isComplete) and row.isComplete==nil) then return end
++    local proof=get(get(AT.ForeverLevelGuideQuests,q.id),10)
++    local objective=get(proof,1)
++    if not (objective and #proof==1 and get(objective,1)==(witness[4]=="item" and 2 or 1)
++        and get(objective,2)==witness[5] and get(objective,3)==1
++        and get(get(AT.ForeverLevelGuideQuests,q.id),9)==q.name
++        and get(get(AT.ForeverLevelGuideQuests,witness[1]),9)==get(root,"name")) then return end
++    if type(GetBuildInfo)~="function" then return end
++    local ok,version,build=pcall(GetBuildInfo)
++    if not (ok and plain(version) and version=="1.60.1" and plain(build)) then return end
++    build=tonumber(build)
++    if build~=71139 and build~=71309 and build~=71346 then return end
++    local locale=call(GetLocale)
++    if locale~="enUS" and locale~="enGB" then return end
++    local name,kind=witness[6],witness[4]
++    local authored
++    if kind=="item" then authored=get(AT.ForeverQuestItemNames,witness[5])
++    else authored=get(get(get(AT.QuestMobData,"creatures"),witness[5]),1) end
++    if authored~=name then return end
++    local rows=call(C_QuestLog and C_QuestLog.GetQuestObjectives,q.id)
++    local one=get(rows,1)
++    if not (type(one)=="table" and getmetatable(rows)==nil and getmetatable(one)==nil and next(rows)==1 and next(rows,1)==nil) then return end
++    for key in pairs(one) do if not (plain(key) and stockObjectiveFields[key]) then return end end
++    if get(one,"type")~=kind or get(one,"finished")~=false or get(one,"numRequired")~=1
++        or get(one,"numFulfilled")~=0 or not plain(one.objectiveType)
++        or one.objectiveType~=nil and one.objectiveType~=(kind=="item" and 1 or 0) then return end
++    local caption=get(one,"text")
++    local tail=kind=="monster" and " slain: 0/1" or ": 0/1"
++    local alias=witness[7]
++    if caption~=name..tail and not (kind=="item" and (caption=="0/1 "..name
++        or alias and (caption==alias..tail or caption=="0/1 "..alias))) then return end
++    return {phase="objectives",text="Current objective: "..(kind=="monster" and ("Defeat "..name) or name)..
++        " (0/1).\nObjective location not verified."}
++end
++
++local function focusedLivePhase(cache,q,place,result,who,root)
+     local quest=id(get(q,"id"))
+     local state=get(q,"dungeonCatalogState")
+     if not (quest and get(q,"held")==true and state~="restricted") then return end
+@@ -266,10 +318,15 @@
+         and call(Q.IsQuestDisabledForSession,quest)==false and call(Q.IsFailed,quest)==false
+         and call(Q.IsQuestFlaggedCompleted,quest)==false and not (get(get(result,"retiredPending"),quest)
+             or get(get(result,"hiddenQuestIDs"),quest) or get(q,"journeyUnavailable") or get(q,"journeyFailed"))
+-        and (phase=="turn_in" and (native==true or native==1)
+-            or phase=="objectives" and (native==false or native==0)
+-                and (get(row,"isComplete")==false or get(row,"isComplete")==0))
+-    if not live then
++    if live and phase=="objectives" and native==false then
++        local pending=linkedStockPending(q,root,place,result,stamp,row,index)
++        -- Don't retain the new result across paints or derive a map from
++        -- this caption. Revalidate only the already-visible linked child.
++        if pending then return pending end
 +    end
- end
- local function readyCircuit(s,c,sources,eligible,gap)
-     local locale=get(GetLocale)
-@@ -1754,7 +1774,7 @@
-                 local v=e.proof
-                 local dungeon=not v.outdoor
-                 local src=sources.byQuest[v.questID]
--                if not dungeon or outside and exactDungeonCircuitMember(s,c,src,e) then
-+                if not dungeon or outside and exactDungeonCircuitMember(s,c,src,e,g) then
-                     e.items,e.exactCounters=circuitRequirements(v,dungeon,includesDungeon)
-                     e.dungeonSource=dungeon and src.place or nil
-                     if e.items then proven[#proven+1]=e end
++    if not (live and (phase=="turn_in" and (native==true or native==1)
++        or phase=="objectives" and (native==false or native==0)
++            and (get(row,"isComplete")==false or get(row,"isComplete")==0))) then
+         return {phase="unknown",text="Current quest phase not verified."}
+     end
+     local proof=call(AT.GetLevelGuideDungeonDossierLocation,q)
+@@ -438,7 +495,7 @@
+     if not restricted and #(cache.places or {})==0 then
+         item=itemStarter(node.id,result,scoped,cache.reason,who)
+     end
+-    local phase=node.id~=quest and focusedLivePhase(cache,scoped,place,result,who) or nil
++    local phase=node.id~=quest and focusedLivePhase(cache,scoped,place,result,who,q) or nil
+     if not phase and node.id~=quest and not scoped and review then
+         phase=externalObjectivePhase(q,node,place,result,who,review)
+         -- A proved current recipient does not depend on an old pickup map.
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -183,154 +98,140 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2007
-+## Version: 1.5.2008
+-## Version: 1.5.2008
++## Version: 1.5.2009
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/PetBar.lua b/NQT/PetBar.lua
---- a/NQT/PetBar.lua
-+++ b/NQT/PetBar.lua
-@@ -7,7 +7,8 @@
- local masked={}
- local stockHooks=setmetatable({},{__mode="k"})
- local confirmedToken
--local namedDriver,namedElapsed
-+local namedDriver,namedElapsed,namedWatchScope
-+local ownHealthRefresh={}
- local namedBars,namedCache={},setmetatable({},{__mode="k"})
- local namedMasks,namedHooks,namedWriting={},setmetatable({},{__mode="k"})
- local settingMode,leasePending,writing,rangeMode
-@@ -33,7 +34,8 @@
-     return safe(InCombatLockdown)==true
- end
- local function outdoor()
--    return safe(IsInInstance)~=true
-+    local inside=safe(IsInInstance)
-+    return inside~=true,inside==false
- end
- local function setPetCVar(key,value)
-     if writing then return false end
-@@ -475,7 +477,7 @@
-     local maximum=read(UnitHealthMax,"pet","number")
-     ownHealthReady=paintHealth(bar,"pet",health,maximum)==true
-     renderStatus=not ownHealthReady and "WoW did not supply a displayable health value" or nil
--    return ownHealthReady
-+    return ownHealthReady,finite(health) and finite(maximum) and maximum>0
- end
- 
- local function nameKey(s)
-@@ -629,7 +631,24 @@
-     replaceNamedArt(e)
-     d:Show()
- end
-+-- Only a successfully scanned, currently armed named observer can stand
-+-- in for an unrelated own-health refresh. Options and lifecycle events
-+-- still take the full synchronous path.
-+local function namedWatchCurrent(scope)
-+    local api,db,owner=C_NamePlate,AT.db,AT.char
-+    return scope and public(api) and type(api)=="table" and rawequal(api,scope.api)
-+        and rawequal(api.GetNamePlates,scope.list) and rawequal(api.GetNamePlateForUnit,scope.byUnit)
-+        and rawequal(UnitGUID,scope.guid) and rawequal(UnitName,scope.name) and rawequal(UnitIsUnit,scope.unit)
-+        and public(db) and type(db)=="table" and rawequal(db,scope.db)
-+        and public(owner) and type(owner)=="table" and rawequal(owner,scope.owner)
-+        and public(db.petBarFriendlyNames) and db.petBarFriendlyNames==scope.names
-+        and public(db.petBarWidth) and db.petBarWidth==scope.width
-+        and public(db.petBarHeight) and db.petBarHeight==scope.height
-+        and public(db.petBarShowPercent) and db.petBarShowPercent==scope.percent
-+        and public(db.petBarExtendedRange) and db.petBarExtendedRange==scope.extended
+diff --git a/NQT/PlayerILVL.lua b/NQT/PlayerILVL.lua
+--- a/NQT/PlayerILVL.lua
++++ b/NQT/PlayerILVL.lua
+@@ -162,6 +162,12 @@
+ local bottomInset=20
+ local textMin,textMax,textStep=85,160,5
+ local textPrefs={pct=100,tableTop=92}
++local function textKeyOwner(scope)
++    return scope and AT.db==scope.db and AT.char==scope.char and AT.db.enabled==true
++        and AT.db.playerILVLEnabled==true and scope.window==window and scope.drawer==textPrefs.drawer
++        and scope.slider==textPrefs.slider and safe(scope.window.IsVisible,scope.window)==true
++        and safe(scope.drawer.IsVisible,scope.drawer)==true and safe(scope.slider.IsVisible,scope.slider)==true
 +end
- local function syncNamed(wanted)
-+    namedWatchScope=nil
-     if not wanted then
-         for plate in pairs(namedBars) do dropNamed(plate) end
-         if namedDriver then namedDriver:UnregisterAllEvents();namedDriver:SetScript("OnUpdate",nil) end
-@@ -661,13 +680,26 @@
-             end
-         end
-         for plate in pairs(namedBars) do if not seen[plate] then dropNamed(plate) end end
-+        if type(list)~="table" then namedWatchScope=nil;return end
-+        return true
+ local function textPercent(n)
+     if not finite(n) then return 100 end
+     return math.max(textMin,math.min(textMax,math.floor(n/textStep+.5)*textStep))
+@@ -443,7 +449,26 @@
      end
-     namedElapsed=0
-     namedDriver:SetScript("OnUpdate",function(_,dt)
-         namedElapsed=namedElapsed+dt
-         if namedElapsed>=.12 then namedElapsed=0;scan() end
-     end)
--    scan()
-+    if scan() then
-+        local api,db,owner=C_NamePlate,AT.db,AT.char
-+        if public(api) and type(api)=="table" and public(owner) and type(owner)=="table"
-+            and type(api.GetNamePlates)=="function" and type(api.GetNamePlateForUnit)=="function"
-+            and public(db.petBarFriendlyNames) and type(db.petBarFriendlyNames)=="string"
-+            and public(db.petBarWidth) and public(db.petBarHeight)
-+            and public(db.petBarShowPercent) and public(db.petBarExtendedRange) then
-+            namedWatchScope={api=api,list=api.GetNamePlates,byUnit=api.GetNamePlateForUnit,
-+                guid=UnitGUID,name=UnitName,unit=UnitIsUnit,db=db,owner=owner,names=db.petBarFriendlyNames,
-+                width=db.petBarWidth,height=db.petBarHeight,percent=db.petBarShowPercent,extended=db.petBarExtendedRange}
+     if e=="PLAYER_REGEN_DISABLED" then
+         pending=nil;clearTimer()
+-        if shown(textPrefs.drawer) and textPrefs.slider and textPrefs.slider.EnableKeyboard then textPrefs.slider:EnableKeyboard(false) end
++        local scope=textPrefs.keyboardOwner
++        textPrefs.keyboardOwner=nil
++        local s=textPrefs.slider
++        if shown(textPrefs.drawer) and s and type(s.EnableKeyboard)=="function" then
++            local prior=textPrefs.resumeKeyboard
++            local owned=textKeyOwner(scope)
++            local arming=owned or textKeyOwner(prior)
++            local was=arming and safe(s.IsKeyboardEnabled,s)
++            local off=pcall(s.EnableKeyboard,s,false)
++            if owned and was==true and off then textPrefs.resumeKeyboard=scope
++            elseif not off or not prior or not arming or was~=false then textPrefs.resumeKeyboard=nil end
++        else textPrefs.resumeKeyboard=nil end
++    elseif e=="PLAYER_REGEN_ENABLED" then
++        local scope=textPrefs.resumeKeyboard
++        textPrefs.resumeKeyboard=nil
++        if textKeyOwner(scope) and safe(InCombatLockdown)==false then
++            local s=scope.slider
++            if safe(s.IsKeyboardEnabled,s)==false and type(s.EnableKeyboard)=="function"
++                and pcall(s.EnableKeyboard,s,true) then textPrefs.keyboardOwner=scope end
 +        end
+     end
+     paint();paintHover()
+     if interest() then schedule() end
+@@ -522,7 +547,13 @@
+     local less=button(drawer,"NQTPlayerILVLTextLess","−",25,21);less:SetPoint("TOPLEFT",12,-32)
+     local more=button(drawer,"NQTPlayerILVLTextMore","+",25,21);more:SetPoint("TOPRIGHT",-12,-32)
+     local function setControlKey(on)
+-        if slider.EnableKeyboard then slider:EnableKeyboard(on and not combat()) end
++        textPrefs.keyboardOwner,textPrefs.resumeKeyboard=nil,nil
++        if type(slider.EnableKeyboard)=="function" then
++            local want=on and safe(InCombatLockdown)==false
++            if pcall(slider.EnableKeyboard,slider,not not want) and want and type(AT.char)=="table" and AT.db then
++                textPrefs.keyboardOwner={db=AT.db,char=AT.char,window=window,drawer=drawer,slider=slider}
++            end
++        end
+         safe(slider.SetPropagateKeyboardInput,slider,true)
+     end
+     local function showTextDrawer(on)
+diff --git a/NQT/QuestStartAlert.lua b/NQT/QuestStartAlert.lua
+--- a/NQT/QuestStartAlert.lua
++++ b/NQT/QuestStartAlert.lua
+@@ -315,7 +315,22 @@
+         end
+     ]])
+     RegisterStateDriver(button,"startercombat","[combat] locked; free")
++    -- A rejected manual click can leave a verified queued offer behind the
++    -- old popup. Recover only the two independently signed native starters.
++    local queueWitness={[11446]=4264,[5791]=1100}
++    local rejected
++    local function sameRecovery(r)
++        return r and enabled() and active==nil and not button:IsShown()
++            and AT.db==r.db and AT.char==r.character and offers==r.queue
++            and offers[1]==r.head and offers[2]==r.next
 +    end
++    local function stillRetired(head)
++        return call(C_Item and C_Item.GetItemCount,head.item,false,false,false,false)==0
++            or call(quests.IsOnQuest,head.quest)==true
++            or call(quests.IsQuestFlaggedCompleted,head.quest)==true
++    end
+     button:SetScript("PreClick",function(_,key)
++        rejected=nil
+         if locked() then return end
+         local offer=active
+         if not offer then hide(); return end
+@@ -326,10 +341,32 @@
+         end
+         local _,starters=snapshot(function(item) return item==offer.item end)
+         local entry=starters[offer.item]
+-        if not enabled() or not entry or entry.quest~=offer.quest then hide() end
++        if not enabled() or not entry or entry.quest~=offer.quest then
++            local head,nextOffer=offers[1],offers[2]
++            if key=="LeftButton" and enabled() and readable(AT.char,"table")
++                and head and nextOffer and head.item==offer.item and head.quest==offer.quest
++                and queueWitness[head.item]==head.quest and queueWitness[nextOffer.item]==nextOffer.quest then
++                rejected={db=AT.db,character=AT.char,queue=offers,head=head,next=nextOffer}
++            end
++            hide()
++        end
+     end)
+     button:SetScript("PostClick",function(_,key)
+-        if key=="RightButton" and not locked() then refresh() end
++        local r=rejected
++        rejected=nil
++        if key=="RightButton" and not locked() then refresh();return end
++        if key~="LeftButton" or not sameRecovery(r) or call(InCombatLockdown)~=false
++            or call(UnitFactionGroup,"player")~="Alliance" or not stillRetired(r.head) then return end
++        local _,starters=snapshot(function(item) return item==r.head.item or item==r.next.item end)
++        local head,nextOffer=starters[r.head.item],starters[r.next.item]
++        if head and head.quest==r.head.quest or not nextOffer or nextOffer.quest~=r.next.quest then return end
++        local info=call(bags.GetContainerItemQuestInfo,nextOffer.bag,nextOffer.slot)
++        if not currentNativeOffer(info,nextOffer.quest) or itemAt(nextOffer.bag,nextOffer.slot)~=nextOffer.item
++            or not sameRecovery(r) or call(InCombatLockdown)~=false then return end
++        table.remove(offers,1)
++        -- Set up only the next popup. The native action phase of this
++        -- click has already passed; another hardware click is required.
++        render(starters)
+     end)
+     button:SetScript("OnEnter",function(self)
+         if not active or not GameTooltip then return end
+diff --git a/NQT/SmartBuff.lua b/NQT/SmartBuff.lua
+--- a/NQT/SmartBuff.lua
++++ b/NQT/SmartBuff.lua
+@@ -104,7 +104,7 @@
+     if not AT.db or not ordinary(key) or key~="hawk" and key~="beast" then return false end
+     if AT.db.smartBuffHunterAspect~=key then
+         AT.db.smartBuffHunterAspect=key
+-        if AT.RefreshSmartBuff then AT.RefreshSmartBuff() end
++        if shortClass()=="HUNTER" and AT.RefreshSmartBuff then AT.RefreshSmartBuff() end
+     end
+     return true
  end
- 
- local function scheduleBootstrap()
-@@ -755,10 +787,10 @@
-         if AT.db.petBarEnabled==true and outdoor() and read(UnitExists,"pet","boolean")==true then filterExistingPlates() end
-         scheduleBootstrap()
-     elseif (event=="UNIT_HEALTH" or event=="UNIT_MAXHEALTH" or event=="UNIT_NAME_UPDATE") and unit=="pet" then
--        AT.RefreshPetBar()
--    end
--end
--function AT.RefreshPetBar()
-+        AT.RefreshPetBar(event~="UNIT_NAME_UPDATE" and ownHealthRefresh or nil)
-+    end
-+end
-+function AT.RefreshPetBar(reason)
-     if not events or writing then return end
-     local addonEnabled=AT.db and AT.db.enabled~=false
-     local enabled=addonEnabled and AT.db.petBarEnabled==true
-@@ -772,10 +804,16 @@
-     local named=next(namesWanted)~=nil and C_NamePlate~=nil
-     -- The native pet category is not a substitute for an inaccessible
-     -- overhead bar in instances. Release only the setting NQT enabled.
--    local ownWanted=enabled and outdoor() and read(UnitExists,"pet","boolean")==true or false
-+    local isOutdoor,knownOutdoor
-+    if enabled then isOutdoor,knownOutdoor=outdoor() end
-+    local ownWanted=isOutdoor and read(UnitExists,"pet","boolean")==true or false
-     syncPetCVar(ownWanted or named and outdoor())
-     syncNamedRange(named and outdoor() and AT.db.petBarExtendedRange==true)
--    syncNamed(named)
-+    local scope=reason==ownHealthRefresh and ownWanted and knownOutdoor and named and ownHealthReady
-+        and anchoredPlate and not namedBars[anchoredPlate] and public(anchoredToken)
-+        and type(anchoredToken)=="string" and anchoredToken~="pet" and namedWatchScope
-+    local deferNamed=scope and namedWatchCurrent(scope)
-+    if not deferNamed then syncNamed(named) end
-     if not ownWanted then restoreAllArt() end
-     if not enabled and not named then
-         bootstrapGeneration=(bootstrapGeneration or 0)+1
-@@ -804,10 +842,15 @@
-         if ownWanted then filterExistingPlates() end
-     end
-     if not enabled or read(UnitExists,"pet","boolean")~=true then
-+        if deferNamed then syncNamed(named) end
-         detach()
-         return
-     end
-     local plate,token=petPlate()
-+    if deferNamed and (plate~=anchoredPlate or token~=anchoredToken or not namedWatchCurrent(scope)) then
-+        syncNamed(named)
-+        deferNamed=nil
-+    end
-     if not plate then detach();return end
-     if not bar then
-         local ok,made=pcall(createBar)
-@@ -816,7 +859,9 @@
-     end
-     if not bindToPlate(plate,token) then renderStatus="could not position the bar";return end
-     refreshPetXP()
--    if not refreshOwnHealth() then
-+    local healthReady,publicHealth=refreshOwnHealth()
-+    if deferNamed and (not publicHealth or not namedWatchCurrent(scope)) then syncNamed(named) end
-+    if not healthReady then
-         bar:Hide()
-         restorePetLabels()
-         return
