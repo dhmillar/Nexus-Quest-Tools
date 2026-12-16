@@ -5532,7 +5532,10 @@ local function hookMap()
         mapHooked=map
         if type(hooksecurefunc)=="function" and type(map.OnMapChanged)=="function" then
             pcall(hooksecurefunc,map,"OnMapChanged",function(self)
-                if rawequal(self,map) then call(AT.InvalidateStitchedQuestClickLease,map) end
+                if rawequal(self,map) then
+                    call(AT.InvalidateStitchedQuestClickLease,map)
+                    if statusQuest==4290 or statusQuest==3881 then call(AT.RevokeStockItemWatchOnDifferentChart,map) end
+                end
                 if rawequal(self,map) and rawequal(map,WorldMapFrame) and AT.db and AT.db.enabled~=false
                     and AT.db.showQuestRoute~=false and scopeWaypoint and routeStatus=="routed" and statusQuest==-1
                     and not refreshing and mapRoute and mapRoute.path==currentPath then
@@ -5769,7 +5772,13 @@ function AT.InitQuestRoute()
             and snapshot.selected.liveFinisher==true then return snapshot.selected end
         return nil
     end
+    function selectedTaxiEvents.noteStockItemWatch(event,questID,nextMap)
+        if (statusQuest==4290 or statusQuest==3881) and currentPath then
+            call(AT.NoteStockItemWatchTransition,event,questID,nextMap,currentPath)
+        end
+    end
     local function onEvent(_,event,questID,nextMap)
+        selectedTaxiEvents.noteStockItemWatch(event,questID,nextMap)
         if selectedTaxiEvents.finishEmptyCredit(event,questID,nextMap,eventPending) then return end
         local item=selectedTaxiEvents.watch.readyItemPending
         if item and not (event=="QUEST_WATCH_UPDATE" and finite(questID) and questID==item.r.quest

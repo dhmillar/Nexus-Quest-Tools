@@ -429,7 +429,7 @@ local function splitDungeonProgress(q,catalog,live,cachedOnly)
     end
     for _,name in ipairs(membership) do if not represented[name] then return false end end
     if type(live)~="table" or #live~=expected then return false end
-    local seen,labels,pending={},{},0
+    local seen,labels,pending,seenCount={},{},0,0
     local pendingText,pendingIDs={},{}
     local function itemForLabel(label)
         local m=labels[label]
@@ -466,6 +466,7 @@ local function splitDungeonProgress(q,catalog,live,cachedOnly)
         if not part or seen[item] or need~=part[1] or not number(count) or count<0 or count%1~=0
             or type(done)~="boolean" or done~=(count>=need) then return false end
         seen[item]=done and 1 or 2
+        seenCount=seenCount+1
         local key="dungeon:"..dungeonKey(part[2])
         if not done then
             if byDungeon[key]~=true then
@@ -489,6 +490,16 @@ local function splitDungeonProgress(q,catalog,live,cachedOnly)
     end
     if pending~=1 then byDungeon.remainingDungeon=nil end
     byDungeon.pending=pending
+    -- A sparse native Lua array does not define its length. Only this
+    -- positive receipt can authorize the optional cross-dungeon review.
+    if seenCount==expected then
+        local dense=0
+        for index in pairs(live) do
+            if not (positive(index) and index%1==0 and index<=expected) then dense=-1;break end
+            dense=dense+1
+        end
+        byDungeon.completePacket=dense==expected
+    end
     byDungeon.pendingText=pendingText
     -- Map only exact still-unfinished records to their authored sources.
     -- No floor pin or change to the verified dungeon chart.
@@ -7999,6 +8010,7 @@ local function navigate(direction,which)
     else guide.questOffset=max(1,guide.questOffset+direction) end
     render()
     if which=="area" and guide.areaOffset~=before and guide.browseLayer:IsShown()
+        and guide.temporaryDungeonReview~="split"
         and (guide.mode=="zones" or guide.mode=="dungeons") then
         local first=guide.areas[1]
         local who=safe(UnitGUID,"player")
@@ -9128,6 +9140,63 @@ local function nextDungeonStep(q,snapshot)
     end
 end
 AT.GetLevelGuideNextDungeonStep=nextDungeonStep
+do
+    local function currentSplitReview(w,q,s,guid)
+        local scope=s and s.levelingOfferIdentity
+        local choice,d=w.browseQuest,w.dungeonDossier
+        local source=q and q.journeySplitDungeonID
+        local nextStep=w.dungeonPlan and w.dungeonPlan.next
+        if not (w.mode=="dungeons" and w.browseLayer:IsVisible() and not w.temporaryDungeonReview and not w.hideHeld
+            and not (w.batchView and w.batchView:IsShown())
+            and not (w.openDungeonPrerequisite or w.dungeonDossierChain or w.dungeonDossierMap)
+            and w.dungeonDossierTab:IsVisible() and w.dungeonDossierShowing=="quest"
+            and q and q.held==true and q.confirmed==true and q.eligible==true and q.status=="In log"
+            and not (q.dungeonReference or q.journeyFailed or q.journeyUnavailable or q.locked)
+            and source and source==w.renderedPlaceID and source==w.selection and q.id==w.selectedQuest
+            and nextStep and nextStep.kind=="check_remaining" and nextStep.questID==q.id and nextStep.mapID==nil
+            and d and d.id==q.id and d.focus==q.id and w.dungeonDossierScopePlace==source
+            and scope and scope.owner==AT.char and scope.owner==w.dungeonDossierOwner
+            and validName(guid) and scope.guid==guid and scope.guid==w.dungeonDossierGUID
+            and choice and choice.dungeonRow==true and not (choice.pending or choice.recipientChart)
+            and choice.id==q.id and choice.place==source and choice.held==true and choice.confirmed==true
+            and choice.owner==scope.owner and choice.guid==scope.guid
+            and s.listedQuestIDs[q.id] and not (s.hiddenQuestIDs[q.id] or s.retiredPending[q.id])) then return end
+        return scope
+    end
+    function AT.GetFocusedDungeonSplitReview(w,q,s,guid,fresh)
+        local scope=currentSplitReview(w,q,s,guid)
+        local split=q and (fresh or q.journeySplitDungeonProgress)
+        if not (scope and type(split)=="table" and split.completePacket==true
+            and split.pending==1 and split[q.journeySplitDungeonID]==false and validName(split.remainingDungeon)) then return end
+        local target="dungeon:"..dungeonKey(split.remainingDungeon)
+        if target==q.journeySplitDungeonID or split[target]~=true then return end
+        local place,held
+        for _,p in ipairs(s.places or {}) do
+            if p.id==target then
+                -- No verified native floor is different from a known but
+                -- contradictory floor. The old verified Map path owns art.
+                if place or p.kind~="dungeon" or p.name~=split.remainingDungeon or not plain(p.artMap)
+                    or p.artMap~=nil then return end
+                place=p
+                for _,r in ipairs(p.quests or {}) do
+                    if r.id==q.id then
+                        if held or r.name~=q.name or r.held~=true or r.confirmed~=true or r.eligible~=true
+                            or r.status~="In log" or r.journeySplitDungeonID~=target
+                            or r.journeySplitDungeonProgress~=q.journeySplitDungeonProgress
+                            or not plain(r.journeyBrowseMap) or r.journeyBrowseMap~=nil or r.journeyWingMap~=nil
+                            or r.locked or r.dungeonReference or r.journeyFailed or r.journeyUnavailable then return end
+                        held=r
+                    end
+                end
+            end
+        end
+        if not (place and held) then return end
+        return {snapshot=s,scope=scope,choice=w.browseQuest,epoch=w.dungeonDossierInputEpoch,
+            source=q.journeySplitDungeonID,id=q.id,destination=place,quest=held,
+            search=w.search:GetText(),low=w.low:GetText(),high=w.high:GetText(),kind=w.questKind,
+            party=w.size,auto=w.partyAuto}
+    end
+end
 function AT.GetDungeonBrowseStatusText(q,wait)
     if q.journeyFailed then return "Quest failed" end
     if q.held then return q.status=="Turn in" and not wait and "Ready to turn in" or "In progress" end
@@ -17750,11 +17819,19 @@ render=function()
     end
     if not w.result and not questSearch then return end
     if not questSearch then w.scarletIllusionActive=AT.LevelGuideHasScarletIllusion() end
+    local exteriorReady
     if not journey and not questSearch then
         if w.mode=="dungeons" then
             w.hideHeld=w.dungeonHideHeld
-            if w.HasDungeonBrowseLogChanged and w:HasDungeonBrowseLogChanged(w.selection or w.renderedPlaceID)
-                and w.RefreshJourneyEvidence then w:RefreshJourneyEvidence() end
+            if w.HasDungeonBrowseLogChanged then
+                local changed
+                changed,exteriorReady=w:HasDungeonBrowseLogChanged(w.selection or w.renderedPlaceID,nil,
+                    not (w.hideHeld or w.selectedQuest or w.browseQuest or w:HasQueuedGuideCensus()))
+                if changed and w.RefreshJourneyEvidence then
+                    exteriorReady=nil
+                    w:RefreshJourneyEvidence()
+                end
+            end
         else w.hideHeld=w.zoneHideHeld end
         if w.inQuestLog then w.inQuestLog:SetChecked(w.hideHeld) end
     end
@@ -17987,7 +18064,9 @@ render=function()
     end
     local dungeonPlan=w.mode=="dungeons" and chosen and safe(AT.GetLevelGuideDungeonPlan,result,chosen,
         selectedQuest and selectedQuest.id or nil,{intent=selectedQuest~=nil,entryPrep=entryPrep,accessEvidence=access,
-            browsePickupIDs=browsePickupIDs})
+            browsePickupIDs=browsePickupIDs,
+            browseExteriorReady=not (selectedQuest or browseChoice or visitFloor) and exteriorReady or nil,
+            browseExteriorReadyRows=exteriorReady and list or nil})
     local entryArea=field(dungeonPlan,"displayEntranceArea")
     local entryName=field(entryArea,"name")
     if validName(entryName) then
@@ -18195,7 +18274,8 @@ render=function()
             or hereAction
             or accessAction or entryPrep and entryPrep.action
             or prior and dungeonPlan and dungeonPlan.prerequisiteInHeadline and prior.label
-            or dungeonPlan and dungeonPlan.next.label or browseChoice and browseChoice.pending and chosen and chosen.id==browseChoice.place
+            or dungeonPlan and (dungeonPlan.browseExteriorReadyCaption or dungeonPlan.next.label)
+            or browseChoice and browseChoice.pending and chosen and chosen.id==browseChoice.place
             and "Waiting for the quest log to update." or browseOnly and (w.hideHeld and "Uncheck In Quest Log to show your objectives and turn-ins." or "Quest offers appear as the game confirms them.") or not chosen and suggestion(chosen) or turnIns>0 and ("Turn in %d first, then pick up the next batch."):format(turnIns)
             or offers>0 and ("Start with %d ready to pick up."):format(offers)
             or waiting>0 and (result.pickupCapacity=="unknown" and "Check your quest-log space before picking up more quests."
@@ -18322,8 +18402,33 @@ render=function()
         local target,chart
         if w.mode=="dungeons" and chosen then target,chart=nextDungeonStep(selectedQuest,result) end
         local guid=safe(UnitGUID,"player")
-        w.nextDungeonMap.proof=target and validName(guid) and {owner=AT.char,guid=guid,place=chosen.id,id=target.id,map=chart} or nil
-        w.nextDungeonMap:SetShown(w.nextDungeonMap.proof~=nil)
+        local b=w.nextDungeonMap
+        b.proof=target and validName(guid) and {owner=AT.char,guid=guid,place=chosen.id,id=target.id,map=chart} or nil
+        b.splitReview=not b.proof and AT.GetFocusedDungeonSplitReview(w,selectedQuest,result,guid) or nil
+        local label,width="Next dungeon map",115
+        if b.splitReview then
+            -- Keep the control next to the unchanged View Map. Narrow
+            -- layouts can use the short label; the hero names the dungeon.
+            local available=w.art:GetWidth()-w.mapButton:GetWidth()-17
+            label="Review next dungeon"
+            b.caption:SetText(label)
+            local needed=ceil(b.caption:GetStringWidth()+12)
+            if needed>available then
+                label="Review next"
+                b.caption:SetText(label)
+                needed=ceil(b.caption:GetStringWidth()+12)
+            end
+            if needed<=available and available>=72 then
+                width=min(available,max(72,needed))
+            else
+                b.splitReview=nil
+                label="Next dungeon map"
+            end
+        end
+        if b.caption:GetText()~=label then b.caption:SetText(label) end
+        if b:GetWidth()~=width then b:SetWidth(width) end
+        b:SetShown(b.proof~=nil or b.splitReview~=nil)
+        if b.splitReview then w.heroAction:SetText("Remaining dungeon: "..b.splitReview.destination.name..".") end
     end
     local dossierLabel
     if w.dungeonDossier and w.dungeonDossierShowing=="quest" and w.dungeonDossier.focusPhase then
@@ -19693,7 +19798,7 @@ end
 end
 -- An item update can settle one dungeon leg without changing the
 -- quest's overall Ready flag. Recheck only the displayed current root.
-function AT.HasFocusedDungeonSplitLegChange(self)
+function AT.ReadFocusedDungeonSplitProgress(self)
     local s,d,q=self.result,self.dungeonDossier,self.mapButton and self.mapButton.quest
     local scope=s and s.levelingOfferIdentity
     local place=self.renderedPlaceID
@@ -19728,9 +19833,27 @@ function AT.HasFocusedDungeonSplitLegChange(self)
         and field(row,"isHidden")==false and field(row,"isTask")==false and plain(row.isComplete)
         and (row.isComplete==nil or row.isComplete==false or row.isComplete==0)
         and (ready==false or ready==0)) then return false end
-    local fresh=splitDungeonProgress(id,def,safe(Q and Q.GetQuestObjectives,id),true)
-    return type(fresh)=="table" and positive(fresh.pending) and type(fresh[place])=="boolean"
-        and fresh[place]~=progress[place]
+    return splitDungeonProgress(id,def,safe(Q and Q.GetQuestObjectives,id),true),progress,q,scope
+end
+function AT.HasFocusedDungeonSplitLegChange(self)
+    local fresh,progress,q,scope=AT.ReadFocusedDungeonSplitProgress(self)
+    if type(fresh)~="table" then return false end
+    local place=self.renderedPlaceID
+    -- Preserve the existing focused-leg event path, including charts.
+    if positive(fresh.pending) and type(fresh[place])=="boolean" and fresh[place]~=progress[place] then return true end
+    if not (fresh.completePacket and progress.completePacket and fresh[place]==false and progress[place]==false) then return false end
+    local b=self.nextDungeonMap
+    local old=b and b:IsVisible() and b.splitReview
+    if old and old.snapshot==self.result and old.scope==scope and old.choice==self.browseQuest
+        and old.epoch==self.dungeonDossierInputEpoch and old.id==q.id and old.source==place
+        and old.kind==self.questKind and old.party==self.size and old.auto==self.partyAuto
+        and old.search==self.search:GetText() and old.low==self.low:GetText() and old.high==self.high:GetText()
+        and (fresh.pending~=1 or fresh.remainingDungeon~=old.destination.name) then return true end
+    -- Both sub-objectives may be in other dungeons. A real scoped
+    -- two-to-one transition can use the existing coalesced refresh; no
+    -- unchanged/partial input or new timer may earn a new census.
+    return progress.pending==2 and fresh.pending==1
+        and AT.GetFocusedDungeonSplitReview(self,q,self.result,scope.guid,fresh)~=nil
 end
 
 local function buildWindow()
@@ -19981,7 +20104,7 @@ local function buildWindow()
     w.browseAreaScroll={}
     local function chooseBrowseArea(id)
         local guid=safe(UnitGUID,"player")
-        if validName(guid) and (w.mode=="zones" or w.mode=="dungeons") then
+        if validName(guid) and (w.mode=="zones" or w.mode=="dungeons") and w.temporaryDungeonReview~="split" then
             browseAreas[w.mode]={id=id,owner=AT.char,guid=guid}
             -- Explicit area selection takes precedence over past scrolling.
             w.browseAreaScroll[w.mode]=nil
@@ -20113,7 +20236,7 @@ local function buildWindow()
         end
         return false
     end
-    function w:HasDungeonBrowseLogChanged(area,inspectedID)
+    function w:HasDungeonBrowseLogChanged(area,inspectedID,readExteriorReady)
         if not area or not self.result or not AT.GetDungeonGuideNativeLogEvidence then return false end
         -- The actual row click needs the same negative native phases as
         -- tab entry (abandoned, no longer ready, failed, unavailable).
@@ -20121,22 +20244,43 @@ local function buildWindow()
         if positive(inspectedID) and safe(self.HasSelectedDungeonPhaseChanged,self,area,inspectedID)==true then
             return true
         end
+        local receipt
         for _,place in ipairs(self.result.places or {}) do
             if place.id==area and place.kind=="dungeon" then
                 local rows=AT.GetUniqueDungeonQuestRows(place,true)
                 for id,fact in pairs(place.dungeonCatalogFacts or {}) do
                     local exterior=fact.exterior
                     if exterior then
-                        local owner=safe(AT.GetDungeonGuideNativeLogEvidence,id,true)
+                        local ok,owner,_,row,readyAtIndex=pcall(AT.GetDungeonGuideNativeLogEvidence,id,true)
+                        if not ok or not plain(owner) then owner=nil end
+                        if not ok or not plain(row) then row=nil end
+                        if not ok or not plain(readyAtIndex) then readyAtIndex=nil end
                         local ready=safe(Q and Q.ReadyForTurnIn,id)
                         local chart=safe(Q and Q.GetQuestUiMapID,id,false)
-                        if owner==false or owner=="hidden" or safe(Q and Q.IsOnQuest,id)==false
-                            or positive(chart) and chart~=exterior.map
+                        if owner==false or owner=="hidden" then return true end
+                        local held=safe(Q and Q.IsOnQuest,id)
+                        if held==false or positive(chart) and chart~=exterior.map
                             or (ready==true or ready==1) and not exterior.ready
-                            or (ready==false or ready==0) and exterior.ready
-                            or safe(Q and Q.IsQuestFlaggedCompleted,id)==true
-                            or safe(Q and Q.IsFailed,id)==true
-                            or safe(Q and Q.IsQuestDisabledForSession,id)==true then return true end
+                            or (ready==false or ready==0) and exterior.ready then return true end
+                        local paid=safe(Q and Q.IsQuestFlaggedCompleted,id)
+                        if paid==true then return true end
+                        local failed=safe(Q and Q.IsFailed,id)
+                        if failed==true then return true end
+                        local disabled=safe(Q and Q.IsQuestDisabledForSession,id)
+                        if disabled==true then return true end
+                        -- Reuse the same paint's existing log reads. A
+                        -- missing/opaque result can leave the old row
+                        -- browsable but cannot authorize a Ready headline.
+                        if readExteriorReady and Q==C_QuestLog and M==C_Map and exterior.ready==true and exterior.point
+                            and owner==true and held==true and paid==false and failed==false and disabled==false
+                            and chart==exterior.map and (ready==true or ready==1)
+                            and (readyAtIndex==true or readyAtIndex==1)
+                            and field(row,"questID")==id and field(row,"title")==fact.name and field(row,"level")==fact.level
+                            and field(row,"isHeader")==false and field(row,"isHidden")==false and field(row,"isTask")==false
+                            and not field(self.result.duplicateListedQuestIDs,id) then
+                            receipt=receipt or {result=self.result,place=place,rows={}}
+                            receipt.rows[id]=exterior
+                        end
                     end
                 end
                 if positive(inspectedID) then
@@ -20159,7 +20303,7 @@ local function buildWindow()
                 break
             end
         end
-        return false
+        return false,receipt
     end
     function w:RefreshJourneyEvidence(expectedLevel,expectedOwner)
         AT.LevelGuidePartyPreference(self)
@@ -20273,7 +20417,7 @@ local function buildWindow()
         w.mode=place.kind=="dungeon" and "dungeons" or "zones"
         -- An explicit review of the current run is temporary. Preserve
         -- the saved Browse filters, choice and scroll for the usual tab.
-        if transientDungeon then w.temporaryDungeonReview=true
+        if transientDungeon then w.temporaryDungeonReview=transientDungeon
         else
             w.temporaryDungeonReview=nil
             browseTabs[w.mode]=nil
@@ -20554,6 +20698,26 @@ local function buildWindow()
     w.mapButton:ClearAllPoints();w.mapButton:SetPoint("BOTTOMRIGHT",-10,9)
     w.mapButton:SetFrameLevel(w.art:GetFrameLevel()+2)
     w.nextDungeonMap=button(w.art,"Next dungeon map",115,21,0,0,function(self)
+        local review,press=self.splitReview,self.splitPress
+        self.splitPress=nil
+        if press and press~=review or review and press==false then return end
+        if review and not self.proof then
+            if not (self:IsVisible() and not refreshQueued and w:IsVisible()
+                and review.snapshot==w.result and review.choice==w.browseQuest and review.epoch==w.dungeonDossierInputEpoch
+                and review.search==w.search:GetText() and review.low==w.low:GetText() and review.high==w.high:GetText()
+                and review.kind==w.questKind and review.party==w.size and review.auto==w.partyAuto
+                and not (w.dungeonTrackButton or w.partyMenu:IsVisible() or w.scaleMenu:IsVisible())) then return end
+            local q=w.mapButton.quest
+            local current=AT.GetFocusedDungeonSplitReview(w,q,w.result,review.scope.guid)
+            if not (current and current.scope==review.scope and current.source==review.source
+                and current.id==review.id and current.destination==review.destination and current.quest==review.quest) then return end
+            local fresh=AT.ReadFocusedDungeonSplitProgress(w)
+            if type(fresh)~="table" then return end
+            local pending=AT.GetFocusedDungeonSplitReview(w,q,w.result,review.scope.guid,fresh)
+            if not (pending and pending.destination==review.destination and pending.quest==review.quest) then return end
+            w.ShowJourneyAreaInBrowser(pending.destination,pending.quest,"split")
+            return
+        end
         local proof=self.proof
         if not (proof and self:IsShown() and w:IsShown() and w.mode=="dungeons"
             and not (w.batchView and w.batchView:IsShown()) and proof.owner==AT.char
@@ -20570,6 +20734,12 @@ local function buildWindow()
         end
         if fresh and chart==proof.map then AT.ViewLevelGuideJourneyStep(fresh,"objectives",chart,true) end
         render()
+    end)
+    w.nextDungeonMap:SetScript("OnMouseDown",function(self,mouse)
+        if mouse=="LeftButton" then self.splitPress=self.splitReview or false end
+    end)
+    w.nextDungeonMap:HookScript("OnHide",function(self)
+        if self.splitPress then self.splitPress=true end
     end)
     w.nextDungeonMap:ClearAllPoints();w.nextDungeonMap:SetPoint("RIGHT",w.mapButton,"LEFT",-7,0)
     w.nextDungeonMap:SetFrameLevel(w.art:GetFrameLevel()+2);w.nextDungeonMap:Hide()
@@ -21106,7 +21276,7 @@ local function buildWindow()
     local function anchor(o,x,y)
         o:ClearAllPoints();o:SetPoint("TOPLEFT",browse,"TOPLEFT",x,y)
     end
-    local function layout()
+    local function layout(resultsAfterLayout)
         local width,height=w:GetWidth(),w:GetHeight()
         if not positive(width) or not positive(height) then return end
         local top=w.mode=="forYou" and 86 or 120
@@ -21137,7 +21307,15 @@ local function buildWindow()
         local rail=w.sectionNav:Layout(ww,hh)
         page:ClearAllPoints();page:SetPoint("TOPLEFT",canvas,"TOPLEFT",rail,0)
         page:SetSize(ww-rail,hh)
-        if w.questSearchPanel then w.questSearchPanel:Layout(ww-rail,hh) end
+        if w.questSearchPanel then
+            local pane=w.questSearchPanel
+            local scope=resultsAfterLayout==true and field(w.result,"levelingOfferIdentity")
+            local defer=scope and w:IsShown() and w.mode=="questSearch" and pane:IsVisible()
+                and not (w.batchView and w.batchView:IsShown()) and not refreshQueued
+                and pane.guideXPSource==w.result and scope.owner==AT.char and pane.owner==AT.char
+                and validName(scope.guid) and scope.guid==pane.character
+            pane:Layout(ww-rail,hh,not not defer)
+        end
         local gutter,edge=8,17
         local usable=ww-rail-edge*2-gutter*2
         -- Match the traced section boundaries: Location 20%, Map 52%, right rail 28%.
@@ -21207,7 +21385,9 @@ local function buildWindow()
     end
     w.layout=layout
     local function refreshLayout()
-        layout();render()
+        -- A shown Quest Search receives Results again from this immediate
+        -- render. Layout can defer its duplicate without saving a summary.
+        layout(true);render()
     end
     w:SetScript("OnSizeChanged",refreshLayout)
     w.toggleMaximize=function()

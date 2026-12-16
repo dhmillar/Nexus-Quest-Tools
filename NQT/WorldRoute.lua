@@ -4312,6 +4312,11 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     end
     if text or used>0 then overlay:Show() else overlay:Hide() end
     if used>0 and pad and pad.commitNativeItemPaint then call(pad.commitNativeItemPaint) end
+    if used>0 and kind=="selected" and nav==quest and (quest==4290 or quest==3881)
+        and status=="routed" and walk and id==1449 and not (turnIn or guide or flight or pad or m or stitch or ownCanvas
+            or chartInk or modeInk or recoveryUsed or snapshot.caveStaging or snapshot.metricWitness) then
+        call(AT.RecordStockItemWatchPrior,snapshot,map,canvas)
+    end
     if used>0 and (kind=="nearby" or kind=="hud") and nav==quest and status=="routed" and walk
         and not (turnIn or guide or flight or pad or m or stitch or ownCanvas or chartInk or modeInk
             or recoveryUsed or snapshot.caveStaging or snapshot.zeppelinStop or snapshot.metricWitness)

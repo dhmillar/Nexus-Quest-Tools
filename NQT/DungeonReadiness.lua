@@ -1352,7 +1352,7 @@ local function dungeonPrerequisiteRecoveries(result,place,plan,scope,focusID)
             end
         end
     end
-    if #candidates==0 then return end
+    if #candidates==0 then return nil,true end
     local otherHeld=false
     for _,r in ipairs(plan.rows) do
         if (r.state=="held" or r.state=="ready" or r.state=="reward_deferred" or r.state=="leg_done")
@@ -1561,7 +1561,7 @@ local function dungeonPrerequisiteRecoveries(result,place,plan,scope,focusID)
         local x,y=priority(a),priority(b)
         return x==y and a.blockedID<b.blockedID or x>y
     end)
-    return #reviews>0 and reviews or nil
+    return #reviews>0 and reviews or nil,true
 end
 
 local function sameDungeonPrerequisite(a,b)
@@ -1648,6 +1648,43 @@ function AT.IsLevelGuideMagecraftExteriorPrep(result,q,scope,inside,instance)
     return field(row,"questID")==8250 and field(row,"title")==q.name
         and field(row,"isHeader")==false and field(row,"isHidden")==false and field(row,"isTask")==false
         and field(row,"isComplete")==false
+end
+
+-- An exterior Ready row belongs to Browse, not the dungeon's
+-- forecast/pickup pool. The existing render can pass same-paint native
+-- reads and the exact already-captured local recipient, for text only.
+local function browseExteriorReadyCaption(result,place,plan,scope,receipt,visible)
+    local step=plan.next
+    if not (scope and field(receipt,"result")==result and field(receipt,"place")==place
+        and field(step,"kind")=="scout" and not (plan.belowBand or plan.aboveBand
+            or plan.arrival.inside or plan.preparation or plan.scene or plan.entryBarrier
+            or plan.prerequisiteInHeadline or plan.groupStatus=="raid" or plan.groupStatus=="unknown")
+        and plan.pending==0 and plan.readyPickupCount==0 and plan.readyToTurnIn==0
+        and plan.accessStatus=="not_verified" and scope.rawMapID==result.currentMap
+        and result.currentPlaceID=="zone:"..scope.rawMapID and usable(visible,"table")) then return end
+    local line
+    local rows=field(receipt,"rows")
+    for _,q in ipairs(visible) do
+        local ready=field(rows,field(q,"id"))
+        if ready and field(q,"dungeonExteriorPhase")==ready and field(q,"held")==true
+            and field(q,"status")=="Turn in" and field(q,"dungeonCatalogState")=="ready"
+            and not (field(q,"dungeonRepeatCycle") or field(q,"journeyLiveIncomplete")
+                or field(q,"journeyUnavailable") or field(q,"journeyFailed") or field(q,"levelingPayoutDelay")
+                or field(q,"levelingReputationDelay") or field(q,"waitingForWool") or field(q,"waitingForSilk"))
+            and title(field(q,"name")) and field(ready,"ready")==true and field(ready,"place")==place.id
+            and field(ready,"owner")==scope.owner and field(ready,"guid")==scope.guid
+            and field(ready,"faction")==scope.faction and field(ready,"level")==scope.level
+            and field(ready,"rawMapID")==scope.rawMapID and field(ready,"map")==scope.rawMapID then
+            local point=field(ready,"point")
+            if field(point,"nativeExterior")==true and field(point,"phase")=="turn_in"
+                and field(point,"map")==scope.rawMapID and xy(field(point,"x"),field(point,"y"))
+                and positive(field(point,"entity")) and title(field(point,"name")) and point.name==ready.actor then
+                if line then return end -- more than one independently Ready row: leave the order to the player
+                line="Turn in "..q.name.." to "..point.name.."."
+            end
+        end
+    end
+    return line
 end
 
 function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
@@ -2243,7 +2280,12 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
         end
     end
     if inspectScene and (not selectedQuestID or selected and selected.state=="locked") then
-        plan.prerequisiteRecoveries=dungeonPrerequisiteRecoveries(result,place,plan,scope,selectedQuestID)
+        local canReadExterior
+        plan.prerequisiteRecoveries,canReadExterior=dungeonPrerequisiteRecoveries(result,place,plan,scope,selectedQuestID)
+        if canReadExterior and not (selectedQuestID or intents) then
+            plan.browseExteriorReadyCaption=browseExteriorReadyCaption(result,place,plan,scope,
+                opts.browseExteriorReady,opts.browseExteriorReadyRows)
+        end
         -- Preserve consumers that expect a unique, unambiguous blocker.
         if plan.prerequisiteRecoveries and #plan.prerequisiteRecoveries==1 then
             plan.prerequisiteRecovery=plan.prerequisiteRecoveries[1]

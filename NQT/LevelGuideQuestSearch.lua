@@ -2412,7 +2412,8 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         local contact=self.leftMode=="map" and self.giverData and self.giverData.recordedMissingContact
         if contact and not currentObjectScope(contact) then self:PaintGiver() end
     end
-    function pane:Layout(w,h)
+    function pane:Layout(w,h,resultsAfterLayout)
+        local oldCap=self.resultCap
         local pad,header,gap=17,94,12
         local pw,ph=floor(w-pad*2),floor(h-header-14)
         if pw<500 or ph<205 then return end
@@ -2506,8 +2507,18 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         place(zp,zoneMenu,7,zH-28,42,20);place(zn,zoneMenu,zW-49,zH-28,42,20)
         textAt(zoneFooter,zoneMenu,51,zH-25,zW-102,16)
         self.zoneCap=max(1,min(32,floor((zH-87)/23)))
-        -- Resizing never changes the search or the selected character state.
-        if self:IsShown() then self:RefreshResults();self:PaintTree() end
+        -- Direct layout and the Map/tree retain their normal paints. Only
+        -- the host's immediate fresh render may own a changed Results page.
+        if self:IsShown() then
+            local progress=self.resultProgress
+            local defer=resultsAfterLayout==true and self.leftMode=="search" and oldCap~=self.resultCap
+                and self.resultTotal>64 and progress and progress.historyAvailable==true and progress.logComplete==true
+                and not (self.paidFilterStats or self.levelReward) and self.owner==AT.char
+                and progress.owner==self.owner and progress.guid==self.character
+                and self.character==invoke(UnitGUID,"player")
+            if not defer then self:RefreshResults() end
+            self:PaintTree()
+        end
     end
     search:SetScript("OnTextChanged",function(self)
         searchHint:SetShown(self:GetText()=="" and not (self.HasFocus and self:HasFocus()))

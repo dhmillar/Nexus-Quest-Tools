@@ -3587,6 +3587,159 @@ local function selectedWatchItemStamp(live,site)
     return seen[site] and site or nil
 end
 
+
+-- Record a short exact selected item path only after it actually drew on
+-- Stock with this already-installed controller dormant. It can later
+-- carry geometry, never an old selection or a provider's paint permission.
+function AT.RecordStockItemWatchPrior(snapshot,frame,canvas)
+    local s,c=lastPublished,candidateCache
+    local goal=snapshot.selected
+    local site=selectedWatchItemSite(snapshot.quest,goal)
+    local issued=site and s and s.nativeSelectedController
+    if not (issued and issued.stockItemWatch==nil and snapshot.path==s.path and snapshot.quest==s.quest
+        and c and not c.stale and c.quest==s.quest and c.key==s.key and not c.turnIn and #c.points==1
+        and exactDryRetryGoal(c.points[1],goal) and exactDryRetryGoal(s.target,goal)) then return end
+    -- One bounded attempt per newly published path, not on every redraw.
+    issued.stockItemWatch=false
+    local p,path,quest=issued.owner,s.path,s.quest
+    local api,addon,aim=OpenMapAPI,OpenMap,MapWiseAPI
+    local maps,log,stock=C_Map,C_QuestLog,C_SuperTrack
+    if not (p and s.road==false and clean(api) and type(api)=="table" and finite(api.major) and api.major==1
+        and finite(api.version) and api.version==7 and clean(addon) and type(addon)=="table"
+        and clean(aim) and aim==nil and p.maps==maps and p.log==log and p.stock==stock
+        and safe(issued.current)==true and issued.world==1 and path.roadAware==false
+        and path.navVersion=="NQTDB-dry-multiworld-faction-1" and not (path.verifiedDryFeeder
+            or path.measuredFloorOrigin or path.surveyedNarrowOrigin or path.signedAlternative
+            or path.questSurveyPhase or path.caveStaging or path.nearbyApproach or path.observedApproach
+            or path.verifiedTurnInApproach or path.durotarFloorArc or path.teldrassilFloorArc
+            or path.gromgolApproach or path.freewindApproach)) then return end
+    local r={site=site,path=path,epoch=nativePinPlacementRevision,provider=api,addon=addon,frame=frame,
+        chart=frame.GetMapID,canvas=canvas,getCanvas=frame.GetCanvas,visible=frame.IsVisible,alpha=canvas.GetAlpha,
+        points=path.waypoints,distances=path.cumulativeYards,yards=path.yards,trace={},stage="selected"}
+    local chart,visible,getCanvas,alpha=r.chart,r.visible,r.getCanvas,r.alpha
+    if not (safe(visible,frame)==true and rawequal(safe(getCanvas,frame),canvas) and safe(alpha,canvas)==1
+        and type(r.points)=="table" and clean(r.points) and #r.points>=2 and #r.points<=128
+        and clean(r.distances) and type(r.distances)=="table" and #r.distances==#r.points
+        and finite(r.yards) and r.yards>0 and r.distances[#r.points]==r.yards) then return end
+    local a,b=goal.x,goal.y
+    local resolve,mode,stitched=addon.GetModule,api.Showing,api.IsStitched
+    local getPad,toWorld,fromWorld=api.GetPadMap,api.WorldFromMap,api.MapFromWorld
+    local mod=safe(resolve,addon,"worldmap",true)
+    if not clean(mod) or type(mod)~="table" then return end
+    r.module=mod
+    local pin,pad,own,dungeon=mod.WaypointPoint,mod.PadViewOn,mod.OwnViewOn,mod.DungeonViewShown
+    local has,get=maps.HasUserWaypoint,maps.GetUserWaypoint
+    local objective,localRead,globalRead=log.GetQuestObjectives,log.GetNextWaypointForMap,log.GetNextWaypoint
+    local types=Enum and Enum.QuestWatchType
+    local manual=clean(types) and type(types)=="table" and rawget(types,"Manual")
+    local count,index,watch=log.GetNumQuestWatches,log.GetQuestIDForQuestWatchIndex,log.GetQuestWatchType
+    local ground,body,best=AT.IsRecoveredWaypointOriginGround,UnitPosition,maps.GetBestMapForUnit
+    local pos=maps.GetPlayerMapPosition
+    local z,w,X,Y=currentFloorSample()
+    if not (finite(z) and w==1) then return end
+    local point=safe(pos,1449,"player")
+    local u,v
+    if clean(point) and point then u,v=safe(point.GetXY,point) end
+    if not (goodPlace({map=1449,x=u,y=v}) and safe(ground,{map=1449,x=u,y=v},w,X,Y,z)==true) then return end
+    r.floor={z,w,X,Y}
+    function r.basis(expected,bound)
+        local cur=candidateCache
+        return rawequal(lastPublished,s) and rawequal(s.nativeSelectedController,issued)
+            and rawequal(issued.stockItemWatch,r) and cur and cur.quest==quest and cur.key==s.key
+            and not cur.stale and not cur.turnIn and #cur.points==1 and exactDryRetryGoal(cur.points[1],goal)
+            and nativePinPlacementRevision==r.epoch and p.owner==AT.char and p.settings==AT.db
+            and AT.db.enabled==true and AT.db.autoFocus==false and AT.db.showQuestRoute~=false
+            and rawequal(AT.NQTDB,issued.atlas) and rawequal(issued.atlas.RouteWorlds,issued.worlds)
+            and rawequal(issued.worlds[1],issued.terrain) and rawequal(issued.terrain.tiles,issued.tiles)
+            and rawequal(r.points,path.waypoints) and rawequal(r.distances,path.cumulativeYards) and r.yards==path.yards
+            and rawequal(C_Map,maps) and rawequal(C_QuestLog,log) and rawequal(C_SuperTrack,stock)
+            and rawequal(frame,WorldMapFrame) and rawequal(frame.GetMapID,chart) and safe(chart,frame)==1449
+            and rawequal(frame.GetCanvas,getCanvas) and rawequal(frame.IsVisible,visible)
+            and rawequal(canvas.GetAlpha,alpha) and rawequal(safe(getCanvas,frame),canvas)
+            and clean(MapWiseAPI) and MapWiseAPI==nil and rawequal(OpenMapAPI,api) and rawequal(OpenMap,addon)
+            and finite(api.major) and api.major==1 and finite(api.version) and api.version==7
+            and rawequal(api.Showing,mode) and (bound or safe(mode)==expected)
+            and rawequal(api.IsStitched,stitched) and safe(stitched)==false
+            and rawequal(api.GetPadMap,getPad) and rawequal(api.WorldFromMap,toWorld) and rawequal(api.MapFromWorld,fromWorld)
+            and rawequal(addon.GetModule,resolve) and (bound or rawequal(safe(resolve,addon,"worldmap",true),mod))
+            and rawequal(mod.WaypointPoint,pin) and rawequal(mod.PadViewOn,pad) and safe(pad)==(expected=="pad")
+            and rawequal(mod.OwnViewOn,own) and safe(own)==false
+            and rawequal(mod.DungeonViewShown,dungeon) and safe(dungeon)==false
+            and rawequal(maps.HasUserWaypoint,has) and rawequal(maps.GetUserWaypoint,get)
+            and rawequal(log.GetQuestObjectives,objective) and rawequal(log.GetNextWaypointForMap,localRead)
+            and rawequal(log.GetNextWaypoint,globalRead) and rawequal(maps.GetPlayerMapPosition,pos)
+            and rawequal(maps.GetBestMapForUnit,best) and (bound or safe(best,"player")==1449)
+            and rawequal(UnitPosition,body) and rawequal(AT.IsRecoveredWaypointOriginGround,ground)
+    end
+    local function noPin()
+        if safe(has)~=false then return false end
+        local yes,q=pcall(get)
+        local ok,i,u,v,owner=pcall(pin)
+        return yes and clean(q) and q==nil and ok and clean(i) and i==nil and clean(u) and u==nil
+            and clean(v) and v==nil and clean(owner) and (owner==nil or owner==false)
+    end
+    function r.sole()
+        return finite(manual) and rawequal(Enum and Enum.QuestWatchType,types) and rawget(types,"Manual")==manual
+            and rawequal(log.GetNumQuestWatches,count) and rawequal(log.GetQuestIDForQuestWatchIndex,index)
+            and rawequal(log.GetQuestWatchType,watch) and safe(count)==1 and safe(index,1)==quest and safe(watch,quest)==manual
+    end
+    for i,q in ipairs(r.points) do
+        local d=r.distances[i]
+        if not (clean(q) and goodPlace(q) and q.map==1449 and finite(d)
+            and (i==1 and d==0 or i>1 and d>r.distances[i-1])) then return end
+        r.trace[i]={q,q.map,q.x,q.y,d}
+    end
+    issued.stockItemWatch=r
+    local x,y=safe(localRead,quest,1449)
+    local chartID,u,v=safe(globalRead,quest)
+    if not (r.basis(false) and verifiedOutdoors() and not travelSuspension() and r.sole()
+        and noPin() and finite(x) and finite(y) and x==a and y==b and finite(chartID) and chartID==1449
+        and finite(u) and finite(v) and u==a and v==b
+        and selectedWatchItemStamp(safe(objective,quest),site)==site
+        and safe(issued.current)==true and rawequal(lastPublished,s) and rawequal(candidateCache,c)) then
+        issued.stockItemWatch=false
+    end
+end
+
+function AT.NoteStockItemWatchTransition(event,first,second,path)
+    local s=lastPublished
+    local issued=s and s.nativeSelectedController
+    local r=issued and issued.stockItemWatch
+    if not r then return end
+    if event=="USER_WAYPOINT_UPDATED" or event=="PLAYER_MAP_CHANGED" or event=="ZONE_CHANGED_NEW_AREA"
+        or event=="PLAYER_ENTERING_WORLD" or event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN" then
+        issued.stockItemWatch=false
+        return
+    elseif event=="QUEST_WATCH_LIST_CHANGED" then
+        if finite(first) and first==s.quest or not r.sole() then issued.stockItemWatch=false end
+        return
+    elseif event~="SUPER_TRACKING_CHANGED" then return end
+    if r.stage~="selected" then
+        if not clean(first) or first~=nil or not clean(second) or second~=nil
+            or not r.watcher or safe(r.watcher)~=true then issued.stockItemWatch=false end
+        return
+    end
+    if clean(first) and first==nil and clean(second) and second==nil and safe(issued.current)==true then return end
+    local a,b,c,d=currentFloorSample()
+    local f=r.floor
+    local read=AT.CaptureOpenMapNativeWatchedScope
+    local current=clean(first) and first==nil and clean(second) and second==nil and path==r.path
+        and finite(a) and b==f[2] and (c-f[3])^2+(d-f[4])^2<=.10^2 and math.abs(a-f[1])<=.20
+        and r.basis(false) and safe(read,s.quest)
+    if type(current)=="function" and not travelSuspension() then
+        r.stage,r.watcher,r.watcherRead="transition",current,read
+    else issued.stockItemWatch=false end
+end
+
+function AT.RevokeStockItemWatchOnDifferentChart(frame)
+    local s=lastPublished
+    local issued=s and s.nativeSelectedController
+    local r=issued and issued.stockItemWatch
+    if r and (not rawequal(frame,r.frame) or not rawequal(frame.GetMapID,r.chart) or safe(r.chart,frame)~=1449) then
+        issued.stockItemWatch=false
+    end
+end
+
 function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn,explicit,nativeSelected,nativeReady,nativeWatched,host)
     local nativeTraced=nativeSelected or nativeWatched
     local saved,c=lastPublished,candidateCache
@@ -3603,7 +3756,7 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn,exp
     -- A retained solve still belongs to its original selected job. The
     -- current watch must authenticate itself before we even try its paint.
     local site=selectedWatchItemSite(quest,goal)
-    local carries,priorInk,rebinding,drawFrame,chartRead
+    local carries,priorInk,rebinding,drawFrame,chartRead,stockCarry
     if site and (nativeSelected or nativeWatched) then
         drawFrame=WorldMapFrame
         chartRead=clean(drawFrame) and drawFrame and drawFrame.GetMapID
@@ -3615,12 +3768,22 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn,exp
     if not issued and saved and nativeWatched and explicit and not turnIn and site then
         carries=saved.nativeSelectedController
         priorInk=carries and carries.watchItemPaint
+        local prospective=not priorInk and carries and carries.stockItemWatch
+        if prospective then
+            if (prospective.stage=="transition" and prospective.host==nil and not prospective.attempted or prospective.stage=="painted" and rawequal(prospective.host,host))
+                and rawequal(prospective.watcherRead,AT.CaptureOpenMapNativeWatchedScope)
+                and clean(host) and host and prospective.basis("pad",prospective.stage=="painted") then
+                priorInk,stockCarry=prospective,prospective
+            else
+                carries.stockItemWatch=false
+            end
+        end
         if priorInk and priorInk.site==site and priorInk.path==path and priorInk.epoch==nativePinPlacementRevision
             and priorInk.provider==OpenMapAPI and priorInk.addon==OpenMap and rawequal(priorInk.module,module)
-            and rawequal(priorInk.host,host) and rawequal(priorInk.frame,drawFrame)
+            and (stockCarry or rawequal(priorInk.host,host)) and rawequal(priorInk.frame,drawFrame)
             and rawequal(priorInk.chart,chartRead) and sameChart() then
             local receipt=AT.CaptureOpenMapNativeWatchedScope
-            local watcher=safe(receipt,quest)
+            local watcher=stockCarry and stockCarry.watcher or safe(receipt,quest)
             if type(watcher)=="function" then
                 rebinding=receipt
                 issued={build=carries.build,atlas=carries.atlas,worlds=carries.worlds,terrain=carries.terrain,
@@ -3628,12 +3791,19 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn,exp
                     trace=priorInk.trace,points=priorInk.points,distances=priorInk.distances,yards=priorInk.yards}
             end
         end
-        if priorInk and not rebinding and rawequal(carries.watchItemPaint,priorInk) then carries.watchItemPaint=nil end
+        if priorInk and not rebinding then
+            if stockCarry and rawequal(carries.stockItemWatch,stockCarry) then carries.stockItemWatch=false
+            elseif rawequal(carries.watchItemPaint,priorInk) then carries.watchItemPaint=nil end
+        end
     end
     local function discardReboundInk()
-        if rebinding and rawequal(carries.watchItemPaint,priorInk) then carries.watchItemPaint=nil end
+        if rebinding and stockCarry and rawequal(carries.stockItemWatch,stockCarry) then carries.stockItemWatch=false
+        elseif rebinding and rawequal(carries.watchItemPaint,priorInk) then carries.watchItemPaint=nil end
     end
-    if site and nativeSelected and issued then issued.watchItemPaint=nil end
+    if site and nativeSelected and issued then
+        issued.watchItemPaint=nil
+        if issued.stockItemWatch then issued.stockItemWatch=false end
+    end
     local maps,log,stock,settings,character=C_Map,C_QuestLog,C_SuperTrack,AT.db,AT.char
     if not (saved and c and issued and finite(quest) and quest>0 and goodPlace(goal)
         and saved.path==path and saved.quest==quest and saved.map==goal.map and not saved.road
@@ -3716,8 +3886,10 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn,exp
             and settings.showQuestRoute~=false
             and (not bound or rawequal(issued.readyBinding,bound))
             and (not rebinding or rawequal(AT.CaptureOpenMapNativeWatchedScope,rebinding)
-                and rawequal(saved.nativeSelectedController,carries) and rawequal(carries.watchItemPaint,priorInk)
-                and rawequal(priorInk.host,host) and sameChart())
+                and rawequal(saved.nativeSelectedController,carries) and sameChart()
+                and (stockCarry and rawequal(carries.stockItemWatch,stockCarry)
+                    and (stockCarry.stage=="transition" or stockCarry.stage=="painted" and rawequal(stockCarry.host,host))
+                    or not stockCarry and rawequal(carries.watchItemPaint,priorInk) and rawequal(priorInk.host,host)))
             and (explicit and safe(authority.current)==true
                 or not explicit and settings.autoFocus==true and warm.generation==warmNativeGeneration)
             and rawequal(warm.maps,maps) and rawequal(warm.owner,character) and rawequal(warm.settings,settings)
@@ -3970,6 +4142,10 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn,exp
 
         local z,world,x,y=currentFloorSample()
         if not finite(z) or world~=issued.world then return false end
+        if stockCarry and stockCarry.stage=="transition" then
+            local old=stockCarry.floor
+            if world~=old[2] or (x-old[3])^2+(y-old[4])^2>.10^2 or math.abs(z-old[1])>.20 then return false end
+        end
         if startX and (world~=startWorld or (x-startX)^2+(y-startY)^2>.10^2 or math.abs(z-startZ)>.20) then return false end
         local root=world==0 and 1415 or 1414
         local kinds=Enum and Enum.UIMapType
@@ -4035,11 +4211,24 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn,exp
     end
     if check() then
         if rebinding then
-            return function()
+            local function current()
                 if check() then return true end
                 discardReboundInk()
                 return false
             end
+            if stockCarry and stockCarry.stage=="transition" then
+                stockCarry.attempted=true
+                return current,function()
+                    -- The first live Pad host now owns positive paint only.
+                    -- A failed first paint may not be retried and a
+                    -- different later host cannot reuse this binding.
+                    if rawequal(carries.stockItemWatch,stockCarry) and stockCarry.stage=="transition"
+                        and rawequal(lastPublished,saved) and rawequal(candidateCache,c) then
+                        stockCarry.stage,stockCarry.host="painted",host
+                    end
+                end
+            end
+            return current
         end
         if nativeSelected and site and itemStamp==site and evidence=="paired" and sameChart() then
             -- Commit only after the actual controller accepted this exact
