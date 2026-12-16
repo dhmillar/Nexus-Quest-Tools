@@ -1,6 +1,4 @@
-## Nexus Quest Tools 1.5.2000
-
-- Supported native quest selections can switch the walking line on the first available update even when a scheduled route refresh gets there first. Stock and OpenMap still verify the new route, and manual pins keep priority.
-- Ferry instructions list the stops in travel order. From Auberdine toward Southshore, they tell you to stay aboard at Menethil Harbor before getting off at Southshore.
-- Dungeon Browse Review and the selected Quest Chain can show the verified Cyrus Therepentous and Lotwil Veriatus hand-ins from stock quest markers that don’t include names. Unverified or ambiguous markers still aren’t used.
-- Leveling Compare now says “Waiting for character data” instead of showing an unavailable outdoor Use button. You can still preview plans and rewards.
+## What's changed
+- Level Guide Compare shows a different eligible quest when two cards would otherwise suggest versions of the same verified quest branch. Quest rankings and XP totals are unchanged. Compare also skips redundant scouting checks.
+- Rank Quest skips an unused map lookup during its regular refresh when the game confirms the player is outdoors.
+- Flight Timer shows elapsed time without a destination or estimate when conflicting taxi requests make the boarded route uncertain. It won't save a travel time under the wrong route. Previously saved times are unchanged.
