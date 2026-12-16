@@ -1,6 +1,4 @@
-# Nexus Quest Tools 1.5.2003
-
-- Right-click dismisses matching duplicate Stock-map ferry or zeppelin guidance for the same verified manual pin without removing the pin or changing the route.
-- Turning NQT off also closes and pauses the Level Guide. Guide controls work again when NQT is re-enabled.
-- Quest Search separates recorded quest rewards from XP still earnable at a verified level cap.
-- Restores the threat percentage in the tested 71346 / Plater v664 Stock health-bar fallback when the exact reused nameplate becomes available. No readout is invented if WoW supplies none.
+- Best Areas counts a verified local dungeon quest turn-in once, in the outdoor area where it can be handed in. Estimated or unknown XP remains labeled as such.
+- Quest Search keeps a still-matching giver pin after quest acceptance or turn-in. It won’t restore a cleared or replaced pin.
+- Quest Search can show a verified giver that appears after you opened that quest’s map, without changing the view or placing a pin for you.
+- Nearby Services skips redundant waypoint checks while closed and no service waypoint is tracked or saved.
