@@ -5502,6 +5502,9 @@ local function hookMap()
             if rawequal(padOpenWake.stitchedHideMap,map) then
                 pcall(AT.ClearClippedStitchedPin)
                 call(AT.ClearVisibleRouteModeLease)
+                if rawequal(map,WorldMapFrame) and selectionSource=="hud" and wantRoute() then
+                    call(AT.OnStockQuestVoyageMapHidden,routeStatus,statusQuest)
+                end
             end
         end) then padOpenWake.stitchedHideMap=map end
     end

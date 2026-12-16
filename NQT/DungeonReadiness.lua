@@ -654,6 +654,11 @@ do
             if partial then state,text="inProgress",nil end
             local exterior=not base and f and f.done==false and not f.reason and f.exterior
             if exterior then state,text=exterior.ready and "ready" or "inProgress",nil end
+            local repeatEvidence=not base and f and f.done==true and not f.reason and f.currentRepeatEvidence
+            local cycle=repeatEvidence and safe(field(AT.levelGuideBrowseRepeat,"read"),repeatEvidence)
+            if cycle=="ready" then state,text=cycle,"Ready · repeat"
+            elseif cycle=="inProgress" then state,text=cycle,"In log · repeat"
+            else cycle=nil end
             local q={}
             if base then for k,v in pairs(base) do q[k]=v end end
             if not base then
@@ -679,7 +684,12 @@ do
             end
             local action=state=="ready" or state=="inProgress" or state=="available" or state=="waiting"
             q.dungeonCatalogState,q.dungeonCatalogText=state,text or stages[state][2]
-            q.dungeonReference=not action or exterior and true or nil
+            q.dungeonReference=not action or exterior and true or cycle and true or nil
+            if cycle then
+                q.held=true
+                q.status=cycle=="ready" and "Turn in" or "In log"
+                q.dungeonRepeatCycle=true
+            end
             if exterior then
                 q.held=true
                 q.status=exterior.ready and "Turn in" or "In log"

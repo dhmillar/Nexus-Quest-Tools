@@ -2629,6 +2629,7 @@ local pinCard,pinCardText,pinCardKey,pinCardDismissed,pinCardInstruction,pinCard
 local pinCardTitle,pinCardTitleText,pinCardCharacter
 local pinCardDismissedNative,pinCardStock,pinCardVehicleProof
 local nativeDismissal
+local questVoyage,questVoyageDismissed
 
 local function dismissalContext(r)
     local maps=C_Map
@@ -2651,7 +2652,7 @@ local function dismissalNativeEmpty(r)
 end
 function AT.HidePinnedFerryCard(reset)
     if pinCardVisible then pinCard:Hide();pinCardVisible=nil end
-    pinCardStock,pinCardVehicleProof=nil,nil
+    pinCardStock,pinCardVehicleProof,questVoyage=nil,nil,nil
     if reset then
         pinCardKey,pinCardDismissed,pinCardCharacter=nil,nil,nil
         pinCardDismissedNative,nativeDismissal=nil,nil
@@ -2691,6 +2692,11 @@ local function createPinCard()
     card:RegisterForClicks("RightButtonUp")
     card:SetScript("OnClick",function(_,button)
         if button=="RightButton" then
+            if questVoyage then
+                questVoyageDismissed=questVoyage
+                AT.HidePinnedFerryCard()
+                return
+            end
             pinCardDismissed=pinCardKey
             local native=safe(AT.GetNativeUserWaypoint)
             pinCardDismissedNative=checkedPoint(native)
@@ -2837,6 +2843,100 @@ local function captureVehicleCard(status,mode,stock)
         build=build,maps=maps,character=AT.char,
         reader=maps.GetUserWaypoint,has=maps.HasUserWaypoint}
 end
+-- This card is a projection of the existing exact quest ferry hint.
+-- It never supplies a walking endpoint, observes a boat, or chooses a flight.
+local function questVoyageCard(status,q)
+    local trip=positiveID(q) and ferryTrips[q]
+    local view,maps,log=WorldMapFrame,C_Map,C_QuestLog
+    if not (status=="objective_missing" and trip and verifiedTransportBuild()
+        and ordinary(OpenMap) and OpenMap==nil and ordinary(OpenMapAPI) and OpenMapAPI==nil
+        and ordinary(MapWiseAPI) and MapWiseAPI==nil and view and maps and log
+        and vehicleCardFlag(view.IsVisible,false,view) and transitEnabled() and AT.char
+        and AT.db.showQuestFlightAdvice~=false) then return end
+    local explicit,nav=AT.GetExplicitStockHUDTravelProof,AT.GetWalkingNavigationID
+    local proof=safe(explicit,q)
+    local side=safe(UnitFactionGroup,"player")
+    if not (ordinary(proof) and type(proof)=="function" and ordinary(side) and (side=="Alliance" or side=="Horde")) then return end
+    local character,settings=AT.char,AT.db
+    local function current()
+        local id,kind=safe(nav)
+        if not num(id) or id~=q or not ordinary(kind) or kind~="hud" or not rawequal(safe(explicit,q),proof) or not rawequal(explicit,AT.GetExplicitStockHUDTravelProof)
+            or not rawequal(nav,AT.GetWalkingNavigationID) or not rawequal(character,AT.char)
+            or not rawequal(settings,AT.db) or not rawequal(view,WorldMapFrame)
+            or not rawequal(maps,C_Map) or not rawequal(log,C_QuestLog)
+            or not vehicleCardFlag(view.IsVisible,false,view) or not transitEnabled() or settings.showQuestFlightAdvice==false
+            or not ordinary(OpenMap) or OpenMap~=nil or not ordinary(OpenMapAPI) or OpenMapAPI~=nil
+            or not ordinary(MapWiseAPI) or MapWiseAPI~=nil or not vehicleCardFlag(UnitFactionGroup,side,"player")
+            or not vehicleCardFlag(maps.GetBestMapForUnit,trip.board.map,"player") or not vehicleCardFlag(maps.HasUserWaypoint,false)
+            or not vehicleCardFlag(IsIndoors,false) or not vehicleCardFlag(IsInInstance,false) or not vehicleCardFlag(IsSwimming,false)
+            or not vehicleCardFlag(IsFalling,false) or not vehicleCardFlag(IsFlying,false) or not vehicleCardFlag(InCombatLockdown,false)
+            or not vehicleCardFlag(UnitOnTaxi,false,"player") or not vehicleCardFlag(UnitInVehicle,false,"player")
+            or not vehicleCardFlag(UnitIsDeadOrGhost,false,"player") or not vehicleCardFlag(log.IsOnQuest,true,q)
+            or not vehicleCardFlag(log.IsFailed,false,q) or not vehicleCardFlag(log.IsQuestDisabledForSession,false,q)
+            or not vehicleCardFlag(AT.IsQuestExcluded,false,q) or not vehicleCardFlag(log.ReadyForTurnIn,trip.ready==true,q)
+            or not vehicleCardFlag(AT.IsQuestTurnInNavigation,trip.ready==true,q) then return false end
+        local ok,raw=pcall(maps.GetUserWaypoint)
+        if not ok or not ordinary(raw) or raw~=nil then return false end
+        if q==95296 then
+            local n=safe(C_Item and C_Item.GetItemCount,268811,false,false,false)
+            if not num(n) or n<1 then return false end
+        end
+        return true
+    end
+    if not current() then return end
+    local origin,goal=safe(AT.GetTravelAdvicePoints,q,"hud")
+    if not checkedPoint(origin) or not samePinPoint(goal,trip.goal) or origin.map~=trip.board.map then return end
+    local readable,map,u,v=pcall(log.GetNextWaypoint,q)
+    if not readable or not ordinary(map) or not ordinary(u) or not ordinary(v)
+        or ((map~=nil or u~=nil or v~=nil) and not samePinPoint({map=map,x=u,y=v},goal)) then return end
+    local from=trip.board.map==steam.map and 1 or 0
+    local dest=1-from
+    local w,x,y=fromMap(origin.map,origin)
+    local targetWorld,tx,ty=fromMap(goal.map,goal)
+    local X,Y,Z,W=safe(UnitPosition,"player")
+    if not num(w) or w~=from or not num(targetWorld) or targetWorld~=dest or not num(x) or not num(y) or not num(tx) or not num(ty)
+        or not num(X) or not num(Y) or not num(Z) or not num(W) or W~=w
+        or (x-X)^2+(y-Y)^2>.50^2 or safe(AT.IsRecoveredWaypointOriginGround,origin,w,X,Y,Z)~=true then return end
+    local zones=Enum and Enum.UIMapType
+    for _,loc in ipairs({origin,goal}) do
+        local a=loc==origin and from or dest
+        local px,py=loc==origin and x or tx,loc==origin and y or ty
+        local parent=a==1 and 1414 or 1415
+        local chart=safe(maps.GetMapInfo,loc.map)
+        local id,point=safe(maps.GetMapPosFromWorldPos,a,safe(CreateVector2D,px,py),loc.map)
+        local j,k=coordinates(point)
+        if field(chart,"mapID")~=loc.map or field(chart,"mapType")~=(zones and zones.Zone or 3)
+            or field(chart,"parentMapID")~=parent or not num(id) or id~=loc.map or not j
+            or math.abs(j-loc.x)>1e-7 or math.abs(k-loc.y)>1e-7 then return end
+    end
+    local advice=safe(AT.GetFerryRouteAdvice,origin,goal,q)
+    if not (advice and advice.mode=="ferry" and advice.board.map==origin.map and advice.land.map==goal.map
+        and current() and rawequal(proof,safe(explicit,q))) then return end
+    local prior=questVoyageDismissed
+    if prior and prior.proof==proof and prior.q==q and prior.character==character and prior.settings==settings
+        and prior.side==side and prior.from==from and samePinPoint(prior.goal,goal) then return end
+    if not questVoyage then AT.HidePinnedFerryCard(true) end
+    if not pinCard then
+        if not (CreateFrame and UIParent) then return end
+        createPinCard()
+    end
+    questVoyage={proof=proof,q=q,character=character,settings=settings,side=side,from=from,goal=goal}
+    local heading="Next step: Ferry"
+    if pinCardTitleText~=heading then pinCardTitleText=heading;pinCardTitle:SetText(heading) end
+    local text=advice.instruction..". Walking to the dock is not verified."
+    if pinCardInstruction~=text then
+        pinCardInstruction=text;pinCardText:SetText(text)
+        local height=safe(pinCardText.GetStringHeight,pinCardText)
+        if num(height) and height>0 and height<=350 then safe(pinCard.SetHeight,pinCard,math.max(76,math.ceil(height)+51)) end
+    end
+    if not pinCardVisible then pinCard:Show();pinCardVisible=true end
+    return true
+end
+
+function AT.OnStockQuestVoyageMapHidden(status,q)
+    if positiveID(q) and ferryTrips[q] then safe(questVoyageCard,status,q) end
+end
+
 function AT.UpdatePinnedFerryCard(status,quest,idle)
     local nav,kind
     if idle and status=="no_quest" and quest==nil and type(AT.ReadIdleWalkingNavigationID)=="function" then
@@ -2860,9 +2960,11 @@ function AT.UpdatePinnedFerryCard(status,quest,idle)
                 return
             end
         end
+        if kind=="hud" and nav==quest and safe(questVoyageCard,status,quest)==true then return end
         AT.HidePinnedFerryCard(true)
         return
     end
+    if questVoyage then AT.HidePinnedFerryCard() end
     local r=nativeDismissal
     if r and r.waiting then
         local p=dismissalContext(r) and safe(r.raw)

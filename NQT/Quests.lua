@@ -804,10 +804,14 @@ end
 -- Record actual map clicks separately from Blizzard's transient map details
 -- selection; closing the map must not cancel explicit navigation.
 -- Read-only scope used only to retire authenticated world-map pixels.
-function AT.GetExplicitStockHUDInkProof(id)
+function AT.GetExplicitStockHUDTravelProof(id)
     local proof=runtime.stockHUDInk
-    if proof and manualFromMap==true and manualHUDQuest==id and not manualWasReady
+    if proof and manualFromMap==true and manualHUDQuest==id
         and call(proof)==true and call(S and S.GetSuperTrackedQuestID)==id then return proof end
+end
+
+function AT.GetExplicitStockHUDInkProof(id)
+    if not manualWasReady then return AT.GetExplicitStockHUDTravelProof(id) end
 end
 
 function AT.FocusQuestFromWorldMap(id,stockProof)

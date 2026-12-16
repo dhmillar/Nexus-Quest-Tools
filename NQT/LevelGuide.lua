@@ -2740,6 +2740,45 @@ local function acceptedEventQuestID(qid,second)
     local id=second==nil and qid or second
     if positive(id) and id==floor(id) then return id end
 end
+-- A paid Libram can be accepted again. Keep that native receipt out of the
+-- persistent payout record and out of the ordinary leveling candidates.
+do
+local dungeonBrowseRepeat={ids={[7483]=true,[7484]=true,[7485]=true},accepted={}}
+AT.levelGuideBrowseRepeat=dungeonBrowseRepeat
+function dungeonBrowseRepeat.note(q,accepted)
+    if not dungeonBrowseRepeat.ids[q] then return end
+    dungeonBrowseRepeat.accepted[q]=nil
+    if not accepted then return end
+    local owner=AT.char
+    if field(field(owner,"levelGuideTurnIns"),q)~=true then return end
+    local guid,faction=safe(UnitGUID,"player"),safe(UnitFactionGroup,"player")
+    if validName(guid) and guid:match("^Player%-%d+%-%x+$") and (faction=="Alliance" or faction=="Horde") then
+        dungeonBrowseRepeat.accepted[q]={owner=owner,guid=guid,faction=faction}
+    end
+end
+function dungeonBrowseRepeat.phase(q,d,place,row,owner,guid,faction,atLiveLevel)
+    local receipt=dungeonBrowseRepeat.accepted[q]
+    if not (receipt and receipt.owner==owner and receipt.guid==guid and receipt.faction==faction
+        and atLiveLevel and place.id=="dungeon:dire maul" and field(d,3)==2557 and field(d,4)==81
+        and field(row,"questID")==q and validName(field(row,"title")) and field(row,"title")==field(d,9)
+        and field(row,"isHeader")==false and field(row,"isHidden")==false and field(row,"isTask")==false) then return end
+    return {id=q,row=row,receipt=receipt}
+end
+function dungeonBrowseRepeat.read(evidence)
+    local q,receipt,row=evidence.id,evidence.receipt,evidence.row
+    if dungeonBrowseRepeat.accepted[q]~=receipt or receipt.owner~=AT.char
+        or receipt.guid~=safe(UnitGUID,"player") or receipt.faction~=safe(UnitFactionGroup,"player") then return end
+    local version,build=safe(GetBuildInfo)
+    build=plain(build) and (type(build)=="number" or type(build)=="string") and tonumber(build)
+    if version~="1.60.1" or not (build==71139 or build==71309 or build==71346) then return end
+    if not (safe(Q and Q.IsOnQuest,q)==true and safe(Q.IsRepeatableQuest,q)==true
+        and safe(Q.IsQuestFlaggedCompleted,q)==false and safe(Q.IsQuestDisabledForSession,q)==false
+        and safe(Q.IsFailed,q)==false) then return end
+    local log,native=field(row,"isComplete"),safe(Q.ReadyForTurnIn,q)
+    if (log==true or log==1) and (native==true or native==1) then return "ready" end
+    if (log==false or log==0) and (native==false or native==0) then return "inProgress" end
+end
+end
 local WATER_POUCH_REPEAT=1878
 -- Exact Pix Xizzix weekly IDs, not a blanket exception for repeatables.
 local pixDungeonWeekly={[96075]=true,[96076]=true,[96087]=true,[96088]=true}
@@ -4157,6 +4196,11 @@ function AT.BuildLevelGuide(playerLevel,size)
     if positive(maxEntries) then
         for i=1,min(512,maxEntries) do
             local v=safe(Q and Q.GetInfo,i);local q=field(v,"questID")
+            if positive(q) and AT.levelGuideBrowseRepeat.accepted[q] then
+                local repeatRows=fieldPoints.currentDungeonRepeatRows or {}
+                fieldPoints.currentDungeonRepeatRows=repeatRows
+                if repeatRows[q]~=nil then repeatRows[q]=false else repeatRows[q]=v end
+            end
             if fieldPoints.activeIntroRows and positive(q) and q==floor(q)
                 and field(v,"isHeader")==false and field(v,"isHidden")==false then
                 fieldPoints.activeIntroRows[q]=true
@@ -5103,6 +5147,10 @@ function AT.BuildLevelGuide(playerLevel,size)
                     elseif positive(minLevel) and minLevel>level then reason="Requires level "..minLevel end
                     local name=field(nativeRow,"title") or field(h,"title") or field(d,9)
                     AT.RecordDungeonBrowseFact(dungeonCensus,p,q,name,qLevel,minLevel,isDone,reason,pendingChain)
+                    if isDone==true and h and not (reason or retired[q]) and fieldPoints.currentDungeonRepeatRows then
+                        dungeonCensus[p][q].currentRepeatEvidence=AT.levelGuideBrowseRepeat.phase(q,d,p,
+                            fieldPoints.currentDungeonRepeatRows[q],pickupOwner,pickupGUID,faction,level==reported)
+                    end
                     local reoffer=q==96088 and isDone==true and not h and not listedQuestIDs[q] and not hiddenQuestIDs[q]
                         and not (reason or pendingChain) and canConsider and liveOffer
                         and AT.CapturePixDungeonBrowseOffer(d,gossipOffer,p,pickupOwner,pickupGUID,faction,level,rawCurrent)
@@ -18013,7 +18061,10 @@ render=function()
             or "No verified pickup map. Check the quest giver before entering."
     end
     local exteriorBrowse=selectedHeld and field(selectedQuest,"dungeonExteriorPhase")
-    if exteriorBrowse then
+    if selectedHeld and selectedQuest.dungeonRepeatCycle then
+        dest,pinKey,w.heldBrowse=nil,nil,nil
+        location="Check the current repeat in your quest log."
+    elseif exteriorBrowse then
         -- An exterior record is passive. If this census also has an
         -- independently corroborated native ready point, display it without
         -- granting a waypoint, tracking, or any travel action.
@@ -18411,7 +18462,7 @@ render=function()
             row.detail:SetText((caption[q.kind] or "Quest")..rateLine(q)..
                 (q.journeyFailed and "  |  Quest failed" or q.waitingForSpace and (q.waitingForSpace=="unknown" and "  |  Quest-log space unknown" or q.waitingForSpace=="batch" and "  |  Later pickup" or "  |  Quest log full") or q.min>result.level and ("  |  Requires level "..q.min) or q.held and q.lowXP and "  |  In log: not an XP recommendation" or not q.fits and "  |  Outside leveling band" or ""))
             local g=q.giver
-            local heldTrack=heldTrackState(q)
+            local heldTrack=not q.dungeonRepeatCycle and heldTrackState(q) or nil
             row.heldTrack=heldTrack
             local canTrack=not q.dungeonReference and (heldTrack~=nil or g and not q.levelingReputationDelay and not q.dungeonBrowseLowXP and not g.displayOnly and positive(g.map) and validPoint(g.x,g.y))
             row.dungeonPickupProof=nil
@@ -18434,6 +18485,8 @@ render=function()
             elseif start and start.kind=="lead" then row.detail:SetText("Confirm this recorded lead before traveling")
             elseif preparing and q.confirmed and not field(g,"carried") then row.detail:SetText("No verified pickup map")
             elseif g then row.detail:SetText(startDescription(g))
+            elseif q.dungeonRepeatCycle then
+                row.detail:SetText("Current repeat in your quest log")
             elseif chosen and chosen.kind=="dungeon" and q.held then
                 row.detail:SetText(AT.GetLevelGuideActionText(q) or row.detail:GetText())
             elseif chosen and chosen.kind=="dungeon" then
@@ -21296,12 +21349,14 @@ local function buildWindow()
         if positive(acceptedID) and acceptedID==floor(acceptedID) then
             AT.ForgetLevelGuideColdCompletion(acceptedID)
             characterAcceptances()[acceptedID]=true
+            AT.levelGuideBrowseRepeat.note(acceptedID,true)
             if batchView then
                 safe(batchView.ObserveLocalAcceptance,batchView,acceptedID,true,function()
                     if safe(IsInInstance)~=true then return AT.GetLevelGuidePlayerZoneChart(safe(M and M.GetBestMapForUnit,"player")) end
                 end)
             end
         elseif (event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN") and positive(qid) then
+            AT.levelGuideBrowseRepeat.note(qid,false)
             if event=="QUEST_REMOVED" then AT.ForgetLevelGuideColdCompletion(qid) end
             if w.browseQuest and w.browseQuest.id==qid then
                 local choice=w.browseQuest
@@ -21390,8 +21445,10 @@ do
                 if accepted then
                     AT.ForgetLevelGuideColdCompletion(accepted)
                     characterAcceptances()[accepted]=true
+                    AT.levelGuideBrowseRepeat.note(accepted,true)
                 end
             elseif positive(qid) and qid==floor(qid) then
+                AT.levelGuideBrowseRepeat.note(qid,false)
                 if event=="QUEST_REMOVED" then
                     AT.ForgetLevelGuideColdCompletion(qid)
                     characterAcceptances()[qid]=false
