@@ -11,6 +11,7 @@ local currentPath, cursor, projected, arrival, currentProjectionMap
 local scopeQuest, scopeTurnIn, scopeGuide, scopeWaypoint, positionLost, routeStatus, statusQuest
 local meter, metadata, travelDetail, measure, mapRoute
 local distanceSource, selectionSource, drawFailure
+local dunemaulDisplayMuted
 local lastWalkAt,lastWalkMap
 local painted,trimSegment,trimFraction,taskArrivalAt,projectionWaitAt
 local newFocusPose,handedOffPose,indoorAuto,exteriorWake,taxiAuto
@@ -4091,6 +4092,14 @@ refresh=function(periodic,diagnostic)
     end
     local distanceOK,yards,estimated,direct=pcall(distanceStatus)
     if not distanceOK then yards=nil end
+    local mute=routeStatus=="routed" and selectionSource=="selected" and statusQuest==5863
+        and not (scopeTurnIn or scopeGuide or scopeWaypoint) and mapRoute
+        and call(AT.IsDunemaulDisplayMuted,mapRoute.path)==true or false
+    if mute~=(dunemaulDisplayMuted==true) then
+        dunemaulDisplayMuted=mute
+        if frame then frame:SetAlpha(mute and 0 or 1) end
+        if meter then meter:SetAlpha(mute and 0 or 1) end
+    end
     pcall(drawMeter,yards,estimated,direct)
     pcall(updateStockQuestArrow)
     -- Share one same-pulse visibility read. Only terminal idle consumers
@@ -4156,6 +4165,11 @@ stopRoute=function()
     lastRefreshAt=nil
     hide()
     if meter then meter:Hide() end
+    if dunemaulDisplayMuted then
+        dunemaulDisplayMuted=false
+        if frame then frame:SetAlpha(1) end
+        if meter then meter:SetAlpha(1) end
+    end
     pcall(updateStockQuestArrow)
     if AT.HidePinnedFerryCard then pcall(AT.HidePinnedFerryCard,true) end
     if AT.ReleaseWorldQuestRouteState then pcall(AT.ReleaseWorldQuestRouteState)
@@ -5307,7 +5321,14 @@ end
 function AT.GetOnDemandGpsStatus()
     local diagnostic={}
     AT.RefreshQuestRoute(gpsDiagnosticKey,diagnostic)
-    return AT.GetQuestRouteStatus(gpsDiagnosticKey,diagnostic)
+    local status,quest,details,source,build=AT.GetQuestRouteStatus(gpsDiagnosticKey,diagnostic)
+    -- The retained solver path is not guidance while its completed marker
+    -- is hidden. Keep this distinction local to the explicit GPS report.
+    if dunemaulDisplayMuted==true and status=="routed" and quest==5863 and source=="selected" then
+        return "objective_missing",quest,
+            "quest source: selected; location: unavailable; distance: unavailable; minimap: hidden; world map: no walking geometry",source
+    end
+    return status,quest,details,source,build
 end
 
 function AT.InitQuestRoute()

@@ -708,7 +708,13 @@ function AT.HideWorldQuestRoute(reason)
     if not modeWake.serving then modeWake.clear() end
     clearStitchedWake()
     worldRouteDisplay=type(reason)=="string" and reason or "hidden"
-    if overlay then call(overlay.Hide,overlay) end
+    if overlay then
+        call(overlay.Hide,overlay)
+        if overlay.nqtDunemaulMuted then
+            overlay:SetAlpha(1)
+            overlay.nqtDunemaulMuted=nil
+        end
+    end
     if lines then
         for _,line in ipairs(lines) do
             if line.nqtShown then
@@ -3773,6 +3779,12 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         stockChartInk.paint=record
     else
         stockChartInk.paint=nil
+    end
+    local mute=quest==5863 and kind=="selected" and walk and not (pad or m or stitch or ownCanvas)
+        and call(AT.IsDunemaulDisplayMuted,snapshot.path)==true or false
+    if mute~=(overlay.nqtDunemaulMuted==true) then
+        overlay:SetAlpha(mute and 0 or 1)
+        overlay.nqtDunemaulMuted=mute
     end
     if text or used>0 then overlay:Show() else overlay:Hide() end
     if used==0 and clippedStrokes then armClippedStitchedPin(map,stitch,id,port,snapshot,w,h,clippedStrokes) end

@@ -6,7 +6,7 @@ AT.HunterAmmo = Ammo
 local DEFAULT_LIMIT, DEFAULT_SCALE = 200, 100
 local PREVIEW_ICON = "Interface\\Icons\\INV_Ammo_Arrow_02"
 local lastEquipped, dismissedID, watcher, badge, picture, number, border
-local preview, dragging
+local preview, dragging, eventLease
 
 local function readable(value)
     return not issecretvalue or not issecretvalue(value)
@@ -210,9 +210,36 @@ local function setupBadge()
     badge:Hide()
 end
 
+local badgeEvents = {"PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED", "UNIT_INVENTORY_CHANGED",
+    "PLAYER_EQUIPMENT_CHANGED", "GET_ITEM_INFO_RECEIVED", "DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED"}
+
+local function watchBadge(active)
+    if active then
+        if eventLease then return end
+        watcher = watcher or CreateFrame("Frame")
+        local function onEvent(_, event, arg)
+            if eventLease ~= onEvent then return end
+            if event == "UNIT_INVENTORY_CHANGED" and stringValue(arg) ~= "player" then return end
+            if event == "GET_ITEM_INFO_RECEIVED" and lastEquipped and positiveID(arg) ~= lastEquipped.itemID then return end
+            Ammo.Refresh()
+        end
+        eventLease = onEvent
+        watcher:SetScript("OnEvent", onEvent)
+        for _, event in ipairs(badgeEvents) do pcall(watcher.RegisterEvent, watcher, event) end
+    elseif eventLease then
+        eventLease = nil
+        watcher:SetScript("OnEvent", nil)
+        for _, event in ipairs(badgeEvents) do watcher:UnregisterEvent(event) end
+    end
+end
+
 function Ammo.Refresh()
     local db = AT.db
-    local enabled = db and db.enabled and db.hunterAmmoAlertEnabled and hunter()
+    local requested = db and db.enabled and db.hunterAmmoAlertEnabled
+    local active = (requested or preview) and hunter()
+    local enabled = requested and active
+    -- Only the badge leases events. Nearby Ammo Vendor may still read GetState.
+    watchBadge(active)
     if not preview and not enabled then
         dismissedID = nil
         hide()
@@ -257,16 +284,5 @@ function Ammo.IsPreview()
 end
 
 function Ammo.Init()
-    if watcher or not hunter() then return end
-    watcher = CreateFrame("Frame")
-    for _, event in ipairs({"PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED", "UNIT_INVENTORY_CHANGED",
-        "PLAYER_EQUIPMENT_CHANGED", "GET_ITEM_INFO_RECEIVED", "DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED"}) do
-        pcall(watcher.RegisterEvent, watcher, event)
-    end
-    watcher:SetScript("OnEvent", function(_, event, arg)
-        if event == "UNIT_INVENTORY_CHANGED" and stringValue(arg) ~= "player" then return end
-        if event == "GET_ITEM_INFO_RECEIVED" and lastEquipped and positiveID(arg) ~= lastEquipped.itemID then return end
-        Ammo.Refresh()
-    end)
-    Ammo.Refresh()
+    if not eventLease then Ammo.Refresh() end
 end

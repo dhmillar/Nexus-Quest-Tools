@@ -240,6 +240,17 @@ local payoutPrior={
  [99258]={99257,"Mana Mania","A Heart of Crystal"},
  [99260]={92850,"Fillion's Mission","The Missing Scholar"},
 }
+-- A display-only veto for a named catalog reference. It does not grant an
+-- offer, change ranking, read the Search index, or supply routing evidence.
+function AT.GetLevelingCatalogPayoutPrerequisite(q,title)
+    local row=id(q) and payoutPrior[q]
+    if not row then return end
+    local base=AT.ForeverLevelGuideQuests
+    local from=field(row,1)
+    if id(from) and caption(title) and title==field(row,2) and field(field(base,q),9)==title
+        and field(field(base,from),9)==field(row,3) then return from end
+    return false
+end
 local cache
 local function build()
     if cache then return cache end

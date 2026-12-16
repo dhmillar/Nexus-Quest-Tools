@@ -8730,6 +8730,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         if not (w:IsShown() and frame:IsShown() and parent:IsShown() and pane:IsShown()
             and pane.action:IsShown() and pane.census==w.result and pane.mode==frame.areaMode
             and pane.owner==AT.char and pane.character==characterKey()) then return end
+        if pane.catalogJourney and (not frame.CatalogJourneyScope or not frame:CatalogJourneyScope(w.result)) then return end
         if pane.destination=="known_remote" then
             if pressed==false or pressed and not (frame.SameKnownRemotePlan
                 and frame:SameKnownRemotePlan(pressed,pane.remotePlan,true)) then return end
@@ -9352,7 +9353,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
     end)
     pane.dungeonWork:Hide()
     pane:HookScript("OnHide",function()
-        pane.remotePlan=nil
+        pane.remotePlan,pane.catalogJourney=nil,nil
         pane.dungeonReview,pane.dungeonFees=nil,nil;pane.dungeonWork:Hide()
         if pane.dungeonPress then pane.dungeonPress=false end
         pane.work,pane.unlockGate,pane.shownPayout,pane.afterSlot,pane.shownAfterRun=nil,nil,nil,nil,nil
@@ -9382,7 +9383,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
     pane.unlock:Hide()
     function pane:Paint(knownLevel,knownLocation,capped,hasRows)
         self.chapter,self.work,self.unlockGate,self.shownPayout,self.afterSlot,self.remotePlan,self.shownAfterRun=nil,nil,nil,nil,nil,nil,nil
-        self.nearbyPickup=nil
+        self.nearbyPickup,self.catalogJourney=nil,nil
         self.resume:Hide();self.localWork:Hide();self.unlock:Hide();self.lastAward:Hide()
         local width=math.max(320,math.min(690,canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT-48))
         place(self,parent,14,14,width,194)
@@ -9570,6 +9571,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self.action:Show()
     end
     function pane:PaintScoutRecovery(why,hasZones,areas,gate,work)
+        local catalogFallback
         local here=safeTitle(w.result.currentPlaceName)
         self.work=work
         local check
@@ -9640,7 +9642,9 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
             self.localWork:Show()
         elseif why=="local_unreadable" then
             self:PaintLocalOfferWait(hasZones)
+            catalogFallback=true
         elseif check then
+            catalogFallback=true
             local proof=check.projected
             self.tag:SetText(here and ("CHAPTER CHECK / "..here) or "LOCAL CHAPTER CHECK")
             self.title:SetText("Check the next chapter nearby")
@@ -9722,6 +9726,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
                         or ("Completed "..proof.priorTitle..".")
                     self.next:SetText(paid.." Pickup unconfirmed. XP not verified.")
                 else
+                    catalogFallback=true
                     self.title:SetText("No verified leveling pickup")
                     self.summary:SetText("Recorded leads aren't confirmed quests. There isn't a verified reason to travel for them.")
                     self.next:SetText("The guide updates as the game reports new offers or quest history.")
@@ -9731,6 +9736,34 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self.destination="rank"
         self.action.caption:SetText("Preview Top 10 Zones")
         self.action:SetShown(hasZones)
+        return catalogFallback
+    end
+    function pane:PaintCatalogJourney(plan,waiting)
+        local width=self:GetWidth()
+        local compact=width<490
+        local body,note=compact and 77 or 62,compact and 86 or 67
+        local y=76+body+note
+        place(self,parent,14,14,width,y+43);place(stripe,self,0,0,3,y+43)
+        place(self.title,self,15,30,width-31,34)
+        place(self.summary,self,15,68,width-31,body);place(self.next,self,15,72+body,width-31,note)
+        place(self.action,self,15,y,159,28)
+        self.catalogJourney=true
+        self.tag:SetText("LEVELING PLAN / RECORDED START")
+        self.title:SetText("Leveling option: "..plan.zone)
+        if plan.quest then
+            self.summary:SetText(("%s %s about %s%s."):format(plan.here and "First stop: ask" or "Recorded contact: ask",
+                plan.actor,plan.quest,plan.point and (" ("..plan.point..")") or ""))
+        else
+            self.summary:SetText(plan.blocked and "Scout this zone; recorded prerequisites are still unfinished."
+                or plan.uncertain and "Scout this zone; prerequisite completion is not verified."
+                or "Scout this zone; no specific pickup contact is verified.")
+        end
+        local prior=plan.prior and ("After "..plan.prior..". ") or ""
+        self.next:SetText(("%s%d recorded %s here. %s %s%s"):format(prior,plan.count,
+            plan.count==1 and "start" or "starts",waiting and "Local offers are loading; pickup not confirmed." or "Pickup not confirmed.",
+            plan.estimate and ("~"..rewardNumber(plan.estimate).." XP if offered.") or "XP unknown.",
+            plan.here and "" or plan.nearby and (" Local alternative: "..plan.nearby..".") or " Verify access before traveling."))
+        self.destination="rank";self.action.caption:SetText("Compare leveling zones");self.action:Show()
     end
     function pane:PaintNearbyFinish(work,areas)
         self:PaintScoutRecovery("nearby",#areas>0,areas,nil,work)
@@ -11836,6 +11869,90 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     comparison:SetAllPoints(areaPicker)
     comparison:Hide()
     areaPicker.zoneComparison=comparison
+    function comparison:CatalogOrder(areas,level)
+        if self.catalogAreas==areas and self.catalogLevel==level then return self.catalogOrder,self.catalogByArea end
+        local catalog,stats={},{}
+        for _,a in ipairs(areas) do
+            local stat=AT.GetLevelingCatalogComparison(a,level)
+            stats[a.id]=stat
+            local live=a.confirmed>(a.pickupZero or 0) and not AT.LevelingPartyDeferredArea(a)
+            if not live and (a.materialChecks or 0)==0 and stat.starts>0 then catalog[#catalog+1]=a end
+        end
+        table.sort(catalog,function(a,b)
+            local x,y=stats[a.id],stats[b.id]
+            -- Completion-aware recorded starts are a separate evidence tier.
+            if (x.paidChecks>0)~=(y.paidChecks>0) then return x.paidChecks>0 end
+            if x.near~=y.near then return x.near>y.near end
+            if x.starts~=y.starts then return x.starts>y.starts end
+            if x.unknown==y.unknown and x.estimated~=y.estimated then return x.estimated>y.estimated end
+            if x.unknown~=y.unknown then return x.unknown<y.unknown end
+            if a.here~=b.here then return a.here end
+            if a.name~=b.name then return a.name<b.name end
+            return a.id<b.id
+        end)
+        self.catalogAreas,self.catalogLevel,self.catalogOrder,self.catalogByArea=areas,level,catalog,stats
+        return catalog,stats
+    end
+    function frame:CatalogJourneyScope(s)
+        local stamp=s and s.levelingOfferIdentity
+        if self.areaMode~="leveling" or not self:GetLevelingColdScope() or not (stamp and s.historyLoaded==true
+            and stamp.owner==AT.char and stamp.guid==characterKey() and stamp.guid
+            and (stamp.faction=="Alliance" or stamp.faction=="Horde") and stamp.faction==read(UnitFactionGroup,"player")
+            and id(s.level) and s.level<60 and stamp.level==s.level and s.level==read(AT.GetLiveLevelGuideLevel)
+            and id(s.currentMap) and s.currentPlaceID=="zone:"..s.currentMap and id(s.rawPlayerMap)
+            and stamp.rawMapID==s.rawPlayerMap and s.rawPlayerMap==read(C_Map and C_Map.GetBestMapForUnit,"player")
+            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false) then return end
+        return true
+    end
+    function comparison:CatalogJourney(areas,s)
+        if not frame:CatalogJourneyScope(s) then return end
+        if self.catalogJourneySnapshot==s and self.catalogJourneyAreas==areas then
+            local plan=self.catalogJourneyPlan
+            if plan and plan.id then
+                local listed,pending,paid=s.listedQuestIDs or {},s.pendingAccepted or {},s.completed or {}
+                if listed[plan.id] or pending[plan.id] or paid[plan.id]==true
+                    or plan.prerequisite and (listed[plan.prerequisite] or pending[plan.prerequisite]
+                        or paid[plan.prerequisite]~=true) then
+                    return {zone=plan.zone,count=plan.count,here=plan.here,nearby=plan.nearby,uncertain=true}
+                end
+            end
+            return plan
+        end
+        self.catalogJourneySnapshot,self.catalogJourneyAreas,self.catalogJourneyPlan=s,areas,nil
+        local order,stats=self:CatalogOrder(areas,s.level)
+        local area=order[1]
+        if not area then return end
+        local best,quest,weight,prerequisite,blocked,uncertain
+        for _,row in ipairs(area.rows) do
+            local q=AT.GetLevelingTop10CatalogQuest(area,row)
+            if q and safeTitle(row.giver) and safeTitle(row.name) then
+                -- First visit a signed paid prerequisite handoff if present.
+                -- Otherwise preserve the existing prospect order within level fit.
+                local fit=id(q.level) and math.abs(q.level-s.level)<=4 and 1 or 0
+                local priority=(row.projected and row.projected.paidGate and 2 or 0)+fit
+                local prior=read(AT.GetLevelingCatalogPayoutPrerequisite,row.id,row.name)
+                local state=prior==nil and true or nil
+                if id(prior) then
+                    if s.listedQuestIDs and s.listedQuestIDs[prior] or s.pendingAccepted and s.pendingAccepted[prior] then
+                        state=false
+                    elseif s.completed then state=s.completed[prior] end
+                end
+                if state==false then blocked=true
+                elseif state~=true then uncertain=true
+                elseif not weight or priority>weight then best,quest,weight,prerequisite=row,q,priority,prior end
+            end
+        end
+        local nearby=not area.here and stats[s.currentPlaceID]
+        local alternate=nearby and nearby.starts>0 and safeTitle(s.currentPlaceName)
+        local plan={zone=area.name,actor=best and best.giver,quest=best and best.name,
+            id=best and best.id,prerequisite=prerequisite,
+            count=stats[area.id].starts,here=area.here==true,blocked=blocked,uncertain=uncertain,
+            point=best and best.recordedPoint,nearby=alternate and ("%s (%d recorded)"):format(alternate,nearby.starts),
+            prior=best and best.projected and best.projected.paidGate and safeTitle(best.projected.priorTitle),
+            estimate=quest and id(quest.levelingEstimatedXP) and quest.levelingEstimatedXP or nil}
+        self.catalogJourneyPlan=plan
+        return plan
+    end
     local headings={{"Area",{.91,.83,.70,1}},{"Plan starts",{.48,.88,.78,1}},{"Plan XP",{1,.78,.40,1}},
         {"Plan est. XP",{.67,.81,.95,1}},{"XP unknown",{.81,.79,.74,1}},
         {"Catalog",{.86,.75,.54,1}},{"Catalog est. XP",{.86,.75,.54,1}}}
@@ -14856,32 +14973,16 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     output[#output+1]=a;comparisonRanks[a.id]=#output
                 end
             end
-            if comparison.catalogAreas~=areas then
-                comparison.catalogAreas,comparison.catalogByArea=areas,{}
-                for _,a in ipairs(areas) do comparison.catalogByArea[a.id]=AT.GetLevelingCatalogComparison(a,level) end
-            end
-            catalogByArea=comparison.catalogByArea
-            local catalog,other,materials={},{},{}
+            local catalog
+            catalog,catalogByArea=comparison:CatalogOrder(areas,level)
+            local other,materials={},{}
             for _,a in ipairs(areas) do
                 if not comparisonRanks[a.id] then
                     if (a.materialChecks or 0)>0 then materials[#materials+1]=a
-                    elseif catalogByArea[a.id].starts>0 then catalog[#catalog+1]=a
-                    elseif a.confirmed<=(a.pickupZero or 0) or AT.LevelingPartyDeferredArea(a) then other[#other+1]=a end
+                    elseif catalogByArea[a.id].starts==0
+                        and (a.confirmed<=(a.pickupZero or 0) or AT.LevelingPartyDeferredArea(a)) then other[#other+1]=a end
                 end
             end
-            table.sort(catalog,function(a,b)
-                local x,y=catalogByArea[a.id],catalogByArea[b.id]
-                -- Compare level-fit and depth before XP. A missing reward
-                -- is never a zero, and partial estimates are not full totals.
-                if (x.paidChecks>0)~=(y.paidChecks>0) then return x.paidChecks>0 end
-                if x.near~=y.near then return x.near>y.near end
-                if x.starts~=y.starts then return x.starts>y.starts end
-                if x.unknown==y.unknown and x.estimated~=y.estimated then return x.estimated>y.estimated end
-                if x.unknown~=y.unknown then return x.unknown<y.unknown end
-                if a.here~=b.here then return a.here end
-                if a.name~=b.name then return a.name<b.name end
-                return a.id<b.id
-            end)
             table.sort(materials,function(a,b)
                 if a.here~=b.here then return a.here end
                 if a.name~=b.name then return a.name<b.name end
@@ -15054,10 +15155,17 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 emptyPane:PaintAfterRunHandIn(live.nearbyDungeonHandIn,true)
                 emptyPane.action:SetShown(#topZones>0)
             elseif gate or outdoorWork or scoutRecovery and not (autoNext or heldReview) then
-                emptyPane:PaintScoutRecovery(scoutRecovery or "scout",#areas>0,areas,gate,outdoorWork)
-                if scoutRecovery=="local_unreadable" and not (gate or outdoorWork or frame.dungeonManualOwner) then
-                    local plan=frame:ReadKnownRemotePlan()
+                local fallback=emptyPane:PaintScoutRecovery(scoutRecovery or "scout",#areas>0,areas,gate,outdoorWork)
+                local waiting=scoutRecovery=="local_unreadable"
+                local plan
+                if waiting and not (gate or outdoorWork or frame.dungeonManualOwner) then
+                    plan=frame:ReadKnownRemotePlan()
                     if plan then emptyPane:PaintKnownRemotePlan(plan) end
+                end
+                if fallback and not (plan or gate or outdoorWork or frame.dungeonManualOwner or bag
+                    or dungeonPlan and dungeonPlan.disposition=="actionable") then
+                    local catalog=comparison:CatalogJourney(areas,w.result)
+                    if catalog then emptyPane:PaintCatalogJourney(catalog,waiting) end
                 end
             elseif bag and emptyPane.compare and (bag==autoNext or not dungeonPlan) then
                 local ready=bag.disposition=="actionable"
@@ -15100,7 +15208,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         comparison:SetShown(comparing)
         local xx,ww
         if comparing then xx,ww=compareColumns()
-        elseif not top then comparison.catalogAreas,comparison.catalogByArea=nil,nil end
+        elseif not (top or planner) then
+            comparison.catalogAreas,comparison.catalogLevel,comparison.catalogOrder,comparison.catalogByArea=nil,nil,nil,nil
+            comparison.catalogJourneySnapshot,comparison.catalogJourneyAreas,comparison.catalogJourneyPlan=nil,nil,nil
+        end
         local frameHeight=canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM
         local available=frameHeight-AREA_FOOTER_INSET-AREA_BUTTON_HEIGHT-AREA_FOOTER_GAP-AREA_ROW_TOP-AREA_ROW_HEIGHT
         local slots=math.max(1,math.min(PAGE,1+math.floor(available/AREA_ROW_STRIDE)))

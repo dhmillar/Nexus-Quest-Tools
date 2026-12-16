@@ -1053,6 +1053,16 @@ end
 local outdoorWitnessedPaid={
     -- Additional Forever payout witnesses for outdoor elite and late-band
     -- offers. Neither the quest tag nor quest difficulty proves eligibility.
+    -- Separate exact outdoor contacts for mandatory Search payout edges. A
+    -- retained quest marker cannot replace a settled native prior.
+    [79364]={30,33,0,0,"Eyes on the Sky",2,1441,4722,"Rau Cliffrunner",79360,nil,nil,"Elemental Aid",0.4614,0.5165,"ffffffffffffffff",true},
+    [91294]={8,11,0,0,"Touring the Grounds",2,1420,246349,"Breton Samuels",91285,nil,nil,"Murlocs at the Gates",0.2184,0.4530,"0000000000000010",true},
+    [92335]={54,59,616,0,"Ashes of the Legion Ascent",0,2482,259695,"Renalard",96964,nil,nil,"A Clever Creature",0.6000,0.4922,"ffffffffffffffff",true},
+    [94435]={12,12,0,0,"A Lesson in Divinity",2,1458,257648,"Tanis Alderwood",94434,nil,nil,"A Lesson in Divinity",0.6575,0.3782,"0000000000000010",true},
+    [95111]={20,25,0,0,"An Underrated Talent",2,1421,248840,"Trevan Rol",95036,nil,nil,"A Moon-Kissed Blade",0.4339,0.4105,"0000000000000010",true},
+    [95125]={20,25,0,0,"Ott's Masterwork",2,1424,3539,"Ott",95111,nil,nil,"An Underrated Talent",0.6044,0.2618,"0000000000000010",true},
+    [95126]={20,25,0,0,"The Moonsilver Blade",2,1424,3539,"Ott",95125,nil,nil,"Ott's Masterwork",0.6044,0.2618,"0000000000000010",true},
+    [97222]={9,15,1519,0,"Gatehouse Goods",1,1453,483,"Elaine Trias",97220,nil,nil,"Philmor's Favor",0.6644,0.7355,"ffffffffffffffff",true},
     [91752]={1,3,9,1,"The Big Picture",1,1429,247226,"Kelsey Fargo",91745,nil,nil,"Mining Consultant",0.4719,0.323,"ffffffffffffffff"},
     [91775]={1,6,12,1,"Book Return",1,1429,240,"Marshal Dughan",91772,nil,nil,"Shhh! We're Hunting Kobolds",0.4216,0.6602,"ffffffffffffffff"},
     [91777]={1,7,12,1,"Rare Books",1,1429,240,"Marshal Dughan",91775,nil,nil,"Book Return",0.4216,0.6602,"ffffffffffffffff"},
@@ -1171,7 +1181,7 @@ do
     for _,rules in ipairs({outdoorPaidPrior,outdoorWitnessedPaid}) do
         for _,rule in pairs(rules) do
             local prior,chart=rule[10],rule[7]
-            if positive(prior) and positive(chart) then
+            if not rule[17] and positive(prior) and positive(chart) then
                 local charts=chartsByPrior[prior] or {}
                 charts[chart],chartsByPrior[prior]=true,charts
             end
@@ -1268,9 +1278,13 @@ local function verifiedOutdoorWitness(q,d,place,rule)
     if not outdoorAlternativeStarter(q,rule,{x=rule[14],y=rule[15]},rule[6]) then return end
     return rule
 end
-function AT.GetLevelGuideOutdoorPaidPrior(q,d,place)
+function AT.GetLevelGuideOutdoorPaidPrior(q,d,place,offerEligibility)
+    local witness=outdoorWitnessedPaid[q]
+    -- These records reject obsolete pickup markers; they are not a
+    -- passive chapter contact or a reason to arm a new refresh.
+    if witness and witness[17] and offerEligibility~=true then witness=nil end
     local rule=outdoorPaidPrior[q] or outdoorPaidGroup[q] or outdoorPaidAlternative[q]
-        or verifiedOutdoorWitness(q,d,place,outdoorWitnessedPaid[q])
+        or verifiedOutdoorWitness(q,d,place,witness)
     if rule and d and d[1]==rule[1] and d[2]==rule[2] and d[3]==rule[3] and d[4]==rule[4] and d[9]==rule[5]
         and place.kind=="zone" and (type(rule[10])~="table" or place.map==rule[7])
         and (not rule[11] or outdoorAlternativeVerified(q,rule)) then return rule end
@@ -4814,7 +4828,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                 end
                 local outdoorHard,latestOutdoorPrior
                 do
-                    local rule=AT.GetLevelGuideOutdoorPaidPrior(q,d,p)
+                    local rule=AT.GetLevelGuideOutdoorPaidPrior(q,d,p,liveOffer==true)
                     if rule and not h and canConsider and isDone~=true and (liveStart or plausible) then
                         if side<=0 or rule[6]>0 and side~=rule[6] then
                             canConsider,canOffer,liveOffer=false,false,false
@@ -4855,7 +4869,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                                 -- bounded wake hint, never an offer or XP.
                                 local point=fieldPoints[q] and fieldPoints[q][p.id]
                                 local pending=p.levelingGatedStockStarts
-                                if p==currentArea and rawCurrent==currentMap and p.map==rule[7] and not rule[12]
+                                if p==currentArea and rawCurrent==currentMap and p.map==rule[7] and not (rule[12] or rule[17])
                                     and level==reported and not blockedStarts[q] and not hiddenQuestIDs[q]
                                     and liveStart and liveStart[p.id] and offerEvidence[q] and offerEvidence[q][p.id]=="map_offer"
                                     and (not observedStart or not validName(observedStart.name) or observedStart.name==rule[9])

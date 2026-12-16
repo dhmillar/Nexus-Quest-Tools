@@ -5187,7 +5187,7 @@ local function superseded(quest,turnIn,point)
     local changed=safe(AT.HasReplacedNativeQuestTurnInPoint,quest,point.map,point.x,point.y,true)
     return clean(changed) and changed==true
 end
-currentTargets = function(quest, map, force, warm)
+currentTargets = function(quest, map, force, warm, priorDunemaul)
     if quest==WAYPOINT_ID then
         -- Read on every waypoint job validation so replacement/clear never
         -- publishes geometry for the previous pin or reuses quest POIs.
@@ -5250,8 +5250,13 @@ currentTargets = function(quest, map, force, warm)
     -- while a path is being calculated. Never show the old objective route.
     if not force and candidateCache and not candidateCache.liveUnit and candidateCache.turnIn==turnIn and candidateCache.quest == quest and candidateCache.map == map
         and time() < candidateCache.at + SAMPLE_SECONDS then return candidateCache end
-    local ok,id,points,backup,authority,split,firstReady = pcall(AT.GetFocusedQuestRouteTargets,map)
-    if not ok or id~=quest or type(points)~="table" then points,backup,authority,firstReady={},nil,nil,nil end
+    local ok,id,points,backup,authority,split,firstReady,retiredDunemaul
+    if priorDunemaul then
+        ok,id,points,backup,authority,split,firstReady,retiredDunemaul=pcall(AT.GetFocusedQuestRouteTargets,map,priorDunemaul)
+    else
+        ok,id,points,backup,authority,split,firstReady=pcall(AT.GetFocusedQuestRouteTargets,map)
+    end
+    if not ok or id~=quest or type(points)~="table" then points,backup,authority,firstReady,retiredDunemaul={},nil,nil,nil,nil end
     local list,signature,backups={},{turnIn and "turn-in" or "objective"},{}
     for _, point in ipairs(points) do
         if goodPlace(point) then
@@ -5269,6 +5274,17 @@ currentTargets = function(quest, map, force, warm)
         or not exactDryRetryGoal(authority,warm.point) or warm.revalidate and not warm.revalidate()
         or candidateCache~=warm.cache) then return end
     local now=time()
+    local mutedDunemaul
+    if priorDunemaul and rawequal(retiredDunemaul,priorDunemaul) and #list==0 and #backups==0
+        and lastGoodTargets and lastGoodTargets.quest==quest and lastGoodTargets.map==map
+        and #lastGoodTargets.points==1
+        and exactDryRetryGoal(lastGoodTargets.points[1],priorDunemaul) then
+        local a,b=lastGoodTargets.points[1].dunemaulSelected,priorDunemaul.dunemaulSelected
+        if a and b and rawequal(a.char,b.char) and rawequal(a.db,b.db) and a.epoch==b.epoch
+            and rawequal(a.scoped,b.scoped) and rawequal(a.general,b.general) and rawequal(a.stockRead,b.stockRead) then
+            mutedDunemaul=priorDunemaul
+        end
+    end
     if split==true and #list==0 and lastGoodTargets and lastGoodTargets.quest==quest and lastGoodTargets.map==map then
         lastGoodTargets=nil -- a formerly admitted split is no longer authenticated
     end
@@ -5280,13 +5296,13 @@ currentTargets = function(quest, map, force, warm)
             end
         end
         if lastGoodTargets then
-            candidateCache={quest=quest,map=map,at=now,turnIn=turnIn,points=lastGoodTargets.points,backups=lastGoodTargets.backups,key=lastGoodTargets.key,stale=true}
+            candidateCache={quest=quest,map=map,at=now,turnIn=turnIn,points=lastGoodTargets.points,backups=lastGoodTargets.backups,key=lastGoodTargets.key,stale=true,mutedDunemaul=mutedDunemaul}
             return candidateCache
         end
     end
     candidateCache = {quest=quest, map=map, at=now, turnIn=turnIn, points=list, backups=backups, key=table.concat(signature, "|"),
         autoAuthority=not turnIn and #list==1 and list[1]==authority and authority or nil,
-        firstNativeReady=turnIn and #list==1 and firstReady or nil}
+        firstNativeReady=turnIn and #list==1 and firstReady or nil,mutedDunemaul=mutedDunemaul}
     if candidateCache.autoAuthority then
         candidateCache.warmNative={generation=warmNativeGeneration,owner=AT.char,settings=AT.db,
             maps=C_Map,stock=C_SuperTrack,log=C_QuestLog,side=safe(UnitFactionGroup,"player")}
@@ -6207,6 +6223,23 @@ local function replacedAutoAuthority(quest,to,old,goal)
         and not sameRouteGoal(old.autoAuthority,to) and not sameRouteGoal(goal,to)
 end
 
+-- Keep the solver's existing grace lease and mute only the old view.
+function AT.IsDunemaulDisplayMuted(path)
+    local saved,cache=lastPublished,candidateCache
+    local old=cache and cache.mutedDunemaul
+    local tag=old and old.dunemaulSelected
+    if not (tag and saved and rawequal(saved.path,path) and saved.quest==5863
+        and saved.road==false and saved.nav=="NQTDB-dry-multiworld-faction-1"
+        and exactDryRetryGoal(saved.target,old)
+        and rawequal(tag.char,AT.char) and rawequal(tag.db,AT.db)
+        and rawequal(tag.log,C_QuestLog) and rawequal(tag.maps,C_Map) and rawequal(tag.stock,C_SuperTrack)
+        and rawequal(tag.scoped,C_QuestLog.GetNextWaypointForMap) and rawequal(tag.general,C_QuestLog.GetNextWaypoint)
+        and rawequal(tag.stockRead,C_SuperTrack.GetSuperTrackedQuestID)
+        and clean(OpenMap) and OpenMap==nil and clean(OpenMapAPI) and OpenMapAPI==nil
+        and clean(MapWiseAPI) and MapWiseAPI==nil) then return false end
+    return nativeRoutingOwner==nil and tag.epoch==nativePinPlacementRevision
+end
+
 function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic)
     if not active(quest) or not goodPlace(from) or not (finite(width) and width > 0 and finite(height) and height > 0)
         or (quest~=WAYPOINT_ID and not AT.GetFocusedQuestRouteTargets) then
@@ -6226,6 +6259,12 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic)
     -- Do not hold or publish a route based on a different settlement
     -- policy, even if the coordinates and provider version are identical.
     if saved and saved.faction~=walkingFaction(saved.api) then
+        if saved.target and saved.target.dunemaulSelected then
+            saved.target.dunemaulSelected=nil
+            local good=lastGoodTargets and lastGoodTargets.quest==5863 and lastGoodTargets.points[1]
+            if good then good.dunemaulSelected=nil end
+            if candidateCache then candidateCache.mutedDunemaul=nil end
+        end
         lastPublished,lastRouteProgress,saved=nil,nil,nil
     end
     if state and state.faction~=walkingFaction(state.api) then clear() end
@@ -6235,7 +6274,10 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic)
         AT.CancelQuestWalking()
         saved=nil
     end
-    local cache, freshBackup = currentTargets(quest, from.map)
+    local priorDunemaul=quest==5863 and saved and saved.quest==quest and saved.map==1446
+        and saved.road==false and saved.nav=="NQTDB-dry-multiworld-faction-1" and not saved.turnIn
+        and saved.target and saved.target.dunemaulSelected and saved.target or nil
+    local cache, freshBackup = currentTargets(quest, from.map,nil,nil,priorDunemaul)
     local ready=from.selectedReadyPaint
     if ready and (cache.stale or not cache.turnIn or #cache.points~=1 or cache.liveUnit
         or not exactDryRetryGoal(cache.points[1],ready.goal) or safe(ready.current)~=true) then return nil,nil,"position" end

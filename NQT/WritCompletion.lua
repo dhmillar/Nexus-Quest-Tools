@@ -42,6 +42,7 @@ local tooltips = setmetatable({}, {__mode="k"})
 local tooltipLine = "Already Completed"
 local cleanTexture = "Interface\\AddOns\\NQT\\WritBlocked.tga"
 local eventFrame, scheduled, tooltipProcessor, classicHook
+local running=false
 local queueRefresh
 
 local function hook(obj, method, callback)
@@ -51,6 +52,10 @@ end
 local function hide(owner)
     local overlay = owner and overlays[owner]
     if overlay then overlay:Hide() end
+end
+
+local function hideFromHook(owner)
+    if enabled() then hide(owner) end
 end
 
 local function paint(owner, icon, item)
@@ -71,6 +76,7 @@ local function paint(owner, icon, item)
 end
 
 local function paintBag(button)
+    if not enabled() then return end
     local bag,slot=call(button.GetBagID,button),call(button.GetID,button)
     if type(bag)~="number" or bag%1~=0 or type(slot)~="number" or slot<1 or slot%1~=0
         or not (bag>=0 and bag<=(NUM_BAG_SLOTS or 4) or (Enum and Enum.BagIndex and bag==Enum.BagIndex.ReagentBag)) then
@@ -94,7 +100,7 @@ local function visitBag(button)
         hook(button,"Update",paintBag)
         if type(button.HookScript)=="function" then
             pcall(button.HookScript,button,"OnShow",paintBag)
-            pcall(button.HookScript,button,"OnHide",hide)
+            pcall(button.HookScript,button,"OnHide",hideFromHook)
         end
     end
     paintBag(button)
@@ -147,7 +153,7 @@ local function refreshBags()
 end
 
 local function addTooltip(tooltip, id)
-    if tooltip~=_G.GameTooltip and tooltip~=_G.ItemRefTooltip then return end
+    if not enabled() or (tooltip~=_G.GameTooltip and tooltip~=_G.ItemRefTooltip) then return end
     local _, link=call(tooltip.GetItem,tooltip)
     local linked=itemID(link)
     id=itemID(id)
@@ -167,13 +173,13 @@ local function hookTooltips()
                 pcall(tip.HookScript,tip,"OnTooltipSetItem",addTooltip)
             end
             hook(tip,"SetBagItem",function(t,b,s)
-                addTooltip(t,call(C_Container and C_Container.GetContainerItemID,b,s))
+                if enabled() then addTooltip(t,call(C_Container and C_Container.GetContainerItemID,b,s)) end
             end)
             hook(tip,"SetAuctionItem",function(t,kind,index)
-                addTooltip(t,call(_G.GetAuctionItemLink,kind,index))
+                if enabled() then addTooltip(t,call(_G.GetAuctionItemLink,kind,index)) end
             end)
             hook(tip,"SetItemKey",function(t,key)
-                addTooltip(t,type(key)=="table" and key.itemID or key)
+                if enabled() then addTooltip(t,type(key)=="table" and key.itemID or key) end
             end)
             hook(tip,"SetHyperlink",addTooltip)
         end
@@ -181,7 +187,7 @@ local function hookTooltips()
     if not tooltipProcessor and TooltipDataProcessor and Enum and Enum.TooltipDataType
         and Enum.TooltipDataType.Item and type(TooltipDataProcessor.AddTooltipPostCall)=="function" then
         tooltipProcessor=pcall(TooltipDataProcessor.AddTooltipPostCall,Enum.TooltipDataType.Item,function(t,data)
-            addTooltip(t,type(data)=="table" and data.id)
+            if enabled() then addTooltip(t,type(data)=="table" and data.id) end
         end)
     end
 end
@@ -194,7 +200,11 @@ local function clearAuction()
 end
 
 local function watchHide(frame, callback)
-    if type(frame.HookScript)=="function" then pcall(frame.HookScript,frame,"OnHide",callback) end
+    if type(frame.HookScript)=="function" then
+        pcall(frame.HookScript,frame,"OnHide",function(owner)
+            if enabled() then callback(owner) end
+        end)
+    end
 end
 
 local function refreshClassicAuction()
@@ -248,7 +258,8 @@ local function keyID(key)
 end
 
 local function paintCell(cell,itemKey)
-    if not enabled() or hasPending(cell.pendingItemID) then hide(cell);return end
+    if not enabled() then return end
+    if hasPending(cell.pendingItemID) then hide(cell);return end
     local id=keyID(itemKey)
     if not questID(id) or id~=keyID(rowKey(cell.rowData)) then hide(cell);return end
     -- Stock blanks the row label when a key is pending, but may leave the old
@@ -267,8 +278,10 @@ local function visitCells(row,depth)
         if not hooked[row] and not call(InCombatLockdown) then
             hooked[row]=true
             hook(row,"UpdateDisplay",paintCell)
-            hook(row,"ClearDisplay",hide)
-            hook(row,"Populate",function(cell,data) paintCell(cell,rowKey(data)) end)
+            hook(row,"ClearDisplay",hideFromHook)
+            hook(row,"Populate",function(cell,data)
+                if enabled() then paintCell(cell,rowKey(data)) end
+            end)
             watchHide(row,hide)
         end
         paintCell(row,rowKey(row.rowData))
@@ -295,12 +308,13 @@ local function visitList(list)
 end
 
 local function paintDisplay(display)
+    if not enabled() then return end
     local button=display.ItemButton
     if not button then return end
     modernOwners[button]=true
     -- SetItemKey can leave the last listing's link and icon visible until
     -- the selected item's metadata loads; never mark the previous listing.
-    if not enabled() or hasPending(display.pendingItemKey) then hide(button);return end
+    if hasPending(display.pendingItemKey) then hide(button);return end
     paint(button,button.icon or button.Icon,call(display.GetItemID,display) or call(display.GetItemLink,display))
 end
 
@@ -310,7 +324,7 @@ local function visitDisplay(display)
         hooked[display]=true
         hook(display,"SetItemInternal",paintDisplay)
         hook(display,"SetItemKey",paintDisplay)
-        hook(display,"Reset",function(d) hide(d.ItemButton) end)
+        hook(display,"Reset",function(d) if enabled() then hide(d.ItemButton) end end)
         watchHide(display,function(d) hide(d.ItemButton) end)
     end
     paintDisplay(display)
@@ -335,18 +349,28 @@ local function refreshModernAuction()
     end
 end
 
+local function cancelRefresh()
+    local old=scheduled
+    scheduled=nil
+    if old and old.timer then call(old.timer.Cancel,old.timer) end
+end
+
 queueRefresh=function()
-    if scheduled or not enabled() then return end
-    scheduled=true
+    if scheduled or not running or not enabled() then return end
+    local ticket={}
+    scheduled=ticket
     local function run()
+        if scheduled~=ticket then return end
         scheduled=nil
-        if not enabled() then return end
+        if not running or not enabled() then return end
         hookTooltips()
         refreshBags()
         refreshClassicAuction()
         refreshModernAuction()
     end
-    if C_Timer and C_Timer.After then C_Timer.After(0,run) else run() end
+    if C_Timer and type(C_Timer.NewTimer)=="function" then ticket.timer=C_Timer.NewTimer(0,run)
+    elseif C_Timer and type(C_Timer.After)=="function" then C_Timer.After(0,run)
+    else run() end
 end
 
 local events={"ADDON_LOADED","BAG_OPEN","BAG_UPDATE_DELAYED","PLAYER_ENTERING_WORLD","PLAYER_REGEN_ENABLED",
@@ -356,6 +380,9 @@ local events={"ADDON_LOADED","BAG_OPEN","BAG_UPDATE_DELAYED","PLAYER_ENTERING_WO
 
 function AT.RefreshWritCompletion()
     if not enabled() then
+        cancelRefresh()
+        if not running then return end
+        running=false
         if eventFrame then eventFrame:UnregisterAllEvents() end
         for owner in pairs(overlays) do hide(owner) end
         for tip in pairs(tooltips) do call(tip.Hide,tip);tooltips[tip]=nil end
@@ -364,10 +391,14 @@ function AT.RefreshWritCompletion()
     if not eventFrame then
         eventFrame=CreateFrame("Frame")
         eventFrame:SetScript("OnEvent",function(_,event)
+            if not running or not enabled() then return end
             if event=="AUCTION_HOUSE_CLOSED" then clearAuction();return end
             queueRefresh()
         end)
     end
-    for _,event in ipairs(events) do pcall(eventFrame.RegisterEvent,eventFrame,event) end
+    if not running then
+        running=true
+        for _,event in ipairs(events) do pcall(eventFrame.RegisterEvent,eventFrame,event) end
+    end
     queueRefresh()
 end

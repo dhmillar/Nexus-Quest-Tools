@@ -2395,7 +2395,34 @@ local function liveObjectiveID(id,o,kind)
     return validID(found) and found or nil,false
 end
 
-function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone,includeMatchedObjectives,strictIdentity,liveSnapshot,routeProgress)
+-- Read only within the existing three-row observed-target pass. Stock
+-- does not supply actor IDs in every client: require the literal credit,
+-- matching counters, and no conflicting optional identity.
+function runtime.dunemaulCredit(proof,o)
+    if proof.invalid then return end
+    local text,kind=field(o,"text"),field(o,"type")
+    if kind~="monster" or not isType(text,"string") or #text>100 then proof.invalid=true;return end
+    local done,need,label=text:match("^%s*(%d+)%s*/%s*(%d+)%s+(.+)%s*$")
+    if not label then label,done,need=text:match("^%s*(.-):%s*(%d+)%s*/%s*(%d+)%s*$") end
+    local mob,record,count
+    if label=="Dunemaul Enforcer slain" then mob,record,count=5472,383580,10
+    elseif label=="Dunemaul Brute slain" then mob,record,count=5474,383579,10
+    elseif label=="Gor'marok the Ravager slain" then mob,record,count=12046,383581,1 end
+    local got,required,finished=field(o,"numFulfilled"),field(o,"numRequired"),field(o,"finished")
+    if not mob or proof[mob]~=nil or not finite(got) or got%1~=0 or got<0 or got>count
+        or required~=count or tonumber(done)~=got or tonumber(need)~=count or finished~=(got==count) then
+        proof.invalid=true;return
+    end
+    for _,key in ipairs({"npcID","creatureID","monsterID","objectiveID","objectiveId","objectiveType"}) do
+        local ok,v=pcall(function()return o[key]end)
+        local expected=key=="objectiveType" and 0
+            or (key=="objectiveID" or key=="objectiveId") and record or mob
+        if not ok or not ordinary(v) or (v~=nil and v~=expected) then proof.invalid=true;return end
+    end
+    proof[mob]=finished
+end
+
+function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone,includeMatchedObjectives,strictIdentity,liveSnapshot,routeProgress,dunemaulProof)
     local db=AT.NQTDB
     local refs=db and db.ObjectiveSpots and db.ObjectiveSpots[id]
     local objects=db and db.ObjectPickupApproaches and db.ObjectPickupApproaches[id]
@@ -2408,6 +2435,7 @@ function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone,includeMatchedObj
     if inside==true and kind~="none" or zoneID(map)~=map then return end
     local live=liveSnapshot or call(Q.GetQuestObjectives,id)
     if not isType(live,"table") then return end
+    if dunemaulProof and #live~=3 then dunemaulProof.invalid=true end
 
     local rows,counts,buckets,withRecordID,withLabel={}, {}, {}, {}, {}
     local function signature(typ,required)
@@ -2445,6 +2473,7 @@ function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone,includeMatchedObj
     remember(sameCount,true,false,true)
     table.sort(rows,function(a,b)return a.index<b.index end)
     for liveIndex,o in ipairs(live) do
+        if dunemaulProof then runtime.dunemaulCredit(dunemaulProof,o) end
         local typ=field(o,"type")
         if typ=="gameObject" then typ="object" end
         local key=signature(typ,field(o,"numRequired"))
@@ -3334,7 +3363,32 @@ function AT.IsConfirmedFailedSelectedQuestRoute(id,source)
     return call(Q.IsOnQuest,id)==true
 end
 
-function AT.GetFocusedQuestRouteTargets(mapID)
+-- The marker coordinates are the single independently signed #5863
+-- Enforcer point on the outdoor Tanaris chart, not a regional match.
+function runtime.dunemaulPoint(x,y)
+    return xyValid(x,y) and math.abs(x-.42178988619925484)<=1e-10
+        and math.abs(y-.5401739130434781)<=1e-10
+end
+
+function runtime.dunemaulScene(id,source,ctx)
+    if not (id==5863 and source=="selected" and ctx.id==1446 and isType(ctx.points,"table")
+        and AT.db.enabled==true and AT.db.autoFocus==false and AT.db.showQuestRoute~=false
+        and ownedSuper~=id and rawequal(Q,C_QuestLog) and rawequal(M,C_Map)
+        and S and rawequal(S,C_SuperTrack)
+        and ordinary(OpenMap) and OpenMap==nil and ordinary(OpenMapAPI) and OpenMapAPI==nil
+        and ordinary(MapWiseAPI) and MapWiseAPI==nil and type(AT.GetSignedOverviewPinEpoch)=="function"
+        and isType(Q.GetNextWaypointForMap,"function") and isType(Q.GetNextWaypoint,"function")) then return end
+    local native,epoch=AT.GetSignedOverviewPinEpoch()
+    if not ordinary(native) or native~=nil or not finite(epoch) then return end
+    return {char=AT.char,db=AT.db,epoch=epoch,scoped=Q.GetNextWaypointForMap,general=Q.GetNextWaypoint,
+        stockRead=S.GetSuperTrackedQuestID,log=Q,maps=M,stock=S}
+end
+function runtime.sameDunemaulScene(a,b)
+    return a and b and rawequal(a.char,b.char) and rawequal(a.db,b.db) and a.epoch==b.epoch
+        and rawequal(a.scoped,b.scoped) and rawequal(a.general,b.general) and rawequal(a.stockRead,b.stockRead)
+end
+
+function AT.GetFocusedQuestRouteTargets(mapID,priorDunemaul)
     local id,source = AT.GetQuestNavigationID()
     if not id or (source=="selected" and AT.IsConfirmedFailedSelectedQuestRoute(id,source)) then return end
     local ctx = mapContext()
@@ -3547,9 +3601,30 @@ function AT.GetFocusedQuestRouteTargets(mapID)
         local nx,ny=call(AT.GetNativeQuestRoutePointForMap,id,mapID)
         captureNative(nx,ny)
     end
-    local ox,oy=call(Q.GetNextWaypointForMap,id,mapID)
+    local dunemaul=runtime.dunemaulScene(id,source,ctx)
+    local ox,oy,scopedBlank
+    if dunemaul then
+        -- Same ordered, existing reader calls. Do not interpret a
+        -- fault, opaque result, or malformed return as a clean absence.
+        local ok,a,b=pcall(dunemaul.scoped,id,mapID)
+        if ok then
+            if ordinary(a) then ox=a end
+            if ordinary(b) then oy=b end
+            scopedBlank=ordinary(a) and a==nil and ordinary(b) and b==nil
+        end
+    else ox,oy=call(Q.GetNextWaypointForMap,id,mapID) end
     captureNative(ox,oy)
-    local waypointMap, x, y = call(Q.GetNextWaypoint, id)
+    local waypointMap,x,y,blankPair
+    if dunemaul then
+        local ok,m,a,b=pcall(dunemaul.general,id)
+        if ok then
+            if ordinary(m) then waypointMap=m end
+            if ordinary(a) then x=a end
+            if ordinary(b) then y=b end
+            blankPair=scopedBlank and ordinary(m) and m==nil
+                and ordinary(a) and a==nil and ordinary(b) and b==nil
+        end
+    else waypointMap,x,y=call(Q.GetNextWaypoint,id) end
     if validID(waypointMap) then captureNative(x,y,waypointMap) end
     for _, poi in ipairs(ctx.points or {}) do
         if field(poi,"questID")==id and pointOnQuestMap(poi,mapID)
@@ -3565,7 +3640,19 @@ function AT.GetFocusedQuestRouteTargets(mapID)
     -- Only explicitly tracked quests may use another zone's recorded
     -- objectives. Automatic focus and the ordinary quest display stay local.
     local explicit=source=="hud" or source=="order" or (source=="selected" and id~=ownedSuper)
-    local localSpots,offZone=AT.GetObservedQuestObjectiveSpots(id,mapID,explicit,false,retiredProof~=nil,retiredProof,true)
+    local oldA=dunemaul and blankPair and #targets==0 and isType(priorDunemaul,"table")
+        and priorDunemaul.map==mapID and runtime.dunemaulPoint(priorDunemaul.x,priorDunemaul.y)
+        and runtime.sameDunemaulScene(priorDunemaul.dunemaulSelected,dunemaul) and priorDunemaul or nil
+    local nativeA=dunemaul and #targets==1 and waypointMap==mapID and runtime.dunemaulPoint(ox,oy)
+        and ox==x and oy==y and targets[1].map==mapID and targets[1].x==ox and targets[1].y==oy and targets[1] or nil
+    local credit=(nativeA or oldA) and {} or nil
+    local localSpots,offZone=AT.GetObservedQuestObjectiveSpots(id,mapID,explicit,false,retiredProof~=nil,retiredProof,true,credit)
+    if credit and not credit.invalid and credit[5474]==false and credit[12046]==false then
+        if nativeA and credit[5472]==false
+            and runtime.sameDunemaulScene(dunemaul,runtime.dunemaulScene(id,source,ctx)) then
+            nativeA.dunemaulSelected=dunemaul
+        elseif not oldA or credit[5472]~=true then oldA=nil end
+    else oldA=nil end
     for _,p in ipairs(localSpots or {}) do capture(p[2],p[3],p[1],into) end
     if explicit and #(localSpots or {})==0 then
         for _,p in ipairs(nearbyObservedObjectiveSpots(ctx,offZone,seen) or {}) do
@@ -3586,6 +3673,10 @@ function AT.GetFocusedQuestRouteTargets(mapID)
     end
     table.sort(targets,rank)
     table.sort(backups,rank)
+    if oldA and #targets==0 and #backups==0
+        and runtime.sameDunemaulScene(dunemaul,runtime.dunemaulScene(id,source,ctx)) then
+        return id,targets,backups,automaticAuthority,nil,nil,oldA
+    end
     return id,targets,backups,automaticAuthority
 end
 function AT.GetFocusedQuestRoutePoint()
