@@ -150,8 +150,11 @@ local function nativeDungeon(map)
     end
     return resolved,name
 end
-local function playerDungeon(rawMap)
+local function playerDungeon(rawMap,poll)
     local inside,kind=call(IsInInstance)
+    if poll and not (ordinary(inside) and inside==false and ordinary(kind) and (kind==nil or kind=="none")) then
+        rawMap=call(M and M.GetBestMapForUnit,"player")
+    end
     if ordinary(kind) and kind~=nil and kind~="party" then return end
     if ordinary(inside) and inside==false then return end
     local root,name=nativeDungeon(rawMap)
@@ -7923,7 +7926,7 @@ end
 lifecycle.poll=function()
             if not lifecycle.wants() or AT.db.questHUDCollapsed or not model then return end
             Share.refresh()
-            local _,dungeon,insideDungeon=playerDungeon(call(M and M.GetBestMapForUnit,"player"))
+            local _,dungeon,insideDungeon=playerDungeon(nil,true)
             if playerZone()~=currentZone or (insideDungeon and (dungeon or true))~=currentDungeon
                 or pollPartyChanges() then AT.RefreshQuestHUD()
             elseif not AT.db.questHUDCollapsed then

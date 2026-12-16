@@ -320,6 +320,7 @@ local function tick(_, elapsed)
     local t = clock()
     if not t or not enabled() then endTrip(); return end
     local taxi = onTaxi()
+    local initialPaint
     if not trip then
         if not pending then endTrip(); return end
         if t - pending.at > 6 then
@@ -333,6 +334,7 @@ local function tick(_, elapsed)
         -- The clock is monotonic. Confirmation comes only from a true taxi state.
         trip = pending
         trip.since = trip.lostAt or t
+        initialPaint = trip.lostAt
         trip.confirmed = true
         if trip.observed then
             local _, currentBoost = speed()
@@ -346,7 +348,7 @@ local function tick(_, elapsed)
     if type(trip.since) ~= "number" or t - trip.since > 5500 then endTrip(); return end
     if taxi == true then
         trip.absent = nil
-        draw(t)
+        draw(initialPaint or t)
     elseif taxi == false then
         if not trip.absent then trip.absent = t end
         if t - trip.absent >= 0.45 then
@@ -358,10 +360,10 @@ local function tick(_, elapsed)
     end
 end
 
-local function armTicks()
-    progress = 0
+local function armTicks(deferFirstDraw)
+    progress = deferFirstDraw and 0.15 or 0
     frame:SetScript("OnUpdate", tick)
-    tick(frame, 0.15)
+    if not deferFirstDraw then tick(frame, 0.15) end
 end
 
 local function observedProfiles(side, from, to)
@@ -461,8 +463,22 @@ local function snapshot()
 end
 
 local function take(slot)
-    if not enabled() or not id(slot) or trip or pending then return end
-    local t = clock()
+    if not enabled() or trip then return end
+    local t
+    local receipt = pending
+    if not receipt and dormant then
+        t = clock()
+        if t and t - dormant.at <= 40 then receipt = dormant end
+    end
+    if receipt then
+        -- TakeTaxiNode is a request, not a boarding receipt. A second call
+        -- may have used a different board, even when its numeric slot matches.
+        receipt.from, receipt.fromName, receipt.to, receipt.toName = nil, nil, nil, nil
+        receipt.key, receipt.observed, receipt.cancelled = nil, nil, true
+        return
+    end
+    if not id(slot) then return end
+    t = t or clock()
     if not t then return end
     -- Prefer a still-open taxi read. The stock call may have closed the map before
     -- this secure post-hook; the most recent verified open/close snapshot then wins.
@@ -536,10 +552,12 @@ frame:SetScript("OnEvent", function(_, event)
             pending, dormant = dormant, nil
             pending.at = t
             pending.lostAt = t
-            armTicks()
+            armTicks(true)
         elseif pending then
             pending.lostAt = t
-            tick(frame, 0.15)
+            -- The secure post-hook can still report a competing request
+            -- within this same native call. Let the armed first frame draw it.
+            progress = 0.15
         end
     elseif event == "PLAYER_CONTROL_GAINED" then
         if trip then

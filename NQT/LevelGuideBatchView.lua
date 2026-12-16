@@ -3868,7 +3868,7 @@ function AT.LevelingCompareOpenOrigin(frame,snapshot)
     local sample=frame.levelingCompareOpen
     if sample and sample.snapshot==snapshot then return sample.position end
 end
-local function expedition(area,snapshot,contacts,capacity,sharedOrigin)
+local function expedition(area,snapshot,contacts,capacity,sharedOrigin,skipScoutPreview)
     local canPick=id(capacity)
     local points,camps,entries,dimensions,byID={},{},{},{},{}
     local origin=sharedOrigin or id(snapshot.currentMap) and currentRankingPosition(snapshot.currentMap)
@@ -3898,7 +3898,10 @@ local function expedition(area,snapshot,contacts,capacity,sharedOrigin)
             or not item.actionable and not item.fee and q.giver
         local e={item=item,map=map,place=item.offerPlaceName or area.name,directActor=contacts and contacts[item.id]}
         e.contact=pickupContact(area,item,snapshot.currentMap)
-        e.previewContact=e.contact or stockPreviewContact(area,item,snapshot)
+        -- Plain Compare may bypass a stock preview already guaranteed
+        -- to reject this scout. Keep supported contact checks unchanged.
+        local scout=skipScoutPreview and (item.actionable==nil or item.actionable==false)
+        e.previewContact=e.contact or not scout and stockPreviewContact(area,item,snapshot) or nil
         if p and p.map==map and valid(p.x) and valid(p.y) then
             e.x,e.y=p.x,p.y
             e.coords=("%.1f, %.1f"):format(p.x*100,p.y*100)
@@ -12729,10 +12732,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         desk.explore:Hide()
     end
     local planBoard
-    local function fromOutdoor(a,snapshot,capacity,contacts,origin,singleComparison)
+    local function fromOutdoor(a,snapshot,capacity,contacts,origin,singleComparison,skipScoutPreview)
         if not a or not (a.prospects and #a.rows>0) then return end
         local playerLocation=id(snapshot.currentMap) and id(snapshot.level)
-        local order=expedition(a,snapshot,contacts,capacity,origin)
+        local order=expedition(a,snapshot,contacts,capacity,origin,skipScoutPreview)
         local courseFirst,coursePeers,courseContact=AT.GetLevelingRankedCourseEntries(a,order,capacity)
         local first=courseFirst or order.entries[1]
         local starts,reported,estimated,unknown,groups,zero=AT.GetLevelingPartyPlanEvidence(a)
@@ -13567,6 +13570,62 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         if #choices>0 then return choices end
     end
+    -- This consumes Compare card slots, not the ranked list or its XP.
+    -- A single eligible pickup is the complete live offer set of this area.
+    local function comparablePickup(a,s,side)
+        local r=a and a.rows[1]
+        if not (r and a.prospects and a.kind=="zone" and a.confirmed==1
+            and AT.GetLevelingPartyPlanEvidence(a)==1 and (a.feeStarts or 0)==0
+            and (a.reputationStarts or 0)==0 and r.action=="pick_up" and r.actionable
+            and not (r.partyDeferred or r.fee or r.reputationGoal or r.objectStarter or r.crossChartWork or knownNoXP(r))
+            and s.completed[r.id]==false and not (s.listedQuestIDs[r.id] or s.hiddenQuestIDs[r.id]
+                or s.pendingAccepted[r.id] or s.retiredPending[r.id])) then return end
+        local src=a.sources[r.id]
+        local q=src and src.quest
+        local point=q and q.levelingOfferPoints and q.levelingOfferPoints[a.id]
+        if not (q and q.status=="Pick up" and q.verifiedLevel and q.eligible==true
+            and not (q.held or q.locked or q.lowXP or q.journeyUnavailable)
+            and src.offerMap==a.map and src.offerPlaceID==a.id and hasOffer(q,a.id)
+            and q.journeyOffers[a.id]=="map_offer" and point and point.stockAnonymous==true
+            and point.map==a.map and id(point.catalogEntity) and point.catalogActor==r.giver) then return end
+        local actor,entity=read(AT.MatchLevelGuideMapOfferContact,r.id,a.map,point.x,point.y,side)
+        if entity==point.catalogEntity and actor==point.catalogActor then return r.id,entity,actor end
+    end
+    local function compareIntroFamily(a,side,q,entity,actor)
+        local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q]
+        local r,f=read(AT.GetLevelGuideIntroAlternate,q,def,a,side,true)
+        if r and f and r[3]==entity and r[4]==actor then return f end
+    end
+    local function distinctComparePick(picks,s,who,context,preview)
+        local stamp=s.levelingOfferIdentity
+        local side=stamp and (stamp.faction=="Alliance" and 1 or stamp.faction=="Horde" and 2)
+        if not (picks and #picks>=3 and who and side and context and stamp.owner==AT.char and stamp.guid==who
+            and context.owner==stamp.owner and context.guid==who and context.faction==stamp.faction
+            and id(s.level) and s.level<60 and s.level==stamp.level and stamp.level==context.level
+            and id(s.currentMap) and s.rawPlayerMap==s.currentMap and stamp.rawMapID==s.currentMap
+            and context.rawMapID==s.currentMap and context.inInstance==false and context.onTaxi==false
+            and context.raid==false and s.historyLoaded==true and s.completed and s.listedQuestIDs
+            and s.hiddenQuestIDs and s.pendingAccepted and s.retiredPending) then return end
+        if preview and (preview.kind~="outdoor" or preview.localComparison or preview.id==picks[2].id) then return end
+        local a,b=picks[1],picks[2]
+        local q,entity,name=comparablePickup(a,s,side)
+        local family=q and compareIntroFamily(a,side,q,entity,name)
+        if not family then return end
+        local second,npc,actor=comparablePickup(b,s,side)
+        if not second or q==second or compareIntroFamily(b,side,second,npc,actor)~=family then return end
+        for i=3,math.min(10,#picks) do
+            local alt=picks[i]
+            local different,other,contact=comparablePickup(alt,s,side)
+            if not different then return end
+            local sibling
+            for _,member in ipairs(family[5]) do if member[1]==different then sibling=true;break end end
+            if not sibling then
+                if not preview or preview.id==a.id or preview.id==alt.id then return {a,alt} end
+                return
+            end
+            if compareIntroFamily(alt,side,different,other,contact)~=family then return end
+        end
+    end
     function frame:RefreshPlanBoard()
         if not (planBoard and planBoard:IsShown()) then return end
         local zones=self.activityBoardZones
@@ -13593,13 +13652,31 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         local capacity=id(snapshot.level) and questlogSlots(C_QuestLog,snapshot)
         local origin=AT.LevelingCompareOpenOrigin(self,snapshot)
+        if capacity and capacity>0 and not (comparison or dungeonPlan or planBoard.bagOnly or planBoard.chapterOnly
+            or planBoard.dungeonChoice or planBoard.compareLocal or planBoard.compareOutdoor
+            or self.walkEvidence or w:HasQueuedGuideCensus()
+            or activity and (activity.comparison or activity.walkCandidate or activity.aboveBandHeldQuest
+                or activity.heldDungeons and activity.heldDungeons[1])) then
+            picks=distinctComparePick(picks,snapshot,who,self.activityContextForBoard,planBoard.preview) or picks
+        end
         local function displayOutdoor(options)
             local d={alternatives={}}
             if id(snapshot.level) then
+                local c,stamp,map=self.activityContextForBoard,snapshot.levelingOfferIdentity,snapshot.currentMap
+                local skipScoutPreview=who and stamp and c and capacity and capacity>0
+                    and options and AT.HasLiveLevelingZonePlan(options[1]) and AT.HasLiveLevelingZonePlan(options[2])
+                    and stamp.owner==AT.char and stamp.guid==who and stamp.level==snapshot.level
+                    and (stamp.faction=="Horde" or stamp.faction=="Alliance") and snapshot.historyLoaded==true
+                    and known and snapshot.rawPlayerMap==map and stamp.rawMapID==map
+                    and c.owner==stamp.owner and c.guid==who and c.faction==stamp.faction
+                    and c.rawMapID==map and c.level==stamp.level and c.inInstance==false and c.onTaxi==false and c.raid==false
+                    and not (comparison or dungeonPlan or planBoard.preview or planBoard.bagOnly or planBoard.chapterOnly
+                        or planBoard.compareOutdoor or planBoard.compareLocal or planBoard.dungeonChoice or self.walkEvidence
+                        or activity and (activity.walkCandidate or activity.comparison) or w:HasQueuedGuideCensus())
                 for i,a in ipairs(options or {}) do
                     if i>2 then break end
                     local quick=comparison and comparison.alternativeID==a.id and id(comparison.firstPayoutXP)
-                    local p=fromOutdoor(a,snapshot,capacity,openPickupContacts(a,snapshot),origin,quick)
+                    local p=fromOutdoor(a,snapshot,capacity,openPickupContacts(a,snapshot),origin,quick,skipScoutPreview)
                     if p then
                         if i==1 and p.disposition=="actionable" then d.winner=p
                         else d.alternatives[#d.alternatives+1]=p end
