@@ -1,116 +1,100 @@
 diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -4791,6 +4791,21 @@
-                             side,held,fieldPoints.activeIntroRows,pickupOwner,completed) then
-                         -- A fully opened exact NPC list contradicts this local
-                         -- map marker. Withdraw only this census's forecast.
-+                        canConsider=false
-+                    end
-+                end
-+                -- A current stock map hint cannot bypass an explicitly unpaid
-+                -- December trades prerequisite. The old quest template lacks
-+                -- these four new IDs, so check only their exact signed hints.
-+                if projectedOwner==71346 and canConsider and not (h or gossipOffer or isDone==true or blockedStarts[q])
-+                    and p==currentArea and p.kind=="zone" and p.map==rawCurrent and liveStart and liveStart[p.id]==p
-+                    and field(offerEvidence[q],p.id)=="map_offer" then
-+                    local prior=AT.GetLevelGuideWritMarkerPrerequisite(q,side,rawCurrent,field(fieldPoints[q],p.id))
-+                    if prior and pickupOwner==AT.char and safe(UnitGUID,"player")==pickupGUID
-+                        and safe(UnitFactionGroup,"player")==faction and safe(UnitLevel,"player")==level
-+                        and safe(M and M.GetBestMapForUnit,"player")==rawCurrent and safe(IsInInstance)==false
-+                        and safe(UnitOnTaxi,"player")==false and safe(Q and Q.IsOnQuest,q)==false
-+                        and safe(Q and Q.IsQuestFlaggedCompleted,prior)==false and checkPrior(prior)==false then
-                         canConsider=false
-                     end
-                 end
-@@ -11761,6 +11776,30 @@
-     [92335]={"Look for Azgalor's Ashes in the middle of the ruins of Dae'gun", "Azgalor's Ashes", 253239, 472547, 1},
-     [92500]={"Search in or near the Wormwing harpy nests for the Jewel of the Horizon", "Jewel of the Horizon", 272974, 472539, 1},
- }
-+-- The Dec 8 Forever hotfix explicitly requires Shipping Label before
-+-- You're Hired!, and You're Hired! before Special Deliveries. This join
-+-- is for withholding a contradictory current stock hint only, not for
-+-- making a pickup, handing in a quest, or proving this NPC's live position.
-+function AT.GetLevelGuideWritMarkerPrerequisite(id,side,chart,point)
-+    if id~=100360 and id~=100361 and id~=100362 and id~=100363 then return end
-+    local hired=id<=100361
-+    local alliance=id==100360 or id==100362
-+    if side~=(alliance and 1 or 2) or chart~=(alliance and 1433 or 1413)
-+        or field(point,"stockAnonymous")~=true or field(point,"map")~=chart
-+        or not validPoint(field(point,"x"),field(point,"y")) then return end
-+    local idPrior=hired and (alliance and 98247 or 98248) or (alliance and 100360 or 100361)
-+    local db=AT.NQTDB
-+    local witness=field(field(db,"QuestSearchTradeCampEvidence"),id)
-+    local npc=field(witness,3)
-+    local edge=field(field(field(db,"QuestSearchRecordedRelations"),id),1)
-+    if field(witness,1)~=side or field(npc,1)~=chart or field(npc,4)~=side
-+        or field(npc,5)~=(alliance and 256390 or 256386) or field(npc,6)~=(alliance and "Marcy Baker" or "Dokimi")
-+        or field(edge,1)~=idPrior or field(edge,2)~="hard_all"
-+        or not validPoint(field(npc,2),field(npc,3))
-+        or abs(point.x-npc[2])+abs(point.y-npc[3])>.004 then return end
-+    local title=safe(Q and Q.GetTitleForQuestID,id)
-+    if validName(title) and key(title)==(hired and "you're hired!" or "special deliveries") then return idPrior end
+@@ -6434,6 +6434,22 @@
+ end
+ function AT.ViewLevelingProspectZone(map)
+     return positive(map) and outdoor(map)==map and openMap(map) or false
 +end
- -- December 8 hotfix: apply the new trades chain only to a live, matching
- -- quest. The older packaged catalog has none of these four entries.
- function AT.GetLevelGuideWritHotfixContext(id,title)
++
++-- Capital charts are type 2 on this client, like continents. Only the
++-- existing six city IDs can be a read-only itinerary leg, never a route.
++function AT.GetLevelGuideCapitalItineraryName(map)
++    if not (positive(map) and map>=1453 and map<=1458 and map%1==0
++        and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false) then return end
++    local v,b=safe(GetBuildInfo)
++    b=(type(b)=="string" or type(b)=="number") and tonumber(b)
++    if not (v=="1.60.1" and (b==71139 or b==71309 or b==71346)) then return end
++    local info=mapInfo(map)
++    local name=field(info,"name")
++    if field(info,"mapID")==map and field(info,"mapType")==2 and validName(name) then return name end
++end
++function AT.ViewLevelingProspectCapitalLeg(map)
++    return AT.GetLevelGuideCapitalItineraryName(map) and openMap(map) or false
+ end
+ 
+ local render,refreshGuideNavigation
 diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
 --- a/NQT/LevelGuideBatchView.lua
 +++ b/NQT/LevelGuideBatchView.lua
-@@ -568,6 +568,11 @@
- function AT.LevelingPartyDeferredArea(area)
-     return area and area.prospects and type(area.preferredCount)=="number"
-         and area.confirmed>(area.pickupZero or 0) and area.preferredCount<=(area.preferredZero or 0)
-+end
-+-- Share only the live-plan eligibility boundary between Main's compare
-+-- card and Top 10. Scout and party-deferred rows remain open as previews.
-+function AT.HasLiveLevelingZonePlan(area)
-+    return area and area.confirmed>(area.pickupZero or 0) and not AT.LevelingPartyDeferredArea(area)
- end
- local function expeditionEvidence(area)
-     local e={offers=0,known=0,unknown=0,zero=0,verified=0,estimated=0,first=0,second=0,third=0}
-@@ -6772,6 +6777,11 @@
-         local cw=math.floor((width-16)/3)
-         local match=id(a.lo) and id(a.hi) and a.lo<=w.result.level and w.result.level<=a.hi
-         local alt=zones[rank==1 and 2 or 1]
-+        if rank==1 and alt and not AT.HasLiveLevelingZonePlan(alt) then
-+            for i=3,#zones do
-+                if AT.HasLiveLevelingZonePlan(zones[i]) then alt=zones[i];break end
-+            end
+@@ -5829,13 +5829,17 @@
+         for k,v in pairs(b) do if a[k]~=v then return false end end
+         return true
+     end
+-    local function outdoorName(m)
++    local function outdoorName(m,allowCapital)
+         local chart=id(m) and read(C_Map and C_Map.GetMapInfo,m)
+         if type(chart)=="table" and ordinary(chart.mapType) and chart.mapType==3 then return safeTitle(chart.name) end
++        if allowCapital and id(m) and m>=1453 and m<=1458 then
++            local city=safeTitle(read(AT.GetLevelGuideCapitalItineraryName,m))
++            if city then return city,true end
 +        end
-         local comparison=a.firstHere and "Confirmed start on this map" or match and ("Fits level "..w.result.level) or "Reward and effort"
-         if a.confirmed==0 then comparison="Scout leads, not ready pickups"
-         elseif a.preferredCount==0 then comparison="Check group suggestions"
-@@ -6884,7 +6894,19 @@
-         -- Compare #2 is a plan teaser. Only split exact mixed offers; the
-         -- explicit zone preview still reports every available pickup.
-         local optionTag,optionBody
--        if rank==1 and alt and alt.prospects and alt.pickupZero==0 and (alt.preferredCount or 0)>0
-+        if alt and not AT.HasLiveLevelingZonePlan(alt) then
-+            if AT.LevelingPartyDeferredArea(alt) then
-+                local _,_,_,_,groups=AT.GetLevelingPartyPlanEvidence(alt)
-+                optionTag="GROUP OFFER  >"
-+                optionBody=("%d %s / outside your plan"):format(groups,groups==1 and "offer" or "offers")
-+            elseif (alt.feeStarts or 0)>0 or (alt.reputationStarts or 0)>0 or (alt.materialChecks or 0)>0 then
-+                optionTag,optionBody="OFFER PREVIEW  >","Check payout requirements"
-+            elseif alt.confirmed==0 then
-+                optionTag,optionBody="CATALOG CHECK  >","Offer not confirmed"
-+            else
-+                optionTag,optionBody="OFFER PREVIEW  >","No XP-paying plan"
-+            end
-+        elseif rank==1 and alt and alt.prospects and alt.pickupZero==0 and (alt.preferredCount or 0)>0
-             and alt.preferredCount<alt.confirmed then
-             local starts,reported,estimated,unknown,groups=AT.GetLevelingPartyPlanEvidence(alt)
-             if starts+groups==alt.confirmed and groups>0 then
-@@ -15268,7 +15290,7 @@
-             -- Native offers keep their own priority. Separate catalog
-             -- reference order cannot change Auto, Compare Plans or Follow.
-             for _,a in ipairs(topZones) do
--                if a.confirmed>(a.pickupZero or 0) and not AT.LevelingPartyDeferredArea(a) then
-+                if AT.HasLiveLevelingZonePlan(a) then
-                     output[#output+1]=a;comparisonRanks[a.id]=#output
-                 end
-             end
+     end
+     local function sameLeg(a,b)
+         return a and b and a.key==b.key and a.map==b.map and a.zone==b.zone and a.direction==b.direction
+-            and sameStep(a.step,b.step)
++            and a.capital==b.capital and sameStep(a.step,b.step)
+     end
+     local function legsFor(e,a,finisher,finishMap,handoff,handoffMap)
+         local item=e.item
+@@ -5847,19 +5851,33 @@
+             and (work or id(destination) and destination~=e.map)
+             and read(IsInInstance)==false and read(UnitOnTaxi,"player")~=true) then return end
+         local workMap=work and a.map~=e.map and outdoorName(a.map)==work and a.map
+-        local destinationName=outdoorName(destination)
+         local contact=safeTitle(handoff) or safeTitle(finisher) or delivery and safeTitle(delivery.actor)
++        -- Only the existing signed work/return or courier endpoint can
++        -- enable a city leg. This does not change the first action or rank.
++        local namedCity=delivery and delivery.map==destination and delivery.actor==contact
++            or workMap and destination==e.map and contact==item.giver
++        local destinationName,endCapital=outdoorName(destination,namedCity)
+         if not workMap and not (destinationName and contact and destination~=e.map) then return end
+-        local pickupName=outdoorName(e.map)
++        local pickupName,startCapital=outdoorName(e.map,workMap or delivery)
+         local step=stepStamp(e,a)
+         if not (step and id(step.here) and id(step.raw) and pickupName) then return end
+-        local out={pickup={key="pickup",map=e.map,zone=pickupName,step=step}}
++        if startCapital or endCapital then
++            local s=w.result
++            local stamp=s.levelingOfferIdentity
++            local Q=C_QuestLog
++            if not (stamp and stamp.owner==step.owner and stamp.guid==step.who and stamp.faction==step.faction
++                and stamp.level==step.level and stamp.rawMapID==step.raw and s.rawPlayerMap==step.raw
++                and s.completed and s.completed[item.id]==false
++                and read(Q and Q.IsOnQuest,item.id)==false and read(Q and Q.IsQuestFlaggedCompleted,item.id)==false
++                and read(Q and Q.IsQuestDisabledForSession,item.id)==false) then return end
++        end
++        local out={pickup={key="pickup",map=e.map,zone=pickupName,capital=startCapital,step=step}}
+         if workMap then
+             out.work={key="work",map=workMap,zone=work,step=step,
+                 direction="After accepting, do the objectives in "..work..". This is an area preview, not a route."}
+         end
+         if destinationName and contact then
+-            out.handin={key="handin",map=destination,zone=destinationName,step=step,
++            out.handin={key="handin",map=destination,zone=destinationName,capital=endCapital,step=step,
+                 direction="After the objectives: "..contact..". Recorded hand-in; not ready yet."}
+         end
+         return out
+@@ -5929,7 +5947,8 @@
+         local checked=read(w.RefreshJourneyEvidence,w)
+         frame:Update()
+         if checked~=true or not mayPreviewLeg() or not sameLeg(shown,self.legShown) then previewChanged();return end
+-        if read(AT.ViewLevelingProspectZone,shown.map)~=true then
++        local view=shown.capital and AT.ViewLevelingProspectCapitalLeg or AT.ViewLevelingProspectZone
++        if read(view,shown.map)~=true then
+             self.legNotice="Area map unavailable. Read Steps for the next leg."
+             frame:Update()
+         end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -118,175 +102,60 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1970
-+## Version: 1.5.1971
+-## Version: 1.5.1971
++## Version: 1.5.1972
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Transit.lua b/NQT/Transit.lua
---- a/NQT/Transit.lua
-+++ b/NQT/Transit.lua
-@@ -2539,16 +2539,49 @@
- local pinCard,pinCardText,pinCardKey,pinCardDismissed,pinCardInstruction,pinCardVisible
- local pinCardTitle,pinCardTitleText,pinCardCharacter
- local pinCardDismissedNative,pinCardStock,pinCardVehicleProof
-+local nativeDismissal
-+
-+local function dismissalContext(r)
-+    local maps=C_Map
-+    return r and rawequal(r.maps,maps) and rawequal(r.character,AT.char)
-+        and rawequal(r.settings,AT.db) and rawequal(r.reader,maps.GetUserWaypoint)
-+        and rawequal(r.has,maps.HasUserWaypoint) and rawequal(r.raw,AT.GetNativeUserWaypoint)
-+        and OpenMap==nil and OpenMapAPI==nil and buildEpoch()==r.build
-+        and safe(UnitFactionGroup,"player")==r.side
-+end
-+
-+local function dismissalPointMatches(r,p)
-+    return checkedPoint(p) and p.map==r.map and p.x==r.x and p.y==r.y
-+end
-+
-+local function dismissalNativeEmpty(r)
-+    local ok,present=pcall(r.has)
-+    if not ok or not ordinary(present) or present~=false then return false end
-+    local readable,pin=pcall(r.reader)
-+    return readable and ordinary(pin) and pin==nil
-+end
- function AT.HidePinnedFerryCard(reset)
-     if pinCardVisible then pinCard:Hide();pinCardVisible=nil end
-     pinCardStock,pinCardVehicleProof=nil,nil
-     if reset then
-         pinCardKey,pinCardDismissed,pinCardCharacter=nil,nil,nil
--        pinCardDismissedNative=nil
-+        pinCardDismissedNative,nativeDismissal=nil,nil
-     end
- end
- function AT.OnPinnedTravelNativeWaypointChanged()
-     pinCardVehicleProof=nil
-+    local r=nativeDismissal
-+    nativeDismissal=nil
-+    if dismissalContext(r) then
-+        -- A readable waypoint on an explicit placement notification is
-+        -- a new action even if the player picked exactly the same spot.
-+        local placed=safe(r.raw)
-+        if dismissalContext(r) and (checkedPoint(placed) and safe(r.has)==true
-+            or dismissalNativeEmpty(r)) then
-+            AT.HidePinnedFerryCard(true)
-+            return
-+        end
-+    end
-     if not pinCardDismissedNative or not C_Map then return end
-     local has,get=C_Map.HasUserWaypoint,C_Map.GetUserWaypoint
-     if type(has)~="function" or type(get)~="function" then return end
-@@ -2575,6 +2608,18 @@
-                 and (("%d:%.9f:%.9f"):format(native.map,native.x,native.y)==pinCardKey
-                     or checkedPoint(pinCardStock) and pinCardStock.map==native.map
-                         and pinCardStock.x==native.x and pinCardStock.y==native.y) or nil
-+            local maps=C_Map
-+            local side=safe(UnitFactionGroup,"player")
-+            if pinCardDismissedNative and maps and verifiedTransportBuild()
-+                and (side=="Alliance" or side=="Horde") and AT.char
-+                and OpenMap==nil and OpenMapAPI==nil and type(maps.GetUserWaypoint)=="function"
-+                and type(maps.HasUserWaypoint)=="function"
-+                and safe(maps.HasUserWaypoint)==true
-+                and ("%d:%.9f:%.9f"):format(native.map,native.x,native.y)==pinCardKey then
-+                nativeDismissal={maps=maps,character=AT.char,settings=AT.db,reader=maps.GetUserWaypoint,
-+                    has=maps.HasUserWaypoint,raw=AT.GetNativeUserWaypoint,build=buildEpoch(),side=side,
-+                    map=native.map,x=native.x,y=native.y}
-+            end
-             AT.HidePinnedFerryCard()
-             safe(AT.HideOpenMapCrossingNotice)
-         end
-@@ -2594,7 +2639,7 @@
-     local character=AT.char
-     if pinCardKey~=key or not rawequal(pinCardCharacter,character) then
-         pinCardKey,pinCardDismissed,pinCardCharacter=key,nil,character
--        pinCardDismissedNative=nil
-+        pinCardDismissedNative,nativeDismissal=nil,nil
-     end
-     return pinCardDismissed~=key
- end
-@@ -2710,10 +2755,38 @@
-     else
-         nav,kind=safe(AT.GetWalkingNavigationID or AT.GetQuestNavigationID)
-     end
--    if not transitEnabled()
--        or kind~="waypoint" or not num(nav) or nav~=quest then
-+    if not transitEnabled() then
-         AT.HidePinnedFerryCard(true)
-         return
-+    end
-+    if kind~="waypoint" or not num(nav) or nav~=quest then
-+        local r=nativeDismissal
-+        if dismissalContext(r) and not dismissalNativeEmpty(r) then
-+            local p=safe(r.raw)
-+            if (not checkedPoint(p) or dismissalPointMatches(r,p)) and dismissalContext(r) then
-+                -- Retain only the user's hide choice during this gap.
-+                -- This does not retain a pin, route, or visible prompt.
-+                r.waiting=true
-+                AT.HidePinnedFerryCard()
-+                return
-+            end
-+        end
-+        AT.HidePinnedFerryCard(true)
-+        return
-+    end
-+    local r=nativeDismissal
-+    if r and r.waiting then
-+        local p=dismissalContext(r) and safe(r.raw)
-+        if not dismissalContext(r) or checkedPoint(p) and not dismissalPointMatches(r,p)
-+            or dismissalNativeEmpty(r) then
-+            AT.HidePinnedFerryCard(true)
-+        elseif not dismissalPointMatches(r,p) or safe(r.has)~=true then
-+            -- No different owner may inherit this opt-out while the
-+            -- original stock waypoint is still unreadable.
-+            return
-+        else
-+            r.waiting=nil
-+        end
-     end
-     if status=="not_walking" and not knownInterior() and vehicleCardFlag(AT.IsWalkingVehicleSuspended,true)
-         and holdCurrentVehicleCard(quest) then return end
 diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
 --- a/NQT/WorldRoute.lua
 +++ b/NQT/WorldRoute.lua
-@@ -1095,6 +1095,29 @@
-         or not sameTravelPoint(p.native,call(AT.GetNativeUserWaypoint)) then return nil,true end
-     return p,true
- end
-+-- The native dock chart can lag behind the already readable body
-+-- across a continental transfer. This is only a veto for the stale
-+-- stock travel prompt, not proof of arrival, walking or the next leg.
-+local function staleNativeDepartureChart(origin,target)
-+    local maps=C_Map
-+    local _,build=call(GetBuildInfo)
-+    if not clean(maps) or type(maps)~="table" or (build~="71139" and build~="71309" and build~="71346")
-+        or call(maps.GetBestMapForUnit,"player")~=origin.map then return false end
-+    local physical=UnitPosition
-+    local x,y,z,world=call(physical,"player")
-+    if not (finite(x) and finite(y) and finite(z) and (x~=0 or y~=0) and (world==0 or world==1)) then return false end
-+    local projected,vector=call(maps.GetWorldPosFromMapPos,origin.map,call(CreateVector2D,origin.x,origin.y))
-+    if not ((projected==0 or projected==1) and projected~=world and vector) then return false end
-+    local a,b=call(vector.GetXY,vector)
-+    if not (finite(a) and finite(b) and (a~=0 or b~=0)
-+        and call(maps.HasUserWaypoint)==true) then return false end
-+    if type(AT.GetSelectedUserWaypoint)~="function" then return false end
-+    local ok,selected,foreign,chart=pcall(AT.GetSelectedUserWaypoint)
-+    return ok and clean(foreign) and sameTravelPoint(selected,target) and foreign==nil and finite(chart) and chart==target.map
-+        and sameTravelPoint(call(AT.GetNativeUserWaypoint),target) and rawequal(C_Map,maps)
-+        and rawequal(physical,UnitPosition) and call(maps.GetBestMapForUnit,"player")==origin.map
-+end
-+
- local function flightInstruction(status,quest,kind,snapshot,origin,target,stock,recovered)
-     if status=="position_conflict" or suspendPinnedTravelAdvice(kind) or (not AT.GetFlightRouteAdvice and not AT.GetPinnedFerryRouteAdvice) or (AT.db and AT.db.showQuestFlightAdvice==false)
-         or status=="interior" or status=="hostile_settlement" then return end
-@@ -1117,6 +1140,10 @@
-             and (first.mode=="ferry_option" or first.mode=="zeppelin_option") then
-             return first.instruction,false,first.mode
+@@ -2641,7 +2641,8 @@
+     if not finite(parent) or (parent~=1414 and parent~=1415) then return end
+     local unrelated=parent==1414 and 1415 or 1414
+     local positive=(old.id==zone and id==parent) or (old.id==parent and id==zone)
+-    if not (positive or (old.id==zone or old.id==parent) and id==unrelated) then
++    local opposite=priorID==zone and id==unrelated
++    if not (positive or (old.id==zone or old.id==parent) and id==unrelated) or opposite then
+         -- The current route is still valid, but its old zone pixels cannot
+         -- stay on a different sibling canvas. Withdraw only this painted
+         -- Stock waypoint preview; the existing route poll owns all drawing.
+@@ -2658,8 +2659,13 @@
+             local zoneKind=kinds and kinds.Zone or 3
+             local vertices=clean(path) and type(path)=="table" and path.waypoints
+             local terminal=clean(vertices) and type(vertices)=="table" and vertices[#vertices]
++            local buildRead=GetBuildInfo
++            local _,build
++            if opposite then _,build=call(buildRead) end
++            local knownOpposite=opposite and (build=="71139" or build=="71309" or build=="71346")
++                and typed(unrelated,kinds and kinds.Continent or 2,947)
+             if finite(source) and source~=zone
+-                and (priorID==source and id==zone or priorID==zone and id==source)
++                and (priorID==source and id==zone or priorID==zone and id==source or knownOpposite)
+                 and clean(vertices) and type(vertices)=="table" and #vertices>=2 and path.roadAware==false
+                 and clean(vertices[1]) and type(vertices[1])=="table" and vertices[1].map==source
+                 and clean(terminal) and type(terminal)=="table" and (terminal.map==source or terminal.map==zone)
+@@ -2697,12 +2703,21 @@
+                     and ordinaryStockNil(OpenMapAPI) and ordinaryStockNil(OpenMap) and ordinaryStockNil(MapWiseAPI)
+                     and rawequal(forward,maps.GetWorldPosFromMapPos) and rawequal(vector,CreateVector2D)
+                     and call(old.show,map)==true and call(old.display,map)==id
+-                    and rawequal(call(old.getCanvas,map),canvasHost) then
++                    and rawequal(call(old.getCanvas,map),canvasHost)
++                    and (not opposite or knownOpposite and rawequal(buildRead,GetBuildInfo)
++                        and select(2,call(buildRead))==build and call(maps.GetBestMapForUnit,"player")==source
++                        and typed(source,zoneKind,parent) and typed(zone,zoneKind,parent)
++                        and typed(parent,kinds and kinds.Continent or 2,947)
++                        and typed(unrelated,kinds and kinds.Continent or 2,947)) then
++                    -- Do not carry the old destination-zone ink onto the
++                    -- positively different continent. The minimap and
++                    -- walking solver still own the same exact route.
+                     AT.HideWorldQuestRoute("world-map chart changed; awaiting repaint")
++                    return
+                 end
+             end
          end
-+        return
-+    end
-+    if kind=="waypoint" and staleNativeDepartureChart(origin,target) then
-+        lastFlight=nil
-         return
+-        return
++        if not opposite then return end
      end
-     local playerMap=origin.map
+     local api,addon,wise=OpenMapAPI,OpenMap,MapWiseAPI
+     if not (ordinaryStockNil(wise) and clean(api) and clean(addon) and rawequal(api,old.api) and rawequal(addon,old.addon)) then return end
