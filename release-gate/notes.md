@@ -1,5 +1,6 @@
-## Nexus Quest Tools 1.5.1965
+## Nexus Quest Tools 1.5.1966
 
-### Trainer rank upgrades
-- After you learn a higher spell rank at a trainer, NQT asks whether to replace the old rank in the same action-bar slots. Choose Yes to update or No to leave the bars alone.
-- Existing macros, items, and empty slots are not changed. The prompt skips combat, unsupported bar layouts, and slots that changed after it opened.
+### Level Guide and Quest Search
+- Compare Plans can show a verified dungeon pickup even when the game does not report its XP. It is labeled for review only and does not change rankings or tracking.
+- Dungeon quests already in your log can show their next verified unfinished objective under Compare held quests even without a reported XP award. Changing the quest or objective invalidates old selections.
+- Quest Search Map filters update their completed count and earned XP when a verified quest turn-in also levels you up. Unknown remaining XP is not treated as zero.
