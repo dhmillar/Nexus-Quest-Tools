@@ -4080,8 +4080,11 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             and path.navVersion=="NQTDB-dry-multiworld-faction-1"
             and not (path.verifiedDryFeeder or path.continentProjectionCarrier or path.durotarFloorArc or path.teldrassilFloorArc)
             and (id==goal.map or id==1414 or id==1415) then
+            local original=snapshot.stockQuestSnapshot
+            if not (clean(original) and type(original)=="table" and original.path==path
+                and original.quest==quest and rawequal(original.selected,goal)) then original=snapshot end
             stockChartInk.quest={map=map,id=id,kind=kindOnMap,parent=parentOnMap,canvas=canvas,art=overlay,
-                snapshot=snapshot,quest=quest,goal={map=goal.map,x=goal.x,y=goal.y},
+                snapshot=original,quest=quest,goal={map=goal.map,x=goal.x,y=goal.y},
                 character=AT.char,settings=AT.db,maps=C_Map,stock=C_SuperTrack,
                 display=map.GetMapID,visible=map.IsVisible,host=map.GetCanvas,info=C_Map.GetMapInfo,
                 best=C_Map.GetBestMapForUnit,has=C_Map.HasUserWaypoint,pin=C_Map.GetUserWaypoint,

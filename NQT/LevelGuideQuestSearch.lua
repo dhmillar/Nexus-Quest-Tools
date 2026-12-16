@@ -110,6 +110,49 @@ local function letter(n)
     return out
 end
 
+-- A shared paid hard requirement can expose concurrent siblings, not
+-- one canonical current step. Do not cycle between alternate options
+-- for the same OR, or between linked stages of an unfinished branch.
+local function concurrentLogSteps(active,nodes)
+    if #active<2 or #active>40 then return end
+    local held,parents,choices={},{},{}
+    for i,q in ipairs(active) do
+        if not q.depth then return end
+        held[q.id]=true
+        local same={}
+        for _,e in ipairs(q.incoming) do
+            local from=nodes[e.from]
+            if e.kind=="hard_all" and from and from.state=="completed" and (i==1 or parents[e.from]) then
+                same[e.from]=true
+            end
+        end
+        if not next(same) then return end
+        parents=same
+        for _,e in ipairs(q.after) do
+            if e.kind=="hard_any" then
+                local key=e.to..":"..(e.group or "")
+                if choices[key] and choices[key]~=q.id then return end
+                choices[key]=q.id
+            end
+        end
+    end
+    local steps={}
+    for _,q in ipairs(active) do
+        local queue,seen={q.id},{[q.id]=true}
+        for _,id in ipairs(queue) do
+            for _,e in ipairs(nodes[id].after) do
+                if held[e.to] then return end
+                if not seen[e.to] then
+                    if #queue>=128 then return end
+                    seen[e.to]=true;queue[#queue+1]=e.to
+                end
+            end
+        end
+        steps[#steps+1]=q.id
+    end
+    return steps
+end
+
 -- Full component and highlighted strand are different scopes. Only the
 -- provider's typed connected edges can draw a stroke; nearby or related
 -- quest records do not enter this chart. The same stage keeps its number
@@ -204,7 +247,7 @@ local function readTree(data,focused,selected)
         local d1,d2=nodes[a].depth or math.huge,nodes[b].depth or math.huge
         return d1==d2 and a<b or d1<d2
     end)
-    local levels,numbers={},{}
+    local levels,numbers,active={},{},{}
     for _,id in ipairs(all) do
         local row=nodes[id]
         if row.depth then levels[row.depth]=(levels[row.depth] or 0)+1 end
@@ -212,6 +255,7 @@ local function readTree(data,focused,selected)
     for _,id in ipairs(all) do
         local row=nodes[id]
         result.rows[#result.rows+1]=row;result.index[id]=#result.rows
+        if row.state=="in_progress" or row.state=="ready" then active[#active+1]=row end
         if row.depth then
             local d=row.depth
             numbers[d]=(numbers[d] or 0)+1
@@ -225,6 +269,7 @@ local function readTree(data,focused,selected)
     local coverage=tab(data.chainCoverage)
     result.tail=coverage and coverage.truncated==true or data.truncated==true or data.chainCoverage=="partial"
     result.cycle=result.cycle or data.hasCycle==true
+    if not (result.cycle or result.current) then result.logQuests=concurrentLogSteps(active,nodes) end
     return result
 end
 
@@ -970,7 +1015,19 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     chainMode:SetScript("OnLeave",hideTip)
     local jumpStart=command(right,"Start",function() pane.treeOffset=0;pane:PaintTree() end)
     local jumpMatch=command(right,"Jump to selected",function() pane:JumpTo(pane.selected) end)
-    local jumpCurrent=command(right,"Current",function() pane:JumpTo(pane.tree and pane.tree.current) end)
+    local jumpCurrent=command(right,"Current",function() pane:JumpCurrent() end)
+    jumpCurrent:SetScript("OnMouseDown",function(self,mouse)
+        if mouse=="LeftButton" then self.treePress=pane.tree or false end
+    end)
+    jumpCurrent:HookScript("OnHide",function(self)
+        if self.treePress~=nil then self.treePress=false end
+    end)
+    jumpCurrent:SetScript("OnEnter",function(self)
+        if pane.tree and pane.tree.logQuests then
+            tip(self,"Jump between quests in your log","Reveals the next active branch without changing the selected quest or its map.")
+        else tip(self,"Current quest","Jump to the one verified quest in your log for this chain.") end
+    end)
+    jumpCurrent:SetScript("OnLeave",hideTip)
     local treeScroll=CreateFrame("Slider",nil,right);pane.treeScroll=treeScroll
     treeScroll:SetOrientation("VERTICAL")
     treeScroll:SetThumbTexture("Interface\\Buttons\\UI-ScrollBar-Knob")
@@ -1823,7 +1880,32 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         end
         self:PaintTree()
     end
-    function pane:JumpTo(id)
+    function pane:JumpCurrent()
+        local button=self.chainCurrent
+        local press=button.treePress
+        button.treePress=nil
+        local tree=self.tree
+        if not (button:IsVisible() and tree and self.fullChain and self.owner==AT.char
+            and self.treeQuest==self.selected and self.treeRevision==self.progressRevision
+            and (press==nil or press==tree)) then return end
+        if tree.current then self:JumpTo(tree.current);return end
+        local logs=tree.logQuests
+        if not logs then return end
+        local n
+        if self.logJumpTree==tree then
+            for i,id in ipairs(logs) do if id==self.logJumpID then n=i%#logs+1;break end end
+        else
+            -- Find a branch or step that isn't already in view first.
+            local first,last=self.treeOffset+1,self.treeOffset+self.treeCap
+            for i,id in ipairs(logs) do
+                local at=self.chainView.index[id]
+                if not at or at<first or at>last then n=i;break end
+            end
+        end
+        local id=logs[n or 1]
+        if self:JumpTo(id,true) then self.logJumpTree,self.logJumpID=tree,id end
+    end
+    function pane:JumpTo(id,treeOnly)
         if not (id and self.tree and self.chainView and self:IsShown()) then return end
         local found=self.chainView.index[id]
         local group=self.fullChain and not found and self.tree.groupFor[id]
@@ -1834,7 +1916,8 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         end
         if not found then return end
         self.treeOffset=max(0,min(max(0,self.treeCount-self.treeCap),found-1-floor(self.treeCap/2)))
-        self:PaintTree()
+        self:PaintTree(treeOnly)
+        return true
     end
     function pane:RefreshTree(force)
         if not self.rightW or not pane:IsShown() then return end
@@ -1846,6 +1929,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         local focused=data and tab(invoke(path,self.selected,snapshot))
         self.treeQuest,self.treeRevision,self.chainProvider,self.pathProvider=self.selected,self.progressRevision,provider,path
         self.tree=readTree(data,focused,self.selected)
+        self.logJumpTree,self.logJumpID=nil,nil
         self.levelReward=nil
         self.treeXPRows,self.treeXPEdges,self.treeXPSnapshot=data and data.nodes,data and data.edges,snapshot
         self:LoadGiver()
@@ -1943,13 +2027,37 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         rail:SetShown(numRows>0)
         return railW,cascade
     end
-    function pane:PaintTree()
+    function pane:FitChainNavigation(multi)
+        local w=self.rightW
+        if self.chainNavWidth==w and self.chainNavMulti==multi then return end
+        self.chainNavWidth,self.chainNavMulti=w,multi
+        if multi and w<330 then
+            local space=w-22-15
+            local toggle=floor(space*.41)
+            local start,match=36,floor(space*.24)
+            local log=space-toggle-start-match
+            place(chainMode,right,11,131,toggle,24);chainMode.caption:SetWidth(toggle-8)
+            place(jumpStart,right,16+toggle,133,start,20)
+            place(jumpMatch,right,21+toggle+start,133,match,20)
+            place(jumpCurrent,right,26+toggle+start+match,133,log,20)
+            jumpMatch.caption:SetText("Match")
+        else
+            place(chainMode,right,11,131,119,24);chainMode.caption:SetWidth(112)
+            place(jumpStart,right,137,133,43,20)
+            place(jumpMatch,right,186,133,w>=380 and 102 or 62,20)
+            place(jumpCurrent,right,w>=380 and 294 or 255,133,multi and 65 or 59,20)
+            jumpMatch.caption:SetText(w>=380 and "Jump to selected" or "Selected")
+        end
+    end
+    function pane:PaintTree(treeOnly)
         local tree,detail,view=self.tree,self.selectedRow,self.chainView
         if not tree or not self.rightW or not view then return end
         local rows=tree.rows
         local width=self.rightW
         local full=self.fullChain
         local current=full and tree.current and tree.rows[tree.index[tree.current]]
+        local logCount=full and tree.logQuests and #tree.logQuests
+        self:FitChainNavigation(not not logCount)
         local focus=detail and tree.index[detail.id] and rows[tree.index[detail.id]]
         clipped(chainTitle,focus and focus.title or detail and detail.title or "Select a quest",width-22)
         local xp,earned
@@ -1981,6 +2089,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             local count=#rows
             local visibleStatus
             if current then visibleStatus=("Current: #%d %s"):format(current.id,current.title)
+            elseif logCount then visibleStatus=("%d in log; jump between active branches"):format(logCount)
             elseif detail then
                 local held=0
                 for _,row in ipairs(rows) do if row.state=="ready" or row.state=="in_progress" then held=held+1 end end
@@ -2040,10 +2149,12 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         chainEmpty:SetText("Pick a result to see its verified prerequisites and giver.")
         chainEmpty:SetShown(not detail)
         jumpStart:SetShown(full and detail~=nil);jumpMatch:SetShown(full and detail~=nil)
-        jumpCurrent:SetShown(full and current~=nil and width>=330)
+        jumpCurrent:SetShown(full and (logCount or current and width>=330) and true or false)
+        jumpCurrent.caption:SetText(logCount and (width<330 and ("Log %d"):format(logCount)
+            or ("In log (%d)"):format(logCount)) or "Current")
         local visibleCount=self.treeCount or 0
         self.treeOffset=max(0,min(self.treeOffset,max(0,visibleCount-self.treeCap)))
-        if self.leftMode=="map" then self:PaintGiver() end
+        if self.leftMode=="map" and not treeOnly then self:PaintGiver() end
         local scrollLimit=max(0,visibleCount-self.treeCap)
         self.settingTreeScroll=true
         treeScroll:SetMinMaxValues(0,max(1,scrollLimit))
@@ -2331,15 +2442,9 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         textAt(self.chainEarned,self.chainRewardBar,0,1,earnedW,17)
         textAt(self.chainXP,self.chainRewardBar,earnedW+6,1,rightW-28-earnedW,17)
         local buttonBase=11
-        local toggle=self.chainModeToggle
-        place(toggle,right,buttonBase,131,119,24)
-        toggle.caption:SetWidth(112)
         place(self.earlierStepsToggle,right,buttonBase+126,131,min(144,rightW-148),24)
         self.earlierStepsToggle.caption:SetWidth(min(138,rightW-154))
-        place(jumpStart,right,buttonBase+126,133,43,20)
-        place(jumpMatch,right,buttonBase+175,133,rightW>=380 and 102 or 62,20)
-        place(jumpCurrent,right,buttonBase+(rightW>=380 and 283 or 244),133,59,20)
-        jumpMatch.caption:SetText(rightW>=380 and "Jump to selected" or "Selected")
+        self:FitChainNavigation(self.fullChain and self.tree and self.tree.logQuests~=nil or false)
         textAt(chainEmpty,right,11,161,rightW-22,54)
         place(chainPrev,right,11,footer,43,22);place(chainNext,right,rightW-54,footer,43,22)
         textAt(chainStatus,right,58,footer+3,rightW-116,16)

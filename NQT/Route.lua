@@ -2743,9 +2743,39 @@ function shortCorner.note(d,p,now,high,fraction)
     end
 end
 
+-- Retread does not pick a target. The ordinary local quest must retain
+-- its exact Stock focus, path and visible zone; the final paint also
+-- rechecks the established native objective before showing old edges.
+local function worldRetreadQuestOwner(d,r)
+    local map,maps,stock,log=WorldMapFrame,C_Map,C_SuperTrack,C_QuestLog
+    local path,goal,quest=d.path,d.selected,d.quest
+    local chart=d.origin and d.rawPlayerChart or r and r.routeMap
+    local confirm,epoch=AT.ConfirmAutomaticObjectiveBodyPaint,AT.GetSignedOverviewPinEpoch
+    if not (selectionSource=="nearby" and not (scopeWaypoint or scopeGuide or scopeTurnIn)
+        and statusQuest==quest and scopeQuest==quest and finite(quest) and quest>0
+        and AT.db and AT.db.autoFocus==true and AT.char and AT.char.questSuperOwned==quest
+        and ordinary(OpenMap) and OpenMap==nil and ordinary(OpenMapAPI) and OpenMapAPI==nil
+        and ordinary(MapWiseAPI) and MapWiseAPI==nil and ordinary(map) and map and ordinary(maps) and maps
+        and ordinary(stock) and stock and ordinary(log) and log and type(confirm)=="function"
+        and worldRetreadPoint(goal) and goal.map==chart and (not d.origin or d.origin.map==chart)
+        and path==currentPath and path.navVersion=="NQTDB-dry-multiworld-faction-1" and not (path.verifiedDryFeeder
+            or path.continentProjectionCarrier or path.openMapCrossZoneProjection or path.coldForwardWaypoint)
+        and call(map.IsVisible,map)==true and call(map.GetMapID,map)==goal.map
+        and call(InCombatLockdown)==false and call(stock.IsSuperTrackingQuest)==true
+        and call(stock.GetSuperTrackedQuestID)==quest and call(maps.HasUserWaypoint)==false) then return end
+    local owner,revision=call(epoch)
+    if not ordinary(owner) or owner~=nil or not finite(revision) then return end
+    if r and not (r.quest==quest and rawequal(r.map,map) and rawequal(r.view,map.GetMapID)
+        and rawequal(r.confirm,confirm) and rawequal(r.epoch,epoch) and rawequal(r.stock,stock)
+        and rawequal(r.log,log) and rawequal(r.focus,stock.GetSuperTrackedQuestID)) then return end
+    return revision,goal.map,nil,goal,r or {quest=quest,map=map,routeMap=goal.map,view=map.GetMapID,
+        confirm=confirm,epoch=epoch,stock=stock,log=log,focus=stock.GetSuperTrackedQuestID}
+end
+
 local function visualRetread(d,segment,fraction,best,high,atHigh)
     local path=d.path
-    if not scopeWaypoint or best>.10^2 or d.recoveredOrigin or d.metricWitness or d.caveStaging or path.roadAware~=false
+    local auto=not scopeWaypoint and selectionSource=="nearby"
+    if (not scopeWaypoint and not auto) or best>.10^2 or d.recoveredOrigin or d.metricWitness or d.caveStaging or path.roadAware~=false
         or path.nearbyApproach or path.observedApproach or path.verifiedTurnInApproach
         or path.measuredFloorOrigin or path.surveyedNarrowOrigin or path.questSurveyPhase
         or path.durotarFloorArc or path.teldrassilFloorArc or path.gromgolApproach or path.freewindApproach
@@ -2774,7 +2804,9 @@ local function visualRetread(d,segment,fraction,best,high,atHigh)
     if not (finite(now) and ordinary(side) and (side=="Alliance" or side=="Horde") and AT.char and AT.db) then return end
     local build=select(2,call(GetBuildInfo))
     if not ordinary(build) or (build~="71139" and build~="71309" and build~="71346") then return end
-    local revision,stock,open,raw=worldRetreadOwner(d)
+    local revision,stock,open,raw,questOwner
+    if auto then revision,stock,open,raw,questOwner=worldRetreadQuestOwner(d,old and old.questOwner)
+    else revision,stock,open,raw=worldRetreadOwner(d) end
     if not finite(revision) or not raw then return end
     local info=call(maps.GetMapInfo,map)
     if not ordinary(info) or type(info)~="table" then return end
@@ -2800,7 +2832,7 @@ local function visualRetread(d,segment,fraction,best,high,atHigh)
         or call(AT.IsRecoveredWaypointOriginGround,from,w,wx,wy,z)~=true then return end
     local next={path=path,map=map,at=now,arc=arc,i=segment,segment=segment,fraction=fraction,
         body=body,maps=maps,side=side,build=build,world=w,x=wx,y=wy,z=z,u=x,v=y,char=AT.char,db=AT.db,
-        revision=revision,stock=stock,open=open,raw={map=raw.map,x=raw.x,y=raw.y},
+        revision=revision,stock=stock,open=open,raw={map=raw.map,x=raw.x,y=raw.y},questOwner=questOwner,
         best=maps.GetBestMapForUnit,position=maps.GetPlayerMapPosition,
         forward=maps.GetWorldPosFromMapPos,inverse=maps.GetMapPosFromWorldPos,info=maps.GetMapInfo,
         get=maps.GetUserWaypoint,has=maps.HasUserWaypoint}
@@ -2812,7 +2844,7 @@ local function visualRetread(d,segment,fraction,best,high,atHigh)
         or not rawequal(old.inverse,next.inverse) or not rawequal(old.info,next.info)
         or not rawequal(old.get,next.get) or not rawequal(old.has,next.has)
         or old.revision~=revision or old.stock~=stock or not rawequal(old.open,open)
-        or old.raw.map~=raw.map or old.raw.x~=raw.x or old.raw.y~=raw.y
+        or not rawequal(old.questOwner,questOwner) or old.raw.map~=raw.map or old.raw.x~=raw.x or old.raw.y~=raw.y
         or now<=old.at or now-old.at>.52 or math.abs(old.i-segment)>2 then return end
     local delta=old.arc-arc
     local moved=(old.x-wx)^2+(old.y-wy)^2
@@ -2841,9 +2873,12 @@ local function worldRetreadPaint(d,t)
     local _,build=call(GetBuildInfo)
     if not ordinary(side) or side~=t.side or not finite(map) or map~=t.map
         or not ordinary(build) or build~=t.build then return end
-    local revision,stock,open,raw=worldRetreadOwner(d)
+    local revision,stock,open,raw
+    if t.questOwner then revision,stock,open,raw=worldRetreadQuestOwner(d,t.questOwner)
+    else revision,stock,open,raw=worldRetreadOwner(d) end
     if revision~=t.revision or stock~=t.stock or not rawequal(open,t.open) or not raw
         or raw.map~=t.raw.map or raw.x~=t.raw.x or raw.y~=t.raw.y then return end
+    if t.questOwner and call(t.questOwner.confirm,d.path,d.quest,t.map,raw)~=true then return end
     local point=call(t.position,t.map,"player")
     if not ordinary(point) or not point then return end
     local u,v=call(point.GetXY,point)
@@ -4153,7 +4188,8 @@ refresh=function(periodic,diagnostic)
         local proof=mapRoute and mapRoute.worldRetread
         if proof and routeStatus=="routed" and call(worldRetreadPaint,mapRoute,proof)==true then
             visual={path=mapRoute.path,selected=mapRoute.selected,quest=mapRoute.quest,
-                segment=proof.segment,fraction=proof.fraction,caveStaging=mapRoute.caveStaging}
+                segment=proof.segment,fraction=proof.fraction,caveStaging=mapRoute.caveStaging,
+                stockQuestSnapshot=proof.questOwner and mapRoute or nil}
         end
         local mapOK,mapError
         if idle then mapOK,mapError=pcall(AT.RenderWorldQuestRoute,routeStatus,statusQuest,visual,idle)
