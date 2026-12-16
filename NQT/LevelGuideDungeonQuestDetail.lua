@@ -235,7 +235,59 @@ end
 -- No current phase is inferred from an archived chain relation. Inspect
 -- only the exact same-dungeon owned step. Unreadable or conflicting
 -- live evidence may hide a map, but never sends the player to a starter.
-local function focusedLivePhase(cache,q,place,result,who)
+-- The stock QuestInfo structure does not publish isComplete on these
+-- Forever builds. For this small independently signed set of linked
+-- follow-ups, report only the exact incomplete single objective. A
+-- current objective caption is not a location or a new action.
+local linkedStockWork={
+    [1200]={1198,"dungeon:blackfathom deeps","Alliance","item",5881,"Head of Kelris","Head of Twilight Lord Kelris"},
+    [6565]={6564,"dungeon:blackfathom deeps","Horde","monster",12902,"Lorgus Jett"},
+    [4768]={4769,"dungeon:blackrock spire","Horde","item",12358,"Darkstone Tablet"},
+}
+local stockObjectiveFields={text=true,type=true,finished=true,numFulfilled=true,numRequired=true,objectiveType=true}
+local function linkedStockPending(q,root,place,result,stamp,row,index)
+    local witness=linkedStockWork[q.id]
+    if not (witness and get(root,"id")==witness[1] and get(place,"id")==witness[2]
+        and get(stamp,"faction")==witness[3] and get(root,"dungeonCatalogState")=="completed"
+        and get(get(result,"completed"),witness[1])==true and get(get(result,"completed"),q.id)==false
+        and get(stamp,"rawMapID")==get(result,"rawPlayerMap") and get(stamp,"level")==get(result,"level")
+        and get(row,"questLogIndex")==index and get(row,"isTask")==false
+        and plain(row.isComplete) and row.isComplete==nil) then return end
+    local proof=get(get(AT.ForeverLevelGuideQuests,q.id),10)
+    local objective=get(proof,1)
+    if not (objective and #proof==1 and get(objective,1)==(witness[4]=="item" and 2 or 1)
+        and get(objective,2)==witness[5] and get(objective,3)==1
+        and get(get(AT.ForeverLevelGuideQuests,q.id),9)==q.name
+        and get(get(AT.ForeverLevelGuideQuests,witness[1]),9)==get(root,"name")) then return end
+    if type(GetBuildInfo)~="function" then return end
+    local ok,version,build=pcall(GetBuildInfo)
+    if not (ok and plain(version) and version=="1.60.1" and plain(build)) then return end
+    build=tonumber(build)
+    if build~=71139 and build~=71309 and build~=71346 then return end
+    local locale=call(GetLocale)
+    if locale~="enUS" and locale~="enGB" then return end
+    local name,kind=witness[6],witness[4]
+    local authored
+    if kind=="item" then authored=get(AT.ForeverQuestItemNames,witness[5])
+    else authored=get(get(get(AT.QuestMobData,"creatures"),witness[5]),1) end
+    if authored~=name then return end
+    local rows=call(C_QuestLog and C_QuestLog.GetQuestObjectives,q.id)
+    local one=get(rows,1)
+    if not (type(one)=="table" and getmetatable(rows)==nil and getmetatable(one)==nil and next(rows)==1 and next(rows,1)==nil) then return end
+    for key in pairs(one) do if not (plain(key) and stockObjectiveFields[key]) then return end end
+    if get(one,"type")~=kind or get(one,"finished")~=false or get(one,"numRequired")~=1
+        or get(one,"numFulfilled")~=0 or not plain(one.objectiveType)
+        or one.objectiveType~=nil and one.objectiveType~=(kind=="item" and 1 or 0) then return end
+    local caption=get(one,"text")
+    local tail=kind=="monster" and " slain: 0/1" or ": 0/1"
+    local alias=witness[7]
+    if caption~=name..tail and not (kind=="item" and (caption=="0/1 "..name
+        or alias and (caption==alias..tail or caption=="0/1 "..alias))) then return end
+    return {phase="objectives",text="Current objective: "..(kind=="monster" and ("Defeat "..name) or name)..
+        " (0/1).\nObjective location not verified."}
+end
+
+local function focusedLivePhase(cache,q,place,result,who,root)
     local quest=id(get(q,"id"))
     local state=get(q,"dungeonCatalogState")
     if not (quest and get(q,"held")==true and state~="restricted") then return end
@@ -266,10 +318,15 @@ local function focusedLivePhase(cache,q,place,result,who)
         and call(Q.IsQuestDisabledForSession,quest)==false and call(Q.IsFailed,quest)==false
         and call(Q.IsQuestFlaggedCompleted,quest)==false and not (get(get(result,"retiredPending"),quest)
             or get(get(result,"hiddenQuestIDs"),quest) or get(q,"journeyUnavailable") or get(q,"journeyFailed"))
-        and (phase=="turn_in" and (native==true or native==1)
-            or phase=="objectives" and (native==false or native==0)
-                and (get(row,"isComplete")==false or get(row,"isComplete")==0))
-    if not live then
+    if live and phase=="objectives" and native==false then
+        local pending=linkedStockPending(q,root,place,result,stamp,row,index)
+        -- Don't retain the new result across paints or derive a map from
+        -- this caption. Revalidate only the already-visible linked child.
+        if pending then return pending end
+    end
+    if not (live and (phase=="turn_in" and (native==true or native==1)
+        or phase=="objectives" and (native==false or native==0)
+            and (get(row,"isComplete")==false or get(row,"isComplete")==0))) then
         return {phase="unknown",text="Current quest phase not verified."}
     end
     local proof=call(AT.GetLevelGuideDungeonDossierLocation,q)
@@ -438,7 +495,7 @@ function AT.GetLevelGuideDungeonQuestDossier(cache,q,place,result,live,focus,rev
     if not restricted and #(cache.places or {})==0 then
         item=itemStarter(node.id,result,scoped,cache.reason,who)
     end
-    local phase=node.id~=quest and focusedLivePhase(cache,scoped,place,result,who) or nil
+    local phase=node.id~=quest and focusedLivePhase(cache,scoped,place,result,who,q) or nil
     if not phase and node.id~=quest and not scoped and review then
         phase=externalObjectivePhase(q,node,place,result,who,review)
         -- A proved current recipient does not depend on an old pickup map.

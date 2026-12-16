@@ -162,6 +162,12 @@ end
 local bottomInset=20
 local textMin,textMax,textStep=85,160,5
 local textPrefs={pct=100,tableTop=92}
+local function textKeyOwner(scope)
+    return scope and AT.db==scope.db and AT.char==scope.char and AT.db.enabled==true
+        and AT.db.playerILVLEnabled==true and scope.window==window and scope.drawer==textPrefs.drawer
+        and scope.slider==textPrefs.slider and safe(scope.window.IsVisible,scope.window)==true
+        and safe(scope.drawer.IsVisible,scope.drawer)==true and safe(scope.slider.IsVisible,scope.slider)==true
+end
 local function textPercent(n)
     if not finite(n) then return 100 end
     return math.max(textMin,math.min(textMax,math.floor(n/textStep+.5)*textStep))
@@ -443,7 +449,26 @@ local function event(_,e,guid)
     end
     if e=="PLAYER_REGEN_DISABLED" then
         pending=nil;clearTimer()
-        if shown(textPrefs.drawer) and textPrefs.slider and textPrefs.slider.EnableKeyboard then textPrefs.slider:EnableKeyboard(false) end
+        local scope=textPrefs.keyboardOwner
+        textPrefs.keyboardOwner=nil
+        local s=textPrefs.slider
+        if shown(textPrefs.drawer) and s and type(s.EnableKeyboard)=="function" then
+            local prior=textPrefs.resumeKeyboard
+            local owned=textKeyOwner(scope)
+            local arming=owned or textKeyOwner(prior)
+            local was=arming and safe(s.IsKeyboardEnabled,s)
+            local off=pcall(s.EnableKeyboard,s,false)
+            if owned and was==true and off then textPrefs.resumeKeyboard=scope
+            elseif not off or not prior or not arming or was~=false then textPrefs.resumeKeyboard=nil end
+        else textPrefs.resumeKeyboard=nil end
+    elseif e=="PLAYER_REGEN_ENABLED" then
+        local scope=textPrefs.resumeKeyboard
+        textPrefs.resumeKeyboard=nil
+        if textKeyOwner(scope) and safe(InCombatLockdown)==false then
+            local s=scope.slider
+            if safe(s.IsKeyboardEnabled,s)==false and type(s.EnableKeyboard)=="function"
+                and pcall(s.EnableKeyboard,s,true) then textPrefs.keyboardOwner=scope end
+        end
     end
     paint();paintHover()
     if interest() then schedule() end
@@ -522,7 +547,13 @@ local function makeWindow()
     local less=button(drawer,"NQTPlayerILVLTextLess","−",25,21);less:SetPoint("TOPLEFT",12,-32)
     local more=button(drawer,"NQTPlayerILVLTextMore","+",25,21);more:SetPoint("TOPRIGHT",-12,-32)
     local function setControlKey(on)
-        if slider.EnableKeyboard then slider:EnableKeyboard(on and not combat()) end
+        textPrefs.keyboardOwner,textPrefs.resumeKeyboard=nil,nil
+        if type(slider.EnableKeyboard)=="function" then
+            local want=on and safe(InCombatLockdown)==false
+            if pcall(slider.EnableKeyboard,slider,not not want) and want and type(AT.char)=="table" and AT.db then
+                textPrefs.keyboardOwner={db=AT.db,char=AT.char,window=window,drawer=drawer,slider=slider}
+            end
+        end
         safe(slider.SetPropagateKeyboardInput,slider,true)
     end
     local function showTextDrawer(on)

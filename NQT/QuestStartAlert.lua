@@ -315,7 +315,22 @@ function AT.InitQuestStartItemAlert()
         end
     ]])
     RegisterStateDriver(button,"startercombat","[combat] locked; free")
+    -- A rejected manual click can leave a verified queued offer behind the
+    -- old popup. Recover only the two independently signed native starters.
+    local queueWitness={[11446]=4264,[5791]=1100}
+    local rejected
+    local function sameRecovery(r)
+        return r and enabled() and active==nil and not button:IsShown()
+            and AT.db==r.db and AT.char==r.character and offers==r.queue
+            and offers[1]==r.head and offers[2]==r.next
+    end
+    local function stillRetired(head)
+        return call(C_Item and C_Item.GetItemCount,head.item,false,false,false,false)==0
+            or call(quests.IsOnQuest,head.quest)==true
+            or call(quests.IsQuestFlaggedCompleted,head.quest)==true
+    end
     button:SetScript("PreClick",function(_,key)
+        rejected=nil
         if locked() then return end
         local offer=active
         if not offer then hide(); return end
@@ -326,10 +341,32 @@ function AT.InitQuestStartItemAlert()
         end
         local _,starters=snapshot(function(item) return item==offer.item end)
         local entry=starters[offer.item]
-        if not enabled() or not entry or entry.quest~=offer.quest then hide() end
+        if not enabled() or not entry or entry.quest~=offer.quest then
+            local head,nextOffer=offers[1],offers[2]
+            if key=="LeftButton" and enabled() and readable(AT.char,"table")
+                and head and nextOffer and head.item==offer.item and head.quest==offer.quest
+                and queueWitness[head.item]==head.quest and queueWitness[nextOffer.item]==nextOffer.quest then
+                rejected={db=AT.db,character=AT.char,queue=offers,head=head,next=nextOffer}
+            end
+            hide()
+        end
     end)
     button:SetScript("PostClick",function(_,key)
-        if key=="RightButton" and not locked() then refresh() end
+        local r=rejected
+        rejected=nil
+        if key=="RightButton" and not locked() then refresh();return end
+        if key~="LeftButton" or not sameRecovery(r) or call(InCombatLockdown)~=false
+            or call(UnitFactionGroup,"player")~="Alliance" or not stillRetired(r.head) then return end
+        local _,starters=snapshot(function(item) return item==r.head.item or item==r.next.item end)
+        local head,nextOffer=starters[r.head.item],starters[r.next.item]
+        if head and head.quest==r.head.quest or not nextOffer or nextOffer.quest~=r.next.quest then return end
+        local info=call(bags.GetContainerItemQuestInfo,nextOffer.bag,nextOffer.slot)
+        if not currentNativeOffer(info,nextOffer.quest) or itemAt(nextOffer.bag,nextOffer.slot)~=nextOffer.item
+            or not sameRecovery(r) or call(InCombatLockdown)~=false then return end
+        table.remove(offers,1)
+        -- Set up only the next popup. The native action phase of this
+        -- click has already passed; another hardware click is required.
+        render(starters)
     end)
     button:SetScript("OnEnter",function(self)
         if not active or not GameTooltip then return end

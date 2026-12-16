@@ -104,7 +104,7 @@ function AT.SetSmartBuffHunterAspect(key)
     if not AT.db or not ordinary(key) or key~="hawk" and key~="beast" then return false end
     if AT.db.smartBuffHunterAspect~=key then
         AT.db.smartBuffHunterAspect=key
-        if AT.RefreshSmartBuff then AT.RefreshSmartBuff() end
+        if shortClass()=="HUNTER" and AT.RefreshSmartBuff then AT.RefreshSmartBuff() end
     end
     return true
 end
