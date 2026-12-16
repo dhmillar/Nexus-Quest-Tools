@@ -2744,6 +2744,94 @@ function AT.WakeTypedCreditWatchRoute(c)
     return currentTargets(id,map,true,{cache=c,point=point,revalidate=revalidate})~=nil
 end
 
+-- Borrow no destination from the WATCH notification. This receipt only
+-- allows a subsequent ordinary WAYPOINT notice to use the existing
+-- signed credit proof while the same painted native route still owns it.
+function AT.CaptureEmptyTypedCreditWatch(c,path,at)
+    local id,map=c and c.quest,c and c.map
+    local tanaris=id==654 and map==1446
+    if not tanaris and safe(AT.HasVerifiedPairedWatchAdvance,id,map)~=true then return end
+    local claim=c and c.warmNative
+    local old=c and c.autoAuthority
+    local job,last=state,lastPublished
+    if not (claim and old and old.map==map and path and path.roadAware==false
+        and job and not job.road and not job.turnIn and job.quest==id and job.path==path
+        and last and last.path==path and last.quest==id
+        and exactDryRetryGoal(job.autoAuthority,old) and exactDryRetryGoal(last.target,old)
+        and not (c.turnIn or c.stale) and c==candidateCache and finite(at)) then return end
+    local maps,log,stock=claim.maps,claim.log,claim.stock
+    local _,build=safe(GetBuildInfo)
+    local info=safe(maps.GetMapInfo,map)
+    local parent=clean(info) and type(info)=="table" and rawget(info,"parentMapID")
+    if not (clean(build) and (build=="71139" or build=="71309" or build=="71346")
+        and finite(parent) and (parent==1414 or parent==1415)) then return end
+    local t={quest=id,map=map,at=at,warmNative={generation=claim.generation,owner=claim.owner,
+        settings=claim.settings,maps=maps,stock=stock,log=log,side=claim.side,build=build,parent=parent},
+        scoped=log.GetNextWaypointForMap,global=log.GetNextWaypoint,poi=log.GetQuestsOnMap,
+        mapReader=maps.GetPlayerMapPosition,forward=maps.GetWorldPosFromMapPos,inverse=maps.GetMapPosFromWorldPos,
+        ownerRead=stock.GetSuperTrackedQuestID,readyRead=log.ReadyForTurnIn}
+    local pose,read,has,body,vector=maps.GetBestMapForUnit,maps.GetUserWaypoint,maps.HasUserWaypoint,UnitPosition,CreateVector2D
+    local infoRead,ground,method,epoch=maps.GetMapInfo,AT.IsRecoveredWaypointOriginGround,
+        AT.WakeTypedCreditWatchRoute,nativePinPlacementRevision
+    local function current()
+        local now=time()
+        if not (candidateCache==c and state==job and job.path==path and lastPublished==last and last.path==path
+            and c.autoAuthority==old and exactDryRetryGoal(last.target,old)
+            and finite(now) and now>=at and now-at<.22 and now>=c.at and now-c.at<=.8
+            and epoch==nativePinPlacementRevision and clean(nativeRoutingOwner) and nativeRoutingOwner==nil
+            and clean(OpenMap) and OpenMap==nil and clean(OpenMapAPI) and OpenMapAPI==nil
+            and clean(MapWiseAPI) and MapWiseAPI==nil and rawequal(infoRead,maps.GetMapInfo)
+            and rawequal(body,UnitPosition) and rawequal(vector,CreateVector2D) and rawequal(pose,maps.GetBestMapForUnit)
+            and rawequal(read,maps.GetUserWaypoint) and rawequal(has,maps.HasUserWaypoint)
+            and rawequal(ground,AT.IsRecoveredWaypointOriginGround) and rawequal(method,AT.WakeTypedCreditWatchRoute)
+            and switchedReadersMatch(t) and postCreditContext(t)) then return false end
+        local ok,p=pcall(read)
+        local present=safe(has)
+        return ok and clean(p) and p==nil and clean(present) and present==false
+            and epoch==nativePinPlacementRevision and safe(AT.HasPriorityWaypoint)==false
+    end
+    local function supportedBody()
+        local pos=safe(t.mapReader,map,"player")
+        local u,v=safe(function()return pos:GetXY() end)
+        local x,y,z,w=safe(body,"player")
+        if not (goodPlace({map=map,x=u,y=v}) and (u~=0 or v~=0)
+            and finite(x) and finite(y) and finite(z) and finite(w) and w==(parent==1415 and 0 or 1)) then return false end
+        local W,p=safe(t.forward,map,pos)
+        local a,b=safe(function()return p:GetXY()end)
+        local m,q=safe(t.inverse,w,safe(vector,x,y),map)
+        local qx,qy=safe(function()return q:GetXY()end)
+        if not (finite(W) and W==w and finite(a) and finite(b) and (a-x)^2+(b-y)^2<=.10^2
+            and finite(m) and m==map and finite(qx) and finite(qy)
+            and math.abs(qx-u)<=1e-6 and math.abs(qy-v)<=1e-6
+            and safe(ground,{map=map,x=u,y=v},w,x,y,z)==true) then return false end
+        local X,Y,Z,world=safe(body,"player")
+        return finite(X) and finite(Y) and finite(Z) and finite(world) and world==w
+            and (X-x)^2+(Y-y)^2<=.10^2 and math.abs(Z-z)<=.20
+    end
+    if not current() or not supportedBody() then return end
+    local localOK,x,y=pcall(t.scoped,id,map)
+    local globalOK,m,u,v=pcall(t.global,id)
+    local poiOK,rows=pcall(t.poi,map)
+    if not (localOK and globalOK and poiOK and clean(x) and x==nil and clean(y) and y==nil
+        and clean(m) and m==nil and clean(u) and u==nil and clean(v) and v==nil
+        and clean(rows) and type(rows)=="table" and #rows<=256) then return end
+    for _,p in ipairs(rows) do
+        if not clean(p) or type(p)~="table" then return end
+        local quest,starter=rawget(p,"questID"),rawget(p,"isQuestStart")
+        if not finite(quest) or not clean(starter) or quest==id and starter~=true then return end
+    end
+    if not current() then return end
+    local used
+    return function()
+        if used then return false end
+        used=true
+        if not current() or not supportedBody() or not current() then return false end
+        -- The existing exact typed reader independently checks A credit
+        -- and the currently paired, still-pending B before any commit.
+        return safe(method,c)==true
+    end
+end
+
 -- Keep the pre-existing private entry point for the Field Sampling fixtures.
 function AT.WakeTanarisSamplingWatchRoute(c)
     return c and c.quest==654 and AT.WakeTypedCreditWatchRoute(c) or false

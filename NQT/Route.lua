@@ -3724,6 +3724,7 @@ local function localPinTurn(d,previous,side)
 end
 
 local function draw(diagnostic)
+    watchedSwitch.emptyCredit=nil
     if watchedSwitch.pending and not watchedSwitch.fresh(watchedSwitch.pending) then watchedSwitch.pending=nil end
     travelDetail,mapRoute=nil,nil
     if delayedTaxiChart then
@@ -4178,6 +4179,7 @@ local function wantRoute()
 end
 
 stopRoute=function()
+    watchedSwitch.emptyCredit=nil
     watchedSwitch.pending,watchedSwitch.wake,watchedSwitch.list=nil,nil,nil
     autoPaintPending,handedOffPose,indoorAuto,exteriorWake,delayedTaxiChart,delayedSelectedTaxi=nil,nil,nil,nil,nil,nil
     setTaxiRouteReceipts(nil)
@@ -5550,6 +5552,33 @@ function AT.InitQuestRoute()
     return scopeWaypoint and selectionSource=="waypoint" and statusQuest==-1
         and (routeStatus=="provider_missing" or routeStatus=="objective_missing") and not painted and not currentPath
     end
+    function selectedTaxiEvents.finishEmptyCredit(event,first,second,pending)
+        local r=watchedSwitch.emptyCredit
+        if not r then return end
+        watchedSwitch.emptyCredit=nil
+        if event=="WAYPOINT_UPDATE" and ordinary(first) and first==nil
+            and ordinary(second) and second==nil and not (pending or refreshing or exteriorWake
+                or scopeTurnIn or scopeGuide or scopeWaypoint)
+            and wantRoute() and painted==r.paint and routeStatus=="routed" and selectionSource=="nearby"
+            and scopeQuest==r.quest and statusQuest==r.quest and call(r.consume)==true then
+            -- The registered callback already has exact new authority.
+            -- Reuse the normal refresh, without a new timer/census.
+            painted=nil
+            AT.RefreshQuestRoute()
+            return true
+        end
+    end
+    function selectedTaxiEvents.armEmptyCredit(sampling,at)
+        if not (painted and not painted.emptyCreditSeen
+            and not (scopeTurnIn or scopeGuide or scopeWaypoint or exteriorWake)
+            and routeStatus=="routed" and selectionSource=="nearby" and scopeQuest==sampling.quest
+            and statusQuest==scopeQuest and painted.snapshot and painted.snapshot.path==currentPath) then return end
+        local consume=call(AT.CaptureEmptyTypedCreditWatch,sampling,currentPath,at)
+        if type(consume)=="function" then
+            painted.emptyCreditSeen=true
+            watchedSwitch.emptyCredit={paint=painted,quest=scopeQuest,consume=consume}
+        end
+    end
     function selectedTaxiEvents.queueObjectiveWatch(first,second)
         -- A tagged update can arrive before PATH for the same stock
         -- selection. This is a wake, not new objective or pin authority.
@@ -5633,6 +5662,7 @@ function AT.InitQuestRoute()
         return nil
     end
     local function onEvent(_,event,questID,nextMap)
+        if selectedTaxiEvents.finishEmptyCredit(event,questID,nextMap,eventPending) then return end
         local item=selectedTaxiEvents.watch.readyItemPending
         if item and not (event=="QUEST_WATCH_UPDATE" and finite(questID) and questID==item.r.quest
             and ordinary(nextMap) and nextMap==nil or event=="SUPER_TRACKING_PATH_UPDATED"
@@ -5772,7 +5802,10 @@ function AT.InitQuestRoute()
                 and (questID==654 or call(AT.HasVerifiedPairedWatchAdvance,questID)==true) and ordinary(nextMap) and nextMap==nil
                 and scopeQuest==questID and statusQuest==questID and routeStatus=="routed" and painted
                 and selectionSource=="nearby" and not (scopeTurnIn or exteriorWake) then
-                selectedTaxiEvents.sampling=selectedTaxiEvents.sampling or call(AT.GetWarmAutomaticNativeQuestRouteToken)
+                if not selectedTaxiEvents.sampling then
+                    selectedTaxiEvents.sampling=call(AT.GetWarmAutomaticNativeQuestRouteToken)
+                    selectedTaxiEvents.samplingAt=call(GetTime)
+                end
                 if not selectedTaxiEvents.sampling then return end
             else
             local tagged=event=="QUEST_WATCH_UPDATE"
@@ -5892,8 +5925,8 @@ function AT.InitQuestRoute()
             eventPending=nil
             local normal,changed,path,previous,pose,ready,initial,visible,packet=normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake,movingReady,firstReady,visibleReady,visiblePacket
             local pendingWaypoint,interior=questWaypoint,interiorWake
-            local sampling=selectedTaxiEvents.sampling
-            selectedTaxiEvents.sampling=nil
+            local sampling,samplingAt=selectedTaxiEvents.sampling,selectedTaxiEvents.samplingAt
+            selectedTaxiEvents.sampling,selectedTaxiEvents.samplingAt=nil,nil
             local readyRole=selectedTaxiEvents.readyRole
             selectedTaxiEvents.readyRole=nil
             local selectedNotice=not selectedTaxiEvents.conflict and selectedTaxiEvents.notice
@@ -5938,9 +5971,11 @@ function AT.InitQuestRoute()
                     and call(AT.WakeWarmAutomaticNativeQuestRoute,pendingWaypoint,true)==true then
                     advanced,previous=true,pendingWaypoint
                 end
-                if not (normal or wake or advanced or watched or interior or endpoint) and sampling
-                    and call(AT.WakeTypedCreditWatchRoute,sampling)==true then
-                    advanced=true
+                if not (normal or wake or advanced or watched or interior or endpoint) and sampling then
+                    if call(AT.WakeTypedCreditWatchRoute,sampling)==true then
+                        advanced=true
+                    else selectedTaxiEvents.armEmptyCredit(sampling,samplingAt)
+                    end
                 end
                 -- Never hold the old path across a just-proven goal change,
                 -- including when player coordinates briefly aren't readable.

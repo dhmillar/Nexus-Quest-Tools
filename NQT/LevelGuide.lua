@@ -18694,8 +18694,12 @@ do
             and closed(_G.QuestFrame) and closed(_G.GossipFrame)
     end
     function AT.InvalidateLevelingPaidUnlockTab(w)
-        local pending=w.levelingProbe and w.levelingProbe.unlock
-        for _,entry in ipairs(pending or {}) do
+        local probe=w.levelingProbe
+        local rise=probe and probe.levelAdvance
+        for _,entry in ipairs(probe and probe.unlock or {}) do
+            if entry.tabHandoff then entry.tabHandoff.invalid=true end
+        end
+        for _,entry in ipairs(rise and rise.paidUnlock or {}) do
             if entry.tabHandoff then entry.tabHandoff.invalid=true end
         end
     end
@@ -18744,9 +18748,12 @@ function AT.WatchLevelingPaidUnlock(w,paid,before,expires)
     if not (scope and probe and stamp and probe.map==s.currentMap and probe.raw==s.rawPlayerMap
         and s.rawPlayerMap==s.currentMap and s.currentPlaceID=="zone:"..s.currentMap
         and stamp.owner==AT.char and stamp.guid==safe(UnitGUID,"player") and stamp.faction==safe(UnitFactionGroup,"player")
-        and stamp.level==s.level and s.level==AT.GetLiveLevelGuideLevel() and s.level<60
-        and s.currentMap==safe(M and M.GetBestMapForUnit,"player") and safe(IsInInstance)==false
-        and safe(UnitOnTaxi,"player")==false and s.completed[paid]~=true
+        and stamp.level==s.level and positive(s.level) and s.level<60) then return end
+    local live=AT.GetLiveLevelGuideLevel()
+    local crossing=not before and live==s.level+1 and live<60 and view.areaMode=="leveling"
+        and view.GetLevelingPassiveUnlockTabScope and view:GetLevelingPassiveUnlockTabScope()==scope
+    if not ((live==s.level or crossing) and s.currentMap==safe(M and M.GetBestMapForUnit,"player")
+        and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false and s.completed[paid]~=true
         and safe(Q and Q.IsRepeatableQuest,paid)==false) then return end
     if before then
         local now,latest=safe(GetTime),w.result
@@ -18758,6 +18765,10 @@ function AT.WatchLevelingPaidUnlock(w,paid,before,expires)
             and before.listedQuestIDs and before.listedQuestIDs[paid] and not before.hiddenQuestIDs[paid]
             and view.areaMode=="leveling" and view.GetLevelingColdScope
             and view:GetLevelingColdScope()==scope and not nativeTurnInDialog()) then return end
+    end
+    local rise=probe.levelAdvance
+    if rise and probe.unlock and probe.unlock.level~=s.level then
+        AT.CarryLevelingPaidUnlockAtLevel(w,s,probe,rise)
     end
     local pending=probe.unlock
     if pending and (pending.scope~=scope or pending.owner~=stamp.owner or pending.guid~=stamp.guid
@@ -18804,6 +18815,7 @@ function AT.WatchLevelingPaidUnlock(w,paid,before,expires)
                 if (not before or leather or signed and (signed[10]==paid or AT.IsDeferredLevelingSearchGroup(q.id,signed)
                     or AT.IsDeferredLevelingSearchAlternative(q.id,signed,paid,side)))
                     and needs and others and q.fits and q.status=="Locked follow-up" and not q.lowXP
+                    and (not crossing or signed and signed[10]==paid and positive(field(definition,1)) and definition[1]<=s.level)
                     and g and g.map==p.map and validPoint(g.x,g.y) and validName(g.name) and positive(g.entity)
                     and not (g.displayOnly or g.startReference or g.pickup) and not ids[q.id] then
                     ids[q.id],n={x=g.x,y=g.y,name=g.name,entity=g.entity,rule=signed,leather=leather or nil},n+1
@@ -18833,10 +18845,6 @@ function AT.WatchLevelingPaidUnlock(w,paid,before,expires)
         if not next(ids) then return end
     end
     if n>0 then
-        if not pending then
-            pending={scope=scope,owner=stamp.owner,guid=stamp.guid,level=stamp.level,faction=stamp.faction,raw=stamp.rawMapID}
-            probe.unlock=pending
-        end
         local entry={paid=paid,left=3,ids=ids,side=side,settling=hasSigned and 5 or nil,expires=expires}
         if hasSigned and not before and view.GetLevelingPassiveUnlockTabScope and view:GetLevelingPassiveUnlockTabScope()==scope
             and safe(IsInGroup)==false and safe(IsInRaid)==false and safe(GetNumGroupMembers)==0 then
@@ -18844,6 +18852,11 @@ function AT.WatchLevelingPaidUnlock(w,paid,before,expires)
             -- the later tab transition checks that the panel has closed.
             local now=safe(GetTime)
             if number(now) then entry.tabHandoff={at=now,expires=now+8,size=w.size,partyAuto=w.partyAuto} end
+        end
+        if crossing and not entry.tabHandoff then return end
+        if not pending then
+            pending={scope=scope,owner=stamp.owner,guid=stamp.guid,level=stamp.level,faction=stamp.faction,raw=stamp.rawMapID}
+            probe.unlock=pending
         end
         pending[#pending+1]=entry
     end
@@ -18978,8 +18991,48 @@ local function peekOnePaidUnlock(s,u,localOffers)
         return true
     end
 end
-function AT.PeekLevelingPaidUnlock(w,s,probe)
-    local pending=probe.unlock
+-- A real payout can share a level-up. Old-minimum successors are not
+-- part of the generic level gate. Move only the already signed payout
+-- receipt into the same-character +1 watch, keeping its original age
+-- and remaining probes. The native settlement checks still run below.
+function AT.CarryLevelingPaidUnlockAtLevel(w,s,probe,watch)
+    local pending,stamp,view=probe.unlock,s.levelingOfferIdentity,w.batchView
+    local nextStamp=watch.stamp
+    if not (pending and not watch.paidUnlock and stamp and nextStamp and view and view.areaMode=="leveling"
+        and watch.minimum==pending.level and s.level==pending.level+1 and s.level<60
+        and nextStamp.level==s.level and nextStamp.owner==stamp.owner and nextStamp.guid==stamp.guid
+        and nextStamp.faction==stamp.faction and nextStamp.rawMapID==stamp.rawMapID
+        and stamp.level==s.level and stamp.owner==pending.owner and stamp.owner==AT.char
+        and stamp.guid==pending.guid and stamp.faction==pending.faction and stamp.rawMapID==pending.raw
+        and s.currentMap==pending.raw and s.rawPlayerMap==pending.raw and probe.map==pending.raw and probe.raw==pending.raw
+        and view.GetLevelingPassiveUnlockTabScope and view:GetLevelingPassiveUnlockTabScope()==pending.scope) then return end
+    local now=safe(GetTime)
+    if not number(now) or now>watch.untilTime then return end
+    local count=0
+    for _,entry in ipairs(pending) do
+        local lease=entry.tabHandoff
+        if lease and not (lease.invalid or lease.moved or entry.done) and entry.left>0
+            and now>=lease.at and now<lease.expires and lease.size==1 and w.size==lease.size
+            and w.partyAuto==lease.partyAuto then
+            for id,expected in pairs(entry.ids) do
+                local minimum=field(field(AT.ForeverLevelGuideQuests,id),1)
+                if not (expected.rule and expected.rule[10]==entry.paid and positive(minimum) and minimum<=pending.level) then
+                    entry.ids[id]=nil
+                end
+            end
+            if next(entry.ids) then
+                count=count+1;pending[count]=entry
+                entry.levelExpires=min(entry.expires or lease.expires,lease.expires,watch.untilTime)
+            end
+        end
+    end
+    for i=count+1,#pending do pending[i]=nil end
+    probe.unlock=nil
+    if count>0 then pending.level,watch.paidUnlock=s.level,pending end
+end
+function AT.PeekLevelingPaidUnlock(w,s,probe,sharedOffers,watch)
+    local pending
+    if watch then pending=watch.paidUnlock else pending=probe.unlock end
     if not pending then return end
     local stamp,view=s.levelingOfferIdentity,w.batchView
     if not (stamp and stamp.owner==pending.owner and stamp.owner==AT.char
@@ -18988,27 +19041,39 @@ function AT.PeekLevelingPaidUnlock(w,s,probe)
         and stamp.level==pending.level and stamp.level==AT.GetLiveLevelGuideLevel()
         and stamp.rawMapID==pending.raw and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
         and view and view:GetLevelingUnlockScope()==pending.scope) then
-        probe.unlock=nil;return
+        if watch then watch.paidUnlock=nil else probe.unlock=nil end
+        return
     end
     -- Each original payout keeps its own bounded settlement/read budget.
     -- All of them see the same local-chart reply from this pulse, even
     -- if it is nil. A match only wakes one ordinary evidence census.
     local readOnce,rows,wake
     local function localOffers()
+        if sharedOffers then return sharedOffers() end
         if not readOnce then readOnce=true;rows=safe(Q and Q.GetQuestsOnMap,s.currentMap) end
         return rows
     end
     local keep=0
+    local now,dialog
+    if watch then now,dialog=safe(GetTime),nativeTurnInDialog() end
     for i=1,#pending do
         local u=pending[i]
-        if u.tabHandoff and u.tabHandoff.moved and (not view.GetLevelingPassiveUnlockTabScope
+        if watch and (not u.tabHandoff or u.tabHandoff.invalid or not number(now) or now>=u.levelExpires
+            or not view.GetLevelingPassiveUnlockTabScope or view:GetLevelingPassiveUnlockTabScope()~=pending.scope
+            or view.areaMode~="leveling" or w.size~=u.tabHandoff.size or w.partyAuto~=u.tabHandoff.partyAuto) then u.done=true
+        elseif watch and dialog then
+            -- A still-open reward window must not bring another pickup
+            -- forward. It gets no additional time or level-watch pulses.
+        elseif u.tabHandoff and u.tabHandoff.moved and (not view.GetLevelingPassiveUnlockTabScope
             or view:GetLevelingPassiveUnlockTabScope()~=pending.scope
             or not AT.CanMoveLevelingPaidUnlockTab(w,u)) then u.done=true
         elseif peekOnePaidUnlock(s,u,localOffers) then wake=true end
         if not u.done then keep=keep+1;pending[keep]=u end
     end
     for i=keep+1,#pending do pending[i]=nil end
-    if keep==0 then probe.unlock=nil end
+    if keep==0 then
+        if watch then watch.paidUnlock=nil else probe.unlock=nil end
+    end
     return wake
 end
 end
@@ -19289,6 +19354,9 @@ function AT.FollowLevelingLocation(self)
                 and snap.currentPlaceID:match("^zone:")
     end
     if not changed and positive(raw) then AT.RearmLevelingTaxiArrival(self,snap,raw,probe) end
+    if not changed and probe.left==0 and watch and probe.unlock and probe.unlock.level~=snap.level then
+        AT.CarryLevelingPaidUnlockAtLevel(self,snap,probe,watch)
+    end
     if not changed and probe.left>0 and positive(snap.currentMap) then
         probe.left=probe.left-1
         -- An eligible profile can hydrate after the arrival event. Reuse
@@ -19306,6 +19374,20 @@ function AT.FollowLevelingLocation(self)
         end
         if changed and probe.landingStamp then levelRefresh=probe.landingStamp end
         if probe.left==0 then probe.landingStamp=nil end
+    elseif not changed and watch and watch.paidUnlock then
+        -- The generic and the signed payout tests share this one local
+        -- reply and one existing level-watch pulse, even when it is nil.
+        local readOnce,rows
+        local function localOffers()
+            if not readOnce then readOnce=true;rows=safe(Q and Q.GetQuestsOnMap,snap.currentMap) end
+            return rows
+        end
+        local ordinaryUnlock=probe.unlock and AT.PeekLevelingPaidUnlock(self,snap,probe,localOffers)
+        local paidUnlock=AT.PeekLevelingPaidUnlock(self,snap,probe,localOffers,watch)
+        changed=ordinaryUnlock or paidUnlock or advancedLevelingOffer(localOffers(),snap,watch)
+        watch.left=watch.left-1
+        if watch.left==0 then probe.levelAdvance=nil end
+        if changed then levelRefresh=watch.stamp end
     elseif not changed and probe.unlock then
         changed=AT.PeekLevelingPaidUnlock(self,snap,probe)
     elseif not changed and watch then
