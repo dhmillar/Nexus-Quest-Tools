@@ -7830,7 +7830,7 @@ local function sameSearchPin(a,b)
     return a and b and a.kind==b.kind and a.map==b.map and a.x==b.x and a.y==b.y
         and rawequal(a.owner,b.owner)
 end
-function AT.GetLevelGuideQuestSearchPinBlock(map)
+function AT.GetLevelGuideQuestSearchPinBlock(map,paintQuest,paintChoice)
     if not AT.db or AT.db.enabled==false then return "off" end
     if safe(InCombatLockdown)~=false then return "combat" end
     local pointAPI=_G.UiMapPoint or _G.MapPoint
@@ -7845,7 +7845,18 @@ function AT.GetLevelGuideQuestSearchPinBlock(map)
     if not ok or not plain(current) then return "unavailable" end
     if current~=nil then
         local prior=trackedGiver
-        if prior and prior.questSearch and prior.native and prior.owner==safe(UnitGUID,"player") and sameWaypoint(prior) then return end
+        if prior and prior.questSearch and prior.native and prior.owner==safe(UnitGUID,"player") then
+            if paintChoice and positive(paintQuest) and rawequal(prior.searchOwner,AT.char) then
+                -- Paint only: test both owners against the same exact native point.
+                -- An explicit Pin click still follows its own independent checks.
+                local mapID,position=field(current,"uiMapID"),field(current,"position")
+                local x,y=safe(position and position.GetXY,position)
+                if mapID==prior.map and validPoint(x,y) and abs(x-prior.x)<.0001 and abs(y-prior.y)<.0001 then
+                    return nil,nil,prior.id==paintQuest and prior.npc==paintChoice.npc and mapID==paintChoice.map
+                        and abs(x-paintChoice.x)<.0001 and abs(y-paintChoice.y)<.0001 or false
+                end
+            elseif sameWaypoint(prior) then return end
+        end
         local mapID,position=field(current,"uiMapID"),field(current,"position")
         local x,y=safe(position and position.GetXY,position)
         if not (positive(mapID) and validPoint(x,y)) then return "unavailable" end
@@ -7872,10 +7883,11 @@ function AT.PinLevelGuideQuestSearchGiver(q,choice,owner,character,confirmation)
         and positive(q) and q%1==0 and type(choice)=="table" and positive(choice.npc)
         and positive(choice.map) and validPoint(choice.x,choice.y)) then return "stale" end
     local pinSide=safe(UnitFactionGroup,"player")
-    local known=safe(AT.GetLevelGuideQuestSearchGivers,q)
+    local known=safe(AT.GetLevelGuideQuestSearchGivers,q,nil,nil,choice.capturedWitness)
     local g
     for _,source in ipairs(known and known.owner==character and known.options or {}) do
-        if source.npc==choice.npc and source.map==choice.map and source.x==choice.x and source.y==choice.y then g=source;break end
+        if (not choice.capturedWitness or source.source=="current")
+            and source.npc==choice.npc and source.map==choice.map and source.x==choice.x and source.y==choice.y then g=source;break end
     end
     if not g then return "stale" end
     local block,old=AT.GetLevelGuideQuestSearchPinBlock(g.map)
@@ -18834,7 +18846,7 @@ function AT.RestoreSettledDungeonChain(w,before)
     end
 end
 end
-local function update()
+local function update(searchGiverPOI)
     if not guide or not guide:IsShown() or AT.db and AT.db.enabled==false then return end
     AT.LevelGuidePartyPreference(guide)
     local previous=guide.result
@@ -18844,6 +18856,10 @@ local function update()
     if guide.partyAuto then guide.result.levelingNearbyParty=AT.ReadLevelGuideNearbyParty(guide.result) end
     AT.RestoreSettledDungeonChain(guide,previous)
     render()
+    if searchGiverPOI and guide.mode=="questSearch" then
+        local pane=guide.questSearchPanel
+        if pane then pane:RevealCapturedGiverPOI(searchGiverPOI,previous,guide.result) end
+    end
 end
 local function queueRefresh(force,navigationOnly)
     if not guide or not guide:IsShown() or AT.db and AT.db.enabled==false then return end
@@ -18863,7 +18879,7 @@ local function queueRefresh(force,navigationOnly)
     C_Timer.After(.23,function()
         if refreshQueued~=ticket then return end
         refreshQueued=nil
-        if ticket.full or not guide.result then update() else render() end
+        if ticket.full or not guide.result then update(ticket.searchGiverPOI) else render() end
     end)
 end
 refreshGuideNavigation=function() queueRefresh(false,true) end
@@ -21840,7 +21856,18 @@ local function buildWindow()
         local tracking=trackedGiver
         if tracking and not settingWaypoint then
             if (event=="QUEST_ACCEPTED" and acceptedID==tracking.id)
-                or (event=="QUEST_TURNED_IN" and qid==tracking.id) then stopGiver(true)
+                or (event=="QUEST_TURNED_IN" and qid==tracking.id) then
+                if tracking.native and tracking.questSearch then
+                    -- An explicit Search bookmark is not consumed by quest progress.
+                    -- If we can no longer prove ownership, retire only our binding.
+                    local scope=w.result and w.result.levelingOfferIdentity
+                    if not (scope and rawequal(tracking.searchOwner,AT.char) and rawequal(scope.owner,AT.char)
+                        and scope.guid==tracking.owner and scope.faction==tracking.searchSide
+                        and rawequal(tracking.searchMaps,M) and rawequal(M,C_Map)
+                        and rawequal(tracking.searchGet,M.GetUserWaypoint) and rawequal(tracking.searchHas,M.HasUserWaypoint)
+                        and scope.guid==safe(UnitGUID,"player") and scope.faction==safe(UnitFactionGroup,"player")
+                        and sameWaypoint(tracking)) then stopGiver(false) end
+                else stopGiver(true) end
             elseif not tracking.native and type(tracking.owner)=="string"
                 and tracking.owner==safe(UnitGUID,"player")
                 and (event=="QUEST_LOG_UPDATE" or event=="QUEST_POI_UPDATE" or event=="QUEST_QUERY_COMPLETE"
@@ -21866,6 +21893,11 @@ local function buildWindow()
         -- A pin or native tracker change affects ownership and route
         -- controls, not eligibility, objective progress or the catalog.
         queueRefresh(false,event=="USER_WAYPOINT_UPDATED" or event=="SUPER_TRACKING_CHANGED")
+        if event=="QUEST_POI_UPDATE" and refreshQueued and refreshQueued.searchGiverPOI==nil
+            and w.mode=="questSearch" and searchPanel and searchPanel:IsVisible() then
+            -- Reuse only the already-queued census, with no independent map query.
+            refreshQueued.searchGiverPOI=searchPanel:CaptureMissingGiverPOI(w.result) or false
+        end
         if andPayment and refreshQueued and andPayment.snapshot==w.result then
             -- Store on this existing ticket, not on the character, its
             -- snapshot, or the watcher. Replacing the ticket discards it.

@@ -1534,6 +1534,15 @@ local function setup()
         "SUPER_TRACKING_CHANGED","USER_WAYPOINT_UPDATED"}) do events:RegisterEvent(e) end
     events:SetScript("OnEvent",function(_,e)
         if not settingWaypoint and (e=="USER_WAYPOINT_UPDATED" or e=="SUPER_TRACKING_CHANGED") then
+            local shown
+            local owner=AT.char
+            if tracked==nil and ownedNative==nil and plain(owner) and type(owner)=="table" then
+                local saved=owner.townServicePin
+                if plain(saved) and saved==nil then
+                    shown=window:IsShown()
+                    if shown==false then return end
+                end
+            end
             local marker=nativeWaypoint()
             local hasUnreadable=not marker and call(C_Map and C_Map.HasUserWaypoint)==true
             if not hasUnreadable then ownedPin(marker) end
@@ -1547,7 +1556,7 @@ local function setup()
             end
             if tracked and e=="USER_WAYPOINT_UPDATED" and not hasUnreadable
                 and ((marker or tracked.stock) and not same(marker,tracked.stock)) then stopTrack(false)
-            elseif window:IsShown() then topControls() end
+            elseif shown or shown==nil and window:IsShown() then topControls() end
         end
         if e=="ZONE_CHANGED" or e=="ZONE_CHANGED_NEW_AREA" or e=="PLAYER_ENTERING_WORLD" or e=="ZONE_CHANGED_INDOORS" then
             query=nil

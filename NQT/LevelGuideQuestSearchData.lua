@@ -604,7 +604,7 @@ local function allows(q,side)
     end
     return true
 end
-local function nativeContact(q,row,side,checkAbsence)
+local function nativeContactWitness(q,row,side)
     local w=(AT.ForeverObservedOfferContacts or {})[q]
     if not w or w[3]~=side or w[5]~=row.title then return end
     if type(GetBuildInfo)~="function" then return end
@@ -613,8 +613,11 @@ local function nativeContact(q,row,side,checkAbsence)
     local locale=call(GetLocale)
     if not (ok and plain(version) and version=="1.60.1" and build and build>=w[6] and
         (build==71139 or build==71309 or build==71346) and (locale=="enUS" or locale=="enGB")) then return end
-    local matches=call(C_QuestLog and C_QuestLog.GetQuestsOnMap,w[2])
-    if type(matches)~="table" or #matches>2000 then return end
+    return w
+end
+local function matchNativeContact(q,w,matches,checkAbsence)
+    if not plain(matches) or type(matches)~="table" or #matches>2000 then return end
+    local side=w[3]
     local count=#matches
     local here,absent=nil,checkAbsence and count<=128
     for _,r in ipairs(matches) do
@@ -641,6 +644,23 @@ local function nativeContact(q,row,side,checkAbsence)
         absent=seen==count
     end
     return here,absent and here==nil or nil
+end
+local function completeNativeContactPacket(matches)
+    if not (plain(matches) and type(matches)=="table" and #matches>0 and #matches<=128) then return end
+    local seen=0
+    for k,r in pairs(matches) do
+        if not (id(k) and k<=#matches and id(field(r,"questID"))) then return end
+        seen=seen+1
+    end
+    return seen==#matches
+end
+function AT.GetLevelGuideCapturedQuestSearchGiver(q,w,chartID,matches)
+    if not (id(q) and type(w)=="table" and plain(w)
+        and rawequal(w,field(AT.ForeverObservedOfferContacts,q)) and w[2]==chartID
+        and completeNativeContactPacket(matches)) then return end
+    local native=matchNativeContact(q,w,matches,false)
+    if not native then return end
+    return {map=chartID,x=native[2],y=native[3],npc=native[5],name=native[6],source="current",capturedWitness=w}
 end
 -- Data from Efficient Games (https://efficient.games), licensed CC BY 4.0
 -- (https://creativecommons.org/licenses/by/4.0/). Adapted: only checked
@@ -936,7 +956,7 @@ local function recordedMissingSearchContact(q,row,side,owner,db,noCurrentOffer)
     if not (area and field(info,"mapID")==r[3] and (kind==3 or kind==2 and r[3]>=1453 and r[3]<=1458)) then return end
     return {quest=q,side=side,actor=r[2],map=r[3],x=r[4]/10000,y=r[5]/10000,name=r[6],area=area,owner=owner,character=AT.char}
 end
-function AT.GetLevelGuideQuestSearchGivers(q,includeObject,includeRecordedContact)
+function AT.GetLevelGuideQuestSearchGivers(q,includeObject,includeRecordedContact,capturedWitness)
     local row=id(q) and build().byID[q]
     if not row then return end
     local previewMap=row.previewMap
@@ -1000,9 +1020,16 @@ function AT.GetLevelGuideQuestSearchGivers(q,includeObject,includeRecordedContac
         if #data.options==0 and contact then offer(contact,"recorded") end
         if #data.options==0 then
             local native
-            native,noCurrentOffer=nativeContact(q,row,side,(includeObject==true or includeRecordedContact==true)
-                and recordedMissingSearchContacts[q]~=nil)
-            if native then offer(native,"current") end
+            local witness=nativeContactWitness(q,row,side)
+            if witness and (not capturedWitness or rawequal(witness,capturedWitness)) then
+                local matches=call(C_QuestLog and C_QuestLog.GetQuestsOnMap,witness[2])
+                if not capturedWitness or completeNativeContactPacket(matches) then
+                    native,noCurrentOffer=matchNativeContact(q,witness,matches,(includeObject==true or includeRecordedContact==true)
+                        and recordedMissingSearchContacts[q]~=nil)
+                end
+                if native then offer(native,"current")
+                elseif includeObject==true and noCurrentOffer==true and data.previewMap==witness[2] then data.nativePOIWitness=witness end
+            end
         end
     end
     table.sort(data.options,function(a,b)

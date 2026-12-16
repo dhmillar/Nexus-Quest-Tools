@@ -1414,6 +1414,55 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         self.giverCharts,self.giverChart,self.giverData=groups,active and active.index or nil,data
         self.giverChoice=chosen or active and data and #data.options==1 and active.options[1] or nil
     end
+    local function guideValue(t,k)
+        t=tab(t)
+        if not t then return end
+        local v=t[k]
+        if not issecretvalue or not issecretvalue(v) then return v end
+    end
+    local function missingGiver(p)
+        local group=p.giverCharts and p.giverCharts[p.giverChart or 0]
+        local data=p.giverData
+        if absolute(giverView) and p.leftMode=="map" and p.giverQuest==p.selected and p.treeQuest==p.selected
+            and not p.giverChoice and not p.giverConfirm and group and #p.giverCharts==1 and #group.options==0
+            and not (group.objectPreview or group.npcOfferPreview)
+            and data and data.reason=="missing" and data.nativePOIWitness and data.previewMap==group.map then
+            return data,group
+        end
+    end
+    function pane:CaptureMissingGiverPOI(before)
+        local data,group=missingGiver(self)
+        local scope=guideValue(before,"levelingOfferIdentity")
+        if not (data and self.guideXPSource==before and scope and scope.owner==self.owner and self.owner==AT.char
+            and scope.guid==self.character and scope.guid==data.owner and scope.rawMapID==group.map
+            and before.currentMap==group.map and idOf(scope.level)
+            and (scope.faction=="Alliance" or scope.faction=="Horde")) then return end
+        return {prior=before,data=data,group=group,tree=self.tree,rev=self.giverViewRevision,quest=self.selected,scope=scope}
+    end
+    function pane:RevealCapturedGiverPOI(token,before,fresh)
+        local data,group=missingGiver(self)
+        local scope=guideValue(fresh,"levelingOfferIdentity")
+        local prior=token.scope
+        if not (data and data==token.data and group==token.group and token.prior==before and fresh~=before
+            and self.guideXPSource==fresh and token.tree==self.tree and token.rev==self.giverViewRevision
+            and token.quest==self.selected and scope and scope.owner==prior.owner and scope.owner==self.owner
+            and self.owner==AT.char and scope.guid==prior.guid and scope.guid==self.character
+            and scope.faction==prior.faction and scope.level==prior.level and scope.rawMapID==prior.rawMapID
+            and fresh.currentMap==group.map and scope.rawMapID==group.map and fresh.historyLoaded==true
+            and guideValue(fresh.completed,token.quest)==false
+            and tab(fresh.listedQuestIDs) and tab(fresh.pendingAccepted) and tab(fresh.hiddenQuestIDs)
+            and tab(fresh.retiredPending) and not (fresh.listedQuestIDs[token.quest] or fresh.pendingAccepted[token.quest]
+                or fresh.hiddenQuestIDs[token.quest] or fresh.retiredPending[token.quest])) then return end
+        local packet=invoke(fresh.capturedPOIs,group.map)
+        local choice=tab(invoke(AT.GetLevelGuideCapturedQuestSearchGiver,token.quest,data.nativePOIWitness,group.map,packet))
+        if not choice then return end
+        choice.area=group.name
+        -- Existing chart, art, camera and chain stay put; only expose its normal explicit Pin.
+        group.options[1],data.options[1],self.giverChoice=choice,choice,choice
+        data.reason=nil
+        data.recordedMissingContact=nil
+        self:PaintGiver(group)
+    end
     function pane:PaintGiverMap()
         local active=self.giverCharts and self.giverCharts[self.giverChart]
         local map=active and active.map
@@ -1437,7 +1486,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         clipped(self.chainLegend,npc and ("Item #%d is listed separately; its start role is unverified."):format(npc.item)
             or active and active.objectPreview and pickupAreaLabel or actor and ("Verified giver: "..actor) or "",self.rightW-22)
     end
-    function pane:PaintGiver()
+    function pane:PaintGiver(capturedGroup)
         if not self.giverW then return end
         self:PaintRequiredGiver()
         local groups,data=self.giverCharts or {},self.giverData
@@ -1453,12 +1502,17 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         end
         local map,choice=active and active.map,self.giverChoice
         local w,h=self.giverW,self.giverH
-        local art=map and C_Map and idOf(invoke(C_Map.GetMapArtID,map)) or nil
-        if map~=self.giverMap or art~=self.giverArtID then
-            self:StopMapDrag()
-            self.mapCamera={zoom=1,x=.5,y=.5}
-            self.giverMap,self.giverArtID,self.giverArt=map,art,mapArt(map,art)
-        elseif map and not self.giverArt then self.giverArt=mapArt(map,art) end
+        -- A scoped POI reveal is not a chart or artwork change. Keep the
+        -- existing camera, even if art is not yet available; ordinary paints
+        -- still run their normal native art check.
+        if not (capturedGroup and capturedGroup==active and map==self.giverMap) then
+            local art=map and C_Map and idOf(invoke(C_Map.GetMapArtID,map)) or nil
+            if map~=self.giverMap or art~=self.giverArtID then
+                self:StopMapDrag()
+                self.mapCamera={zoom=1,x=.5,y=.5}
+                self.giverMap,self.giverArtID,self.giverArt=map,art,mapArt(map,art)
+            elseif map and not self.giverArt then self.giverArt=mapArt(map,art) end
+        end
         chartLabel:SetText(active and (#groups>1 and ("%s  (%d/%d)"):format(active.name,active.index,#groups)
             or active.name) or self.selected and "No chart available" or "Select a quest")
         chartPrev:SetShown(#groups>1);chartNext:SetShown(#groups>1)
@@ -1491,16 +1545,22 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             location:SetText(choice and choice.name or (#options>0 and ("Choose a giver (%d)"):format(#options)
                 or self.selected and (giverWhy[data and data.reason] or giverWhy.missing) or "Select a quest"))
         end
-        local block,old
-        if choice then block,old=invoke(AT.GetLevelGuideQuestSearchPinBlock,choice.map) end
+        local block,old,paintPinned
+        if choice and type(AT.GetLevelGuideQuestSearchPinBlock)=="function" then
+            local ok,a,b,c=pcall(AT.GetLevelGuideQuestSearchPinBlock,choice.map,
+                self.giverOutcome=="pinned" and self.owner==AT.char and self.selected or nil,choice)
+            if ok then block,old,paintPinned=a,b,c end
+        end
         local confirm=self.giverConfirm
         if confirm and not (old and confirm.old and confirm.old.kind==old.kind and confirm.old.map==old.map
             and confirm.old.x==old.x and confirm.old.y==old.y and rawequal(confirm.old.owner,old.owner)) then
             confirm=nil;self.giverConfirm=nil
         end
         local outcome=self.giverOutcome
-        if outcome=="pinned" and not invoke(AT.IsLevelGuideQuestSearchGiverPinned,self.selected,choice) then
-            self.giverOutcome=nil;outcome=nil
+        if outcome=="pinned" then
+            local stillPinned=paintPinned
+            if stillPinned==nil then stillPinned=invoke(AT.IsLevelGuideQuestSearchGiverPinned,self.selected,choice) end
+            if not stillPinned then self.giverOutcome=nil;outcome=nil end
         end
         local action=confirm and "Confirm pin" or block and pinWhy[block] or outcome=="pinned" and "Pinned on world map"
             or (outcome~="replace" and outcome~="switch") and pinWhy[outcome] or "Pin quest giver"
@@ -1531,6 +1591,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     function pane:ShowLeftTab(mode)
         if mode~="search" and mode~="map" then return end
         local changed=self.leftMode~=mode
+        if changed then self.giverViewRevision=(self.giverViewRevision or 0)+1 end
         self.leftMode=mode
         local searching=mode=="search"
         left:SetShown(searching)
@@ -2548,6 +2609,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     theme.wheel(right,function(_,d) pane:StepTree(d>0 and -1 or 1,1) end)
     theme.wheel(zoneMenu,function(_,d) pane:StepZones(d>0 and -1 or 1) end)
     pane:SetScript("OnHide",function()
+        pane.giverViewRevision=(pane.giverViewRevision or 0)+1
         search:ClearFocus()
         pane:CloseZones()
         pane.giverConfirm=nil
