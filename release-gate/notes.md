@@ -1,3 +1,4 @@
-## Nexus Quest Tools 1.5.1984
+## Nexus Quest Tools 1.5.1985
 
-- When you change charts on the default world map, NQT immediately removes the old quest route line from the wrong chart. The route and minimap stay active, and the world map redraws the route on a matching chart as usual. Manual map pins are unchanged.
+- On the default zone map, a verified local quest route now reconnects to your position after you backtrack around a bend. The route, distance estimate, and minimap stay unchanged.
+- Quest Search now lets you jump between related quests already in your log from the full chain view. Use In log to move to the next active quest without changing what you are tracking.
