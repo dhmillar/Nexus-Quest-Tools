@@ -1927,6 +1927,11 @@ local introActors={
 -- Only exact modern local starter contacts with independently replayed cases.
 local c93Modern={ [742]=true,[6382]=true,[936]=true,[5093]=true,[91734]=true,[91735]=true,[91737]=true }
 local currentIntroMenu
+local openGossipRevision,openGossipReviewSuppressed=0,false
+function AT.InvalidateLevelGuideOpenGossip(suppress)
+    openGossipRevision=openGossipRevision+1
+    if suppress then openGossipReviewSuppressed=true end
+end
 local function introMenuOwner()
     local guid,npc=safe(UnitGUID,"player"),safe(UnitGUID,"npc")
     local actor,chart=safe(UnitName,"npc"),safe(M and M.GetBestMapForUnit,"player")
@@ -1945,6 +1950,8 @@ local function introMenuOwner()
     return {owner=AT.char,guid=guid,npc=npc,entity=entity,actor=actor,chart=chart,faction=faction,level=level,build=build}
 end
 function AT.SetLevelGuideIntroMenu(open)
+    AT.InvalidateLevelGuideOpenGossip()
+    openGossipReviewSuppressed=not open
     currentIntroMenu=open and introMenuOwner() or nil
 end
 function AT.CountLevelGuideIntroOffers(gossip,api)
@@ -1962,7 +1969,7 @@ function AT.ReadLevelGuideIntroMenu(gossip,api,offers,earlierCount)
     local count=safe(api and api.GetNumAvailableQuests)
     if not number(count) or count~=floor(count) or count>128 or earlierCount~=count
         or type(offers)~="table" then return end
-    local ids,n={},0
+    local ids,available,n={},{},0
     for index,row in pairs(offers) do
         local id,ignored,trivial=field(row,"questID"),field(row,"isIgnored"),field(row,"isTrivial")
         n=n+1
@@ -1970,6 +1977,12 @@ function AT.ReadLevelGuideIntroMenu(gossip,api,offers,earlierCount)
             or not positive(id) or id~=floor(id) or ids[id] or type(ignored)~="boolean"
             or type(trivial)~="boolean" then return end
         ids[id]=true
+        if ignored==false and trivial==false then
+            local name,level=field(row,"title"),field(row,"questLevel")
+            if validName(name) and positive(level) and level==floor(level) then
+                available[id]={title=name,level=level}
+            end
+        end
     end
     if n~=count then return end
     if count==0 then
@@ -1981,7 +1994,29 @@ function AT.ReadLevelGuideIntroMenu(gossip,api,offers,earlierCount)
     end
     if known~=currentIntroMenu or safe(gossip.IsShown,gossip)~=true or safe(gossip.IsVisible,gossip)~=true
         or safe(UnitGUID,"npc")~=known.npc then return end
-    return {actor=known.actor,entity=known.entity,chart=known.chart,ids=ids}
+    return {actor=known.actor,entity=known.entity,chart=known.chart,ids=ids,available=available,
+        visit=known,revision=openGossipRevision,reviewable=not openGossipReviewSuppressed}
+end
+-- Pure presentation read of an already captured, current NPC visit.
+-- No native requests, persistence, coordinates, or action authority.
+function AT.GetLevelGuideOpenDungeonMenuReview(snapshot,plan,quest,actor,map)
+    local byPlan=field(snapshot,"levelingOpenDungeonMenus")
+    local found=field(byPlan,plan)
+    local menu=field(found,"menu")
+    local visit=field(menu,"visit")
+    local identity=field(snapshot,"levelingOfferIdentity")
+    if visit and menu.reviewable and not openGossipReviewSuppressed
+        and visit==currentIntroMenu and menu.revision==openGossipRevision
+        and visit.owner==AT.char and field(identity,"owner")==visit.owner
+        and field(identity,"guid")==visit.guid and field(identity,"faction")==visit.faction
+        and field(identity,"level")==visit.level and field(identity,"rawMapID")==map
+        and field(snapshot,"currentMap")==map and field(snapshot,"rawPlayerMap")==map
+        and field(field(snapshot,"completed"),quest)==false and not field(field(snapshot,"listedQuestIDs"),quest)
+        and not field(field(snapshot,"pendingAccepted"),quest) and not field(field(snapshot,"retiredPending"),quest)
+        and not field(field(snapshot,"hiddenQuestIDs"),quest) and found.id==quest
+        and found.actor==actor and menu.actor==actor and visit.chart==map then
+        return found.title,visit
+    end
 end
 local function introShape(d,f,area)
     return d and d[1]==f[3] and d[2]==f[4] and d[3]==area and d[4]==0
@@ -4797,7 +4832,21 @@ function AT.BuildLevelGuide(playerLevel,size)
                                 and AT.ExactLevelGuideDungeonPrerequisiteOffer(rule,gossipOffer,currentArea)
                             chain=true
                             documentedPrior=rule[9]
-                            if paid==true or verified then pendingChain=false
+                            if paid==true or verified then
+                                pendingChain=false
+                                local menu=fieldPoints.currentIntroMenu
+                                local entry=field(field(menu,"available"),q)
+                                if paid==true and liveOffer and gossipOffer and not carried and menu and menu.reviewable and entry
+                                    and currentArea and currentArea.kind=="zone" and currentMap==rawCurrent
+                                    and currentMap==rule[6] and currentMap==menu.chart
+                                    and offerEvidence[q] and offerEvidence[q][currentArea.id]=="gossip"
+                                    and menu.actor==rule[8] and menu.entity==rule[7]
+                                    and gossipOffer.name==menu.actor and gossipOffer.entity==menu.entity
+                                    and entry.title==rule[4] and entry.level==rule[2] then
+                                    local reviews=fieldPoints.paidDungeonMenuReviews or {}
+                                    fieldPoints.paidDungeonMenuReviews=reviews
+                                    reviews[p.id..":"..q]={id=q,actor=menu.actor,title=entry.title,menu=menu}
+                                end
                             else
                                 pendingChain=paid==false and "unpaid_dungeon_prior" or "unknown_dungeon_prior"
                                 strictReady,canOffer,liveOffer=false,false,false
@@ -5596,6 +5645,7 @@ function AT.BuildLevelGuide(playerLevel,size)
             and not (plain(currentPOIs) and type(currentPOIs)=="table") or nil,
         offerKey=AT.LevelingOfferKey(currentPOIs),microKey=handoffPOIs.microKey,
         compareOwnedStarts=fieldPoints.compareOwnedStarts,
+        levelingOpenDungeonMenus=fieldPoints.paidDungeonMenuReviews,
         completed=completed,historyLoaded=historyLoaded,pendingAccepted=pending,readyTurnInsHere=readyTurnInsHere,readyTurnInsElsewhere=readyTurnInsElsewhere,
         levelingLocalHeldPhases=levelingLocalHeldPhases,levelingHeldStanding=levelingHeldStanding,retiredPending=retired,hiddenQuestIDs=hiddenQuestIDs,woolPair=woolPair,woolTier=woolTier,silkPair=silkPair,silkTier=silkTier,capturedPOIs=capturedPOIs,capturedReadyPOIs=capturedReadyPOIs,
         pendingLogSlots=pendingLogSlots,listedQuestCount=listedQuestCount,listedQuestIDs=listedQuestIDs,carriedStarts=carriedStarts,pickupCapacity=pickupCapacity,
@@ -5901,27 +5951,30 @@ function AT.ReuseLevelGuideQuestSearchLevelXP(rows,edges,e,treeProgress,result,r
     return summarizeQuestSearchXP(rows,edges,e,nil,true,raw)
 end
 
-function AT.ApplyLevelGuideQuestSearchFilterPayment(q,stats)
+function AT.ApplyLevelGuideQuestSearchFilterPayment(q,stats,progress)
     local row=stats.rows[q]
-    if not row then return end
+    if not row or stats.levelHistoryOnly and not safe(AT.HasSettledLevelFilterPayment,q,stats.owner,stats.guid,progress) then return end
     local owner,guid,faction,level,build=questSearchXPPlayer()
     if not (owner and owner==stats.owner and guid==stats.guid and faction==stats.faction and level==stats.level
         and build==stats.build and stats.raw==safe(M and M.GetBestMapForUnit,"player")) then return end
     local paid,earnedXP=AT.ReadLevelGuideQuestSearchFilterPayment(q,owner,guid)
     if paid~=true then return end
-    local xp,earned,kind,amount=stats.xp,stats.earned,row[1],row[2]
-    local countKey=kind=="alternative" and "excludedCount" or kind.."Count"
-    local xpKey=amount and kind.."XP"
-    if xp[countKey]<1 or (xpKey and xp[xpKey]<amount)
-        or (kind=="alternative" and xp.alternativeCount<1)
-        or stats.completed>=stats.total then return end
-    -- A held alternative already blocked its peers; replacing its held
-    -- witness with a paid witness cannot change their saved contributions.
+    if stats.completed>=stats.total then return end
+    local earned=stats.earned
+    if not stats.levelHistoryOnly then
+        local xp,kind,amount=stats.xp,row[1],row[2]
+        local countKey=kind=="alternative" and "excludedCount" or kind.."Count"
+        local xpKey=amount and kind.."XP"
+        if xp[countKey]<1 or (xpKey and xp[xpKey]<amount)
+            or (kind=="alternative" and xp.alternativeCount<1) then return end
+        -- A held alternative already blocked its peers; replacing its held
+        -- witness with a paid witness cannot change their saved contributions.
+        xp[countKey]=xp[countKey]-1
+        if xpKey then xp[xpKey]=xp[xpKey]-amount end
+        if kind=="alternative" then xp.alternativeCount=xp.alternativeCount-1 end
+        xp.completedCount=xp.completedCount+1
+    end
     stats.rows[q]=nil
-    xp[countKey]=xp[countKey]-1
-    if xpKey then xp[xpKey]=xp[xpKey]-amount end
-    if kind=="alternative" then xp.alternativeCount=xp.alternativeCount-1 end
-    xp.completedCount=xp.completedCount+1
     stats.completed=stats.completed+1
     earned.completed=earned.completed+1
     if earnedXP~=nil then earned.xp,earned.recorded=earned.xp+earnedXP,earned.recorded+1 end
@@ -20519,6 +20572,7 @@ local function buildWindow()
         w.dungeonDossierInputEpoch=(w.dungeonDossierInputEpoch or 0)+1
         AT.CancelDungeonBrowseTrackPress(w)
         w.openDungeonPrerequisite=nil
+        if w.result then w.result.levelingOpenDungeonMenus=nil end
         AT.SetLevelGuideIntroMenu(false)
         w.RefreshSuntaraRecovery()
         w.levelingProbe,w.levelingColdAttempt=nil,nil
@@ -20834,6 +20888,9 @@ local function buildWindow()
         elseif event=="GOSSIP_CLOSED" or event=="QUEST_FINISHED" then
             newGossipOffer=nil
             AT.SetLevelGuideIntroMenu(false)
+        elseif event=="GOSSIP_OPTIONS_REFRESHED" or event=="QUEST_DETAIL" or event=="QUEST_GREETING"
+            or event=="QUEST_PROGRESS" then
+            AT.InvalidateLevelGuideOpenGossip(event~="GOSSIP_OPTIONS_REFRESHED")
         elseif event=="ZONE_CHANGED" or event=="ZONE_CHANGED_NEW_AREA" or event=="ZONE_CHANGED_INDOORS"
             or event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_LEVEL_UP"
             or (event=="UNIT_LEVEL" or event=="UNIT_FACTION") and qid=="player" then

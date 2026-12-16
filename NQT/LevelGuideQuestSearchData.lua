@@ -1038,9 +1038,18 @@ function AT.GetLevelGuideQuestSearchSnapshot()
     end
     for k in pairs(turnInEvidence) do paid[k]=true end
     local count=call(q and q.GetNumQuestLogEntries)
+    local logComplete=type(count)=="number" and count>=0 and count<=1000 and count%1==0
+    local hiddenLogged
     if type(count)=="number" and count>=0 and count<=1000 then
         for idx=1,math.floor(count) do
             local row=call(q and q.GetInfo,idx);local n=field(row,"questID")
+            if field(row,"isHeader")~=true then
+                if not id(n) then logComplete=false
+                elseif field(row,"isHidden")==true then
+                    hiddenLogged=hiddenLogged or {}
+                    hiddenLogged[n]=true
+                end
+            end
             if id(n) and field(row,"isHeader")~=true and field(row,"isHidden")~=true then
                 local done=call(q and q.ReadyForTurnIn,n)
                 local bit=field(row,"isComplete")
@@ -1049,7 +1058,7 @@ function AT.GetLevelGuideQuestSearchSnapshot()
             end
         end
     end
-    return {guid=guid,owner=AT.char,logged=active,completed=paid,status={},historyAvailable=holdWitness}
+    return {guid=guid,owner=AT.char,logged=active,completed=paid,status={},historyAvailable=holdWitness,logComplete=logComplete,hiddenLogged=hiddenLogged}
 end
 function AT.NoteLevelGuideQuestSearchTurnIn(q)
     local guid=player()
@@ -1090,6 +1099,17 @@ do
         if not (actual(count) and count<limit and field(book.byQuest,q)==nil) then return end
         book.byQuest[q]=xp
         book.count=count+1
+    end
+    function AT.HasSettledLevelFilterPayment(q,owner,guid,snapshot)
+        -- The filter contained no prior payment for this held quest. Only
+        -- its new one-time ledger entry and a complete, current log sample
+        -- can advance the history-only receipt, never a forecast.
+        if not (id(q) and owner==AT.char and owner==ownerRef and guid==ownerKey
+            and field(snapshot,"owner")==owner and field(snapshot,"guid")==guid
+            and field(snapshot,"logComplete")==true and field(field(snapshot,"logged"),q)==nil
+            and field(field(snapshot,"hiddenLogged"),q)~=true and turnInEvidence[q]==true) then return end
+        local book=searchEarnedLedger(owner,guid)
+        return book and actual(field(book.byQuest,q)) or nil
     end
     function AT.ReadLevelGuideQuestSearchFilterPayment(q,owner,guid)
         if not (id(q) and owner==AT.char and owner==ownerRef and guid==ownerKey

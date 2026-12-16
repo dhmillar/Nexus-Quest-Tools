@@ -2138,7 +2138,8 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         local pending,changed=stats.pending,false
         stats.pending=nil
         for q in pairs(pending) do
-            if invoke(AT.ApplyLevelGuideQuestSearchFilterPayment,q,stats)==true then changed=true end
+            local progress=stats.levelHistoryOnly and self.treeRevision==self.progressRevision and self.treeXPSnapshot or nil
+            if invoke(AT.ApplyLevelGuideQuestSearchFilterPayment,q,stats,progress)==true then changed=true end
         end
         if not changed then return end
         -- Only these three labels belong to the whole filter. Do not
@@ -2183,7 +2184,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             and idOf(a.level) and idOf(b.level) and a.level==previous.level and b.level==result.level
             and a.level==witness.level and b.level>a.level and b.level<=60) then return end
         return {owner=owner,guid=guid,source=result,tree=self.tree,capped=b.level==60,
-            level=b.level,faction=b.faction,raw=b.rawMapID}
+            level=b.level,priorLevel=a.level,faction=b.faction,raw=b.rawMapID}
     end
     pane:SetScript("OnShow",function() pane.paidFilterStats=nil;pane.levelReward=nil;pane:InvalidateProgress() end)
     function pane:Refresh(owner,character,guideResult)
@@ -2216,6 +2217,22 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             pin:Hide();cancelPin:Hide()
             self:ShowLeftTab("search")
             self.rebinding=true;search:SetText("");self.rebinding=nil
+        end
+        local paidFilter=self:CurrentPaidFilterStats()
+        if paidFilter and levelChange and paidFilter.owner==levelChange.owner and paidFilter.guid==levelChange.guid
+            and paidFilter.faction==levelChange.faction and paidFilter.raw==levelChange.raw
+            and paidFilter.level==levelChange.priorLevel then
+            -- Completing a held quest is level-independent. Its cached
+            -- remaining reward is not. Retain just this filter's one-time
+            -- payment candidates, completion count and earned history.
+            paidFilter.level=levelChange.level
+            paidFilter.levelHistoryOnly=true
+            paidFilter.xp=levelChange.capped and {levelOnlyCap=true} or nil
+        elseif paidFilter and paidFilter.levelHistoryOnly then
+            local scope=tab(guideResult) and tab(guideResult.levelingOfferIdentity)
+            if not scope or scope.owner~=paidFilter.owner or scope.guid~=paidFilter.guid
+                or scope.faction~=paidFilter.faction or scope.rawMapID~=paidFilter.raw
+                or scope.level~=paidFilter.level then self.paidFilterStats=nil end
         end
         self:RefreshResults();self:RefreshTree(false);self:RefreshPaidFilterStats()
         if levelChange then

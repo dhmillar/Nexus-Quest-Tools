@@ -2278,6 +2278,90 @@ end
 local splitOrGatedRuns={[189]=true,[229]=true,[429]=true,[329]=true,[2959]=true}
 -- An already accepted dungeon quest needs no second slot. Only use
 -- complete, indexed native progress and the current by-ID reward.
+-- A named stock row is not sufficient on its own when several stages
+-- share a counter shape. Join the entire small native packet to the exact
+-- catalog once, then expose the first still-pending row in stock order.
+local function exactUnknownHeldDungeonProgress(id,recipe,live)
+    local n=#recipe
+    if n<2 or n>6 then return end
+    local rows,objectiveIDs={},{}
+    local count=0
+    for i,o in pairs(live) do
+        if not positive(i) or i>n or not usable(o,"table") then return end
+        local a,b=o.objectiveID,o.objectiveId
+        if not plain(a) or not plain(b) or a~=nil and not positive(a)
+            or b~=nil and not positive(b) or a and b and a~=b then return end
+        local native=a or b
+        local kind=field(o,"type")
+        local conflicting=kind=="item" and npcAliases or kind=="monster" and itemAliases
+        local specific=kind=="item" and 3 or 2
+        if not conflicting then return end
+        for j=1,specific do
+            local unexpected=o[conflicting[j]]
+            if not plain(unexpected) or unexpected~=nil then return end
+        end
+        if native and objectiveIDs[native] then return end
+        if native then objectiveIDs[native]=true end
+        rows[i]={row=o,native=native}
+        count=count+1
+    end
+    if count~=n then return end
+    local slots,positions,entities={},{},{}
+    local progress={total=n,complete=0,slotProof=slots}
+    local first
+    for i,t in ipairs(recipe) do
+        local kind,entity,need=field(t,1),field(t,2),field(t,3)
+        if (kind~=1 and kind~=2) or not positive(entity) or not positive(need) then return end
+        local item=kind==2
+        local name=item and field(AT.ForeverQuestItemNames,entity)
+            or not item and field(field(field(AT.QuestMobData,"creatures"),entity),1)
+        local key=kind..":"..entity
+        if not title(name) or entities[key] then return end
+        entities[key]=true
+        local found,credit,label
+        for j,v in ipairs(rows) do
+            local o=v.row
+            local amount=field(o,"numFulfilled")
+            local text=field(o,"text")
+            if field(o,"type")== (item and "item" or "monster")
+                and number(amount) and amount%1==0 and amount<=need and field(o,"numRequired")==need
+                and field(o,"finished")== (amount==need)
+                and text==(item and "%s: %d/%d" or "%s slain: %d/%d"):format(name,amount,need)
+                and counterIdentity(o,item and itemAliases or npcAliases,entity) then
+                if found or positions[j] then return end
+                found,credit,label=j,amount,text
+            end
+        end
+        if not found or safe(AT.IsScriptedQuestObjective,id,rows[found].row,label)~=false
+            or not item and safe(AT.IsScriptedQuestObjective,id,{type="monster",npcID=entity},name.." slain")~=false then return end
+        positions[found]=true
+        slots[i]={kind=kind,entity=entity,need=need,credit=credit,native=rows[found].native}
+        if credit==need then progress.complete=progress.complete+1
+        elseif not first or found<first then
+            first,progress.currentSlot=found,i
+            progress.name,progress.credit,progress.required,progress.ordinary=label,credit,need,true
+        end
+    end
+    if first then
+        progress.near=progress.required-progress.credit==1 and progress.complete==n-1
+            and (progress.complete>0 or progress.credit>0)
+        return true,progress
+    end
+    -- A full packet is not a native Ready, payout, or completion receipt.
+end
+
+local function sameUnknownHeldDungeonProgress(a,b)
+    local x,y=field(a,"slotProof"),field(b,"slotProof")
+    if x==nil and y==nil then return true end
+    if type(x)~="table" or type(y)~="table" or #x~=#y or a.currentSlot~=b.currentSlot then return false end
+    for i,s in ipairs(x) do
+        local t=y[i]
+        if not t or s.kind~=t.kind or s.entity~=t.entity or s.need~=t.need
+            or s.credit~=t.credit or s.native~=t.native then return false end
+    end
+    return true
+end
+
 local function heldDungeonPayout(q,def,snapshot,strictIndex,reviewWithoutXP)
     local Q,id=C_QuestLog,q.id
     local index=safe(Q and Q.GetLogIndexForQuestID,id)
@@ -2303,7 +2387,8 @@ local function heldDungeonPayout(q,def,snapshot,strictIndex,reviewWithoutXP)
     if not (usable(recipe,"table") and #recipe>=1 and #recipe<=8
         and usable(live,"table") and #live==#recipe) then return end
     if reviewWithoutXP then
-        -- The optional review is limited to one exact ordinary objective.
+        if #recipe>1 then return exactUnknownHeldDungeonProgress(id,recipe,live) end
+        -- The legacy singleton optional review still requires the same exact ordinary objective.
         -- Reuse the recorded identity with the stock named counter; do not
         -- treat an unlabelled, conflicting or scripted counter as authority.
         if #recipe~=1 then return end
@@ -2702,6 +2787,8 @@ function AT.SameLevelingHeldDungeonReview(a,b)
     for i,x in ipairs(a.heldMembers) do
         local y=b.heldMembers[i]
         if x.id~=y.id or x.name~=y.name or x.xp~=y.xp then return false end
+        if a.token.method=="compare_held_quest_without_reported_xp"
+            and not sameUnknownHeldDungeonProgress(x.progress,y.progress) then return false end
     end
     return true
 end

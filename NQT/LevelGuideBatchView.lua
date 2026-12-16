@@ -12774,6 +12774,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 end
             end,
             close=function()
+                if w.result then w.result.levelingOpenDungeonMenus=nil end
                 if frame.walkCancel then frame.walkCancel() end
                 frame.walkBusy,frame.walkCancel,frame.walkEvidence,frame.walkNote,frame.walkNoteSnapshot=nil,nil,nil,nil,nil
                 frame.walkPairShown=nil
@@ -13007,6 +13008,24 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end
     local function dungeonBoardCard(picked,options,primary)
         local source=picked.steps[1]
+        local c=frame.activityContextForBoard
+        if picked.disposition=="preview" and not picked.token and c and c.aboveBandDungeonPrep==true
+            and c.owner==AT.char and c.inInstance==false and c.onTaxi==false and c.raid==false
+            and c.rawMapID==c.mapID and id(c.slots) and c.slots>0 and source.kind=="pickup"
+            and source.mapID==c.mapID and safeTitle(source.actor) and source.x==nil and source.y==nil
+            and (picked.evidence.reportedXP or 0)==0 and (picked.evidence.reportedZeroRewards or 0)==0 then
+            local title,visit=read(AT.GetLevelGuideOpenDungeonMenuReview,w.result,picked.id,source.questID,source.actor,source.mapID)
+            if safeTitle(title) and visit then
+                -- The ordinary plan is unchanged. Add only a fresh review of
+                -- the open stock list, never turn the unknown reward into a choice.
+                return {kind=picked.kind,stage=picked.stage,id=picked.id,title=picked.title,
+                    mapID=picked.mapID,disposition="preview",openMenuReview=visit,
+                    evidence={available=0,reportedXP=0,estimatedXP=0,unknownRewards=1},
+                    readiness=picked.readiness,provenance=picked.provenance,
+                    steps={{kind="pickup",title=title,actor=source.actor,questID=source.questID,
+                        mapID=source.mapID,routeEvidence="none",actionable=false}}}
+            end
+        end
         local first={}
         for k,v in pairs(source) do first[k]=v end
         if safeTitle(first.actor) then

@@ -36,7 +36,7 @@ local function samePlan(a,b)
     return a and b and a.id==b.id and a.kind==b.kind and a.stage==b.stage
 end
 local function samePreview(a,b)
-    if not samePlan(a,b) or a.disposition~=b.disposition then return false end
+    if not samePlan(a,b) or a.disposition~=b.disposition or a.openMenuReview~=b.openMenuReview then return false end
     if a.kind=="outdoor" then
         local xx,yy=a.chapter or {},b.chapter or {}
         if #xx~=#yy then return false end
@@ -563,6 +563,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 local fieldW=width-24
                 local dungeon=p and p.kind=="dungeon"
                 local held=dungeon and p.stage=="held_review"
+                local menuReview=dungeon and p.openMenuReview~=nil and p.disposition=="preview"
                 local dungeonXP=dungeon and p.dungeonRewardCourse
                 local remaining=dungeon and not dungeonXP and p.dungeonRemaining
                 local aboveBand=dungeon and p.readiness and p.readiness.prepAboveBand
@@ -579,6 +580,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                     or steady and "SUSTAINED / ZONE PLAN"
                     or earlier and (h.yards and "SHORTER CHECKED WALK" or "EARLIER VERIFIED PICKUP")
                     or held and "DUNGEON / ALREADY IN LOG"
+                    or menuReview and "OPEN DUNGEON QUEST / REVIEW"
                     or p and p.localComparison and "LOCAL PICKUPS / OPTIONAL"
                     or p and (samePlan(p,decision.winner) and "RECOMMENDED / " or "")
                     ..(dungeon and p.stage=="prep" and ((aboveBand or belowBand) and "DUNGEON QUEST ONLY" or "DUNGEON PREP") or kinds[p.kind])
@@ -667,7 +669,9 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                     risk=remaining.gap and ("%s XP / %s to level"):format(numbers(remaining.amount),numbers(remaining.gap))
                         or ("%s XP after hand-ins"):format(numbers(remaining.amount))
                 end
-                if held and p.token and p.token.method=="compare_held_quest_without_reported_xp" then
+                if menuReview then
+                    avail,xp,risk="Shown in the open NPC menu","Game XP not reported","Pickup review only"
+                elseif held and p.token and p.token.method=="compare_held_quest_without_reported_xp" then
                     avail,xp,risk="Already in your log","Game-reported XP unknown","Not included in plan XP"
                 end
                 if chapter then avail=avail..("  /  %d conditional follow-up%s"):format(#chapter,#chapter==1 and "" or "s") end
@@ -684,7 +688,8 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                     local party=ready.party=="formed" and "Party formed, readiness unverified"
                         or ready.party=="raid" and "Switch from raid to a five-player party"
                         or ready.party=="not_formed" and "Party needed" or "Party status unknown"
-                    note=p.token and p.token.menuLevel and "Quest in the open NPC menu. Party and entry not verified."
+                    note=menuReview and "Party, entry and travel not verified."
+                        or p.token and p.token.menuLevel and "Quest in the open NPC menu. Party and entry not verified."
                         or p.token and p.token.inPerson and "Quest offer open. Party and entry are not verified."
                         or aboveBand and "Above the normal run range. Check party, entry and travel."
                         or belowBand and "Below the normal run range. Pick up only; entry not verified."
@@ -761,7 +766,9 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                         ((verb or "Review")..": "..stepTitle))
                     if name then name=brief(name,preview and 100 or math.max(42,math.floor((fieldW-26)/8))) end
                     fieldText(row.title,c,38,y,fieldW-26,17,name)
-                    local detail=step and (dungeon and index==1 and p.token and p.token.menuLevel
+                    local detail=step and (menuReview and index==1 and text(step.actor)
+                        and "Offer shown by "..step.actor.."."
+                        or dungeon and index==1 and p.token and p.token.menuLevel
                         and "Choose this quest in the open list with "..step.actor.."."
                         or text(step.detail) or text(step.actor) or route[step.routeEvidence])
                     fieldText(row.detail,c,38,y+18,fieldW-26,stepSize-18,
