@@ -3497,9 +3497,11 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             pad.nativeSelected=kind=="selected"
             pad.nativeWatched=kind=="watched"
             pad.nativeObjective=pad.nativeWatched or pad.nativeSelected
-            pad.auto=walk and call(AT.CaptureOpenMapNativeObjectivePaint,snapshot.path,quest,snapshot.selected,pad.module,
-                kind=="nearby-turn-in" or pad.explicitReady,kind=="hud" or pad.nativeObjective or nativeReady,
-                pad.nativeSelected,nativeReady,pad.nativeWatched)
+            if walk then
+                pad.auto,pad.commitNativeItemPaint=call(AT.CaptureOpenMapNativeObjectivePaint,snapshot.path,quest,snapshot.selected,pad.module,
+                    kind=="nearby-turn-in" or pad.explicitReady,kind=="hud" or pad.nativeObjective or nativeReady,
+                    pad.nativeSelected,nativeReady,pad.nativeWatched,pad.host)
+            end
         end
         if type(pad.auto)~="function" then suspendWorldProjection("OpenMap objective not currently verified");return end
     end
@@ -4277,6 +4279,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         overlay.nqtDunemaulMuted=mute
     end
     if text or used>0 then overlay:Show() else overlay:Hide() end
+    if used>0 and pad and pad.commitNativeItemPaint then call(pad.commitNativeItemPaint) end
     if used>0 and (kind=="nearby" or kind=="hud") and nav==quest and status=="routed" and walk
         and not (turnIn or guide or flight or pad or m or stitch or ownCanvas or chartInk or modeInk
             or recoveryUsed or snapshot.caveStaging or snapshot.zeppelinStop or snapshot.metricWitness)

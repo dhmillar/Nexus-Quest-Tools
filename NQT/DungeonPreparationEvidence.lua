@@ -175,15 +175,16 @@ end
 -- Give a carried-stock note only for a signed single tool, not a
 -- supplied kit/container or multi-tool task. No bank, charges or bag scan.
 local multiToolOrKit={[4743]=true,[7647]=true,[8995]=true,[97185]=true}
-local function toolIsCurrent(q,item)
-    if multiToolOrKit[q] or not id(item) or f(f(AT.ForeverQuestItemOrigins,item),q)~=2 then return false end
+local function toolIsCurrent(q,item,kind)
+    local sealGift=kind=="seal_gift" and q==4743 and item==12339
+    if (multiToolOrKit[q] and not sealGift) or not id(item) or f(f(AT.ForeverQuestItemOrigins,item),q)~=2 then return false end
     local v,b=safe(GetBuildInfo)
     local build=(type(b)=="string" or type(b)=="number") and tonumber(b) or nil
     return v=="1.60.1" and (build==71139 or build==71309 or build==71346)
 end
-local function carriedState(item)
+local function carriedState(item,unique)
     local n=safe(C_Item and C_Item.GetItemCount or GetItemCount,item,false,false,false,false)
-    if not number(n) then return "unknown" end
+    if not number(n) or unique and n>1 then return "unknown" end
     return n>0 and "carried" or "absent"
 end
 local function pendingTool(q,live)
@@ -198,21 +199,57 @@ local function toolScene()
     -- does not prove a new prep state. Navigation/entry remains independent.
     return safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
 end
+-- The exact gift is only a preparation hint for the second Seal quest.
+-- The current objective and its existing action/map remain authoritative.
+local function sealGiftScope(result,owner,guid)
+    local stamp=f(result,"levelingOfferIdentity")
+    local faction=f(stamp,"faction")
+    local raw=f(stamp,"rawMapID")
+    local level=f(stamp,"level")
+    if f(stamp,"owner")==owner and f(stamp,"guid")==guid and owner==AT.char
+        and type(guid)=="string" and guid:match("^Player%-%d+%-%x+$")
+        and (faction=="Alliance" or faction=="Horde") and safe(UnitFactionGroup,"player")==faction
+        and id(level) and level>=57 and level<=60 and f(result,"level")==level and safe(UnitLevel,"player")==level
+        and id(raw) and f(result,"currentMap")==raw and f(result,"rawPlayerMap")==raw
+        and f(result,"currentPlaceID")=="zone:"..raw and safe(C_Map and C_Map.GetBestMapForUnit,"player")==raw
+        and toolScene() and f(f(result,"listedQuestIDs"),4743)==true
+        and not f(f(result,"pendingAccepted"),4743) and not f(f(result,"hiddenQuestIDs"),4743)
+        and not f(f(result,"retiredPending"),4743) and f(f(result,"completed"),4742)==true
+        and f(f(result,"completed"),4743)==false
+        and not f(f(owner,"levelGuideTurnIns"),4743) then return stamp end
+end
+local function sealGiftNativeState(Q)
+    return safe(Q and Q.IsQuestFlaggedCompleted,4743)==false
+        and safe(Q and Q.IsFailed,4743)==false and safe(Q and Q.IsQuestDisabledForSession,4743)==false
+end
 function AT.HasVisibleDungeonPrepToolChange(result,proof,questID)
     local stamp=f(result,"levelingOfferIdentity")
     local guid=safe(UnitGUID,"player")
     local faction=safe(UnitFactionGroup,"player")
     local signed=f(AT.DungeonQuestPreparations,questID)
+    local kind=f(proof,"kind")
+    local sealGift=kind=="seal_gift"
     if not (tbl(proof) and f(proof,"questID")==questID and f(proof,"owner")==AT.char
         and type(guid)=="string" and guid~="" and f(proof,"guid")==guid
         and f(stamp,"owner")==AT.char and f(stamp,"guid")==guid
         and (faction=="Alliance" or faction=="Horde") and f(stamp,"faction")==faction
-        and f(proof,"item")==f(signed,3) and toolIsCurrent(questID,proof.item)
+        and f(proof,"item")==f(signed,3) and toolIsCurrent(questID,proof.item,kind)
         and f(f(result,"listedQuestIDs"),questID)==true
         and not f(f(result,"hiddenQuestIDs"),questID) and not f(f(result,"retiredPending"),questID)) then return false end
     local Q=C_QuestLog
     local changed
-    if not toolScene() or safe(Q and Q.IsOnQuest,questID)~=true
+    if sealGift then
+        if f(proof,"stamp")~=stamp or sealGiftScope(result,AT.char,guid)~=stamp
+            or not sealGiftNativeState(Q) or safe(Q and Q.IsOnQuest,questID)~=true
+            or type(AT.GetDungeonGuideNativeLogEvidence)~="function" then return false end
+        local ok,held,ready,row,nativeReady=pcall(AT.GetDungeonGuideNativeLogEvidence,questID,true)
+        if not (ok and held==true and f(row,"questID")==questID and f(row,"title")==f(signed,1)
+            and f(row,"isHeader")==false and f(row,"isHidden")==false and ready==false and nativeReady==false
+            and safe(Q and Q.IsComplete,questID)==false) then return false end
+        -- Missing and unreadable both have the same old display. Only
+        -- transition into or out of the exact one-carried-gift note.
+        changed=(carriedState(proof.item,true)=="carried")~=(proof.state=="carried")
+    elseif not toolScene() or safe(Q and Q.IsOnQuest,questID)~=true
         or safe(Q and Q.IsFailed,questID)==true or safe(Q and Q.IsQuestDisabledForSession,questID)==true then
         changed=proof.state~="unknown" -- retain the ordinary scoped withdrawal
     else
@@ -285,6 +322,19 @@ function AT.GetDungeonPreparationEvidence(result,place,quest,status,arrival)
         if f(chart,"mapType")==3 then s.mapID=p[8] end
         if progress and inside==false and safe(C_Map and C_Map.GetBestMapForUnit,"player")==s.mapID and s.mapID then
             s.phase="objectives";s.activeLabel=p[5]
+        end
+        if qid==4743 and s.mapID==1445 and ready==false and complete==false and f(quest,"name")==p[1]
+            and progress and f(progress.states[383672],"done")==false and f(progress.states[383672],"amount")==0
+            and toolIsCurrent(qid,p[3],"seal_gift") then
+            local stamp=sealGiftScope(result,owner,guid)
+            if stamp and sealGiftNativeState(Q) then
+                local state=carriedState(p[3],true)
+                s.toolProof={kind="seal_gift",questID=qid,item=p[3],state=state,owner=owner,guid=guid,stamp=stamp}
+                if state=="carried" then
+                    s.sealGiftNote=true
+                    s.note="If you still need a tool, check Vaelan's Gift in your bags before forging."
+                end
+            end
         end
         return s
     end

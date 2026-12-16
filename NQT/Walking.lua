@@ -3526,7 +3526,38 @@ end
 -- OpenMap controller. A rendered line is not a new target, tracking,
 -- route solve, pin/arrival authority, or permission to use recorded-only
 -- or protected positions.
-function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn,explicit,nativeSelected,nativeReady,nativeWatched)
+-- Only the already-admitted item routes measured under both native roles
+-- may keep their proven OpenMap geometry when the player clears supertrack
+-- but keeps the sole manual quest watch. This does not select or track it.
+local function selectedWatchItemSite(quest,goal)
+    if not goodPlace(goal) or goal.map~=1449 then return end
+    if quest==4290 and goal.x==.6843 and goal.y==.5684 then return 383350
+    elseif quest==3881 and goal.x==.6840 and goal.y==.3657 then return 382969
+    elseif quest==3881 and goal.x==.3849 and goal.y==.6624 then return 382970 end
+end
+
+local function selectedWatchItemStamp(live,site)
+    local single=site==383350
+    if not clean(live) or type(live)~="table" or #live~=(single and 1 or 2) then return end
+    local seen={}
+    for i=1,#live do
+        local row=rawget(live,i)
+        if not clean(row) or type(row)~="table" then return end
+        local id,item,kind=rawget(row,"objectiveID"),rawget(row,"itemID"),rawget(row,"type")
+        local rid,other=rawget(row,"objectiveId"),rawget(row,"itemId")
+        local quota,n,done=rawget(row,"numRequired"),rawget(row,"numFulfilled"),rawget(row,"finished")
+        if not (finite(id) and finite(item) and clean(kind) and kind=="item"
+            and clean(rid) and (rid==nil or rid==id) and clean(other) and (other==nil or other==item)
+            and finite(quota) and quota==1 and finite(n) and clean(done) and type(done)=="boolean"
+            and done==(id~=site) and n==(done and 1 or 0) and not seen[id]
+            and (single and id==383350 and item==11504 or not single
+                and (id==382969 and item==11113 or id==382970 and item==11112))) then return end
+        seen[id]=true
+    end
+    return seen[site] and site or nil
+end
+
+function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn,explicit,nativeSelected,nativeReady,nativeWatched,host)
     local nativeTraced=nativeSelected or nativeWatched
     local saved,c=lastPublished,candidateCache
     local warm=c and c.warmNative
@@ -3539,6 +3570,40 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn,exp
         elseif explicit then issued=turnIn and saved.explicitReadyController or not turnIn and saved.explicitController
         else issued=turnIn and saved.readyController or not turnIn and saved.autoController end
     end
+    -- A retained solve still belongs to its original selected job. The
+    -- current watch must authenticate itself before we even try its paint.
+    local site=selectedWatchItemSite(quest,goal)
+    local carries,priorInk,rebinding,drawFrame,chartRead
+    if site and (nativeSelected or nativeWatched) then
+        drawFrame=WorldMapFrame
+        chartRead=clean(drawFrame) and drawFrame and drawFrame.GetMapID
+    end
+    local function sameChart()
+        return clean(drawFrame) and drawFrame and rawequal(WorldMapFrame,drawFrame)
+            and rawequal(drawFrame.GetMapID,chartRead) and safe(chartRead,drawFrame)==goal.map
+    end
+    if not issued and saved and nativeWatched and explicit and not turnIn and site then
+        carries=saved.nativeSelectedController
+        priorInk=carries and carries.watchItemPaint
+        if priorInk and priorInk.site==site and priorInk.path==path and priorInk.epoch==nativePinPlacementRevision
+            and priorInk.provider==OpenMapAPI and priorInk.addon==OpenMap and rawequal(priorInk.module,module)
+            and rawequal(priorInk.host,host) and rawequal(priorInk.frame,drawFrame)
+            and rawequal(priorInk.chart,chartRead) and sameChart() then
+            local receipt=AT.CaptureOpenMapNativeWatchedScope
+            local watcher=safe(receipt,quest)
+            if type(watcher)=="function" then
+                rebinding=receipt
+                issued={build=carries.build,atlas=carries.atlas,worlds=carries.worlds,terrain=carries.terrain,
+                    world=carries.world,tiles=carries.tiles,owner=carries.owner,current=watcher,
+                    trace=priorInk.trace,points=priorInk.points,distances=priorInk.distances,yards=priorInk.yards}
+            end
+        end
+        if priorInk and not rebinding and rawequal(carries.watchItemPaint,priorInk) then carries.watchItemPaint=nil end
+    end
+    local function discardReboundInk()
+        if rebinding and rawequal(carries.watchItemPaint,priorInk) then carries.watchItemPaint=nil end
+    end
+    if site and nativeSelected and issued then issued.watchItemPaint=nil end
     local maps,log,stock,settings,character=C_Map,C_QuestLog,C_SuperTrack,AT.db,AT.char
     if not (saved and c and issued and finite(quest) and quest>0 and goodPlace(goal)
         and saved.path==path and saved.quest==quest and saved.map==goal.map and not saved.road
@@ -3546,11 +3611,13 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn,exp
         and exactDryRetryGoal(saved.target,goal) and clean(path) and type(path)=="table" and path.roadAware==false
         and not (path.measuredFloorOrigin or path.surveyedNarrowOrigin or path.signedAlternative
             or path.questSurveyPhase or path.nearbyApproach or path.observedApproach or path.verifiedTurnInApproach
-            or path.durotarFloorArc or path.teldrassilFloorArc or path.gromgolApproach or path.freewindApproach)) then return end
+            or path.durotarFloorArc or path.teldrassilFloorArc or path.gromgolApproach or path.freewindApproach)) then
+        discardReboundInk();return
+    end
     if explicit and not turnIn then
         warm=issued.owner
         if not (warm and safe(issued.current)==true and not saved.turnIn and not c.turnIn
-            and #c.points==1 and exactDryRetryGoal(c.points[1],goal)) then return end
+            and #c.points==1 and exactDryRetryGoal(c.points[1],goal)) then discardReboundInk();return end
     elseif turnIn then
         warm=issued.owner
         if not (saved.turnIn and c.turnIn and not c.liveUnit and #c.points==1
@@ -3596,7 +3663,7 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn,exp
     local watch,tracking=stock.GetSuperTrackedQuestID,stock.IsSuperTrackingQuest
     local poi,failed,disabled,observed=log.GetQuestsOnMap,log.IsFailed,log.IsQuestDisabledForSession,AT.GetObservedQuestObjectiveSpots
     local goalMap,goalX,goalY=goal.map,goal.x,goal.y
-    local evidence,poiTrace
+    local evidence,poiTrace,itemStamp
     local parentX,parentY
     local mapHit=maps.GetMapInfoAtPosition
     local forward,inverse,pose,best,info,city=maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos,maps.GetPlayerMapPosition,
@@ -3618,6 +3685,9 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn,exp
             and rawequal(AT.char,character) and rawequal(AT.db,settings) and settings.enabled~=false
             and settings.showQuestRoute~=false
             and (not bound or rawequal(issued.readyBinding,bound))
+            and (not rebinding or rawequal(AT.CaptureOpenMapNativeWatchedScope,rebinding)
+                and rawequal(saved.nativeSelectedController,carries) and rawequal(carries.watchItemPaint,priorInk)
+                and rawequal(priorInk.host,host) and sameChart())
             and (explicit and safe(authority.current)==true
                 or not explicit and settings.autoFocus==true and warm.generation==warmNativeGeneration)
             and rawequal(warm.maps,maps) and rawequal(warm.owner,character) and rawequal(warm.settings,settings)
@@ -3687,6 +3757,10 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn,exp
         if not witnessed then return false end
         local live=safe(objectives,quest)
         if not clean(live) or type(live)~="table" or #live<1 or #live>64 then return false end
+        if site and (nativeSelected or rebinding) then
+            itemStamp=selectedWatchItemStamp(live,site)
+            if rebinding and itemStamp~=site then return false end
+        end
         -- Only these measured native credit families may reuse an already
         -- published ordinary trace. Both waypoint readings must name the
         -- same zone point; no parent alias or POI-only object is admitted.
@@ -3929,7 +4003,33 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn,exp
         startX,startY,startZ,startWorld=x,y,z,world
         return true
     end
-    if check() then return check end
+    if check() then
+        if rebinding then
+            return function()
+                if check() then return true end
+                discardReboundInk()
+                return false
+            end
+        end
+        if nativeSelected and site and itemStamp==site and evidence=="paired" and sameChart() then
+            -- Commit only after the actual controller accepted this exact
+            -- visible paint, so a failed projection can't seed a later role.
+            return check,function()
+                if itemStamp==site and evidence=="paired" and sameChart()
+                    and rawequal(lastPublished,saved) and rawequal(candidateCache,c)
+                    and rawequal(saved.nativeSelectedController,issued) and rawequal(path.waypoints,points)
+                    and rawequal(path.cumulativeYards,distances) and path.yards==yards
+                    and rawequal(OpenMapAPI,api) and rawequal(OpenMap,addon)
+                    and rawequal(AT.char,character) and rawequal(AT.db,settings)
+                    and epoch==nativePinPlacementRevision then
+                    issued.watchItemPaint={site=site,path=path,epoch=epoch,provider=api,addon=addon,module=module,host=host,
+                        frame=drawFrame,chart=chartRead,trace=trace,points=points,distances=distances,yards=yards}
+                end
+            end
+        end
+        return check
+    end
+    discardReboundInk()
     -- The same quest can stay "turn-in" as Blizzard changes its native
     -- selection. Accept another receipt, never a replacement route or pin.
     if not (bound and issued.readyScope and rawequal(issued.readyBinding,bound)

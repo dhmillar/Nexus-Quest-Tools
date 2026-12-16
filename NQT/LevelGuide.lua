@@ -18205,7 +18205,22 @@ render=function()
     w.heroNote:SetText(questPreparation and questPreparation.note
         or access and not access.arrival.inside and "Instance access is not verified."
         or entryPrep and entryPrep.note or chosen and chosen.note or "")
-    for _,line in ipairs({w.heroName,w.heroBand,w.heroFact,w.heroAction,w.heroXP,w.heroNote}) do fitLine(line,w.hero:GetWidth()-25) end
+    for _,line in ipairs({w.heroName,w.heroBand,w.heroFact,w.heroAction,w.heroXP}) do fitLine(line,w.hero:GetWidth()-25) end
+    -- This one optional prep note fits beside the existing badge row or
+    -- stays hidden. The primary action, badges and input remain untouched.
+    w.heroNote:Hide()
+    if questPreparation and questPreparation.sealGiftNote==true then
+        local last=w.badges[#w.badges]
+        local width=last and w.hero:GetWidth()-34-#w.badges*last:GetWidth()-(#w.badges-1)*6
+        if positive(width) and width>=145 then
+            w.heroNote:ClearAllPoints()
+            w.heroNote:SetPoint("TOPLEFT",last,"TOPRIGHT",10,-1)
+            w.heroNote:SetWidth(width)
+            w.heroNote:SetWordWrap(true)
+            local height=safe(w.heroNote.GetStringHeight,w.heroNote)
+            if positive(height) and height<=27 then w.heroNote:Show() end
+        end
+    end
     for _,badge in ipairs(w.badges) do
         local value=mix[badge.key]
         badge.label:SetText(value.." "..badge.typeLabel)
