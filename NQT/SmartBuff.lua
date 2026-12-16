@@ -24,7 +24,7 @@ local catalog={
     innerFire={mode="self",r={588,7128,602,1006,10951,10952}},
 }
 local plans={
-    DRUID={"mark"}, MAGE={"intellect","mageArmor"}, PRIEST={"fortitude","spirit","innerFire"},
+    DRUID={"mark","thorns"}, MAGE={"intellect","mageArmor"}, PRIEST={"fortitude","spirit","innerFire"},
     WARRIOR={"shout"}, SHAMAN={"shield","earth"}, HUNTER={"hawk","trueshot"},
     WARLOCK={"demon"}, PALADIN={}, ROGUE={},
 }
@@ -273,7 +273,7 @@ local function recipients()
     end
     return list
 end
-local function inRange(spell,unit)
+local function inRange(spell,unit,requireSpellRange)
     if unit=="player" then return true end
     if spell and spell.mode=="unit" then
         local r=call(C_Spell and C_Spell.IsSpellInRange,spell.id,unit)
@@ -281,11 +281,13 @@ local function inRange(spell,unit)
         if r==true or r==1 then return true end
         if r==false or r==0 then return false end
     end
+    -- Druid buffs have a narrower range than UnitInRange. Unknown is not in range.
+    if requireSpellRange then return false end
     local r,checked=call(UnitInRange,unit)
     return checked~=true or r~=false
 end
 local function auraSnapshot(unit)
-    local ids,names={},{}
+    local ids,names,unknownNames={},{},{}
     local api=C_UnitAuras and C_UnitAuras.GetAuraDataByIndex
     if not api and type(UnitBuff)~="function" then return end
     for i=1,80 do
@@ -293,24 +295,30 @@ local function auraSnapshot(unit)
         if api then
             local ok,a=pcall(api,unit,i,"HELPFUL")
             if not ok or not ordinary(a) then return end
-            if a==nil then return {ids=ids,names=names} end
+            if a==nil then return {ids=ids,names=names,unknownNames=unknownNames} end
             if type(a)~="table" then return end
             name,id=safe(a.name),safe(a.spellId)
         else
             local ok,n,_,_,_,_,_,_,_,_,spell=pcall(UnitBuff,unit,i)
             if not ok or not ordinary(n) then return end
-            if not n then return {ids=ids,names=names} end
+            if not n then return {ids=ids,names=names,unknownNames=unknownNames} end
             name,id=n,safe(spell)
         end
         if type(id)~="number" and type(name)~="string" then return end
         if type(id)=="number" then ids[id]=true end
-        if type(name)=="string" then names[name]=true end
+        if type(name)=="string" then
+            names[name]=true
+            if type(id)~="number" or id<=0 then unknownNames[name]=true end
+        end
     end
 end
-local function hasAura(snapshot,spell)
+local function hasAura(snapshot,spell,strictIDs)
     if not snapshot then return nil end
     for id in pairs(spell.ids) do if snapshot.ids[id] then return true end end
-    for name in pairs(spell.names) do if snapshot.names[name] then return true end end
+    -- Trust a readable nonmatching ID over a same-name unrelated effect.
+    -- A name-only match is still sufficient to avoid an unnecessary recast.
+    local names=strictIDs and snapshot.unknownNames or snapshot.names
+    for name in pairs(spell.names) do if names[name] then return true end end
     return false
 end
 local function currentName(unit)
@@ -355,6 +363,7 @@ local function makePlan(class)
         return {}
     end
     local list,spells,units,snapshots={}, {}, recipients(),{}
+    local druid=class=="DRUID"
     local function get(key)
         if spells[key]==nil then spells[key]=spellFor(key) or false end
         return spells[key] or nil
@@ -363,9 +372,9 @@ local function makePlan(class)
         local unit=r.unit
         local spell=get(key)
         if not spell or spell.mode=="self" and unit~="player" or spell.mode=="group" and not r.subgroup
-            or spell.totem and call(GetTotemInfo,spell.totem)==true or not inRange(spell,unit) then return end
+            or spell.totem and call(GetTotemInfo,spell.totem)==true or not inRange(spell,unit,druid) then return end
         if snapshots[unit]==nil then snapshots[unit]=auraSnapshot(unit) or false end
-        if hasAura(snapshots[unit],spell)==false then
+        if hasAura(snapshots[unit],spell,druid)==false then
             local name,realm=currentName(unit)
             local identity=nameKey(name,realm)
             local castUnit=(spell.mode=="unit" and unit or "player")
@@ -392,6 +401,19 @@ local function makePlan(class)
                         end
                     end
                     check(key,r)
+                end
+            end
+        end
+    elseif druid then
+        local db=AT.db
+        local mark=not db or db.smartBuffDruidMark~=false
+        local thorns=db and db.smartBuffDruidThorns==true
+        if mark or thorns then
+            for _,r in ipairs(units) do
+                if eligible(r.unit) then
+                    -- Finish the player's own selected buffs before moving to group members.
+                    if mark then check("mark",r) end
+                    if thorns then check("thorns",r) end
                 end
             end
         end
@@ -484,7 +506,7 @@ local function draw(plan)
     overlay:SetShown(preview==true or entry~=nil)
 end
 local function updateReminderClick(entry)
-    if not clicker or call(InCombatLockdown)==true then return end
+    if not clicker or call(InCombatLockdown) then return end
     if preview or not entry or not entry.unit or not entry.id or not overlay:IsShown() then
         clicker.bound=nil;clicker:Hide();clicker:SetAttribute("type1",nil)
         clicker:SetAttribute("spell1",nil);clicker:SetAttribute("unit1",nil)
@@ -510,7 +532,7 @@ local function updateReminderClick(entry)
     clicker:Show()
 end
 local function createReminderClicker()
-    if type(RegisterStateDriver)~="function" or call(InCombatLockdown)==true then return end
+    if type(RegisterStateDriver)~="function" or call(InCombatLockdown) then return end
     local b=call(CreateFrame,"Button",nil,UIParent,"SecureActionButtonTemplate,SecureHandlerStateTemplate")
     if not b then return end
     b:Hide();b:EnableMouse(true);b:SetFrameStrata("HIGH")
@@ -713,7 +735,7 @@ function AT.RefreshSmartBuff()
     local enabled=AT.db.enabled~=false and AT.db.smartBuffEnabled==true
     local class=shortClass()
     local hunter=AT.db.enabled~=false and class=="HUNTER"
-    local fighting=call(InCombatLockdown)==true
+    local fighting=not not call(InCombatLockdown)
     refreshBuffWatch(enabled,hunter,fighting and (syncedBody~=nil or clicker~=nil))
     local plan=enabled and makePlan(class) or nil
     local melee=enabled and class=="HUNTER" and hunterMeleeReminder()

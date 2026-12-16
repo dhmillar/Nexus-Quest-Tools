@@ -396,6 +396,11 @@ local function buildPanel()
                 refreshPanel()
                 return
             end
+            if key == "smartBuffDruidMark" or key == "smartBuffDruidThorns" then
+                if AT.RefreshSmartBuff then AT.RefreshSmartBuff() end
+                refreshPanel()
+                return
+            end
             if key == "flightTimerEnabled" then
                 AT.RefreshFlightTimer(true)
                 refreshPanel()
@@ -447,12 +452,13 @@ local function buildPanel()
     shellText(character,"Text size and spacing apply to the NQT stats panel only.",26,-417,13,{.78,.72,.61})
     shellText(character,"These options affect your Character window, not the group item-level list.",20,-449,13,{.78,.72,.61})
     option(general, "enabled", "Enable Nexus Quest Tools", -2, "Turn NQT features on or pause them without resetting your settings.")
-    local classNames={"Smart Buff","Hunter","Paladin","Warlock"}
+    local classNames={"Smart Buff","Hunter","Paladin","Warlock","Druid"}
     local classHelp={
         "Configure shared buff reminders, the Smart Buff macro, and pet health bars.",
         "Set up the Hunter Deadzone warning, pet XP, and ammo reminders.",
         "Choose blessing assignments for your Paladin.",
         "Choose a weapon-stone reminder for your Warlock.",
+        "Choose which Druid buffs Smart Buff tracks and casts.",
     }
     local classPages,classTabs={},{}
     local function showClassPage(which)
@@ -469,14 +475,15 @@ local function buildPanel()
         page:SetPoint("BOTTOMRIGHT",0,0)
         page:SetShown(i==1)
         classPages[i]=page
-        local tab=setupButton(classes,name,132,18+(i-1)*142,0,function()showClassPage(index)end,false,classHelp[i])
+        local tabX=17+(i-1)*112
+        local tab=setupButton(classes,name,106,tabX,0,function()showClassPage(index)end,false,classHelp[i])
         tab:ClearAllPoints()
-        tab:SetPoint("TOPLEFT",18+(i-1)*142,-51)
+        tab:SetPoint("TOPLEFT",tabX,-51)
         tab:SetHeight(30)
         tab:SetNQTSelected(i==1)
         classTabs[i]=tab
     end
-    local smartBuff,hunter,paladin,warlock=unpack(classPages)
+    local smartBuff,hunter,paladin,warlock,druid=unpack(classPages)
     local function card(owner,y,height,name)
         local bg=owner:CreateTexture(nil,"BACKGROUND")
         bg:SetPoint("TOPLEFT",12,y);bg:SetPoint("TOPRIGHT",-12,y)
@@ -507,12 +514,13 @@ local function buildPanel()
     buffPreviewButton = setupButton(smartBuff,"Preview / Move",158,397,-3,function()
         if AT.SetSmartBuffPreview then AT.SetSmartBuffPreview(not AT.IsSmartBuffPreview());refreshPanel() end
     end,false,"Show a sample Smart Buff reminder. Drag it where you want it, then click Done Moving.")
-    setupButton(smartBuff,"Place Smart Buff macro",172,18,-41,function()
+    local function placeSmartBuff()
         if not AT.PickupSmartBuffMacro then return end
         local ok,why=AT.PickupSmartBuffMacro()
         if ok then panel:Hide();AT.Say("Click an empty action-bar slot for Smart Buff.")
         elseif why then AT.Say(why) end
-    end)
+    end
+    setupButton(smartBuff,"Place Smart Buff macro",172,18,-41,placeSmartBuff)
     makeText(smartBuff,"GameFontHighlightSmall",-79,"One cast per press.")
     smartBuff:HookScript("OnHide",function()
         if AT.SetSmartBuffPreview then AT.SetSmartBuffPreview(false) end
@@ -639,6 +647,18 @@ local function buildPanel()
             choose(nextStone[AT.GetSmartBuffWarlockStone()] or "off")
         end
     end,false,"Choose Spellstone, Firestone, or Off for all your Warlocks. Smart Buff reminds you when the selected weapon enhancement is missing. It never uses a stone automatically.")
+    card(druid,-43,202,"Druid Smart Buff")
+    makeText(druid,"GameFontHighlightSmall",-2,"Choose which buffs to track and cast.")
+    option(druid,"smartBuffDruidMark","Mark of the Wild",-31,
+        "Track and cast Mark of the Wild. Gift of the Wild also covers this buff.",19)
+    option(druid,"smartBuffDruidThorns","Thorns",-31,
+        "Track and cast Thorns independently of Mark of the Wild.",291)
+    makeText(druid,"GameFontHighlightSmall",-65,"One missing buff per press, out of combat. You first, then nearby party and raid.")
+    setupButton(druid,"Place Smart Buff macro",172,19,-90,placeSmartBuff)
+    setupButton(druid,"Smart Buff settings",145,205,-90,function()showClassPage(1)end,false,
+        "Open the shared Smart Buff options to turn on reminders and the macro.")
+    makeText(druid,"GameFontHighlightSmall",-124,"Requires Smart Buff reminders to be enabled on the Smart Buff tab.")
+
     option(nameplates, "vendorIcons", "Vendor Icons", -12, "Show service icons for vendors and trainers with usable nameplates. Includes fixed-size NPC names and subtitles where WoW provides editable nameplates. The quest marker is untouched.")
     option(nameplates, "friendlyNames", "Friendly Names", -109,
         "Use class-colored friendly player names. In dungeons and raids, use WoW’s native options when supported; the custom name size only applies outdoors.")
