@@ -1,160 +1,57 @@
 diff --git a/NQT/DungeonReadiness.lua b/NQT/DungeonReadiness.lua
 --- a/NQT/DungeonReadiness.lua
 +++ b/NQT/DungeonReadiness.lua
-@@ -654,6 +654,11 @@
-             if partial then state,text="inProgress",nil end
-             local exterior=not base and f and f.done==false and not f.reason and f.exterior
-             if exterior then state,text=exterior.ready and "ready" or "inProgress",nil end
-+            local repeatEvidence=not base and f and f.done==true and not f.reason and f.currentRepeatEvidence
-+            local cycle=repeatEvidence and safe(field(AT.levelGuideBrowseRepeat,"read"),repeatEvidence)
-+            if cycle=="ready" then state,text=cycle,"Ready · repeat"
-+            elseif cycle=="inProgress" then state,text=cycle,"In log · repeat"
-+            else cycle=nil end
-             local q={}
-             if base then for k,v in pairs(base) do q[k]=v end end
-             if not base then
-@@ -679,7 +684,12 @@
-             end
-             local action=state=="ready" or state=="inProgress" or state=="available" or state=="waiting"
-             q.dungeonCatalogState,q.dungeonCatalogText=state,text or stages[state][2]
--            q.dungeonReference=not action or exterior and true or nil
-+            q.dungeonReference=not action or exterior and true or cycle and true or nil
-+            if cycle then
-+                q.held=true
-+                q.status=cycle=="ready" and "Turn in" or "In log"
-+                q.dungeonRepeatCycle=true
-+            end
-             if exterior then
-                 q.held=true
-                 q.status=exterior.ready and "Turn in" or "In log"
+@@ -1693,6 +1693,9 @@
+         end
+     end) or {}
+     local firstPick,firstPickRank,firstReady,firstHeld,firstLocked,selected
++    local browsePickupIDs=inspectScene and not intents and selectedQuestID==nil
++        and field(opts,"browsePickupIDs")
++    local hiddenPickup
+     local scope=offerScope(result)
+     local questOnly=inspectScene and scope and (plan.belowBand or plan.aboveBand)
+         and inside==false and safe(UnitOnTaxi,"player")==false and positive(result.currentMap)
+@@ -1740,7 +1743,9 @@
+             -- A no-coordinate review must not eclipse a signed point.
+             local rank=r.openDetailActor and 2.5 or r.openMenuActor and 2.4 or
+                 nextPickupRank(r,result.currentMap,scope,inside==false)
+-            if not firstPickRank or rank>firstPickRank or rank==2.4 and firstPickRank==2.4
++            if browsePickupIDs and not browsePickupIDs[q.id] then
++                hiddenPickup=true
++            elseif not firstPickRank or rank>firstPickRank or rank==2.4 and firstPickRank==2.4
+                 and plan.openMenuPickup==r then firstPick,firstPickRank=r,rank end
+             -- Snapshot XP, not XP/h, max-level XP or guaranteed payout.
+             -- Explicit multi-dungeon requirements stay deferred.
+@@ -1929,6 +1934,7 @@
+         next("check_remaining","The reward is waiting on another quest step.",r)
+     elseif prep and intents then next("access_check",prep.action or "Check attunement before traveling.",nil,prep.map,prep.actor)
+     elseif plan.belowBand or plan.aboveBand then next("scout","Outside your current recommended level band.")
++    elseif hiddenPickup and not firstPick then next("browse_filter","No verified pickups match this filter. Clear it to see other offers.")
+     elseif status=="scout" or plan.scouts>0 then next("scout","Recorded starters are leads, not verified pickups.",r)
+     else next("scout","No new verified dungeon pickup right now.") end
+     if inspectScene and spec[2]==34 then
 diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -2740,6 +2740,45 @@
-     local id=second==nil and qid or second
-     if positive(id) and id==floor(id) then return id end
- end
-+-- A paid Libram can be accepted again. Keep that native receipt out of the
-+-- persistent payout record and out of the ordinary leveling candidates.
-+do
-+local dungeonBrowseRepeat={ids={[7483]=true,[7484]=true,[7485]=true},accepted={}}
-+AT.levelGuideBrowseRepeat=dungeonBrowseRepeat
-+function dungeonBrowseRepeat.note(q,accepted)
-+    if not dungeonBrowseRepeat.ids[q] then return end
-+    dungeonBrowseRepeat.accepted[q]=nil
-+    if not accepted then return end
-+    local owner=AT.char
-+    if field(field(owner,"levelGuideTurnIns"),q)~=true then return end
-+    local guid,faction=safe(UnitGUID,"player"),safe(UnitFactionGroup,"player")
-+    if validName(guid) and guid:match("^Player%-%d+%-%x+$") and (faction=="Alliance" or faction=="Horde") then
-+        dungeonBrowseRepeat.accepted[q]={owner=owner,guid=guid,faction=faction}
+@@ -17938,8 +17938,17 @@
+         end
+         access=cached.detail
+     else w.dalaranBrowseAccess=nil end
++    -- Quest-kind buttons filter the whole list, not just the displayed page.
++    -- Limit the default Browse pickup to that same scope without changing
++    -- any explicit quest, the census or the rest of the dungeon plan.
++    local browsePickupIDs
++    if w.mode=="dungeons" and chosen and not selectedQuest and w.questKind then
++        browsePickupIDs={}
++        for _,q in ipairs(list) do browsePickupIDs[q.id]=true end
 +    end
-+end
-+function dungeonBrowseRepeat.phase(q,d,place,row,owner,guid,faction,atLiveLevel)
-+    local receipt=dungeonBrowseRepeat.accepted[q]
-+    if not (receipt and receipt.owner==owner and receipt.guid==guid and receipt.faction==faction
-+        and atLiveLevel and place.id=="dungeon:dire maul" and field(d,3)==2557 and field(d,4)==81
-+        and field(row,"questID")==q and validName(field(row,"title")) and field(row,"title")==field(d,9)
-+        and field(row,"isHeader")==false and field(row,"isHidden")==false and field(row,"isTask")==false) then return end
-+    return {id=q,row=row,receipt=receipt}
-+end
-+function dungeonBrowseRepeat.read(evidence)
-+    local q,receipt,row=evidence.id,evidence.receipt,evidence.row
-+    if dungeonBrowseRepeat.accepted[q]~=receipt or receipt.owner~=AT.char
-+        or receipt.guid~=safe(UnitGUID,"player") or receipt.faction~=safe(UnitFactionGroup,"player") then return end
-+    local version,build=safe(GetBuildInfo)
-+    build=plain(build) and (type(build)=="number" or type(build)=="string") and tonumber(build)
-+    if version~="1.60.1" or not (build==71139 or build==71309 or build==71346) then return end
-+    if not (safe(Q and Q.IsOnQuest,q)==true and safe(Q.IsRepeatableQuest,q)==true
-+        and safe(Q.IsQuestFlaggedCompleted,q)==false and safe(Q.IsQuestDisabledForSession,q)==false
-+        and safe(Q.IsFailed,q)==false) then return end
-+    local log,native=field(row,"isComplete"),safe(Q.ReadyForTurnIn,q)
-+    if (log==true or log==1) and (native==true or native==1) then return "ready" end
-+    if (log==false or log==0) and (native==false or native==0) then return "inProgress" end
-+end
-+end
- local WATER_POUCH_REPEAT=1878
- -- Exact Pix Xizzix weekly IDs, not a blanket exception for repeatables.
- local pixDungeonWeekly={[96075]=true,[96076]=true,[96087]=true,[96088]=true}
-@@ -4157,6 +4196,11 @@
-     if positive(maxEntries) then
-         for i=1,min(512,maxEntries) do
-             local v=safe(Q and Q.GetInfo,i);local q=field(v,"questID")
-+            if positive(q) and AT.levelGuideBrowseRepeat.accepted[q] then
-+                local repeatRows=fieldPoints.currentDungeonRepeatRows or {}
-+                fieldPoints.currentDungeonRepeatRows=repeatRows
-+                if repeatRows[q]~=nil then repeatRows[q]=false else repeatRows[q]=v end
-+            end
-             if fieldPoints.activeIntroRows and positive(q) and q==floor(q)
-                 and field(v,"isHeader")==false and field(v,"isHidden")==false then
-                 fieldPoints.activeIntroRows[q]=true
-@@ -5103,6 +5147,10 @@
-                     elseif positive(minLevel) and minLevel>level then reason="Requires level "..minLevel end
-                     local name=field(nativeRow,"title") or field(h,"title") or field(d,9)
-                     AT.RecordDungeonBrowseFact(dungeonCensus,p,q,name,qLevel,minLevel,isDone,reason,pendingChain)
-+                    if isDone==true and h and not (reason or retired[q]) and fieldPoints.currentDungeonRepeatRows then
-+                        dungeonCensus[p][q].currentRepeatEvidence=AT.levelGuideBrowseRepeat.phase(q,d,p,
-+                            fieldPoints.currentDungeonRepeatRows[q],pickupOwner,pickupGUID,faction,level==reported)
-+                    end
-                     local reoffer=q==96088 and isDone==true and not h and not listedQuestIDs[q] and not hiddenQuestIDs[q]
-                         and not (reason or pendingChain) and canConsider and liveOffer
-                         and AT.CapturePixDungeonBrowseOffer(d,gossipOffer,p,pickupOwner,pickupGUID,faction,level,rawCurrent)
-@@ -18013,7 +18061,10 @@
-             or "No verified pickup map. Check the quest giver before entering."
-     end
-     local exteriorBrowse=selectedHeld and field(selectedQuest,"dungeonExteriorPhase")
--    if exteriorBrowse then
-+    if selectedHeld and selectedQuest.dungeonRepeatCycle then
-+        dest,pinKey,w.heldBrowse=nil,nil,nil
-+        location="Check the current repeat in your quest log."
-+    elseif exteriorBrowse then
-         -- An exterior record is passive. If this census also has an
-         -- independently corroborated native ready point, display it without
-         -- granting a waypoint, tracking, or any travel action.
-@@ -18411,7 +18462,7 @@
-             row.detail:SetText((caption[q.kind] or "Quest")..rateLine(q)..
-                 (q.journeyFailed and "  |  Quest failed" or q.waitingForSpace and (q.waitingForSpace=="unknown" and "  |  Quest-log space unknown" or q.waitingForSpace=="batch" and "  |  Later pickup" or "  |  Quest log full") or q.min>result.level and ("  |  Requires level "..q.min) or q.held and q.lowXP and "  |  In log: not an XP recommendation" or not q.fits and "  |  Outside leveling band" or ""))
-             local g=q.giver
--            local heldTrack=heldTrackState(q)
-+            local heldTrack=not q.dungeonRepeatCycle and heldTrackState(q) or nil
-             row.heldTrack=heldTrack
-             local canTrack=not q.dungeonReference and (heldTrack~=nil or g and not q.levelingReputationDelay and not q.dungeonBrowseLowXP and not g.displayOnly and positive(g.map) and validPoint(g.x,g.y))
-             row.dungeonPickupProof=nil
-@@ -18434,6 +18485,8 @@
-             elseif start and start.kind=="lead" then row.detail:SetText("Confirm this recorded lead before traveling")
-             elseif preparing and q.confirmed and not field(g,"carried") then row.detail:SetText("No verified pickup map")
-             elseif g then row.detail:SetText(startDescription(g))
-+            elseif q.dungeonRepeatCycle then
-+                row.detail:SetText("Current repeat in your quest log")
-             elseif chosen and chosen.kind=="dungeon" and q.held then
-                 row.detail:SetText(AT.GetLevelGuideActionText(q) or row.detail:GetText())
-             elseif chosen and chosen.kind=="dungeon" then
-@@ -21296,12 +21349,14 @@
-         if positive(acceptedID) and acceptedID==floor(acceptedID) then
-             AT.ForgetLevelGuideColdCompletion(acceptedID)
-             characterAcceptances()[acceptedID]=true
-+            AT.levelGuideBrowseRepeat.note(acceptedID,true)
-             if batchView then
-                 safe(batchView.ObserveLocalAcceptance,batchView,acceptedID,true,function()
-                     if safe(IsInInstance)~=true then return AT.GetLevelGuidePlayerZoneChart(safe(M and M.GetBestMapForUnit,"player")) end
-                 end)
-             end
-         elseif (event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN") and positive(qid) then
-+            AT.levelGuideBrowseRepeat.note(qid,false)
-             if event=="QUEST_REMOVED" then AT.ForgetLevelGuideColdCompletion(qid) end
-             if w.browseQuest and w.browseQuest.id==qid then
-                 local choice=w.browseQuest
-@@ -21390,8 +21445,10 @@
-                 if accepted then
-                     AT.ForgetLevelGuideColdCompletion(accepted)
-                     characterAcceptances()[accepted]=true
-+                    AT.levelGuideBrowseRepeat.note(accepted,true)
-                 end
-             elseif positive(qid) and qid==floor(qid) then
-+                AT.levelGuideBrowseRepeat.note(qid,false)
-                 if event=="QUEST_REMOVED" then
-                     AT.ForgetLevelGuideColdCompletion(qid)
-                     characterAcceptances()[qid]=false
+     local dungeonPlan=w.mode=="dungeons" and chosen and safe(AT.GetLevelGuideDungeonPlan,result,chosen,
+-        selectedQuest and selectedQuest.id or nil,{intent=selectedQuest~=nil,entryPrep=entryPrep,accessEvidence=access})
++        selectedQuest and selectedQuest.id or nil,{intent=selectedQuest~=nil,entryPrep=entryPrep,accessEvidence=access,
++            browsePickupIDs=browsePickupIDs})
+     local entryArea=field(dungeonPlan,"displayEntranceArea")
+     local entryName=field(entryArea,"name")
+     if validName(entryName) then
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -162,162 +59,120 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1987
-+## Version: 1.5.1988
+-## Version: 1.5.1988
++## Version: 1.5.1989
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Quests.lua b/NQT/Quests.lua
---- a/NQT/Quests.lua
-+++ b/NQT/Quests.lua
-@@ -804,10 +804,14 @@
- -- Record actual map clicks separately from Blizzard's transient map details
- -- selection; closing the map must not cancel explicit navigation.
- -- Read-only scope used only to retire authenticated world-map pixels.
-+function AT.GetExplicitStockHUDTravelProof(id)
-+    local proof=runtime.stockHUDInk
-+    if proof and manualFromMap==true and manualHUDQuest==id
-+        and call(proof)==true and call(S and S.GetSuperTrackedQuestID)==id then return proof end
-+end
-+
- function AT.GetExplicitStockHUDInkProof(id)
--    local proof=runtime.stockHUDInk
--    if proof and manualFromMap==true and manualHUDQuest==id and not manualWasReady
--        and call(proof)==true and call(S and S.GetSuperTrackedQuestID)==id then return proof end
-+    if not manualWasReady then return AT.GetExplicitStockHUDTravelProof(id) end
- end
- 
- function AT.FocusQuestFromWorldMap(id,stockProof)
 diff --git a/NQT/Route.lua b/NQT/Route.lua
 --- a/NQT/Route.lua
 +++ b/NQT/Route.lua
-@@ -5502,6 +5502,9 @@
-             if rawequal(padOpenWake.stitchedHideMap,map) then
-                 pcall(AT.ClearClippedStitchedPin)
+@@ -5459,6 +5459,15 @@
+     end
+ end
+ 
++-- Event-driven paint only: a closing stock map/taxi pane does not ask
++-- for a new route or use a fallback when the current turn-in is not proved.
++function AT.RefreshReadyQuestFlightCardFromRoute(q)
++    if finite(q) and statusQuest==q and selectionSource=="turn-in" and scopeTurnIn
++        and routeStatus=="offmesh" and wantRoute() then
++        call(AT.ShowClosedReadyQuestFlightCard,routeStatus,q)
++    end
++end
++
+ local function hookMap()
+     local map=WorldMapFrame
+     if not map or map==mapHooked or not ordinary(map) or call(map.IsForbidden,map)==true then return end
+@@ -5504,6 +5513,8 @@
                  call(AT.ClearVisibleRouteModeLease)
-+                if rawequal(map,WorldMapFrame) and selectionSource=="hud" and wantRoute() then
-+                    call(AT.OnStockQuestVoyageMapHidden,routeStatus,statusQuest)
-+                end
+                 if rawequal(map,WorldMapFrame) and selectionSource=="hud" and wantRoute() then
+                     call(AT.OnStockQuestVoyageMapHidden,routeStatus,statusQuest)
++                elseif rawequal(map,WorldMapFrame) and selectionSource=="turn-in" then
++                    call(AT.RefreshReadyQuestFlightCardFromRoute,statusQuest)
+                 end
              end
          end) then padOpenWake.stitchedHideMap=map end
-     end
 diff --git a/NQT/Transit.lua b/NQT/Transit.lua
 --- a/NQT/Transit.lua
 +++ b/NQT/Transit.lua
-@@ -2629,6 +2629,7 @@
- local pinCardTitle,pinCardTitleText,pinCardCharacter
- local pinCardDismissedNative,pinCardStock,pinCardVehicleProof
- local nativeDismissal
-+local questVoyage,questVoyageDismissed
- 
- local function dismissalContext(r)
-     local maps=C_Map
-@@ -2651,7 +2652,7 @@
+@@ -7,6 +7,7 @@
+ -- Short-lived evidence from an actual native taxi-map observation. It
+ -- never persists learned slots or claims that a closed board is selectable.
+ local readyQuestFlight,readyQuestFlightAttempt
++local shownReadyFlight,dismissedReadyFlight
+ local refreshTaxiCue, liveFlightChain, liveLandingButton
+ local MAX_BOARDS, MAX_LANDS = 64, 320
+ local flightEvents={"TAXIMAP_OPENED","TAXIMAP_CLOSED","TAXI_NODE_STATUS_CHANGED"}
+@@ -450,10 +451,13 @@
+                 open=false
+                 liveBoard=nil
+                 if taxiCue then taxiCue:Hide() end
++                local closed=readyQuestFlight
++                if closed and closed.closed then safe(AT.RefreshReadyQuestFlightCardFromRoute,closed.quest) end
+                 return
+             end
+             if event=="TAXIMAP_OPENED" then
+-                readyQuestFlight,readyQuestFlightAttempt=nil,nil
++                if shownReadyFlight then safe(AT.HidePinnedFerryCard) end
++                readyQuestFlight,readyQuestFlightAttempt,dismissedReadyFlight=nil,nil,nil
+                 open=true
+                 liveBoard=nil
+                 openGeneration=openGeneration+1
+@@ -2652,13 +2656,14 @@
  end
  function AT.HidePinnedFerryCard(reset)
      if pinCardVisible then pinCard:Hide();pinCardVisible=nil end
--    pinCardStock,pinCardVehicleProof=nil,nil
-+    pinCardStock,pinCardVehicleProof,questVoyage=nil,nil,nil
+-    pinCardStock,pinCardVehicleProof,questVoyage=nil,nil,nil
++    pinCardStock,pinCardVehicleProof,questVoyage,shownReadyFlight=nil,nil,nil,nil
      if reset then
          pinCardKey,pinCardDismissed,pinCardCharacter=nil,nil,nil
          pinCardDismissedNative,nativeDismissal=nil,nil
-@@ -2691,6 +2692,11 @@
+     end
+ end
+ function AT.OnPinnedTravelNativeWaypointChanged()
++    if shownReadyFlight then AT.HidePinnedFerryCard() end
+     pinCardVehicleProof=nil
+     local r=nativeDismissal
+     nativeDismissal=nil
+@@ -2692,6 +2697,11 @@
      card:RegisterForClicks("RightButtonUp")
      card:SetScript("OnClick",function(_,button)
          if button=="RightButton" then
-+            if questVoyage then
-+                questVoyageDismissed=questVoyage
++            if shownReadyFlight then
++                dismissedReadyFlight=shownReadyFlight
 +                AT.HidePinnedFerryCard()
 +                return
 +            end
-             pinCardDismissed=pinCardKey
-             local native=safe(AT.GetNativeUserWaypoint)
-             pinCardDismissedNative=checkedPoint(native)
-@@ -2837,6 +2843,100 @@
-         build=build,maps=maps,character=AT.char,
-         reader=maps.GetUserWaypoint,has=maps.HasUserWaypoint}
+             if questVoyage then
+                 questVoyageDismissed=questVoyage
+                 AT.HidePinnedFerryCard()
+@@ -2937,6 +2947,38 @@
+     if positiveID(q) and ferryTrips[q] then safe(questVoyageCard,status,q) end
  end
-+-- This card is a projection of the existing exact quest ferry hint.
-+-- It never supplies a walking endpoint, observes a boat, or chooses a flight.
-+local function questVoyageCard(status,q)
-+    local trip=positiveID(q) and ferryTrips[q]
-+    local view,maps,log=WorldMapFrame,C_Map,C_QuestLog
-+    if not (status=="objective_missing" and trip and verifiedTransportBuild()
+ 
++-- This renders only the existing closed native Ready-flight receipt.
++-- Closing the board is not evidence that today's flight is still selectable.
++function AT.ShowClosedReadyQuestFlightCard(status,q)
++    local receipt=readyQuestFlight
++    local map,taxi=WorldMapFrame,TaxiFrame
++    if not (status=="offmesh" and positiveID(q) and receipt and receipt.quest==q and receipt.closed
++        and not rawequal(dismissedReadyFlight,receipt) and transitEnabled() and verifiedTransportBuild()
 +        and ordinary(OpenMap) and OpenMap==nil and ordinary(OpenMapAPI) and OpenMapAPI==nil
-+        and ordinary(MapWiseAPI) and MapWiseAPI==nil and view and maps and log
-+        and vehicleCardFlag(view.IsVisible,false,view) and transitEnabled() and AT.char
-+        and AT.db.showQuestFlightAdvice~=false) then return end
-+    local explicit,nav=AT.GetExplicitStockHUDTravelProof,AT.GetWalkingNavigationID
-+    local proof=safe(explicit,q)
-+    local side=safe(UnitFactionGroup,"player")
-+    if not (ordinary(proof) and type(proof)=="function" and ordinary(side) and (side=="Alliance" or side=="Horde")) then return end
-+    local character,settings=AT.char,AT.db
-+    local function current()
-+        local id,kind=safe(nav)
-+        if not num(id) or id~=q or not ordinary(kind) or kind~="hud" or not rawequal(safe(explicit,q),proof) or not rawequal(explicit,AT.GetExplicitStockHUDTravelProof)
-+            or not rawequal(nav,AT.GetWalkingNavigationID) or not rawequal(character,AT.char)
-+            or not rawequal(settings,AT.db) or not rawequal(view,WorldMapFrame)
-+            or not rawequal(maps,C_Map) or not rawequal(log,C_QuestLog)
-+            or not vehicleCardFlag(view.IsVisible,false,view) or not transitEnabled() or settings.showQuestFlightAdvice==false
-+            or not ordinary(OpenMap) or OpenMap~=nil or not ordinary(OpenMapAPI) or OpenMapAPI~=nil
-+            or not ordinary(MapWiseAPI) or MapWiseAPI~=nil or not vehicleCardFlag(UnitFactionGroup,side,"player")
-+            or not vehicleCardFlag(maps.GetBestMapForUnit,trip.board.map,"player") or not vehicleCardFlag(maps.HasUserWaypoint,false)
-+            or not vehicleCardFlag(IsIndoors,false) or not vehicleCardFlag(IsInInstance,false) or not vehicleCardFlag(IsSwimming,false)
-+            or not vehicleCardFlag(IsFalling,false) or not vehicleCardFlag(IsFlying,false) or not vehicleCardFlag(InCombatLockdown,false)
-+            or not vehicleCardFlag(UnitOnTaxi,false,"player") or not vehicleCardFlag(UnitInVehicle,false,"player")
-+            or not vehicleCardFlag(UnitIsDeadOrGhost,false,"player") or not vehicleCardFlag(log.IsOnQuest,true,q)
-+            or not vehicleCardFlag(log.IsFailed,false,q) or not vehicleCardFlag(log.IsQuestDisabledForSession,false,q)
-+            or not vehicleCardFlag(AT.IsQuestExcluded,false,q) or not vehicleCardFlag(log.ReadyForTurnIn,trip.ready==true,q)
-+            or not vehicleCardFlag(AT.IsQuestTurnInNavigation,trip.ready==true,q) then return false end
-+        local ok,raw=pcall(maps.GetUserWaypoint)
-+        if not ok or not ordinary(raw) or raw~=nil then return false end
-+        if q==95296 then
-+            local n=safe(C_Item and C_Item.GetItemCount,268811,false,false,false)
-+            if not num(n) or n<1 then return false end
-+        end
-+        return true
-+    end
-+    if not current() then return end
-+    local origin,goal=safe(AT.GetTravelAdvicePoints,q,"hud")
-+    if not checkedPoint(origin) or not samePinPoint(goal,trip.goal) or origin.map~=trip.board.map then return end
-+    local readable,map,u,v=pcall(log.GetNextWaypoint,q)
-+    if not readable or not ordinary(map) or not ordinary(u) or not ordinary(v)
-+        or ((map~=nil or u~=nil or v~=nil) and not samePinPoint({map=map,x=u,y=v},goal)) then return end
-+    local from=trip.board.map==steam.map and 1 or 0
-+    local dest=1-from
-+    local w,x,y=fromMap(origin.map,origin)
-+    local targetWorld,tx,ty=fromMap(goal.map,goal)
-+    local X,Y,Z,W=safe(UnitPosition,"player")
-+    if not num(w) or w~=from or not num(targetWorld) or targetWorld~=dest or not num(x) or not num(y) or not num(tx) or not num(ty)
-+        or not num(X) or not num(Y) or not num(Z) or not num(W) or W~=w
-+        or (x-X)^2+(y-Y)^2>.50^2 or safe(AT.IsRecoveredWaypointOriginGround,origin,w,X,Y,Z)~=true then return end
-+    local zones=Enum and Enum.UIMapType
-+    for _,loc in ipairs({origin,goal}) do
-+        local a=loc==origin and from or dest
-+        local px,py=loc==origin and x or tx,loc==origin and y or ty
-+        local parent=a==1 and 1414 or 1415
-+        local chart=safe(maps.GetMapInfo,loc.map)
-+        local id,point=safe(maps.GetMapPosFromWorldPos,a,safe(CreateVector2D,px,py),loc.map)
-+        local j,k=coordinates(point)
-+        if field(chart,"mapID")~=loc.map or field(chart,"mapType")~=(zones and zones.Zone or 3)
-+            or field(chart,"parentMapID")~=parent or not num(id) or id~=loc.map or not j
-+            or math.abs(j-loc.x)>1e-7 or math.abs(k-loc.y)>1e-7 then return end
-+    end
-+    local advice=safe(AT.GetFerryRouteAdvice,origin,goal,q)
-+    if not (advice and advice.mode=="ferry" and advice.board.map==origin.map and advice.land.map==goal.map
-+        and current() and rawequal(proof,safe(explicit,q))) then return end
-+    local prior=questVoyageDismissed
-+    if prior and prior.proof==proof and prior.q==q and prior.character==character and prior.settings==settings
-+        and prior.side==side and prior.from==from and samePinPoint(prior.goal,goal) then return end
-+    if not questVoyage then AT.HidePinnedFerryCard(true) end
++        and ordinary(MapWiseAPI) and MapWiseAPI==nil and map and taxi
++        and taxiFlag(map.IsVisible,false,map) and taxiFlag(taxi.IsVisible,false,taxi)
++        and taxiFlag(UnitFactionGroup,"Horde","player")) then return end
++    if not rawequal(safe(AT.ReadReadyQuestFlightCue,q),receipt)
++        or not rawequal(map,WorldMapFrame) or not taxiFlag(map.IsVisible,false,map)
++        or not rawequal(taxi,TaxiFrame) or not taxiFlag(taxi.IsVisible,false,taxi) then return end
++    if not shownReadyFlight then AT.HidePinnedFerryCard(true) end
 +    if not pinCard then
 +        if not (CreateFrame and UIParent) then return end
 +        createPinCard()
 +    end
-+    questVoyage={proof=proof,q=q,character=character,settings=settings,side=side,from=from,goal=goal}
-+    local heading="Next step: Ferry"
++    shownReadyFlight=receipt
++    local heading="Flight option"
 +    if pinCardTitleText~=heading then pinCardTitleText=heading;pinCardTitle:SetText(heading) end
-+    local text=advice.instruction..". Walking to the dock is not verified."
++    local text="Optional flight: ask the flight master at Everlook whether Gadgetzan is available."
 +    if pinCardInstruction~=text then
 +        pinCardInstruction=text;pinCardText:SetText(text)
 +        local height=safe(pinCardText.GetStringHeight,pinCardText)
@@ -327,22 +182,19 @@ diff --git a/NQT/Transit.lua b/NQT/Transit.lua
 +    return true
 +end
 +
-+function AT.OnStockQuestVoyageMapHidden(status,q)
-+    if positiveID(q) and ferryTrips[q] then safe(questVoyageCard,status,q) end
-+end
-+
  function AT.UpdatePinnedFerryCard(status,quest,idle)
      local nav,kind
      if idle and status=="no_quest" and quest==nil and type(AT.ReadIdleWalkingNavigationID)=="function" then
-@@ -2860,9 +2960,11 @@
-                 return
+@@ -2961,10 +3003,11 @@
              end
          end
-+        if kind=="hud" and nav==quest and safe(questVoyageCard,status,quest)==true then return end
+         if kind=="hud" and nav==quest and safe(questVoyageCard,status,quest)==true then return end
++        if kind=="turn-in" and nav==quest and safe(AT.ShowClosedReadyQuestFlightCard,status,quest)==true then return end
          AT.HidePinnedFerryCard(true)
          return
      end
-+    if questVoyage then AT.HidePinnedFerryCard() end
+-    if questVoyage then AT.HidePinnedFerryCard() end
++    if questVoyage or shownReadyFlight then AT.HidePinnedFerryCard() end
      local r=nativeDismissal
      if r and r.waiting then
          local p=dismissalContext(r) and safe(r.raw)
