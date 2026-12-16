@@ -18652,6 +18652,62 @@ local function trackBrowseQuest(self,row)
     -- A refreshed different actor is a new choice, not permission to route.
     render()
 end
+-- Only the two passive area panes share this narrowly scoped receipt.
+-- A tab change must not renew the original payout's reads or deadline.
+do
+    local function closed(frame)
+        return not frame or safe(frame.IsVisible,frame)==false
+    end
+    function AT.CanMoveLevelingPaidUnlockTab(w,entry)
+        local e=entry.tabHandoff
+        if not e or e.invalid then return end
+        local now=safe(GetTime)
+        return number(now) and now>=e.at and now<e.expires
+            and e.size==w.size and e.partyAuto==w.partyAuto
+            and safe(IsInGroup)==false and safe(IsInRaid)==false and safe(GetNumGroupMembers)==0
+            and closed(_G.QuestFrame) and closed(_G.GossipFrame)
+    end
+    function AT.InvalidateLevelingPaidUnlockTab(w)
+        local pending=w.levelingProbe and w.levelingProbe.unlock
+        for _,entry in ipairs(pending or {}) do
+            if entry.tabHandoff then entry.tabHandoff.invalid=true end
+        end
+    end
+    function AT.MoveLevelingPaidUnlockTab(w,previous)
+        local view,s,probe=w.batchView,w.result,w.levelingProbe
+        local pending=probe and probe.unlock
+        if not (previous and pending and pending.scope==previous and #pending<=3 and s
+            and view and view.GetLevelingPassiveUnlockTabScope) then return end
+        local scope=view:GetLevelingPassiveUnlockTabScope()
+        local stamp=s.levelingOfferIdentity
+        if not (scope and scope~=previous and stamp and stamp.owner==AT.char and stamp.owner==pending.owner
+            and stamp.guid==pending.guid and stamp.guid==safe(UnitGUID,"player")
+            and stamp.faction==pending.faction and stamp.faction==safe(UnitFactionGroup,"player")
+            and stamp.level==pending.level and stamp.level==s.level and stamp.level==AT.GetLiveLevelGuideLevel()
+            and positive(stamp.rawMapID) and stamp.rawMapID==pending.raw and stamp.rawMapID==probe.raw
+            and stamp.rawMapID==s.rawPlayerMap and stamp.rawMapID==s.currentMap and stamp.rawMapID==probe.map
+            and s.currentPlaceID=="zone:"..stamp.rawMapID and stamp.rawMapID==safe(M and M.GetBestMapForUnit,"player")
+            and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false) then return end
+        local keep=0
+        for _,entry in ipairs(pending) do
+            -- Keep only the authored single-predecessor proof. A story lead,
+            -- group gate or saved Search receipt never borrows this scope.
+            local exact=next(entry.ids)~=nil
+            for _,candidate in pairs(entry.ids) do
+                if not candidate.rule or candidate.rule[10]~=entry.paid then exact=false;break end
+            end
+            if exact and not entry.done and entry.left>0 and AT.CanMoveLevelingPaidUnlockTab(w,entry) then
+                keep=keep+1
+                pending[keep]=entry
+                entry.tabHandoff.moved=true
+                entry.expires=entry.tabHandoff.expires
+            end
+        end
+        for i=keep+1,#pending do pending[i]=nil end
+        if keep>0 then pending.scope=scope
+        else probe.unlock=nil end
+    end
+end
 -- The turn-in event is synchronous, but a fresh successor POI need not
 -- already be part of that census. Only a signed, previously gated local
 -- start can ask the visible comparison for a few extra chart reads.
@@ -18755,7 +18811,15 @@ function AT.WatchLevelingPaidUnlock(w,paid,before,expires)
             pending={scope=scope,owner=stamp.owner,guid=stamp.guid,level=stamp.level,faction=stamp.faction,raw=stamp.rawMapID}
             probe.unlock=pending
         end
-        pending[#pending+1]={paid=paid,left=3,ids=ids,side=side,settling=hasSigned and 5 or nil,expires=expires}
+        local entry={paid=paid,left=3,ids=ids,side=side,settling=hasSigned and 5 or nil,expires=expires}
+        if hasSigned and not before and view.GetLevelingPassiveUnlockTabScope and view:GetLevelingPassiveUnlockTabScope()==scope
+            and safe(IsInGroup)==false and safe(IsInRaid)==false and safe(GetNumGroupMembers)==0 then
+            -- QUEST_TURNED_IN can precede the stock dialog closing. Only
+            -- the later tab transition checks that the panel has closed.
+            local now=safe(GetTime)
+            if number(now) then entry.tabHandoff={at=now,expires=now+8,size=w.size,partyAuto=w.partyAuto} end
+        end
+        pending[#pending+1]=entry
     end
 end
 -- Save only a reference to the already-built pre-payout census while
@@ -18911,7 +18975,10 @@ function AT.PeekLevelingPaidUnlock(w,s,probe)
     local keep=0
     for i=1,#pending do
         local u=pending[i]
-        if peekOnePaidUnlock(s,u,localOffers) then wake=true end
+        if u.tabHandoff and u.tabHandoff.moved and (not view.GetLevelingPassiveUnlockTabScope
+            or view:GetLevelingPassiveUnlockTabScope()~=pending.scope
+            or not AT.CanMoveLevelingPaidUnlockTab(w,u)) then u.done=true
+        elseif peekOnePaidUnlock(s,u,localOffers) then wake=true end
         if not u.done then keep=keep+1;pending[keep]=u end
     end
     for i=keep+1,#pending do pending[i]=nil end
@@ -19918,6 +19985,7 @@ local function buildWindow()
     for i,n in ipairs({"Solo","2 players","3 players"}) do
         local size=i
         w.group[i]=button(menu,n,70,21,2,-2-(i-1)*22,function()
+            if w.size~=size or w.partyAuto then AT.InvalidateLevelingPaidUnlockTab(w) end
             menu:Hide();w.size,w.partyAuto=size,false
             if AT.char then AT.char.levelGuidePartySize=size end
             if w.mode=="forYou" or not w.selection then
@@ -19927,6 +19995,7 @@ local function buildWindow()
         end)
     end
     w.partyAutoButton=button(menu,"Auto Party",70,21,2,-68,function()
+        if w.size~=1 or not w.partyAuto then AT.InvalidateLevelingPaidUnlockTab(w) end
         menu:Hide();w.size,w.partyAuto=1,true
         if AT.char then AT.char.levelGuidePartySize="auto" end
         queueRefresh(true)
@@ -20808,6 +20877,7 @@ local function buildWindow()
             searchPanel:InvalidateProgress(event=="QUEST_TURNED_IN" and positive(qid)
                 and qid~=WATER_POUCH_REPEAT and not pixDungeonWeekly[qid] and qid or nil,event)
         end
+        if event=="GROUP_ROSTER_UPDATE" then AT.InvalidateLevelingPaidUnlockTab(w) end
         if event=="FACTION_STANDING_CHANGED" then
             if positive(qid) and (qid==92 or qid==93 or qid==576) then queueRefresh() end
             return

@@ -4834,7 +4834,10 @@ function padOpenWake.crossAtlasModeProof(s,openRead,r)
             and call(match,path,mode=="openmap" and o or nil,mode=="native" and g.map or nil)==true) then return false end
         local read,id,gx,gy,owns=pcall(openRead)
         if mode=="native" then
-            if call(echo,read,id,gx,gy,owns,g)~=true then return false end
+            if openRead==nil then
+                if not (ordinary(OpenMap) and OpenMap==nil and ordinary(OpenMapAPI) and OpenMapAPI==nil
+                    and ordinary(MapWiseAPI) and MapWiseAPI==nil) then return false end
+            elseif call(echo,read,id,gx,gy,owns,g)~=true then return false end
         elseif not (read and ordinary(owns) and owns==true and finite(id) and id==g.map
             and frac(gx,gy) and gx==g.x and gy==g.y) then return false end
         local n,e=call(epochRead)

@@ -11025,6 +11025,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             return self:GetLevelingUnlockScope()
         end
     end
+    function frame:GetLevelingPassiveUnlockTabScope()
+        local a=self.areaPicker
+        local d=a.fieldGuide
+        if not (a.frontierMode or d and (d.focus or d.legChoice or d.pickupHandoff)) then
+            return self:GetLevelingColdScope()
+        end
+    end
     -- Only the read-only local views can run the existing cold-history
     -- check. A chosen quest, detail mode or travel intent owns its view.
     function frame:GetLevelingPassiveHistoryScope()
@@ -11072,6 +11079,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         return true
     end
     function frame:ShowLeveling()
+        local previous=self.areaMode=="topZones" and self:GetLevelingPassiveUnlockTabScope()
         self.levelingUnlockScope={}
         if self.areaPicker.planBoard then self.areaPicker.planBoard:Close() end
         if self.areaPicker.expeditionFollow then self.areaPicker.expeditionFollow:ReturnToLeveling(true) end
@@ -11079,6 +11087,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage,areaNotice=nil,nil,nil,1,nil
         self.areaMode="leveling";self.areaPicker:Show();self:Show()
         self:RefreshNearbyPartyForVisit()
+        if previous and AT.MoveLevelingPaidUnlockTab then AT.MoveLevelingPaidUnlockTab(w,previous) end
         if self.RefreshCarriedForecastForVisit then self:RefreshCarriedForecastForVisit() end
         self:Update()
     end
@@ -11088,6 +11097,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         self.areaMode=nil;self.areaPicker:Hide();self:Show();self:Update()
     end
     function frame:ShowTopZones()
+        local previous=self.areaMode=="leveling" and self:GetLevelingPassiveUnlockTabScope()
         -- Do not open a ranking from a previous level or character after a
         -- failed fresh read. Keep the current surface intact until retry.
         local priorOrder=self:CaptureDirectRankOrder()
@@ -11098,6 +11108,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage,areaNotice=nil,nil,nil,1,nil
         frame.levelingUnlockScope={}
         frame.areaMode="topZones";frame:Show();frame.areaPicker:Show()
+        if previous and AT.MoveLevelingPaidUnlockTab then AT.MoveLevelingPaidUnlockTab(w,previous) end
         frame:Update()
         return true
     end

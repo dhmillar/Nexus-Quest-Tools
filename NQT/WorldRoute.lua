@@ -2615,6 +2615,86 @@ end
 -- Only a real change to the visible Blizzard chart may consume its old
 -- walking projection. A chart ID is not a destination or a player pose.
 local function ordinaryStockNil(v) return clean(v) and v==nil end
+-- Repaint the signed sibling path on the same stock atlas, never the
+-- old screen geometry. On an unproved transition retire only our stale
+-- stock strokes; the ordinary route/minimap and both pin owners remain.
+function stockChartInk.sibling(old,map,snapshot,capture,id,cross)
+    local host,port=old.canvas,map.ScrollContainer
+    local api,addon=old.api,old.addon
+    local prior,overlayBefore=old.id,overlay
+    local function ours()
+        return stockChartInk.paint==old and old.id==prior and rawequal(canvas,host)
+            and rawequal(overlay,overlayBefore) and rawequal(WorldMapFrame,map)
+            and rawequal(call(old.getCanvas,map),host) and call(old.display,map)==id
+    end
+    local function revoke()
+        if ours() then suspendWorldProjection("signed sibling chart awaiting repaint") end
+    end
+    if not ours() or modeWake.serving then return end
+    if not (measurable(host) and measurable(port) and rawequal(port.Child,host)
+        and call(old.show,map)==true and not stitchedWake.pending) then revoke();return end
+    if not (rawequal(OpenMapAPI,api) and rawequal(OpenMap,addon) and ordinaryStockNil(MapWiseAPI)
+        and not AT.IsOpenMapPadSurfaceActive() and not AT.IsOpenMapDungeonSurfaceActive()) then revoke();return end
+    local reader,module,resolve,show,stitched,pad,own,dungeon
+    if not (ordinaryStockNil(api) and ordinaryStockNil(addon)) then
+        if not (clean(api) and type(api)=="table" and finite(api.major) and api.major==1
+            and finite(api.version) and api.version==7 and clean(addon) and type(addon)=="table") then revoke();return end
+        resolve,show,stitched=addon.GetModule,api.Showing,api.IsStitched
+        module=call(resolve,addon,"worldmap",true)
+        if not (clean(module) and type(module)=="table") then revoke();return end
+        reader,pad,own,dungeon=module.WaypointPoint,module.PadViewOn,module.OwnViewOn,module.DungeonViewShown
+        if type(reader)~="function" then revoke();return end
+    end
+    local function provider()
+        return rawequal(OpenMapAPI,api) and rawequal(OpenMap,addon) and ordinaryStockNil(MapWiseAPI)
+            and (not module or finite(api.major) and api.major==1 and finite(api.version) and api.version==7
+                and rawequal(api.Showing,show) and call(show)==false and rawequal(api.IsStitched,stitched) and call(stitched)==false
+                and rawequal(addon.GetModule,resolve) and rawequal(call(resolve,addon,"worldmap",true),module)
+                and rawequal(reader,module.WaypointPoint) and rawequal(pad,module.PadViewOn) and call(pad)==false
+                and rawequal(own,module.OwnViewOn) and call(own)==false
+                and rawequal(dungeon,module.DungeonViewShown) and call(dungeon)==false)
+    end
+    local alpha,visible=host.GetAlpha,host.IsVisible
+    local hr,pr=host.GetRect,port.GetRect
+    local hs,ps=host.GetEffectiveScale,port.GetEffectiveScale
+    local w,h=host.GetWidth,host.GetHeight
+    local function camera()
+        if not (ours() and rawequal(map.ScrollContainer,port) and rawequal(port.Child,host)
+            and measurable(host) and measurable(port) and measurable(map) and call(old.show,map)==true
+            and rawequal(old.show,map.IsVisible) and rawequal(old.display,map.GetMapID) and rawequal(old.getCanvas,map.GetCanvas)
+            and rawequal(alpha,host.GetAlpha) and call(alpha,host)==1
+            and rawequal(visible,host.IsVisible) and call(visible,host)==true
+            and rawequal(hr,host.GetRect) and rawequal(pr,port.GetRect)
+            and rawequal(hs,host.GetEffectiveScale) and rawequal(ps,port.GetEffectiveScale)
+            and rawequal(w,host.GetWidth) and rawequal(h,host.GetHeight)) then return end
+        local a,b,c,d=call(hr,host)
+        local l,t,x,y=call(pr,port)
+        local z,s=call(hs,host),call(ps,port)
+        local width,height=call(w,host),call(h,host)
+        if not (finite(a) and finite(b) and finite(c) and c>0 and finite(d) and d>0
+            and finite(l) and finite(t) and finite(x) and x>0 and finite(y) and y>0
+            and finite(z) and z>0 and finite(s) and s>0 and finite(width) and math.abs(c-width)<=.02
+            and finite(height) and math.abs(d-height)<=.02) then return end
+        return {a,b,c,d,l,t,x,y,z,s,width,height}
+    end
+    local measured=provider() and camera()
+    local shape=measured and modeWake.shape(snapshot.path)
+    local proof=shape and call(capture,snapshot,reader,cross)
+    local function valid()
+        if not (proof and type(proof)=="function" and provider() and modeWake.sameShape(shape)
+            and call(AT.GetSignedCrossAtlasPaintProof,snapshot.path)==cross and call(proof)==true) then return false end
+        local latest=camera()
+        if not latest then return false end
+        for i=1,#measured do if latest[i]~=measured[i] then return false end end
+        return true
+    end
+    if not valid() then revoke();return end
+    stockChartInk.serving={snapshot=snapshot,witness=valid,cross=cross}
+    local ok=pcall(AT.RenderWorldQuestRoute,"routed",-1,snapshot)
+    stockChartInk.serving=nil
+    if not ok then revoke() end
+end
+
 function AT.RefreshStockChartRouteInk(map,snapshot,capture)
     local old=stockChartInk.paint
     if stockChartInk.serving or not (old and old.map==map and old.path==snapshot.path
@@ -2625,6 +2705,10 @@ function AT.RefreshStockChartRouteInk(map,snapshot,capture)
     local selected=snapshot.selected
     if not (clean(selected) and type(selected)=="table" and finite(selected.map)) then return end
     local zone=selected.map
+    local cross=call(AT.GetSignedCrossAtlasPaintProof,snapshot.path)
+    if cross and cross.goal.map==zone and (old.id==zone and id==cross.map or old.id==cross.map and id==zone) then
+        return stockChartInk.sibling(old,map,snapshot,capture,id,cross)
+    end
     local maps=C_Map
     if not clean(maps) or type(maps)~="table" then return end
     local info,canvasHost=maps.GetMapInfo,old.canvas
@@ -2968,6 +3052,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     local modeInk=modeWake.serving
     modeInk=modeInk and rawequal(modeInk.snapshot,snapshot) and modeInk or nil
     local chartInk=stockChartInk.serving
+    local chartCross=chartInk and rawequal(chartInk.snapshot,snapshot) and chartInk.cross or nil
     chartInk=chartInk and rawequal(chartInk.snapshot,snapshot) and chartInk.witness or nil
     clearStitchedWake()
     local nav,kind
@@ -3495,8 +3580,8 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
                     end
                 end
             end
-            local cross=modeInk and modeInk.cross
-            if (chartInk or modeInk and not cross) and pt.map~=snapshot.selected.map then return end
+            local cross=chartCross or modeInk and modeInk.cross
+            if not cross and (chartInk or modeInk) and pt.map~=snapshot.selected.map then return end
             if cross then
                 local sample=cross.points[i]
                 if not sample or (pt.map~=cross.map and pt.map~=cross.goal.map) then return end
@@ -3666,7 +3751,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
                     if not extends then flush();headX,headY=startX,startY end
                     tailX,tailY=u,v
                 end
-            elseif chartInk or modeInk and (not modeInk.cross or pad or crossInvalid) then
+            elseif chartInk and (not chartCross or crossInvalid) or modeInk and (not modeInk.cross or pad or crossInvalid) then
                 suspendWorldProjection("world-map chart projection incomplete")
                 return
             elseif pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town or pad.nativeObjective or pad.cave or pad.nativeStage) then
