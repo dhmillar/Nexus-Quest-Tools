@@ -1,4 +1,4 @@
-## Nexus Quest Tools 1.5.1990
+## Nexus Quest Tools 1.5.1991
 
-- OpenMap’s controller view now keeps the same cave-staging notice as the stock map when you reach the verified outdoor stop for Scrimshank Redemption. It does not draw an indoor route.
-- Dungeon Browse now updates the selected quest’s required-tool note when the item is added to or removed from your bags. If the game can’t verify your inventory, the note doesn’t claim the tool is missing.
+- On verified stock Zephras pin routes, the minimap no longer draws a faint rejoin shortcut across a boundary the signed terrain graph blocks in both directions. The actual route and waypoint are unchanged.
+- Quest Search’s Map view now keeps the earned XP total current when you accept and turn in a quest that is already visible in a small filtered list.
