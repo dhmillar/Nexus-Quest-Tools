@@ -315,8 +315,7 @@ local function externalReadyPhase(q,node,place,result,who,review)
     local area=text(get(review,"area"))
     local x,y=get(review,"recipientX"),get(review,"recipientY")
     if not (get(node,"status")=="ready" and get(review,"phase")=="ready"
-        and externalReviewMatches(q,node,place,result,who,review) and map and actor and area and xy(x) and xy(y)
-        and call(C_QuestLog and C_QuestLog.GetQuestUiMapID,node.id,false)==map) then return end
+        and externalReviewMatches(q,node,place,result,who,review) and map and actor and area and xy(x) and xy(y)) then return end
     local rows=call(get(result,"capturedReadyPOIs"),map,node.id)
     if type(rows)~="table" or #rows>256 then return end
     local same
@@ -328,7 +327,7 @@ local function externalReadyPhase(q,node,place,result,who,review)
             same=true
         end
     end
-    if not same then return end
+    if not same or call(C_QuestLog and C_QuestLog.GetQuestUiMapID,node.id,false)~=map then return end
     return {phase="turn_in",map=map,point={phase="turn_in",map=map,x=x,y=y,name=actor},
         text=("Turn in to %s in %s (%.1f, %.1f)."):format(actor,area,x*100,y*100),passiveExternal=true}
 end
@@ -367,9 +366,8 @@ function AT.GetLevelGuideDungeonQuestDossier(cache,q,place,result,live,focus,rev
     local phase=node.id~=quest and focusedLivePhase(cache,scoped,place,result,who) or nil
     if not phase and node.id~=quest and not scoped and review then
         phase=externalObjectivePhase(q,node,place,result,who,review)
-        if not phase and #(cache.places or {})>0 then
-            phase=externalReadyPhase(q,node,place,result,who,review)
-        end
+        -- A proved current recipient does not depend on an old pickup map.
+        if not phase then phase=externalReadyPhase(q,node,place,result,who,review) end
     end
     if phase and phase.phase=="unknown" and (status=="Ready to turn in" or status=="Accepted · In progress") then
         status="Current phase not verified"

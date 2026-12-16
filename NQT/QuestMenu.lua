@@ -177,10 +177,10 @@ local function plainMapQuest(id)
         and not (IsShiftKeyDown and IsShiftKeyDown())
         and not (IsAltKeyDown and IsAltKeyDown())
 end
-local function plainMapClick(button,id)
+local function plainMapClick(button,id,stockProof)
     if button=="LeftButton" and plainMapQuest(id) and AT.FocusQuestFromWorldMap then
         if AT.InvalidateStitchedQuestClickLease then AT.InvalidateStitchedQuestClickLease(WorldMapFrame) end
-        AT.FocusQuestFromWorldMap(id)
+        AT.FocusQuestFromWorldMap(id,stockProof)
     end
 end
 
@@ -826,7 +826,23 @@ local function bindStockWorldMapQuestPin(pin,map)
             or (InCombatLockdown and InCombatLockdown()) then return end
         if readFrame(C_SuperTrack,"GetSuperTrackedQuestID")~=r.get then return end
         local ok,id=pcall(r.get)
-        if ok and validID(id) and id==r.id then plainMapClick(key,r.id) end
+        if not (ok and validID(id) and id==r.id) then return end
+        local stock=C_SuperTrack
+        local tracking=readFrame(stock,"IsSuperTrackingQuest")
+        local waypoint=readFrame(stock,"IsSuperTrackingUserWaypoint")
+        local function isReading(f,wanted)
+            local valid,value=pcall(f)
+            return valid and readable(value) and value==wanted
+        end
+        local function proof()
+            return rawequal(stock,C_SuperTrack) and rawequal(r.get,readFrame(stock,"GetSuperTrackedQuestID"))
+                and rawequal(tracking,readFrame(stock,"IsSuperTrackingQuest"))
+                and rawequal(waypoint,readFrame(stock,"IsSuperTrackingUserWaypoint"))
+                and r.db==AT.db and r.char==AT.char and map==WorldMapFrame
+                and isReading(tracking,true) and isReading(waypoint,false)
+        end
+        -- The proof describes this accepted Stock click, not the pooled pin's later contents.
+        plainMapClick(key,r.id,proof() and proof or nil)
     end
     -- A pre-release recycle invalidates the press. Inside the accepted
     -- action the ready ID instead survives native release/reacquire, and

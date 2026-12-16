@@ -773,11 +773,12 @@ end
 function AT.ToggleQuestHUDManualFocus(id)
     local releasedPickup
     if manualHUDQuest==id and validID(id) then
-        retiringManual,manualHUDQuest,manualWasReady,manualFromMap=manualHUDQuest,nil,nil,nil
+        retiringManual,manualHUDQuest,manualWasReady,manualFromMap,runtime.stockHUDInk=manualHUDQuest,nil,nil,nil,nil
     elseif manualEligible(id) then
         manualHUDQuest,manualWasReady,manualFromMap=id,completed(id),nil
         releasedPickup=call(AT.ReleaseLevelGuideJourneyPickup)==true
     else return false end
+    runtime.stockHUDInk=nil
     retireCrossWalkForManual(id)
     AT.RefreshQuests(true)
     if AT.RefreshQuestRoute then AT.RefreshQuestRoute() end
@@ -787,7 +788,7 @@ end
 
 function AT.ResumeNearestQuestTracking()
     if not Q or not AT.db or not AT.db.enabled then return false end
-    runtime.zoneArrival,runtime.zoneFirstWalk=nil,nil
+    runtime.zoneArrival,runtime.zoneFirstWalk,runtime.stockHUDInk=nil,nil,nil
     local order=trackingOrder()
     if order and #order>0 then AT.char.questOrderPaused=true end
     if manualHUDQuest then retiringManual=manualHUDQuest end
@@ -802,8 +803,16 @@ end
 
 -- Record actual map clicks separately from Blizzard's transient map details
 -- selection; closing the map must not cancel explicit navigation.
-function AT.FocusQuestFromWorldMap(id)
+-- Read-only scope used only to retire authenticated world-map pixels.
+function AT.GetExplicitStockHUDInkProof(id)
+    local proof=runtime.stockHUDInk
+    if proof and manualFromMap==true and manualHUDQuest==id and not manualWasReady
+        and call(proof)==true and call(S and S.GetSuperTrackedQuestID)==id then return proof end
+end
+
+function AT.FocusQuestFromWorldMap(id,stockProof)
     if not manualEligible(id,true) then return false end
+    runtime.stockHUDInk=isType(stockProof,"function") and stockProof or nil
     retireCrossWalkForManual(id)
     restoreMapQuestOnce=id
     local unchanged=manualHUDQuest==id and manualFromMap==true and AT.GetQuestHUDManualFocus()
@@ -823,6 +832,7 @@ end
 -- Keep only explicit NQT route intent here; OpenMap owns its native click.
 function AT.FocusQuestFromOpenMap(id)
     if (InCombatLockdown and InCombatLockdown()) or not manualEligible(id,true) then return false end
+    runtime.stockHUDInk=nil
     retireCrossWalkForManual(id)
     local previous=runtime.openMapObjectiveChoice
     if manualHUDQuest~=id or manualFromMap~="openmap" or not previous
@@ -956,7 +966,7 @@ local function run(early)
         runtime.autoAlternate,reassertMapQuestOnce=nil,nil
     elseif not earlyCensusScope(early) then return false end
     if not db or not Q or (InCombatLockdown and InCombatLockdown()) then return end
-    if not db.enabled then manualHUDQuest,manualWasReady,retiringManual,manualFromMap=nil,nil,nil,nil; release(); return end
+    if not db.enabled then manualHUDQuest,manualWasReady,retiringManual,manualFromMap,runtime.stockHUDInk=nil,nil,nil,nil,nil; release(); return end
     local order=AT.char and AT.char.trackingOrder
     if db.autoFocus~=true and focus and not manualHUDQuest and not focusFromOrder then
         release()
@@ -967,7 +977,7 @@ local function run(early)
     if hasWaypoint and hasWaypoint() then runtime.autoFallback=nil;return end
     if AT.GetLevelGuideRoutePoint and call(AT.GetLevelGuideRoutePoint) then runtime.autoFallback=nil;return end
     if manualHUDQuest and not AT.GetQuestHUDManualFocus() then
-        retiringManual,manualHUDQuest,manualWasReady,manualFromMap=manualHUDQuest,nil,nil,nil
+        retiringManual,manualHUDQuest,manualWasReady,manualFromMap,runtime.stockHUDInk=manualHUDQuest,nil,nil,nil,nil
     end
     -- Ready cleanup consults only native watches. When there is no focus
     -- or ordered work, do not rescan the full log or the Rank Quest cache.
@@ -4205,7 +4215,7 @@ function AT.ForgetRemovedQuest(id)
         end
     end
     if id==manualHUDQuest then
-        retiringManual,manualHUDQuest,manualWasReady,manualFromMap=manualHUDQuest,nil,nil,nil
+        retiringManual,manualHUDQuest,manualWasReady,manualFromMap,runtime.stockHUDInk=manualHUDQuest,nil,nil,nil,nil
         changed=true
     end
     if changed and AT.RefreshQuestRoute then AT.RefreshQuestRoute() end

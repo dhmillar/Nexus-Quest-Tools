@@ -2766,7 +2766,8 @@ function AT.WithdrawOldStockQuestInk(map,snapshot)
     local r=stockChartInk.quest
     if not (r and rawequal(r.map,map) and rawequal(map,WorldMapFrame) and rawequal(r.snapshot,snapshot)
         and rawequal(r.art,overlay) and rawequal(r.canvas,canvas) and rawequal(r.maps,C_Map) and rawequal(r.stock,C_SuperTrack)
-        and rawequal(r.character,AT.char) and rawequal(r.settings,AT.db) and r.character.questSuperOwned==r.quest
+        and rawequal(r.character,AT.char) and rawequal(r.settings,AT.db)
+        and (r.hud or r.character.questSuperOwned==r.quest)
         and rawequal(r.display,map.GetMapID) and rawequal(r.visible,map.IsVisible) and rawequal(r.host,map.GetCanvas)
         and rawequal(r.info,r.maps.GetMapInfo) and rawequal(r.best,r.maps.GetBestMapForUnit)
         and rawequal(r.has,r.maps.HasUserWaypoint) and rawequal(r.pin,r.maps.GetUserWaypoint)
@@ -2793,6 +2794,7 @@ function AT.WithdrawOldStockQuestInk(map,snapshot)
     local oldKind,oldParent=r.kind,r.parent
     if r.id~=r.goal.map and not (r.id==root and oldKind==continent and oldParent==947) then return end
     if r.id==r.goal.map and not (oldKind==zone and oldParent==root) then return end
+    if r.hud and (r.id~=r.goal.map or id~=(root==1414 and 1415 or 1414)) then return end
     if id~=r.goal.map then
         local k,p=chart(id)
         if k~=continent or p~=947 then return end
@@ -2804,6 +2806,35 @@ function AT.WithdrawOldStockQuestInk(map,snapshot)
         or type(r.pin)~="function" then return end
     local ok,pin=pcall(r.pin)
     if not ok or not ordinaryStockNil(pin) or stockChartInk.quest~=r or call(r.display,map)~=id then return end
+    if r.hud then
+        local source=AT.GetExplicitStockHUDInkProof
+        local epochRead=AT.GetSignedOverviewPinEpoch
+        local owner,epoch=call(epochRead)
+        local log=C_QuestLog
+        local x,y,z,world
+        if rawequal(r.body,UnitPosition) then
+            local good,a,b,c,d=pcall(r.body,"player")
+            if good then x,y,z,world=a,b,c,d end
+        end
+        if not (rawequal(source,r.hudRead) and rawequal(call(source,r.quest),r.hud)
+            and rawequal(epochRead,r.epochRead) and ordinaryStockNil(owner) and epoch==r.epoch
+            and rawequal(log,r.log) and call(log and log.IsOnQuest,r.quest)==true
+            and call(log.ReadyForTurnIn,r.quest)==false and call(IsFalling)==false
+            and call(UnitIsDeadOrGhost,"player")==false
+            and finite(x) and finite(y) and finite(z) and finite(world) and world==(root==1414 and 1 or 0)
+            and rawequal(r.port,map.ScrollContainer) and measurable(r.port)) then return end
+        local al,ab,aw,ah=call(canvas.GetRect,canvas)
+        local pl,pb,pw,ph=call(r.port.GetRect,r.port)
+        local as,ps=call(canvas.GetEffectiveScale,canvas),call(r.port.GetEffectiveScale,r.port)
+        if not (finite(al) and finite(ab) and finite(aw) and aw>0 and finite(ah) and ah>0
+            and finite(pl) and finite(pb) and finite(pw) and pw>0 and finite(ph) and ph>0
+            and finite(as) and as>0 and finite(ps) and ps>0) then return end
+        local p=call(r.maps.GetPlayerMapPosition,r.goal.map,"player")
+        local u,v=call(function() return p:GetXY() end)
+        if not (fraction(u,v) and (u~=0 or v~=0)
+            and call(AT.IsRecoveredWaypointOriginGround,{map=r.goal.map,x=u,y=v},world,x,y,z)==true
+            and stockChartInk.quest==r and call(r.display,map)==id) then return end
+    end
     stockChartInk.quest=nil
     call(r.art.Hide,r.art)
     worldRouteDisplay="stock quest chart changed"
@@ -4070,13 +4101,18 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         overlay.nqtDunemaulMuted=mute
     end
     if text or used>0 then overlay:Show() else overlay:Hide() end
-    if used>0 and kind=="nearby" and nav==quest and status=="routed" and walk
+    if used>0 and (kind=="nearby" or kind=="hud") and nav==quest and status=="routed" and walk
         and not (turnIn or guide or flight or pad or m or stitch or ownCanvas or chartInk or modeInk
             or recoveryUsed or snapshot.caveStaging or snapshot.zeppelinStop or snapshot.metricWitness)
         and ordinaryStockNil(OpenMapAPI) and ordinaryStockNil(OpenMap) and ordinaryStockNil(MapWiseAPI)
-        and type(AT.char)=="table" and AT.char.questSuperOwned==quest and C_SuperTrack and snapshot.quest==quest then
+        and type(AT.char)=="table" and C_SuperTrack and snapshot.quest==quest then
         local goal,path=snapshot.selected,snapshot.path
-        if goal and fraction(goal.x,goal.y) and finite(goal.map) and path and path.roadAware==false
+        local hudRead=kind=="hud" and goal and id==goal.map and AT.GetExplicitStockHUDInkProof
+        local hud=call(hudRead,quest)
+        local epochRead=hud and AT.GetSignedOverviewPinEpoch
+        local owner,epoch=call(epochRead)
+        if (kind=="nearby" and AT.char.questSuperOwned==quest or hud and ordinaryStockNil(owner) and finite(epoch))
+            and goal and fraction(goal.x,goal.y) and finite(goal.map) and path and path.roadAware==false
             and path.navVersion=="NQTDB-dry-multiworld-faction-1"
             and not (path.verifiedDryFeeder or path.continentProjectionCarrier or path.durotarFloorArc or path.teldrassilFloorArc)
             and (id==goal.map or id==1414 or id==1415) then
@@ -4088,7 +4124,8 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
                 character=AT.char,settings=AT.db,maps=C_Map,stock=C_SuperTrack,
                 display=map.GetMapID,visible=map.IsVisible,host=map.GetCanvas,info=C_Map.GetMapInfo,
                 best=C_Map.GetBestMapForUnit,has=C_Map.HasUserWaypoint,pin=C_Map.GetUserWaypoint,
-                focus=C_SuperTrack.GetSuperTrackedQuestID,build=GetBuildInfo}
+                focus=C_SuperTrack.GetSuperTrackedQuestID,build=GetBuildInfo,
+                hud=hud,hudRead=hudRead,epochRead=epochRead,epoch=epoch,body=UnitPosition,log=C_QuestLog,port=map.ScrollContainer}
         end
     end
     if used==0 and clippedStrokes then armClippedStitchedPin(map,stitch,id,port,snapshot,w,h,clippedStrokes) end

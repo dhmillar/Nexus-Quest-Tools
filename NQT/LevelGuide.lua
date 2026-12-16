@@ -20511,13 +20511,14 @@ local function buildWindow()
         local focused=d and d.focus~=d.id
         local phase=focused and d.focusPhase
         local showMap=d and (focused and phase or not focused and not q.dungeonReference and (q.held or #d.places>0))
-        if not showMap then self.dungeonDossierMap=nil end
+        local readyOnly=phase and phase.passiveExternal and phase.phase=="turn_in" and #d.places==0
+        if not showMap or readyOnly then self.dungeonDossierMap=nil end
         local choices=d and #d.places or 0
         -- A linked quest's current phase takes precedence over its old
         -- starter. Historical Pickup is a deliberate, persistent choice.
         self.dungeonDossierShowing=d and (self.dungeonDossierMap
             or (focused and phase or not focused and q.held) and "quest" or "pickup") or nil
-        self.dungeonDossierToggle:SetShown(not not showMap)
+        self.dungeonDossierToggle:SetShown(not not showMap and not readyOnly)
         self.dungeonDossierToggle.caption:SetText(self.dungeonDossierShowing=="quest" and "Pickup map"
             or phase and (phase.phase=="turn_in" and "Turn-in map" or "Current phase")
             or q and q.held and (q.status=="Turn in" and "Turn-in map" or "Objectives") or "Overview")
