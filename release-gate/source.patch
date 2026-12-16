@@ -1,76 +1,79 @@
-diff --git a/NQT/LevelGuideDungeonQuestDetail.lua b/NQT/LevelGuideDungeonQuestDetail.lua
---- a/NQT/LevelGuideDungeonQuestDetail.lua
-+++ b/NQT/LevelGuideDungeonQuestDetail.lua
-@@ -278,27 +278,44 @@
-     cache.livePhase={row=q,phase=phase,view=view}
-     return view
+diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -17459,6 +17459,22 @@
+         and press.tracking==trackedGiver and press.native==safe(C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID)
+         and press.manual==safe(AT.GetQuestHUDManualFocus)
  end
---- A locked dungeon quest can have an outdoor predecessor absent from
---- that dungeon's catalog. Use only its freshly computed scoped Review
---- receipt and a matching captured native recipient, never a starter.
--local function externalReadyPhase(q,node,place,result,who,review)
-+-- A selected hard prerequisite can be outside this dungeon's census.
-+-- Use only the current Browse Review's exact quest and character context.
-+local function externalReviewMatches(q,node,place,result,who,review)
-     local stamp=get(result,"levelingOfferIdentity")
-     local faction=call(UnitFactionGroup,"player")
-     local level=get(stamp,"level")
-     local raw=get(stamp,"rawMapID")
--    local map=id(get(review,"recipientMap"))
--    local actor=text(get(review,"actor"))
--    local area=text(get(review,"area"))
--    local x,y=get(review,"recipientX"),get(review,"recipientY")
--    if not (get(node,"status")=="ready" and get(review,"phase")=="ready"
--        and get(review,"priorID")==node.id and text(node.title)==get(review,"priorName")
-+    return get(review,"priorID")==node.id and text(node.title)==get(review,"priorName")
-         and get(review,"blockedID")==q.id and text(q.name)==get(review,"blockedName")
-         and get(review,"place")==place.id and get(review,"owner")==AT.char and get(stamp,"owner")==AT.char
-         and get(review,"guid")==who and get(stamp,"guid")==who and (faction=="Alliance" or faction=="Horde")
-         and get(review,"faction")==faction and get(stamp,"faction")==faction
-         and id(level) and level==get(review,"level") and level==get(result,"level") and level==call(UnitLevel,"player")
-         and id(raw) and raw==get(review,"raw") and raw==call(C_Map and C_Map.GetBestMapForUnit,"player")
--        and map and actor and area and xy(x) and xy(y)
++-- Dungeon Browse recycles the visible quest buttons as the native log
++-- reorders. A mouse release must not inspect a different quest/phase.
++function AT.SameDungeonBrowsePickQuest(press,q)
++    return press and q and q.id==press.id and q.status==press.status and q.held==press.held
++        and q.dungeonCatalogState==press.state and q.dungeonCatalogText==press.caption
 +end
-+local function externalObjectivePhase(q,node,place,result,who,review)
-+    if not (get(node,"status")=="in_progress" and get(review,"phase")=="objectives"
-+        and externalReviewMatches(q,node,place,result,who,review)) then return end
-+    local lead=text(get(review,"label")) or ("Finish the objectives for "..node.title..".")
-+    local proof=get(review,"objective")
-+    local map=id(get(proof,"map"))
-+    local area=text(get(proof,"area"))
-+    local x,y=get(proof,"x"),get(proof,"y")
-+    if map and area and xy(x) and xy(y) then
-+        return {phase="objectives",map=map,point={phase="objectives",map=map,x=x,y=y,name="Current prerequisite objective"},
-+            text=lead.."\n"..(text(get(proof,"objective")) or ("Current objective in "..area..".")),passiveExternal=true}
-+    end
-+    -- The past pickup may be inspected explicitly, but must not stand in
-+    -- for a missing current objective location.
-+    return {phase="objectives",text=lead.."\nObjective location not verified. Check your quest log.",passiveExternal=true}
++function AT.SameDungeonBrowsePick(w,row,press)
++    return press and w.mode=="dungeons" and w.browseLayer:IsShown() and row:IsVisible()
++        and AT.SameDungeonBrowsePickQuest(press,row.record)
++        and w.renderedPlaceID==press.place and w.questKind==press.kind and w.hideHeld==press.hideHeld
++        and AT.char==press.owner and safe(UnitGUID,"player")==press.guid
++        and safe(M and M.GetBestMapForUnit,"player")==press.raw and safe(UnitFactionGroup,"player")==press.faction
++        and safe(UnitLevel,"player")==press.level and w.search:GetText()==press.search
++        and w.low:GetText()==press.low and w.high:GetText()==press.high
 +end
-+local function externalReadyPhase(q,node,place,result,who,review)
-+    local map=id(get(review,"recipientMap"))
-+    local actor=text(get(review,"actor"))
-+    local area=text(get(review,"area"))
-+    local x,y=get(review,"recipientX"),get(review,"recipientY")
-+    if not (get(node,"status")=="ready" and get(review,"phase")=="ready"
-+        and externalReviewMatches(q,node,place,result,who,review) and map and actor and area and xy(x) and xy(y)
-         and call(C_QuestLog and C_QuestLog.GetQuestUiMapID,node.id,false)==map) then return end
-     local rows=call(get(result,"capturedReadyPOIs"),map,node.id)
-     if type(rows)~="table" or #rows>256 then return end
-@@ -348,8 +365,11 @@
-         item=itemStarter(node.id,result,scoped,cache.reason,who)
-     end
-     local phase=node.id~=quest and focusedLivePhase(cache,scoped,place,result,who) or nil
--    if not phase and node.id~=quest and not scoped and review and #(cache.places or {})>0 then
--        phase=externalReadyPhase(q,node,place,result,who,review)
-+    if not phase and node.id~=quest and not scoped and review then
-+        phase=externalObjectivePhase(q,node,place,result,who,review)
-+        if not phase and #(cache.places or {})>0 then
-+            phase=externalReadyPhase(q,node,place,result,who,review)
++
+ function AT.CancelDungeonBrowseTrackPress(w)
+     local button=w.dungeonTrackButton
+     if not button then return end
+@@ -18213,6 +18229,9 @@
+     w.questEmpty:SetShown(#list==0)
+     for i,row in ipairs(w.quests) do
+         local q=i<=questLimit and list[w.questOffset+i-1] or nil
++        if row.dungeonBrowsePick and not AT.SameDungeonBrowsePickQuest(row.dungeonBrowsePick,q) then
++            row.dungeonBrowsePick=false -- do not restore a press after recycling this slot
 +        end
-     end
-     if phase and phase.phase=="unknown" and (status=="Ready to turn in" or status=="Accepted · In progress") then
-         status="Current phase not verified"
+         row:SetShown(q~=nil)
+         row.record=q
+         if q then
+@@ -20313,7 +20332,30 @@
+     for i=1,24 do
+         local row=CreateFrame("Button",nil,browse)
+         row:EnableMouse(true);row:RegisterForClicks("LeftButtonUp")
+-        row:SetScript("OnClick",function(self)
++        row:SetScript("OnMouseDown",function(self,key)
++            if key~="LeftButton" then return end
++            self.dungeonBrowsePick=nil
++            if w.mode~="dungeons" then return end
++            self.dungeonBrowsePick=false
++            local q=self.record
++            local guid=safe(UnitGUID,"player")
++            if not (q and positive(q.id) and self:IsVisible() and w.browseLayer:IsShown()
++                and validName(w.renderedPlaceID) and type(AT.char)=="table" and validName(guid)) then return end
++            self.dungeonBrowsePick={id=q.id,status=q.status,held=q.held,state=q.dungeonCatalogState,
++                caption=q.dungeonCatalogText,place=w.renderedPlaceID,kind=w.questKind,hideHeld=w.hideHeld,
++                owner=AT.char,guid=guid,raw=safe(M and M.GetBestMapForUnit,"player"),faction=safe(UnitFactionGroup,"player"),
++                level=safe(UnitLevel,"player"),search=w.search:GetText(),low=w.low:GetText(),high=w.high:GetText()}
++        end)
++        row:HookScript("OnHide",function(self)
++            if self.dungeonBrowsePick~=nil then self.dungeonBrowsePick=false end
++        end)
++        row:SetScript("OnClick",function(self,key,down)
++            local press
++            if key=="LeftButton" and not down then
++                press=self.dungeonBrowsePick
++                self.dungeonBrowsePick=nil
++                if press~=nil and not AT.SameDungeonBrowsePick(w,self,press) then return end
++            end
+             if not self.record then return end
+             menu:Hide()
+             if w.mode=="dungeons" and w:HasDungeonBrowseLogChanged(w.renderedPlaceID or w.selection,self.record.id) then
+@@ -20324,6 +20366,7 @@
+                             local rows=safe(AT.GetDungeonBrowseCatalog,p,false) or AT.GetDungeonGuideQuestList(p,false)
+                             for _,q in ipairs(rows) do
+                                 if q.id==id then
++                                    if press and not AT.SameDungeonBrowsePickQuest(press,q) then render();return end
+                                     selectGuideQuest(w,q,true)
+                                     -- A confirmed phase can reorder a long visible list.
+                                     -- Let the standard Browse reveal only this same choice.
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -78,160 +81,87 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1968
-+## Version: 1.5.1969
+-## Version: 1.5.1969
++## Version: 1.5.1970
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Quests.lua b/NQT/Quests.lua
---- a/NQT/Quests.lua
-+++ b/NQT/Quests.lua
-@@ -3115,6 +3115,48 @@
-         and call(InCombatLockdown)==false and call(IsIndoors)==false and call(IsInInstance)==false then
-         call(AT.RefreshQuestRoute)
-     end
-+end
-+
-+-- A tagged Field Sampling update can attest credit for its measured old spot.
-+-- Typed rows and a separately paired current native marker are required.
-+function AT.ReadTanarisSamplingAdvance(old)
-+    if type(old)~="table" or old.map~=1446 then return end
-+    local nextPoint=AT.ReadAutomaticExteriorPoint(654,1446,"nearby")
-+    if not nextPoint or nextPoint.x==old.x and nextPoint.y==old.y then return end
-+    local refs=AT.NQTDB and AT.NQTDB.TargetedItemApproaches
-+    refs=refs and refs[654]
-+    local live=call(Q.GetQuestObjectives,654)
-+    if not refs or not isType(live,"table") or #live~=4 then return end
-+    local prior,current
-+    for i=1,3 do
-+        local row=refs[i]
-+        local point=row and row[4] and row[4][1]
-+        if type(point)~="table" or point[1]~=1446 then return end
-+        if old.x==point[2] and old.y==point[3] then prior=row end
-+        if nextPoint.x==point[2] and nextPoint.y==point[3] then current=row end
-+    end
-+    if not prior or not current then return end
-+    local credited,pending,seen=false,false,{}
-+    for _,o in ipairs(live) do
-+        if field(o,"type")~="item" then return end
-+        local item,blocked=liveObjectiveID(654,o,"item")
-+        local record=field(o,"objectiveID")
-+        local alias=rawget(o,"objectiveId")
-+        if blocked or not validID(item) or not validID(record) or not ordinary(alias) or alias~=nil and alias~=record or seen[item] then return end
-+        seen[item]=true
-+        local required,done,count=field(o,"numRequired"),field(o,"finished"),field(o,"numFulfilled")
-+        if item==8523 then
-+            if record~=380424 or required~=1 or done~=true or count~=1 then return end
-+        else
-+            local row
-+            for i=1,3 do if refs[i][2]==item and refs[i][6]==record then row=refs[i];break end end
-+            if not row or required~=row[3] or type(done)~="boolean" or not finite(count)
-+                or count<0 or count>required or count%1~=0 or done~=(count==required) then return end
-+            if row==prior then credited=done end
-+            if row==current then pending=not done end
-+        end
-+    end
-+    if credited and pending and seen[8523] then return nextPoint end
- end
- 
- -- A selected native objective can resume its own exterior route after
-diff --git a/NQT/Route.lua b/NQT/Route.lua
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -5549,6 +5549,12 @@
-             -- These QuestLog signals cannot provide a map pin, objective
-             -- point, or turn-in recipient. They only wake existing proof.
-             local token=call(AT.GetWarmAutomaticNativeQuestRouteToken,true)
-+            if not token and event=="QUEST_WATCH_UPDATE" and finite(questID) and questID==654 and ordinary(nextMap) and nextMap==nil
-+                and scopeQuest==654 and statusQuest==654 and routeStatus=="routed" and painted
-+                and selectionSource=="nearby" and not (scopeTurnIn or exteriorWake) then
-+                selectedTaxiEvents.sampling=selectedTaxiEvents.sampling or call(AT.GetWarmAutomaticNativeQuestRouteToken)
-+                if not selectedTaxiEvents.sampling then return end
-+            else
-             local tagged=event=="QUEST_WATCH_UPDATE"
-             local matches=tagged and finite(questID) and questID==scopeQuest
-             local currentSignal=matches or not tagged and ordinary(questID) and questID==nil
-@@ -5567,6 +5573,7 @@
-                 if not ready or ready.quest~=scopeQuest then return end
-                 firstReady=ready
-             else return end
-+            end
-         else
-             normalEvent=true
-             local switchChart
-@@ -5664,6 +5671,8 @@
-             eventPending=nil
-             local normal,changed,path,previous,pose,ready,initial,visible,packet=normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake,movingReady,firstReady,visibleReady,visiblePacket
-             local pendingWaypoint,interior=questWaypoint,interiorWake
-+            local sampling=selectedTaxiEvents.sampling
-+            selectedTaxiEvents.sampling=nil
-             local readyRole=selectedTaxiEvents.readyRole
-             selectedTaxiEvents.readyRole=nil
-             local selectedNotice=not selectedTaxiEvents.conflict and selectedTaxiEvents.notice
-@@ -5705,6 +5714,10 @@
-                 if not wake and not advanced and pendingWaypoint
-                     and call(AT.WakeWarmAutomaticNativeQuestRoute,pendingWaypoint,true)==true then
-                     advanced,previous=true,pendingWaypoint
-+                end
-+                if not (normal or wake or advanced or watched or interior or endpoint) and sampling
-+                    and call(AT.WakeTanarisSamplingWatchRoute,sampling)==true then
-+                    advanced=true
-                 end
-                 -- Never hold the old path across a just-proven goal change,
-                 -- including when player coordinates briefly aren't readable.
+diff --git a/NQT/NQTDBWalking.lua b/NQT/NQTDBWalking.lua
+--- a/NQT/NQTDBWalking.lua
++++ b/NQT/NQTDBWalking.lua
+@@ -5088,13 +5088,45 @@
+                                 and (a[1]==9401 and a[2]==8149 or a[1]==9383 and a[2]==8101))
+                             or (w==1 and from.map==1441 and to.map==1446 and a[1]==9872 and a[2]==11347
+                                 and b[1]==9870 and b[2]==11562))))
++            -- A partial route never gains authority from one temporary nil.
++            -- Admit the signed, directional stock waypoints only: retry the
++            -- identical measured job after both charts reported a clean gap
++            -- and at least one can round-trip the exact missing vertex again.
++            local dual=retryScope and pinTarget and leg.maps and leg.pinOnly and leg.forwardOnly
++                and not (leg.questOnly or rev or midX or tail or secondRestart) and first==1
++                and from.map~=to.map and i==a[1] and j==a[2] and I==b[1] and J==b[2]
++                and (x-a[4])^2+(y-a[5])^2<=.002^2 and (X-b[4])^2+(Y-b[5])^2<=.002^2
++                and ((w==1 and ((from.map==1444 and to.map==1443) or (from.map==1443 and to.map==1444)
++                    or (from.map==1441 and to.map==1446) or (from.map==1446 and to.map==1441)
++                    or (from.map==1411 and to.map==1413) or (from.map==1413 and to.map==1411)))
++                    or (w==0 and ((from.map==1425 and to.map==1424)
++                    or (from.map==1429 and to.map==1436) or (from.map==1437 and to.map==1417))))
+             local function push(X,Y,v)
+                 if intersects(h.rows,x,y,X,Y) then return false end
+                 local dl=sqrt((X-x)^2+(Y-y)^2)
+                 if dl>.00001 then
+-                    local projected=v or projectOut(w,X,Y,from.map)
++                    local projected,missing,firstBlank
++                    if dual and not v then projected,missing,firstBlank=projectOut(w,X,Y,from.map,true)
++                    else projected=v or projectOut(w,X,Y,from.map) end
+                     if not projected and leg.maps then
+-                        if retry then
++                        if dual then
++                            local secondBlank
++                            projected,missing,secondBlank=projectOut(w,X,Y,to.map,true)
++                            if not projected and firstBlank and secondBlank then
++                                local firstChart,secondChart=from.map,to.map
++                                return false,function(px,py,pz,pw,owner)
++                                    if not retryScope(owner,px,py,pz,pw) then return false end
++                                    local function restored(chart)
++                                        local p=projectOut(w,X,Y,chart,true)
++                                        if not p then return false end
++                                        local world,x,y=project(p)
++                                        return world==w and finite(x) and finite(y) and (x-X)^2+(y-Y)^2<=.02^2
++                                    end
++                                    return restored(firstChart) or restored(secondChart)
++                                end
++                            end
++                        elseif not retry then projected=projectOut(w,X,Y,to.map) end
++                        if retry and not dual then
+                             local missing,blank
+                             projected,missing,blank=projectOut(w,X,Y,to.map,true)
+                             if blank and not projected then
+@@ -5104,7 +5136,7 @@
+                                         and projectOut(w,X,Y,chart,true)~=nil
+                                 end
+                             end
+-                        else projected=projectOut(w,X,Y,to.map) end
++                        end
+                     end
+                     if not projected then return false end
+                     d=d+dl;p[#p+1]=projected;c[#p]=d
 diff --git a/NQT/Walking.lua b/NQT/Walking.lua
 --- a/NQT/Walking.lua
 +++ b/NQT/Walking.lua
-@@ -2512,6 +2512,52 @@
-     clear()
-     lastPublished,lastRouteProgress=nil,nil
-     return true
-+end
-+
-+-- No extra sampling on ordinary polls. Only the tagged credit callback
-+-- can wake the exact published stock-owned route ahead of the usual census.
-+function AT.WakeTanarisSamplingWatchRoute(c)
-+    local old=c and c.autoAuthority
-+    local job=lastPublished
-+    local claim=c and c.warmNative
-+    local now=time()
-+    if not (c and c==candidateCache and c.quest==654 and c.map==1446 and not (c.turnIn or c.stale)
-+        and old and old.map==1446 and job and job.path and not job.road and job.quest==654
-+        and exactDryRetryGoal(job.autoAuthority,old) and exactDryRetryGoal(job.target,old)
-+        and claim and claim.generation==warmNativeGeneration and rawequal(claim.owner,AT.char)
-+        and rawequal(claim.settings,AT.db) and rawequal(claim.maps,C_Map)
-+        and rawequal(claim.stock,C_SuperTrack) and rawequal(claim.log,C_QuestLog)
-+        and finite(now) and now>=c.at and now-c.at<=.8) then return false end
-+    local scope,method=state,AT.ReadTanarisSamplingAdvance
-+    local function current()
-+        local _,build=safe(GetBuildInfo)
-+        local side=safe(UnitFactionGroup,"player")
-+        if not clean(C_SuperTrack) or type(C_SuperTrack)~="table" then return false end
-+        for _,name in ipairs(postCreditStockConflicts) do
-+            local reader=rawget(C_SuperTrack,name)
-+            if not clean(reader) or type(reader)=="function" and safe(reader)~=false then return false end
-+        end
-+        local types=Enum and Enum.SuperTrackingType
-+        if types and types.Quest~=nil then
-+            local kind=safe(C_SuperTrack.GetHighestPrioritySuperTrackingType)
-+            if not clean(kind) or kind~=types.Quest then return false end
-+        end
-+        return rawequal(candidateCache,c) and rawequal(lastPublished,job) and rawequal(state,scope)
-+            and rawequal(method,AT.ReadTanarisSamplingAdvance)
-+            and rawequal(claim.owner,AT.char) and rawequal(claim.settings,AT.db)
-+            and rawequal(claim.maps,C_Map) and rawequal(claim.stock,C_SuperTrack) and rawequal(claim.log,C_QuestLog)
-+            and warmNativeGeneration==claim.generation and ownAutoQuest(654,"nearby")
-+            and clean(build) and (build=="71139" or build=="71309" or build=="71346")
-+            and clean(side) and side==claim.side and (side=="Horde" or side=="Alliance")
-+            and safe(C_Map.GetBestMapForUnit,"player")==1446 and verifiedOutdoors()
-+            and safe(InCombatLockdown)==false and not travelSuspension()
-+            and clean(OpenMap) and OpenMap==nil and clean(OpenMapAPI) and OpenMapAPI==nil
-+            and clean(MapWiseAPI) and MapWiseAPI==nil and safe(AT.HasPriorityWaypoint)==false
-+    end
-+    if not current() then return false end
-+    local point=safe(method,old)
-+    if not point or safe(AT.IsBundledColdOutdoorPin,point,1)~=true or not current() then return false end
-+    return currentTargets(654,1446,true,{cache=c,point=point,revalidate=current})~=nil
- end
- 
- function AT.WakeWarmAutomaticNativeQuestRoute(expected,waypointOnly)
+@@ -6654,8 +6654,13 @@
+             and not (from.surveyedNarrowOrigin or from.manualTaxiPaint or from.coldCapitalSource)
+             and ((originWorld==1 and ((from.map==1444 and nativeRestart.map==1443)
+                     or (from.map==1443 and nativeRestart.map==1444)
+-                    or (from.map==1441 and nativeRestart.map==1446)))
+-                or (originWorld==0 and from.map==1425 and nativeRestart.map==1424)) then
++                    or (from.map==1441 and nativeRestart.map==1446)
++                    or (from.map==1446 and nativeRestart.map==1441)
++                    or (from.map==1411 and nativeRestart.map==1413)
++                    or (from.map==1413 and nativeRestart.map==1411)))
++                or (originWorld==0 and ((from.map==1425 and nativeRestart.map==1424)
++                    or (from.map==1429 and nativeRestart.map==1436)
++                    or (from.map==1437 and nativeRestart.map==1417)))) then
+             state.surveyedChartRaw={map=nativeRestart.map,x=nativeRestart.x,y=nativeRestart.y}
+         end
+         if quest==WAYPOINT_ID and not road and (from.map==1442 or from.map==1445 or from.map==1444)
