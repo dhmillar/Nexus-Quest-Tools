@@ -2429,7 +2429,7 @@ function runtime.dunemaulCredit(proof,o)
     proof[mob]=finished
 end
 
-function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone,includeMatchedObjectives,strictIdentity,liveSnapshot,routeProgress,dunemaulProof)
+function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone,includeMatchedObjectives,strictIdentity,liveSnapshot,routeProgress,dunemaulProof,pointWitness)
     local db=AT.NQTDB
     local refs=db and db.ObjectiveSpots and db.ObjectiveSpots[id]
     local objects=db and db.ObjectPickupApproaches and db.ObjectPickupApproaches[id]
@@ -2497,8 +2497,10 @@ function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone,includeMatchedObj
                 end
             end
             local fulfilled=routeProgress==true and (typ=="item" or typ=="monster") and field(o,"numFulfilled")
+            local pointPending=pointWitness and typ=="object" and field(o,"numFulfilled")
             b[#b+1]={index=liveIndex,typed=typed,record=record,invalidRecord=invalid,blocked=blocked,unfinished=field(o,"finished")==false,
                 routeCountFull=finite(fulfilled) and fulfilled==field(o,"numRequired"),
+                exactObjectPending=finite(pointPending) and pointPending==0,
                 label=withLabel[key] and not typed and not record and not invalid and not blocked and exactObservedCreditLabel(o) or nil}
         end
     end
@@ -2530,7 +2532,13 @@ function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone,includeMatchedObj
                     if xyValid(p[2],p[3]) then
                         local accepted=p[1]==map or allowOffZone and matches==1
                         if marked.unfinished and not walkExcluded then
-                            if p[1]==map then points[#points+1]=p
+                            if p[1]==map then
+                                points[#points+1]=p
+                                if pointWitness and marked.exactObjectPending and matches==1 and entry.requireIdentity and r[1]=="object"
+                                    and r[3]==1 and #r[4]==1 and validID(r[6]) and marked.typed==r[2]
+                                    and marked.record==r[6] and p[2]==pointWitness.x and p[3]==pointWitness.y then
+                                    pointWitness.matched=(pointWitness.matched or 0)+1
+                                end
                             -- Counts alone are never enough to route across a zone boundary.
                             elseif accepted then offZone[#offZone+1]=p end
                         end
@@ -3752,7 +3760,17 @@ function AT.GetFocusedQuestRouteTargets(mapID,priorDunemaul)
     local nativeA=dunemaul and #targets==1 and waypointMap==mapID and runtime.dunemaulPoint(ox,oy)
         and ox==x and oy==y and targets[1].map==mapID and targets[1].x==ox and targets[1].y==oy and targets[1] or nil
     local credit=(nativeA or oldA) and {} or nil
-    local localSpots,offZone=AT.GetObservedQuestObjectiveSpots(id,mapID,explicit,false,retiredProof~=nil,retiredProof,true,credit)
+    local objectPoint=automaticAuthority and id==ownedSuper and automaticAuthority.map==mapID
+        and rawequal(Q,C_QuestLog) and rawequal(M,C_Map) and rawequal(S,C_SuperTrack)
+        and ordinary(OpenMap) and OpenMap==nil and ordinary(OpenMapAPI) and OpenMapAPI==nil
+        and ordinary(MapWiseAPI) and MapWiseAPI==nil
+        and {x=automaticAuthority.x,y=automaticAuthority.y} or nil
+    local localSpots,offZone=AT.GetObservedQuestObjectiveSpots(id,mapID,explicit,false,retiredProof~=nil,retiredProof,true,credit,objectPoint)
+    -- A locally held objective gets point arrival only when the native
+    -- destination also matches the sole authored, typed interaction point.
+    if objectPoint and objectPoint.matched==1 and localSpots and #localSpots==1 then
+        automaticAuthority.exactObjectPoint=true
+    end
     if credit and not credit.invalid and credit[5474]==false and credit[12046]==false then
         if nativeA and credit[5472]==false
             and runtime.sameDunemaulScene(dunemaul,runtime.dunemaulScene(id,source,ctx)) then

@@ -1656,7 +1656,8 @@ local function data(quest,diagnostic)
     else
         staging,original=nil,nil
     end
-    if AT.GetFocusedQuestWalkingPath then path, selected, why = AT.GetFocusedQuestWalkingPath(quest, origin, w, h, diagnostic) end
+    local exactObjectPoint
+    if AT.GetFocusedQuestWalkingPath then path, selected, why, exactObjectPoint = AT.GetFocusedQuestWalkingPath(quest, origin, w, h, diagnostic) end
     if metrics and path and (not selected or selected.map~=metricMap or selected.x~=metricX or selected.y~=metricY
         or path.roadAware~=false or path.coldForwardWaypoint or path.measuredFloorOrigin or path.surveyedNarrowOrigin
         or path.gromgolApproach or path.freewindApproach or path.durotarFloorArc or path.teldrassilFloorArc
@@ -1689,6 +1690,8 @@ local function data(quest,diagnostic)
     end
     return {quest=quest, origin=origin, w=w, h=h, cosine=math.cos(heading), sine=math.sin(heading),
         path=path, selected=original or selected, reason=why, minimapProjection=minimapProjection,
+        exactObjectPoint=selectionSource=="nearby" and exactObjectPoint==true and not (scopeWaypoint
+            or scopeGuide or scopeTurnIn or staging or recovered or metrics) and playerMap==rawChart,
         recoveredOrigin=recovered, metricWitness=metrics,
         readyBody=readyBody,zeroAuto=zeroAuto==true,
         coldGround=coldGround==true,caveStaging=staging~=nil, rotating=minimapProjection and rotating,bodyX=bodyX,bodyY=bodyY,bodyCurrent=bodyCurrent,
@@ -1976,7 +1979,9 @@ local function insideObjectiveArea(d, x, y, distance)
         same = dx*dx + dy*dy <= 4
     end
     -- A turn-in NPC or waypoint is a point, not a 35-yard objective area.
-    local limit = (scopeTurnIn or scopeWaypoint or d.path.nearbyApproach) and (same and 12 or 8) or (same and leaveAreaYards or enterAreaYards)
+    local point=d.exactObjectPoint==true
+    local limit = (scopeTurnIn or scopeWaypoint or d.path.nearbyApproach or point) and (same and 12 or 8)
+        or (same and leaveAreaYards or enterAreaYards)
     if distance > limit then
         arrival = nil
         return false

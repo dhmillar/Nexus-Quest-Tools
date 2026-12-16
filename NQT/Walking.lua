@@ -6656,6 +6656,23 @@ function AT.IsDunemaulDisplayMuted(path)
     return nativeRoutingOwner==nil and tag.epoch==nativePinPlacementRevision
 end
 
+function AT.CanUseExactObjectPointArrival(p,c,from)
+    local point,owner=c.autoAuthority,c.warmNative
+    local path=p.path
+    return not (c.stale or c.turnIn) and point and point.exactObjectPoint==true and owner
+        and owner.generation==warmNativeGeneration and rawequal(owner.owner,AT.char)
+        and rawequal(owner.settings,AT.db) and rawequal(owner.maps,C_Map)
+        and rawequal(owner.stock,C_SuperTrack) and rawequal(owner.log,C_QuestLog)
+        and (owner.side=="Alliance" and p.faction==1 or owner.side=="Horde" and p.faction==2)
+        and clean(OpenMap) and OpenMap==nil and clean(OpenMapAPI) and OpenMapAPI==nil
+        and clean(MapWiseAPI) and MapWiseAPI==nil
+        and p.quest==c.quest and p.map==from.map and c.map==from.map and exactDryRetryGoal(point,p.target)
+        and p.road==false and p.nav=="NQTDB-dry-multiworld-faction-1" and path.roadAware==false
+        and path.navVersion==p.nav and not (path.nearbyApproach or path.observedApproach or path.signedAlternative
+            or path.verifiedDryFeeder or path.measuredFloorOrigin or path.surveyedNarrowOrigin
+            or path.caveStaging or path.freewindApproach or path.gromgolApproach)
+end
+
 function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic)
     if not active(quest) or not goodPlace(from) or not (finite(width) and width > 0 and finite(height) and height > 0)
         or (quest~=WAYPOINT_ID and not AT.GetFocusedQuestRouteTargets) then
@@ -6832,7 +6849,7 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic)
                 end
             end
         end
-        return saved.path,saved.target,"routed"
+        return saved.path,saved.target,"routed",AT.CanUseExactObjectPointArrival(saved,cache,from)
     end
     local directAudit=type(diagnostic)=="table" and quest==WAYPOINT_ID and #cache.points==1 and cache.nativeOwner
         and not cache.openOwner and not cache.nativeProjection and cache.directManualRaw
@@ -7363,7 +7380,9 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic)
         end
         publishedPinChangedFloor(lastPublished,quest,from.map) -- initialize the current floor, not the dispatch floor
     end
-    if lastPublished then return lastPublished.path,lastPublished.target,"routed" end
+    if lastPublished then
+        return lastPublished.path,lastPublished.target,"routed",AT.CanUseExactObjectPointArrival(lastPublished,cache,from)
+    end
     return nil,nil,state and state.failure or "planning"
 end
 

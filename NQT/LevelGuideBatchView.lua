@@ -6818,15 +6818,21 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         else
             whyXP="XP is not reported for this quest. The guide does not count it as a known reward."
         end
+        -- Keep the short action in step with the signed work and bag
+        -- evidence already used in Steps. Carried items are not quest credit.
+        local fieldInstruction=not (materials or item.delivery) and (item.fieldItemsInBags
+            and "Items in your bags. After accepting, check quest credit." or item.crossChartWork
+            and ("After pickup: work in "..item.crossChartWork..". See Steps."))
+        local compactInstruction=fieldInstruction or instruction
         local inline=item.fee and AT.LevelingForecastFeeText(item.fee) or goalBottom-goalY>=42
             and (elsewhere and (handoff and "Hand-in is in a different area. See Steps for the recipient and location."
                 or "Hand-in is in "..finishArea..". See Steps for objectives and the recipient.")
                 or shared and ("Pick up both before field work. See Steps for the shared target"..(killOnly and "." or " and loot."))
                 or heldPair and ("Shared target: "..heldPair.target..". Pick up this quest first. See Steps.")
-                or contactText and "Pick up the other quests at this contact. See Steps for the order." or instruction)
+                or contactText and "Pick up the other quests at this contact. See Steps for the order." or compactInstruction)
             or "Use Steps to read the details."
         if gateProgress and not alternate and not (elsewhere or shared or heldPair or contactText or item.fee)
-            and goalBottom-goalY>=42 then inline=instruction.."\n"..gateProgress end
+            and goalBottom-goalY>=42 then inline=compactInstruction.."\n"..gateProgress end
         if alternate then
             self.goalLabel:SetText(variant.key=="work" and "AFTER PICKUP" or "AFTER OBJECTIVES")
             inline=variant.direction
