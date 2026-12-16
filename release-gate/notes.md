@@ -1,4 +1,4 @@
-## Nexus Quest Tools 1.5.1997
+## Nexus Quest Tools 1.5.1998
 
-- OpenMap keeps the existing route to three verified Un’Goro item pickup locations when you clear active tracking and keep the same quest as your only manually watched quest.
-- The Blackrock Spire guide shows an optional Vaelan’s Gift note while the gift is in your bags and still relevant. It does not open the item or change your route.
+- OpenMap now draws the verified walking approach from Tanaris to five recorded Un’Goro map pins. The line ends at the verified standing point short of the pin.
+- Dungeon review keeps the readable quest visible when progress for the other of two eligible held quests is temporarily unavailable. It shows only the verified quest’s reported XP until both are readable again.
