@@ -1,3 +1,4 @@
-## Nexus Quest Tools 1.5.1986
+## Nexus Quest Tools 1.5.1987
 
-- The Level Guide now offers work already in your quest log when a quest-starting item in your bags cannot be used because the log is full. It still shows why the pickup is blocked, and Review opens the existing quest without changing what you track.
+- Opening the opposite continent on the default map no longer leaves behind the route line for a quest you selected on the map. Your tracked quest, route, and minimap stay unchanged.
+- Dungeon Chain can show the verified turn-in location for a quest that is ready to hand in even when the original pickup location could not be verified.
