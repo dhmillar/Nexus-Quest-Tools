@@ -2443,6 +2443,46 @@ function runtime.dunemaulCredit(proof,o)
     proof[mob]=finished
 end
 
+-- Exact authored interactions whose credit reaches the quest log as an
+-- item. This table does not supply any target or alter the route catalog.
+runtime.stockStaticItemPoints={
+    [4290]={{11504,383350,166863,.6843,.5684,1}},
+    [3881]={{11113,382969,161526,.6840,.3657,1},{11112,382970,161521,.3849,.6624,2}},
+}
+function runtime.proveStockStaticItemPoint(db,live,w)
+    local facts=w.rows
+    if #live~=#facts then return end
+    local seen,pending={}
+    for _,o in ipairs(live) do
+        if not isType(o,"table") or field(o,"type")~="item" or field(o,"numRequired")~=1 then return end
+        local item,blocked=liveObjectiveID(w.quest,o,"item")
+        local a,b=field(o,"itemID"),field(o,"itemId")
+        if not item or (a~=item and b~=item) then return end
+        local r
+        for _,f in ipairs(facts) do if item==f[1] then r=f;break end end
+        if blocked or not r or seen[item] then return end
+        local ok,a,b=pcall(function()return o.objectiveID,o.objectiveId end)
+        if not ok or not ordinary(a) or not ordinary(b) or (a~=r[2] and b~=r[2])
+            or a~=nil and a~=r[2] or b~=nil and b~=r[2] then return end
+        local done,n=field(o,"finished"),field(o,"numFulfilled")
+        if done==false and n==0 and not pending then pending=r
+        elseif done~=true or n~=1 then return end
+        seen[item]=true
+    end
+    -- Normalized native floats and the authored decimal can round
+    -- differently. This sub-milliyard window changes no route position.
+    if not pending or math.abs(w.x-pending[4])>1e-7 or math.abs(w.y-pending[5])>1e-7 then return end
+    local names=db.WitnessedObjectPickups and db.WitnessedObjectPickups[w.quest]
+    local source=names and names[pending[1]]
+    local observations=w.quest==3881 and db.ExactDuplicateApproaches or db.ObjectPickupApproaches
+    local row=observations and observations[w.quest] and observations[w.quest][pending[6]]
+    local p=row and type(row[4])=="table" and #row[4]==1 and row[4][1]
+    if source and source[1]==pending[3] and row and row[1]=="item" and row[2]==pending[1] and row[3]==1
+        and (w.quest==3881 or row[6]==pending[2]) and p and p[1]==1449 and p[2]==pending[4] and p[3]==pending[5] then
+        w.object=pending[3]
+    end
+end
+
 function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone,includeMatchedObjectives,strictIdentity,liveSnapshot,routeProgress,dunemaulProof,pointWitness)
     local db=AT.NQTDB
     local refs=db and db.ObjectiveSpots and db.ObjectiveSpots[id]
@@ -2456,6 +2496,9 @@ function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone,includeMatchedObj
     if inside==true and kind~="none" or zoneID(map)~=map then return end
     local live=liveSnapshot or call(Q.GetQuestObjectives,id)
     if not isType(live,"table") then return end
+    if pointWitness and pointWitness.rows and pointWitness.quest==id then
+        runtime.proveStockStaticItemPoint(db,live,pointWitness)
+    end
     if dunemaulProof and #live~=3 then dunemaulProof.invalid=true end
 
     local rows,counts,buckets,withRecordID,withLabel={}, {}, {}, {}, {}
@@ -3779,7 +3822,24 @@ function AT.GetFocusedQuestRouteTargets(mapID,priorDunemaul)
         and ordinary(OpenMap) and OpenMap==nil and ordinary(OpenMapAPI) and OpenMapAPI==nil
         and ordinary(MapWiseAPI) and MapWiseAPI==nil
         and {x=automaticAuthority.x,y=automaticAuthority.y} or nil
-    local localSpots,offZone=AT.GetObservedQuestObjectiveSpots(id,mapID,explicit,false,retiredProof~=nil,retiredProof,true,credit,objectPoint)
+    local staticPoint
+    if source=="selected" and id~=ownedSuper and #targets==1 and mapID==1449
+        and runtime.stockStaticItemPoints[id] and waypointMap==mapID and xyValid(ox,oy)
+        and ox==x and oy==y and targets[1].map==mapID and targets[1].x==x and targets[1].y==y
+        and rawequal(Q,C_QuestLog) and rawequal(M,C_Map) and rawequal(S,C_SuperTrack)
+        and ordinary(OpenMap) and OpenMap==nil and ordinary(OpenMapAPI) and OpenMapAPI==nil
+        and ordinary(MapWiseAPI) and MapWiseAPI==nil then
+        local owner,epoch=call(AT.GetSignedOverviewPinEpoch)
+        if ordinary(owner) and owner==nil and finite(epoch) then
+            staticPoint={quest=id,x=x,y=y,epoch=epoch,rows=runtime.stockStaticItemPoints[id],
+                log=Q,maps=M,stock=S,character=AT.char,settings=AT.db,
+                scoped=Q.GetNextWaypointForMap,general=Q.GetNextWaypoint,live=Q.GetQuestObjectives}
+        end
+    end
+    local localSpots,offZone=AT.GetObservedQuestObjectiveSpots(id,mapID,explicit,false,retiredProof~=nil,retiredProof,true,credit,objectPoint or staticPoint)
+    if staticPoint and staticPoint.object and localSpots and #localSpots==1 then
+        targets[1].stockStaticItemPoint=staticPoint
+    end
     -- A locally held objective gets point arrival only when the native
     -- destination also matches the sole authored, typed interaction point.
     if objectPoint and objectPoint.matched==1 and localSpots and #localSpots==1 then

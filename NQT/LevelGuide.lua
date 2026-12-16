@@ -17726,6 +17726,7 @@ render=function()
     local w=guide
     if not w or not w:IsShown() then return end
     local journey=w.batchView and w.batchView:IsShown()
+    if w.dungeonChainSettlement and (journey or w.mode~="dungeons") then w.dungeonChainSettlement=nil end
     local questSearch=not journey and w.mode=="questSearch" and w.questSearchPanel
     if w.questSearchPanel then w.questSearchPanel:SetShown(not not questSearch) end
     if not questSearch and w.deferredSearchPayout then
@@ -18563,6 +18564,125 @@ render=function()
         end
     end
 end
+do
+-- Keep only annotation/selection intent through the existing full Browse
+-- redraw. A removal still clears the active choice immediately; only a
+-- coalescing, verified one-time award can preserve the passive paid chain.
+local function sameDungeonChainView(w,p)
+    local d=w.dungeonDossier
+    return w:IsVisible() and w.mode=="dungeons" and w.browseLayer:IsVisible()
+        and w.dungeonDossierTab:IsVisible() and w.dungeonDossierChain==true
+        and not (w.temporaryDungeonReview or w.openDungeonPrerequisite or w.dungeonDossierMap)
+        and d and d.id==p.id and d.focus==p.id and w.dungeonDossierScope==p.scope
+        and w.selection==p.place and w.renderedPlaceID==p.place and w.dungeonDossierScopePlace==p.place
+        and w.dungeonDossierOwner==p.stamp.owner and p.stamp.owner==AT.char
+        and w.dungeonDossierGUID==p.stamp.guid
+        and w.size==p.size and w.partyAuto==p.partyAuto
+        and w.questKind==p.kind and w.hideHeld==p.hideHeld and w.search:GetText()==p.search
+        and w.low:GetText()==p.low and w.high:GetText()==p.high
+end
+local function captureDungeonChainSelection(w,id)
+    local r,choice,d=w.result,w.browseQuest,w.dungeonDossier
+    local stamp=r and r.levelingOfferIdentity
+    local p=w.dungeonDossierCache and w.dungeonDossierCache.place
+    local lookup=p and field(field(p,"dungeonBrowseCatalog"),"byID")
+    local row=field(lookup,id)
+    if not (stamp and choice and choice.id==id and choice.dungeonRow and choice.held and choice.confirmed
+        and not choice.recipientChart and choice.owner==AT.char and choice.guid==stamp.guid
+        and w.selectedQuest==id and p and p.id==choice.place and p.kind=="dungeon"
+        and row and row.held and row.confirmed and row.status=="Turn in" and row.dungeonCatalogState=="ready"
+        and field(r.completed,id)==false and field(r.listedQuestIDs,id)==true
+        and not (field(r.hiddenQuestIDs,id) or field(r.retiredPending,id) or row.dungeonRepeatCycle
+            or row.journeyFailed or row.journeyUnavailable or w.lordaeronReadyConflict)
+        and positive(stamp.rawMapID) and stamp.rawMapID==r.rawPlayerMap and stamp.rawMapID==r.currentMap
+        and d and d.chain and #d.chain.list<=32) then return end
+    local intent={id=id,place=choice.place,scope=w.dungeonDossierScope,epoch=w.dungeonDossierInputEpoch or 0,
+        result=r,stamp=stamp,size=w.size,partyAuto=w.partyAuto,kind=w.questKind,hideHeld=w.hideHeld,search=w.search:GetText(),
+        low=w.low:GetText(),high=w.high:GetText()}
+    if not sameDungeonChainView(w,intent) then return end
+    local side=stamp.faction=="Alliance" and 1 or stamp.faction=="Horde" and 2
+    if not side then return end
+    for _,node in ipairs(d.chain.list) do
+        local q=field(lookup,node.id)
+        local rule=q and q.dungeonCatalogState=="locked"
+            and AT.GetLevelGuideDungeonPrerequisite(node.id,field(AT.ForeverLevelGuideQuests,node.id),p)
+        if rule and #rule[9]==1 and rule[9][1]==id and rule[6]==stamp.rawMapID
+            and (rule[5]==0 or rule[5]==side) then
+            local exact
+            for _,edge in ipairs(d.chain.incoming[node.id] or {}) do
+                if edge.from==id and edge.kind=="hard_all" then exact=true;break end
+            end
+            if exact then
+                if intent.nextID then return end -- no inference among viable successors
+                intent.nextID,intent.rule=node.id,rule
+            end
+        end
+    end
+    return intent.nextID and intent or nil
+end
+function AT.ObserveDungeonChainSettlement(w,event,id,evidence)
+    local p=w.dungeonChainSettlement
+    if p and (p.result~=w.result or p.epoch~=(w.dungeonDossierInputEpoch or 0) or not sameDungeonChainView(w,p)
+        or event=="ZONE_CHANGED" or event=="ZONE_CHANGED_NEW_AREA" or event=="ZONE_CHANGED_INDOORS"
+        or event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_LEVEL_UP" or event=="GROUP_ROSTER_UPDATE"
+        or (event=="UNIT_FACTION" or event=="UNIT_LEVEL") and plain(id) and id=="player"
+        or event=="QUEST_ACCEPTED" and positive(id) and id==p.id) then
+        p=nil;w.dungeonChainSettlement=nil
+    end
+    if not (event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN") or not positive(id) or id~=floor(id) then return end
+    local removed=event=="QUEST_REMOVED"
+    if removed and (not plain(evidence) or evidence~=false) then
+        if p and p.id==id then w.dungeonChainSettlement=nil end
+        return
+    end
+    if not removed and evidence~=true or p and p.id~=id then return end
+    p=p or captureDungeonChainSelection(w,id)
+    if not p then return end
+    if removed then p.removed=true else p.awarded=true end
+    w.dungeonChainSettlement=p
+end
+function AT.RestoreSettledDungeonChain(w,before)
+    local p=w.dungeonChainSettlement
+    w.dungeonChainSettlement=nil
+    local r=w.result
+    local after=r and r.levelingOfferIdentity
+    if not (p and p.removed and p.awarded and p.result==before and r~=before and after
+        and w.dungeonDossierInputEpoch==p.epoch+1 and not (w.browseQuest or w.selectedQuest)
+        and sameDungeonChainView(w,p) and after.owner==p.stamp.owner and after.guid==p.stamp.guid
+        and after.faction==p.stamp.faction and after.level==p.stamp.level and after.rawMapID==p.stamp.rawMapID
+        and r.rawPlayerMap==after.rawMapID and r.currentMap==after.rawMapID
+        and field(r.completed,p.id)==true and type(r.listedQuestIDs)=="table"
+        and not (field(r.listedQuestIDs,p.id) or field(r.hiddenQuestIDs,p.id) or field(r.pendingAccepted,p.id)
+            or field(r.retiredPending,p.id))) then return end
+    for _,place in ipairs(r.places) do
+        if place.id==p.place and place.kind=="dungeon" then
+            local root=field(field(place,"dungeonCatalogFacts"),p.id)
+            local rows=place.quests
+            if field(root,"done")~=true or type(rows)~="table" or #rows>128 then return end
+            local nextRow
+            for _,row in ipairs(rows) do
+                if row.id==p.nextID then
+                    if nextRow then return end
+                    nextRow=row
+                end
+            end
+            local zone="zone:"..after.rawMapID
+            local point=field(field(nextRow,"levelingOfferPoints"),zone)
+            local actor,method,entity=AT.GetLevelGuideOfferActor(nextRow,zone)
+            if nextRow and AT.GetDungeonBrowseViewState(nextRow)=="available" and nextRow.confirmed and not nextRow.held
+                and nextRow.dungeonPrior==p.rule[9] and nextRow.name==p.rule[4]
+                and field(field(nextRow,"journeyOffers"),zone)=="map_offer"
+                and field(point,"map")==after.rawMapID and validPoint(field(point,"x"),field(point,"y"))
+                and method=="catalog_match" and actor==p.rule[8] and entity==p.rule[7] then
+                w.browseQuest={id=p.id,place=p.place,owner=after.owner,guid=after.guid,
+                    held=false,confirmed=false,dungeonRow=true}
+                w.selectedQuest=p.id -- preserve the existing list viewport as on a paid-only redraw
+            end
+            return
+        end
+    end
+end
+end
 local function update()
     if not guide or not guide:IsShown() then return end
     AT.LevelGuidePartyPreference(guide)
@@ -18571,6 +18691,7 @@ local function update()
     guide.result=AT.BuildLevelGuide(nil,guide.size)
     if AT.WatchLevelingLevelAdvance then AT.WatchLevelingLevelAdvance(guide,previous) end
     if guide.partyAuto then guide.result.levelingNearbyParty=AT.ReadLevelGuideNearbyParty(guide.result) end
+    AT.RestoreSettledDungeonChain(guide,previous)
     render()
 end
 local function queueRefresh(force,navigationOnly)
@@ -19984,8 +20105,9 @@ local function buildWindow()
         self.dungeonDossierInputEpoch=(self.dungeonDossierInputEpoch or 0)+1
         self.result=result
         AT.WatchLevelingLevelAdvance(self,previous)
-        -- An explicit click just read the full census. Consume its older
-        -- queued redraw; subsequent events still enqueue fresh work.
+        -- An explicit click just read the full census. Consume both its
+        -- older queued redraw and any passive selection receipt.
+        self.dungeonChainSettlement=nil
         refreshQueued=nil
         return true
     end
@@ -21032,6 +21154,7 @@ local function buildWindow()
         refreshLayout()
     end
     w:SetScript("OnHide",function()
+        w.dungeonChainSettlement=nil
         w.deferredSearchPayout,w.searchPayoutFromAuto=nil,nil
         w.browseBankDraw=nil
         w.dungeonDossierInputEpoch=(w.dungeonDossierInputEpoch or 0)+1
@@ -21056,10 +21179,16 @@ local function buildWindow()
         finishResize();menu:Hide();scaleMenu:Hide();optionsPanel:Hide();w:SetFrameStrata("FULLSCREEN_DIALOG");w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
     end)
     w:SetScript("OnEvent",function(_,event,qid,second)
+        local recordedPaid
         if event=="QUEST_TURNED_IN" and positive(qid) and qid~=WATER_POUCH_REPEAT and not pixDungeonWeekly[qid] then
-            safe(AT.RecordLevelGuideQuestSearchEarnedXP,qid,second)
+            recordedPaid=safe(AT.RecordLevelGuideQuestSearchEarnedXP,qid,second)
         end
         local acceptedID=event=="QUEST_ACCEPTED" and acceptedEventQuestID(qid,second)
+        if w.dungeonChainSettlement or event=="QUEST_REMOVED" or recordedPaid==true then
+            local evidence
+            if event=="QUEST_REMOVED" then evidence=second else evidence=recordedPaid end
+            AT.ObserveDungeonChainSettlement(w,event,acceptedID or qid,evidence)
+        end
         local searchPanel=w.questSearchPanel
         if searchPanel and searchPanel:IsVisible() and (event=="QUEST_LOG_UPDATE" or event=="QUEST_ACCEPTED"
             or event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN" or event=="QUEST_COMPLETE"

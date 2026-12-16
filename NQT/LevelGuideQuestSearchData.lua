@@ -1109,6 +1109,7 @@ do
         if not (actual(count) and count<limit and field(book.byQuest,q)==nil) then return end
         book.byQuest[q]=xp
         book.count=count+1
+        return true -- this callback just recorded a new, verified one-time turn-in
     end
     function AT.HasSettledLevelFilterPayment(q,owner,guid,snapshot)
         -- The filter contained no prior payment for this held quest. Only

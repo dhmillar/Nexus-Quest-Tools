@@ -6673,6 +6673,28 @@ function AT.CanUseExactObjectPointArrival(p,c,from)
             or path.caveStaging or path.freewindApproach or path.gromgolApproach)
 end
 
+-- Transfer arrival precision only, never an alternate target, route
+-- authority, or an excuse to continue a failed/stale route.
+function AT.ReadStockStaticItemPointArrival(p,c,from)
+    local target=#c.points==1 and c.points[1]
+    local r=target and target.stockStaticItemPoint
+    local path=p.path
+    if not (r and not (c.stale or c.turnIn or c.liveUnit) and p.quest==r.quest and c.quest==r.quest
+        and c.map==1449 and p.map==from.map and from.map==1449 and p.key==c.key
+        and target.x==r.x and target.y==r.y and exactDryRetryGoal(target,p.target)
+        and p.road==false and p.nav=="NQTDB-dry-multiworld-faction-1" and path.roadAware==false
+        and path.navVersion==p.nav and not (path.nearbyApproach or path.observedApproach or path.signedAlternative
+            or path.verifiedDryFeeder or path.measuredFloorOrigin or path.surveyedNarrowOrigin
+            or path.questSurveyPhase or path.caveStaging or path.freewindApproach or path.gromgolApproach)
+        and rawequal(r.character,AT.char) and rawequal(r.settings,AT.db) and rawequal(r.maps,C_Map)
+        and rawequal(r.stock,C_SuperTrack) and rawequal(r.log,C_QuestLog)
+        and rawequal(r.scoped,r.log.GetNextWaypointForMap) and rawequal(r.general,r.log.GetNextWaypoint)
+        and rawequal(r.live,r.log.GetQuestObjectives) and r.epoch==nativePinPlacementRevision and nativeRoutingOwner==nil
+        and clean(OpenMap) and OpenMap==nil and clean(OpenMapAPI) and OpenMapAPI==nil
+        and clean(MapWiseAPI) and MapWiseAPI==nil) then return end
+    return r
+end
+
 function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic)
     if not active(quest) or not goodPlace(from) or not (finite(width) and width > 0 and finite(height) and height > 0)
         or (quest~=WAYPOINT_ID and not AT.GetFocusedQuestRouteTargets) then
@@ -6849,7 +6871,7 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic)
                 end
             end
         end
-        return saved.path,saved.target,"routed",AT.CanUseExactObjectPointArrival(saved,cache,from)
+        return saved.path,saved.target,"routed",AT.CanUseExactObjectPointArrival(saved,cache,from),AT.ReadStockStaticItemPointArrival(saved,cache,from)
     end
     local directAudit=type(diagnostic)=="table" and quest==WAYPOINT_ID and #cache.points==1 and cache.nativeOwner
         and not cache.openOwner and not cache.nativeProjection and cache.directManualRaw
@@ -7381,7 +7403,8 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic)
         publishedPinChangedFloor(lastPublished,quest,from.map) -- initialize the current floor, not the dispatch floor
     end
     if lastPublished then
-        return lastPublished.path,lastPublished.target,"routed",AT.CanUseExactObjectPointArrival(lastPublished,cache,from)
+        return lastPublished.path,lastPublished.target,"routed",AT.CanUseExactObjectPointArrival(lastPublished,cache,from),
+            AT.ReadStockStaticItemPointArrival(lastPublished,cache,from)
     end
     return nil,nil,state and state.failure or "planning"
 end

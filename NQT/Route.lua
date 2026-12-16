@@ -1656,8 +1656,10 @@ local function data(quest,diagnostic)
     else
         staging,original=nil,nil
     end
-    local exactObjectPoint
-    if AT.GetFocusedQuestWalkingPath then path, selected, why, exactObjectPoint = AT.GetFocusedQuestWalkingPath(quest, origin, w, h, diagnostic) end
+    local exactObjectPoint,staticItemPoint
+    if AT.GetFocusedQuestWalkingPath then
+        path,selected,why,exactObjectPoint,staticItemPoint=AT.GetFocusedQuestWalkingPath(quest,origin,w,h,diagnostic)
+    end
     if metrics and path and (not selected or selected.map~=metricMap or selected.x~=metricX or selected.y~=metricY
         or path.roadAware~=false or path.coldForwardWaypoint or path.measuredFloorOrigin or path.surveyedNarrowOrigin
         or path.gromgolApproach or path.freewindApproach or path.durotarFloorArc or path.teldrassilFloorArc
@@ -1692,6 +1694,8 @@ local function data(quest,diagnostic)
         path=path, selected=original or selected, reason=why, minimapProjection=minimapProjection,
         exactObjectPoint=selectionSource=="nearby" and exactObjectPoint==true and not (scopeWaypoint
             or scopeGuide or scopeTurnIn or staging or recovered or metrics) and playerMap==rawChart,
+        stockStaticItemPoint=selectionSource=="selected" and not (scopeWaypoint or scopeGuide or scopeTurnIn
+            or staging or recovered or metrics or readyBody or exactExit) and playerMap==rawChart and staticItemPoint or nil,
         recoveredOrigin=recovered, metricWitness=metrics,
         readyBody=readyBody,zeroAuto=zeroAuto==true,
         coldGround=coldGround==true,caveStaging=staging~=nil, rotating=minimapProjection and rotating,bodyX=bodyX,bodyY=bodyY,bodyCurrent=bodyCurrent,
@@ -1971,6 +1975,33 @@ local function insetRimEntry(x,y,X,Y,scale,roundLimit)
     if t<1 then return x+dx*t,y+dy*t end
 end
 
+-- The ordinary full draw already has a current native chart fraction.
+-- Close enough for either arrival rule, bind it to one contemporary
+-- native world/height sample. The fast minimap pass never does this.
+function watchedSwitch.staticItemGround(d)
+    local r,maps=d.stockStaticItemPoint,C_Map
+    if not (r and r.quest==d.quest and r.maps==maps and r.character==AT.char and r.settings==AT.db
+        and r.log==C_QuestLog and r.stock==C_SuperTrack and d.origin.map==1449
+        and d.selected and d.selected.map==1449 and d.selected.x==r.x and d.selected.y==r.y) then return false end
+    local body,forward,vector=UnitPosition,maps.GetWorldPosFromMapPos,CreateVector2D
+    local ground,epoch=AT.IsRecoveredWaypointOriginGround,AT.GetSignedOverviewPinEpoch
+    if not ordinary(body) or type(body)~="function" then return false end
+    local read,px,py,z,area=pcall(body,"player")
+    if not (read and finite(px) and finite(py) and finite(z) and finite(area) and area==1 and (px~=0 or py~=0)) then return false end
+    local world,pos=call(forward,1449,call(vector,d.origin.x,d.origin.y))
+    local x,y=call(function()return pos:GetXY()end)
+    if not (finite(world) and world==1 and finite(x) and finite(y) and (x-px)^2+(y-py)^2<=.10^2
+        and call(ground,d.origin,world,x,y,z)==true) then return false end
+    local owner,placement=call(epoch)
+    return ordinary(owner) and owner==nil and placement==r.epoch and rawequal(epoch,AT.GetSignedOverviewPinEpoch)
+        and rawequal(ground,AT.IsRecoveredWaypointOriginGround)
+        and rawequal(maps,C_Map) and rawequal(body,UnitPosition) and rawequal(forward,maps.GetWorldPosFromMapPos)
+        and rawequal(vector,CreateVector2D) and r.character==AT.char and r.settings==AT.db
+        and r.log==C_QuestLog and r.stock==C_SuperTrack
+        and ordinary(OpenMap) and OpenMap==nil and ordinary(OpenMapAPI) and OpenMapAPI==nil
+        and ordinary(MapWiseAPI) and MapWiseAPI==nil
+end
+
 local function insideObjectiveArea(d, x, y, distance)
     if not (finite(x) and finite(y) and finite(distance)) then return false end
     local same = arrival and arrival.quest == d.quest and arrival.map == d.origin.map
@@ -1979,14 +2010,17 @@ local function insideObjectiveArea(d, x, y, distance)
         same = dx*dx + dy*dy <= 4
     end
     -- A turn-in NPC or waypoint is a point, not a 35-yard objective area.
-    local point=d.exactObjectPoint==true
+    local precise=d.stockStaticItemPoint and distance<=leaveAreaYards and watchedSwitch.staticItemGround(d)
+    if precise and same and (arrival.precisePath~=d.path or arrival.staticObject~=d.stockStaticItemPoint.object) then same=false end
+    local point=d.exactObjectPoint==true or precise
     local limit = (scopeTurnIn or scopeWaypoint or d.path.nearbyApproach or point) and (same and 12 or 8)
         or (same and leaveAreaYards or enterAreaYards)
     if distance > limit then
         arrival = nil
         return false
     end
-    arrival = {quest=d.quest, map=d.origin.map, x=x, y=y}
+    arrival = {quest=d.quest, map=d.origin.map, x=x, y=y,
+        precisePath=precise and d.path or nil,staticObject=precise and d.stockStaticItemPoint.object or nil}
     return true
 end
 
