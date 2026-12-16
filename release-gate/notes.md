@@ -1,4 +1,4 @@
-## Nexus Quest Tools 1.5.1974
+## Nexus Quest Tools 1.5.1975
 
-- Compare Plans keeps both available outdoor plans visible when a distant dungeon is only a lead. Use Dungeon lead to preview it without changing your plan.
-- Supported cross-zone pin routes keep drawing immediately when switching between the stock world map and OpenMap. The existing path and minimap stay intact without recalculating.
+- Keeps 13 verified Group-tagged outdoor quests out of Solo or Duo rankings when the game cannot confirm party size. The offers and their rewards remain available to review, and live size information takes precedence when available.
+- On verified Auto Focus routes in Darkshore, the Northern Barrens, and Un'Goro, the minimap follows confirmed movement on the current segment before the map position catches up. It does not recalculate the route or move your pin.
