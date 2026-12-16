@@ -5088,13 +5088,45 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative,type
                                 and (a[1]==9401 and a[2]==8149 or a[1]==9383 and a[2]==8101))
                             or (w==1 and from.map==1441 and to.map==1446 and a[1]==9872 and a[2]==11347
                                 and b[1]==9870 and b[2]==11562))))
+            -- A partial route never gains authority from one temporary nil.
+            -- Admit the signed, directional stock waypoints only: retry the
+            -- identical measured job after both charts reported a clean gap
+            -- and at least one can round-trip the exact missing vertex again.
+            local dual=retryScope and pinTarget and leg.maps and leg.pinOnly and leg.forwardOnly
+                and not (leg.questOnly or rev or midX or tail or secondRestart) and first==1
+                and from.map~=to.map and i==a[1] and j==a[2] and I==b[1] and J==b[2]
+                and (x-a[4])^2+(y-a[5])^2<=.002^2 and (X-b[4])^2+(Y-b[5])^2<=.002^2
+                and ((w==1 and ((from.map==1444 and to.map==1443) or (from.map==1443 and to.map==1444)
+                    or (from.map==1441 and to.map==1446) or (from.map==1446 and to.map==1441)
+                    or (from.map==1411 and to.map==1413) or (from.map==1413 and to.map==1411)))
+                    or (w==0 and ((from.map==1425 and to.map==1424)
+                    or (from.map==1429 and to.map==1436) or (from.map==1437 and to.map==1417))))
             local function push(X,Y,v)
                 if intersects(h.rows,x,y,X,Y) then return false end
                 local dl=sqrt((X-x)^2+(Y-y)^2)
                 if dl>.00001 then
-                    local projected=v or projectOut(w,X,Y,from.map)
+                    local projected,missing,firstBlank
+                    if dual and not v then projected,missing,firstBlank=projectOut(w,X,Y,from.map,true)
+                    else projected=v or projectOut(w,X,Y,from.map) end
                     if not projected and leg.maps then
-                        if retry then
+                        if dual then
+                            local secondBlank
+                            projected,missing,secondBlank=projectOut(w,X,Y,to.map,true)
+                            if not projected and firstBlank and secondBlank then
+                                local firstChart,secondChart=from.map,to.map
+                                return false,function(px,py,pz,pw,owner)
+                                    if not retryScope(owner,px,py,pz,pw) then return false end
+                                    local function restored(chart)
+                                        local p=projectOut(w,X,Y,chart,true)
+                                        if not p then return false end
+                                        local world,x,y=project(p)
+                                        return world==w and finite(x) and finite(y) and (x-X)^2+(y-Y)^2<=.02^2
+                                    end
+                                    return restored(firstChart) or restored(secondChart)
+                                end
+                            end
+                        elseif not retry then projected=projectOut(w,X,Y,to.map) end
+                        if retry and not dual then
                             local missing,blank
                             projected,missing,blank=projectOut(w,X,Y,to.map,true)
                             if blank and not projected then
@@ -5104,7 +5136,7 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative,type
                                         and projectOut(w,X,Y,chart,true)~=nil
                                 end
                             end
-                        else projected=projectOut(w,X,Y,to.map) end
+                        end
                     end
                     if not projected then return false end
                     d=d+dl;p[#p+1]=projected;c[#p]=d

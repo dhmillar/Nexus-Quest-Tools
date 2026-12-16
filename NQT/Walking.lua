@@ -6654,8 +6654,13 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic)
             and not (from.surveyedNarrowOrigin or from.manualTaxiPaint or from.coldCapitalSource)
             and ((originWorld==1 and ((from.map==1444 and nativeRestart.map==1443)
                     or (from.map==1443 and nativeRestart.map==1444)
-                    or (from.map==1441 and nativeRestart.map==1446)))
-                or (originWorld==0 and from.map==1425 and nativeRestart.map==1424)) then
+                    or (from.map==1441 and nativeRestart.map==1446)
+                    or (from.map==1446 and nativeRestart.map==1441)
+                    or (from.map==1411 and nativeRestart.map==1413)
+                    or (from.map==1413 and nativeRestart.map==1411)))
+                or (originWorld==0 and ((from.map==1425 and nativeRestart.map==1424)
+                    or (from.map==1429 and nativeRestart.map==1436)
+                    or (from.map==1437 and nativeRestart.map==1417)))) then
             state.surveyedChartRaw={map=nativeRestart.map,x=nativeRestart.x,y=nativeRestart.y}
         end
         if quest==WAYPOINT_ID and not road and (from.map==1442 or from.map==1445 or from.map==1444)

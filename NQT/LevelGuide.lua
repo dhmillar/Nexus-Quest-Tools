@@ -17459,6 +17459,22 @@ function AT.SameDungeonBrowseTrackPress(w,row,press,live)
         and press.tracking==trackedGiver and press.native==safe(C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID)
         and press.manual==safe(AT.GetQuestHUDManualFocus)
 end
+-- Dungeon Browse recycles the visible quest buttons as the native log
+-- reorders. A mouse release must not inspect a different quest/phase.
+function AT.SameDungeonBrowsePickQuest(press,q)
+    return press and q and q.id==press.id and q.status==press.status and q.held==press.held
+        and q.dungeonCatalogState==press.state and q.dungeonCatalogText==press.caption
+end
+function AT.SameDungeonBrowsePick(w,row,press)
+    return press and w.mode=="dungeons" and w.browseLayer:IsShown() and row:IsVisible()
+        and AT.SameDungeonBrowsePickQuest(press,row.record)
+        and w.renderedPlaceID==press.place and w.questKind==press.kind and w.hideHeld==press.hideHeld
+        and AT.char==press.owner and safe(UnitGUID,"player")==press.guid
+        and safe(M and M.GetBestMapForUnit,"player")==press.raw and safe(UnitFactionGroup,"player")==press.faction
+        and safe(UnitLevel,"player")==press.level and w.search:GetText()==press.search
+        and w.low:GetText()==press.low and w.high:GetText()==press.high
+end
+
 function AT.CancelDungeonBrowseTrackPress(w)
     local button=w.dungeonTrackButton
     if not button then return end
@@ -18213,6 +18229,9 @@ render=function()
     w.questEmpty:SetShown(#list==0)
     for i,row in ipairs(w.quests) do
         local q=i<=questLimit and list[w.questOffset+i-1] or nil
+        if row.dungeonBrowsePick and not AT.SameDungeonBrowsePickQuest(row.dungeonBrowsePick,q) then
+            row.dungeonBrowsePick=false -- do not restore a press after recycling this slot
+        end
         row:SetShown(q~=nil)
         row.record=q
         if q then
@@ -20313,7 +20332,30 @@ local function buildWindow()
     for i=1,24 do
         local row=CreateFrame("Button",nil,browse)
         row:EnableMouse(true);row:RegisterForClicks("LeftButtonUp")
-        row:SetScript("OnClick",function(self)
+        row:SetScript("OnMouseDown",function(self,key)
+            if key~="LeftButton" then return end
+            self.dungeonBrowsePick=nil
+            if w.mode~="dungeons" then return end
+            self.dungeonBrowsePick=false
+            local q=self.record
+            local guid=safe(UnitGUID,"player")
+            if not (q and positive(q.id) and self:IsVisible() and w.browseLayer:IsShown()
+                and validName(w.renderedPlaceID) and type(AT.char)=="table" and validName(guid)) then return end
+            self.dungeonBrowsePick={id=q.id,status=q.status,held=q.held,state=q.dungeonCatalogState,
+                caption=q.dungeonCatalogText,place=w.renderedPlaceID,kind=w.questKind,hideHeld=w.hideHeld,
+                owner=AT.char,guid=guid,raw=safe(M and M.GetBestMapForUnit,"player"),faction=safe(UnitFactionGroup,"player"),
+                level=safe(UnitLevel,"player"),search=w.search:GetText(),low=w.low:GetText(),high=w.high:GetText()}
+        end)
+        row:HookScript("OnHide",function(self)
+            if self.dungeonBrowsePick~=nil then self.dungeonBrowsePick=false end
+        end)
+        row:SetScript("OnClick",function(self,key,down)
+            local press
+            if key=="LeftButton" and not down then
+                press=self.dungeonBrowsePick
+                self.dungeonBrowsePick=nil
+                if press~=nil and not AT.SameDungeonBrowsePick(w,self,press) then return end
+            end
             if not self.record then return end
             menu:Hide()
             if w.mode=="dungeons" and w:HasDungeonBrowseLogChanged(w.renderedPlaceID or w.selection,self.record.id) then
@@ -20324,6 +20366,7 @@ local function buildWindow()
                             local rows=safe(AT.GetDungeonBrowseCatalog,p,false) or AT.GetDungeonGuideQuestList(p,false)
                             for _,q in ipairs(rows) do
                                 if q.id==id then
+                                    if press and not AT.SameDungeonBrowsePickQuest(press,q) then render();return end
                                     selectGuideQuest(w,q,true)
                                     -- A confirmed phase can reorder a long visible list.
                                     -- Let the standard Browse reveal only this same choice.
