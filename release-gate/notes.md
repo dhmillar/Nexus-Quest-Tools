@@ -1,4 +1,3 @@
-## Nexus Quest Tools 1.5.1985
+## Nexus Quest Tools 1.5.1986
 
-- On the default zone map, a verified local quest route now reconnects to your position after you backtrack around a bend. The route, distance estimate, and minimap stay unchanged.
-- Quest Search now lets you jump between related quests already in your log from the full chain view. Use In log to move to the next active quest without changing what you are tracking.
+- The Level Guide now offers work already in your quest log when a quest-starting item in your bags cannot be used because the log is full. It still shows why the pickup is blocked, and Review opens the existing quest without changing what you track.
