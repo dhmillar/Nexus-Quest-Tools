@@ -1,190 +1,3 @@
-diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -3332,6 +3332,13 @@
-         objective=safeTitle(AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[solo.id])}
- end
- 
-+function AT.SameLevelingOneQuestReview(a,b)
-+    return a and b and a.id==b.id and a.name==b.name and a.xp==b.xp and a.gap==b.gap
-+        and a.actor==b.actor and a.npc==b.npc and a.map==b.map and a.x==b.x and a.y==b.y
-+        and a.level==b.level and a.faction==b.faction and a.owner==b.owner and a.guid==b.guid
-+        and a.point==b.point and a.objective==b.objective and a.size==b.size and a.partyAuto==b.partyAuto
-+end
-+
- function AT.SameLevelingRewardStop(a,b)
-     if not a or not b then return not a and not b end
-     if not sameContact(a.contact,b.contact) or #a.members~=#b.members
-@@ -6968,6 +6975,10 @@
-                 reasonTitle,comparison,upside="NEXT LEVEL PLAN","One reported reward",fmt(self.chosen.firstPayoutXP).." XP after hand-in"
-                 if item.id~=self.chosen.questID and read(C_QuestLog and C_QuestLog.IsOnQuest,self.chosen.questID)==true then
-                     comparison,upside="Selected quest in your log","Reward is not yet earned"
-+                elseif self.chosen.oneQuestReview and item.id==self.chosen.questID
-+                    and (item.xpConfidence~="verified" or item.xp~=self.chosen.firstPayoutXP) then
-+                    -- Retain the user's quest, not a payout assertion that no longer agrees.
-+                    reasonTitle,comparison,upside="SELECTED QUEST","Reward needs rechecking","Resume Auto or review the offers"
-                 end
-             elseif sole and not self.chosen then
-                 reasonTitle,comparison,upside="NEXT LEVEL / ONE QUEST","Reported reward after hand-in",
-@@ -12778,6 +12789,7 @@
-             -- second time or choosing a different Atlas step.
-             if canChoose and not (single or courseFirst or singleComparison) then
-                 oneQuest=AT.GetLevelingOneQuestReview(first,order,contact,oneSlotYield or stopYield,snapshot)
-+                if oneQuest then oneQuest.size,oneQuest.partyAuto=snapshot.size,w.partyAuto end
-             end
-             take[1]=pickup(first,names,buddies and contact.actor)
-             if stopYield and stopYield.covers then
-@@ -13101,6 +13113,63 @@
-                 local b=w.tabs and w.tabs.dungeons
-                 local fn=b and b:GetScript("OnClick")
-                 if fn and b:IsShown() then fn(b,"LeftButton") end
-+            end,
-+            useOneQuest=function(p,q)
-+                local t,s=p and p.token,w.result
-+                local stamp=s and s.levelingOfferIdentity
-+                local oldScope=frame.activityContextForBoard
-+                local Q=C_QuestLog
-+                local function settled()
-+                    return planBoard and planBoard:IsVisible() and planBoard.preview==p and planBoard.activeOneQuest==q
-+                        and w:IsShown() and frame:IsShown() and areaPicker:IsShown() and frame.areaMode=="leveling"
-+                        and AT.db and AT.db.enabled and stamp and AT.char==q.owner and stamp.owner==q.owner
-+                        and characterKey()==q.guid and stamp.guid==q.guid and read(UnitFactionGroup,"player")==q.faction
-+                        and stamp.faction==q.faction and q.level==stamp.level and read(UnitLevel,"player")==q.level
-+                        and stamp.rawMapID==q.map and read(C_Map and C_Map.GetBestMapForUnit,"player")==q.map
-+                        and w.size==q.size and w.partyAuto==q.partyAuto
-+                        and oldScope and oldScope.owner==q.owner and oldScope.guid==q.guid and oldScope.partyCount~=nil and read(GetNumGroupMembers)==oldScope.partyCount
-+                        and read(IsInRaid)==false and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
-+                        and read(UnitIsDeadOrGhost,"player")==false
-+                        and not (read(_G.QuestFrame and _G.QuestFrame.IsVisible,_G.QuestFrame)==true
-+                            or read(_G.GossipFrame and _G.GossipFrame.IsVisible,_G.GossipFrame)==true)
-+                end
-+                if not (q and t and t.snapshot==s and t.owner==q.owner and t.character==q.guid and t.faction==q.faction
-+                    and t.area.here and t.area.map==q.map and p.disposition=="actionable" and p.kind=="outdoor"
-+                    and t.step and t.step.id~=q.id and settled()
-+                    and AT.SameLevelingOneQuestReview(p.oneQuest,q)) then return end
-+                local oldSize,oldAuto=w.size,w.partyAuto
-+                -- The ordinary Use action refreshes once on purpose. Use the
-+                -- same census, with an expected owner; do not retry for a different player.
-+                if read(w.RefreshJourneyEvidence,w,q.level,stamp)~=true or not settled()
-+                    or w.size~=oldSize or w.partyAuto~=oldAuto then return end
-+                local nextSnap=w.result
-+                local fresh
-+                local areas=AT.BuildLevelingProspects(nextSnap,w.journeyStrategy)
-+                for _,a in ipairs(areas or {}) do if a.id==t.area.id and a.here and a.map==q.map then fresh=a;break end end
-+                local cap=questlogSlots(Q,nextSnap)
-+                if not (fresh and id(cap)) then return end
-+                local after=p.localComparison and frame:LocalComparisonPlan(fresh,nextSnap,cap)
-+                    or not p.localComparison and fromOutdoor(fresh,nextSnap,cap,openPickupContacts(fresh,nextSnap))
-+                local lead=after and after.token.step
-+                if not (after and after.disposition=="actionable" and lead and lead.id==t.step.id
-+                    and sameStart(t.area,t.step,fresh,lead)
-+                    and AT.SameLevelingOneQuestReview(q,after.oneQuest)) then return end
-+                local before,selected
-+                for _,row in ipairs(t.area.rows) do if row.id==q.id then before=row;break end end
-+                for _,row in ipairs(fresh.rows) do if row.id==q.id then selected=row;break end end
-+                if not (before and selected and selected.actionable and selected.action=="pick_up"
-+                    and not selected.partyDeferred and selected.xpConfidence=="verified" and selected.xp==q.xp
-+                    and sameStart(t.area,before,fresh,selected)
-+                    and read(Q and Q.IsOnQuest,q.id)==false and read(Q.IsQuestFlaggedCompleted,q.id)==false
-+                    and read(Q.IsQuestDisabledForSession,q.id)==false and settled()) then return end
-+                local follow=areaPicker.expeditionFollow
-+                if follow then follow:Clear() end
-+                desk:Reset()
-+                desk.chosen={id=fresh.id,owner=q.owner,character=q.guid,scope="quick_level",
-+                    level=q.level,questID=q.id,firstPayoutXP=q.xp,oneQuestReview=true}
-+                if follow then follow:ArmQuick(desk.chosen,fresh,selected) end
-+                planBoard:Close();frame:Update()
-+                return true
-             end,
-             use=function(p,wantChapter)
-                 if p.kind=="bag" or p.kind=="payout" then return end -- informational; the player acts in-game
-diff --git a/NQT/LevelGuidePlanBoard.lua b/NQT/LevelGuidePlanBoard.lua
---- a/NQT/LevelGuidePlanBoard.lua
-+++ b/NQT/LevelGuidePlanBoard.lua
-@@ -213,18 +213,42 @@
-     one.pickup=ink(theme,one,14,white,true)
-     one.goal=ink(theme,one,13,white,true)
-     one.finish=ink(theme,one,13,white,true)
--    local function sameOneQuest(a,b)
--        return a and b and a.id==b.id and a.name==b.name and a.xp==b.xp and a.gap==b.gap
--            and a.actor==b.actor and a.npc==b.npc and a.map==b.map and a.x==b.x and a.y==b.y
--            and a.level==b.level and a.faction==b.faction and a.owner==b.owner and a.guid==b.guid
--            and a.point==b.point and a.objective==b.objective
--    end
-     function sheet:CloseOneQuest(restore)
-         local card=self.cards[1]
-         if restore and self.oneQuestUse and card.plan==self.preview then card.use:Show() end
-         self.activeOneQuest,self.oneQuestUse=nil,nil
-+        self.useOneQuest:Hide()
-+        if self.useOneQuest.press~=nil then self.useOneQuest.press=false end
-+        self.foot:Show()
-         one:Hide();self.oneQuestButton.caption:SetText("Review one quest")
-     end
-+    local function oneQuestConsent()
-+        local p,q=sheet.preview,sheet.activeOneQuest
-+        if p and q and p.oneQuest and AT.SameLevelingOneQuestReview(q,sheet.oneQuestShown)
-+            and AT.SameLevelingOneQuestReview(q,p.oneQuest) and sheet.oneQuestUse and one:IsVisible()
-+            and sheet:IsVisible() and handlers.allowed() then return {plan=p,quest=q} end
-+    end
-+    local function useReviewedOneQuest(b,mouse)
-+        local press=b.press
-+        b.press=nil
-+        if mouse and mouse~="LeftButton" then return end
-+        local now=oneQuestConsent()
-+        if not (now and b:IsVisible() and handlers.useOneQuest) then return end
-+        if press~=nil and (not press or press.plan~=now.plan or not AT.SameLevelingOneQuestReview(press.quest,now.quest)) then
-+            return
-+        end
-+        if not handlers.useOneQuest(now.plan,now.quest) then
-+            sheet:CloseOneQuest(true)
-+            sheet.notice="The one-quest plan changed. Review the current offers and XP."
-+            handlers.refresh()
-+        end
-+    end
-+    sheet.useOneQuest=theme.button(sheet,"Use one-quest plan",156,24,0,0,useReviewedOneQuest)
-+    sheet.useOneQuest:SetFrameLevel(sheet:GetFrameLevel()+6)
-+    sheet.useOneQuest:Hide()
-+    sheet.useOneQuest:SetScript("OnMouseDown",function(b,mouse)
-+        if mouse=="LeftButton" then b.press=oneQuestConsent() or false end
-+    end)
-     sheet.oneQuestButton=button(sheet,"Review one quest",136,function()
-         local p=sheet.preview
-         local q=p and p.oneQuest
-@@ -236,6 +260,8 @@
-         card.use:Hide()
-         sheet.oneQuestButton.caption:SetText("Return to bundle")
-         one:Show()
-+        sheet.useOneQuest:SetShown(sheet.oneQuestUse and handlers.useOneQuest~=nil)
-+        if sheet.useOneQuest:IsShown() then sheet.foot:Hide() end
-     end)
-     sheet.oneQuestButton:SetFrameLevel(sheet:GetFrameLevel()+6)
-     sheet.oneQuestButton:Hide()
-@@ -539,10 +565,11 @@
-             and scope.faction==q.faction and scope.mapID==q.map and scope.rawMapID==q.map
-             and scope.inInstance==false and scope.onTaxi==false and scope.raid==false) then q=nil end
-         self.oneQuestShown=q
--        if self.activeOneQuest and not sameOneQuest(self.activeOneQuest,q) then self:CloseOneQuest() end
-+        if self.activeOneQuest and not AT.SameLevelingOneQuestReview(self.activeOneQuest,q) then self:CloseOneQuest() end
-         self.oneQuestButton:SetShown(q~=nil)
-         if q then
-             box(self.oneQuestButton,self,w-236,11,136,24)
-+            box(self.useOneQuest,self,w-268,h-33,156,24)
-             box(one,self,14,88,w-28,h-130)
-             local width=w-54
-             fieldText(one.header,one,13,10,width,14,"ONE QUEST TO LEVEL / PREVIEW ONLY")
-@@ -871,7 +898,11 @@
-                     or oneSlot and "Use one-slot plan" or steady and "Use zone plan" or "Use this plan")
-                 local canUse=not not p and not bag and not payout and p.disposition=="actionable" and mode~="unknownLocation"
-                     and (not chapterVisible or not short and p.canFollow==true)
--                if self.activeOneQuest and p==preview then self.oneQuestUse=canUse end
-+                if self.activeOneQuest and p==preview then
-+                    self.oneQuestUse=canUse
-+                    self.useOneQuest:SetShown(canUse and handlers.useOneQuest~=nil)
-+                    self.foot:SetShown(not self.useOneQuest:IsShown())
-+                end
-                 c.use:SetShown(canUse and not self.activeOneQuest)
-             end
-         end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -192,8 +5,145 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1982
-+## Version: 1.5.1983
+-## Version: 1.5.1983
++## Version: 1.5.1984
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/Route.lua b/NQT/Route.lua
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -5449,6 +5449,13 @@
+                     call(AT.RefreshStockChartRouteInk,map,mapRoute,padOpenWake.stockChartProof)
+                 elseif rawequal(self,map) and rawequal(map,WorldMapFrame) then
+                     call(AT.InvalidateStockRouteReturn,map)
++                    if AT.db and AT.db.enabled~=false and AT.db.showQuestRoute~=false and AT.db.autoFocus==true
++                        and selectionSource=="nearby" and routeStatus=="routed" and not (refreshing
++                            or scopeWaypoint or scopeGuide or scopeTurnIn) and mapRoute and mapRoute.quest==statusQuest
++                        and mapRoute.path==currentPath and mapRoute.selected and
++                            sameColdQuestPath(currentPath,mapRoute.selected,mapRoute.selected) then
++                        call(AT.WithdrawOldStockQuestInk,map,mapRoute)
++                    end
+                 end
+             end)
+         end
+diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -704,7 +704,7 @@
+ end
+ 
+ function AT.HideWorldQuestRoute(reason)
+-    stockChartInk.paint=nil
++    stockChartInk.paint,stockChartInk.quest=nil,nil
+     stockChartInk.returnLease,stockChartInk.returning=nil,nil
+     if not modeWake.serving then modeWake.clear() end
+     clearStitchedWake()
+@@ -733,7 +733,7 @@
+ -- are still valid and the minimap can keep painting them independently.
+ function AT.InvalidateWorldRouteProjection()
+     modeWake.clear()
+-    stockChartInk.paint=nil
++    stockChartInk.paint,stockChartInk.quest=nil,nil
+     stockChartInk.returnLease,stockChartInk.returning=nil,nil
+     clearStitchedWake()
+     projectedPath,projectedMap,points=nil,nil,nil
+@@ -2757,6 +2757,56 @@
+     if r and rawequal(r.old.map,map) then stockChartInk.returnLease=nil end
+     local inFlight=stockChartInk.returning
+     if inFlight and rawequal(map,WorldMapFrame) then stockChartInk.returning=nil end
++end
++
++-- The Stock callback may reuse its canvas for different chart coordinates.
++-- Retire only the stock quest overlay whose ordinary walking path was
++-- already painted. The regular route refresh owns all future drawings.
++function AT.WithdrawOldStockQuestInk(map,snapshot)
++    local r=stockChartInk.quest
++    if not (r and rawequal(r.map,map) and rawequal(map,WorldMapFrame) and rawequal(r.snapshot,snapshot)
++        and rawequal(r.art,overlay) and rawequal(r.canvas,canvas) and rawequal(r.maps,C_Map) and rawequal(r.stock,C_SuperTrack)
++        and rawequal(r.character,AT.char) and rawequal(r.settings,AT.db) and r.character.questSuperOwned==r.quest
++        and rawequal(r.display,map.GetMapID) and rawequal(r.visible,map.IsVisible) and rawequal(r.host,map.GetCanvas)
++        and rawequal(r.info,r.maps.GetMapInfo) and rawequal(r.best,r.maps.GetBestMapForUnit)
++        and rawequal(r.has,r.maps.HasUserWaypoint) and rawequal(r.pin,r.maps.GetUserWaypoint)
++        and rawequal(r.focus,r.stock.GetSuperTrackedQuestID) and rawequal(r.build,GetBuildInfo)
++        and ordinaryStockNil(OpenMapAPI) and ordinaryStockNil(OpenMap) and ordinaryStockNil(MapWiseAPI)
++        and not (modeWake.lease or modeWake.serving or stitchedWake.pending)
++        and sameTravelPoint(snapshot.selected,r.goal) and measurable(map) and measurable(canvas)
++        and call(r.visible,map)==true and rawequal(call(r.host,map),canvas)
++        and call(r.art.IsShown,r.art)==true) then return end
++    local id=call(r.display,map)
++    if id==r.id or not (finite(id) and (id==1414 or id==1415 or id==r.goal.map)) then return end
++    local _,ver=call(r.build)
++    if ver~="71139" and ver~="71309" and ver~="71346" then return end
++    local kinds=Enum and Enum.UIMapType
++    local continent,zone=kinds and kinds.Continent or 2,kinds and kinds.Zone or 3
++    local function chart(i)
++        local data=call(r.info,i)
++        if not clean(data) or type(data)~="table" then return end
++        local k,p,n=rawget(data,"mapType"),rawget(data,"parentMapID"),rawget(data,"mapID")
++        if finite(k) and finite(p) and finite(n) and n==i then return k,p end
++    end
++    local localKind,root=chart(r.goal.map)
++    if localKind~=zone or (root~=1414 and root~=1415) then return end
++    local oldKind,oldParent=r.kind,r.parent
++    if r.id~=r.goal.map and not (r.id==root and oldKind==continent and oldParent==947) then return end
++    if r.id==r.goal.map and not (oldKind==zone and oldParent==root) then return end
++    if id~=r.goal.map then
++        local k,p=chart(id)
++        if k~=continent or p~=947 then return end
++    end
++    if call(r.best,"player")~=r.goal.map or call(r.focus)~=r.quest or call(r.has)~=false
++        or call(InCombatLockdown)~=false or call(IsIndoors)~=false
++        or call(IsInInstance)~=false or call(UnitOnTaxi,"player")~=false
++        or call(UnitInVehicle,"player")~=false or call(IsFlying)~=false or call(IsSwimming)~=false
++        or type(r.pin)~="function" then return end
++    local ok,pin=pcall(r.pin)
++    if not ok or not ordinaryStockNil(pin) or stockChartInk.quest~=r or call(r.display,map)~=id then return end
++    stockChartInk.quest=nil
++    call(r.art.Hide,r.art)
++    worldRouteDisplay="stock quest chart changed"
+ end
+ 
+ function AT.RefreshStockChartRouteInk(map,snapshot,capture)
+@@ -3126,6 +3176,7 @@
+ end
+ 
+ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
++    stockChartInk.quest=nil
+     local modeInk=modeWake.serving
+     modeInk=modeInk and rawequal(modeInk.snapshot,snapshot) and modeInk or nil
+     local chartInk=stockChartInk.serving
+@@ -3360,7 +3411,7 @@
+     if not finite(id) and m then id=call(C_Map.GetBestMapForUnit,"player") end
+     if not finite(id) then AT.HideWorldQuestRoute();return end
+     local kinds=Enum and Enum.UIMapType
+-    local kindOnMap=mapKind(id)
++    local kindOnMap,parentOnMap=mapKind(id)
+     -- A visible map can publish its numeric ID before its chart metadata.
+     -- No world-map drawing until we can rule out an instance/cave surface.
+     -- The minimap and walking snapshot do not depend on the displayed chart.
+@@ -4019,6 +4070,24 @@
+         overlay.nqtDunemaulMuted=mute
+     end
+     if text or used>0 then overlay:Show() else overlay:Hide() end
++    if used>0 and kind=="nearby" and nav==quest and status=="routed" and walk
++        and not (turnIn or guide or flight or pad or m or stitch or ownCanvas or chartInk or modeInk
++            or recoveryUsed or snapshot.caveStaging or snapshot.zeppelinStop or snapshot.metricWitness)
++        and ordinaryStockNil(OpenMapAPI) and ordinaryStockNil(OpenMap) and ordinaryStockNil(MapWiseAPI)
++        and type(AT.char)=="table" and AT.char.questSuperOwned==quest and C_SuperTrack and snapshot.quest==quest then
++        local goal,path=snapshot.selected,snapshot.path
++        if goal and fraction(goal.x,goal.y) and finite(goal.map) and path and path.roadAware==false
++            and path.navVersion=="NQTDB-dry-multiworld-faction-1"
++            and not (path.verifiedDryFeeder or path.continentProjectionCarrier or path.durotarFloorArc or path.teldrassilFloorArc)
++            and (id==goal.map or id==1414 or id==1415) then
++            stockChartInk.quest={map=map,id=id,kind=kindOnMap,parent=parentOnMap,canvas=canvas,art=overlay,
++                snapshot=snapshot,quest=quest,goal={map=goal.map,x=goal.x,y=goal.y},
++                character=AT.char,settings=AT.db,maps=C_Map,stock=C_SuperTrack,
++                display=map.GetMapID,visible=map.IsVisible,host=map.GetCanvas,info=C_Map.GetMapInfo,
++                best=C_Map.GetBestMapForUnit,has=C_Map.HasUserWaypoint,pin=C_Map.GetUserWaypoint,
++                focus=C_SuperTrack.GetSuperTrackedQuestID,build=GetBuildInfo}
++        end
++    end
+     if used==0 and clippedStrokes then armClippedStitchedPin(map,stitch,id,port,snapshot,w,h,clippedStrokes) end
+ end
+ 

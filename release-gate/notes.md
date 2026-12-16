@@ -1,3 +1,3 @@
-## Nexus Quest Tools 1.5.1983
+## Nexus Quest Tools 1.5.1984
 
-- Compare now lets you use the exact one-quest plan you reviewed. Choose Use one-quest plan to take it to the Atlas, or Resume Auto to return to your previous plan. The choice does not accept or track a quest, change your map pin, or start routing.
+- When you change charts on the default world map, NQT immediately removes the old quest route line from the wrong chart. The route and minimap stay active, and the world map redraws the route on a matching chart as usual. Manual map pins are unchanged.
