@@ -230,14 +230,25 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
     end)
     sheet.handIn:Hide()
     sheet.compareAlternative=button(sheet,"Compare zone plan",145,function()
-        local nextMode=sheet.nextComparison
+        local nextMode,pressed=sheet.nextComparison,sheet.comparisonPress
+        sheet.comparisonPress=nil
         if sheet:IsShown() and sheet.compareAlternative:IsShown() and not sheet.preview
             and not sheet.bagOnly and handlers.allowed() and nextMode then
-            sheet.compareLocal=nextMode.localZone
-            sheet.compareOutdoor=nextMode.outdoor
-            sheet.dungeonChoice=nil
+            local lead=nextMode.dungeonLead
+            if pressed and (pressed.dungeonLead or lead)
+                and not samePreview(pressed.dungeonLead,lead) then return end
+            if lead then
+                sheet.preview,sheet.chapterOnly,sheet.stepAnchor=lead,nil,nil
+            else
+                sheet.compareLocal=nextMode.localZone
+                sheet.compareOutdoor=nextMode.outdoor
+                sheet.dungeonChoice=nil
+            end
             handlers.refresh()
         end
+    end)
+    sheet.compareAlternative:SetScript("OnMouseDown",function(_,button)
+        sheet.comparisonPress=button=="LeftButton" and sheet.nextComparison or nil
     end)
     sheet.compareAlternative:Hide()
     sheet.moreDungeons=button(sheet,"Other dungeon prep",154,function()
@@ -457,8 +468,9 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         end
         if self.preview then
             local before=self.preview
-            local scope=before.kind=="payout" and {self.payout} or before.kind=="bag" and bagPlans or choices
-            if before.kind=="dungeon" and (before.stage=="prep" or before.stage=="held_review") then
+            local scope=before.remoteLead and {decision.remoteDungeonLead}
+                or before.kind=="payout" and {self.payout} or before.kind=="bag" and bagPlans or choices
+            if before.kind=="dungeon" and not before.remoteLead and (before.stage=="prep" or before.stage=="held_review") then
                 local group,_,own=prepGroup(before)
                 if samePreview(before,own) then preview=own end
                 if before.stage=="prep" then scope=group or choices end
@@ -581,11 +593,12 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                     or earlier and (h.yards and "SHORTER CHECKED WALK" or "EARLIER VERIFIED PICKUP")
                     or held and "DUNGEON / ALREADY IN LOG"
                     or menuReview and "OPEN DUNGEON QUEST / REVIEW"
+                    or p and p.remoteLead and "DUNGEON / REMOTE LEAD"
                     or p and p.localComparison and "LOCAL PICKUPS / OPTIONAL"
                     or p and (samePlan(p,decision.winner) and "RECOMMENDED / " or "")
                     ..(dungeon and p.stage=="prep" and ((aboveBand or belowBand) and "DUNGEON QUEST ONLY" or "DUNGEON PREP") or kinds[p.kind])
                 local infoW=fieldW
-                if p and p==preview and not chapter and mode~="unknownLocation" and fieldW>=486
+                if p and p==preview and not (chapter or p.remoteLead) and mode~="unknownLocation" and fieldW>=486
                     and handlers.recordedNext then
                     local title,actor,chart=handlers.recordedNext(p)
                     if text(title) and text(actor) and text(chart) then
@@ -671,6 +684,8 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 end
                 if menuReview then
                     avail,xp,risk="Shown in the open NPC menu","Game XP not reported","Pickup review only"
+                elseif p and p.remoteLead then
+                    avail="Pickup in another area"
                 elseif held and p.token and p.token.method=="compare_held_quest_without_reported_xp" then
                     avail,xp,risk="Already in your log","Game-reported XP unknown","Not included in plan XP"
                 end
@@ -806,6 +821,8 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 nextMode,label={localZone=localPlan.id},"Compare local"
             elseif switch then
                 nextMode,label={outdoor=true},"Compare zone plan"
+            elseif decision.remoteDungeonLead and mode~="unknownLocation" then
+                nextMode,label={dungeonLead=decision.remoteDungeonLead},"Dungeon lead"
             end
         end
         self.nextComparison=nextMode

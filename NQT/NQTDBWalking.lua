@@ -4858,6 +4858,13 @@ local function atlasBucket(side,fromMap,toMap,I,J)
   end
  end
 end
+-- View-only evidence recorded for an already accepted literal cross-zone
+-- pin. This table does not participate in route admission or fallback.
+local signedCrossAtlas=setmetatable({},{__mode="k"})
+function AT.GetSignedCrossAtlasPaintProof(path)
+    return signedCrossAtlas[path]
+end
+
 local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative,typedNative,narrowRecovery,directSecond,retryScope)
     local packed=AT.GetPackedNativeSurveyHeader and AT.NQTDB and not rawget(AT.NQTDB,"NativeSurveyLegs") and not rawget(AT.NQTDB,"HordeNativeSurveyLegs")
     local r,store
@@ -5076,6 +5083,11 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative,type
             if not D or D.navigationBuild~=tonumber(build) or not h then return end
             if checkOnly then return true end
             local p,c,d={from},{0},0
+            local literal=pinTarget and leg.maps and leg.pinOnly and leg.forwardOnly and not (leg.questOnly or rev
+                or midX or tail or secondRestart or narrowRecovery) and first==1 and from.map~=to.map
+                and (w==0 or w==1) and i==a[1] and j==a[2] and I==b[1] and J==b[2]
+                and (x-a[4])^2+(y-a[5])^2<=.002^2 and (X-b[4])^2+(Y-b[5])^2<=.002^2
+            local crossPoints=literal and {{x=x,y=y}} or nil
             -- Only a literal, surveyed cross-zone pin can witness a loading
             -- projection. All exact track/owner gates above still apply.
             local retry=retryScope and pinTarget and leg.maps and leg.pinOnly and leg.forwardOnly
@@ -5140,6 +5152,7 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative,type
                     end
                     if not projected then return false end
                     d=d+dl;p[#p+1]=projected;c[#p]=d
+                    if crossPoints then crossPoints[#p]={x=X,y=Y} end
                 end
                 x,y=X,Y;return true
             end
@@ -5153,8 +5166,26 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative,type
                 for k=#tail,1,-1 do if not push(tail[k][1],tail[k][2]) then return end end
             end
             if not push(X,Y,to) or #p<2 then return end
-            return {waypoints=p,cumulativeYards=c,yards=d,navVersion=api.NavVersion(),roadAware=false,targetIndex=1,directZoneSecondRestart=secondRestart,questSurveyPhase=bandana and "northshire-bandana" or gelkis and "gelkis-shard" or soil and "ungoro-soil" or grog and "lost-grog" or fungal and "barrens-fungal-spores" or itemSurvey and (itemSurveySpec[5] and "exact-objective-survey" or "exact-item-survey") or nil,
+            local path={waypoints=p,cumulativeYards=c,yards=d,navVersion=api.NavVersion(),roadAware=false,targetIndex=1,directZoneSecondRestart=secondRestart,questSurveyPhase=bandana and "northshire-bandana" or gelkis and "gelkis-shard" or soil and "ungoro-soil" or grog and "lost-grog" or fungal and "barrens-fungal-spores" or itemSurvey and (itemSurveySpec[5] and "exact-objective-survey" or "exact-item-survey") or nil,
                 questSurveySide=(gelkis or soil or grog or fungal or itemSurvey) and r.side or nil, questSurveyItemQuest=itemSurvey and leg.activeItem or nil,questSurveyItemGoal=itemSurvey and leg.activeGoal or nil}
+            if crossPoints and #crossPoints==#p and #p<=128 then
+                local maps,atlas,body=C_Map,AT.NQTDB,UnitPosition
+                local worlds=atlas.RouteWorlds
+                local terrain=worlds and worlds[w]
+                local proof={map=from.map,goal={map=to.map,x=to.x,y=to.y},world=w,
+                    x=px,y=py,z=z,side=r.side,points=crossPoints,vertices=p,costs=c,yards=d,
+                    maps=maps,body=body,pose=maps.GetPlayerMapPosition,info=maps.GetMapInfo,
+                    forward=maps.GetWorldPosFromMapPos,inverse=maps.GetMapPosFromWorldPos}
+                function proof.current()
+                    return C_Map==maps and AT.NQTDB==atlas and atlas.RouteWorlds==worlds
+                        and worlds and worlds[w]==terrain and body==UnitPosition and maps.GetMapInfo==proof.info
+                        and maps.GetPlayerMapPosition==proof.pose and maps.GetWorldPosFromMapPos==proof.forward
+                        and maps.GetMapPosFromWorldPos==proof.inverse
+                        and playerSide()==proof.side and geometryEvidenceBuild()=="71139"
+                end
+                signedCrossAtlas[path]=proof
+            end
+            return path
         end
         end
     end

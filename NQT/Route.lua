@@ -4677,9 +4677,110 @@ function padOpenWake.arm(map)
     if not ok then padOpenWake.clear() end
 end
 
+-- The OpenMap mode notice can move a literal signed cross-zone path to
+-- another host, not create a route or take either provider's waypoint.
+function padOpenWake.crossAtlasModeProof(s,openRead,r)
+    local p=painted
+    local d=p and p.minimapData
+    local path,goal=s.path,s.selected
+    local maps,body,speed=C_Map,UnitPosition,GetUnitSpeed
+    local owner,match,epochRead=AT.GetManualTaxiWalkingPin,AT.DoesPublishedWaypointMatch,AT.GetSignedOverviewPinEpoch
+    local echo,proof=AT.IsNoncompetingOpenMapNativePin,AT.GetSignedCrossAtlasPaintProof
+    local buildRead,city,vec=GetBuildInfo,maps and maps.IsCityMap,CreateVector2D
+    local sampled,character,settings=lastRefreshAt,AT.char,AT.db
+    if not (d and mapRoute==s and p.snapshot==s and p.status=="routed" and finite(sampled)
+        and path==currentPath and ordinary(maps) and type(maps)=="table" and worldRetreadPoint(goal)
+        and p.map==r.map and d.rawPlayerChart==r.map and r.map~=goal.map and d.path==path and finite(p.minimapEpoch)
+        and not (p.coldGround or d.recoveredOrigin or positionLost or s.metricWitness or s.caveStaging)
+        and finite(d.freshX) and finite(d.freshY) and finite(d.freshZ) and d.freshWorld==r.world
+        and rawequal(d.freshMaps,maps) and rawequal(d.freshBody,body)
+        and rawequal(d.freshPosition,r.pose) and rawequal(d.freshForward,r.forward)
+        and worldRetreadPoint(r.goal) and r.goal.map==goal.map and r.goal.x==goal.x and r.goal.y==goal.y
+        and (d.freshX-r.x)^2+(d.freshY-r.y)^2<=.03^2 and math.abs(d.freshZ-r.z)<=.12) then return end
+    local points,costs,seg,pct,yards=path.waypoints,path.cumulativeYards,s.segment,s.fraction,path.yards
+    if not (rawequal(points,r.vertices) and rawequal(costs,r.costs) and yards==r.yards
+        and sameColdQuestPath(path,goal,goal) and #points<=128 and #points==#r.points
+        and not (path.verifiedDryFeeder or path.openMapCrossZoneProjection or path.coldForwardWaypoint
+            or path.continentProjectionCarrier or path.durotarFloorArc or path.teldrassilFloorArc)) then return end
+    local source,kind=maps.GetBestMapForUnit,Enum and Enum.UIMapType
+    local root=r.world==0 and 1415 or 1414
+    local function typed(map,t,parent)
+        local row=call(r.info,map)
+        return ordinary(row) and type(row)=="table" and finite(rawget(row,"mapID")) and rawget(row,"mapID")==map
+            and finite(rawget(row,"mapType")) and rawget(row,"mapType")==t
+            and finite(rawget(row,"parentMapID")) and rawget(row,"parentMapID")==parent
+    end
+    local function off(fn,...)
+        local v=call(fn,...)
+        return ordinary(v) and v==false
+    end
+    local tokenBefore,ownerKind
+    local function current()
+        local now,vel=call(GetTime),call(speed,"player")
+        local _,build=call(buildRead)
+        return not refreshing and finite(now) and now>=sampled and now-sampled<refreshPeriod
+            and finite(vel) and vel==0 and wantRoute() and rawequal(speed,GetUnitSpeed)
+            and ordinary(build) and (build=="71139" or build=="71309" or build=="71346")
+            and lastRefreshAt==sampled and selectionSource=="waypoint" and statusQuest==-1
+            and scopeWaypoint and routeStatus=="routed" and painted==p and mapRoute==s and currentPath==path
+            and rawequal(character,AT.char) and rawequal(settings,AT.db) and routeFaction()==p.faction
+            and rawequal(maps,C_Map) and rawequal(body,UnitPosition) and rawequal(city,maps.IsCityMap)
+            and rawequal(vec,CreateVector2D) and rawequal(buildRead,GetBuildInfo)
+            and rawequal(owner,AT.GetManualTaxiWalkingPin) and rawequal(match,AT.DoesPublishedWaypointMatch)
+            and rawequal(epochRead,AT.GetSignedOverviewPinEpoch) and rawequal(echo,AT.IsNoncompetingOpenMapNativePin)
+            and rawequal(proof,AT.GetSignedCrossAtlasPaintProof) and rawequal(call(proof,path),r)
+            and call(r.current)==true and rawequal(source,maps.GetBestMapForUnit)
+            and call(source,"player")==r.map and call(AT.GetWalkingTravelSuspension)==nil
+            and off(city,r.map) and off(city,goal.map) and off(InCombatLockdown) and off(IsIndoors)
+            and off(IsInInstance) and off(IsSwimming) and off(IsFlying) and off(IsFalling)
+            and off(UnitInVehicle,"player") and off(UnitOnTaxi,"player") and off(UnitIsDeadOrGhost,"player")
+            and rawequal(path.waypoints,points) and rawequal(path.cumulativeYards,costs) and path.yards==yards
+            and s.segment==seg and s.fraction==pct and worldRetreadPoint(s.selected)
+            and s.selected.map==r.goal.map and s.selected.x==r.goal.x and s.selected.y==r.goal.y
+    end
+    local function verified()
+        if not current() or not typed(root,kind and kind.Continent or 2,947)
+            or not typed(r.map,kind and kind.Zone or 3,root) or not typed(goal.map,kind and kind.Zone or 3,root) then return false end
+        local readBody,x,y,z,w=pcall(body,"player")
+        local pos=call(r.pose,r.map,"player")
+        local u,v
+        if ordinary(pos) and pos then u,v=call(pos.GetXY,pos) end
+        if not (readBody and finite(x) and finite(y) and finite(z) and finite(w) and w==r.world
+            and (r.x-x)^2+(r.y-y)^2<=.03^2 and math.abs(r.z-z)<=.12
+            and frac(u,v) and (u~=0 or v~=0)) then return false end
+        local W,forward=call(r.forward,r.map,pos)
+        local X,Y
+        if ordinary(forward) and forward then X,Y=call(forward.GetXY,forward) end
+        local backID,back=call(r.inverse,w,call(vec,x,y),r.map)
+        local a,b
+        if ordinary(back) and back then a,b=call(back.GetXY,back) end
+        if not (finite(W) and W==w and finite(X) and finite(Y) and (X-x)^2+(Y-y)^2<=.03^2
+            and finite(backID) and backID==r.map and frac(a,b)
+            and math.abs(a-u)<=1e-7 and math.abs(b-v)<=1e-7) then return false end
+        local ok,g,o,epoch,mode=pcall(owner,goal.map)
+        if not (ok and worldRetreadPoint(g) and g.map==goal.map and g.x==goal.x and g.y==goal.y
+            and ordinary(o) and type(o)=="table" and finite(epoch) and epoch==p.minimapEpoch
+            and ordinary(mode) and (mode=="native" or mode=="openmap")
+            and (not tokenBefore or rawequal(o,tokenBefore) and ownerKind==mode)
+            and call(match,path,mode=="openmap" and o or nil,mode=="native" and g.map or nil)==true) then return false end
+        local read,id,gx,gy,owns=pcall(openRead)
+        if mode=="native" then
+            if call(echo,read,id,gx,gy,owns,g)~=true then return false end
+        elseif not (read and ordinary(owns) and owns==true and finite(id) and id==g.map
+            and frac(gx,gy) and gx==g.x and gy==g.y) then return false end
+        local n,e=call(epochRead)
+        if not (finite(e) and e==epoch and (mode=="native" and rawequal(n,o)
+            or mode=="openmap" and ordinary(n) and n==nil) and current()) then return false end
+        tokenBefore,ownerKind=o,mode
+        return true
+    end
+    return verified
+end
+
 -- The stock atlas can change chart without changing either the player or
 -- pin. The native callback may repaint only an extant signed local walk.
-function padOpenWake.stockChartProof(s,openRead)
+function padOpenWake.stockChartProof(s,openRead,cross)
+    if cross then return padOpenWake.crossAtlasModeProof(s,openRead,cross) end
     local p=painted
     local d=p and p.minimapData
     local path,goal=s.path,s.selected

@@ -2886,7 +2886,8 @@ function modeWake.wake(r,event,v)
         return
     end
     r.remaining=r.remaining-1
-    local witness=call(r.capture,r.snapshot,r.waypoint)
+    local cross=call(AT.GetSignedCrossAtlasPaintProof,r.snapshot.path)
+    local witness=call(r.capture,r.snapshot,r.waypoint,cross)
     local function valid()
         return rawequal(modeWake.lease,r) and call(witness)==true
             and modeWake.sameHost(new,modeWake.host(r,v)) and modeWake.sameShape(r.shape)
@@ -2895,7 +2896,7 @@ function modeWake.wake(r,event,v)
         suspendWorldProjection("map mode route no longer verified")
         return
     end
-    modeWake.serving={snapshot=r.snapshot,witness=valid,pad=v=="pad"}
+    modeWake.serving={snapshot=r.snapshot,witness=valid,pad=v=="pad",cross=cross}
     local ok=pcall(r.paint,"routed",-1,r.snapshot)
     modeWake.serving=nil
     if not ok or not valid() then suspendWorldProjection("map mode route no longer verified");return end
@@ -3316,7 +3317,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     local watchClipped=stitch and not (pad or m or ownCanvas or flight) and port and waypoint and status=="routed"
         and walk and #snapshot.path.waypoints<=128 and snapshot.selected and snapshot.selected.map==id
         and finite(stitch.version) and stitch.version>=7 and type(port.GetRect)=="function" and type(canvas.GetRect)=="function"
-    local edgeScope,recoveryUsed,stockWitness,stockChecked
+    local edgeScope,recoveryUsed,stockWitness,stockChecked,crossInvalid
     if walk then
         local path=snapshot.path
         local recoverPending=waypoint and path.roadAware==false and not path.coldForwardWaypoint
@@ -3493,7 +3494,27 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
                     end
                 end
             end
-            if (chartInk or modeInk) and pt.map~=snapshot.selected.map then return end
+            local cross=modeInk and modeInk.cross
+            if (chartInk or modeInk and not cross) and pt.map~=snapshot.selected.map then return end
+            if cross then
+                local sample=cross.points[i]
+                if not sample or (pt.map~=cross.map and pt.map~=cross.goal.map) then return end
+                local area,pos=call(cross.forward,pt.map,call(CreateVector2D,pt.x,pt.y))
+                local a,b=travelXY(pos)
+                if not (finite(area) and area==cross.world and finite(a) and finite(b)
+                    and (a-sample.x)^2+(b-sample.y)^2<=.10^2) then crossInvalid=true;return end
+                local u,v,edge=project(pt.map,pt.x,pt.y,id,true,points,false)
+                if finite(u) and finite(v) and (u~=0 or v~=0) then
+                    if not pad then
+                        local dest,out=call(cross.forward,id,call(CreateVector2D,u,v))
+                        local X,Y=travelXY(out)
+                        if not (finite(dest) and dest==cross.world and finite(X) and finite(Y)
+                            and (X-sample.x)^2+(Y-sample.y)^2<=.10^2) then crossInvalid=true;return end
+                    end
+                    return {u,v,edge}
+                end
+                return
+            end
             local u,v,outside,blank=project(pt.map,pt.x,pt.y,id,true,points,early or chartInk~=nil or modeInk~=nil)
             if u then
                 local p={u,v,outside}
@@ -3644,7 +3665,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
                     if not extends then flush();headX,headY=startX,startY end
                     tailX,tailY=u,v
                 end
-            elseif chartInk or modeInk then
+            elseif chartInk or modeInk and (not modeInk.cross or pad or crossInvalid) then
                 suspendWorldProjection("world-map chart projection incomplete")
                 return
             elseif pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town or pad.nativeObjective or pad.cave or pad.nativeStage) then

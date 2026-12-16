@@ -13538,7 +13538,28 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 if d.winner then table.insert(d.alternatives,1,d.winner) end
                 d.winner=dungeonPlan
             elseif comparison then d.alternatives[#d.alternatives+1]=dungeonPlan
-            else table.insert(d.alternatives,1,dungeonPlan) end
+            else
+                local alternate,step,c=d.alternatives[1],dungeonPlan.steps[1],self.activityContextForBoard
+                -- Two actionable zone choices should not be covered by a
+                -- remote dungeon pickup that can only be reviewed.
+                if d.winner and d.winner.kind=="outdoor" and alternate and alternate.kind=="outdoor"
+                    and alternate.disposition=="actionable" and dungeonPlan.disposition=="preview"
+                    and not (dungeonPlan.token or dungeonPlan.openMenuReview)
+                    and step.kind=="pickup" and not step.actionable and id(step.questID) and safeTitle(step.actor)
+                    and id(step.mapID) and step.mapID==dungeonPlan.mapID and step.mapID~=snapshot.currentMap
+                    and c and c.rawMapID==snapshot.currentMap and c.inInstance==false and c.onTaxi==false then
+                    dungeonPlan.remoteLead=true
+                    step.title=step.title:gsub("^Pick up ","Check the offer for ",1)
+                    for _,place in ipairs(snapshot.places or {}) do
+                        if (place.kind=="zone" or place.kind=="city") and place.map==step.mapID
+                            and safeTitle(place.name) then
+                            step.detail=step.actor.." in "..place.name.."."
+                            break
+                        end
+                    end
+                    d.remoteDungeonLead=dungeonPlan
+                else table.insert(d.alternatives,1,dungeonPlan) end
+            end
             if not comparison and not activity.comparison then d.reason=safeTitle(activity.reason) end
         end
         if d.winner and d.winner.kind=="outdoor" and dungeonPlan and dungeonPlan.disposition=="actionable" then
