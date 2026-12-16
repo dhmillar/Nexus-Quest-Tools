@@ -1414,7 +1414,7 @@ local function dungeonPrerequisiteRecoveries(result,place,plan,scope,focusID)
         end
     end
     local function verifiedRecipient(prior,name)
-        local map,actor,x,y
+        local map,actor,x,y,entity
         for _,out in ipairs(field(result,"places") or {}) do
             -- A prerequisite is sometimes itself a dungeon quest (e.g.
             -- Scholomance). Its exact outside recipient is independent
@@ -1426,12 +1426,13 @@ local function dungeonPrerequisiteRecoveries(result,place,plan,scope,focusID)
                         and not (field(q,"journeyUnavailable") or field(q,"journeyFailed")
                             or field(q,"journeyLiveIncomplete") or field(q,"levelingPayoutDelay")
                             or field(q,"levelingReputationDelay") or field(q,"journeyActiveRepeat")) then
-                        local destination,contact,px,py=safe(AT.GetLevelGuideReadyHandoff,q,result.currentMap,result,true)
+                        local destination,contact,px,py,npc=safe(AT.GetLevelGuideReadyHandoff,q,result.currentMap,result,true,nil,true)
                         if chart(destination) and title(contact) then
                             if map and (map~=destination or actor~=contact) then return end
                             if xy(px,py) then
-                                if x and (x~=px or y~=py) then return end
+                                if x and (x~=px or y~=py) or entity and npc and entity~=npc then return end
                                 x,y=px,py
+                                entity=entity or npc
                             end
                             map,actor=destination,contact
                         end
@@ -1439,7 +1440,7 @@ local function dungeonPrerequisiteRecoveries(result,place,plan,scope,focusID)
                 end
             end
         end
-        if map then return actor,chart(map),map,x,y end
+        if map then return actor,chart(map),map,x,y,entity end
     end
     local function verifiedPrerequisiteObjective(prior,name)
         local point
@@ -1535,9 +1536,9 @@ local function dungeonPrerequisiteRecoveries(result,place,plan,scope,focusID)
         else
             label="Check whether you completed "..phrase.."."
         end
-        local actor,area,recipientMap,recipientX,recipientY
+        local actor,area,recipientMap,recipientX,recipientY,recipientEntity
         if qualified and found.phase=="ready" then
-            actor,area,recipientMap,recipientX,recipientY=verifiedRecipient(found.id,found.name)
+            actor,area,recipientMap,recipientX,recipientY,recipientEntity=verifiedRecipient(found.id,found.name)
         end
         if contact then actor,area=contact.actor,contact.area end
         local objective=qualified and found.phase=="objectives" and verifiedPrerequisiteObjective(found.id,found.name) or nil
@@ -1548,7 +1549,8 @@ local function dungeonPrerequisiteRecoveries(result,place,plan,scope,focusID)
             priorName=(qualified or contact) and name or nil,label=label,actor=actor,area=area,
             entity=contact and contact.entity or nil,contactMap=contact and contact.map or nil,
             x=contact and contact.x or nil,y=contact and contact.y or nil,
-            recipientMap=recipientMap,recipientX=recipientX,recipientY=recipientY,objective=objective}
+            recipientMap=recipientMap,recipientX=recipientX,recipientY=recipientY,recipientEntity=recipientEntity,
+            objective=objective}
     end
     local reviews={}
     for _,candidate in ipairs(candidates) do
@@ -1578,6 +1580,69 @@ function AT.SameDungeonPrerequisiteReview(a,b,samePhase)
             and a.entity==b.entity and a.contactMap==b.contactMap and (not samePhase or a.x==b.x and a.y==b.y)
     end
     return not samePhase or a.phase==b.phase
+end
+
+function AT.SameDungeonPrerequisiteReadyContact(a,b)
+    return AT.SameDungeonPrerequisiteReview(a,b,true) and b.phase=="ready"
+        and positive(b.recipientEntity) and a.recipientEntity==b.recipientEntity
+        and a.actor==b.actor and a.area==b.area and a.recipientMap==b.recipientMap
+        and a.recipientX==b.recipientX and a.recipientY==b.recipientY
+end
+
+-- Stock QuestPOIMapInfo has no NPC name. Join the exact signed NPC
+-- returned by the existing ready resolver to this one native marker,
+-- never a different same-name quest, an old starter or a guessed map.
+-- Callers supply an already-validated current prerequisite review.
+function AT.HasCurrentDungeonPrerequisiteReadyMarker(result,r)
+    local map=field(r,"recipientMap")
+    if not (field(r,"phase")=="ready" and positive(map) and positive(field(r,"priorID"))
+        and positive(field(r,"recipientEntity")) and title(field(r,"actor")) and title(field(r,"area"))
+        and xy(field(r,"recipientX"),field(r,"recipientY")) and r.recipientX>0 and r.recipientY>0
+        and r.recipientX<1 and r.recipientY<1 and map==r.raw and map==field(result,"rawPlayerMap")
+        and map==field(result,"currentMap") and field(result,"currentPlaceID")=="zone:"..map) then return end
+    local side=r.faction=="Alliance" and 1 or r.faction=="Horde" and 2
+    if not side then return end
+    local witness
+    local function agrees(pack)
+        local refs=field(pack,r.priorID)
+        if refs==nil then return true end
+        if not (usable(refs,"table") and #refs<=16) then return end
+        local count=0
+        for i,ref in pairs(refs) do
+            local faction=field(ref,6)
+            if not (positive(i) and i<=#refs and (faction==0 or faction==1 or faction==2)) then return end
+            if faction==0 or faction==side then
+                local x,y=field(ref,2),field(ref,3)
+                if field(ref,1)~=map or field(ref,4)~=1 or field(ref,5)~=r.recipientEntity
+                    or field(ref,7)~=r.actor or not xy(x,y) then return end
+                if math.abs(x-r.recipientX)<=.012 and math.abs(y-r.recipientY)<=.012 then witness=true end
+            end
+            count=count+1
+        end
+        return count==#refs
+    end
+    local db=AT.NQTDB
+    if not (agrees(AT.ObservedQuestTurnIns) and agrees(AT.ForeverVerifiedEndpointReferences)
+        and agrees(AT.ForeverSupplementalTurnInReferences) and agrees(field(db,"VerifiedCompletionTurnIns"))
+        and witness) then return end
+    local rows=safe(field(result,"capturedReadyPOIs"),map,r.priorID)
+    if not (usable(rows,"table") and #rows<=256) then return end
+    local count,found=0,false
+    for i,row in pairs(rows) do
+        if not (positive(i) and i<=#rows and usable(row,"table") and positive(field(row,"questID"))) then return end
+        if row.questID==r.priorID then
+            if found or field(row,"mapID")~=map or field(row,"x")~=r.recipientX or field(row,"y")~=r.recipientY
+                or not plain(row.questGiverName) or row.questGiverName~=nil and row.questGiverName~=r.actor
+                or field(row,"isQuestStart")~=false or field(row,"inProgress")~=false
+                or field(row,"isMapIndicatorQuest")~=false
+                or not plain(row.isDaily) or row.isDaily~=nil and row.isDaily~=false
+                or not plain(row.childDepth)
+                or row.childDepth~=nil and row.childDepth~=0 then return end
+            found=true
+        end
+        count=count+1
+    end
+    return found and count==#rows
 end
 
 function AT.SameFocusedDungeonPrerequisite(a,b)

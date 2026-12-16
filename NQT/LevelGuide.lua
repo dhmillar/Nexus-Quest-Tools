@@ -6978,14 +6978,15 @@ function AT.GetLevelGuideLoreTravelChart(q)
         end
     end
 end
-readyJourneyReference=function(id,viewMap,lookup)
+readyJourneyReference=function(id,viewMap,lookup,wantRecipientEntity)
     local fn=AT.GetReadyQuestTurnInPoint
     if type(fn)~="function" then return end
-    local ok,m,x,y,name,_,approx=pcall(fn,id,viewMap,lookup)
+    local ok,m,x,y,name,npcOnly,approx,entity=pcall(fn,id,viewMap,lookup,wantRecipientEntity)
     if ok and positive(m) then
         -- The sixth return marks a display-only reference, not a route
         -- endpoint. Non-readable or unexpected flags cannot authorize GPS.
-        return m,x,y,plain(approx) and (approx==nil or approx==false),name
+        return m,x,y,plain(approx) and (approx==nil or approx==false),name,
+            wantRecipientEntity and plain(npcOnly) and npcOnly==true and positive(entity) and entity or nil
     end
 end
 local function namedReadyBrowseMap(id)
@@ -7248,7 +7249,7 @@ end
 -- supply the chart of their independently verified offer; it may differ
 -- from both the ranked area and the catalog's original giver location.
 local function noRankedPOIs() end
-function AT.GetLevelGuideReadyHandoff(q,origin,snapshot,includeReadyChart,allowDisplayObject)
+function AT.GetLevelGuideReadyHandoff(q,origin,snapshot,includeReadyChart,allowDisplayObject,wantRecipientEntity)
     if type(q)~="table" or not positive(q.id) or not q.held or q.status~="Turn in" or q.levelingPayoutDelay
         or AT.GetLevelGuideCentaurPayoutDelay(q.id)
         or not positive(origin) or safe(IsInInstance)==true then return end
@@ -7271,10 +7272,13 @@ function AT.GetLevelGuideReadyHandoff(q,origin,snapshot,includeReadyChart,allowD
     if includeReadyChart and snapshot and snapshot.capturedReadyPOIs then
         lookup=function(map) return snapshot.capturedReadyPOIs(map,q.id) end
     end
-    local m,x,y,exact,recipient=readyJourneyReference(q.id,origin,lookup)
+    wantRecipientEntity=wantRecipientEntity and Q==C_QuestLog and M==C_Map
+    local m,x,y,exact,recipient,entity=readyJourneyReference(q.id,origin,lookup,wantRecipientEntity)
     -- The current guide step and the cached point must agree on the chart.
     if positive(m) and positive(q.journeyTurnInMap) and m~=q.journeyTurnInMap then return end
-    if positive(m) and outdoor(m)==m and validName(recipient) and exact and validPoint(x,y) then return m,recipient,x,y end
+    if positive(m) and outdoor(m)==m and validName(recipient) and exact and validPoint(x,y) then
+        return m,recipient,x,y,entity
+    end
     -- A verified shared chest area is enough for a passive chart preview.
     -- It never supplies XP proximity, coordinates, or a walking target.
     if allowDisplayObject and q.id==2882 then
@@ -18484,7 +18488,15 @@ render=function()
         button.map,button.quest,button.dungeonPickupProof,button.pickup,button.recipientProof,button.entryPrep=nil,nil,nil,nil,nil,nil
         w.nextDungeonMap.proof=nil
     end
-    if w.openDungeonPrerequisite and prior and (selectedQuest
+    local reviewed=w.openDungeonPrerequisite
+    if reviewed and reviewed.explicitReadyMap and (selectedQuest or not prior
+        or not AT.SameDungeonPrerequisiteReadyContact(reviewed,prior)
+        or not AT.HasCurrentDungeonPrerequisiteReadyMarker(result,prior)) then
+        -- Losing a contact does not discard the review, but returning
+        -- map evidence must not silently rearm that explicit click.
+        reviewed.explicitReadyMap=nil
+    end
+    if reviewed and prior and (selectedQuest or reviewed.explicitReadyMap
         or prior.phase=="pickup" and prior.owner==AT.char and prior.contactMap==prior.raw
             and prior.contactMap~=viewMap and positive(prior.contactMap) and validPoint(prior.x,prior.y)) then
         -- Do not offer the dungeon entrance or fallback pickup as the
@@ -20993,6 +21005,12 @@ local function buildWindow()
                 local plan=AT.GetLevelGuideDungeonPlan(w.result,place,selected,{intent=selected~=nil})
                 for _,after in ipairs(plan and plan.prerequisiteRecoveries or {}) do
                     if AT.SameDungeonPrerequisiteReview(before,after,true) then
+                        if not selected and Q==C_QuestLog and M==C_Map
+                            and AT.SameDungeonPrerequisiteReadyContact(before,after)
+                            and AT.HasCurrentDungeonPrerequisiteReadyMarker(w.result,after)
+                            and safe(Q and Q.GetQuestUiMapID,after.priorID,false)==after.recipientMap then
+                            after.explicitReadyMap=true
+                        end
                         w.openDungeonPrerequisite=after
                         details.scroll:SetVerticalScroll(0)
                         break

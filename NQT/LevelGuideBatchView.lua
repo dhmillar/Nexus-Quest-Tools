@@ -13792,6 +13792,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         planBoard:Paint(d,{width=math.floor(canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT),
             height=math.floor(canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM),
             notice=planBoard.notice or self.walkNoteSnapshot==w.result and self.walkNote,
+            awaitingOutdoorCharacter=who==nil,
             activity=self.activityContextForBoard,mode=known and "normal" or "unknownLocation"})
     end
     local emptyPane=dynamic and newPlannerEmptyPane(areaPicker,w,frame,canvas,theme)

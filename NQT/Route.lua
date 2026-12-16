@@ -4562,8 +4562,13 @@ local function fastMinimap()
 end
 
 local function pulseRoute()
-    local ok,cached=pcall(fastMinimap)
-    if ok and cached then return end
+    -- A native selection event may have a proved replacement queued for
+    -- this same frame. Let the ordinary poll use that receipt before it
+    -- retires the old snapshot; it still runs the normal reconciliation.
+    if not (eventPending and watchedSwitch.beforeSelectedPoll and watchedSwitch.beforeSelectedPoll()) then
+        local ok,cached=pcall(fastMinimap)
+        if ok and cached then return end
+    end
     refresh(true)
     if scopeWaypoint and AT.UpdateNativeWaypointArrival then pcall(AT.UpdateNativeWaypointArrival) end
 end
@@ -5777,7 +5782,23 @@ function AT.InitQuestRoute()
             call(AT.NoteStockItemWatchTransition,event,questID,nextMap,currentPath)
         end
     end
+    function watchedSwitch.beforeSelectedPoll()
+        local r=selectedTaxiEvents.questSwitch
+        local p=r and r.poll
+        if not (eventPending and normalEvent and p and not selectedTaxiEvents.switchBlocked
+            and not selectedTaxiEvents.mixedSwitch and wantRoute() and not refreshing
+            and rawequal(r.old,painted) and p()) then return end
+        local replacement=selectedTaxiEvents.applySwitch(r)
+        if not replacement then return end
+        selectedTaxiEvents.questSwitch=nil
+        selectedTaxiEvents.switchBlocked=true
+        exteriorWake=replacement
+        return true
+    end
     local function onEvent(_,event,questID,nextMap)
+        local plainSwitch=(event=="SUPER_TRACKING_CHANGED" or event=="SUPER_TRACKING_PATH_UPDATED")
+            and ordinary(questID) and questID==nil and ordinary(nextMap) and nextMap==nil
+        selectedTaxiEvents.mixedSwitch=not plainSwitch or (eventPending and selectedTaxiEvents.mixedSwitch) or nil
         selectedTaxiEvents.noteStockItemWatch(event,questID,nextMap)
         if selectedTaxiEvents.finishEmptyCredit(event,questID,nextMap,eventPending) then return end
         local item=selectedTaxiEvents.watch.readyItemPending
@@ -5957,7 +5978,33 @@ function AT.InitQuestRoute()
                         end
                     else
                         selectedTaxiEvents.questSwitch,switchChart=selectedTaxiEvents.captureSwitch()
-                        if not selectedTaxiEvents.questSwitch then selectedTaxiEvents.switchBlocked=true end
+                        local r=selectedTaxiEvents.questSwitch
+                        if not r then selectedTaxiEvents.switchBlocked=true
+                        elseif not selectedTaxiEvents.mixedSwitch then
+                            local map,api=WorldMapFrame,r.scope.openAPI
+                            if ordinary(map) and map and ordinary(MapWiseAPI) and MapWiseAPI==nil then
+                                local visible,chart,statusRead=map.IsVisible,map.GetMapID,AT.GetWorldRouteDisplayStatus
+                                local showing=api and api.Showing
+                                local mode=call(showing)
+                                if not api or ordinary(mode) and (mode=="pad" or mode==false) then
+                                    local pad=api and mode=="pad"
+                                    local status=pad and "walking path (OpenMap controller)" or "walking path (Blizzard)"
+                                    local function same()
+                                        if not (rawequal(map,WorldMapFrame) and rawequal(visible,map.IsVisible)
+                                            and rawequal(chart,map.GetMapID) and rawequal(statusRead,AT.GetWorldRouteDisplayStatus)
+                                            and rawequal(api,OpenMapAPI) and ordinary(MapWiseAPI) and MapWiseAPI==nil) then return false end
+                                        local shown,id,display=call(visible,map),call(chart,map),call(statusRead)
+                                        if not (ordinary(shown) and shown==true and finite(id) and id==r.scope.map
+                                            and ordinary(display) and display==status) then return false end
+                                        if not api then return true end
+                                        if not rawequal(showing,api.Showing) then return false end
+                                        local current=call(showing)
+                                        return ordinary(current) and current==mode
+                                    end
+                                    if same() then r.poll=same end
+                                end
+                            end
+                        end
                     end
                 end
             else selectedTaxiEvents.switchBlocked=true end

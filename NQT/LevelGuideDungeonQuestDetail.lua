@@ -316,15 +316,21 @@ local function externalReadyPhase(q,node,place,result,who,review)
     local x,y=get(review,"recipientX"),get(review,"recipientY")
     if not (get(node,"status")=="ready" and get(review,"phase")=="ready"
         and externalReviewMatches(q,node,place,result,who,review) and map and actor and area and xy(x) and xy(y)) then return end
-    local rows=call(get(result,"capturedReadyPOIs"),map,node.id)
-    if type(rows)~="table" or #rows>256 then return end
     local same
-    for _,r in ipairs(rows) do
-        if get(r,"questID")==node.id then
-            if get(r,"mapID")~=map or get(r,"questGiverName")~=actor or get(r,"x")~=x or get(r,"y")~=y
-                or get(r,"isQuestStart")~=false or get(r,"inProgress")~=false
-                or get(r,"isMapIndicatorQuest")~=false or get(r,"childDepth")~=0 then return end
-            same=true
+    if map==get(review,"raw") then
+        same=call(AT.HasCurrentDungeonPrerequisiteReadyMarker,result,review)
+    else
+        -- Preserve the previous verified named preview on other charts.
+        -- Anonymous stock proof is admitted only in the player's own zone.
+        local rows=call(get(result,"capturedReadyPOIs"),map,node.id)
+        if type(rows)~="table" or #rows>256 then return end
+        for _,r in ipairs(rows) do
+            if get(r,"questID")==node.id then
+                if get(r,"mapID")~=map or get(r,"questGiverName")~=actor or get(r,"x")~=x or get(r,"y")~=y
+                    or get(r,"isQuestStart")~=false or get(r,"inProgress")~=false
+                    or get(r,"isMapIndicatorQuest")~=false or get(r,"childDepth")~=0 then return end
+                same=true
+            end
         end
     end
     if not same or call(C_QuestLog and C_QuestLog.GetQuestUiMapID,node.id,false)~=map then return end

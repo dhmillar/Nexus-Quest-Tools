@@ -2211,9 +2211,9 @@ function AT.GetOverseasPinCrossings(origin,goal)
         if type(targetName)~="string" or #targetName==0 or #targetName>90 or targetName:find("[%c|]") then
             targetName="your pin"
         else targetName=targetName.." pin" end
-        local instruction=("Board at %s (%.1f, %.1f); get off at %s%s. Recheck the route to the %s after landing. Walks unverified."):format(
-            departure.name,departure.x*100,departure.y*100,arrival.name,
-            middle and ("; stay aboard at "..middle.name) or "",targetName)
+        local instruction=("Board at %s (%.1f, %.1f)%s; get off at %s. Recheck the route to the %s after landing. Walks unverified."):format(
+            departure.name,departure.x*100,departure.y*100,
+            middle and ("; stay aboard at "..middle.name) or "",arrival.name,targetName)
         local stage="crossing_option"
         if island then
             stage=transfer and "ferry_transfer_option" or "island_ferry_option"

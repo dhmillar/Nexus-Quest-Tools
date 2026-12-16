@@ -674,6 +674,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
             if nextGroup then self.nextDungeon=nextGroup.plan else self.nextDungeon=false end
         end
         local first,second=preview or choices[1],not preview and (alternate or primarySecond) or nil
+        local waitingOutdoor,usableCard
         for i,c in ipairs(self.cards) do
             local p=i==1 and first or i==2 and second
             c.plan,c.prepSibling,c.jointFeeBase=p or nil,nil,nil
@@ -701,7 +702,15 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 local short=h and h.kind=="quick_level"
                 local steady=h and h.kind=="sustained"
                 local earlier=h and h.kind=="early_pickup"
-                local tag=short and (h.unchecked and "NEXT LEVEL / TRAVEL NOT VERIFIED" or "NEXT LEVEL / ONE QUEST")
+                -- The outdoor Use handler already needs an ordinary
+                -- character key. Show that temporary limitation without
+                -- changing plan ranking, XP or the read-only preview.
+                local waiting=p and p.kind=="outdoor" and p.disposition=="actionable"
+                    and mode~="unknownLocation" and (not chapterVisible or not short and p.canFollow==true)
+                    and (context.awaitingOutdoorCharacter or p.token and p.token.character==nil)
+                waitingOutdoor=waitingOutdoor or waiting
+                local tag=waiting and "Waiting for character data"
+                    or short and (h.unchecked and "NEXT LEVEL / TRAVEL NOT VERIFIED" or "NEXT LEVEL / ONE QUEST")
                     or steady and "SUSTAINED / ZONE PLAN"
                     or earlier and (h.yards and "SHORTER CHECKED WALK" or "EARLIER VERIFIED PICKUP")
                     or held and "DUNGEON / ALREADY IN LOG"
@@ -929,7 +938,8 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                     or dungeon and "Use prep plan" or short and "Use next level"
                     or oneSlot and "Use one-slot plan" or steady and "Use zone plan" or "Use this plan")
                 local canUse=not not p and not bag and not payout and p.disposition=="actionable" and mode~="unknownLocation"
-                    and (not chapterVisible or not short and p.canFollow==true)
+                    and (not chapterVisible or not short and p.canFollow==true) and not waiting
+                usableCard=usableCard or canUse
                 if self.activeOneQuest and p==preview then
                     self.oneQuestUse=canUse
                     self.useOneQuest:SetShown(canUse and handlers.useOneQuest~=nil)
@@ -985,6 +995,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         fieldText(self.foot,self,x,h-31,w-x-112,24,
             (self.bagOnly or preview and preview.kind=="bag") and "Bag quests never change your map pin, route or tracking."
                 or (preview and preview.kind=="payout" or choices[1] and choices[1].kind=="payout") and "Manual hand-in; your selected plan and pin stay unchanged."
+                or waitingOutdoor and not usableCard and "Preview only until character data is available."
                 or showSwitch and "Preview keeps your guide and pin unchanged."
                 or "Use a plan to open its next step. Track is separate and never runs from Preview.")
     end
