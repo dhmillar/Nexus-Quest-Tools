@@ -1,3 +1,4 @@
-## Nexus Quest Tools 1.5.1995
+## Nexus Quest Tools 1.5.1996
 
-- OpenMap now shows the existing walking route to the last uncompleted Ameth’Aran plaque in Darkshore or Raptor Nest in The Barrens when you track that quest through Blizzard on its verified zone map.
+- The Blizzard world map now clears a verified, stale manual-pin walking line when you switch to the opposite continent. Your pin, route, and minimap stay in place.
+- The City of Dalaran guide can point Horde players to Image of Archmage Modera in Silverpine Forest after qualifying prerequisite quests. The quest offer is not verified.

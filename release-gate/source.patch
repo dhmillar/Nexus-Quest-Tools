@@ -1,3 +1,136 @@
+diff --git a/NQT/DalaranAccessEvidence.lua b/NQT/DalaranAccessEvidence.lua
+--- a/NQT/DalaranAccessEvidence.lua
++++ b/NQT/DalaranAccessEvidence.lua
+@@ -81,15 +81,20 @@
+ local function phase(spec,snapshot,place,isTerminal)
+     local id,Q=spec[1],C_QuestLog
+     local row=snapQuest(snapshot,place,id)
+-    if field(field(snapshot,"hiddenQuestIDs"),id)==true or field(field(snapshot,"retiredPending"),id)==true
+-        or safe(Q and Q.IsQuestDisabledForSession,id)==true then return "blocked" end
+-    local held=safe(Q and Q.IsOnQuest,id)==true
+-    if held then
++    if field(field(snapshot,"hiddenQuestIDs"),id)==true or field(field(snapshot,"retiredPending"),id)==true then
++        return "blocked"
++    end
++    local disabled=safe(Q and Q.IsQuestDisabledForSession,id)
++    if disabled==true then return "blocked" end
++    local held=safe(Q and Q.IsOnQuest,id)
++    if held==true then
+         if field(row,"journeyFailed") or field(row,"journeyUnavailable") or safe(Q and Q.IsFailed,id)==true then return "retry" end
+         if not field(row,"journeyLiveIncomplete") and turnIn(id,isTerminal) then return "turn_in" end
+         return "held"
+     end
+-    if safe(Q and Q.IsQuestFlaggedCompleted,id)==true or safe(_G.IsQuestFlaggedCompleted,id)==true then return "completed" end
++    local paid=safe(Q and Q.IsQuestFlaggedCompleted,id)
++    local scoped=disabled==false and held==false and not field(row,"held")
++    if paid==true or safe(_G.IsQuestFlaggedCompleted,id)==true then return "completed",scoped and paid==true end
+     -- Cold/cross-map/anonymous POIs are not a current offer. Only accept
+     -- this actual open native NPC dialogue for our exact local phase actor.
+     if isTerminal and field(row,"confirmed")==true and field(row,"status")=="Pick up" then
+@@ -107,7 +112,7 @@
+             and field(proof,"guid")==safe(UnitGUID,"player") and field(proof,"map")==spec[2]
+             and safe(C_Map and C_Map.GetBestMapForUnit,"player")==spec[2] then return "offered" end
+     end
+-    return "unknown"
++    return "unknown",scoped and paid==false
+ end
+ 
+ function AT.GetLevelGuideDalaranAccessEvidence(snapshot,place,keyState)
+@@ -129,7 +134,7 @@
+         return result
+     end
+     local t=side.terminal
+-    local state=phase(t,snapshot,place,true)
++    local state,terminalUnpaid=phase(t,snapshot,place,true)
+     result.terminalState=state
+     local quest=AT.ForeverLevelGuideQuests[t[1]][9]
+     if state=="turn_in" then
+@@ -151,13 +156,36 @@
+             modera,t[2],"native_contact_here")
+     end
+     if state=="blocked" then return next("check_entrance",t[1],"Heart of Disruption is unavailable in this session. Check sewer access separately.") end
++    local function sameSnapshotPayment(id,value)
++        return field(field(snapshot,"completed"),id)==value
++            and not (field(field(snapshot,"listedQuestIDs"),id) or field(field(snapshot,"pendingAccepted"),id)
++                or field(field(snapshot,"retiredPending"),id) or field(field(snapshot,"hiddenQuestIDs"),id))
++    end
++    local stamp=field(snapshot,"levelingOfferIdentity")
++    local raw=field(snapshot,"rawPlayerMap")
++    local terminalGivers=field(AT.LevelGuideQuestGivers,96984)
++    local recorded=type(terminalGivers)=="table" and #terminalGivers==1 and field(terminalGivers,1)
++    local moderaHandoff=faction=="Horde" and t[1]==96984 and inside==false and state=="unknown" and terminalUnpaid
++        and stamp and stamp.owner==AT.char and name(stamp.guid) and stamp.faction==faction
++        and stamp.level==field(snapshot,"level") and integer(stamp.level,30) and stamp.level<60
++        and integer(raw,1) and stamp.rawMapID==raw and field(snapshot,"currentMap")==raw
++        and field(snapshot,"currentPlaceID")=="zone:"..raw
++        and field(snapshot,"dalaranContactChart")==t[2] and sameSnapshotPayment(t[1],false)
++        and field(recorded,1)==t[2] and field(recorded,5)==t[3] and field(recorded,6)==t[4]
++        and field(recorded,2)==.6864 and field(recorded,3)==.4516
++        and not (field(field(snapshot,"listedQuestIDs"),92458) or field(field(snapshot,"pendingAccepted"),92458))
+     local allOpened=true
+     for _,p in ipairs(side.opening) do
+-        if not witness(p,side) or phase(p,snapshot,place)~="completed" then allOpened=false end
++        local s,exact
++        if witness(p,side) then s,exact=phase(p,snapshot,place) end
++        if s~="completed" then allOpened=false end
++        moderaHandoff=moderaHandoff and s=="completed" and exact and sameSnapshotPayment(p[1],true)
+     end
+     for _,p in ipairs(side.observedOnly or {}) do
+         local native=witness(p,side)
+-        local s=native and phase(p,snapshot,place)
++        local s,exact
++        if native then s,exact=phase(p,snapshot,place) end
++        moderaHandoff=moderaHandoff and s=="completed" and exact and sameSnapshotPayment(p[1],true)
+         if s=="held" or s=="turn_in" or s=="retry" then
+             if s=="retry" then return next("retry",p[1],"Check how to retry "..native[9]..".") end
+             if p[1]==545 and s=="turn_in" then
+@@ -174,6 +202,14 @@
+         return next("check_contact",t[1],"Ask the Image of Archmage Modera about Heart of Disruption. A current offer is not verified.",
+             modera,t[2],"recorded_contact_area")
+     end
++    if allOpened and moderaHandoff then
++        -- Exact saved chain says Blood in the Streets leads to the
++        -- Horde Heart of Disruption. This is not a current quest offer.
++        result.next={kind="check_contact",questID=t[1],actor=modera,canRoute=false,
++            evidenceKind="recorded_contact_area",
++            label="If you still need the key, check with Modera in Silverpine Forest. Offer unverified."}
++        return result
++    end
+     if allOpened then return next("check_contact",nil,"Check the next attunement step with Magus Wordeen Voidglare in Tarren Mill.",
+         voidglare,1424,"recorded_contact_area") end
+     return nil -- Keep the existing verified faction intro instructions.
+diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -1530,8 +1530,17 @@
+         return p
+     end
+     for _,d in ipairs(classicZones) do
+-        local n=field(mapInfo(d[2]),"name") or d[5]
+-        categories[d[1]]=addMap(d[2],n,d[3],d[4])
++        local native=mapInfo(d[2])
++        local n=field(native,"name") or d[5]
++        local place=addMap(d[2],n,d[3],d[4])
++        categories[d[1]]=place
++        -- The Dalaran handoff uses only the chart the normal census
++        -- already read. A recorded area label alone is not this proof.
++        if d[2]==1421 and place and field(native,"mapID")==1421
++            and field(native,"mapType")==3 and field(native,"parentMapID")==1415
++            and field(native,"name")=="Silverpine Forest" then
++            place.dalaranContactChart=1421
++        end
+     end
+     -- Forever chart 2482 is an outdoor child of Kalimdor (1414).
+     -- Its name/children can load late and it is absent from OpenMap's
+@@ -5798,6 +5807,8 @@
+     end)
+     return {level=level,size=size,places=places,currentMap=currentMap,currentPlaceID=currentArea and currentArea.id,
+         rawPlayerMap=rawCurrent,currentPlaceName=currentArea and currentArea.name,
++        dalaranContactChart=projectedOwner and currentArea and currentArea.kind=="zone"
++            and currentMap==rawCurrent and zones[1421] and zones[1421].dalaranContactChart or nil,
+         levelingLocalExclusions=currentArea and currentArea.levelingLocalExclusions,
+         levelingOffChartContact=currentArea and currentArea.levelingOffChartContact,
+         disabledLevelingStarts=currentArea and currentArea.disabledLevelingStarts,
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -5,89 +138,129 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1994
-+## Version: 1.5.1995
+-## Version: 1.5.1995
++## Version: 1.5.1996
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Walking.lua b/NQT/Walking.lua
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -3646,7 +3646,9 @@
-         return ok and clean(p) and p==nil and read and clean(id) and clean(x) and clean(y) and clean(own)
-             and id==nil and x==nil and y==nil and (own==nil or own==false)
-     end
--    local function currentOrdinaryPOI()
-+    local objectFrame=nativeSelected and (quest==953 or quest==905) and WorldMapFrame
-+    local objectChart=clean(objectFrame) and objectFrame and objectFrame.GetMapID
-+    local function currentOrdinaryPOI(directNativeSelected)
-         if not (rawequal(poi,log.GetQuestsOnMap) and rawequal(failed,log.IsFailed)
-             and rawequal(disabled,log.IsQuestDisabledForSession) and rawequal(observed,AT.GetObservedQuestObjectiveSpots)
-             and goal.map==goalMap and goal.x==goalX and goal.y==goalY and #points<=128
-@@ -3685,18 +3687,53 @@
-         if not witnessed then return false end
-         local live=safe(objectives,quest)
-         if not clean(live) or type(live)~="table" or #live<1 or #live>64 then return false end
-+        -- Only these measured native credit families may reuse an already
-+        -- published ordinary trace. Both waypoint readings must name the
-+        -- same zone point; no parent alias or POI-only object is admitted.
-+        local first,count
-+        if directNativeSelected then
-+            if quest==953 and goalMap==1439 and side=="Alliance" then first,count=381131,2
-+            elseif quest==905 and goalMap==1413 and side=="Horde" then first,count=380716,3 end
-+        end
-+        local objectRows,pending,used
-         for i=1,#live do
-             local row=rawget(live,i)
-             if not clean(row) or type(row)~="table" then return false end
-             local n,N,done=rawget(row,"numFulfilled"),rawget(row,"numRequired"),rawget(row,"finished")
-             local objective=rawget(row,"type")
-             if not (finite(n) and n>=0 and finite(N) and N>0 and n<=N and clean(done) and type(done)=="boolean"
--                and clean(objective) and (objective=="item" or objective=="monster")) then return false end
--        end
-+                and clean(objective)) then return false end
-+            if objective~="item" and objective~="monster" then
-+                if not (first and #live==count and (objective=="object" or objective=="gameObject")
-+                    and N==1 and n==(done and 1 or 0)) then return false end
-+                local rid,object=rawget(row,"objectiveID"),rawget(row,"objectID")
-+                local recordAlias,objectAlias=rawget(row,"objectiveId"),rawget(row,"objectId")
-+                if not (finite(rid) and rid%1==0 and rid>=first and rid<first+count and finite(object)
-+                    and clean(recordAlias) and (recordAlias==nil or recordAlias==rid)
-+                    and clean(objectAlias) and (objectAlias==nil or objectAlias==object)) then return false end
-+                local pool=atlas.ExactDuplicateApproaches and atlas.ExactDuplicateApproaches[quest]
-+                local proof=pool and rawget(pool,rid-first+1)
-+                local sites=proof and proof[4]
-+                if not (proof and proof[1]=="object" and proof[2]==object and proof[3]==1 and proof[6]==rid
-+                    and type(sites)=="table" and #sites==1 and sites[1][1]==goalMap) then return false end
-+                used=used or {}
-+                if used[rid] then return false end
-+                used[rid]=true
-+                objectRows=(objectRows or 0)+1
-+                if not done then
-+                    if pending or sites[1][2]~=goalX or sites[1][3]~=goalY then return false end
-+                    pending={x=goalX,y=goalY}
-+                end
-+            end
-+        end
-+        if objectRows and (objectRows~=#live or not pending or not clean(objectFrame)
-+            or not objectFrame or not rawequal(objectFrame,WorldMapFrame)
-+            or not rawequal(objectChart,objectFrame.GetMapID) or safe(objectChart,objectFrame)~=goalMap) then return false end
-         -- A catalog spot can corroborate this live POI only for the
-         -- exact still-needed slot. It can never supply a missing POI.
--        local spots=safe(observed,quest,goalMap,false,false,true,live,true)
--        if not clean(spots) or type(spots)~="table" or #spots>48 then return false end
-+        local spots=safe(observed,quest,goalMap,false,false,true,live,true,nil,pending)
-+        if not clean(spots) or type(spots)~="table" or #spots>48
-+            or pending and (pending.matched~=1 or #spots~=1) then return false end
-         local matched
-         for _,spot in ipairs(spots) do
-             if rawget(spot,1)==goalMap and rawget(spot,2)==goalX and rawget(spot,3)==goalY then matched=true;break end
-@@ -3780,7 +3817,7 @@
-             and a==goalX and b==goalY
-             and (m==map and u==goalX and v==goalY
-                 or nativeSelected and m~=map and (m==1414 or m==1415))
--            and currentOrdinaryPOI()) then return false end
-+            and currentOrdinaryPOI(nativeSelected and m==map)) then return false end
-         if a==nil and b==nil and m==nil and u==nil and v==nil then
-             -- The stock map can load an exact typed objective before
-             -- either waypoint accessor. A throw/partial answer never
+diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -2910,6 +2910,99 @@
+     worldRouteDisplay="stock quest chart changed"
+ end
+ 
++-- A local Stock walk can be painted on its zone or its own continent.
++-- When the same canvas opens the opposite continent, retire those pixels
++-- without changing or repainting the published route. The ordinary refresh
++-- still owns the next drawing, including a return to the original chart.
++function stockChartInk.withdrawLocal(old,map,snapshot,zone,parent,id,typed)
++    local path,goal=snapshot.path,snapshot.selected
++    local host,art=old.canvas,old.art
++    local port=map.ScrollContainer
++    local maps=C_Map
++    if not (snapshot.quest==-1 and not (modeWake.lease or modeWake.serving or stitchedWake.pending)
++        and ordinaryStockNil(old.api) and ordinaryStockNil(old.addon)
++        and ordinaryStockNil(OpenMapAPI) and ordinaryStockNil(OpenMap) and ordinaryStockNil(MapWiseAPI)
++        and old.pinOwner and finite(old.pinEpoch) and rawequal(old.maps,maps)
++        and rawequal(old.pinRead,AT.GetNativeUserWaypoint) and rawequal(old.epochRead,AT.GetSignedOverviewPinEpoch)
++        and rawequal(old.has,maps.HasUserWaypoint) and rawequal(old.get,maps.GetUserWaypoint)
++        and rawequal(old.character,AT.char) and rawequal(old.settings,AT.db)
++        and AT.db and AT.db.enabled~=false and AT.db.showQuestRoute~=false
++        and clean(AT.char) and type(AT.char)=="table" and ordinaryStockNil(rawget(AT.char,"townServicePin"))
++        and rawequal(art,overlay) and rawequal(host,canvas)
++        and projectedPath==path and projectedMap==old.id and worldRouteDisplay=="walking path (Blizzard)"
++        and measurable(map) and measurable(host) and measurable(port) and rawequal(port.Child,host)
++        and call(old.show,map)==true and rawequal(call(old.getCanvas,map),host)
++        and call(art.IsShown,art)==true and call(host.IsVisible,host)==true and call(host.GetAlpha,host)==1
++        and clean(path) and type(path)=="table" and path.roadAware==false
++        and path.navVersion=="NQTDB-dry-multiworld-faction-1"
++        and not (path.verifiedDryFeeder or path.openMapCrossZoneProjection or path.coldForwardWaypoint
++            or path.continentProjectionCarrier or path.measuredFloorOrigin or path.surveyedNarrowOrigin
++            or path.questSurveyPhase or path.signedAlternative or path.caveStaging
++            or path.gromgolApproach or path.freewindApproach or path.durotarFloorArc or path.teldrassilFloorArc)
++        and finite(goal.map) and goal.map==zone and fraction(goal.x,goal.y)) then return end
++    local buildRead=GetBuildInfo
++    local _,build=call(buildRead)
++    if build~="71139" and build~="71309" and build~="71346" then return end
++    local kinds=Enum and Enum.UIMapType
++    local continent,zoneKind=kinds and kinds.Continent or 2,kinds and kinds.Zone or 3
++    if not (typed(zone,zoneKind,parent) and typed(parent,continent,947) and typed(id,continent,947)) then return end
++    local vertices=path.waypoints
++    if not (clean(vertices) and type(vertices)=="table" and #vertices>=2 and #vertices<=128) then return end
++    for i=1,#vertices do
++        local pt=vertices[i]
++        if not (clean(pt) and type(pt)=="table" and clean(pt.map) and pt.map==zone and fraction(pt.x,pt.y)) then return end
++    end
++    local side=call(UnitFactionGroup,"player")
++    local best,position,forward,vector,body=maps.GetBestMapForUnit,maps.GetPlayerMapPosition,maps.GetWorldPosFromMapPos,CreateVector2D,UnitPosition
++    local info,walk,match=maps.GetMapInfo,AT.GetWalkingTravelSuspension,AT.DoesPublishedWaypointMatch
++    local isTown,isGuide=AT.IsActiveTownServiceWaypoint,AT.IsLevelGuideNativeWaypoint
++    local ground=AT.IsRecoveredWaypointOriginGround
++    local owner,epoch=call(old.epochRead)
++    if not ((side=="Alliance" or side=="Horde") and call(best,"player")==zone
++        and controllerWalkPhase() and call(InCombatLockdown)==false and call(walk)==nil
++        and call(old.has)==true and rawequal(owner,old.pinOwner) and epoch==old.pinEpoch
++        and call(match,path,nil,zone)==true) then return end
++    local pin=call(old.pinRead)
++    if not (sameTravelPoint(pin,goal) and call(isTown,pin)==false
++        and (ordinaryStockNil(isGuide) or call(isGuide,pin)==false)) then return end
++    -- A hidden, changed, or wrong-floor player sample isn't positive
++    -- ownership of this ordinary walking layer. Sample once, only here.
++    local u,v=travelXY(call(position,zone,"player"))
++    local x,y,z,world=call(body,"player")
++    if not (fraction(u,v) and finite(x) and finite(y) and finite(z) and finite(world)
++        and (parent==1414 and world==1 or parent==1415 and world==0)) then return end
++    local physical,p=call(forward,zone,call(vector,u,v))
++    local a,b=travelXY(p)
++    if not (finite(physical) and physical==world and finite(a) and finite(b) and (a-x)^2+(b-y)^2<=.10^2
++        and call(ground,{map=zone,x=u,y=v},world,x,y,z)==true) then return end
++    local current,revision=call(old.epochRead)
++    if not (rawequal(current,owner) and revision==epoch and call(match,path,nil,zone)==true
++        and rawequal(AT.char,old.character) and rawequal(AT.db,old.settings)
++        and AT.db.enabled~=false and AT.db.showQuestRoute~=false
++        and ordinaryStockNil(rawget(AT.char,"townServicePin"))
++        and rawequal(WorldMapFrame,map) and rawequal(map.IsVisible,old.show) and call(old.show,map)==true
++        and rawequal(map.GetMapID,old.display) and call(old.display,map)==id
++        and rawequal(map.GetCanvas,old.getCanvas) and rawequal(call(old.getCanvas,map),host)
++        and rawequal(map.ScrollContainer,port) and rawequal(port.Child,host)
++        and rawequal(C_Map,maps) and rawequal(maps.GetMapInfo,info) and rawequal(maps.GetBestMapForUnit,best)
++        and rawequal(maps.GetPlayerMapPosition,position) and rawequal(maps.GetWorldPosFromMapPos,forward)
++        and rawequal(CreateVector2D,vector) and rawequal(UnitPosition,body) and rawequal(GetBuildInfo,buildRead)
++        and call(UnitFactionGroup,"player")==side and controllerWalkPhase() and call(InCombatLockdown)==false
++        and rawequal(old.has,maps.HasUserWaypoint) and call(old.has)==true and rawequal(old.get,maps.GetUserWaypoint)
++        and rawequal(old.pinRead,AT.GetNativeUserWaypoint) and sameTravelPoint(call(old.pinRead),pin)
++        and rawequal(old.epochRead,AT.GetSignedOverviewPinEpoch) and rawequal(match,AT.DoesPublishedWaypointMatch)
++        and rawequal(walk,AT.GetWalkingTravelSuspension) and call(walk)==nil
++        and rawequal(ground,AT.IsRecoveredWaypointOriginGround)
++        and rawequal(isTown,AT.IsActiveTownServiceWaypoint) and rawequal(isGuide,AT.IsLevelGuideNativeWaypoint)
++        and ordinaryStockNil(OpenMapAPI) and ordinaryStockNil(OpenMap) and ordinaryStockNil(MapWiseAPI)
++        and stockChartInk.paint==old and rawequal(overlay,art) and rawequal(canvas,host)
++        and projectedPath==path and projectedMap==old.id and worldRouteDisplay=="walking path (Blizzard)"
++        and not (modeWake.lease or modeWake.serving or stitchedWake.pending)) then return end
++    call(art.Hide,art)
++    worldRouteDisplay="stock waypoint chart changed"
++    return true
++end
++
+ function AT.RefreshStockChartRouteInk(map,snapshot,capture)
+     if stockChartInk.serving or stockChartInk.returning then return end
+     local old=stockChartInk.paint
+@@ -2945,6 +3038,8 @@
+     local unrelated=parent==1414 and 1415 or 1414
+     local positive=(old.id==zone and id==parent) or (old.id==parent and id==zone)
+     local opposite=priorID==zone and id==unrelated
++    if not cross and (old.id==zone or old.id==parent) and id==unrelated
++        and stockChartInk.withdrawLocal(old,map,snapshot,zone,parent,id,typed) then return end
+     if not (positive or (old.id==zone or old.id==parent) and id==unrelated) or opposite then
+         -- The current route is still valid, but its old zone pixels cannot
+         -- stay on a different sibling canvas. Withdraw only this painted
+@@ -4170,7 +4265,7 @@
+         end
+         record.map,record.id,record.canvas,record.path=map,id,canvas,snapshot.path
+         record.show,record.display,record.getCanvas=map.IsVisible,map.GetMapID,map.GetCanvas
+-        record.api,record.addon=OpenMapAPI,OpenMap
++        record.api,record.addon,record.maps,record.art=OpenMapAPI,OpenMap,C_Map,overlay
+         stockChartInk.paint=record
+     else
+         stockChartInk.paint=nil
