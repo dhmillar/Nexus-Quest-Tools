@@ -705,6 +705,7 @@ end
 
 function AT.HideWorldQuestRoute(reason)
     stockChartInk.paint=nil
+    stockChartInk.returnLease,stockChartInk.returning=nil,nil
     if not modeWake.serving then modeWake.clear() end
     clearStitchedWake()
     worldRouteDisplay=type(reason)=="string" and reason or "hidden"
@@ -733,6 +734,7 @@ end
 function AT.InvalidateWorldRouteProjection()
     modeWake.clear()
     stockChartInk.paint=nil
+    stockChartInk.returnLease,stockChartInk.returning=nil,nil
     clearStitchedWake()
     projectedPath,projectedMap,points=nil,nil,nil
 end
@@ -2618,12 +2620,15 @@ local function ordinaryStockNil(v) return clean(v) and v==nil end
 -- Repaint the signed sibling path on the same stock atlas, never the
 -- old screen geometry. On an unproved transition retire only our stale
 -- stock strokes; the ordinary route/minimap and both pin owners remain.
-function stockChartInk.sibling(old,map,snapshot,capture,id,cross)
+function stockChartInk.sibling(old,map,snapshot,capture,id,cross,returning)
     local host,port=old.canvas,map.ScrollContainer
     local api,addon=old.api,old.addon
     local prior,overlayBefore=old.id,overlay
     local function ours()
-        return stockChartInk.paint==old and old.id==prior and rawequal(canvas,host)
+        local receipt=returning and stockChartInk.returning==returning and returning.current()
+            and stockChartInk.returning==returning
+        return (receipt or not returning and stockChartInk.paint==old)
+            and old.id==prior and rawequal(canvas,host)
             and rawequal(overlay,overlayBefore) and rawequal(WorldMapFrame,map)
             and rawequal(call(old.getCanvas,map),host) and call(old.display,map)==id
     end
@@ -2695,9 +2700,71 @@ function stockChartInk.sibling(old,map,snapshot,capture,id,cross)
     if not ok then revoke() end
 end
 
+-- The opposite-continent transition erases all projected pixels. Only
+-- its single-use stock chart provenance can survive that blank view.
+function stockChartInk.returnToRoute(map,snapshot,capture)
+    local r=stockChartInk.returnLease
+    if not r then return end
+    stockChartInk.returnLease=nil
+    local old=r.old
+    if not (rawequal(old.map,map) and rawequal(WorldMapFrame,map)
+        and rawequal(old.show,map.IsVisible) and call(old.show,map)==true
+        and rawequal(old.display,map.GetMapID) and rawequal(old.getCanvas,map.GetCanvas)
+        and rawequal(call(old.getCanvas,map),old.canvas)
+        and ordinaryStockNil(OpenMapAPI) and ordinaryStockNil(OpenMap) and ordinaryStockNil(MapWiseAPI)
+        and not modeWake.lease and not modeWake.serving and not stitchedWake.pending
+        and snapshot.path==old.path and call(AT.GetSignedCrossAtlasPaintProof,snapshot.path)==r.cross
+        and rawequal(old.character,AT.char) and rawequal(old.settings,AT.db)) then return end
+    local id=call(old.display,map)
+    local function current()
+        local maps=C_Map
+        local _,build=call(r.buildRead)
+        if not (rawequal(maps,r.maps) and rawequal(r.buildRead,GetBuildInfo) and build==r.build
+            and rawequal(r.info,maps.GetMapInfo) and rawequal(old.has,maps.HasUserWaypoint)
+            and rawequal(old.get,maps.GetUserWaypoint) and rawequal(old.pinRead,AT.GetNativeUserWaypoint)
+            and rawequal(old.epochRead,AT.GetSignedOverviewPinEpoch) and rawequal(old.character,AT.char)
+            and rawequal(old.settings,AT.db) and clean(AT.char) and type(AT.char)=="table"
+            and ordinaryStockNil(rawget(AT.char,"townServicePin"))
+            and ordinaryStockNil(OpenMapAPI) and ordinaryStockNil(OpenMap) and ordinaryStockNil(MapWiseAPI)
+            and call(old.has)==true and call(old.show,map)==true and call(old.display,map)==id) then return false end
+        local other=call(r.info,r.opposite)
+        local pin=call(old.pinRead)
+        local owner,epoch=call(old.epochRead)
+        if not clean(other) or type(other)~="table" then return false end
+        local mapID,kind,parent=rawget(other,"mapID"),rawget(other,"mapType"),rawget(other,"parentMapID")
+        return finite(mapID) and mapID==r.opposite and finite(kind) and kind==r.continentKind
+            and finite(parent) and parent==947
+            and sameTravelPoint(pin,r.cross.goal)
+            and rawequal(owner,old.pinOwner) and epoch==old.pinEpoch
+            and call(AT.DoesPublishedWaypointMatch,old.path,nil,r.cross.goal.map)==true
+    end
+    if not current() then return end
+    if id==r.opposite then
+        -- The map can repeat its callback for the still-blank continent.
+        stockChartInk.returnLease=r
+        return
+    end
+    if id~=r.cross.map and id~=r.cross.goal.map then return end
+    local receipt={current=current}
+    stockChartInk.returning=receipt
+    local ok=pcall(stockChartInk.sibling,old,map,snapshot,capture,id,r.cross,receipt)
+    stockChartInk.returning=nil
+    if not ok then suspendWorldProjection("stock signed chart return unavailable") end
+end
+
+function AT.InvalidateStockRouteReturn(map)
+    local r=stockChartInk.returnLease
+    if r and rawequal(r.old.map,map) then stockChartInk.returnLease=nil end
+    local inFlight=stockChartInk.returning
+    if inFlight and rawequal(map,WorldMapFrame) then stockChartInk.returning=nil end
+end
+
 function AT.RefreshStockChartRouteInk(map,snapshot,capture)
+    if stockChartInk.serving or stockChartInk.returning then return end
     local old=stockChartInk.paint
-    if stockChartInk.serving or not (old and old.map==map and old.path==snapshot.path
+    if not old then return stockChartInk.returnToRoute(map,snapshot,capture) end
+    stockChartInk.returnLease=nil
+    if not (old.map==map and old.path==snapshot.path
         and rawequal(map,WorldMapFrame) and rawequal(old.show,map.IsVisible)
         and rawequal(old.display,map.GetMapID) and rawequal(old.getCanvas,map.GetCanvas)) then return end
     local id=call(old.display,map)
@@ -2797,7 +2864,17 @@ function AT.RefreshStockChartRouteInk(map,snapshot,capture)
                     -- Do not carry the old destination-zone ink onto the
                     -- positively different continent. The minimap and
                     -- walking solver still own the same exact route.
+                    local returnLease
+                    if knownOpposite and cross and cross.map==source and cross.goal.map==zone then
+                        local valid=call(capture,snapshot,nil,cross)
+                        if type(valid)=="function" and call(valid)==true and stockChartInk.paint==old
+                            and call(old.display,map)==id and rawequal(call(old.getCanvas,map),canvasHost) then
+                            returnLease={old=old,cross=cross,opposite=unrelated,maps=maps,info=info,
+                                build=build,buildRead=buildRead,continentKind=kinds and kinds.Continent or 2}
+                        end
+                    end
                     AT.HideWorldQuestRoute("world-map chart changed; awaiting repaint")
+                    stockChartInk.returnLease=returnLease
                     return
                 end
             end
@@ -3913,6 +3990,12 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     if chartInk and call(chartInk)~=true or modeInk and call(modeInk.witness)~=true then
         suspendWorldProjection("world-map chart witness changed")
         return
+    end
+    local returnLease=stockChartInk.returnLease
+    if returnLease and not (used==0 and waypoint and walk and status=="routed"
+        and not (pad or m or stitch or ownCanvas or flight) and id==returnLease.opposite
+        and rawequal(map,returnLease.old.map) and rawequal(snapshot.path,returnLease.old.path)) then
+        stockChartInk.returnLease=nil
     end
     if used>0 and waypoint and walk and status=="routed" and not (pad or m or stitch or ownCanvas or flight) then
         local record=stockChartInk.paint or {}

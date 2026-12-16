@@ -638,9 +638,10 @@ end
 
 local function foreverBagSchema()
     if type(GetBuildInfo)~="function" then return false end
-    local ok,version,_,_,interface=pcall(GetBuildInfo)
+    local ok,version,build,_,interface=pcall(GetBuildInfo)
     return ok and ordinary(version) and ordinary(interface) and type(version)=="string"
-        and version:match("^1%.60%.%d+$")~=nil and id(interface) and interface>=16000 and interface<16100
+        and version:match("^1%.60%.%d+$")~=nil and id(interface) and interface>=16000 and interface<16100,
+        version,build
 end
 function AT.ReadLevelingActivityContext(snapshot)
     if type(snapshot)~="table" then return {} end
@@ -981,7 +982,9 @@ function AT.GetLevelingExternalHandIn(area,row,source,s)
     local faction=courierSide(s)
     local locale=get(GetLocale)
     local Q=C_QuestLog
-    if not (faction and foreverBagSchema() and (locale=="enUS" or locale=="enGB")
+    local supported, version, build
+    if faction then supported,version,build=foreverBagSchema() end
+    if not (faction and supported and (locale=="enUS" or locale=="enGB")
         and get(UnitOnTaxi,"player")==false and get(IsInRaid)==false
         and get(UnitIsDeadOrGhost,"player")==false
         and get(Q and Q.IsOnQuest,idq)==false and get(Q.IsQuestFlaggedCompleted,idq)==false
@@ -996,7 +999,8 @@ function AT.GetLevelingExternalHandIn(area,row,source,s)
     local map=get(C_Map and C_Map.GetMapInfo,receipt.map)
     if not (type(map)=="table" and text(map.name)
         and ordinary(map.mapID) and map.mapID==receipt.map
-        and ordinary(map.mapType) and map.mapType==3) then return end
+        and ordinary(map.mapType) and (map.mapType==3 or map.mapType==2
+            and get(AT.GetLevelGuideCapitalChartName,receipt.map,map,version,build)==map.name)) then return end
     receipt.area,receipt.report=map.name,true
     return receipt
 end

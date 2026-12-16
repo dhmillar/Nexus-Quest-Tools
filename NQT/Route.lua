@@ -5410,11 +5410,14 @@ local function hookMap()
                     and AT.db.showQuestRoute~=false and scopeWaypoint and routeStatus=="routed" and statusQuest==-1
                     and not refreshing and mapRoute and mapRoute.path==currentPath then
                     call(AT.RefreshStockChartRouteInk,map,mapRoute,padOpenWake.stockChartProof)
+                elseif rawequal(self,map) and rawequal(map,WorldMapFrame) then
+                    call(AT.InvalidateStockRouteReturn,map)
                 end
             end)
         end
         if type(AT.ClearClippedStitchedPin)=="function" and pcall(map.HookScript,map,"OnHide",function()
             call(AT.InvalidateStitchedQuestClickLease,map)
+            call(AT.InvalidateStockRouteReturn,map)
             if rawequal(padOpenWake.stitchedHideMap,map) then
                 pcall(AT.ClearClippedStitchedPin)
                 call(AT.ClearVisibleRouteModeLease)
@@ -5825,6 +5828,7 @@ function AT.InitQuestRoute()
         end
         if event=="USER_WAYPOINT_UPDATED" then
             selectedTaxiEvents.watch.notePinClear(questID,nextMap)
+            call(AT.InvalidateStockRouteReturn,WorldMapFrame)
             call(AT.ClearClippedStitchedPin)
             delayedTaxiChart=nil
             if taxiManual then setTaxiRouteReceipts(taxiAuto,nil) end

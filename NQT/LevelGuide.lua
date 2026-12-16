@@ -6542,15 +6542,25 @@ end
 
 -- Capital charts are type 2 on this client, like continents. Only the
 -- existing six city IDs can be a read-only itinerary leg, never a route.
-function AT.GetLevelGuideCapitalItineraryName(map)
-    if not (positive(map) and map>=1453 and map<=1458 and map%1==0
-        and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false) then return end
-    local v,b=safe(GetBuildInfo)
-    b=(type(b)=="string" or type(b)=="number") and tonumber(b)
-    if not (v=="1.60.1" and (b==71139 or b==71309 or b==71346)) then return end
-    local info=mapInfo(map)
-    local name=field(info,"name")
-    if field(info,"mapID")==map and field(info,"mapType")==2 and validName(name) then return name end
+do
+    local function capitalItineraryBuild(v,b)
+        if not (plain(v) and plain(b) and v=="1.60.1") then return false end
+        b=(type(b)=="string" or type(b)=="number") and tonumber(b)
+        return b==71139 or b==71309 or b==71346
+    end
+    -- Pure chart classification; callers must first establish live world scope.
+    function AT.GetLevelGuideCapitalChartName(map,info,v,b)
+        if not (positive(map) and map>=1453 and map<=1458 and map%1==0 and capitalItineraryBuild(v,b)) then return end
+        local name=field(info,"name")
+        if field(info,"mapID")==map and field(info,"mapType")==2 and validName(name) then return name end
+    end
+    function AT.GetLevelGuideCapitalItineraryName(map)
+        if not (positive(map) and map>=1453 and map<=1458 and map%1==0
+            and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false) then return end
+        local v,b=safe(GetBuildInfo)
+        if not capitalItineraryBuild(v,b) then return end
+        return AT.GetLevelGuideCapitalChartName(map,mapInfo(map),v,b)
+    end
 end
 function AT.ViewLevelingProspectCapitalLeg(map)
     return AT.GetLevelGuideCapitalItineraryName(map) and openMap(map) or false
