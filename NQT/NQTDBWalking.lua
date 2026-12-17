@@ -49,10 +49,12 @@ end
 local tileCache,clock={},0
 local hotKey,hotSource,hotBytes
 local hazardData,hazardIndices
+local stonetalonColdLegs,dustwallowColdLegs
 function AT.ReleaseBundledWalkingCaches()
     tileCache,clock={},0
     hotKey,hotSource,hotBytes=nil,nil,nil
     hazardData,hazardIndices=nil,nil
+    stonetalonColdLegs,dustwallowColdLegs=nil,nil
     if AT.ReleaseBundledSurveyData then AT.ReleaseBundledSurveyData() end
 end
 local function decoded(D,key,tile)
@@ -1943,7 +1945,6 @@ local secondFineRestart={
     ["9308:9745:9298:9729"]={"9309:9745:9298:9729",135.12017822265625},
     ["9297:9730:9309:9745"]={"9298:9729:9309:9745",107.44034576416016},
 }
-local stonetalonColdLegs
 local function stonetalonFineRestart(i,j,I,J)
     if not stonetalonColdLegs then stonetalonColdLegs={
         ["8725:7972:8732:7957"]={{8725,7972,122.02166748046875,457.29166666666788,-1111.4583333333321},{8732,7957,103.55817413330078,489.55223880597015,-1126.3681592039802},{{459.375,-1111.4583333333321},{461.45833333333212,-1113.5416666666679},{463.54166666666788,-1113.5416666666679},{465.625,-1113.5416666666679},{467.70833333333212,-1113.5416666666679},{469.79166666666788,-1113.5416666666679},{471.875,-1113.5416666666679},{473.95833333333212,-1113.5416666666679},{476.04166666666788,-1115.625},{478.125,-1117.7083333333321},{480.20833333333212,-1119.7916666666679},{482.29166666666788,-1121.875},{484.375,-1123.9583333333321},{486.45833333333212,-1123.9583333333321},{488.54166666666788,-1126.0416666666679}},{},pinOnly=true,forwardOnly=true},
@@ -1960,7 +1961,6 @@ local function stonetalonFineRestart(i,j,I,J)
     end
 end
 -- Directional first fine centers of the ash9158-0 collision-vetted dry trace.
-local dustwallowColdLegs
 local function dustwallowFineRestart(i,j,I,J)
     if not dustwallowColdLegs then dustwallowColdLegs={
         ["9309:9745:9298:9729"]={{9309,9745,135.184326171875,-3236.4583333333321,-2328.125},

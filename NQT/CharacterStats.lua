@@ -54,7 +54,7 @@ local function owner()
     end
 end
 local function isEnabled()
-    return AT.db and AT.db.characterStatsEdit==true
+    return AT.db and AT.db.enabled~=false and AT.db.characterStatsEdit==true
 end
 local function settingScale(key,low,high)
     local v=field(AT.db,key)
@@ -1833,7 +1833,7 @@ repaint=function()
 end
 
 refresh=function(nativeUpdated)
-    if UI.refreshing then return end
+    if not isEnabled() or UI.refreshing then return end
     local combat=combatState()
     if combat~=false then
         if combat~=true or not keepCombatProjection() then release() end
@@ -1847,8 +1847,11 @@ refresh=function(nativeUpdated)
     local o,g=owner()
     if not (canShowChrome() and o) then release();return end
     if UI.owner~=o or UI.guid~=g then
+        local pausedStock=UI.pausedStock
+        UI.pausedStock=nil
         UI.owner,UI.guid=o,g
-        UI.stockMode,UI.edit=false,false;resetScroll();release()
+        UI.stockMode=pausedStock~=nil and pausedStock.owner==o and pausedStock.guid==g
+        UI.edit=false;resetScroll();release()
     end
     if UI.stockMode or not canOverlay() then
         -- Clear only NQT's rows. Sidebar data and tab geometry can settle
@@ -1913,6 +1916,7 @@ local function attach()
         pcall(hooksecurefunc,"UpdateUIPanelPositions",shifted)
     end
     character:HookScript("OnHide",function()
+        UI.pausedStock=nil
         if isEnabled() then
             if combatState()==true and keepCombatProjection() then return end
             UI.stockMode,UI.edit=false,false;resetScroll();release()
@@ -1940,6 +1944,15 @@ end
 function AT.RefreshCharacterStats()
     if not isEnabled() then
         if eventFrame then eventFrame:UnregisterAllEvents() end
+        if AT.db and AT.db.enabled==false and AT.db.characterStatsEdit==true then
+            -- A master pause hides the controls without changing a deliberate
+            -- Blizzard view choice for this same still-open Character sheet.
+            if UI.stockMode and UI.owner and UI.guid then
+                UI.pausedStock={owner=UI.owner,guid=UI.guid}
+            end
+        else
+            UI.pausedStock=nil
+        end
         UI.owner,UI.guid,UI.edit,UI.stockMode,UI.combatEvent=nil,nil,false,false,nil
         resetScroll();release()
         return
