@@ -12341,6 +12341,32 @@ db.VerifiedDryPinFeeds={
 
 
 
+-- The packed survey family has only the verified 71139 geometry stamp.
+-- The separate experimental 71427 ordinary-grid solver never needs it.
+local function omitIncompatibleSurvey()
+ if type(GetBuildInfo)~="function" or type(issecretvalue)~="function" then return false end
+ local ok,exact=pcall(function()
+  local version,build=GetBuildInfo()
+  return issecretvalue(version)==false and issecretvalue(build)==false
+   and type(version)=="string" and type(build)=="string"
+   and version=="1.60.1" and build=="71427"
+ end)
+ return ok and exact==true
+end
+
+if omitIncompatibleSurvey() then
+ -- Preserve the packed reader's shape so callers do not try legacy
+ -- eager materialization. No header exists on this verified stamp.
+ function AT.GetPackedNativeSurveyHeader() end
+ function AT.GetPackedNativeSurveyLegs(_,_,ordinals)
+  if not ordinals or ordinals=="" then return {} end
+ end
+ function AT.MaterializeBundledNativeSurvey() end
+ function AT.ReleaseBundledSurveyData()
+  rawset(db,"NativeSurveyLegs",nil)
+  rawset(db,"HordeNativeSurveyLegs",nil)
+ end
+else
 local function buildNativeSurveyLegs(db) AT.MaterializeBundledNativeSurvey(db) end
 
 local function surveyKey(key)
@@ -676259,6 +676285,7 @@ function AT.MaterializeBundledNativeSurvey(atlas)
 end
 
 end)("NQT",AT,__groups,__maps,__decoder)
+end
 
 -- Scoped reciprocal chart bindings for previously verified exact native map pins.
 AT.NQTDB.NativeColdChartCounterparts={
