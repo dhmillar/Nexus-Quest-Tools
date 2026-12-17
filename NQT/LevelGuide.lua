@@ -1721,12 +1721,15 @@ local zoneCompletionOwner,zoneCompletionGUID
 -- Forever clients can expose both the modern ID list and the older
 -- quest-ID keyed completion table. Positive history from either wins
 -- over a stale negative result from a per-quest API.
-local function completedQuestIDs()
+local function completedQuestIDs(exactNativeParent)
     local lookup={}
     local native=safe(Q and Q.GetAllCompletedQuestIDs)
+    local exactNativePaid
     if type(native)=="table" then
         for k,v in pairs(native) do
-            if positive(v) then lookup[v]=true
+            if positive(v) then
+                lookup[v]=true
+                if v==exactNativeParent and positive(k) and k%1==0 then exactNativePaid=true end
             elseif plain(v) and v==true and positive(k) then lookup[k]=true end
         end
     end
@@ -1740,7 +1743,7 @@ local function completedQuestIDs()
     end
     addLegacy(legacy)
     if type(returned)=="table" and returned~=legacy then addLegacy(returned) end
-    return lookup,type(native)=="table" or type(returned)=="table" or next(legacy)~=nil
+    return lookup,type(native)=="table" or type(returned)=="table" or next(legacy)~=nil,exactNativePaid
 end
 local completionOwner,completionGUID,completionWitnesses
 local newGossipOffer
@@ -3667,6 +3670,36 @@ do
         if unpaid(open) and unpaid(listed) then return open end
     end
 end
+do
+-- These ordinary Forever quest steps have an observed object pickup and a
+-- separate, authored one-time prerequisite. Only the existing rendered
+-- Atlas pickup can name the object. Never use it to establish an offer,
+-- object interaction, navigation, quest state, ranking, or an XP forecast.
+local atlasObjectSteps={
+    [1429]={45,37,55,1},
+    [1436]={138,136,35,0},
+    [1421]={439,438,1593,2},
+    [1434]={597,595,2083,0},
+    [1417]={651,642,2701,0},
+    [1444]={2903,2902,142195,2},
+    [1449]={3845,3844,161504,0},
+}
+local function atlasPickupObjectName(q,map,object,side,point)
+    if not (type(point)=="table" and point.stockAnonymous==true and point.map==map
+        and not (point.catalogActor or point.catalogEntity) and validPoint(point.x,point.y)) then return end
+    local name
+    for i=1,2 do
+        local candidates=i==1 and AT.LevelGuideQuestGivers or i==2 and AT.LevelGuideMoreOffers
+        for _,r in ipairs(candidates and candidates[q] or {}) do
+            if r[1]==map and (r[4]==0 or r[4]==side) then
+                if name or r[5]~=object or r[7]~=1 or not validName(r[6])
+                    or not validPoint(r[2],r[3]) or abs(r[2]-point.x)+abs(r[3]-point.y)>.0025 then return end
+                name=r[6]
+            end
+        end
+    end
+    return name
+end
 function AT.BuildLevelGuide(playerLevel,size)
     local function knownLevel(v)
         if positive(v) and v==floor(v) then return v end
@@ -3736,7 +3769,16 @@ function AT.BuildLevelGuide(playerLevel,size)
     local strictChains=db.RecordedStartPrerequisites or {}
     local documentedChains=db.GuideChainPredecessors or {}
     local estimate=xpEstimator(data,db.GuideMeasuredQuestXP or {},db.GuideSameLevelObservedXP or {})
-    local completed,historyLoaded=completedQuestIDs()
+    do
+        local step=projectedOwner and currentArea and currentArea.kind=="zone"
+            and rawCurrent==currentMap and atlasObjectSteps[currentMap]
+        if step and (step[4]==0 or step[4]==side)
+            and field(field(documentedChains,step[1]),1)==step[2]
+            and field(field(documentedChains,step[1]),2)==nil then fieldPoints.objectStep=step end
+    end
+    local completed,historyLoaded
+    completed,historyLoaded,fieldPoints.objectParentPaid=completedQuestIDs(field(fieldPoints.objectStep,2))
+    if not fieldPoints.objectParentPaid then fieldPoints.objectStep=nil end
     fieldPoints.hasBulkReceipt=next(completed)~=nil or nil
     local observedStarts,gossipOffers,blockedStarts={},{},{}
     local priorComplete,historyWitness=observedGuideCompletions()
@@ -3779,6 +3821,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         if completed[q]~=nil then return completed[q] end
         local ledger=AT.char and AT.char.levelGuideTurnIns
         local result=ledger and ledger[q]==true or completionFlag(q)
+        if fieldPoints.objectStep and q==fieldPoints.objectStep[1] then fieldPoints.objectUnpaid=result==false end
         if priorComplete and relevantCompletion[q] then
             if result==true then
                 if not held[q] and nonrepeatable(q) then priorComplete[q]=true end
@@ -3927,6 +3970,9 @@ function AT.BuildLevelGuide(playerLevel,size)
         for _,v in ipairs(list) do
             local q=field(v,"questID")
             local actual=field(v,"startMapID")
+            if fieldPoints.objectStep and not (questLines or admissionOnly) and nativeMap==rawCurrent and q==fieldPoints.objectStep[1] then
+                fieldPoints.objectPOICount=(fieldPoints.objectPOICount or 0)+1
+            end
             if compareLocal and AT.LevelingCompareOwnedStart(v,nativeMap,p.map) then
                 compareLocal[q]=true
             end
@@ -4411,7 +4457,8 @@ function AT.BuildLevelGuide(playerLevel,size)
     -- Add no static offer, place, reward or hand-in from that absence.
     if carriedStarts[97267]==275985 then candidates[97267]=true end
     local function blocked(q)
-        return safe(Q and Q.IsQuestDisabledForSession,q)==true
+        local native=safe(Q and Q.IsQuestDisabledForSession,q)
+        return native==true,native
     end
     -- When the catalog has no assignable zone, an independently recorded start can place
     -- the quest in the browser. Never infer dungeon membership from a loot location.
@@ -4493,7 +4540,11 @@ function AT.BuildLevelGuide(playerLevel,size)
         -- An accepted event is stronger than cached POIs and dialogue
         -- lists until the matching held row is readable. A direct positive
         -- native held answer also beats a stale map offer.
-        if accepted[q] or not h and liveStart and safe(Q and Q.IsOnQuest,q)==true then blockedStarts[q]=true end
+        do
+            local nativeStartHeld=not (accepted[q] or h) and liveStart and safe(Q and Q.IsOnQuest,q)
+            if accepted[q] or nativeStartHeld==true then blockedStarts[q]=true end
+            if fieldPoints.objectStep and q==fieldPoints.objectStep[1] then fieldPoints.objectNativeHeld=nativeStartHeld end
+        end
         local gossipOffer=not (h or blockedStarts[q]) and gossipOffers[q]
         -- Zero or otherwise invalid live levels can appear while quest
         -- data is loading. Keep the best valid difficulty for gray/XP checks.
@@ -4811,7 +4862,12 @@ function AT.BuildLevelGuide(playerLevel,size)
                 if repID and side~=repSide and not h then factionOkay=false end
                 local timbermaw=AT.GetLevelGuideTimbermawRequirement(q,d)
                 local centaur=AT.GetLevelGuideCentaurPayoutRule(q,d)
-                local eligible=not blocked(q)
+                local eligible
+                do
+                    local sessionBlocked,nativeSessionBlocked=blocked(q)
+                    eligible=not sessionBlocked
+                    if fieldPoints.objectStep and q==fieldPoints.objectStep[1] then fieldPoints.objectDisabled=nativeSessionBlocked end
+                end
                 if not eligible and not h and isDone==false and not blockedStarts[q] and not hiddenQuestIDs[q]
                     and p==currentArea and p.kind=="zone" and rawCurrent==currentMap and liveStart and liveStart[p.id]
                     and factionOkay and raceOkay and classOkay and level==reported and level>=minLevel then
@@ -5573,6 +5629,15 @@ function AT.BuildLevelGuide(playerLevel,size)
                     score.availableHere=not score.journeyUnavailable and not xpTooLow and (h~=nil or liveOffer~=nil or level>=minLevel)
                     score.fits=score.availableHere
                     if p.kind=="dungeon" then score.fits=score.availableHere and level>=p.lo and level<=p.hi end
+                    if fieldPoints.objectStep and q==fieldPoints.objectStep[1] and canOffer and score.confirmed and score.fits
+                        and fieldPoints.objectPOICount==1 and fieldPoints.objectUnpaid==true
+                        and score.journeyNativePickupPoint and fieldPoints.objectNativeHeld==false and fieldPoints.objectDisabled==false
+                        and not (gossipOffer or xpTooLow or pendingChain or accepted[q] or hiddenQuestIDs[q]
+                            or listedQuestIDs[q] or field(fieldPoints.duplicateListedQuestIDs,q)) then
+                        local point=field(field(fieldPoints,q),p.id)
+                        local name=atlasPickupObjectName(q,rawCurrent,fieldPoints.objectStep[3],side,point)
+                        if name then fieldPoints.atlasObjectCaption={questID=q,name=name,point=point} end
+                    end
                     score.efficiency=score.potential/sqrt(score.work)
                     -- Only an exact, currently completable native recipient can
                     -- select the second recipient for a verified single stack.
@@ -5874,6 +5939,9 @@ function AT.BuildLevelGuide(playerLevel,size)
         -- missing local POI evidence are different comparison inputs.
         localStarterUnreadable=currentArea and currentArea.kind=="zone" and rawCurrent==currentMap
             and not (plain(currentPOIs) and type(currentPOIs)=="table") or nil,
+        atlasObjectCaption=fieldPoints.atlasObjectCaption and fieldPoints.objectStep and not (held[fieldPoints.objectStep[2]]
+            or accepted[fieldPoints.objectStep[2]] or listedQuestIDs[fieldPoints.objectStep[2]] or hiddenQuestIDs[fieldPoints.objectStep[2]]
+            or field(fieldPoints.duplicateListedQuestIDs,fieldPoints.objectStep[2])) and fieldPoints.atlasObjectCaption or nil,
         offerKey=AT.LevelingOfferKey(currentPOIs),microKey=handoffPOIs.microKey,
         compareOwnedStarts=fieldPoints.compareOwnedStarts,
         levelingOpenDungeonMenus=fieldPoints.paidDungeonMenuReviews,
@@ -5889,6 +5957,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         campingSkills=next(campingSkills) and campingSkills or nil,leatherEligibility=leather,salveSkills=campingSkills.salve,
         pickupDialogue=race and positive(class) and pickupGUID and currentArea and currentArea.kind=="zone" and next(gossipOffers)
             and {owner=pickupOwner,guid=pickupGUID,faction=faction} or nil}
+end
 end
 
 

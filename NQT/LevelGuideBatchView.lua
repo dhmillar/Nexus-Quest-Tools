@@ -6873,6 +6873,19 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local actor=e.directActor and ("Already speaking with "..e.directActor) or item.giver and ("Find "..item.giver..(e.hub and not at and (" at "..e.hub) or "")) or "Check the quest offer on the map"
         if recordedContact then actor="Look for "..recordedContact.." (recorded giver)" end
         if item.objectStarter then actor="Interact with "..item.objectStarter end
+        -- A passive Atlas caption on the exact selected local stock offer.
+        -- exteriorScene already revalidated this census's live character
+        -- and chart in this redraw. Never alter the item or its action.
+        local hint=w.result.atlasObjectCaption
+        if hint and hint.questID==item.id and source and item.action=="pick_up"
+            and not (alternate or heldTitle or self.reading or item.objectStarter or recordedContact or item.partyDeferred)
+            and cap and cap>0 and exteriorScene==e.map and a.here and a.map==e.map
+            and source.offerMap==e.map and source.offerPlaceID==a.id
+            and type(source.quest.levelingOfferPoints)=="table"
+            and source.quest.levelingOfferPoints[a.id]==hint.point
+            and e.x==hint.point.x and e.y==hint.point.y and not w:HasQueuedGuideCensus() then
+            actor="Look for "..hint.name
+        end
         local details=(not cap or cap==0) and (item.name.."  /  "..actor) or actor
         label(self.contact,self,x,headline+48,r,33,heldTitle and (heldPhase.."\nOptional pickup: "..item.name) or details)
         local xp=item.actionable and (item.xp>0 or item.xpConfidence=="verified")

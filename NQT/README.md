@@ -104,7 +104,7 @@ Ctrl+left-click quests in the Blizzard quest log, on-screen tracker, or the Rank
 ## Minimap walking GPS
 Auto Track draws a thin contour of the actual walkable route to the active quest. It stops drawing inside the objective area and resumes after you move out. It uses the game's task-area flag when available and otherwise uses remaining walking distance: hide at 35 yards, resume beyond 52. Walking guidance pauses during swimming, flying, or taxi rides without clearing the destination. It replans when you are back on foot. The contour updates as you move, follows the route's bends, and is a locally scaled preview rather than the minimap's exact zoom.
 
-When an eligible quest, turn-in or map pin has a verified route, NQT draws the remaining walking path on the minimap. The active pin takes priority over the quest queue and automatic focus. No straight-line substitute is drawn when routing cannot verify a path. A known destination may still show a yard estimate; that estimate is not walking distance. In Rank Quest settings, turn off Routing Engine to release the walking survey and route caches without disabling quest selection. Type /nqt gps for route diagnostics.
+When an eligible quest, turn-in or map pin has a verified route, NQT draws the remaining walking path on the minimap. The active pin takes priority over the quest queue and automatic focus. No straight-line substitute is drawn when routing cannot verify a path. A known destination may still show a yard estimate; that estimate is not walking distance. In Rank Quest settings, turn off Routing Engine to release the walking survey and route caches without disabling quest selection. Type /at gps for route diagnostics.
 
 
 

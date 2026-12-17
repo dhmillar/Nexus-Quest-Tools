@@ -573,7 +573,7 @@ local function makeWindow()
     arrow:SetSize(18,18);arrow:SetPoint("CENTER")
     arrow:SetTexture("Interface\\AddOns\\NQT\\ResumeAuto.tga")
     if AT.AttachSettingsTooltip then
-        AT.AttachSettingsTooltip(refresh,"Refresh group","Refresh equipped item levels. Nearby inspections resume after combat.")
+        AT.AttachSettingsTooltip(refresh,"Refresh group","Other group members' item levels come from their last successful inspection. Click to refresh. Nearby inspections resume after combat.")
     end
     refresh:SetScript("OnClick",function()
         -- Keep any in-flight request so a stale reply cannot satisfy a new one.
