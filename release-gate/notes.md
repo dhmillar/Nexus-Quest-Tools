@@ -1,4 +1,7 @@
-# Nexus Quest Tools 1.5.2031
+## Dungeon and Raid Finder
+- Keeps the selected listing and its native actions available when another listing changes, as long as the selected listing is still valid. Intentional refreshes and removed listings behave as before.
 
-- Town Services keeps verified portal, pet, and riding trainer types beside the coordinates in Nearby and Search All. The listed location, area, and result order are unchanged.
-- The Level Guide’s Deadmines Review now marks the verified Defias Traitor prerequisite pickup on the existing Westfall map. It does not place a native waypoint or change your route.
+## Deadmines Guide
+- Oh Brother… and Collecting Memories now note that the quest items can be collected in the Moonbrook mine before entering the instance. The existing dungeon map remains available as an overview.
+
+This update does not restore walking routes on WoW Forever build 71427.
