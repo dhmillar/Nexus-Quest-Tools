@@ -1,5 +1,8 @@
-# NexusQuestTools 1.5.2022
+## Level Guide
+- Atlas and Top 10 Zones no longer list seven recorded follow-up quests as starting options before the required earlier quest is confirmed complete. Actual offers, quests in your log, and Quest Search history are unchanged.
 
-- Town Services keeps previously confirmed trainer and service results visible and read-only while on a taxi, without stale distance labels. The list refreshes after landing.
-- A Search All result can no longer replace a Stock waypoint after boarding but before the results refresh.
-- Town Services only auto-clears its own Stock waypoint after two verified living arrival checks. Manual waypoints are left alone.
+## Town Services
+- When no vendors are within 3,000 yards, Search All keeps the nearest result and also shows the nearest verified match for each vendor type it can confirm. These are map distances, not verified routes.
+
+## Compatibility
+- This update does not restore walking routes on Forever build 71427.

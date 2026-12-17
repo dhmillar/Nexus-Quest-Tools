@@ -1,184 +1,231 @@
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -2160,6 +2160,35 @@
+     return rule[1]
+ end
+ 
++-- These seven exact one-time relationships change recorded planning only.
++-- Forever singleton prerequisites corroborated by independent in-game offer
++-- observations: QuestieDB v1.1.14 (f4ea75ca, a4c54254). The NPC and chart
++-- joins below use NQT's own signed starter rows, not third-party positions.
++local recordedCatalogParents={
++    [4285]={4284,1449,9117,0}, [4287]={4284,1449,9117,0}, [4288]={4284,1449,9117,0},
++    [4491]={4492,1449,9999,0}, [4506]={4505,1448,9996,2}, [4507]={4496,1446,5594,0},
++    [4301]={4289,1449,9619,0},
++}
++local function paidRecordedCatalogParent(rule,snapshot,place,q,giver)
++    local parent,chart,npc,factionSide=rule[1],rule[2],rule[3],rule[4]
++    local stamp=snapshot.levelingOfferIdentity
++    local side=stamp and (stamp.faction=="Alliance" and 1 or stamp.faction=="Horde" and 2)
++    local paid,listed,pending=snapshot.completed,snapshot.listedQuestIDs,snapshot.pendingAccepted
++    if not (side and (factionSide==0 or side==factionSide) and stamp.owner==AT.char
++        and ordinary(stamp.guid) and type(stamp.guid)=="string" and stamp.guid:match("^Player%-%d+%-%x+$")
++        and stamp.level==snapshot.level and stamp.rawMapID==snapshot.rawPlayerMap
++        and paid and paid[parent]==true and not (listed and listed[parent] or pending and pending[parent])
++        and place.id=="zone:"..chart and place.map==chart
++        and giver.map==chart and giver.npc==npc and giver.entity==npc) then return false end
++    local data=AT.ForeverLevelGuideQuests
++    local identity=data and data[q.id]
++    local starts=AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q.id]
++    local start=starts and #starts==1 and starts[1]
++    return not not (identity and identity[4]==0 and identity[9]==q.name and start
++        and start[1]==chart and start[4]==factionSide and start[5]==npc
++        and giver.x==start[2] and giver.y==start[3] and giver.name==start[6])
++end
++
+ function AT.BuildLevelingProspects(snapshot)
+     local level=snapshot and snapshot.level
+     if not id(level) or level>=60 then return {},{} end
+@@ -2258,6 +2287,10 @@
+                         and type(g.x)=="number" and g.x>0 and g.x<1 and type(g.y)=="number" and g.y>0 and g.y<1
+                         and state.held==false
+                         and read(C_QuestLog and C_QuestLog.IsRepeatableQuest,q.id)~=true
++                    if recorded then
++                        local rule=recordedCatalogParents[q.id]
++                        if rule then recorded=paidRecordedCatalogParent(rule,snapshot,p,q,g) end
++                    end
+                     local new=(offer or recorded) and state.turnedIn==false and state.eligible~=false and state.held~=true
+                     local fee=new and offer and not q.levelingCentaurPayout
+                         and read(AT.GetLevelingForecastFee,snapshot,q,offer,feeChecks)
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2021
-+## Version: 1.5.2022
+-## Version: 1.5.2022
++## Version: 1.5.2023
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/TownServices.lua
 +++ b/NQT/TownServices.lua
-@@ -629,7 +629,8 @@
-         row.specialty=nil
-     end
-     if receipt then
--        near.searchScope={best=bestMap,capital=capital,chart=map,faction=faction,maps=C_Map,db=AT.db,character=AT.char}
-+        near.searchScope={best=bestMap,capital=capital,chart=map,faction=faction,maps=C_Map,db=AT.db,
-+            character=AT.char,role=role,group=group}
-     end
-     return near
+@@ -103,6 +103,9 @@
+     if t:find("armor",1,true) or t:find("armour",1,true) then return "armor" end
  end
-@@ -803,6 +804,13 @@
-     local b,bx,by=world(destination.map,destination.x,destination.y)
-     if a~=nil and a==b then return math.sqrt((ax-bx)^2+(ay-by)^2) end
- end
-+-- Keep the extra proof local to a tracked service with a known Stock pin.
-+local function stockServiceArrivalOwner(w)
-+    local owner=ownedNative
-+    if same(w,w.stock) and same(w,owner)
-+        and plain(OpenMap) and OpenMap==nil and plain(OpenMapAPI) and OpenMapAPI==nil
-+        and plain(MapWiseAPI) and MapWiseAPI==nil then return owner end
-+end
- local function watchArrival(w)
-     local after=C_Timer and C_Timer.After
-     if type(after)~="function" then return end
-@@ -812,7 +820,18 @@
-         if call(IsInInstance)==true then stopTrack(false);return end
-         if w.nativeUpdatePending then AT.GetTownServiceWaypoint() end
-         local distance=not w.nativeUpdatePending and townDistance(w) or nil
--        if not w.nativeUpdatePending and AT.WaypointArrivalReached and AT.WaypointArrivalReached(w,distance) then
-+        local arrived=not w.nativeUpdatePending and AT.WaypointArrivalReached and AT.WaypointArrivalReached(w,distance)
-+        local owner=arrived and stockServiceArrivalOwner(w)
-+        if owner then
-+            local alive=call(UnitIsDeadOrGhost,"player")==false
-+            if tracked~=w then return end
-+            arrived=alive and rawequal(owner,stockServiceArrivalOwner(w))
-+            if arrived and not rawequal(w.arrivalAliveOwner,owner) then w.arrivalSamples=nil end
-+            w.arrivalAliveOwner=arrived and owner or nil
-+        else
-+            w.arrivalAliveOwner=nil
-+        end
-+        if arrived then
-             w.arrivalSamples=(w.arrivalSamples or 0)+1
-             if w.arrivalSamples>=2 then stopTrack(true);return end
-         else
-@@ -1069,8 +1088,23 @@
-         local r=list[rowIndex]
-         local b=resultButtons[i]
-         if not b then
-+            local slot=i
-             b=button(listBody,"",function(self)
--                if not self.lastConfirmed then AT.TrackTownService(self.result) end
-+                if self.lastConfirmed or not self.result then return end
-+                local active=activeResults
-+                local scope=searching and active and active.reuse and active.list==results and results.searchScope
-+                -- A fresh display can precede the next visible taxi redraw.
-+                -- Confirm this exact Stock row before reading the click-time state.
-+                if scope and window:IsShown() and self:IsShown() and not collapsed
-+                    and active.first and active.list[active.first+slot-1]==self.result
-+                    and scope.best==activeMap and scope.capital==activeCapital
-+                    and scope.role==selected and scope.group==selectedGroup and scope.maps==C_Map
-+                    and scope.db==AT.db and scope.character and scope.character==AT.char
-+                    and AT.db and AT.db.enabled~=false and not (OpenMap or OpenMapAPI or MapWiseAPI) then
-+                    local enabled=call(self.IsEnabled,self)
-+                    if enabled==true and call(UnitOnTaxi,"player")==true then return end
+ local aliases={food="vendor",general="vendor",ammunition="vendor",reagent="vendor",weapons="vendor",armor="vendor"}
++local merchantRoleOrder={"general","ammunition","food","reagent","weapons","armor"}
++local merchantRoleLabel={general="General goods",ammunition="Ammo",food="Food & drink",reagent="Reagents",
++    weapons="Weapons",armor="Armor"}
+ local index
+ local function displayName(name)
+     if type(name)~="string" or name=="" or name:match("^%?+$") then return end
+@@ -143,7 +146,7 @@
+     for _,r in ipairs(AT.TownServiceData or {}) do
+         if r.id and not r.object and displayName(r.name) then exactNames[r.id]=r.name end
+     end
+-    local function add(map,id,name,role,x,y,faction,group,capital,shop,trainerBuild,repairBuild,merchantBuild)
++    local function add(map,id,name,role,x,y,faction,group,capital,shop,trainerBuild,repairBuild,merchantBuild,publishedMerchant)
+         if not byRole[role] or not point(map,x,y) then return end
+         local native=verifiedNative and id and verifiedNative[id]
+         local generic=clean(group)
+@@ -167,12 +170,14 @@
+         local k=table.concat({map,role,actorKey,math.floor(x*10000+.5),math.floor(y*10000+.5),faction or 0,groupKey},":")
+         if seen[k] then return end
+         seen[k]=true
+-        local row={map=map,id=id,name=name,role=role,x=x,y=y,faction=faction or 0,group=group,city=capital,shop=shop,trainerBuild=trainerBuild,repairBuild=repairBuild,merchantBuild=merchantBuild}
++        local row={map=map,id=id,name=name,role=role,x=x,y=y,faction=faction or 0,group=group,city=capital,
++            shop=shop,trainerBuild=trainerBuild,repairBuild=repairBuild,merchantBuild=merchantBuild,
++            publishedMerchantRole=publishedMerchant and aliases[role]=="vendor" and finite(id) and id>0 and role or nil}
+         list[#list+1]=row
+         local m=byMap[map] or {};byMap[map]=m;m[#m+1]=row
+     end
+     for _,r in ipairs(AT.TownServiceData or {}) do
+-        add(r.map,r.id,r.name,r.role,r.x,r.y,r.faction,r.group,r.city,r.shop)
++        add(r.map,r.id,r.name,r.role,r.x,r.y,r.faction,r.group,r.city,r.shop,nil,nil,nil,not r.object)
+     end
+     for id,r in pairs(verifiedNative or {}) do
+         add(r[5],id,r[1],r[2],r[6],r[7],r[4],r[3],nil,nil,b)
+@@ -544,8 +549,10 @@
+     local filter=clean(group)
+     local best,near,bySpecialty,seen=nil,{}, {}, {}
+     local rankByNPC,anonymous={},{}
+-    local function less(a,b)
+-        if a.rank~=b.rank then return a.rank<b.rank end
++    local merchantFallback=not single and role=="vendor" and filter=="" and continent and faction>0 and {} or nil
++    local function less(a,b,ar,br)
++        ar,br=ar or a.rank,br or b.rank
++        if ar~=br then return ar<br end
+         if a.name~=b.name then return a.name<b.name end
+         if a.map~=b.map then return a.map<b.map end
+         if a.x~=b.x then return a.x<b.x end
+@@ -569,6 +576,21 @@
+         local localOnly=continent==nil
+         if not distance then distance=distanceOnChart(r);localOnly=true end
+         if not finite(distance) then return end
++        if merchantFallback then
++            if distance<=searchRadius^2 then
++                merchantFallback=nil -- No distant additions when any qualifying merchant is nearby.
++            elseif not localOnly and r.faction==faction and r.publishedMerchantRole then
++                -- Keep typed provenance even when the generic alias for this
++                -- exact NPC and placement has already entered the ordinary list.
++                local k=r.publishedMerchantRole
++                local old=merchantFallback[k]
++                if not old then
++                    merchantFallback[k]={row=r,rank=distance}
++                elseif less(r,old.row,distance,old.rank) then
++                    old.row,old.rank=r,distance
 +                end
-+                AT.TrackTownService(self.result)
-             end);resultButtons[i]=b
-             b:SetHeight(36)
-             b.title:ClearAllPoints();b.title:SetPoint("TOPLEFT",7,-5)
-@@ -1165,25 +1199,27 @@
-     searchRecovery=nil
-     local repeatSearch=searching and selected==role and selectedGroup==group and results and #results>0
-     selected,selectedGroup=role,group
--    if searching and not repeatSearch then
--        results=nil
--        refreshSearch()
--    end
-+    local newSearch=searching and not repeatSearch
-+    if newSearch then results=nil end
-     resetResultsScroll=true
--    render(repeatSearch)
-+    render(repeatSearch,newSearch)
- end
- local function sameSearchScope(scope,map,capital)
-     return scope and finite(map) and scope.best==map and scope.capital==capital
-         and scope.maps==C_Map and scope.db==AT.db and scope.character and scope.character==AT.char
- end
--render=function(repeatSearch)
-+local function sameSearchSample(scope,map,capital,chart,instance)
-+    return instance==false and sameSearchScope(scope,map,capital)
-+        and finite(chart) and scope.chart==chart and scope.role==selected and scope.group==selectedGroup
-+        and scope.faction>0
-+end
-+render=function(repeatSearch,newSearch,zoneChanged)
-     if not window or layoutChanging or not window:IsShown() then return end
--    local map,capital,zone,sample
--    if repeatSearch then
--        -- Use the current pose once for both window context and this explicit search.
--        local _,x,y,instance,chart
-+    local map,capital,zone,x,y,instance,chart
-+    if searching then
-+        -- Use the same native pose read for context and an explicitly chosen category.
-+        local _
-         map,capital,_,zone,x,y,instance,chart=player()
--        sample={best=map,capital=capital,chart=chart,x=x,y=y,instance=instance}
-     else
-         map,capital,zone=AT.GetTownServiceContext()
-     end
-@@ -1197,31 +1233,37 @@
-     if searching then
-         local taxi=call(UnitOnTaxi,"player")
-         local inTransit=taxi==true
--        if inTransit then searchRecovery=nil end
--        if repeatSearch then
-+        if inTransit then
-+            searchRecovery=nil
-+            searchError,searchRetries="Waiting for landing.",nil
-+            if not collapsed then
-+                local scope=results and results.searchScope
-+                if sameSearchSample(scope,map,capital,chart,instance)
-+                    and (searchInTransit and results.lastConfirmed and not repeatSearch and not zoneChanged
-+                        or scope.faction==side()) then
-+                    results.lastConfirmed=true
-+                else
-+                    results=nil
-+                end
-+            elseif not searchInTransit and results then
-+                -- A pre-flight position retry is not a verified taxi snapshot.
-+                results.lastConfirmed=nil
 +            end
-+        elseif repeatSearch or newSearch then
-             local scope=results and results.searchScope
--            local missing=not point(sample.chart,sample.x,sample.y)
--            local mayKeep=(inTransit or taxi==false and missing)
--                and sample.instance==false and sameSearchScope(scope,map,capital)
--                and finite(sample.chart) and scope.chart==sample.chart
--                and scope.faction>0 and scope.faction==side()
--            if mayKeep then
-+            if repeatSearch and taxi==false and not point(chart,x,y)
-+                and sameSearchSample(scope,map,capital,chart,instance) and scope.faction==side() then
-                 results.lastConfirmed=true
--                -- The existing landing redraw (taxi) or bounded pose retry (ground) replaces these rows.
--                if inTransit then searchRetries=nil else searchRetries=3 end
-+                searchRetries=3
-             else
-                 results=nil
--                if inTransit then
--                    searchError,searchRetries="Waiting for landing.",nil
--                else
--                    refreshSearch(false,nil,sample)
--                end
-+                refreshSearch(false,nil,{best=map,capital=capital,chart=chart,x=x,y=y,instance=instance})
-             end
-         else
-             if results and results.lastConfirmed and (not sameSearchScope(results.searchScope,map,capital) or taxi==nil) then
-                 results=nil
-             end
--            if selected and not inTransit and (changed or searchInTransit) then refreshSearch() end
-+            if selected and (changed or searchInTransit) then refreshSearch() end
-         end
-         searchInTransit=inTransit
++        end
+         local key=table.concat({r.map,r.id and r.id>0 and r.id or r.name,("%.4f"):format(r.x),("%.4f"):format(r.y),specialty or ""},":")
+         if seen[key] then return end
+         seen[key]=true
+@@ -621,7 +643,35 @@
+     if not single and #near==0 then
+         for _,row in pairs(bySpecialty) do near[#near+1]=row end
      end
-@@ -1576,7 +1618,7 @@
-         if e=="ZONE_CHANGED" or e=="ZONE_CHANGED_NEW_AREA" or e=="PLAYER_ENTERING_WORLD" or e=="ZONE_CHANGED_INDOORS" then
-             query=nil
-             if tracked and call(IsInInstance)==true then stopTrack(false) end
--            render()
-+            render(nil,nil,true)
+-    if #near==0 then near[1]=best end
++    if #near==0 then
++        near[1]=best -- Always preserve the original overall result, even if untyped.
++        if merchantFallback then
++            for _,roleName in ipairs(merchantRoleOrder) do
++                local witness=merchantFallback[roleName]
++                if witness then
++                    local r=witness.row
++                    local row
++                    for _,known in ipairs(near) do
++                        if known.id==r.id and known.map==r.map and known.x==r.x and known.y==r.y then
++                            row=known;break
++                        end
++                    end
++                    if not row then
++                        row={map=r.map,id=r.id,name=r.name,role=r.role,group=r.group,x=r.x,y=r.y,
++                            rank=witness.rank,trainerBuild=r.trainerBuild,repairBuild=r.repairBuild,merchantBuild=r.merchantBuild,
++                            additionalMerchant=true}
++                        near[#near+1]=row
++                    end
++                    local label=merchantRoleLabel[roleName]
++                    row.merchantRoles=row.merchantRoles and row.merchantRoles.." / "..label or label
++                    near.merchantFallback=true
++                end
++            end
++            if near.merchantFallback then
++                for _,row in ipairs(near) do row.distantMerchant=true end
++            end
++        end
++    end
+     table.sort(near,less)
+     for _,row in ipairs(near) do
+         row.distance=math.sqrt(row.rank)
+@@ -1118,12 +1168,19 @@
+                 b:HookScript("OnEnter",function(self)
+                     local r=self.result
+                     local build=r and (r.trainerBuild or r.repairBuild or r.merchantBuild)
+-                    if not build or not GameTooltip then return end
++                    local distant=r and r.distantMerchant
++                    if not (build or distant) or not GameTooltip then return end
+                     GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
+                     GameTooltip:SetText(r.name)
+-                    local evidence=r.trainerBuild and "Training menu" or r.repairBuild and "Equipment repair" or "Merchant menu"
+-                    GameTooltip:AddLine(evidence.." observed on Forever "..build..".",.78,.86,.94,true)
+-                    GameTooltip:AddLine(r.merchantBuild and "Recorded location; current stock not checked." or "Recorded location, not live tracking.",.68,.78,.85,true)
++                    if build then
++                        local evidence=r.trainerBuild and "Training menu" or r.repairBuild and "Equipment repair" or "Merchant menu"
++                        GameTooltip:AddLine(evidence.." observed on Forever "..build..".",.78,.86,.94,true)
++                        GameTooltip:AddLine(r.merchantBuild and "Recorded location; current stock not checked." or "Recorded location, not live tracking.",.68,.78,.85,true)
++                    end
++                    if distant then
++                        if r.merchantRoles then GameTooltip:AddLine("Recorded roles: "..r.merchantRoles,.78,.86,.94,true) end
++                        GameTooltip:AddLine("Nearest by map distance, not a verified route.",.68,.78,.85,true)
++                    end
+                     GameTooltip:Show()
+                 end)
+                 b:HookScript("OnLeave",closeRecordedTip)
+@@ -1138,16 +1195,23 @@
          end
-     end)
-     return true
+         b.distance:SetText(not lastConfirmed and finite(r.distance) and (math.floor(r.distance+.5).." yd") or "")
+         if b.title.SetWordWrap then b.title:SetWordWrap(false);b.detail:SetWordWrap(false) end
+-        if b.result~=r and b.result and (b.result.trainerBuild or b.result.repairBuild or b.result.merchantBuild) and GameTooltip
++        if b.result~=r and b.result and (b.result.trainerBuild or b.result.repairBuild or b.result.merchantBuild
++            or b.result.distantMerchant) and GameTooltip
+             and GameTooltip.IsOwned and GameTooltip:IsOwned(b) then GameTooltip:Hide() end
+         b.title:SetText(r.name)
+         if not lastConfirmed or b.result~=r then
+             local area
+             if not lastConfirmed then
+-                local destination=call(C_Map and C_Map.GetMapInfo,r.map)
+-                area=r.map~=map and field(destination,"name")
+-            end
+-            local specialty=trainerSpecialty(r)
++                if r.additionalMerchant then
++                    -- An added fallback row must not trigger extra native map lookups.
++                    local knownCity=cities[r.map]
++                    area=r.map~=map and knownCity and knownCity.name
++                else
++                    local destination=call(C_Map and C_Map.GetMapInfo,r.map)
++                    area=r.map~=map and field(destination,"name")
++                end
++            end
++            local specialty=r.merchantRoles or trainerSpecialty(r)
+             b.detail:SetText((specialty and (specialty.."  ·  ") or "")..(r.classicReference and "Classic location: " or "")
+                 ..("%.1f, %.1f"):format(r.x*100,r.y*100)
+                 ..(type(area)=="string" and ("  ·  "..area) or not specialty and r.group and ("  ·  "..r.group) or ""))
+@@ -1427,6 +1491,7 @@
+     elseif selected and (not results or #results==0) then status:SetText(searching and searchError or "No verified destination nearby.")
+     elseif not selected then status:SetText(searching and "Choose a category." or "Choose a service, then click an NPC.")
+     elseif searching and searchRetries then status:SetText("Updating player position…")
++    elseif searching and list.merchantFallback then status:SetText(shown.." · Nearest by map distance")
+     elseif searching then status:SetText(shown.." "..(shown==1 and "match" or "matches").." · Click to track")
+     else status:SetText(shown.." "..(shown==1 and "destination" or "destinations").." · Click to track") end
+ end
