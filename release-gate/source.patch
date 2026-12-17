@@ -1,13 +1,12 @@
-diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
 --- a/NQT/LevelGuideBatchView.lua
 +++ b/NQT/LevelGuideBatchView.lua
-@@ -2182,6 +2182,9 @@
-     [888]={892,1413,3391,0},
-     [1024]={1023,1440,3691,1},
-     [1025]={1023,1440,3691,1},
-+    -- Exact Forever offer/absence/payout evidence, not matching titles.
-+    [13]={12,1436,234,1},
-+    [986]={985,1439,3693,1},
+@@ -2185,6 +2185,9 @@
+     -- Exact Forever offer/absence/payout evidence, not matching titles.
+     [13]={12,1436,234,1},
+     [986]={985,1439,3693,1},
++    [209]={189,1434,737,0},
++    [589]={588,1434,2519,2},
++    [672]={655,1417,2706,2},
  }
  local function paidRecordedCatalogParent(rule,snapshot,place,q,giver)
      local parent,chart,npc,factionSide=rule[1],rule[2],rule[3],rule[4]
@@ -17,8 +16,8 @@ diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2040
-+## Version: 1.5.2041
+-## Version: 1.5.2041
++## Version: 1.5.2042
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
