@@ -853,7 +853,11 @@ local function pinned()
 end
 local function topControls()
     local hasWaypoint=tracked~=nil or ownedPin(nativeWaypoint())~=nil
-        or AT.HasNavigationWaypoint and AT.HasNavigationWaypoint()
+    local openMapPoint,openMapOwns
+    if not hasWaypoint and AT.HasNavigationWaypoint then
+        hasWaypoint,openMapPoint,openMapOwns=AT.HasNavigationWaypoint(true)
+    end
+    clearButton.openMapPoint,clearButton.openMapOwns=openMapPoint,openMapOwns
     clearButton:SetShown(hasWaypoint)
     local right=pinned() and 39 or 70
     header:ClearAllPoints()
@@ -1447,7 +1451,15 @@ local function setup()
     end)
     closeButton:SetPoint("TOPRIGHT",-9,-8);closeButton:SetSize(26,25)
     clearButton=button(window,"Clear waypoint",function()
-        if AT.ClearNavigationWaypoint then AT.ClearNavigationWaypoint() else stopTrack(true) end
+        if clearButton.openMapOwns then
+            if not window:IsShown() or not clearButton:IsShown() or not AT.db or AT.db.enabled==false then return end
+            -- The header's existing visibility read identified this exact
+            -- provider. Do not turn a refused local clear into a global one.
+            local p=clearButton.openMapPoint
+            if not p or call(AT.ClearNavigationWaypoint,nil,true,p,true)~=true then
+                if UIErrorsFrame then call(UIErrorsFrame.AddMessage,UIErrorsFrame,"Couldn't clear the waypoint. Try again.",1,.3,.2) end
+            end
+        elseif AT.ClearNavigationWaypoint then AT.ClearNavigationWaypoint() else stopTrack(true) end
         topControls()
     end)
     clearButton:SetPoint("RIGHT",minimize,"LEFT",-4,0);clearButton:SetSize(25,25)

@@ -115,7 +115,31 @@ local function locked()
     if type(check)=="function" then return call(check)~=false end
     return false
 end
-local function activityList(entry,cache)
+-- The Forever category menu is native data, not the Retail list of category
+-- numbers. Keep the existing Dungeon contract, and recognize a native Raid
+-- label without assuming its numeric ID. One lookup per typed source/category.
+local lastBrowseCategory
+local function browseCategory(browse)
+    local drop=browse and browse.CategoryDropdown
+    local id=drop and call(drop.GetValue,drop)
+    if id==2 then return 2,false end
+    if type(id)~="number" or id<=0 or id%1~=0 then return end
+    local api=C_LFGList
+    local getter=api and api.GetLfgCategoryInfo
+    if type(getter)~="function" then return end
+    local memo=lastBrowseCategory
+    if not (memo and memo.id==id and rawequal(memo.drop,drop) and rawequal(memo.api,api)
+        and rawequal(memo.getter,getter)) then
+        local name=zoneName(field(call(getter,id),"name"))
+        local raid=name~="" and (name=="raid" or name=="raids" or name==zoneName(RAID)
+            or name==zoneName(RAIDS) or name==zoneName(LFG_TYPE_RAID))
+        memo={id=id,drop=drop,api=api,getter=getter,raid=raid,known=name~=""}
+        lastBrowseCategory=memo
+    end
+    if memo.raid then return id,true end
+end
+local function activityList(entry,cache,category,raid)
+    category=category or 2
     local list={}
     local ids=field(entry,"activityIDs")
     if type(ids)~="table" then return list end
@@ -124,7 +148,7 @@ local function activityList(entry,cache)
         if type(id)=="number" and id>0 then
             if cache[id]==nil then
                 local info=call(C_LFGList.GetActivityInfoTable,id)
-                cache[id]=field(info,"categoryID")==2
+                cache[id]=field(info,"categoryID")==category and (not raid or field(info,"isPvpActivity")==false)
                     and (clean(field(info,"fullName"),100) or clean(field(info,"shortName"),100)) or false
             end
             if cache[id] then list[#list+1]={id=id,name=cache[id]} end
@@ -132,23 +156,34 @@ local function activityList(entry,cache)
     end
     return list
 end
-local function activeDungeons(cache)
-    return activityList(call(C_LFGList.GetActiveEntryInfo),cache)
+local function activeDungeons(cache,category,raid)
+    return activityList(call(C_LFGList.GetActiveEntryInfo),cache,category,raid)
 end
 local function listingArea(id,leader,member)
     return clean(field(leader,"areaName"),180) or clean(field(member,"areaName"),180)
 end
-local function candidate(id,cache,zone,includeGroups)
+local function candidate(id,cache,zone,includeGroups,category,raid)
     local result=call(C_LFGList.GetSearchResultInfo,id)
     local count=field(result,"numMembers")
     if type(count)~="number" or count<1 or (count~=1 and not includeGroups)
         or field(result,"hasSelf")~=false
         or field(result,"isDelisted")~=false or field(result,"censored")==true then return end
-    local leader=(zone or count>1) and call(C_LFGList.GetSearchResultLeaderInfo,id) or nil
-    local member=count==1 and call(C_LFGList.GetSearchResultPlayerInfo,id,1) or leader
+    local dungeons=raid and activityList(result,cache,category,true) or nil
+    if raid and #dungeons==0 then return end
+    local leader=(count>1 or zone and not raid) and call(C_LFGList.GetSearchResultLeaderInfo,id) or nil
+    if raid and field(leader,"isLeader")~=true then leader=nil end
+    local member
+    if count==1 then
+        member=call(C_LFGList.GetSearchResultPlayerInfo,id,1) or (not raid and leader)
+        if raid and zone and not clean(field(member,"areaName"),180) then
+            local contact=call(C_LFGList.GetSearchResultLeaderInfo,id)
+            if field(contact,"isLeader")==true then leader=contact end
+        end
+    else member=leader end
     if field(member,"isLeaver")==true then return end
     local name=clean(field(result,"leaderName"),100) or clean(field(member,"name"),100)
-    if not name then return end
+    local listingTitle=raid and clean(field(result,"name"),100)
+    if not name and (not raid or count==1) then return end
     local area=listingArea(id,leader,member)
     if zone and not areaMatches(zone,area) then return end
     local advertised=field(member,"lfgRoles")
@@ -156,10 +191,11 @@ local function candidate(id,cache,zone,includeGroups)
     local assigned=field(member,"assignedRole")
     -- Some clients expose the actual role but no declared-role flags.
     if not (choices.TANK or choices.HEALER or choices.DAMAGER) and type(assigned)=="string" and choices[assigned]~=nil then choices[assigned]=true end
-    local dungeons=activityList(result,cache)
+    dungeons=dungeons or activityList(result,cache,category,raid)
     if #dungeons==0 then return end
     local lvl,age=field(member,"level"),field(result,"age")
-    return {id=id,name=name,solo=count==1,class=clean(field(member,"classFilename"),24) or "UNKNOWN",
+    return {id=id,name=name or listingTitle or "",title=listingTitle,category=category or 2,solo=count==1,
+        class=clean(field(member,"classFilename"),24) or "UNKNOWN",
         level=type(lvl)=="number" and lvl>=1 and lvl<=1000 and lvl or nil,
         age=type(age)=="number" and age>=0 and age or math.huge, roles=choices,dungeons=dungeons}
 end
@@ -213,10 +249,11 @@ local function nativeActivityIDs(browse)
     local ids=dropdown and dropdown.selectedValues
     if public(ids) and type(ids)=="table" then return ids end
 end
-function AT.GetDungeonFinderSnapshot(selectedRole,selectedClass,search,onlyMine,onlyZone)
+function AT.GetDungeonFinderSnapshot(selectedRole,selectedClass,search,onlyMine,onlyZone,category,raid)
+    category=category or 2
     local all,filtered,cache={},{},{}
     if not supported() then return filtered,{"ALL"},{},"Unavailable" end
-    local own=activeDungeons(cache)
+    local own=activeDungeons(cache,category,raid)
     local _,ids=call(C_LFGList.GetFilteredSearchResults)
     if type(ids)~="table" then return filtered,classChoices(selectedRole,all),own,"Unavailable" end
     local q=type(search)=="string" and search:lower():match("^%s*(.-)%s*$") or ""
@@ -227,7 +264,7 @@ function AT.GetDungeonFinderSnapshot(selectedRole,selectedClass,search,onlyMine,
         local id=field(ids,i)
         if type(id)=="number" and id>0 and not seen[id] then
             seen[id]=true
-            local row=candidate(id,cache,zone,onlyZone and selectedRole=="ALL" and selectedClass=="ALL")
+            local row=candidate(id,cache,zone,raid or onlyZone and selectedRole=="ALL" and selectedClass=="ALL",category,raid)
             if row then all[#all+1]=row end
         end
     end
@@ -237,11 +274,12 @@ function AT.GetDungeonFinderSnapshot(selectedRole,selectedClass,search,onlyMine,
     if not validClass then selectedClass="ALL" end
     local totals={TANK=0,DAMAGER=0,HEALER=0}
     for _,row in ipairs(all) do
-        local hit=q=="" or row.name:lower():find(q,1,true) or className(row.class):lower():find(q,1,true)
+        local hit=q=="" or row.name:lower():find(q,1,true) or row.title and row.title:lower():find(q,1,true)
+            or className(row.class):lower():find(q,1,true)
         if not hit then for _,a in ipairs(row.dungeons) do if a.name:lower():find(q,1,true) then hit=true;break end end end
         if hit and (selectedClass=="ALL" or row.class==selectedClass)
             and (not onlyMine or #matches(row,own)>0) then
-            if row.solo then
+            if row.solo or raid then
                 for key in pairs(totals) do if row.roles[key] then totals[key]=totals[key]+1 end end
             end
             if selectedRole=="ALL" or row.roles[selectedRole] then
@@ -255,11 +293,11 @@ function AT.GetDungeonFinderSnapshot(selectedRole,selectedClass,search,onlyMine,
         if a.name~=b.name then return a.name<b.name end
         return a.id<b.id
     end)
-    return filtered,available,own,nil,selectedClass,totals,zoneUnavailable
+    return filtered,available,own,nil,selectedClass,totals,zoneUnavailable,cache
 end
 -- Reports only area labels and totals, never character names. No /who
 -- requests or guesses from the activity name.
-local function zoneReport()
+local function zoneReport(category,raid,cache)
     local stats={same=0,other=0,missing=0,names={}}
     if not supported() then return stats end
     local zone=currentZone()
@@ -271,9 +309,11 @@ local function zoneReport()
             seen[id]=true
             local result=call(C_LFGList.GetSearchResultInfo,id)
             local count=field(result,"numMembers")
-            if type(count)=="number" and count>=1 and field(result,"hasSelf")~=true and field(result,"isDelisted")~=true then
+            if type(count)=="number" and count>=1 and field(result,"hasSelf")~=true and field(result,"isDelisted")~=true
+                and (not raid or #activityList(result,cache,category,true)>0) then
                 local leader=call(C_LFGList.GetSearchResultLeaderInfo,id)
                 local solo=count==1 and call(C_LFGList.GetSearchResultPlayerInfo,id,1) or nil
+                if raid and field(leader,"isLeader")~=true then leader=nil end
                 local area=listingArea(id,leader,solo)
                 local key=not area and "missing" or areaMatches(zone,area) and "same" or "other"
                 stats[key]=stats[key]+1
@@ -283,10 +323,16 @@ local function zoneReport()
     end
     return stats
 end
-AT.GetDungeonFinderZoneReport=zoneReport
+local function shownZoneReport()
+    local category,raid=browseCategory(LFGBrowseFrame)
+    return zoneReport(category,raid,{})
+end
+AT.GetDungeonFinderZoneReport=shownZoneReport
 local function sendReady(row)
     if not enabled() or not supported() or locked() or not row or not row.destination then return false,"Whisper unavailable." end
     if LFGBrowseFrame and (LFGBrowseFrame.searching or LFGBrowseFrame.searchFailed) then return false,"Wait for a successful search." end
+    local category,raid=browseCategory(LFGBrowseFrame)
+    if not category or not row.solo or row.category~=category then return false,"Listing changed. Refresh the results." end
     local _,resultIDs=call(C_LFGList.GetFilteredSearchResults)
     local stillListed=false
     if type(resultIDs)=="table" then
@@ -294,8 +340,8 @@ local function sendReady(row)
     end
     if not stillListed then return false,"Listing left the current search." end
     local cache={}
-    local fresh=candidate(row.id,cache)
-    local own=activeDungeons(cache)
+    local fresh=candidate(row.id,cache,nil,false,category,raid)
+    local own=activeDungeons(cache,category,raid)
     local to=fresh and destination(fresh,own,query:lower():match("^%s*(.-)%s*$"),nativeActivityIDs(LFGBrowseFrame))
     if not fresh or fresh.name~=row.name or not to or to.id~=row.destination.id then return false,"Listing changed. Refresh the results." end
     if (role~="ALL" and not fresh.roles[role]) or (class~="ALL" and fresh.class~=class) then return false,"Player's listed role changed." end
@@ -316,20 +362,18 @@ local function selectedID(browse)
     local id=field(field(first,"data"),"resultID")
     if type(id)=="number" then return id end
 end
-local function isDungeonBrowse(browse)
-    return browse and browse.CategoryDropdown and call(browse.CategoryDropdown.GetValue,browse.CategoryDropdown)==2
-end
 local function queryString()
     return query:lower():match("^%s*(.-)%s*$")
 end
-local function readyRow(browse)
-    if not enabled() or not isDungeonBrowse(browse) or locked() or browse.searching or browse.searchFailed then return end
+local function readyRow(browse,category,raid)
+    if not category then category,raid=browseCategory(browse) end
+    if not enabled() or not category or call(browse.IsVisible,browse)~=true or locked() or browse.searching or browse.searchFailed then return end
     local id=selectedID(browse)
     if not id then return end
     local cache={}
-    local row=candidate(id,cache,inZone and currentZone() or nil)
+    local row=candidate(id,cache,inZone and currentZone() or nil,false,category,raid)
     if not row then return end
-    row.destination=destination(row,activeDungeons(cache),queryString(),nativeActivityIDs(browse))
+    row.destination=destination(row,activeDungeons(cache,category,raid),queryString(),nativeActivityIDs(browse))
     if row.destination then return row end
 end
 -- Keep Blizzard's row factory, selection, and click handlers. Change both the
@@ -413,13 +457,14 @@ local function decorateDungeonRow(row)
     if not name or not row.DataDisplay or not row.CreateFontString then return end
     local state=rowLocations[row]
     local id=row.resultID
-    if not enabled() or not isDungeonBrowse(hookBrowse) or not public(id) or type(id)~="number"
+    local category,raid=browseCategory(hookBrowse)
+    if not enabled() or not category or not public(id) or type(id)~="number"
         or not row:IsShown() then
         if state then clearRowLocation(row,state,false) end
         return
     end
     local result=call(C_LFGList.GetSearchResultInfo,id)
-    local dungeons=activityList(result,{})
+    local dungeons=activityList(result,{},category,raid)
     if field(result,"isDelisted")~=false or #dungeons==0 then
         if state then clearRowLocation(row,state,false) end
         return
@@ -437,11 +482,17 @@ local function decorateDungeonRow(row)
     end
     if not state.font then state.font=enlargeRowFont(name) end
     state.color={name:GetTextColor()}
-    local leader=call(C_LFGList.GetSearchResultLeaderInfo,id)
     local count=field(result,"numMembers")
+    local leader=not raid and call(C_LFGList.GetSearchResultLeaderInfo,id) or nil
     local member=count==1 and call(C_LFGList.GetSearchResultPlayerInfo,id,1) or nil
+    if raid and not clean(field(member,"areaName"),180) then
+        local contact=call(C_LFGList.GetSearchResultLeaderInfo,id)
+        if field(contact,"isLeader")==true then leader=contact end
+    end
     local area=listingArea(id,leader,member)
-    if #dungeons==1 and inDungeonZone(dungeons[1],area) then
+    if raid then
+        -- No inferred raid entrance or composition; leave the native name color.
+    elseif #dungeons==1 and inDungeonZone(dungeons[1],area) then
         name:SetTextColor(.43,.91,.49)
     else
         local gray=GRAY_FONT_COLOR
@@ -572,13 +623,24 @@ local function layoutHeader(browse,show)
 end
 local function updateButtons(browse)
     if not panel or hookBrowse~=browse then return end
-    local show=enabled() and isDungeonBrowse(browse)
+    local category,raid=browseCategory(browse)
+    local show=enabled() and category~=nil
+    if panel.browseCategory~=category then
+        panel.browseCategory=category
+        refreshPending,pendingResultUpdate=nil,nil
+        panel.feedback:Hide()
+        if panel.search:GetText()~=query then
+            searchReset=true;panel.search:SetText(query);searchReset=nil
+        end
+    end
+    panel.raid=raid
     layoutHeader(browse,show)
     scaleStockHeader(browse,show)
     panel:SetShown(show)
     panel.ready:SetShown(show)
-    panel.ready:SetEnabled(show and readyRow(browse)~=nil)
+    panel.ready:SetEnabled(show and readyRow(browse,category,raid)~=nil)
     if not show then panel.empty:Hide();panel.feedback:Hide() end
+    return category,raid
 end
 local function updateRoleTotals(totals)
     for _,spec in ipairs(roleTotals) do
@@ -590,12 +652,15 @@ local function updateRoleTotals(totals)
 end
 local function redraw(browse,nativeRebuilt)
     if not panel or hookBrowse~=browse or call(InCombatLockdown)==true then return end
-    if nativeRebuilt then panel.filterKey,panel.filteredProvider=nil,nil end
-    updateButtons(browse)
+    if nativeRebuilt then
+        panel.filterKey,panel.filteredProvider=nil,nil
+        if lastBrowseCategory and not lastBrowseCategory.known then lastBrowseCategory=nil end
+    end
+    local category,raid=updateButtons(browse)
     panel.empty:Hide()
     if not panel:IsShown() then return end
     if browse.searching or browse.searchFailed then updateRoleTotals(nil);return end
-    local rows,allowed,_,why,validClass,totals,zoneUnavailable=AT.GetDungeonFinderSnapshot(role,class,query,false,inZone)
+    local rows,allowed,_,why,validClass,totals,zoneUnavailable,cache=AT.GetDungeonFinderSnapshot(role,class,query,false,inZone,category,raid)
     class=validClass or class
     updateRoleTotals(totals)
     panel.allowed=allowed
@@ -610,7 +675,7 @@ local function redraw(browse,nativeRebuilt)
             panel.empty:SetText((browse.totalResults or 0)>0 and "Current zone unavailable."
                 or "No listing locations available yet.")
         else
-            local report=zoneReport()
+            local report=zoneReport(category,raid,cache)
             local label=report.same>0 and "Local listings excluded by the other filters."
                 or report.other>0 and "No reported locations are in your zone."
                 or report.missing>0 and "WoW did not report locations for these listings."
@@ -618,7 +683,7 @@ local function redraw(browse,nativeRebuilt)
             panel.empty:SetText(label)
         end
     else
-        panel.empty:SetText("No solo players match these filters.")
+        panel.empty:SetText(raid and "No raid listings match these filters." or "No solo players match these filters.")
     end
     panel.empty:SetShown(#rows==0 and (browse.totalResults or 0)>0)
     local found,ordered={},{}
@@ -633,7 +698,7 @@ local function redraw(browse,nativeRebuilt)
     for _,row in ipairs(rows) do include(row.id) end
     local keys={}
     for i,row in ipairs(ordered) do keys[i]=row.id..(row.solo and "s" or "g") end
-    local key=table.concat(keys,",")
+    local key=category..":"..table.concat(keys,",")
     if panel.filterKey==key then return end
     panel.filterKey=key
     if not nativeRebuilt and browse.selectionBehavior then
@@ -659,12 +724,15 @@ end
 local function requestRefresh(text)
     if not active or not enabled() then return end
     if refreshPending then refreshPending.text=text;return end
-    local ticket={browse=hookBrowse,text=text}
+    local category=browseCategory(hookBrowse)
+    if not category then return end
+    local ticket={browse=hookBrowse,category=category,text=text}
     refreshPending=ticket
     local function run()
         if refreshPending~=ticket then return end
         refreshPending=nil
-        if active and enabled() and hookBrowse==ticket.browse and hookBrowse:IsVisible() then
+        if active and enabled() and hookBrowse==ticket.browse and hookBrowse:IsVisible()
+            and browseCategory(hookBrowse)==ticket.category then
             query=ticket.text
             refreshBrowse()
         end
@@ -713,6 +781,20 @@ local function makeControls(browse)
     end)
     search:HookScript("OnEnterPressed",function(self)self:ClearFocus()end)
     f.role=dropdown(100,0);f.class=dropdown(114,106)
+    local function showRaidFilterHelp(self)
+        if f.raid and GameTooltip then
+            GameTooltip:SetOwner(self,"ANCHOR_TOP")
+            GameTooltip:SetText("Raid role and class filters use the solo player or listing leader, not the raid roster.")
+            GameTooltip:Show()
+        end
+    end
+    local function hideRaidFilterHelp()
+        if f.raid and GameTooltip then GameTooltip:Hide() end
+    end
+    for _,control in ipairs({f.role,f.class}) do
+        control:HookScript("OnEnter",showRaidFilterHelp)
+        control:HookScript("OnLeave",hideRaidFilterHelp)
+    end
     local zone=CreateFrame("CheckButton",nil,f,"UICheckButtonTemplate")
     zone:SetScale(HEADER_SCALE);zone:SetSize(20,20)
     if browse.RefreshButton then zone:SetPoint("LEFT",browse.RefreshButton,"RIGHT",4,0)
@@ -755,8 +837,8 @@ local function makeControls(browse)
             if selected then caption:SetTextColor(1,.80,.37)
             else caption:SetTextColor(.96,.92,.84) end
         end
-        button:SetScript("OnEnter",function() caption:SetTextColor(1,1,1) end)
-        button:SetScript("OnLeave",function(self) self:SetNQTSelected(self.nqtSelected) end)
+        button:SetScript("OnEnter",function(self)caption:SetTextColor(1,1,1);showRaidFilterHelp(self)end)
+        button:SetScript("OnLeave",function(self)self:SetNQTSelected(self.nqtSelected);hideRaidFilterHelp()end)
         button:SetNQTSelected(false)
         button:SetText(label .. ": --")
         button:SetScript("OnClick",function()
@@ -800,7 +882,7 @@ local function makeControls(browse)
         if GameTooltip then
             GameTooltip:SetOwner(self,"ANCHOR_TOP")
             GameTooltip:SetText(row and ("Send a ready-check whisper for "..row.destination.name..".")
-                or "Select a solo player with one matching dungeon.")
+                or (f.raid and "Select a solo player with one matching raid." or "Select a solo player with one matching dungeon."))
             GameTooltip:Show()
         end
     end)
@@ -1163,7 +1245,7 @@ local function bind()
                 if headerPending~=ticket then return end
                 headerPending=nil
                 if active and enabled() and hookBrowse==browse and browse:IsVisible() then
-                    layoutHeader(browse,isDungeonBrowse(browse))
+                    layoutHeader(browse,browseCategory(browse)~=nil)
                 end
             end
             if C_Timer and C_Timer.After then C_Timer.After(0,run) else run() end
@@ -1321,7 +1403,7 @@ function AT.InitDungeonFinderTools()
         SLASH_NQTLFGZONE1="/nqtlfgzone"
         SlashCmdList.NQTLFGZONE=function()
             if not enabled() then AT.Say("Enable Dungeon Finder Tools first.");return end
-            local stats=zoneReport()
+            local stats=shownZoneReport()
             local names={}
             for name,n in pairs(stats.names) do names[#names+1]=name.." ("..n..")" end
             table.sort(names)

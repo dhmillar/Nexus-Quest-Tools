@@ -190,15 +190,19 @@ local function facts(q,candidate,result,offered,strictShared)
     if result and result.retiredPending and result.retiredPending[q] then held,offered=false,false
     elseif shown and shown.held then held=true end
     local done=result and result.completed and result.completed[q]
+    local native
     if done~=true then
-        local native=boolean(read(Q and Q.IsQuestFlaggedCompleted,q))
+        native=boolean(read(Q and Q.IsQuestFlaggedCompleted,q))
         if native~=nil then done=native end
         if read(_G.IsQuestFlaggedCompleted,q)==true then done=true end
         if AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[q]==true then done=true end
     end
     if held==true and shown and shown.journeyActiveRepeat and read(AT.IsLevelGuideActiveRepeat,q)==true then done=false end
-    local failed=held==true and (shown and shown.held and shown.journeyFailed==true
-        or read(Q and Q.IsFailed,q)==true)
+    local nativeFailed
+    if held==true and not (shown and shown.held and shown.journeyFailed==true) then
+        nativeFailed=boolean(read(Q and Q.IsFailed,q))
+    end
+    local failed=held==true and ((shown and shown.held and shown.journeyFailed==true) or nativeFailed==true)
     local ready,nativeSharedReady
     if held==true and not failed then
         if shown and (shown.journeyLiveIncomplete or shown.levelingPayoutDelay) then ready=false
@@ -216,12 +220,13 @@ local function facts(q,candidate,result,offered,strictShared)
     local eligible,prerequisite
     local dungeon=dungeonKind(q,place)
     if dungeon==nil then held,ready=nil,nil end
-    if read(Q and Q.IsQuestDisabledForSession,q)==true then eligible=false
+    local nativeDisabled=boolean(read(Q and Q.IsQuestDisabledForSession,q))
+    if nativeDisabled==true then eligible=false
     elseif offered and shown and held~=true and done~=true and dungeon~=nil then
         held,done,eligible,prerequisite=false,false,true,true -- current exact offer, never a saved record or catalog lead
     end
     return {held=held,ready=ready,failed=failed,turnedIn=done,eligible=eligible,prerequisite=prerequisite,dungeon=dungeon},
-        nativeSharedHeld and nativeSharedReady
+        nativeSharedHeld and nativeSharedReady, native==false and nativeFailed==false and nativeDisabled==false
 end
 local stages={
     turned_in="Turned in", skipped="Skipped", dungeon_opt_in="Dungeon opt-in is off",
@@ -258,9 +263,9 @@ function AT.GetLevelGuideDungeonRewardGate(q,place,status)
         if not split or split.pending~=1 then return split and "split" or "unknown" end
     end
 end
-local function sharedDungeonReady(result,currentMap,onlyQuest,forDisplay,allowUnreported,currentKey)
+local function sharedDungeonReady(result,currentMap,onlyQuest,forDisplay,allowUnreported,currentKey,allowRemote)
     local places=result and result.places or {}
-    local sharedReady,fresh={},nil
+    local sharedReady,fresh,sharedRemote={},nil,nil
     local scopeChecked,scopeOkay
     local function signedScope()
         if not scopeChecked then
@@ -278,10 +283,24 @@ local function sharedDungeonReady(result,currentMap,onlyQuest,forDisplay,allowUn
     end
     if id(currentMap)
         and read(IsInInstance)==false then
-        local seen,unreportedSeen={}
+        local seen,unreportedSeen,remoteSeen={}
         for _,p in ipairs(places) do
             if p.kind=="dungeon" and id(p.map) then
                 for _,q in ipairs(p.quests or {}) do
+                    local point=allowRemote and (q.id==1740 or q.id==81790) and q.journeySharedRemoteRecipient
+                    if point and q.confirmed and q.held and q.status=="Turn in" and q.fits==true
+                        and q.eligible==true and not q.lowXP and not q.journeyFailed and not q.journeyUnavailable
+                        and not (q.journeyActiveRepeat or q.levelingPayoutDelay or q.journeyDialogActor or q.journeyLiveIncomplete)
+                        and id(q.exactXP) and not q.journeyTurnInMap and id(point.map) and point.map~=currentMap
+                        and point.map~=p.map and result.listedQuestIDs and result.listedQuestIDs[q.id]==true
+                        and not (result.duplicateListedQuestIDs and result.duplicateListedQuestIDs[q.id]) then
+                        remoteSeen=remoteSeen or {}
+                        local old=remoteSeen[q.id]
+                        if not old then remoteSeen[q.id]={quest=q,place=p,point=point}
+                        elseif old.sibling or old.place==p or old.point~=point or old.quest.exactXP~=q.exactXP then
+                            old.conflict=true
+                        else old.sibling,old.other=q,p end
+                    end
                     if (not onlyQuest or q.id==onlyQuest) and id(q.id) and q.confirmed and q.held and q.status=="Turn in"
                         and not q.journeyFailed and not q.journeyUnavailable and q.journeyTurnInMap==currentMap then
                         -- On this pane only, the exact same signed local
@@ -329,6 +348,24 @@ local function sharedDungeonReady(result,currentMap,onlyQuest,forDisplay,allowUn
                 end
             end
         end
+        if remoteSeen then
+            for qid,e in pairs(remoteSeen) do
+                local names=e.sibling and not e.conflict and not sharedReady[qid] and read(AT.ForeverDungeonsForQuest,qid)
+                if type(names)=="table" and #names==2 and (names[1]==e.place.name and names[2]==e.other.name
+                    or names[2]==e.place.name and names[1]==e.other.name) then
+                    -- One current phase read replaces the two alias reads.
+                    -- Neither member becomes a second claim on the payout.
+                    local state,typed,unpaid=facts(qid,{q=e.quest,place=e.place},result,false,true)
+                    fresh=fresh or {}
+                    fresh[qid]={state=state,left=e.quest,right=e.sibling}
+                    if state.ready==true and state.held==true and state.eligible~=false and state.turnedIn==false
+                        and typed and unpaid and signedScope() then
+                        sharedRemote=sharedRemote or {}
+                        sharedRemote[qid]=e
+                    end
+                end
+            end
+        end
         if unreportedSeen then
             for qid,evidence in pairs(unreportedSeen) do
                 if evidence.duplicate and not (seen[qid] or evidence.conflict) then
@@ -353,7 +390,7 @@ local function sharedDungeonReady(result,currentMap,onlyQuest,forDisplay,allowUn
             end
         end
     end
-    return sharedReady,fresh
+    return sharedReady,fresh,sharedRemote
 end
 function AT.GetLevelGuideSharedReadyRecipient(result,chart,quest,forDisplay)
     local map=location(result)
@@ -424,9 +461,12 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayo
             end
         end
     end
-    local sharedReady,sharedEvidence
+    local sharedReady,sharedEvidence,sharedRemote
     if (dungeons or allowOutdoorPayout) and localArea and localArea.kind=="zone" and localArea.map==currentMap then
-        sharedReady,sharedEvidence=sharedDungeonReady(w.result,currentMap,nil,nil,unreportedReady and dungeons and not heldOnly,currentKey)
+        local bestDungeon=unreportedReady and dungeons and not heldOnly
+        local allowRemote=bestDungeon and w.size==w.result.size and w.HasQueuedGuideCensus
+            and not w:HasQueuedGuideCensus() and (not onlyArea or onlyArea.kind=="zone")
+        sharedReady,sharedEvidence,sharedRemote=sharedDungeonReady(w.result,currentMap,nil,nil,bestDungeon,currentKey,allowRemote)
     else sharedReady={} end
     local sampled,originX,originY,worldWidth,worldHeight
     local pickupOrigin,seenPickupOrigin
@@ -460,7 +500,7 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayo
             and id(place.map) and (place.kind=="zone" or place.kind=="dungeon" and dungeons) then
             local quests,signals,sources,lead,recorded={}, {},{},0,{}
             local witnessedPickups=0
-            local function add(q,originalPlace)
+            local function add(q,originalPlace,recipient)
                 if not id(q.id) or q.journeyUnlistedBag or not q.held and q.levelingReputationDelay
                     or q.levelingCentaurPayout and q.status~="In log"
                     or not heldOnly and q.lowXP or excluded and excluded[q.id] then return end
@@ -484,6 +524,9 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayo
                     readyAboveBand=type(memberships)=="table" and #memberships==1
                 end
                 local exactSharedPayout=place==localArea and sharedReady[q.id]==q
+                local remote=sharedRemote and sharedRemote[q.id]
+                local sharedAlias=remote and place.kind=="dungeon"
+                    and (remote.quest==q or remote.sibling==q) and remote.point or nil
                 if q.fits or readyAboveBand or exactSharedPayout or heldOnly then
                     if q.confirmed and (q.held or q.status=="Pick up") then
                         local source=bestAreaOffer(q,place,placesByID,localArea)
@@ -513,10 +556,11 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayo
                                 row.exactXP,row.estimatedXP,row.potential=nil,nil,0
                                 row.dungeonXP=gate
                             end
-                            if originalPlace then row.exactXP,row.estimatedXP,row.potential=nil,nil,0 end
+                            if originalPlace or sharedAlias then row.exactXP,row.estimatedXP,row.potential=nil,nil,0 end
                             if pickup and source.id~=place.id and not q.journeyCarriedStartItem then row.offerPlaceName=safeTitle(source.name) end
                             quests[#quests+1]=row
-                            sources[q.id]={quest=q,offerMap=source and source.map,offerPlaceID=source and source.id,browsePlace=originalPlace}
+                            sources[q.id]={quest=q,offerMap=source and source.map,offerPlaceID=source and source.id,browsePlace=originalPlace,
+                                sharedAlias=sharedAlias,sharedRecipient=recipient}
                             signals[q.id]={eligible=observed.eligible,offer=source~=nil,completed=observed.turnedIn,
                                 proximity=held and observed.ready and not (cached and exactSharedPayout) and nearbyTurnIn(q,place)
                                     or pickup and w.journeyStrategy=="quick" and place==localArea
@@ -553,6 +597,13 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayo
                 for _,objective in pairs(localObjectives) do add(objective.quest,objective.place) end
             end
             if place.kind=="zone" then
+                -- The existing exterior recipient gets the single reported
+                -- reward. Dungeon membership and ordinary Review links stay.
+                if sharedRemote then
+                    for _,e in pairs(sharedRemote) do
+                        if e.point.map==place.map and ("zone:"..place.map)==place.id then add(e.quest,nil,e.point) end
+                    end
+                end
                 -- Credit the ready award where it can actually be collected.
                 for _,q in pairs(remoteTurnIns) do
                     if q.journeyRankedReadyMap==place.map then add(q) end
@@ -582,9 +633,11 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayo
                 local rows=plan and plan.actions or {}
                 local byStatus={pick_up=0,objective=0,turn_in=0}
                 local mix={kill=0,collect=0,mixed=0,other=0}
-                local unknownXP,deferredDungeonXP,deferredOutdoorXP=0,0,0
+                local unknownXP,deferredDungeonXP,deferredOutdoorXP,sharedElsewhere=0,0,0,0
                 for _,q in ipairs(rows) do
-                    byStatus[q.action]=byStatus[q.action]+1
+                    local from=sources[q.id]
+                    if from and from.sharedAlias then sharedElsewhere=sharedElsewhere+1
+                    else byStatus[q.action]=byStatus[q.action]+1 end
                     local nearby=signals[q.id] and signals[q.id].proximity
                     if nearby and nearby.verified and q.action=="turn_in" then
                         q.verifiedNearby=nearby
@@ -597,13 +650,14 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayo
                         q.outdoorRewardDeferred=true
                         deferredOutdoorXP=deferredOutdoorXP+1
                     elseif q.dungeonXP then deferredDungeonXP=deferredDungeonXP+1
-                    elseif q.xpConfidence=="none" then unknownXP=unknownXP+1 end
+                    elseif q.xpConfidence=="none" and not (from and from.sharedAlias) then unknownXP=unknownXP+1 end
                 end
                 areas[#areas+1]={id=place.id,map=place.map,name=safeTitle(place.name) or ("Map "..place.map),kind=place.kind,
                     lo=place.rangeKnown and place.lo,hi=place.rangeKnown and place.hi,
                     score=plan and plan.score or 0,confirmed=#quests,rows=rows,counts=byStatus,mix=mix,leads=lead,
                     verified=plan and plan.verifiedXP or 0,estimated=plan and plan.estimatedXP or 0,
                     unknownXP=unknownXP,deferredDungeonXP=deferredDungeonXP,deferredOutdoorXP=deferredOutdoorXP,
+                    sharedElsewhere=sharedElsewhere>0 and sharedElsewhere or nil,
                     here=place.id==currentPlace,blocked=result and result.blocked or {},sources=sources,heldOnly=heldOnly,
                     recorded=recorded}
             end
@@ -2465,7 +2519,8 @@ local function rankedMap(area,item,snapshot)
     local source=item.actionable and area.sources and area.sources[item.id]
     local phase=planPhases[item.action]
     if not (source and phase) then return end
-    local map=read(AT.GetLevelGuideRankedStepMap,source.quest,phase,source.offerMap,snapshot,area.kind)
+    local point=phase=="turn_in" and source.sharedRecipient
+    local map=point and point.map or read(AT.GetLevelGuideRankedStepMap,source.quest,phase,source.offerMap,snapshot,area.kind)
     if id(map) then return map,source.quest,phase end
 end
 local function availabilityHint(areas,selected,capped)
@@ -12249,6 +12304,17 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         and frame:OpenReviewedObjectMap(w.result,q.id,g,object) then return end
                     break -- no zone-map fallback on a changed object receipt
                 end
+                local prior=area.sources and area.sources[item.id]
+                local newSource=fresh.sources[q.id]
+                local oldPoint=prior and prior.sharedRecipient
+                local newPoint=newSource and newSource.sharedRecipient
+                if oldPoint and not (newPoint and oldPoint.map==newPoint.map and oldPoint.entity==newPoint.entity
+                    and oldPoint.x==newPoint.x and oldPoint.y==newPoint.y and oldPoint.name==newPoint.name
+                    and before.levelingOfferIdentity and w.result.levelingOfferIdentity
+                    and before.levelingOfferIdentity.owner==w.result.levelingOfferIdentity.owner
+                    and before.levelingOfferIdentity.guid==w.result.levelingOfferIdentity.guid
+                    and before.levelingOfferIdentity.faction==w.result.levelingOfferIdentity.faction
+                    and before.currentMap==w.result.currentMap and before.level==w.result.level) then break end
                 local chart,quest,phase=rankedMap(fresh,q,w.result)
                 if fresh.prospects and q.action=="investigate" and fresh.map==shownMap then
                     opened=read(AT.ViewLevelingProspectZone,shownMap)
@@ -16396,7 +16462,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         or item.blockedReason=="capacity_unknown" and " | Quest-log space unknown"
                         or selected.prospects and not item.actionable and " | Offer unconfirmed"
                         or not item.actionable and " | Cannot verify action" or ""
-                    local xp=selected.heldOnly and "" or item.dungeonXP=="split" and " | XP requires both dungeons"
+                    local record=selected.sources and selected.sources[item.id]
+                    local shared=record and (record.sharedRecipient or record.sharedAlias)
+                    local xp=selected.heldOnly and "" or record and record.sharedAlias and " | Shared XP listed at the turn-in area"
+                        or item.dungeonXP=="split" and " | XP requires both dungeons"
                         or item.dungeonXP=="mixed" and " | XP requires work outside this dungeon"
                         or item.dungeonXP=="unknown" and " | Dungeon progress unverified"
                         or item.outdoorRewardDeferred and " | Reward not attributed here"
@@ -16404,7 +16473,6 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         or item.xpConfidence=="estimate" and (" | %d %s"):format(item.xp,
                             selected.prospects and not item.actionable and "XP if offered" or "estimated XP")
                         or (item.actionable and " | XP unknown" or "")
-                    local record=selected.sources and selected.sources[item.id]
                     local carried=record and record.quest.journeyCarriedStartItem
                     local source=carried and " | Starts from your bags" or item.offerPlaceName and (" | Starts in "..item.offerPlaceName) or ""
                     if item.action=="pick_up" and item.actionable and record and not carried then
@@ -16422,6 +16490,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                             actor=safeTitle(q.journeyLiveOfferActor)
                         end
                         if actor and actor:find("%S") then stage="Accept from "..actor end
+                    elseif item.action=="turn_in" and item.actionable and shared then
+                        stage="Turn in to "..shared.name
                     elseif item.action=="turn_in" and item.actionable and record and selected.kind=="zone" then
                         -- Best Areas may put the payout in a different area
                         -- from the work. Read the verified hand-in, not the
@@ -16441,7 +16511,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     local slots=track and questlogSlots(C_QuestLog,w.result)
                     row.browse.caption:SetText(track=="active" and "Tracking" or selected.prospects and "Track" or "Browse")
                     row.preview:Hide()
-                    row.browse:SetShown(not not (record and not selected.prospects or track=="active" or slots and slots>0))
+                    row.browse:SetShown(not not (record and not record.sharedRecipient and not selected.prospects
+                        or track=="active" or slots and slots>0))
                     if record then row.browseOwner,row.browseCharacter=AT.char,characterKey() end
                     if item.actionable then row.chart=shownRankedMap(selected,item)
                     elseif selected.prospects and item.action=="investigate" then row.chart=selected.map end
@@ -16475,6 +16546,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         if item.leadEstimated>0 then detail[#detail+1]=("%d XP if offered"):format(item.leadEstimated) end
                     elseif item.estimated>0 then detail[#detail+1]=("%d est. XP"):format(item.estimated) end
                     if item.unknownXP>0 then detail[#detail+1]=("%d XP unknown"):format(item.unknownXP) end
+                    if item.sharedElsewhere then detail[#detail+1]="Shared turn-in elsewhere (XP counted once)" end
                     local deferred=(item.deferredDungeonXP or 0)+(item.deferredOutdoorXP or 0)
                     if deferred>0 then detail[#detail+1]=("%d reward%s deferred"):format(deferred,deferred==1 and "" or "s") end
                     local kinds={}

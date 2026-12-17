@@ -922,9 +922,20 @@ function AT.GetSelectedUserWaypoint(zeppelinArrival)
     return townWaypoint()
 end
 
-function AT.HasNavigationWaypoint()
-    return nativePriority() or openMapPresent()
-        or townWaypoint()~=nil or safe(AT.GetLevelGuideRoutePoint)~=nil
+function AT.HasNavigationWaypoint(captureNearbyOpenMap)
+    if nativePriority() then return true end
+    local point,owner,owns=openMapWaypoint()
+    if owns~=true then return townWaypoint()~=nil or safe(AT.GetLevelGuideRoutePoint)~=nil end
+    if captureNearbyOpenMap~=true then return true end
+    local api=OpenMapAPI
+    local version=clean(api) and api and api.version
+    if not point or not owner or not finite(version) or (version~=5 and version~=7)
+        or not rawequal(api,openMapAPISeen) then return true,nil,true end
+    point.kind,point.owner="openmap",owner
+    point.api,point.version,point.addon,point.resolver=api,version,openMapAddonSeen,openMapResolverSeen
+    point.reader,point.clear=owner.WaypointPoint,owner.ClearPin
+    point.maps,point.character=C_Map,AT.char
+    return true,point,true
 end
 
 function AT.HasPriorityWaypoint(ignoreNative)
@@ -1088,10 +1099,21 @@ function AT.ResetNativeWaypointArrival()
     arrivalPin,arrivalAt=nil,nil
 end
 
-function AT.ClearNavigationWaypoint(expectedNative,allowOpenMap,displayedTarget)
-    if clearing then return false end
-    local native,_,hasNative,held=nativeForRouting()
-    if held then return false end
+local function currentNearbyOpenMapClear(p)
+    return p and p.kind=="openmap" and clean(OpenMapAPI) and rawequal(p.api,OpenMapAPI)
+        and finite(p.api.version) and p.api.version==p.version
+        and clean(OpenMap) and rawequal(p.addon,OpenMap) and rawequal(p.resolver,OpenMap.GetModule)
+        and rawequal(p.maps,C_Map) and rawequal(p.character,AT.char)
+        and type(p.reader)=="function" and rawequal(p.reader,p.owner.WaypointPoint)
+        and type(p.clear)=="function" and rawequal(p.clear,p.owner.ClearPin)
+end
+
+function AT.ClearNavigationWaypoint(expectedNative,allowOpenMap,displayedTarget,nearbyOpenMap)
+    local nearby=nearbyOpenMap==true
+    if clearing or nearby and (expectedNative or allowOpenMap~=true
+        or not currentNearbyOpenMapClear(displayedTarget)) then return false end
+    local native,_,hasNative,held,empty=nativeForRouting(nearby)
+    if held or nearby and (hasNative or empty~=true) then return false end
     if expectedNative and (not native or native.map~=expectedNative.map
         or native.x~=expectedNative.x or native.y~=expectedNative.y) then return false end
     if displayedTarget and not sameClearTarget(displayedTarget,worldClearTarget(native,hasNative)) then return false end
@@ -1131,7 +1153,8 @@ function AT.ClearNavigationWaypoint(expectedNative,allowOpenMap,displayedTarget)
                 or displayedTarget and not sameClearTarget(displayedTarget,
                     {kind="openmap",map=current.map,x=current.x,y=current.y,owner=mod})
                 or current.map~=own.map or current.x~=own.x or current.y~=own.y
-                or not canClearOpenMapPin(owner) or type(owner.ClearPin)~="function" then
+                or not canClearOpenMapPin(owner) or type(owner.ClearPin)~="function"
+                or nearby and not currentNearbyOpenMapClear(displayedTarget) then
                 clearing=nil
                 return false
             end
@@ -1146,9 +1169,12 @@ function AT.ClearNavigationWaypoint(expectedNative,allowOpenMap,displayedTarget)
             end
         end
     end
-    safe(AT.UntrackTownService,true)
-    if not keepGuide then safe(AT.UntrackLevelGuideWaypoint) end
-    arrivalPin,arrivalAt,clearing=nil,nil,nil
+    if not nearby then
+        safe(AT.UntrackTownService,true)
+        if not keepGuide then safe(AT.UntrackLevelGuideWaypoint) end
+        arrivalPin,arrivalAt=nil,nil
+    end
+    clearing=nil
     safe(AT.RefreshQuests)
     safe(AT.RefreshQuestRoute)
     return true

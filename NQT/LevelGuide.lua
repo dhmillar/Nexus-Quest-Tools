@@ -5413,6 +5413,18 @@ function AT.BuildLevelGuide(playerLevel,size)
                                     recipientMap=chart,recipientX=rx,recipientY=ry,recipientEntity=entity,
                                     raw=rawCurrent,faction=faction,owner=pickupOwner,guid=pickupGUID,level=level,place=p.id}
                             end
+                        elseif ok and (q==1740 or q==81790) and level<60 and level==reported
+                            and rawCurrent==currentMap and plain(chart) and zones[chart] and chart~=p.map
+                            and validName(actor) and isDone==false and not dialogReady and not repeatHeld
+                            and not xpTooLow and positive(score.exactXP) and listedQuestIDs[q]==true
+                            and not field(fieldPoints.duplicateListedQuestIDs,q) then
+                            -- The resolver already checked this exterior chart and stationary
+                            -- actor. Use only its same-census, quest-scoped stock ready packet.
+                            local packet=capturedReadyPOIs(chart,q)
+                            if type(packet)=="table" and #packet==1 then
+                                score.journeySharedRemoteRecipient=AT.GetLevelGuideCapturedExteriorRecipient(q,
+                                    {map=chart,actor=actor,ready=true},packet,faction,chart)
+                            end
                         end
                     end
                     -- Keep the native objective chart until this exact
@@ -7142,11 +7154,12 @@ end
 -- Use the already captured native ready packet and independently signed
 -- recipient. The general ready resolver also serves historic references
 -- and is not an authority for a current exterior preview marker.
-function AT.GetLevelGuideCapturedExteriorRecipient(id,phase,points,faction)
+function AT.GetLevelGuideCapturedExteriorRecipient(id,phase,points,faction,verifiedOutdoorChart)
     local map,actor=field(phase,"map"),field(phase,"actor")
     local side=faction=="Alliance" and 1 or faction=="Horde" and 2
     local db=AT.NQTDB
-    if not (side and field(phase,"ready")==true and positive(map) and outdoor(map)==map
+    if not (side and field(phase,"ready")==true and positive(map)
+        and (verifiedOutdoorChart==map or outdoor(map)==map)
         and validName(actor) and plain(points) and type(points)=="table" and #points<=128)
         or field(db and db.RoamingTurnInIdentities,id) then return end
     local x,y
