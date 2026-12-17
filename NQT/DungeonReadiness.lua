@@ -768,19 +768,47 @@ do
 end
 
 local freshItemStarter={[6564]=16790,[6922]=16782,[94973]=267137,[4983]=12652,[5002]=12770,[92753]=254553,[6522]=17008,[3523]=10682,[6981]=10441,[96337]=274077,[5724]=14381,[2198]=7666,[2201]=7668,[2339]=7668}
-local function assess(q,result,place,pending,checkSelectedStarter,aboveBand,recheckPhase)
+-- A selected Browse row is a choice, not a second slot in the Auto
+-- batch. Reuse the exact current census point and confirm room with the
+-- stock aggregate only; a partial log must never trigger a new scan.
+local function selectedBatchPickup(q,id,result,place,scope,Q)
+    local map,zone=scope.rawMapID,field(result,"currentPlaceID")
+    if field(result,"currentMap")~=map or zone~="zone:"..map
+        or field(result,"pendingLogSlots")~=0 or field(field(q,"journeyOffers"),zone)~="map_offer"
+        or field(q,"eligible")~=true or field(q,"fits")~=true or field(q,"verifiedLevel")~=true
+        or field(q,"lowXP") or field(q,"journeyCarriedStartItem") then return end
+    local point=field(field(q,"levelingOfferPoints"),zone)
+    local actor,entity=field(point,"catalogActor"),field(point,"catalogEntity")
+    local x,y=field(point,"x"),field(point,"y")
+    if field(point,"stockAnonymous")~=true or field(point,"map")~=map or not title(actor) or not positive(entity)
+        or not (xy(x,y) and x>0 and y>0 and x<1 and y<1) then return end
+    local entries,count=safe(Q and Q.GetNumQuestLogEntries)
+    if not (number(count) and count%1==0 and count==field(result,"listedQuestCount")
+        and number(entries) and entries%1==0 and entries>=count and entries<=512) then return end
+    local cap=safe(Q and Q.GetMaxNumQuestsCanAccept)
+    if not (positive(cap) and cap<=512 and count<cap) then return end
+    return {id=id,place=place.id,kind="point",map=map,method="map_offer",actor=actor,x=x,y=y,
+        entity=entity,actorEvidence="catalog_match",owner=scope.owner,guid=scope.guid}
+end
+local function assess(q,result,place,pending,checkSelectedStarter,aboveBand,recheckPhase,batchScope)
     local Q=C_QuestLog
     local id=field(q,"id")
     if not positive(id) or not sameQuest(q,place) or field(field(result,"hiddenQuestIDs"),id)==true
         or field(field(result,"retiredPending"),id)==true then return "unavailable" end
-    if field(q,"eligible")==false or field(q,"journeyFailed") or field(q,"journeyUnavailable")
-        or safe(Q and Q.IsFailed,id)==true or safe(Q and Q.IsQuestDisabledForSession,id)==true then return "unavailable" end
+    if field(q,"eligible")==false or field(q,"journeyFailed") or field(q,"journeyUnavailable") then return "unavailable" end
+    local failed=safe(Q and Q.IsFailed,id)
+    if failed==true then return "unavailable" end
+    local disabled=safe(Q and Q.IsQuestDisabledForSession,id)
+    if disabled==true then return "unavailable" end
     local liveHeld,liveReady=AT.GetDungeonGuideNativeLogEvidence(id,field(q,"held")~=true)
     if liveHeld=="hidden" then return "unavailable" end
     local held=liveHeld==true or field(q,"held")==true and (liveHeld~=false or field(field(result,"listedQuestIDs"),id)==true
         or field(field(result,"pendingAccepted"),id)==true)
-    local done=field(field(result,"completed"),id)==true or safe(Q and Q.IsQuestFlaggedCompleted,id)==true
-        or safe(_G.IsQuestFlaggedCompleted,id)==true or field(field(AT.char,"levelGuideTurnIns"),id)==true
+    local censusPaid=field(field(result,"completed"),id)
+    local stockPaid
+    if censusPaid~=true then stockPaid=safe(Q and Q.IsQuestFlaggedCompleted,id) end
+    local done=censusPaid==true or stockPaid==true or safe(_G.IsQuestFlaggedCompleted,id)==true
+        or field(field(AT.char,"levelGuideTurnIns"),id)==true
     if done and not (held and safe(AT.IsLevelGuideActiveRepeat,id)==true) then return "completed" end
     if held and (field(q,"confirmed")==true or liveHeld==true) then
         if (liveReady==true or field(q,"status")=="Turn in") and not field(q,"journeyLiveIncomplete")
@@ -797,8 +825,12 @@ local function assess(q,result,place,pending,checkSelectedStarter,aboveBand,rech
         return field(q,"status")=="Recorded start" and "scout" or "unavailable"
     end
     if liveHeld==true or field(q,"held")==true then return "pending" end
-    if field(q,"waitingForSpace") or field(result,"pickupCapacity")=="full" or field(result,"pickupCapacity")=="unknown" then
-        return "pending"
+    local wait,capacity=field(q,"waitingForSpace"),field(result,"pickupCapacity")
+    if wait or capacity=="full" or capacity=="unknown" then
+        local choice=batchScope and wait=="batch" and capacity==nil and censusPaid==false and stockPaid==false
+            and failed==false and disabled==false and liveHeld==false
+            and selectedBatchPickup(q,id,result,place,batchScope,Q)
+        return "pending",nil,nil,nil,choice or nil
     end
     if field(q,"lowXP") or field(q,"fits")~=true and not (aboveBand and field(q,"availableHere")==true
         and field(q,"verifiedLevel")==true and liveHeld==false and positive(field(q,"exactXP"))
@@ -1861,8 +1893,10 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
         if not usable(q,"table") or not positive(field(q,"id")) or seen[q.id] then return end
         seen[q.id]=true
         local selectedBand=questOnly and field(q,"fits")~=true and questOnlyCandidate(q,place)
-        local state,proof,stillUnheld,browseNativeReady=assess(q,result,place,paymentWaits,
-            inspectScene and intents and q.id==selectedQuestID,selectedBand,inspectScene)
+        local explicit=inspectScene and intents and q.id==selectedQuestID
+        local batchScope=explicit and scope and inside==false and not (plan.belowBand or plan.aboveBand) and scope or nil
+        local state,proof,stillUnheld,browseNativeReady,selectedPoint=assess(q,result,place,paymentWaits,
+            explicit,selectedBand,inspectScene,batchScope)
         if selectedBand and state=="pickup" then
             if exactQuestOnlyPickup(q,result,place,scope.owner,scope.guid,result.currentMap,plan.belowBand,state,proof,stillUnheld,earlyMenus) then
                 state="quest_only_pickup"
@@ -1873,7 +1907,12 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
             stillUnheld=stillUnheld or nil,browseNativeReady=opts.browseOrdinaryReadyRows and browseNativeReady or nil}
         plan.rows[#plan.rows+1]=r
         if plan.aboveBand and opts.aboveBandReward then opts.aboveBandReward(r,place) end
-        if q.id==selectedQuestID then selected=r end
+        if q.id==selectedQuestID then
+            -- Leave the underlying row pending and keep all aggregate
+            -- reward/capacity/order math unchanged.
+            if selectedPoint then selected={state="pickup",questID=r.questID,name=r.name,quest=q,proof=selectedPoint}
+            else selected=r end
+        end
         local reward=plan.rewardKnowledge
         if state=="quest_only_pickup" then
             plan.questOnlyPickupCount=(plan.questOnlyPickupCount or 0)+1

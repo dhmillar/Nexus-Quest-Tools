@@ -3287,7 +3287,7 @@ local function setHudLabel(region,text)
     if region.lastATText~=text then region:SetText(text);region.lastATText=text end
 end
 
-local function distanceStatus()
+local function distanceStatus(blockedOrigin,blockedOwner,blockedEpoch,blockedPin)
     if not statusQuest or routeStatus=="disabled" or routeStatus=="no_quest" or routeStatus=="interior" or routeStatus=="not_walking" or routeStatus=="position_conflict" then return end
     if routeStatus=="arrival" or routeStatus=="cave_staging" then return end
     if (routeStatus=="routed" or routeStatus=="road") and travelDetail and finite(travelDetail.remain) then
@@ -3305,6 +3305,23 @@ local function distanceStatus()
             and routeStatus=="provider_missing" and not mapRoute and not travelDetail
         local direct=scopeWaypoint and statusQuest==-1 and selectionSource=="waypoint"
             and meta.exactNative and from and (from.map~=meta.map or (routeStatus=="planning" or routeStatus=="unreachable") and yards>=.5)
+        -- A typed refusal is not a distance along a walk. Accept only
+        -- the same observed native placement and position sampled by this
+        -- draw, never an unsolved replacement or an inferred faction cause.
+        if blockedOwner and meta.exactNative and not (mapRoute or travelDetail)
+            and routeStatus=="hostile_settlement" and scopeWaypoint and statusQuest==-1 and selectionSource=="waypoint"
+            and from and from.map==blockedOrigin.map and from.x==blockedOrigin.x and from.y==blockedOrigin.y
+            and meta.map==from.map and meta.map==blockedPin.map and meta.x==blockedPin.x and meta.y==blockedPin.y then
+            local owner,epoch=call(AT.GetSignedOverviewPinEpoch)
+            if rawequal(owner,blockedOwner) and epoch==blockedEpoch and owner.epoch==epoch
+                and rawequal(owner.placement,blockedPin) and rawequal(owner.maps,C_Map) and rawequal(owner.owner,AT.char) then
+                local version,build=call(GetBuildInfo)
+                if ordinary(version) and version=="1.60.1" and ordinary(build)
+                    and (build=="71139" or build=="71309" or build=="71346") then
+                    return yards,true,direct,nearUnverified,true
+                end
+            end
+        end
         return yards,true,direct,nearUnverified
     end
     if not scopeTurnIn and not scopeWaypoint and not (IsIndoors and IsIndoors()) and C_QuestLog then
@@ -3361,7 +3378,7 @@ local function showTurnCue(cue,segment,fraction,resize)
     end
 end
 
-local function drawMeter(yards,estimated,direct,nearUnverified)
+local function drawMeter(yards,estimated,direct,nearUnverified,blockedUnverified)
     if not meter then return end
     if routeStatus=="routed" and painted and painted.turnSeenAt==lastRefreshAt and finite(yards) then
         showTurnCue(painted.turn,painted.minimapSegment,painted.minimapFraction,true)
@@ -3377,6 +3394,7 @@ local function drawMeter(yards,estimated,direct,nearUnverified)
         meter:SetPoint("BOTTOM",Minimap,"BOTTOM",0,offset)
         meter.atOffset=offset
     end
+    if blockedUnverified then setHudLabel(meter.label,"No verified route");meter:Show();return end
     if nearUnverified then setHudLabel(meter.label,"No verified walk");meter:Show();return end
     -- Cross-chart pin range is not a walk or the distance to board.
     if estimated==true and direct==true and distanceSource=="map coordinates"
@@ -3894,6 +3912,15 @@ local function draw(diagnostic)
         setVehiclePinReceipt(nil)
         routeStatus="no_quest"; hide(); return
     end
+    local pinOwner,pinEpoch,pinPoint
+    if waypoint and quest==-1 then
+        local owner,epoch=call(AT.GetSignedOverviewPinEpoch)
+        if ordinary(owner) and type(owner)=="table" and finite(epoch) and owner.epoch==epoch
+            and worldRetreadPoint(owner.placement) and rawequal(owner.owner,AT.char)
+            and rawequal(owner.maps,C_Map) then
+            pinOwner,pinEpoch,pinPoint=owner,epoch,owner.placement
+        end
+    end
     local ok,d,reason,gapMap,pausedChart,observedTaxi,observedSeat=pcall(data,quest,diagnostic)
     if not ok or not d then
         if oldPaint then oldPaint.turn,oldPaint.turnBasis=nil,nil end
@@ -4036,7 +4063,14 @@ local function draw(diagnostic)
             and not metaFor(quest).map then routeStatus="turnin_missing" end
         routeStatus=steadyStatus(routeStatus,d.origin.map)
         painted=nil
-        hide(); return
+        hide()
+        if pinOwner and routeStatus=="hostile_settlement" and d.rawPlayerChart==d.origin.map
+            and pinPoint.map==d.origin.map and rawequal(d.freshMaps,C_Map)
+            and finite(d.freshX) and finite(d.freshY) and finite(d.freshZ)
+            and (d.freshWorld==0 or d.freshWorld==1) then
+            return d.origin,pinOwner,pinEpoch,pinPoint
+        end
+        return
     end
     local count,routeWait=walk(d,minimapScale,xLimit,yLimit,minimapMask)
     if routeWait=="projection" then
@@ -4221,14 +4255,15 @@ refresh=function(periodic,diagnostic)
     lastRefreshAt=call(GetTime)
     local perf=AT.PerfBegin and AT.PerfBegin()
     distanceSource,drawFailure,watchedSwitch.travelCardDraw=nil,nil,nil
-    local ok,err = pcall(draw,diagnostic)
+    local ok,err,blockedOwner,blockedEpoch,blockedPin = pcall(draw,diagnostic)
     local cardDraw=ok and watchedSwitch.travelCardDraw
     watchedSwitch.travelCardDraw=nil
     if not ok then
         if ordinary(err) and type(err)=="string" then drawFailure=err:sub(1,140) end
         routeStatus,mapRoute="position",nil; hide()
     end
-    local distanceOK,yards,estimated,direct,nearUnverified=pcall(distanceStatus)
+    local distanceOK,yards,estimated,direct,nearUnverified,blockedUnverified=
+        pcall(distanceStatus,err,blockedOwner,blockedEpoch,blockedPin)
     if not distanceOK then yards=nil end
     local mute=routeStatus=="routed" and selectionSource=="selected" and statusQuest==5863
         and not (scopeTurnIn or scopeGuide or scopeWaypoint) and mapRoute
@@ -4238,7 +4273,7 @@ refresh=function(periodic,diagnostic)
         if frame then frame:SetAlpha(mute and 0 or 1) end
         if meter then meter:SetAlpha(mute and 0 or 1) end
     end
-    pcall(drawMeter,yards,estimated,direct,nearUnverified)
+    pcall(drawMeter,yards,estimated,direct,nearUnverified,blockedUnverified)
     pcall(updateStockQuestArrow)
     -- Share one same-pulse visibility read. Only terminal idle consumers
     -- can omit their otherwise unused quest fallback, not their pin reads.
