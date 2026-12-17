@@ -1,3 +1,3 @@
-## Level Guide
-- Reopening Dungeon Browse now retries previously unavailable map artwork for The Deadmines and The Stockade. Already loaded maps keep their artwork and zoom.
-- If the game still provides no artwork, the Guide keeps its unavailable message. Map navigation and pins are unchanged.
+## Rank Quest
+- Zone totals now leave out verified opposite-faction quests your character has neither started nor completed.
+- After you turn in one of the verified alternate introductions in Western Plaguelands or Azshara, the other alternatives no longer inflate the zone total. Confirmed completions and quests already in your log still count.
