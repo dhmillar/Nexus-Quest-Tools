@@ -18637,6 +18637,18 @@ render=function()
     -- its explicit no-map guard has been decided independently.
     if w.UpdateDungeonDossier then w:UpdateDungeonDossier(dungeonPrep or selectedHeld and w.mode=="dungeons",
         selectedQuest,chosen,result,pickupProof,not w.openDungeonPrerequisite and prior or nil,lordaeronCheckCredit) end
+    -- The legacy BFD place chart still identifies Darkshore quest work.
+    -- The already-verified entrance area is only for a fallback view.
+    local bfdEntrance
+    if w.mode=="dungeons" and chosen and chosen.id=="dungeon:blackfathom deeps"
+        and chosen.map==1439 and not positive(chosen.artMap)
+        and not (visitFloor or field(field(dungeonPlan,"arrival"),"inside") or dest or pickupProof
+            or exteriorBrowse or w.openDungeonPrerequisite
+            or browseChoice and (browseChoice.pending or browseChoice.recipientChart)) then
+        local entry=field(dungeonPlan,"entry")
+        if field(entry,"evidenceKind")=="entrance_area" and field(entry,"mapID")==1440
+            and validName(field(entry,"name")) then bfdEntrance=entry end
+    end
     w.mapButton.entranceOnly=nil
     if selectedHeld and w.mode=="dungeons" and chosen and chosen.kind=="dungeon"
         and selectedQuest.status=="In log" and selectedQuest.confirmed and selectedQuest.eligible==true
@@ -18645,7 +18657,7 @@ render=function()
         and heldPreview==w.heldBrowse.map and heldPreview==chosen.map
         and (not w.dungeonDossier or w.dungeonDossierShowing=="quest" and not w.dungeonDossier.focusPhase) then
         w.mapButton.entranceOnly=true
-        location="Objective map not verified. Entrance: "..w.heldBrowse.root.."."
+        location="Objective map not verified. Entrance: "..(bfdEntrance and bfdEntrance.name or w.heldBrowse.root).."."
     end
     local prePortal
     if selectedQuest then
@@ -18840,6 +18852,11 @@ render=function()
     if w.lordaeronReadyConflict then recipientProof=nil end
     if recipientProof then viewMap=recipientProof.recipientChart end
     if browseChoice and browseChoice.pending and not selectedQuest then viewMap=nil end
+    if bfdEntrance and not (prepMap or recipientProof or selectedQuest and not w.mapButton.entranceOnly)
+        and map==chosen.map and viewMap==map then
+        map,viewMap=bfdEntrance.mapID,bfdEntrance.mapID
+        w.mapButton.entranceOnly=true
+    else bfdEntrance=nil end
     w.mapButton:SetShown(positive(viewMap) and not (selectedQuest and selectedQuest.journeyFailed))
     w.mapButton.map=viewMap
     w.mapButton.dungeonPickupProof=pickupProof or nil
@@ -18848,7 +18865,7 @@ render=function()
         or pickupProof.kind=="area" and "Pickup area" or "Lead map")
         or w.mapButton.entranceOnly and "Entrance map" or "View map")
     w.mapButton:SetWidth((pickupProof or w.mapButton.entranceOnly) and 94 or 72)
-    w.mapButton.quest=selectedHeld and not w.lordaeronReadyConflict and selectedQuest or nil
+    w.mapButton.quest=not bfdEntrance and selectedHeld and not w.lordaeronReadyConflict and selectedQuest or nil
     w.mapButton.pickup=not dungeonPrep and not selectedHeld and selectedQuest and selectedQuest.confirmed
         and selectedQuest.status=="Pick up" and dest and dest.map==viewMap and selectedQuest.id or nil
     w.mapButton.recipientProof=recipientProof
@@ -19018,7 +19035,7 @@ render=function()
         w.art.serviceMap=serviceKey
         w.art.services,w.art.serviceCounts=guideServicePoints(map,w.npcOptions)
     end
-    local displayMap=positive(map) and field(mapInfo(map),"name")
+    local displayMap=bfdEntrance and bfdEntrance.name or positive(map) and field(mapInfo(map),"name")
     local mapLabel=dossierLabel or w.mapButton.entranceOnly and "DUNGEON ENTRANCE"
         or prePortal and map==291 and heldPreview==291 and not dest and "DUNGEON OVERVIEW"
         or prepMap and "PREP AREA" or dungeonPrep and (pickupProof and (pickupProof.kind=="lead" and "LEAD AREA" or "PICKUP AREA")
@@ -19029,7 +19046,7 @@ render=function()
     local mapBand=band
     local exteriorPickup=positive(map) and (prepMap or pickupProof or dossierLabel and not sameChartPrerequisitePickup)
         and outdoor(map)==map
-    if chosen and (exteriorPickup or (dest and chosen.kind=="zone" or selectedHeld and heldPreview)
+    if chosen and not bfdEntrance and (exteriorPickup or (dest and chosen.kind=="zone" or selectedHeld and heldPreview)
         and map~=chosen.map and map~=chosen.artMap) then
         local root=outdoor(map) or map
         if selectedHeld or exteriorPickup then mapBand=nil end
