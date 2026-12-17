@@ -1,6 +1,4 @@
-# Nexus Quest Tools 1.5.2030
+# Nexus Quest Tools 1.5.2031
 
-- The Level Guide’s Top 10 no longer counts four unconfirmed Westfall and Redridge follow-up quests before their prerequisites are verified. Confirmed quest offers still appear normally.
-- Group Item Level keeps the same player in view when a single teammate’s name loads late and inserts a row above them. It respects your latest scroll position.
-
-Walking data and route rules are unchanged.
+- Town Services keeps verified portal, pet, and riding trainer types beside the coordinates in Nearby and Search All. The listed location, area, and result order are unchanged.
+- The Level Guide’s Deadmines Review now marks the verified Defias Traitor prerequisite pickup on the existing Westfall map. It does not place a native waypoint or change your route.

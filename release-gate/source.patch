@@ -1,134 +1,149 @@
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -2160,7 +2160,7 @@
-     return rule[1]
- end
- 
---- These seven exact one-time relationships change recorded planning only.
-+-- These exact one-time relationships change recorded planning only.
- -- Forever singleton prerequisites corroborated by independent in-game offer
- -- observations: QuestieDB v1.1.14 (f4ea75ca, a4c54254). The NPC and chart
- -- joins below use NQT's own signed starter rows, not third-party positions.
-@@ -2168,6 +2168,10 @@
-     [4285]={4284,1449,9117,0}, [4287]={4284,1449,9117,0}, [4288]={4284,1449,9117,0},
-     [4491]={4492,1449,9999,0}, [4506]={4505,1448,9996,2}, [4507]={4496,1446,5594,0},
-     [4301]={4289,1449,9619,0},
-+    [38]={36,1436,235,1},
-+    [89]={125,1433,341,1},
-+    [122]={119,1433,415,1},
-+    [124]={119,1433,415,1},
- }
- local function paidRecordedCatalogParent(rule,snapshot,place,q,giver)
-     local parent,chart,npc,factionSide=rule[1],rule[2],rule[3],rule[4]
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -18802,6 +18802,17 @@
+         -- map evidence must not silently rearm that explicit click.
+         reviewed.explicitReadyMap=nil
+     end
++    -- The already-installed Westfall atlas can show this reviewed
++    -- prerequisite without switching charts or changing the native Map button.
++    local sameChartPrerequisitePickup=not selectedQuest and w.mode=="dungeons" and w:IsVisible()
++        and chosen and chosen.id=="dungeon:deadmines" and chosen.map==1436 and not positive(chosen.artMap)
++        and not (dest or dossierLabel or prepMap or pickupProof or browseChoice or visitFloor)
++        and map==1436 and viewMap==1436 and w.art.artKey=="1436:true" and w.art.baseArt
++        and prior and prior.phase=="pickup" and prior.priorID==155 and prior.blockedID==166
++        and prior.place==chosen.id and prior.owner==AT.char and prior.faction=="Alliance"
++        and prior.actor=="The Defias Traitor" and prior.entity==467
++        and prior.contactMap==1436 and prior.raw==1436 and result.rawPlayerMap==1436
++        and validPoint(prior.x,prior.y) and AT.SameDungeonPrerequisiteReview(reviewed,prior,true)
+     if reviewed and prior and (selectedQuest or reviewed.explicitReadyMap
+         or prior.phase=="pickup" and prior.owner==AT.char and prior.contactMap==prior.raw
+             and prior.contactMap~=viewMap and positive(prior.contactMap) and validPoint(prior.x,prior.y)) then
+@@ -18833,9 +18844,13 @@
+         else
+             dossierLabel=prior.phase=="ready" and "PREREQUISITE HAND-IN" or "PREREQUISITE OBJECTIVES"
+         end
++    elseif sameChartPrerequisitePickup then
++        dest={map=map,x=prior.x,y=prior.y,name=prior.actor,phase="pickup"}
++        pinKey=("%d:%d:%.5f:%.5f"):format(prior.priorID,map,prior.x,prior.y)
++        dossierLabel="PREREQUISITE PICKUP"
+     end
+     local starts,considered={},{}
+-    if positive(map) and not dossierLabel and not (w.dungeonDossier and selectedHeld) then
++    if positive(map) and (not dossierLabel or sameChartPrerequisitePickup) and not (w.dungeonDossier and selectedHeld) then
+         for _,p in ipairs(result.places) do
+             for _,q in ipairs(currentQuestView(p,w.mode,w.hideHeld)) do
+                 local g=q.giver
+@@ -18865,7 +18880,8 @@
+     w.mapHeading:SetText(not prepMap and validName(displayMap) and (mapLabel.."  |  "..displayMap) or mapLabel)
+     fitLine(w.mapHeading,w.art:GetWidth()-12)
+     local mapBand=band
+-    local exteriorPickup=positive(map) and (prepMap or pickupProof or dossierLabel) and outdoor(map)==map
++    local exteriorPickup=positive(map) and (prepMap or pickupProof or dossierLabel and not sameChartPrerequisitePickup)
++        and outdoor(map)==map
+     if chosen and (exteriorPickup or (dest and chosen.kind=="zone" or selectedHeld and heldPreview)
+         and map~=chosen.map and map~=chosen.artMap) then
+         local root=outdoor(map) or map
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2029
-+## Version: 1.5.2030
+-## Version: 1.5.2030
++## Version: 1.5.2031
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/PlayerILVL.lua
-+++ b/NQT/PlayerILVL.lua
-@@ -66,7 +66,7 @@
-     if timer then timer:Cancel();timer=nil end
-     busyTimer=nil
+--- a/NQT/TownServices.lua
++++ b/NQT/TownServices.lua
+@@ -89,6 +89,18 @@
  end
--local function add(unit)
-+local function add(unit,nameProof)
-     local guid=id(unit)
-     if not guid then return end
-     if roster[guid] then return guid end
-@@ -75,23 +75,33 @@
-     local _,class=safe(UnitClass,unit)
-     local row={guid=guid,unit=unit,name=name,class=class}
-     roster[guid]=row;ordered[#ordered+1]=row
-+    if nameProof and not nameProof.refused then
-+        local i=#ordered
-+        if not nameProof.insert and not nameProof.roster[guid] then
-+            nameProof.insert=i
-+        else
-+            local before=nameProof.order[i-(nameProof.insert and 1 or 0)]
-+            if not before or before.guid~=guid then nameProof.refused=true end
+ local guideRoles={"flight","innkeeper","repair","class","profession","vendor","mailbox","bank","auction","stable","weapon",false,false,"guild","transmog"}
+ local trainerSearchRoles={class=true,profession=true,weapon=true,pet=true,riding=true,portal=true}
++local trainerTypeLabels={portal="Portal",pet="Pet",riding="Riding"}
++-- Display receipts are private; search results and waypoint payloads stay unchanged.
++local trainerTypes=setmetatable({}, {__mode="k"})
++local function carryTrainerType(source,result,faction)
++    local receipt=faction>0 and trainerTypes[source]
++    if receipt then trainerTypes[result]=receipt end
++end
++local function resultTrainerType(r)
++    local t=trainerTypes[r]
++    if t and not r.classicReference and r.id==t.id and r.map==t.map and r.role==t.role
++        and r.x==t.x and r.y==t.y and r.group==t.group then return t.label end
++end
+ local function classOfTitle(title)
+     local t=clean(title)
+     if t:find("innkeeper",1,true) then return "innkeeper" end
+@@ -146,7 +158,7 @@
+     for _,r in ipairs(AT.TownServiceData or {}) do
+         if r.id and not r.object and displayName(r.name) then exactNames[r.id]=r.name end
+     end
+-    local function add(map,id,name,role,x,y,faction,group,capital,shop,trainerBuild,repairBuild,merchantBuild,publishedMerchant)
++    local function add(map,id,name,role,x,y,faction,group,capital,shop,trainerBuild,repairBuild,merchantBuild,publishedRecord)
+         if not byRole[role] or not point(map,x,y) then return end
+         local native=verifiedNative and id and verifiedNative[id]
+         local generic=clean(group)
+@@ -172,7 +184,14 @@
+         seen[k]=true
+         local row={map=map,id=id,name=name,role=role,x=x,y=y,faction=faction or 0,group=group,city=capital,
+             shop=shop,trainerBuild=trainerBuild,repairBuild=repairBuild,merchantBuild=merchantBuild,
+-            publishedMerchantRole=publishedMerchant and aliases[role]=="vendor" and finite(id) and id>0 and role or nil}
++            publishedMerchantRole=publishedRecord and aliases[role]=="vendor" and finite(id) and id>0 and role or nil}
++        -- A current named menu proves this service type, not the age or
++        -- accuracy of a different published placement for the same NPC.
++        if native and (publishedRecord or trainerBuild==b) and name==native[1]
++            and role==native[2] and role==native[3] and trainerTypeLabels[role]
++            and faction==native[4] and map==native[5] and (group==nil or group==native[3]) then
++            trainerTypes[row]={id=id,map=map,role=role,x=x,y=y,group=group,label=trainerTypeLabels[role]}
 +        end
-+    end
-     return guid
- end
--local function rebuild(reset,proveHoverRoster)
-+local function rebuild(reset,proveHoverRoster,proveNameInsert)
-+    local nameProof=proveNameInsert and {order=ordered,roster=roster}
-     ordered,roster={},{}
-     if groupInspectLease then groupInspectLease.canceled=nil end
--    local self=add("player")
-+    local self=add("player",nameProof)
-     local count=safe(GetNumGroupMembers)
-     local n=finite(count) and math.max(0,math.min(40,math.floor(count))) or 0
-     local raid=safe(IsInRaid)
-     local raidSelf
-     if raid==true then
-         for i=1,n do
--            local guid=add("raid"..i)
-+            local guid=add("raid"..i,nameProof)
-             if proveHoverRoster and guid and guid==self then raidSelf=true end
+         list[#list+1]=row
+         local m=byMap[map] or {};byMap[map]=m;m[#m+1]=row
+     end
+@@ -354,6 +373,7 @@
+         if not capital and not x0 and (not d or d>1800) then return end
+         if not capital and d and d>1800 then return end
+         local result={map=r.map,id=r.id,x=r.x,y=r.y,name=r.name,role=r.role,group=r.group,distance=d,rank=rank or math.huge,repairBuild=r.repairBuild,merchantBuild=r.merchantBuild}
++        carryTrainerType(r,result,faction)
+         local function collect(kind)
+             local rows=lists[kind] or {};lists[kind]=rows
+             rows[#rows+1]=result
+@@ -611,6 +631,7 @@
+         local shownGroup=specialty and (clean(r.group)==specialty and r.group or specialty) or r.group
+         local row={map=r.map,id=r.id,name=r.name,role=r.role,group=shownGroup,
+             x=r.x,y=r.y,rank=distance,localOnly=localOnly or nil,trainerBuild=r.trainerBuild,repairBuild=r.repairBuild,merchantBuild=r.merchantBuild,specialty=specialty}
++        carryTrainerType(r,row,faction)
+         if trainerSearchRoles[role] and finite(r.id) and r.id>0 then
+             -- Multiple data samples of the same NPC are not multiple people.
+             -- Different IDs with the same name, and anonymous placements, are
+@@ -1245,7 +1266,9 @@
+             end
          end
-     elseif n>1 then
--        for i=1,math.min(n-1,4) do add("party"..i) end
-+        for i=1,math.min(n-1,4) do add("party"..i,nameProof) end
-     end
-     for k in pairs(cache) do if reset or not roster[k] then cache[k]=nil end end
-     for k in pairs(attempted) do if reset or not roster[k] then attempted[k]=nil end end
-@@ -101,6 +111,13 @@
-     if proveHoverRoster and count==n then
-         if n==0 then return raid==false and #ordered==1 end
-         return n>=2 and ((raid==true and raidSelf) or (raid==false and n<=5)) and #ordered==n
-+    end
-+    -- A name notice can qualify only the sole new displayed group row.
-+    -- Check against the previous paint without reading any unit a second time.
-+    local i=nameProof and not nameProof.refused and nameProof.insert
-+    if i and #ordered==#nameProof.order+1 and ordered[i].unit~="player" then
-+        local old,painted=nameProof.order[i],rows[i]
-+        if old and painted and painted.owner==old.guid then return nil,painted.nqtY,ordered[i].unit end
-     end
- end
- local function fill(f,r,g,b,a)
-@@ -287,10 +304,11 @@
-     atText(row.value,width-8-valueWidth,4,valueWidth)
-     return math.max(23,8+math.max(textHeight(row.name,nameWidth),textHeight(row.value,valueWidth)))
- end
--paint=function(geometryOnly, rosterAnchor)
-+paint=function(geometryOnly, rosterAnchor, nameY, nameUnit, eventUnit)
-     if not shown(window) then return end
-     local oldOffset=safe(scroll.GetVerticalScroll,scroll)
--    local preserveRoster=rosterAnchor==true and not geometryOnly and finite(oldOffset) and oldOffset>0
-+    local preserveRoster=(rosterAnchor==true or nameY~=nil) and not geometryOnly and finite(oldOffset) and oldOffset>0
-+        and (rosterAnchor==true or (nameY and nameY<=oldOffset and plain(eventUnit) and eventUnit==nameUnit))
-         and safe(window.IsVisible,window)==true
-     local anchor,inside
-     if (geometryOnly or preserveRoster) and finite(oldOffset) and oldOffset>0 then
-@@ -512,9 +530,12 @@
-         paintHover();paint();schedule()
-         return
-     end
--    local hoverRoster
-+    local hoverRoster,nameY,nameUnit
-+    local lease=groupInspectLease
-     if e=="GROUP_ROSTER_UPDATE" or e=="PLAYER_ENTERING_WORLD" or e=="UNIT_NAME_UPDATE" then
--        hoverRoster=rebuild(e=="PLAYER_ENTERING_WORLD",e=="GROUP_ROSTER_UPDATE" and hover~=nil)
-+        hoverRoster,nameY,nameUnit=rebuild(e=="PLAYER_ENTERING_WORLD",e=="GROUP_ROSTER_UPDATE" and hover~=nil,
-+            e=="UNIT_NAME_UPDATE" and type(guid)=="string" and lease and lease.window==window
-+                and lease.character==AT.char and lease.settings==AT.db)
-         if shown(window) then layoutWindow() end
-         if pending and not roster[pending.guid] then pending=nil;clearTimer() end
-     end
-@@ -542,7 +563,7 @@
-                 and pcall(s.EnableKeyboard,s,true) then textPrefs.keyboardOwner=scope end
+         b:ClearAllPoints();b:SetPoint("TOPLEFT",0,-(rowIndex-1)*39)
+-        b:SetWidth(resultColumn-3);b.title:SetWidth(resultColumn-61);b.detail:SetWidth(resultColumn-17)
++        local trainerType=selected==r.role and resultTrainerType(r)
++        -- The detail starts at x=7; leave two units inside the same row.
++        b:SetWidth(resultColumn-3);b.title:SetWidth(resultColumn-61);b.detail:SetWidth(resultColumn-(trainerType and 12 or 17))
+         if b.lastConfirmed~=lastConfirmed then
+             b.lastConfirmed=lastConfirmed
+             b:SetEnabled(not lastConfirmed)
+@@ -1268,10 +1291,15 @@
+                     area=r.map~=map and field(destination,"name")
+                 end
+             end
+-            local specialty=r.merchantRoles or trainerSpecialty(r)
+-            b.detail:SetText((specialty and (specialty.."  ·  ") or "")..(r.classicReference and "Classic location: " or "")
+-                ..("%.1f, %.1f"):format(r.x*100,r.y*100)
+-                ..(type(area)=="string" and ("  ·  "..area) or not specialty and r.group and ("  ·  "..r.group) or ""))
++            if trainerType then
++                b.detail:SetText(trainerType.." "..("%.1f, %.1f"):format(r.x*100,r.y*100)
++                    ..(type(area)=="string" and (" · "..area) or ""))
++            else
++                local specialty=r.merchantRoles or trainerSpecialty(r)
++                b.detail:SetText((specialty and (specialty.."  ·  ") or "")..(r.classicReference and "Classic location: " or "")
++                    ..("%.1f, %.1f"):format(r.x*100,r.y*100)
++                    ..(type(area)=="string" and ("  ·  "..area) or not specialty and r.group and ("  ·  "..r.group) or ""))
++            end
          end
-     end
--    paint(nil,e=="GROUP_ROSTER_UPDATE");paintHover(hoverRoster)
-+    paint(nil,e=="GROUP_ROSTER_UPDATE",nameY,nameUnit,guid);paintHover(hoverRoster)
-     if interest() then schedule() end
- end
- local function makeWindow()
+         b.result=r
+         b:Show()
