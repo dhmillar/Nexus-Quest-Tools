@@ -148,15 +148,19 @@ end
 local function key(r)
     return table.concat({r.id or 0,r.map,math.floor(r.x*100000+.5),math.floor(r.y*100000+.5)},":")
 end
-local function rowSafe(r)
+local function rowSafe(r,allowUnmeasured)
     return type(r)=="table" and number(r.map,1,1e8) and number(r.x,0,1) and number(r.y,0,1)
-        and number(r.distance,0,nearbyYards) and clean(r.name)~=""
+        and (number(r.distance,0,nearbyYards) or allowUnmeasured and plain(r.distance) and r.distance==nil)
+        and clean(r.name)~=""
 end
-local function candidates(ammo)
+local function candidates(ammo,checkDismissals)
     local rows, visited = {}, {}
+    local watching=checkDismissals and next(ignored)~=nil
+    local unmeasured,positionUnverified
     local records=recordedStock()
     for _, role in ipairs({"ammunition","vendor"}) do
-        local list=call(AT.FindTownServices,role)
+        local list,positionStatus=call(AT.FindTownServices,role,nil,watching==true)
+        if watching and positionStatus=="position_unverified" then positionUnverified=true end
         if type(list)=="table" then
             for _,r in ipairs(list) do
                 if rowSafe(r) then
@@ -165,6 +169,12 @@ local function candidates(ammo)
                     if id and not visited[id] then
                         visited[id]=true
                         rows[#rows+1]={row=r,key=id,score=score,ammo=ammo,recorded=recorded}
+                    end
+                elseif watching and rowSafe(r,true) and plain(r.id) then
+                    local id=key(r)
+                    if ignored[id] then
+                        unmeasured=unmeasured or {}
+                        unmeasured[id]=true
                     end
                 end
             end
@@ -176,7 +186,7 @@ local function candidates(ammo)
         if a.row.distance~=b.row.distance then return a.row.distance<b.row.distance end
         return a.key<b.key
     end)
-    return rows,visited
+    return rows,visited,unmeasured,positionUnverified
 end
 local function canAct()
     return call(InCombatLockdown)==false and call(IsInInstance)~=true and call(UnitOnTaxi,"player")~=true
@@ -256,8 +266,14 @@ local function refresh()
     if not canAct() then hide();return end
     -- Opening another gameplay panel shouldn't make a new yes/no obstruct it.
     if MerchantFrame and call(MerchantFrame.IsShown,MerchantFrame)==true then hide();return end
-    local rows,visited=candidates(ammo)
-    for id in pairs(ignored) do if not visited[id] then ignored[id]=nil end end
+    local rows,visited,unmeasured,positionUnverified=candidates(ammo,true)
+    -- Not now is not a departure receipt. Keep it until this existing
+    -- query can distinguish no nearby shop from unreadable range.
+    if not positionUnverified then
+        for id in pairs(ignored) do
+            if not visited[id] and not (unmeasured and unmeasured[id]) then ignored[id]=nil end
+        end
+    end
     local chosen
     for _,current in ipairs(rows) do
         if not ignored[current.key] then

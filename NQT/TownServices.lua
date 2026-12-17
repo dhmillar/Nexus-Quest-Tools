@@ -465,8 +465,11 @@ local function findServices(lists,role,group)
     return out
 end
 
-function AT.FindTownServices(role,group)
-    return findServices(queryServices(),role,group)
+function AT.FindTownServices(role,group,wantPositionStatus)
+    local lists=queryServices()
+    local result=findServices(lists,role,group)
+    if wantPositionStatus and lists==emptyServices then return result,"position_unverified" end
+    return result
 end
 
 -- Explicit search, not a per-frame world scan. World-space yards let a

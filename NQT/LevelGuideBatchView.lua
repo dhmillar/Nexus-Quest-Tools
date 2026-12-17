@@ -2858,19 +2858,30 @@ local function prospectProgress(area,level,plan)
 end
 local function prospectPreview(area,level,top)
     local count,reported,estimated,unknown,scouts,zero=prospectEvidence(area)
-    local parts={("%d available"):format(count+(area.reputationStarts or 0)+(area.feeStarts or 0))}
+    local parts,partyPlan
+    if top and (area.preferredCount or count)<count then
+        -- Keep the group offers inspectable below. This heading's XP
+        -- and level estimate describe only the same set as the zone rank.
+        local groups
+        count,reported,estimated,unknown,groups,zero=AT.GetLevelingPartyPlanEvidence(area)
+        parts={("%d in party plan"):format(count),("%d group not counted"):format(groups)}
+        partyPlan=true
+    else
+        parts={("%d available"):format(count+(area.reputationStarts or 0)+(area.feeStarts or 0))}
+    end
     if (area.reputationStarts or 0)>0 then parts[#parts+1]=("%d require reputation to earn XP"):format(area.reputationStarts) end
     if (area.feeStarts or 0)>0 then parts[#parts+1]=("%d require coins before payout"):format(area.feeStarts) end
     if reported>0 or zero>0 then parts[#parts+1]=rewardNumber(reported).." reported XP" end
     if estimated>0 then parts[#parts+1]=rewardNumber(estimated).." estimated XP" end
     if unknown>0 then parts[#parts+1]=unknown.." rewards unknown" end
+    if partyPlan then parts[#parts+1]=prospectProgress(area,level,true) end
     if top then
         local catalog=AT.GetLevelingCatalogComparison(area,level)
         if catalog.starts>0 then parts[#parts+1]=catalog.starts.." catalog starts to check" end
         if catalog.estimated>0 then parts[#parts+1]=rewardNumber(catalog.estimated).." catalog est. XP" end
         if catalog.unknown>0 then parts[#parts+1]=catalog.unknown.." catalog rewards unknown" end
     elseif scouts>0 then parts[#parts+1]=scouts.." scouts" end
-    parts[#parts+1]=prospectProgress(area,level)
+    if not partyPlan then parts[#parts+1]=prospectProgress(area,level) end
     return table.concat(parts,"  /  ")
 end
 -- Top 10's local preview may explain a known future gate. Keep these
