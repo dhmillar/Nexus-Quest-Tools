@@ -1,54 +1,72 @@
-diff --git a/NQT/PlayerXPBar.lua b/NQT/PlayerXPBar.lua
---- a/NQT/PlayerXPBar.lua
-+++ b/NQT/PlayerXPBar.lua
-@@ -117,9 +117,29 @@
-     editedNative, originalAlpha, shownLabel = nil, nil, nil
- end
- 
-+local liveEvents = {"PLAYER_ENTERING_WORLD","PLAYER_XP_UPDATE","PLAYER_LEVEL_UP",
-+    "PLAYER_MAX_LEVEL_UPDATE","QUEST_TURNED_IN","EDIT_MODE_LAYOUTS_UPDATED","CVAR_UPDATE","ADDON_LOADED"}
-+local events, listening
-+local function watchEvents(wanted)
-+    if wanted == (listening ~= nil) then return end
-+    if wanted then
-+        listening = {}
-+        for _, event in ipairs(liveEvents) do
-+            local ok, registered = pcall(events.RegisterEvent,events,event)
-+            if ok and registered ~= false then listening[#listening+1] = event end
-+        end
-+    else
-+        local previous = listening
-+        listening = nil
-+        for _, event in ipairs(previous) do events:UnregisterEvent(event) end
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -18637,6 +18637,18 @@
+     -- its explicit no-map guard has been decided independently.
+     if w.UpdateDungeonDossier then w:UpdateDungeonDossier(dungeonPrep or selectedHeld and w.mode=="dungeons",
+         selectedQuest,chosen,result,pickupProof,not w.openDungeonPrerequisite and prior or nil,lordaeronCheckCredit) end
++    -- The legacy BFD place chart still identifies Darkshore quest work.
++    -- The already-verified entrance area is only for a fallback view.
++    local bfdEntrance
++    if w.mode=="dungeons" and chosen and chosen.id=="dungeon:blackfathom deeps"
++        and chosen.map==1439 and not positive(chosen.artMap)
++        and not (visitFloor or field(field(dungeonPlan,"arrival"),"inside") or dest or pickupProof
++            or exteriorBrowse or w.openDungeonPrerequisite
++            or browseChoice and (browseChoice.pending or browseChoice.recipientChart)) then
++        local entry=field(dungeonPlan,"entry")
++        if field(entry,"evidenceKind")=="entrance_area" and field(entry,"mapID")==1440
++            and validName(field(entry,"name")) then bfdEntrance=entry end
 +    end
-+end
-+
- function AT.RefreshPlayerXPBar()
-     local db = AT.db
--    if not db or db.enabled == false or not db.playerXPPercent or not UnitXP or not UnitXPMax then
-+    local wanted = not not (db and db.enabled ~= false and db.playerXPPercent)
-+    watchEvents(wanted)
-+    if not wanted or not UnitXP or not UnitXPMax then
-         pending=nil
-         restore()
-         return
-@@ -168,12 +188,11 @@
-     shownLabel = label
- end
- 
--local events=CreateFrame("Frame")
--for _, event in ipairs({"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","PLAYER_XP_UPDATE","PLAYER_LEVEL_UP",
--    "PLAYER_MAX_LEVEL_UPDATE","QUEST_TURNED_IN","EDIT_MODE_LAYOUTS_UPDATED","CVAR_UPDATE","ADDON_LOADED"}) do
--    pcall(events.RegisterEvent,events,event)
--end
-+events=CreateFrame("Frame")
-+-- Bootstrap saved enabled settings independently of the Options window.
-+pcall(events.RegisterEvent,events,"PLAYER_LOGIN")
- events:SetScript("OnEvent", function(_,event,arg)
-+    if event == "PLAYER_LOGIN" then events:UnregisterEvent(event) end
-     if event == "PLAYER_XP_UPDATE" and arg and arg ~= "player" then return end
-     if event == "CVAR_UPDATE" and type(arg)=="string" and arg:lower()~="xpbartext" then return end
-     if event == "ADDON_LOADED" and arg ~= "Blizzard_ActionBar" and arg ~= "Blizzard_StatusTrackingBar" then return end
+     w.mapButton.entranceOnly=nil
+     if selectedHeld and w.mode=="dungeons" and chosen and chosen.kind=="dungeon"
+         and selectedQuest.status=="In log" and selectedQuest.confirmed and selectedQuest.eligible==true
+@@ -18645,7 +18657,7 @@
+         and heldPreview==w.heldBrowse.map and heldPreview==chosen.map
+         and (not w.dungeonDossier or w.dungeonDossierShowing=="quest" and not w.dungeonDossier.focusPhase) then
+         w.mapButton.entranceOnly=true
+-        location="Objective map not verified. Entrance: "..w.heldBrowse.root.."."
++        location="Objective map not verified. Entrance: "..(bfdEntrance and bfdEntrance.name or w.heldBrowse.root).."."
+     end
+     local prePortal
+     if selectedQuest then
+@@ -18840,6 +18852,11 @@
+     if w.lordaeronReadyConflict then recipientProof=nil end
+     if recipientProof then viewMap=recipientProof.recipientChart end
+     if browseChoice and browseChoice.pending and not selectedQuest then viewMap=nil end
++    if bfdEntrance and not (prepMap or recipientProof or selectedQuest and not w.mapButton.entranceOnly)
++        and map==chosen.map and viewMap==map then
++        map,viewMap=bfdEntrance.mapID,bfdEntrance.mapID
++        w.mapButton.entranceOnly=true
++    else bfdEntrance=nil end
+     w.mapButton:SetShown(positive(viewMap) and not (selectedQuest and selectedQuest.journeyFailed))
+     w.mapButton.map=viewMap
+     w.mapButton.dungeonPickupProof=pickupProof or nil
+@@ -18848,7 +18865,7 @@
+         or pickupProof.kind=="area" and "Pickup area" or "Lead map")
+         or w.mapButton.entranceOnly and "Entrance map" or "View map")
+     w.mapButton:SetWidth((pickupProof or w.mapButton.entranceOnly) and 94 or 72)
+-    w.mapButton.quest=selectedHeld and not w.lordaeronReadyConflict and selectedQuest or nil
++    w.mapButton.quest=not bfdEntrance and selectedHeld and not w.lordaeronReadyConflict and selectedQuest or nil
+     w.mapButton.pickup=not dungeonPrep and not selectedHeld and selectedQuest and selectedQuest.confirmed
+         and selectedQuest.status=="Pick up" and dest and dest.map==viewMap and selectedQuest.id or nil
+     w.mapButton.recipientProof=recipientProof
+@@ -19018,7 +19035,7 @@
+         w.art.serviceMap=serviceKey
+         w.art.services,w.art.serviceCounts=guideServicePoints(map,w.npcOptions)
+     end
+-    local displayMap=positive(map) and field(mapInfo(map),"name")
++    local displayMap=bfdEntrance and bfdEntrance.name or positive(map) and field(mapInfo(map),"name")
+     local mapLabel=dossierLabel or w.mapButton.entranceOnly and "DUNGEON ENTRANCE"
+         or prePortal and map==291 and heldPreview==291 and not dest and "DUNGEON OVERVIEW"
+         or prepMap and "PREP AREA" or dungeonPrep and (pickupProof and (pickupProof.kind=="lead" and "LEAD AREA" or "PICKUP AREA")
+@@ -19029,7 +19046,7 @@
+     local mapBand=band
+     local exteriorPickup=positive(map) and (prepMap or pickupProof or dossierLabel and not sameChartPrerequisitePickup)
+         and outdoor(map)==map
+-    if chosen and (exteriorPickup or (dest and chosen.kind=="zone" or selectedHeld and heldPreview)
++    if chosen and not bfdEntrance and (exteriorPickup or (dest and chosen.kind=="zone" or selectedHeld and heldPreview)
+         and map~=chosen.map and map~=chosen.artMap) then
+         local root=outdoor(map) or map
+         if selectedHeld or exteriorPickup then mapBand=nil end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -56,8 +74,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2044
-+## Version: 1.5.2045
+-## Version: 1.5.2045
++## Version: 1.5.2046
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
