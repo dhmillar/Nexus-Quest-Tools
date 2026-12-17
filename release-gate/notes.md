@@ -1,4 +1,3 @@
-## Level Guide
-- Four follow-up quests in the Barrens and Alliance Ashenvale no longer appear as recorded starts before their particular prerequisite turn-ins. Genuine live offers and quests already in your log are unchanged.
-
-The experimental default-map route command introduced in 1.5.2034 is unchanged.
+## Startup memory
+- On WoW Forever 1.60.1 (build 71427) only, startup no longer retains unsupported survey data from an older build. Supported older builds and unrecognized clients keep their previous behavior.
+- Offline tests showed about 29 MiB less retained memory in the model. No live performance claim or broader routing change.

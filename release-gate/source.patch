@@ -1,24 +1,55 @@
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -2178,6 +2178,10 @@
-     [89]={125,1433,341,1},
-     [122]={119,1433,415,1},
-     [124]={119,1433,415,1},
-+    [892]={890,1413,3453,0},
-+    [888]={892,1413,3391,0},
-+    [1024]={1023,1440,3691,1},
-+    [1025]={1023,1440,3691,1},
- }
- local function paidRecordedCatalogParent(rule,snapshot,place,q,giver)
-     local parent,chart,npc,factionSide=rule[1],rule[2],rule[3],rule[4]
+diff --git a/NQT/NQTDB.lua b/NQT/NQTDB.lua
+--- a/NQT/NQTDB.lua
++++ b/NQT/NQTDB.lua
+@@ -12341,6 +12341,32 @@
+ 
+ 
+ 
++-- The packed survey family has only the verified 71139 geometry stamp.
++-- The separate experimental 71427 ordinary-grid solver never needs it.
++local function omitIncompatibleSurvey()
++ if type(GetBuildInfo)~="function" or type(issecretvalue)~="function" then return false end
++ local ok,exact=pcall(function()
++  local version,build=GetBuildInfo()
++  return issecretvalue(version)==false and issecretvalue(build)==false
++   and type(version)=="string" and type(build)=="string"
++   and version=="1.60.1" and build=="71427"
++ end)
++ return ok and exact==true
++end
++
++if omitIncompatibleSurvey() then
++ -- Preserve the packed reader's shape so callers do not try legacy
++ -- eager materialization. No header exists on this verified stamp.
++ function AT.GetPackedNativeSurveyHeader() end
++ function AT.GetPackedNativeSurveyLegs(_,_,ordinals)
++  if not ordinals or ordinals=="" then return {} end
++ end
++ function AT.MaterializeBundledNativeSurvey() end
++ function AT.ReleaseBundledSurveyData()
++  rawset(db,"NativeSurveyLegs",nil)
++  rawset(db,"HordeNativeSurveyLegs",nil)
++ end
++else
+ local function buildNativeSurveyLegs(db) AT.MaterializeBundledNativeSurvey(db) end
+ 
+ local function surveyKey(key)
+@@ -676259,6 +676285,7 @@
+ end
+ 
+ end)("NQT",AT,__groups,__maps,__decoder)
++end
+ 
+ -- Scoped reciprocal chart bindings for previously verified exact native map pins.
+ AT.NQTDB.NativeColdChartCounterparts={
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2034
-+## Version: 1.5.2035
+-## Version: 1.5.2035
++## Version: 1.5.2036
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
