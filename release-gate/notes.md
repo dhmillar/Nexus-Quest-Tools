@@ -1,4 +1,7 @@
-# NexusQuestTools 1.5.2024
+## Level Guide
+- Quest Search re-enables the Pin quest giver button after combat for a recorded giver location, without switching tabs. It never places a pin automatically.
 
-- Friendly Bars can recover once on the same verified Blizzard nameplate after a temporary health read fails. A new native nameplate binding re-enables recovery.
-- Friendly Bars skips redundant writes for unchanged readable health on its own bars. Actual health changes still display normally, and protected readings keep the native display path.
+## Flight Timer
+- After an early landing request, the timer marks the originally booked destination without guessing where or when you will land.
+
+This update does not restore walking routes on Forever build 71427.
