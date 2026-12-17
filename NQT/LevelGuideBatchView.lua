@@ -2160,7 +2160,7 @@ local function areaLessCatalogChart(q,place,snapshot)
     return rule[1]
 end
 
--- These seven exact one-time relationships change recorded planning only.
+-- These exact one-time relationships change recorded planning only.
 -- Forever singleton prerequisites corroborated by independent in-game offer
 -- observations: QuestieDB v1.1.14 (f4ea75ca, a4c54254). The NPC and chart
 -- joins below use NQT's own signed starter rows, not third-party positions.
@@ -2168,6 +2168,10 @@ local recordedCatalogParents={
     [4285]={4284,1449,9117,0}, [4287]={4284,1449,9117,0}, [4288]={4284,1449,9117,0},
     [4491]={4492,1449,9999,0}, [4506]={4505,1448,9996,2}, [4507]={4496,1446,5594,0},
     [4301]={4289,1449,9619,0},
+    [38]={36,1436,235,1},
+    [89]={125,1433,341,1},
+    [122]={119,1433,415,1},
+    [124]={119,1433,415,1},
 }
 local function paidRecordedCatalogParent(rule,snapshot,place,q,giver)
     local parent,chart,npc,factionSide=rule[1],rule[2],rule[3],rule[4]

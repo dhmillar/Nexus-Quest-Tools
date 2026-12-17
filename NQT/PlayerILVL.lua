@@ -66,7 +66,7 @@ local function clearTimer()
     if timer then timer:Cancel();timer=nil end
     busyTimer=nil
 end
-local function add(unit)
+local function add(unit,nameProof)
     local guid=id(unit)
     if not guid then return end
     if roster[guid] then return guid end
@@ -75,23 +75,33 @@ local function add(unit)
     local _,class=safe(UnitClass,unit)
     local row={guid=guid,unit=unit,name=name,class=class}
     roster[guid]=row;ordered[#ordered+1]=row
+    if nameProof and not nameProof.refused then
+        local i=#ordered
+        if not nameProof.insert and not nameProof.roster[guid] then
+            nameProof.insert=i
+        else
+            local before=nameProof.order[i-(nameProof.insert and 1 or 0)]
+            if not before or before.guid~=guid then nameProof.refused=true end
+        end
+    end
     return guid
 end
-local function rebuild(reset,proveHoverRoster)
+local function rebuild(reset,proveHoverRoster,proveNameInsert)
+    local nameProof=proveNameInsert and {order=ordered,roster=roster}
     ordered,roster={},{}
     if groupInspectLease then groupInspectLease.canceled=nil end
-    local self=add("player")
+    local self=add("player",nameProof)
     local count=safe(GetNumGroupMembers)
     local n=finite(count) and math.max(0,math.min(40,math.floor(count))) or 0
     local raid=safe(IsInRaid)
     local raidSelf
     if raid==true then
         for i=1,n do
-            local guid=add("raid"..i)
+            local guid=add("raid"..i,nameProof)
             if proveHoverRoster and guid and guid==self then raidSelf=true end
         end
     elseif n>1 then
-        for i=1,math.min(n-1,4) do add("party"..i) end
+        for i=1,math.min(n-1,4) do add("party"..i,nameProof) end
     end
     for k in pairs(cache) do if reset or not roster[k] then cache[k]=nil end end
     for k in pairs(attempted) do if reset or not roster[k] then attempted[k]=nil end end
@@ -101,6 +111,13 @@ local function rebuild(reset,proveHoverRoster)
     if proveHoverRoster and count==n then
         if n==0 then return raid==false and #ordered==1 end
         return n>=2 and ((raid==true and raidSelf) or (raid==false and n<=5)) and #ordered==n
+    end
+    -- A name notice can qualify only the sole new displayed group row.
+    -- Check against the previous paint without reading any unit a second time.
+    local i=nameProof and not nameProof.refused and nameProof.insert
+    if i and #ordered==#nameProof.order+1 and ordered[i].unit~="player" then
+        local old,painted=nameProof.order[i],rows[i]
+        if old and painted and painted.owner==old.guid then return nil,painted.nqtY,ordered[i].unit end
     end
 end
 local function fill(f,r,g,b,a)
@@ -287,10 +304,11 @@ local function rowTextLayout(row,width)
     atText(row.value,width-8-valueWidth,4,valueWidth)
     return math.max(23,8+math.max(textHeight(row.name,nameWidth),textHeight(row.value,valueWidth)))
 end
-paint=function(geometryOnly, rosterAnchor)
+paint=function(geometryOnly, rosterAnchor, nameY, nameUnit, eventUnit)
     if not shown(window) then return end
     local oldOffset=safe(scroll.GetVerticalScroll,scroll)
-    local preserveRoster=rosterAnchor==true and not geometryOnly and finite(oldOffset) and oldOffset>0
+    local preserveRoster=(rosterAnchor==true or nameY~=nil) and not geometryOnly and finite(oldOffset) and oldOffset>0
+        and (rosterAnchor==true or (nameY and nameY<=oldOffset and plain(eventUnit) and eventUnit==nameUnit))
         and safe(window.IsVisible,window)==true
     local anchor,inside
     if (geometryOnly or preserveRoster) and finite(oldOffset) and oldOffset>0 then
@@ -512,9 +530,12 @@ local function event(_,e,guid)
         paintHover();paint();schedule()
         return
     end
-    local hoverRoster
+    local hoverRoster,nameY,nameUnit
+    local lease=groupInspectLease
     if e=="GROUP_ROSTER_UPDATE" or e=="PLAYER_ENTERING_WORLD" or e=="UNIT_NAME_UPDATE" then
-        hoverRoster=rebuild(e=="PLAYER_ENTERING_WORLD",e=="GROUP_ROSTER_UPDATE" and hover~=nil)
+        hoverRoster,nameY,nameUnit=rebuild(e=="PLAYER_ENTERING_WORLD",e=="GROUP_ROSTER_UPDATE" and hover~=nil,
+            e=="UNIT_NAME_UPDATE" and type(guid)=="string" and lease and lease.window==window
+                and lease.character==AT.char and lease.settings==AT.db)
         if shown(window) then layoutWindow() end
         if pending and not roster[pending.guid] then pending=nil;clearTimer() end
     end
@@ -542,7 +563,7 @@ local function event(_,e,guid)
                 and pcall(s.EnableKeyboard,s,true) then textPrefs.keyboardOwner=scope end
         end
     end
-    paint(nil,e=="GROUP_ROSTER_UPDATE");paintHover(hoverRoster)
+    paint(nil,e=="GROUP_ROSTER_UPDATE",nameY,nameUnit,guid);paintHover(hoverRoster)
     if interest() then schedule() end
 end
 local function makeWindow()
