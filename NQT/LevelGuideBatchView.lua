@@ -2182,6 +2182,9 @@ local recordedCatalogParents={
     [888]={892,1413,3391,0},
     [1024]={1023,1440,3691,1},
     [1025]={1023,1440,3691,1},
+    -- Exact Forever offer/absence/payout evidence, not matching titles.
+    [13]={12,1436,234,1},
+    [986]={985,1439,3693,1},
 }
 local function paidRecordedCatalogParent(rule,snapshot,place,q,giver)
     local parent,chart,npc,factionSide=rule[1],rule[2],rule[3],rule[4]
