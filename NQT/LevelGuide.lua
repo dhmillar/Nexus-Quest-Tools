@@ -19295,6 +19295,12 @@ local function queueRefresh(force,navigationOnly)
         if full or not guide.result then update() else render() end
         return
     end
+    if not navigationOnly and not (refreshQueued and refreshQueued.full) then
+        local preview=guide.batchView
+        if preview and preview.WithdrawQueuedRecordedWorkPreview then
+            preview:WithdrawQueuedRecordedWorkPreview()
+        end
+    end
     if refreshQueued then
         -- A genuine quest/zone signal always wins over route-only redraws.
         if not navigationOnly then refreshQueued.full=true end

@@ -2203,6 +2203,49 @@ local function paidRecordedCatalogParent(rule,snapshot,place,q,giver)
         and giver.x==start[2] and giver.y==start[3] and giver.name==start[6])
 end
 
+-- Existing signed cross-chart work; preview these pickups without adding
+-- them to either area's forecast. No prerequisite, reward or route claim.
+local recordedWorkPreview={
+    [505]={1,36,"Syndicate Assassins"},
+    [1062]={2,406,"Goblin Invaders"},
+    [6548]={2,406,"Avenge My Village"},
+}
+local function recordedWorkReference(q,p,places,stamp,snapshot)
+    local key=recordedWorkPreview[q.id]
+    local multi=remoteMultiKillWork[q.id]
+    local rule=multi or remoteWorldWork[q.id]
+    local side=stamp.faction=="Alliance" and 1 or stamp.faction=="Horde" and 2
+    if not (key and rule and side==key[1] and q.name==key[3]
+        and p.map==rule[2] and p.id=="zone:"..rule[2]) then return end
+    local pickup=places["zone:"..rule[1]]
+    local workName=safeTitle(p.name)
+    local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id]
+    local targetID=multi and rule[3] or rule[4]
+    local signed=AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q.id]
+    local start=type(signed)=="table" and #signed==1 and signed[1]
+    local g=q.giver
+    if not (pickup and pickup.kind=="zone" and pickup.map==rule[1] and workName
+        and d and d[9]==q.name and d[3]==key[2] and d[4]==0 and q.min==d[1]
+        and q.level==d[2] and id(d[1]) and snapshot.level>=d[1]
+        and start and start[1]==pickup.map and start[4]==side and start[5]==targetID and not start[7]
+        and g and not (g.displayOnly or g.pickup or g.startReference)
+        and g.map==start[1] and g.npc==targetID and g.entity==targetID and safeTitle(g.name)
+        and g.name==start[6] and g.x==start[2] and g.y==start[3]) then return end
+    local n=multi and 2 or 1
+    local points=AT.NQTDB and AT.NQTDB.ObjectiveSpots and AT.NQTDB.ObjectiveSpots[q.id]
+    if not (type(d[10])=="table" and #d[10]==n and type(points)=="table" and #points==n) then return end
+    for i=1,n do
+        local target,count=multi and rule[4+2*i] or rule[5],multi and rule[5+2*i] or rule[6]
+        local t,o=d[10][i],points[i]
+        local spots=o and o[4]
+        if not (t and t[1]==1 and t[2]==target and t[3]==count and o and o[1]=="monster"
+            and o[2]==target and o[3]==count and type(spots)=="table" and #spots>=2 and #spots<=32) then return end
+        for _,loc in ipairs(spots) do if loc[1]~=p.map then return end end
+    end
+    return pickup.map,{id=q.id,name=q.name,action="recorded_work_reference",actionable=false,
+        workName=workName,recordedDetail="Pickup unconfirmed: "..g.name}
+end
+
 function AT.BuildLevelingProspects(snapshot)
     local level=snapshot and snapshot.level
     if not id(level) or level>=60 then return {},{} end
@@ -2225,6 +2268,11 @@ function AT.BuildLevelingProspects(snapshot)
     for _,p in ipairs(places) do byID[p.id]=p end
     local outgoing,incoming,carriedField,unreadField={},{},{},{}
     local playerPlace=byID[currentPlace]
+    local previewAreas,previewRecords
+    local previewStamp=snapshot.historyLoaded==true and playerPlace and playerPlace.kind=="zone"
+        and playerPlace.map==currentMap and snapshot.rawPlayerMap==currentMap and snapshot.levelingOfferIdentity
+    if previewStamp and (previewStamp.owner~=AT.char or not previewStamp.guid
+        or previewStamp.level~=level or previewStamp.rawMapID~=currentMap) then previewStamp=nil end
     local groupScope
     local function exactRecordedGroup(q,offer,actor)
         -- Only defer a verified stock starter whose recorded quest identity
@@ -2280,6 +2328,10 @@ function AT.BuildLevelingProspects(snapshot)
                 preferredCount=0,preferredZero=0,preferredVerified=0,preferredEstimated=0,preferredUnknown=0,preferredWork=0,
                 score=0,confirmed=0,counts={pick_up=0,turn_in=0,objective=0},mix={},prospects=true,nextUnlocks=unlocks,campaignNext=campaigns,
                 recordedChapterPreview=p==playerPlace and recorded or nil}
+            if previewStamp and (p.map==1413 or p.map==1424) then
+                if not previewAreas then previewAreas={} end
+                previewAreas[p.map]=a
+            end
             local unique={}
             local list=p.quests or {}
             local moved=incoming[p]
@@ -2295,7 +2347,20 @@ function AT.BuildLevelingProspects(snapshot)
                     local offer=q.confirmed and q.status=="Pick up" and bestAreaOffer(q,p,byID,byID[currentPlace])
                     local captureRecordedUnpaid=q.id==95319 and id(currentMap) and p.map~=currentMap
                         and snapshot.historyLoaded==true and not offer
-                    local state=facts(q.id,{q=q,place=p},snapshot,not not offer,nil,captureRecordedUnpaid)
+                    local cross=previewStamp and recordedWorkPreview[q.id] and not (offer or q.confirmed or q.journeyOffers)
+                        and q.status=="Recorded start" and q.eligible==true
+                        and not (snapshot.pendingAccepted and snapshot.pendingAccepted[q.id])
+                        and not (snapshot.listedQuestIDs and snapshot.listedQuestIDs[q.id])
+                    local state=facts(q.id,{q=q,place=p},snapshot,not not offer,nil,captureRecordedUnpaid or cross)
+                    if cross and state.recordedNativeUnpaid then
+                        local pickup,row=recordedWorkReference(q,p,byID,previewStamp,snapshot)
+                        if row then
+                            if not previewRecords then previewRecords={} end
+                            local rows=previewRecords[pickup]
+                            if not rows then rows={};previewRecords[pickup]=rows end
+                            if #rows<2 then rows[#rows+1]=row end
+                        end
+                    end
                     local g=q.giver
                     local recorded=not offer and q.status=="Recorded start" and not q.confirmed
                         and type(g)=="table" and id(g.entity) and g.map==p.map and safeTitle(g.name)
@@ -2542,6 +2607,15 @@ function AT.BuildLevelingProspects(snapshot)
                 a.currentOfferSort=moved and currentMap or nil
                 sortLevelingProspectRows(a)
                 areas[#areas+1]=a
+            end
+        end
+    end
+    if previewRecords then
+        for chart,rows in pairs(previewRecords) do
+            local a=previewAreas and previewAreas[chart]
+            if a and #a.rows>0 then
+                table.sort(rows,function(x,y)return x.id<y.id end)
+                a.recordedWorkPreview={stamp=previewStamp,rows=rows}
             end
         end
     end
@@ -12820,6 +12894,18 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end
     local list={}
     areaPicker.rows=list
+    function frame:WithdrawQueuedRecordedWorkPreview()
+        if self.areaMode~="topZones" or not areaChoice or not focusedArea or areaChoice.id~=focusedArea.id
+            or not (w:IsVisible() and self:IsVisible() and areaPicker:IsVisible()) then return end
+        -- Only remove derived passive rows already on screen. A queued
+        -- census owns the normal repaint; other controls stay as painted.
+        for _,row in ipairs(list) do
+            if row:IsShown() and row.area==focusedArea and row.item and row.item.action=="recorded_work_reference" then
+                row.item=nil
+                row:Hide()
+            end
+        end
+    end
     local comparison=CreateFrame("Frame",nil,areaPicker)
     comparison:SetAllPoints(areaPicker)
     comparison:Hide()
@@ -16745,6 +16831,20 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if not (atlasBrowseEmpty and frame:PaintAtlasBrowseZone(guideKey,frameHeight)) and browse:IsShown() then
             browse:Hide()
         end
+        local reviewedStartMap=top and selected and selected.prospects and frame:CanShowRecordedStartMap(w.result)
+        local offChart=selected and selected.recordedWorkPreview
+        if reviewedStartMap and offChart and areaChoice and areaChoice.id==selected.id
+            and not (areaPicker.frontierMode or areaPicker.localGroupReturn or nextAreaPreviewRecord)
+            and w:IsShown() and frame:IsShown() and areaPicker:IsShown()
+            and prospectCensus==w.result and offChart.stamp==w.result.levelingOfferIdentity
+            and not w:HasQueuedGuideCensus() then
+            local chosen=areaChoice.recordedWorkPreview
+            local before,now=chosen and chosen.stamp,offChart.stamp
+            if before and now.guid==guideKey and before.guid==guideKey and before.owner==AT.char
+                and before.rawMapID==now.rawMapID and before.level==now.level and before.faction==now.faction then
+                for _,entry in ipairs(offChart.rows) do output[#output+1]=entry end
+            end
+        end
         local available=frameHeight-AREA_FOOTER_INSET-AREA_BUTTON_HEIGHT-AREA_FOOTER_GAP-AREA_ROW_TOP-AREA_ROW_HEIGHT
         local slots=math.max(1,math.min(PAGE,1+math.floor(available/AREA_ROW_STRIDE)))
         if slots~=areaPageSize then
@@ -16755,7 +16855,6 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         areaPage=math.min(areaPage,maxPage)
         pageBack:SetShown(areaPage>1);pageNext:SetShown(areaPage<maxPage)
         chooseAreas:SetShown(selected~=nil and not planner);browseArea:SetShown(selected~=nil and not prospectView)
-        local reviewedStartMap=top and selected and selected.prospects and frame:CanShowRecordedStartMap(w.result)
         for i,row in ipairs(list) do
             local item=i<=areaPageSize and output[(areaPage-1)*areaPageSize+i] or nil
             row.area=selected or item
@@ -16834,6 +16933,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     row.compareRule:Show();row.preview:Show();row.browse:Hide()
                 elseif areaPicker.frontierMode then
                     row.name:SetText("|cffe6ba70Locked:|r "..item.name)
+                    row.name:SetWidth(math.max(200,canvas:GetWidth()-56))
+                    row.detail:SetWidth(math.max(200,canvas:GetWidth()-56))
+                    row.detail:SetText(item.recordedDetail)
+                    row.preview:Hide();row.browse:Hide()
+                elseif selected and item.action=="recorded_work_reference" then
+                    row.name:SetText(item.name.." | Work: "..item.workName)
                     row.name:SetWidth(math.max(200,canvas:GetWidth()-56))
                     row.detail:SetWidth(math.max(200,canvas:GetWidth()-56))
                     row.detail:SetText(item.recordedDetail)
