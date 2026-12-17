@@ -1,3 +1,4 @@
-## Experimental waypoint walking on WoW Forever 1.60.1.71427
-- In Badlands or Azshara, place a waypoint on the default Blizzard World Map. Leave the map open, close NQT Settings, and type `/at routepin`. If NQT verifies an ordinary same-zone ground path, you can then follow it on the minimap with the world map closed.
-- The command never places or moves the waypoint. Automatic quest routing, other zones, other map addons, shortcuts, and transport routes are not restored by this update. If there is no verified ground route, NQT will not draw a straight fallback line.
+## Level Guide
+- Four follow-up quests in the Barrens and Alliance Ashenvale no longer appear as recorded starts before their particular prerequisite turn-ins. Genuine live offers and quests already in your log are unchanged.
+
+The experimental default-map route command introduced in 1.5.2034 is unchanged.
