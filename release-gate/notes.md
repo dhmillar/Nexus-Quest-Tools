@@ -1,8 +1,4 @@
-## Level Guide
-- Atlas and Top 10 Zones no longer list seven recorded follow-up quests as starting options before the required earlier quest is confirmed complete. Actual offers, quests in your log, and Quest Search history are unchanged.
+# NexusQuestTools 1.5.2024
 
-## Town Services
-- When no vendors are within 3,000 yards, Search All keeps the nearest result and also shows the nearest verified match for each vendor type it can confirm. These are map distances, not verified routes.
-
-## Compatibility
-- This update does not restore walking routes on Forever build 71427.
+- Friendly Bars can recover once on the same verified Blizzard nameplate after a temporary health read fails. A new native nameplate binding re-enables recovery.
+- Friendly Bars skips redundant writes for unchanged readable health on its own bars. Actual health changes still display normally, and protected readings keep the native display path.
