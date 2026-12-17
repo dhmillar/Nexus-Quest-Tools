@@ -1101,6 +1101,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         restricted="Not for your race or class.", item="Starts from an item, not an NPC.",
         object="Starts at a world object, not an NPC.", faction="No recorded giver for your faction.",
         chart="No verified giver map or floor.", missing="No verified NPC location.",
+        currentMapUnconfirmed="Pickup unconfirmed on this map.",
     }
     local pinWhy={
         replace="Replace active map pin…", switch="Use this map pin…", combat="Cannot pin in combat.",
@@ -1430,17 +1431,32 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             return data,group
         end
     end
+    local function selectedNativeGiver(p)
+        local group=p.giverCharts and p.giverCharts[p.giverChart or 0]
+        local data,choice=p.giverData,p.giverChoice
+        local witness=data and data.nativePOIWitness
+        if absolute(giverView) and p.leftMode=="map" and p.giverQuest==p.selected and p.treeQuest==p.selected
+            and choice and choice.source=="current" and group and #p.giverCharts==1 and #group.options==1
+            and group.options[1]==choice and not (group.objectPreview or group.npcOfferPreview)
+            and witness and not data.reason and #data.options==1 and data.options[1]==choice
+            and data.previewMap==group.map and choice.map==group.map and choice.npc==witness[1]
+            and choice.name==witness[4] then return data,group,choice end
+    end
     function pane:CaptureMissingGiverPOI(before)
         local data,group=missingGiver(self)
+        local choice
+        if not data then data,group,choice=selectedNativeGiver(self) end
         local scope=guideValue(before,"levelingOfferIdentity")
         if not (data and self.guideXPSource==before and scope and scope.owner==self.owner and self.owner==AT.char
             and scope.guid==self.character and scope.guid==data.owner and scope.rawMapID==group.map
             and before.currentMap==group.map and idOf(scope.level)
             and (scope.faction=="Alliance" or scope.faction=="Horde")) then return end
-        return {prior=before,data=data,group=group,tree=self.tree,rev=self.giverViewRevision,quest=self.selected,scope=scope}
+        return {prior=before,data=data,group=group,tree=self.tree,rev=self.giverViewRevision,quest=self.selected,scope=scope,
+            choice=choice,confirm=choice and self.giverConfirm or nil,outcome=choice and self.giverOutcome or nil}
     end
     function pane:RevealCapturedGiverPOI(token,before,fresh)
-        local data,group=missingGiver(self)
+        local data,group,visible
+        if token.choice then data,group,visible=selectedNativeGiver(self) else data,group=missingGiver(self) end
         local scope=guideValue(fresh,"levelingOfferIdentity")
         local prior=token.scope
         if not (data and data==token.data and group==token.group and token.prior==before and fresh~=before
@@ -1454,6 +1470,20 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             and tab(fresh.retiredPending) and not (fresh.listedQuestIDs[token.quest] or fresh.pendingAccepted[token.quest]
                 or fresh.hiddenQuestIDs[token.quest] or fresh.retiredPending[token.quest])) then return end
         local packet=invoke(fresh.capturedPOIs,group.map)
+        if token.choice then
+            if not (visible==token.choice and self.giverConfirm==token.confirm and self.giverOutcome==token.outcome
+                and before.rawPlayerMap==group.map and fresh.rawPlayerMap==group.map
+                and invoke(AT.IsLevelGuideCapturedQuestSearchGiverMissing,token.quest,data.nativePOIWitness,group.map,packet)==true) then return end
+            -- Only this pane's live-looking marker and action are withdrawn.
+            -- A previously placed native bookmark is the player's to keep.
+            for _,marker in ipairs(markerPool) do if marker.choice==visible then hideTip(marker) end end
+            hideTip(pin);hideTip(cancelPin)
+            group.options[1],data.options[1],self.giverChoice=nil,nil,nil
+            self.giverConfirm,self.giverOutcome=nil,nil
+            data.reason="currentMapUnconfirmed"
+            self:PaintGiver(group)
+            return
+        end
         local choice=tab(invoke(AT.GetLevelGuideCapturedQuestSearchGiver,token.quest,data.nativePOIWitness,group.map,packet))
         if not choice then return end
         choice.area=group.name

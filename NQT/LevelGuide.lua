@@ -5403,9 +5403,16 @@ function AT.BuildLevelGuide(playerLevel,size)
                         score.journeyTurnInMap,score.journeyDialogActor=currentMap,dialogActor
                     elseif h and p.kind=="dungeon" and status=="Turn in" and currentArea
                         and currentArea.kind=="zone" and eligible and factionOkay then
-                        local chart,actor=safe(AT.GetLevelGuideReadyHandoff,score,currentMap,handoffPOIs)
-                        if chart==currentMap and validName(actor) then
+                        local ordinary=safe(AT.IsOrdinaryDungeonBrowseReady,p.id,q)
+                        local ok,chart,actor,rx,ry,entity=pcall(AT.GetLevelGuideReadyHandoff,score,
+                            currentMap,handoffPOIs,nil,nil,ordinary)
+                        if ok and plain(chart) and chart==currentMap and validName(actor) then
                             score.journeyTurnInMap,score.journeyTurnInActor=chart,actor
+                            if ordinary and rawCurrent==chart and positive(entity) and validPoint(rx,ry) then
+                                score.dungeonBrowseReadyPoint={phase="ready",priorID=q,actor=actor,area=currentArea.name,
+                                    recipientMap=chart,recipientX=rx,recipientY=ry,recipientEntity=entity,
+                                    raw=rawCurrent,faction=faction,owner=pickupOwner,guid=pickupGUID,level=level,place=p.id}
+                            end
                         end
                     end
                     -- Keep the native objective chart until this exact
@@ -18132,7 +18139,8 @@ render=function()
         selectedQuest and selectedQuest.id or nil,{intent=selectedQuest~=nil,entryPrep=entryPrep,accessEvidence=access,
             browsePickupIDs=browsePickupIDs,
             browseExteriorReady=not (selectedQuest or browseChoice or visitFloor) and exteriorReady or nil,
-            browseExteriorReadyRows=exteriorReady and list or nil})
+            browseExteriorReadyRows=exteriorReady and list or nil,
+            browseOrdinaryReadyRows=not (selectedQuest or browseChoice or visitFloor or w.hideHeld) and list or nil})
     local entryArea=field(dungeonPlan,"displayEntranceArea")
     local entryName=field(entryArea,"name")
     if validName(entryName) then
@@ -18340,7 +18348,8 @@ render=function()
             or hereAction
             or accessAction or entryPrep and entryPrep.action
             or prior and dungeonPlan and dungeonPlan.prerequisiteInHeadline and prior.label
-            or dungeonPlan and (dungeonPlan.browseExteriorReadyCaption or dungeonPlan.next.label)
+            or dungeonPlan and (dungeonPlan.browseExteriorReadyCaption or dungeonPlan.browseOrdinaryReadyCaption
+                or dungeonPlan.next.label)
             or browseChoice and browseChoice.pending and chosen and chosen.id==browseChoice.place
             and "Waiting for the quest log to update." or browseOnly and (w.hideHeld and "Uncheck In Quest Log to show your objectives and turn-ins." or "Quest offers appear as the game confirms them.") or not chosen and suggestion(chosen) or turnIns>0 and ("Turn in %d first, then pick up the next batch."):format(turnIns)
             or offers>0 and ("Start with %d ready to pick up."):format(offers)

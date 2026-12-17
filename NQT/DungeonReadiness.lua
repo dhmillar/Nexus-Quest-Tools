@@ -786,7 +786,7 @@ local function assess(q,result,place,pending,checkSelectedStarter,aboveBand,rech
         if (liveReady==true or field(q,"status")=="Turn in") and not field(q,"journeyLiveIncomplete")
             and not (recheckPhase and (AT.HasStaleLevelGuideDungeonCollection(q,place,result)
                 or AT.HasCurrentDungeonPartialItemShortfall(q,place,result))) then
-            return pending[id] and "reward_deferred" or "ready"
+            return pending[id] and "reward_deferred" or "ready",nil,nil,liveHeld==true and liveReady==true
         end
         local split=field(q,"journeySplitDungeonProgress")
         if field(split,place.id)==false or safe(AT.GetLevelGuideDungeonRewardGate,q,place)=="done_here" then return "leg_done" end
@@ -1593,7 +1593,7 @@ end
 -- returned by the existing ready resolver to this one native marker,
 -- never a different same-name quest, an old starter or a guessed map.
 -- Callers supply an already-validated current prerequisite review.
-function AT.HasCurrentDungeonPrerequisiteReadyMarker(result,r)
+function AT.HasCurrentDungeonPrerequisiteReadyMarker(result,r,stockVisible)
     local map=field(r,"recipientMap")
     if not (field(r,"phase")=="ready" and positive(map) and positive(field(r,"priorID"))
         and positive(field(r,"recipientEntity")) and title(field(r,"actor")) and title(field(r,"area"))
@@ -1638,6 +1638,9 @@ function AT.HasCurrentDungeonPrerequisiteReadyMarker(result,r)
                 or not plain(row.isDaily) or row.isDaily~=nil and row.isDaily~=false
                 or not plain(row.childDepth)
                 or row.childDepth~=nil and row.childDepth~=0 then return end
+            if stockVisible and (not plain(row.isHidden) or row.isHidden~=nil and row.isHidden~=false
+                or not plain(row.isAccountCompleted) or row.isAccountCompleted~=nil and row.isAccountCompleted~=false
+                or not plain(row.isMapTransition) or row.isMapTransition~=nil and row.isMapTransition~=false) then return end
             found=true
         end
         count=count+1
@@ -1713,6 +1716,57 @@ function AT.IsLevelGuideMagecraftExteriorPrep(result,q,scope,inside,instance)
     return field(row,"questID")==8250 and field(row,"title")==q.name
         and field(row,"isHeader")==false and field(row,"isHidden")==false and field(row,"isTask")==false
         and field(row,"isComplete")==false
+end
+
+-- Exact ordinary selected turn-in controls, independently verified with
+-- current local markers. Specialized prep and credit-check quests stay out.
+local ordinaryBrowseReady={
+    ["dungeon:blackrock depths"]={[4263]=true,[4286]=true},
+    ["dungeon:blackrock spire"]={[4701]=true,[4729]=true},
+    ["dungeon:dire maul"]={[7441]=true,[7488]=true},
+    ["dungeon:excavation site: wetlands"]={[95646]=true,[98815]=true},
+}
+function AT.IsOrdinaryDungeonBrowseReady(placeID,quest)
+    return field(field(ordinaryBrowseReady,placeID),quest)==true
+end
+local function browseOrdinaryReadyCaption(result,place,plan,scope,visible)
+    if not (scope and usable(visible,"table") and field(plan.next,"kind")=="scout"
+        and not (plan.belowBand or plan.aboveBand or plan.arrival.inside or field(plan.preparation,"action") or plan.scene
+            or plan.entryBarrier or plan.prerequisiteInHeadline or plan.groupStatus=="raid" or plan.groupStatus=="unknown")
+        and plan.accessStatus=="not_verified" and plan.pending==0 and plan.readyPickupCount==0
+        and plan.readyToTurnIn>0 and scope.rawMapID==result.currentMap
+        and result.currentPlaceID=="zone:"..scope.rawMapID and result.historyLoaded==true) then return end
+    local admitted=field(ordinaryBrowseReady,place.id)
+    if not admitted then return end
+    local current={}
+    for _,r in ipairs(plan.rows) do
+        if r.state=="ready" and r.browseNativeReady and admitted[r.questID] then current[r.questID]=r.quest end
+    end
+    local n,name=0,nil
+    for _,row in ipairs(visible) do
+        local q=field(current,field(row,"id"))
+        local point=field(q,"dungeonBrowseReadyPoint")
+        if point and point==field(row,"dungeonBrowseReadyPoint") and field(row,"dungeonCatalogState")=="ready"
+            and field(q,"held")==true and field(q,"confirmed")==true and field(q,"eligible")==true
+            and field(q,"name")==field(row,"name") and title(q.name) and field(q,"status")=="Turn in"
+            and field(point,"owner")==scope.owner and field(point,"guid")==scope.guid
+            and field(point,"faction")==scope.faction and field(point,"level")==scope.level
+            and field(point,"raw")==scope.rawMapID and field(point,"place")==place.id
+            and field(point,"priorID")==q.id and field(q,"journeyTurnInMap")==scope.rawMapID
+            and field(q,"journeyTurnInActor")==field(point,"actor")
+            and field(field(result,"listedQuestIDs"),q.id)==true and field(field(result,"completed"),q.id)==false
+            and not (q.journeyLiveIncomplete or q.journeyUnavailable or q.journeyFailed or q.journeyActiveRepeat
+                or q.journeyDialogActor or q.levelingPayoutDelay or q.levelingReputationDelay
+                or q.waitingForWool or q.waitingForSilk or field(field(result,"hiddenQuestIDs"),q.id)
+                or field(field(result,"retiredPending"),q.id) or field(field(result,"pendingAccepted"),q.id)
+                or field(field(result,"duplicateListedQuestIDs"),q.id)
+                or field(field(scope.owner,"levelGuideTurnIns"),q.id))
+            and AT.HasCurrentDungeonPrerequisiteReadyMarker(result,point,true) then
+            n,name=n+1,q.name
+        end
+    end
+    if n==1 then return "Ready locally: "..name end
+    if n>1 then return ("%d local hand-ins ready. Select a quest to review."):format(n) end
 end
 
 -- An exterior Ready row belongs to Browse, not the dungeon's
@@ -1807,7 +1861,8 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
         if not usable(q,"table") or not positive(field(q,"id")) or seen[q.id] then return end
         seen[q.id]=true
         local selectedBand=questOnly and field(q,"fits")~=true and questOnlyCandidate(q,place)
-        local state,proof,stillUnheld=assess(q,result,place,paymentWaits,inspectScene and intents and q.id==selectedQuestID,selectedBand,inspectScene)
+        local state,proof,stillUnheld,browseNativeReady=assess(q,result,place,paymentWaits,
+            inspectScene and intents and q.id==selectedQuestID,selectedBand,inspectScene)
         if selectedBand and state=="pickup" then
             if exactQuestOnlyPickup(q,result,place,scope.owner,scope.guid,result.currentMap,plan.belowBand,state,proof,stillUnheld,earlyMenus) then
                 state="quest_only_pickup"
@@ -1815,7 +1870,7 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
         end
         if lockedTable and state=="scout" then state="locked" end
         local r={state=state,questID=q.id,name=title(q.name) and q.name or ("Quest #"..q.id),proof=proof,quest=q,
-            stillUnheld=stillUnheld or nil}
+            stillUnheld=stillUnheld or nil,browseNativeReady=opts.browseOrdinaryReadyRows and browseNativeReady or nil}
         plan.rows[#plan.rows+1]=r
         if plan.aboveBand and opts.aboveBandReward then opts.aboveBandReward(r,place) end
         if q.id==selectedQuestID then selected=r end
@@ -2350,6 +2405,9 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
         if canReadExterior and not (selectedQuestID or intents) then
             plan.browseExteriorReadyCaption=browseExteriorReadyCaption(result,place,plan,scope,
                 opts.browseExteriorReady,opts.browseExteriorReadyRows)
+            if not plan.browseExteriorReadyCaption then
+                plan.browseOrdinaryReadyCaption=browseOrdinaryReadyCaption(result,place,plan,scope,opts.browseOrdinaryReadyRows)
+            end
         end
         -- Preserve consumers that expect a unique, unambiguous blocker.
         if plan.prerequisiteRecoveries and #plan.prerequisiteRecoveries==1 then

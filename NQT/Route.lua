@@ -3298,9 +3298,14 @@ local function distanceStatus()
     local ok,yards,_,_,from=pcall(yardEstimate,meta)
     if ok and finite(yards) then
         distanceSource="map coordinates"
+        -- A local XY estimate can round to zero without a verified walk or
+        -- usable arrival proof. Do not present that as route distance.
+        local nearUnverified=scopeWaypoint and statusQuest==-1 and selectionSource=="waypoint"
+            and meta.exactNative and from and from.map==meta.map and yards<.5
+            and routeStatus=="provider_missing" and not mapRoute and not travelDetail
         local direct=scopeWaypoint and statusQuest==-1 and selectionSource=="waypoint"
             and meta.exactNative and from and (from.map~=meta.map or (routeStatus=="planning" or routeStatus=="unreachable") and yards>=.5)
-        return yards,true,direct
+        return yards,true,direct,nearUnverified
     end
     if not scopeTurnIn and not scopeWaypoint and not (IsIndoors and IsIndoors()) and C_QuestLog then
         local sq,same=call(C_QuestLog.GetDistanceSqToQuest,statusQuest)
@@ -3356,7 +3361,7 @@ local function showTurnCue(cue,segment,fraction,resize)
     end
 end
 
-local function drawMeter(yards,estimated,direct)
+local function drawMeter(yards,estimated,direct,nearUnverified)
     if not meter then return end
     if routeStatus=="routed" and painted and painted.turnSeenAt==lastRefreshAt and finite(yards) then
         showTurnCue(painted.turn,painted.minimapSegment,painted.minimapFraction,true)
@@ -3372,6 +3377,7 @@ local function drawMeter(yards,estimated,direct)
         meter:SetPoint("BOTTOM",Minimap,"BOTTOM",0,offset)
         meter.atOffset=offset
     end
+    if nearUnverified then setHudLabel(meter.label,"No verified walk");meter:Show();return end
     -- Cross-chart pin range is not a walk or the distance to board.
     if estimated==true and direct==true and distanceSource=="map coordinates"
         and not mapRoute and not travelDetail
@@ -4222,7 +4228,7 @@ refresh=function(periodic,diagnostic)
         if ordinary(err) and type(err)=="string" then drawFailure=err:sub(1,140) end
         routeStatus,mapRoute="position",nil; hide()
     end
-    local distanceOK,yards,estimated,direct=pcall(distanceStatus)
+    local distanceOK,yards,estimated,direct,nearUnverified=pcall(distanceStatus)
     if not distanceOK then yards=nil end
     local mute=routeStatus=="routed" and selectionSource=="selected" and statusQuest==5863
         and not (scopeTurnIn or scopeGuide or scopeWaypoint) and mapRoute
@@ -4232,7 +4238,7 @@ refresh=function(periodic,diagnostic)
         if frame then frame:SetAlpha(mute and 0 or 1) end
         if meter then meter:SetAlpha(mute and 0 or 1) end
     end
-    pcall(drawMeter,yards,estimated,direct)
+    pcall(drawMeter,yards,estimated,direct,nearUnverified)
     pcall(updateStockQuestArrow)
     -- Share one same-pulse visibility read. Only terminal idle consumers
     -- can omit their otherwise unused quest fallback, not their pin reads.

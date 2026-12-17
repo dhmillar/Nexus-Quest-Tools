@@ -674,6 +674,22 @@ local function completeNativeContactPacket(matches)
     end
     return seen==#matches
 end
+function AT.IsLevelGuideCapturedQuestSearchGiverMissing(q,w,chartID,matches)
+    if not (id(q) and type(w)=="table" and plain(w)
+        and rawequal(w,field(AT.ForeverObservedOfferContacts,q)) and w[2]==chartID
+        and completeNativeContactPacket(matches)) then return end
+    local seen,ownedOffer={},false
+    for _,r in ipairs(matches) do
+        local other=field(r,"questID")
+        -- A same-ID conflict, projected chart, malformed row or duplicate is
+        -- not evidence that the previous marker is absent from this sample.
+        if other==q or seen[other] or field(r,"mapID")~=chartID or not coords(field(r,"x"),field(r,"y"))
+            or call(AT.LevelGuideMapOfferOwnsChart,r,chartID,chartID)~=true then return end
+        seen[other]=true
+        if not ownedOffer then ownedOffer=call(AT.LevelingCompareOwnedStart,r,chartID,chartID)==true end
+    end
+    return ownedOffer
+end
 function AT.GetLevelGuideCapturedQuestSearchGiver(q,w,chartID,matches)
     if not (id(q) and type(w)=="table" and plain(w)
         and rawequal(w,field(AT.ForeverObservedOfferContacts,q)) and w[2]==chartID
@@ -1047,7 +1063,9 @@ function AT.GetLevelGuideQuestSearchGivers(q,includeObject,includeRecordedContac
                     native,noCurrentOffer=matchNativeContact(q,witness,matches,(includeObject==true or includeRecordedContact==true)
                         and recordedMissingSearchContacts[q]~=nil)
                 end
-                if native then offer(native,"current")
+                if native then
+                    offer(native,"current")
+                    if includeObject==true and #data.options==1 and data.previewMap==witness[2] then data.nativePOIWitness=witness end
                 elseif includeObject==true and noCurrentOffer==true and data.previewMap==witness[2] then data.nativePOIWitness=witness end
             end
         end
