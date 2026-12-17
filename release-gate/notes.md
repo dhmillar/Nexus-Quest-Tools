@@ -1,3 +1,3 @@
 ## Level Guide
-- Three Stranglethorn and Arathi follow-ups no longer appear as unconfirmed leads before their required prior quests are turned in.
-- A verified in-game offer still takes priority. This only corrects the three recorded starts; it does not change the routing engine.
+- When local quest offers can't be verified, the Guide shows a confirmed pickup elsewhere as an option rather than telling you to travel there.
+- Quest rankings, XP forecasts, and map controls are unchanged.
