@@ -17546,16 +17546,121 @@ function AT.GetLevelGuideCurrentDungeonObjective(result,place,floor,rows)
         end
     end
 end
+-- Verified local portions of shared dungeon quests. These existing
+-- authored item legs are not interchangeable with the quest's route,
+-- hand-in, other dungeon entries or total reward.
+do
+local localItems={
+    [1740]={["dungeon:blackfathom deeps"]=6914,["dungeon:shadowfang keep"]=6915},
+    [1654]={["dungeon:deadmines"]=6994,["dungeon:shadowfang keep"]=6895},
+    [81790]={["dungeon:blackrock depths"]=220168},
+}
+local function localItemProof(result,place,raw,q,item,owner,guid,faction,roster,grouped)
+    local scope=field(result,"levelingOfferIdentity")
+    local lvl=field(scope,"level")
+    local version,build=safe(GetBuildInfo)
+    build=(type(build)=="string" or type(build)=="number") and tonumber(build)
+    local locale=safe(GetLocale)
+    if not (version=="1.60.1" and (build==71139 or build==71309 or build==71346)
+        and (locale=="enUS" or locale=="enGB") and owner==AT.char and owner==field(scope,"owner")
+        and validName(guid) and guid:match("^Player%-%d+%-%x+$") and guid==field(scope,"guid")
+        and guid==safe(UnitGUID,"player") and (faction=="Alliance" or faction=="Horde")
+        and faction==field(scope,"faction") and faction==safe(UnitFactionGroup,"player")
+        and positive(lvl) and lvl<60 and lvl==result.level and lvl==safe(UnitLevel,"player")
+        and raw==field(scope,"rawMapID") and raw==safe(M and M.GetBestMapForUnit,"player")
+        and (grouped==false and safe(GetNumGroupMembers)==0 or grouped==true and roster)) then return end
+    local function closed(f)
+        if f==nil then return true end
+        if plain(f) and (type(f)=="table" or type(f)=="userdata") then return safe(f.IsVisible,f)==false end
+    end
+    if not (closed(_G.QuestFrame) and closed(_G.GossipFrame) and closed(_G.QuestLogFrame) and closed(_G.WorldMapFrame)) then return end
+    local id=q.id
+    local def=field(AT.ForeverLevelGuideQuests,id)
+    local recipe=field(def,10)
+    local members=safe(AT.ForeverDungeonsForQuest,id)
+    local name=field(AT.ForeverQuestItemNames,item)
+    if not (type(members)=="table" and #members>=2 and type(recipe)=="table" and #recipe>=2 and #recipe<=4
+        and validName(name) and field(def,9)==q.name and field(def,2)==q.level
+        and positive(field(def,1)) and lvl>=def[1] and field(field(result,"listedQuestIDs"),id)==true
+        and field(field(result,"completed"),id)==false)
+        or field(field(result,"duplicateListedQuestIDs"),id) or field(field(result,"hiddenQuestIDs"),id)
+        or field(field(result,"retiredPending"),id) or field(field(owner,"levelGuideTurnIns"),id)
+        or characterAcceptances()[id]==false then return end
+    local here,expected
+    for _,name in ipairs(members) do if name==place.name then here=true end end
+    if not here then return end
+    for _,entry in ipairs(recipe) do
+        if field(entry,1)~=2 then return end
+        if field(entry,2)==item then
+            if expected then return end
+            expected=field(entry,3)
+        end
+    end
+    if not positive(expected) or expected~=floor(expected) then return end
+    local held,row=exactVisibleProgressHold(id,q.name)
+    if not (held and field(row,"isHeader")==false and field(row,"isHidden")==false and field(row,"isTask")==false
+        and field(row,"level")==q.level and plain(row.isComplete)
+        and (row.isComplete==nil or row.isComplete==false or row.isComplete==0)
+        and safe(Q and Q.ReadyForTurnIn,id)==false and safe(Q and Q.IsQuestFlaggedCompleted,id)==false
+        and safe(Q and Q.IsFailed,id)==false and safe(Q and Q.IsQuestDisabledForSession,id)==false
+        and safe(_G.GetQuestUiMapID,id,true)==raw and safe(Q and Q.GetQuestUiMapID,id,false)==raw) then return end
+    local live=safe(Q and Q.GetQuestObjectives,id)
+    if type(live)~="table" or #live~=#recipe then return end
+    local detail,seen=nil,0
+    for index,goal in pairs(live) do
+        if not (positive(index) and index==floor(index) and index<=#recipe and field(goal,"type")=="item") then return end
+        local have,need,done,label=field(goal,"numFulfilled"),field(goal,"numRequired"),field(goal,"finished"),field(goal,"text")
+        if not (number(have) and have==floor(have) and positive(need) and need==floor(need)
+            and done==(have>=need) and validName(label)) then return end
+        seen=seen+1
+        local typed
+        for _,k in ipairs({"itemID","itemId","objectID","objectId"}) do
+            local v=goal[k]
+            if not plain(v) or v~=nil and (not positive(v) or v~=floor(v) or typed and v~=typed) then return end
+            typed=v or typed
+        end
+        for _,k in ipairs({"npcID","creatureID","monsterID"}) do
+            if not plain(goal[k]) or goal[k]~=nil then return end
+        end
+        local named=label==("%s: %d/%d"):format(name,have,need)
+        if named or typed==item then
+            if detail or not named or typed and typed~=item or need~=expected or done then return end
+            detail=label
+        end
+    end
+    if detail and seen==#recipe then
+        return {place=place,quest=q,questID=id,mapID=raw,stage="local_dungeon_item",item=item,
+            personal=true,detail=detail,label=detail,roster=roster,owner=owner,guid=guid,faction=faction,level=lvl}
+    end
+end
+-- Reuse the caller's already assessed rows. The returned check lives
+-- only for this paint, behind ordinary work and ready/outside hand-ins.
+local function localItemCheck(result,place,raw,rows,owner,guid,faction,roster,grouped)
+    local q,item
+    for _,row in ipairs(rows) do
+        local k=field(localItems[row.id],place.id)
+        if k and row.held==true and row.confirmed==true and row.eligible==true and row.status=="In log"
+            and row.journeyBrowseMap==raw and row.journeyWingMap~=false
+            and (not positive(row.journeyWingMap) or row.journeyWingMap==raw)
+            and not (row.journeyUnavailable or row.journeyFailed or row.journeyActiveRepeat or row.levelingPayoutDelay
+                or row.journeyLiveIncomplete or row.journeyReadyElsewhere or row.dungeonNeedsPrior) then
+            if q then return end
+            q,item=row,k
+        end
+    end
+    if q then return function()return localItemProof(result,place,raw,q,item,owner,guid,faction,roster,grouped) end end
+end
 -- Optional current-instance work, never a source of new quests, XP or
 -- automatic travel. The exact personal floor is independent of roster proof.
-function AT.GetLevelGuideCurrentPartyWork(result,allowPersonal)
+function AT.GetLevelGuideCurrentPartyWork(result,allowPersonal,allowLocalItem)
     local placeID,currentFloor,raid=safe(AT.GetLevelGuideCurrentDungeonVisit,result)
     local who=safe(UnitGUID,"player")
     local faction=safe(UnitFactionGroup,"player")
     if not (placeID and positive(currentFloor) and raid==false and validName(who)
         and safe(UnitOnTaxi,"player")==false and safe(UnitIsDeadOrGhost,"player")==false) then return end
     local rosterKey
-    if safe(IsInGroup)==true and safe(GetNumGroupMembers)==5 and safe(GetNumSubgroupMembers)==4 then
+    local grouped=safe(IsInGroup)
+    if grouped==true and safe(GetNumGroupMembers)==5 and safe(GetNumSubgroupMembers)==4 then
         local roster,seen={},{}
         for i=1,4 do
             local unit="party"..i
@@ -17578,7 +17683,8 @@ function AT.GetLevelGuideCurrentPartyWork(result,allowPersonal)
     if not rosterKey and allowPersonal~=true then return end
     for _,place in ipairs(result.places or {}) do
         if place.id==placeID and place.kind=="dungeon" then
-            local text,q,preparation=AT.GetLevelGuideCurrentDungeonObjective(result,place,currentFloor,AT.GetDungeonGuideQuestList(place,false))
+            local rows=AT.GetDungeonGuideQuestList(place,false)
+            local text,q,preparation=AT.GetLevelGuideCurrentDungeonObjective(result,place,currentFloor,rows)
             if q and safe(Q and Q.IsQuestFlaggedCompleted,q.id)==false
                 and (safe(Q and Q.ReadyForTurnIn,q.id)==false)
                 and not (field(field(result,"completed"),q.id)==true or field(field(result,"hiddenQuestIDs"),q.id)
@@ -17602,9 +17708,13 @@ function AT.GetLevelGuideCurrentPartyWork(result,allowPersonal)
                     personal=not rosterKey or nil,detail=detail,stage=preparation and "quest_preparation" or nil,
                     owner=AT.char,guid=who,faction=faction,level=result.level,questID=q.id}
             end
+            if allowLocalItem==true then
+                return nil,localItemCheck(result,place,currentFloor,rows,AT.char,who,faction,rosterKey,grouped)
+            end
             break
         end
     end
+end
 end
 -- The actual in-person hand-in also proves the next action when no
 -- quest-destination chart is supplied. It establishes neither a waypoint

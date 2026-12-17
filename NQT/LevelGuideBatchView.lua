@@ -9926,6 +9926,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
             and a.personal==b.personal and a.detail==b.detail
             and a.stage==b.stage and a.actor==b.actor and a.fee==b.fee and a.spawn==b.spawn and a.xp==b.xp
             and a.recipientMap==b.recipientMap and a.recipientEntity==b.recipientEntity and a.dialogStage==b.dialogStage
+            and a.item==b.item
     end
     pane.dungeonWork=theme.button(pane,"Review current quest",160,28,0,0,function(b)
         local before,pressed=pane.dungeonReview,pane.dungeonPress
@@ -10064,6 +10065,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
             or openHandIn and "Review the quest here, then finish it in WoW’s open dialog."
             or preparation and "For this quest only. This does not plot a route or change your tracking."
             or handin and "Hand in the completed quest here. This does not estimate XP or plot a route."
+            or work.stage=="local_dungeon_item" and "Collect this item in the current dungeon. No specific floor or route is verified."
             or pickup and ("%s reported XP after hand-in. Accept in WoW if you want this quest."):format(rewardNumber(work.xp))
             or work.personal and "Review your objectives on this floor. Party readiness and routes aren't verified."
             or "Your party is nearby on this floor. Review this quest's objectives; no new pickup or XP estimate.")
@@ -16090,7 +16092,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 -- not hide verified work on the floor the player is visiting.
                 visitChecked=true
                 local ready,fees=read(AT.GetLevelGuideCurrentDungeonReadyWork,w.result)
-                visitWork=ready or read(AT.GetLevelGuideCurrentPartyWork,w.result,true)
+                local localItem
+                visitWork=ready
+                if not visitWork then visitWork,localItem=read(AT.GetLevelGuideCurrentPartyWork,w.result,true,true) end
                 if fees then
                     visitFees=visitFees or {}
                     for cost,affordable in pairs(fees) do visitFees[cost]=affordable end
@@ -16103,6 +16107,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         for cost,affordable in pairs(exitFees) do visitFees[cost]=affordable end
                     end
                 end
+                if not visitWork and localItem then visitWork=read(localItem) end
             end
             if visitWork then selected,rank,focusedArea=nil,nil,nil end
         end
