@@ -117,9 +117,29 @@ local function restore()
     editedNative, originalAlpha, shownLabel = nil, nil, nil
 end
 
+local liveEvents = {"PLAYER_ENTERING_WORLD","PLAYER_XP_UPDATE","PLAYER_LEVEL_UP",
+    "PLAYER_MAX_LEVEL_UPDATE","QUEST_TURNED_IN","EDIT_MODE_LAYOUTS_UPDATED","CVAR_UPDATE","ADDON_LOADED"}
+local events, listening
+local function watchEvents(wanted)
+    if wanted == (listening ~= nil) then return end
+    if wanted then
+        listening = {}
+        for _, event in ipairs(liveEvents) do
+            local ok, registered = pcall(events.RegisterEvent,events,event)
+            if ok and registered ~= false then listening[#listening+1] = event end
+        end
+    else
+        local previous = listening
+        listening = nil
+        for _, event in ipairs(previous) do events:UnregisterEvent(event) end
+    end
+end
+
 function AT.RefreshPlayerXPBar()
     local db = AT.db
-    if not db or db.enabled == false or not db.playerXPPercent or not UnitXP or not UnitXPMax then
+    local wanted = not not (db and db.enabled ~= false and db.playerXPPercent)
+    watchEvents(wanted)
+    if not wanted or not UnitXP or not UnitXPMax then
         pending=nil
         restore()
         return
@@ -168,12 +188,11 @@ function AT.RefreshPlayerXPBar()
     shownLabel = label
 end
 
-local events=CreateFrame("Frame")
-for _, event in ipairs({"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","PLAYER_XP_UPDATE","PLAYER_LEVEL_UP",
-    "PLAYER_MAX_LEVEL_UPDATE","QUEST_TURNED_IN","EDIT_MODE_LAYOUTS_UPDATED","CVAR_UPDATE","ADDON_LOADED"}) do
-    pcall(events.RegisterEvent,events,event)
-end
+events=CreateFrame("Frame")
+-- Bootstrap saved enabled settings independently of the Options window.
+pcall(events.RegisterEvent,events,"PLAYER_LOGIN")
 events:SetScript("OnEvent", function(_,event,arg)
+    if event == "PLAYER_LOGIN" then events:UnregisterEvent(event) end
     if event == "PLAYER_XP_UPDATE" and arg and arg ~= "player" then return end
     if event == "CVAR_UPDATE" and type(arg)=="string" and arg:lower()~="xpbartext" then return end
     if event == "ADDON_LOADED" and arg ~= "Blizzard_ActionBar" and arg ~= "Blizzard_StatusTrackingBar" then return end
