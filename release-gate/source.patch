@@ -1,152 +1,561 @@
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -173,7 +173,7 @@
-     add("Turn in");add("In log");add("Pick up")
-     return byID,ids,hasLocal,outsideHeld,outsidePickup,outsideVerified,outsideObjective
- end
--local function facts(q,candidate,result,offered,strictShared)
-+local function facts(q,candidate,result,offered,strictShared,captureRecordedUnpaid)
-     if result and result.hiddenQuestIDs and result.hiddenQuestIDs[q] then
-         -- A hidden row cannot expose actionable work. Keep only a verified
-         -- explicit turn-in for this character, never hide it behind stale UI.
-@@ -225,8 +225,14 @@
-     elseif offered and shown and held~=true and done~=true and dungeon~=nil then
-         held,done,eligible,prerequisite=false,false,true,true -- current exact offer, never a saved record or catalog lead
-     end
--    return {held=held,ready=ready,failed=failed,turnedIn=done,eligible=eligible,prerequisite=prerequisite,dungeon=dungeon},
--        nativeSharedHeld and nativeSharedReady, native==false and nativeFailed==false and nativeDisabled==false
-+    local state={held=held,ready=ready,failed=failed,turnedIn=done,eligible=eligible,prerequisite=prerequisite,dungeon=dungeon}
-+    -- Use the existing literal native values, not the false synthesized from
-+    -- a missing bulk row. Keep this witness only in the requested forecast.
-+    if captureRecordedUnpaid and not offered and held==false and done==false
-+        and native==false and nativeDisabled==false and not (result.retiredPending and result.retiredPending[q]) then
-+        state.recordedNativeUnpaid=true
-+    end
-+    return state,nativeSharedHeld and nativeSharedReady, native==false and nativeFailed==false and nativeDisabled==false
- end
- local stages={
-     turned_in="Turned in", skipped="Skipped", dungeon_opt_in="Dungeon opt-in is off",
-@@ -2283,7 +2289,9 @@
-                     and not q.journeyUnavailable and not q.journeyUnlistedBag and not q.levelingReputationDelay
-                     and not q.journeyCarriedStartItem and not q.locked then
-                     local offer=q.confirmed and q.status=="Pick up" and bestAreaOffer(q,p,byID,byID[currentPlace])
--                    local state=facts(q.id,{q=q,place=p},snapshot,not not offer)
-+                    local captureRecordedUnpaid=q.id==95319 and id(currentMap) and p.map~=currentMap
-+                        and snapshot.historyLoaded==true and not offer
-+                    local state=facts(q.id,{q=q,place=p},snapshot,not not offer,nil,captureRecordedUnpaid)
-                     local g=q.giver
-                     local recorded=not offer and q.status=="Recorded start" and not q.confirmed
-                         and type(g)=="table" and id(g.entity) and g.map==p.map and safeTitle(g.name)
-@@ -2423,6 +2431,7 @@
-                             a.rows[#a.rows+1]=row
-                             if row.chain then a.followups=a.followups+1 else a.starts=a.starts+1 end
-                             a.sources[q.id]={quest=q,offerMap=proof and offer.map or nil,offerPlaceID=proof and offer.id or nil}
-+                            if recorded and state.recordedNativeUnpaid then a.sources[q.id].recordedNativeUnpaid=true end
-                             if proof then
-                                 a.confirmed=a.confirmed+1
-                                 a.pickupWork=a.pickupWork+order
-@@ -10459,7 +10468,8 @@
-                     plan.actor,plan.quest,plan.point and (" ("..plan.point..")") or ""))
-             end
-         else
--            self.summary:SetText(plan.soloGroup and "Recorded group quest here. No ordinary contact verified for Solo."
-+            self.summary:SetText(plan.requiredFirst and ("Prerequisite not completed: "..plan.requiredFirst..".")
-+                or plan.soloGroup and "Recorded group quest here. No ordinary contact verified for Solo."
-                 or plan.blocked and "Scout this zone; recorded prerequisites are still unfinished."
-                 or plan.uncertain and "Scout this zone; prerequisite completion is not verified."
-                 or "Scout this zone; no specific pickup contact is verified.")
-@@ -12845,6 +12855,41 @@
-             and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false) then return end
-         return true
-     end
-+    function comparison:RecordedPrerequisiteBeforeRemoteContact(area,row,s)
-+        -- These two distinct Felflick follow-ups require the same completed
-+        -- quest, not whichever other quest the same actor offers first.
-+        -- This removes only a named remote suggestion, not a catalog row.
-+        if not (area.here==false and row and not (row.actionable or row.projected or row.recordedObject)
-+            and (row.id==95378 or row.id==95379) and s.historyLoaded==true) then return end
-+        local parent=95319
-+        local paid,held,pending,hidden=s.completed,s.listedQuestIDs,s.pendingAccepted,s.hiddenQuestIDs
-+        local retired=s.retiredPending
-+        if not (paid and held and pending and hidden and paid[parent]==false
-+            and not (retired and (retired[parent] or retired[row.id]))
-+            and not (held[parent] or pending[parent] or hidden[parent]
-+                or held[row.id] or pending[row.id] or hidden[row.id]) and paid[row.id]==false) then return end
-+        local a,b=area.sources[row.id],area.sources[parent]
-+        if not (a and b and b.recordedNativeUnpaid==true and not (b.offerMap or b.offerPlaceID)) then return end
-+        local starts,defs=AT.LevelGuideQuestGivers,AT.ForeverLevelGuideQuests
-+        local function exact(source,qid,title)
-+            local q=source.quest
-+            local def=defs and defs[qid]
-+            local g=q and q.giver
-+            local rows=starts and starts[qid]
-+            local start=rows and #rows==1 and rows[1]
-+            return q and q.id==qid and q.name==title and q.status=="Recorded start"
-+                and not (q.held or q.confirmed or q.locked or q.journeyUnavailable)
-+                and def and def[4]==0 and def[9]==title and g and start
-+                and start[1]==area.map and start[4]==0 and start[5]==263757 and start[6]=="Felflick"
-+                and start[7]==nil and g.map==start[1] and g.npc==start[5] and g.entity==start[5]
-+                and g.name==start[6] and g.x==start[2] and g.y==start[3]
-+                and not (g.displayOnly or g.pickup or g.startReference)
-+        end
-+        local title=row.id==95378 and "The Hydra's Head" or "A Revenge So Sweet"
-+        if row.name==title and exact(a,row.id,title) and exact(b,parent,"Crystalline Collection") then
-+            return b.quest.name,parent
-+        end
-+    end
-     function comparison:CatalogJourney(areas,s)
-         if not frame:CatalogJourneyScope(s) then return end
-         local tag=Enum and Enum.QuestTag and Enum.QuestTag.Group
-@@ -12853,11 +12898,17 @@
-             and (w.partyAuto==false or w.partyAuto==true and s.levelingCatalogSolo==true)
-         if self.catalogJourneySnapshot==s and self.catalogJourneyAreas==areas and self.catalogJourneySolo==solo then
-             local plan=self.catalogJourneyPlan
--            if plan and plan.id then
-+            if plan and (plan.id or plan.requiredFirstID) then
-                 local listed,pending,paid=s.listedQuestIDs or {},s.pendingAccepted or {},s.completed or {}
--                if listed[plan.id] or pending[plan.id] or paid[plan.id]==true
-+                if plan.id and (listed[plan.id] or pending[plan.id] or paid[plan.id]==true
-                     or plan.prerequisite and (listed[plan.prerequisite] or pending[plan.prerequisite]
--                        or paid[plan.prerequisite]~=true) then
-+                        or paid[plan.prerequisite]~=true))
-+                    or plan.requiredFirstID and (listed[plan.requiredFirstID] or pending[plan.requiredFirstID]
-+                        or paid[plan.requiredFirstID]~=false or not s.hiddenQuestIDs
-+                        or s.hiddenQuestIDs[plan.requiredFirstID] or s.hiddenQuestIDs[plan.recordedFollowupID]
-+                        or listed[plan.recordedFollowupID] or pending[plan.recordedFollowupID]
-+                        or paid[plan.recordedFollowupID]~=false or s.retiredPending
-+                            and (s.retiredPending[plan.requiredFirstID] or s.retiredPending[plan.recordedFollowupID])) then
-                     return {zone=plan.zone,count=plan.count,here=plan.here,nearby=plan.nearby,uncertain=true}
-                 end
-             end
-@@ -12914,10 +12965,20 @@
-             best,quest,prerequisite=ordinaryRow,ordinaryQuest,ordinaryPrior
-             soloGroup=not best or nil
-         end
-+        local requiredFirst,requiredFirstID,recordedFollowupID
-+        if not area.here and best and (best.id==95378 or best.id==95379) then
-+            requiredFirst,requiredFirstID=self:RecordedPrerequisiteBeforeRemoteContact(area,best,s)
-+        end
-+        if requiredFirst then
-+            -- Do not rerun selection into an unknown or spawned contact.
-+            recordedFollowupID=best.id
-+            best,quest,prerequisite=nil,nil,nil
-+        end
-         local nearby=not area.here and stats[s.currentPlaceID]
-         local alternate=nearby and nearby.starts>0 and safeTitle(s.currentPlaceName)
-         local plan={zone=area.name,actor=best and best.giver,quest=best and best.name,
-             id=best and best.id,prerequisite=prerequisite,
-+            requiredFirst=requiredFirst,requiredFirstID=requiredFirstID,recordedFollowupID=recordedFollowupID,
-             count=stats[area.id].starts,here=area.here==true,blocked=blocked,uncertain=uncertain,soloGroup=soloGroup,
-             point=best and best.recordedPoint,object=best and best.recordedObject,
-             nearby=alternate and ("%s (%d recorded)"):format(alternate,nearby.starts),
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2032
-+## Version: 1.5.2033
+-## Version: 1.5.2033
++## Version: 1.5.2034
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+--- a/NQT/NQTDBWalking.lua
++++ b/NQT/NQTDBWalking.lua
+@@ -820,13 +820,13 @@
+     end
+ end
+ 
+-local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork,skipContours,validated,visitCap,allowRegional)
++local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork,skipContours,validated,visitCap,allowRegional,explicit)
+     local W=D.ny*D.cells
+     local h=factionHazards(D.world)
+     local contours,needsBridge
+     if validated then contours,needsBridge=validated,not validated.nativePinExact
+     elseif not skipContours then contours,needsBridge=localContours(D,sx,sy,tx,ty,goals) end
+-    local walkCell=contours and contours.walkCell or bits
++    local walkCell=explicit and explicit.edge or contours and contours.walkCell or bits
+     local via=contours and not estimateOnly and {}
+     local lastTileX,lastTileY,rows,avoided
+     local function encode(x,y)return x*W+y end
+@@ -1058,6 +1058,11 @@
+     end
+     local function tick()
+         if done or cancelled then return end
++        if explicit then
++            if not explicit.current() then return finish(nil,"position") end
++            explicit.slices=explicit.slices+1
++            if explicit.slices>128 then return finish(nil,"budget") end
++        end
+         if onWork then onWork() end
+         local start=call(debugprofilestop)
+         for i=1,180 do
+@@ -1089,8 +1094,10 @@
+                     local keys,vertexCosts={k},{c}
+                     local function trace()
+                         if done or cancelled then return end
++                        if explicit and not explicit.current() then return finish(nil,"position") end
+                         if onWork then onWork() end
+                         for step=1,512 do
++                            if explicit and #keys>=1024 then return finish(nil,"budget") end
+                             local prev=parents[k]
+                             if not prev then return finish(keys,c/UNIT*TILE/D.cells,winner,vertexCosts) end
+                             local outline=via and via[k]
+@@ -1121,7 +1128,7 @@
+                     local old=g[nextKey]
+                     -- Reject already dominated relaxations before reading
+                     -- the terrain tile; improving moves still check it.
+-                    if (old==nil or v<old) and walkCell(D,X,Y) then
++                    if (old==nil or v<old) and walkCell(D,X,Y,d) then
+                         local safe=true
+                         if rows then
+                             local wx,wy=cellCenter(D,x,y)
+@@ -1130,6 +1137,10 @@
+                         end
+                         if not safe then avoided=true end
+                         if safe then
++                            if explicit and old==nil then
++                                explicit.discovered=explicit.discovered+1
++                                if explicit.discovered>24000 then return finish(nil,"budget") end
++                            end
+                             g[nextKey]=v
+                             if not estimateOnly then parents[nextKey]=k;if via then via[nextKey]=nil end end
+                             local afterGate=crossed and crossed[k]
+@@ -14574,6 +14585,114 @@
+     return mask~=nil and not layered and not narrow and abs(z-h)<=3
+ end
+ 
++-- One explicit Stock pin on either independently audited 71427 chart.
++-- Not the general walking provider; no surveys, contours, region edges or alternate projections.
++function AT.SolveExplicit71427Waypoint(from,to,x,y,z,world,faction,active,callback)
++    local version,build=call(GetBuildInfo)
++    if not (type(active)=="function" and active() and type(version)=="string" and type(build)=="string"
++        and (not issecretvalue or not issecretvalue(version) and not issecretvalue(build))
++        and version=="1.60.1" and build=="71427"
++        and from and to and from.map==to.map and finite(x) and finite(y) and finite(z)
++        and (faction=="Alliance" or faction=="Horde") and C_Timer and type(C_Timer.After)=="function") then return end
++    local chart=from.map
++    local minX,minY,maxX,maxY
++    if chart==1418 and world==0 then minX,minY,maxX,maxY=-7547.9165039062,-4566.6665039062,-5889.5830078125,-2079.1665039062
++    elseif chart==1447 and world==1 then minX,minY,maxX,maxY=1960.4166259766,-8347.916015625,5341.6665039062,-3277.0832519531
++    else return end
++    local ledger=AT.NQTDB
++    local worlds=ledger and ledger.RouteWorlds
++    local D=worlds and worlds[world]
++    if not (D and D.world==world and D.navigationBuild==71139 and D.cells==67
++        and D.topologyProof==dryFeederTopology[world] and D.endpointFlags2
++        and playerSide()==(faction=="Alliance" and 1 or 2)) then return end
++    local guards=factionHazards(world)
++    if not guards then return end
++    local tiles,components,hazards= D.tiles,ledger.DryComponents,ledger.FactionSettlementHazards
++    local step=TILE/D.cells
++    local reverse={2,1,4,3,8,7,6,5}
++    local function sameData()
++        return active() and rawequal(AT.NQTDB,ledger) and rawequal(ledger.RouteWorlds,worlds)
++            and rawequal(worlds[world],D) and rawequal(D.tiles,tiles)
++            and rawequal(ledger.DryComponents,components) and rawequal(ledger.FactionSettlementHazards,hazards)
++    end
++    local function plain(i,j)
++        local X,Y=cellCenter(D,i,j)
++        if X-step/2<=minX or X+step/2>=maxX or Y-step/2<=minY or Y+step/2>=maxY then return end
++        local m,h,layer,narrow=bits(D,i,j)
++        if m and not layer and not narrow then return m,h end
++    end
++    local function cell(X,Y)
++        return floor(X/step-D.tx*D.cells),floor(Y/step-D.ty*D.cells)
++    end
++    local function direct(X,Y)
++        local p=projectOut(world,X,Y,chart,true)
++        if not p then return end
++        local W,A,B=project(p)
++        if W==world and (A-X)^2+(B-Y)^2<=.02^2 then return p end
++    end
++    local fw,fx,fy=project(from)
++    local tw,tx,ty=project(to)
++    if fw~=world or tw~=world or (x-fx)^2+(y-fy)^2>.03^2 then return end
++    local F,T=direct(x,y),direct(tx,ty)
++    if not F or not T or abs(F.x-from.x)>1e-7 or abs(F.y-from.y)>1e-7
++        or abs(T.x-to.x)>1e-7 or abs(T.y-to.y)>1e-7 then return end
++    local i,j=cell(x,y)
++    local I,J=cell(tx,ty)
++    local mask,h=plain(i,j)
++    local group=component(D,i,j)
++    if not mask or abs(z-h)>2 or not plain(I,J) or not group or component(D,I,J)~=group
++        or cutSeparated(D,i,j,I,J) or not approachSafe(D,guards,from,i,j)
++        or not approachSafe(D,guards,to,I,J) or not sameData() then return end
++    local stopped
++    local scope={current=sameData,slices=0,discovered=1,edge=function(_,X,Y,d)
++        local m=plain(X,Y)
++        if m then return floor(m/2^(reverse[d]-1))%2==1 end
++    end}
++    local cancel=search(D,i,j,I,J,function(keys,yards,_,vertexCosts)
++        if not keys then callback(nil,yards);return end
++        local W=D.ny*D.cells
++        local starts,ends,finishX,finishY
++        local X,Y=cellCenter(D,i,j)
++        starts=sqrt((x-X)^2+(y-Y)^2)
++        finishX,finishY=cellCenter(D,I,J)
++        ends=sqrt((tx-finishX)^2+(ty-finishY)^2)
++        local points,costs,at={from},{0},#keys
++        local function append(p,d)
++            if d>costs[#costs]+.000001 then
++                points[#points+1],costs[#costs+1]=p,d
++            else points[#points]=p end
++        end
++        local function materialize()
++            if stopped then return end
++            if not sameData() then callback(nil,"position");return end
++            for n=1,48 do
++                if at<1 then
++                    local length=starts+yards+ends
++                    append(to,length)
++                    if #points<2 then callback(nil,"arrival");return end
++                    points[1],points[#points]=from,to
++                    callback({waypoints=points,cumulativeYards=costs,yards=length,navVersion="NQTDB-71427-explicit-ordinary-1",roadAware=false,explicit71427=true})
++                    return
++                end
++                local k=keys[at]
++                local a,b=cellCenter(D,floor(k/W),k%W)
++                local p=direct(a,b)
++                if not p then callback(nil,"projection");return end
++                append(p,starts+vertexCosts[at]/UNIT*step)
++                at=at-1
++            end
++            C_Timer.After(0,materialize)
++        end
++        materialize()
++    end,false,nil,nil,true,nil,12000,false,scope)
++    return function() stopped=true;cancel() end,function(X,Y,Z)
++        if not sameData() or not finite(X) or not finite(Y) or not finite(Z) then return false end
++        local a,b=cell(X,Y)
++        local m,H=plain(a,b)
++        return m~=nil and abs(Z-H)<=2 and component(D,a,b)==group
++    end
++end
++
+ function AT.GetBundledWalkingAPI(origin,snapshot,goal,pinTarget,diagnostic,prefix)
+     local D,unverified=eligible(origin,diagnostic)
+     if unverified then return nil,unverified end
+--- a/NQT/Options.lua
++++ b/NQT/Options.lua
+@@ -867,7 +867,7 @@
+     rankOption(rankLeft, 3, "hideCompleted", "Untrack ready-to-turn-in quests",
+         "Remove finished quests from the tracked list, except your manually tracked quest or current nearby turn-in. Quests remain in your log.")
+     rankOption(rankLeft, 4, "showQuestRoute", "Routing Engine",
+-        "Calculate and display walking routes on the minimap and world map. Off stops route processing and clears its working cache without changing automatic quest selection.")
++        "Calculate and display walking routes on the minimap and world map. Off stops route processing and clears its working cache without changing automatic quest selection.\nWoW Forever 71427: open the Stock map and use /at routepin for a visible waypoint in your current Badlands or Azshara zone.")
+     rankOption(rankLeft, 5, "showQuestFlightAdvice", "Suggest flights and ferries",
+         "On the world map, suggest learned flights and supported ferry crossings for the current destination. Open the native flight map to learn connections. Never books or boards transport.")
+     rankOption(rankRight, 1, "questPartyProgress", "Quest Party Progress",
+@@ -972,7 +972,7 @@
+     updateMinimap()
+     SLASH_AUTOTRACK1 = "/autotrack"
+     SLASH_AUTOTRACK2 = "/at"
+-    SlashCmdList.AUTOTRACK = function(arg)
++    SlashCmdList.AUTOTRACK = function(arg,editBox)
+         local command, rest = (arg or ""):lower():match("^%s*(%S*)%s*(.-)%s*$")
+         if command == "guide" then
+             openLevelGuide()
+@@ -994,6 +994,24 @@
+             else
+                 AT.Say("Use /at excluded to find the ID, then /at include ID.")
+             end
++        elseif command == "routepin" then
++            -- The ordinary chat parser supplies its active edit box before
++            -- clearing the submitted text. Merely calling the slash table
++            -- or changing C_Map state is not an explicit typed action.
++            local ok,explicit=pcall(function()
++                if rest~="" or not (editBox and ChatFrameUtil and ChatFrameUtil.GetActiveWindow()==editBox
++                    and editBox:IsVisible()==true and editBox:HasFocus()==true) then return false end
++                local typed=editBox:GetText()
++                return (not issecretvalue or not issecretvalue(typed)) and type(typed)=="string"
++                    and typed:lower():match("^%s*/at%s+routepin%s*$")~=nil
++            end)
++            if ok and explicit and AT.RequestExplicit71427Waypoint then
++                if panel and panel:IsShown()~=false then AT.Say("Close NQT Settings first.");return end
++                local result=AT.RequestExplicit71427Waypoint()
++                if result=="build" then AT.Say("/at routepin is for Badlands and Azshara on WoW Forever 71427.")
++                elseif result=="disabled" then AT.Say("Turn on Routing Engine first.")
++                elseif result~="started" then AT.Say("Open the Stock map and show a waypoint on your current Badlands or Azshara map while on foot and out of combat.") end
++            end
+         elseif command == "gps" then
+             local status,quest,details,source,unverified
+             if AT.GetOnDemandGpsStatus then
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -1658,7 +1658,8 @@
+     end
+     local exactObjectPoint,staticItemPoint
+     if AT.GetFocusedQuestWalkingPath then
+-        path,selected,why,exactObjectPoint,staticItemPoint=AT.GetFocusedQuestWalkingPath(quest,origin,w,h,diagnostic)
++        path,selected,why,exactObjectPoint,staticItemPoint=AT.GetFocusedQuestWalkingPath(quest,origin,w,h,diagnostic,
++            freshX,freshY,freshZ,rawChart==playerMap and freshWorld or nil)
+     end
+     if metrics and path and (not selected or selected.map~=metricMap or selected.x~=metricX or selected.y~=metricY
+         or path.roadAware~=false or path.coldForwardWaypoint or path.measuredFloorOrigin or path.surveyedNarrowOrigin
+@@ -2253,7 +2254,8 @@
+                 ax,ay=ax+(bx-ax)*fraction,ay+(by-ay)*fraction
+                 -- This short return-to-route lead is visual guidance only:
+                 -- it does not replace verified terrain or change the ETA.
+-                if not d.path.freewindApproach and not d.path.gromgolApproach and ax*ax+ay*ay>.01 and ax*ax+ay*ay<=limitSquared then
++                if not d.path.explicit71427 and not d.path.freewindApproach and not d.path.gromgolApproach
++                    and ax*ax+ay*ay>.01 and ax*ax+ay*ay<=limitSquared then
+                     local a,b,c,e=clipMini(0,0,ax,ay,xLimit,yLimit,mask)
+                     local x0,y0=projectedPoint(d,i)
+                     local tx,ty=projectedPoint(d,i+1)
+@@ -3111,7 +3113,9 @@
+     end
+     if d.zeroAuto then mapRoute.zeroAutoOrigin={map=d.origin.map,x=d.origin.x,y=d.origin.y} end
+     mapRoute.metricWitness=d.metricWitness
+-    mapRoute.worldRetread=visualRetread(d,liveSegment,liveFraction,best,candidate,fraction)
++    if not d.path.explicit71427 then
++        mapRoute.worldRetread=visualRetread(d,liveSegment,liveFraction,best,candidate,fraction)
++    end
+     if not scale then return end -- World-map snapshot does not need a drawable minimap.
+     -- A real reversal can put the high-water trim beyond the safe join cap.
+     -- Repaint the verified retread only on the minimap; keep world progress,
+@@ -3498,6 +3502,7 @@
+ -- route also needs its original independent floor proof on fast redraws.
+ local function routeFloorCurrent(path,from)
+     if not path then return true end
++    if path.explicit71427 then return false end -- no stale-position paint hold for explicit beta paths
+     if path.gromgolApproach and (not from or call(AT.IsGromgolWalkStageCurrent,path,from)~=true) then return false end
+     if path.freewindApproach and (not from or call(AT.IsFreewindWalkStageCurrent,path,from)~=true) then return false end
+     if path.signedAlternative and (not from or call(AT.IsBundledSignedObjectiveAlternativeCurrent,path,from)~=true) then return false end
+@@ -4353,7 +4358,7 @@
+ end
+ 
+ local function routeDelay()
+-    if painted and painted.minimapAt and trimSegment then return minimapPeriod end
++    if painted and painted.minimapAt and trimSegment and not painted.snapshot.path.explicit71427 then return minimapPeriod end
+     return statusQuest and refreshPeriod or .9
+ end
+ 
+@@ -4424,6 +4429,7 @@
+     if not (p and p.minimapAt and p.minimapData and trimSegment and finite(now) and finite(lastRefreshAt)
+         and now>=lastRefreshAt and now-lastRefreshAt<refreshPeriod-.001 and call(frame.IsShown,frame)~=false) then return false end
+     local cached=p.minimapData
++    if cached.path.explicit71427 then return false end -- keep the ordinary full-refresh cadence
+     local paintedX,paintedY=p.bodyX or p.cornerX,p.bodyY or p.cornerY
+     if p.turn and call(InCombatLockdown)~=false then clearTurnCue();p.turn=nil end
+     if cached.path~=currentPath or cached.origin.map~=currentProjectionMap or not projected
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -130,6 +130,13 @@
+ local nativeRoutingOwner,nativePendingOwner,nativeBudgetOwner
+ local nativePlacementPending,nativePlacementReading,nativeWaitingSurvey
+ local nativePinPlacementRevision=0
++local explicit71427={}
++function explicit71427.stop()
++    local r=explicit71427.held
++    explicit71427.held=nil
++    if not explicit71427.pending then AT.ReadExplicit71427Route=nil end
++    if r and r.cancel then safe(r.cancel) end
++end
+ 
+ -- The explicit native placement returned a clean loading nil, not an
+ -- empty or unowned pin. Keep only that receipt and independent body/map
+@@ -268,6 +275,8 @@
+     if reading then reading.reentered=true;placement=nil end
+     if placement then nativePlacementReading=placement end
+     local pin,chart,getterFault,definiteNil=rawNativeWaypoint()
++    local explicit=explicit71427.held
++    if explicit and not explicit.exact(pin) then explicit71427.stop() end
+     local maps=C_Map
+     local has=maps and maps.HasUserWaypoint
+     local get=maps and maps.GetUserWaypoint
+@@ -1760,7 +1769,11 @@
+             end
+             if minimapVisual and allowRecovery and finite(area) and area==world and finite(u) and finite(v) then
+                 local d=(u-wx)^2+(v-wy)^2
+-                if d>.20^2 and d<=1.75^2 then
++                if AT.ReadExplicit71427Route and d<=.20^2 and (map==1418 or map==1447)
++                    and rawequal(C_Map,maps) and rawequal(UnitPosition,body)
++                    and rawequal(maps.GetPlayerMapPosition,pose) and rawequal(maps.GetWorldPosFromMapPos,forward) then
++                    return x,y,nil,nil,nil,nil,nil,nil,nil,nil,wx,wy,z,world,body,pose,forward,maps
++                elseif d>.20^2 and d<=1.75^2 then
+                     local a,b,current=waypointMinimapBody(maps,map,wx,wy,z,world,x,y,u,v,body,pose)
+                     if a then return x,y,nil,nil,nil,a,b,nil,nil,current end
+                 elseif d<=.03^2 and rawequal(C_Map,maps) and rawequal(UnitPosition,body)
+@@ -3177,6 +3190,7 @@
+ end
+ 
+ function AT.CancelQuestWalking()
++    explicit71427.stop()
+     local db=AT.db
+     if not db or db.enabled==false or db.showQuestRoute==false then
+         nativePendingOwner,nativePlacementPending,nativeBudgetOwner=nil,nil,nil
+@@ -3293,6 +3307,10 @@
+ end
+ 
+ function AT.ReplanQuestWalking(path)
++    if path and path.explicit71427 and explicit71427.held and explicit71427.held.path==path then
++        explicit71427.stop()
++        return
++    end
+     -- Drop rejected published geometry, not a useful replacement already
+     -- being calculated for the same navigation job.
+     if not lastPublished or lastPublished.path~=path then return end
+@@ -3333,6 +3351,9 @@
+ end
+ 
+ function AT.DoesPublishedWaypointMatch(path,openOwner,rawChart)
++    if path and path.explicit71427 then
++        return openOwner==nil and AT.CanPaintExplicit71427Waypoint(path,rawChart)==true
++    end
+     local saved=lastPublished
+     return saved~=nil and saved.path==path and saved.quest==WAYPOINT_ID
+         and rawequal(saved.nativeOwner,nativeRoutingOwner)
+@@ -4857,6 +4878,7 @@
+ 
+ function AT.RevokeStationaryNativePinHold(explicit)
+     nativePinPlacementRevision=nativePinPlacementRevision+1
++    explicit71427.stop()
+     nativeWaitingSurvey=nil
+     if lastPublished and lastPublished.quest==WAYPOINT_ID then
+         lastPublished.stationaryStock,lastPublished.stationaryOpen=nil,nil
+@@ -7235,11 +7257,164 @@
+     return r
+ end
+ 
+-function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic)
++do
++local function readIs(fn,expected,...)
++    local v=safe(fn,...)
++    return clean(v) and v==expected
++end
++local function off(fn,...) return readIs(fn,false,...) end
++local function stock()
++    return clean(OpenMap) and OpenMap==nil and clean(OpenMapAPI) and OpenMapAPI==nil
++        and clean(MapWiseAPI) and MapWiseAPI==nil and not AT.GetRoadWalkingAPI
++end
++local function phase()
++    return verifiedOutdoors() and off(IsSwimming) and off(IsFlying) and off(IsFalling)
++        and off(UnitOnTaxi,"player") and off(UnitInVehicle,"player") and off(UnitIsDeadOrGhost,"player")
++        and off(InCombatLockdown)
++end
++local function typed(id,kind,parent,info)
++    local m=safe(info,id)
++    if not clean(m) or type(m)~="table" then return false end
++    local a,b,c=rawget(m,"mapID"),rawget(m,"mapType"),rawget(m,"parentMapID")
++    return finite(a) and a==id and finite(b) and b==kind and finite(c) and c==parent
++end
++local function drawn(map,p)
++    if not clean(map) or not map or not readIs(map.IsVisible,true,map) or not off(map.IsForbidden,map)
++        or not readIs(map.GetMapID,p.map,map) then return false end
++    local template="WaypointLocationPinTemplate"
++    if not readIs(map.GetNumActivePinsByTemplate,1,map,template) then return false end
++    local nextPin,pool,key=safe(map.EnumeratePinsByTemplate,map,template)
++    local pin=safe(nextPin,pool,key)
++    if not clean(pin) or not pin or not readIs(pin.IsVisible,true,pin)
++        or not off(pin.IsForbidden,pin) or not rawequal(safe(pin.GetMap,pin),map) then return false end
++    local x,y,inset=safe(pin.GetPosition,pin)
++    if not (clean(inset) and inset==nil and finite(x) and finite(y) and math.abs(x-p.x)<=1e-7 and math.abs(y-p.y)<=1e-7) then return false end
++    -- IsVisible alone also accepts a zoomed, clipped map pin.
++    local viewport=map.ScrollContainer
++    if not clean(viewport) or not viewport or not readIs(viewport.IsVisible,true,viewport) then return false end
++    local a,b=safe(pin.GetCenter,pin)
++    local ps,vs=safe(pin.GetEffectiveScale,pin),safe(viewport.GetEffectiveScale,viewport)
++    local l,bot,w,h=safe(viewport.GetRect,viewport)
++    return finite(a) and finite(b) and finite(ps) and ps>0 and finite(vs) and vs>0
++        and finite(l) and finite(bot) and finite(w) and w>0 and finite(h) and h>0
++        and a*ps>l*vs and a*ps<(l+w)*vs and b*ps>bot*vs and b*ps<(bot+h)*vs
++end
++local function unclaimed(pin)
++    return safe(AT.IsActiveTownServiceWaypoint,pin)==false
++        and (not AT.IsLevelGuideNativeWaypoint or safe(AT.IsLevelGuideNativeWaypoint,pin)==false)
++end
++function AT.RequestExplicit71427Waypoint()
++    if explicit71427.pending then return end
++    local version,build=safe(GetBuildInfo)
++    if not clean(version) or version~="1.60.1" or not clean(build) or build~="71427" then return "build" end
++    local settings,character,maps,map=AT.db,AT.char,C_Map,WorldMapFrame
++    if not settings or settings.enabled==false or settings.showQuestRoute==false then return "disabled" end
++    if not (maps and character and stock() and phase() and type(AT.SolveExplicit71427Waypoint)=="function"
++        and type(AT.RefreshQuestRoute)=="function") then return end
++    local r={maps=maps,map=map,settings=settings,character=character,auto=settings.autoFocus,
++        build=GetBuildInfo,unit=UnitPosition,vector=CreateVector2D,get=maps.GetUserWaypoint,has=maps.HasUserWaypoint,best=maps.GetBestMapForUnit,
++        forward=maps.GetWorldPosFromMapPos,inverse=maps.GetMapPosFromWorldPos,info=maps.GetMapInfo,
++        pose=maps.GetPlayerMapPosition,sideReader=UnitFactionGroup,solve=AT.SolveExplicit71427Waypoint}
++    if not readIs(r.has,true) then return end
++    local pin,_,placed,held=nativeForRouting()
++    local id=pin and pin.map
++    if not (placed and not held and nativeRoutingOwner and (id==1418 or id==1447)) then return end
++    r.pin,r.owner,r.epoch=pin,nativeRoutingOwner,nativePinPlacementRevision
++    r.side=safe(r.sideReader,"player")
++    r.world=id==1418 and 0 or 1
++    local parent=id==1418 and 1415 or 1414
++    if not (clean(r.side) and (r.side=="Alliance" or r.side=="Horde")
++        and readIs(r.best,id,"player") and typed(id,3,parent,r.info) and typed(parent,2,947,r.info)
++        and drawn(map,pin) and unclaimed(pin)) then return end
++    function r.exact(p) return p and p.map==id and p.x==pin.x and p.y==pin.y end
++    function r.current()
++        return nativePinPlacementRevision==r.epoch and rawequal(nativeRoutingOwner,r.owner)
++            and rawequal(AT.char,character) and rawequal(AT.db,settings) and rawequal(C_Map,maps)
++            and settings.enabled~=false and settings.showQuestRoute~=false and settings.autoFocus==r.auto
++            and stock() and rawequal(WorldMapFrame,map)
++            and rawequal(GetBuildInfo,r.build) and rawequal(UnitPosition,r.unit) and rawequal(CreateVector2D,r.vector)
++            and rawequal(UnitFactionGroup,r.sideReader)
++            and rawequal(maps.GetUserWaypoint,r.get) and rawequal(maps.HasUserWaypoint,r.has)
++            and rawequal(maps.GetBestMapForUnit,r.best) and rawequal(maps.GetPlayerMapPosition,r.pose)
++            and rawequal(maps.GetWorldPosFromMapPos,r.forward) and rawequal(maps.GetMapPosFromWorldPos,r.inverse)
++            and rawequal(maps.GetMapInfo,r.info) and rawequal(AT.SolveExplicit71427Waypoint,r.solve)
++    end
++    if not r.current() then return end
++    explicit71427.stop()
++    explicit71427.pending=r
++    AT.ReadExplicit71427Route=explicit71427.route
++    local ok=pcall(AT.RefreshQuestRoute)
++    explicit71427.pending=nil
++    if not explicit71427.held then AT.ReadExplicit71427Route=nil end
++    if not ok then
++        if explicit71427.held==r then explicit71427.stop() end
++        return
++    end
++    if r.accepted then return "started" end
++end
++
++function AT.CanPaintExplicit71427Waypoint(path,id)
++    local r=explicit71427.held
++    return r~=nil and r.path==path and r.pin.map==id and r.current() and off(InCombatLockdown)
++end
++
++function explicit71427.route(quest,from,X,Y,Z,W)
++    local pending,r=explicit71427.pending,explicit71427.held
++    if not (pending or r) then return false end
++    r=pending or r
++    local function stationaryOrMoving()
++        local s=safe(r.sideReader,"player")
++        return clean(s) and s==r.side and r.current()
++    end
++    local id=r.pin.map
++    if quest~=WAYPOINT_ID or not from or from.map~=id or W~=r.world
++        or not finite(X) or not finite(Y) or not finite(Z) or not phase() or not stationaryOrMoving() then
++        if not pending then explicit71427.stop() end
++        return false
++    end
++    if pending then
++        explicit71427.pending=nil
++        if not readIs(r.has,true) or not r.exact(rawNativeWaypoint()) or not r.current()
++            or not readIs(r.best,id,"player") or not drawn(r.map,r.pin) then return false end
++        r.accepted=true
++        explicit71427.held=r
++        local function work()
++            return explicit71427.held==r and r.current() and off(InCombatLockdown)
++        end
++        r.cancel,r.ground=r.solve(from,r.pin,X,Y,Z,W,r.side,work,function(path,reason)
++            if explicit71427.held~=r then return end
++            r.cancel=nil
++            if not work() or not phase() or not stationaryOrMoving() or not unclaimed(r.pin)
++                or not r.exact(rawNativeWaypoint()) or not r.current() then
++                explicit71427.stop()
++            else
++                r.path,r.reason=path,reason
++                if not path and type(AT.Say)=="function" then AT.Say("No verified walking route to that waypoint.") end
++            end
++            AT.RefreshQuestRoute()
++        end)
++        if not r.cancel then
++            r.reason="unreachable"
++            if type(AT.Say)=="function" then AT.Say("No verified walking route to that waypoint.") end
++        end
++        if explicit71427.held~=r then return false end
++    elseif r.ground and not r.ground(X,Y,Z) then
++        explicit71427.stop()
++        return false
++    end
++    return true,r.path,r.pin,r.reason or (not r.path and "planning" or nil)
++end
++end
++
++function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic,X,Y,Z,W)
+     if not active(quest) or not goodPlace(from) or not (finite(width) and width > 0 and finite(height) and height > 0)
+         or (quest~=WAYPOINT_ID and not AT.GetFocusedQuestRouteTargets) then
+         AT.CancelQuestWalking()
+         return nil,nil,"position"
++    end
++    if AT.ReadExplicit71427Route then
++        local handled,path,pin,reason=AT.ReadExplicit71427Route(quest,from,X,Y,Z,W)
++        if handled then return path,pin,reason end
+     end
+     local suspended=travelSuspension()
+     if suspended then
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -3411,6 +3411,15 @@
+ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
+     stockTravelLegend=nil
+     stockChartInk.quest=nil
++    if snapshot and snapshot.path and snapshot.path.explicit71427 then
++        local host=WorldMapFrame
++        local id=call(host and host.GetMapID,host)
++        if not (host and call(host.IsVisible,host)==true and quest==-1
++            and call(AT.CanPaintExplicit71427Waypoint,snapshot.path,id)==true) then
++            suspendWorldProjection("no walking geometry")
++            return
++        end
++    end
+     local modeInk=modeWake.serving
+     modeInk=modeInk and rawequal(modeInk.snapshot,snapshot) and modeInk or nil
+     local chartInk=stockChartInk.serving
+@@ -4305,6 +4314,11 @@
+             return
+         end
+     end
++    if snapshot and snapshot.path and snapshot.path.explicit71427
++        and call(AT.CanPaintExplicit71427Waypoint,snapshot.path,id)~=true then
++        suspendWorldProjection("no walking geometry")
++        return
++    end
+     if snapshot and snapshot.metricWitness and call(snapshot.metricWitness)~=true then
+         suspendWorldProjection("world-map placement or calibrated scale changed")
+         return false

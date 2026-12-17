@@ -1,4 +1,3 @@
-## Level Guide
-- When Auto knows Crystalline Collection is unfinished, it no longer directs you to Felflick for The Hydra's Head or A Revenge So Sweet before that prerequisite. It explains what is missing without replacing it with an unverified NPC. Actual quest offers and manual previews still work.
-
-This update does not restore walking routes on WoW Forever build 71427.
+## Experimental waypoint walking on WoW Forever 1.60.1.71427
+- In Badlands or Azshara, place a waypoint on the default Blizzard World Map. Leave the map open, close NQT Settings, and type `/at routepin`. If NQT verifies an ordinary same-zone ground path, you can then follow it on the minimap with the world map closed.
+- The command never places or moves the waypoint. Automatic quest routing, other zones, other map addons, shortcuts, and transport routes are not restored by this update. If there is no verified ground route, NQT will not draw a straight fallback line.
