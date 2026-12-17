@@ -2178,6 +2178,10 @@ local recordedCatalogParents={
     [89]={125,1433,341,1},
     [122]={119,1433,415,1},
     [124]={119,1433,415,1},
+    [892]={890,1413,3453,0},
+    [888]={892,1413,3391,0},
+    [1024]={1023,1440,3691,1},
+    [1025]={1023,1440,3691,1},
 }
 local function paidRecordedCatalogParent(rule,snapshot,place,q,giver)
     local parent,chart,npc,factionSide=rule[1],rule[2],rule[3],rule[4]
