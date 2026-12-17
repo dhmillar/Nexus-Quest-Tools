@@ -992,6 +992,36 @@ local function recordedMissingSearchContact(q,row,side,owner,db,noCurrentOffer)
     if not (area and field(info,"mapID")==r[3] and (kind==3 or kind==2 and r[3]>=1453 and r[3]<=1458)) then return end
     return {quest=q,side=side,actor=r[2],map=r[3],x=r[4]/10000,y=r[5]/10000,name=r[6],area=area,owner=owner,character=AT.char}
 end
+-- Exact Forever object interactions, not a claim about a character's
+-- current offer. The listed item is supplied by the object at acceptance.
+-- Data from Efficient Games (CC BY 4.0), two captured 1.60.1.71037 offers:
+-- https://github.com/JIVESCORP/eg-link-output-wowf/blob/1339ce5600bbc2b12e8f1081e584f548f62fa57f/data/wowf/1.60.1.71037/npcs.json
+local suppliedShoreObjects={
+    [4723]={"Beached Sea Creature",12242,175233,4183,3173,1238593897},
+    [4727]={"Beached Sea Turtle",12289,176196,5314,1818,2232930270},
+}
+local function isSuppliedShoreObject(q,row,data,side,db,item)
+    local w=suppliedShoreObjects[q]
+    if not (w and data.owner and type(AT.char)=="table" and side==1
+        and data.previewMap==1439 and field(row,"title")==w[1] and field(item,1)==w[2]) then return end
+    local function absent(t,k,allowEmpty)
+        if not plain(t) or type(t)~="table" then return end
+        local v=rawget(t,k)
+        return plain(v) and (v==nil or allowEmpty and type(v)=="table" and next(v)==nil)
+    end
+    local sources=field(item,2)
+    if not (type(sources)=="table" and next(sources)==nil and absent(item,3)
+        and absent(field(db,"QuestSearchTradeCampEvidence"),q)
+        and absent(field(db,"ItemStarterWitnesses"),q) and absent(AT.LiveOnlyItemStarterWitnesses,w[2])
+        and absent(AT.LevelGuideWorldStartAreas,q)
+        and absent(AT.LevelGuideQuestGivers,q,true) and absent(field(db,"Starts"),q,true)) then return end
+    local offers=field(AT.LevelGuideMoreOffers,q)
+    if not (type(offers)=="table" and next(offers)==1 and next(offers,1)==nil) then return end
+    local r=field(offers,1)
+    return field(r,1)==1439 and field(r,2)==w[4]/10000 and field(r,3)==w[5]/10000
+        and field(r,4)==0 and field(r,5)==w[3] and objectLabelKey(field(r,6))==w[6] and field(r,7)==1
+end
+
 function AT.GetLevelGuideQuestSearchGivers(q,includeObject,includeRecordedContact,capturedWitness)
     local row=id(q) and build().byID[q]
     if not row then return end
@@ -1011,6 +1041,10 @@ function AT.GetLevelGuideQuestSearchGivers(q,includeObject,includeRecordedContac
     end
 
     local item=field(AT.LevelGuideItemStarts,q)
+    if isSuppliedShoreObject(q,row,data,side,db,item) then
+        data.reason="object"
+        return data -- No map pin, coordinates, or current-offer authority.
+    end
     if item or field(db.ItemStarterWitnesses,q) or field(camp,2) then
         data.reason="item"
         if includeObject==true then data.npcOfferPreview=recordedNpcDespiteItem(q,row,side,data.owner,db,camp,item) end
