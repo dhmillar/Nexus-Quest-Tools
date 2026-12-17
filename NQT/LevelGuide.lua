@@ -3842,7 +3842,11 @@ function AT.BuildLevelGuide(playerLevel,size)
         -- exact negative from an omission in bulk completion history.
         if result==false then
             if q==4242 then fieldPoints.onyxiaParentUnpaid=true
-            elseif q==4264 then fieldPoints.onyxiaNoteUnpaid=true end
+            elseif q==4264 then fieldPoints.onyxiaNoteUnpaid=true
+            elseif q==93197 or q==2874 then
+                if not fieldPoints.atlasCourierUnpaid then fieldPoints.atlasCourierUnpaid={} end
+                fieldPoints.atlasCourierUnpaid[q]=true
+            end
         end
         if result==false and projectedOwner and optionalRecordedIDs[q] then
             local exact=fieldPoints.optionalRecordedUnpaid
@@ -4315,8 +4319,15 @@ function AT.BuildLevelGuide(playerLevel,size)
             if positive(q) and field(v,"isHeader")~=true and field(v,"isHidden")==true then
                 hiddenQuestIDs[q]=true
             end
-            if positive(q) and field(v,"isHidden")~=true and field(v,"isHeader")~=true then
+            local listed=positive(q)
+            local hidden=listed and field(v,"isHidden")
+            local header=listed and hidden~=true and field(v,"isHeader")
+            if listed and hidden~=true and header~=true then
                 local title,questLevel=field(v,"title"),knownLevel(field(v,"level"))
+                if (q==93197 or q==2874) and hidden==false and header==false and title then
+                    if not fieldPoints.atlasCourierVisible then fieldPoints.atlasCourierVisible={} end
+                    fieldPoints.atlasCourierVisible[q]=title
+                end
                 local prior=held[q]
                 held[q]=prior or {title=title,level=questLevel}
                 if prior and (questLevel or validName(title)) and plain(v.isHeader) and plain(v.isHidden) then
@@ -5423,6 +5434,12 @@ function AT.BuildLevelGuide(playerLevel,size)
                         end
                     end
                     score.held=h~=nil
+                    if (q==93197 or q==2874) and h and status=="Turn in" and p.kind=="zone"
+                        and fieldPoints.atlasCourierUnpaid and fieldPoints.atlasCourierUnpaid[q]
+                        and fieldPoints.atlasCourierVisible and fieldPoints.atlasCourierVisible[q]==qname
+                        and not (fieldPoints.duplicateListedQuestIDs and fieldPoints.duplicateListedQuestIDs[q]) then
+                        score.atlasCourierUnpaid=true
+                    end
                     score.journeyLiveIncomplete=liveIncomplete and true or nil
                     score.journeyOutdoorCounterConflict=liveIncomplete=="outdoor_combat" or nil
                     score.dungeonCombatPhaseCheck=status=="Turn in" and not dialogReady and p.kind=="dungeon" and canConsider
@@ -6929,14 +6946,19 @@ local function nativePickupWasAccepted(q)
     return field(r,"questID")==q and plain(r.isHeader) and r.isHeader~=true
         and plain(r.isHidden) and r.isHidden~=true
 end
-local function logIdentity(q,inspectRow)
+local function logIdentity(q,inspectRow,wantVisibleReceipt)
     local held=safe(Q and Q.IsOnQuest,q)==true
     if held and not inspectRow then return true end
     local i=safe(Q and Q.GetLogIndexForQuestID,q)
     local row=positive(i) and safe(Q and Q.GetInfo,i)
-    if field(row,"questID")==q and field(row,"isHeader")~=true then
-        if field(row,"isHidden")==true then return not inspectRow and held or false end
-        return true,row
+    if field(row,"questID")==q then
+        local header=field(row,"isHeader")
+        if header~=true then
+            local hidden=field(row,"isHidden")
+            if hidden==true then return not inspectRow and held or false end
+            if wantVisibleReceipt and held and header==false and hidden==false then return true,row,true end
+            return true,row
+        end
     end
     local entries=safe(Q and Q.GetNumQuestLogEntries)
     for n=1,positive(entries) and min(512,entries) or 0 do
@@ -7121,15 +7143,17 @@ function AT.GetLevelGuideLoreTravelChart(q)
         end
     end
 end
-readyJourneyReference=function(id,viewMap,lookup,wantRecipientEntity)
+readyJourneyReference=function(id,viewMap,lookup,wantRecipientEntity,wantStockReady)
     local fn=AT.GetReadyQuestTurnInPoint
     if type(fn)~="function" then return end
-    local ok,m,x,y,name,npcOnly,approx,entity=pcall(fn,id,viewMap,lookup,wantRecipientEntity)
+    local ok,m,x,y,name,npcOnly,approx,entity,stockReady=pcall(fn,id,viewMap,lookup,wantRecipientEntity,wantStockReady)
     if ok and positive(m) then
         -- The sixth return marks a display-only reference, not a route
         -- endpoint. Non-readable or unexpected flags cannot authorize GPS.
-        return m,x,y,plain(approx) and (approx==nil or approx==false),name,
-            wantRecipientEntity and plain(npcOnly) and npcOnly==true and positive(entity) and entity or nil
+        local exact=plain(approx) and (approx==nil or approx==false)
+        entity=wantRecipientEntity and plain(npcOnly) and npcOnly==true and positive(entity) and entity or nil
+        if wantStockReady==true and stockReady==true then return m,x,y,exact,name,entity,true end
+        return m,x,y,exact,name,entity
     end
 end
 local function namedReadyBrowseMap(id)
@@ -7397,7 +7421,7 @@ end
 -- supply the chart of their independently verified offer; it may differ
 -- from both the ranked area and the catalog's original giver location.
 local function noRankedPOIs() end
-function AT.GetLevelGuideReadyHandoff(q,origin,snapshot,includeReadyChart,allowDisplayObject,wantRecipientEntity)
+function AT.GetLevelGuideReadyHandoff(q,origin,snapshot,includeReadyChart,allowDisplayObject,wantRecipientEntity,wantStockReady)
     if type(q)~="table" or not positive(q.id) or not q.held or q.status~="Turn in" or q.levelingPayoutDelay
         or AT.GetLevelGuideCentaurPayoutDelay(q.id)
         or not positive(origin) or safe(IsInInstance)==true then return end
@@ -7421,10 +7445,12 @@ function AT.GetLevelGuideReadyHandoff(q,origin,snapshot,includeReadyChart,allowD
         lookup=function(map) return snapshot.capturedReadyPOIs(map,q.id) end
     end
     wantRecipientEntity=wantRecipientEntity and Q==C_QuestLog and M==C_Map
-    local m,x,y,exact,recipient,entity=readyJourneyReference(q.id,origin,lookup,wantRecipientEntity)
+    local m,x,y,exact,recipient,entity,stockReady=readyJourneyReference(
+        q.id,origin,lookup,wantRecipientEntity,wantStockReady)
     -- The current guide step and the cached point must agree on the chart.
     if positive(m) and positive(q.journeyTurnInMap) and m~=q.journeyTurnInMap then return end
     if positive(m) and outdoor(m)==m and validName(recipient) and exact and validPoint(x,y) then
+        if stockReady then return m,recipient,x,y,entity,true end
         return m,recipient,x,y,entity
     end
     -- A verified shared chest area is enough for a passive chart preview.
@@ -7618,20 +7644,25 @@ function AT.GetLevelGuideFollowLoreStep(q,phase,snapshot)
         preview={id=id,phase=phase,map=chart,zone=zone,terrain=arrived and "lore_arrived" or "lore_travel"}}
 end
 
-function AT.GetLevelGuideFollowHeldMapProof(q,phase,snapshot)
+function AT.GetLevelGuideFollowHeldMapProof(q,phase,snapshot,wantStockReady)
     if type(q)~="table" or not positive(q.id) or not q.held or not q.confirmed
         or q.journeyFailed or q.journeyUnavailable or not snapshot or not positive(snapshot.currentMap)
-        or outdoorForPlayer()~=snapshot.currentMap
-        or not logIdentity(q.id,true) or characterAcceptances()[q.id]==false
-        or safe(Q and Q.IsQuestDisabledForSession,q.id)==true or safe(Q and Q.IsFailed,q.id)==true then return end
-    local chart,x,y,actor,live
+        or outdoorForPlayer()~=snapshot.currentMap then return end
+    local held,_,visible=logIdentity(q.id,true,wantStockReady)
+    if not held or characterAcceptances()[q.id]==false then return end
+    local disabled=safe(Q and Q.IsQuestDisabledForSession,q.id)
+    if disabled==true then return end
+    local failed=safe(Q and Q.IsFailed,q.id)
+    if failed==true then return end
+    local chart,x,y,actor,live,stockReady
     if phase=="objectives" and q.status=="In log" then
         chart,x,y,live=journeyDestination(q,phase)
         if not (positive(chart) and validPoint(x,y)) then
             chart,x,y=AT.GetLevelGuideLoreTravelChart(q),nil,nil
         end
     elseif phase=="turn_in" and q.status=="Turn in" then
-        chart,actor,x,y=AT.GetLevelGuideReadyHandoff(q,snapshot.currentMap,snapshot,true,true)
+        chart,actor,x,y,_,stockReady=AT.GetLevelGuideReadyHandoff(q,snapshot.currentMap,snapshot,true,true,nil,
+            wantStockReady==true and visible==true and disabled==false and failed==false)
         if not validName(actor) then return end
     end
     local info=positive(chart) and mapInfo(chart)
@@ -7640,7 +7671,7 @@ function AT.GetLevelGuideFollowHeldMapProof(q,phase,snapshot)
     -- Any exact XY is returned only for proof reconciliation. This helper
     -- neither draws a new marker nor starts navigation.
     return {id=q.id,phase=phase,map=chart,zone=name,actor=actor,nativeObjective=live,
-        x=validPoint(x,y) and x or nil,y=validPoint(x,y) and y or nil}
+        x=validPoint(x,y) and x or nil,y=validPoint(x,y) and y or nil,atlasCourierReady=stockReady}
 end
 
 -- The actual open hand-in UI is stronger than a lagging ready bit.

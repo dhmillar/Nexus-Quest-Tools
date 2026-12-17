@@ -65,10 +65,13 @@ local function watched(id)
     return isType(call(Q.GetQuestWatchType, id), "number")
 end
 
-local function completed(id)
+local function completed(id,wantStockReady)
     if not Q or not validID(id) then return false end
     local ready = call(Q.ReadyForTurnIn, id)
-    if ready == true or ready == 1 then return true end
+    if ready == true or ready == 1 then
+        if wantStockReady==true and ready==true then return true,true end
+        return true
+    end
     local state = call(Q.IsComplete, id)
     if state == true or state == 1 then return true end
     -- Some Forever quests appear Ready in the quest log before the dedicated
@@ -2365,10 +2368,15 @@ function AT.GetReadyQuestTurnInArea(id)
     if row[4]==0 or row[4]==side then return row[1],row[2],row[3] end
 end
 
-function AT.GetReadyQuestTurnInPoint(id,viewMap,lookup,wantIdentity)
-    if not completed(id) or call(Q.IsOnQuest,id)==false then return end
-    -- Opt-in seventh value is the resolved recipient's native creature ID.
-    -- The sixth value and existing navigation consumers are unchanged.
+function AT.GetReadyQuestTurnInPoint(id,viewMap,lookup,wantIdentity,wantStockReady)
+    local ready,stockReady=completed(id,wantStockReady)
+    if not ready or call(Q.IsOnQuest,id)==false then return end
+    -- The optional eighth value attests the very same native Ready read.
+    -- Legacy compatibility and all point/route returns are unchanged.
+    if stockReady then
+        local m,x,y,name,npcOnly,approx,entity=resolveTurnInPoint(id,viewMap,true,lookup,wantIdentity)
+        return m,x,y,name,npcOnly,approx,entity,true
+    end
     return resolveTurnInPoint(id,viewMap,true,lookup,wantIdentity)
 end
 

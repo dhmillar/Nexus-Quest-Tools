@@ -9711,7 +9711,13 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         end
         return {id=q.id,name=q.name,ready=ready,delay=delay,hint=hint,objective=objective}
     end
-    function pane:ReadCurrentWork(only,liveObjectives,acceptedField)
+    -- Two independently signed supplied-item couriers. These endpoint facts
+    -- can describe a hand-in, never give a new route or confirm a pickup.
+    local atlasCourier={
+        [93197]={2482,1452,"Mending Communications","Innkeeper Vizzie","Winterspring",.6133,.3886},
+        [2874]={1446,1434,"Deliver to MacKinley",'"Sea Wolf" MacKinley',"Stranglethorn Vale",.2777,.7714},
+    }
+    function pane:ReadCurrentWork(only,liveObjectives,acceptedField,allowCourier)
         local s,Q=w.result,C_QuestLog
         local map=s and s.currentMap
         local guid=characterKey()
@@ -9719,7 +9725,15 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         if not (guid and AT.db and AT.db.enabled and id(map) and s.level==read(AT.GetLiveLevelGuideLevel)
             and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
             and read(AT.GetLevelGuidePlayerZoneChart,raw)==map) then return end
-        local best,stalled,reputation,crossCandidate,acceptedQuest
+        local best,stalled,reputation,crossCandidate,acceptedQuest,courier
+        local stamp,c=s.levelingOfferIdentity,frame.activityContextForBoard
+        local courierScope=allowCourier and not only and c and c.stockQuestInfoReady==true and stamp
+            and stamp.owner==AT.char and c.owner==stamp.owner and c.guid==guid and stamp.guid==guid
+            and c.faction==stamp.faction and (c.faction=="Alliance" or c.faction=="Horde")
+            and c.level==s.level and stamp.level==s.level and c.mapID==map and c.rawMapID==map
+            and stamp.rawMapID==map and s.rawPlayerMap==map and raw==map and s.currentPlaceID=="zone:"..map
+            and c.raid==false and c.partyCount==0 and c.inInstance==false and c.onTaxi==false
+            and s.historyLoaded==true and not s.localStarterUnreadable and not w:HasQueuedGuideCensus()
         local reactions={}
         for _,a in ipairs(only and {only.place} or s.places or {}) do
             if a.kind=="zone" then
@@ -9744,7 +9758,19 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
                         or AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[q.id])
                         and s.listedQuestIDs and s.listedQuestIDs[q.id] and read(Q and Q.IsOnQuest,q.id)==true
                         and safeTitle(q.name) then
-                        local data=read(AT.GetLevelGuideFollowHeldMapProof,q,phase,s)
+                        local spec=courierScope and phase=="turn_in" and atlasCourier[q.id]
+                        if spec and not (map==spec[1] and a.map==map and a.id==s.currentPlaceID
+                            and q.name==spec[3] and q.eligible==true and q.atlasCourierUnpaid==true
+                            and s.completed[q.id]==false and (q.journeyNativeMap==map or q.journeyNativeMap==spec[2])
+                            and not (q.journeyDialogActor or q.journeyLiveIncomplete or q.levelingStandingGate
+                                or s.pendingAccepted and s.pendingAccepted[q.id] or s.retiredPending and s.retiredPending[q.id])) then spec=nil end
+                        local data=read(AT.GetLevelGuideFollowHeldMapProof,q,phase,s,spec~=nil and spec~=false)
+                        if spec and data and data.atlasCourierReady==true and data.map==spec[2]
+                            and data.actor==spec[4] and data.zone==spec[5] and data.x and data.y
+                            and math.abs(data.x-spec[6])+math.abs(data.y-spec[7])<=.0002 then
+                            -- Keep only display text, never XY or a second hand-in action.
+                            if courier==nil then courier=spec else courier=false end
+                        end
                         -- An exact conflicting chart wins over a native
                         -- quest's associated area, even without local POIs.
                         local objectives=phase=="objectives" and (not data or data.map==map)
@@ -9810,7 +9836,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
                     faction=data.faction,xp=0,quest=q,place=a,passiveCrossObject=true}
             end
         end
-        return best,stalled,reputation,acceptedQuest
+        return best,stalled,reputation,acceptedQuest,courier
     end
     -- No idle probe. A real census can confirm the held row once; redraws
     -- of that same snapshot may display it but never query it again.
@@ -10562,7 +10588,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self.action:SetShown(hasZones)
         return catalogFallback,recentProjected
     end
-    function pane:PaintCatalogJourney(plan,waiting)
+    function pane:PaintCatalogJourney(plan,waiting,courier)
         local width=self:GetWidth()
         local compact=width<490
         local body,note=compact and 77 or 62,compact and 86 or 67
@@ -10572,28 +10598,32 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         place(self.summary,self,15,68,width-31,body);place(self.next,self,15,72+body,width-31,note)
         place(self.action,self,15,y,159,28)
         self.catalogJourney=true
-        self.tag:SetText(plan.object and "LEVELING PLAN / RECORDED OBJECT" or "LEVELING PLAN / RECORDED START")
-        self.title:SetText("Leveling option: "..plan.zone)
+        self.tag:SetText(courier and "ALREADY IN YOUR LOG / READY"
+            or plan.object and "LEVELING PLAN / RECORDED OBJECT" or "LEVELING PLAN / RECORDED START")
+        self.title:SetText(courier and "Hand in elsewhere" or "Leveling option: "..plan.zone)
+        local summary
         if plan.quest then
             if plan.object then
-                self.summary:SetText(("%s %s for %s%s."):format(plan.here and "First stop: check the object" or "Recorded object: check",
-                    plan.actor,plan.quest,plan.point and (" (approx. "..plan.point..")") or ""))
+                summary=("%s %s for %s%s."):format(plan.here and "First stop: check the object" or "Recorded object: check",
+                    plan.actor,plan.quest,plan.point and (" (approx. "..plan.point..")") or "")
             else
-                self.summary:SetText(("%s %s about %s%s."):format(plan.here and "First stop: ask" or "Recorded contact: ask",
-                    plan.actor,plan.quest,plan.point and (" ("..plan.point..")") or ""))
+                summary=("%s %s about %s%s."):format(plan.here and "First stop: ask" or "Recorded contact: ask",
+                    plan.actor,plan.quest,plan.point and (" ("..plan.point..")") or "")
             end
         else
-            self.summary:SetText(plan.requiredFirst and ("Prerequisite not completed: "..plan.requiredFirst..".")
+            summary=plan.requiredFirst and ("Prerequisite not completed: "..plan.requiredFirst..".")
                 or plan.soloGroup and "Recorded group quest here. No ordinary contact verified for Solo."
                 or plan.blocked and "Scout this zone; recorded prerequisites are still unfinished."
                 or plan.uncertain and "Scout this zone; prerequisite completion is not verified."
-                or "Scout this zone; no specific pickup contact is verified.")
+                or "Scout this zone; no specific pickup contact is verified."
         end
+        self.summary:SetText(courier and (courier[3].."\n"..courier[4].." / "..courier[5]) or summary)
         local prior=plan.prior and ("After "..plan.prior..". ") or ""
-        self.next:SetText(("%s%d recorded %s here. %s %s%s"):format(prior,plan.count,
+        local note=("%s%d recorded %s here. %s %s%s"):format(prior,plan.count,
             plan.count==1 and "start" or "starts",waiting and "Local offers are loading; pickup not confirmed." or "Pickup not confirmed.",
             plan.estimate and ("~"..rewardNumber(plan.estimate).." XP if offered.") or "XP unknown.",
-            plan.here and "" or plan.nearby and (" Local alternative: "..plan.nearby..".") or " Verify access before traveling."))
+            plan.here and "" or plan.nearby and (" Local alternative: "..plan.nearby..".") or " Verify access before traveling.")
+        self.next:SetText(courier and "No verified route for this hand-in." or note)
         self.destination="rank";self.action.caption:SetText("Compare leveling zones");self.action:Show()
     end
     function pane:PaintNearbyFinish(work,areas)
@@ -16718,14 +16748,17 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 for cost,affordable in pairs(exteriorFees) do emptyPane.dungeonFees[cost]=affordable end
             end
             local partyWork=visitWork or handin or pickup or personal or exterior
-            local outdoorWork,stalledWork,reputationWork,acceptedRow,continueField
+            local outdoorWork,stalledWork,reputationWork,acceptedRow,continueField,courier
             -- A bag starter that cannot use a slot should not hide work already in the log.
             if not capacityHandIn and planner and knownLevel and knownLocation and not capped
                 and not (chapterReview or autoNext or payout or frame.dungeonManualOwner or partyWork)
                 and (not bag or scoutRecovery=="full" and w.result.pickupCapacity=="full"
                     and frame.activityContextForBoard and frame.activityContextForBoard.slots==0
                     and bag.disposition=="blocked") then
-                outdoorWork,stalledWork,reputationWork,acceptedRow=emptyPane:ReadCurrentWork(nil,nil,acceptedField)
+                outdoorWork,stalledWork,reputationWork,acceptedRow,courier=emptyPane:ReadCurrentWork(nil,nil,acceptedField,
+                    scoutRecovery=="scout" and live and guideKey and not (gate or heldReview or dungeonPlan or nearbyFinish
+                        or afterRun or finalObjective or frame.nearbyExteriorPrep or frame.mainTurnIn or bag
+                        or desk and (desk.focusStamp or desk.reading)))
             end
             if acceptedField and scoutRecovery=="scout" and live and not (outdoorWork or stalledWork or reputationWork
                 or chapterReview or capacityHandIn or autoNext or payout or nearbyFinish or afterRun or finalObjective
@@ -16809,7 +16842,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     if catalog then
                         if recentProjected and catalog.here==false then
                             emptyPane.next:SetText("Pickup unconfirmed. XP not verified.")
-                        else emptyPane:PaintCatalogJourney(catalog,waiting) end
+                        else
+                            -- Keep Compare and Browse, replace only the unconfirmed scout advice.
+                            emptyPane:PaintCatalogJourney(catalog,waiting,courier and not
+                                (stalledWork or reputationWork or recentProjected) and courier or nil)
+                        end
                     end
                 end
             elseif bag and emptyPane.compare and (bag==autoNext or not dungeonPlan) then
