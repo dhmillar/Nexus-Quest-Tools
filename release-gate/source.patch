@@ -1,215 +1,219 @@
---- a/NQT/CharacterStats.lua
-+++ b/NQT/CharacterStats.lua
-@@ -68,6 +68,10 @@
-         return character,pane
-     end
+--- a/NQT/DungeonReadiness.lua
++++ b/NQT/DungeonReadiness.lua
+@@ -768,19 +768,47 @@
  end
-+local function combatState()
-+    if UI.combatEvent then return true end
-+    return call(InCombatLockdown)
+ 
+ local freshItemStarter={[6564]=16790,[6922]=16782,[94973]=267137,[4983]=12652,[5002]=12770,[92753]=254553,[6522]=17008,[3523]=10682,[6981]=10441,[96337]=274077,[5724]=14381,[2198]=7666,[2201]=7668,[2339]=7668}
+-local function assess(q,result,place,pending,checkSelectedStarter,aboveBand,recheckPhase)
++-- A selected Browse row is a choice, not a second slot in the Auto
++-- batch. Reuse the exact current census point and confirm room with the
++-- stock aggregate only; a partial log must never trigger a new scan.
++local function selectedBatchPickup(q,id,result,place,scope,Q)
++    local map,zone=scope.rawMapID,field(result,"currentPlaceID")
++    if field(result,"currentMap")~=map or zone~="zone:"..map
++        or field(result,"pendingLogSlots")~=0 or field(field(q,"journeyOffers"),zone)~="map_offer"
++        or field(q,"eligible")~=true or field(q,"fits")~=true or field(q,"verifiedLevel")~=true
++        or field(q,"lowXP") or field(q,"journeyCarriedStartItem") then return end
++    local point=field(field(q,"levelingOfferPoints"),zone)
++    local actor,entity=field(point,"catalogActor"),field(point,"catalogEntity")
++    local x,y=field(point,"x"),field(point,"y")
++    if field(point,"stockAnonymous")~=true or field(point,"map")~=map or not title(actor) or not positive(entity)
++        or not (xy(x,y) and x>0 and y>0 and x<1 and y<1) then return end
++    local entries,count=safe(Q and Q.GetNumQuestLogEntries)
++    if not (number(count) and count%1==0 and count==field(result,"listedQuestCount")
++        and number(entries) and entries%1==0 and entries>=count and entries<=512) then return end
++    local cap=safe(Q and Q.GetMaxNumQuestsCanAccept)
++    if not (positive(cap) and cap<=512 and count<cap) then return end
++    return {id=id,place=place.id,kind="point",map=map,method="map_offer",actor=actor,x=x,y=y,
++        entity=entity,actorEvidence="catalog_match",owner=scope.owner,guid=scope.guid}
 +end
- local function hasVisibleOwner()
-     local char,pane=stockPane()
-     return pane==UI.stock and visible(char) and visible(_G.PaperDollFrame) and visible(pane)
-@@ -77,7 +81,7 @@
-     local ch,paper=UI.character,_G.PaperDollFrame
-     if not (isEnabled() and ch and UI.stock and ch==_G.CharacterFrame and visible(ch)
-         and visible(paper) and call(ch.IsRightPaneCollapsed,ch)~=true
--        and call(InCombatLockdown)~=true and call(InputUtil and InputUtil.IsGamepadUIEnabled)~=true) then return false end
-+        and combatState()==false and call(InputUtil and InputUtil.IsGamepadUIEnabled)~=true) then return false end
-     local sub=field(ch,"activeSubframe")
-     if type(sub)=="string" and sub~="PaperDollFrame" then return false end
-     local side=field(paper,"currentSideBar")
-@@ -486,6 +490,7 @@
-             f.data=nil;f:Hide()
-         end
-         if p.collapse then p.collapse:Hide();hideTip(p.collapse) end
-+        if p.combatNote then p.combatNote:Hide() end
-         if p.dropCue then p.dropCue:Hide() end
-         p.view,p.layout,p.categoryAnchor=nil,nil,nil
-         p:Hide()
-@@ -495,7 +500,47 @@
-         if UI.stockButton then UI.stockButton:Hide();hideTip(UI.stockButton);UI.stockButton.anchor=nil end
++local function assess(q,result,place,pending,checkSelectedStarter,aboveBand,recheckPhase,batchScope)
+     local Q=C_QuestLog
+     local id=field(q,"id")
+     if not positive(id) or not sameQuest(q,place) or field(field(result,"hiddenQuestIDs"),id)==true
+         or field(field(result,"retiredPending"),id)==true then return "unavailable" end
+-    if field(q,"eligible")==false or field(q,"journeyFailed") or field(q,"journeyUnavailable")
+-        or safe(Q and Q.IsFailed,id)==true or safe(Q and Q.IsQuestDisabledForSession,id)==true then return "unavailable" end
++    if field(q,"eligible")==false or field(q,"journeyFailed") or field(q,"journeyUnavailable") then return "unavailable" end
++    local failed=safe(Q and Q.IsFailed,id)
++    if failed==true then return "unavailable" end
++    local disabled=safe(Q and Q.IsQuestDisabledForSession,id)
++    if disabled==true then return "unavailable" end
+     local liveHeld,liveReady=AT.GetDungeonGuideNativeLogEvidence(id,field(q,"held")~=true)
+     if liveHeld=="hidden" then return "unavailable" end
+     local held=liveHeld==true or field(q,"held")==true and (liveHeld~=false or field(field(result,"listedQuestIDs"),id)==true
+         or field(field(result,"pendingAccepted"),id)==true)
+-    local done=field(field(result,"completed"),id)==true or safe(Q and Q.IsQuestFlaggedCompleted,id)==true
+-        or safe(_G.IsQuestFlaggedCompleted,id)==true or field(field(AT.char,"levelGuideTurnIns"),id)==true
++    local censusPaid=field(field(result,"completed"),id)
++    local stockPaid
++    if censusPaid~=true then stockPaid=safe(Q and Q.IsQuestFlaggedCompleted,id) end
++    local done=censusPaid==true or stockPaid==true or safe(_G.IsQuestFlaggedCompleted,id)==true
++        or field(field(AT.char,"levelGuideTurnIns"),id)==true
+     if done and not (held and safe(AT.IsLevelGuideActiveRepeat,id)==true) then return "completed" end
+     if held and (field(q,"confirmed")==true or liveHeld==true) then
+         if (liveReady==true or field(q,"status")=="Turn in") and not field(q,"journeyLiveIncomplete")
+@@ -797,8 +825,12 @@
+         return field(q,"status")=="Recorded start" and "scout" or "unavailable"
      end
-     UI.groups,UI.index,UI.live,UI.raw,UI.drag,UI.dropActive=nil,nil,nil,nil,nil,nil
--    UI.flowPlan,UI.autoPlacement=nil,nil
-+    UI.flowPlan,UI.autoPlacement,UI.combatFrozen=nil,nil,nil
-+end
-+
-+local function keepCombatProjection()
-+    local p=UI.panel
-+    if not (p and isEnabled() and UI.groups and not UI.stockMode and call(p.IsShown,p)==true) then return false end
-+    local ch,pane=stockPane()
-+    local paper=_G.PaperDollFrame
-+    local o,g=owner()
-+    if not (o and o==UI.owner and g==UI.guid and ch and ch==UI.character
-+        and pane and pane==UI.stock and paper and paper==UI.paper
-+        and call(p.GetParent,p)==pane and call(pane.GetUnit,pane)=="player"
-+        and field(ch,"activeSubframe")=="PaperDollFrame"
-+        and call(ch.IsRightPaneCollapsed,ch)==false
-+        and call(InputUtil and InputUtil.IsGamepadUIEnabled)==false) then return false end
-+
-+    local side=paper.currentSideBar
-+    if not plain(side) or (side~=nil and side~=pane) then return false end
-+    if not (visible(ch) and visible(paper) and visible(pane)) then
-+        -- Native CharacterFrame OnHide clears currentSideBar. Its stock
-+        -- descendants hide via ancestry; retain only the same still-shown
-+        -- Character tab under that closed window, never a replacement tab.
-+        return UI.combatFrozen==true and call(ch.IsShown,ch)==false
-+            and call(paper.IsShown,paper)==true and call(pane.IsShown,pane)==true
-+    end
-+    if not UI.combatFrozen then
-+        UI.combatFrozen=true;UI.drag=nil
-+        if UI.gear then UI.gear:Hide();hideTip(UI.gear) end
-+        if UI.stockButton then UI.stockButton:Hide();hideTip(UI.stockButton) end
-+        for _,panel in pairs(UI.panels) do
-+            if panel.restore then panel.restore:Hide();hideTip(panel.restore) end
-+            if panel.collapse then panel.collapse:Hide();hideTip(panel.collapse) end
-+            if panel.dropCue then panel.dropCue:Hide() end
-+            panel.slider:Hide()
-+            for _,card in ipairs(panel.cards) do
-+                card.nqtDragging=nil;card.check:Hide();hideTip(card);hideTip(card.check)
-+            end
+     if liveHeld==true or field(q,"held")==true then return "pending" end
+-    if field(q,"waitingForSpace") or field(result,"pickupCapacity")=="full" or field(result,"pickupCapacity")=="unknown" then
+-        return "pending"
++    local wait,capacity=field(q,"waitingForSpace"),field(result,"pickupCapacity")
++    if wait or capacity=="full" or capacity=="unknown" then
++        local choice=batchScope and wait=="batch" and capacity==nil and censusPaid==false and stockPaid==false
++            and failed==false and disabled==false and liveHeld==false
++            and selectedBatchPickup(q,id,result,place,batchScope,Q)
++        return "pending",nil,nil,nil,choice or nil
+     end
+     if field(q,"lowXP") or field(q,"fits")~=true and not (aboveBand and field(q,"availableHere")==true
+         and field(q,"verifiedLevel")==true and liveHeld==false and positive(field(q,"exactXP"))
+@@ -1861,8 +1893,10 @@
+         if not usable(q,"table") or not positive(field(q,"id")) or seen[q.id] then return end
+         seen[q.id]=true
+         local selectedBand=questOnly and field(q,"fits")~=true and questOnlyCandidate(q,place)
+-        local state,proof,stillUnheld,browseNativeReady=assess(q,result,place,paymentWaits,
+-            inspectScene and intents and q.id==selectedQuestID,selectedBand,inspectScene)
++        local explicit=inspectScene and intents and q.id==selectedQuestID
++        local batchScope=explicit and scope and inside==false and not (plan.belowBand or plan.aboveBand) and scope or nil
++        local state,proof,stillUnheld,browseNativeReady,selectedPoint=assess(q,result,place,paymentWaits,
++            explicit,selectedBand,inspectScene,batchScope)
+         if selectedBand and state=="pickup" then
+             if exactQuestOnlyPickup(q,result,place,scope.owner,scope.guid,result.currentMap,plan.belowBand,state,proof,stillUnheld,earlyMenus) then
+                 state="quest_only_pickup"
+@@ -1873,7 +1907,12 @@
+             stillUnheld=stillUnheld or nil,browseNativeReady=opts.browseOrdinaryReadyRows and browseNativeReady or nil}
+         plan.rows[#plan.rows+1]=r
+         if plan.aboveBand and opts.aboveBandReward then opts.aboveBandReward(r,place) end
+-        if q.id==selectedQuestID then selected=r end
++        if q.id==selectedQuestID then
++            -- Leave the underlying row pending and keep all aggregate
++            -- reward/capacity/order math unchanged.
++            if selectedPoint then selected={state="pickup",questID=r.questID,name=r.name,quest=q,proof=selectedPoint}
++            else selected=r end
 +        end
-+        p.combatNote:Show()
-+    end
-+    return true
- end
- 
- local refresh, repaint, resetScroll
-@@ -770,7 +815,7 @@
-     invalidate();repaint()
- end
- local function scrollBy(p,delta)
--    if not (visible(p) and p.view) then return end
-+    if combatState()~=false or not (visible(p) and p.view) then return end
-     local nextOffset=max(0,min(p.limit or 0,(p.offset or 0)+delta))
-     if nextOffset~=p.offset then p.offset=nextOffset;repaint() end
- end
-@@ -945,6 +990,7 @@
-         for _,root in pairs(UI.panels) do if visible(root) and root.dropCue then root.dropCue:Show() end end
-     end)
-     b:SetScript("OnDragStop",function(self)
-+        if combatState()~=false then self.nqtDragging=nil;return end
-         finishMove()
-         if C_Timer and type(C_Timer.After)=="function" then
-             C_Timer.After(0,function() self.nqtDragging=nil end)
-@@ -970,6 +1016,7 @@
-         if b.data and b.data.key then toggleHidden(b.data.key) end
-     end)
-     local function hover(frame)
-+        if combatState()~=false then return end
-         local data=b.data
-         if data and data.category and not UI.edit then
-             fill(b.bg,active)
-@@ -1378,6 +1425,12 @@
-     p.dropCue:SetPoint("TOPLEFT",p,"TOPLEFT",3,-1);p.dropCue:SetPoint("TOPRIGHT",p,"TOPRIGHT",-3,-1)
-     p.dropCue:SetHeight(2);p.dropCue:Hide()
-     p.empty=font(p,"GameFontHighlight",light)
-+    if not below then
-+        p.combatNote=font(p,"GameFontDisableSmall",muted)
-+        p.combatNote:SetPoint("BOTTOMLEFT",p,"BOTTOMLEFT",8,4)
-+        p.combatNote:SetText("Pre-combat values")
-+        p.combatNote:Hide()
-+    end
-     if not below and not UI.gear then
-         UI.gear=makeGear(UI.character,function(self)
-             if not canOverlay() or not visible(self) then return end
-@@ -1471,7 +1524,7 @@
-     slider.track=rect(slider,"BACKGROUND",outline);slider.track:SetPoint("TOP",0,-4)
-     slider.track:SetPoint("BOTTOM",0,4);slider.track:SetWidth(2)
-     slider:SetScript("OnValueChanged",function(_,v)
--        if UI.settingScroll or not number(v) or not visible(slider) then return end
-+        if UI.settingScroll or combatState()~=false or not number(v) or not visible(slider) then return end
-         local off=max(0,min(p.limit or 0,(p.limit or 0)-floor(v+.5)))
-         if off~=p.offset then p.offset=off;repaint() end
-     end)
-@@ -1725,7 +1778,7 @@
- end
- repaint=function()
-     local p=UI.panel
--    if not (p and UI.groups) then return end
-+    if combatState()~=false or not (p and UI.groups) then return end
-     local sideW,sideH=panelBounds(p)
-     if not (sideW and sideH and sideW>=158 and sideH>=177) then release();return end
-     local lower=UI.panels.below
-@@ -1781,6 +1834,16 @@
- 
- refresh=function(nativeUpdated)
-     if UI.refreshing then return end
-+    local combat=combatState()
-+    if combat~=false then
-+        if combat~=true or not keepCombatProjection() then release() end
-+        return
-+    end
-+    if UI.combatFrozen then
-+        UI.combatFrozen=nil
-+        UI.panel.combatNote:Hide()
-+        nativeUpdated=true
-+    end
-     local o,g=owner()
-     if not (canShowChrome() and o) then release();return end
-     if UI.owner~=o or UI.guid~=g then
-@@ -1817,11 +1880,11 @@
-     local character,pane=stockPane()
-     if not pane or UI.stock and UI.stock~=pane then return end
-     if UI.stock then return true end
--    if call(InCombatLockdown)==true or type(hooksecurefunc)~="function" then return end
-+    if combatState()~=false or type(hooksecurefunc)~="function" then return end
-     -- Native post-update is the authoritative point; no OnUpdate, timer,
-     -- native reinitialization, equipment interactions, or parallel stat polling.
-     local ok=pcall(hooksecurefunc,pane,"UpdateStats",function(self)
--        if self==UI.stock and isEnabled() and hasVisibleOwner() then refresh(true) end
-+        if self==UI.stock and isEnabled() and (UI.combatFrozen or hasVisibleOwner()) then refresh(true) end
-     end)
-     if not ok then return end
-     UI.stock,UI.character=pane,character
-@@ -1829,6 +1892,7 @@
-     pane:HookScript("OnShow",switched)
-     pane:HookScript("OnHide",switched)
-     local paper=_G.PaperDollFrame
-+    UI.paper=paper
-     if paper and type(paper.HookScript)=="function" then
-         paper:HookScript("OnShow",switched)
-         paper:HookScript("OnHide",switched)
-@@ -1850,6 +1914,7 @@
-     end
-     character:HookScript("OnHide",function()
-         if isEnabled() then
-+            if combatState()==true and keepCombatProjection() then return end
-             UI.stockMode,UI.edit=false,false;resetScroll();release()
-         end
-     end)
-@@ -1859,7 +1924,11 @@
- local eventFrame
- local function event(_,ev,name)
-     if ev=="ADDON_LOADED" and name~="Blizzard_UIPanels_Game" then return end
--    if ev=="PLAYER_REGEN_DISABLED" then release();return end
-+    if ev=="PLAYER_REGEN_DISABLED" then UI.combatEvent=true;refresh();return end
-+    if ev=="PLAYER_REGEN_ENABLED" then
-+        UI.combatEvent=nil
-+        if UI.combatFrozen then refresh(true);return end
-+    end
-     if ev=="SKILL_LINES_CHANGED" or ev=="PLAYER_EQUIPMENT_CHANGED" then
-         if ev=="PLAYER_EQUIPMENT_CHANGED" and name~=16 and name~=17 and name~=18 then return end
-         if showEquippedSkills() and canOverlay() and not UI.stockMode then refresh(true) end
-@@ -1871,7 +1940,7 @@
- function AT.RefreshCharacterStats()
-     if not isEnabled() then
-         if eventFrame then eventFrame:UnregisterAllEvents() end
--        UI.owner,UI.guid,UI.edit,UI.stockMode=nil,nil,false,false
-+        UI.owner,UI.guid,UI.edit,UI.stockMode,UI.combatEvent=nil,nil,false,false,nil
-         resetScroll();release()
-         return
-     end
+         local reward=plan.rewardKnowledge
+         if state=="quest_only_pickup" then
+             plan.questOnlyPickupCount=(plan.questOnlyPickupCount or 0)+1
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2014
-+## Version: 1.5.2015
+-## Version: 1.5.2015
++## Version: 1.5.2016
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -3287,7 +3287,7 @@
+     if region.lastATText~=text then region:SetText(text);region.lastATText=text end
+ end
+ 
+-local function distanceStatus()
++local function distanceStatus(blockedOrigin,blockedOwner,blockedEpoch,blockedPin)
+     if not statusQuest or routeStatus=="disabled" or routeStatus=="no_quest" or routeStatus=="interior" or routeStatus=="not_walking" or routeStatus=="position_conflict" then return end
+     if routeStatus=="arrival" or routeStatus=="cave_staging" then return end
+     if (routeStatus=="routed" or routeStatus=="road") and travelDetail and finite(travelDetail.remain) then
+@@ -3305,6 +3305,23 @@
+             and routeStatus=="provider_missing" and not mapRoute and not travelDetail
+         local direct=scopeWaypoint and statusQuest==-1 and selectionSource=="waypoint"
+             and meta.exactNative and from and (from.map~=meta.map or (routeStatus=="planning" or routeStatus=="unreachable") and yards>=.5)
++        -- A typed refusal is not a distance along a walk. Accept only
++        -- the same observed native placement and position sampled by this
++        -- draw, never an unsolved replacement or an inferred faction cause.
++        if blockedOwner and meta.exactNative and not (mapRoute or travelDetail)
++            and routeStatus=="hostile_settlement" and scopeWaypoint and statusQuest==-1 and selectionSource=="waypoint"
++            and from and from.map==blockedOrigin.map and from.x==blockedOrigin.x and from.y==blockedOrigin.y
++            and meta.map==from.map and meta.map==blockedPin.map and meta.x==blockedPin.x and meta.y==blockedPin.y then
++            local owner,epoch=call(AT.GetSignedOverviewPinEpoch)
++            if rawequal(owner,blockedOwner) and epoch==blockedEpoch and owner.epoch==epoch
++                and rawequal(owner.placement,blockedPin) and rawequal(owner.maps,C_Map) and rawequal(owner.owner,AT.char) then
++                local version,build=call(GetBuildInfo)
++                if ordinary(version) and version=="1.60.1" and ordinary(build)
++                    and (build=="71139" or build=="71309" or build=="71346") then
++                    return yards,true,direct,nearUnverified,true
++                end
++            end
++        end
+         return yards,true,direct,nearUnverified
+     end
+     if not scopeTurnIn and not scopeWaypoint and not (IsIndoors and IsIndoors()) and C_QuestLog then
+@@ -3361,7 +3378,7 @@
+     end
+ end
+ 
+-local function drawMeter(yards,estimated,direct,nearUnverified)
++local function drawMeter(yards,estimated,direct,nearUnverified,blockedUnverified)
+     if not meter then return end
+     if routeStatus=="routed" and painted and painted.turnSeenAt==lastRefreshAt and finite(yards) then
+         showTurnCue(painted.turn,painted.minimapSegment,painted.minimapFraction,true)
+@@ -3377,6 +3394,7 @@
+         meter:SetPoint("BOTTOM",Minimap,"BOTTOM",0,offset)
+         meter.atOffset=offset
+     end
++    if blockedUnverified then setHudLabel(meter.label,"No verified route");meter:Show();return end
+     if nearUnverified then setHudLabel(meter.label,"No verified walk");meter:Show();return end
+     -- Cross-chart pin range is not a walk or the distance to board.
+     if estimated==true and direct==true and distanceSource=="map coordinates"
+@@ -3893,6 +3911,15 @@
+         setIndoorPinReceipt(nil)
+         setVehiclePinReceipt(nil)
+         routeStatus="no_quest"; hide(); return
++    end
++    local pinOwner,pinEpoch,pinPoint
++    if waypoint and quest==-1 then
++        local owner,epoch=call(AT.GetSignedOverviewPinEpoch)
++        if ordinary(owner) and type(owner)=="table" and finite(epoch) and owner.epoch==epoch
++            and worldRetreadPoint(owner.placement) and rawequal(owner.owner,AT.char)
++            and rawequal(owner.maps,C_Map) then
++            pinOwner,pinEpoch,pinPoint=owner,epoch,owner.placement
++        end
+     end
+     local ok,d,reason,gapMap,pausedChart,observedTaxi,observedSeat=pcall(data,quest,diagnostic)
+     if not ok or not d then
+@@ -4036,7 +4063,14 @@
+             and not metaFor(quest).map then routeStatus="turnin_missing" end
+         routeStatus=steadyStatus(routeStatus,d.origin.map)
+         painted=nil
+-        hide(); return
++        hide()
++        if pinOwner and routeStatus=="hostile_settlement" and d.rawPlayerChart==d.origin.map
++            and pinPoint.map==d.origin.map and rawequal(d.freshMaps,C_Map)
++            and finite(d.freshX) and finite(d.freshY) and finite(d.freshZ)
++            and (d.freshWorld==0 or d.freshWorld==1) then
++            return d.origin,pinOwner,pinEpoch,pinPoint
++        end
++        return
+     end
+     local count,routeWait=walk(d,minimapScale,xLimit,yLimit,minimapMask)
+     if routeWait=="projection" then
+@@ -4221,14 +4255,15 @@
+     lastRefreshAt=call(GetTime)
+     local perf=AT.PerfBegin and AT.PerfBegin()
+     distanceSource,drawFailure,watchedSwitch.travelCardDraw=nil,nil,nil
+-    local ok,err = pcall(draw,diagnostic)
++    local ok,err,blockedOwner,blockedEpoch,blockedPin = pcall(draw,diagnostic)
+     local cardDraw=ok and watchedSwitch.travelCardDraw
+     watchedSwitch.travelCardDraw=nil
+     if not ok then
+         if ordinary(err) and type(err)=="string" then drawFailure=err:sub(1,140) end
+         routeStatus,mapRoute="position",nil; hide()
+     end
+-    local distanceOK,yards,estimated,direct,nearUnverified=pcall(distanceStatus)
++    local distanceOK,yards,estimated,direct,nearUnverified,blockedUnverified=
++        pcall(distanceStatus,err,blockedOwner,blockedEpoch,blockedPin)
+     if not distanceOK then yards=nil end
+     local mute=routeStatus=="routed" and selectionSource=="selected" and statusQuest==5863
+         and not (scopeTurnIn or scopeGuide or scopeWaypoint) and mapRoute
+@@ -4238,7 +4273,7 @@
+         if frame then frame:SetAlpha(mute and 0 or 1) end
+         if meter then meter:SetAlpha(mute and 0 or 1) end
+     end
+-    pcall(drawMeter,yards,estimated,direct,nearUnverified)
++    pcall(drawMeter,yards,estimated,direct,nearUnverified,blockedUnverified)
+     pcall(updateStockQuestArrow)
+     -- Share one same-pulse visibility read. Only terminal idle consumers
+     -- can omit their otherwise unused quest fallback, not their pin reads.
