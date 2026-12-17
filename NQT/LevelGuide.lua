@@ -7869,7 +7869,8 @@ local function sameSearchPin(a,b)
 end
 function AT.GetLevelGuideQuestSearchPinBlock(map,paintQuest,paintChoice)
     if not AT.db or AT.db.enabled==false then return "off" end
-    if safe(InCombatLockdown)~=false then return "combat" end
+    local combat=safe(InCombatLockdown)
+    if combat~=false then return "combat",nil,nil,combat==true end
     local pointAPI=_G.UiMapPoint or _G.MapPoint
     if not (M and type(M.SetUserWaypoint)=="function" and type(M.GetUserWaypoint)=="function"
         and pointAPI and type(pointAPI.CreateFromCoordinates)=="function") then return "unavailable" end
@@ -21787,6 +21788,11 @@ local function buildWindow()
         end
         if event=="UNIT_LEVEL" and not w:HasGuideLevelChanged() then return end
         if event=="PLAYER_TARGET_CHANGED" or event=="PLAYER_REGEN_ENABLED" then
+            if event=="PLAYER_REGEN_ENABLED" and w:IsVisible() and w.mode=="questSearch"
+                and not (w.batchView and w.batchView:IsShown()) and not w:HasQueuedGuideCensus()
+                and AT.db and AT.db.enabled~=false and searchPanel then
+                searchPanel:RefreshCombatBlockedGiverPin(w.result)
+            end
             if w:IsShown() and w.mode=="dungeons" and w.selectedQuest==4123 and w.dungeonPlan and w.dungeonPlan.blackVault
                 and not (w.batchView and w.batchView:IsShown()) then
                 local witness=safe(AT.GetBlackVaultTargetWitness)

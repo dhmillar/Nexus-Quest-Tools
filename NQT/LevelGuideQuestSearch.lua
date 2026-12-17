@@ -1516,6 +1516,68 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         clipped(self.chainLegend,npc and ("Item #%d is listed separately; its start role is unverified."):format(npc.item)
             or active and active.objectPreview and pickupAreaLabel or actor and ("Verified giver: "..actor) or "",self.rightW-22)
     end
+    local function paintGiverPin(self,active,choice,w,h,arm)
+        local options=active and active.options or {}
+        local block,old,paintPinned,combat
+        if choice and type(AT.GetLevelGuideQuestSearchPinBlock)=="function" then
+            local ok,a,b,c,d=pcall(AT.GetLevelGuideQuestSearchPinBlock,choice.map,
+                self.giverOutcome=="pinned" and self.owner==AT.char and self.selected or nil,choice)
+            if ok then block,old,paintPinned,combat=a,b,c,d end
+        end
+        local confirm=self.giverConfirm
+        if confirm and not (old and confirm.old and confirm.old.kind==old.kind and confirm.old.map==old.map
+            and confirm.old.x==old.x and confirm.old.y==old.y and rawequal(confirm.old.owner,old.owner)) then
+            confirm=nil;self.giverConfirm=nil
+        end
+        local outcome=self.giverOutcome
+        if outcome=="pinned" then
+            local stillPinned=paintPinned
+            if stillPinned==nil then stillPinned=invoke(AT.IsLevelGuideQuestSearchGiverPinned,self.selected,choice) end
+            if not stillPinned then self.giverOutcome=nil;outcome=nil end
+        end
+        local action=confirm and "Confirm pin" or block and pinWhy[block] or outcome=="pinned" and "Pinned on world map"
+            or (outcome~="replace" and outcome~="switch") and pinWhy[outcome] or "Pin quest giver"
+        -- A transient error remains legible, but can be retried directly.
+        local pinW=w-12-(confirm and 66 or 0)
+        place(pin,giverView,6,h-23,pinW,19);pin.caption:SetWidth(pinW-10)
+        cancelPin:SetShown(confirm~=nil)
+        pin.caption:SetText(action)
+        pin:SetShown(#options>0)
+        available(pin,choice~=nil and (not block or block=="replace" or block=="switch"))
+
+        -- The receipt belongs only to this already visible disabled control.
+        -- It is not a pin capability and does not authorize a native action.
+        self.giverCombatPin=nil
+        if arm and combat==true and block=="combat" and active and choice
+            and choice.source=="recorded" and self.leftMode=="map" and absolute(pin)
+            and self.selected==self.giverQuest and self.selected==self.treeQuest then
+            self.giverCombatPin={quest=self.selected,choice=choice,group=active,tree=self.tree,
+                revision=self.giverViewRevision,result=self.guideXPSource,owner=self.owner,
+                guid=self.character,map=active.map}
+        end
+    end
+
+    function pane:RefreshCombatBlockedGiverPin(result)
+        local r=self.giverCombatPin
+        if not r then return end
+        self.giverCombatPin=nil
+        local scope=guideValue(result,"levelingOfferIdentity")
+        local groups=self.giverCharts
+        local active=groups and groups[self.giverChart or 0]
+        local choice=self.giverChoice
+        local side=guideValue(scope,"faction")
+        if not (absolute(pin) and self.leftMode=="map" and r.revision==self.giverViewRevision
+            and self.tree==r.tree and self.selected==r.quest and self.giverQuest==r.quest and self.treeQuest==r.quest
+            and self.guideXPSource==result and r.result==result and active==r.group
+            and active.map==r.map and self.giverMap==r.map and choice==r.choice and choice.map==r.map
+            and self.owner==r.owner and rawequal(r.owner,AT.char) and rawequal(r.owner,guideValue(scope,"owner"))
+            and s(r.guid) and r.guid==self.character and r.guid==guideValue(scope,"guid")
+            and (side=="Alliance" or side=="Horde") and self.giverW and self.giverH
+            and pin.caption:GetText()==pinWhy.combat and s(invoke(UnitGUID,"player"))==r.guid
+            and s(invoke(UnitFactionGroup,"player"))==side) then return end
+        paintGiverPin(self,active,choice,self.giverW,self.giverH,false)
+    end
+
     function pane:PaintGiver(capturedGroup)
         if not self.giverW then return end
         self:PaintRequiredGiver()
@@ -1575,32 +1637,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             location:SetText(choice and choice.name or (#options>0 and ("Choose a giver (%d)"):format(#options)
                 or self.selected and (giverWhy[data and data.reason] or giverWhy.missing) or "Select a quest"))
         end
-        local block,old,paintPinned
-        if choice and type(AT.GetLevelGuideQuestSearchPinBlock)=="function" then
-            local ok,a,b,c=pcall(AT.GetLevelGuideQuestSearchPinBlock,choice.map,
-                self.giverOutcome=="pinned" and self.owner==AT.char and self.selected or nil,choice)
-            if ok then block,old,paintPinned=a,b,c end
-        end
-        local confirm=self.giverConfirm
-        if confirm and not (old and confirm.old and confirm.old.kind==old.kind and confirm.old.map==old.map
-            and confirm.old.x==old.x and confirm.old.y==old.y and rawequal(confirm.old.owner,old.owner)) then
-            confirm=nil;self.giverConfirm=nil
-        end
-        local outcome=self.giverOutcome
-        if outcome=="pinned" then
-            local stillPinned=paintPinned
-            if stillPinned==nil then stillPinned=invoke(AT.IsLevelGuideQuestSearchGiverPinned,self.selected,choice) end
-            if not stillPinned then self.giverOutcome=nil;outcome=nil end
-        end
-        local action=confirm and "Confirm pin" or block and pinWhy[block] or outcome=="pinned" and "Pinned on world map"
-            or (outcome~="replace" and outcome~="switch") and pinWhy[outcome] or "Pin quest giver"
-        -- A transient error remains legible, but can be retried directly.
-        local pinW=w-12-(confirm and 66 or 0)
-        place(pin,giverView,6,h-23,pinW,19);pin.caption:SetWidth(pinW-10)
-        cancelPin:SetShown(confirm~=nil)
-        pin.caption:SetText(action)
-        pin:SetShown(#options>0)
-        available(pin,choice~=nil and (not block or block=="replace" or block=="switch"))
+        paintGiverPin(self,active,choice,w,h,true)
     end
 
     local zoneMenu=sheet(pane,{.101,.088,.063,1});pane.zoneMenu=zoneMenu
@@ -2648,6 +2685,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     theme.wheel(zoneMenu,function(_,d) pane:StepZones(d>0 and -1 or 1) end)
     pane:SetScript("OnHide",function()
         pane.giverViewRevision=(pane.giverViewRevision or 0)+1
+        pane.giverCombatPin=nil
         search:ClearFocus()
         pane:CloseZones()
         pane.giverConfirm=nil

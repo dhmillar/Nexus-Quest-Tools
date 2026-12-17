@@ -139,7 +139,9 @@ local function construct()
         GameTooltip:SetOwner(self,"ANCHOR_BOTTOM")
         GameTooltip:SetText("Flight timer")
         GameTooltip:AddLine(widgets.from:GetText() or "",.84,.80,.72,true)
-        GameTooltip:AddLine(widgets.to:GetText() or "",.96,.93,.85,true)
+        local destination=widgets.to:GetText() or ""
+        if trip and trip.early and trip.toName then destination="Originally booked: "..destination end
+        GameTooltip:AddLine(destination,.96,.93,.85,true)
         local sample=trip and trip.observedETA
         if sample and not trip.early then
             local rides=sample.rides==1 and "One community ride (limited sample)" or (sample.rides.." community rides")
@@ -168,8 +170,10 @@ local function layout()
     local width=type(viewport)=="number" and viewport>0 and math.max(132,math.min(432,math.floor(viewport)-24)) or 432
     local from=trip.fromName and trip.fromName:gsub("|","||") or "Departure unavailable"
     local to=trip.toName and trip.toName:gsub("|","||") or "Destination unavailable"
-    if status.layoutWidth==width and status.fromName==from and status.toName==to then return end
-    status.layoutWidth,status.fromName,status.toName=width,from,to
+    local early=trip.early==true
+    if status.layoutWidth==width and status.fromName==from and status.toName==to and status.earlyRequest==early then return end
+    status.layoutWidth,status.fromName,status.toName,status.earlyRequest=width,from,to,early
+    setText(widgets.toTag,early and trip.toName and "ORIG." or "TO")
     local compact=width<294
     local edge=12
     local timeW=96
@@ -193,10 +197,16 @@ local function layout()
     at(widgets.time,status,timeX+2,timeY+4,timeW-4,37)
     at(widgets.unit,status,timeX+1,timeY+43,timeW-2,15)
     local footer=math.max(textBottom,timeY+69)
-    local height=footer+29
-    at(widgets.note,status,edge,footer,width-edge*2,15)
-    at(widgets.track,status,edge,footer+17,width-edge*2,4)
-    at(widgets.bar,status,edge,footer+17,width-edge*2,4)
+    local wrapNote=early and width<210
+    if wrapNote~=(status.earlyWrap==true) then
+        widgets.note:SetWordWrap(wrapNote)
+        status.earlyWrap=wrapNote
+    end
+    local noteHeight=wrapNote and 30 or 15
+    local height=footer+noteHeight+14
+    at(widgets.note,status,edge,footer,width-edge*2,noteHeight)
+    at(widgets.track,status,edge,footer+noteHeight+2,width-edge*2,4)
+    at(widgets.bar,status,edge,footer+noteHeight+2,width-edge*2,4)
     at(widgets.left,status,0,1,1,height-2)
     at(widgets.right,status,width-1,1,1,height-2)
     at(widgets.top,status,0,0,width,2)
@@ -213,7 +223,7 @@ local function draw(t)
     local unit=trip.partial and not trip.resumed and "SINCE RELOAD" or "ELAPSED"
     local note
     if trip.early then
-        note="Landing early"
+        note="Early landing requested"
     elseif trip.duration then
         seconds=math.max(0,trip.duration-elapsed)
         value=math.min(1,elapsed/trip.duration)
