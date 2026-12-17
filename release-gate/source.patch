@@ -1,267 +1,184 @@
---- a/NQT/DungeonPreparationEvidence.lua
-+++ b/NQT/DungeonPreparationEvidence.lua
-@@ -160,7 +160,7 @@
-         for _,r in ipairs(p[6]) do if not states[r[2]] then return end end
-         if seen~=#p[6] then return end
-     end
--    return {complete=allDone,allKills=killGoals>0 and killed==killGoals,states=states}
-+    return {complete=allDone,allKills=killGoals>0 and killed==killGoals,states=states,stockCounters=textOnly==true}
- end
- local cache=setmetatable({},{__mode="k"})
- local function progress(result,qid,p,owner,guid,stock)
-@@ -274,6 +274,30 @@
-     return changed==true
- end
- 
-+-- The signed Valthalak branches record a reusable tool and a separate
-+-- amulet objective. Display only what the current log still needs.
-+local function remainingAmulet(result,qid,p,owner,guid,stock,progress)
-+    if not stock or not progress.stockCounters or not progress.allKills then return end
-+    local stamp=f(result,"levelingOfferIdentity")
-+    local faction=f(stamp,"faction")
-+    if f(stamp,"owner")~=owner or f(stamp,"guid")~=guid
-+        or (faction~="Alliance" and faction~="Horde") or f(stamp,"level")~=f(result,"level")
-+        or f(f(result,"listedQuestIDs"),qid)~=true or f(f(result,"duplicateListedQuestIDs"),qid)
-+        or f(f(owner,"levelGuideTurnIns"),qid)==true
-+        or f(f(AT.ForeverQuestItemOrigins,p[3]),qid)~=2 then return end
-+    local rows=p[6]
-+    local n=#rows
-+    if (n~=3 and n~=4) or rows[1][1]~=1 or n==4 and rows[2][1]~=1 then return end
-+    local amulet,tool=rows[n-1],rows[n]
-+    if amulet[1]~=2 or (amulet[3]~=21984 and amulet[3]~=22048) or amulet[4]~=1
-+        or tool[1]~=2 or tool[3]~=p[3] or tool[4]~=1 then return end
-+    local needed,credited=progress.states[amulet[2]],progress.states[tool[2]]
-+    if f(needed,"done")~=false or f(needed,"amount")~=0
-+        or f(credited,"done")~=true or f(credited,"amount")~=1 then return end
-+    local name=f(AT.ForeverQuestItemNames,amulet[3])
-+    if ordinaryLabel(name) then return "Still needed: "..name.." (0/1)." end
-+end
-+
- -- Only exact current Browse row; nothing enters the ranking, map-click,
- -- dungeon entry or gear requirement logic. No scans or timers.
- function AT.GetDungeonPreparationEvidence(result,place,quest,status,arrival)
-@@ -350,7 +374,8 @@
-     end
-     if isHere and progress then
-         s.phase="objectives"
--        s.activeLabel=progress.allKills and p[7] or p[5]
-+        s.activeLabel=remainingAmulet(result,qid,p,owner,guid,stock,progress)
-+            or (progress.allKills and p[7] or p[5])
-         if qid==5127 then
-             local pike,body=progress.states[382240],progress.states[382241]
-             if pike.done and not body.done then s.activeLabel="The Soul Stained Pike is credited. Find the Unforged Rune Covered Breastplate."
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -2776,13 +2776,14 @@
-         dungeonBrowseRepeat.accepted[q]={owner=owner,guid=guid,faction=faction}
-     end
- end
--function dungeonBrowseRepeat.phase(q,d,place,row,owner,guid,faction,atLiveLevel)
-+function dungeonBrowseRepeat.phase(q,d,place,capture,owner,guid,faction,atLiveLevel)
-+    local row=type(capture)=="table" and capture.row
-     local receipt=dungeonBrowseRepeat.accepted[q]
-     if not (receipt and receipt.owner==owner and receipt.guid==guid and receipt.faction==faction
-         and atLiveLevel and place.id=="dungeon:dire maul" and field(d,3)==2557 and field(d,4)==81
-         and field(row,"questID")==q and validName(field(row,"title")) and field(row,"title")==field(d,9)
-         and field(row,"isHeader")==false and field(row,"isHidden")==false and field(row,"isTask")==false) then return end
--    return {id=q,row=row,receipt=receipt}
-+    return {id=q,row=row,index=capture.index,receipt=receipt}
- end
- function dungeonBrowseRepeat.read(evidence)
-     local q,receipt,row=evidence.id,evidence.receipt,evidence.row
-@@ -2797,6 +2798,14 @@
-     local log,native=field(row,"isComplete"),safe(Q.ReadyForTurnIn,q)
-     if (log==true or log==1) and (native==true or native==1) then return "ready" end
-     if (log==false or log==0) and (native==false or native==0) then return "inProgress" end
-+    -- Stock QuestInfo has an exact log index but no isComplete alias.
-+    -- A present but unreadable or conflicting alias is not stock absence.
-+    if log==nil and (native==true or native==false) and Q==C_QuestLog and getmetatable(row)==nil then
-+        local alias=rawget(row,"isComplete")
-+        if plain(alias) and alias==nil and field(row,"questLogIndex")==evidence.index then
-+            return native and "ready" or "inProgress"
-+        end
-+    end
- end
- end
- local WATER_POUCH_REPEAT=1878
-@@ -4223,7 +4232,7 @@
-             if positive(q) and AT.levelGuideBrowseRepeat.accepted[q] then
-                 local repeatRows=fieldPoints.currentDungeonRepeatRows or {}
-                 fieldPoints.currentDungeonRepeatRows=repeatRows
--                if repeatRows[q]~=nil then repeatRows[q]=false else repeatRows[q]=v end
-+                if repeatRows[q]~=nil then repeatRows[q]=false else repeatRows[q]={row=v,index=i} end
-             end
-             if fieldPoints.activeIntroRows and positive(q) and q==floor(q)
-                 and field(v,"isHeader")==false and field(v,"isHidden")==false then
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2020
-+## Version: 1.5.2021
+-## Version: 1.5.2021
++## Version: 1.5.2022
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/PlayerILVL.lua
-+++ b/NQT/PlayerILVL.lua
-@@ -2,7 +2,7 @@
- local frame,window,shortcut,scroll,body,summary,hooked
- local active,ownRequest=false,false
- local ordered,roster,cache,attempted,rows,retries={},{},{},{},{},{}
--local pending,timer,hover,nextInspect,rangeUntil,busyTimer
-+local pending,timer,hover,nextInspect,rangeUntil,busyTimer,groupInspectLease
- local generation=0
- local interval,timeout,ttl=2.25,4,120
- local worker,paint
-@@ -79,6 +79,7 @@
+--- a/NQT/TownServices.lua
++++ b/NQT/TownServices.lua
+@@ -629,7 +629,8 @@
+         row.specialty=nil
+     end
+     if receipt then
+-        near.searchScope={best=bestMap,capital=capital,chart=map,faction=faction,maps=C_Map,db=AT.db,character=AT.char}
++        near.searchScope={best=bestMap,capital=capital,chart=map,faction=faction,maps=C_Map,db=AT.db,
++            character=AT.char,role=role,group=group}
+     end
+     return near
  end
- local function rebuild(reset,proveHoverRoster)
-     ordered,roster={},{}
-+    if groupInspectLease then groupInspectLease.canceled=nil end
-     local self=add("player")
-     local count=safe(GetNumGroupMembers)
-     local n=finite(count) and math.max(0,math.min(40,math.floor(count))) or 0
-@@ -159,6 +160,13 @@
-     end)
+@@ -803,6 +804,13 @@
+     local b,bx,by=world(destination.map,destination.x,destination.y)
+     if a~=nil and a==b then return math.sqrt((ax-bx)^2+(ay-by)^2) end
  end
- local function tried(r) return attempted[r.guid] and attempted[r.guid]>now() end
-+local function spareFor(r)
-+    local lease=groupInspectLease
-+    if (retries[r.guid] or 0)==2 and lease and not lease.used and lease.canceled and lease.canceled[r.guid]==r
-+        and roster[r.guid]==r and lease.window==window and lease.character==AT.char and lease.settings==AT.db
-+        and AT.db and AT.db.enabled==true and AT.db.playerILVLEnabled==true then return lease end
++-- Keep the extra proof local to a tracked service with a known Stock pin.
++local function stockServiceArrivalOwner(w)
++    local owner=ownedNative
++    if same(w,w.stock) and same(w,owner)
++        and plain(OpenMap) and OpenMap==nil and plain(OpenMapAPI) and OpenMapAPI==nil
++        and plain(MapWiseAPI) and MapWiseAPI==nil then return owner end
 +end
-+local function attemptable(r) return (retries[r.guid] or 0)<2 or spareFor(r)~=nil end
- local function status(r)
-     if r.unit~="player" and safe(UnitIsConnected,r.unit)==false then return "Offline" end
-     local value=levelText(current(r))
-@@ -169,7 +177,7 @@
-     if combat() then return "After combat" end
-     if inspectBusy() then return "Inspect in use" end
-     if tried(r) then return "Unavailable" end
--    if (retries[r.guid] or 0)>=2 then return "Unavailable" end
-+    if not attemptable(r) then return "Unavailable" end
-     return "Waiting..."
+ local function watchArrival(w)
+     local after=C_Timer and C_Timer.After
+     if type(after)~="function" then return end
+@@ -812,7 +820,18 @@
+         if call(IsInInstance)==true then stopTrack(false);return end
+         if w.nativeUpdatePending then AT.GetTownServiceWaypoint() end
+         local distance=not w.nativeUpdatePending and townDistance(w) or nil
+-        if not w.nativeUpdatePending and AT.WaypointArrivalReached and AT.WaypointArrivalReached(w,distance) then
++        local arrived=not w.nativeUpdatePending and AT.WaypointArrivalReached and AT.WaypointArrivalReached(w,distance)
++        local owner=arrived and stockServiceArrivalOwner(w)
++        if owner then
++            local alive=call(UnitIsDeadOrGhost,"player")==false
++            if tracked~=w then return end
++            arrived=alive and rawequal(owner,stockServiceArrivalOwner(w))
++            if arrived and not rawequal(w.arrivalAliveOwner,owner) then w.arrivalSamples=nil end
++            w.arrivalAliveOwner=arrived and owner or nil
++        else
++            w.arrivalAliveOwner=nil
++        end
++        if arrived then
+             w.arrivalSamples=(w.arrivalSamples or 0)+1
+             if w.arrivalSamples>=2 then stopTrack(true);return end
+         else
+@@ -1069,8 +1088,23 @@
+         local r=list[rowIndex]
+         local b=resultButtons[i]
+         if not b then
++            local slot=i
+             b=button(listBody,"",function(self)
+-                if not self.lastConfirmed then AT.TrackTownService(self.result) end
++                if self.lastConfirmed or not self.result then return end
++                local active=activeResults
++                local scope=searching and active and active.reuse and active.list==results and results.searchScope
++                -- A fresh display can precede the next visible taxi redraw.
++                -- Confirm this exact Stock row before reading the click-time state.
++                if scope and window:IsShown() and self:IsShown() and not collapsed
++                    and active.first and active.list[active.first+slot-1]==self.result
++                    and scope.best==activeMap and scope.capital==activeCapital
++                    and scope.role==selected and scope.group==selectedGroup and scope.maps==C_Map
++                    and scope.db==AT.db and scope.character and scope.character==AT.char
++                    and AT.db and AT.db.enabled~=false and not (OpenMap or OpenMapAPI or MapWiseAPI) then
++                    local enabled=call(self.IsEnabled,self)
++                    if enabled==true and call(UnitOnTaxi,"player")==true then return end
++                end
++                AT.TrackTownService(self.result)
+             end);resultButtons[i]=b
+             b:SetHeight(36)
+             b.title:ClearAllPoints();b.title:SetPoint("TOPLEFT",7,-5)
+@@ -1165,25 +1199,27 @@
+     searchRecovery=nil
+     local repeatSearch=searching and selected==role and selectedGroup==group and results and #results>0
+     selected,selectedGroup=role,group
+-    if searching and not repeatSearch then
+-        results=nil
+-        refreshSearch()
+-    end
++    local newSearch=searching and not repeatSearch
++    if newSearch then results=nil end
+     resetResultsScroll=true
+-    render(repeatSearch)
++    render(repeatSearch,newSearch)
  end
- local bottomInset=20
-@@ -403,7 +411,7 @@
-     end
-     local function eligible(r)
-         return r and r.unit~="player" and not current(r) and not tried(r)
--            and (retries[r.guid] or 0)<2 and available(r)
-+            and attemptable(r) and available(r)
-     end
-     local r=hover and shown(GameTooltip) and tooltipUnit(GameTooltip)==hover.guid and roster[hover.guid]
-     if not eligible(r) then
-@@ -418,7 +426,7 @@
-             local future
-             for _,p in ipairs(ordered) do
-                 if p.unit~="player" and not current(p) and safe(UnitIsConnected,p.unit)~=false
--                    and (retries[p.guid] or 0)<2 then
-+                    and attemptable(p) then
-                     local due=tried(p) and math.max(.1,attempted[p.guid]-t) or 4
-                     future=future and math.min(future,due) or due
-                 end
-@@ -428,14 +436,46 @@
-         return
-     end
-     if t<(nextInspect or 0) then schedule(nextInspect-t);return end
-+    local tries=retries[r.guid] or 0
-+    local lease=shown(window) and safe(window.IsVisible,window)==true and groupInspectLease or nil
-+    if tries>=2 then
-+        if not lease or spareFor(r)~=lease then return end
-+        -- Spending is attached to the actual call, including a native refusal.
-+        lease.used=true
-+        lease.canceled=nil
-+    end
-     attempted[r.guid]=t+15
--    retries[r.guid]=(retries[r.guid] or 0)+1
--    pending={guid=r.guid,unit=r.unit,deadline=t+timeout}
-+    retries[r.guid]=tries+1
-+    local request={guid=r.guid,unit=r.unit,deadline=t+timeout,started=t,
-+        groupLease=lease,groupRoster=lease and roster or nil}
-+    pending=request
-     nextInspect=t+interval
--    ownRequest=true;local ok=pcall(NotifyInspect,r.unit);ownRequest=false
--    if not ok then pending=nil end
-+    ownRequest=true;local ok,result=pcall(NotifyInspect,r.unit);ownRequest=false
-+    if not ok then pending=nil
-+    elseif pending==request and plain(result) and (result==nil or result==true) then request.issued=true end
-     paint()
-     schedule(ok and timeout or interval)
+ local function sameSearchScope(scope,map,capital)
+     return scope and finite(map) and scope.best==map and scope.capital==capital
+         and scope.maps==C_Map and scope.db==AT.db and scope.character and scope.character==AT.char
+ end
+-render=function(repeatSearch)
++local function sameSearchSample(scope,map,capital,chart,instance)
++    return instance==false and sameSearchScope(scope,map,capital)
++        and finite(chart) and scope.chart==chart and scope.role==selected and scope.group==selectedGroup
++        and scope.faction>0
 +end
-+local function preserveCombatRetry()
-+    local request=pending
-+    local lease=request and request.groupLease
-+    if not (request and request.issued and lease and lease==groupInspectLease and not lease.used
-+        and lease.character==AT.char and lease.settings==AT.db and lease.window==window
-+        and AT.db and AT.db.enabled==true and AT.db.playerILVLEnabled==true
-+        and request.groupRoster==roster and shown(window)
-+        and not (lease.canceled and lease.canceled[request.guid])) then return end
-+    local row=roster[request.guid]
-+    local tries=retries[request.guid]
-+    if not (row and row.unit==request.unit and tries and tries>0 and tries<=2
-+        and safe(window.IsVisible,window)==true and combat() and not inspectBusy()) then return end
-+    local t=now()
-+    if not (finite(t) and t>=request.started and t<request.deadline and id(row.unit)==request.guid
-+        and pending==request and groupInspectLease==lease and not lease.used
-+        and request.groupRoster==roster and roster[request.guid]==row
-+        and lease.character==AT.char and lease.settings==AT.db and retries[request.guid]==tries) then return end
-+    -- Remember eligibility, not a shared spend. Ordinary successes still win.
-+    lease.canceled=lease.canceled or {}
-+    lease.canceled[request.guid]=row
- end
- local function event(_,e,guid)
-     if not active then return end
-@@ -456,6 +496,8 @@
-             if value then
-                 cache[guid]={value=value,untilTime=now()+ttl}
-                 retries[guid]=nil
-+                local proof=groupInspectLease and groupInspectLease.canceled
-+                if proof then proof[guid]=nil end
++render=function(repeatSearch,newSearch,zoneChanged)
+     if not window or layoutChanging or not window:IsShown() then return end
+-    local map,capital,zone,sample
+-    if repeatSearch then
+-        -- Use the current pose once for both window context and this explicit search.
+-        local _,x,y,instance,chart
++    local map,capital,zone,x,y,instance,chart
++    if searching then
++        -- Use the same native pose read for context and an explicitly chosen category.
++        local _
+         map,capital,_,zone,x,y,instance,chart=player()
+-        sample={best=map,capital=capital,chart=chart,x=x,y=y,instance=instance}
+     else
+         map,capital,zone=AT.GetTownServiceContext()
+     end
+@@ -1197,31 +1233,37 @@
+     if searching then
+         local taxi=call(UnitOnTaxi,"player")
+         local inTransit=taxi==true
+-        if inTransit then searchRecovery=nil end
+-        if repeatSearch then
++        if inTransit then
++            searchRecovery=nil
++            searchError,searchRetries="Waiting for landing.",nil
++            if not collapsed then
++                local scope=results and results.searchScope
++                if sameSearchSample(scope,map,capital,chart,instance)
++                    and (searchInTransit and results.lastConfirmed and not repeatSearch and not zoneChanged
++                        or scope.faction==side()) then
++                    results.lastConfirmed=true
++                else
++                    results=nil
++                end
++            elseif not searchInTransit and results then
++                -- A pre-flight position retry is not a verified taxi snapshot.
++                results.lastConfirmed=nil
++            end
++        elseif repeatSearch or newSearch then
+             local scope=results and results.searchScope
+-            local missing=not point(sample.chart,sample.x,sample.y)
+-            local mayKeep=(inTransit or taxi==false and missing)
+-                and sample.instance==false and sameSearchScope(scope,map,capital)
+-                and finite(sample.chart) and scope.chart==sample.chart
+-                and scope.faction>0 and scope.faction==side()
+-            if mayKeep then
++            if repeatSearch and taxi==false and not point(chart,x,y)
++                and sameSearchSample(scope,map,capital,chart,instance) and scope.faction==side() then
+                 results.lastConfirmed=true
+-                -- The existing landing redraw (taxi) or bounded pose retry (ground) replaces these rows.
+-                if inTransit then searchRetries=nil else searchRetries=3 end
++                searchRetries=3
+             else
+                 results=nil
+-                if inTransit then
+-                    searchError,searchRetries="Waiting for landing.",nil
+-                else
+-                    refreshSearch(false,nil,sample)
+-                end
++                refreshSearch(false,nil,{best=map,capital=capital,chart=chart,x=x,y=y,instance=instance})
              end
+         else
+             if results and results.lastConfirmed and (not sameSearchScope(results.searchScope,map,capital) or taxi==nil) then
+                 results=nil
+             end
+-            if selected and not inTransit and (changed or searchInTransit) then refreshSearch() end
++            if selected and (changed or searchInTransit) then refreshSearch() end
          end
-         paintHover();paint();schedule()
-@@ -468,6 +510,7 @@
-         if pending and not roster[pending.guid] then pending=nil;clearTimer() end
+         searchInTransit=inTransit
      end
-     if e=="PLAYER_REGEN_DISABLED" then
-+        preserveCombatRetry()
-         pending=nil;clearTimer()
-         local scope=textPrefs.keyboardOwner
-         textPrefs.keyboardOwner=nil
-@@ -525,6 +568,7 @@
-     end
-     refresh:SetScript("OnClick",function()
-         -- Keep any in-flight request so a stale reply cannot satisfy a new one.
-+        if shown(window) then groupInspectLease={window=window,character=AT.char,settings=AT.db} end
-         rebuild(true)
-         if pending and roster[pending.guid] then attempted[pending.guid]=now()+15;retries[pending.guid]=1 end
-         rangeUntil=now()+60
-@@ -621,6 +665,7 @@
-     end
-     showTextDrawer(false)
-     window:SetScript("OnHide",function()
-+        groupInspectLease=nil
-         showTextDrawer(false)
-         rangeUntil=nil;finishResize()
-         if frame.UnregisterEvent then frame:UnregisterEvent("UNIT_IN_RANGE_UPDATE") end
-@@ -656,6 +701,7 @@
-     end
-     rangeUntil=now()+60
-     pcall(frame.RegisterEvent,frame,"UNIT_IN_RANGE_UPDATE")
-+    groupInspectLease={window=window,character=AT.char,settings=AT.db}
-     window:Show()
-     textPrefs.pct=textPercent(AT.char and AT.char.playerILVLTextScale)
-     textPrefs.slider:SetValue(textPrefs.pct)
-@@ -687,7 +733,7 @@
-         if fs and shown(GameTooltip) and tooltipUnit(GameTooltip)==h.guid and safe(fs.GetText,fs)==h.text then
-             fs:SetText("")
+@@ -1576,7 +1618,7 @@
+         if e=="ZONE_CHANGED" or e=="ZONE_CHANGED_NEW_AREA" or e=="PLAYER_ENTERING_WORLD" or e=="ZONE_CHANGED_INDOORS" then
+             query=nil
+             if tracked and call(IsInInstance)==true then stopTrack(false) end
+-            render()
++            render(nil,nil,true)
          end
--        active=false;generation=generation+1;clearTimer();pending=nil;hover=nil
-+        active=false;generation=generation+1;clearTimer();pending=nil;hover=nil;groupInspectLease=nil
-         frame:UnregisterAllEvents()
-         if window then window:Hide() end
-         if shortcut then shortcut:Hide() end
+     end)
+     return true
