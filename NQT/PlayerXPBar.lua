@@ -132,8 +132,11 @@ function AT.RefreshPlayerXPBar()
         after(container,"ApplyPendingBarToShow")
     end
     local bar, layer, native = xpTarget(manager)
+    -- Keep the native visibility hooks armed, but don't sample XP until
+    -- there is a current XP text region to render.
+    if not bar then restore();return end
     local shownPercent = percent(UnitXP("player"), UnitXPMax("player"))
-    if not bar or not shownPercent then restore();return end
+    if not shownPercent then restore();return end
     local label = labels[layer]
     if not label then
         label = layer:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall",7)
@@ -150,14 +153,17 @@ function AT.RefreshPlayerXPBar()
     if not font or font == "" or label:SetFont(font,size,"OUTLINE")==false then
         restore();return
     end
+    local nativeAlpha
     if editedNative ~= native then
         restore()
-        editedNative, originalAlpha = native, native:GetAlpha()
-    elseif native:GetAlpha() ~= 0 then
-        originalAlpha = native:GetAlpha()
+        nativeAlpha = native:GetAlpha()
+        editedNative, originalAlpha = native, nativeAlpha
+    else
+        nativeAlpha = native:GetAlpha()
+        if nativeAlpha ~= 0 then originalAlpha = nativeAlpha end
     end
     label:SetText(shownPercent .. "%")
-    native:SetAlpha(0)
+    if nativeAlpha ~= 0 then native:SetAlpha(0) end
     label:Show()
     shownLabel = label
 end

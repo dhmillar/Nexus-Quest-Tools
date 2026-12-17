@@ -9095,23 +9095,150 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
     end)
     if parent.fieldGuide and parent.fieldGuide.StyleAction then parent.fieldGuide.StyleAction(pane.resume,false) end
     pane.resume:Hide()
+    -- This signed object is in Stranglethorn, though the quest's catalog
+    -- category remains Riverglades. Admit only the exact unfinished
+    -- native row for a text next action; never reuse the giver as a target.
+    local function crossChartObjectText(q,a,s,map,list,guid,raw)
+        if q.id~=95322 or a.map~=2548 or a.id~="zone:2548" or map~=1434 or raw~=map
+            or s.currentPlaceID~="zone:1434" or s.rawPlayerMap~=raw or q.journeyNativeMap~=map
+            or not (s.completed and s.completed[95295]==true and s.completed[q.id]==false)
+            or not (ordinary(list) and type(list)=="table" and #list==1) then return end
+        local stamp=s.levelingOfferIdentity
+        if not (stamp and stamp.owner==AT.char and stamp.guid==guid and stamp.level==s.level
+            and stamp.rawMapID==raw) then return end
+        local data=AT.ForeverLevelGuideQuests
+        local d=data and data[q.id]
+        local template=d and d[10]
+        local chain=AT.NQTDB and AT.NQTDB.GuideChainPredecessors
+        chain=chain and chain[q.id]
+        local objective=AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[q.id]
+        if not (d and d[3]==16591 and d[4]==0 and d[9]==q.name and q.name=="Get the Goods"
+            and type(chain)=="table" and #chain==1 and chain[1]==95295
+            and type(template)=="table" and #template==1 and template[1][1]==3
+            and template[1][2]==0 and template[1][3]==1
+            and objective=="Find the Bloodsail Trunk outside of Booty Bay in Stranglethorn Vale.") then return end
+        for i in pairs(list) do if i~=1 then return end end
+        local o=list[1]
+        if not (ordinary(o) and type(o)=="table" and ordinary(o.type) and (o.type=="object" or o.type=="gameObject")
+            and ordinary(o.finished) and o.finished==false
+            and ordinary(o.numFulfilled) and o.numFulfilled==0 and ordinary(o.numRequired) and o.numRequired==1
+            and ordinary(o.text) and (o.text=="Bloodsail Trunk examined" or o.text=="Bloodsail Trunk examined: 0/1")) then return end
+        for _,k in ipairs({"objectiveID","objectiveId"}) do
+            if not ordinary(o[k]) or o[k]~=nil and o[k]~=470256 then return end
+        end
+        for _,k in ipairs({"objectID","objectId"}) do
+            if not ordinary(o[k]) or o[k]~=nil and o[k]~=639870 then return end
+        end
+        for _,k in ipairs({"npcID","creatureID","monsterID","itemID","itemId"}) do
+            if not ordinary(o[k]) or o[k]~=nil then return end
+        end
+        local locale,version,build=read(GetLocale),read(GetBuildInfo)
+        if (locale~="enUS" and locale~="enGB") or version~="1.60.1"
+            or not ordinary(build) or (type(build)~="string" and type(build)~="number") then return end
+        build=tonumber(build)
+        if build~=71139 and build~=71309 and build~=71346 then return end
+        return objective,stamp
+    end
+    -- These two authored exploration variants retain the Hyjal story
+    -- category while their single remaining objective is on another
+    -- verified outdoor chart. Bound by exact native objective identity
+    -- and the independent recorded object's chart, not the quest title.
+    local explorationStages={
+        [93510]={1433,654126,"0000000100000055",477683,40407,"Tobin's spot on Lake Everstill visited",
+            "Find the anchor on Lake Everstill the War Veteran remembers from childhood.",
+            "Find the shoreline anchor at Lake Everstill in Redridge Mountains."},
+        [92101]={1441,652438,"00000002000000aa",466710,40396,"Tobin's spot visited",
+            "Find the Veteran of the Third War's markings of significance on the Great Lift.",
+            "Look for the carvings at the bottom of the Great Lift in Thousand Needles."},
+    }
+    local function crossChartExplorationText(q,a,s,map,list,guid,raw,p)
+        if a.map~=2482 or a.id~="zone:2482" or p[1]~=map or raw~=map
+            or s.currentPlaceID~="zone:"..map or s.rawPlayerMap~=raw or q.journeyNativeMap~=map
+            or not (s.completed and s.completed[q.id]==false)
+            or not (ordinary(list) and type(list)=="table" and #list==2) then return end
+        local stamp=s.levelingOfferIdentity
+        if not (stamp and stamp.owner==AT.char and stamp.guid==guid
+            and stamp.level==s.level and stamp.rawMapID==raw) then return end
+        local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id]
+        local t=d and d[10]
+        local r=AT.ForeverSupplementalTurnInReferences and AT.ForeverSupplementalTurnInReferences[q.id]
+        local ref=type(r)=="table" and #r==1 and r[1]
+        if not (d and d[3]==616 and d[4]==0 and d[5]==p[3] and d[9]==q.name
+            and type(t)=="table" and #t==1 and t[1][1]==2 and t[1][2]==274795 and t[1][3]==1
+            and type(ref)=="table" and ref[1]==map and ref[4]==2 and ref[5]==p[2]
+            and AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[q.id]==p[7]) then return end
+        local _,_,race=read(UnitRace,"player")
+        local side=stamp.faction=="Alliance" and 1 or stamp.faction=="Horde" and 2
+        if not (side and id(race) and (race<=64 or race==95 or race==96)
+            and read(AT.QuestCatalogRaceAllows,p[3],race,side)==true) then return end
+        local seenItem,seenTrigger
+        for i,o in pairs(list) do
+            if (i~=1 and i~=2) or not (ordinary(o) and type(o)=="table"
+                and ordinary(o.type) and ordinary(o.text) and ordinary(o.finished)
+                and ordinary(o.numRequired) and ordinary(o.numFulfilled)) then return end
+            local function aliases(keys,want)
+                for _,k in ipairs(keys) do
+                    local v=o[k]
+                    if not ordinary(v) or v~=nil and v~=want then return false end
+                end
+                return true
+            end
+            if not (aliases({"questID","questId"},q.id)
+                and aliases({"npcID","npcId","creatureID","creatureId","monsterID","monsterId","unitID","unitId",
+                    "criteriaID","criteriaId","criteriaTreeID","criteriaTreeId"},nil)) then return end
+            if not seenItem and o.type=="item" and o.finished==true and o.numRequired==1 and o.numFulfilled==1
+                and (o.text=="Embroidered Scabbard" or o.text=="Embroidered Scabbard: 1/1")
+                and aliases({"itemID","itemId","objectID","objectId"},274795)
+                and aliases({"areaTriggerID","areaTriggerId","triggerID","triggerId"},nil)
+                and aliases({"objectiveID","objectiveId"},nil)
+                and aliases({"objectiveType","typeID","typeId"},1) then
+                seenItem=true
+            elseif not seenTrigger and (o.type=="event" or o.type=="areaTriggerEnter"
+                or o.type=="areatrigger" or o.type=="areaTrigger") and o.finished==false and o.numFulfilled==0
+                and (o.numRequired==0 or o.numRequired==1)
+                and (o.text==p[6] or o.text==p[6]..": 0/"..o.numRequired)
+                and aliases({"itemID","itemId"},nil)
+                and aliases({"objectiveID","objectiveId"},p[4])
+                and aliases({"objectID","objectId","areaTriggerID","areaTriggerId","triggerID","triggerId"},p[5])
+                and aliases({"objectiveType","typeID","typeId"},19) then
+                seenTrigger=true
+            else return end
+        end
+        if not (seenItem and seenTrigger) then return end
+        local locale,version,build=read(GetLocale),read(GetBuildInfo)
+        if (locale~="enUS" and locale~="enGB") or version~="1.60.1"
+            or not ordinary(build) or (type(build)~="string" and type(build)~="number") then return end
+        build=tonumber(build)
+        if build~=71139 and build~=71309 and build~=71346 then return end
+        return p[8],stamp,p[6]
+    end
     -- A live quest's own map may be known while the game has no
     -- actionable POI. Allow a short, text-only next action for that exact
     -- held objective, not a destination, new offer, or XP forecast.
-    local function maplessObjective(q,a,s,map,list)
+    local function maplessObjective(q,a,s,map,list,guid,raw)
         local Q=C_QuestLog
         local quest=q.id
-        if not (q.eligible==true and q.status=="In log" and a.map==map
-            and a.id==s.currentPlaceID and q.journeyNativeMap==map
+        local localRow=a.map==map and a.id==s.currentPlaceID
+        local crossText,crossOwner,crossObjective
+        if not localRow then
+            local stage=explorationStages[quest]
+            if stage then crossText,crossOwner,crossObjective=crossChartExplorationText(q,a,s,map,list,guid,raw,stage)
+            else crossText,crossOwner=crossChartObjectText(q,a,s,map,list,guid,raw) end
+        end
+        if not (q.eligible==true and q.status=="In log" and (localRow or crossText) and q.journeyNativeMap==map
             and not (q.journeyLocalObjectiveMap or q.journeyReadyElsewhere
                 or q.journeyWingMap or q.journeyBrowseMap or q.journeySplitDungeonProgress
                 or dungeonKind(quest,a) or s.retiredPending and s.retiredPending[quest])
             and read(IsIndoors)==false
             and read(AT.GetLevelGuidePlayerZoneChart,read(Q and Q.GetQuestUiMapID,quest,false))==map
-            and read(Q and Q.IsQuestFlaggedCompleted,quest)==false
-            and read(Q and Q.IsFailed,quest)~=true and read(Q and Q.IsQuestDisabledForSession,quest)~=true) then return end
+            and read(Q and Q.IsQuestFlaggedCompleted,quest)==false) then return end
+        local failed=read(Q and Q.IsFailed,quest)
+        if failed==true or crossText and failed~=false then return end
+        local disabled=read(Q and Q.IsQuestDisabledForSession,quest)
+        if disabled==true or crossText and disabled~=false then return end
         local faction=read(UnitFactionGroup,"player")
         if faction~="Alliance" and faction~="Horde" then return end
+        if crossOwner and crossOwner.faction~=faction then return end
         local index=read(Q and Q.GetLogIndexForQuestID,quest)
         local row=id(index) and read(Q and Q.GetInfo,index)
         if not (type(row)=="table" and id(row.questID) and row.questID==quest
@@ -9125,6 +9252,13 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         local advice=read(AT.ReadLevelGuideGroupAdvice,quest)
         local team=advice==true and "Group recommended. "
             or id(advice) and advice>(s.size or 1) and ("Group of %d suggested. "):format(advice) or nil
+        if crossText then
+            if ready~=false or team or row.isHeader~=false or row.isHidden~=false
+                or not ordinary(row.isTask) or row.isTask==true
+                or (row.isComplete~=nil and row.isComplete~=false and row.isComplete~=0) then return end
+            return {map=map,textOnly=true,objective=crossObjective or "Bloodsail Trunk examined: 0/1",hint=crossText,
+                faction=faction,passiveCrossObject=true}
+        end
         if type(list)~="table" or #list==0 or #list>24 then return end
         local first,detail,detailObjective
         for i,o in ipairs(list) do
@@ -9332,7 +9466,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         if not (guid and AT.db and AT.db.enabled and id(map) and s.level==read(AT.GetLiveLevelGuideLevel)
             and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
             and read(AT.GetLevelGuidePlayerZoneChart,raw)==map) then return end
-        local best,stalled,reputation
+        local best,stalled,reputation,crossCandidate
         local reactions={}
         for _,a in ipairs(only and {only.place} or s.places or {}) do
             if a.kind=="zone" then
@@ -9364,7 +9498,16 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
                             if settled then phase,data="awaiting_hand_in",{map=map,textOnly=true,settled=settled} end
                         end
                         if not data then
-                            if phase=="objectives" then data=maplessObjective(q,a,s,map,objectives)
+                            if phase=="objectives" then
+                                if a.map==map and a.id==s.currentPlaceID then
+                                    data=maplessObjective(q,a,s,map,objectives,guid,raw)
+                                elseif not only and (q.id==95322
+                                    or explorationStages[q.id] and explorationStages[q.id][1]==map) then
+                                    -- Wait to check this text-only fallback until
+                                    -- ordinary local work has had its opportunity.
+                                    if crossCandidate==nil then crossCandidate={quest=q,place=a,objectives=objectives}
+                                    else crossCandidate=false end
+                                end
                             elseif phase=="turn_in" then data=maplessReady(q,a,s,map) end
                         end
                         local actor=data and safeTitle(data.actor)
@@ -9401,6 +9544,15 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
                     or best.objective
             end
             best.nativeData,best.nativeRows=nil,nil
+        end
+        if not (best or stalled or reputation) and crossCandidate then
+            local q,a=crossCandidate.quest,crossCandidate.place
+            local data=maplessObjective(q,a,s,map,crossCandidate.objectives,guid,raw)
+            if data and data.passiveCrossObject then
+                best={id=q.id,phase="objectives",map=map,raw=raw,level=s.level,name=q.name,
+                    owner=AT.char,guid=guid,objective=data.objective,hint=data.hint,textOnly=true,
+                    faction=data.faction,xp=0,quest=q,place=a,passiveCrossObject=true}
+            end
         end
         return best,stalled,reputation
     end
@@ -9552,6 +9704,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         local function pulseScope()
             local s,Q=w.result,C_QuestLog
             local active=pane.work
+            if active and active.passiveCrossObject then return end
             local stamp=s and s.levelingOfferIdentity
             local scope=frame.areaMode=="leveling" and frame:GetLevelingColdScope()
             if not (scope and active and pane:IsVisible() and pane.census==s and stamp and Q

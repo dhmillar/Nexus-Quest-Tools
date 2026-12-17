@@ -781,10 +781,19 @@ local function makeControls(browse)
     f.ready:SetSize(96,browse.SendMessageButton:GetHeight());f.ready:SetText("Ask to join");f.ready:Hide()
     f.feedback=browse:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
     f.feedback:SetPoint("BOTTOM",f.ready,"TOP",0,4);f.feedback:Hide()
+    local feedbackTicket
     f.ready:SetScript("OnClick",function()
         local _,why=sendReady(readyRow(browse))
+        local ticket={}
+        feedbackTicket=ticket
         f.feedback:SetText(why);f.feedback:Show()
-        if C_Timer and C_Timer.After then C_Timer.After(3,function()f.feedback:Hide()end) end
+        if C_Timer and C_Timer.After then
+            C_Timer.After(3,function()
+                if feedbackTicket~=ticket then return end
+                feedbackTicket=nil
+                f.feedback:Hide()
+            end)
+        end
     end)
     f.ready:SetScript("OnEnter",function(self)
         local row=readyRow(browse)
@@ -797,7 +806,10 @@ local function makeControls(browse)
     end)
     f.ready:SetScript("OnLeave",function()if GameTooltip then GameTooltip:Hide()end end)
     if f.ready.SetMotionScriptsWhileDisabled then f.ready:SetMotionScriptsWhileDisabled(true) end
-    f:SetScript("OnHide",function()search:ClearFocus();f.feedback:Hide()end)
+    f:SetScript("OnHide",function()
+        feedbackTicket=nil
+        search:ClearFocus();f.feedback:Hide()
+    end)
     return f
 end
 -- NQT owns the window and its content layout. WoW's original fixed root

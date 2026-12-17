@@ -2,6 +2,9 @@ local _, AT = ...
 local frame, prompt, offer, accepted
 local elapsed, seenItem, ignored, stock = 0, nil, {}, {}
 local periodic, nextMerchantScan = 1, nil
+local stockListening=false
+local stockEvents={"PLAYER_ENTERING_WORLD","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED",
+    "BAG_UPDATE_DELAYED","PLAYER_EQUIPMENT_CHANGED","UNIT_INVENTORY_CHANGED","MERCHANT_SHOW","MERCHANT_UPDATE","MERCHANT_CLOSED"}
 local anchorElapsed, anchorX, anchorY = 0, nil, nil
 local nearbyYards = 100
 local maxMerchants, merchantOrder = 128, {}
@@ -26,6 +29,26 @@ end
 local function enabled()
     local _, class = call(UnitClass,"player")
     return class=="HUNTER" and AT.db and AT.db.enabled~=false and AT.db.hunterAmmoVendorEnabled==true
+end
+local function explicitOptOut()
+    local db=AT.db
+    return plain(db) and type(db)=="table" and
+        (plain(db.enabled) and db.enabled==false
+            or plain(db.hunterAmmoVendorEnabled) and db.hunterAmmoVendorEnabled==false)
+end
+local function listenStock(wanted)
+    if stockListening==wanted then return end
+    stockListening=wanted
+    local method
+    if wanted then method=frame.RegisterEvent else method=frame.UnregisterEvent end
+    for _,event in ipairs(stockEvents) do call(method,frame,event) end
+end
+local function sleepWhenSettled()
+    -- Keep the existing native cleanup path for a prior protected prompt.
+    -- Unknown visibility or a still-armed user click is not clean shutdown.
+    if not explicitOptOut() then return end
+    local settled=not offer and not accepted and prompt and call(prompt.IsShown,prompt)==false
+    listenStock(not settled)
 end
 local function lowAmmo()
     if not enabled() then return end
@@ -265,6 +288,7 @@ end
 
 function AT.RefreshHunterAmmoVendor()
     if not frame then return end
+    if not explicitOptOut() then listenStock(true) end
     local active=enabled()
     frame:SetScript("OnUpdate",active and function(_,dt)
         elapsed=elapsed+dt
@@ -278,6 +302,7 @@ function AT.RefreshHunterAmmoVendor()
     else call(frame.UnregisterEvent,frame,"NAME_PLATE_UNIT_ADDED") end
     elapsed,anchorElapsed=0,0
     refresh()
+    sleepWhenSettled()
 end
 function AT.InitHunterAmmoVendor()
     if frame or not CreateFrame then return end
@@ -354,11 +379,8 @@ function AT.InitHunterAmmoVendor()
         if offer then ignored[offer.key]=true end
         hide()
     end)
-    for _, event in ipairs({"PLAYER_ENTERING_WORLD","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED",
-        "BAG_UPDATE_DELAYED","PLAYER_EQUIPMENT_CHANGED","UNIT_INVENTORY_CHANGED","MERCHANT_SHOW","MERCHANT_UPDATE","MERCHANT_CLOSED"}) do
-        call(frame.RegisterEvent,frame,event)
-    end
     frame:SetScript("OnEvent",function(_,event,unit)
+        if not stockListening and explicitOptOut() then return end
         if event=="UNIT_INVENTORY_CHANGED" and unit~="player" then return end
         if event=="NAME_PLATE_UNIT_ADDED" then
             if offer then position() end
@@ -382,6 +404,7 @@ function AT.InitHunterAmmoVendor()
             AT.RefreshHunterAmmoVendor()
         else
             refresh()
+            if event=="PLAYER_REGEN_ENABLED" then sleepWhenSettled() end
         end
     end)
     AT.RefreshHunterAmmoVendor()
