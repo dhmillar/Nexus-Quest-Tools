@@ -2,7 +2,7 @@ local _,AT=...
 local frame,window,shortcut,scroll,body,summary,hooked
 local active,ownRequest=false,false
 local ordered,roster,cache,attempted,rows,retries={},{},{},{},{},{}
-local pending,timer,hover,nextInspect,rangeUntil,busyTimer
+local pending,timer,hover,nextInspect,rangeUntil,busyTimer,groupInspectLease
 local generation=0
 local interval,timeout,ttl=2.25,4,120
 local worker,paint
@@ -79,6 +79,7 @@ local function add(unit)
 end
 local function rebuild(reset,proveHoverRoster)
     ordered,roster={},{}
+    if groupInspectLease then groupInspectLease.canceled=nil end
     local self=add("player")
     local count=safe(GetNumGroupMembers)
     local n=finite(count) and math.max(0,math.min(40,math.floor(count))) or 0
@@ -159,6 +160,13 @@ local function movable(f,key,x,y,handle)
     end)
 end
 local function tried(r) return attempted[r.guid] and attempted[r.guid]>now() end
+local function spareFor(r)
+    local lease=groupInspectLease
+    if (retries[r.guid] or 0)==2 and lease and not lease.used and lease.canceled and lease.canceled[r.guid]==r
+        and roster[r.guid]==r and lease.window==window and lease.character==AT.char and lease.settings==AT.db
+        and AT.db and AT.db.enabled==true and AT.db.playerILVLEnabled==true then return lease end
+end
+local function attemptable(r) return (retries[r.guid] or 0)<2 or spareFor(r)~=nil end
 local function status(r)
     if r.unit~="player" and safe(UnitIsConnected,r.unit)==false then return "Offline" end
     local value=levelText(current(r))
@@ -169,7 +177,7 @@ local function status(r)
     if combat() then return "After combat" end
     if inspectBusy() then return "Inspect in use" end
     if tried(r) then return "Unavailable" end
-    if (retries[r.guid] or 0)>=2 then return "Unavailable" end
+    if not attemptable(r) then return "Unavailable" end
     return "Waiting..."
 end
 local bottomInset=20
@@ -403,7 +411,7 @@ worker=function()
     end
     local function eligible(r)
         return r and r.unit~="player" and not current(r) and not tried(r)
-            and (retries[r.guid] or 0)<2 and available(r)
+            and attemptable(r) and available(r)
     end
     local r=hover and shown(GameTooltip) and tooltipUnit(GameTooltip)==hover.guid and roster[hover.guid]
     if not eligible(r) then
@@ -418,7 +426,7 @@ worker=function()
             local future
             for _,p in ipairs(ordered) do
                 if p.unit~="player" and not current(p) and safe(UnitIsConnected,p.unit)~=false
-                    and (retries[p.guid] or 0)<2 then
+                    and attemptable(p) then
                     local due=tried(p) and math.max(.1,attempted[p.guid]-t) or 4
                     future=future and math.min(future,due) or due
                 end
@@ -428,14 +436,46 @@ worker=function()
         return
     end
     if t<(nextInspect or 0) then schedule(nextInspect-t);return end
+    local tries=retries[r.guid] or 0
+    local lease=shown(window) and safe(window.IsVisible,window)==true and groupInspectLease or nil
+    if tries>=2 then
+        if not lease or spareFor(r)~=lease then return end
+        -- Spending is attached to the actual call, including a native refusal.
+        lease.used=true
+        lease.canceled=nil
+    end
     attempted[r.guid]=t+15
-    retries[r.guid]=(retries[r.guid] or 0)+1
-    pending={guid=r.guid,unit=r.unit,deadline=t+timeout}
+    retries[r.guid]=tries+1
+    local request={guid=r.guid,unit=r.unit,deadline=t+timeout,started=t,
+        groupLease=lease,groupRoster=lease and roster or nil}
+    pending=request
     nextInspect=t+interval
-    ownRequest=true;local ok=pcall(NotifyInspect,r.unit);ownRequest=false
-    if not ok then pending=nil end
+    ownRequest=true;local ok,result=pcall(NotifyInspect,r.unit);ownRequest=false
+    if not ok then pending=nil
+    elseif pending==request and plain(result) and (result==nil or result==true) then request.issued=true end
     paint()
     schedule(ok and timeout or interval)
+end
+local function preserveCombatRetry()
+    local request=pending
+    local lease=request and request.groupLease
+    if not (request and request.issued and lease and lease==groupInspectLease and not lease.used
+        and lease.character==AT.char and lease.settings==AT.db and lease.window==window
+        and AT.db and AT.db.enabled==true and AT.db.playerILVLEnabled==true
+        and request.groupRoster==roster and shown(window)
+        and not (lease.canceled and lease.canceled[request.guid])) then return end
+    local row=roster[request.guid]
+    local tries=retries[request.guid]
+    if not (row and row.unit==request.unit and tries and tries>0 and tries<=2
+        and safe(window.IsVisible,window)==true and combat() and not inspectBusy()) then return end
+    local t=now()
+    if not (finite(t) and t>=request.started and t<request.deadline and id(row.unit)==request.guid
+        and pending==request and groupInspectLease==lease and not lease.used
+        and request.groupRoster==roster and roster[request.guid]==row
+        and lease.character==AT.char and lease.settings==AT.db and retries[request.guid]==tries) then return end
+    -- Remember eligibility, not a shared spend. Ordinary successes still win.
+    lease.canceled=lease.canceled or {}
+    lease.canceled[request.guid]=row
 end
 local function event(_,e,guid)
     if not active then return end
@@ -456,6 +496,8 @@ local function event(_,e,guid)
             if value then
                 cache[guid]={value=value,untilTime=now()+ttl}
                 retries[guid]=nil
+                local proof=groupInspectLease and groupInspectLease.canceled
+                if proof then proof[guid]=nil end
             end
         end
         paintHover();paint();schedule()
@@ -468,6 +510,7 @@ local function event(_,e,guid)
         if pending and not roster[pending.guid] then pending=nil;clearTimer() end
     end
     if e=="PLAYER_REGEN_DISABLED" then
+        preserveCombatRetry()
         pending=nil;clearTimer()
         local scope=textPrefs.keyboardOwner
         textPrefs.keyboardOwner=nil
@@ -525,6 +568,7 @@ local function makeWindow()
     end
     refresh:SetScript("OnClick",function()
         -- Keep any in-flight request so a stale reply cannot satisfy a new one.
+        if shown(window) then groupInspectLease={window=window,character=AT.char,settings=AT.db} end
         rebuild(true)
         if pending and roster[pending.guid] then attempted[pending.guid]=now()+15;retries[pending.guid]=1 end
         rangeUntil=now()+60
@@ -621,6 +665,7 @@ local function makeWindow()
     end
     showTextDrawer(false)
     window:SetScript("OnHide",function()
+        groupInspectLease=nil
         showTextDrawer(false)
         rangeUntil=nil;finishResize()
         if frame.UnregisterEvent then frame:UnregisterEvent("UNIT_IN_RANGE_UPDATE") end
@@ -656,6 +701,7 @@ function AT.TogglePlayerILVL()
     end
     rangeUntil=now()+60
     pcall(frame.RegisterEvent,frame,"UNIT_IN_RANGE_UPDATE")
+    groupInspectLease={window=window,character=AT.char,settings=AT.db}
     window:Show()
     textPrefs.pct=textPercent(AT.char and AT.char.playerILVLTextScale)
     textPrefs.slider:SetValue(textPrefs.pct)
@@ -687,7 +733,7 @@ function AT.RefreshPlayerILVL()
         if fs and shown(GameTooltip) and tooltipUnit(GameTooltip)==h.guid and safe(fs.GetText,fs)==h.text then
             fs:SetText("")
         end
-        active=false;generation=generation+1;clearTimer();pending=nil;hover=nil
+        active=false;generation=generation+1;clearTimer();pending=nil;hover=nil;groupInspectLease=nil
         frame:UnregisterAllEvents()
         if window then window:Hide() end
         if shortcut then shortcut:Hide() end

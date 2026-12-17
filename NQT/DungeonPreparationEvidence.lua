@@ -160,7 +160,7 @@ local function actualCounters(qid,p,stock)
         for _,r in ipairs(p[6]) do if not states[r[2]] then return end end
         if seen~=#p[6] then return end
     end
-    return {complete=allDone,allKills=killGoals>0 and killed==killGoals,states=states}
+    return {complete=allDone,allKills=killGoals>0 and killed==killGoals,states=states,stockCounters=textOnly==true}
 end
 local cache=setmetatable({},{__mode="k"})
 local function progress(result,qid,p,owner,guid,stock)
@@ -274,6 +274,30 @@ function AT.HasVisibleDungeonPrepToolChange(result,proof,questID)
     return changed==true
 end
 
+-- The signed Valthalak branches record a reusable tool and a separate
+-- amulet objective. Display only what the current log still needs.
+local function remainingAmulet(result,qid,p,owner,guid,stock,progress)
+    if not stock or not progress.stockCounters or not progress.allKills then return end
+    local stamp=f(result,"levelingOfferIdentity")
+    local faction=f(stamp,"faction")
+    if f(stamp,"owner")~=owner or f(stamp,"guid")~=guid
+        or (faction~="Alliance" and faction~="Horde") or f(stamp,"level")~=f(result,"level")
+        or f(f(result,"listedQuestIDs"),qid)~=true or f(f(result,"duplicateListedQuestIDs"),qid)
+        or f(f(owner,"levelGuideTurnIns"),qid)==true
+        or f(f(AT.ForeverQuestItemOrigins,p[3]),qid)~=2 then return end
+    local rows=p[6]
+    local n=#rows
+    if (n~=3 and n~=4) or rows[1][1]~=1 or n==4 and rows[2][1]~=1 then return end
+    local amulet,tool=rows[n-1],rows[n]
+    if amulet[1]~=2 or (amulet[3]~=21984 and amulet[3]~=22048) or amulet[4]~=1
+        or tool[1]~=2 or tool[3]~=p[3] or tool[4]~=1 then return end
+    local needed,credited=progress.states[amulet[2]],progress.states[tool[2]]
+    if f(needed,"done")~=false or f(needed,"amount")~=0
+        or f(credited,"done")~=true or f(credited,"amount")~=1 then return end
+    local name=f(AT.ForeverQuestItemNames,amulet[3])
+    if ordinaryLabel(name) then return "Still needed: "..name.." (0/1)." end
+end
+
 -- Only exact current Browse row; nothing enters the ranking, map-click,
 -- dungeon entry or gear requirement logic. No scans or timers.
 function AT.GetDungeonPreparationEvidence(result,place,quest,status,arrival)
@@ -350,7 +374,8 @@ function AT.GetDungeonPreparationEvidence(result,place,quest,status,arrival)
     end
     if isHere and progress then
         s.phase="objectives"
-        s.activeLabel=progress.allKills and p[7] or p[5]
+        s.activeLabel=remainingAmulet(result,qid,p,owner,guid,stock,progress)
+            or (progress.allKills and p[7] or p[5])
         if qid==5127 then
             local pike,body=progress.states[382240],progress.states[382241]
             if pike.done and not body.done then s.activeLabel="The Soul Stained Pike is credited. Find the Unforged Rune Covered Breastplate."

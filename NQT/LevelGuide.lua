@@ -2776,13 +2776,14 @@ function dungeonBrowseRepeat.note(q,accepted)
         dungeonBrowseRepeat.accepted[q]={owner=owner,guid=guid,faction=faction}
     end
 end
-function dungeonBrowseRepeat.phase(q,d,place,row,owner,guid,faction,atLiveLevel)
+function dungeonBrowseRepeat.phase(q,d,place,capture,owner,guid,faction,atLiveLevel)
+    local row=type(capture)=="table" and capture.row
     local receipt=dungeonBrowseRepeat.accepted[q]
     if not (receipt and receipt.owner==owner and receipt.guid==guid and receipt.faction==faction
         and atLiveLevel and place.id=="dungeon:dire maul" and field(d,3)==2557 and field(d,4)==81
         and field(row,"questID")==q and validName(field(row,"title")) and field(row,"title")==field(d,9)
         and field(row,"isHeader")==false and field(row,"isHidden")==false and field(row,"isTask")==false) then return end
-    return {id=q,row=row,receipt=receipt}
+    return {id=q,row=row,index=capture.index,receipt=receipt}
 end
 function dungeonBrowseRepeat.read(evidence)
     local q,receipt,row=evidence.id,evidence.receipt,evidence.row
@@ -2797,6 +2798,14 @@ function dungeonBrowseRepeat.read(evidence)
     local log,native=field(row,"isComplete"),safe(Q.ReadyForTurnIn,q)
     if (log==true or log==1) and (native==true or native==1) then return "ready" end
     if (log==false or log==0) and (native==false or native==0) then return "inProgress" end
+    -- Stock QuestInfo has an exact log index but no isComplete alias.
+    -- A present but unreadable or conflicting alias is not stock absence.
+    if log==nil and (native==true or native==false) and Q==C_QuestLog and getmetatable(row)==nil then
+        local alias=rawget(row,"isComplete")
+        if plain(alias) and alias==nil and field(row,"questLogIndex")==evidence.index then
+            return native and "ready" or "inProgress"
+        end
+    end
 end
 end
 local WATER_POUCH_REPEAT=1878
@@ -4223,7 +4232,7 @@ function AT.BuildLevelGuide(playerLevel,size)
             if positive(q) and AT.levelGuideBrowseRepeat.accepted[q] then
                 local repeatRows=fieldPoints.currentDungeonRepeatRows or {}
                 fieldPoints.currentDungeonRepeatRows=repeatRows
-                if repeatRows[q]~=nil then repeatRows[q]=false else repeatRows[q]=v end
+                if repeatRows[q]~=nil then repeatRows[q]=false else repeatRows[q]={row=v,index=i} end
             end
             if fieldPoints.activeIntroRows and positive(q) and q==floor(q)
                 and field(v,"isHeader")==false and field(v,"isHidden")==false then
