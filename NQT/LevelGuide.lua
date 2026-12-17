@@ -10061,6 +10061,7 @@ drawGuideObjectives=function(w,q,location,place,carriedWake,inspectPrePortal)
                 for k=first,last do
                     local node=chain.list[k]
                     local state,requirements=AT.GetDungeonDossierChainText(chain,node)
+                    if node.id==dossier.id and dossier.selectedCheckCredit then state=dossier.selectedCheckCredit end
                     local isFocus=node.id==dossier.focus
                     if isFocus and dossier.focusPhase and dossier.focusPhase.phase=="unknown" then state=dossier.status end
                     local prefix=isFocus and "> " or ""
@@ -18468,12 +18469,23 @@ render=function()
     else w.dungeonPlan=nil end
     w.lordaeronReadyConflict=selectedQuest and dungeonPlan and dungeonPlan.lordaeronReadyConflict==selectedQuest.id
         and selectedQuest.id or nil
+    -- Only reconcile these signed selected reviews, never the shared census.
+    local lordaeronCheckCredit=w.lordaeronReadyConflict and chosen.id=="dungeon:ruins of lordaeron"
+        and selectedQuest.held==true and selectedQuest.confirmed==true
+        and selectedQuest.status=="Turn in" and selectedQuest.dungeonCatalogState=="ready"
+        and (selectedQuest.id==95189 or selectedQuest.id==95204 or selectedQuest.id==92422)
+        and "In progress · check credit" or nil
     local summary=chosen and summaries[chosen.id]
     local shownView=summary and summary.dungeonView
     if shownView then
         if starterSlotUnverified and selectedQuest or next(browsePaymentWaits) then
             shownView=AT.SummarizeDungeonBrowseView(chosen,list,starterSlotUnverified and selectedQuest,browsePaymentWaits)
             summary.dungeonView=shownView
+        end
+        if lordaeronCheckCredit and shownView.ready>0 and AT.GetDungeonBrowseViewState(selectedQuest,
+            starterSlotUnverified,browsePaymentWaits[selectedQuest.id])=="ready" then
+            shownView.ready=shownView.ready-1
+            shownView.inProgress=shownView.inProgress+1
         end
         fact=("%d known  |  %d showing  |  %d available  |  %d in log  |  %d completed"):format(
             shownView.total,shownView.visible,shownView.available,shownView.inProgress+shownView.ready,shownView.completed)
@@ -18558,7 +18570,7 @@ render=function()
     -- Resolve the view only after the current objective / recipient or
     -- its explicit no-map guard has been decided independently.
     if w.UpdateDungeonDossier then w:UpdateDungeonDossier(dungeonPrep or selectedHeld and w.mode=="dungeons",
-        selectedQuest,chosen,result,pickupProof,not w.openDungeonPrerequisite and prior or nil) end
+        selectedQuest,chosen,result,pickupProof,not w.openDungeonPrerequisite and prior or nil,lordaeronCheckCredit) end
     w.mapButton.entranceOnly=nil
     if selectedHeld and w.mode=="dungeons" and chosen and chosen.kind=="dungeon"
         and selectedQuest.status=="In log" and selectedQuest.confirmed and selectedQuest.eligible==true
@@ -21404,7 +21416,7 @@ local function buildWindow()
         else return end
         render()
     end
-    function w:UpdateDungeonDossier(wanted,q,place,result,live,review)
+    function w:UpdateDungeonDossier(wanted,q,place,result,live,review,selectedCheckCredit)
         local scope=wanted and place and place.id and q and (place.id..":"..q.id)
         if not self.dungeonDossierCache then self.dungeonDossierCache={} end
         local who=scope and safe(UnitGUID,"player")
@@ -21417,6 +21429,10 @@ local function buildWindow()
         end
         local d=scope and AT.GetLevelGuideDungeonQuestDossier and AT.GetLevelGuideDungeonQuestDossier(
             self.dungeonDossierCache,q,place,result,live,self.dungeonDossierFocus,self.dungeonDossierChain and review or nil)
+        if d and q and d.id==q.id and selectedCheckCredit then
+            d.selectedCheckCredit=selectedCheckCredit
+            if d.focus==d.id then d.status=selectedCheckCredit end
+        end
         self.dungeonDossier=d or nil
         self.dungeonDossierTab:SetShown(not not d)
         self.dungeonDossierTab.caption:SetText(self.dungeonDossierChain and "Details" or "Chain")
