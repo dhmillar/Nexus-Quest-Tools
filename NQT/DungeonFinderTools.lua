@@ -16,6 +16,7 @@ local refreshPending,pendingResultUpdate,headerPending,searchReset
 local watchMode,initialized,restorePending,resumePending
 local inZone=false
 local contacted={}
+local listingTransfer
 local function public(v) return not issecretvalue or not issecretvalue(v) end
 local function call(fn,...)
     if type(fn)~="function" then return end
@@ -167,7 +168,7 @@ local function candidate(id,cache,zone,includeGroups,category,raid)
     local count=field(result,"numMembers")
     if type(count)~="number" or count<1 or (count~=1 and not includeGroups)
         or field(result,"hasSelf")~=false
-        or field(result,"isDelisted")~=false or field(result,"censored")==true then return end
+        or field(result,"isDelisted")~=false or field(result,"censored")==true then return nil,result end
     local dungeons=raid and activityList(result,cache,category,true) or nil
     if raid and #dungeons==0 then return end
     local leader=(count>1 or zone and not raid) and call(C_LFGList.GetSearchResultLeaderInfo,id) or nil
@@ -197,7 +198,7 @@ local function candidate(id,cache,zone,includeGroups,category,raid)
     return {id=id,name=name or listingTitle or "",title=listingTitle,category=category or 2,solo=count==1,
         class=clean(field(member,"classFilename"),24) or "UNKNOWN",
         level=type(lvl)=="number" and lvl>=1 and lvl<=1000 and lvl or nil,
-        age=type(age)=="number" and age>=0 and age or math.huge, roles=choices,dungeons=dungeons}
+        age=type(age)=="number" and age>=0 and age or math.huge, roles=choices,dungeons=dungeons},result
 end
 local function classChoices(selectedRole,rows)
     local out,seen={"ALL"},{}
@@ -249,7 +250,16 @@ local function nativeActivityIDs(browse)
     local ids=dropdown and dropdown.selectedValues
     if public(ids) and type(ids)=="table" then return ids end
 end
-function AT.GetDungeonFinderSnapshot(selectedRole,selectedClass,search,onlyMine,onlyZone,category,raid)
+local function listingParty(info,id)
+    -- Use only the already-read documented listing ID and partyGUID.
+    if type(info)~="table" then return end
+    local resultID,party=rawget(info,"searchResultID"),rawget(info,"partyGUID")
+    if type(resultID)=="number" and public(resultID) and resultID==id
+        and type(party)=="string" and public(party) and party:match("^[%w]+%-%w[%w%-]*$") then
+        return party
+    end
+end
+local function finderSnapshot(selectedRole,selectedClass,search,onlyMine,onlyZone,category,raid,selection)
     category=category or 2
     local all,filtered,cache={},{},{}
     if not supported() then return filtered,{"ALL"},{},"Unavailable" end
@@ -264,8 +274,11 @@ function AT.GetDungeonFinderSnapshot(selectedRole,selectedClass,search,onlyMine,
         local id=field(ids,i)
         if type(id)=="number" and id>0 and not seen[id] then
             seen[id]=true
-            local row=candidate(id,cache,zone,raid or onlyZone and selectedRole=="ALL" and selectedClass=="ALL",category,raid)
-            if row then all[#all+1]=row end
+            local row,info=candidate(id,cache,zone,raid or onlyZone and selectedRole=="ALL" and selectedClass=="ALL",category,raid)
+            if row then
+                all[#all+1]=row
+                if selection and id==selection.id then selection.info=info end
+            end
         end
     end
     local available=classChoices(selectedRole,all)
@@ -294,6 +307,9 @@ function AT.GetDungeonFinderSnapshot(selectedRole,selectedClass,search,onlyMine,
         return a.id<b.id
     end)
     return filtered,available,own,nil,selectedClass,totals,zoneUnavailable,cache
+end
+function AT.GetDungeonFinderSnapshot(selectedRole,selectedClass,search,onlyMine,onlyZone,category,raid)
+    return finderSnapshot(selectedRole,selectedClass,search,onlyMine,onlyZone,category,raid)
 end
 -- Reports only area labels and totals, never character names. No /who
 -- requests or guesses from the activity name.
@@ -360,7 +376,7 @@ local function selectedID(browse)
     local selected=selection and call(selection.GetSelectedElementData,selection)
     local first=field(selected,1)
     local id=field(field(first,"data"),"resultID")
-    if type(id)=="number" then return id end
+    if type(id)=="number" then return id,first end
 end
 local function queryString()
     return query:lower():match("^%s*(.-)%s*$")
@@ -368,13 +384,14 @@ end
 local function readyRow(browse,category,raid)
     if not category then category,raid=browseCategory(browse) end
     if not enabled() or not category or call(browse.IsVisible,browse)~=true or locked() or browse.searching or browse.searchFailed then return end
-    local id=selectedID(browse)
+    local id,element=selectedID(browse)
     if not id then return end
     local cache={}
-    local row=candidate(id,cache,inZone and currentZone() or nil,false,category,raid)
-    if not row then return end
-    row.destination=destination(row,activeDungeons(cache,category,raid),queryString(),nativeActivityIDs(browse))
-    if row.destination then return row end
+    local row,info=candidate(id,cache,inZone and currentZone() or nil,false,category,raid)
+    if row then
+        row.destination=destination(row,activeDungeons(cache,category,raid),queryString(),nativeActivityIDs(browse))
+    end
+    return row and row.destination and row or nil,element,info,id
 end
 -- Keep Blizzard's row factory, selection, and click handlers. Change both the
 -- scroll extent and the row layout together so the two text lines fit.
@@ -465,7 +482,13 @@ local function decorateDungeonRow(row)
     end
     local result=call(C_LFGList.GetSearchResultInfo,id)
     local dungeons=activityList(result,{},category,raid)
-    if field(result,"isDelisted")~=false or #dungeons==0 then
+    local listed=field(result,"isDelisted")==false and #dungeons>0
+    local transfer=listingTransfer
+    if transfer and transfer.owner==panel and id==transfer.id and transfer.new
+        and type(row.GetElementData)=="function" and row:GetElementData()==transfer.new then
+        transfer.party=listed and listingParty(result,id) or nil
+    end
+    if not listed then
         if state then clearRowLocation(row,state,false) end
         return
     end
@@ -621,11 +644,26 @@ local function layoutHeader(browse,show)
         end
     end
 end
-local function updateButtons(browse)
+local function rememberSelection(browse,category,element,info,id)
+    local provider,selection=panel.filteredProvider,browse.selectionBehavior
+    local old=panel.selectedListing
+    if listingTransfer and listingTransfer.owner==panel and element then listingTransfer.interrupted=true end
+    if element and old and old.element==element and old.provider==provider and old.selection==selection then return end
+    panel.selectedListing=nil
+    if not (element and id and id>0 and id%1==0 and provider and selection and selection.scrollBox==browse.ScrollBox
+        and rawget(element,"dataProvider")==provider) then return end
+    local party=listingParty(info,id)
+    if party then
+        panel.selectedListing={id=id,party=party,element=element,provider=provider,selection=selection,
+            results=browse.results,category=category,api=C_LFGList,reader=C_LFGList.GetSearchResultInfo}
+    end
+end
+local function updateButtons(browse,selectionChanged)
     if not panel or hookBrowse~=browse then return end
     local category,raid=browseCategory(browse)
     local show=enabled() and category~=nil
     if panel.browseCategory~=category then
+        if listingTransfer and listingTransfer.owner==panel then listingTransfer.ownerChanged=true end
         panel.browseCategory=category
         refreshPending,pendingResultUpdate=nil,nil
         panel.feedback:Hide()
@@ -638,7 +676,10 @@ local function updateButtons(browse)
     scaleStockHeader(browse,show)
     panel:SetShown(show)
     panel.ready:SetShown(show)
-    panel.ready:SetEnabled(show and readyRow(browse,category,raid)~=nil)
+    local ready,element,info,id
+    if show then ready,element,info,id=readyRow(browse,category,raid) end
+    if selectionChanged then rememberSelection(browse,category,element,info,id) end
+    panel.ready:SetEnabled(show and ready~=nil)
     if not show then panel.empty:Hide();panel.feedback:Hide() end
     return category,raid
 end
@@ -650,17 +691,22 @@ local function updateRoleTotals(totals)
         button:SetNQTSelected(role==key)
     end
 end
-local function redraw(browse,nativeRebuilt)
+local function redraw(browse,nativeRebuilt,listingUpdate)
     if not panel or hookBrowse~=browse or call(InCombatLockdown)==true then return end
     if nativeRebuilt then
-        panel.filterKey,panel.filteredProvider=nil,nil
+        if listingTransfer and listingTransfer.owner==panel then listingTransfer.ownerChanged=true end
+        panel.filterKey,panel.filteredProvider,panel.selectedListing=nil,nil,nil
         if lastBrowseCategory and not lastBrowseCategory.known then lastBrowseCategory=nil end
     end
     local category,raid=updateButtons(browse)
     panel.empty:Hide()
     if not panel:IsShown() then return end
     if browse.searching or browse.searchFailed then updateRoleTotals(nil);return end
-    local rows,allowed,_,why,validClass,totals,zoneUnavailable,cache=AT.GetDungeonFinderSnapshot(role,class,query,false,inZone,category,raid)
+    local hold=listingUpdate and not refreshPending and panel.selectedListing or nil
+    local box=browse.ScrollBox
+    local selection=hold and {id=hold.id}
+    local rows,allowed,_,why,validClass,totals,zoneUnavailable,cache=
+        finderSnapshot(role,class,query,false,inZone,category,raid,selection)
     class=validClass or class
     updateRoleTotals(totals)
     panel.allowed=allowed
@@ -696,25 +742,79 @@ local function redraw(browse,nativeRebuilt)
         for i=1,#native do include(field(native,i)) end
     end
     for _,row in ipairs(rows) do include(row.id) end
-    local keys={}
-    for i,row in ipairs(ordered) do keys[i]=row.id..(row.solo and "s" or "g") end
+    local keys,stillListed={}
+    for i,row in ipairs(ordered) do
+        keys[i]=row.id..(row.solo and "s" or "g")
+        if hold and row.id==hold.id then stillListed=true end
+    end
+    if not stillListed then hold=nil end
     local key=category..":"..table.concat(keys,",")
     if panel.filterKey==key then return end
+    local owner=panel
+    if not (hold and owner.selectedListing==hold and hold.category==category and hold.results==native
+        and hold.api==C_LFGList and hold.reader==C_LFGList.GetSearchResultInfo
+        and hold.selection==browse.selectionBehavior and hold.selection.scrollBox==box
+        and hold.provider==owner.filteredProvider and listingParty(selection.info,hold.id)==hold.party
+        and type(box.GetDataProvider)=="function" and type(hold.selection.IsElementDataSelected)=="function"
+        and type(hold.selection.SelectElementData)=="function" and type(hold.selection.HasSelection)=="function"
+        and box:GetDataProvider()==hold.provider and hold.selection:IsElementDataSelected(hold.element)) then
+        hold=nil
+    end
     panel.filterKey=key
-    if not nativeRebuilt and browse.selectionBehavior then
+    if not hold and not nativeRebuilt and browse.selectionBehavior then
         call(browse.selectionBehavior.ClearSelections,browse.selectionBehavior)
     end
     local provider=CreateTreeDataProvider()
-    local group,category
+    local group,kindGroup,reselect
     for i,row in ipairs(ordered) do
         local kind=row.solo and LFGVanillaBrowseDividerType.CategorySolo or LFGVanillaBrowseDividerType.CategoryGroup
-        if category~=kind then group=provider:Insert({dividerType=kind});category=kind end
-        group:Insert({index=i,resultID=row.id,category=kind})
+        if kindGroup~=kind then group=provider:Insert({dividerType=kind});kindGroup=kind end
+        local element=group:Insert({index=i,resultID=row.id,category=kind})
+        if hold and row.id==hold.id then reselect=element end
     end
     -- The native ScrollBox retains its factory, row artwork, scroll bar,
     -- selection behavior, row menus, native whisper and native invite.
-    browse.ScrollBox:SetDataProvider(provider,ScrollBoxConstants.RetainScrollPosition)
+    local transfer
+    if hold then
+        transfer={owner=owner,id=hold.id,new=reselect}
+        local function sameOwner()
+            return not transfer.ownerChanged and active and enabled() and panel==owner and hookBrowse==browse
+                and owner.filterKey==key and owner.browseCategory==category and browse.results==native
+                and browse.selectionBehavior==hold.selection and browse.ScrollBox==box and browse:IsVisible() and owner:IsShown()
+        end
+        local previous=listingTransfer
+        listingTransfer=transfer
+        local ok,err=pcall(function()
+            -- Stock clear was already best-effort here. Still replace the provider
+            -- if it throws, but do not turn an unconfirmed clear into a restore.
+            if not pcall(hold.selection.ClearSelections,hold.selection) then transfer.interrupted=true end
+            if sameOwner() and box:GetDataProvider()==hold.provider then
+                box:SetDataProvider(provider,ScrollBoxConstants.RetainScrollPosition)
+            end
+        end)
+        listingTransfer=previous
+        if not ok then
+            if not transfer.ownerChanged and panel==owner and owner.filterKey==key and owner.filteredProvider==hold.provider then
+                owner.filterKey,owner.filteredProvider,owner.selectedListing=nil,nil,nil
+            end
+            error(err,0)
+        end
+        if not sameOwner() or box:GetDataProvider()~=provider then return end
+    else
+        browse.ScrollBox:SetDataProvider(provider,ScrollBoxConstants.RetainScrollPosition)
+    end
     panel.filteredProvider=provider
+    -- Only an immediately realized stock row can confirm the already-read
+    -- current listing at the swap boundary. Later or obscured rows can wait
+    -- for an ordinary player selection; no extra read or retry.
+    if transfer and not transfer.interrupted and transfer.party==hold.party and active and enabled()
+        and reselect and rawget(reselect,"dataProvider")==provider and panel==owner and hookBrowse==browse
+        and panel.filterKey==key and panel.browseCategory==category and browse.results==native
+        and hold.api==C_LFGList and hold.reader==C_LFGList.GetSearchResultInfo
+        and browse.selectionBehavior==hold.selection and browse.ScrollBox==box
+        and browse:IsVisible() and panel:IsShown() and hold.selection:HasSelection()==false then
+        hold.selection:SelectElementData(reselect)
+    end
 end
 local function refreshBrowse()
     if hookBrowse and hookBrowse:IsVisible() and not call(InCombatLockdown) then
@@ -739,15 +839,24 @@ local function requestRefresh(text)
     end
     if C_Timer and C_Timer.After then C_Timer.After(.15,run) else run() end
 end
-local function requestResultUpdate()
-    if not active or not enabled() or pendingResultUpdate then return end
-    local ticket={browse=hookBrowse}
+local function requestResultUpdate(listingUpdate)
+    if not active or not enabled() then return end
+    if pendingResultUpdate then
+        if not listingUpdate then pendingResultUpdate.listingUpdate=nil end
+        return
+    end
+    local ticket={browse=hookBrowse,listingUpdate=listingUpdate,
+        results=listingUpdate and hookBrowse.results,category=listingUpdate and panel.browseCategory,
+        provider=listingUpdate and panel.filteredProvider}
     pendingResultUpdate=ticket
     local function run()
         if pendingResultUpdate~=ticket then return end
         pendingResultUpdate=nil
         if active and enabled() and hookBrowse==ticket.browse and hookBrowse:IsVisible() then
-            redraw(hookBrowse,false)
+            local sameListingView=ticket.listingUpdate and panel and ticket.provider
+                and ticket.provider==panel.filteredProvider and ticket.category==panel.browseCategory
+                and ticket.results==hookBrowse.results
+            redraw(hookBrowse,false,sameListingView)
         end
     end
     if C_Timer and C_Timer.After then C_Timer.After(.15,run) else run() end
@@ -1259,10 +1368,15 @@ local function bind()
         elseif restorePending then panel.filterKey,panel.filteredProvider=nil,nil end -- Stock already replaced our list.
     end)
     hooksecurefunc(browse,"UpdateButtonState",function(self)
-        if active and enabled() and hookBrowse==self and panel then updateButtons(self) end
+        if active and enabled() and hookBrowse==self and panel then updateButtons(self,true) end
     end)
     browse:HookScript("OnHide",function()
-        if active and hookBrowse==browse and panel then panel:Hide();panel.ready:Hide();panel.empty:Hide() end
+        if active and hookBrowse==browse and panel then
+            if listingTransfer and listingTransfer.owner==panel then listingTransfer.ownerChanged=true end
+            panel.selectedListing=nil
+            if pendingResultUpdate then pendingResultUpdate.listingUpdate=nil end
+            panel:Hide();panel.ready:Hide();panel.empty:Hide()
+        end
     end)
 end
 function AT.OpenDungeonFinderTools()
@@ -1368,7 +1482,9 @@ onFinderEvent=function(_,event,addon)
         elseif hookBrowse and panel and hookBrowse:IsVisible() then refreshBrowse() end
     elseif hookBrowse and panel and hookBrowse:IsVisible() then
         if (event=="ZONE_CHANGED_NEW_AREA" or event=="ZONE_CHANGED" or event=="PLAYER_ENTERING_WORLD") and inZone then requestResultUpdate()
-        elseif event=="LFG_LIST_SEARCH_RESULT_UPDATED" and panel:IsShown() then requestResultUpdate()
+        elseif event=="LFG_LIST_SEARCH_RESULT_UPDATED" and panel:IsShown() then
+            if listingTransfer then listingTransfer.interrupted=true end
+            requestResultUpdate(true)
         else updateButtons(hookBrowse) end
     end
 end
@@ -1377,6 +1493,8 @@ function AT.RefreshDungeonFinderTools()
     local before=active
     active=not not enabled()
     if not active then
+        if panel then panel.selectedListing=nil end
+        if listingTransfer then listingTransfer.ownerChanged=true end
         if before then
             -- Retire only this feature's current asynchronous work. Legacy
             -- After callbacks can still be delivered but no longer own a lease.

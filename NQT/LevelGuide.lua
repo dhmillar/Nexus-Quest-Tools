@@ -8833,12 +8833,39 @@ local function objectiveIcon(r,catalog,qid,objective)
     end
     return r
 end
-function AT.GetLevelGuideObjectiveRows(qid)
+function AT.GetLevelGuideObjectiveRows(qid,inspectPrePortal)
     local lines={}
     local locale=safe(GetLocale)
     local english=not locale or locale=="enUS" or locale=="enGB"
     local catalog=AT.QuestMobData and AT.QuestMobData.creatures
     local live=safe(Q and Q.GetQuestObjectives,qid)
+    local prePortal
+    if inspectPrePortal and (locale=="enUS" or locale=="enGB") and plain(live) and type(live)=="table"
+        and next(live)==1 and next(live,1)==nil then
+        -- This is the existing detail paint's objective packet. The stock
+        -- schema supplies typed counts and a caption, not necessarily IDs.
+        local item,required,record
+        if qid==167 then item,required,record=1875,1,381014
+        elseif qid==168 then item,required,record=1894,4,380036 end
+        local objective=field(field(AT.ForeverLevelGuideQuests,qid),10)
+        local typed=field(live,1)
+        local n=field(typed,"numFulfilled")
+        if item and type(objective)=="table" and #objective==1 and field(objective[1],1)==2
+            and field(objective[1],2)==item and field(objective[1],3)==required
+            and field(typed,"type")=="item" and field(typed,"finished")==false
+            and field(typed,"numRequired")==required and number(n) and n>=0 and n<required and n==floor(n)
+            and plain(typed.itemID) and (typed.itemID==nil or typed.itemID==item)
+            and plain(typed.itemId) and (typed.itemId==nil or typed.itemId==item)
+            and plain(typed.objectiveID) and (typed.objectiveID==nil or typed.objectiveID==record)
+            and plain(typed.objectID) and typed.objectID==nil and plain(typed.objectId) and typed.objectId==nil then
+            local name=field(AT.ForeverQuestItemNames,item)
+            local caption=field(typed,"text")
+            if validName(name) and (caption==("%s: %d/%d"):format(name,n,required)
+                or caption==("%d/%d %s"):format(n,required,name)) then
+                prePortal="You can collect the quest items in the Moonbrook mine before the instance portal."
+            end
+        end
+    end
     if type(live)=="table" then
         for _,o in ipairs(live) do
             local value,exactItem=field(o,"text")
@@ -8887,7 +8914,10 @@ function AT.GetLevelGuideObjectiveRows(qid)
             end
         end
     end
-    if #lines>0 then return lines,true end
+    if #lines>0 then
+        if prePortal then return lines,true,prePortal end
+        return lines,true
+    end
     local row=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
         or nativeQuestDetail(qid,"NativeQuestDetails")
     for _,o in ipairs(row and row[10] or {}) do
@@ -9958,11 +9988,13 @@ function AT.RefreshSignedBrowseCarriedMethod(w)
         w.browseCarriedMethod=nil
     end
 end
-drawGuideObjectives=function(w,q,location,place,carriedWake)
+drawGuideObjectives=function(w,q,location,place,carriedWake,inspectPrePortal)
     local panel,content=w.objectives,w.objectivesContent
     local dossier=w.dungeonDossier
     local chainView=dossier and w.dungeonDossierChain
-    local rows=not chainView and AT.GetLevelGuideObjectiveRows(q.id) or {}
+    local rows,_,prePortal
+    if not chainView then rows,_,prePortal=AT.GetLevelGuideObjectiveRows(q.id,inspectPrePortal) end
+    rows=rows or {}
     w.browseBankDraw=nil
     local bank=not dossier and AT.levelGuideBrowseBank.notes(w,q,place,rows)
     if w.browseBankDraw then w.browseBankDraw.location=location;w.browseBankDraw.painted=bank~=nil end
@@ -10135,6 +10167,7 @@ drawGuideObjectives=function(w,q,location,place,carriedWake)
     content:SetHeight(max(25,offset+3))
     local scroll=panel.scroll
     scroll:SetVerticalScroll(min(scroll:GetVerticalScroll(),max(0,content:GetHeight()-scroll:GetHeight())))
+    if prePortal then return prePortal end
 end
 end
 startDescription=function(g)
@@ -18536,6 +18569,7 @@ render=function()
         w.mapButton.entranceOnly=true
         location="Objective map not verified. Entrance: "..w.heldBrowse.root.."."
     end
+    local prePortal
     if selectedQuest then
         local start=dungeonPrep and location or startDescription(selectedStart)
         -- A signed map start and an unopened NPC menu are different evidence.
@@ -18543,6 +18577,32 @@ render=function()
         local step=dungeonPlan and dungeonPlan.next
         local scene=dungeonPlan and dungeonPlan.scene
         local scope=result.levelingOfferIdentity
+        local id=selectedQuest.id
+        -- These two documented collection stages can be done before the
+        -- portal. A borrowed dungeon map is not a verified objective point.
+        prePortal=(id==167 and (selectedQuest.name=="Oh Brother..." or selectedQuest.name=="Oh Brother. . .")
+            or id==168 and selectedQuest.name=="Collecting Memories")
+            and w.mode=="dungeons" and w:IsVisible() and w.browseLayer:IsVisible()
+            and chosen and chosen.id=="dungeon:deadmines" and chosen.map==1436
+            and w.selectedQuest==id and browseChoice and not browseChoice.pending and browseChoice.id==id
+            and browseChoice.place==chosen.id and browseChoice.held==true and browseChoice.confirmed==true
+            and scope and scope.owner==AT.char and scope.owner==browseChoice.owner and scope.owner==w.dungeonDossierOwner
+            and validName(scope.guid) and scope.guid==browseChoice.guid and scope.guid==w.dungeonDossierGUID
+            and scope.faction=="Alliance" and scope.level==result.level
+            and scope.rawMapID==1436 and result.rawPlayerMap==1436 and result.currentMap==1436
+            and selectedHeld==true and selectedQuest.confirmed==true and selectedQuest.eligible==true
+            and selectedQuest.status=="In log" and selectedQuest.dungeonCatalogState=="inProgress"
+            and field(result.listedQuestIDs,id)==true and field(result.completed,id)==false
+            and not (field(result.hiddenQuestIDs,id) or field(result.duplicateListedQuestIDs,id)
+                or field(result.pendingAccepted,id) or field(result.retiredPending,id) or w:HasQueuedGuideCensus())
+            and not (selectedQuest.dungeonReference or selectedQuest.journeyFailed or selectedQuest.journeyUnavailable
+                or selectedQuest.journeyActiveRepeat or selectedQuest.journeyLocalObjectiveMap or selectedQuest.dungeonPartialBrowse
+                or dest or pickupProof or exteriorBrowse or prior and dungeonPlan.prerequisiteInHeadline
+                or accessAction or w.openDungeonPrerequisite or w.dungeonDossierChain or w.temporaryDungeonReview)
+            and w.dungeonDossier and w.dungeonDossier.id==id and w.dungeonDossier.focus==id
+            and w.dungeonDossierShowing=="quest" and not w.dungeonDossier.focusPhase
+            and step and step.questID==id and (step.kind=="entrance" or step.kind=="group"
+                and (dungeonPlan.groupStatus=="solo" or dungeonPlan.groupStatus=="partial"))
         local contact=step and step.kind=="check_contact" and scene and scene.next==step
             and scene.kind=="drowned_quest_chain" and scene.completion and scene.completion.history=="done"
             and scene.completion.cave=="done" and scene.completion.rubbings=="open"
@@ -18597,7 +18657,9 @@ render=function()
     w.heroNote:SetText(questPreparation and questPreparation.note
         or access and not access.arrival.inside and "Instance access is not verified."
         or entryPrep and entryPrep.note or chosen and chosen.note or "")
-    for _,line in ipairs({w.heroName,w.heroBand,w.heroFact,w.heroAction,w.heroXP}) do fitLine(line,w.hero:GetWidth()-25) end
+    for _,line in ipairs({w.heroName,w.heroBand,w.heroFact,w.heroAction,w.heroXP}) do
+        if not prePortal or line~=w.heroAction then fitLine(line,w.hero:GetWidth()-25) end
+    end
     -- This one optional prep note fits beside the existing badge row or
     -- stays hidden. The primary action, badges and input remain untouched.
     w.heroNote:Hide()
@@ -18652,7 +18714,13 @@ render=function()
             detailQuest.status,detailQuest.confirmed,detailQuest.giver,detailQuest.journeyCarriedStartItem="Recorded start",false,nil,nil
             location="Check the actual quest offer on this item."
         end
-        drawGuideObjectives(w,detailQuest,location,chosen);fitLine(w.objectives.title,w.questWidth-(w.dungeonDossier and 82 or 18))
+        local cue=drawGuideObjectives(w,detailQuest,location,chosen,nil,prePortal)
+        if prePortal then
+            if cue then w.heroAction:SetText(cue) end
+            fitLine(w.heroAction,w.hero:GetWidth()-25)
+            prePortal=cue~=nil
+        end
+        fitLine(w.objectives.title,w.questWidth-(w.dungeonDossier and 82 or 18))
     elseif w.openDungeonPrerequisite and prior then
         local detail=w.objectives
         detail.title:SetText(prior.priorName)
@@ -18874,6 +18942,7 @@ render=function()
     end
     local displayMap=positive(map) and field(mapInfo(map),"name")
     local mapLabel=dossierLabel or w.mapButton.entranceOnly and "DUNGEON ENTRANCE"
+        or prePortal and map==291 and heldPreview==291 and not dest and "DUNGEON OVERVIEW"
         or prepMap and "PREP AREA" or dungeonPrep and (pickupProof and (pickupProof.kind=="lead" and "LEAD AREA" or "PICKUP AREA")
         or "DUNGEON OVERVIEW") or w.dungeonDossier and selectedHeld and heldPreview
         and (selectedQuest.status=="Turn in" and "TURN-IN MAP" or "QUEST OBJECTIVES") or "QUEST MAP"
