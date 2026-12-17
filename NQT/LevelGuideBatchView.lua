@@ -6817,11 +6817,35 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         box(band,self,0,0,width,59)
         box(rose,self,6,5,48,48)
         box(seam1,self,split-12,10,1,37);box(seam2,self,rightKey-12,10,1,37)
+        -- A fresh unreadable local list is not a comparison against zero local
+        -- work. Keep the confirmed remote pickup and its controls as an option.
+        local coldRemote
+        do
+            local s=w.result
+            local stamp=s.levelingOfferIdentity
+            local src=type(a.sources)=="table" and a.sources[item.id]
+            local q=src and src.quest
+            coldRemote=rank==1 and cap and cap>0 and exteriorScene and exteriorScene==s.currentMap
+                and s==self.census and stamp and stamp.owner==AT.char and stamp.guid==self.mapCharacter
+                and stamp.rawMapID==exteriorScene and s.currentPlaceID=="zone:"..exteriorScene
+                and s.localStarterUnreadable==true and s.listedQuestCount==0 and (s.pendingLogSlots or 0)==0
+                and not (frame.localOffersPending or frame.dungeonManualOwner
+                    or reading or selected or direct or deliberate or self.focus or self.preview or self.followHere
+                    or self.chosen or self.roadbook or self.chapterRun or self.legChoice or self.localPickup
+                    or self.localArea and (self.localArea.confirmed or 0)>0)
+                and a.kind=="zone" and not a.here and a.map==e.map and e.map~=exteriorScene
+                and item.actionable and item.action=="pick_up"
+                and not (item.fee or item.objectStarter or item.partyDeferred or item.groupAdvice or item.delivery or item.crossChartWork
+                    or item.completionWindow or item.reputationGoal or item.materialsReady)
+                and q and q.id==item.id and q.confirmed and not q.held and q.status=="Pick up"
+                and src.offerMap==e.map and src.offerPlaceID==a.id and q.journeyOffers
+                and q.journeyOffers[a.id]=="map_offer"
+        end
         local bandText=id(a.lo) and id(a.hi) and ("  /  Lv %d-%d"):format(a.lo,a.hi) or ""
         local scope=self.chosen and self.chosen.id==a.id and self.chosen.scope
         local mode=item.fee and "FEE PREVIEW" or a.confirmed==0 and "SCOUT PREVIEW" or self.preview and "PREVIEW" or self.followHere and "LOCAL"
             or scope=="quick_level" and "NEXT LEVEL PLAN" or scope=="sustained" and "SUSTAINED PLAN"
-            or self.chosen and self.chosen.id==a.id and "USING PLAN" or "RECOMMENDED"
+            or self.chosen and self.chosen.id==a.id and "USING PLAN" or coldRemote and "PICKUP OPTION" or "RECOMMENDED"
         label(self.rank,self,60,8,split-76,16,mode..(rank>0 and a.confirmed>0 and "   #"..rank or "")..bandText)
         label(self.zone,self,59,25,split-75,30,a.name)
         local starts,chains=0,0
@@ -6853,6 +6877,12 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local verb=(item.fee and "Confirmed offer in " or item.actionable and "Travel to " or "Recorded lead in ")..(e.hub and (e.hub..", ") or "")..e.place
         local point=e.directActor and "Offer open" or e.coords or "Area only"
         local travel=e.directActor or at and (e.hub or e.place) or verb
+        if coldRemote then
+            local place=(e.hub and (e.hub..", ") or "")..e.place
+            local confirmed="Confirmed pickup in "..place
+            -- Stay within the existing leg width without another font read.
+            travel=(#confirmed+#point+7)*9.2<=left-20 and confirmed or "Pickup in "..place
+        end
         label(self.head,self,12,bodyTop+4,106,16,("STOP %02d / %02d"):format(camp.number,#plan.stops))
         local here=safeTitle(w.result.currentPlaceName)
         local pickup=self.localPickup
@@ -6862,7 +6892,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local chapterPickup=pickup and pickup.reason=="paid_chapter"
         local suffix=pickup and (atPickup and "  /  Pickup here"
                 or chapterPickup and "  /  Review nearby chapter >" or "  /  Review local pickup >")
-            or not here and "" or not self.localArea and "  /  No starts"
+            or not here and "" or not self.localArea and (coldRemote and "  /  Offers unverified" or "  /  No starts")
             or canSwitch and "  /  View >" or "  /  Following"
         box(self.here,self,120,bodyTop,left-126,20)
         self.here.caption:SetWidth(left-136)
@@ -6944,6 +6974,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
                 info="Local offers unverified"
             end
         end
+        if coldRemote then info="Local offers not verified" end
         label(self.compass,self,12,foot-25,left-22,18,
             alternate and "Area only   /   No verified route" or info.."   /   Not a walking route")
         local top=bodyTop+(short and 7 or 13)
