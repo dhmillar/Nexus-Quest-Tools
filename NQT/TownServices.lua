@@ -243,8 +243,15 @@ local function chartPosition(map)
     if pos then x,y=call(pos.GetXY,pos) end
     if point(map,x,y) then return x,y end
 end
-local function player()
-    local map=call(C_Map and C_Map.GetBestMapForUnit,"player")
+local function player(observeMap,bindChart)
+    local reader=C_Map and C_Map.GetBestMapForUnit
+    local map,missing
+    if observeMap and type(reader)=="function" then
+        local ok,a,b,c=pcall(reader,"player")
+        if ok and plain(a) and plain(b) and plain(c) then map,missing=a,a==nil end
+    else
+        map=call(reader,"player")
+    end
     local instance=call(IsInInstance)
     local capital,info=city(map)
     local area=call(C_Map and C_Map.GetMapInfo,map)
@@ -261,7 +268,7 @@ local function player()
         chart=parent
         x,y=chartPosition(chart)
     end
-    return map,capital,info,name,x,y,instance,chart
+    return map,capital,info,name,x,y,instance,chart,missing,bindChart and field(area,"mapID")==map and field(area,"mapType")==(mapKind.Zone or 3)
 end
 local function addNativeFlights(rows,map,faction)
     local nodes=call(C_TaxiMap and C_TaxiMap.GetTaxiNodesForMap,map)
@@ -287,21 +294,26 @@ local function addNativeFlights(rows,map,faction)
         end
     end
 end
-function AT.GetTownServiceContext()
+local function townContext()
     local map,capital,_,zone,x,y,instance=player()
     return map,capital,zone,x,y,instance
 end
+AT.GetTownServiceContext=townContext
 local query
 local emptyServices={} -- Reuse while position is unavailable; do not redraw on every poll.
 local observedMerchants,merchantOrder={},{}
-local function queryServices()
-    local bestMap,capital,_,_,px,py,instance,map=player()
-    if not finite(map) or instance or not capital and not px then return emptyServices end
+local function queryServices(observeMap,bindChart)
+    local bestMap,capital,_,_,px,py,instance,map,missing,directZone=player(observeMap,bindChart)
+    if not finite(map) or instance or not capital and not px then
+        return emptyServices,observeMap and missing and instance==false
+    end
+    local direct=bindChart and not capital and instance==false and bestMap==map
+        and directZone and px~=nil
     local faction=side()
     local now=call(GetTime)
     if query and query.map==map and query.bestMap==bestMap and query.capital==capital
         and query.px==px and query.py==py and query.faction==faction
-        and (not finite(now) or not finite(query.at) or now-query.at<15) then return query.lists end
+        and (not finite(now) or not finite(query.at) or now-query.at<15) then return query.lists,false,direct,now end
     local here,wx,wy=world(map,px,py)
     local width,height=call(C_Map and C_Map.GetMapWorldSize,map)
     local data=dataset()
@@ -413,7 +425,7 @@ local function queryServices()
     for _,rows in pairs(references) do table.sort(rows,nearer) end
     lists.classicReferences=references
     query={map=map,bestMap=bestMap,capital=capital,px=px,py=py,faction=faction,lists=lists,at=now}
-    return lists
+    return lists,false,direct,now
 end
 local function inGroup(r,filter)
     return filter=="" or clean(r.group)==filter or clean(r.name):find(filter,1,true)
@@ -1120,6 +1132,51 @@ local resetResultsScroll,lastRenderedLists
 local searching,searchError,searchInTransit,searchRetries
 local searchRecovery
 local activeResults
+-- The visible Nearby selection is not a waypoint. Across one missing-map
+-- update, keep only the category and context needed to re-verify it.
+local nearbyChoice
+local function sameNearbyOwner(c)
+    return c and AT.GetTownServiceContext==townContext and c.db==AT.db and AT.db.enabled~=false and c.character==AT.char
+        and c.maps==C_Map and c.best==C_Map.GetBestMapForUnit
+        and c.position==C_Map.GetPlayerMapPosition and c.info==C_Map.GetMapInfo
+end
+local function onNearbyGround()
+    return call(UnitOnTaxi,"player")==false and call(UnitIsDeadOrGhost,"player")==false
+        and call(IsFlying)==false
+end
+local function nearbyContext(observe,bindChart)
+    if AT.GetTownServiceContext==townContext then return player(observe,bindChart) end
+    local map,capital,zone=AT.GetTownServiceContext()
+    return map,capital,nil,zone
+end
+local function retainNearbyChoice(c,missing,instance,lists)
+    if missing and instance==false and not collapsed and lists==emptyServices
+        and sameNearbyOwner(c) and not c.started and c.faction==side() and onNearbyGround()
+        and sameNearbyOwner(c) then
+        local started=call(GetTime)
+        if finite(started) then c.started=started;nearbyChoice=c end
+    end
+end
+local function nearbyResults(c,map,capital,chart,x,y,directZone,instance,lists,direct,now)
+    local current=not capital and instance==false and map==chart and directZone
+        and x~=nil and query and query.lists==lists and query.bestMap==map
+        and query.map==map and query.px==x and query.py==y and query.faction>0
+    if not selected and direct and current and sameNearbyOwner(c)
+        and c.started and finite(now) and now>=c.started and now-c.started<=1.5
+        and c.map==map and c.faction==query.faction and onNearbyGround() and sameNearbyOwner(c) then
+        local rows=findServices(lists,c.role,c.group)
+        if #rows>0 then
+            selected,selectedGroup,results=c.role,c.group,rows
+        end
+    elseif selected then
+        results=findServices(lists,selected,selectedGroup)
+    end
+    if current and selected and results and #results>0 and type(C_Map)=="table"
+        and plain(AT.char) and type(AT.char)=="table" and AT.db and AT.db.enabled~=false then
+        nearbyChoice={map=map,role=selected,group=selectedGroup,faction=query.faction,character=AT.char,db=AT.db,
+            maps=C_Map,best=C_Map.GetBestMapForUnit,position=C_Map.GetPlayerMapPosition,info=C_Map.GetMapInfo}
+    end
+end
 local function renderResultRows()
     if not activeResults then return end
     local list,count,resultColumn,map=activeResults.list,activeResults.count,activeResults.width,activeResults.map
@@ -1277,16 +1334,21 @@ local function sameSearchSample(scope,map,capital,chart,instance)
         and finite(chart) and scope.chart==chart and scope.role==selected and scope.group==selectedGroup
         and scope.faction>0
 end
-render=function(repeatSearch,newSearch,zoneChanged)
+render=function(repeatSearch,newSearch,zoneChanged,nearbyTick)
     if not window or layoutChanging or not window:IsShown() then return end
-    local map,capital,zone,x,y,instance,chart
+    local previous=nearbyChoice
+    nearbyChoice=nil
+    local map,capital,zone,x,y,instance,chart,missing,directZone
     if searching then
         -- Use the same native pose read for context and an explicitly chosen category.
         local _
         map,capital,_,zone,x,y,instance,chart=player()
     else
-        map,capital,zone=AT.GetTownServiceContext()
+        local _
+        map,capital,_,zone,x,y,instance,chart,missing,directZone=nearbyContext(nearbyTick=="missing",selected~=nil or nearbyTick=="current")
     end
+    local keep=nearbyTick=="missing" and previous and previous.map==activeMap and not activeCapital
+        and previous.role==selected and previous.group==selectedGroup
     local changed=map~=activeMap or capital~=activeCapital
     if changed then
         searchRecovery=nil
@@ -1331,7 +1393,12 @@ render=function(repeatSearch,newSearch,zoneChanged)
         end
         searchInTransit=inTransit
     end
-    local lists=searching and emptyServices or queryServices()
+    local lists,currentDirect,now=emptyServices
+    if not searching then
+        local _
+        lists,_,currentDirect,now=queryServices(false,nearbyTick=="current")
+    end
+    if keep then retainNearbyChoice(previous,missing,instance,lists) end
     lastRenderedLists=lists
     local loc=townName(capital,zone,lists)
     title:SetText(searching and "Service Search" or loc)
@@ -1339,7 +1406,9 @@ render=function(repeatSearch,newSearch,zoneChanged)
     searchButton.title:SetText(searching and "Show Nearby" or "Search All")
     topControls()
     if collapsed then return end
-    if selected and not searching then results=findServices(lists,selected,selectedGroup) end
+    if not searching then
+        nearbyResults(previous,map,capital,chart,x,y,directZone,instance,lists,currentDirect,now)
+    end
     local showingResults=selected~=nil and results~=nil and #results>0
     layoutColumns(showingResults)
     local width=window:GetWidth()
@@ -1519,6 +1588,40 @@ local function showCollapsed(value)
     body:SetShown(not collapsed);subtitle:SetShown(not collapsed);searchButton:SetShown(not collapsed)
     render()
 end
+local function installWindowUpdates()
+    local updateAt=0
+    window:SetScript("OnUpdate",function(_,elapsed)
+        if collapsed or not window:IsShown() then return end
+        updateAt=updateAt+elapsed
+        if updateAt<1.25 then return end
+        -- Do not carry a selection across a skipped/slow visible update.
+        local nearbyInterval=updateAt<=1.5
+        updateAt=0
+        if searching then
+            local taxi=call(UnitOnTaxi,"player")
+            local inTransit=taxi==true
+            if taxi~=false then searchRecovery=nil end
+            if searchInTransit~=inTransit then
+                render()
+            elseif selected and not inTransit and searchRetries and searchRetries>0 then
+                searchRetries=searchRetries-1
+                refreshSearch(true)
+                render()
+            elseif searchRecovery and taxi==false then
+                trySearchRecovery()
+            end
+        else
+            local c=nearbyInterval and nearbyChoice
+            local lists,missing,direct=queryServices(c and not c.started,c and c.started~=nil)
+            if lists~=lastRenderedLists then
+                render(nil,nil,nil,missing and "missing" or direct and "current")
+            elseif nearbyChoice and nearbyChoice.started then
+                nearbyChoice=nil
+            end
+        end
+    end)
+    window:SetScript("OnHide",function()searchRecovery=nil;nearbyChoice=nil;window:StopMovingOrSizing()end)
+end
 local function setup()
     if window then return true end
     if not CreateFrame or not UIParent then return end
@@ -1627,28 +1730,7 @@ local function setup()
         if dockEnabled() and state().fullDock then anchorWindow() end
     end)
     window:SetScript("OnSizeChanged",function() if body and not collapsed and not layoutChanging then render() end end)
-    local updateAt=0
-    window:SetScript("OnUpdate",function(_,elapsed)
-        if collapsed or not window:IsShown() then return end
-        updateAt=updateAt+elapsed
-        if updateAt<1.25 then return end
-        updateAt=0
-        if searching then
-            local taxi=call(UnitOnTaxi,"player")
-            local inTransit=taxi==true
-            if taxi~=false then searchRecovery=nil end
-            if searchInTransit~=inTransit then
-                render()
-            elseif selected and not inTransit and searchRetries and searchRetries>0 then
-                searchRetries=searchRetries-1
-                refreshSearch(true)
-                render()
-            elseif searchRecovery and taxi==false then
-                trySearchRecovery()
-            end
-        elseif queryServices()~=lastRenderedLists then render() end
-    end)
-    window:SetScript("OnHide",function()searchRecovery=nil;window:StopMovingOrSizing()end)
+    installWindowUpdates()
     window:Hide()
     showCollapsed(d.min==true)
     local events=CreateFrame("Frame")
