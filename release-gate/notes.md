@@ -1,6 +1,5 @@
-# Nexus Quest Tools 1.5.2011
+# Nexus Quest Tools 1.5.2012
 
-- Leveling Atlas now shows the local next step for three verified quests already in your log: Get the Goods in Stranglethorn Vale, Wake Memories in Redridge Mountains, and Lifted by Legacy in Thousand Needles. These directions do not set a waypoint or start a route.
-- The XP percentage overlay skips XP reads while the XP bar is hidden and stops repeating the same opacity change when it is visible. The displayed percentage and normal restoration are unchanged.
-- Nearby Ammo Vendor stops its background listeners after you turn it off and any existing prompt has safely closed. Turning it back on restores the alert.
-- In Dungeon Finder, a newer Ask to join message now stays visible for its full three seconds. An older message’s timer no longer hides it early. Sending and cooldown rules are unchanged.
+- Dungeon Guide now shows verified local hand-ins before pickup-only hints in four tested Browse cohorts, and names the remaining quest after a hand-in. Selecting, tracking and map control stay with the player.
+- Quest Search clears a stale current giver marker and Pin button when a fresh verified map update no longer shows the selected offer. The map stays in place and a bookmark already placed by the player is kept.
+- GPS says ‘No verified walk’ instead of ‘0 yd’ for a same-map native waypoint when the horizontal estimate rounds to zero but no walking route is verified. Normal distances, real routes and arrival checks are unchanged.
