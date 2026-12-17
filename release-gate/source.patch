@@ -1,371 +1,61 @@
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -1721,7 +1721,7 @@
- -- Forever clients can expose both the modern ID list and the older
- -- quest-ID keyed completion table. Positive history from either wins
- -- over a stale negative result from a per-quest API.
--local function completedQuestIDs(exactNativeParent)
-+local function completedQuestIDs(exactNativeParent,introIDs,introPaid)
-     local lookup={}
-     local native=safe(Q and Q.GetAllCompletedQuestIDs)
-     local exactNativePaid
-@@ -1730,6 +1730,7 @@
-             if positive(v) then
-                 lookup[v]=true
-                 if v==exactNativeParent and positive(k) and k%1==0 then exactNativePaid=true end
-+                if introIDs and introIDs[v] and positive(k) and k%1==0 then introPaid[v]=true end
-             elseif plain(v) and v==true and positive(k) then lookup[k]=true end
-         end
-     end
-@@ -1767,12 +1768,18 @@
-         if witness.checked then witness.checked[q]=nil end
+diff --git a/NQT/CharacterStats.lua b/NQT/CharacterStats.lua
+--- a/NQT/CharacterStats.lua
++++ b/NQT/CharacterStats.lua
+@@ -54,7 +54,7 @@
      end
  end
--local function completionFlag(q)
-+local function completionFlag(q,withNativeFlag)
-     local a=safe(Q and Q.IsQuestFlaggedCompleted,q)
--    if a==true then return true end
-+    if a==true then
-+        if withNativeFlag then return true,nil,true end
-+        return true
-+    end
-     local b=safe(_G.IsQuestFlaggedCompleted,q)
-     if b==true then return true end
--    if a==false or b==false then return false end
-+    if a==false or b==false then
-+        if withNativeFlag then return false,a==false end
-+        return false
-+    end
+ local function isEnabled()
+-    return AT.db and AT.db.characterStatsEdit==true
++    return AT.db and AT.db.enabled~=false and AT.db.characterStatsEdit==true
  end
- -- A readable bulk table proves the listed positives, not a readable
- -- per-ID answer for every omitted prerequisite. This only distinguishes
-@@ -1853,15 +1860,36 @@
-     AT.char.levelGuideTurnIns=AT.char.levelGuideTurnIns or {}
-     AT.char.levelGuideTurnIns[q]=true
- end
--function AT.InvalidateZoneQuestProgress(q)
-+do
-+-- Signed reciprocal one-time choices, not a title-based merge. The
-+-- work area (not the starting city) owns the Rank Quest denominator.
-+local zoneIntroIDs={[5093]=true,[5094]=true,[5095]=true,[91734]=true,[91735]=true,[91737]=true}
-+local zoneIntroFamily={
-+    [1422]={28,50,50,"A Call to Arms: The Plaguelands!","ffffffffffffffff"},
-+    [1447]={16,44,52,"Remote Contact","aa2aaaaa4e0ab3b2"},
-+}
-+function AT.InvalidateZoneQuestProgress(q,nativeTurnIn)
-     if positive(q) then
-         rememberTurnIn(q)
-         if zoneCompleted and zoneCompletionOwner==AT.char and zoneCompletionGUID==safe(UnitGUID,"player") then
-             zoneCompleted[q]=true
-+            if nativeTurnIn==true and zoneIntroIDs[q] then
-+                zoneCompleted.introDirect=zoneCompleted.introDirect or {}
-+                zoneCompleted.introDirect[q]=true
-+            end
-         end
-     else zoneCompleted=nil;zoneBulkLoaded=nil;zoneCensus=nil;zoneCompletionMisses={} end
- end
--function AT.GetZoneQuestProgress(map)
-+-- Only independently corroborated authored faction lanes belong in this
-+-- HUD correction. The conflicting Mission Accomplished pair is omitted.
-+local zoneProgressCampaignSide={
-+    [5215]=1,[5216]=1,[5217]=1,[5219]=1,[5220]=1,[5222]=1,[5223]=1,[5225]=1,[5226]=1,
-+    [5228]=2,[5229]=2,[5230]=2,[5231]=2,[5232]=2,[5233]=2,[5234]=2,[5235]=2,[5236]=2,
-+    [247]=2,[6135]=2,[6136]=2,[6144]=2,
-+}
-+-- The HUD counts catalog work areas, not the starter contact's chart.
-+local zoneProgressCampaignArea={[1422]=28,[1440]=331,[1423]=139}
-+function AT.GetZoneQuestProgress(map,log,fresh)
-     if not positive(map) then return end
-     local data=AT.ForeverLevelGuideQuests
-     if type(data)~="table" or not next(data) then return end
-@@ -1899,7 +1927,9 @@
-     local now=safe(GetTime)
-     local retrying=type(zoneBulkLoaded)=="number"
-     if not zoneBulkLoaded or retrying and number(now) and now>=zoneBulkLoaded then
--        local lookup,loaded=completedQuestIDs()
-+        local introBulk={}
-+        local lookup,loaded=completedQuestIDs(nil,zoneIntroIDs,introBulk)
-+        zoneCompleted.introBulk=introBulk
-         for id in pairs(lookup) do zoneCompleted[id]=true end
-         -- The bulk APIs can report an empty table while login history is
-         -- still loading. Recheck once after it settles, only on a redraw.
-@@ -1914,26 +1944,78 @@
-     local _,_,class=safe(UnitClass,"player")
-     local faction=safe(UnitFactionGroup,"player")
-     local side=faction=="Alliance" and 1 or faction=="Horde" and 2 or -1
-+    if log and not log.invalid then
-+        if not (side>0 and type(owner)=="table" and rawequal(owner,log.owner) and rawequal(AT.db,log.settings)
-+            and Q==C_QuestLog and type(guid)=="string" and guid:match("^Player%-%d+%-%x+$")
-+            and (fresh or log.guid==guid and log.faction==faction)) then
-+            log.invalid=true
-+        elseif fresh then log.guid,log.faction=guid,faction end
-+    end
-     local done,total=0,0
-     local bucket=type(now)=="number" and floor(now/5) or nil
-     if bucket~=zoneCompletionBucket then zoneCompletionMisses={};zoneCompletionBucket=bucket end
-     local ledger=AT.char and AT.char.levelGuideTurnIns
-+    local active=side>0 and log and not log.invalid and log.guid==guid and log.active
-+    local intro=active and side==2 and log.introChart==map and zoneIntroFamily[map]
-+    local introRows,introPaid,introUnpaid,introConflict=0,0,0,false
-     for _,q in ipairs(zoneCensus[map] or {}) do
-         local d=data[q]
-+        local signed=zoneProgressCampaignSide[q]
-+        local introID=zoneIntroIDs[q]
-         local completion=(zoneCompleted and zoneCompleted[q]) or ledger and ledger[q]==true
--        if not completion and not zoneCompletionMisses[q] then
--            completion=completionFlag(q)==true
--            if completion then zoneCompleted[q]=true
--            elseif bucket then zoneCompletionMisses[q]=true end
--        end
--        if completion or (not bundledFaction[q] or side<0 or bundledFaction[q]==faction)
-+        local miss=zoneCompletionMisses[q]
-+        if not completion and miss==nil then
-+            local completed,nativeNegative,nativePositive=completionFlag(q,signed~=nil or introID)
-+            completion=completed==true
-+            if completion then
-+                zoneCompleted[q]=true
-+                if introID and nativePositive then
-+                    zoneCompleted.introDirect=zoneCompleted.introDirect or {}
-+                    zoneCompleted.introDirect[q]=true
-+                end
-+            elseif bucket then
-+                -- Keep the existing miss lifetime and calls. A native false
-+                -- is not interchangeable with unknown or legacy-only false.
-+                miss=not nativeNegative
-+                zoneCompletionMisses[q]=miss
-+            end
-+        end
-+        local counted,session
-+        local eligible=not completion and (not bundledFaction[q] or side<0 or bundledFaction[q]==faction)
-             and AT.QuestCatalogRaceAllows(d[5],race,side) and maskHas(recordedClassMask[q] or d[8],class)
--            and safe(Q and Q.IsQuestDisabledForSession,q)~=true then
--            total=total+1
--            if completion then done=done+1 end
--        end
-+        if eligible then session=safe(Q and Q.IsQuestDisabledForSession,q) end
-+        if completion or eligible and session~=true then
-+            local rule=active and not log.invalid and not completion and miss==false and signed and signed~=side
-+                and rawequal(AT.char,owner) and rawequal(AT.db,log.settings) and not active[q] and d[5]=="ffffffffffffffff" and AT.GetLevelGuideCampaignRule(q,d)
-+            if not rule or rule[6]~=signed or rule[3]~=zoneProgressCampaignArea[map] then
-+                total=total+1
-+                counted=true
-+                if completion then done=done+1 end
-+            end
-+        end
-+        if intro and introID then
-+            introRows=introRows+1
-+            if active[q] or d[1]~=intro[2] or d[2]~=intro[3] or d[3]~=intro[1]
-+                or d[4]~=0 or d[5]~=intro[5] or d[8]~=0 or d[9]~=intro[4]
-+                or type(d[10])~="table" or #d[10]~=0 then
-+                introConflict=true
-+            elseif completion then
-+                local direct,bulk=zoneCompleted.introDirect,zoneCompleted.introBulk
-+                if direct and direct[q] or bulk and bulk[q] then introPaid=introPaid+1
-+                else introConflict=true end
-+            elseif miss~=false or session~=true and session~=false then introConflict=true
-+            elseif counted then introUnpaid=introUnpaid+1 end
-+        end
-+    end
-+    -- Do not change a family with contradictory native evidence. Limit
-+    -- the deduction to actual counted cells; the existing paid numerator
-+    -- and every native lookup remain independent of this adjustment.
-+    if intro and introRows==3 and introPaid==1 and not introConflict and not log.invalid and log.introChart==map
-+        and rawequal(AT.char,owner) and rawequal(AT.db,log.settings) then
-+        total=total-introUnpaid
-     end
-     return done,total
-+end
- end
- local function validPoint(x,y)
-     return number(x) and number(y) and x<=1 and y<=1 and (x>0 or y>0)
-@@ -22460,7 +22542,7 @@
-         if event=="QUEST_TURNED_IN" and positive(qid) then
-             if batchView then safe(batchView.NoteReviewedHandIn,batchView,qid,second) end
-             andPayment=AT.WatchLevelingPaidUnlock(w,qid,nil,nil,refreshQueued,recordedPaid)
--            AT.InvalidateZoneQuestProgress(qid)
-+            AT.InvalidateZoneQuestProgress(qid,true)
-         elseif event=="QUEST_QUERY_COMPLETE" then zoneBulkLoaded=nil;zoneCompletionMisses={} end
-         -- A pin or native tracker change affects ownership and route
-         -- controls, not eligibility, objective progress or the catalog.
-@@ -22527,7 +22609,7 @@
-                     local accepted=characterAcceptances()
-                     if qid==WATER_POUCH_REPEAT or pixDungeonWeekly[qid] then accepted[qid]=false
-                     else accepted[qid]=nil end
--                    AT.InvalidateZoneQuestProgress(qid)
-+                    AT.InvalidateZoneQuestProgress(qid,true)
-                 end
-             end
-         end)
-diff --git a/NQT/QuestHUD.lua b/NQT/QuestHUD.lua
---- a/NQT/QuestHUD.lua
-+++ b/NQT/QuestHUD.lua
-@@ -244,37 +244,54 @@
- function AT.GetCachedRankQuestIDs()
-     return logCache and logCache.rows
- end
--local function visibleQuestLog()
-+local function visibleQuestLog(capture)
-     local all,headers={},{}
-+    local owner,settings
-+    if capture then owner,settings=AT.char,AT.db end
-     local shown,total=call(Q.GetNumQuestLogEntries)
-     if not is(shown,"number") or shown<0 then return all,headers,nil,false end
--    local header
-+    local knownTotal=is(total,"number") and total>=0 and total<math.huge and total%1==0 and total or nil
-+    -- A merged/cached, hidden, or collapsed log cannot prove absence.
-+    -- Capture only the original decoded full packet of this HUD build.
-+    local exact=capture and type(owner)=="table" and Q==C_QuestLog
-+        and knownTotal and knownTotal<=shown and shown<=500 and shown%1==0
-+    local header,found=nil,0
-     for i=1,math.min(shown,500) do
-         local info=call(Q.GetInfo,i)
--        if field(info,"isHeader")==true then
-+        local isHeader=field(info,"isHeader")
-+        if isHeader==true then
-             header=field(info,"title")
--            if field(info,"isCollapsed")==true then
-+            local collapsed=field(info,"isCollapsed")
-+            if collapsed==true then
-                 headers[#headers+1]=field(info,"questLogIndex") or i
-             end
-+            if exact and (collapsed~=false or field(info,"questLogIndex")~=i) then exact=false end
-         else
-             local qid=field(info,"questID")
--            if id(qid) and field(info,"isHidden")~=true then
--                all[qid]={info=info,header=header,index=i}
-+            local valid=id(qid)
-+            local hidden=valid and field(info,"isHidden")
-+            if exact then
-+                if isHeader~=false or not valid or hidden~=false or all[qid]
-+                    or field(info,"questLogIndex")~=i then exact=false
-+                else found=found+1 end
-             end
--        end
--    end
--    return all,headers,(is(total,"number") and total>=0 and total<math.huge and total%1==0 and total or nil),true
--end
--
--local function allQuestLog()
--    local visible,headers,total,ready=visibleQuestLog()
-+            if valid and hidden~=true then all[qid]={info=info,header=header,index=i} end
-+        end
-+    end
-+    local proof=exact and found==knownTotal and rawequal(owner,AT.char) and rawequal(settings,AT.db)
-+        and Q==C_QuestLog and {owner=owner,settings=settings,active=all} or nil
-+    return all,headers,knownTotal,true,proof
-+end
-+
-+local function allQuestLog(capture)
-+    local visible,headers,total,ready,proof=visibleQuestLog(capture)
-     if not ready then return logCache and logCache.rows or visible,logCache and logCache.total end
-     local found=0
-     for _ in pairs(visible) do found=found+1 end
-     if #headers==0 then
-         local full=not total or found>=total
-         logCache={rows=visible,total=total,full=full,attempted=full};logDirty=nil
--        return visible,total
-+        return visible,total,proof
-     end
-     local missing=not total or found<total
-     local scan=missing and (not logCache or not logCache.attempted or logDirty or logCache.total~=total)
-@@ -437,7 +454,7 @@
-     return ordinary(currentReady) and currentReady==ready and is(currentGUID,"string") and currentGUID==guid
-         and rawequal(AT.char,owner) and rawequal(AT.db,settings) and Q==C_QuestLog and lifecycle.wants()
- end
--local function build(zoneID,zoneName,playerMap)
-+local function build(zoneID,zoneName,playerMap,captureZoneLog)
-     local result={zones={},rows={},dungeons={},remoteReadyZones={},current=zoneID,total=0}
-     if not Q then return result end
-     local zonesByName,associated={},{}
-@@ -482,7 +499,7 @@
-         if not bucket then bucket={key=name,name=name,rows={}};result.dungeons[name]=bucket end
-         bucket.rows[row.id]={row=row,kind="dungeon"}
-     end
--    local ownLog,nativeTotal=allQuestLog()
-+    local ownLog,nativeTotal,zoneLog=allQuestLog(captureZoneLog)
-     for qid,source in pairs(ownLog) do
-         local entry,header,i=source.info,source.header,source.index
-         local title=field(entry,"title") or call(Q.GetTitleForQuestID,qid)
-@@ -642,6 +659,7 @@
-             end
-         end
-     end
-+    if zoneLog then return result,zoneLog end
-     return result
- end
- AT.BuildQuestHUDModel=build
-@@ -7098,7 +7116,7 @@
-     if known.required[previous] or known.required[now] or known.bankPending and proof~=oldProof then pushRefresh() end
+ local function settingScale(key,low,high)
+     local v=field(AT.db,key)
+@@ -1833,7 +1833,7 @@
  end
  
--local function arrange()
-+local function arrange(freshZoneLog)
-     if not hud or not model or call(AT.IsRankQuestItemLayoutLocked) then return end
-     lifecycle.bankInterest,lifecycle.bankCountPass=nil,nil
-     if not AT.db.questHUDCollapsed then lifecycle.bankCountPass=false end
-@@ -7196,7 +7214,11 @@
-     hud.zoneProgress:ClearAllPoints()
-     hud.zoneProgress:SetPoint("TOPLEFT",hud.body,"TOPLEFT",13,-82+contentShift)
-     local progressZone=not selectedDungeon and (id(viewedZone) and viewedZone or not model.currentDungeon and model.current)
--    local done,total=call(AT.GetZoneQuestProgress,progressZone)
-+    local zoneLog=freshZoneLog or model.zoneProgressLog
-+    local done,total=call(AT.GetZoneQuestProgress,progressZone,zoneLog,freshZoneLog~=nil)
-+    if freshZoneLog and not freshZoneLog.guid and model.zoneProgressLog==freshZoneLog then
-+        model.zoneProgressLog=nil
-+    end
-     hud.zoneProgress:SetText(is(done,"number") and is(total,"number") and ("%d/%d Zone Quests"):format(done,total) or "")
-     color(hud.searchBack,a.map and .10 or .045,a.map and .065 or .055,a.map and .035 or .065,.94)
-     for _,control in ipairs({hud.palette,hud.collapse,hud.smaller,hud.larger,hud.zoneButton,hud.guideButton,hud.tab}) do
-@@ -7804,7 +7826,13 @@
-         hud.scroll:SetVerticalScroll(0)
+ refresh=function(nativeUpdated)
+-    if UI.refreshing then return end
++    if not isEnabled() or UI.refreshing then return end
+     local combat=combatState()
+     if combat~=false then
+         if combat~=true or not keepCombatProjection() then release() end
+@@ -1847,8 +1847,11 @@
+     local o,g=owner()
+     if not (canShowChrome() and o) then release();return end
+     if UI.owner~=o or UI.guid~=g then
++        local pausedStock=UI.pausedStock
++        UI.pausedStock=nil
+         UI.owner,UI.guid=o,g
+-        UI.stockMode,UI.edit=false,false;resetScroll();release()
++        UI.stockMode=pausedStock~=nil and pausedStock.owner==o and pausedStock.guid==g
++        UI.edit=false;resetScroll();release()
      end
-     local perf=AT.PerfBegin and AT.PerfBegin()
--    model=build(pos,name,rawMap)
-+    local zoneLog
-+    local chart=not selectedDungeon and not instanceKey and pos
-+    local introChart=(chart==1422 or chart==1447) and rawMap==chart and chart or nil
-+    local capture=not AT.db.questHUDCollapsed and (chart==1422 or chart==1440 or chart==1423 or introChart)
-+    model,zoneLog=build(pos,name,rawMap,capture)
-+    if zoneLog then zoneLog.introChart=introChart end
-+    model.zoneProgressLog=zoneLog
-     if hover and tooltipTicker and call(AT.IsQuestPartyProgressActive)~=true then stopQuestHover() end
-     refreshHighlights(true)
-     hud.body:SetShown(not AT.db.questHUDCollapsed)
-@@ -7814,7 +7842,7 @@
-         hud.search:ClearFocus()
-         applyTypography(hud.tab.label,themes[AT.db.questHUDTheme] or themes[2],10,"GameFontHighlightSmall")
+     if UI.stockMode or not canOverlay() then
+         -- Clear only NQT's rows. Sidebar data and tab geometry can settle
+@@ -1913,6 +1916,7 @@
+         pcall(hooksecurefunc,"UpdateUIPanelPositions",shifted)
      end
--    if not AT.db.questHUDCollapsed then arrange() else
-+    if not AT.db.questHUDCollapsed then arrange(zoneLog) else
-         if AT.SetRankQuestItemTargets then AT.SetRankQuestItemTargets() end
-         popupOpen,toolbarOpen,shareOpen=false,false,false;stopQuestHover()
-     end
-@@ -8330,6 +8358,15 @@
-             return
-         end
-         if event=="PLAYER_ENTERING_WORLD" then lifecycle.bankOpen=nil end
-+        local zoneProof=model and model.zoneProgressLog
-+        if zoneProof and (event=="PLAYER_ENTERING_WORLD" or event=="QUEST_LOG_UPDATE"
-+            or event=="QUEST_ACCEPTED" or event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN"
-+            or event=="UNIT_QUEST_LOG_CHANGED" and is(first,"string") and first=="player") then
-+            zoneProof.invalid=true;model.zoneProgressLog=nil
-+        elseif zoneProof and zoneProof.introChart and (event=="PLAYER_MAP_CHANGED" or event=="ZONE_CHANGED"
-+            or event=="ZONE_CHANGED_INDOORS" or event=="ZONE_CHANGED_NEW_AREA") then
-+            zoneProof.introChart=nil
+     character:HookScript("OnHide",function()
++        UI.pausedStock=nil
+         if isEnabled() then
+             if combatState()==true and keepCombatProjection() then return end
+             UI.stockMode,UI.edit=false,false;resetScroll();release()
+@@ -1940,6 +1944,15 @@
+ function AT.RefreshCharacterStats()
+     if not isEnabled() then
+         if eventFrame then eventFrame:UnregisterAllEvents() end
++        if AT.db and AT.db.enabled==false and AT.db.characterStatsEdit==true then
++            -- A master pause hides the controls without changing a deliberate
++            -- Blizzard view choice for this same still-open Character sheet.
++            if UI.stockMode and UI.owner and UI.guid then
++                UI.pausedStock={owner=UI.owner,guid=UI.guid}
++            end
++        else
++            UI.pausedStock=nil
 +        end
-         local otherModeMenu=lifecycle.otherModeMenuTip
-         if otherModeMenu and (event=="GROUP_ROSTER_UPDATE" or event=="QUEST_LOG_UPDATE"
-             or event=="QUEST_COMPLETE" or event=="BAG_UPDATE_DELAYED"
-@@ -8384,7 +8421,7 @@
-         end
-         if event=="GROUP_ROSTER_UPDATE" or event=="UNIT_QUEST_LOG_CHANGED" then Share.refresh() end
-         if not AT.char then return end
--        if event=="QUEST_TURNED_IN" and id(first) then call(AT.InvalidateZoneQuestProgress,first)
-+        if event=="QUEST_TURNED_IN" and id(first) then call(AT.InvalidateZoneQuestProgress,first,true)
-         elseif event=="PLAYER_ENTERING_WORLD" then call(AT.InvalidateZoneQuestProgress) end
-         if event=="QUEST_ACCEPTED" or event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN" then logDirty=true end
-         if (event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN") and id(first) then
+         UI.owner,UI.guid,UI.edit,UI.stockMode,UI.combatEvent=nil,nil,false,false,nil
+         resetScroll();release()
+         return
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -373,8 +63,46 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2047
-+## Version: 1.5.2048
+-## Version: 1.5.2048
++## Version: 1.5.2049
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/NQTDBWalking.lua b/NQT/NQTDBWalking.lua
+--- a/NQT/NQTDBWalking.lua
++++ b/NQT/NQTDBWalking.lua
+@@ -48,12 +48,14 @@
+ end
+ local tileCache,clock={},0
+ local hotKey,hotSource,hotBytes
+ local hazardData,hazardIndices
++local stonetalonColdLegs,dustwallowColdLegs
+ function AT.ReleaseBundledWalkingCaches()
+     tileCache,clock={},0
+     hotKey,hotSource,hotBytes=nil,nil,nil
+     hazardData,hazardIndices=nil,nil
++    stonetalonColdLegs,dustwallowColdLegs=nil,nil
+     if AT.ReleaseBundledSurveyData then AT.ReleaseBundledSurveyData() end
+ end
+ local function decoded(D,key,tile)
+     if D.codec~="nq1" then return tile end
+@@ -1942,9 +1944,8 @@
+     ["8731:7958:8725:7972"]={"8732:7957:8725:7972",104.96577453613281},
+     ["9308:9745:9298:9729"]={"9309:9745:9298:9729",135.12017822265625},
+     ["9297:9730:9309:9745"]={"9298:9729:9309:9745",107.44034576416016},
+ }
+-local stonetalonColdLegs
+ local function stonetalonFineRestart(i,j,I,J)
+     if not stonetalonColdLegs then stonetalonColdLegs={
+         ["8725:7972:8732:7957"]={{8725,7972,122.02166748046875,457.29166666666788,-1111.4583333333321},{8732,7957,103.55817413330078,489.55223880597015,-1126.3681592039802},{{459.375,-1111.4583333333321},{461.45833333333212,-1113.5416666666679},{463.54166666666788,-1113.5416666666679},{465.625,-1113.5416666666679},{467.70833333333212,-1113.5416666666679},{469.79166666666788,-1113.5416666666679},{471.875,-1113.5416666666679},{473.95833333333212,-1113.5416666666679},{476.04166666666788,-1115.625},{478.125,-1117.7083333333321},{480.20833333333212,-1119.7916666666679},{482.29166666666788,-1121.875},{484.375,-1123.9583333333321},{486.45833333333212,-1123.9583333333321},{488.54166666666788,-1126.0416666666679}},{},pinOnly=true,forwardOnly=true},
+         ["8732:7957:8725:7972"]={{8732,7957,103.55817413330078,488.54166666666788,-1126.0416666666679},{8725,7972,122.02166748046875,457.71144278606965,-1110.4477611940299},{{486.45833333333212,-1123.9583333333321},{484.375,-1123.9583333333321},{482.29166666666788,-1121.875},{480.20833333333212,-1119.7916666666679},{478.125,-1117.7083333333321},{476.04166666666788,-1115.625},{473.95833333333212,-1113.5416666666679},{471.875,-1113.5416666666679},{469.79166666666788,-1113.5416666666679},{467.70833333333212,-1113.5416666666679},{465.625,-1113.5416666666679},{463.54166666666788,-1113.5416666666679},{461.45833333333212,-1113.5416666666679},{459.375,-1111.4583333333321},{457.29166666666788,-1111.4583333333321}},{},pinOnly=true,forwardOnly=true},
+@@ -1959,9 +1960,8 @@
+         if canonical then return canonical,second[2] end
+     end
+ end
+ -- Directional first fine centers of the ash9158-0 collision-vetted dry trace.
+-local dustwallowColdLegs
+ local function dustwallowFineRestart(i,j,I,J)
+     if not dustwallowColdLegs then dustwallowColdLegs={
+         ["9309:9745:9298:9729"]={{9309,9745,135.184326171875,-3236.4583333333321,-2328.125},
+             {9298,9729,108.91390991210938,-3203.9800995024875,-2304.4776119402986},
