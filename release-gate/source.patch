@@ -1,349 +1,54 @@
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -3842,7 +3842,11 @@
-         -- exact negative from an omission in bulk completion history.
-         if result==false then
-             if q==4242 then fieldPoints.onyxiaParentUnpaid=true
--            elseif q==4264 then fieldPoints.onyxiaNoteUnpaid=true end
-+            elseif q==4264 then fieldPoints.onyxiaNoteUnpaid=true
-+            elseif q==93197 or q==2874 then
-+                if not fieldPoints.atlasCourierUnpaid then fieldPoints.atlasCourierUnpaid={} end
-+                fieldPoints.atlasCourierUnpaid[q]=true
-+            end
-         end
-         if result==false and projectedOwner and optionalRecordedIDs[q] then
-             local exact=fieldPoints.optionalRecordedUnpaid
-@@ -4315,8 +4319,15 @@
-             if positive(q) and field(v,"isHeader")~=true and field(v,"isHidden")==true then
-                 hiddenQuestIDs[q]=true
-             end
--            if positive(q) and field(v,"isHidden")~=true and field(v,"isHeader")~=true then
-+            local listed=positive(q)
-+            local hidden=listed and field(v,"isHidden")
-+            local header=listed and hidden~=true and field(v,"isHeader")
-+            if listed and hidden~=true and header~=true then
-                 local title,questLevel=field(v,"title"),knownLevel(field(v,"level"))
-+                if (q==93197 or q==2874) and hidden==false and header==false and title then
-+                    if not fieldPoints.atlasCourierVisible then fieldPoints.atlasCourierVisible={} end
-+                    fieldPoints.atlasCourierVisible[q]=title
-+                end
-                 local prior=held[q]
-                 held[q]=prior or {title=title,level=questLevel}
-                 if prior and (questLevel or validName(title)) and plain(v.isHeader) and plain(v.isHidden) then
-@@ -5423,6 +5434,12 @@
-                         end
-                     end
-                     score.held=h~=nil
-+                    if (q==93197 or q==2874) and h and status=="Turn in" and p.kind=="zone"
-+                        and fieldPoints.atlasCourierUnpaid and fieldPoints.atlasCourierUnpaid[q]
-+                        and fieldPoints.atlasCourierVisible and fieldPoints.atlasCourierVisible[q]==qname
-+                        and not (fieldPoints.duplicateListedQuestIDs and fieldPoints.duplicateListedQuestIDs[q]) then
-+                        score.atlasCourierUnpaid=true
-+                    end
-                     score.journeyLiveIncomplete=liveIncomplete and true or nil
-                     score.journeyOutdoorCounterConflict=liveIncomplete=="outdoor_combat" or nil
-                     score.dungeonCombatPhaseCheck=status=="Turn in" and not dialogReady and p.kind=="dungeon" and canConsider
-@@ -6929,14 +6946,19 @@
-     return field(r,"questID")==q and plain(r.isHeader) and r.isHeader~=true
-         and plain(r.isHidden) and r.isHidden~=true
+diff --git a/NQT/PlayerXPBar.lua b/NQT/PlayerXPBar.lua
+--- a/NQT/PlayerXPBar.lua
++++ b/NQT/PlayerXPBar.lua
+@@ -117,9 +117,29 @@
+     editedNative, originalAlpha, shownLabel = nil, nil, nil
  end
--local function logIdentity(q,inspectRow)
-+local function logIdentity(q,inspectRow,wantVisibleReceipt)
-     local held=safe(Q and Q.IsOnQuest,q)==true
-     if held and not inspectRow then return true end
-     local i=safe(Q and Q.GetLogIndexForQuestID,q)
-     local row=positive(i) and safe(Q and Q.GetInfo,i)
--    if field(row,"questID")==q and field(row,"isHeader")~=true then
--        if field(row,"isHidden")==true then return not inspectRow and held or false end
--        return true,row
-+    if field(row,"questID")==q then
-+        local header=field(row,"isHeader")
-+        if header~=true then
-+            local hidden=field(row,"isHidden")
-+            if hidden==true then return not inspectRow and held or false end
-+            if wantVisibleReceipt and held and header==false and hidden==false then return true,row,true end
-+            return true,row
+ 
++local liveEvents = {"PLAYER_ENTERING_WORLD","PLAYER_XP_UPDATE","PLAYER_LEVEL_UP",
++    "PLAYER_MAX_LEVEL_UPDATE","QUEST_TURNED_IN","EDIT_MODE_LAYOUTS_UPDATED","CVAR_UPDATE","ADDON_LOADED"}
++local events, listening
++local function watchEvents(wanted)
++    if wanted == (listening ~= nil) then return end
++    if wanted then
++        listening = {}
++        for _, event in ipairs(liveEvents) do
++            local ok, registered = pcall(events.RegisterEvent,events,event)
++            if ok and registered ~= false then listening[#listening+1] = event end
 +        end
-     end
-     local entries=safe(Q and Q.GetNumQuestLogEntries)
-     for n=1,positive(entries) and min(512,entries) or 0 do
-@@ -7121,15 +7143,17 @@
-         end
-     end
- end
--readyJourneyReference=function(id,viewMap,lookup,wantRecipientEntity)
-+readyJourneyReference=function(id,viewMap,lookup,wantRecipientEntity,wantStockReady)
-     local fn=AT.GetReadyQuestTurnInPoint
-     if type(fn)~="function" then return end
--    local ok,m,x,y,name,npcOnly,approx,entity=pcall(fn,id,viewMap,lookup,wantRecipientEntity)
-+    local ok,m,x,y,name,npcOnly,approx,entity,stockReady=pcall(fn,id,viewMap,lookup,wantRecipientEntity,wantStockReady)
-     if ok and positive(m) then
-         -- The sixth return marks a display-only reference, not a route
-         -- endpoint. Non-readable or unexpected flags cannot authorize GPS.
--        return m,x,y,plain(approx) and (approx==nil or approx==false),name,
--            wantRecipientEntity and plain(npcOnly) and npcOnly==true and positive(entity) and entity or nil
-+        local exact=plain(approx) and (approx==nil or approx==false)
-+        entity=wantRecipientEntity and plain(npcOnly) and npcOnly==true and positive(entity) and entity or nil
-+        if wantStockReady==true and stockReady==true then return m,x,y,exact,name,entity,true end
-+        return m,x,y,exact,name,entity
-     end
- end
- local function namedReadyBrowseMap(id)
-@@ -7397,7 +7421,7 @@
- -- supply the chart of their independently verified offer; it may differ
- -- from both the ranked area and the catalog's original giver location.
- local function noRankedPOIs() end
--function AT.GetLevelGuideReadyHandoff(q,origin,snapshot,includeReadyChart,allowDisplayObject,wantRecipientEntity)
-+function AT.GetLevelGuideReadyHandoff(q,origin,snapshot,includeReadyChart,allowDisplayObject,wantRecipientEntity,wantStockReady)
-     if type(q)~="table" or not positive(q.id) or not q.held or q.status~="Turn in" or q.levelingPayoutDelay
-         or AT.GetLevelGuideCentaurPayoutDelay(q.id)
-         or not positive(origin) or safe(IsInInstance)==true then return end
-@@ -7421,10 +7445,12 @@
-         lookup=function(map) return snapshot.capturedReadyPOIs(map,q.id) end
-     end
-     wantRecipientEntity=wantRecipientEntity and Q==C_QuestLog and M==C_Map
--    local m,x,y,exact,recipient,entity=readyJourneyReference(q.id,origin,lookup,wantRecipientEntity)
-+    local m,x,y,exact,recipient,entity,stockReady=readyJourneyReference(
-+        q.id,origin,lookup,wantRecipientEntity,wantStockReady)
-     -- The current guide step and the cached point must agree on the chart.
-     if positive(m) and positive(q.journeyTurnInMap) and m~=q.journeyTurnInMap then return end
-     if positive(m) and outdoor(m)==m and validName(recipient) and exact and validPoint(x,y) then
-+        if stockReady then return m,recipient,x,y,entity,true end
-         return m,recipient,x,y,entity
-     end
-     -- A verified shared chest area is enough for a passive chart preview.
-@@ -7618,20 +7644,25 @@
-         preview={id=id,phase=phase,map=chart,zone=zone,terrain=arrived and "lore_arrived" or "lore_travel"}}
- end
- 
--function AT.GetLevelGuideFollowHeldMapProof(q,phase,snapshot)
-+function AT.GetLevelGuideFollowHeldMapProof(q,phase,snapshot,wantStockReady)
-     if type(q)~="table" or not positive(q.id) or not q.held or not q.confirmed
-         or q.journeyFailed or q.journeyUnavailable or not snapshot or not positive(snapshot.currentMap)
--        or outdoorForPlayer()~=snapshot.currentMap
--        or not logIdentity(q.id,true) or characterAcceptances()[q.id]==false
--        or safe(Q and Q.IsQuestDisabledForSession,q.id)==true or safe(Q and Q.IsFailed,q.id)==true then return end
--    local chart,x,y,actor,live
-+        or outdoorForPlayer()~=snapshot.currentMap then return end
-+    local held,_,visible=logIdentity(q.id,true,wantStockReady)
-+    if not held or characterAcceptances()[q.id]==false then return end
-+    local disabled=safe(Q and Q.IsQuestDisabledForSession,q.id)
-+    if disabled==true then return end
-+    local failed=safe(Q and Q.IsFailed,q.id)
-+    if failed==true then return end
-+    local chart,x,y,actor,live,stockReady
-     if phase=="objectives" and q.status=="In log" then
-         chart,x,y,live=journeyDestination(q,phase)
-         if not (positive(chart) and validPoint(x,y)) then
-             chart,x,y=AT.GetLevelGuideLoreTravelChart(q),nil,nil
-         end
-     elseif phase=="turn_in" and q.status=="Turn in" then
--        chart,actor,x,y=AT.GetLevelGuideReadyHandoff(q,snapshot.currentMap,snapshot,true,true)
-+        chart,actor,x,y,_,stockReady=AT.GetLevelGuideReadyHandoff(q,snapshot.currentMap,snapshot,true,true,nil,
-+            wantStockReady==true and visible==true and disabled==false and failed==false)
-         if not validName(actor) then return end
-     end
-     local info=positive(chart) and mapInfo(chart)
-@@ -7640,7 +7671,7 @@
-     -- Any exact XY is returned only for proof reconciliation. This helper
-     -- neither draws a new marker nor starts navigation.
-     return {id=q.id,phase=phase,map=chart,zone=name,actor=actor,nativeObjective=live,
--        x=validPoint(x,y) and x or nil,y=validPoint(x,y) and y or nil}
-+        x=validPoint(x,y) and x or nil,y=validPoint(x,y) and y or nil,atlasCourierReady=stockReady}
- end
- 
- -- The actual open hand-in UI is stronger than a lagging ready bit.
-diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -9711,7 +9711,13 @@
-         end
-         return {id=q.id,name=q.name,ready=ready,delay=delay,hint=hint,objective=objective}
-     end
--    function pane:ReadCurrentWork(only,liveObjectives,acceptedField)
-+    -- Two independently signed supplied-item couriers. These endpoint facts
-+    -- can describe a hand-in, never give a new route or confirm a pickup.
-+    local atlasCourier={
-+        [93197]={2482,1452,"Mending Communications","Innkeeper Vizzie","Winterspring",.6133,.3886},
-+        [2874]={1446,1434,"Deliver to MacKinley",'"Sea Wolf" MacKinley',"Stranglethorn Vale",.2777,.7714},
-+    }
-+    function pane:ReadCurrentWork(only,liveObjectives,acceptedField,allowCourier)
-         local s,Q=w.result,C_QuestLog
-         local map=s and s.currentMap
-         local guid=characterKey()
-@@ -9719,7 +9725,15 @@
-         if not (guid and AT.db and AT.db.enabled and id(map) and s.level==read(AT.GetLiveLevelGuideLevel)
-             and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
-             and read(AT.GetLevelGuidePlayerZoneChart,raw)==map) then return end
--        local best,stalled,reputation,crossCandidate,acceptedQuest
-+        local best,stalled,reputation,crossCandidate,acceptedQuest,courier
-+        local stamp,c=s.levelingOfferIdentity,frame.activityContextForBoard
-+        local courierScope=allowCourier and not only and c and c.stockQuestInfoReady==true and stamp
-+            and stamp.owner==AT.char and c.owner==stamp.owner and c.guid==guid and stamp.guid==guid
-+            and c.faction==stamp.faction and (c.faction=="Alliance" or c.faction=="Horde")
-+            and c.level==s.level and stamp.level==s.level and c.mapID==map and c.rawMapID==map
-+            and stamp.rawMapID==map and s.rawPlayerMap==map and raw==map and s.currentPlaceID=="zone:"..map
-+            and c.raid==false and c.partyCount==0 and c.inInstance==false and c.onTaxi==false
-+            and s.historyLoaded==true and not s.localStarterUnreadable and not w:HasQueuedGuideCensus()
-         local reactions={}
-         for _,a in ipairs(only and {only.place} or s.places or {}) do
-             if a.kind=="zone" then
-@@ -9744,7 +9758,19 @@
-                         or AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[q.id])
-                         and s.listedQuestIDs and s.listedQuestIDs[q.id] and read(Q and Q.IsOnQuest,q.id)==true
-                         and safeTitle(q.name) then
--                        local data=read(AT.GetLevelGuideFollowHeldMapProof,q,phase,s)
-+                        local spec=courierScope and phase=="turn_in" and atlasCourier[q.id]
-+                        if spec and not (map==spec[1] and a.map==map and a.id==s.currentPlaceID
-+                            and q.name==spec[3] and q.eligible==true and q.atlasCourierUnpaid==true
-+                            and s.completed[q.id]==false and (q.journeyNativeMap==map or q.journeyNativeMap==spec[2])
-+                            and not (q.journeyDialogActor or q.journeyLiveIncomplete or q.levelingStandingGate
-+                                or s.pendingAccepted and s.pendingAccepted[q.id] or s.retiredPending and s.retiredPending[q.id])) then spec=nil end
-+                        local data=read(AT.GetLevelGuideFollowHeldMapProof,q,phase,s,spec~=nil and spec~=false)
-+                        if spec and data and data.atlasCourierReady==true and data.map==spec[2]
-+                            and data.actor==spec[4] and data.zone==spec[5] and data.x and data.y
-+                            and math.abs(data.x-spec[6])+math.abs(data.y-spec[7])<=.0002 then
-+                            -- Keep only display text, never XY or a second hand-in action.
-+                            if courier==nil then courier=spec else courier=false end
-+                        end
-                         -- An exact conflicting chart wins over a native
-                         -- quest's associated area, even without local POIs.
-                         local objectives=phase=="objectives" and (not data or data.map==map)
-@@ -9810,7 +9836,7 @@
-                     faction=data.faction,xp=0,quest=q,place=a,passiveCrossObject=true}
-             end
-         end
--        return best,stalled,reputation,acceptedQuest
-+        return best,stalled,reputation,acceptedQuest,courier
-     end
-     -- No idle probe. A real census can confirm the held row once; redraws
-     -- of that same snapshot may display it but never query it again.
-@@ -10562,7 +10588,7 @@
-         self.action:SetShown(hasZones)
-         return catalogFallback,recentProjected
-     end
--    function pane:PaintCatalogJourney(plan,waiting)
-+    function pane:PaintCatalogJourney(plan,waiting,courier)
-         local width=self:GetWidth()
-         local compact=width<490
-         local body,note=compact and 77 or 62,compact and 86 or 67
-@@ -10572,28 +10598,32 @@
-         place(self.summary,self,15,68,width-31,body);place(self.next,self,15,72+body,width-31,note)
-         place(self.action,self,15,y,159,28)
-         self.catalogJourney=true
--        self.tag:SetText(plan.object and "LEVELING PLAN / RECORDED OBJECT" or "LEVELING PLAN / RECORDED START")
--        self.title:SetText("Leveling option: "..plan.zone)
-+        self.tag:SetText(courier and "ALREADY IN YOUR LOG / READY"
-+            or plan.object and "LEVELING PLAN / RECORDED OBJECT" or "LEVELING PLAN / RECORDED START")
-+        self.title:SetText(courier and "Hand in elsewhere" or "Leveling option: "..plan.zone)
-+        local summary
-         if plan.quest then
-             if plan.object then
--                self.summary:SetText(("%s %s for %s%s."):format(plan.here and "First stop: check the object" or "Recorded object: check",
--                    plan.actor,plan.quest,plan.point and (" (approx. "..plan.point..")") or ""))
-+                summary=("%s %s for %s%s."):format(plan.here and "First stop: check the object" or "Recorded object: check",
-+                    plan.actor,plan.quest,plan.point and (" (approx. "..plan.point..")") or "")
-             else
--                self.summary:SetText(("%s %s about %s%s."):format(plan.here and "First stop: ask" or "Recorded contact: ask",
--                    plan.actor,plan.quest,plan.point and (" ("..plan.point..")") or ""))
-+                summary=("%s %s about %s%s."):format(plan.here and "First stop: ask" or "Recorded contact: ask",
-+                    plan.actor,plan.quest,plan.point and (" ("..plan.point..")") or "")
-             end
-         else
--            self.summary:SetText(plan.requiredFirst and ("Prerequisite not completed: "..plan.requiredFirst..".")
-+            summary=plan.requiredFirst and ("Prerequisite not completed: "..plan.requiredFirst..".")
-                 or plan.soloGroup and "Recorded group quest here. No ordinary contact verified for Solo."
-                 or plan.blocked and "Scout this zone; recorded prerequisites are still unfinished."
-                 or plan.uncertain and "Scout this zone; prerequisite completion is not verified."
--                or "Scout this zone; no specific pickup contact is verified.")
--        end
-+                or "Scout this zone; no specific pickup contact is verified."
-+        end
-+        self.summary:SetText(courier and (courier[3].."\n"..courier[4].." / "..courier[5]) or summary)
-         local prior=plan.prior and ("After "..plan.prior..". ") or ""
--        self.next:SetText(("%s%d recorded %s here. %s %s%s"):format(prior,plan.count,
-+        local note=("%s%d recorded %s here. %s %s%s"):format(prior,plan.count,
-             plan.count==1 and "start" or "starts",waiting and "Local offers are loading; pickup not confirmed." or "Pickup not confirmed.",
-             plan.estimate and ("~"..rewardNumber(plan.estimate).." XP if offered.") or "XP unknown.",
--            plan.here and "" or plan.nearby and (" Local alternative: "..plan.nearby..".") or " Verify access before traveling."))
-+            plan.here and "" or plan.nearby and (" Local alternative: "..plan.nearby..".") or " Verify access before traveling.")
-+        self.next:SetText(courier and "No verified route for this hand-in." or note)
-         self.destination="rank";self.action.caption:SetText("Compare leveling zones");self.action:Show()
-     end
-     function pane:PaintNearbyFinish(work,areas)
-@@ -16718,14 +16748,17 @@
-                 for cost,affordable in pairs(exteriorFees) do emptyPane.dungeonFees[cost]=affordable end
-             end
-             local partyWork=visitWork or handin or pickup or personal or exterior
--            local outdoorWork,stalledWork,reputationWork,acceptedRow,continueField
-+            local outdoorWork,stalledWork,reputationWork,acceptedRow,continueField,courier
-             -- A bag starter that cannot use a slot should not hide work already in the log.
-             if not capacityHandIn and planner and knownLevel and knownLocation and not capped
-                 and not (chapterReview or autoNext or payout or frame.dungeonManualOwner or partyWork)
-                 and (not bag or scoutRecovery=="full" and w.result.pickupCapacity=="full"
-                     and frame.activityContextForBoard and frame.activityContextForBoard.slots==0
-                     and bag.disposition=="blocked") then
--                outdoorWork,stalledWork,reputationWork,acceptedRow=emptyPane:ReadCurrentWork(nil,nil,acceptedField)
-+                outdoorWork,stalledWork,reputationWork,acceptedRow,courier=emptyPane:ReadCurrentWork(nil,nil,acceptedField,
-+                    scoutRecovery=="scout" and live and guideKey and not (gate or heldReview or dungeonPlan or nearbyFinish
-+                        or afterRun or finalObjective or frame.nearbyExteriorPrep or frame.mainTurnIn or bag
-+                        or desk and (desk.focusStamp or desk.reading)))
-             end
-             if acceptedField and scoutRecovery=="scout" and live and not (outdoorWork or stalledWork or reputationWork
-                 or chapterReview or capacityHandIn or autoNext or payout or nearbyFinish or afterRun or finalObjective
-@@ -16809,7 +16842,11 @@
-                     if catalog then
-                         if recentProjected and catalog.here==false then
-                             emptyPane.next:SetText("Pickup unconfirmed. XP not verified.")
--                        else emptyPane:PaintCatalogJourney(catalog,waiting) end
-+                        else
-+                            -- Keep Compare and Browse, replace only the unconfirmed scout advice.
-+                            emptyPane:PaintCatalogJourney(catalog,waiting,courier and not
-+                                (stalledWork or reputationWork or recentProjected) and courier or nil)
-+                        end
-                     end
-                 end
-             elseif bag and emptyPane.compare and (bag==autoNext or not dungeonPlan) then
-diff --git a/NQT/Quests.lua b/NQT/Quests.lua
---- a/NQT/Quests.lua
-+++ b/NQT/Quests.lua
-@@ -65,10 +65,13 @@
-     return isType(call(Q.GetQuestWatchType, id), "number")
- end
- 
--local function completed(id)
-+local function completed(id,wantStockReady)
-     if not Q or not validID(id) then return false end
-     local ready = call(Q.ReadyForTurnIn, id)
--    if ready == true or ready == 1 then return true end
-+    if ready == true or ready == 1 then
-+        if wantStockReady==true and ready==true then return true,true end
-+        return true
++    else
++        local previous = listening
++        listening = nil
++        for _, event in ipairs(previous) do events:UnregisterEvent(event) end
 +    end
-     local state = call(Q.IsComplete, id)
-     if state == true or state == 1 then return true end
-     -- Some Forever quests appear Ready in the quest log before the dedicated
-@@ -2365,10 +2368,15 @@
-     if row[4]==0 or row[4]==side then return row[1],row[2],row[3] end
++end
++
+ function AT.RefreshPlayerXPBar()
+     local db = AT.db
+-    if not db or db.enabled == false or not db.playerXPPercent or not UnitXP or not UnitXPMax then
++    local wanted = not not (db and db.enabled ~= false and db.playerXPPercent)
++    watchEvents(wanted)
++    if not wanted or not UnitXP or not UnitXPMax then
+         pending=nil
+         restore()
+         return
+@@ -168,12 +188,11 @@
+     shownLabel = label
  end
  
--function AT.GetReadyQuestTurnInPoint(id,viewMap,lookup,wantIdentity)
--    if not completed(id) or call(Q.IsOnQuest,id)==false then return end
--    -- Opt-in seventh value is the resolved recipient's native creature ID.
--    -- The sixth value and existing navigation consumers are unchanged.
-+function AT.GetReadyQuestTurnInPoint(id,viewMap,lookup,wantIdentity,wantStockReady)
-+    local ready,stockReady=completed(id,wantStockReady)
-+    if not ready or call(Q.IsOnQuest,id)==false then return end
-+    -- The optional eighth value attests the very same native Ready read.
-+    -- Legacy compatibility and all point/route returns are unchanged.
-+    if stockReady then
-+        local m,x,y,name,npcOnly,approx,entity=resolveTurnInPoint(id,viewMap,true,lookup,wantIdentity)
-+        return m,x,y,name,npcOnly,approx,entity,true
-+    end
-     return resolveTurnInPoint(id,viewMap,true,lookup,wantIdentity)
- end
- 
+-local events=CreateFrame("Frame")
+-for _, event in ipairs({"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","PLAYER_XP_UPDATE","PLAYER_LEVEL_UP",
+-    "PLAYER_MAX_LEVEL_UPDATE","QUEST_TURNED_IN","EDIT_MODE_LAYOUTS_UPDATED","CVAR_UPDATE","ADDON_LOADED"}) do
+-    pcall(events.RegisterEvent,events,event)
+-end
++events=CreateFrame("Frame")
++-- Bootstrap saved enabled settings independently of the Options window.
++pcall(events.RegisterEvent,events,"PLAYER_LOGIN")
+ events:SetScript("OnEvent", function(_,event,arg)
++    if event == "PLAYER_LOGIN" then events:UnregisterEvent(event) end
+     if event == "PLAYER_XP_UPDATE" and arg and arg ~= "player" then return end
+     if event == "CVAR_UPDATE" and type(arg)=="string" and arg:lower()~="xpbartext" then return end
+     if event == "ADDON_LOADED" and arg ~= "Blizzard_ActionBar" and arg ~= "Blizzard_StatusTrackingBar" then return end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -351,8 +56,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2043
-+## Version: 1.5.2044
+-## Version: 1.5.2044
++## Version: 1.5.2045
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
