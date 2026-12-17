@@ -1658,7 +1658,8 @@ local function data(quest,diagnostic)
     end
     local exactObjectPoint,staticItemPoint
     if AT.GetFocusedQuestWalkingPath then
-        path,selected,why,exactObjectPoint,staticItemPoint=AT.GetFocusedQuestWalkingPath(quest,origin,w,h,diagnostic)
+        path,selected,why,exactObjectPoint,staticItemPoint=AT.GetFocusedQuestWalkingPath(quest,origin,w,h,diagnostic,
+            freshX,freshY,freshZ,rawChart==playerMap and freshWorld or nil)
     end
     if metrics and path and (not selected or selected.map~=metricMap or selected.x~=metricX or selected.y~=metricY
         or path.roadAware~=false or path.coldForwardWaypoint or path.measuredFloorOrigin or path.surveyedNarrowOrigin
@@ -2253,7 +2254,8 @@ local function paintMinimap(d, scale, xLimit, yLimit, candidate, fraction, mask)
                 ax,ay=ax+(bx-ax)*fraction,ay+(by-ay)*fraction
                 -- This short return-to-route lead is visual guidance only:
                 -- it does not replace verified terrain or change the ETA.
-                if not d.path.freewindApproach and not d.path.gromgolApproach and ax*ax+ay*ay>.01 and ax*ax+ay*ay<=limitSquared then
+                if not d.path.explicit71427 and not d.path.freewindApproach and not d.path.gromgolApproach
+                    and ax*ax+ay*ay>.01 and ax*ax+ay*ay<=limitSquared then
                     local a,b,c,e=clipMini(0,0,ax,ay,xLimit,yLimit,mask)
                     local x0,y0=projectedPoint(d,i)
                     local tx,ty=projectedPoint(d,i+1)
@@ -3111,7 +3113,9 @@ local function walk(d, scale, xLimit, yLimit, mask)
     end
     if d.zeroAuto then mapRoute.zeroAutoOrigin={map=d.origin.map,x=d.origin.x,y=d.origin.y} end
     mapRoute.metricWitness=d.metricWitness
-    mapRoute.worldRetread=visualRetread(d,liveSegment,liveFraction,best,candidate,fraction)
+    if not d.path.explicit71427 then
+        mapRoute.worldRetread=visualRetread(d,liveSegment,liveFraction,best,candidate,fraction)
+    end
     if not scale then return end -- World-map snapshot does not need a drawable minimap.
     -- A real reversal can put the high-water trim beyond the safe join cap.
     -- Repaint the verified retread only on the minimap; keep world progress,
@@ -3498,6 +3502,7 @@ end
 -- route also needs its original independent floor proof on fast redraws.
 local function routeFloorCurrent(path,from)
     if not path then return true end
+    if path.explicit71427 then return false end -- no stale-position paint hold for explicit beta paths
     if path.gromgolApproach and (not from or call(AT.IsGromgolWalkStageCurrent,path,from)~=true) then return false end
     if path.freewindApproach and (not from or call(AT.IsFreewindWalkStageCurrent,path,from)~=true) then return false end
     if path.signedAlternative and (not from or call(AT.IsBundledSignedObjectiveAlternativeCurrent,path,from)~=true) then return false end
@@ -4353,7 +4358,7 @@ stopRoute=function()
 end
 
 local function routeDelay()
-    if painted and painted.minimapAt and trimSegment then return minimapPeriod end
+    if painted and painted.minimapAt and trimSegment and not painted.snapshot.path.explicit71427 then return minimapPeriod end
     return statusQuest and refreshPeriod or .9
 end
 
@@ -4424,6 +4429,7 @@ local function fastMinimap()
     if not (p and p.minimapAt and p.minimapData and trimSegment and finite(now) and finite(lastRefreshAt)
         and now>=lastRefreshAt and now-lastRefreshAt<refreshPeriod-.001 and call(frame.IsShown,frame)~=false) then return false end
     local cached=p.minimapData
+    if cached.path.explicit71427 then return false end -- keep the ordinary full-refresh cadence
     local paintedX,paintedY=p.bodyX or p.cornerX,p.bodyY or p.cornerY
     if p.turn and call(InCombatLockdown)~=false then clearTurnCue();p.turn=nil end
     if cached.path~=currentPath or cached.origin.map~=currentProjectionMap or not projected

@@ -130,6 +130,13 @@ local openMapAPISeen,openMapAddonSeen,openMapResolverSeen
 local nativeRoutingOwner,nativePendingOwner,nativeBudgetOwner
 local nativePlacementPending,nativePlacementReading,nativeWaitingSurvey
 local nativePinPlacementRevision=0
+local explicit71427={}
+function explicit71427.stop()
+    local r=explicit71427.held
+    explicit71427.held=nil
+    if not explicit71427.pending then AT.ReadExplicit71427Route=nil end
+    if r and r.cancel then safe(r.cancel) end
+end
 
 -- The explicit native placement returned a clean loading nil, not an
 -- empty or unowned pin. Keep only that receipt and independent body/map
@@ -268,6 +275,8 @@ local function nativeForRouting(proveEmpty)
     if reading then reading.reentered=true;placement=nil end
     if placement then nativePlacementReading=placement end
     local pin,chart,getterFault,definiteNil=rawNativeWaypoint()
+    local explicit=explicit71427.held
+    if explicit and not explicit.exact(pin) then explicit71427.stop() end
     local maps=C_Map
     local has=maps and maps.HasUserWaypoint
     local get=maps and maps.GetUserWaypoint
@@ -1760,7 +1769,11 @@ function AT.GetWaypointPlayerCoordinates(map, allowRecovery,rawSample,minimapVis
             end
             if minimapVisual and allowRecovery and finite(area) and area==world and finite(u) and finite(v) then
                 local d=(u-wx)^2+(v-wy)^2
-                if d>.20^2 and d<=1.75^2 then
+                if AT.ReadExplicit71427Route and d<=.20^2 and (map==1418 or map==1447)
+                    and rawequal(C_Map,maps) and rawequal(UnitPosition,body)
+                    and rawequal(maps.GetPlayerMapPosition,pose) and rawequal(maps.GetWorldPosFromMapPos,forward) then
+                    return x,y,nil,nil,nil,nil,nil,nil,nil,nil,wx,wy,z,world,body,pose,forward,maps
+                elseif d>.20^2 and d<=1.75^2 then
                     local a,b,current=waypointMinimapBody(maps,map,wx,wy,z,world,x,y,u,v,body,pose)
                     if a then return x,y,nil,nil,nil,a,b,nil,nil,current end
                 elseif d<=.03^2 and rawequal(C_Map,maps) and rawequal(UnitPosition,body)
@@ -3177,6 +3190,7 @@ clear=function()
 end
 
 function AT.CancelQuestWalking()
+    explicit71427.stop()
     local db=AT.db
     if not db or db.enabled==false or db.showQuestRoute==false then
         nativePendingOwner,nativePlacementPending,nativeBudgetOwner=nil,nil,nil
@@ -3293,6 +3307,10 @@ function AT.NoteQuestWalkingProgress(path, from, yards, segment)
 end
 
 function AT.ReplanQuestWalking(path)
+    if path and path.explicit71427 and explicit71427.held and explicit71427.held.path==path then
+        explicit71427.stop()
+        return
+    end
     -- Drop rejected published geometry, not a useful replacement already
     -- being calculated for the same navigation job.
     if not lastPublished or lastPublished.path~=path then return end
@@ -3333,6 +3351,9 @@ function AT.ConfirmAutomaticObjectiveBodyPaint(path,quest,map,goal)
 end
 
 function AT.DoesPublishedWaypointMatch(path,openOwner,rawChart)
+    if path and path.explicit71427 then
+        return openOwner==nil and AT.CanPaintExplicit71427Waypoint(path,rawChart)==true
+    end
     local saved=lastPublished
     return saved~=nil and saved.path==path and saved.quest==WAYPOINT_ID
         and rawequal(saved.nativeOwner,nativeRoutingOwner)
@@ -4857,6 +4878,7 @@ end
 
 function AT.RevokeStationaryNativePinHold(explicit)
     nativePinPlacementRevision=nativePinPlacementRevision+1
+    explicit71427.stop()
     nativeWaitingSurvey=nil
     if lastPublished and lastPublished.quest==WAYPOINT_ID then
         lastPublished.stationaryStock,lastPublished.stationaryOpen=nil,nil
@@ -7235,11 +7257,164 @@ function AT.ReadStockStaticItemPointArrival(p,c,from)
     return r
 end
 
-function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic)
+do
+local function readIs(fn,expected,...)
+    local v=safe(fn,...)
+    return clean(v) and v==expected
+end
+local function off(fn,...) return readIs(fn,false,...) end
+local function stock()
+    return clean(OpenMap) and OpenMap==nil and clean(OpenMapAPI) and OpenMapAPI==nil
+        and clean(MapWiseAPI) and MapWiseAPI==nil and not AT.GetRoadWalkingAPI
+end
+local function phase()
+    return verifiedOutdoors() and off(IsSwimming) and off(IsFlying) and off(IsFalling)
+        and off(UnitOnTaxi,"player") and off(UnitInVehicle,"player") and off(UnitIsDeadOrGhost,"player")
+        and off(InCombatLockdown)
+end
+local function typed(id,kind,parent,info)
+    local m=safe(info,id)
+    if not clean(m) or type(m)~="table" then return false end
+    local a,b,c=rawget(m,"mapID"),rawget(m,"mapType"),rawget(m,"parentMapID")
+    return finite(a) and a==id and finite(b) and b==kind and finite(c) and c==parent
+end
+local function drawn(map,p)
+    if not clean(map) or not map or not readIs(map.IsVisible,true,map) or not off(map.IsForbidden,map)
+        or not readIs(map.GetMapID,p.map,map) then return false end
+    local template="WaypointLocationPinTemplate"
+    if not readIs(map.GetNumActivePinsByTemplate,1,map,template) then return false end
+    local nextPin,pool,key=safe(map.EnumeratePinsByTemplate,map,template)
+    local pin=safe(nextPin,pool,key)
+    if not clean(pin) or not pin or not readIs(pin.IsVisible,true,pin)
+        or not off(pin.IsForbidden,pin) or not rawequal(safe(pin.GetMap,pin),map) then return false end
+    local x,y,inset=safe(pin.GetPosition,pin)
+    if not (clean(inset) and inset==nil and finite(x) and finite(y) and math.abs(x-p.x)<=1e-7 and math.abs(y-p.y)<=1e-7) then return false end
+    -- IsVisible alone also accepts a zoomed, clipped map pin.
+    local viewport=map.ScrollContainer
+    if not clean(viewport) or not viewport or not readIs(viewport.IsVisible,true,viewport) then return false end
+    local a,b=safe(pin.GetCenter,pin)
+    local ps,vs=safe(pin.GetEffectiveScale,pin),safe(viewport.GetEffectiveScale,viewport)
+    local l,bot,w,h=safe(viewport.GetRect,viewport)
+    return finite(a) and finite(b) and finite(ps) and ps>0 and finite(vs) and vs>0
+        and finite(l) and finite(bot) and finite(w) and w>0 and finite(h) and h>0
+        and a*ps>l*vs and a*ps<(l+w)*vs and b*ps>bot*vs and b*ps<(bot+h)*vs
+end
+local function unclaimed(pin)
+    return safe(AT.IsActiveTownServiceWaypoint,pin)==false
+        and (not AT.IsLevelGuideNativeWaypoint or safe(AT.IsLevelGuideNativeWaypoint,pin)==false)
+end
+function AT.RequestExplicit71427Waypoint()
+    if explicit71427.pending then return end
+    local version,build=safe(GetBuildInfo)
+    if not clean(version) or version~="1.60.1" or not clean(build) or build~="71427" then return "build" end
+    local settings,character,maps,map=AT.db,AT.char,C_Map,WorldMapFrame
+    if not settings or settings.enabled==false or settings.showQuestRoute==false then return "disabled" end
+    if not (maps and character and stock() and phase() and type(AT.SolveExplicit71427Waypoint)=="function"
+        and type(AT.RefreshQuestRoute)=="function") then return end
+    local r={maps=maps,map=map,settings=settings,character=character,auto=settings.autoFocus,
+        build=GetBuildInfo,unit=UnitPosition,vector=CreateVector2D,get=maps.GetUserWaypoint,has=maps.HasUserWaypoint,best=maps.GetBestMapForUnit,
+        forward=maps.GetWorldPosFromMapPos,inverse=maps.GetMapPosFromWorldPos,info=maps.GetMapInfo,
+        pose=maps.GetPlayerMapPosition,sideReader=UnitFactionGroup,solve=AT.SolveExplicit71427Waypoint}
+    if not readIs(r.has,true) then return end
+    local pin,_,placed,held=nativeForRouting()
+    local id=pin and pin.map
+    if not (placed and not held and nativeRoutingOwner and (id==1418 or id==1447)) then return end
+    r.pin,r.owner,r.epoch=pin,nativeRoutingOwner,nativePinPlacementRevision
+    r.side=safe(r.sideReader,"player")
+    r.world=id==1418 and 0 or 1
+    local parent=id==1418 and 1415 or 1414
+    if not (clean(r.side) and (r.side=="Alliance" or r.side=="Horde")
+        and readIs(r.best,id,"player") and typed(id,3,parent,r.info) and typed(parent,2,947,r.info)
+        and drawn(map,pin) and unclaimed(pin)) then return end
+    function r.exact(p) return p and p.map==id and p.x==pin.x and p.y==pin.y end
+    function r.current()
+        return nativePinPlacementRevision==r.epoch and rawequal(nativeRoutingOwner,r.owner)
+            and rawequal(AT.char,character) and rawequal(AT.db,settings) and rawequal(C_Map,maps)
+            and settings.enabled~=false and settings.showQuestRoute~=false and settings.autoFocus==r.auto
+            and stock() and rawequal(WorldMapFrame,map)
+            and rawequal(GetBuildInfo,r.build) and rawequal(UnitPosition,r.unit) and rawequal(CreateVector2D,r.vector)
+            and rawequal(UnitFactionGroup,r.sideReader)
+            and rawequal(maps.GetUserWaypoint,r.get) and rawequal(maps.HasUserWaypoint,r.has)
+            and rawequal(maps.GetBestMapForUnit,r.best) and rawequal(maps.GetPlayerMapPosition,r.pose)
+            and rawequal(maps.GetWorldPosFromMapPos,r.forward) and rawequal(maps.GetMapPosFromWorldPos,r.inverse)
+            and rawequal(maps.GetMapInfo,r.info) and rawequal(AT.SolveExplicit71427Waypoint,r.solve)
+    end
+    if not r.current() then return end
+    explicit71427.stop()
+    explicit71427.pending=r
+    AT.ReadExplicit71427Route=explicit71427.route
+    local ok=pcall(AT.RefreshQuestRoute)
+    explicit71427.pending=nil
+    if not explicit71427.held then AT.ReadExplicit71427Route=nil end
+    if not ok then
+        if explicit71427.held==r then explicit71427.stop() end
+        return
+    end
+    if r.accepted then return "started" end
+end
+
+function AT.CanPaintExplicit71427Waypoint(path,id)
+    local r=explicit71427.held
+    return r~=nil and r.path==path and r.pin.map==id and r.current() and off(InCombatLockdown)
+end
+
+function explicit71427.route(quest,from,X,Y,Z,W)
+    local pending,r=explicit71427.pending,explicit71427.held
+    if not (pending or r) then return false end
+    r=pending or r
+    local function stationaryOrMoving()
+        local s=safe(r.sideReader,"player")
+        return clean(s) and s==r.side and r.current()
+    end
+    local id=r.pin.map
+    if quest~=WAYPOINT_ID or not from or from.map~=id or W~=r.world
+        or not finite(X) or not finite(Y) or not finite(Z) or not phase() or not stationaryOrMoving() then
+        if not pending then explicit71427.stop() end
+        return false
+    end
+    if pending then
+        explicit71427.pending=nil
+        if not readIs(r.has,true) or not r.exact(rawNativeWaypoint()) or not r.current()
+            or not readIs(r.best,id,"player") or not drawn(r.map,r.pin) then return false end
+        r.accepted=true
+        explicit71427.held=r
+        local function work()
+            return explicit71427.held==r and r.current() and off(InCombatLockdown)
+        end
+        r.cancel,r.ground=r.solve(from,r.pin,X,Y,Z,W,r.side,work,function(path,reason)
+            if explicit71427.held~=r then return end
+            r.cancel=nil
+            if not work() or not phase() or not stationaryOrMoving() or not unclaimed(r.pin)
+                or not r.exact(rawNativeWaypoint()) or not r.current() then
+                explicit71427.stop()
+            else
+                r.path,r.reason=path,reason
+                if not path and type(AT.Say)=="function" then AT.Say("No verified walking route to that waypoint.") end
+            end
+            AT.RefreshQuestRoute()
+        end)
+        if not r.cancel then
+            r.reason="unreachable"
+            if type(AT.Say)=="function" then AT.Say("No verified walking route to that waypoint.") end
+        end
+        if explicit71427.held~=r then return false end
+    elseif r.ground and not r.ground(X,Y,Z) then
+        explicit71427.stop()
+        return false
+    end
+    return true,r.path,r.pin,r.reason or (not r.path and "planning" or nil)
+end
+end
+
+function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic,X,Y,Z,W)
     if not active(quest) or not goodPlace(from) or not (finite(width) and width > 0 and finite(height) and height > 0)
         or (quest~=WAYPOINT_ID and not AT.GetFocusedQuestRouteTargets) then
         AT.CancelQuestWalking()
         return nil,nil,"position"
+    end
+    if AT.ReadExplicit71427Route then
+        local handled,path,pin,reason=AT.ReadExplicit71427Route(quest,from,X,Y,Z,W)
+        if handled then return path,pin,reason end
     end
     local suspended=travelSuspension()
     if suspended then

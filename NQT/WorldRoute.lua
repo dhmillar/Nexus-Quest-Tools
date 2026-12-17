@@ -3411,6 +3411,15 @@ end
 function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     stockTravelLegend=nil
     stockChartInk.quest=nil
+    if snapshot and snapshot.path and snapshot.path.explicit71427 then
+        local host=WorldMapFrame
+        local id=call(host and host.GetMapID,host)
+        if not (host and call(host.IsVisible,host)==true and quest==-1
+            and call(AT.CanPaintExplicit71427Waypoint,snapshot.path,id)==true) then
+            suspendWorldProjection("no walking geometry")
+            return
+        end
+    end
     local modeInk=modeWake.serving
     modeInk=modeInk and rawequal(modeInk.snapshot,snapshot) and modeInk or nil
     local chartInk=stockChartInk.serving
@@ -4304,6 +4313,11 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             suspendWorldProjection("automatic objective or recovered position changed")
             return
         end
+    end
+    if snapshot and snapshot.path and snapshot.path.explicit71427
+        and call(AT.CanPaintExplicit71427Waypoint,snapshot.path,id)~=true then
+        suspendWorldProjection("no walking geometry")
+        return
     end
     if snapshot and snapshot.metricWitness and call(snapshot.metricWitness)~=true then
         suspendWorldProjection("world-map placement or calibrated scale changed")

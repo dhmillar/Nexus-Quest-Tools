@@ -867,7 +867,7 @@ local function buildPanel()
     rankOption(rankLeft, 3, "hideCompleted", "Untrack ready-to-turn-in quests",
         "Remove finished quests from the tracked list, except your manually tracked quest or current nearby turn-in. Quests remain in your log.")
     rankOption(rankLeft, 4, "showQuestRoute", "Routing Engine",
-        "Calculate and display walking routes on the minimap and world map. Off stops route processing and clears its working cache without changing automatic quest selection.")
+        "Calculate and display walking routes on the minimap and world map. Off stops route processing and clears its working cache without changing automatic quest selection.\nWoW Forever 71427: open the Stock map and use /at routepin for a visible waypoint in your current Badlands or Azshara zone.")
     rankOption(rankLeft, 5, "showQuestFlightAdvice", "Suggest flights and ferries",
         "On the world map, suggest learned flights and supported ferry crossings for the current destination. Open the native flight map to learn connections. Never books or boards transport.")
     rankOption(rankRight, 1, "questPartyProgress", "Quest Party Progress",
@@ -972,7 +972,7 @@ function AT.InitOptions()
     updateMinimap()
     SLASH_AUTOTRACK1 = "/autotrack"
     SLASH_AUTOTRACK2 = "/at"
-    SlashCmdList.AUTOTRACK = function(arg)
+    SlashCmdList.AUTOTRACK = function(arg,editBox)
         local command, rest = (arg or ""):lower():match("^%s*(%S*)%s*(.-)%s*$")
         if command == "guide" then
             openLevelGuide()
@@ -993,6 +993,24 @@ function AT.InitOptions()
                 AT.Say("Automatic tracking re-enabled for quest #" .. id .. ".")
             else
                 AT.Say("Use /at excluded to find the ID, then /at include ID.")
+            end
+        elseif command == "routepin" then
+            -- The ordinary chat parser supplies its active edit box before
+            -- clearing the submitted text. Merely calling the slash table
+            -- or changing C_Map state is not an explicit typed action.
+            local ok,explicit=pcall(function()
+                if rest~="" or not (editBox and ChatFrameUtil and ChatFrameUtil.GetActiveWindow()==editBox
+                    and editBox:IsVisible()==true and editBox:HasFocus()==true) then return false end
+                local typed=editBox:GetText()
+                return (not issecretvalue or not issecretvalue(typed)) and type(typed)=="string"
+                    and typed:lower():match("^%s*/at%s+routepin%s*$")~=nil
+            end)
+            if ok and explicit and AT.RequestExplicit71427Waypoint then
+                if panel and panel:IsShown()~=false then AT.Say("Close NQT Settings first.");return end
+                local result=AT.RequestExplicit71427Waypoint()
+                if result=="build" then AT.Say("/at routepin is for Badlands and Azshara on WoW Forever 71427.")
+                elseif result=="disabled" then AT.Say("Turn on Routing Engine first.")
+                elseif result~="started" then AT.Say("Open the Stock map and show a waypoint on your current Badlands or Azshara map while on foot and out of combat.") end
             end
         elseif command == "gps" then
             local status,quest,details,source,unverified

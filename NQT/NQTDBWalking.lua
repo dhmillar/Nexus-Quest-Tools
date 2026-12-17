@@ -820,13 +820,13 @@ local function ordinaryRegionalBound(D,atlas,group,sx,sy,tx,ty,h)
     end
 end
 
-local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork,skipContours,validated,visitCap,allowRegional)
+local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork,skipContours,validated,visitCap,allowRegional,explicit)
     local W=D.ny*D.cells
     local h=factionHazards(D.world)
     local contours,needsBridge
     if validated then contours,needsBridge=validated,not validated.nativePinExact
     elseif not skipContours then contours,needsBridge=localContours(D,sx,sy,tx,ty,goals) end
-    local walkCell=contours and contours.walkCell or bits
+    local walkCell=explicit and explicit.edge or contours and contours.walkCell or bits
     local via=contours and not estimateOnly and {}
     local lastTileX,lastTileY,rows,avoided
     local function encode(x,y)return x*W+y end
@@ -1058,6 +1058,11 @@ local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork,skipConto
     end
     local function tick()
         if done or cancelled then return end
+        if explicit then
+            if not explicit.current() then return finish(nil,"position") end
+            explicit.slices=explicit.slices+1
+            if explicit.slices>128 then return finish(nil,"budget") end
+        end
         if onWork then onWork() end
         local start=call(debugprofilestop)
         for i=1,180 do
@@ -1089,8 +1094,10 @@ local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork,skipConto
                     local keys,vertexCosts={k},{c}
                     local function trace()
                         if done or cancelled then return end
+                        if explicit and not explicit.current() then return finish(nil,"position") end
                         if onWork then onWork() end
                         for step=1,512 do
+                            if explicit and #keys>=1024 then return finish(nil,"budget") end
                             local prev=parents[k]
                             if not prev then return finish(keys,c/UNIT*TILE/D.cells,winner,vertexCosts) end
                             local outline=via and via[k]
@@ -1121,7 +1128,7 @@ local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork,skipConto
                     local old=g[nextKey]
                     -- Reject already dominated relaxations before reading
                     -- the terrain tile; improving moves still check it.
-                    if (old==nil or v<old) and walkCell(D,X,Y) then
+                    if (old==nil or v<old) and walkCell(D,X,Y,d) then
                         local safe=true
                         if rows then
                             local wx,wy=cellCenter(D,x,y)
@@ -1130,6 +1137,10 @@ local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork,skipConto
                         end
                         if not safe then avoided=true end
                         if safe then
+                            if explicit and old==nil then
+                                explicit.discovered=explicit.discovered+1
+                                if explicit.discovered>24000 then return finish(nil,"budget") end
+                            end
                             g[nextKey]=v
                             if not estimateOnly then parents[nextKey]=k;if via then via[nextKey]=nil end end
                             local afterGate=crossed and crossed[k]
@@ -14572,6 +14583,114 @@ function AT.IsZephrasSkycutterGround(point,x,y,z)
     local X,Y=floor(x/TILE*D.cells-D.tx*D.cells),floor(y/TILE*D.cells-D.ty*D.cells)
     local mask,h,layered,narrow=bits(D,X,Y)
     return mask~=nil and not layered and not narrow and abs(z-h)<=3
+end
+
+-- One explicit Stock pin on either independently audited 71427 chart.
+-- Not the general walking provider; no surveys, contours, region edges or alternate projections.
+function AT.SolveExplicit71427Waypoint(from,to,x,y,z,world,faction,active,callback)
+    local version,build=call(GetBuildInfo)
+    if not (type(active)=="function" and active() and type(version)=="string" and type(build)=="string"
+        and (not issecretvalue or not issecretvalue(version) and not issecretvalue(build))
+        and version=="1.60.1" and build=="71427"
+        and from and to and from.map==to.map and finite(x) and finite(y) and finite(z)
+        and (faction=="Alliance" or faction=="Horde") and C_Timer and type(C_Timer.After)=="function") then return end
+    local chart=from.map
+    local minX,minY,maxX,maxY
+    if chart==1418 and world==0 then minX,minY,maxX,maxY=-7547.9165039062,-4566.6665039062,-5889.5830078125,-2079.1665039062
+    elseif chart==1447 and world==1 then minX,minY,maxX,maxY=1960.4166259766,-8347.916015625,5341.6665039062,-3277.0832519531
+    else return end
+    local ledger=AT.NQTDB
+    local worlds=ledger and ledger.RouteWorlds
+    local D=worlds and worlds[world]
+    if not (D and D.world==world and D.navigationBuild==71139 and D.cells==67
+        and D.topologyProof==dryFeederTopology[world] and D.endpointFlags2
+        and playerSide()==(faction=="Alliance" and 1 or 2)) then return end
+    local guards=factionHazards(world)
+    if not guards then return end
+    local tiles,components,hazards= D.tiles,ledger.DryComponents,ledger.FactionSettlementHazards
+    local step=TILE/D.cells
+    local reverse={2,1,4,3,8,7,6,5}
+    local function sameData()
+        return active() and rawequal(AT.NQTDB,ledger) and rawequal(ledger.RouteWorlds,worlds)
+            and rawequal(worlds[world],D) and rawequal(D.tiles,tiles)
+            and rawequal(ledger.DryComponents,components) and rawequal(ledger.FactionSettlementHazards,hazards)
+    end
+    local function plain(i,j)
+        local X,Y=cellCenter(D,i,j)
+        if X-step/2<=minX or X+step/2>=maxX or Y-step/2<=minY or Y+step/2>=maxY then return end
+        local m,h,layer,narrow=bits(D,i,j)
+        if m and not layer and not narrow then return m,h end
+    end
+    local function cell(X,Y)
+        return floor(X/step-D.tx*D.cells),floor(Y/step-D.ty*D.cells)
+    end
+    local function direct(X,Y)
+        local p=projectOut(world,X,Y,chart,true)
+        if not p then return end
+        local W,A,B=project(p)
+        if W==world and (A-X)^2+(B-Y)^2<=.02^2 then return p end
+    end
+    local fw,fx,fy=project(from)
+    local tw,tx,ty=project(to)
+    if fw~=world or tw~=world or (x-fx)^2+(y-fy)^2>.03^2 then return end
+    local F,T=direct(x,y),direct(tx,ty)
+    if not F or not T or abs(F.x-from.x)>1e-7 or abs(F.y-from.y)>1e-7
+        or abs(T.x-to.x)>1e-7 or abs(T.y-to.y)>1e-7 then return end
+    local i,j=cell(x,y)
+    local I,J=cell(tx,ty)
+    local mask,h=plain(i,j)
+    local group=component(D,i,j)
+    if not mask or abs(z-h)>2 or not plain(I,J) or not group or component(D,I,J)~=group
+        or cutSeparated(D,i,j,I,J) or not approachSafe(D,guards,from,i,j)
+        or not approachSafe(D,guards,to,I,J) or not sameData() then return end
+    local stopped
+    local scope={current=sameData,slices=0,discovered=1,edge=function(_,X,Y,d)
+        local m=plain(X,Y)
+        if m then return floor(m/2^(reverse[d]-1))%2==1 end
+    end}
+    local cancel=search(D,i,j,I,J,function(keys,yards,_,vertexCosts)
+        if not keys then callback(nil,yards);return end
+        local W=D.ny*D.cells
+        local starts,ends,finishX,finishY
+        local X,Y=cellCenter(D,i,j)
+        starts=sqrt((x-X)^2+(y-Y)^2)
+        finishX,finishY=cellCenter(D,I,J)
+        ends=sqrt((tx-finishX)^2+(ty-finishY)^2)
+        local points,costs,at={from},{0},#keys
+        local function append(p,d)
+            if d>costs[#costs]+.000001 then
+                points[#points+1],costs[#costs+1]=p,d
+            else points[#points]=p end
+        end
+        local function materialize()
+            if stopped then return end
+            if not sameData() then callback(nil,"position");return end
+            for n=1,48 do
+                if at<1 then
+                    local length=starts+yards+ends
+                    append(to,length)
+                    if #points<2 then callback(nil,"arrival");return end
+                    points[1],points[#points]=from,to
+                    callback({waypoints=points,cumulativeYards=costs,yards=length,navVersion="NQTDB-71427-explicit-ordinary-1",roadAware=false,explicit71427=true})
+                    return
+                end
+                local k=keys[at]
+                local a,b=cellCenter(D,floor(k/W),k%W)
+                local p=direct(a,b)
+                if not p then callback(nil,"projection");return end
+                append(p,starts+vertexCosts[at]/UNIT*step)
+                at=at-1
+            end
+            C_Timer.After(0,materialize)
+        end
+        materialize()
+    end,false,nil,nil,true,nil,12000,false,scope)
+    return function() stopped=true;cancel() end,function(X,Y,Z)
+        if not sameData() or not finite(X) or not finite(Y) or not finite(Z) then return false end
+        local a,b=cell(X,Y)
+        local m,H=plain(a,b)
+        return m~=nil and abs(Z-H)<=2 and component(D,a,b)==group
+    end
 end
 
 function AT.GetBundledWalkingAPI(origin,snapshot,goal,pinTarget,diagnostic,prefix)
