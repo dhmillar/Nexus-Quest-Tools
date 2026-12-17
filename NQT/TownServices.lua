@@ -629,7 +629,8 @@ local function searchTownServices(role,group,single,receipt)
         row.specialty=nil
     end
     if receipt then
-        near.searchScope={best=bestMap,capital=capital,chart=map,faction=faction,maps=C_Map,db=AT.db,character=AT.char}
+        near.searchScope={best=bestMap,capital=capital,chart=map,faction=faction,maps=C_Map,db=AT.db,
+            character=AT.char,role=role,group=group}
     end
     return near
 end
@@ -803,6 +804,13 @@ local function townDistance(destination)
     local b,bx,by=world(destination.map,destination.x,destination.y)
     if a~=nil and a==b then return math.sqrt((ax-bx)^2+(ay-by)^2) end
 end
+-- Keep the extra proof local to a tracked service with a known Stock pin.
+local function stockServiceArrivalOwner(w)
+    local owner=ownedNative
+    if same(w,w.stock) and same(w,owner)
+        and plain(OpenMap) and OpenMap==nil and plain(OpenMapAPI) and OpenMapAPI==nil
+        and plain(MapWiseAPI) and MapWiseAPI==nil then return owner end
+end
 local function watchArrival(w)
     local after=C_Timer and C_Timer.After
     if type(after)~="function" then return end
@@ -812,7 +820,18 @@ local function watchArrival(w)
         if call(IsInInstance)==true then stopTrack(false);return end
         if w.nativeUpdatePending then AT.GetTownServiceWaypoint() end
         local distance=not w.nativeUpdatePending and townDistance(w) or nil
-        if not w.nativeUpdatePending and AT.WaypointArrivalReached and AT.WaypointArrivalReached(w,distance) then
+        local arrived=not w.nativeUpdatePending and AT.WaypointArrivalReached and AT.WaypointArrivalReached(w,distance)
+        local owner=arrived and stockServiceArrivalOwner(w)
+        if owner then
+            local alive=call(UnitIsDeadOrGhost,"player")==false
+            if tracked~=w then return end
+            arrived=alive and rawequal(owner,stockServiceArrivalOwner(w))
+            if arrived and not rawequal(w.arrivalAliveOwner,owner) then w.arrivalSamples=nil end
+            w.arrivalAliveOwner=arrived and owner or nil
+        else
+            w.arrivalAliveOwner=nil
+        end
+        if arrived then
             w.arrivalSamples=(w.arrivalSamples or 0)+1
             if w.arrivalSamples>=2 then stopTrack(true);return end
         else
@@ -1069,8 +1088,23 @@ local function renderResultRows()
         local r=list[rowIndex]
         local b=resultButtons[i]
         if not b then
+            local slot=i
             b=button(listBody,"",function(self)
-                if not self.lastConfirmed then AT.TrackTownService(self.result) end
+                if self.lastConfirmed or not self.result then return end
+                local active=activeResults
+                local scope=searching and active and active.reuse and active.list==results and results.searchScope
+                -- A fresh display can precede the next visible taxi redraw.
+                -- Confirm this exact Stock row before reading the click-time state.
+                if scope and window:IsShown() and self:IsShown() and not collapsed
+                    and active.first and active.list[active.first+slot-1]==self.result
+                    and scope.best==activeMap and scope.capital==activeCapital
+                    and scope.role==selected and scope.group==selectedGroup and scope.maps==C_Map
+                    and scope.db==AT.db and scope.character and scope.character==AT.char
+                    and AT.db and AT.db.enabled~=false and not (OpenMap or OpenMapAPI or MapWiseAPI) then
+                    local enabled=call(self.IsEnabled,self)
+                    if enabled==true and call(UnitOnTaxi,"player")==true then return end
+                end
+                AT.TrackTownService(self.result)
             end);resultButtons[i]=b
             b:SetHeight(36)
             b.title:ClearAllPoints();b.title:SetPoint("TOPLEFT",7,-5)
@@ -1165,25 +1199,27 @@ local function choose(role,group)
     searchRecovery=nil
     local repeatSearch=searching and selected==role and selectedGroup==group and results and #results>0
     selected,selectedGroup=role,group
-    if searching and not repeatSearch then
-        results=nil
-        refreshSearch()
-    end
+    local newSearch=searching and not repeatSearch
+    if newSearch then results=nil end
     resetResultsScroll=true
-    render(repeatSearch)
+    render(repeatSearch,newSearch)
 end
 local function sameSearchScope(scope,map,capital)
     return scope and finite(map) and scope.best==map and scope.capital==capital
         and scope.maps==C_Map and scope.db==AT.db and scope.character and scope.character==AT.char
 end
-render=function(repeatSearch)
+local function sameSearchSample(scope,map,capital,chart,instance)
+    return instance==false and sameSearchScope(scope,map,capital)
+        and finite(chart) and scope.chart==chart and scope.role==selected and scope.group==selectedGroup
+        and scope.faction>0
+end
+render=function(repeatSearch,newSearch,zoneChanged)
     if not window or layoutChanging or not window:IsShown() then return end
-    local map,capital,zone,sample
-    if repeatSearch then
-        -- Use the current pose once for both window context and this explicit search.
-        local _,x,y,instance,chart
+    local map,capital,zone,x,y,instance,chart
+    if searching then
+        -- Use the same native pose read for context and an explicitly chosen category.
+        local _
         map,capital,_,zone,x,y,instance,chart=player()
-        sample={best=map,capital=capital,chart=chart,x=x,y=y,instance=instance}
     else
         map,capital,zone=AT.GetTownServiceContext()
     end
@@ -1197,31 +1233,37 @@ render=function(repeatSearch)
     if searching then
         local taxi=call(UnitOnTaxi,"player")
         local inTransit=taxi==true
-        if inTransit then searchRecovery=nil end
-        if repeatSearch then
+        if inTransit then
+            searchRecovery=nil
+            searchError,searchRetries="Waiting for landing.",nil
+            if not collapsed then
+                local scope=results and results.searchScope
+                if sameSearchSample(scope,map,capital,chart,instance)
+                    and (searchInTransit and results.lastConfirmed and not repeatSearch and not zoneChanged
+                        or scope.faction==side()) then
+                    results.lastConfirmed=true
+                else
+                    results=nil
+                end
+            elseif not searchInTransit and results then
+                -- A pre-flight position retry is not a verified taxi snapshot.
+                results.lastConfirmed=nil
+            end
+        elseif repeatSearch or newSearch then
             local scope=results and results.searchScope
-            local missing=not point(sample.chart,sample.x,sample.y)
-            local mayKeep=(inTransit or taxi==false and missing)
-                and sample.instance==false and sameSearchScope(scope,map,capital)
-                and finite(sample.chart) and scope.chart==sample.chart
-                and scope.faction>0 and scope.faction==side()
-            if mayKeep then
+            if repeatSearch and taxi==false and not point(chart,x,y)
+                and sameSearchSample(scope,map,capital,chart,instance) and scope.faction==side() then
                 results.lastConfirmed=true
-                -- The existing landing redraw (taxi) or bounded pose retry (ground) replaces these rows.
-                if inTransit then searchRetries=nil else searchRetries=3 end
+                searchRetries=3
             else
                 results=nil
-                if inTransit then
-                    searchError,searchRetries="Waiting for landing.",nil
-                else
-                    refreshSearch(false,nil,sample)
-                end
+                refreshSearch(false,nil,{best=map,capital=capital,chart=chart,x=x,y=y,instance=instance})
             end
         else
             if results and results.lastConfirmed and (not sameSearchScope(results.searchScope,map,capital) or taxi==nil) then
                 results=nil
             end
-            if selected and not inTransit and (changed or searchInTransit) then refreshSearch() end
+            if selected and (changed or searchInTransit) then refreshSearch() end
         end
         searchInTransit=inTransit
     end
@@ -1576,7 +1618,7 @@ local function setup()
         if e=="ZONE_CHANGED" or e=="ZONE_CHANGED_NEW_AREA" or e=="PLAYER_ENTERING_WORLD" or e=="ZONE_CHANGED_INDOORS" then
             query=nil
             if tracked and call(IsInInstance)==true then stopTrack(false) end
-            render()
+            render(nil,nil,true)
         end
     end)
     return true
