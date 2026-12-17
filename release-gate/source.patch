@@ -1,272 +1,215 @@
---- a/NQT/CharacterGear.lua
-+++ b/NQT/CharacterGear.lua
-@@ -3,6 +3,11 @@
- local displays,items,requested={},{},{}
- local revision,queued=0,false
- local supportedBuilds={ [71139]=true,[71309]=true,[71346]=true }
-+-- Forever b71427 exports identical stock PaperDoll weapon-skill and
-+-- inventory/tooltip contracts. Admit these separately; other capabilities
-+-- do not inherit either witness.
-+local equippedWeaponSkillBuilds={ [71427]=true }
-+local missingEnhancementBuilds={ [71427]=true }
- -- Names, positions and native inventory IDs are checked against the active
- -- stock paper doll. Cosmetic/stack counters (shirt/tabard/ammo) are not gear.
- local slots={
-@@ -52,9 +57,13 @@
-     return d and d.enabled==true and d.characterGearILVL==true,
-            d and d.enabled==true and d.characterShowEnchants==true
+--- a/NQT/CharacterStats.lua
++++ b/NQT/CharacterStats.lua
+@@ -68,6 +68,10 @@
+         return character,pane
+     end
  end
--local function knownRules()
-+local function knownRules(extension)
-     local version,build=safe(GetBuildInfo)
--    return version=="1.60.1" and supportedBuilds[tonumber(build)]==true
-+    if version~="1.60.1" then return false end
-+    local n=tonumber(build)
-+    if supportedBuilds[n] then return true end
-+    if extension and extension[n] then return true,true end
-+    return false
- end
- local function itemPayload(link)
-     if not text(link) then return end
-@@ -67,6 +76,12 @@
-     local raw=payload:match("^%d+:([^:]*):")
-     local enchant=raw=="" and 0 or raw and raw:match("^%d+$") and tonumber(raw) or nil
-     return id,enchant
++local function combatState()
++    if UI.combatEvent then return true end
++    return call(InCombatLockdown)
 +end
-+local function completeEmptyEnchantLink(link)
-+    local payload=text(link) and link:match("|Hitem:([^|]+)|h")
-+    -- Reject truncated placeholder links: enough readable item fields
-+    -- must be present to carry the enchant and four socket positions.
-+    return payload and payload:match("^%d+:0*:%d*:%d*:%d*:%d*:")~=nil
- end
- local function norm(s)
-     if not text(s) then return end
-@@ -571,9 +586,10 @@
-                 e.missing or e.primary=="",e.peer)
-     end
- end
--local function eligible(token,link,iLevel,id)
-+local function eligible(token,link,iLevel,id,exactItem)
-     if not iLevel then return false end -- native item metadata is not ready
-     local reported,_,_,inventory,_,class,sub=safe(C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant,link)
-+    if exactItem and reported~=id then return false end
-     local bucket=armorTargets[token]
-     if bucket and bucket[inventory] and class==4 then
-         if token=="BackSlot" then return sub==0 or sub==1 end
-@@ -617,7 +633,7 @@
- local equippedWeaponSlots={{16,"MainHandSlot"},{17,"SecondaryHandSlot"},{18,"RangedSlot"}}
- function AT.GetCharacterEquippedWeaponSkills()
-     local out={}
--    if not knownRules() then return out end
-+    if not knownRules(equippedWeaponSkillBuilds) then return out end
-     local memo={}
-     for _,slot in ipairs(equippedWeaponSlots) do
-         local native=safe(GetInventorySlotInfo,slot[2])
-@@ -643,7 +659,7 @@
-     end
-     return false
- end
--local function enchantData(slot,id)
-+local function enchantData(slot,id,verifyAbsence)
-     -- Pull the real equipped item's structured data; never touch a visible
-     -- or hidden GameTooltip or compare arbitrary green text.
-     local info=safe(C_TooltipInfo and C_TooltipInfo.GetInventoryItem,"player",slot)
-@@ -656,6 +672,7 @@
-     local ench,gem=field(kinds,"ItemEnchantmentPermanent"),field(kinds,"GemSocket")
-     local labels,seen={},{}
-     local n,permanent
-+    local verified=verifyAbsence and reported==id and integer(#lines,64) and integer(ench,1024)
-     local function add(s)
-         if s then
-             for row in (s:gsub("|n","\n").."\n"):gmatch("(.-)\n") do
-@@ -668,6 +685,7 @@
-         local line=field(lines,i)
-         local kind=field(line,"type")
-         local value=norm(field(line,"leftText"))
-+        if verified and not (type(kind)=="number" and kind>=0 and kind<=1024 and kind%1==0) then verified=false end
-         if ench~=nil and kind==ench then
-             -- A typed permanent line with unreadable text is not absence.
-             permanent=true
-@@ -677,7 +695,7 @@
-             n=(n or 0)+1
+ local function hasVisibleOwner()
+     local char,pane=stockPane()
+     return pane==UI.stock and visible(char) and visible(_G.PaperDollFrame) and visible(pane)
+@@ -77,7 +81,7 @@
+     local ch,paper=UI.character,_G.PaperDollFrame
+     if not (isEnabled() and ch and UI.stock and ch==_G.CharacterFrame and visible(ch)
+         and visible(paper) and call(ch.IsRightPaneCollapsed,ch)~=true
+-        and call(InCombatLockdown)~=true and call(InputUtil and InputUtil.IsGamepadUIEnabled)~=true) then return false end
++        and combatState()==false and call(InputUtil and InputUtil.IsGamepadUIEnabled)~=true) then return false end
+     local sub=field(ch,"activeSubframe")
+     if type(sub)=="string" and sub~="PaperDollFrame" then return false end
+     local side=field(paper,"currentSideBar")
+@@ -486,6 +490,7 @@
+             f.data=nil;f:Hide()
          end
+         if p.collapse then p.collapse:Hide();hideTip(p.collapse) end
++        if p.combatNote then p.combatNote:Hide() end
+         if p.dropCue then p.dropCue:Hide() end
+         p.view,p.layout,p.categoryAnchor=nil,nil,nil
+         p:Hide()
+@@ -495,7 +500,47 @@
+         if UI.stockButton then UI.stockButton:Hide();hideTip(UI.stockButton);UI.stockButton.anchor=nil end
      end
--    return #labels>0 and table.concat(labels,"\n") or nil,(n and n<=4) and n or nil,permanent
-+    return #labels>0 and table.concat(labels,"\n") or nil,(n and n<=4) and n or nil,permanent,verified==true
- end
- local function liveItemLevel(slot,link)
-     local level
-@@ -689,7 +707,8 @@
- local function paint()
-     local checkLevel,checkDetail=toggles()
-     if not (checkLevel or checkDetail) or not shown(paper) or combat() then hide();return end
--    local rules=checkDetail and knownRules()
-+    local rules,verifyAbsence
-+    if checkDetail then rules,verifyAbsence=knownRules(missingEnhancementBuilds) end
-     local ilvlSize=points("characterGearILVLTextSize",12,9,16)
-     local noteSize=points("characterEnhancementTextSize",11,9,15)
-     local oldItems=items
-@@ -740,15 +759,16 @@
-             items[id]=true
-             if checkLevel or rules then iLevel=liveItemLevel(slot,link) end
-             if checkDetail then
--                local tooltipUncertain
--                label,gems,tooltipUncertain=enchantData(slot,id)
-+                local tooltipUncertain,typedTooltip
-+                label,gems,tooltipUncertain,typedTooltip=enchantData(slot,id,verifyAbsence)
-                 local ranged=token=="RangedSlot"
-                 local scope=rules and ranged and scopeTarget(link,id,iLevel)
-                 if not label and enchant and enchant>0 then label=("Enchant #%d"):format(enchant) end
--                if not label and enchant==0 and rules then
-+                if not label and enchant==0 and rules and (not verifyAbsence or
-+                    typedTooltip and not tooltipUncertain and completeEmptyEnchantLink(link)) then
-                     if scope and not tooltipUncertain then label,missing="Missing Scope",true
-                     elseif not ranged then
--                        local valid,one=eligible(token,link,iLevel,id)
-+                        local valid,one=eligible(token,link,iLevel,id,verifyAbsence)
-                         local weapon=token=="MainHandSlot" or token=="SecondaryHandSlot"
-                         if valid and (not weapon or not tooltipUncertain) then
-                             label,missing,oneHand="Missing Enchant",true,one
---- a/NQT/DungeonPosition.lua
-+++ b/NQT/DungeonPosition.lua
-@@ -1526,6 +1526,20 @@
-         end
-     end
- end
-+local function releaseExplicitMap()
-+    if not explicitMap then return end
-+    explicitMap=nil
-+    panel:Hide()
-+    panel:SetParent(watchedMap)
-+    panel:ClearAllPoints()
-+    panel:SetPoint("TOPLEFT",watchedMap,"TOPLEFT",7,-33)
-+    panel:SetPoint("BOTTOMRIGHT",watchedMap,"BOTTOMRIGHT",-7,8)
-+    panel:SetFrameLevel(watchedMap:GetFrameLevel()+70)
-+    if panel.SetFrameStrata and watchedMap.GetFrameStrata then panel:SetFrameStrata(watchedMap:GetFrameStrata()) end
-+    panel.back:SetText("World Map")
-+    sourceMode=nil;shownKey=nil
+     UI.groups,UI.index,UI.live,UI.raw,UI.drag,UI.dropActive=nil,nil,nil,nil,nil,nil
+-    UI.flowPlan,UI.autoPlacement=nil,nil
++    UI.flowPlan,UI.autoPlacement,UI.combatFrozen=nil,nil,nil
 +end
 +
- local function attach()
-     local map=_G.WorldMapFrame
-     if not map or watchedMap or type(map.HookScript)~="function" then return end
-@@ -1555,18 +1569,7 @@
-         dot:Hide();panel.dots[i]=dot
-     end
-     panel.back=makeButton(panel,"World Map",-9,-8,90,function()
--        if explicitMap then
--            explicitMap=nil
--            panel:Hide()
--            panel:SetParent(watchedMap)
--            panel:ClearAllPoints()
--            panel:SetPoint("TOPLEFT",watchedMap,"TOPLEFT",7,-33)
--            panel:SetPoint("BOTTOMRIGHT",watchedMap,"BOTTOMRIGHT",-7,8)
--            panel:SetFrameLevel(watchedMap:GetFrameLevel()+70)
--            if panel.SetFrameStrata and watchedMap.GetFrameStrata then panel:SetFrameStrata(watchedMap:GetFrameStrata()) end
--            panel.back:SetText("World Map")
--            sourceMode=nil;shownKey=nil
--        end
-+        releaseExplicitMap()
-         preferGame=nil;panel:Hide();updateJournalDots()
-     end)
-     panel.native=makeButton(panel,"Game map",-104,-8,92,function()
-@@ -1619,6 +1622,7 @@
-     if not panel then return end
-     if not mapsEnabled() or not instance() then
-         journalOpenPending=nil
-+        if AT.db and (AT.db.enabled==false or AT.db.dungeonPositionEnabled==false) then releaseExplicitMap() end
-         preferGame=nil;hideJournalDots();panel:Hide();return
-     end
-     if panel:IsShown() then showCurrent() else updateJournalDots() end
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -7101,7 +7101,7 @@
- -- substitute for a missing turn-in destination.
- local function heldBrowseLocation(q,status,dialogMap,dialogActor,bfdBrowse)
-     local turnIn=status=="turn_in" or status==nil and q.status=="Turn in"
--    local m,x,y,exact,name,live
-+    local m,x,y,exact,name,live,rootFallback
-     if not turnIn then
-         local lore=AT.GetLevelGuideLoreTravelChart(q)
-         if lore then return lore,nil,lore==1458 and "Objective area: Undercity" or lore==1441 and "Objective area: Thousand Needles" or "Objective area: Stonetalon Mountains" end
-@@ -7138,6 +7138,9 @@
-         if bfdBrowse and not m and AT.IsLevelGuideBfdInteriorBrowse(q) then
-             return nil,nil,"Objective location not verified"
-         end
-+        -- The dungeon's outdoor root is neither an objective nor a floor.
-+        -- Pass its provenance separately; other callers keep their map.
-+        rootFallback=not m and q.journeyBrowseMap==nil
-         m=m or q.journeyBrowseMap or q.journeyMap
-     end
-     local kind=turnIn and "Turn in" or "Objective"
-@@ -7147,7 +7150,8 @@
-             return m,{map=m,x=x,y=y,name=caption,phase=turnIn and "turn_in" or "objectives",nativeObjective=live}
-         end
-         local zone=field(mapInfo(m),"name")
--        return m,nil,validName(zone) and (kind.." area: "..zone) or (kind.." location not verified")
-+        return m,nil,validName(zone) and (kind.." area: "..zone) or (kind.." location not verified"),
-+            rootFallback and validName(zone) and zone or nil
-     end
-     return nil,nil,kind.." location not verified"
- end
-@@ -18291,8 +18295,8 @@
-         local cache=w.heldBrowse
-         local bfdBrowse=w.mode=="dungeons" and chosen and chosen.id=="dungeon:blackfathom deeps" or false
-         if not cache or cache.q~=selectedQuest or cache.bfdBrowse~=bfdBrowse then
--            local m,p,caption=heldBrowseLocation(selectedQuest,nil,nil,nil,bfdBrowse)
--            cache={q=selectedQuest,map=m,pin=p,text=caption,bfdBrowse=bfdBrowse}
-+            local m,p,caption,root=heldBrowseLocation(selectedQuest,nil,nil,nil,bfdBrowse)
-+            cache={q=selectedQuest,map=m,pin=p,text=caption,bfdBrowse=bfdBrowse,root=root}
-             w.heldBrowse=cache
-         end
-         heldPreview,dest,location=cache.map,cache.pin,cache.text
-@@ -18326,6 +18330,16 @@
-     -- its explicit no-map guard has been decided independently.
-     if w.UpdateDungeonDossier then w:UpdateDungeonDossier(dungeonPrep or selectedHeld and w.mode=="dungeons",
-         selectedQuest,chosen,result,pickupProof,not w.openDungeonPrerequisite and prior or nil) end
-+    w.mapButton.entranceOnly=nil
-+    if selectedHeld and w.mode=="dungeons" and chosen and chosen.kind=="dungeon"
-+        and selectedQuest.status=="In log" and selectedQuest.confirmed and selectedQuest.eligible==true
-+        and not (selectedQuest.journeyUnavailable or selectedQuest.dungeonReference or w.openDungeonPrerequisite or dest)
-+        and w.heldBrowse and w.heldBrowse.q==selectedQuest and validName(w.heldBrowse.root)
-+        and heldPreview==w.heldBrowse.map and heldPreview==chosen.map
-+        and (not w.dungeonDossier or w.dungeonDossierShowing=="quest" and not w.dungeonDossier.focusPhase) then
-+        w.mapButton.entranceOnly=true
-+        location="Objective map not verified. Entrance: "..w.heldBrowse.root.."."
++local function keepCombatProjection()
++    local p=UI.panel
++    if not (p and isEnabled() and UI.groups and not UI.stockMode and call(p.IsShown,p)==true) then return false end
++    local ch,pane=stockPane()
++    local paper=_G.PaperDollFrame
++    local o,g=owner()
++    if not (o and o==UI.owner and g==UI.guid and ch and ch==UI.character
++        and pane and pane==UI.stock and paper and paper==UI.paper
++        and call(p.GetParent,p)==pane and call(pane.GetUnit,pane)=="player"
++        and field(ch,"activeSubframe")=="PaperDollFrame"
++        and call(ch.IsRightPaneCollapsed,ch)==false
++        and call(InputUtil and InputUtil.IsGamepadUIEnabled)==false) then return false end
++
++    local side=paper.currentSideBar
++    if not plain(side) or (side~=nil and side~=pane) then return false end
++    if not (visible(ch) and visible(paper) and visible(pane)) then
++        -- Native CharacterFrame OnHide clears currentSideBar. Its stock
++        -- descendants hide via ancestry; retain only the same still-shown
++        -- Character tab under that closed window, never a replacement tab.
++        return UI.combatFrozen==true and call(ch.IsShown,ch)==false
++            and call(paper.IsShown,paper)==true and call(pane.IsShown,pane)==true
 +    end
-     if selectedQuest then
-         local start=dungeonPrep and location or startDescription(selectedStart)
-         -- A signed map start and an unopened NPC menu are different evidence.
-@@ -18480,8 +18494,9 @@
-     w.mapButton.dungeonPickupProof=pickupProof or nil
-     w.mapButton.entryPrep=prepMap and entryPrep or nil
-     w.mapButton.caption:SetText(prepMap and "Prep map" or pickupProof and (pickupProof.kind=="point" and "Pickup map"
--        or pickupProof.kind=="area" and "Pickup area" or "Lead map") or "View map")
--    w.mapButton:SetWidth(pickupProof and 94 or 72)
-+        or pickupProof.kind=="area" and "Pickup area" or "Lead map")
-+        or w.mapButton.entranceOnly and "Entrance map" or "View map")
-+    w.mapButton:SetWidth((pickupProof or w.mapButton.entranceOnly) and 94 or 72)
-     w.mapButton.quest=selectedHeld and not w.lordaeronReadyConflict and selectedQuest or nil
-     w.mapButton.pickup=not dungeonPrep and not selectedHeld and selectedQuest and selectedQuest.confirmed
-         and selectedQuest.status=="Pick up" and dest and dest.map==viewMap and selectedQuest.id or nil
-@@ -18638,7 +18653,8 @@
-         w.art.services,w.art.serviceCounts=guideServicePoints(map,w.npcOptions)
++    if not UI.combatFrozen then
++        UI.combatFrozen=true;UI.drag=nil
++        if UI.gear then UI.gear:Hide();hideTip(UI.gear) end
++        if UI.stockButton then UI.stockButton:Hide();hideTip(UI.stockButton) end
++        for _,panel in pairs(UI.panels) do
++            if panel.restore then panel.restore:Hide();hideTip(panel.restore) end
++            if panel.collapse then panel.collapse:Hide();hideTip(panel.collapse) end
++            if panel.dropCue then panel.dropCue:Hide() end
++            panel.slider:Hide()
++            for _,card in ipairs(panel.cards) do
++                card.nqtDragging=nil;card.check:Hide();hideTip(card);hideTip(card.check)
++            end
++        end
++        p.combatNote:Show()
++    end
++    return true
+ end
+ 
+ local refresh, repaint, resetScroll
+@@ -770,7 +815,7 @@
+     invalidate();repaint()
+ end
+ local function scrollBy(p,delta)
+-    if not (visible(p) and p.view) then return end
++    if combatState()~=false or not (visible(p) and p.view) then return end
+     local nextOffset=max(0,min(p.limit or 0,(p.offset or 0)+delta))
+     if nextOffset~=p.offset then p.offset=nextOffset;repaint() end
+ end
+@@ -945,6 +990,7 @@
+         for _,root in pairs(UI.panels) do if visible(root) and root.dropCue then root.dropCue:Show() end end
+     end)
+     b:SetScript("OnDragStop",function(self)
++        if combatState()~=false then self.nqtDragging=nil;return end
+         finishMove()
+         if C_Timer and type(C_Timer.After)=="function" then
+             C_Timer.After(0,function() self.nqtDragging=nil end)
+@@ -970,6 +1016,7 @@
+         if b.data and b.data.key then toggleHidden(b.data.key) end
+     end)
+     local function hover(frame)
++        if combatState()~=false then return end
+         local data=b.data
+         if data and data.category and not UI.edit then
+             fill(b.bg,active)
+@@ -1378,6 +1425,12 @@
+     p.dropCue:SetPoint("TOPLEFT",p,"TOPLEFT",3,-1);p.dropCue:SetPoint("TOPRIGHT",p,"TOPRIGHT",-3,-1)
+     p.dropCue:SetHeight(2);p.dropCue:Hide()
+     p.empty=font(p,"GameFontHighlight",light)
++    if not below then
++        p.combatNote=font(p,"GameFontDisableSmall",muted)
++        p.combatNote:SetPoint("BOTTOMLEFT",p,"BOTTOMLEFT",8,4)
++        p.combatNote:SetText("Pre-combat values")
++        p.combatNote:Hide()
++    end
+     if not below and not UI.gear then
+         UI.gear=makeGear(UI.character,function(self)
+             if not canOverlay() or not visible(self) then return end
+@@ -1471,7 +1524,7 @@
+     slider.track=rect(slider,"BACKGROUND",outline);slider.track:SetPoint("TOP",0,-4)
+     slider.track:SetPoint("BOTTOM",0,4);slider.track:SetWidth(2)
+     slider:SetScript("OnValueChanged",function(_,v)
+-        if UI.settingScroll or not number(v) or not visible(slider) then return end
++        if UI.settingScroll or combatState()~=false or not number(v) or not visible(slider) then return end
+         local off=max(0,min(p.limit or 0,(p.limit or 0)-floor(v+.5)))
+         if off~=p.offset then p.offset=off;repaint() end
+     end)
+@@ -1725,7 +1778,7 @@
+ end
+ repaint=function()
+     local p=UI.panel
+-    if not (p and UI.groups) then return end
++    if combatState()~=false or not (p and UI.groups) then return end
+     local sideW,sideH=panelBounds(p)
+     if not (sideW and sideH and sideW>=158 and sideH>=177) then release();return end
+     local lower=UI.panels.below
+@@ -1781,6 +1834,16 @@
+ 
+ refresh=function(nativeUpdated)
+     if UI.refreshing then return end
++    local combat=combatState()
++    if combat~=false then
++        if combat~=true or not keepCombatProjection() then release() end
++        return
++    end
++    if UI.combatFrozen then
++        UI.combatFrozen=nil
++        UI.panel.combatNote:Hide()
++        nativeUpdated=true
++    end
+     local o,g=owner()
+     if not (canShowChrome() and o) then release();return end
+     if UI.owner~=o or UI.guid~=g then
+@@ -1817,11 +1880,11 @@
+     local character,pane=stockPane()
+     if not pane or UI.stock and UI.stock~=pane then return end
+     if UI.stock then return true end
+-    if call(InCombatLockdown)==true or type(hooksecurefunc)~="function" then return end
++    if combatState()~=false or type(hooksecurefunc)~="function" then return end
+     -- Native post-update is the authoritative point; no OnUpdate, timer,
+     -- native reinitialization, equipment interactions, or parallel stat polling.
+     local ok=pcall(hooksecurefunc,pane,"UpdateStats",function(self)
+-        if self==UI.stock and isEnabled() and hasVisibleOwner() then refresh(true) end
++        if self==UI.stock and isEnabled() and (UI.combatFrozen or hasVisibleOwner()) then refresh(true) end
+     end)
+     if not ok then return end
+     UI.stock,UI.character=pane,character
+@@ -1829,6 +1892,7 @@
+     pane:HookScript("OnShow",switched)
+     pane:HookScript("OnHide",switched)
+     local paper=_G.PaperDollFrame
++    UI.paper=paper
+     if paper and type(paper.HookScript)=="function" then
+         paper:HookScript("OnShow",switched)
+         paper:HookScript("OnHide",switched)
+@@ -1850,6 +1914,7 @@
      end
-     local displayMap=positive(map) and field(mapInfo(map),"name")
--    local mapLabel=dossierLabel or prepMap and "PREP AREA" or dungeonPrep and (pickupProof and (pickupProof.kind=="lead" and "LEAD AREA" or "PICKUP AREA")
-+    local mapLabel=dossierLabel or w.mapButton.entranceOnly and "DUNGEON ENTRANCE"
-+        or prepMap and "PREP AREA" or dungeonPrep and (pickupProof and (pickupProof.kind=="lead" and "LEAD AREA" or "PICKUP AREA")
-         or "DUNGEON OVERVIEW") or w.dungeonDossier and selectedHeld and heldPreview
-         and (selectedQuest.status=="Turn in" and "TURN-IN MAP" or "QUEST OBJECTIVES") or "QUEST MAP"
-     w.mapHeading:SetText(not prepMap and validName(displayMap) and (mapLabel.."  |  "..displayMap) or mapLabel)
+     character:HookScript("OnHide",function()
+         if isEnabled() then
++            if combatState()==true and keepCombatProjection() then return end
+             UI.stockMode,UI.edit=false,false;resetScroll();release()
+         end
+     end)
+@@ -1859,7 +1924,11 @@
+ local eventFrame
+ local function event(_,ev,name)
+     if ev=="ADDON_LOADED" and name~="Blizzard_UIPanels_Game" then return end
+-    if ev=="PLAYER_REGEN_DISABLED" then release();return end
++    if ev=="PLAYER_REGEN_DISABLED" then UI.combatEvent=true;refresh();return end
++    if ev=="PLAYER_REGEN_ENABLED" then
++        UI.combatEvent=nil
++        if UI.combatFrozen then refresh(true);return end
++    end
+     if ev=="SKILL_LINES_CHANGED" or ev=="PLAYER_EQUIPMENT_CHANGED" then
+         if ev=="PLAYER_EQUIPMENT_CHANGED" and name~=16 and name~=17 and name~=18 then return end
+         if showEquippedSkills() and canOverlay() and not UI.stockMode then refresh(true) end
+@@ -1871,7 +1940,7 @@
+ function AT.RefreshCharacterStats()
+     if not isEnabled() then
+         if eventFrame then eventFrame:UnregisterAllEvents() end
+-        UI.owner,UI.guid,UI.edit,UI.stockMode=nil,nil,false,false
++        UI.owner,UI.guid,UI.edit,UI.stockMode,UI.combatEvent=nil,nil,false,false,nil
+         resetScroll();release()
+         return
+     end
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2013
-+## Version: 1.5.2014
+-## Version: 1.5.2014
++## Version: 1.5.2015
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal

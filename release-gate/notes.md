@@ -1,5 +1,3 @@
-# Nexus Quest Tools 1.5.2014
+# Nexus Quest Tools 1.5.2015
 
-- Character restores the equipped weapon-skill display and verified missing enchant or scope warnings on Forever 1.60.1.71427. This does not change routing or terrain support.
-- Dungeon Guide labels the outdoor map as an entrance when the current quest’s objective map cannot be verified. Verified pickup, objective, and turn-in maps stay unchanged.
-- Turning Dungeon Maps off now releases the standalone map, so the dungeon overlay can follow your existing settings the next time you open the World Map.
+- Character: reopening the same Character pane in combat can show the last verified pre-combat stats instead of a blank panel. The display labels those values as pre-combat. If no safe snapshot is available, the Blizzard view stays visible until fresh stats can be read safely.
