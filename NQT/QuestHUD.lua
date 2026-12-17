@@ -244,37 +244,54 @@ local logCache,logDirty
 function AT.GetCachedRankQuestIDs()
     return logCache and logCache.rows
 end
-local function visibleQuestLog()
+local function visibleQuestLog(capture)
     local all,headers={},{}
+    local owner,settings
+    if capture then owner,settings=AT.char,AT.db end
     local shown,total=call(Q.GetNumQuestLogEntries)
     if not is(shown,"number") or shown<0 then return all,headers,nil,false end
-    local header
+    local knownTotal=is(total,"number") and total>=0 and total<math.huge and total%1==0 and total or nil
+    -- A merged/cached, hidden, or collapsed log cannot prove absence.
+    -- Capture only the original decoded full packet of this HUD build.
+    local exact=capture and type(owner)=="table" and Q==C_QuestLog
+        and knownTotal and knownTotal<=shown and shown<=500 and shown%1==0
+    local header,found=nil,0
     for i=1,math.min(shown,500) do
         local info=call(Q.GetInfo,i)
-        if field(info,"isHeader")==true then
+        local isHeader=field(info,"isHeader")
+        if isHeader==true then
             header=field(info,"title")
-            if field(info,"isCollapsed")==true then
+            local collapsed=field(info,"isCollapsed")
+            if collapsed==true then
                 headers[#headers+1]=field(info,"questLogIndex") or i
             end
+            if exact and (collapsed~=false or field(info,"questLogIndex")~=i) then exact=false end
         else
             local qid=field(info,"questID")
-            if id(qid) and field(info,"isHidden")~=true then
-                all[qid]={info=info,header=header,index=i}
+            local valid=id(qid)
+            local hidden=valid and field(info,"isHidden")
+            if exact then
+                if isHeader~=false or not valid or hidden~=false or all[qid]
+                    or field(info,"questLogIndex")~=i then exact=false
+                else found=found+1 end
             end
+            if valid and hidden~=true then all[qid]={info=info,header=header,index=i} end
         end
     end
-    return all,headers,(is(total,"number") and total>=0 and total<math.huge and total%1==0 and total or nil),true
+    local proof=exact and found==knownTotal and rawequal(owner,AT.char) and rawequal(settings,AT.db)
+        and Q==C_QuestLog and {owner=owner,settings=settings,active=all} or nil
+    return all,headers,knownTotal,true,proof
 end
 
-local function allQuestLog()
-    local visible,headers,total,ready=visibleQuestLog()
+local function allQuestLog(capture)
+    local visible,headers,total,ready,proof=visibleQuestLog(capture)
     if not ready then return logCache and logCache.rows or visible,logCache and logCache.total end
     local found=0
     for _ in pairs(visible) do found=found+1 end
     if #headers==0 then
         local full=not total or found>=total
         logCache={rows=visible,total=total,full=full,attempted=full};logDirty=nil
-        return visible,total
+        return visible,total,proof
     end
     local missing=not total or found<total
     local scan=missing and (not logCache or not logCache.attempted or logDirty or logCache.total~=total)
@@ -437,7 +454,7 @@ function lifecycle.dungeonCollectionRetreated(row,entry,dungeon)
     return ordinary(currentReady) and currentReady==ready and is(currentGUID,"string") and currentGUID==guid
         and rawequal(AT.char,owner) and rawequal(AT.db,settings) and Q==C_QuestLog and lifecycle.wants()
 end
-local function build(zoneID,zoneName,playerMap)
+local function build(zoneID,zoneName,playerMap,captureZoneLog)
     local result={zones={},rows={},dungeons={},remoteReadyZones={},current=zoneID,total=0}
     if not Q then return result end
     local zonesByName,associated={},{}
@@ -482,7 +499,7 @@ local function build(zoneID,zoneName,playerMap)
         if not bucket then bucket={key=name,name=name,rows={}};result.dungeons[name]=bucket end
         bucket.rows[row.id]={row=row,kind="dungeon"}
     end
-    local ownLog,nativeTotal=allQuestLog()
+    local ownLog,nativeTotal,zoneLog=allQuestLog(captureZoneLog)
     for qid,source in pairs(ownLog) do
         local entry,header,i=source.info,source.header,source.index
         local title=field(entry,"title") or call(Q.GetTitleForQuestID,qid)
@@ -642,6 +659,7 @@ local function build(zoneID,zoneName,playerMap)
             end
         end
     end
+    if zoneLog then return result,zoneLog end
     return result
 end
 AT.BuildQuestHUDModel=build
@@ -7098,7 +7116,7 @@ function lifecycle.handInGearChanged(slot)
     if known.required[previous] or known.required[now] or known.bankPending and proof~=oldProof then pushRefresh() end
 end
 
-local function arrange()
+local function arrange(freshZoneLog)
     if not hud or not model or call(AT.IsRankQuestItemLayoutLocked) then return end
     lifecycle.bankInterest,lifecycle.bankCountPass=nil,nil
     if not AT.db.questHUDCollapsed then lifecycle.bankCountPass=false end
@@ -7196,7 +7214,11 @@ local function arrange()
     hud.zoneProgress:ClearAllPoints()
     hud.zoneProgress:SetPoint("TOPLEFT",hud.body,"TOPLEFT",13,-82+contentShift)
     local progressZone=not selectedDungeon and (id(viewedZone) and viewedZone or not model.currentDungeon and model.current)
-    local done,total=call(AT.GetZoneQuestProgress,progressZone)
+    local zoneLog=freshZoneLog or model.zoneProgressLog
+    local done,total=call(AT.GetZoneQuestProgress,progressZone,zoneLog,freshZoneLog~=nil)
+    if freshZoneLog and not freshZoneLog.guid and model.zoneProgressLog==freshZoneLog then
+        model.zoneProgressLog=nil
+    end
     hud.zoneProgress:SetText(is(done,"number") and is(total,"number") and ("%d/%d Zone Quests"):format(done,total) or "")
     color(hud.searchBack,a.map and .10 or .045,a.map and .065 or .055,a.map and .035 or .065,.94)
     for _,control in ipairs({hud.palette,hud.collapse,hud.smaller,hud.larger,hud.zoneButton,hud.guideButton,hud.tab}) do
@@ -7804,7 +7826,13 @@ function AT.RefreshQuestHUD()
         hud.scroll:SetVerticalScroll(0)
     end
     local perf=AT.PerfBegin and AT.PerfBegin()
-    model=build(pos,name,rawMap)
+    local zoneLog
+    local chart=not selectedDungeon and not instanceKey and pos
+    local introChart=(chart==1422 or chart==1447) and rawMap==chart and chart or nil
+    local capture=not AT.db.questHUDCollapsed and (chart==1422 or chart==1440 or chart==1423 or introChart)
+    model,zoneLog=build(pos,name,rawMap,capture)
+    if zoneLog then zoneLog.introChart=introChart end
+    model.zoneProgressLog=zoneLog
     if hover and tooltipTicker and call(AT.IsQuestPartyProgressActive)~=true then stopQuestHover() end
     refreshHighlights(true)
     hud.body:SetShown(not AT.db.questHUDCollapsed)
@@ -7814,7 +7842,7 @@ function AT.RefreshQuestHUD()
         hud.search:ClearFocus()
         applyTypography(hud.tab.label,themes[AT.db.questHUDTheme] or themes[2],10,"GameFontHighlightSmall")
     end
-    if not AT.db.questHUDCollapsed then arrange() else
+    if not AT.db.questHUDCollapsed then arrange(zoneLog) else
         if AT.SetRankQuestItemTargets then AT.SetRankQuestItemTargets() end
         popupOpen,toolbarOpen,shareOpen=false,false,false;stopQuestHover()
     end
@@ -8330,6 +8358,15 @@ function AT.InitQuestHUD()
             return
         end
         if event=="PLAYER_ENTERING_WORLD" then lifecycle.bankOpen=nil end
+        local zoneProof=model and model.zoneProgressLog
+        if zoneProof and (event=="PLAYER_ENTERING_WORLD" or event=="QUEST_LOG_UPDATE"
+            or event=="QUEST_ACCEPTED" or event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN"
+            or event=="UNIT_QUEST_LOG_CHANGED" and is(first,"string") and first=="player") then
+            zoneProof.invalid=true;model.zoneProgressLog=nil
+        elseif zoneProof and zoneProof.introChart and (event=="PLAYER_MAP_CHANGED" or event=="ZONE_CHANGED"
+            or event=="ZONE_CHANGED_INDOORS" or event=="ZONE_CHANGED_NEW_AREA") then
+            zoneProof.introChart=nil
+        end
         local otherModeMenu=lifecycle.otherModeMenuTip
         if otherModeMenu and (event=="GROUP_ROSTER_UPDATE" or event=="QUEST_LOG_UPDATE"
             or event=="QUEST_COMPLETE" or event=="BAG_UPDATE_DELAYED"
@@ -8384,7 +8421,7 @@ function AT.InitQuestHUD()
         end
         if event=="GROUP_ROSTER_UPDATE" or event=="UNIT_QUEST_LOG_CHANGED" then Share.refresh() end
         if not AT.char then return end
-        if event=="QUEST_TURNED_IN" and id(first) then call(AT.InvalidateZoneQuestProgress,first)
+        if event=="QUEST_TURNED_IN" and id(first) then call(AT.InvalidateZoneQuestProgress,first,true)
         elseif event=="PLAYER_ENTERING_WORLD" then call(AT.InvalidateZoneQuestProgress) end
         if event=="QUEST_ACCEPTED" or event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN" then logDirty=true end
         if (event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN") and id(first) then

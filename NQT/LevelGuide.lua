@@ -1721,7 +1721,7 @@ local zoneCompletionOwner,zoneCompletionGUID
 -- Forever clients can expose both the modern ID list and the older
 -- quest-ID keyed completion table. Positive history from either wins
 -- over a stale negative result from a per-quest API.
-local function completedQuestIDs(exactNativeParent)
+local function completedQuestIDs(exactNativeParent,introIDs,introPaid)
     local lookup={}
     local native=safe(Q and Q.GetAllCompletedQuestIDs)
     local exactNativePaid
@@ -1730,6 +1730,7 @@ local function completedQuestIDs(exactNativeParent)
             if positive(v) then
                 lookup[v]=true
                 if v==exactNativeParent and positive(k) and k%1==0 then exactNativePaid=true end
+                if introIDs and introIDs[v] and positive(k) and k%1==0 then introPaid[v]=true end
             elseif plain(v) and v==true and positive(k) then lookup[k]=true end
         end
     end
@@ -1767,12 +1768,18 @@ function AT.ForgetLevelGuideColdCompletion(q)
         if witness.checked then witness.checked[q]=nil end
     end
 end
-local function completionFlag(q)
+local function completionFlag(q,withNativeFlag)
     local a=safe(Q and Q.IsQuestFlaggedCompleted,q)
-    if a==true then return true end
+    if a==true then
+        if withNativeFlag then return true,nil,true end
+        return true
+    end
     local b=safe(_G.IsQuestFlaggedCompleted,q)
     if b==true then return true end
-    if a==false or b==false then return false end
+    if a==false or b==false then
+        if withNativeFlag then return false,a==false end
+        return false
+    end
 end
 -- A readable bulk table proves the listed positives, not a readable
 -- per-ID answer for every omitted prerequisite. This only distinguishes
@@ -1853,15 +1860,36 @@ local function rememberTurnIn(q)
     AT.char.levelGuideTurnIns=AT.char.levelGuideTurnIns or {}
     AT.char.levelGuideTurnIns[q]=true
 end
-function AT.InvalidateZoneQuestProgress(q)
+do
+-- Signed reciprocal one-time choices, not a title-based merge. The
+-- work area (not the starting city) owns the Rank Quest denominator.
+local zoneIntroIDs={[5093]=true,[5094]=true,[5095]=true,[91734]=true,[91735]=true,[91737]=true}
+local zoneIntroFamily={
+    [1422]={28,50,50,"A Call to Arms: The Plaguelands!","ffffffffffffffff"},
+    [1447]={16,44,52,"Remote Contact","aa2aaaaa4e0ab3b2"},
+}
+function AT.InvalidateZoneQuestProgress(q,nativeTurnIn)
     if positive(q) then
         rememberTurnIn(q)
         if zoneCompleted and zoneCompletionOwner==AT.char and zoneCompletionGUID==safe(UnitGUID,"player") then
             zoneCompleted[q]=true
+            if nativeTurnIn==true and zoneIntroIDs[q] then
+                zoneCompleted.introDirect=zoneCompleted.introDirect or {}
+                zoneCompleted.introDirect[q]=true
+            end
         end
     else zoneCompleted=nil;zoneBulkLoaded=nil;zoneCensus=nil;zoneCompletionMisses={} end
 end
-function AT.GetZoneQuestProgress(map)
+-- Only independently corroborated authored faction lanes belong in this
+-- HUD correction. The conflicting Mission Accomplished pair is omitted.
+local zoneProgressCampaignSide={
+    [5215]=1,[5216]=1,[5217]=1,[5219]=1,[5220]=1,[5222]=1,[5223]=1,[5225]=1,[5226]=1,
+    [5228]=2,[5229]=2,[5230]=2,[5231]=2,[5232]=2,[5233]=2,[5234]=2,[5235]=2,[5236]=2,
+    [247]=2,[6135]=2,[6136]=2,[6144]=2,
+}
+-- The HUD counts catalog work areas, not the starter contact's chart.
+local zoneProgressCampaignArea={[1422]=28,[1440]=331,[1423]=139}
+function AT.GetZoneQuestProgress(map,log,fresh)
     if not positive(map) then return end
     local data=AT.ForeverLevelGuideQuests
     if type(data)~="table" or not next(data) then return end
@@ -1899,7 +1927,9 @@ function AT.GetZoneQuestProgress(map)
     local now=safe(GetTime)
     local retrying=type(zoneBulkLoaded)=="number"
     if not zoneBulkLoaded or retrying and number(now) and now>=zoneBulkLoaded then
-        local lookup,loaded=completedQuestIDs()
+        local introBulk={}
+        local lookup,loaded=completedQuestIDs(nil,zoneIntroIDs,introBulk)
+        zoneCompleted.introBulk=introBulk
         for id in pairs(lookup) do zoneCompleted[id]=true end
         -- The bulk APIs can report an empty table while login history is
         -- still loading. Recheck once after it settles, only on a redraw.
@@ -1914,26 +1944,78 @@ function AT.GetZoneQuestProgress(map)
     local _,_,class=safe(UnitClass,"player")
     local faction=safe(UnitFactionGroup,"player")
     local side=faction=="Alliance" and 1 or faction=="Horde" and 2 or -1
+    if log and not log.invalid then
+        if not (side>0 and type(owner)=="table" and rawequal(owner,log.owner) and rawequal(AT.db,log.settings)
+            and Q==C_QuestLog and type(guid)=="string" and guid:match("^Player%-%d+%-%x+$")
+            and (fresh or log.guid==guid and log.faction==faction)) then
+            log.invalid=true
+        elseif fresh then log.guid,log.faction=guid,faction end
+    end
     local done,total=0,0
     local bucket=type(now)=="number" and floor(now/5) or nil
     if bucket~=zoneCompletionBucket then zoneCompletionMisses={};zoneCompletionBucket=bucket end
     local ledger=AT.char and AT.char.levelGuideTurnIns
+    local active=side>0 and log and not log.invalid and log.guid==guid and log.active
+    local intro=active and side==2 and log.introChart==map and zoneIntroFamily[map]
+    local introRows,introPaid,introUnpaid,introConflict=0,0,0,false
     for _,q in ipairs(zoneCensus[map] or {}) do
         local d=data[q]
+        local signed=zoneProgressCampaignSide[q]
+        local introID=zoneIntroIDs[q]
         local completion=(zoneCompleted and zoneCompleted[q]) or ledger and ledger[q]==true
-        if not completion and not zoneCompletionMisses[q] then
-            completion=completionFlag(q)==true
-            if completion then zoneCompleted[q]=true
-            elseif bucket then zoneCompletionMisses[q]=true end
+        local miss=zoneCompletionMisses[q]
+        if not completion and miss==nil then
+            local completed,nativeNegative,nativePositive=completionFlag(q,signed~=nil or introID)
+            completion=completed==true
+            if completion then
+                zoneCompleted[q]=true
+                if introID and nativePositive then
+                    zoneCompleted.introDirect=zoneCompleted.introDirect or {}
+                    zoneCompleted.introDirect[q]=true
+                end
+            elseif bucket then
+                -- Keep the existing miss lifetime and calls. A native false
+                -- is not interchangeable with unknown or legacy-only false.
+                miss=not nativeNegative
+                zoneCompletionMisses[q]=miss
+            end
         end
-        if completion or (not bundledFaction[q] or side<0 or bundledFaction[q]==faction)
+        local counted,session
+        local eligible=not completion and (not bundledFaction[q] or side<0 or bundledFaction[q]==faction)
             and AT.QuestCatalogRaceAllows(d[5],race,side) and maskHas(recordedClassMask[q] or d[8],class)
-            and safe(Q and Q.IsQuestDisabledForSession,q)~=true then
-            total=total+1
-            if completion then done=done+1 end
+        if eligible then session=safe(Q and Q.IsQuestDisabledForSession,q) end
+        if completion or eligible and session~=true then
+            local rule=active and not log.invalid and not completion and miss==false and signed and signed~=side
+                and rawequal(AT.char,owner) and rawequal(AT.db,log.settings) and not active[q] and d[5]=="ffffffffffffffff" and AT.GetLevelGuideCampaignRule(q,d)
+            if not rule or rule[6]~=signed or rule[3]~=zoneProgressCampaignArea[map] then
+                total=total+1
+                counted=true
+                if completion then done=done+1 end
+            end
+        end
+        if intro and introID then
+            introRows=introRows+1
+            if active[q] or d[1]~=intro[2] or d[2]~=intro[3] or d[3]~=intro[1]
+                or d[4]~=0 or d[5]~=intro[5] or d[8]~=0 or d[9]~=intro[4]
+                or type(d[10])~="table" or #d[10]~=0 then
+                introConflict=true
+            elseif completion then
+                local direct,bulk=zoneCompleted.introDirect,zoneCompleted.introBulk
+                if direct and direct[q] or bulk and bulk[q] then introPaid=introPaid+1
+                else introConflict=true end
+            elseif miss~=false or session~=true and session~=false then introConflict=true
+            elseif counted then introUnpaid=introUnpaid+1 end
         end
     end
+    -- Do not change a family with contradictory native evidence. Limit
+    -- the deduction to actual counted cells; the existing paid numerator
+    -- and every native lookup remain independent of this adjustment.
+    if intro and introRows==3 and introPaid==1 and not introConflict and not log.invalid and log.introChart==map
+        and rawequal(AT.char,owner) and rawequal(AT.db,log.settings) then
+        total=total-introUnpaid
+    end
     return done,total
+end
 end
 local function validPoint(x,y)
     return number(x) and number(y) and x<=1 and y<=1 and (x>0 or y>0)
@@ -22460,7 +22542,7 @@ local function buildWindow()
         if event=="QUEST_TURNED_IN" and positive(qid) then
             if batchView then safe(batchView.NoteReviewedHandIn,batchView,qid,second) end
             andPayment=AT.WatchLevelingPaidUnlock(w,qid,nil,nil,refreshQueued,recordedPaid)
-            AT.InvalidateZoneQuestProgress(qid)
+            AT.InvalidateZoneQuestProgress(qid,true)
         elseif event=="QUEST_QUERY_COMPLETE" then zoneBulkLoaded=nil;zoneCompletionMisses={} end
         -- A pin or native tracker change affects ownership and route
         -- controls, not eligibility, objective progress or the catalog.
@@ -22527,7 +22609,7 @@ do
                     local accepted=characterAcceptances()
                     if qid==WATER_POUCH_REPEAT or pixDungeonWeekly[qid] then accepted[qid]=false
                     else accepted[qid]=nil end
-                    AT.InvalidateZoneQuestProgress(qid)
+                    AT.InvalidateZoneQuestProgress(qid,true)
                 end
             end
         end)
