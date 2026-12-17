@@ -1,3 +1,3 @@
-## Dungeon Guide
-- For three verified Ruins of Lordaeron quests, the selected quest’s dungeon hover, Details and Chain now agree when the quest needs a credit check.
-- Ready quests, quest totals, XP, and map behavior are unchanged.
+## Level Guide
+- A recorded quest contact in Darkshore and one in the Barrens no longer show as locked just because an optional breadcrumb is unfinished. They still show as unconfirmed until the client verifies the quest.
+- This works with an empty log. Required prerequisites, native quest details, rankings, routing, and XP are unchanged.

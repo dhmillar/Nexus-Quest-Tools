@@ -1,74 +1,67 @@
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -10061,6 +10061,7 @@
-                 for k=first,last do
-                     local node=chain.list[k]
-                     local state,requirements=AT.GetDungeonDossierChainText(chain,node)
-+                    if node.id==dossier.id and dossier.selectedCheckCredit then state=dossier.selectedCheckCredit end
-                     local isFocus=node.id==dossier.focus
-                     if isFocus and dossier.focusPhase and dossier.focusPhase.phase=="unknown" then state=dossier.status end
-                     local prefix=isFocus and "> " or ""
-@@ -18468,12 +18469,23 @@
-     else w.dungeonPlan=nil end
-     w.lordaeronReadyConflict=selectedQuest and dungeonPlan and dungeonPlan.lordaeronReadyConflict==selectedQuest.id
-         and selectedQuest.id or nil
-+    -- Only reconcile these signed selected reviews, never the shared census.
-+    local lordaeronCheckCredit=w.lordaeronReadyConflict and chosen.id=="dungeon:ruins of lordaeron"
-+        and selectedQuest.held==true and selectedQuest.confirmed==true
-+        and selectedQuest.status=="Turn in" and selectedQuest.dungeonCatalogState=="ready"
-+        and (selectedQuest.id==95189 or selectedQuest.id==95204 or selectedQuest.id==92422)
-+        and "In progress · check credit" or nil
-     local summary=chosen and summaries[chosen.id]
-     local shownView=summary and summary.dungeonView
-     if shownView then
-         if starterSlotUnverified and selectedQuest or next(browsePaymentWaits) then
-             shownView=AT.SummarizeDungeonBrowseView(chosen,list,starterSlotUnverified and selectedQuest,browsePaymentWaits)
-             summary.dungeonView=shownView
+@@ -3701,4 +3701,11 @@
+     return name
+ end
++-- Exact Forever direct starts independently observed without these optional
++-- lead-ins. Keep the order edge for Chain/Search and native offer handling.
++local optionalRecordedLeadIns={
++    [729]={730,1,1439,2913,"Archaeologist Hollee","The Absent Minded Prospector","Trouble In Darkshore?"},
++    [870]={886,2,1413,3448,"Tonga Runetotem","The Forgotten Pools","The Barrens Oases"},
++}
++local optionalRecordedIDs={[729]=true,[730]=true,[870]=true,[886]=true}
+ function AT.BuildLevelGuide(playerLevel,size)
+     local function knownLevel(v)
+@@ -3837,4 +3844,9 @@
+             if q==4242 then fieldPoints.onyxiaParentUnpaid=true
+             elseif q==4264 then fieldPoints.onyxiaNoteUnpaid=true end
 +        end
-+        if lordaeronCheckCredit and shownView.ready>0 and AT.GetDungeonBrowseViewState(selectedQuest,
-+            starterSlotUnverified,browsePaymentWaits[selectedQuest.id])=="ready" then
-+            shownView.ready=shownView.ready-1
-+            shownView.inProgress=shownView.inProgress+1
++        if result==false and projectedOwner and optionalRecordedIDs[q] then
++            local exact=fieldPoints.optionalRecordedUnpaid
++            if not exact then exact={};fieldPoints.optionalRecordedUnpaid=exact end
++            exact[q]=true
          end
-         fact=("%d known  |  %d showing  |  %d available  |  %d in log  |  %d completed"):format(
-             shownView.total,shownView.visible,shownView.available,shownView.inProgress+shownView.ready,shownView.completed)
-@@ -18558,7 +18570,7 @@
-     -- Resolve the view only after the current objective / recipient or
-     -- its explicit no-map guard has been decided independently.
-     if w.UpdateDungeonDossier then w:UpdateDungeonDossier(dungeonPrep or selectedHeld and w.mode=="dungeons",
--        selectedQuest,chosen,result,pickupProof,not w.openDungeonPrerequisite and prior or nil) end
-+        selectedQuest,chosen,result,pickupProof,not w.openDungeonPrerequisite and prior or nil,lordaeronCheckCredit) end
-     w.mapButton.entranceOnly=nil
-     if selectedHeld and w.mode=="dungeons" and chosen and chosen.kind=="dungeon"
-         and selectedQuest.status=="In log" and selectedQuest.confirmed and selectedQuest.eligible==true
-@@ -21404,7 +21416,7 @@
-         else return end
-         render()
-     end
--    function w:UpdateDungeonDossier(wanted,q,place,result,live,review)
-+    function w:UpdateDungeonDossier(wanted,q,place,result,live,review,selectedCheckCredit)
-         local scope=wanted and place and place.id and q and (place.id..":"..q.id)
-         if not self.dungeonDossierCache then self.dungeonDossierCache={} end
-         local who=scope and safe(UnitGUID,"player")
-@@ -21417,6 +21429,10 @@
-         end
-         local d=scope and AT.GetLevelGuideDungeonQuestDossier and AT.GetLevelGuideDungeonQuestDossier(
-             self.dungeonDossierCache,q,place,result,live,self.dungeonDossierFocus,self.dungeonDossierChain and review or nil)
-+        if d and q and d.id==q.id and selectedCheckCredit then
-+            d.selectedCheckCredit=selectedCheckCredit
-+            if d.focus==d.id then d.status=selectedCheckCredit end
-+        end
-         self.dungeonDossier=d or nil
-         self.dungeonDossierTab:SetShown(not not d)
-         self.dungeonDossierTab.caption:SetText(self.dungeonDossierChain and "Details" or "Chain")
+         if result==nil and historyLoaded then result=false end
+@@ -5234,6 +5246,29 @@
+                 end
+                 local locked=not (h or liveOffer or recordedGiver or carriedLead or blockedStarts[q]) and isDone==false
+-                    and d and plausible and pendingChain and canConsider and side>0
+-                    and positive(minLevel) and positive(qLevel) and safe(Q and Q.IsOnQuest,q)~=true
++                    and d and plausible and pendingChain and canConsider and side>0 and positive(minLevel) and positive(qLevel)
++                if locked then
++                    local onQuest=safe(Q and Q.IsOnQuest,q)
++                    locked=onQuest~=true
++                    local lead=onQuest==false and optionalRecordedLeadIns[q]
++                    if lead and pendingChain==true and canOffer and not (strictChains[q] or all or outdoorHard or latestOutdoorPrior or liveStart)
++                        and projectedOwner and pickupOwner==AT.char and historyLoaded
++                        and currentArea and p~=currentArea and currentArea.map==rawCurrent and rawCurrent==currentMap
++                        and p.kind=="zone" and p.map==lead[3] and side==lead[2] and d[9]==lead[6] then
++                        local prior,exact=lead[1],fieldPoints.optionalRecordedUnpaid
++                        -- Do not turn a bulk omission or an observed old offer
++                        -- into present availability. Reuse this census only.
++                        if exact and exact[q] and exact[prior] and completed[prior]==false
++                            and not (held[prior] or listedQuestIDs[prior] or hiddenQuestIDs[prior] or hiddenQuestIDs[q])
++                            and field(data[prior],9)==lead[7] and documentedPrior and documentedPrior[1]==prior
++                            and documentedPrior[2]==nil then
++                            local giver=chooseGiver(q,p,side)
++                            if giver and not (giver.startReference or giver.displayOnly or giver.pickup)
++                                and giver.map==lead[3] and giver.npc==lead[4] and giver.name==lead[5]
++                                and validPoint(giver.x,giver.y) then
++                                recordedGiver,locked=giver,false
++                            end
++                        end
++                    end
++                end
+                 if p.kind=="dungeon" and (h or liveStart or plausible) then
+                     local reason
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2036
-+## Version: 1.5.2037
+-## Version: 1.5.2037
++## Version: 1.5.2038
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
