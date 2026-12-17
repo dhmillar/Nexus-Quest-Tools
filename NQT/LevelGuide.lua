@@ -3700,6 +3700,13 @@ local function atlasPickupObjectName(q,map,object,side,point)
     end
     return name
 end
+-- Exact Forever direct starts independently observed without these optional
+-- lead-ins. Keep the order edge for Chain/Search and native offer handling.
+local optionalRecordedLeadIns={
+    [729]={730,1,1439,2913,"Archaeologist Hollee","The Absent Minded Prospector","Trouble In Darkshore?"},
+    [870]={886,2,1413,3448,"Tonga Runetotem","The Forgotten Pools","The Barrens Oases"},
+}
+local optionalRecordedIDs={[729]=true,[730]=true,[870]=true,[886]=true}
 function AT.BuildLevelGuide(playerLevel,size)
     local function knownLevel(v)
         if positive(v) and v==floor(v) then return v end
@@ -3836,6 +3843,11 @@ function AT.BuildLevelGuide(playerLevel,size)
         if result==false then
             if q==4242 then fieldPoints.onyxiaParentUnpaid=true
             elseif q==4264 then fieldPoints.onyxiaNoteUnpaid=true end
+        end
+        if result==false and projectedOwner and optionalRecordedIDs[q] then
+            local exact=fieldPoints.optionalRecordedUnpaid
+            if not exact then exact={};fieldPoints.optionalRecordedUnpaid=exact end
+            exact[q]=true
         end
         if result==nil and historyLoaded then result=false end
         completed[q]=result
@@ -5233,8 +5245,31 @@ function AT.BuildLevelGuide(playerLevel,size)
                     if not (carriedLead and carriedLead.sourceArea=="Blackrock Depths") then carriedLead=nil end
                 end
                 local locked=not (h or liveOffer or recordedGiver or carriedLead or blockedStarts[q]) and isDone==false
-                    and d and plausible and pendingChain and canConsider and side>0
-                    and positive(minLevel) and positive(qLevel) and safe(Q and Q.IsOnQuest,q)~=true
+                    and d and plausible and pendingChain and canConsider and side>0 and positive(minLevel) and positive(qLevel)
+                if locked then
+                    local onQuest=safe(Q and Q.IsOnQuest,q)
+                    locked=onQuest~=true
+                    local lead=onQuest==false and optionalRecordedLeadIns[q]
+                    if lead and pendingChain==true and canOffer and not (strictChains[q] or all or outdoorHard or latestOutdoorPrior or liveStart)
+                        and projectedOwner and pickupOwner==AT.char and historyLoaded
+                        and currentArea and p~=currentArea and currentArea.map==rawCurrent and rawCurrent==currentMap
+                        and p.kind=="zone" and p.map==lead[3] and side==lead[2] and d[9]==lead[6] then
+                        local prior,exact=lead[1],fieldPoints.optionalRecordedUnpaid
+                        -- Do not turn a bulk omission or an observed old offer
+                        -- into present availability. Reuse this census only.
+                        if exact and exact[q] and exact[prior] and completed[prior]==false
+                            and not (held[prior] or listedQuestIDs[prior] or hiddenQuestIDs[prior] or hiddenQuestIDs[q])
+                            and field(data[prior],9)==lead[7] and documentedPrior and documentedPrior[1]==prior
+                            and documentedPrior[2]==nil then
+                            local giver=chooseGiver(q,p,side)
+                            if giver and not (giver.startReference or giver.displayOnly or giver.pickup)
+                                and giver.map==lead[3] and giver.npc==lead[4] and giver.name==lead[5]
+                                and validPoint(giver.x,giver.y) then
+                                recordedGiver,locked=giver,false
+                            end
+                        end
+                    end
+                end
                 if p.kind=="dungeon" and (h or liveStart or plausible) then
                     local reason
                     if not eligible or hiddenQuestIDs[q] then reason="Unavailable"
