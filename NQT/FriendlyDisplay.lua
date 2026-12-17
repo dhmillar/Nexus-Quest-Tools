@@ -5,10 +5,18 @@ local maskedByUnit={}
 local hooks=setmetatable({},{__mode="k"})
 local pools=setmetatable({},{__mode="k"})
 local eventFrame,writing,leasing,rangeActive,enemyNameActive
+local publicPaintEpoch=0
 local pump,maintain,pumpOn,timerPending
 local jobs,priority,healthWork,active={},{},{},{}
 local retries,retryFirst,retryLast={},{},{friend={},enemy={}}
 local census,censusSerial,refreshStyle
+local healthReturn, healthTried={},{}
+local armingHealth
+local function newHealthBinding(u)
+    if armingHealth and armingHealth.unit==u then armingHealth=nil end
+    if healthReturn[u] then healthReturn[u]=nil end
+    if healthTried[u] then healthTried[u]=nil end
+end
 local waiting,waitingWork={},{}
 local observedTokenLimit=60
 local stockHooked
@@ -35,7 +43,11 @@ local function discard(u)
 end
 local function enqueue(u,full,initial)
     local row=jobs[u]
-    if row and initial then row.initial=true;row.classRecovery=nil end
+    if row and initial then
+        row.initial=true;row.classRecovery=nil;row.lostHealth=nil
+        if row.healthReturn and healthReturn[u]==row.healthReturn then healthReturn[u]=nil end
+        row.healthReturn=nil
+    end
     if row then
         if row.queue==priority or not full then return end
         detach(row.queue,row)
@@ -371,11 +383,16 @@ local function hideArt(region,plate,u)
         end)
     end
 end
+local function forgetPublicPaint(f)
+    f.publicHealth,f.publicHealthBar,f.publicHealthStock,f.publicHealthEpoch=nil,nil,nil,nil
+end
 local function clear(u)
+    healthReturn[u]=nil
     current[u]=nil
     local f=visual[u]
     if f then
         if f.owner==u then
+            forgetPublicPaint(f)
             f:Hide();f.horde:Hide();f.owner,f.guid,f.classToken=nil,nil,nil
             if f.active then detach(active,f.active);f.active=nil end
         end
@@ -409,14 +426,17 @@ local function nameText(u)
     if named(shown) and shown:find("%s") then return shown end
     return first or full or shown
 end
-local function paintHealth(bar,u)
+local function paintHealth(bar,u,publicOnly,previousPublic,publicOwner)
     local hp,max=safe(UnitHealth,u),safe(UnitHealthMax,u)
-    if finite(hp) and finite(max) and max>0 then
-        bar:SetMinMaxValues(0,1)
-        bar:SetValue(math.max(0,math.min(1,hp/max)))
-        return true
+    if finite(hp) and finite(max) and max>0 and (not publicOnly or hp>0) then
+        local value=math.max(0,math.min(1,hp/max))
+        if previousPublic~=value and publicOwner then publicOwner.publicHealth=nil end
+        if previousPublic==nil then bar:SetMinMaxValues(0,1) end
+        if previousPublic~=value then bar:SetValue(value) end
+        return true,value
     end
-    if type(UnitHealthPercent)~="function" or not CurveConstants or not CurveConstants.ScaleTo100 then return false end
+    if publicOwner then publicOwner.publicHealth=nil end
+    if publicOnly or type(UnitHealthPercent)~="function" or not CurveConstants or not CurveConstants.ScaleTo100 then return false end
     -- Use WoW's display API unchanged, just like Pet Bar. Never inspect or
     -- do any Lua arithmetic on a restricted health value.
     local success,painted=pcall(function()
@@ -427,6 +447,19 @@ local function paintHealth(bar,u)
         return true
     end)
     return success and painted==true
+end
+local function publicPaintStock(plate)
+    local native,plater,alternate=plate.UnitFrame,plate.unitFramePlater,plate.unitFrame
+    if plain(native) and type(native)=="table" and plain(plater) and plater==nil
+        and plain(alternate) and (alternate==nil or alternate==native) then return native end
+end
+local function rememberPublicPaint(f,u,plate,guid,value)
+    if value==nil or visual[u]~=f or f.plate~=plate or f.owner~=u
+        or type(guid)~="string" or guid=="" or f.guid~=guid then return end
+    local native=publicPaintStock(plate)
+    if native then
+        f.publicHealth,f.publicHealthBar,f.publicHealthStock,f.publicHealthEpoch=value,f.bar,native,publicPaintEpoch
+    end
 end
 local function attach(plate)
     local f=pools[plate]
@@ -511,28 +544,76 @@ local function readClass(u)
     if not ok or not plain(klass) then return end
     return klass,klass==nil and plain(label) and plain(id) and label==nil and id==nil
 end
-local function update(u,recovery)
+local function onlyStockChild(stock,ok,...)
+    return ok and select("#",...)==1 and plain((...)) and (...)==stock
+end
+local function noPlateRegions(ok,...)
+    return ok and select("#",...)==0
+end
+local function stockHealthFrame(u,p)
+    local d=AT.db
+    if not stockHooked or not d or d.enabled==false or d.friendlyBars~=true or d.friendlyNames==true
+        or safe(InCombatLockdown)~=false or not outdoor() or not modifiable(p)
+        or safe(p.IsVisible,p)~=true or safe(p.IsProtected,p)~=false
+        or safe(p.GetUnit,p)~=u or not plain(p.driverFrame) or p.driverFrame~=NamePlateDriverFrame
+        or safe(p.GetUnitFrameTemplate,p)~="NamePlateUnitFrameTemplate" then return end
+    local stock=p.UnitFrame
+    if not modifiable(stock) or safe(stock.IsVisible,stock)~=true or safe(stock.IsProtected,stock)~=false
+        or safe(stock.GetParent,stock)~=p or not plain(stock.unit) or stock.unit~=u then return end
+    -- This wake is not allowed to acquire any third-party or detached art.
+    for i=2,#artFields do
+        local art=p[artFields[i]]
+        if not plain(art) or (art~=nil and art~=stock) then return end
+    end
+    if not onlyStockChild(stock,pcall(p.GetChildren,p)) or not noPlateRegions(pcall(p.GetRegions,p)) then return end
+    return stock
+end
+local function lostPublicHealth(u,p,f,guid,klass)
+    if healthTried[u] or current[u]~="friend" or visual[u]~=f or f.owner~=u or f.plate~=p
+        or f.healthVisible~=true or safe(f.IsVisible,f)~=true
+        or type(guid)~="string" or guid=="" or f.guid~=guid or f.classToken~=klass then return end
+    local stock=stockHealthFrame(u,p)
+    local own=maskedByUnit[u]
+    local s=stock and mask[stock]
+    if not (s and own and own[stock] and next(own)==stock and next(own,stock)==nil
+        and s.u==u and s.plate==p and finite(s.alpha) and s.alpha>0
+        and safe(stock.GetAlpha,stock)==0) then return end
+    return {unit=u,base=p,stock=stock,frame=f,guid=guid,class=klass,mode=refreshStyle,alpha=s.alpha}
+end
+local function healthStillOwned(u,lease)
+    local p=lease.base
+    return healthReturn[u]==lease and refreshStyle==lease.mode
+        and not (current[u] or visual[u] or maskedByUnit[u] or lease.frame.owner)
+        and pools[p]==lease.frame and stockHealthFrame(u,p)==lease.stock
+        and not mask[lease.stock] and safe(lease.stock.GetAlpha,lease.stock)==lease.alpha and healthReturn[u]==lease
+end
+local function update(u,recovery,lostHealth,returnHealth)
     local plate=safe(nameplate.GetNamePlateForUnit,u)
+    if returnHealth and (plate~=returnHealth.base or not healthStillOwned(u,returnHealth)) then return end
     if recovery and (plate~=recovery.plate or refreshStyle~=recovery.mode) then forgetRetry(u);return end
     if not available(plate) then
         if recovery then forgetRetry(u) else clear(u) end
         return
     end
     local style,source=mode(u,plate)
+    if returnHealth and (style~="friend" or source~=u) then return end
     if recovery and (style~="friend" or source~=u) then forgetRetry(u);return end
     if not style then clear(u);return end
     local guid=safe(UnitGUID,u)
+    if returnHealth and guid~=returnHealth.guid then return end
     if recovery and guid~=recovery.guid then forgetRetry(u);return end
     if current[u] and (current[u]~=style or visual[u].guid and visual[u].guid~=guid) then clear(u) end
     local previous=pools[plate]
     if previous and previous.owner and previous.owner~=u then clear(previous.owner) end
     local klass,empty=readClass(source)
+    if returnHealth and klass~=returnHealth.class then return end
     if recovery and klass~=recovery.class then
         if not empty then forgetRetry(u) end
         return
     end
     local c=type(klass)=="string" and RAID_CLASS_COLORS and RAID_CLASS_COLORS[klass]
     if type(c)~="table" or not finite(c.r) or not finite(c.g) or not finite(c.b) then
+        if returnHealth then return end
         if recovery then forgetRetry(u);return end
         if style~="enemy" then
             local f=visual[u]
@@ -554,8 +635,25 @@ local function update(u,recovery)
     if not names and not wantedBars and not hideName then clear(u);return end
     local f=attach(plate)
     if not f then clear(u);return end
-    local bars=wantedBars and paintHealth(f.bar,u)
-    if not names and not bars and not hideName then clear(u);return end
+    -- All full paints, including the one-use Stock recovery, publish a fresh gauge.
+    forgetPublicPaint(f)
+    local bars,public
+    if wantedBars then bars,public=paintHealth(f.bar,u,returnHealth~=nil) end
+    if returnHealth and (not bars or safe(nameplate.GetNamePlateForUnit,u)~=plate
+        or safe(UnitGUID,u)~=guid or not healthStillOwned(u,returnHealth)) then return end
+    if not names and not bars and not hideName then
+        local lease=lostHealth and wantedBars and lostPublicHealth(u,plate,f,guid,klass)
+        if lease then armingHealth=lease end
+        clear(u)
+        if lease and armingHealth==lease and refreshStyle==lease.mode
+            and not (current[u] or visual[u] or mask[lease.stock])
+            and safe(lease.stock.GetAlpha,lease.stock)==lease.alpha and armingHealth==lease then
+            healthReturn[u]=lease
+        end
+        if armingHealth==lease then armingHealth=nil end
+        return
+    end
+    healthReturn[u]=nil
     if visual[u] and visual[u]~=f then clear(u) end
     visual[u],current[u],f.owner,f.guid,f.generation=f,style,u,guid,censusSerial
     f.classToken=style=="friend" and klass or nil
@@ -573,7 +671,10 @@ local function update(u,recovery)
     syncEnemyBadge(f,style,source,u)
     f.healthVisible=bars==true
     f.name:SetShown(names);f.bar:SetShown(bars);f:Show()
-    if style=="enemy" then maskEnemyName(plate,u) else maskPlate(plate,u) end
+    if bars then rememberPublicPaint(f,u,plate,guid,public) end
+    if returnHealth then hideArt(returnHealth.stock,plate,u)
+    elseif style=="enemy" then maskEnemyName(plate,u)
+    else maskPlate(plate,u) end
     return style
 end
 local function updateHealth(u)
@@ -588,8 +689,27 @@ local function updateHealth(u)
     -- A health-only notification shouldn't set a font, move an anchor,
     -- or enumerate a Plater hierarchy. A validity transition still
     -- needs the normal layout decision (name/bar visibility).
-    local bars=AT.db.friendlyBars==true and paintHealth(f.bar,u)==true
-    if bars~=f.healthVisible then enqueue(u,true) end
+    local bar,guid,epoch=f.bar,f.guid,publicPaintEpoch
+    local stock=f.owner==u and type(guid)=="string" and guid~="" and publicPaintStock(p)
+    local same=f.healthVisible and stock and f.publicHealthEpoch==epoch
+        and f.publicHealthBar==bar and f.publicHealthStock==stock
+    local previous=same and f.publicHealth or nil
+    if not same and f.publicHealth~=nil then forgetPublicPaint(f) end
+    local ok,public
+    if AT.db.friendlyBars==true then
+        ok,public=paintHealth(bar,u,false,previous,f)
+    elseif f.publicHealth~=nil then forgetPublicPaint(f) end
+    local bars=ok==true
+    if bars and public~=nil and stock and publicPaintEpoch==epoch and visual[u]==f
+        and f.owner==u and f.guid==guid and f.bar==bar and f.plate==p then
+        if not same then f.publicHealthBar,f.publicHealthStock,f.publicHealthEpoch=bar,stock,epoch end
+        if f.publicHealth~=public then f.publicHealth=public end
+    elseif f.publicHealth~=nil then forgetPublicPaint(f) end
+    if bars~=f.healthVisible then
+        local candidate=not bars and f.healthVisible and not jobs[u] and not healthTried[u]
+        enqueue(u,true)
+        if candidate then jobs[u].lostHealth=true end
+    end
 end
 local function learnTokenBound(u)
     local i=tonumber(u:match("^nameplate(%d+)$"))
@@ -679,6 +799,9 @@ local function beginCensus(findOnly)
 end
 function AT.RefreshFriendlyDisplay()
     if not eventFrame then return end
+    if armingHealth then armingHealth=nil end
+    healthReturn={}
+    publicPaintEpoch=publicPaintEpoch+1
     local outside=outdoor()
     local friendlyHere=outside and friendOn()
     local show=friendlyHere or (enemyOn() and enemyArea())
@@ -866,13 +989,20 @@ pump=function()
         elseif row then
             discard(row.u)
             if q==priority then
-                local style,lostClass=update(row.u,row.classRecovery)
-                if style then forgetWaiting(row.u) end
-                if style=="friend" then forgetRetry(row.u)
-                elseif lostClass then retryUnit(row.u,nil,lostClass)
-                elseif row.initial then
-                    retryUnit(row.u,style)
-                    if not style then rememberWaiting(row.u) end
+                if row.healthReturn then
+                    if healthReturn[row.u]==row.healthReturn then
+                        update(row.u,nil,nil,row.healthReturn)
+                        if healthReturn[row.u]==row.healthReturn then healthReturn[row.u]=nil end
+                    end
+                else
+                    local style,lostClass=update(row.u,row.classRecovery,row.lostHealth)
+                    if style then forgetWaiting(row.u) end
+                    if style=="friend" then forgetRetry(row.u)
+                    elseif lostClass then retryUnit(row.u,nil,lostClass)
+                    elseif row.initial then
+                        retryUnit(row.u,style)
+                        if not style then rememberWaiting(row.u) end
+                    end
                 end
             else updateHealth(row.u) end
         else break end
@@ -912,6 +1042,7 @@ local function attachStockWitness()
     stockHooked=pcall(hooksecurefunc,f,"OnNamePlateAdded",function(_,u)
         if not token(u) then return end
         learnTokenBound(u)
+        newHealthBinding(u)
         -- Keep the bounded token witness for a later enabled census.
         if not friendOn() and not enemyOn() and not active.first and not pumpOn and not timerPending then return end
         wakePlate(u,safe(nameplate.GetNamePlateForUnit,u))
@@ -961,9 +1092,11 @@ function AT.InitFriendlyDisplay()
         if not token(u) then return end
         learnTokenBound(u)
         if e=="NAME_PLATE_UNIT_REMOVED" then
+            newHealthBinding(u)
             forgetRetry(u);forgetWaiting(u);discard(u);clear(u);work();return
         end
         if e=="NAME_PLATE_UNIT_ADDED" then
+            newHealthBinding(u)
             forgetRetry(u);forgetWaiting(u);discard(u);clear(u)
             local p=safe(nameplate.GetNamePlateForUnit,u)
             local prior=modifiable(p) and pools[p]
@@ -973,7 +1106,16 @@ function AT.InitFriendlyDisplay()
             end
             enqueue(u,true,true)
         elseif e=="UNIT_HEALTH" or e=="UNIT_MAXHEALTH" then
-            if current[u]=="friend" then enqueue(u,false) end
+            if current[u]=="friend" then enqueue(u,false)
+            elseif healthReturn[u] and not healthTried[u] then
+                -- Consume on the first existing same-token event, even if its value or owner is refused.
+                healthTried[u]=true
+                if jobs[u] then healthReturn[u]=nil
+                else
+                    enqueue(u,true)
+                    jobs[u].healthReturn=healthReturn[u]
+                end
+            end
         elseif current[u] or e=="UNIT_NAME_UPDATE" or e=="UNIT_FACTION" or e=="PLAYER_FLAGS_CHANGED" then
             enqueue(u,true,not current[u])
         end
