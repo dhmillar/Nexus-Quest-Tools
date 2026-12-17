@@ -1,420 +1,123 @@
---- a/NQT/LevelGuideQuestSearch.lua
-+++ b/NQT/LevelGuideQuestSearch.lua
-@@ -35,11 +35,15 @@
-     local t=tostring(xpInt(n))
-     return t:reverse():gsub("(%d%d%d)","%1,"):reverse():gsub("^,","")
- end
--local function xpHeadline(data)
-+local function xpHeadline(data,filterHeader)
-     if not data then return "Remaining: unknown" end
-     if data.levelOnlyCap or data.capped then return "Remaining: level cap" end
-     local r,e=xpInt(data.reportedXP),xpInt(data.estimatedXP)
--    if r+e>0 then return "Remaining: "..(e>0 and "~" or "")..formattedXP(r+e).." XP" end
-+    if r+e>0 then
-+        local partial=filterHeader and (xpInt(data.unknownCount)>0 or xpInt(data.referenceCount)>0)
-+        local amount=(e>0 and "~" or "")..formattedXP(r+e).." XP"
-+        return partial and amount.." + ?" or "Remaining: "..amount
-+    end
-     if xpInt(data.unknownCount)>0 or xpInt(data.referenceCount)>0 or data.unavailable then return "Remaining: unknown" end
-     return "Remaining: none known"
- end
-@@ -958,7 +962,7 @@
-     local mapTab=command(tabs,"Map",function() pane:ShowLeftTab("map") end)
-     searchTab.rule=fill(searchTab,"ARTWORK",gold);mapTab.rule=fill(mapTab,"ARTWORK",gold)
-     pane.searchTab,pane.mapTab,pane.browseResults=searchTab,mapTab,searchTab
--    searchTab:SetScript("OnEnter",function(self) tip(self,"Quest catalog","Search by name or exact quest ID. Filter results by zone.") end)
-+    searchTab:SetScript("OnEnter",function(self) tip(self,"Quest catalog","Search by name or exact quest ID. Use Up and Down to highlight a visible result, then Enter to open it. Filter by zone.") end)
-     searchTab:SetScript("OnLeave",hideTip)
-     mapTab:SetScript("OnEnter",function(self) tip(self,"Quest giver map","Preview the selected quest’s verified giver. Pin only if you choose.") end)
-     mapTab:SetScript("OnLeave",hideTip)
-@@ -1654,11 +1658,45 @@
-     pane.resultOffset,pane.treeOffset,pane.zoneOffset=0,0,0
-     pane.resultCap,pane.treeCap,pane.zoneCap=1,1,1
- 
-+    local keyboardRow,keyboardQuest,keyboardIndex,keyboardRing
-+    local function clearKeyboardResult()
-+        if not keyboardRow then return end
-+        keyboardRow,keyboardQuest,keyboardIndex=nil,nil,nil
-+        keyboardRing:Hide()
-+    end
-+    local function keyboardResultScope()
-+        return pane.leftMode=="search" and pane:IsShown() and absolute(pane) and absolute(search)
-+            and not zoneMenu:IsShown() and tab(pane.owner) and rawequal(pane.owner,AT.char)
-+    end
-+    local function showKeyboardResult(row,index)
-+        if not keyboardRing then
-+            keyboardRing=CreateFrame("Frame",nil,row)
-+            keyboardRing:EnableMouse(false)
-+            for _,e in ipairs({
-+                {"TOPLEFT","TOPRIGHT",true},{"BOTTOMLEFT","BOTTOMRIGHT",true},
-+                {"TOPLEFT","BOTTOMLEFT",false},{"TOPRIGHT","BOTTOMRIGHT",false},
-+            }) do
-+                local edge=fill(keyboardRing,"ARTWORK",pickupAreaInk)
-+                edge:SetPoint(e[1],keyboardRing,e[1],0,0)
-+                edge:SetPoint(e[2],keyboardRing,e[2],0,0)
-+                if e[3] then edge:SetHeight(1) else edge:SetWidth(1) end
-+            end
-+        else keyboardRing:SetParent(row) end
-+        if keyboardRing.SetFrameLevel and row.GetFrameLevel then keyboardRing:SetFrameLevel(row:GetFrameLevel()+1) end
-+        keyboardRing:ClearAllPoints()
-+        keyboardRing:SetAllPoints(row)
-+        keyboardRing:Show()
-+        keyboardRow,keyboardQuest,keyboardIndex=row,row.quest,index
-+    end
-+
-     function pane:CloseZones() zoneSearch:ClearFocus();zoneMenu:Hide() end
-     function pane:ShowLeftTab(mode)
-         if mode~="search" and mode~="map" then return end
-         local changed=self.leftMode~=mode
--        if changed then self.giverViewRevision=(self.giverViewRevision or 0)+1 end
-+        if changed then
-+            clearKeyboardResult()
-+            self.giverViewRevision=(self.giverViewRevision or 0)+1
+--- a/NQT/DungeonReadiness.lua
++++ b/NQT/DungeonReadiness.lua
+@@ -1885,6 +1885,21 @@
+         and field(opts,"browsePickupIDs")
+     local hiddenPickup
+     local scope=offerScope(result)
++    -- The signed Alliance note follows the Abandoned Hope turn-in.
++    -- This is only same-paint context for the existing selected detail.
++    if inspectScene and intents and selectedQuestID==4264 and place.id=="dungeon:blackrock depths"
++        and scope and scope.faction=="Alliance" and scope.level>=50 and result.historyLoaded==true
++        and result.onyxiaNotePrerequisiteUnpaid==true
++        and field(result.completed,4242)==false and field(result.completed,4264)==false then
++        local q=field(field(field(place,"dungeonBrowseCatalog"),"byID"),4264)
++        if field(q,"dungeonReference")==true and field(q,"dungeonCatalogText")=="Availability unknown"
++            and field(q,"held")==false and field(q,"confirmed")==false
++            and not (field(result.carriedStarts,4264) or field(result.listedQuestIDs,4264)
++                or field(result.pendingAccepted,4264) or field(result.hiddenQuestIDs,4264)
++                or field(result.retiredPending,4264)) then
++            plan.onyxiaNoteScope=scope
 +        end
-         self.leftMode=mode
-         local searching=mode=="search"
-         left:SetShown(searching)
-@@ -1685,6 +1723,7 @@
-     end
-     function pane:ToggleZones()
-         if self.leftMode~="search" then return end
-+        clearKeyboardResult()
-         if zoneMenu:IsShown() then self:CloseZones();return end
-         search:ClearFocus()
-         zoneSearch:SetText("")
-@@ -1833,11 +1872,12 @@
-         resultTally:SetText(total and (("%d/%d %s"):format(completed,total,
-             complete and "Completed" or "confirmed complete")) or "Waiting")
-         resultEarned:SetText(total and earnedHeadline(earned) or "")
--        resultXP:SetText(total and xpHeadline(xp) or "")
-+        resultXP:SetText(total and xpHeadline(xp,true) or "")
-         self.resultXPFootnote=xpFootnote(earned,xp,"All quests matching the current name and zone filters, across pages")
-     end
-     function pane:RefreshResults()
-         if self.leftMode~="search" or not self.leftW or not (pane:IsShown() and absolute(pane)) then return end
-+        clearKeyboardResult()
-         local q=trim(search:GetText() or "")
-         local data,err
-         if not self.resultProgress then self.resultProgress=tab(invoke(AT.GetLevelGuideQuestSearchSnapshot)) end
-@@ -1954,15 +1994,16 @@
-         available(previous,self.resultOffset>0);available(nextPage,self.resultOffset+self.resultCap<self.resultTotal)
-         if zoneMenu:IsShown() then self:PaintZones() end
-     end
--    function pane:Select(quest,branch)
-+    function pane:Select(quest,branch,keyboardRead)
-         if not pane:IsShown() or not idOf(quest.id) then return end
-+        clearKeyboardResult()
-         self.giverConfirm=nil
-         self.showEarlier=false
-         self.expandedRequirementChoices=nil
-         self.selected,self.selectedRow=quest.id,quest
-         if not branch then self.treeOffset=0;self.expandedBranches={};self.fullChain=false
-         elseif not self.fullChain then self.treeOffset=0 end
--        self:RefreshTree(true,branch and self.fullChain)
-+        self:RefreshTree(true,branch and self.fullChain,keyboardRead)
-         -- A catalog result shows the beginning of its connected chain.
-         -- A full-chain row keeps its viewport unless it moves out of view.
-         if not branch then self:ShowLeftTab("map") else self:RefreshResults() end
-@@ -2062,12 +2103,14 @@
-         self:PaintTree(treeOnly)
-         return true
-     end
--    function pane:RefreshTree(force,keepSelectedInView)
-+    function pane:RefreshTree(force,keepSelectedInView,keyboardRead)
-         if not self.rightW or not pane:IsShown() then return end
-         local provider,path=AT.GetLevelGuideQuestSearchChain,AT.GetLevelGuideQuestSearchPath
-         if self.tree and self.treeQuest==self.selected and self.treeRevision==self.progressRevision
-             and self.chainProvider==provider and self.pathProvider==path and not force then return end
--        local snapshot=self.selected and invoke(AT.GetLevelGuideQuestSearchSnapshot)
-+        local snapshot
-+        if keyboardRead then snapshot=keyboardRead.snapshot
-+        elseif self.selected then snapshot=invoke(AT.GetLevelGuideQuestSearchSnapshot) end
-         local data=self.selected and tab(invoke(provider,self.selected,snapshot))
-         local focused=data and tab(invoke(path,self.selected,snapshot))
-         self.treeQuest,self.treeRevision,self.chainProvider,self.pathProvider=self.selected,self.progressRevision,provider,path
-@@ -2658,6 +2701,7 @@
-         end
-     end
-     search:SetScript("OnTextChanged",function(self)
-+        clearKeyboardResult()
-         searchHint:SetShown(self:GetText()=="" and not (self.HasFocus and self:HasFocus()))
-         local stats=pane.paidFilterStats
-         if stats and stats.query~=trim(search:GetText() or "") then stats.lateRows,stats.late=nil,nil end
-@@ -2665,16 +2709,59 @@
-         pane.resultOffset=0
-         pane:RefreshResults()
-     end)
-+    search:SetScript("OnArrowPressed",function(self,key)
-+        if key~="UP" and key~="DOWN" then return end
-+        if not (self.HasFocus and self:HasFocus()==true and keyboardResultScope()) then return end
-+        local second=rows[2]
-+        if not (second and absolute(second) and second.quest) then return end
-+        -- Enter already represents the first visible row with no deliberate
-+        -- cursor. Down moves one row lower; Up can explicitly choose row one.
-+        local index=max(1,(keyboardIndex or 1)+(key=="DOWN" and 1 or -1))
-+        local row=rows[index]
-+        if row~=keyboardRow and row and absolute(row) and row.quest then showKeyboardResult(row,index) end
-+    end)
-     search:SetScript("OnEnterPressed",function(self)
-+        local row,quest=keyboardRow,keyboardQuest
-+        local explicit=row and self.HasFocus and self:HasFocus()==true and keyboardResultScope()
-         self:ClearFocus()
-+        clearKeyboardResult()
-+        if row then
-+            if explicit and keyboardResultScope() and absolute(row) and row.quest==quest then pane:Select(quest) end
-+            return
-+        end
-         local first=pane.resultRows[1]
--        if pane.leftMode=="search" and pane:IsShown() and first and absolute(first) and first.quest then pane:Select(first.quest) end
-+        if not (pane.leftMode=="search" and pane:IsShown() and first and absolute(first) and first.quest) then return end
-+        local a=first.quest
-+        local second=pane.resultRows[2]
-+        local b=second and absolute(second) and second.quest
-+        local cached=pane.cachedResults
-+        local searchText=trim(s(self:GetText(),""))
-+        local choice,read=a,nil
-+        if b and idOf(a.id) and idOf(b.id) and a.id~=b.id and s(a.title) and b.title==a.title
-+            and string.lower(searchText)==string.lower(a.title)
-+            and pane.resultTotal==2 and pane.resultOffset==0 and pane.rightW
-+            and cached and cached.q==searchText and cached.zone==pane.zone
-+            and cached.offset==0 and cached.limit==pane.resultCap and not zoneMenu:IsShown() then
-+            -- Move the normal selection's one snapshot to the head of this
-+            -- click. Only fresh, uniquely logged exact-name variants can win.
-+            local snapshot,current=invoke(AT.GetLevelGuideQuestSearchSnapshot,a.id,b.id,a.title)
-+            read={snapshot=snapshot}
-+            if pane.leftMode~="search" or not absolute(first) or first.quest~=a or pane.cachedResults~=cached then return end
-+            if current==b.id and absolute(second) and second.quest==b and tab(snapshot)
-+                and tab(snapshot.owner) and rawequal(snapshot.owner,AT.char) and rawequal(snapshot.owner,pane.owner)
-+                and s(snapshot.guid) and snapshot.guid==pane.character then choice=b end
-+        end
-+        pane:Select(choice,false,read)
-     end)
-     search:SetScript("OnEditFocusGained",function() searchHint:Hide() end)
-     search:SetScript("OnEscapePressed",function(self)
-+        clearKeyboardResult()
-         self:ClearFocus()
-     end)
--    search:SetScript("OnEditFocusLost",function() searchHint:SetShown(search:GetText()=="") end)
-+    search:SetScript("OnEditFocusLost",function()
-+        clearKeyboardResult()
-+        searchHint:SetShown(search:GetText()=="")
-+    end)
-     zoneSearch:SetScript("OnTextChanged",function()
-         if not zoneMenu:IsShown() then return end
-         pane.zoneOffset=0;pane:PaintZones()
-@@ -2684,6 +2771,7 @@
-     theme.wheel(right,function(_,d) pane:StepTree(d>0 and -1 or 1,1) end)
-     theme.wheel(zoneMenu,function(_,d) pane:StepZones(d>0 and -1 or 1) end)
-     pane:SetScript("OnHide",function()
-+        clearKeyboardResult()
-         pane.giverViewRevision=(pane.giverViewRevision or 0)+1
-         pane.giverCombatPin=nil
-         search:ClearFocus()
---- a/NQT/LevelGuideQuestSearchData.lua
-+++ b/NQT/LevelGuideQuestSearchData.lua
-@@ -1093,7 +1093,10 @@
- end
- end
- 
--function AT.GetLevelGuideQuestSearchSnapshot()
-+function AT.GetLevelGuideQuestSearchSnapshot(keyboardFirst,keyboardSecond,keyboardTitle)
-+    local keyboard=id(keyboardFirst) and id(keyboardSecond) and keyboardFirst~=keyboardSecond
-+        and caption(keyboardTitle)
-+    local keyboardID,keyboardAmbiguous
-     local guid=player()
-     if not guid then return {logged={},completed={},status={}} end
-     if ownerKey~=guid or ownerRef~=AT.char then ownerKey,ownerRef,turnInEvidence=guid,AT.char,{} end
-@@ -1145,12 +1148,26 @@
-                 local failed=bit==-1 or field(row,"isFailed")==true or call(q and q.IsFailed,n)==true
-                 active[n]=failed and "failed" or (done==true or done~=false and (bit==true or bit==1)) and "ready" or "in_progress"
++    end
+     local questOnly=inspectScene and scope and (plan.belowBand or plan.aboveBand)
+         and inside==false and safe(UnitOnTaxi,"player")==false and positive(result.currentMap)
+         and positive(safe(AT.GetLevelGuideFreeSlots,C_QuestLog,result))
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -3787,6 +3787,12 @@
+                 -- completion and explicit repeatability proof on this character.
+                 result=true
              end
--        end
--    end
-+            if keyboard and (n==keyboardFirst or n==keyboardSecond) then
-+                if keyboardID or header~=false or field(row,"isHidden")~=false
-+                    or field(row,"isTask")~=false or field(row,"questLogIndex")~=idx
-+                    or field(row,"title")~=keyboardTitle or not active[n] or active[n]=="failed"
-+                    or paid[n]==true or field(field(AT.char,"levelGuideTurnIns"),n)==true then
-+                    keyboardAmbiguous=true
-+                else keyboardID=n end
-+            end
 +        end
-+    end
-+    -- This is a one-click tie-break only. Do not extend the public history
-+    -- snapshot or treat a collapsed, partial or duplicate log as unique.
-+    local keyboardChoice=keyboardID and not keyboardAmbiguous and logComplete and typedRows
-+        and not collapsed and total==shownQuests and keyboardID or nil
-     local collapsedLogGap=logComplete and typedRows and collapsed and type(total)=="number"
-         and total>shownQuests and total<=1000 and total%1==0
--    return {guid=guid,owner=AT.char,logged=active,completed=paid,status={},historyAvailable=holdWitness,logComplete=logComplete,
-+    local snapshot={guid=guid,owner=AT.char,logged=active,completed=paid,status={},historyAvailable=holdWitness,logComplete=logComplete,
-         hiddenLogged=hiddenLogged,collapsedLogGap=collapsedLogGap or nil}
-+    if keyboardChoice then return snapshot,keyboardChoice end
-+    return snapshot
- end
- function AT.NoteLevelGuideQuestSearchTurnIn(q)
-     local guid=player()
++        -- The selected Onyxia item-start detail must distinguish the
++        -- exact negative from an omission in bulk completion history.
++        if result==false then
++            if q==4242 then fieldPoints.onyxiaParentUnpaid=true
++            elseif q==4264 then fieldPoints.onyxiaNoteUnpaid=true end
+         end
+         if result==nil and historyLoaded then result=false end
+         completed[q]=result
+@@ -5873,6 +5879,7 @@
+         levelingOpenDungeonMenus=fieldPoints.paidDungeonMenuReviews,
+         completed=completed,historyLoaded=historyLoaded,pendingAccepted=pending,readyTurnInsHere=readyTurnInsHere,readyTurnInsElsewhere=readyTurnInsElsewhere,
+         levelingLocalHeldPhases=levelingLocalHeldPhases,levelingHeldStanding=levelingHeldStanding,retiredPending=retired,hiddenQuestIDs=hiddenQuestIDs,woolPair=woolPair,woolTier=woolTier,silkPair=silkPair,silkTier=silkTier,capturedPOIs=capturedPOIs,capturedReadyPOIs=capturedReadyPOIs,
++        onyxiaNotePrerequisiteUnpaid=fieldPoints.onyxiaParentUnpaid and fieldPoints.onyxiaNoteUnpaid or nil,
+         pendingLogSlots=pendingLogSlots,listedQuestCount=listedQuestCount,listedQuestIDs=listedQuestIDs,carriedStarts=carriedStarts,pickupCapacity=pickupCapacity,
+         duplicateListedQuestIDs=fieldPoints.duplicateListedQuestIDs,
+         paymentDialog=currentArea and currentArea.paymentDialog,
+@@ -18485,6 +18492,15 @@
+                     or dungeonPlan.next.kind=="quest_preparation" or dungeonPlan.next.kind=="check_remaining")
+                 and dungeonPlan.next.label or "Check the remaining items in your quest log.")
+             or prior and dungeonPlan.prerequisiteInHeadline and prior.label
++            or selectedQuest.id==4264 and browseChoice and not browseChoice.pending
++                and scope and dungeonPlan and dungeonPlan.onyxiaNoteScope==scope
++                and browseChoice.owner==scope.owner and browseChoice.guid==scope.guid
++                and not (pickupProof or w.dungeonDossierChain or w.openDungeonPrerequisite or w:HasQueuedGuideCensus())
++                and w.dungeonDossier and w.dungeonDossier.focus==selectedQuest.id
++                and w.dungeonDossier.status=="Availability unknown"
++                and field(w.dungeonDossier.itemStarter,"id")==11446
++                and field(w.dungeonDossier.itemStarter,"carried")==false
++                and "Turn in Abandoned Hope before looking for the note."
+             or selectedQuest.dungeonReference and w.dungeonDossier and w.dungeonDossier.status
+             or accessAction or contact or step and step.kind~="scout" and step.label
+             or selectedQuest.levelingReputationHint
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2025
-+## Version: 1.5.2026
+-## Version: 1.5.2026
++## Version: 1.5.2027
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/TrainerRankPrompt.lua
-+++ b/NQT/TrainerRankPrompt.lua
-@@ -297,7 +297,8 @@
-         local l=a.lines[row.old.line]
-         local old=l.before and l.before.families[row.old.name]
-         local next=l.destinations and l.destinations[row.old.name]
--        if next and sameRank(row.old,old.byID[row.id]) and currentSlot(row) and bookRank(row.old,row.old.line,true) then
-+        if next and (not row.browseTarget or sameRank(next,row.browseTarget))
-+            and sameRank(row.old,old.byID[row.id]) and currentSlot(row) and bookRank(row.old,row.old.line,true) then
-             row.previous,row.target=old.top,next
-             rows[#rows+1]=row
-             if not names[next.id] then names[next.id]=true;count=count+1 end
-@@ -476,11 +477,25 @@
-     hideOnEscape=true,whileDead=false,OnAccept=apply,OnEscape=dismissed,
-     OnCancel=dismissed,OnHide=dismissed,
- }
--local function offer(a)
-+local function offer(a,checkedNow)
-     if pending~=a then return end
--    pending=nil
--    local now=cooldownClock()
--    if not now or now<a.closed or now>a.closed+MAX_SETTLE_SECONDS or not unchanged(a) then watch(false);return end
-+    if a.browseCount==0 then
-+        pending=nil
-+        if not visit then watch(false) end
-+        return
-+    end
-+    local browsing=visit and visit.browsedPending==a and not visit.attempt and visit or nil
-+    if not browsing then pending=nil end
-+    local now=checkedNow or cooldownClock()
-+    if browsing and (pending~=a or visit~=browsing) then return end
-+    if not now or now<a.closed or now>a.closed+MAX_SETTLE_SECONDS then
-+        if browsing then pending=nil else watch(false) end
-+        return
-+    end
-+    -- The original timer can mature during a browse, but the trainer may
-+    -- not show or offer bar changes until the player closes it.
-+    if browsing then a.browseDue=true;return end
-+    if not unchanged(a) then watch(false);return end
-     local rows,count=changes(a)
-     if not unchanged(a) or #rows==0 then watch(false);return end
-     a.rows,a.shown=rows,now
-@@ -491,6 +506,40 @@
-         :format(intro,#rows,#rows==1 and "" or "s")
-     local shownDialog=value(StaticPopup_Show,POPUP,text,nil,a)
-     if prompt==a and shownDialog then promptDialog=shownDialog else cancel() end
-+end
-+local function matchSettlingBrowse(old,fresh,previousGeneration)
-+    if not (old and fresh and old.attempt and old.closed and not old.browseUsed
-+        and old.generation==previousGeneration and fresh.generation==generation
-+        and generation==previousGeneration+1 and old.npc==fresh.npc and old.kind==fresh.kind
-+        and old.owner==fresh.owner and old.group==fresh.group and old.tree==fresh.tree and old.page==fresh.page) then return end
-+    -- The ordinary new visit already took this Book and action-slot
-+    -- snapshot. An observed trainer click alone is not purchase proof.
-+    local current,targets,linked,count={},{},{},0
-+    for _,row in ipairs(fresh.rows) do current[row.slot]=row end
-+    for _,row in ipairs(old.rows) do
-+        local counterpart=current[row.slot]
-+        local s=row.old
-+        if not row.changed and counterpart and not counterpart.changed and counterpart.id==row.id
-+            and counterpart.origin==row.origin and counterpart.old.line==s.line and sameRank(s,counterpart.old) then
-+            local family=targets[s.line]
-+            if not family then family={};targets[s.line]=family end
-+            if family[s.name]==nil then
-+                local before=old.lines[s.line]
-+                local after=fresh.lines[s.line]
-+                before,after=before and before.before,after and after.before
-+                family[s.name]=(before and after and before.name==after.name and before.icon==after.icon
-+                    and nextTop(before.families[s.name],after.families[s.name])) or false
-+            end
-+            if family[s.name] then
-+                row.browseTarget=family[s.name]
-+                linked[row.slot]=row
-+                count=count+1
-+            end
-+        end
-+    end
-+    if count==0 then return end
-+    for _,row in ipairs(old.rows) do if not linked[row.slot] then row.changed=true end end
-+    return linked,count
+--- a/NQT/PlayerILVL.lua
++++ b/NQT/PlayerILVL.lua
+@@ -287,17 +287,20 @@
+     atText(row.value,width-8-valueWidth,4,valueWidth)
+     return math.max(23,8+math.max(textHeight(row.name,nameWidth),textHeight(row.value,valueWidth)))
  end
- local function open()
-     if not enabled() then cancel();return end
-@@ -507,11 +556,20 @@
-             return
-         end
-     end
-+    local settling,previousGeneration=not offered and pending or nil,generation
-     generation=generation+1
-     cancel()
-     if not npc then return end
-     visit=snapshot(npc,kind)
--    if visit then watch(true) end
-+    if visit then
-+        local linked,count=matchSettlingBrowse(settling,visit,previousGeneration)
-+        if linked then
-+            settling.generation,settling.browseUsed,settling.browseCount=generation,true,count
-+            pending=settling
-+            visit.browsedPending,visit.pendingRows=settling,linked
-+        end
-+        watch(true)
-+    end
- end
- local function close()
-     local a=visit
-@@ -522,6 +580,14 @@
-         if not a.attempt and unchanged(a) and shown(promptDialog) and currentOffer(prompt,now) then return end
-         hidePrompt()
-     end
-+    local earlier=a.browsedPending
-+    if earlier and pending==earlier then
-+        if not a.attempt and now and now>=earlier.closed and now<=earlier.closed+MAX_SETTLE_SECONDS then
-+            if earlier.browseDue then offer(earlier,now) end
-+            return
-+        end
-+        pending=nil
-+    end
-     if not a.attempt or not now or now<a.attempt or not unchanged(a) then watch(false);return end
-     a.closed=now
-     pending=a
-@@ -530,6 +596,7 @@
- end
- local function attempted(index)
-     local a=visit
-+    if a and pending and a.browsedPending==pending then pending=nil end
-     if a and prompt and a.browsedPrompt==prompt then hidePrompt() end
-     if not a or not ordinary(index) or not integer(index,1,4096) or not unchanged(a) then return end
-     local npc,kind=trainerIdentity()
-@@ -586,14 +653,22 @@
-             cancel()
-         else
-             -- Slot 0 is a stock "all slots" notice (for example a rank refresh). Use actual readback.
--            local function markChanged(receipt)
-+            local function markChanged(receipt,linked)
-                 for _,row in ipairs(receipt.rows) do
-                     if not row.changed and (x==0 or row.slot==x) and spellAction(row.slot)~=row.id then
-                         row.changed=true
-+                        local original=linked and linked[row.slot]
-+                        if original and not original.changed then
-+                            original.changed=true
-+                            local earlier=receipt.browsedPending
-+                            earlier.browseCount=earlier.browseCount-1
-+                        elseif pending==receipt and receipt.browseCount and row.browseTarget then
-+                            receipt.browseCount=receipt.browseCount-1
-+                        end
-                     end
-                 end
+-paint=function(geometryOnly)
++paint=function(geometryOnly, rosterAnchor)
+     if not shown(window) then return end
+     local oldOffset=safe(scroll.GetVerticalScroll,scroll)
++    local preserveRoster=rosterAnchor==true and not geometryOnly and finite(oldOffset) and oldOffset>0
++        and safe(window.IsVisible,window)==true
+     local anchor,inside
+-    if geometryOnly and finite(oldOffset) and oldOffset>0 then
++    if (geometryOnly or preserveRoster) and finite(oldOffset) and oldOffset>0 then
+         for _,r in ipairs(rows) do
+             if r:IsShown() and r.nqtY and r.nqtY<=oldOffset and r.nqtY+r:GetHeight()>oldOffset then
+                 anchor,inside=r.owner,oldOffset-r.nqtY;break
              end
--            markChanged(a)
-+            markChanged(a,pending and a==visit and a.browsedPending==pending and a.pendingRows)
-             if prompt and a==visit and a.browsedPrompt==prompt then markChanged(prompt) end
          end
      end
++    if preserveRoster and (type(anchor)~="string" or not roster[anchor]) then anchor,inside=nil,nil end
+     local pos,targetOffset=0,nil
+     for i,r in ipairs(ordered) do
+         local row=rows[i]
+@@ -337,7 +340,13 @@
+     local maxOffset=math.max(0,pos-math.max(1,window:GetHeight()-textPrefs.tableTop-bottomInset))
+     if finite(oldOffset) then
+         local adjusted=math.min(targetOffset or oldOffset,maxOffset)
+-        if adjusted~=oldOffset then scroll:SetVerticalScroll(adjusted) end
++        if adjusted~=oldOffset then
++            local fallback=math.min(oldOffset,maxOffset)
++            if preserveRoster and adjusted~=fallback then
++                if safe(InCombatLockdown)==false then safe(scroll.SetVerticalScroll,scroll,adjusted)
++                elseif fallback~=oldOffset then scroll:SetVerticalScroll(fallback) end
++            else scroll:SetVerticalScroll(adjusted) end
++        end
+     end
+ end
+ local function tooltipUnit(t)
+@@ -533,7 +542,7 @@
+                 and pcall(s.EnableKeyboard,s,true) then textPrefs.keyboardOwner=scope end
+         end
+     end
+-    paint();paintHover(hoverRoster)
++    paint(nil,e=="GROUP_ROSTER_UPDATE");paintHover(hoverRoster)
+     if interest() then schedule() end
+ end
+ local function makeWindow()

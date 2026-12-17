@@ -1,7 +1,6 @@
-# Nexus Quest Tools 1.5.2026
+# Nexus Quest Tools 1.5.2027
 
-- Quest Search: Arrow keys move through results and Enter opens the highlighted quest. Without a highlighted row, when exactly two results match the name you typed and only one is verified active, Enter opens the active quest.
-- Filtered XP totals show `+ ?` when some rewards are unknown. Known rewards still count, and Chain totals are unchanged.
-- Trainer Rank: If you reopen the same trainer just to browse after learning a higher rank, the action-bar upgrade prompt can still appear after you close it. It never changes your bars without confirmation.
+- Group Item Level: While you’re out of combat, the list keeps the same player in view when other members join or leave above them, as long as that player is still in the group.
+- Blackrock Depths: The details for A Crumpled Up Note now say to turn in Abandoned Hope before looking for the note. This is a prerequisite, not a guaranteed drop.
 
 This update does not restore walking routes on Forever build 71427.
