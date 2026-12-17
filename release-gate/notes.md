@@ -1,3 +1,3 @@
-## Level Guide
-- A recorded quest contact in Darkshore and one in the Barrens no longer show as locked just because an optional breadcrumb is unfinished. They still show as unconfirmed until the client verifies the quest.
-- This works with an empty log. Required prerequisites, native quest details, rankings, routing, and XP are unchanged.
+## Level Guide • Zone Preview
+- Three cross-zone leads are now visible in their existing pickup-zone previews. The Guide names the recorded quest giver and the separate objective zone, and clearly marks the pickup unconfirmed.
+- These are read-only notes: they clear when the preview’s quest data becomes stale and do not change rankings, quest totals, XP, or route actions.
