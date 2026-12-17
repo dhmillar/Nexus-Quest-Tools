@@ -3,6 +3,11 @@ local driver,watching,paper
 local displays,items,requested={},{},{}
 local revision,queued=0,false
 local supportedBuilds={ [71139]=true,[71309]=true,[71346]=true }
+-- Forever b71427 exports identical stock PaperDoll weapon-skill and
+-- inventory/tooltip contracts. Admit these separately; other capabilities
+-- do not inherit either witness.
+local equippedWeaponSkillBuilds={ [71427]=true }
+local missingEnhancementBuilds={ [71427]=true }
 -- Names, positions and native inventory IDs are checked against the active
 -- stock paper doll. Cosmetic/stack counters (shirt/tabard/ammo) are not gear.
 local slots={
@@ -52,9 +57,13 @@ local function toggles()
     return d and d.enabled==true and d.characterGearILVL==true,
            d and d.enabled==true and d.characterShowEnchants==true
 end
-local function knownRules()
+local function knownRules(extension)
     local version,build=safe(GetBuildInfo)
-    return version=="1.60.1" and supportedBuilds[tonumber(build)]==true
+    if version~="1.60.1" then return false end
+    local n=tonumber(build)
+    if supportedBuilds[n] then return true end
+    if extension and extension[n] then return true,true end
+    return false
 end
 local function itemPayload(link)
     if not text(link) then return end
@@ -67,6 +76,12 @@ local function itemPayload(link)
     local raw=payload:match("^%d+:([^:]*):")
     local enchant=raw=="" and 0 or raw and raw:match("^%d+$") and tonumber(raw) or nil
     return id,enchant
+end
+local function completeEmptyEnchantLink(link)
+    local payload=text(link) and link:match("|Hitem:([^|]+)|h")
+    -- Reject truncated placeholder links: enough readable item fields
+    -- must be present to carry the enchant and four socket positions.
+    return payload and payload:match("^%d+:0*:%d*:%d*:%d*:%d*:")~=nil
 end
 local function norm(s)
     if not text(s) then return end
@@ -571,9 +586,10 @@ local function packNotes(notes,native,wall,size)
                 e.missing or e.primary=="",e.peer)
     end
 end
-local function eligible(token,link,iLevel,id)
+local function eligible(token,link,iLevel,id,exactItem)
     if not iLevel then return false end -- native item metadata is not ready
     local reported,_,_,inventory,_,class,sub=safe(C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant,link)
+    if exactItem and reported~=id then return false end
     local bucket=armorTargets[token]
     if bucket and bucket[inventory] and class==4 then
         if token=="BackSlot" then return sub==0 or sub==1 end
@@ -617,7 +633,7 @@ end
 local equippedWeaponSlots={{16,"MainHandSlot"},{17,"SecondaryHandSlot"},{18,"RangedSlot"}}
 function AT.GetCharacterEquippedWeaponSkills()
     local out={}
-    if not knownRules() then return out end
+    if not knownRules(equippedWeaponSkillBuilds) then return out end
     local memo={}
     for _,slot in ipairs(equippedWeaponSlots) do
         local native=safe(GetInventorySlotInfo,slot[2])
@@ -643,7 +659,7 @@ local function emptySocket(caption)
     end
     return false
 end
-local function enchantData(slot,id)
+local function enchantData(slot,id,verifyAbsence)
     -- Pull the real equipped item's structured data; never touch a visible
     -- or hidden GameTooltip or compare arbitrary green text.
     local info=safe(C_TooltipInfo and C_TooltipInfo.GetInventoryItem,"player",slot)
@@ -656,6 +672,7 @@ local function enchantData(slot,id)
     local ench,gem=field(kinds,"ItemEnchantmentPermanent"),field(kinds,"GemSocket")
     local labels,seen={},{}
     local n,permanent
+    local verified=verifyAbsence and reported==id and integer(#lines,64) and integer(ench,1024)
     local function add(s)
         if s then
             for row in (s:gsub("|n","\n").."\n"):gmatch("(.-)\n") do
@@ -668,6 +685,7 @@ local function enchantData(slot,id)
         local line=field(lines,i)
         local kind=field(line,"type")
         local value=norm(field(line,"leftText"))
+        if verified and not (type(kind)=="number" and kind>=0 and kind<=1024 and kind%1==0) then verified=false end
         if ench~=nil and kind==ench then
             -- A typed permanent line with unreadable text is not absence.
             permanent=true
@@ -677,7 +695,7 @@ local function enchantData(slot,id)
             n=(n or 0)+1
         end
     end
-    return #labels>0 and table.concat(labels,"\n") or nil,(n and n<=4) and n or nil,permanent
+    return #labels>0 and table.concat(labels,"\n") or nil,(n and n<=4) and n or nil,permanent,verified==true
 end
 local function liveItemLevel(slot,link)
     local level
@@ -689,7 +707,8 @@ end
 local function paint()
     local checkLevel,checkDetail=toggles()
     if not (checkLevel or checkDetail) or not shown(paper) or combat() then hide();return end
-    local rules=checkDetail and knownRules()
+    local rules,verifyAbsence
+    if checkDetail then rules,verifyAbsence=knownRules(missingEnhancementBuilds) end
     local ilvlSize=points("characterGearILVLTextSize",12,9,16)
     local noteSize=points("characterEnhancementTextSize",11,9,15)
     local oldItems=items
@@ -740,15 +759,16 @@ local function paint()
             items[id]=true
             if checkLevel or rules then iLevel=liveItemLevel(slot,link) end
             if checkDetail then
-                local tooltipUncertain
-                label,gems,tooltipUncertain=enchantData(slot,id)
+                local tooltipUncertain,typedTooltip
+                label,gems,tooltipUncertain,typedTooltip=enchantData(slot,id,verifyAbsence)
                 local ranged=token=="RangedSlot"
                 local scope=rules and ranged and scopeTarget(link,id,iLevel)
                 if not label and enchant and enchant>0 then label=("Enchant #%d"):format(enchant) end
-                if not label and enchant==0 and rules then
+                if not label and enchant==0 and rules and (not verifyAbsence or
+                    typedTooltip and not tooltipUncertain and completeEmptyEnchantLink(link)) then
                     if scope and not tooltipUncertain then label,missing="Missing Scope",true
                     elseif not ranged then
-                        local valid,one=eligible(token,link,iLevel,id)
+                        local valid,one=eligible(token,link,iLevel,id,verifyAbsence)
                         local weapon=token=="MainHandSlot" or token=="SecondaryHandSlot"
                         if valid and (not weapon or not tooltipUncertain) then
                             label,missing,oneHand="Missing Enchant",true,one

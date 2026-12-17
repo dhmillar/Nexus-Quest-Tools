@@ -1526,6 +1526,20 @@ do
         end
     end
 end
+local function releaseExplicitMap()
+    if not explicitMap then return end
+    explicitMap=nil
+    panel:Hide()
+    panel:SetParent(watchedMap)
+    panel:ClearAllPoints()
+    panel:SetPoint("TOPLEFT",watchedMap,"TOPLEFT",7,-33)
+    panel:SetPoint("BOTTOMRIGHT",watchedMap,"BOTTOMRIGHT",-7,8)
+    panel:SetFrameLevel(watchedMap:GetFrameLevel()+70)
+    if panel.SetFrameStrata and watchedMap.GetFrameStrata then panel:SetFrameStrata(watchedMap:GetFrameStrata()) end
+    panel.back:SetText("World Map")
+    sourceMode=nil;shownKey=nil
+end
+
 local function attach()
     local map=_G.WorldMapFrame
     if not map or watchedMap or type(map.HookScript)~="function" then return end
@@ -1555,18 +1569,7 @@ local function attach()
         dot:Hide();panel.dots[i]=dot
     end
     panel.back=makeButton(panel,"World Map",-9,-8,90,function()
-        if explicitMap then
-            explicitMap=nil
-            panel:Hide()
-            panel:SetParent(watchedMap)
-            panel:ClearAllPoints()
-            panel:SetPoint("TOPLEFT",watchedMap,"TOPLEFT",7,-33)
-            panel:SetPoint("BOTTOMRIGHT",watchedMap,"BOTTOMRIGHT",-7,8)
-            panel:SetFrameLevel(watchedMap:GetFrameLevel()+70)
-            if panel.SetFrameStrata and watchedMap.GetFrameStrata then panel:SetFrameStrata(watchedMap:GetFrameStrata()) end
-            panel.back:SetText("World Map")
-            sourceMode=nil;shownKey=nil
-        end
+        releaseExplicitMap()
         preferGame=nil;panel:Hide();updateJournalDots()
     end)
     panel.native=makeButton(panel,"Game map",-104,-8,92,function()
@@ -1619,6 +1622,7 @@ function AT.RefreshDungeonPosition()
     if not panel then return end
     if not mapsEnabled() or not instance() then
         journalOpenPending=nil
+        if AT.db and (AT.db.enabled==false or AT.db.dungeonPositionEnabled==false) then releaseExplicitMap() end
         preferGame=nil;hideJournalDots();panel:Hide();return
     end
     if panel:IsShown() then showCurrent() else updateJournalDots() end

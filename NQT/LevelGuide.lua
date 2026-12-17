@@ -7101,7 +7101,7 @@ end
 -- substitute for a missing turn-in destination.
 local function heldBrowseLocation(q,status,dialogMap,dialogActor,bfdBrowse)
     local turnIn=status=="turn_in" or status==nil and q.status=="Turn in"
-    local m,x,y,exact,name,live
+    local m,x,y,exact,name,live,rootFallback
     if not turnIn then
         local lore=AT.GetLevelGuideLoreTravelChart(q)
         if lore then return lore,nil,lore==1458 and "Objective area: Undercity" or lore==1441 and "Objective area: Thousand Needles" or "Objective area: Stonetalon Mountains" end
@@ -7138,6 +7138,9 @@ local function heldBrowseLocation(q,status,dialogMap,dialogActor,bfdBrowse)
         if bfdBrowse and not m and AT.IsLevelGuideBfdInteriorBrowse(q) then
             return nil,nil,"Objective location not verified"
         end
+        -- The dungeon's outdoor root is neither an objective nor a floor.
+        -- Pass its provenance separately; other callers keep their map.
+        rootFallback=not m and q.journeyBrowseMap==nil
         m=m or q.journeyBrowseMap or q.journeyMap
     end
     local kind=turnIn and "Turn in" or "Objective"
@@ -7147,7 +7150,8 @@ local function heldBrowseLocation(q,status,dialogMap,dialogActor,bfdBrowse)
             return m,{map=m,x=x,y=y,name=caption,phase=turnIn and "turn_in" or "objectives",nativeObjective=live}
         end
         local zone=field(mapInfo(m),"name")
-        return m,nil,validName(zone) and (kind.." area: "..zone) or (kind.." location not verified")
+        return m,nil,validName(zone) and (kind.." area: "..zone) or (kind.." location not verified"),
+            rootFallback and validName(zone) and zone or nil
     end
     return nil,nil,kind.." location not verified"
 end
@@ -18291,8 +18295,8 @@ render=function()
         local cache=w.heldBrowse
         local bfdBrowse=w.mode=="dungeons" and chosen and chosen.id=="dungeon:blackfathom deeps" or false
         if not cache or cache.q~=selectedQuest or cache.bfdBrowse~=bfdBrowse then
-            local m,p,caption=heldBrowseLocation(selectedQuest,nil,nil,nil,bfdBrowse)
-            cache={q=selectedQuest,map=m,pin=p,text=caption,bfdBrowse=bfdBrowse}
+            local m,p,caption,root=heldBrowseLocation(selectedQuest,nil,nil,nil,bfdBrowse)
+            cache={q=selectedQuest,map=m,pin=p,text=caption,bfdBrowse=bfdBrowse,root=root}
             w.heldBrowse=cache
         end
         heldPreview,dest,location=cache.map,cache.pin,cache.text
@@ -18326,6 +18330,16 @@ render=function()
     -- its explicit no-map guard has been decided independently.
     if w.UpdateDungeonDossier then w:UpdateDungeonDossier(dungeonPrep or selectedHeld and w.mode=="dungeons",
         selectedQuest,chosen,result,pickupProof,not w.openDungeonPrerequisite and prior or nil) end
+    w.mapButton.entranceOnly=nil
+    if selectedHeld and w.mode=="dungeons" and chosen and chosen.kind=="dungeon"
+        and selectedQuest.status=="In log" and selectedQuest.confirmed and selectedQuest.eligible==true
+        and not (selectedQuest.journeyUnavailable or selectedQuest.dungeonReference or w.openDungeonPrerequisite or dest)
+        and w.heldBrowse and w.heldBrowse.q==selectedQuest and validName(w.heldBrowse.root)
+        and heldPreview==w.heldBrowse.map and heldPreview==chosen.map
+        and (not w.dungeonDossier or w.dungeonDossierShowing=="quest" and not w.dungeonDossier.focusPhase) then
+        w.mapButton.entranceOnly=true
+        location="Objective map not verified. Entrance: "..w.heldBrowse.root.."."
+    end
     if selectedQuest then
         local start=dungeonPrep and location or startDescription(selectedStart)
         -- A signed map start and an unopened NPC menu are different evidence.
@@ -18480,8 +18494,9 @@ render=function()
     w.mapButton.dungeonPickupProof=pickupProof or nil
     w.mapButton.entryPrep=prepMap and entryPrep or nil
     w.mapButton.caption:SetText(prepMap and "Prep map" or pickupProof and (pickupProof.kind=="point" and "Pickup map"
-        or pickupProof.kind=="area" and "Pickup area" or "Lead map") or "View map")
-    w.mapButton:SetWidth(pickupProof and 94 or 72)
+        or pickupProof.kind=="area" and "Pickup area" or "Lead map")
+        or w.mapButton.entranceOnly and "Entrance map" or "View map")
+    w.mapButton:SetWidth((pickupProof or w.mapButton.entranceOnly) and 94 or 72)
     w.mapButton.quest=selectedHeld and not w.lordaeronReadyConflict and selectedQuest or nil
     w.mapButton.pickup=not dungeonPrep and not selectedHeld and selectedQuest and selectedQuest.confirmed
         and selectedQuest.status=="Pick up" and dest and dest.map==viewMap and selectedQuest.id or nil
@@ -18638,7 +18653,8 @@ render=function()
         w.art.services,w.art.serviceCounts=guideServicePoints(map,w.npcOptions)
     end
     local displayMap=positive(map) and field(mapInfo(map),"name")
-    local mapLabel=dossierLabel or prepMap and "PREP AREA" or dungeonPrep and (pickupProof and (pickupProof.kind=="lead" and "LEAD AREA" or "PICKUP AREA")
+    local mapLabel=dossierLabel or w.mapButton.entranceOnly and "DUNGEON ENTRANCE"
+        or prepMap and "PREP AREA" or dungeonPrep and (pickupProof and (pickupProof.kind=="lead" and "LEAD AREA" or "PICKUP AREA")
         or "DUNGEON OVERVIEW") or w.dungeonDossier and selectedHeld and heldPreview
         and (selectedQuest.status=="Turn in" and "TURN-IN MAP" or "QUEST OBJECTIVES") or "QUEST MAP"
     w.mapHeading:SetText(not prepMap and validName(displayMap) and (mapLabel.."  |  "..displayMap) or mapLabel)
