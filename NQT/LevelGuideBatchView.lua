@@ -173,7 +173,7 @@ local function gather(w,map,placeID,dungeons,within,dynamic)
     add("Turn in");add("In log");add("Pick up")
     return byID,ids,hasLocal,outsideHeld,outsidePickup,outsideVerified,outsideObjective
 end
-local function facts(q,candidate,result,offered,strictShared)
+local function facts(q,candidate,result,offered,strictShared,captureRecordedUnpaid)
     if result and result.hiddenQuestIDs and result.hiddenQuestIDs[q] then
         -- A hidden row cannot expose actionable work. Keep only a verified
         -- explicit turn-in for this character, never hide it behind stale UI.
@@ -225,8 +225,14 @@ local function facts(q,candidate,result,offered,strictShared)
     elseif offered and shown and held~=true and done~=true and dungeon~=nil then
         held,done,eligible,prerequisite=false,false,true,true -- current exact offer, never a saved record or catalog lead
     end
-    return {held=held,ready=ready,failed=failed,turnedIn=done,eligible=eligible,prerequisite=prerequisite,dungeon=dungeon},
-        nativeSharedHeld and nativeSharedReady, native==false and nativeFailed==false and nativeDisabled==false
+    local state={held=held,ready=ready,failed=failed,turnedIn=done,eligible=eligible,prerequisite=prerequisite,dungeon=dungeon}
+    -- Use the existing literal native values, not the false synthesized from
+    -- a missing bulk row. Keep this witness only in the requested forecast.
+    if captureRecordedUnpaid and not offered and held==false and done==false
+        and native==false and nativeDisabled==false and not (result.retiredPending and result.retiredPending[q]) then
+        state.recordedNativeUnpaid=true
+    end
+    return state,nativeSharedHeld and nativeSharedReady, native==false and nativeFailed==false and nativeDisabled==false
 end
 local stages={
     turned_in="Turned in", skipped="Skipped", dungeon_opt_in="Dungeon opt-in is off",
@@ -2283,7 +2289,9 @@ function AT.BuildLevelingProspects(snapshot)
                     and not q.journeyUnavailable and not q.journeyUnlistedBag and not q.levelingReputationDelay
                     and not q.journeyCarriedStartItem and not q.locked then
                     local offer=q.confirmed and q.status=="Pick up" and bestAreaOffer(q,p,byID,byID[currentPlace])
-                    local state=facts(q.id,{q=q,place=p},snapshot,not not offer)
+                    local captureRecordedUnpaid=q.id==95319 and id(currentMap) and p.map~=currentMap
+                        and snapshot.historyLoaded==true and not offer
+                    local state=facts(q.id,{q=q,place=p},snapshot,not not offer,nil,captureRecordedUnpaid)
                     local g=q.giver
                     local recorded=not offer and q.status=="Recorded start" and not q.confirmed
                         and type(g)=="table" and id(g.entity) and g.map==p.map and safeTitle(g.name)
@@ -2423,6 +2431,7 @@ function AT.BuildLevelingProspects(snapshot)
                             a.rows[#a.rows+1]=row
                             if row.chain then a.followups=a.followups+1 else a.starts=a.starts+1 end
                             a.sources[q.id]={quest=q,offerMap=proof and offer.map or nil,offerPlaceID=proof and offer.id or nil}
+                            if recorded and state.recordedNativeUnpaid then a.sources[q.id].recordedNativeUnpaid=true end
                             if proof then
                                 a.confirmed=a.confirmed+1
                                 a.pickupWork=a.pickupWork+order
@@ -10459,7 +10468,8 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
                     plan.actor,plan.quest,plan.point and (" ("..plan.point..")") or ""))
             end
         else
-            self.summary:SetText(plan.soloGroup and "Recorded group quest here. No ordinary contact verified for Solo."
+            self.summary:SetText(plan.requiredFirst and ("Prerequisite not completed: "..plan.requiredFirst..".")
+                or plan.soloGroup and "Recorded group quest here. No ordinary contact verified for Solo."
                 or plan.blocked and "Scout this zone; recorded prerequisites are still unfinished."
                 or plan.uncertain and "Scout this zone; prerequisite completion is not verified."
                 or "Scout this zone; no specific pickup contact is verified.")
@@ -12845,6 +12855,41 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false) then return end
         return true
     end
+    function comparison:RecordedPrerequisiteBeforeRemoteContact(area,row,s)
+        -- These two distinct Felflick follow-ups require the same completed
+        -- quest, not whichever other quest the same actor offers first.
+        -- This removes only a named remote suggestion, not a catalog row.
+        if not (area.here==false and row and not (row.actionable or row.projected or row.recordedObject)
+            and (row.id==95378 or row.id==95379) and s.historyLoaded==true) then return end
+        local parent=95319
+        local paid,held,pending,hidden=s.completed,s.listedQuestIDs,s.pendingAccepted,s.hiddenQuestIDs
+        local retired=s.retiredPending
+        if not (paid and held and pending and hidden and paid[parent]==false
+            and not (retired and (retired[parent] or retired[row.id]))
+            and not (held[parent] or pending[parent] or hidden[parent]
+                or held[row.id] or pending[row.id] or hidden[row.id]) and paid[row.id]==false) then return end
+        local a,b=area.sources[row.id],area.sources[parent]
+        if not (a and b and b.recordedNativeUnpaid==true and not (b.offerMap or b.offerPlaceID)) then return end
+        local starts,defs=AT.LevelGuideQuestGivers,AT.ForeverLevelGuideQuests
+        local function exact(source,qid,title)
+            local q=source.quest
+            local def=defs and defs[qid]
+            local g=q and q.giver
+            local rows=starts and starts[qid]
+            local start=rows and #rows==1 and rows[1]
+            return q and q.id==qid and q.name==title and q.status=="Recorded start"
+                and not (q.held or q.confirmed or q.locked or q.journeyUnavailable)
+                and def and def[4]==0 and def[9]==title and g and start
+                and start[1]==area.map and start[4]==0 and start[5]==263757 and start[6]=="Felflick"
+                and start[7]==nil and g.map==start[1] and g.npc==start[5] and g.entity==start[5]
+                and g.name==start[6] and g.x==start[2] and g.y==start[3]
+                and not (g.displayOnly or g.pickup or g.startReference)
+        end
+        local title=row.id==95378 and "The Hydra's Head" or "A Revenge So Sweet"
+        if row.name==title and exact(a,row.id,title) and exact(b,parent,"Crystalline Collection") then
+            return b.quest.name,parent
+        end
+    end
     function comparison:CatalogJourney(areas,s)
         if not frame:CatalogJourneyScope(s) then return end
         local tag=Enum and Enum.QuestTag and Enum.QuestTag.Group
@@ -12853,11 +12898,17 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and (w.partyAuto==false or w.partyAuto==true and s.levelingCatalogSolo==true)
         if self.catalogJourneySnapshot==s and self.catalogJourneyAreas==areas and self.catalogJourneySolo==solo then
             local plan=self.catalogJourneyPlan
-            if plan and plan.id then
+            if plan and (plan.id or plan.requiredFirstID) then
                 local listed,pending,paid=s.listedQuestIDs or {},s.pendingAccepted or {},s.completed or {}
-                if listed[plan.id] or pending[plan.id] or paid[plan.id]==true
+                if plan.id and (listed[plan.id] or pending[plan.id] or paid[plan.id]==true
                     or plan.prerequisite and (listed[plan.prerequisite] or pending[plan.prerequisite]
-                        or paid[plan.prerequisite]~=true) then
+                        or paid[plan.prerequisite]~=true))
+                    or plan.requiredFirstID and (listed[plan.requiredFirstID] or pending[plan.requiredFirstID]
+                        or paid[plan.requiredFirstID]~=false or not s.hiddenQuestIDs
+                        or s.hiddenQuestIDs[plan.requiredFirstID] or s.hiddenQuestIDs[plan.recordedFollowupID]
+                        or listed[plan.recordedFollowupID] or pending[plan.recordedFollowupID]
+                        or paid[plan.recordedFollowupID]~=false or s.retiredPending
+                            and (s.retiredPending[plan.requiredFirstID] or s.retiredPending[plan.recordedFollowupID])) then
                     return {zone=plan.zone,count=plan.count,here=plan.here,nearby=plan.nearby,uncertain=true}
                 end
             end
@@ -12914,10 +12965,20 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             best,quest,prerequisite=ordinaryRow,ordinaryQuest,ordinaryPrior
             soloGroup=not best or nil
         end
+        local requiredFirst,requiredFirstID,recordedFollowupID
+        if not area.here and best and (best.id==95378 or best.id==95379) then
+            requiredFirst,requiredFirstID=self:RecordedPrerequisiteBeforeRemoteContact(area,best,s)
+        end
+        if requiredFirst then
+            -- Do not rerun selection into an unknown or spawned contact.
+            recordedFollowupID=best.id
+            best,quest,prerequisite=nil,nil,nil
+        end
         local nearby=not area.here and stats[s.currentPlaceID]
         local alternate=nearby and nearby.starts>0 and safeTitle(s.currentPlaceName)
         local plan={zone=area.name,actor=best and best.giver,quest=best and best.name,
             id=best and best.id,prerequisite=prerequisite,
+            requiredFirst=requiredFirst,requiredFirstID=requiredFirstID,recordedFollowupID=recordedFollowupID,
             count=stats[area.id].starts,here=area.here==true,blocked=blocked,uncertain=uncertain,soloGroup=soloGroup,
             point=best and best.recordedPoint,object=best and best.recordedObject,
             nearby=alternate and ("%s (%d recorded)"):format(alternate,nearby.starts),
