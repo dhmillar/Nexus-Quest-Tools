@@ -1,267 +1,402 @@
-diff --git a/NQT/LevelGuidePlanBoard.lua b/NQT/LevelGuidePlanBoard.lua
---- a/NQT/LevelGuidePlanBoard.lua
-+++ b/NQT/LevelGuidePlanBoard.lua
-@@ -167,6 +167,40 @@
-             if sheet:IsShown() and b:IsShown() and handlers.allowed() then fn() end
-         end)
-     end
-+    -- Compare cards are pooled. An ordinary game event can put a
-+    -- different plan under the same button between press and release.
-+    -- A real mouse press belongs to the visible plan, not the widget.
-+    local function sameCardPress(c,b,press)
-+        return press and c.plan and b:IsVisible() and press.owner==AT.char
-+            and press.preview==(sheet.preview~=nil) and press.chapter==(sheet.chapterOnly==true)
-+            and press.label==b.caption:GetText()
-+            and (press.plan==c.plan or samePreview(press.plan,c.plan))
-+    end
-+    local function recheckCardPress(c,b)
-+        if b.planPress and not sameCardPress(c,b,b.planPress) then b.planPress=false end
-+    end
-+    local function cardButton(c,label,width,fn)
-+        local b=theme.button(c,label,width,24,0,0,function(self,mouse)
-+            if mouse=="LeftButton" then
-+                local press=self.planPress
-+                self.planPress=nil
-+                if press~=nil and not sameCardPress(c,self,press) then return end
-+            elseif mouse~=nil then return end
-+            if sheet:IsShown() and self:IsShown() and handlers.allowed() then fn() end
-+        end)
-+        b:SetScript("OnMouseDown",function(self,mouse)
-+            if mouse=="LeftButton" then
-+                self.planPress=self:IsVisible() and c.plan and {
-+                    plan=c.plan,owner=AT.char,label=self.caption:GetText(),
-+                    preview=sheet.preview~=nil,chapter=sheet.chapterOnly==true,
-+                } or false
-+            end
-+        end)
-+        b:HookScript("OnHide",function(self)
-+            if self.planPress~=nil then self.planPress=false end
-+        end)
-+        return b
-+    end
-     local function rememberReview(p)
-         local t=p and p.token
-         if not (p and p.kind=="payout" and t and type(t.owner)=="table" and text(t.guid)
-@@ -388,7 +422,7 @@
-             local s={no=ink(theme,c,14,mint),title=ink(theme,c,14,white),detail=ink(theme,c,11,muted,true)}
-             c.steps[i]=s
-         end
--        c.preview=button(c,"Preview",116,function()
-+        c.preview=cardButton(c,"Preview",116,function()
-             if not c.plan then return end
-             sheet.chapterOnly,sheet.stepAnchor=nil,nil
-             if c.plan.kind=="payout" then
-@@ -411,13 +445,19 @@
-             else sheet.payoutReview=nil;sheet.preview=c.plan end
-             handlers.refresh()
-         end)
--        c.use=button(c,"Use this plan",112,function()
-+        c.use=cardButton(c,"Use this plan",112,function()
-             if not c.plan or c.plan.kind=="bag" or c.plan.kind=="payout" or c.plan.disposition~="actionable" then return end
-             handlers.use(c.plan,sheet.chapterOnly==true)
-         end)
-         return c
-     end
-     sheet.cards={card(),card()}
-+    sheet:HookScript("OnHide",function()
-+        for _,c in ipairs(sheet.cards) do
-+            if c.preview.planPress~=nil then c.preview.planPress=false end
-+            if c.use.planPress~=nil then c.use.planPress=false end
+--- a/NQT/DungeonFinderTools.lua
++++ b/NQT/DungeonFinderTools.lua
+@@ -780,12 +780,21 @@
+     f.ready:SetPoint("LEFT",browse.SendMessageButton,"RIGHT",4,0)
+     f.ready:SetSize(96,browse.SendMessageButton:GetHeight());f.ready:SetText("Ask to join");f.ready:Hide()
+     f.feedback=browse:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+     f.feedback:SetPoint("BOTTOM",f.ready,"TOP",0,4);f.feedback:Hide()
++    local feedbackTicket
+     f.ready:SetScript("OnClick",function()
+         local _,why=sendReady(readyRow(browse))
++        local ticket={}
++        feedbackTicket=ticket
+         f.feedback:SetText(why);f.feedback:Show()
+-        if C_Timer and C_Timer.After then C_Timer.After(3,function()f.feedback:Hide()end) end
++        if C_Timer and C_Timer.After then
++            C_Timer.After(3,function()
++                if feedbackTicket~=ticket then return end
++                feedbackTicket=nil
++                f.feedback:Hide()
++            end)
 +        end
-+    end)
-     local function hideStepPager(c)
-         c.stepFirst,c.stepPage,c.stepTotal=nil,nil,nil
-         c.stepRange:Hide();c.prevStep:Hide();c.nextStep:Hide()
-@@ -947,6 +987,10 @@
-                 end
-                 c.use:SetShown(canUse and not self.activeOneQuest)
-             end
-+            -- Retire a changed press at the rebind even if this plan
-+            -- returns to the same card before the eventual release.
-+            recheckCardPress(c,c.preview)
-+            recheckCardPress(c,c.use)
+     end)
+     f.ready:SetScript("OnEnter",function(self)
+         local row=readyRow(browse)
+         if GameTooltip then
+@@ -796,9 +805,12 @@
          end
-         box(self.dungeons,self,w-102,h-33,88,24)
-         local nextMode,label
-diff --git a/NQT/LevelingActivityPlanner.lua b/NQT/LevelingActivityPlanner.lua
---- a/NQT/LevelingActivityPlanner.lua
-+++ b/NQT/LevelingActivityPlanner.lua
-@@ -2066,6 +2066,12 @@
-             placeID=s.currentPlaceID,questID=qid,actor=actor,entity=r[1],actorGUID=who,method="native_reward_dialog"}}
+     end)
+     f.ready:SetScript("OnLeave",function()if GameTooltip then GameTooltip:Hide()end end)
+     if f.ready.SetMotionScriptsWhileDisabled then f.ready:SetMotionScriptsWhileDisabled(true) end
+-    f:SetScript("OnHide",function()search:ClearFocus();f.feedback:Hide()end)
++    f:SetScript("OnHide",function()
++        feedbackTicket=nil
++        search:ClearFocus();f.feedback:Hide()
++    end)
+     return f
+ end
+ -- NQT owns the window and its content layout. WoW's original fixed root
+ -- stays in place as an invisible controller. Move only its visual pages,
+--- a/NQT/HunterAmmoVendor.lua
++++ b/NQT/HunterAmmoVendor.lua
+@@ -1,8 +1,11 @@
+ local _, AT = ...
+ local frame, prompt, offer, accepted
+ local elapsed, seenItem, ignored, stock = 0, nil, {}, {}
+ local periodic, nextMerchantScan = 1, nil
++local stockListening=false
++local stockEvents={"PLAYER_ENTERING_WORLD","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED",
++    "BAG_UPDATE_DELAYED","PLAYER_EQUIPMENT_CHANGED","UNIT_INVENTORY_CHANGED","MERCHANT_SHOW","MERCHANT_UPDATE","MERCHANT_CLOSED"}
+ local anchorElapsed, anchorX, anchorY = 0, nil, nil
+ local nearbyYards = 100
+ local maxMerchants, merchantOrder = 128, {}
+ local function plain(v) return not issecretvalue or not issecretvalue(v) end
+@@ -25,8 +28,28 @@
+ end
+ local function enabled()
+     local _, class = call(UnitClass,"player")
+     return class=="HUNTER" and AT.db and AT.db.enabled~=false and AT.db.hunterAmmoVendorEnabled==true
++end
++local function explicitOptOut()
++    local db=AT.db
++    return plain(db) and type(db)=="table" and
++        (plain(db.enabled) and db.enabled==false
++            or plain(db.hunterAmmoVendorEnabled) and db.hunterAmmoVendorEnabled==false)
++end
++local function listenStock(wanted)
++    if stockListening==wanted then return end
++    stockListening=wanted
++    local method
++    if wanted then method=frame.RegisterEvent else method=frame.UnregisterEvent end
++    for _,event in ipairs(stockEvents) do call(method,frame,event) end
++end
++local function sleepWhenSettled()
++    -- Keep the existing native cleanup path for a prior protected prompt.
++    -- Unknown visibility or a still-armed user click is not clean shutdown.
++    if not explicitOptOut() then return end
++    local settled=not offer and not accepted and prompt and call(prompt.IsShown,prompt)==false
++    listenStock(not settled)
+ end
+ local function lowAmmo()
+     if not enabled() then return end
+     local ammo = AT.HunterAmmo and call(AT.HunterAmmo.GetState)
+@@ -264,8 +287,9 @@
  end
  
-+-- Exact outdoor hand-in scenes checked with ordinary Forever QuestInfo,
-+-- which does not contain the legacy isComplete alias.
-+local stockOutdoorFinish={
-+    [3823]={1428,9177,"Alliance"}, -- Oralius, Burning Steppes
-+    [6042]={1423,11878,"Horde"}, -- Nathanos Blightcaller, Eastern Plaguelands
-+}
- -- A close, already earned, ordinary award is separate from the next-level
- -- payout decision. It can interrupt leaving the zone; it does not replace
- -- a current plan or supply a terrain/route claim.
-@@ -2083,12 +2089,29 @@
-             local place=candidate and candidate.place
-             local index=get(Q and Q.GetLogIndexForQuestID,q)
-             local row=id(index) and index<=512 and get(Q.GetInfo,index)
-+            local legacy=payoutField(row,"isComplete")
-+            local scene=stockOutdoorFinish[q]
-+            local stock=scene and type(row)=="table" and ordinary(row.isComplete) and row.isComplete==nil
-+                and c.stockQuestInfoReady==true and v.method=="native_ready_point"
-+                and c.mapID==scene[1] and v.mapID==scene[1] and v.entity==scene[2] and c.faction==scene[3]
-+                and payoutField(row,"questLogIndex")==index and payoutField(row,"isTask")==false
-+                and payoutField(candidate and candidate.quest,"held")==true
-+                and payoutField(candidate.quest,"status")=="Turn in"
-+                and payoutField(s.listedQuestIDs,q)==true and payoutField(s.completed,q)==false
-+            local requirements
-             if v.outdoor and place and place.id==s.currentPlaceID and place.map==c.mapID
-                 and payoutField(row,"questID")==q and payoutField(row,"title")==v.title
-                 and payoutField(row,"isHeader")==false and payoutField(row,"isHidden")==false
--                and payoutField(row,"isTask")~=true
--                and (payoutField(row,"isComplete")==1 or payoutField(row,"isComplete")==true)
--                and get(Q.IsFailed,q)==false and circuitRequirements(v) then
-+                and payoutField(row,"isTask")~=true and (legacy==1 or legacy==true or stock)
-+                and get(Q.IsFailed,q)==false then
-+                -- The caller already checked true native Ready, the
-+                -- current typed point, and a positive reported reward.
-+                -- Missing isComplete only permits proof of all actual
-+                -- objective rows; it is never evidence by itself.
-+                local inputs,exact=circuitRequirements(v,false,stock)
-+                requirements=inputs and (not stock or exact==true)
+ function AT.RefreshHunterAmmoVendor()
+     if not frame then return end
++    if not explicitOptOut() then listenStock(true) end
+     local active=enabled()
+     frame:SetScript("OnUpdate",active and function(_,dt)
+         elapsed=elapsed+dt
+         if elapsed>=periodic then elapsed=0;refresh() end
+@@ -277,8 +301,9 @@
+     if active then call(frame.RegisterEvent,frame,"NAME_PLATE_UNIT_ADDED")
+     else call(frame.UnregisterEvent,frame,"NAME_PLATE_UNIT_ADDED") end
+     elapsed,anchorElapsed=0,0
+     refresh()
++    sleepWhenSettled()
+ end
+ function AT.InitHunterAmmoVendor()
+     if frame or not CreateFrame then return end
+     frame=CreateFrame("Frame")
+@@ -353,13 +378,10 @@
+     notNow:SetScript("OnClick",function()
+         if offer then ignored[offer.key]=true end
+         hide()
+     end)
+-    for _, event in ipairs({"PLAYER_ENTERING_WORLD","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED",
+-        "BAG_UPDATE_DELAYED","PLAYER_EQUIPMENT_CHANGED","UNIT_INVENTORY_CHANGED","MERCHANT_SHOW","MERCHANT_UPDATE","MERCHANT_CLOSED"}) do
+-        call(frame.RegisterEvent,frame,event)
+-    end
+     frame:SetScript("OnEvent",function(_,event,unit)
++        if not stockListening and explicitOptOut() then return end
+         if event=="UNIT_INVENTORY_CHANGED" and unit~="player" then return end
+         if event=="NAME_PLATE_UNIT_ADDED" then
+             if offer then position() end
+             local id=creature(unit)
+@@ -381,8 +403,9 @@
+         elseif event=="PLAYER_ENTERING_WORLD" then
+             AT.RefreshHunterAmmoVendor()
+         else
+             refresh()
++            if event=="PLAYER_REGEN_ENABLED" then sleepWhenSettled() end
+         end
+     end)
+     AT.RefreshHunterAmmoVendor()
+ end
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -9095,23 +9095,150 @@
+     end)
+     if parent.fieldGuide and parent.fieldGuide.StyleAction then parent.fieldGuide.StyleAction(pane.resume,false) end
+     pane.resume:Hide()
++    -- This signed object is in Stranglethorn, though the quest's catalog
++    -- category remains Riverglades. Admit only the exact unfinished
++    -- native row for a text next action; never reuse the giver as a target.
++    local function crossChartObjectText(q,a,s,map,list,guid,raw)
++        if q.id~=95322 or a.map~=2548 or a.id~="zone:2548" or map~=1434 or raw~=map
++            or s.currentPlaceID~="zone:1434" or s.rawPlayerMap~=raw or q.journeyNativeMap~=map
++            or not (s.completed and s.completed[95295]==true and s.completed[q.id]==false)
++            or not (ordinary(list) and type(list)=="table" and #list==1) then return end
++        local stamp=s.levelingOfferIdentity
++        if not (stamp and stamp.owner==AT.char and stamp.guid==guid and stamp.level==s.level
++            and stamp.rawMapID==raw) then return end
++        local data=AT.ForeverLevelGuideQuests
++        local d=data and data[q.id]
++        local template=d and d[10]
++        local chain=AT.NQTDB and AT.NQTDB.GuideChainPredecessors
++        chain=chain and chain[q.id]
++        local objective=AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[q.id]
++        if not (d and d[3]==16591 and d[4]==0 and d[9]==q.name and q.name=="Get the Goods"
++            and type(chain)=="table" and #chain==1 and chain[1]==95295
++            and type(template)=="table" and #template==1 and template[1][1]==3
++            and template[1][2]==0 and template[1][3]==1
++            and objective=="Find the Bloodsail Trunk outside of Booty Bay in Stranglethorn Vale.") then return end
++        for i in pairs(list) do if i~=1 then return end end
++        local o=list[1]
++        if not (ordinary(o) and type(o)=="table" and ordinary(o.type) and (o.type=="object" or o.type=="gameObject")
++            and ordinary(o.finished) and o.finished==false
++            and ordinary(o.numFulfilled) and o.numFulfilled==0 and ordinary(o.numRequired) and o.numRequired==1
++            and ordinary(o.text) and (o.text=="Bloodsail Trunk examined" or o.text=="Bloodsail Trunk examined: 0/1")) then return end
++        for _,k in ipairs({"objectiveID","objectiveId"}) do
++            if not ordinary(o[k]) or o[k]~=nil and o[k]~=470256 then return end
++        end
++        for _,k in ipairs({"objectID","objectId"}) do
++            if not ordinary(o[k]) or o[k]~=nil and o[k]~=639870 then return end
++        end
++        for _,k in ipairs({"npcID","creatureID","monsterID","itemID","itemId"}) do
++            if not ordinary(o[k]) or o[k]~=nil then return end
++        end
++        local locale,version,build=read(GetLocale),read(GetBuildInfo)
++        if (locale~="enUS" and locale~="enGB") or version~="1.60.1"
++            or not ordinary(build) or (type(build)~="string" and type(build)~="number") then return end
++        build=tonumber(build)
++        if build~=71139 and build~=71309 and build~=71346 then return end
++        return objective,stamp
++    end
++    -- These two authored exploration variants retain the Hyjal story
++    -- category while their single remaining objective is on another
++    -- verified outdoor chart. Bound by exact native objective identity
++    -- and the independent recorded object's chart, not the quest title.
++    local explorationStages={
++        [93510]={1433,654126,"0000000100000055",477683,40407,"Tobin's spot on Lake Everstill visited",
++            "Find the anchor on Lake Everstill the War Veteran remembers from childhood.",
++            "Find the shoreline anchor at Lake Everstill in Redridge Mountains."},
++        [92101]={1441,652438,"00000002000000aa",466710,40396,"Tobin's spot visited",
++            "Find the Veteran of the Third War's markings of significance on the Great Lift.",
++            "Look for the carvings at the bottom of the Great Lift in Thousand Needles."},
++    }
++    local function crossChartExplorationText(q,a,s,map,list,guid,raw,p)
++        if a.map~=2482 or a.id~="zone:2482" or p[1]~=map or raw~=map
++            or s.currentPlaceID~="zone:"..map or s.rawPlayerMap~=raw or q.journeyNativeMap~=map
++            or not (s.completed and s.completed[q.id]==false)
++            or not (ordinary(list) and type(list)=="table" and #list==2) then return end
++        local stamp=s.levelingOfferIdentity
++        if not (stamp and stamp.owner==AT.char and stamp.guid==guid
++            and stamp.level==s.level and stamp.rawMapID==raw) then return end
++        local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id]
++        local t=d and d[10]
++        local r=AT.ForeverSupplementalTurnInReferences and AT.ForeverSupplementalTurnInReferences[q.id]
++        local ref=type(r)=="table" and #r==1 and r[1]
++        if not (d and d[3]==616 and d[4]==0 and d[5]==p[3] and d[9]==q.name
++            and type(t)=="table" and #t==1 and t[1][1]==2 and t[1][2]==274795 and t[1][3]==1
++            and type(ref)=="table" and ref[1]==map and ref[4]==2 and ref[5]==p[2]
++            and AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[q.id]==p[7]) then return end
++        local _,_,race=read(UnitRace,"player")
++        local side=stamp.faction=="Alliance" and 1 or stamp.faction=="Horde" and 2
++        if not (side and id(race) and (race<=64 or race==95 or race==96)
++            and read(AT.QuestCatalogRaceAllows,p[3],race,side)==true) then return end
++        local seenItem,seenTrigger
++        for i,o in pairs(list) do
++            if (i~=1 and i~=2) or not (ordinary(o) and type(o)=="table"
++                and ordinary(o.type) and ordinary(o.text) and ordinary(o.finished)
++                and ordinary(o.numRequired) and ordinary(o.numFulfilled)) then return end
++            local function aliases(keys,want)
++                for _,k in ipairs(keys) do
++                    local v=o[k]
++                    if not ordinary(v) or v~=nil and v~=want then return false end
++                end
++                return true
 +            end
-+            if requirements then
-                 if chosen and math.abs(e.distance-chosen.yards)<=5 and
-                     (v.entity~=chosen.recipientEntity or v.x~=chosen.x or v.y~=chosen.y) then return end
-                 if not chosen or e.distance<chosen.yards or e.distance==chosen.yards and q<chosen.id then
-diff --git a/NQT/NQT.toc b/NQT/NQT.toc
++            if not (aliases({"questID","questId"},q.id)
++                and aliases({"npcID","npcId","creatureID","creatureId","monsterID","monsterId","unitID","unitId",
++                    "criteriaID","criteriaId","criteriaTreeID","criteriaTreeId"},nil)) then return end
++            if not seenItem and o.type=="item" and o.finished==true and o.numRequired==1 and o.numFulfilled==1
++                and (o.text=="Embroidered Scabbard" or o.text=="Embroidered Scabbard: 1/1")
++                and aliases({"itemID","itemId","objectID","objectId"},274795)
++                and aliases({"areaTriggerID","areaTriggerId","triggerID","triggerId"},nil)
++                and aliases({"objectiveID","objectiveId"},nil)
++                and aliases({"objectiveType","typeID","typeId"},1) then
++                seenItem=true
++            elseif not seenTrigger and (o.type=="event" or o.type=="areaTriggerEnter"
++                or o.type=="areatrigger" or o.type=="areaTrigger") and o.finished==false and o.numFulfilled==0
++                and (o.numRequired==0 or o.numRequired==1)
++                and (o.text==p[6] or o.text==p[6]..": 0/"..o.numRequired)
++                and aliases({"itemID","itemId"},nil)
++                and aliases({"objectiveID","objectiveId"},p[4])
++                and aliases({"objectID","objectId","areaTriggerID","areaTriggerId","triggerID","triggerId"},p[5])
++                and aliases({"objectiveType","typeID","typeId"},19) then
++                seenTrigger=true
++            else return end
++        end
++        if not (seenItem and seenTrigger) then return end
++        local locale,version,build=read(GetLocale),read(GetBuildInfo)
++        if (locale~="enUS" and locale~="enGB") or version~="1.60.1"
++            or not ordinary(build) or (type(build)~="string" and type(build)~="number") then return end
++        build=tonumber(build)
++        if build~=71139 and build~=71309 and build~=71346 then return end
++        return p[8],stamp,p[6]
++    end
+     -- A live quest's own map may be known while the game has no
+     -- actionable POI. Allow a short, text-only next action for that exact
+     -- held objective, not a destination, new offer, or XP forecast.
+-    local function maplessObjective(q,a,s,map,list)
++    local function maplessObjective(q,a,s,map,list,guid,raw)
+         local Q=C_QuestLog
+         local quest=q.id
+-        if not (q.eligible==true and q.status=="In log" and a.map==map
+-            and a.id==s.currentPlaceID and q.journeyNativeMap==map
++        local localRow=a.map==map and a.id==s.currentPlaceID
++        local crossText,crossOwner,crossObjective
++        if not localRow then
++            local stage=explorationStages[quest]
++            if stage then crossText,crossOwner,crossObjective=crossChartExplorationText(q,a,s,map,list,guid,raw,stage)
++            else crossText,crossOwner=crossChartObjectText(q,a,s,map,list,guid,raw) end
++        end
++        if not (q.eligible==true and q.status=="In log" and (localRow or crossText) and q.journeyNativeMap==map
+             and not (q.journeyLocalObjectiveMap or q.journeyReadyElsewhere
+                 or q.journeyWingMap or q.journeyBrowseMap or q.journeySplitDungeonProgress
+                 or dungeonKind(quest,a) or s.retiredPending and s.retiredPending[quest])
+             and read(IsIndoors)==false
+             and read(AT.GetLevelGuidePlayerZoneChart,read(Q and Q.GetQuestUiMapID,quest,false))==map
+-            and read(Q and Q.IsQuestFlaggedCompleted,quest)==false
+-            and read(Q and Q.IsFailed,quest)~=true and read(Q and Q.IsQuestDisabledForSession,quest)~=true) then return end
++            and read(Q and Q.IsQuestFlaggedCompleted,quest)==false) then return end
++        local failed=read(Q and Q.IsFailed,quest)
++        if failed==true or crossText and failed~=false then return end
++        local disabled=read(Q and Q.IsQuestDisabledForSession,quest)
++        if disabled==true or crossText and disabled~=false then return end
+         local faction=read(UnitFactionGroup,"player")
+         if faction~="Alliance" and faction~="Horde" then return end
++        if crossOwner and crossOwner.faction~=faction then return end
+         local index=read(Q and Q.GetLogIndexForQuestID,quest)
+         local row=id(index) and read(Q and Q.GetInfo,index)
+         if not (type(row)=="table" and id(row.questID) and row.questID==quest
+@@ -9125,6 +9252,13 @@
+         local advice=read(AT.ReadLevelGuideGroupAdvice,quest)
+         local team=advice==true and "Group recommended. "
+             or id(advice) and advice>(s.size or 1) and ("Group of %d suggested. "):format(advice) or nil
++        if crossText then
++            if ready~=false or team or row.isHeader~=false or row.isHidden~=false
++                or not ordinary(row.isTask) or row.isTask==true
++                or (row.isComplete~=nil and row.isComplete~=false and row.isComplete~=0) then return end
++            return {map=map,textOnly=true,objective=crossObjective or "Bloodsail Trunk examined: 0/1",hint=crossText,
++                faction=faction,passiveCrossObject=true}
++        end
+         if type(list)~="table" or #list==0 or #list>24 then return end
+         local first,detail,detailObjective
+         for i,o in ipairs(list) do
+@@ -9332,7 +9466,7 @@
+         if not (guid and AT.db and AT.db.enabled and id(map) and s.level==read(AT.GetLiveLevelGuideLevel)
+             and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
+             and read(AT.GetLevelGuidePlayerZoneChart,raw)==map) then return end
+-        local best,stalled,reputation
++        local best,stalled,reputation,crossCandidate
+         local reactions={}
+         for _,a in ipairs(only and {only.place} or s.places or {}) do
+             if a.kind=="zone" then
+@@ -9364,7 +9498,16 @@
+                             if settled then phase,data="awaiting_hand_in",{map=map,textOnly=true,settled=settled} end
+                         end
+                         if not data then
+-                            if phase=="objectives" then data=maplessObjective(q,a,s,map,objectives)
++                            if phase=="objectives" then
++                                if a.map==map and a.id==s.currentPlaceID then
++                                    data=maplessObjective(q,a,s,map,objectives,guid,raw)
++                                elseif not only and (q.id==95322
++                                    or explorationStages[q.id] and explorationStages[q.id][1]==map) then
++                                    -- Wait to check this text-only fallback until
++                                    -- ordinary local work has had its opportunity.
++                                    if crossCandidate==nil then crossCandidate={quest=q,place=a,objectives=objectives}
++                                    else crossCandidate=false end
++                                end
+                             elseif phase=="turn_in" then data=maplessReady(q,a,s,map) end
+                         end
+                         local actor=data and safeTitle(data.actor)
+@@ -9401,6 +9544,15 @@
+                     or best.objective
+             end
+             best.nativeData,best.nativeRows=nil,nil
++        end
++        if not (best or stalled or reputation) and crossCandidate then
++            local q,a=crossCandidate.quest,crossCandidate.place
++            local data=maplessObjective(q,a,s,map,crossCandidate.objectives,guid,raw)
++            if data and data.passiveCrossObject then
++                best={id=q.id,phase="objectives",map=map,raw=raw,level=s.level,name=q.name,
++                    owner=AT.char,guid=guid,objective=data.objective,hint=data.hint,textOnly=true,
++                    faction=data.faction,xp=0,quest=q,place=a,passiveCrossObject=true}
++            end
+         end
+         return best,stalled,reputation
+     end
+@@ -9552,6 +9704,7 @@
+         local function pulseScope()
+             local s,Q=w.result,C_QuestLog
+             local active=pane.work
++            if active and active.passiveCrossObject then return end
+             local stamp=s and s.levelingOfferIdentity
+             local scope=frame.areaMode=="leveling" and frame:GetLevelingColdScope()
+             if not (scope and active and pane:IsVisible() and pane.census==s and stamp and Q
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2009
-+## Version: 1.5.2010
+-## Version: 1.5.2010
++## Version: 1.5.2011
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/PlayerILVL.lua b/NQT/PlayerILVL.lua
---- a/NQT/PlayerILVL.lua
-+++ b/NQT/PlayerILVL.lua
-@@ -68,26 +68,39 @@
- end
- local function add(unit)
-     local guid=id(unit)
--    if not guid or roster[guid] then return end
-+    if not guid then return end
-+    if roster[guid] then return guid end
-     local name=safe(GetUnitName,unit,true) or safe(UnitName,unit)
-     if type(name)~="string" or name=="" or name==UNKNOWNOBJECT then return end
-     local _,class=safe(UnitClass,unit)
-     local row={guid=guid,unit=unit,name=name,class=class}
-     roster[guid]=row;ordered[#ordered+1]=row
--end
--local function rebuild(reset)
-+    return guid
-+end
-+local function rebuild(reset,proveHoverRoster)
-     ordered,roster={},{}
--    add("player")
--    local n=safe(GetNumGroupMembers)
--    n=finite(n) and math.max(0,math.min(40,math.floor(n))) or 0
--    if safe(IsInRaid)==true then
--        for i=1,n do add("raid"..i) end
-+    local self=add("player")
-+    local count=safe(GetNumGroupMembers)
-+    local n=finite(count) and math.max(0,math.min(40,math.floor(count))) or 0
-+    local raid=safe(IsInRaid)
-+    local raidSelf
-+    if raid==true then
-+        for i=1,n do
-+            local guid=add("raid"..i)
-+            if proveHoverRoster and guid and guid==self then raidSelf=true end
-+        end
-     elseif n>1 then
-         for i=1,math.min(n-1,4) do add("party"..i) end
+--- a/NQT/PlayerXPBar.lua
++++ b/NQT/PlayerXPBar.lua
+@@ -131,10 +131,13 @@
+     for _, container in ipairs(manager and manager.barContainers or {}) do
+         after(container,"ApplyPendingBarToShow")
      end
-     for k in pairs(cache) do if reset or not roster[k] then cache[k]=nil end end
-     for k in pairs(attempted) do if reset or not roster[k] then attempted[k]=nil end end
-     for k in pairs(retries) do if reset or not roster[k] then retries[k]=nil end end
-+    -- The old normalization is fine for drawing a partial list, but cannot
-+    -- prove a nearby hover actor is no longer in the group.
-+    if proveHoverRoster and count==n then
-+        if n==0 then return raid==false and #ordered==1 end
-+        return n>=2 and ((raid==true and raidSelf) or (raid==false and n<=5)) and #ordered==n
-+    end
- end
- local function fill(f,r,g,b,a)
-     local art="Interface/Buttons/WHITE8X8"
-@@ -327,12 +340,18 @@
-     local v=safe(UnitIsConnected,r.unit)~=false and levelText(current(r))
-     return "Equipped item level: "..(v or "Unavailable")
- end
--local function paintHover()
-+local function paintHover(completeRoster)
-     local h=hover
--    if not h or not shown(GameTooltip) or tooltipUnit(GameTooltip)~=h.guid or not roster[h.guid] then return end
-+    if not h or not shown(GameTooltip) or tooltipUnit(GameTooltip)~=h.guid then return end
-+    local r=roster[h.guid]
-+    local remove=completeRoster and (not r or (r.unit=="player" and #ordered<2))
-+    if not r and not remove then return end
-     local fs=h.index and _G["GameTooltipTextLeft"..h.index]
--    if fs and safe(fs.GetText,fs)==h.text then
--        h.text=tipString(roster[h.guid]);fs:SetText(h.text)
-+    if remove then
-+        if fs and safe(fs.GetText,fs)==h.text then fs:SetText("") end
-+        hover=nil
-+    elseif fs and safe(fs.GetText,fs)==h.text then
-+        h.text=tipString(r);fs:SetText(h.text)
+     local bar, layer, native = xpTarget(manager)
++    -- Keep the native visibility hooks armed, but don't sample XP until
++    -- there is a current XP text region to render.
++    if not bar then restore();return end
+     local shownPercent = percent(UnitXP("player"), UnitXPMax("player"))
+-    if not bar or not shownPercent then restore();return end
++    if not shownPercent then restore();return end
+     local label = labels[layer]
+     if not label then
+         label = layer:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall",7)
+         label:Hide()
+@@ -149,16 +152,19 @@
+     local font = native.GetFont and native:GetFont() or STANDARD_TEXT_FONT
+     if not font or font == "" or label:SetFont(font,size,"OUTLINE")==false then
+         restore();return
      end
- end
- local function tooltip(t)
-@@ -442,8 +461,9 @@
-         paintHover();paint();schedule()
-         return
++    local nativeAlpha
+     if editedNative ~= native then
+         restore()
+-        editedNative, originalAlpha = native, native:GetAlpha()
+-    elseif native:GetAlpha() ~= 0 then
+-        originalAlpha = native:GetAlpha()
++        nativeAlpha = native:GetAlpha()
++        editedNative, originalAlpha = native, nativeAlpha
++    else
++        nativeAlpha = native:GetAlpha()
++        if nativeAlpha ~= 0 then originalAlpha = nativeAlpha end
      end
-+    local hoverRoster
-     if e=="GROUP_ROSTER_UPDATE" or e=="PLAYER_ENTERING_WORLD" or e=="UNIT_NAME_UPDATE" then
--        rebuild(e=="PLAYER_ENTERING_WORLD")
-+        hoverRoster=rebuild(e=="PLAYER_ENTERING_WORLD",e=="GROUP_ROSTER_UPDATE" and hover~=nil)
-         if shown(window) then layoutWindow() end
-         if pending and not roster[pending.guid] then pending=nil;clearTimer() end
-     end
-@@ -470,7 +490,7 @@
-                 and pcall(s.EnableKeyboard,s,true) then textPrefs.keyboardOwner=scope end
-         end
-     end
--    paint();paintHover()
-+    paint();paintHover(hoverRoster)
-     if interest() then schedule() end
+     label:SetText(shownPercent .. "%")
+-    native:SetAlpha(0)
++    if nativeAlpha ~= 0 then native:SetAlpha(0) end
+     label:Show()
+     shownLabel = label
  end
- local function makeWindow()
-diff --git a/NQT/QuestLeftovers.lua b/NQT/QuestLeftovers.lua
---- a/NQT/QuestLeftovers.lua
-+++ b/NQT/QuestLeftovers.lua
-@@ -343,6 +343,10 @@
-     local covered=completeLog and "quest-log coverage verified" or "quest-log coverage not verified"
-     return "Bag marks: "..(enabled() and "enabled" or "disabled").."; "..covered.."; "..shown.." visible badges."
- end
-+local badgeRefreshEvents = {
-+    QUEST_LOG_UPDATE=true, QUEST_ACCEPTED=true, QUEST_REMOVED=true,
-+    QUEST_TURNED_IN=true, BAG_UPDATE_DELAYED=true,
-+}
- function AT.InitQuestLeftovers()
-     if type(SlashCmdList)=="table" then
-         SLASH_NEXUSQUESTBAGDIAGNOSTICS1="/nqtbag"
-@@ -357,6 +361,12 @@
-     local scheduled
-     local function refresh() scheduled=nil;AT.RefreshQuestLeftovers() end
-     frame:SetScript("OnEvent",function(_,event,qid,isReplay)
-+        -- The independent tooltip link still needs discovery through load,
-+        -- bag-open and world-entry events. Skip badge-only invalidations once
-+        -- its current tooltip is hooked and badges were explicitly disabled.
-+        if badgeRefreshEvents[event] and AT.db
-+            and (AT.db.questLeftoverMarks==false or AT.db.enabled==false)
-+            and hookedTooltips[GameTooltip] then return end
-         if event=="QUEST_TURNED_IN" then remember(qid)
-         elseif event=="QUEST_REMOVED" and not isReplay then remember(qid,true) end
-         -- Hide every old badge immediately before the next inventory/log pass.
+ 
