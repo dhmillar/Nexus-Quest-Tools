@@ -1,328 +1,128 @@
+--- a/NQT/HunterAmmoVendor.lua
++++ b/NQT/HunterAmmoVendor.lua
+@@ -148,15 +148,19 @@
+ local function key(r)
+     return table.concat({r.id or 0,r.map,math.floor(r.x*100000+.5),math.floor(r.y*100000+.5)},":")
+ end
+-local function rowSafe(r)
++local function rowSafe(r,allowUnmeasured)
+     return type(r)=="table" and number(r.map,1,1e8) and number(r.x,0,1) and number(r.y,0,1)
+-        and number(r.distance,0,nearbyYards) and clean(r.name)~=""
+-end
+-local function candidates(ammo)
++        and (number(r.distance,0,nearbyYards) or allowUnmeasured and plain(r.distance) and r.distance==nil)
++        and clean(r.name)~=""
++end
++local function candidates(ammo,checkDismissals)
+     local rows, visited = {}, {}
++    local watching=checkDismissals and next(ignored)~=nil
++    local unmeasured,positionUnverified
+     local records=recordedStock()
+     for _, role in ipairs({"ammunition","vendor"}) do
+-        local list=call(AT.FindTownServices,role)
++        local list,positionStatus=call(AT.FindTownServices,role,nil,watching==true)
++        if watching and positionStatus=="position_unverified" then positionUnverified=true end
+         if type(list)=="table" then
+             for _,r in ipairs(list) do
+                 if rowSafe(r) then
+@@ -166,6 +170,12 @@
+                         visited[id]=true
+                         rows[#rows+1]={row=r,key=id,score=score,ammo=ammo,recorded=recorded}
+                     end
++                elseif watching and rowSafe(r,true) and plain(r.id) then
++                    local id=key(r)
++                    if ignored[id] then
++                        unmeasured=unmeasured or {}
++                        unmeasured[id]=true
++                    end
+                 end
+             end
+         end
+@@ -176,7 +186,7 @@
+         if a.row.distance~=b.row.distance then return a.row.distance<b.row.distance end
+         return a.key<b.key
+     end)
+-    return rows,visited
++    return rows,visited,unmeasured,positionUnverified
+ end
+ local function canAct()
+     return call(InCombatLockdown)==false and call(IsInInstance)~=true and call(UnitOnTaxi,"player")~=true
+@@ -256,8 +266,14 @@
+     if not canAct() then hide();return end
+     -- Opening another gameplay panel shouldn't make a new yes/no obstruct it.
+     if MerchantFrame and call(MerchantFrame.IsShown,MerchantFrame)==true then hide();return end
+-    local rows,visited=candidates(ammo)
+-    for id in pairs(ignored) do if not visited[id] then ignored[id]=nil end end
++    local rows,visited,unmeasured,positionUnverified=candidates(ammo,true)
++    -- Not now is not a departure receipt. Keep it until this existing
++    -- query can distinguish no nearby shop from unreadable range.
++    if not positionUnverified then
++        for id in pairs(ignored) do
++            if not visited[id] and not (unmeasured and unmeasured[id]) then ignored[id]=nil end
++        end
++    end
+     local chosen
+     for _,current in ipairs(rows) do
+         if not ignored[current.key] then
 --- a/NQT/LevelGuideBatchView.lua
 +++ b/NQT/LevelGuideBatchView.lua
-@@ -12065,9 +12065,16 @@
-         elseif q then view(q,frame.nextStatus) end
-     end)
-     frame.mapNext:ClearAllPoints();frame.mapNext:SetPoint("TOPRIGHT",frame,"TOPRIGHT",-14,-48)
--    frame.browseCurrent=theme.button(frame,"Browse zone",95,22,0,0,function()
--        if not (w:IsShown() and frame:IsShown() and frame.browseCurrent:IsShown()
--            and frame.areaPicker and not frame.areaPicker:IsShown() and w.ShowJourneyAreaInBrowser) then return end
-+    frame.browseCurrent=theme.button(frame,"Browse zone",95,22,0,0,function(b,mouse)
-+        local press=b.atlasPress
-+        b.atlasPress=nil
-+        if mouse and mouse~="LeftButton" then return end
-+        if frame.areaPicker and frame.areaPicker:IsShown() then
-+            if frame.OpenAtlasBrowseZone then frame:OpenAtlasBrowseZone(b,press) end
-+            return
-+        end
-+        if press~=nil or not (w:IsShown() and frame:IsShown() and b:IsShown()
-+            and frame.areaPicker and w.ShowJourneyAreaInBrowser) then return end
-         -- The label requests the current zone, not the previously cached
-         -- one. A zone-boundary event may still be queued when clicked.
-         if refreshEvidence() then
-@@ -12082,6 +12089,10 @@
-         frame:Update()
-     end)
-     frame.browseCurrent:ClearAllPoints();frame.browseCurrent:SetPoint("TOPRIGHT",frame,"TOPRIGHT",-14,-48)
-+    frame.browseCurrent:SetScript("OnMouseDown",function(b,mouse)
-+        b.atlasPress=nil
-+        if mouse=="LeftButton" and b.atlasDocked then b.atlasPress=b.atlasZone or false end
-+    end)
-     local function reviewTurnIn(expect,openMap)
-         local _,owner=resolve()
-         if not expect or owner~=expect.owner or (current and current.record)~=expect.record or not refreshEvidence() then return end
-@@ -14381,6 +14392,68 @@
-     end
-     local emptyPane=dynamic and newPlannerEmptyPane(areaPicker,w,frame,canvas,theme)
-     areaPicker.recovery=emptyPane
-+    -- The Atlas paints inside the opaque area picker, not its legacy sibling
-+    -- beneath it. The empty workspace owns an otherwise unoccupied footer.
-+    function frame:PaintAtlasBrowseZone(guideKey,height)
-+        local b,s=self.browseCurrent,w.result
-+        local stamp=s and s.levelingOfferIdentity
-+        local map=s and s.currentMap
-+        local scope=self.levelingUnlockScope
-+        if not (emptyPane and emptyPane:IsShown() and scope and guideKey and stamp
-+            and emptyPane.census==s and emptyPane.mode=="leveling"
-+            and emptyPane.owner==AT.char and emptyPane.character==guideKey
-+            and stamp.owner==AT.char and stamp.guid==guideKey
-+            and (stamp.faction=="Alliance" or stamp.faction=="Horde")
-+            and id(s.level) and s.level==stamp.level and id(map)
-+            and map==s.rawPlayerMap and map==stamp.rawMapID and s.currentPlaceID=="zone:"..map
-+            and canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT>=b:GetWidth()+28
-+            and height>=14+emptyPane:GetHeight()+AREA_FOOTER_INSET+AREA_BUTTON_HEIGHT+AREA_FOOTER_GAP) then return end
-+        if not b.atlasDocked then
-+            b:SetParent(areaPicker)
-+            b:SetFrameLevel(areaPicker:GetFrameLevel()+1)
-+            b:ClearAllPoints()
-+            b:SetPoint("BOTTOMRIGHT",areaPicker,"BOTTOMRIGHT",-14,AREA_FOOTER_INSET)
-+            b:SetHeight(AREA_BUTTON_HEIGHT)
-+            b.atlasDocked=true
-+        end
-+        b.atlasZone={result=s,stamp=stamp,map=map,scope=scope}
-+        if not b:IsShown() then b:Show() end
-+        return true
+@@ -2858,19 +2858,30 @@
+ end
+ local function prospectPreview(area,level,top)
+     local count,reported,estimated,unknown,scouts,zero=prospectEvidence(area)
+-    local parts={("%d available"):format(count+(area.reputationStarts or 0)+(area.feeStarts or 0))}
++    local parts,partyPlan
++    if top and (area.preferredCount or count)<count then
++        -- Keep the group offers inspectable below. This heading's XP
++        -- and level estimate describe only the same set as the zone rank.
++        local groups
++        count,reported,estimated,unknown,groups,zero=AT.GetLevelingPartyPlanEvidence(area)
++        parts={("%d in party plan"):format(count),("%d group not counted"):format(groups)}
++        partyPlan=true
++    else
++        parts={("%d available"):format(count+(area.reputationStarts or 0)+(area.feeStarts or 0))}
 +    end
-+    function frame:OpenAtlasBrowseZone(b,press)
-+        local shown=b.atlasZone
-+        local function modal()
-+            for _,native in ipairs({_G.WorldMapFrame or false,_G.QuestFrame or false,_G.GossipFrame or false}) do
-+                if native and read(native.IsVisible or native.IsShown,native)~=false then return true end
-+            end
-+            return w.partyMenu and w.partyMenu:IsShown() or w.scaleMenu and w.scaleMenu:IsShown()
-+        end
-+        local function owns()
-+            return b:IsVisible() and emptyPane:IsVisible() and w:IsVisible() and self:IsVisible()
-+                and self.areaMode=="leveling" and self.levelingUnlockScope==shown.scope
-+                and not (self.dungeonManualOwner or planBoard and planBoard:IsShown() or modal())
-+                and shown.stamp.owner==AT.char
-+        end
-+        if not (shown and shown.result==w.result and shown.stamp==shown.result.levelingOfferIdentity
-+            and not (press==false or press and (press.result~=shown.result or press.scope~=shown.scope))
-+            and owns() and type(w.RefreshJourneyEvidence)=="function" and w.ShowJourneyAreaInBrowser
-+            and characterKey()==shown.stamp.guid
-+            and read(UnitFactionGroup,"player")==shown.stamp.faction
-+            and read(AT.GetLiveLevelGuideLevel)==shown.stamp.level
-+            and read(C_Map and C_Map.GetBestMapForUnit,"player")==shown.map
-+            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false) then return end
-+        -- Use the existing owner-checked, deliberate Browse refresh. Never
-+        -- retarget an old mouse gesture to the next zone or character.
-+        if read(w.RefreshJourneyEvidence,w,shown.stamp.level,shown.stamp)~=true or not owns() then return end
-+        local fresh=w.result
-+        if fresh.currentMap~=shown.map or fresh.currentPlaceID~=shown.result.currentPlaceID then return end
-+        for _,p in ipairs(fresh.places or {}) do
-+            if p.kind=="zone" and p.id==fresh.currentPlaceID and p.map==shown.map then
-+                w.ShowJourneyAreaInBrowser(p)
-+                return
-+            end
-+        end
-+    end
-     local function sameExteriorPrep(a,b)
-         return a and b and a.questID==b.questID and a.place.id==b.place.id and a.quest.name==b.quest.name
-             and a.owner==b.owner and a.guid==b.guid and a.faction==b.faction and a.level==b.level
-@@ -15960,6 +16033,8 @@
-         return {name=q.name,actor=actor}
-     end
-     local function updateAreas(guideKey)
-+        local browse=frame.browseCurrent
-+        browse.atlasZone=nil
-         frame.mainOutdoorDungeonWatch=nil
-         if emptyPane then
-             emptyPane.finalMarkerApproach=nil
-@@ -16167,6 +16242,7 @@
-             areaTitle:SetWidth(math.max(200,canvas:GetWidth()-290));areaTitle:SetWordWrap(false)
-         end
-         if desk and planner and selected then
-+            if browse:IsShown() then browse:Hide() end
-             if acceptedField and selected.confirmed>(selected.pickupZero or 0) then frame.acceptedAtlasField=nil end
-             -- The selected Atlas returns before the Top 10 controls below.
-             -- Do not carry a preview-only footer or its mode into Leveling.
-@@ -16355,6 +16431,7 @@
-             or top and not selected and not capped and #output>0 and
-             ("Level %d  |  Ranked by quest XP, verified steps, effort, and level fit."):format(w.result.level)
-             or availabilityHint(areas,selected,capped))
-+        local atlasBrowseEmpty=false
-         if emptyPane and prospectView and not selected and #output==0 then
-             areaTitle:Hide();areaHint:Hide();areaProgress:Hide();areaBack:SetShown(top)
-             -- Keep the wider Top 10 back control and pane outside one another.
-@@ -16525,6 +16602,10 @@
-                 emptyPane.next:SetText("The guide won't pick up a quest, move you or change your map pin.")
-             end
-             if planner then emptyPane:PaintLatestAward(frame:FormatMainTurnIn(frame.mainTurnIn)) end
-+            atlasBrowseEmpty=planner and knownLocation and not (frame.dungeonManualOwner or chapterReview
-+                or capacityHandIn or partyWork or autoNext or payout or nearbyFinish or afterRun or finalObjective
-+                or frame.nearbyExteriorPrep or gate or outdoorWork or bag or heldReview or dungeonPlan or continueField
-+                or emptyPane.destination=="known_remote" or planBoard and planBoard:IsShown())
-         end
-         local comparing=top and not selected and not recordedOnly and #output>0
-         comparison:SetShown(comparing)
-@@ -16535,6 +16616,9 @@
-             comparison.catalogJourneySnapshot,comparison.catalogJourneyAreas,comparison.catalogJourneyPlan=nil,nil,nil
-         end
-         local frameHeight=canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM
-+        if not (atlasBrowseEmpty and frame:PaintAtlasBrowseZone(guideKey,frameHeight)) and browse:IsShown() then
-+            browse:Hide()
-+        end
-         local available=frameHeight-AREA_FOOTER_INSET-AREA_BUTTON_HEIGHT-AREA_FOOTER_GAP-AREA_ROW_TOP-AREA_ROW_HEIGHT
-         local slots=math.max(1,math.min(PAGE,1+math.floor(available/AREA_ROW_STRIDE)))
-         if slots~=areaPageSize then
-@@ -16889,6 +16973,13 @@
-         local m,key,canSave=resolve()
-         if frame.chart then frame.chart:SetShown(not areaPicker:IsShown()) end
-         if areaPicker:IsShown() then updateAreas(key);return end
-+        if frame.browseCurrent.atlasDocked then
-+            local b=frame.browseCurrent
-+            b.atlasDocked,b.atlasZone=nil,nil
-+            b:SetParent(frame)
-+            b:SetFrameLevel(frame:GetFrameLevel()+1)
-+            b:SetHeight(22)
-+        end
-         local frameHeight=canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM
-         local slots=math.max(1,math.min(PAGE,1+math.floor((frameHeight-JOURNEY_ROW_TOP-JOURNEY_ROW_HEIGHT)/JOURNEY_ROW_STRIDE)))
-         if slots~=journeyPageSize then
+     if (area.reputationStarts or 0)>0 then parts[#parts+1]=("%d require reputation to earn XP"):format(area.reputationStarts) end
+     if (area.feeStarts or 0)>0 then parts[#parts+1]=("%d require coins before payout"):format(area.feeStarts) end
+     if reported>0 or zero>0 then parts[#parts+1]=rewardNumber(reported).." reported XP" end
+     if estimated>0 then parts[#parts+1]=rewardNumber(estimated).." estimated XP" end
+     if unknown>0 then parts[#parts+1]=unknown.." rewards unknown" end
++    if partyPlan then parts[#parts+1]=prospectProgress(area,level,true) end
+     if top then
+         local catalog=AT.GetLevelingCatalogComparison(area,level)
+         if catalog.starts>0 then parts[#parts+1]=catalog.starts.." catalog starts to check" end
+         if catalog.estimated>0 then parts[#parts+1]=rewardNumber(catalog.estimated).." catalog est. XP" end
+         if catalog.unknown>0 then parts[#parts+1]=catalog.unknown.." catalog rewards unknown" end
+     elseif scouts>0 then parts[#parts+1]=scouts.." scouts" end
+-    parts[#parts+1]=prospectProgress(area,level)
++    if not partyPlan then parts[#parts+1]=prospectProgress(area,level) end
+     return table.concat(parts,"  /  ")
+ end
+ -- Top 10's local preview may explain a known future gate. Keep these
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2018
-+## Version: 1.5.2019
+-## Version: 1.5.2019
++## Version: 1.5.2020
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -1043,6 +1043,90 @@
-         and (a.kind~="native" or a.revision==b.revision)
+--- a/NQT/TownServices.lua
++++ b/NQT/TownServices.lua
+@@ -465,8 +465,11 @@
+     return out
  end
  
-+-- A directly numbered Stock zone on the other world is a separate
-+-- destination only while the local Journey is standing on verified ground.
-+-- This receipt lives inside a single world-map Clear click, never a route tick.
-+local function remoteStockJourneyScene(maps,map,native)
-+    local info,pose,forward,body=maps.GetMapInfo,maps.GetPlayerMapPosition,maps.GetWorldPosFromMapPos,UnitPosition
-+    local best,back,make=maps.GetBestMapForUnit,maps.GetMapPosFromWorldPos,CreateVector2D
-+    local ground,cold=AT.IsRecoveredWaypointOriginGround,AT.IsBundledColdOutdoorPin
-+    local get,has,drop=maps.GetUserWaypoint,maps.HasUserWaypoint,maps.ClearUserWaypoint
-+    local stock,rev,frame=nativeRoutingOwner,nativePinPlacementRevision,WorldMapFrame
-+    local buildReader,sideReader=GetBuildInfo,UnitFactionGroup
-+    local _,build=safe(buildReader)
-+    local side=safe(sideReader,"player")
-+    if not (stock and rawequal(stock.maps,maps) and rawequal(stock.owner,AT.char)
-+        and rawequal(stock.get,get) and rawequal(stock.has,has)
-+        and type(get)=="function" and type(has)=="function" and type(drop)=="function"
-+        and frame and safe(frame.IsVisible,frame)==true and safe(frame.GetMapID,frame)==native.map
-+        and clean(build) and (build=="71139" or build=="71309" or build=="71346")
-+        and clean(side) and (side=="Horde" or side=="Alliance")) then return end
-+    local types=Enum and Enum.UIMapType
-+    local zone,continent=types and types.Zone or 3,types and types.Continent or 2
-+    local function metadata(id,kind)
-+        local m=safe(info,id)
-+        local i,t,p
-+        if clean(m) and type(m)=="table" then
-+            i,t,p=rawget(m,"mapID"),rawget(m,"mapType"),rawget(m,"parentMapID")
-+        end
-+        if finite(i) and i==id and finite(t) and t==kind and finite(p) then return p end
-+    end
-+    local root,other=metadata(map,zone),metadata(native.map,zone)
-+    if not (root==1414 and other==1415 or root==1415 and other==1414) then return end
-+    local world,remote=root==1415 and 0 or 1,other==1415 and 0 or 1
-+    local function off(reader,...)
-+        local v=safe(reader,...)
-+        return clean(v) and v==false
-+    end
-+    local function current(after,expectedBody)
-+        if not (rawequal(C_Map,maps) and rawequal(frame,WorldMapFrame)
-+            and rawequal(body,UnitPosition) and rawequal(make,CreateVector2D)
-+            and rawequal(maps.GetMapInfo,info) and rawequal(maps.GetBestMapForUnit,best)
-+            and rawequal(maps.GetPlayerMapPosition,pose) and rawequal(maps.GetWorldPosFromMapPos,forward)
-+            and rawequal(maps.GetMapPosFromWorldPos,back) and rawequal(maps.GetUserWaypoint,get)
-+            and rawequal(maps.HasUserWaypoint,has) and rawequal(maps.ClearUserWaypoint,drop)
-+            and rawequal(ground,AT.IsRecoveredWaypointOriginGround) and rawequal(cold,AT.IsBundledColdOutdoorPin)
-+            and rawequal(buildReader,GetBuildInfo) and rawequal(sideReader,UnitFactionGroup)
-+            and rawequal(stock.owner,AT.char)
-+            and (not after and rev==nativePinPlacementRevision and rawequal(stock,nativeRoutingOwner)
-+                or after and nativeRoutingOwner==nil
-+                    and (rev==nativePinPlacementRevision or rev+1==nativePinPlacementRevision))) then return end
-+        local _,version=safe(buildReader)
-+        local faction,chart,view=safe(sideReader,"player"),safe(best,"player"),safe(frame.GetMapID,frame)
-+        if not (clean(version) and version==build and clean(faction) and faction==side
-+            and safe(frame.IsVisible,frame)==true and finite(view) and view==native.map
-+            and verifiedOutdoors() and off(InCombatLockdown) and off(UnitOnTaxi,"player")
-+            and off(IsSwimming) and off(IsFlying) and off(IsFalling)
-+            and off(UnitIsDeadOrGhost,"player") and off(UnitInVehicle,"player")
-+            and finite(chart) and chart==map and metadata(map,zone)==root and metadata(native.map,zone)==other
-+            and metadata(root,continent)==947 and metadata(other,continent)==947) then return end
-+        local px,py,pz,area=safe(body,"player")
-+        if not (finite(px) and finite(py) and finite(pz) and finite(area) and area==world
-+            and (not expectedBody or (px-expectedBody.x)^2+(py-expectedBody.y)^2<=.10^2
-+                and math.abs(pz-expectedBody.z)<=.10)) then return end
-+        local p=safe(pose,map,"player")
-+        local u,v
-+        if clean(p) and p then u,v=safe(function()return p:GetXY()end) end
-+        local origin={map=map,x=u,y=v}
-+        if not goodPlace(origin) or u==0 and v==0 then return end
-+        local w,o=safe(forward,map,p)
-+        local x,y
-+        if clean(o) and o then x,y=safe(function()return o:GetXY()end) end
-+        if not (finite(w) and w==world and finite(x) and finite(y)
-+            and (x-px)^2+(y-py)^2<=.10^2 and isExactWorldOrigin(maps,world,o,map,u,v)
-+            and safe(ground,origin,world,px,py,pz)==true) then return end
-+        if not after then
-+            local dst,point=safe(forward,native.map,safe(make,native.x,native.y))
-+            if not (finite(dst) and dst==remote and clean(point) and point
-+                and isExactWorldOrigin(maps,remote,point,native.map,native.x,native.y)
-+                and safe(cold,native,remote)==true) then return end
-+        end
-+        return {x=px,y=py,z=pz}
-+    end
-+    local initial=current(false)
-+    if initial then return function()return current(true,initial)~=nil end end
-+end
-+
- local function separateJourneyBehindStockPin(native)
-     local char,db,maps=AT.char,AT.db,C_Map
-     local current=maps and maps.GetBestMapForUnit
-@@ -1060,8 +1144,29 @@
-         local chart,combat=safe(current,"player"),safe(InCombatLockdown)
-         return finite(chart) and chart==map and verifiedOutdoors() and clean(combat) and combat==false
-     end
--    if not (finite(id) and id>0 and goodPlace(guide) and map==native.map
--        and (math.abs(x-native.x)>=.0001 or math.abs(y-native.y)>=.0001) and currentScene()) then return end
-+    if not (finite(id) and id>0 and goodPlace(guide)) then return end
-+    local remote,recheck
-+    if map==native.map then
-+        if not ((math.abs(x-native.x)>=.0001 or math.abs(y-native.y)>=.0001) and currentScene()) then return end
-+    else
-+        local epoch,owner,get,has,drop=nativePinPlacementRevision,nativeRoutingOwner,
-+            maps.GetUserWaypoint,maps.HasUserWaypoint,maps.ClearUserWaypoint
-+        local function sameButtonOwner()
-+            return nativePinPlacementRevision==epoch and rawequal(nativeRoutingOwner,owner)
-+                and rawequal(C_Map,maps) and rawequal(AT.char,char)
-+                and rawequal(maps.GetUserWaypoint,get) and rawequal(maps.HasUserWaypoint,has)
-+                and rawequal(maps.ClearUserWaypoint,drop)
-+        end
-+        remote=safe(remoteStockJourneyScene,maps,map,native)
-+        if not remote then return end
-+        recheck=function()
-+            if not sameButtonOwner() then return false end
-+            -- Click-only recheck: a pin can change before its native event
-+            -- arrives while external map readers certify the old context.
-+            local raw=rawNativeWaypoint()
-+            return raw and raw.map==native.map and raw.x==native.x and raw.y==native.y and sameButtonOwner()
-+        end
-+    end
-     local town=safe(AT.IsActiveTownServiceWaypoint,native)
-     if not clean(town) or town~=false then return end
-     local witness=safe(capture,id,guide)
-@@ -1069,10 +1174,11 @@
-     return function()
-         if not (rawequal(char,AT.char) and rawequal(db,AT.db) and db.enabled~=false and db.showQuestRoute~=false
-             and rawequal(maps,C_Map) and rawequal(current,maps.GetBestMapForUnit) and stockOnly()
--            and rawequal(capture,AT.CaptureLevelGuideJourneyWalk) and currentScene()) then return end
-+            and rawequal(capture,AT.CaptureLevelGuideJourneyWalk)
-+            and (remote and remote() or not remote and currentScene())) then return end
-         local valid=safe(witness)
-         return clean(valid) and valid==true
--    end
-+    end,recheck
+-function AT.FindTownServices(role,group)
+-    return findServices(queryServices(),role,group)
++function AT.FindTownServices(role,group,wantPositionStatus)
++    local lists=queryServices()
++    local result=findServices(lists,role,group)
++    if wantPositionStatus and lists==emptyServices then return result,"position_unverified" end
++    return result
  end
  
- local function canClearOpenMapPin(owner)
-@@ -1122,9 +1228,12 @@
-     if hasNative then
-         -- Clear the displayed, different stock pin. An independently
-         -- tracked local Journey pickup was only paused by that pin.
--        local journey=allowOpenMap==true and not expectedNative and displayedTarget
--            and displayedTarget.kind=="native" and native and separateJourneyBehindStockPin(native)
--        if displayedTarget and displayedTarget.kind=="native" and displayedTarget.revision~=nativePinPlacementRevision then
-+        local journey,recheck
-+        if allowOpenMap==true and not expectedNative and displayedTarget and displayedTarget.kind=="native" and native then
-+            journey,recheck=separateJourneyBehindStockPin(native)
-+        end
-+        if recheck and safe(recheck)~=true
-+            or displayedTarget and displayedTarget.kind=="native" and displayedTarget.revision~=nativePinPlacementRevision then
-             clearing=nil
-             return false
-         end
+ -- Explicit search, not a per-frame world scan. World-space yards let a

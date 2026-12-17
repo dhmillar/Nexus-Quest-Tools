@@ -1,6 +1,8 @@
 ## Level Guide
-- Browse zone now opens the local zone details from the empty Leveling view.
+- Top 10 zone previews no longer count group quests outside your current party plan toward your level estimate. You can still review those quests and their rewards.
 
-## Routing
-- Clearing a waypoint on another continent no longer cancels a separately tracked local Journey when your location and both map charts are verified. If a different pin replaces it before the click can clear it, NQT leaves the replacement in place.
+## Hunter
+- Dismissing a nearby ammo vendor now stays dismissed if the map loses your position or distance. The alert can return when you leave and come back, or restock and run low again.
+
+## Compatibility
 - This update does not restore walking routes on Forever build 71427.
