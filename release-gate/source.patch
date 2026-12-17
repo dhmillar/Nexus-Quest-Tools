@@ -1,123 +1,238 @@
---- a/NQT/DungeonReadiness.lua
-+++ b/NQT/DungeonReadiness.lua
-@@ -1885,6 +1885,21 @@
-         and field(opts,"browsePickupIDs")
-     local hiddenPickup
-     local scope=offerScope(result)
-+    -- The signed Alliance note follows the Abandoned Hope turn-in.
-+    -- This is only same-paint context for the existing selected detail.
-+    if inspectScene and intents and selectedQuestID==4264 and place.id=="dungeon:blackrock depths"
-+        and scope and scope.faction=="Alliance" and scope.level>=50 and result.historyLoaded==true
-+        and result.onyxiaNotePrerequisiteUnpaid==true
-+        and field(result.completed,4242)==false and field(result.completed,4264)==false then
-+        local q=field(field(field(place,"dungeonBrowseCatalog"),"byID"),4264)
-+        if field(q,"dungeonReference")==true and field(q,"dungeonCatalogText")=="Availability unknown"
-+            and field(q,"held")==false and field(q,"confirmed")==false
-+            and not (field(result.carriedStarts,4264) or field(result.listedQuestIDs,4264)
-+                or field(result.pendingAccepted,4264) or field(result.hiddenQuestIDs,4264)
-+                or field(result.retiredPending,4264)) then
-+            plan.onyxiaNoteScope=scope
-+        end
-+    end
-     local questOnly=inspectScene and scope and (plan.belowBand or plan.aboveBand)
-         and inside==false and safe(UnitOnTaxi,"player")==false and positive(result.currentMap)
-         and positive(safe(AT.GetLevelGuideFreeSlots,C_QuestLog,result))
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -3787,6 +3787,12 @@
-                 -- completion and explicit repeatability proof on this character.
-                 result=true
-             end
-+        end
-+        -- The selected Onyxia item-start detail must distinguish the
-+        -- exact negative from an omission in bulk completion history.
-+        if result==false then
-+            if q==4242 then fieldPoints.onyxiaParentUnpaid=true
-+            elseif q==4264 then fieldPoints.onyxiaNoteUnpaid=true end
+@@ -1721,12 +1721,15 @@
+ -- Forever clients can expose both the modern ID list and the older
+ -- quest-ID keyed completion table. Positive history from either wins
+ -- over a stale negative result from a per-quest API.
+-local function completedQuestIDs()
++local function completedQuestIDs(exactNativeParent)
+     local lookup={}
+     local native=safe(Q and Q.GetAllCompletedQuestIDs)
++    local exactNativePaid
+     if type(native)=="table" then
+         for k,v in pairs(native) do
+-            if positive(v) then lookup[v]=true
++            if positive(v) then
++                lookup[v]=true
++                if v==exactNativeParent and positive(k) and k%1==0 then exactNativePaid=true end
+             elseif plain(v) and v==true and positive(k) then lookup[k]=true end
          end
-         if result==nil and historyLoaded then result=false end
-         completed[q]=result
-@@ -5873,6 +5879,7 @@
+     end
+@@ -1740,7 +1743,7 @@
+     end
+     addLegacy(legacy)
+     if type(returned)=="table" and returned~=legacy then addLegacy(returned) end
+-    return lookup,type(native)=="table" or type(returned)=="table" or next(legacy)~=nil
++    return lookup,type(native)=="table" or type(returned)=="table" or next(legacy)~=nil,exactNativePaid
+ end
+ local completionOwner,completionGUID,completionWitnesses
+ local newGossipOffer
+@@ -3667,6 +3670,36 @@
+         if unpaid(open) and unpaid(listed) then return open end
+     end
+ end
++do
++-- These ordinary Forever quest steps have an observed object pickup and a
++-- separate, authored one-time prerequisite. Only the existing rendered
++-- Atlas pickup can name the object. Never use it to establish an offer,
++-- object interaction, navigation, quest state, ranking, or an XP forecast.
++local atlasObjectSteps={
++    [1429]={45,37,55,1},
++    [1436]={138,136,35,0},
++    [1421]={439,438,1593,2},
++    [1434]={597,595,2083,0},
++    [1417]={651,642,2701,0},
++    [1444]={2903,2902,142195,2},
++    [1449]={3845,3844,161504,0},
++}
++local function atlasPickupObjectName(q,map,object,side,point)
++    if not (type(point)=="table" and point.stockAnonymous==true and point.map==map
++        and not (point.catalogActor or point.catalogEntity) and validPoint(point.x,point.y)) then return end
++    local name
++    for i=1,2 do
++        local candidates=i==1 and AT.LevelGuideQuestGivers or i==2 and AT.LevelGuideMoreOffers
++        for _,r in ipairs(candidates and candidates[q] or {}) do
++            if r[1]==map and (r[4]==0 or r[4]==side) then
++                if name or r[5]~=object or r[7]~=1 or not validName(r[6])
++                    or not validPoint(r[2],r[3]) or abs(r[2]-point.x)+abs(r[3]-point.y)>.0025 then return end
++                name=r[6]
++            end
++        end
++    end
++    return name
++end
+ function AT.BuildLevelGuide(playerLevel,size)
+     local function knownLevel(v)
+         if positive(v) and v==floor(v) then return v end
+@@ -3736,7 +3769,16 @@
+     local strictChains=db.RecordedStartPrerequisites or {}
+     local documentedChains=db.GuideChainPredecessors or {}
+     local estimate=xpEstimator(data,db.GuideMeasuredQuestXP or {},db.GuideSameLevelObservedXP or {})
+-    local completed,historyLoaded=completedQuestIDs()
++    do
++        local step=projectedOwner and currentArea and currentArea.kind=="zone"
++            and rawCurrent==currentMap and atlasObjectSteps[currentMap]
++        if step and (step[4]==0 or step[4]==side)
++            and field(field(documentedChains,step[1]),1)==step[2]
++            and field(field(documentedChains,step[1]),2)==nil then fieldPoints.objectStep=step end
++    end
++    local completed,historyLoaded
++    completed,historyLoaded,fieldPoints.objectParentPaid=completedQuestIDs(field(fieldPoints.objectStep,2))
++    if not fieldPoints.objectParentPaid then fieldPoints.objectStep=nil end
+     fieldPoints.hasBulkReceipt=next(completed)~=nil or nil
+     local observedStarts,gossipOffers,blockedStarts={},{},{}
+     local priorComplete,historyWitness=observedGuideCompletions()
+@@ -3779,6 +3821,7 @@
+         if completed[q]~=nil then return completed[q] end
+         local ledger=AT.char and AT.char.levelGuideTurnIns
+         local result=ledger and ledger[q]==true or completionFlag(q)
++        if fieldPoints.objectStep and q==fieldPoints.objectStep[1] then fieldPoints.objectUnpaid=result==false end
+         if priorComplete and relevantCompletion[q] then
+             if result==true then
+                 if not held[q] and nonrepeatable(q) then priorComplete[q]=true end
+@@ -3927,6 +3970,9 @@
+         for _,v in ipairs(list) do
+             local q=field(v,"questID")
+             local actual=field(v,"startMapID")
++            if fieldPoints.objectStep and not (questLines or admissionOnly) and nativeMap==rawCurrent and q==fieldPoints.objectStep[1] then
++                fieldPoints.objectPOICount=(fieldPoints.objectPOICount or 0)+1
++            end
+             if compareLocal and AT.LevelingCompareOwnedStart(v,nativeMap,p.map) then
+                 compareLocal[q]=true
+             end
+@@ -4411,7 +4457,8 @@
+     -- Add no static offer, place, reward or hand-in from that absence.
+     if carriedStarts[97267]==275985 then candidates[97267]=true end
+     local function blocked(q)
+-        return safe(Q and Q.IsQuestDisabledForSession,q)==true
++        local native=safe(Q and Q.IsQuestDisabledForSession,q)
++        return native==true,native
+     end
+     -- When the catalog has no assignable zone, an independently recorded start can place
+     -- the quest in the browser. Never infer dungeon membership from a loot location.
+@@ -4493,7 +4540,11 @@
+         -- An accepted event is stronger than cached POIs and dialogue
+         -- lists until the matching held row is readable. A direct positive
+         -- native held answer also beats a stale map offer.
+-        if accepted[q] or not h and liveStart and safe(Q and Q.IsOnQuest,q)==true then blockedStarts[q]=true end
++        do
++            local nativeStartHeld=not (accepted[q] or h) and liveStart and safe(Q and Q.IsOnQuest,q)
++            if accepted[q] or nativeStartHeld==true then blockedStarts[q]=true end
++            if fieldPoints.objectStep and q==fieldPoints.objectStep[1] then fieldPoints.objectNativeHeld=nativeStartHeld end
++        end
+         local gossipOffer=not (h or blockedStarts[q]) and gossipOffers[q]
+         -- Zero or otherwise invalid live levels can appear while quest
+         -- data is loading. Keep the best valid difficulty for gray/XP checks.
+@@ -4811,7 +4862,12 @@
+                 if repID and side~=repSide and not h then factionOkay=false end
+                 local timbermaw=AT.GetLevelGuideTimbermawRequirement(q,d)
+                 local centaur=AT.GetLevelGuideCentaurPayoutRule(q,d)
+-                local eligible=not blocked(q)
++                local eligible
++                do
++                    local sessionBlocked,nativeSessionBlocked=blocked(q)
++                    eligible=not sessionBlocked
++                    if fieldPoints.objectStep and q==fieldPoints.objectStep[1] then fieldPoints.objectDisabled=nativeSessionBlocked end
++                end
+                 if not eligible and not h and isDone==false and not blockedStarts[q] and not hiddenQuestIDs[q]
+                     and p==currentArea and p.kind=="zone" and rawCurrent==currentMap and liveStart and liveStart[p.id]
+                     and factionOkay and raceOkay and classOkay and level==reported and level>=minLevel then
+@@ -5573,6 +5629,15 @@
+                     score.availableHere=not score.journeyUnavailable and not xpTooLow and (h~=nil or liveOffer~=nil or level>=minLevel)
+                     score.fits=score.availableHere
+                     if p.kind=="dungeon" then score.fits=score.availableHere and level>=p.lo and level<=p.hi end
++                    if fieldPoints.objectStep and q==fieldPoints.objectStep[1] and canOffer and score.confirmed and score.fits
++                        and fieldPoints.objectPOICount==1 and fieldPoints.objectUnpaid==true
++                        and score.journeyNativePickupPoint and fieldPoints.objectNativeHeld==false and fieldPoints.objectDisabled==false
++                        and not (gossipOffer or xpTooLow or pendingChain or accepted[q] or hiddenQuestIDs[q]
++                            or listedQuestIDs[q] or field(fieldPoints.duplicateListedQuestIDs,q)) then
++                        local point=field(field(fieldPoints,q),p.id)
++                        local name=atlasPickupObjectName(q,rawCurrent,fieldPoints.objectStep[3],side,point)
++                        if name then fieldPoints.atlasObjectCaption={questID=q,name=name,point=point} end
++                    end
+                     score.efficiency=score.potential/sqrt(score.work)
+                     -- Only an exact, currently completable native recipient can
+                     -- select the second recipient for a verified single stack.
+@@ -5874,6 +5939,9 @@
+         -- missing local POI evidence are different comparison inputs.
+         localStarterUnreadable=currentArea and currentArea.kind=="zone" and rawCurrent==currentMap
+             and not (plain(currentPOIs) and type(currentPOIs)=="table") or nil,
++        atlasObjectCaption=fieldPoints.atlasObjectCaption and fieldPoints.objectStep and not (held[fieldPoints.objectStep[2]]
++            or accepted[fieldPoints.objectStep[2]] or listedQuestIDs[fieldPoints.objectStep[2]] or hiddenQuestIDs[fieldPoints.objectStep[2]]
++            or field(fieldPoints.duplicateListedQuestIDs,fieldPoints.objectStep[2])) and fieldPoints.atlasObjectCaption or nil,
+         offerKey=AT.LevelingOfferKey(currentPOIs),microKey=handoffPOIs.microKey,
+         compareOwnedStarts=fieldPoints.compareOwnedStarts,
          levelingOpenDungeonMenus=fieldPoints.paidDungeonMenuReviews,
-         completed=completed,historyLoaded=historyLoaded,pendingAccepted=pending,readyTurnInsHere=readyTurnInsHere,readyTurnInsElsewhere=readyTurnInsElsewhere,
-         levelingLocalHeldPhases=levelingLocalHeldPhases,levelingHeldStanding=levelingHeldStanding,retiredPending=retired,hiddenQuestIDs=hiddenQuestIDs,woolPair=woolPair,woolTier=woolTier,silkPair=silkPair,silkTier=silkTier,capturedPOIs=capturedPOIs,capturedReadyPOIs=capturedReadyPOIs,
-+        onyxiaNotePrerequisiteUnpaid=fieldPoints.onyxiaParentUnpaid and fieldPoints.onyxiaNoteUnpaid or nil,
-         pendingLogSlots=pendingLogSlots,listedQuestCount=listedQuestCount,listedQuestIDs=listedQuestIDs,carriedStarts=carriedStarts,pickupCapacity=pickupCapacity,
-         duplicateListedQuestIDs=fieldPoints.duplicateListedQuestIDs,
-         paymentDialog=currentArea and currentArea.paymentDialog,
-@@ -18485,6 +18492,15 @@
-                     or dungeonPlan.next.kind=="quest_preparation" or dungeonPlan.next.kind=="check_remaining")
-                 and dungeonPlan.next.label or "Check the remaining items in your quest log.")
-             or prior and dungeonPlan.prerequisiteInHeadline and prior.label
-+            or selectedQuest.id==4264 and browseChoice and not browseChoice.pending
-+                and scope and dungeonPlan and dungeonPlan.onyxiaNoteScope==scope
-+                and browseChoice.owner==scope.owner and browseChoice.guid==scope.guid
-+                and not (pickupProof or w.dungeonDossierChain or w.openDungeonPrerequisite or w:HasQueuedGuideCensus())
-+                and w.dungeonDossier and w.dungeonDossier.focus==selectedQuest.id
-+                and w.dungeonDossier.status=="Availability unknown"
-+                and field(w.dungeonDossier.itemStarter,"id")==11446
-+                and field(w.dungeonDossier.itemStarter,"carried")==false
-+                and "Turn in Abandoned Hope before looking for the note."
-             or selectedQuest.dungeonReference and w.dungeonDossier and w.dungeonDossier.status
-             or accessAction or contact or step and step.kind~="scout" and step.label
-             or selectedQuest.levelingReputationHint
+@@ -5889,6 +5957,7 @@
+         campingSkills=next(campingSkills) and campingSkills or nil,leatherEligibility=leather,salveSkills=campingSkills.salve,
+         pickupDialogue=race and positive(class) and pickupGUID and currentArea and currentArea.kind=="zone" and next(gossipOffers)
+             and {owner=pickupOwner,guid=pickupGUID,faction=faction} or nil}
++end
+ end
+ 
+ 
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -6873,6 +6873,19 @@
+         local actor=e.directActor and ("Already speaking with "..e.directActor) or item.giver and ("Find "..item.giver..(e.hub and not at and (" at "..e.hub) or "")) or "Check the quest offer on the map"
+         if recordedContact then actor="Look for "..recordedContact.." (recorded giver)" end
+         if item.objectStarter then actor="Interact with "..item.objectStarter end
++        -- A passive Atlas caption on the exact selected local stock offer.
++        -- exteriorScene already revalidated this census's live character
++        -- and chart in this redraw. Never alter the item or its action.
++        local hint=w.result.atlasObjectCaption
++        if hint and hint.questID==item.id and source and item.action=="pick_up"
++            and not (alternate or heldTitle or self.reading or item.objectStarter or recordedContact or item.partyDeferred)
++            and cap and cap>0 and exteriorScene==e.map and a.here and a.map==e.map
++            and source.offerMap==e.map and source.offerPlaceID==a.id
++            and type(source.quest.levelingOfferPoints)=="table"
++            and source.quest.levelingOfferPoints[a.id]==hint.point
++            and e.x==hint.point.x and e.y==hint.point.y and not w:HasQueuedGuideCensus() then
++            actor="Look for "..hint.name
++        end
+         local details=(not cap or cap==0) and (item.name.."  /  "..actor) or actor
+         label(self.contact,self,x,headline+48,r,33,heldTitle and (heldPhase.."\nOptional pickup: "..item.name) or details)
+         local xp=item.actionable and (item.xp>0 or item.xpConfidence=="verified")
+--- a/NQT/LevelGuideGivers.lua
++++ b/NQT/LevelGuideGivers.lua
+@@ -2262,7 +2262,6 @@
+  [1120]={5806,{}},
+  [1121]={5806,{}},
+  [1122]={5807,{}},
+- [1124]={17355,{}},
+  [1136]={5838,{}},
+  [1145]={5846,{}},
+  [1146]={5850,{}},
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2026
-+## Version: 1.5.2027
+-## Version: 1.5.2027
++## Version: 1.5.2028
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/PlayerILVL.lua
 +++ b/NQT/PlayerILVL.lua
-@@ -287,17 +287,20 @@
-     atText(row.value,width-8-valueWidth,4,valueWidth)
-     return math.max(23,8+math.max(textHeight(row.name,nameWidth),textHeight(row.value,valueWidth)))
- end
--paint=function(geometryOnly)
-+paint=function(geometryOnly, rosterAnchor)
-     if not shown(window) then return end
-     local oldOffset=safe(scroll.GetVerticalScroll,scroll)
-+    local preserveRoster=rosterAnchor==true and not geometryOnly and finite(oldOffset) and oldOffset>0
-+        and safe(window.IsVisible,window)==true
-     local anchor,inside
--    if geometryOnly and finite(oldOffset) and oldOffset>0 then
-+    if (geometryOnly or preserveRoster) and finite(oldOffset) and oldOffset>0 then
-         for _,r in ipairs(rows) do
-             if r:IsShown() and r.nqtY and r.nqtY<=oldOffset and r.nqtY+r:GetHeight()>oldOffset then
-                 anchor,inside=r.owner,oldOffset-r.nqtY;break
-             end
-         end
+@@ -573,7 +573,7 @@
+     arrow:SetSize(18,18);arrow:SetPoint("CENTER")
+     arrow:SetTexture("Interface\\AddOns\\NQT\\ResumeAuto.tga")
+     if AT.AttachSettingsTooltip then
+-        AT.AttachSettingsTooltip(refresh,"Refresh group","Refresh equipped item levels. Nearby inspections resume after combat.")
++        AT.AttachSettingsTooltip(refresh,"Refresh group","Other group members' item levels come from their last successful inspection. Click to refresh. Nearby inspections resume after combat.")
      end
-+    if preserveRoster and (type(anchor)~="string" or not roster[anchor]) then anchor,inside=nil,nil end
-     local pos,targetOffset=0,nil
-     for i,r in ipairs(ordered) do
-         local row=rows[i]
-@@ -337,7 +340,13 @@
-     local maxOffset=math.max(0,pos-math.max(1,window:GetHeight()-textPrefs.tableTop-bottomInset))
-     if finite(oldOffset) then
-         local adjusted=math.min(targetOffset or oldOffset,maxOffset)
--        if adjusted~=oldOffset then scroll:SetVerticalScroll(adjusted) end
-+        if adjusted~=oldOffset then
-+            local fallback=math.min(oldOffset,maxOffset)
-+            if preserveRoster and adjusted~=fallback then
-+                if safe(InCombatLockdown)==false then safe(scroll.SetVerticalScroll,scroll,adjusted)
-+                elseif fallback~=oldOffset then scroll:SetVerticalScroll(fallback) end
-+            else scroll:SetVerticalScroll(adjusted) end
-+        end
-     end
- end
- local function tooltipUnit(t)
-@@ -533,7 +542,7 @@
-                 and pcall(s.EnableKeyboard,s,true) then textPrefs.keyboardOwner=scope end
-         end
-     end
--    paint();paintHover(hoverRoster)
-+    paint(nil,e=="GROUP_ROSTER_UPDATE");paintHover(hoverRoster)
-     if interest() then schedule() end
- end
- local function makeWindow()
+     refresh:SetScript("OnClick",function()
+         -- Keep any in-flight request so a stale reply cannot satisfy a new one.
+--- a/NQT/README.md
++++ b/NQT/README.md
+@@ -104,7 +104,7 @@
+ ## Minimap walking GPS
+ Auto Track draws a thin contour of the actual walkable route to the active quest. It stops drawing inside the objective area and resumes after you move out. It uses the game's task-area flag when available and otherwise uses remaining walking distance: hide at 35 yards, resume beyond 52. Walking guidance pauses during swimming, flying, or taxi rides without clearing the destination. It replans when you are back on foot. The contour updates as you move, follows the route's bends, and is a locally scaled preview rather than the minimap's exact zoom.
+ 
+-When an eligible quest, turn-in or map pin has a verified route, NQT draws the remaining walking path on the minimap. The active pin takes priority over the quest queue and automatic focus. No straight-line substitute is drawn when routing cannot verify a path. A known destination may still show a yard estimate; that estimate is not walking distance. In Rank Quest settings, turn off Routing Engine to release the walking survey and route caches without disabling quest selection. Type /nqt gps for route diagnostics.
++When an eligible quest, turn-in or map pin has a verified route, NQT draws the remaining walking path on the minimap. The active pin takes priority over the quest queue and automatic focus. No straight-line substitute is drawn when routing cannot verify a path. A known destination may still show a yard estimate; that estimate is not walking distance. In Rank Quest settings, turn off Routing Engine to release the walking survey and route caches without disabling quest selection. Type /at gps for route diagnostics.
+ 
+ 
+ 
