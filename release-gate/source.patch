@@ -1,72 +1,99 @@
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -18637,6 +18637,18 @@
-     -- its explicit no-map guard has been decided independently.
-     if w.UpdateDungeonDossier then w:UpdateDungeonDossier(dungeonPrep or selectedHeld and w.mode=="dungeons",
-         selectedQuest,chosen,result,pickupProof,not w.openDungeonPrerequisite and prior or nil,lordaeronCheckCredit) end
-+    -- The legacy BFD place chart still identifies Darkshore quest work.
-+    -- The already-verified entrance area is only for a fallback view.
-+    local bfdEntrance
-+    if w.mode=="dungeons" and chosen and chosen.id=="dungeon:blackfathom deeps"
-+        and chosen.map==1439 and not positive(chosen.artMap)
-+        and not (visitFloor or field(field(dungeonPlan,"arrival"),"inside") or dest or pickupProof
-+            or exteriorBrowse or w.openDungeonPrerequisite
-+            or browseChoice and (browseChoice.pending or browseChoice.recipientChart)) then
-+        local entry=field(dungeonPlan,"entry")
-+        if field(entry,"evidenceKind")=="entrance_area" and field(entry,"mapID")==1440
-+            and validName(field(entry,"name")) then bfdEntrance=entry end
+@@ -18193,7 +18193,7 @@
+     button.dungeonTrackPress=false
+     w.dungeonTrackButton=nil
+ end
+-render=function()
++render=function(reopenArt)
+     local w=guide
+     if not w or not w:IsShown() or AT.db and AT.db.enabled==false then return end
+     local journey=w.batchView and w.batchView:IsShown()
+@@ -19063,6 +19063,18 @@
+         text:SetTextColor(unpack(n>0 and palette.ink or palette.dim))
+         if w.npcOptions[kind] then w.art.hasServiceOptions=true end
+     end
++    -- A deliberate reopen may retry its previously failed interior art
++    -- once. Use only the freshly rendered chart and same character scope.
++    if field(reopenArt,"surface")==w.art and w.mode=="dungeons" and w:IsVisible()
++        and chosen and chosen.id==reopenArt.place and chosen.artMap==reopenArt.map
++        and map==reopenArt.map and viewMap==map and w.art.artKey==reopenArt.key and w.art.baseArt==nil
++        and not (selectedQuest or browseChoice or dest or pinKey or prepMap or dossierLabel or visitFloor) then
++        local fresh,prior=result.levelingOfferIdentity,reopenArt.scope
++        if fresh and fresh.owner==AT.char and fresh.owner==prior.owner and fresh.guid==prior.guid
++            and fresh.faction==prior.faction and fresh.level==prior.level and fresh.rawMapID==prior.rawMapID then
++            w.art.artKey=nil
++        end
 +    end
-     w.mapButton.entranceOnly=nil
-     if selectedHeld and w.mode=="dungeons" and chosen and chosen.kind=="dungeon"
-         and selectedQuest.status=="In log" and selectedQuest.confirmed and selectedQuest.eligible==true
-@@ -18645,7 +18657,7 @@
-         and heldPreview==w.heldBrowse.map and heldPreview==chosen.map
-         and (not w.dungeonDossier or w.dungeonDossierShowing=="quest" and not w.dungeonDossier.focusPhase) then
-         w.mapButton.entranceOnly=true
--        location="Objective map not verified. Entrance: "..w.heldBrowse.root.."."
-+        location="Objective map not verified. Entrance: "..(bfdEntrance and bfdEntrance.name or w.heldBrowse.root).."."
+     art(w.art,map,not exteriorPickup and not (mixedSelection and not heldPreview) and chosen and chosen.kind=="dungeon"
+         and (not selectedHeld or not heldPreview or heldPreview==chosen.artMap),
+         dest,pinKey)
+@@ -19318,7 +19330,7 @@
      end
-     local prePortal
-     if selectedQuest then
-@@ -18840,6 +18852,11 @@
-     if w.lordaeronReadyConflict then recipientProof=nil end
-     if recipientProof then viewMap=recipientProof.recipientChart end
-     if browseChoice and browseChoice.pending and not selectedQuest then viewMap=nil end
-+    if bfdEntrance and not (prepMap or recipientProof or selectedQuest and not w.mapButton.entranceOnly)
-+        and map==chosen.map and viewMap==map then
-+        map,viewMap=bfdEntrance.mapID,bfdEntrance.mapID
-+        w.mapButton.entranceOnly=true
-+    else bfdEntrance=nil end
-     w.mapButton:SetShown(positive(viewMap) and not (selectedQuest and selectedQuest.journeyFailed))
-     w.mapButton.map=viewMap
-     w.mapButton.dungeonPickupProof=pickupProof or nil
-@@ -18848,7 +18865,7 @@
-         or pickupProof.kind=="area" and "Pickup area" or "Lead map")
-         or w.mapButton.entranceOnly and "Entrance map" or "View map")
-     w.mapButton:SetWidth((pickupProof or w.mapButton.entranceOnly) and 94 or 72)
--    w.mapButton.quest=selectedHeld and not w.lordaeronReadyConflict and selectedQuest or nil
-+    w.mapButton.quest=not bfdEntrance and selectedHeld and not w.lordaeronReadyConflict and selectedQuest or nil
-     w.mapButton.pickup=not dungeonPrep and not selectedHeld and selectedQuest and selectedQuest.confirmed
-         and selectedQuest.status=="Pick up" and dest and dest.map==viewMap and selectedQuest.id or nil
-     w.mapButton.recipientProof=recipientProof
-@@ -19018,7 +19035,7 @@
-         w.art.serviceMap=serviceKey
-         w.art.services,w.art.serviceCounts=guideServicePoints(map,w.npcOptions)
+ end
+ end
+-local function update(searchGiverPOI)
++local function update(searchGiverPOI,reopenArt)
+     if not guide or not guide:IsShown() or AT.db and AT.db.enabled==false then return end
+     AT.LevelGuidePartyPreference(guide)
+     local previous=guide.result
+@@ -19329,18 +19341,18 @@
+         guide.result.levelingNearbyParty,guide.result.levelingCatalogSolo=AT.ReadLevelGuideNearbyParty(guide.result)
      end
--    local displayMap=positive(map) and field(mapInfo(map),"name")
-+    local displayMap=bfdEntrance and bfdEntrance.name or positive(map) and field(mapInfo(map),"name")
-     local mapLabel=dossierLabel or w.mapButton.entranceOnly and "DUNGEON ENTRANCE"
-         or prePortal and map==291 and heldPreview==291 and not dest and "DUNGEON OVERVIEW"
-         or prepMap and "PREP AREA" or dungeonPrep and (pickupProof and (pickupProof.kind=="lead" and "LEAD AREA" or "PICKUP AREA")
-@@ -19029,7 +19046,7 @@
-     local mapBand=band
-     local exteriorPickup=positive(map) and (prepMap or pickupProof or dossierLabel and not sameChartPrerequisitePickup)
-         and outdoor(map)==map
--    if chosen and (exteriorPickup or (dest and chosen.kind=="zone" or selectedHeld and heldPreview)
-+    if chosen and not bfdEntrance and (exteriorPickup or (dest and chosen.kind=="zone" or selectedHeld and heldPreview)
-         and map~=chosen.map and map~=chosen.artMap) then
-         local root=outdoor(map) or map
-         if selectedHeld or exteriorPickup then mapBand=nil end
+     AT.RestoreSettledDungeonChain(guide,previous)
+-    render()
++    render(reopenArt)
+     if searchGiverPOI and guide.mode=="questSearch" then
+         local pane=guide.questSearchPanel
+         if pane then pane:RevealCapturedGiverPOI(searchGiverPOI,previous,guide.result) end
+     end
+ end
+-local function queueRefresh(force,navigationOnly)
++local function queueRefresh(force,navigationOnly,reopenArt)
+     if not guide or not guide:IsShown() or AT.db and AT.db.enabled==false then return end
+     if force or not (C_Timer and C_Timer.After) then
+         local full=not navigationOnly or refreshQueued and refreshQueued.full
+         refreshQueued=nil
+-        if full or not guide.result then update() else render() end
++        if full or not guide.result then update(nil,reopenArt) else render() end
+         return
+     end
+     if not navigationOnly and not (refreshQueued and refreshQueued.full) then
+@@ -22528,6 +22540,7 @@
+     if w then
+         safe(AT.InvalidateLevelGuideBagStarts)
+         w:Show()
++        local reopenArt
+         if w.batchView then
+             safe(w.batchView.ForgetClosedBagOffer,w.batchView)
+             local saved=w.closedSection
+@@ -22536,13 +22549,25 @@
+             local resume=same and (saved.name=="rank" and w.batchView:IsShown() and w.batchView:IsTopZonesShown()
+                 or saved.name=="dungeons" and not w.batchView:IsShown() and w.mode=="dungeons"
+                 or saved.name=="questSearch" and not w.batchView:IsShown() and w.mode=="questSearch")
++            if resume and saved.name=="dungeons" and not (w.selectedQuest or w.browseQuest)
++                and w.art.baseArt==nil and w.art.destination==nil and w.art.pinKey==nil then
++                local key,place=w.art.artKey,w.renderedPlaceID
++                local chart=place=="dungeon:deadmines" and key=="291:true" and 291
++                    or place=="dungeon:stockade" and key=="225:true" and 225
++                local scope=w.result and w.result.levelingOfferIdentity
++                if chart and w.mapButton.map==chart and scope and scope.owner==saved.owner
++                    and scope.guid==saved.character and positive(scope.rawMapID)
++                    and (scope.faction=="Alliance" or scope.faction=="Horde") then
++                    reopenArt={surface=w.art,place=place,map=chart,key=key,scope=scope}
++                end
++            end
+             if not resume then
+                 if w.batchView.ShowLeveling then w.batchView:ShowLeveling()
+                 elseif w.batchView.ShowJourney then w.batchView:ShowJourney()
+                 else w.batchView.areaPicker:Hide();w.batchView:Show() end
+             end
+         end
+-        queueRefresh(true)
++        queueRefresh(true,nil,reopenArt)
+         local view=w.batchView
+         local follow=view and view.areaPicker and view.areaPicker.expeditionFollow
+         if follow then follow:ResumeFromWindow() end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -74,8 +101,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2045
-+## Version: 1.5.2046
+-## Version: 1.5.2046
++## Version: 1.5.2047
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
