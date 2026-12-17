@@ -1043,6 +1043,90 @@ local function sameClearTarget(a,b)
         and (a.kind~="native" or a.revision==b.revision)
 end
 
+-- A directly numbered Stock zone on the other world is a separate
+-- destination only while the local Journey is standing on verified ground.
+-- This receipt lives inside a single world-map Clear click, never a route tick.
+local function remoteStockJourneyScene(maps,map,native)
+    local info,pose,forward,body=maps.GetMapInfo,maps.GetPlayerMapPosition,maps.GetWorldPosFromMapPos,UnitPosition
+    local best,back,make=maps.GetBestMapForUnit,maps.GetMapPosFromWorldPos,CreateVector2D
+    local ground,cold=AT.IsRecoveredWaypointOriginGround,AT.IsBundledColdOutdoorPin
+    local get,has,drop=maps.GetUserWaypoint,maps.HasUserWaypoint,maps.ClearUserWaypoint
+    local stock,rev,frame=nativeRoutingOwner,nativePinPlacementRevision,WorldMapFrame
+    local buildReader,sideReader=GetBuildInfo,UnitFactionGroup
+    local _,build=safe(buildReader)
+    local side=safe(sideReader,"player")
+    if not (stock and rawequal(stock.maps,maps) and rawequal(stock.owner,AT.char)
+        and rawequal(stock.get,get) and rawequal(stock.has,has)
+        and type(get)=="function" and type(has)=="function" and type(drop)=="function"
+        and frame and safe(frame.IsVisible,frame)==true and safe(frame.GetMapID,frame)==native.map
+        and clean(build) and (build=="71139" or build=="71309" or build=="71346")
+        and clean(side) and (side=="Horde" or side=="Alliance")) then return end
+    local types=Enum and Enum.UIMapType
+    local zone,continent=types and types.Zone or 3,types and types.Continent or 2
+    local function metadata(id,kind)
+        local m=safe(info,id)
+        local i,t,p
+        if clean(m) and type(m)=="table" then
+            i,t,p=rawget(m,"mapID"),rawget(m,"mapType"),rawget(m,"parentMapID")
+        end
+        if finite(i) and i==id and finite(t) and t==kind and finite(p) then return p end
+    end
+    local root,other=metadata(map,zone),metadata(native.map,zone)
+    if not (root==1414 and other==1415 or root==1415 and other==1414) then return end
+    local world,remote=root==1415 and 0 or 1,other==1415 and 0 or 1
+    local function off(reader,...)
+        local v=safe(reader,...)
+        return clean(v) and v==false
+    end
+    local function current(after,expectedBody)
+        if not (rawequal(C_Map,maps) and rawequal(frame,WorldMapFrame)
+            and rawequal(body,UnitPosition) and rawequal(make,CreateVector2D)
+            and rawequal(maps.GetMapInfo,info) and rawequal(maps.GetBestMapForUnit,best)
+            and rawequal(maps.GetPlayerMapPosition,pose) and rawequal(maps.GetWorldPosFromMapPos,forward)
+            and rawequal(maps.GetMapPosFromWorldPos,back) and rawequal(maps.GetUserWaypoint,get)
+            and rawequal(maps.HasUserWaypoint,has) and rawequal(maps.ClearUserWaypoint,drop)
+            and rawequal(ground,AT.IsRecoveredWaypointOriginGround) and rawequal(cold,AT.IsBundledColdOutdoorPin)
+            and rawequal(buildReader,GetBuildInfo) and rawequal(sideReader,UnitFactionGroup)
+            and rawequal(stock.owner,AT.char)
+            and (not after and rev==nativePinPlacementRevision and rawequal(stock,nativeRoutingOwner)
+                or after and nativeRoutingOwner==nil
+                    and (rev==nativePinPlacementRevision or rev+1==nativePinPlacementRevision))) then return end
+        local _,version=safe(buildReader)
+        local faction,chart,view=safe(sideReader,"player"),safe(best,"player"),safe(frame.GetMapID,frame)
+        if not (clean(version) and version==build and clean(faction) and faction==side
+            and safe(frame.IsVisible,frame)==true and finite(view) and view==native.map
+            and verifiedOutdoors() and off(InCombatLockdown) and off(UnitOnTaxi,"player")
+            and off(IsSwimming) and off(IsFlying) and off(IsFalling)
+            and off(UnitIsDeadOrGhost,"player") and off(UnitInVehicle,"player")
+            and finite(chart) and chart==map and metadata(map,zone)==root and metadata(native.map,zone)==other
+            and metadata(root,continent)==947 and metadata(other,continent)==947) then return end
+        local px,py,pz,area=safe(body,"player")
+        if not (finite(px) and finite(py) and finite(pz) and finite(area) and area==world
+            and (not expectedBody or (px-expectedBody.x)^2+(py-expectedBody.y)^2<=.10^2
+                and math.abs(pz-expectedBody.z)<=.10)) then return end
+        local p=safe(pose,map,"player")
+        local u,v
+        if clean(p) and p then u,v=safe(function()return p:GetXY()end) end
+        local origin={map=map,x=u,y=v}
+        if not goodPlace(origin) or u==0 and v==0 then return end
+        local w,o=safe(forward,map,p)
+        local x,y
+        if clean(o) and o then x,y=safe(function()return o:GetXY()end) end
+        if not (finite(w) and w==world and finite(x) and finite(y)
+            and (x-px)^2+(y-py)^2<=.10^2 and isExactWorldOrigin(maps,world,o,map,u,v)
+            and safe(ground,origin,world,px,py,pz)==true) then return end
+        if not after then
+            local dst,point=safe(forward,native.map,safe(make,native.x,native.y))
+            if not (finite(dst) and dst==remote and clean(point) and point
+                and isExactWorldOrigin(maps,remote,point,native.map,native.x,native.y)
+                and safe(cold,native,remote)==true) then return end
+        end
+        return {x=px,y=py,z=pz}
+    end
+    local initial=current(false)
+    if initial then return function()return current(true,initial)~=nil end end
+end
+
 local function separateJourneyBehindStockPin(native)
     local char,db,maps=AT.char,AT.db,C_Map
     local current=maps and maps.GetBestMapForUnit
@@ -1060,8 +1144,29 @@ local function separateJourneyBehindStockPin(native)
         local chart,combat=safe(current,"player"),safe(InCombatLockdown)
         return finite(chart) and chart==map and verifiedOutdoors() and clean(combat) and combat==false
     end
-    if not (finite(id) and id>0 and goodPlace(guide) and map==native.map
-        and (math.abs(x-native.x)>=.0001 or math.abs(y-native.y)>=.0001) and currentScene()) then return end
+    if not (finite(id) and id>0 and goodPlace(guide)) then return end
+    local remote,recheck
+    if map==native.map then
+        if not ((math.abs(x-native.x)>=.0001 or math.abs(y-native.y)>=.0001) and currentScene()) then return end
+    else
+        local epoch,owner,get,has,drop=nativePinPlacementRevision,nativeRoutingOwner,
+            maps.GetUserWaypoint,maps.HasUserWaypoint,maps.ClearUserWaypoint
+        local function sameButtonOwner()
+            return nativePinPlacementRevision==epoch and rawequal(nativeRoutingOwner,owner)
+                and rawequal(C_Map,maps) and rawequal(AT.char,char)
+                and rawequal(maps.GetUserWaypoint,get) and rawequal(maps.HasUserWaypoint,has)
+                and rawequal(maps.ClearUserWaypoint,drop)
+        end
+        remote=safe(remoteStockJourneyScene,maps,map,native)
+        if not remote then return end
+        recheck=function()
+            if not sameButtonOwner() then return false end
+            -- Click-only recheck: a pin can change before its native event
+            -- arrives while external map readers certify the old context.
+            local raw=rawNativeWaypoint()
+            return raw and raw.map==native.map and raw.x==native.x and raw.y==native.y and sameButtonOwner()
+        end
+    end
     local town=safe(AT.IsActiveTownServiceWaypoint,native)
     if not clean(town) or town~=false then return end
     local witness=safe(capture,id,guide)
@@ -1069,10 +1174,11 @@ local function separateJourneyBehindStockPin(native)
     return function()
         if not (rawequal(char,AT.char) and rawequal(db,AT.db) and db.enabled~=false and db.showQuestRoute~=false
             and rawequal(maps,C_Map) and rawequal(current,maps.GetBestMapForUnit) and stockOnly()
-            and rawequal(capture,AT.CaptureLevelGuideJourneyWalk) and currentScene()) then return end
+            and rawequal(capture,AT.CaptureLevelGuideJourneyWalk)
+            and (remote and remote() or not remote and currentScene())) then return end
         local valid=safe(witness)
         return clean(valid) and valid==true
-    end
+    end,recheck
 end
 
 local function canClearOpenMapPin(owner)
@@ -1122,9 +1228,12 @@ function AT.ClearNavigationWaypoint(expectedNative,allowOpenMap,displayedTarget,
     if hasNative then
         -- Clear the displayed, different stock pin. An independently
         -- tracked local Journey pickup was only paused by that pin.
-        local journey=allowOpenMap==true and not expectedNative and displayedTarget
-            and displayedTarget.kind=="native" and native and separateJourneyBehindStockPin(native)
-        if displayedTarget and displayedTarget.kind=="native" and displayedTarget.revision~=nativePinPlacementRevision then
+        local journey,recheck
+        if allowOpenMap==true and not expectedNative and displayedTarget and displayedTarget.kind=="native" and native then
+            journey,recheck=separateJourneyBehindStockPin(native)
+        end
+        if recheck and safe(recheck)~=true
+            or displayedTarget and displayedTarget.kind=="native" and displayedTarget.revision~=nativePinPlacementRevision then
             clearing=nil
             return false
         end

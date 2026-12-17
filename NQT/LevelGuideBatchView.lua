@@ -12065,9 +12065,16 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         elseif q then view(q,frame.nextStatus) end
     end)
     frame.mapNext:ClearAllPoints();frame.mapNext:SetPoint("TOPRIGHT",frame,"TOPRIGHT",-14,-48)
-    frame.browseCurrent=theme.button(frame,"Browse zone",95,22,0,0,function()
-        if not (w:IsShown() and frame:IsShown() and frame.browseCurrent:IsShown()
-            and frame.areaPicker and not frame.areaPicker:IsShown() and w.ShowJourneyAreaInBrowser) then return end
+    frame.browseCurrent=theme.button(frame,"Browse zone",95,22,0,0,function(b,mouse)
+        local press=b.atlasPress
+        b.atlasPress=nil
+        if mouse and mouse~="LeftButton" then return end
+        if frame.areaPicker and frame.areaPicker:IsShown() then
+            if frame.OpenAtlasBrowseZone then frame:OpenAtlasBrowseZone(b,press) end
+            return
+        end
+        if press~=nil or not (w:IsShown() and frame:IsShown() and b:IsShown()
+            and frame.areaPicker and w.ShowJourneyAreaInBrowser) then return end
         -- The label requests the current zone, not the previously cached
         -- one. A zone-boundary event may still be queued when clicked.
         if refreshEvidence() then
@@ -12082,6 +12089,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         frame:Update()
     end)
     frame.browseCurrent:ClearAllPoints();frame.browseCurrent:SetPoint("TOPRIGHT",frame,"TOPRIGHT",-14,-48)
+    frame.browseCurrent:SetScript("OnMouseDown",function(b,mouse)
+        b.atlasPress=nil
+        if mouse=="LeftButton" and b.atlasDocked then b.atlasPress=b.atlasZone or false end
+    end)
     local function reviewTurnIn(expect,openMap)
         local _,owner=resolve()
         if not expect or owner~=expect.owner or (current and current.record)~=expect.record or not refreshEvidence() then return end
@@ -14381,6 +14392,68 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end
     local emptyPane=dynamic and newPlannerEmptyPane(areaPicker,w,frame,canvas,theme)
     areaPicker.recovery=emptyPane
+    -- The Atlas paints inside the opaque area picker, not its legacy sibling
+    -- beneath it. The empty workspace owns an otherwise unoccupied footer.
+    function frame:PaintAtlasBrowseZone(guideKey,height)
+        local b,s=self.browseCurrent,w.result
+        local stamp=s and s.levelingOfferIdentity
+        local map=s and s.currentMap
+        local scope=self.levelingUnlockScope
+        if not (emptyPane and emptyPane:IsShown() and scope and guideKey and stamp
+            and emptyPane.census==s and emptyPane.mode=="leveling"
+            and emptyPane.owner==AT.char and emptyPane.character==guideKey
+            and stamp.owner==AT.char and stamp.guid==guideKey
+            and (stamp.faction=="Alliance" or stamp.faction=="Horde")
+            and id(s.level) and s.level==stamp.level and id(map)
+            and map==s.rawPlayerMap and map==stamp.rawMapID and s.currentPlaceID=="zone:"..map
+            and canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT>=b:GetWidth()+28
+            and height>=14+emptyPane:GetHeight()+AREA_FOOTER_INSET+AREA_BUTTON_HEIGHT+AREA_FOOTER_GAP) then return end
+        if not b.atlasDocked then
+            b:SetParent(areaPicker)
+            b:SetFrameLevel(areaPicker:GetFrameLevel()+1)
+            b:ClearAllPoints()
+            b:SetPoint("BOTTOMRIGHT",areaPicker,"BOTTOMRIGHT",-14,AREA_FOOTER_INSET)
+            b:SetHeight(AREA_BUTTON_HEIGHT)
+            b.atlasDocked=true
+        end
+        b.atlasZone={result=s,stamp=stamp,map=map,scope=scope}
+        if not b:IsShown() then b:Show() end
+        return true
+    end
+    function frame:OpenAtlasBrowseZone(b,press)
+        local shown=b.atlasZone
+        local function modal()
+            for _,native in ipairs({_G.WorldMapFrame or false,_G.QuestFrame or false,_G.GossipFrame or false}) do
+                if native and read(native.IsVisible or native.IsShown,native)~=false then return true end
+            end
+            return w.partyMenu and w.partyMenu:IsShown() or w.scaleMenu and w.scaleMenu:IsShown()
+        end
+        local function owns()
+            return b:IsVisible() and emptyPane:IsVisible() and w:IsVisible() and self:IsVisible()
+                and self.areaMode=="leveling" and self.levelingUnlockScope==shown.scope
+                and not (self.dungeonManualOwner or planBoard and planBoard:IsShown() or modal())
+                and shown.stamp.owner==AT.char
+        end
+        if not (shown and shown.result==w.result and shown.stamp==shown.result.levelingOfferIdentity
+            and not (press==false or press and (press.result~=shown.result or press.scope~=shown.scope))
+            and owns() and type(w.RefreshJourneyEvidence)=="function" and w.ShowJourneyAreaInBrowser
+            and characterKey()==shown.stamp.guid
+            and read(UnitFactionGroup,"player")==shown.stamp.faction
+            and read(AT.GetLiveLevelGuideLevel)==shown.stamp.level
+            and read(C_Map and C_Map.GetBestMapForUnit,"player")==shown.map
+            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false) then return end
+        -- Use the existing owner-checked, deliberate Browse refresh. Never
+        -- retarget an old mouse gesture to the next zone or character.
+        if read(w.RefreshJourneyEvidence,w,shown.stamp.level,shown.stamp)~=true or not owns() then return end
+        local fresh=w.result
+        if fresh.currentMap~=shown.map or fresh.currentPlaceID~=shown.result.currentPlaceID then return end
+        for _,p in ipairs(fresh.places or {}) do
+            if p.kind=="zone" and p.id==fresh.currentPlaceID and p.map==shown.map then
+                w.ShowJourneyAreaInBrowser(p)
+                return
+            end
+        end
+    end
     local function sameExteriorPrep(a,b)
         return a and b and a.questID==b.questID and a.place.id==b.place.id and a.quest.name==b.quest.name
             and a.owner==b.owner and a.guid==b.guid and a.faction==b.faction and a.level==b.level
@@ -15960,6 +16033,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         return {name=q.name,actor=actor}
     end
     local function updateAreas(guideKey)
+        local browse=frame.browseCurrent
+        browse.atlasZone=nil
         frame.mainOutdoorDungeonWatch=nil
         if emptyPane then
             emptyPane.finalMarkerApproach=nil
@@ -16167,6 +16242,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             areaTitle:SetWidth(math.max(200,canvas:GetWidth()-290));areaTitle:SetWordWrap(false)
         end
         if desk and planner and selected then
+            if browse:IsShown() then browse:Hide() end
             if acceptedField and selected.confirmed>(selected.pickupZero or 0) then frame.acceptedAtlasField=nil end
             -- The selected Atlas returns before the Top 10 controls below.
             -- Do not carry a preview-only footer or its mode into Leveling.
@@ -16355,6 +16431,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or top and not selected and not capped and #output>0 and
             ("Level %d  |  Ranked by quest XP, verified steps, effort, and level fit."):format(w.result.level)
             or availabilityHint(areas,selected,capped))
+        local atlasBrowseEmpty=false
         if emptyPane and prospectView and not selected and #output==0 then
             areaTitle:Hide();areaHint:Hide();areaProgress:Hide();areaBack:SetShown(top)
             -- Keep the wider Top 10 back control and pane outside one another.
@@ -16525,6 +16602,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 emptyPane.next:SetText("The guide won't pick up a quest, move you or change your map pin.")
             end
             if planner then emptyPane:PaintLatestAward(frame:FormatMainTurnIn(frame.mainTurnIn)) end
+            atlasBrowseEmpty=planner and knownLocation and not (frame.dungeonManualOwner or chapterReview
+                or capacityHandIn or partyWork or autoNext or payout or nearbyFinish or afterRun or finalObjective
+                or frame.nearbyExteriorPrep or gate or outdoorWork or bag or heldReview or dungeonPlan or continueField
+                or emptyPane.destination=="known_remote" or planBoard and planBoard:IsShown())
         end
         local comparing=top and not selected and not recordedOnly and #output>0
         comparison:SetShown(comparing)
@@ -16535,6 +16616,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             comparison.catalogJourneySnapshot,comparison.catalogJourneyAreas,comparison.catalogJourneyPlan=nil,nil,nil
         end
         local frameHeight=canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM
+        if not (atlasBrowseEmpty and frame:PaintAtlasBrowseZone(guideKey,frameHeight)) and browse:IsShown() then
+            browse:Hide()
+        end
         local available=frameHeight-AREA_FOOTER_INSET-AREA_BUTTON_HEIGHT-AREA_FOOTER_GAP-AREA_ROW_TOP-AREA_ROW_HEIGHT
         local slots=math.max(1,math.min(PAGE,1+math.floor(available/AREA_ROW_STRIDE)))
         if slots~=areaPageSize then
@@ -16889,6 +16973,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local m,key,canSave=resolve()
         if frame.chart then frame.chart:SetShown(not areaPicker:IsShown()) end
         if areaPicker:IsShown() then updateAreas(key);return end
+        if frame.browseCurrent.atlasDocked then
+            local b=frame.browseCurrent
+            b.atlasDocked,b.atlasZone=nil,nil
+            b:SetParent(frame)
+            b:SetFrameLevel(frame:GetFrameLevel()+1)
+            b:SetHeight(22)
+        end
         local frameHeight=canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM
         local slots=math.max(1,math.min(PAGE,1+math.floor((frameHeight-JOURNEY_ROW_TOP-JOURNEY_ROW_HEIGHT)/JOURNEY_ROW_STRIDE)))
         if slots~=journeyPageSize then
