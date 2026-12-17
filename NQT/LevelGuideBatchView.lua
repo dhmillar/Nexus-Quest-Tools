@@ -2160,6 +2160,35 @@ local function areaLessCatalogChart(q,place,snapshot)
     return rule[1]
 end
 
+-- These seven exact one-time relationships change recorded planning only.
+-- Forever singleton prerequisites corroborated by independent in-game offer
+-- observations: QuestieDB v1.1.14 (f4ea75ca, a4c54254). The NPC and chart
+-- joins below use NQT's own signed starter rows, not third-party positions.
+local recordedCatalogParents={
+    [4285]={4284,1449,9117,0}, [4287]={4284,1449,9117,0}, [4288]={4284,1449,9117,0},
+    [4491]={4492,1449,9999,0}, [4506]={4505,1448,9996,2}, [4507]={4496,1446,5594,0},
+    [4301]={4289,1449,9619,0},
+}
+local function paidRecordedCatalogParent(rule,snapshot,place,q,giver)
+    local parent,chart,npc,factionSide=rule[1],rule[2],rule[3],rule[4]
+    local stamp=snapshot.levelingOfferIdentity
+    local side=stamp and (stamp.faction=="Alliance" and 1 or stamp.faction=="Horde" and 2)
+    local paid,listed,pending=snapshot.completed,snapshot.listedQuestIDs,snapshot.pendingAccepted
+    if not (side and (factionSide==0 or side==factionSide) and stamp.owner==AT.char
+        and ordinary(stamp.guid) and type(stamp.guid)=="string" and stamp.guid:match("^Player%-%d+%-%x+$")
+        and stamp.level==snapshot.level and stamp.rawMapID==snapshot.rawPlayerMap
+        and paid and paid[parent]==true and not (listed and listed[parent] or pending and pending[parent])
+        and place.id=="zone:"..chart and place.map==chart
+        and giver.map==chart and giver.npc==npc and giver.entity==npc) then return false end
+    local data=AT.ForeverLevelGuideQuests
+    local identity=data and data[q.id]
+    local starts=AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q.id]
+    local start=starts and #starts==1 and starts[1]
+    return not not (identity and identity[4]==0 and identity[9]==q.name and start
+        and start[1]==chart and start[4]==factionSide and start[5]==npc
+        and giver.x==start[2] and giver.y==start[3] and giver.name==start[6])
+end
+
 function AT.BuildLevelingProspects(snapshot)
     local level=snapshot and snapshot.level
     if not id(level) or level>=60 then return {},{} end
@@ -2258,6 +2287,10 @@ function AT.BuildLevelingProspects(snapshot)
                         and type(g.x)=="number" and g.x>0 and g.x<1 and type(g.y)=="number" and g.y>0 and g.y<1
                         and state.held==false
                         and read(C_QuestLog and C_QuestLog.IsRepeatableQuest,q.id)~=true
+                    if recorded then
+                        local rule=recordedCatalogParents[q.id]
+                        if rule then recorded=paidRecordedCatalogParent(rule,snapshot,p,q,g) end
+                    end
                     local new=(offer or recorded) and state.turnedIn==false and state.eligible~=false and state.held~=true
                     local fee=new and offer and not q.levelingCentaurPayout
                         and read(AT.GetLevelingForecastFee,snapshot,q,offer,feeChecks)

@@ -103,6 +103,9 @@ local function classOfTitle(title)
     if t:find("armor",1,true) or t:find("armour",1,true) then return "armor" end
 end
 local aliases={food="vendor",general="vendor",ammunition="vendor",reagent="vendor",weapons="vendor",armor="vendor"}
+local merchantRoleOrder={"general","ammunition","food","reagent","weapons","armor"}
+local merchantRoleLabel={general="General goods",ammunition="Ammo",food="Food & drink",reagent="Reagents",
+    weapons="Weapons",armor="Armor"}
 local index
 local function displayName(name)
     if type(name)~="string" or name=="" or name:match("^%?+$") then return end
@@ -143,7 +146,7 @@ local function dataset()
     for _,r in ipairs(AT.TownServiceData or {}) do
         if r.id and not r.object and displayName(r.name) then exactNames[r.id]=r.name end
     end
-    local function add(map,id,name,role,x,y,faction,group,capital,shop,trainerBuild,repairBuild,merchantBuild)
+    local function add(map,id,name,role,x,y,faction,group,capital,shop,trainerBuild,repairBuild,merchantBuild,publishedMerchant)
         if not byRole[role] or not point(map,x,y) then return end
         local native=verifiedNative and id and verifiedNative[id]
         local generic=clean(group)
@@ -167,12 +170,14 @@ local function dataset()
         local k=table.concat({map,role,actorKey,math.floor(x*10000+.5),math.floor(y*10000+.5),faction or 0,groupKey},":")
         if seen[k] then return end
         seen[k]=true
-        local row={map=map,id=id,name=name,role=role,x=x,y=y,faction=faction or 0,group=group,city=capital,shop=shop,trainerBuild=trainerBuild,repairBuild=repairBuild,merchantBuild=merchantBuild}
+        local row={map=map,id=id,name=name,role=role,x=x,y=y,faction=faction or 0,group=group,city=capital,
+            shop=shop,trainerBuild=trainerBuild,repairBuild=repairBuild,merchantBuild=merchantBuild,
+            publishedMerchantRole=publishedMerchant and aliases[role]=="vendor" and finite(id) and id>0 and role or nil}
         list[#list+1]=row
         local m=byMap[map] or {};byMap[map]=m;m[#m+1]=row
     end
     for _,r in ipairs(AT.TownServiceData or {}) do
-        add(r.map,r.id,r.name,r.role,r.x,r.y,r.faction,r.group,r.city,r.shop)
+        add(r.map,r.id,r.name,r.role,r.x,r.y,r.faction,r.group,r.city,r.shop,nil,nil,nil,not r.object)
     end
     for id,r in pairs(verifiedNative or {}) do
         add(r[5],id,r[1],r[2],r[6],r[7],r[4],r[3],nil,nil,b)
@@ -544,8 +549,10 @@ local function searchTownServices(role,group,single,receipt)
     local filter=clean(group)
     local best,near,bySpecialty,seen=nil,{}, {}, {}
     local rankByNPC,anonymous={},{}
-    local function less(a,b)
-        if a.rank~=b.rank then return a.rank<b.rank end
+    local merchantFallback=not single and role=="vendor" and filter=="" and continent and faction>0 and {} or nil
+    local function less(a,b,ar,br)
+        ar,br=ar or a.rank,br or b.rank
+        if ar~=br then return ar<br end
         if a.name~=b.name then return a.name<b.name end
         if a.map~=b.map then return a.map<b.map end
         if a.x~=b.x then return a.x<b.x end
@@ -569,6 +576,21 @@ local function searchTownServices(role,group,single,receipt)
         local localOnly=continent==nil
         if not distance then distance=distanceOnChart(r);localOnly=true end
         if not finite(distance) then return end
+        if merchantFallback then
+            if distance<=searchRadius^2 then
+                merchantFallback=nil -- No distant additions when any qualifying merchant is nearby.
+            elseif not localOnly and r.faction==faction and r.publishedMerchantRole then
+                -- Keep typed provenance even when the generic alias for this
+                -- exact NPC and placement has already entered the ordinary list.
+                local k=r.publishedMerchantRole
+                local old=merchantFallback[k]
+                if not old then
+                    merchantFallback[k]={row=r,rank=distance}
+                elseif less(r,old.row,distance,old.rank) then
+                    old.row,old.rank=r,distance
+                end
+            end
+        end
         local key=table.concat({r.map,r.id and r.id>0 and r.id or r.name,("%.4f"):format(r.x),("%.4f"):format(r.y),specialty or ""},":")
         if seen[key] then return end
         seen[key]=true
@@ -621,7 +643,35 @@ local function searchTownServices(role,group,single,receipt)
     if not single and #near==0 then
         for _,row in pairs(bySpecialty) do near[#near+1]=row end
     end
-    if #near==0 then near[1]=best end
+    if #near==0 then
+        near[1]=best -- Always preserve the original overall result, even if untyped.
+        if merchantFallback then
+            for _,roleName in ipairs(merchantRoleOrder) do
+                local witness=merchantFallback[roleName]
+                if witness then
+                    local r=witness.row
+                    local row
+                    for _,known in ipairs(near) do
+                        if known.id==r.id and known.map==r.map and known.x==r.x and known.y==r.y then
+                            row=known;break
+                        end
+                    end
+                    if not row then
+                        row={map=r.map,id=r.id,name=r.name,role=r.role,group=r.group,x=r.x,y=r.y,
+                            rank=witness.rank,trainerBuild=r.trainerBuild,repairBuild=r.repairBuild,merchantBuild=r.merchantBuild,
+                            additionalMerchant=true}
+                        near[#near+1]=row
+                    end
+                    local label=merchantRoleLabel[roleName]
+                    row.merchantRoles=row.merchantRoles and row.merchantRoles.." / "..label or label
+                    near.merchantFallback=true
+                end
+            end
+            if near.merchantFallback then
+                for _,row in ipairs(near) do row.distantMerchant=true end
+            end
+        end
+    end
     table.sort(near,less)
     for _,row in ipairs(near) do
         row.distance=math.sqrt(row.rank)
@@ -1118,12 +1168,19 @@ local function renderResultRows()
                 b:HookScript("OnEnter",function(self)
                     local r=self.result
                     local build=r and (r.trainerBuild or r.repairBuild or r.merchantBuild)
-                    if not build or not GameTooltip then return end
+                    local distant=r and r.distantMerchant
+                    if not (build or distant) or not GameTooltip then return end
                     GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
                     GameTooltip:SetText(r.name)
-                    local evidence=r.trainerBuild and "Training menu" or r.repairBuild and "Equipment repair" or "Merchant menu"
-                    GameTooltip:AddLine(evidence.." observed on Forever "..build..".",.78,.86,.94,true)
-                    GameTooltip:AddLine(r.merchantBuild and "Recorded location; current stock not checked." or "Recorded location, not live tracking.",.68,.78,.85,true)
+                    if build then
+                        local evidence=r.trainerBuild and "Training menu" or r.repairBuild and "Equipment repair" or "Merchant menu"
+                        GameTooltip:AddLine(evidence.." observed on Forever "..build..".",.78,.86,.94,true)
+                        GameTooltip:AddLine(r.merchantBuild and "Recorded location; current stock not checked." or "Recorded location, not live tracking.",.68,.78,.85,true)
+                    end
+                    if distant then
+                        if r.merchantRoles then GameTooltip:AddLine("Recorded roles: "..r.merchantRoles,.78,.86,.94,true) end
+                        GameTooltip:AddLine("Nearest by map distance, not a verified route.",.68,.78,.85,true)
+                    end
                     GameTooltip:Show()
                 end)
                 b:HookScript("OnLeave",closeRecordedTip)
@@ -1138,16 +1195,23 @@ local function renderResultRows()
         end
         b.distance:SetText(not lastConfirmed and finite(r.distance) and (math.floor(r.distance+.5).." yd") or "")
         if b.title.SetWordWrap then b.title:SetWordWrap(false);b.detail:SetWordWrap(false) end
-        if b.result~=r and b.result and (b.result.trainerBuild or b.result.repairBuild or b.result.merchantBuild) and GameTooltip
+        if b.result~=r and b.result and (b.result.trainerBuild or b.result.repairBuild or b.result.merchantBuild
+            or b.result.distantMerchant) and GameTooltip
             and GameTooltip.IsOwned and GameTooltip:IsOwned(b) then GameTooltip:Hide() end
         b.title:SetText(r.name)
         if not lastConfirmed or b.result~=r then
             local area
             if not lastConfirmed then
-                local destination=call(C_Map and C_Map.GetMapInfo,r.map)
-                area=r.map~=map and field(destination,"name")
+                if r.additionalMerchant then
+                    -- An added fallback row must not trigger extra native map lookups.
+                    local knownCity=cities[r.map]
+                    area=r.map~=map and knownCity and knownCity.name
+                else
+                    local destination=call(C_Map and C_Map.GetMapInfo,r.map)
+                    area=r.map~=map and field(destination,"name")
+                end
             end
-            local specialty=trainerSpecialty(r)
+            local specialty=r.merchantRoles or trainerSpecialty(r)
             b.detail:SetText((specialty and (specialty.."  ·  ") or "")..(r.classicReference and "Classic location: " or "")
                 ..("%.1f, %.1f"):format(r.x*100,r.y*100)
                 ..(type(area)=="string" and ("  ·  "..area) or not specialty and r.group and ("  ·  "..r.group) or ""))
@@ -1427,6 +1491,7 @@ render=function(repeatSearch,newSearch,zoneChanged)
     elseif selected and (not results or #results==0) then status:SetText(searching and searchError or "No verified destination nearby.")
     elseif not selected then status:SetText(searching and "Choose a category." or "Choose a service, then click an NPC.")
     elseif searching and searchRetries then status:SetText("Updating player position…")
+    elseif searching and list.merchantFallback then status:SetText(shown.." · Nearest by map distance")
     elseif searching then status:SetText(shown.." "..(shown==1 and "match" or "matches").." · Click to track")
     else status:SetText(shown.." "..(shown==1 and "destination" or "destinations").." · Click to track") end
 end
