@@ -3788,6 +3788,12 @@ function AT.BuildLevelGuide(playerLevel,size)
                 result=true
             end
         end
+        -- The selected Onyxia item-start detail must distinguish the
+        -- exact negative from an omission in bulk completion history.
+        if result==false then
+            if q==4242 then fieldPoints.onyxiaParentUnpaid=true
+            elseif q==4264 then fieldPoints.onyxiaNoteUnpaid=true end
+        end
         if result==nil and historyLoaded then result=false end
         completed[q]=result
         return result
@@ -5873,6 +5879,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         levelingOpenDungeonMenus=fieldPoints.paidDungeonMenuReviews,
         completed=completed,historyLoaded=historyLoaded,pendingAccepted=pending,readyTurnInsHere=readyTurnInsHere,readyTurnInsElsewhere=readyTurnInsElsewhere,
         levelingLocalHeldPhases=levelingLocalHeldPhases,levelingHeldStanding=levelingHeldStanding,retiredPending=retired,hiddenQuestIDs=hiddenQuestIDs,woolPair=woolPair,woolTier=woolTier,silkPair=silkPair,silkTier=silkTier,capturedPOIs=capturedPOIs,capturedReadyPOIs=capturedReadyPOIs,
+        onyxiaNotePrerequisiteUnpaid=fieldPoints.onyxiaParentUnpaid and fieldPoints.onyxiaNoteUnpaid or nil,
         pendingLogSlots=pendingLogSlots,listedQuestCount=listedQuestCount,listedQuestIDs=listedQuestIDs,carriedStarts=carriedStarts,pickupCapacity=pickupCapacity,
         duplicateListedQuestIDs=fieldPoints.duplicateListedQuestIDs,
         paymentDialog=currentArea and currentArea.paymentDialog,
@@ -18485,6 +18492,15 @@ render=function()
                     or dungeonPlan.next.kind=="quest_preparation" or dungeonPlan.next.kind=="check_remaining")
                 and dungeonPlan.next.label or "Check the remaining items in your quest log.")
             or prior and dungeonPlan.prerequisiteInHeadline and prior.label
+            or selectedQuest.id==4264 and browseChoice and not browseChoice.pending
+                and scope and dungeonPlan and dungeonPlan.onyxiaNoteScope==scope
+                and browseChoice.owner==scope.owner and browseChoice.guid==scope.guid
+                and not (pickupProof or w.dungeonDossierChain or w.openDungeonPrerequisite or w:HasQueuedGuideCensus())
+                and w.dungeonDossier and w.dungeonDossier.focus==selectedQuest.id
+                and w.dungeonDossier.status=="Availability unknown"
+                and field(w.dungeonDossier.itemStarter,"id")==11446
+                and field(w.dungeonDossier.itemStarter,"carried")==false
+                and "Turn in Abandoned Hope before looking for the note."
             or selectedQuest.dungeonReference and w.dungeonDossier and w.dungeonDossier.status
             or accessAction or contact or step and step.kind~="scout" and step.label
             or selectedQuest.levelingReputationHint

@@ -287,17 +287,20 @@ local function rowTextLayout(row,width)
     atText(row.value,width-8-valueWidth,4,valueWidth)
     return math.max(23,8+math.max(textHeight(row.name,nameWidth),textHeight(row.value,valueWidth)))
 end
-paint=function(geometryOnly)
+paint=function(geometryOnly, rosterAnchor)
     if not shown(window) then return end
     local oldOffset=safe(scroll.GetVerticalScroll,scroll)
+    local preserveRoster=rosterAnchor==true and not geometryOnly and finite(oldOffset) and oldOffset>0
+        and safe(window.IsVisible,window)==true
     local anchor,inside
-    if geometryOnly and finite(oldOffset) and oldOffset>0 then
+    if (geometryOnly or preserveRoster) and finite(oldOffset) and oldOffset>0 then
         for _,r in ipairs(rows) do
             if r:IsShown() and r.nqtY and r.nqtY<=oldOffset and r.nqtY+r:GetHeight()>oldOffset then
                 anchor,inside=r.owner,oldOffset-r.nqtY;break
             end
         end
     end
+    if preserveRoster and (type(anchor)~="string" or not roster[anchor]) then anchor,inside=nil,nil end
     local pos,targetOffset=0,nil
     for i,r in ipairs(ordered) do
         local row=rows[i]
@@ -337,7 +340,13 @@ paint=function(geometryOnly)
     local maxOffset=math.max(0,pos-math.max(1,window:GetHeight()-textPrefs.tableTop-bottomInset))
     if finite(oldOffset) then
         local adjusted=math.min(targetOffset or oldOffset,maxOffset)
-        if adjusted~=oldOffset then scroll:SetVerticalScroll(adjusted) end
+        if adjusted~=oldOffset then
+            local fallback=math.min(oldOffset,maxOffset)
+            if preserveRoster and adjusted~=fallback then
+                if safe(InCombatLockdown)==false then safe(scroll.SetVerticalScroll,scroll,adjusted)
+                elseif fallback~=oldOffset then scroll:SetVerticalScroll(fallback) end
+            else scroll:SetVerticalScroll(adjusted) end
+        end
     end
 end
 local function tooltipUnit(t)
@@ -533,7 +542,7 @@ local function event(_,e,guid)
                 and pcall(s.EnableKeyboard,s,true) then textPrefs.keyboardOwner=scope end
         end
     end
-    paint();paintHover(hoverRoster)
+    paint(nil,e=="GROUP_ROSTER_UPDATE");paintHover(hoverRoster)
     if interest() then schedule() end
 end
 local function makeWindow()

@@ -1885,6 +1885,21 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
         and field(opts,"browsePickupIDs")
     local hiddenPickup
     local scope=offerScope(result)
+    -- The signed Alliance note follows the Abandoned Hope turn-in.
+    -- This is only same-paint context for the existing selected detail.
+    if inspectScene and intents and selectedQuestID==4264 and place.id=="dungeon:blackrock depths"
+        and scope and scope.faction=="Alliance" and scope.level>=50 and result.historyLoaded==true
+        and result.onyxiaNotePrerequisiteUnpaid==true
+        and field(result.completed,4242)==false and field(result.completed,4264)==false then
+        local q=field(field(field(place,"dungeonBrowseCatalog"),"byID"),4264)
+        if field(q,"dungeonReference")==true and field(q,"dungeonCatalogText")=="Availability unknown"
+            and field(q,"held")==false and field(q,"confirmed")==false
+            and not (field(result.carriedStarts,4264) or field(result.listedQuestIDs,4264)
+                or field(result.pendingAccepted,4264) or field(result.hiddenQuestIDs,4264)
+                or field(result.retiredPending,4264)) then
+            plan.onyxiaNoteScope=scope
+        end
+    end
     local questOnly=inspectScene and scope and (plan.belowBand or plan.aboveBand)
         and inside==false and safe(UnitOnTaxi,"player")==false and positive(result.currentMap)
         and positive(safe(AT.GetLevelGuideFreeSlots,C_QuestLog,result))
