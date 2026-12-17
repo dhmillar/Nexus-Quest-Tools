@@ -1,8 +1,9 @@
 ## Level Guide
-- Top 10 zone previews no longer count group quests outside your current party plan toward your level estimate. You can still review those quests and their rewards.
+- Dire Maul's Dungeon Guide now shows In log or Ready for an accepted repeat of Libram of Rapidity, Focus, or Protection instead of carrying over the previous completion badge.
+- Dungeon Guide now names the only Valthalak amulet objective still missing when the quest log already credits the bosses and brazier.
 
-## Hunter
-- Dismissing a nearby ammo vendor now stays dismissed if the map loses your position or distance. The alert can return when you leave and come back, or restock and run low again.
+## Group Item Level
+- Group Item Level can retry one inspection interrupted by combat after combat ends. Ordinary timeouts and cooldowns stay the same.
 
 ## Compatibility
 - This update does not restore walking routes on Forever build 71427.
