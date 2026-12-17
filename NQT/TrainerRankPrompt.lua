@@ -297,7 +297,8 @@ local function changes(a)
         local l=a.lines[row.old.line]
         local old=l.before and l.before.families[row.old.name]
         local next=l.destinations and l.destinations[row.old.name]
-        if next and sameRank(row.old,old.byID[row.id]) and currentSlot(row) and bookRank(row.old,row.old.line,true) then
+        if next and (not row.browseTarget or sameRank(next,row.browseTarget))
+            and sameRank(row.old,old.byID[row.id]) and currentSlot(row) and bookRank(row.old,row.old.line,true) then
             row.previous,row.target=old.top,next
             rows[#rows+1]=row
             if not names[next.id] then names[next.id]=true;count=count+1 end
@@ -476,11 +477,25 @@ StaticPopupDialogs[POPUP]={
     hideOnEscape=true,whileDead=false,OnAccept=apply,OnEscape=dismissed,
     OnCancel=dismissed,OnHide=dismissed,
 }
-local function offer(a)
+local function offer(a,checkedNow)
     if pending~=a then return end
-    pending=nil
-    local now=cooldownClock()
-    if not now or now<a.closed or now>a.closed+MAX_SETTLE_SECONDS or not unchanged(a) then watch(false);return end
+    if a.browseCount==0 then
+        pending=nil
+        if not visit then watch(false) end
+        return
+    end
+    local browsing=visit and visit.browsedPending==a and not visit.attempt and visit or nil
+    if not browsing then pending=nil end
+    local now=checkedNow or cooldownClock()
+    if browsing and (pending~=a or visit~=browsing) then return end
+    if not now or now<a.closed or now>a.closed+MAX_SETTLE_SECONDS then
+        if browsing then pending=nil else watch(false) end
+        return
+    end
+    -- The original timer can mature during a browse, but the trainer may
+    -- not show or offer bar changes until the player closes it.
+    if browsing then a.browseDue=true;return end
+    if not unchanged(a) then watch(false);return end
     local rows,count=changes(a)
     if not unchanged(a) or #rows==0 then watch(false);return end
     a.rows,a.shown=rows,now
@@ -491,6 +506,40 @@ local function offer(a)
         :format(intro,#rows,#rows==1 and "" or "s")
     local shownDialog=value(StaticPopup_Show,POPUP,text,nil,a)
     if prompt==a and shownDialog then promptDialog=shownDialog else cancel() end
+end
+local function matchSettlingBrowse(old,fresh,previousGeneration)
+    if not (old and fresh and old.attempt and old.closed and not old.browseUsed
+        and old.generation==previousGeneration and fresh.generation==generation
+        and generation==previousGeneration+1 and old.npc==fresh.npc and old.kind==fresh.kind
+        and old.owner==fresh.owner and old.group==fresh.group and old.tree==fresh.tree and old.page==fresh.page) then return end
+    -- The ordinary new visit already took this Book and action-slot
+    -- snapshot. An observed trainer click alone is not purchase proof.
+    local current,targets,linked,count={},{},{},0
+    for _,row in ipairs(fresh.rows) do current[row.slot]=row end
+    for _,row in ipairs(old.rows) do
+        local counterpart=current[row.slot]
+        local s=row.old
+        if not row.changed and counterpart and not counterpart.changed and counterpart.id==row.id
+            and counterpart.origin==row.origin and counterpart.old.line==s.line and sameRank(s,counterpart.old) then
+            local family=targets[s.line]
+            if not family then family={};targets[s.line]=family end
+            if family[s.name]==nil then
+                local before=old.lines[s.line]
+                local after=fresh.lines[s.line]
+                before,after=before and before.before,after and after.before
+                family[s.name]=(before and after and before.name==after.name and before.icon==after.icon
+                    and nextTop(before.families[s.name],after.families[s.name])) or false
+            end
+            if family[s.name] then
+                row.browseTarget=family[s.name]
+                linked[row.slot]=row
+                count=count+1
+            end
+        end
+    end
+    if count==0 then return end
+    for _,row in ipairs(old.rows) do if not linked[row.slot] then row.changed=true end end
+    return linked,count
 end
 local function open()
     if not enabled() then cancel();return end
@@ -507,11 +556,20 @@ local function open()
             return
         end
     end
+    local settling,previousGeneration=not offered and pending or nil,generation
     generation=generation+1
     cancel()
     if not npc then return end
     visit=snapshot(npc,kind)
-    if visit then watch(true) end
+    if visit then
+        local linked,count=matchSettlingBrowse(settling,visit,previousGeneration)
+        if linked then
+            settling.generation,settling.browseUsed,settling.browseCount=generation,true,count
+            pending=settling
+            visit.browsedPending,visit.pendingRows=settling,linked
+        end
+        watch(true)
+    end
 end
 local function close()
     local a=visit
@@ -522,6 +580,14 @@ local function close()
         if not a.attempt and unchanged(a) and shown(promptDialog) and currentOffer(prompt,now) then return end
         hidePrompt()
     end
+    local earlier=a.browsedPending
+    if earlier and pending==earlier then
+        if not a.attempt and now and now>=earlier.closed and now<=earlier.closed+MAX_SETTLE_SECONDS then
+            if earlier.browseDue then offer(earlier,now) end
+            return
+        end
+        pending=nil
+    end
     if not a.attempt or not now or now<a.attempt or not unchanged(a) then watch(false);return end
     a.closed=now
     pending=a
@@ -530,6 +596,7 @@ local function close()
 end
 local function attempted(index)
     local a=visit
+    if a and pending and a.browsedPending==pending then pending=nil end
     if a and prompt and a.browsedPrompt==prompt then hidePrompt() end
     if not a or not ordinary(index) or not integer(index,1,4096) or not unchanged(a) then return end
     local npc,kind=trainerIdentity()
@@ -586,14 +653,22 @@ frame:SetScript("OnEvent",function(_,event,x)
             cancel()
         else
             -- Slot 0 is a stock "all slots" notice (for example a rank refresh). Use actual readback.
-            local function markChanged(receipt)
+            local function markChanged(receipt,linked)
                 for _,row in ipairs(receipt.rows) do
                     if not row.changed and (x==0 or row.slot==x) and spellAction(row.slot)~=row.id then
                         row.changed=true
+                        local original=linked and linked[row.slot]
+                        if original and not original.changed then
+                            original.changed=true
+                            local earlier=receipt.browsedPending
+                            earlier.browseCount=earlier.browseCount-1
+                        elseif pending==receipt and receipt.browseCount and row.browseTarget then
+                            receipt.browseCount=receipt.browseCount-1
+                        end
                     end
                 end
             end
-            markChanged(a)
+            markChanged(a,pending and a==visit and a.browsedPending==pending and a.pendingRows)
             if prompt and a==visit and a.browsedPrompt==prompt then markChanged(prompt) end
         end
     end

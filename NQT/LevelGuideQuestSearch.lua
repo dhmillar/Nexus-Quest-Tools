@@ -35,11 +35,15 @@ local function formattedXP(n)
     local t=tostring(xpInt(n))
     return t:reverse():gsub("(%d%d%d)","%1,"):reverse():gsub("^,","")
 end
-local function xpHeadline(data)
+local function xpHeadline(data,filterHeader)
     if not data then return "Remaining: unknown" end
     if data.levelOnlyCap or data.capped then return "Remaining: level cap" end
     local r,e=xpInt(data.reportedXP),xpInt(data.estimatedXP)
-    if r+e>0 then return "Remaining: "..(e>0 and "~" or "")..formattedXP(r+e).." XP" end
+    if r+e>0 then
+        local partial=filterHeader and (xpInt(data.unknownCount)>0 or xpInt(data.referenceCount)>0)
+        local amount=(e>0 and "~" or "")..formattedXP(r+e).." XP"
+        return partial and amount.." + ?" or "Remaining: "..amount
+    end
     if xpInt(data.unknownCount)>0 or xpInt(data.referenceCount)>0 or data.unavailable then return "Remaining: unknown" end
     return "Remaining: none known"
 end
@@ -958,7 +962,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     local mapTab=command(tabs,"Map",function() pane:ShowLeftTab("map") end)
     searchTab.rule=fill(searchTab,"ARTWORK",gold);mapTab.rule=fill(mapTab,"ARTWORK",gold)
     pane.searchTab,pane.mapTab,pane.browseResults=searchTab,mapTab,searchTab
-    searchTab:SetScript("OnEnter",function(self) tip(self,"Quest catalog","Search by name or exact quest ID. Filter results by zone.") end)
+    searchTab:SetScript("OnEnter",function(self) tip(self,"Quest catalog","Search by name or exact quest ID. Use Up and Down to highlight a visible result, then Enter to open it. Filter by zone.") end)
     searchTab:SetScript("OnLeave",hideTip)
     mapTab:SetScript("OnEnter",function(self) tip(self,"Quest giver map","Preview the selected quest’s verified giver. Pin only if you choose.") end)
     mapTab:SetScript("OnLeave",hideTip)
@@ -1654,11 +1658,45 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     pane.resultOffset,pane.treeOffset,pane.zoneOffset=0,0,0
     pane.resultCap,pane.treeCap,pane.zoneCap=1,1,1
 
+    local keyboardRow,keyboardQuest,keyboardIndex,keyboardRing
+    local function clearKeyboardResult()
+        if not keyboardRow then return end
+        keyboardRow,keyboardQuest,keyboardIndex=nil,nil,nil
+        keyboardRing:Hide()
+    end
+    local function keyboardResultScope()
+        return pane.leftMode=="search" and pane:IsShown() and absolute(pane) and absolute(search)
+            and not zoneMenu:IsShown() and tab(pane.owner) and rawequal(pane.owner,AT.char)
+    end
+    local function showKeyboardResult(row,index)
+        if not keyboardRing then
+            keyboardRing=CreateFrame("Frame",nil,row)
+            keyboardRing:EnableMouse(false)
+            for _,e in ipairs({
+                {"TOPLEFT","TOPRIGHT",true},{"BOTTOMLEFT","BOTTOMRIGHT",true},
+                {"TOPLEFT","BOTTOMLEFT",false},{"TOPRIGHT","BOTTOMRIGHT",false},
+            }) do
+                local edge=fill(keyboardRing,"ARTWORK",pickupAreaInk)
+                edge:SetPoint(e[1],keyboardRing,e[1],0,0)
+                edge:SetPoint(e[2],keyboardRing,e[2],0,0)
+                if e[3] then edge:SetHeight(1) else edge:SetWidth(1) end
+            end
+        else keyboardRing:SetParent(row) end
+        if keyboardRing.SetFrameLevel and row.GetFrameLevel then keyboardRing:SetFrameLevel(row:GetFrameLevel()+1) end
+        keyboardRing:ClearAllPoints()
+        keyboardRing:SetAllPoints(row)
+        keyboardRing:Show()
+        keyboardRow,keyboardQuest,keyboardIndex=row,row.quest,index
+    end
+
     function pane:CloseZones() zoneSearch:ClearFocus();zoneMenu:Hide() end
     function pane:ShowLeftTab(mode)
         if mode~="search" and mode~="map" then return end
         local changed=self.leftMode~=mode
-        if changed then self.giverViewRevision=(self.giverViewRevision or 0)+1 end
+        if changed then
+            clearKeyboardResult()
+            self.giverViewRevision=(self.giverViewRevision or 0)+1
+        end
         self.leftMode=mode
         local searching=mode=="search"
         left:SetShown(searching)
@@ -1685,6 +1723,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     end
     function pane:ToggleZones()
         if self.leftMode~="search" then return end
+        clearKeyboardResult()
         if zoneMenu:IsShown() then self:CloseZones();return end
         search:ClearFocus()
         zoneSearch:SetText("")
@@ -1833,11 +1872,12 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         resultTally:SetText(total and (("%d/%d %s"):format(completed,total,
             complete and "Completed" or "confirmed complete")) or "Waiting")
         resultEarned:SetText(total and earnedHeadline(earned) or "")
-        resultXP:SetText(total and xpHeadline(xp) or "")
+        resultXP:SetText(total and xpHeadline(xp,true) or "")
         self.resultXPFootnote=xpFootnote(earned,xp,"All quests matching the current name and zone filters, across pages")
     end
     function pane:RefreshResults()
         if self.leftMode~="search" or not self.leftW or not (pane:IsShown() and absolute(pane)) then return end
+        clearKeyboardResult()
         local q=trim(search:GetText() or "")
         local data,err
         if not self.resultProgress then self.resultProgress=tab(invoke(AT.GetLevelGuideQuestSearchSnapshot)) end
@@ -1954,15 +1994,16 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         available(previous,self.resultOffset>0);available(nextPage,self.resultOffset+self.resultCap<self.resultTotal)
         if zoneMenu:IsShown() then self:PaintZones() end
     end
-    function pane:Select(quest,branch)
+    function pane:Select(quest,branch,keyboardRead)
         if not pane:IsShown() or not idOf(quest.id) then return end
+        clearKeyboardResult()
         self.giverConfirm=nil
         self.showEarlier=false
         self.expandedRequirementChoices=nil
         self.selected,self.selectedRow=quest.id,quest
         if not branch then self.treeOffset=0;self.expandedBranches={};self.fullChain=false
         elseif not self.fullChain then self.treeOffset=0 end
-        self:RefreshTree(true,branch and self.fullChain)
+        self:RefreshTree(true,branch and self.fullChain,keyboardRead)
         -- A catalog result shows the beginning of its connected chain.
         -- A full-chain row keeps its viewport unless it moves out of view.
         if not branch then self:ShowLeftTab("map") else self:RefreshResults() end
@@ -2062,12 +2103,14 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         self:PaintTree(treeOnly)
         return true
     end
-    function pane:RefreshTree(force,keepSelectedInView)
+    function pane:RefreshTree(force,keepSelectedInView,keyboardRead)
         if not self.rightW or not pane:IsShown() then return end
         local provider,path=AT.GetLevelGuideQuestSearchChain,AT.GetLevelGuideQuestSearchPath
         if self.tree and self.treeQuest==self.selected and self.treeRevision==self.progressRevision
             and self.chainProvider==provider and self.pathProvider==path and not force then return end
-        local snapshot=self.selected and invoke(AT.GetLevelGuideQuestSearchSnapshot)
+        local snapshot
+        if keyboardRead then snapshot=keyboardRead.snapshot
+        elseif self.selected then snapshot=invoke(AT.GetLevelGuideQuestSearchSnapshot) end
         local data=self.selected and tab(invoke(provider,self.selected,snapshot))
         local focused=data and tab(invoke(path,self.selected,snapshot))
         self.treeQuest,self.treeRevision,self.chainProvider,self.pathProvider=self.selected,self.progressRevision,provider,path
@@ -2658,6 +2701,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         end
     end
     search:SetScript("OnTextChanged",function(self)
+        clearKeyboardResult()
         searchHint:SetShown(self:GetText()=="" and not (self.HasFocus and self:HasFocus()))
         local stats=pane.paidFilterStats
         if stats and stats.query~=trim(search:GetText() or "") then stats.lateRows,stats.late=nil,nil end
@@ -2665,16 +2709,59 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         pane.resultOffset=0
         pane:RefreshResults()
     end)
+    search:SetScript("OnArrowPressed",function(self,key)
+        if key~="UP" and key~="DOWN" then return end
+        if not (self.HasFocus and self:HasFocus()==true and keyboardResultScope()) then return end
+        local second=rows[2]
+        if not (second and absolute(second) and second.quest) then return end
+        -- Enter already represents the first visible row with no deliberate
+        -- cursor. Down moves one row lower; Up can explicitly choose row one.
+        local index=max(1,(keyboardIndex or 1)+(key=="DOWN" and 1 or -1))
+        local row=rows[index]
+        if row~=keyboardRow and row and absolute(row) and row.quest then showKeyboardResult(row,index) end
+    end)
     search:SetScript("OnEnterPressed",function(self)
+        local row,quest=keyboardRow,keyboardQuest
+        local explicit=row and self.HasFocus and self:HasFocus()==true and keyboardResultScope()
         self:ClearFocus()
+        clearKeyboardResult()
+        if row then
+            if explicit and keyboardResultScope() and absolute(row) and row.quest==quest then pane:Select(quest) end
+            return
+        end
         local first=pane.resultRows[1]
-        if pane.leftMode=="search" and pane:IsShown() and first and absolute(first) and first.quest then pane:Select(first.quest) end
+        if not (pane.leftMode=="search" and pane:IsShown() and first and absolute(first) and first.quest) then return end
+        local a=first.quest
+        local second=pane.resultRows[2]
+        local b=second and absolute(second) and second.quest
+        local cached=pane.cachedResults
+        local searchText=trim(s(self:GetText(),""))
+        local choice,read=a,nil
+        if b and idOf(a.id) and idOf(b.id) and a.id~=b.id and s(a.title) and b.title==a.title
+            and string.lower(searchText)==string.lower(a.title)
+            and pane.resultTotal==2 and pane.resultOffset==0 and pane.rightW
+            and cached and cached.q==searchText and cached.zone==pane.zone
+            and cached.offset==0 and cached.limit==pane.resultCap and not zoneMenu:IsShown() then
+            -- Move the normal selection's one snapshot to the head of this
+            -- click. Only fresh, uniquely logged exact-name variants can win.
+            local snapshot,current=invoke(AT.GetLevelGuideQuestSearchSnapshot,a.id,b.id,a.title)
+            read={snapshot=snapshot}
+            if pane.leftMode~="search" or not absolute(first) or first.quest~=a or pane.cachedResults~=cached then return end
+            if current==b.id and absolute(second) and second.quest==b and tab(snapshot)
+                and tab(snapshot.owner) and rawequal(snapshot.owner,AT.char) and rawequal(snapshot.owner,pane.owner)
+                and s(snapshot.guid) and snapshot.guid==pane.character then choice=b end
+        end
+        pane:Select(choice,false,read)
     end)
     search:SetScript("OnEditFocusGained",function() searchHint:Hide() end)
     search:SetScript("OnEscapePressed",function(self)
+        clearKeyboardResult()
         self:ClearFocus()
     end)
-    search:SetScript("OnEditFocusLost",function() searchHint:SetShown(search:GetText()=="") end)
+    search:SetScript("OnEditFocusLost",function()
+        clearKeyboardResult()
+        searchHint:SetShown(search:GetText()=="")
+    end)
     zoneSearch:SetScript("OnTextChanged",function()
         if not zoneMenu:IsShown() then return end
         pane.zoneOffset=0;pane:PaintZones()
@@ -2684,6 +2771,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     theme.wheel(right,function(_,d) pane:StepTree(d>0 and -1 or 1,1) end)
     theme.wheel(zoneMenu,function(_,d) pane:StepZones(d>0 and -1 or 1) end)
     pane:SetScript("OnHide",function()
+        clearKeyboardResult()
         pane.giverViewRevision=(pane.giverViewRevision or 0)+1
         pane.giverCombatPin=nil
         search:ClearFocus()

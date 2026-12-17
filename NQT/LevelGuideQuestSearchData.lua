@@ -1093,7 +1093,10 @@ function AT.GetLevelGuideQuestSearchGivers(q,includeObject,includeRecordedContac
 end
 end
 
-function AT.GetLevelGuideQuestSearchSnapshot()
+function AT.GetLevelGuideQuestSearchSnapshot(keyboardFirst,keyboardSecond,keyboardTitle)
+    local keyboard=id(keyboardFirst) and id(keyboardSecond) and keyboardFirst~=keyboardSecond
+        and caption(keyboardTitle)
+    local keyboardID,keyboardAmbiguous
     local guid=player()
     if not guid then return {logged={},completed={},status={}} end
     if ownerKey~=guid or ownerRef~=AT.char then ownerKey,ownerRef,turnInEvidence=guid,AT.char,{} end
@@ -1145,12 +1148,26 @@ function AT.GetLevelGuideQuestSearchSnapshot()
                 local failed=bit==-1 or field(row,"isFailed")==true or call(q and q.IsFailed,n)==true
                 active[n]=failed and "failed" or (done==true or done~=false and (bit==true or bit==1)) and "ready" or "in_progress"
             end
+            if keyboard and (n==keyboardFirst or n==keyboardSecond) then
+                if keyboardID or header~=false or field(row,"isHidden")~=false
+                    or field(row,"isTask")~=false or field(row,"questLogIndex")~=idx
+                    or field(row,"title")~=keyboardTitle or not active[n] or active[n]=="failed"
+                    or paid[n]==true or field(field(AT.char,"levelGuideTurnIns"),n)==true then
+                    keyboardAmbiguous=true
+                else keyboardID=n end
+            end
         end
     end
+    -- This is a one-click tie-break only. Do not extend the public history
+    -- snapshot or treat a collapsed, partial or duplicate log as unique.
+    local keyboardChoice=keyboardID and not keyboardAmbiguous and logComplete and typedRows
+        and not collapsed and total==shownQuests and keyboardID or nil
     local collapsedLogGap=logComplete and typedRows and collapsed and type(total)=="number"
         and total>shownQuests and total<=1000 and total%1==0
-    return {guid=guid,owner=AT.char,logged=active,completed=paid,status={},historyAvailable=holdWitness,logComplete=logComplete,
+    local snapshot={guid=guid,owner=AT.char,logged=active,completed=paid,status={},historyAvailable=holdWitness,logComplete=logComplete,
         hiddenLogged=hiddenLogged,collapsedLogGap=collapsedLogGap or nil}
+    if keyboardChoice then return snapshot,keyboardChoice end
+    return snapshot
 end
 function AT.NoteLevelGuideQuestSearchTurnIn(q)
     local guid=player()
