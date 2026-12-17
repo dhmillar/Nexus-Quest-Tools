@@ -18802,6 +18802,17 @@ render=function()
         -- map evidence must not silently rearm that explicit click.
         reviewed.explicitReadyMap=nil
     end
+    -- The already-installed Westfall atlas can show this reviewed
+    -- prerequisite without switching charts or changing the native Map button.
+    local sameChartPrerequisitePickup=not selectedQuest and w.mode=="dungeons" and w:IsVisible()
+        and chosen and chosen.id=="dungeon:deadmines" and chosen.map==1436 and not positive(chosen.artMap)
+        and not (dest or dossierLabel or prepMap or pickupProof or browseChoice or visitFloor)
+        and map==1436 and viewMap==1436 and w.art.artKey=="1436:true" and w.art.baseArt
+        and prior and prior.phase=="pickup" and prior.priorID==155 and prior.blockedID==166
+        and prior.place==chosen.id and prior.owner==AT.char and prior.faction=="Alliance"
+        and prior.actor=="The Defias Traitor" and prior.entity==467
+        and prior.contactMap==1436 and prior.raw==1436 and result.rawPlayerMap==1436
+        and validPoint(prior.x,prior.y) and AT.SameDungeonPrerequisiteReview(reviewed,prior,true)
     if reviewed and prior and (selectedQuest or reviewed.explicitReadyMap
         or prior.phase=="pickup" and prior.owner==AT.char and prior.contactMap==prior.raw
             and prior.contactMap~=viewMap and positive(prior.contactMap) and validPoint(prior.x,prior.y)) then
@@ -18833,9 +18844,13 @@ render=function()
         else
             dossierLabel=prior.phase=="ready" and "PREREQUISITE HAND-IN" or "PREREQUISITE OBJECTIVES"
         end
+    elseif sameChartPrerequisitePickup then
+        dest={map=map,x=prior.x,y=prior.y,name=prior.actor,phase="pickup"}
+        pinKey=("%d:%d:%.5f:%.5f"):format(prior.priorID,map,prior.x,prior.y)
+        dossierLabel="PREREQUISITE PICKUP"
     end
     local starts,considered={},{}
-    if positive(map) and not dossierLabel and not (w.dungeonDossier and selectedHeld) then
+    if positive(map) and (not dossierLabel or sameChartPrerequisitePickup) and not (w.dungeonDossier and selectedHeld) then
         for _,p in ipairs(result.places) do
             for _,q in ipairs(currentQuestView(p,w.mode,w.hideHeld)) do
                 local g=q.giver
@@ -18865,7 +18880,8 @@ render=function()
     w.mapHeading:SetText(not prepMap and validName(displayMap) and (mapLabel.."  |  "..displayMap) or mapLabel)
     fitLine(w.mapHeading,w.art:GetWidth()-12)
     local mapBand=band
-    local exteriorPickup=positive(map) and (prepMap or pickupProof or dossierLabel) and outdoor(map)==map
+    local exteriorPickup=positive(map) and (prepMap or pickupProof or dossierLabel and not sameChartPrerequisitePickup)
+        and outdoor(map)==map
     if chosen and (exteriorPickup or (dest and chosen.kind=="zone" or selectedHeld and heldPreview)
         and map~=chosen.map and map~=chosen.artMap) then
         local root=outdoor(map) or map

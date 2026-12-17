@@ -89,6 +89,18 @@ local function inFaction(row,playerSide)
 end
 local guideRoles={"flight","innkeeper","repair","class","profession","vendor","mailbox","bank","auction","stable","weapon",false,false,"guild","transmog"}
 local trainerSearchRoles={class=true,profession=true,weapon=true,pet=true,riding=true,portal=true}
+local trainerTypeLabels={portal="Portal",pet="Pet",riding="Riding"}
+-- Display receipts are private; search results and waypoint payloads stay unchanged.
+local trainerTypes=setmetatable({}, {__mode="k"})
+local function carryTrainerType(source,result,faction)
+    local receipt=faction>0 and trainerTypes[source]
+    if receipt then trainerTypes[result]=receipt end
+end
+local function resultTrainerType(r)
+    local t=trainerTypes[r]
+    if t and not r.classicReference and r.id==t.id and r.map==t.map and r.role==t.role
+        and r.x==t.x and r.y==t.y and r.group==t.group then return t.label end
+end
 local function classOfTitle(title)
     local t=clean(title)
     if t:find("innkeeper",1,true) then return "innkeeper" end
@@ -146,7 +158,7 @@ local function dataset()
     for _,r in ipairs(AT.TownServiceData or {}) do
         if r.id and not r.object and displayName(r.name) then exactNames[r.id]=r.name end
     end
-    local function add(map,id,name,role,x,y,faction,group,capital,shop,trainerBuild,repairBuild,merchantBuild,publishedMerchant)
+    local function add(map,id,name,role,x,y,faction,group,capital,shop,trainerBuild,repairBuild,merchantBuild,publishedRecord)
         if not byRole[role] or not point(map,x,y) then return end
         local native=verifiedNative and id and verifiedNative[id]
         local generic=clean(group)
@@ -172,7 +184,14 @@ local function dataset()
         seen[k]=true
         local row={map=map,id=id,name=name,role=role,x=x,y=y,faction=faction or 0,group=group,city=capital,
             shop=shop,trainerBuild=trainerBuild,repairBuild=repairBuild,merchantBuild=merchantBuild,
-            publishedMerchantRole=publishedMerchant and aliases[role]=="vendor" and finite(id) and id>0 and role or nil}
+            publishedMerchantRole=publishedRecord and aliases[role]=="vendor" and finite(id) and id>0 and role or nil}
+        -- A current named menu proves this service type, not the age or
+        -- accuracy of a different published placement for the same NPC.
+        if native and (publishedRecord or trainerBuild==b) and name==native[1]
+            and role==native[2] and role==native[3] and trainerTypeLabels[role]
+            and faction==native[4] and map==native[5] and (group==nil or group==native[3]) then
+            trainerTypes[row]={id=id,map=map,role=role,x=x,y=y,group=group,label=trainerTypeLabels[role]}
+        end
         list[#list+1]=row
         local m=byMap[map] or {};byMap[map]=m;m[#m+1]=row
     end
@@ -354,6 +373,7 @@ local function queryServices(observeMap,bindChart)
         if not capital and not x0 and (not d or d>1800) then return end
         if not capital and d and d>1800 then return end
         local result={map=r.map,id=r.id,x=r.x,y=r.y,name=r.name,role=r.role,group=r.group,distance=d,rank=rank or math.huge,repairBuild=r.repairBuild,merchantBuild=r.merchantBuild}
+        carryTrainerType(r,result,faction)
         local function collect(kind)
             local rows=lists[kind] or {};lists[kind]=rows
             rows[#rows+1]=result
@@ -611,6 +631,7 @@ local function searchTownServices(role,group,single,receipt)
         local shownGroup=specialty and (clean(r.group)==specialty and r.group or specialty) or r.group
         local row={map=r.map,id=r.id,name=r.name,role=r.role,group=shownGroup,
             x=r.x,y=r.y,rank=distance,localOnly=localOnly or nil,trainerBuild=r.trainerBuild,repairBuild=r.repairBuild,merchantBuild=r.merchantBuild,specialty=specialty}
+        carryTrainerType(r,row,faction)
         if trainerSearchRoles[role] and finite(r.id) and r.id>0 then
             -- Multiple data samples of the same NPC are not multiple people.
             -- Different IDs with the same name, and anonymous placements, are
@@ -1245,7 +1266,9 @@ local function renderResultRows()
             end
         end
         b:ClearAllPoints();b:SetPoint("TOPLEFT",0,-(rowIndex-1)*39)
-        b:SetWidth(resultColumn-3);b.title:SetWidth(resultColumn-61);b.detail:SetWidth(resultColumn-17)
+        local trainerType=selected==r.role and resultTrainerType(r)
+        -- The detail starts at x=7; leave two units inside the same row.
+        b:SetWidth(resultColumn-3);b.title:SetWidth(resultColumn-61);b.detail:SetWidth(resultColumn-(trainerType and 12 or 17))
         if b.lastConfirmed~=lastConfirmed then
             b.lastConfirmed=lastConfirmed
             b:SetEnabled(not lastConfirmed)
@@ -1268,10 +1291,15 @@ local function renderResultRows()
                     area=r.map~=map and field(destination,"name")
                 end
             end
-            local specialty=r.merchantRoles or trainerSpecialty(r)
-            b.detail:SetText((specialty and (specialty.."  ·  ") or "")..(r.classicReference and "Classic location: " or "")
-                ..("%.1f, %.1f"):format(r.x*100,r.y*100)
-                ..(type(area)=="string" and ("  ·  "..area) or not specialty and r.group and ("  ·  "..r.group) or ""))
+            if trainerType then
+                b.detail:SetText(trainerType.." "..("%.1f, %.1f"):format(r.x*100,r.y*100)
+                    ..(type(area)=="string" and (" · "..area) or ""))
+            else
+                local specialty=r.merchantRoles or trainerSpecialty(r)
+                b.detail:SetText((specialty and (specialty.."  ·  ") or "")..(r.classicReference and "Classic location: " or "")
+                    ..("%.1f, %.1f"):format(r.x*100,r.y*100)
+                    ..(type(area)=="string" and ("  ·  "..area) or not specialty and r.group and ("  ·  "..r.group) or ""))
+            end
         end
         b.result=r
         b:Show()
