@@ -1878,6 +1878,18 @@ local remoteFieldWork={
     [6629]={1413,1442,11857,"Kill Grundig Darkcloud",406,0,2,{{1,11858,1,1},{1,11912,6,2}}},
     [97985]={1458,1441,270038,"Thundering Hearts",1497,1,2,{{2,279186,1,2}}},
 }
+-- Only these complete bundled item/chart joins are admitted after a
+-- matching acceptance. This neither adds work charts nor expands ranking.
+function AT.GetLevelingAcceptedAtlasFieldRule(q)
+    if q==557 or q==580 or q==1116 or q==4061 or q==4504 then
+        local r=remoteWorldWork[q]
+        if r[3]==2 then return r[1],r[2],r[4],r[5],r[6] end
+    elseif q==2641 then
+        local r=remoteFieldWork[q]
+        local o=#r[8]==1 and r[8][1]
+        if o and o[1]==2 then return r[1],r[2],r[3],o[2],o[3] end
+    end
+end
 local function workDestination(q,p,places,localArea,snapshot,materialCounts)
     local exact=remoteFieldWork[q.id]
     local multi=remoteMultiKillWork[q.id]
@@ -5479,6 +5491,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             or picker.planBoard and picker.planBoard:IsShown()) then
             local immediate=openOutdoorDetail(areas,w.result,slots)
             if immediate then
+                immediate.atlasDetailScope=frame.atlasDetailScope
                 self.autoOpenPickup=immediate
                 for i,zone in ipairs(zones) do if zone.id==immediate.area.id then return immediate.area,i end end
                 return immediate.area,0
@@ -9513,7 +9526,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         end
         return {id=q.id,name=q.name,ready=ready,delay=delay,hint=hint,objective=objective}
     end
-    function pane:ReadCurrentWork(only,liveObjectives)
+    function pane:ReadCurrentWork(only,liveObjectives,acceptedField)
         local s,Q=w.result,C_QuestLog
         local map=s and s.currentMap
         local guid=characterKey()
@@ -9521,11 +9534,14 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         if not (guid and AT.db and AT.db.enabled and id(map) and s.level==read(AT.GetLiveLevelGuideLevel)
             and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
             and read(AT.GetLevelGuidePlayerZoneChart,raw)==map) then return end
-        local best,stalled,reputation,crossCandidate
+        local best,stalled,reputation,crossCandidate,acceptedQuest
         local reactions={}
         for _,a in ipairs(only and {only.place} or s.places or {}) do
             if a.kind=="zone" then
                 for _,q in ipairs(only and {only.quest} or a.quests or {}) do
+                    if acceptedField and q.id==acceptedField.id then
+                        if acceptedQuest==nil then acceptedQuest=q else acceptedQuest=false end
+                    end
                     local phase=q.status=="Turn in" and "turn_in" or q.status=="In log" and "objectives"
                     local here=phase=="turn_in" or q.journeyNativeMap==map or q.journeyLocalObjectiveMap==map
                     local standing
@@ -9609,7 +9625,50 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
                     faction=data.faction,xp=0,quest=q,place=a,passiveCrossObject=true}
             end
         end
-        return best,stalled,reputation
+        return best,stalled,reputation,acceptedQuest
+    end
+    -- No idle probe. A real census can confirm the held row once; redraws
+    -- of that same snapshot may display it but never query it again.
+    function pane:ReadAcceptedAtlasField(r,q,s)
+        local stamp=s.levelingOfferIdentity
+        local Q=C_QuestLog
+        if not (stamp and Q and stamp~=r.source and stamp~=r.dirty) then return end
+        if not q and r.checked==nil and s.pendingAccepted and s.pendingAccepted[r.id] then return end
+        if not (q and q.confirmed and q.eligible==true and q.held and q.status=="In log" and q.name==r.questName
+            and q.journeyNativeMap==r.target and not (q.lowXP or q.journeyFailed or q.journeyUnavailable
+                or q.journeyActiveRepeat or q.levelingStandingGate or q.levelingPayoutDelay or q.journeyDialogActor)
+            and s.historyLoaded and s.completed and s.completed[r.id]==false
+            and s.listedQuestIDs and s.listedQuestIDs[r.id] and not (s.hiddenQuestIDs and s.hiddenQuestIDs[r.id]
+                or s.retiredPending and s.retiredPending[r.id])) then frame.acceptedAtlasField=nil;return end
+        if r.checked==stamp then return r.objective and r or nil end
+        r.checked,r.objective=stamp,nil
+        if not (read(IsInGroup)==false and read(IsInRaid)==false and read(IsInInstance)==false
+            and read(UnitOnTaxi,"player")==false and read(UnitIsDeadOrGhost,"player")==false
+            and read(UnitFactionGroup,"player")==r.faction and read(Q.IsOnQuest,r.id)==true
+            and read(Q.IsQuestFlaggedCompleted,r.id)==false and read(Q.IsQuestDisabledForSession,r.id)==false
+            and read(Q.IsFailed,r.id)==false
+            and read(Q.GetQuestUiMapID,r.id,false)==r.target) then frame.acceptedAtlasField=nil;return end
+        local ready=read(Q.ReadyForTurnIn,r.id)
+        if ready~=false and ready~=0 then frame.acceptedAtlasField=nil;return end
+        local rows=read(Q.GetQuestObjectives,r.id)
+        local o=ordinary(rows) and type(rows)=="table" and next(rows)==1 and next(rows,1)==nil and rows[1]
+        if type(o)~="table" or not ordinary(o) or not ordinary(o.type) or o.type~="item"
+            or not ordinary(o.finished) or o.finished~=false or not ordinary(o.numRequired) or o.numRequired~=r.count
+            or not ordinary(o.numFulfilled) or not logCount(o.numFulfilled) or o.numFulfilled>=r.count then
+            frame.acceptedAtlasField=nil;return
+        end
+        for _,key in ipairs({"itemID","itemId","objectID","objectId"}) do
+            local id=o[key]
+            if not ordinary(id) or id~=nil and id~=r.item then frame.acceptedAtlasField=nil;return end
+        end
+        local line=safeTitle(o.text)
+        local label,n,d
+        if line then label,n,d=line:match("^(.+):%s*(%d+)%s*/%s*(%d+)%s*$") end
+        if label~=r.name or tonumber(n)~=o.numFulfilled or tonumber(d)~=r.count then
+            frame.acceptedAtlasField=nil;return
+        end
+        r.objective=line
+        return r
     end
     -- The wide forecast remains about unfinished quests the character
     -- can still pick up. Interrupt only an automatic departure for one
@@ -9777,6 +9836,10 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         end
         local pulse
         function frame:ObserveSettlingLevelingWork()
+            local accepted=self.acceptedAtlasField
+            if accepted and accepted.checked then
+                accepted.dirty=w.result and w.result.levelingOfferIdentity
+            end
             local scope,active=pulseScope()
             if not scope then pulse=nil;return end
             -- This is a short follow-up to a native progress notice, not
@@ -10107,6 +10170,16 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self.action.caption:SetText("Preview verified plan")
         place(self.action,self,15,187,162,28)
         self.action:Show()
+    end
+    function pane:PaintAcceptedAtlasField(work)
+        self.tag:SetText("NEXT ACTION / ALREADY IN YOUR LOG")
+        self.title:SetText("Continue in "..work.area)
+        self.summary:SetText(work.questName.."\n"..work.objective)
+        self.next:SetText("Objectives in "..work.area..". No travel route verified.")
+        self.action:Hide()
+        self.compare.caption:SetText("Compare future pickups")
+        place(self.compare,self,15,154,156,28)
+        self.compare:Show()
     end
     function pane:PaintScoutRecovery(why,hasZones,areas,gate,work)
         local catalogFallback,recentProjected
@@ -10712,9 +10785,83 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and (keepMap==false or id(keepMap) and openedOffer.map~=keepMap) then openedOffer=nil end
         if closedBagOffer and closedBagOffer.map~=keepMap then closedBagOffer=nil end
     end
+    -- Continue only the exact outdoor pickup Auto was showing when WoW
+    -- accepted it. These six full item/chart joins already support the
+    -- before-acceptance Work leg; other rows are not inferred from it.
+    function frame:NoteAcceptedAtlasField(qid,accepted)
+        local old=self.acceptedAtlasField
+        if old and old.id==qid and not accepted then self.acceptedAtlasField=nil;return end
+        if not accepted then return end
+        if old and old.id~=qid then self.acceptedAtlasField=nil end
+        if old and old.id==qid then return end
+        local home,target,npc,object,count=AT.GetLevelingAcceptedAtlasFieldRule(qid)
+        if not home then return end
+        local s=w.result
+        local stamp=s and s.levelingOfferIdentity
+        local d=self.areaPicker.fieldGuide
+        local scope=self.areaMode=="leveling" and self:GetLevelingColdScope()
+        local a,e=d and d.area,d and d.active
+        local item=e and e.item
+        local contact=e and e.previewContact
+        local open=d and d.autoOpenPickup
+        local src=a and a.sources and a.sources[qid]
+        local quest=src and src.quest
+        local method=quest and quest.journeyOffers and quest.journeyOffers[src.offerPlaceID]
+        local detail=method=="detail" and open and open.area==a and open.quest==qid
+            and open.atlasDetailScope and open.atlasDetailScope==self.atlasDetailScope and item
+            and open.actor==item.giver and quest.journeyLiveOfferActor==open.actor
+            and quest.journeyLiveOfferEntity==npc
+        local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+        local t=def and def[10] and #def[10]==1 and def[10][1]
+        local name=AT.ForeverQuestItemNames and safeTitle(AT.ForeverQuestItemNames[object])
+        if not (scope and stamp and w:IsVisible() and d and d:IsVisible() and d.census==s
+            and d.mapOwner==AT.char and d.mapCharacter==stamp.guid and not (d.focus or d.legShown and d.legShown.key~="pickup" or d.legChoice
+                or d.pickupHandoff or open and not detail or self.dungeonManualOwner or d.reading)
+            and a and item and item.id==qid and item.actionable==true and item.action=="pick_up"
+            and not (item.partyDeferred or item.groupAdvice or item.fieldItemsInBags or item.fee or item.delivery)
+            and id(object) and id(count) and name and id(home) and id(target) and target~=home
+            and s.currentMap==home and s.rawPlayerMap==home and s.currentPlaceID=="zone:"..home
+            and s.historyLoaded and s.completed and s.completed[qid]==false and s.listedQuestCount==0
+            and not (s.listedQuestIDs and s.listedQuestIDs[qid])
+            and a.kind=="zone" and a.id=="zone:"..target and a.map==target and item.crossChartWork==safeTitle(a.name)
+            and (detail or method=="map_offer" and contact and contact.map==home
+                and contact.npc==npc and contact.actor==item.giver)
+            and d.legOptions and d.legOptions.work and d.legOptions.work.map==target
+            and def and def[4]==0 and def[9]==item.name and t and t[1]==2 and t[2]==object and t[3]==count
+            and stamp.owner==AT.char and stamp.guid==characterKey() and (detail or stamp.faction==contact.faction)
+            and stamp.faction==read(UnitFactionGroup,"player") and stamp.level==s.level
+            and stamp.level==read(AT.GetLiveLevelGuideLevel) and stamp.rawMapID==home
+            and read(IsInGroup)==false and read(IsInRaid)==false and read(IsInInstance)==false
+            and read(UnitOnTaxi,"player")==false and read(UnitIsDeadOrGhost,"player")==false
+            and read(C_Map and C_Map.GetBestMapForUnit,"player")==home) then return end
+        local version,build=read(GetBuildInfo)
+        local locale=read(GetLocale)
+        if not (version=="1.60.1" and ordinary(build) and (tonumber(build)==71139 or tonumber(build)==71309 or tonumber(build)==71346)
+            and (locale=="enUS" or locale=="enGB")) then return end
+        if not (quest and src.offerMap==home and src.offerPlaceID=="zone:"..home) then return end
+        if detail then
+            -- A Detail that has genuinely closed can still precede its own
+            -- acceptance event. Any newer dialogue invalidates its token.
+            local shell=_G.QuestFrame
+            local shown=shell and read(shell.IsVisible,shell)
+            if shown==true then
+                local who=read(UnitGUID,"questnpc")
+                local entity=type(who)=="string" and #who<=128
+                    and tonumber(who:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-[%x]+$"))
+                if entity~=npc or read(GetQuestID)~=qid or read(GetTitleText)~=def[9]
+                    or read(UnitName,"questnpc")~=open.actor then return end
+            elseif shown~=false then return end
+        end
+        self.acceptedAtlasField={id=qid,scope=scope,source=stamp,origin=home,target=target,area=a.name,
+            owner=stamp.owner,guid=stamp.guid,faction=stamp.faction,level=stamp.level,questName=def[9],item=object,name=name,count=count}
+    end
+    frame:HookScript("OnHide",function(self)
+        self.acceptedAtlasField,self.atlasDetailScope=nil,nil
+    end)
     -- This is a session-only continuation of the exact offer already
     -- shown in Here now. It never changes the saved Journey membership.
     function frame:ObserveLocalAcceptance(qid,accepted,liveMap,event)
+        self:NoteAcceptedAtlasField(qid,accepted)
         local expedition=self.areaPicker and self.areaPicker.expeditionFollow
         if expedition then expedition:Observe(qid,accepted,liveMap,event) end
         local desk=self.areaPicker and self.areaPicker.fieldGuide
@@ -15837,6 +15984,19 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         local top=frame.areaMode=="topZones"
         local planner=frame.areaMode=="leveling"
+        local acceptedField=frame.acceptedAtlasField
+        if acceptedField then
+            local s=w.result
+            local stamp=s and s.levelingOfferIdentity
+            if not (planner and not capped and stamp and frame:GetLevelingColdScope()==acceptedField.scope
+                and stamp.owner==AT.char and stamp.owner==acceptedField.owner
+                and stamp.guid==guideKey and stamp.guid==acceptedField.guid and stamp.faction==acceptedField.faction
+                and s.level==acceptedField.level and stamp.level==s.level
+                and s.currentPlaceID=="zone:"..acceptedField.origin and s.currentMap==acceptedField.origin
+                and s.rawPlayerMap==acceptedField.origin and stamp.rawMapID==s.rawPlayerMap) then
+                frame.acceptedAtlasField,acceptedField=nil,nil
+            end
+        end
         frame.mainTurnIn=planner and frame:ReadMainTurnIn() or nil
         local follow=areaPicker.expeditionFollow
         -- Capture ownership before the normal empty renderer clears
@@ -16002,6 +16162,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             areaTitle:SetWidth(math.max(200,canvas:GetWidth()-290));areaTitle:SetWordWrap(false)
         end
         if desk and planner and selected then
+            if acceptedField and selected.confirmed>(selected.pickupZero or 0) then frame.acceptedAtlasField=nil end
             -- The selected Atlas returns before the Top 10 controls below.
             -- Do not carry a preview-only footer or its mode into Leveling.
             if areaPicker.frontierToggle then
@@ -16226,14 +16387,27 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 for cost,affordable in pairs(exteriorFees) do emptyPane.dungeonFees[cost]=affordable end
             end
             local partyWork=visitWork or handin or pickup or personal or exterior
-            local outdoorWork,stalledWork,reputationWork
+            local outdoorWork,stalledWork,reputationWork,acceptedRow,continueField
             -- A bag starter that cannot use a slot should not hide work already in the log.
             if not capacityHandIn and planner and knownLevel and knownLocation and not capped
                 and not (chapterReview or autoNext or payout or frame.dungeonManualOwner or partyWork)
                 and (not bag or scoutRecovery=="full" and w.result.pickupCapacity=="full"
                     and frame.activityContextForBoard and frame.activityContextForBoard.slots==0
                     and bag.disposition=="blocked") then
-                outdoorWork,stalledWork,reputationWork=emptyPane:ReadCurrentWork()
+                outdoorWork,stalledWork,reputationWork,acceptedRow=emptyPane:ReadCurrentWork(nil,nil,acceptedField)
+            end
+            if acceptedField and scoutRecovery=="scout" and live and not (outdoorWork or stalledWork or reputationWork
+                or chapterReview or capacityHandIn or autoNext or payout or nearbyFinish or afterRun or finalObjective
+                or frame.nearbyExteriorPrep or frame.mainTurnIn or frame.dungeonManualOwner or partyWork or gate or bag
+                or heldReview or dungeonPlan and dungeonPlan.disposition=="actionable")
+                and emptyPane.compare then
+                local c=frame.activityContextForBoard
+                if c and c.guid==acceptedField.guid and c.owner==acceptedField.owner
+                    and c.mapID==acceptedField.origin and c.rawMapID==acceptedField.origin
+                    and c.faction==acceptedField.faction and c.level==acceptedField.level
+                    and c.inInstance==false and c.onTaxi==false and c.raid==false and c.partyCount==0 then
+                    continueField=emptyPane:ReadAcceptedAtlasField(acceptedField,acceptedRow,w.result)
+                else frame.acceptedAtlasField=nil end
             end
             if capacityHandIn then
                 emptyPane:PaintCapacityOverlapHandIn(capacityHandIn)
@@ -16288,6 +16462,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     or frame.nearbyExteriorPrep or dungeonPlan and dungeonPlan.disposition=="actionable") then
                 emptyPane:PaintAfterRunHandIn(live.nearbyDungeonHandIn,true)
                 emptyPane.action:SetShown(#topZones>0)
+            elseif continueField then
+                emptyPane:PaintAcceptedAtlasField(continueField)
             elseif gate or outdoorWork or scoutRecovery and not (autoNext or heldReview) then
                 local fallback,recentProjected=emptyPane:PaintScoutRecovery(scoutRecovery or "scout",#areas>0,areas,gate,outdoorWork)
                 local waiting=scoutRecovery=="local_unreadable"

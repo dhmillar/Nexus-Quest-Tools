@@ -47,6 +47,11 @@ local function conceal()
     if ui then ui:Hide() end
 end
 
+function AT.CancelNextMobHint()
+    request = request + 1
+    conceal()
+end
+
 local function drawAt(x, y)
     ui:ClearAllPoints()
     ui:SetPoint("BOTTOM", UIParent, "BOTTOMLEFT", x, y + 13)
@@ -56,7 +61,7 @@ end
 local function update(_, dt)
     if not active then return end
     remaining = remaining - dt
-    if remaining <= 0 or not AT.db or not AT.db.enabled then conceal(); return end
+    if remaining <= 0 or not AT.db or not AT.db.enabled or AT.db.nextMobHint == false then conceal(); return end
     accumulator = accumulator + dt
     if accumulator < .08 then return end
     accumulator = 0

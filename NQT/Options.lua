@@ -396,6 +396,7 @@ local function buildPanel()
             local was=AT.db[key]
             local checked=self:GetChecked() and true or false
             if key=="enabled" then setGlobalEnabled(checked) else AT.db[key]=checked end
+            if key=="nextMobHint" and not checked and AT.CancelNextMobHint then AT.CancelNextMobHint() end
             if key == "characterGearILVL" or key == "characterShowEnchants" then
                 if AT.RefreshCharacterGear then AT.RefreshCharacterGear() end
                 refreshPanel()

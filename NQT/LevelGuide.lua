@@ -21933,6 +21933,17 @@ local function buildWindow()
             elseif requestedItems[qid] then render() end
             return
         end
+        -- Mark the current native dialogue visit for the already-visible
+        -- Atlas. Accept may arrive after its detail frame closes, but an
+        -- intervening dialogue must not reuse the old painted offer.
+        if event=="QUEST_DETAIL" or event=="GOSSIP_SHOW" or event=="QUEST_GREETING" or event=="QUEST_PROGRESS"
+            or event=="GOSSIP_OPTIONS_REFRESHED" then
+            local view=w.batchView
+            if view then
+                view.atlasDetailScope=event=="QUEST_DETAIL" and w:IsVisible() and view:IsVisible()
+                    and view.areaMode=="leveling" and {} or nil
+            end
+        end
         if event=="GOSSIP_SHOW" then
             AT.SetLevelGuideIntroMenu(w:IsShown())
             local guid,actor,chart=safe(UnitGUID,"player"),safe(UnitName,"npc"),safe(M and M.GetBestMapForUnit,"player")
