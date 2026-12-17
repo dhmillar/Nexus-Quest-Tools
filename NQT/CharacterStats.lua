@@ -68,6 +68,10 @@ local function stockPane()
         return character,pane
     end
 end
+local function combatState()
+    if UI.combatEvent then return true end
+    return call(InCombatLockdown)
+end
 local function hasVisibleOwner()
     local char,pane=stockPane()
     return pane==UI.stock and visible(char) and visible(_G.PaperDollFrame) and visible(pane)
@@ -77,7 +81,7 @@ local function canShowChrome()
     local ch,paper=UI.character,_G.PaperDollFrame
     if not (isEnabled() and ch and UI.stock and ch==_G.CharacterFrame and visible(ch)
         and visible(paper) and call(ch.IsRightPaneCollapsed,ch)~=true
-        and call(InCombatLockdown)~=true and call(InputUtil and InputUtil.IsGamepadUIEnabled)~=true) then return false end
+        and combatState()==false and call(InputUtil and InputUtil.IsGamepadUIEnabled)~=true) then return false end
     local sub=field(ch,"activeSubframe")
     if type(sub)=="string" and sub~="PaperDollFrame" then return false end
     local side=field(paper,"currentSideBar")
@@ -486,6 +490,7 @@ local function release(keepChrome)
             f.data=nil;f:Hide()
         end
         if p.collapse then p.collapse:Hide();hideTip(p.collapse) end
+        if p.combatNote then p.combatNote:Hide() end
         if p.dropCue then p.dropCue:Hide() end
         p.view,p.layout,p.categoryAnchor=nil,nil,nil
         p:Hide()
@@ -495,7 +500,47 @@ local function release(keepChrome)
         if UI.stockButton then UI.stockButton:Hide();hideTip(UI.stockButton);UI.stockButton.anchor=nil end
     end
     UI.groups,UI.index,UI.live,UI.raw,UI.drag,UI.dropActive=nil,nil,nil,nil,nil,nil
-    UI.flowPlan,UI.autoPlacement=nil,nil
+    UI.flowPlan,UI.autoPlacement,UI.combatFrozen=nil,nil,nil
+end
+
+local function keepCombatProjection()
+    local p=UI.panel
+    if not (p and isEnabled() and UI.groups and not UI.stockMode and call(p.IsShown,p)==true) then return false end
+    local ch,pane=stockPane()
+    local paper=_G.PaperDollFrame
+    local o,g=owner()
+    if not (o and o==UI.owner and g==UI.guid and ch and ch==UI.character
+        and pane and pane==UI.stock and paper and paper==UI.paper
+        and call(p.GetParent,p)==pane and call(pane.GetUnit,pane)=="player"
+        and field(ch,"activeSubframe")=="PaperDollFrame"
+        and call(ch.IsRightPaneCollapsed,ch)==false
+        and call(InputUtil and InputUtil.IsGamepadUIEnabled)==false) then return false end
+
+    local side=paper.currentSideBar
+    if not plain(side) or (side~=nil and side~=pane) then return false end
+    if not (visible(ch) and visible(paper) and visible(pane)) then
+        -- Native CharacterFrame OnHide clears currentSideBar. Its stock
+        -- descendants hide via ancestry; retain only the same still-shown
+        -- Character tab under that closed window, never a replacement tab.
+        return UI.combatFrozen==true and call(ch.IsShown,ch)==false
+            and call(paper.IsShown,paper)==true and call(pane.IsShown,pane)==true
+    end
+    if not UI.combatFrozen then
+        UI.combatFrozen=true;UI.drag=nil
+        if UI.gear then UI.gear:Hide();hideTip(UI.gear) end
+        if UI.stockButton then UI.stockButton:Hide();hideTip(UI.stockButton) end
+        for _,panel in pairs(UI.panels) do
+            if panel.restore then panel.restore:Hide();hideTip(panel.restore) end
+            if panel.collapse then panel.collapse:Hide();hideTip(panel.collapse) end
+            if panel.dropCue then panel.dropCue:Hide() end
+            panel.slider:Hide()
+            for _,card in ipairs(panel.cards) do
+                card.nqtDragging=nil;card.check:Hide();hideTip(card);hideTip(card.check)
+            end
+        end
+        p.combatNote:Show()
+    end
+    return true
 end
 
 local refresh, repaint, resetScroll
@@ -770,7 +815,7 @@ local function toggleCategory(pane,row)
     invalidate();repaint()
 end
 local function scrollBy(p,delta)
-    if not (visible(p) and p.view) then return end
+    if combatState()~=false or not (visible(p) and p.view) then return end
     local nextOffset=max(0,min(p.limit or 0,(p.offset or 0)+delta))
     if nextOffset~=p.offset then p.offset=nextOffset;repaint() end
 end
@@ -945,6 +990,7 @@ local function makeCard(p,pane)
         for _,root in pairs(UI.panels) do if visible(root) and root.dropCue then root.dropCue:Show() end end
     end)
     b:SetScript("OnDragStop",function(self)
+        if combatState()~=false then self.nqtDragging=nil;return end
         finishMove()
         if C_Timer and type(C_Timer.After)=="function" then
             C_Timer.After(0,function() self.nqtDragging=nil end)
@@ -970,6 +1016,7 @@ local function makeCard(p,pane)
         if b.data and b.data.key then toggleHidden(b.data.key) end
     end)
     local function hover(frame)
+        if combatState()~=false then return end
         local data=b.data
         if data and data.category and not UI.edit then
             fill(b.bg,active)
@@ -1378,6 +1425,12 @@ local function create(pane,area)
     p.dropCue:SetPoint("TOPLEFT",p,"TOPLEFT",3,-1);p.dropCue:SetPoint("TOPRIGHT",p,"TOPRIGHT",-3,-1)
     p.dropCue:SetHeight(2);p.dropCue:Hide()
     p.empty=font(p,"GameFontHighlight",light)
+    if not below then
+        p.combatNote=font(p,"GameFontDisableSmall",muted)
+        p.combatNote:SetPoint("BOTTOMLEFT",p,"BOTTOMLEFT",8,4)
+        p.combatNote:SetText("Pre-combat values")
+        p.combatNote:Hide()
+    end
     if not below and not UI.gear then
         UI.gear=makeGear(UI.character,function(self)
             if not canOverlay() or not visible(self) then return end
@@ -1471,7 +1524,7 @@ local function create(pane,area)
     slider.track=rect(slider,"BACKGROUND",outline);slider.track:SetPoint("TOP",0,-4)
     slider.track:SetPoint("BOTTOM",0,4);slider.track:SetWidth(2)
     slider:SetScript("OnValueChanged",function(_,v)
-        if UI.settingScroll or not number(v) or not visible(slider) then return end
+        if UI.settingScroll or combatState()~=false or not number(v) or not visible(slider) then return end
         local off=max(0,min(p.limit or 0,(p.limit or 0)-floor(v+.5)))
         if off~=p.offset then p.offset=off;repaint() end
     end)
@@ -1725,7 +1778,7 @@ local function renderPanel(p,groups,scale,density)
 end
 repaint=function()
     local p=UI.panel
-    if not (p and UI.groups) then return end
+    if combatState()~=false or not (p and UI.groups) then return end
     local sideW,sideH=panelBounds(p)
     if not (sideW and sideH and sideW>=158 and sideH>=177) then release();return end
     local lower=UI.panels.below
@@ -1781,6 +1834,16 @@ end
 
 refresh=function(nativeUpdated)
     if UI.refreshing then return end
+    local combat=combatState()
+    if combat~=false then
+        if combat~=true or not keepCombatProjection() then release() end
+        return
+    end
+    if UI.combatFrozen then
+        UI.combatFrozen=nil
+        UI.panel.combatNote:Hide()
+        nativeUpdated=true
+    end
     local o,g=owner()
     if not (canShowChrome() and o) then release();return end
     if UI.owner~=o or UI.guid~=g then
@@ -1817,11 +1880,11 @@ local function attach()
     local character,pane=stockPane()
     if not pane or UI.stock and UI.stock~=pane then return end
     if UI.stock then return true end
-    if call(InCombatLockdown)==true or type(hooksecurefunc)~="function" then return end
+    if combatState()~=false or type(hooksecurefunc)~="function" then return end
     -- Native post-update is the authoritative point; no OnUpdate, timer,
     -- native reinitialization, equipment interactions, or parallel stat polling.
     local ok=pcall(hooksecurefunc,pane,"UpdateStats",function(self)
-        if self==UI.stock and isEnabled() and hasVisibleOwner() then refresh(true) end
+        if self==UI.stock and isEnabled() and (UI.combatFrozen or hasVisibleOwner()) then refresh(true) end
     end)
     if not ok then return end
     UI.stock,UI.character=pane,character
@@ -1829,6 +1892,7 @@ local function attach()
     pane:HookScript("OnShow",switched)
     pane:HookScript("OnHide",switched)
     local paper=_G.PaperDollFrame
+    UI.paper=paper
     if paper and type(paper.HookScript)=="function" then
         paper:HookScript("OnShow",switched)
         paper:HookScript("OnHide",switched)
@@ -1850,6 +1914,7 @@ local function attach()
     end
     character:HookScript("OnHide",function()
         if isEnabled() then
+            if combatState()==true and keepCombatProjection() then return end
             UI.stockMode,UI.edit=false,false;resetScroll();release()
         end
     end)
@@ -1859,7 +1924,11 @@ end
 local eventFrame
 local function event(_,ev,name)
     if ev=="ADDON_LOADED" and name~="Blizzard_UIPanels_Game" then return end
-    if ev=="PLAYER_REGEN_DISABLED" then release();return end
+    if ev=="PLAYER_REGEN_DISABLED" then UI.combatEvent=true;refresh();return end
+    if ev=="PLAYER_REGEN_ENABLED" then
+        UI.combatEvent=nil
+        if UI.combatFrozen then refresh(true);return end
+    end
     if ev=="SKILL_LINES_CHANGED" or ev=="PLAYER_EQUIPMENT_CHANGED" then
         if ev=="PLAYER_EQUIPMENT_CHANGED" and name~=16 and name~=17 and name~=18 then return end
         if showEquippedSkills() and canOverlay() and not UI.stockMode then refresh(true) end
@@ -1871,7 +1940,7 @@ end
 function AT.RefreshCharacterStats()
     if not isEnabled() then
         if eventFrame then eventFrame:UnregisterAllEvents() end
-        UI.owner,UI.guid,UI.edit,UI.stockMode=nil,nil,false,false
+        UI.owner,UI.guid,UI.edit,UI.stockMode,UI.combatEvent=nil,nil,false,false,nil
         resetScroll();release()
         return
     end
