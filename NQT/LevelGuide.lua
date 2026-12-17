@@ -18193,7 +18193,7 @@ function AT.CancelDungeonBrowseTrackPress(w)
     button.dungeonTrackPress=false
     w.dungeonTrackButton=nil
 end
-render=function()
+render=function(reopenArt)
     local w=guide
     if not w or not w:IsShown() or AT.db and AT.db.enabled==false then return end
     local journey=w.batchView and w.batchView:IsShown()
@@ -19063,6 +19063,18 @@ render=function()
         text:SetTextColor(unpack(n>0 and palette.ink or palette.dim))
         if w.npcOptions[kind] then w.art.hasServiceOptions=true end
     end
+    -- A deliberate reopen may retry its previously failed interior art
+    -- once. Use only the freshly rendered chart and same character scope.
+    if field(reopenArt,"surface")==w.art and w.mode=="dungeons" and w:IsVisible()
+        and chosen and chosen.id==reopenArt.place and chosen.artMap==reopenArt.map
+        and map==reopenArt.map and viewMap==map and w.art.artKey==reopenArt.key and w.art.baseArt==nil
+        and not (selectedQuest or browseChoice or dest or pinKey or prepMap or dossierLabel or visitFloor) then
+        local fresh,prior=result.levelingOfferIdentity,reopenArt.scope
+        if fresh and fresh.owner==AT.char and fresh.owner==prior.owner and fresh.guid==prior.guid
+            and fresh.faction==prior.faction and fresh.level==prior.level and fresh.rawMapID==prior.rawMapID then
+            w.art.artKey=nil
+        end
+    end
     art(w.art,map,not exteriorPickup and not (mixedSelection and not heldPreview) and chosen and chosen.kind=="dungeon"
         and (not selectedHeld or not heldPreview or heldPreview==chosen.artMap),
         dest,pinKey)
@@ -19318,7 +19330,7 @@ function AT.RestoreSettledDungeonChain(w,before)
     end
 end
 end
-local function update(searchGiverPOI)
+local function update(searchGiverPOI,reopenArt)
     if not guide or not guide:IsShown() or AT.db and AT.db.enabled==false then return end
     AT.LevelGuidePartyPreference(guide)
     local previous=guide.result
@@ -19329,18 +19341,18 @@ local function update(searchGiverPOI)
         guide.result.levelingNearbyParty,guide.result.levelingCatalogSolo=AT.ReadLevelGuideNearbyParty(guide.result)
     end
     AT.RestoreSettledDungeonChain(guide,previous)
-    render()
+    render(reopenArt)
     if searchGiverPOI and guide.mode=="questSearch" then
         local pane=guide.questSearchPanel
         if pane then pane:RevealCapturedGiverPOI(searchGiverPOI,previous,guide.result) end
     end
 end
-local function queueRefresh(force,navigationOnly)
+local function queueRefresh(force,navigationOnly,reopenArt)
     if not guide or not guide:IsShown() or AT.db and AT.db.enabled==false then return end
     if force or not (C_Timer and C_Timer.After) then
         local full=not navigationOnly or refreshQueued and refreshQueued.full
         refreshQueued=nil
-        if full or not guide.result then update() else render() end
+        if full or not guide.result then update(nil,reopenArt) else render() end
         return
     end
     if not navigationOnly and not (refreshQueued and refreshQueued.full) then
@@ -22528,6 +22540,7 @@ function AT.ToggleLevelGuide()
     if w then
         safe(AT.InvalidateLevelGuideBagStarts)
         w:Show()
+        local reopenArt
         if w.batchView then
             safe(w.batchView.ForgetClosedBagOffer,w.batchView)
             local saved=w.closedSection
@@ -22536,13 +22549,25 @@ function AT.ToggleLevelGuide()
             local resume=same and (saved.name=="rank" and w.batchView:IsShown() and w.batchView:IsTopZonesShown()
                 or saved.name=="dungeons" and not w.batchView:IsShown() and w.mode=="dungeons"
                 or saved.name=="questSearch" and not w.batchView:IsShown() and w.mode=="questSearch")
+            if resume and saved.name=="dungeons" and not (w.selectedQuest or w.browseQuest)
+                and w.art.baseArt==nil and w.art.destination==nil and w.art.pinKey==nil then
+                local key,place=w.art.artKey,w.renderedPlaceID
+                local chart=place=="dungeon:deadmines" and key=="291:true" and 291
+                    or place=="dungeon:stockade" and key=="225:true" and 225
+                local scope=w.result and w.result.levelingOfferIdentity
+                if chart and w.mapButton.map==chart and scope and scope.owner==saved.owner
+                    and scope.guid==saved.character and positive(scope.rawMapID)
+                    and (scope.faction=="Alliance" or scope.faction=="Horde") then
+                    reopenArt={surface=w.art,place=place,map=chart,key=key,scope=scope}
+                end
+            end
             if not resume then
                 if w.batchView.ShowLeveling then w.batchView:ShowLeveling()
                 elseif w.batchView.ShowJourney then w.batchView:ShowJourney()
                 else w.batchView.areaPicker:Hide();w.batchView:Show() end
             end
         end
-        queueRefresh(true)
+        queueRefresh(true,nil,reopenArt)
         local view=w.batchView
         local follow=view and view.areaPicker and view.areaPicker.expeditionFollow
         if follow then follow:ResumeFromWindow() end
