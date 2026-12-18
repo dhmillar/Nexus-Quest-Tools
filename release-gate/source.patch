@@ -1,394 +1,191 @@
+diff --git a/NQT/DungeonFinderTools.lua b/NQT/DungeonFinderTools.lua
+--- a/NQT/DungeonFinderTools.lua
++++ b/NQT/DungeonFinderTools.lua
+@@ -139,7 +139,7 @@
+     end
+     if memo.raid then return id,true end
+ end
+-local function activityList(entry,cache,category,raid)
++local function activityList(entry,cache,category,raid,observeDungeonZone)
+     category=category or 2
+     local list={}
+     local ids=field(entry,"activityIDs")
+@@ -149,8 +149,17 @@
+         if type(id)=="number" and id>0 then
+             if cache[id]==nil then
+                 local info=call(C_LFGList.GetActivityInfoTable,id)
+-                cache[id]=field(info,"categoryID")==category and (not raid or field(info,"isPvpActivity")==false)
++                local actualCategory=field(info,"categoryID")
++                cache[id]=actualCategory==category and (not raid or field(info,"isPvpActivity")==false)
+                     and (clean(field(info,"fullName"),100) or clean(field(info,"shortName"),100)) or false
++                -- Only a Dungeon In Zone redraw can reuse this result for its same-pass empty status.
++                if observeDungeonZone and type(actualCategory)=="number" and actualCategory>0 and actualCategory%1==0
++                    and actualCategory~=category and i==1 and next(ids)==1 and next(ids,1)==nil
++                    and (clean(field(info,"fullName"),100) or clean(field(info,"shortName"),100)) then
++                    local other=cache.otherDungeonCategory
++                    if not other then other={};cache.otherDungeonCategory=other end
++                    other[id]=true
++                end
+             end
+             if cache[id] then list[#list+1]={id=id,name=cache[id]} end
+         end
+@@ -163,7 +172,7 @@
+ local function listingArea(id,leader,member)
+     return clean(field(leader,"areaName"),180) or clean(field(member,"areaName"),180)
+ end
+-local function candidate(id,cache,zone,includeGroups,category,raid)
++local function candidate(id,cache,zone,includeGroups,category,raid,observeDungeonZone)
+     local result=call(C_LFGList.GetSearchResultInfo,id)
+     local count=field(result,"numMembers")
+     if type(count)~="number" or count<1 or (count~=1 and not includeGroups)
+@@ -192,7 +201,7 @@
+     local assigned=field(member,"assignedRole")
+     -- Some clients expose the actual role but no declared-role flags.
+     if not (choices.TANK or choices.HEALER or choices.DAMAGER) and type(assigned)=="string" and choices[assigned]~=nil then choices[assigned]=true end
+-    dungeons=dungeons or activityList(result,cache,category,raid)
++    dungeons=dungeons or activityList(result,cache,category,raid,observeDungeonZone)
+     if #dungeons==0 then return end
+     local lvl,age=field(member,"level"),field(result,"age")
+     return {id=id,name=name or listingTitle or "",title=listingTitle,category=category or 2,solo=count==1,
+@@ -259,7 +268,7 @@
+         return party
+     end
+ end
+-local function finderSnapshot(selectedRole,selectedClass,search,onlyMine,onlyZone,category,raid,selection)
++local function finderSnapshot(selectedRole,selectedClass,search,onlyMine,onlyZone,category,raid,selection,observeDungeonZone)
+     category=category or 2
+     local all,filtered,cache={},{},{}
+     if not supported() then return filtered,{"ALL"},{},"Unavailable" end
+@@ -274,7 +283,7 @@
+         local id=field(ids,i)
+         if type(id)=="number" and id>0 and not seen[id] then
+             seen[id]=true
+-            local row,info=candidate(id,cache,zone,raid or onlyZone and selectedRole=="ALL" and selectedClass=="ALL",category,raid)
++            local row,info=candidate(id,cache,zone,raid or onlyZone and selectedRole=="ALL" and selectedClass=="ALL",category,raid,observeDungeonZone)
+             if row then
+                 all[#all+1]=row
+                 if selection and id==selection.id then selection.info=info end
+@@ -313,7 +322,13 @@
+ end
+ -- Reports only area labels and totals, never character names. No /who
+ -- requests or guesses from the activity name.
++local function isOtherDungeonCategory(result,other)
++    local ids=field(result,"activityIDs")
++    local id=field(ids,1)
++    return type(id)=="number" and other[id]==true and next(ids)==1 and next(ids,1)==nil
++end
+ local function zoneReport(category,raid,cache)
++    local other=category==2 and raid==false and cache.otherDungeonCategory
+     local stats={same=0,other=0,missing=0,names={}}
+     if not supported() then return stats end
+     local zone=currentZone()
+@@ -331,9 +346,12 @@
+                 local solo=count==1 and call(C_LFGList.GetSearchResultPlayerInfo,id,1) or nil
+                 if raid and field(leader,"isLeader")~=true then leader=nil end
+                 local area=listingArea(id,leader,solo)
+-                local key=not area and "missing" or areaMatches(zone,area) and "same" or "other"
+-                stats[key]=stats[key]+1
+-                if area then stats.names[area]=(stats.names[area] or 0)+1 end
++                -- Keep unknown or unreadable locations on the established path.
++                if not (area and other and zoneName(area)~="" and isOtherDungeonCategory(result,other)) then
++                    local key=not area and "missing" or areaMatches(zone,area) and "same" or "other"
++                    stats[key]=stats[key]+1
++                    if area then stats.names[area]=(stats.names[area] or 0)+1 end
++                end
+             end
+         end
+     end
+@@ -706,7 +724,7 @@
+     local box=browse.ScrollBox
+     local selection=hold and {id=hold.id}
+     local rows,allowed,_,why,validClass,totals,zoneUnavailable,cache=
+-        finderSnapshot(role,class,query,false,inZone,category,raid,selection)
++        finderSnapshot(role,class,query,false,inZone,category,raid,selection,inZone and category==2 and raid==false)
+     class=validClass or class
+     updateRoleTotals(totals)
+     panel.allowed=allowed
 diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -10336,14 +10336,22 @@
-                     if isFocus and dossier.focusPhase and dossier.focusPhase.phase=="unknown" then state=dossier.status end
-                     local prefix=isFocus and "> " or ""
-                     local detail=("%s%d. %s  ·  %s"):format(prefix,k,node.title,state)
-+                    local earned=not isFocus and state=="Completed" and node.zone and page==dossier.chainEarnedPage
-+                        and dossier.chainEarned and dossier.chainEarned[node.id]
-+                    local earnedZone=earned and (node.zone.."  ·  "..earned)
-+                    local earnedDetail=earnedZone and (detail.."\n"..earnedZone)
-                     if node.zone then detail=detail.."\n"..node.zone end
--                    if requirements then detail=detail.."\n"..requirements end
-+                    if requirements then
-+                        detail=detail.."\n"..requirements
-+                        if earnedDetail then earnedDetail=earnedDetail.."\n"..requirements end
-+                    end
-                     if isFocus then
-                         local current=dossier.focusPhase
-                         detail=detail.."\n"..(current and w.dungeonDossierShowing=="quest" and current.text
-                             or dossier.recordedContact or pickup)
-                     end
--                    rows[#rows+1]={kind="description",text=detail,node=node.id,inset=min(3,node.depth or 0)*6,focus=isFocus,done=node.status=="completed"}
-+                    rows[#rows+1]={kind="description",text=detail,node=node.id,inset=min(3,node.depth or 0)*6,focus=isFocus,
-+                        done=node.status=="completed",earnedZone=earnedZone,earnedDetail=earnedDetail}
-                 end
-                 if last<n then rows[#rows+1]={kind="description",text="Next chain steps >",page=page+1} end
-             end
-@@ -10413,8 +10421,15 @@
-         row:EnableMouse(not not (data.node or data.page))
-         row.dossierHover:SetShown(not not (data.node or data.page))
-         row.text:ClearAllPoints();row.text:SetPoint("TOPLEFT",withIcon and 27 or inset,-1)
--        row.text:SetWidth(max(20,content:GetWidth()-(withIcon and 30 or 3)-inset))
-+        local textWidth=max(20,content:GetWidth()-(withIcon and 30 or 3)-inset)
-+        row.text:SetWidth(textWidth)
-         local detail=data.text
-+        -- Replace only the existing single zone line when this font can
-+        -- prove it fits. Missing/opaque glyph metrics keep the stock row.
-+        if data.earnedZone then
-+            local natural=safe(row.text.GetUnboundedStringWidthForText,row.text,data.earnedZone)
-+            if positive(natural) and natural<=textWidth-8 then detail=data.earnedDetail end
-+        end
-         if not data.done and validName(data.sourceHint) then
-             detail=detail.."  |cff9bd6d4"..data.sourceHint.."|r"
-         elseif validName(data.source) and not detail:find(data.source,1,true) then
-@@ -19144,6 +19159,8 @@
+@@ -18744,7 +18744,7 @@
+                 or field(step,"kind")=="pick_up" and field(step,"mapID")==visitFloor
+                     and field(step,"evidenceKind")=="verified_pickup_point" and field(step,"label")
+                 or not w.hideHeld and field(AT.GetLevelGuideDungeonExitWork(result,chosen,list),"label")
+-                or w.hideHeld and "Uncheck In Quest Log to show active dungeon objectives."
++                or w.hideHeld and "Uncheck Hide In-Log Quests to show active dungeon objectives."
+                 or turnIns>0 and "Select a ready quest to verify its hand-in."
+                 or "No unfinished objectives verified on this floor. Select a quest to review."
+         end
+@@ -18970,12 +18970,12 @@
+             or dungeonPlan and (dungeonPlan.browseExteriorReadyCaption or dungeonPlan.browseOrdinaryReadyCaption
+                 or dungeonPlan.next.label)
+             or browseChoice and browseChoice.pending and chosen and chosen.id==browseChoice.place
+-            and "Waiting for the quest log to update." or browseOnly and (w.hideHeld and "Uncheck In Quest Log to show your objectives and turn-ins." or "Quest offers appear as the game confirms them.") or not chosen and suggestion(chosen) or turnIns>0 and ("Turn in %d first, then pick up the next batch."):format(turnIns)
++            and "Waiting for the quest log to update." or browseOnly and (w.hideHeld and "Uncheck Hide In-Log Quests to show your objectives and turn-ins." or "Quest offers appear as the game confirms them.") or not chosen and suggestion(chosen) or turnIns>0 and ("Turn in %d first, then pick up the next batch."):format(turnIns)
+             or offers>0 and ("Start with %d ready to pick up."):format(offers)
+             or waiting>0 and (result.pickupCapacity=="unknown" and "Check your quest-log space before picking up more quests."
+                 or result.pickupCapacity=="full" and "Free a quest-log slot to pick up more quests."
+                 or "These are later pickups. You can use the open slot for one instead.")
+-            or hiddenHeld and "Uncheck In Quest Log to show your objectives and turn-ins."
++            or hiddenHeld and "Uncheck Hide In-Log Quests to show your objectives and turn-ins."
+             or recorded>0 and "Unverified leads are not confirmed pickups."
+             or total>0 and (mix.kill>=mix.collect and "Start with the kill quests; group them by route." or "Start with the fastest quests; save slow drops for last.")
+             or suggestion(nil))
+@@ -19159,7 +19159,7 @@
                  or pickupProof.kind==g.source and (g.source=="area" or g.source=="lead")))
          if passive then
              w.mapButton:Hide();w.nextDungeonMap:Hide()
-+        elseif d.nativePickupAreaProof and d.nativePickupAreaProof==pickupProof and w:HasQueuedGuideCensus() then
-+            w.mapButton:Hide()
+-        elseif d.nativePickupAreaProof and d.nativePickupAreaProof==pickupProof and w:HasQueuedGuideCensus() then
++        elseif w:HasQueuedGuideCensus() and w:HasRenderedDungeonDialogPickupArea() then
+             w.mapButton:Hide()
          end
          if g then
-             map=g.map
-@@ -19581,6 +19598,12 @@
-         local preview=guide.batchView
+@@ -19599,11 +19599,8 @@
          if preview and preview.WithdrawQueuedRecordedWorkPreview then
              preview:WithdrawQueuedRecordedWorkPreview()
-+        end
-+        local d,b=guide.dungeonDossier,guide.mapButton
-+        if guide.mode=="dungeons" and guide.dungeonDossierShowing=="pickup"
-+            and d and d.id==guide.selectedQuest and d.focus==d.id and d.nativePickupAreaProof
-+            and b.dungeonPickupProof==d.nativePickupAreaProof then
-+            b:Hide()
+         end
+-        local d,b=guide.dungeonDossier,guide.mapButton
+-        if guide.mode=="dungeons" and guide.dungeonDossierShowing=="pickup"
+-            and d and d.id==guide.selectedQuest and d.focus==d.id and d.nativePickupAreaProof
+-            and b.dungeonPickupProof==d.nativePickupAreaProof then
+-            b:Hide()
++        if guide.HasRenderedDungeonDialogPickupArea and guide:HasRenderedDungeonDialogPickupArea() then
++            guide.mapButton:Hide()
          end
      end
      if refreshQueued then
-@@ -21742,7 +21765,13 @@
-     end)
-     w.dungeonDossierChoiceButton=button(preview,"Next pickup",66,19,99,-28,function(self)
-         if not dungeonDossierVisible() or not self:IsShown() or #w.dungeonDossier.places<2 then return end
--        w.dungeonDossierChoice=w.dungeonDossierChoice%#w.dungeonDossier.places+1;render()
-+        local d=w.dungeonDossier
-+        w.dungeonDossierChoice=w.dungeonDossierChoice%#d.places+1
-+        if d.nativePickupAreaProof then
-+            local pick=d.places[w.dungeonDossierChoice]
-+            d.manualHistoricalPickup=pick and pick.source=="recorded" and pick or nil
-+        end
-+        render()
-     end)
-     for _,control in ipairs({w.dungeonDossierToggle,w.dungeonDossierChoiceButton}) do
-         control:SetFrameLevel(preview:GetFrameLevel()+6);control:Hide()
-@@ -21788,15 +21817,19 @@
-         local scope=wanted and place and place.id and q and (place.id..":"..q.id)
-         if not self.dungeonDossierCache then self.dungeonDossierCache={} end
-         local who=scope and safe(UnitGUID,"player")
-+        local before=self.dungeonDossier
-         if self.dungeonDossierScope~=scope or self.dungeonDossierOwner~=AT.char or self.dungeonDossierGUID~=who then
-+            before=nil
-             self.dungeonDossierInputEpoch=(self.dungeonDossierInputEpoch or 0)+1
-             self.dungeonDossierScope,self.dungeonDossierOwner,self.dungeonDossierGUID=scope,AT.char,who
-             self.dungeonDossierScopePlace=scope and place.id or nil
-             self.dungeonDossierFocus,self.dungeonDossierMap,self.dungeonDossierChain=nil,nil,nil
-             self.dungeonDossierChoice,self.dungeonDossierPage=1,1
+@@ -21024,6 +21021,31 @@
+             normalized=raw
          end
-+        local earnedPage=self.mode=="dungeons" and self.dungeonDossierChain and not self.openDungeonPrerequisite
-+            and not self:HasQueuedGuideCensus() and (self.dungeonDossierPage or 1) or nil
-         local d=scope and AT.GetLevelGuideDungeonQuestDossier and AT.GetLevelGuideDungeonQuestDossier(
--            self.dungeonDossierCache,q,place,result,live,self.dungeonDossierFocus,self.dungeonDossierChain and review or nil)
-+            self.dungeonDossierCache,q,place,result,live,self.dungeonDossierFocus,self.dungeonDossierChain and review or nil,earnedPage)
-         if d and q and d.id==q.id and selectedCheckCredit then
-             d.selectedCheckCredit=selectedCheckCredit
-             if d.focus==d.id then d.status=selectedCheckCredit end
-@@ -21819,6 +21852,48 @@
-         self.dungeonDossierToggle.caption:SetText(self.dungeonDossierShowing=="quest" and "Pickup map"
-             or phase and (phase.phase=="turn_in" and "Turn-in map" or "Current phase")
-             or q and q.held and (q.status=="Turn in" and "Turn-in map" or "Objectives") or "Overview")
-+        -- Pick the current dialogue's proven area, not an old point. The
-+        -- catalog options keep their order, including the deliberate map cycle.
-+        local first,last,stamp=d and d.places[1],d and d.places[choices],result.levelingOfferIdentity
-+        if choices>1 and first and first.source=="recorded" and last.source=="area"
-+            and self.dungeonDossierShowing=="pickup" and not (focused or self.dungeonDossierChain)
-+            and self.mode=="dungeons" and self.selectedQuest==d.id
-+            and q.confirmed==true and q.eligible==true and q.status=="Pick up" and q.dungeonCatalogState=="available"
-+            and not (q.held or q.dungeonReference or q.locked or q.dungeonNeedsPrior
-+                or q.waitingForSpace or q.journeyUnavailable or q.journeyFailed)
-+            and live and live.kind=="area" and live.method=="detail" and live.actorEvidence=="dialog_actor"
-+            and not live.repeatPickup and live.id==q.id and live.place==place.id
-+            and positive(live.entity) and validName(live.actor) and live.entity==q.journeyLiveOfferEntity
-+            and live.actor==q.journeyLiveOfferActor and live.x==nil and live.y==nil
-+            and last.map==live.map and last.name==live.actor and last.x==nil and last.y==nil
-+            and stamp and stamp.owner==AT.char and live.owner==stamp.owner and validName(who)
-+            and stamp.guid==who and live.guid==who and (stamp.faction=="Alliance" or stamp.faction=="Horde")
-+            and positive(stamp.level) and stamp.level==result.level and positive(stamp.rawMapID)
-+            and stamp.rawMapID==result.rawPlayerMap and stamp.rawMapID==result.currentMap and stamp.rawMapID==live.map
-+            and result==self.result and result.historyLoaded==true and result.pendingLogSlots==0
-+            and field(result.completed,q.id)==false and not (field(result.listedQuestIDs,q.id)
-+                or field(result.pendingAccepted,q.id) or field(result.retiredPending,q.id)
-+                or field(result.hiddenQuestIDs,q.id) or field(result.duplicateListedQuestIDs,q.id)) then
-+            d.nativePickupAreaProof,d.nativePickupAreaStamp=live,stamp
-+            self.dungeonDossierChoice=choices
-+            local saved,prior,oldStamp=before and before.manualHistoricalPickup,before and before.nativePickupAreaProof,
-+                before and before.nativePickupAreaStamp
-+            if saved and prior and oldStamp and oldStamp.owner==stamp.owner and oldStamp.guid==stamp.guid
-+                and oldStamp.faction==stamp.faction and oldStamp.level==stamp.level and oldStamp.rawMapID==stamp.rawMapID
-+                and prior.id==live.id and prior.place==live.place and prior.map==live.map
-+                and prior.method==live.method and prior.entity==live.entity and prior.actor==live.actor then
-+                for i,g in ipairs(d.places) do
-+                    if g.source=="recorded" and g.map==saved.map and g.name==saved.name
-+                        and g.npc==saved.npc and g.x==saved.x and g.y==saved.y then
-+                        self.dungeonDossierChoice,d.manualHistoricalPickup=i,g
-+                        break
-+                    end
-+                end
-+            end
-+        elseif before and before.nativePickupAreaProof then
-+            -- Do not transfer a default or the old index into weaker evidence.
-+            self.dungeonDossierChoice=1
-+        end
-         self.dungeonDossierChoice=min(self.dungeonDossierChoice or 1,max(1,choices))
-         self.dungeonDossierChoiceButton:SetShown(choices>1 and self.dungeonDossierShowing=="pickup")
-         self.dungeonDossierChoiceButton.caption:SetText(("%d/%d >"):format(self.dungeonDossierChoice,choices))
-diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -10737,7 +10737,7 @@
-         self.action:SetShown(hasZones)
-         return catalogFallback,recentProjected
-     end
--    function pane:PaintCatalogJourney(plan,waiting,courier)
-+    function pane:PaintCatalogJourney(plan,waiting,courier,remoteUnknownZone)
-         local width=self:GetWidth()
-         local compact=width<490
-         local body,note=compact and 77 or 62,compact and 86 or 67
-@@ -10774,6 +10774,21 @@
-             plan.here and "" or plan.nearby and (" Local alternative: "..plan.nearby..".") or " Verify access before traveling.")
-         self.next:SetText(courier and "No verified route for this hand-in." or note)
-         self.destination="rank";self.action.caption:SetText("Compare leveling zones");self.action:Show()
-+        if remoteUnknownZone and width>=390 then
-+            -- The local comparison and its existing button stay exactly
-+            -- where they were. A separate passive line can be withdrawn
-+            -- on a dirty ticket without changing the local disclosure.
-+            local cue=parent.remoteUnknownXPNote
-+            if not cue then
-+                cue=self:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
-+                parent.remoteUnknownXPNote=cue
-+                cue:SetJustifyH("LEFT");if cue.SetJustifyV then cue:SetJustifyV("TOP") end
-+                cue:SetWordWrap(true);cue:SetTextColor(unpack(muted))
-+            end
-+            place(cue,self,186,y+1,width-201,36)
-+            cue:SetText(("Confirmed offer in %s. XP not reported."):format(remoteUnknownZone))
-+            cue.nqtCueShown=true;cue:Show()
-+        end
-     end
-     function pane:PaintNearbyFinish(work,areas)
-         self:PaintScoutRecovery("nearby",#areas>0,areas,nil,work)
-@@ -13135,6 +13150,10 @@
-     local list={}
-     areaPicker.rows=list
-     function frame:WithdrawQueuedRecordedWorkPreview()
-+        -- Same existing coalesced dirty ticket as the nearby passive
-+        -- references. Invalidate only the extra sentence, not the card.
-+        local cue=areaPicker.remoteUnknownXPNote
-+        if cue and cue.nqtCueShown then cue.nqtCueShown=nil;cue:Hide() end
-         if self.areaMode~="topZones" or not areaChoice or not focusedArea or areaChoice.id~=focusedArea.id
-             or not (w:IsVisible() and self:IsVisible() and areaPicker:IsVisible()) then return end
-         -- Only remove derived passive rows already on screen. A queued
-@@ -15413,6 +15432,42 @@
-                 end
-             end
-         end
-+        return nil,prospectRank and prospectRank[1],s
+         return normalized~=result.currentMap
 +    end
-+    function frame:ReadUnknownRemoteOfferCue(a,s)
-+        -- These are the already-validated return values of this same
-+        -- dispatch, not a remembered offer or another native acquisition.
-+        if not (a and s and s==w.result and s==prospectCensus and prospectRank and a==prospectRank[1]
-+            and not w:HasQueuedGuideCensus() and s.historyLoaded==true and s.listedQuestCount==0
-+            and s.pendingLogSlots==0 and s.localStarterUnreadable==true and self.localOffersPending==true
-+            and a.prospects and a.kind=="zone" and a.here==false and a.map~=s.currentMap
-+            and type(a.name)=="string" and #a.name>0 and #a.name<=24 and a.preferredVerified==0
-+            and a.preferredEstimated==0 and a.preferredUnknown>0 and s.completed) then return end
-+        for i=1,math.min(16,#a.rows) do
-+            local r=a.rows[i]
-+            if r.actionable and r.action=="pick_up" and r.xpConfidence=="none" and r.xp==0
-+                and not (r.partyDeferred or r.groupAdvice or r.delivery or r.fee or r.crossChartWork
-+                    or r.completionWindow or r.objectStarter or r.reputationGoal or r.materialsReady or r.fieldItemsInBags) then
-+                local id=r.id
-+                local src=a.sources[id]
-+                local q=src and src.quest
-+                local point=q and q.levelingOfferPoints and q.levelingOfferPoints[a.id]
-+                local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[id]
-+                if q and q.id==id and q.name==r.name and d and d[9]==r.name and d[4]==0
-+                    and q.confirmed==true and q.eligible==true and q.fits==true and q.verifiedLevel==true
-+                    and q.status=="Pick up" and not (q.held or q.locked or q.journeyUnavailable or q.journeyFailed
-+                        or q.journeyActiveRepeat or q.journeyCarriedStartItem or q.levelingNoPayout
-+                        or q.waitingForSpace or q.levelingReputationDelay)
-+                    and q.exactXP==nil and q.levelingEstimatedXP==nil and s.completed[id]==false
-+                    and not (s.listedQuestIDs[id] or s.pendingAccepted[id] or s.hiddenQuestIDs[id]
-+                        or s.retiredPending[id])
-+                    and src.offerMap==a.map and src.offerPlaceID==a.id
-+                    and q.journeyOffers and q.journeyOffers[a.id]=="map_offer"
-+                    and point and point.map==a.map and point.stockAnonymous==true
-+                    and type(point.catalogEntity)=="number" and point.catalogEntity>0
-+                    and type(point.catalogActor)=="string" and r.giver==point.catalogActor then return a.name end
-+            end
-+        end
++    function w:HasRenderedDungeonDialogPickupArea()
++        local d,b=self.dungeonDossier,self.mapButton
++        local proof=b and b.dungeonPickupProof
++        if not (self.mode=="dungeons" and self.dungeonDossierShowing=="pickup"
++            and d and d.id==self.selectedQuest and d.focus==d.id and proof) then return false end
++        if d.nativePickupAreaProof==proof then return true end
++        -- Chain can deliberately show the same current area without using
++        -- the Details default/retention stamp. Reuse only the painted
++        -- dialog-area proof, not the historical point or a confirmed POI.
++        local places=d.places
++        local first=places[1]
++        local pick=places[self.dungeonDossierChoice]
++        local result=self.result
++        local stamp=result and result.levelingOfferIdentity
++        return self.dungeonDossierChain==true and #places>1 and first and first.source=="recorded"
++            and pick and pick.source=="area" and pick.map==proof.map and pick.name==proof.actor
++            and pick.x==nil and pick.y==nil and b.map==proof.map
++            and proof.kind=="area" and proof.method=="detail" and proof.actorEvidence=="dialog_actor"
++            and not proof.repeatPickup and proof.x==nil and proof.y==nil and proof.id==d.id
++            and proof.place==self.renderedPlaceID and stamp and stamp.owner==AT.char and proof.owner==stamp.owner
++            and type(stamp.guid)=="string" and proof.guid==stamp.guid
++            and self.dungeonDossierOwner==stamp.owner and self.dungeonDossierGUID==stamp.guid
++            and stamp.rawMapID==result.rawPlayerMap and result.rawPlayerMap==result.currentMap
++            and result.currentMap==proof.map
      end
-     function frame:SameKnownRemotePlan(a,b,sameSnapshot)
-         return a and b and (not sameSnapshot or a.snapshot==b.snapshot)
-@@ -16528,6 +16583,8 @@
-         browse.atlasZone=nil
-         frame.mainOutdoorDungeonWatch=nil
-         if emptyPane then
-+            local cue=areaPicker.remoteUnknownXPNote
-+            if cue and cue.nqtCueShown then cue.nqtCueShown=nil;cue:Hide() end
-             emptyPane.finalMarkerApproach=nil
-             emptyPane:Hide();emptyPane.chapter,emptyPane.autoPrep,emptyPane.autoBag=nil,nil,nil;emptyPane.resume:Hide()
-             emptyPane.nearbyPickup=nil
-@@ -17043,9 +17100,9 @@
-             elseif gate or outdoorWork or scoutRecovery and not (autoNext or heldReview) then
-                 local fallback,recentProjected=emptyPane:PaintScoutRecovery(scoutRecovery or "scout",#areas>0,areas,gate,outdoorWork)
-                 local waiting=scoutRecovery=="local_unreadable"
--                local plan
-+                local plan,remoteArea,remoteCensus
-                 if waiting and not (gate or outdoorWork or frame.dungeonManualOwner) then
--                    plan=frame:ReadKnownRemotePlan()
-+                    plan,remoteArea,remoteCensus=frame:ReadKnownRemotePlan()
-                     if plan then emptyPane:PaintKnownRemotePlan(plan) end
-                 end
-                 if fallback and not (plan or gate or outdoorWork or frame.dungeonManualOwner or bag
-@@ -17061,8 +17118,12 @@
-                             emptyPane.action.caption:SetText("Compare leveling zones")
-                         else
-                             -- Keep Compare and Browse, replace only the unconfirmed scout advice.
-+                            local cue=waiting and catalog.here==true and catalog.quest and not
-+                                (catalog.object or catalog.prior or courier or stalledWork or reputationWork or recentProjected
-+                                    or frame.mainTurnIn or frame.nearbyExteriorPrep)
-+                                and remoteArea and frame:ReadUnknownRemoteOfferCue(remoteArea,remoteCensus) or nil
-                             emptyPane:PaintCatalogJourney(catalog,waiting,courier and not
--                                (stalledWork or reputationWork or recentProjected) and courier or nil)
-+                                (stalledWork or reputationWork or recentProjected) and courier or nil,cue)
-                         end
-                     end
-                 end
-diff --git a/NQT/LevelGuideDungeonQuestDetail.lua b/NQT/LevelGuideDungeonQuestDetail.lua
---- a/NQT/LevelGuideDungeonQuestDetail.lua
-+++ b/NQT/LevelGuideDungeonQuestDetail.lua
-@@ -206,6 +206,10 @@
-         if paths[edge.kind] and filtered.byID[edge.from] and filtered.byID[edge.to] then
-             local t=filtered.incoming[edge.to] or {};filtered.incoming[edge.to]=t
-             t[#t+1]={from=edge.from,kind=edge.kind,group=edge.group}
-+            if edge.kind=="hard_any" then
-+                filtered.byID[edge.from].earnedAlternative=true
-+                filtered.byID[edge.to].earnedAlternative=true
-+            end
-         end
-     end
-     for _,t in pairs(filtered.incoming) do
-@@ -214,8 +218,8 @@
-     cache.root,cache.chain=q,filtered
-     return filtered
- end
--function AT.GetDungeonDossierXP(row,cache)
--    local paid=call(AT.SummarizeLevelGuideQuestSearchEarned,{row},cache.snapshot)
-+function AT.GetDungeonDossierXP(row,cache,visibleEarned)
-+    local paid=call(AT.SummarizeLevelGuideQuestSearchEarned,{row},cache.snapshot,visibleEarned)
-     if get(paid,"recorded")==1 and type(get(paid,"xp"))=="number" then return showXP(paid.xp).." XP earned" end
-     if row.status=="completed" then return "Earned XP unrecorded" end
-     -- Earned captions do not use live forecasts or their map evidence.
-@@ -454,7 +458,7 @@
-         and call(C_QuestLog and C_QuestLog.IsOnQuest,node.id)==false
-         and call(C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted,node.id)==false
- end
--function AT.GetLevelGuideDungeonQuestDossier(cache,q,place,result,live,focus,review)
-+function AT.GetLevelGuideDungeonQuestDossier(cache,q,place,result,live,focus,review,earnedPage)
-     local who=call(UnitGUID,"player")
-     local quest=id(get(q,"id"))
-     if not (who and quest and get(place,"kind")=="dungeon" and get(place,"id")) then return end
-@@ -537,8 +541,42 @@
-             end
-         end
-     end
-+    local earned
-+    if id(earnedPage) and #chain.list>=2 and not chain.cycle then
-+        local stamp=get(result,"levelingOfferIdentity")
-+        local snapshot=cache.snapshot
-+        if rawequal(get(stamp,"owner"),AT.char) and get(stamp,"guid")==who
-+            and rawequal(get(snapshot,"owner"),AT.char) and get(snapshot,"guid")==who
-+            and id(get(stamp,"level")) and get(stamp,"level")==get(result,"level")
-+            and (get(stamp,"faction")=="Alliance" or get(stamp,"faction")=="Horde")
-+            and get(result,"historyLoaded")==true
-+            and get(snapshot,"typedOpenLog")==true and get(snapshot,"historyAvailable")==true then
-+            local pageSize=12
-+            local page=math.min(earnedPage,math.ceil(#chain.list/pageSize))
-+            local candidates={}
-+            for i=(page-1)*pageSize+1,math.min(page*pageSize,#chain.list) do
-+                local step=chain.list[i]
-+                local k=step.id
-+                if k~=node.id and step.source=="catalog" and step.status=="completed" and not step.earnedAlternative
-+                    and step.zone and not step.zone:find("[%c|]") and #step.zone<=80
-+                    and (not step.dungeonScopeStatus or step.dungeonScopeStatus=="Completed")
-+                    and get(get(result,"completed"),k)~=false and not (get(get(result,"listedQuestIDs"),k)
-+                        or get(get(result,"pendingAccepted"),k) or get(get(result,"retiredPending"),k)
-+                        or get(get(result,"hiddenQuestIDs"),k)) then
-+                    candidates[#candidates+1]=step
-+                end
-+            end
-+            if #candidates>0 and #candidates<=12 then earned={page=page,candidates=candidates,amounts={}} end
-+        end
-+    end
-+    local xp=AT.GetDungeonDossierXP(node,cache,earned)
-+    local chainEarned=earned and earned.amounts
-+    if chainEarned then
-+        for k,amount in pairs(chainEarned) do chainEarned[k]=showXP(amount).." XP earned" end
-+    end
-     return {id=quest,focus=node.id,node=node,root=root,chain=chain,places=places,reason=cache.reason,
--        itemStarter=item,recordedContact=contactText,status=status,focusPhase=phase,xp=AT.GetDungeonDossierXP(node,cache)}
-+        itemStarter=item,recordedContact=contactText,status=status,focusPhase=phase,xp=xp,
-+        chainEarned=chainEarned,chainEarnedPage=earned and earned.page}
- end
- -- Exact historical continuation context only. The client templates in
- -- the retained 71139 observations identify the quests but omit the
-diff --git a/NQT/LevelGuideQuestSearchData.lua b/NQT/LevelGuideQuestSearchData.lua
---- a/NQT/LevelGuideQuestSearchData.lua
-+++ b/NQT/LevelGuideQuestSearchData.lua
-@@ -1324,7 +1324,7 @@
-         local xp=book and field(book.byQuest,q)
-         return true,actual(xp) and xp or nil
-     end
--    function AT.SummarizeLevelGuideQuestSearchEarned(rows,snapshot)
-+    function AT.SummarizeLevelGuideQuestSearchEarned(rows,snapshot,visibleDungeonEarned)
-         if type(rows)~="table" or not plain(rows) or not searchSnapshotValid(snapshot) then return end
-         local result={xp=0,recorded=0,completed=0,partial=false,total=0}
-         local book=searchEarnedLedger(snapshot.owner,snapshot.guid)
-@@ -1350,6 +1350,25 @@
-                 end
-             end
-         end
-+        -- Dungeon Browse may ask this same owned read for the amounts of
-+        -- other completed nodes on its current page. Never change totals,
-+        -- prepare forecasts, ask the log again or reuse a different book.
-+        local candidates=book and field(visibleDungeonEarned,"candidates")
-+        local out=candidates and field(visibleDungeonEarned,"amounts")
-+        if book and field(snapshot,"typedOpenLog")==true and field(snapshot,"historyAvailable")==true
-+            and type(candidates)=="table" and #candidates<=12 and type(out)=="table" then
-+            for _,node in ipairs(candidates) do
-+                local q=field(node,"id")
-+                local entry=id(q) and indexed[q]
-+                if entry and field(entry,"source")=="catalog" and field(node,"source")=="catalog"
-+                    and field(entry,"title")==field(node,"title") and field(node,"status")=="completed"
-+                    and field(snapshot.completed,q)==true and field(snapshot.logged,q)==nil
-+                    and field(field(snapshot,"hiddenLogged"),q)~=true then
-+                    local amount=field(book.byQuest,q)
-+                    if actual(amount) and amount>0 then out[q]=amount end
-+                end
-+            end
-+        end
-         return result
-     end
- end
+     function w:HasQueuedGuideCensus()
+         return refreshQueued and refreshQueued.full or false
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -396,8 +193,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2056
-+## Version: 1.5.2057
+-## Version: 1.5.2057
++## Version: 1.5.2058
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
