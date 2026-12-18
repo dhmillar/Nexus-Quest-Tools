@@ -1015,15 +1015,17 @@ function AT.FormatLevelingCourierLeg(delivery)
     if delivery.report then return "Report to "..delivery.actor.." in "..delivery.area end
     return "Deliver the supplied item in "..delivery.area
 end
-function AT.GetLevelingSameChartPayout(q,chart,s)
-    local side=courierSide(s)
+local function sameChartPayout(q,chart,side,checkedInfo)
     if not (id(q) and id(chart) and side) then return false end
     local r=futureRecipient(q,side,false)
     if not (r and r.map==chart) then return end
-    local info=get(C_Map and C_Map.GetMapInfo,r.map)
+    local info=checkedInfo or get(C_Map and C_Map.GetMapInfo,r.map)
     if info and text(info.name) and (info.mapType==2 or info.mapType==3) then
         return {actor=r.actor,entity=r.entity,map=r.map,area=info.name}
     end
+end
+function AT.GetLevelingSameChartPayout(q,chart,s)
+    return sameChartPayout(q,chart,courierSide(s))
 end
 
 -- A deliberate manual party size is not nearby players. Only the
@@ -1063,12 +1065,12 @@ local function currentGroupPayout(area,s,row,q,def)
 end
 -- Exact chartered work for a competitive first action. A static finish
 -- or one checked walking leg alone does not make an expedition local.
-function AT.GetLevelingLocalPayoutEvidence(area,s,slots,extraChartGroup)
+local function localPayoutEvidence(area,s,slots,extraChartGroup,checkedSide,checkedInfo)
     if not (type(area)=="table" and area.kind=="zone" and type(s)=="table"
         and area.here and area.map==s.currentMap and s.rawPlayerMap==s.currentMap and id(slots)
-        and get(UnitOnTaxi,"player")==false and area.preferredUnknown==0
+        and (checkedSide or get(UnitOnTaxi,"player")==false) and area.preferredUnknown==0
         and area.preferredEstimated==0 and id(area.preferredVerified)) then return end
-    local side=courierSide(s)
+    local side=checkedSide or courierSide(s)
     local v,build,buildDate,interface
     if type(GetBuildInfo)=="function" then
         local ok
@@ -1094,7 +1096,9 @@ function AT.GetLevelingLocalPayoutEvidence(area,s,slots,extraChartGroup)
             -- get() returns just the first value. Independently match the
             -- observed point to the recorded starter, including faction.
             local matched=get(AT.MatchLevelGuideMapOfferContact,row.id,area.map,point.x,point.y,side)
-            local payer=AT.GetLevelingSameChartPayout(row.id,area.map,s)
+            local payer
+            if checkedSide then payer=sameChartPayout(row.id,area.map,checkedSide,checkedInfo)
+            else payer=AT.GetLevelingSameChartPayout(row.id,area.map,s) end
             if not (text(actor) and payer) or matched and matched~=actor then return end
             local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[row.id]
             local goals=def and def[10]
@@ -1161,6 +1165,29 @@ function AT.GetLevelingLocalPayoutEvidence(area,s,slots,extraChartGroup)
     if count>0 and sum==area.preferredVerified and count==area.preferredCount-area.preferredZero then
         return {reported=sum,count=count,carriedPreparation=prepared>0 or nil,nearbyGroup=group}
     end
+end
+
+function AT.GetLevelingLocalPayoutEvidence(area,s,slots,extraChartGroup)
+    return localPayoutEvidence(area,s,slots,extraChartGroup)
+end
+
+-- Only the strict round-trip rank calls here, synchronously after
+-- checking this scene. Reuse the two endpoint joins for the exact
+-- same chart without another set of character/native identity reads.
+function AT.GetLevelingRoundTripPayoutEvidence(area,s,slots,stamp,splitID,splitEntity,splitActor)
+    if not (type(s)=="table" and type(stamp)=="table" and stamp==s.levelingOfferIdentity
+        and type(stamp.owner)=="table" and stamp.owner==AT.char and guid(stamp.guid)
+        and stamp.level==s.level and id(stamp.rawMapID) and stamp.rawMapID==s.rawPlayerMap
+        and stamp.rawMapID==s.currentMap and s.currentPlaceID=="zone:"..s.currentMap
+        and type(area)=="table" and area.map==s.currentMap and area.id==s.currentPlaceID
+        and id(splitID) and id(splitEntity) and text(splitActor)) then return end
+    local side=stamp.faction=="Alliance" and 1 or stamp.faction=="Horde" and 2
+    if not side then return end
+    local info=get(C_Map and C_Map.GetMapInfo,s.currentMap)
+    if not (type(info)=="table" and text(info.name) and ordinary(info.mapType) and (info.mapType==2 or info.mapType==3)) then return end
+    local finish=sameChartPayout(splitID,s.currentMap,side,info)
+    if not (finish and finish.actor==splitActor and finish.entity==splitEntity) then return end
+    return localPayoutEvidence(area,s,slots,false,side,info)
 end
 
 -- Exact, independently observed ordinary-item hand-ins. Each row declares

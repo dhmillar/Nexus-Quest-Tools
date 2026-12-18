@@ -860,8 +860,8 @@ local function preferCoherentLocalPayout(candidates,snapshot,slots)
         end
     end
 end
-local function rewardGap(snapshot)
-    local level=read(UnitLevel,"player")
+local function rewardGap(snapshot,verifiedLevel)
+    local level=verifiedLevel or read(UnitLevel,"player")
     local xp,maximum=read(UnitXP,"player"),read(UnitXPMax,"player")
     if id(level) and level==snapshot.level and level<60 and ordinary(xp)
         and type(xp)=="number" and xp>=0 and xp%1==0 and id(maximum) and xp<maximum then
@@ -910,12 +910,12 @@ do
             and s.currentPlaceID=="zone:"..s.currentMap and read(IsInInstance)==false
             and read(UnitOnTaxi,"player")==false and read(IsInRaid)==false
     end
-    local function inside(witness,s)
-        local gap=rewardGap(s)
+    local function inside(witness,s,verifiedLevel)
+        local gap=rewardGap(s,verifiedLevel)
         local approach=witness.prepared or witness.localContact
         return not not (gap and gap>witness.remotePeak and gap<=witness.localXP
             and (not witness.localContact or id(questlogSlots(C_QuestLog,s)))
-            and (not approach or materialApproachNear(approach,currentRankingPosition(s.currentMap))))
+            and (not approach or materialApproachNear(approach,currentRankingPosition(s.currentMap)))),gap
     end
     local function clusterChoice(options,s)
         local gap=rewardGap(s)
@@ -923,15 +923,19 @@ do
             if gap and gap>choice.remotePeak and gap<=choice.localXP then return i end
         end
     end
-    function AT.HasLevelingNextLevelRankChange(s,preparedOnly)
+    function AT.HasLevelingNextLevelRankChange(s,preparedOnly,fromXP)
         local window=s and s.levelingNextLevelRank
-        if not (window and current(s)) then return end
+        local searchReturn=fromXP=="search_return"
+        if not window or window.roundTrip and not fromXP or searchReturn and not window.roundTrip
+            or not current(s) then return end
         if window.clusters then
             local slots=questlogSlots(C_QuestLog,s)
             local chosen=id(slots) and slots>=5 and clusterChoice(window.clusters,s) or nil
             return not preparedOnly and chosen~=window.selected
         end
-        return (not preparedOnly or window.prepared or window.localContact) and inside(window,s)~=window.applied
+        if preparedOnly and not (window.prepared or window.localContact) then return false end
+        local isInside,gap=inside(window,s,window.roundTrip and s.level or nil)
+        return (not searchReturn or gap~=nil) and isInside~=window.applied
     end
     function AT.LevelingSlotRankChanged(s)
         local applied=s and s.levelingSlotRank
@@ -1356,6 +1360,78 @@ do
             table.insert(candidates,1,table.remove(candidates,at))
         end
     end
+    -- Compare two single confirmed pickups that both start here. Exact
+    -- signed field work can still require leaving and coming back to get
+    -- paid. Prefer a sufficient wholly local payout only for this goal,
+    -- not as a travel-time estimate or a claim that either is ready.
+    local function preferRoundTripNextLevel(candidates,s,slots)
+        local far=candidates[1].area
+        local second,third=candidates[2],candidates[3]
+        local near=second and second.area
+        local map=s.currentMap
+        local function single(a)
+            return a and a.kind=="zone" and a.prospects and a.confirmed==1 and a.preferredCount==1
+                and a.preferredEstimated==0 and a.preferredUnknown==0 and a.preferredZero==0
+                and id(a.preferredVerified) and a.feeStarts==0 and a.reputationStarts==0
+        end
+        if not (second and second.tier==2 and (not third or third.tier<2)
+            and not (near.offerComparison or far.offerComparison or s.localStarterUnreadable)
+            and near.here and near.map==map and near.id==s.currentPlaceID and far.map~=map
+            and single(near) and single(far) and near.preferredVerified<far.preferredVerified
+            and 5*near.preferredVerified>=4*far.preferredVerified and s.historyLoaded==true
+            and s.listedQuestCount==0 and s.pendingLogSlots==0
+            and type(s.listedQuestIDs)=="table" and not next(s.listedQuestIDs)
+            and type(s.hiddenQuestIDs)=="table" and not next(s.hiddenQuestIDs)
+            and type(s.pendingAccepted)=="table" and not next(s.pendingAccepted)) then return end
+        local function pickup(a)
+            local r=a.rows[1]
+            local src=r and a.sources[r.id]
+            local q=src and src.quest
+            if not (r and r.actionable and r.action=="pick_up" and r.xpConfidence=="verified"
+                and r.xp==a.preferredVerified and safeTitle(r.name) and safeTitle(r.giver)
+                and not (r.delivery or r.completionWindow or r.groupAdvice or r.partyDeferred or r.nearbyParty
+                    or r.materialsReady or r.fieldItemsInBags or r.reputationGoal or r.fee or r.objectStarter)
+                and src.offerMap==map and src.offerPlaceID==near.id
+                and q.confirmed==true and q.eligible==true and q.verifiedLevel==true and q.exactXP==r.xp
+                and q.status=="Pick up" and q.journeyOffers and q.journeyOffers[near.id]=="map_offer"
+                and not (q.held or q.locked or q.journeyUnavailable or q.journeyCarriedStartItem)
+                and s.completed and s.completed[r.id]==false
+                and not (s.retiredPending and s.retiredPending[r.id])) then return end
+            return r
+        end
+        local split,localRow=pickup(far),pickup(near)
+        if not (split and localRow and split.crossChartWork==far.name and safeTitle(far.name)
+            and not localRow.crossChartWork and s.levelingMaterialCounts) then return end
+        -- The cross-chart attribution already joined the real starter and
+        -- every recorded objective location. Require its current carried
+        -- count for the entire single exact item; nil is not an empty bag.
+        local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[split.id]
+        local t=def and def[4]==0 and type(def[10])=="table" and #def[10]==1 and def[10][1]
+        local carried=t and s.levelingMaterialCounts[t[2]]
+        if not (t and t[1]==2 and id(t[2]) and id(t[3]) and ordinary(carried)
+            and type(carried)=="number" and carried>=0 and carried%1==0 and carried<t[3]) then return end
+        local Q=C_QuestLog
+        if not (read(UnitIsDeadOrGhost,"player")==false and read(Q and Q.IsRepeatableQuest,split.id)==false
+            and read(Q and Q.IsQuestReplayable,split.id)==false) then return end
+        local starters=AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[split.id]
+        local starter=type(starters)=="table" and #starters==1 and starters[1]
+        if not (starter and starter[1]==map and starter[6]==split.giver and id(starter[5])) then return end
+        -- ApplyLevelingNextLevelRank already checked this exact scene.
+        -- Pass its same-dispatch stamp only; never retain it as a memo.
+        local proof=read(AT.GetLevelingRoundTripPayoutEvidence,near,s,slots,
+            s.levelingOfferIdentity,split.id,starter[5],split.giver)
+        if not (proof and proof.count==1 and not (proof.carriedPreparation or proof.nearbyGroup)
+            and proof.reported==localRow.xp) then return end
+        local window={roundTrip=true,otherId=far.id,quest=localRow.id,questName=localRow.name,
+            localXP=localRow.xp,remoteXP=split.xp,remotePeak=0,count=1}
+        window.applied=inside(window,s,s.level)
+        s.levelingNextLevelRank=window
+        if window.applied then
+            near.nextLevelComparison=window
+            table.insert(candidates,1,table.remove(candidates,2))
+        end
+        return true
+    end
     function AT.ApplyLevelingNextLevelRank(candidates,snapshot,slots)
         if not snapshot then return end
         snapshot.levelingNextLevelRank=nil
@@ -1375,6 +1451,7 @@ do
         if unreported or far.preferredVerified==0 and id(far.preferredEstimated) then
             return preferReportedOverEstimate(candidates,snapshot,slots,unreported)
         end
+        if preferRoundTripNextLevel(candidates,snapshot,slots) then return end
         if not (far.preferredUnknown==0 and far.preferredEstimated==0 and far.preferredCount-far.preferredZero>=2
             and far.preferredCount-far.preferredZero<=16) then return end
         if preferMixedTravelHorizon(candidates,snapshot,slots) then return end
@@ -2884,7 +2961,10 @@ function AT.FormatLevelingDecisionLine(receipt)
     end
     local advance=receipt.localNextLevel
     if advance then
-        if advance.mixedHorizon then
+        if advance.roundTrip then
+            return ("%s: one local quest can cover your next level (%s reported XP after hand-in). %s needs a trip out and back.")
+                :format(a.name,rewardNumber(advance.localXP),b.name)
+        elseif advance.mixedHorizon then
             return ("%s: %s XP after a local hand-in can cover your next level. %s needs work across extra zones to reach it.")
                 :format(a.name,rewardNumber(advance.localXP),b.name)
         elseif advance.remoteUnreported then
@@ -2958,7 +3038,11 @@ local function showDecisionReceipt(button)
                 slot.actor,rewardNumber(slot.localXP),rewardNumber(slot.remoteBound)),.85,.84,.75,true)
     end
     local advance=decision.localNextLevel
-    if advance and advance.mixedHorizon then
+    if advance and advance.roundTrip then
+        tip:AddLine(("%s reports %s XP after hand-in and covers your current gap. Its pickup, objectives and hand-in are in this zone. The %s plan picks up here, does its objectives there, and returns here for %s reported XP. Travel time is unknown.")
+            :format(advance.questName,rewardNumber(advance.localXP),decision.compared.name,rewardNumber(advance.remoteXP)),
+            .85,.84,.75,true)
+    elseif advance and advance.mixedHorizon then
         tip:AddLine(("%s: %s reported XP after hand-in here. %s offers %s total reported XP, but ordinary work plus any one proved extra chart adds at most %s. Travel time is unknown.")
             :format(advance.questName,rewardNumber(advance.localXP),decision.compared.name,rewardNumber(advance.remoteXP),
                 rewardNumber(advance.singleChartBound)),.85,.84,.75,true)
@@ -7299,7 +7383,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
                 local n=r.localNextLevel.count
                 comparison=fmt(r.localNextLevel.localXP)..(n>=3 and (" XP after %d hand-ins"):format(n)
                     or n==2 and " XP after two hand-ins" or " XP after one hand-in")
-                upside=r.compared.name..((r.localNextLevel.remoteUnreported or r.localNextLevel.remoteEstimated)
+                upside=r.compared.name..(r.localNextLevel.roundTrip and " / work there, return here"
+                    or (r.localNextLevel.remoteUnreported or r.localNextLevel.remoteEstimated)
                     and " / rewards not reported" or " / more total XP")
             elseif r and r.localPayout then
                 comparison=fmt(r.localPayout.reported)..(r.localPayout.nearbyGroup
@@ -11837,7 +11922,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if self.activityCache then self.activityCache.outdoors=nil end
         return true
     end
-    function frame:ShowLeveling()
+    function frame:ShowLeveling(searchResume)
         local previous=self.areaMode=="topZones" and self:GetLevelingPassiveUnlockTabScope()
         self.levelingUnlockScope={}
         if self.areaPicker.planBoard then self.areaPicker.planBoard:Close() end
@@ -11848,6 +11933,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         self:RefreshNearbyPartyForVisit()
         if previous and AT.MoveLevelingPaidUnlockTab then AT.MoveLevelingPaidUnlockTab(w,previous) end
         if self.RefreshCarriedForecastForVisit then self:RefreshCarriedForecastForVisit() end
+        -- Quest Search intentionally ignores XP events. Recheck only a
+        -- reused round-trip comparison on the explicit return to Auto.
+        local window=searchResume and searchResume==w.result and searchResume.levelingNextLevelRank
+        if window and window.roundTrip and self:GetLevelingPassiveUnlockTabScope() then
+            self:RefreshNextLevelForecast(nil,nil,"search_return")
+        end
         self:Update()
     end
     function frame:ShowJourney()
@@ -12960,11 +13051,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and c.rawMapID==read(C_Map and C_Map.GetBestMapForUnit,"player")
             and c.faction==read(UnitFactionGroup,"player") and read(IsInInstance)==false
             and read(UnitOnTaxi,"player")==false) then return end
-        if read(AT.LevelingPayoutAffordabilityChanged,c)==true then self:UpdateAreaProgress() end
+        if read(AT.LevelingPayoutAffordabilityChanged,c)==true then self:UpdateAreaProgress(nil,true) end
     end
-    function frame:UpdateAreaProgress(skipRank)
+    function frame:UpdateAreaProgress(skipRank,affordability)
         if not areaPicker:IsShown() then return end
-        if not skipRank and self.RefreshNextLevelForecast and self:RefreshNextLevelForecast() then return self:Update() end
+        -- The unflagged call is the existing PLAYER_XP_UPDATE handler.
+        if not skipRank and self.RefreshNextLevelForecast and self:RefreshNextLevelForecast(nil,nil,not affordability) then return self:Update() end
         local chapter=areaPicker.fieldGuide and areaPicker.fieldGuide.chapterRun
         if self.areaMode=="leveling" and chapter and chapter.twoContacts and chapter.waiting
             and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[chapter.quest]==true
@@ -13020,6 +13112,41 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     comparison:SetAllPoints(areaPicker)
     comparison:Hide()
     areaPicker.zoneComparison=comparison
+    function comparison:RecordedNoticePayee(area,row,s,guideKey)
+        local sign=row.id==169 and 60 or row.id==180 and 47
+        if not (sign and row.action=="investigate" and row.actionable==false
+            and area.prospects and area.kind=="zone" and area.id=="zone:1433" and area.map==1433) then return end
+        local stamp=s and s.levelingOfferIdentity
+        if not (stamp and stamp.owner==AT.char and stamp.guid==guideKey
+            and type(guideKey)=="string" and guideKey:match("^Player%-%d+%-%x+$")
+            and stamp.faction=="Horde" and stamp.level==s.level and id(s.currentMap)
+            and s.currentPlaceID=="zone:"..s.currentMap and stamp.rawMapID==s.rawPlayerMap
+            and s.rawPlayerMap==s.currentMap and s.historyLoaded==true
+            and s.completed and s.completed[row.id]==false
+            and not (s.listedQuestIDs and s.listedQuestIDs[row.id] or s.pendingAccepted and s.pendingAccepted[row.id]
+                or s.hiddenQuestIDs and s.hiddenQuestIDs[row.id]
+                or w.HasQueuedGuideCensus and w:HasQueuedGuideCensus())) then return end
+        local source=area.sources and area.sources[row.id]
+        local q=source and source.quest
+        local g=q and q.giver
+        local data=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[row.id]
+        local starts=AT.LevelGuideMoreOffers and AT.LevelGuideMoreOffers[row.id]
+        local primary=AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[row.id]
+        local ends=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[row.id]
+        local start=starts and #starts==1 and starts[1]
+        local receipt=ends and #ends==1 and ends[1]
+        if q and q.id==row.id and q.status=="Recorded start" and q.eligible==true and q.fits==true and q.held==false
+            and not (q.confirmed or q.journeyOffers or q.locked or q.journeyUnavailable)
+            and data and data[9]==row.name and data[9]==q.name
+            and not primary and start and start[1]==1433 and start[4]==0 and start[5]==sign and start[7]==1
+            and g and g.map==1433 and g.entity==sign and g.npc==nil and not (g.displayOnly or g.pickup or g.startReference)
+            and g.name==start[6] and g.name==row.giver and g.x==start[2] and g.y==start[3]
+            and receipt and receipt[1]==1433 and receipt[4]==1 and receipt[5]==344
+            and receipt[6]==1 and receipt[7]=="Magistrate Solomon" then
+            -- This is an observed hand-in, not an assertion about starting.
+            return "Offer unconfirmed | Alliance turn-in recorded"
+        end
+    end
     function comparison:CatalogOrder(areas,level)
         if self.catalogAreas==areas and self.catalogLevel==level then return self.catalogOrder,self.catalogByArea end
         local catalog,stats={},{}
@@ -15269,11 +15396,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         self:Update()
         if w.OnJourneyViewChanged then w.OnJourneyViewChanged() end
     end
-    function frame:RefreshNextLevelForecast(slotOnly,preparedOnly)
+    function frame:RefreshNextLevelForecast(slotOnly,preparedOnly,fromXP)
         local s=w.result
         if not (self:GetLevelingColdScope() and s and prospectCensus==s and prospectAreas
-            and not w:HasQueuedGuideCensus() and (not preparedOnly and AT.LevelingSlotRankChanged(s)
-                or not slotOnly and AT.HasLevelingNextLevelRankChange(s,preparedOnly))) then return end
+            and not w:HasQueuedGuideCensus() and (fromXP~="search_return" and not preparedOnly
+                and AT.LevelingSlotRankChanged(s) or not slotOnly
+                and AT.HasLevelingNextLevelRankChange(s,preparedOnly,fromXP))) then return end
         local slots=questlogSlots(C_QuestLog,s)
         prospectRank=AT.RankJourneyLevelingZones(prospectAreas,s.level,true,s,slots)
         if self.activityCache then self.activityCache.outdoors=nil end
@@ -16888,6 +17016,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     if catalog then
                         if recentProjected and catalog.here==false then
                             emptyPane.next:SetText("Pickup unconfirmed. XP not verified.")
+                        elseif waiting and catalog.here==false and catalog.id and not courier then
+                            -- Keep the local recovery instead of naming an unconfirmed contact
+                            -- elsewhere. Compare still uses the same catalog scope check.
+                            emptyPane.catalogJourney=true
+                            emptyPane.action.caption:SetText("Compare leveling zones")
                         else
                             -- Keep Compare and Browse, replace only the unconfirmed scout advice.
                             emptyPane:PaintCatalogJourney(catalog,waiting,courier and not
@@ -17119,7 +17252,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         end
                     end
                     local group=groupNotice(item.groupAdvice,item.recordedGroup)
-                    row.detail:SetText(item.recordedDetail or not selected.prospects and item.action=="investigate" and ("Check with "..item.giver.." | Offer unconfirmed")
+                    local noticePayee=(item.id==169 or item.id==180) and top and areaChoice and areaChoice.id==selected.id
+                        and w:IsVisible() and frame:IsVisible() and areaPicker:IsVisible()
+                        and comparison:RecordedNoticePayee(selected,item,w.result,guideKey)
+                    row.detail:SetText(item.recordedDetail or noticePayee or not selected.prospects and item.action=="investigate" and ("Check with "..item.giver.." | Offer unconfirmed")
                         or stage..source..(not item.recordedObject and item.recordedPoint and " | "..item.recordedPoint or "")..reason
                             ..(item.recordedObject and item.recordedPoint and " | Approx. "..item.recordedPoint or "")
                             ..(group and (" | "..group) or "")..xp)

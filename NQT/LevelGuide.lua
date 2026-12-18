@@ -21006,7 +21006,11 @@ local function buildWindow()
         w.batchView=AT.CreateLevelGuideBatchView(w,page,{fill=fill,label=label,button=button,wheel=guideWheel,journeyChart=createJourneyChart})
         if w.batchView then
             w.batchTab=button(w.sectionNav,"Leveling",107,21,0,0,function()
-                local resumingPayout=w.questSearchPanel and w.questSearchPanel:IsVisible() and w.deferredSearchPayout
+                local leavingSearch=w.questSearchPanel and w.questSearchPanel:IsVisible()
+                local resumingPayout=leavingSearch and w.deferredSearchPayout
+                local searchResume=leavingSearch and w.result
+                local stamp=searchResume and searchResume.levelingOfferIdentity
+                if not stamp or stamp~=w.searchPayoutFromAuto then searchResume=nil end
                 w.deferredSearchPayout,w.searchPayoutFromAuto=nil,nil
                 -- Browse can retain a snapshot while the zone or level-up
                 -- notification is queued. Use only a valid native level.
@@ -21027,7 +21031,7 @@ local function buildWindow()
                 if w.partyMenu then w.partyMenu:Hide() end
                 if w.scaleMenu then w.scaleMenu:Hide() end
                 w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
-                if w.batchView.ShowLeveling then w.batchView:ShowLeveling()
+                if w.batchView.ShowLeveling then w.batchView:ShowLeveling(searchResume)
                 else w.batchView:ShowJourney() end
                 render()
                 if resumingPayout then
