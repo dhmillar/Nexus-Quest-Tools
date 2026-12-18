@@ -1942,6 +1942,13 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         resultXP:SetText(total and xpHeadline(xp,true) or "")
         self.resultXPFootnote=xpFootnote(earned,xp,"All quests matching the current name and zone filters, across pages")
     end
+    local function fuzzyReopenScene(result,owner,character)
+        local scope=tab(result) and tab(result.levelingOfferIdentity)
+        if scope and scope.recordedSearchGivers71427==true and scope.owner==owner
+            and scope.guid==character and s(character,nil) and (scope.faction=="Alliance" or scope.faction=="Horde")
+            and idOf(scope.level) and scope.level==result.level and idOf(scope.rawMapID)
+            and scope.rawMapID==result.rawPlayerMap and scope.rawMapID==result.currentMap then return scope end
+    end
     function pane:RefreshResults()
         if self.leftMode~="search" or not self.leftW or not (pane:IsShown() and absolute(pane)) then return end
         clearKeyboardResult()
@@ -2060,6 +2067,34 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         resultsNav:SetText(#picks>0 and ("%d–%d of %d"):format(self.resultOffset+1,self.resultOffset+#picks,self.resultTotal) or "0 results")
         available(previous,self.resultOffset>0);available(nextPage,self.resultOffset+self.resultCap<self.resultTotal)
         if zoneMenu:IsShown() then self:PaintZones() end
+        -- The visible filter, not the catalogue, is the receipt. Every
+        -- match must have been both sampled by Search and drawn here.
+        local total=self.resultTotal
+        if total>=1 and total<=8 and #picks==total and self.resultOffset==0 and complete
+            and q~="" and not q:match("^#?%d+$") and earned and earned.total==total
+            and progress and progress.owner==self.owner and progress.guid==self.character
+            and progress.typedOpenLog==true and progress.historyAvailable==true then
+            local scene=fuzzyReopenScene(self.guideXPSource,self.owner,self.character)
+            local ids=scene and tab(data.matchedIDs)
+            if ids and #ids==total then
+                local match,done,visible,count={},{},{},0
+                for i=1,total do
+                    local id=idOf(ids[i])
+                    if not id or match[id] then return end
+                    match[id]=true
+                end
+                for i=1,total do
+                    local row=picks[i]
+                    if not match[row.id] or row.currentPaidRepeat or row.source=="internal" then return end
+                    match[row.id]=nil
+                    visible[i],done[i]=row.id,row.completed
+                    if row.completed then count=count+1 end
+                end
+                if count==completed then
+                    self.shownRewardFilter.fuzzy={ids=visible,done=done,completed=count,scene=scene}
+                end
+            end
+        end
     end
     function pane:Select(quest,branch,keyboardRead)
         if not pane:IsShown() or not idOf(quest.id) then return end
@@ -2497,6 +2532,40 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         available(chainPrev,self.treeOffset>0);available(chainNext,self.treeOffset+self.treeCap<visibleCount)
     end
 
+    function pane:ExactMapFilter()
+        if self.leftMode~="map" or self.owner~=AT.char or not s(self.character,nil)
+            or self.resultTotal~=1 or self.resultOffset~=0 or not absolute(catalogStats) then return end
+        local filter=self.shownRewardFilter
+        local row=rows[1] and rows[1].quest
+        if not (row and row==self.selectedRow and row.id==self.selected and row.source~="archive"
+            and row.source~="internal" and filter and filter.zone==self.zone) then return end
+        local query=trim(search:GetText() or "")
+        local id=idOf(tonumber(query:match("^#?(%d+)$")))
+        if id and id==row.id and filter.query==query then return id,filter end
+    end
+    local function exactPayoutScene(result,owner,guid)
+        local stamp=tab(result) and tab(result.levelingOfferIdentity)
+        if stamp and stamp.recordedSearchGivers71427==true and stamp.owner==owner and stamp.guid==guid
+            and (stamp.faction=="Alliance" or stamp.faction=="Horde")
+            and idOf(stamp.level) and stamp.level==result.level and idOf(stamp.rawMapID)
+            and stamp.rawMapID==result.rawPlayerMap then return stamp end
+    end
+    function pane:CaptureExactMapPayout(q,result)
+        if self.paidFilterStats or self.leftMode~="map"
+            or self.guideXPSource~=result or not idOf(q) then return end
+        local scene=exactPayoutScene(result,self.owner,self.character)
+        if not scene then return end
+        local prior=self.treeQuest==q and self.treeXPSnapshot
+        local native=prior and tab(prior.logged) and prior.logged[q]
+        if not (prior and prior.owner==self.owner and prior.guid==self.character
+            and prior.historyAvailable==true and prior.logComplete==true
+            and (native=="ready" or native=="in_progress") and
+            not (tab(prior.completed) and prior.completed[q]==true) and not (tab(prior.hiddenLogged) and prior.hiddenLogged[q]==true)) then return end
+        local exact,filter=self:ExactMapFilter()
+        if exact~=q then return end
+        return {id=q,source=result,scene=scene,tree=self.tree,filter=filter,view=self.giverViewRevision}
+    end
+
     function pane:CurrentPaidFilterStats()
         local stats=self.paidFilterStats
         if stats and self.leftMode=="map" and absolute(catalogStats) and self.owner==stats.owner
@@ -2602,7 +2671,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         pane.paidFilterStats=nil;pane.levelReward=nil;pane:InvalidateProgress()
         pane.mapFilterReopen=pane.leftMode=="map" and pane.progressRevision or nil
     end)
-    function pane:Refresh(owner,character,guideResult)
+    function pane:Refresh(owner,character,guideResult,searchMapPayout)
         local reopen=self.mapFilterReopen
         self.mapFilterReopen=nil
         local levelChange=self:FindSettledRewardLevelChange(owner,character,self.guideXPSource,guideResult)
@@ -2651,20 +2720,44 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                 or scope.faction~=paidFilter.faction or scope.rawMapID~=paidFilter.raw
                 or scope.level~=paidFilter.level then self.paidFilterStats=nil end
         end
-        local exact
-        if reopen and reopen==self.progressRevision and not levelChange and self.leftMode=="map"
-            and self.owner==AT.char and s(self.character,nil) and self.resultTotal==1 and self.resultOffset==0
-            and absolute(catalogStats) then
+        local exact,exactRevision,warm
+        if reopen and reopen==self.progressRevision and not levelChange then
             local filter=self.shownRewardFilter
-            local row=rows[1] and rows[1].quest
-            local query=trim(search:GetText() or "")
-            local id=idOf(tonumber(query:match("^#?(%d+)$")))
-            if id and row and row==self.selectedRow and id==row.id and id==self.selected
-                and row.source~="archive" and row.source~="internal"
-                and filter and filter.query==query and filter.zone==self.zone then exact={id=id} end
+            if not (filter and filter.fuzzy) then
+                local id=self:ExactMapFilter()
+                if id then exact,exactRevision={id=id},reopen end
+            elseif self.leftMode=="map"
+                and self.owner==AT.char and self.resultOffset==0 and absolute(catalogStats) then
+                local filter=self.shownRewardFilter
+                local fuzzy=filter and filter.fuzzy
+                local current=fuzzy and fuzzyReopenScene(guideResult,self.owner,self.character)
+                local previous=fuzzy and fuzzy.scene
+                if current and current.owner==previous.owner and current.guid==previous.guid
+                    and current.faction==previous.faction and current.rawMapID==previous.rawMapID
+                    and current.level==previous.level and #fuzzy.ids==self.resultTotal and #fuzzy.ids<=self.resultCap
+                    and filter.zone==self.zone and filter.query==trim(search:GetText() or "") then
+                    local selected
+                    for i,q in ipairs(fuzzy.ids) do
+                        local row=rows[i] and rows[i].quest
+                        if not row or row.id~=q then selected=nil;break end
+                        if row==self.selectedRow and q==self.selected and row.source~="archive" then selected=q end
+                    end
+                    if selected then exact,exactRevision={id=selected,fuzzy=fuzzy},reopen end
+                end
+            end
+        elseif searchMapPayout and not levelChange and not self.paidFilterStats
+            and self.giverViewRevision==searchMapPayout.view and self.tree==searchMapPayout.tree
+            and self.shownRewardFilter==searchMapPayout.filter then
+            local prior=searchMapPayout.scene
+            local scene=exactPayoutScene(guideResult,owner,character)
+            if scene and scene.owner==prior.owner and scene.guid==prior.guid and scene.faction==prior.faction
+                and scene.level==prior.level and scene.rawMapID==prior.rawMapID
+                and self:ExactMapFilter()==searchMapPayout.id then
+                exact,exactRevision,warm={id=searchMapPayout.id},self.progressRevision,true
+            end
         end
         self:RefreshResults();self:RefreshTree(false,nil,nil,exact);self:RefreshPaidFilterStats()
-        if exact and exact.paid and exact.unheld==2 and self.treeRevision==reopen then
+        if exact and exact.paid and exact.unheld==2 and self.treeRevision==exactRevision then
             local snapshot=self.treeXPSnapshot
             local tree=self.tree
             local node=tree and tree.rows[tree.index[exact.id]]
@@ -2674,10 +2767,23 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                 -- readable. The chain's amounts never belong to this filter.
                 local receipt=self.chainXPCache
                 local chain=receipt and receipt.tree==tree and receipt.source==self.guideXPSource and receipt.xp
-                local xp=chain and not chain.unavailable and {capped=chain.capped} or nil
-                local earned={completed=1,recorded=exact.earned and 1 or 0,xp=exact.earned or 0}
-                self:PaintFilterStats(1,1,true,earned,xp)
-                if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(catalogStats) then
+                local xp=not warm and chain and not chain.unavailable and {capped=chain.capped} or nil
+                local updated=false
+                if exact.fuzzy then
+                    local projected=exact.aggregate
+                    if projected then
+                        local fuzzy=exact.fuzzy
+                        fuzzy.done,fuzzy.completed=projected.done,projected.earned.completed
+                        self:PaintFilterStats(#fuzzy.ids,fuzzy.completed,true,projected.earned,nil)
+                        self.shownRewardFilter.fuzzy=fuzzy
+                        updated=true
+                    end
+                else
+                    local earned={completed=1,recorded=exact.earned and 1 or 0,xp=exact.earned or 0}
+                    self:PaintFilterStats(1,1,true,earned,xp)
+                    updated=true
+                end
+                if updated and GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(catalogStats) then
                     tip(catalogStats,"Current quest filter",self.resultXPFootnote)
                 end
             end

@@ -1153,6 +1153,13 @@ function AT.GetLevelGuideQuestSearchSnapshot(keyboardFirst,keyboardSecond,keyboa
     -- saved flags merged into ordinary Search progress.
     local ID=reopened and reopened.id
     local bulkPaid=id(ID) and holdWitness and field(paid,ID)==true
+    local fuzzy=reopened and reopened.fuzzy
+    local nativeMatches
+    if bulkPaid and fuzzy and type(fuzzy.ids)=="table" and #fuzzy.ids>=1
+        and #fuzzy.ids<=8 and type(fuzzy.done)=="table" then
+        nativeMatches={}
+        for i,q in ipairs(fuzzy.ids) do nativeMatches[i]=field(paid,q)==true end
+    end
     for k in pairs(turnInEvidence) do paid[k]=true end
     local count,total
     local getCount=q and q.GetNumQuestLogEntries
@@ -1164,23 +1171,27 @@ function AT.GetLevelGuideQuestSearchSnapshot(keyboardFirst,keyboardSecond,keyboa
     local logComplete=type(count)=="number" and count>=0 and count<=1000 and count%1==0
     local hiddenLogged
     local collapsed,typedRows,shownQuests=false,true,0
+    local strictlyVisible=true
     if type(count)=="number" and count>=0 and count<=1000 then
         for idx=1,math.floor(count) do
             local row=call(q and q.GetInfo,idx);local n=field(row,"questID")
-            local header=field(row,"isHeader")
+            local header,hidden=field(row,"isHeader"),field(row,"isHidden")
             if header==true then
-                if field(row,"isCollapsed")==true then collapsed=true end
+                local fold=field(row,"isCollapsed")
+                if fold==true then collapsed=true end
+                if fold~=false then strictlyVisible=false end
             elseif header==false and id(n) then
+                if hidden~=false or active[n]~=nil then strictlyVisible=false end
                 shownQuests=shownQuests+1
             else typedRows=false end
             if header~=true then
                 if not id(n) then logComplete=false
-                elseif field(row,"isHidden")==true then
+                elseif hidden==true then
                     hiddenLogged=hiddenLogged or {}
                     hiddenLogged[n]=true
                 end
             end
-            if id(n) and field(row,"isHeader")~=true and field(row,"isHidden")~=true then
+            if id(n) and header~=true and hidden~=true then
                 local done=call(q and q.ReadyForTurnIn,n)
                 local bit=field(row,"isComplete")
                 local failed=bit==-1 or field(row,"isFailed")==true or call(q and q.IsFailed,n)==true
@@ -1203,7 +1214,8 @@ function AT.GetLevelGuideQuestSearchSnapshot(keyboardFirst,keyboardSecond,keyboa
     local collapsedLogGap=logComplete and typedRows and collapsed and type(total)=="number"
         and total>shownQuests and total<=1000 and total%1==0
     local snapshot={guid=guid,owner=AT.char,logged=active,completed=paid,status={},historyAvailable=holdWitness,logComplete=logComplete,
-        hiddenLogged=hiddenLogged,collapsedLogGap=collapsedLogGap or nil}
+        hiddenLogged=hiddenLogged,collapsedLogGap=collapsedLogGap or nil,
+        typedOpenLog=logComplete and typedRows and strictlyVisible and total==shownQuests or nil}
     if bulkPaid and logComplete and typedRows and not collapsed and total==shownQuests
         and active[ID]==nil and field(hiddenLogged,ID)~=true then
         reopened.paid=true
@@ -1211,6 +1223,29 @@ function AT.GetLevelGuideQuestSearchSnapshot(keyboardFirst,keyboardSecond,keyboa
         local amount=book and field(book.byQuest,ID)
         if type(amount)=="number" and amount>=0 and amount<2147483648 and amount%1==0 then
             reopened.earned=amount
+        end
+        if nativeMatches and snapshot.typedOpenLog then
+            local complete,recorded,actual,done=0,0,0,{}
+            local ambiguous
+            local saved=field(AT.char,"levelGuideTurnIns")
+            for i,q in ipairs(fuzzy.ids) do
+                local native=nativeMatches[i]
+                local held=active[q]~=nil
+                local award=book and field(book.byQuest,q)
+                local known=type(award)=="number" and award>=0 and award<2147483648 and award%1==0
+                if (native and held) or (not native and (fuzzy.done[i] or known
+                    or not held and (field(paid,q)==true or field(saved,q)==true))) then
+                    ambiguous=true;break -- never use just the selected quest
+                end
+                done[i]=native
+                if native then
+                    complete=complete+1
+                    if known then recorded,actual=recorded+1,actual+award end
+                end
+            end
+            if not ambiguous and complete>fuzzy.completed then
+                reopened.aggregate={done=done,earned={completed=complete,recorded=recorded,xp=actual}}
+            end
         end
     end
     if keyboardChoice then return snapshot,keyboardChoice end

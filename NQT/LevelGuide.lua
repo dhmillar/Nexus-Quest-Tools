@@ -18319,7 +18319,7 @@ function AT.CancelDungeonBrowseTrackPress(w)
     button.dungeonTrackPress=false
     w.dungeonTrackButton=nil
 end
-render=function(reopenArt)
+render=function(reopenArt,searchMapPayout)
     local w=guide
     if not w or not w:IsShown() or AT.db and AT.db.enabled==false then return end
     local journey=w.batchView and w.batchView:IsShown()
@@ -18372,7 +18372,7 @@ render=function(reopenArt)
     w.RefreshSuntaraRecovery()
     if questSearch then
         w.dalaranBrowseAccess=nil
-        questSearch:Refresh(AT.char,safe(UnitGUID,"player"),w.result)
+        questSearch:Refresh(AT.char,safe(UnitGUID,"player"),w.result,searchMapPayout)
         return
     end
     if journey then w.dalaranBrowseAccess=nil;w.batchView:Update();return end
@@ -19456,7 +19456,7 @@ function AT.RestoreSettledDungeonChain(w,before)
     end
 end
 end
-local function update(searchGiverPOI,reopenArt)
+local function update(searchGiverPOI,reopenArt,searchMapPayout)
     if not guide or not guide:IsShown() or AT.db and AT.db.enabled==false then return end
     AT.LevelGuidePartyPreference(guide)
     local previous=guide.result
@@ -19467,7 +19467,7 @@ local function update(searchGiverPOI,reopenArt)
         guide.result.levelingNearbyParty,guide.result.levelingCatalogSolo=AT.ReadLevelGuideNearbyParty(guide.result)
     end
     AT.RestoreSettledDungeonChain(guide,previous)
-    render(reopenArt)
+    render(reopenArt,searchMapPayout and searchMapPayout.source==previous and searchMapPayout or nil)
     if searchGiverPOI and guide.mode=="questSearch" then
         local pane=guide.questSearchPanel
         if pane then pane:RevealCapturedGiverPOI(searchGiverPOI,previous,guide.result) end
@@ -19497,7 +19497,7 @@ local function queueRefresh(force,navigationOnly,reopenArt)
     C_Timer.After(.23,function()
         if refreshQueued~=ticket then return end
         refreshQueued=nil
-        if ticket.full or not guide.result then update(ticket.searchGiverPOI) else render() end
+        if ticket.full or not guide.result then update(ticket.searchGiverPOI,nil,ticket.searchMapPayout) else render() end
     end)
 end
 refreshGuideNavigation=function() queueRefresh(false,true) end
@@ -22210,6 +22210,7 @@ local function buildWindow()
             AT.ObserveDungeonChainSettlement(w,event,acceptedID or qid,evidence)
         end
         local searchPanel=w.questSearchPanel
+        local searchMapPayout
         if searchPanel and searchPanel:IsVisible() and (event=="QUEST_LOG_UPDATE" or event=="QUEST_ACCEPTED"
             or event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN" or event=="QUEST_COMPLETE"
             or event=="QUEST_QUERY_COMPLETE" or event=="PLAYER_ENTERING_WORLD") then
@@ -22217,8 +22218,10 @@ local function buildWindow()
                 if w.mode=="questSearch" and positive(qid) then AT.RememberLevelingSearchPayout(w,qid) end
                 safe(AT.NoteLevelGuideQuestSearchTurnIn,qid)
             end
-            searchPanel:InvalidateProgress(event=="QUEST_TURNED_IN" and positive(qid)
-                and qid~=WATER_POUCH_REPEAT and not pixDungeonWeekly[qid] and qid or nil,event,acceptedID)
+            local paid=event=="QUEST_TURNED_IN" and positive(qid)
+                and qid~=WATER_POUCH_REPEAT and not pixDungeonWeekly[qid] and qid or nil
+            if paid and w.mode=="questSearch" then searchMapPayout=searchPanel:CaptureExactMapPayout(paid,w.result) end
+            searchPanel:InvalidateProgress(paid,event,acceptedID)
         end
         if event=="GROUP_ROSTER_UPDATE" then
             if w.result then w.result.levelingCatalogSolo=nil end
@@ -22636,6 +22639,14 @@ local function buildWindow()
         -- A pin or native tracker change affects ownership and route
         -- controls, not eligibility, objective progress or the catalog.
         queueRefresh(false,event=="USER_WAYPOINT_UPDATED" or event=="SUPER_TRACKING_CHANGED")
+        -- Progress only on the existing payout refresh, not a second read
+        -- or a receipt that can survive another window, trip or character.
+        if refreshQueued then
+            if searchMapPayout then refreshQueued.searchMapPayout=searchMapPayout
+            elseif refreshQueued.searchMapPayout and (event=="PLAYER_ENTERING_WORLD" or event=="ZONE_CHANGED_NEW_AREA"
+                or event=="ZONE_CHANGED_INDOORS" or event=="PLAYER_LEVEL_UP" or event=="UNIT_LEVEL"
+                or event=="UNIT_FACTION" or event=="QUEST_TURNED_IN") then refreshQueued.searchMapPayout=nil end
+        end
         if event=="QUEST_POI_UPDATE" and refreshQueued and refreshQueued.searchGiverPOI==nil
             and w.mode=="questSearch" and searchPanel and searchPanel:IsVisible() then
             -- Reuse only the already-queued census, with no independent map query.
