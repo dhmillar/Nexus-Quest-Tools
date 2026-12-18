@@ -1,4 +1,4 @@
-## Level Guide
-- On arrival, if local quest offers cannot yet be checked, the Guide keeps that distinction instead of pointing you toward an unconfirmed lead in another zone. Verified offers still take priority.
-- When a verified nearby plan already covers the XP you need, the Guide can prefer it to a quest that sends you farther away and back. Returning from Quest Search updates that choice when your remaining XP changes.
-- The Redridge notices for Gath'Ilzogg and Lieutenant Fangore identify the recorded Alliance turn-in when the offer is unconfirmed. A verified live offer still takes priority.
+## Quest Search and Level Guide
+- Reopening an exact quest's Map after a verified turn-in now updates its completion count. Unverified XP stays marked unknown.
+- Five selected quest records can show a recorded quest giver and area when supported, without claiming a live offer or a verified pin.
+- Inside the Stockade, Leveling can show Review for three verified current quests. Review checks your current objective without rebuilding the full quest list or changing your waypoint.
