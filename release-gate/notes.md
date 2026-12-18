@@ -1,7 +1,7 @@
-### Level Guide and Quest Search
+### Level Guide and Dungeon Guide
 
-- Top 10 Zones counts eligible catalog follow-ups after a recorded prerequisite is completed. Checked 15 corrected entries across seven zones. This does not mark the follow-up as available or add unverified XP.
-- Returning to a zone with an unresolved group-size quest offer refreshes the Solo recommendation instead of leaving a stale group-dependent suggestion.
-- Quest Search refreshes its Replace option when the stock waypoint changes. It leaves the waypoint alone until you confirm and does not interfere with Town Services setting its own waypoint.
+- When the nearby outdoor route is still being verified, the Guide can mention a confirmed offer in another zone without replacing the current recommendation or guessing its XP.
+- A dungeon quest with a verified NPC offer but no exact coordinates now opens the confirmed area map instead of defaulting to an older recorded location. Exact pickup points still take priority.
+- Dungeon quest chains show XP already earned on eligible completed steps when the payout was recorded for that character and the label fits. It does not guess unrecorded XP or change the existing XP display for the selected quest.
 
-Tested in offline simulations. This release does not add general walking-route coverage on Forever build 71427.
+Checked in offline tests. This release does not add general walking-route coverage on Forever build 71427.
