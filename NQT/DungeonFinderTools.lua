@@ -139,7 +139,7 @@ local function browseCategory(browse)
     end
     if memo.raid then return id,true end
 end
-local function activityList(entry,cache,category,raid)
+local function activityList(entry,cache,category,raid,observeDungeonZone)
     category=category or 2
     local list={}
     local ids=field(entry,"activityIDs")
@@ -149,8 +149,17 @@ local function activityList(entry,cache,category,raid)
         if type(id)=="number" and id>0 then
             if cache[id]==nil then
                 local info=call(C_LFGList.GetActivityInfoTable,id)
-                cache[id]=field(info,"categoryID")==category and (not raid or field(info,"isPvpActivity")==false)
+                local actualCategory=field(info,"categoryID")
+                cache[id]=actualCategory==category and (not raid or field(info,"isPvpActivity")==false)
                     and (clean(field(info,"fullName"),100) or clean(field(info,"shortName"),100)) or false
+                -- Only a Dungeon In Zone redraw can reuse this result for its same-pass empty status.
+                if observeDungeonZone and type(actualCategory)=="number" and actualCategory>0 and actualCategory%1==0
+                    and actualCategory~=category and i==1 and next(ids)==1 and next(ids,1)==nil
+                    and (clean(field(info,"fullName"),100) or clean(field(info,"shortName"),100)) then
+                    local other=cache.otherDungeonCategory
+                    if not other then other={};cache.otherDungeonCategory=other end
+                    other[id]=true
+                end
             end
             if cache[id] then list[#list+1]={id=id,name=cache[id]} end
         end
@@ -163,7 +172,7 @@ end
 local function listingArea(id,leader,member)
     return clean(field(leader,"areaName"),180) or clean(field(member,"areaName"),180)
 end
-local function candidate(id,cache,zone,includeGroups,category,raid)
+local function candidate(id,cache,zone,includeGroups,category,raid,observeDungeonZone)
     local result=call(C_LFGList.GetSearchResultInfo,id)
     local count=field(result,"numMembers")
     if type(count)~="number" or count<1 or (count~=1 and not includeGroups)
@@ -192,7 +201,7 @@ local function candidate(id,cache,zone,includeGroups,category,raid)
     local assigned=field(member,"assignedRole")
     -- Some clients expose the actual role but no declared-role flags.
     if not (choices.TANK or choices.HEALER or choices.DAMAGER) and type(assigned)=="string" and choices[assigned]~=nil then choices[assigned]=true end
-    dungeons=dungeons or activityList(result,cache,category,raid)
+    dungeons=dungeons or activityList(result,cache,category,raid,observeDungeonZone)
     if #dungeons==0 then return end
     local lvl,age=field(member,"level"),field(result,"age")
     return {id=id,name=name or listingTitle or "",title=listingTitle,category=category or 2,solo=count==1,
@@ -259,7 +268,7 @@ local function listingParty(info,id)
         return party
     end
 end
-local function finderSnapshot(selectedRole,selectedClass,search,onlyMine,onlyZone,category,raid,selection)
+local function finderSnapshot(selectedRole,selectedClass,search,onlyMine,onlyZone,category,raid,selection,observeDungeonZone)
     category=category or 2
     local all,filtered,cache={},{},{}
     if not supported() then return filtered,{"ALL"},{},"Unavailable" end
@@ -274,7 +283,7 @@ local function finderSnapshot(selectedRole,selectedClass,search,onlyMine,onlyZon
         local id=field(ids,i)
         if type(id)=="number" and id>0 and not seen[id] then
             seen[id]=true
-            local row,info=candidate(id,cache,zone,raid or onlyZone and selectedRole=="ALL" and selectedClass=="ALL",category,raid)
+            local row,info=candidate(id,cache,zone,raid or onlyZone and selectedRole=="ALL" and selectedClass=="ALL",category,raid,observeDungeonZone)
             if row then
                 all[#all+1]=row
                 if selection and id==selection.id then selection.info=info end
@@ -313,7 +322,13 @@ function AT.GetDungeonFinderSnapshot(selectedRole,selectedClass,search,onlyMine,
 end
 -- Reports only area labels and totals, never character names. No /who
 -- requests or guesses from the activity name.
+local function isOtherDungeonCategory(result,other)
+    local ids=field(result,"activityIDs")
+    local id=field(ids,1)
+    return type(id)=="number" and other[id]==true and next(ids)==1 and next(ids,1)==nil
+end
 local function zoneReport(category,raid,cache)
+    local other=category==2 and raid==false and cache.otherDungeonCategory
     local stats={same=0,other=0,missing=0,names={}}
     if not supported() then return stats end
     local zone=currentZone()
@@ -331,9 +346,12 @@ local function zoneReport(category,raid,cache)
                 local solo=count==1 and call(C_LFGList.GetSearchResultPlayerInfo,id,1) or nil
                 if raid and field(leader,"isLeader")~=true then leader=nil end
                 local area=listingArea(id,leader,solo)
-                local key=not area and "missing" or areaMatches(zone,area) and "same" or "other"
-                stats[key]=stats[key]+1
-                if area then stats.names[area]=(stats.names[area] or 0)+1 end
+                -- Keep unknown or unreadable locations on the established path.
+                if not (area and other and zoneName(area)~="" and isOtherDungeonCategory(result,other)) then
+                    local key=not area and "missing" or areaMatches(zone,area) and "same" or "other"
+                    stats[key]=stats[key]+1
+                    if area then stats.names[area]=(stats.names[area] or 0)+1 end
+                end
             end
         end
     end
@@ -706,7 +724,7 @@ local function redraw(browse,nativeRebuilt,listingUpdate)
     local box=browse.ScrollBox
     local selection=hold and {id=hold.id}
     local rows,allowed,_,why,validClass,totals,zoneUnavailable,cache=
-        finderSnapshot(role,class,query,false,inZone,category,raid,selection)
+        finderSnapshot(role,class,query,false,inZone,category,raid,selection,inZone and category==2 and raid==false)
     class=validClass or class
     updateRoleTotals(totals)
     panel.allowed=allowed

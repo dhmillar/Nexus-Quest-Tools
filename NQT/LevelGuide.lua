@@ -18744,7 +18744,7 @@ render=function(reopenArt,searchMapPayout)
                 or field(step,"kind")=="pick_up" and field(step,"mapID")==visitFloor
                     and field(step,"evidenceKind")=="verified_pickup_point" and field(step,"label")
                 or not w.hideHeld and field(AT.GetLevelGuideDungeonExitWork(result,chosen,list),"label")
-                or w.hideHeld and "Uncheck In Quest Log to show active dungeon objectives."
+                or w.hideHeld and "Uncheck Hide In-Log Quests to show active dungeon objectives."
                 or turnIns>0 and "Select a ready quest to verify its hand-in."
                 or "No unfinished objectives verified on this floor. Select a quest to review."
         end
@@ -18970,12 +18970,12 @@ render=function(reopenArt,searchMapPayout)
             or dungeonPlan and (dungeonPlan.browseExteriorReadyCaption or dungeonPlan.browseOrdinaryReadyCaption
                 or dungeonPlan.next.label)
             or browseChoice and browseChoice.pending and chosen and chosen.id==browseChoice.place
-            and "Waiting for the quest log to update." or browseOnly and (w.hideHeld and "Uncheck In Quest Log to show your objectives and turn-ins." or "Quest offers appear as the game confirms them.") or not chosen and suggestion(chosen) or turnIns>0 and ("Turn in %d first, then pick up the next batch."):format(turnIns)
+            and "Waiting for the quest log to update." or browseOnly and (w.hideHeld and "Uncheck Hide In-Log Quests to show your objectives and turn-ins." or "Quest offers appear as the game confirms them.") or not chosen and suggestion(chosen) or turnIns>0 and ("Turn in %d first, then pick up the next batch."):format(turnIns)
             or offers>0 and ("Start with %d ready to pick up."):format(offers)
             or waiting>0 and (result.pickupCapacity=="unknown" and "Check your quest-log space before picking up more quests."
                 or result.pickupCapacity=="full" and "Free a quest-log slot to pick up more quests."
                 or "These are later pickups. You can use the open slot for one instead.")
-            or hiddenHeld and "Uncheck In Quest Log to show your objectives and turn-ins."
+            or hiddenHeld and "Uncheck Hide In-Log Quests to show your objectives and turn-ins."
             or recorded>0 and "Unverified leads are not confirmed pickups."
             or total>0 and (mix.kill>=mix.collect and "Start with the kill quests; group them by route." or "Start with the fastest quests; save slow drops for last.")
             or suggestion(nil))
@@ -19159,7 +19159,7 @@ render=function(reopenArt,searchMapPayout)
                 or pickupProof.kind==g.source and (g.source=="area" or g.source=="lead")))
         if passive then
             w.mapButton:Hide();w.nextDungeonMap:Hide()
-        elseif d.nativePickupAreaProof and d.nativePickupAreaProof==pickupProof and w:HasQueuedGuideCensus() then
+        elseif w:HasQueuedGuideCensus() and w:HasRenderedDungeonDialogPickupArea() then
             w.mapButton:Hide()
         end
         if g then
@@ -19599,11 +19599,8 @@ local function queueRefresh(force,navigationOnly,reopenArt)
         if preview and preview.WithdrawQueuedRecordedWorkPreview then
             preview:WithdrawQueuedRecordedWorkPreview()
         end
-        local d,b=guide.dungeonDossier,guide.mapButton
-        if guide.mode=="dungeons" and guide.dungeonDossierShowing=="pickup"
-            and d and d.id==guide.selectedQuest and d.focus==d.id and d.nativePickupAreaProof
-            and b.dungeonPickupProof==d.nativePickupAreaProof then
-            b:Hide()
+        if guide.HasRenderedDungeonDialogPickupArea and guide:HasRenderedDungeonDialogPickupArea() then
+            guide.mapButton:Hide()
         end
     end
     if refreshQueued then
@@ -21024,6 +21021,31 @@ local function buildWindow()
             normalized=raw
         end
         return normalized~=result.currentMap
+    end
+    function w:HasRenderedDungeonDialogPickupArea()
+        local d,b=self.dungeonDossier,self.mapButton
+        local proof=b and b.dungeonPickupProof
+        if not (self.mode=="dungeons" and self.dungeonDossierShowing=="pickup"
+            and d and d.id==self.selectedQuest and d.focus==d.id and proof) then return false end
+        if d.nativePickupAreaProof==proof then return true end
+        -- Chain can deliberately show the same current area without using
+        -- the Details default/retention stamp. Reuse only the painted
+        -- dialog-area proof, not the historical point or a confirmed POI.
+        local places=d.places
+        local first=places[1]
+        local pick=places[self.dungeonDossierChoice]
+        local result=self.result
+        local stamp=result and result.levelingOfferIdentity
+        return self.dungeonDossierChain==true and #places>1 and first and first.source=="recorded"
+            and pick and pick.source=="area" and pick.map==proof.map and pick.name==proof.actor
+            and pick.x==nil and pick.y==nil and b.map==proof.map
+            and proof.kind=="area" and proof.method=="detail" and proof.actorEvidence=="dialog_actor"
+            and not proof.repeatPickup and proof.x==nil and proof.y==nil and proof.id==d.id
+            and proof.place==self.renderedPlaceID and stamp and stamp.owner==AT.char and proof.owner==stamp.owner
+            and type(stamp.guid)=="string" and proof.guid==stamp.guid
+            and self.dungeonDossierOwner==stamp.owner and self.dungeonDossierGUID==stamp.guid
+            and stamp.rawMapID==result.rawPlayerMap and result.rawPlayerMap==result.currentMap
+            and result.currentMap==proof.map
     end
     function w:HasQueuedGuideCensus()
         return refreshQueued and refreshQueued.full or false
