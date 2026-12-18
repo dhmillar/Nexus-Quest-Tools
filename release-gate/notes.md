@@ -1,4 +1,4 @@
-## Quest Search and Level Guide
-- Reopening an exact quest's Map after a verified turn-in now updates its completion count. Unverified XP stays marked unknown.
-- Five selected quest records can show a recorded quest giver and area when supported, without claiming a live offer or a verified pin.
-- Inside the Stockade, Leveling can show Review for three verified current quests. Review checks your current objective without rebuilding the full quest list or changing your waypoint.
+## Quest Search
+- On WoW Forever build 71427, a confirmed turn-in now updates the completion count while the Map for an exact quest ID stays open.
+- Reopening the Quest Search Map can refresh a fully displayed title or keyword search of up to eight results when every result's completion can be checked. Larger or partial lists still refresh in Search itself.
+- Remaining XP stays unknown when unverified. Waypoints and walking routes are unchanged.

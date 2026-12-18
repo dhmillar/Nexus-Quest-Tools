@@ -1,481 +1,362 @@
 diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -3817,14 +3817,18 @@
-     local faction=safe(UnitFactionGroup,"player")
-     local side=faction=="Alliance" and 1 or faction=="Horde" and 2 or -1
-     local pickupOwner,pickupGUID=AT.char,side>0 and level==reported and safe(UnitGUID,"player")
-+    local fieldPoints={}
-     local projectedOwner
-     if type(pickupOwner)=="table" and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$")
-         and positive(race) and positive(class) and level==reported and level<60 and safe(IsInInstance)==false then
-         local locale=safe(GetLocale)
-         local v,b=safe(GetBuildInfo)
--        b=plain(b) and (type(b)=="string" or type(b)=="number") and tonumber(b)
--        if (locale=="enUS" or locale=="enGB") and plain(v) and v=="1.60.1" and (b==71139 or b==71309 or b==71346) then
--            projectedOwner=b
-+        local plainBuild=plain(b)
-+        local recordedBuild=plainBuild and type(b)=="string" and b=="71427"
-+        b=plainBuild and (type(b)=="string" or type(b)=="number") and tonumber(b)
-+        if (locale=="enUS" or locale=="enGB") and plain(v) and v=="1.60.1" then
-+            if b==71139 or b==71309 or b==71346 then projectedOwner=b
-+            elseif recordedBuild then fieldPoints.recordedSearchGivers71427=true end
+@@ -18319,7 +18319,7 @@
+     button.dungeonTrackPress=false
+     w.dungeonTrackButton=nil
+ end
+-render=function(reopenArt)
++render=function(reopenArt,searchMapPayout)
+     local w=guide
+     if not w or not w:IsShown() or AT.db and AT.db.enabled==false then return end
+     local journey=w.batchView and w.batchView:IsShown()
+@@ -18372,7 +18372,7 @@
+     w.RefreshSuntaraRecovery()
+     if questSearch then
+         w.dalaranBrowseAccess=nil
+-        questSearch:Refresh(AT.char,safe(UnitGUID,"player"),w.result)
++        questSearch:Refresh(AT.char,safe(UnitGUID,"player"),w.result,searchMapPayout)
+         return
+     end
+     if journey then w.dalaranBrowseAccess=nil;w.batchView:Update();return end
+@@ -19456,7 +19456,7 @@
+     end
+ end
+ end
+-local function update(searchGiverPOI,reopenArt)
++local function update(searchGiverPOI,reopenArt,searchMapPayout)
+     if not guide or not guide:IsShown() or AT.db and AT.db.enabled==false then return end
+     AT.LevelGuidePartyPreference(guide)
+     local previous=guide.result
+@@ -19467,7 +19467,7 @@
+         guide.result.levelingNearbyParty,guide.result.levelingCatalogSolo=AT.ReadLevelGuideNearbyParty(guide.result)
+     end
+     AT.RestoreSettledDungeonChain(guide,previous)
+-    render(reopenArt)
++    render(reopenArt,searchMapPayout and searchMapPayout.source==previous and searchMapPayout or nil)
+     if searchGiverPOI and guide.mode=="questSearch" then
+         local pane=guide.questSearchPanel
+         if pane then pane:RevealCapturedGiverPOI(searchGiverPOI,previous,guide.result) end
+@@ -19497,7 +19497,7 @@
+     C_Timer.After(.23,function()
+         if refreshQueued~=ticket then return end
+         refreshQueued=nil
+-        if ticket.full or not guide.result then update(ticket.searchGiverPOI) else render() end
++        if ticket.full or not guide.result then update(ticket.searchGiverPOI,nil,ticket.searchMapPayout) else render() end
+     end)
+ end
+ refreshGuideNavigation=function() queueRefresh(false,true) end
+@@ -22210,6 +22210,7 @@
+             AT.ObserveDungeonChainSettlement(w,event,acceptedID or qid,evidence)
          end
-     end
-     local centaurReactions,campingSkills,leather={},{},nil
-@@ -3852,7 +3856,7 @@
-     local dialogQuest,dialogActor
-     if currentArea and currentArea.kind=="zone" then dialogQuest,dialogActor=nativeTurnInDialog() end
-     local known,live,held,ready,candidates,nativeStarts={},{},{},{},{},{}
--    local offerEvidence,nativeOfferActors,fieldPoints={},{},{}
-+    local offerEvidence,nativeOfferActors={},{}
-     local groupAdvice={}
-     local db=AT.NQTDB or {}
-     local strictChains=db.RecordedStartPrerequisites or {}
-@@ -3898,6 +3902,11 @@
-             retainedCold=historyWitness.bulk;historyLoaded=false
-             historyWitness.checked=historyWitness.checked or {}
+         local searchPanel=w.questSearchPanel
++        local searchMapPayout
+         if searchPanel and searchPanel:IsVisible() and (event=="QUEST_LOG_UPDATE" or event=="QUEST_ACCEPTED"
+             or event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN" or event=="QUEST_COMPLETE"
+             or event=="QUEST_QUERY_COMPLETE" or event=="PLAYER_ENTERING_WORLD") then
+@@ -22217,8 +22218,10 @@
+                 if w.mode=="questSearch" and positive(qid) then AT.RememberLevelingSearchPayout(w,qid) end
+                 safe(AT.NoteLevelGuideQuestSearchTurnIn,qid)
+             end
+-            searchPanel:InvalidateProgress(event=="QUEST_TURNED_IN" and positive(qid)
+-                and qid~=WATER_POUCH_REPEAT and not pixDungeonWeekly[qid] and qid or nil,event,acceptedID)
++            local paid=event=="QUEST_TURNED_IN" and positive(qid)
++                and qid~=WATER_POUCH_REPEAT and not pixDungeonWeekly[qid] and qid or nil
++            if paid and w.mode=="questSearch" then searchMapPayout=searchPanel:CaptureExactMapPayout(paid,w.result) end
++            searchPanel:InvalidateProgress(paid,event,acceptedID)
          end
-+    end
-+    -- Preexisting fresh bulk history only; do not backfill this
-+    -- Search caption guard from the retained per-character planning ledger.
-+    if fieldPoints.recordedSearchGivers71427 and historyLoaded and completed[1453]==true then
-+        fieldPoints.recordedSearchPaidReferral1453=true
-     end
-     local relevantCompletion,repeatability={},{}
-     local function nonrepeatable(q)
-@@ -6083,7 +6092,9 @@
-         levelingDungeonPaidStarts=currentArea and currentArea.levelingDungeonPaidStarts,
-         levelingPartialBulkPending=currentArea and currentArea.levelingPartialBulkPending,
-         levelingOfferIdentity=type(pickupOwner)=="table" and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$")
--            and {owner=pickupOwner,guid=pickupGUID,faction=faction,level=level,rawMapID=rawCurrent} or nil,
-+            and {owner=pickupOwner,guid=pickupGUID,faction=faction,level=level,rawMapID=rawCurrent,
-+                recordedSearchGivers71427=fieldPoints.recordedSearchGivers71427,
-+                recordedSearchPaidReferral1453=fieldPoints.recordedSearchPaidReferral1453} or nil,
-         -- The native API may return nothing. A readable empty list and
-         -- missing local POI evidence are different comparison inputs.
-         localStarterUnreadable=currentArea and currentArea.kind=="zone" and rawCurrent==currentMap
-@@ -17819,10 +17830,27 @@
-                     and field(prep,"phase")=="objectives" and field(prep,"scope")=="quest_only"
-                     and field(prep,"isEntranceRequirement")==false and field(prep,"questID")==q.id
-                     and field(prep,"activeLabel")==text
-+                -- Stockade Collect has an already verified objective but no
-+                -- map target. Reuse only that exact text, not a route or floor
-+                -- coordinate. The native quest destination must still match.
-+                local signedCollect
-+                if kind=="objectives" and map==nil and floor==225 and place.id=="dungeon:stockade"
-+                    and (q.id==391 or q.id==386 or q.id==387) and ready==false
-+                    and field(field(result,"listedQuestIDs"),q.id)==true
-+                    and field(field(result,"completed"),q.id)==false
-+                    and not field(field(result,"duplicateListedQuestIDs"),q.id)
-+                    and field(step,"evidenceKind")=="quest_only" and field(step,"canRoute")==false then
-+                    local stockade=field(p,"stockadeQuest")
-+                    local arrival=field(p,"arrival")
-+                    signedCollect=field(stockade,"questID")==q.id and field(stockade,"stage")=="collect"
-+                        and field(stockade,"insideStockade")==true and field(stockade,"canRoute")==false
-+                        and rawequal(field(stockade,"next"),step) and field(arrival,"instanceID")==34
-+                        and field(arrival,"inside")==true
-+                end
-                 if field(field(p,"arrival"),"floorID")==floor and field(step,"questID")==q.id and validName(text)
--                    and (kind=="objectives" and map==floor or exactPrep) then
-+                    and (kind=="objectives" and map==floor or exactPrep or signedCollect) then
-                     if not text:find(q.name,1,true) then text=q.name..": "..text end
--                    return text,q,exactPrep==true or nil
-+                    return text,q,exactPrep==true or nil,signedCollect==true or nil
-                 end
-                 if attempts>=3 then break end
-             end
-@@ -17967,13 +17995,13 @@
-     for _,place in ipairs(result.places or {}) do
-         if place.id==placeID and place.kind=="dungeon" then
-             local rows=AT.GetDungeonGuideQuestList(place,false)
--            local text,q,preparation=AT.GetLevelGuideCurrentDungeonObjective(result,place,currentFloor,rows)
-+            local text,q,preparation,signedCollect=AT.GetLevelGuideCurrentDungeonObjective(result,place,currentFloor,rows)
-             if q and safe(Q and Q.IsQuestFlaggedCompleted,q.id)==false
-                 and (safe(Q and Q.ReadyForTurnIn,q.id)==false)
-                 and not (field(field(result,"completed"),q.id)==true or field(field(result,"hiddenQuestIDs"),q.id)
-                     or field(field(result,"retiredPending"),q.id) or characterAcceptances()[q.id]==false) then
-                 local detail
--                if not rosterKey and not preparation then
-+                if not rosterKey and not preparation and not signedCollect then
-                     local objectives=safe(Q and Q.GetQuestObjectives,q.id)
-                     if type(objectives)=="table" and #objectives<=24 then
-                         for _,row in ipairs(objectives) do
-@@ -17989,6 +18017,7 @@
-                 end
-                 return {place=place,quest=q,label=text,mapID=currentFloor,roster=rosterKey,
-                     personal=not rosterKey or nil,detail=detail,stage=preparation and "quest_preparation" or nil,
-+                    signedStockadeCollect=signedCollect==true or nil,
-                     owner=AT.char,guid=who,faction=faction,level=result.level,questID=q.id}
-             end
-             if allowLocalItem==true then
-@@ -21079,6 +21108,47 @@
-         end)
-         w.sectionNav:Attach(w.searchTab,"questSearch","Quest Search","Find quests and chains",4)
-     end
-+    function w:RecheckStockadeCollectReview(work)
-+        local r=self.result
-+        local id,place=field(work,"questID"),field(work,"place")
-+        if not (not refreshQueued and self:IsShown() and self.batchView and self.batchView:IsShown()
-+            and Q==C_QuestLog and M==C_Map and field(work,"signedStockadeCollect")==true
-+            and field(work,"owner")==AT.char and field(work,"mapID")==225
-+            and field(place,"id")=="dungeon:stockade" and (id==391 or id==386 or id==387)) then return end
-+        -- The native dialogue has higher priority, even if its event has
-+        -- not repainted the guide yet. No unreadable window is known closed.
-+        local function closed(f)
-+            return plain(f) and (f==nil or (type(f)=="table" or type(f)=="userdata") and safe(f.IsVisible,f)==false)
+         if event=="GROUP_ROSTER_UPDATE" then
+             if w.result then w.result.levelingCatalogSolo=nil end
+@@ -22636,6 +22639,14 @@
+         -- A pin or native tracker change affects ownership and route
+         -- controls, not eligibility, objective progress or the catalog.
+         queueRefresh(false,event=="USER_WAYPOINT_UPDATED" or event=="SUPER_TRACKING_CHANGED")
++        -- Progress only on the existing payout refresh, not a second read
++        -- or a receipt that can survive another window, trip or character.
++        if refreshQueued then
++            if searchMapPayout then refreshQueued.searchMapPayout=searchMapPayout
++            elseif refreshQueued.searchMapPayout and (event=="PLAYER_ENTERING_WORLD" or event=="ZONE_CHANGED_NEW_AREA"
++                or event=="ZONE_CHANGED_INDOORS" or event=="PLAYER_LEVEL_UP" or event=="UNIT_LEVEL"
++                or event=="UNIT_FACTION" or event=="QUEST_TURNED_IN") then refreshQueued.searchMapPayout=nil end
 +        end
-+        if not (closed(_G.QuestFrame) and closed(_G.GossipFrame) and closed(_G.QuestFrameDetailPanel)
-+            and closed(_G.QuestFrameProgressPanel) and closed(_G.QuestFrameRewardPanel)) then return end
-+        local visit,floor,raid=safe(AT.GetLevelGuideCurrentDungeonVisit,r)
-+        if visit~=place.id or floor~=225 or raid~=false then return end
-+        local q=field(work,"quest")
-+        local logOK,owns,ready,row,native=pcall(AT.GetDungeonGuideNativeLogEvidence,id,true)
-+        if not (logOK and plain(owns) and plain(ready) and plain(native) and owns==true and ready==false and native==false and field(row,"questID")==id
-+            and field(row,"isHeader")==false and field(row,"isHidden")==false and field(row,"isTask")==false
-+            and field(row,"title")==field(q,"name") and positive(field(q,"level")) and field(row,"level")==field(q,"level")
-+            and safe(Q and Q.IsOnQuest,id)==true and safe(Q and Q.IsFailed,id)==false
-+            and safe(Q and Q.IsQuestDisabledForSession,id)==false) then return end
-+        -- Limit comparison to the already-rendered local dungeon records.
-+        -- Do not use stale states after an exact local phase conflict.
-+        local rows=safe(AT.GetUniqueDungeonQuestRows,place,true)
-+        if type(rows)~="table" or #rows>12 then return end
-+        local facts,count=field(place,"dungeonCatalogFacts"),0
-+        if type(facts)=="table" then
-+            for _ in pairs(facts) do
-+                count=count+1;if count>12 then return end
-+            end
-+        end
-+        if safe(self.HasDungeonBrowseLogChanged,self,place.id,id)~=false then return end
-+        local ok,priority=pcall(AT.GetLevelGuideCurrentDungeonReadyWork,r)
-+        if not ok or not plain(priority) or priority~=nil then return end
-+        -- Reuse the same live roster, floor, objective and provenance
-+        -- reader as the visible card, without another world quest census.
-+        local fresh=safe(AT.GetLevelGuideCurrentPartyWork,r,true,false)
-+        if self.result==r and not refreshQueued and field(fresh,"signedStockadeCollect")==true then return fresh end
-+    end
-     w.ShowCurrentDungeonWork=function(work)
-         if not (w.batchView and w.batchView:IsShown() and type(work)=="table" and work.owner==AT.char
-             and work.guid==safe(UnitGUID,"player") and positive(work.questID)
-diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -10265,7 +10265,7 @@
-             and a.personal==b.personal and a.detail==b.detail
-             and a.stage==b.stage and a.actor==b.actor and a.fee==b.fee and a.spawn==b.spawn and a.xp==b.xp
-             and a.recipientMap==b.recipientMap and a.recipientEntity==b.recipientEntity and a.dialogStage==b.dialogStage
--            and a.item==b.item
-+            and a.item==b.item and a.signedStockadeCollect==b.signedStockadeCollect
-     end
-     pane.dungeonWork=theme.button(pane,"Review current quest",160,28,0,0,function(b)
-         local before,pressed=pane.dungeonReview,pane.dungeonPress
-@@ -10273,7 +10273,14 @@
-         if not (before and (pressed==nil or sameDungeonWork(before,pressed))
-             and b:IsShown() and pane:IsShown() and w:IsShown() and frame:IsShown() and parent:IsShown()
-             and frame.areaMode=="leveling" and pane.census==w.result and pane.owner==AT.char
--            and pane.character==characterKey() and read(w.RefreshJourneyEvidence,w)==true) then return end
-+            and pane.character==characterKey()) then return end
-+        if before.signedStockadeCollect==true then
-+            local fresh=read(w.RecheckStockadeCollectReview,w,before)
-+            if pane.census==w.result and pane.owner==AT.char and pane:IsShown() and b:IsShown()
-+                and sameDungeonWork(before,fresh) then read(w.ShowCurrentDungeonWork,fresh) end
-+            return -- never fall back to a full census for this read-only review
-+        end
-+        if read(w.RefreshJourneyEvidence,w)~=true then return end
-         frame:Update()
-         if pane:IsShown() and b:IsShown() and sameDungeonWork(before,pane.dungeonReview) then
-             read(w.ShowCurrentDungeonWork,pane.dungeonReview)
+         if event=="QUEST_POI_UPDATE" and refreshQueued and refreshQueued.searchGiverPOI==nil
+             and w.mode=="questSearch" and searchPanel and searchPanel:IsVisible() then
+             -- Reuse only the already-queued census, with no independent map query.
 diff --git a/NQT/LevelGuideQuestSearch.lua b/NQT/LevelGuideQuestSearch.lua
 --- a/NQT/LevelGuideQuestSearch.lua
 +++ b/NQT/LevelGuideQuestSearch.lua
-@@ -1067,6 +1067,9 @@
-     local markerPool,tiles={},{};pane.giverMarkers,pane.giverTiles=markerPool,tiles
-     local location=font(giverView,"",muted);pane.giverLocation=location
-     local objectNote=font(giverView,pickupAreaLabel,pickupAreaInk);pane.objectPickupNote=objectNote
-+    local recordedGiverNote=font(giverView,"",muted)
-+    if recordedGiverNote.SetMaxLines then recordedGiverNote:SetMaxLines(2) end
-+    recordedGiverNote:Hide()
-     objectNote:Hide()
-     -- Pure map art: unlike NPC ! markers this is not a button and never
-     -- supplies choice, route, waypoint, inherited tooltip or click state.
-@@ -1425,6 +1428,69 @@
-         local v=t[k]
-         if not issecretvalue or not issecretvalue(v) then return v end
+@@ -1942,6 +1942,13 @@
+         resultXP:SetText(total and xpHeadline(xp,true) or "")
+         self.resultXPFootnote=xpFootnote(earned,xp,"All quests matching the current name and zone filters, across pages")
      end
-+    -- NPC offer identities observed on Forever 1.60.1.71427.
-+    -- Data from Efficient Games (https://efficient.games), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
-+    -- https://github.com/JIVESCORP/eg-link-output-wowf/blob/ed9a5e5e5d873b602be3cbfc99d0892db0618c4c/data/wowf/1.60.1.71427/npcs.json
-+    -- Actor name and zone label only. This never creates a giver choice, location, offer or action.
-+    local recordedGiverNames={
-+        [1387]={"Centaur Bounty","Corporal Melkins","Desolace",1443,405,30,31},
-+        [94829]={"What We Lost","Farmer Elbrim","Riverglades",2548,16591,36,40},
-+    }
-+    -- The exact 71427 offer records also match the separate accept speaker.
-+    -- https://github.com/JIVESCORP/eg-link-output-wowf/blob/ed9a5e5e5d873b602be3cbfc99d0892db0618c4c/data/wowf/1.60.1.71427/texts.enUS.json
-+    local recordedGiverNames71427={
-+        [1437]={"Vahlarriel's Search","Vahlarriel Demonslayer","Desolace",1443,405,30,33},
-+        [1454]={"The Karnitol Shipwreck","Kreldig Ungor","Desolace",1443,405,30,39,1453},
-+        [1458]={"Reagents for Reclaimers Inc.","Kreldig Ungor","Desolace",1443,405,30,33,1453},
-+    }
-+    local function recordedGiverName(self)
-+        local q=self.selected
-+        local exact=recordedGiverNames71427[q]
-+        local name=recordedGiverNames[q] or exact
-+        if not (name and self.leftMode=="map" and absolute(giverView) and self.giverQuest==q and self.treeQuest==q
-+            and guideValue(self.selectedRow,"id")==q and s(guideValue(self.selectedRow,"title"))==name[1]
-+            and not (self.giverChoice or self.giverConfirm)) then return end
-+        local g=self.giverData
-+        local groups=self.giverCharts
-+        if not (g and g.reason=="missing" and g.previewMap==name[4] and g.previewName==name[3]
-+            and tab(g.options) and next(g.options)==nil
-+            and not (g.recordedMissingContact or g.objectPreview or g.npcOfferPreview or g.nativePOIWitness)
-+            and groups and #groups==1 and groups[1].map==name[4]) then return end
-+        local d=tab(AT.ForeverLevelGuideQuests) and tab(AT.ForeverLevelGuideQuests[q])
-+        local r=self.guideXPSource
-+        local scope=guideValue(r,"levelingOfferIdentity")
-+        local level=idOf(guideValue(scope,"level"))
-+        if not (d and d[1]==name[6] and d[2]==name[7] and d[3]==name[5] and d[4]==0 and d[9]==name[1]
-+            and tab(self.owner) and rawequal(self.owner,AT.char)
-+            and rawequal(guideValue(scope,"owner"),self.owner) and s(self.character)
-+            and g.owner==self.character and guideValue(scope,"guid")==self.character
-+            and guideValue(scope,"faction")=="Alliance" and level and level>=name[6]
-+            and guideValue(r,"historyLoaded")==true and guideValue(guideValue(r,"completed"),q)==false
-+            and not guideValue(r,"pickupDialogue")) then return end
-+        -- The paid referral is a display guard only, not a claim that
-+        -- the server requires that referral to unlock either quest.
-+        if exact and (guideValue(scope,"recordedSearchGivers71427")~=true
-+            or exact[8] and (guideValue(scope,"recordedSearchPaidReferral1453")~=true
-+                or guideValue(guideValue(r,"completed"),exact[8])~=true)) then return end
-+        for _,k in ipairs({"listedQuestIDs","pendingAccepted","hiddenQuestIDs","retiredPending"}) do
-+            local t=tab(guideValue(r,k))
-+            if not t then return end
-+            local v=t[q]
-+            if issecretvalue and issecretvalue(v) or v~=nil then return end
-+            if exact and exact[8] then
-+                local referral=t[exact[8]]
-+                if issecretvalue and issecretvalue(referral) or referral~=nil then return end
-+            end
-+        end
-+        return name
++    local function fuzzyReopenScene(result,owner,character)
++        local scope=tab(result) and tab(result.levelingOfferIdentity)
++        if scope and scope.recordedSearchGivers71427==true and scope.owner==owner
++            and scope.guid==character and s(character,nil) and (scope.faction=="Alliance" or scope.faction=="Horde")
++            and idOf(scope.level) and scope.level==result.level and idOf(scope.rawMapID)
++            and scope.rawMapID==result.rawPlayerMap and scope.rawMapID==result.currentMap then return scope end
 +    end
-+    local function paintRecordedGiverName(self)
-+        local name=recordedGiverName(self)
-+        if name then
-+            recordedGiverNote:SetText(("Recorded quest giver: %s\n%s · Current offer not verified."):format(name[2],name[3]))
-+        end
-+        recordedGiverNote:SetShown(name~=nil)
-+    end
-     local function missingGiver(p)
-         local group=p.giverCharts and p.giverCharts[p.giverChart or 0]
-         local data=p.giverData
-@@ -1641,6 +1707,7 @@
-             location:SetText(choice and choice.name or (#options>0 and ("Choose a giver (%d)"):format(#options)
-                 or self.selected and (giverWhy[data and data.reason] or giverWhy.missing) or "Select a quest"))
-         end
-+        paintRecordedGiverName(self)
-         paintGiverPin(self,active,choice,w,h,true)
-     end
- 
-@@ -2103,16 +2170,25 @@
-         self:PaintTree(treeOnly)
-         return true
-     end
--    function pane:RefreshTree(force,keepSelectedInView,keyboardRead)
-+    function pane:RefreshTree(force,keepSelectedInView,keyboardRead,reopened)
-         if not self.rightW or not pane:IsShown() then return end
-         local provider,path=AT.GetLevelGuideQuestSearchChain,AT.GetLevelGuideQuestSearchPath
-         if self.tree and self.treeQuest==self.selected and self.treeRevision==self.progressRevision
-             and self.chainProvider==provider and self.pathProvider==path and not force then return end
-         local snapshot
-         if keyboardRead then snapshot=keyboardRead.snapshot
--        elseif self.selected then snapshot=invoke(AT.GetLevelGuideQuestSearchSnapshot) end
--        local data=self.selected and tab(invoke(provider,self.selected,snapshot))
--        local focused=data and tab(invoke(path,self.selected,snapshot))
-+        elseif self.selected then
-+            if reopened then snapshot=invoke(AT.GetLevelGuideQuestSearchSnapshot,nil,nil,nil,reopened)
-+            else snapshot=invoke(AT.GetLevelGuideQuestSearchSnapshot) end
-+        end
-+        local data,focused
-+        if reopened and reopened.paid then
-+            data=tab(invoke(provider,self.selected,snapshot,reopened))
-+            focused=data and tab(invoke(path,self.selected,snapshot,reopened))
-+        else
-+            data=self.selected and tab(invoke(provider,self.selected,snapshot))
-+            focused=data and tab(invoke(path,self.selected,snapshot))
-+        end
-         self.treeQuest,self.treeRevision,self.chainProvider,self.pathProvider=self.selected,self.progressRevision,provider,path
-         self.tree=readTree(data,focused,self.selected)
-         self.logJumpTree,self.logJumpID=nil,nil
-@@ -2522,8 +2598,13 @@
-         return {owner=owner,guid=guid,source=result,tree=self.tree,capped=b.level==60,
-             level=b.level,priorLevel=a.level,faction=b.faction,raw=b.rawMapID}
-     end
--    pane:SetScript("OnShow",function() pane.paidFilterStats=nil;pane.levelReward=nil;pane:InvalidateProgress() end)
-+    pane:SetScript("OnShow",function()
-+        pane.paidFilterStats=nil;pane.levelReward=nil;pane:InvalidateProgress()
-+        pane.mapFilterReopen=pane.leftMode=="map" and pane.progressRevision or nil
-+    end)
-     function pane:Refresh(owner,character,guideResult)
-+        local reopen=self.mapFilterReopen
-+        self.mapFilterReopen=nil
-         local levelChange=self:FindSettledRewardLevelChange(owner,character,self.guideXPSource,guideResult)
-         if self.guideXPSource~=guideResult then
-             local pending=self.levelReward
-@@ -2570,7 +2651,37 @@
-                 or scope.faction~=paidFilter.faction or scope.rawMapID~=paidFilter.raw
-                 or scope.level~=paidFilter.level then self.paidFilterStats=nil end
-         end
--        self:RefreshResults();self:RefreshTree(false);self:RefreshPaidFilterStats()
-+        local exact
-+        if reopen and reopen==self.progressRevision and not levelChange and self.leftMode=="map"
-+            and self.owner==AT.char and s(self.character,nil) and self.resultTotal==1 and self.resultOffset==0
-+            and absolute(catalogStats) then
-+            local filter=self.shownRewardFilter
-+            local row=rows[1] and rows[1].quest
-+            local query=trim(search:GetText() or "")
-+            local id=idOf(tonumber(query:match("^#?(%d+)$")))
-+            if id and row and row==self.selectedRow and id==row.id and id==self.selected
-+                and row.source~="archive" and row.source~="internal"
-+                and filter and filter.query==query and filter.zone==self.zone then exact={id=id} end
-+        end
-+        self:RefreshResults();self:RefreshTree(false,nil,nil,exact);self:RefreshPaidFilterStats()
-+        if exact and exact.paid and exact.unheld==2 and self.treeRevision==reopen then
-+            local snapshot=self.treeXPSnapshot
-+            local tree=self.tree
-+            local node=tree and tree.rows[tree.index[exact.id]]
-+            if snapshot and snapshot.owner==self.owner and snapshot.guid==self.character
-+                and self.treeQuest==exact.id and node and node.state=="completed" then
-+                -- Share only the fresh phase and whether this XP scope is
-+                -- readable. The chain's amounts never belong to this filter.
-+                local receipt=self.chainXPCache
-+                local chain=receipt and receipt.tree==tree and receipt.source==self.guideXPSource and receipt.xp
-+                local xp=chain and not chain.unavailable and {capped=chain.capped} or nil
-+                local earned={completed=1,recorded=exact.earned and 1 or 0,xp=exact.earned or 0}
-+                self:PaintFilterStats(1,1,true,earned,xp)
-+                if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(catalogStats) then
-+                    tip(catalogStats,"Current quest filter",self.resultXPFootnote)
+     function pane:RefreshResults()
+         if self.leftMode~="search" or not self.leftW or not (pane:IsShown() and absolute(pane)) then return end
+         clearKeyboardResult()
+@@ -2060,6 +2067,34 @@
+         resultsNav:SetText(#picks>0 and ("%d–%d of %d"):format(self.resultOffset+1,self.resultOffset+#picks,self.resultTotal) or "0 results")
+         available(previous,self.resultOffset>0);available(nextPage,self.resultOffset+self.resultCap<self.resultTotal)
+         if zoneMenu:IsShown() then self:PaintZones() end
++        -- The visible filter, not the catalogue, is the receipt. Every
++        -- match must have been both sampled by Search and drawn here.
++        local total=self.resultTotal
++        if total>=1 and total<=8 and #picks==total and self.resultOffset==0 and complete
++            and q~="" and not q:match("^#?%d+$") and earned and earned.total==total
++            and progress and progress.owner==self.owner and progress.guid==self.character
++            and progress.typedOpenLog==true and progress.historyAvailable==true then
++            local scene=fuzzyReopenScene(self.guideXPSource,self.owner,self.character)
++            local ids=scene and tab(data.matchedIDs)
++            if ids and #ids==total then
++                local match,done,visible,count={},{},{},0
++                for i=1,total do
++                    local id=idOf(ids[i])
++                    if not id or match[id] then return end
++                    match[id]=true
++                end
++                for i=1,total do
++                    local row=picks[i]
++                    if not match[row.id] or row.currentPaidRepeat or row.source=="internal" then return end
++                    match[row.id]=nil
++                    visible[i],done[i]=row.id,row.completed
++                    if row.completed then count=count+1 end
++                end
++                if count==completed then
++                    self.shownRewardFilter.fuzzy={ids=visible,done=done,completed=count,scene=scene}
 +                end
 +            end
 +        end
-         if levelChange then
-             local filter=self.shownRewardFilter
-             if self.leftMode=="map" and filter and filter.zone==self.zone and filter.query==trim(search:GetText() or "")
-@@ -2591,6 +2702,7 @@
-         if recorded and not currentObjectScope(recorded) then self:PaintGiver() end
-         local contact=self.leftMode=="map" and self.giverData and self.giverData.recordedMissingContact
-         if contact and not currentObjectScope(contact) then self:PaintGiver() end
-+        paintRecordedGiverName(self)
      end
-     function pane:Layout(w,h,resultsAfterLayout)
-         local oldCap=self.resultCap
-@@ -2638,6 +2750,7 @@
-         textAt(mapArtStatus,mapCanvas,7,1,mapW-28,15)
-         textAt(location,giverView,10,innerH-43,mapW-20,18)
-         textAt(objectNote,giverView,10,innerH-23,mapW-20,18)
-+        textAt(recordedGiverNote,giverView,10,innerH-25,mapW-20,23)
-         place(giverPrev,giverView,mapW-51,innerH-43,20,17);place(giverNext,giverView,mapW-28,innerH-43,21,17)
-         place(pin,giverView,6,innerH-23,mapW-12,19)
-         place(cancelPin,giverView,mapW-69,innerH-23,63,19)
-@@ -2771,6 +2884,7 @@
-     theme.wheel(right,function(_,d) pane:StepTree(d>0 and -1 or 1,1) end)
-     theme.wheel(zoneMenu,function(_,d) pane:StepZones(d>0 and -1 or 1) end)
-     pane:SetScript("OnHide",function()
-+        pane.mapFilterReopen=nil
-         clearKeyboardResult()
-         pane.giverViewRevision=(pane.giverViewRevision or 0)+1
-         pane.giverCombatPin=nil
+     function pane:Select(quest,branch,keyboardRead)
+         if not pane:IsShown() or not idOf(quest.id) then return end
+@@ -2497,6 +2532,40 @@
+         available(chainPrev,self.treeOffset>0);available(chainNext,self.treeOffset+self.treeCap<visibleCount)
+     end
+ 
++    function pane:ExactMapFilter()
++        if self.leftMode~="map" or self.owner~=AT.char or not s(self.character,nil)
++            or self.resultTotal~=1 or self.resultOffset~=0 or not absolute(catalogStats) then return end
++        local filter=self.shownRewardFilter
++        local row=rows[1] and rows[1].quest
++        if not (row and row==self.selectedRow and row.id==self.selected and row.source~="archive"
++            and row.source~="internal" and filter and filter.zone==self.zone) then return end
++        local query=trim(search:GetText() or "")
++        local id=idOf(tonumber(query:match("^#?(%d+)$")))
++        if id and id==row.id and filter.query==query then return id,filter end
++    end
++    local function exactPayoutScene(result,owner,guid)
++        local stamp=tab(result) and tab(result.levelingOfferIdentity)
++        if stamp and stamp.recordedSearchGivers71427==true and stamp.owner==owner and stamp.guid==guid
++            and (stamp.faction=="Alliance" or stamp.faction=="Horde")
++            and idOf(stamp.level) and stamp.level==result.level and idOf(stamp.rawMapID)
++            and stamp.rawMapID==result.rawPlayerMap then return stamp end
++    end
++    function pane:CaptureExactMapPayout(q,result)
++        if self.paidFilterStats or self.leftMode~="map"
++            or self.guideXPSource~=result or not idOf(q) then return end
++        local scene=exactPayoutScene(result,self.owner,self.character)
++        if not scene then return end
++        local prior=self.treeQuest==q and self.treeXPSnapshot
++        local native=prior and tab(prior.logged) and prior.logged[q]
++        if not (prior and prior.owner==self.owner and prior.guid==self.character
++            and prior.historyAvailable==true and prior.logComplete==true
++            and (native=="ready" or native=="in_progress") and
++            not (tab(prior.completed) and prior.completed[q]==true) and not (tab(prior.hiddenLogged) and prior.hiddenLogged[q]==true)) then return end
++        local exact,filter=self:ExactMapFilter()
++        if exact~=q then return end
++        return {id=q,source=result,scene=scene,tree=self.tree,filter=filter,view=self.giverViewRevision}
++    end
++
+     function pane:CurrentPaidFilterStats()
+         local stats=self.paidFilterStats
+         if stats and self.leftMode=="map" and absolute(catalogStats) and self.owner==stats.owner
+@@ -2602,7 +2671,7 @@
+         pane.paidFilterStats=nil;pane.levelReward=nil;pane:InvalidateProgress()
+         pane.mapFilterReopen=pane.leftMode=="map" and pane.progressRevision or nil
+     end)
+-    function pane:Refresh(owner,character,guideResult)
++    function pane:Refresh(owner,character,guideResult,searchMapPayout)
+         local reopen=self.mapFilterReopen
+         self.mapFilterReopen=nil
+         local levelChange=self:FindSettledRewardLevelChange(owner,character,self.guideXPSource,guideResult)
+@@ -2651,20 +2720,44 @@
+                 or scope.faction~=paidFilter.faction or scope.rawMapID~=paidFilter.raw
+                 or scope.level~=paidFilter.level then self.paidFilterStats=nil end
+         end
+-        local exact
+-        if reopen and reopen==self.progressRevision and not levelChange and self.leftMode=="map"
+-            and self.owner==AT.char and s(self.character,nil) and self.resultTotal==1 and self.resultOffset==0
+-            and absolute(catalogStats) then
++        local exact,exactRevision,warm
++        if reopen and reopen==self.progressRevision and not levelChange then
+             local filter=self.shownRewardFilter
+-            local row=rows[1] and rows[1].quest
+-            local query=trim(search:GetText() or "")
+-            local id=idOf(tonumber(query:match("^#?(%d+)$")))
+-            if id and row and row==self.selectedRow and id==row.id and id==self.selected
+-                and row.source~="archive" and row.source~="internal"
+-                and filter and filter.query==query and filter.zone==self.zone then exact={id=id} end
++            if not (filter and filter.fuzzy) then
++                local id=self:ExactMapFilter()
++                if id then exact,exactRevision={id=id},reopen end
++            elseif self.leftMode=="map"
++                and self.owner==AT.char and self.resultOffset==0 and absolute(catalogStats) then
++                local filter=self.shownRewardFilter
++                local fuzzy=filter and filter.fuzzy
++                local current=fuzzy and fuzzyReopenScene(guideResult,self.owner,self.character)
++                local previous=fuzzy and fuzzy.scene
++                if current and current.owner==previous.owner and current.guid==previous.guid
++                    and current.faction==previous.faction and current.rawMapID==previous.rawMapID
++                    and current.level==previous.level and #fuzzy.ids==self.resultTotal and #fuzzy.ids<=self.resultCap
++                    and filter.zone==self.zone and filter.query==trim(search:GetText() or "") then
++                    local selected
++                    for i,q in ipairs(fuzzy.ids) do
++                        local row=rows[i] and rows[i].quest
++                        if not row or row.id~=q then selected=nil;break end
++                        if row==self.selectedRow and q==self.selected and row.source~="archive" then selected=q end
++                    end
++                    if selected then exact,exactRevision={id=selected,fuzzy=fuzzy},reopen end
++                end
++            end
++        elseif searchMapPayout and not levelChange and not self.paidFilterStats
++            and self.giverViewRevision==searchMapPayout.view and self.tree==searchMapPayout.tree
++            and self.shownRewardFilter==searchMapPayout.filter then
++            local prior=searchMapPayout.scene
++            local scene=exactPayoutScene(guideResult,owner,character)
++            if scene and scene.owner==prior.owner and scene.guid==prior.guid and scene.faction==prior.faction
++                and scene.level==prior.level and scene.rawMapID==prior.rawMapID
++                and self:ExactMapFilter()==searchMapPayout.id then
++                exact,exactRevision,warm={id=searchMapPayout.id},self.progressRevision,true
++            end
+         end
+         self:RefreshResults();self:RefreshTree(false,nil,nil,exact);self:RefreshPaidFilterStats()
+-        if exact and exact.paid and exact.unheld==2 and self.treeRevision==reopen then
++        if exact and exact.paid and exact.unheld==2 and self.treeRevision==exactRevision then
+             local snapshot=self.treeXPSnapshot
+             local tree=self.tree
+             local node=tree and tree.rows[tree.index[exact.id]]
+@@ -2674,10 +2767,23 @@
+                 -- readable. The chain's amounts never belong to this filter.
+                 local receipt=self.chainXPCache
+                 local chain=receipt and receipt.tree==tree and receipt.source==self.guideXPSource and receipt.xp
+-                local xp=chain and not chain.unavailable and {capped=chain.capped} or nil
+-                local earned={completed=1,recorded=exact.earned and 1 or 0,xp=exact.earned or 0}
+-                self:PaintFilterStats(1,1,true,earned,xp)
+-                if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(catalogStats) then
++                local xp=not warm and chain and not chain.unavailable and {capped=chain.capped} or nil
++                local updated=false
++                if exact.fuzzy then
++                    local projected=exact.aggregate
++                    if projected then
++                        local fuzzy=exact.fuzzy
++                        fuzzy.done,fuzzy.completed=projected.done,projected.earned.completed
++                        self:PaintFilterStats(#fuzzy.ids,fuzzy.completed,true,projected.earned,nil)
++                        self.shownRewardFilter.fuzzy=fuzzy
++                        updated=true
++                    end
++                else
++                    local earned={completed=1,recorded=exact.earned and 1 or 0,xp=exact.earned or 0}
++                    self:PaintFilterStats(1,1,true,earned,xp)
++                    updated=true
++                end
++                if updated and GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(catalogStats) then
+                     tip(catalogStats,"Current quest filter",self.resultXPFootnote)
+                 end
+             end
 diff --git a/NQT/LevelGuideQuestSearchData.lua b/NQT/LevelGuideQuestSearchData.lua
 --- a/NQT/LevelGuideQuestSearchData.lua
 +++ b/NQT/LevelGuideQuestSearchData.lua
-@@ -1127,7 +1127,7 @@
- end
- end
- 
--function AT.GetLevelGuideQuestSearchSnapshot(keyboardFirst,keyboardSecond,keyboardTitle)
-+function AT.GetLevelGuideQuestSearchSnapshot(keyboardFirst,keyboardSecond,keyboardTitle,reopened)
-     local keyboard=id(keyboardFirst) and id(keyboardSecond) and keyboardFirst~=keyboardSecond
-         and caption(keyboardTitle)
-     local keyboardID,keyboardAmbiguous
-@@ -1149,6 +1149,10 @@
-             elseif plain(v) and v==true and id(k) then paid[k]=true end
-         end
-     end
-+    -- This one-show proof uses the native bulk sample, not the session or
-+    -- saved flags merged into ordinary Search progress.
-+    local ID=reopened and reopened.id
-+    local bulkPaid=id(ID) and holdWitness and field(paid,ID)==true
+@@ -1153,6 +1153,13 @@
+     -- saved flags merged into ordinary Search progress.
+     local ID=reopened and reopened.id
+     local bulkPaid=id(ID) and holdWitness and field(paid,ID)==true
++    local fuzzy=reopened and reopened.fuzzy
++    local nativeMatches
++    if bulkPaid and fuzzy and type(fuzzy.ids)=="table" and #fuzzy.ids>=1
++        and #fuzzy.ids<=8 and type(fuzzy.done)=="table" then
++        nativeMatches={}
++        for i,q in ipairs(fuzzy.ids) do nativeMatches[i]=field(paid,q)==true end
++    end
      for k in pairs(turnInEvidence) do paid[k]=true end
      local count,total
      local getCount=q and q.GetNumQuestLogEntries
-@@ -1200,6 +1204,15 @@
+@@ -1164,23 +1171,27 @@
+     local logComplete=type(count)=="number" and count>=0 and count<=1000 and count%1==0
+     local hiddenLogged
+     local collapsed,typedRows,shownQuests=false,true,0
++    local strictlyVisible=true
+     if type(count)=="number" and count>=0 and count<=1000 then
+         for idx=1,math.floor(count) do
+             local row=call(q and q.GetInfo,idx);local n=field(row,"questID")
+-            local header=field(row,"isHeader")
++            local header,hidden=field(row,"isHeader"),field(row,"isHidden")
+             if header==true then
+-                if field(row,"isCollapsed")==true then collapsed=true end
++                local fold=field(row,"isCollapsed")
++                if fold==true then collapsed=true end
++                if fold~=false then strictlyVisible=false end
+             elseif header==false and id(n) then
++                if hidden~=false or active[n]~=nil then strictlyVisible=false end
+                 shownQuests=shownQuests+1
+             else typedRows=false end
+             if header~=true then
+                 if not id(n) then logComplete=false
+-                elseif field(row,"isHidden")==true then
++                elseif hidden==true then
+                     hiddenLogged=hiddenLogged or {}
+                     hiddenLogged[n]=true
+                 end
+             end
+-            if id(n) and field(row,"isHeader")~=true and field(row,"isHidden")~=true then
++            if id(n) and header~=true and hidden~=true then
+                 local done=call(q and q.ReadyForTurnIn,n)
+                 local bit=field(row,"isComplete")
+                 local failed=bit==-1 or field(row,"isFailed")==true or call(q and q.IsFailed,n)==true
+@@ -1203,7 +1214,8 @@
+     local collapsedLogGap=logComplete and typedRows and collapsed and type(total)=="number"
          and total>shownQuests and total<=1000 and total%1==0
      local snapshot={guid=guid,owner=AT.char,logged=active,completed=paid,status={},historyAvailable=holdWitness,logComplete=logComplete,
-         hiddenLogged=hiddenLogged,collapsedLogGap=collapsedLogGap or nil}
-+    if bulkPaid and logComplete and typedRows and not collapsed and total==shownQuests
-+        and active[ID]==nil and field(hiddenLogged,ID)~=true then
-+        reopened.paid=true
-+        local book=searchEarnedLedger(AT.char,guid)
-+        local amount=book and field(book.byQuest,ID)
-+        if type(amount)=="number" and amount>=0 and amount<2147483648 and amount%1==0 then
-+            reopened.earned=amount
+-        hiddenLogged=hiddenLogged,collapsedLogGap=collapsedLogGap or nil}
++        hiddenLogged=hiddenLogged,collapsedLogGap=collapsedLogGap or nil,
++        typedOpenLog=logComplete and typedRows and strictlyVisible and total==shownQuests or nil}
+     if bulkPaid and logComplete and typedRows and not collapsed and total==shownQuests
+         and active[ID]==nil and field(hiddenLogged,ID)~=true then
+         reopened.paid=true
+@@ -1211,6 +1223,29 @@
+         local amount=book and field(book.byQuest,ID)
+         if type(amount)=="number" and amount>=0 and amount<2147483648 and amount%1==0 then
+             reopened.earned=amount
 +        end
-+    end
++        if nativeMatches and snapshot.typedOpenLog then
++            local complete,recorded,actual,done=0,0,0,{}
++            local ambiguous
++            local saved=field(AT.char,"levelGuideTurnIns")
++            for i,q in ipairs(fuzzy.ids) do
++                local native=nativeMatches[i]
++                local held=active[q]~=nil
++                local award=book and field(book.byQuest,q)
++                local known=type(award)=="number" and award>=0 and award<2147483648 and award%1==0
++                if (native and held) or (not native and (fuzzy.done[i] or known
++                    or not held and (field(paid,q)==true or field(saved,q)==true))) then
++                    ambiguous=true;break -- never use just the selected quest
++                end
++                done[i]=native
++                if native then
++                    complete=complete+1
++                    if known then recorded,actual=recorded+1,actual+award end
++                end
++            end
++            if not ambiguous and complete>fuzzy.completed then
++                reopened.aggregate={done=done,earned={completed=complete,recorded=recorded,xp=actual}}
++            end
+         end
+     end
      if keyboardChoice then return snapshot,keyboardChoice end
-     return snapshot
- end
-@@ -1296,14 +1309,16 @@
-         return result
-     end
- end
--local function progress(q,s)
-+local function progress(q,s,reopened)
-     if not s then return "unknown" end
-     local active=s.logged[q]
-     if active then return active end
-     -- If the log index is temporarily incomplete, a positive native exact
-     -- held witness still takes precedence over old completion history.
-     local api=C_QuestLog
--    if call(api and api.IsOnQuest,q)==true then
-+    local held=call(api and api.IsOnQuest,q)
-+    if reopened and held==false then reopened.unheld=(reopened.unheld or 0)+1 end
-+    if held==true then
-         if call(api.IsFailed,q)==true then return "failed" end
-         return call(api.ReadyForTurnIn,q)==true and "ready" or "in_progress"
-     end
-@@ -1343,7 +1358,7 @@
-     return legacyEdgeOrder(a,b)
- end
- 
--local function searchChain(q,snapshot,focused)
-+local function searchChain(q,snapshot,focused,reopened)
-     if not id(q) then return end
-     local c=build()
-     if not c.byID[q] then return end
-@@ -1411,7 +1426,7 @@
-     local nodes,edges,relatedSet,current,nCurrent={},{},{},nil,0
-     for _,v in ipairs(ordered) do
-         local row=rowCopy(c.byID[v])
--        row.status,row.depth,row.selected=row.source=="internal" and "unknown" or progress(v,s),depth[v],v==q
-+        row.status,row.depth,row.selected=row.source=="internal" and "unknown" or progress(v,s,v==q and reopened),depth[v],v==q
-         nodes[#nodes+1]=row
-         if row.status=="in_progress" or row.status=="ready" then current=v;nCurrent=nCurrent+1 end
-         if not focused then
-@@ -1456,10 +1471,10 @@
-     return result
- end
- 
--function AT.GetLevelGuideQuestSearchChain(q,snapshot)
--    return searchChain(q,snapshot,false)
-+function AT.GetLevelGuideQuestSearchChain(q,snapshot,reopened)
-+    return searchChain(q,snapshot,false,reopened)
- end
- 
--function AT.GetLevelGuideQuestSearchPath(q,snapshot)
--    return searchChain(q,snapshot,true)
--end
-+function AT.GetLevelGuideQuestSearchPath(q,snapshot,reopened)
-+    return searchChain(q,snapshot,true,reopened)
-+end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -483,8 +364,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2052
-+## Version: 1.5.2053
+-## Version: 1.5.2053
++## Version: 1.5.2054
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
