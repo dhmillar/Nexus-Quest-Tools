@@ -1,61 +1,149 @@
-diff --git a/NQT/CharacterStats.lua b/NQT/CharacterStats.lua
---- a/NQT/CharacterStats.lua
-+++ b/NQT/CharacterStats.lua
-@@ -54,7 +54,7 @@
+diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -3909,7 +3909,12 @@
+     local function done(q)
+         if completed[q]~=nil then return completed[q] end
+         local ledger=AT.char and AT.char.levelGuideTurnIns
+-        local result=ledger and ledger[q]==true or completionFlag(q)
++        local result
++        if q==95319 and projectedOwner and not (ledger and ledger[q]==true) then
++            local nativeUnpaid
++            result,nativeUnpaid=completionFlag(q,true)
++            if nativeUnpaid==true then fieldPoints.felflickNativeUnpaid=true end
++        else result=ledger and ledger[q]==true or completionFlag(q) end
+         if fieldPoints.objectStep and q==fieldPoints.objectStep[1] then fieldPoints.objectUnpaid=result==false end
+         if priorComplete and relevantCompletion[q] then
+             if result==true then
+@@ -4971,6 +4976,7 @@
+                 do
+                     local sessionBlocked,nativeSessionBlocked=blocked(q)
+                     eligible=not sessionBlocked
++                    if q==95319 then fieldPoints.felflickSessionEnabled=nativeSessionBlocked==false end
+                     if fieldPoints.objectStep and q==fieldPoints.objectStep[1] then fieldPoints.objectDisabled=nativeSessionBlocked end
+                 end
+                 if not eligible and not h and isDone==false and not blockedStarts[q] and not hiddenQuestIDs[q]
+@@ -5342,6 +5348,14 @@
+                 if locked then
+                     local onQuest=safe(Q and Q.IsOnQuest,q)
+                     locked=onQuest~=true
++                    if q==95319 and onQuest==false and fieldPoints.felflickNativeUnpaid
++                        and fieldPoints.felflickSessionEnabled and projectedOwner and historyLoaded
++                        and pickupOwner==AT.char and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$")
++                        and currentArea and currentArea.kind=="zone" and currentArea.map==rawCurrent and rawCurrent==currentMap
++                        and p~=currentArea and p.kind=="zone" and p.map==2482 and d[9]=="Crystalline Collection"
++                        and not (liveStart or accepted[q] or listedQuestIDs[q] or hiddenQuestIDs[q] or retired[q]) then
++                        fieldPoints.felflickLockedContact=p
++                    end
+                     local lead=onQuest==false and optionalRecordedLeadIns[q]
+                     if lead and pendingChain==true and canOffer and not (strictChains[q] or all or outdoorHard or latestOutdoorPrior or liveStart)
+                         and projectedOwner and pickupOwner==AT.char and historyLoaded
+@@ -5784,6 +5798,7 @@
+                     if score.locked then
+                         p.lockedChains=p.lockedChains or {}
+                         p.lockedChains[#p.lockedChains+1]=score
++                        if q==95319 and fieldPoints.felflickLockedContact==p then p.levelingFelflickLockedContact=score end
+                     else p.quests[#p.quests+1]=score end
+                     do
+                         local exterior=dungeonCensus.exterior[q]
+diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -2188,6 +2188,48 @@
+     [209]={189,1434,737,0},
+     [589]={588,1434,2519,2},
+     [672]={655,1417,2706,2},
++    -- Signed immediate Forever prerequisites for recorded checks only.
++    [5158]={5157,1448,10922,0}, [5242]={5165,1448,10922,0},
++    [2661]={2641,1446,7583,0},
++    -- Exact Forever immediate prerequisites; only recorded forecasts use this table.
++    [359]={358,1420,1499,2},
++    [360]={359,1420,1495,2},
++    [405]={358,1420,1499,2},
++    [408]={355,1420,1499,2},
++    [423]={422,1421,1938,2},
++    [430]={429,1421,1937,2},
++    [479]={482,1421,2121,2},
++    [482]={481,1421,1938,2},
++    [528]={527,1424,2215,2},
++    [529]={528,1424,2215,2},
++    [827]={828,1411,3208,2},
++    [828]={806,1411,3142,2},
++    [845]={844,1413,3338,2},
++    [851]={850,1413,3389,2},
++    [872]={871,1413,3429,2},
++    [877]={870,1413,3448,2},
++    [882]={3261,1413,3387,2},
++    [903]={845,1413,3338,2},
++    [907]={882,1413,3387,2},
++    [913]={907,1413,3387,2},
++    [3261]={905,1413,3338,2},
++    [3301]={880,1413,3448,2},
++    [3923]={3922,1413,9316,0},
++    [93]={5,1431,272,1},
++    [149]={148,1431,265,1},
++    [154]={149,1431,302,1},
++    [157]={154,1431,265,1},
++    [240]={93,1431,272,1},
++    [265]={262,1431,265,1},
++    [268]={453,1431,288,1},
++    [269]={323,1431,311,1},
++    [2139]={2138,1439,3701,1},
++    [4761]={984,1439,3693,1},
++    [4812]={4811,1439,2930,1},
++    [6381]={6301,1442,11864,2},
++    [6621]={216,1440,12757,2},
++    [194]={583,1434,715,0},
++    [609]={607,1434,2501,0},
+ }
+ local function paidRecordedCatalogParent(rule,snapshot,place,q,giver)
+     local parent,chart,npc,factionSide=rule[1],rule[2],rule[3],rule[4]
+@@ -2333,7 +2375,8 @@
+                 projectedCount=0,projectedEstimatedXP=0,projectedUnknown=0,projectedWork=0,
+                 preferredCount=0,preferredZero=0,preferredVerified=0,preferredEstimated=0,preferredUnknown=0,preferredWork=0,
+                 score=0,confirmed=0,counts={pick_up=0,turn_in=0,objective=0},mix={},prospects=true,nextUnlocks=unlocks,campaignNext=campaigns,
+-                recordedChapterPreview=p==playerPlace and recorded or nil}
++                recordedChapterPreview=p==playerPlace and recorded or nil,
++                levelingFelflickLockedContact=p.levelingFelflickLockedContact}
+             if previewStamp and (p.map==1413 or p.map==1424) then
+                 if not previewAreas then previewAreas={} end
+                 previewAreas[p.map]=a
+@@ -13026,16 +13069,18 @@
+             and not (held[parent] or pending[parent] or hidden[parent]
+                 or held[row.id] or pending[row.id] or hidden[row.id]) and paid[row.id]==false) then return end
+         local a,b=area.sources[row.id],area.sources[parent]
+-        if not (a and b and b.recordedNativeUnpaid==true and not (b.offerMap or b.offerPlaceID)) then return end
++        -- The exact intermediate can itself be a locked chart row. Its
++        -- same-census native proof is not a prospect, a count or a new lead.
++        local locked=not b and area.levelingFelflickLockedContact
++        if not (a and (locked or b and b.recordedNativeUnpaid==true and not (b.offerMap or b.offerPlaceID))) then return end
+         local starts,defs=AT.LevelGuideQuestGivers,AT.ForeverLevelGuideQuests
+-        local function exact(source,qid,title)
+-            local q=source.quest
++        local function exact(q,qid,title,isLocked)
+             local def=defs and defs[qid]
+             local g=q and q.giver
+             local rows=starts and starts[qid]
+             local start=rows and #rows==1 and rows[1]
+-            return q and q.id==qid and q.name==title and q.status=="Recorded start"
+-                and not (q.held or q.confirmed or q.locked or q.journeyUnavailable)
++            return q and q.id==qid and q.name==title and q.status==(isLocked and "Locked follow-up" or "Recorded start")
++                and q.locked==not not isLocked and not (q.held or q.confirmed or q.journeyUnavailable)
+                 and def and def[4]==0 and def[9]==title and g and start
+                 and start[1]==area.map and start[4]==0 and start[5]==263757 and start[6]=="Felflick"
+                 and start[7]==nil and g.map==start[1] and g.npc==start[5] and g.entity==start[5]
+@@ -13043,8 +13088,9 @@
+                 and not (g.displayOnly or g.pickup or g.startReference)
+         end
+         local title=row.id==95378 and "The Hydra's Head" or "A Revenge So Sweet"
+-        if row.name==title and exact(a,row.id,title) and exact(b,parent,"Crystalline Collection") then
+-            return b.quest.name,parent
++        local prerequisite=locked or b and b.quest
++        if row.name==title and exact(a.quest,row.id,title) and exact(prerequisite,parent,"Crystalline Collection",locked) then
++            return prerequisite.name,parent
+         end
      end
- end
- local function isEnabled()
--    return AT.db and AT.db.characterStatsEdit==true
-+    return AT.db and AT.db.enabled~=false and AT.db.characterStatsEdit==true
- end
- local function settingScale(key,low,high)
-     local v=field(AT.db,key)
-@@ -1833,7 +1833,7 @@
- end
- 
- refresh=function(nativeUpdated)
--    if UI.refreshing then return end
-+    if not isEnabled() or UI.refreshing then return end
-     local combat=combatState()
-     if combat~=false then
-         if combat~=true or not keepCombatProjection() then release() end
-@@ -1847,8 +1847,11 @@
-     local o,g=owner()
-     if not (canShowChrome() and o) then release();return end
-     if UI.owner~=o or UI.guid~=g then
-+        local pausedStock=UI.pausedStock
-+        UI.pausedStock=nil
-         UI.owner,UI.guid=o,g
--        UI.stockMode,UI.edit=false,false;resetScroll();release()
-+        UI.stockMode=pausedStock~=nil and pausedStock.owner==o and pausedStock.guid==g
-+        UI.edit=false;resetScroll();release()
-     end
-     if UI.stockMode or not canOverlay() then
-         -- Clear only NQT's rows. Sidebar data and tab geometry can settle
-@@ -1913,6 +1916,7 @@
-         pcall(hooksecurefunc,"UpdateUIPanelPositions",shifted)
-     end
-     character:HookScript("OnHide",function()
-+        UI.pausedStock=nil
-         if isEnabled() then
-             if combatState()==true and keepCombatProjection() then return end
-             UI.stockMode,UI.edit=false,false;resetScroll();release()
-@@ -1940,6 +1944,15 @@
- function AT.RefreshCharacterStats()
-     if not isEnabled() then
-         if eventFrame then eventFrame:UnregisterAllEvents() end
-+        if AT.db and AT.db.enabled==false and AT.db.characterStatsEdit==true then
-+            -- A master pause hides the controls without changing a deliberate
-+            -- Blizzard view choice for this same still-open Character sheet.
-+            if UI.stockMode and UI.owner and UI.guid then
-+                UI.pausedStock={owner=UI.owner,guid=UI.guid}
-+            end
-+        else
-+            UI.pausedStock=nil
-+        end
-         UI.owner,UI.guid,UI.edit,UI.stockMode,UI.combatEvent=nil,nil,false,false,nil
-         resetScroll();release()
-         return
+     function comparison:CatalogJourney(areas,s)
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -63,46 +151,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2048
-+## Version: 1.5.2049
+-## Version: 1.5.2049
++## Version: 1.5.2051
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/NQTDBWalking.lua b/NQT/NQTDBWalking.lua
---- a/NQT/NQTDBWalking.lua
-+++ b/NQT/NQTDBWalking.lua
-@@ -48,12 +48,14 @@
- end
- local tileCache,clock={},0
- local hotKey,hotSource,hotBytes
- local hazardData,hazardIndices
-+local stonetalonColdLegs,dustwallowColdLegs
- function AT.ReleaseBundledWalkingCaches()
-     tileCache,clock={},0
-     hotKey,hotSource,hotBytes=nil,nil,nil
-     hazardData,hazardIndices=nil,nil
-+    stonetalonColdLegs,dustwallowColdLegs=nil,nil
-     if AT.ReleaseBundledSurveyData then AT.ReleaseBundledSurveyData() end
- end
- local function decoded(D,key,tile)
-     if D.codec~="nq1" then return tile end
-@@ -1942,9 +1944,8 @@
-     ["8731:7958:8725:7972"]={"8732:7957:8725:7972",104.96577453613281},
-     ["9308:9745:9298:9729"]={"9309:9745:9298:9729",135.12017822265625},
-     ["9297:9730:9309:9745"]={"9298:9729:9309:9745",107.44034576416016},
- }
--local stonetalonColdLegs
- local function stonetalonFineRestart(i,j,I,J)
-     if not stonetalonColdLegs then stonetalonColdLegs={
-         ["8725:7972:8732:7957"]={{8725,7972,122.02166748046875,457.29166666666788,-1111.4583333333321},{8732,7957,103.55817413330078,489.55223880597015,-1126.3681592039802},{{459.375,-1111.4583333333321},{461.45833333333212,-1113.5416666666679},{463.54166666666788,-1113.5416666666679},{465.625,-1113.5416666666679},{467.70833333333212,-1113.5416666666679},{469.79166666666788,-1113.5416666666679},{471.875,-1113.5416666666679},{473.95833333333212,-1113.5416666666679},{476.04166666666788,-1115.625},{478.125,-1117.7083333333321},{480.20833333333212,-1119.7916666666679},{482.29166666666788,-1121.875},{484.375,-1123.9583333333321},{486.45833333333212,-1123.9583333333321},{488.54166666666788,-1126.0416666666679}},{},pinOnly=true,forwardOnly=true},
-         ["8732:7957:8725:7972"]={{8732,7957,103.55817413330078,488.54166666666788,-1126.0416666666679},{8725,7972,122.02166748046875,457.71144278606965,-1110.4477611940299},{{486.45833333333212,-1123.9583333333321},{484.375,-1123.9583333333321},{482.29166666666788,-1121.875},{480.20833333333212,-1119.7916666666679},{478.125,-1117.7083333333321},{476.04166666666788,-1115.625},{473.95833333333212,-1113.5416666666679},{471.875,-1113.5416666666679},{469.79166666666788,-1113.5416666666679},{467.70833333333212,-1113.5416666666679},{465.625,-1113.5416666666679},{463.54166666666788,-1113.5416666666679},{461.45833333333212,-1113.5416666666679},{459.375,-1111.4583333333321},{457.29166666666788,-1111.4583333333321}},{},pinOnly=true,forwardOnly=true},
-@@ -1959,9 +1960,8 @@
-         if canonical then return canonical,second[2] end
-     end
- end
- -- Directional first fine centers of the ash9158-0 collision-vetted dry trace.
--local dustwallowColdLegs
- local function dustwallowFineRestart(i,j,I,J)
-     if not dustwallowColdLegs then dustwallowColdLegs={
-         ["9309:9745:9298:9729"]={{9309,9745,135.184326171875,-3236.4583333333321,-2328.125},
-             {9298,9729,108.91390991210938,-3203.9800995024875,-2304.4776119402986},

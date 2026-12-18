@@ -1,3 +1,3 @@
-## Pause and Routing Engine
-- Pausing Nexus Quest Tools now hides its custom Character stats and stops its stat updates while Blizzard's Character stats stay available. Your Stats Edit setting is kept when you resume.
-- Turning Routing Engine off or pausing NQT now releases two decoded route restart caches without moving or clearing your waypoint. The caches rebuild when a verified route needs them again.
+## Level Guide
+- Area comparisons no longer present 38 verified follow-up quests as places to check for a pickup until their required previous quest is recorded as turned in. Confirmed offers are still shown, and the full chains remain available in Quest Search.
+- Corrects three additional recorded prerequisites in Felwood and Tanaris. For the verified Felflick chain, the Guide no longer sends you to a later contact when the first quest is still locked behind an unfinished prerequisite.
