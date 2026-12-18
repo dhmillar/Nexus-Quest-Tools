@@ -2188,6 +2188,48 @@ local recordedCatalogParents={
     [209]={189,1434,737,0},
     [589]={588,1434,2519,2},
     [672]={655,1417,2706,2},
+    -- Signed immediate Forever prerequisites for recorded checks only.
+    [5158]={5157,1448,10922,0}, [5242]={5165,1448,10922,0},
+    [2661]={2641,1446,7583,0},
+    -- Exact Forever immediate prerequisites; only recorded forecasts use this table.
+    [359]={358,1420,1499,2},
+    [360]={359,1420,1495,2},
+    [405]={358,1420,1499,2},
+    [408]={355,1420,1499,2},
+    [423]={422,1421,1938,2},
+    [430]={429,1421,1937,2},
+    [479]={482,1421,2121,2},
+    [482]={481,1421,1938,2},
+    [528]={527,1424,2215,2},
+    [529]={528,1424,2215,2},
+    [827]={828,1411,3208,2},
+    [828]={806,1411,3142,2},
+    [845]={844,1413,3338,2},
+    [851]={850,1413,3389,2},
+    [872]={871,1413,3429,2},
+    [877]={870,1413,3448,2},
+    [882]={3261,1413,3387,2},
+    [903]={845,1413,3338,2},
+    [907]={882,1413,3387,2},
+    [913]={907,1413,3387,2},
+    [3261]={905,1413,3338,2},
+    [3301]={880,1413,3448,2},
+    [3923]={3922,1413,9316,0},
+    [93]={5,1431,272,1},
+    [149]={148,1431,265,1},
+    [154]={149,1431,302,1},
+    [157]={154,1431,265,1},
+    [240]={93,1431,272,1},
+    [265]={262,1431,265,1},
+    [268]={453,1431,288,1},
+    [269]={323,1431,311,1},
+    [2139]={2138,1439,3701,1},
+    [4761]={984,1439,3693,1},
+    [4812]={4811,1439,2930,1},
+    [6381]={6301,1442,11864,2},
+    [6621]={216,1440,12757,2},
+    [194]={583,1434,715,0},
+    [609]={607,1434,2501,0},
 }
 local function paidRecordedCatalogParent(rule,snapshot,place,q,giver)
     local parent,chart,npc,factionSide=rule[1],rule[2],rule[3],rule[4]
@@ -2333,7 +2375,8 @@ function AT.BuildLevelingProspects(snapshot)
                 projectedCount=0,projectedEstimatedXP=0,projectedUnknown=0,projectedWork=0,
                 preferredCount=0,preferredZero=0,preferredVerified=0,preferredEstimated=0,preferredUnknown=0,preferredWork=0,
                 score=0,confirmed=0,counts={pick_up=0,turn_in=0,objective=0},mix={},prospects=true,nextUnlocks=unlocks,campaignNext=campaigns,
-                recordedChapterPreview=p==playerPlace and recorded or nil}
+                recordedChapterPreview=p==playerPlace and recorded or nil,
+                levelingFelflickLockedContact=p.levelingFelflickLockedContact}
             if previewStamp and (p.map==1413 or p.map==1424) then
                 if not previewAreas then previewAreas={} end
                 previewAreas[p.map]=a
@@ -13026,16 +13069,18 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and not (held[parent] or pending[parent] or hidden[parent]
                 or held[row.id] or pending[row.id] or hidden[row.id]) and paid[row.id]==false) then return end
         local a,b=area.sources[row.id],area.sources[parent]
-        if not (a and b and b.recordedNativeUnpaid==true and not (b.offerMap or b.offerPlaceID)) then return end
+        -- The exact intermediate can itself be a locked chart row. Its
+        -- same-census native proof is not a prospect, a count or a new lead.
+        local locked=not b and area.levelingFelflickLockedContact
+        if not (a and (locked or b and b.recordedNativeUnpaid==true and not (b.offerMap or b.offerPlaceID))) then return end
         local starts,defs=AT.LevelGuideQuestGivers,AT.ForeverLevelGuideQuests
-        local function exact(source,qid,title)
-            local q=source.quest
+        local function exact(q,qid,title,isLocked)
             local def=defs and defs[qid]
             local g=q and q.giver
             local rows=starts and starts[qid]
             local start=rows and #rows==1 and rows[1]
-            return q and q.id==qid and q.name==title and q.status=="Recorded start"
-                and not (q.held or q.confirmed or q.locked or q.journeyUnavailable)
+            return q and q.id==qid and q.name==title and q.status==(isLocked and "Locked follow-up" or "Recorded start")
+                and q.locked==not not isLocked and not (q.held or q.confirmed or q.journeyUnavailable)
                 and def and def[4]==0 and def[9]==title and g and start
                 and start[1]==area.map and start[4]==0 and start[5]==263757 and start[6]=="Felflick"
                 and start[7]==nil and g.map==start[1] and g.npc==start[5] and g.entity==start[5]
@@ -13043,8 +13088,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 and not (g.displayOnly or g.pickup or g.startReference)
         end
         local title=row.id==95378 and "The Hydra's Head" or "A Revenge So Sweet"
-        if row.name==title and exact(a,row.id,title) and exact(b,parent,"Crystalline Collection") then
-            return b.quest.name,parent
+        local prerequisite=locked or b and b.quest
+        if row.name==title and exact(a.quest,row.id,title) and exact(prerequisite,parent,"Crystalline Collection",locked) then
+            return prerequisite.name,parent
         end
     end
     function comparison:CatalogJourney(areas,s)

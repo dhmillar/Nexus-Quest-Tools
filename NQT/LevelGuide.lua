@@ -3909,7 +3909,12 @@ function AT.BuildLevelGuide(playerLevel,size)
     local function done(q)
         if completed[q]~=nil then return completed[q] end
         local ledger=AT.char and AT.char.levelGuideTurnIns
-        local result=ledger and ledger[q]==true or completionFlag(q)
+        local result
+        if q==95319 and projectedOwner and not (ledger and ledger[q]==true) then
+            local nativeUnpaid
+            result,nativeUnpaid=completionFlag(q,true)
+            if nativeUnpaid==true then fieldPoints.felflickNativeUnpaid=true end
+        else result=ledger and ledger[q]==true or completionFlag(q) end
         if fieldPoints.objectStep and q==fieldPoints.objectStep[1] then fieldPoints.objectUnpaid=result==false end
         if priorComplete and relevantCompletion[q] then
             if result==true then
@@ -4971,6 +4976,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                 do
                     local sessionBlocked,nativeSessionBlocked=blocked(q)
                     eligible=not sessionBlocked
+                    if q==95319 then fieldPoints.felflickSessionEnabled=nativeSessionBlocked==false end
                     if fieldPoints.objectStep and q==fieldPoints.objectStep[1] then fieldPoints.objectDisabled=nativeSessionBlocked end
                 end
                 if not eligible and not h and isDone==false and not blockedStarts[q] and not hiddenQuestIDs[q]
@@ -5342,6 +5348,14 @@ function AT.BuildLevelGuide(playerLevel,size)
                 if locked then
                     local onQuest=safe(Q and Q.IsOnQuest,q)
                     locked=onQuest~=true
+                    if q==95319 and onQuest==false and fieldPoints.felflickNativeUnpaid
+                        and fieldPoints.felflickSessionEnabled and projectedOwner and historyLoaded
+                        and pickupOwner==AT.char and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$")
+                        and currentArea and currentArea.kind=="zone" and currentArea.map==rawCurrent and rawCurrent==currentMap
+                        and p~=currentArea and p.kind=="zone" and p.map==2482 and d[9]=="Crystalline Collection"
+                        and not (liveStart or accepted[q] or listedQuestIDs[q] or hiddenQuestIDs[q] or retired[q]) then
+                        fieldPoints.felflickLockedContact=p
+                    end
                     local lead=onQuest==false and optionalRecordedLeadIns[q]
                     if lead and pendingChain==true and canOffer and not (strictChains[q] or all or outdoorHard or latestOutdoorPrior or liveStart)
                         and projectedOwner and pickupOwner==AT.char and historyLoaded
@@ -5784,6 +5798,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                     if score.locked then
                         p.lockedChains=p.lockedChains or {}
                         p.lockedChains[#p.lockedChains+1]=score
+                        if q==95319 and fieldPoints.felflickLockedContact==p then p.levelingFelflickLockedContact=score end
                     else p.quests[#p.quests+1]=score end
                     do
                         local exterior=dungeonCensus.exterior[q]
