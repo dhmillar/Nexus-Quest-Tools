@@ -10737,7 +10737,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self.action:SetShown(hasZones)
         return catalogFallback,recentProjected
     end
-    function pane:PaintCatalogJourney(plan,waiting,courier)
+    function pane:PaintCatalogJourney(plan,waiting,courier,remoteUnknownZone)
         local width=self:GetWidth()
         local compact=width<490
         local body,note=compact and 77 or 62,compact and 86 or 67
@@ -10774,6 +10774,21 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
             plan.here and "" or plan.nearby and (" Local alternative: "..plan.nearby..".") or " Verify access before traveling.")
         self.next:SetText(courier and "No verified route for this hand-in." or note)
         self.destination="rank";self.action.caption:SetText("Compare leveling zones");self.action:Show()
+        if remoteUnknownZone and width>=390 then
+            -- The local comparison and its existing button stay exactly
+            -- where they were. A separate passive line can be withdrawn
+            -- on a dirty ticket without changing the local disclosure.
+            local cue=parent.remoteUnknownXPNote
+            if not cue then
+                cue=self:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+                parent.remoteUnknownXPNote=cue
+                cue:SetJustifyH("LEFT");if cue.SetJustifyV then cue:SetJustifyV("TOP") end
+                cue:SetWordWrap(true);cue:SetTextColor(unpack(muted))
+            end
+            place(cue,self,186,y+1,width-201,36)
+            cue:SetText(("Confirmed offer in %s. XP not reported."):format(remoteUnknownZone))
+            cue.nqtCueShown=true;cue:Show()
+        end
     end
     function pane:PaintNearbyFinish(work,areas)
         self:PaintScoutRecovery("nearby",#areas>0,areas,nil,work)
@@ -13135,6 +13150,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     local list={}
     areaPicker.rows=list
     function frame:WithdrawQueuedRecordedWorkPreview()
+        -- Same existing coalesced dirty ticket as the nearby passive
+        -- references. Invalidate only the extra sentence, not the card.
+        local cue=areaPicker.remoteUnknownXPNote
+        if cue and cue.nqtCueShown then cue.nqtCueShown=nil;cue:Hide() end
         if self.areaMode~="topZones" or not areaChoice or not focusedArea or areaChoice.id~=focusedArea.id
             or not (w:IsVisible() and self:IsVisible() and areaPicker:IsVisible()) then return end
         -- Only remove derived passive rows already on screen. A queued
@@ -15413,6 +15432,42 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 end
             end
         end
+        return nil,prospectRank and prospectRank[1],s
+    end
+    function frame:ReadUnknownRemoteOfferCue(a,s)
+        -- These are the already-validated return values of this same
+        -- dispatch, not a remembered offer or another native acquisition.
+        if not (a and s and s==w.result and s==prospectCensus and prospectRank and a==prospectRank[1]
+            and not w:HasQueuedGuideCensus() and s.historyLoaded==true and s.listedQuestCount==0
+            and s.pendingLogSlots==0 and s.localStarterUnreadable==true and self.localOffersPending==true
+            and a.prospects and a.kind=="zone" and a.here==false and a.map~=s.currentMap
+            and type(a.name)=="string" and #a.name>0 and #a.name<=24 and a.preferredVerified==0
+            and a.preferredEstimated==0 and a.preferredUnknown>0 and s.completed) then return end
+        for i=1,math.min(16,#a.rows) do
+            local r=a.rows[i]
+            if r.actionable and r.action=="pick_up" and r.xpConfidence=="none" and r.xp==0
+                and not (r.partyDeferred or r.groupAdvice or r.delivery or r.fee or r.crossChartWork
+                    or r.completionWindow or r.objectStarter or r.reputationGoal or r.materialsReady or r.fieldItemsInBags) then
+                local id=r.id
+                local src=a.sources[id]
+                local q=src and src.quest
+                local point=q and q.levelingOfferPoints and q.levelingOfferPoints[a.id]
+                local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[id]
+                if q and q.id==id and q.name==r.name and d and d[9]==r.name and d[4]==0
+                    and q.confirmed==true and q.eligible==true and q.fits==true and q.verifiedLevel==true
+                    and q.status=="Pick up" and not (q.held or q.locked or q.journeyUnavailable or q.journeyFailed
+                        or q.journeyActiveRepeat or q.journeyCarriedStartItem or q.levelingNoPayout
+                        or q.waitingForSpace or q.levelingReputationDelay)
+                    and q.exactXP==nil and q.levelingEstimatedXP==nil and s.completed[id]==false
+                    and not (s.listedQuestIDs[id] or s.pendingAccepted[id] or s.hiddenQuestIDs[id]
+                        or s.retiredPending[id])
+                    and src.offerMap==a.map and src.offerPlaceID==a.id
+                    and q.journeyOffers and q.journeyOffers[a.id]=="map_offer"
+                    and point and point.map==a.map and point.stockAnonymous==true
+                    and type(point.catalogEntity)=="number" and point.catalogEntity>0
+                    and type(point.catalogActor)=="string" and r.giver==point.catalogActor then return a.name end
+            end
+        end
     end
     function frame:SameKnownRemotePlan(a,b,sameSnapshot)
         return a and b and (not sameSnapshot or a.snapshot==b.snapshot)
@@ -16528,6 +16583,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         browse.atlasZone=nil
         frame.mainOutdoorDungeonWatch=nil
         if emptyPane then
+            local cue=areaPicker.remoteUnknownXPNote
+            if cue and cue.nqtCueShown then cue.nqtCueShown=nil;cue:Hide() end
             emptyPane.finalMarkerApproach=nil
             emptyPane:Hide();emptyPane.chapter,emptyPane.autoPrep,emptyPane.autoBag=nil,nil,nil;emptyPane.resume:Hide()
             emptyPane.nearbyPickup=nil
@@ -17043,9 +17100,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             elseif gate or outdoorWork or scoutRecovery and not (autoNext or heldReview) then
                 local fallback,recentProjected=emptyPane:PaintScoutRecovery(scoutRecovery or "scout",#areas>0,areas,gate,outdoorWork)
                 local waiting=scoutRecovery=="local_unreadable"
-                local plan
+                local plan,remoteArea,remoteCensus
                 if waiting and not (gate or outdoorWork or frame.dungeonManualOwner) then
-                    plan=frame:ReadKnownRemotePlan()
+                    plan,remoteArea,remoteCensus=frame:ReadKnownRemotePlan()
                     if plan then emptyPane:PaintKnownRemotePlan(plan) end
                 end
                 if fallback and not (plan or gate or outdoorWork or frame.dungeonManualOwner or bag
@@ -17061,8 +17118,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                             emptyPane.action.caption:SetText("Compare leveling zones")
                         else
                             -- Keep Compare and Browse, replace only the unconfirmed scout advice.
+                            local cue=waiting and catalog.here==true and catalog.quest and not
+                                (catalog.object or catalog.prior or courier or stalledWork or reputationWork or recentProjected
+                                    or frame.mainTurnIn or frame.nearbyExteriorPrep)
+                                and remoteArea and frame:ReadUnknownRemoteOfferCue(remoteArea,remoteCensus) or nil
                             emptyPane:PaintCatalogJourney(catalog,waiting,courier and not
-                                (stalledWork or reputationWork or recentProjected) and courier or nil)
+                                (stalledWork or reputationWork or recentProjected) and courier or nil,cue)
                         end
                     end
                 end

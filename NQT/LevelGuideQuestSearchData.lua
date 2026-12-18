@@ -1324,7 +1324,7 @@ do
         local xp=book and field(book.byQuest,q)
         return true,actual(xp) and xp or nil
     end
-    function AT.SummarizeLevelGuideQuestSearchEarned(rows,snapshot)
+    function AT.SummarizeLevelGuideQuestSearchEarned(rows,snapshot,visibleDungeonEarned)
         if type(rows)~="table" or not plain(rows) or not searchSnapshotValid(snapshot) then return end
         local result={xp=0,recorded=0,completed=0,partial=false,total=0}
         local book=searchEarnedLedger(snapshot.owner,snapshot.guid)
@@ -1347,6 +1347,25 @@ do
                     result.completed=result.completed+1
                 elseif state=="unknown" then
                     result.partial=true
+                end
+            end
+        end
+        -- Dungeon Browse may ask this same owned read for the amounts of
+        -- other completed nodes on its current page. Never change totals,
+        -- prepare forecasts, ask the log again or reuse a different book.
+        local candidates=book and field(visibleDungeonEarned,"candidates")
+        local out=candidates and field(visibleDungeonEarned,"amounts")
+        if book and field(snapshot,"typedOpenLog")==true and field(snapshot,"historyAvailable")==true
+            and type(candidates)=="table" and #candidates<=12 and type(out)=="table" then
+            for _,node in ipairs(candidates) do
+                local q=field(node,"id")
+                local entry=id(q) and indexed[q]
+                if entry and field(entry,"source")=="catalog" and field(node,"source")=="catalog"
+                    and field(entry,"title")==field(node,"title") and field(node,"status")=="completed"
+                    and field(snapshot.completed,q)==true and field(snapshot.logged,q)==nil
+                    and field(field(snapshot,"hiddenLogged"),q)~=true then
+                    local amount=field(book.byQuest,q)
+                    if actual(amount) and amount>0 then out[q]=amount end
                 end
             end
         end

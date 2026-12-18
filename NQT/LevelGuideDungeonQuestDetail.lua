@@ -206,6 +206,10 @@ local function buildChain(q,cache,place)
         if paths[edge.kind] and filtered.byID[edge.from] and filtered.byID[edge.to] then
             local t=filtered.incoming[edge.to] or {};filtered.incoming[edge.to]=t
             t[#t+1]={from=edge.from,kind=edge.kind,group=edge.group}
+            if edge.kind=="hard_any" then
+                filtered.byID[edge.from].earnedAlternative=true
+                filtered.byID[edge.to].earnedAlternative=true
+            end
         end
     end
     for _,t in pairs(filtered.incoming) do
@@ -214,8 +218,8 @@ local function buildChain(q,cache,place)
     cache.root,cache.chain=q,filtered
     return filtered
 end
-function AT.GetDungeonDossierXP(row,cache)
-    local paid=call(AT.SummarizeLevelGuideQuestSearchEarned,{row},cache.snapshot)
+function AT.GetDungeonDossierXP(row,cache,visibleEarned)
+    local paid=call(AT.SummarizeLevelGuideQuestSearchEarned,{row},cache.snapshot,visibleEarned)
     if get(paid,"recorded")==1 and type(get(paid,"xp"))=="number" then return showXP(paid.xp).." XP earned" end
     if row.status=="completed" then return "Earned XP unrecorded" end
     -- Earned captions do not use live forecasts or their map evidence.
@@ -454,7 +458,7 @@ local function matchesRecordedPickup(g,stamp,who,node)
         and call(C_QuestLog and C_QuestLog.IsOnQuest,node.id)==false
         and call(C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted,node.id)==false
 end
-function AT.GetLevelGuideDungeonQuestDossier(cache,q,place,result,live,focus,review)
+function AT.GetLevelGuideDungeonQuestDossier(cache,q,place,result,live,focus,review,earnedPage)
     local who=call(UnitGUID,"player")
     local quest=id(get(q,"id"))
     if not (who and quest and get(place,"kind")=="dungeon" and get(place,"id")) then return end
@@ -537,8 +541,42 @@ function AT.GetLevelGuideDungeonQuestDossier(cache,q,place,result,live,focus,rev
             end
         end
     end
+    local earned
+    if id(earnedPage) and #chain.list>=2 and not chain.cycle then
+        local stamp=get(result,"levelingOfferIdentity")
+        local snapshot=cache.snapshot
+        if rawequal(get(stamp,"owner"),AT.char) and get(stamp,"guid")==who
+            and rawequal(get(snapshot,"owner"),AT.char) and get(snapshot,"guid")==who
+            and id(get(stamp,"level")) and get(stamp,"level")==get(result,"level")
+            and (get(stamp,"faction")=="Alliance" or get(stamp,"faction")=="Horde")
+            and get(result,"historyLoaded")==true
+            and get(snapshot,"typedOpenLog")==true and get(snapshot,"historyAvailable")==true then
+            local pageSize=12
+            local page=math.min(earnedPage,math.ceil(#chain.list/pageSize))
+            local candidates={}
+            for i=(page-1)*pageSize+1,math.min(page*pageSize,#chain.list) do
+                local step=chain.list[i]
+                local k=step.id
+                if k~=node.id and step.source=="catalog" and step.status=="completed" and not step.earnedAlternative
+                    and step.zone and not step.zone:find("[%c|]") and #step.zone<=80
+                    and (not step.dungeonScopeStatus or step.dungeonScopeStatus=="Completed")
+                    and get(get(result,"completed"),k)~=false and not (get(get(result,"listedQuestIDs"),k)
+                        or get(get(result,"pendingAccepted"),k) or get(get(result,"retiredPending"),k)
+                        or get(get(result,"hiddenQuestIDs"),k)) then
+                    candidates[#candidates+1]=step
+                end
+            end
+            if #candidates>0 and #candidates<=12 then earned={page=page,candidates=candidates,amounts={}} end
+        end
+    end
+    local xp=AT.GetDungeonDossierXP(node,cache,earned)
+    local chainEarned=earned and earned.amounts
+    if chainEarned then
+        for k,amount in pairs(chainEarned) do chainEarned[k]=showXP(amount).." XP earned" end
+    end
     return {id=quest,focus=node.id,node=node,root=root,chain=chain,places=places,reason=cache.reason,
-        itemStarter=item,recordedContact=contactText,status=status,focusPhase=phase,xp=AT.GetDungeonDossierXP(node,cache)}
+        itemStarter=item,recordedContact=contactText,status=status,focusPhase=phase,xp=xp,
+        chainEarned=chainEarned,chainEarnedPage=earned and earned.page}
 end
 -- Exact historical continuation context only. The client templates in
 -- the retained 71139 observations identify the quests but omit the

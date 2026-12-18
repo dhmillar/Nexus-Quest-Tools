@@ -10336,14 +10336,22 @@ drawGuideObjectives=function(w,q,location,place,carriedWake,inspectPrePortal)
                     if isFocus and dossier.focusPhase and dossier.focusPhase.phase=="unknown" then state=dossier.status end
                     local prefix=isFocus and "> " or ""
                     local detail=("%s%d. %s  ·  %s"):format(prefix,k,node.title,state)
+                    local earned=not isFocus and state=="Completed" and node.zone and page==dossier.chainEarnedPage
+                        and dossier.chainEarned and dossier.chainEarned[node.id]
+                    local earnedZone=earned and (node.zone.."  ·  "..earned)
+                    local earnedDetail=earnedZone and (detail.."\n"..earnedZone)
                     if node.zone then detail=detail.."\n"..node.zone end
-                    if requirements then detail=detail.."\n"..requirements end
+                    if requirements then
+                        detail=detail.."\n"..requirements
+                        if earnedDetail then earnedDetail=earnedDetail.."\n"..requirements end
+                    end
                     if isFocus then
                         local current=dossier.focusPhase
                         detail=detail.."\n"..(current and w.dungeonDossierShowing=="quest" and current.text
                             or dossier.recordedContact or pickup)
                     end
-                    rows[#rows+1]={kind="description",text=detail,node=node.id,inset=min(3,node.depth or 0)*6,focus=isFocus,done=node.status=="completed"}
+                    rows[#rows+1]={kind="description",text=detail,node=node.id,inset=min(3,node.depth or 0)*6,focus=isFocus,
+                        done=node.status=="completed",earnedZone=earnedZone,earnedDetail=earnedDetail}
                 end
                 if last<n then rows[#rows+1]={kind="description",text="Next chain steps >",page=page+1} end
             end
@@ -10413,8 +10421,15 @@ drawGuideObjectives=function(w,q,location,place,carriedWake,inspectPrePortal)
         row:EnableMouse(not not (data.node or data.page))
         row.dossierHover:SetShown(not not (data.node or data.page))
         row.text:ClearAllPoints();row.text:SetPoint("TOPLEFT",withIcon and 27 or inset,-1)
-        row.text:SetWidth(max(20,content:GetWidth()-(withIcon and 30 or 3)-inset))
+        local textWidth=max(20,content:GetWidth()-(withIcon and 30 or 3)-inset)
+        row.text:SetWidth(textWidth)
         local detail=data.text
+        -- Replace only the existing single zone line when this font can
+        -- prove it fits. Missing/opaque glyph metrics keep the stock row.
+        if data.earnedZone then
+            local natural=safe(row.text.GetUnboundedStringWidthForText,row.text,data.earnedZone)
+            if positive(natural) and natural<=textWidth-8 then detail=data.earnedDetail end
+        end
         if not data.done and validName(data.sourceHint) then
             detail=detail.."  |cff9bd6d4"..data.sourceHint.."|r"
         elseif validName(data.source) and not detail:find(data.source,1,true) then
@@ -19144,6 +19159,8 @@ render=function(reopenArt,searchMapPayout)
                 or pickupProof.kind==g.source and (g.source=="area" or g.source=="lead")))
         if passive then
             w.mapButton:Hide();w.nextDungeonMap:Hide()
+        elseif d.nativePickupAreaProof and d.nativePickupAreaProof==pickupProof and w:HasQueuedGuideCensus() then
+            w.mapButton:Hide()
         end
         if g then
             map=g.map
@@ -19581,6 +19598,12 @@ local function queueRefresh(force,navigationOnly,reopenArt)
         local preview=guide.batchView
         if preview and preview.WithdrawQueuedRecordedWorkPreview then
             preview:WithdrawQueuedRecordedWorkPreview()
+        end
+        local d,b=guide.dungeonDossier,guide.mapButton
+        if guide.mode=="dungeons" and guide.dungeonDossierShowing=="pickup"
+            and d and d.id==guide.selectedQuest and d.focus==d.id and d.nativePickupAreaProof
+            and b.dungeonPickupProof==d.nativePickupAreaProof then
+            b:Hide()
         end
     end
     if refreshQueued then
@@ -21742,7 +21765,13 @@ local function buildWindow()
     end)
     w.dungeonDossierChoiceButton=button(preview,"Next pickup",66,19,99,-28,function(self)
         if not dungeonDossierVisible() or not self:IsShown() or #w.dungeonDossier.places<2 then return end
-        w.dungeonDossierChoice=w.dungeonDossierChoice%#w.dungeonDossier.places+1;render()
+        local d=w.dungeonDossier
+        w.dungeonDossierChoice=w.dungeonDossierChoice%#d.places+1
+        if d.nativePickupAreaProof then
+            local pick=d.places[w.dungeonDossierChoice]
+            d.manualHistoricalPickup=pick and pick.source=="recorded" and pick or nil
+        end
+        render()
     end)
     for _,control in ipairs({w.dungeonDossierToggle,w.dungeonDossierChoiceButton}) do
         control:SetFrameLevel(preview:GetFrameLevel()+6);control:Hide()
@@ -21788,15 +21817,19 @@ local function buildWindow()
         local scope=wanted and place and place.id and q and (place.id..":"..q.id)
         if not self.dungeonDossierCache then self.dungeonDossierCache={} end
         local who=scope and safe(UnitGUID,"player")
+        local before=self.dungeonDossier
         if self.dungeonDossierScope~=scope or self.dungeonDossierOwner~=AT.char or self.dungeonDossierGUID~=who then
+            before=nil
             self.dungeonDossierInputEpoch=(self.dungeonDossierInputEpoch or 0)+1
             self.dungeonDossierScope,self.dungeonDossierOwner,self.dungeonDossierGUID=scope,AT.char,who
             self.dungeonDossierScopePlace=scope and place.id or nil
             self.dungeonDossierFocus,self.dungeonDossierMap,self.dungeonDossierChain=nil,nil,nil
             self.dungeonDossierChoice,self.dungeonDossierPage=1,1
         end
+        local earnedPage=self.mode=="dungeons" and self.dungeonDossierChain and not self.openDungeonPrerequisite
+            and not self:HasQueuedGuideCensus() and (self.dungeonDossierPage or 1) or nil
         local d=scope and AT.GetLevelGuideDungeonQuestDossier and AT.GetLevelGuideDungeonQuestDossier(
-            self.dungeonDossierCache,q,place,result,live,self.dungeonDossierFocus,self.dungeonDossierChain and review or nil)
+            self.dungeonDossierCache,q,place,result,live,self.dungeonDossierFocus,self.dungeonDossierChain and review or nil,earnedPage)
         if d and q and d.id==q.id and selectedCheckCredit then
             d.selectedCheckCredit=selectedCheckCredit
             if d.focus==d.id then d.status=selectedCheckCredit end
@@ -21819,6 +21852,48 @@ local function buildWindow()
         self.dungeonDossierToggle.caption:SetText(self.dungeonDossierShowing=="quest" and "Pickup map"
             or phase and (phase.phase=="turn_in" and "Turn-in map" or "Current phase")
             or q and q.held and (q.status=="Turn in" and "Turn-in map" or "Objectives") or "Overview")
+        -- Pick the current dialogue's proven area, not an old point. The
+        -- catalog options keep their order, including the deliberate map cycle.
+        local first,last,stamp=d and d.places[1],d and d.places[choices],result.levelingOfferIdentity
+        if choices>1 and first and first.source=="recorded" and last.source=="area"
+            and self.dungeonDossierShowing=="pickup" and not (focused or self.dungeonDossierChain)
+            and self.mode=="dungeons" and self.selectedQuest==d.id
+            and q.confirmed==true and q.eligible==true and q.status=="Pick up" and q.dungeonCatalogState=="available"
+            and not (q.held or q.dungeonReference or q.locked or q.dungeonNeedsPrior
+                or q.waitingForSpace or q.journeyUnavailable or q.journeyFailed)
+            and live and live.kind=="area" and live.method=="detail" and live.actorEvidence=="dialog_actor"
+            and not live.repeatPickup and live.id==q.id and live.place==place.id
+            and positive(live.entity) and validName(live.actor) and live.entity==q.journeyLiveOfferEntity
+            and live.actor==q.journeyLiveOfferActor and live.x==nil and live.y==nil
+            and last.map==live.map and last.name==live.actor and last.x==nil and last.y==nil
+            and stamp and stamp.owner==AT.char and live.owner==stamp.owner and validName(who)
+            and stamp.guid==who and live.guid==who and (stamp.faction=="Alliance" or stamp.faction=="Horde")
+            and positive(stamp.level) and stamp.level==result.level and positive(stamp.rawMapID)
+            and stamp.rawMapID==result.rawPlayerMap and stamp.rawMapID==result.currentMap and stamp.rawMapID==live.map
+            and result==self.result and result.historyLoaded==true and result.pendingLogSlots==0
+            and field(result.completed,q.id)==false and not (field(result.listedQuestIDs,q.id)
+                or field(result.pendingAccepted,q.id) or field(result.retiredPending,q.id)
+                or field(result.hiddenQuestIDs,q.id) or field(result.duplicateListedQuestIDs,q.id)) then
+            d.nativePickupAreaProof,d.nativePickupAreaStamp=live,stamp
+            self.dungeonDossierChoice=choices
+            local saved,prior,oldStamp=before and before.manualHistoricalPickup,before and before.nativePickupAreaProof,
+                before and before.nativePickupAreaStamp
+            if saved and prior and oldStamp and oldStamp.owner==stamp.owner and oldStamp.guid==stamp.guid
+                and oldStamp.faction==stamp.faction and oldStamp.level==stamp.level and oldStamp.rawMapID==stamp.rawMapID
+                and prior.id==live.id and prior.place==live.place and prior.map==live.map
+                and prior.method==live.method and prior.entity==live.entity and prior.actor==live.actor then
+                for i,g in ipairs(d.places) do
+                    if g.source=="recorded" and g.map==saved.map and g.name==saved.name
+                        and g.npc==saved.npc and g.x==saved.x and g.y==saved.y then
+                        self.dungeonDossierChoice,d.manualHistoricalPickup=i,g
+                        break
+                    end
+                end
+            end
+        elseif before and before.nativePickupAreaProof then
+            -- Do not transfer a default or the old index into weaker evidence.
+            self.dungeonDossierChoice=1
+        end
         self.dungeonDossierChoice=min(self.dungeonDossierChoice or 1,max(1,choices))
         self.dungeonDossierChoiceButton:SetShown(choices>1 and self.dungeonDossierShowing=="pickup")
         self.dungeonDossierChoiceButton.caption:SetText(("%d/%d >"):format(self.dungeonDossierChoice,choices))
