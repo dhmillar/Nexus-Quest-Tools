@@ -5489,6 +5489,8 @@ function AT.BuildLevelGuide(playerLevel,size)
                         end
                         local hint=groupAdvice[q]
                         score.levelingGroupAdvice=hint~=0 and hint or nil
+                        -- Zero is the in-census unresolved sentinel; it is not a known solo answer.
+                        score.levelingGroupAdviceUnresolved=hint==0 and d and d[4]==1 and true or nil
                         score.levelingRecordedGroup=p.kind=="zone" and hint==0 and projectedOwner
                             and d and d[4]==1 and d[1]==minLevel and status=="Pick up" and true or nil
                     end
@@ -8162,6 +8164,55 @@ local function sameSearchPin(a,b)
     return a and b and a.kind==b.kind and a.map==b.map and a.x==b.x and a.y==b.y
         and rawequal(a.owner,b.owner)
 end
+local function searchPaintPointAPI()
+    local api=rawget(_G,"UiMapPoint")
+    if not plain(api) then return end
+    if api==nil then api=rawget(_G,"MapPoint") end
+    if plain(api) and type(api)=="table" then return api end
+end
+local searchPaintStock={get=safe(field,M,"GetUserWaypoint"),has=safe(field,M,"HasUserWaypoint"),
+    can=safe(field,M,"CanSetUserWaypointOnMap"),set=safe(field,M,"SetUserWaypoint"),combat=InCombatLockdown,
+    guid=UnitGUID,faction=UnitFactionGroup,point=searchPaintPointAPI()}
+searchPaintStock.make=safe(field,searchPaintStock.point,"CreateFromCoordinates")
+
+-- Passive presentation for a positively different stock waypoint only.
+-- Do not call the normal Pin blocker: its provider probes can change route custody.
+function AT.ReadLevelGuideSearchForeignNativeForPaint(choice,owner,character,side)
+    local db,a=AT.db,searchPaintStock
+    local townAbsent=AT.IsTownServiceWaypointAbsentForGuidePaint
+    local chart,x,y=field(choice,"map"),field(choice,"x"),field(choice,"y")
+    if not (positive(chart) and chart%1==0 and validPoint(x,y)
+        and validName(character) and character:match("^Player%-%d+%-%x+$")
+        and (side=="Alliance" or side=="Horde") and type(townAbsent)=="function"
+        and type(a.get)=="function" and type(a.has)=="function" and type(a.can)=="function"
+        and type(a.combat)=="function" and type(a.guid)=="function" and type(a.faction)=="function"
+        and type(a.make)=="function" and type(a.set)=="function") then return end
+    local function stable()
+        local om,api,mapWise=rawget(_G,"OpenMap"),rawget(_G,"OpenMapAPI"),rawget(_G,"MapWiseAPI")
+        return not settingWaypoint and trackedGiver==nil and type(db)=="table" and plain(db)
+            and rawequal(db,AT.db) and plain(db.enabled) and db.enabled~=false
+            and type(owner)=="table" and plain(owner) and rawequal(owner,AT.char)
+            and plain(om) and om==nil and plain(api) and api==nil and plain(mapWise) and mapWise==nil
+            and plain(C_Map) and type(M)=="table" and rawequal(C_Map,M)
+            and rawequal(field(M,"GetUserWaypoint"),a.get) and rawequal(field(M,"HasUserWaypoint"),a.has)
+            and rawequal(field(M,"CanSetUserWaypointOnMap"),a.can) and rawequal(field(M,"SetUserWaypoint"),a.set)
+            and rawequal(a.point,searchPaintPointAPI()) and rawequal(field(a.point,"CreateFromCoordinates"),a.make)
+            and rawequal(townAbsent,AT.IsTownServiceWaypointAbsentForGuidePaint) and safe(townAbsent)==true
+            and rawequal(InCombatLockdown,a.combat) and safe(a.combat)==false
+            and rawequal(UnitGUID,a.guid) and safe(a.guid,"player")==character
+            and rawequal(UnitFactionGroup,a.faction) and safe(a.faction,"player")==side
+    end
+    if not (stable() and safe(a.can,chart)==true and safe(a.has)==true) then return end
+    local point=safe(a.get)
+    local mapID,pos=field(point,"uiMapID"),field(point,"position")
+    if type(pos)~="table" and type(pos)~="userdata" then return end
+    local px,py=safe(pos.GetXY,pos)
+    if not (positive(mapID) and mapID%1==0 and validPoint(px,py))
+        or mapID==chart and abs(px-x)<.0001 and abs(py-y)<.0001 then return end
+    if not stable() then return end
+    return {kind="native",map=mapID,x=px,y=py}
+end
+
 function AT.GetLevelGuideQuestSearchPinBlock(map,paintQuest,paintChoice)
     if not AT.db or AT.db.enabled==false then return "off" end
     local combat=safe(InCombatLockdown)
@@ -22674,6 +22725,11 @@ local function buildWindow()
                 local selected=safe(C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID)
                 if positive(selected) and selected~=tracking.prior then stopGiver(false) end
             end
+        end
+        if event=="USER_WAYPOINT_UPDATED" and not settingWaypoint and w.mode=="questSearch"
+            and w:IsVisible() and not (batchView and batchView:IsShown())
+            and not w:HasQueuedGuideCensus() and searchPanel then
+            safe(searchPanel.RefreshReadableForeignNativePin,searchPanel,w,w.result)
         end
         local andPayment
         if event=="QUEST_TURNED_IN" and positive(qid) then

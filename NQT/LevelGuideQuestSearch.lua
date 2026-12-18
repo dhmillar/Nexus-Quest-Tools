@@ -1586,10 +1586,12 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         clipped(self.chainLegend,npc and ("Item #%d is listed separately; its start role is unverified."):format(npc.item)
             or active and active.objectPreview and pickupAreaLabel or actor and ("Verified giver: "..actor) or "",self.rightW-22)
     end
-    local function paintGiverPin(self,active,choice,w,h,arm)
+    local function paintGiverPin(self,active,choice,w,h,arm,foreignForPaint)
         local options=active and active.options or {}
         local block,old,paintPinned,combat
-        if choice and type(AT.GetLevelGuideQuestSearchPinBlock)=="function" then
+        if foreignForPaint then
+            block,old,paintPinned="replace",foreignForPaint,false
+        elseif choice and type(AT.GetLevelGuideQuestSearchPinBlock)=="function" then
             local ok,a,b,c,d=pcall(AT.GetLevelGuideQuestSearchPinBlock,choice.map,
                 self.giverOutcome=="pinned" and self.owner==AT.char and self.selected or nil,choice)
             if ok then block,old,paintPinned,combat=a,b,c,d end
@@ -1625,6 +1627,72 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                 revision=self.giverViewRevision,result=self.guideXPSource,owner=self.owner,
                 guid=self.character,map=active.map}
         end
+    end
+
+    function pane:RefreshReadableForeignNativePin(guide,result)
+        local underway=self.foreignNativePaint
+        if underway then underway.changed=true;return end
+        local scope=tab(guideValue(result,"levelingOfferIdentity"))
+        local character,owner=self.character,self.owner
+        local side,rawMap=guideValue(scope,"faction"),guideValue(scope,"rawMapID")
+        local revision,tree,q,row=self.giverViewRevision,self.tree,self.selected,self.selectedRow
+        local groups=self.giverCharts
+        local active=groups and groups[self.giverChart or 0]
+        local choice=self.giverChoice
+        local chart,npc,x,y=guideValue(choice,"map"),guideValue(choice,"npc"),guideValue(choice,"x"),guideValue(choice,"y")
+        local caption=s(invoke(pin.caption.GetText,pin.caption))
+        local read=AT.ReadLevelGuideSearchForeignNativeForPaint
+        local function sameView()
+            return guide.mode=="questSearch" and rawequal(guide.questSearchPanel,self)
+                and guide:IsVisible() and not (guide.batchView and guide.batchView:IsShown())
+                and not guide:HasQueuedGuideCensus() and not self.mapFilterReopen
+                and self.leftMode=="map" and absolute(pin) and rawequal(self.guideXPSource,result)
+                and rawequal(guide.result,result) and rawequal(guideValue(result,"levelingOfferIdentity"),scope)
+                and rawequal(AT.char,owner) and rawequal(self.owner,owner)
+                and rawequal(guideValue(scope,"owner"),owner)
+                and self.character==character and guideValue(scope,"guid")==character
+                and guideValue(scope,"faction")==side and guideValue(scope,"rawMapID")==rawMap
+                and guideValue(result,"rawPlayerMap")==rawMap and self.tree==tree
+                and self.giverViewRevision==revision and self.treeRevision==self.progressRevision
+                and self.selected==q and self.giverQuest==q and self.treeQuest==q
+                and rawequal(self.selectedRow,row) and guideValue(row,"id")==q
+                and rawequal(self.giverCharts,groups) and rawequal(groups[self.giverChart or 0],active)
+                and self.giverMap==chart and active.map==chart and rawequal(self.giverChoice,choice)
+                and guideValue(choice,"source")=="recorded"
+                and (not issecretvalue or not issecretvalue(choice.capturedWitness)) and choice.capturedWitness==nil
+                and guideValue(choice,"map")==chart and guideValue(choice,"npc")==npc
+                and guideValue(choice,"x")==x and guideValue(choice,"y")==y
+                and rawequal(AT.ReadLevelGuideSearchForeignNativeForPaint,read)
+                and s(invoke(pin.caption.GetText,pin.caption))==caption
+        end
+        if not (scope and tab(owner) and s(character) and (side=="Alliance" or side=="Horde") and idOf(rawMap)
+            and tree and idOf(q) and active and idOf(chart) and idOf(npc) and coordinate(x) and coordinate(y)
+            and self.giverW and self.giverH and type(read)=="function"
+            and (caption=="Pinned on world map" or caption==pinWhy.unavailable or caption=="Confirm pin")
+            and sameView()) then return end
+        local options=tab(active.options)
+        if not options or #options<1 or #options>8 then return end
+        local matches=0
+        for _,option in ipairs(options) do
+            if guideValue(option,"map")==chart and guideValue(option,"npc")==npc
+                and guideValue(option,"x")==x and guideValue(option,"y")==y then
+                if not rawequal(option,choice) then return end
+                matches=matches+1
+            end
+        end
+        if matches~=1 then return end
+        local once={}
+        self.foreignNativePaint=once
+        local old=tab(invoke(read,choice,owner,character,side))
+        self.foreignNativePaint=nil
+        if not (old and not once.changed and sameView() and guideValue(old,"kind")=="native"
+            and idOf(guideValue(old,"map")) and coordinate(guideValue(old,"x")) and coordinate(guideValue(old,"y"))) then return end
+        local confirm=self.giverConfirm
+        local prior=confirm and confirm.old
+        if caption=="Confirm pin" and prior and prior.kind==old.kind and prior.map==old.map
+            and prior.x==old.x and prior.y==old.y and rawequal(prior.owner,old.owner) then return end
+        if self.giverOutcome=="unavailable" then self.giverOutcome=nil end
+        paintGiverPin(self,active,choice,self.giverW,self.giverH,false,old)
     end
 
     function pane:RefreshCombatBlockedGiverPin(result)

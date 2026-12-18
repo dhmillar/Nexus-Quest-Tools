@@ -2158,16 +2158,24 @@ function AT.RefreshLevelingForegroundGroupAdvice(snapshot,ranked)
                 and row.action=="pick_up" and not (row.xpConfidence=="verified" and row.xp==0)
                 and id(src.offerMap) and q.journeyOffers and q.journeyOffers[src.offerPlaceID]
                 and (row.groupAdvice~=nil or catalog and catalog[4]==1) then
-                -- The signed group tag only chooses what to recheck; a
-                -- fresh exact native size owns any change. Keep prior
-                -- advice on a partial client read or an accepted/paid ID.
+                -- The catalog group tag only chooses what to recheck.
+                -- Keep established advice on partial reads or accepted/paid IDs.
                 seen[q.id],selected,total=true,selected+1,total+1
                 if read(Q.IsOnQuest,q.id)==false and read(Q.IsQuestFlaggedCompleted,q.id)==false
                     and read(Q.IsQuestDisabledForSession,q.id)==false and read(Q.IsQuestTrivial,q.id)~=true then
                     local hint,exact,tag=read(AT.ReadLevelGuideGroupAdvice,q.id)
                     local before,fresh=forecastGroupAdvice(q,snapshot)
                     local recorded=row.recordedGroup and not fresh
-                    if (exact==true or recorded and tag==true) and (recorded or before~=hint) then
+                    -- Admit a fresh native Group tag only for an unresolved
+                    -- live offer in the current exact chart, never in place
+                    -- of an established size or non-group answer.
+                    local nativeGroup=hint==true and tag==true and before==nil and not fresh
+                        and q.levelingGroupAdviceUnresolved==true and snapshot.levelingOfferIdentity
+                        and snapshot.levelingOfferIdentity.owner==AT.char
+                        and src.offerMap==snapshot.currentMap and src.offerMap==snapshot.rawPlayerMap
+                        and src.offerPlaceID==snapshot.currentPlaceID
+                        and q.journeyOffers[src.offerPlaceID]=="map_offer"
+                    if (exact==true or recorded and tag==true or nativeGroup) and (recorded or before~=hint) then
                         local hints=snapshot.levelingForegroundGroupAdvice
                         if not hints then hints={};snapshot.levelingForegroundGroupAdvice=hints end
                         hints[q.id]=hint or false
@@ -2494,9 +2502,13 @@ function AT.BuildLevelingProspects(snapshot)
                         and type(g.x)=="number" and g.x>0 and g.x<1 and type(g.y)=="number" and g.y>0 and g.y<1
                         and state.held==false
                         and read(C_QuestLog and C_QuestLog.IsRepeatableQuest,q.id)~=true
+                    local recordedCatalogFollowup
                     if recorded then
                         local rule=recordedCatalogParents[q.id]
-                        if rule then recorded=paidRecordedCatalogParent(rule,snapshot,p,q,g) end
+                        if rule then
+                            recorded=paidRecordedCatalogParent(rule,snapshot,p,q,g)
+                            recordedCatalogFollowup=recorded==true or nil
+                        end
                     end
                     local new=(offer or recorded) and state.turnedIn==false and state.eligible~=false and state.held~=true
                     local fee=new and offer and not q.levelingCentaurPayout
@@ -2594,6 +2606,8 @@ function AT.BuildLevelingProspects(snapshot)
                                 offerPlaceName=proof and offer.id~=p.id and safeTitle(offer.name) or nil,
                                 crossChartWork=outgoing[q]==p and safeTitle(p.name) or nil,
                                 fieldItemsInBags=proof and carriedField[q] or nil,chain=q.chain==true}
+                            -- Catalog-only subtotal proof; do not promote this to action chain state.
+                            if recordedCatalogFollowup then row.recordedCatalogFollowup=true end
                             local projected=recorded and q.levelingProjected
                             local identity=snapshot.levelingOfferIdentity
                             if projected and identity and projected.owner==AT.char and projected.owner==identity.owner
@@ -2840,7 +2854,7 @@ function AT.GetLevelingCatalogComparison(area,level)
         if q then
             c.starts=c.starts+1
             if row.projected and row.projected.paidGate then c.paidChecks=c.paidChecks+1 end
-            if row.chain then c.followups=c.followups+1 end
+            if row.chain or row.recordedCatalogFollowup==true then c.followups=c.followups+1 end
             if id(q.level) and q.level>=level-4 and q.level<=level+4 then c.near=c.near+1 end
             local xp=q.levelingEstimatedXP
             if id(xp) then c.estimated=c.estimated+xp else c.unknown=c.unknown+1 end

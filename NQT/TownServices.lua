@@ -800,6 +800,11 @@ function AT.GetTownServiceWaypoint()
     end
     return tracked
 end
+-- A pure absence check for the Search control's passive stock event.
+-- GetTownServiceWaypoint can read or settle native bookkeeping.
+function AT.IsTownServiceWaypointAbsentForGuidePaint()
+    return not settingWaypoint and tracked==nil
+end
 -- Fallback only for a service whose native marker is positively known to
 -- have been placed by NQT. A merely local service cannot own a native pin.
 function AT.GetConfirmedTownServiceNativeWaypoint()
