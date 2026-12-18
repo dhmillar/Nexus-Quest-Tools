@@ -3817,14 +3817,18 @@ function AT.BuildLevelGuide(playerLevel,size)
     local faction=safe(UnitFactionGroup,"player")
     local side=faction=="Alliance" and 1 or faction=="Horde" and 2 or -1
     local pickupOwner,pickupGUID=AT.char,side>0 and level==reported and safe(UnitGUID,"player")
+    local fieldPoints={}
     local projectedOwner
     if type(pickupOwner)=="table" and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$")
         and positive(race) and positive(class) and level==reported and level<60 and safe(IsInInstance)==false then
         local locale=safe(GetLocale)
         local v,b=safe(GetBuildInfo)
-        b=plain(b) and (type(b)=="string" or type(b)=="number") and tonumber(b)
-        if (locale=="enUS" or locale=="enGB") and plain(v) and v=="1.60.1" and (b==71139 or b==71309 or b==71346) then
-            projectedOwner=b
+        local plainBuild=plain(b)
+        local recordedBuild=plainBuild and type(b)=="string" and b=="71427"
+        b=plainBuild and (type(b)=="string" or type(b)=="number") and tonumber(b)
+        if (locale=="enUS" or locale=="enGB") and plain(v) and v=="1.60.1" then
+            if b==71139 or b==71309 or b==71346 then projectedOwner=b
+            elseif recordedBuild then fieldPoints.recordedSearchGivers71427=true end
         end
     end
     local centaurReactions,campingSkills,leather={},{},nil
@@ -3852,7 +3856,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     local dialogQuest,dialogActor
     if currentArea and currentArea.kind=="zone" then dialogQuest,dialogActor=nativeTurnInDialog() end
     local known,live,held,ready,candidates,nativeStarts={},{},{},{},{},{}
-    local offerEvidence,nativeOfferActors,fieldPoints={},{},{}
+    local offerEvidence,nativeOfferActors={},{}
     local groupAdvice={}
     local db=AT.NQTDB or {}
     local strictChains=db.RecordedStartPrerequisites or {}
@@ -3898,6 +3902,11 @@ function AT.BuildLevelGuide(playerLevel,size)
             retainedCold=historyWitness.bulk;historyLoaded=false
             historyWitness.checked=historyWitness.checked or {}
         end
+    end
+    -- Preexisting fresh bulk history only; do not backfill this
+    -- Search caption guard from the retained per-character planning ledger.
+    if fieldPoints.recordedSearchGivers71427 and historyLoaded and completed[1453]==true then
+        fieldPoints.recordedSearchPaidReferral1453=true
     end
     local relevantCompletion,repeatability={},{}
     local function nonrepeatable(q)
@@ -6083,7 +6092,9 @@ function AT.BuildLevelGuide(playerLevel,size)
         levelingDungeonPaidStarts=currentArea and currentArea.levelingDungeonPaidStarts,
         levelingPartialBulkPending=currentArea and currentArea.levelingPartialBulkPending,
         levelingOfferIdentity=type(pickupOwner)=="table" and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$")
-            and {owner=pickupOwner,guid=pickupGUID,faction=faction,level=level,rawMapID=rawCurrent} or nil,
+            and {owner=pickupOwner,guid=pickupGUID,faction=faction,level=level,rawMapID=rawCurrent,
+                recordedSearchGivers71427=fieldPoints.recordedSearchGivers71427,
+                recordedSearchPaidReferral1453=fieldPoints.recordedSearchPaidReferral1453} or nil,
         -- The native API may return nothing. A readable empty list and
         -- missing local POI evidence are different comparison inputs.
         localStarterUnreadable=currentArea and currentArea.kind=="zone" and rawCurrent==currentMap
@@ -17819,10 +17830,27 @@ function AT.GetLevelGuideCurrentDungeonObjective(result,place,floor,rows)
                     and field(prep,"phase")=="objectives" and field(prep,"scope")=="quest_only"
                     and field(prep,"isEntranceRequirement")==false and field(prep,"questID")==q.id
                     and field(prep,"activeLabel")==text
+                -- Stockade Collect has an already verified objective but no
+                -- map target. Reuse only that exact text, not a route or floor
+                -- coordinate. The native quest destination must still match.
+                local signedCollect
+                if kind=="objectives" and map==nil and floor==225 and place.id=="dungeon:stockade"
+                    and (q.id==391 or q.id==386 or q.id==387) and ready==false
+                    and field(field(result,"listedQuestIDs"),q.id)==true
+                    and field(field(result,"completed"),q.id)==false
+                    and not field(field(result,"duplicateListedQuestIDs"),q.id)
+                    and field(step,"evidenceKind")=="quest_only" and field(step,"canRoute")==false then
+                    local stockade=field(p,"stockadeQuest")
+                    local arrival=field(p,"arrival")
+                    signedCollect=field(stockade,"questID")==q.id and field(stockade,"stage")=="collect"
+                        and field(stockade,"insideStockade")==true and field(stockade,"canRoute")==false
+                        and rawequal(field(stockade,"next"),step) and field(arrival,"instanceID")==34
+                        and field(arrival,"inside")==true
+                end
                 if field(field(p,"arrival"),"floorID")==floor and field(step,"questID")==q.id and validName(text)
-                    and (kind=="objectives" and map==floor or exactPrep) then
+                    and (kind=="objectives" and map==floor or exactPrep or signedCollect) then
                     if not text:find(q.name,1,true) then text=q.name..": "..text end
-                    return text,q,exactPrep==true or nil
+                    return text,q,exactPrep==true or nil,signedCollect==true or nil
                 end
                 if attempts>=3 then break end
             end
@@ -17967,13 +17995,13 @@ function AT.GetLevelGuideCurrentPartyWork(result,allowPersonal,allowLocalItem)
     for _,place in ipairs(result.places or {}) do
         if place.id==placeID and place.kind=="dungeon" then
             local rows=AT.GetDungeonGuideQuestList(place,false)
-            local text,q,preparation=AT.GetLevelGuideCurrentDungeonObjective(result,place,currentFloor,rows)
+            local text,q,preparation,signedCollect=AT.GetLevelGuideCurrentDungeonObjective(result,place,currentFloor,rows)
             if q and safe(Q and Q.IsQuestFlaggedCompleted,q.id)==false
                 and (safe(Q and Q.ReadyForTurnIn,q.id)==false)
                 and not (field(field(result,"completed"),q.id)==true or field(field(result,"hiddenQuestIDs"),q.id)
                     or field(field(result,"retiredPending"),q.id) or characterAcceptances()[q.id]==false) then
                 local detail
-                if not rosterKey and not preparation then
+                if not rosterKey and not preparation and not signedCollect then
                     local objectives=safe(Q and Q.GetQuestObjectives,q.id)
                     if type(objectives)=="table" and #objectives<=24 then
                         for _,row in ipairs(objectives) do
@@ -17989,6 +18017,7 @@ function AT.GetLevelGuideCurrentPartyWork(result,allowPersonal,allowLocalItem)
                 end
                 return {place=place,quest=q,label=text,mapID=currentFloor,roster=rosterKey,
                     personal=not rosterKey or nil,detail=detail,stage=preparation and "quest_preparation" or nil,
+                    signedStockadeCollect=signedCollect==true or nil,
                     owner=AT.char,guid=who,faction=faction,level=result.level,questID=q.id}
             end
             if allowLocalItem==true then
@@ -21078,6 +21107,47 @@ local function buildWindow()
             render()
         end)
         w.sectionNav:Attach(w.searchTab,"questSearch","Quest Search","Find quests and chains",4)
+    end
+    function w:RecheckStockadeCollectReview(work)
+        local r=self.result
+        local id,place=field(work,"questID"),field(work,"place")
+        if not (not refreshQueued and self:IsShown() and self.batchView and self.batchView:IsShown()
+            and Q==C_QuestLog and M==C_Map and field(work,"signedStockadeCollect")==true
+            and field(work,"owner")==AT.char and field(work,"mapID")==225
+            and field(place,"id")=="dungeon:stockade" and (id==391 or id==386 or id==387)) then return end
+        -- The native dialogue has higher priority, even if its event has
+        -- not repainted the guide yet. No unreadable window is known closed.
+        local function closed(f)
+            return plain(f) and (f==nil or (type(f)=="table" or type(f)=="userdata") and safe(f.IsVisible,f)==false)
+        end
+        if not (closed(_G.QuestFrame) and closed(_G.GossipFrame) and closed(_G.QuestFrameDetailPanel)
+            and closed(_G.QuestFrameProgressPanel) and closed(_G.QuestFrameRewardPanel)) then return end
+        local visit,floor,raid=safe(AT.GetLevelGuideCurrentDungeonVisit,r)
+        if visit~=place.id or floor~=225 or raid~=false then return end
+        local q=field(work,"quest")
+        local logOK,owns,ready,row,native=pcall(AT.GetDungeonGuideNativeLogEvidence,id,true)
+        if not (logOK and plain(owns) and plain(ready) and plain(native) and owns==true and ready==false and native==false and field(row,"questID")==id
+            and field(row,"isHeader")==false and field(row,"isHidden")==false and field(row,"isTask")==false
+            and field(row,"title")==field(q,"name") and positive(field(q,"level")) and field(row,"level")==field(q,"level")
+            and safe(Q and Q.IsOnQuest,id)==true and safe(Q and Q.IsFailed,id)==false
+            and safe(Q and Q.IsQuestDisabledForSession,id)==false) then return end
+        -- Limit comparison to the already-rendered local dungeon records.
+        -- Do not use stale states after an exact local phase conflict.
+        local rows=safe(AT.GetUniqueDungeonQuestRows,place,true)
+        if type(rows)~="table" or #rows>12 then return end
+        local facts,count=field(place,"dungeonCatalogFacts"),0
+        if type(facts)=="table" then
+            for _ in pairs(facts) do
+                count=count+1;if count>12 then return end
+            end
+        end
+        if safe(self.HasDungeonBrowseLogChanged,self,place.id,id)~=false then return end
+        local ok,priority=pcall(AT.GetLevelGuideCurrentDungeonReadyWork,r)
+        if not ok or not plain(priority) or priority~=nil then return end
+        -- Reuse the same live roster, floor, objective and provenance
+        -- reader as the visible card, without another world quest census.
+        local fresh=safe(AT.GetLevelGuideCurrentPartyWork,r,true,false)
+        if self.result==r and not refreshQueued and field(fresh,"signedStockadeCollect")==true then return fresh end
     end
     w.ShowCurrentDungeonWork=function(work)
         if not (w.batchView and w.batchView:IsShown() and type(work)=="table" and work.owner==AT.char

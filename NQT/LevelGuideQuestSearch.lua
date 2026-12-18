@@ -1067,6 +1067,9 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     local markerPool,tiles={},{};pane.giverMarkers,pane.giverTiles=markerPool,tiles
     local location=font(giverView,"",muted);pane.giverLocation=location
     local objectNote=font(giverView,pickupAreaLabel,pickupAreaInk);pane.objectPickupNote=objectNote
+    local recordedGiverNote=font(giverView,"",muted)
+    if recordedGiverNote.SetMaxLines then recordedGiverNote:SetMaxLines(2) end
+    recordedGiverNote:Hide()
     objectNote:Hide()
     -- Pure map art: unlike NPC ! markers this is not a button and never
     -- supplies choice, route, waypoint, inherited tooltip or click state.
@@ -1425,6 +1428,69 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         local v=t[k]
         if not issecretvalue or not issecretvalue(v) then return v end
     end
+    -- NPC offer identities observed on Forever 1.60.1.71427.
+    -- Data from Efficient Games (https://efficient.games), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+    -- https://github.com/JIVESCORP/eg-link-output-wowf/blob/ed9a5e5e5d873b602be3cbfc99d0892db0618c4c/data/wowf/1.60.1.71427/npcs.json
+    -- Actor name and zone label only. This never creates a giver choice, location, offer or action.
+    local recordedGiverNames={
+        [1387]={"Centaur Bounty","Corporal Melkins","Desolace",1443,405,30,31},
+        [94829]={"What We Lost","Farmer Elbrim","Riverglades",2548,16591,36,40},
+    }
+    -- The exact 71427 offer records also match the separate accept speaker.
+    -- https://github.com/JIVESCORP/eg-link-output-wowf/blob/ed9a5e5e5d873b602be3cbfc99d0892db0618c4c/data/wowf/1.60.1.71427/texts.enUS.json
+    local recordedGiverNames71427={
+        [1437]={"Vahlarriel's Search","Vahlarriel Demonslayer","Desolace",1443,405,30,33},
+        [1454]={"The Karnitol Shipwreck","Kreldig Ungor","Desolace",1443,405,30,39,1453},
+        [1458]={"Reagents for Reclaimers Inc.","Kreldig Ungor","Desolace",1443,405,30,33,1453},
+    }
+    local function recordedGiverName(self)
+        local q=self.selected
+        local exact=recordedGiverNames71427[q]
+        local name=recordedGiverNames[q] or exact
+        if not (name and self.leftMode=="map" and absolute(giverView) and self.giverQuest==q and self.treeQuest==q
+            and guideValue(self.selectedRow,"id")==q and s(guideValue(self.selectedRow,"title"))==name[1]
+            and not (self.giverChoice or self.giverConfirm)) then return end
+        local g=self.giverData
+        local groups=self.giverCharts
+        if not (g and g.reason=="missing" and g.previewMap==name[4] and g.previewName==name[3]
+            and tab(g.options) and next(g.options)==nil
+            and not (g.recordedMissingContact or g.objectPreview or g.npcOfferPreview or g.nativePOIWitness)
+            and groups and #groups==1 and groups[1].map==name[4]) then return end
+        local d=tab(AT.ForeverLevelGuideQuests) and tab(AT.ForeverLevelGuideQuests[q])
+        local r=self.guideXPSource
+        local scope=guideValue(r,"levelingOfferIdentity")
+        local level=idOf(guideValue(scope,"level"))
+        if not (d and d[1]==name[6] and d[2]==name[7] and d[3]==name[5] and d[4]==0 and d[9]==name[1]
+            and tab(self.owner) and rawequal(self.owner,AT.char)
+            and rawequal(guideValue(scope,"owner"),self.owner) and s(self.character)
+            and g.owner==self.character and guideValue(scope,"guid")==self.character
+            and guideValue(scope,"faction")=="Alliance" and level and level>=name[6]
+            and guideValue(r,"historyLoaded")==true and guideValue(guideValue(r,"completed"),q)==false
+            and not guideValue(r,"pickupDialogue")) then return end
+        -- The paid referral is a display guard only, not a claim that
+        -- the server requires that referral to unlock either quest.
+        if exact and (guideValue(scope,"recordedSearchGivers71427")~=true
+            or exact[8] and (guideValue(scope,"recordedSearchPaidReferral1453")~=true
+                or guideValue(guideValue(r,"completed"),exact[8])~=true)) then return end
+        for _,k in ipairs({"listedQuestIDs","pendingAccepted","hiddenQuestIDs","retiredPending"}) do
+            local t=tab(guideValue(r,k))
+            if not t then return end
+            local v=t[q]
+            if issecretvalue and issecretvalue(v) or v~=nil then return end
+            if exact and exact[8] then
+                local referral=t[exact[8]]
+                if issecretvalue and issecretvalue(referral) or referral~=nil then return end
+            end
+        end
+        return name
+    end
+    local function paintRecordedGiverName(self)
+        local name=recordedGiverName(self)
+        if name then
+            recordedGiverNote:SetText(("Recorded quest giver: %s\n%s · Current offer not verified."):format(name[2],name[3]))
+        end
+        recordedGiverNote:SetShown(name~=nil)
+    end
     local function missingGiver(p)
         local group=p.giverCharts and p.giverCharts[p.giverChart or 0]
         local data=p.giverData
@@ -1641,6 +1707,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             location:SetText(choice and choice.name or (#options>0 and ("Choose a giver (%d)"):format(#options)
                 or self.selected and (giverWhy[data and data.reason] or giverWhy.missing) or "Select a quest"))
         end
+        paintRecordedGiverName(self)
         paintGiverPin(self,active,choice,w,h,true)
     end
 
@@ -2103,16 +2170,25 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         self:PaintTree(treeOnly)
         return true
     end
-    function pane:RefreshTree(force,keepSelectedInView,keyboardRead)
+    function pane:RefreshTree(force,keepSelectedInView,keyboardRead,reopened)
         if not self.rightW or not pane:IsShown() then return end
         local provider,path=AT.GetLevelGuideQuestSearchChain,AT.GetLevelGuideQuestSearchPath
         if self.tree and self.treeQuest==self.selected and self.treeRevision==self.progressRevision
             and self.chainProvider==provider and self.pathProvider==path and not force then return end
         local snapshot
         if keyboardRead then snapshot=keyboardRead.snapshot
-        elseif self.selected then snapshot=invoke(AT.GetLevelGuideQuestSearchSnapshot) end
-        local data=self.selected and tab(invoke(provider,self.selected,snapshot))
-        local focused=data and tab(invoke(path,self.selected,snapshot))
+        elseif self.selected then
+            if reopened then snapshot=invoke(AT.GetLevelGuideQuestSearchSnapshot,nil,nil,nil,reopened)
+            else snapshot=invoke(AT.GetLevelGuideQuestSearchSnapshot) end
+        end
+        local data,focused
+        if reopened and reopened.paid then
+            data=tab(invoke(provider,self.selected,snapshot,reopened))
+            focused=data and tab(invoke(path,self.selected,snapshot,reopened))
+        else
+            data=self.selected and tab(invoke(provider,self.selected,snapshot))
+            focused=data and tab(invoke(path,self.selected,snapshot))
+        end
         self.treeQuest,self.treeRevision,self.chainProvider,self.pathProvider=self.selected,self.progressRevision,provider,path
         self.tree=readTree(data,focused,self.selected)
         self.logJumpTree,self.logJumpID=nil,nil
@@ -2522,8 +2598,13 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         return {owner=owner,guid=guid,source=result,tree=self.tree,capped=b.level==60,
             level=b.level,priorLevel=a.level,faction=b.faction,raw=b.rawMapID}
     end
-    pane:SetScript("OnShow",function() pane.paidFilterStats=nil;pane.levelReward=nil;pane:InvalidateProgress() end)
+    pane:SetScript("OnShow",function()
+        pane.paidFilterStats=nil;pane.levelReward=nil;pane:InvalidateProgress()
+        pane.mapFilterReopen=pane.leftMode=="map" and pane.progressRevision or nil
+    end)
     function pane:Refresh(owner,character,guideResult)
+        local reopen=self.mapFilterReopen
+        self.mapFilterReopen=nil
         local levelChange=self:FindSettledRewardLevelChange(owner,character,self.guideXPSource,guideResult)
         if self.guideXPSource~=guideResult then
             local pending=self.levelReward
@@ -2570,7 +2651,37 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                 or scope.faction~=paidFilter.faction or scope.rawMapID~=paidFilter.raw
                 or scope.level~=paidFilter.level then self.paidFilterStats=nil end
         end
-        self:RefreshResults();self:RefreshTree(false);self:RefreshPaidFilterStats()
+        local exact
+        if reopen and reopen==self.progressRevision and not levelChange and self.leftMode=="map"
+            and self.owner==AT.char and s(self.character,nil) and self.resultTotal==1 and self.resultOffset==0
+            and absolute(catalogStats) then
+            local filter=self.shownRewardFilter
+            local row=rows[1] and rows[1].quest
+            local query=trim(search:GetText() or "")
+            local id=idOf(tonumber(query:match("^#?(%d+)$")))
+            if id and row and row==self.selectedRow and id==row.id and id==self.selected
+                and row.source~="archive" and row.source~="internal"
+                and filter and filter.query==query and filter.zone==self.zone then exact={id=id} end
+        end
+        self:RefreshResults();self:RefreshTree(false,nil,nil,exact);self:RefreshPaidFilterStats()
+        if exact and exact.paid and exact.unheld==2 and self.treeRevision==reopen then
+            local snapshot=self.treeXPSnapshot
+            local tree=self.tree
+            local node=tree and tree.rows[tree.index[exact.id]]
+            if snapshot and snapshot.owner==self.owner and snapshot.guid==self.character
+                and self.treeQuest==exact.id and node and node.state=="completed" then
+                -- Share only the fresh phase and whether this XP scope is
+                -- readable. The chain's amounts never belong to this filter.
+                local receipt=self.chainXPCache
+                local chain=receipt and receipt.tree==tree and receipt.source==self.guideXPSource and receipt.xp
+                local xp=chain and not chain.unavailable and {capped=chain.capped} or nil
+                local earned={completed=1,recorded=exact.earned and 1 or 0,xp=exact.earned or 0}
+                self:PaintFilterStats(1,1,true,earned,xp)
+                if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(catalogStats) then
+                    tip(catalogStats,"Current quest filter",self.resultXPFootnote)
+                end
+            end
+        end
         if levelChange then
             local filter=self.shownRewardFilter
             if self.leftMode=="map" and filter and filter.zone==self.zone and filter.query==trim(search:GetText() or "")
@@ -2591,6 +2702,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         if recorded and not currentObjectScope(recorded) then self:PaintGiver() end
         local contact=self.leftMode=="map" and self.giverData and self.giverData.recordedMissingContact
         if contact and not currentObjectScope(contact) then self:PaintGiver() end
+        paintRecordedGiverName(self)
     end
     function pane:Layout(w,h,resultsAfterLayout)
         local oldCap=self.resultCap
@@ -2638,6 +2750,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         textAt(mapArtStatus,mapCanvas,7,1,mapW-28,15)
         textAt(location,giverView,10,innerH-43,mapW-20,18)
         textAt(objectNote,giverView,10,innerH-23,mapW-20,18)
+        textAt(recordedGiverNote,giverView,10,innerH-25,mapW-20,23)
         place(giverPrev,giverView,mapW-51,innerH-43,20,17);place(giverNext,giverView,mapW-28,innerH-43,21,17)
         place(pin,giverView,6,innerH-23,mapW-12,19)
         place(cancelPin,giverView,mapW-69,innerH-23,63,19)
@@ -2771,6 +2884,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     theme.wheel(right,function(_,d) pane:StepTree(d>0 and -1 or 1,1) end)
     theme.wheel(zoneMenu,function(_,d) pane:StepZones(d>0 and -1 or 1) end)
     pane:SetScript("OnHide",function()
+        pane.mapFilterReopen=nil
         clearKeyboardResult()
         pane.giverViewRevision=(pane.giverViewRevision or 0)+1
         pane.giverCombatPin=nil

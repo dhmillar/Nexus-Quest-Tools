@@ -1127,7 +1127,7 @@ function AT.GetLevelGuideQuestSearchGivers(q,includeObject,includeRecordedContac
 end
 end
 
-function AT.GetLevelGuideQuestSearchSnapshot(keyboardFirst,keyboardSecond,keyboardTitle)
+function AT.GetLevelGuideQuestSearchSnapshot(keyboardFirst,keyboardSecond,keyboardTitle,reopened)
     local keyboard=id(keyboardFirst) and id(keyboardSecond) and keyboardFirst~=keyboardSecond
         and caption(keyboardTitle)
     local keyboardID,keyboardAmbiguous
@@ -1149,6 +1149,10 @@ function AT.GetLevelGuideQuestSearchSnapshot(keyboardFirst,keyboardSecond,keyboa
             elseif plain(v) and v==true and id(k) then paid[k]=true end
         end
     end
+    -- This one-show proof uses the native bulk sample, not the session or
+    -- saved flags merged into ordinary Search progress.
+    local ID=reopened and reopened.id
+    local bulkPaid=id(ID) and holdWitness and field(paid,ID)==true
     for k in pairs(turnInEvidence) do paid[k]=true end
     local count,total
     local getCount=q and q.GetNumQuestLogEntries
@@ -1200,6 +1204,15 @@ function AT.GetLevelGuideQuestSearchSnapshot(keyboardFirst,keyboardSecond,keyboa
         and total>shownQuests and total<=1000 and total%1==0
     local snapshot={guid=guid,owner=AT.char,logged=active,completed=paid,status={},historyAvailable=holdWitness,logComplete=logComplete,
         hiddenLogged=hiddenLogged,collapsedLogGap=collapsedLogGap or nil}
+    if bulkPaid and logComplete and typedRows and not collapsed and total==shownQuests
+        and active[ID]==nil and field(hiddenLogged,ID)~=true then
+        reopened.paid=true
+        local book=searchEarnedLedger(AT.char,guid)
+        local amount=book and field(book.byQuest,ID)
+        if type(amount)=="number" and amount>=0 and amount<2147483648 and amount%1==0 then
+            reopened.earned=amount
+        end
+    end
     if keyboardChoice then return snapshot,keyboardChoice end
     return snapshot
 end
@@ -1296,14 +1309,16 @@ do
         return result
     end
 end
-local function progress(q,s)
+local function progress(q,s,reopened)
     if not s then return "unknown" end
     local active=s.logged[q]
     if active then return active end
     -- If the log index is temporarily incomplete, a positive native exact
     -- held witness still takes precedence over old completion history.
     local api=C_QuestLog
-    if call(api and api.IsOnQuest,q)==true then
+    local held=call(api and api.IsOnQuest,q)
+    if reopened and held==false then reopened.unheld=(reopened.unheld or 0)+1 end
+    if held==true then
         if call(api.IsFailed,q)==true then return "failed" end
         return call(api.ReadyForTurnIn,q)==true and "ready" or "in_progress"
     end
@@ -1343,7 +1358,7 @@ local function edgeOrder(a,b)
     return legacyEdgeOrder(a,b)
 end
 
-local function searchChain(q,snapshot,focused)
+local function searchChain(q,snapshot,focused,reopened)
     if not id(q) then return end
     local c=build()
     if not c.byID[q] then return end
@@ -1411,7 +1426,7 @@ local function searchChain(q,snapshot,focused)
     local nodes,edges,relatedSet,current,nCurrent={},{},{},nil,0
     for _,v in ipairs(ordered) do
         local row=rowCopy(c.byID[v])
-        row.status,row.depth,row.selected=row.source=="internal" and "unknown" or progress(v,s),depth[v],v==q
+        row.status,row.depth,row.selected=row.source=="internal" and "unknown" or progress(v,s,v==q and reopened),depth[v],v==q
         nodes[#nodes+1]=row
         if row.status=="in_progress" or row.status=="ready" then current=v;nCurrent=nCurrent+1 end
         if not focused then
@@ -1456,10 +1471,10 @@ local function searchChain(q,snapshot,focused)
     return result
 end
 
-function AT.GetLevelGuideQuestSearchChain(q,snapshot)
-    return searchChain(q,snapshot,false)
+function AT.GetLevelGuideQuestSearchChain(q,snapshot,reopened)
+    return searchChain(q,snapshot,false,reopened)
 end
 
-function AT.GetLevelGuideQuestSearchPath(q,snapshot)
-    return searchChain(q,snapshot,true)
+function AT.GetLevelGuideQuestSearchPath(q,snapshot,reopened)
+    return searchChain(q,snapshot,true,reopened)
 end

@@ -10265,7 +10265,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
             and a.personal==b.personal and a.detail==b.detail
             and a.stage==b.stage and a.actor==b.actor and a.fee==b.fee and a.spawn==b.spawn and a.xp==b.xp
             and a.recipientMap==b.recipientMap and a.recipientEntity==b.recipientEntity and a.dialogStage==b.dialogStage
-            and a.item==b.item
+            and a.item==b.item and a.signedStockadeCollect==b.signedStockadeCollect
     end
     pane.dungeonWork=theme.button(pane,"Review current quest",160,28,0,0,function(b)
         local before,pressed=pane.dungeonReview,pane.dungeonPress
@@ -10273,7 +10273,14 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         if not (before and (pressed==nil or sameDungeonWork(before,pressed))
             and b:IsShown() and pane:IsShown() and w:IsShown() and frame:IsShown() and parent:IsShown()
             and frame.areaMode=="leveling" and pane.census==w.result and pane.owner==AT.char
-            and pane.character==characterKey() and read(w.RefreshJourneyEvidence,w)==true) then return end
+            and pane.character==characterKey()) then return end
+        if before.signedStockadeCollect==true then
+            local fresh=read(w.RecheckStockadeCollectReview,w,before)
+            if pane.census==w.result and pane.owner==AT.char and pane:IsShown() and b:IsShown()
+                and sameDungeonWork(before,fresh) then read(w.ShowCurrentDungeonWork,fresh) end
+            return -- never fall back to a full census for this read-only review
+        end
+        if read(w.RefreshJourneyEvidence,w)~=true then return end
         frame:Update()
         if pane:IsShown() and b:IsShown() and sameDungeonWork(before,pane.dungeonReview) then
             read(w.ShowCurrentDungeonWork,pane.dungeonReview)
