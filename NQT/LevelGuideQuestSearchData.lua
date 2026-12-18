@@ -1127,7 +1127,7 @@ function AT.GetLevelGuideQuestSearchGivers(q,includeObject,includeRecordedContac
 end
 end
 
-function AT.GetLevelGuideQuestSearchSnapshot(keyboardFirst,keyboardSecond,keyboardTitle,reopened)
+function AT.GetLevelGuideQuestSearchSnapshot(keyboardFirst,keyboardSecond,keyboardTitle,reopened,visibleSearchRows)
     local keyboard=id(keyboardFirst) and id(keyboardSecond) and keyboardFirst~=keyboardSecond
         and caption(keyboardTitle)
     local keyboardID,keyboardAmbiguous
@@ -1172,6 +1172,10 @@ function AT.GetLevelGuideQuestSearchSnapshot(keyboardFirst,keyboardSecond,keyboa
     local hiddenLogged
     local collapsed,typedRows,shownQuests=false,true,0
     local strictlyVisible=true
+    -- No separate read: collect the exact native title/index only when
+    -- this is the visible Search list's normal bounded log sample.
+    local indexedSearchRows=visibleSearchRows==true and type(total)=="number"
+        and total>=1 and total<=64 and total%1==0 and {} or nil
     if type(count)=="number" and count>=0 and count<=1000 then
         for idx=1,math.floor(count) do
             local row=call(q and q.GetInfo,idx);local n=field(row,"questID")
@@ -1196,6 +1200,10 @@ function AT.GetLevelGuideQuestSearchSnapshot(keyboardFirst,keyboardSecond,keyboa
                 local bit=field(row,"isComplete")
                 local failed=bit==-1 or field(row,"isFailed")==true or call(q and q.IsFailed,n)==true
                 active[n]=failed and "failed" or (done==true or done~=false and (bit==true or bit==1)) and "ready" or "in_progress"
+                if indexedSearchRows and shownQuests<=total and header==false and hidden==false and not failed
+                    and field(row,"isTask")==false and field(row,"questLogIndex")==idx then
+                    indexedSearchRows[n]=caption(field(row,"title"))
+                end
             end
             if keyboard and (n==keyboardFirst or n==keyboardSecond) then
                 if keyboardID or header~=false or field(row,"isHidden")~=false
@@ -1216,6 +1224,7 @@ function AT.GetLevelGuideQuestSearchSnapshot(keyboardFirst,keyboardSecond,keyboa
     local snapshot={guid=guid,owner=AT.char,logged=active,completed=paid,status={},historyAvailable=holdWitness,logComplete=logComplete,
         hiddenLogged=hiddenLogged,collapsedLogGap=collapsedLogGap or nil,
         typedOpenLog=logComplete and typedRows and strictlyVisible and total==shownQuests or nil}
+    if snapshot.typedOpenLog then snapshot.indexedSearchRows=indexedSearchRows end
     if bulkPaid and logComplete and typedRows and not collapsed and total==shownQuests
         and active[ID]==nil and field(hiddenLogged,ID)~=true then
         reopened.paid=true

@@ -12789,6 +12789,20 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             return true
         end
     end
+    function frame:PassivePreviewPrior(area,item,s,key)
+        local source=area.prospects and area.kind=="zone" and item.action=="investigate" and not item.actionable
+            and not item.recordedObject and area.sources and area.sources[item.id]
+        local q=source and source.quest
+        local prior=q and q.passivePreviewUnpaidPrior
+        local stamp=prior and s and s.levelingOfferIdentity
+        if not (stamp and stamp.owner==AT.char and stamp.guid==key and stamp.level==s.level
+            and stamp.rawMapID==s.rawPlayerMap and s.currentMap==s.rawPlayerMap
+            and q.id==item.id and q.name==item.name and q.status=="Recorded start"
+            and not (q.confirmed or q.held or q.journeyOffers or source.offerPlaceID)
+            and frame.areaMode=="topZones" and w:IsVisible() and frame:IsVisible() and areaPicker:IsVisible()
+            and not (w.HasQueuedGuideCensus and w:HasQueuedGuideCensus())) then return end
+        return prior
+    end
     local function openRankedMap(row)
         local area,item,shownMap=row.area,row.item,row.chart
         local pressed=row.map.objectPress
@@ -12832,6 +12846,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     and before.levelingOfferIdentity.guid==w.result.levelingOfferIdentity.guid
                     and before.levelingOfferIdentity.faction==w.result.levelingOfferIdentity.faction
                     and before.currentMap==w.result.currentMap and before.level==w.result.level) then break end
+                -- The existing deliberate refresh may have resolved an
+                -- unreadable parent since this exact Map button was shown.
+                if frame:PassivePreviewPrior(fresh,q,w.result,row.mapCharacter) then break end
                 local chart,quest,phase=rankedMap(fresh,q,w.result)
                 if fresh.prospects and q.action=="investigate" and fresh.map==shownMap then
                     opened=read(AT.ViewLevelingProspectZone,shownMap)
@@ -17262,7 +17279,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     local noticePayee=(item.id==169 or item.id==180) and top and areaChoice and areaChoice.id==selected.id
                         and w:IsVisible() and frame:IsVisible() and areaPicker:IsVisible()
                         and comparison:RecordedNoticePayee(selected,item,w.result,guideKey)
-                    row.detail:SetText(item.recordedDetail or noticePayee or not selected.prospects and item.action=="investigate" and ("Check with "..item.giver.." | Offer unconfirmed")
+                    local prior=top and areaChoice and areaChoice.id==selected.id
+                        and frame:PassivePreviewPrior(selected,item,w.result,guideKey)
+                    if prior then row.detail:SetWidth(math.max(200,canvas:GetWidth()-56)) end
+                    row.detail:SetText(prior and ("Finish "..prior.." first"..xp)
+                        or item.recordedDetail or noticePayee or not selected.prospects and item.action=="investigate" and ("Check with "..item.giver.." | Offer unconfirmed")
                         or stage..source..(not item.recordedObject and item.recordedPoint and " | "..item.recordedPoint or "")..reason
                             ..(item.recordedObject and item.recordedPoint and " | Approx. "..item.recordedPoint or "")
                             ..(group and (" | "..group) or "")..xp)
@@ -17274,7 +17295,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         or track=="active" or slots and slots>0))
                     if record then row.browseOwner,row.browseCharacter=AT.char,characterKey() end
                     if item.actionable then row.chart=shownRankedMap(selected,item)
-                    elseif selected.prospects and item.action=="investigate" then row.chart=selected.map end
+                    elseif selected.prospects and item.action=="investigate" and not prior then row.chart=selected.map end
                     if id(row.chart) then
                         row.mapOwner,row.mapCharacter=AT.char,characterKey()
                         if top and selected.prospects and item.recordedObject and item.action=="investigate" and not item.actionable then

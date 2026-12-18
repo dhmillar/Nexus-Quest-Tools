@@ -1954,7 +1954,9 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         clearKeyboardResult()
         local q=trim(search:GetText() or "")
         local data,err
-        if not self.resultProgress then self.resultProgress=tab(invoke(AT.GetLevelGuideQuestSearchSnapshot)) end
+        if not self.resultProgress then
+            self.resultProgress=tab(invoke(AT.GetLevelGuideQuestSearchSnapshot,nil,nil,nil,nil,true))
+        end
         if self.cachedResults and self.cachedResults.q==q and self.cachedResults.zone==self.zone
             and self.cachedResults.offset==self.resultOffset and self.cachedResults.limit==self.resultCap then data=self.cachedResults.data
         elseif type(AT.QueryLevelGuideQuestSearch)=="function" then
@@ -2040,6 +2042,29 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         else subtitle:SetText("Find a quest, check verified requirements, and preview its giver.") end
         resultEmpty:SetText(err or "No quests found. Try another name, ID, or zone.")
         resultEmpty:SetShown(#picks==0)
+        local indexed
+        local total=self.resultTotal
+        local first=picks[1]
+        local ids=data and tab(data.matchedIDs)
+        if complete and total>=2 and total<=8 and self.resultOffset==0 and #picks==total and first
+            and q~="" and string.lower(q)==string.lower(first.title) and ids and #ids==total
+            and progress and progress.typedOpenLog==true and progress.historyAvailable==true
+            and tab(self.owner) and rawequal(self.owner,AT.char) and rawequal(progress.owner,self.owner)
+            and s(self.character,nil) and progress.guid==self.character then
+            local native=tab(progress.indexedSearchRows)
+            if native then
+                local members,whole={},true
+                for _,id in ipairs(ids) do
+                    if not idOf(id) or members[id] then whole=false;break end
+                    members[id]=true
+                end
+                for _,hit in ipairs(picks) do
+                    if not members[hit.id] or hit.title~=first.title then whole=false;break end
+                    members[hit.id]=nil
+                end
+                if whole then indexed=native end
+            end
+        end
         local priorZone
         for i=1,self.resultCap do
             local r=rows[i]
@@ -2056,10 +2081,27 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                 r.caption:SetTextColor(unpack(hit.completed and completedGreen or selected and gold or ink))
                 local badge=hit.completed and 94 or 0
                 textAt(r.caption,r,9,3,width-17-badge,17,hit.title)
-                textAt(r.completedMark,r,width-99,3,91,17,hit.completed and "- Completed" or "")
-                r.completedMark:SetShown(hit.completed)
                 local zoneText=priorZone~=hit.zoneKey and hit.zoneLabel.."  /  " or ""
-                textAt(r.meta,r,9,21,width-17,15,zoneText.."#"..hit.id..(hit.level and ("  /  Lv %d"):format(hit.level) or "")..(hit.observedBuild and "  /  Older" or ""))
+                local meta=zoneText.."#"..hit.id..(hit.level and ("  /  Lv %d"):format(hit.level) or "")..(hit.observedBuild and "  /  Older" or "")
+                local held=false
+                if indexed and hit.source=="catalog" and not (hit.completed or hit.currentPaidRepeat)
+                    and indexed[hit.id]==hit.title then
+                    local native=progress.logged[hit.id]
+                    local saved=tab(self.owner.levelGuideTurnIns)
+                    -- Keep the full existing identity line. If a narrow
+                    -- row cannot spare a second-line badge, do not squeeze
+                    -- its ID, area or level to add one.
+                    held=(native=="in_progress" or native=="ready") and progress.completed[hit.id]~=true
+                        and not (saved and saved[hit.id]==true) and #meta*12<=width-17-70
+                end
+                if held~=r.inLogBadge then
+                    if held or r.inLogBadge then r.completedMark:SetTextColor(unpack(held and tone.in_progress[2] or completedGreen)) end
+                    r.inLogBadge=held
+                end
+                if held then textAt(r.completedMark,r,width-71,21,63,15,"In log")
+                else textAt(r.completedMark,r,width-99,3,91,17,hit.completed and "- Completed" or "") end
+                r.completedMark:SetShown(hit.completed or held)
+                textAt(r.meta,r,9,21,width-17-(held and 70 or 0),15,meta)
                 priorZone=hit.zoneKey
             end
         end

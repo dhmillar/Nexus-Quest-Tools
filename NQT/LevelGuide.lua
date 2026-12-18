@@ -3789,6 +3789,19 @@ local optionalRecordedLeadIns={
     [870]={886,2,1413,3448,"Tonga Runetotem","The Forgotten Pools","The Barrens Oases"},
 }
 local optionalRecordedIDs={[729]=true,[730]=true,[870]=true,[886]=true}
+-- Exact Forever payout/absence witnesses, not next-quest order. These are
+-- Preview captions only; none participates in offer eligibility or ranking.
+local passivePreviewPriors={
+    parents={[18]=true,[21]=true,[123]=true,[404]=true,[376]=true,[439]=true,[823]=true,[1008]=true},
+    [6]={18,1429,1,823,"Bounty on Garrick Padfoot","Brotherhood of Thieves"},
+    [54]={21,1429,1,197,"Report to Goldshire","Skirmish at Echo Ridge"},
+    [147]={123,1429,1,240,"Manhunt","The Collector"},
+    [426]={404,1420,2,1496,"The Mills Overrun","A Putrid Task"},
+    [6395]={376,1420,2,1661,"Marla's Last Wish","The Damned"},
+    [440]={439,1421,2,1952,"The Engraved Ring","Rot Hide Clues"},
+    [806]={823,1411,2,3142,"Dark Storms","Report to Orgnil"},
+    [1134]={1008,1440,1,3845,"Pridewings of Stonetalon","The Zoram Strand"},
+}
 function AT.BuildLevelGuide(playerLevel,size)
     local function knownLevel(v)
         if positive(v) and v==floor(v) then return v end
@@ -3923,6 +3936,17 @@ function AT.BuildLevelGuide(playerLevel,size)
             local nativeUnpaid
             result,nativeUnpaid=completionFlag(q,true)
             if nativeUnpaid==true then fieldPoints.felflickNativeUnpaid=true end
+        elseif passivePreviewPriors.parents[q] and (projectedOwner or fieldPoints.recordedSearchGivers71427)
+            and not (ledger and ledger[q]==true) then
+            -- Preserve the result of the existing read. A legacy-only
+            -- negative, nil, or a bulk omission is not this receipt.
+            local nativeUnpaid
+            result,nativeUnpaid=completionFlag(q,true)
+            if nativeUnpaid==true then
+                local exact=fieldPoints.passivePreviewUnpaid
+                if not exact then exact={};fieldPoints.passivePreviewUnpaid=exact end
+                exact[q]=true
+            end
         else result=ledger and ledger[q]==true or completionFlag(q) end
         if fieldPoints.objectStep and q==fieldPoints.objectStep[1] then fieldPoints.objectUnpaid=result==false end
         if priorComplete and relevantCompletion[q] then
@@ -5932,6 +5956,27 @@ function AT.BuildLevelGuide(playerLevel,size)
         p.mix={kill=0,collect=0,mixed=0,other=0,turnin=0}
         p.leadMix={kill=0,collect=0,mixed=0,other=0,turnin=0}
         local function normalize(q)
+            local prior=passivePreviewPriors[q.id]
+            local explicit=fieldPoints.passivePreviewUnpaid
+            if prior and explicit and explicit[prior[1]] and completed[prior[1]]==false
+                and historyLoaded and historyWitness and completionOwner==pickupOwner and pickupOwner==AT.char
+                and completionGUID==pickupGUID and historyWitness.faction==faction
+                and currentArea and currentArea.kind=="zone" and currentArea.map==rawCurrent and rawCurrent==currentMap
+                and not (hiddenQuestIDs[prior[1]] or hiddenQuestIDs[q.id] or accepted[q.id] or accepted[prior[1]]
+                    or retired[q.id] or retired[prior[1]])
+                and side==prior[3] and p.kind=="zone" and p.map==prior[2] and p.id=="zone:"..prior[2]
+                and q.name==prior[5] and q.status=="Recorded start" and not (q.confirmed or q.held or q.locked or q.journeyOffers)
+                and q.fits==true and q.eligible==true and field(data[q.id],9)==prior[5] and field(data[q.id],4)==0
+                and field(data[prior[1]],9)==prior[6] then
+                local g=q.giver
+                local starts=field(AT.LevelGuideQuestGivers,q.id)
+                local start=starts and #starts==1 and starts[1]
+                if g and start and start[1]==prior[2] and start[4]==prior[3] and start[5]==prior[4] and not start[7]
+                    and g.npc==prior[4] and g.entity==prior[4] and g.map==start[1] and g.name==start[6]
+                    and g.x==start[2] and g.y==start[3] and not (g.displayOnly or g.pickup or g.startReference) then
+                    q.passivePreviewUnpaidPrior=prior[6]
+                end
+            end
             -- A leveling forecast must not inherit the legacy ratio,
             -- which uses XP samples from quests already in the log.
             if p.kind=="zone" and not q.held and q.fits and level<60 then
