@@ -10414,8 +10414,33 @@ drawGuideObjectives=function(w,q,location,place,carriedWake,inspectPrePortal)
                 or result.pendingAccepted and result.pendingAccepted[q.id] or result.retiredPending and result.retiredPending[q.id])
             and not w:HasQueuedGuideCensus()
         if not paid and not q.dungeonBrowseCheckingLog then
-            local steps=AT.GetDungeonGuideWalkthrough(q,place,result,dossier)
-            for i=#steps,1,-1 do table.insert(rows,1,steps[i]) end
+            -- A known unpaid, single signed predecessor is the next step,
+            -- not the locked child's pickup, objectives or return.
+            local priorLabel
+            if q.dungeonCatalogState=="locked" and q.dungeonHardPrior=="unpaid_dungeon_prior"
+                and q.dungeonNeedsPrior==true and q.dungeonReference==true and q.held==false and q.confirmed==false
+                and dossier and dossier.id==q.id and dossier.focus==q.id and dossier.status=="Prerequisite needed"
+                and w.selectedQuest==q.id and w.renderedPlaceID==place.id and w.dungeonDossierScopePlace==place.id
+                and stamp and stamp.owner==AT.char and stamp.owner==w.dungeonDossierOwner
+                and type(stamp.guid)=="string" and stamp.guid~="" and stamp.guid==w.dungeonDossierGUID
+                and not w:HasQueuedGuideCensus() then
+                local catalog=AT.ForeverLevelGuideQuests
+                local rule=catalog and AT.GetLevelGuideDungeonPrerequisite(q.id,catalog[q.id],place)
+                local prior=rule and rule[9]
+                if prior and q.dungeonPrior==prior and #prior==1 then
+                    local entry=catalog[prior[1]]
+                    local name=entry and entry[9]
+                    if type(name)=="string" and name~="" then
+                        priorLabel=name~=q.name and name or ("the previous %s (#%d) quest"):format(name,prior[1])
+                    end
+                end
+            end
+            if priorLabel then
+                table.insert(rows,1,{kind="description",text="Turn in "..priorLabel.." before taking this dungeon quest."})
+            else
+                local steps=AT.GetDungeonGuideWalkthrough(q,place,result,dossier)
+                for i=#steps,1,-1 do table.insert(rows,1,steps[i]) end
+            end
         end
     end
     local rewards=not chainView and AT.GetLevelGuideRewardRows(q.id) or {}
