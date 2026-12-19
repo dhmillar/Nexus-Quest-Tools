@@ -109,10 +109,13 @@ local function shields(button)
                 or self==block and (row.lastLocked~=guid or db[guid]~=true)
                 or self==toggle and ((row.guid and row.guid~=guid) or db[guid]==true)
                 or press and (press.owner~=self or press.epoch~=ownershipEpoch or press.bag~=bag
-                    or press.idx~=idx or press.guid and press.guid~=guid)
+                    or press.idx~=idx or press.guid~=guid)
             if stale then
+                local unreadablePress=press and press.owner==self and press.epoch==ownershipEpoch
+                    and press.bag==bag and press.idx==idx and press.guid==nil
                 AT.RefreshBagItemLocks()
-                say("That bag slot changed. Ctrl-right-click the item again.")
+                say(unreadablePress and "WoW did not identify this item at mouse-down. Ctrl-right-click it again."
+                    or "That bag slot changed. Ctrl-right-click the item again.")
                 return
             end
             db[guid]=not db[guid] and true or nil

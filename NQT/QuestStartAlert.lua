@@ -168,8 +168,8 @@ local function questFor(bag,slot,item)
     if item==5790 and quest==1100 then return end
     if field(info,"isActive")==true then return end
     if positive(quest) then
-        if not accepted[quest] and call(quests.IsOnQuest,quest)~=true
-            and call(quests.IsQuestFlaggedCompleted,quest)~=true then return quest end
+        if not accepted[quest] and call(quests.IsOnQuest,quest)==false
+            and call(quests.IsQuestFlaggedCompleted,quest)==false then return quest end
         return
     end
     -- Use only independently proven item-start links, not generic quest
@@ -249,11 +249,13 @@ local function render(starters)
 end
 local refresh
 local function scheduleRetry()
-    if scheduled or not C_Timer or not C_Timer.After then return end
-    scheduled=true
+    local work,owner=pending,AT.char
+    if scheduled==work or not C_Timer or not C_Timer.After then return end
+    scheduled=work
     C_Timer.After(.5,function()
+        if scheduled~=work then return end
         scheduled=nil
-        refresh()
+        if pending==work and AT.char==owner and next(work) then refresh() end
     end)
 end
 refresh=function(reset)

@@ -2624,6 +2624,31 @@ function AT.BuildLevelingProspects(snapshot)
                                 local estimate=not projected.contactOnly and id(forecastEstimate) and forecastEstimate or nil
                                 row.projected={prior=projected.prior,priorTitle=projected.priorTitle,
                                     actor=projected.actor,priorCount=projected.priorCount,estimatedXP=estimate,paidGate=projected.paidGate}
+                                if a.here and p==playerPlace and p.map==snapshot.rawPlayerMap
+                                    and snapshot.listedQuestCount==0 and snapshot.pendingLogSlots==0
+                                    and snapshot.historyLoaded==true and not snapshot.localStarterUnreadable
+                                    and projected.contactOnly==true and projected.paidGate==nil and projected.priorCount==1 then
+                                    -- This is only the exact already-authenticated authored contact, never
+                                    -- another available start, prize, route, or ranking input.
+                                    local check=AT.LevelGuideProjectedChapterChecks[q.id]
+                                    local prior=projected.prior
+                                    local paid,listed,pending,hidden=snapshot.completed,snapshot.listedQuestIDs,
+                                        snapshot.pendingAccepted,snapshot.hiddenQuestIDs
+                                    local retired=snapshot.retiredPending
+                                    if check and check[13]==71346 and check[14]==true and check[1]==prior
+                                        and check[2]==p.map and g.npc==check[3] and g.entity==check[3]
+                                        and projected.actor==check[4] and row.giver==check[4] and row.name==check[8]
+                                        and paid and paid[prior]==true and paid[q.id]==false and listed and pending and hidden
+                                        and not (listed[prior] or pending[prior] or hidden[prior] or listed[q.id]
+                                            or pending[q.id] or hidden[q.id] or retired and (retired[prior] or retired[q.id])) then
+                                        if a.localRecordedContact==nil then
+                                            a.localRecordedContact={id=q.id,prior=prior,actor=row.giver,quest=row.name}
+                                        else
+                                            -- A choice between two signed local leads belongs to Preview.
+                                            a.localRecordedContact=false
+                                        end
+                                    end
+                                end
                                 a.projectedCount=a.projectedCount+1
                                 a.projectedEstimatedXP=a.projectedEstimatedXP+(estimate or 0)
                                 a.projectedUnknown=a.projectedUnknown+(estimate and 0 or 1)
@@ -9604,7 +9629,10 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         if (locale~="enUS" and locale~="enGB") or version~="1.60.1"
             or not ordinary(build) or (type(build)~="string" and type(build)~="number") then return end
         build=tonumber(build)
-        if build~=71139 and build~=71309 and build~=71346 then return end
+        if build==71542 then
+            -- Independently verified enUS objectives for these two stages on 71542.
+            if locale~="enUS" or (q.id~=93510 and q.id~=92101) then return end
+        elseif build~=71139 and build~=71309 and build~=71346 then return end
         return p[8],stamp,p[6]
     end
     -- A live quest's own map may be known while the game has no
@@ -10737,7 +10765,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self.action:SetShown(hasZones)
         return catalogFallback,recentProjected
     end
-    function pane:PaintCatalogJourney(plan,waiting,courier,remoteUnknownZone,localHandIn)
+    function pane:PaintCatalogJourney(plan,waiting,courier,remoteUnknownZone,localHandIn,localContact)
         local width=self:GetWidth()
         local compact=width<490
         local body,note=compact and 77 or 62,compact and 86 or 67
@@ -10798,6 +10826,17 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
             end
             place(cue,self,186,y+1,width-201,36)
             cue:SetText(("Ready: %s\nFinish with %s in WoW."):format(localHandIn.name,localHandIn.journeyDialogActor))
+            cue:Show()
+        elseif localContact and width>=500 then
+            local cue=parent.localRecordedContactNote
+            if not cue then
+                cue=self:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+                parent.localRecordedContactNote=cue
+                cue:SetJustifyH("LEFT");if cue.SetJustifyV then cue:SetJustifyV("TOP") end
+                cue:SetWordWrap(true);cue:SetTextColor(unpack(muted))
+            end
+            place(cue,self,186,y+1,width-201,36)
+            cue:SetText(("Local option: ask %s about %s.\nOffer unconfirmed."):format(localContact.actor,localContact.quest))
             cue:Show()
         end
     end
@@ -13167,6 +13206,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if cue and cue.nqtCueShown then cue.nqtCueShown=nil;cue:Hide() end
         local handIn=areaPicker.localDungeonHandInNote
         if handIn and handIn:IsShown() then handIn:Hide() end
+        local contact=areaPicker.localRecordedContactNote
+        if contact and contact:IsShown() then contact:Hide() end
         if self.areaMode~="topZones" or not areaChoice or not focusedArea or areaChoice.id~=focusedArea.id
             or not (w:IsVisible() and self:IsVisible() and areaPicker:IsVisible()) then return end
         -- Only remove derived passive rows already on screen. A queued
@@ -13222,6 +13263,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local catalog,stats={},{}
         for _,a in ipairs(areas) do
             local stat=AT.GetLevelingCatalogComparison(a,level)
+            stat.localRecordedContact=a.localRecordedContact
             stats[a.id]=stat
             local live=a.confirmed>(a.pickupZero or 0) and not AT.LevelingPartyDeferredArea(a)
             if not live and (a.materialChecks or 0)==0 and stat.starts>0 then catalog[#catalog+1]=a end
@@ -16613,6 +16655,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             if cue and cue.nqtCueShown then cue.nqtCueShown=nil;cue:Hide() end
             local handIn=areaPicker.localDungeonHandInNote
             if handIn and handIn:IsShown() then handIn:Hide() end
+            local contact=areaPicker.localRecordedContactNote
+            if contact and contact:IsShown() then contact:Hide() end
             emptyPane.finalMarkerApproach=nil
             emptyPane:Hide();emptyPane.chapter,emptyPane.autoPrep,emptyPane.autoBag=nil,nil,nil;emptyPane.resume:Hide()
             emptyPane.nearbyPickup=nil
@@ -17162,8 +17206,28 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                                 and stamp and stamp.owner==AT.char and stamp.guid==guideKey
                                 and stamp.level==s.level and stamp.rawMapID==s.currentMap and s.rawPlayerMap==s.currentMap
                                 and s.levelingOpenExteriorDungeonHandIn
+                            local localContact
+                            if scoutRecovery=="scout" and catalog.here==false and catalog.nearby
+                                and not (cue or localHandIn or courier or stalledWork or reputationWork or recentProjected
+                                    or frame.nearbyExteriorPrep or frame.mainTurnIn or s.levelingOpenExteriorDungeonHandIn
+                                    or frame.activityBestArea and frame.activityBestArea.confirmed>0
+                                    or desk and (desk.reading or desk.chosen or desk.preview or desk.focusStamp))
+                                and s.listedQuestCount==0 and s.pendingLogSlots==0 and not s.localStarterUnreadable
+                                and stamp and stamp.owner==AT.char and stamp.guid==guideKey and stamp.level==s.level
+                                and stamp.rawMapID==s.currentMap and s.rawPlayerMap==s.currentMap
+                                and not w:HasQueuedGuideCensus() then
+                                local stats=comparison.catalogByArea and comparison.catalogByArea[s.currentPlaceID]
+                                local contact=stats and stats.localRecordedContact
+                                if contact and contact.id~=catalog.id and s.completed[contact.prior]==true
+                                    and s.completed[contact.id]==false and not (s.hiddenQuestIDs[contact.id]
+                                        or s.listedQuestIDs[contact.id] or s.pendingAccepted[contact.id]
+                                        or s.retiredPending and s.retiredPending[contact.id])
+                                    -- These exact strings were already sanitized and matched in BuildLevelingProspects.
+                                    and type(contact.actor)=="string" and type(contact.quest)=="string"
+                                    and #contact.actor+#contact.quest<=64 then localContact=contact end
+                            end
                             emptyPane:PaintCatalogJourney(catalog,waiting,courier and not
-                                (stalledWork or reputationWork or recentProjected) and courier or nil,cue,localHandIn)
+                                (stalledWork or reputationWork or recentProjected) and courier or nil,cue,localHandIn,localContact)
                         end
                     end
                 end

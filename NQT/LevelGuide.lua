@@ -8628,7 +8628,10 @@ local exploration={
     [96301]={54,60,616,0,"ffffffffffffffff","Power Wash","2:274163:1",false,"",
         {{473080,42773,19,0,"Well of Eternity entered with the chimaera heart","Enter the Well of Eternity with the chimaera heart and observe the effect."}}},
 }
-function AT.GetHeldLevelGuideExploration(qid,rows)
+-- Only these rechecked 71542 enUS records may use the selected Details
+-- instructions. This is deliberately not a new readiness/route allowance.
+local selectedExplorationCharts={[92009]=2482,[92914]=2652}
+function AT.GetHeldLevelGuideExploration(qid,rows,detail)
     local r=positive(qid) and exploration[qid]
     local d=r and AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
     if not (d and d[1]==r[1] and d[2]==r[2] and d[3]==r[3] and d[4]==r[4] and d[5]==r[5]
@@ -8641,22 +8644,50 @@ function AT.GetHeldLevelGuideExploration(qid,rows)
     if table.concat(sig,",")~=r[7] then return end
     local guid,owner=safe(UnitGUID,"player"),AT.char
     if not plain(guid) or type(guid)~="string" or not guid:match("^Player%-%d+%-%x+$")
-        or type(owner)~="table" or not exactVisibleProgressHold(qid)
-        or safe(Q and Q.IsQuestDisabledForSession,qid)==true or safe(Q and Q.IsFailed,qid)==true then return end
+        or type(owner)~="table" then return end
+    local strict=detail and selectedExplorationCharts[qid]
+    local held,row=exactVisibleProgressHold(qid)
+    if not held then return end
+    local disabled=safe(Q and Q.IsQuestDisabledForSession,qid)
+    if disabled==true then return end
+    local failed=safe(Q and Q.IsFailed,qid)
+    if failed==true then return end
     local version,build=safe(GetBuildInfo)
     build=plain(build) and (type(build)=="string" or type(build)=="number") and tonumber(build)
     local locale=safe(GetLocale)
-    if not (plain(version) and version=="1.60.1" and (build==71139 or build==71309 or build==71346)
-        and (locale=="enUS" or locale=="enGB")) then return end
-    local faction=safe(UnitFactionGroup,"player")
-    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
-    local _,_,race=safe(UnitRace,"player")
-    local _,_,class=safe(UnitClass,"player")
-    if not (side and (r[9]=="" or r[9]==faction) and positive(race) and race==floor(race)
-        and positive(class) and class==floor(class) and AT.QuestCatalogRaceAllows(d[5],race,side)
-        and maskHas(recordedClassMask[qid] or d[8],class)) then return end
-    if rows==nil then rows=safe(Q and Q.GetQuestObjectives,qid) end
-    if not plain(rows) or type(rows)~="table" or #rows==0 or #rows>12 then return end
+    if not (plain(version) and version=="1.60.1") then return end
+    strict=strict and build==71542 and locale=="enUS" and strict or nil
+    if strict then
+        local s,q=detail.snapshot,detail.quest
+        if type(s)~="table" or type(q)~="table" then return end
+        local own=s.levelingOfferIdentity
+        if not (own and own.owner==owner and own.guid==guid and own.level==s.level and s.level>=r[1]
+            and s.rawPlayerMap==strict and s.currentMap==strict and s.currentPlaceID=="zone:"..strict
+            and own.rawMapID==strict and q.journeyNativeMap==strict and q.eligible==true
+            and q.confirmed==true and q.status=="In log" and q.held==true and q.name==r[6]
+            and q.level==r[2] and s.historyLoaded==true and s.pendingLogSlots==0
+            and s.completed and s.completed[qid]==false and s.listedQuestIDs and s.listedQuestIDs[qid]==true
+            and not (s.duplicateListedQuestIDs and s.duplicateListedQuestIDs[qid]
+                or s.hiddenQuestIDs and s.hiddenQuestIDs[qid] or s.retiredPending and s.retiredPending[qid])
+            and field(row,"isHeader")==false and field(row,"isHidden")==false and field(row,"isTask")==false
+            and field(row,"title")==r[6]
+            and plain(row.isComplete) and (row.isComplete==nil or row.isComplete==false or row.isComplete==0)
+            and failed==false and disabled==false) then return end
+    elseif not ((build==71139 or build==71309 or build==71346) and (locale=="enUS" or locale=="enGB")) then return end
+    local function eligibility(faction)
+        local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+        local _,_,race=safe(UnitRace,"player")
+        local _,_,class=safe(UnitClass,"player")
+        return side and (r[9]=="" or r[9]==faction) and positive(race) and race==floor(race)
+            and (not strict or race<=64 or race==95 or race==96)
+            and positive(class) and class==floor(class) and AT.QuestCatalogRaceAllows(d[5],race,side)
+            and maskHas(recordedClassMask[qid] or d[8],class)
+    end
+    local faction=strict and detail.snapshot.levelingOfferIdentity.faction or safe(UnitFactionGroup,"player")
+    if not strict and not eligibility(faction) then return end
+    local function inspect(rows)
+    if not plain(rows) or type(rows)~="table" or #rows==0 or #rows>12
+        or strict and #rows~=(qid==92009 and 2 or #r[10]) then return end
     local count=0
     for k in pairs(rows) do
         count=count+1
@@ -8665,8 +8696,18 @@ function AT.GetHeldLevelGuideExploration(qid,rows)
     if count~=#rows then return end
     local recognized,known={},{}
     local completed=0
+    local carried=false
     for i,o in ipairs(rows) do
         local kind=field(o,"type")
+        if strict then
+            if type(o)~="table" or not plain(o) then return end
+            for _,k in ipairs({"npcID","npcId","creatureID","creatureId","monsterID","monsterId"}) do
+                if not plain(o[k]) or o[k]~=nil then return end
+            end
+            for _,k in ipairs({"questID","questId"}) do
+                if not plain(o[k]) or o[k]~=nil and o[k]~=qid then return end
+            end
+        end
         if kind=="areaTriggerEnter" or kind=="areatriggerenter" or kind=="event" then
             for _,k in ipairs({"objectiveID","objectiveId","areaTriggerID","areaTriggerId",
                 "objectID","objectId","text","finished","numRequired","numFulfilled"}) do
@@ -8700,17 +8741,33 @@ function AT.GetHeldLevelGuideExploration(qid,rows)
                 end
                 recognized[spec],known[i]=done,i
                 if done then completed=completed+1 end
+            elseif strict then return end
+        elseif strict then
+            local itemName=AT.ForeverQuestItemNames and AT.ForeverQuestItemNames[250725]
+            if qid~=92009 or carried or kind~="item" or itemName~="Crate of Exotic Parts"
+                or not (field(o,"text")==itemName or field(o,"text")==itemName..": 1/1")
+                or field(o,"finished")~=true or field(o,"numRequired")~=1 or field(o,"numFulfilled")~=1 then return end
+            for _,k in ipairs({"itemID","itemId","objectID","objectId","objectiveID","objectiveId"}) do
+                local expected=(k=="objectiveID" or k=="objectiveId") and 464541 or 250725
+                if not plain(o[k]) or o[k]~=nil and o[k]~=expected then return end
             end
+            carried=true
         end
     end
+    if strict and (qid==92009 and not carried) then return end
     local pending={}
     for _,s in ipairs(r[10]) do
         if recognized[s]==false then pending[#pending+1]=s[6] end
     end
+    if strict and (#pending==0 or not eligibility(faction)) then return end
     if owner~=AT.char or guid~=safe(UnitGUID,"player") or faction~=safe(UnitFactionGroup,"player") then return end
-    if #pending>0 or r[8] and completed==#r[10] and #rows==#r[10] then
+    if strict and safe(M and M.GetBestMapForUnit,"player")~=strict then return end
+    if #pending>0 or not strict and r[8] and completed==#r[10] and #rows==#r[10] then
         return {pending=pending,mixed=not r[8],completed=completed,total=#r[10],known=known}
     end
+    end
+    if strict then return nil,inspect end
+    return inspect(rows==nil and safe(Q and Q.GetQuestObjectives,qid) or rows)
 end
 function AT.HasUnfinishedLevelGuideExploration(qid)
     local p=AT.GetHeldLevelGuideExploration(qid)
@@ -14673,7 +14730,7 @@ function AT.GetLevelGuideMappedHeldObjective(q,rows,point,snapshot)
     return match
 end
 
-function AT.GetLevelGuideActionText(q,point,snapshot)
+function AT.GetLevelGuideActionText(q,point,snapshot,selectedDetails)
     if type(q)~="table" or not positive(q.id) then return end
     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
     if q.journeyUnavailable then return "Quest unavailable in this session." end
@@ -14685,9 +14742,15 @@ function AT.GetLevelGuideActionText(q,point,snapshot)
     if q.waitingForSpace=="batch" then return "Later pickup. You can use the open slot for this quest instead." end
     if q.waitingForSpace=="unknown" then return "Quest-log space is unknown. Check your quest log before picking up this quest." end
     if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
+    local detailExploration
     if q.held and q.status=="In log" then
         local ready=safe(Q and Q.ReadyForTurnIn,q.id)
-        local p=(ready==false or ready==0) and AT.GetHeldLevelGuideExploration(q.id)
+        local p
+        if ready==false or ready==0 then
+            p,detailExploration=AT.GetHeldLevelGuideExploration(q.id,nil,
+                ready==false and selectedDetails and (q.id==92009 or q.id==92914)
+                    and {snapshot=snapshot,quest=q} or nil)
+        end
         if p and #p.pending>0 then
             return table.concat(p.pending," ")..(p.mixed and " Check your other objectives as well." or "")
         end
@@ -17520,6 +17583,10 @@ function AT.GetLevelGuideActionText(q,point,snapshot)
             local locale=safe(GetLocale)
             if locale=="enUS" or locale=="enGB" then return "Quest objective: "..coldGoal end
         end
+        -- Stronger existing specific directions already had priority.
+        -- Use this paint's ordinary objective rows, never a second query.
+        local pending=detailExploration and detailExploration(list)
+        if pending and #pending.pending>0 then return table.concat(pending.pending," ") end
         local knownUnfinished=false
         if type(list)=="table" then
             for _,objective in ipairs(list) do
@@ -19117,7 +19184,9 @@ render=function(reopenArt,searchMapPayout)
             or accessAction or contact or step and step.kind~="scout" and step.label
             or selectedQuest.levelingReputationHint
             or not selectedQuest.waitingForSpace and start and start~="" and start
-            or AT.GetLevelGuideActionText(selectedQuest,w.mode=="zones" and dest,result) or "")
+            or AT.GetLevelGuideActionText(selectedQuest,w.mode=="zones" and dest,result,
+                w.mode=="zones" and browseChoice and browseChoice.id==selectedQuest.id
+                    and browseChoice.owner==AT.char and not w:HasQueuedGuideCensus()) or "")
     else
         w.heroAction:SetText(missingLevel and "Zone and dungeon checks resume when the game reports your level."
             or hereAction
@@ -20735,7 +20804,7 @@ end
 end
 -- An item update can settle one dungeon leg without changing the
 -- quest's overall Ready flag. Recheck only the displayed current root.
-function AT.ReadFocusedDungeonSplitProgress(self)
+function AT.ReadFocusedDungeonSplitProgress(self,explicitReview)
     local s,d,q=self.result,self.dungeonDossier,self.mapButton and self.mapButton.quest
     local scope=s and s.levelingOfferIdentity
     local place=self.renderedPlaceID
@@ -20756,7 +20825,23 @@ function AT.ReadFocusedDungeonSplitProgress(self)
         and s.listedQuestIDs[id] and not s.hiddenQuestIDs[id]
         and not s.retiredPending[id]) then return false end
     local version,build=safe(GetBuildInfo)
-    if version~="1.60.1" or (build~="71139" and build~="71309" and build~="71346") then return false end
+    if version~="1.60.1" then return false end
+    local titanReview
+    if build~="71139" and build~="71309" and build~="71346" then
+        -- 71542 authenticates these Titan Relics data only for this
+        -- deliberate same-pane, no-art Review. Bag events have no receipt.
+        local b=self.nextDungeonMap
+        local target=explicitReview and explicitReview.destination
+        titanReview=build=="71542" and id==96088 and scope.level==60 and place=="dungeon:sunken temple"
+            and b and b:IsVisible() and not b.proof and explicitReview and b.splitReview==explicitReview
+            and explicitReview.snapshot==s and explicitReview.scope==scope and explicitReview.choice==self.browseQuest
+            and explicitReview.epoch==self.dungeonDossierInputEpoch and explicitReview.id==id and explicitReview.source==place
+            and target and plain(target.artMap) and target.artMap==nil
+            and (target.id=="dungeon:blackmaw hold" and target.name=="Blackmaw Hold"
+                or target.id=="dungeon:shaper's terrace" and target.name=="Shaper's Terrace")
+            and safe(GetLocale)=="enUS"
+        if not titanReview then return false end
+    end
     local members=safe(AT.ForeverDungeonsForQuest,id)
     if type(members)~="table" or #members<2 then return false end
     local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[id]
@@ -20769,7 +20854,7 @@ function AT.ReadFocusedDungeonSplitProgress(self)
     if not (field(row,"questID")==id and field(row,"title")==q.name and field(row,"isHeader")==false
         and field(row,"isHidden")==false and field(row,"isTask")==false and plain(row.isComplete)
         and (row.isComplete==nil or row.isComplete==false or row.isComplete==0)
-        and (ready==false or ready==0)) then return false end
+        and (ready==false or not titanReview and ready==0)) then return false end
     return splitDungeonProgress(id,def,safe(Q and Q.GetQuestObjectives,id),true),progress,q,scope
 end
 function AT.HasFocusedDungeonSplitLegChange(self)
@@ -21762,7 +21847,7 @@ local function buildWindow()
             local current=AT.GetFocusedDungeonSplitReview(w,q,w.result,review.scope.guid)
             if not (current and current.scope==review.scope and current.source==review.source
                 and current.id==review.id and current.destination==review.destination and current.quest==review.quest) then return end
-            local fresh=AT.ReadFocusedDungeonSplitProgress(w)
+            local fresh=AT.ReadFocusedDungeonSplitProgress(w,review)
             if type(fresh)~="table" then return end
             local pending=AT.GetFocusedDungeonSplitReview(w,q,w.result,review.scope.guid,fresh)
             if not (pending and pending.destination==review.destination and pending.quest==review.quest) then return end
