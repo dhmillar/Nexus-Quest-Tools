@@ -1,4 +1,5 @@
-### Dungeon Guide
-- Details now points to the required quest turn-in instead of telling you to start a dungeon quest that is still locked.
-- Historical pickup locations, objectives, rewards, and the Chain tab are still available. The prerequisite instruction disappears when the game confirms the required turn-in.
-- Verified in offline UI tests for Blackrock Depths, Scholomance and Blackfathom Deeps. No routing changes.
+### Quest Search and Rank Quest
+- Quest Search shows six additional verified prerequisite links across the Moonbrook chapter in Westfall and the Mistpaw chapter in Mount Hyjal. They appear in both Required and Full Chain. Archived and optional links were left unchanged.
+- Rank Quest now says it is waiting for quest-log data instead of showing an empty zone when a known log slot is temporarily unreadable. Real empty zones and readable quests are unchanged.
+
+Verified in paired offline UI tests. No routing changes.

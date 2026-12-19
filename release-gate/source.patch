@@ -1,42 +1,35 @@
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -10414,8 +10414,33 @@
-                 or result.pendingAccepted and result.pendingAccepted[q.id] or result.retiredPending and result.retiredPending[q.id])
-             and not w:HasQueuedGuideCensus()
-         if not paid and not q.dungeonBrowseCheckingLog then
--            local steps=AT.GetDungeonGuideWalkthrough(q,place,result,dossier)
--            for i=#steps,1,-1 do table.insert(rows,1,steps[i]) end
-+            -- A known unpaid, single signed predecessor is the next step,
-+            -- not the locked child's pickup, objectives or return.
-+            local priorLabel
-+            if q.dungeonCatalogState=="locked" and q.dungeonHardPrior=="unpaid_dungeon_prior"
-+                and q.dungeonNeedsPrior==true and q.dungeonReference==true and q.held==false and q.confirmed==false
-+                and dossier and dossier.id==q.id and dossier.focus==q.id and dossier.status=="Prerequisite needed"
-+                and w.selectedQuest==q.id and w.renderedPlaceID==place.id and w.dungeonDossierScopePlace==place.id
-+                and stamp and stamp.owner==AT.char and stamp.owner==w.dungeonDossierOwner
-+                and type(stamp.guid)=="string" and stamp.guid~="" and stamp.guid==w.dungeonDossierGUID
-+                and not w:HasQueuedGuideCensus() then
-+                local catalog=AT.ForeverLevelGuideQuests
-+                local rule=catalog and AT.GetLevelGuideDungeonPrerequisite(q.id,catalog[q.id],place)
-+                local prior=rule and rule[9]
-+                if prior and q.dungeonPrior==prior and #prior==1 then
-+                    local entry=catalog[prior[1]]
-+                    local name=entry and entry[9]
-+                    if type(name)=="string" and name~="" then
-+                        priorLabel=name~=q.name and name or ("the previous %s (#%d) quest"):format(name,prior[1])
-+                    end
-+                end
-+            end
-+            if priorLabel then
-+                table.insert(rows,1,{kind="description",text="Turn in "..priorLabel.." before taking this dungeon quest."})
-+            else
-+                local steps=AT.GetDungeonGuideWalkthrough(q,place,result,dossier)
-+                for i=#steps,1,-1 do table.insert(rows,1,steps[i]) end
-+            end
-         end
-     end
-     local rewards=not chainView and AT.GetLevelGuideRewardRows(q.id) or {}
+diff --git a/NQT/LevelGuideQuestSearchData.lua b/NQT/LevelGuideQuestSearchData.lua
+--- a/NQT/LevelGuideQuestSearchData.lua
++++ b/NQT/LevelGuideQuestSearchData.lua
+@@ -249,6 +249,19 @@
+  [6502]={6501,"Drakefire Amulet","The Dragon's Eye"},
+  [6602]={6601,"Blood of the Black Dragon Champion","Ascension..."},
+ }
++-- Search-only singleton prerequisites for two distinct Forever chapters.
++-- Exact 100+ character paid-to-offered handoff, offer-set, absence and
++-- co-occurrence witnesses: a4c54254, also signed in corrections 1963b936.
++-- Keep the parallel Westfall branches separate, and do not infer their
++-- shared successor or the adjacent Mistpaw sibling from recorded order.
++local searchChapterPayoutPrior={
++ [92747]={92745,"Moonbrook Espionage","The State of the Mines"},
++ [92748]={92747,"Explosive Consultation","Moonbrook Espionage"},
++ [92750]={92748,"Detonation at a Distance","Explosive Consultation"},
++ [92111]={93952,"Of Friend and Fur","Balance Through Strength"},
++ [91697]={93831,"Meet the Elders","Sweetpaw Jam"},
++ [93826]={91697,"Deal Dread to Deadwood","Meet the Elders"},
++}
+ -- A display-only veto for a named catalog reference. It does not grant an
+ -- offer, change ranking, read the Search index, or supply routing evidence.
+ function AT.GetLevelingCatalogPayoutPrerequisite(q,title)
+@@ -401,7 +414,7 @@
+     -- Read-only evidence, both exact Forever titles must match. Do not turn
+     -- nextQuestId into a gate and do not pass these to leveling offer/routing.
+     local observedPaid={}
+-    for _,witnesses in ipairs({payoutPrior,searchKeyPayoutPrior}) do
++    for _,witnesses in ipairs({payoutPrior,searchKeyPayoutPrior,searchChapterPayoutPrior}) do
+         for to,row in pairs(witnesses) do
+             local from=field(row,1)
+             if byID[to] and byID[from] and byID[to].title==field(row,2) and byID[from].title==field(row,3)
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -44,8 +37,92 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2064
-+## Version: 1.5.2065
+-## Version: 1.5.2065
++## Version: 1.5.2066
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/QuestHUD.lua b/NQT/QuestHUD.lua
+--- a/NQT/QuestHUD.lua
++++ b/NQT/QuestHUD.lua
+@@ -251,6 +251,8 @@
+     local shown,total=call(Q.GetNumQuestLogEntries)
+     if not is(shown,"number") or shown<0 then return all,headers,nil,false end
+     local knownTotal=is(total,"number") and total>=0 and total<math.huge and total%1==0 and total or nil
++    local outdoorExtent=watchMissingIndex=="outdoor" and Q==C_QuestLog and knownTotal and knownTotal>0
++        and knownTotal<=shown and shown<=500 and shown%1==0
+     -- A merged/cached, hidden, or collapsed log cannot prove absence.
+     -- Capture only the original decoded full packet of this HUD build.
+     local exact=capture and type(owner)=="table" and Q==C_QuestLog
+@@ -263,9 +265,20 @@
+             read,info=pcall(Q.GetInfo,i)
+             if not read then info=nil end
+         else info=call(Q.GetInfo,i) end
+-        local isHeader=field(info,"isHeader")
++        local isHeader,readable
++        if watchMissingIndex=="outdoor" then
++            -- Same protection checks as field(info,"isHeader"), also used
++            -- to distinguish a successful unusable row from a thrown read.
++            readable=ordinary(info)
++            if readable and type(info)=="table" then
++                local value=info.isHeader
++                if ordinary(value) then isHeader=value end
++            end
++        else isHeader=field(info,"isHeader") end
+         if read and isHeader==nil then
+-            if ordinary(info) then
++            if watchMissingIndex=="outdoor" then
++                if outdoorExtent and (not readable or info==nil) then missingIndex=true end
++            elseif ordinary(info) then
+                 if info==nil then missingIndex=true end
+             elseif Q==C_QuestLog and knownTotal and knownTotal>0 and shown%1==0
+                 and knownTotal<=shown and shown<=500 then
+@@ -472,7 +485,7 @@
+     return ordinary(currentReady) and currentReady==ready and is(currentGUID,"string") and currentGUID==guid
+         and rawequal(AT.char,owner) and rawequal(AT.db,settings) and Q==C_QuestLog and lifecycle.wants()
+ end
+-local function build(zoneID,zoneName,playerMap,captureZoneLog)
++local function build(zoneID,zoneName,playerMap,captureZoneLog,watchOutdoorIndex)
+     local result={zones={},rows={},dungeons={},remoteReadyZones={},current=zoneID,total=0}
+     if not Q then return result end
+     local zonesByName,associated={},{}
+@@ -517,9 +530,13 @@
+         if not bucket then bucket={key=name,name=name,rows={}};result.dungeons[name]=bucket end
+         bucket.rows[row.id]={row=row,kind="dungeon"}
+     end
+-    local ownLog,nativeTotal,zoneLog,missingIndex=allQuestLog(captureZoneLog,
+-        type(selectedDungeon)=="string" and rawequal(selectedDungeonOwner,AT.char))
+-    result.namedDungeonLogIncomplete=missingIndex
++    local named=type(selectedDungeon)=="string" and rawequal(selectedDungeonOwner,AT.char)
++    local outdoorOwner=watchOutdoorIndex and type(AT.char)=="table" and AT.char or nil
++    local ownLog,nativeTotal,zoneLog,missingIndex=allQuestLog(captureZoneLog,named or outdoorOwner and "outdoor")
++    result.namedDungeonLogIncomplete=named and missingIndex or nil
++    if missingIndex and outdoorOwner and rawequal(outdoorOwner,AT.char) then
++        result.outdoorLogPendingOwner=outdoorOwner
++    end
+     for qid,source in pairs(ownLog) do
+         local entry,header,i=source.info,source.header,source.index
+         local title=field(entry,"title") or call(Q.GetTitleForQuestID,qid)
+@@ -7329,7 +7346,11 @@
+             if not row.partyOnly then owned=owned+1 end
+         end
+     end
+-    hud.empty:SetText(searching and "No matching quests." or namedDungeonPending and "Waiting for quest log data."
++    local outdoorPending=#progress+#completed==0 and not (searching or selectedDungeon or viewedZone or currentDungeonView)
++        and selected and selected==model.currentOutdoor and currentZone==model.current
++        and model.outdoorLogPendingOwner and rawequal(model.outdoorLogPendingOwner,AT.char)
++    hud.empty:SetText(searching and "No matching quests."
++        or (namedDungeonPending or outdoorPending) and "Waiting for quest log data."
+         or ("No quests" .. (itemView and " with quest items in your bags." or allZones and "." or (" for this " .. groupWord .. "."))))
+     hud.empty:SetShown(#progress+#completed==0)
+     hud.empty:ClearAllPoints()
+@@ -7860,7 +7881,8 @@
+     local chart=not selectedDungeon and not instanceKey and pos
+     local introChart=(chart==1422 or chart==1447) and rawMap==chart and chart or nil
+     local capture=not AT.db.questHUDCollapsed and (chart==1422 or chart==1440 or chart==1423 or introChart)
+-    model,zoneLog=build(pos,name,rawMap,capture)
++    model,zoneLog=build(pos,name,rawMap,capture,
++        not (selectedDungeon or viewedZone or instanceKey) and pos~=nil and rawMap==pos)
+     if zoneLog then zoneLog.introChart=introChart end
+     model.zoneProgressLog=zoneLog
+     if hover and tooltipTicker and call(AT.IsQuestPartyProgressActive)~=true then stopQuestHover() end
