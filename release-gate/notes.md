@@ -1,12 +1,4 @@
-## Character panel
-- Restores the equipped weapon skill readout on WoW Forever build 71542. The Weapons section updates when you change weapon types.
-- Keeps previously loaded custom stats and enchant/scope labels visible during combat, including when reopening the Character window. The display is read-only in combat. If an equipment slot can't be verified, its old label is cleared rather than shown on the wrong item. Open Character out of combat once after logging in or reloading to initialize the display.
-
-## Level Guide, Rank Quest and Town Services
-- Refreshes a manually previewed Top 10 zone after a level change.
-- Shows a next-step hint for Nekrum's Medallion when the hand-in is verified on the same character.
-- Stops requesting pickup and objective details for two completed dungeon quests while retaining history and rewards.
-- Keeps the selected dungeon visible during an incomplete quest-log refresh without presenting stale actions.
-- Keeps the last Town Services results visible when your position is unavailable, without showing stale distances or allowing stale routes.
-
-Validated in offline regression tests. This release does not restore general walking routes on newer Forever builds.
+## Quest Search
+- The Key to Scholomance now opens the complete quest path for Alliance and Horde, from their Plaguelands prerequisites through the Skeleton Key turn-in.
+- Search results label the two faction versions. Required Only shows what leads to your selected step, and Show Full Chain also shows the steps after it. Call to Arms referrals are not treated as required.
+- Verified all 16 chain steps in offline Quest Search UI tests and reran the existing Hyjal prerequisite tests. No change to quest eligibility, map pins, routing, or Dungeon Browse.

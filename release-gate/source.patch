@@ -1,509 +1,82 @@
-diff --git a/NQT/CharacterGear.lua b/NQT/CharacterGear.lua
---- a/NQT/CharacterGear.lua
-+++ b/NQT/CharacterGear.lua
-@@ -1,12 +1,13 @@
- local _,AT=...
- local driver,watching,paper
-+local combatEvent,renderReceipt
- local displays,items,requested={},{},{}
- local revision,queued=0,false
- local supportedBuilds={ [71139]=true,[71309]=true,[71346]=true }
- -- Forever b71427 exports identical stock PaperDoll weapon-skill and
- -- inventory/tooltip contracts. Admit these separately; other capabilities
- -- do not inherit either witness.
--local equippedWeaponSkillBuilds={ [71427]=true }
-+local equippedWeaponSkillBuilds={ [71427]=true,[71542]=true }
- local missingEnhancementBuilds={ [71427]=true }
- -- Names, positions and native inventory IDs are checked against the active
- -- stock paper doll. Cosmetic/stack counters (shirt/tabard/ammo) are not gear.
-@@ -51,7 +52,7 @@
- local function integer(v,hi) return type(v)=="number" and v>=1 and v<=hi and v%1==0 end
- local function text(v) return type(v)=="string" and v~="" and #v<=1024 end
- local function shown(f) return f and safe(f.IsVisible,f)==true end
--local function combat() return safe(InCombatLockdown)==true end
-+local function combat() return combatEvent==true or safe(InCombatLockdown)==true end
- local function toggles()
-     local d=AT.db
-     return d and d.enabled==true and d.characterGearILVL==true,
-@@ -704,9 +705,47 @@
-     if not integer(level,9999) then level=safe(C_Item and C_Item.GetDetailedItemLevelInfo or GetDetailedItemLevelInfo,link) end
-     if integer(level,9999) then return level end
- end
-+local function gearOwner()
-+    local guid=safe(UnitGUID,"player")
-+    local ch=_G.CharacterFrame
-+    if type(guid)=="string" and guid:match("^Player%-%d+%-%x+$") and type(AT.char)=="table"
-+        and ch and shown(ch) and field(ch,"activeSubframe")=="PaperDollFrame"
-+        and paper==_G.PaperDollFrame and shown(paper) then return ch,AT.char,guid end
-+end
-+local function paintCombat(slotID)
-+    stopHover()
-+    local receipt=renderReceipt
-+    local ch,character,guid=gearOwner()
-+    local checkLevel,checkDetail=toggles()
-+    if not (receipt and checkDetail and ch and receipt.frame==ch and receipt.character==character
-+        and receipt.guid==guid and receipt.paper==paper and receipt.db==AT.db
-+        and receipt.level==checkLevel) then hide();return end
-+    local checked={}
-+    local function sameSlot(ui)
-+        local ok=checked[ui]
-+        if ok~=nil then return ok end
-+        local rect=ui.combatRect
-+        local button,slot=visibleSlot(ui.token)
-+        local now=button==ui.slot and slot==ui.slotID and rect and bounds(button)
-+        local link=now and safe(GetInventoryItemLink,"player",slot)
-+        ok=not not (now and link and link==ui.link and now.l==rect.l and now.r==rect.r
-+            and now.t==rect.t and now.b==rect.b and now.s==rect.s)
-+        checked[ui]=ok
-+        return ok
-+    end
-+    for _,ui in pairs(displays) do
-+        local peer=ui.peer
-+        if not slotID or ui.slotID==slotID or peer and peer.slotID==slotID then
-+            if sameSlot(ui) and (not peer or sameSlot(peer)) then ui.frame:Show()
-+            else ui.frame:Hide() end
-+        end
-+    end
-+end
- local function paint()
-     local checkLevel,checkDetail=toggles()
--    if not (checkLevel or checkDetail) or not shown(paper) or combat() then hide();return end
-+    if combat() then paintCombat();return end
-+    if not (checkLevel or checkDetail) or not shown(paper) then hide();return end
-+    renderReceipt=nil
-     local rules,verifyAbsence
-     if checkDetail then rules,verifyAbsence=knownRules(missingEnhancementBuilds) end
-     local ilvlSize=points("characterGearILVLTextSize",12,9,16)
-@@ -792,7 +831,7 @@
-                 primary=label,gems=gems,missing=missing}
-             entries[#entries+1]=entry
-             if oneHand then hands[token]=entry end
--        elseif ui then stopHover(ui);ui.link,ui.slotID=nil,nil;ui.frame:Hide() end
-+        elseif ui then stopHover(ui);ui.link,ui.slotID,ui.combatRect=nil,nil,nil;ui.frame:Hide() end
-     end
-     -- Verify both hands independently before consolidating presentation.
-     -- A blank/unknown offhand, two-hander, shield or ranged item never
-@@ -821,9 +860,14 @@
-                     missing=missing,peer=peer,peerRect=peer and geometry.SecondaryHandSlot}
+diff --git a/NQT/LevelGuideQuestSearch.lua b/NQT/LevelGuideQuestSearch.lua
+--- a/NQT/LevelGuideQuestSearch.lua
++++ b/NQT/LevelGuideQuestSearch.lua
+@@ -2043,7 +2043,7 @@
+                 local group=s(raw.zoneKey,nil) or (idOf(raw.zoneKey) and raw.zoneKey) or "unknown"
+                 picks[#picks+1]={id=raw.id,title=s(raw.title,("Quest #%d"):format(raw.id)),zoneKey=group,
+                     source=s(raw.source,nil),observedBuild=idOf(raw.observedBuild),zoneLabel=s(raw.zoneLabel,"Unknown area"),level=idOf(raw.level),
+-                    completed=raw.completed==true,currentPaidRepeat=raw.currentPaidRepeat==true or nil}
++                    factionLabel=s(raw.factionLabel,nil),completed=raw.completed==true,currentPaidRepeat=raw.currentPaidRepeat==true or nil}
              end
-             ui.badge:SetShown(not not badge);ui.value:SetShown(not not badge)
-+            ui.combatRect=(label or gemText or hands[token]) and geometry[token] or nil
-             ui.frame:Show()
-     end
-     if wall then packNotes(notes,native,wall,noteSize) end
-+    if checkDetail and (rules or knownRules(equippedWeaponSkillBuilds)) then
-+        local ch,character,guid=gearOwner()
-+        if ch then renderReceipt={frame=ch,character=character,guid=guid,db=AT.db,paper=paper,level=checkLevel} end
-+    end
-     for id in pairs(oldItems) do if not items[id] then requested[id]=nil end end
- end
- local function queue()
-@@ -839,13 +883,16 @@
- local hooked=setmetatable({},{__mode="k"})
- local function attach()
-     local panel=PaperDollFrame
--    if panel~=paper then paper=panel;lastNoteLayout=nil;hide() end
--    if panel and not hooked[panel] and type(panel.HookScript)=="function" then
-+    if panel~=paper then paper=panel;lastNoteLayout=nil;renderReceipt=nil;hide() end
-+    if panel and not hooked[panel] and not combat() and type(panel.HookScript)=="function" then
-         panel:HookScript("OnShow",function()
--            if paper==panel then queue() end
-+            if paper==panel then if combat() then paintCombat() else queue() end end
-         end)
-         panel:HookScript("OnSizeChanged",function()
--            if paper==panel then stopHover();queue() end
-+            if paper==panel then
-+                stopHover()
-+                if combat() then paintCombat() else queue() end
-+            end
-         end)
-         panel:HookScript("OnHide",function()
-             if paper==panel and watching then
-@@ -859,7 +906,7 @@
-     local checkLevel,checkDetail=toggles()
-     if not checkLevel and not checkDetail then
-         if watching then
--            watching=false;revision=revision+1;queued=false
-+            watching=false;revision=revision+1;queued=false;renderReceipt=nil;combatEvent=nil
-             driver:UnregisterAllEvents();hide();items,requested={},{}
+             if #picks>=self.resultCap then break end
          end
-         return
-@@ -867,6 +914,29 @@
-     if not driver then
-         driver=CreateFrame("Frame")
-         driver:SetScript("OnEvent",function(_,event,itemID,ok)
-+            if event=="PLAYER_REGEN_DISABLED" then
-+                combatEvent=true;revision=revision+1;queued=false
-+                stopHover()
-+                for _,ui in pairs(displays) do
-+                    if ui.hits then for font in pairs(ui.hits) do hideHit(ui,font) end end
-+                    ui.layout=nil
-+                end
-+                lastNoteLayout=nil
-+                paintCombat();return
-+            elseif event=="PLAYER_REGEN_ENABLED" then
-+                combatEvent=nil;attach()
-+            elseif event=="PLAYER_LEAVING_WORLD" then
-+                combatEvent=nil;renderReceipt=nil;revision=revision+1;queued=false;hide();return
-+            elseif combat() then
-+                if event=="UNIT_INVENTORY_CHANGED" and plain(itemID) and itemID=="player"
-+                    or event=="PLAYER_ENTERING_WORLD" or event=="UI_SCALE_CHANGED" or event=="DISPLAY_SIZE_CHANGED" then
-+                    if event=="PLAYER_ENTERING_WORLD" then renderReceipt=nil end
-+                    paintCombat()
-+                elseif event=="PLAYER_EQUIPMENT_CHANGED" and plain(itemID) and integer(itemID,40) then
-+                    paintCombat(itemID)
-+                end
-+                return
-+            end
-             if event=="ADDON_LOADED" then
-                 if PaperDollFrame~=paper then attach();queue() end
-                 return
-@@ -879,7 +949,7 @@
-                 local _,detail=toggles()
-                 if not plain(itemID) or itemID~="player" or not detail then return end
-                 if hover and (not sameEquipped(hover.ui) or hover.peer and not sameEquipped(hover.peer)) then stopHover() end
--            elseif event=="PLAYER_REGEN_DISABLED" or event=="PLAYER_LEAVING_WORLD" then hide();return
-+            elseif event=="PLAYER_ENTERING_WORLD" then renderReceipt=nil
-             elseif event=="PLAYER_EQUIPMENT_CHANGED" or event=="UI_SCALE_CHANGED" or event=="DISPLAY_SIZE_CHANGED" then
-                 stopHover()
+@@ -2150,7 +2150,7 @@
+                 local badge=hit.completed and 94 or 0
+                 textAt(r.caption,r,9,3,width-17-badge,17,hit.title)
+                 local zoneText=priorZone~=hit.zoneKey and hit.zoneLabel.."  /  " or ""
+-                local meta=zoneText.."#"..hit.id..(hit.level and ("  /  Lv %d"):format(hit.level) or "")..(hit.observedBuild and "  /  Older" or "")
++                local meta=(hit.factionLabel and hit.factionLabel.."  /  " or "")..zoneText.."#"..hit.id..(hit.level and ("  /  Lv %d"):format(hit.level) or "")..(hit.observedBuild and "  /  Older" or "")
+                 local held=false
+                 if indexed and hit.source=="catalog" and not (hit.completed or hit.currentPaidRepeat)
+                     and indexed[hit.id]==hit.title then
+diff --git a/NQT/LevelGuideQuestSearchData.lua b/NQT/LevelGuideQuestSearchData.lua
+--- a/NQT/LevelGuideQuestSearchData.lua
++++ b/NQT/LevelGuideQuestSearchData.lua
+@@ -251,6 +251,26 @@
+         and field(field(base,from),9)==field(row,3) then return from end
+     return false
+ end
++-- Search-only attunement links. The Forever quest records show separate
++-- Alliance/Horde unlock chains, including the two otherwise orphaned
++-- Skeleton Key turn-ins. The Call to Arms referrals are not required.
++-- Keep these out of leveling eligibility, route planning and NPC offers.
++local searchAttunements={
++    {
++        {5092,"Clear the Way"},{5097,"All Along the Watchtowers"},
++        {5533,"Scholomance"},{5537,"Skeletal Fragments"},{5538,"Mold Rhymes With..."},
++        {5801,"Fire Plume Forged"},{5803,"Araj's Scarab"},{5505,"The Key to Scholomance"},
++    },
++    {
++        {5096,"Scarlet Diversions"},{5098,"All Along the Watchtowers"},
++        {838,"Scholomance"},{964,"Skeletal Fragments"},{5514,"Mold Rhymes With..."},
++        {5802,"Fire Plume Forged"},{5804,"Araj's Scarab"},{5511,"The Key to Scholomance"},
++    },
++}
++local searchAttunementFaction={}
++for faction,series in ipairs(searchAttunements) do
++    for _,q in ipairs(series) do searchAttunementFaction[q[1]]={q[2],faction==1 and "Alliance" or "Horde"} end
++end
+ local cache
+ local function build()
+     if cache then return cache end
+@@ -390,6 +410,16 @@
              end
-@@ -889,7 +959,7 @@
-     if not watching then
-         watching=true
-         for _,event in ipairs({"ADDON_LOADED","PLAYER_EQUIPMENT_CHANGED","UNIT_INVENTORY_CHANGED","ITEM_DATA_LOAD_RESULT","GET_ITEM_INFO_RECEIVED",
--            "PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED","PLAYER_LEAVING_WORLD","UI_SCALE_CHANGED","DISPLAY_SIZE_CHANGED"}) do
-+            "PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","UI_SCALE_CHANGED","DISPLAY_SIZE_CHANGED"}) do
-             pcall(driver.RegisterEvent,driver,event)
          end
      end
-diff --git a/NQT/CharacterStats.lua b/NQT/CharacterStats.lua
---- a/NQT/CharacterStats.lua
-+++ b/NQT/CharacterStats.lua
-@@ -500,10 +500,10 @@
-         if UI.stockButton then UI.stockButton:Hide();hideTip(UI.stockButton);UI.stockButton.anchor=nil end
-     end
-     UI.groups,UI.index,UI.live,UI.raw,UI.drag,UI.dropActive=nil,nil,nil,nil,nil,nil
--    UI.flowPlan,UI.autoPlacement,UI.combatFrozen=nil,nil,nil
--end
--
--local function keepCombatProjection()
-+    UI.flowPlan,UI.autoPlacement,UI.combatFrozen,UI.closedProjection=nil,nil,nil,nil
-+end
-+
-+local function exactProjection()
-     local p=UI.panel
-     if not (p and isEnabled() and UI.groups and not UI.stockMode and call(p.IsShown,p)==true) then return false end
-     local ch,pane=stockPane()
-@@ -517,13 +517,38 @@
-         and call(InputUtil and InputUtil.IsGamepadUIEnabled)==false) then return false end
- 
-     local side=paper.currentSideBar
--    if not plain(side) or (side~=nil and side~=pane) then return false end
-+    if not plain(side) or (side~=nil and side~=pane) then return end
-+    if number(call(pane.GetWidth,pane))~=p.anchorW or number(call(pane.GetHeight,pane))~=p.anchorH then return end
-+    return p,ch,paper,pane
-+end
-+
-+local function closedProjection(ch,paper,pane)
-+    return call(ch.IsShown,ch)==false and call(paper.IsShown,paper)==true and call(pane.IsShown,pane)==true
-+end
-+
-+local function parkClosedProjection()
-+    if not UI.character or call(UI.character.IsShown,UI.character)~=false then return false end
-+    local version,build=call(GetBuildInfo)
-+    build=tonumber(build)
-+    if version~="1.60.1" or (build~=71427 and build~=71542) then return false end
-+    local p,ch,paper,pane=exactProjection()
-+    if not (p and not UI.edit and closedProjection(ch,paper,pane)
-+        and field(pane,"elementData")==UI.raw) then return false end
-+    -- A normal Character close hides these children through ancestry.
-+    -- Retain only our existing validated layout for a same-tab combat reopen.
-+    UI.closedProjection=true
-+    return true
-+end
-+
-+local function keepCombatProjection()
-+    local p,ch,paper,pane=exactProjection()
-+    if not p then return false end
-     if not (visible(ch) and visible(paper) and visible(pane)) then
-         -- Native CharacterFrame OnHide clears currentSideBar. Its stock
-         -- descendants hide via ancestry; retain only the same still-shown
-         -- Character tab under that closed window, never a replacement tab.
--        return UI.combatFrozen==true and call(ch.IsShown,ch)==false
--            and call(paper.IsShown,paper)==true and call(pane.IsShown,pane)==true
-+        return (UI.combatFrozen==true or UI.closedProjection==true)
-+            and closedProjection(ch,paper,pane)
-     end
-     if not UI.combatFrozen then
-         UI.combatFrozen=true;UI.drag=nil
-@@ -541,6 +566,23 @@
-         p.combatNote:Show()
-     end
-     return true
-+end
-+
-+local function invalidateCombatWeaponRows(slot)
-+    if not (UI.combatFrozen or UI.closedProjection) or not showEquippedSkills() then return end
-+    for _,panel in pairs(UI.panels or {}) do
-+        for _,card in ipairs(panel.cards) do
-+            local key=card.data and card.data.key
-+            local prefix=equippedSkillSection..":"
-+            local n=key and key:sub(1,#prefix)==prefix and tonumber(key:sub(#prefix+1))
-+            if n and (slot==nil or n==slot) and card.value then
-+                local label=n==16 and (text(_G.INVTYPE_WEAPONMAINHAND) or "Main Hand")
-+                    or n==17 and (text(_G.INVTYPE_WEAPONOFFHAND) or "Off Hand")
-+                    or n==18 and (text(_G.INVTYPE_RANGED) or "Ranged")
-+                if label then card.label:SetText(label);card.value:SetText("—") end
++    for _,series in ipairs(searchAttunements) do
++        for i=2,#series do
++            local a,b=series[i-1],series[i]
++            local from,to=byID[a[1]],byID[b[1]]
++            if from and to and from.source~="internal" and to.source~="internal"
++                and from.title==a[2] and to.title==b[2] then
++                prerequisite(a[1],b[1],"hard_all")
 +            end
 +        end
 +    end
+     for _,e in ipairs(call(AT.GetLevelGuideQuestSearchDungeonEdges) or {}) do
+         prerequisite(e.from,e.to,e.kind,e.group)
+     end
+@@ -436,7 +466,9 @@
  end
  
- local refresh, repaint, resetScroll
-@@ -1839,6 +1881,8 @@
-         if combat~=true or not keepCombatProjection() then release() end
-         return
-     end
-+    if not nativeUpdated and parkClosedProjection() then return end
-+    UI.closedProjection=nil
-     if UI.combatFrozen then
-         UI.combatFrozen=nil
-         UI.panel.combatNote:Hide()
-@@ -1887,7 +1931,10 @@
-     -- Native post-update is the authoritative point; no OnUpdate, timer,
-     -- native reinitialization, equipment interactions, or parallel stat polling.
-     local ok=pcall(hooksecurefunc,pane,"UpdateStats",function(self)
--        if self==UI.stock and isEnabled() and (UI.combatFrozen or hasVisibleOwner()) then refresh(true) end
-+        if self==UI.stock and isEnabled() then
-+            if UI.combatFrozen or hasVisibleOwner() then refresh(true)
-+            elseif UI.closedProjection then release() end
-+        end
-     end)
-     if not ok then return end
-     UI.stock,UI.character=pane,character
-@@ -1918,7 +1965,8 @@
-     character:HookScript("OnHide",function()
-         UI.pausedStock=nil
-         if isEnabled() then
--            if combatState()==true and keepCombatProjection() then return end
-+            local combat=combatState()
-+            if combat==true and keepCombatProjection() or combat==false and parkClosedProjection() then return end
-             UI.stockMode,UI.edit=false,false;resetScroll();release()
-         end
-     end)
-@@ -1935,7 +1983,10 @@
-     end
-     if ev=="SKILL_LINES_CHANGED" or ev=="PLAYER_EQUIPMENT_CHANGED" then
-         if ev=="PLAYER_EQUIPMENT_CHANGED" and name~=16 and name~=17 and name~=18 then return end
--        if showEquippedSkills() and canOverlay() and not UI.stockMode then refresh(true) end
-+        local combat=combatState()
-+        if combat==true then invalidateCombatWeaponRows(ev=="PLAYER_EQUIPMENT_CHANGED" and name or nil)
-+        elseif combat==false and showEquippedSkills() and canOverlay() and not UI.stockMode then refresh(true)
-+        elseif UI.closedProjection then release() end
-         return
-     end
-     AT.RefreshCharacterStats()
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -3867,7 +3867,11 @@
-     local carriedStarts=level==reported and currentArea and side>0 and positive(race) and positive(class)
-         and safe(AT.GetLevelGuideCarriedStarts) or {}
-     local dialogQuest,dialogActor
--    if currentArea and currentArea.kind=="zone" then dialogQuest,dialogActor=nativeTurnInDialog() end
-+    if currentArea and currentArea.kind=="zone" then
-+        local stage
-+        dialogQuest,dialogActor,stage=nativeTurnInDialog()
-+        if dialogQuest==2991 and stage=="progress" then fieldPoints.nekrumExteriorProgress=true end
-+    end
-     local known,live,held,ready,candidates,nativeStarts={},{},{},{},{},{}
-     local offerEvidence,nativeOfferActors={},{}
-     local groupAdvice={}
-@@ -4444,6 +4448,10 @@
-             local header=listed and hidden~=true and field(v,"isHeader")
-             if listed and hidden~=true and header~=true then
-                 local title,questLevel=field(v,"title"),knownLevel(field(v,"level"))
-+                if q==2991 and fieldPoints.nekrumExteriorProgress and hidden==false and header==false
-+                    and field(v,"isTask")==false and title=="Nekrum's Medallion" then
-+                    fieldPoints.nekrumExteriorListed=true
-+                end
-                 if (q==93197 or q==2874) and hidden==false and header==false and title then
-                     if not fieldPoints.atlasCourierVisible then fieldPoints.atlasCourierVisible={} end
-                     fieldPoints.atlasCourierVisible[q]=title
-@@ -5009,6 +5017,9 @@
-                 do
-                     local sessionBlocked,nativeSessionBlocked=blocked(q)
-                     eligible=not sessionBlocked
-+                    if q==2991 and fieldPoints.nekrumExteriorProgress then
-+                        fieldPoints.nekrumExteriorEnabled=nativeSessionBlocked==false
-+                    end
-                     if q==95319 then fieldPoints.felflickSessionEnabled=nativeSessionBlocked==false end
-                     if fieldPoints.objectStep and q==fieldPoints.objectStep[1] then fieldPoints.objectDisabled=nativeSessionBlocked end
-                 end
-@@ -5440,7 +5451,11 @@
-                     end
-                 end
-                 if (isDone~=true or repeatHeld) and (h or liveOffer or recordedGiver or carriedLead or locked) then
--                    local failed=h~=nil and safe(Q and Q.IsFailed,q)==true
-+                    local failed=h~=nil and safe(Q and Q.IsFailed,q)
-+                    if q==2991 and fieldPoints.nekrumExteriorProgress then
-+                        fieldPoints.nekrumExteriorNotFailed=failed==false
-+                    end
-+                    failed=failed==true
-                     local dialogReady=h and not failed and q==dialogQuest and (p.kind=="zone"
-                         or p.kind=="dungeon" and eligible and factionOkay and safe(IsInInstance)~=true)
-                     if dialogReady and q==1442 and (currentMap~=1439 or dialogActor~="Thundris Windweaver") then
-@@ -5812,6 +5827,25 @@
-                     score.availableHere=not score.journeyUnavailable and not xpTooLow and (h~=nil or liveOffer~=nil or level>=minLevel)
-                     score.fits=score.availableHere
-                     if p.kind=="dungeon" then score.fits=score.availableHere and level>=p.lo and level<=p.hi end
-+                    -- Capture only the already-open signed exterior progress dialog.
-+                    -- This is not an outdoor quest, payout, map point or new action.
-+                    if q==2991 and dialogReady and fieldPoints.nekrumExteriorProgress and fieldPoints.nekrumExteriorListed
-+                        and fieldPoints.nekrumExteriorEnabled and fieldPoints.nekrumExteriorNotFailed
-+                        and projectedOwner==71346 and side==1 and level==reported and pickupOwner==AT.char
-+                        and currentArea and currentArea.kind=="zone" and rawCurrent==currentMap and currentArea.map==rawCurrent
-+                        and p.id=="dungeon:zul'farrak" and d and d[4]==81 and d[9]==qname and qname=="Nekrum's Medallion"
-+                        and canConsider and isDone==false and listedQuestIDs[q]==true and not hiddenQuestIDs[q]
-+                        and not (retired[q] or field(fieldPoints.duplicateListedQuestIDs,q) or repeatHeld or score.journeyLiveIncomplete
-+                            or score.journeyUnavailable or score.levelingPayoutDelay or score.waitingForWool or score.waitingForSilk)
-+                        and score.fits and score.confirmed and score.journeyTurnInMap==rawCurrent
-+                        and score.journeyDialogActor==dialogActor and not field(field(pickupOwner,"levelGuideTurnIns"),q) then
-+                        local refs=field(AT.ForeverSupplementalTurnInReferences,q)
-+                        local r=type(refs)=="table" and #refs==1 and refs[1]
-+                        if r and r[1]==rawCurrent and r[4]==1 and r[5]==8022 and r[6]==side
-+                            and r[7]=="Thadius Grimshade" and dialogActor==r[7] then
-+                            fieldPoints.levelingOpenExteriorDungeonHandIn=score
-+                        end
-+                    end
-                     if fieldPoints.objectStep and q==fieldPoints.objectStep[1] and canOffer and score.confirmed and score.fits
-                         and fieldPoints.objectPOICount==1 and fieldPoints.objectUnpaid==true
-                         and score.journeyNativePickupPoint and fieldPoints.objectNativeHeld==false and fieldPoints.objectDisabled==false
-@@ -6152,6 +6186,7 @@
-         offerKey=AT.LevelingOfferKey(currentPOIs),microKey=handoffPOIs.microKey,
-         compareOwnedStarts=fieldPoints.compareOwnedStarts,
-         levelingOpenDungeonMenus=fieldPoints.paidDungeonMenuReviews,
-+        levelingOpenExteriorDungeonHandIn=fieldPoints.levelingOpenExteriorDungeonHandIn,
-         completed=completed,historyLoaded=historyLoaded,pendingAccepted=pending,readyTurnInsHere=readyTurnInsHere,readyTurnInsElsewhere=readyTurnInsElsewhere,
-         levelingLocalHeldPhases=levelingLocalHeldPhases,levelingHeldStanding=levelingHeldStanding,retiredPending=retired,hiddenQuestIDs=hiddenQuestIDs,woolPair=woolPair,woolTier=woolTier,silkPair=silkPair,silkTier=silkTier,capturedPOIs=capturedPOIs,capturedReadyPOIs=capturedReadyPOIs,
-         onyxiaNotePrerequisiteUnpaid=fieldPoints.onyxiaParentUnpaid and fieldPoints.onyxiaNoteUnpaid or nil,
-@@ -10300,8 +10335,24 @@
-     local observed=not chainView and not dossier and browseObservedLoot(w,q,place,rows[1])
-     if observed then table.insert(rows,direction and 3 or 2,{kind="description",text=observed}) end
-     if not chainView and w.mode=="dungeons" and place and not q.dungeonExteriorPhase then
--        local steps=AT.GetDungeonGuideWalkthrough(q,place,w.result,dossier)
--        for i=#steps,1,-1 do table.insert(rows,1,steps[i]) end
-+        -- A settled paid reference keeps its historical details, not new directions to do the quest.
-+        local result=w.result
-+        local stamp=result and result.levelingOfferIdentity
-+        local paid=q.dungeonCatalogState=="completed" and q.status=="Completed"
-+            and q.dungeonReference==true and q.held==false and q.confirmed==false
-+            and not (q.dungeonRepeatCycle or q.journeyActiveRepeat or q.journeyFailed or q.journeyUnavailable)
-+            and dossier and dossier.id==q.id and dossier.focus==q.id and dossier.status=="Completed"
-+            and w.selectedQuest==q.id and w.renderedPlaceID==place.id and w.dungeonDossierScopePlace==place.id
-+            and stamp and stamp.owner==AT.char and stamp.owner==w.dungeonDossierOwner
-+            and type(stamp.guid)=="string" and stamp.guid~="" and stamp.guid==w.dungeonDossierGUID
-+            and result.completed and result.completed[q.id]==true and result.listedQuestIDs
-+            and not (result.listedQuestIDs[q.id] or result.hiddenQuestIDs and result.hiddenQuestIDs[q.id]
-+                or result.pendingAccepted and result.pendingAccepted[q.id] or result.retiredPending and result.retiredPending[q.id])
-+            and not w:HasQueuedGuideCensus()
-+        if not paid then
-+            local steps=AT.GetDungeonGuideWalkthrough(q,place,result,dossier)
-+            for i=#steps,1,-1 do table.insert(rows,1,steps[i]) end
-+        end
-     end
-     local rewards=not chainView and AT.GetLevelGuideRewardRows(q.id) or {}
-     if #rewards>0 then
-diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -10737,7 +10737,7 @@
-         self.action:SetShown(hasZones)
-         return catalogFallback,recentProjected
-     end
--    function pane:PaintCatalogJourney(plan,waiting,courier,remoteUnknownZone)
-+    function pane:PaintCatalogJourney(plan,waiting,courier,remoteUnknownZone,localHandIn)
-         local width=self:GetWidth()
-         local compact=width<490
-         local body,note=compact and 77 or 62,compact and 86 or 67
-@@ -10788,6 +10788,17 @@
-             place(cue,self,186,y+1,width-201,36)
-             cue:SetText(("Confirmed offer in %s. XP not reported."):format(remoteUnknownZone))
-             cue.nqtCueShown=true;cue:Show()
-+        elseif localHandIn and width>=440 then
-+            local cue=parent.localDungeonHandInNote
-+            if not cue then
-+                cue=self:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
-+                parent.localDungeonHandInNote=cue
-+                cue:SetJustifyH("LEFT");if cue.SetJustifyV then cue:SetJustifyV("TOP") end
-+                cue:SetWordWrap(true);cue:SetTextColor(unpack(muted))
-+            end
-+            place(cue,self,186,y+1,width-201,36)
-+            cue:SetText(("Ready: %s\nFinish with %s in WoW."):format(localHandIn.name,localHandIn.journeyDialogActor))
-+            cue:Show()
-         end
-     end
-     function pane:PaintNearbyFinish(work,areas)
-@@ -13154,6 +13165,8 @@
-         -- references. Invalidate only the extra sentence, not the card.
-         local cue=areaPicker.remoteUnknownXPNote
-         if cue and cue.nqtCueShown then cue.nqtCueShown=nil;cue:Hide() end
-+        local handIn=areaPicker.localDungeonHandInNote
-+        if handIn and handIn:IsShown() then handIn:Hide() end
-         if self.areaMode~="topZones" or not areaChoice or not focusedArea or areaChoice.id~=focusedArea.id
-             or not (w:IsVisible() and self:IsVisible() and areaPicker:IsVisible()) then return end
-         -- Only remove derived passive rows already on screen. A queued
-@@ -13453,6 +13466,19 @@
-         row.catalogFollowups:Hide();row.catalogUnknown:Hide()
-         row.preview=theme.button(row,"Preview",76,20,0,0,function()
-             if row.area then
-+                -- Let the already-queued paint settle a known stale rank row;
-+                -- do not navigate into a preview of the previous player level.
-+                if frame.areaMode=="topZones" and row.area==row.item and row.area.prospects
-+                    and w:HasQueuedGuideCensus() then
-+                    local stamp=w.result and w.result.levelingOfferIdentity
-+                    if stamp then
-+                        if stamp.owner~=AT.char then return end
-+                        local live=read(AT.GetLiveLevelGuideLevel)
-+                        if id(live) and id(stamp.level) and live~=stamp.level then return end
-+                        local who=characterKey()
-+                        if who and stamp.guid and who~=stamp.guid then return end
-+                    end
-+                end
-                 areaPicker.frontierMode,areaPicker.frontierCache=nil,nil
-                 areaChoice,areaPage,areaNotice=row.area,1,nil;frame:Update()
-             end
-@@ -16585,6 +16611,8 @@
-         if emptyPane then
-             local cue=areaPicker.remoteUnknownXPNote
-             if cue and cue.nqtCueShown then cue.nqtCueShown=nil;cue:Hide() end
-+            local handIn=areaPicker.localDungeonHandInNote
-+            if handIn and handIn:IsShown() then handIn:Hide() end
-             emptyPane.finalMarkerApproach=nil
-             emptyPane:Hide();emptyPane.chapter,emptyPane.autoPrep,emptyPane.autoBag=nil,nil,nil;emptyPane.resume:Hide()
-             emptyPane.nearbyPickup=nil
-@@ -17122,8 +17150,20 @@
-                                 (catalog.object or catalog.prior or courier or stalledWork or reputationWork or recentProjected
-                                     or frame.mainTurnIn or frame.nearbyExteriorPrep)
-                                 and remoteArea and frame:ReadUnknownRemoteOfferCue(remoteArea,remoteCensus) or nil
-+                            local s=w.result
-+                            local stamp=s.levelingOfferIdentity
-+                            local context=frame.activityContextForBoard
-+                            local localHandIn=s.levelingOpenExteriorDungeonHandIn and not waiting and not courier
-+                                and not cue and not stalledWork and not reputationWork
-+                                and not recentProjected and not frame.mainTurnIn and not w:HasQueuedGuideCensus()
-+                                and context and context.aboveBandDungeonPrep~=false
-+                                and not (frame.activityBestArea and frame.activityBestArea.confirmed>0)
-+                                and not (desk and desk.reading) and frame:GetLevelingUnlockScope()
-+                                and stamp and stamp.owner==AT.char and stamp.guid==guideKey
-+                                and stamp.level==s.level and stamp.rawMapID==s.currentMap and s.rawPlayerMap==s.currentMap
-+                                and s.levelingOpenExteriorDungeonHandIn
-                             emptyPane:PaintCatalogJourney(catalog,waiting,courier and not
--                                (stalledWork or reputationWork or recentProjected) and courier or nil,cue)
-+                                (stalledWork or reputationWork or recentProjected) and courier or nil,cue,localHandIn)
-                         end
-                     end
-                 end
+ local function rowCopy(x)
+-    return {id=x.id,title=x.title,zoneKey=x.zoneKey,zoneLabel=x.zoneLabel,level=x.level,source=x.source,observedBuild=x.observedBuild}
++    local identity=searchAttunementFaction[x.id]
++    return {id=x.id,title=x.title,zoneKey=x.zoneKey,zoneLabel=x.zoneLabel,level=x.level,source=x.source,observedBuild=x.observedBuild,
++        factionLabel=identity and identity[1]==x.title and identity[2] or nil}
+ end
+ local searchSnapshotValid,searchListProgress,searchEarnedLedger
+ function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantXP)
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -511,225 +84,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2058
-+## Version: 1.5.2059
+-## Version: 1.5.2059
++## Version: 1.5.2060
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/QuestHUD.lua b/NQT/QuestHUD.lua
---- a/NQT/QuestHUD.lua
-+++ b/NQT/QuestHUD.lua
-@@ -9,7 +9,7 @@
- local ALL_ZONES,ALL_DUNGEONS,QUEST_ITEMS={},{},{}
- local popupOpen,toolbarOpen=false,false
- local visibleAutoTurnIn,renderedNavigationID
--local selectedDungeon
-+local selectedDungeon,selectedDungeonOwner
- local shareOpen,shareJob
- local searchWords,searchOpen={},false
- local itemSearchQuestID,settingItemSearch,itemSearchCollapsed
-@@ -244,7 +244,7 @@
- function AT.GetCachedRankQuestIDs()
-     return logCache and logCache.rows
- end
--local function visibleQuestLog(capture)
-+local function visibleQuestLog(capture,watchMissingIndex)
-     local all,headers={},{}
-     local owner,settings
-     if capture then owner,settings=AT.char,AT.db end
-@@ -256,9 +256,15 @@
-     local exact=capture and type(owner)=="table" and Q==C_QuestLog
-         and knownTotal and knownTotal<=shown and shown<=500 and shown%1==0
-     local header,found=nil,0
-+    local missingIndex
-     for i=1,math.min(shown,500) do
--        local info=call(Q.GetInfo,i)
-+        local info,read
-+        if watchMissingIndex and type(Q.GetInfo)=="function" then
-+            read,info=pcall(Q.GetInfo,i)
-+            if not read then info=nil end
-+        else info=call(Q.GetInfo,i) end
-         local isHeader=field(info,"isHeader")
-+        if read and isHeader==nil and ordinary(info) and info==nil then missingIndex=true end
-         if isHeader==true then
-             header=field(info,"title")
-             local collapsed=field(info,"isCollapsed")
-@@ -280,18 +286,21 @@
-     end
-     local proof=exact and found==knownTotal and rawequal(owner,AT.char) and rawequal(settings,AT.db)
-         and Q==C_QuestLog and {owner=owner,settings=settings,active=all} or nil
--    return all,headers,knownTotal,true,proof
--end
--
--local function allQuestLog(capture)
--    local visible,headers,total,ready,proof=visibleQuestLog(capture)
-+    return all,headers,knownTotal,true,proof,missingIndex
-+end
-+
-+local function allQuestLog(capture,watchMissingIndex)
-+    local visible,headers,total,ready,proof,missingIndex=visibleQuestLog(capture,watchMissingIndex)
-     if not ready then return logCache and logCache.rows or visible,logCache and logCache.total end
-     local found=0
-     for _ in pairs(visible) do found=found+1 end
-     if #headers==0 then
-         local full=not total or found>=total
-+        -- A successful nil indexed read with a known remaining row is not an empty dungeon.
-+        -- Do not bridge explicit accept/removal invalidation or any collapsed/merged packet.
-+        local pending=missingIndex and total and not full and not logDirty
-         logCache={rows=visible,total=total,full=full,attempted=full};logDirty=nil
--        return visible,total,proof
-+        return visible,total,proof,pending
-     end
-     local missing=not total or found<total
-     local scan=missing and (not logCache or not logCache.attempted or logDirty or logCache.total~=total)
-@@ -499,7 +508,9 @@
-         if not bucket then bucket={key=name,name=name,rows={}};result.dungeons[name]=bucket end
-         bucket.rows[row.id]={row=row,kind="dungeon"}
-     end
--    local ownLog,nativeTotal,zoneLog=allQuestLog(captureZoneLog)
-+    local ownLog,nativeTotal,zoneLog,missingIndex=allQuestLog(captureZoneLog,
-+        type(selectedDungeon)=="string" and rawequal(selectedDungeonOwner,AT.char))
-+    result.namedDungeonLogIncomplete=missingIndex
-     for qid,source in pairs(ownLog) do
-         local entry,header,i=source.info,source.header,source.index
-         local title=field(entry,"title") or call(Q.GetTitleForQuestID,qid)
-@@ -7156,10 +7167,19 @@
-     hud.zoneName:SetTextColor(unpack(a.ink))
- 
- 
--    if selectedDungeon and selectedDungeon~=ALL_DUNGEONS and not model.dungeons[selectedDungeon] then selectedDungeon=nil end
-+    local namedDungeonPending
-+    if type(selectedDungeon)=="string" then
-+        if not rawequal(selectedDungeonOwner,AT.char)
-+            or not model.dungeons[selectedDungeon] and not model.namedDungeonLogIncomplete then
-+            selectedDungeon,selectedDungeonOwner=nil,nil
-+        elseif not model.dungeons[selectedDungeon] then
-+            -- Retain only the explicit heading, not an old quest, action, or count.
-+            namedDungeonPending={key=selectedDungeon,name=selectedDungeon,rows={}}
-+        end
-+    end
-     local allZones=not selectedDungeon and viewedZone==ALL_ZONES
-     local currentDungeonView=not selectedDungeon and not viewedZone and model.currentDungeon
--    local selected=selectedDungeon and model.dungeons[selectedDungeon] or currentDungeonView
-+    local selected=selectedDungeon and model.dungeons[selectedDungeon] or namedDungeonPending or currentDungeonView
-         or browseZoneBucket(model,viewedZone) or model.currentOutdoor
-     if selectedDungeon==ALL_DUNGEONS then
-         selected={key=ALL_DUNGEONS,name="All Dungeons",rows={}}
-@@ -7300,7 +7320,8 @@
-             if not row.partyOnly then owned=owned+1 end
-         end
-     end
--    hud.empty:SetText(searching and "No matching quests." or ("No quests" .. (itemView and " with quest items in your bags." or allZones and "." or (" for this " .. groupWord .. "."))))
-+    hud.empty:SetText(searching and "No matching quests." or namedDungeonPending and "Waiting for quest log data."
-+        or ("No quests" .. (itemView and " with quest items in your bags." or allZones and "." or (" for this " .. groupWord .. "."))))
-     hud.empty:SetShown(#progress+#completed==0)
-     hud.empty:ClearAllPoints()
-     hud.empty:SetPoint("TOPLEFT",hud.scroll,"TOPLEFT",11,-16)
-@@ -7585,7 +7606,7 @@
- end
- local function browse(z)
-     viewedZone=z
--    selectedDungeon=nil
-+    selectedDungeon,selectedDungeonOwner=nil,nil
-     popupOpen=false
-     if hud and not call(AT.IsRankQuestItemLayoutLocked) then hud.scroll:SetVerticalScroll(0) end
-     arrange()
-@@ -7801,7 +7822,7 @@
-             popupOpen,toolbarOpen,shareOpen=false,false,false
-             stopSharing()
-             if Share.window then Share.window:Hide() end
--            selectedDungeon,model,logCache,questBagActions,bagQuestItems,pendingItemData=nil,nil,nil,nil,nil,nil
-+            selectedDungeon,selectedDungeonOwner,model,logCache,questBagActions,bagQuestItems,pendingItemData=nil,nil,nil,nil,nil,nil,nil
-             hud:Hide()
-             observedObjectives,highlights,partyRetained,partyTurnedIn={},{},{},{}
-             stopQuestHover()
-@@ -7820,7 +7841,7 @@
-     if pos~=currentZone or instanceKey~=currentDungeon then
-         currentZone,currentDungeon=pos,instanceKey
-         if viewedZone~=ALL_ZONES then viewedZone=nil end
--        if selectedDungeon~=ALL_DUNGEONS then selectedDungeon=nil end
-+        if selectedDungeon~=ALL_DUNGEONS then selectedDungeon,selectedDungeonOwner=nil,nil end
-         popupOpen=false
-         hud.zoneMenuScroll:SetVerticalScroll(0)
-         hud.scroll:SetVerticalScroll(0)
-@@ -8281,6 +8302,7 @@
-     hud.zoneMenu,hud.zoneMenuScroll,hud.zoneMenuContent,hud.zoneRows=menu,menuScroll,menuContent,{}
-     hud.selectDungeon=function(key)
-         viewedZone,selectedDungeon,popupOpen=nil,key,false
-+        selectedDungeonOwner=type(key)=="string" and AT.char or nil
-         if key~=ALL_DUNGEONS then lifecycle.leaveGlobalTextSearch() end
-         if not call(AT.IsRankQuestItemLayoutLocked) then hud.scroll:SetVerticalScroll(0) end
-         arrange()
-diff --git a/NQT/TownServices.lua b/NQT/TownServices.lua
---- a/NQT/TownServices.lua
-+++ b/NQT/TownServices.lua
-@@ -1206,7 +1206,8 @@
- local function renderResultRows()
-     if not activeResults then return end
-     local list,count,resultColumn,map=activeResults.list,activeResults.count,activeResults.width,activeResults.map
--    local lastConfirmed=list.lastConfirmed
-+    local priorCapitalPending=activeResults.priorCapitalPending
-+    local lastConfirmed=list.lastConfirmed or priorCapitalPending
-     local first,shown=1,count
-     if activeResults.reuse then
-         local offset=call(listScroll.GetVerticalScroll,listScroll)
-@@ -1284,9 +1285,12 @@
-             or b.result.distantMerchant) and GameTooltip
-             and GameTooltip.IsOwned and GameTooltip:IsOwned(b) then GameTooltip:Hide() end
-         b.title:SetText(r.name)
--        if not lastConfirmed or b.result~=r then
-+        if not lastConfirmed or b.result~=r or priorCapitalPending then
-             local area
--            if not lastConfirmed then
-+            if priorCapitalPending then
-+                local recordedCity=cities[r.map]
-+                area=recordedCity and recordedCity.name
-+            elseif not lastConfirmed then
-                 if r.additionalMerchant then
-                     -- An added fallback row must not trigger extra native map lookups.
-                     local knownCity=cities[r.map]
-@@ -1389,6 +1393,7 @@
-         if not searching then selected,selectedGroup,results=nil,nil,nil end
-         showUnavailable=false
-     end
-+    local priorCapitalPending
-     if searching then
-         local taxi=call(UnitOnTaxi,"player")
-         local inTransit=taxi==true
-@@ -1423,6 +1428,17 @@
-                 results=nil
-             end
-             if selected and (changed or searchInTransit) then refreshSearch() end
-+        end
-+        local scope=results and results.searchScope
-+        if taxi==false and instance==false and searchRetries and scope and scope.character
-+            and scope.db==AT.db and scope.character==AT.char and scope.maps==C_Map
-+            and scope.role==selected and scope.group==selectedGroup and scope.faction>0
-+            and finite(map) and finite(scope.best) and map~=scope.best
-+            and map==capital and map==chart and scope.best==scope.capital and scope.best==scope.chart
-+            and cities[map] and cities[scope.best] and cities[map].side==scope.faction
-+            and cities[scope.best].side==scope.faction and not point(chart,x,y) then
-+            -- Retained distances belong to the previous capital, not the current pose.
-+            priorCapitalPending=true
-         end
-         searchInTransit=inTransit
-     end
-@@ -1570,7 +1586,7 @@
-     local list=showingResults and results or {}
-     local shown=searching and #list or math.min(#list,140)
-     local reuse=searching and shown>0
--    activeResults={list=list,count=shown,reuse=reuse,width=resultColumn,map=map}
-+    activeResults={list=list,count=shown,reuse=reuse,width=resultColumn,map=map,priorCapitalPending=priorCapitalPending}
-     listBody:SetHeight(math.max(1,shown*39))
-     -- The range may change after ranking or resizing. Keep the offset valid
-     -- before binding the buttons, so a retained bottom scroll cannot go blank.
-@@ -1587,7 +1603,8 @@
-     status:ClearAllPoints()
-     status:SetPoint("BOTTOMLEFT",body,"BOTTOMLEFT",1,7)
-     status:SetPoint("BOTTOMRIGHT",body,"BOTTOMRIGHT",showingResults and -67 or -13,7)
--    if showingResults and list.lastConfirmed then status:SetText("Last confirmed · "..(searchInTransit and "Waiting for landing" or "Updating position"))
-+    if showingResults and (list.lastConfirmed or priorCapitalPending) then
-+        status:SetText("Last confirmed · "..(searchInTransit and "Waiting for landing" or "Updating position"))
-     elseif searching and selected and #list==0 then status:SetText(searchError or "No verified match.")
-     elseif tracked then status:SetText("Tracking: "..(tracked.name or "Town service"))
-     elseif selected and (not results or #results==0) then status:SetText(searching and searchError or "No verified destination nearby.")
