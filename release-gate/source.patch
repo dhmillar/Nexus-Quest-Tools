@@ -1,75 +1,95 @@
-diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -6992,6 +6992,18 @@
-             local stamp=s.levelingOfferIdentity
-             local src=type(a.sources)=="table" and a.sources[item.id]
-             local q=src and src.quest
-+            -- A work-area ranking can still start on a different chart.
-+            -- Reuse the sole already-witnessed origin, not the work chart
-+            -- or a second candidate, for the same cold-offer disclosure.
-+            local splitOrigin=item.crossChartWork and a.here==true and a.map==exteriorScene
-+                and self.localArea==a and a.confirmed==1 and a.preferredCount==1 and not a.firstHere
-+                and item.crossChartWork==a.name and item.offerPlaceName and e.coords
-+                and type(e.map)=="number" and e.map>0 and e.map~=exteriorScene
-+                and src and src.offerMap==e.map and src.offerPlaceID=="zone:"..e.map
-+            if splitOrigin then
-+                local point=q and q.levelingOfferPoints and q.levelingOfferPoints[src.offerPlaceID]
-+                splitOrigin=type(point)=="table" and point.map==e.map and point.x==e.x and point.y==e.y
+diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -21464,6 +21464,22 @@
+             w.browseDormantPrep=check and {result=r,scope=scope,place=p.id,quest=q,check=check,moneyCheck=moneyCheck} or nil
+         end
+     end
++    function w:GetDormantDungeonPrepForHost()
++        local saved=self.browseDormantPrep
++        local search=self.questSearchPanel
++        if not (saved and self.mode=="questSearch" and search) then return end
++        if search:IsVisible() then return saved end
++        -- Leveling can cover Search without replacing the Guide result.
++        -- Carry only the exact preparation sources already captured by Browse.
++        local view,r=self.batchView,self.result
++        local gnomeregan=saved.place=="dungeon:gnomeregan" and (saved.quest==2930 or saved.quest==2951)
++            and saved.check==AT.CheckGnomereganGateBagChange
++        local scholomance=saved.place=="dungeon:scholomance" and saved.quest==nil and saved.moneyCheck==nil
++            and saved.check==AT.CheckScholomanceDoorBagChange
++        if (gnomeregan or scholomance) and r and r==saved.result
++            and r.levelingOfferIdentity==saved.scope and saved.scope.owner==AT.char
++            and view and view.areaMode=="leveling" and view:IsVisible() then return saved,true end
++    end
+     local function rememberCurrentBrowseTab()
+         -- Only the explicit choice belongs to the tab; an automatically
+         -- displayed row, a Journey selection, or a route never does.
+@@ -21501,16 +21517,17 @@
+     for _,d in ipairs(tabs) do
+         local mode=d[1]
+         w.tabs[mode]=button(w.sectionNav,d[2],d[3],21,0,0,function()
+-            local dormantPrep=w.mode=="questSearch" and w.questSearchPanel and w.questSearchPanel:IsVisible()
+-                and w.browseDormantPrep
++            local dormantPrep,prepViaLeveling=w:GetDormantDungeonPrepForHost()
+             w.browseDormantPrep=nil
+             -- Dungeon recommendations depend on level bands. An explicit
+             -- tab click can precede the queued level-up redraw.
+-            if mode=="dungeons" and (w:HasQueuedGuideCensus() or w:HasGuideLevelChanged()
+-                or w.HasJourneyLocationChanged and w:HasJourneyLocationChanged()
+-                or w.HasJourneyCapacityOpened and w:HasJourneyCapacityOpened()
+-                or dungeonBrowsePhaseChanged(mode))
+-                and not w:RefreshJourneyEvidence() then return end
++            local drillMap
++            if mode=="dungeons" then
++                local refresh=w:HasQueuedGuideCensus() or w:HasGuideLevelChanged()
++                if not refresh and w.HasJourneyLocationChanged then refresh,drillMap=w:HasJourneyLocationChanged() end
++                if (refresh or w.HasJourneyCapacityOpened and w:HasJourneyCapacityOpened()
++                    or dungeonBrowsePhaseChanged(mode)) and not w:RefreshJourneyEvidence() then return end
 +            end
-             coldRemote=rank==1 and cap and cap>0 and exteriorScene and exteriorScene==s.currentMap
-                 and s==self.census and stamp and stamp.owner==AT.char and stamp.guid==self.mapCharacter
-                 and stamp.rawMapID==exteriorScene and s.currentPlaceID=="zone:"..exteriorScene
-@@ -6999,14 +7011,15 @@
-                 and not (frame.localOffersPending or frame.dungeonManualOwner
-                     or reading or selected or direct or deliberate or self.focus or self.preview or self.followHere
-                     or self.chosen or self.roadbook or self.chapterRun or self.legChoice or self.localPickup
--                    or self.localArea and (self.localArea.confirmed or 0)>0)
--                and a.kind=="zone" and not a.here and a.map==e.map and e.map~=exteriorScene
-+                    or self.localArea and (self.localArea.confirmed or 0)>0 and not splitOrigin)
-+                and a.kind=="zone" and (splitOrigin or not a.here and a.map==e.map and e.map~=exteriorScene
-+                    and not item.crossChartWork and src and src.offerPlaceID==a.id)
-                 and item.actionable and item.action=="pick_up"
--                and not (item.fee or item.objectStarter or item.partyDeferred or item.groupAdvice or item.delivery or item.crossChartWork
-+                and not (item.fee or item.objectStarter or item.partyDeferred or item.groupAdvice or item.delivery
-                     or item.completionWindow or item.reputationGoal or item.materialsReady)
-                 and q and q.id==item.id and q.confirmed and not q.held and q.status=="Pick up"
--                and src.offerMap==e.map and src.offerPlaceID==a.id and q.journeyOffers
--                and q.journeyOffers[a.id]=="map_offer"
-+                and src.offerMap==e.map and q.journeyOffers
-+                and q.journeyOffers[src.offerPlaceID]=="map_offer"
+             if mode=="zones" and w.HasSelectedZoneReadyChanged
+                 and w:HasSelectedZoneReadyChanged(rememberedBrowseArea(mode))
+                 and not w:RefreshJourneyEvidence() then return end
+@@ -21538,6 +21555,7 @@
+             -- Browse paint. If the census was rebuilt its new cache is enough.
+             if dormantPrep and (dormantPrep.dirty or dormantPrep.moneyDirty) and w.result==dormantPrep.result
+                 and w.result.levelingOfferIdentity==dormantPrep.scope and dormantPrep.scope.owner==AT.char
++                and (not prepViaLeveling or positive(drillMap) and drillMap==dormantPrep.scope.rawMapID)
+                 and dormantPrep.place==w.selection and dormantPrep.quest==(choice and choice.id)
+                 and (not choice or choice.owner==AT.char and choice.guid==dormantPrep.scope.guid)
+                 and dormantPrep.scope.guid==safe(UnitGUID,"player")
+@@ -21571,7 +21589,7 @@
+         if not normalized and type(result.currentPlaceID)=="string" and result.currentPlaceID:match("^dungeon:") and positive(raw) then
+             normalized=raw
          end
-         local bandText=id(a.lo) and id(a.hi) and ("  /  Lv %d-%d"):format(a.lo,a.hi) or ""
-         local scope=self.chosen and self.chosen.id==a.id and self.chosen.scope
-@@ -17435,6 +17448,15 @@
+-        return normalized~=result.currentMap
++        return normalized~=result.currentMap,raw
+     end
+     function w:HasRenderedDungeonDialogPickupArea()
+         local d,b=self.dungeonDossier,self.mapButton
+@@ -23083,9 +23101,8 @@
+             return
          end
-         pageBack:SetShown(areaPage>1);pageNext:SetShown(areaPage<maxPage)
-         chooseAreas:SetShown(selected~=nil and not planner);browseArea:SetShown(selected~=nil and not prospectView)
-+        -- Only replace the ordinary Preview hint. A displayed pickup
-+        -- may be confirmed without a readable count of free log slots.
-+        local previewCapacity = top and selected and selected.prospects and areaChoice
-+            and areaChoice.id==selected.id and knownLocation and not (contextHint or areaNotice or firstStep
-+                or areaPicker.frontierMode) and w.result==prospectCensus and w.result.pickupCapacity=="unknown"
-+            and w.result.levelingOfferIdentity
-+        if previewCapacity and not (guideKey and previewCapacity.owner==AT.char and previewCapacity.guid==guideKey
-+            and previewCapacity.level==level and previewCapacity.rawMapID==w.result.currentMap
-+            and previewCapacity.rawMapID==w.result.rawPlayerMap) then previewCapacity=nil end
-         for i,row in ipairs(list) do
-             local item=i<=areaPageSize and output[(areaPage-1)*areaPageSize+i] or nil
-             row.area=selected or item
-@@ -17584,6 +17606,12 @@
-                         and comparison:RecordedNoticePayee(selected,item,w.result,guideKey)
-                     local prior=top and areaChoice and areaChoice.id==selected.id
-                         and frame:PassivePreviewPrior(selected,item,w.result,guideKey)
-+                    if previewCapacity and item.action=="pick_up" and item.actionable==true
-+                        and not (prior or noticePayee or item.recordedDetail) and record and record.quest.id==item.id
-+                        and record.quest.confirmed==true and record.quest.waitingForSpace=="unknown" then
-+                        previewCapacity=nil
-+                        areaHint:SetText("Check quest-log space first. Recorded starts are unconfirmed.")
-+                    end
-                     if prior then row.detail:SetWidth(math.max(200,canvas:GetWidth()-56)) end
-                     row.detail:SetText(prior and ("Finish "..prior.." first"..xp)
-                         or item.recordedDetail or noticePayee or not selected.prospects and item.action=="investigate" and ("Check with "..item.giver.." | Offer unconfirmed")
+         if event=="PLAYER_MONEY" then
+-            local dormantPrep=w.browseDormantPrep
+-            if dormantPrep and dormantPrep.moneyCheck and w:IsShown() and w.mode=="questSearch"
+-                and w.questSearchPanel and w.questSearchPanel:IsVisible() and dormantPrep.result==w.result
++            local dormantPrep=w:GetDormantDungeonPrepForHost()
++            if dormantPrep and dormantPrep.moneyCheck and w:IsShown() and dormantPrep.result==w.result
+                 and dormantPrep.scope==w.result.levelingOfferIdentity and dormantPrep.scope.owner==AT.char then
+                 dormantPrep.moneyDirty=true -- no coin or quest reads while Browse is covered
+             end
+@@ -23112,9 +23129,8 @@
+             safe(AT.InvalidateLevelGuideBagStarts)
+             local result=w.result
+             if w:IsShown() and result then
+-                local dormantPrep=w.browseDormantPrep
+-                if dormantPrep and w.mode=="questSearch" and w.questSearchPanel and w.questSearchPanel:IsVisible()
+-                    and dormantPrep.result==result and dormantPrep.scope==result.levelingOfferIdentity
++                local dormantPrep=w:GetDormantDungeonPrepForHost()
++                if dormantPrep and dormantPrep.result==result and dormantPrep.scope==result.levelingOfferIdentity
+                     and dormantPrep.scope.owner==AT.char then
+                     dormantPrep.dirty=true -- no bag reads while Browse is covered
+                 end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -77,8 +97,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2083
-+## Version: 1.5.2084
+-## Version: 1.5.2084
++## Version: 1.5.2085
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
