@@ -1,4 +1,4 @@
-## Dungeon Guide
-- Blackrock Depths: A Taste of Flame now names either valid prerequisite when both remain unfinished.
-- Blackmaw Hold: Quest Search and Dungeon Chain now show the correct earlier quest for each faction.
-- City of Dalaran: existing older-client chain options now label faction restrictions. Current-client eligibility, XP and routing are unchanged.
+## Quest Search and Level Guide
+- Added Alliance and Horde labels to 33 verified same-name quest pairs so players can tell the two entries apart before clicking.
+- Restored ready-to-turn-in guidance on the current Forever client for A Host of Evil and The Coldbringer’s Eye when the game's own quest evidence confirms completion.
+- Quest order, completion history, XP, and routing behavior are unchanged.

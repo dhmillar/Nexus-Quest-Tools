@@ -1,152 +1,155 @@
 diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -10497,9 +10497,8 @@
-                 or result.pendingAccepted and result.pendingAccepted[q.id] or result.retiredPending and result.retiredPending[q.id])
-             and not w:HasQueuedGuideCensus()
-         if not paid and not q.dungeonBrowseCheckingLog then
--            -- A known unpaid, single signed predecessor is the next step,
--            -- not the locked child's pickup, objectives or return.
--            local priorLabel
-+            -- Show a known unpaid prerequisite before the locked child's steps.
-+            local priorLabel,alternativeLabel
-             if q.dungeonCatalogState=="locked" and q.dungeonHardPrior=="unpaid_dungeon_prior"
-                 and q.dungeonNeedsPrior==true and q.dungeonReference==true and q.held==false and q.confirmed==false
-                 and dossier and dossier.id==q.id and dossier.focus==q.id and dossier.status=="Prerequisite needed"
-@@ -10516,9 +10515,22 @@
-                     if type(name)=="string" and name~="" then
-                         priorLabel=name~=q.name and name or ("the previous %s (#%d) quest"):format(name,prior[1])
-                     end
--                end
--            end
--            if priorLabel then
-+                elseif q.id==4024 and prior and q.dungeonPrior==prior and #prior==2
-+                    and prior[1]==4022 and prior[2]==4023 then
-+                    local edges=dossier.chain and dossier.chain.incoming[q.id]
-+                    -- The existing rule and the already drawn chain must agree.
-+                    if edges and #edges==2 and edges[1].from==4022 and edges[2].from==4023
-+                        and edges[1].kind=="hard_any" and edges[2].kind=="hard_any"
-+                        and edges[1].group=="dungeon:4024" and edges[2].group==edges[1].group
-+                        and edges[1].optionSide==nil and edges[2].optionSide==nil
-+                        and edges[1].targetSide==nil and edges[2].targetSide==nil then
-+                        alternativeLabel="Turn in either earlier A Taste of Flame quest (#4022 or #4023) before taking this dungeon quest."
-+                    end
+@@ -8632,7 +8632,7 @@
+         and (not expectedTitle or not (field(row,"isTask")==true or not plain(row.isTask))
+             and field(row,"title")==expectedTitle)
+         and safe(Q and Q.IsOnQuest,qid)==true
+-    return held,held and row or nil
++    return held,held and row or nil,held and i or nil
+ end
+ 
+ -- Exact named Forever 71139 QuestObjective type-19 records (Efficient
+@@ -13235,7 +13235,7 @@
+ function AT.GetHeldDungeonExteriorHandoff(qid,censusChart,censusLevel,stockOwner,stockGUID)
+     local spec=dungeonExteriorHandoffs[qid]
+     if not spec then return end
+-    local held,log=exactVisibleProgressHold(qid)
++    local held,log,logIndex=exactVisibleProgressHold(qid)
+     if not held then return end
+     local faction=safe(UnitFactionGroup,"player")
+     if (faction~="Alliance" and faction~="Horde") or spec[2] and faction~=spec[2] then return end
+@@ -13255,10 +13255,15 @@
+             return plain(frame) and (type(frame)=="table" or type(frame)=="userdata")
+                 and safe(frame.IsVisible,frame)==false
+         end
++        -- QuestInfo on 71542 does not document an isComplete field.
++        -- An absent extra is not a conflict when the indexed stock row,
++        -- typed Ready and every exact objective already corroborate it.
++        local complete=plain(log) and rawget(log,"isComplete")
+         if field(d,4)==81 and positive(field(d,1)) and positive(censusLevel) and censusLevel>=d[1]
+             and field(log,"title")==field(d,9) and field(log,"level")==field(d,2)
+             and field(log,"isHeader")==false and field(log,"isHidden")==false and field(log,"isTask")==false
+-            and (field(log,"isComplete")==true or field(log,"isComplete")==1)
++            and plain(complete) and (complete==true or complete==1
++                or (complete==nil and getmetatable(log)==nil and field(log,"questLogIndex")==logIndex))
+             and knownClosed(_G.QuestFrame) and knownClosed(_G.GossipFrame)
+             and safe(UnitExists,"npc")==false and safe(UnitExists,"questnpc")==false
+             and safe(Q.IsQuestFlaggedCompleted,qid)==false and safe(Q.IsQuestDisabledForSession,qid)==false
+diff --git a/NQT/LevelGuideQuestSearch.lua b/NQT/LevelGuideQuestSearch.lua
+--- a/NQT/LevelGuideQuestSearch.lua
++++ b/NQT/LevelGuideQuestSearch.lua
+@@ -2282,7 +2282,8 @@
+                 local group=s(raw.zoneKey,nil) or (idOf(raw.zoneKey) and raw.zoneKey) or "unknown"
+                 picks[#picks+1]={id=raw.id,title=s(raw.title,("Quest #%d"):format(raw.id)),zoneKey=group,
+                     source=s(raw.source,nil),observedBuild=idOf(raw.observedBuild),zoneLabel=s(raw.zoneLabel,"Unknown area"),level=idOf(raw.level),
+-                    factionLabel=s(raw.factionLabel,nil),completed=raw.completed==true,currentPaidRepeat=raw.currentPaidRepeat==true or nil}
++                    factionLabel=s(raw.factionLabel,nil),branchFaction=s(raw.branchFaction,nil),
++                    completed=raw.completed==true,currentPaidRepeat=raw.currentPaidRepeat==true or nil}
+             end
+             if #picks>=self.resultCap then break end
+         end
+@@ -2408,7 +2409,14 @@
+                 if held then textAt(r.completedMark,r,width-71,21,63,15,"In log")
+                 else textAt(r.completedMark,r,width-99,3,91,17,hit.completed and "- Completed" or "") end
+                 r.completedMark:SetShown(hit.completed or held)
+-                textAt(r.meta,r,9,21,width-17-(held and 70 or 0),15,meta)
++                local metaWidth=width-17-(held and 70 or 0)
++                local side=hit.branchFaction
++                if not hit.factionLabel and (side=="Alliance" or side=="Horde") then
++                    local tagged=side.."  /  "..meta
++                    local pixels=invoke(r.meta.GetUnboundedStringWidthForText,r.meta,tagged)
++                    if payload(pixels,"number") and pixels>0 and pixels+6<=metaWidth then meta=tagged end
 +                end
-+            end
-+            if alternativeLabel then
-+                table.insert(rows,1,{kind="description",text=alternativeLabel})
-+            elseif priorLabel then
-                 table.insert(rows,1,{kind="description",text="Turn in "..priorLabel.." before taking this dungeon quest."})
-             else
-                 local steps=AT.GetDungeonGuideWalkthrough(q,place,result,dossier)
-diff --git a/NQT/LevelGuideDungeonQuestDetail.lua b/NQT/LevelGuideDungeonQuestDetail.lua
---- a/NQT/LevelGuideDungeonQuestDetail.lua
-+++ b/NQT/LevelGuideDungeonQuestDetail.lua
-@@ -189,7 +189,8 @@
- local function buildChain(q,cache,place)
-     if cache.root==q and cache.chain then return cache.chain end
-     local chain=call(AT.GetLevelGuideQuestSearchChain,q,cache.snapshot)
--    local filtered={list={},byID={},incoming={},coverage=get(chain,"chainCoverage"),cycle=get(chain,"hasCycle")}
-+    local filtered={list={},byID={},incoming={},coverage=get(chain,"chainCoverage"),cycle=get(chain,"hasCycle"),
-+        characterSide=get(chain,"characterSide")}
-     for _,row in ipairs(get(chain,"nodes") or {}) do
-         local n=id(get(row,"id"))
-         if n and get(row,"source")~="internal" then
-@@ -206,7 +207,8 @@
-     for _,edge in ipairs(get(chain,"edges") or {}) do
-         if paths[edge.kind] and filtered.byID[edge.from] and filtered.byID[edge.to] then
-             local t=filtered.incoming[edge.to] or {};filtered.incoming[edge.to]=t
--            t[#t+1]={from=edge.from,kind=edge.kind,group=edge.group}
-+            t[#t+1]={from=edge.from,kind=edge.kind,group=edge.group,
-+                optionSide=get(edge,"optionSide"),targetSide=get(edge,"targetSide")}
-             if edge.kind=="hard_any" then
-                 filtered.byID[edge.from].earnedAlternative=true
-                 filtered.byID[edge.to].earnedAlternative=true
-@@ -648,6 +650,37 @@
-             record[1],from,record[2],to)
-     end
- end
-+local chainFactionName={[1]="Alliance",[2]="Horde"}
-+local function dungeonAlternativeText(options,characterSide)
-+    local scoped,target,mixed=false,nil,false
-+    for _,v in ipairs(options) do
-+        local e=v.edge
-+        if e.optionSide~=nil or e.targetSide~=nil then scoped=true end
-+        if e.targetSide~=nil then
-+            if target~=nil and target~=e.targetSide then mixed=true end
-+            target=e.targetSide
-+        end
-+    end
-+    local character=chainFactionName[characterSide]
-+    local foreign=not mixed and character and chainFactionName[target] and target~=characterSide
-+    local prefix="One of these: "
-+    local names={}
-+    local matches=false
-+    for _,v in ipairs(options) do
-+        local side=v.edge.optionSide
-+        local label=chainFactionName[side]
-+        matches=matches or side==nil or side==0 or (character and side==characterSide)
-+        local unavailable=not mixed and character and not foreign and label and side~=characterSide
-+        names[#names+1]=label and (v.name.." ("..label..(unavailable and ", not applicable" or "")..")") or v.name
-+    end
-+    if scoped then
-+        if foreign then prefix=chainFactionName[target].." only. Recorded options: "
-+        elseif mixed or not character then prefix="Faction scope unverified. Recorded options: "
-+        elseif not matches then prefix="No option for "..character.." shown: "
-+        else prefix="Options for "..character..": " end
-+    end
-+    return prefix..table.concat(names," / ")
-+end
- function AT.GetDungeonDossierChainText(chain,node)
-     if not (chain and node) then return end
-     local context={}
-@@ -656,12 +689,12 @@
-         local name=("#%d %s"):format(e.from,chain.byID[e.from].title)
-         if e.kind=="hard_any" then
-             local key=e.group or tostring(node.id)
--            local list=alternative[key] or {};alternative[key]=list;list[#list+1]=name
-+            local list=alternative[key] or {};alternative[key]=list;list[#list+1]={name=name,edge=e}
-         else context[#context+1]=paths[e.kind]..": "..name end
-     end
-     local keys={}
-     for k in pairs(alternative) do keys[#keys+1]=k end
-     table.sort(keys,function(a,b)return tostring(a)<tostring(b)end)
--    for _,k in ipairs(keys) do context[#context+1]="One of these: "..table.concat(alternative[k]," / ") end
-+    for _,k in ipairs(keys) do context[#context+1]=dungeonAlternativeText(alternative[k],chain.characterSide) end
-     return node.dungeonScopeStatus or stateText[node.status] or stateText.unknown, #context>0 and table.concat(context,"\n") or nil
- end
++                textAt(r.meta,r,9,21,metaWidth,15,meta)
+                 priorZone=hit.zoneKey
+             end
+         end
 diff --git a/NQT/LevelGuideQuestSearchData.lua b/NQT/LevelGuideQuestSearchData.lua
 --- a/NQT/LevelGuideQuestSearchData.lua
 +++ b/NQT/LevelGuideQuestSearchData.lua
-@@ -475,6 +475,28 @@
-             end
-         end
-     end
-+    -- Blackmaw Hold: the published OR list spans two different faction
-+    -- versions. Native 71542 masks and direct handoffs leave exactly one
-+    -- same-faction predecessor for each current Search record.
-+    -- QuestieDB Forever fixes 1963b936 and relation traces a4c54254;
-+    -- Efficient Games 71542 quest identity, CC BY 4.0 (blob dd30620f).
-+    do
-+        local function blackmawRow(q,name,zone,tag,mask)
-+            local row,record=byID[q],base[q]
-+            return row and row.source=="catalog" and row.title==name and record
-+                and record[1]==45 and record[2]==55 and record[3]==zone
-+                and record[4]==tag and record[5]==mask and record[9]==name
-+        end
-+        local function blackmawRequired(from,to,mask)
-+            if blackmawRow(from,"Beneath Nordrassil",16,0,mask)
-+                and blackmawRow(to,"Get to the Roots of It",16554,81,mask) then
-+                prerequisite(from,to,"hard_all")
-+                observedPaid[from..":"..to]=true
-+            end
-+        end
-+        blackmawRequired(92345,92344,"55155555b1354c4d") -- Alliance
-+        blackmawRequired(92346,92343,"aa2aaaaa4e0ab3b2") -- Horde
+@@ -320,6 +320,73 @@
+ for faction,series in ipairs(searchAttunements) do
+     for _,q in ipairs(series) do searchAttunementFaction[q[1]]={q[2],faction==1 and "Alliance" or "Horde"} end
+ end
++-- Recorded branch identities, not an offer/eligibility gate. Efficient Games,
++-- CC BY 4.0, Forever 71542 quest facts at ebe76f0ddf54b82c08dbe45041d953bece0995ca.
++-- Only two otherwise identical current Search rows with opposite exact masks.
++local sameTitleFaction={
++    [1200]={6561,"Alliance","Blackfathom Villainy",719,27},
++    [3369]={3370,"Horde","In Nightmares",17,25},
++    [4986]={4987,"Alliance","Glyphed Oaken Branch",28,56},
++    [6028]={6029,"Alliance","The Everlook Report",618,52},
++    [8929]={8930,"Alliance","In Search of Anthion",139,60},
++    [78916]={78917,"Alliance","The Heart of the Void",719,25},
++    [86611]={86612,"Alliance","Stag Lord's Bauble",361,55},
++    [89001]={91488,"Alliance","Home on the Range",16,48},
++    [89013]={91608,"Alliance","Gettin' Buzzed",16,48},
++    [89015]={91611,"Alliance","Deadliest Catch",16,56},
++    [90813]={91607,"Alliance","Pay Dirt!",16,53},
++    [91688]={95248,"Alliance","To the Summit of Eternity",616,59},
++    [92343]={92344,"Horde","Get to the Roots of It",16554,55},
++    [92345]={92346,"Alliance","Beneath Nordrassil",16,55},
++    [92433]={97119,"Alliance","Now We're Cooking",616,57},
++    [92449]={95026,"Alliance","Blight No More",616,58},
++    [92458]={96984,"Alliance","Heart of Disruption",16544,33},
++    [92591]={92592,"Alliance","Final Death",616,59},
++    [92609]={95027,"Horde","Feathers in Flight",616,57},
++    [92646]={93835,"Horde","Confront Lorthuna",16593,12},
++    [93224]={93225,"Alliance","Carved Centaur Totems",405,40},
++    [94532]={94678,"Horde","Gnoll Infestation",16591,38},
++    [94745]={94889,"Horde","Carving a Path",16591,44},
++    [94768]={94890,"Horde","Bring Me His Head",16591,46},
++    [94968]={94982,"Horde","Eye of Mugg",16842,45},
++    [94972]={94984,"Horde","Tome of Twilight",16842,44},
++    [94973]={94980,"Horde","Krol'dok Moulding",16842,41},
++    [95059]={95062,"Alliance","Frazzlespark's Crate",16591,36},
++    [95935]={95936,"Alliance","Hail the Dragonslayer",16591,43},
++    [95983]={96103,"Alliance","A Feast for Buzzards",16591,38},
++    [95984]={96104,"Alliance","Song of the Strider",16591,39},
++    [95991]={95992,"Alliance","WANTED: Ghostmaw",16591,42},
++    [97173]={97198,"Alliance","Blackmaw Magic",16554,59},
++}
++local sameTitleFactionBuild
++local function factionBranchScope()
++    if sameTitleFactionBuild~=nil then return sameTitleFactionBuild end
++    local get=GetBuildInfo
++    local ok,version,build
++    if plain(get) and type(get)=="function" then ok,version,build=pcall(get) end
++    sameTitleFactionBuild=not not (ok and plain(version) and version=="1.60.1"
++        and plain(build) and (build==71542 or build=="71542") and call(GetLocale)=="enUS")
++    return sameTitleFactionBuild
++end
++local function annotateFactionBranches(found,total,offset,input)
++    if offset~=0 or total~=2 or #found~=2 then return end
++    local a,b=found[1],found[2]
++    local pair=sameTitleFaction[a.id]
++    if not (pair and b.id==pair[1] and a.source=="catalog" and b.source=="catalog"
++        and a.title==pair[3] and b.title==a.title and input:lower()==a.title:lower()
++        and a.level==pair[5] and b.level==a.level and a.zoneKey==b.zoneKey and a.zoneKey~="unknown") then return end
++    local base=AT.ForeverLevelGuideQuests
++    local first,second=field(base,a.id),field(base,b.id)
++    local alliance,horde="55155555b1354c4d","aa2aaaaa4e0ab3b2"
++    local opposite=pair[2]=="Alliance" and "Horde" or "Alliance"
++    if field(first,9)==a.title and field(second,9)==b.title
++        and field(first,3)==pair[4] and field(second,3)==pair[4]
++        and field(first,2)==pair[5] and field(second,2)==pair[5]
++        and field(first,5)==(pair[2]=="Alliance" and alliance or horde)
++        and field(second,5)==(opposite=="Alliance" and alliance or horde) and factionBranchScope() then
++        a.branchFaction,b.branchFaction=pair[2],opposite
 +    end
-     for to,links in pairs(db.QuestSearchRecordedRelations or {}) do
-         for _,link in ipairs(links) do
-             local from,kind=link[1],link[2]
++end
+ local cache
+ local function build()
+     if cache then return cache end
+@@ -627,6 +694,7 @@
+         end
+         if #found==limit then break end
+     end
++    annotateFactionBranches(found,total,offset,input)
+     local zones={}
+     for i,z in ipairs(c.zones) do zones[i]={key=z.key,label=z.label,count=z.count} end
+     local relevantEdges
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -154,8 +157,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2073
-+## Version: 1.5.2074
+-## Version: 1.5.2074
++## Version: 1.5.2075
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
