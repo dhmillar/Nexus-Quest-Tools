@@ -64,7 +64,7 @@ local function knownRules(extension)
     local n=tonumber(build)
     if supportedBuilds[n] then return true end
     if extension and extension[n] then return true,true end
-    return false
+    return false,nil,n
 end
 local function itemPayload(link)
     if not text(link) then return end
@@ -88,6 +88,90 @@ local function norm(s)
     if not text(s) then return end
     local out=s:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""):gsub("^%s+",""):gsub("%s+$","")
     if out~="" then return out end
+end
+-- Forever 71542: new absence authority only. Ordinary equipped items
+-- must supply a real link with its fixed item fields, not a chat preview.
+local function empty71542Payload(link)
+    if not plain(link) or not text(link) then return end
+    local payload,name=link:match("^|c%x%x%x%x%x%x%x%x|Hitem:([^|]+)|h%[([^|]+)%]|h|r$")
+    if not payload then payload,name=link:match("^|cnIQ%d+:?|Hitem:([^|]+)|h%[([^|]+)%]|h|r$") end
+    if not payload then payload,name=link:match("^|Hitem:([^|]+)|h%[([^|]+)%]|h$") end
+    if not payload or #payload>512 then return end
+    local fields={}
+    for v in (payload..":"):gmatch("([^:]*):") do
+        if #fields>=64 or #v>11 or v~="" and not v:match("^%-?%d+$") then return end
+        fields[#fields+1]=v
+    end
+    if #fields<13 or not integer(tonumber(fields[1]),2147483647)
+        or fields[2]~="" and fields[2]~="0" or not integer(tonumber(fields[9]),255) then return end
+    for i=3,6 do if fields[i]~="" and not fields[i]:match("^%d+$") then return end end
+    for i=10,13 do if fields[i]~="" and not fields[i]:match("^%d+$") then return end end
+    local bonuses=fields[13]=="" and 0 or tonumber(fields[13])
+    if bonuses>32 or #fields<13+bonuses then return end
+    for i=14,13+bonuses do if not integer(tonumber(fields[i]),2147483647) then return end end
+    -- Do not claim an unusual modification or extra-enchant suffix is empty.
+    for i=14+bonuses,#fields do if fields[i]~="" and fields[i]~="0" then return end end
+    return payload,norm(name)
+end
+local function named71542Tooltip(info,id,name)
+    local kinds,item=Enum and Enum.TooltipDataLineType,Enum and Enum.TooltipDataType
+    if not name or field(item,"Item")~=0 or field(info,"type")~=0 or field(info,"id")~=id
+        or field(kinds,"ItemName")~=22 or field(kinds,"ItemEnchantmentPermanent")~=15
+        or field(kinds,"EquipSlot")~=21 or field(kinds,"ItemLevel")~=31
+        or field(kinds,"ErrorLine")~=41 or field(kinds,"DisabledLine")~=42 then return end
+    local lines=field(info,"lines")
+    if type(lines)~="table" then return end
+    local count=#lines
+    if count<2 or count>64 then return end
+    local dense=0
+    for k,v in pairs(lines) do
+        if not plain(k) or not integer(k,count) or not plain(v) or type(v)~="table" then return end
+        dense=dense+1
+    end
+    if dense~=count then return end
+    local body
+    for i=1,count do
+        local line=lines[i]
+        local kind=field(line,"type")
+        if type(kind)~="number" or kind<0 or kind>51 or kind%1~=0
+            or not plain(line.leftText) or not plain(line.rightText)
+            or kind==15 or kind==19 or kind==41 or kind==42 then return end
+        local left,right=norm(field(line,"leftText")),norm(field(line,"rightText"))
+        if i==1 and (kind~=22 or left~=name) or i>1 and kind==22 then return end
+        if (kind==21 or kind==31) and (left or right) then body=true end
+    end
+    return body
+end
+local function current71542Enchant(token,link,id,info)
+    local weapon=token=="MainHandSlot" or token=="SecondaryHandSlot"
+    local ranged=token=="RangedSlot"
+    local bucket=armorTargets[token]
+    if not (weapon or ranged or bucket) then return end
+    local payload,name=empty71542Payload(link)
+    if not payload or not named71542Tooltip(info,id,name) then return end
+    if not plain(info.hyperlink) or not plain(info.guid) then return end
+    local witness,guid=info.hyperlink,info.guid
+    -- A present hyperlink may not be bypassed by guessing from another field.
+    if witness~=nil then
+        if empty71542Payload(witness)~=payload then return end
+    elseif not text(guid) or #guid>64 or not guid:match("^Item%-%d+%-%d+%-%x+$") then return end
+    local c=C_Item
+    local reported,_,_,inventory,_,class,sub=safe(c and c.GetItemInfoInstant,link)
+    if reported~=id then return end
+    local one=weapon and class==2 and (sub==7 or sub==15)
+        and (inventory=="INVTYPE_WEAPON" or token=="MainHandSlot" and inventory=="INVTYPE_WEAPONMAINHAND"
+            or token=="SecondaryHandSlot" and inventory=="INVTYPE_WEAPONOFFHAND")
+    local scope=ranged and class==2 and (sub==2 or sub==3)
+        and (inventory=="INVTYPE_RANGED" or inventory=="INVTYPE_RANGEDRIGHT")
+    local armor=bucket and bucket[inventory] and class==4 and
+        (token=="BackSlot" and (sub==0 or sub==1) or token~="BackSlot" and integer(sub,4))
+    if not (one or scope or armor) then return end
+    if witness==nil then
+        -- Stock TooltipUtil resolves the equipped item's GUID when supplied.
+        -- Compare the whole resulting payload; a same-base item does not suffice.
+        if empty71542Payload(safe(c and c.GetItemLinkByGUID,guid))~=payload then return end
+    end
+    return scope and "Missing Scope" or "Missing Enchant",one
 end
 local function points(key,default,lo,hi)
     local value=field(AT.db,key)
@@ -279,7 +363,7 @@ local function visibleSlot(token)
     if not shown(slot) then return end
     local id=safe(slot.GetID,slot)
     local native=safe(GetInventorySlotInfo,token)
-    if integer(id,40) and (native==nil or native==id) then return slot,id end
+    if integer(id,40) and (native==nil or native==id) then return slot,id,native==id end
 end
 local function scaleFor(slot)
     local source=safe(slot.GetEffectiveScale,slot)
@@ -660,7 +744,7 @@ local function emptySocket(caption)
     end
     return false
 end
-local function enchantData(slot,id,verifyAbsence)
+local function enchantData(slot,id,verifyAbsence,capture)
     -- Pull the real equipped item's structured data; never touch a visible
     -- or hidden GameTooltip or compare arbitrary green text.
     local info=safe(C_TooltipInfo and C_TooltipInfo.GetInventoryItem,"player",slot)
@@ -696,7 +780,7 @@ local function enchantData(slot,id,verifyAbsence)
             n=(n or 0)+1
         end
     end
-    return #labels>0 and table.concat(labels,"\n") or nil,(n and n<=4) and n or nil,permanent,verified==true
+    return #labels>0 and table.concat(labels,"\n") or nil,(n and n<=4) and n or nil,permanent,verified==true,capture and info or nil
 end
 local function liveItemLevel(slot,link)
     local level
@@ -746,8 +830,11 @@ local function paint()
     if combat() then paintCombat();return end
     if not (checkLevel or checkDetail) or not shown(paper) then hide();return end
     renderReceipt=nil
-    local rules,verifyAbsence
-    if checkDetail then rules,verifyAbsence=knownRules(missingEnhancementBuilds) end
+    local rules,verifyAbsence,gearBuild
+    if checkDetail then rules,verifyAbsence,gearBuild=knownRules(missingEnhancementBuilds) end
+    local ch=_G.CharacterFrame
+    local strict71542=gearBuild==71542 and paper==_G.PaperDollFrame and shown(ch)
+        and field(ch,"activeSubframe")=="PaperDollFrame" and type(AT.char)=="table"
     local ilvlSize=points("characterGearILVLTextSize",12,9,16)
     local noteSize=points("characterEnhancementTextSize",11,9,15)
     local oldItems=items
@@ -759,9 +846,9 @@ local function paint()
         local l,r,b,t
         for _,known in ipairs(slots) do
             local name,side=known[1],known[2]
-            local button,slot=visibleSlot(name)
+            local button,slot,nativeSlot=visibleSlot(name)
             if button then
-                visible[name]={button,slot}
+                visible[name]={button,slot,nativeSlot}
                 local rect=bounds(button)
                 if rect then
                     rect.side=side;native[#native+1]=rect;geometry[name]=rect
@@ -798,8 +885,9 @@ local function paint()
             items[id]=true
             if checkLevel or rules then iLevel=liveItemLevel(slot,link) end
             if checkDetail then
-                local tooltipUncertain,typedTooltip
-                label,gems,tooltipUncertain,typedTooltip=enchantData(slot,id,verifyAbsence)
+                local tooltipUncertain,typedTooltip,proof
+                local capture=strict71542 and visible[token][3] and enchant==0 and (not checkLevel or iLevel)
+                label,gems,tooltipUncertain,typedTooltip,proof=enchantData(slot,id,verifyAbsence,capture)
                 local ranged=token=="RangedSlot"
                 local scope=rules and ranged and scopeTarget(link,id,iLevel)
                 if not label and enchant and enchant>0 then label=("Enchant #%d"):format(enchant) end
@@ -813,6 +901,9 @@ local function paint()
                             label,missing,oneHand="Missing Enchant",true,one
                         end
                     end
+                elseif not label and proof and not tooltipUncertain then
+                    label,oneHand=current71542Enchant(token,link,id,proof)
+                    missing=label and true or nil
                 end
             end
             local c=C_Item
