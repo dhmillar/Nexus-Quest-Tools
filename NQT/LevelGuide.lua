@@ -8632,7 +8632,7 @@ local function exactVisibleProgressHold(qid,expectedTitle)
         and (not expectedTitle or not (field(row,"isTask")==true or not plain(row.isTask))
             and field(row,"title")==expectedTitle)
         and safe(Q and Q.IsOnQuest,qid)==true
-    return held,held and row or nil
+    return held,held and row or nil,held and i or nil
 end
 
 -- Exact named Forever 71139 QuestObjective type-19 records (Efficient
@@ -13235,7 +13235,7 @@ end
 function AT.GetHeldDungeonExteriorHandoff(qid,censusChart,censusLevel,stockOwner,stockGUID)
     local spec=dungeonExteriorHandoffs[qid]
     if not spec then return end
-    local held,log=exactVisibleProgressHold(qid)
+    local held,log,logIndex=exactVisibleProgressHold(qid)
     if not held then return end
     local faction=safe(UnitFactionGroup,"player")
     if (faction~="Alliance" and faction~="Horde") or spec[2] and faction~=spec[2] then return end
@@ -13255,10 +13255,15 @@ function AT.GetHeldDungeonExteriorHandoff(qid,censusChart,censusLevel,stockOwner
             return plain(frame) and (type(frame)=="table" or type(frame)=="userdata")
                 and safe(frame.IsVisible,frame)==false
         end
+        -- QuestInfo on 71542 does not document an isComplete field.
+        -- An absent extra is not a conflict when the indexed stock row,
+        -- typed Ready and every exact objective already corroborate it.
+        local complete=plain(log) and rawget(log,"isComplete")
         if field(d,4)==81 and positive(field(d,1)) and positive(censusLevel) and censusLevel>=d[1]
             and field(log,"title")==field(d,9) and field(log,"level")==field(d,2)
             and field(log,"isHeader")==false and field(log,"isHidden")==false and field(log,"isTask")==false
-            and (field(log,"isComplete")==true or field(log,"isComplete")==1)
+            and plain(complete) and (complete==true or complete==1
+                or (complete==nil and getmetatable(log)==nil and field(log,"questLogIndex")==logIndex))
             and knownClosed(_G.QuestFrame) and knownClosed(_G.GossipFrame)
             and safe(UnitExists,"npc")==false and safe(UnitExists,"questnpc")==false
             and safe(Q.IsQuestFlaggedCompleted,qid)==false and safe(Q.IsQuestDisabledForSession,qid)==false

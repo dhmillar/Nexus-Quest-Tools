@@ -320,6 +320,73 @@ local searchAttunementFaction={}
 for faction,series in ipairs(searchAttunements) do
     for _,q in ipairs(series) do searchAttunementFaction[q[1]]={q[2],faction==1 and "Alliance" or "Horde"} end
 end
+-- Recorded branch identities, not an offer/eligibility gate. Efficient Games,
+-- CC BY 4.0, Forever 71542 quest facts at ebe76f0ddf54b82c08dbe45041d953bece0995ca.
+-- Only two otherwise identical current Search rows with opposite exact masks.
+local sameTitleFaction={
+    [1200]={6561,"Alliance","Blackfathom Villainy",719,27},
+    [3369]={3370,"Horde","In Nightmares",17,25},
+    [4986]={4987,"Alliance","Glyphed Oaken Branch",28,56},
+    [6028]={6029,"Alliance","The Everlook Report",618,52},
+    [8929]={8930,"Alliance","In Search of Anthion",139,60},
+    [78916]={78917,"Alliance","The Heart of the Void",719,25},
+    [86611]={86612,"Alliance","Stag Lord's Bauble",361,55},
+    [89001]={91488,"Alliance","Home on the Range",16,48},
+    [89013]={91608,"Alliance","Gettin' Buzzed",16,48},
+    [89015]={91611,"Alliance","Deadliest Catch",16,56},
+    [90813]={91607,"Alliance","Pay Dirt!",16,53},
+    [91688]={95248,"Alliance","To the Summit of Eternity",616,59},
+    [92343]={92344,"Horde","Get to the Roots of It",16554,55},
+    [92345]={92346,"Alliance","Beneath Nordrassil",16,55},
+    [92433]={97119,"Alliance","Now We're Cooking",616,57},
+    [92449]={95026,"Alliance","Blight No More",616,58},
+    [92458]={96984,"Alliance","Heart of Disruption",16544,33},
+    [92591]={92592,"Alliance","Final Death",616,59},
+    [92609]={95027,"Horde","Feathers in Flight",616,57},
+    [92646]={93835,"Horde","Confront Lorthuna",16593,12},
+    [93224]={93225,"Alliance","Carved Centaur Totems",405,40},
+    [94532]={94678,"Horde","Gnoll Infestation",16591,38},
+    [94745]={94889,"Horde","Carving a Path",16591,44},
+    [94768]={94890,"Horde","Bring Me His Head",16591,46},
+    [94968]={94982,"Horde","Eye of Mugg",16842,45},
+    [94972]={94984,"Horde","Tome of Twilight",16842,44},
+    [94973]={94980,"Horde","Krol'dok Moulding",16842,41},
+    [95059]={95062,"Alliance","Frazzlespark's Crate",16591,36},
+    [95935]={95936,"Alliance","Hail the Dragonslayer",16591,43},
+    [95983]={96103,"Alliance","A Feast for Buzzards",16591,38},
+    [95984]={96104,"Alliance","Song of the Strider",16591,39},
+    [95991]={95992,"Alliance","WANTED: Ghostmaw",16591,42},
+    [97173]={97198,"Alliance","Blackmaw Magic",16554,59},
+}
+local sameTitleFactionBuild
+local function factionBranchScope()
+    if sameTitleFactionBuild~=nil then return sameTitleFactionBuild end
+    local get=GetBuildInfo
+    local ok,version,build
+    if plain(get) and type(get)=="function" then ok,version,build=pcall(get) end
+    sameTitleFactionBuild=not not (ok and plain(version) and version=="1.60.1"
+        and plain(build) and (build==71542 or build=="71542") and call(GetLocale)=="enUS")
+    return sameTitleFactionBuild
+end
+local function annotateFactionBranches(found,total,offset,input)
+    if offset~=0 or total~=2 or #found~=2 then return end
+    local a,b=found[1],found[2]
+    local pair=sameTitleFaction[a.id]
+    if not (pair and b.id==pair[1] and a.source=="catalog" and b.source=="catalog"
+        and a.title==pair[3] and b.title==a.title and input:lower()==a.title:lower()
+        and a.level==pair[5] and b.level==a.level and a.zoneKey==b.zoneKey and a.zoneKey~="unknown") then return end
+    local base=AT.ForeverLevelGuideQuests
+    local first,second=field(base,a.id),field(base,b.id)
+    local alliance,horde="55155555b1354c4d","aa2aaaaa4e0ab3b2"
+    local opposite=pair[2]=="Alliance" and "Horde" or "Alliance"
+    if field(first,9)==a.title and field(second,9)==b.title
+        and field(first,3)==pair[4] and field(second,3)==pair[4]
+        and field(first,2)==pair[5] and field(second,2)==pair[5]
+        and field(first,5)==(pair[2]=="Alliance" and alliance or horde)
+        and field(second,5)==(opposite=="Alliance" and alliance or horde) and factionBranchScope() then
+        a.branchFaction,b.branchFaction=pair[2],opposite
+    end
+end
 local cache
 local function build()
     if cache then return cache end
@@ -627,6 +694,7 @@ function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantX
         end
         if #found==limit then break end
     end
+    annotateFactionBranches(found,total,offset,input)
     local zones={}
     for i,z in ipairs(c.zones) do zones[i]={key=z.key,label=z.label,count=z.count} end
     local relevantEdges

@@ -2282,7 +2282,8 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                 local group=s(raw.zoneKey,nil) or (idOf(raw.zoneKey) and raw.zoneKey) or "unknown"
                 picks[#picks+1]={id=raw.id,title=s(raw.title,("Quest #%d"):format(raw.id)),zoneKey=group,
                     source=s(raw.source,nil),observedBuild=idOf(raw.observedBuild),zoneLabel=s(raw.zoneLabel,"Unknown area"),level=idOf(raw.level),
-                    factionLabel=s(raw.factionLabel,nil),completed=raw.completed==true,currentPaidRepeat=raw.currentPaidRepeat==true or nil}
+                    factionLabel=s(raw.factionLabel,nil),branchFaction=s(raw.branchFaction,nil),
+                    completed=raw.completed==true,currentPaidRepeat=raw.currentPaidRepeat==true or nil}
             end
             if #picks>=self.resultCap then break end
         end
@@ -2408,7 +2409,14 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                 if held then textAt(r.completedMark,r,width-71,21,63,15,"In log")
                 else textAt(r.completedMark,r,width-99,3,91,17,hit.completed and "- Completed" or "") end
                 r.completedMark:SetShown(hit.completed or held)
-                textAt(r.meta,r,9,21,width-17-(held and 70 or 0),15,meta)
+                local metaWidth=width-17-(held and 70 or 0)
+                local side=hit.branchFaction
+                if not hit.factionLabel and (side=="Alliance" or side=="Horde") then
+                    local tagged=side.."  /  "..meta
+                    local pixels=invoke(r.meta.GetUnboundedStringWidthForText,r.meta,tagged)
+                    if payload(pixels,"number") and pixels>0 and pixels+6<=metaWidth then meta=tagged end
+                end
+                textAt(r.meta,r,9,21,metaWidth,15,meta)
                 priorZone=hit.zoneKey
             end
         end
