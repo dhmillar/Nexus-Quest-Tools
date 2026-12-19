@@ -1,5 +1,4 @@
-## Quest Search
-- Required Only now shows the prerequisite for the Shadowforge Key hand-in and for the last Onyxia attunement quest on both factions. Unconfirmed prerequisites, including Seal of Ascension, remain recorded order rather than requirements.
-- When you clear a different pin from Blizzard's map, Quest Search now retires its stale Replace/Confirm prompt when the cleared state is verified. If another pin appears, the replacement prompt comes back. This changes the prompt, not your waypoint or any route.
-
-Verified together in offline Quest Search UI tests. This release does not change quest availability, OpenMap behavior, or general walking routes.
+## Level Guide: Dungeons
+- An incomplete quest log no longer turns an already selected dungeon quest into an incorrect pickup recommendation when only a map offer is visible.
+- Details and Chain stay on the selected quest and show **Checking quest log** until the game reports its status. The guide hides the unconfirmed pickup link and keeps it out of the Available count.
+- Fresh offers, actual held and ready quests, completed quests, and new-character state still use their normal evidence. Verified in offline Scarlet Monastery, Razorfen Downs and Wailing Caverns cases. No new idle processing, route or availability changes.

@@ -1,201 +1,139 @@
+diff --git a/NQT/DungeonReadiness.lua b/NQT/DungeonReadiness.lua
+--- a/NQT/DungeonReadiness.lua
++++ b/NQT/DungeonReadiness.lua
+@@ -608,6 +608,7 @@
+         if field(q,"confirmed")==true and field(q,"status")=="Pick up"
+             and (usable(field(q,"journeyOffers"),"table") and next(q.journeyOffers)
+                 or positive(field(q,"journeyCarriedStartItem"))) then
++            if q.dungeonBrowseCheckingLog then return "unknown","Checking quest log" end
+             local w=field(q,"waitingForSpace")
+             -- A batch orders suggestions to fit the log; it never makes
+             -- another live, eligible offer impossible to choose instead.
+@@ -684,6 +685,8 @@
+             end
+             local action=state=="ready" or state=="inProgress" or state=="available" or state=="waiting"
+             q.dungeonCatalogState,q.dungeonCatalogText=state,text or stages[state][2]
++            q.dungeonBrowseCheckingLog=state=="unknown" and text=="Checking quest log" or nil
++            if q.dungeonBrowseCheckingLog then q.status="Checking quest log" end
+             q.dungeonReference=not action or exterior and true or cycle and true or nil
+             if cycle then
+                 q.held=true
 diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -8210,9 +8210,13 @@
-     guid=UnitGUID,faction=UnitFactionGroup,point=searchPaintPointAPI()}
- searchPaintStock.make=safe(field,searchPaintStock.point,"CreateFromCoordinates")
- 
---- Passive presentation for a positively different stock waypoint only.
---- Do not call the normal Pin blocker: its provider probes can change route custody.
--function AT.ReadLevelGuideSearchForeignNativeForPaint(choice,owner,character,side)
-+-- A successful no-value return is not an opaque value or a failed call.
-+local function noSearchWaypointValue(ok,...)
-+    return ok==true and select("#",...)==0
-+end
-+-- Passive stock presentation only. Do not call the ordinary Pin blocker:
-+-- its provider probes can change route custody.
-+function AT.ReadLevelGuideSearchForeignNativeForPaint(choice,owner,character,side,displayMode)
-     local db,a=AT.db,searchPaintStock
-     local townAbsent=AT.IsTownServiceWaypointAbsentForGuidePaint
-     local chart,x,y=field(choice,"map"),field(choice,"x"),field(choice,"y")
-@@ -8237,13 +8241,22 @@
-             and rawequal(UnitGUID,a.guid) and safe(a.guid,"player")==character
-             and rawequal(UnitFactionGroup,a.faction) and safe(a.faction,"player")==side
-     end
--    if not (stable() and safe(a.can,chart)==true and safe(a.has)==true) then return end
-+    if not (stable() and safe(a.can,chart)==true) then return end
-+    local present=safe(a.has)
-+    if present==false and (displayMode=="retire" or displayMode=="retireOnly") then
-+        if noSearchWaypointValue(pcall(a.get)) and safe(a.has)==false and stable() then
-+            return {kind="stockEmpty"}
-+        end
-+        return
-+    end
-+    if present~=true or displayMode=="retireOnly" then return end
-     local point=safe(a.get)
-     local mapID,pos=field(point,"uiMapID"),field(point,"position")
-     if type(pos)~="table" and type(pos)~="userdata" then return end
-     local px,py=safe(pos.GetXY,pos)
-     if not (positive(mapID) and mapID%1==0 and validPoint(px,py))
--        or mapID==chart and abs(px-x)<.0001 and abs(py-y)<.0001 then return end
-+        or displayMode~="restore" and mapID==chart and abs(px-x)<.0001 and abs(py-y)<.0001 then return end
-+    if displayMode=="restore" and safe(a.has)~=true then return end
-     if not stable() then return end
-     return {kind="native",map=mapID,x=px,y=py}
- end
-diff --git a/NQT/LevelGuideQuestSearch.lua b/NQT/LevelGuideQuestSearch.lua
---- a/NQT/LevelGuideQuestSearch.lua
-+++ b/NQT/LevelGuideQuestSearch.lua
-@@ -1586,10 +1586,30 @@
-         clipped(self.chainLegend,npc and ("Item #%d is listed separately; its start role is unverified."):format(npc.item)
-             or active and active.objectPreview and pickupAreaLabel or actor and ("Verified giver: "..actor) or "",self.rightW-22)
-     end
-+    local function foreignNativeDisplay(self,active,choice,old,empty)
-+        if not (self.leftMode=="map" and absolute(pin) and self.tree and active and choice
-+            and choice.source=="recorded" and self.selected==self.giverQuest
-+            and self.selected==self.treeQuest and (empty or old and old.kind=="native")) then
-+            self.foreignNativeDisplay=nil
-+            return
-+        end
-+        local proof=self.foreignNativeDisplay
-+        local prior=proof and proof.old
-+        if proof and proof.active==active and proof.choice==choice and proof.tree==self.tree
-+            and proof.revision==self.giverViewRevision and proof.result==self.guideXPSource
-+            and proof.owner==self.owner and proof.guid==self.character and proof.empty==empty
-+            and (old==prior or old and prior and old.map==prior.map and old.x==prior.x and old.y==prior.y) then return end
-+        self.foreignNativeDisplay={active=active,choice=choice,tree=self.tree,revision=self.giverViewRevision,
-+            result=self.guideXPSource,owner=self.owner,guid=self.character,old=old,empty=empty}
-+    end
-     local function paintGiverPin(self,active,choice,w,h,arm,foreignForPaint)
-         local options=active and active.options or {}
-         local block,old,paintPinned,combat
--        if foreignForPaint then
-+        local empty=foreignForPaint and foreignForPaint.kind=="stockEmpty"
-+        if empty then
-+            self.giverOutcome=nil
-+            paintPinned=false
-+        elseif foreignForPaint then
-             block,old,paintPinned="replace",foreignForPaint,false
-         elseif choice and type(AT.GetLevelGuideQuestSearchPinBlock)=="function" then
-             local ok,a,b,c,d=pcall(AT.GetLevelGuideQuestSearchPinBlock,choice.map,
-@@ -1616,6 +1636,7 @@
-         pin.caption:SetText(action)
-         pin:SetShown(#options>0)
-         available(pin,choice~=nil and (not block or block=="replace" or block=="switch"))
-+        foreignNativeDisplay(self,active,choice,block=="replace" and old or nil,empty)
- 
-         -- The receipt belongs only to this already visible disabled control.
-         -- It is not a pin capability and does not authorize a native action.
-@@ -1642,6 +1663,16 @@
-         local chart,npc,x,y=guideValue(choice,"map"),guideValue(choice,"npc"),guideValue(choice,"x"),guideValue(choice,"y")
-         local caption=s(invoke(pin.caption.GetText,pin.caption))
-         local read=AT.ReadLevelGuideSearchForeignNativeForPaint
-+        local display=self.foreignNativeDisplay
-+        local displayMode
-+        if display and display.active==active and display.choice==choice and display.tree==tree
-+            and display.result==result and display.revision==revision and display.owner==owner
-+            and display.guid==character then
-+            if display.empty and caption=="Pin quest giver" then displayMode="restore"
-+            elseif display.old and caption==pinWhy.replace then displayMode="retireOnly"
-+            elseif display.old and caption=="Confirm pin" then displayMode="retire" end
-+        end
-+        local retainedConfirm=self.giverConfirm
-         local function sameView()
-             return guide.mode=="questSearch" and rawequal(guide.questSearchPanel,self)
-                 and guide:IsVisible() and not (guide.batchView and guide.batchView:IsShown())
-@@ -1663,12 +1694,14 @@
-                 and guideValue(choice,"map")==chart and guideValue(choice,"npc")==npc
-                 and guideValue(choice,"x")==x and guideValue(choice,"y")==y
-                 and rawequal(AT.ReadLevelGuideSearchForeignNativeForPaint,read)
-+                and (not displayMode or rawequal(self.foreignNativeDisplay,display)
-+                    and rawequal(self.giverConfirm,retainedConfirm))
-                 and s(invoke(pin.caption.GetText,pin.caption))==caption
+@@ -4421,6 +4421,7 @@
+     if positive(maxEntries) then
+         for i=1,min(512,maxEntries) do
+             local v=safe(Q and Q.GetInfo,i);local q=field(v,"questID")
++            if v==nil and type(Q and Q.GetInfo)=="function" then fieldPoints.dungeonBrowseLogHole=true end
+             if positive(q) and AT.levelGuideBrowseRepeat.accepted[q] then
+                 local repeatRows=fieldPoints.currentDungeonRepeatRows or {}
+                 fieldPoints.currentDungeonRepeatRows=repeatRows
+@@ -4677,6 +4678,11 @@
+                 elseif not listedQuestIDs[q] and not chargedHeld[q] then
+                     pendingLogSlots,chargedHeld[q]=pendingLogSlots+1,true
+                 end
++            elseif owns==nil and fieldPoints.dungeonBrowseLogHole then
++                -- Browse may withhold a pickup claim. This isn't proof
++                -- of acceptance and never changes the ranked quest.
++                local checking=dungeonCensus.checking or {}
++                dungeonCensus.checking=checking;checking[q]=true
+             end
          end
-         if not (scope and tab(owner) and s(character) and (side=="Alliance" or side=="Horde") and idOf(rawMap)
-             and tree and idOf(q) and active and idOf(chart) and idOf(npc) and coordinate(x) and coordinate(y)
-             and self.giverW and self.giverH and type(read)=="function"
--            and (caption=="Pinned on world map" or caption==pinWhy.unavailable or caption=="Confirm pin")
-+            and (displayMode or caption=="Pinned on world map" or caption==pinWhy.unavailable or caption=="Confirm pin")
-             and sameView()) then return end
-         local options=tab(active.options)
-         if not options or #options<1 or #options>8 then return end
-@@ -1683,10 +1716,17 @@
-         if matches~=1 then return end
-         local once={}
-         self.foreignNativePaint=once
--        local old=tab(invoke(read,choice,owner,character,side))
-+        local old=tab(invoke(read,choice,owner,character,side,displayMode))
-         self.foreignNativePaint=nil
--        if not (old and not once.changed and sameView() and guideValue(old,"kind")=="native"
--            and idOf(guideValue(old,"map")) and coordinate(guideValue(old,"x")) and coordinate(guideValue(old,"y"))) then return end
-+        if not (old and not once.changed and sameView()) then return end
-+        local kind=guideValue(old,"kind")
-+        if kind=="stockEmpty" and (displayMode=="retire" or displayMode=="retireOnly") then
-+            hideTip(pin);hideTip(cancelPin)
-+            paintGiverPin(self,active,choice,self.giverW,self.giverH,false,old)
-+            return
-+        end
-+        if not (kind=="native" and idOf(guideValue(old,"map")) and coordinate(guideValue(old,"x"))
-+            and coordinate(guideValue(old,"y"))) then return end
-         local confirm=self.giverConfirm
-         local prior=confirm and confirm.old
-         if caption=="Confirm pin" and prior and prior.kind==old.kind and prior.map==old.map
-@@ -1830,6 +1870,7 @@
-         local changed=self.leftMode~=mode
-         if changed then
-             clearKeyboardResult()
-+            self.foreignNativeDisplay=nil
-             self.giverViewRevision=(self.giverViewRevision or 0)+1
+         if not d and h and safe(Q and Q.IsOnQuest,q)==true then
+@@ -5796,6 +5802,9 @@
+                     score.levelingOutdoorHardPrior,score.levelingOutdoorPriorID=outdoorHard,latestOutdoorPrior
+                     if p.kind=="dungeon" then
+                         score.dungeonBrowseLowXP=not h and liveOffer and xpTooLow or nil
++                        score.dungeonBrowseCheckingLog=not h and liveOffer and not (gossipOffer or carried or pixDungeonWeekly[q])
++                            and field(dungeonCensus.checking,q)==true and currentArea and currentArea.map==rawCurrent
++                            and field(offerEvidence[q],currentArea.id)=="map_offer" or nil
+                         score.dungeonHistoryKnown=isDone~=nil
+                         -- An advisory chain edge is not a hard prerequisite.
+                         -- A named current-chart offer can establish eligibility
+@@ -10362,7 +10371,7 @@
+             and not (result.listedQuestIDs[q.id] or result.hiddenQuestIDs and result.hiddenQuestIDs[q.id]
+                 or result.pendingAccepted and result.pendingAccepted[q.id] or result.retiredPending and result.retiredPending[q.id])
+             and not w:HasQueuedGuideCensus()
+-        if not paid then
++        if not paid and not q.dungeonBrowseCheckingLog then
+             local steps=AT.GetDungeonGuideWalkthrough(q,place,result,dossier)
+             for i=#steps,1,-1 do table.insert(rows,1,steps[i]) end
          end
-         self.leftMode=mode
-@@ -3101,6 +3142,7 @@
-     theme.wheel(zoneMenu,function(_,d) pane:StepZones(d>0 and -1 or 1) end)
-     pane:SetScript("OnHide",function()
-         pane.mapFilterReopen=nil
-+        pane.foreignNativeDisplay=nil
-         clearKeyboardResult()
-         pane.giverViewRevision=(pane.giverViewRevision or 0)+1
-         pane.giverCombatPin=nil
-diff --git a/NQT/LevelGuideQuestSearchData.lua b/NQT/LevelGuideQuestSearchData.lua
---- a/NQT/LevelGuideQuestSearchData.lua
-+++ b/NQT/LevelGuideQuestSearchData.lua
-@@ -240,6 +240,15 @@
-  [99258]={99257,"Mana Mania","A Heart of Crystal"},
-  [99260]={92850,"Fillion's Mission","The Missing Scholar"},
- }
-+-- Exact paid-to-offered witnesses for key and raid attunement steps.
-+-- QuestieDB Forever v1.1.14 relation trace a4c5425485d2e716fe09756d78240f946d9a45a6
-+-- shows handoff, offer-set, absence and co-occurrence for each named pair.
-+-- Search only: do not add these to the catalog-preview veto or offer gates.
-+local searchKeyPayoutPrior={
-+ [3802]={3801,"Dark Iron Legacy","Dark Iron Legacy"},
-+ [6502]={6501,"Drakefire Amulet","The Dragon's Eye"},
-+ [6602]={6601,"Blood of the Black Dragon Champion","Ascension..."},
-+}
- -- A display-only veto for a named catalog reference. It does not grant an
- -- offer, change ranking, read the Search index, or supply routing evidence.
- function AT.GetLevelingCatalogPayoutPrerequisite(q,title)
-@@ -392,12 +401,14 @@
-     -- Read-only evidence, both exact Forever titles must match. Do not turn
-     -- nextQuestId into a gate and do not pass these to leveling offer/routing.
-     local observedPaid={}
--    for to,row in pairs(payoutPrior) do
--        local from=field(row,1)
--        if byID[to] and byID[from] and byID[to].title==field(row,2) and byID[from].title==field(row,3)
--            and byID[to].source=="catalog" and byID[from].source=="catalog" then
--            prerequisite(from,to,"hard_all")
--            observedPaid[from..":"..to]=true
-+    for _,witnesses in ipairs({payoutPrior,searchKeyPayoutPrior}) do
-+        for to,row in pairs(witnesses) do
-+            local from=field(row,1)
-+            if byID[to] and byID[from] and byID[to].title==field(row,2) and byID[from].title==field(row,3)
-+                and byID[to].source=="catalog" and byID[from].source=="catalog" then
-+                prerequisite(from,to,"hard_all")
-+                observedPaid[from..":"..to]=true
-+            end
+@@ -17645,11 +17654,27 @@
+                             and safe(Q and Q.IsQuestDisabledForSession,choice.id)==false) then break end
+                         choice.reviewPaidDungeon=nil
+                     end
+-                    if q and validName(choice.guid) and choice.guid==safe(UnitGUID,"player")
+-                        and (q.held or q.dungeonCatalogState=="completed" or not choice.held
+-                            and not field(result.pendingAccepted,choice.id)) then
+-                        choice.held,choice.confirmed=q.held==true,q.confirmed==true
+-                        return choice
++                    if q and validName(choice.guid) and choice.guid==safe(UnitGUID,"player") then
++                        if q.dungeonReference and q.dungeonBrowseCheckingLog and choice.held
++                            and w.selectedQuest==choice.id and w.selection==choice.place
++                            and w.dungeonDossierScopePlace==choice.place and w.dungeonDossierOwner==AT.char
++                            and w.dungeonDossierGUID==choice.guid then
++                            local old=w.dungeonDossierCache and w.dungeonDossierCache.result
++                            local prior,current=old and old.levelingOfferIdentity,result.levelingOfferIdentity
++                            if prior and current and prior.owner==AT.char and current.owner==AT.char
++                                and prior.guid==choice.guid and current.guid==choice.guid and prior.faction==current.faction
++                                and positive(current.level) and current.level==prior.level
++                                and positive(current.rawMapID) and current.rawMapID==prior.rawMapID then
++                                -- Preserve the deliberate selection, not
++                                -- its old readiness or pickup controls.
++                                return choice
++                            end
++                        end
++                        if q.held or q.dungeonCatalogState=="completed" or not choice.held
++                            and not field(result.pendingAccepted,choice.id) then
++                            choice.held,choice.confirmed=q.held==true,q.confirmed==true
++                            return choice
++                        end
+                     end
+                 end
+                 for _,q in ipairs(p.quests) do
+@@ -21933,7 +21958,7 @@
+         -- A linked quest's current phase takes precedence over its old
+         -- starter. Historical Pickup is a deliberate, persistent choice.
+         self.dungeonDossierShowing=d and (self.dungeonDossierMap
+-            or (focused and phase or not focused and q.held) and "quest" or "pickup") or nil
++            or (focused and phase or not focused and (q.held or q.dungeonBrowseCheckingLog)) and "quest" or "pickup") or nil
+         self.dungeonDossierToggle:SetShown(not not showMap and not readyOnly)
+         self.dungeonDossierToggle.caption:SetText(self.dungeonDossierShowing=="quest" and "Pickup map"
+             or phase and (phase.phase=="turn_in" and "Turn-in map" or "Current phase")
+diff --git a/NQT/LevelGuideDungeonQuestDetail.lua b/NQT/LevelGuideDungeonQuestDetail.lua
+--- a/NQT/LevelGuideDungeonQuestDetail.lua
++++ b/NQT/LevelGuideDungeonQuestDetail.lua
+@@ -167,6 +167,7 @@
+             lines[#lines+1]="Acquisition location not verified."
          end
+         return table.concat(lines,"\n")
++    elseif reason=="checkingLog" then return "Checking quest log"
+     elseif reason=="item" then return "Item starts this quest. No fixed NPC pickup verified."
+     elseif reason=="object" then return "This quest starts at an object. No exact location verified."
+     elseif reason=="faction" or reason=="restricted" then return "No pickup verified for this character."
+@@ -480,8 +481,9 @@
+     if cache.picked~=node.id or cache.liveKey~=liveKey or cache.giverRoot~=quest
+         or cache.restricted~=restricted or cache.contactScope~=contact then
+         cache.picked,cache.liveKey,cache.giverRoot,cache.restricted,cache.contactScope=node.id,liveKey,quest,restricted,contact
+-        if restricted then
+-            cache.places,cache.reason,cache.offerArea,cache.objectArea,cache.recordedContact={},"restricted",nil,nil,nil
++        if restricted or node.id==quest and q.dungeonBrowseCheckingLog then
++            cache.places,cache.reason,cache.offerArea,cache.objectArea,cache.recordedContact={},
++                restricted and "restricted" or "checkingLog",nil,nil,nil
+         else
+             cache.places,cache.reason,cache.offerArea,cache.objectArea,cache.recordedContact=
+                 AT.GetDungeonDossierPickups(node.id,node.id==quest and live or nil,passive,contact)
+@@ -496,7 +498,7 @@
+             or (get(live,"kind")=="point" and "Pickup shown by the game") or status
      end
-     for to,links in pairs(db.QuestSearchRecordedRelations or {}) do
+     local item
+-    if not restricted and #(cache.places or {})==0 then
++    if not restricted and not (node.id==quest and q.dungeonBrowseCheckingLog) and #(cache.places or {})==0 then
+         item=itemStarter(node.id,result,scoped,cache.reason,who)
+     end
+     local phase=node.id~=quest and focusedLivePhase(cache,scoped,place,result,who,q) or nil
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -203,8 +141,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2060
-+## Version: 1.5.2061
+-## Version: 1.5.2061
++## Version: 1.5.2062
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
