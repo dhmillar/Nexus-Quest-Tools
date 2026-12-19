@@ -8291,6 +8291,9 @@ searchPaintStock.make=safe(field,searchPaintStock.point,"CreateFromCoordinates")
 local function noSearchWaypointValue(ok,...)
     return ok==true and select("#",...)==0
 end
+local function readSearchWaypointForPaint(ok,...)
+    return ok,(...),select("#",...)==0
+end
 -- Passive stock presentation only. Do not call the ordinary Pin blocker:
 -- its provider probes can change route custody.
 function AT.ReadLevelGuideSearchForeignNativeForPaint(choice,owner,character,side,displayMode)
@@ -8318,8 +8321,14 @@ function AT.ReadLevelGuideSearchForeignNativeForPaint(choice,owner,character,sid
             and rawequal(UnitGUID,a.guid) and safe(a.guid,"player")==character
             and rawequal(UnitFactionGroup,a.faction) and safe(a.faction,"player")==side
     end
+    local present
+    if displayMode=="first" then
+        if not (rawequal(C_Map,M) and rawequal(field(M,"HasUserWaypoint"),a.has)) then return end
+        present=safe(a.has)
+        if present~=true then return end
+    end
     if not (stable() and safe(a.can,chart)==true) then return end
-    local present=safe(a.has)
+    if displayMode~="first" then present=safe(a.has) end
     if present==false and (displayMode=="retire" or displayMode=="retireOnly") then
         if noSearchWaypointValue(pcall(a.get)) and safe(a.has)==false and stable() then
             return {kind="stockEmpty"}
@@ -8333,7 +8342,7 @@ function AT.ReadLevelGuideSearchForeignNativeForPaint(choice,owner,character,sid
     local px,py=safe(pos.GetXY,pos)
     if not (positive(mapID) and mapID%1==0 and validPoint(px,py))
         or displayMode~="restore" and mapID==chart and abs(px-x)<.0001 and abs(py-y)<.0001 then return end
-    if displayMode=="restore" and safe(a.has)~=true then return end
+    if (displayMode=="restore" or displayMode=="first") and safe(a.has)~=true then return end
     if not stable() then return end
     return {kind="native",map=mapID,x=px,y=py}
 end
@@ -8350,7 +8359,9 @@ function AT.GetLevelGuideQuestSearchPinBlock(map,paintQuest,paintChoice)
     end
     local external=safe(AT.HasPriorityWaypoint,true)
     if external~=true and external~=false then return "unavailable" end
-    local ok,current=pcall(M.GetUserWaypoint)
+    local ok,current,empty
+    if paintChoice then ok,current,empty=readSearchWaypointForPaint(pcall(M.GetUserWaypoint))
+    else ok,current=pcall(M.GetUserWaypoint) end
     if not ok or not plain(current) then return "unavailable" end
     if current~=nil then
         local prior=trackedGiver
@@ -8371,7 +8382,11 @@ function AT.GetLevelGuideQuestSearchPinBlock(map,paintQuest,paintChoice)
         if not (positive(mapID) and validPoint(x,y)) then return "unavailable" end
         return "replace",{kind="native",map=mapID,x=x,y=y}
     end
-    if type(M.HasUserWaypoint)=="function" and safe(M.HasUserWaypoint)~=false then return "unavailable" end
+    local has,present=M.HasUserWaypoint,nil
+    if type(has)=="function" then
+        present=safe(has)
+        if present~=false then return "unavailable" end
+    end
     if external then
         local active=safe(AT.GetWorldWaypointClearTarget)
         local kind=field(active,"kind")
@@ -8381,6 +8396,8 @@ function AT.GetLevelGuideQuestSearchPinBlock(map,paintQuest,paintChoice)
         -- takes precedence without modifying OpenMap or Services collections.
         return "switch",{kind=kind,map=active.map,x=active.x,y=active.y,owner=active.owner}
     end
+    -- An initial empty label can observe a future Stock pin, but never authorize it.
+    if paintChoice and empty and present==false then return nil,nil,nil,nil,true end
 end
 function AT.IsLevelGuideQuestSearchGiverPinned(q,choice)
     local prior=trackedGiver

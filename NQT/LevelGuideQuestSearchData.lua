@@ -1562,10 +1562,12 @@ do
         local xp=book and field(book.byQuest,q)
         return true,actual(xp) and xp or nil
     end
-    function AT.SummarizeLevelGuideQuestSearchEarned(rows,snapshot,visibleDungeonEarned)
+    function AT.SummarizeLevelGuideQuestSearchEarned(rows,snapshot,visibleDungeonEarned,searchChainPaid)
         if type(rows)~="table" or not plain(rows) or not searchSnapshotValid(snapshot) then return end
         local result={xp=0,recorded=0,completed=0,partial=false,total=0}
         local book=searchEarnedLedger(snapshot.owner,snapshot.guid)
+        local chainPaid=searchChainPaid==true and #rows<=256 and field(snapshot,"typedOpenLog")==true
+            and field(snapshot,"historyAvailable")==true and book
         local indexed=build().byID
         local seen={}
         for _,row in ipairs(rows) do
@@ -1581,6 +1583,15 @@ do
                 if actual(xp) then
                     result.xp,result.recorded=result.xp+xp,result.recorded+1
                     result.completed=result.completed+1
+                    -- The headline still counts independently admitted payments.
+                    -- A row label needs the same settled, unheld catalog step.
+                    if chainPaid and state=="completed" and field(row,"source")=="catalog"
+                        and field(entry,"source")=="catalog" and field(row,"status")=="completed"
+                        and field(snapshot.completed,q)==true and field(snapshot.logged,q)==nil
+                        and field(field(snapshot,"hiddenLogged"),q)~=true then
+                        result.chainPaid=result.chainPaid or {}
+                        result.chainPaid[q]=xp
+                    end
                 elseif state=="completed" then
                     result.completed=result.completed+1
                 elseif state=="unknown" then

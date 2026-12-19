@@ -1781,7 +1781,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         clipped(self.chainLegend,npc and ("Item #%d is listed separately; its start role is unverified."):format(npc.item)
             or active and active.objectPreview and pickupAreaLabel or actor and ("Verified giver: "..actor) or "",self.rightW-22)
     end
-    local function foreignNativeDisplay(self,active,choice,old,empty)
+    local function foreignNativeDisplay(self,active,choice,old,empty,cold)
         if not (self.leftMode=="map" and absolute(pin) and self.tree and active and choice
             and choice.source=="recorded" and self.selected==self.giverQuest
             and self.selected==self.treeQuest and (empty or old and old.kind=="native")) then
@@ -1792,14 +1792,14 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         local prior=proof and proof.old
         if proof and proof.active==active and proof.choice==choice and proof.tree==self.tree
             and proof.revision==self.giverViewRevision and proof.result==self.guideXPSource
-            and proof.owner==self.owner and proof.guid==self.character and proof.empty==empty
+            and proof.owner==self.owner and proof.guid==self.character and proof.empty==empty and proof.cold==cold
             and (old==prior or old and prior and old.map==prior.map and old.x==prior.x and old.y==prior.y) then return end
         self.foreignNativeDisplay={active=active,choice=choice,tree=self.tree,revision=self.giverViewRevision,
-            result=self.guideXPSource,owner=self.owner,guid=self.character,old=old,empty=empty}
+            result=self.guideXPSource,owner=self.owner,guid=self.character,old=old,empty=empty,cold=cold}
     end
     local function paintGiverPin(self,active,choice,w,h,arm,foreignForPaint)
         local options=active and active.options or {}
-        local block,old,paintPinned,combat
+        local block,old,paintPinned,combat,cold
         local empty=foreignForPaint and foreignForPaint.kind=="stockEmpty"
         if empty then
             self.giverOutcome=nil
@@ -1807,9 +1807,9 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         elseif foreignForPaint then
             block,old,paintPinned="replace",foreignForPaint,false
         elseif choice and type(AT.GetLevelGuideQuestSearchPinBlock)=="function" then
-            local ok,a,b,c,d=pcall(AT.GetLevelGuideQuestSearchPinBlock,choice.map,
+            local ok,a,b,c,d,e=pcall(AT.GetLevelGuideQuestSearchPinBlock,choice.map,
                 self.giverOutcome=="pinned" and self.owner==AT.char and self.selected or nil,choice)
-            if ok then block,old,paintPinned,combat=a,b,c,d end
+            if ok then block,old,paintPinned,combat,cold=a,b,c,d,e end
         end
         local confirm=self.giverConfirm
         if confirm and not (old and confirm.old and confirm.old.kind==old.kind and confirm.old.map==old.map
@@ -1831,7 +1831,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         pin.caption:SetText(action)
         pin:SetShown(#options>0)
         available(pin,choice~=nil and (not block or block=="replace" or block=="switch"))
-        foreignNativeDisplay(self,active,choice,block=="replace" and old or nil,empty)
+        foreignNativeDisplay(self,active,choice,block=="replace" and old or nil,empty or cold,cold)
 
         -- The receipt belongs only to this already visible disabled control.
         -- It is not a pin capability and does not authorize a native action.
@@ -1863,7 +1863,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         if display and display.active==active and display.choice==choice and display.tree==tree
             and display.result==result and display.revision==revision and display.owner==owner
             and display.guid==character then
-            if display.empty and caption=="Pin quest giver" then displayMode="restore"
+            if display.empty and caption=="Pin quest giver" then displayMode=display.cold and "first" or "restore"
             elseif display.old and caption==pinWhy.replace then displayMode="retireOnly"
             elseif display.old and caption=="Confirm pin" then displayMode="retire" end
         end
@@ -2123,6 +2123,12 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         f:SetScript("OnLeave",hideTip)
         return f
     end
+    function pane:HideSearchChainPaidTip()
+        local f=self.searchChainPaidTip
+        if not f then return end
+        self.searchChainPaidTip=nil
+        hideTip(f)
+    end
     local function newBranch()
         local f=command(right,"",function(self)
             if not (absolute(self) and pane:IsShown() and self.row) then return end
@@ -2163,11 +2169,26 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                     or (not q.requiredLens or #q.incoming>0) and edgeCopy(q,true)
                     or not q.requirementTargets and "No verified prerequisites in the catalog." or ""
                 local proof=before..(before~="" and rules~="" and "\n" or "")..rules
-                tip(self,q.title,("%s#%d  /  %s\n%s  ·  %s\n\n%s"):format(position,q.id,q.zoneLabel..witness(q),
-                    status,context,proof))
+                local body=("%s#%d  /  %s\n%s  ·  %s\n\n%s"):format(position,q.id,q.zoneLabel..witness(q),
+                    status,context,proof)
+                local cache,snapshot=pane.chainXPCache,pane.treeXPSnapshot
+                local paid=cache and cache.earned and cache.earned.chainPaid
+                if paid and q.state=="completed" and not q.otherOption and absolute(self)
+                    and pane.tree and pane.tree.faction and not pane.tree.cycle and pane.tree.index[q.id]
+                    and cache.tree==pane.tree and cache.source==pane.guideXPSource and cache.snapshot==snapshot
+                    and pane.treeQuest==pane.selected and pane.treeRevision==pane.progressRevision
+                    and snapshot.owner==pane.owner and pane.owner==AT.char and snapshot.guid==pane.character
+                    and paid[q.id]~=nil then
+                    body=body.."\n\n"..formattedXP(paid[q.id]).." XP earned"
+                    pane.searchChainPaidTip=self
+                end
+                tip(self,q.title,body)
             end
         end)
-        f:SetScript("OnLeave",hideTip)
+        f:SetScript("OnLeave",function(self)
+            if pane.searchChainPaidTip==self then pane.searchChainPaidTip=nil end
+            hideTip(self)
+        end)
         return f
     end
     local function newZone()
@@ -2713,6 +2734,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     function pane:PaintTree(treeOnly)
         local tree,detail,view=self.tree,self.selectedRow,self.chainView
         if not tree or not self.rightW or not view then return end
+        self:HideSearchChainPaidTip()
         local rows=tree.rows
         local width=self.rightW
         local full=self.fullChain
@@ -2725,9 +2747,9 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         if detail and self.treeXPRows then
             local cache=self.chainXPCache
             if not cache or cache.tree~=tree or cache.source~=self.guideXPSource then
-                cache={tree=tree,source=self.guideXPSource,
+                cache={tree=tree,source=self.guideXPSource,snapshot=self.treeXPSnapshot,
                     xp=self:ReadXPTotals(self.treeXPRows,self.treeXPEdges,self.treeXPSnapshot),
-                    earned=invoke(AT.SummarizeLevelGuideQuestSearchEarned,self.treeXPRows,self.treeXPSnapshot)}
+                    earned=invoke(AT.SummarizeLevelGuideQuestSearchEarned,self.treeXPRows,self.treeXPSnapshot,nil,true)}
                 self.chainXPCache=cache
             end
             xp,earned=cache.xp,cache.earned
@@ -2936,6 +2958,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             and stats.raw==scope.rawMapID and stats.raw==result.rawPlayerMap
     end
     function pane:InvalidateProgress(paid,event,accepted)
+        self:HideSearchChainPaidTip()
         self.progressRevision=(self.progressRevision or 0)+1
         self.cachedResults,self.resultProgress,self.earnedFilter=nil,nil,nil
         if event=="PLAYER_ENTERING_WORLD" then self.paidFilterStats=nil;return end
@@ -3007,7 +3030,8 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             -- Keep an existing exact earned projection; do not recompute
             -- payout history just to change a remaining-reward label.
             if not change.capped then
-                self.chainXPCache={tree=self.tree,source=self.guideXPSource,xp=xp,earned=self.shownChainEarned}
+                self.chainXPCache={tree=self.tree,source=self.guideXPSource,snapshot=self.treeXPSnapshot,
+                    xp=xp,earned=self.shownChainEarned}
             end
         end
     end
@@ -3348,6 +3372,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     theme.wheel(right,function(_,d) pane:StepTree(d>0 and -1 or 1,1) end)
     theme.wheel(zoneMenu,function(_,d) pane:StepZones(d>0 and -1 or 1) end)
     pane:SetScript("OnHide",function()
+        pane:HideSearchChainPaidTip()
         pane.mapFilterReopen=nil
         pane.foreignNativeDisplay=nil
         clearKeyboardResult()
