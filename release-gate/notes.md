@@ -1,4 +1,8 @@
 ## Quest Search
-- Hover over a completed quest in a chain to see its actual recorded XP when available. An actual zero is shown as zero, not mistaken for missing data.
-- When you place a different Blizzard map pin while Quest Search is open, the button now says “Replace active map pin…” before you click. Replacing the pin still requires confirmation.
-- Chain totals, quest availability, OpenMap, and routing are unchanged.
+- A quest-log refresh no longer clears your highlighted keyboard result or sends Enter to the first result instead. Tested with 24 distinct results, including later pages and same-name quests.
+
+## Level Guide
+- Selected details explain how to finish the last objective in The Experimental Method and Siegecraft.
+- Scholomance and Stratholme chain details name the remaining item for Krastinov’s Bag of Horrors and Above and Beyond without claiming an unverified location.
+
+These checks were offline. No routing changes.
