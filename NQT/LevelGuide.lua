@@ -3865,7 +3865,11 @@ function AT.BuildLevelGuide(playerLevel,size)
         if (locale=="enUS" or locale=="enGB") and plain(v) and v=="1.60.1" then
             if b==71139 or b==71309 or b==71346 then projectedOwner=b
             elseif recordedBuild then fieldPoints.recordedSearchGivers71427=true
-            elseif carriedPayoutBuild then fieldPoints.timbermawCarriedPayout=true end
+            elseif carriedPayoutBuild then
+                fieldPoints.timbermawCarriedPayout=true
+                fieldPoints.razorfenReadyStockBuild=true
+                fieldPoints.recordedFollowBrief71542=true
+            end
         end
     end
     local centaurReactions,campingSkills,leather={},{},nil
@@ -4849,7 +4853,11 @@ function AT.BuildLevelGuide(playerLevel,size)
         end
         if h and (q==704 or q==4123 or q==4132 or q==4134 or q==4136 or q==7201 or q==5214
             or q==7064 or q==7065 or q==7066 or q==7067 or q==7068 or q==7070 or q==1199 or q==1200 or q==6561 or q==6563 or q==6564 or q==6565 or q==6921 or q==3341 or q==96773 or q==97196 or q==6626 or q==3636 or q==6521 or q==2198 or q==2199 or q==2283 or q==2318 or q==2338 or q==2340 or q==2341) then
-            local handoffMap,actor,note=AT.GetHeldDungeonExteriorHandoff(q,rawCurrent,reported)
+            local stockOwner=(q==6626 or q==97196) and fieldPoints.razorfenReadyStockBuild
+                and historyLoaded==true and side==2 and currentMap==rawCurrent and pendingLogSlots==0
+                and listedQuestIDs[q] and not (hiddenQuestIDs[q] or retired[q] or pending[q]
+                    or field(fieldPoints.duplicateListedQuestIDs,q)) and pickupOwner or nil
+            local handoffMap,actor,note=AT.GetHeldDungeonExteriorHandoff(q,rawCurrent,reported,stockOwner,stockOwner and pickupGUID)
             if handoffMap and zones[handoffMap] then
                 p,outdoors=zones[handoffMap],true
                 dungeonCensus.exterior[q]={map=handoffMap,ready=true,actor=actor,text=note}
@@ -6242,7 +6250,9 @@ function AT.BuildLevelGuide(playerLevel,size)
         levelingOfferIdentity=type(pickupOwner)=="table" and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$")
             and {owner=pickupOwner,guid=pickupGUID,faction=faction,level=level,rawMapID=rawCurrent,
                 recordedSearchGivers71427=fieldPoints.recordedSearchGivers71427,
-                recordedSearchPaidReferral1453=fieldPoints.recordedSearchPaidReferral1453} or nil,
+                recordedSearchPaidReferral1453=fieldPoints.recordedSearchPaidReferral1453,
+                recordedFollowBrief71542=fieldPoints.recordedFollowBrief71542
+                    and (listedQuestIDs[92346] or listedQuestIDs[5264] or listedQuestIDs[95062]) or nil} or nil,
         -- The native API may return nothing. A readable empty list and
         -- missing local POI evidence are different comparison inputs.
         localStarterUnreadable=currentArea and currentArea.kind=="zone" and rawCurrent==currentMap
@@ -13166,7 +13176,51 @@ function AT.GetHeldAgmondExteriorPhase()
     if item==4610 and need==4 and have>=0 and have<4 then return 1418,have end
 end
 
-function AT.GetHeldDungeonExteriorHandoff(qid,censusChart,censusLevel)
+do
+-- Exact enUS 71542 Razorfen objective/recipient records (Efficient Games, CC BY 4.0).
+-- https://github.com/JIVESCORP/eg-link-output-wowf/tree/ebe76f0ddf54b82c08dbe45041d953bece0995ca/data/wowf/1.60.1.71542
+-- Stock QuestObjectiveInfo supplies labels and counts, not the richer IDs.
+local function plainRazorfenReadyObjectives(qid,list)
+    if getmetatable(list)~=nil then return end
+    local names,kind,need,objectiveType
+    if qid==6626 then
+        names={"Razorfen Battleguard","Razorfen Thornweaver","Death's Head Cultist"}
+        kind,need,objectiveType="monster",8,0
+    else
+        names={field(AT.ForeverQuestItemNames,276916)}
+        kind,need,objectiveType="item",1,1
+    end
+    local count=qid==6626 and 3 or 1
+    if #names~=count or #list~=count then return end
+    local seen,n={},0
+    local keys={text=true,type=true,finished=true,numFulfilled=true,numRequired=true,objectiveType=true}
+    local full=need.."/"..need
+    for i,o in pairs(list) do
+        if not (positive(i) and i==floor(i) and i<=count and plain(o) and type(o)=="table"
+            and getmetatable(o)==nil and field(o,"type")==kind and field(o,"finished")==true
+            and field(o,"numFulfilled")==need and field(o,"numRequired")==need
+            and plain(o.objectiveType) and (o.objectiveType==nil or o.objectiveType==objectiveType)
+            and validName(field(o,"text"))) then return end
+        for k,value in pairs(o) do
+            if not (plain(k) and keys[k] and plain(value)) then return end
+        end
+        local matched
+        for j,name in ipairs(names) do
+            if validName(name) then
+                local credit=kind=="monster" and (name.." slain") or name
+                if o.text==name or o.text==credit or o.text==name..": "..full or o.text==credit..": "..full
+                    or o.text==full.." "..name or o.text==full.." "..credit then
+                    if matched or seen[j] then return end
+                    matched=j
+                end
+            end
+        end
+        if not matched then return end
+        seen[matched]=true;n=n+1
+    end
+    return n==count
+end
+function AT.GetHeldDungeonExteriorHandoff(qid,censusChart,censusLevel,stockOwner,stockGUID)
     local spec=dungeonExteriorHandoffs[qid]
     if not spec then return end
     local held,log=exactVisibleProgressHold(qid)
@@ -13180,6 +13234,29 @@ function AT.GetHeldDungeonExteriorHandoff(qid,censusChart,censusLevel)
     if not plain(ready) or ready~=true and ready~=1 then return end
     local list=safe(Q and Q.GetQuestObjectives,qid)
     if not plain(list) or type(list)~="table" then return end
+    if stockOwner and (qid==6626 or qid==97196) and censusChart==spec[1] and Q==C_QuestLog and M==C_Map
+        and type(stockOwner)=="table" and stockOwner==AT.char and validName(stockGUID) and stockGUID:match("^Player%-%d+%-%x+$")
+        and faction=="Horde" and ready==true and failed==false
+        and not field(field(stockOwner,"levelGuideTurnIns"),qid) and plainRazorfenReadyObjectives(qid,list) then
+        local d=field(AT.ForeverLevelGuideQuests,qid)
+        local function knownClosed(frame)
+            return plain(frame) and (type(frame)=="table" or type(frame)=="userdata")
+                and safe(frame.IsVisible,frame)==false
+        end
+        if field(d,4)==81 and positive(field(d,1)) and positive(censusLevel) and censusLevel>=d[1]
+            and field(log,"title")==field(d,9) and field(log,"level")==field(d,2)
+            and field(log,"isHeader")==false and field(log,"isHidden")==false and field(log,"isTask")==false
+            and (field(log,"isComplete")==true or field(log,"isComplete")==1)
+            and knownClosed(_G.QuestFrame) and knownClosed(_G.GossipFrame)
+            and safe(UnitExists,"npc")==false and safe(UnitExists,"questnpc")==false
+            and safe(Q.IsQuestFlaggedCompleted,qid)==false and safe(Q.IsQuestDisabledForSession,qid)==false
+            and safe(Q.IsRepeatableQuest,qid)==false and safe(Q.IsQuestReplayable,qid)==false
+            and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
+            and safe(M.GetBestMapForUnit,"player")==censusChart and safe(UnitGUID,"player")==stockGUID
+            and stockOwner==AT.char then
+            return spec[1],spec[3],spec[7]
+        end
+    end
     if (qid==704 or qid==5214 or qid==7201) and censusChart==spec[1] and failed==false
         and Q==C_QuestLog and M==C_Map and plain(AT.char) and type(AT.char)=="table"
         and field(field(AT.char,"levelGuideTurnIns"),qid)~=true and positive(censusLevel) and censusLevel<=60 and getmetatable(list)==nil
@@ -13290,6 +13367,7 @@ function AT.GetHeldDungeonExteriorHandoff(qid,censusChart,censusLevel)
         matched=matched or id~=nil
     end
     if matched then return spec[1],spec[3],spec[7] end
+end
 end
 
 -- Scarlet Subterfuge uses the Hearthglen Scarlet Illusion (17961),

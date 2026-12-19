@@ -7875,13 +7875,15 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
     local function readMember(member)
         if member.phase=="complete" then return "Turned in","Quest turned in. The Level Guide is ready to suggest the next pickup." end
         local qid=member.item.id
-        local Q=C_QuestLog
-        if read(Q and Q.IsQuestDisabledForSession,qid)==true then
+        local Q,snapshot=C_QuestLog,w.result
+        local disabled=read(Q and Q.IsQuestDisabledForSession,qid)
+        if disabled==true then
             return "Unavailable","The game has disabled this quest for the current session."
         end
         local q=trackedRecord(qid)
         if not q then return "Waiting for the quest log","The pickup was recorded. The game has not confirmed a readable quest-log entry yet." end
-        if q.journeyFailed or read(Q and Q.IsFailed,qid)==true then return "Quest failed","Check the in-game quest log for retry instructions." end
+        local failed=not q.journeyFailed and read(Q and Q.IsFailed,qid)
+        if q.journeyFailed or failed==true then return "Quest failed","Check the in-game quest log for retry instructions." end
         local delay,requirement=read(AT.GetLevelGuideCentaurPayoutDelay,qid)
         local nativeReady=read(Q and Q.ReadyForTurnIn,qid)
         if delay and (q.status=="Turn in" or nativeReady==true or nativeReady==1) then
@@ -8042,6 +8044,40 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             local brief=safeTitle(read(AT.GetLevelGuideHeldRecordedBrief,q))
             if brief then
                 return "Recorded objective",brief.."\n\nCurrent progress is unavailable.",nil,q,true
+            end
+            -- An actual empty native counter array for these three exact
+            -- current courier/conversation quests is not unreadable progress.
+            -- The existing quest text is a recorded instruction only;
+            -- leave the original phase and independent map proof unchanged.
+            local chart=qid==92346 and 1447 or qid==5264 and 1423 or qid==95062 and 2548
+            local stamp=snapshot and snapshot.levelingOfferIdentity
+            if chart and type(rows)=="table" and next(rows)==nil and getmetatable(rows)==nil
+                and disabled==false and failed==false and native==false and ready==false and not incomplete
+                and member==run and member.phase=="held" and snapshot==w.result and stamp
+                and stamp.recordedFollowBrief71542==true and stamp.owner==AT.char and stamp.owner==run.owner
+                and stamp.guid==run.guid and stamp.faction==run.faction and stamp.level==snapshot.level
+                and (stamp.faction=="Horde" or qid==5264 and stamp.faction=="Alliance")
+                and run.map==chart and stamp.rawMapID==chart and snapshot.rawPlayerMap==chart
+                and snapshot.currentMap==chart and snapshot.currentPlaceID=="zone:"..chart
+                and snapshot.historyLoaded==true and snapshot.completed and snapshot.completed[qid]==false
+                and snapshot.listedQuestIDs and snapshot.listedQuestIDs[qid]==true and q.eligible==true
+                and not (snapshot.pendingAccepted and snapshot.pendingAccepted[qid]
+                    or snapshot.retiredPending and snapshot.retiredPending[qid]
+                    or snapshot.duplicateListedQuestIDs and snapshot.duplicateListedQuestIDs[qid]
+                    or snapshot.hiddenQuestIDs and snapshot.hiddenQuestIDs[qid]
+                    or q.journeyActiveRepeat or q.journeyUnavailable or q.journeyDialogActor) then
+                local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+                local summary=safeTitle(AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[qid])
+                local panel,gossip=_G.QuestFrame,_G.GossipFrame
+                if def and q.name==def[9] and member.item.name==def[9]
+                    and type(def[10])=="table" and next(def[10])==nil and summary
+                    and panel and read(panel.IsVisible,panel)==false
+                    and ordinary(gossip) and (gossip==nil or read(gossip.IsVisible,gossip)==false)
+                    and characterKey()==stamp.guid and faction()==stamp.faction
+                    and read(C_Map and C_Map.GetBestMapForUnit,"player")==chart
+                    and snapshot==w.result and AT.char==stamp.owner and run==member then
+                    return "Recorded objective",summary.."\n\nLive counts are unavailable.","objectives",q
+                end
             end
         end
         return "In progress",#lines>0 and table.concat(lines,"\n\n")
