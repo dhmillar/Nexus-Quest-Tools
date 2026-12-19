@@ -264,7 +264,16 @@ local function visibleQuestLog(capture,watchMissingIndex)
             if not read then info=nil end
         else info=call(Q.GetInfo,i) end
         local isHeader=field(info,"isHeader")
-        if read and isHeader==nil and ordinary(info) and info==nil then missingIndex=true end
+        if read and isHeader==nil then
+            if ordinary(info) then
+                if info==nil then missingIndex=true end
+            elseif Q==C_QuestLog and knownTotal and knownTotal>0 and shown%1==0
+                and knownTotal<=shown and shown<=500 then
+                -- A protected (successfully read) slot can only leave the
+                -- explicit named view pending; it cannot supply a quest row.
+                missingIndex=true
+            end
+        end
         if isHeader==true then
             header=field(info,"title")
             local collapsed=field(info,"isCollapsed")
@@ -296,7 +305,7 @@ local function allQuestLog(capture,watchMissingIndex)
     for _ in pairs(visible) do found=found+1 end
     if #headers==0 then
         local full=not total or found>=total
-        -- A successful nil indexed read with a known remaining row is not an empty dungeon.
+        -- A successful unreadable index with a known remaining row is not an empty dungeon.
         -- Do not bridge explicit accept/removal invalidation or any collapsed/merged packet.
         local pending=missingIndex and total and not full and not logDirty
         logCache={rows=visible,total=total,full=full,attempted=full};logDirty=nil

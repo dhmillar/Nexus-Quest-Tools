@@ -19757,6 +19757,15 @@ function AT.CloseLevelGuideForPause()
     -- The native quest receipt listeners remain available as before.
     refreshQueued=nil
     if guide:IsShown() then guide:Hide() end
+    -- Drop only an older Dossier snapshot detached from the unselected
+    -- Overview. A selected Dossier's prior census can still prove continuity.
+    local cache=guide.dungeonDossierCache
+    if guide.mode=="dungeons" and guide.result and cache and cache.result and cache.result~=guide.result
+        and not (guide.selectedQuest or guide.browseQuest or guide.dungeonDossier or guide.dungeonDossierScope
+            or guide.dungeonDossierChain or guide.dungeonDossierFocus or guide.dungeonDossierMap
+            or guide.temporaryDungeonReview or guide.openDungeonPrerequisite) then
+        guide.dungeonDossierCache=nil
+    end
 end
 -- Routing settings can affect a visible Follow affordance without
 -- reopening Guide, changing the plan, or scheduling another census.
