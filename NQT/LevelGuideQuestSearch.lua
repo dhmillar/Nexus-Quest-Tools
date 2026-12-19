@@ -1484,12 +1484,137 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         end
         return name
     end
+    -- Recorded catalogue object, not a world position or a current offer.
+    -- Efficient Games (https://efficient.games), CC BY 4.0; exact 1.60.1.71542 enUS.
+    -- https://github.com/JIVESCORP/eg-link-output-wowf/blob/36a5c873a6f86e8fe1b2364fba199ce15a8357ad/data/wowf/1.60.1.71542/npcs.json
+    local recordedCatalogueSource={
+        [5063]="Cap of the Scarlet Savant",
+        [5067]="Leggings of Arcana",
+        [5068]="Breastplate of Bloodthirst",
+    }
+    -- A session's client build and locale are immutable. Check lazily, only
+    -- once after one of these separately verified passive sources qualifies.
+    local recordedSourceClient
+    local function recordedSourceClientMatches()
+        if recordedSourceClient==nil then
+            local version,build=invoke(GetBuildInfo)
+            recordedSourceClient=s(version)=="1.60.1" and s(build)=="71542" and s(invoke(GetLocale))=="enUS"
+        end
+        return recordedSourceClient
+    end
+    -- Exact, independently corroborated Forever item/apparent-source pairs.
+    -- The existing ItemStarterWitnesses and packed item facts must still agree.
+    -- This is historical acquisition text only, never loot/offer or location authority.
+    local itemSourceReferences={
+        [5582]={13920,"Healthy Dragon Scale","Healthy Dragon Scale",55,58,2057,10678,"Plagued Hatchling","Scholomance"},
+        [92070]={249698,"Feathered Charm Necklace","A Lost Memento",47,55,16554,nil,"enemies including Felfire Imp","Blackmaw Hold"},
+    }
+    local function staticItemSource(self,data)
+        local q=idOf(self.selected)
+        local e=q and itemSourceReferences[q]
+        if not (e and self.leftMode=="map" and absolute(giverView) and self.giverQuest==q and self.treeQuest==q
+            and guideValue(self.selectedRow,"id")==q and guideValue(self.selectedRow,"title")==e[3]
+            and (not self.giverChoice and not self.giverConfirm) and data and data.reason=="item"
+            and tab(data.options) and next(data.options)==nil
+            and not (data.objectPreview or data.npcOfferPreview or data.recordedMissingContact or data.nativePOIWitness)) then return end
+        local r=tab(self.guideXPSource)
+        local scope=guideValue(r,"levelingOfferIdentity")
+        local level=idOf(guideValue(scope,"level"))
+        local faction=guideValue(scope,"faction")
+        if not (rawequal(self.owner,AT.char) and rawequal(guideValue(scope,"owner"),self.owner)
+            and tab(self.owner) and s(self.character) and data.owner==self.character
+            and guideValue(scope,"guid")==self.character and (faction=="Alliance" or faction=="Horde")
+            and level and level>=e[4] and guideValue(r,"historyLoaded")==true
+            and guideValue(guideValue(r,"completed"),q)==false and not guideValue(r,"pickupDialogue")) then return end
+        for _,k in ipairs({"listedQuestIDs","pendingAccepted","hiddenQuestIDs","retiredPending"}) do
+            local t=tab(guideValue(r,k))
+            if not t or not payload(t[q],"nil") then return end
+        end
+        local d=tab(guideValue(AT.ForeverLevelGuideQuests,q))
+        local raw=tab(guideValue(AT.LevelGuideItemStarts,q))
+        local db=guideValue(AT.NQTDB,"ItemStarterWitnesses")
+        local w=tab(guideValue(db,q))
+        local sources=tab(guideValue(raw,2))
+        local goals=tab(guideValue(d,10))
+        local goal=tab(guideValue(goals,1))
+        if not (d and guideValue(d,1)==e[4] and guideValue(d,2)==e[5] and guideValue(d,3)==e[6]
+            and guideValue(d,4)==81 and guideValue(d,5)=="ffffffffffffffff" and guideValue(d,9)==e[3]
+            and goals and next(goals)==1 and next(goals,1)==nil
+            and guideValue(goal,1)==2 and guideValue(goal,2)==e[1] and guideValue(goal,3)==1
+            and raw and guideValue(raw,1)==e[1] and sources and next(sources)==nil and payload(raw[3],"nil")
+            and w and guideValue(w,1)==e[1] and guideValue(w,2)==1 and guideValue(w,4)==e[8] and guideValue(w,5)==e[9]
+            and (e[7] and guideValue(w,3)==e[7] or e[7]==nil and payload(w[3],"nil"))
+            and guideValue(AT.ForeverQuestItemNames,e[1])==e[2]) then return end
+        if recordedSourceClientMatches() then
+            return e[2],e[7] and (e[8].." · "..e[9]) or (e[9].." enemies")
+        end
+    end
+    local function recordedCatalogueSourceText(self)
+        local q=self.selected
+        local title=recordedCatalogueSource[q]
+        local row=self.selectedRow
+        if not (title and self.leftMode=="map" and absolute(giverView) and self.giverQuest==q
+            and self.treeQuest==q and self.treeRevision==self.progressRevision
+            and guideValue(row,"id")==q and guideValue(row,"title")==title and guideValue(row,"level")==60
+            and guideValue(row,"source")=="catalog" and guideValue(row,"zoneLabel")=="Winterspring"
+            and not (self.giverChoice or self.giverConfirm)) then return end
+        local g=self.giverData
+        if not (guideValue(g,"reason")=="missing" and guideValue(g,"owner")==self.character
+            and tab(guideValue(g,"options")) and next(g.options)==nil) then return end
+        for _,k in ipairs({"recordedMissingContact","objectPreview","npcOfferPreview","nativePOIWitness"}) do
+            local v=g[k]
+            if issecretvalue and issecretvalue(v) or v~=nil then return end
+        end
+        local r=self.guideXPSource
+        local scope=guideValue(r,"levelingOfferIdentity")
+        local playerLevel=idOf(guideValue(scope,"level"))
+        local side=guideValue(scope,"faction")
+        local snap=self.treeXPSnapshot
+        if not (tab(self.owner) and rawequal(self.owner,AT.char)
+            and rawequal(guideValue(scope,"owner"),self.owner) and s(self.character)
+            and guideValue(scope,"guid")==self.character and (side=="Alliance" or side=="Horde")
+            and playerLevel and playerLevel>=57 and playerLevel<=60
+            and guideValue(r,"historyLoaded")==true and not guideValue(r,"pickupDialogue")
+            and rawequal(guideValue(snap,"owner"),self.owner) and guideValue(snap,"guid")==self.character
+            and guideValue(snap,"historyAvailable")==true and guideValue(snap,"typedOpenLog")==true
+            and guideValue(guideValue(snap,"status"),q)=="not_completed") then return end
+        for _,k in ipairs({"listedQuestIDs","pendingAccepted","hiddenQuestIDs","retiredPending"}) do
+            local t=tab(guideValue(r,k))
+            if not t then return end
+            local v=t[q]
+            if issecretvalue and issecretvalue(v) or v~=nil then return end
+        end
+        -- A complete uncollapsed packet creates no hidden table unless
+        -- the native scan found a hidden row. Do not read nil as a missing log.
+        local hidden=snap.hiddenLogged
+        if issecretvalue and issecretvalue(hidden) or hidden~=nil then return end
+        for _,k in ipairs({"logged","completed"}) do
+            local t=tab(guideValue(snap,k))
+            if not t then return end
+            local v=t[q]
+            if issecretvalue and issecretvalue(v) or v~=nil then return end
+        end
+        if recordedSourceClientMatches() then
+            return "Recorded object: Malyfous's Catalogue\nWinterspring · Current offer not verified."
+        end
+    end
     local function paintRecordedGiverName(self)
         local name=recordedGiverName(self)
+        if not name then
+            local itemName,itemSource=staticItemSource(self,self.giverData)
+            if itemName then
+                clipped(recordedGiverNote,("Starter item: %s\nRecorded source: %s"):format(itemName,itemSource),self.giverW-20)
+                recordedGiverNote:Show()
+                return
+            end
+        end
+        local object=not name and recordedCatalogueSourceText(self)
         if name then
             recordedGiverNote:SetText(("Recorded quest giver: %s\n%s · Current offer not verified."):format(name[2],name[3]))
+        elseif object then
+            recordedGiverNote:SetText(object)
         end
-        recordedGiverNote:SetShown(name~=nil)
+        recordedGiverNote:SetShown(name~=nil or not not object)
     end
     local function missingGiver(p)
         local group=p.giverCharts and p.giverCharts[p.giverChart or 0]

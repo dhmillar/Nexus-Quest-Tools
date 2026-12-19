@@ -1474,8 +1474,14 @@ function AT.CollectLevelingBagActivities(snapshot,c)
                 local itemName=text(get(C_Item and C_Item.GetItemNameByID,item)) or text(get(GetItemInfo,item))
                     or text(AT.ForeverQuestItemNames and AT.ForeverQuestItemNames[item]) or ("item #"..item)
                 local ready=id(c.slots)
-                local gated=text(q.levelingPayoutHint)
-                local reward=not gated and id(q.exactXP) and q.exactXP or 0
+                local withheld=text(q.levelingPayoutHint)
+                local reward=not withheld and id(q.exactXP) and q.exactXP or 0
+                local gated=withheld
+                if withheld and (q.id==8470 and item==20741 or q.id==8471 and item==20742) then
+                    local standing=q.levelingCarriedPayoutStanding
+                    if standing=="met" then gated=nil
+                    elseif standing=="below_neutral" then gated="Requires Neutral with Timbermaw Hold before handing this quest in." end
+                end
                 local goal=text(get(AT.GetLevelingFieldGoal,q.id))
                 local dungeon=place.kind=="dungeon"
                 out[#out+1]={kind="bag",stage="bag_start",id="bag:"..q.id..":"..item,title=q.name,

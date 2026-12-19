@@ -89,6 +89,9 @@ function AT.GetQuestSearchSupplement()
         [4621]={"Avast Ye, Admiral!",60,33},
         [4905]={"<UNUSED>",nil,nil},
         [5063]={"Cap of the Scarlet Savant",60,618},
+        -- Current Forever 1.60.1.71542 quest title/level/area; same CC BY 4.0 source.
+        -- https://github.com/JIVESCORP/eg-link-output-wowf/blob/36a5c873a6f86e8fe1b2364fba199ce15a8357ad/data/wowf/1.60.1.71542/quests.enUS.json#L10045
+        [5067]={"Leggings of Arcana",60,618},
         [5068]={"Breastplate of Bloodthirst",60,618},
         [5519]={"The Gordok Ogre Suit",60,2557},
         [5524]={"Chromatic Mantle of the Dawn",60,28},

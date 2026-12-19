@@ -570,20 +570,43 @@ function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantX
     end
     local complete,checked=0,0
     local evidenceAvailable=countProgress and snapshot.historyAvailable==true
-    local repeatScope=countProgress and snapshot.collapsedLogGap and field(field(AT,"levelGuideBrowseRepeat"),"ids")
+    local indexedRepeat=countProgress and snapshot.singleIndexedRepeatGap
+    local repeatMeta=countProgress and (snapshot.collapsedLogGap or indexedRepeat)
+        and field(AT,"levelGuideBrowseRepeat")
+    local repeatScope=field(repeatMeta,"ids")
     local function currentPaidRepeat(q)
         if field(snapshot.hiddenLogged,q)==true then return end
-        -- The already signed normal repeat can be current in a collapsed
-        -- log. Probe only a matched historical completion, once per snapshot.
+        -- A signed repeat can be current in a collapsed log or temporarily
+        -- have no indexed row. Probe only a matched historical completion.
         local receipt=snapshot.collapsedRepeats
         if not receipt then receipt={};snapshot.collapsedRepeats=receipt end
         if receipt[q]~=nil then return receipt[q] end
         if (receipt.count or 0)>=3 then return end
         receipt.count=(receipt.count or 0)+1
+        if indexedRepeat then
+            local accepted=field(field(repeatMeta,"accepted"),q)
+            local faction=field(accepted,"faction")
+            if not (field(accepted,"owner")==snapshot.owner and field(accepted,"guid")==snapshot.guid
+                and field(field(snapshot.owner,"levelGuideTurnIns"),q)==true
+                and (faction=="Alliance" or faction=="Horde") and call(UnitFactionGroup,"player")==faction) then
+                receipt[q]=false
+                return false
+            end
+            local getBuild=GetBuildInfo
+            local ok,version,build
+            if plain(getBuild) and type(getBuild)=="function" then ok,version,build=pcall(getBuild) end
+            if not (ok and plain(version) and version=="1.60.1" and plain(build)
+                and (build==71346 or build=="71346")) then
+                receipt[q]=false
+                return false
+            end
+        end
         local api=C_QuestLog
         receipt[q]=call(api and api.IsOnQuest,q)==true
             and call(api and api.IsRepeatableQuest,q)==true
             and call(api and api.IsQuestFlaggedCompleted,q)==false
+            and (not indexedRepeat or call(api and api.IsFailed,q)==false
+                and call(api and api.IsQuestDisabledForSession,q)==false)
         return receipt[q]
     end
     local rewardRows=wantXP and (countProgress and {} or matched) or nil
@@ -1232,9 +1255,23 @@ function AT.GetLevelGuideQuestSearchSnapshot(keyboardFirst,keyboardSecond,keyboa
     -- this is the visible Search list's normal bounded log sample.
     local indexedSearchRows=visibleSearchRows==true and type(total)=="number"
         and total>=1 and total<=64 and total%1==0 and {} or nil
+    local singleIndexedRepeatGap
     if type(count)=="number" and count>=0 and count<=1000 then
         for idx=1,math.floor(count) do
-            local row=call(q and q.GetInfo,idx);local n=field(row,"questID")
+            local row
+            if visibleSearchRows==true and count==1 and total==1 then
+                -- Keep the existing one native read. A returned nil is
+                -- distinct from a failed call or a protected result.
+                local getInfo=field(q,"GetInfo")
+                if type(getInfo)=="function" then
+                    local ok,value=pcall(getInfo,idx)
+                    if ok and plain(value) then
+                        row=value
+                        singleIndexedRepeatGap=value==nil
+                    end
+                end
+            else row=call(q and q.GetInfo,idx) end
+            local n=field(row,"questID")
             local header,hidden=field(row,"isHeader"),field(row,"isHidden")
             if header==true then
                 local fold=field(row,"isCollapsed")
@@ -1279,6 +1316,7 @@ function AT.GetLevelGuideQuestSearchSnapshot(keyboardFirst,keyboardSecond,keyboa
         and total>shownQuests and total<=1000 and total%1==0
     local snapshot={guid=guid,owner=AT.char,logged=active,completed=paid,status={},historyAvailable=holdWitness,logComplete=logComplete,
         hiddenLogged=hiddenLogged,collapsedLogGap=collapsedLogGap or nil,
+        singleIndexedRepeatGap=singleIndexedRepeatGap or nil,
         typedOpenLog=logComplete and typedRows and strictlyVisible and total==shownQuests or nil}
     if snapshot.typedOpenLog then snapshot.indexedSearchRows=indexedSearchRows end
     if bulkPaid and logComplete and typedRows and not collapsed and total==shownQuests

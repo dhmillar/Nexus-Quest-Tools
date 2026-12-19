@@ -3279,10 +3279,17 @@ function AT.GetLevelGuideTimbermawPayoutDelay(q,reactions)
     local r=AT.GetLevelGuideTimbermawRequirement(q,d and d[q])
     if r and r[6]=="payout" then return timbermawDelay(r,reactions or {},reputationBuild()) end
 end
-function AT.GetLevelGuideTimbermawState(q,r,g,current,raw,reactions,owner)
+function AT.GetLevelGuideTimbermawState(q,r,g,current,raw,reactions,owner,carriedPayout)
     local signed=owner and reputationBuild()
     local delay,hint=timbermawDelay(r,reactions,signed)
     if r[6]=="start" and delay=="unknown" and signed and actualTimbermawOffer(q,r,g,current,raw) then return end
+    -- Only the current carried-totem display may use this newer receipt.
+    -- The shared readiness/XP gate and older build policy are unchanged.
+    if carriedPayout==true and owner and delay=="unknown" and (q==8470 or q==8471)
+        and r==timbermawRequirements[q] and r[6]=="payout" then
+        local reaction=levelGuideStanding(576,reactions)
+        if number(reaction) then return delay,hint,reaction>=r[5] and "met" or "below_neutral" end
+    end
     return delay,hint
 end
 
@@ -3853,10 +3860,12 @@ function AT.BuildLevelGuide(playerLevel,size)
         local v,b=safe(GetBuildInfo)
         local plainBuild=plain(b)
         local recordedBuild=plainBuild and type(b)=="string" and b=="71427"
+        local carriedPayoutBuild=plainBuild and type(b)=="string" and b=="71542" and locale=="enUS"
         b=plainBuild and (type(b)=="string" or type(b)=="number") and tonumber(b)
         if (locale=="enUS" or locale=="enGB") and plain(v) and v=="1.60.1" then
             if b==71139 or b==71309 or b==71346 then projectedOwner=b
-            elseif recordedBuild then fieldPoints.recordedSearchGivers71427=true end
+            elseif recordedBuild then fieldPoints.recordedSearchGivers71427=true
+            elseif carriedPayoutBuild then fieldPoints.timbermawCarriedPayout=true end
         end
     end
     local centaurReactions,campingSkills,leather={},{},nil
@@ -5660,7 +5669,14 @@ function AT.BuildLevelGuide(playerLevel,size)
                     if timbermaw and (timbermaw[6]=="payout" or not h) then
                         local owner=level==reported and side>0 and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$")
                             and AT.char==pickupOwner and pickupGUID==safe(UnitGUID,"player") and faction==safe(UnitFactionGroup,"player")
-                        local delayed,hint=AT.GetLevelGuideTimbermawState(q,timbermaw,liveOffer and gossipOffer,currentArea,rawCurrent,centaurReactions,owner)
+                        local carriedPayout=fieldPoints.timbermawCarriedPayout and timbermaw[6]=="payout"
+                            and carried and carried==timbermaw[10] and not h and liveOffer and status=="Pick up"
+                            and eligible and not xpTooLow and isDone==false and historyLoaded and currentArea.kind=="zone"
+                            and rawCurrent==currentArea.map and not (listedQuestIDs[q] or accepted[q] or pending[q] or retired[q] or hiddenQuestIDs[q])
+                            and true
+                        local delayed,hint,standing=AT.GetLevelGuideTimbermawState(q,timbermaw,liveOffer and gossipOffer,
+                            currentArea,rawCurrent,centaurReactions,owner,carriedPayout)
+                        if standing then score.levelingCarriedPayoutStanding=standing end
                         if delayed and timbermaw[6]=="start" then
                             score.levelingReputationDelay,score.levelingReputationHint=delayed,hint
                         elseif delayed then
