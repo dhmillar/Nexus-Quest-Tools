@@ -12086,6 +12086,76 @@ local scriptedJourneyActions={
     },
 }
 
+-- Selected Zone Details can read two current English scripted-objective
+-- packets without the extra objective IDs that QuestObjectiveInfo omits.
+do
+local selectedScriptedDetails={
+    [95316]={54,57,"The Experimental Method",{
+        {263806,"Vessel Workstation disrupted"},{263808,"Disease Workstation disrupted"},
+        {263807,"Alchemy Workstation disrupted"},{264352,"Slime Workstation disrupted"},
+    }},
+    [92328]={54,56,"Siegecraft",{
+        {251340,"Battery cables connected"},{267917,"Left and right gears adjusted"},
+    }},
+}
+local selectedScriptedFields={text=true,type=true,finished=true,numFulfilled=true,numRequired=true,objectiveType=true}
+function scriptedJourneyActions.SelectedDetail(q,s,rows)
+    local r=selectedScriptedDetails[q.id]
+    local d=r and AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id]
+    local stamp=s and s.levelingOfferIdentity
+    if not (d and stamp and stamp.owner==AT.char and validName(stamp.guid)
+        and stamp.rawMapID==2482 and s.rawPlayerMap==2482 and s.currentMap==2482 and s.currentPlaceID=="zone:2482"
+        and stamp.level==s.level and positive(s.level) and s.level>=r[1]
+        and (stamp.faction=="Alliance" or stamp.faction=="Horde")
+        and q.name==r[3] and q.level==r[2] and q.held==true and q.confirmed==true and q.eligible==true
+        and q.status=="In log" and plain(q.journeyNativeMap) and (q.journeyNativeMap==nil or q.journeyNativeMap==2482)
+        and s.historyLoaded==true and s.pendingLogSlots==0 and field(s.completed,q.id)==false
+        and field(s.listedQuestIDs,q.id)==true and not (field(s.hiddenQuestIDs,q.id)
+            or field(s.retiredPending,q.id) or field(s.duplicateListedQuestIDs,q.id))
+        and d[1]==r[1] and d[2]==r[2] and d[3]==616 and d[4]==0 and d[5]=="ffffffffffffffff"
+        and d[9]==r[3] and type(d[10])=="table" and #d[10]==#r[4]
+        and plain(rows) and type(rows)=="table" and getmetatable(rows)==nil and #rows==#r[4]) then return end
+    if q.id==95316 then
+        local origin=field(AT.ForeverQuestItemOrigins,273323)
+        local uses=field(AT.ForeverObservedQuestUses,95316)
+        local provided=field(uses,1)
+        if field(origin,95316)~=2 or not (type(uses)=="table" and #uses==1
+            and field(provided,1)==273323 and field(provided,2)==1292139) then return end
+    end
+    for i,spec in ipairs(r[4]) do
+        local cat=d[10][i]
+        if field(cat,1)~=1 or field(cat,2)~=spec[1] or field(cat,3)~=1 then return end
+    end
+    local seen,pending,count={},nil,0
+    for k,o in pairs(rows) do
+        count=count+1
+        if not (count<=#r[4] and positive(k) and k==floor(k) and k<=#r[4]
+            and plain(o) and type(o)=="table" and getmetatable(o)==nil) then return end
+        for key in pairs(o) do if not (plain(key) and selectedScriptedFields[key]) then return end end
+        local done,n,t=field(o,"finished"),field(o,"numFulfilled"),field(o,"text")
+        if not (field(o,"type")=="monster" and field(o,"numRequired")==1 and type(done)=="boolean"
+            and n==(done and 1 or 0) and validName(t) and plain(o.objectiveType)
+            and (o.objectiveType==nil or o.objectiveType==0)) then return end
+        local name
+        for _,spec in ipairs(r[4]) do
+            if t==spec[2]..": "..n.."/1" then name=spec[2];break end
+        end
+        if not name or seen[name] or not done and pending then return end
+        seen[name]=true
+        if not done then pending=name end
+    end
+    if count~=#r[4] or not pending or Q~=C_QuestLog or M~=C_Map then return end
+    local ver,build=safe(GetBuildInfo)
+    if not (ver=="1.60.1" and plain(build) and (build=="71542" or build==71542)
+        and safe(GetLocale)=="enUS" and safe(UnitGUID,"player")==stamp.guid
+        and safe(UnitFactionGroup,"player")==stamp.faction and safe(UnitLevel,"player")==stamp.level
+        and safe(M and M.GetBestMapForUnit,"player")==2482 and stamp.owner==AT.char) then return end
+    -- Supply the method, not a route, pickup, or item possession claim.
+    if q.id==95316 then return "Use the pinecones to disrupt the "..pending:gsub(" disrupted$","").."." end
+    return scriptedJourneyActions[92328][pending]
+end
+end
+
 -- A level-up can make an already-held quest grey, not unheld. Keep progress
 -- visible without recommending it for XP or including it in ranking totals.
 -- These exact native Forever 71139 credits need more than a plain kill
@@ -14870,9 +14940,10 @@ function AT.GetLevelGuideActionText(q,point,snapshot,selectedDetails)
     if q.waitingForSpace=="batch" then return "Later pickup. You can use the open slot for this quest instead." end
     if q.waitingForSpace=="unknown" then return "Quest-log space is unknown. Check your quest log before picking up this quest." end
     if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
-    local detailExploration
+    local detailExploration,scriptedDetailReady
     if q.held and q.status=="In log" then
         local ready=safe(Q and Q.ReadyForTurnIn,q.id)
+        if selectedDetails and (q.id==95316 or q.id==92328) then scriptedDetailReady=ready==false end
         local p
         if ready==false or ready==0 then
             p,detailExploration=AT.GetHeldLevelGuideExploration(q.id,nil,
@@ -17715,6 +17786,10 @@ function AT.GetLevelGuideActionText(q,point,snapshot,selectedDetails)
         -- Use this paint's ordinary objective rows, never a second query.
         local pending=detailExploration and detailExploration(list)
         if pending and #pending.pending>0 then return table.concat(pending.pending," ") end
+        if scriptedDetailReady then
+            local method=scriptedJourneyActions.SelectedDetail(q,snapshot,list)
+            if method then return method end
+        end
         local knownUnfinished=false
         if type(list)=="table" then
             for _,objective in ipairs(list) do
@@ -22806,6 +22881,7 @@ local function buildWindow()
             searchPanel:InvalidateProgress(paid,event,acceptedID)
         end
         if event=="GROUP_ROSTER_UPDATE" then
+            if searchPanel then searchPanel:ForgetSearchKeyboardResult() end
             if w.result then w.result.levelingCatalogSolo=nil end
             AT.InvalidateLevelingPaidUnlockTab(w)
         end

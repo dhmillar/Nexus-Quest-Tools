@@ -294,6 +294,50 @@ local function linkedStockPending(q,root,place,result,stamp,row,index)
         " (0/1).\nObjective location not verified."}
 end
 
+-- This two-quest receipt only names an existing current item objective.
+-- The 71542 QuestInfo struct has no isComplete member.
+local currentStockLinkedWork={
+    [5515]={5382,"dungeon:scholomance",1422,13725,"Krastinov's Bag of Horrors"},
+    [5263]={5262,"dungeon:stratholme",1423,13251,"Head of Baron Rivendare"},
+}
+local function currentStockLinkedItem(q,root,place,result,stamp,row,index,who)
+    local witness=currentStockLinkedWork[q.id]
+    if not (witness and get(root,"id")==witness[1] and get(place,"id")==witness[2]
+        and get(stamp,"rawMapID")==witness[3] and get(result,"rawPlayerMap")==witness[3]
+        and get(result,"historyLoaded")==true and get(get(result,"listedQuestIDs"),q.id)==true
+        and get(root,"dungeonCatalogState")=="completed" and get(get(result,"completed"),witness[1])==true
+        and get(get(result,"completed"),q.id)==false and get(row,"questLogIndex")==index
+        and get(row,"isTask")==false and plain(row.isComplete) and row.isComplete==nil) then return end
+    local catalog=AT.ForeverLevelGuideQuests
+    local proof=get(get(catalog,q.id),10)
+    local objective=get(proof,1)
+    local item,name=witness[4],witness[5]
+    if not (objective and #proof==1 and get(objective,1)==2 and get(objective,2)==item
+        and get(objective,3)==1 and get(get(catalog,q.id),9)==q.name
+        and get(get(catalog,witness[1]),9)==get(root,"name") and get(AT.ForeverQuestItemNames,item)==name
+        and type(GetBuildInfo)=="function") then return end
+    local ok,version,build=pcall(GetBuildInfo)
+    if not (ok and plain(version) and version=="1.60.1" and plain(build)
+        and (build=="71542" or build==71542) and call(GetLocale)=="enUS") then return end
+    local Q,M=C_QuestLog,C_Map
+    local read=get(Q,"GetQuestObjectives")
+    local rows=call(read,q.id)
+    local one=get(rows,1)
+    if not (type(one)=="table" and getmetatable(rows)==nil and getmetatable(one)==nil
+        and next(rows)==1 and next(rows,1)==nil) then return end
+    for key in pairs(one) do if not (plain(key) and stockObjectiveFields[key]) then return end end
+    local caption=get(one,"text")
+    if not (get(one,"type")=="item" and get(one,"finished")==false and get(one,"numRequired")==1
+        and get(one,"numFulfilled")==0 and plain(one.objectiveType)
+        and (one.objectiveType==nil or one.objectiveType==1)
+        and (caption==name..": 0/1" or caption=="0/1 "..name)
+        and get(stamp,"owner")==AT.char and get(stamp,"guid")==who and call(UnitGUID,"player")==who
+        and rawequal(C_Map,M) and call(get(M,"GetBestMapForUnit"),"player")==witness[3]
+        and rawequal(C_QuestLog,Q) and rawequal(get(Q,"GetQuestObjectives"),read)
+        and call(get(Q,"ReadyForTurnIn"),q.id)==false) then return end
+    return {phase="objectives",text="Collect "..name.." (0/1).\nObjective location not verified."}
+end
+
 local function focusedLivePhase(cache,q,place,result,who,root)
     local quest=id(get(q,"id"))
     local state=get(q,"dungeonCatalogState")
@@ -330,6 +374,8 @@ local function focusedLivePhase(cache,q,place,result,who,root)
         -- Don't retain the new result across paints or derive a map from
         -- this caption. Revalidate only the already-visible linked child.
         if pending then return pending end
+        local current=currentStockLinkedItem(q,root,place,result,stamp,row,index,who)
+        if current then return current end
     end
     if not (live and (phase=="turn_in" and (native==true or native==1)
         or phase=="objectives" and (native==false or native==0)

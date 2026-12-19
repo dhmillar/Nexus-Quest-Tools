@@ -2031,8 +2031,9 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     pane.resultOffset,pane.treeOffset,pane.zoneOffset=0,0,0
     pane.resultCap,pane.treeCap,pane.zoneCap=1,1,1
 
-    local keyboardRow,keyboardQuest,keyboardIndex,keyboardRing
+    local keyboardRow,keyboardQuest,keyboardIndex,keyboardRing,keyboardRepaint
     local function clearKeyboardResult()
+        keyboardRepaint=nil
         if not keyboardRow then return end
         keyboardRow,keyboardQuest,keyboardIndex=nil,nil,nil
         keyboardRing:Hide()
@@ -2062,6 +2063,17 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         keyboardRow,keyboardQuest,keyboardIndex=row,row.quest,index
     end
 
+    local function keyboardReceiptScope(receipt,q)
+        return receipt and keyboardResultScope() and search.HasFocus and search:HasFocus()==true
+            and rawequal(pane.owner,receipt.owner) and pane.character==receipt.guid
+            and q==receipt.query and pane.zone==receipt.zone
+            and pane.resultOffset==receipt.offset and pane.resultCap==receipt.limit
+    end
+    local function keyboardSnapshotScope(progress,owner,guid)
+        return tab(progress) and rawequal(progress.owner,owner) and progress.guid==guid
+            and progress.logComplete==true and progress.typedOpenLog==true
+    end
+    function pane:ForgetSearchKeyboardResult() clearKeyboardResult() end
     function pane:CloseZones() zoneSearch:ClearFocus();zoneMenu:Hide() end
     function pane:ShowLeftTab(mode)
         if mode~="search" and mode~="map" then return end
@@ -2279,8 +2291,14 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     end
     function pane:RefreshResults()
         if self.leftMode~="search" or not self.leftW or not (pane:IsShown() and absolute(pane)) then return end
-        clearKeyboardResult()
         local q=trim(search:GetText() or "")
+        local resume=keyboardRepaint
+        if not (keyboardRow and keyboardQuest and keyboardRow.quest==keyboardQuest
+            and keyboardReceiptScope(resume,q) and keyboardIndex==resume.index
+            and (resume.pending or self.cachedResults and self.cachedResults.data==resume.data)) then resume=nil end
+        clearKeyboardResult()
+        -- Keep a cancellable exact UI receipt, never an old result row.
+        keyboardRepaint=resume
         local data,err
         if not self.resultProgress then
             self.resultProgress=tab(invoke(AT.GetLevelGuideQuestSearchSnapshot,nil,nil,nil,nil,true))
@@ -2442,6 +2460,25 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             end
         end
         for i=self.resultCap+1,#rows do rows[i].quest=nil;rows[i]:Hide() end
+        local repaintCurrent=keyboardRepaint==resume
+        if repaintCurrent then keyboardRepaint=nil end
+        if repaintCurrent and keyboardReceiptScope(resume,q) and complete and self.resultTotal==resume.total
+            and keyboardSnapshotScope(progress,resume.owner,resume.guid) then
+            local row=rows[resume.index]
+            local hit=row and row.quest
+            if hit and hit.id==resume.id and hit.title==resume.title and hit.source==resume.source
+                and hit.zoneKey==resume.rowZone and absolute(row) and row:IsEnabled() then
+                local single=true
+                for i,peer in ipairs(picks) do
+                    if i~=resume.index and peer.id==resume.id then single=false;break end
+                end
+                if single then
+                    showKeyboardResult(row,resume.index)
+                    resume.pending,resume.data=nil,data
+                    keyboardRepaint=resume
+                end
+            end
+        end
         resultsNav:SetText(#picks>0 and ("%d–%d of %d"):format(self.resultOffset+1,self.resultOffset+#picks,self.resultTotal) or "0 results")
         available(previous,self.resultOffset>0);available(nextPage,self.resultOffset+self.resultCap<self.resultTotal)
         if zoneMenu:IsShown() then self:PaintZones() end
@@ -2959,6 +2996,25 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     end
     function pane:InvalidateProgress(paid,event,accepted)
         self:HideSearchChainPaidTip()
+        -- Carry only deliberate existing keyboard input across this stock log
+        -- repaint. A changed filter or an untyped/recycled row cannot inherit it.
+        if event=="QUEST_LOG_UPDATE" and keyboardRow and keyboardQuest and keyboardRow.quest==keyboardQuest
+            and absolute(keyboardRow) and keyboardResultScope() and search.HasFocus and search:HasFocus()==true then
+            local q=trim(search:GetText() or "")
+            local cached,prior=self.cachedResults,keyboardRepaint
+            local row,index=keyboardQuest,keyboardIndex
+            if cached and cached.q==q and cached.zone==self.zone and cached.offset==self.resultOffset
+                and cached.limit==self.resultCap and cached.data.completionComplete==true
+                and s(self.character,nil) and keyboardSnapshotScope(self.resultProgress,self.owner,self.character)
+                and idOf(row.id) and index and rows[index]==keyboardRow
+                and (row.source=="catalog" or row.source=="archive") then
+                keyboardRepaint={owner=self.owner,guid=self.character,query=q,zone=self.zone,offset=self.resultOffset,
+                    limit=self.resultCap,index=index,total=self.resultTotal,id=row.id,title=row.title,
+                    source=row.source,rowZone=row.zoneKey,pending=true}
+            elseif not (keyboardReceiptScope(prior,q) and prior.pending and prior.index==index and prior.id==row.id) then
+                keyboardRepaint=nil
+            end
+        else keyboardRepaint=nil end
         self.progressRevision=(self.progressRevision or 0)+1
         self.cachedResults,self.resultProgress,self.earnedFilter=nil,nil,nil
         if event=="PLAYER_ENTERING_WORLD" then self.paidFilterStats=nil;return end
@@ -3068,6 +3124,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             self.xpEvidence,self.chainXPCache=nil,nil
         end
         if self.owner~=owner or self.character~=character then
+            clearKeyboardResult()
             self.owner,self.character=owner,character
             self.selected,self.selectedRow,self.tree,self.cachedResults,self.resultProgress=nil,nil,nil,nil,nil
             self.paidFilterStats,self.lastRewardScope,self.shownRewardFilter=nil,nil,nil
