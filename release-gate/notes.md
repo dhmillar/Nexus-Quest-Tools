@@ -1,4 +1,3 @@
-## Level Guide: Dungeons
-- An incomplete quest log no longer turns an already selected dungeon quest into an incorrect pickup recommendation when only a map offer is visible.
-- Details and Chain stay on the selected quest and show **Checking quest log** until the game reports its status. The guide hides the unconfirmed pickup link and keeps it out of the Available count.
-- Fresh offers, actual held and ready quests, completed quests, and new-character state still use their normal evidence. Verified in offline Scarlet Monastery, Razorfen Downs and Wailing Caverns cases. No new idle processing, route or availability changes.
+## Level Guide performance
+- A refresh now reuses verified quest-giver map information during that refresh instead of repeatedly asking for the same zone. Unknown or restricted results are not reused, and nothing is retained between refreshes.
+- Four paired offline Dungeon Guide scenarios made 235 to 434 fewer map reads on the measured refreshes, with identical quest status, recommendations, Details, Chain and waypoint behavior. Idle work remained zero in those tests. No live FPS measurement or change to routing.

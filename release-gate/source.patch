@@ -1,139 +1,107 @@
-diff --git a/NQT/DungeonReadiness.lua b/NQT/DungeonReadiness.lua
---- a/NQT/DungeonReadiness.lua
-+++ b/NQT/DungeonReadiness.lua
-@@ -608,6 +608,7 @@
-         if field(q,"confirmed")==true and field(q,"status")=="Pick up"
-             and (usable(field(q,"journeyOffers"),"table") and next(q.journeyOffers)
-                 or positive(field(q,"journeyCarriedStartItem"))) then
-+            if q.dungeonBrowseCheckingLog then return "unknown","Checking quest log" end
-             local w=field(q,"waitingForSpace")
-             -- A batch orders suggestions to fit the log; it never makes
-             -- another live, eligible offer impossible to choose instead.
-@@ -684,6 +685,8 @@
-             end
-             local action=state=="ready" or state=="inProgress" or state=="available" or state=="waiting"
-             q.dungeonCatalogState,q.dungeonCatalogText=state,text or stages[state][2]
-+            q.dungeonBrowseCheckingLog=state=="unknown" and text=="Checking quest log" or nil
-+            if q.dungeonBrowseCheckingLog then q.status="Checking quest log" end
-             q.dungeonReference=not action or exterior and true or cycle and true or nil
-             if cycle then
-                 q.held=true
 diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -4421,6 +4421,7 @@
-     if positive(maxEntries) then
-         for i=1,min(512,maxEntries) do
-             local v=safe(Q and Q.GetInfo,i);local q=field(v,"questID")
-+            if v==nil and type(Q and Q.GetInfo)=="function" then fieldPoints.dungeonBrowseLogHole=true end
-             if positive(q) and AT.levelGuideBrowseRepeat.accepted[q] then
-                 local repeatRows=fieldPoints.currentDungeonRepeatRows or {}
-                 fieldPoints.currentDungeonRepeatRows=repeatRows
-@@ -4677,6 +4678,11 @@
-                 elseif not listedQuestIDs[q] and not chargedHeld[q] then
-                     pendingLogSlots,chargedHeld[q]=pendingLogSlots+1,true
-                 end
-+            elseif owns==nil and fieldPoints.dungeonBrowseLogHole then
-+                -- Browse may withhold a pickup claim. This isn't proof
-+                -- of acceptance and never changes the ranked quest.
-+                local checking=dungeonCensus.checking or {}
-+                dungeonCensus.checking=checking;checking[q]=true
-             end
-         end
-         if not d and h and safe(Q and Q.IsOnQuest,q)==true then
-@@ -5796,6 +5802,9 @@
-                     score.levelingOutdoorHardPrior,score.levelingOutdoorPriorID=outdoorHard,latestOutdoorPrior
-                     if p.kind=="dungeon" then
-                         score.dungeonBrowseLowXP=not h and liveOffer and xpTooLow or nil
-+                        score.dungeonBrowseCheckingLog=not h and liveOffer and not (gossipOffer or carried or pixDungeonWeekly[q])
-+                            and field(dungeonCensus.checking,q)==true and currentArea and currentArea.map==rawCurrent
-+                            and field(offerEvidence[q],currentArea.id)=="map_offer" or nil
-                         score.dungeonHistoryKnown=isDone~=nil
-                         -- An advisory chain edge is not a hard prerequisite.
-                         -- A named current-chart offer can establish eligibility
-@@ -10362,7 +10371,7 @@
-             and not (result.listedQuestIDs[q.id] or result.hiddenQuestIDs and result.hiddenQuestIDs[q.id]
-                 or result.pendingAccepted and result.pendingAccepted[q.id] or result.retiredPending and result.retiredPending[q.id])
-             and not w:HasQueuedGuideCensus()
--        if not paid then
-+        if not paid and not q.dungeonBrowseCheckingLog then
-             local steps=AT.GetDungeonGuideWalkthrough(q,place,result,dossier)
-             for i=#steps,1,-1 do table.insert(rows,1,steps[i]) end
-         end
-@@ -17645,11 +17654,27 @@
-                             and safe(Q and Q.IsQuestDisabledForSession,choice.id)==false) then break end
-                         choice.reviewPaidDungeon=nil
-                     end
--                    if q and validName(choice.guid) and choice.guid==safe(UnitGUID,"player")
--                        and (q.held or q.dungeonCatalogState=="completed" or not choice.held
--                            and not field(result.pendingAccepted,choice.id)) then
--                        choice.held,choice.confirmed=q.held==true,q.confirmed==true
--                        return choice
-+                    if q and validName(choice.guid) and choice.guid==safe(UnitGUID,"player") then
-+                        if q.dungeonReference and q.dungeonBrowseCheckingLog and choice.held
-+                            and w.selectedQuest==choice.id and w.selection==choice.place
-+                            and w.dungeonDossierScopePlace==choice.place and w.dungeonDossierOwner==AT.char
-+                            and w.dungeonDossierGUID==choice.guid then
-+                            local old=w.dungeonDossierCache and w.dungeonDossierCache.result
-+                            local prior,current=old and old.levelingOfferIdentity,result.levelingOfferIdentity
-+                            if prior and current and prior.owner==AT.char and current.owner==AT.char
-+                                and prior.guid==choice.guid and current.guid==choice.guid and prior.faction==current.faction
-+                                and positive(current.level) and current.level==prior.level
-+                                and positive(current.rawMapID) and current.rawMapID==prior.rawMapID then
-+                                -- Preserve the deliberate selection, not
-+                                -- its old readiness or pickup controls.
-+                                return choice
-+                            end
-+                        end
-+                        if q.held or q.dungeonCatalogState=="completed" or not choice.held
-+                            and not field(result.pendingAccepted,choice.id) then
-+                            choice.held,choice.confirmed=q.held==true,q.confirmed==true
-+                            return choice
-+                        end
-                     end
-                 end
-                 for _,q in ipairs(p.quests) do
-@@ -21933,7 +21958,7 @@
-         -- A linked quest's current phase takes precedence over its old
-         -- starter. Historical Pickup is a deliberate, persistent choice.
-         self.dungeonDossierShowing=d and (self.dungeonDossierMap
--            or (focused and phase or not focused and q.held) and "quest" or "pickup") or nil
-+            or (focused and phase or not focused and (q.held or q.dungeonBrowseCheckingLog)) and "quest" or "pickup") or nil
-         self.dungeonDossierToggle:SetShown(not not showMap and not readyOnly)
-         self.dungeonDossierToggle.caption:SetText(self.dungeonDossierShowing=="quest" and "Pickup map"
-             or phase and (phase.phase=="turn_in" and "Turn-in map" or "Current phase")
-diff --git a/NQT/LevelGuideDungeonQuestDetail.lua b/NQT/LevelGuideDungeonQuestDetail.lua
---- a/NQT/LevelGuideDungeonQuestDetail.lua
-+++ b/NQT/LevelGuideDungeonQuestDetail.lua
-@@ -167,6 +167,7 @@
-             lines[#lines+1]="Acquisition location not verified."
-         end
-         return table.concat(lines,"\n")
-+    elseif reason=="checkingLog" then return "Checking quest log"
-     elseif reason=="item" then return "Item starts this quest. No fixed NPC pickup verified."
-     elseif reason=="object" then return "This quest starts at an object. No exact location verified."
-     elseif reason=="faction" or reason=="restricted" then return "No pickup verified for this character."
-@@ -480,8 +481,9 @@
-     if cache.picked~=node.id or cache.liveKey~=liveKey or cache.giverRoot~=quest
-         or cache.restricted~=restricted or cache.contactScope~=contact then
-         cache.picked,cache.liveKey,cache.giverRoot,cache.restricted,cache.contactScope=node.id,liveKey,quest,restricted,contact
--        if restricted then
--            cache.places,cache.reason,cache.offerArea,cache.objectArea,cache.recordedContact={},"restricted",nil,nil,nil
-+        if restricted or node.id==quest and q.dungeonBrowseCheckingLog then
-+            cache.places,cache.reason,cache.offerArea,cache.objectArea,cache.recordedContact={},
-+                restricted and "restricted" or "checkingLog",nil,nil,nil
-         else
-             cache.places,cache.reason,cache.offerArea,cache.objectArea,cache.recordedContact=
-                 AT.GetDungeonDossierPickups(node.id,node.id==quest and live or nil,passive,contact)
-@@ -496,7 +498,7 @@
-             or (get(live,"kind")=="point" and "Pickup shown by the game") or status
+@@ -112,11 +112,25 @@
      end
-     local item
--    if not restricted and #(cache.places or {})==0 then
-+    if not restricted and not (node.id==quest and q.dungeonBrowseCheckingLog) and #(cache.places or {})==0 then
-         item=itemStarter(node.id,result,scoped,cache.reason,who)
+ end
+ local function mapInfo(map) return positive(map) and safe(M and M.GetMapInfo,map) end
+-local function outdoor(map)
+-    for _=1,10 do
++local function outdoor(map,checkExactGiverChart)
++    for depth=1,10 do
+         if not positive(map) then return end
+-        local i=mapInfo(map);local kind=field(i,"mapType")
+-        if kind==3 then return map,field(i,"name") end
++        local i,reader
++        if checkExactGiverChart and depth==1 then
++            -- This same positive map key was just checked; read it once and
++            -- retain which native function supplied any exact self-match.
++            reader=M and M.GetMapInfo
++            i=safe(reader,map)
++        else i=mapInfo(map) end
++        local kind=field(i,"mapType")
++        if kind==3 then
++            local name=field(i,"name")
++            if checkExactGiverChart and depth==1 and map%1==0 and field(i,"mapID")==map
++                and validName(name) and type(reader)=="function" and plain(reader) then
++                return map,name,reader
++            end
++            return map,name
++        end
+         if kind==4 then return end
+         local parent=field(i,"parentMapID")
+         if parent==map then return end
+@@ -2272,14 +2286,15 @@
+     return {item=r[1],map=best and best[1],x=best and best[2],y=best and best[3],radius=best and best[4],areas=areas,
+         sourceKind=best and best[5],source=best and best[6],sourceName=best and best[7],sourceArea=best and best[8],pickup=true}
+ end
+-local function chooseGiver(q,p,side,fallback)
++local function chooseGiver(q,p,side,fallback,giverOutdoor)
+     local known
+     local ambiguous=false
+     local function consider(rows,displayOnly)
+         for _,r in ipairs(rows or {}) do
+             if (r[4]==0 or r[4]==side) and positive(r[1]) and validPoint(r[2],r[3]) then
+-                local zoneID=outdoor(r[1]) or r[1]
+-                local mapFit=zoneID==p.map or r[1]==p.artMap
++                local zoneID
++                if giverOutdoor then zoneID=giverOutdoor(r[1]) else zoneID=outdoor(r[1]) end
++                local mapFit=(zoneID or r[1])==p.map or r[1]==p.artMap
+                 if not known or mapFit and not known.mapFit then
+                     known={map=r[1],x=r[2],y=r[3],name=r[6],npc=r[7]~=1 and r[5] or nil,
+                         entity=r[5],mapFit=mapFit,displayOnly=displayOnly}
+@@ -3873,6 +3888,33 @@
+         if dialogQuest==2991 and stage=="progress" then fieldPoints.nekrumExteriorProgress=true end
      end
-     local phase=node.id~=quest and focusedLivePhase(cache,scoped,place,result,who,q) or nil
+     local known,live,held,ready,candidates,nativeStarts={},{},{},{},{},{}
++    -- Build-local alongside numeric start proofs, never in results.
++    -- Only an exact, readable zone self-match for giver fit can be reused.
++    do
++        local reader=field(M,"GetMapInfo")
++        if type(pickupOwner)=="table" and validName(pickupGUID)
++            and pickupGUID:match("^Player%-%d+%-%x+$") and type(reader)=="function" then
++            local charts={}
++            local function readerStillCurrent()
++                return rawequal(reader,field(M,"GetMapInfo"))
++            end
++            nativeStarts.giverOutdoor=function(map)
++                if not charts then return outdoor(map) end
++                if not rawequal(pickupOwner,AT.char) then charts=nil;return outdoor(map) end
++                if charts[map] then
++                    if readerStillCurrent() then return map end
++                    charts=nil;return outdoor(map)
++                end
++                local zone,_,used=outdoor(map,true)
++                if used then
++                    if rawequal(used,reader) and rawequal(pickupOwner,AT.char) and readerStillCurrent() then
++                        charts[map]=true
++                    else charts=nil end
++                end
++                return zone
++            end
++        end
++    end
+     local offerEvidence,nativeOfferActors={},{}
+     local groupAdvice={}
+     local db=AT.NQTDB or {}
+@@ -5360,7 +5402,7 @@
+                     -- The client often supplies no POIs for an unloaded map.
+                     -- Require a faction-compatible, exact Forever start, not
+                     -- just coordinates, an objective, a turn-in or Classic lore.
+-                    local giver=chooseGiver(q,p,side)
++                    local giver=chooseGiver(q,p,side,nil,nativeStarts.giverOutdoor)
+                     if giver and not giver.startReference and positive(giver.map) and validPoint(giver.x,giver.y)
+                         and positive(giver.entity) then
+                         recordedGiver=giver
+@@ -5515,7 +5557,7 @@
+                         score.levelingRecordedGroup=p.kind=="zone" and hint==0 and projectedOwner
+                             and d and d[4]==1 and d[1]==minLevel and status=="Pick up" and true or nil
+                     end
+-                    if not h then score.giver=recordedGiver or carriedLead or chooseGiver(q,p,side,nativeStarts[q] or observedStarts[q]) end
++                    if not h then score.giver=recordedGiver or carriedLead or chooseGiver(q,p,side,nativeStarts[q] or observedStarts[q],nativeStarts.giverOutdoor) end
+                     local check=projectedOwner and recordedGiver and AT.LevelGuideProjectedChapterChecks[q]
+                     if check and check[13] and check[13]~=projectedOwner then check=nil end
+                     local anchor=p
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -141,8 +109,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2061
-+## Version: 1.5.2062
+-## Version: 1.5.2062
++## Version: 1.5.2063
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
