@@ -1,7 +1,6 @@
-## Quest Search and Dungeons
+## Quest Search
 
-- Quest Search refreshes the completion count and XP for the already displayed results when you reopen the map, even if the selected quest itself is unchanged and still unfinished.
-- **Review next dungeon** opens the correct in-addon destination for **The Orb of Soran’ruk** and **In Demand – Plague Records** when exactly one dungeon remains and no map image is available. It does not set a waypoint or launch a route.
-- Includes the earlier **Missing Enchant** and **Missing Scope** warning fix for supported gear.
+- Added five missing endgame quests by exact ID, including **The Darkness Below**, **The Wild King Must Die**, both quests named **The Darkened Glaive**, and another verified entry named **Secret of the Barrow Deeps**.
+- Corrected five misleading item-only captions. Search now names the recorded NPC for those quests without claiming the offer is currently available or removing any item behavior.
 
-Verified offline with matched scenarios. This release does not change travel routing.
+The batch was verified offline. It adds no prerequisites, XP values, map pins, or travel routes.
