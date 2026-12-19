@@ -393,6 +393,22 @@ local function annotateFactionBranches(found,total,offset,input)
         a.branchFaction,b.branchFaction=pair[2],opposite
     end
 end
+-- Current catalog corroboration for the fixed outdoor parent associations only.
+-- Efficient Games (CC BY 4.0), JIVESCORP/eg-link-output-wowf
+-- commit ebe76f0ddf54b82c08dbe45041d953bece0995ca, data/wowf/1.60.1.71542/quests.enUS.json.
+-- Each ID/title and AreaID also agrees with the shipped current Search row.
+-- Missing from this snapshot means no alias, not unavailable in the game.
+local searchOutdoorCurrent={
+    [6]=9,[7]=9,[18]=9,[21]=9,[33]=9,[54]=9,[3903]=9,[5261]=9,[7962]=9,[91745]=9,[91752]=9,[91758]=9,[92124]=9,
+    [182]=132,[183]=132,[233]=132,[282]=132,[420]=132,[3361]=132,[3364]=132,[3365]=132,[5841]=132,
+    [8]=154,[363]=154,[376]=154,[380]=154,[381]=154,[382]=154,[590]=154,[3901]=154,[3902]=154,[98389]=154,
+    [456]=188,[459]=188,[916]=188,[917]=188,[3519]=188,[5842]=188,[97236]=188,
+    [788]=363,[792]=363,[804]=363,[805]=363,[4402]=363,[4641]=363,[5441]=363,[5843]=363,
+    [750]=220,[755]=220,[780]=220,
+    [86615]=348,
+    [95006]=2361,[96209]=2361,
+    [96622]=16848,[96674]=16848,
+}
 local cache
 local function build()
     if cache then return cache end
@@ -451,6 +467,19 @@ local function build()
                     end
                 end
                 addToZone(key,label,row)
+                -- A corroborated outdoor parent widens this Search filter only.
+                -- Keep the authored area, preview and global directory identity intact.
+                if row.source=="catalog" and not linked and area and searchOutdoorCurrent[q]==area
+                    and key:sub(1,5)=="area:" then
+                    local parentKey=field(place,"searchParentKey")
+                    if parentKey and field(old,3)==area and field(old,9)==name then
+                        local parentLabel=field(place,"searchParentLabel")
+                        if parentLabel then
+                            row.searchParentKey=parentKey
+                            addToZone(parentKey,parentLabel,row)
+                        end
+                    end
+                end
                 -- Existing effective Dungeons Browse membership is a passive filter,
                 -- never a replacement for the canonical zone or preview source.
                 if type(linked)=="table" and #linked>1 then
@@ -678,7 +707,8 @@ function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantX
     local countProgress=searchSnapshotValid and searchSnapshotValid(snapshot)
     local matched=(countProgress or wantXP) and {} or nil
     local function check(row,joined)
-        if zoneKey and zoneKey~=row.zoneKey and not (row.dungeonFilters and row.dungeonFilters[zoneKey]) then return end
+        if zoneKey and zoneKey~=row.zoneKey and zoneKey~=row.searchParentKey
+            and not (row.dungeonFilters and row.dungeonFilters[zoneKey]) then return end
         if row.source=="internal" and row.id~=literal then return end
         local score
         if joined then score=4 -- an alternate spelling never sets exactMatchID

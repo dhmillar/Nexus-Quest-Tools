@@ -1636,6 +1636,20 @@ end
 -- Quest Search groups by authored zone/category, not by current availability.
 -- A broad area label is never repurposed as a quest location or map pin.
 function AT.GetLevelGuideQuestSearchZoneResolver()
+    -- Direct outdoor category parents, checked against build 1.60.1.71542.
+    -- wowsims/gamedata 187d644378bde069f1c9255b120d4737bf461dd9, tables/AreaTable.txt.
+    -- {parent AreaID, existing zone UiMapID, child name, parent name}.
+    local searchOutdoorParents={
+        [9]={12,1429,"Northshire Valley","Elwynn Forest"},
+        [132]={1,1426,"Coldridge Valley","Dun Morogh"},
+        [154]={85,1420,"Deathknell","Tirisfal Glades"},
+        [188]={141,1438,"Shadowglen","Teldrassil"},
+        [363]={14,1411,"Valley of Trials","Durotar"},
+        [220]={215,1412,"Red Cloud Mesa","Mulgore"},
+        [348]={47,1425,"Aerie Peak","The Hinterlands"},
+        [2361]={493,1450,"Nighthaven","Moonglade"},
+        [16848]={616,2482,"Elderwild","Mount Hyjal"},
+    }
     local _,zones,categories,dungeonAreas,dungeons,_,names=mapSet()
     local fromArea={}
     local extra={[616]=2482,[16591]=2548,[16593]=2521}
@@ -1702,6 +1716,14 @@ function AT.GetLevelGuideQuestSearchZoneResolver()
                     if not p and validName(name) then p={id="area:"..area,name=name} end
                 end
                 cached=p and {key=p.id,label=p.name,previewMap=p.kind=="zone" and p.map or p.artMap} or false
+                local parent=searchOutdoorParents[area]
+                if parent and p and p.id=="area:"..area and p.name==parent[3] then
+                    local zone=categories[parent[1]] or zones[extra[parent[1]]]
+                    if zone and zone.kind=="zone" and zone.map==parent[2]
+                        and zone.id=="zone:"..parent[2] and zone.name==parent[4] then
+                        cached.searchParentKey,cached.searchParentLabel=zone.id,zone.name
+                    end
+                end
                 fromArea[area]=cached
             end
             if cached then return cached end
