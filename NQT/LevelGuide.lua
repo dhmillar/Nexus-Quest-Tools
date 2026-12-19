@@ -3867,7 +3867,11 @@ function AT.BuildLevelGuide(playerLevel,size)
     local carriedStarts=level==reported and currentArea and side>0 and positive(race) and positive(class)
         and safe(AT.GetLevelGuideCarriedStarts) or {}
     local dialogQuest,dialogActor
-    if currentArea and currentArea.kind=="zone" then dialogQuest,dialogActor=nativeTurnInDialog() end
+    if currentArea and currentArea.kind=="zone" then
+        local stage
+        dialogQuest,dialogActor,stage=nativeTurnInDialog()
+        if dialogQuest==2991 and stage=="progress" then fieldPoints.nekrumExteriorProgress=true end
+    end
     local known,live,held,ready,candidates,nativeStarts={},{},{},{},{},{}
     local offerEvidence,nativeOfferActors={},{}
     local groupAdvice={}
@@ -4444,6 +4448,10 @@ function AT.BuildLevelGuide(playerLevel,size)
             local header=listed and hidden~=true and field(v,"isHeader")
             if listed and hidden~=true and header~=true then
                 local title,questLevel=field(v,"title"),knownLevel(field(v,"level"))
+                if q==2991 and fieldPoints.nekrumExteriorProgress and hidden==false and header==false
+                    and field(v,"isTask")==false and title=="Nekrum's Medallion" then
+                    fieldPoints.nekrumExteriorListed=true
+                end
                 if (q==93197 or q==2874) and hidden==false and header==false and title then
                     if not fieldPoints.atlasCourierVisible then fieldPoints.atlasCourierVisible={} end
                     fieldPoints.atlasCourierVisible[q]=title
@@ -5009,6 +5017,9 @@ function AT.BuildLevelGuide(playerLevel,size)
                 do
                     local sessionBlocked,nativeSessionBlocked=blocked(q)
                     eligible=not sessionBlocked
+                    if q==2991 and fieldPoints.nekrumExteriorProgress then
+                        fieldPoints.nekrumExteriorEnabled=nativeSessionBlocked==false
+                    end
                     if q==95319 then fieldPoints.felflickSessionEnabled=nativeSessionBlocked==false end
                     if fieldPoints.objectStep and q==fieldPoints.objectStep[1] then fieldPoints.objectDisabled=nativeSessionBlocked end
                 end
@@ -5440,7 +5451,11 @@ function AT.BuildLevelGuide(playerLevel,size)
                     end
                 end
                 if (isDone~=true or repeatHeld) and (h or liveOffer or recordedGiver or carriedLead or locked) then
-                    local failed=h~=nil and safe(Q and Q.IsFailed,q)==true
+                    local failed=h~=nil and safe(Q and Q.IsFailed,q)
+                    if q==2991 and fieldPoints.nekrumExteriorProgress then
+                        fieldPoints.nekrumExteriorNotFailed=failed==false
+                    end
+                    failed=failed==true
                     local dialogReady=h and not failed and q==dialogQuest and (p.kind=="zone"
                         or p.kind=="dungeon" and eligible and factionOkay and safe(IsInInstance)~=true)
                     if dialogReady and q==1442 and (currentMap~=1439 or dialogActor~="Thundris Windweaver") then
@@ -5812,6 +5827,25 @@ function AT.BuildLevelGuide(playerLevel,size)
                     score.availableHere=not score.journeyUnavailable and not xpTooLow and (h~=nil or liveOffer~=nil or level>=minLevel)
                     score.fits=score.availableHere
                     if p.kind=="dungeon" then score.fits=score.availableHere and level>=p.lo and level<=p.hi end
+                    -- Capture only the already-open signed exterior progress dialog.
+                    -- This is not an outdoor quest, payout, map point or new action.
+                    if q==2991 and dialogReady and fieldPoints.nekrumExteriorProgress and fieldPoints.nekrumExteriorListed
+                        and fieldPoints.nekrumExteriorEnabled and fieldPoints.nekrumExteriorNotFailed
+                        and projectedOwner==71346 and side==1 and level==reported and pickupOwner==AT.char
+                        and currentArea and currentArea.kind=="zone" and rawCurrent==currentMap and currentArea.map==rawCurrent
+                        and p.id=="dungeon:zul'farrak" and d and d[4]==81 and d[9]==qname and qname=="Nekrum's Medallion"
+                        and canConsider and isDone==false and listedQuestIDs[q]==true and not hiddenQuestIDs[q]
+                        and not (retired[q] or field(fieldPoints.duplicateListedQuestIDs,q) or repeatHeld or score.journeyLiveIncomplete
+                            or score.journeyUnavailable or score.levelingPayoutDelay or score.waitingForWool or score.waitingForSilk)
+                        and score.fits and score.confirmed and score.journeyTurnInMap==rawCurrent
+                        and score.journeyDialogActor==dialogActor and not field(field(pickupOwner,"levelGuideTurnIns"),q) then
+                        local refs=field(AT.ForeverSupplementalTurnInReferences,q)
+                        local r=type(refs)=="table" and #refs==1 and refs[1]
+                        if r and r[1]==rawCurrent and r[4]==1 and r[5]==8022 and r[6]==side
+                            and r[7]=="Thadius Grimshade" and dialogActor==r[7] then
+                            fieldPoints.levelingOpenExteriorDungeonHandIn=score
+                        end
+                    end
                     if fieldPoints.objectStep and q==fieldPoints.objectStep[1] and canOffer and score.confirmed and score.fits
                         and fieldPoints.objectPOICount==1 and fieldPoints.objectUnpaid==true
                         and score.journeyNativePickupPoint and fieldPoints.objectNativeHeld==false and fieldPoints.objectDisabled==false
@@ -6152,6 +6186,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         offerKey=AT.LevelingOfferKey(currentPOIs),microKey=handoffPOIs.microKey,
         compareOwnedStarts=fieldPoints.compareOwnedStarts,
         levelingOpenDungeonMenus=fieldPoints.paidDungeonMenuReviews,
+        levelingOpenExteriorDungeonHandIn=fieldPoints.levelingOpenExteriorDungeonHandIn,
         completed=completed,historyLoaded=historyLoaded,pendingAccepted=pending,readyTurnInsHere=readyTurnInsHere,readyTurnInsElsewhere=readyTurnInsElsewhere,
         levelingLocalHeldPhases=levelingLocalHeldPhases,levelingHeldStanding=levelingHeldStanding,retiredPending=retired,hiddenQuestIDs=hiddenQuestIDs,woolPair=woolPair,woolTier=woolTier,silkPair=silkPair,silkTier=silkTier,capturedPOIs=capturedPOIs,capturedReadyPOIs=capturedReadyPOIs,
         onyxiaNotePrerequisiteUnpaid=fieldPoints.onyxiaParentUnpaid and fieldPoints.onyxiaNoteUnpaid or nil,
@@ -10300,8 +10335,24 @@ drawGuideObjectives=function(w,q,location,place,carriedWake,inspectPrePortal)
     local observed=not chainView and not dossier and browseObservedLoot(w,q,place,rows[1])
     if observed then table.insert(rows,direction and 3 or 2,{kind="description",text=observed}) end
     if not chainView and w.mode=="dungeons" and place and not q.dungeonExteriorPhase then
-        local steps=AT.GetDungeonGuideWalkthrough(q,place,w.result,dossier)
-        for i=#steps,1,-1 do table.insert(rows,1,steps[i]) end
+        -- A settled paid reference keeps its historical details, not new directions to do the quest.
+        local result=w.result
+        local stamp=result and result.levelingOfferIdentity
+        local paid=q.dungeonCatalogState=="completed" and q.status=="Completed"
+            and q.dungeonReference==true and q.held==false and q.confirmed==false
+            and not (q.dungeonRepeatCycle or q.journeyActiveRepeat or q.journeyFailed or q.journeyUnavailable)
+            and dossier and dossier.id==q.id and dossier.focus==q.id and dossier.status=="Completed"
+            and w.selectedQuest==q.id and w.renderedPlaceID==place.id and w.dungeonDossierScopePlace==place.id
+            and stamp and stamp.owner==AT.char and stamp.owner==w.dungeonDossierOwner
+            and type(stamp.guid)=="string" and stamp.guid~="" and stamp.guid==w.dungeonDossierGUID
+            and result.completed and result.completed[q.id]==true and result.listedQuestIDs
+            and not (result.listedQuestIDs[q.id] or result.hiddenQuestIDs and result.hiddenQuestIDs[q.id]
+                or result.pendingAccepted and result.pendingAccepted[q.id] or result.retiredPending and result.retiredPending[q.id])
+            and not w:HasQueuedGuideCensus()
+        if not paid then
+            local steps=AT.GetDungeonGuideWalkthrough(q,place,result,dossier)
+            for i=#steps,1,-1 do table.insert(rows,1,steps[i]) end
+        end
     end
     local rewards=not chainView and AT.GetLevelGuideRewardRows(q.id) or {}
     if #rewards>0 then

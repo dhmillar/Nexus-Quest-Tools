@@ -10737,7 +10737,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self.action:SetShown(hasZones)
         return catalogFallback,recentProjected
     end
-    function pane:PaintCatalogJourney(plan,waiting,courier,remoteUnknownZone)
+    function pane:PaintCatalogJourney(plan,waiting,courier,remoteUnknownZone,localHandIn)
         local width=self:GetWidth()
         local compact=width<490
         local body,note=compact and 77 or 62,compact and 86 or 67
@@ -10788,6 +10788,17 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
             place(cue,self,186,y+1,width-201,36)
             cue:SetText(("Confirmed offer in %s. XP not reported."):format(remoteUnknownZone))
             cue.nqtCueShown=true;cue:Show()
+        elseif localHandIn and width>=440 then
+            local cue=parent.localDungeonHandInNote
+            if not cue then
+                cue=self:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+                parent.localDungeonHandInNote=cue
+                cue:SetJustifyH("LEFT");if cue.SetJustifyV then cue:SetJustifyV("TOP") end
+                cue:SetWordWrap(true);cue:SetTextColor(unpack(muted))
+            end
+            place(cue,self,186,y+1,width-201,36)
+            cue:SetText(("Ready: %s\nFinish with %s in WoW."):format(localHandIn.name,localHandIn.journeyDialogActor))
+            cue:Show()
         end
     end
     function pane:PaintNearbyFinish(work,areas)
@@ -13154,6 +13165,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         -- references. Invalidate only the extra sentence, not the card.
         local cue=areaPicker.remoteUnknownXPNote
         if cue and cue.nqtCueShown then cue.nqtCueShown=nil;cue:Hide() end
+        local handIn=areaPicker.localDungeonHandInNote
+        if handIn and handIn:IsShown() then handIn:Hide() end
         if self.areaMode~="topZones" or not areaChoice or not focusedArea or areaChoice.id~=focusedArea.id
             or not (w:IsVisible() and self:IsVisible() and areaPicker:IsVisible()) then return end
         -- Only remove derived passive rows already on screen. A queued
@@ -13453,6 +13466,19 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         row.catalogFollowups:Hide();row.catalogUnknown:Hide()
         row.preview=theme.button(row,"Preview",76,20,0,0,function()
             if row.area then
+                -- Let the already-queued paint settle a known stale rank row;
+                -- do not navigate into a preview of the previous player level.
+                if frame.areaMode=="topZones" and row.area==row.item and row.area.prospects
+                    and w:HasQueuedGuideCensus() then
+                    local stamp=w.result and w.result.levelingOfferIdentity
+                    if stamp then
+                        if stamp.owner~=AT.char then return end
+                        local live=read(AT.GetLiveLevelGuideLevel)
+                        if id(live) and id(stamp.level) and live~=stamp.level then return end
+                        local who=characterKey()
+                        if who and stamp.guid and who~=stamp.guid then return end
+                    end
+                end
                 areaPicker.frontierMode,areaPicker.frontierCache=nil,nil
                 areaChoice,areaPage,areaNotice=row.area,1,nil;frame:Update()
             end
@@ -16585,6 +16611,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if emptyPane then
             local cue=areaPicker.remoteUnknownXPNote
             if cue and cue.nqtCueShown then cue.nqtCueShown=nil;cue:Hide() end
+            local handIn=areaPicker.localDungeonHandInNote
+            if handIn and handIn:IsShown() then handIn:Hide() end
             emptyPane.finalMarkerApproach=nil
             emptyPane:Hide();emptyPane.chapter,emptyPane.autoPrep,emptyPane.autoBag=nil,nil,nil;emptyPane.resume:Hide()
             emptyPane.nearbyPickup=nil
@@ -17122,8 +17150,20 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                                 (catalog.object or catalog.prior or courier or stalledWork or reputationWork or recentProjected
                                     or frame.mainTurnIn or frame.nearbyExteriorPrep)
                                 and remoteArea and frame:ReadUnknownRemoteOfferCue(remoteArea,remoteCensus) or nil
+                            local s=w.result
+                            local stamp=s.levelingOfferIdentity
+                            local context=frame.activityContextForBoard
+                            local localHandIn=s.levelingOpenExteriorDungeonHandIn and not waiting and not courier
+                                and not cue and not stalledWork and not reputationWork
+                                and not recentProjected and not frame.mainTurnIn and not w:HasQueuedGuideCensus()
+                                and context and context.aboveBandDungeonPrep~=false
+                                and not (frame.activityBestArea and frame.activityBestArea.confirmed>0)
+                                and not (desk and desk.reading) and frame:GetLevelingUnlockScope()
+                                and stamp and stamp.owner==AT.char and stamp.guid==guideKey
+                                and stamp.level==s.level and stamp.rawMapID==s.currentMap and s.rawPlayerMap==s.currentMap
+                                and s.levelingOpenExteriorDungeonHandIn
                             emptyPane:PaintCatalogJourney(catalog,waiting,courier and not
-                                (stalledWork or reputationWork or recentProjected) and courier or nil,cue)
+                                (stalledWork or reputationWork or recentProjected) and courier or nil,cue,localHandIn)
                         end
                     end
                 end

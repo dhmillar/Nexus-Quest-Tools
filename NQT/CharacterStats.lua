@@ -500,10 +500,10 @@ local function release(keepChrome)
         if UI.stockButton then UI.stockButton:Hide();hideTip(UI.stockButton);UI.stockButton.anchor=nil end
     end
     UI.groups,UI.index,UI.live,UI.raw,UI.drag,UI.dropActive=nil,nil,nil,nil,nil,nil
-    UI.flowPlan,UI.autoPlacement,UI.combatFrozen=nil,nil,nil
+    UI.flowPlan,UI.autoPlacement,UI.combatFrozen,UI.closedProjection=nil,nil,nil,nil
 end
 
-local function keepCombatProjection()
+local function exactProjection()
     local p=UI.panel
     if not (p and isEnabled() and UI.groups and not UI.stockMode and call(p.IsShown,p)==true) then return false end
     local ch,pane=stockPane()
@@ -517,13 +517,38 @@ local function keepCombatProjection()
         and call(InputUtil and InputUtil.IsGamepadUIEnabled)==false) then return false end
 
     local side=paper.currentSideBar
-    if not plain(side) or (side~=nil and side~=pane) then return false end
+    if not plain(side) or (side~=nil and side~=pane) then return end
+    if number(call(pane.GetWidth,pane))~=p.anchorW or number(call(pane.GetHeight,pane))~=p.anchorH then return end
+    return p,ch,paper,pane
+end
+
+local function closedProjection(ch,paper,pane)
+    return call(ch.IsShown,ch)==false and call(paper.IsShown,paper)==true and call(pane.IsShown,pane)==true
+end
+
+local function parkClosedProjection()
+    if not UI.character or call(UI.character.IsShown,UI.character)~=false then return false end
+    local version,build=call(GetBuildInfo)
+    build=tonumber(build)
+    if version~="1.60.1" or (build~=71427 and build~=71542) then return false end
+    local p,ch,paper,pane=exactProjection()
+    if not (p and not UI.edit and closedProjection(ch,paper,pane)
+        and field(pane,"elementData")==UI.raw) then return false end
+    -- A normal Character close hides these children through ancestry.
+    -- Retain only our existing validated layout for a same-tab combat reopen.
+    UI.closedProjection=true
+    return true
+end
+
+local function keepCombatProjection()
+    local p,ch,paper,pane=exactProjection()
+    if not p then return false end
     if not (visible(ch) and visible(paper) and visible(pane)) then
         -- Native CharacterFrame OnHide clears currentSideBar. Its stock
         -- descendants hide via ancestry; retain only the same still-shown
         -- Character tab under that closed window, never a replacement tab.
-        return UI.combatFrozen==true and call(ch.IsShown,ch)==false
-            and call(paper.IsShown,paper)==true and call(pane.IsShown,pane)==true
+        return (UI.combatFrozen==true or UI.closedProjection==true)
+            and closedProjection(ch,paper,pane)
     end
     if not UI.combatFrozen then
         UI.combatFrozen=true;UI.drag=nil
@@ -541,6 +566,23 @@ local function keepCombatProjection()
         p.combatNote:Show()
     end
     return true
+end
+
+local function invalidateCombatWeaponRows(slot)
+    if not (UI.combatFrozen or UI.closedProjection) or not showEquippedSkills() then return end
+    for _,panel in pairs(UI.panels or {}) do
+        for _,card in ipairs(panel.cards) do
+            local key=card.data and card.data.key
+            local prefix=equippedSkillSection..":"
+            local n=key and key:sub(1,#prefix)==prefix and tonumber(key:sub(#prefix+1))
+            if n and (slot==nil or n==slot) and card.value then
+                local label=n==16 and (text(_G.INVTYPE_WEAPONMAINHAND) or "Main Hand")
+                    or n==17 and (text(_G.INVTYPE_WEAPONOFFHAND) or "Off Hand")
+                    or n==18 and (text(_G.INVTYPE_RANGED) or "Ranged")
+                if label then card.label:SetText(label);card.value:SetText("—") end
+            end
+        end
+    end
 end
 
 local refresh, repaint, resetScroll
@@ -1839,6 +1881,8 @@ refresh=function(nativeUpdated)
         if combat~=true or not keepCombatProjection() then release() end
         return
     end
+    if not nativeUpdated and parkClosedProjection() then return end
+    UI.closedProjection=nil
     if UI.combatFrozen then
         UI.combatFrozen=nil
         UI.panel.combatNote:Hide()
@@ -1887,7 +1931,10 @@ local function attach()
     -- Native post-update is the authoritative point; no OnUpdate, timer,
     -- native reinitialization, equipment interactions, or parallel stat polling.
     local ok=pcall(hooksecurefunc,pane,"UpdateStats",function(self)
-        if self==UI.stock and isEnabled() and (UI.combatFrozen or hasVisibleOwner()) then refresh(true) end
+        if self==UI.stock and isEnabled() then
+            if UI.combatFrozen or hasVisibleOwner() then refresh(true)
+            elseif UI.closedProjection then release() end
+        end
     end)
     if not ok then return end
     UI.stock,UI.character=pane,character
@@ -1918,7 +1965,8 @@ local function attach()
     character:HookScript("OnHide",function()
         UI.pausedStock=nil
         if isEnabled() then
-            if combatState()==true and keepCombatProjection() then return end
+            local combat=combatState()
+            if combat==true and keepCombatProjection() or combat==false and parkClosedProjection() then return end
             UI.stockMode,UI.edit=false,false;resetScroll();release()
         end
     end)
@@ -1935,7 +1983,10 @@ local function event(_,ev,name)
     end
     if ev=="SKILL_LINES_CHANGED" or ev=="PLAYER_EQUIPMENT_CHANGED" then
         if ev=="PLAYER_EQUIPMENT_CHANGED" and name~=16 and name~=17 and name~=18 then return end
-        if showEquippedSkills() and canOverlay() and not UI.stockMode then refresh(true) end
+        local combat=combatState()
+        if combat==true then invalidateCombatWeaponRows(ev=="PLAYER_EQUIPMENT_CHANGED" and name or nil)
+        elseif combat==false and showEquippedSkills() and canOverlay() and not UI.stockMode then refresh(true)
+        elseif UI.closedProjection then release() end
         return
     end
     AT.RefreshCharacterStats()

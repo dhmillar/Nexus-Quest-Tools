@@ -1206,7 +1206,8 @@ end
 local function renderResultRows()
     if not activeResults then return end
     local list,count,resultColumn,map=activeResults.list,activeResults.count,activeResults.width,activeResults.map
-    local lastConfirmed=list.lastConfirmed
+    local priorCapitalPending=activeResults.priorCapitalPending
+    local lastConfirmed=list.lastConfirmed or priorCapitalPending
     local first,shown=1,count
     if activeResults.reuse then
         local offset=call(listScroll.GetVerticalScroll,listScroll)
@@ -1284,9 +1285,12 @@ local function renderResultRows()
             or b.result.distantMerchant) and GameTooltip
             and GameTooltip.IsOwned and GameTooltip:IsOwned(b) then GameTooltip:Hide() end
         b.title:SetText(r.name)
-        if not lastConfirmed or b.result~=r then
+        if not lastConfirmed or b.result~=r or priorCapitalPending then
             local area
-            if not lastConfirmed then
+            if priorCapitalPending then
+                local recordedCity=cities[r.map]
+                area=recordedCity and recordedCity.name
+            elseif not lastConfirmed then
                 if r.additionalMerchant then
                     -- An added fallback row must not trigger extra native map lookups.
                     local knownCity=cities[r.map]
@@ -1389,6 +1393,7 @@ render=function(repeatSearch,newSearch,zoneChanged,nearbyTick)
         if not searching then selected,selectedGroup,results=nil,nil,nil end
         showUnavailable=false
     end
+    local priorCapitalPending
     if searching then
         local taxi=call(UnitOnTaxi,"player")
         local inTransit=taxi==true
@@ -1423,6 +1428,17 @@ render=function(repeatSearch,newSearch,zoneChanged,nearbyTick)
                 results=nil
             end
             if selected and (changed or searchInTransit) then refreshSearch() end
+        end
+        local scope=results and results.searchScope
+        if taxi==false and instance==false and searchRetries and scope and scope.character
+            and scope.db==AT.db and scope.character==AT.char and scope.maps==C_Map
+            and scope.role==selected and scope.group==selectedGroup and scope.faction>0
+            and finite(map) and finite(scope.best) and map~=scope.best
+            and map==capital and map==chart and scope.best==scope.capital and scope.best==scope.chart
+            and cities[map] and cities[scope.best] and cities[map].side==scope.faction
+            and cities[scope.best].side==scope.faction and not point(chart,x,y) then
+            -- Retained distances belong to the previous capital, not the current pose.
+            priorCapitalPending=true
         end
         searchInTransit=inTransit
     end
@@ -1570,7 +1586,7 @@ render=function(repeatSearch,newSearch,zoneChanged,nearbyTick)
     local list=showingResults and results or {}
     local shown=searching and #list or math.min(#list,140)
     local reuse=searching and shown>0
-    activeResults={list=list,count=shown,reuse=reuse,width=resultColumn,map=map}
+    activeResults={list=list,count=shown,reuse=reuse,width=resultColumn,map=map,priorCapitalPending=priorCapitalPending}
     listBody:SetHeight(math.max(1,shown*39))
     -- The range may change after ranking or resizing. Keep the offset valid
     -- before binding the buttons, so a retained bottom scroll cannot go blank.
@@ -1587,7 +1603,8 @@ render=function(repeatSearch,newSearch,zoneChanged,nearbyTick)
     status:ClearAllPoints()
     status:SetPoint("BOTTOMLEFT",body,"BOTTOMLEFT",1,7)
     status:SetPoint("BOTTOMRIGHT",body,"BOTTOMRIGHT",showingResults and -67 or -13,7)
-    if showingResults and list.lastConfirmed then status:SetText("Last confirmed · "..(searchInTransit and "Waiting for landing" or "Updating position"))
+    if showingResults and (list.lastConfirmed or priorCapitalPending) then
+        status:SetText("Last confirmed · "..(searchInTransit and "Waiting for landing" or "Updating position"))
     elseif searching and selected and #list==0 then status:SetText(searchError or "No verified match.")
     elseif tracked then status:SetText("Tracking: "..(tracked.name or "Town service"))
     elseif selected and (not results or #results==0) then status:SetText(searching and searchError or "No verified destination nearby.")

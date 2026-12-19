@@ -9,7 +9,7 @@ end
 local ALL_ZONES,ALL_DUNGEONS,QUEST_ITEMS={},{},{}
 local popupOpen,toolbarOpen=false,false
 local visibleAutoTurnIn,renderedNavigationID
-local selectedDungeon
+local selectedDungeon,selectedDungeonOwner
 local shareOpen,shareJob
 local searchWords,searchOpen={},false
 local itemSearchQuestID,settingItemSearch,itemSearchCollapsed
@@ -244,7 +244,7 @@ local logCache,logDirty
 function AT.GetCachedRankQuestIDs()
     return logCache and logCache.rows
 end
-local function visibleQuestLog(capture)
+local function visibleQuestLog(capture,watchMissingIndex)
     local all,headers={},{}
     local owner,settings
     if capture then owner,settings=AT.char,AT.db end
@@ -256,9 +256,15 @@ local function visibleQuestLog(capture)
     local exact=capture and type(owner)=="table" and Q==C_QuestLog
         and knownTotal and knownTotal<=shown and shown<=500 and shown%1==0
     local header,found=nil,0
+    local missingIndex
     for i=1,math.min(shown,500) do
-        local info=call(Q.GetInfo,i)
+        local info,read
+        if watchMissingIndex and type(Q.GetInfo)=="function" then
+            read,info=pcall(Q.GetInfo,i)
+            if not read then info=nil end
+        else info=call(Q.GetInfo,i) end
         local isHeader=field(info,"isHeader")
+        if read and isHeader==nil and ordinary(info) and info==nil then missingIndex=true end
         if isHeader==true then
             header=field(info,"title")
             local collapsed=field(info,"isCollapsed")
@@ -280,18 +286,21 @@ local function visibleQuestLog(capture)
     end
     local proof=exact and found==knownTotal and rawequal(owner,AT.char) and rawequal(settings,AT.db)
         and Q==C_QuestLog and {owner=owner,settings=settings,active=all} or nil
-    return all,headers,knownTotal,true,proof
+    return all,headers,knownTotal,true,proof,missingIndex
 end
 
-local function allQuestLog(capture)
-    local visible,headers,total,ready,proof=visibleQuestLog(capture)
+local function allQuestLog(capture,watchMissingIndex)
+    local visible,headers,total,ready,proof,missingIndex=visibleQuestLog(capture,watchMissingIndex)
     if not ready then return logCache and logCache.rows or visible,logCache and logCache.total end
     local found=0
     for _ in pairs(visible) do found=found+1 end
     if #headers==0 then
         local full=not total or found>=total
+        -- A successful nil indexed read with a known remaining row is not an empty dungeon.
+        -- Do not bridge explicit accept/removal invalidation or any collapsed/merged packet.
+        local pending=missingIndex and total and not full and not logDirty
         logCache={rows=visible,total=total,full=full,attempted=full};logDirty=nil
-        return visible,total,proof
+        return visible,total,proof,pending
     end
     local missing=not total or found<total
     local scan=missing and (not logCache or not logCache.attempted or logDirty or logCache.total~=total)
@@ -499,7 +508,9 @@ local function build(zoneID,zoneName,playerMap,captureZoneLog)
         if not bucket then bucket={key=name,name=name,rows={}};result.dungeons[name]=bucket end
         bucket.rows[row.id]={row=row,kind="dungeon"}
     end
-    local ownLog,nativeTotal,zoneLog=allQuestLog(captureZoneLog)
+    local ownLog,nativeTotal,zoneLog,missingIndex=allQuestLog(captureZoneLog,
+        type(selectedDungeon)=="string" and rawequal(selectedDungeonOwner,AT.char))
+    result.namedDungeonLogIncomplete=missingIndex
     for qid,source in pairs(ownLog) do
         local entry,header,i=source.info,source.header,source.index
         local title=field(entry,"title") or call(Q.GetTitleForQuestID,qid)
@@ -7156,10 +7167,19 @@ local function arrange(freshZoneLog)
     hud.zoneName:SetTextColor(unpack(a.ink))
 
 
-    if selectedDungeon and selectedDungeon~=ALL_DUNGEONS and not model.dungeons[selectedDungeon] then selectedDungeon=nil end
+    local namedDungeonPending
+    if type(selectedDungeon)=="string" then
+        if not rawequal(selectedDungeonOwner,AT.char)
+            or not model.dungeons[selectedDungeon] and not model.namedDungeonLogIncomplete then
+            selectedDungeon,selectedDungeonOwner=nil,nil
+        elseif not model.dungeons[selectedDungeon] then
+            -- Retain only the explicit heading, not an old quest, action, or count.
+            namedDungeonPending={key=selectedDungeon,name=selectedDungeon,rows={}}
+        end
+    end
     local allZones=not selectedDungeon and viewedZone==ALL_ZONES
     local currentDungeonView=not selectedDungeon and not viewedZone and model.currentDungeon
-    local selected=selectedDungeon and model.dungeons[selectedDungeon] or currentDungeonView
+    local selected=selectedDungeon and model.dungeons[selectedDungeon] or namedDungeonPending or currentDungeonView
         or browseZoneBucket(model,viewedZone) or model.currentOutdoor
     if selectedDungeon==ALL_DUNGEONS then
         selected={key=ALL_DUNGEONS,name="All Dungeons",rows={}}
@@ -7300,7 +7320,8 @@ local function arrange(freshZoneLog)
             if not row.partyOnly then owned=owned+1 end
         end
     end
-    hud.empty:SetText(searching and "No matching quests." or ("No quests" .. (itemView and " with quest items in your bags." or allZones and "." or (" for this " .. groupWord .. "."))))
+    hud.empty:SetText(searching and "No matching quests." or namedDungeonPending and "Waiting for quest log data."
+        or ("No quests" .. (itemView and " with quest items in your bags." or allZones and "." or (" for this " .. groupWord .. "."))))
     hud.empty:SetShown(#progress+#completed==0)
     hud.empty:ClearAllPoints()
     hud.empty:SetPoint("TOPLEFT",hud.scroll,"TOPLEFT",11,-16)
@@ -7585,7 +7606,7 @@ local function arrange(freshZoneLog)
 end
 local function browse(z)
     viewedZone=z
-    selectedDungeon=nil
+    selectedDungeon,selectedDungeonOwner=nil,nil
     popupOpen=false
     if hud and not call(AT.IsRankQuestItemLayoutLocked) then hud.scroll:SetVerticalScroll(0) end
     arrange()
@@ -7801,7 +7822,7 @@ function AT.RefreshQuestHUD()
             popupOpen,toolbarOpen,shareOpen=false,false,false
             stopSharing()
             if Share.window then Share.window:Hide() end
-            selectedDungeon,model,logCache,questBagActions,bagQuestItems,pendingItemData=nil,nil,nil,nil,nil,nil
+            selectedDungeon,selectedDungeonOwner,model,logCache,questBagActions,bagQuestItems,pendingItemData=nil,nil,nil,nil,nil,nil,nil
             hud:Hide()
             observedObjectives,highlights,partyRetained,partyTurnedIn={},{},{},{}
             stopQuestHover()
@@ -7820,7 +7841,7 @@ function AT.RefreshQuestHUD()
     if pos~=currentZone or instanceKey~=currentDungeon then
         currentZone,currentDungeon=pos,instanceKey
         if viewedZone~=ALL_ZONES then viewedZone=nil end
-        if selectedDungeon~=ALL_DUNGEONS then selectedDungeon=nil end
+        if selectedDungeon~=ALL_DUNGEONS then selectedDungeon,selectedDungeonOwner=nil,nil end
         popupOpen=false
         hud.zoneMenuScroll:SetVerticalScroll(0)
         hud.scroll:SetVerticalScroll(0)
@@ -8281,6 +8302,7 @@ function AT.InitQuestHUD()
     hud.zoneMenu,hud.zoneMenuScroll,hud.zoneMenuContent,hud.zoneRows=menu,menuScroll,menuContent,{}
     hud.selectDungeon=function(key)
         viewedZone,selectedDungeon,popupOpen=nil,key,false
+        selectedDungeonOwner=type(key)=="string" and AT.char or nil
         if key~=ALL_DUNGEONS then lifecycle.leaveGlobalTextSearch() end
         if not call(AT.IsRankQuestItemLayoutLocked) then hud.scroll:SetVerticalScroll(0) end
         arrange()

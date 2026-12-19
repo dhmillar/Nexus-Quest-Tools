@@ -1,12 +1,13 @@
 local _,AT=...
 local driver,watching,paper
+local combatEvent,renderReceipt
 local displays,items,requested={},{},{}
 local revision,queued=0,false
 local supportedBuilds={ [71139]=true,[71309]=true,[71346]=true }
 -- Forever b71427 exports identical stock PaperDoll weapon-skill and
 -- inventory/tooltip contracts. Admit these separately; other capabilities
 -- do not inherit either witness.
-local equippedWeaponSkillBuilds={ [71427]=true }
+local equippedWeaponSkillBuilds={ [71427]=true,[71542]=true }
 local missingEnhancementBuilds={ [71427]=true }
 -- Names, positions and native inventory IDs are checked against the active
 -- stock paper doll. Cosmetic/stack counters (shirt/tabard/ammo) are not gear.
@@ -51,7 +52,7 @@ local function field(t,k) if plain(t) and type(t)=="table" then return own(t[k])
 local function integer(v,hi) return type(v)=="number" and v>=1 and v<=hi and v%1==0 end
 local function text(v) return type(v)=="string" and v~="" and #v<=1024 end
 local function shown(f) return f and safe(f.IsVisible,f)==true end
-local function combat() return safe(InCombatLockdown)==true end
+local function combat() return combatEvent==true or safe(InCombatLockdown)==true end
 local function toggles()
     local d=AT.db
     return d and d.enabled==true and d.characterGearILVL==true,
@@ -704,9 +705,47 @@ local function liveItemLevel(slot,link)
     if not integer(level,9999) then level=safe(C_Item and C_Item.GetDetailedItemLevelInfo or GetDetailedItemLevelInfo,link) end
     if integer(level,9999) then return level end
 end
+local function gearOwner()
+    local guid=safe(UnitGUID,"player")
+    local ch=_G.CharacterFrame
+    if type(guid)=="string" and guid:match("^Player%-%d+%-%x+$") and type(AT.char)=="table"
+        and ch and shown(ch) and field(ch,"activeSubframe")=="PaperDollFrame"
+        and paper==_G.PaperDollFrame and shown(paper) then return ch,AT.char,guid end
+end
+local function paintCombat(slotID)
+    stopHover()
+    local receipt=renderReceipt
+    local ch,character,guid=gearOwner()
+    local checkLevel,checkDetail=toggles()
+    if not (receipt and checkDetail and ch and receipt.frame==ch and receipt.character==character
+        and receipt.guid==guid and receipt.paper==paper and receipt.db==AT.db
+        and receipt.level==checkLevel) then hide();return end
+    local checked={}
+    local function sameSlot(ui)
+        local ok=checked[ui]
+        if ok~=nil then return ok end
+        local rect=ui.combatRect
+        local button,slot=visibleSlot(ui.token)
+        local now=button==ui.slot and slot==ui.slotID and rect and bounds(button)
+        local link=now and safe(GetInventoryItemLink,"player",slot)
+        ok=not not (now and link and link==ui.link and now.l==rect.l and now.r==rect.r
+            and now.t==rect.t and now.b==rect.b and now.s==rect.s)
+        checked[ui]=ok
+        return ok
+    end
+    for _,ui in pairs(displays) do
+        local peer=ui.peer
+        if not slotID or ui.slotID==slotID or peer and peer.slotID==slotID then
+            if sameSlot(ui) and (not peer or sameSlot(peer)) then ui.frame:Show()
+            else ui.frame:Hide() end
+        end
+    end
+end
 local function paint()
     local checkLevel,checkDetail=toggles()
-    if not (checkLevel or checkDetail) or not shown(paper) or combat() then hide();return end
+    if combat() then paintCombat();return end
+    if not (checkLevel or checkDetail) or not shown(paper) then hide();return end
+    renderReceipt=nil
     local rules,verifyAbsence
     if checkDetail then rules,verifyAbsence=knownRules(missingEnhancementBuilds) end
     local ilvlSize=points("characterGearILVLTextSize",12,9,16)
@@ -792,7 +831,7 @@ local function paint()
                 primary=label,gems=gems,missing=missing}
             entries[#entries+1]=entry
             if oneHand then hands[token]=entry end
-        elseif ui then stopHover(ui);ui.link,ui.slotID=nil,nil;ui.frame:Hide() end
+        elseif ui then stopHover(ui);ui.link,ui.slotID,ui.combatRect=nil,nil,nil;ui.frame:Hide() end
     end
     -- Verify both hands independently before consolidating presentation.
     -- A blank/unknown offhand, two-hander, shield or ranged item never
@@ -821,9 +860,14 @@ local function paint()
                     missing=missing,peer=peer,peerRect=peer and geometry.SecondaryHandSlot}
             end
             ui.badge:SetShown(not not badge);ui.value:SetShown(not not badge)
+            ui.combatRect=(label or gemText or hands[token]) and geometry[token] or nil
             ui.frame:Show()
     end
     if wall then packNotes(notes,native,wall,noteSize) end
+    if checkDetail and (rules or knownRules(equippedWeaponSkillBuilds)) then
+        local ch,character,guid=gearOwner()
+        if ch then renderReceipt={frame=ch,character=character,guid=guid,db=AT.db,paper=paper,level=checkLevel} end
+    end
     for id in pairs(oldItems) do if not items[id] then requested[id]=nil end end
 end
 local function queue()
@@ -839,13 +883,16 @@ end
 local hooked=setmetatable({},{__mode="k"})
 local function attach()
     local panel=PaperDollFrame
-    if panel~=paper then paper=panel;lastNoteLayout=nil;hide() end
-    if panel and not hooked[panel] and type(panel.HookScript)=="function" then
+    if panel~=paper then paper=panel;lastNoteLayout=nil;renderReceipt=nil;hide() end
+    if panel and not hooked[panel] and not combat() and type(panel.HookScript)=="function" then
         panel:HookScript("OnShow",function()
-            if paper==panel then queue() end
+            if paper==panel then if combat() then paintCombat() else queue() end end
         end)
         panel:HookScript("OnSizeChanged",function()
-            if paper==panel then stopHover();queue() end
+            if paper==panel then
+                stopHover()
+                if combat() then paintCombat() else queue() end
+            end
         end)
         panel:HookScript("OnHide",function()
             if paper==panel and watching then
@@ -859,7 +906,7 @@ function AT.RefreshCharacterGear()
     local checkLevel,checkDetail=toggles()
     if not checkLevel and not checkDetail then
         if watching then
-            watching=false;revision=revision+1;queued=false
+            watching=false;revision=revision+1;queued=false;renderReceipt=nil;combatEvent=nil
             driver:UnregisterAllEvents();hide();items,requested={},{}
         end
         return
@@ -867,6 +914,29 @@ function AT.RefreshCharacterGear()
     if not driver then
         driver=CreateFrame("Frame")
         driver:SetScript("OnEvent",function(_,event,itemID,ok)
+            if event=="PLAYER_REGEN_DISABLED" then
+                combatEvent=true;revision=revision+1;queued=false
+                stopHover()
+                for _,ui in pairs(displays) do
+                    if ui.hits then for font in pairs(ui.hits) do hideHit(ui,font) end end
+                    ui.layout=nil
+                end
+                lastNoteLayout=nil
+                paintCombat();return
+            elseif event=="PLAYER_REGEN_ENABLED" then
+                combatEvent=nil;attach()
+            elseif event=="PLAYER_LEAVING_WORLD" then
+                combatEvent=nil;renderReceipt=nil;revision=revision+1;queued=false;hide();return
+            elseif combat() then
+                if event=="UNIT_INVENTORY_CHANGED" and plain(itemID) and itemID=="player"
+                    or event=="PLAYER_ENTERING_WORLD" or event=="UI_SCALE_CHANGED" or event=="DISPLAY_SIZE_CHANGED" then
+                    if event=="PLAYER_ENTERING_WORLD" then renderReceipt=nil end
+                    paintCombat()
+                elseif event=="PLAYER_EQUIPMENT_CHANGED" and plain(itemID) and integer(itemID,40) then
+                    paintCombat(itemID)
+                end
+                return
+            end
             if event=="ADDON_LOADED" then
                 if PaperDollFrame~=paper then attach();queue() end
                 return
@@ -879,7 +949,7 @@ function AT.RefreshCharacterGear()
                 local _,detail=toggles()
                 if not plain(itemID) or itemID~="player" or not detail then return end
                 if hover and (not sameEquipped(hover.ui) or hover.peer and not sameEquipped(hover.peer)) then stopHover() end
-            elseif event=="PLAYER_REGEN_DISABLED" or event=="PLAYER_LEAVING_WORLD" then hide();return
+            elseif event=="PLAYER_ENTERING_WORLD" then renderReceipt=nil
             elseif event=="PLAYER_EQUIPMENT_CHANGED" or event=="UI_SCALE_CHANGED" or event=="DISPLAY_SIZE_CHANGED" then
                 stopHover()
             end
@@ -889,7 +959,7 @@ function AT.RefreshCharacterGear()
     if not watching then
         watching=true
         for _,event in ipairs({"ADDON_LOADED","PLAYER_EQUIPMENT_CHANGED","UNIT_INVENTORY_CHANGED","ITEM_DATA_LOAD_RESULT","GET_ITEM_INFO_RECEIVED",
-            "PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED","PLAYER_LEAVING_WORLD","UI_SCALE_CHANGED","DISPLAY_SIZE_CHANGED"}) do
+            "PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","UI_SCALE_CHANGED","DISPLAY_SIZE_CHANGED"}) do
             pcall(driver.RegisterEvent,driver,event)
         end
     end
