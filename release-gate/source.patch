@@ -1,388 +1,301 @@
-diff --git a/NQT/BagItemLocks.lua b/NQT/BagItemLocks.lua
---- a/NQT/BagItemLocks.lua
-+++ b/NQT/BagItemLocks.lua
-@@ -109,10 +109,13 @@
-                 or self==block and (row.lastLocked~=guid or db[guid]~=true)
-                 or self==toggle and ((row.guid and row.guid~=guid) or db[guid]==true)
-                 or press and (press.owner~=self or press.epoch~=ownershipEpoch or press.bag~=bag
--                    or press.idx~=idx or press.guid and press.guid~=guid)
-+                    or press.idx~=idx or press.guid~=guid)
-             if stale then
-+                local unreadablePress=press and press.owner==self and press.epoch==ownershipEpoch
-+                    and press.bag==bag and press.idx==idx and press.guid==nil
-                 AT.RefreshBagItemLocks()
--                say("That bag slot changed. Ctrl-right-click the item again.")
-+                say(unreadablePress and "WoW did not identify this item at mouse-down. Ctrl-right-click it again."
-+                    or "That bag slot changed. Ctrl-right-click the item again.")
-                 return
-             end
-             db[guid]=not db[guid] and true or nil
 diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -8628,7 +8628,10 @@
-     [96301]={54,60,616,0,"ffffffffffffffff","Power Wash","2:274163:1",false,"",
-         {{473080,42773,19,0,"Well of Eternity entered with the chimaera heart","Enter the Well of Eternity with the chimaera heart and observe the effect."}}},
- }
--function AT.GetHeldLevelGuideExploration(qid,rows)
-+-- Only these rechecked 71542 enUS records may use the selected Details
-+-- instructions. This is deliberately not a new readiness/route allowance.
-+local selectedExplorationCharts={[92009]=2482,[92914]=2652}
-+function AT.GetHeldLevelGuideExploration(qid,rows,detail)
-     local r=positive(qid) and exploration[qid]
-     local d=r and AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
-     if not (d and d[1]==r[1] and d[2]==r[2] and d[3]==r[3] and d[4]==r[4] and d[5]==r[5]
-@@ -8641,22 +8644,50 @@
-     if table.concat(sig,",")~=r[7] then return end
-     local guid,owner=safe(UnitGUID,"player"),AT.char
-     if not plain(guid) or type(guid)~="string" or not guid:match("^Player%-%d+%-%x+$")
--        or type(owner)~="table" or not exactVisibleProgressHold(qid)
--        or safe(Q and Q.IsQuestDisabledForSession,qid)==true or safe(Q and Q.IsFailed,qid)==true then return end
-+        or type(owner)~="table" then return end
-+    local strict=detail and selectedExplorationCharts[qid]
-+    local held,row=exactVisibleProgressHold(qid)
-+    if not held then return end
-+    local disabled=safe(Q and Q.IsQuestDisabledForSession,qid)
-+    if disabled==true then return end
-+    local failed=safe(Q and Q.IsFailed,qid)
-+    if failed==true then return end
-     local version,build=safe(GetBuildInfo)
-     build=plain(build) and (type(build)=="string" or type(build)=="number") and tonumber(build)
-     local locale=safe(GetLocale)
--    if not (plain(version) and version=="1.60.1" and (build==71139 or build==71309 or build==71346)
--        and (locale=="enUS" or locale=="enGB")) then return end
--    local faction=safe(UnitFactionGroup,"player")
--    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
--    local _,_,race=safe(UnitRace,"player")
--    local _,_,class=safe(UnitClass,"player")
--    if not (side and (r[9]=="" or r[9]==faction) and positive(race) and race==floor(race)
--        and positive(class) and class==floor(class) and AT.QuestCatalogRaceAllows(d[5],race,side)
--        and maskHas(recordedClassMask[qid] or d[8],class)) then return end
--    if rows==nil then rows=safe(Q and Q.GetQuestObjectives,qid) end
--    if not plain(rows) or type(rows)~="table" or #rows==0 or #rows>12 then return end
-+    if not (plain(version) and version=="1.60.1") then return end
-+    strict=strict and build==71542 and locale=="enUS" and strict or nil
-+    if strict then
-+        local s,q=detail.snapshot,detail.quest
-+        if type(s)~="table" or type(q)~="table" then return end
-+        local own=s.levelingOfferIdentity
-+        if not (own and own.owner==owner and own.guid==guid and own.level==s.level and s.level>=r[1]
-+            and s.rawPlayerMap==strict and s.currentMap==strict and s.currentPlaceID=="zone:"..strict
-+            and own.rawMapID==strict and q.journeyNativeMap==strict and q.eligible==true
-+            and q.confirmed==true and q.status=="In log" and q.held==true and q.name==r[6]
-+            and q.level==r[2] and s.historyLoaded==true and s.pendingLogSlots==0
-+            and s.completed and s.completed[qid]==false and s.listedQuestIDs and s.listedQuestIDs[qid]==true
-+            and not (s.duplicateListedQuestIDs and s.duplicateListedQuestIDs[qid]
-+                or s.hiddenQuestIDs and s.hiddenQuestIDs[qid] or s.retiredPending and s.retiredPending[qid])
-+            and field(row,"isHeader")==false and field(row,"isHidden")==false and field(row,"isTask")==false
-+            and field(row,"title")==r[6]
-+            and plain(row.isComplete) and (row.isComplete==nil or row.isComplete==false or row.isComplete==0)
-+            and failed==false and disabled==false) then return end
-+    elseif not ((build==71139 or build==71309 or build==71346) and (locale=="enUS" or locale=="enGB")) then return end
-+    local function eligibility(faction)
-+        local side=faction=="Alliance" and 1 or faction=="Horde" and 2
-+        local _,_,race=safe(UnitRace,"player")
-+        local _,_,class=safe(UnitClass,"player")
-+        return side and (r[9]=="" or r[9]==faction) and positive(race) and race==floor(race)
-+            and (not strict or race<=64 or race==95 or race==96)
-+            and positive(class) and class==floor(class) and AT.QuestCatalogRaceAllows(d[5],race,side)
-+            and maskHas(recordedClassMask[qid] or d[8],class)
-+    end
-+    local faction=strict and detail.snapshot.levelingOfferIdentity.faction or safe(UnitFactionGroup,"player")
-+    if not strict and not eligibility(faction) then return end
-+    local function inspect(rows)
-+    if not plain(rows) or type(rows)~="table" or #rows==0 or #rows>12
-+        or strict and #rows~=(qid==92009 and 2 or #r[10]) then return end
-     local count=0
-     for k in pairs(rows) do
-         count=count+1
-@@ -8665,8 +8696,18 @@
-     if count~=#rows then return end
-     local recognized,known={},{}
-     local completed=0
-+    local carried=false
-     for i,o in ipairs(rows) do
-         local kind=field(o,"type")
-+        if strict then
-+            if type(o)~="table" or not plain(o) then return end
-+            for _,k in ipairs({"npcID","npcId","creatureID","creatureId","monsterID","monsterId"}) do
-+                if not plain(o[k]) or o[k]~=nil then return end
-+            end
-+            for _,k in ipairs({"questID","questId"}) do
-+                if not plain(o[k]) or o[k]~=nil and o[k]~=qid then return end
-+            end
-+        end
-         if kind=="areaTriggerEnter" or kind=="areatriggerenter" or kind=="event" then
-             for _,k in ipairs({"objectiveID","objectiveId","areaTriggerID","areaTriggerId",
-                 "objectID","objectId","text","finished","numRequired","numFulfilled"}) do
-@@ -8700,17 +8741,33 @@
-                 end
-                 recognized[spec],known[i]=done,i
-                 if done then completed=completed+1 end
--            end
--        end
--    end
-+            elseif strict then return end
-+        elseif strict then
-+            local itemName=AT.ForeverQuestItemNames and AT.ForeverQuestItemNames[250725]
-+            if qid~=92009 or carried or kind~="item" or itemName~="Crate of Exotic Parts"
-+                or not (field(o,"text")==itemName or field(o,"text")==itemName..": 1/1")
-+                or field(o,"finished")~=true or field(o,"numRequired")~=1 or field(o,"numFulfilled")~=1 then return end
-+            for _,k in ipairs({"itemID","itemId","objectID","objectId","objectiveID","objectiveId"}) do
-+                local expected=(k=="objectiveID" or k=="objectiveId") and 464541 or 250725
-+                if not plain(o[k]) or o[k]~=nil and o[k]~=expected then return end
-+            end
-+            carried=true
-+        end
-+    end
-+    if strict and (qid==92009 and not carried) then return end
-     local pending={}
-     for _,s in ipairs(r[10]) do
-         if recognized[s]==false then pending[#pending+1]=s[6] end
-     end
-+    if strict and (#pending==0 or not eligibility(faction)) then return end
-     if owner~=AT.char or guid~=safe(UnitGUID,"player") or faction~=safe(UnitFactionGroup,"player") then return end
--    if #pending>0 or r[8] and completed==#r[10] and #rows==#r[10] then
-+    if strict and safe(M and M.GetBestMapForUnit,"player")~=strict then return end
-+    if #pending>0 or not strict and r[8] and completed==#r[10] and #rows==#r[10] then
-         return {pending=pending,mixed=not r[8],completed=completed,total=#r[10],known=known}
-     end
-+    end
-+    if strict then return nil,inspect end
-+    return inspect(rows==nil and safe(Q and Q.GetQuestObjectives,qid) or rows)
+@@ -3279,10 +3279,17 @@
+     local r=AT.GetLevelGuideTimbermawRequirement(q,d and d[q])
+     if r and r[6]=="payout" then return timbermawDelay(r,reactions or {},reputationBuild()) end
  end
- function AT.HasUnfinishedLevelGuideExploration(qid)
-     local p=AT.GetHeldLevelGuideExploration(qid)
-@@ -14673,7 +14730,7 @@
-     return match
+-function AT.GetLevelGuideTimbermawState(q,r,g,current,raw,reactions,owner)
++function AT.GetLevelGuideTimbermawState(q,r,g,current,raw,reactions,owner,carriedPayout)
+     local signed=owner and reputationBuild()
+     local delay,hint=timbermawDelay(r,reactions,signed)
+     if r[6]=="start" and delay=="unknown" and signed and actualTimbermawOffer(q,r,g,current,raw) then return end
++    -- Only the current carried-totem display may use this newer receipt.
++    -- The shared readiness/XP gate and older build policy are unchanged.
++    if carriedPayout==true and owner and delay=="unknown" and (q==8470 or q==8471)
++        and r==timbermawRequirements[q] and r[6]=="payout" then
++        local reaction=levelGuideStanding(576,reactions)
++        if number(reaction) then return delay,hint,reaction>=r[5] and "met" or "below_neutral" end
++    end
+     return delay,hint
  end
  
--function AT.GetLevelGuideActionText(q,point,snapshot)
-+function AT.GetLevelGuideActionText(q,point,snapshot,selectedDetails)
-     if type(q)~="table" or not positive(q.id) then return end
-     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
-     if q.journeyUnavailable then return "Quest unavailable in this session." end
-@@ -14685,9 +14742,15 @@
-     if q.waitingForSpace=="batch" then return "Later pickup. You can use the open slot for this quest instead." end
-     if q.waitingForSpace=="unknown" then return "Quest-log space is unknown. Check your quest log before picking up this quest." end
-     if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
-+    local detailExploration
-     if q.held and q.status=="In log" then
-         local ready=safe(Q and Q.ReadyForTurnIn,q.id)
--        local p=(ready==false or ready==0) and AT.GetHeldLevelGuideExploration(q.id)
-+        local p
-+        if ready==false or ready==0 then
-+            p,detailExploration=AT.GetHeldLevelGuideExploration(q.id,nil,
-+                ready==false and selectedDetails and (q.id==92009 or q.id==92914)
-+                    and {snapshot=snapshot,quest=q} or nil)
+@@ -3853,10 +3860,12 @@
+         local v,b=safe(GetBuildInfo)
+         local plainBuild=plain(b)
+         local recordedBuild=plainBuild and type(b)=="string" and b=="71427"
++        local carriedPayoutBuild=plainBuild and type(b)=="string" and b=="71542" and locale=="enUS"
+         b=plainBuild and (type(b)=="string" or type(b)=="number") and tonumber(b)
+         if (locale=="enUS" or locale=="enGB") and plain(v) and v=="1.60.1" then
+             if b==71139 or b==71309 or b==71346 then projectedOwner=b
+-            elseif recordedBuild then fieldPoints.recordedSearchGivers71427=true end
++            elseif recordedBuild then fieldPoints.recordedSearchGivers71427=true
++            elseif carriedPayoutBuild then fieldPoints.timbermawCarriedPayout=true end
+         end
+     end
+     local centaurReactions,campingSkills,leather={},{},nil
+@@ -5660,7 +5669,14 @@
+                     if timbermaw and (timbermaw[6]=="payout" or not h) then
+                         local owner=level==reported and side>0 and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$")
+                             and AT.char==pickupOwner and pickupGUID==safe(UnitGUID,"player") and faction==safe(UnitFactionGroup,"player")
+-                        local delayed,hint=AT.GetLevelGuideTimbermawState(q,timbermaw,liveOffer and gossipOffer,currentArea,rawCurrent,centaurReactions,owner)
++                        local carriedPayout=fieldPoints.timbermawCarriedPayout and timbermaw[6]=="payout"
++                            and carried and carried==timbermaw[10] and not h and liveOffer and status=="Pick up"
++                            and eligible and not xpTooLow and isDone==false and historyLoaded and currentArea.kind=="zone"
++                            and rawCurrent==currentArea.map and not (listedQuestIDs[q] or accepted[q] or pending[q] or retired[q] or hiddenQuestIDs[q])
++                            and true
++                        local delayed,hint,standing=AT.GetLevelGuideTimbermawState(q,timbermaw,liveOffer and gossipOffer,
++                            currentArea,rawCurrent,centaurReactions,owner,carriedPayout)
++                        if standing then score.levelingCarriedPayoutStanding=standing end
+                         if delayed and timbermaw[6]=="start" then
+                             score.levelingReputationDelay,score.levelingReputationHint=delayed,hint
+                         elseif delayed then
+diff --git a/NQT/LevelGuideQuestSearch.lua b/NQT/LevelGuideQuestSearch.lua
+--- a/NQT/LevelGuideQuestSearch.lua
++++ b/NQT/LevelGuideQuestSearch.lua
+@@ -1484,12 +1484,137 @@
+         end
+         return name
+     end
++    -- Recorded catalogue object, not a world position or a current offer.
++    -- Efficient Games (https://efficient.games), CC BY 4.0; exact 1.60.1.71542 enUS.
++    -- https://github.com/JIVESCORP/eg-link-output-wowf/blob/36a5c873a6f86e8fe1b2364fba199ce15a8357ad/data/wowf/1.60.1.71542/npcs.json
++    local recordedCatalogueSource={
++        [5063]="Cap of the Scarlet Savant",
++        [5067]="Leggings of Arcana",
++        [5068]="Breastplate of Bloodthirst",
++    }
++    -- A session's client build and locale are immutable. Check lazily, only
++    -- once after one of these separately verified passive sources qualifies.
++    local recordedSourceClient
++    local function recordedSourceClientMatches()
++        if recordedSourceClient==nil then
++            local version,build=invoke(GetBuildInfo)
++            recordedSourceClient=s(version)=="1.60.1" and s(build)=="71542" and s(invoke(GetLocale))=="enUS"
 +        end
-         if p and #p.pending>0 then
-             return table.concat(p.pending," ")..(p.mixed and " Check your other objectives as well." or "")
-         end
-@@ -17520,6 +17583,10 @@
-             local locale=safe(GetLocale)
-             if locale=="enUS" or locale=="enGB" then return "Quest objective: "..coldGoal end
-         end
-+        -- Stronger existing specific directions already had priority.
-+        -- Use this paint's ordinary objective rows, never a second query.
-+        local pending=detailExploration and detailExploration(list)
-+        if pending and #pending.pending>0 then return table.concat(pending.pending," ") end
-         local knownUnfinished=false
-         if type(list)=="table" then
-             for _,objective in ipairs(list) do
-@@ -19117,7 +19184,9 @@
-             or accessAction or contact or step and step.kind~="scout" and step.label
-             or selectedQuest.levelingReputationHint
-             or not selectedQuest.waitingForSpace and start and start~="" and start
--            or AT.GetLevelGuideActionText(selectedQuest,w.mode=="zones" and dest,result) or "")
-+            or AT.GetLevelGuideActionText(selectedQuest,w.mode=="zones" and dest,result,
-+                w.mode=="zones" and browseChoice and browseChoice.id==selectedQuest.id
-+                    and browseChoice.owner==AT.char and not w:HasQueuedGuideCensus()) or "")
-     else
-         w.heroAction:SetText(missingLevel and "Zone and dungeon checks resume when the game reports your level."
-             or hereAction
-@@ -20735,7 +20804,7 @@
- end
- -- An item update can settle one dungeon leg without changing the
- -- quest's overall Ready flag. Recheck only the displayed current root.
--function AT.ReadFocusedDungeonSplitProgress(self)
-+function AT.ReadFocusedDungeonSplitProgress(self,explicitReview)
-     local s,d,q=self.result,self.dungeonDossier,self.mapButton and self.mapButton.quest
-     local scope=s and s.levelingOfferIdentity
-     local place=self.renderedPlaceID
-@@ -20756,7 +20825,23 @@
-         and s.listedQuestIDs[id] and not s.hiddenQuestIDs[id]
-         and not s.retiredPending[id]) then return false end
-     local version,build=safe(GetBuildInfo)
--    if version~="1.60.1" or (build~="71139" and build~="71309" and build~="71346") then return false end
-+    if version~="1.60.1" then return false end
-+    local titanReview
-+    if build~="71139" and build~="71309" and build~="71346" then
-+        -- 71542 authenticates these Titan Relics data only for this
-+        -- deliberate same-pane, no-art Review. Bag events have no receipt.
-+        local b=self.nextDungeonMap
-+        local target=explicitReview and explicitReview.destination
-+        titanReview=build=="71542" and id==96088 and scope.level==60 and place=="dungeon:sunken temple"
-+            and b and b:IsVisible() and not b.proof and explicitReview and b.splitReview==explicitReview
-+            and explicitReview.snapshot==s and explicitReview.scope==scope and explicitReview.choice==self.browseQuest
-+            and explicitReview.epoch==self.dungeonDossierInputEpoch and explicitReview.id==id and explicitReview.source==place
-+            and target and plain(target.artMap) and target.artMap==nil
-+            and (target.id=="dungeon:blackmaw hold" and target.name=="Blackmaw Hold"
-+                or target.id=="dungeon:shaper's terrace" and target.name=="Shaper's Terrace")
-+            and safe(GetLocale)=="enUS"
-+        if not titanReview then return false end
++        return recordedSourceClient
 +    end
-     local members=safe(AT.ForeverDungeonsForQuest,id)
-     if type(members)~="table" or #members<2 then return false end
-     local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[id]
-@@ -20769,7 +20854,7 @@
-     if not (field(row,"questID")==id and field(row,"title")==q.name and field(row,"isHeader")==false
-         and field(row,"isHidden")==false and field(row,"isTask")==false and plain(row.isComplete)
-         and (row.isComplete==nil or row.isComplete==false or row.isComplete==0)
--        and (ready==false or ready==0)) then return false end
-+        and (ready==false or not titanReview and ready==0)) then return false end
-     return splitDungeonProgress(id,def,safe(Q and Q.GetQuestObjectives,id),true),progress,q,scope
- end
- function AT.HasFocusedDungeonSplitLegChange(self)
-@@ -21762,7 +21847,7 @@
-             local current=AT.GetFocusedDungeonSplitReview(w,q,w.result,review.scope.guid)
-             if not (current and current.scope==review.scope and current.source==review.source
-                 and current.id==review.id and current.destination==review.destination and current.quest==review.quest) then return end
--            local fresh=AT.ReadFocusedDungeonSplitProgress(w)
-+            local fresh=AT.ReadFocusedDungeonSplitProgress(w,review)
-             if type(fresh)~="table" then return end
-             local pending=AT.GetFocusedDungeonSplitReview(w,q,w.result,review.scope.guid,fresh)
-             if not (pending and pending.destination==review.destination and pending.quest==review.quest) then return end
-diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -2624,6 +2624,31 @@
-                                 local estimate=not projected.contactOnly and id(forecastEstimate) and forecastEstimate or nil
-                                 row.projected={prior=projected.prior,priorTitle=projected.priorTitle,
-                                     actor=projected.actor,priorCount=projected.priorCount,estimatedXP=estimate,paidGate=projected.paidGate}
-+                                if a.here and p==playerPlace and p.map==snapshot.rawPlayerMap
-+                                    and snapshot.listedQuestCount==0 and snapshot.pendingLogSlots==0
-+                                    and snapshot.historyLoaded==true and not snapshot.localStarterUnreadable
-+                                    and projected.contactOnly==true and projected.paidGate==nil and projected.priorCount==1 then
-+                                    -- This is only the exact already-authenticated authored contact, never
-+                                    -- another available start, prize, route, or ranking input.
-+                                    local check=AT.LevelGuideProjectedChapterChecks[q.id]
-+                                    local prior=projected.prior
-+                                    local paid,listed,pending,hidden=snapshot.completed,snapshot.listedQuestIDs,
-+                                        snapshot.pendingAccepted,snapshot.hiddenQuestIDs
-+                                    local retired=snapshot.retiredPending
-+                                    if check and check[13]==71346 and check[14]==true and check[1]==prior
-+                                        and check[2]==p.map and g.npc==check[3] and g.entity==check[3]
-+                                        and projected.actor==check[4] and row.giver==check[4] and row.name==check[8]
-+                                        and paid and paid[prior]==true and paid[q.id]==false and listed and pending and hidden
-+                                        and not (listed[prior] or pending[prior] or hidden[prior] or listed[q.id]
-+                                            or pending[q.id] or hidden[q.id] or retired and (retired[prior] or retired[q.id])) then
-+                                        if a.localRecordedContact==nil then
-+                                            a.localRecordedContact={id=q.id,prior=prior,actor=row.giver,quest=row.name}
-+                                        else
-+                                            -- A choice between two signed local leads belongs to Preview.
-+                                            a.localRecordedContact=false
-+                                        end
-+                                    end
-+                                end
-                                 a.projectedCount=a.projectedCount+1
-                                 a.projectedEstimatedXP=a.projectedEstimatedXP+(estimate or 0)
-                                 a.projectedUnknown=a.projectedUnknown+(estimate and 0 or 1)
-@@ -9604,7 +9629,10 @@
-         if (locale~="enUS" and locale~="enGB") or version~="1.60.1"
-             or not ordinary(build) or (type(build)~="string" and type(build)~="number") then return end
-         build=tonumber(build)
--        if build~=71139 and build~=71309 and build~=71346 then return end
-+        if build==71542 then
-+            -- Independently verified enUS objectives for these two stages on 71542.
-+            if locale~="enUS" or (q.id~=93510 and q.id~=92101) then return end
-+        elseif build~=71139 and build~=71309 and build~=71346 then return end
-         return p[8],stamp,p[6]
-     end
-     -- A live quest's own map may be known while the game has no
-@@ -10737,7 +10765,7 @@
-         self.action:SetShown(hasZones)
-         return catalogFallback,recentProjected
-     end
--    function pane:PaintCatalogJourney(plan,waiting,courier,remoteUnknownZone,localHandIn)
-+    function pane:PaintCatalogJourney(plan,waiting,courier,remoteUnknownZone,localHandIn,localContact)
-         local width=self:GetWidth()
-         local compact=width<490
-         local body,note=compact and 77 or 62,compact and 86 or 67
-@@ -10798,6 +10826,17 @@
-             end
-             place(cue,self,186,y+1,width-201,36)
-             cue:SetText(("Ready: %s\nFinish with %s in WoW."):format(localHandIn.name,localHandIn.journeyDialogActor))
-+            cue:Show()
-+        elseif localContact and width>=500 then
-+            local cue=parent.localRecordedContactNote
-+            if not cue then
-+                cue=self:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
-+                parent.localRecordedContactNote=cue
-+                cue:SetJustifyH("LEFT");if cue.SetJustifyV then cue:SetJustifyV("TOP") end
-+                cue:SetWordWrap(true);cue:SetTextColor(unpack(muted))
++    -- Exact, independently corroborated Forever item/apparent-source pairs.
++    -- The existing ItemStarterWitnesses and packed item facts must still agree.
++    -- This is historical acquisition text only, never loot/offer or location authority.
++    local itemSourceReferences={
++        [5582]={13920,"Healthy Dragon Scale","Healthy Dragon Scale",55,58,2057,10678,"Plagued Hatchling","Scholomance"},
++        [92070]={249698,"Feathered Charm Necklace","A Lost Memento",47,55,16554,nil,"enemies including Felfire Imp","Blackmaw Hold"},
++    }
++    local function staticItemSource(self,data)
++        local q=idOf(self.selected)
++        local e=q and itemSourceReferences[q]
++        if not (e and self.leftMode=="map" and absolute(giverView) and self.giverQuest==q and self.treeQuest==q
++            and guideValue(self.selectedRow,"id")==q and guideValue(self.selectedRow,"title")==e[3]
++            and (not self.giverChoice and not self.giverConfirm) and data and data.reason=="item"
++            and tab(data.options) and next(data.options)==nil
++            and not (data.objectPreview or data.npcOfferPreview or data.recordedMissingContact or data.nativePOIWitness)) then return end
++        local r=tab(self.guideXPSource)
++        local scope=guideValue(r,"levelingOfferIdentity")
++        local level=idOf(guideValue(scope,"level"))
++        local faction=guideValue(scope,"faction")
++        if not (rawequal(self.owner,AT.char) and rawequal(guideValue(scope,"owner"),self.owner)
++            and tab(self.owner) and s(self.character) and data.owner==self.character
++            and guideValue(scope,"guid")==self.character and (faction=="Alliance" or faction=="Horde")
++            and level and level>=e[4] and guideValue(r,"historyLoaded")==true
++            and guideValue(guideValue(r,"completed"),q)==false and not guideValue(r,"pickupDialogue")) then return end
++        for _,k in ipairs({"listedQuestIDs","pendingAccepted","hiddenQuestIDs","retiredPending"}) do
++            local t=tab(guideValue(r,k))
++            if not t or not payload(t[q],"nil") then return end
++        end
++        local d=tab(guideValue(AT.ForeverLevelGuideQuests,q))
++        local raw=tab(guideValue(AT.LevelGuideItemStarts,q))
++        local db=guideValue(AT.NQTDB,"ItemStarterWitnesses")
++        local w=tab(guideValue(db,q))
++        local sources=tab(guideValue(raw,2))
++        local goals=tab(guideValue(d,10))
++        local goal=tab(guideValue(goals,1))
++        if not (d and guideValue(d,1)==e[4] and guideValue(d,2)==e[5] and guideValue(d,3)==e[6]
++            and guideValue(d,4)==81 and guideValue(d,5)=="ffffffffffffffff" and guideValue(d,9)==e[3]
++            and goals and next(goals)==1 and next(goals,1)==nil
++            and guideValue(goal,1)==2 and guideValue(goal,2)==e[1] and guideValue(goal,3)==1
++            and raw and guideValue(raw,1)==e[1] and sources and next(sources)==nil and payload(raw[3],"nil")
++            and w and guideValue(w,1)==e[1] and guideValue(w,2)==1 and guideValue(w,4)==e[8] and guideValue(w,5)==e[9]
++            and (e[7] and guideValue(w,3)==e[7] or e[7]==nil and payload(w[3],"nil"))
++            and guideValue(AT.ForeverQuestItemNames,e[1])==e[2]) then return end
++        if recordedSourceClientMatches() then
++            return e[2],e[7] and (e[8].." · "..e[9]) or (e[9].." enemies")
++        end
++    end
++    local function recordedCatalogueSourceText(self)
++        local q=self.selected
++        local title=recordedCatalogueSource[q]
++        local row=self.selectedRow
++        if not (title and self.leftMode=="map" and absolute(giverView) and self.giverQuest==q
++            and self.treeQuest==q and self.treeRevision==self.progressRevision
++            and guideValue(row,"id")==q and guideValue(row,"title")==title and guideValue(row,"level")==60
++            and guideValue(row,"source")=="catalog" and guideValue(row,"zoneLabel")=="Winterspring"
++            and not (self.giverChoice or self.giverConfirm)) then return end
++        local g=self.giverData
++        if not (guideValue(g,"reason")=="missing" and guideValue(g,"owner")==self.character
++            and tab(guideValue(g,"options")) and next(g.options)==nil) then return end
++        for _,k in ipairs({"recordedMissingContact","objectPreview","npcOfferPreview","nativePOIWitness"}) do
++            local v=g[k]
++            if issecretvalue and issecretvalue(v) or v~=nil then return end
++        end
++        local r=self.guideXPSource
++        local scope=guideValue(r,"levelingOfferIdentity")
++        local playerLevel=idOf(guideValue(scope,"level"))
++        local side=guideValue(scope,"faction")
++        local snap=self.treeXPSnapshot
++        if not (tab(self.owner) and rawequal(self.owner,AT.char)
++            and rawequal(guideValue(scope,"owner"),self.owner) and s(self.character)
++            and guideValue(scope,"guid")==self.character and (side=="Alliance" or side=="Horde")
++            and playerLevel and playerLevel>=57 and playerLevel<=60
++            and guideValue(r,"historyLoaded")==true and not guideValue(r,"pickupDialogue")
++            and rawequal(guideValue(snap,"owner"),self.owner) and guideValue(snap,"guid")==self.character
++            and guideValue(snap,"historyAvailable")==true and guideValue(snap,"typedOpenLog")==true
++            and guideValue(guideValue(snap,"status"),q)=="not_completed") then return end
++        for _,k in ipairs({"listedQuestIDs","pendingAccepted","hiddenQuestIDs","retiredPending"}) do
++            local t=tab(guideValue(r,k))
++            if not t then return end
++            local v=t[q]
++            if issecretvalue and issecretvalue(v) or v~=nil then return end
++        end
++        -- A complete uncollapsed packet creates no hidden table unless
++        -- the native scan found a hidden row. Do not read nil as a missing log.
++        local hidden=snap.hiddenLogged
++        if issecretvalue and issecretvalue(hidden) or hidden~=nil then return end
++        for _,k in ipairs({"logged","completed"}) do
++            local t=tab(guideValue(snap,k))
++            if not t then return end
++            local v=t[q]
++            if issecretvalue and issecretvalue(v) or v~=nil then return end
++        end
++        if recordedSourceClientMatches() then
++            return "Recorded object: Malyfous's Catalogue\nWinterspring · Current offer not verified."
++        end
++    end
+     local function paintRecordedGiverName(self)
+         local name=recordedGiverName(self)
++        if not name then
++            local itemName,itemSource=staticItemSource(self,self.giverData)
++            if itemName then
++                clipped(recordedGiverNote,("Starter item: %s\nRecorded source: %s"):format(itemName,itemSource),self.giverW-20)
++                recordedGiverNote:Show()
++                return
 +            end
-+            place(cue,self,186,y+1,width-201,36)
-+            cue:SetText(("Local option: ask %s about %s.\nOffer unconfirmed."):format(localContact.actor,localContact.quest))
-             cue:Show()
-         end
++        end
++        local object=not name and recordedCatalogueSourceText(self)
+         if name then
+             recordedGiverNote:SetText(("Recorded quest giver: %s\n%s · Current offer not verified."):format(name[2],name[3]))
+-        end
+-        recordedGiverNote:SetShown(name~=nil)
++        elseif object then
++            recordedGiverNote:SetText(object)
++        end
++        recordedGiverNote:SetShown(name~=nil or not not object)
      end
-@@ -13167,6 +13206,8 @@
-         if cue and cue.nqtCueShown then cue.nqtCueShown=nil;cue:Hide() end
-         local handIn=areaPicker.localDungeonHandInNote
-         if handIn and handIn:IsShown() then handIn:Hide() end
-+        local contact=areaPicker.localRecordedContactNote
-+        if contact and contact:IsShown() then contact:Hide() end
-         if self.areaMode~="topZones" or not areaChoice or not focusedArea or areaChoice.id~=focusedArea.id
-             or not (w:IsVisible() and self:IsVisible() and areaPicker:IsVisible()) then return end
-         -- Only remove derived passive rows already on screen. A queued
-@@ -13222,6 +13263,7 @@
-         local catalog,stats={},{}
-         for _,a in ipairs(areas) do
-             local stat=AT.GetLevelingCatalogComparison(a,level)
-+            stat.localRecordedContact=a.localRecordedContact
-             stats[a.id]=stat
-             local live=a.confirmed>(a.pickupZero or 0) and not AT.LevelingPartyDeferredArea(a)
-             if not live and (a.materialChecks or 0)==0 and stat.starts>0 then catalog[#catalog+1]=a end
-@@ -16613,6 +16655,8 @@
-             if cue and cue.nqtCueShown then cue.nqtCueShown=nil;cue:Hide() end
-             local handIn=areaPicker.localDungeonHandInNote
-             if handIn and handIn:IsShown() then handIn:Hide() end
-+            local contact=areaPicker.localRecordedContactNote
-+            if contact and contact:IsShown() then contact:Hide() end
-             emptyPane.finalMarkerApproach=nil
-             emptyPane:Hide();emptyPane.chapter,emptyPane.autoPrep,emptyPane.autoBag=nil,nil,nil;emptyPane.resume:Hide()
-             emptyPane.nearbyPickup=nil
-@@ -17162,8 +17206,28 @@
-                                 and stamp and stamp.owner==AT.char and stamp.guid==guideKey
-                                 and stamp.level==s.level and stamp.rawMapID==s.currentMap and s.rawPlayerMap==s.currentMap
-                                 and s.levelingOpenExteriorDungeonHandIn
-+                            local localContact
-+                            if scoutRecovery=="scout" and catalog.here==false and catalog.nearby
-+                                and not (cue or localHandIn or courier or stalledWork or reputationWork or recentProjected
-+                                    or frame.nearbyExteriorPrep or frame.mainTurnIn or s.levelingOpenExteriorDungeonHandIn
-+                                    or frame.activityBestArea and frame.activityBestArea.confirmed>0
-+                                    or desk and (desk.reading or desk.chosen or desk.preview or desk.focusStamp))
-+                                and s.listedQuestCount==0 and s.pendingLogSlots==0 and not s.localStarterUnreadable
-+                                and stamp and stamp.owner==AT.char and stamp.guid==guideKey and stamp.level==s.level
-+                                and stamp.rawMapID==s.currentMap and s.rawPlayerMap==s.currentMap
-+                                and not w:HasQueuedGuideCensus() then
-+                                local stats=comparison.catalogByArea and comparison.catalogByArea[s.currentPlaceID]
-+                                local contact=stats and stats.localRecordedContact
-+                                if contact and contact.id~=catalog.id and s.completed[contact.prior]==true
-+                                    and s.completed[contact.id]==false and not (s.hiddenQuestIDs[contact.id]
-+                                        or s.listedQuestIDs[contact.id] or s.pendingAccepted[contact.id]
-+                                        or s.retiredPending and s.retiredPending[contact.id])
-+                                    -- These exact strings were already sanitized and matched in BuildLevelingProspects.
-+                                    and type(contact.actor)=="string" and type(contact.quest)=="string"
-+                                    and #contact.actor+#contact.quest<=64 then localContact=contact end
-+                            end
-                             emptyPane:PaintCatalogJourney(catalog,waiting,courier and not
--                                (stalledWork or reputationWork or recentProjected) and courier or nil,cue,localHandIn)
-+                                (stalledWork or reputationWork or recentProjected) and courier or nil,cue,localHandIn,localContact)
-                         end
-                     end
-                 end
+     local function missingGiver(p)
+         local group=p.giverCharts and p.giverCharts[p.giverChart or 0]
+diff --git a/NQT/LevelGuideQuestSearchData.lua b/NQT/LevelGuideQuestSearchData.lua
+--- a/NQT/LevelGuideQuestSearchData.lua
++++ b/NQT/LevelGuideQuestSearchData.lua
+@@ -570,20 +570,43 @@
+     end
+     local complete,checked=0,0
+     local evidenceAvailable=countProgress and snapshot.historyAvailable==true
+-    local repeatScope=countProgress and snapshot.collapsedLogGap and field(field(AT,"levelGuideBrowseRepeat"),"ids")
++    local indexedRepeat=countProgress and snapshot.singleIndexedRepeatGap
++    local repeatMeta=countProgress and (snapshot.collapsedLogGap or indexedRepeat)
++        and field(AT,"levelGuideBrowseRepeat")
++    local repeatScope=field(repeatMeta,"ids")
+     local function currentPaidRepeat(q)
+         if field(snapshot.hiddenLogged,q)==true then return end
+-        -- The already signed normal repeat can be current in a collapsed
+-        -- log. Probe only a matched historical completion, once per snapshot.
++        -- A signed repeat can be current in a collapsed log or temporarily
++        -- have no indexed row. Probe only a matched historical completion.
+         local receipt=snapshot.collapsedRepeats
+         if not receipt then receipt={};snapshot.collapsedRepeats=receipt end
+         if receipt[q]~=nil then return receipt[q] end
+         if (receipt.count or 0)>=3 then return end
+         receipt.count=(receipt.count or 0)+1
++        if indexedRepeat then
++            local accepted=field(field(repeatMeta,"accepted"),q)
++            local faction=field(accepted,"faction")
++            if not (field(accepted,"owner")==snapshot.owner and field(accepted,"guid")==snapshot.guid
++                and field(field(snapshot.owner,"levelGuideTurnIns"),q)==true
++                and (faction=="Alliance" or faction=="Horde") and call(UnitFactionGroup,"player")==faction) then
++                receipt[q]=false
++                return false
++            end
++            local getBuild=GetBuildInfo
++            local ok,version,build
++            if plain(getBuild) and type(getBuild)=="function" then ok,version,build=pcall(getBuild) end
++            if not (ok and plain(version) and version=="1.60.1" and plain(build)
++                and (build==71346 or build=="71346")) then
++                receipt[q]=false
++                return false
++            end
++        end
+         local api=C_QuestLog
+         receipt[q]=call(api and api.IsOnQuest,q)==true
+             and call(api and api.IsRepeatableQuest,q)==true
+             and call(api and api.IsQuestFlaggedCompleted,q)==false
++            and (not indexedRepeat or call(api and api.IsFailed,q)==false
++                and call(api and api.IsQuestDisabledForSession,q)==false)
+         return receipt[q]
+     end
+     local rewardRows=wantXP and (countProgress and {} or matched) or nil
+@@ -1232,9 +1255,23 @@
+     -- this is the visible Search list's normal bounded log sample.
+     local indexedSearchRows=visibleSearchRows==true and type(total)=="number"
+         and total>=1 and total<=64 and total%1==0 and {} or nil
++    local singleIndexedRepeatGap
+     if type(count)=="number" and count>=0 and count<=1000 then
+         for idx=1,math.floor(count) do
+-            local row=call(q and q.GetInfo,idx);local n=field(row,"questID")
++            local row
++            if visibleSearchRows==true and count==1 and total==1 then
++                -- Keep the existing one native read. A returned nil is
++                -- distinct from a failed call or a protected result.
++                local getInfo=field(q,"GetInfo")
++                if type(getInfo)=="function" then
++                    local ok,value=pcall(getInfo,idx)
++                    if ok and plain(value) then
++                        row=value
++                        singleIndexedRepeatGap=value==nil
++                    end
++                end
++            else row=call(q and q.GetInfo,idx) end
++            local n=field(row,"questID")
+             local header,hidden=field(row,"isHeader"),field(row,"isHidden")
+             if header==true then
+                 local fold=field(row,"isCollapsed")
+@@ -1279,6 +1316,7 @@
+         and total>shownQuests and total<=1000 and total%1==0
+     local snapshot={guid=guid,owner=AT.char,logged=active,completed=paid,status={},historyAvailable=holdWitness,logComplete=logComplete,
+         hiddenLogged=hiddenLogged,collapsedLogGap=collapsedLogGap or nil,
++        singleIndexedRepeatGap=singleIndexedRepeatGap or nil,
+         typedOpenLog=logComplete and typedRows and strictlyVisible and total==shownQuests or nil}
+     if snapshot.typedOpenLog then snapshot.indexedSearchRows=indexedSearchRows end
+     if bulkPaid and logComplete and typedRows and not collapsed and total==shownQuests
+diff --git a/NQT/LevelingActivityPlanner.lua b/NQT/LevelingActivityPlanner.lua
+--- a/NQT/LevelingActivityPlanner.lua
++++ b/NQT/LevelingActivityPlanner.lua
+@@ -1474,8 +1474,14 @@
+                 local itemName=text(get(C_Item and C_Item.GetItemNameByID,item)) or text(get(GetItemInfo,item))
+                     or text(AT.ForeverQuestItemNames and AT.ForeverQuestItemNames[item]) or ("item #"..item)
+                 local ready=id(c.slots)
+-                local gated=text(q.levelingPayoutHint)
+-                local reward=not gated and id(q.exactXP) and q.exactXP or 0
++                local withheld=text(q.levelingPayoutHint)
++                local reward=not withheld and id(q.exactXP) and q.exactXP or 0
++                local gated=withheld
++                if withheld and (q.id==8470 and item==20741 or q.id==8471 and item==20742) then
++                    local standing=q.levelingCarriedPayoutStanding
++                    if standing=="met" then gated=nil
++                    elseif standing=="below_neutral" then gated="Requires Neutral with Timbermaw Hold before handing this quest in." end
++                end
+                 local goal=text(get(AT.GetLevelingFieldGoal,q.id))
+                 local dungeon=place.kind=="dungeon"
+                 out[#out+1]={kind="bag",stage="bag_start",id="bag:"..q.id..":"..item,title=q.name,
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -390,39 +303,21 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2067
-+## Version: 1.5.2068
+-## Version: 1.5.2068
++## Version: 1.5.2069
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/QuestStartAlert.lua b/NQT/QuestStartAlert.lua
---- a/NQT/QuestStartAlert.lua
-+++ b/NQT/QuestStartAlert.lua
-@@ -168,8 +168,8 @@
-     if item==5790 and quest==1100 then return end
-     if field(info,"isActive")==true then return end
-     if positive(quest) then
--        if not accepted[quest] and call(quests.IsOnQuest,quest)~=true
--            and call(quests.IsQuestFlaggedCompleted,quest)~=true then return quest end
-+        if not accepted[quest] and call(quests.IsOnQuest,quest)==false
-+            and call(quests.IsQuestFlaggedCompleted,quest)==false then return quest end
-         return
-     end
-     -- Use only independently proven item-start links, not generic quest
-@@ -249,11 +249,13 @@
- end
- local refresh
- local function scheduleRetry()
--    if scheduled or not C_Timer or not C_Timer.After then return end
--    scheduled=true
-+    local work,owner=pending,AT.char
-+    if scheduled==work or not C_Timer or not C_Timer.After then return end
-+    scheduled=work
-     C_Timer.After(.5,function()
-+        if scheduled~=work then return end
-         scheduled=nil
--        refresh()
-+        if pending==work and AT.char==owner and next(work) then refresh() end
-     end)
- end
- refresh=function(reset)
+diff --git a/NQT/QuestSearchObservedQuests.lua b/NQT/QuestSearchObservedQuests.lua
+--- a/NQT/QuestSearchObservedQuests.lua
++++ b/NQT/QuestSearchObservedQuests.lua
+@@ -89,6 +89,9 @@
+         [4621]={"Avast Ye, Admiral!",60,33},
+         [4905]={"<UNUSED>",nil,nil},
+         [5063]={"Cap of the Scarlet Savant",60,618},
++        -- Current Forever 1.60.1.71542 quest title/level/area; same CC BY 4.0 source.
++        -- https://github.com/JIVESCORP/eg-link-output-wowf/blob/36a5c873a6f86e8fe1b2364fba199ce15a8357ad/data/wowf/1.60.1.71542/quests.enUS.json#L10045
++        [5067]={"Leggings of Arcana",60,618},
+         [5068]={"Breastplate of Bloodthirst",60,618},
+         [5519]={"The Gordok Ogre Suit",60,2557},
+         [5524]={"Chromatic Mantle of the Dawn",60,28},
