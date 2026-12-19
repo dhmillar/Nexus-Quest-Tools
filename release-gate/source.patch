@@ -1,35 +1,181 @@
-diff --git a/NQT/LevelGuideQuestSearchData.lua b/NQT/LevelGuideQuestSearchData.lua
---- a/NQT/LevelGuideQuestSearchData.lua
-+++ b/NQT/LevelGuideQuestSearchData.lua
-@@ -249,6 +249,19 @@
-  [6502]={6501,"Drakefire Amulet","The Dragon's Eye"},
-  [6602]={6601,"Blood of the Black Dragon Champion","Ascension..."},
- }
-+-- Search-only singleton prerequisites for two distinct Forever chapters.
-+-- Exact 100+ character paid-to-offered handoff, offer-set, absence and
-+-- co-occurrence witnesses: a4c54254, also signed in corrections 1963b936.
-+-- Keep the parallel Westfall branches separate, and do not infer their
-+-- shared successor or the adjacent Mistpaw sibling from recorded order.
-+local searchChapterPayoutPrior={
-+ [92747]={92745,"Moonbrook Espionage","The State of the Mines"},
-+ [92748]={92747,"Explosive Consultation","Moonbrook Espionage"},
-+ [92750]={92748,"Detonation at a Distance","Explosive Consultation"},
-+ [92111]={93952,"Of Friend and Fur","Balance Through Strength"},
-+ [91697]={93831,"Meet the Elders","Sweetpaw Jam"},
-+ [93826]={91697,"Deal Dread to Deadwood","Meet the Elders"},
-+}
- -- A display-only veto for a named catalog reference. It does not grant an
- -- offer, change ranking, read the Search index, or supply routing evidence.
- function AT.GetLevelingCatalogPayoutPrerequisite(q,title)
-@@ -401,7 +414,7 @@
-     -- Read-only evidence, both exact Forever titles must match. Do not turn
-     -- nextQuestId into a gate and do not pass these to leveling offer/routing.
-     local observedPaid={}
--    for _,witnesses in ipairs({payoutPrior,searchKeyPayoutPrior}) do
-+    for _,witnesses in ipairs({payoutPrior,searchKeyPayoutPrior,searchChapterPayoutPrior}) do
-         for to,row in pairs(witnesses) do
-             local from=field(row,1)
-             if byID[to] and byID[from] and byID[to].title==field(row,2) and byID[from].title==field(row,3)
+diff --git a/NQT/CharacterGear.lua b/NQT/CharacterGear.lua
+--- a/NQT/CharacterGear.lua
++++ b/NQT/CharacterGear.lua
+@@ -64,7 +64,7 @@
+     local n=tonumber(build)
+     if supportedBuilds[n] then return true end
+     if extension and extension[n] then return true,true end
+-    return false
++    return false,nil,n
+ end
+ local function itemPayload(link)
+     if not text(link) then return end
+@@ -88,6 +88,90 @@
+     if not text(s) then return end
+     local out=s:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""):gsub("^%s+",""):gsub("%s+$","")
+     if out~="" then return out end
++end
++-- Forever 71542: new absence authority only. Ordinary equipped items
++-- must supply a real link with its fixed item fields, not a chat preview.
++local function empty71542Payload(link)
++    if not plain(link) or not text(link) then return end
++    local payload,name=link:match("^|c%x%x%x%x%x%x%x%x|Hitem:([^|]+)|h%[([^|]+)%]|h|r$")
++    if not payload then payload,name=link:match("^|cnIQ%d+:?|Hitem:([^|]+)|h%[([^|]+)%]|h|r$") end
++    if not payload then payload,name=link:match("^|Hitem:([^|]+)|h%[([^|]+)%]|h$") end
++    if not payload or #payload>512 then return end
++    local fields={}
++    for v in (payload..":"):gmatch("([^:]*):") do
++        if #fields>=64 or #v>11 or v~="" and not v:match("^%-?%d+$") then return end
++        fields[#fields+1]=v
++    end
++    if #fields<13 or not integer(tonumber(fields[1]),2147483647)
++        or fields[2]~="" and fields[2]~="0" or not integer(tonumber(fields[9]),255) then return end
++    for i=3,6 do if fields[i]~="" and not fields[i]:match("^%d+$") then return end end
++    for i=10,13 do if fields[i]~="" and not fields[i]:match("^%d+$") then return end end
++    local bonuses=fields[13]=="" and 0 or tonumber(fields[13])
++    if bonuses>32 or #fields<13+bonuses then return end
++    for i=14,13+bonuses do if not integer(tonumber(fields[i]),2147483647) then return end end
++    -- Do not claim an unusual modification or extra-enchant suffix is empty.
++    for i=14+bonuses,#fields do if fields[i]~="" and fields[i]~="0" then return end end
++    return payload,norm(name)
++end
++local function named71542Tooltip(info,id,name)
++    local kinds,item=Enum and Enum.TooltipDataLineType,Enum and Enum.TooltipDataType
++    if not name or field(item,"Item")~=0 or field(info,"type")~=0 or field(info,"id")~=id
++        or field(kinds,"ItemName")~=22 or field(kinds,"ItemEnchantmentPermanent")~=15
++        or field(kinds,"EquipSlot")~=21 or field(kinds,"ItemLevel")~=31
++        or field(kinds,"ErrorLine")~=41 or field(kinds,"DisabledLine")~=42 then return end
++    local lines=field(info,"lines")
++    if type(lines)~="table" then return end
++    local count=#lines
++    if count<2 or count>64 then return end
++    local dense=0
++    for k,v in pairs(lines) do
++        if not plain(k) or not integer(k,count) or not plain(v) or type(v)~="table" then return end
++        dense=dense+1
++    end
++    if dense~=count then return end
++    local body
++    for i=1,count do
++        local line=lines[i]
++        local kind=field(line,"type")
++        if type(kind)~="number" or kind<0 or kind>51 or kind%1~=0
++            or not plain(line.leftText) or not plain(line.rightText)
++            or kind==15 or kind==19 or kind==41 or kind==42 then return end
++        local left,right=norm(field(line,"leftText")),norm(field(line,"rightText"))
++        if i==1 and (kind~=22 or left~=name) or i>1 and kind==22 then return end
++        if (kind==21 or kind==31) and (left or right) then body=true end
++    end
++    return body
++end
++local function current71542Enchant(token,link,id,info)
++    local weapon=token=="MainHandSlot" or token=="SecondaryHandSlot"
++    local ranged=token=="RangedSlot"
++    local bucket=armorTargets[token]
++    if not (weapon or ranged or bucket) then return end
++    local payload,name=empty71542Payload(link)
++    if not payload or not named71542Tooltip(info,id,name) then return end
++    if not plain(info.hyperlink) or not plain(info.guid) then return end
++    local witness,guid=info.hyperlink,info.guid
++    -- A present hyperlink may not be bypassed by guessing from another field.
++    if witness~=nil then
++        if empty71542Payload(witness)~=payload then return end
++    elseif not text(guid) or #guid>64 or not guid:match("^Item%-%d+%-%d+%-%x+$") then return end
++    local c=C_Item
++    local reported,_,_,inventory,_,class,sub=safe(c and c.GetItemInfoInstant,link)
++    if reported~=id then return end
++    local one=weapon and class==2 and (sub==7 or sub==15)
++        and (inventory=="INVTYPE_WEAPON" or token=="MainHandSlot" and inventory=="INVTYPE_WEAPONMAINHAND"
++            or token=="SecondaryHandSlot" and inventory=="INVTYPE_WEAPONOFFHAND")
++    local scope=ranged and class==2 and (sub==2 or sub==3)
++        and (inventory=="INVTYPE_RANGED" or inventory=="INVTYPE_RANGEDRIGHT")
++    local armor=bucket and bucket[inventory] and class==4 and
++        (token=="BackSlot" and (sub==0 or sub==1) or token~="BackSlot" and integer(sub,4))
++    if not (one or scope or armor) then return end
++    if witness==nil then
++        -- Stock TooltipUtil resolves the equipped item's GUID when supplied.
++        -- Compare the whole resulting payload; a same-base item does not suffice.
++        if empty71542Payload(safe(c and c.GetItemLinkByGUID,guid))~=payload then return end
++    end
++    return scope and "Missing Scope" or "Missing Enchant",one
+ end
+ local function points(key,default,lo,hi)
+     local value=field(AT.db,key)
+@@ -279,7 +363,7 @@
+     if not shown(slot) then return end
+     local id=safe(slot.GetID,slot)
+     local native=safe(GetInventorySlotInfo,token)
+-    if integer(id,40) and (native==nil or native==id) then return slot,id end
++    if integer(id,40) and (native==nil or native==id) then return slot,id,native==id end
+ end
+ local function scaleFor(slot)
+     local source=safe(slot.GetEffectiveScale,slot)
+@@ -660,7 +744,7 @@
+     end
+     return false
+ end
+-local function enchantData(slot,id,verifyAbsence)
++local function enchantData(slot,id,verifyAbsence,capture)
+     -- Pull the real equipped item's structured data; never touch a visible
+     -- or hidden GameTooltip or compare arbitrary green text.
+     local info=safe(C_TooltipInfo and C_TooltipInfo.GetInventoryItem,"player",slot)
+@@ -696,7 +780,7 @@
+             n=(n or 0)+1
+         end
+     end
+-    return #labels>0 and table.concat(labels,"\n") or nil,(n and n<=4) and n or nil,permanent,verified==true
++    return #labels>0 and table.concat(labels,"\n") or nil,(n and n<=4) and n or nil,permanent,verified==true,capture and info or nil
+ end
+ local function liveItemLevel(slot,link)
+     local level
+@@ -746,8 +830,11 @@
+     if combat() then paintCombat();return end
+     if not (checkLevel or checkDetail) or not shown(paper) then hide();return end
+     renderReceipt=nil
+-    local rules,verifyAbsence
+-    if checkDetail then rules,verifyAbsence=knownRules(missingEnhancementBuilds) end
++    local rules,verifyAbsence,gearBuild
++    if checkDetail then rules,verifyAbsence,gearBuild=knownRules(missingEnhancementBuilds) end
++    local ch=_G.CharacterFrame
++    local strict71542=gearBuild==71542 and paper==_G.PaperDollFrame and shown(ch)
++        and field(ch,"activeSubframe")=="PaperDollFrame" and type(AT.char)=="table"
+     local ilvlSize=points("characterGearILVLTextSize",12,9,16)
+     local noteSize=points("characterEnhancementTextSize",11,9,15)
+     local oldItems=items
+@@ -759,9 +846,9 @@
+         local l,r,b,t
+         for _,known in ipairs(slots) do
+             local name,side=known[1],known[2]
+-            local button,slot=visibleSlot(name)
++            local button,slot,nativeSlot=visibleSlot(name)
+             if button then
+-                visible[name]={button,slot}
++                visible[name]={button,slot,nativeSlot}
+                 local rect=bounds(button)
+                 if rect then
+                     rect.side=side;native[#native+1]=rect;geometry[name]=rect
+@@ -798,8 +885,9 @@
+             items[id]=true
+             if checkLevel or rules then iLevel=liveItemLevel(slot,link) end
+             if checkDetail then
+-                local tooltipUncertain,typedTooltip
+-                label,gems,tooltipUncertain,typedTooltip=enchantData(slot,id,verifyAbsence)
++                local tooltipUncertain,typedTooltip,proof
++                local capture=strict71542 and visible[token][3] and enchant==0 and (not checkLevel or iLevel)
++                label,gems,tooltipUncertain,typedTooltip,proof=enchantData(slot,id,verifyAbsence,capture)
+                 local ranged=token=="RangedSlot"
+                 local scope=rules and ranged and scopeTarget(link,id,iLevel)
+                 if not label and enchant and enchant>0 then label=("Enchant #%d"):format(enchant) end
+@@ -813,6 +901,9 @@
+                             label,missing,oneHand="Missing Enchant",true,one
+                         end
+                     end
++                elseif not label and proof and not tooltipUncertain then
++                    label,oneHand=current71542Enchant(token,link,id,proof)
++                    missing=label and true or nil
+                 end
+             end
+             local c=C_Item
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -37,92 +183,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2065
-+## Version: 1.5.2066
+-## Version: 1.5.2066
++## Version: 1.5.2067
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/QuestHUD.lua b/NQT/QuestHUD.lua
---- a/NQT/QuestHUD.lua
-+++ b/NQT/QuestHUD.lua
-@@ -251,6 +251,8 @@
-     local shown,total=call(Q.GetNumQuestLogEntries)
-     if not is(shown,"number") or shown<0 then return all,headers,nil,false end
-     local knownTotal=is(total,"number") and total>=0 and total<math.huge and total%1==0 and total or nil
-+    local outdoorExtent=watchMissingIndex=="outdoor" and Q==C_QuestLog and knownTotal and knownTotal>0
-+        and knownTotal<=shown and shown<=500 and shown%1==0
-     -- A merged/cached, hidden, or collapsed log cannot prove absence.
-     -- Capture only the original decoded full packet of this HUD build.
-     local exact=capture and type(owner)=="table" and Q==C_QuestLog
-@@ -263,9 +265,20 @@
-             read,info=pcall(Q.GetInfo,i)
-             if not read then info=nil end
-         else info=call(Q.GetInfo,i) end
--        local isHeader=field(info,"isHeader")
-+        local isHeader,readable
-+        if watchMissingIndex=="outdoor" then
-+            -- Same protection checks as field(info,"isHeader"), also used
-+            -- to distinguish a successful unusable row from a thrown read.
-+            readable=ordinary(info)
-+            if readable and type(info)=="table" then
-+                local value=info.isHeader
-+                if ordinary(value) then isHeader=value end
-+            end
-+        else isHeader=field(info,"isHeader") end
-         if read and isHeader==nil then
--            if ordinary(info) then
-+            if watchMissingIndex=="outdoor" then
-+                if outdoorExtent and (not readable or info==nil) then missingIndex=true end
-+            elseif ordinary(info) then
-                 if info==nil then missingIndex=true end
-             elseif Q==C_QuestLog and knownTotal and knownTotal>0 and shown%1==0
-                 and knownTotal<=shown and shown<=500 then
-@@ -472,7 +485,7 @@
-     return ordinary(currentReady) and currentReady==ready and is(currentGUID,"string") and currentGUID==guid
-         and rawequal(AT.char,owner) and rawequal(AT.db,settings) and Q==C_QuestLog and lifecycle.wants()
- end
--local function build(zoneID,zoneName,playerMap,captureZoneLog)
-+local function build(zoneID,zoneName,playerMap,captureZoneLog,watchOutdoorIndex)
-     local result={zones={},rows={},dungeons={},remoteReadyZones={},current=zoneID,total=0}
-     if not Q then return result end
-     local zonesByName,associated={},{}
-@@ -517,9 +530,13 @@
-         if not bucket then bucket={key=name,name=name,rows={}};result.dungeons[name]=bucket end
-         bucket.rows[row.id]={row=row,kind="dungeon"}
-     end
--    local ownLog,nativeTotal,zoneLog,missingIndex=allQuestLog(captureZoneLog,
--        type(selectedDungeon)=="string" and rawequal(selectedDungeonOwner,AT.char))
--    result.namedDungeonLogIncomplete=missingIndex
-+    local named=type(selectedDungeon)=="string" and rawequal(selectedDungeonOwner,AT.char)
-+    local outdoorOwner=watchOutdoorIndex and type(AT.char)=="table" and AT.char or nil
-+    local ownLog,nativeTotal,zoneLog,missingIndex=allQuestLog(captureZoneLog,named or outdoorOwner and "outdoor")
-+    result.namedDungeonLogIncomplete=named and missingIndex or nil
-+    if missingIndex and outdoorOwner and rawequal(outdoorOwner,AT.char) then
-+        result.outdoorLogPendingOwner=outdoorOwner
-+    end
-     for qid,source in pairs(ownLog) do
-         local entry,header,i=source.info,source.header,source.index
-         local title=field(entry,"title") or call(Q.GetTitleForQuestID,qid)
-@@ -7329,7 +7346,11 @@
-             if not row.partyOnly then owned=owned+1 end
-         end
-     end
--    hud.empty:SetText(searching and "No matching quests." or namedDungeonPending and "Waiting for quest log data."
-+    local outdoorPending=#progress+#completed==0 and not (searching or selectedDungeon or viewedZone or currentDungeonView)
-+        and selected and selected==model.currentOutdoor and currentZone==model.current
-+        and model.outdoorLogPendingOwner and rawequal(model.outdoorLogPendingOwner,AT.char)
-+    hud.empty:SetText(searching and "No matching quests."
-+        or (namedDungeonPending or outdoorPending) and "Waiting for quest log data."
-         or ("No quests" .. (itemView and " with quest items in your bags." or allZones and "." or (" for this " .. groupWord .. "."))))
-     hud.empty:SetShown(#progress+#completed==0)
-     hud.empty:ClearAllPoints()
-@@ -7860,7 +7881,8 @@
-     local chart=not selectedDungeon and not instanceKey and pos
-     local introChart=(chart==1422 or chart==1447) and rawMap==chart and chart or nil
-     local capture=not AT.db.questHUDCollapsed and (chart==1422 or chart==1440 or chart==1423 or introChart)
--    model,zoneLog=build(pos,name,rawMap,capture)
-+    model,zoneLog=build(pos,name,rawMap,capture,
-+        not (selectedDungeon or viewedZone or instanceKey) and pos~=nil and rawMap==pos)
-     if zoneLog then zoneLog.introChart=introChart end
-     model.zoneProgressLog=zoneLog
-     if hover and tooltipTicker and call(AT.IsQuestPartyProgressActive)~=true then stopQuestHover() end

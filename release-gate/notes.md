@@ -1,5 +1,4 @@
-### Quest Search and Rank Quest
-- Quest Search shows six additional verified prerequisite links across the Moonbrook chapter in Westfall and the Mistpaw chapter in Mount Hyjal. They appear in both Required and Full Chain. Archived and optional links were left unchanged.
-- Rank Quest now says it is waiting for quest-log data instead of showing an empty zone when a known log slot is temporarily unreadable. Real empty zones and readable quests are unchanged.
-
-Verified in paired offline UI tests. No routing changes.
+### Character gear
+- Restores Missing Enchant warnings on supported, confirmed unenchanted gear on WoW Forever build 71542: ordinary one-handed swords and daggers, cloaks, chests/robes, bracers, gloves, and boots.
+- Restores Missing Scope warnings for confirmed unscoped bows and guns. Applied enchant labels remain unchanged, and incomplete or mismatched item data won’t produce a false warning.
+- Verified in offline Character panel tests, including both modern item-link formats and gear changes during combat. Live WoW was not used for these tests.
