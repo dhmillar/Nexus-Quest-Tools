@@ -1,5 +1,5 @@
 ## Level Guide
-- Top 10 now returns you to the page you were reviewing after you open a Preview and choose **All areas**, as long as the ranked list hasn’t changed. It resets normally when the list changes.
-- Removed unsupported XP estimates from three quests in Badlands, Hillsbrad, and Tanaris. Verified XP and existing quest actions are unchanged.
+- Dungeon Browse no longer opens the wrong dungeon when a level-up or scrolling shifts the row during your click. A fresh click still opens the dungeon shown.
+- Auto and Top 10 Preview say “Could reach level N” where the projection depends on estimated XP and later XP thresholds are unknown. Totals, rankings, and verified XP are unchanged.
 
-Verified offline with 16 navigation round-trips across nine areas. No routing changes.
+Verified offline. No routing changes.

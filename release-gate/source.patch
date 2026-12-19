@@ -1,230 +1,121 @@
 diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -1510,7 +1510,7 @@
-         end
+@@ -18916,10 +18916,24 @@
+     button.dungeonTrackPress=false
+     w.dungeonTrackButton=nil
+ end
++function AT.SameDungeonLocationPress(w,press,place)
++    -- The Guide already sanitized and bound these census fields.
++    local stamp=w.result and w.result.levelingOfferIdentity
++    return press.valid and place and place.kind=="dungeon" and place.id==press.id
++        and w.mode=="dungeons" and w.browseLayer:IsVisible() and press.row:IsVisible() and press.row:IsEnabled()
++        and w.areaOffset==press.offset and (w.areaLimit or 5)==press.limit
++        and w.selection==press.selection and w.renderedPlaceID==press.rendered
++        and w.questKind==press.kind and w.hideHeld==press.hideHeld
++        and w.search:GetText()==press.search and w.low:GetText()==press.low and w.high:GetText()==press.high
++        and AT.char==press.owner and stamp and stamp.owner==press.owner and stamp.guid==press.guid
++        and stamp.faction==press.faction and stamp.rawMapID==press.chart
++end
+ render=function(reopenArt,searchMapPayout)
+     local w=guide
+     if not w or not w:IsShown() or AT.db and AT.db.enabled==false then return end
+     local journey=w.batchView and w.batchView:IsShown()
++    local areaPress=w.dungeonLocationPress
++    if areaPress and (journey or w.mode~="dungeons") then areaPress.valid=false end
+     if w.dungeonChainSettlement and (journey or w.mode~="dungeons") then w.dungeonChainSettlement=nil end
+     local questSearch=not journey and w.mode=="questSearch" and w.questSearchPanel
+     if w.questSearchPanel then w.questSearchPanel:SetShown(not not questSearch) end
+@@ -19805,6 +19819,11 @@
+     art(w.art,map,not exteriorPickup and not (mixedSelection and not heldPreview) and chosen and chosen.kind=="dungeon"
+         and (not selectedHeld or not heldPreview or heldPreview==chosen.artMap),
+         dest,pinKey)
++    if areaPress and areaPress.valid then
++        local i=areaPress.index
++        local place=i<=areaLimit and entries[w.areaOffset+i-1] or nil
++        if not AT.SameDungeonLocationPress(w,areaPress,place) then areaPress.valid=false end
++    end
+     for i,row in ipairs(w.areas) do
+         local idx=w.areaOffset+i-1
+         local p=i<=areaLimit and entries[idx] or nil;row.place=p;row:SetShown(p~=nil)
+@@ -22520,7 +22539,12 @@
+     for _,child in ipairs({mast,hero,details,check,close,maximize}) do guideWheel(child,listWheel("quest")) end
+     w.areas={}
+     for i=1,60 do
+-        local row=button(browse,"",286,32,17,-342-(i-1)*34,function(self)
++        local row=button(browse,"",286,32,17,-342-(i-1)*34,function(self,key,down)
++            local press=w.dungeonLocationPress
++            if key=="LeftButton" and not down and press and press.released and press.row==self then
++                w.dungeonLocationPress=nil
++                if not AT.SameDungeonLocationPress(w,press,self.place) then return end
++            end
+             if not self.place then return end
+             menu:Hide()
+             local target=self.place.id
+@@ -22533,6 +22557,39 @@
+             end
+             chooseBrowseArea(target)
+             w.selection=target;w.questOffset=1;w.selectedQuest,w.browseQuest=nil,nil;render()
++        end)
++        row:SetScript("OnMouseDown",function(self,key)
++            if key~="LeftButton" then return end
++            w.dungeonLocationPress=nil
++            if w.mode~="dungeons" then return end
++            local place,stamp=self.place,w.result and w.result.levelingOfferIdentity
++            local owner=stamp and stamp.owner
++            local guid=stamp and stamp.guid
++            local press={row=self,valid=false}
++            w.dungeonLocationPress=press
++            if not (place and place.kind=="dungeon" and type(place.id)=="string"
++                and self:IsVisible() and self:IsEnabled() and type(owner)=="table"
++                and owner==AT.char and type(guid)=="string" and guid~="") then return end
++            press.valid,press.id,press.index=true,place.id,i
++            press.owner,press.guid,press.faction,press.chart=owner,guid,stamp.faction,stamp.rawMapID
++            press.offset,press.limit,press.selection,press.rendered=w.areaOffset,w.areaLimit or 5,w.selection,w.renderedPlaceID
++            press.kind,press.hideHeld=w.questKind,w.hideHeld
++            press.search,press.low,press.high=w.search:GetText(),w.low:GetText(),w.high:GetText()
++        end)
++        row:SetScript("OnMouseUp",function(self,key,inside)
++            local press=w.dungeonLocationPress
++            if key~="LeftButton" or not press or press.row~=self then return end
++            -- An outside release never supplies a Button click. Do not
++            -- carry it into a later virtual click or deliberate new press.
++            if inside==false or not self:IsVisible() or not self:IsEnabled() then
++                w.dungeonLocationPress=nil
++            else
++                press.released=true
++            end
++        end)
++        row:HookScript("OnHide",function(self)
++            local press=w.dungeonLocationPress
++            if press and press.row==self then press.valid=false end
+         end)
+         row.index=label(row,"GameFontHighlightSmall","",palette.gold);row.index:SetPoint("LEFT",8,0)
+         row.name=label(row,"GameFontHighlight","");row.name:SetPoint("TOPLEFT",30,-4);row.name:SetWidth(247);row.name:SetWordWrap(false)
+@@ -22882,6 +22939,10 @@
+         refreshLayout()
      end
-     local factors={}
--    return function(q,relative,qLevel,playerLevel)
-+    return function(q,relative,qLevel,playerLevel,noPeer)
-         local samples=records[q]
-         if samples and samples[playerLevel] then return samples[playerLevel] end
-         local observed=sameLevel[q]
-@@ -1528,6 +1528,7 @@
-             end
-             if agreed then return agreed end
-         end
-+        if noPeer then return end
-         local ratio=factors[qLevel]
-         if ratio==nil then
-             local near={}
-@@ -3891,6 +3892,16 @@
-                 fieldPoints.timbermawCarriedPayout=true
-                 fieldPoints.razorfenReadyStockBuild=true
-                 fieldPoints.recordedFollowBrief71542=true
-+                -- Exact enUS current quest records (Efficient Games, CC BY 4.0;
-+                -- eg-link-output-wowf ebe76f0ddf54b82c08dbe45041d953bece0995ca).
-+                -- QuestXP 71542 Difficulty_0 cells are 0 for these levels:
-+                -- Wago QuestXP CSV SHA256 1513f3f2646ae0b33b79de6219614792f0dbc050bb5bd76c1c4f0fce668a86fd.
-+                -- No amount is inferred: only decline the generic peer model.
-+                fieldPoints.noPeerForecast71542={
-+                    [734]={35,42,3,"ffffffffffffffff","This Is Going to Be Hard",1418,2921,"Lotwil Veriatus",0},
-+                    [93680]={30,33,279,"aa2aaaaa4e0ab3b2","Key to the City",1424,2410,"Magus Wordeen Voidglare",2},
-+                    [2662]={44,49,440,"ffffffffffffffff","Noggenfogger Elixir",1446,7564,"Marin Noggenfogger",0},
-+                }
-             end
-         end
-     end
-@@ -6115,7 +6126,34 @@
-             if p.kind=="zone" and not q.held and q.fits and level<60 then
-                 q.levelingPotential=q.potential
-                 if not q.exactXP and q.potential>0 then
--                    q.levelingEstimatedXP=estimate(q.id,q.potential,q.level,level)
-+                    local admitted=fieldPoints.noPeerForecast71542
-+                    local r=admitted and admitted[q.id]
-+                    local noPeer
-+                    if r and p==currentArea and p.map==r[6] and currentMap==r[6] and rawCurrent==r[6]
-+                        and (r[9]==0 or side==r[9]) and pickupOwner==AT.char and completionOwner==pickupOwner
-+                        and pickupGUID==completionGUID and historyLoaded and historyWitness and historyWitness.faction==faction
-+                        and completed[q.id]==false and q.eligible==true and q.min==r[1] and q.level==r[2] and q.name==r[5]
-+                        and not (listedQuestIDs[q.id] or hiddenQuestIDs[q.id] or accepted[q.id] or retired[q.id]
-+                            or q.locked or q.journeyUnavailable or q.journeyCarriedStartItem) then
-+                        local d=data[q.id]
-+                        local native=gossipOffers[q.id]
-+                        local g=q.giver
-+                        local starts=AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q.id]
-+                        local start=starts and #starts==1 and starts[1]
-+                        if d and d[1]==r[1] and d[2]==r[2] and d[3]==r[3] and d[4]==0
-+                            and d[5]==r[4] and d[6]==0 and d[7]==1 and d[8]==0 and d[9]==r[5]
-+                            and start and start[1]==r[6] and start[4]==r[9] and start[5]==r[7] and start[6]==r[8]
-+                            and start[7]==nil then
-+                            noPeer=q.status=="Recorded start" and not (native or q.confirmed or q.journeyOffers)
-+                                and g and g.map==r[6] and g.entity==r[7] and g.npc==r[7] and g.name==r[8]
-+                                and not (g.displayOnly or g.pickup or g.startReference)
-+                                or q.status=="Pick up" and q.confirmed and q.journeyOffers
-+                                    and q.journeyOffers[p.id]=="detail"
-+                                    and native and native.detail==true and native.direct==true
-+                                    and native.entity==r[7] and native.name==r[8] and native.title==r[5]
-+                        end
-+                    end
-+                    q.levelingEstimatedXP=estimate(q.id,q.potential,q.level,level,noPeer)
-                 end
-                 q.levelingForecast=true
-             end
+     w:SetScript("OnHide",function()
++        local press=w.dungeonLocationPress
++        if press then
++            if press.released then w.dungeonLocationPress=nil else press.valid=false end
++        end
+         w.dungeonChainSettlement=nil
+         w.browseDormantPrep=nil
+         w.deferredSearchPayout,w.searchPayoutFromAuto=nil,nil
 diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
 --- a/NQT/LevelGuideBatchView.lua
 +++ b/NQT/LevelGuideBatchView.lua
-@@ -11236,6 +11236,7 @@
-         if observed.held==false and observed.turnedIn==false and observed.eligible==true then return q,kind,actor end
-     end
-     function frame:RememberClosedBagOffer()
-+        self:ForgetOrdinaryTop10Return()
-         closedBagOffer=nil
-         local key=characterKey()
-         local q=frame:IsShown() and not frame.areaPicker:IsShown() and frame.localOfferKind=="bag"
-@@ -11971,6 +11972,10 @@
-     local nextAreaPreviewRecord,nextAreaPreviewSteps
-     local areaChoice,areaPage,focusedArea,areaNotice=nil,1,nil,nil
-     local areaPageSize=PAGE
-+    function frame:ForgetOrdinaryTop10Return()
-+        local p=self.areaPicker
-+        if p then p.ordinaryTop10Paint,p.ordinaryTop10Return,p.ordinaryTop10Pending=nil,nil,nil end
-+    end
-     function frame:IsTopZonesShown()
-         return self:IsShown() and self.areaPicker:IsShown() and self.areaMode=="topZones"
-     end
-@@ -12046,6 +12051,7 @@
-     end
-     function frame:ShowLeveling(searchResume)
-         local previous=self.areaMode=="topZones" and self:GetLevelingPassiveUnlockTabScope()
-+        self:ForgetOrdinaryTop10Return()
-         self.levelingUnlockScope={}
-         if self.areaPicker.planBoard then self.areaPicker.planBoard:Close() end
-         if self.areaPicker.expeditionFollow then self.areaPicker.expeditionFollow:ReturnToLeveling(true) end
-@@ -12064,6 +12070,7 @@
-         self:Update()
-     end
-     function frame:ShowJourney()
-+        self:ForgetOrdinaryTop10Return()
-         if self.areaPicker.planBoard then self.areaPicker.planBoard:Close() end
-         if self.areaPicker.expeditionFollow then self.areaPicker.expeditionFollow:Clear() end
-         self.areaMode=nil;self.areaPicker:Hide();self:Show();self:Update()
-@@ -12074,6 +12081,7 @@
-         -- failed fresh read. Keep the current surface intact until retry.
-         local priorOrder=self:CaptureDirectRankOrder()
-         if not refreshEvidence() then return false end
-+        self:ForgetOrdinaryTop10Return()
-         self.directRankOrder,self.directRankOrderSeed=nil,priorOrder
-         if self.areaPicker.planBoard then self.areaPicker.planBoard:Close() end
-         if self.areaPicker.expeditionFollow then self.areaPicker.expeditionFollow:PauseForReview() end
-@@ -12331,6 +12339,7 @@
-             frame:Update()
-             return
-         end
-+        frame:ForgetOrdinaryTop10Return()
-         nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage=nil,nil,nil,1
-         frame.areaMode=dynamic and not dungeon and "topZones" or nil;frame.areaPicker:Show();frame:Update()
-     end)
-@@ -12687,6 +12696,7 @@
-             if not (w:IsShown() and frame:IsShown() and areaPicker:IsShown() and frame.areaMode=="topZones"
-                 and button:IsShown() and focusedArea and areaChoice and focusedArea.id==areaChoice.id
-                 and AT.GetLevelingTop10FrontierSide(focusedArea,w.result)) then return end
-+            frame:ForgetOrdinaryTop10Return()
-             areaPicker.frontierCache=nil -- refresh only this already selected zone, not the census
-             areaPicker.frontierMode=not areaPicker.frontierMode and characterKey() or nil
-             areaPage,areaNotice=1,nil
-@@ -13557,6 +13567,19 @@
-                         if who and stamp.guid and who~=stamp.guid then return end
-                     end
-                 end
-+                local nav=areaPicker.ordinaryTop10Paint
-+                frame:ForgetOrdinaryTop10Return()
-+                if nav and frame.areaMode=="topZones" and row.area==row.item and row.preview:IsVisible()
-+                    and nav.snapshot==w.result and not w:HasQueuedGuideCensus() then
-+                    local offset=(areaPage-1)*areaPageSize
-+                    for i=offset+1,math.min(#nav.order,offset+areaPageSize) do
-+                        if nav.order[i]==row.area then
-+                            nav.anchor=row.area.id
-+                            areaPicker.ordinaryTop10Return=nav
-+                            break
-+                        end
-+                    end
-+                end
-                 areaPicker.frontierMode,areaPicker.frontierCache=nil,nil
-                 areaChoice,areaPage,areaNotice=row.area,1,nil;frame:Update()
-             end
-@@ -13633,7 +13656,14 @@
-             and back.guid==characterKey() and back.map==w.result.currentMap and back.level==w.result.level
-             and back.auto==w.partyAuto and back.size==w.size and back.faction==w.result.levelingOfferIdentity.faction
-         local page=restore and 1+math.floor(back.index/areaPageSize) or 1
-+        local nav=areaPicker.ordinaryTop10Return
-+        frame:ForgetOrdinaryTop10Return()
-+        if not back and nav and areaChoice and areaChoice.id==nav.anchor and frame.areaMode=="topZones"
-+            and not (areaPicker.frontierMode or areaPicker.leadMode or w:HasQueuedGuideCensus()) then
-+            areaPicker.ordinaryTop10Pending=nav
-+        end
-         nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage,areaNotice=nil,nil,nil,page,nil;frame:Update()
-+        areaPicker.ordinaryTop10Pending=nil
-     end)
-     chooseAreas:ClearAllPoints();chooseAreas:SetPoint("BOTTOMLEFT",areaPicker,"BOTTOMLEFT",14,AREA_FOOTER_INSET)
-     if theme.wheel then
-@@ -13658,6 +13688,7 @@
-         areaPicker.leadToggle=theme.button(areaPicker,"Recorded starts",128,21,0,0,function()
-             if not (w:IsShown() and frame:IsShown() and areaPicker:IsShown() and areaChoice
-                 and areaPicker.leadToggle:IsShown()) then return end
-+            frame:ForgetOrdinaryTop10Return()
-             if areaPicker.leadMode then areaPicker.leadMode=nil
-             else areaPicker.leadMode={choice=areaChoice,owner=characterKey()} end
-             areaPage,areaNotice=1,nil
-@@ -16683,6 +16714,14 @@
-         return {name=q.name,actor=actor}
-     end
-     local function updateAreas(guideKey)
-+        areaPicker.ordinaryTop10Paint=nil
-+        local restoreTop=areaPicker.ordinaryTop10Pending
-+        areaPicker.ordinaryTop10Pending=nil
-+        local beforeTop=areaPicker.ordinaryTop10Return
-+        if beforeTop and (frame.areaMode~="topZones" or beforeTop.snapshot~=w.result
-+            or beforeTop.owner~=AT.char or beforeTop.guid~=guideKey) then
-+            areaPicker.ordinaryTop10Return=nil
-+        end
-         local browse=frame.browseCurrent
-         browse.atlasZone=nil
-         frame.mainOutdoorDungeonWatch=nil
-@@ -17345,6 +17384,33 @@
-         end
-         local maxPage=math.max(1,math.ceil(#output/areaPageSize))
-         areaPage=math.min(areaPage,maxPage)
-+        -- Only a deliberate All areas return may reuse the original rank
-+        -- page. Recheck the actual painted list, not an old rank number.
-+        if comparing and #output<=10 and w.result then
-+            local stamp=w.result.levelingOfferIdentity
-+            local scope=frame:GetLevelingUnlockScope()
-+            if stamp and scope and stamp.owner==AT.char and stamp.guid and stamp.guid==guideKey
-+                and id(stamp.level) and stamp.level==level and id(stamp.rawMapID)
-+                and stamp.rawMapID==w.result.rawPlayerMap and knownLocation then
-+                if restoreTop and restoreTop.snapshot==w.result and restoreTop.stamp==stamp
-+                    and restoreTop.scope==scope and restoreTop.partyAuto==w.partyAuto and restoreTop.size==w.size
-+                    and restoreTop.strategy==w.journeyStrategy and restoreTop.slots==slots
-+                    and restoreTop.height==frameHeight and restoreTop.column==ww[1]
-+                    and #restoreTop.order==#output then
-+                    local anchor
-+                    for i,area in ipairs(output) do
-+                        if restoreTop.order[i]~=area then anchor=nil;break end
-+                        if area.id==restoreTop.anchor then anchor=i end
-+                    end
-+                    if anchor then areaPage=1+math.floor((anchor-1)/slots) end
-+                end
-+                if areaPage>1 then
-+                    areaPicker.ordinaryTop10Paint={snapshot=w.result,stamp=stamp,scope=scope,owner=AT.char,guid=guideKey,
-+                        partyAuto=w.partyAuto,size=w.size,strategy=w.journeyStrategy,slots=slots,
-+                        height=frameHeight,column=ww[1],order=output}
-+                end
-+            end
-+        end
-         pageBack:SetShown(areaPage>1);pageNext:SetShown(areaPage<maxPage)
-         chooseAreas:SetShown(selected~=nil and not planner);browseArea:SetShown(selected~=nil and not prospectView)
-         for i,row in ipairs(list) do
+@@ -3148,7 +3148,8 @@
+     local xp=reported+estimated
+     if xp<=0 then return end
+     local gain,ending,full=read(AT.ProjectLevelGuideCurrentLevels,level,xp)
+-    local projection=gain and (ending==60 and "Est. level 60" or not full and "At least level "..ending
++    local projection=gain and (ending==60 and "Est. level 60"
++        or not full and ((estimated>0 and "Could reach level " or "At least level ")..ending)
+         or (gain<.01 and "Est. <0.01 levels" or ("Est. +%.2f levels"):format(math.floor(gain*100)/100)))
+     return projection and (unknown>0 and projection.." from listed XP" or projection)
+ end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -232,8 +123,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2079
-+## Version: 1.5.2080
+-## Version: 1.5.2080
++## Version: 1.5.2081
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
