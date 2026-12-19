@@ -176,11 +176,20 @@ function AT.GetQuestSearchSupplement()
         [96916]={"Field of Honor: Week 5",60,3358},
         [96917]={"Field of Honor: Week 6",60,16606},
         [97235]={"A Ring of Gems",60,618},
+        -- Exact enUS 1.60.1.71542 quest cache and client-described rows (CC BY 4.0).
+        -- https://github.com/JIVESCORP/eg-link-output-wowf/tree/ebe76f0ddf54b82c08dbe45041d953bece0995ca/data/wowf/1.60.1.71542
+        -- Title, quest level and AreaTable only; no starter, eligibility, or payout claim.
+        [97252]={"Secret of the Barrow Deeps",60,618},
         [97267]={"Unsullied Owl Statuette",60,16871},
+        [97269]={"The Darkened Glaive",60,2557},
+        [97273]={"The Darkened Glaive",60,16871},
         [98685]={"Libram of Binding",60,2557},
         [98898]={"Darkspear Islands Clash",49,16606},
         [98900]={"Darkspear Islands Clash",59,16606},
         [98902]={"Darkspear Islands Clash",60,16606},
+        -- Same 71542 source; do not promote nextQuestId to a gate.
+        [99600]={"The Darkness Below",60,16597},
+        [99602]={"The Wild King Must Die",60,16597},
         [100360]={"You're Hired!",60,44},
         [100361]={"You're Hired!",60,17},
         [100362]={"Special Deliveries",60,44},

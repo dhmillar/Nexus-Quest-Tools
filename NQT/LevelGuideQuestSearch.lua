@@ -1598,7 +1598,75 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             return "Recorded object: Malyfous's Catalogue\nWinterspring · Current offer not verified."
         end
     end
-    local function paintRecordedGiverName(self)
+    -- These item references coexist with actual NPC offer and accept-window
+    -- observations on Forever 1.60.1.71542. This is passive provenance,
+    -- not a current offer, alternate pickup test, waypoint, or item-role classifier.
+    -- Efficient Games, CC BY 4.0:
+    -- https://github.com/JIVESCORP/eg-link-output-wowf/tree/ebe76f0ddf54b82c08dbe45041d953bece0995ca/data/wowf/1.60.1.71542
+    local recordedNPCItemOffers={
+        [4771]={"Dawn's Gambit","Betina Bigglezink",11035,12368,57,60,2057,81,false,17045},
+        [5235]={"Target: Gahrron's Withering","Shadow Priestess Vandis",11055,13189,50,58,28,0,"Horde",false,2},
+        [5901]={"A Plague Upon Thee","Mickey Levine",11615,15042,48,55,85,0,"Horde",20274,1},
+        [8977]={"Return to Deliana","Mux Manascrambler",16014,22115,58,60,1537,0,"Alliance",27616,1},
+        [8929]={"In Search of Anthion","Deliana",230319,22115,58,60,139,0,"Alliance",27616},
+    }
+    local function recordedNPCItemOffer(self,data)
+        local q=idOf(self.selected)
+        local e=q and recordedNPCItemOffers[q]
+        local row=self.selectedRow
+        if not (e and not itemSourceReferences[q] and self.leftMode=="map" and absolute(giverView)
+            and self.giverQuest==q and self.treeQuest==q and self.treeRevision==self.progressRevision
+            and guideValue(row,"id")==q and guideValue(row,"title")==e[1] and guideValue(row,"level")==e[6]
+            and not (self.giverChoice or self.giverConfirm)
+            and guideValue(data,"reason")=="item" and tab(guideValue(data,"options")) and next(data.options)==nil) then return end
+        for _,k in ipairs({"recordedMissingContact","objectPreview","npcOfferPreview","nativePOIWitness"}) do
+            if not payload(data[k],"nil") then return end
+        end
+        local r=tab(self.guideXPSource)
+        local scope=guideValue(r,"levelingOfferIdentity")
+        local snap=tab(self.treeXPSnapshot)
+        local side=guideValue(scope,"faction")
+        local level=idOf(guideValue(scope,"level"))
+        if not (tab(self.owner) and rawequal(self.owner,AT.char)
+            and rawequal(guideValue(scope,"owner"),self.owner) and rawequal(guideValue(snap,"owner"),self.owner)
+            and s(self.character) and guideValue(scope,"guid")==self.character and guideValue(snap,"guid")==self.character
+            and guideValue(data,"owner")==self.character and (side=="Alliance" or side=="Horde") and (not e[9] or side==e[9])
+            and level and level>=e[5] and guideValue(r,"historyLoaded")==true
+            and guideValue(guideValue(r,"completed"),q)==false and not guideValue(r,"pickupDialogue")
+            and guideValue(snap,"historyAvailable")==true and guideValue(snap,"typedOpenLog")==true
+            and guideValue(guideValue(snap,"status"),q)=="not_completed" and payload(snap.hiddenLogged,"nil")) then return end
+        for _,k in ipairs({"listedQuestIDs","pendingAccepted","hiddenQuestIDs","retiredPending"}) do
+            local t=tab(guideValue(r,k))
+            if not t or not payload(t[q],"nil") then return end
+        end
+        for _,k in ipairs({"logged","completed"}) do
+            local t=tab(guideValue(snap,k))
+            if not t or not payload(t[q],"nil") then return end
+        end
+        local d=tab(guideValue(AT.ForeverLevelGuideQuests,q))
+        local item=tab(guideValue(AT.LevelGuideItemStarts,q))
+        local sources=tab(guideValue(item,2))
+        if not (d and guideValue(d,1)==e[5] and guideValue(d,2)==e[6] and guideValue(d,3)==e[7]
+            and guideValue(d,4)==e[8] and guideValue(d,9)==e[1] and item and guideValue(item,1)==e[4]
+            and sources and next(sources)==nil and payload(item[3],"nil")) then return end
+        local db=tab(AT.NQTDB)
+        for _,rows in ipairs({AT.LevelGuideQuestGivers or false,AT.LevelGuideMoreOffers or false,
+            guideValue(db,"Starts") or false,AT.LevelGuideWorldStartAreas or false}) do
+            if not tab(rows) or not payload(rows[q],"nil") then return end
+        end
+        local uses=guideValue(AT.ForeverProvidedQuestUses,q)
+        if e[10] then
+            local use=guideValue(uses,1)
+            if not (tab(uses) and next(uses)==1 and next(uses,1)==nil
+                and guideValue(use,1)==e[4] and guideValue(use,2)==e[10]) then return end
+        end
+        if e[11] then
+            local goal=guideValue(guideValue(d,10),e[11])
+            if not (guideValue(goal,1)==2 and guideValue(goal,2)==e[4] and guideValue(goal,3)==1) then return end
+        end
+        if recordedSourceClientMatches() then return e[2] end
+    end
+    local function paintRecordedGiverName(self,itemContact)
         local name=recordedGiverName(self)
         if not name then
             local itemName,itemSource=staticItemSource(self,self.giverData)
@@ -1613,8 +1681,10 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             recordedGiverNote:SetText(("Recorded quest giver: %s\n%s · Current offer not verified."):format(name[2],name[3]))
         elseif object then
             recordedGiverNote:SetText(object)
+        elseif itemContact then
+            recordedGiverNote:SetText("Current offer not verified.")
         end
-        recordedGiverNote:SetShown(name~=nil or not not object)
+        recordedGiverNote:SetShown(name~=nil or not not object or itemContact~=nil)
     end
     local function missingGiver(p)
         local group=p.giverCharts and p.giverCharts[p.giverChart or 0]
@@ -1930,17 +2000,20 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         local many=#options>1 or #options==1 and data and #data.options>1
         giverPrev:SetShown(many);giverNext:SetShown(many)
         location:SetWidth(many and w-67 or w-14)
+        local itemContact=recordedNPCItemOffer(self,data)
         if object then
             clipped(location,"Object: "..object.name,w-20)
         elseif npc then
             clipped(location,"NPC: "..npc.name,w-20)
         elseif recorded then
             clipped(location,"Recorded NPC: "..recorded.name,w-20)
+        elseif itemContact then
+            clipped(location,"Recorded NPC offer: "..itemContact,w-20)
         else
             location:SetText(choice and choice.name or (#options>0 and ("Choose a giver (%d)"):format(#options)
                 or self.selected and (giverWhy[data and data.reason] or giverWhy.missing) or "Select a quest"))
         end
-        paintRecordedGiverName(self)
+        paintRecordedGiverName(self,itemContact)
         paintGiverPin(self,active,choice,w,h,true)
     end
 
