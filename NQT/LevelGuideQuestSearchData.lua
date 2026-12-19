@@ -249,6 +249,19 @@ local searchKeyPayoutPrior={
  [6502]={6501,"Drakefire Amulet","The Dragon's Eye"},
  [6602]={6601,"Blood of the Black Dragon Champion","Ascension..."},
 }
+-- Search-only singleton prerequisites for two distinct Forever chapters.
+-- Exact 100+ character paid-to-offered handoff, offer-set, absence and
+-- co-occurrence witnesses: a4c54254, also signed in corrections 1963b936.
+-- Keep the parallel Westfall branches separate, and do not infer their
+-- shared successor or the adjacent Mistpaw sibling from recorded order.
+local searchChapterPayoutPrior={
+ [92747]={92745,"Moonbrook Espionage","The State of the Mines"},
+ [92748]={92747,"Explosive Consultation","Moonbrook Espionage"},
+ [92750]={92748,"Detonation at a Distance","Explosive Consultation"},
+ [92111]={93952,"Of Friend and Fur","Balance Through Strength"},
+ [91697]={93831,"Meet the Elders","Sweetpaw Jam"},
+ [93826]={91697,"Deal Dread to Deadwood","Meet the Elders"},
+}
 -- A display-only veto for a named catalog reference. It does not grant an
 -- offer, change ranking, read the Search index, or supply routing evidence.
 function AT.GetLevelingCatalogPayoutPrerequisite(q,title)
@@ -401,7 +414,7 @@ local function build()
     -- Read-only evidence, both exact Forever titles must match. Do not turn
     -- nextQuestId into a gate and do not pass these to leveling offer/routing.
     local observedPaid={}
-    for _,witnesses in ipairs({payoutPrior,searchKeyPayoutPrior}) do
+    for _,witnesses in ipairs({payoutPrior,searchKeyPayoutPrior,searchChapterPayoutPrior}) do
         for to,row in pairs(witnesses) do
             local from=field(row,1)
             if byID[to] and byID[from] and byID[to].title==field(row,2) and byID[from].title==field(row,3)

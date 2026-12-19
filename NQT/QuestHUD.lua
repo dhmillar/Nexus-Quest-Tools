@@ -251,6 +251,8 @@ local function visibleQuestLog(capture,watchMissingIndex)
     local shown,total=call(Q.GetNumQuestLogEntries)
     if not is(shown,"number") or shown<0 then return all,headers,nil,false end
     local knownTotal=is(total,"number") and total>=0 and total<math.huge and total%1==0 and total or nil
+    local outdoorExtent=watchMissingIndex=="outdoor" and Q==C_QuestLog and knownTotal and knownTotal>0
+        and knownTotal<=shown and shown<=500 and shown%1==0
     -- A merged/cached, hidden, or collapsed log cannot prove absence.
     -- Capture only the original decoded full packet of this HUD build.
     local exact=capture and type(owner)=="table" and Q==C_QuestLog
@@ -263,9 +265,20 @@ local function visibleQuestLog(capture,watchMissingIndex)
             read,info=pcall(Q.GetInfo,i)
             if not read then info=nil end
         else info=call(Q.GetInfo,i) end
-        local isHeader=field(info,"isHeader")
+        local isHeader,readable
+        if watchMissingIndex=="outdoor" then
+            -- Same protection checks as field(info,"isHeader"), also used
+            -- to distinguish a successful unusable row from a thrown read.
+            readable=ordinary(info)
+            if readable and type(info)=="table" then
+                local value=info.isHeader
+                if ordinary(value) then isHeader=value end
+            end
+        else isHeader=field(info,"isHeader") end
         if read and isHeader==nil then
-            if ordinary(info) then
+            if watchMissingIndex=="outdoor" then
+                if outdoorExtent and (not readable or info==nil) then missingIndex=true end
+            elseif ordinary(info) then
                 if info==nil then missingIndex=true end
             elseif Q==C_QuestLog and knownTotal and knownTotal>0 and shown%1==0
                 and knownTotal<=shown and shown<=500 then
@@ -472,7 +485,7 @@ function lifecycle.dungeonCollectionRetreated(row,entry,dungeon)
     return ordinary(currentReady) and currentReady==ready and is(currentGUID,"string") and currentGUID==guid
         and rawequal(AT.char,owner) and rawequal(AT.db,settings) and Q==C_QuestLog and lifecycle.wants()
 end
-local function build(zoneID,zoneName,playerMap,captureZoneLog)
+local function build(zoneID,zoneName,playerMap,captureZoneLog,watchOutdoorIndex)
     local result={zones={},rows={},dungeons={},remoteReadyZones={},current=zoneID,total=0}
     if not Q then return result end
     local zonesByName,associated={},{}
@@ -517,9 +530,13 @@ local function build(zoneID,zoneName,playerMap,captureZoneLog)
         if not bucket then bucket={key=name,name=name,rows={}};result.dungeons[name]=bucket end
         bucket.rows[row.id]={row=row,kind="dungeon"}
     end
-    local ownLog,nativeTotal,zoneLog,missingIndex=allQuestLog(captureZoneLog,
-        type(selectedDungeon)=="string" and rawequal(selectedDungeonOwner,AT.char))
-    result.namedDungeonLogIncomplete=missingIndex
+    local named=type(selectedDungeon)=="string" and rawequal(selectedDungeonOwner,AT.char)
+    local outdoorOwner=watchOutdoorIndex and type(AT.char)=="table" and AT.char or nil
+    local ownLog,nativeTotal,zoneLog,missingIndex=allQuestLog(captureZoneLog,named or outdoorOwner and "outdoor")
+    result.namedDungeonLogIncomplete=named and missingIndex or nil
+    if missingIndex and outdoorOwner and rawequal(outdoorOwner,AT.char) then
+        result.outdoorLogPendingOwner=outdoorOwner
+    end
     for qid,source in pairs(ownLog) do
         local entry,header,i=source.info,source.header,source.index
         local title=field(entry,"title") or call(Q.GetTitleForQuestID,qid)
@@ -7329,7 +7346,11 @@ local function arrange(freshZoneLog)
             if not row.partyOnly then owned=owned+1 end
         end
     end
-    hud.empty:SetText(searching and "No matching quests." or namedDungeonPending and "Waiting for quest log data."
+    local outdoorPending=#progress+#completed==0 and not (searching or selectedDungeon or viewedZone or currentDungeonView)
+        and selected and selected==model.currentOutdoor and currentZone==model.current
+        and model.outdoorLogPendingOwner and rawequal(model.outdoorLogPendingOwner,AT.char)
+    hud.empty:SetText(searching and "No matching quests."
+        or (namedDungeonPending or outdoorPending) and "Waiting for quest log data."
         or ("No quests" .. (itemView and " with quest items in your bags." or allZones and "." or (" for this " .. groupWord .. "."))))
     hud.empty:SetShown(#progress+#completed==0)
     hud.empty:ClearAllPoints()
@@ -7860,7 +7881,8 @@ function AT.RefreshQuestHUD()
     local chart=not selectedDungeon and not instanceKey and pos
     local introChart=(chart==1422 or chart==1447) and rawMap==chart and chart or nil
     local capture=not AT.db.questHUDCollapsed and (chart==1422 or chart==1440 or chart==1423 or introChart)
-    model,zoneLog=build(pos,name,rawMap,capture)
+    model,zoneLog=build(pos,name,rawMap,capture,
+        not (selectedDungeon or viewedZone or instanceKey) and pos~=nil and rawMap==pos)
     if zoneLog then zoneLog.introChart=introChart end
     model.zoneProgressLog=zoneLog
     if hover and tooltipTicker and call(AT.IsQuestPartyProgressActive)~=true then stopQuestHover() end
