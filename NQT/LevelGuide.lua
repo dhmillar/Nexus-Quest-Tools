@@ -8210,9 +8210,13 @@ local searchPaintStock={get=safe(field,M,"GetUserWaypoint"),has=safe(field,M,"Ha
     guid=UnitGUID,faction=UnitFactionGroup,point=searchPaintPointAPI()}
 searchPaintStock.make=safe(field,searchPaintStock.point,"CreateFromCoordinates")
 
--- Passive presentation for a positively different stock waypoint only.
--- Do not call the normal Pin blocker: its provider probes can change route custody.
-function AT.ReadLevelGuideSearchForeignNativeForPaint(choice,owner,character,side)
+-- A successful no-value return is not an opaque value or a failed call.
+local function noSearchWaypointValue(ok,...)
+    return ok==true and select("#",...)==0
+end
+-- Passive stock presentation only. Do not call the ordinary Pin blocker:
+-- its provider probes can change route custody.
+function AT.ReadLevelGuideSearchForeignNativeForPaint(choice,owner,character,side,displayMode)
     local db,a=AT.db,searchPaintStock
     local townAbsent=AT.IsTownServiceWaypointAbsentForGuidePaint
     local chart,x,y=field(choice,"map"),field(choice,"x"),field(choice,"y")
@@ -8237,13 +8241,22 @@ function AT.ReadLevelGuideSearchForeignNativeForPaint(choice,owner,character,sid
             and rawequal(UnitGUID,a.guid) and safe(a.guid,"player")==character
             and rawequal(UnitFactionGroup,a.faction) and safe(a.faction,"player")==side
     end
-    if not (stable() and safe(a.can,chart)==true and safe(a.has)==true) then return end
+    if not (stable() and safe(a.can,chart)==true) then return end
+    local present=safe(a.has)
+    if present==false and (displayMode=="retire" or displayMode=="retireOnly") then
+        if noSearchWaypointValue(pcall(a.get)) and safe(a.has)==false and stable() then
+            return {kind="stockEmpty"}
+        end
+        return
+    end
+    if present~=true or displayMode=="retireOnly" then return end
     local point=safe(a.get)
     local mapID,pos=field(point,"uiMapID"),field(point,"position")
     if type(pos)~="table" and type(pos)~="userdata" then return end
     local px,py=safe(pos.GetXY,pos)
     if not (positive(mapID) and mapID%1==0 and validPoint(px,py))
-        or mapID==chart and abs(px-x)<.0001 and abs(py-y)<.0001 then return end
+        or displayMode~="restore" and mapID==chart and abs(px-x)<.0001 and abs(py-y)<.0001 then return end
+    if displayMode=="restore" and safe(a.has)~=true then return end
     if not stable() then return end
     return {kind="native",map=mapID,x=px,y=py}
 end

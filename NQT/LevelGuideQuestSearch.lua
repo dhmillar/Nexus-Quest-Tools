@@ -1586,10 +1586,30 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         clipped(self.chainLegend,npc and ("Item #%d is listed separately; its start role is unverified."):format(npc.item)
             or active and active.objectPreview and pickupAreaLabel or actor and ("Verified giver: "..actor) or "",self.rightW-22)
     end
+    local function foreignNativeDisplay(self,active,choice,old,empty)
+        if not (self.leftMode=="map" and absolute(pin) and self.tree and active and choice
+            and choice.source=="recorded" and self.selected==self.giverQuest
+            and self.selected==self.treeQuest and (empty or old and old.kind=="native")) then
+            self.foreignNativeDisplay=nil
+            return
+        end
+        local proof=self.foreignNativeDisplay
+        local prior=proof and proof.old
+        if proof and proof.active==active and proof.choice==choice and proof.tree==self.tree
+            and proof.revision==self.giverViewRevision and proof.result==self.guideXPSource
+            and proof.owner==self.owner and proof.guid==self.character and proof.empty==empty
+            and (old==prior or old and prior and old.map==prior.map and old.x==prior.x and old.y==prior.y) then return end
+        self.foreignNativeDisplay={active=active,choice=choice,tree=self.tree,revision=self.giverViewRevision,
+            result=self.guideXPSource,owner=self.owner,guid=self.character,old=old,empty=empty}
+    end
     local function paintGiverPin(self,active,choice,w,h,arm,foreignForPaint)
         local options=active and active.options or {}
         local block,old,paintPinned,combat
-        if foreignForPaint then
+        local empty=foreignForPaint and foreignForPaint.kind=="stockEmpty"
+        if empty then
+            self.giverOutcome=nil
+            paintPinned=false
+        elseif foreignForPaint then
             block,old,paintPinned="replace",foreignForPaint,false
         elseif choice and type(AT.GetLevelGuideQuestSearchPinBlock)=="function" then
             local ok,a,b,c,d=pcall(AT.GetLevelGuideQuestSearchPinBlock,choice.map,
@@ -1616,6 +1636,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         pin.caption:SetText(action)
         pin:SetShown(#options>0)
         available(pin,choice~=nil and (not block or block=="replace" or block=="switch"))
+        foreignNativeDisplay(self,active,choice,block=="replace" and old or nil,empty)
 
         -- The receipt belongs only to this already visible disabled control.
         -- It is not a pin capability and does not authorize a native action.
@@ -1642,6 +1663,16 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         local chart,npc,x,y=guideValue(choice,"map"),guideValue(choice,"npc"),guideValue(choice,"x"),guideValue(choice,"y")
         local caption=s(invoke(pin.caption.GetText,pin.caption))
         local read=AT.ReadLevelGuideSearchForeignNativeForPaint
+        local display=self.foreignNativeDisplay
+        local displayMode
+        if display and display.active==active and display.choice==choice and display.tree==tree
+            and display.result==result and display.revision==revision and display.owner==owner
+            and display.guid==character then
+            if display.empty and caption=="Pin quest giver" then displayMode="restore"
+            elseif display.old and caption==pinWhy.replace then displayMode="retireOnly"
+            elseif display.old and caption=="Confirm pin" then displayMode="retire" end
+        end
+        local retainedConfirm=self.giverConfirm
         local function sameView()
             return guide.mode=="questSearch" and rawequal(guide.questSearchPanel,self)
                 and guide:IsVisible() and not (guide.batchView and guide.batchView:IsShown())
@@ -1663,12 +1694,14 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                 and guideValue(choice,"map")==chart and guideValue(choice,"npc")==npc
                 and guideValue(choice,"x")==x and guideValue(choice,"y")==y
                 and rawequal(AT.ReadLevelGuideSearchForeignNativeForPaint,read)
+                and (not displayMode or rawequal(self.foreignNativeDisplay,display)
+                    and rawequal(self.giverConfirm,retainedConfirm))
                 and s(invoke(pin.caption.GetText,pin.caption))==caption
         end
         if not (scope and tab(owner) and s(character) and (side=="Alliance" or side=="Horde") and idOf(rawMap)
             and tree and idOf(q) and active and idOf(chart) and idOf(npc) and coordinate(x) and coordinate(y)
             and self.giverW and self.giverH and type(read)=="function"
-            and (caption=="Pinned on world map" or caption==pinWhy.unavailable or caption=="Confirm pin")
+            and (displayMode or caption=="Pinned on world map" or caption==pinWhy.unavailable or caption=="Confirm pin")
             and sameView()) then return end
         local options=tab(active.options)
         if not options or #options<1 or #options>8 then return end
@@ -1683,10 +1716,17 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         if matches~=1 then return end
         local once={}
         self.foreignNativePaint=once
-        local old=tab(invoke(read,choice,owner,character,side))
+        local old=tab(invoke(read,choice,owner,character,side,displayMode))
         self.foreignNativePaint=nil
-        if not (old and not once.changed and sameView() and guideValue(old,"kind")=="native"
-            and idOf(guideValue(old,"map")) and coordinate(guideValue(old,"x")) and coordinate(guideValue(old,"y"))) then return end
+        if not (old and not once.changed and sameView()) then return end
+        local kind=guideValue(old,"kind")
+        if kind=="stockEmpty" and (displayMode=="retire" or displayMode=="retireOnly") then
+            hideTip(pin);hideTip(cancelPin)
+            paintGiverPin(self,active,choice,self.giverW,self.giverH,false,old)
+            return
+        end
+        if not (kind=="native" and idOf(guideValue(old,"map")) and coordinate(guideValue(old,"x"))
+            and coordinate(guideValue(old,"y"))) then return end
         local confirm=self.giverConfirm
         local prior=confirm and confirm.old
         if caption=="Confirm pin" and prior and prior.kind==old.kind and prior.map==old.map
@@ -1830,6 +1870,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         local changed=self.leftMode~=mode
         if changed then
             clearKeyboardResult()
+            self.foreignNativeDisplay=nil
             self.giverViewRevision=(self.giverViewRevision or 0)+1
         end
         self.leftMode=mode
@@ -3101,6 +3142,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     theme.wheel(zoneMenu,function(_,d) pane:StepZones(d>0 and -1 or 1) end)
     pane:SetScript("OnHide",function()
         pane.mapFilterReopen=nil
+        pane.foreignNativeDisplay=nil
         clearKeyboardResult()
         pane.giverViewRevision=(pane.giverViewRevision or 0)+1
         pane.giverCombatPin=nil

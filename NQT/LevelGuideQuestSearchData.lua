@@ -240,6 +240,15 @@ local payoutPrior={
  [99258]={99257,"Mana Mania","A Heart of Crystal"},
  [99260]={92850,"Fillion's Mission","The Missing Scholar"},
 }
+-- Exact paid-to-offered witnesses for key and raid attunement steps.
+-- QuestieDB Forever v1.1.14 relation trace a4c5425485d2e716fe09756d78240f946d9a45a6
+-- shows handoff, offer-set, absence and co-occurrence for each named pair.
+-- Search only: do not add these to the catalog-preview veto or offer gates.
+local searchKeyPayoutPrior={
+ [3802]={3801,"Dark Iron Legacy","Dark Iron Legacy"},
+ [6502]={6501,"Drakefire Amulet","The Dragon's Eye"},
+ [6602]={6601,"Blood of the Black Dragon Champion","Ascension..."},
+}
 -- A display-only veto for a named catalog reference. It does not grant an
 -- offer, change ranking, read the Search index, or supply routing evidence.
 function AT.GetLevelingCatalogPayoutPrerequisite(q,title)
@@ -392,12 +401,14 @@ local function build()
     -- Read-only evidence, both exact Forever titles must match. Do not turn
     -- nextQuestId into a gate and do not pass these to leveling offer/routing.
     local observedPaid={}
-    for to,row in pairs(payoutPrior) do
-        local from=field(row,1)
-        if byID[to] and byID[from] and byID[to].title==field(row,2) and byID[from].title==field(row,3)
-            and byID[to].source=="catalog" and byID[from].source=="catalog" then
-            prerequisite(from,to,"hard_all")
-            observedPaid[from..":"..to]=true
+    for _,witnesses in ipairs({payoutPrior,searchKeyPayoutPrior}) do
+        for to,row in pairs(witnesses) do
+            local from=field(row,1)
+            if byID[to] and byID[from] and byID[to].title==field(row,2) and byID[from].title==field(row,3)
+                and byID[to].source=="catalog" and byID[from].source=="catalog" then
+                prerequisite(from,to,"hard_all")
+                observedPaid[from..":"..to]=true
+            end
         end
     end
     for to,links in pairs(db.QuestSearchRecordedRelations or {}) do
