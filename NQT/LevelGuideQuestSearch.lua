@@ -2043,7 +2043,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                 local group=s(raw.zoneKey,nil) or (idOf(raw.zoneKey) and raw.zoneKey) or "unknown"
                 picks[#picks+1]={id=raw.id,title=s(raw.title,("Quest #%d"):format(raw.id)),zoneKey=group,
                     source=s(raw.source,nil),observedBuild=idOf(raw.observedBuild),zoneLabel=s(raw.zoneLabel,"Unknown area"),level=idOf(raw.level),
-                    completed=raw.completed==true,currentPaidRepeat=raw.currentPaidRepeat==true or nil}
+                    factionLabel=s(raw.factionLabel,nil),completed=raw.completed==true,currentPaidRepeat=raw.currentPaidRepeat==true or nil}
             end
             if #picks>=self.resultCap then break end
         end
@@ -2150,7 +2150,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                 local badge=hit.completed and 94 or 0
                 textAt(r.caption,r,9,3,width-17-badge,17,hit.title)
                 local zoneText=priorZone~=hit.zoneKey and hit.zoneLabel.."  /  " or ""
-                local meta=zoneText.."#"..hit.id..(hit.level and ("  /  Lv %d"):format(hit.level) or "")..(hit.observedBuild and "  /  Older" or "")
+                local meta=(hit.factionLabel and hit.factionLabel.."  /  " or "")..zoneText.."#"..hit.id..(hit.level and ("  /  Lv %d"):format(hit.level) or "")..(hit.observedBuild and "  /  Older" or "")
                 local held=false
                 if indexed and hit.source=="catalog" and not (hit.completed or hit.currentPaidRepeat)
                     and indexed[hit.id]==hit.title then

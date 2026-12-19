@@ -251,6 +251,26 @@ function AT.GetLevelingCatalogPayoutPrerequisite(q,title)
         and field(field(base,from),9)==field(row,3) then return from end
     return false
 end
+-- Search-only attunement links. The Forever quest records show separate
+-- Alliance/Horde unlock chains, including the two otherwise orphaned
+-- Skeleton Key turn-ins. The Call to Arms referrals are not required.
+-- Keep these out of leveling eligibility, route planning and NPC offers.
+local searchAttunements={
+    {
+        {5092,"Clear the Way"},{5097,"All Along the Watchtowers"},
+        {5533,"Scholomance"},{5537,"Skeletal Fragments"},{5538,"Mold Rhymes With..."},
+        {5801,"Fire Plume Forged"},{5803,"Araj's Scarab"},{5505,"The Key to Scholomance"},
+    },
+    {
+        {5096,"Scarlet Diversions"},{5098,"All Along the Watchtowers"},
+        {838,"Scholomance"},{964,"Skeletal Fragments"},{5514,"Mold Rhymes With..."},
+        {5802,"Fire Plume Forged"},{5804,"Araj's Scarab"},{5511,"The Key to Scholomance"},
+    },
+}
+local searchAttunementFaction={}
+for faction,series in ipairs(searchAttunements) do
+    for _,q in ipairs(series) do searchAttunementFaction[q[1]]={q[2],faction==1 and "Alliance" or "Horde"} end
+end
 local cache
 local function build()
     if cache then return cache end
@@ -390,6 +410,16 @@ local function build()
             end
         end
     end
+    for _,series in ipairs(searchAttunements) do
+        for i=2,#series do
+            local a,b=series[i-1],series[i]
+            local from,to=byID[a[1]],byID[b[1]]
+            if from and to and from.source~="internal" and to.source~="internal"
+                and from.title==a[2] and to.title==b[2] then
+                prerequisite(a[1],b[1],"hard_all")
+            end
+        end
+    end
     for _,e in ipairs(call(AT.GetLevelGuideQuestSearchDungeonEdges) or {}) do
         prerequisite(e.from,e.to,e.kind,e.group)
     end
@@ -436,7 +466,9 @@ local function build()
 end
 
 local function rowCopy(x)
-    return {id=x.id,title=x.title,zoneKey=x.zoneKey,zoneLabel=x.zoneLabel,level=x.level,source=x.source,observedBuild=x.observedBuild}
+    local identity=searchAttunementFaction[x.id]
+    return {id=x.id,title=x.title,zoneKey=x.zoneKey,zoneLabel=x.zoneLabel,level=x.level,source=x.source,observedBuild=x.observedBuild,
+        factionLabel=identity and identity[1]==x.title and identity[2] or nil}
 end
 local searchSnapshotValid,searchListProgress,searchEarnedLedger
 function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantXP)
