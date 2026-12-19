@@ -1,8 +1,3 @@
 ## Quest Search
-- A quest-log refresh no longer clears your highlighted keyboard result or sends Enter to the first result instead. Tested with 24 distinct results, including later pages and same-name quests.
-
-## Level Guide
-- Selected details explain how to finish the last objective in The Experimental Method and Siegecraft.
-- Scholomance and Stratholme chain details name the remaining item for Krastinov’s Bag of Horrors and Above and Beyond without claiming an unverified location.
-
-These checks were offline. No routing changes.
+- You can now find full quest titles when you leave out an apostrophe, such as `Arajs Scarab` or `Kroldok Moulding`, if ordinary search finds nothing.
+- Verified 23 quest results offline. Exact quest IDs, zone filters, and the original result order and keyboard behavior are unchanged.

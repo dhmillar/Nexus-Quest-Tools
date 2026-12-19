@@ -1,285 +1,101 @@
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -12086,6 +12086,76 @@
-     },
- }
- 
-+-- Selected Zone Details can read two current English scripted-objective
-+-- packets without the extra objective IDs that QuestObjectiveInfo omits.
-+do
-+local selectedScriptedDetails={
-+    [95316]={54,57,"The Experimental Method",{
-+        {263806,"Vessel Workstation disrupted"},{263808,"Disease Workstation disrupted"},
-+        {263807,"Alchemy Workstation disrupted"},{264352,"Slime Workstation disrupted"},
-+    }},
-+    [92328]={54,56,"Siegecraft",{
-+        {251340,"Battery cables connected"},{267917,"Left and right gears adjusted"},
-+    }},
-+}
-+local selectedScriptedFields={text=true,type=true,finished=true,numFulfilled=true,numRequired=true,objectiveType=true}
-+function scriptedJourneyActions.SelectedDetail(q,s,rows)
-+    local r=selectedScriptedDetails[q.id]
-+    local d=r and AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id]
-+    local stamp=s and s.levelingOfferIdentity
-+    if not (d and stamp and stamp.owner==AT.char and validName(stamp.guid)
-+        and stamp.rawMapID==2482 and s.rawPlayerMap==2482 and s.currentMap==2482 and s.currentPlaceID=="zone:2482"
-+        and stamp.level==s.level and positive(s.level) and s.level>=r[1]
-+        and (stamp.faction=="Alliance" or stamp.faction=="Horde")
-+        and q.name==r[3] and q.level==r[2] and q.held==true and q.confirmed==true and q.eligible==true
-+        and q.status=="In log" and plain(q.journeyNativeMap) and (q.journeyNativeMap==nil or q.journeyNativeMap==2482)
-+        and s.historyLoaded==true and s.pendingLogSlots==0 and field(s.completed,q.id)==false
-+        and field(s.listedQuestIDs,q.id)==true and not (field(s.hiddenQuestIDs,q.id)
-+            or field(s.retiredPending,q.id) or field(s.duplicateListedQuestIDs,q.id))
-+        and d[1]==r[1] and d[2]==r[2] and d[3]==616 and d[4]==0 and d[5]=="ffffffffffffffff"
-+        and d[9]==r[3] and type(d[10])=="table" and #d[10]==#r[4]
-+        and plain(rows) and type(rows)=="table" and getmetatable(rows)==nil and #rows==#r[4]) then return end
-+    if q.id==95316 then
-+        local origin=field(AT.ForeverQuestItemOrigins,273323)
-+        local uses=field(AT.ForeverObservedQuestUses,95316)
-+        local provided=field(uses,1)
-+        if field(origin,95316)~=2 or not (type(uses)=="table" and #uses==1
-+            and field(provided,1)==273323 and field(provided,2)==1292139) then return end
-+    end
-+    for i,spec in ipairs(r[4]) do
-+        local cat=d[10][i]
-+        if field(cat,1)~=1 or field(cat,2)~=spec[1] or field(cat,3)~=1 then return end
-+    end
-+    local seen,pending,count={},nil,0
-+    for k,o in pairs(rows) do
-+        count=count+1
-+        if not (count<=#r[4] and positive(k) and k==floor(k) and k<=#r[4]
-+            and plain(o) and type(o)=="table" and getmetatable(o)==nil) then return end
-+        for key in pairs(o) do if not (plain(key) and selectedScriptedFields[key]) then return end end
-+        local done,n,t=field(o,"finished"),field(o,"numFulfilled"),field(o,"text")
-+        if not (field(o,"type")=="monster" and field(o,"numRequired")==1 and type(done)=="boolean"
-+            and n==(done and 1 or 0) and validName(t) and plain(o.objectiveType)
-+            and (o.objectiveType==nil or o.objectiveType==0)) then return end
-+        local name
-+        for _,spec in ipairs(r[4]) do
-+            if t==spec[2]..": "..n.."/1" then name=spec[2];break end
-+        end
-+        if not name or seen[name] or not done and pending then return end
-+        seen[name]=true
-+        if not done then pending=name end
-+    end
-+    if count~=#r[4] or not pending or Q~=C_QuestLog or M~=C_Map then return end
-+    local ver,build=safe(GetBuildInfo)
-+    if not (ver=="1.60.1" and plain(build) and (build=="71542" or build==71542)
-+        and safe(GetLocale)=="enUS" and safe(UnitGUID,"player")==stamp.guid
-+        and safe(UnitFactionGroup,"player")==stamp.faction and safe(UnitLevel,"player")==stamp.level
-+        and safe(M and M.GetBestMapForUnit,"player")==2482 and stamp.owner==AT.char) then return end
-+    -- Supply the method, not a route, pickup, or item possession claim.
-+    if q.id==95316 then return "Use the pinecones to disrupt the "..pending:gsub(" disrupted$","").."." end
-+    return scriptedJourneyActions[92328][pending]
+diff --git a/NQT/LevelGuideQuestSearchData.lua b/NQT/LevelGuideQuestSearchData.lua
+--- a/NQT/LevelGuideQuestSearchData.lua
++++ b/NQT/LevelGuideQuestSearchData.lua
+@@ -15,6 +15,12 @@
+ end
+ local function fold(x)
+     return x:lower():gsub("’","'"):gsub("‘","'"):gsub("[%s%p]+"," "):gsub("^ ",""):gsub(" $","")
 +end
-+end
-+
- -- A level-up can make an already-held quest grey, not unheld. Keep progress
- -- visible without recommending it for XP or including it in ranking totals.
- -- These exact native Forever 71139 credits need more than a plain kill
-@@ -14870,9 +14940,10 @@
-     if q.waitingForSpace=="batch" then return "Later pickup. You can use the open slot for this quest instead." end
-     if q.waitingForSpace=="unknown" then return "Quest-log space is unknown. Check your quest log before picking up this quest." end
-     if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
--    local detailExploration
-+    local detailExploration,scriptedDetailReady
-     if q.held and q.status=="In log" then
-         local ready=safe(Q and Q.ReadyForTurnIn,q.id)
-+        if selectedDetails and (q.id==95316 or q.id==92328) then scriptedDetailReady=ready==false end
-         local p
-         if ready==false or ready==0 then
-             p,detailExploration=AT.GetHeldLevelGuideExploration(q.id,nil,
-@@ -17715,6 +17786,10 @@
-         -- Use this paint's ordinary objective rows, never a second query.
-         local pending=detailExploration and detailExploration(list)
-         if pending and #pending.pending>0 then return table.concat(pending.pending," ") end
-+        if scriptedDetailReady then
-+            local method=scriptedJourneyActions.SelectedDetail(q,snapshot,list)
-+            if method then return method end
-+        end
-         local knownUnfinished=false
-         if type(list)=="table" then
-             for _,objective in ipairs(list) do
-@@ -22806,6 +22881,7 @@
-             searchPanel:InvalidateProgress(paid,event,acceptedID)
++-- Joining punctuation is an exact-title rescue, not an alternate tokenizer.
++-- Keep contractions/names intact except for an apostrophe between letters.
++-- The fast scan accepts ASCII apostrophes and the UTF-8 lead byte of U+2018/19.
++local function joinedTitle(x)
++    return (x:gsub("’","'"):gsub("‘","'"):gsub("([A-Za-z])'%f[A-Za-z]","%1"))
+ end
+ local function internal(q,name)
+     -- Explicit source tags only. Genuine "Test of Lore" and "Target Dummy"
+@@ -398,6 +404,7 @@
+     for k in pairs(supplemental) do if id(k) then ids[k]=true end end
+     local classify=call(AT.GetLevelGuideQuestSearchZoneResolver)
+     local ordered,byID,byZone,zones={},{},{},{}
++    local joinedTitles={}
+     local function addToZone(key,label,row)
+         local group=byZone[key]
+         if not group then group={key=key,label=label,hits={}};byZone[key]=group;zones[#zones+1]=group end
+@@ -428,6 +435,21 @@
+             byID[q]=row
+             if not development then
+                 ordered[#ordered+1]=row
++                if name:find("['\226]") then
++                    local joined=fold(joinedTitle(name))
++                    if joined~="" and joined~=row.normalized then
++                        local previous=joinedTitles[joined]
++                        if previous==nil then joinedTitles[joined]=row
++                        elseif previous then
++                            local first=previous[1] or previous
++                            if first.title~=name then
++                                -- Do not equate differently spelled catalog identities.
++                                joinedTitles[joined]=false
++                            elseif previous[1] then previous[#previous+1]=row
++                            else joinedTitles[joined]={first,row} end
++                        end
++                    end
++                end
+                 addToZone(key,label,row)
+                 -- Existing effective Dungeons Browse membership is a passive filter,
+                 -- never a replacement for the canonical zone or preview source.
+@@ -453,6 +475,9 @@
+     -- title/prefix/substring/term order, then title and quest ID for ties.
+     table.sort(zones,zoneOrder)
+     table.sort(ordered,titleOrder)
++    for _,match in pairs(joinedTitles) do
++        if match and match[1] then table.sort(match,titleOrder) end
++    end
+     local directory={}
+     for _,group in ipairs(zones) do
+         table.sort(group.hits,titleOrder);group.count=#group.hits;group.primaryCount=0
+@@ -625,7 +650,7 @@
+             elseif id(to) and not hard[from..":"..to] then edge(from,to,"sequence") end
          end
-         if event=="GROUP_ROSTER_UPDATE" then
-+            if searchPanel then searchPanel:ForgetSearchKeyboardResult() end
-             if w.result then w.result.levelingCatalogSolo=nil end
-             AT.InvalidateLevelingPaidUnlockTab(w)
-         end
-diff --git a/NQT/LevelGuideDungeonQuestDetail.lua b/NQT/LevelGuideDungeonQuestDetail.lua
---- a/NQT/LevelGuideDungeonQuestDetail.lua
-+++ b/NQT/LevelGuideDungeonQuestDetail.lua
-@@ -294,6 +294,50 @@
-         " (0/1).\nObjective location not verified."}
+     end
+-    cache={ordered=ordered,directory=directory,byZone=byZone,byID=byID,zones=zones,byNode=byNode,related=related,unresolved=unresolved,missingChoices=missingChoices}
++    cache={ordered=ordered,directory=directory,byZone=byZone,byID=byID,zones=zones,byNode=byNode,related=related,unresolved=unresolved,missingChoices=missingChoices,joinedTitles=joinedTitles}
+     return cache
  end
  
-+-- This two-quest receipt only names an existing current item objective.
-+-- The 71542 QuestInfo struct has no isComplete member.
-+local currentStockLinkedWork={
-+    [5515]={5382,"dungeon:scholomance",1422,13725,"Krastinov's Bag of Horrors"},
-+    [5263]={5262,"dungeon:stratholme",1423,13251,"Head of Baron Rivendare"},
-+}
-+local function currentStockLinkedItem(q,root,place,result,stamp,row,index,who)
-+    local witness=currentStockLinkedWork[q.id]
-+    if not (witness and get(root,"id")==witness[1] and get(place,"id")==witness[2]
-+        and get(stamp,"rawMapID")==witness[3] and get(result,"rawPlayerMap")==witness[3]
-+        and get(result,"historyLoaded")==true and get(get(result,"listedQuestIDs"),q.id)==true
-+        and get(root,"dungeonCatalogState")=="completed" and get(get(result,"completed"),witness[1])==true
-+        and get(get(result,"completed"),q.id)==false and get(row,"questLogIndex")==index
-+        and get(row,"isTask")==false and plain(row.isComplete) and row.isComplete==nil) then return end
-+    local catalog=AT.ForeverLevelGuideQuests
-+    local proof=get(get(catalog,q.id),10)
-+    local objective=get(proof,1)
-+    local item,name=witness[4],witness[5]
-+    if not (objective and #proof==1 and get(objective,1)==2 and get(objective,2)==item
-+        and get(objective,3)==1 and get(get(catalog,q.id),9)==q.name
-+        and get(get(catalog,witness[1]),9)==get(root,"name") and get(AT.ForeverQuestItemNames,item)==name
-+        and type(GetBuildInfo)=="function") then return end
-+    local ok,version,build=pcall(GetBuildInfo)
-+    if not (ok and plain(version) and version=="1.60.1" and plain(build)
-+        and (build=="71542" or build==71542) and call(GetLocale)=="enUS") then return end
-+    local Q,M=C_QuestLog,C_Map
-+    local read=get(Q,"GetQuestObjectives")
-+    local rows=call(read,q.id)
-+    local one=get(rows,1)
-+    if not (type(one)=="table" and getmetatable(rows)==nil and getmetatable(one)==nil
-+        and next(rows)==1 and next(rows,1)==nil) then return end
-+    for key in pairs(one) do if not (plain(key) and stockObjectiveFields[key]) then return end end
-+    local caption=get(one,"text")
-+    if not (get(one,"type")=="item" and get(one,"finished")==false and get(one,"numRequired")==1
-+        and get(one,"numFulfilled")==0 and plain(one.objectiveType)
-+        and (one.objectiveType==nil or one.objectiveType==1)
-+        and (caption==name..": 0/1" or caption=="0/1 "..name)
-+        and get(stamp,"owner")==AT.char and get(stamp,"guid")==who and call(UnitGUID,"player")==who
-+        and rawequal(C_Map,M) and call(get(M,"GetBestMapForUnit"),"player")==witness[3]
-+        and rawequal(C_QuestLog,Q) and rawequal(get(Q,"GetQuestObjectives"),read)
-+        and call(get(Q,"ReadyForTurnIn"),q.id)==false) then return end
-+    return {phase="objectives",text="Collect "..name.." (0/1).\nObjective location not verified."}
-+end
-+
- local function focusedLivePhase(cache,q,place,result,who,root)
-     local quest=id(get(q,"id"))
-     local state=get(q,"dungeonCatalogState")
-@@ -330,6 +374,8 @@
-         -- Don't retain the new result across paints or derive a map from
-         -- this caption. Revalidate only the already-visible linked child.
-         if pending then return pending end
-+        local current=currentStockLinkedItem(q,root,place,result,stamp,row,index,who)
-+        if current then return current end
-     end
-     if not (live and (phase=="turn_in" and (native==true or native==1)
-         or phase=="objectives" and (native==false or native==0)
-diff --git a/NQT/LevelGuideQuestSearch.lua b/NQT/LevelGuideQuestSearch.lua
---- a/NQT/LevelGuideQuestSearch.lua
-+++ b/NQT/LevelGuideQuestSearch.lua
-@@ -2031,8 +2031,9 @@
-     pane.resultOffset,pane.treeOffset,pane.zoneOffset=0,0,0
-     pane.resultCap,pane.treeCap,pane.zoneCap=1,1,1
+@@ -652,11 +677,12 @@
  
--    local keyboardRow,keyboardQuest,keyboardIndex,keyboardRing
-+    local keyboardRow,keyboardQuest,keyboardIndex,keyboardRing,keyboardRepaint
-     local function clearKeyboardResult()
-+        keyboardRepaint=nil
-         if not keyboardRow then return end
-         keyboardRow,keyboardQuest,keyboardIndex=nil,nil,nil
-         keyboardRing:Hide()
-@@ -2062,6 +2063,17 @@
-         keyboardRow,keyboardQuest,keyboardIndex=row,row.quest,index
-     end
- 
-+    local function keyboardReceiptScope(receipt,q)
-+        return receipt and keyboardResultScope() and search.HasFocus and search:HasFocus()==true
-+            and rawequal(pane.owner,receipt.owner) and pane.character==receipt.guid
-+            and q==receipt.query and pane.zone==receipt.zone
-+            and pane.resultOffset==receipt.offset and pane.resultCap==receipt.limit
-+    end
-+    local function keyboardSnapshotScope(progress,owner,guid)
-+        return tab(progress) and rawequal(progress.owner,owner) and progress.guid==guid
-+            and progress.logComplete==true and progress.typedOpenLog==true
-+    end
-+    function pane:ForgetSearchKeyboardResult() clearKeyboardResult() end
-     function pane:CloseZones() zoneSearch:ClearFocus();zoneMenu:Hide() end
-     function pane:ShowLeftTab(mode)
-         if mode~="search" and mode~="map" then return end
-@@ -2279,8 +2291,14 @@
-     end
-     function pane:RefreshResults()
-         if self.leftMode~="search" or not self.leftW or not (pane:IsShown() and absolute(pane)) then return end
-+        local q=trim(search:GetText() or "")
-+        local resume=keyboardRepaint
-+        if not (keyboardRow and keyboardQuest and keyboardRow.quest==keyboardQuest
-+            and keyboardReceiptScope(resume,q) and keyboardIndex==resume.index
-+            and (resume.pending or self.cachedResults and self.cachedResults.data==resume.data)) then resume=nil end
-         clearKeyboardResult()
--        local q=trim(search:GetText() or "")
-+        -- Keep a cancellable exact UI receipt, never an old result row.
-+        keyboardRepaint=resume
-         local data,err
-         if not self.resultProgress then
-             self.resultProgress=tab(invoke(AT.GetLevelGuideQuestSearchSnapshot,nil,nil,nil,nil,true))
-@@ -2442,6 +2460,25 @@
-             end
-         end
-         for i=self.resultCap+1,#rows do rows[i].quest=nil;rows[i]:Hide() end
-+        local repaintCurrent=keyboardRepaint==resume
-+        if repaintCurrent then keyboardRepaint=nil end
-+        if repaintCurrent and keyboardReceiptScope(resume,q) and complete and self.resultTotal==resume.total
-+            and keyboardSnapshotScope(progress,resume.owner,resume.guid) then
-+            local row=rows[resume.index]
-+            local hit=row and row.quest
-+            if hit and hit.id==resume.id and hit.title==resume.title and hit.source==resume.source
-+                and hit.zoneKey==resume.rowZone and absolute(row) and row:IsEnabled() then
-+                local single=true
-+                for i,peer in ipairs(picks) do
-+                    if i~=resume.index and peer.id==resume.id then single=false;break end
-+                end
-+                if single then
-+                    showKeyboardResult(row,resume.index)
-+                    resume.pending,resume.data=nil,data
-+                    keyboardRepaint=resume
-+                end
+     local countProgress=searchSnapshotValid and searchSnapshotValid(snapshot)
+     local matched=(countProgress or wantXP) and {} or nil
+-    local function check(row)
++    local function check(row,joined)
+         if zoneKey and zoneKey~=row.zoneKey and not (row.dungeonFilters and row.dungeonFilters[zoneKey]) then return end
+         if row.source=="internal" and row.id~=literal then return end
+         local score
+-        if literal then if row.id==literal then score=1 end
++        if joined then score=4 -- an alternate spelling never sets exactMatchID
++        elseif literal then if row.id==literal then score=1 end
+         elseif normalized~="" then
+             if row.normalized==normalized then score=1
+             elseif row.normalized:sub(1,#normalized)==normalized then score=2
+@@ -685,6 +711,17 @@
+         for j=offset+1,math.min(total,offset+limit) do found[#found+1]=rowCopy(bucket[j]) end
+     else
+         for _,q in ipairs(zoneKey and bucket or c.ordered) do check(q) end
++        if total==0 and normalized~="" then
++            -- Keep all ordinary exact/prefix/substring/term results and
++            -- their order. A failed name lookup gets one exact alternate
++            -- key, with the same zone/source test and original quest IDs.
++            local key=input:find("['\226]") and fold(joinedTitle(input)) or normalized
++            local match=c.joinedTitles[key]
++            if match then
++                if match[1] then for _,row in ipairs(match) do check(row,true) end
++                else check(match,true) end
 +            end
 +        end
-         resultsNav:SetText(#picks>0 and ("%d–%d of %d"):format(self.resultOffset+1,self.resultOffset+#picks,self.resultTotal) or "0 results")
-         available(previous,self.resultOffset>0);available(nextPage,self.resultOffset+self.resultCap<self.resultTotal)
-         if zoneMenu:IsShown() then self:PaintZones() end
-@@ -2959,6 +2996,25 @@
      end
-     function pane:InvalidateProgress(paid,event,accepted)
-         self:HideSearchChainPaidTip()
-+        -- Carry only deliberate existing keyboard input across this stock log
-+        -- repaint. A changed filter or an untyped/recycled row cannot inherit it.
-+        if event=="QUEST_LOG_UPDATE" and keyboardRow and keyboardQuest and keyboardRow.quest==keyboardQuest
-+            and absolute(keyboardRow) and keyboardResultScope() and search.HasFocus and search:HasFocus()==true then
-+            local q=trim(search:GetText() or "")
-+            local cached,prior=self.cachedResults,keyboardRepaint
-+            local row,index=keyboardQuest,keyboardIndex
-+            if cached and cached.q==q and cached.zone==self.zone and cached.offset==self.resultOffset
-+                and cached.limit==self.resultCap and cached.data.completionComplete==true
-+                and s(self.character,nil) and keyboardSnapshotScope(self.resultProgress,self.owner,self.character)
-+                and idOf(row.id) and index and rows[index]==keyboardRow
-+                and (row.source=="catalog" or row.source=="archive") then
-+                keyboardRepaint={owner=self.owner,guid=self.character,query=q,zone=self.zone,offset=self.resultOffset,
-+                    limit=self.resultCap,index=index,total=self.resultTotal,id=row.id,title=row.title,
-+                    source=row.source,rowZone=row.zoneKey,pending=true}
-+            elseif not (keyboardReceiptScope(prior,q) and prior.pending and prior.index==index and prior.id==row.id) then
-+                keyboardRepaint=nil
-+            end
-+        else keyboardRepaint=nil end
-         self.progressRevision=(self.progressRevision or 0)+1
-         self.cachedResults,self.resultProgress,self.earnedFilter=nil,nil,nil
-         if event=="PLAYER_ENTERING_WORLD" then self.paidFilterStats=nil;return end
-@@ -3068,6 +3124,7 @@
-             self.xpEvidence,self.chainXPCache=nil,nil
-         end
-         if self.owner~=owner or self.character~=character then
-+            clearKeyboardResult()
-             self.owner,self.character=owner,character
-             self.selected,self.selectedRow,self.tree,self.cachedResults,self.resultProgress=nil,nil,nil,nil,nil
-             self.paidFilterStats,self.lastRewardScope,self.shownRewardFilter=nil,nil,nil
+     for _,b in ipairs(bands) do
+         for _,x in ipairs(b) do
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -287,8 +103,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2076
-+## Version: 1.5.2077
+-## Version: 1.5.2077
++## Version: 1.5.2078
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
