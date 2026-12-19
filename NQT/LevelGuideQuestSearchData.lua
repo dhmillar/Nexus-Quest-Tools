@@ -262,6 +262,33 @@ local searchChapterPayoutPrior={
  [91697]={93831,"Meet the Elders","Sweetpaw Jam"},
  [93826]={91697,"Deal Dread to Deadwood","Meet the Elders"},
 }
+-- Search-only current-catalog prerequisites. Exact Forever QuestieDB
+-- v1.1.14 paid-to-offered witnesses a4c54254, authored 1963b936, and
+-- matching 71542 titles/zone/side. The two parents at #88813 are AND.
+-- No use by the Leveling availability, reward or route providers.
+local searchRegionalRequirements={
+    {16,"55155555b1354c4d",{
+        [88807]="Slay the Spitelash",[88809]="Preserving Eldarath",
+        [88812]="Reclaiming Ravencrest",[88813]="The Head of the Serpent",
+        [88821]="Making Contact",
+    },{
+        [88809]={88807},[88812]={88807},[88821]={88807},
+        [88813]={88809,88812},
+    }},
+    {616,"ffffffffffffffff",{
+        [95319]="Crystalline Collection",[95378]="The Hydra's Head",
+        [95379]="A Revenge So Sweet",[96435]="A Fitting End",
+    },{
+        [95378]={95319},[95379]={95319},[96435]={95378},
+    }},
+    {16591,"ffffffffffffffff",{
+        [95119]="Unfriendly Competition",[95122]="Unchecked Expansion",
+        [95123]="A Blast Ye Scurvy Dogs!",[95124]="Admiral Lamora",
+        [95165]="See Ya, Scallywags!",
+    },{
+        [95122]={95119},[95123]={95119},[95124]={95123},[95165]={95123},
+    }},
+}
 -- A display-only veto for a named catalog reference. It does not grant an
 -- offer, change ranking, read the Search index, or supply routing evidence.
 function AT.GetLevelingCatalogPayoutPrerequisite(q,title)
@@ -421,6 +448,30 @@ local function build()
                 and byID[to].source=="catalog" and byID[from].source=="catalog" then
                 prerequisite(from,to,"hard_all")
                 observedPaid[from..":"..to]=true
+            end
+        end
+    end
+    for _,region in ipairs(searchRegionalRequirements) do
+        local zone,mask,titles,requirements=unpack(region)
+        local function exactCurrent(quest)
+            local row,record=byID[quest],base[quest]
+            local name=titles[quest]
+            -- #88807 retains its historical Search stamp. The current .2072
+            -- catalog and independent 71542 quest record both identify it;
+            -- do not promote or generalize other archived nodes.
+            local current=row and (row.source=="catalog" or quest==88807
+                and row.source=="archive" and row.observedBuild==71309)
+            return name and current and row.title==name
+                and record and record[3]==zone and record[4]==0 and record[5]==mask and record[9]==name
+        end
+        for to,parents in pairs(requirements) do
+            local admit=exactCurrent(to)
+            for _,from in ipairs(parents) do admit=admit and exactCurrent(from) end
+            if admit then
+                for _,from in ipairs(parents) do
+                    prerequisite(from,to,"hard_all")
+                    observedPaid[from..":"..to]=true
+                end
             end
         end
     end
