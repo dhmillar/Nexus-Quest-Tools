@@ -16,6 +16,12 @@ end
 local function fold(x)
     return x:lower():gsub("’","'"):gsub("‘","'"):gsub("[%s%p]+"," "):gsub("^ ",""):gsub(" $","")
 end
+-- Joining punctuation is an exact-title rescue, not an alternate tokenizer.
+-- Keep contractions/names intact except for an apostrophe between letters.
+-- The fast scan accepts ASCII apostrophes and the UTF-8 lead byte of U+2018/19.
+local function joinedTitle(x)
+    return (x:gsub("’","'"):gsub("‘","'"):gsub("([A-Za-z])'%f[A-Za-z]","%1"))
+end
 local function internal(q,name)
     -- Explicit source tags only. Genuine "Test of Lore" and "Target Dummy"
     -- must stay searchable. Diagnostics are isolated, never chain members.
@@ -398,6 +404,7 @@ local function build()
     for k in pairs(supplemental) do if id(k) then ids[k]=true end end
     local classify=call(AT.GetLevelGuideQuestSearchZoneResolver)
     local ordered,byID,byZone,zones={},{},{},{}
+    local joinedTitles={}
     local function addToZone(key,label,row)
         local group=byZone[key]
         if not group then group={key=key,label=label,hits={}};byZone[key]=group;zones[#zones+1]=group end
@@ -428,6 +435,21 @@ local function build()
             byID[q]=row
             if not development then
                 ordered[#ordered+1]=row
+                if name:find("['\226]") then
+                    local joined=fold(joinedTitle(name))
+                    if joined~="" and joined~=row.normalized then
+                        local previous=joinedTitles[joined]
+                        if previous==nil then joinedTitles[joined]=row
+                        elseif previous then
+                            local first=previous[1] or previous
+                            if first.title~=name then
+                                -- Do not equate differently spelled catalog identities.
+                                joinedTitles[joined]=false
+                            elseif previous[1] then previous[#previous+1]=row
+                            else joinedTitles[joined]={first,row} end
+                        end
+                    end
+                end
                 addToZone(key,label,row)
                 -- Existing effective Dungeons Browse membership is a passive filter,
                 -- never a replacement for the canonical zone or preview source.
@@ -453,6 +475,9 @@ local function build()
     -- title/prefix/substring/term order, then title and quest ID for ties.
     table.sort(zones,zoneOrder)
     table.sort(ordered,titleOrder)
+    for _,match in pairs(joinedTitles) do
+        if match and match[1] then table.sort(match,titleOrder) end
+    end
     local directory={}
     for _,group in ipairs(zones) do
         table.sort(group.hits,titleOrder);group.count=#group.hits;group.primaryCount=0
@@ -625,7 +650,7 @@ local function build()
             elseif id(to) and not hard[from..":"..to] then edge(from,to,"sequence") end
         end
     end
-    cache={ordered=ordered,directory=directory,byZone=byZone,byID=byID,zones=zones,byNode=byNode,related=related,unresolved=unresolved,missingChoices=missingChoices}
+    cache={ordered=ordered,directory=directory,byZone=byZone,byID=byID,zones=zones,byNode=byNode,related=related,unresolved=unresolved,missingChoices=missingChoices,joinedTitles=joinedTitles}
     return cache
 end
 
@@ -652,11 +677,12 @@ function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantX
 
     local countProgress=searchSnapshotValid and searchSnapshotValid(snapshot)
     local matched=(countProgress or wantXP) and {} or nil
-    local function check(row)
+    local function check(row,joined)
         if zoneKey and zoneKey~=row.zoneKey and not (row.dungeonFilters and row.dungeonFilters[zoneKey]) then return end
         if row.source=="internal" and row.id~=literal then return end
         local score
-        if literal then if row.id==literal then score=1 end
+        if joined then score=4 -- an alternate spelling never sets exactMatchID
+        elseif literal then if row.id==literal then score=1 end
         elseif normalized~="" then
             if row.normalized==normalized then score=1
             elseif row.normalized:sub(1,#normalized)==normalized then score=2
@@ -685,6 +711,17 @@ function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantX
         for j=offset+1,math.min(total,offset+limit) do found[#found+1]=rowCopy(bucket[j]) end
     else
         for _,q in ipairs(zoneKey and bucket or c.ordered) do check(q) end
+        if total==0 and normalized~="" then
+            -- Keep all ordinary exact/prefix/substring/term results and
+            -- their order. A failed name lookup gets one exact alternate
+            -- key, with the same zone/source test and original quest IDs.
+            local key=input:find("['\226]") and fold(joinedTitle(input)) or normalized
+            local match=c.joinedTitles[key]
+            if match then
+                if match[1] then for _,row in ipairs(match) do check(row,true) end
+                else check(match,true) end
+            end
+        end
     end
     for _,b in ipairs(bands) do
         for _,x in ipairs(b) do
