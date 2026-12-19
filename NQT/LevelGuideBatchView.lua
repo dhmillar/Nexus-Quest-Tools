@@ -3148,7 +3148,8 @@ local function prospectProgress(area,level,plan)
     local xp=reported+estimated
     if xp<=0 then return end
     local gain,ending,full=read(AT.ProjectLevelGuideCurrentLevels,level,xp)
-    local projection=gain and (ending==60 and "Est. level 60" or not full and "At least level "..ending
+    local projection=gain and (ending==60 and "Est. level 60"
+        or not full and ((estimated>0 and "Could reach level " or "At least level ")..ending)
         or (gain<.01 and "Est. <0.01 levels" or ("Est. +%.2f levels"):format(math.floor(gain*100)/100)))
     return projection and (unknown>0 and projection.." from listed XP" or projection)
 end

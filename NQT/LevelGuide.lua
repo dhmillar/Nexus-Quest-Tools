@@ -18916,10 +18916,24 @@ function AT.CancelDungeonBrowseTrackPress(w)
     button.dungeonTrackPress=false
     w.dungeonTrackButton=nil
 end
+function AT.SameDungeonLocationPress(w,press,place)
+    -- The Guide already sanitized and bound these census fields.
+    local stamp=w.result and w.result.levelingOfferIdentity
+    return press.valid and place and place.kind=="dungeon" and place.id==press.id
+        and w.mode=="dungeons" and w.browseLayer:IsVisible() and press.row:IsVisible() and press.row:IsEnabled()
+        and w.areaOffset==press.offset and (w.areaLimit or 5)==press.limit
+        and w.selection==press.selection and w.renderedPlaceID==press.rendered
+        and w.questKind==press.kind and w.hideHeld==press.hideHeld
+        and w.search:GetText()==press.search and w.low:GetText()==press.low and w.high:GetText()==press.high
+        and AT.char==press.owner and stamp and stamp.owner==press.owner and stamp.guid==press.guid
+        and stamp.faction==press.faction and stamp.rawMapID==press.chart
+end
 render=function(reopenArt,searchMapPayout)
     local w=guide
     if not w or not w:IsShown() or AT.db and AT.db.enabled==false then return end
     local journey=w.batchView and w.batchView:IsShown()
+    local areaPress=w.dungeonLocationPress
+    if areaPress and (journey or w.mode~="dungeons") then areaPress.valid=false end
     if w.dungeonChainSettlement and (journey or w.mode~="dungeons") then w.dungeonChainSettlement=nil end
     local questSearch=not journey and w.mode=="questSearch" and w.questSearchPanel
     if w.questSearchPanel then w.questSearchPanel:SetShown(not not questSearch) end
@@ -19805,6 +19819,11 @@ render=function(reopenArt,searchMapPayout)
     art(w.art,map,not exteriorPickup and not (mixedSelection and not heldPreview) and chosen and chosen.kind=="dungeon"
         and (not selectedHeld or not heldPreview or heldPreview==chosen.artMap),
         dest,pinKey)
+    if areaPress and areaPress.valid then
+        local i=areaPress.index
+        local place=i<=areaLimit and entries[w.areaOffset+i-1] or nil
+        if not AT.SameDungeonLocationPress(w,areaPress,place) then areaPress.valid=false end
+    end
     for i,row in ipairs(w.areas) do
         local idx=w.areaOffset+i-1
         local p=i<=areaLimit and entries[idx] or nil;row.place=p;row:SetShown(p~=nil)
@@ -22520,7 +22539,12 @@ local function buildWindow()
     for _,child in ipairs({mast,hero,details,check,close,maximize}) do guideWheel(child,listWheel("quest")) end
     w.areas={}
     for i=1,60 do
-        local row=button(browse,"",286,32,17,-342-(i-1)*34,function(self)
+        local row=button(browse,"",286,32,17,-342-(i-1)*34,function(self,key,down)
+            local press=w.dungeonLocationPress
+            if key=="LeftButton" and not down and press and press.released and press.row==self then
+                w.dungeonLocationPress=nil
+                if not AT.SameDungeonLocationPress(w,press,self.place) then return end
+            end
             if not self.place then return end
             menu:Hide()
             local target=self.place.id
@@ -22533,6 +22557,39 @@ local function buildWindow()
             end
             chooseBrowseArea(target)
             w.selection=target;w.questOffset=1;w.selectedQuest,w.browseQuest=nil,nil;render()
+        end)
+        row:SetScript("OnMouseDown",function(self,key)
+            if key~="LeftButton" then return end
+            w.dungeonLocationPress=nil
+            if w.mode~="dungeons" then return end
+            local place,stamp=self.place,w.result and w.result.levelingOfferIdentity
+            local owner=stamp and stamp.owner
+            local guid=stamp and stamp.guid
+            local press={row=self,valid=false}
+            w.dungeonLocationPress=press
+            if not (place and place.kind=="dungeon" and type(place.id)=="string"
+                and self:IsVisible() and self:IsEnabled() and type(owner)=="table"
+                and owner==AT.char and type(guid)=="string" and guid~="") then return end
+            press.valid,press.id,press.index=true,place.id,i
+            press.owner,press.guid,press.faction,press.chart=owner,guid,stamp.faction,stamp.rawMapID
+            press.offset,press.limit,press.selection,press.rendered=w.areaOffset,w.areaLimit or 5,w.selection,w.renderedPlaceID
+            press.kind,press.hideHeld=w.questKind,w.hideHeld
+            press.search,press.low,press.high=w.search:GetText(),w.low:GetText(),w.high:GetText()
+        end)
+        row:SetScript("OnMouseUp",function(self,key,inside)
+            local press=w.dungeonLocationPress
+            if key~="LeftButton" or not press or press.row~=self then return end
+            -- An outside release never supplies a Button click. Do not
+            -- carry it into a later virtual click or deliberate new press.
+            if inside==false or not self:IsVisible() or not self:IsEnabled() then
+                w.dungeonLocationPress=nil
+            else
+                press.released=true
+            end
+        end)
+        row:HookScript("OnHide",function(self)
+            local press=w.dungeonLocationPress
+            if press and press.row==self then press.valid=false end
         end)
         row.index=label(row,"GameFontHighlightSmall","",palette.gold);row.index:SetPoint("LEFT",8,0)
         row.name=label(row,"GameFontHighlight","");row.name:SetPoint("TOPLEFT",30,-4);row.name:SetWidth(247);row.name:SetWordWrap(false)
@@ -22882,6 +22939,10 @@ local function buildWindow()
         refreshLayout()
     end
     w:SetScript("OnHide",function()
+        local press=w.dungeonLocationPress
+        if press then
+            if press.released then w.dungeonLocationPress=nil else press.valid=false end
+        end
         w.dungeonChainSettlement=nil
         w.browseDormantPrep=nil
         w.deferredSearchPayout,w.searchPayoutFromAuto=nil,nil
