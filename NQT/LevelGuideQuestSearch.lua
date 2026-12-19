@@ -978,6 +978,16 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     local resultsNav=font(left,"",muted);resultsNav:SetJustifyH("CENTER")
     local rows,branches,zoneRows={},{},{}
     pane.resultRows,pane.branchRows,pane.zoneRows=rows,branches,zoneRows
+    local hoveredRecordRow
+    local function retireReboundTooltip(frame,before,after)
+        -- A wheel repaint can reuse the widget under a stationary pointer.
+        -- Do not keep explaining the previous quest or touch a foreign tip.
+        if hoveredRecordRow~=frame or not (before and before.id) then return end
+        if after and before.id==after.id and before.title==after.title and before.zoneLabel==after.zoneLabel
+            and before.source==after.source and before.observedBuild==after.observedBuild then return end
+        hoveredRecordRow=nil
+        hideTip(frame)
+    end
     local chainKicker=font(right,"RECORDED QUEST CHAIN",gold)
     local proofKey=command(right,"Links",function() end)
     pane.linkLegend=proofKey
@@ -2103,6 +2113,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             if changed then self:RefreshResults() end
         else
             search:ClearFocus()
+            if hoveredRecordRow and hoveredRecordRow.quest then hoveredRecordRow=nil end
             for _,f in ipairs(rows) do hideTip(f) end
             self:PaintGiver()
         end
@@ -2130,15 +2141,22 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         f.rule=fill(f,"BORDER",gold)
         f:SetScript("OnEnter",function(self)
             local q=self.quest
-            if q then tip(self,q.title,q.zoneLabel.."  /  #"..q.id..witness(q)) end
+            if q and GameTooltip then
+                tip(self,q.title,q.zoneLabel.."  /  #"..q.id..witness(q))
+                hoveredRecordRow=self
+            end
         end)
-        f:SetScript("OnLeave",hideTip)
+        f:SetScript("OnLeave",function(self)
+            if hoveredRecordRow==self then hoveredRecordRow=nil end
+            hideTip(self)
+        end)
         return f
     end
     function pane:HideSearchChainPaidTip()
         local f=self.searchChainPaidTip
         if not f then return end
         self.searchChainPaidTip=nil
+        if hoveredRecordRow==f then hoveredRecordRow=nil end
         hideTip(f)
     end
     local function newBranch()
@@ -2195,9 +2213,11 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                     pane.searchChainPaidTip=self
                 end
                 tip(self,q.title,body)
+                if GameTooltip then hoveredRecordRow=self end
             end
         end)
         f:SetScript("OnLeave",function(self)
+            if hoveredRecordRow==self then hoveredRecordRow=nil end
             if pane.searchChainPaidTip==self then pane.searchChainPaidTip=nil end
             hideTip(self)
         end)
@@ -2417,6 +2437,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             local r=rows[i]
             if not r then r=newResult();rows[i]=r end
             local hit=picks[i]
+            if hoveredRecordRow==r then retireReboundTooltip(r,r.quest,hit) end
             r.quest=hit;r:SetShown(hit~=nil)
             if hit then
                 local width,h=self.leftW-18,40
@@ -2459,7 +2480,11 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                 priorZone=hit.zoneKey
             end
         end
-        for i=self.resultCap+1,#rows do rows[i].quest=nil;rows[i]:Hide() end
+        for i=self.resultCap+1,#rows do
+            local r=rows[i]
+            if hoveredRecordRow==r then retireReboundTooltip(r,r.quest,nil) end
+            r.quest=nil;r:Hide()
+        end
         local repaintCurrent=keyboardRepaint==resume
         if repaintCurrent then keyboardRepaint=nil end
         if repaintCurrent and keyboardReceiptScope(resume,q) and complete and self.resultTotal==resume.total
@@ -2887,6 +2912,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             local f=branches[i]
             if not f then f=newBranch();branches[i]=f end
             local row=view.rows[i+self.treeOffset]
+            if hoveredRecordRow==f then retireReboundTooltip(f,f.row,row) end
             f.row=row;f:SetShown(row~=nil)
             if row then
                 f:Enable()
@@ -2942,7 +2968,11 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                 end
             else f:Disable() end
         end
-        for i=self.treeCap+1,#branches do branches[i].row=nil;branches[i]:Hide() end
+        for i=self.treeCap+1,#branches do
+            local f=branches[i]
+            if hoveredRecordRow==f then retireReboundTooltip(f,f.row,nil) end
+            f.row=nil;f:Hide()
+        end
         chainStatus:SetText(visibleCount>0 and ("%d–%d of %d rows"):format(self.treeOffset+1,min(self.treeOffset+self.treeCap,visibleCount),visibleCount)
             or "Select a quest")
         available(chainPrev,self.treeOffset>0);available(chainNext,self.treeOffset+self.treeCap<visibleCount)
@@ -3430,6 +3460,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     theme.wheel(zoneMenu,function(_,d) pane:StepZones(d>0 and -1 or 1) end)
     pane:SetScript("OnHide",function()
         pane:HideSearchChainPaidTip()
+        hoveredRecordRow=nil
         pane.mapFilterReopen=nil
         pane.foreignNativeDisplay=nil
         clearKeyboardResult()

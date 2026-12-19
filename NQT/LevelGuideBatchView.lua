@@ -10802,7 +10802,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self.action:SetShown(hasZones)
         return catalogFallback,recentProjected
     end
-    function pane:PaintCatalogJourney(plan,waiting,courier,remoteUnknownZone,localHandIn,localContact)
+    function pane:PaintCatalogJourney(plan,waiting,courier,remoteUnknownZone,localHandIn,localContact,groupUnverified)
         local width=self:GetWidth()
         local compact=width<490
         local body,note=compact and 77 or 62,compact and 86 or 67
@@ -10813,6 +10813,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         place(self.action,self,15,y,159,28)
         self.catalogJourney=true
         self.tag:SetText(courier and "ALREADY IN YOUR LOG / READY"
+            or groupUnverified and "RECORDED GROUP QUEST"
             or plan.object and "LEVELING PLAN / RECORDED OBJECT" or "LEVELING PLAN / RECORDED START")
         self.title:SetText(courier and "Hand in elsewhere" or "Leveling option: "..plan.zone)
         local summary
@@ -13382,7 +13383,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     function comparison:CatalogJourney(areas,s)
         if not frame:CatalogJourneyScope(s) then return end
         local tag=Enum and Enum.QuestTag and Enum.QuestTag.Group
-        local solo=ordinary(tag) and tag==1 and s==w.result and s.size==1 and w.size==1
+        local groupTag=ordinary(tag) and tag==1
+        local solo=groupTag and s==w.result and s.size==1 and w.size==1
             and s.listedQuestCount==0 and s.pendingLogSlots==0
             and (w.partyAuto==false or w.partyAuto==true and s.levelingCatalogSolo==true)
         if self.catalogJourneySnapshot==s and self.catalogJourneyAreas==areas and self.catalogJourneySolo==solo then
@@ -13463,9 +13465,22 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             recordedFollowupID=best.id
             best,quest,prerequisite=nil,nil,nil
         end
+        local taggedScout
+        if groupTag and best and quest and not area.here and not requiredFirst
+            and (best.id==96085 or best.id==96255) and availableRecorded(best,quest)
+            and not (s.retiredPending and s.retiredPending[best.id]) then
+            local d,g=AT.ForeverLevelGuideQuests[best.id],quest.giver
+            if d and d[4]==tag and d[9]==best.name and g and g.map==area.map and g.name==best.giver
+                and (best.id==96085 and area.map==2548 and d[3]==16591 and best.name=="Upstream Contamination"
+                    and best.giver=="Sister Rowland" and g.entity==262031 and g.npc==262031 and not best.recordedObject
+                    or best.id==96255 and area.map==2482 and d[3]==616 and best.name=="Amalgamated Marrow"
+                    and best.giver=="Bone Pile" and g.entity==652449 and best.recordedObject) then
+                taggedScout=true
+            end
+        end
         local nearby=not area.here and stats[s.currentPlaceID]
         local alternate=nearby and nearby.starts>0 and safeTitle(s.currentPlaceName)
-        local plan={zone=area.name,actor=best and best.giver,quest=best and best.name,
+        local plan={zone=area.name,actor=best and best.giver,quest=best and best.name,taggedScout=taggedScout,
             id=best and best.id,prerequisite=prerequisite,
             requiredFirst=requiredFirst,requiredFirstID=requiredFirstID,recordedFollowupID=recordedFollowupID,
             count=stats[area.id].starts,here=area.here==true,blocked=blocked,uncertain=uncertain,soloGroup=soloGroup,
@@ -17302,8 +17317,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                                     and type(contact.actor)=="string" and type(contact.quest)=="string"
                                     and #contact.actor+#contact.quest<=64 then localContact=contact end
                             end
+                            local groupUnverified=scoutRecovery=="scout" and catalog.taggedScout==true
+                                and w.partyAuto==true and s.levelingCatalogGroupUnreadable==true
+                                and s.listedQuestCount==0 and s.pendingLogSlots==0 and not s.localStarterUnreadable
+                                and stamp and stamp.recordedScoutGroup71542==true and stamp.rawMapID==s.currentMap
+                                and not (cue or localHandIn or courier or stalledWork or reputationWork or recentProjected
+                                    or frame.mainTurnIn or frame.nearbyExteriorPrep or w:HasQueuedGuideCensus())
                             emptyPane:PaintCatalogJourney(catalog,waiting,courier and not
-                                (stalledWork or reputationWork or recentProjected) and courier or nil,cue,localHandIn,localContact)
+                                (stalledWork or reputationWork or recentProjected) and courier or nil,cue,localHandIn,localContact,groupUnverified)
                         end
                     end
                 end

@@ -3662,6 +3662,11 @@ function AT.ReadLevelGuideNearbyParty(snapshot)
         and stamp.rawMapID==safe(M and M.GetBestMapForUnit,"player")
         and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false) then return end
     local grouped=safe(IsInGroup)
+    -- Only the current recorded-card presentation uses this third result.
+    -- A known group without verified nearby members is not an unreadable group answer.
+    if grouped==nil and stamp.recordedScoutGroup71542==true and type(IsInGroup)=="function" then
+        return nil,nil,true
+    end
     -- The same native read can positively identify an ungrouped snapshot;
     -- an unreadable answer or no nearby members does not prove Solo.
     if grouped==false then return nil,true end
@@ -3892,6 +3897,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                 fieldPoints.timbermawCarriedPayout=true
                 fieldPoints.razorfenReadyStockBuild=true
                 fieldPoints.recordedFollowBrief71542=true
+                fieldPoints.recordedScoutGroup71542=true
                 -- Exact enUS current quest records (Efficient Games, CC BY 4.0;
                 -- eg-link-output-wowf ebe76f0ddf54b82c08dbe45041d953bece0995ca).
                 -- QuestXP 71542 Difficulty_0 cells are 0 for these levels:
@@ -6311,6 +6317,7 @@ function AT.BuildLevelGuide(playerLevel,size)
             and {owner=pickupOwner,guid=pickupGUID,faction=faction,level=level,rawMapID=rawCurrent,
                 recordedSearchGivers71427=fieldPoints.recordedSearchGivers71427,
                 recordedSearchPaidReferral1453=fieldPoints.recordedSearchPaidReferral1453,
+                recordedScoutGroup71542=fieldPoints.recordedScoutGroup71542,
                 recordedFollowBrief71542=fieldPoints.recordedFollowBrief71542
                     and (listedQuestIDs[92346] or listedQuestIDs[5264] or listedQuestIDs[95062]) or nil} or nil,
         -- The native API may return nothing. A readable empty list and
@@ -20084,7 +20091,8 @@ local function update(searchGiverPOI,reopenArt,searchMapPayout)
     guide.result=AT.BuildLevelGuide(nil,guide.size)
     if AT.WatchLevelingLevelAdvance then AT.WatchLevelingLevelAdvance(guide,previous) end
     if guide.partyAuto then
-        guide.result.levelingNearbyParty,guide.result.levelingCatalogSolo=AT.ReadLevelGuideNearbyParty(guide.result)
+        guide.result.levelingNearbyParty,guide.result.levelingCatalogSolo,guide.result.levelingCatalogGroupUnreadable=
+            AT.ReadLevelGuideNearbyParty(guide.result)
     end
     AT.RestoreSettledDungeonChain(guide,previous)
     render(reopenArt,searchMapPayout and searchMapPayout.source==previous and searchMapPayout or nil)
@@ -21702,7 +21710,8 @@ local function buildWindow()
             end
         end
         if self.partyAuto then
-            result.levelingNearbyParty,result.levelingCatalogSolo=AT.ReadLevelGuideNearbyParty(result)
+            result.levelingNearbyParty,result.levelingCatalogSolo,result.levelingCatalogGroupUnreadable=
+                AT.ReadLevelGuideNearbyParty(result)
         end
         local previous=self.result
         self.dungeonDossierInputEpoch=(self.dungeonDossierInputEpoch or 0)+1
@@ -23003,7 +23012,7 @@ local function buildWindow()
         end
         if event=="GROUP_ROSTER_UPDATE" then
             if searchPanel then searchPanel:ForgetSearchKeyboardResult() end
-            if w.result then w.result.levelingCatalogSolo=nil end
+            if w.result then w.result.levelingCatalogSolo,w.result.levelingCatalogGroupUnreadable=nil,nil end
             AT.InvalidateLevelingPaidUnlockTab(w)
         end
         if event=="FACTION_STANDING_CHANGED" then
