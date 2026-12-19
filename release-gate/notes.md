@@ -1,4 +1,5 @@
 ## Quest Search
-- The Key to Scholomance now opens the complete quest path for Alliance and Horde, from their Plaguelands prerequisites through the Skeleton Key turn-in.
-- Search results label the two faction versions. Required Only shows what leads to your selected step, and Show Full Chain also shows the steps after it. Call to Arms referrals are not treated as required.
-- Verified all 16 chain steps in offline Quest Search UI tests and reran the existing Hyjal prerequisite tests. No change to quest eligibility, map pins, routing, or Dungeon Browse.
+- Required Only now shows the prerequisite for the Shadowforge Key hand-in and for the last Onyxia attunement quest on both factions. Unconfirmed prerequisites, including Seal of Ascension, remain recorded order rather than requirements.
+- When you clear a different pin from Blizzard's map, Quest Search now retires its stale Replace/Confirm prompt when the cleared state is verified. If another pin appears, the replacement prompt comes back. This changes the prompt, not your waypoint or any route.
+
+Verified together in offline Quest Search UI tests. This release does not change quest availability, OpenMap behavior, or general walking routes.
