@@ -112,11 +112,25 @@ function AT.GetDungeonEntranceZone(name)
     end
 end
 local function mapInfo(map) return positive(map) and safe(M and M.GetMapInfo,map) end
-local function outdoor(map)
-    for _=1,10 do
+local function outdoor(map,checkExactGiverChart)
+    for depth=1,10 do
         if not positive(map) then return end
-        local i=mapInfo(map);local kind=field(i,"mapType")
-        if kind==3 then return map,field(i,"name") end
+        local i,reader
+        if checkExactGiverChart and depth==1 then
+            -- This same positive map key was just checked; read it once and
+            -- retain which native function supplied any exact self-match.
+            reader=M and M.GetMapInfo
+            i=safe(reader,map)
+        else i=mapInfo(map) end
+        local kind=field(i,"mapType")
+        if kind==3 then
+            local name=field(i,"name")
+            if checkExactGiverChart and depth==1 and map%1==0 and field(i,"mapID")==map
+                and validName(name) and type(reader)=="function" and plain(reader) then
+                return map,name,reader
+            end
+            return map,name
+        end
         if kind==4 then return end
         local parent=field(i,"parentMapID")
         if parent==map then return end
@@ -2272,14 +2286,15 @@ local function chooseItemStart(q,p,side)
     return {item=r[1],map=best and best[1],x=best and best[2],y=best and best[3],radius=best and best[4],areas=areas,
         sourceKind=best and best[5],source=best and best[6],sourceName=best and best[7],sourceArea=best and best[8],pickup=true}
 end
-local function chooseGiver(q,p,side,fallback)
+local function chooseGiver(q,p,side,fallback,giverOutdoor)
     local known
     local ambiguous=false
     local function consider(rows,displayOnly)
         for _,r in ipairs(rows or {}) do
             if (r[4]==0 or r[4]==side) and positive(r[1]) and validPoint(r[2],r[3]) then
-                local zoneID=outdoor(r[1]) or r[1]
-                local mapFit=zoneID==p.map or r[1]==p.artMap
+                local zoneID
+                if giverOutdoor then zoneID=giverOutdoor(r[1]) else zoneID=outdoor(r[1]) end
+                local mapFit=(zoneID or r[1])==p.map or r[1]==p.artMap
                 if not known or mapFit and not known.mapFit then
                     known={map=r[1],x=r[2],y=r[3],name=r[6],npc=r[7]~=1 and r[5] or nil,
                         entity=r[5],mapFit=mapFit,displayOnly=displayOnly}
@@ -3873,6 +3888,33 @@ function AT.BuildLevelGuide(playerLevel,size)
         if dialogQuest==2991 and stage=="progress" then fieldPoints.nekrumExteriorProgress=true end
     end
     local known,live,held,ready,candidates,nativeStarts={},{},{},{},{},{}
+    -- Build-local alongside numeric start proofs, never in results.
+    -- Only an exact, readable zone self-match for giver fit can be reused.
+    do
+        local reader=field(M,"GetMapInfo")
+        if type(pickupOwner)=="table" and validName(pickupGUID)
+            and pickupGUID:match("^Player%-%d+%-%x+$") and type(reader)=="function" then
+            local charts={}
+            local function readerStillCurrent()
+                return rawequal(reader,field(M,"GetMapInfo"))
+            end
+            nativeStarts.giverOutdoor=function(map)
+                if not charts then return outdoor(map) end
+                if not rawequal(pickupOwner,AT.char) then charts=nil;return outdoor(map) end
+                if charts[map] then
+                    if readerStillCurrent() then return map end
+                    charts=nil;return outdoor(map)
+                end
+                local zone,_,used=outdoor(map,true)
+                if used then
+                    if rawequal(used,reader) and rawequal(pickupOwner,AT.char) and readerStillCurrent() then
+                        charts[map]=true
+                    else charts=nil end
+                end
+                return zone
+            end
+        end
+    end
     local offerEvidence,nativeOfferActors={},{}
     local groupAdvice={}
     local db=AT.NQTDB or {}
@@ -5360,7 +5402,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                     -- The client often supplies no POIs for an unloaded map.
                     -- Require a faction-compatible, exact Forever start, not
                     -- just coordinates, an objective, a turn-in or Classic lore.
-                    local giver=chooseGiver(q,p,side)
+                    local giver=chooseGiver(q,p,side,nil,nativeStarts.giverOutdoor)
                     if giver and not giver.startReference and positive(giver.map) and validPoint(giver.x,giver.y)
                         and positive(giver.entity) then
                         recordedGiver=giver
@@ -5515,7 +5557,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                         score.levelingRecordedGroup=p.kind=="zone" and hint==0 and projectedOwner
                             and d and d[4]==1 and d[1]==minLevel and status=="Pick up" and true or nil
                     end
-                    if not h then score.giver=recordedGiver or carriedLead or chooseGiver(q,p,side,nativeStarts[q] or observedStarts[q]) end
+                    if not h then score.giver=recordedGiver or carriedLead or chooseGiver(q,p,side,nativeStarts[q] or observedStarts[q],nativeStarts.giverOutdoor) end
                     local check=projectedOwner and recordedGiver and AT.LevelGuideProjectedChapterChecks[q]
                     if check and check[13] and check[13]~=projectedOwner then check=nil end
                     local anchor=p
