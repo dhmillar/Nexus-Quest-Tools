@@ -1,248 +1,66 @@
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -3662,6 +3662,11 @@
-         and stamp.rawMapID==safe(M and M.GetBestMapForUnit,"player")
-         and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false) then return end
-     local grouped=safe(IsInGroup)
-+    -- Only the current recorded-card presentation uses this third result.
-+    -- A known group without verified nearby members is not an unreadable group answer.
-+    if grouped==nil and stamp.recordedScoutGroup71542==true and type(IsInGroup)=="function" then
-+        return nil,nil,true
-+    end
-     -- The same native read can positively identify an ungrouped snapshot;
-     -- an unreadable answer or no nearby members does not prove Solo.
-     if grouped==false then return nil,true end
-@@ -3892,6 +3897,7 @@
-                 fieldPoints.timbermawCarriedPayout=true
-                 fieldPoints.razorfenReadyStockBuild=true
-                 fieldPoints.recordedFollowBrief71542=true
-+                fieldPoints.recordedScoutGroup71542=true
-                 -- Exact enUS current quest records (Efficient Games, CC BY 4.0;
-                 -- eg-link-output-wowf ebe76f0ddf54b82c08dbe45041d953bece0995ca).
-                 -- QuestXP 71542 Difficulty_0 cells are 0 for these levels:
-@@ -6311,6 +6317,7 @@
-             and {owner=pickupOwner,guid=pickupGUID,faction=faction,level=level,rawMapID=rawCurrent,
-                 recordedSearchGivers71427=fieldPoints.recordedSearchGivers71427,
-                 recordedSearchPaidReferral1453=fieldPoints.recordedSearchPaidReferral1453,
-+                recordedScoutGroup71542=fieldPoints.recordedScoutGroup71542,
-                 recordedFollowBrief71542=fieldPoints.recordedFollowBrief71542
-                     and (listedQuestIDs[92346] or listedQuestIDs[5264] or listedQuestIDs[95062]) or nil} or nil,
-         -- The native API may return nothing. A readable empty list and
-@@ -20084,7 +20091,8 @@
-     guide.result=AT.BuildLevelGuide(nil,guide.size)
-     if AT.WatchLevelingLevelAdvance then AT.WatchLevelingLevelAdvance(guide,previous) end
-     if guide.partyAuto then
--        guide.result.levelingNearbyParty,guide.result.levelingCatalogSolo=AT.ReadLevelGuideNearbyParty(guide.result)
-+        guide.result.levelingNearbyParty,guide.result.levelingCatalogSolo,guide.result.levelingCatalogGroupUnreadable=
-+            AT.ReadLevelGuideNearbyParty(guide.result)
-     end
-     AT.RestoreSettledDungeonChain(guide,previous)
-     render(reopenArt,searchMapPayout and searchMapPayout.source==previous and searchMapPayout or nil)
-@@ -21702,7 +21710,8 @@
+diff --git a/NQT/LevelGuideQuestSearchData.lua b/NQT/LevelGuideQuestSearchData.lua
+--- a/NQT/LevelGuideQuestSearchData.lua
++++ b/NQT/LevelGuideQuestSearchData.lua
+@@ -596,6 +596,33 @@
              end
          end
-         if self.partyAuto then
--            result.levelingNearbyParty,result.levelingCatalogSolo=AT.ReadLevelGuideNearbyParty(result)
-+            result.levelingNearbyParty,result.levelingCatalogSolo,result.levelingCatalogGroupUnreadable=
-+                AT.ReadLevelGuideNearbyParty(result)
-         end
-         local previous=self.result
-         self.dungeonDossierInputEpoch=(self.dungeonDossierInputEpoch or 0)+1
-@@ -23003,7 +23012,7 @@
-         end
-         if event=="GROUP_ROSTER_UPDATE" then
-             if searchPanel then searchPanel:ForgetSearchKeyboardResult() end
--            if w.result then w.result.levelingCatalogSolo=nil end
-+            if w.result then w.result.levelingCatalogSolo,w.result.levelingCatalogGroupUnreadable=nil,nil end
-             AT.InvalidateLevelingPaidUnlockTab(w)
-         end
-         if event=="FACTION_STANDING_CHANGED" then
-diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -10802,7 +10802,7 @@
-         self.action:SetShown(hasZones)
-         return catalogFallback,recentProjected
      end
--    function pane:PaintCatalogJourney(plan,waiting,courier,remoteUnknownZone,localHandIn,localContact)
-+    function pane:PaintCatalogJourney(plan,waiting,courier,remoteUnknownZone,localHandIn,localContact,groupUnverified)
-         local width=self:GetWidth()
-         local compact=width<490
-         local body,note=compact and 77 or 62,compact and 86 or 67
-@@ -10813,6 +10813,7 @@
-         place(self.action,self,15,y,159,28)
-         self.catalogJourney=true
-         self.tag:SetText(courier and "ALREADY IN YOUR LOG / READY"
-+            or groupUnverified and "RECORDED GROUP QUEST"
-             or plan.object and "LEVELING PLAN / RECORDED OBJECT" or "LEVELING PLAN / RECORDED START")
-         self.title:SetText(courier and "Hand in elsewhere" or "Leveling option: "..plan.zone)
-         local summary
-@@ -13382,7 +13383,8 @@
-     function comparison:CatalogJourney(areas,s)
-         if not frame:CatalogJourneyScope(s) then return end
-         local tag=Enum and Enum.QuestTag and Enum.QuestTag.Group
--        local solo=ordinary(tag) and tag==1 and s==w.result and s.size==1 and w.size==1
-+        local groupTag=ordinary(tag) and tag==1
-+        local solo=groupTag and s==w.result and s.size==1 and w.size==1
-             and s.listedQuestCount==0 and s.pendingLogSlots==0
-             and (w.partyAuto==false or w.partyAuto==true and s.levelingCatalogSolo==true)
-         if self.catalogJourneySnapshot==s and self.catalogJourneyAreas==areas and self.catalogJourneySolo==solo then
-@@ -13463,9 +13465,22 @@
-             recordedFollowupID=best.id
-             best,quest,prerequisite=nil,nil,nil
-         end
-+        local taggedScout
-+        if groupTag and best and quest and not area.here and not requiredFirst
-+            and (best.id==96085 or best.id==96255) and availableRecorded(best,quest)
-+            and not (s.retiredPending and s.retiredPending[best.id]) then
-+            local d,g=AT.ForeverLevelGuideQuests[best.id],quest.giver
-+            if d and d[4]==tag and d[9]==best.name and g and g.map==area.map and g.name==best.giver
-+                and (best.id==96085 and area.map==2548 and d[3]==16591 and best.name=="Upstream Contamination"
-+                    and best.giver=="Sister Rowland" and g.entity==262031 and g.npc==262031 and not best.recordedObject
-+                    or best.id==96255 and area.map==2482 and d[3]==616 and best.name=="Amalgamated Marrow"
-+                    and best.giver=="Bone Pile" and g.entity==652449 and best.recordedObject) then
-+                taggedScout=true
++    -- Verified Forever AND dependencies for two current Search branches.
++    -- Require each exact catalog identity; archived rows do not qualify.
++    do
++        local groups={
++            {16651,"ffffffffffffffff",35,93041,"Facing the Truth",38,0,
++                93035,"Ravaging Ravagers",38,35,93037,"Outing Outcasts",40,35},
++            {11,"55155555b1354c4d",22,98291,"Death to the Dragonmaw",30,1,
++                98245,"Razormaw Needling",29,21,98246,"Trying Times",29,21},
++        }
++        for _,v in ipairs(groups) do
++            local function exact(q,name,level,min,tag)
++                local row,record=byID[q],base[q]
++                return row and row.source=="catalog" and row.title==name and record
++                    and record[1]==min and record[2]==level and record[3]==v[1]
++                    and record[4]==tag and record[5]==v[2] and record[9]==name
++            end
++            local to,left,right=v[4],v[8],v[12]
++            if exact(to,v[5],v[6],v[3],v[7])
++                and exact(left,v[9],v[10],v[11],0)
++                and exact(right,v[13],v[14],v[15],0) then
++                for _,from in ipairs({left,right}) do
++                    prerequisite(from,to,"hard_all")
++                    observedPaid[from..":"..to]=true
++                end
 +            end
 +        end
-         local nearby=not area.here and stats[s.currentPlaceID]
-         local alternate=nearby and nearby.starts>0 and safeTitle(s.currentPlaceName)
--        local plan={zone=area.name,actor=best and best.giver,quest=best and best.name,
-+        local plan={zone=area.name,actor=best and best.giver,quest=best and best.name,taggedScout=taggedScout,
-             id=best and best.id,prerequisite=prerequisite,
-             requiredFirst=requiredFirst,requiredFirstID=requiredFirstID,recordedFollowupID=recordedFollowupID,
-             count=stats[area.id].starts,here=area.here==true,blocked=blocked,uncertain=uncertain,soloGroup=soloGroup,
-@@ -17302,8 +17317,14 @@
-                                     and type(contact.actor)=="string" and type(contact.quest)=="string"
-                                     and #contact.actor+#contact.quest<=64 then localContact=contact end
-                             end
-+                            local groupUnverified=scoutRecovery=="scout" and catalog.taggedScout==true
-+                                and w.partyAuto==true and s.levelingCatalogGroupUnreadable==true
-+                                and s.listedQuestCount==0 and s.pendingLogSlots==0 and not s.localStarterUnreadable
-+                                and stamp and stamp.recordedScoutGroup71542==true and stamp.rawMapID==s.currentMap
-+                                and not (cue or localHandIn or courier or stalledWork or reputationWork or recentProjected
-+                                    or frame.mainTurnIn or frame.nearbyExteriorPrep or w:HasQueuedGuideCensus())
-                             emptyPane:PaintCatalogJourney(catalog,waiting,courier and not
--                                (stalledWork or reputationWork or recentProjected) and courier or nil,cue,localHandIn,localContact)
-+                                (stalledWork or reputationWork or recentProjected) and courier or nil,cue,localHandIn,localContact,groupUnverified)
-                         end
-                     end
-                 end
-diff --git a/NQT/LevelGuideQuestSearch.lua b/NQT/LevelGuideQuestSearch.lua
---- a/NQT/LevelGuideQuestSearch.lua
-+++ b/NQT/LevelGuideQuestSearch.lua
-@@ -978,6 +978,16 @@
-     local resultsNav=font(left,"",muted);resultsNav:SetJustifyH("CENTER")
-     local rows,branches,zoneRows={},{},{}
-     pane.resultRows,pane.branchRows,pane.zoneRows=rows,branches,zoneRows
-+    local hoveredRecordRow
-+    local function retireReboundTooltip(frame,before,after)
-+        -- A wheel repaint can reuse the widget under a stationary pointer.
-+        -- Do not keep explaining the previous quest or touch a foreign tip.
-+        if hoveredRecordRow~=frame or not (before and before.id) then return end
-+        if after and before.id==after.id and before.title==after.title and before.zoneLabel==after.zoneLabel
-+            and before.source==after.source and before.observedBuild==after.observedBuild then return end
-+        hoveredRecordRow=nil
-+        hideTip(frame)
 +    end
-     local chainKicker=font(right,"RECORDED QUEST CHAIN",gold)
-     local proofKey=command(right,"Links",function() end)
-     pane.linkLegend=proofKey
-@@ -2103,6 +2113,7 @@
-             if changed then self:RefreshResults() end
-         else
-             search:ClearFocus()
-+            if hoveredRecordRow and hoveredRecordRow.quest then hoveredRecordRow=nil end
-             for _,f in ipairs(rows) do hideTip(f) end
-             self:PaintGiver()
+     -- Blackmaw Hold: the published OR list spans two different faction
+     -- versions. Native 71542 masks and direct handoffs leave exactly one
+     -- same-faction predecessor for each current Search record.
+@@ -617,6 +644,25 @@
          end
-@@ -2130,15 +2141,22 @@
-         f.rule=fill(f,"BORDER",gold)
-         f:SetScript("OnEnter",function(self)
-             local q=self.quest
--            if q then tip(self,q.title,q.zoneLabel.."  /  #"..q.id..witness(q)) end
-+            if q and GameTooltip then
-+                tip(self,q.title,q.zoneLabel.."  /  #"..q.id..witness(q))
-+                hoveredRecordRow=self
+         blackmawRequired(92345,92344,"55155555b1354c4d") -- Alliance
+         blackmawRequired(92346,92343,"aa2aaaaa4e0ab3b2") -- Horde
++    end
++    -- Search-only Riverglades AND requirement. The v1.1.14 Forever
++    -- authored group and original turn-in/offer/absence traces agree.
++    -- These records do not authorize an offer, party action or route.
++    do
++        local function headsRow(q,name,level,tag)
++            local row,record=byID[q],base[q]
++            return row and row.source=="catalog" and row.title==name
++                and record and record[1]==36 and record[2]==level and record[3]==16591
++                and record[4]==tag and record[5]=="55155555b1354c4d" and record[9]==name
++        end
++        if headsRow(95562,"Cut Off the Heads",41,1)
++            and headsRow(95642,"Abominable Magics",40,0)
++            and headsRow(95643,"Indiscriminate Purge",40,0) then
++            for _,from in ipairs({95642,95643}) do
++                prerequisite(from,95562,"hard_all")
++                observedPaid[from..":95562"]=true
 +            end
-         end)
--        f:SetScript("OnLeave",hideTip)
-+        f:SetScript("OnLeave",function(self)
-+            if hoveredRecordRow==self then hoveredRecordRow=nil end
-+            hideTip(self)
-+        end)
-         return f
-     end
-     function pane:HideSearchChainPaidTip()
-         local f=self.searchChainPaidTip
-         if not f then return end
-         self.searchChainPaidTip=nil
-+        if hoveredRecordRow==f then hoveredRecordRow=nil end
-         hideTip(f)
-     end
-     local function newBranch()
-@@ -2195,9 +2213,11 @@
-                     pane.searchChainPaidTip=self
-                 end
-                 tip(self,q.title,body)
-+                if GameTooltip then hoveredRecordRow=self end
-             end
-         end)
-         f:SetScript("OnLeave",function(self)
-+            if hoveredRecordRow==self then hoveredRecordRow=nil end
-             if pane.searchChainPaidTip==self then pane.searchChainPaidTip=nil end
-             hideTip(self)
-         end)
-@@ -2417,6 +2437,7 @@
-             local r=rows[i]
-             if not r then r=newResult();rows[i]=r end
-             local hit=picks[i]
-+            if hoveredRecordRow==r then retireReboundTooltip(r,r.quest,hit) end
-             r.quest=hit;r:SetShown(hit~=nil)
-             if hit then
-                 local width,h=self.leftW-18,40
-@@ -2459,7 +2480,11 @@
-                 priorZone=hit.zoneKey
-             end
-         end
--        for i=self.resultCap+1,#rows do rows[i].quest=nil;rows[i]:Hide() end
-+        for i=self.resultCap+1,#rows do
-+            local r=rows[i]
-+            if hoveredRecordRow==r then retireReboundTooltip(r,r.quest,nil) end
-+            r.quest=nil;r:Hide()
 +        end
-         local repaintCurrent=keyboardRepaint==resume
-         if repaintCurrent then keyboardRepaint=nil end
-         if repaintCurrent and keyboardReceiptScope(resume,q) and complete and self.resultTotal==resume.total
-@@ -2887,6 +2912,7 @@
-             local f=branches[i]
-             if not f then f=newBranch();branches[i]=f end
-             local row=view.rows[i+self.treeOffset]
-+            if hoveredRecordRow==f then retireReboundTooltip(f,f.row,row) end
-             f.row=row;f:SetShown(row~=nil)
-             if row then
-                 f:Enable()
-@@ -2942,7 +2968,11 @@
-                 end
-             else f:Disable() end
-         end
--        for i=self.treeCap+1,#branches do branches[i].row=nil;branches[i]:Hide() end
-+        for i=self.treeCap+1,#branches do
-+            local f=branches[i]
-+            if hoveredRecordRow==f then retireReboundTooltip(f,f.row,nil) end
-+            f.row=nil;f:Hide()
-+        end
-         chainStatus:SetText(visibleCount>0 and ("%d–%d of %d rows"):format(self.treeOffset+1,min(self.treeOffset+self.treeCap,visibleCount),visibleCount)
-             or "Select a quest")
-         available(chainPrev,self.treeOffset>0);available(chainNext,self.treeOffset+self.treeCap<visibleCount)
-@@ -3430,6 +3460,7 @@
-     theme.wheel(zoneMenu,function(_,d) pane:StepZones(d>0 and -1 or 1) end)
-     pane:SetScript("OnHide",function()
-         pane:HideSearchChainPaidTip()
-+        hoveredRecordRow=nil
-         pane.mapFilterReopen=nil
-         pane.foreignNativeDisplay=nil
-         clearKeyboardResult()
+     end
+     for to,links in pairs(db.QuestSearchRecordedRelations or {}) do
+         for _,link in ipairs(links) do
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -250,8 +68,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2081
-+## Version: 1.5.2082
+-## Version: 1.5.2082
++## Version: 1.5.2083
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
