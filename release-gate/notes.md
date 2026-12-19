@@ -1,5 +1,5 @@
-## Character
-- Outside combat, supported gear can show Missing Enchant or Missing Scope even when its item level is not available. An unknown item level still leaves the badge blank.
-- Weapon Skills updates when matching item data arrives for the equipped weapon, without needing a second character pane refresh.
+## Level Guide: Dungeons
+- Held quests excluded by the dungeon's recommended level range no longer look like quests that award 0 XP. True zero and existing XP estimates are unchanged.
+- When a type filter shows no quests, a prerequisite for an excluded quest is labeled Outside this filter.
 
-Verified offline with WoW Forever-shaped data. Existing verified combat labels are unchanged.
+Verified offline. No changes to XP, quest availability, dungeon entry, or routing.
