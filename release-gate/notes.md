@@ -1,6 +1,6 @@
-## Quest Search
+## Level Guide and Follow
 
-- Added five missing endgame quests by exact ID, including **The Darkness Below**, **The Wild King Must Die**, both quests named **The Darkened Glaive**, and another verified entry named **Secret of the Barrow Deeps**.
-- Corrected five misleading item-only captions. Search now names the recorded NPC for those quests without claiming the offer is currently available or removing any item behavior.
+- Restored two Razorfen turn-in prompts. When the game confirms a quest is ready and you're on the verified recipient's map, the Guide names Myriam or Sutara instead of suggesting an unconfirmed scouting trip.
+- Restored the recorded instructions for three followed quests when the game returns an empty objective-counter list: speak to Nara Wildmane, speak to Lord Maxwell, or deliver the crate to Krom’rosh. Follow still says when live counts are unavailable.
 
-The batch was verified offline. It adds no prerequisites, XP values, map pins, or travel routes.
+Verified offline with ready, held, and uncertain states. No changes to routing, map pins, XP, or scoring.
