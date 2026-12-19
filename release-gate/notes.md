@@ -1,5 +1,5 @@
-## Level Guide
-- Dungeon Browse no longer opens the wrong dungeon when a level-up or scrolling shifts the row during your click. A fresh click still opens the dungeon shown.
-- Auto and Top 10 Preview say “Could reach level N” where the projection depends on estimated XP and later XP thresholds are unknown. Totals, rankings, and verified XP are unchanged.
+## Level Guide and Quest Search
+- Quest Search and full quest chains clear the old tooltip when scrolling switches the quest under your pointer. This prevents a previous quest’s title or prerequisites showing on the new row.
+- Two recorded Auto leads in Riverglades and Mount Hyjal now show **Recorded Group Quest** when party status cannot be read. The label doesn’t claim the quest is currently offered.
 
-Verified offline. No routing changes.
+Verified offline; no routing or eligibility changes.

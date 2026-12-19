@@ -1,121 +1,248 @@
 diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -18916,10 +18916,24 @@
-     button.dungeonTrackPress=false
-     w.dungeonTrackButton=nil
- end
-+function AT.SameDungeonLocationPress(w,press,place)
-+    -- The Guide already sanitized and bound these census fields.
-+    local stamp=w.result and w.result.levelingOfferIdentity
-+    return press.valid and place and place.kind=="dungeon" and place.id==press.id
-+        and w.mode=="dungeons" and w.browseLayer:IsVisible() and press.row:IsVisible() and press.row:IsEnabled()
-+        and w.areaOffset==press.offset and (w.areaLimit or 5)==press.limit
-+        and w.selection==press.selection and w.renderedPlaceID==press.rendered
-+        and w.questKind==press.kind and w.hideHeld==press.hideHeld
-+        and w.search:GetText()==press.search and w.low:GetText()==press.low and w.high:GetText()==press.high
-+        and AT.char==press.owner and stamp and stamp.owner==press.owner and stamp.guid==press.guid
-+        and stamp.faction==press.faction and stamp.rawMapID==press.chart
-+end
- render=function(reopenArt,searchMapPayout)
-     local w=guide
-     if not w or not w:IsShown() or AT.db and AT.db.enabled==false then return end
-     local journey=w.batchView and w.batchView:IsShown()
-+    local areaPress=w.dungeonLocationPress
-+    if areaPress and (journey or w.mode~="dungeons") then areaPress.valid=false end
-     if w.dungeonChainSettlement and (journey or w.mode~="dungeons") then w.dungeonChainSettlement=nil end
-     local questSearch=not journey and w.mode=="questSearch" and w.questSearchPanel
-     if w.questSearchPanel then w.questSearchPanel:SetShown(not not questSearch) end
-@@ -19805,6 +19819,11 @@
-     art(w.art,map,not exteriorPickup and not (mixedSelection and not heldPreview) and chosen and chosen.kind=="dungeon"
-         and (not selectedHeld or not heldPreview or heldPreview==chosen.artMap),
-         dest,pinKey)
-+    if areaPress and areaPress.valid then
-+        local i=areaPress.index
-+        local place=i<=areaLimit and entries[w.areaOffset+i-1] or nil
-+        if not AT.SameDungeonLocationPress(w,areaPress,place) then areaPress.valid=false end
+@@ -3662,6 +3662,11 @@
+         and stamp.rawMapID==safe(M and M.GetBestMapForUnit,"player")
+         and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false) then return end
+     local grouped=safe(IsInGroup)
++    -- Only the current recorded-card presentation uses this third result.
++    -- A known group without verified nearby members is not an unreadable group answer.
++    if grouped==nil and stamp.recordedScoutGroup71542==true and type(IsInGroup)=="function" then
++        return nil,nil,true
 +    end
-     for i,row in ipairs(w.areas) do
-         local idx=w.areaOffset+i-1
-         local p=i<=areaLimit and entries[idx] or nil;row.place=p;row:SetShown(p~=nil)
-@@ -22520,7 +22539,12 @@
-     for _,child in ipairs({mast,hero,details,check,close,maximize}) do guideWheel(child,listWheel("quest")) end
-     w.areas={}
-     for i=1,60 do
--        local row=button(browse,"",286,32,17,-342-(i-1)*34,function(self)
-+        local row=button(browse,"",286,32,17,-342-(i-1)*34,function(self,key,down)
-+            local press=w.dungeonLocationPress
-+            if key=="LeftButton" and not down and press and press.released and press.row==self then
-+                w.dungeonLocationPress=nil
-+                if not AT.SameDungeonLocationPress(w,press,self.place) then return end
-+            end
-             if not self.place then return end
-             menu:Hide()
-             local target=self.place.id
-@@ -22533,6 +22557,39 @@
-             end
-             chooseBrowseArea(target)
-             w.selection=target;w.questOffset=1;w.selectedQuest,w.browseQuest=nil,nil;render()
-+        end)
-+        row:SetScript("OnMouseDown",function(self,key)
-+            if key~="LeftButton" then return end
-+            w.dungeonLocationPress=nil
-+            if w.mode~="dungeons" then return end
-+            local place,stamp=self.place,w.result and w.result.levelingOfferIdentity
-+            local owner=stamp and stamp.owner
-+            local guid=stamp and stamp.guid
-+            local press={row=self,valid=false}
-+            w.dungeonLocationPress=press
-+            if not (place and place.kind=="dungeon" and type(place.id)=="string"
-+                and self:IsVisible() and self:IsEnabled() and type(owner)=="table"
-+                and owner==AT.char and type(guid)=="string" and guid~="") then return end
-+            press.valid,press.id,press.index=true,place.id,i
-+            press.owner,press.guid,press.faction,press.chart=owner,guid,stamp.faction,stamp.rawMapID
-+            press.offset,press.limit,press.selection,press.rendered=w.areaOffset,w.areaLimit or 5,w.selection,w.renderedPlaceID
-+            press.kind,press.hideHeld=w.questKind,w.hideHeld
-+            press.search,press.low,press.high=w.search:GetText(),w.low:GetText(),w.high:GetText()
-+        end)
-+        row:SetScript("OnMouseUp",function(self,key,inside)
-+            local press=w.dungeonLocationPress
-+            if key~="LeftButton" or not press or press.row~=self then return end
-+            -- An outside release never supplies a Button click. Do not
-+            -- carry it into a later virtual click or deliberate new press.
-+            if inside==false or not self:IsVisible() or not self:IsEnabled() then
-+                w.dungeonLocationPress=nil
-+            else
-+                press.released=true
-+            end
-+        end)
-+        row:HookScript("OnHide",function(self)
-+            local press=w.dungeonLocationPress
-+            if press and press.row==self then press.valid=false end
-         end)
-         row.index=label(row,"GameFontHighlightSmall","",palette.gold);row.index:SetPoint("LEFT",8,0)
-         row.name=label(row,"GameFontHighlight","");row.name:SetPoint("TOPLEFT",30,-4);row.name:SetWidth(247);row.name:SetWordWrap(false)
-@@ -22882,6 +22939,10 @@
-         refreshLayout()
+     -- The same native read can positively identify an ungrouped snapshot;
+     -- an unreadable answer or no nearby members does not prove Solo.
+     if grouped==false then return nil,true end
+@@ -3892,6 +3897,7 @@
+                 fieldPoints.timbermawCarriedPayout=true
+                 fieldPoints.razorfenReadyStockBuild=true
+                 fieldPoints.recordedFollowBrief71542=true
++                fieldPoints.recordedScoutGroup71542=true
+                 -- Exact enUS current quest records (Efficient Games, CC BY 4.0;
+                 -- eg-link-output-wowf ebe76f0ddf54b82c08dbe45041d953bece0995ca).
+                 -- QuestXP 71542 Difficulty_0 cells are 0 for these levels:
+@@ -6311,6 +6317,7 @@
+             and {owner=pickupOwner,guid=pickupGUID,faction=faction,level=level,rawMapID=rawCurrent,
+                 recordedSearchGivers71427=fieldPoints.recordedSearchGivers71427,
+                 recordedSearchPaidReferral1453=fieldPoints.recordedSearchPaidReferral1453,
++                recordedScoutGroup71542=fieldPoints.recordedScoutGroup71542,
+                 recordedFollowBrief71542=fieldPoints.recordedFollowBrief71542
+                     and (listedQuestIDs[92346] or listedQuestIDs[5264] or listedQuestIDs[95062]) or nil} or nil,
+         -- The native API may return nothing. A readable empty list and
+@@ -20084,7 +20091,8 @@
+     guide.result=AT.BuildLevelGuide(nil,guide.size)
+     if AT.WatchLevelingLevelAdvance then AT.WatchLevelingLevelAdvance(guide,previous) end
+     if guide.partyAuto then
+-        guide.result.levelingNearbyParty,guide.result.levelingCatalogSolo=AT.ReadLevelGuideNearbyParty(guide.result)
++        guide.result.levelingNearbyParty,guide.result.levelingCatalogSolo,guide.result.levelingCatalogGroupUnreadable=
++            AT.ReadLevelGuideNearbyParty(guide.result)
      end
-     w:SetScript("OnHide",function()
-+        local press=w.dungeonLocationPress
-+        if press then
-+            if press.released then w.dungeonLocationPress=nil else press.valid=false end
-+        end
-         w.dungeonChainSettlement=nil
-         w.browseDormantPrep=nil
-         w.deferredSearchPayout,w.searchPayoutFromAuto=nil,nil
+     AT.RestoreSettledDungeonChain(guide,previous)
+     render(reopenArt,searchMapPayout and searchMapPayout.source==previous and searchMapPayout or nil)
+@@ -21702,7 +21710,8 @@
+             end
+         end
+         if self.partyAuto then
+-            result.levelingNearbyParty,result.levelingCatalogSolo=AT.ReadLevelGuideNearbyParty(result)
++            result.levelingNearbyParty,result.levelingCatalogSolo,result.levelingCatalogGroupUnreadable=
++                AT.ReadLevelGuideNearbyParty(result)
+         end
+         local previous=self.result
+         self.dungeonDossierInputEpoch=(self.dungeonDossierInputEpoch or 0)+1
+@@ -23003,7 +23012,7 @@
+         end
+         if event=="GROUP_ROSTER_UPDATE" then
+             if searchPanel then searchPanel:ForgetSearchKeyboardResult() end
+-            if w.result then w.result.levelingCatalogSolo=nil end
++            if w.result then w.result.levelingCatalogSolo,w.result.levelingCatalogGroupUnreadable=nil,nil end
+             AT.InvalidateLevelingPaidUnlockTab(w)
+         end
+         if event=="FACTION_STANDING_CHANGED" then
 diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
 --- a/NQT/LevelGuideBatchView.lua
 +++ b/NQT/LevelGuideBatchView.lua
-@@ -3148,7 +3148,8 @@
-     local xp=reported+estimated
-     if xp<=0 then return end
-     local gain,ending,full=read(AT.ProjectLevelGuideCurrentLevels,level,xp)
--    local projection=gain and (ending==60 and "Est. level 60" or not full and "At least level "..ending
-+    local projection=gain and (ending==60 and "Est. level 60"
-+        or not full and ((estimated>0 and "Could reach level " or "At least level ")..ending)
-         or (gain<.01 and "Est. <0.01 levels" or ("Est. +%.2f levels"):format(math.floor(gain*100)/100)))
-     return projection and (unknown>0 and projection.." from listed XP" or projection)
- end
+@@ -10802,7 +10802,7 @@
+         self.action:SetShown(hasZones)
+         return catalogFallback,recentProjected
+     end
+-    function pane:PaintCatalogJourney(plan,waiting,courier,remoteUnknownZone,localHandIn,localContact)
++    function pane:PaintCatalogJourney(plan,waiting,courier,remoteUnknownZone,localHandIn,localContact,groupUnverified)
+         local width=self:GetWidth()
+         local compact=width<490
+         local body,note=compact and 77 or 62,compact and 86 or 67
+@@ -10813,6 +10813,7 @@
+         place(self.action,self,15,y,159,28)
+         self.catalogJourney=true
+         self.tag:SetText(courier and "ALREADY IN YOUR LOG / READY"
++            or groupUnverified and "RECORDED GROUP QUEST"
+             or plan.object and "LEVELING PLAN / RECORDED OBJECT" or "LEVELING PLAN / RECORDED START")
+         self.title:SetText(courier and "Hand in elsewhere" or "Leveling option: "..plan.zone)
+         local summary
+@@ -13382,7 +13383,8 @@
+     function comparison:CatalogJourney(areas,s)
+         if not frame:CatalogJourneyScope(s) then return end
+         local tag=Enum and Enum.QuestTag and Enum.QuestTag.Group
+-        local solo=ordinary(tag) and tag==1 and s==w.result and s.size==1 and w.size==1
++        local groupTag=ordinary(tag) and tag==1
++        local solo=groupTag and s==w.result and s.size==1 and w.size==1
+             and s.listedQuestCount==0 and s.pendingLogSlots==0
+             and (w.partyAuto==false or w.partyAuto==true and s.levelingCatalogSolo==true)
+         if self.catalogJourneySnapshot==s and self.catalogJourneyAreas==areas and self.catalogJourneySolo==solo then
+@@ -13463,9 +13465,22 @@
+             recordedFollowupID=best.id
+             best,quest,prerequisite=nil,nil,nil
+         end
++        local taggedScout
++        if groupTag and best and quest and not area.here and not requiredFirst
++            and (best.id==96085 or best.id==96255) and availableRecorded(best,quest)
++            and not (s.retiredPending and s.retiredPending[best.id]) then
++            local d,g=AT.ForeverLevelGuideQuests[best.id],quest.giver
++            if d and d[4]==tag and d[9]==best.name and g and g.map==area.map and g.name==best.giver
++                and (best.id==96085 and area.map==2548 and d[3]==16591 and best.name=="Upstream Contamination"
++                    and best.giver=="Sister Rowland" and g.entity==262031 and g.npc==262031 and not best.recordedObject
++                    or best.id==96255 and area.map==2482 and d[3]==616 and best.name=="Amalgamated Marrow"
++                    and best.giver=="Bone Pile" and g.entity==652449 and best.recordedObject) then
++                taggedScout=true
++            end
++        end
+         local nearby=not area.here and stats[s.currentPlaceID]
+         local alternate=nearby and nearby.starts>0 and safeTitle(s.currentPlaceName)
+-        local plan={zone=area.name,actor=best and best.giver,quest=best and best.name,
++        local plan={zone=area.name,actor=best and best.giver,quest=best and best.name,taggedScout=taggedScout,
+             id=best and best.id,prerequisite=prerequisite,
+             requiredFirst=requiredFirst,requiredFirstID=requiredFirstID,recordedFollowupID=recordedFollowupID,
+             count=stats[area.id].starts,here=area.here==true,blocked=blocked,uncertain=uncertain,soloGroup=soloGroup,
+@@ -17302,8 +17317,14 @@
+                                     and type(contact.actor)=="string" and type(contact.quest)=="string"
+                                     and #contact.actor+#contact.quest<=64 then localContact=contact end
+                             end
++                            local groupUnverified=scoutRecovery=="scout" and catalog.taggedScout==true
++                                and w.partyAuto==true and s.levelingCatalogGroupUnreadable==true
++                                and s.listedQuestCount==0 and s.pendingLogSlots==0 and not s.localStarterUnreadable
++                                and stamp and stamp.recordedScoutGroup71542==true and stamp.rawMapID==s.currentMap
++                                and not (cue or localHandIn or courier or stalledWork or reputationWork or recentProjected
++                                    or frame.mainTurnIn or frame.nearbyExteriorPrep or w:HasQueuedGuideCensus())
+                             emptyPane:PaintCatalogJourney(catalog,waiting,courier and not
+-                                (stalledWork or reputationWork or recentProjected) and courier or nil,cue,localHandIn,localContact)
++                                (stalledWork or reputationWork or recentProjected) and courier or nil,cue,localHandIn,localContact,groupUnverified)
+                         end
+                     end
+                 end
+diff --git a/NQT/LevelGuideQuestSearch.lua b/NQT/LevelGuideQuestSearch.lua
+--- a/NQT/LevelGuideQuestSearch.lua
++++ b/NQT/LevelGuideQuestSearch.lua
+@@ -978,6 +978,16 @@
+     local resultsNav=font(left,"",muted);resultsNav:SetJustifyH("CENTER")
+     local rows,branches,zoneRows={},{},{}
+     pane.resultRows,pane.branchRows,pane.zoneRows=rows,branches,zoneRows
++    local hoveredRecordRow
++    local function retireReboundTooltip(frame,before,after)
++        -- A wheel repaint can reuse the widget under a stationary pointer.
++        -- Do not keep explaining the previous quest or touch a foreign tip.
++        if hoveredRecordRow~=frame or not (before and before.id) then return end
++        if after and before.id==after.id and before.title==after.title and before.zoneLabel==after.zoneLabel
++            and before.source==after.source and before.observedBuild==after.observedBuild then return end
++        hoveredRecordRow=nil
++        hideTip(frame)
++    end
+     local chainKicker=font(right,"RECORDED QUEST CHAIN",gold)
+     local proofKey=command(right,"Links",function() end)
+     pane.linkLegend=proofKey
+@@ -2103,6 +2113,7 @@
+             if changed then self:RefreshResults() end
+         else
+             search:ClearFocus()
++            if hoveredRecordRow and hoveredRecordRow.quest then hoveredRecordRow=nil end
+             for _,f in ipairs(rows) do hideTip(f) end
+             self:PaintGiver()
+         end
+@@ -2130,15 +2141,22 @@
+         f.rule=fill(f,"BORDER",gold)
+         f:SetScript("OnEnter",function(self)
+             local q=self.quest
+-            if q then tip(self,q.title,q.zoneLabel.."  /  #"..q.id..witness(q)) end
++            if q and GameTooltip then
++                tip(self,q.title,q.zoneLabel.."  /  #"..q.id..witness(q))
++                hoveredRecordRow=self
++            end
+         end)
+-        f:SetScript("OnLeave",hideTip)
++        f:SetScript("OnLeave",function(self)
++            if hoveredRecordRow==self then hoveredRecordRow=nil end
++            hideTip(self)
++        end)
+         return f
+     end
+     function pane:HideSearchChainPaidTip()
+         local f=self.searchChainPaidTip
+         if not f then return end
+         self.searchChainPaidTip=nil
++        if hoveredRecordRow==f then hoveredRecordRow=nil end
+         hideTip(f)
+     end
+     local function newBranch()
+@@ -2195,9 +2213,11 @@
+                     pane.searchChainPaidTip=self
+                 end
+                 tip(self,q.title,body)
++                if GameTooltip then hoveredRecordRow=self end
+             end
+         end)
+         f:SetScript("OnLeave",function(self)
++            if hoveredRecordRow==self then hoveredRecordRow=nil end
+             if pane.searchChainPaidTip==self then pane.searchChainPaidTip=nil end
+             hideTip(self)
+         end)
+@@ -2417,6 +2437,7 @@
+             local r=rows[i]
+             if not r then r=newResult();rows[i]=r end
+             local hit=picks[i]
++            if hoveredRecordRow==r then retireReboundTooltip(r,r.quest,hit) end
+             r.quest=hit;r:SetShown(hit~=nil)
+             if hit then
+                 local width,h=self.leftW-18,40
+@@ -2459,7 +2480,11 @@
+                 priorZone=hit.zoneKey
+             end
+         end
+-        for i=self.resultCap+1,#rows do rows[i].quest=nil;rows[i]:Hide() end
++        for i=self.resultCap+1,#rows do
++            local r=rows[i]
++            if hoveredRecordRow==r then retireReboundTooltip(r,r.quest,nil) end
++            r.quest=nil;r:Hide()
++        end
+         local repaintCurrent=keyboardRepaint==resume
+         if repaintCurrent then keyboardRepaint=nil end
+         if repaintCurrent and keyboardReceiptScope(resume,q) and complete and self.resultTotal==resume.total
+@@ -2887,6 +2912,7 @@
+             local f=branches[i]
+             if not f then f=newBranch();branches[i]=f end
+             local row=view.rows[i+self.treeOffset]
++            if hoveredRecordRow==f then retireReboundTooltip(f,f.row,row) end
+             f.row=row;f:SetShown(row~=nil)
+             if row then
+                 f:Enable()
+@@ -2942,7 +2968,11 @@
+                 end
+             else f:Disable() end
+         end
+-        for i=self.treeCap+1,#branches do branches[i].row=nil;branches[i]:Hide() end
++        for i=self.treeCap+1,#branches do
++            local f=branches[i]
++            if hoveredRecordRow==f then retireReboundTooltip(f,f.row,nil) end
++            f.row=nil;f:Hide()
++        end
+         chainStatus:SetText(visibleCount>0 and ("%d–%d of %d rows"):format(self.treeOffset+1,min(self.treeOffset+self.treeCap,visibleCount),visibleCount)
+             or "Select a quest")
+         available(chainPrev,self.treeOffset>0);available(chainNext,self.treeOffset+self.treeCap<visibleCount)
+@@ -3430,6 +3460,7 @@
+     theme.wheel(zoneMenu,function(_,d) pane:StepZones(d>0 and -1 or 1) end)
+     pane:SetScript("OnHide",function()
+         pane:HideSearchChainPaidTip()
++        hoveredRecordRow=nil
+         pane.mapFilterReopen=nil
+         pane.foreignNativeDisplay=nil
+         clearKeyboardResult()
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -123,8 +250,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2080
-+## Version: 1.5.2081
+-## Version: 1.5.2081
++## Version: 1.5.2082
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
