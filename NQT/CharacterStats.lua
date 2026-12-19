@@ -2,6 +2,7 @@
 -- never replace, hide, reparent, or write to a Blizzard frame or set.
 local _, AT = ...
 local UI = {}
+local eventFrame
 local MAX_STATS = 128
 local min, max, floor, abs = math.min, math.max, math.floor, math.abs
 local sides={"side","below"}
@@ -240,6 +241,36 @@ local function materialize(raw,identifier,id)
     if not (name and value) then return end
     return (name:gsub("%s*:%s*$","")),value,text(sink.tooltip2,1400),text(sink.tooltip3,1200),number(sink.numericValue)
 end
+local function insertWeaponSkills(groups,index,position,afterKey,data)
+    local bySlot,counts={},{}
+    for i=1,3 do
+        local proof=field(data,i)
+        local slot=number(field(proof,"slot"))
+        local label=text(field(proof,"label"),100)
+        local rank=number(field(proof,"rank"))
+        if (slot==16 or slot==17 or slot==18) and label and rank and rank>=0 and rank%1==0 and not bySlot[slot] then
+            bySlot[slot]={label=label,rank=rank}
+            counts[label]=(counts[label] or 0)+1
+        end
+    end
+    local section={key=equippedSkillSection,name="Weapon Skill",rows={},
+        after=afterKey}
+    local slotText={[16]=text(_G.INVTYPE_WEAPONMAINHAND) or "Main Hand",
+        [17]=text(_G.INVTYPE_WEAPONOFFHAND) or "Off Hand",[18]=text(_G.INVTYPE_RANGED) or "Ranged"}
+    for _,slot in ipairs(weaponSlots) do
+        local proof=bySlot[slot]
+        if proof then
+            local id=equippedSkillSection..":"..slot
+            local label=proof.label
+            if counts[label]>1 then label=label.." ("..slotText[slot]..")" end
+            local row={key=id,label=label,value=tostring(proof.rank),available=true,
+                detail="Current weapon skill for the equipped "..slotText[slot].." slot."}
+            section.rows[#section.rows+1]=row;index[id]=row
+        end
+    end
+    if #section.rows>0 then table.insert(groups,position,section) end
+    return #section.rows
+end
 -- Native UpdateStats has applied official class/form/rating visibility. Build
 -- a display-only list from its rows and leave its ScrollBox data provider alone.
 local function readNative(pane)
@@ -295,6 +326,7 @@ local function readNative(pane)
         local seen=(assigned[k] or 0)+1;assigned[k]=seen
         g.key=seen==1 and k or (k..":"..seen)
     end
+    local retry
     if showEquippedSkills() then
         local after
         for i,g in ipairs(groups) do
@@ -309,35 +341,11 @@ local function readNative(pane)
                 end
             end
         end
-        local data=call(AT.GetCharacterEquippedWeaponSkills)
+        local data,pending=call(AT.GetCharacterEquippedWeaponSkills)
         if type(data)=="table" then
-            local bySlot,counts={},{}
-            for i=1,3 do
-                local proof=field(data,i)
-                local slot=number(field(proof,"slot"))
-                local label=text(field(proof,"label"),100)
-                local rank=number(field(proof,"rank"))
-                if (slot==16 or slot==17 or slot==18) and label and rank and rank>=0 and rank%1==0 and not bySlot[slot] then
-                    bySlot[slot]={label=label,rank=rank}
-                    counts[label]=(counts[label] or 0)+1
-                end
-            end
-            local section={key=equippedSkillSection,name="Weapon Skill",rows={},
-                after=after and groups[after].key}
-            local slotText={[16]=text(_G.INVTYPE_WEAPONMAINHAND) or "Main Hand",
-                [17]=text(_G.INVTYPE_WEAPONOFFHAND) or "Off Hand",[18]=text(_G.INVTYPE_RANGED) or "Ranged"}
-            for _,slot in ipairs(weaponSlots) do
-                local proof=bySlot[slot]
-                if proof then
-                    local id=equippedSkillSection..":"..slot
-                    local label=proof.label
-                    if counts[label]>1 then label=label.." ("..slotText[slot]..")" end
-                    local row={key=id,label=label,value=tostring(proof.rank),available=true,
-                        detail="Current weapon skill for the equipped "..slotText[slot].." slot."}
-                    section.rows[#section.rows+1]=row;index[id]=row;found=found+1
-                end
-            end
-            if #section.rows>0 then table.insert(groups,(after or #groups)+1,section) end
+            local position,afterKey=(after or #groups)+1,after and groups[after].key
+            found=found+insertWeaponSkills(groups,index,position,afterKey,data)
+            if type(pending)=="table" then retry={pending=pending,data=data,position=position,after=afterKey} end
         end
     end
     if type(catalog)=="table" then
@@ -358,7 +366,7 @@ local function readNative(pane)
             end
         end
     end
-    return groups,index,found
+    return groups,index,found,retry
 end
 
 local function rect(parent,layer,color)
@@ -483,7 +491,13 @@ local function button(parent,caption,callback,highlight)
     b:SetScript("OnLeave",function(self) fill(self.bg,highlight and active or card) end)
     return b
 end
+local function clearWeaponLoad()
+    if not UI.weaponLoad then return end
+    UI.weaponLoad=nil
+    if eventFrame then eventFrame:UnregisterEvent("ITEM_DATA_LOAD_RESULT") end
+end
 local function release(keepChrome)
+    clearWeaponLoad()
     for _,p in pairs(UI.panels or {}) do
         for _,f in ipairs(p.cards) do
             hideTip(f);hideTip(f.check)
@@ -528,6 +542,7 @@ end
 
 local function parkClosedProjection()
     if not UI.character or call(UI.character.IsShown,UI.character)~=false then return false end
+    clearWeaponLoad()
     local version,build=call(GetBuildInfo)
     build=tonumber(build)
     if version~="1.60.1" or (build~=71427 and build~=71542) then return false end
@@ -1878,6 +1893,7 @@ refresh=function(nativeUpdated)
     if not isEnabled() or UI.refreshing then return end
     local combat=combatState()
     if combat~=false then
+        clearWeaponLoad()
         if combat~=true or not keepCombatProjection() then release() end
         return
     end
@@ -1910,13 +1926,19 @@ refresh=function(nativeUpdated)
     -- callback can repeat with the same table, so it forces a fresh read.
     if not nativeUpdated and UI.groups and raw==UI.raw and UI.equippedSkillOption==equipment then repaint();return end
     UI.refreshing=true
-    local groups,index,live=readNative(UI.stock)
+    clearWeaponLoad()
+    local groups,index,live,retry=readNative(UI.stock)
     if groups then
         if not UI.panel then create(UI.stock,"side") end
         UI.groups,UI.index,UI.live,UI.raw,UI.equippedSkillOption=groups,index,live,raw,equipment
         invalidate()
         UI.panel:Show()
         repaint()
+        if retry and eventFrame and UI.groups==groups and visible(UI.panel) then
+            retry.owner,retry.guid,retry.raw,retry.groups=o,g,raw,groups
+            UI.weaponLoad=retry
+            eventFrame:RegisterEvent("ITEM_DATA_LOAD_RESULT")
+        end
     else
         release(true);showGear();showStockButton()
     end
@@ -1973,8 +1995,31 @@ local function attach()
     return true
 end
 
-local eventFrame
-local function event(_,ev,name)
+local function settleWeaponLoad(itemID,ok)
+    local retry=UI.weaponLoad
+    if not (retry and number(itemID)==retry.pending.id and plain(ok) and ok==true) then return end
+    clearWeaponLoad()
+    if UI.refreshing or not showEquippedSkills() or combatState()~=false then return end
+    local p,ch,paper,pane=exactProjection()
+    if not (p and visible(p) and visible(ch) and visible(paper) and visible(pane)
+        and UI.owner==retry.owner and UI.guid==retry.guid
+        and UI.groups==retry.groups and field(pane,"elementData")==retry.raw) then return end
+    local proof=call(AT.ResolveCharacterEquippedWeaponSkill,retry.pending)
+    if type(proof)~="table" or field(proof,"slot")~=retry.pending.slot then return end
+    local section=UI.groups[retry.position]
+    if section and section.key==equippedSkillSection then
+        for _,row in ipairs(section.rows) do UI.index[row.key]=nil end
+        UI.live=UI.live-#section.rows
+        table.remove(UI.groups,retry.position)
+    end
+    -- This is our same projection, with one freshly verified skill; do not
+    -- call native stat formatters or reread the other equipped slots.
+    retry.data[#retry.data+1]=proof
+    UI.live=UI.live+insertWeaponSkills(UI.groups,UI.index,retry.position,retry.after,retry.data)
+    invalidate();repaint()
+end
+local function event(_,ev,name,ok)
+    if ev=="ITEM_DATA_LOAD_RESULT" then settleWeaponLoad(name,ok);return end
     if ev=="ADDON_LOADED" and name~="Blizzard_UIPanels_Game" then return end
     if ev=="PLAYER_REGEN_DISABLED" then UI.combatEvent=true;refresh();return end
     if ev=="PLAYER_REGEN_ENABLED" then
@@ -1984,7 +2029,7 @@ local function event(_,ev,name)
     if ev=="SKILL_LINES_CHANGED" or ev=="PLAYER_EQUIPMENT_CHANGED" then
         if ev=="PLAYER_EQUIPMENT_CHANGED" and name~=16 and name~=17 and name~=18 then return end
         local combat=combatState()
-        if combat==true then invalidateCombatWeaponRows(ev=="PLAYER_EQUIPMENT_CHANGED" and name or nil)
+        if combat==true then clearWeaponLoad();invalidateCombatWeaponRows(ev=="PLAYER_EQUIPMENT_CHANGED" and name or nil)
         elseif combat==false and showEquippedSkills() and canOverlay() and not UI.stockMode then refresh(true)
         elseif UI.closedProjection then release() end
         return
@@ -2018,6 +2063,7 @@ function AT.RefreshCharacterStats()
         eventFrame:RegisterEvent("SKILL_LINES_CHANGED")
         eventFrame:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
     else
+        clearWeaponLoad()
         eventFrame:UnregisterEvent("SKILL_LINES_CHANGED")
         eventFrame:UnregisterEvent("PLAYER_EQUIPMENT_CHANGED")
     end

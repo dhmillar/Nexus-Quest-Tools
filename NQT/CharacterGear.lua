@@ -63,7 +63,7 @@ local function knownRules(extension)
     if version~="1.60.1" then return false end
     local n=tonumber(build)
     if supportedBuilds[n] then return true end
-    if extension and extension[n] then return true,true end
+    if extension and extension[n] then return true,true,n end
     return false,nil,n
 end
 local function itemPayload(link)
@@ -142,7 +142,7 @@ local function named71542Tooltip(info,id,name)
     end
     return body
 end
-local function current71542Enchant(token,link,id,info)
+local function current71542Enchant(token,link,id,info,requireHyperlink)
     local weapon=token=="MainHandSlot" or token=="SecondaryHandSlot"
     local ranged=token=="RangedSlot"
     local bucket=armorTargets[token]
@@ -154,7 +154,7 @@ local function current71542Enchant(token,link,id,info)
     -- A present hyperlink may not be bypassed by guessing from another field.
     if witness~=nil then
         if empty71542Payload(witness)~=payload then return end
-    elseif not text(guid) or #guid>64 or not guid:match("^Item%-%d+%-%d+%-%x+$") then return end
+    elseif requireHyperlink or not text(guid) or #guid>64 or not guid:match("^Item%-%d+%-%d+%-%x+$") then return end
     local c=C_Item
     local reported,_,_,inventory,_,class,sub=safe(c and c.GetItemInfoInstant,link)
     if reported~=id then return end
@@ -693,9 +693,18 @@ local function eligible(token,link,iLevel,id,exactItem)
     end
     return false
 end
-local function weaponSkill(token,link,id,memo)
+local function weaponInstant(ok,...)
+    if not ok then return end
+    if select("#",...)==0 then return nil,nil,nil,nil,nil,nil,nil,true end
+    local a,b,c,d,e,f,g=...
+    return own(a),own(b),own(c),own(d),own(e),own(f),own(g)
+end
+local function weaponSkill(token,link,id,memo,allowReceipt)
     if token~="MainHandSlot" and token~="SecondaryHandSlot" and token~="RangedSlot" then return end
-    local reported,_,_,loc,_,class,sub=safe(C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant,link)
+    local fn=C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
+    if type(fn)~="function" then return end
+    local reported,_,_,loc,_,class,sub,noResult=weaponInstant(pcall(fn,link))
+    if allowReceipt and noResult then return nil,true end
     local line=weaponSkillLines[sub]
     if reported~=id or class~=2 or not line then return end
     if token=="RangedSlot" then
@@ -716,20 +725,51 @@ local function weaponSkill(token,link,id,memo)
     return value
 end
 local equippedWeaponSlots={{16,"MainHandSlot"},{17,"SecondaryHandSlot"},{18,"RangedSlot"}}
+local function retryableWeaponLink(link)
+    -- Only a whole, bounded equipped hyperlink can bind the follow-up.
+    local payload=link:match("^|cnIQ%d+:?|Hitem:(%d+:[%d:%-]*)|h%[[^|]+%]|h|r$")
+        or link:match("^|c%x%x%x%x%x%x%x%x|Hitem:(%d+:[%d:%-]*)|h%[[^|]+%]|h|r$")
+    if not payload or #payload>512 then return false end
+    local _,fields=payload:gsub(":",":")
+    return fields>=12 and fields<=63
+end
 function AT.GetCharacterEquippedWeaponSkills()
     local out={}
-    if not knownRules(equippedWeaponSkillBuilds) then return out end
-    local memo={}
+    local supported,_,build=knownRules(equippedWeaponSkillBuilds)
+    if not supported then return out end
+    local memo,receipt={},nil
     for _,slot in ipairs(equippedWeaponSlots) do
         local native=safe(GetInventorySlotInfo,slot[2])
         if native==nil or native==slot[1] then
             local link=safe(GetInventoryItemLink,"player",slot[1])
             local id=itemPayload(link)
-            local known=id and weaponSkill(slot[2],link,id,memo)
-            if known then out[#out+1]={slot=slot[1],label=known.label,rank=known.rank} end
+            if id then
+                local known,pending=weaponSkill(slot[2],link,id,memo,build==71542 and native==slot[1])
+                if known then out[#out+1]={slot=slot[1],label=known.label,rank=known.rank}
+                elseif pending and retryableWeaponLink(link) then
+                    -- Two unresolved slots are not this one-item retry.
+                    receipt=receipt==nil and {slot=slot[1],id=id,link=link} or false
+                end
+            end
         end
     end
-    return out
+    return out,receipt
+end
+function AT.ResolveCharacterEquippedWeaponSkill(receipt)
+    local slotID,id,wanted=field(receipt,"slot"),field(receipt,"id"),field(receipt,"link")
+    if not (integer(slotID,18) and integer(id,2147483647) and text(wanted)) then return end
+    local supported,_,build=knownRules(equippedWeaponSkillBuilds)
+    if not supported or build~=71542 then return end
+    for _,slot in ipairs(equippedWeaponSlots) do
+        if slot[1]==slotID then
+            if safe(GetInventorySlotInfo,slot[2])~=slot[1] then return end
+            local link=safe(GetInventoryItemLink,"player",slot[1])
+            if link~=wanted or itemPayload(link)~=id then return end
+            local known=weaponSkill(slot[2],link,id,{})
+            if known then return {slot=slot[1],label=known.label,rank=known.rank} end
+            return
+        end
+    end
 end
 local function scopeTarget(link,id,iLevel)
     if not iLevel then return false end
@@ -782,12 +822,23 @@ local function enchantData(slot,id,verifyAbsence,capture)
     end
     return #labels>0 and table.concat(labels,"\n") or nil,(n and n<=4) and n or nil,permanent,verified==true,capture and info or nil
 end
-local function liveItemLevel(slot,link)
-    local level
+local function itemLevelRead(requireAbsence,fn,...)
+    if not requireAbsence then local value=safe(fn,...);return value end
+    if type(fn)~="function" then return end
+    local ok,value,preview,sparse=pcall(fn,...)
+    if ok and plain(value) then
+        return value,value==nil and plain(preview) and preview==nil and plain(sparse) and sparse==nil
+    end
+end
+local function liveItemLevel(slot,link,requireAbsence)
+    local level,noCurrent,noDetail
     local at=safe(ItemLocation and ItemLocation.CreateFromEquipmentSlot,ItemLocation,slot)
-    if at then level=safe(C_Item and C_Item.GetCurrentItemLevel,at) end
-    if not integer(level,9999) then level=safe(C_Item and C_Item.GetDetailedItemLevelInfo or GetDetailedItemLevelInfo,link) end
+    if at then level,noCurrent=itemLevelRead(requireAbsence,C_Item and C_Item.GetCurrentItemLevel,at) end
+    if not integer(level,9999) then
+        level,noDetail=itemLevelRead(requireAbsence,C_Item and C_Item.GetDetailedItemLevelInfo or GetDetailedItemLevelInfo,link)
+    end
     if integer(level,9999) then return level end
+    return nil,noCurrent==true and noDetail==true
 end
 local function gearOwner()
     local guid=safe(UnitGUID,"player")
@@ -820,7 +871,7 @@ local function paintCombat(slotID)
     for _,ui in pairs(displays) do
         local peer=ui.peer
         if not slotID or ui.slotID==slotID or peer and peer.slotID==slotID then
-            if sameSlot(ui) and (not peer or sameSlot(peer)) then ui.frame:Show()
+            if not ui.noLevelWarning and sameSlot(ui) and (not peer or sameSlot(peer)) then ui.frame:Show()
             else ui.frame:Hide() end
         end
     end
@@ -880,13 +931,17 @@ local function paint()
         if ui and ui.slot~=button then stopHover(ui);ui.frame:Hide();ui=nil;displays[token]=nil end
         local link=slot and safe(GetInventoryItemLink,"player",slot)
         local id,enchant=itemPayload(link)
-        local iLevel,label,gems,missing,oneHand
+        local iLevel,label,gems,missing,oneHand,noItemLevel,noLevelWarning
         if id then
             items[id]=true
-            if checkLevel or rules then iLevel=liveItemLevel(slot,link) end
+            local exactEmpty=strict71542 and visible[token][3] and enchant==0
+            if checkLevel or rules then iLevel,noItemLevel=liveItemLevel(slot,link,checkLevel and exactEmpty) end
             if checkDetail then
                 local tooltipUncertain,typedTooltip,proof
-                local capture=strict71542 and visible[token][3] and enchant==0 and (not checkLevel or iLevel)
+                -- A missing optional badge cannot hide an otherwise proved warning.
+                -- Only documented no-result reads and a direct matching item link
+                -- qualify here; unreadable levels or GUID-only proof stay quiet.
+                local capture=exactEmpty and (not checkLevel or iLevel or noItemLevel)
                 label,gems,tooltipUncertain,typedTooltip,proof=enchantData(slot,id,verifyAbsence,capture)
                 local ranged=token=="RangedSlot"
                 local scope=rules and ranged and scopeTarget(link,id,iLevel)
@@ -901,9 +956,12 @@ local function paint()
                             label,missing,oneHand="Missing Enchant",true,one
                         end
                     end
-                elseif not label and proof and not tooltipUncertain then
-                    label,oneHand=current71542Enchant(token,link,id,proof)
+                elseif not label and proof and not tooltipUncertain and (not noItemLevel or not gems) then
+                    label,oneHand=current71542Enchant(token,link,id,proof,noItemLevel==true)
                     missing=label and true or nil
+                    -- New unbadged warnings are for the normal paper doll only.
+                    -- Do not displace an existing socket note or verified hand.
+                    noLevelWarning=noItemLevel==true and missing==true
                 end
             end
             local c=C_Item
@@ -917,12 +975,12 @@ local function paint()
         if badge or label or gems then
             if not ui then ui=make(button);displays[token]=ui end
             if ui.link~=link or ui.slotID~=slot then stopHover(ui) end
-            ui.token,ui.link,ui.slotID=token,link,slot
+            ui.token,ui.link,ui.slotID,ui.noLevelWarning=token,link,slot,noLevelWarning
             local entry={token=token,side=side,button=button,ui=ui,badge=badge,
                 primary=label,gems=gems,missing=missing}
             entries[#entries+1]=entry
-            if oneHand then hands[token]=entry end
-        elseif ui then stopHover(ui);ui.link,ui.slotID,ui.combatRect=nil,nil,nil;ui.frame:Hide() end
+            if oneHand and not noLevelWarning then hands[token]=entry end
+        elseif ui then stopHover(ui);ui.link,ui.slotID,ui.combatRect,ui.noLevelWarning=nil,nil,nil,nil;ui.frame:Hide() end
     end
     -- Verify both hands independently before consolidating presentation.
     -- A blank/unknown offhand, two-hander, shield or ranged item never
@@ -951,7 +1009,7 @@ local function paint()
                     missing=missing,peer=peer,peerRect=peer and geometry.SecondaryHandSlot}
             end
             ui.badge:SetShown(not not badge);ui.value:SetShown(not not badge)
-            ui.combatRect=(label or gemText or hands[token]) and geometry[token] or nil
+            ui.combatRect=not ui.noLevelWarning and (label or gemText or hands[token]) and geometry[token] or nil
             ui.frame:Show()
     end
     if wall then packNotes(notes,native,wall,noteSize) end
