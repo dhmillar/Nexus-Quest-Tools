@@ -1,8 +1,7 @@
-## Quest Search and Level Guide
+## Quest Search and Dungeons
 
-- Corrected the completion badge and total for reaccepted Dire Maul Libram quests during a brief gap in the quest log. The existing in-progress and ready states stay intact.
-- Added **Leggings of Arcana** to Quest Search and recorded Malyfous's Catalogue as the source for all three related Winterspring armor quests.
-- Added recorded starter-item sources for **Healthy Dragon Scale** and **A Lost Memento**. These references do not confirm a current offer or add map pins.
-- Corrected the Timbermaw hand-in instructions for carried **Deadwood Ritual Totem** and **Winterfall Ritual Totem** when the client can read the required standing.
+- Quest Search refreshes the completion count and XP for the already displayed results when you reopen the map, even if the selected quest itself is unchanged and still unfinished.
+- **Review next dungeon** opens the correct in-addon destination for **The Orb of Soran’ruk** and **In Demand – Plague Records** when exactly one dungeon remains and no map image is available. It does not set a waypoint or launch a route.
+- Includes the earlier **Missing Enchant** and **Missing Scope** warning fix for supported gear.
 
-These fixes were verified offline. This release does not change travel routing.
+Verified offline with matched scenarios. This release does not change travel routing.
