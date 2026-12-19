@@ -1234,8 +1234,8 @@ function AT.GetLevelGuideQuestSearchSnapshot(keyboardFirst,keyboardSecond,keyboa
     local bulkPaid=id(ID) and holdWitness and field(paid,ID)==true
     local fuzzy=reopened and reopened.fuzzy
     local nativeMatches
-    if bulkPaid and fuzzy and type(fuzzy.ids)=="table" and #fuzzy.ids>=1
-        and #fuzzy.ids<=8 and type(fuzzy.done)=="table" then
+    if id(ID) and holdWitness and fuzzy and type(fuzzy.ids)=="table" and #fuzzy.ids>=1
+        and #fuzzy.ids<=8 and (bulkPaid or #fuzzy.ids>1) and type(fuzzy.done)=="table" then
         nativeMatches={}
         for i,q in ipairs(fuzzy.ids) do nativeMatches[i]=field(paid,q)==true end
     end
@@ -1319,14 +1319,17 @@ function AT.GetLevelGuideQuestSearchSnapshot(keyboardFirst,keyboardSecond,keyboa
         singleIndexedRepeatGap=singleIndexedRepeatGap or nil,
         typedOpenLog=logComplete and typedRows and strictlyVisible and total==shownQuests or nil}
     if snapshot.typedOpenLog then snapshot.indexedSearchRows=indexedSearchRows end
-    if bulkPaid and logComplete and typedRows and not collapsed and total==shownQuests
+    if (bulkPaid or nativeMatches) and logComplete and typedRows and not collapsed and total==shownQuests
         and active[ID]==nil and field(hiddenLogged,ID)~=true then
-        reopened.paid=true
         local book=searchEarnedLedger(AT.char,guid)
-        local amount=book and field(book.byQuest,ID)
-        if type(amount)=="number" and amount>=0 and amount<2147483648 and amount%1==0 then
-            reopened.earned=amount
+        if bulkPaid then
+            reopened.paid=true
+            local amount=book and field(book.byQuest,ID)
+            if type(amount)=="number" and amount>=0 and amount<2147483648 and amount%1==0 then
+                reopened.earned=amount
+            end
         end
+        -- The aggregate belongs to the drawn filter, not its selected quest.
         if nativeMatches and snapshot.typedOpenLog then
             local complete,recorded,actual,done=0,0,0,{}
             local ambiguous

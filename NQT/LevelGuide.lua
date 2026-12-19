@@ -20842,21 +20842,32 @@ function AT.ReadFocusedDungeonSplitProgress(self,explicitReview)
         and not s.retiredPending[id]) then return false end
     local version,build=safe(GetBuildInfo)
     if version~="1.60.1" then return false end
-    local titanReview
+    local currentReview
     if build~="71139" and build~="71309" and build~="71346" then
-        -- 71542 authenticates these Titan Relics data only for this
-        -- deliberate same-pane, no-art Review. Bag events have no receipt.
+        -- These 71542 split records authorize only explicit same-pane
+        -- Review with no verified art. Bag events have no receipt.
         local b=self.nextDungeonMap
         local target=explicitReview and explicitReview.destination
-        titanReview=build=="71542" and id==96088 and scope.level==60 and place=="dungeon:sunken temple"
+        currentReview=build=="71542"
             and b and b:IsVisible() and not b.proof and explicitReview and b.splitReview==explicitReview
             and explicitReview.snapshot==s and explicitReview.scope==scope and explicitReview.choice==self.browseQuest
             and explicitReview.epoch==self.dungeonDossierInputEpoch and explicitReview.id==id and explicitReview.source==place
             and target and plain(target.artMap) and target.artMap==nil
-            and (target.id=="dungeon:blackmaw hold" and target.name=="Blackmaw Hold"
-                or target.id=="dungeon:shaper's terrace" and target.name=="Shaper's Terrace")
+            and (id==96088 and scope.level==60 and place=="dungeon:sunken temple"
+                and (target.id=="dungeon:blackmaw hold" and target.name=="Blackmaw Hold"
+                    or target.id=="dungeon:shaper's terrace" and target.name=="Shaper's Terrace")
+                or id==96087 and scope.level==60
+                and (place=="dungeon:scholomance" and target.id=="dungeon:stratholme" and target.name=="Stratholme"
+                    or place=="dungeon:stratholme" and target.id=="dungeon:scholomance" and target.name=="Scholomance")
+                or id==1740 and scope.level>=20
+                and (place=="dungeon:blackfathom deeps" and target.id=="dungeon:shadowfang keep" and target.name=="Shadowfang Keep"
+                    or place=="dungeon:shadowfang keep" and target.id=="dungeon:blackfathom deeps" and target.name=="Blackfathom Deeps"))
             and safe(GetLocale)=="enUS"
-        if not titanReview then return false end
+        if not currentReview then return false end
+        if id==1740 then
+            local _,class,classID=safe(UnitClass,"player")
+            if class~="WARLOCK" or classID~=9 then return false end
+        end
     end
     local members=safe(AT.ForeverDungeonsForQuest,id)
     if type(members)~="table" or #members<2 then return false end
@@ -20870,7 +20881,7 @@ function AT.ReadFocusedDungeonSplitProgress(self,explicitReview)
     if not (field(row,"questID")==id and field(row,"title")==q.name and field(row,"isHeader")==false
         and field(row,"isHidden")==false and field(row,"isTask")==false and plain(row.isComplete)
         and (row.isComplete==nil or row.isComplete==false or row.isComplete==0)
-        and (ready==false or not titanReview and ready==0)) then return false end
+        and (ready==false or not currentReview and ready==0)) then return false end
     return splitDungeonProgress(id,def,safe(Q and Q.GetQuestObjectives,id),true),progress,q,scope
 end
 function AT.HasFocusedDungeonSplitLegChange(self)

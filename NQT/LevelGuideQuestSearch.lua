@@ -2493,7 +2493,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             else snapshot=invoke(AT.GetLevelGuideQuestSearchSnapshot) end
         end
         local data,focused
-        if reopened and reopened.paid then
+        if reopened and (reopened.paid or reopened.aggregate) then
             data=tab(invoke(provider,self.selected,snapshot,reopened))
             focused=data and tab(invoke(path,self.selected,snapshot,reopened))
         else
@@ -3033,12 +3033,13 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             end
         end
         self:RefreshResults();self:RefreshTree(false,nil,nil,exact);self:RefreshPaidFilterStats()
-        if exact and exact.paid and exact.unheld==2 and self.treeRevision==exactRevision then
+        if exact and (exact.paid or exact.aggregate) and exact.unheld==2 and self.treeRevision==exactRevision then
             local snapshot=self.treeXPSnapshot
             local tree=self.tree
             local node=tree and tree.rows[tree.index[exact.id]]
             if snapshot and snapshot.owner==self.owner and snapshot.guid==self.character
-                and self.treeQuest==exact.id and node and node.state=="completed" then
+                and self.treeQuest==exact.id and node and (exact.paid and node.state=="completed"
+                    or not exact.paid and exact.fuzzy and exact.aggregate and node.state=="not_completed") then
                 -- Share only the fresh phase and whether this XP scope is
                 -- readable. The chain's amounts never belong to this filter.
                 local receipt=self.chainXPCache
