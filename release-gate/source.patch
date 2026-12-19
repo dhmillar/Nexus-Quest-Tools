@@ -1,22 +1,42 @@
 diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -19757,6 +19757,15 @@
-     -- The native quest receipt listeners remain available as before.
-     refreshQueued=nil
-     if guide:IsShown() then guide:Hide() end
-+    -- Drop only an older Dossier snapshot detached from the unselected
-+    -- Overview. A selected Dossier's prior census can still prove continuity.
-+    local cache=guide.dungeonDossierCache
-+    if guide.mode=="dungeons" and guide.result and cache and cache.result and cache.result~=guide.result
-+        and not (guide.selectedQuest or guide.browseQuest or guide.dungeonDossier or guide.dungeonDossierScope
-+            or guide.dungeonDossierChain or guide.dungeonDossierFocus or guide.dungeonDossierMap
-+            or guide.temporaryDungeonReview or guide.openDungeonPrerequisite) then
-+        guide.dungeonDossierCache=nil
-+    end
- end
- -- Routing settings can affect a visible Follow affordance without
- -- reopening Guide, changing the plan, or scheduling another census.
+@@ -10414,8 +10414,33 @@
+                 or result.pendingAccepted and result.pendingAccepted[q.id] or result.retiredPending and result.retiredPending[q.id])
+             and not w:HasQueuedGuideCensus()
+         if not paid and not q.dungeonBrowseCheckingLog then
+-            local steps=AT.GetDungeonGuideWalkthrough(q,place,result,dossier)
+-            for i=#steps,1,-1 do table.insert(rows,1,steps[i]) end
++            -- A known unpaid, single signed predecessor is the next step,
++            -- not the locked child's pickup, objectives or return.
++            local priorLabel
++            if q.dungeonCatalogState=="locked" and q.dungeonHardPrior=="unpaid_dungeon_prior"
++                and q.dungeonNeedsPrior==true and q.dungeonReference==true and q.held==false and q.confirmed==false
++                and dossier and dossier.id==q.id and dossier.focus==q.id and dossier.status=="Prerequisite needed"
++                and w.selectedQuest==q.id and w.renderedPlaceID==place.id and w.dungeonDossierScopePlace==place.id
++                and stamp and stamp.owner==AT.char and stamp.owner==w.dungeonDossierOwner
++                and type(stamp.guid)=="string" and stamp.guid~="" and stamp.guid==w.dungeonDossierGUID
++                and not w:HasQueuedGuideCensus() then
++                local catalog=AT.ForeverLevelGuideQuests
++                local rule=catalog and AT.GetLevelGuideDungeonPrerequisite(q.id,catalog[q.id],place)
++                local prior=rule and rule[9]
++                if prior and q.dungeonPrior==prior and #prior==1 then
++                    local entry=catalog[prior[1]]
++                    local name=entry and entry[9]
++                    if type(name)=="string" and name~="" then
++                        priorLabel=name~=q.name and name or ("the previous %s (#%d) quest"):format(name,prior[1])
++                    end
++                end
++            end
++            if priorLabel then
++                table.insert(rows,1,{kind="description",text="Turn in "..priorLabel.." before taking this dungeon quest."})
++            else
++                local steps=AT.GetDungeonGuideWalkthrough(q,place,result,dossier)
++                for i=#steps,1,-1 do table.insert(rows,1,steps[i]) end
++            end
+         end
+     end
+     local rewards=not chainView and AT.GetLevelGuideRewardRows(q.id) or {}
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -24,38 +44,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2063
-+## Version: 1.5.2064
+-## Version: 1.5.2064
++## Version: 1.5.2065
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/QuestHUD.lua b/NQT/QuestHUD.lua
---- a/NQT/QuestHUD.lua
-+++ b/NQT/QuestHUD.lua
-@@ -264,7 +264,16 @@
-             if not read then info=nil end
-         else info=call(Q.GetInfo,i) end
-         local isHeader=field(info,"isHeader")
--        if read and isHeader==nil and ordinary(info) and info==nil then missingIndex=true end
-+        if read and isHeader==nil then
-+            if ordinary(info) then
-+                if info==nil then missingIndex=true end
-+            elseif Q==C_QuestLog and knownTotal and knownTotal>0 and shown%1==0
-+                and knownTotal<=shown and shown<=500 then
-+                -- A protected (successfully read) slot can only leave the
-+                -- explicit named view pending; it cannot supply a quest row.
-+                missingIndex=true
-+            end
-+        end
-         if isHeader==true then
-             header=field(info,"title")
-             local collapsed=field(info,"isCollapsed")
-@@ -296,7 +305,7 @@
-     for _ in pairs(visible) do found=found+1 end
-     if #headers==0 then
-         local full=not total or found>=total
--        -- A successful nil indexed read with a known remaining row is not an empty dungeon.
-+        -- A successful unreadable index with a known remaining row is not an empty dungeon.
-         -- Do not bridge explicit accept/removal invalidation or any collapsed/merged packet.
-         local pending=missingIndex and total and not full and not logDirty
-         logCache={rows=visible,total=total,full=full,attempted=full};logDirty=nil

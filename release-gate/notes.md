@@ -1,6 +1,4 @@
-### Rank Quest and Dungeon Guide
-
-- Rank Quest keeps a manually selected dungeon in view while a known quest-log slot is temporarily unreadable. It shows a waiting message and restores the quest once the log is readable.
-- Master Pause releases an obsolete Dungeon Details cache after you return to the unselected Overview. Selected Details and Chain views, and ordinary window close, are unchanged.
-
-Verified in paired offline tests. This release does not change routing.
+### Dungeon Guide
+- Details now points to the required quest turn-in instead of telling you to start a dungeon quest that is still locked.
+- Historical pickup locations, objectives, rewards, and the Chain tab are still available. The prerequisite instruction disappears when the game confirms the required turn-in.
+- Verified in offline UI tests for Blackrock Depths, Scholomance and Blackfathom Deeps. No routing changes.
