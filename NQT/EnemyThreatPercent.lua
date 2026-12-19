@@ -150,7 +150,7 @@ local function eligible(unit)
     return true
 end
 
-local function percent(unit)
+local function percent(unit, plainOnly)
     local valid, reason = eligible(unit)
     if not valid then return nil, reason end
     local fn = UnitDetailedThreatSituation
@@ -160,6 +160,7 @@ local function percent(unit)
     -- The native scaled value is authoritative before, during, and after
     -- holding aggro. The accompanying state fields never gate the number.
     if not plain(scaled) then
+        if plainOnly then return nil, "untyped_percentage" end
         -- Send the opaque scaled number only to the native text sink.
         return "native", scaled
     end
@@ -229,7 +230,7 @@ local function forgetLateLayout(unit)
     if activeLateLayout then activeLateLayout[unit] = nil end
 end
 
-local function update(unit)
+local function update(unit, plainOnly)
     if not active or not token(unit) or not tracked[unit] then return "untracked" end
     local plate = plateFor(unit)
     if not plate then hide(unit); return "plate_missing" end
@@ -240,7 +241,7 @@ local function update(unit)
     if not parent then hide(unit); return source end
     forgetLateLayout(unit)
     if not hp and not bars and not outer then hide(unit); return "no_writable_anchor", source end
-    local mode, value = percent(unit)
+    local mode, value = percent(unit, plainOnly)
     if not mode then hide(unit); return value, source end
     local widget = widgets[parent] or makeWidget(parent, false, source ~= "stock")
     if not widget then hide(unit); return "widget_unavailable", source end
@@ -288,7 +289,7 @@ local function collectLateStock(unit, plate)
     local shown = method(witness, "IsShown")
     local owner = method(witness, "GetParent")
     if owner ~= plate and (not UIParent or owner ~= UIParent) then return end
-    local hiddenPlater
+    local hiddenPlater, plainRecovery
     if shown ~= true then
         -- v664 can reuse a names-only witness without showing it on removal.
         -- Allow that same detached object into the existing one-shot check.
@@ -297,11 +298,18 @@ local function collectLateStock(unit, plate)
         local renderer = Plater
         local version = field(renderer, "versionString")
         if version ~= "Plater-v664-Forever" then return end
-        local ok, _, build = pcall(GetBuildInfo)
-        if not ok or not plain(build) or build ~= "71346" then return end
+        local ok, version, build = pcall(GetBuildInfo)
+        if not ok or not plain(build) then return end
+        if build ~= "71346" then
+            if build ~= "71542" or not plain(version) or version ~= "1.60.1" then return end
+            -- Only this recovery needs the ordinary readable percentage.
+            -- Keep all existing native-sink paths unchanged.
+            plainRecovery = true
+        end
         hiddenPlater = renderer
     end
-    waitingLateLayout[unit] = {plate = plate, custom = custom, bar = hp, witness = witness, hiddenPlater = hiddenPlater}
+    waitingLateLayout[unit] = {plate = plate, custom = custom, bar = hp, witness = witness,
+        hiddenPlater = hiddenPlater, plainRecovery = plainRecovery}
 end
 
 local function scheduleLateStock(after)
@@ -323,7 +331,7 @@ local function scheduleLateStock(after)
                 and (not expected.hiddenPlater or plain(Plater) and rawequal(Plater, expected.hiddenPlater)
                     and field(Plater, "versionString") == "Plater-v664-Forever")
                 and platerStockBar(plate, expected.custom, unit) == expected.bar then
-                update(unit)
+                update(unit, expected.plainRecovery)
             end
         end
         scheduleLateStock(after)
