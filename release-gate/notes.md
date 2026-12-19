@@ -1,5 +1,4 @@
-## Level Guide: Dungeons
-- Held quests excluded by the dungeon's recommended level range no longer look like quests that award 0 XP. True zero and existing XP estimates are unchanged.
-- When a type filter shows no quests, a prerequisite for an excluded quest is labeled Outside this filter.
+## Nameplates
+- Fixed one case where the threat percentage could stay blank until you changed targets when Plater v664 switched an enemy back to the Blizzard health bar on WoW Forever 1.60.1.71542. A readable 100% is displayed; unavailable threat stays blank.
 
-Verified offline. No changes to XP, quest availability, dungeon entry, or routing.
+Verified offline against the matching frame sequence. Other Plater versions and live gameplay were not verified.

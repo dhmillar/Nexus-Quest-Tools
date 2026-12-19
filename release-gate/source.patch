@@ -1,64 +1,81 @@
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -18199,6 +18199,7 @@
-             if xp then r.laterXP=r.laterXP+xp;r.laterEstimated=r.laterEstimated or not q.exactXP
-             else r.laterUnknown=r.laterUnknown+1 end
-         else
-+            r.hasCurrentReward=true
-             if xp then
-                 r.availableXP=r.availableXP+xp;r.estimated=r.estimated or not q.exactXP
-                 if q.exactXP then r.verifiedXP=r.verifiedXP+q.exactXP end
-@@ -18221,6 +18222,11 @@
-             elseif q.status=="Pick up" then r.starts=r.starts+1
-             else r.unclassified=r.unclassified+1 end
-             local waiting=paymentWaits[q.id]
-+            if not waiting and mode=="dungeons" and p.kind=="dungeon" and positive(p.lo) and positive(p.hi)
-+                and q.held==true and q.fits==false and q.availableHere==true and q.lowXP==false
-+                and (q.status=="In log" or q.status=="Turn in") then
-+                r.excludedHeldLow,r.excludedHeldHigh=p.lo,p.hi
-+            end
-             if not waiting and not (q.held and not q.fits) then
-                 local gate=safe(AT.GetLevelGuideDungeonRewardGate,q,p)
-                 if gate then
-@@ -18297,7 +18303,10 @@
-     if sum and w.rewardQuestCount>0 then
-         local currentXP=level>=60 and 0 or sum.availableXP
-         local deferred=level<60 and (sum.deferredDungeonXP or 0) or 0
--        if currentXP>0 or sum.unknown>0 or deferred==0 then
-+        if level<60 and currentXP==0 and sum.unknown==0 and deferred==0 and not sum.hasCurrentReward
-+            and sum.excludedHeldLow and (level<sum.excludedHeldLow or level>sum.excludedHeldHigh) then
-+            rewards="Held quest XP is outside this plan"
-+        elseif currentXP>0 or sum.unknown>0 or deferred==0 then
-             rewards="XP at current level: "..xpText(currentXP,level>=60 and 0 or sum.unknown,sum.estimated)
-         end
-         if deferred>0 then
-@@ -19472,10 +19481,24 @@
-                 w.mode=="zones" and browseChoice and browseChoice.id==selectedQuest.id
-                     and browseChoice.owner==AT.char and not w:HasQueuedGuideCensus()) or "")
-     else
-+        local headlinePrior=prior and dungeonPlan and dungeonPlan.prerequisiteInHeadline and prior.label
-+        if headlinePrior and w.mode=="dungeons" and w.questKind and #list==0
-+            and prior.phase==nil and prior.priorID==nil and prior.place==chosen.id then
-+            local stamp=result.levelingOfferIdentity
-+            local blocked=field(field(field(chosen,"dungeonBrowseCatalog"),"byID"),prior.blockedID)
-+            if stamp and stamp.owner==AT.char and prior.owner==stamp.owner and prior.guid==stamp.guid
-+                and prior.raw==stamp.rawMapID and prior.faction==stamp.faction and prior.level==stamp.level
-+                and blocked and blocked.id==prior.blockedID and blocked.name==prior.blockedName
-+                and blocked.dungeonCatalogState=="locked" and validName(blocked.kind) and blocked.kind~=w.questKind then
-+                -- This is a passive quest-specific requirement, not access
-+                -- advice for all runs or a quest in the player's current list.
-+                headlinePrior="Outside this filter: "..headlinePrior
-+            end
+diff --git a/NQT/EnemyThreatPercent.lua b/NQT/EnemyThreatPercent.lua
+--- a/NQT/EnemyThreatPercent.lua
++++ b/NQT/EnemyThreatPercent.lua
+@@ -150,7 +150,7 @@
+     return true
+ end
+ 
+-local function percent(unit)
++local function percent(unit, plainOnly)
+     local valid, reason = eligible(unit)
+     if not valid then return nil, reason end
+     local fn = UnitDetailedThreatSituation
+@@ -160,6 +160,7 @@
+     -- The native scaled value is authoritative before, during, and after
+     -- holding aggro. The accompanying state fields never gate the number.
+     if not plain(scaled) then
++        if plainOnly then return nil, "untyped_percentage" end
+         -- Send the opaque scaled number only to the native text sink.
+         return "native", scaled
+     end
+@@ -229,7 +230,7 @@
+     if activeLateLayout then activeLateLayout[unit] = nil end
+ end
+ 
+-local function update(unit)
++local function update(unit, plainOnly)
+     if not active or not token(unit) or not tracked[unit] then return "untracked" end
+     local plate = plateFor(unit)
+     if not plate then hide(unit); return "plate_missing" end
+@@ -240,7 +241,7 @@
+     if not parent then hide(unit); return source end
+     forgetLateLayout(unit)
+     if not hp and not bars and not outer then hide(unit); return "no_writable_anchor", source end
+-    local mode, value = percent(unit)
++    local mode, value = percent(unit, plainOnly)
+     if not mode then hide(unit); return value, source end
+     local widget = widgets[parent] or makeWidget(parent, false, source ~= "stock")
+     if not widget then hide(unit); return "widget_unavailable", source end
+@@ -288,7 +289,7 @@
+     local shown = method(witness, "IsShown")
+     local owner = method(witness, "GetParent")
+     if owner ~= plate and (not UIParent or owner ~= UIParent) then return end
+-    local hiddenPlater
++    local hiddenPlater, plainRecovery
+     if shown ~= true then
+         -- v664 can reuse a names-only witness without showing it on removal.
+         -- Allow that same detached object into the existing one-shot check.
+@@ -297,11 +298,18 @@
+         local renderer = Plater
+         local version = field(renderer, "versionString")
+         if version ~= "Plater-v664-Forever" then return end
+-        local ok, _, build = pcall(GetBuildInfo)
+-        if not ok or not plain(build) or build ~= "71346" then return end
++        local ok, version, build = pcall(GetBuildInfo)
++        if not ok or not plain(build) then return end
++        if build ~= "71346" then
++            if build ~= "71542" or not plain(version) or version ~= "1.60.1" then return end
++            -- Only this recovery needs the ordinary readable percentage.
++            -- Keep all existing native-sink paths unchanged.
++            plainRecovery = true
 +        end
-         w.heroAction:SetText(missingLevel and "Zone and dungeon checks resume when the game reports your level."
-             or hereAction
-             or accessAction or entryPrep and entryPrep.action
--            or prior and dungeonPlan and dungeonPlan.prerequisiteInHeadline and prior.label
-+            or headlinePrior
-             or dungeonPlan and (dungeonPlan.browseExteriorReadyCaption or dungeonPlan.browseOrdinaryReadyCaption
-                 or dungeonPlan.next.label)
-             or browseChoice and browseChoice.pending and chosen and chosen.id==browseChoice.place
+         hiddenPlater = renderer
+     end
+-    waitingLateLayout[unit] = {plate = plate, custom = custom, bar = hp, witness = witness, hiddenPlater = hiddenPlater}
++    waitingLateLayout[unit] = {plate = plate, custom = custom, bar = hp, witness = witness,
++        hiddenPlater = hiddenPlater, plainRecovery = plainRecovery}
+ end
+ 
+ local function scheduleLateStock(after)
+@@ -323,7 +331,7 @@
+                 and (not expected.hiddenPlater or plain(Plater) and rawequal(Plater, expected.hiddenPlater)
+                     and field(Plater, "versionString") == "Plater-v664-Forever")
+                 and platerStockBar(plate, expected.custom, unit) == expected.bar then
+-                update(unit)
++                update(unit, expected.plainRecovery)
+             end
+         end
+         scheduleLateStock(after)
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -66,8 +83,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2086
-+## Version: 1.5.2087
+-## Version: 1.5.2087
++## Version: 1.5.2088
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
