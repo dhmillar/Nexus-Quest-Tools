@@ -1,66 +1,75 @@
-diff --git a/NQT/LevelGuideQuestSearchData.lua b/NQT/LevelGuideQuestSearchData.lua
---- a/NQT/LevelGuideQuestSearchData.lua
-+++ b/NQT/LevelGuideQuestSearchData.lua
-@@ -596,6 +596,33 @@
-             end
+diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -6992,6 +6992,18 @@
+             local stamp=s.levelingOfferIdentity
+             local src=type(a.sources)=="table" and a.sources[item.id]
+             local q=src and src.quest
++            -- A work-area ranking can still start on a different chart.
++            -- Reuse the sole already-witnessed origin, not the work chart
++            -- or a second candidate, for the same cold-offer disclosure.
++            local splitOrigin=item.crossChartWork and a.here==true and a.map==exteriorScene
++                and self.localArea==a and a.confirmed==1 and a.preferredCount==1 and not a.firstHere
++                and item.crossChartWork==a.name and item.offerPlaceName and e.coords
++                and type(e.map)=="number" and e.map>0 and e.map~=exteriorScene
++                and src and src.offerMap==e.map and src.offerPlaceID=="zone:"..e.map
++            if splitOrigin then
++                local point=q and q.levelingOfferPoints and q.levelingOfferPoints[src.offerPlaceID]
++                splitOrigin=type(point)=="table" and point.map==e.map and point.x==e.x and point.y==e.y
++            end
+             coldRemote=rank==1 and cap and cap>0 and exteriorScene and exteriorScene==s.currentMap
+                 and s==self.census and stamp and stamp.owner==AT.char and stamp.guid==self.mapCharacter
+                 and stamp.rawMapID==exteriorScene and s.currentPlaceID=="zone:"..exteriorScene
+@@ -6999,14 +7011,15 @@
+                 and not (frame.localOffersPending or frame.dungeonManualOwner
+                     or reading or selected or direct or deliberate or self.focus or self.preview or self.followHere
+                     or self.chosen or self.roadbook or self.chapterRun or self.legChoice or self.localPickup
+-                    or self.localArea and (self.localArea.confirmed or 0)>0)
+-                and a.kind=="zone" and not a.here and a.map==e.map and e.map~=exteriorScene
++                    or self.localArea and (self.localArea.confirmed or 0)>0 and not splitOrigin)
++                and a.kind=="zone" and (splitOrigin or not a.here and a.map==e.map and e.map~=exteriorScene
++                    and not item.crossChartWork and src and src.offerPlaceID==a.id)
+                 and item.actionable and item.action=="pick_up"
+-                and not (item.fee or item.objectStarter or item.partyDeferred or item.groupAdvice or item.delivery or item.crossChartWork
++                and not (item.fee or item.objectStarter or item.partyDeferred or item.groupAdvice or item.delivery
+                     or item.completionWindow or item.reputationGoal or item.materialsReady)
+                 and q and q.id==item.id and q.confirmed and not q.held and q.status=="Pick up"
+-                and src.offerMap==e.map and src.offerPlaceID==a.id and q.journeyOffers
+-                and q.journeyOffers[a.id]=="map_offer"
++                and src.offerMap==e.map and q.journeyOffers
++                and q.journeyOffers[src.offerPlaceID]=="map_offer"
          end
-     end
-+    -- Verified Forever AND dependencies for two current Search branches.
-+    -- Require each exact catalog identity; archived rows do not qualify.
-+    do
-+        local groups={
-+            {16651,"ffffffffffffffff",35,93041,"Facing the Truth",38,0,
-+                93035,"Ravaging Ravagers",38,35,93037,"Outing Outcasts",40,35},
-+            {11,"55155555b1354c4d",22,98291,"Death to the Dragonmaw",30,1,
-+                98245,"Razormaw Needling",29,21,98246,"Trying Times",29,21},
-+        }
-+        for _,v in ipairs(groups) do
-+            local function exact(q,name,level,min,tag)
-+                local row,record=byID[q],base[q]
-+                return row and row.source=="catalog" and row.title==name and record
-+                    and record[1]==min and record[2]==level and record[3]==v[1]
-+                    and record[4]==tag and record[5]==v[2] and record[9]==name
-+            end
-+            local to,left,right=v[4],v[8],v[12]
-+            if exact(to,v[5],v[6],v[3],v[7])
-+                and exact(left,v[9],v[10],v[11],0)
-+                and exact(right,v[13],v[14],v[15],0) then
-+                for _,from in ipairs({left,right}) do
-+                    prerequisite(from,to,"hard_all")
-+                    observedPaid[from..":"..to]=true
-+                end
-+            end
-+        end
-+    end
-     -- Blackmaw Hold: the published OR list spans two different faction
-     -- versions. Native 71542 masks and direct handoffs leave exactly one
-     -- same-faction predecessor for each current Search record.
-@@ -617,6 +644,25 @@
+         local bandText=id(a.lo) and id(a.hi) and ("  /  Lv %d-%d"):format(a.lo,a.hi) or ""
+         local scope=self.chosen and self.chosen.id==a.id and self.chosen.scope
+@@ -17435,6 +17448,15 @@
          end
-         blackmawRequired(92345,92344,"55155555b1354c4d") -- Alliance
-         blackmawRequired(92346,92343,"aa2aaaaa4e0ab3b2") -- Horde
-+    end
-+    -- Search-only Riverglades AND requirement. The v1.1.14 Forever
-+    -- authored group and original turn-in/offer/absence traces agree.
-+    -- These records do not authorize an offer, party action or route.
-+    do
-+        local function headsRow(q,name,level,tag)
-+            local row,record=byID[q],base[q]
-+            return row and row.source=="catalog" and row.title==name
-+                and record and record[1]==36 and record[2]==level and record[3]==16591
-+                and record[4]==tag and record[5]=="55155555b1354c4d" and record[9]==name
-+        end
-+        if headsRow(95562,"Cut Off the Heads",41,1)
-+            and headsRow(95642,"Abominable Magics",40,0)
-+            and headsRow(95643,"Indiscriminate Purge",40,0) then
-+            for _,from in ipairs({95642,95643}) do
-+                prerequisite(from,95562,"hard_all")
-+                observedPaid[from..":95562"]=true
-+            end
-+        end
-     end
-     for to,links in pairs(db.QuestSearchRecordedRelations or {}) do
-         for _,link in ipairs(links) do
+         pageBack:SetShown(areaPage>1);pageNext:SetShown(areaPage<maxPage)
+         chooseAreas:SetShown(selected~=nil and not planner);browseArea:SetShown(selected~=nil and not prospectView)
++        -- Only replace the ordinary Preview hint. A displayed pickup
++        -- may be confirmed without a readable count of free log slots.
++        local previewCapacity = top and selected and selected.prospects and areaChoice
++            and areaChoice.id==selected.id and knownLocation and not (contextHint or areaNotice or firstStep
++                or areaPicker.frontierMode) and w.result==prospectCensus and w.result.pickupCapacity=="unknown"
++            and w.result.levelingOfferIdentity
++        if previewCapacity and not (guideKey and previewCapacity.owner==AT.char and previewCapacity.guid==guideKey
++            and previewCapacity.level==level and previewCapacity.rawMapID==w.result.currentMap
++            and previewCapacity.rawMapID==w.result.rawPlayerMap) then previewCapacity=nil end
+         for i,row in ipairs(list) do
+             local item=i<=areaPageSize and output[(areaPage-1)*areaPageSize+i] or nil
+             row.area=selected or item
+@@ -17584,6 +17606,12 @@
+                         and comparison:RecordedNoticePayee(selected,item,w.result,guideKey)
+                     local prior=top and areaChoice and areaChoice.id==selected.id
+                         and frame:PassivePreviewPrior(selected,item,w.result,guideKey)
++                    if previewCapacity and item.action=="pick_up" and item.actionable==true
++                        and not (prior or noticePayee or item.recordedDetail) and record and record.quest.id==item.id
++                        and record.quest.confirmed==true and record.quest.waitingForSpace=="unknown" then
++                        previewCapacity=nil
++                        areaHint:SetText("Check quest-log space first. Recorded starts are unconfirmed.")
++                    end
+                     if prior then row.detail:SetWidth(math.max(200,canvas:GetWidth()-56)) end
+                     row.detail:SetText(prior and ("Finish "..prior.." first"..xp)
+                         or item.recordedDetail or noticePayee or not selected.prospects and item.action=="investigate" and ("Check with "..item.giver.." | Offer unconfirmed")
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -68,8 +77,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2082
-+## Version: 1.5.2083
+-## Version: 1.5.2083
++## Version: 1.5.2084
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
