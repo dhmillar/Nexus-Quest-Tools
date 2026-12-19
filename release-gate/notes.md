@@ -1,5 +1,5 @@
-## Level Guide: Dungeon preparation
-- Returning to Dungeons after Quest Search and Leveling now refreshes the Gnomeregan punch-card and Sparklematic coin instructions.
-- The same return refreshes your personal Skeleton Key status in Scholomance. Carrying the key does not confirm party or door access.
+## Character
+- Outside combat, supported gear can show Missing Enchant or Missing Scope even when its item level is not available. An unknown item level still leaves the badge blank.
+- Weapon Skills updates when matching item data arrives for the equipped weapon, without needing a second character pane refresh.
 
-Verified offline. No changes to routing, dungeon access, inventory, or rewards.
+Verified offline with WoW Forever-shaped data. Existing verified combat labels are unchanged.
