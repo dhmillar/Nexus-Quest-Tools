@@ -167,6 +167,7 @@ function AT.GetDungeonDossierPickupText(g,reason,item)
             lines[#lines+1]="Acquisition location not verified."
         end
         return table.concat(lines,"\n")
+    elseif reason=="checkingLog" then return "Checking quest log"
     elseif reason=="item" then return "Item starts this quest. No fixed NPC pickup verified."
     elseif reason=="object" then return "This quest starts at an object. No exact location verified."
     elseif reason=="faction" or reason=="restricted" then return "No pickup verified for this character."
@@ -480,8 +481,9 @@ function AT.GetLevelGuideDungeonQuestDossier(cache,q,place,result,live,focus,rev
     if cache.picked~=node.id or cache.liveKey~=liveKey or cache.giverRoot~=quest
         or cache.restricted~=restricted or cache.contactScope~=contact then
         cache.picked,cache.liveKey,cache.giverRoot,cache.restricted,cache.contactScope=node.id,liveKey,quest,restricted,contact
-        if restricted then
-            cache.places,cache.reason,cache.offerArea,cache.objectArea,cache.recordedContact={},"restricted",nil,nil,nil
+        if restricted or node.id==quest and q.dungeonBrowseCheckingLog then
+            cache.places,cache.reason,cache.offerArea,cache.objectArea,cache.recordedContact={},
+                restricted and "restricted" or "checkingLog",nil,nil,nil
         else
             cache.places,cache.reason,cache.offerArea,cache.objectArea,cache.recordedContact=
                 AT.GetDungeonDossierPickups(node.id,node.id==quest and live or nil,passive,contact)
@@ -496,7 +498,7 @@ function AT.GetLevelGuideDungeonQuestDossier(cache,q,place,result,live,focus,rev
             or (get(live,"kind")=="point" and "Pickup shown by the game") or status
     end
     local item
-    if not restricted and #(cache.places or {})==0 then
+    if not restricted and not (node.id==quest and q.dungeonBrowseCheckingLog) and #(cache.places or {})==0 then
         item=itemStarter(node.id,result,scoped,cache.reason,who)
     end
     local phase=node.id~=quest and focusedLivePhase(cache,scoped,place,result,who,q) or nil

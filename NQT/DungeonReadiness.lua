@@ -608,6 +608,7 @@ do
         if field(q,"confirmed")==true and field(q,"status")=="Pick up"
             and (usable(field(q,"journeyOffers"),"table") and next(q.journeyOffers)
                 or positive(field(q,"journeyCarriedStartItem"))) then
+            if q.dungeonBrowseCheckingLog then return "unknown","Checking quest log" end
             local w=field(q,"waitingForSpace")
             -- A batch orders suggestions to fit the log; it never makes
             -- another live, eligible offer impossible to choose instead.
@@ -684,6 +685,8 @@ do
             end
             local action=state=="ready" or state=="inProgress" or state=="available" or state=="waiting"
             q.dungeonCatalogState,q.dungeonCatalogText=state,text or stages[state][2]
+            q.dungeonBrowseCheckingLog=state=="unknown" and text=="Checking quest log" or nil
+            if q.dungeonBrowseCheckingLog then q.status="Checking quest log" end
             q.dungeonReference=not action or exterior and true or cycle and true or nil
             if cycle then
                 q.held=true

@@ -4421,6 +4421,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     if positive(maxEntries) then
         for i=1,min(512,maxEntries) do
             local v=safe(Q and Q.GetInfo,i);local q=field(v,"questID")
+            if v==nil and type(Q and Q.GetInfo)=="function" then fieldPoints.dungeonBrowseLogHole=true end
             if positive(q) and AT.levelGuideBrowseRepeat.accepted[q] then
                 local repeatRows=fieldPoints.currentDungeonRepeatRows or {}
                 fieldPoints.currentDungeonRepeatRows=repeatRows
@@ -4677,6 +4678,11 @@ function AT.BuildLevelGuide(playerLevel,size)
                 elseif not listedQuestIDs[q] and not chargedHeld[q] then
                     pendingLogSlots,chargedHeld[q]=pendingLogSlots+1,true
                 end
+            elseif owns==nil and fieldPoints.dungeonBrowseLogHole then
+                -- Browse may withhold a pickup claim. This isn't proof
+                -- of acceptance and never changes the ranked quest.
+                local checking=dungeonCensus.checking or {}
+                dungeonCensus.checking=checking;checking[q]=true
             end
         end
         if not d and h and safe(Q and Q.IsOnQuest,q)==true then
@@ -5796,6 +5802,9 @@ function AT.BuildLevelGuide(playerLevel,size)
                     score.levelingOutdoorHardPrior,score.levelingOutdoorPriorID=outdoorHard,latestOutdoorPrior
                     if p.kind=="dungeon" then
                         score.dungeonBrowseLowXP=not h and liveOffer and xpTooLow or nil
+                        score.dungeonBrowseCheckingLog=not h and liveOffer and not (gossipOffer or carried or pixDungeonWeekly[q])
+                            and field(dungeonCensus.checking,q)==true and currentArea and currentArea.map==rawCurrent
+                            and field(offerEvidence[q],currentArea.id)=="map_offer" or nil
                         score.dungeonHistoryKnown=isDone~=nil
                         -- An advisory chain edge is not a hard prerequisite.
                         -- A named current-chart offer can establish eligibility
@@ -10362,7 +10371,7 @@ drawGuideObjectives=function(w,q,location,place,carriedWake,inspectPrePortal)
             and not (result.listedQuestIDs[q.id] or result.hiddenQuestIDs and result.hiddenQuestIDs[q.id]
                 or result.pendingAccepted and result.pendingAccepted[q.id] or result.retiredPending and result.retiredPending[q.id])
             and not w:HasQueuedGuideCensus()
-        if not paid then
+        if not paid and not q.dungeonBrowseCheckingLog then
             local steps=AT.GetDungeonGuideWalkthrough(q,place,result,dossier)
             for i=#steps,1,-1 do table.insert(rows,1,steps[i]) end
         end
@@ -17645,11 +17654,27 @@ local function rememberedBrowseQuest(w,result)
                             and safe(Q and Q.IsQuestDisabledForSession,choice.id)==false) then break end
                         choice.reviewPaidDungeon=nil
                     end
-                    if q and validName(choice.guid) and choice.guid==safe(UnitGUID,"player")
-                        and (q.held or q.dungeonCatalogState=="completed" or not choice.held
-                            and not field(result.pendingAccepted,choice.id)) then
-                        choice.held,choice.confirmed=q.held==true,q.confirmed==true
-                        return choice
+                    if q and validName(choice.guid) and choice.guid==safe(UnitGUID,"player") then
+                        if q.dungeonReference and q.dungeonBrowseCheckingLog and choice.held
+                            and w.selectedQuest==choice.id and w.selection==choice.place
+                            and w.dungeonDossierScopePlace==choice.place and w.dungeonDossierOwner==AT.char
+                            and w.dungeonDossierGUID==choice.guid then
+                            local old=w.dungeonDossierCache and w.dungeonDossierCache.result
+                            local prior,current=old and old.levelingOfferIdentity,result.levelingOfferIdentity
+                            if prior and current and prior.owner==AT.char and current.owner==AT.char
+                                and prior.guid==choice.guid and current.guid==choice.guid and prior.faction==current.faction
+                                and positive(current.level) and current.level==prior.level
+                                and positive(current.rawMapID) and current.rawMapID==prior.rawMapID then
+                                -- Preserve the deliberate selection, not
+                                -- its old readiness or pickup controls.
+                                return choice
+                            end
+                        end
+                        if q.held or q.dungeonCatalogState=="completed" or not choice.held
+                            and not field(result.pendingAccepted,choice.id) then
+                            choice.held,choice.confirmed=q.held==true,q.confirmed==true
+                            return choice
+                        end
                     end
                 end
                 for _,q in ipairs(p.quests) do
@@ -21933,7 +21958,7 @@ local function buildWindow()
         -- A linked quest's current phase takes precedence over its old
         -- starter. Historical Pickup is a deliberate, persistent choice.
         self.dungeonDossierShowing=d and (self.dungeonDossierMap
-            or (focused and phase or not focused and q.held) and "quest" or "pickup") or nil
+            or (focused and phase or not focused and (q.held or q.dungeonBrowseCheckingLog)) and "quest" or "pickup") or nil
         self.dungeonDossierToggle:SetShown(not not showMap and not readyOnly)
         self.dungeonDossierToggle.caption:SetText(self.dungeonDossierShowing=="quest" and "Pickup map"
             or phase and (phase.phase=="turn_in" and "Turn-in map" or "Current phase")
