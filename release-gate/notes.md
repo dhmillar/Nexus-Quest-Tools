@@ -1,4 +1,5 @@
-## Nameplates
-- Fixed one case where the threat percentage could stay blank until you changed targets when Plater v664 switched an enemy back to the Blizzard health bar on WoW Forever 1.60.1.71542. A readable 100% is displayed; unavailable threat stays blank.
+## Group Finder
+- A delayed Raid listing no longer makes the Dungeon tab say its results are outside your zone when the game identifies the listing as a Raid. Genuine outside-zone Dungeon results still show that status.
 
-Verified offline against the matching frame sequence. Other Plater versions and live gameplay were not verified.
+## Level Guide: Quest Search
+- Full Chain now labels verified optional referrals for the Warlock Felsteed quest as optional instead of making them look like required steps. Required Only and character progress are unchanged.
