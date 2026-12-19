@@ -10497,9 +10497,8 @@ drawGuideObjectives=function(w,q,location,place,carriedWake,inspectPrePortal)
                 or result.pendingAccepted and result.pendingAccepted[q.id] or result.retiredPending and result.retiredPending[q.id])
             and not w:HasQueuedGuideCensus()
         if not paid and not q.dungeonBrowseCheckingLog then
-            -- A known unpaid, single signed predecessor is the next step,
-            -- not the locked child's pickup, objectives or return.
-            local priorLabel
+            -- Show a known unpaid prerequisite before the locked child's steps.
+            local priorLabel,alternativeLabel
             if q.dungeonCatalogState=="locked" and q.dungeonHardPrior=="unpaid_dungeon_prior"
                 and q.dungeonNeedsPrior==true and q.dungeonReference==true and q.held==false and q.confirmed==false
                 and dossier and dossier.id==q.id and dossier.focus==q.id and dossier.status=="Prerequisite needed"
@@ -10516,9 +10515,22 @@ drawGuideObjectives=function(w,q,location,place,carriedWake,inspectPrePortal)
                     if type(name)=="string" and name~="" then
                         priorLabel=name~=q.name and name or ("the previous %s (#%d) quest"):format(name,prior[1])
                     end
+                elseif q.id==4024 and prior and q.dungeonPrior==prior and #prior==2
+                    and prior[1]==4022 and prior[2]==4023 then
+                    local edges=dossier.chain and dossier.chain.incoming[q.id]
+                    -- The existing rule and the already drawn chain must agree.
+                    if edges and #edges==2 and edges[1].from==4022 and edges[2].from==4023
+                        and edges[1].kind=="hard_any" and edges[2].kind=="hard_any"
+                        and edges[1].group=="dungeon:4024" and edges[2].group==edges[1].group
+                        and edges[1].optionSide==nil and edges[2].optionSide==nil
+                        and edges[1].targetSide==nil and edges[2].targetSide==nil then
+                        alternativeLabel="Turn in either earlier A Taste of Flame quest (#4022 or #4023) before taking this dungeon quest."
+                    end
                 end
             end
-            if priorLabel then
+            if alternativeLabel then
+                table.insert(rows,1,{kind="description",text=alternativeLabel})
+            elseif priorLabel then
                 table.insert(rows,1,{kind="description",text="Turn in "..priorLabel.." before taking this dungeon quest."})
             else
                 local steps=AT.GetDungeonGuideWalkthrough(q,place,result,dossier)

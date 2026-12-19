@@ -189,7 +189,8 @@ end
 local function buildChain(q,cache,place)
     if cache.root==q and cache.chain then return cache.chain end
     local chain=call(AT.GetLevelGuideQuestSearchChain,q,cache.snapshot)
-    local filtered={list={},byID={},incoming={},coverage=get(chain,"chainCoverage"),cycle=get(chain,"hasCycle")}
+    local filtered={list={},byID={},incoming={},coverage=get(chain,"chainCoverage"),cycle=get(chain,"hasCycle"),
+        characterSide=get(chain,"characterSide")}
     for _,row in ipairs(get(chain,"nodes") or {}) do
         local n=id(get(row,"id"))
         if n and get(row,"source")~="internal" then
@@ -206,7 +207,8 @@ local function buildChain(q,cache,place)
     for _,edge in ipairs(get(chain,"edges") or {}) do
         if paths[edge.kind] and filtered.byID[edge.from] and filtered.byID[edge.to] then
             local t=filtered.incoming[edge.to] or {};filtered.incoming[edge.to]=t
-            t[#t+1]={from=edge.from,kind=edge.kind,group=edge.group}
+            t[#t+1]={from=edge.from,kind=edge.kind,group=edge.group,
+                optionSide=get(edge,"optionSide"),targetSide=get(edge,"targetSide")}
             if edge.kind=="hard_any" then
                 filtered.byID[edge.from].earnedAlternative=true
                 filtered.byID[edge.to].earnedAlternative=true
@@ -648,6 +650,37 @@ function AT.GetDungeonDossierRecordedSequence(dossier,place,result)
             record[1],from,record[2],to)
     end
 end
+local chainFactionName={[1]="Alliance",[2]="Horde"}
+local function dungeonAlternativeText(options,characterSide)
+    local scoped,target,mixed=false,nil,false
+    for _,v in ipairs(options) do
+        local e=v.edge
+        if e.optionSide~=nil or e.targetSide~=nil then scoped=true end
+        if e.targetSide~=nil then
+            if target~=nil and target~=e.targetSide then mixed=true end
+            target=e.targetSide
+        end
+    end
+    local character=chainFactionName[characterSide]
+    local foreign=not mixed and character and chainFactionName[target] and target~=characterSide
+    local prefix="One of these: "
+    local names={}
+    local matches=false
+    for _,v in ipairs(options) do
+        local side=v.edge.optionSide
+        local label=chainFactionName[side]
+        matches=matches or side==nil or side==0 or (character and side==characterSide)
+        local unavailable=not mixed and character and not foreign and label and side~=characterSide
+        names[#names+1]=label and (v.name.." ("..label..(unavailable and ", not applicable" or "")..")") or v.name
+    end
+    if scoped then
+        if foreign then prefix=chainFactionName[target].." only. Recorded options: "
+        elseif mixed or not character then prefix="Faction scope unverified. Recorded options: "
+        elseif not matches then prefix="No option for "..character.." shown: "
+        else prefix="Options for "..character..": " end
+    end
+    return prefix..table.concat(names," / ")
+end
 function AT.GetDungeonDossierChainText(chain,node)
     if not (chain and node) then return end
     local context={}
@@ -656,12 +689,12 @@ function AT.GetDungeonDossierChainText(chain,node)
         local name=("#%d %s"):format(e.from,chain.byID[e.from].title)
         if e.kind=="hard_any" then
             local key=e.group or tostring(node.id)
-            local list=alternative[key] or {};alternative[key]=list;list[#list+1]=name
+            local list=alternative[key] or {};alternative[key]=list;list[#list+1]={name=name,edge=e}
         else context[#context+1]=paths[e.kind]..": "..name end
     end
     local keys={}
     for k in pairs(alternative) do keys[#keys+1]=k end
     table.sort(keys,function(a,b)return tostring(a)<tostring(b)end)
-    for _,k in ipairs(keys) do context[#context+1]="One of these: "..table.concat(alternative[k]," / ") end
+    for _,k in ipairs(keys) do context[#context+1]=dungeonAlternativeText(alternative[k],chain.characterSide) end
     return node.dungeonScopeStatus or stateText[node.status] or stateText.unknown, #context>0 and table.concat(context,"\n") or nil
 end

@@ -475,6 +475,28 @@ local function build()
             end
         end
     end
+    -- Blackmaw Hold: the published OR list spans two different faction
+    -- versions. Native 71542 masks and direct handoffs leave exactly one
+    -- same-faction predecessor for each current Search record.
+    -- QuestieDB Forever fixes 1963b936 and relation traces a4c54254;
+    -- Efficient Games 71542 quest identity, CC BY 4.0 (blob dd30620f).
+    do
+        local function blackmawRow(q,name,zone,tag,mask)
+            local row,record=byID[q],base[q]
+            return row and row.source=="catalog" and row.title==name and record
+                and record[1]==45 and record[2]==55 and record[3]==zone
+                and record[4]==tag and record[5]==mask and record[9]==name
+        end
+        local function blackmawRequired(from,to,mask)
+            if blackmawRow(from,"Beneath Nordrassil",16,0,mask)
+                and blackmawRow(to,"Get to the Roots of It",16554,81,mask) then
+                prerequisite(from,to,"hard_all")
+                observedPaid[from..":"..to]=true
+            end
+        end
+        blackmawRequired(92345,92344,"55155555b1354c4d") -- Alliance
+        blackmawRequired(92346,92343,"aa2aaaaa4e0ab3b2") -- Horde
+    end
     for to,links in pairs(db.QuestSearchRecordedRelations or {}) do
         for _,link in ipairs(links) do
             local from,kind=link[1],link[2]
