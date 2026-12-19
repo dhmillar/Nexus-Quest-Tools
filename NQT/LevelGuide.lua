@@ -18199,6 +18199,7 @@ function AT.SummarizeLevelGuideArea(p,rows,mode,kind)
             if xp then r.laterXP=r.laterXP+xp;r.laterEstimated=r.laterEstimated or not q.exactXP
             else r.laterUnknown=r.laterUnknown+1 end
         else
+            r.hasCurrentReward=true
             if xp then
                 r.availableXP=r.availableXP+xp;r.estimated=r.estimated or not q.exactXP
                 if q.exactXP then r.verifiedXP=r.verifiedXP+q.exactXP end
@@ -18221,6 +18222,11 @@ function AT.SummarizeLevelGuideArea(p,rows,mode,kind)
             elseif q.status=="Pick up" then r.starts=r.starts+1
             else r.unclassified=r.unclassified+1 end
             local waiting=paymentWaits[q.id]
+            if not waiting and mode=="dungeons" and p.kind=="dungeon" and positive(p.lo) and positive(p.hi)
+                and q.held==true and q.fits==false and q.availableHere==true and q.lowXP==false
+                and (q.status=="In log" or q.status=="Turn in") then
+                r.excludedHeldLow,r.excludedHeldHigh=p.lo,p.hi
+            end
             if not waiting and not (q.held and not q.fits) then
                 local gate=safe(AT.GetLevelGuideDungeonRewardGate,q,p)
                 if gate then
@@ -18297,7 +18303,10 @@ local function renderAreaReward(w,level)
     if sum and w.rewardQuestCount>0 then
         local currentXP=level>=60 and 0 or sum.availableXP
         local deferred=level<60 and (sum.deferredDungeonXP or 0) or 0
-        if currentXP>0 or sum.unknown>0 or deferred==0 then
+        if level<60 and currentXP==0 and sum.unknown==0 and deferred==0 and not sum.hasCurrentReward
+            and sum.excludedHeldLow and (level<sum.excludedHeldLow or level>sum.excludedHeldHigh) then
+            rewards="Held quest XP is outside this plan"
+        elseif currentXP>0 or sum.unknown>0 or deferred==0 then
             rewards="XP at current level: "..xpText(currentXP,level>=60 and 0 or sum.unknown,sum.estimated)
         end
         if deferred>0 then
@@ -19472,10 +19481,24 @@ render=function(reopenArt,searchMapPayout)
                 w.mode=="zones" and browseChoice and browseChoice.id==selectedQuest.id
                     and browseChoice.owner==AT.char and not w:HasQueuedGuideCensus()) or "")
     else
+        local headlinePrior=prior and dungeonPlan and dungeonPlan.prerequisiteInHeadline and prior.label
+        if headlinePrior and w.mode=="dungeons" and w.questKind and #list==0
+            and prior.phase==nil and prior.priorID==nil and prior.place==chosen.id then
+            local stamp=result.levelingOfferIdentity
+            local blocked=field(field(field(chosen,"dungeonBrowseCatalog"),"byID"),prior.blockedID)
+            if stamp and stamp.owner==AT.char and prior.owner==stamp.owner and prior.guid==stamp.guid
+                and prior.raw==stamp.rawMapID and prior.faction==stamp.faction and prior.level==stamp.level
+                and blocked and blocked.id==prior.blockedID and blocked.name==prior.blockedName
+                and blocked.dungeonCatalogState=="locked" and validName(blocked.kind) and blocked.kind~=w.questKind then
+                -- This is a passive quest-specific requirement, not access
+                -- advice for all runs or a quest in the player's current list.
+                headlinePrior="Outside this filter: "..headlinePrior
+            end
+        end
         w.heroAction:SetText(missingLevel and "Zone and dungeon checks resume when the game reports your level."
             or hereAction
             or accessAction or entryPrep and entryPrep.action
-            or prior and dungeonPlan and dungeonPlan.prerequisiteInHeadline and prior.label
+            or headlinePrior
             or dungeonPlan and (dungeonPlan.browseExteriorReadyCaption or dungeonPlan.browseOrdinaryReadyCaption
                 or dungeonPlan.next.label)
             or browseChoice and browseChoice.pending and chosen and chosen.id==browseChoice.place
