@@ -6992,6 +6992,18 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             local stamp=s.levelingOfferIdentity
             local src=type(a.sources)=="table" and a.sources[item.id]
             local q=src and src.quest
+            -- A work-area ranking can still start on a different chart.
+            -- Reuse the sole already-witnessed origin, not the work chart
+            -- or a second candidate, for the same cold-offer disclosure.
+            local splitOrigin=item.crossChartWork and a.here==true and a.map==exteriorScene
+                and self.localArea==a and a.confirmed==1 and a.preferredCount==1 and not a.firstHere
+                and item.crossChartWork==a.name and item.offerPlaceName and e.coords
+                and type(e.map)=="number" and e.map>0 and e.map~=exteriorScene
+                and src and src.offerMap==e.map and src.offerPlaceID=="zone:"..e.map
+            if splitOrigin then
+                local point=q and q.levelingOfferPoints and q.levelingOfferPoints[src.offerPlaceID]
+                splitOrigin=type(point)=="table" and point.map==e.map and point.x==e.x and point.y==e.y
+            end
             coldRemote=rank==1 and cap and cap>0 and exteriorScene and exteriorScene==s.currentMap
                 and s==self.census and stamp and stamp.owner==AT.char and stamp.guid==self.mapCharacter
                 and stamp.rawMapID==exteriorScene and s.currentPlaceID=="zone:"..exteriorScene
@@ -6999,14 +7011,15 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
                 and not (frame.localOffersPending or frame.dungeonManualOwner
                     or reading or selected or direct or deliberate or self.focus or self.preview or self.followHere
                     or self.chosen or self.roadbook or self.chapterRun or self.legChoice or self.localPickup
-                    or self.localArea and (self.localArea.confirmed or 0)>0)
-                and a.kind=="zone" and not a.here and a.map==e.map and e.map~=exteriorScene
+                    or self.localArea and (self.localArea.confirmed or 0)>0 and not splitOrigin)
+                and a.kind=="zone" and (splitOrigin or not a.here and a.map==e.map and e.map~=exteriorScene
+                    and not item.crossChartWork and src and src.offerPlaceID==a.id)
                 and item.actionable and item.action=="pick_up"
-                and not (item.fee or item.objectStarter or item.partyDeferred or item.groupAdvice or item.delivery or item.crossChartWork
+                and not (item.fee or item.objectStarter or item.partyDeferred or item.groupAdvice or item.delivery
                     or item.completionWindow or item.reputationGoal or item.materialsReady)
                 and q and q.id==item.id and q.confirmed and not q.held and q.status=="Pick up"
-                and src.offerMap==e.map and src.offerPlaceID==a.id and q.journeyOffers
-                and q.journeyOffers[a.id]=="map_offer"
+                and src.offerMap==e.map and q.journeyOffers
+                and q.journeyOffers[src.offerPlaceID]=="map_offer"
         end
         local bandText=id(a.lo) and id(a.hi) and ("  /  Lv %d-%d"):format(a.lo,a.hi) or ""
         local scope=self.chosen and self.chosen.id==a.id and self.chosen.scope
@@ -17435,6 +17448,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         pageBack:SetShown(areaPage>1);pageNext:SetShown(areaPage<maxPage)
         chooseAreas:SetShown(selected~=nil and not planner);browseArea:SetShown(selected~=nil and not prospectView)
+        -- Only replace the ordinary Preview hint. A displayed pickup
+        -- may be confirmed without a readable count of free log slots.
+        local previewCapacity = top and selected and selected.prospects and areaChoice
+            and areaChoice.id==selected.id and knownLocation and not (contextHint or areaNotice or firstStep
+                or areaPicker.frontierMode) and w.result==prospectCensus and w.result.pickupCapacity=="unknown"
+            and w.result.levelingOfferIdentity
+        if previewCapacity and not (guideKey and previewCapacity.owner==AT.char and previewCapacity.guid==guideKey
+            and previewCapacity.level==level and previewCapacity.rawMapID==w.result.currentMap
+            and previewCapacity.rawMapID==w.result.rawPlayerMap) then previewCapacity=nil end
         for i,row in ipairs(list) do
             local item=i<=areaPageSize and output[(areaPage-1)*areaPageSize+i] or nil
             row.area=selected or item
@@ -17584,6 +17606,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         and comparison:RecordedNoticePayee(selected,item,w.result,guideKey)
                     local prior=top and areaChoice and areaChoice.id==selected.id
                         and frame:PassivePreviewPrior(selected,item,w.result,guideKey)
+                    if previewCapacity and item.action=="pick_up" and item.actionable==true
+                        and not (prior or noticePayee or item.recordedDetail) and record and record.quest.id==item.id
+                        and record.quest.confirmed==true and record.quest.waitingForSpace=="unknown" then
+                        previewCapacity=nil
+                        areaHint:SetText("Check quest-log space first. Recorded starts are unconfirmed.")
+                    end
                     if prior then row.detail:SetWidth(math.max(200,canvas:GetWidth()-56)) end
                     row.detail:SetText(prior and ("Finish "..prior.." first"..xp)
                         or item.recordedDetail or noticePayee or not selected.prospects and item.action=="investigate" and ("Check with "..item.giver.." | Offer unconfirmed")
