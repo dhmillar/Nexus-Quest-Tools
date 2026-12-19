@@ -21464,6 +21464,22 @@ local function buildWindow()
             w.browseDormantPrep=check and {result=r,scope=scope,place=p.id,quest=q,check=check,moneyCheck=moneyCheck} or nil
         end
     end
+    function w:GetDormantDungeonPrepForHost()
+        local saved=self.browseDormantPrep
+        local search=self.questSearchPanel
+        if not (saved and self.mode=="questSearch" and search) then return end
+        if search:IsVisible() then return saved end
+        -- Leveling can cover Search without replacing the Guide result.
+        -- Carry only the exact preparation sources already captured by Browse.
+        local view,r=self.batchView,self.result
+        local gnomeregan=saved.place=="dungeon:gnomeregan" and (saved.quest==2930 or saved.quest==2951)
+            and saved.check==AT.CheckGnomereganGateBagChange
+        local scholomance=saved.place=="dungeon:scholomance" and saved.quest==nil and saved.moneyCheck==nil
+            and saved.check==AT.CheckScholomanceDoorBagChange
+        if (gnomeregan or scholomance) and r and r==saved.result
+            and r.levelingOfferIdentity==saved.scope and saved.scope.owner==AT.char
+            and view and view.areaMode=="leveling" and view:IsVisible() then return saved,true end
+    end
     local function rememberCurrentBrowseTab()
         -- Only the explicit choice belongs to the tab; an automatically
         -- displayed row, a Journey selection, or a route never does.
@@ -21501,16 +21517,17 @@ local function buildWindow()
     for _,d in ipairs(tabs) do
         local mode=d[1]
         w.tabs[mode]=button(w.sectionNav,d[2],d[3],21,0,0,function()
-            local dormantPrep=w.mode=="questSearch" and w.questSearchPanel and w.questSearchPanel:IsVisible()
-                and w.browseDormantPrep
+            local dormantPrep,prepViaLeveling=w:GetDormantDungeonPrepForHost()
             w.browseDormantPrep=nil
             -- Dungeon recommendations depend on level bands. An explicit
             -- tab click can precede the queued level-up redraw.
-            if mode=="dungeons" and (w:HasQueuedGuideCensus() or w:HasGuideLevelChanged()
-                or w.HasJourneyLocationChanged and w:HasJourneyLocationChanged()
-                or w.HasJourneyCapacityOpened and w:HasJourneyCapacityOpened()
-                or dungeonBrowsePhaseChanged(mode))
-                and not w:RefreshJourneyEvidence() then return end
+            local drillMap
+            if mode=="dungeons" then
+                local refresh=w:HasQueuedGuideCensus() or w:HasGuideLevelChanged()
+                if not refresh and w.HasJourneyLocationChanged then refresh,drillMap=w:HasJourneyLocationChanged() end
+                if (refresh or w.HasJourneyCapacityOpened and w:HasJourneyCapacityOpened()
+                    or dungeonBrowsePhaseChanged(mode)) and not w:RefreshJourneyEvidence() then return end
+            end
             if mode=="zones" and w.HasSelectedZoneReadyChanged
                 and w:HasSelectedZoneReadyChanged(rememberedBrowseArea(mode))
                 and not w:RefreshJourneyEvidence() then return end
@@ -21538,6 +21555,7 @@ local function buildWindow()
             -- Browse paint. If the census was rebuilt its new cache is enough.
             if dormantPrep and (dormantPrep.dirty or dormantPrep.moneyDirty) and w.result==dormantPrep.result
                 and w.result.levelingOfferIdentity==dormantPrep.scope and dormantPrep.scope.owner==AT.char
+                and (not prepViaLeveling or positive(drillMap) and drillMap==dormantPrep.scope.rawMapID)
                 and dormantPrep.place==w.selection and dormantPrep.quest==(choice and choice.id)
                 and (not choice or choice.owner==AT.char and choice.guid==dormantPrep.scope.guid)
                 and dormantPrep.scope.guid==safe(UnitGUID,"player")
@@ -21571,7 +21589,7 @@ local function buildWindow()
         if not normalized and type(result.currentPlaceID)=="string" and result.currentPlaceID:match("^dungeon:") and positive(raw) then
             normalized=raw
         end
-        return normalized~=result.currentMap
+        return normalized~=result.currentMap,raw
     end
     function w:HasRenderedDungeonDialogPickupArea()
         local d,b=self.dungeonDossier,self.mapButton
@@ -23083,9 +23101,8 @@ local function buildWindow()
             return
         end
         if event=="PLAYER_MONEY" then
-            local dormantPrep=w.browseDormantPrep
-            if dormantPrep and dormantPrep.moneyCheck and w:IsShown() and w.mode=="questSearch"
-                and w.questSearchPanel and w.questSearchPanel:IsVisible() and dormantPrep.result==w.result
+            local dormantPrep=w:GetDormantDungeonPrepForHost()
+            if dormantPrep and dormantPrep.moneyCheck and w:IsShown() and dormantPrep.result==w.result
                 and dormantPrep.scope==w.result.levelingOfferIdentity and dormantPrep.scope.owner==AT.char then
                 dormantPrep.moneyDirty=true -- no coin or quest reads while Browse is covered
             end
@@ -23112,9 +23129,8 @@ local function buildWindow()
             safe(AT.InvalidateLevelGuideBagStarts)
             local result=w.result
             if w:IsShown() and result then
-                local dormantPrep=w.browseDormantPrep
-                if dormantPrep and w.mode=="questSearch" and w.questSearchPanel and w.questSearchPanel:IsVisible()
-                    and dormantPrep.result==result and dormantPrep.scope==result.levelingOfferIdentity
+                local dormantPrep=w:GetDormantDungeonPrepForHost()
+                if dormantPrep and dormantPrep.result==result and dormantPrep.scope==result.levelingOfferIdentity
                     and dormantPrep.scope.owner==AT.char then
                     dormantPrep.dirty=true -- no bag reads while Browse is covered
                 end
