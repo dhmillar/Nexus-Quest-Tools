@@ -596,6 +596,33 @@ local function build()
             end
         end
     end
+    -- Verified Forever AND dependencies for two current Search branches.
+    -- Require each exact catalog identity; archived rows do not qualify.
+    do
+        local groups={
+            {16651,"ffffffffffffffff",35,93041,"Facing the Truth",38,0,
+                93035,"Ravaging Ravagers",38,35,93037,"Outing Outcasts",40,35},
+            {11,"55155555b1354c4d",22,98291,"Death to the Dragonmaw",30,1,
+                98245,"Razormaw Needling",29,21,98246,"Trying Times",29,21},
+        }
+        for _,v in ipairs(groups) do
+            local function exact(q,name,level,min,tag)
+                local row,record=byID[q],base[q]
+                return row and row.source=="catalog" and row.title==name and record
+                    and record[1]==min and record[2]==level and record[3]==v[1]
+                    and record[4]==tag and record[5]==v[2] and record[9]==name
+            end
+            local to,left,right=v[4],v[8],v[12]
+            if exact(to,v[5],v[6],v[3],v[7])
+                and exact(left,v[9],v[10],v[11],0)
+                and exact(right,v[13],v[14],v[15],0) then
+                for _,from in ipairs({left,right}) do
+                    prerequisite(from,to,"hard_all")
+                    observedPaid[from..":"..to]=true
+                end
+            end
+        end
+    end
     -- Blackmaw Hold: the published OR list spans two different faction
     -- versions. Native 71542 masks and direct handoffs leave exactly one
     -- same-faction predecessor for each current Search record.
@@ -617,6 +644,25 @@ local function build()
         end
         blackmawRequired(92345,92344,"55155555b1354c4d") -- Alliance
         blackmawRequired(92346,92343,"aa2aaaaa4e0ab3b2") -- Horde
+    end
+    -- Search-only Riverglades AND requirement. The v1.1.14 Forever
+    -- authored group and original turn-in/offer/absence traces agree.
+    -- These records do not authorize an offer, party action or route.
+    do
+        local function headsRow(q,name,level,tag)
+            local row,record=byID[q],base[q]
+            return row and row.source=="catalog" and row.title==name
+                and record and record[1]==36 and record[2]==level and record[3]==16591
+                and record[4]==tag and record[5]=="55155555b1354c4d" and record[9]==name
+        end
+        if headsRow(95562,"Cut Off the Heads",41,1)
+            and headsRow(95642,"Abominable Magics",40,0)
+            and headsRow(95643,"Indiscriminate Purge",40,0) then
+            for _,from in ipairs({95642,95643}) do
+                prerequisite(from,95562,"hard_all")
+                observedPaid[from..":95562"]=true
+            end
+        end
     end
     for to,links in pairs(db.QuestSearchRecordedRelations or {}) do
         for _,link in ipairs(links) do
