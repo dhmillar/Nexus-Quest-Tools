@@ -1,98 +1,230 @@
 diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -1636,6 +1636,20 @@
- -- Quest Search groups by authored zone/category, not by current availability.
- -- A broad area label is never repurposed as a quest location or map pin.
- function AT.GetLevelGuideQuestSearchZoneResolver()
-+    -- Direct outdoor category parents, checked against build 1.60.1.71542.
-+    -- wowsims/gamedata 187d644378bde069f1c9255b120d4737bf461dd9, tables/AreaTable.txt.
-+    -- {parent AreaID, existing zone UiMapID, child name, parent name}.
-+    local searchOutdoorParents={
-+        [9]={12,1429,"Northshire Valley","Elwynn Forest"},
-+        [132]={1,1426,"Coldridge Valley","Dun Morogh"},
-+        [154]={85,1420,"Deathknell","Tirisfal Glades"},
-+        [188]={141,1438,"Shadowglen","Teldrassil"},
-+        [363]={14,1411,"Valley of Trials","Durotar"},
-+        [220]={215,1412,"Red Cloud Mesa","Mulgore"},
-+        [348]={47,1425,"Aerie Peak","The Hinterlands"},
-+        [2361]={493,1450,"Nighthaven","Moonglade"},
-+        [16848]={616,2482,"Elderwild","Mount Hyjal"},
-+    }
-     local _,zones,categories,dungeonAreas,dungeons,_,names=mapSet()
-     local fromArea={}
-     local extra={[616]=2482,[16591]=2548,[16593]=2521}
-@@ -1702,6 +1716,14 @@
-                     if not p and validName(name) then p={id="area:"..area,name=name} end
-                 end
-                 cached=p and {key=p.id,label=p.name,previewMap=p.kind=="zone" and p.map or p.artMap} or false
-+                local parent=searchOutdoorParents[area]
-+                if parent and p and p.id=="area:"..area and p.name==parent[3] then
-+                    local zone=categories[parent[1]] or zones[extra[parent[1]]]
-+                    if zone and zone.kind=="zone" and zone.map==parent[2]
-+                        and zone.id=="zone:"..parent[2] and zone.name==parent[4] then
-+                        cached.searchParentKey,cached.searchParentLabel=zone.id,zone.name
-+                    end
-+                end
-                 fromArea[area]=cached
-             end
-             if cached then return cached end
-diff --git a/NQT/LevelGuideQuestSearchData.lua b/NQT/LevelGuideQuestSearchData.lua
---- a/NQT/LevelGuideQuestSearchData.lua
-+++ b/NQT/LevelGuideQuestSearchData.lua
-@@ -393,6 +393,22 @@
-         a.branchFaction,b.branchFaction=pair[2],opposite
+@@ -1510,7 +1510,7 @@
+         end
      end
- end
-+-- Current catalog corroboration for the fixed outdoor parent associations only.
-+-- Efficient Games (CC BY 4.0), JIVESCORP/eg-link-output-wowf
-+-- commit ebe76f0ddf54b82c08dbe45041d953bece0995ca, data/wowf/1.60.1.71542/quests.enUS.json.
-+-- Each ID/title and AreaID also agrees with the shipped current Search row.
-+-- Missing from this snapshot means no alias, not unavailable in the game.
-+local searchOutdoorCurrent={
-+    [6]=9,[7]=9,[18]=9,[21]=9,[33]=9,[54]=9,[3903]=9,[5261]=9,[7962]=9,[91745]=9,[91752]=9,[91758]=9,[92124]=9,
-+    [182]=132,[183]=132,[233]=132,[282]=132,[420]=132,[3361]=132,[3364]=132,[3365]=132,[5841]=132,
-+    [8]=154,[363]=154,[376]=154,[380]=154,[381]=154,[382]=154,[590]=154,[3901]=154,[3902]=154,[98389]=154,
-+    [456]=188,[459]=188,[916]=188,[917]=188,[3519]=188,[5842]=188,[97236]=188,
-+    [788]=363,[792]=363,[804]=363,[805]=363,[4402]=363,[4641]=363,[5441]=363,[5843]=363,
-+    [750]=220,[755]=220,[780]=220,
-+    [86615]=348,
-+    [95006]=2361,[96209]=2361,
-+    [96622]=16848,[96674]=16848,
-+}
- local cache
- local function build()
-     if cache then return cache end
-@@ -451,6 +467,19 @@
+     local factors={}
+-    return function(q,relative,qLevel,playerLevel)
++    return function(q,relative,qLevel,playerLevel,noPeer)
+         local samples=records[q]
+         if samples and samples[playerLevel] then return samples[playerLevel] end
+         local observed=sameLevel[q]
+@@ -1528,6 +1528,7 @@
+             end
+             if agreed then return agreed end
+         end
++        if noPeer then return end
+         local ratio=factors[qLevel]
+         if ratio==nil then
+             local near={}
+@@ -3891,6 +3892,16 @@
+                 fieldPoints.timbermawCarriedPayout=true
+                 fieldPoints.razorfenReadyStockBuild=true
+                 fieldPoints.recordedFollowBrief71542=true
++                -- Exact enUS current quest records (Efficient Games, CC BY 4.0;
++                -- eg-link-output-wowf ebe76f0ddf54b82c08dbe45041d953bece0995ca).
++                -- QuestXP 71542 Difficulty_0 cells are 0 for these levels:
++                -- Wago QuestXP CSV SHA256 1513f3f2646ae0b33b79de6219614792f0dbc050bb5bd76c1c4f0fce668a86fd.
++                -- No amount is inferred: only decline the generic peer model.
++                fieldPoints.noPeerForecast71542={
++                    [734]={35,42,3,"ffffffffffffffff","This Is Going to Be Hard",1418,2921,"Lotwil Veriatus",0},
++                    [93680]={30,33,279,"aa2aaaaa4e0ab3b2","Key to the City",1424,2410,"Magus Wordeen Voidglare",2},
++                    [2662]={44,49,440,"ffffffffffffffff","Noggenfogger Elixir",1446,7564,"Marin Noggenfogger",0},
++                }
+             end
+         end
+     end
+@@ -6115,7 +6126,34 @@
+             if p.kind=="zone" and not q.held and q.fits and level<60 then
+                 q.levelingPotential=q.potential
+                 if not q.exactXP and q.potential>0 then
+-                    q.levelingEstimatedXP=estimate(q.id,q.potential,q.level,level)
++                    local admitted=fieldPoints.noPeerForecast71542
++                    local r=admitted and admitted[q.id]
++                    local noPeer
++                    if r and p==currentArea and p.map==r[6] and currentMap==r[6] and rawCurrent==r[6]
++                        and (r[9]==0 or side==r[9]) and pickupOwner==AT.char and completionOwner==pickupOwner
++                        and pickupGUID==completionGUID and historyLoaded and historyWitness and historyWitness.faction==faction
++                        and completed[q.id]==false and q.eligible==true and q.min==r[1] and q.level==r[2] and q.name==r[5]
++                        and not (listedQuestIDs[q.id] or hiddenQuestIDs[q.id] or accepted[q.id] or retired[q.id]
++                            or q.locked or q.journeyUnavailable or q.journeyCarriedStartItem) then
++                        local d=data[q.id]
++                        local native=gossipOffers[q.id]
++                        local g=q.giver
++                        local starts=AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q.id]
++                        local start=starts and #starts==1 and starts[1]
++                        if d and d[1]==r[1] and d[2]==r[2] and d[3]==r[3] and d[4]==0
++                            and d[5]==r[4] and d[6]==0 and d[7]==1 and d[8]==0 and d[9]==r[5]
++                            and start and start[1]==r[6] and start[4]==r[9] and start[5]==r[7] and start[6]==r[8]
++                            and start[7]==nil then
++                            noPeer=q.status=="Recorded start" and not (native or q.confirmed or q.journeyOffers)
++                                and g and g.map==r[6] and g.entity==r[7] and g.npc==r[7] and g.name==r[8]
++                                and not (g.displayOnly or g.pickup or g.startReference)
++                                or q.status=="Pick up" and q.confirmed and q.journeyOffers
++                                    and q.journeyOffers[p.id]=="detail"
++                                    and native and native.detail==true and native.direct==true
++                                    and native.entity==r[7] and native.name==r[8] and native.title==r[5]
++                        end
++                    end
++                    q.levelingEstimatedXP=estimate(q.id,q.potential,q.level,level,noPeer)
+                 end
+                 q.levelingForecast=true
+             end
+diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -11236,6 +11236,7 @@
+         if observed.held==false and observed.turnedIn==false and observed.eligible==true then return q,kind,actor end
+     end
+     function frame:RememberClosedBagOffer()
++        self:ForgetOrdinaryTop10Return()
+         closedBagOffer=nil
+         local key=characterKey()
+         local q=frame:IsShown() and not frame.areaPicker:IsShown() and frame.localOfferKind=="bag"
+@@ -11971,6 +11972,10 @@
+     local nextAreaPreviewRecord,nextAreaPreviewSteps
+     local areaChoice,areaPage,focusedArea,areaNotice=nil,1,nil,nil
+     local areaPageSize=PAGE
++    function frame:ForgetOrdinaryTop10Return()
++        local p=self.areaPicker
++        if p then p.ordinaryTop10Paint,p.ordinaryTop10Return,p.ordinaryTop10Pending=nil,nil,nil end
++    end
+     function frame:IsTopZonesShown()
+         return self:IsShown() and self.areaPicker:IsShown() and self.areaMode=="topZones"
+     end
+@@ -12046,6 +12051,7 @@
+     end
+     function frame:ShowLeveling(searchResume)
+         local previous=self.areaMode=="topZones" and self:GetLevelingPassiveUnlockTabScope()
++        self:ForgetOrdinaryTop10Return()
+         self.levelingUnlockScope={}
+         if self.areaPicker.planBoard then self.areaPicker.planBoard:Close() end
+         if self.areaPicker.expeditionFollow then self.areaPicker.expeditionFollow:ReturnToLeveling(true) end
+@@ -12064,6 +12070,7 @@
+         self:Update()
+     end
+     function frame:ShowJourney()
++        self:ForgetOrdinaryTop10Return()
+         if self.areaPicker.planBoard then self.areaPicker.planBoard:Close() end
+         if self.areaPicker.expeditionFollow then self.areaPicker.expeditionFollow:Clear() end
+         self.areaMode=nil;self.areaPicker:Hide();self:Show();self:Update()
+@@ -12074,6 +12081,7 @@
+         -- failed fresh read. Keep the current surface intact until retry.
+         local priorOrder=self:CaptureDirectRankOrder()
+         if not refreshEvidence() then return false end
++        self:ForgetOrdinaryTop10Return()
+         self.directRankOrder,self.directRankOrderSeed=nil,priorOrder
+         if self.areaPicker.planBoard then self.areaPicker.planBoard:Close() end
+         if self.areaPicker.expeditionFollow then self.areaPicker.expeditionFollow:PauseForReview() end
+@@ -12331,6 +12339,7 @@
+             frame:Update()
+             return
+         end
++        frame:ForgetOrdinaryTop10Return()
+         nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage=nil,nil,nil,1
+         frame.areaMode=dynamic and not dungeon and "topZones" or nil;frame.areaPicker:Show();frame:Update()
+     end)
+@@ -12687,6 +12696,7 @@
+             if not (w:IsShown() and frame:IsShown() and areaPicker:IsShown() and frame.areaMode=="topZones"
+                 and button:IsShown() and focusedArea and areaChoice and focusedArea.id==areaChoice.id
+                 and AT.GetLevelingTop10FrontierSide(focusedArea,w.result)) then return end
++            frame:ForgetOrdinaryTop10Return()
+             areaPicker.frontierCache=nil -- refresh only this already selected zone, not the census
+             areaPicker.frontierMode=not areaPicker.frontierMode and characterKey() or nil
+             areaPage,areaNotice=1,nil
+@@ -13557,6 +13567,19 @@
+                         if who and stamp.guid and who~=stamp.guid then return end
                      end
                  end
-                 addToZone(key,label,row)
-+                -- A corroborated outdoor parent widens this Search filter only.
-+                -- Keep the authored area, preview and global directory identity intact.
-+                if row.source=="catalog" and not linked and area and searchOutdoorCurrent[q]==area
-+                    and key:sub(1,5)=="area:" then
-+                    local parentKey=field(place,"searchParentKey")
-+                    if parentKey and field(old,3)==area and field(old,9)==name then
-+                        local parentLabel=field(place,"searchParentLabel")
-+                        if parentLabel then
-+                            row.searchParentKey=parentKey
-+                            addToZone(parentKey,parentLabel,row)
++                local nav=areaPicker.ordinaryTop10Paint
++                frame:ForgetOrdinaryTop10Return()
++                if nav and frame.areaMode=="topZones" and row.area==row.item and row.preview:IsVisible()
++                    and nav.snapshot==w.result and not w:HasQueuedGuideCensus() then
++                    local offset=(areaPage-1)*areaPageSize
++                    for i=offset+1,math.min(#nav.order,offset+areaPageSize) do
++                        if nav.order[i]==row.area then
++                            nav.anchor=row.area.id
++                            areaPicker.ordinaryTop10Return=nav
++                            break
 +                        end
 +                    end
 +                end
-                 -- Existing effective Dungeons Browse membership is a passive filter,
-                 -- never a replacement for the canonical zone or preview source.
-                 if type(linked)=="table" and #linked>1 then
-@@ -678,7 +707,8 @@
-     local countProgress=searchSnapshotValid and searchSnapshotValid(snapshot)
-     local matched=(countProgress or wantXP) and {} or nil
-     local function check(row,joined)
--        if zoneKey and zoneKey~=row.zoneKey and not (row.dungeonFilters and row.dungeonFilters[zoneKey]) then return end
-+        if zoneKey and zoneKey~=row.zoneKey and zoneKey~=row.searchParentKey
-+            and not (row.dungeonFilters and row.dungeonFilters[zoneKey]) then return end
-         if row.source=="internal" and row.id~=literal then return end
-         local score
-         if joined then score=4 -- an alternate spelling never sets exactMatchID
+                 areaPicker.frontierMode,areaPicker.frontierCache=nil,nil
+                 areaChoice,areaPage,areaNotice=row.area,1,nil;frame:Update()
+             end
+@@ -13633,7 +13656,14 @@
+             and back.guid==characterKey() and back.map==w.result.currentMap and back.level==w.result.level
+             and back.auto==w.partyAuto and back.size==w.size and back.faction==w.result.levelingOfferIdentity.faction
+         local page=restore and 1+math.floor(back.index/areaPageSize) or 1
++        local nav=areaPicker.ordinaryTop10Return
++        frame:ForgetOrdinaryTop10Return()
++        if not back and nav and areaChoice and areaChoice.id==nav.anchor and frame.areaMode=="topZones"
++            and not (areaPicker.frontierMode or areaPicker.leadMode or w:HasQueuedGuideCensus()) then
++            areaPicker.ordinaryTop10Pending=nav
++        end
+         nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage,areaNotice=nil,nil,nil,page,nil;frame:Update()
++        areaPicker.ordinaryTop10Pending=nil
+     end)
+     chooseAreas:ClearAllPoints();chooseAreas:SetPoint("BOTTOMLEFT",areaPicker,"BOTTOMLEFT",14,AREA_FOOTER_INSET)
+     if theme.wheel then
+@@ -13658,6 +13688,7 @@
+         areaPicker.leadToggle=theme.button(areaPicker,"Recorded starts",128,21,0,0,function()
+             if not (w:IsShown() and frame:IsShown() and areaPicker:IsShown() and areaChoice
+                 and areaPicker.leadToggle:IsShown()) then return end
++            frame:ForgetOrdinaryTop10Return()
+             if areaPicker.leadMode then areaPicker.leadMode=nil
+             else areaPicker.leadMode={choice=areaChoice,owner=characterKey()} end
+             areaPage,areaNotice=1,nil
+@@ -16683,6 +16714,14 @@
+         return {name=q.name,actor=actor}
+     end
+     local function updateAreas(guideKey)
++        areaPicker.ordinaryTop10Paint=nil
++        local restoreTop=areaPicker.ordinaryTop10Pending
++        areaPicker.ordinaryTop10Pending=nil
++        local beforeTop=areaPicker.ordinaryTop10Return
++        if beforeTop and (frame.areaMode~="topZones" or beforeTop.snapshot~=w.result
++            or beforeTop.owner~=AT.char or beforeTop.guid~=guideKey) then
++            areaPicker.ordinaryTop10Return=nil
++        end
+         local browse=frame.browseCurrent
+         browse.atlasZone=nil
+         frame.mainOutdoorDungeonWatch=nil
+@@ -17345,6 +17384,33 @@
+         end
+         local maxPage=math.max(1,math.ceil(#output/areaPageSize))
+         areaPage=math.min(areaPage,maxPage)
++        -- Only a deliberate All areas return may reuse the original rank
++        -- page. Recheck the actual painted list, not an old rank number.
++        if comparing and #output<=10 and w.result then
++            local stamp=w.result.levelingOfferIdentity
++            local scope=frame:GetLevelingUnlockScope()
++            if stamp and scope and stamp.owner==AT.char and stamp.guid and stamp.guid==guideKey
++                and id(stamp.level) and stamp.level==level and id(stamp.rawMapID)
++                and stamp.rawMapID==w.result.rawPlayerMap and knownLocation then
++                if restoreTop and restoreTop.snapshot==w.result and restoreTop.stamp==stamp
++                    and restoreTop.scope==scope and restoreTop.partyAuto==w.partyAuto and restoreTop.size==w.size
++                    and restoreTop.strategy==w.journeyStrategy and restoreTop.slots==slots
++                    and restoreTop.height==frameHeight and restoreTop.column==ww[1]
++                    and #restoreTop.order==#output then
++                    local anchor
++                    for i,area in ipairs(output) do
++                        if restoreTop.order[i]~=area then anchor=nil;break end
++                        if area.id==restoreTop.anchor then anchor=i end
++                    end
++                    if anchor then areaPage=1+math.floor((anchor-1)/slots) end
++                end
++                if areaPage>1 then
++                    areaPicker.ordinaryTop10Paint={snapshot=w.result,stamp=stamp,scope=scope,owner=AT.char,guid=guideKey,
++                        partyAuto=w.partyAuto,size=w.size,strategy=w.journeyStrategy,slots=slots,
++                        height=frameHeight,column=ww[1],order=output}
++                end
++            end
++        end
+         pageBack:SetShown(areaPage>1);pageNext:SetShown(areaPage<maxPage)
+         chooseAreas:SetShown(selected~=nil and not planner);browseArea:SetShown(selected~=nil and not prospectView)
+         for i,row in ipairs(list) do
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -100,8 +232,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2078
-+## Version: 1.5.2079
+-## Version: 1.5.2079
++## Version: 1.5.2080
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
