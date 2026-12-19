@@ -11236,6 +11236,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if observed.held==false and observed.turnedIn==false and observed.eligible==true then return q,kind,actor end
     end
     function frame:RememberClosedBagOffer()
+        self:ForgetOrdinaryTop10Return()
         closedBagOffer=nil
         local key=characterKey()
         local q=frame:IsShown() and not frame.areaPicker:IsShown() and frame.localOfferKind=="bag"
@@ -11971,6 +11972,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     local nextAreaPreviewRecord,nextAreaPreviewSteps
     local areaChoice,areaPage,focusedArea,areaNotice=nil,1,nil,nil
     local areaPageSize=PAGE
+    function frame:ForgetOrdinaryTop10Return()
+        local p=self.areaPicker
+        if p then p.ordinaryTop10Paint,p.ordinaryTop10Return,p.ordinaryTop10Pending=nil,nil,nil end
+    end
     function frame:IsTopZonesShown()
         return self:IsShown() and self.areaPicker:IsShown() and self.areaMode=="topZones"
     end
@@ -12046,6 +12051,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end
     function frame:ShowLeveling(searchResume)
         local previous=self.areaMode=="topZones" and self:GetLevelingPassiveUnlockTabScope()
+        self:ForgetOrdinaryTop10Return()
         self.levelingUnlockScope={}
         if self.areaPicker.planBoard then self.areaPicker.planBoard:Close() end
         if self.areaPicker.expeditionFollow then self.areaPicker.expeditionFollow:ReturnToLeveling(true) end
@@ -12064,6 +12070,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         self:Update()
     end
     function frame:ShowJourney()
+        self:ForgetOrdinaryTop10Return()
         if self.areaPicker.planBoard then self.areaPicker.planBoard:Close() end
         if self.areaPicker.expeditionFollow then self.areaPicker.expeditionFollow:Clear() end
         self.areaMode=nil;self.areaPicker:Hide();self:Show();self:Update()
@@ -12074,6 +12081,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         -- failed fresh read. Keep the current surface intact until retry.
         local priorOrder=self:CaptureDirectRankOrder()
         if not refreshEvidence() then return false end
+        self:ForgetOrdinaryTop10Return()
         self.directRankOrder,self.directRankOrderSeed=nil,priorOrder
         if self.areaPicker.planBoard then self.areaPicker.planBoard:Close() end
         if self.areaPicker.expeditionFollow then self.areaPicker.expeditionFollow:PauseForReview() end
@@ -12331,6 +12339,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             frame:Update()
             return
         end
+        frame:ForgetOrdinaryTop10Return()
         nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage=nil,nil,nil,1
         frame.areaMode=dynamic and not dungeon and "topZones" or nil;frame.areaPicker:Show();frame:Update()
     end)
@@ -12687,6 +12696,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             if not (w:IsShown() and frame:IsShown() and areaPicker:IsShown() and frame.areaMode=="topZones"
                 and button:IsShown() and focusedArea and areaChoice and focusedArea.id==areaChoice.id
                 and AT.GetLevelingTop10FrontierSide(focusedArea,w.result)) then return end
+            frame:ForgetOrdinaryTop10Return()
             areaPicker.frontierCache=nil -- refresh only this already selected zone, not the census
             areaPicker.frontierMode=not areaPicker.frontierMode and characterKey() or nil
             areaPage,areaNotice=1,nil
@@ -13557,6 +13567,19 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         if who and stamp.guid and who~=stamp.guid then return end
                     end
                 end
+                local nav=areaPicker.ordinaryTop10Paint
+                frame:ForgetOrdinaryTop10Return()
+                if nav and frame.areaMode=="topZones" and row.area==row.item and row.preview:IsVisible()
+                    and nav.snapshot==w.result and not w:HasQueuedGuideCensus() then
+                    local offset=(areaPage-1)*areaPageSize
+                    for i=offset+1,math.min(#nav.order,offset+areaPageSize) do
+                        if nav.order[i]==row.area then
+                            nav.anchor=row.area.id
+                            areaPicker.ordinaryTop10Return=nav
+                            break
+                        end
+                    end
+                end
                 areaPicker.frontierMode,areaPicker.frontierCache=nil,nil
                 areaChoice,areaPage,areaNotice=row.area,1,nil;frame:Update()
             end
@@ -13633,7 +13656,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and back.guid==characterKey() and back.map==w.result.currentMap and back.level==w.result.level
             and back.auto==w.partyAuto and back.size==w.size and back.faction==w.result.levelingOfferIdentity.faction
         local page=restore and 1+math.floor(back.index/areaPageSize) or 1
+        local nav=areaPicker.ordinaryTop10Return
+        frame:ForgetOrdinaryTop10Return()
+        if not back and nav and areaChoice and areaChoice.id==nav.anchor and frame.areaMode=="topZones"
+            and not (areaPicker.frontierMode or areaPicker.leadMode or w:HasQueuedGuideCensus()) then
+            areaPicker.ordinaryTop10Pending=nav
+        end
         nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage,areaNotice=nil,nil,nil,page,nil;frame:Update()
+        areaPicker.ordinaryTop10Pending=nil
     end)
     chooseAreas:ClearAllPoints();chooseAreas:SetPoint("BOTTOMLEFT",areaPicker,"BOTTOMLEFT",14,AREA_FOOTER_INSET)
     if theme.wheel then
@@ -13658,6 +13688,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         areaPicker.leadToggle=theme.button(areaPicker,"Recorded starts",128,21,0,0,function()
             if not (w:IsShown() and frame:IsShown() and areaPicker:IsShown() and areaChoice
                 and areaPicker.leadToggle:IsShown()) then return end
+            frame:ForgetOrdinaryTop10Return()
             if areaPicker.leadMode then areaPicker.leadMode=nil
             else areaPicker.leadMode={choice=areaChoice,owner=characterKey()} end
             areaPage,areaNotice=1,nil
@@ -16683,6 +16714,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         return {name=q.name,actor=actor}
     end
     local function updateAreas(guideKey)
+        areaPicker.ordinaryTop10Paint=nil
+        local restoreTop=areaPicker.ordinaryTop10Pending
+        areaPicker.ordinaryTop10Pending=nil
+        local beforeTop=areaPicker.ordinaryTop10Return
+        if beforeTop and (frame.areaMode~="topZones" or beforeTop.snapshot~=w.result
+            or beforeTop.owner~=AT.char or beforeTop.guid~=guideKey) then
+            areaPicker.ordinaryTop10Return=nil
+        end
         local browse=frame.browseCurrent
         browse.atlasZone=nil
         frame.mainOutdoorDungeonWatch=nil
@@ -17345,6 +17384,33 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         local maxPage=math.max(1,math.ceil(#output/areaPageSize))
         areaPage=math.min(areaPage,maxPage)
+        -- Only a deliberate All areas return may reuse the original rank
+        -- page. Recheck the actual painted list, not an old rank number.
+        if comparing and #output<=10 and w.result then
+            local stamp=w.result.levelingOfferIdentity
+            local scope=frame:GetLevelingUnlockScope()
+            if stamp and scope and stamp.owner==AT.char and stamp.guid and stamp.guid==guideKey
+                and id(stamp.level) and stamp.level==level and id(stamp.rawMapID)
+                and stamp.rawMapID==w.result.rawPlayerMap and knownLocation then
+                if restoreTop and restoreTop.snapshot==w.result and restoreTop.stamp==stamp
+                    and restoreTop.scope==scope and restoreTop.partyAuto==w.partyAuto and restoreTop.size==w.size
+                    and restoreTop.strategy==w.journeyStrategy and restoreTop.slots==slots
+                    and restoreTop.height==frameHeight and restoreTop.column==ww[1]
+                    and #restoreTop.order==#output then
+                    local anchor
+                    for i,area in ipairs(output) do
+                        if restoreTop.order[i]~=area then anchor=nil;break end
+                        if area.id==restoreTop.anchor then anchor=i end
+                    end
+                    if anchor then areaPage=1+math.floor((anchor-1)/slots) end
+                end
+                if areaPage>1 then
+                    areaPicker.ordinaryTop10Paint={snapshot=w.result,stamp=stamp,scope=scope,owner=AT.char,guid=guideKey,
+                        partyAuto=w.partyAuto,size=w.size,strategy=w.journeyStrategy,slots=slots,
+                        height=frameHeight,column=ww[1],order=output}
+                end
+            end
+        end
         pageBack:SetShown(areaPage>1);pageNext:SetShown(areaPage<maxPage)
         chooseAreas:SetShown(selected~=nil and not planner);browseArea:SetShown(selected~=nil and not prospectView)
         for i,row in ipairs(list) do

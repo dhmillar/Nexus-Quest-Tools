@@ -1510,7 +1510,7 @@ local function xpEstimator(data,records,sameLevel)
         end
     end
     local factors={}
-    return function(q,relative,qLevel,playerLevel)
+    return function(q,relative,qLevel,playerLevel,noPeer)
         local samples=records[q]
         if samples and samples[playerLevel] then return samples[playerLevel] end
         local observed=sameLevel[q]
@@ -1528,6 +1528,7 @@ local function xpEstimator(data,records,sameLevel)
             end
             if agreed then return agreed end
         end
+        if noPeer then return end
         local ratio=factors[qLevel]
         if ratio==nil then
             local near={}
@@ -3891,6 +3892,16 @@ function AT.BuildLevelGuide(playerLevel,size)
                 fieldPoints.timbermawCarriedPayout=true
                 fieldPoints.razorfenReadyStockBuild=true
                 fieldPoints.recordedFollowBrief71542=true
+                -- Exact enUS current quest records (Efficient Games, CC BY 4.0;
+                -- eg-link-output-wowf ebe76f0ddf54b82c08dbe45041d953bece0995ca).
+                -- QuestXP 71542 Difficulty_0 cells are 0 for these levels:
+                -- Wago QuestXP CSV SHA256 1513f3f2646ae0b33b79de6219614792f0dbc050bb5bd76c1c4f0fce668a86fd.
+                -- No amount is inferred: only decline the generic peer model.
+                fieldPoints.noPeerForecast71542={
+                    [734]={35,42,3,"ffffffffffffffff","This Is Going to Be Hard",1418,2921,"Lotwil Veriatus",0},
+                    [93680]={30,33,279,"aa2aaaaa4e0ab3b2","Key to the City",1424,2410,"Magus Wordeen Voidglare",2},
+                    [2662]={44,49,440,"ffffffffffffffff","Noggenfogger Elixir",1446,7564,"Marin Noggenfogger",0},
+                }
             end
         end
     end
@@ -6115,7 +6126,34 @@ function AT.BuildLevelGuide(playerLevel,size)
             if p.kind=="zone" and not q.held and q.fits and level<60 then
                 q.levelingPotential=q.potential
                 if not q.exactXP and q.potential>0 then
-                    q.levelingEstimatedXP=estimate(q.id,q.potential,q.level,level)
+                    local admitted=fieldPoints.noPeerForecast71542
+                    local r=admitted and admitted[q.id]
+                    local noPeer
+                    if r and p==currentArea and p.map==r[6] and currentMap==r[6] and rawCurrent==r[6]
+                        and (r[9]==0 or side==r[9]) and pickupOwner==AT.char and completionOwner==pickupOwner
+                        and pickupGUID==completionGUID and historyLoaded and historyWitness and historyWitness.faction==faction
+                        and completed[q.id]==false and q.eligible==true and q.min==r[1] and q.level==r[2] and q.name==r[5]
+                        and not (listedQuestIDs[q.id] or hiddenQuestIDs[q.id] or accepted[q.id] or retired[q.id]
+                            or q.locked or q.journeyUnavailable or q.journeyCarriedStartItem) then
+                        local d=data[q.id]
+                        local native=gossipOffers[q.id]
+                        local g=q.giver
+                        local starts=AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q.id]
+                        local start=starts and #starts==1 and starts[1]
+                        if d and d[1]==r[1] and d[2]==r[2] and d[3]==r[3] and d[4]==0
+                            and d[5]==r[4] and d[6]==0 and d[7]==1 and d[8]==0 and d[9]==r[5]
+                            and start and start[1]==r[6] and start[4]==r[9] and start[5]==r[7] and start[6]==r[8]
+                            and start[7]==nil then
+                            noPeer=q.status=="Recorded start" and not (native or q.confirmed or q.journeyOffers)
+                                and g and g.map==r[6] and g.entity==r[7] and g.npc==r[7] and g.name==r[8]
+                                and not (g.displayOnly or g.pickup or g.startReference)
+                                or q.status=="Pick up" and q.confirmed and q.journeyOffers
+                                    and q.journeyOffers[p.id]=="detail"
+                                    and native and native.detail==true and native.direct==true
+                                    and native.entity==r[7] and native.name==r[8] and native.title==r[5]
+                        end
+                    end
+                    q.levelingEstimatedXP=estimate(q.id,q.potential,q.level,level,noPeer)
                 end
                 q.levelingForecast=true
             end
