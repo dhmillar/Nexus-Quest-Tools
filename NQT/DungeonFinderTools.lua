@@ -327,13 +327,37 @@ local function isOtherDungeonCategory(result,other)
     local id=field(ids,1)
     return type(id)=="number" and other[id]==true and next(ids)==1 and next(ids,1)==nil
 end
-local function zoneReport(category,raid,cache)
+local function publicSingleID(ids)
+    if not public(ids) or type(ids)~="table" then return end
+    local key=next(ids)
+    if not public(key) or key~=1 then return end
+    local extra=next(ids,1)
+    if not public(extra) or extra~=nil then return end
+    local id=field(ids,1)
+    if type(id)=="number" and id>0 and id%1==0 then return id end
+end
+local function wrongAwayActivity(result,id,category,cache)
+    if field(result,"searchResultID")~=id or field(result,"numMembers")~=1
+        or field(result,"hasSelf")~=false or field(result,"isDelisted")~=false
+        or field(result,"censored")~=false then return end
+    local activity=publicSingleID(field(result,"activityIDs"))
+    if not activity or cache[activity]~=nil then return end
+    local info=call(C_LFGList.GetActivityInfoTable,activity)
+    local found=field(info,"categoryID")
+    return type(found)=="number" and found>0 and found%1==0 and found~=category
+        and (clean(field(info,"fullName"),100) or clean(field(info,"shortName"),100))~=nil
+end
+local function zoneReport(category,raid,cache,checkSingleAway)
     local other=category==2 and raid==false and cache.otherDungeonCategory
     local stats={same=0,other=0,missing=0,names={}}
     if not supported() then return stats end
     local zone=currentZone()
-    local _,ids=call(C_LFGList.GetFilteredSearchResults)
+    local total,ids=call(C_LFGList.GetFilteredSearchResults)
     if type(ids)~="table" then return stats end
+    -- Only the visible empty Dungeon diagnostic may classify one otherwise
+    -- unread activity. A location alone cannot distinguish a stale Raid.
+    local single=checkSingleAway and category==2 and raid==false and total==1
+        and type(issecretvalue)=="function" and next(zone)~=nil and publicSingleID(ids)
     local seen={}
     for _,id in ipairs(ids) do
         if public(id) and type(id)=="number" and not seen[id] then
@@ -347,8 +371,11 @@ local function zoneReport(category,raid,cache)
                 if raid and field(leader,"isLeader")~=true then leader=nil end
                 local area=listingArea(id,leader,solo)
                 -- Keep unknown or unreadable locations on the established path.
-                if not (area and other and zoneName(area)~="" and isOtherDungeonCategory(result,other)) then
-                    local key=not area and "missing" or areaMatches(zone,area) and "same" or "other"
+                local key=not area and "missing" or areaMatches(zone,area) and "same" or "other"
+                local named=area and zoneName(area)~=""
+                local wrong=named and other and isOtherDungeonCategory(result,other)
+                if not wrong and not (named and key=="other" and single==id
+                    and wrongAwayActivity(result,id,category,cache)) then
                     stats[key]=stats[key]+1
                     if area then stats.names[area]=(stats.names[area] or 0)+1 end
                 end
@@ -710,7 +737,9 @@ local function updateRoleTotals(totals)
     end
 end
 local function redraw(browse,nativeRebuilt,listingUpdate)
-    if not panel or hookBrowse~=browse or call(InCombatLockdown)==true then return end
+    if not panel or hookBrowse~=browse then return end
+    local combat=call(InCombatLockdown)
+    if combat==true then return end
     if nativeRebuilt then
         if listingTransfer and listingTransfer.owner==panel then listingTransfer.ownerChanged=true end
         panel.filterKey,panel.filteredProvider,panel.selectedListing=nil,nil,nil
@@ -739,7 +768,7 @@ local function redraw(browse,nativeRebuilt,listingUpdate)
             panel.empty:SetText((browse.totalResults or 0)>0 and "Current zone unavailable."
                 or "No listing locations available yet.")
         else
-            local report=zoneReport(category,raid,cache)
+            local report=zoneReport(category,raid,cache,combat==false)
             local label=report.same>0 and "Local listings excluded by the other filters."
                 or report.other>0 and "No reported locations are in your zone."
                 or report.missing>0 and "WoW did not report locations for these listings."

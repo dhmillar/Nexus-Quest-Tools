@@ -869,13 +869,35 @@ local function prepareConnectorEvidence(tree,view,selected)
     end
 end
 
-local function edgeCopy(row,verbose)
+-- The authored Summon Felsteed referrals are optional, even where the
+-- existing display topology uses witnessed chronological sequence edges.
+-- Recognize only this complete recorded family; don't change any edge.
+local function felsteedReferrals(tree)
+    local at=tree and tree.index[4490]
+    if not at or tree.cycle or #tree.rows~=5 or #tree.links~=4 then return end
+    local destination=tree.rows[at]
+    if destination.title~="Summon Felsteed" or destination.observedBuild~=false or #destination.incoming~=4 then return end
+    local a,b,c,d=unpack(destination.incoming)
+    if a.from~=3631 or b.from~=4487 or c.from~=4488 or d.from~=4489 then return end
+    for _,e in ipairs(destination.incoming) do
+        if e.kind~="sequence" or e.group~=false or e.to~=4490 or e.fromTitle~=destination.title
+            or (e.from==4489 and e.witnessBuild~=71309)
+            or (e.from~=4489 and e.witnessBuild~=false) then return end
+        local referral=tree.rows[tree.index[e.from]]
+        if not referral or referral.observedBuild~=(e.from==4489 and 71309 or false) then return end
+    end
+    return true
+end
+
+local function edgeCopy(row,verbose,optionalReferrals)
     if #row.incoming==0 then return row.depth==0 and "Earliest recorded step" or "No confirmed earlier step" end
     local groups,ordered={},{}
     for _,e in ipairs(row.incoming) do
         local label=e.kind=="hard_all" and "Requires" or e.kind=="hard_any" and "Any of"
             or e.kind=="breadcrumb" and "Optional lead from" or "Recorded after"
-        if e.witnessBuild and e.kind=="sequence" then label="Build "..e.witnessBuild.." sequence after" end
+        if optionalReferrals then
+            label=e.witnessBuild and ("Optional referral (build "..e.witnessBuild.."):") or "Optional referrals:"
+        elseif e.witnessBuild and e.kind=="sequence" then label="Build "..e.witnessBuild.." sequence after" end
         if e.kind=="hard_any" and not e.group then label="Alternative (unverified group):" end
         local k=e.kind..":"..(e.group or e.kind=="hard_any" and ("unverified:"..e.from) or e.witnessBuild or "")
         local g=groups[k]
@@ -2174,6 +2196,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         f.branchRule=fill(f,"BORDER",gold)
         f:SetScript("OnEnter",function(self)
             local q=self.row
+            local referrals=q and pane.fullChain and felsteedReferrals(pane.tree)
             if q and q.choiceGroup then
                 local hint=q.group.scoped and "Only an option for the applicable faction can count."
                     or "Any one applicable option can count. Availability can differ."
@@ -2185,17 +2208,20 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                 for i,link in ipairs(q.labels) do if i<=6 then extra[#extra+1]=link end end
                 if #q.labels>#extra then extra[#extra+1]=("%d more linked exits"):format(#q.labels-#extra) end
                 tip(self,q.title,("%s · %s\n%s"):format(q.summary,
-                    q.open and "Click to collapse branch" or "Click to reveal branch",table.concat(extra,"\n")))
+                    q.open and "Click to collapse branch" or "Click to reveal branch",
+                    referrals and "Optional referral to #4490" or table.concat(extra,"\n")))
             elseif q and q.id then
                 local status=tone[q.state or "unknown"][1]
-                local position=q.step and ("Step "..q.step.."  ·  ") or ""
-                local context=q.requiredLens and q.requirementLabel or branchState(q)
+                local position=not referrals and q.step and ("Step "..q.step.."  ·  ") or ""
+                local context=referrals and (q.id==4490 and "Recorded destination" or "Optional referral")
+                    or q.requiredLens and q.requirementLabel or branchState(q)
                 local before=q.requirementTargets and ("Needed for: "..table.concat(q.requirementTargets,", ")..".") or ""
                 local rules=q.contextEarlier and "Recorded before this quest. Not a verified requirement for the selected quest."
                     or q.choiceOption and ((q.optionSide and (q.optionSide..". ") or "")
                         ..(q.otherOption and "This branch does not count for your faction's requirement."
                             or "This is one option, not an individual requirement.")
                         ..(#q.incoming>0 and ("\nFor this option: "..edgeCopy(q,true)) or ""))
+                    or referrals and (q.id==4490 and edgeCopy(q,true,true) or "Optional lead to #4490; not required.")
                     or (not q.requiredLens or #q.incoming>0) and edgeCopy(q,true)
                     or not q.requirementTargets and "No verified prerequisites in the catalog." or ""
                 local proof=before..(before~="" and rules~="" and "\n" or "")..rules
@@ -2800,6 +2826,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         local rows=tree.rows
         local width=self.rightW
         local full=self.fullChain
+        local referrals=full and felsteedReferrals(tree)
         local current=full and tree.current and tree.rows[tree.index[tree.current]]
         local logCount=full and tree.logQuests and #tree.logQuests
         self:FitChainNavigation(not not logCount)
@@ -2851,7 +2878,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                     if row.depth==0 then roots=roots+1;first=first or row end
                 end
             end
-            local lead=roots==1 and ("First known: #%d %s"):format(first.id,first.title)
+            local lead=referrals and "4 optional referrals" or roots==1 and ("First known: #%d %s"):format(first.id,first.title)
                 or roots>1 and ("%d recorded starting branches"):format(roots) or "Select any step to preview its giver map."
             clipped(chainStartLabel,lead,width-22)
             local legend=detail and (#tree.groups>0 and ("%d branches · click + to reveal"):format(#tree.groups)
@@ -2929,9 +2956,9 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                     textAt(f.status,f,max(70,paintW-89),4,82,16,row.summary)
                     f.status:SetTextColor(unpack(row.choiceGroup and (row.group.done and completedGreen
                         or row.group.active and gold) or muted))
-                    textAt(f.caption,f,35,4,paintW-128,17,(row.step and row.step.."  " or "")..row.title)
+                    textAt(f.caption,f,35,4,paintW-128,17,(not referrals and row.step and row.step.."  " or "")..row.title)
                     f.caption:SetTextColor(unpack(ink))
-                    textAt(f.detail,f,10,23,paintW-17,16,table.concat(row.labels,"  /  "))
+                    textAt(f.detail,f,10,23,paintW-17,16,referrals and "Optional referral to #4490" or table.concat(row.labels,"  /  "))
                 else
                     local state=tone[row.state or "unknown"]
                     local selected=self.selected==row.id
@@ -2950,20 +2977,21 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                     textAt(f.status,f,paintW-statusW-7,4,statusW,16)
                     f.status:SetTextColor(unpack(row.otherOption and muted or state[2]))
                     local badgeW=row.requiredLens and 18 or 34
-                    textAt(f.step,f,5,4,badgeW,17,row.requiredLens and (selected and "›" or "•") or row.step or "—")
+                    textAt(f.step,f,5,4,badgeW,17,(row.requiredLens or referrals) and (selected and "›" or "•") or row.step or "—")
                     f.step:SetTextColor(unpack(row.onPath and gold or muted))
                     local textX=badgeW+10
                     local titleW=paintW-textX-statusW-13
                     textAt(f.caption,f,textX,4,titleW,17,row.title)
                     local desc=(live and state[1].." · " or "")..(row.requiredLens and (row.requirementLabel.." · "..row.zoneLabel)
                         or row.sideLeaf and "Side branch" or row.zoneLabel)..("  /  #%d"):format(row.id)
+                    if referrals and row.id~=4490 then desc="Optional referral · "..desc end
                     if row.sideLeaf then desc=desc.."  /  Not a recorded requirement" end
                     -- Relationship text can be long; exact titles and each AND/
                     -- OR/optional/sequence distinction remain in the tooltip.
                     if row.choiceOption then
                         desc=(row.optionSide and (row.optionSide.." · ") or "")
                             ..(#row.incoming>0 and (edgeCopy(row,false).."  /  ") or "")..desc
-                    elseif #row.incoming>0 then desc=desc.."  /  "..edgeCopy(row,false) end
+                    elseif #row.incoming>0 then desc=desc.."  /  "..edgeCopy(row,false,referrals and row.id==4490) end
                     textAt(f.detail,f,10,23,paintW-17,16,desc..witness(row))
                 end
             else f:Disable() end
