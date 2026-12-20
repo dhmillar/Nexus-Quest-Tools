@@ -1,217 +1,171 @@
---- a/NQT/Quests.lua
-+++ b/NQT/Quests.lua
-@@ -97,6 +97,33 @@
-     return AT.char.trackingOrder
- end
- 
-+-- The dense array remains the route order (and stays readable by older
-+-- releases). Separate numbers stop a different chain's removal from
-+-- renumbering the surviving chains. Untrusted/old numbering falls back.
-+local function stableOrderNumbers(order)
-+    local saved=field(AT.char,"trackingOrderNumbers")
-+    if type(saved)~="table" then return end
-+    local previous=0
-+    for i=1,math.min(#order,ORDER_LIMIT) do
-+        local anchor=order[i]
-+        local position=validID(anchor) and field(saved,anchor)
-+        if not validID(position) or position<=previous or position>ORDER_LIMIT then return end
-+        previous=position
-+    end
-+    return saved
-+end
-+
-+local function rememberOrderNumbers(order)
-+    local saved=stableOrderNumbers(order)
-+    local numbers={}
-+    for i=1,math.min(#order,ORDER_LIMIT) do
-+        local anchor=order[i]
-+        if validID(anchor) then numbers[anchor]=saved and saved[anchor] or i end
-+    end
-+    AT.char.trackingOrderNumbers=numbers
-+    return numbers
-+end
-+
- local function orderFamily(anchor)
-     if runtime.orderOwner~=AT.char then runtime.orderOwner,runtime.orderFamilies=AT.char,{} end
-     local family=runtime.orderFamilies[anchor]
-@@ -132,9 +159,7 @@
-     return closed and done==#ids,routeID,nextID,done,#ids,active
- end
- 
--function AT.GetQuestOrderPosition(id)
--    local order = trackingOrder()
--    if not order or not validID(id) then return end
-+local function orderIndexForQuest(order,id)
-     for i=1,math.min(#order,ORDER_LIMIT) do
-         local anchor=order[i]
-         if anchor==id then return i end
-@@ -144,6 +169,15 @@
+diff -ru a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
+--- a/NQT/LevelGuide.lua	2026-12-20 05:45:33.626350728 -0500
++++ b/NQT/LevelGuide.lua	2026-12-20 05:45:22.944493634 -0500
+@@ -10629,7 +10629,7 @@
      end
- end
- 
-+function AT.GetQuestOrderPosition(id)
-+    local order=trackingOrder()
-+    if not order or not validID(id) then return end
-+    local index=orderIndexForQuest(order,id)
-+    if not index then return end
-+    local numbers=stableOrderNumbers(order)
-+    return numbers and numbers[order[index]] or index
-+end
-+
- function AT.GetTrackingOrderCount()
-     local order=trackingOrder()
-     return order and math.min(#order,ORDER_LIMIT) or 0
-@@ -151,11 +185,12 @@
- 
- function AT.GetTrackingOrderSlots()
-     local rows,order={},trackingOrder()
-+    local numbers=order and stableOrderNumbers(order)
-     for i=1,order and math.min(#order,ORDER_LIMIT) or 0 do
-         local anchor=order[i]
-         if validID(anchor) then
-             local finished,_,nextID,done,total,active=orderSlot(anchor,true)
--            if not finished then rows[#rows+1]={position=i,anchor=anchor,nextID=nextID,done=done,total=total,active=active} end
-+            if not finished then rows[#rows+1]={position=numbers and numbers[anchor] or i,anchor=anchor,nextID=nextID,done=done,total=total,active=active} end
-         end
-     end
-     return rows
-@@ -179,6 +214,7 @@
- function AT.ResetTrackingOrder()
-     if type(AT.char) ~= "table" then return false end
-     AT.char.trackingOrder={}
-+    AT.char.trackingOrderNumbers=nil
-     AT.char.trackingOrderPaid=nil
-     AT.char.questOrderPaused=nil
-     orderChanged(true)
-@@ -187,9 +223,16 @@
- 
- function AT.RemoveQuestTrackingOrderSlot(anchor,position)
-     local order=trackingOrder()
--    if not order or not validID(anchor) or not validID(position) or position>ORDER_LIMIT
--        or order[position]~=anchor then return false end
--    table.remove(order,position)
-+    if not order or not validID(anchor) or not validID(position) or position>ORDER_LIMIT then return false end
-+    local saved=stableOrderNumbers(order)
-+    local index
-+    for i=1,math.min(#order,ORDER_LIMIT) do
-+        if order[i]==anchor and (saved and saved[anchor] or i)==position then index=i;break end
-+    end
-+    if not index then return false end
-+    local numbers=rememberOrderNumbers(order)
-+    table.remove(order,index)
-+    numbers[anchor]=nil
-     AT.char.questOrderPaused=nil
-     clearUnusedPaid()
-     orderChanged(true)
-@@ -199,9 +242,11 @@
- function AT.ToggleQuestTrackingOrder(id)
-     local order = trackingOrder()
-     if not order or not validID(id) then return false,"invalid" end
--    local position=AT.GetQuestOrderPosition(id)
--    if position then
--        return AT.RemoveQuestTrackingOrderSlot(order[position],position),"removed"
-+    local index=orderIndexForQuest(order,id)
-+    if index then
-+        local saved=stableOrderNumbers(order)
-+        local anchor=order[index]
-+        return AT.RemoveQuestTrackingOrderSlot(anchor,saved and saved[anchor] or index),"removed"
-     end
-     if AT.IsQuestExcluded(id) then return false,"excluded" end
-     local held=call(Q and Q.IsOnQuest,id)
-@@ -219,10 +264,28 @@
-             existing=i
-         end
-     end
--    if existing then order[existing]=id
-+    if not existing and #order>=ORDER_LIMIT then return false,"full" end
-+    local numbers=rememberOrderNumbers(order)
-+    if existing then
-+        local before=order[existing]
-+        numbers[id],numbers[before]=numbers[before],nil
-+        order[existing]=id
-     else
--        if #order>=ORDER_LIMIT then return false,"full" end
--        order[#order+1]=id
-+        -- Append after the last named slot if possible. When the tail is
-+        -- occupied, reuse the first open number without moving any chain.
-+        local after=order[#order]
-+        local position=(after and numbers[after] or 0)+1
-+        local at=#order+1
-+        if position>ORDER_LIMIT then
-+            position=1
-+            for i=1,#order do
-+                if numbers[order[i]]==position then position=position+1
-+                else at=i;break end
-+            end
-+        end
-+        if position>ORDER_LIMIT then return false,"full" end
-+        numbers[id]=position
-+        table.insert(order,at,id)
-     end
-     AT.char.questOrderPaused=nil
-     orderChanged(true)
-@@ -232,12 +295,14 @@
- local function nextOrderedQuest()
-     local order=trackingOrder()
-     if not order then return end
--    local changed,head
-+    local changed,head,numbers
-     for i=math.min(#order,ORDER_LIMIT),1,-1 do
-         local anchor=order[i]
-         local done,active
-         if validID(anchor) then done,active=orderSlot(anchor) end
-         if not validID(anchor) or done then
-+            numbers=numbers or rememberOrderNumbers(order)
-+            if validID(anchor) then numbers[anchor]=nil end
-             table.remove(order,i);changed=true
-         elseif active then head=active end
-     end
---- a/NQT/Options.lua
-+++ b/NQT/Options.lua
-@@ -1041,15 +1041,27 @@
-                 (messages[status] or ("No walking route available" .. (status and (" (" .. status .. ").") or "."))))
-             if details then AT.Say(details) end
-         elseif command == "order" then
--            local order = AT.char.trackingOrder or {}
--            if #order == 0 then AT.Say("Tracking order is empty."); return end
--            for position = 1, math.min(#order, 10) do
--                local id = order[position]
--                if type(id) == "number" then
--                    local title = C_QuestLog and C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(id)
--                    if issecretvalue and issecretvalue(title) then title = nil end
--                    AT.Say(position .. ". " .. (type(title) == "string" and title or ("Quest #" .. id)))
-+            local slots=AT.GetTrackingOrderSlots and AT.GetTrackingOrderSlots()
-+            if type(slots)~="table" or #slots==0 then AT.Say("Tracking order is empty.");return end
-+            local function titleFor(id)
-+                local get=C_QuestLog and C_QuestLog.GetTitleForQuestID
-+                local ok,title=pcall(get,id)
-+                if ok and (not issecretvalue or not issecretvalue(title)) and type(title)=="string" and title~="" then return title end
-+                return "Quest #"..id
-+            end
-+            for _,slot in ipairs(slots) do
-+                local active=slot.active or {}
-+                local label
-+                if #active>0 then
-+                    local names={}
-+                    for _,id in ipairs(active) do names[#names+1]=titleFor(id) end
-+                    label=table.concat(names,", ")
-+                elseif slot.nextID then
-+                    label="Waiting for "..titleFor(slot.nextID)
-+                else
-+                    label=titleFor(slot.anchor).." (next step not verified)"
-                 end
-+                AT.Say(("%d. %s"):format(slot.position,label))
+     local info=location or startDescription(q.giver)
+     if dossier then
+-        panel.start:SetText(dossier.status.."\n"..dossier.xp)
++        panel.start:SetText(dossier.status..(dossier.variantLabel and "  /  "..dossier.variantLabel or "").."\n"..dossier.xp)
+         local pickup=AT.GetDungeonDossierPickupText(dossier.places[w.dungeonDossierChoice],dossier.reason,dossier.itemStarter)
+         if chainView then
+             local chain=dossier.chain
+@@ -21810,7 +21810,12 @@
+                     if w.partyMenu then w.partyMenu:Hide() end
+                     if w.scaleMenu then w.scaleMenu:Hide() end
+                     w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
+-                    if w.batchView:ShowTopZones() then render() end
++                    if w.batchView:ShowTopZones() then
++                        render()
++                    else
++                        -- Preserve the active view; never show an old ranking as refreshed.
++                        w.headerSub:SetText("Top 10 could not refresh. Click Top 10 Zones to retry.")
++                    end
+                 end)
+                 w.sectionNav:Attach(w.rankTab,"rank","Top 10 Zones","Compare areas",2)
              end
-         elseif command == "excluded" then
-             local ids = {}
---- a/NQT/NQT.toc
-+++ b/NQT/NQT.toc
+diff -ru a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
+--- a/NQT/LevelGuideBatchView.lua	2026-12-20 05:45:33.630350701 -0500
++++ b/NQT/LevelGuideBatchView.lua	2026-12-20 05:45:22.945329815 -0500
+@@ -2887,6 +2887,30 @@
+     end
+     return c
+ end
++-- When the game has not supplied local offers, keep its recorded leads
++-- visible beside the confirmed off-zone pick without changing either rank.
++function AT.GetLevelingCurrentZoneScoutAlternative(selected,areas,s)
++    local stamp=s and s.levelingOfferIdentity
++    if not (s and s.localStarterUnreadable==true and s.historyLoaded==true
++        and id(s.level) and s.level<60 and s.level==read(UnitLevel,"player")
++        and id(s.currentMap) and s.rawPlayerMap==s.currentMap and s.currentPlaceID=="zone:"..s.currentMap
++        and read(C_Map and C_Map.GetBestMapForUnit,"player")==s.currentMap
++        and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
++        and stamp and stamp.owner==AT.char and stamp.guid and stamp.guid==characterKey()
++        and stamp.level==s.level and stamp.rawMapID==s.currentMap
++        and (stamp.faction=="Alliance" or stamp.faction=="Horde")
++        and stamp.faction==read(UnitFactionGroup,"player")
++        and selected and selected.kind=="zone" and id(selected.map)
++        and selected.map~=s.currentMap and not selected.firstHere and AT.HasLiveLevelingZonePlan(selected)) then return end
++    for _,a in ipairs(areas or {}) do
++        if a.id==s.currentPlaceID and a.map==s.currentMap and a.kind=="zone" and a.here
++            and a.prospects and a.confirmed==0 and safeTitle(a.name) then
++            local c=AT.GetLevelingCatalogComparison(a,s.level)
++            if c.starts>0 then return a,c.starts end
++            return
++        end
++    end
++end
+ -- This receipt compares observations, not a second score. If the
+ -- current zone has no recommended start, show "none confirmed", never
+ -- "no quests exist" or "the character has completed the zone".
+@@ -7508,11 +7532,20 @@
+             nextEntry and (nextEntry.item.giver or nextEntry.place) or "Check for follow-ups",
+             groupHere and not shared and ((1+#groupHere).." pickups before leaving")
+                 or nextEntry and ((nextEntry.item.actionable and "" or "Check: ")..nextEntry.item.name) or "Updates as offers change",nextEntry~=nil)
++        local localScout,scoutCount
++        if not (self.preview or self.followHere or self.chosen or self.chapterRun or self.reading
++            or self.focusStamp or self.roadbook or self.pickupHandoff) then
++            localScout,scoutCount=AT.GetLevelingCurrentZoneScoutAlternative(a,frame.levelingProspectAreas,w.result)
++        end
++        alt=localScout or alt
+         self.alternate=alt
+         -- Compare #2 is a plan teaser. Only split exact mixed offers; the
+         -- explicit zone preview still reports every available pickup.
+         local optionTag,optionBody
+-        if alt and not AT.HasLiveLevelingZonePlan(alt) then
++        if localScout then
++            optionTag="LOCAL QUEST LEADS  >"
++            optionBody=("%d recorded / offers not loaded"):format(scoutCount)
++        elseif alt and not AT.HasLiveLevelingZonePlan(alt) then
+             if AT.LevelingPartyDeferredArea(alt) then
+                 local _,_,_,_,groups=AT.GetLevelingPartyPlanEvidence(alt)
+                 optionTag="GROUP OFFER  >"
+diff -ru a/NQT/LevelGuideDungeonQuestDetail.lua b/NQT/LevelGuideDungeonQuestDetail.lua
+--- a/NQT/LevelGuideDungeonQuestDetail.lua	2026-12-20 05:45:33.634760610 -0500
++++ b/NQT/LevelGuideDungeonQuestDetail.lua	2026-12-20 05:45:22.946400394 -0500
+@@ -624,7 +624,9 @@
+     if chainEarned then
+         for k,amount in pairs(chainEarned) do chainEarned[k]=showXP(amount).." XP earned" end
+     end
+-    return {id=quest,focus=node.id,node=node,root=root,chain=chain,places=places,reason=cache.reason,
++    local variant=get(place,"id")=="dungeon:blackmaw hold" and get(node,"source")~="archive" and not restricted
++        and call(AT.GetQuestCatalogVariantLabel,node.id,node.title) or nil
++    return {id=quest,focus=node.id,node=node,root=root,chain=chain,places=places,reason=cache.reason,variantLabel=variant,
+         itemStarter=item,recordedContact=contactText,status=status,focusPhase=phase,xp=xp,
+         chainEarned=chainEarned,chainEarnedPage=earned and earned.page}
+ end
+diff -ru a/NQT/LevelGuideQuestSearch.lua b/NQT/LevelGuideQuestSearch.lua
+--- a/NQT/LevelGuideQuestSearch.lua	2026-12-20 05:45:33.638805274 -0500
++++ b/NQT/LevelGuideQuestSearch.lua	2026-12-20 05:45:22.946449862 -0500
+@@ -2199,7 +2199,7 @@
+             if q and GameTooltip then
+                 local orderHint=type(AT.ChangeQuestTrackingOrderFromSearch)=="function"
+                     and "\nCtrl-click to add or remove this chain in Tracking Order (must be active or have a known unfinished step)." or ""
+-                tip(self,q.title,q.zoneLabel.."  /  #"..q.id..witness(q)..orderHint)
++                tip(self,q.title,(q.variantLabel and q.variantLabel.."  /  " or "")..q.zoneLabel.."  /  #"..q.id..witness(q)..orderHint)
+                 hoveredRecordRow=self
+             end
+         end)
+@@ -2402,7 +2402,7 @@
+                 local group=s(raw.zoneKey,nil) or (idOf(raw.zoneKey) and raw.zoneKey) or "unknown"
+                 picks[#picks+1]={id=raw.id,title=s(raw.title,("Quest #%d"):format(raw.id)),zoneKey=group,
+                     source=s(raw.source,nil),observedBuild=idOf(raw.observedBuild),zoneLabel=s(raw.zoneLabel,"Unknown area"),level=idOf(raw.level),
+-                    factionLabel=s(raw.factionLabel,nil),branchFaction=s(raw.branchFaction,nil),
++                    factionLabel=s(raw.factionLabel,nil),branchFaction=s(raw.branchFaction,nil), variantLabel=s(raw.variantLabel,nil),
+                     completed=raw.completed==true,currentPaidRepeat=raw.currentPaidRepeat==true or nil}
+             end
+             if #picks>=self.resultCap then break end
+@@ -2511,7 +2511,12 @@
+                 local badge=hit.completed and 94 or 0
+                 textAt(r.caption,r,9,3,width-17-badge,17,hit.title)
+                 local zoneText=priorZone~=hit.zoneKey and hit.zoneLabel.."  /  " or ""
+-                local meta=(hit.factionLabel and hit.factionLabel.."  /  " or "")..zoneText.."#"..hit.id..(hit.level and ("  /  Lv %d"):format(hit.level) or "")..(hit.observedBuild and "  /  Older" or "")
++                local identity="#"..hit.id..(hit.level and ("  /  Lv %d"):format(hit.level) or "")..(hit.observedBuild and "  /  Older" or "")
++                local meta=(hit.factionLabel and hit.factionLabel.."  /  " or "")..zoneText..identity
++                if hit.variantLabel then
++                    -- Put the distinguishing label and ID first at narrow widths.
++                    meta=hit.variantLabel.."  /  "..identity..(priorZone~=hit.zoneKey and "  /  "..hit.zoneLabel or "")
++                end
+                 local held=false
+                 if indexed and hit.source=="catalog" and not (hit.completed or hit.currentPaidRepeat)
+                     and indexed[hit.id]==hit.title then
+diff -ru a/NQT/LevelGuideQuestSearchData.lua b/NQT/LevelGuideQuestSearchData.lua
+--- a/NQT/LevelGuideQuestSearchData.lua	2026-12-20 05:45:33.638922185 -0500
++++ b/NQT/LevelGuideQuestSearchData.lua	2026-12-20 05:45:22.946552055 -0500
+@@ -729,10 +729,23 @@
+     return cache
+ end
+ 
++-- Ekkal offers two distinct entries with the same title and item.
++-- Exact quest/item records: ForeverDB and Wowhead Forever quest IDs
++-- 97327 (initial five-pouch quest) and 96246 (reputation exchange).
++-- Labels do not create a prerequisite, live offer, or faction restriction.
++function AT.GetQuestCatalogVariantLabel(q,title)
++    if not id(q) or not plain(title) or title~="Blackmaw Pouches" or (q~=97327 and q~=96246) then return end
++    local info=field(AT.ForeverLevelGuideQuests,q)
++    local rows=field(info,9)==title and field(info,10)
++    local row=type(rows)=="table" and #rows==1 and rows[1]
++    if type(row)=="table" and row[1]==2 and row[2]==273050 and row[3]==5 then
++        return q==96246 and "Repeatable exchange" or "Intro quest"
++    end
++end
+ local function rowCopy(x)
+     local identity=searchAttunementFaction[x.id]
+     return {id=x.id,title=x.title,zoneKey=x.zoneKey,zoneLabel=x.zoneLabel,level=x.level,source=x.source,observedBuild=x.observedBuild,
+-        factionLabel=identity and identity[1]==x.title and identity[2] or nil}
++        factionLabel=identity and identity[1]==x.title and identity[2] or nil, variantLabel=x.source=="catalog" and AT.GetQuestCatalogVariantLabel(x.id,x.title) or nil}
+ end
+ local searchSnapshotValid,searchListProgress,searchEarnedLedger
+ function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantXP)
+diff -ru a/NQT/NQT.toc b/NQT/NQT.toc
+--- a/NQT/NQT.toc	2026-12-20 05:45:33.639378720 -0500
++++ b/NQT/NQT.toc	2026-12-20 05:45:33.600675155 -0500
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2093
-+## Version: 1.5.2094
+-## Version: 1.5.2094
++## Version: 1.5.2095
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
