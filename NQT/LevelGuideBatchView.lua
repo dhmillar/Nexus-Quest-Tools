@@ -2919,11 +2919,14 @@ end
 -- "no quests exist" or "the character has completed the zone".
 function AT.GetLevelingDecisionReceipt(winner,ranked,areas,snapshot)
     if not (winner and winner.prospects and snapshot and id(snapshot.level)
-        and snapshot.level==read(UnitLevel,"player") and id(snapshot.currentMap)
+        and snapshot.level==read(UnitLevel,"player") and id(snapshot.currentMap) and id(snapshot.rawPlayerMap)
         and snapshot.rawPlayerMap==read(C_Map and C_Map.GetBestMapForUnit,"player")) then return end
     local stamp=snapshot.levelingOfferIdentity
     local guid=characterKey()
     if not (guid and stamp and stamp.guid==guid and stamp.owner==AT.char
+        and id(stamp.level) and stamp.level==snapshot.level
+        and id(stamp.rawMapID) and stamp.rawMapID==snapshot.rawPlayerMap
+        and (stamp.faction=="Alliance" or stamp.faction=="Horde")
         and stamp.faction==read(UnitFactionGroup,"player")) then return end
     local here
     local physical=snapshot.currentPlaceID
@@ -12172,7 +12175,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         -- Abandoning or temporarily losing a row is not redemption.
         return ok and ordinary(index) and (index==nil or index==0)
             and read(Q.IsOnQuest,q)==false and read(Q.IsQuestFlaggedCompleted,q)==true
-            and read(Q.IsRepeatableQuest,q)~=true
+            -- A missing/restricted repeatability bit is uncertainty, not
+            -- proof that this is a fresh non-repeatable redemption.
+            and read(Q.IsRepeatableQuest,q)==false
     end
     local function exactHeldDeparture(Q,q)
         if owner==nil or characterKey()~=owner or type(Q.GetLogIndexForQuestID)~="function"
