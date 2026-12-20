@@ -38,7 +38,7 @@ local gear = {
     INVTYPE_PROFESSION_TOOL=true, INVTYPE_PROFESSION_GEAR=true,
 }
 local function clear(entry)
-    if entry.label then entry.label:Hide() end
+    if entry.label and call(entry.label.IsShown, entry.label) ~= false then entry.label:Hide() end
 end
 local function itemColor(q)
     local c = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
@@ -58,9 +58,17 @@ local function render(button, entry)
         label:SetShadowOffset(1, -1)
         entry.label = label
     end
-    entry.label:SetText(entry.level)
-    entry.label:SetTextColor(itemColor(entry.quality))
-    entry.label:Show()
+    if entry.paintedLevel~=entry.level then
+        entry.label:SetText(entry.level)
+        entry.paintedLevel=entry.level
+    end
+    local r,g,b=itemColor(entry.quality)
+    if not (is(r,"number") and is(g,"number") and is(b,"number")) then r,g,b=1,1,1 end
+    if entry.paintedR~=r or entry.paintedG~=g or entry.paintedB~=b then
+        entry.label:SetTextColor(r,g,b)
+        entry.paintedR,entry.paintedG,entry.paintedB=r,g,b
+    end
+    if call(entry.label.IsShown,entry.label)~=true then entry.label:Show() end
 end
 local function waitForData(itemID,forMerchant)
     if not is(itemID, "number") or itemID <= 0 then return end

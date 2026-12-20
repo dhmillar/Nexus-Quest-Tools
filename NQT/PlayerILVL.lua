@@ -337,13 +337,26 @@ paint=function(geometryOnly, rosterAnchor, nameY, nameUnit, eventUnit)
         row:SetPoint("TOPRIGHT",body,"TOPRIGHT",0,-pos)
         sizedText(row.name);sizedText(row.value)
         if not geometryOnly or row.owner~=r.guid then
+            local changedOwner=row.owner~=r.guid
             row.owner=r.guid
             local color=RAID_CLASS_COLORS and r.class and RAID_CLASS_COLORS[r.class]
-            row.name:SetTextColor(color and color.r or .91,color and color.g or .87,color and color.b or .76)
-            row.name:SetText(r.name)
+            local red,green,blue=color and color.r or .91,color and color.g or .87,color and color.b or .76
+            if changedOwner or row.nameR~=red or row.nameG~=green or row.nameB~=blue then
+                row.name:SetTextColor(red,green,blue)
+                row.nameR,row.nameG,row.nameB=red,green,blue
+            end
+            if changedOwner or row.displayName~=r.name then
+                row.name:SetText(r.name);row.displayName=r.name
+            end
             local value,known=status(r)
-            row.value:SetTextColor(known and 1 or .68,known and .90 or .63,known and .71 or .56)
-            row.value:SetText(value)
+            known=known==true
+            if changedOwner or row.levelKnown~=known then
+                row.value:SetTextColor(known and 1 or .68,known and .90 or .63,known and .71 or .56)
+                row.levelKnown=known
+            end
+            if changedOwner or row.displayLevel~=value then
+                row.value:SetText(value);row.displayLevel=value
+            end
         end
         local height=rowTextLayout(row,row.width)
         row.nqtY=pos;row:SetHeight(height)

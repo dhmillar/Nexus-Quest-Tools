@@ -168,11 +168,11 @@ end
 local function layout()
     local viewport=safe(UIParent and UIParent.GetWidth,UIParent)
     local width=type(viewport)=="number" and viewport>0 and math.max(132,math.min(432,math.floor(viewport)-24)) or 432
-    local from=trip.fromName and trip.fromName:gsub("|","||") or "Departure unavailable"
-    local to=trip.toName and trip.toName:gsub("|","||") or "Destination unavailable"
-    local early=trip.early==true
-    if status.layoutWidth==width and status.fromName==from and status.toName==to and status.earlyRequest==early then return end
-    status.layoutWidth,status.fromName,status.toName,status.earlyRequest=width,from,to,early
+    local rawFrom,rawTo,early=trip.fromName,trip.toName,trip.early==true
+    if status.layoutWidth==width and status.rawFrom==rawFrom and status.rawTo==rawTo and status.earlyRequest==early then return end
+    local from=rawFrom and rawFrom:gsub("|","||") or "Departure unavailable"
+    local to=rawTo and rawTo:gsub("|","||") or "Destination unavailable"
+    status.layoutWidth,status.rawFrom,status.rawTo,status.earlyRequest=width,rawFrom,rawTo,early
     setText(widgets.toTag,early and trip.toName and "ORIG." or "TO")
     local compact=width<294
     local edge=12
@@ -246,8 +246,15 @@ local function draw(t)
     else
         note="Duration unavailable"
     end
-    widgets.bar:SetValue(value)
-    setText(widgets.time,textTime(seconds))
+    if status.barValue~=value then
+        widgets.bar:SetValue(value)
+        status.barValue=value
+    end
+    local whole=math.max(0,math.ceil(seconds))
+    if status.drawnSeconds~=whole then
+        setText(widgets.time,textTime(whole))
+        status.drawnSeconds=whole
+    end
     setText(widgets.unit,unit)
     setText(widgets.note,note)
     -- An elapsed-only fallback must not take over another timer with a real ETA.
