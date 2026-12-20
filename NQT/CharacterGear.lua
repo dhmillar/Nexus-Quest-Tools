@@ -158,14 +158,18 @@ local function current71542Enchant(token,link,id,info,requireHyperlink)
     local c=C_Item
     local reported,_,_,inventory,_,class,sub=safe(c and c.GetItemInfoInstant,link)
     if reported~=id then return end
-    local one=weapon and class==2 and (sub==7 or sub==15)
+    local one=weapon and class==2 and oneHandMelee[sub]==true
         and (inventory=="INVTYPE_WEAPON" or token=="MainHandSlot" and inventory=="INVTYPE_WEAPONMAINHAND"
             or token=="SecondaryHandSlot" and inventory=="INVTYPE_WEAPONOFFHAND")
+    -- Superior Impact (20030) is a permanent two-handed melee enchant.
+    -- Do not infer a two-handed off hand or treat tools, shields or wands as melee.
+    local two=token=="MainHandSlot" and class==2 and melee[sub]==true and not oneHandMelee[sub]
+        and inventory=="INVTYPE_2HWEAPON"
     local scope=ranged and class==2 and (sub==2 or sub==3)
         and (inventory=="INVTYPE_RANGED" or inventory=="INVTYPE_RANGEDRIGHT")
     local armor=bucket and bucket[inventory] and class==4 and
         (token=="BackSlot" and (sub==0 or sub==1) or token~="BackSlot" and integer(sub,4))
-    if not (one or scope or armor) then return end
+    if not (one or two or scope or armor) then return end
     if witness==nil then
         -- Stock TooltipUtil resolves the equipped item's GUID when supplied.
         -- Compare the whole resulting payload; a same-base item does not suffice.
@@ -871,7 +875,7 @@ local function paintCombat(slotID)
     for _,ui in pairs(displays) do
         local peer=ui.peer
         if not slotID or ui.slotID==slotID or peer and peer.slotID==slotID then
-            if not ui.noLevelWarning and sameSlot(ui) and (not peer or sameSlot(peer)) then ui.frame:Show()
+            if sameSlot(ui) and (not peer or sameSlot(peer)) then ui.frame:Show()
             else ui.frame:Hide() end
         end
     end
@@ -1009,7 +1013,10 @@ local function paint()
                     missing=missing,peer=peer,peerRect=peer and geometry.SecondaryHandSlot}
             end
             ui.badge:SetShown(not not badge);ui.value:SetShown(not not badge)
-            ui.combatRect=not ui.noLevelWarning and (label or gemText or hands[token]) and geometry[token] or nil
+            -- Cache a proved weapon warning even when its independent iLvl
+            -- badge did not resolve. Combat only reuses the same item's display.
+            local weapon=token=="MainHandSlot" or token=="SecondaryHandSlot" or token=="RangedSlot"
+            ui.combatRect=(not ui.noLevelWarning or weapon) and (label or gemText or hands[token]) and geometry[token] or nil
             ui.frame:Show()
     end
     if wall then packNotes(notes,native,wall,noteSize) end
