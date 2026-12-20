@@ -1,205 +1,217 @@
---- a/NQT/FlightCountdown.lua
-+++ b/NQT/FlightCountdown.lua
-@@ -43,7 +43,7 @@
- local frame = CreateFrame("Frame")
- local status
- local widgets = {}
--local current, pending, trip, dormant
-+local current, pending, trip, dormant, unidentifiedAt
- local lastHook, earlyHook, hookedMap
- local listening = false
- local function enabled()
-@@ -237,6 +237,8 @@
-         else
-             note="Previous rides"
-         end
-+    elseif trip.unidentified then
-+        note="Flight route not identified"
-     elseif trip.partial then
-         note="Departure not observed"
-     elseif trip.confirmed and trip.key and not trip.cancelled then
-@@ -248,7 +250,8 @@
-     setText(widgets.time,textTime(seconds))
-     setText(widgets.unit,unit)
-     setText(widgets.note,note)
--    taxiCompatibility(true)
-+    -- An elapsed-only fallback must not take over another timer with a real ETA.
-+    if not trip.unidentified then taxiCompatibility(true) end
+--- a/NQT/FriendlyDisplay.lua
++++ b/NQT/FriendlyDisplay.lua
+@@ -9,7 +9,7 @@
+ local pump,maintain,pumpOn,timerPending
+ local jobs,priority,healthWork,active={},{},{},{}
+ local retries,retryFirst,retryLast={},{},{friend={},enemy={}}
+-local census,censusSerial,refreshStyle
++local census,censusSerial,refreshStyle,rosterPending
+ local healthReturn, healthTried={},{}
+ local armingHealth
+ local function newHealthBinding(u)
+@@ -32,7 +32,7 @@
+     node.prev,node.next=nil,nil
  end
- 
- local function db(create)
-@@ -317,7 +320,7 @@
+ local function work()
+-    local want=census~=nil or priority.first~=nil or healthWork.first~=nil
++    local want=census~=nil or rosterPending or priority.first~=nil or healthWork.first~=nil
+     if want==pumpOn then return end
+     pumpOn=want
+     eventFrame:SetScript("OnUpdate",want and pump or nil)
+@@ -793,9 +793,9 @@
+     enqueue(row.u,true)
+     jobs[row.u].classRecovery=row.classRecovery
  end
- 
- local function endTrip()
--    trip, pending, dormant = nil, nil, nil
-+    trip, pending, dormant, unidentifiedAt = nil, nil, nil, nil
-     if status and status:IsShown() then status:Hide() end
-     taxiCompatibility(false)
-     frame:SetScript("OnUpdate", nil)
-@@ -331,8 +334,13 @@
-     if not t or not enabled() then endTrip(); return end
-     local taxi = onTaxi()
-     local initialPaint
-+    if not trip and not pending then
-+        if not unidentifiedAt or t-unidentifiedAt>6 or taxi==false then endTrip(); return end
-+        if taxi~=true then return end
-+        trip={since=unidentifiedAt,partial=true,resumed=true,unidentified=true,cancelled=true}
-+        unidentifiedAt=nil
-+    end
-     if not trip then
--        if not pending then endTrip(); return end
-         if t - pending.at > 6 then
-             -- A third-party confirmation may defer boarding. Stop polling and retain
-             -- only a short event-bound receipt, never display or write for a no-op.
-@@ -343,6 +351,7 @@
-         if taxi ~= true then return end
-         -- The clock is monotonic. Confirmation comes only from a true taxi state.
-         trip = pending
-+        unidentifiedAt=nil
-         trip.since = trip.lostAt or t
-         initialPaint = trip.lostAt
-         trip.confirmed = true
-@@ -568,11 +577,19 @@
-             -- The secure post-hook can still report a competing request
-             -- within this same native call. Let the armed first frame draw it.
-             progress = 0.15
-+        elseif not trip and not unidentifiedAt then
-+            -- A post-hook from the same native boarding call wins if it
-+            -- identifies the route before the first scheduled frame.
-+            unidentifiedAt=t
-+            dormant=nil
-+            armTicks(true)
-         end
-     elseif event == "PLAYER_CONTROL_GAINED" then
-         if trip then
-             trip.gainedAt = clock()
-             tick(frame, 0.15)
-+        elseif unidentifiedAt and not pending then
-+            endTrip()
-         end
-     elseif event == "PLAYER_ENTERING_WORLD" then
-         resumePartial()
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -19891,10 +19891,15 @@
-         end
+-local function beginCensus(findOnly)
++local function beginCensus(findOnly,rosterOnly)
+     if not findOnly then censusSerial=(censusSerial or 0)+1 end
+-    census={seen={},unknown=0,total=0,id=censusSerial,findOnly=findOnly}
++    census={seen={},unknown=0,total=0,id=censusSerial,findOnly=findOnly,rosterOnly=rosterOnly}
+ end
+ function AT.RefreshFriendlyDisplay()
+     if not eventFrame then return end
+@@ -832,7 +832,7 @@
+     setEvent("PLAYER_TARGET_CHANGED",show)
+     setEvent("UPDATE_MOUSEOVER_UNIT",show)
+     if not show then
+-        census=nil
++        census,rosterPending=nil,nil
+         priority,healthWork,jobs={},{},{}
+         retryFirst,retryLast,retries={},{friend={},enemy={}},{}
+         waiting,waitingWork={},{}
+@@ -841,7 +841,7 @@
+         work()
+         return
      end
-     w.questOffset=max(1,min(max(1,#list-questLimit+1),w.questOffset))
-+    local showAll=w.mode=="dungeons" and chosen and (w.hideHeld or w.questKind)
-+    w.showAllDungeonQuests:SetShown(not not showAll)
-     if w.mode=="dungeons" and chosen then
-         w.questTitle:SetText(#list>0 and ("Quests  ·  %d–%d of %d"):format(w.questOffset,min(#list,w.questOffset+questLimit-1),#list)
-             or "Quests  ·  0 showing")
-     else w.questTitle:SetText("Quests") end
-+    if w.questWidth then
-+        fitLine(w.questTitle,w.questWidth-(showAll and 80 or 8))
+-    -- Settings/world/roster changes share one census. Clear an area or
++    -- Settings/world changes share one census. Clear an area or
+     -- mode that's intentionally disabled immediately; style the next
+     -- visible state on the same bounded queue as native add events.
+     if not friendlyHere then waiting,waitingWork={},{} end
+@@ -859,7 +859,11 @@
+ end
+ local function censusOwner(c,p,u)
+     local f=visual[u]
+-    if not f or f.plate~=p or not c.findOnly and f.generation~=c.id then enqueue(u,true,not f) end
++    if not f or f.plate~=p or not c.findOnly and f.generation~=c.id then enqueue(u,true,not f)
++    elseif c.rosterOnly and (not available(p) or mode(u,p)~=current[u]
++        or f.guid and safe(UnitGUID,u)~=f.guid) then
++        enqueue(u,true)
 +    end
-     w.questEmpty:SetText(w.mode=="dungeons" and (not chosen and "No dungeons match your search or level filters."
-             or chosen.catalogCount==0 and "No quests are cataloged for this dungeon."
-             or w.hideHeld and w.questKind and "No quests match this type with in-log quests hidden."
-@@ -22462,6 +22467,17 @@
-             if d.focus==d.id then d.status=selectedCheckCredit end
-         end
-         self.dungeonDossier=d or nil
-+        local starter=d and d.itemStarter
-+        if starter and starter.carried and starter.missingName and self:IsShown()
-+            and self.mode=="dungeons" and result==self.result and not (self.batchView and self.batchView:IsShown()) then
-+            -- Resolve only the selected proven bag starter; this cannot create a pickup or pin.
-+            local iid=starter.id
-+            if positive(iid) and iid%1==0 and iid<2147483648 and not requestedItems[iid]
-+                and type(C_Item and C_Item.RequestLoadItemDataByID)=="function" then
-+                requestedItems[iid]=true
-+                safe(C_Item.RequestLoadItemDataByID,iid)
-+            end
-+        end
-         self.dungeonDossierTab:SetShown(not not d)
-         self.dungeonDossierTab.caption:SetText(self.dungeonDossierChain and "Details" or "Chain")
-         active(self.dungeonDossierTab,self.dungeonDossierChain)
-@@ -22587,12 +22603,24 @@
-     details:Hide()
-     w.areaTitle=label(browse,"GameFontNormal","Location",palette.gold)
-     w.questTitle=label(browse,"GameFontNormal","Quests",palette.gold)
-+    w.showAllDungeonQuests=button(browse,"Show all",68,19,0,0,function(self)
-+        if not (w:IsShown() and self:IsVisible() and self:IsEnabled() and w.mode=="dungeons"
-+            and w.renderedPlaceID and (w.hideHeld or w.questKind)) then return end
-+        -- Keep the dungeon, search, and level range; change only row visibility.
-+        w.hideHeld,w.questKind=false,nil
-+        w.dungeonHideHeld,pref.levelGuideDungeonHideHeld=false,false
-+        w.inQuestLog:SetChecked(false)
-+        w.questOffset=1
-+        render()
-+    end)
-+    w.showAllDungeonQuests:Hide()
-     w.areaRule=rect(browse,"BORDER",{.33,.27,.19,1},17,-335,286,1)
-     w.questRule=rect(browse,"BORDER",{.33,.27,.19,1},316,-335,537,1)
-     w.areaPanel=fill(browse,"BORDER",{.075,.085,.09,1})
-     w.questPanel=fill(browse,"BACKGROUND",{.058,.068,.069,1})
-     w.areaSurface=CreateFrame("Frame",nil,browse)
-     w.questSurface=CreateFrame("Frame",nil,browse)
-+    w.showAllDungeonQuests:SetFrameLevel(w.questSurface:GetFrameLevel()+2)
-     guideWheel(w.areaSurface,listWheel("area"));guideWheel(w.questSurface,listWheel("quest"))
-     guideWheel(w,listWheel("quest"))
-     guideWheel(canvas,listWheel("quest"))
-@@ -22956,6 +22984,7 @@
-         w.areaWidth,w.questWidth=areaW,questW
-         anchor(w.areaTitle,areaX+4,-first+21)
-         anchor(w.questTitle,questX+4,-first+21)
-+        anchor(w.showAllDungeonQuests,questX+questW-72,-first+24)
-         anchor(w.areaRule,areaX,-first+3);w.areaRule:SetWidth(areaW)
-         anchor(w.questRule,questX,-first+3);w.questRule:SetWidth(questW)
-         anchor(w.areaSurface,areaX,-bodyTop);w.areaSurface:SetSize(areaW,bodyHeight)
-@@ -23345,18 +23374,19 @@
-         end
-         if event=="PLAYER_ENTERING_WORLD" then safe(AT.InvalidateLevelGuideBagStarts) end
-         if event=="GET_ITEM_INFO_RECEIVED" then
--            local phase=positive(qid) and requestedPhaseItems[qid]
-+            if not positive(qid) or qid%1~=0 or qid>=2147483648 then return end
-+            local phase=requestedPhaseItems[qid]
-+            local succeeded=plain(second) and (second==true or second==1)
-             if phase=="pending" or phase=="failed" then
-                 -- A failed request remains terminal for retries, not for
-                 -- a genuine later result from the client item cache.
--                local succeeded=plain(second) and (second==true or second==1)
-                 if succeeded then
-                     requestedPhaseItems[qid]="loaded"
-                     queueRefresh()
-                 elseif phase=="pending" and plain(second) and (second==false or second==0) then
-                     requestedPhaseItems[qid]="failed"
-                 end
--            elseif requestedItems[qid] then render() end
-+            elseif succeeded and requestedItems[qid] then render() end
+ end
+ local function scanCensus(c)
+     if not c.plates then
+@@ -974,6 +978,11 @@
+     end
+ end
+ pump=function()
++    -- Roster batches coalesce behind any established discovery/settings sweep.
++    if not census and rosterPending then
++        rosterPending=nil
++        if friendOn() and outdoor() then beginCensus(true,true) end
++    end
+     local start=safe(debugprofilestop)
+     local function spent()
+         local now=start and safe(debugprofilestop)
+@@ -1060,9 +1069,15 @@
+             end
              return
          end
-         -- Mark the current native dialogue visit for the already-visible
---- a/NQT/LevelGuideDungeonQuestDetail.lua
-+++ b/NQT/LevelGuideDungeonQuestDetail.lua
-@@ -116,12 +116,14 @@
-     if currentOnly and not carried then return end
-     if not signed and carried then signed=reported end
-     if not signed or rawItem and signed~=rawItem then return end
--    local name=text(call(C_Item and C_Item.GetItemNameByID,signed)) or text(get(AT.ForeverQuestItemNames,signed))
--        or ("Item #%d"):format(signed)
-+    local displayName=text(call(C_Item and C_Item.GetItemNameByID,signed))
-+        or (currentOnly and text(call(GetItemInfo,signed))) or text(get(AT.ForeverQuestItemNames,signed))
-+    local name=displayName or ("Item #%d"):format(signed)
-     local sources={}
-     if currentOnly then
-         local slots=call(AT.GetLevelGuideFreeSlots,C_QuestLog,result)
--        return {id=signed,name=name,sources=sources,carried=true,space=not not id(slots)}
-+        return {id=signed,name=name,sources=sources,carried=true,space=not not id(slots),
-+            missingName=not displayName}
+-        if e=="PLAYER_ENTERING_WORLD" or e=="PLAYER_REGEN_ENABLED" or e=="GROUP_ROSTER_UPDATE" then
++        if e=="GROUP_ROSTER_UPDATE" then
++            -- Recheck disposition and rediscover newly eligible tokens; don't
++            -- invalidate health gauges or lay out every unchanged player.
++            if friendOn() and outdoor() then rosterPending=true;work() end
++            return
++        end
++        if e=="PLAYER_ENTERING_WORLD" or e=="PLAYER_REGEN_ENABLED" then
+             if e=="PLAYER_ENTERING_WORLD" then
+-                census=nil;observedTokenLimit=60
++                census,rosterPending=nil,nil;observedTokenLimit=60
+                 attachStockWitness()
+             end
+             AT.RefreshFriendlyDisplay();return
+--- a/NQT/LevelGuideQuestSearchData.lua
++++ b/NQT/LevelGuideQuestSearchData.lua
+@@ -517,7 +517,7 @@
+             end
+         end
      end
-     local label=text(get(witness,4))
-     local area=text(get(witness,5))
+-    local byNode,seen,unresolved,missingChoices={},{},{},{}
++    local byNode,seen,unresolved,missingChoices,alternativesFrom={},{},{},{},{}
+     local function edge(from,to,kind,group,optionSide,targetSide)
+         if not id(from) or not id(to) then return end
+         if from==to then unresolved[from]=true;return end
+@@ -549,6 +549,11 @@
+         local e={from=from,to=to,kind=kind,group=group,optionSide=optionSide,targetSide=targetSide,
+             witnessBuild=kind=="sequence" and (AT.QuestSearchPriorWitness or {})[from] or nil}
+         for _,n in ipairs({from,to}) do byNode[n]=byNode[n] or {};byNode[n][#byNode[n]+1]=e end
++        if kind=="hard_any" then
++            local refs=alternativesFrom[from]
++            if not refs then refs={};alternativesFrom[from]=refs end
++            refs[#refs+1]=e
++        end
+     end
+     local hard={}
+     local function prerequisite(from,to,k,g,optionSide,targetSide)
+@@ -725,7 +730,7 @@
+             elseif id(to) and not hard[from..":"..to] then edge(from,to,"sequence") end
+         end
+     end
+-    cache={ordered=ordered,directory=directory,byZone=byZone,byID=byID,zones=zones,byNode=byNode,related=related,unresolved=unresolved,missingChoices=missingChoices,joinedTitles=joinedTitles}
++    cache={ordered=ordered,directory=directory,byZone=byZone,byID=byID,zones=zones,byNode=byNode,alternativesFrom=alternativesFrom,related=related,unresolved=unresolved,missingChoices=missingChoices,joinedTitles=joinedTitles}
+     return cache
+ end
+ 
+@@ -828,9 +833,13 @@
+         relevantEdges={}
+         local included={}
+         for _,id in ipairs(matched) do
+-            for _,e in ipairs(c.byNode[id] or {}) do
+-                if e.kind=="hard_any" and e.from==id and not included[e] then
+-                    included[e]=true;relevantEdges[#relevantEdges+1]=e
++            -- Reuse the exact outbound alternatives in the same graph
++            -- insertion order. Do not traverse unrelated incoming edges or
++            -- allocate an empty adjacency list for every catalog-only row.
++            local edges=c.alternativesFrom[id]
++            if edges then
++                for _,e in ipairs(edges) do
++                    if not included[e] then included[e]=true;relevantEdges[#relevantEdges+1]=e end
+                 end
+             end
+         end
+--- a/NQT/PlayerXPBar.lua
++++ b/NQT/PlayerXPBar.lua
+@@ -75,6 +75,7 @@
+ 
+ local labels = setmetatable({}, {__mode="k"})
+ local anchors = setmetatable({}, {__mode="k"})
++local paint = setmetatable({}, {__mode="k"})
+ local editedNative, originalAlpha, shownLabel
+ local pending
+ local function queueRefresh()
+@@ -112,7 +113,7 @@
+     if shownLabel then shownLabel:Hide() end
+     if editedNative then
+         -- Do not undo a newer alpha owned by another addon.
+-        if editedNative:GetAlpha() == 0 then editedNative:SetAlpha(originalAlpha) end
++        if number(editedNative:GetAlpha()) == 0 then editedNative:SetAlpha(originalAlpha) end
+     end
+     editedNative, originalAlpha, shownLabel = nil, nil, nil
+ end
+@@ -170,22 +171,31 @@
+     end
+     local size = math_max(8,math_min(28,math_floor((number(db.playerXPPercentSize) or 12)+0.5)))
+     local font = native.GetFont and native:GetFont() or STANDARD_TEXT_FONT
+-    if not font or font == "" or label:SetFont(font,size,"OUTLINE")==false then
++    if issecretvalue and issecretvalue(font) or type(font)~="string" or font=="" then
+         restore();return
+     end
+-    local nativeAlpha
+-    if editedNative ~= native then
++    local state=paint[label]
++    if not state then state={};paint[label]=state end
++    if state.font~=font or state.size~=size then
++        if label:SetFont(font,size,"OUTLINE")==false then restore();return end
++        state.font,state.size=font,size
++    end
++    local nativeAlpha=number(native:GetAlpha())
++    if nativeAlpha==nil then restore();return end
++    if editedNative~=native then
+         restore()
+-        nativeAlpha = native:GetAlpha()
+-        editedNative, originalAlpha = native, nativeAlpha
+-    else
+-        nativeAlpha = native:GetAlpha()
+-        if nativeAlpha ~= 0 then originalAlpha = nativeAlpha end
+-    end
+-    label:SetText(shownPercent .. "%")
+-    if nativeAlpha ~= 0 then native:SetAlpha(0) end
+-    label:Show()
+-    shownLabel = label
++        editedNative,originalAlpha=native,nativeAlpha
++    elseif nativeAlpha~=0 then originalAlpha=nativeAlpha end
++    -- Stock can replace the overlay layer while keeping the same text
++    -- region. Retire our old label without releasing that region's lease.
++    if shownLabel and shownLabel~=label then shownLabel:Hide() end
++    if state.percent~=shownPercent then
++        label:SetText(shownPercent .. "%")
++        state.percent=shownPercent
++    end
++    if nativeAlpha~=0 then native:SetAlpha(0) end
++    if shownLabel~=label or not label.IsShown or not label:IsShown() then label:Show() end
++    shownLabel=label
+ end
+ 
+ events=CreateFrame("Frame")
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2097
-+## Version: 1.5.2098
+-## Version: 1.5.2098
++## Version: 1.5.2099
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
