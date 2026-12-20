@@ -148,6 +148,9 @@ local function construct()
             GameTooltip:AddLine(rides,.96,.79,.47,true)
             local range=sample.low~=sample.high and (textTime(sample.low).."–"..textTime(sample.high)) or textTime(sample.low)
             GameTooltip:AddLine("Observed: "..range..". Estimate, not a live ETA.",.82,.76,.68,true)
+            if sample.pooled then
+                GameTooltip:AddLine("Rider speed perks were not reported.",.82,.76,.68,true)
+            end
         end
         GameTooltip:AddLine("Right-click to dismiss for this flight.",.77,.71,.62,true)
         GameTooltip:Show()
@@ -258,7 +261,11 @@ local function draw(t)
     setText(widgets.unit,unit)
     setText(widgets.note,note)
     -- An elapsed-only fallback must not take over another timer with a real ETA.
-    if not trip.unidentified then taxiCompatibility(true) end
+    if trip.duration and not trip.early then
+        taxiCompatibility(true); trip.ownsDisplay=true
+    elseif trip.ownsDisplay then
+        taxiCompatibility(false); trip.ownsDisplay=nil
+    end
 end
 
 local function db(create)
@@ -276,8 +283,7 @@ local function minutes(v)
     return type(v) == "number" and v >= 5 and v <= 5400
 end
 local function lookup(tr)
-    if not tr.key then return end
-    local rows = db(false)
+    local rows = tr.key and db(false)
     local item = rows and rows.byRoute[tr.key]
     if type(item) == "table" then
         local v = {}
@@ -292,10 +298,15 @@ local function lookup(tr)
     if tr.observed and minutes(tr.observed.seconds) then
         return tr.observed.seconds, true, tr.observed
     end
+    if tr.pooled and minutes(tr.pooled.seconds) then
+        return tr.pooled.seconds, true, tr.pooled
+    end
     local side = NQT.ForeverTaxiMeasured and NQT.ForeverTaxiMeasured[tr.side]
     local group = side and side[tr.from]
     local observed = group and group[tr.to]
-    if minutes(observed) then return observed * tr.factor, true end
+    -- Legacy measurements without itinerary evidence still require the
+    -- existing route key and readable speed. Don't guess ones we can't match.
+    if tr.key and minutes(observed) then return observed * tr.factor, true end
 end
 
 local function store(tr, elapsed)
@@ -462,6 +473,9 @@ local function snapshot()
     end
     if not origin then return end
     local exactProfiles = not duplicateNode and observedProfiles(faction(), origin)
+    local pooledBuild = safe(GetBuildInfo)=="1.60.1" and NQT.ForeverTaxiPooled
+        and NQT.ForeverTaxiPooled[build]
+    local pooledRows = not duplicateNode and pooledBuild and pooledBuild[origin]
     for slot, dst in pairs(slots) do
         if dst.id ~= origin and (dst.state == 1 or safe(TaxiNodeGetType, slot) == "REACHABLE") then
             local n = safe(GetNumRoutes, slot)
@@ -478,8 +492,11 @@ local function snapshot()
                     ids[#ids+1] = dst.id
                     dst.chain = table.concat(ids, ">")
                 end
-                if exactProfiles and exactProfiles[dst.id] then
+                local profile=exactProfiles and exactProfiles[dst.id]
+                local pooled=pooledRows and pooledRows[dst.id]
+                if profile or pooled then
                     dst.observedChain = exactObservedChain(slots, originSlot, slot, n)
+                    if pooled and dst.observedChain==pooled.chain then dst.pooled=pooled end
                 end
             end
             dst.reachable = true
@@ -500,7 +517,7 @@ local function take(slot)
         -- TakeTaxiNode is a request, not a boarding receipt. A second call
         -- may have used a different board, even when its numeric slot matches.
         receipt.from, receipt.fromName, receipt.to, receipt.toName = nil, nil, nil, nil
-        receipt.key, receipt.observed, receipt.cancelled = nil, nil, true
+        receipt.key, receipt.observed, receipt.pooled, receipt.cancelled = nil, nil, nil, true
         return
     end
     if not id(slot) then return end
@@ -523,7 +540,7 @@ local function take(slot)
     local observed = key and profiles and profiles[boost]
     if observed and observed.chain ~= chain then observed = nil end
     pending = { at=t, from=map.origin, fromName=map.originName, to=dst.id, toName=dst.name,
-        side=side, factor=factor, boost=boost, key=key, observed=observed,
+        side=side, factor=factor, boost=boost, key=key, observed=observed, pooled=dst.pooled,
         lostAt=onTaxi()==true and t or nil }
     current, dormant = nil, nil
     armTicks()

@@ -2337,6 +2337,16 @@ end
 function AT.BuildLevelingActivityDecision(snapshot,outdoor,activeStep,context,dungeonCandidates,bagCandidates)
     local c=context or AT.ReadLevelingActivityContext(snapshot)
     if not validCharacter(c) then return AT.DecideLevelingActivity(c,{}) end
+    -- Candidates inherit the current context's identity when their action
+    -- tokens are issued. Require the census receipt before attaching that
+    -- identity, even when the previous character was on the same chart.
+    local stamp=type(snapshot)=="table" and snapshot.levelingOfferIdentity
+    if not (type(stamp)=="table" and stamp.owner==c.owner and stamp.guid==c.guid
+        and stamp.faction==c.faction and stamp.level==c.level and snapshot.level==c.level
+        and id(c.rawMapID) and stamp.rawMapID==c.rawMapID and snapshot.rawPlayerMap==c.rawMapID
+        and snapshot.currentMap==c.mapID) then
+        return AT.DecideLevelingActivity(c,{})
+    end
     local candidates={}
     local p
     if type(c.outdoorOptions)=="table" then

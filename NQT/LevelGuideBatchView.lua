@@ -60,13 +60,20 @@ local function questlogSlots(Q,snapshot,why)
     end
     if logCount(n) then
         local pending,listed=snapshot and snapshot.pendingLogSlots,snapshot and snapshot.listedQuestCount
+        -- The aggregate cannot exceed the visible rows (which include
+        -- headings), nor can either confirmed occupancy exceed the cap.
+        -- Do not turn a contradictory refresh into a pickup or a full-log claim.
+        if (logCount(entries) and n>entries) or n>ceiling
+            or (logCount(listed) and listed>ceiling) then return end
+        if logCount(pending) and pending>0 and not logCount(listed) then return end
         -- Exact disjoint rows can catch up before the aggregate does.
         if logCount(listed) then n=math.max(n,listed) end
         if logCount(pending) and pending>0 and logCount(listed) then
             -- The aggregate may already include pending IDs. Only the exact
             -- listed IDs and unlisted accepted holds are provably disjoint.
             local least=math.max(n,listed+pending)
-            if least>=ceiling then return 0 end
+            if least>ceiling then return end
+            if least==ceiling then return 0 end
             local most=math.max(n,listed)+pending
             if most>=ceiling then return nil,why and "pending_overlap" or nil end
             return ceiling-most -- every returned free slot is defensible

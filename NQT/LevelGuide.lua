@@ -1496,16 +1496,20 @@ local function xpDecay(qLevel,playerLevel)
     return max(.16,1-max(0,playerLevel-qLevel-3)*.15)
 end
 local function xpEstimator(data,records,sameLevel)
-    local byLevel={}
-    for q,observations in pairs(records) do
-        local d=data[q]
-        if d and positive(d[2]) and (d[7] or 1)>0 then
-            local qLevel=d[2]
-            local base=(qLevel+7)^1.25*(tierWeight[d[6]] or .77)*(d[7] or 1)
-            byLevel[qLevel]=byLevel[qLevel] or {}
-            for pl,xp in pairs(observations) do
-                local r=byLevel[qLevel]
-                r[#r+1]=xp/(base*xpDecay(qLevel,pl))
+    local byLevel
+    local function ensurePeerLevels()
+        if byLevel then return end
+        byLevel={}
+        for q,observations in pairs(records) do
+            local d=data[q]
+            if d and positive(d[2]) and (d[7] or 1)>0 then
+                local qLevel=d[2]
+                local base=(qLevel+7)^1.25*(tierWeight[d[6]] or .77)*(d[7] or 1)
+                byLevel[qLevel]=byLevel[qLevel] or {}
+                for pl,xp in pairs(observations) do
+                    local r=byLevel[qLevel]
+                    r[#r+1]=xp/(base*xpDecay(qLevel,pl))
+                end
             end
         end
     end
@@ -1531,9 +1535,11 @@ local function xpEstimator(data,records,sameLevel)
         if noPeer then return end
         local ratio=factors[qLevel]
         if ratio==nil then
+            ensurePeerLevels()
             local near={}
             for l=max(1,qLevel-5),min(60,qLevel+5) do
-                for _,r in ipairs(byLevel[l] or {}) do near[#near+1]=r end
+                local band=byLevel[l]
+                if band then for _,r in ipairs(band) do near[#near+1]=r end end
             end
             table.sort(near)
             ratio=#near>=3 and near[ceil(#near/2)] or false
