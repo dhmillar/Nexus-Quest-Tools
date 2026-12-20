@@ -1,76 +1,212 @@
+--- a/NQT/FlightCountdown.lua
++++ b/NQT/FlightCountdown.lua
+@@ -17,7 +17,10 @@
+     return type(n) == "number" and n > 0 and n <= 10000000 and n == math.floor(n)
+ end
+ local function clock()
+-    return safe(GetTimePreciseSec) or safe(GetTime)
++    local t = safe(GetTimePreciseSec)
++    if type(t) == "number" and t >= 0 and t < math.huge then return t end
++    t = safe(GetTime)
++    if type(t) == "number" and t >= 0 and t < math.huge then return t end
+ end
+ local function onTaxi()
+     return safe(UnitOnTaxi, "player")
+@@ -360,6 +363,11 @@
+     if not t or not enabled() then endTrip(); return end
+     local taxi = onTaxi()
+     local initialPaint
++    if not trip and pending and t < pending.at then
++        -- A backwards clock invalidates the pending request's time window.
++        -- Still show elapsed time when native taxi status proves boarding.
++        pending, dormant, unidentifiedAt = nil, nil, t
++    end
+     if not trip and not pending then
+         if not unidentifiedAt or t-unidentifiedAt>6 or taxi==false then endTrip(); return end
+         if taxi~=true then return end
+@@ -378,14 +386,27 @@
+         -- The clock is monotonic. Confirmation comes only from a true taxi state.
+         trip = pending
+         unidentifiedAt=nil
+-        trip.since = trip.lostAt or t
+-        initialPaint = trip.lostAt
++        local lostAt = trip.lostAt
++        if lostAt and (lostAt < trip.at or lostAt > t) then lostAt = nil end
++        trip.since = lostAt or t
++        initialPaint = lostAt
+         trip.confirmed = true
+-        if trip.observed then
+-            local _, currentBoost = speed()
+-            if currentBoost ~= trip.boost or faction() ~= trip.side then
+-                trip.key, trip.observed = nil, nil
++        if not trip.cancelled then
++            -- Click and confirmed boarding can be separated by an addon
++            -- prompt. Bind the duration and recording key to departure.
++            local factor, boost = speed()
++            if faction() == trip.side then
++                trip.factor, trip.boost = factor, boost
++                local chain = trip.chain
++                trip.key = trip.side and factor and chain and id(tonumber(build))
++                    and table.concat({build, trip.side, boost, chain}, ":") or nil
++                local profile = trip.key and trip.profiles and trip.profiles[boost]
++                trip.observed = profile and profile.chain == chain and profile or nil
++            else
++                trip.key, trip.observed, trip.pooled, trip.legEstimate = nil, nil, nil, nil
++                trip.factor, trip.boost = nil, nil
+             end
++            trip.profiles, trip.chain = nil, nil
+         end
+         if not trip.cancelled then trip.duration, trip.community, trip.observedETA, trip.timingKind = lookup(trip) end
+         pending = nil
+@@ -455,6 +476,9 @@
+ end
+ 
+ local function snapshot()
++    -- An incomplete refresh cannot prove a slot belongs to the old board.
++    -- A real TAXIMAP_CLOSED receipt is handled separately by take().
++    current = nil
+     local getMap = FlightMapFrame and FlightMapFrame.GetMapID
+     local map = safe(getMap, FlightMapFrame)
+     if not id(map) then map = safe(GetTaxiMapID) end
+@@ -529,7 +553,7 @@
+     local receipt = pending
+     if not receipt and dormant then
+         t = clock()
+-        if t and t - dormant.at <= 40 then receipt = dormant end
++        if t and t >= dormant.at and t - dormant.at <= 40 then receipt = dormant end
+     end
+     if receipt then
+         -- TakeTaxiNode is a request, not a boarding receipt. A second call
+@@ -545,20 +569,15 @@
+     -- this secure post-hook; the most recent verified open/close snapshot then wins.
+     if not current or not current.closed then snapshot() end
+     local map = current
+-    if not map or not map.at or (map.closed and t - map.closed > 1.5) then return end
++    if not map or not map.at or (map.closed and (t < map.closed or t - map.closed > 1.5)) then return end
+     local dst = map.slots[slot]
+     if not (dst and dst.reachable and dst.id ~= map.origin) then return end
+     local side = faction()
+-    local factor, boost = speed()
+     local profiles = observedProfiles(side, map.origin, dst.id)
+     local chain = dst.chain
+     if profiles then chain = dst.observedChain end
+-    local key = side and factor and chain and id(tonumber(build))
+-        and table.concat({build, side, boost, chain}, ":") or nil
+-    local observed = key and profiles and profiles[boost]
+-    if observed and observed.chain ~= chain then observed = nil end
+     pending = { at=t, from=map.origin, fromName=map.originName, to=dst.id, toName=dst.name,
+-        side=side, factor=factor, boost=boost, key=key, observed=observed, pooled=dst.pooled, legEstimate=dst.legEstimate,
++        side=side, profiles=profiles, chain=chain, pooled=dst.pooled, legEstimate=dst.legEstimate,
+         lostAt=onTaxi()==true and t or nil }
+     current, dormant = nil, nil
+     armTicks()
+@@ -604,22 +623,30 @@
+     elseif event == "TAXI_NODE_STATUS_CHANGED" then
+         if enabled() and current and not current.closed then snapshot() end
+     elseif event == "TAXIMAP_CLOSED" then
+-        if current then current.closed = clock() end
++        if current and not current.closed then
++            local closed = clock()
++            if closed then current.closed = closed else current = nil end
++        end
+     elseif event == "PLAYER_CONTROL_LOST" then
+         if not enabled() or onTaxi() ~= true then return end
+         local t = clock()
+         if not t then return end
+-        if not pending and dormant and t - dormant.at <= 40 then
++        if not pending and dormant and t >= dormant.at and t - dormant.at <= 40 then
+             pending, dormant = dormant, nil
+             pending.at = t
+             pending.lostAt = t
+             armTicks(true)
+-        elseif pending then
+-            pending.lostAt = t
++        elseif pending and t >= pending.at then
++            -- Keep the first proven boarding. Repeated control-loss events
++            -- must not reset the clock or shrink saved flight durations.
++            if t >= pending.at and (not pending.lostAt or t < pending.lostAt) then
++                pending.lostAt = t
++            end
+             -- The secure post-hook can still report a competing request
+             -- within this same native call. Let the armed first frame draw it.
+             progress = 0.15
+         elseif not trip and not unidentifiedAt then
++            pending = nil
+             -- A post-hook from the same native boarding call wins if it
+             -- identifies the route before the first scheduled frame.
+             unidentifiedAt=t
+--- a/NQT/LevelGuideQuestSearchData.lua
++++ b/NQT/LevelGuideQuestSearchData.lua
+@@ -996,7 +996,7 @@
+     local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+     local sequence={anchor}
+     if not side or not c.byID[anchor] or c.byID[anchor].source=="internal" then return sequence,false end
+-    local seen,visiting={},{}
++    local seen,visiting,edges={},{},{}
+     local complete=true
+     local function walk(q)
+         seen[q],visiting[q]=true,true
+@@ -1015,6 +1015,7 @@
+         local nextIDs={}
+         for to in pairs(links) do nextIDs[#nextIDs+1]=to end
+         table.sort(nextIDs)
++        edges[q]=nextIDs
+         for _,to in ipairs(nextIDs) do
+             if visiting[to] then complete=false
+             elseif not seen[to] then
+@@ -1025,7 +1026,43 @@
+         visiting[q]=nil
+     end
+     walk(anchor)
+-    return sequence,complete
++    -- Depth-first discovery can put a shared follow-up before another
++    -- outstanding branch leading into it. Keep all slot members, but put
++    -- reachable predecessors first. This orders display only; it does not
++    -- infer that an alternative branch is a mandatory game prerequisite.
++    local incoming,ordered,emitted={},{anchor},{[anchor]=true}
++    for _,q in ipairs(sequence) do incoming[q]=0 end
++    for _,q in ipairs(sequence) do
++        for _,to in ipairs(edges[q] or {}) do
++            if incoming[to]~=nil then incoming[to]=incoming[to]+1 end
++        end
++    end
++    local function release(q)
++        for _,to in ipairs(edges[q] or {}) do
++            if incoming[to]~=nil then incoming[to]=incoming[to]-1 end
++        end
++    end
++    if incoming[anchor]>0 then complete=false end
++    release(anchor)
++    while #ordered<#sequence do
++        local nextID
++        for _,q in ipairs(sequence) do
++            if not emitted[q] and incoming[q]==0 then nextID=q;break end
++        end
++        if not nextID then
++            -- Incomplete catalog evidence cannot clear the user's slot.
++            -- Preserve discovered members even if an erroneous cycle exists.
++            complete=false
++            for _,q in ipairs(sequence) do
++                if not emitted[q] then ordered[#ordered+1]=q end
++            end
++            break
++        end
++        ordered[#ordered+1]=nextID
++        emitted[nextID]=true
++        release(nextID)
++    end
++    return ordered,complete
+ end
+ 
+ local function nativeContactWitness(q,row,side)
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2104
-+## Version: 1.5.2105
+-## Version: 1.5.2105
++## Version: 1.5.2106
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -23067,6 +23067,11 @@
-     end)
-     w:SetScript("OnEvent",function(_,event,qid,second)
-         if AT.db and AT.db.enabled==false then return end
-+        -- Only these three player events are consumed here. Non-player
-+        -- faction updates otherwise requeue a census and discard a queued
-+        -- map payout receipt; UNIT_LEVEL intentionally still observes party.
-+        if (event=="UNIT_FACTION" or event=="UNIT_AURA" or event=="PLAYER_XP_UPDATE")
-+            and (not plain(qid) or qid~="player") then return end
-         local recordedPaid
-         if event=="QUEST_TURNED_IN" and positive(qid) and qid~=WATER_POUCH_REPEAT and not pixDungeonWeekly[qid] then
-             recordedPaid=safe(AT.RecordLevelGuideQuestSearchEarnedXP,qid,second)
-@@ -23478,7 +23483,7 @@
-         local tracking=trackedGiver
-         if tracking and not settingWaypoint then
-             if (event=="QUEST_ACCEPTED" and acceptedID==tracking.id)
--                or (event=="QUEST_TURNED_IN" and qid==tracking.id) then
-+                or (event=="QUEST_TURNED_IN" and positive(qid) and qid==tracking.id) then
-                 if tracking.native and tracking.questSearch then
-                     -- An explicit Search bookmark is not consumed by quest progress.
-                     -- If we can no longer prove ownership, retire only our binding.
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -1619,7 +1619,17 @@
- end
- -- Estimated rewards are useful, but never shown as verified or as XP/hour.
- function AT.RankJourneyLevelingZones(areas,level,preferNearby,snapshot,slots)
--    if snapshot then snapshot.levelingSameChartCompare=nil end
-+    -- These receipts belong to this ranking, not the census lifetime.
-+    -- A skipped comparison (disabled nearby preference, unavailable level,
-+    -- or level cap) must not leave the previous detour available to Auto.
-+    if snapshot then
-+        snapshot.levelingSameChartCompare=nil
-+        snapshot.levelingNextLevelRank=nil
-+        snapshot.levelingSlotRank=nil
-+    end
-+    for _,a in ipairs(areas or {}) do
-+        a.offerComparison,a.payoutComparison,a.nextLevelComparison,a.slotComparison=nil,nil,nil,nil
-+    end
-     if not id(level) or level>=60 then return {} end
-     local candidates={}
-     local levelXP=AT.NQTDB and AT.NQTDB.GuideLevelXP and AT.NQTDB.GuideLevelXP[level]
-@@ -1628,7 +1638,6 @@
-         or (100+2.8*level*level)
-     local workAnchor=18+level*.44
-     for _,a in ipairs(areas or {}) do
--        a.offerComparison,a.payoutComparison,a.nextLevelComparison,a.slotComparison=nil,nil,nil,nil
-         local n=a.kind=="zone" and #(a.rows or {}) or 0
-         if n>0 then
-             -- Actual offers and historical leads are different decisions.
---- a/NQT/LevelingActivityPlanner.lua
-+++ b/NQT/LevelingActivityPlanner.lua
-@@ -2384,5 +2384,9 @@
-     end
-     local x,y=before.steps and before.steps[1],after.steps and after.steps[1]
-     return x and y and x.actionable==true and y.actionable==true and x.kind==y.kind
--        and x.questID==y.questID and x.itemID==y.itemID and x.mapID==y.mapID and x.actor==y.actor and x.x==y.x and x.y==y.y or false
-+        and x.questID==y.questID and x.itemID==y.itemID and x.mapID==y.mapID and x.actor==y.actor and x.x==y.x and x.y==y.y
-+        -- Same coordinates can have different route evidence after a live
-+        -- refresh. Never silently reuse the earlier clickable affordance.
-+        and ordinary(x.routeEvidence) and ordinary(y.routeEvidence)
-+        and x.routeEvidence==y.routeEvidence or false
- end
