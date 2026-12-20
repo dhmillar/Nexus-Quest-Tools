@@ -1,10 +1,7 @@
-## Dungeon Guide
+## UI performance
 
-- **Show all** restores quests hidden by the objective-type filter or Hide In-Log Quests, without changing your selected dungeon, search, or level range.
-- Dungeon Details replaces a temporary item ID with the item name when the game loads it for 32 supported quest starters you already carry. No new pickup coordinates or drop sources are inferred.
+- Group roster changes no longer repaint unchanged nameplates. Newly eligible plates and recycled unit bindings still refresh.
+- Quest Search uses an index for alternative quest requirements when calculating XP totals. Search order, totals, and prerequisite evidence remain unchanged.
+- XP percentage text skips redundant updates and clears its old overlay if the game swaps bar layers.
 
-## Flight timer
-
-- When the game confirms a flight but its route cannot be identified, the timer now shows elapsed time. It does not guess an ETA or add the flight to route history. Identified flights keep their existing countdowns.
-
-Cloud regression tests passed. No changes to walking route coverage.
+Cloud Lua tests passed on modeled clients. No claim of live frame-rate or memory gains; walking route coverage is unchanged.
