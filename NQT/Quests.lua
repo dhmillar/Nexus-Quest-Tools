@@ -116,6 +116,7 @@ local function orderChanged(explicit)
         if runtime.wakeOrderedRoute then runtime.wakeOrderedRoute() end
     end
     if AT.RefreshQuestOrderBadges then AT.RefreshQuestOrderBadges() end
+    if AT.RefreshTrackingOrderHUD then AT.RefreshTrackingOrderHUD() end
 end
 
 function AT.ResetTrackingOrder()
@@ -149,18 +150,21 @@ end
 local function nextOrderedQuest()
     local order = trackingOrder()
     if not order then return end
-    local changed
+    local changed,head
     for i = math.min(#order, ORDER_LIMIT), 1, -1 do
         local id = order[i]
-        if not validID(id) or AT.IsQuestExcluded(id) or completed(id)
-            or call(Q.IsOnQuest, id) == false then
+        if not validID(id) or AT.IsQuestExcluded(id) or completed(id) then
             table.remove(order, i)
             changed = true
+        elseif call(Q.IsOnQuest, id) ~= false then
+            head=id
         end
+        -- A transient unavailable log row cannot delete a saved slot.
+        -- The existing paid/removed quest events retire it permanently.
     end
     if changed then orderChanged() end
     if not order[1] then AT.char.questOrderPaused=nil end
-    if not AT.char.questOrderPaused then return order[1] end
+    if not AT.char.questOrderPaused then return head end
 end
 local function getSuper()
     return S and call(S.GetSuperTrackedQuestID)

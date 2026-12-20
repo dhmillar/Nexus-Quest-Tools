@@ -485,8 +485,37 @@ function lifecycle.dungeonCollectionRetreated(row,entry,dungeon)
     return ordinary(currentReady) and currentReady==ready and is(currentGUID,"string") and currentGUID==guid
         and rawequal(AT.char,owner) and rawequal(AT.db,settings) and Q==C_QuestLog and lifecycle.wants()
 end
+-- A map for the current quest step is not necessarily its log category.
+-- Only these two audited Alliance steps have their actionable work in
+-- Stormwind. Use the published, verified receiver row as
+-- zone-membership evidence, not as a pin, route, or live NPC availability.
+lifecycle.verifiedDisplayStages={
+    [4184]={map=1453,npc=1748,access=1,faction="Alliance"}, -- delivery
+    [4185]={map=1453,npc=1748,access=1,faction="Alliance"}, -- dialogue and hand-in in the same zone
+}
+function lifecycle.verifiedDisplayDestination(row,target,x,y)
+    local stage=lifecycle.verifiedDisplayStages[row.id]
+    if not stage or row.failed or row.partyOnly or row.dungeon then return end
+    local version,build=call(GetBuildInfo)
+    if not is(version,"string") or version~="1.60.1"
+        or not (is(build,"string") and build=="71542" or is(build,"number") and build==71542)
+        then return end
+    local side,active=call(UnitFactionGroup,"player"),call(Q.IsOnQuest,row.id)
+    if not is(side,"string") or side~=stage.faction or not is(active,"boolean") or active~=true then return end
+    -- A contradictory real waypoint wins over historical data. A coarse
+    -- category or incomplete packet, by itself, does not describe a step.
+    local native=zone(target)
+    if native and native~=stage.map and outdoorPointInZone(target,x,y,native) then return end
+    local refs=field(AT.ForeverVerifiedEndpointReferences,row.id)
+    local point=field(refs,1)
+    if not is(refs,"table") or #refs~=1 or field(point,1)~=stage.map
+        or field(point,4)~=1 or field(point,5)~=stage.npc or field(point,6)~=stage.access
+        or not outdoorPointInZone(stage.map,field(point,2),field(point,3),stage.map) then return end
+    return stage.map
+end
+
 local function build(zoneID,zoneName,playerMap,captureZoneLog,watchOutdoorIndex)
-    local result={zones={},rows={},dungeons={},remoteReadyZones={},current=zoneID,total=0}
+    local result={zones={},rows={},dungeons={},remoteReadyZones={},current=zoneID,total=0,orderOwner=AT.char}
     if not Q then return result end
     local zonesByName,associated={},{}
     local party=call(AT.IsQuestPartyProgressActive)==true
@@ -543,7 +572,7 @@ local function build(zoneID,zoneName,playerMap,captureZoneLog,watchOutdoorIndex)
         if id(qid) and not removedQuests[qid] then
             if not is(title,"string") or title=="" then title="Quest #"..qid end
                 local row={id=qid,title=title,header=header,
-                    complete=call(AT.IsQuestReadyForTurnIn or Q.ReadyForTurnIn,qid), order=call(AT.GetQuestOrderPosition,qid), logIndex=i,
+                    complete=call(AT.IsQuestReadyForTurnIn or Q.ReadyForTurnIn,qid), logIndex=i,
                     level=field(entry,"level")}
                 row.failed=ordinary(row.complete) and lifecycle.nativeFailed(qid,row.complete==true) or false
                 row.complete=ordinary(row.complete) and row.complete==true
@@ -565,7 +594,7 @@ local function build(zoneID,zoneName,playerMap,captureZoneLog,watchOutdoorIndex)
                     local info=tags and tags.Group~=nil and call(Q.GetQuestTagInfo,qid)
                     row.group=info and field(info,"tagID")==tags.Group or false
                 end
-                local target=call(Q.GetNextWaypoint,qid)
+                local target,targetX,targetY=call(Q.GetNextWaypoint,qid)
                 row.destination=zone(target)
                 row.targetMap=target
                 local instance,memberships=dungeonFor(row,nameIndex,insidePOI[qid] and instanceName or nil,instanceName)
@@ -575,6 +604,8 @@ local function build(zoneID,zoneName,playerMap,captureZoneLog,watchOutdoorIndex)
                     row.dungeons=memberships or {instance}
                     for _,name in ipairs(row.dungeons) do associateDungeon(name,row) end
                 end
+                row.verifiedDisplayDestination=lifecycle.verifiedDisplayDestination(row,target,targetX,targetY)
+                if row.verifiedDisplayDestination then row.destination=row.verifiedDisplayDestination end
                 local accepted=origins[qid]
                 local origin=not id(accepted) and bundledOrigin(qid)
                 if id(origin) then row.origin=origin
@@ -621,7 +652,7 @@ local function build(zoneID,zoneName,playerMap,captureZoneLog,watchOutdoorIndex)
                 if status and status.pending then
                     local row={}
                     for k,v in pairs(held.row) do row[k]=v end
-                    row.partyOnly=true;row.partyPending=true;row.party=status;row.order=nil
+                    row.partyOnly=true;row.partyPending=true;row.party=status
                     row.turnedIn=partyTurnedIn[qid]==true
                     result.rows[qid]=row
                     for key,membership in pairs(held.memberships) do associate(key,membership.name,row,membership.kind) end
@@ -674,8 +705,8 @@ local function build(zoneID,zoneName,playerMap,captureZoneLog,watchOutdoorIndex)
                 local foreign=category and category~=zoneID
                     or nativeMap and nativeMap~=zoneID
                     or row.destination and row.destination~=zoneID and category~=zoneID and row.origin~=zoneID
-                local exactLocal=false
-                if foreign and not row.partyOnly then
+                local exactLocal=not row.partyOnly and row.verifiedDisplayDestination==zoneID
+                if foreign and not row.partyOnly and not exactLocal then
                     if row.complete then
                         local m,x,y=call(AT.GetReadyQuestTurnInPoint,qid,zoneID)
                         exactLocal=outdoorPointInZone(m,x,y,zoneID)
@@ -1183,6 +1214,10 @@ local function pushRefresh()
     end
     if C_Timer and C_Timer.NewTimer then lifecycle.timer=C_Timer.NewTimer(.12,run)
     elseif C_Timer and C_Timer.After then C_Timer.After(.12,run) else run() end
+end
+-- Tracking-order edits are user/UI events, not a new poll or watch.
+function AT.RefreshTrackingOrderHUD()
+    if hud and lifecycle.wants() and not AT.db.questHUDCollapsed then pushRefresh() end
 end
 local function noteRemoval(qid)
     removedQuests[qid]=true
@@ -7153,6 +7188,31 @@ function lifecycle.handInGearChanged(slot)
     if known.required[previous] or known.required[now] or known.bankPending and proof~=oldProof then pushRefresh() end
 end
 
+-- Keep all explicitly ordered, active player quests in one fixed section,
+-- even if the current zone, dungeon, bag-item view, or search excludes them.
+function lifecycle.partitionTrackingOrder(data,entries)
+    local rows,slots,selected={},{},{}
+    local n=call(AT.GetTrackingOrderCount)
+    if not (is(data.orderOwner,"table") and rawequal(data.orderOwner,AT.char)
+        and id(n) and n<=10 and type(AT.GetQuestOrderPosition)=="function") then return rows,entries end
+    for qid,row in pairs(data.rows) do
+        if id(qid) and qid==row.id and not (row.partyOnly or row.complete or removedQuests[qid]) then
+            local pos=call(AT.GetQuestOrderPosition,qid)
+            if id(pos) and pos<=n and not slots[pos] and call(AT.IsQuestExcluded,qid)~=true then
+                slots[pos]={row=row,kind="unassigned",indent=6,order=pos}
+                selected[qid]=true
+            end
+        end
+    end
+    for pos=1,n do if slots[pos] then rows[#rows+1]=slots[pos] end end
+    if #rows==0 then return rows,entries end
+    local rest={}
+    for _,entry in ipairs(entries) do
+        if not selected[entry.row.id] then rest[#rest+1]=entry end
+    end
+    return rows,rest
+end
+
 local function arrange(freshZoneLog)
     if not hud or not model or call(AT.IsRankQuestItemLayoutLocked) then return end
     lifecycle.bankInterest,lifecycle.bankCountPass=nil,nil
@@ -7322,6 +7382,8 @@ local function arrange(freshZoneLog)
     if automaticTurnIn then
         entries[#entries+1]={row=model.rows[automaticTurnIn],kind="unassigned"}
     end
+    local orderRows
+    orderRows,entries=lifecycle.partitionTrackingOrder(model,entries)
     table.sort(entries,function(a,b)
         local qa,qb=a.row,b.row
         local pa,pb=questSortPriority(qa,activeID),questSortPriority(qb,activeID)
@@ -7334,7 +7396,7 @@ local function arrange(freshZoneLog)
     hud.zoneName:SetText(searching and "Search Results" or allZones and "All Zones" or (selected and selected.name or "Finding your zone"))
     local groupWord=(selectedDungeon or currentDungeonView) and "dungeon" or "zone"
     local progress,completed={},{}
-    local owned=0
+    local owned=#orderRows
     for _,e in ipairs(entries) do
         -- Completed means this character can turn it in, even if a party
         -- member is still working on it. Never show a party row twice.
@@ -7352,7 +7414,7 @@ local function arrange(freshZoneLog)
     hud.empty:SetText(searching and "No matching quests."
         or (namedDungeonPending or outdoorPending) and "Waiting for quest log data."
         or ("No quests" .. (itemView and " with quest items in your bags." or allZones and "." or (" for this " .. groupWord .. "."))))
-    hud.empty:SetShown(#progress+#completed==0)
+    hud.empty:SetShown(#orderRows+#progress+#completed==0)
     hud.empty:ClearAllPoints()
     hud.empty:SetPoint("TOPLEFT",hud.scroll,"TOPLEFT",11,-16)
     local pinnedID=call(AT.GetQuestHUDManualFocus)
@@ -7425,6 +7487,10 @@ local function arrange(freshZoneLog)
             end
         end
     end
+    if #orderRows>0 then
+        visual[#visual+1]={group={name="Tracking Order",entries=orderRows},indent=0}
+        for _,entry in ipairs(orderRows) do visual[#visual+1]=entry end
+    end
     drawTree("progress","In Progress",progress)
     drawTree("completed","Completed",completed)
     local feeView={maximum=0}
@@ -7470,7 +7536,7 @@ local function arrange(freshZoneLog)
             branch:ClearAllPoints();branch:SetPoint("TOPLEFT",hud.content,"TOPLEFT",indent,-yOffset)
             branch:SetSize(branchWidth,23+offset)
             branch.label:SetWidth(math.max(60,branchWidth-52))
-            branch.label:SetText((e.closed and "+  " or "-  ")..e.group.name)
+            branch.label:SetText((not e.stateKey and "" or e.closed and "+  " or "-  ")..e.group.name)
             branch.label:SetTextColor(unpack(a.accent))
             branch.total:SetText(tostring(#e.group.entries))
             applyTypography(branch.label,a,10,"GameFontHighlightSmall")
@@ -7516,7 +7582,7 @@ local function arrange(freshZoneLog)
             end
             local link=b.item.link
             local excluded=call(AT.IsQuestExcluded,q.id)==true
-            local statusTag=q.order and ("#" .. q.order) or (excluded and "OFF" or "")
+            local statusTag=e.order and ("#" .. e.order) or (excluded and "OFF" or "")
             local circle=b.circle
             circle.pinned=pinnedID==q.id;circle.turnin=q.complete and not q.partyOnly
             circle.available=not q.partyOnly and not excluded and (not q.failed or circle.pinned)
