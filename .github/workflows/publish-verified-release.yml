@@ -4,6 +4,11 @@ on:
     branches: [main]
     paths: [release-gate/verified.json]
   workflow_dispatch:
+    inputs:
+      full_sync:
+        description: Sync the verified current release to CurseForge
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -25,3 +30,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: bash release-gate/publish.sh
+      - name: Mirror verified release to CurseForge when due
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURSEFORGE_UPLOAD_TOKEN: ${{ secrets.CURSEFORGE_UPLOAD_TOKEN }}
+          NQT_FULL_SYNC: ${{ inputs.full_sync || false }}
+        shell: bash
+        run: bash release-gate/mirror-curseforge.sh
