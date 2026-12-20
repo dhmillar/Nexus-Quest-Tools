@@ -996,7 +996,7 @@ function AT.GetTrackingOrderChain(anchor)
     local side=faction=="Alliance" and 1 or faction=="Horde" and 2
     local sequence={anchor}
     if not side or not c.byID[anchor] or c.byID[anchor].source=="internal" then return sequence,false end
-    local seen,visiting={},{}
+    local seen,visiting,edges={},{},{}
     local complete=true
     local function walk(q)
         seen[q],visiting[q]=true,true
@@ -1015,6 +1015,7 @@ function AT.GetTrackingOrderChain(anchor)
         local nextIDs={}
         for to in pairs(links) do nextIDs[#nextIDs+1]=to end
         table.sort(nextIDs)
+        edges[q]=nextIDs
         for _,to in ipairs(nextIDs) do
             if visiting[to] then complete=false
             elseif not seen[to] then
@@ -1025,7 +1026,43 @@ function AT.GetTrackingOrderChain(anchor)
         visiting[q]=nil
     end
     walk(anchor)
-    return sequence,complete
+    -- Depth-first discovery can put a shared follow-up before another
+    -- outstanding branch leading into it. Keep all slot members, but put
+    -- reachable predecessors first. This orders display only; it does not
+    -- infer that an alternative branch is a mandatory game prerequisite.
+    local incoming,ordered,emitted={},{anchor},{[anchor]=true}
+    for _,q in ipairs(sequence) do incoming[q]=0 end
+    for _,q in ipairs(sequence) do
+        for _,to in ipairs(edges[q] or {}) do
+            if incoming[to]~=nil then incoming[to]=incoming[to]+1 end
+        end
+    end
+    local function release(q)
+        for _,to in ipairs(edges[q] or {}) do
+            if incoming[to]~=nil then incoming[to]=incoming[to]-1 end
+        end
+    end
+    if incoming[anchor]>0 then complete=false end
+    release(anchor)
+    while #ordered<#sequence do
+        local nextID
+        for _,q in ipairs(sequence) do
+            if not emitted[q] and incoming[q]==0 then nextID=q;break end
+        end
+        if not nextID then
+            -- Incomplete catalog evidence cannot clear the user's slot.
+            -- Preserve discovered members even if an erroneous cycle exists.
+            complete=false
+            for _,q in ipairs(sequence) do
+                if not emitted[q] then ordered[#ordered+1]=q end
+            end
+            break
+        end
+        ordered[#ordered+1]=nextID
+        emitted[nextID]=true
+        release(nextID)
+    end
+    return ordered,complete
 end
 
 local function nativeContactWitness(q,row,side)

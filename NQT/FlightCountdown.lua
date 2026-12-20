@@ -17,7 +17,10 @@ local function id(n)
     return type(n) == "number" and n > 0 and n <= 10000000 and n == math.floor(n)
 end
 local function clock()
-    return safe(GetTimePreciseSec) or safe(GetTime)
+    local t = safe(GetTimePreciseSec)
+    if type(t) == "number" and t >= 0 and t < math.huge then return t end
+    t = safe(GetTime)
+    if type(t) == "number" and t >= 0 and t < math.huge then return t end
 end
 local function onTaxi()
     return safe(UnitOnTaxi, "player")
@@ -360,6 +363,11 @@ local function tick(_, elapsed)
     if not t or not enabled() then endTrip(); return end
     local taxi = onTaxi()
     local initialPaint
+    if not trip and pending and t < pending.at then
+        -- A backwards clock invalidates the pending request's time window.
+        -- Still show elapsed time when native taxi status proves boarding.
+        pending, dormant, unidentifiedAt = nil, nil, t
+    end
     if not trip and not pending then
         if not unidentifiedAt or t-unidentifiedAt>6 or taxi==false then endTrip(); return end
         if taxi~=true then return end
@@ -378,14 +386,27 @@ local function tick(_, elapsed)
         -- The clock is monotonic. Confirmation comes only from a true taxi state.
         trip = pending
         unidentifiedAt=nil
-        trip.since = trip.lostAt or t
-        initialPaint = trip.lostAt
+        local lostAt = trip.lostAt
+        if lostAt and (lostAt < trip.at or lostAt > t) then lostAt = nil end
+        trip.since = lostAt or t
+        initialPaint = lostAt
         trip.confirmed = true
-        if trip.observed then
-            local _, currentBoost = speed()
-            if currentBoost ~= trip.boost or faction() ~= trip.side then
-                trip.key, trip.observed = nil, nil
+        if not trip.cancelled then
+            -- Click and confirmed boarding can be separated by an addon
+            -- prompt. Bind the duration and recording key to departure.
+            local factor, boost = speed()
+            if faction() == trip.side then
+                trip.factor, trip.boost = factor, boost
+                local chain = trip.chain
+                trip.key = trip.side and factor and chain and id(tonumber(build))
+                    and table.concat({build, trip.side, boost, chain}, ":") or nil
+                local profile = trip.key and trip.profiles and trip.profiles[boost]
+                trip.observed = profile and profile.chain == chain and profile or nil
+            else
+                trip.key, trip.observed, trip.pooled, trip.legEstimate = nil, nil, nil, nil
+                trip.factor, trip.boost = nil, nil
             end
+            trip.profiles, trip.chain = nil, nil
         end
         if not trip.cancelled then trip.duration, trip.community, trip.observedETA, trip.timingKind = lookup(trip) end
         pending = nil
@@ -455,6 +476,9 @@ local function exactObservedChain(slots, originSlot, lastSlot, legs, legRows)
 end
 
 local function snapshot()
+    -- An incomplete refresh cannot prove a slot belongs to the old board.
+    -- A real TAXIMAP_CLOSED receipt is handled separately by take().
+    current = nil
     local getMap = FlightMapFrame and FlightMapFrame.GetMapID
     local map = safe(getMap, FlightMapFrame)
     if not id(map) then map = safe(GetTaxiMapID) end
@@ -529,7 +553,7 @@ local function take(slot)
     local receipt = pending
     if not receipt and dormant then
         t = clock()
-        if t and t - dormant.at <= 40 then receipt = dormant end
+        if t and t >= dormant.at and t - dormant.at <= 40 then receipt = dormant end
     end
     if receipt then
         -- TakeTaxiNode is a request, not a boarding receipt. A second call
@@ -545,20 +569,15 @@ local function take(slot)
     -- this secure post-hook; the most recent verified open/close snapshot then wins.
     if not current or not current.closed then snapshot() end
     local map = current
-    if not map or not map.at or (map.closed and t - map.closed > 1.5) then return end
+    if not map or not map.at or (map.closed and (t < map.closed or t - map.closed > 1.5)) then return end
     local dst = map.slots[slot]
     if not (dst and dst.reachable and dst.id ~= map.origin) then return end
     local side = faction()
-    local factor, boost = speed()
     local profiles = observedProfiles(side, map.origin, dst.id)
     local chain = dst.chain
     if profiles then chain = dst.observedChain end
-    local key = side and factor and chain and id(tonumber(build))
-        and table.concat({build, side, boost, chain}, ":") or nil
-    local observed = key and profiles and profiles[boost]
-    if observed and observed.chain ~= chain then observed = nil end
     pending = { at=t, from=map.origin, fromName=map.originName, to=dst.id, toName=dst.name,
-        side=side, factor=factor, boost=boost, key=key, observed=observed, pooled=dst.pooled, legEstimate=dst.legEstimate,
+        side=side, profiles=profiles, chain=chain, pooled=dst.pooled, legEstimate=dst.legEstimate,
         lostAt=onTaxi()==true and t or nil }
     current, dormant = nil, nil
     armTicks()
@@ -604,22 +623,30 @@ frame:SetScript("OnEvent", function(_, event)
     elseif event == "TAXI_NODE_STATUS_CHANGED" then
         if enabled() and current and not current.closed then snapshot() end
     elseif event == "TAXIMAP_CLOSED" then
-        if current then current.closed = clock() end
+        if current and not current.closed then
+            local closed = clock()
+            if closed then current.closed = closed else current = nil end
+        end
     elseif event == "PLAYER_CONTROL_LOST" then
         if not enabled() or onTaxi() ~= true then return end
         local t = clock()
         if not t then return end
-        if not pending and dormant and t - dormant.at <= 40 then
+        if not pending and dormant and t >= dormant.at and t - dormant.at <= 40 then
             pending, dormant = dormant, nil
             pending.at = t
             pending.lostAt = t
             armTicks(true)
-        elseif pending then
-            pending.lostAt = t
+        elseif pending and t >= pending.at then
+            -- Keep the first proven boarding. Repeated control-loss events
+            -- must not reset the clock or shrink saved flight durations.
+            if t >= pending.at and (not pending.lostAt or t < pending.lostAt) then
+                pending.lostAt = t
+            end
             -- The secure post-hook can still report a competing request
             -- within this same native call. Let the armed first frame draw it.
             progress = 0.15
         elseif not trip and not unidentifiedAt then
+            pending = nil
             -- A post-hook from the same native boarding call wins if it
             -- identifies the route before the first scheduled frame.
             unidentifiedAt=t
