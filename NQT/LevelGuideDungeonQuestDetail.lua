@@ -116,12 +116,14 @@ local function itemStarter(q,result,liveRow,reason,who)
     if currentOnly and not carried then return end
     if not signed and carried then signed=reported end
     if not signed or rawItem and signed~=rawItem then return end
-    local name=text(call(C_Item and C_Item.GetItemNameByID,signed)) or text(get(AT.ForeverQuestItemNames,signed))
-        or ("Item #%d"):format(signed)
+    local displayName=text(call(C_Item and C_Item.GetItemNameByID,signed))
+        or (currentOnly and text(call(GetItemInfo,signed))) or text(get(AT.ForeverQuestItemNames,signed))
+    local name=displayName or ("Item #%d"):format(signed)
     local sources={}
     if currentOnly then
         local slots=call(AT.GetLevelGuideFreeSlots,C_QuestLog,result)
-        return {id=signed,name=name,sources=sources,carried=true,space=not not id(slots)}
+        return {id=signed,name=name,sources=sources,carried=true,space=not not id(slots),
+            missingName=not displayName}
     end
     local label=text(get(witness,4))
     local area=text(get(witness,5))

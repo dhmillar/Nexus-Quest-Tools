@@ -19891,10 +19891,15 @@ render=function(reopenArt,searchMapPayout)
         end
     end
     w.questOffset=max(1,min(max(1,#list-questLimit+1),w.questOffset))
+    local showAll=w.mode=="dungeons" and chosen and (w.hideHeld or w.questKind)
+    w.showAllDungeonQuests:SetShown(not not showAll)
     if w.mode=="dungeons" and chosen then
         w.questTitle:SetText(#list>0 and ("Quests  ·  %d–%d of %d"):format(w.questOffset,min(#list,w.questOffset+questLimit-1),#list)
             or "Quests  ·  0 showing")
     else w.questTitle:SetText("Quests") end
+    if w.questWidth then
+        fitLine(w.questTitle,w.questWidth-(showAll and 80 or 8))
+    end
     w.questEmpty:SetText(w.mode=="dungeons" and (not chosen and "No dungeons match your search or level filters."
             or chosen.catalogCount==0 and "No quests are cataloged for this dungeon."
             or w.hideHeld and w.questKind and "No quests match this type with in-log quests hidden."
@@ -22462,6 +22467,17 @@ local function buildWindow()
             if d.focus==d.id then d.status=selectedCheckCredit end
         end
         self.dungeonDossier=d or nil
+        local starter=d and d.itemStarter
+        if starter and starter.carried and starter.missingName and self:IsShown()
+            and self.mode=="dungeons" and result==self.result and not (self.batchView and self.batchView:IsShown()) then
+            -- Resolve only the selected proven bag starter; this cannot create a pickup or pin.
+            local iid=starter.id
+            if positive(iid) and iid%1==0 and iid<2147483648 and not requestedItems[iid]
+                and type(C_Item and C_Item.RequestLoadItemDataByID)=="function" then
+                requestedItems[iid]=true
+                safe(C_Item.RequestLoadItemDataByID,iid)
+            end
+        end
         self.dungeonDossierTab:SetShown(not not d)
         self.dungeonDossierTab.caption:SetText(self.dungeonDossierChain and "Details" or "Chain")
         active(self.dungeonDossierTab,self.dungeonDossierChain)
@@ -22587,12 +22603,24 @@ local function buildWindow()
     details:Hide()
     w.areaTitle=label(browse,"GameFontNormal","Location",palette.gold)
     w.questTitle=label(browse,"GameFontNormal","Quests",palette.gold)
+    w.showAllDungeonQuests=button(browse,"Show all",68,19,0,0,function(self)
+        if not (w:IsShown() and self:IsVisible() and self:IsEnabled() and w.mode=="dungeons"
+            and w.renderedPlaceID and (w.hideHeld or w.questKind)) then return end
+        -- Keep the dungeon, search, and level range; change only row visibility.
+        w.hideHeld,w.questKind=false,nil
+        w.dungeonHideHeld,pref.levelGuideDungeonHideHeld=false,false
+        w.inQuestLog:SetChecked(false)
+        w.questOffset=1
+        render()
+    end)
+    w.showAllDungeonQuests:Hide()
     w.areaRule=rect(browse,"BORDER",{.33,.27,.19,1},17,-335,286,1)
     w.questRule=rect(browse,"BORDER",{.33,.27,.19,1},316,-335,537,1)
     w.areaPanel=fill(browse,"BORDER",{.075,.085,.09,1})
     w.questPanel=fill(browse,"BACKGROUND",{.058,.068,.069,1})
     w.areaSurface=CreateFrame("Frame",nil,browse)
     w.questSurface=CreateFrame("Frame",nil,browse)
+    w.showAllDungeonQuests:SetFrameLevel(w.questSurface:GetFrameLevel()+2)
     guideWheel(w.areaSurface,listWheel("area"));guideWheel(w.questSurface,listWheel("quest"))
     guideWheel(w,listWheel("quest"))
     guideWheel(canvas,listWheel("quest"))
@@ -22956,6 +22984,7 @@ local function buildWindow()
         w.areaWidth,w.questWidth=areaW,questW
         anchor(w.areaTitle,areaX+4,-first+21)
         anchor(w.questTitle,questX+4,-first+21)
+        anchor(w.showAllDungeonQuests,questX+questW-72,-first+24)
         anchor(w.areaRule,areaX,-first+3);w.areaRule:SetWidth(areaW)
         anchor(w.questRule,questX,-first+3);w.questRule:SetWidth(questW)
         anchor(w.areaSurface,areaX,-bodyTop);w.areaSurface:SetSize(areaW,bodyHeight)
@@ -23345,18 +23374,19 @@ local function buildWindow()
         end
         if event=="PLAYER_ENTERING_WORLD" then safe(AT.InvalidateLevelGuideBagStarts) end
         if event=="GET_ITEM_INFO_RECEIVED" then
-            local phase=positive(qid) and requestedPhaseItems[qid]
+            if not positive(qid) or qid%1~=0 or qid>=2147483648 then return end
+            local phase=requestedPhaseItems[qid]
+            local succeeded=plain(second) and (second==true or second==1)
             if phase=="pending" or phase=="failed" then
                 -- A failed request remains terminal for retries, not for
                 -- a genuine later result from the client item cache.
-                local succeeded=plain(second) and (second==true or second==1)
                 if succeeded then
                     requestedPhaseItems[qid]="loaded"
                     queueRefresh()
                 elseif phase=="pending" and plain(second) and (second==false or second==0) then
                     requestedPhaseItems[qid]="failed"
                 end
-            elseif requestedItems[qid] then render() end
+            elseif succeeded and requestedItems[qid] then render() end
             return
         end
         -- Mark the current native dialogue visit for the already-visible

@@ -43,7 +43,7 @@ end
 local frame = CreateFrame("Frame")
 local status
 local widgets = {}
-local current, pending, trip, dormant
+local current, pending, trip, dormant, unidentifiedAt
 local lastHook, earlyHook, hookedMap
 local listening = false
 local function enabled()
@@ -237,6 +237,8 @@ local function draw(t)
         else
             note="Previous rides"
         end
+    elseif trip.unidentified then
+        note="Flight route not identified"
     elseif trip.partial then
         note="Departure not observed"
     elseif trip.confirmed and trip.key and not trip.cancelled then
@@ -248,7 +250,8 @@ local function draw(t)
     setText(widgets.time,textTime(seconds))
     setText(widgets.unit,unit)
     setText(widgets.note,note)
-    taxiCompatibility(true)
+    -- An elapsed-only fallback must not take over another timer with a real ETA.
+    if not trip.unidentified then taxiCompatibility(true) end
 end
 
 local function db(create)
@@ -317,7 +320,7 @@ local function store(tr, elapsed)
 end
 
 local function endTrip()
-    trip, pending, dormant = nil, nil, nil
+    trip, pending, dormant, unidentifiedAt = nil, nil, nil, nil
     if status and status:IsShown() then status:Hide() end
     taxiCompatibility(false)
     frame:SetScript("OnUpdate", nil)
@@ -331,8 +334,13 @@ local function tick(_, elapsed)
     if not t or not enabled() then endTrip(); return end
     local taxi = onTaxi()
     local initialPaint
+    if not trip and not pending then
+        if not unidentifiedAt or t-unidentifiedAt>6 or taxi==false then endTrip(); return end
+        if taxi~=true then return end
+        trip={since=unidentifiedAt,partial=true,resumed=true,unidentified=true,cancelled=true}
+        unidentifiedAt=nil
+    end
     if not trip then
-        if not pending then endTrip(); return end
         if t - pending.at > 6 then
             -- A third-party confirmation may defer boarding. Stop polling and retain
             -- only a short event-bound receipt, never display or write for a no-op.
@@ -343,6 +351,7 @@ local function tick(_, elapsed)
         if taxi ~= true then return end
         -- The clock is monotonic. Confirmation comes only from a true taxi state.
         trip = pending
+        unidentifiedAt=nil
         trip.since = trip.lostAt or t
         initialPaint = trip.lostAt
         trip.confirmed = true
@@ -568,11 +577,19 @@ frame:SetScript("OnEvent", function(_, event)
             -- The secure post-hook can still report a competing request
             -- within this same native call. Let the armed first frame draw it.
             progress = 0.15
+        elseif not trip and not unidentifiedAt then
+            -- A post-hook from the same native boarding call wins if it
+            -- identifies the route before the first scheduled frame.
+            unidentifiedAt=t
+            dormant=nil
+            armTicks(true)
         end
     elseif event == "PLAYER_CONTROL_GAINED" then
         if trip then
             trip.gainedAt = clock()
             tick(frame, 0.15)
+        elseif unidentifiedAt and not pending then
+            endTrip()
         end
     elseif event == "PLAYER_ENTERING_WORLD" then
         resumePartial()
