@@ -1,120 +1,217 @@
---- a/NQT/QuestHUD.lua
-+++ b/NQT/QuestHUD.lua
-@@ -486,10 +486,12 @@
-         and rawequal(AT.char,owner) and rawequal(AT.db,settings) and Q==C_QuestLog and lifecycle.wants()
+--- a/NQT/Quests.lua
++++ b/NQT/Quests.lua
+@@ -97,6 +97,33 @@
+     return AT.char.trackingOrder
  end
- -- A map for the current quest step is not necessarily its log category.
---- Only these two audited Alliance steps have their actionable work in
---- Stormwind. Use the published, verified receiver row as
---- zone-membership evidence, not as a pin, route, or live NPC availability.
-+-- Audited Alliance routes have positive evidence for a local step.
-+-- The Redridge NPC Reference rows are only eligible for native-ready
-+-- delivery turn-ins. This affects zone membership, never pins or GPS.
- lifecycle.verifiedDisplayStages={
-+    [4183]={map=1433,npc=344,access=1,faction="Alliance",readyReference=true},
-+    [4186]={map=1433,npc=344,access=1,faction="Alliance",readyReference=true},
-     [4184]={map=1453,npc=1748,access=1,faction="Alliance"}, -- delivery
-     [4185]={map=1453,npc=1748,access=1,faction="Alliance"}, -- dialogue and hand-in in the same zone
- }
-@@ -506,7 +508,13 @@
-     -- category or incomplete packet, by itself, does not describe a step.
-     local native=zone(target)
-     if native and native~=stage.map and outdoorPointInZone(target,x,y,native) then return end
--    local refs=field(AT.ForeverVerifiedEndpointReferences,row.id)
-+    if stage.readyReference then
-+        local ready=call(Q.ReadyForTurnIn,row.id)
-+        if row.complete~=true or not is(ready,"boolean") or ready~=true then return end
+ 
++-- The dense array remains the route order (and stays readable by older
++-- releases). Separate numbers stop a different chain's removal from
++-- renumbering the surviving chains. Untrusted/old numbering falls back.
++local function stableOrderNumbers(order)
++    local saved=field(AT.char,"trackingOrderNumbers")
++    if type(saved)~="table" then return end
++    local previous=0
++    for i=1,math.min(#order,ORDER_LIMIT) do
++        local anchor=order[i]
++        local position=validID(anchor) and field(saved,anchor)
++        if not validID(position) or position<=previous or position>ORDER_LIMIT then return end
++        previous=position
 +    end
-+    local data=AT.ForeverVerifiedEndpointReferences
-+    if stage.readyReference then data=AT.ForeverQuestNPCReferences end
-+    local refs=field(data,row.id)
-     local point=field(refs,1)
-     if not is(refs,"table") or #refs~=1 or field(point,1)~=stage.map
-         or field(point,4)~=1 or field(point,5)~=stage.npc or field(point,6)~=stage.access
---- a/NQT/QuestMenu.lua
-+++ b/NQT/QuestMenu.lua
-@@ -43,6 +43,12 @@
++    return saved
++end
++
++local function rememberOrderNumbers(order)
++    local saved=stableOrderNumbers(order)
++    local numbers={}
++    for i=1,math.min(#order,ORDER_LIMIT) do
++        local anchor=order[i]
++        if validID(anchor) then numbers[anchor]=saved and saved[anchor] or i end
++    end
++    AT.char.trackingOrderNumbers=numbers
++    return numbers
++end
++
+ local function orderFamily(anchor)
+     if runtime.orderOwner~=AT.char then runtime.orderOwner,runtime.orderFamilies=AT.char,{} end
+     local family=runtime.orderFamilies[anchor]
+@@ -132,9 +159,7 @@
+     return closed and done==#ids,routeID,nextID,done,#ids,active
+ end
+ 
+-function AT.GetQuestOrderPosition(id)
+-    local order = trackingOrder()
+-    if not order or not validID(id) then return end
++local function orderIndexForQuest(order,id)
+     for i=1,math.min(#order,ORDER_LIMIT) do
+         local anchor=order[i]
+         if anchor==id then return i end
+@@ -144,6 +169,15 @@
      end
  end
  
-+-- Explicit clicks on a validated Quest Search result use the same order path.
-+function AT.ChangeQuestTrackingOrderFromSearch(id)
-+    if not questMenusEnabled() or not validID(id) or not AT.char then return end
-+    changeOrder(id)
++function AT.GetQuestOrderPosition(id)
++    local order=trackingOrder()
++    if not order or not validID(id) then return end
++    local index=orderIndexForQuest(order,id)
++    if not index then return end
++    local numbers=stableOrderNumbers(order)
++    return numbers and numbers[order[index]] or index
 +end
 +
- local function orderLabel(id)
-     return AT.GetQuestOrderPosition(id) and "Remove from Tracking Order" or "Add to Tracking Order"
- end
---- a/NQT/LevelGuideQuestSearch.lua
-+++ b/NQT/LevelGuideQuestSearch.lua
-@@ -2151,12 +2151,45 @@
-         self:PaintZones()
-         if zoneSearch.SetFocus then zoneSearch:SetFocus() end
+ function AT.GetTrackingOrderCount()
+     local order=trackingOrder()
+     return order and math.min(#order,ORDER_LIMIT) or 0
+@@ -151,11 +185,12 @@
+ 
+ function AT.GetTrackingOrderSlots()
+     local rows,order={},trackingOrder()
++    local numbers=order and stableOrderNumbers(order)
+     for i=1,order and math.min(#order,ORDER_LIMIT) or 0 do
+         local anchor=order[i]
+         if validID(anchor) then
+             local finished,_,nextID,done,total,active=orderSlot(anchor,true)
+-            if not finished then rows[#rows+1]={position=i,anchor=anchor,nextID=nextID,done=done,total=total,active=active} end
++            if not finished then rows[#rows+1]={position=numbers and numbers[anchor] or i,anchor=anchor,nextID=nextID,done=done,total=total,active=active} end
+         end
      end
-+    local function searchOrderModifier()
-+        local ctrl=invoke(IsControlKeyDown)
-+        if not payload(ctrl,"boolean") or ctrl~=true then return false end
-+        local shift,alt=invoke(IsShiftKeyDown),invoke(IsAltKeyDown)
-+        return (type(IsShiftKeyDown)~="function" or payload(shift,"boolean") and not shift)
-+           and (type(IsAltKeyDown)~="function" or payload(alt,"boolean") and not alt)
+     return rows
+@@ -179,6 +214,7 @@
+ function AT.ResetTrackingOrder()
+     if type(AT.char) ~= "table" then return false end
+     AT.char.trackingOrder={}
++    AT.char.trackingOrderNumbers=nil
+     AT.char.trackingOrderPaid=nil
+     AT.char.questOrderPaused=nil
+     orderChanged(true)
+@@ -187,9 +223,16 @@
+ 
+ function AT.RemoveQuestTrackingOrderSlot(anchor,position)
+     local order=trackingOrder()
+-    if not order or not validID(anchor) or not validID(position) or position>ORDER_LIMIT
+-        or order[position]~=anchor then return false end
+-    table.remove(order,position)
++    if not order or not validID(anchor) or not validID(position) or position>ORDER_LIMIT then return false end
++    local saved=stableOrderNumbers(order)
++    local index
++    for i=1,math.min(#order,ORDER_LIMIT) do
++        if order[i]==anchor and (saved and saved[anchor] or i)==position then index=i;break end
 +    end
-+    local function searchOrderOwner()
-+        return type(pane.owner)=="table" and rawequal(pane.owner,AT.char)
-+            and s(pane.character,nil) and s(invoke(UnitGUID,"player"),nil)==pane.character
-+    end
-     local function newResult()
--        local f=command(left,"",function(self)
--            if not (pane.leftMode=="search" and absolute(self) and pane:IsShown() and not zoneMenu:IsShown() and self.quest) then return end
-+        local f=command(left,"",function(self,mouse)
-+            local receipt=self.orderPress
-+            self.orderPress=nil
-+            local shown=pane.leftMode=="search" and absolute(self) and pane:IsShown() and not zoneMenu:IsShown()
-+            if not (shown and self.quest) then return end
-+            if receipt or searchOrderModifier() then
-+                if mouse=="LeftButton" and receipt and searchOrderModifier() and searchOrderOwner()
-+                    and rawequal(receipt.owner,pane.owner) and receipt.guid==pane.character
-+                    and rawequal(receipt.quest,self.quest) and idOf(self.quest.id)
-+                    and type(AT.ChangeQuestTrackingOrderFromSearch)=="function" then
-+                    hideTip(self)
-+                    AT.ChangeQuestTrackingOrderFromSearch(self.quest.id)
-+                end
-+                return
++    if not index then return false end
++    local numbers=rememberOrderNumbers(order)
++    table.remove(order,index)
++    numbers[anchor]=nil
+     AT.char.questOrderPaused=nil
+     clearUnusedPaid()
+     orderChanged(true)
+@@ -199,9 +242,11 @@
+ function AT.ToggleQuestTrackingOrder(id)
+     local order = trackingOrder()
+     if not order or not validID(id) then return false,"invalid" end
+-    local position=AT.GetQuestOrderPosition(id)
+-    if position then
+-        return AT.RemoveQuestTrackingOrderSlot(order[position],position),"removed"
++    local index=orderIndexForQuest(order,id)
++    if index then
++        local saved=stableOrderNumbers(order)
++        local anchor=order[index]
++        return AT.RemoveQuestTrackingOrderSlot(anchor,saved and saved[anchor] or index),"removed"
+     end
+     if AT.IsQuestExcluded(id) then return false,"excluded" end
+     local held=call(Q and Q.IsOnQuest,id)
+@@ -219,10 +264,28 @@
+             existing=i
+         end
+     end
+-    if existing then order[existing]=id
++    if not existing and #order>=ORDER_LIMIT then return false,"full" end
++    local numbers=rememberOrderNumbers(order)
++    if existing then
++        local before=order[existing]
++        numbers[id],numbers[before]=numbers[before],nil
++        order[existing]=id
+     else
+-        if #order>=ORDER_LIMIT then return false,"full" end
+-        order[#order+1]=id
++        -- Append after the last named slot if possible. When the tail is
++        -- occupied, reuse the first open number without moving any chain.
++        local after=order[#order]
++        local position=(after and numbers[after] or 0)+1
++        local at=#order+1
++        if position>ORDER_LIMIT then
++            position=1
++            for i=1,#order do
++                if numbers[order[i]]==position then position=position+1
++                else at=i;break end
 +            end
-             hideTip(self)
-             pane:Select(self.quest)
-         end)
-+        f:SetScript("OnMouseDown",function(self,mouse)
-+            self.orderPress=nil
-+            if mouse~="LeftButton" or not searchOrderModifier() then return end
-+            if pane.leftMode=="search" and absolute(self) and pane:IsShown() and not zoneMenu:IsShown()
-+                and searchOrderOwner() and self.quest and idOf(self.quest.id) then
-+                self.orderPress={quest=self.quest,owner=pane.owner,guid=pane.character}
++        end
++        if position>ORDER_LIMIT then return false,"full" end
++        numbers[id]=position
++        table.insert(order,at,id)
+     end
+     AT.char.questOrderPaused=nil
+     orderChanged(true)
+@@ -232,12 +295,14 @@
+ local function nextOrderedQuest()
+     local order=trackingOrder()
+     if not order then return end
+-    local changed,head
++    local changed,head,numbers
+     for i=math.min(#order,ORDER_LIMIT),1,-1 do
+         local anchor=order[i]
+         local done,active
+         if validID(anchor) then done,active=orderSlot(anchor) end
+         if not validID(anchor) or done then
++            numbers=numbers or rememberOrderNumbers(order)
++            if validID(anchor) then numbers[anchor]=nil end
+             table.remove(order,i);changed=true
+         elseif active then head=active end
+     end
+--- a/NQT/Options.lua
++++ b/NQT/Options.lua
+@@ -1041,15 +1041,27 @@
+                 (messages[status] or ("No walking route available" .. (status and (" (" .. status .. ").") or "."))))
+             if details then AT.Say(details) end
+         elseif command == "order" then
+-            local order = AT.char.trackingOrder or {}
+-            if #order == 0 then AT.Say("Tracking order is empty."); return end
+-            for position = 1, math.min(#order, 10) do
+-                local id = order[position]
+-                if type(id) == "number" then
+-                    local title = C_QuestLog and C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(id)
+-                    if issecretvalue and issecretvalue(title) then title = nil end
+-                    AT.Say(position .. ". " .. (type(title) == "string" and title or ("Quest #" .. id)))
++            local slots=AT.GetTrackingOrderSlots and AT.GetTrackingOrderSlots()
++            if type(slots)~="table" or #slots==0 then AT.Say("Tracking order is empty.");return end
++            local function titleFor(id)
++                local get=C_QuestLog and C_QuestLog.GetTitleForQuestID
++                local ok,title=pcall(get,id)
++                if ok and (not issecretvalue or not issecretvalue(title)) and type(title)=="string" and title~="" then return title end
++                return "Quest #"..id
 +            end
-+        end)
-+        f:SetScript("OnHide",function(self) self.orderPress=nil end)
-         f.caption:SetJustifyH("LEFT")
-         f.meta=font(f,"",muted)
-         f.completedMark=font(f,"",completedGreen);f.completedMark:SetJustifyH("RIGHT")
-@@ -2164,7 +2197,9 @@
-         f:SetScript("OnEnter",function(self)
-             local q=self.quest
-             if q and GameTooltip then
--                tip(self,q.title,q.zoneLabel.."  /  #"..q.id..witness(q))
-+                local orderHint=type(AT.ChangeQuestTrackingOrderFromSearch)=="function"
-+                    and "\nCtrl-click to add or remove this chain in Tracking Order (must be active or have a known unfinished step)." or ""
-+                tip(self,q.title,q.zoneLabel.."  /  #"..q.id..witness(q)..orderHint)
-                 hoveredRecordRow=self
++            for _,slot in ipairs(slots) do
++                local active=slot.active or {}
++                local label
++                if #active>0 then
++                    local names={}
++                    for _,id in ipairs(active) do names[#names+1]=titleFor(id) end
++                    label=table.concat(names,", ")
++                elseif slot.nextID then
++                    label="Waiting for "..titleFor(slot.nextID)
++                else
++                    label=titleFor(slot.anchor).." (next step not verified)"
+                 end
++                AT.Say(("%d. %s"):format(slot.position,label))
              end
-         end)
+         elseif command == "excluded" then
+             local ids = {}
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2092
-+## Version: 1.5.2093
+-## Version: 1.5.2093
++## Version: 1.5.2094
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
