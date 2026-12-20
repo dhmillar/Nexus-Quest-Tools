@@ -1,5 +1,5 @@
-## Nexus Quest Tools 1.5.2092
+## Quest Tracking
+- Ctrl-click a quest in Quest Search to add or remove its chain from Tracking Order. You can start from a turned-in quest when its chain has an unfinished step. Later steps keep the chain’s priority.
+- The two ready-to-turn-in Redridge steps in The True Masters now also appear in Rank Quest’s Redridge log, without changing their original quest-log grouping.
 
-- Rank Quest: Quests ready to turn in can now be added to Tracking Order. Ready is not the same as already turned in.
-- Rank Quest: Each priority slot follows its known chain steps. Subsequent active steps use the same number and a waiting row retains the slot between turn-in and acceptance. For a fully known chain, the slot retires after the final turn-in; uncertain chain coverage is not treated as finished. Right-click a waiting row to release its slot.
-- Verified 23 modeled lifecycle and log cases, five catalog cases (including The True Masters through #4242), and five production menu-entry cases on Lua 5.1.5. No walking-geometry changes or live WoW test.
+Verified with the bundled True Masters data and offline Quest Search and Quest Log regression tests. This release does not change walking-route support.
