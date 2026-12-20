@@ -1,5 +1,5 @@
-## Nexus Quest Tools 1.5.2091
+## Nexus Quest Tools 1.5.2092
 
-- Rank Quest: Active quests in Tracking Order slots #1–#10 now stay in a dedicated section at the top of the quest log, including across zone, dungeon, and search views. A temporarily unavailable row no longer clears its saved priority slot. Remove it from Tracking Order or complete it to retire the priority; removed quests no longer appear.
-- Rank Quest: The two Stormwind-bound steps of The True Masters now also appear under Stormwind when active and supported, without taking them out of their original quest-log category. A verified conflicting live destination takes precedence over the bundled reference.
-- Lua 5.1.5 syntax, 17 tracking-order modeled checks plus both runs of the 22-case destination suite. No change to walking routes, quest pins, or Blizzard tracking rules. No live WoW gameplay test.
+- Rank Quest: Quests ready to turn in can now be added to Tracking Order. Ready is not the same as already turned in.
+- Rank Quest: Each priority slot follows its known chain steps. Subsequent active steps use the same number and a waiting row retains the slot between turn-in and acceptance. For a fully known chain, the slot retires after the final turn-in; uncertain chain coverage is not treated as finished. Right-click a waiting row to release its slot.
+- Verified 23 modeled lifecycle and log cases, five catalog cases (including The True Masters through #4242), and five production menu-entry cases on Lua 5.1.5. No walking-geometry changes or live WoW test.
