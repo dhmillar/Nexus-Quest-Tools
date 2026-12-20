@@ -97,6 +97,33 @@ local function trackingOrder()
     return AT.char.trackingOrder
 end
 
+-- The dense array remains the route order (and stays readable by older
+-- releases). Separate numbers stop a different chain's removal from
+-- renumbering the surviving chains. Untrusted/old numbering falls back.
+local function stableOrderNumbers(order)
+    local saved=field(AT.char,"trackingOrderNumbers")
+    if type(saved)~="table" then return end
+    local previous=0
+    for i=1,math.min(#order,ORDER_LIMIT) do
+        local anchor=order[i]
+        local position=validID(anchor) and field(saved,anchor)
+        if not validID(position) or position<=previous or position>ORDER_LIMIT then return end
+        previous=position
+    end
+    return saved
+end
+
+local function rememberOrderNumbers(order)
+    local saved=stableOrderNumbers(order)
+    local numbers={}
+    for i=1,math.min(#order,ORDER_LIMIT) do
+        local anchor=order[i]
+        if validID(anchor) then numbers[anchor]=saved and saved[anchor] or i end
+    end
+    AT.char.trackingOrderNumbers=numbers
+    return numbers
+end
+
 local function orderFamily(anchor)
     if runtime.orderOwner~=AT.char then runtime.orderOwner,runtime.orderFamilies=AT.char,{} end
     local family=runtime.orderFamilies[anchor]
@@ -132,9 +159,7 @@ local function orderSlot(anchor,wantDisplay)
     return closed and done==#ids,routeID,nextID,done,#ids,active
 end
 
-function AT.GetQuestOrderPosition(id)
-    local order = trackingOrder()
-    if not order or not validID(id) then return end
+local function orderIndexForQuest(order,id)
     for i=1,math.min(#order,ORDER_LIMIT) do
         local anchor=order[i]
         if anchor==id then return i end
@@ -144,6 +169,15 @@ function AT.GetQuestOrderPosition(id)
     end
 end
 
+function AT.GetQuestOrderPosition(id)
+    local order=trackingOrder()
+    if not order or not validID(id) then return end
+    local index=orderIndexForQuest(order,id)
+    if not index then return end
+    local numbers=stableOrderNumbers(order)
+    return numbers and numbers[order[index]] or index
+end
+
 function AT.GetTrackingOrderCount()
     local order=trackingOrder()
     return order and math.min(#order,ORDER_LIMIT) or 0
@@ -151,11 +185,12 @@ end
 
 function AT.GetTrackingOrderSlots()
     local rows,order={},trackingOrder()
+    local numbers=order and stableOrderNumbers(order)
     for i=1,order and math.min(#order,ORDER_LIMIT) or 0 do
         local anchor=order[i]
         if validID(anchor) then
             local finished,_,nextID,done,total,active=orderSlot(anchor,true)
-            if not finished then rows[#rows+1]={position=i,anchor=anchor,nextID=nextID,done=done,total=total,active=active} end
+            if not finished then rows[#rows+1]={position=numbers and numbers[anchor] or i,anchor=anchor,nextID=nextID,done=done,total=total,active=active} end
         end
     end
     return rows
@@ -179,6 +214,7 @@ end
 function AT.ResetTrackingOrder()
     if type(AT.char) ~= "table" then return false end
     AT.char.trackingOrder={}
+    AT.char.trackingOrderNumbers=nil
     AT.char.trackingOrderPaid=nil
     AT.char.questOrderPaused=nil
     orderChanged(true)
@@ -187,9 +223,16 @@ end
 
 function AT.RemoveQuestTrackingOrderSlot(anchor,position)
     local order=trackingOrder()
-    if not order or not validID(anchor) or not validID(position) or position>ORDER_LIMIT
-        or order[position]~=anchor then return false end
-    table.remove(order,position)
+    if not order or not validID(anchor) or not validID(position) or position>ORDER_LIMIT then return false end
+    local saved=stableOrderNumbers(order)
+    local index
+    for i=1,math.min(#order,ORDER_LIMIT) do
+        if order[i]==anchor and (saved and saved[anchor] or i)==position then index=i;break end
+    end
+    if not index then return false end
+    local numbers=rememberOrderNumbers(order)
+    table.remove(order,index)
+    numbers[anchor]=nil
     AT.char.questOrderPaused=nil
     clearUnusedPaid()
     orderChanged(true)
@@ -199,9 +242,11 @@ end
 function AT.ToggleQuestTrackingOrder(id)
     local order = trackingOrder()
     if not order or not validID(id) then return false,"invalid" end
-    local position=AT.GetQuestOrderPosition(id)
-    if position then
-        return AT.RemoveQuestTrackingOrderSlot(order[position],position),"removed"
+    local index=orderIndexForQuest(order,id)
+    if index then
+        local saved=stableOrderNumbers(order)
+        local anchor=order[index]
+        return AT.RemoveQuestTrackingOrderSlot(anchor,saved and saved[anchor] or index),"removed"
     end
     if AT.IsQuestExcluded(id) then return false,"excluded" end
     local held=call(Q and Q.IsOnQuest,id)
@@ -219,10 +264,28 @@ function AT.ToggleQuestTrackingOrder(id)
             existing=i
         end
     end
-    if existing then order[existing]=id
+    if not existing and #order>=ORDER_LIMIT then return false,"full" end
+    local numbers=rememberOrderNumbers(order)
+    if existing then
+        local before=order[existing]
+        numbers[id],numbers[before]=numbers[before],nil
+        order[existing]=id
     else
-        if #order>=ORDER_LIMIT then return false,"full" end
-        order[#order+1]=id
+        -- Append after the last named slot if possible. When the tail is
+        -- occupied, reuse the first open number without moving any chain.
+        local after=order[#order]
+        local position=(after and numbers[after] or 0)+1
+        local at=#order+1
+        if position>ORDER_LIMIT then
+            position=1
+            for i=1,#order do
+                if numbers[order[i]]==position then position=position+1
+                else at=i;break end
+            end
+        end
+        if position>ORDER_LIMIT then return false,"full" end
+        numbers[id]=position
+        table.insert(order,at,id)
     end
     AT.char.questOrderPaused=nil
     orderChanged(true)
@@ -232,12 +295,14 @@ end
 local function nextOrderedQuest()
     local order=trackingOrder()
     if not order then return end
-    local changed,head
+    local changed,head,numbers
     for i=math.min(#order,ORDER_LIMIT),1,-1 do
         local anchor=order[i]
         local done,active
         if validID(anchor) then done,active=orderSlot(anchor) end
         if not validID(anchor) or done then
+            numbers=numbers or rememberOrderNumbers(order)
+            if validID(anchor) then numbers[anchor]=nil end
             table.remove(order,i);changed=true
         elseif active then head=active end
     end

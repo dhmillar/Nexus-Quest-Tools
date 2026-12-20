@@ -1041,15 +1041,27 @@ function AT.InitOptions()
                 (messages[status] or ("No walking route available" .. (status and (" (" .. status .. ").") or "."))))
             if details then AT.Say(details) end
         elseif command == "order" then
-            local order = AT.char.trackingOrder or {}
-            if #order == 0 then AT.Say("Tracking order is empty."); return end
-            for position = 1, math.min(#order, 10) do
-                local id = order[position]
-                if type(id) == "number" then
-                    local title = C_QuestLog and C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(id)
-                    if issecretvalue and issecretvalue(title) then title = nil end
-                    AT.Say(position .. ". " .. (type(title) == "string" and title or ("Quest #" .. id)))
+            local slots=AT.GetTrackingOrderSlots and AT.GetTrackingOrderSlots()
+            if type(slots)~="table" or #slots==0 then AT.Say("Tracking order is empty.");return end
+            local function titleFor(id)
+                local get=C_QuestLog and C_QuestLog.GetTitleForQuestID
+                local ok,title=pcall(get,id)
+                if ok and (not issecretvalue or not issecretvalue(title)) and type(title)=="string" and title~="" then return title end
+                return "Quest #"..id
+            end
+            for _,slot in ipairs(slots) do
+                local active=slot.active or {}
+                local label
+                if #active>0 then
+                    local names={}
+                    for _,id in ipairs(active) do names[#names+1]=titleFor(id) end
+                    label=table.concat(names,", ")
+                elseif slot.nextID then
+                    label="Waiting for "..titleFor(slot.nextID)
+                else
+                    label=titleFor(slot.anchor).." (next step not verified)"
                 end
+                AT.Say(("%d. %s"):format(slot.position,label))
             end
         elseif command == "excluded" then
             local ids = {}
