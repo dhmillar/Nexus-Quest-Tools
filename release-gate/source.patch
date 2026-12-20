@@ -1,217 +1,113 @@
---- a/NQT/FriendlyDisplay.lua
-+++ b/NQT/FriendlyDisplay.lua
-@@ -9,7 +9,7 @@
- local pump,maintain,pumpOn,timerPending
- local jobs,priority,healthWork,active={},{},{},{}
- local retries,retryFirst,retryLast={},{},{friend={},enemy={}}
--local census,censusSerial,refreshStyle
-+local census,censusSerial,refreshStyle,rosterPending
- local healthReturn, healthTried={},{}
- local armingHealth
- local function newHealthBinding(u)
-@@ -32,7 +32,7 @@
-     node.prev,node.next=nil,nil
+--- a/NQT/BagItemLevels.lua
++++ b/NQT/BagItemLevels.lua
+@@ -38,7 +38,7 @@
+     INVTYPE_PROFESSION_TOOL=true, INVTYPE_PROFESSION_GEAR=true,
+ }
+ local function clear(entry)
+-    if entry.label then entry.label:Hide() end
++    if entry.label and call(entry.label.IsShown, entry.label) ~= false then entry.label:Hide() end
  end
- local function work()
--    local want=census~=nil or priority.first~=nil or healthWork.first~=nil
-+    local want=census~=nil or rosterPending or priority.first~=nil or healthWork.first~=nil
-     if want==pumpOn then return end
-     pumpOn=want
-     eventFrame:SetScript("OnUpdate",want and pump or nil)
-@@ -793,9 +793,9 @@
-     enqueue(row.u,true)
-     jobs[row.u].classRecovery=row.classRecovery
- end
--local function beginCensus(findOnly)
-+local function beginCensus(findOnly,rosterOnly)
-     if not findOnly then censusSerial=(censusSerial or 0)+1 end
--    census={seen={},unknown=0,total=0,id=censusSerial,findOnly=findOnly}
-+    census={seen={},unknown=0,total=0,id=censusSerial,findOnly=findOnly,rosterOnly=rosterOnly}
- end
- function AT.RefreshFriendlyDisplay()
-     if not eventFrame then return end
-@@ -832,7 +832,7 @@
-     setEvent("PLAYER_TARGET_CHANGED",show)
-     setEvent("UPDATE_MOUSEOVER_UNIT",show)
-     if not show then
--        census=nil
-+        census,rosterPending=nil,nil
-         priority,healthWork,jobs={},{},{}
-         retryFirst,retryLast,retries={},{friend={},enemy={}},{}
-         waiting,waitingWork={},{}
-@@ -841,7 +841,7 @@
-         work()
-         return
+ local function itemColor(q)
+     local c = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
+@@ -58,9 +58,17 @@
+         label:SetShadowOffset(1, -1)
+         entry.label = label
      end
--    -- Settings/world/roster changes share one census. Clear an area or
-+    -- Settings/world changes share one census. Clear an area or
-     -- mode that's intentionally disabled immediately; style the next
-     -- visible state on the same bounded queue as native add events.
-     if not friendlyHere then waiting,waitingWork={},{} end
-@@ -859,7 +859,11 @@
- end
- local function censusOwner(c,p,u)
-     local f=visual[u]
--    if not f or f.plate~=p or not c.findOnly and f.generation~=c.id then enqueue(u,true,not f) end
-+    if not f or f.plate~=p or not c.findOnly and f.generation~=c.id then enqueue(u,true,not f)
-+    elseif c.rosterOnly and (not available(p) or mode(u,p)~=current[u]
-+        or f.guid and safe(UnitGUID,u)~=f.guid) then
-+        enqueue(u,true)
+-    entry.label:SetText(entry.level)
+-    entry.label:SetTextColor(itemColor(entry.quality))
+-    entry.label:Show()
++    if entry.paintedLevel~=entry.level then
++        entry.label:SetText(entry.level)
++        entry.paintedLevel=entry.level
 +    end
- end
- local function scanCensus(c)
-     if not c.plates then
-@@ -974,6 +978,11 @@
-     end
- end
- pump=function()
-+    -- Roster batches coalesce behind any established discovery/settings sweep.
-+    if not census and rosterPending then
-+        rosterPending=nil
-+        if friendOn() and outdoor() then beginCensus(true,true) end
++    local r,g,b=itemColor(entry.quality)
++    if not (is(r,"number") and is(g,"number") and is(b,"number")) then r,g,b=1,1,1 end
++    if entry.paintedR~=r or entry.paintedG~=g or entry.paintedB~=b then
++        entry.label:SetTextColor(r,g,b)
++        entry.paintedR,entry.paintedG,entry.paintedB=r,g,b
 +    end
-     local start=safe(debugprofilestop)
-     local function spent()
-         local now=start and safe(debugprofilestop)
-@@ -1060,9 +1069,15 @@
-             end
-             return
-         end
--        if e=="PLAYER_ENTERING_WORLD" or e=="PLAYER_REGEN_ENABLED" or e=="GROUP_ROSTER_UPDATE" then
-+        if e=="GROUP_ROSTER_UPDATE" then
-+            -- Recheck disposition and rediscover newly eligible tokens; don't
-+            -- invalidate health gauges or lay out every unchanged player.
-+            if friendOn() and outdoor() then rosterPending=true;work() end
-+            return
-+        end
-+        if e=="PLAYER_ENTERING_WORLD" or e=="PLAYER_REGEN_ENABLED" then
-             if e=="PLAYER_ENTERING_WORLD" then
--                census=nil;observedTokenLimit=60
-+                census,rosterPending=nil,nil;observedTokenLimit=60
-                 attachStockWitness()
-             end
-             AT.RefreshFriendlyDisplay();return
---- a/NQT/LevelGuideQuestSearchData.lua
-+++ b/NQT/LevelGuideQuestSearchData.lua
-@@ -517,7 +517,7 @@
-             end
-         end
-     end
--    local byNode,seen,unresolved,missingChoices={},{},{},{}
-+    local byNode,seen,unresolved,missingChoices,alternativesFrom={},{},{},{},{}
-     local function edge(from,to,kind,group,optionSide,targetSide)
-         if not id(from) or not id(to) then return end
-         if from==to then unresolved[from]=true;return end
-@@ -549,6 +549,11 @@
-         local e={from=from,to=to,kind=kind,group=group,optionSide=optionSide,targetSide=targetSide,
-             witnessBuild=kind=="sequence" and (AT.QuestSearchPriorWitness or {})[from] or nil}
-         for _,n in ipairs({from,to}) do byNode[n]=byNode[n] or {};byNode[n][#byNode[n]+1]=e end
-+        if kind=="hard_any" then
-+            local refs=alternativesFrom[from]
-+            if not refs then refs={};alternativesFrom[from]=refs end
-+            refs[#refs+1]=e
-+        end
-     end
-     local hard={}
-     local function prerequisite(from,to,k,g,optionSide,targetSide)
-@@ -725,7 +730,7 @@
-             elseif id(to) and not hard[from..":"..to] then edge(from,to,"sequence") end
-         end
-     end
--    cache={ordered=ordered,directory=directory,byZone=byZone,byID=byID,zones=zones,byNode=byNode,related=related,unresolved=unresolved,missingChoices=missingChoices,joinedTitles=joinedTitles}
-+    cache={ordered=ordered,directory=directory,byZone=byZone,byID=byID,zones=zones,byNode=byNode,alternativesFrom=alternativesFrom,related=related,unresolved=unresolved,missingChoices=missingChoices,joinedTitles=joinedTitles}
-     return cache
++    if call(entry.label.IsShown,entry.label)~=true then entry.label:Show() end
  end
- 
-@@ -828,9 +833,13 @@
-         relevantEdges={}
-         local included={}
-         for _,id in ipairs(matched) do
--            for _,e in ipairs(c.byNode[id] or {}) do
--                if e.kind=="hard_any" and e.from==id and not included[e] then
--                    included[e]=true;relevantEdges[#relevantEdges+1]=e
-+            -- Reuse the exact outbound alternatives in the same graph
-+            -- insertion order. Do not traverse unrelated incoming edges or
-+            -- allocate an empty adjacency list for every catalog-only row.
-+            local edges=c.alternativesFrom[id]
-+            if edges then
-+                for _,e in ipairs(edges) do
-+                    if not included[e] then included[e]=true;relevantEdges[#relevantEdges+1]=e end
-                 end
-             end
-         end
---- a/NQT/PlayerXPBar.lua
-+++ b/NQT/PlayerXPBar.lua
-@@ -75,6 +75,7 @@
- 
- local labels = setmetatable({}, {__mode="k"})
- local anchors = setmetatable({}, {__mode="k"})
-+local paint = setmetatable({}, {__mode="k"})
- local editedNative, originalAlpha, shownLabel
- local pending
- local function queueRefresh()
-@@ -112,7 +113,7 @@
-     if shownLabel then shownLabel:Hide() end
-     if editedNative then
-         -- Do not undo a newer alpha owned by another addon.
--        if editedNative:GetAlpha() == 0 then editedNative:SetAlpha(originalAlpha) end
-+        if number(editedNative:GetAlpha()) == 0 then editedNative:SetAlpha(originalAlpha) end
+ local function waitForData(itemID,forMerchant)
+     if not is(itemID, "number") or itemID <= 0 then return end
+--- a/NQT/FlightCountdown.lua
++++ b/NQT/FlightCountdown.lua
+@@ -168,11 +168,11 @@
+ local function layout()
+     local viewport=safe(UIParent and UIParent.GetWidth,UIParent)
+     local width=type(viewport)=="number" and viewport>0 and math.max(132,math.min(432,math.floor(viewport)-24)) or 432
+-    local from=trip.fromName and trip.fromName:gsub("|","||") or "Departure unavailable"
+-    local to=trip.toName and trip.toName:gsub("|","||") or "Destination unavailable"
+-    local early=trip.early==true
+-    if status.layoutWidth==width and status.fromName==from and status.toName==to and status.earlyRequest==early then return end
+-    status.layoutWidth,status.fromName,status.toName,status.earlyRequest=width,from,to,early
++    local rawFrom,rawTo,early=trip.fromName,trip.toName,trip.early==true
++    if status.layoutWidth==width and status.rawFrom==rawFrom and status.rawTo==rawTo and status.earlyRequest==early then return end
++    local from=rawFrom and rawFrom:gsub("|","||") or "Departure unavailable"
++    local to=rawTo and rawTo:gsub("|","||") or "Destination unavailable"
++    status.layoutWidth,status.rawFrom,status.rawTo,status.earlyRequest=width,rawFrom,rawTo,early
+     setText(widgets.toTag,early and trip.toName and "ORIG." or "TO")
+     local compact=width<294
+     local edge=12
+@@ -246,8 +246,15 @@
+     else
+         note="Duration unavailable"
      end
-     editedNative, originalAlpha, shownLabel = nil, nil, nil
- end
-@@ -170,22 +171,31 @@
-     end
-     local size = math_max(8,math_min(28,math_floor((number(db.playerXPPercentSize) or 12)+0.5)))
-     local font = native.GetFont and native:GetFont() or STANDARD_TEXT_FONT
--    if not font or font == "" or label:SetFont(font,size,"OUTLINE")==false then
-+    if issecretvalue and issecretvalue(font) or type(font)~="string" or font=="" then
-         restore();return
-     end
--    local nativeAlpha
--    if editedNative ~= native then
-+    local state=paint[label]
-+    if not state then state={};paint[label]=state end
-+    if state.font~=font or state.size~=size then
-+        if label:SetFont(font,size,"OUTLINE")==false then restore();return end
-+        state.font,state.size=font,size
+-    widgets.bar:SetValue(value)
+-    setText(widgets.time,textTime(seconds))
++    if status.barValue~=value then
++        widgets.bar:SetValue(value)
++        status.barValue=value
 +    end
-+    local nativeAlpha=number(native:GetAlpha())
-+    if nativeAlpha==nil then restore();return end
-+    if editedNative~=native then
-         restore()
--        nativeAlpha = native:GetAlpha()
--        editedNative, originalAlpha = native, nativeAlpha
--    else
--        nativeAlpha = native:GetAlpha()
--        if nativeAlpha ~= 0 then originalAlpha = nativeAlpha end
--    end
--    label:SetText(shownPercent .. "%")
--    if nativeAlpha ~= 0 then native:SetAlpha(0) end
--    label:Show()
--    shownLabel = label
-+        editedNative,originalAlpha=native,nativeAlpha
-+    elseif nativeAlpha~=0 then originalAlpha=nativeAlpha end
-+    -- Stock can replace the overlay layer while keeping the same text
-+    -- region. Retire our old label without releasing that region's lease.
-+    if shownLabel and shownLabel~=label then shownLabel:Hide() end
-+    if state.percent~=shownPercent then
-+        label:SetText(shownPercent .. "%")
-+        state.percent=shownPercent
++    local whole=math.max(0,math.ceil(seconds))
++    if status.drawnSeconds~=whole then
++        setText(widgets.time,textTime(whole))
++        status.drawnSeconds=whole
 +    end
-+    if nativeAlpha~=0 then native:SetAlpha(0) end
-+    if shownLabel~=label or not label.IsShown or not label:IsShown() then label:Show() end
-+    shownLabel=label
- end
- 
- events=CreateFrame("Frame")
+     setText(widgets.unit,unit)
+     setText(widgets.note,note)
+     -- An elapsed-only fallback must not take over another timer with a real ETA.
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2098
-+## Version: 1.5.2099
+-## Version: 1.5.2099
++## Version: 1.5.2100
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+--- a/NQT/PlayerILVL.lua
++++ b/NQT/PlayerILVL.lua
+@@ -337,13 +337,26 @@
+         row:SetPoint("TOPRIGHT",body,"TOPRIGHT",0,-pos)
+         sizedText(row.name);sizedText(row.value)
+         if not geometryOnly or row.owner~=r.guid then
++            local changedOwner=row.owner~=r.guid
+             row.owner=r.guid
+             local color=RAID_CLASS_COLORS and r.class and RAID_CLASS_COLORS[r.class]
+-            row.name:SetTextColor(color and color.r or .91,color and color.g or .87,color and color.b or .76)
+-            row.name:SetText(r.name)
++            local red,green,blue=color and color.r or .91,color and color.g or .87,color and color.b or .76
++            if changedOwner or row.nameR~=red or row.nameG~=green or row.nameB~=blue then
++                row.name:SetTextColor(red,green,blue)
++                row.nameR,row.nameG,row.nameB=red,green,blue
++            end
++            if changedOwner or row.displayName~=r.name then
++                row.name:SetText(r.name);row.displayName=r.name
++            end
+             local value,known=status(r)
+-            row.value:SetTextColor(known and 1 or .68,known and .90 or .63,known and .71 or .56)
+-            row.value:SetText(value)
++            known=known==true
++            if changedOwner or row.levelKnown~=known then
++                row.value:SetTextColor(known and 1 or .68,known and .90 or .63,known and .71 or .56)
++                row.levelKnown=known
++            end
++            if changedOwner or row.displayLevel~=value then
++                row.value:SetText(value);row.displayLevel=value
++            end
+         end
+         local height=rowTextLayout(row,row.width)
+         row.nqtY=pos;row:SetHeight(height)
