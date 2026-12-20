@@ -1,140 +1,40 @@
---- a/NQT/LevelGuideQuestSearchData.lua
-+++ b/NQT/LevelGuideQuestSearchData.lua
-@@ -764,6 +764,7 @@
-     if not plain(limit) or type(limit)~="number" or limit~=limit or limit<1 then limit=40 end
-     offset=math.min(100000,math.floor(offset));limit=math.min(100,math.floor(limit))
-     local bands={{},{},{},{}}
-+    local pageEnd=offset+limit
-     local total,primaryTotal=0,0
-     local terms={}
-     for t in normalized:gmatch("%S+") do terms[#terms+1]=t end
-@@ -779,18 +780,25 @@
-         elseif literal then if row.id==literal then score=1 end
-         elseif normalized~="" then
-             if row.normalized==normalized then score=1
--            elseif row.normalized:sub(1,#normalized)==normalized then score=2
--            elseif row.normalized:find(normalized,1,true) then score=3
-             else
--                local all=true
--                for _,t in ipairs(terms) do if not row.normalized:find(t,1,true) then all=false;break end end
--                if all and #terms>0 then score=4 end
-+                local at=row.normalized:find(normalized,1,true)
-+                if at then score=at==1 and 2 or 3
-+                elseif #terms>1 then
-+                    -- A one-word query already failed the same literal search.
-+                    local all=true
-+                    for _,t in ipairs(terms) do if not row.normalized:find(t,1,true) then all=false;break end end
-+                    if all then score=4 end
-+                end
-             end
-         end
-         if score then
-             total=total+1
-             if not zoneKey or row.zoneKey==zoneKey then primaryTotal=primaryTotal+1 end
--            local b=bands[score];b[#b+1]=row
-+            local b=bands[score]
-+            -- No row past this point in the same score band can reach
-+            -- the requested page, even if all higher bands are empty.
-+            -- Keep auditing all matches for counts, progress and XP.
-+            if #b<pageEnd then b[#b+1]=row end
-             if matched then matched[#matched+1]=row.id end
-         end
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -2919,11 +2919,14 @@
+ -- "no quests exist" or "the character has completed the zone".
+ function AT.GetLevelingDecisionReceipt(winner,ranked,areas,snapshot)
+     if not (winner and winner.prospects and snapshot and id(snapshot.level)
+-        and snapshot.level==read(UnitLevel,"player") and id(snapshot.currentMap)
++        and snapshot.level==read(UnitLevel,"player") and id(snapshot.currentMap) and id(snapshot.rawPlayerMap)
+         and snapshot.rawPlayerMap==read(C_Map and C_Map.GetBestMapForUnit,"player")) then return end
+     local stamp=snapshot.levelingOfferIdentity
+     local guid=characterKey()
+     if not (guid and stamp and stamp.guid==guid and stamp.owner==AT.char
++        and id(stamp.level) and stamp.level==snapshot.level
++        and id(stamp.rawMapID) and stamp.rawMapID==snapshot.rawPlayerMap
++        and (stamp.faction=="Alliance" or stamp.faction=="Horde")
+         and stamp.faction==read(UnitFactionGroup,"player")) then return end
+     local here
+     local physical=snapshot.currentPlaceID
+@@ -12172,7 +12175,9 @@
+         -- Abandoning or temporarily losing a row is not redemption.
+         return ok and ordinary(index) and (index==nil or index==0)
+             and read(Q.IsOnQuest,q)==false and read(Q.IsQuestFlaggedCompleted,q)==true
+-            and read(Q.IsRepeatableQuest,q)~=true
++            -- A missing/restricted repeatability bit is uncertainty, not
++            -- proof that this is a fresh non-repeatable redemption.
++            and read(Q.IsRepeatableQuest,q)==false
      end
---- a/NQT/PlayerXPBar.lua
-+++ b/NQT/PlayerXPBar.lua
-@@ -15,41 +15,42 @@
- end
- 
- local watchVisibility
--local function xpTarget(manager)
--    local function find(bar, identified)
--        if not bar or (not identified and not bar.isExpBar) or not bar.IsVisible then return end
--        watchVisibility(bar)
--        if not bar:IsVisible() then return end
--        local layer = bar.OverlayFrame or bar
--        local native = layer.Text or bar.TextString
--        if not native and bar == MainMenuExpBar then native = MainMenuExpBarText end
--        if not native and bar.StatusBar then native = bar.StatusBar.TextString end
--        if native and native.GetAlpha and native.SetAlpha and layer.CreateFontString then
--            return bar, layer, native
--        end
-+local function findXPBar(bar, identified)
-+    if not bar or (not identified and not bar.isExpBar) or not bar.IsVisible then return end
-+    watchVisibility(bar)
-+    if not bar:IsVisible() then return end
-+    local layer = bar.OverlayFrame or bar
-+    local native = layer.Text or bar.TextString
-+    if not native and bar == MainMenuExpBar then native = MainMenuExpBarText end
-+    if not native and bar.StatusBar then native = bar.StatusBar.TextString end
-+    if native and native.GetAlpha and native.SetAlpha and layer.CreateFontString then
-+        return bar, layer, native
-     end
-+end
- 
-+local managerBarKeys = {"bars", "barFrames"}
-+local function xpTarget(manager)
-     if manager then
-         local enum = StatusTrackingBarInfo and StatusTrackingBarInfo.BarsEnum
-         local index = enum and enum.Experience
-         for _, container in ipairs(manager.barContainers or {}) do
-             local shown = container.GetShownBar and container:GetShownBar()
--            local a,b,c = find(shown)
-+            local a,b,c = findXPBar(shown)
-             if a then return a,b,c end
-             if index and container.bars then
--                a,b,c = find(container.bars[index],true)
-+                a,b,c = findXPBar(container.bars[index],true)
-                 if a then return a,b,c end
-             end
-         end
--        for _, key in ipairs({"bars", "barFrames"}) do
-+        for _, key in ipairs(managerBarKeys) do
-             local bars = manager[key]
-             if bars then
-                 if index then
--                    local a,b,c = find(bars[index],true)
-+                    local a,b,c = findXPBar(bars[index],true)
-                     if a then return a,b,c end
-                 end
-                 for _, bar in pairs(bars) do
--                    local a,b,c = find(bar)
-+                    local a,b,c = findXPBar(bar)
-                     if a then return a,b,c end
-                 end
-             end
-@@ -57,20 +58,20 @@
-         if manager.GetChildren then
-             local children = {manager:GetChildren()}
-             for _, frame in ipairs(children) do
--                local a,b,c = find(frame)
-+                local a,b,c = findXPBar(frame)
-                 if a then return a,b,c end
-                 if frame.GetChildren then
-                     for _, bar in ipairs({frame:GetChildren()}) do
--                        a,b,c = find(bar)
-+                        a,b,c = findXPBar(bar)
-                         if a then return a,b,c end
-                     end
-                 end
-             end
-         end
-     end
--    local a,b,c = find(MainMenuExpBar,true)
-+    local a,b,c = findXPBar(MainMenuExpBar,true)
-     if a then return a,b,c end
--    return find(ExpBar,true)
-+    return findXPBar(ExpBar,true)
- end
- 
- local labels = setmetatable({}, {__mode="k"})
+     local function exactHeldDeparture(Q,q)
+         if owner==nil or characterKey()~=owner or type(Q.GetLogIndexForQuestID)~="function"
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2100
-+## Version: 1.5.2101
+-## Version: 1.5.2101
++## Version: 1.5.2102
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
