@@ -4,260 +4,73 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2103
-+## Version: 1.5.2104
+-## Version: 1.5.2104
++## Version: 1.5.2105
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/FlightCountdown.lua
-+++ b/NQT/FlightCountdown.lua
-@@ -151,6 +151,11 @@
-             if sample.pooled then
-                 GameTooltip:AddLine("Rider speed perks were not reported.",.82,.76,.68,true)
-             end
-+        elseif trip and trip.legEstimate and not trip.early and trip.timingKind=="legs" then
-+            GameTooltip:AddLine("Estimate from the flight master's selected legs.",.82,.76,.68,true)
-+            if not trip.factor then
-+                GameTooltip:AddLine("Normal speed shown; your speed perk could not be read.",.82,.76,.68,true)
-+            end
-         end
-         GameTooltip:AddLine("Right-click to dismiss for this flight.",.77,.71,.62,true)
-         GameTooltip:Show()
-@@ -235,6 +240,8 @@
-             note="Waiting for landing"
-         elseif trip.timingKind=="measured" then
-             note="Recorded route"
-+        elseif trip.timingKind=="legs" and not trip.factor then
-+            note="Normal-speed estimate"
-         elseif trip.community or trip.timingKind=="estimated" then
-             note="Route estimate"
-         else
-@@ -261,7 +268,7 @@
-     setText(widgets.unit,unit)
-     setText(widgets.note,note)
-     -- An elapsed-only fallback must not take over another timer with a real ETA.
--    if trip.duration and not trip.early then
-+    if trip.duration and not trip.early and trip.timingKind~="legs" then
-         taxiCompatibility(true); trip.ownsDisplay=true
-     elseif trip.ownsDisplay then
-         taxiCompatibility(false); trip.ownsDisplay=nil
-@@ -307,6 +314,7 @@
-     -- Legacy measurements without itinerary evidence still require the
-     -- existing route key and readable speed. Don't guess ones we can't match.
-     if tr.key and minutes(observed) then return observed * tr.factor, true end
-+    if minutes(tr.legEstimate) then return tr.legEstimate * (tr.factor or 1), true, nil, "legs" end
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -23067,6 +23067,11 @@
+     end)
+     w:SetScript("OnEvent",function(_,event,qid,second)
+         if AT.db and AT.db.enabled==false then return end
++        -- Only these three player events are consumed here. Non-player
++        -- faction updates otherwise requeue a census and discard a queued
++        -- map payout receipt; UNIT_LEVEL intentionally still observes party.
++        if (event=="UNIT_FACTION" or event=="UNIT_AURA" or event=="PLAYER_XP_UPDATE")
++            and (not plain(qid) or qid~="player") then return end
+         local recordedPaid
+         if event=="QUEST_TURNED_IN" and positive(qid) and qid~=WATER_POUCH_REPEAT and not pixDungeonWeekly[qid] then
+             recordedPaid=safe(AT.RecordLevelGuideQuestSearchEarnedXP,qid,second)
+@@ -23478,7 +23483,7 @@
+         local tracking=trackedGiver
+         if tracking and not settingWaypoint then
+             if (event=="QUEST_ACCEPTED" and acceptedID==tracking.id)
+-                or (event=="QUEST_TURNED_IN" and qid==tracking.id) then
++                or (event=="QUEST_TURNED_IN" and positive(qid) and qid==tracking.id) then
+                 if tracking.native and tracking.questSearch then
+                     -- An explicit Search bookmark is not consumed by quest progress.
+                     -- If we can no longer prove ownership, retire only our binding.
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -1619,7 +1619,17 @@
  end
- 
- local function store(tr, elapsed)
-@@ -379,7 +387,7 @@
-                 trip.key, trip.observed = nil, nil
-             end
-         end
--        if not trip.cancelled then trip.duration, trip.community, trip.observedETA = lookup(trip) end
-+        if not trip.cancelled then trip.duration, trip.community, trip.observedETA, trip.timingKind = lookup(trip) end
-         pending = nil
+ -- Estimated rewards are useful, but never shown as verified or as XP/hour.
+ function AT.RankJourneyLevelingZones(areas,level,preferNearby,snapshot,slots)
+-    if snapshot then snapshot.levelingSameChartCompare=nil end
++    -- These receipts belong to this ranking, not the census lifetime.
++    -- A skipped comparison (disabled nearby preference, unavailable level,
++    -- or level cap) must not leave the previous detour available to Auto.
++    if snapshot then
++        snapshot.levelingSameChartCompare=nil
++        snapshot.levelingNextLevelRank=nil
++        snapshot.levelingSlotRank=nil
++    end
++    for _,a in ipairs(areas or {}) do
++        a.offerComparison,a.payoutComparison,a.nextLevelComparison,a.slotComparison=nil,nil,nil,nil
++    end
+     if not id(level) or level>=60 then return {} end
+     local candidates={}
+     local levelXP=AT.NQTDB and AT.NQTDB.GuideLevelXP and AT.NQTDB.GuideLevelXP[level]
+@@ -1628,7 +1638,6 @@
+         or (100+2.8*level*level)
+     local workAnchor=18+level*.44
+     for _,a in ipairs(areas or {}) do
+-        a.offerComparison,a.payoutComparison,a.nextLevelComparison,a.slotComparison=nil,nil,nil,nil
+         local n=a.kind=="zone" and #(a.rows or {}) or 0
+         if n>0 then
+             -- Actual offers and historical leads are different decisions.
+--- a/NQT/LevelingActivityPlanner.lua
++++ b/NQT/LevelingActivityPlanner.lua
+@@ -2384,5 +2384,9 @@
      end
-     if type(trip.since) ~= "number" or t - trip.since > 5500 then endTrip(); return end
-@@ -416,12 +424,13 @@
- -- the existing open-map snapshot. Both endpoint slots of each leg must be
- -- readable and connect in order. Neither display names nor a guessed hop
- -- (including an inferred final destination) can qualify this source.
--local function exactObservedChain(slots, originSlot, lastSlot, legs)
-+local function exactObservedChain(slots, originSlot, lastSlot, legs, legRows)
-     local count = safe(NumTaxiNodes)
-     if not id(count) or count > 512 or originSlot > count or lastSlot > count
-         or legs > count - 1 or slots[originSlot].state ~= 0 or slots[lastSlot].state ~= 1
-         or not slots[originSlot].ordinary or safe(TaxiNodeGetType, originSlot) ~= "CURRENT" then return end
-     local previous, chain, seen = originSlot, { slots[originSlot].id }, { [slots[originSlot].id] = true }
-+    local total = legRows and 0
-     for leg = 1, legs do
-         local from = safe(TaxiGetNodeSlot, lastSlot, leg, true)
-         local to = safe(TaxiGetNodeSlot, lastSlot, leg, false)
-@@ -434,9 +443,15 @@
-         elseif leg == legs or kind ~= "DISTANT" or state ~= 2 then return end
-         previous = to
-         local stop = slots[to].id
-+        if total then
-+            local row = legRows[slots[from].id]
-+            local seconds = row and row[stop]
-+            -- No reversing missing legs or substituting a straight-line guess.
-+            total = minutes(seconds) and (total + seconds) or nil
-+        end
-         chain[#chain + 1], seen[stop] = stop, true
-     end
--    return table.concat(chain, ">")
-+    return table.concat(chain, ">"), total and minutes(total) and total or nil
+     local x,y=before.steps and before.steps[1],after.steps and after.steps[1]
+     return x and y and x.actionable==true and y.actionable==true and x.kind==y.kind
+-        and x.questID==y.questID and x.itemID==y.itemID and x.mapID==y.mapID and x.actor==y.actor and x.x==y.x and x.y==y.y or false
++        and x.questID==y.questID and x.itemID==y.itemID and x.mapID==y.mapID and x.actor==y.actor and x.x==y.x and x.y==y.y
++        -- Same coordinates can have different route evidence after a live
++        -- refresh. Never silently reuse the earlier clickable affordance.
++        and ordinary(x.routeEvidence) and ordinary(y.routeEvidence)
++        and x.routeEvidence==y.routeEvidence or false
  end
- 
- local function snapshot()
-@@ -476,6 +491,9 @@
-     local pooledBuild = safe(GetBuildInfo)=="1.60.1" and NQT.ForeverTaxiPooled
-         and NQT.ForeverTaxiPooled[build]
-     local pooledRows = not duplicateNode and pooledBuild and pooledBuild[origin]
-+    local legRows = not duplicateNode and safe(GetBuildInfo)=="1.60.1"
-+        and NQT.ForeverTaxiLegEstimates and NQT.ForeverTaxiLegEstimates[build]
-+    if not (legRows and legRows[origin]) then legRows = nil end
-     for slot, dst in pairs(slots) do
-         if dst.id ~= origin and (dst.state == 1 or safe(TaxiNodeGetType, slot) == "REACHABLE") then
-             local n = safe(GetNumRoutes, slot)
-@@ -494,8 +512,8 @@
-                 end
-                 local profile=exactProfiles and exactProfiles[dst.id]
-                 local pooled=pooledRows and pooledRows[dst.id]
--                if profile or pooled then
--                    dst.observedChain = exactObservedChain(slots, originSlot, slot, n)
-+                if profile or pooled or legRows then
-+                    dst.observedChain, dst.legEstimate = exactObservedChain(slots, originSlot, slot, n, legRows)
-                     if pooled and dst.observedChain==pooled.chain then dst.pooled=pooled end
-                 end
-             end
-@@ -517,7 +535,7 @@
-         -- TakeTaxiNode is a request, not a boarding receipt. A second call
-         -- may have used a different board, even when its numeric slot matches.
-         receipt.from, receipt.fromName, receipt.to, receipt.toName = nil, nil, nil, nil
--        receipt.key, receipt.observed, receipt.pooled, receipt.cancelled = nil, nil, nil, true
-+        receipt.key, receipt.observed, receipt.pooled, receipt.legEstimate, receipt.cancelled = nil, nil, nil, nil, true
-         return
-     end
-     if not id(slot) then return end
-@@ -540,7 +558,7 @@
-     local observed = key and profiles and profiles[boost]
-     if observed and observed.chain ~= chain then observed = nil end
-     pending = { at=t, from=map.origin, fromName=map.originName, to=dst.id, toName=dst.name,
--        side=side, factor=factor, boost=boost, key=key, observed=observed, pooled=dst.pooled,
-+        side=side, factor=factor, boost=boost, key=key, observed=observed, pooled=dst.pooled, legEstimate=dst.legEstimate,
-         lostAt=onTaxi()==true and t or nil }
-     current, dormant = nil, nil
-     armTicks()
---- a/NQT/ForeverTaxiMeasured.lua
-+++ b/NQT/ForeverTaxiMeasured.lua
-@@ -286,3 +286,129 @@
-         [2] = { chain = "3276>5>2", seconds = 243, rides = 1, low = 243, high = 243, pooled = true },
-     },
- } }
-+
-+-- Advisory normal-speed leg data, not live ETAs. Source: Flight Countdown 1.2.0
-+-- https://www.curseforge.com/wow/addons/flight-countdown/files/10320360
-+-- Source archive SHA256: 33caec4a763c26b77a18ab9849fc2ddcef9654411d223904a8c62891fa0f5f31
-+-- Table copied; only the exact, directed legs selected by the client may be summed.
-+--[=[
-+MIT License
-+
-+Copyright (c) 2026 Logan
-+
-+Permission is hereby granted, free of charge, to any person obtaining a copy
-+of this software and associated documentation files (the "Software"), to deal
-+in the Software without restriction, including without limitation the rights
-+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-+copies of the Software, and to permit persons to whom the Software is
-+furnished to do so, subject to the following conditions:
-+
-+The above copyright notice and this permission notice shall be included in all
-+copies or substantial portions of the Software.
-+
-+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-+SOFTWARE.
-+
-+--------------------------------------------------------------------------------
-+Third-party data
-+
-+The measured flight times in Data.lua and Legs.lua come from the InFlight
-+addon (https://github.com/LudiusMaximus/InFlight), used under its license:
-+
-+MIT License
-+
-+Copyright (c) 2009-2024 TotalPackage, 2022 Deranjata, 2025-2026 LudiusMaximus
-+
-+Permission is hereby granted, free of charge, to any person obtaining a copy
-+of this software and associated documentation files (the "Software"), to deal
-+in the Software without restriction, including without limitation the rights
-+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-+copies of the Software, and to permit persons to whom the Software is
-+furnished to do so, subject to the following conditions:
-+
-+The above copyright notice and this permission notice shall be included in all
-+copies or substantial portions of the Software.
-+
-+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-+SOFTWARE.
-+]=]
-+NQT.ForeverTaxiLegEstimates = { ["71542"] = {
-+  [2] = { [4]=78, [5]=113, [6]=259, [12]=116, [19]=245, [45]=176, [71]=157 }, -- Stormwind, Elwynn
-+  [4] = { [2]=82, [5]=130, [12]=97, [19]=185 }, -- Sentinel Hill, Westfall
-+  [5] = { [2]=113, [4]=133, [12]=60, [71]=61, [3276]=132 }, -- Lakeshire, Redridge
-+  [6] = { [2]=210, [7]=128, [8]=101, [14]=265, [16]=253, [43]=298, [66]=294, [67]=349, [74]=87 }, -- Ironforge, Dun Morogh
-+  [7] = { [6]=89, [8]=163, [14]=110, [16]=113 }, -- Menethil Harbor, Wetlands
-+  [8] = { [6]=109, [7]=153, [16]=164, [3276]=184 }, -- Thelsamar, Loch Modan
-+  [10] = { [11]=112, [13]=74 }, -- The Sepulcher, Silverpine Forest
-+  [11] = { [10]=106, [13]=141, [17]=301, [21]=488, [68]=261, [76]=284 }, -- Undercity, Tirisfal
-+  [12] = { [2]=88, [4]=93, [5]=60, [19]=171, [45]=97 }, -- Darkshire, Duskwood
-+  [13] = { [10]=74, [11]=139, [17]=118, [76]=195 }, -- Tarren Mill, Hillsbrad
-+  [14] = { [6]=206, [7]=110, [16]=74, [43]=71, [66]=81 }, -- Southshore, Hillsbrad
-+  [16] = { [6]=271, [7]=126, [8]=171, [14]=86, [43]=72 }, -- Refuge Pointe, Arathi
-+  [17] = { [11]=259, [13]=117, [21]=259, [76]=91, [3203]=325 }, -- Hammerfall, Arathi
-+  [18] = { [20]=102, [21]=406, [56]=267 }, -- Booty Bay, Stranglethorn
-+  [19] = { [2]=220, [4]=181, [12]=175 }, -- Booty Bay, Stranglethorn
-+  [20] = { [18]=81, [21]=327, [56]=205 }, -- Grom'gol, Stranglethorn
-+  [21] = { [11]=497, [17]=263, [18]=417, [20]=313, [56]=280, [70]=87, [75]=56, [3203]=128 }, -- Kargath, Badlands
-+  [22] = { [23]=207, [25]=159, [29]=182, [30]=204, [38]=159, [40]=290, [42]=252, [44]=269, [55]=239, [77]=87 }, -- Thunder Bluff, Mulgore
-+  [23] = { [22]=224, [25]=110, [40]=417, [44]=99, [48]=252, [53]=319, [55]=229, [61]=89 }, -- Orgrimmar, Durotar
-+  [25] = { [22]=182, [23]=142, [29]=150, [30]=184, [40]=303, [42]=252, [44]=168, [48]=253, [55]=162, [58]=231, [61]=162, [77]=90, [80]=52 }, -- Crossroads, The Barrens
-+  [26] = { [27]=84, [28]=176, [32]=675, [33]=181, [37]=291, [41]=473, [49]=151, [64]=301, [65]=190 }, -- Auberdine, Darkshore
-+  [27] = { [26]=86 }, -- Rut'theran Village, Teldrassil
-+  [28] = { [26]=148, [33]=153, [64]=150 }, -- Astranaar, Ashenvale
-+  [29] = { [22]=175, [25]=150, [38]=143 }, -- Sun Rock Retreat, Stonetalon Mountains
-+  [30] = { [22]=225, [25]=194, [40]=93, [42]=124, [77]=137 }, -- Freewind Post, Thousand Needles
-+  [31] = { [32]=159, [39]=171, [41]=179 }, -- Thalanaar, Feralas
-+  [32] = { [26]=620, [31]=162, [37]=334, [39]=157, [64]=235, [80]=115 }, -- Theramore, Dustwallow Marsh
-+  [33] = { [26]=177, [28]=154, [37]=126 }, -- Stonetalon Peak, Stonetalon Mountains
-+  [37] = { [26]=282, [32]=308, [33]=120, [41]=232 }, -- Nijel's Point, Desolace
-+  [38] = { [22]=178, [29]=199, [42]=196 }, -- Shadowprey Village, Desolace
-+  [39] = { [31]=177, [32]=154, [73]=197, [79]=104 }, -- Gadgetzan, Tanaris
-+  [40] = { [22]=304, [23]=350, [25]=301, [30]=87, [42]=200, [55]=222, [72]=233, [79]=108 }, -- Gadgetzan, Tanaris
-+  [41] = { [26]=468, [31]=155, [37]=227, [73]=159 }, -- Feathermoon, Feralas
-+  [42] = { [22]=259, [25]=263, [30]=107, [38]=201, [40]=201, [72]=132 }, -- Camp Mojache, Feralas
-+  [43] = { [6]=256, [14]=68, [16]=75, [66]=54, [67]=164 }, -- Aerie Peak, The Hinterlands
-+  [44] = { [22]=257, [23]=121, [25]=172, [48]=232, [53]=131, [61]=94 }, -- Valormok, Azshara
-+  [45] = { [2]=189, [12]=91, [71]=207 }, -- Nethergarde Keep, Blasted Lands
-+  [48] = { [23]=259, [25]=241, [44]=241, [53]=190, [69]=166 }, -- Bloodvenom Post, Felwood
-+  [49] = { [26]=142, [52]=131, [65]=61 }, -- Moonglade
-+  [52] = { [49]=122, [64]=176, [65]=122, [3242]=81 }, -- Everlook, Winterspring
-+  [53] = { [23]=304, [44]=135, [48]=195, [69]=134, [3242]=82 }, -- Everlook, Winterspring
-+  [55] = { [22]=224, [23]=217, [25]=162, [40]=222 }, -- Brackenwall Village, Dustwallow Marsh
-+  [56] = { [18]=260, [20]=189, [21]=285, [70]=197, [3203]=170 }, -- Stonard, Swamp of Sorrows
-+  [58] = { [25]=228, [61]=167 }, -- Zoram'gar Outpost, Ashenvale
-+  [61] = { [23]=96, [25]=160, [44]=96, [58]=166 }, -- Splintertree Post, Ashenvale
-+  [62] = { [27]=151 }, -- Nighthaven, Moonglade
-+  [63] = { [22]=545 }, -- Nighthaven, Moonglade
-+  [64] = { [26]=301, [28]=153, [32]=241, [52]=178, [65]=283, [80]=135 }, -- Talrendis Point, Azshara
-+  [65] = { [26]=188, [49]=67, [52]=121, [64]=282 }, -- Talonbranch Glade, Felwood
-+  [66] = { [6]=261, [14]=85, [43]=66, [67]=147 }, -- Chillwind Camp, Western Plaguelands
-+  [67] = { [6]=369, [43]=163, [66]=150 }, -- Light's Hope Chapel, Eastern Plaguelands
-+  [68] = { [11]=262, [76]=141 }, -- Light's Hope Chapel, Eastern Plaguelands
-+  [69] = { [48]=157, [53]=142 }, -- Moonglade
-+  [70] = { [21]=99, [56]=213, [75]=72, [3203]=141 }, -- Flame Crest, Burning Steppes
-+  [71] = { [2]=151, [5]=64, [45]=210, [74]=104, [3276]=130 }, -- Morgan's Vigil, Burning Steppes
-+  [72] = { [40]=241, [42]=129, [79]=97 }, -- Cenarion Hold, Silithus
-+  [73] = { [39]=189, [41]=175, [79]=92 }, -- Cenarion Hold, Silithus
-+  [74] = { [6]=94, [71]=96 }, -- Thorium Point, Searing Gorge
-+  [75] = { [21]=70, [70]=77 }, -- Thorium Point, Searing Gorge
-+  [76] = { [11]=284, [13]=159, [17]=93, [68]=139 }, -- Revantusk Village, The Hinterlands
-+  [77] = { [22]=114, [25]=79, [30]=125 }, -- Camp Taurajo, The Barrens
-+  [79] = { [39]=104, [40]=113, [72]=100, [73]=94 }, -- Marshal's Refuge, Un'Goro Crater
-+  [80] = { [25]=69, [32]=106, [64]=132 }, -- Ratchet, The Barrens
-+  [84] = { [85]=48, [86]=62, [87]=50 }, -- Plaguewood Tower, Eastern Plaguelands
-+  [559] = { [3242]=37 }, -- Summit of Eternity, Mount Hyjal
-+  [3203] = { [17]=328, [21]=120, [56]=154, [70]=137 }, -- Rog'mar, Riverglades
-+  [3242] = { [52]=75, [53]=79, [559]=37 }, -- Tainted Foothills, Mount Hyjal
-+  [3276] = { [5]=131, [8]=173, [71]=122 }, -- Farholde Keep, Riverglades
-+} }
