@@ -1,40 +1,289 @@
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -2919,11 +2919,14 @@
- -- "no quests exist" or "the character has completed the zone".
- function AT.GetLevelingDecisionReceipt(winner,ranked,areas,snapshot)
-     if not (winner and winner.prospects and snapshot and id(snapshot.level)
--        and snapshot.level==read(UnitLevel,"player") and id(snapshot.currentMap)
-+        and snapshot.level==read(UnitLevel,"player") and id(snapshot.currentMap) and id(snapshot.rawPlayerMap)
-         and snapshot.rawPlayerMap==read(C_Map and C_Map.GetBestMapForUnit,"player")) then return end
-     local stamp=snapshot.levelingOfferIdentity
-     local guid=characterKey()
-     if not (guid and stamp and stamp.guid==guid and stamp.owner==AT.char
-+        and id(stamp.level) and stamp.level==snapshot.level
-+        and id(stamp.rawMapID) and stamp.rawMapID==snapshot.rawPlayerMap
-+        and (stamp.faction=="Alliance" or stamp.faction=="Horde")
-         and stamp.faction==read(UnitFactionGroup,"player")) then return end
-     local here
-     local physical=snapshot.currentPlaceID
-@@ -12172,7 +12175,9 @@
-         -- Abandoning or temporarily losing a row is not redemption.
-         return ok and ordinary(index) and (index==nil or index==0)
-             and read(Q.IsOnQuest,q)==false and read(Q.IsQuestFlaggedCompleted,q)==true
--            and read(Q.IsRepeatableQuest,q)~=true
-+            -- A missing/restricted repeatability bit is uncertainty, not
-+            -- proof that this is a fresh non-repeatable redemption.
-+            and read(Q.IsRepeatableQuest,q)==false
-     end
-     local function exactHeldDeparture(Q,q)
-         if owner==nil or characterKey()~=owner or type(Q.GetLogIndexForQuestID)~="function"
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2101
-+## Version: 1.5.2102
+-## Version: 1.5.2102
++## Version: 1.5.2103
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+--- a/NQT/FlightCountdown.lua
++++ b/NQT/FlightCountdown.lua
+@@ -148,6 +148,9 @@
+             GameTooltip:AddLine(rides,.96,.79,.47,true)
+             local range=sample.low~=sample.high and (textTime(sample.low).."–"..textTime(sample.high)) or textTime(sample.low)
+             GameTooltip:AddLine("Observed: "..range..". Estimate, not a live ETA.",.82,.76,.68,true)
++            if sample.pooled then
++                GameTooltip:AddLine("Rider speed perks were not reported.",.82,.76,.68,true)
++            end
+         end
+         GameTooltip:AddLine("Right-click to dismiss for this flight.",.77,.71,.62,true)
+         GameTooltip:Show()
+@@ -258,7 +261,11 @@
+     setText(widgets.unit,unit)
+     setText(widgets.note,note)
+     -- An elapsed-only fallback must not take over another timer with a real ETA.
+-    if not trip.unidentified then taxiCompatibility(true) end
++    if trip.duration and not trip.early then
++        taxiCompatibility(true); trip.ownsDisplay=true
++    elseif trip.ownsDisplay then
++        taxiCompatibility(false); trip.ownsDisplay=nil
++    end
+ end
+ 
+ local function db(create)
+@@ -276,8 +283,7 @@
+     return type(v) == "number" and v >= 5 and v <= 5400
+ end
+ local function lookup(tr)
+-    if not tr.key then return end
+-    local rows = db(false)
++    local rows = tr.key and db(false)
+     local item = rows and rows.byRoute[tr.key]
+     if type(item) == "table" then
+         local v = {}
+@@ -292,10 +298,15 @@
+     if tr.observed and minutes(tr.observed.seconds) then
+         return tr.observed.seconds, true, tr.observed
+     end
++    if tr.pooled and minutes(tr.pooled.seconds) then
++        return tr.pooled.seconds, true, tr.pooled
++    end
+     local side = NQT.ForeverTaxiMeasured and NQT.ForeverTaxiMeasured[tr.side]
+     local group = side and side[tr.from]
+     local observed = group and group[tr.to]
+-    if minutes(observed) then return observed * tr.factor, true end
++    -- Legacy measurements without itinerary evidence still require the
++    -- existing route key and readable speed. Don't guess ones we can't match.
++    if tr.key and minutes(observed) then return observed * tr.factor, true end
+ end
+ 
+ local function store(tr, elapsed)
+@@ -462,6 +473,9 @@
+     end
+     if not origin then return end
+     local exactProfiles = not duplicateNode and observedProfiles(faction(), origin)
++    local pooledBuild = safe(GetBuildInfo)=="1.60.1" and NQT.ForeverTaxiPooled
++        and NQT.ForeverTaxiPooled[build]
++    local pooledRows = not duplicateNode and pooledBuild and pooledBuild[origin]
+     for slot, dst in pairs(slots) do
+         if dst.id ~= origin and (dst.state == 1 or safe(TaxiNodeGetType, slot) == "REACHABLE") then
+             local n = safe(GetNumRoutes, slot)
+@@ -478,8 +492,11 @@
+                     ids[#ids+1] = dst.id
+                     dst.chain = table.concat(ids, ">")
+                 end
+-                if exactProfiles and exactProfiles[dst.id] then
++                local profile=exactProfiles and exactProfiles[dst.id]
++                local pooled=pooledRows and pooledRows[dst.id]
++                if profile or pooled then
+                     dst.observedChain = exactObservedChain(slots, originSlot, slot, n)
++                    if pooled and dst.observedChain==pooled.chain then dst.pooled=pooled end
+                 end
+             end
+             dst.reachable = true
+@@ -500,7 +517,7 @@
+         -- TakeTaxiNode is a request, not a boarding receipt. A second call
+         -- may have used a different board, even when its numeric slot matches.
+         receipt.from, receipt.fromName, receipt.to, receipt.toName = nil, nil, nil, nil
+-        receipt.key, receipt.observed, receipt.cancelled = nil, nil, true
++        receipt.key, receipt.observed, receipt.pooled, receipt.cancelled = nil, nil, nil, true
+         return
+     end
+     if not id(slot) then return end
+@@ -523,7 +540,7 @@
+     local observed = key and profiles and profiles[boost]
+     if observed and observed.chain ~= chain then observed = nil end
+     pending = { at=t, from=map.origin, fromName=map.originName, to=dst.id, toName=dst.name,
+-        side=side, factor=factor, boost=boost, key=key, observed=observed,
++        side=side, factor=factor, boost=boost, key=key, observed=observed, pooled=dst.pooled,
+         lostAt=onTaxi()==true and t or nil }
+     current, dormant = nil, nil
+     armTicks()
+--- a/NQT/ForeverTaxiMeasured.lua
++++ b/NQT/ForeverTaxiMeasured.lua
+@@ -196,3 +196,93 @@
+         [80] = { [25] = { [0] = { chain = "80>25", seconds = 69, rides = 2, low = 69, high = 69 } } },
+         [3242] = { [53] = { [0] = { chain = "3242>53", seconds = 80, rides = 1, low = 80, high = 80 } } },
+ } } }
++
++-- Current-build community samples (pooled rider speed/faction, not a live ETA).
++-- Efficient Games, CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
++-- https://github.com/JIVESCORP/eg-link-output-wowf/blob/b0d2b4e293834cf6113b69d29aa71dfd959bb6da/data/wowf/1.60.1.71542/flights.json
++-- Direction and published itinerary retained; raw durations condensed to median/count/range.
++NQT.ForeverTaxiPooled = { ["71542"] = {
++    [2] = {
++        [45] = { chain = "2>45", seconds = 176, rides = 1, low = 176, high = 176, pooled = true },
++        [67] = { chain = "2>6>67", seconds = 564, rides = 1, low = 564, high = 564, pooled = true },
++    },
++    [6] = {
++        [7] = { chain = "6>7", seconds = 129, rides = 1, low = 129, high = 129, pooled = true },
++        [19] = { chain = "6>2>19", seconds = 440, rides = 1, low = 440, high = 440, pooled = true },
++        [66] = { chain = "6>66", seconds = 294, rides = 1, low = 294, high = 294, pooled = true },
++        [67] = { chain = "6>67", seconds = 348, rides = 1, low = 348, high = 348, pooled = true },
++        [71] = { chain = "6>74>71", seconds = 173, rides = 1, low = 173, high = 173, pooled = true },
++        [74] = { chain = "6>74", seconds = 81, rides = 1, low = 81, high = 81, pooled = true },
++    },
++    [11] = {
++        [13] = { chain = "11>13", seconds = 141, rides = 2, low = 141, high = 141, pooled = true },
++        [18] = { chain = "11>21>20>18", seconds = 572, rides = 1, low = 572, high = 572, pooled = true },
++        [21] = { chain = "11>21", seconds = 337, rides = 1, low = 337, high = 337, pooled = true },
++        [68] = { chain = "11>68", seconds = 262, rides = 5, low = 262, high = 262, pooled = true },
++    },
++    [13] = {
++        [11] = { chain = "13>11", seconds = 139, rides = 1, low = 139, high = 139, pooled = true },
++    },
++    [18] = {
++        [20] = { chain = "18>20", seconds = 102, rides = 1, low = 102, high = 102, pooled = true },
++    },
++    [19] = {
++        [66] = { chain = "19>2>6>66", seconds = 712, rides = 1, low = 712, high = 712, pooled = true },
++    },
++    [20] = {
++        [18] = { chain = "20>18", seconds = 81, rides = 1, low = 81, high = 81, pooled = true },
++    },
++    [21] = {
++        [13] = { chain = "21>17>13", seconds = 378, rides = 1, low = 378, high = 378, pooled = true },
++        [18] = { chain = "21>18", seconds = 417, rides = 1, low = 417, high = 417, pooled = true },
++    },
++    [22] = {
++        [77] = { chain = "22>77", seconds = 87, rides = 1, low = 87, high = 87, pooled = true },
++    },
++    [23] = {
++        [22] = { chain = "23>22", seconds = 225, rides = 1, low = 225, high = 225, pooled = true },
++        [42] = { chain = "23>25>42", seconds = 362, rides = 1, low = 362, high = 362, pooled = true },
++        [44] = { chain = "23>44", seconds = 99, rides = 1, low = 99, high = 99, pooled = true },
++        [53] = { chain = "23>53", seconds = 320, rides = 3, low = 319, high = 320, pooled = true },
++        [55] = { chain = "23>55", seconds = 229, rides = 2, low = 229, high = 229, pooled = true },
++        [72] = { chain = "23>25>42>72", seconds = 492, rides = 1, low = 492, high = 492, pooled = true },
++        [79] = { chain = "23>25>30>40>79", seconds = 494, rides = 2, low = 494, high = 494, pooled = true },
++        [80] = { chain = "23>25>80", seconds = 161, rides = 1, low = 161, high = 161, pooled = true },
++    },
++    [27] = {
++        [64] = { chain = "27>26>64", seconds = 385, rides = 1, low = 385, high = 385, pooled = true },
++    },
++    [32] = {
++        [39] = { chain = "32>39", seconds = 157, rides = 1, low = 157, high = 157, pooled = true },
++    },
++    [49] = {
++        [39] = { chain = "49>52>64>80>32>39", seconds = 694, rides = 1, low = 694, high = 694, pooled = true },
++        [52] = { chain = "49>52", seconds = 130, rides = 1, low = 130, high = 130, pooled = true },
++        [64] = { chain = "49>52>64", seconds = 306, rides = 1, low = 306, high = 306, pooled = true },
++        [79] = { chain = "49>52>64>80>32>39>79", seconds = 798, rides = 1, low = 798, high = 798, pooled = true },
++    },
++    [53] = {
++        [42] = { chain = "53>44>25>42", seconds = 559, rides = 1, low = 559, high = 559, pooled = true },
++    },
++    [66] = {
++        [67] = { chain = "66>67", seconds = 147, rides = 1, low = 147, high = 147, pooled = true },
++    },
++    [68] = {
++        [11] = { chain = "68>11", seconds = 262, rides = 2, low = 262, high = 262, pooled = true },
++    },
++    [69] = {
++        [22] = { chain = "69>53>44>22", seconds = 534, rides = 1, low = 534, high = 534, pooled = true },
++        [23] = { chain = "69>53>44>23", seconds = 397, rides = 1, low = 397, high = 397, pooled = true },
++        [44] = { chain = "69>53>44", seconds = 277, rides = 1, low = 277, high = 277, pooled = true },
++        [53] = { chain = "69>53", seconds = 142, rides = 1, low = 142, high = 142, pooled = true },
++    },
++    [71] = {
++        [3276] = { chain = "71>3276", seconds = 132, rides = 1, low = 132, high = 132, pooled = true },
++    },
++    [80] = {
++        [23] = { chain = "80>25>23", seconds = 210, rides = 1, low = 210, high = 210, pooled = true },
++    },
++    [3276] = {
++        [2] = { chain = "3276>5>2", seconds = 243, rides = 1, low = 243, high = 243, pooled = true },
++    },
++} }
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -1496,16 +1496,20 @@
+     return max(.16,1-max(0,playerLevel-qLevel-3)*.15)
+ end
+ local function xpEstimator(data,records,sameLevel)
+-    local byLevel={}
+-    for q,observations in pairs(records) do
+-        local d=data[q]
+-        if d and positive(d[2]) and (d[7] or 1)>0 then
+-            local qLevel=d[2]
+-            local base=(qLevel+7)^1.25*(tierWeight[d[6]] or .77)*(d[7] or 1)
+-            byLevel[qLevel]=byLevel[qLevel] or {}
+-            for pl,xp in pairs(observations) do
+-                local r=byLevel[qLevel]
+-                r[#r+1]=xp/(base*xpDecay(qLevel,pl))
++    local byLevel
++    local function ensurePeerLevels()
++        if byLevel then return end
++        byLevel={}
++        for q,observations in pairs(records) do
++            local d=data[q]
++            if d and positive(d[2]) and (d[7] or 1)>0 then
++                local qLevel=d[2]
++                local base=(qLevel+7)^1.25*(tierWeight[d[6]] or .77)*(d[7] or 1)
++                byLevel[qLevel]=byLevel[qLevel] or {}
++                for pl,xp in pairs(observations) do
++                    local r=byLevel[qLevel]
++                    r[#r+1]=xp/(base*xpDecay(qLevel,pl))
++                end
+             end
+         end
+     end
+@@ -1531,9 +1535,11 @@
+         if noPeer then return end
+         local ratio=factors[qLevel]
+         if ratio==nil then
++            ensurePeerLevels()
+             local near={}
+             for l=max(1,qLevel-5),min(60,qLevel+5) do
+-                for _,r in ipairs(byLevel[l] or {}) do near[#near+1]=r end
++                local band=byLevel[l]
++                if band then for _,r in ipairs(band) do near[#near+1]=r end end
+             end
+             table.sort(near)
+             ratio=#near>=3 and near[ceil(#near/2)] or false
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -60,13 +60,20 @@
+     end
+     if logCount(n) then
+         local pending,listed=snapshot and snapshot.pendingLogSlots,snapshot and snapshot.listedQuestCount
++        -- The aggregate cannot exceed the visible rows (which include
++        -- headings), nor can either confirmed occupancy exceed the cap.
++        -- Do not turn a contradictory refresh into a pickup or a full-log claim.
++        if (logCount(entries) and n>entries) or n>ceiling
++            or (logCount(listed) and listed>ceiling) then return end
++        if logCount(pending) and pending>0 and not logCount(listed) then return end
+         -- Exact disjoint rows can catch up before the aggregate does.
+         if logCount(listed) then n=math.max(n,listed) end
+         if logCount(pending) and pending>0 and logCount(listed) then
+             -- The aggregate may already include pending IDs. Only the exact
+             -- listed IDs and unlisted accepted holds are provably disjoint.
+             local least=math.max(n,listed+pending)
+-            if least>=ceiling then return 0 end
++            if least>ceiling then return end
++            if least==ceiling then return 0 end
+             local most=math.max(n,listed)+pending
+             if most>=ceiling then return nil,why and "pending_overlap" or nil end
+             return ceiling-most -- every returned free slot is defensible
+--- a/NQT/LevelingActivityPlanner.lua
++++ b/NQT/LevelingActivityPlanner.lua
+@@ -2337,6 +2337,16 @@
+ function AT.BuildLevelingActivityDecision(snapshot,outdoor,activeStep,context,dungeonCandidates,bagCandidates)
+     local c=context or AT.ReadLevelingActivityContext(snapshot)
+     if not validCharacter(c) then return AT.DecideLevelingActivity(c,{}) end
++    -- Candidates inherit the current context's identity when their action
++    -- tokens are issued. Require the census receipt before attaching that
++    -- identity, even when the previous character was on the same chart.
++    local stamp=type(snapshot)=="table" and snapshot.levelingOfferIdentity
++    if not (type(stamp)=="table" and stamp.owner==c.owner and stamp.guid==c.guid
++        and stamp.faction==c.faction and stamp.level==c.level and snapshot.level==c.level
++        and id(c.rawMapID) and stamp.rawMapID==c.rawMapID and snapshot.rawPlayerMap==c.rawMapID
++        and snapshot.currentMap==c.mapID) then
++        return AT.DecideLevelingActivity(c,{})
++    end
+     local candidates={}
+     local p
+     if type(c.outdoorOptions)=="table" then
