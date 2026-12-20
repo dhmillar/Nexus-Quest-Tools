@@ -1,234 +1,445 @@
 --- a/NQT/QuestHUD.lua
 +++ b/NQT/QuestHUD.lua
-@@ -485,8 +485,37 @@
-     return ordinary(currentReady) and currentReady==ready and is(currentGUID,"string") and currentGUID==guid
-         and rawequal(AT.char,owner) and rawequal(AT.db,settings) and Q==C_QuestLog and lifecycle.wants()
- end
-+-- A map for the current quest step is not necessarily its log category.
-+-- Only these two audited Alliance steps have their actionable work in
-+-- Stormwind. Use the published, verified receiver row as
-+-- zone-membership evidence, not as a pin, route, or live NPC availability.
-+lifecycle.verifiedDisplayStages={
-+    [4184]={map=1453,npc=1748,access=1,faction="Alliance"}, -- delivery
-+    [4185]={map=1453,npc=1748,access=1,faction="Alliance"}, -- dialogue and hand-in in the same zone
-+}
-+function lifecycle.verifiedDisplayDestination(row,target,x,y)
-+    local stage=lifecycle.verifiedDisplayStages[row.id]
-+    if not stage or row.failed or row.partyOnly or row.dungeon then return end
-+    local version,build=call(GetBuildInfo)
-+    if not is(version,"string") or version~="1.60.1"
-+        or not (is(build,"string") and build=="71542" or is(build,"number") and build==71542)
-+        then return end
-+    local side,active=call(UnitFactionGroup,"player"),call(Q.IsOnQuest,row.id)
-+    if not is(side,"string") or side~=stage.faction or not is(active,"boolean") or active~=true then return end
-+    -- A contradictory real waypoint wins over historical data. A coarse
-+    -- category or incomplete packet, by itself, does not describe a step.
-+    local native=zone(target)
-+    if native and native~=stage.map and outdoorPointInZone(target,x,y,native) then return end
-+    local refs=field(AT.ForeverVerifiedEndpointReferences,row.id)
-+    local point=field(refs,1)
-+    if not is(refs,"table") or #refs~=1 or field(point,1)~=stage.map
-+        or field(point,4)~=1 or field(point,5)~=stage.npc or field(point,6)~=stage.access
-+        or not outdoorPointInZone(stage.map,field(point,2),field(point,3),stage.map) then return end
-+    return stage.map
-+end
-+
- local function build(zoneID,zoneName,playerMap,captureZoneLog,watchOutdoorIndex)
--    local result={zones={},rows={},dungeons={},remoteReadyZones={},current=zoneID,total=0}
-+    local result={zones={},rows={},dungeons={},remoteReadyZones={},current=zoneID,total=0,orderOwner=AT.char}
-     if not Q then return result end
-     local zonesByName,associated={},{}
-     local party=call(AT.IsQuestPartyProgressActive)==true
-@@ -543,7 +572,7 @@
-         if id(qid) and not removedQuests[qid] then
-             if not is(title,"string") or title=="" then title="Quest #"..qid end
-                 local row={id=qid,title=title,header=header,
--                    complete=call(AT.IsQuestReadyForTurnIn or Q.ReadyForTurnIn,qid), order=call(AT.GetQuestOrderPosition,qid), logIndex=i,
-+                    complete=call(AT.IsQuestReadyForTurnIn or Q.ReadyForTurnIn,qid), logIndex=i,
-                     level=field(entry,"level")}
-                 row.failed=ordinary(row.complete) and lifecycle.nativeFailed(qid,row.complete==true) or false
-                 row.complete=ordinary(row.complete) and row.complete==true
-@@ -565,7 +594,7 @@
-                     local info=tags and tags.Group~=nil and call(Q.GetQuestTagInfo,qid)
-                     row.group=info and field(info,"tagID")==tags.Group or false
-                 end
--                local target=call(Q.GetNextWaypoint,qid)
-+                local target,targetX,targetY=call(Q.GetNextWaypoint,qid)
-                 row.destination=zone(target)
-                 row.targetMap=target
-                 local instance,memberships=dungeonFor(row,nameIndex,insidePOI[qid] and instanceName or nil,instanceName)
-@@ -575,6 +604,8 @@
-                     row.dungeons=memberships or {instance}
-                     for _,name in ipairs(row.dungeons) do associateDungeon(name,row) end
-                 end
-+                row.verifiedDisplayDestination=lifecycle.verifiedDisplayDestination(row,target,targetX,targetY)
-+                if row.verifiedDisplayDestination then row.destination=row.verifiedDisplayDestination end
-                 local accepted=origins[qid]
-                 local origin=not id(accepted) and bundledOrigin(qid)
-                 if id(origin) then row.origin=origin
-@@ -621,7 +652,7 @@
-                 if status and status.pending then
-                     local row={}
-                     for k,v in pairs(held.row) do row[k]=v end
--                    row.partyOnly=true;row.partyPending=true;row.party=status;row.order=nil
-+                    row.partyOnly=true;row.partyPending=true;row.party=status
-                     row.turnedIn=partyTurnedIn[qid]==true
-                     result.rows[qid]=row
-                     for key,membership in pairs(held.memberships) do associate(key,membership.name,row,membership.kind) end
-@@ -674,8 +705,8 @@
-                 local foreign=category and category~=zoneID
-                     or nativeMap and nativeMap~=zoneID
-                     or row.destination and row.destination~=zoneID and category~=zoneID and row.origin~=zoneID
--                local exactLocal=false
--                if foreign and not row.partyOnly then
-+                local exactLocal=not row.partyOnly and row.verifiedDisplayDestination==zoneID
-+                if foreign and not row.partyOnly and not exactLocal then
-                     if row.complete then
-                         local m,x,y=call(AT.GetReadyQuestTurnInPoint,qid,zoneID)
-                         exactLocal=outdoorPointInZone(m,x,y,zoneID)
-@@ -1184,6 +1215,10 @@
-     if C_Timer and C_Timer.NewTimer then lifecycle.timer=C_Timer.NewTimer(.12,run)
-     elseif C_Timer and C_Timer.After then C_Timer.After(.12,run) else run() end
- end
-+-- Tracking-order edits are user/UI events, not a new poll or watch.
-+function AT.RefreshTrackingOrderHUD()
-+    if hud and lifecycle.wants() and not AT.db.questHUDCollapsed then pushRefresh() end
-+end
- local function noteRemoval(qid)
-     removedQuests[qid]=true
-     if logCache then logCache.rows[qid]=nil end
-@@ -7153,6 +7188,31 @@
-     if known.required[previous] or known.required[now] or known.bankPending and proof~=oldProof then pushRefresh() end
+@@ -7191,26 +7191,37 @@
+ -- Keep all explicitly ordered, active player quests in one fixed section,
+ -- even if the current zone, dungeon, bag-item view, or search excludes them.
+ function lifecycle.partitionTrackingOrder(data,entries)
+-    local rows,slots,selected={},{},{}
+-    local n=call(AT.GetTrackingOrderCount)
+-    if not (is(data.orderOwner,"table") and rawequal(data.orderOwner,AT.char)
+-        and id(n) and n<=10 and type(AT.GetQuestOrderPosition)=="function") then return rows,entries end
+-    for qid,row in pairs(data.rows) do
+-        if id(qid) and qid==row.id and not (row.partyOnly or row.complete or removedQuests[qid]) then
+-            local pos=call(AT.GetQuestOrderPosition,qid)
+-            if id(pos) and pos<=n and not slots[pos] and call(AT.IsQuestExcluded,qid)~=true then
+-                slots[pos]={row=row,kind="unassigned",indent=6,order=pos}
+-                selected[qid]=true
++    local rows,selected={},{}
++    if not (is(data.orderOwner,"table") and rawequal(data.orderOwner,AT.char)) then return rows,entries,0 end
++    local slots=call(AT.GetTrackingOrderSlots)
++    if not is(slots,"table") or #slots>10 then return rows,entries,0 end
++    local owned=0
++    for _,slot in ipairs(slots) do
++        local pos=slot.position
++        if id(pos) and pos<=10 and id(slot.anchor) and is(slot.active,"table") then
++            local any=false
++            local progress=("%d/%d turned in"):format(slot.done,slot.total)
++            for _,qid in ipairs(slot.active) do
++                local row=id(qid) and data.rows[qid]
++                if row and row.id==qid and not (row.partyOnly or removedQuests[qid] or selected[qid]) then
++                    rows[#rows+1]={row=row,kind="unassigned",indent=6,order=pos,orderProgress=progress}
++                    selected[qid]=true;any=true;owned=owned+1
++                end
++            end
++            if not any then
++                local title=slot.nextID and call(Q.GetTitleForQuestID,slot.nextID)
++                if not is(title,"string") or title=="" then title=slot.nextID and ("Quest #"..slot.nextID) or "Checking chain completion" end
++                rows[#rows+1]={group={name=("#%d  %s"):format(pos,title),entries={}},
++                    chainAnchor=slot.anchor,chainOwner=data.orderOwner,chainSlot=pos,chainProgress=progress,indent=6}
+             end
+         end
+     end
+-    for pos=1,n do if slots[pos] then rows[#rows+1]=slots[pos] end end
+-    if #rows==0 then return rows,entries end
++    if owned==0 then return rows,entries,owned end
+     local rest={}
+     for _,entry in ipairs(entries) do
+         if not selected[entry.row.id] then rest[#rest+1]=entry end
+     end
+-    return rows,rest
++    return rows,rest,owned
  end
  
-+-- Keep all explicitly ordered, active player quests in one fixed section,
-+-- even if the current zone, dungeon, bag-item view, or search excludes them.
-+function lifecycle.partitionTrackingOrder(data,entries)
-+    local rows,slots,selected={},{},{}
-+    local n=call(AT.GetTrackingOrderCount)
-+    if not (is(data.orderOwner,"table") and rawequal(data.orderOwner,AT.char)
-+        and id(n) and n<=10 and type(AT.GetQuestOrderPosition)=="function") then return rows,entries end
-+    for qid,row in pairs(data.rows) do
-+        if id(qid) and qid==row.id and not (row.partyOnly or row.complete or removedQuests[qid]) then
-+            local pos=call(AT.GetQuestOrderPosition,qid)
-+            if id(pos) and pos<=n and not slots[pos] and call(AT.IsQuestExcluded,qid)~=true then
-+                slots[pos]={row=row,kind="unassigned",indent=6,order=pos}
-+                selected[qid]=true
-+            end
-+        end
-+    end
-+    for pos=1,n do if slots[pos] then rows[#rows+1]=slots[pos] end end
-+    if #rows==0 then return rows,entries end
-+    local rest={}
-+    for _,entry in ipairs(entries) do
-+        if not selected[entry.row.id] then rest[#rest+1]=entry end
-+    end
-+    return rows,rest
-+end
-+
  local function arrange(freshZoneLog)
-     if not hud or not model or call(AT.IsRankQuestItemLayoutLocked) then return end
-     lifecycle.bankInterest,lifecycle.bankCountPass=nil,nil
-@@ -7322,6 +7382,8 @@
+@@ -7382,8 +7393,8 @@
      if automaticTurnIn then
          entries[#entries+1]={row=model.rows[automaticTurnIn],kind="unassigned"}
      end
-+    local orderRows
-+    orderRows,entries=lifecycle.partitionTrackingOrder(model,entries)
+-    local orderRows
+-    orderRows,entries=lifecycle.partitionTrackingOrder(model,entries)
++    local orderRows,orderOwned
++    orderRows,entries,orderOwned=lifecycle.partitionTrackingOrder(model,entries)
      table.sort(entries,function(a,b)
          local qa,qb=a.row,b.row
          local pa,pb=questSortPriority(qa,activeID),questSortPriority(qb,activeID)
-@@ -7334,7 +7396,7 @@
+@@ -7396,7 +7407,7 @@
      hud.zoneName:SetText(searching and "Search Results" or allZones and "All Zones" or (selected and selected.name or "Finding your zone"))
      local groupWord=(selectedDungeon or currentDungeonView) and "dungeon" or "zone"
      local progress,completed={},{}
--    local owned=0
-+    local owned=#orderRows
+-    local owned=#orderRows
++    local owned=orderOwned
      for _,e in ipairs(entries) do
          -- Completed means this character can turn it in, even if a party
          -- member is still working on it. Never show a party row twice.
-@@ -7352,7 +7414,7 @@
-     hud.empty:SetText(searching and "No matching quests."
-         or (namedDungeonPending or outdoorPending) and "Waiting for quest log data."
-         or ("No quests" .. (itemView and " with quest items in your bags." or allZones and "." or (" for this " .. groupWord .. "."))))
--    hud.empty:SetShown(#progress+#completed==0)
-+    hud.empty:SetShown(#orderRows+#progress+#completed==0)
-     hud.empty:ClearAllPoints()
-     hud.empty:SetPoint("TOPLEFT",hud.scroll,"TOPLEFT",11,-16)
-     local pinnedID=call(AT.GetQuestHUDManualFocus)
-@@ -7425,6 +7487,10 @@
+@@ -7510,8 +7521,14 @@
+             shownGroups=shownGroups+1
+             local branch=hud.branches[shownGroups]
+             if not branch then
+-                branch=button(hud.content,"",0,0,outerWidth,23,function(self)
+-                    if not self.branchKey then return end
++                branch=button(hud.content,"",0,0,outerWidth,23,function(self,mouseButton)
++                    if self.chainAnchor then
++                        if mouseButton=="RightButton" and rawequal(self.chainOwner,AT.char) then
++                            call(AT.RemoveQuestTrackingOrderSlot,self.chainAnchor,self.chainSlot)
++                        end
++                        return
++                    end
++                    if mouseButton~="LeftButton" or not self.branchKey then return end
+                     if itemSearchQuestID then
+                         itemSearchCollapsed[self.branchKey]=not itemSearchCollapsed[self.branchKey]
+                         stopQuestHover()
+@@ -7525,20 +7542,20 @@
+                     stopQuestHover()
+                     arrange()
+                 end)
+-                branch:RegisterForClicks("LeftButtonUp")
++                branch:RegisterForClicks("LeftButtonUp","RightButtonUp")
+                 branch.label:ClearAllPoints();branch.label:SetPoint("LEFT",9,0);branch.label:SetWordWrap(false)
+                 branch.total=text(branch,"GameFontDisableSmall");branch.total:SetPoint("RIGHT",-8,0)
+                 hud.branches[shownGroups]=branch
              end
-         end
-     end
-+    if #orderRows>0 then
-+        visual[#visual+1]={group={name="Tracking Order",entries=orderRows},indent=0}
-+        for _,entry in ipairs(orderRows) do visual[#visual+1]=entry end
-+    end
-     drawTree("progress","In Progress",progress)
-     drawTree("completed","Completed",completed)
-     local feeView={maximum=0}
-@@ -7470,7 +7536,7 @@
+-            branch.branchKey=e.stateKey
++            branch.branchKey,branch.chainAnchor,branch.chainOwner,branch.chainSlot=e.stateKey,e.chainAnchor,e.chainOwner,e.chainSlot
+             local indent=e.indent or 0
+             local branchWidth=outerWidth-indent
              branch:ClearAllPoints();branch:SetPoint("TOPLEFT",hud.content,"TOPLEFT",indent,-yOffset)
              branch:SetSize(branchWidth,23+offset)
-             branch.label:SetWidth(math.max(60,branchWidth-52))
--            branch.label:SetText((e.closed and "+  " or "-  ")..e.group.name)
-+            branch.label:SetText((not e.stateKey and "" or e.closed and "+  " or "-  ")..e.group.name)
+-            branch.label:SetWidth(math.max(60,branchWidth-52))
++            branch.label:SetWidth(math.max(60,branchWidth-(e.chainAnchor and 166 or 52)))
+             branch.label:SetText((not e.stateKey and "" or e.closed and "+  " or "-  ")..e.group.name)
              branch.label:SetTextColor(unpack(a.accent))
-             branch.total:SetText(tostring(#e.group.entries))
+-            branch.total:SetText(tostring(#e.group.entries))
++            branch.total:SetText(e.chainProgress and (e.chainProgress.."  |  Right-click to remove") or tostring(#e.group.entries))
              applyTypography(branch.label,a,10,"GameFontHighlightSmall")
-@@ -7516,7 +7582,7 @@
+             applyTypography(branch.total,a,10,"GameFontDisableSmall")
+             if a.map then color(branch.fill,.30,.19,.085,.93) else color(branch.fill,.075,.10,.12,.82) end
+@@ -7656,6 +7673,7 @@
+                 b.detail:SetTextColor(.63,.79,.82)
              end
-             local link=b.item.link
-             local excluded=call(AT.IsQuestExcluded,q.id)==true
--            local statusTag=q.order and ("#" .. q.order) or (excluded and "OFF" or "")
-+            local statusTag=e.order and ("#" .. e.order) or (excluded and "OFF" or "")
-             local circle=b.circle
-             circle.pinned=pinnedID==q.id;circle.turnin=q.complete and not q.partyOnly
-             circle.available=not q.partyOnly and not excluded and (not q.failed or circle.pinned)
+             if e.priorityGroup then detail=detail and (detail.."  |  "..e.priorityGroup) or e.priorityGroup end
++            if e.orderProgress then detail=detail and (detail.."  |  "..e.orderProgress) or e.orderProgress end
+             b.detail:SetText(detail or "")
+             b.detail:SetShown(detail~=nil)
+             b.badge:SetText(statusTag)
+@@ -7694,7 +7712,10 @@
+         row.qid,row.item.link,row.clockEligible=nil,nil,nil
+         row:Hide()
+     end
+-    for n=shownGroups+1,#hud.branches do hud.branches[n].branchKey=nil;hud.branches[n]:Hide() end
++    for n=shownGroups+1,#hud.branches do
++        local branch=hud.branches[n]
++        branch.branchKey,branch.chainAnchor,branch.chainOwner,branch.chainSlot=nil,nil,nil,nil;branch:Hide()
++    end
+     setExtent(hud.scroll,hud.content,yOffset)
+     lifecycle.clockViewport()
+     arrangeZonesMenu(a,offset,allZones,itemCount)
+--- a/NQT/QuestMenu.lua
++++ b/NQT/QuestMenu.lua
+@@ -1405,7 +1405,7 @@
+             end))
+         end
+         root:CreateButton(textFor(id),live(function() AT.ToggleQuestExcluded(id);controls.refresh() end))
+-        if AT.GetQuestOrderPosition(id) or (not blocked and not excluded and not menuCall(AT.IsQuestReadyForTurnIn,id)) then
++        if AT.GetQuestOrderPosition(id) or (not blocked and not excluded) then
+             root:CreateButton(orderLabel(id),live(function()
+                 if AT.GetQuestOrderPosition(id) or not failed() then changeOrder(id);controls.refresh() end
+             end))
 --- a/NQT/Quests.lua
 +++ b/NQT/Quests.lua
-@@ -116,6 +116,7 @@
-         if runtime.wakeOrderedRoute then runtime.wakeOrderedRoute() end
-     end
-     if AT.RefreshQuestOrderBadges then AT.RefreshQuestOrderBadges() end
-+    if AT.RefreshTrackingOrderHUD then AT.RefreshTrackingOrderHUD() end
+@@ -97,17 +97,68 @@
+     return AT.char.trackingOrder
  end
  
- function AT.ResetTrackingOrder()
-@@ -149,18 +150,21 @@
- local function nextOrderedQuest()
++local function orderFamily(anchor)
++    if runtime.orderOwner~=AT.char then runtime.orderOwner,runtime.orderFamilies=AT.char,{} end
++    local family=runtime.orderFamilies[anchor]
++    if family then return family[1],family[2] end
++    local resolver=AT.GetTrackingOrderChain
++    local list,closed=call(resolver,anchor)
++    if type(list)~="table" or list[1]~=anchor or #list>32 then return {anchor},false end
++    for _,q in ipairs(list) do if not validID(q) then return {anchor},false end end
++    if closed==true or #list>1 then runtime.orderFamilies[anchor]={list,closed==true} end
++    return list,closed==true
++end
++
++local function orderTurnedIn(q,onQuest)
++    if onQuest==true then return false end
++    local paid=field(AT.char,"trackingOrderPaid")
++    return field(paid,q)==true or call(Q and Q.IsQuestFlaggedCompleted,q)==true
++end
++
++local function orderSlot(anchor,wantDisplay)
++    local ids,closed=orderFamily(anchor)
++    local nextID,routeID,done,active= nil,nil,0,wantDisplay and {} or nil
++    for _,q in ipairs(ids) do
++        local held=call(Q and Q.IsOnQuest,q)
++        if orderTurnedIn(q,held) then done=done+1
++        else
++            nextID=nextID or q
++            if held==true and not AT.IsQuestExcluded(q) then
++                if active then active[#active+1]=q end
++                if not routeID and not completed(q) then routeID=q end
++            end
++        end
++    end
++    return closed and done==#ids,routeID,nextID,done,#ids,active
++end
++
+ function AT.GetQuestOrderPosition(id)
      local order = trackingOrder()
-     if not order then return end
--    local changed
-+    local changed,head
-     for i = math.min(#order, ORDER_LIMIT), 1, -1 do
-         local id = order[i]
--        if not validID(id) or AT.IsQuestExcluded(id) or completed(id)
--            or call(Q.IsOnQuest, id) == false then
-+        if not validID(id) or AT.IsQuestExcluded(id) or completed(id) then
-             table.remove(order, i)
-             changed = true
-+        elseif call(Q.IsOnQuest, id) ~= false then
-+            head=id
-         end
-+        -- A transient unavailable log row cannot delete a saved slot.
-+        -- The existing paid/removed quest events retire it permanently.
+     if not order or not validID(id) then return end
+-    for i = 1, math.min(#order, ORDER_LIMIT) do
+-        if order[i] == id then return i end
++    for i=1,math.min(#order,ORDER_LIMIT) do
++        local anchor=order[i]
++        if anchor==id then return i end
++        if validID(anchor) then
++            for _,q in ipairs(orderFamily(anchor)) do if q==id then return i end end
++        end
      end
-     if changed then orderChanged() end
+ end
+ 
+ function AT.GetTrackingOrderCount()
+-    local order = trackingOrder()
+-    return order and math.min(#order, ORDER_LIMIT) or 0
++    local order=trackingOrder()
++    return order and math.min(#order,ORDER_LIMIT) or 0
++end
++
++function AT.GetTrackingOrderSlots()
++    local rows,order={},trackingOrder()
++    for i=1,order and math.min(#order,ORDER_LIMIT) or 0 do
++        local anchor=order[i]
++        if validID(anchor) then
++            local finished,_,nextID,done,total,active=orderSlot(anchor,true)
++            if not finished then rows[#rows+1]={position=i,anchor=anchor,nextID=nextID,done=done,total=total,active=active} end
++        end
++    end
++    return rows
+ end
+ 
+ local function orderChanged(explicit)
+@@ -119,51 +170,80 @@
+     if AT.RefreshTrackingOrderHUD then AT.RefreshTrackingOrderHUD() end
+ end
+ 
++local function clearUnusedPaid()
++    local paid=field(AT.char,"trackingOrderPaid")
++    if type(paid)~="table" then return end
++    for q in pairs(paid) do if not AT.GetQuestOrderPosition(q) then paid[q]=nil end end
++end
++
+ function AT.ResetTrackingOrder()
+     if type(AT.char) ~= "table" then return false end
+-    AT.char.trackingOrder = {}
+-    AT.char.questOrderPaused = nil
++    AT.char.trackingOrder={}
++    AT.char.trackingOrderPaid=nil
++    AT.char.questOrderPaused=nil
++    orderChanged(true)
++    return true
++end
++
++function AT.RemoveQuestTrackingOrderSlot(anchor,position)
++    local order=trackingOrder()
++    if not order or not validID(anchor) or not validID(position) or position>ORDER_LIMIT
++        or order[position]~=anchor then return false end
++    table.remove(order,position)
++    AT.char.questOrderPaused=nil
++    clearUnusedPaid()
+     orderChanged(true)
+     return true
+ end
+ 
+ function AT.ToggleQuestTrackingOrder(id)
+     local order = trackingOrder()
+-    if not order or not validID(id) then return false, "invalid" end
+-    local position = AT.GetQuestOrderPosition(id)
++    if not order or not validID(id) then return false,"invalid" end
++    local position=AT.GetQuestOrderPosition(id)
+     if position then
+-        table.remove(order, position)
+-        AT.char.questOrderPaused = nil
+-        orderChanged(true)
+-        return true, "removed"
+-    end
+-    if AT.IsQuestExcluded(id) then return false, "excluded" end
+-    if completed(id) then return false, "complete" end
+-    if call(Q and Q.IsOnQuest, id) == false then return false, "invalid" end
+-    if #order >= ORDER_LIMIT then return false, "full" end
+-    order[#order + 1] = id
+-    AT.char.questOrderPaused = nil
++        return AT.RemoveQuestTrackingOrderSlot(order[position],position),"removed"
++    end
++    if AT.IsQuestExcluded(id) then return false,"excluded" end
++    local held=call(Q and Q.IsOnQuest,id)
++    if held~=true then
++        if not orderTurnedIn(id,held) then return false,"invalid" end
++        local finished,_,remaining=orderSlot(id)
++        if finished or not remaining then return false,"complete" end
++    end
++    local covered={}
++    for _,q in ipairs(orderFamily(id)) do covered[q]=true end
++    local existing
++    for i=1,math.min(#order,ORDER_LIMIT) do
++        if covered[order[i]] then
++            if existing then return false,"linked" end
++            existing=i
++        end
++    end
++    if existing then order[existing]=id
++    else
++        if #order>=ORDER_LIMIT then return false,"full" end
++        order[#order+1]=id
++    end
++    AT.char.questOrderPaused=nil
+     orderChanged(true)
+-    return true, "added", AT.GetQuestOrderPosition(id)
++    return true,"added",AT.GetQuestOrderPosition(id)
+ end
+ 
+ local function nextOrderedQuest()
+-    local order = trackingOrder()
++    local order=trackingOrder()
+     if not order then return end
+     local changed,head
+-    for i = math.min(#order, ORDER_LIMIT), 1, -1 do
+-        local id = order[i]
+-        if not validID(id) or AT.IsQuestExcluded(id) or completed(id) then
+-            table.remove(order, i)
+-            changed = true
+-        elseif call(Q.IsOnQuest, id) ~= false then
+-            head=id
+-        end
+-        -- A transient unavailable log row cannot delete a saved slot.
+-        -- The existing paid/removed quest events retire it permanently.
++    for i=math.min(#order,ORDER_LIMIT),1,-1 do
++        local anchor=order[i]
++        local done,active
++        if validID(anchor) then done,active=orderSlot(anchor) end
++        if not validID(anchor) or done then
++            table.remove(order,i);changed=true
++        elseif active then head=active end
+     end
+-    if changed then orderChanged() end
++    if changed then clearUnusedPaid();orderChanged() end
      if not order[1] then AT.char.questOrderPaused=nil end
--    if not AT.char.questOrderPaused then return order[1] end
-+    if not AT.char.questOrderPaused then return head end
++    runtime.orderNav=head
+     if not AT.char.questOrderPaused then return head end
  end
  local function getSuper()
-     return S and call(S.GetSuperTrackedQuestID)
+@@ -1216,11 +1296,11 @@
+     local manual=AT.GetQuestHUDManualFocus()
+     if manual then return manual,"hud" end
+     local order = trackingOrder()
+-    for i=1,order and not AT.char.questOrderPaused and math.min(#order, ORDER_LIMIT) or 0 do
+-        local id = order[i]
+-        if validID(id) and not AT.IsQuestExcluded(id) and not completed(id)
+-            and call(Q.IsOnQuest,id) ~= false then return id,"order" end
+-    end
++    local ordered=runtime.orderNav
++    if order and #order>0 and not AT.char.questOrderPaused and rawequal(runtime.orderOwner,AT.char)
++        and validID(ordered) and not AT.IsQuestExcluded(ordered)
++        and call(Q.IsOnQuest,ordered)==true and not completed(ordered)
++        and AT.GetQuestOrderPosition(ordered) then return ordered,"order" end
+     if AT.db.autoFocus then
+         -- Blizzard can choose a new SuperTrackedQuest automatically after
+         -- an old watch is cleared. That is not a manual cross-zone choice.
+@@ -4280,15 +4360,14 @@
+     else apply() end
+ end
+ 
+-function AT.ForgetRemovedQuest(id)
++function AT.ForgetRemovedQuest(id,paid)
+     forgetTurnInMap(id)
+     if not validID(id) then return end
+     local changed
+-    local order=trackingOrder()
+-    if order then
+-        for i=#order,1,-1 do
+-            if order[i]==id then table.remove(order,i);changed=true end
+-        end
++    if paid==true and AT.GetQuestOrderPosition(id) then
++        if type(AT.char.trackingOrderPaid)~="table" then AT.char.trackingOrderPaid={} end
++        AT.char.trackingOrderPaid[id]=true
++        changed=true
+     end
+     if id==manualHUDQuest then
+         retiringManual,manualHUDQuest,manualWasReady,manualFromMap,runtime.stockHUDInk=manualHUDQuest,nil,nil,nil,nil
+@@ -4406,9 +4485,13 @@
+                 -- The ordinary census already reconciled this auto-only
+                 -- completed departure. Do not enqueue a second scan.
+                 forgetTurnInMap(id)
+-            else AT.ForgetRemovedQuest(id) end
++            else AT.ForgetRemovedQuest(id,event=="QUEST_TURNED_IN") end
+         else
+-            if event=="QUEST_ACCEPTED" then forgetTurnInMap(id) end
++            if event=="QUEST_ACCEPTED" then
++                forgetTurnInMap(id)
++                local paid=field(AT.char,"trackingOrderPaid")
++                if type(paid)=="table" and validID(id) then paid[id]=nil end
++            end
+             -- The native log can emit a burst of updates per combat or loot
+             -- action. Coalesce routine updates into one proximity scan.
+             local routine=event=="QUEST_LOG_UPDATE" or event=="QUEST_WATCH_UPDATE" or event=="QUEST_WATCH_LIST_CHANGED"
+--- a/NQT/LevelGuideQuestSearchData.lua
++++ b/NQT/LevelGuideQuestSearchData.lua
+@@ -957,6 +957,47 @@
+     end
+     return true
+ end
++-- Tracking uses adequate authored chain evidence for display and retention only.
++-- Never turn chronological evidence into a native offer or navigation rule.
++function AT.GetTrackingOrderChain(anchor)
++    if not id(anchor) then return end
++    local c=build()
++    local faction=call(UnitFactionGroup,"player")
++    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
++    local sequence={anchor}
++    if not side or not c.byID[anchor] or c.byID[anchor].source=="internal" then return sequence,false end
++    local seen,visiting={},{}
++    local complete=true
++    local function walk(q)
++        seen[q],visiting[q]=true,true
++        if c.unresolved[q] then complete=false end
++        local links={}
++        for _,e in ipairs(c.byNode[q] or {}) do
++            local to=e.to
++            local namedReferral=to==4490 and (q==3631 or q==4487 or q==4488 or q==4489)
++            if e.from==q and not namedReferral and (e.kind=="sequence" or e.kind=="hard_all" or e.kind=="hard_any")
++                and (not e.optionSide or e.optionSide==0 or e.optionSide==side)
++                and (not e.targetSide or e.targetSide==0 or e.targetSide==side) then
++                local allowed=allows(to,faction)
++                if allowed==true then links[to]=true elseif allowed==nil then complete=false end
++            end
++        end
++        local nextIDs={}
++        for to in pairs(links) do nextIDs[#nextIDs+1]=to end
++        table.sort(nextIDs)
++        for _,to in ipairs(nextIDs) do
++            if visiting[to] then complete=false
++            elseif not seen[to] then
++                if #sequence>=32 then complete=false
++                else sequence[#sequence+1]=to;walk(to) end
++            end
++        end
++        visiting[q]=nil
++    end
++    walk(anchor)
++    return sequence,complete
++end
++
+ local function nativeContactWitness(q,row,side)
+     local w=(AT.ForeverObservedOfferContacts or {})[q]
+     if not w or w[3]~=side or w[5]~=row.title then return end
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2090
-+## Version: 1.5.2091
+-## Version: 1.5.2091
++## Version: 1.5.2092
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
