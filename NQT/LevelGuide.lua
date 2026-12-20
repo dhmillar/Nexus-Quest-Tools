@@ -23067,6 +23067,11 @@ local function buildWindow()
     end)
     w:SetScript("OnEvent",function(_,event,qid,second)
         if AT.db and AT.db.enabled==false then return end
+        -- Only these three player events are consumed here. Non-player
+        -- faction updates otherwise requeue a census and discard a queued
+        -- map payout receipt; UNIT_LEVEL intentionally still observes party.
+        if (event=="UNIT_FACTION" or event=="UNIT_AURA" or event=="PLAYER_XP_UPDATE")
+            and (not plain(qid) or qid~="player") then return end
         local recordedPaid
         if event=="QUEST_TURNED_IN" and positive(qid) and qid~=WATER_POUCH_REPEAT and not pixDungeonWeekly[qid] then
             recordedPaid=safe(AT.RecordLevelGuideQuestSearchEarnedXP,qid,second)
@@ -23478,7 +23483,7 @@ local function buildWindow()
         local tracking=trackedGiver
         if tracking and not settingWaypoint then
             if (event=="QUEST_ACCEPTED" and acceptedID==tracking.id)
-                or (event=="QUEST_TURNED_IN" and qid==tracking.id) then
+                or (event=="QUEST_TURNED_IN" and positive(qid) and qid==tracking.id) then
                 if tracking.native and tracking.questSearch then
                     -- An explicit Search bookmark is not consumed by quest progress.
                     -- If we can no longer prove ownership, retire only our binding.

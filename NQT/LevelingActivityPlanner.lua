@@ -2384,5 +2384,9 @@ function AT.SameLevelingActivityChoice(before,after)
     end
     local x,y=before.steps and before.steps[1],after.steps and after.steps[1]
     return x and y and x.actionable==true and y.actionable==true and x.kind==y.kind
-        and x.questID==y.questID and x.itemID==y.itemID and x.mapID==y.mapID and x.actor==y.actor and x.x==y.x and x.y==y.y or false
+        and x.questID==y.questID and x.itemID==y.itemID and x.mapID==y.mapID and x.actor==y.actor and x.x==y.x and x.y==y.y
+        -- Same coordinates can have different route evidence after a live
+        -- refresh. Never silently reuse the earlier clickable affordance.
+        and ordinary(x.routeEvidence) and ordinary(y.routeEvidence)
+        and x.routeEvidence==y.routeEvidence or false
 end

@@ -1619,7 +1619,17 @@ do
 end
 -- Estimated rewards are useful, but never shown as verified or as XP/hour.
 function AT.RankJourneyLevelingZones(areas,level,preferNearby,snapshot,slots)
-    if snapshot then snapshot.levelingSameChartCompare=nil end
+    -- These receipts belong to this ranking, not the census lifetime.
+    -- A skipped comparison (disabled nearby preference, unavailable level,
+    -- or level cap) must not leave the previous detour available to Auto.
+    if snapshot then
+        snapshot.levelingSameChartCompare=nil
+        snapshot.levelingNextLevelRank=nil
+        snapshot.levelingSlotRank=nil
+    end
+    for _,a in ipairs(areas or {}) do
+        a.offerComparison,a.payoutComparison,a.nextLevelComparison,a.slotComparison=nil,nil,nil,nil
+    end
     if not id(level) or level>=60 then return {} end
     local candidates={}
     local levelXP=AT.NQTDB and AT.NQTDB.GuideLevelXP and AT.NQTDB.GuideLevelXP[level]
@@ -1628,7 +1638,6 @@ function AT.RankJourneyLevelingZones(areas,level,preferNearby,snapshot,slots)
         or (100+2.8*level*level)
     local workAnchor=18+level*.44
     for _,a in ipairs(areas or {}) do
-        a.offerComparison,a.payoutComparison,a.nextLevelComparison,a.slotComparison=nil,nil,nil,nil
         local n=a.kind=="zone" and #(a.rows or {}) or 0
         if n>0 then
             -- Actual offers and historical leads are different decisions.
