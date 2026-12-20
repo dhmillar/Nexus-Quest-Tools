@@ -1,5 +1,5 @@
 ## Quest Tracking
-- Ctrl-click a quest in Quest Search to add or remove its chain from Tracking Order. You can start from a turned-in quest when its chain has an unfinished step. Later steps keep the chain’s priority.
-- The two ready-to-turn-in Redridge steps in The True Masters now also appear in Rank Quest’s Redridge log, without changing their original quest-log grouping.
+- A tracked quest chain keeps its number when a different chain is finished or removed. Its next active quest inherits that number, and the slot stays visible while you wait to pick up the next step.
+- `/at order` shows the active steps or the known next quest instead of the already turned-in starting quest.
 
-Verified with the bundled True Masters data and offline Quest Search and Quest Log regression tests. This release does not change walking-route support.
+Tested offline through Quest Search, the floating Quest Log, and the native number badge using bundled quest data. No walking-route behavior changed.
