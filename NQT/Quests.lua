@@ -127,12 +127,19 @@ end
 local function orderFamily(anchor)
     if runtime.orderOwner~=AT.char then runtime.orderOwner,runtime.orderFamilies=AT.char,{} end
     local family=runtime.orderFamilies[anchor]
-    if family then return family[1],family[2] end
-    local resolver=AT.GetTrackingOrderChain
-    local list,closed=call(resolver,anchor)
-    if type(list)~="table" or list[1]~=anchor or #list>32 then return {anchor},false end
-    for _,q in ipairs(list) do if not validID(q) then return {anchor},false end end
-    if closed==true or #list>1 then runtime.orderFamilies[anchor]={list,closed==true} end
+    if family and family[2] then return family[1],true end
+    local now=call(GetTime)
+    local usableTime=finite(now) and now>=0
+    if family and usableTime and family[3] and now>=family[3] and now-family[3]<2 then
+        return family[1],false
+    end
+    local list,closed=call(AT.GetTrackingOrderChain,anchor)
+    local valid=type(list)=="table" and list[1]==anchor and #list<=32
+    if valid then for _,q in ipairs(list) do if not validID(q) then valid=false;break end end end
+    if not valid then list,closed={anchor},false end
+    -- Missing class/race evidence can resolve after login. Memoize incomplete
+    -- chains only briefly so they can gain newly proven steps without relogging.
+    runtime.orderFamilies[anchor]={list,closed==true,usableTime and now or nil}
     return list,closed==true
 end
 

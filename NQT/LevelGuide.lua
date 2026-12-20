@@ -1768,26 +1768,38 @@ local function completedQuestIDs(exactNativeParent,introIDs,introPaid)
     local lookup={}
     local native=safe(Q and Q.GetAllCompletedQuestIDs)
     local exactNativePaid
-    if type(native)=="table" then
+    local nativeComplete=type(native)=="table"
+    if nativeComplete then
         for k,v in pairs(native) do
-            if positive(v) then
+            local index=positive(k) and k%1==0
+            local valueID=positive(v) and v%1==0
+            if index and valueID then
                 lookup[v]=true
-                if v==exactNativeParent and positive(k) and k%1==0 then exactNativePaid=true end
-                if introIDs and introIDs[v] and positive(k) and k%1==0 then introPaid[v]=true end
-            elseif plain(v) and v==true and positive(k) then lookup[k]=true end
+                if v==exactNativeParent then exactNativePaid=true end
+                if introIDs and introIDs[v] then introPaid[v]=true end
+            elseif index and plain(v) and type(v)=="boolean" then
+                if v then lookup[k]=true end
+            else nativeComplete=false end
         end
     end
     local legacy={}
     local returned=safe(_G.GetQuestsCompleted,legacy)
     local function addLegacy(records)
+        local complete=true
         for k,v in pairs(records) do
             local id=plain(k) and tonumber(k)
-            if positive(id) and plain(v) and (v==true or v==1 or v==id) then lookup[id]=true end
+            if positive(id) and id%1==0 and plain(v) then
+                if v==true or v==1 or v==id then lookup[id]=true
+                elseif v~=false and v~=0 then complete=false end
+            else complete=false end
         end
+        return complete
     end
-    addLegacy(legacy)
-    if type(returned)=="table" and returned~=legacy then addLegacy(returned) end
-    return lookup,type(native)=="table" or type(returned)=="table" or next(legacy)~=nil,exactNativePaid
+    local legacyComplete=addLegacy(legacy) and (returned==legacy or next(legacy)~=nil)
+    if type(returned)=="table" and returned~=legacy and addLegacy(returned) then legacyComplete=true end
+    -- Individual validated positives survive a partial or unreadable result.
+    -- Unless at least one whole packet was readable, omissions stay unknown.
+    return lookup,nativeComplete or legacyComplete,exactNativePaid
 end
 local completionOwner,completionGUID,completionWitnesses
 local newGossipOffer
@@ -19338,13 +19350,19 @@ render=function(reopenArt,searchMapPayout)
         dest=pickupProof and pickupProof.kind=="point" and {map=pickupProof.map,x=pickupProof.x,y=pickupProof.y,
             name=pickupProof.actor,entity=pickupProof.entity,nativeStart=true} or nil
         local area=pickupProof and field(mapInfo(pickupProof.map),"name")
+        area=validName(area) and area or nil
         local actor=pickupProof and pickupProof.actor or selectedQuest.journeyLiveOfferActor
-        location=pickupProof and pickupProof.kind=="lead" and ("Recorded lead in "..area..". Confirm the offer before traveling.")
-            or dest and ("Pick up before starting: "..startDescription(dest))
-            or area and ((validName(actor) and ("Ask "..actor.." in "..area) or "Pickup area: "..area)..". Exact position not verified.")
-            or selectedStart and selectedStart.carried and startDescription(selectedStart)
-            or validName(actor) and ("Ask "..actor..". No verified pickup map.")
-            or "No verified pickup map. Check the quest giver before entering."
+        if pickupProof and pickupProof.kind=="lead" then
+            location=area and ("Recorded lead in "..area..". Confirm the offer before traveling.")
+                or validName(actor) and ("Recorded lead: "..actor..". Pickup map not verified.")
+                or "Recorded lead. Pickup map not verified."
+        else
+            location=dest and ("Pick up before starting: "..startDescription(dest))
+                or area and ((validName(actor) and ("Ask "..actor.." in "..area) or "Pickup area: "..area)..". Exact position not verified.")
+                or selectedStart and selectedStart.carried and startDescription(selectedStart)
+                or validName(actor) and ("Ask "..actor..". No verified pickup map.")
+                or "No verified pickup map. Check the quest giver before entering."
+        end
     end
     local exteriorBrowse=selectedHeld and field(selectedQuest,"dungeonExteriorPhase")
     if selectedHeld and selectedQuest.dungeonRepeatCycle then
