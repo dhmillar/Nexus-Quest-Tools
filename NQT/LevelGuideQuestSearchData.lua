@@ -764,6 +764,7 @@ function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantX
     if not plain(limit) or type(limit)~="number" or limit~=limit or limit<1 then limit=40 end
     offset=math.min(100000,math.floor(offset));limit=math.min(100,math.floor(limit))
     local bands={{},{},{},{}}
+    local pageEnd=offset+limit
     local total,primaryTotal=0,0
     local terms={}
     for t in normalized:gmatch("%S+") do terms[#terms+1]=t end
@@ -779,18 +780,25 @@ function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantX
         elseif literal then if row.id==literal then score=1 end
         elseif normalized~="" then
             if row.normalized==normalized then score=1
-            elseif row.normalized:sub(1,#normalized)==normalized then score=2
-            elseif row.normalized:find(normalized,1,true) then score=3
             else
-                local all=true
-                for _,t in ipairs(terms) do if not row.normalized:find(t,1,true) then all=false;break end end
-                if all and #terms>0 then score=4 end
+                local at=row.normalized:find(normalized,1,true)
+                if at then score=at==1 and 2 or 3
+                elseif #terms>1 then
+                    -- A one-word query already failed the same literal search.
+                    local all=true
+                    for _,t in ipairs(terms) do if not row.normalized:find(t,1,true) then all=false;break end end
+                    if all then score=4 end
+                end
             end
         end
         if score then
             total=total+1
             if not zoneKey or row.zoneKey==zoneKey then primaryTotal=primaryTotal+1 end
-            local b=bands[score];b[#b+1]=row
+            local b=bands[score]
+            -- No row past this point in the same score band can reach
+            -- the requested page, even if all higher bands are empty.
+            -- Keep auditing all matches for counts, progress and XP.
+            if #b<pageEnd then b[#b+1]=row end
             if matched then matched[#matched+1]=row.id end
         end
     end

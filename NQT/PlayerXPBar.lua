@@ -15,41 +15,42 @@ local function percent(value, maximum)
 end
 
 local watchVisibility
-local function xpTarget(manager)
-    local function find(bar, identified)
-        if not bar or (not identified and not bar.isExpBar) or not bar.IsVisible then return end
-        watchVisibility(bar)
-        if not bar:IsVisible() then return end
-        local layer = bar.OverlayFrame or bar
-        local native = layer.Text or bar.TextString
-        if not native and bar == MainMenuExpBar then native = MainMenuExpBarText end
-        if not native and bar.StatusBar then native = bar.StatusBar.TextString end
-        if native and native.GetAlpha and native.SetAlpha and layer.CreateFontString then
-            return bar, layer, native
-        end
+local function findXPBar(bar, identified)
+    if not bar or (not identified and not bar.isExpBar) or not bar.IsVisible then return end
+    watchVisibility(bar)
+    if not bar:IsVisible() then return end
+    local layer = bar.OverlayFrame or bar
+    local native = layer.Text or bar.TextString
+    if not native and bar == MainMenuExpBar then native = MainMenuExpBarText end
+    if not native and bar.StatusBar then native = bar.StatusBar.TextString end
+    if native and native.GetAlpha and native.SetAlpha and layer.CreateFontString then
+        return bar, layer, native
     end
+end
 
+local managerBarKeys = {"bars", "barFrames"}
+local function xpTarget(manager)
     if manager then
         local enum = StatusTrackingBarInfo and StatusTrackingBarInfo.BarsEnum
         local index = enum and enum.Experience
         for _, container in ipairs(manager.barContainers or {}) do
             local shown = container.GetShownBar and container:GetShownBar()
-            local a,b,c = find(shown)
+            local a,b,c = findXPBar(shown)
             if a then return a,b,c end
             if index and container.bars then
-                a,b,c = find(container.bars[index],true)
+                a,b,c = findXPBar(container.bars[index],true)
                 if a then return a,b,c end
             end
         end
-        for _, key in ipairs({"bars", "barFrames"}) do
+        for _, key in ipairs(managerBarKeys) do
             local bars = manager[key]
             if bars then
                 if index then
-                    local a,b,c = find(bars[index],true)
+                    local a,b,c = findXPBar(bars[index],true)
                     if a then return a,b,c end
                 end
                 for _, bar in pairs(bars) do
-                    local a,b,c = find(bar)
+                    local a,b,c = findXPBar(bar)
                     if a then return a,b,c end
                 end
             end
@@ -57,20 +58,20 @@ local function xpTarget(manager)
         if manager.GetChildren then
             local children = {manager:GetChildren()}
             for _, frame in ipairs(children) do
-                local a,b,c = find(frame)
+                local a,b,c = findXPBar(frame)
                 if a then return a,b,c end
                 if frame.GetChildren then
                     for _, bar in ipairs({frame:GetChildren()}) do
-                        a,b,c = find(bar)
+                        a,b,c = findXPBar(bar)
                         if a then return a,b,c end
                     end
                 end
             end
         end
     end
-    local a,b,c = find(MainMenuExpBar,true)
+    local a,b,c = findXPBar(MainMenuExpBar,true)
     if a then return a,b,c end
-    return find(ExpBar,true)
+    return findXPBar(ExpBar,true)
 end
 
 local labels = setmetatable({}, {__mode="k"})
