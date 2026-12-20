@@ -1,212 +1,117 @@
---- a/NQT/FlightCountdown.lua
-+++ b/NQT/FlightCountdown.lua
-@@ -17,7 +17,10 @@
-     return type(n) == "number" and n > 0 and n <= 10000000 and n == math.floor(n)
- end
- local function clock()
--    return safe(GetTimePreciseSec) or safe(GetTime)
-+    local t = safe(GetTimePreciseSec)
-+    if type(t) == "number" and t >= 0 and t < math.huge then return t end
-+    t = safe(GetTime)
-+    if type(t) == "number" and t >= 0 and t < math.huge then return t end
- end
- local function onTaxi()
-     return safe(UnitOnTaxi, "player")
-@@ -360,6 +363,11 @@
-     if not t or not enabled() then endTrip(); return end
-     local taxi = onTaxi()
-     local initialPaint
-+    if not trip and pending and t < pending.at then
-+        -- A backwards clock invalidates the pending request's time window.
-+        -- Still show elapsed time when native taxi status proves boarding.
-+        pending, dormant, unidentifiedAt = nil, nil, t
-+    end
-     if not trip and not pending then
-         if not unidentifiedAt or t-unidentifiedAt>6 or taxi==false then endTrip(); return end
-         if taxi~=true then return end
-@@ -378,14 +386,27 @@
-         -- The clock is monotonic. Confirmation comes only from a true taxi state.
-         trip = pending
-         unidentifiedAt=nil
--        trip.since = trip.lostAt or t
--        initialPaint = trip.lostAt
-+        local lostAt = trip.lostAt
-+        if lostAt and (lostAt < trip.at or lostAt > t) then lostAt = nil end
-+        trip.since = lostAt or t
-+        initialPaint = lostAt
-         trip.confirmed = true
--        if trip.observed then
--            local _, currentBoost = speed()
--            if currentBoost ~= trip.boost or faction() ~= trip.side then
--                trip.key, trip.observed = nil, nil
-+        if not trip.cancelled then
-+            -- Click and confirmed boarding can be separated by an addon
-+            -- prompt. Bind the duration and recording key to departure.
-+            local factor, boost = speed()
-+            if faction() == trip.side then
-+                trip.factor, trip.boost = factor, boost
-+                local chain = trip.chain
-+                trip.key = trip.side and factor and chain and id(tonumber(build))
-+                    and table.concat({build, trip.side, boost, chain}, ":") or nil
-+                local profile = trip.key and trip.profiles and trip.profiles[boost]
-+                trip.observed = profile and profile.chain == chain and profile or nil
-+            else
-+                trip.key, trip.observed, trip.pooled, trip.legEstimate = nil, nil, nil, nil
-+                trip.factor, trip.boost = nil, nil
-             end
-+            trip.profiles, trip.chain = nil, nil
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -1768,26 +1768,38 @@
+     local lookup={}
+     local native=safe(Q and Q.GetAllCompletedQuestIDs)
+     local exactNativePaid
+-    if type(native)=="table" then
++    local nativeComplete=type(native)=="table"
++    if nativeComplete then
+         for k,v in pairs(native) do
+-            if positive(v) then
++            local index=positive(k) and k%1==0
++            local valueID=positive(v) and v%1==0
++            if index and valueID then
+                 lookup[v]=true
+-                if v==exactNativeParent and positive(k) and k%1==0 then exactNativePaid=true end
+-                if introIDs and introIDs[v] and positive(k) and k%1==0 then introPaid[v]=true end
+-            elseif plain(v) and v==true and positive(k) then lookup[k]=true end
++                if v==exactNativeParent then exactNativePaid=true end
++                if introIDs and introIDs[v] then introPaid[v]=true end
++            elseif index and plain(v) and type(v)=="boolean" then
++                if v then lookup[k]=true end
++            else nativeComplete=false end
          end
-         if not trip.cancelled then trip.duration, trip.community, trip.observedETA, trip.timingKind = lookup(trip) end
-         pending = nil
-@@ -455,6 +476,9 @@
+     end
+     local legacy={}
+     local returned=safe(_G.GetQuestsCompleted,legacy)
+     local function addLegacy(records)
++        local complete=true
+         for k,v in pairs(records) do
+             local id=plain(k) and tonumber(k)
+-            if positive(id) and plain(v) and (v==true or v==1 or v==id) then lookup[id]=true end
+-        end
+-    end
+-    addLegacy(legacy)
+-    if type(returned)=="table" and returned~=legacy then addLegacy(returned) end
+-    return lookup,type(native)=="table" or type(returned)=="table" or next(legacy)~=nil,exactNativePaid
++            if positive(id) and id%1==0 and plain(v) then
++                if v==true or v==1 or v==id then lookup[id]=true
++                elseif v~=false and v~=0 then complete=false end
++            else complete=false end
++        end
++        return complete
++    end
++    local legacyComplete=addLegacy(legacy) and (returned==legacy or next(legacy)~=nil)
++    if type(returned)=="table" and returned~=legacy and addLegacy(returned) then legacyComplete=true end
++    -- Individual validated positives survive a partial or unreadable result.
++    -- Unless at least one whole packet was readable, omissions stay unknown.
++    return lookup,nativeComplete or legacyComplete,exactNativePaid
+ end
+ local completionOwner,completionGUID,completionWitnesses
+ local newGossipOffer
+@@ -19338,13 +19350,19 @@
+         dest=pickupProof and pickupProof.kind=="point" and {map=pickupProof.map,x=pickupProof.x,y=pickupProof.y,
+             name=pickupProof.actor,entity=pickupProof.entity,nativeStart=true} or nil
+         local area=pickupProof and field(mapInfo(pickupProof.map),"name")
++        area=validName(area) and area or nil
+         local actor=pickupProof and pickupProof.actor or selectedQuest.journeyLiveOfferActor
+-        location=pickupProof and pickupProof.kind=="lead" and ("Recorded lead in "..area..". Confirm the offer before traveling.")
+-            or dest and ("Pick up before starting: "..startDescription(dest))
+-            or area and ((validName(actor) and ("Ask "..actor.." in "..area) or "Pickup area: "..area)..". Exact position not verified.")
+-            or selectedStart and selectedStart.carried and startDescription(selectedStart)
+-            or validName(actor) and ("Ask "..actor..". No verified pickup map.")
+-            or "No verified pickup map. Check the quest giver before entering."
++        if pickupProof and pickupProof.kind=="lead" then
++            location=area and ("Recorded lead in "..area..". Confirm the offer before traveling.")
++                or validName(actor) and ("Recorded lead: "..actor..". Pickup map not verified.")
++                or "Recorded lead. Pickup map not verified."
++        else
++            location=dest and ("Pick up before starting: "..startDescription(dest))
++                or area and ((validName(actor) and ("Ask "..actor.." in "..area) or "Pickup area: "..area)..". Exact position not verified.")
++                or selectedStart and selectedStart.carried and startDescription(selectedStart)
++                or validName(actor) and ("Ask "..actor..". No verified pickup map.")
++                or "No verified pickup map. Check the quest giver before entering."
++        end
+     end
+     local exteriorBrowse=selectedHeld and field(selectedQuest,"dungeonExteriorPhase")
+     if selectedHeld and selectedQuest.dungeonRepeatCycle then
+--- a/NQT/Quests.lua
++++ b/NQT/Quests.lua
+@@ -127,12 +127,19 @@
+ local function orderFamily(anchor)
+     if runtime.orderOwner~=AT.char then runtime.orderOwner,runtime.orderFamilies=AT.char,{} end
+     local family=runtime.orderFamilies[anchor]
+-    if family then return family[1],family[2] end
+-    local resolver=AT.GetTrackingOrderChain
+-    local list,closed=call(resolver,anchor)
+-    if type(list)~="table" or list[1]~=anchor or #list>32 then return {anchor},false end
+-    for _,q in ipairs(list) do if not validID(q) then return {anchor},false end end
+-    if closed==true or #list>1 then runtime.orderFamilies[anchor]={list,closed==true} end
++    if family and family[2] then return family[1],true end
++    local now=call(GetTime)
++    local usableTime=finite(now) and now>=0
++    if family and usableTime and family[3] and now>=family[3] and now-family[3]<2 then
++        return family[1],false
++    end
++    local list,closed=call(AT.GetTrackingOrderChain,anchor)
++    local valid=type(list)=="table" and list[1]==anchor and #list<=32
++    if valid then for _,q in ipairs(list) do if not validID(q) then valid=false;break end end end
++    if not valid then list,closed={anchor},false end
++    -- Missing class/race evidence can resolve after login. Memoize incomplete
++    -- chains only briefly so they can gain newly proven steps without relogging.
++    runtime.orderFamilies[anchor]={list,closed==true,usableTime and now or nil}
+     return list,closed==true
  end
  
- local function snapshot()
-+    -- An incomplete refresh cannot prove a slot belongs to the old board.
-+    -- A real TAXIMAP_CLOSED receipt is handled separately by take().
-+    current = nil
-     local getMap = FlightMapFrame and FlightMapFrame.GetMapID
-     local map = safe(getMap, FlightMapFrame)
-     if not id(map) then map = safe(GetTaxiMapID) end
-@@ -529,7 +553,7 @@
-     local receipt = pending
-     if not receipt and dormant then
-         t = clock()
--        if t and t - dormant.at <= 40 then receipt = dormant end
-+        if t and t >= dormant.at and t - dormant.at <= 40 then receipt = dormant end
-     end
-     if receipt then
-         -- TakeTaxiNode is a request, not a boarding receipt. A second call
-@@ -545,20 +569,15 @@
-     -- this secure post-hook; the most recent verified open/close snapshot then wins.
-     if not current or not current.closed then snapshot() end
-     local map = current
--    if not map or not map.at or (map.closed and t - map.closed > 1.5) then return end
-+    if not map or not map.at or (map.closed and (t < map.closed or t - map.closed > 1.5)) then return end
-     local dst = map.slots[slot]
-     if not (dst and dst.reachable and dst.id ~= map.origin) then return end
-     local side = faction()
--    local factor, boost = speed()
-     local profiles = observedProfiles(side, map.origin, dst.id)
-     local chain = dst.chain
-     if profiles then chain = dst.observedChain end
--    local key = side and factor and chain and id(tonumber(build))
--        and table.concat({build, side, boost, chain}, ":") or nil
--    local observed = key and profiles and profiles[boost]
--    if observed and observed.chain ~= chain then observed = nil end
-     pending = { at=t, from=map.origin, fromName=map.originName, to=dst.id, toName=dst.name,
--        side=side, factor=factor, boost=boost, key=key, observed=observed, pooled=dst.pooled, legEstimate=dst.legEstimate,
-+        side=side, profiles=profiles, chain=chain, pooled=dst.pooled, legEstimate=dst.legEstimate,
-         lostAt=onTaxi()==true and t or nil }
-     current, dormant = nil, nil
-     armTicks()
-@@ -604,22 +623,30 @@
-     elseif event == "TAXI_NODE_STATUS_CHANGED" then
-         if enabled() and current and not current.closed then snapshot() end
-     elseif event == "TAXIMAP_CLOSED" then
--        if current then current.closed = clock() end
-+        if current and not current.closed then
-+            local closed = clock()
-+            if closed then current.closed = closed else current = nil end
-+        end
-     elseif event == "PLAYER_CONTROL_LOST" then
-         if not enabled() or onTaxi() ~= true then return end
-         local t = clock()
-         if not t then return end
--        if not pending and dormant and t - dormant.at <= 40 then
-+        if not pending and dormant and t >= dormant.at and t - dormant.at <= 40 then
-             pending, dormant = dormant, nil
-             pending.at = t
-             pending.lostAt = t
-             armTicks(true)
--        elseif pending then
--            pending.lostAt = t
-+        elseif pending and t >= pending.at then
-+            -- Keep the first proven boarding. Repeated control-loss events
-+            -- must not reset the clock or shrink saved flight durations.
-+            if t >= pending.at and (not pending.lostAt or t < pending.lostAt) then
-+                pending.lostAt = t
-+            end
-             -- The secure post-hook can still report a competing request
-             -- within this same native call. Let the armed first frame draw it.
-             progress = 0.15
-         elseif not trip and not unidentifiedAt then
-+            pending = nil
-             -- A post-hook from the same native boarding call wins if it
-             -- identifies the route before the first scheduled frame.
-             unidentifiedAt=t
---- a/NQT/LevelGuideQuestSearchData.lua
-+++ b/NQT/LevelGuideQuestSearchData.lua
-@@ -996,7 +996,7 @@
-     local side=faction=="Alliance" and 1 or faction=="Horde" and 2
-     local sequence={anchor}
-     if not side or not c.byID[anchor] or c.byID[anchor].source=="internal" then return sequence,false end
--    local seen,visiting={},{}
-+    local seen,visiting,edges={},{},{}
-     local complete=true
-     local function walk(q)
-         seen[q],visiting[q]=true,true
-@@ -1015,6 +1015,7 @@
-         local nextIDs={}
-         for to in pairs(links) do nextIDs[#nextIDs+1]=to end
-         table.sort(nextIDs)
-+        edges[q]=nextIDs
-         for _,to in ipairs(nextIDs) do
-             if visiting[to] then complete=false
-             elseif not seen[to] then
-@@ -1025,7 +1026,43 @@
-         visiting[q]=nil
-     end
-     walk(anchor)
--    return sequence,complete
-+    -- Depth-first discovery can put a shared follow-up before another
-+    -- outstanding branch leading into it. Keep all slot members, but put
-+    -- reachable predecessors first. This orders display only; it does not
-+    -- infer that an alternative branch is a mandatory game prerequisite.
-+    local incoming,ordered,emitted={},{anchor},{[anchor]=true}
-+    for _,q in ipairs(sequence) do incoming[q]=0 end
-+    for _,q in ipairs(sequence) do
-+        for _,to in ipairs(edges[q] or {}) do
-+            if incoming[to]~=nil then incoming[to]=incoming[to]+1 end
-+        end
-+    end
-+    local function release(q)
-+        for _,to in ipairs(edges[q] or {}) do
-+            if incoming[to]~=nil then incoming[to]=incoming[to]-1 end
-+        end
-+    end
-+    if incoming[anchor]>0 then complete=false end
-+    release(anchor)
-+    while #ordered<#sequence do
-+        local nextID
-+        for _,q in ipairs(sequence) do
-+            if not emitted[q] and incoming[q]==0 then nextID=q;break end
-+        end
-+        if not nextID then
-+            -- Incomplete catalog evidence cannot clear the user's slot.
-+            -- Preserve discovered members even if an erroneous cycle exists.
-+            complete=false
-+            for _,q in ipairs(sequence) do
-+                if not emitted[q] then ordered[#ordered+1]=q end
-+            end
-+            break
-+        end
-+        ordered[#ordered+1]=nextID
-+        emitted[nextID]=true
-+        release(nextID)
-+    end
-+    return ordered,complete
- end
- 
- local function nativeContactWitness(q,row,side)
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2105
-+## Version: 1.5.2106
+-## Version: 1.5.2106
++## Version: 1.5.2107
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
