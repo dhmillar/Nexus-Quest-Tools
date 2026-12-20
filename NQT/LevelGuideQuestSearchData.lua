@@ -517,7 +517,7 @@ local function build()
             end
         end
     end
-    local byNode,seen,unresolved,missingChoices={},{},{},{}
+    local byNode,seen,unresolved,missingChoices,alternativesFrom={},{},{},{},{}
     local function edge(from,to,kind,group,optionSide,targetSide)
         if not id(from) or not id(to) then return end
         if from==to then unresolved[from]=true;return end
@@ -549,6 +549,11 @@ local function build()
         local e={from=from,to=to,kind=kind,group=group,optionSide=optionSide,targetSide=targetSide,
             witnessBuild=kind=="sequence" and (AT.QuestSearchPriorWitness or {})[from] or nil}
         for _,n in ipairs({from,to}) do byNode[n]=byNode[n] or {};byNode[n][#byNode[n]+1]=e end
+        if kind=="hard_any" then
+            local refs=alternativesFrom[from]
+            if not refs then refs={};alternativesFrom[from]=refs end
+            refs[#refs+1]=e
+        end
     end
     local hard={}
     local function prerequisite(from,to,k,g,optionSide,targetSide)
@@ -725,7 +730,7 @@ local function build()
             elseif id(to) and not hard[from..":"..to] then edge(from,to,"sequence") end
         end
     end
-    cache={ordered=ordered,directory=directory,byZone=byZone,byID=byID,zones=zones,byNode=byNode,related=related,unresolved=unresolved,missingChoices=missingChoices,joinedTitles=joinedTitles}
+    cache={ordered=ordered,directory=directory,byZone=byZone,byID=byID,zones=zones,byNode=byNode,alternativesFrom=alternativesFrom,related=related,unresolved=unresolved,missingChoices=missingChoices,joinedTitles=joinedTitles}
     return cache
 end
 
@@ -828,9 +833,13 @@ function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantX
         relevantEdges={}
         local included={}
         for _,id in ipairs(matched) do
-            for _,e in ipairs(c.byNode[id] or {}) do
-                if e.kind=="hard_any" and e.from==id and not included[e] then
-                    included[e]=true;relevantEdges[#relevantEdges+1]=e
+            -- Reuse the exact outbound alternatives in the same graph
+            -- insertion order. Do not traverse unrelated incoming edges or
+            -- allocate an empty adjacency list for every catalog-only row.
+            local edges=c.alternativesFrom[id]
+            if edges then
+                for _,e in ipairs(edges) do
+                    if not included[e] then included[e]=true;relevantEdges[#relevantEdges+1]=e end
                 end
             end
         end

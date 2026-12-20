@@ -9,7 +9,7 @@ local publicPaintEpoch=0
 local pump,maintain,pumpOn,timerPending
 local jobs,priority,healthWork,active={},{},{},{}
 local retries,retryFirst,retryLast={},{},{friend={},enemy={}}
-local census,censusSerial,refreshStyle
+local census,censusSerial,refreshStyle,rosterPending
 local healthReturn, healthTried={},{}
 local armingHealth
 local function newHealthBinding(u)
@@ -32,7 +32,7 @@ local function detach(q,node)
     node.prev,node.next=nil,nil
 end
 local function work()
-    local want=census~=nil or priority.first~=nil or healthWork.first~=nil
+    local want=census~=nil or rosterPending or priority.first~=nil or healthWork.first~=nil
     if want==pumpOn then return end
     pumpOn=want
     eventFrame:SetScript("OnUpdate",want and pump or nil)
@@ -793,9 +793,9 @@ local function enqueueRetry(row)
     enqueue(row.u,true)
     jobs[row.u].classRecovery=row.classRecovery
 end
-local function beginCensus(findOnly)
+local function beginCensus(findOnly,rosterOnly)
     if not findOnly then censusSerial=(censusSerial or 0)+1 end
-    census={seen={},unknown=0,total=0,id=censusSerial,findOnly=findOnly}
+    census={seen={},unknown=0,total=0,id=censusSerial,findOnly=findOnly,rosterOnly=rosterOnly}
 end
 function AT.RefreshFriendlyDisplay()
     if not eventFrame then return end
@@ -832,7 +832,7 @@ function AT.RefreshFriendlyDisplay()
     setEvent("PLAYER_TARGET_CHANGED",show)
     setEvent("UPDATE_MOUSEOVER_UNIT",show)
     if not show then
-        census=nil
+        census,rosterPending=nil,nil
         priority,healthWork,jobs={},{},{}
         retryFirst,retryLast,retries={},{friend={},enemy={}},{}
         waiting,waitingWork={},{}
@@ -841,7 +841,7 @@ function AT.RefreshFriendlyDisplay()
         work()
         return
     end
-    -- Settings/world/roster changes share one census. Clear an area or
+    -- Settings/world changes share one census. Clear an area or
     -- mode that's intentionally disabled immediately; style the next
     -- visible state on the same bounded queue as native add events.
     if not friendlyHere then waiting,waitingWork={},{} end
@@ -859,7 +859,11 @@ function AT.RefreshFriendlyDisplay()
 end
 local function censusOwner(c,p,u)
     local f=visual[u]
-    if not f or f.plate~=p or not c.findOnly and f.generation~=c.id then enqueue(u,true,not f) end
+    if not f or f.plate~=p or not c.findOnly and f.generation~=c.id then enqueue(u,true,not f)
+    elseif c.rosterOnly and (not available(p) or mode(u,p)~=current[u]
+        or f.guid and safe(UnitGUID,u)~=f.guid) then
+        enqueue(u,true)
+    end
 end
 local function scanCensus(c)
     if not c.plates then
@@ -974,6 +978,11 @@ maintain=function()
     end
 end
 pump=function()
+    -- Roster batches coalesce behind any established discovery/settings sweep.
+    if not census and rosterPending then
+        rosterPending=nil
+        if friendOn() and outdoor() then beginCensus(true,true) end
+    end
     local start=safe(debugprofilestop)
     local function spent()
         local now=start and safe(debugprofilestop)
@@ -1060,9 +1069,15 @@ function AT.InitFriendlyDisplay()
             end
             return
         end
-        if e=="PLAYER_ENTERING_WORLD" or e=="PLAYER_REGEN_ENABLED" or e=="GROUP_ROSTER_UPDATE" then
+        if e=="GROUP_ROSTER_UPDATE" then
+            -- Recheck disposition and rediscover newly eligible tokens; don't
+            -- invalidate health gauges or lay out every unchanged player.
+            if friendOn() and outdoor() then rosterPending=true;work() end
+            return
+        end
+        if e=="PLAYER_ENTERING_WORLD" or e=="PLAYER_REGEN_ENABLED" then
             if e=="PLAYER_ENTERING_WORLD" then
-                census=nil;observedTokenLimit=60
+                census,rosterPending=nil,nil;observedTokenLimit=60
                 attachStockWitness()
             end
             AT.RefreshFriendlyDisplay();return

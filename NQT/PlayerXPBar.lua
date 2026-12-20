@@ -75,6 +75,7 @@ end
 
 local labels = setmetatable({}, {__mode="k"})
 local anchors = setmetatable({}, {__mode="k"})
+local paint = setmetatable({}, {__mode="k"})
 local editedNative, originalAlpha, shownLabel
 local pending
 local function queueRefresh()
@@ -112,7 +113,7 @@ local function restore()
     if shownLabel then shownLabel:Hide() end
     if editedNative then
         -- Do not undo a newer alpha owned by another addon.
-        if editedNative:GetAlpha() == 0 then editedNative:SetAlpha(originalAlpha) end
+        if number(editedNative:GetAlpha()) == 0 then editedNative:SetAlpha(originalAlpha) end
     end
     editedNative, originalAlpha, shownLabel = nil, nil, nil
 end
@@ -170,22 +171,31 @@ function AT.RefreshPlayerXPBar()
     end
     local size = math_max(8,math_min(28,math_floor((number(db.playerXPPercentSize) or 12)+0.5)))
     local font = native.GetFont and native:GetFont() or STANDARD_TEXT_FONT
-    if not font or font == "" or label:SetFont(font,size,"OUTLINE")==false then
+    if issecretvalue and issecretvalue(font) or type(font)~="string" or font=="" then
         restore();return
     end
-    local nativeAlpha
-    if editedNative ~= native then
-        restore()
-        nativeAlpha = native:GetAlpha()
-        editedNative, originalAlpha = native, nativeAlpha
-    else
-        nativeAlpha = native:GetAlpha()
-        if nativeAlpha ~= 0 then originalAlpha = nativeAlpha end
+    local state=paint[label]
+    if not state then state={};paint[label]=state end
+    if state.font~=font or state.size~=size then
+        if label:SetFont(font,size,"OUTLINE")==false then restore();return end
+        state.font,state.size=font,size
     end
-    label:SetText(shownPercent .. "%")
-    if nativeAlpha ~= 0 then native:SetAlpha(0) end
-    label:Show()
-    shownLabel = label
+    local nativeAlpha=number(native:GetAlpha())
+    if nativeAlpha==nil then restore();return end
+    if editedNative~=native then
+        restore()
+        editedNative,originalAlpha=native,nativeAlpha
+    elseif nativeAlpha~=0 then originalAlpha=nativeAlpha end
+    -- Stock can replace the overlay layer while keeping the same text
+    -- region. Retire our old label without releasing that region's lease.
+    if shownLabel and shownLabel~=label then shownLabel:Hide() end
+    if state.percent~=shownPercent then
+        label:SetText(shownPercent .. "%")
+        state.percent=shownPercent
+    end
+    if nativeAlpha~=0 then native:SetAlpha(0) end
+    if shownLabel~=label or not label.IsShown or not label:IsShown() then label:Show() end
+    shownLabel=label
 end
 
 events=CreateFrame("Frame")
