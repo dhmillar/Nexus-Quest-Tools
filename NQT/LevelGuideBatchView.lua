@@ -2887,11 +2887,14 @@ function AT.GetLevelingCatalogComparison(area,level)
     end
     return c
 end
--- When the game has not supplied local offers, keep its recorded leads
--- visible beside the confirmed off-zone pick without changing either rank.
-function AT.GetLevelingCurrentZoneScoutAlternative(selected,areas,s)
+-- A readable zone can still have no confirmed pickup. Preserve an
+-- inspect-only local catalog option beside the off-zone recommendation.
+function AT.GetLevelingCurrentZoneScoutAlternative(selected,areas,s,alternate)
     local stamp=s and s.levelingOfferIdentity
-    if not (s and s.localStarterUnreadable==true and s.historyLoaded==true
+    local pending=s and s.localStarterUnreadable==true
+    local checked=s and s.localStarterReadable==true
+    if not (s and (pending or checked and not (alternate and AT.HasLiveLevelingZonePlan(alternate)))
+        and not (pending and checked) and s.historyLoaded==true
         and id(s.level) and s.level<60 and s.level==read(UnitLevel,"player")
         and id(s.currentMap) and s.rawPlayerMap==s.currentMap and s.currentPlaceID=="zone:"..s.currentMap
         and read(C_Map and C_Map.GetBestMapForUnit,"player")==s.currentMap
@@ -2906,7 +2909,7 @@ function AT.GetLevelingCurrentZoneScoutAlternative(selected,areas,s)
         if a.id==s.currentPlaceID and a.map==s.currentMap and a.kind=="zone" and a.here
             and a.prospects and a.confirmed==0 and safeTitle(a.name) then
             local c=AT.GetLevelingCatalogComparison(a,s.level)
-            if c.starts>0 then return a,c.starts end
+            if c.starts>0 then return a,c.starts,pending and "pending" or "checked" end
             return
         end
     end
@@ -7045,11 +7048,23 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
                 and src.offerMap==e.map and q.journeyOffers
                 and q.journeyOffers[src.offerPlaceID]=="map_offer"
         end
+        local localScout,scoutCount,scoutState
+        if not (self.preview or self.followHere or self.chosen or self.chapterRun or self.reading
+            or self.focusStamp or self.roadbook or self.pickupHandoff) then
+            localScout,scoutCount,scoutState=AT.GetLevelingCurrentZoneScoutAlternative(a,frame.levelingProspectAreas,w.result,alt)
+        end
+        -- A confirmed off-zone offer is not evidence that traveling beats
+        -- the local catalog. Never relabel a focused, followed or manual plan.
+        local checkedRemote=localScout and scoutState=="checked" and rank==1
+            and cap and cap>0 and exteriorScene==w.result.currentMap and e.map==a.map
+            and not (reading or selected or direct or deliberate or self.focus or self.legChoice or self.localPickup
+                or e.directActor or item.fee or item.crossChartWork or item.partyDeferred)
+            and item.actionable and item.action=="pick_up"
         local bandText=id(a.lo) and id(a.hi) and ("  /  Lv %d-%d"):format(a.lo,a.hi) or ""
         local scope=self.chosen and self.chosen.id==a.id and self.chosen.scope
         local mode=item.fee and "FEE PREVIEW" or a.confirmed==0 and "SCOUT PREVIEW" or self.preview and "PREVIEW" or self.followHere and "LOCAL"
             or scope=="quick_level" and "NEXT LEVEL PLAN" or scope=="sustained" and "SUSTAINED PLAN"
-            or self.chosen and self.chosen.id==a.id and "USING PLAN" or coldRemote and "PICKUP OPTION" or "RECOMMENDED"
+            or self.chosen and self.chosen.id==a.id and "USING PLAN" or (coldRemote or checkedRemote) and "PICKUP OPTION" or "RECOMMENDED"
         label(self.rank,self,60,8,split-76,16,mode..(rank>0 and a.confirmed>0 and "   #"..rank or "")..bandText)
         label(self.zone,self,59,25,split-75,30,a.name)
         local starts,chains=0,0
@@ -7081,7 +7096,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local verb=(item.fee and "Confirmed offer in " or item.actionable and "Travel to " or "Recorded lead in ")..(e.hub and (e.hub..", ") or "")..e.place
         local point=e.directActor and "Offer open" or e.coords or "Area only"
         local travel=e.directActor or at and (e.hub or e.place) or verb
-        if coldRemote then
+        if coldRemote or checkedRemote then
             local place=(e.hub and (e.hub..", ") or "")..e.place
             local confirmed="Confirmed pickup in "..place
             -- Stay within the existing leg width without another font read.
@@ -7178,7 +7193,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
                 info="Local offers unverified"
             end
         end
-        if coldRemote then info="Local offers not verified" end
+        if coldRemote then info="Local offers not verified"
+        elseif checkedRemote then info="No local pickup confirmed" end
         label(self.compass,self,12,foot-25,left-22,18,
             alternate and "Area only   /   No verified route" or info.."   /   Not a walking route")
         local top=bodyTop+(short and 7 or 13)
@@ -7532,11 +7548,6 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             nextEntry and (nextEntry.item.giver or nextEntry.place) or "Check for follow-ups",
             groupHere and not shared and ((1+#groupHere).." pickups before leaving")
                 or nextEntry and ((nextEntry.item.actionable and "" or "Check: ")..nextEntry.item.name) or "Updates as offers change",nextEntry~=nil)
-        local localScout,scoutCount
-        if not (self.preview or self.followHere or self.chosen or self.chapterRun or self.reading
-            or self.focusStamp or self.roadbook or self.pickupHandoff) then
-            localScout,scoutCount=AT.GetLevelingCurrentZoneScoutAlternative(a,frame.levelingProspectAreas,w.result)
-        end
         alt=localScout or alt
         self.alternate=alt
         -- Compare #2 is a plan teaser. Only split exact mixed offers; the
@@ -7544,7 +7555,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local optionTag,optionBody
         if localScout then
             optionTag="LOCAL QUEST LEADS  >"
-            optionBody=("%d recorded / offers not loaded"):format(scoutCount)
+            optionBody=(scoutState=="pending" and "%d recorded / offers not loaded"
+                or "%d recorded / none confirmed"):format(scoutCount)
         elseif alt and not AT.HasLiveLevelingZonePlan(alt) then
             if AT.LevelingPartyDeferredArea(alt) then
                 local _,_,_,_,groups=AT.GetLevelingPartyPlanEvidence(alt)

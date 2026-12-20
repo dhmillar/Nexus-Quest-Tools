@@ -84,7 +84,8 @@ local function itemStarter(q,result,liveRow,reason,who)
         build=tonumber(build)
     end
     local locale=call(GetLocale)
-    if not (side and version=="1.60.1" and (build==71139 or build==71309 or build==71346)
+    local currentOnly=build==71542
+    if not (side and version=="1.60.1" and (currentOnly or build==71139 or build==71309 or build==71346)
         and (locale=="enUS" or locale=="enGB")) then return end
     local raw=get(AT.LevelGuideItemStarts,q)
     local witness=get(get(AT.NQTDB,"ItemStarterWitnesses"),q)
@@ -110,11 +111,18 @@ local function itemStarter(q,result,liveRow,reason,who)
         and id(reported) and reported==get(liveRow,"journeyCarriedStartItem")
         and (not signed or reported==signed) and (not rawItem or reported==rawItem)
         and call(AT.RecheckLevelGuideCarriedStarter,q,reported)==true
+    -- The current build can prove an exact starter in a bag now. It does
+    -- not authenticate historical drops, coordinates, or known non-carried items.
+    if currentOnly and not carried then return end
     if not signed and carried then signed=reported end
     if not signed or rawItem and signed~=rawItem then return end
     local name=text(call(C_Item and C_Item.GetItemNameByID,signed)) or text(get(AT.ForeverQuestItemNames,signed))
         or ("Item #%d"):format(signed)
     local sources={}
+    if currentOnly then
+        local slots=call(AT.GetLevelGuideFreeSlots,C_QuestLog,result)
+        return {id=signed,name=name,sources=sources,carried=true,space=not not id(slots)}
+    end
     local label=text(get(witness,4))
     local area=text(get(witness,5))
     if id(get(witness,1))==signed and (get(witness,2)==1 or get(witness,2)==2) and label then

@@ -6324,6 +6324,8 @@ function AT.BuildLevelGuide(playerLevel,size)
         -- missing local POI evidence are different comparison inputs.
         localStarterUnreadable=currentArea and currentArea.kind=="zone" and rawCurrent==currentMap
             and not (plain(currentPOIs) and type(currentPOIs)=="table") or nil,
+        localStarterReadable=currentArea and currentArea.kind=="zone" and rawCurrent==currentMap
+            and plain(currentPOIs) and type(currentPOIs)=="table" or nil,
         atlasObjectCaption=fieldPoints.atlasObjectCaption and fieldPoints.objectStep and not (held[fieldPoints.objectStep[2]]
             or accepted[fieldPoints.objectStep[2]] or listedQuestIDs[fieldPoints.objectStep[2]] or hiddenQuestIDs[fieldPoints.objectStep[2]]
             or field(fieldPoints.duplicateListedQuestIDs,fieldPoints.objectStep[2])) and fieldPoints.atlasObjectCaption or nil,
