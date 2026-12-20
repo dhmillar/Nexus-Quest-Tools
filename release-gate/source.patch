@@ -1,171 +1,149 @@
-diff -ru a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
---- a/NQT/LevelGuide.lua	2026-12-20 05:45:33.626350728 -0500
-+++ b/NQT/LevelGuide.lua	2026-12-20 05:45:22.944493634 -0500
-@@ -10629,7 +10629,7 @@
-     end
-     local info=location or startDescription(q.giver)
-     if dossier then
--        panel.start:SetText(dossier.status.."\n"..dossier.xp)
-+        panel.start:SetText(dossier.status..(dossier.variantLabel and "  /  "..dossier.variantLabel or "").."\n"..dossier.xp)
-         local pickup=AT.GetDungeonDossierPickupText(dossier.places[w.dungeonDossierChoice],dossier.reason,dossier.itemStarter)
-         if chainView then
-             local chain=dossier.chain
-@@ -21810,7 +21810,12 @@
-                     if w.partyMenu then w.partyMenu:Hide() end
-                     if w.scaleMenu then w.scaleMenu:Hide() end
-                     w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
--                    if w.batchView:ShowTopZones() then render() end
-+                    if w.batchView:ShowTopZones() then
-+                        render()
-+                    else
-+                        -- Preserve the active view; never show an old ranking as refreshed.
-+                        w.headerSub:SetText("Top 10 could not refresh. Click Top 10 Zones to retry.")
-+                    end
-                 end)
-                 w.sectionNav:Attach(w.rankTab,"rank","Top 10 Zones","Compare areas",2)
-             end
-diff -ru a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
---- a/NQT/LevelGuideBatchView.lua	2026-12-20 05:45:33.630350701 -0500
-+++ b/NQT/LevelGuideBatchView.lua	2026-12-20 05:45:22.945329815 -0500
-@@ -2887,6 +2887,30 @@
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -6324,6 +6324,8 @@
+         -- missing local POI evidence are different comparison inputs.
+         localStarterUnreadable=currentArea and currentArea.kind=="zone" and rawCurrent==currentMap
+             and not (plain(currentPOIs) and type(currentPOIs)=="table") or nil,
++        localStarterReadable=currentArea and currentArea.kind=="zone" and rawCurrent==currentMap
++            and plain(currentPOIs) and type(currentPOIs)=="table" or nil,
+         atlasObjectCaption=fieldPoints.atlasObjectCaption and fieldPoints.objectStep and not (held[fieldPoints.objectStep[2]]
+             or accepted[fieldPoints.objectStep[2]] or listedQuestIDs[fieldPoints.objectStep[2]] or hiddenQuestIDs[fieldPoints.objectStep[2]]
+             or field(fieldPoints.duplicateListedQuestIDs,fieldPoints.objectStep[2])) and fieldPoints.atlasObjectCaption or nil,
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -2887,11 +2887,14 @@
      end
      return c
  end
-+-- When the game has not supplied local offers, keep its recorded leads
-+-- visible beside the confirmed off-zone pick without changing either rank.
-+function AT.GetLevelingCurrentZoneScoutAlternative(selected,areas,s)
-+    local stamp=s and s.levelingOfferIdentity
-+    if not (s and s.localStarterUnreadable==true and s.historyLoaded==true
-+        and id(s.level) and s.level<60 and s.level==read(UnitLevel,"player")
-+        and id(s.currentMap) and s.rawPlayerMap==s.currentMap and s.currentPlaceID=="zone:"..s.currentMap
-+        and read(C_Map and C_Map.GetBestMapForUnit,"player")==s.currentMap
-+        and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
-+        and stamp and stamp.owner==AT.char and stamp.guid and stamp.guid==characterKey()
-+        and stamp.level==s.level and stamp.rawMapID==s.currentMap
-+        and (stamp.faction=="Alliance" or stamp.faction=="Horde")
-+        and stamp.faction==read(UnitFactionGroup,"player")
-+        and selected and selected.kind=="zone" and id(selected.map)
-+        and selected.map~=s.currentMap and not selected.firstHere and AT.HasLiveLevelingZonePlan(selected)) then return end
-+    for _,a in ipairs(areas or {}) do
-+        if a.id==s.currentPlaceID and a.map==s.currentMap and a.kind=="zone" and a.here
-+            and a.prospects and a.confirmed==0 and safeTitle(a.name) then
-+            local c=AT.GetLevelingCatalogComparison(a,s.level)
-+            if c.starts>0 then return a,c.starts end
-+            return
+--- When the game has not supplied local offers, keep its recorded leads
+--- visible beside the confirmed off-zone pick without changing either rank.
+-function AT.GetLevelingCurrentZoneScoutAlternative(selected,areas,s)
++-- A readable zone can still have no confirmed pickup. Preserve an
++-- inspect-only local catalog option beside the off-zone recommendation.
++function AT.GetLevelingCurrentZoneScoutAlternative(selected,areas,s,alternate)
+     local stamp=s and s.levelingOfferIdentity
+-    if not (s and s.localStarterUnreadable==true and s.historyLoaded==true
++    local pending=s and s.localStarterUnreadable==true
++    local checked=s and s.localStarterReadable==true
++    if not (s and (pending or checked and not (alternate and AT.HasLiveLevelingZonePlan(alternate)))
++        and not (pending and checked) and s.historyLoaded==true
+         and id(s.level) and s.level<60 and s.level==read(UnitLevel,"player")
+         and id(s.currentMap) and s.rawPlayerMap==s.currentMap and s.currentPlaceID=="zone:"..s.currentMap
+         and read(C_Map and C_Map.GetBestMapForUnit,"player")==s.currentMap
+@@ -2906,7 +2909,7 @@
+         if a.id==s.currentPlaceID and a.map==s.currentMap and a.kind=="zone" and a.here
+             and a.prospects and a.confirmed==0 and safeTitle(a.name) then
+             local c=AT.GetLevelingCatalogComparison(a,s.level)
+-            if c.starts>0 then return a,c.starts end
++            if c.starts>0 then return a,c.starts,pending and "pending" or "checked" end
+             return
+         end
+     end
+@@ -7045,11 +7048,23 @@
+                 and src.offerMap==e.map and q.journeyOffers
+                 and q.journeyOffers[src.offerPlaceID]=="map_offer"
+         end
++        local localScout,scoutCount,scoutState
++        if not (self.preview or self.followHere or self.chosen or self.chapterRun or self.reading
++            or self.focusStamp or self.roadbook or self.pickupHandoff) then
++            localScout,scoutCount,scoutState=AT.GetLevelingCurrentZoneScoutAlternative(a,frame.levelingProspectAreas,w.result,alt)
 +        end
-+    end
-+end
- -- This receipt compares observations, not a second score. If the
- -- current zone has no recommended start, show "none confirmed", never
- -- "no quests exist" or "the character has completed the zone".
-@@ -7508,11 +7532,20 @@
++        -- A confirmed off-zone offer is not evidence that traveling beats
++        -- the local catalog. Never relabel a focused, followed or manual plan.
++        local checkedRemote=localScout and scoutState=="checked" and rank==1
++            and cap and cap>0 and exteriorScene==w.result.currentMap and e.map==a.map
++            and not (reading or selected or direct or deliberate or self.focus or self.legChoice or self.localPickup
++                or e.directActor or item.fee or item.crossChartWork or item.partyDeferred)
++            and item.actionable and item.action=="pick_up"
+         local bandText=id(a.lo) and id(a.hi) and ("  /  Lv %d-%d"):format(a.lo,a.hi) or ""
+         local scope=self.chosen and self.chosen.id==a.id and self.chosen.scope
+         local mode=item.fee and "FEE PREVIEW" or a.confirmed==0 and "SCOUT PREVIEW" or self.preview and "PREVIEW" or self.followHere and "LOCAL"
+             or scope=="quick_level" and "NEXT LEVEL PLAN" or scope=="sustained" and "SUSTAINED PLAN"
+-            or self.chosen and self.chosen.id==a.id and "USING PLAN" or coldRemote and "PICKUP OPTION" or "RECOMMENDED"
++            or self.chosen and self.chosen.id==a.id and "USING PLAN" or (coldRemote or checkedRemote) and "PICKUP OPTION" or "RECOMMENDED"
+         label(self.rank,self,60,8,split-76,16,mode..(rank>0 and a.confirmed>0 and "   #"..rank or "")..bandText)
+         label(self.zone,self,59,25,split-75,30,a.name)
+         local starts,chains=0,0
+@@ -7081,7 +7096,7 @@
+         local verb=(item.fee and "Confirmed offer in " or item.actionable and "Travel to " or "Recorded lead in ")..(e.hub and (e.hub..", ") or "")..e.place
+         local point=e.directActor and "Offer open" or e.coords or "Area only"
+         local travel=e.directActor or at and (e.hub or e.place) or verb
+-        if coldRemote then
++        if coldRemote or checkedRemote then
+             local place=(e.hub and (e.hub..", ") or "")..e.place
+             local confirmed="Confirmed pickup in "..place
+             -- Stay within the existing leg width without another font read.
+@@ -7178,7 +7193,8 @@
+                 info="Local offers unverified"
+             end
+         end
+-        if coldRemote then info="Local offers not verified" end
++        if coldRemote then info="Local offers not verified"
++        elseif checkedRemote then info="No local pickup confirmed" end
+         label(self.compass,self,12,foot-25,left-22,18,
+             alternate and "Area only   /   No verified route" or info.."   /   Not a walking route")
+         local top=bodyTop+(short and 7 or 13)
+@@ -7532,11 +7548,6 @@
              nextEntry and (nextEntry.item.giver or nextEntry.place) or "Check for follow-ups",
              groupHere and not shared and ((1+#groupHere).." pickups before leaving")
                  or nextEntry and ((nextEntry.item.actionable and "" or "Check: ")..nextEntry.item.name) or "Updates as offers change",nextEntry~=nil)
-+        local localScout,scoutCount
-+        if not (self.preview or self.followHere or self.chosen or self.chapterRun or self.reading
-+            or self.focusStamp or self.roadbook or self.pickupHandoff) then
-+            localScout,scoutCount=AT.GetLevelingCurrentZoneScoutAlternative(a,frame.levelingProspectAreas,w.result)
-+        end
-+        alt=localScout or alt
+-        local localScout,scoutCount
+-        if not (self.preview or self.followHere or self.chosen or self.chapterRun or self.reading
+-            or self.focusStamp or self.roadbook or self.pickupHandoff) then
+-            localScout,scoutCount=AT.GetLevelingCurrentZoneScoutAlternative(a,frame.levelingProspectAreas,w.result)
+-        end
+         alt=localScout or alt
          self.alternate=alt
          -- Compare #2 is a plan teaser. Only split exact mixed offers; the
-         -- explicit zone preview still reports every available pickup.
+@@ -7544,7 +7555,8 @@
          local optionTag,optionBody
--        if alt and not AT.HasLiveLevelingZonePlan(alt) then
-+        if localScout then
-+            optionTag="LOCAL QUEST LEADS  >"
-+            optionBody=("%d recorded / offers not loaded"):format(scoutCount)
-+        elseif alt and not AT.HasLiveLevelingZonePlan(alt) then
+         if localScout then
+             optionTag="LOCAL QUEST LEADS  >"
+-            optionBody=("%d recorded / offers not loaded"):format(scoutCount)
++            optionBody=(scoutState=="pending" and "%d recorded / offers not loaded"
++                or "%d recorded / none confirmed"):format(scoutCount)
+         elseif alt and not AT.HasLiveLevelingZonePlan(alt) then
              if AT.LevelingPartyDeferredArea(alt) then
                  local _,_,_,_,groups=AT.GetLevelingPartyPlanEvidence(alt)
-                 optionTag="GROUP OFFER  >"
-diff -ru a/NQT/LevelGuideDungeonQuestDetail.lua b/NQT/LevelGuideDungeonQuestDetail.lua
---- a/NQT/LevelGuideDungeonQuestDetail.lua	2026-12-20 05:45:33.634760610 -0500
-+++ b/NQT/LevelGuideDungeonQuestDetail.lua	2026-12-20 05:45:22.946400394 -0500
-@@ -624,7 +624,9 @@
-     if chainEarned then
-         for k,amount in pairs(chainEarned) do chainEarned[k]=showXP(amount).." XP earned" end
+--- a/NQT/LevelGuideDungeonQuestDetail.lua
++++ b/NQT/LevelGuideDungeonQuestDetail.lua
+@@ -84,7 +84,8 @@
+         build=tonumber(build)
      end
--    return {id=quest,focus=node.id,node=node,root=root,chain=chain,places=places,reason=cache.reason,
-+    local variant=get(place,"id")=="dungeon:blackmaw hold" and get(node,"source")~="archive" and not restricted
-+        and call(AT.GetQuestCatalogVariantLabel,node.id,node.title) or nil
-+    return {id=quest,focus=node.id,node=node,root=root,chain=chain,places=places,reason=cache.reason,variantLabel=variant,
-         itemStarter=item,recordedContact=contactText,status=status,focusPhase=phase,xp=xp,
-         chainEarned=chainEarned,chainEarnedPage=earned and earned.page}
- end
-diff -ru a/NQT/LevelGuideQuestSearch.lua b/NQT/LevelGuideQuestSearch.lua
---- a/NQT/LevelGuideQuestSearch.lua	2026-12-20 05:45:33.638805274 -0500
-+++ b/NQT/LevelGuideQuestSearch.lua	2026-12-20 05:45:22.946449862 -0500
-@@ -2199,7 +2199,7 @@
-             if q and GameTooltip then
-                 local orderHint=type(AT.ChangeQuestTrackingOrderFromSearch)=="function"
-                     and "\nCtrl-click to add or remove this chain in Tracking Order (must be active or have a known unfinished step)." or ""
--                tip(self,q.title,q.zoneLabel.."  /  #"..q.id..witness(q)..orderHint)
-+                tip(self,q.title,(q.variantLabel and q.variantLabel.."  /  " or "")..q.zoneLabel.."  /  #"..q.id..witness(q)..orderHint)
-                 hoveredRecordRow=self
-             end
-         end)
-@@ -2402,7 +2402,7 @@
-                 local group=s(raw.zoneKey,nil) or (idOf(raw.zoneKey) and raw.zoneKey) or "unknown"
-                 picks[#picks+1]={id=raw.id,title=s(raw.title,("Quest #%d"):format(raw.id)),zoneKey=group,
-                     source=s(raw.source,nil),observedBuild=idOf(raw.observedBuild),zoneLabel=s(raw.zoneLabel,"Unknown area"),level=idOf(raw.level),
--                    factionLabel=s(raw.factionLabel,nil),branchFaction=s(raw.branchFaction,nil),
-+                    factionLabel=s(raw.factionLabel,nil),branchFaction=s(raw.branchFaction,nil), variantLabel=s(raw.variantLabel,nil),
-                     completed=raw.completed==true,currentPaidRepeat=raw.currentPaidRepeat==true or nil}
-             end
-             if #picks>=self.resultCap then break end
-@@ -2511,7 +2511,12 @@
-                 local badge=hit.completed and 94 or 0
-                 textAt(r.caption,r,9,3,width-17-badge,17,hit.title)
-                 local zoneText=priorZone~=hit.zoneKey and hit.zoneLabel.."  /  " or ""
--                local meta=(hit.factionLabel and hit.factionLabel.."  /  " or "")..zoneText.."#"..hit.id..(hit.level and ("  /  Lv %d"):format(hit.level) or "")..(hit.observedBuild and "  /  Older" or "")
-+                local identity="#"..hit.id..(hit.level and ("  /  Lv %d"):format(hit.level) or "")..(hit.observedBuild and "  /  Older" or "")
-+                local meta=(hit.factionLabel and hit.factionLabel.."  /  " or "")..zoneText..identity
-+                if hit.variantLabel then
-+                    -- Put the distinguishing label and ID first at narrow widths.
-+                    meta=hit.variantLabel.."  /  "..identity..(priorZone~=hit.zoneKey and "  /  "..hit.zoneLabel or "")
-+                end
-                 local held=false
-                 if indexed and hit.source=="catalog" and not (hit.completed or hit.currentPaidRepeat)
-                     and indexed[hit.id]==hit.title then
-diff -ru a/NQT/LevelGuideQuestSearchData.lua b/NQT/LevelGuideQuestSearchData.lua
---- a/NQT/LevelGuideQuestSearchData.lua	2026-12-20 05:45:33.638922185 -0500
-+++ b/NQT/LevelGuideQuestSearchData.lua	2026-12-20 05:45:22.946552055 -0500
-@@ -729,10 +729,23 @@
-     return cache
- end
- 
-+-- Ekkal offers two distinct entries with the same title and item.
-+-- Exact quest/item records: ForeverDB and Wowhead Forever quest IDs
-+-- 97327 (initial five-pouch quest) and 96246 (reputation exchange).
-+-- Labels do not create a prerequisite, live offer, or faction restriction.
-+function AT.GetQuestCatalogVariantLabel(q,title)
-+    if not id(q) or not plain(title) or title~="Blackmaw Pouches" or (q~=97327 and q~=96246) then return end
-+    local info=field(AT.ForeverLevelGuideQuests,q)
-+    local rows=field(info,9)==title and field(info,10)
-+    local row=type(rows)=="table" and #rows==1 and rows[1]
-+    if type(row)=="table" and row[1]==2 and row[2]==273050 and row[3]==5 then
-+        return q==96246 and "Repeatable exchange" or "Intro quest"
+     local locale=call(GetLocale)
+-    if not (side and version=="1.60.1" and (build==71139 or build==71309 or build==71346)
++    local currentOnly=build==71542
++    if not (side and version=="1.60.1" and (currentOnly or build==71139 or build==71309 or build==71346)
+         and (locale=="enUS" or locale=="enGB")) then return end
+     local raw=get(AT.LevelGuideItemStarts,q)
+     local witness=get(get(AT.NQTDB,"ItemStarterWitnesses"),q)
+@@ -110,11 +111,18 @@
+         and id(reported) and reported==get(liveRow,"journeyCarriedStartItem")
+         and (not signed or reported==signed) and (not rawItem or reported==rawItem)
+         and call(AT.RecheckLevelGuideCarriedStarter,q,reported)==true
++    -- The current build can prove an exact starter in a bag now. It does
++    -- not authenticate historical drops, coordinates, or known non-carried items.
++    if currentOnly and not carried then return end
+     if not signed and carried then signed=reported end
+     if not signed or rawItem and signed~=rawItem then return end
+     local name=text(call(C_Item and C_Item.GetItemNameByID,signed)) or text(get(AT.ForeverQuestItemNames,signed))
+         or ("Item #%d"):format(signed)
+     local sources={}
++    if currentOnly then
++        local slots=call(AT.GetLevelGuideFreeSlots,C_QuestLog,result)
++        return {id=signed,name=name,sources=sources,carried=true,space=not not id(slots)}
 +    end
-+end
- local function rowCopy(x)
-     local identity=searchAttunementFaction[x.id]
-     return {id=x.id,title=x.title,zoneKey=x.zoneKey,zoneLabel=x.zoneLabel,level=x.level,source=x.source,observedBuild=x.observedBuild,
--        factionLabel=identity and identity[1]==x.title and identity[2] or nil}
-+        factionLabel=identity and identity[1]==x.title and identity[2] or nil, variantLabel=x.source=="catalog" and AT.GetQuestCatalogVariantLabel(x.id,x.title) or nil}
- end
- local searchSnapshotValid,searchListProgress,searchEarnedLedger
- function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantXP)
-diff -ru a/NQT/NQT.toc b/NQT/NQT.toc
---- a/NQT/NQT.toc	2026-12-20 05:45:33.639378720 -0500
-+++ b/NQT/NQT.toc	2026-12-20 05:45:33.600675155 -0500
+     local label=text(get(witness,4))
+     local area=text(get(witness,5))
+     if id(get(witness,1))==signed and (get(witness,2)==1 or get(witness,2)==2) and label then
+--- a/NQT/NQT.toc
++++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2094
-+## Version: 1.5.2095
+-## Version: 1.5.2095
++## Version: 1.5.2096
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
