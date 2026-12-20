@@ -7191,26 +7191,37 @@ end
 -- Keep all explicitly ordered, active player quests in one fixed section,
 -- even if the current zone, dungeon, bag-item view, or search excludes them.
 function lifecycle.partitionTrackingOrder(data,entries)
-    local rows,slots,selected={},{},{}
-    local n=call(AT.GetTrackingOrderCount)
-    if not (is(data.orderOwner,"table") and rawequal(data.orderOwner,AT.char)
-        and id(n) and n<=10 and type(AT.GetQuestOrderPosition)=="function") then return rows,entries end
-    for qid,row in pairs(data.rows) do
-        if id(qid) and qid==row.id and not (row.partyOnly or row.complete or removedQuests[qid]) then
-            local pos=call(AT.GetQuestOrderPosition,qid)
-            if id(pos) and pos<=n and not slots[pos] and call(AT.IsQuestExcluded,qid)~=true then
-                slots[pos]={row=row,kind="unassigned",indent=6,order=pos}
-                selected[qid]=true
+    local rows,selected={},{}
+    if not (is(data.orderOwner,"table") and rawequal(data.orderOwner,AT.char)) then return rows,entries,0 end
+    local slots=call(AT.GetTrackingOrderSlots)
+    if not is(slots,"table") or #slots>10 then return rows,entries,0 end
+    local owned=0
+    for _,slot in ipairs(slots) do
+        local pos=slot.position
+        if id(pos) and pos<=10 and id(slot.anchor) and is(slot.active,"table") then
+            local any=false
+            local progress=("%d/%d turned in"):format(slot.done,slot.total)
+            for _,qid in ipairs(slot.active) do
+                local row=id(qid) and data.rows[qid]
+                if row and row.id==qid and not (row.partyOnly or removedQuests[qid] or selected[qid]) then
+                    rows[#rows+1]={row=row,kind="unassigned",indent=6,order=pos,orderProgress=progress}
+                    selected[qid]=true;any=true;owned=owned+1
+                end
+            end
+            if not any then
+                local title=slot.nextID and call(Q.GetTitleForQuestID,slot.nextID)
+                if not is(title,"string") or title=="" then title=slot.nextID and ("Quest #"..slot.nextID) or "Checking chain completion" end
+                rows[#rows+1]={group={name=("#%d  %s"):format(pos,title),entries={}},
+                    chainAnchor=slot.anchor,chainOwner=data.orderOwner,chainSlot=pos,chainProgress=progress,indent=6}
             end
         end
     end
-    for pos=1,n do if slots[pos] then rows[#rows+1]=slots[pos] end end
-    if #rows==0 then return rows,entries end
+    if owned==0 then return rows,entries,owned end
     local rest={}
     for _,entry in ipairs(entries) do
         if not selected[entry.row.id] then rest[#rest+1]=entry end
     end
-    return rows,rest
+    return rows,rest,owned
 end
 
 local function arrange(freshZoneLog)
@@ -7382,8 +7393,8 @@ local function arrange(freshZoneLog)
     if automaticTurnIn then
         entries[#entries+1]={row=model.rows[automaticTurnIn],kind="unassigned"}
     end
-    local orderRows
-    orderRows,entries=lifecycle.partitionTrackingOrder(model,entries)
+    local orderRows,orderOwned
+    orderRows,entries,orderOwned=lifecycle.partitionTrackingOrder(model,entries)
     table.sort(entries,function(a,b)
         local qa,qb=a.row,b.row
         local pa,pb=questSortPriority(qa,activeID),questSortPriority(qb,activeID)
@@ -7396,7 +7407,7 @@ local function arrange(freshZoneLog)
     hud.zoneName:SetText(searching and "Search Results" or allZones and "All Zones" or (selected and selected.name or "Finding your zone"))
     local groupWord=(selectedDungeon or currentDungeonView) and "dungeon" or "zone"
     local progress,completed={},{}
-    local owned=#orderRows
+    local owned=orderOwned
     for _,e in ipairs(entries) do
         -- Completed means this character can turn it in, even if a party
         -- member is still working on it. Never show a party row twice.
@@ -7510,8 +7521,14 @@ local function arrange(freshZoneLog)
             shownGroups=shownGroups+1
             local branch=hud.branches[shownGroups]
             if not branch then
-                branch=button(hud.content,"",0,0,outerWidth,23,function(self)
-                    if not self.branchKey then return end
+                branch=button(hud.content,"",0,0,outerWidth,23,function(self,mouseButton)
+                    if self.chainAnchor then
+                        if mouseButton=="RightButton" and rawequal(self.chainOwner,AT.char) then
+                            call(AT.RemoveQuestTrackingOrderSlot,self.chainAnchor,self.chainSlot)
+                        end
+                        return
+                    end
+                    if mouseButton~="LeftButton" or not self.branchKey then return end
                     if itemSearchQuestID then
                         itemSearchCollapsed[self.branchKey]=not itemSearchCollapsed[self.branchKey]
                         stopQuestHover()
@@ -7525,20 +7542,20 @@ local function arrange(freshZoneLog)
                     stopQuestHover()
                     arrange()
                 end)
-                branch:RegisterForClicks("LeftButtonUp")
+                branch:RegisterForClicks("LeftButtonUp","RightButtonUp")
                 branch.label:ClearAllPoints();branch.label:SetPoint("LEFT",9,0);branch.label:SetWordWrap(false)
                 branch.total=text(branch,"GameFontDisableSmall");branch.total:SetPoint("RIGHT",-8,0)
                 hud.branches[shownGroups]=branch
             end
-            branch.branchKey=e.stateKey
+            branch.branchKey,branch.chainAnchor,branch.chainOwner,branch.chainSlot=e.stateKey,e.chainAnchor,e.chainOwner,e.chainSlot
             local indent=e.indent or 0
             local branchWidth=outerWidth-indent
             branch:ClearAllPoints();branch:SetPoint("TOPLEFT",hud.content,"TOPLEFT",indent,-yOffset)
             branch:SetSize(branchWidth,23+offset)
-            branch.label:SetWidth(math.max(60,branchWidth-52))
+            branch.label:SetWidth(math.max(60,branchWidth-(e.chainAnchor and 166 or 52)))
             branch.label:SetText((not e.stateKey and "" or e.closed and "+  " or "-  ")..e.group.name)
             branch.label:SetTextColor(unpack(a.accent))
-            branch.total:SetText(tostring(#e.group.entries))
+            branch.total:SetText(e.chainProgress and (e.chainProgress.."  |  Right-click to remove") or tostring(#e.group.entries))
             applyTypography(branch.label,a,10,"GameFontHighlightSmall")
             applyTypography(branch.total,a,10,"GameFontDisableSmall")
             if a.map then color(branch.fill,.30,.19,.085,.93) else color(branch.fill,.075,.10,.12,.82) end
@@ -7656,6 +7673,7 @@ local function arrange(freshZoneLog)
                 b.detail:SetTextColor(.63,.79,.82)
             end
             if e.priorityGroup then detail=detail and (detail.."  |  "..e.priorityGroup) or e.priorityGroup end
+            if e.orderProgress then detail=detail and (detail.."  |  "..e.orderProgress) or e.orderProgress end
             b.detail:SetText(detail or "")
             b.detail:SetShown(detail~=nil)
             b.badge:SetText(statusTag)
@@ -7694,7 +7712,10 @@ local function arrange(freshZoneLog)
         row.qid,row.item.link,row.clockEligible=nil,nil,nil
         row:Hide()
     end
-    for n=shownGroups+1,#hud.branches do hud.branches[n].branchKey=nil;hud.branches[n]:Hide() end
+    for n=shownGroups+1,#hud.branches do
+        local branch=hud.branches[n]
+        branch.branchKey,branch.chainAnchor,branch.chainOwner,branch.chainSlot=nil,nil,nil,nil;branch:Hide()
+    end
     setExtent(hud.scroll,hud.content,yOffset)
     lifecycle.clockViewport()
     arrangeZonesMenu(a,offset,allZones,itemCount)

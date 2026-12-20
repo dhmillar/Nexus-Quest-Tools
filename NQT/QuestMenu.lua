@@ -1405,7 +1405,7 @@ function AT.OpenRankQuestMenu(owner,id,controls)
             end))
         end
         root:CreateButton(textFor(id),live(function() AT.ToggleQuestExcluded(id);controls.refresh() end))
-        if AT.GetQuestOrderPosition(id) or (not blocked and not excluded and not menuCall(AT.IsQuestReadyForTurnIn,id)) then
+        if AT.GetQuestOrderPosition(id) or (not blocked and not excluded) then
             root:CreateButton(orderLabel(id),live(function()
                 if AT.GetQuestOrderPosition(id) or not failed() then changeOrder(id);controls.refresh() end
             end))

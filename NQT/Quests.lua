@@ -97,17 +97,68 @@ local function trackingOrder()
     return AT.char.trackingOrder
 end
 
+local function orderFamily(anchor)
+    if runtime.orderOwner~=AT.char then runtime.orderOwner,runtime.orderFamilies=AT.char,{} end
+    local family=runtime.orderFamilies[anchor]
+    if family then return family[1],family[2] end
+    local resolver=AT.GetTrackingOrderChain
+    local list,closed=call(resolver,anchor)
+    if type(list)~="table" or list[1]~=anchor or #list>32 then return {anchor},false end
+    for _,q in ipairs(list) do if not validID(q) then return {anchor},false end end
+    if closed==true or #list>1 then runtime.orderFamilies[anchor]={list,closed==true} end
+    return list,closed==true
+end
+
+local function orderTurnedIn(q,onQuest)
+    if onQuest==true then return false end
+    local paid=field(AT.char,"trackingOrderPaid")
+    return field(paid,q)==true or call(Q and Q.IsQuestFlaggedCompleted,q)==true
+end
+
+local function orderSlot(anchor,wantDisplay)
+    local ids,closed=orderFamily(anchor)
+    local nextID,routeID,done,active= nil,nil,0,wantDisplay and {} or nil
+    for _,q in ipairs(ids) do
+        local held=call(Q and Q.IsOnQuest,q)
+        if orderTurnedIn(q,held) then done=done+1
+        else
+            nextID=nextID or q
+            if held==true and not AT.IsQuestExcluded(q) then
+                if active then active[#active+1]=q end
+                if not routeID and not completed(q) then routeID=q end
+            end
+        end
+    end
+    return closed and done==#ids,routeID,nextID,done,#ids,active
+end
+
 function AT.GetQuestOrderPosition(id)
     local order = trackingOrder()
     if not order or not validID(id) then return end
-    for i = 1, math.min(#order, ORDER_LIMIT) do
-        if order[i] == id then return i end
+    for i=1,math.min(#order,ORDER_LIMIT) do
+        local anchor=order[i]
+        if anchor==id then return i end
+        if validID(anchor) then
+            for _,q in ipairs(orderFamily(anchor)) do if q==id then return i end end
+        end
     end
 end
 
 function AT.GetTrackingOrderCount()
-    local order = trackingOrder()
-    return order and math.min(#order, ORDER_LIMIT) or 0
+    local order=trackingOrder()
+    return order and math.min(#order,ORDER_LIMIT) or 0
+end
+
+function AT.GetTrackingOrderSlots()
+    local rows,order={},trackingOrder()
+    for i=1,order and math.min(#order,ORDER_LIMIT) or 0 do
+        local anchor=order[i]
+        if validID(anchor) then
+            local finished,_,nextID,done,total,active=orderSlot(anchor,true)
+            if not finished then rows[#rows+1]={position=i,anchor=anchor,nextID=nextID,done=done,total=total,active=active} end
+        end
+    end
+    return rows
 end
 
 local function orderChanged(explicit)
@@ -119,51 +170,80 @@ local function orderChanged(explicit)
     if AT.RefreshTrackingOrderHUD then AT.RefreshTrackingOrderHUD() end
 end
 
+local function clearUnusedPaid()
+    local paid=field(AT.char,"trackingOrderPaid")
+    if type(paid)~="table" then return end
+    for q in pairs(paid) do if not AT.GetQuestOrderPosition(q) then paid[q]=nil end end
+end
+
 function AT.ResetTrackingOrder()
     if type(AT.char) ~= "table" then return false end
-    AT.char.trackingOrder = {}
-    AT.char.questOrderPaused = nil
+    AT.char.trackingOrder={}
+    AT.char.trackingOrderPaid=nil
+    AT.char.questOrderPaused=nil
+    orderChanged(true)
+    return true
+end
+
+function AT.RemoveQuestTrackingOrderSlot(anchor,position)
+    local order=trackingOrder()
+    if not order or not validID(anchor) or not validID(position) or position>ORDER_LIMIT
+        or order[position]~=anchor then return false end
+    table.remove(order,position)
+    AT.char.questOrderPaused=nil
+    clearUnusedPaid()
     orderChanged(true)
     return true
 end
 
 function AT.ToggleQuestTrackingOrder(id)
     local order = trackingOrder()
-    if not order or not validID(id) then return false, "invalid" end
-    local position = AT.GetQuestOrderPosition(id)
+    if not order or not validID(id) then return false,"invalid" end
+    local position=AT.GetQuestOrderPosition(id)
     if position then
-        table.remove(order, position)
-        AT.char.questOrderPaused = nil
-        orderChanged(true)
-        return true, "removed"
+        return AT.RemoveQuestTrackingOrderSlot(order[position],position),"removed"
     end
-    if AT.IsQuestExcluded(id) then return false, "excluded" end
-    if completed(id) then return false, "complete" end
-    if call(Q and Q.IsOnQuest, id) == false then return false, "invalid" end
-    if #order >= ORDER_LIMIT then return false, "full" end
-    order[#order + 1] = id
-    AT.char.questOrderPaused = nil
+    if AT.IsQuestExcluded(id) then return false,"excluded" end
+    local held=call(Q and Q.IsOnQuest,id)
+    if held~=true then
+        if not orderTurnedIn(id,held) then return false,"invalid" end
+        local finished,_,remaining=orderSlot(id)
+        if finished or not remaining then return false,"complete" end
+    end
+    local covered={}
+    for _,q in ipairs(orderFamily(id)) do covered[q]=true end
+    local existing
+    for i=1,math.min(#order,ORDER_LIMIT) do
+        if covered[order[i]] then
+            if existing then return false,"linked" end
+            existing=i
+        end
+    end
+    if existing then order[existing]=id
+    else
+        if #order>=ORDER_LIMIT then return false,"full" end
+        order[#order+1]=id
+    end
+    AT.char.questOrderPaused=nil
     orderChanged(true)
-    return true, "added", AT.GetQuestOrderPosition(id)
+    return true,"added",AT.GetQuestOrderPosition(id)
 end
 
 local function nextOrderedQuest()
-    local order = trackingOrder()
+    local order=trackingOrder()
     if not order then return end
     local changed,head
-    for i = math.min(#order, ORDER_LIMIT), 1, -1 do
-        local id = order[i]
-        if not validID(id) or AT.IsQuestExcluded(id) or completed(id) then
-            table.remove(order, i)
-            changed = true
-        elseif call(Q.IsOnQuest, id) ~= false then
-            head=id
-        end
-        -- A transient unavailable log row cannot delete a saved slot.
-        -- The existing paid/removed quest events retire it permanently.
+    for i=math.min(#order,ORDER_LIMIT),1,-1 do
+        local anchor=order[i]
+        local done,active
+        if validID(anchor) then done,active=orderSlot(anchor) end
+        if not validID(anchor) or done then
+            table.remove(order,i);changed=true
+        elseif active then head=active end
     end
-    if changed then orderChanged() end
+    if changed then clearUnusedPaid();orderChanged() end
     if not order[1] then AT.char.questOrderPaused=nil end
+    runtime.orderNav=head
     if not AT.char.questOrderPaused then return head end
 end
 local function getSuper()
@@ -1216,11 +1296,11 @@ function AT.GetQuestNavigationID()
     local manual=AT.GetQuestHUDManualFocus()
     if manual then return manual,"hud" end
     local order = trackingOrder()
-    for i=1,order and not AT.char.questOrderPaused and math.min(#order, ORDER_LIMIT) or 0 do
-        local id = order[i]
-        if validID(id) and not AT.IsQuestExcluded(id) and not completed(id)
-            and call(Q.IsOnQuest,id) ~= false then return id,"order" end
-    end
+    local ordered=runtime.orderNav
+    if order and #order>0 and not AT.char.questOrderPaused and rawequal(runtime.orderOwner,AT.char)
+        and validID(ordered) and not AT.IsQuestExcluded(ordered)
+        and call(Q.IsOnQuest,ordered)==true and not completed(ordered)
+        and AT.GetQuestOrderPosition(ordered) then return ordered,"order" end
     if AT.db.autoFocus then
         -- Blizzard can choose a new SuperTrackedQuest automatically after
         -- an old watch is cleared. That is not a manual cross-zone choice.
@@ -4280,15 +4360,14 @@ local function schedule(delay,playerChartEvent,readyHandoff)
     else apply() end
 end
 
-function AT.ForgetRemovedQuest(id)
+function AT.ForgetRemovedQuest(id,paid)
     forgetTurnInMap(id)
     if not validID(id) then return end
     local changed
-    local order=trackingOrder()
-    if order then
-        for i=#order,1,-1 do
-            if order[i]==id then table.remove(order,i);changed=true end
-        end
+    if paid==true and AT.GetQuestOrderPosition(id) then
+        if type(AT.char.trackingOrderPaid)~="table" then AT.char.trackingOrderPaid={} end
+        AT.char.trackingOrderPaid[id]=true
+        changed=true
     end
     if id==manualHUDQuest then
         retiringManual,manualHUDQuest,manualWasReady,manualFromMap,runtime.stockHUDInk=manualHUDQuest,nil,nil,nil,nil
@@ -4406,9 +4485,13 @@ function AT.InitQuests()
                 -- The ordinary census already reconciled this auto-only
                 -- completed departure. Do not enqueue a second scan.
                 forgetTurnInMap(id)
-            else AT.ForgetRemovedQuest(id) end
+            else AT.ForgetRemovedQuest(id,event=="QUEST_TURNED_IN") end
         else
-            if event=="QUEST_ACCEPTED" then forgetTurnInMap(id) end
+            if event=="QUEST_ACCEPTED" then
+                forgetTurnInMap(id)
+                local paid=field(AT.char,"trackingOrderPaid")
+                if type(paid)=="table" and validID(id) then paid[id]=nil end
+            end
             -- The native log can emit a burst of updates per combat or loot
             -- action. Coalesce routine updates into one proximity scan.
             local routine=event=="QUEST_LOG_UPDATE" or event=="QUEST_WATCH_UPDATE" or event=="QUEST_WATCH_LIST_CHANGED"
