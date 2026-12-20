@@ -1,7 +1,6 @@
-## Quest history and dungeon guide fixes
+## Character gear fixes
 
-- Tracking Order can recover missing quest-chain steps after the game finishes loading character information.
-- The dungeon guide no longer breaks when a historical pickup lead lacks a readable map name. Unverified leads don't add a map pin.
-- Level Guide and Quest Search keep verified completed quests but don't assume omitted quests are incomplete when the game returns unreadable history.
+- If the game does not return an equipped weapon tooltip, NQT can independently verify a missing enchant or scope from the exact equipped link. Changed, unreadable, or ambiguous gear still receives no guessed warning.
+- Already-verified item-level badges stay visible in combat for unchanged gear, even when Show Enchants is off.
 
-Validated offline against both faction catalogs. This release does not change routing or flight durations.
+Validated offline. No changes to flight times or walking routes.
