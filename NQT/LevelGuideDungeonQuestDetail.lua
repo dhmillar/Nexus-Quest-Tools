@@ -624,7 +624,9 @@ function AT.GetLevelGuideDungeonQuestDossier(cache,q,place,result,live,focus,rev
     if chainEarned then
         for k,amount in pairs(chainEarned) do chainEarned[k]=showXP(amount).." XP earned" end
     end
-    return {id=quest,focus=node.id,node=node,root=root,chain=chain,places=places,reason=cache.reason,
+    local variant=get(place,"id")=="dungeon:blackmaw hold" and get(node,"source")~="archive" and not restricted
+        and call(AT.GetQuestCatalogVariantLabel,node.id,node.title) or nil
+    return {id=quest,focus=node.id,node=node,root=root,chain=chain,places=places,reason=cache.reason,variantLabel=variant,
         itemStarter=item,recordedContact=contactText,status=status,focusPhase=phase,xp=xp,
         chainEarned=chainEarned,chainEarnedPage=earned and earned.page}
 end

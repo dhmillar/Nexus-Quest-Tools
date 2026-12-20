@@ -10629,7 +10629,7 @@ drawGuideObjectives=function(w,q,location,place,carriedWake,inspectPrePortal)
     end
     local info=location or startDescription(q.giver)
     if dossier then
-        panel.start:SetText(dossier.status.."\n"..dossier.xp)
+        panel.start:SetText(dossier.status..(dossier.variantLabel and "  /  "..dossier.variantLabel or "").."\n"..dossier.xp)
         local pickup=AT.GetDungeonDossierPickupText(dossier.places[w.dungeonDossierChoice],dossier.reason,dossier.itemStarter)
         if chainView then
             local chain=dossier.chain
@@ -21810,7 +21810,12 @@ local function buildWindow()
                     if w.partyMenu then w.partyMenu:Hide() end
                     if w.scaleMenu then w.scaleMenu:Hide() end
                     w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
-                    if w.batchView:ShowTopZones() then render() end
+                    if w.batchView:ShowTopZones() then
+                        render()
+                    else
+                        -- Preserve the active view; never show an old ranking as refreshed.
+                        w.headerSub:SetText("Top 10 could not refresh. Click Top 10 Zones to retry.")
+                    end
                 end)
                 w.sectionNav:Attach(w.rankTab,"rank","Top 10 Zones","Compare areas",2)
             end

@@ -2199,7 +2199,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             if q and GameTooltip then
                 local orderHint=type(AT.ChangeQuestTrackingOrderFromSearch)=="function"
                     and "\nCtrl-click to add or remove this chain in Tracking Order (must be active or have a known unfinished step)." or ""
-                tip(self,q.title,q.zoneLabel.."  /  #"..q.id..witness(q)..orderHint)
+                tip(self,q.title,(q.variantLabel and q.variantLabel.."  /  " or "")..q.zoneLabel.."  /  #"..q.id..witness(q)..orderHint)
                 hoveredRecordRow=self
             end
         end)
@@ -2402,7 +2402,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                 local group=s(raw.zoneKey,nil) or (idOf(raw.zoneKey) and raw.zoneKey) or "unknown"
                 picks[#picks+1]={id=raw.id,title=s(raw.title,("Quest #%d"):format(raw.id)),zoneKey=group,
                     source=s(raw.source,nil),observedBuild=idOf(raw.observedBuild),zoneLabel=s(raw.zoneLabel,"Unknown area"),level=idOf(raw.level),
-                    factionLabel=s(raw.factionLabel,nil),branchFaction=s(raw.branchFaction,nil),
+                    factionLabel=s(raw.factionLabel,nil),branchFaction=s(raw.branchFaction,nil), variantLabel=s(raw.variantLabel,nil),
                     completed=raw.completed==true,currentPaidRepeat=raw.currentPaidRepeat==true or nil}
             end
             if #picks>=self.resultCap then break end
@@ -2511,7 +2511,12 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                 local badge=hit.completed and 94 or 0
                 textAt(r.caption,r,9,3,width-17-badge,17,hit.title)
                 local zoneText=priorZone~=hit.zoneKey and hit.zoneLabel.."  /  " or ""
-                local meta=(hit.factionLabel and hit.factionLabel.."  /  " or "")..zoneText.."#"..hit.id..(hit.level and ("  /  Lv %d"):format(hit.level) or "")..(hit.observedBuild and "  /  Older" or "")
+                local identity="#"..hit.id..(hit.level and ("  /  Lv %d"):format(hit.level) or "")..(hit.observedBuild and "  /  Older" or "")
+                local meta=(hit.factionLabel and hit.factionLabel.."  /  " or "")..zoneText..identity
+                if hit.variantLabel then
+                    -- Put the distinguishing label and ID first at narrow widths.
+                    meta=hit.variantLabel.."  /  "..identity..(priorZone~=hit.zoneKey and "  /  "..hit.zoneLabel or "")
+                end
                 local held=false
                 if indexed and hit.source=="catalog" and not (hit.completed or hit.currentPaidRepeat)
                     and indexed[hit.id]==hit.title then

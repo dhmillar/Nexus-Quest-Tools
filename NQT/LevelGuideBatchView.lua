@@ -2887,6 +2887,30 @@ function AT.GetLevelingCatalogComparison(area,level)
     end
     return c
 end
+-- When the game has not supplied local offers, keep its recorded leads
+-- visible beside the confirmed off-zone pick without changing either rank.
+function AT.GetLevelingCurrentZoneScoutAlternative(selected,areas,s)
+    local stamp=s and s.levelingOfferIdentity
+    if not (s and s.localStarterUnreadable==true and s.historyLoaded==true
+        and id(s.level) and s.level<60 and s.level==read(UnitLevel,"player")
+        and id(s.currentMap) and s.rawPlayerMap==s.currentMap and s.currentPlaceID=="zone:"..s.currentMap
+        and read(C_Map and C_Map.GetBestMapForUnit,"player")==s.currentMap
+        and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
+        and stamp and stamp.owner==AT.char and stamp.guid and stamp.guid==characterKey()
+        and stamp.level==s.level and stamp.rawMapID==s.currentMap
+        and (stamp.faction=="Alliance" or stamp.faction=="Horde")
+        and stamp.faction==read(UnitFactionGroup,"player")
+        and selected and selected.kind=="zone" and id(selected.map)
+        and selected.map~=s.currentMap and not selected.firstHere and AT.HasLiveLevelingZonePlan(selected)) then return end
+    for _,a in ipairs(areas or {}) do
+        if a.id==s.currentPlaceID and a.map==s.currentMap and a.kind=="zone" and a.here
+            and a.prospects and a.confirmed==0 and safeTitle(a.name) then
+            local c=AT.GetLevelingCatalogComparison(a,s.level)
+            if c.starts>0 then return a,c.starts end
+            return
+        end
+    end
+end
 -- This receipt compares observations, not a second score. If the
 -- current zone has no recommended start, show "none confirmed", never
 -- "no quests exist" or "the character has completed the zone".
@@ -7508,11 +7532,20 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             nextEntry and (nextEntry.item.giver or nextEntry.place) or "Check for follow-ups",
             groupHere and not shared and ((1+#groupHere).." pickups before leaving")
                 or nextEntry and ((nextEntry.item.actionable and "" or "Check: ")..nextEntry.item.name) or "Updates as offers change",nextEntry~=nil)
+        local localScout,scoutCount
+        if not (self.preview or self.followHere or self.chosen or self.chapterRun or self.reading
+            or self.focusStamp or self.roadbook or self.pickupHandoff) then
+            localScout,scoutCount=AT.GetLevelingCurrentZoneScoutAlternative(a,frame.levelingProspectAreas,w.result)
+        end
+        alt=localScout or alt
         self.alternate=alt
         -- Compare #2 is a plan teaser. Only split exact mixed offers; the
         -- explicit zone preview still reports every available pickup.
         local optionTag,optionBody
-        if alt and not AT.HasLiveLevelingZonePlan(alt) then
+        if localScout then
+            optionTag="LOCAL QUEST LEADS  >"
+            optionBody=("%d recorded / offers not loaded"):format(scoutCount)
+        elseif alt and not AT.HasLiveLevelingZonePlan(alt) then
             if AT.LevelingPartyDeferredArea(alt) then
                 local _,_,_,_,groups=AT.GetLevelingPartyPlanEvidence(alt)
                 optionTag="GROUP OFFER  >"

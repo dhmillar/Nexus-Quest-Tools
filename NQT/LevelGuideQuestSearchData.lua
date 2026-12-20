@@ -729,10 +729,23 @@ local function build()
     return cache
 end
 
+-- Ekkal offers two distinct entries with the same title and item.
+-- Exact quest/item records: ForeverDB and Wowhead Forever quest IDs
+-- 97327 (initial five-pouch quest) and 96246 (reputation exchange).
+-- Labels do not create a prerequisite, live offer, or faction restriction.
+function AT.GetQuestCatalogVariantLabel(q,title)
+    if not id(q) or not plain(title) or title~="Blackmaw Pouches" or (q~=97327 and q~=96246) then return end
+    local info=field(AT.ForeverLevelGuideQuests,q)
+    local rows=field(info,9)==title and field(info,10)
+    local row=type(rows)=="table" and #rows==1 and rows[1]
+    if type(row)=="table" and row[1]==2 and row[2]==273050 and row[3]==5 then
+        return q==96246 and "Repeatable exchange" or "Intro quest"
+    end
+end
 local function rowCopy(x)
     local identity=searchAttunementFaction[x.id]
     return {id=x.id,title=x.title,zoneKey=x.zoneKey,zoneLabel=x.zoneLabel,level=x.level,source=x.source,observedBuild=x.observedBuild,
-        factionLabel=identity and identity[1]==x.title and identity[2] or nil}
+        factionLabel=identity and identity[1]==x.title and identity[2] or nil, variantLabel=x.source=="catalog" and AT.GetQuestCatalogVariantLabel(x.id,x.title) or nil}
 end
 local searchSnapshotValid,searchListProgress,searchEarnedLedger
 function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantXP)
