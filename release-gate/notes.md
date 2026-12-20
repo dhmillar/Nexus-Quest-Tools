@@ -1,7 +1,7 @@
-## Less work for unchanged displays
+## Quest Search and XP bar performance
 
-- The group item-level window skips repainting unchanged names, class colors, and levels. Inspection, recycled rows, and layout changes still update normally.
-- The flight timer avoids reformatting an unchanged second and rewriting an unchanged progress indicator. Arrival, countdown estimates, and other timer compatibility are unchanged.
-- Bag and merchant gear labels skip repeat text, color, and visibility writes. Changes to an item, palette, or slot still display.
+- Quest Search avoids scanning the same name twice for a one-word query.
+- Broad searches hold fewer off-page results while retaining complete totals, progress and XP summaries.
+- The XP bar reuses its lookup helpers, with no change to how it displays or restores the XP percentage.
 
-Cloud Lua regression tests passed. No live frame-rate or memory claims; walking route coverage is unchanged.
+Cloud regression coverage included 1,255 paired Quest Search results and 101 XP percentage states, plus frame replacement and fallback checks. No live performance numbers are claimed. Walking route data is unchanged.
