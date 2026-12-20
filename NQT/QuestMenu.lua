@@ -43,6 +43,12 @@ local function changeOrder(id)
     end
 end
 
+-- Explicit clicks on a validated Quest Search result use the same order path.
+function AT.ChangeQuestTrackingOrderFromSearch(id)
+    if not questMenusEnabled() or not validID(id) or not AT.char then return end
+    changeOrder(id)
+end
+
 local function orderLabel(id)
     return AT.GetQuestOrderPosition(id) and "Remove from Tracking Order" or "Add to Tracking Order"
 end

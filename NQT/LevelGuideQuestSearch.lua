@@ -2151,12 +2151,45 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         self:PaintZones()
         if zoneSearch.SetFocus then zoneSearch:SetFocus() end
     end
+    local function searchOrderModifier()
+        local ctrl=invoke(IsControlKeyDown)
+        if not payload(ctrl,"boolean") or ctrl~=true then return false end
+        local shift,alt=invoke(IsShiftKeyDown),invoke(IsAltKeyDown)
+        return (type(IsShiftKeyDown)~="function" or payload(shift,"boolean") and not shift)
+           and (type(IsAltKeyDown)~="function" or payload(alt,"boolean") and not alt)
+    end
+    local function searchOrderOwner()
+        return type(pane.owner)=="table" and rawequal(pane.owner,AT.char)
+            and s(pane.character,nil) and s(invoke(UnitGUID,"player"),nil)==pane.character
+    end
     local function newResult()
-        local f=command(left,"",function(self)
-            if not (pane.leftMode=="search" and absolute(self) and pane:IsShown() and not zoneMenu:IsShown() and self.quest) then return end
+        local f=command(left,"",function(self,mouse)
+            local receipt=self.orderPress
+            self.orderPress=nil
+            local shown=pane.leftMode=="search" and absolute(self) and pane:IsShown() and not zoneMenu:IsShown()
+            if not (shown and self.quest) then return end
+            if receipt or searchOrderModifier() then
+                if mouse=="LeftButton" and receipt and searchOrderModifier() and searchOrderOwner()
+                    and rawequal(receipt.owner,pane.owner) and receipt.guid==pane.character
+                    and rawequal(receipt.quest,self.quest) and idOf(self.quest.id)
+                    and type(AT.ChangeQuestTrackingOrderFromSearch)=="function" then
+                    hideTip(self)
+                    AT.ChangeQuestTrackingOrderFromSearch(self.quest.id)
+                end
+                return
+            end
             hideTip(self)
             pane:Select(self.quest)
         end)
+        f:SetScript("OnMouseDown",function(self,mouse)
+            self.orderPress=nil
+            if mouse~="LeftButton" or not searchOrderModifier() then return end
+            if pane.leftMode=="search" and absolute(self) and pane:IsShown() and not zoneMenu:IsShown()
+                and searchOrderOwner() and self.quest and idOf(self.quest.id) then
+                self.orderPress={quest=self.quest,owner=pane.owner,guid=pane.character}
+            end
+        end)
+        f:SetScript("OnHide",function(self) self.orderPress=nil end)
         f.caption:SetJustifyH("LEFT")
         f.meta=font(f,"",muted)
         f.completedMark=font(f,"",completedGreen);f.completedMark:SetJustifyH("RIGHT")
@@ -2164,7 +2197,9 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         f:SetScript("OnEnter",function(self)
             local q=self.quest
             if q and GameTooltip then
-                tip(self,q.title,q.zoneLabel.."  /  #"..q.id..witness(q))
+                local orderHint=type(AT.ChangeQuestTrackingOrderFromSearch)=="function"
+                    and "\nCtrl-click to add or remove this chain in Tracking Order (must be active or have a known unfinished step)." or ""
+                tip(self,q.title,q.zoneLabel.."  /  #"..q.id..witness(q)..orderHint)
                 hoveredRecordRow=self
             end
         end)

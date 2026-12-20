@@ -486,10 +486,12 @@ function lifecycle.dungeonCollectionRetreated(row,entry,dungeon)
         and rawequal(AT.char,owner) and rawequal(AT.db,settings) and Q==C_QuestLog and lifecycle.wants()
 end
 -- A map for the current quest step is not necessarily its log category.
--- Only these two audited Alliance steps have their actionable work in
--- Stormwind. Use the published, verified receiver row as
--- zone-membership evidence, not as a pin, route, or live NPC availability.
+-- Audited Alliance routes have positive evidence for a local step.
+-- The Redridge NPC Reference rows are only eligible for native-ready
+-- delivery turn-ins. This affects zone membership, never pins or GPS.
 lifecycle.verifiedDisplayStages={
+    [4183]={map=1433,npc=344,access=1,faction="Alliance",readyReference=true},
+    [4186]={map=1433,npc=344,access=1,faction="Alliance",readyReference=true},
     [4184]={map=1453,npc=1748,access=1,faction="Alliance"}, -- delivery
     [4185]={map=1453,npc=1748,access=1,faction="Alliance"}, -- dialogue and hand-in in the same zone
 }
@@ -506,7 +508,13 @@ function lifecycle.verifiedDisplayDestination(row,target,x,y)
     -- category or incomplete packet, by itself, does not describe a step.
     local native=zone(target)
     if native and native~=stage.map and outdoorPointInZone(target,x,y,native) then return end
-    local refs=field(AT.ForeverVerifiedEndpointReferences,row.id)
+    if stage.readyReference then
+        local ready=call(Q.ReadyForTurnIn,row.id)
+        if row.complete~=true or not is(ready,"boolean") or ready~=true then return end
+    end
+    local data=AT.ForeverVerifiedEndpointReferences
+    if stage.readyReference then data=AT.ForeverQuestNPCReferences end
+    local refs=field(data,row.id)
     local point=field(refs,1)
     if not is(refs,"table") or #refs~=1 or field(point,1)~=stage.map
         or field(point,4)~=1 or field(point,5)~=stage.npc or field(point,6)~=stage.access
