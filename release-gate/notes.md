@@ -1,7 +1,5 @@
-## Nexus Quest Tools 1.5.2090
+## Nexus Quest Tools 1.5.2091
 
-- Character: Restore **Missing Enchant** warnings for supported one-handed melee weapons (including axes, maces, and fist weapons) and ordinary two-handed melee weapons in the main hand on WoW Forever.
-- Character: A verified weapon enchant/scope warning now stays visible when combat begins even if the independent item-level badge is unavailable. Changing the item, slot, window layout, or character invalidates the cached warning. Does not infer a warning on a first open in combat.
-- Validation: Lua 5.1 syntax, 30 eligibility cases and 27 modeled character-window scenarios checked against each version; verified deterministic package. Not a live gameplay test.
-
-The centered red quest-item discard marker is not included in this release.
+- Rank Quest: Active quests in Tracking Order slots #1–#10 now stay in a dedicated section at the top of the quest log, including across zone, dungeon, and search views. A temporarily unavailable row no longer clears its saved priority slot. Remove it from Tracking Order or complete it to retire the priority; removed quests no longer appear.
+- Rank Quest: The two Stormwind-bound steps of The True Masters now also appear under Stormwind when active and supported, without taking them out of their original quest-log category. A verified conflicting live destination takes precedence over the bundled reference.
+- Lua 5.1.5 syntax, 17 tracking-order modeled checks plus both runs of the 22-case destination suite. No change to walking routes, quest pins, or Blizzard tracking rules. No live WoW gameplay test.
