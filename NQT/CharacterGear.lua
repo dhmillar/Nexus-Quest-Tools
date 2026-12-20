@@ -791,7 +791,11 @@ end
 local function enchantData(slot,id,verifyAbsence,capture)
     -- Pull the real equipped item's structured data; never touch a visible
     -- or hidden GameTooltip or compare arbitrary green text.
-    local info=safe(C_TooltipInfo and C_TooltipInfo.GetInventoryItem,"player",slot)
+    local getter=C_TooltipInfo and C_TooltipInfo.GetInventoryItem
+    if type(getter)~="function" then return end
+    local ok,info=pcall(getter,"player",slot)
+    if not ok or not plain(info) then return nil,nil,true end
+    if info==nil then return nil,nil,nil,nil,nil,true end
     local lines,reported=field(info,"lines"),field(info,"id")
     -- A competing tooltip witness may be stale during a gear swap.
     if not plain(info) or type(info)=="table" and not plain(info.id)
@@ -826,6 +830,17 @@ local function enchantData(slot,id,verifyAbsence,capture)
     end
     return #labels>0 and table.concat(labels,"\n") or nil,(n and n<=4) and n or nil,permanent,verified==true,capture and info or nil
 end
+-- A native inventory tooltip can return no rows while slot data loads.
+-- A *returned nil*, not an error/protected/stale packet, permits one
+-- alternate read of the exact current equipped weapon link.
+local function typedEmptyWeaponLink(token,slot,link,id)
+    if not (token=="MainHandSlot" or token=="SecondaryHandSlot" or token=="RangedSlot")
+        or not empty71542Payload(link) then return end
+    if safe(GetInventoryItemLink,"player",slot)~=link then return end
+    local info=safe(C_TooltipInfo and C_TooltipInfo.GetHyperlink,link)
+    if safe(GetInventoryItemLink,"player",slot)~=link then return end
+    return current71542Enchant(token,link,id,info,true)
+end
 local function itemLevelRead(requireAbsence,fn,...)
     if not requireAbsence then local value=safe(fn,...);return value end
     if type(fn)~="function" then return end
@@ -856,9 +871,9 @@ local function paintCombat(slotID)
     local receipt=renderReceipt
     local ch,character,guid=gearOwner()
     local checkLevel,checkDetail=toggles()
-    if not (receipt and checkDetail and ch and receipt.frame==ch and receipt.character==character
+    if not (receipt and (checkLevel or checkDetail) and ch and receipt.frame==ch and receipt.character==character
         and receipt.guid==guid and receipt.paper==paper and receipt.db==AT.db
-        and receipt.level==checkLevel) then hide();return end
+        and receipt.level==checkLevel and receipt.detail==checkDetail) then hide();return end
     local checked={}
     local function sameSlot(ui)
         local ok=checked[ui]
@@ -941,12 +956,12 @@ local function paint()
             local exactEmpty=strict71542 and visible[token][3] and enchant==0
             if checkLevel or rules then iLevel,noItemLevel=liveItemLevel(slot,link,checkLevel and exactEmpty) end
             if checkDetail then
-                local tooltipUncertain,typedTooltip,proof
+                local tooltipUncertain,typedTooltip,proof,inventoryNoResult
                 -- A missing optional badge cannot hide an otherwise proved warning.
                 -- Only documented no-result reads and a direct matching item link
                 -- qualify here; unreadable levels or GUID-only proof stay quiet.
                 local capture=exactEmpty and (not checkLevel or iLevel or noItemLevel)
-                label,gems,tooltipUncertain,typedTooltip,proof=enchantData(slot,id,verifyAbsence,capture)
+                label,gems,tooltipUncertain,typedTooltip,proof,inventoryNoResult=enchantData(slot,id,verifyAbsence,capture)
                 local ranged=token=="RangedSlot"
                 local scope=rules and ranged and scopeTarget(link,id,iLevel)
                 if not label and enchant and enchant>0 then label=("Enchant #%d"):format(enchant) end
@@ -965,6 +980,10 @@ local function paint()
                     missing=label and true or nil
                     -- New unbadged warnings are for the normal paper doll only.
                     -- Do not displace an existing socket note or verified hand.
+                    noLevelWarning=noItemLevel==true and missing==true
+                elseif not label and capture and inventoryNoResult and not tooltipUncertain then
+                    label,oneHand=typedEmptyWeaponLink(token,slot,link,id)
+                    missing=label and true or nil
                     noLevelWarning=noItemLevel==true and missing==true
                 end
             end
@@ -1016,13 +1035,16 @@ local function paint()
             -- Cache a proved weapon warning even when its independent iLvl
             -- badge did not resolve. Combat only reuses the same item's display.
             local weapon=token=="MainHandSlot" or token=="SecondaryHandSlot" or token=="RangedSlot"
-            ui.combatRect=(not ui.noLevelWarning or weapon) and (label or gemText or hands[token]) and geometry[token] or nil
+            -- A verified iLvl badge can retain its own unchanged slot in
+            -- combat even when Show Enchants is disabled.
+            ui.combatRect=(not ui.noLevelWarning or weapon) and (badge or label or gemText or hands[token])
+                and (geometry[token] or badge and bounds(button)) or nil
             ui.frame:Show()
     end
     if wall then packNotes(notes,native,wall,noteSize) end
-    if checkDetail and (rules or knownRules(equippedWeaponSkillBuilds)) then
+    if (checkLevel or checkDetail) and (rules or knownRules(equippedWeaponSkillBuilds)) then
         local ch,character,guid=gearOwner()
-        if ch then renderReceipt={frame=ch,character=character,guid=guid,db=AT.db,paper=paper,level=checkLevel} end
+        if ch then renderReceipt={frame=ch,character=character,guid=guid,db=AT.db,paper=paper,level=checkLevel,detail=checkDetail} end
     end
     for id in pairs(oldItems) do if not items[id] then requested[id]=nil end end
 end
