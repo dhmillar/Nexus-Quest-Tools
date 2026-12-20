@@ -1,149 +1,283 @@
+--- a/NQT/NQTDB.lua
++++ b/NQT/NQTDB.lua
+@@ -12342,14 +12342,15 @@
+ 
+ 
+ -- The packed survey family has only the verified 71139 geometry stamp.
+--- The separate experimental 71427 ordinary-grid solver never needs it.
++-- The separate 71427 ordinary-grid solver never needs it, and 71542
++-- is rejected by every consumer of this older survey family.
+ local function omitIncompatibleSurvey()
+  if type(GetBuildInfo)~="function" or type(issecretvalue)~="function" then return false end
+  local ok,exact=pcall(function()
+   local version,build=GetBuildInfo()
+   return issecretvalue(version)==false and issecretvalue(build)==false
+    and type(version)=="string" and type(build)=="string"
+-   and version=="1.60.1" and build=="71427"
++   and version=="1.60.1" and (build=="71427" or build=="71542")
+  end)
+  return ok and exact==true
+ end
+--- a/NQT/QuestStartAlert.lua
++++ b/NQT/QuestStartAlert.lua
+@@ -2,6 +2,9 @@
+ local bags, quests = C_Container, C_QuestLog
+ local pending, offers, seen, accepted = {}, {}, {}, {}
+ local counts, button, observer, active, scheduled
++local eventMode
++local alertEvents={"BAG_UPDATE_DELAYED","QUEST_ACCEPTED","QUEST_LOG_UPDATE","QUEST_DETAIL",
++    "PLAYER_ENTERING_WORLD","PLAYER_REGEN_ENABLED","UI_SCALE_CHANGED"}
+ local SIZE = 38
+ 
+ local function readable(v, kind)
+@@ -291,7 +294,24 @@
+     if next(pending) then scheduleRetry() end
+     render(starters)
+ end
++local function updateAlertEvents()
++    if not observer then return end
++    local mode=enabled() and "active" or locked() and "settle" or "off"
++    if eventMode==mode then return end
++    eventMode=mode
++    for _,event in ipairs(alertEvents) do
++        if mode=="active" or mode=="settle" and event=="PLAYER_REGEN_ENABLED" then
++            observer:RegisterEvent(event)
++        else
++            observer:UnregisterEvent(event)
++        end
++    end
++end
+ function AT.RefreshQuestStartItemAlert()
++    if not enabled() then
++        accepted,scheduled={},nil
++    end
++    updateAlertEvents()
+     refresh()
+ end
+ function AT.InitQuestStartItemAlert()
+@@ -389,14 +409,17 @@
+         if elapsed>=.12 and not locked() then elapsed=0;position() end
+     end)
+     observer=CreateFrame("Frame")
+-    for _,event in ipairs({"BAG_UPDATE_DELAYED","QUEST_ACCEPTED","QUEST_LOG_UPDATE","QUEST_DETAIL",
+-        "PLAYER_ENTERING_WORLD","PLAYER_REGEN_ENABLED","UI_SCALE_CHANGED"}) do observer:RegisterEvent(event) end
+     observer:SetScript("OnEvent",function(_,event,initial,reloaded)
++        if not enabled() then
++            -- Leave the secure button alone in combat. On exit, clear
++            -- it once and remove this last event subscription too.
++            if event=="PLAYER_REGEN_ENABLED" then AT.RefreshQuestStartItemAlert() end
++            return
++        end
+         if event=="QUEST_ACCEPTED" then
+             local quest=positive(reloaded) and reloaded or initial
+             if positive(quest) then accepted[quest]=true end
+         end
+-        if not enabled() then return end
+         if event=="UI_SCALE_CHANGED" then
+             if active and button:IsShown() and not locked() then position() end
+             return
+@@ -406,5 +429,6 @@
+         end
+         refresh(event=="PLAYER_ENTERING_WORLD" and (initial or reloaded))
+     end)
++    updateAlertEvents()
+     refresh(true)
+ end
+--- a/NQT/QuestLeftovers.lua
++++ b/NQT/QuestLeftovers.lua
+@@ -269,6 +269,7 @@
+ local function paint(button)
+     if not button then return end
+     local mark=painted[button]
++    if not enabled() then if mark then mark:Hide() end;return end
+     local bag,slot=call(button.GetBagID,button),call(button.GetID,button)
+     local quest,_,category=AT.GetLeftoverQuestBagHint(bag,slot)
+     if not quest then if mark then mark:Hide() end;return end
+@@ -321,10 +322,12 @@
+ end
+ local hookedBags
+ local function installHooks()
++    if not AT.db or AT.db.enabled==false then return end
+     local tip=GameTooltip
+     if hooksecurefunc and tip and type(tip.SetBagItem)=="function" and not hookedTooltips[tip] then
+         hookedTooltips[tip]=pcall(hooksecurefunc,tip,"SetBagItem",hint)
+     end
++    if not enabled() then return end
+     hookBagFrame(_G.ContainerFrameCombinedBags)
+     for i=1,(NUM_CONTAINER_FRAMES or 13) do hookBagFrame(_G["ContainerFrame"..i]) end
+     local mixin=ContainerFrameItemButtonMixin
+@@ -332,7 +335,26 @@
+         hookedBags=pcall(hooksecurefunc,mixin,"Update",paint)
+     end
+ end
++local observer,eventMode,scheduled
++local generation=0
++local badgeEvents={"QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN","BAG_UPDATE_DELAYED"}
++local tooltipEvents={"BAG_OPEN","PLAYER_REGEN_ENABLED","PLAYER_ENTERING_WORLD","ADDON_LOADED"}
++local function observe()
++    if not observer then return end
++    local mode=enabled() and "marks" or AT.db and AT.db.enabled~=false and "links" or "off"
++    if mode==eventMode then return end
++    eventMode=mode
++    scheduled=nil
++    generation=generation+1
++    for _,event in ipairs(badgeEvents) do
++        pcall(mode=="marks" and observer.RegisterEvent or observer.UnregisterEvent,observer,event)
++    end
++    for _,event in ipairs(tooltipEvents) do
++        pcall(mode~="off" and observer.RegisterEvent or observer.UnregisterEvent,observer,event)
++    end
++end
+ function AT.RefreshQuestLeftovers()
++    observe()
+     scan();installHooks();refreshButtons()
+ end
+ function AT.GetQuestBagMarkStatus()
+@@ -343,11 +365,8 @@
+     local covered=completeLog and "quest-log coverage verified" or "quest-log coverage not verified"
+     return "Bag marks: "..(enabled() and "enabled" or "disabled").."; "..covered.."; "..shown.." visible badges."
+ end
+-local badgeRefreshEvents = {
+-    QUEST_LOG_UPDATE=true, QUEST_ACCEPTED=true, QUEST_REMOVED=true,
+-    QUEST_TURNED_IN=true, BAG_UPDATE_DELAYED=true,
+-}
+ function AT.InitQuestLeftovers()
++    if observer then return end
+     if type(SlashCmdList)=="table" then
+         SLASH_NEXUSQUESTBAGDIAGNOSTICS1="/nqtbag"
+         SlashCmdList.NEXUSQUESTBAGDIAGNOSTICS=function()
+@@ -355,32 +374,38 @@
+             if AT.Say then AT.Say(AT.GetQuestBagMarkStatus()) end
+         end
+     end
+-    local frame=CreateFrame("Frame")
+-    for _,event in ipairs({"QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN","BAG_UPDATE_DELAYED",
+-        "BAG_OPEN","PLAYER_REGEN_ENABLED","PLAYER_ENTERING_WORLD","ADDON_LOADED"}) do pcall(frame.RegisterEvent,frame,event) end
+-    local scheduled
+-    local function refresh() scheduled=nil;AT.RefreshQuestLeftovers() end
+-    frame:SetScript("OnEvent",function(_,event,qid,isReplay)
+-        -- The independent tooltip link still needs discovery through load,
+-        -- bag-open and world-entry events. Skip badge-only invalidations once
+-        -- its current tooltip is hooked and badges were explicitly disabled.
+-        if badgeRefreshEvents[event] and AT.db
+-            and (AT.db.questLeftoverMarks==false or AT.db.enabled==false)
+-            and hookedTooltips[GameTooltip] then return end
++    observer=CreateFrame("Frame")
++    observer:SetScript("OnEvent",function(_,event,qid,isReplay)
++        if eventMode=="off" or not AT.db or AT.db.enabled==false then return end
++        if not enabled() then
++            -- Quest links in bag tooltips are independent of badge checks.
++            -- Discover a late tooltip without running a census or painting.
++            if event=="BAG_OPEN" or event=="PLAYER_REGEN_ENABLED"
++                or event=="PLAYER_ENTERING_WORLD" or event=="ADDON_LOADED" then installHooks() end
++            return
++        end
+         if event=="QUEST_TURNED_IN" then remember(qid)
+         elseif event=="QUEST_REMOVED" and not isReplay then remember(qid,true) end
+-        -- Hide every old badge immediately before the next inventory/log pass.
+         for _,mark in pairs(painted) do mark:Hide() end
+         completeLog,scanned=false,false
+         if scheduled then return end
+-        scheduled=true
++        local ticket={}
++        local stamp=generation
++        scheduled=ticket
++        local function run()
++            if scheduled~=ticket then return end
++            scheduled=nil
++            if generation==stamp and enabled() then AT.RefreshQuestLeftovers() end
++        end
+         if C_Timer and C_Timer.After then
+-            C_Timer.After(0,refresh)
++            C_Timer.After(0,run)
+             if event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN" then
+                 -- The quest event can arrive before the bag's active-item bit changes.
+-                C_Timer.After(.3,refresh)
++                C_Timer.After(.3,function()
++                    if generation==stamp and enabled() then AT.RefreshQuestLeftovers() end
++                end)
+             end
+-        else refresh() end
++        else run() end
+     end)
+     AT.RefreshQuestLeftovers()
+ end
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -6324,6 +6324,8 @@
-         -- missing local POI evidence are different comparison inputs.
-         localStarterUnreadable=currentArea and currentArea.kind=="zone" and rawCurrent==currentMap
-             and not (plain(currentPOIs) and type(currentPOIs)=="table") or nil,
-+        localStarterReadable=currentArea and currentArea.kind=="zone" and rawCurrent==currentMap
-+            and plain(currentPOIs) and type(currentPOIs)=="table" or nil,
-         atlasObjectCaption=fieldPoints.atlasObjectCaption and fieldPoints.objectStep and not (held[fieldPoints.objectStep[2]]
-             or accepted[fieldPoints.objectStep[2]] or listedQuestIDs[fieldPoints.objectStep[2]] or hiddenQuestIDs[fieldPoints.objectStep[2]]
-             or field(fieldPoints.duplicateListedQuestIDs,fieldPoints.objectStep[2])) and fieldPoints.atlasObjectCaption or nil,
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -2887,11 +2887,14 @@
-     end
-     return c
+@@ -20160,6 +20160,11 @@
+ function AT.RefreshLevelGuide()
+     queueRefresh()
  end
---- When the game has not supplied local offers, keep its recorded leads
---- visible beside the confirmed off-zone pick without changing either rank.
--function AT.GetLevelingCurrentZoneScoutAlternative(selected,areas,s)
-+-- A readable zone can still have no confirmed pickup. Preserve an
-+-- inspect-only local catalog option beside the off-zone recommendation.
-+function AT.GetLevelingCurrentZoneScoutAlternative(selected,areas,s,alternate)
-     local stamp=s and s.levelingOfferIdentity
--    if not (s and s.localStarterUnreadable==true and s.historyLoaded==true
-+    local pending=s and s.localStarterUnreadable==true
-+    local checked=s and s.localStarterReadable==true
-+    if not (s and (pending or checked and not (alternate and AT.HasLiveLevelingZonePlan(alternate)))
-+        and not (pending and checked) and s.historyLoaded==true
-         and id(s.level) and s.level<60 and s.level==read(UnitLevel,"player")
-         and id(s.currentMap) and s.rawPlayerMap==s.currentMap and s.currentPlaceID=="zone:"..s.currentMap
-         and read(C_Map and C_Map.GetBestMapForUnit,"player")==s.currentMap
-@@ -2906,7 +2909,7 @@
-         if a.id==s.currentPlaceID and a.map==s.currentMap and a.kind=="zone" and a.here
-             and a.prospects and a.confirmed==0 and safeTitle(a.name) then
-             local c=AT.GetLevelingCatalogComparison(a,s.level)
--            if c.starts>0 then return a,c.starts end
-+            if c.starts>0 then return a,c.starts,pending and "pending" or "checked" end
-             return
-         end
-     end
-@@ -7045,11 +7048,23 @@
-                 and src.offerMap==e.map and q.journeyOffers
-                 and q.journeyOffers[src.offerPlaceID]=="map_offer"
-         end
-+        local localScout,scoutCount,scoutState
-+        if not (self.preview or self.followHere or self.chosen or self.chapterRun or self.reading
-+            or self.focusStamp or self.roadbook or self.pickupHandoff) then
-+            localScout,scoutCount,scoutState=AT.GetLevelingCurrentZoneScoutAlternative(a,frame.levelingProspectAreas,w.result,alt)
-+        end
-+        -- A confirmed off-zone offer is not evidence that traveling beats
-+        -- the local catalog. Never relabel a focused, followed or manual plan.
-+        local checkedRemote=localScout and scoutState=="checked" and rank==1
-+            and cap and cap>0 and exteriorScene==w.result.currentMap and e.map==a.map
-+            and not (reading or selected or direct or deliberate or self.focus or self.legChoice or self.localPickup
-+                or e.directActor or item.fee or item.crossChartWork or item.partyDeferred)
-+            and item.actionable and item.action=="pick_up"
-         local bandText=id(a.lo) and id(a.hi) and ("  /  Lv %d-%d"):format(a.lo,a.hi) or ""
-         local scope=self.chosen and self.chosen.id==a.id and self.chosen.scope
-         local mode=item.fee and "FEE PREVIEW" or a.confirmed==0 and "SCOUT PREVIEW" or self.preview and "PREVIEW" or self.followHere and "LOCAL"
-             or scope=="quick_level" and "NEXT LEVEL PLAN" or scope=="sustained" and "SUSTAINED PLAN"
--            or self.chosen and self.chosen.id==a.id and "USING PLAN" or coldRemote and "PICKUP OPTION" or "RECOMMENDED"
-+            or self.chosen and self.chosen.id==a.id and "USING PLAN" or (coldRemote or checkedRemote) and "PICKUP OPTION" or "RECOMMENDED"
-         label(self.rank,self,60,8,split-76,16,mode..(rank>0 and a.confirmed>0 and "   #"..rank or "")..bandText)
-         label(self.zone,self,59,25,split-75,30,a.name)
-         local starts,chains=0,0
-@@ -7081,7 +7096,7 @@
-         local verb=(item.fee and "Confirmed offer in " or item.actionable and "Travel to " or "Recorded lead in ")..(e.hub and (e.hub..", ") or "")..e.place
-         local point=e.directActor and "Offer open" or e.coords or "Area only"
-         local travel=e.directActor or at and (e.hub or e.place) or verb
--        if coldRemote then
-+        if coldRemote or checkedRemote then
-             local place=(e.hub and (e.hub..", ") or "")..e.place
-             local confirmed="Confirmed pickup in "..place
-             -- Stay within the existing leg width without another font read.
-@@ -7178,7 +7193,8 @@
-                 info="Local offers unverified"
-             end
-         end
--        if coldRemote then info="Local offers not verified" end
-+        if coldRemote then info="Local offers not verified"
-+        elseif checkedRemote then info="No local pickup confirmed" end
-         label(self.compass,self,12,foot-25,left-22,18,
-             alternate and "Area only   /   No verified route" or info.."   /   Not a walking route")
-         local top=bodyTop+(short and 7 or 13)
-@@ -7532,11 +7548,6 @@
-             nextEntry and (nextEntry.item.giver or nextEntry.place) or "Check for follow-ups",
-             groupHere and not shared and ((1+#groupHere).." pickups before leaving")
-                 or nextEntry and ((nextEntry.item.actionable and "" or "Check: ")..nextEntry.item.name) or "Updates as offers change",nextEntry~=nil)
--        local localScout,scoutCount
--        if not (self.preview or self.followHere or self.chosen or self.chapterRun or self.reading
--            or self.focusStamp or self.roadbook or self.pickupHandoff) then
--            localScout,scoutCount=AT.GetLevelingCurrentZoneScoutAlternative(a,frame.levelingProspectAreas,w.result)
--        end
-         alt=localScout or alt
-         self.alternate=alt
-         -- Compare #2 is a plan teaser. Only split exact mixed offers; the
-@@ -7544,7 +7555,8 @@
-         local optionTag,optionBody
-         if localScout then
-             optionTag="LOCAL QUEST LEADS  >"
--            optionBody=("%d recorded / offers not loaded"):format(scoutCount)
-+            optionBody=(scoutState=="pending" and "%d recorded / offers not loaded"
-+                or "%d recorded / none confirmed"):format(scoutCount)
-         elseif alt and not AT.HasLiveLevelingZonePlan(alt) then
-             if AT.LevelingPartyDeferredArea(alt) then
-                 local _,_,_,_,groups=AT.GetLevelingPartyPlanEvidence(alt)
---- a/NQT/LevelGuideDungeonQuestDetail.lua
-+++ b/NQT/LevelGuideDungeonQuestDetail.lua
-@@ -84,7 +84,8 @@
-         build=tonumber(build)
-     end
-     local locale=call(GetLocale)
--    if not (side and version=="1.60.1" and (build==71139 or build==71309 or build==71346)
-+    local currentOnly=build==71542
-+    if not (side and version=="1.60.1" and (currentOnly or build==71139 or build==71309 or build==71346)
-         and (locale=="enUS" or locale=="enGB")) then return end
-     local raw=get(AT.LevelGuideItemStarts,q)
-     local witness=get(get(AT.NQTDB,"ItemStarterWitnesses"),q)
-@@ -110,11 +111,18 @@
-         and id(reported) and reported==get(liveRow,"journeyCarriedStartItem")
-         and (not signed or reported==signed) and (not rawItem or reported==rawItem)
-         and call(AT.RecheckLevelGuideCarriedStarter,q,reported)==true
-+    -- The current build can prove an exact starter in a bag now. It does
-+    -- not authenticate historical drops, coordinates, or known non-carried items.
-+    if currentOnly and not carried then return end
-     if not signed and carried then signed=reported end
-     if not signed or rawItem and signed~=rawItem then return end
-     local name=text(call(C_Item and C_Item.GetItemNameByID,signed)) or text(get(AT.ForeverQuestItemNames,signed))
-         or ("Item #%d"):format(signed)
-     local sources={}
-+    if currentOnly then
-+        local slots=call(AT.GetLevelGuideFreeSlots,C_QuestLog,result)
-+        return {id=signed,name=name,sources=sources,carried=true,space=not not id(slots)}
++function AT.RefreshLevelGuideEventLifecycle()
++    if guide and guide.SetLevelGuideEvents then
++        guide:SetLevelGuideEvents(not (AT.db and AT.db.enabled==false))
 +    end
-     local label=text(get(witness,4))
-     local area=text(get(witness,5))
-     if id(get(witness,1))==signed and (get(witness,2)==1 or get(witness,2)==2) and label then
++end
+ function AT.CloseLevelGuideForPause()
+     if not guide then return end
+     -- Reject this Guide's pending redraw and keep the usual close lifecycle.
+@@ -23026,6 +23031,7 @@
+         finishResize();menu:Hide();scaleMenu:Hide();optionsPanel:Hide();w:SetFrameStrata("FULLSCREEN_DIALOG");w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
+     end)
+     w:SetScript("OnEvent",function(_,event,qid,second)
++        if AT.db and AT.db.enabled==false then return end
+         local recordedPaid
+         if event=="QUEST_TURNED_IN" and positive(qid) and qid~=WATER_POUCH_REPEAT and not pixDungeonWeekly[qid] then
+             recordedPaid=safe(AT.RecordLevelGuideQuestSearchEarnedXP,qid,second)
+@@ -23507,15 +23513,21 @@
+         end
+     end)
+     layout()
+-    for _,e in ipairs({"DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED","PLAYER_ENTERING_WORLD","PLAYER_LEVEL_UP","UNIT_LEVEL","PLAYER_XP_UPDATE","SKILL_LINES_CHANGED","SPELLS_CHANGED","UNIT_AURA","PLAYER_TARGET_CHANGED","PLAYER_REGEN_ENABLED","QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN",
++    local guideEvents={"DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED","PLAYER_ENTERING_WORLD","PLAYER_LEVEL_UP","UNIT_LEVEL","PLAYER_XP_UPDATE","SKILL_LINES_CHANGED","SPELLS_CHANGED","UNIT_AURA","PLAYER_TARGET_CHANGED","PLAYER_REGEN_ENABLED","QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN",
+         "UNIT_IN_RANGE_UPDATE","UNIT_CONNECTION","UNIT_PHASE","UNIT_FLAGS",
+-        "QUEST_COMPLETE","QUEST_ITEM_UPDATE","QUEST_QUERY_COMPLETE","GOSSIP_SHOW","GOSSIP_CLOSED","GOSSIP_OPTIONS_REFRESHED","QUEST_GREETING","QUEST_FINISHED","QUEST_DETAIL","QUEST_PROGRESS","QUEST_DATA_LOAD_RESULT","QUEST_POI_UPDATE","QUESTLINE_UPDATE","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","GROUP_ROSTER_UPDATE","UNIT_FACTION","UPDATE_FACTION","FACTION_STANDING_CHANGED","USER_WAYPOINT_UPDATED","SUPER_TRACKING_CHANGED","GET_ITEM_INFO_RECEIVED","QUEST_WATCH_UPDATE","PLAYER_MONEY","BAG_UPDATE_DELAYED","BANKFRAME_OPENED","BANKFRAME_CLOSED","PLAYERBANKSLOTS_CHANGED"}) do
+-        pcall(w.RegisterEvent,w,e)
++        "QUEST_COMPLETE","QUEST_ITEM_UPDATE","QUEST_QUERY_COMPLETE","GOSSIP_SHOW","GOSSIP_CLOSED","GOSSIP_OPTIONS_REFRESHED","QUEST_GREETING","QUEST_FINISHED","QUEST_DETAIL","QUEST_PROGRESS","QUEST_DATA_LOAD_RESULT","QUEST_POI_UPDATE","QUESTLINE_UPDATE","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","GROUP_ROSTER_UPDATE","UNIT_FACTION","UPDATE_FACTION","FACTION_STANDING_CHANGED","USER_WAYPOINT_UPDATED","SUPER_TRACKING_CHANGED","GET_ITEM_INFO_RECEIVED","QUEST_WATCH_UPDATE","PLAYER_MONEY","BAG_UPDATE_DELAYED","BANKFRAME_OPENED","BANKFRAME_CLOSED","PLAYERBANKSLOTS_CHANGED"}
++    function w:SetLevelGuideEvents(want)
++        if self.guideEventsActive==want then return end
++        self.guideEventsActive=want
++        for _,e in ipairs(guideEvents) do
++            pcall(want and self.RegisterEvent or self.UnregisterEvent,self,e)
++        end
+     end
++    w:SetLevelGuideEvents(not (AT.db and AT.db.enabled==false))
+     return w
+ end
+--- Witness exact native lifecycle events between login and the first open.
+--- No window, quest census or navigation work is needed at startup.
++-- Witness only exact receipts before the first open and during master
++-- pause. This path never performs a window census or navigation work.
+ do
+     local witness=safe(CreateFrame,"Frame")
+     if witness then
+@@ -23523,7 +23535,7 @@
+             safe(witness.RegisterEvent,witness,event)
+         end
+         safe(witness.SetScript,witness,"OnEvent",function(_,event,qid,second)
+-            if guide then return end
++            if guide and not (AT.db and AT.db.enabled==false) then return end
+             if event=="BANKFRAME_OPENED" or event=="BANKFRAME_CLOSED" or event=="PLAYER_ENTERING_WORLD" then
+                 AT.levelGuideBrowseBank.observe(event)
+                 return
+--- a/NQT/Options.lua
++++ b/NQT/Options.lua
+@@ -90,6 +90,7 @@
+     -- with the same ownership checks as the ordinary window close.
+     if AT.db.enabled and not value and AT.CloseLevelGuideForPause then AT.CloseLevelGuideForPause() end
+     AT.db.enabled=value
++    if AT.RefreshLevelGuideEventLifecycle then AT.RefreshLevelGuideEventLifecycle() end
+ end
+ 
+ local function updateState()
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2095
-+## Version: 1.5.2096
+-## Version: 1.5.2096
++## Version: 1.5.2097
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
