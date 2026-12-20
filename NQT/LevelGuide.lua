@@ -20160,6 +20160,11 @@ refreshGuideNavigation=function() queueRefresh(false,true) end
 function AT.RefreshLevelGuide()
     queueRefresh()
 end
+function AT.RefreshLevelGuideEventLifecycle()
+    if guide and guide.SetLevelGuideEvents then
+        guide:SetLevelGuideEvents(not (AT.db and AT.db.enabled==false))
+    end
+end
 function AT.CloseLevelGuideForPause()
     if not guide then return end
     -- Reject this Guide's pending redraw and keep the usual close lifecycle.
@@ -23026,6 +23031,7 @@ local function buildWindow()
         finishResize();menu:Hide();scaleMenu:Hide();optionsPanel:Hide();w:SetFrameStrata("FULLSCREEN_DIALOG");w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
     end)
     w:SetScript("OnEvent",function(_,event,qid,second)
+        if AT.db and AT.db.enabled==false then return end
         local recordedPaid
         if event=="QUEST_TURNED_IN" and positive(qid) and qid~=WATER_POUCH_REPEAT and not pixDungeonWeekly[qid] then
             recordedPaid=safe(AT.RecordLevelGuideQuestSearchEarnedXP,qid,second)
@@ -23507,15 +23513,21 @@ local function buildWindow()
         end
     end)
     layout()
-    for _,e in ipairs({"DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED","PLAYER_ENTERING_WORLD","PLAYER_LEVEL_UP","UNIT_LEVEL","PLAYER_XP_UPDATE","SKILL_LINES_CHANGED","SPELLS_CHANGED","UNIT_AURA","PLAYER_TARGET_CHANGED","PLAYER_REGEN_ENABLED","QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN",
+    local guideEvents={"DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED","PLAYER_ENTERING_WORLD","PLAYER_LEVEL_UP","UNIT_LEVEL","PLAYER_XP_UPDATE","SKILL_LINES_CHANGED","SPELLS_CHANGED","UNIT_AURA","PLAYER_TARGET_CHANGED","PLAYER_REGEN_ENABLED","QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN",
         "UNIT_IN_RANGE_UPDATE","UNIT_CONNECTION","UNIT_PHASE","UNIT_FLAGS",
-        "QUEST_COMPLETE","QUEST_ITEM_UPDATE","QUEST_QUERY_COMPLETE","GOSSIP_SHOW","GOSSIP_CLOSED","GOSSIP_OPTIONS_REFRESHED","QUEST_GREETING","QUEST_FINISHED","QUEST_DETAIL","QUEST_PROGRESS","QUEST_DATA_LOAD_RESULT","QUEST_POI_UPDATE","QUESTLINE_UPDATE","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","GROUP_ROSTER_UPDATE","UNIT_FACTION","UPDATE_FACTION","FACTION_STANDING_CHANGED","USER_WAYPOINT_UPDATED","SUPER_TRACKING_CHANGED","GET_ITEM_INFO_RECEIVED","QUEST_WATCH_UPDATE","PLAYER_MONEY","BAG_UPDATE_DELAYED","BANKFRAME_OPENED","BANKFRAME_CLOSED","PLAYERBANKSLOTS_CHANGED"}) do
-        pcall(w.RegisterEvent,w,e)
+        "QUEST_COMPLETE","QUEST_ITEM_UPDATE","QUEST_QUERY_COMPLETE","GOSSIP_SHOW","GOSSIP_CLOSED","GOSSIP_OPTIONS_REFRESHED","QUEST_GREETING","QUEST_FINISHED","QUEST_DETAIL","QUEST_PROGRESS","QUEST_DATA_LOAD_RESULT","QUEST_POI_UPDATE","QUESTLINE_UPDATE","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","GROUP_ROSTER_UPDATE","UNIT_FACTION","UPDATE_FACTION","FACTION_STANDING_CHANGED","USER_WAYPOINT_UPDATED","SUPER_TRACKING_CHANGED","GET_ITEM_INFO_RECEIVED","QUEST_WATCH_UPDATE","PLAYER_MONEY","BAG_UPDATE_DELAYED","BANKFRAME_OPENED","BANKFRAME_CLOSED","PLAYERBANKSLOTS_CHANGED"}
+    function w:SetLevelGuideEvents(want)
+        if self.guideEventsActive==want then return end
+        self.guideEventsActive=want
+        for _,e in ipairs(guideEvents) do
+            pcall(want and self.RegisterEvent or self.UnregisterEvent,self,e)
+        end
     end
+    w:SetLevelGuideEvents(not (AT.db and AT.db.enabled==false))
     return w
 end
--- Witness exact native lifecycle events between login and the first open.
--- No window, quest census or navigation work is needed at startup.
+-- Witness only exact receipts before the first open and during master
+-- pause. This path never performs a window census or navigation work.
 do
     local witness=safe(CreateFrame,"Frame")
     if witness then
@@ -23523,7 +23535,7 @@ do
             safe(witness.RegisterEvent,witness,event)
         end
         safe(witness.SetScript,witness,"OnEvent",function(_,event,qid,second)
-            if guide then return end
+            if guide and not (AT.db and AT.db.enabled==false) then return end
             if event=="BANKFRAME_OPENED" or event=="BANKFRAME_CLOSED" or event=="PLAYER_ENTERING_WORLD" then
                 AT.levelGuideBrowseBank.observe(event)
                 return

@@ -2,6 +2,9 @@ local _, AT = ...
 local bags, quests = C_Container, C_QuestLog
 local pending, offers, seen, accepted = {}, {}, {}, {}
 local counts, button, observer, active, scheduled
+local eventMode
+local alertEvents={"BAG_UPDATE_DELAYED","QUEST_ACCEPTED","QUEST_LOG_UPDATE","QUEST_DETAIL",
+    "PLAYER_ENTERING_WORLD","PLAYER_REGEN_ENABLED","UI_SCALE_CHANGED"}
 local SIZE = 38
 
 local function readable(v, kind)
@@ -291,7 +294,24 @@ refresh=function(reset)
     if next(pending) then scheduleRetry() end
     render(starters)
 end
+local function updateAlertEvents()
+    if not observer then return end
+    local mode=enabled() and "active" or locked() and "settle" or "off"
+    if eventMode==mode then return end
+    eventMode=mode
+    for _,event in ipairs(alertEvents) do
+        if mode=="active" or mode=="settle" and event=="PLAYER_REGEN_ENABLED" then
+            observer:RegisterEvent(event)
+        else
+            observer:UnregisterEvent(event)
+        end
+    end
+end
 function AT.RefreshQuestStartItemAlert()
+    if not enabled() then
+        accepted,scheduled={},nil
+    end
+    updateAlertEvents()
     refresh()
 end
 function AT.InitQuestStartItemAlert()
@@ -389,14 +409,17 @@ function AT.InitQuestStartItemAlert()
         if elapsed>=.12 and not locked() then elapsed=0;position() end
     end)
     observer=CreateFrame("Frame")
-    for _,event in ipairs({"BAG_UPDATE_DELAYED","QUEST_ACCEPTED","QUEST_LOG_UPDATE","QUEST_DETAIL",
-        "PLAYER_ENTERING_WORLD","PLAYER_REGEN_ENABLED","UI_SCALE_CHANGED"}) do observer:RegisterEvent(event) end
     observer:SetScript("OnEvent",function(_,event,initial,reloaded)
+        if not enabled() then
+            -- Leave the secure button alone in combat. On exit, clear
+            -- it once and remove this last event subscription too.
+            if event=="PLAYER_REGEN_ENABLED" then AT.RefreshQuestStartItemAlert() end
+            return
+        end
         if event=="QUEST_ACCEPTED" then
             local quest=positive(reloaded) and reloaded or initial
             if positive(quest) then accepted[quest]=true end
         end
-        if not enabled() then return end
         if event=="UI_SCALE_CHANGED" then
             if active and button:IsShown() and not locked() then position() end
             return
@@ -406,5 +429,6 @@ function AT.InitQuestStartItemAlert()
         end
         refresh(event=="PLAYER_ENTERING_WORLD" and (initial or reloaded))
     end)
+    updateAlertEvents()
     refresh(true)
 end

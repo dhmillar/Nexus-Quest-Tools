@@ -90,6 +90,7 @@ local function setGlobalEnabled(value)
     -- with the same ownership checks as the ordinary window close.
     if AT.db.enabled and not value and AT.CloseLevelGuideForPause then AT.CloseLevelGuideForPause() end
     AT.db.enabled=value
+    if AT.RefreshLevelGuideEventLifecycle then AT.RefreshLevelGuideEventLifecycle() end
 end
 
 local function updateState()

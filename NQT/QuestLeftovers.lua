@@ -269,6 +269,7 @@ end
 local function paint(button)
     if not button then return end
     local mark=painted[button]
+    if not enabled() then if mark then mark:Hide() end;return end
     local bag,slot=call(button.GetBagID,button),call(button.GetID,button)
     local quest,_,category=AT.GetLeftoverQuestBagHint(bag,slot)
     if not quest then if mark then mark:Hide() end;return end
@@ -321,10 +322,12 @@ local function hookBagFrame(frame)
 end
 local hookedBags
 local function installHooks()
+    if not AT.db or AT.db.enabled==false then return end
     local tip=GameTooltip
     if hooksecurefunc and tip and type(tip.SetBagItem)=="function" and not hookedTooltips[tip] then
         hookedTooltips[tip]=pcall(hooksecurefunc,tip,"SetBagItem",hint)
     end
+    if not enabled() then return end
     hookBagFrame(_G.ContainerFrameCombinedBags)
     for i=1,(NUM_CONTAINER_FRAMES or 13) do hookBagFrame(_G["ContainerFrame"..i]) end
     local mixin=ContainerFrameItemButtonMixin
@@ -332,7 +335,26 @@ local function installHooks()
         hookedBags=pcall(hooksecurefunc,mixin,"Update",paint)
     end
 end
+local observer,eventMode,scheduled
+local generation=0
+local badgeEvents={"QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN","BAG_UPDATE_DELAYED"}
+local tooltipEvents={"BAG_OPEN","PLAYER_REGEN_ENABLED","PLAYER_ENTERING_WORLD","ADDON_LOADED"}
+local function observe()
+    if not observer then return end
+    local mode=enabled() and "marks" or AT.db and AT.db.enabled~=false and "links" or "off"
+    if mode==eventMode then return end
+    eventMode=mode
+    scheduled=nil
+    generation=generation+1
+    for _,event in ipairs(badgeEvents) do
+        pcall(mode=="marks" and observer.RegisterEvent or observer.UnregisterEvent,observer,event)
+    end
+    for _,event in ipairs(tooltipEvents) do
+        pcall(mode~="off" and observer.RegisterEvent or observer.UnregisterEvent,observer,event)
+    end
+end
 function AT.RefreshQuestLeftovers()
+    observe()
     scan();installHooks();refreshButtons()
 end
 function AT.GetQuestBagMarkStatus()
@@ -343,11 +365,8 @@ function AT.GetQuestBagMarkStatus()
     local covered=completeLog and "quest-log coverage verified" or "quest-log coverage not verified"
     return "Bag marks: "..(enabled() and "enabled" or "disabled").."; "..covered.."; "..shown.." visible badges."
 end
-local badgeRefreshEvents = {
-    QUEST_LOG_UPDATE=true, QUEST_ACCEPTED=true, QUEST_REMOVED=true,
-    QUEST_TURNED_IN=true, BAG_UPDATE_DELAYED=true,
-}
 function AT.InitQuestLeftovers()
+    if observer then return end
     if type(SlashCmdList)=="table" then
         SLASH_NEXUSQUESTBAGDIAGNOSTICS1="/nqtbag"
         SlashCmdList.NEXUSQUESTBAGDIAGNOSTICS=function()
@@ -355,32 +374,38 @@ function AT.InitQuestLeftovers()
             if AT.Say then AT.Say(AT.GetQuestBagMarkStatus()) end
         end
     end
-    local frame=CreateFrame("Frame")
-    for _,event in ipairs({"QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN","BAG_UPDATE_DELAYED",
-        "BAG_OPEN","PLAYER_REGEN_ENABLED","PLAYER_ENTERING_WORLD","ADDON_LOADED"}) do pcall(frame.RegisterEvent,frame,event) end
-    local scheduled
-    local function refresh() scheduled=nil;AT.RefreshQuestLeftovers() end
-    frame:SetScript("OnEvent",function(_,event,qid,isReplay)
-        -- The independent tooltip link still needs discovery through load,
-        -- bag-open and world-entry events. Skip badge-only invalidations once
-        -- its current tooltip is hooked and badges were explicitly disabled.
-        if badgeRefreshEvents[event] and AT.db
-            and (AT.db.questLeftoverMarks==false or AT.db.enabled==false)
-            and hookedTooltips[GameTooltip] then return end
+    observer=CreateFrame("Frame")
+    observer:SetScript("OnEvent",function(_,event,qid,isReplay)
+        if eventMode=="off" or not AT.db or AT.db.enabled==false then return end
+        if not enabled() then
+            -- Quest links in bag tooltips are independent of badge checks.
+            -- Discover a late tooltip without running a census or painting.
+            if event=="BAG_OPEN" or event=="PLAYER_REGEN_ENABLED"
+                or event=="PLAYER_ENTERING_WORLD" or event=="ADDON_LOADED" then installHooks() end
+            return
+        end
         if event=="QUEST_TURNED_IN" then remember(qid)
         elseif event=="QUEST_REMOVED" and not isReplay then remember(qid,true) end
-        -- Hide every old badge immediately before the next inventory/log pass.
         for _,mark in pairs(painted) do mark:Hide() end
         completeLog,scanned=false,false
         if scheduled then return end
-        scheduled=true
+        local ticket={}
+        local stamp=generation
+        scheduled=ticket
+        local function run()
+            if scheduled~=ticket then return end
+            scheduled=nil
+            if generation==stamp and enabled() then AT.RefreshQuestLeftovers() end
+        end
         if C_Timer and C_Timer.After then
-            C_Timer.After(0,refresh)
+            C_Timer.After(0,run)
             if event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN" then
                 -- The quest event can arrive before the bag's active-item bit changes.
-                C_Timer.After(.3,refresh)
+                C_Timer.After(.3,function()
+                    if generation==stamp and enabled() then AT.RefreshQuestLeftovers() end
+                end)
             end
-        else refresh() end
+        else run() end
     end)
     AT.RefreshQuestLeftovers()
 end
