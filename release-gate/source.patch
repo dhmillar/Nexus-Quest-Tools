@@ -1,113 +1,140 @@
---- a/NQT/BagItemLevels.lua
-+++ b/NQT/BagItemLevels.lua
-@@ -38,7 +38,7 @@
-     INVTYPE_PROFESSION_TOOL=true, INVTYPE_PROFESSION_GEAR=true,
- }
- local function clear(entry)
--    if entry.label then entry.label:Hide() end
-+    if entry.label and call(entry.label.IsShown, entry.label) ~= false then entry.label:Hide() end
- end
- local function itemColor(q)
-     local c = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
-@@ -58,9 +58,17 @@
-         label:SetShadowOffset(1, -1)
-         entry.label = label
+--- a/NQT/LevelGuideQuestSearchData.lua
++++ b/NQT/LevelGuideQuestSearchData.lua
+@@ -764,6 +764,7 @@
+     if not plain(limit) or type(limit)~="number" or limit~=limit or limit<1 then limit=40 end
+     offset=math.min(100000,math.floor(offset));limit=math.min(100,math.floor(limit))
+     local bands={{},{},{},{}}
++    local pageEnd=offset+limit
+     local total,primaryTotal=0,0
+     local terms={}
+     for t in normalized:gmatch("%S+") do terms[#terms+1]=t end
+@@ -779,18 +780,25 @@
+         elseif literal then if row.id==literal then score=1 end
+         elseif normalized~="" then
+             if row.normalized==normalized then score=1
+-            elseif row.normalized:sub(1,#normalized)==normalized then score=2
+-            elseif row.normalized:find(normalized,1,true) then score=3
+             else
+-                local all=true
+-                for _,t in ipairs(terms) do if not row.normalized:find(t,1,true) then all=false;break end end
+-                if all and #terms>0 then score=4 end
++                local at=row.normalized:find(normalized,1,true)
++                if at then score=at==1 and 2 or 3
++                elseif #terms>1 then
++                    -- A one-word query already failed the same literal search.
++                    local all=true
++                    for _,t in ipairs(terms) do if not row.normalized:find(t,1,true) then all=false;break end end
++                    if all then score=4 end
++                end
+             end
+         end
+         if score then
+             total=total+1
+             if not zoneKey or row.zoneKey==zoneKey then primaryTotal=primaryTotal+1 end
+-            local b=bands[score];b[#b+1]=row
++            local b=bands[score]
++            -- No row past this point in the same score band can reach
++            -- the requested page, even if all higher bands are empty.
++            -- Keep auditing all matches for counts, progress and XP.
++            if #b<pageEnd then b[#b+1]=row end
+             if matched then matched[#matched+1]=row.id end
+         end
      end
--    entry.label:SetText(entry.level)
--    entry.label:SetTextColor(itemColor(entry.quality))
--    entry.label:Show()
-+    if entry.paintedLevel~=entry.level then
-+        entry.label:SetText(entry.level)
-+        entry.paintedLevel=entry.level
-+    end
-+    local r,g,b=itemColor(entry.quality)
-+    if not (is(r,"number") and is(g,"number") and is(b,"number")) then r,g,b=1,1,1 end
-+    if entry.paintedR~=r or entry.paintedG~=g or entry.paintedB~=b then
-+        entry.label:SetTextColor(r,g,b)
-+        entry.paintedR,entry.paintedG,entry.paintedB=r,g,b
-+    end
-+    if call(entry.label.IsShown,entry.label)~=true then entry.label:Show() end
+--- a/NQT/PlayerXPBar.lua
++++ b/NQT/PlayerXPBar.lua
+@@ -15,41 +15,42 @@
  end
- local function waitForData(itemID,forMerchant)
-     if not is(itemID, "number") or itemID <= 0 then return end
---- a/NQT/FlightCountdown.lua
-+++ b/NQT/FlightCountdown.lua
-@@ -168,11 +168,11 @@
- local function layout()
-     local viewport=safe(UIParent and UIParent.GetWidth,UIParent)
-     local width=type(viewport)=="number" and viewport>0 and math.max(132,math.min(432,math.floor(viewport)-24)) or 432
--    local from=trip.fromName and trip.fromName:gsub("|","||") or "Departure unavailable"
--    local to=trip.toName and trip.toName:gsub("|","||") or "Destination unavailable"
--    local early=trip.early==true
--    if status.layoutWidth==width and status.fromName==from and status.toName==to and status.earlyRequest==early then return end
--    status.layoutWidth,status.fromName,status.toName,status.earlyRequest=width,from,to,early
-+    local rawFrom,rawTo,early=trip.fromName,trip.toName,trip.early==true
-+    if status.layoutWidth==width and status.rawFrom==rawFrom and status.rawTo==rawTo and status.earlyRequest==early then return end
-+    local from=rawFrom and rawFrom:gsub("|","||") or "Departure unavailable"
-+    local to=rawTo and rawTo:gsub("|","||") or "Destination unavailable"
-+    status.layoutWidth,status.rawFrom,status.rawTo,status.earlyRequest=width,rawFrom,rawTo,early
-     setText(widgets.toTag,early and trip.toName and "ORIG." or "TO")
-     local compact=width<294
-     local edge=12
-@@ -246,8 +246,15 @@
-     else
-         note="Duration unavailable"
+ 
+ local watchVisibility
+-local function xpTarget(manager)
+-    local function find(bar, identified)
+-        if not bar or (not identified and not bar.isExpBar) or not bar.IsVisible then return end
+-        watchVisibility(bar)
+-        if not bar:IsVisible() then return end
+-        local layer = bar.OverlayFrame or bar
+-        local native = layer.Text or bar.TextString
+-        if not native and bar == MainMenuExpBar then native = MainMenuExpBarText end
+-        if not native and bar.StatusBar then native = bar.StatusBar.TextString end
+-        if native and native.GetAlpha and native.SetAlpha and layer.CreateFontString then
+-            return bar, layer, native
+-        end
++local function findXPBar(bar, identified)
++    if not bar or (not identified and not bar.isExpBar) or not bar.IsVisible then return end
++    watchVisibility(bar)
++    if not bar:IsVisible() then return end
++    local layer = bar.OverlayFrame or bar
++    local native = layer.Text or bar.TextString
++    if not native and bar == MainMenuExpBar then native = MainMenuExpBarText end
++    if not native and bar.StatusBar then native = bar.StatusBar.TextString end
++    if native and native.GetAlpha and native.SetAlpha and layer.CreateFontString then
++        return bar, layer, native
      end
--    widgets.bar:SetValue(value)
--    setText(widgets.time,textTime(seconds))
-+    if status.barValue~=value then
-+        widgets.bar:SetValue(value)
-+        status.barValue=value
-+    end
-+    local whole=math.max(0,math.ceil(seconds))
-+    if status.drawnSeconds~=whole then
-+        setText(widgets.time,textTime(whole))
-+        status.drawnSeconds=whole
-+    end
-     setText(widgets.unit,unit)
-     setText(widgets.note,note)
-     -- An elapsed-only fallback must not take over another timer with a real ETA.
++end
+ 
++local managerBarKeys = {"bars", "barFrames"}
++local function xpTarget(manager)
+     if manager then
+         local enum = StatusTrackingBarInfo and StatusTrackingBarInfo.BarsEnum
+         local index = enum and enum.Experience
+         for _, container in ipairs(manager.barContainers or {}) do
+             local shown = container.GetShownBar and container:GetShownBar()
+-            local a,b,c = find(shown)
++            local a,b,c = findXPBar(shown)
+             if a then return a,b,c end
+             if index and container.bars then
+-                a,b,c = find(container.bars[index],true)
++                a,b,c = findXPBar(container.bars[index],true)
+                 if a then return a,b,c end
+             end
+         end
+-        for _, key in ipairs({"bars", "barFrames"}) do
++        for _, key in ipairs(managerBarKeys) do
+             local bars = manager[key]
+             if bars then
+                 if index then
+-                    local a,b,c = find(bars[index],true)
++                    local a,b,c = findXPBar(bars[index],true)
+                     if a then return a,b,c end
+                 end
+                 for _, bar in pairs(bars) do
+-                    local a,b,c = find(bar)
++                    local a,b,c = findXPBar(bar)
+                     if a then return a,b,c end
+                 end
+             end
+@@ -57,20 +58,20 @@
+         if manager.GetChildren then
+             local children = {manager:GetChildren()}
+             for _, frame in ipairs(children) do
+-                local a,b,c = find(frame)
++                local a,b,c = findXPBar(frame)
+                 if a then return a,b,c end
+                 if frame.GetChildren then
+                     for _, bar in ipairs({frame:GetChildren()}) do
+-                        a,b,c = find(bar)
++                        a,b,c = findXPBar(bar)
+                         if a then return a,b,c end
+                     end
+                 end
+             end
+         end
+     end
+-    local a,b,c = find(MainMenuExpBar,true)
++    local a,b,c = findXPBar(MainMenuExpBar,true)
+     if a then return a,b,c end
+-    return find(ExpBar,true)
++    return findXPBar(ExpBar,true)
+ end
+ 
+ local labels = setmetatable({}, {__mode="k"})
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2099
-+## Version: 1.5.2100
+-## Version: 1.5.2100
++## Version: 1.5.2101
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/PlayerILVL.lua
-+++ b/NQT/PlayerILVL.lua
-@@ -337,13 +337,26 @@
-         row:SetPoint("TOPRIGHT",body,"TOPRIGHT",0,-pos)
-         sizedText(row.name);sizedText(row.value)
-         if not geometryOnly or row.owner~=r.guid then
-+            local changedOwner=row.owner~=r.guid
-             row.owner=r.guid
-             local color=RAID_CLASS_COLORS and r.class and RAID_CLASS_COLORS[r.class]
--            row.name:SetTextColor(color and color.r or .91,color and color.g or .87,color and color.b or .76)
--            row.name:SetText(r.name)
-+            local red,green,blue=color and color.r or .91,color and color.g or .87,color and color.b or .76
-+            if changedOwner or row.nameR~=red or row.nameG~=green or row.nameB~=blue then
-+                row.name:SetTextColor(red,green,blue)
-+                row.nameR,row.nameG,row.nameB=red,green,blue
-+            end
-+            if changedOwner or row.displayName~=r.name then
-+                row.name:SetText(r.name);row.displayName=r.name
-+            end
-             local value,known=status(r)
--            row.value:SetTextColor(known and 1 or .68,known and .90 or .63,known and .71 or .56)
--            row.value:SetText(value)
-+            known=known==true
-+            if changedOwner or row.levelKnown~=known then
-+                row.value:SetTextColor(known and 1 or .68,known and .90 or .63,known and .71 or .56)
-+                row.levelKnown=known
-+            end
-+            if changedOwner or row.displayLevel~=value then
-+                row.value:SetText(value);row.displayLevel=value
-+            end
-         end
-         local height=rowTextLayout(row,row.width)
-         row.nqtY=pos;row:SetHeight(height)
