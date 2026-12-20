@@ -1,4 +1,5 @@
-## Level Guide and Dungeon Details
-- Dungeon Details identifies quest-starting items that World of Warcraft: Forever confirms are already in your bags. The fix was checked against 32 distinct dungeon quests on modeled 1.60.1.71542 inputs. It does not add a drop location or activate the item.
-- When the guide has no confirmed current-zone pickup, it can keep unfinished local leads visible beside a confirmed pickup elsewhere. The guide distinguishes “none confirmed” from “offers not loaded” and shows a pickup option rather than directing you to travel on incomplete evidence.
-- No change to walking routes or quest rewards. Verified offline, not in live WoW.
+## Performance and feature pause
+- Master Pause stops the Level Guide’s 48 window event subscriptions and cancels its queued redraw. Ordinary quest receipts still get recorded without running the guide window.
+- Turning off quest-start alerts or leftover-item badges detaches their inactive listeners and prevents queued work from running. Bag tooltip quest links and Dungeon Details remain independent.
+- Forever 1.60.1.71542 skips loading the older walking survey it cannot use. Walking route availability is unchanged.
+- Verified with offline startup and feature lifecycle tests across five modeled client builds. No live memory or frame-rate claim.
