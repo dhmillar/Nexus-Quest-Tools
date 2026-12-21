@@ -20988,6 +20988,71 @@ function AT.PeekColdLevelingHistory(w,s,raw,probe)
     -- history request. A positive flag can wake, never itself admit a start.
     if safe(w.HasFreshLevelingPaidPrerequisiteInput,w,true,scope)==true then return stamp end
 end
+-- Stock quest flags can settle after a readable empty local POI batch.
+-- In that case wait for a real negative for one already-catalogued contact;
+-- a nil getter or history omission cannot supply a new recommendation.
+function AT.PeekLevelingCatalogHistory(w,s,raw,probe)
+    local pending=probe.catalogHistory
+    if pending and pending.stopped then return end
+    local stamp=s.levelingOfferIdentity
+    local scope=s.historyLoaded~=true and s.localStarterReadable==true and s.offerKey==""
+        and s.listedQuestCount==0 and s.pendingLogSlots==0
+        and AT.db and AT.db.enabled~=false and levelAdvanceScope(w,s,raw)
+    if not scope then
+        if pending then pending.stopped=true end
+        return
+    end
+    local now=safe(GetTime)
+    if not number(now) then return end
+    if not pending then
+        local probes={}
+        for i=1,min(#s.places,160) do
+            local p=s.places[i]
+            if p.id==s.currentPlaceID and p.kind=="zone" and p.map==raw then
+                for j=1,min(#(p.quests or {}),128) do
+                    local q=p.quests[j]
+                    local g=q.giver
+                    local d=positive(q.id) and field(AT.ForeverLevelGuideQuests,q.id)
+                    if d and d[9]==q.name and positive(d[1]) and d[1]<=s.level
+                        and q.status=="Recorded start" and q.held==false and q.fits==true and q.eligible==true
+                        and not (q.confirmed or q.journeyOffers or q.locked or q.journeyUnavailable)
+                        and field(s.completed,q.id)==nil and field(s.hiddenQuestIDs,q.id)~=true
+                        and field(s.pendingAccepted,q.id)~=true and field(s.retiredPending,q.id)~=true
+                        and field(g,"map")==raw and positive(field(g,"entity"))
+                        and validName(field(g,"name")) and validPoint(field(g,"x"),field(g,"y"))
+                        and not (g.displayOnly or g.pickup or g.startReference) then
+                        probes[#probes+1]=q.id
+                    end
+                end
+                break
+            end
+        end
+        table.sort(probes)
+        for i=#probes,7,-1 do probes[i]=nil end
+        probe.catalogHistory={stamp=stamp,scope=scope,started=now,nextAt=now+2,
+            left=3,ids=probes,stopped=#probes==0}
+        return
+    end
+    if pending.stamp~=stamp or scope~=pending.scope or now<pending.started
+        or now-pending.started>13 or Q~=C_QuestLog then pending.stopped=true;return end
+    if now<pending.nextAt then return end
+    pending.left=pending.left-1
+    if pending.left==0 then pending.stopped=true else pending.nextAt=pending.started+(pending.left==2 and 6 or 11) end
+    for _,q in ipairs(pending.ids) do
+        if field(s.completed,q)==nil and safe(Q and Q.IsQuestFlaggedCompleted,q)==false
+            and safe(_G.IsQuestFlaggedCompleted,q)~=true and safe(Q.IsOnQuest,q)==false
+            and safe(Q.IsQuestDisabledForSession,q)==false and safe(Q.IsRepeatableQuest,q)==false
+            and safe(Q.IsQuestReplayable,q)==false then
+            -- Wake once, then make the existing freshly scoped owner census
+            -- and offer pipeline do all classification. No new offer/XP.
+            pending.stopped=true
+            if w.result==s and w:IsShown() and AT.db and AT.db.enabled~=false
+                and raw==safe(M and M.GetBestMapForUnit,"player")
+                and levelAdvanceScope(w,s,raw)==scope then return stamp end
+            return
+        end
+    end
+end
 -- A stock marker can stay identical when the client's disabled
 -- bit settles. Reuse the visible guide pulse after arrival, only for
 -- already captured exact local NPCs and at most three times per scope.
@@ -21149,6 +21214,7 @@ function AT.FollowLevelingLocation(self)
     if not changed and not watch and not probe.unlock then
         levelRefresh=AT.PeekColdLevelingHistory(self,snap,raw,probe)
             or probe.left==0 and AT.PeekEnabledLevelingStocks(self,snap,raw,probe)
+            or probe.left==0 and AT.PeekLevelingCatalogHistory(self,snap,raw,probe)
         changed=not not levelRefresh
     end
     if changed then

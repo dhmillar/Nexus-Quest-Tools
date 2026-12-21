@@ -827,7 +827,7 @@ local function buildPanel()
     rankOption(rankRight, 2, "rankQuestPartyAnnouncements", "Announce quest completion in party chat",
         "Announces any completed quest to your party, with your Primary marker in front. Also shows kill and collection milestones on unfinished quests. On by default.")
     rankOption(rankRight, 3, "questLeftoverMarks", "Mark leftover quest items in bags",
-        "Shows a trash badge for verified leftovers and an amber badge for items from a quest you dropped. Keep amber items if you plan to retry the quest. Never deletes anything.")
+        "Shows amber reminders for quest items left after turn-in or after dropping a quest. A badge does not mean an item is safe to discard. Never deletes anything.")
     rankOption(rankRight, 4, "questStartItemAlert", "Quest-starting item popup",
         "Shows the icon for a newly acquired quest-starting item above your character. Click to open the quest offer, or right-click to dismiss.")
     rankOption(rankRight, 5, "rankQuestDropRates", "Show item drop rates",
