@@ -1586,8 +1586,15 @@ function AT.GetLevelGuideQuestSearchSnapshot(keyboardFirst,keyboardSecond,keyboa
     end
     if type(list)=="table" then
         for k,v in pairs(list) do
-            if id(v) then paid[v]=true
-            elseif plain(v) and v==true and id(k) then paid[k]=true end
+            if id(k) and id(v) then paid[v]=true
+            elseif id(k) and plain(v) and type(v)=="boolean" then
+                if v then paid[k]=true end
+            else
+                -- Match the primary modern completion reader. Valid
+                -- positives survive; omissions from a partial packet
+                -- do not prove the rest of the catalogue is unpaid.
+                holdWitness=false
+            end
         end
     end
     -- This one-show proof uses the native bulk sample, not the session or

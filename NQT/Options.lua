@@ -815,7 +815,7 @@ local function buildPanel()
     rankOption(rankLeft, 3, "hideCompleted", "Untrack ready-to-turn-in quests",
         "Remove finished quests from the tracked list, except your manually tracked quest or current nearby turn-in. Quests remain in your log.")
     rankOption(rankLeft, 4, "showQuestRoute", "Routing Engine",
-        "Calculate and display walking routes on the minimap and world map. Off stops route processing and clears its working cache without changing automatic quest selection.\nWoW Forever 71427: open the Stock map and use /at routepin for a visible waypoint in your current Badlands or Azshara zone.")
+        "Calculate and display walking routes on the minimap and world map. Off stops route processing and clears its working cache without changing automatic quest selection.\nWoW Forever 71427: open the Stock map and use /at routepin for a visible waypoint in your current Badlands or Azshara zone.\nWoW Forever 71542: bundled walking terrain is not verified. Use /at gps to check why a route line is missing.")
     rankOption(rankLeft, 5, "showQuestFlightAdvice", "Suggest flights and ferries",
         "On the world map, suggest learned flights and supported ferry crossings for the current destination. Open the native flight map to learn connections. Never books or boards transport.")
     rankOption(rankRight, 1, "questPartyProgress", "Quest Party Progress",
@@ -984,6 +984,14 @@ function AT.InitOptions()
             }
             if status=="provider_missing" and unverified=="71427" then
                 messages.provider_missing="Bundled walking data is not verified for game build 71427."
+            elseif status=="provider_missing" and type(GetBuildInfo)=="function" then
+                -- Explicit status only. Never advertise availability or
+                -- replace a real path, another blocker, or flight advice.
+                local ok,version,build=pcall(GetBuildInfo)
+                if ok and (not issecretvalue or not issecretvalue(version) and not issecretvalue(build))
+                    and version=="1.60.1" and (build=="71542" or build==71542) then
+                    messages.provider_missing="WoW Forever build 71542 has no verified bundled walking data. No route line was drawn."
+                end
             end
             AT.Say("GPS" .. (source=="waypoint" and " waypoint" or quest and (" quest #" .. quest) or "") .. ": " ..
                 (messages[status] or ("No walking route available" .. (status and (" (" .. status .. ").") or "."))))
