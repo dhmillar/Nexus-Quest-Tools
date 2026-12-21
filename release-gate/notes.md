@@ -1,5 +1,1 @@
-Top 10 Zones can recover when the quest log is empty and ordinary quest completion data arrives after the Guide opens. A newly verified unfinished quest can reappear as a catalog check; it is not counted as an available pickup or verified XP without separate game evidence.
-
-The bag setting now explains that amber quest-item reminders do not mean an item is safe to discard. No red badge or deletion feature was added.
-
-Walking routes are unchanged. Tested offline with stock-client API fixtures.
+Dungeon Guide now shows In progress or Ready to turn in for catalog-only quests when the game independently confirms their exact quest-log state. These quests previously could show Availability unknown even while in your log. A confirmed failed quest is labeled Quest failed. This changes status display only; pickup markers, walking navigation, and XP are unchanged. Tested offline with stock-client API fixtures.

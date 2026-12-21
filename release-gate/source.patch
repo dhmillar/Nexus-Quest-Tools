@@ -1,104 +1,79 @@
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -20988,6 +20988,71 @@
-     -- history request. A positive flag can wake, never itself admit a start.
-     if safe(w.HasFreshLevelingPaidPrerequisiteInput,w,true,scope)==true then return stamp end
- end
-+-- Stock quest flags can settle after a readable empty local POI batch.
-+-- In that case wait for a real negative for one already-catalogued contact;
-+-- a nil getter or history omission cannot supply a new recommendation.
-+function AT.PeekLevelingCatalogHistory(w,s,raw,probe)
-+    local pending=probe.catalogHistory
-+    if pending and pending.stopped then return end
-+    local stamp=s.levelingOfferIdentity
-+    local scope=s.historyLoaded~=true and s.localStarterReadable==true and s.offerKey==""
-+        and s.listedQuestCount==0 and s.pendingLogSlots==0
-+        and AT.db and AT.db.enabled~=false and levelAdvanceScope(w,s,raw)
-+    if not scope then
-+        if pending then pending.stopped=true end
-+        return
-+    end
-+    local now=safe(GetTime)
-+    if not number(now) then return end
-+    if not pending then
-+        local probes={}
-+        for i=1,min(#s.places,160) do
-+            local p=s.places[i]
-+            if p.id==s.currentPlaceID and p.kind=="zone" and p.map==raw then
-+                for j=1,min(#(p.quests or {}),128) do
-+                    local q=p.quests[j]
-+                    local g=q.giver
-+                    local d=positive(q.id) and field(AT.ForeverLevelGuideQuests,q.id)
-+                    if d and d[9]==q.name and positive(d[1]) and d[1]<=s.level
-+                        and q.status=="Recorded start" and q.held==false and q.fits==true and q.eligible==true
-+                        and not (q.confirmed or q.journeyOffers or q.locked or q.journeyUnavailable)
-+                        and field(s.completed,q.id)==nil and field(s.hiddenQuestIDs,q.id)~=true
-+                        and field(s.pendingAccepted,q.id)~=true and field(s.retiredPending,q.id)~=true
-+                        and field(g,"map")==raw and positive(field(g,"entity"))
-+                        and validName(field(g,"name")) and validPoint(field(g,"x"),field(g,"y"))
-+                        and not (g.displayOnly or g.pickup or g.startReference) then
-+                        probes[#probes+1]=q.id
+@@ -6302,15 +6302,37 @@
+                     if not dungeonCensus[p] then dungeonCensus[p]=facts end
+                     local stage=dungeonCensus.exterior[id]
+                     local completed=done(id)
++                    local heldStatus
++                    -- Exact Browse membership may exist without a planner definition.
++                    -- A positive live log bit can label it, but cannot add a pickup,
++                    -- objective, route or reward to either the Browse or planner.
++                    if not d and not reason and completed~=true and not retired[id]
++                        and level==reported and side>0 and pickupOwner and pickupOwner==AT.char
++                        and validName(pickupGUID) and pickupGUID==safe(UnitGUID,"player")
++                        and faction==safe(UnitFactionGroup,"player") and Q==C_QuestLog
++                        and safe(Q and Q.IsOnQuest,id)==true then
++                        local present=safe(AT.GetDungeonGuideNativeLogEvidence,id,true)
++                        local title=safe(Q and Q.GetTitleForQuestID,id)
++                        local native=field(field(AT.NQTDB,"NativeQuestDetails"),id)
++                        local recorded=field(native,9)
++                        if present==true and validName(title) and (not recorded or title==recorded)
++                            and (not native or AT.QuestCatalogRaceAllows(field(native,5),race,side)) then
++                            local flag=safe(Q and Q.ReadyForTurnIn,id)
++                            heldStatus=safe(Q and Q.IsFailed,id)==true and "failed"
++                                or (flag==true or flag==1) and "ready" or "inProgress"
++                            name=title
++                        end
 +                    end
-+                end
-+                break
+                     AT.RecordDungeonBrowseFact(dungeonCensus,p,id,name,field(d,2),field(d,1),completed,reason,nil,
+                         not reason and completed==false and stage and stage.place==p.id and stage or nil)
++                    facts[id].heldStatus=heldStatus
+                 end
+             end
+             p.dungeonCatalogFacts=facts
+             local known,held=0,0
+             for _,fact in pairs(facts) do
+                 known=known+1
+-                if fact.exterior then held=held+1 end
++                if fact.exterior or fact.heldStatus then held=held+1 end
+             end
+             for _,q in ipairs(p.quests) do
+                 if not facts[q.id] then known=known+1 end
+--- a/NQT/DungeonReadiness.lua
++++ b/NQT/DungeonReadiness.lua
+@@ -648,6 +648,11 @@
+             if not positive(id) or seen[id] then return end
+             seen[id]=true
+             local state,text=catalogState(base,f,waits[id])
++            local heldStatus=not base and f and f.heldStatus
++            if heldStatus then
++                state=heldStatus=="ready" and "ready" or "inProgress"
++                text=heldStatus=="failed" and "Quest failed" or nil
 +            end
-+        end
-+        table.sort(probes)
-+        for i=#probes,7,-1 do probes[i]=nil end
-+        probe.catalogHistory={stamp=stamp,scope=scope,started=now,nextAt=now+2,
-+            left=3,ids=probes,stopped=#probes==0}
-+        return
-+    end
-+    if pending.stamp~=stamp or scope~=pending.scope or now<pending.started
-+        or now-pending.started>13 or Q~=C_QuestLog then pending.stopped=true;return end
-+    if now<pending.nextAt then return end
-+    pending.left=pending.left-1
-+    if pending.left==0 then pending.stopped=true else pending.nextAt=pending.started+(pending.left==2 and 6 or 11) end
-+    for _,q in ipairs(pending.ids) do
-+        if field(s.completed,q)==nil and safe(Q and Q.IsQuestFlaggedCompleted,q)==false
-+            and safe(_G.IsQuestFlaggedCompleted,q)~=true and safe(Q.IsOnQuest,q)==false
-+            and safe(Q.IsQuestDisabledForSession,q)==false and safe(Q.IsRepeatableQuest,q)==false
-+            and safe(Q.IsQuestReplayable,q)==false then
-+            -- Wake once, then make the existing freshly scoped owner census
-+            -- and offer pipeline do all classification. No new offer/XP.
-+            pending.stopped=true
-+            if w.result==s and w:IsShown() and AT.db and AT.db.enabled~=false
-+                and raw==safe(M and M.GetBestMapForUnit,"player")
-+                and levelAdvanceScope(w,s,raw)==scope then return stamp end
-+            return
-+        end
-+    end
-+end
- -- A stock marker can stay identical when the client's disabled
- -- bit settles. Reuse the visible guide pulse after arrival, only for
- -- already captured exact local NPCs and at most three times per scope.
-@@ -21149,6 +21214,7 @@
-     if not changed and not watch and not probe.unlock then
-         levelRefresh=AT.PeekColdLevelingHistory(self,snap,raw,probe)
-             or probe.left==0 and AT.PeekEnabledLevelingStocks(self,snap,raw,probe)
-+            or probe.left==0 and AT.PeekLevelingCatalogHistory(self,snap,raw,probe)
-         changed=not not levelRefresh
-     end
-     if changed then
---- a/NQT/Options.lua
-+++ b/NQT/Options.lua
-@@ -827,7 +827,7 @@
-     rankOption(rankRight, 2, "rankQuestPartyAnnouncements", "Announce quest completion in party chat",
-         "Announces any completed quest to your party, with your Primary marker in front. Also shows kill and collection milestones on unfinished quests. On by default.")
-     rankOption(rankRight, 3, "questLeftoverMarks", "Mark leftover quest items in bags",
--        "Shows a trash badge for verified leftovers and an amber badge for items from a quest you dropped. Keep amber items if you plan to retry the quest. Never deletes anything.")
-+        "Shows amber reminders for quest items left after turn-in or after dropping a quest. A badge does not mean an item is safe to discard. Never deletes anything.")
-     rankOption(rankRight, 4, "questStartItemAlert", "Quest-starting item popup",
-         "Shows the icon for a newly acquired quest-starting item above your character. Click to open the quest offer, or right-click to dismiss.")
-     rankOption(rankRight, 5, "rankQuestDropRates", "Show item drop rates",
+             local repeatPickup=not base and f and f.done==true and not f.reason and f.repeatPickup
+             if repeatPickup and safe(AT.IsCurrentPixDungeonBrowseOffer,repeatPickup,place)~=true then repeatPickup=nil end
+             if repeatPickup then state,text="available",nil end
+@@ -687,7 +692,11 @@
+             q.dungeonCatalogState,q.dungeonCatalogText=state,text or stages[state][2]
+             q.dungeonBrowseCheckingLog=state=="unknown" and text=="Checking quest log" or nil
+             if q.dungeonBrowseCheckingLog then q.status="Checking quest log" end
+-            q.dungeonReference=not action or exterior and true or cycle and true or nil
++            q.dungeonReference=not action or heldStatus and true or exterior and true or cycle and true or nil
++            if heldStatus then
++                q.held,q.status=true,heldStatus=="ready" and "Turn in" or "In log"
++                q.journeyFailed=heldStatus=="failed" or nil
++            end
+             if cycle then
+                 q.held=true
+                 q.status=cycle=="ready" and "Turn in" or "In log"
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2116
-+## Version: 1.5.2117
+-## Version: 1.5.2117
++## Version: 1.5.2118
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
