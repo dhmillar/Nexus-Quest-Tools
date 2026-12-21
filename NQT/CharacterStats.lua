@@ -278,6 +278,7 @@ local function readNative(pane)
     if type(rows)~="table" or #rows==0 or #rows>MAX_STATS then return end
     local groups,index,activeGroup,found={},{},nil,0
     local genericHit
+    local replaceWeaponSkill=showEquippedSkills()
     local function group(name)
         local g={name=name,rows={},number=#groups+1}
         groups[#groups+1]=g
@@ -293,8 +294,16 @@ local function readNative(pane)
             local key,identifier,id=nativeKey(raw)
             local unit=field(raw,"unit")
             if not key or index[key] or unit~=nil and unit~="player" then return end
-            local label,value,detail,more,nativeNumber=materialize(raw,identifier,id)
-            if not label or value==nil then return end -- exact stock fallback on unhandled fields
+            local label,value,detail,more,nativeNumber
+            if identifier=="WEAPON_SKILL" and replaceWeaponSkill then
+                -- Keep its schema/key only until the equipped-slot section
+                -- replaces it below. An unreadable redundant stock value
+                -- must not veto unrelated stats or a verified equipped skill.
+                label,value="",""
+            else
+                label,value,detail,more,nativeNumber=materialize(raw,identifier,id)
+                if not label or value==nil then return end -- exact stock fallback on unhandled fields
+            end
             local threshold=explicitHit[identifier]
             if identifier=="HITCHANCE" then
                 if genericHit==nil then genericHit=genericHitTarget() or false end
@@ -327,7 +336,7 @@ local function readNative(pane)
         g.key=seen==1 and k or (k..":"..seen)
     end
     local retry
-    if showEquippedSkills() then
+    if replaceWeaponSkill then
         local after
         for i,g in ipairs(groups) do
             for j=#g.rows,1,-1 do
@@ -356,7 +365,7 @@ local function readNative(pane)
                 for _,schema in ipairs(list) do
                     local identifier=field(schema,"stat")
                     local key,_,id=nativeKey({name=identifier,id=field(schema,"id")})
-                    if key and not index[key] and indexCount<MAX_STATS and (identifier~="WEAPON_SKILL" or not showEquippedSkills()) then
+                    if key and not index[key] and indexCount<MAX_STATS and (identifier~="WEAPON_SKILL" or not replaceWeaponSkill) then
                         local row={key=key,label=fallbackLabel(identifier,id),available=false}
                         waiting=waiting or group("Not currently shown")
                         waiting.key="unavailable"
