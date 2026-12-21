@@ -1,75 +1,282 @@
+diff --git a/NQT/Core.lua b/NQT/Core.lua
+index 0de9cec..4432d8b 100644
+--- a/NQT/Core.lua
++++ b/NQT/Core.lua
+@@ -69,6 +69,7 @@ local defaults = {
+     hunterDeadzoneY = 0,
+     minimapAngle = 220,
+     questHUDEnabled = false,
++    rankQuestLocked = false,
+     smartBuffEnabled = false,
+     smartBuffIconOnly = false,
+     smartBuffHunterAspect = "hawk",
+diff --git a/NQT/DungeonFinderTools.lua b/NQT/DungeonFinderTools.lua
+index ddbe0ae..a19492f 100644
+--- a/NQT/DungeonFinderTools.lua
++++ b/NQT/DungeonFinderTools.lua
+@@ -256,37 +256,37 @@ local function nativeActivityIDs(browse)
+     local ids=dropdown and dropdown.selectedValues
+     if public(ids) and type(ids)=="table" then return ids end
+ end
+-local function listingParty(info,id)
+-    -- Use only the already-read documented listing ID and partyGUID.
+-    if type(info)~="table" then return end
+-    local resultID,party=rawget(info,"searchResultID"),rawget(info,"partyGUID")
+-    if type(resultID)=="number" and public(resultID) and resultID==id
+-        and type(party)=="string" and public(party) and party:match("^[%w]+%-%w[%w%-]*$") then
+-        return party
+-    end
+-end
+-local function finderSnapshot(selectedRole,selectedClass,search,onlyMine,onlyZone,category,raid,selection,observeDungeonZone)
++local function finderEvidence(onlyZone,category,raid)
+     category=category or 2
+-    local all,filtered,cache={},{},{}
+-    if not supported() then return filtered,{"ALL"},{},"Unavailable" end
+-    local own=activeDungeons(cache,category,raid)
++    local cache={}
++    local packet={all={},own={},cache=cache,raid=raid,onlyZone=onlyZone}
++    if not supported() then packet.error,packet.unsupported="Unavailable",true;return packet end
++    packet.own=activeDungeons(cache,category,raid)
+     local _,ids=call(C_LFGList.GetFilteredSearchResults)
+-    if type(ids)~="table" then return filtered,classChoices(selectedRole,all),own,"Unavailable" end
+-    local q=type(search)=="string" and search:lower():match("^%s*(.-)%s*$") or ""
++    if type(ids)~="table" then packet.error="Unavailable";return packet end
+     local seen={}
+     local zone=onlyZone and currentZone() or nil
+-    local zoneUnavailable=zone~=nil and next(zone)==nil
+-    for i=1,zoneUnavailable and 0 or #ids do
++    packet.zoneUnavailable=zone~=nil and next(zone)==nil
++    for i=1,packet.zoneUnavailable and 0 or #ids do
+         local id=field(ids,i)
+         if type(id)=="number" and id>0 and not seen[id] then
+             seen[id]=true
+-            local row,info=candidate(id,cache,zone,raid or onlyZone and selectedRole=="ALL" and selectedClass=="ALL",category,raid,observeDungeonZone)
+-            if row then
+-                all[#all+1]=row
+-                if selection and id==selection.id then selection.info=info end
+-            end
++            local row=candidate(id,cache,zone,raid or onlyZone,category,raid)
++            if row then packet.all[#packet.all+1]=row end
+         end
+     end
++    return packet
++end
++
++local function filterEvidence(packet,selectedRole,selectedClass,search,onlyMine)
++    local own,raid=packet.own,packet.raid
++    if packet.error then return {},packet.unsupported and {"ALL"} or classChoices(selectedRole,{}),own,packet.error end
++    local q=type(search)=="string" and search:lower():match("^%s*(.-)%s*$") or ""
++    local all,filtered={},{}
++    local groups=raid or packet.onlyZone and selectedRole=="ALL" and selectedClass=="ALL"
++    for _,r in ipairs(packet.all) do
++        if groups or r.solo then all[#all+1]=r end
++    end
+     local available=classChoices(selectedRole,all)
+     local validClass=false
+     for _,k in ipairs(available) do if k==selectedClass then validClass=true end end
+@@ -302,8 +302,11 @@ local function finderSnapshot(selectedRole,selectedClass,search,onlyMine,onlyZon
+                 for key in pairs(totals) do if row.roles[key] then totals[key]=totals[key]+1 end end
+             end
+             if selectedRole=="ALL" or row.roles[selectedRole] then
+-                row.destination=destination(row,own,q)
+-                filtered[#filtered+1]=row
++                -- Another filter or a selection must not mutate shared evidence.
++                local view={}
++                for k,value in pairs(row) do view[k]=value end
++                view.destination=destination(row,own,q)
++                filtered[#filtered+1]=view
+             end
+         end
+     end
+@@ -312,7 +315,11 @@ local function finderSnapshot(selectedRole,selectedClass,search,onlyMine,onlyZon
+         if a.name~=b.name then return a.name<b.name end
+         return a.id<b.id
+     end)
+-    return filtered,available,own,nil,selectedClass,totals,zoneUnavailable,cache
++    return filtered,available,own,nil,selectedClass,totals,packet.zoneUnavailable,packet.cache
++end
++
++local function finderSnapshot(selectedRole,selectedClass,search,onlyMine,onlyZone,category,raid)
++    return filterEvidence(finderEvidence(onlyZone,category,raid),selectedRole,selectedClass,search,onlyMine)
+ end
+ function AT.GetDungeonFinderSnapshot(selectedRole,selectedClass,search,onlyMine,onlyZone,category,raid)
+     return finderSnapshot(selectedRole,selectedClass,search,onlyMine,onlyZone,category,raid)
+@@ -561,18 +568,34 @@ repaint=function(force)
+         or nil
+     local rows,allowed,_,why,valid,totals,zoneUnavailable
+     if not mode then
+-        if force or f.cacheKey~=key or not f.cache then
+-            rows,allowed,_,why,valid,totals,zoneUnavailable=finderSnapshot(role,class,query,false,inZone,cat,raid)
++        local now=call(GetTime)
++        local e=f.evidence
++        local expired=type(now)~="number" or now~=now or not e or type(e.at)~="number"
++            or now<e.at or now-e.at>=3
++        if force or expired or e.owner~=browse or e.category~=cat or e.raid~=raid or e.zone~=inZone
++            or e.api~=C_LFGList or not supported() then
++            e={owner=browse,category=cat,raid=raid,zone=inZone,api=C_LFGList,at=now,
++                data=finderEvidence(inZone,cat,raid)}
++            f.evidence=e
++            f.cacheKey,f.cache=nil,nil
++        end
++        if f.cacheKey~=key or not f.cache then
++            rows,allowed,_,why,valid,totals,zoneUnavailable=filterEvidence(e.data,role,class,query,false)
+             class=valid or class
+             f.cacheKey=key;f.cache={rows,allowed,why,totals,zoneUnavailable}
+         else
+             local c=f.cache;rows,allowed,why,totals,zoneUnavailable=c[1],c[2],c[3],c[4],c[5]
+         end
+-    else f.cacheKey,f.cache=nil,nil end
++    else f.cacheKey,f.cache,f.evidence=nil,nil,nil end
+     f.allowed=allowed or {"ALL"}
+-    local filterMenu=key..":"..table.concat(f.allowed,",")
+-    if f.filterMenu~=filterMenu then
+-        f.filterMenu=filterMenu;f.role:GenerateMenu();f.class:GenerateMenu()
++    -- Menu descriptions depend on choices and selection, not query text,
++    -- page position, or listing titles. Keep an open menu stable while typing.
++    if f.menuRole~=role then
++        f.menuRole=role;f.role:GenerateMenu()
++    end
++    local classMenu=class..":"..table.concat(f.allowed,",")
++    if f.menuClass~=classMenu then
++        f.menuClass=classMenu;f.class:GenerateMenu()
+     end
+     local subtitle=raid and "Raids  /  Role and class match the listing leader or solo player."
+         or cat and "Dungeons  /  Filter WoW’s current Browse results." or "Use the stock Group Finder to choose a category and search."
+@@ -630,7 +653,7 @@ local function observe(force)
+     local stateChanged=f.nativeState~=state
+     f.nativeState=state
+     if changed then
+-        f.offset,f.selected,f.cache,f.cacheKey=1,nil,nil,nil
++        f.offset,f.selected,f.cache,f.cacheKey,f.evidence=1,nil,nil,nil,nil
+     end
+     f.wasNative,f.observedCategory=browse,category
+     if category and not f.dismissed or f.manual then
+@@ -647,18 +670,21 @@ function AT.OpenDungeonFinderTools()
+ end
+ function AT.RefreshDungeonFinderTools()
+     if not enabled() then
+-        if panel then panel:Hide();panel.cache,panel.manual,panel.wasNative,panel.observedCategory,panel.dismissed=nil,nil,nil,nil,nil end
++        if panel then panel:Hide();panel.cache,panel.evidence,panel.manual,panel.wasNative,panel.observedCategory,panel.dismissed=nil,nil,nil,nil,nil,nil end
+         if watch then watch:Hide() end
+         return
+     end
+     if not watch then
+         watch=CreateFrame("Frame",nil,UIParent)
+-        for _,event in ipairs({"LFG_LIST_SEARCH_RESULTS_RECEIVED","LFG_LIST_SEARCH_FAILED","LFG_LIST_SEARCH_RESULT_UPDATED",
++        for _,event in ipairs({"LFG_LIST_SEARCH_RESULTS_RECEIVED","LFG_LIST_SEARCH_FAILED","LFG_LIST_SEARCH_RESULT_UPDATED","LFG_LIST_ACTIVE_ENTRY_UPDATE",
+                 "ZONE_CHANGED","ZONE_CHANGED_NEW_AREA","PLAYER_ENTERING_WORLD"}) do
+             pcall(watch.RegisterEvent,watch,event)
+         end
+         local clock,dirty=0,true
+-        watch:SetScript("OnEvent",function()dirty=true end)
++        watch:SetScript("OnEvent",function()
++            dirty=true
++            if panel then panel.evidence,panel.cache,panel.cacheKey=nil,nil,nil end
++        end)
+         watch:SetScript("OnUpdate",function(_,dt)
+             clock=clock+dt
+             if clock>=.25 then
+diff --git a/NQT/JourneyRecommendations.lua b/NQT/JourneyRecommendations.lua
+index 9bb5b21..7151745 100644
+--- a/NQT/JourneyRecommendations.lua
++++ b/NQT/JourneyRecommendations.lua
+@@ -109,7 +109,9 @@ function AT.BuildJourneyRecommendations(snapshot,profile)
+       local effort=work+travel+((action=="pick_up") and 1.5 or 0)
+       if action=="turn_in" then effort=1+travel end
+       local reward=type(s)=="table" and s.rewardVerified==true and scoreN(s.rewardValue,100) or 0
+-      local rank=(math.sqrt(xp>0 and xp or relative)*weight[1]+reward*weight[3]+(localArea and 5 or 0))/(effort^(.5*weight[2]))
++      -- An exact zero is known, not missing; do not score it as catalog XP.
++      local rankingXP=(xpConfirmed or xp>0) and xp or relative
++      local rank=(math.sqrt(rankingXP)*weight[1]+reward*weight[3]+(localArea and 5 or 0))/(effort^(.5*weight[2]))
+       local entry={id=q.id,name=text(q.name) or ("Quest #"..q.id),status=q.status,action=action,evidence=evidence,
+         actionable=allowed,blockedReason=reason,kind=p.kind,placeID=placeID,placeName=text(p.name),map=p.map,localArea=localArea,
+         xp=xp,xpConfidence=xpConfirmed and "verified" or xp>0 and "estimate" or "none",work=work,effort=effort,reward=reward,
+diff --git a/NQT/NQT.toc b/NQT/NQT.toc
+index 6586508..b90cefe 100644
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2110
-+## Version: 1.5.2111
+-## Version: 1.5.2111
++## Version: 1.5.2112
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/README.md
-+++ b/NQT/README.md
-@@ -33,7 +33,14 @@
- This feature is off by default. WoW must allow an inspection before NQT can show a teammate’s level. Out-of-range, offline, and unavailable results aren’t zero. Inspections pause in combat, and closing the popup stops its range checks.
- 
- ## Dungeon Finder Tools
--Enable Dungeon Finder Tools in NQT Settings, then open the original Group Finder Browse tab and search Dungeons. NQT opens a resizable Group Finder shell using the actual WoW pages and artwork. Drag the title bar to move it or the bottom-right grip to resize; both are saved. Search is on the filter row, with In Zone beside Refresh. Check In Zone to show listings WoW locates in your current zone. Enable Home Filter in Dungeon Finder settings to choose the tab and Group Browser category used on a fresh open. Click a role total to filter the matching solo listings, or click it again to clear the role filter. The native list is unchanged when no filters are active. Filter solo listings by declared role, class, name or dungeon; both dropdowns start on All. Select a solo player, then click Ask to join at the bottom to send one ready-check whisper for the matching dungeon. No automatic invites or background messages.
-+
-+1. In NQT Settings, turn on **Dungeon Finder → Enable Dungeon Finder Tools**.
-+2. Open WoW Forever’s **Group Finder → Browse**, select **Dungeons** or **Raids**, and search in WoW’s window.
-+3. Narrow those results in the separate **NQT / Group Finder Filters** panel. Filter by role, class, text, or **In Zone**. In Zone uses locations reported by WoW. For raid listings, role and class refer to the listing leader or solo player, not the whole roster.
-+
-+Use WoW’s result list for native listing actions. In the NQT panel, selecting a solo listing with a single matching activity enables **Ask to join**, which sends one ready-check whisper only when clicked. NQT does not start searches, queue, auto-invite, or send background messages.
-+
-+As of 1.5.2110, the old resizable Group Finder shell and **Enable Home Filter** automatic opener are retired so Blizzard’s protected search stays independent of NQT.
- 
- ## World map and minimap
- NQT leaves quest and service map markers to WoW and your other addons. Route lines, cursor coordinates, and waypoints you choose are not affected.
---- a/NQT/LevelGuideQuestSearchData.lua
-+++ b/NQT/LevelGuideQuestSearchData.lua
-@@ -1586,8 +1586,15 @@
-     end
-     if type(list)=="table" then
-         for k,v in pairs(list) do
--            if id(v) then paid[v]=true
--            elseif plain(v) and v==true and id(k) then paid[k]=true end
-+            if id(k) and id(v) then paid[v]=true
-+            elseif id(k) and plain(v) and type(v)=="boolean" then
-+                if v then paid[k]=true end
-+            else
-+                -- Match the primary modern completion reader. Valid
-+                -- positives survive; omissions from a partial packet
-+                -- do not prove the rest of the catalogue is unpaid.
-+                holdWitness=false
-+            end
-         end
-     end
-     -- This one-show proof uses the native bulk sample, not the session or
+diff --git a/NQT/Options.lua b/NQT/Options.lua
+index 348ce29..074a2c7 100644
 --- a/NQT/Options.lua
 +++ b/NQT/Options.lua
-@@ -815,7 +815,7 @@
-     rankOption(rankLeft, 3, "hideCompleted", "Untrack ready-to-turn-in quests",
+@@ -70,6 +70,7 @@ local function refreshPanel()
+ end
+ 
+ AT.OnHunterAmmoPreviewChanged=refreshPanel
++AT.OnRankQuestLockChanged=refreshPanel
+ 
+ local function setGlobalEnabled(value)
+     -- Close with the current setting so Guide can park an accepted Follow
+@@ -383,6 +384,7 @@ local function buildPanel()
+             local was=AT.db[key]
+             local checked=self:GetChecked() and true or false
+             if key=="enabled" then setGlobalEnabled(checked) else AT.db[key]=checked end
++            if key=="rankQuestLocked" then refreshPanel();return end
+             if key=="nextMobHint" and not checked and AT.CancelNextMobHint then AT.CancelNextMobHint() end
+             if key == "characterGearILVL" or key == "characterShowEnchants" then
+                 if AT.RefreshCharacterGear then AT.RefreshCharacterGear() end
+@@ -810,13 +812,15 @@ local function buildPanel()
+     end
+     rankOption(rankLeft, 1, "questHUDEnabled", "Enable Rank Quest",
+         "Show the movable, zone-organized Rank Quest panel and hide the stock quest display.")
+-    rankOption(rankLeft, 2, "autoFocus", "Automatically focus the closest quest",
++    rankOption(rankLeft, 2, "rankQuestLocked", "Lock Rank Quest",
++        "Keep the Rank Quest window in place and prevent resizing. Search, tracking and the toolbar still work. Uncheck to move it again.")
++    rankOption(rankLeft, 3, "autoFocus", "Automatically focus the closest quest",
+         "Automatically select the closest eligible quest in your current zone. This changes tracking, not route calculation. Manual selections and pins take priority.")
+-    rankOption(rankLeft, 3, "hideCompleted", "Untrack ready-to-turn-in quests",
++    rankOption(rankLeft, 4, "hideCompleted", "Untrack ready-to-turn-in quests",
          "Remove finished quests from the tracked list, except your manually tracked quest or current nearby turn-in. Quests remain in your log.")
-     rankOption(rankLeft, 4, "showQuestRoute", "Routing Engine",
--        "Calculate and display walking routes on the minimap and world map. Off stops route processing and clears its working cache without changing automatic quest selection.\nWoW Forever 71427: open the Stock map and use /at routepin for a visible waypoint in your current Badlands or Azshara zone.")
-+        "Calculate and display walking routes on the minimap and world map. Off stops route processing and clears its working cache without changing automatic quest selection.\nWoW Forever 71427: open the Stock map and use /at routepin for a visible waypoint in your current Badlands or Azshara zone.\nWoW Forever 71542: bundled walking terrain is not verified. Use /at gps to check why a route line is missing.")
-     rankOption(rankLeft, 5, "showQuestFlightAdvice", "Suggest flights and ferries",
+-    rankOption(rankLeft, 4, "showQuestRoute", "Routing Engine",
++    rankOption(rankLeft, 5, "showQuestRoute", "Routing Engine",
+         "Calculate and display walking routes on the minimap and world map. Off stops route processing and clears its working cache without changing automatic quest selection.\nWoW Forever 71427: open the Stock map and use /at routepin for a visible waypoint in your current Badlands or Azshara zone.\nWoW Forever 71542: bundled walking terrain is not verified. Use /at gps to check why a route line is missing.")
+-    rankOption(rankLeft, 5, "showQuestFlightAdvice", "Suggest flights and ferries",
++    rankOption(rankLeft, 6, "showQuestFlightAdvice", "Suggest flights and ferries",
          "On the world map, suggest learned flights and supported ferry crossings for the current destination. Open the native flight map to learn connections. Never books or boards transport.")
      rankOption(rankRight, 1, "questPartyProgress", "Quest Party Progress",
-@@ -984,6 +984,14 @@
-             }
-             if status=="provider_missing" and unverified=="71427" then
-                 messages.provider_missing="Bundled walking data is not verified for game build 71427."
-+            elseif status=="provider_missing" and type(GetBuildInfo)=="function" then
-+                -- Explicit status only. Never advertise availability or
-+                -- replace a real path, another blocker, or flight advice.
-+                local ok,version,build=pcall(GetBuildInfo)
-+                if ok and (not issecretvalue or not issecretvalue(version) and not issecretvalue(build))
-+                    and version=="1.60.1" and (build=="71542" or build==71542) then
-+                    messages.provider_missing="WoW Forever build 71542 has no verified bundled walking data. No route line was drawn."
-+                end
-             end
-             AT.Say("GPS" .. (source=="waypoint" and " waypoint" or quest and (" quest #" .. quest) or "") .. ": " ..
-                 (messages[status] or ("No walking route available" .. (status and (" (" .. status .. ").") or "."))))
+         "Show the party progress Blizzard reports on hover, and keep shared quests visible while a party member still needs objectives.")
+diff --git a/NQT/QuestHUD.lua b/NQT/QuestHUD.lua
+index bd36989..9255ecb 100644
+--- a/NQT/QuestHUD.lua
++++ b/NQT/QuestHUD.lua
+@@ -1354,7 +1354,10 @@ local function openRowMenu(row)
+             AT.char.rankQuestMinimized=state
+             pushRefresh()
+         end,
+-        toggleLock=function() AT.db.rankQuestLocked=not AT.db.rankQuestLocked end,
++        toggleLock=function()
++            AT.db.rankQuestLocked=not AT.db.rankQuestLocked
++            if AT.OnRankQuestLockChanged then AT.OnRankQuestLockChanged() end
++        end,
+     })
+ end
+ 
+@@ -8470,12 +8473,16 @@ function AT.InitQuestHUD()
+     hud.empty:SetPoint("TOPLEFT",body,"TOPLEFT",126,-94);hud.empty:SetText("No active quests identified for this zone.")
+     local resize=button(body,"/",0,0,14,14,function() end)
+     resize:ClearAllPoints();resize:SetPoint("BOTTOMRIGHT",-3,3)
+-    resize:SetScript("OnMouseDown",function()
+-        if AT.db.rankQuestLocked or call(AT.IsRankQuestItemLayoutLocked) then return end
++    local resizing=false
++    resize:SetScript("OnMouseDown",function(_,key)
++        if key~="LeftButton" or AT.db.rankQuestLocked or call(AT.IsRankQuestItemLayoutLocked) then return end
+         if AT.SuspendRankQuestItems then AT.SuspendRankQuestItems(true) end
++        resizing=true
+         hud:StartSizing("BOTTOMRIGHT")
+     end)
+-    resize:SetScript("OnMouseUp",function()
++    resize:SetScript("OnMouseUp",function(_,key)
++        if key~="LeftButton" or not resizing then return end
++        resizing=false
+         hud:StopMovingOrSizing()
+         AT.db.questHUDWidth=hud:GetWidth();AT.db.questHUDHeight=hud:GetHeight()
+         if AT.SuspendRankQuestItems then AT.SuspendRankQuestItems(false) end

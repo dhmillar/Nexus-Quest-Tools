@@ -1,6 +1,8 @@
-## Quest Search and GPS
-- Quest Search keeps verified completions and marks missing information unknown if it receives a partial history response while falling back to WoW's quest log.
-- On WoW Forever build 71542, `/at gps` now explains the lack of verified bundled walking terrain when no compatible provider was found. It does not replace a working route or a different status.
-- The bundled help explains the separate read-only Raid and Dungeon filters introduced in 1.5.2110.
+## Rank Quest
+- Added **Lock Rank Quest** under **Settings → Rank Quest**. It keeps the window in place, disables resizing, and stays in sync with the existing right-click Lock Tracker control. Quest and toolbar controls still work.
 
-Offline regression-tested. Routing geometry, flight times, and the Raid Finder code are unchanged.
+## Group Finder
+- Typing in NQT’s Raid and Dungeon filters reuses the current results briefly and avoids rebuilding unchanged dropdowns. Native result, category, and zone changes still refresh the view.
+
+## Level Guide
+- Exactly zero quest XP no longer boosts rotation recommendations through an estimated XP fallback.
