@@ -38,7 +38,8 @@ local function changeOrder(id)
         elseif ok then AT.Say("Quest removed from tracking order.")
         elseif result == "full" then AT.Say("Tracking order is full (10 quests). Ctrl-click a queued quest to remove it.")
         elseif result == "excluded" then AT.Say("Include this quest again before adding it to the order.")
-        elseif result == "complete" then AT.Say("That quest is already complete.")
+        elseif result == "complete" then AT.Say("That quest chain is already complete.")
+        elseif result == "unverified" then AT.Say("No unfinished step in that quest chain could be verified.")
         else AT.Say("This quest could not be put in the tracking order.") end
     end
 end

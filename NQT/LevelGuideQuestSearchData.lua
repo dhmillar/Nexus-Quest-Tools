@@ -995,23 +995,35 @@ function AT.GetTrackingOrderChain(anchor)
     local faction=call(UnitFactionGroup,"player")
     local side=faction=="Alliance" and 1 or faction=="Horde" and 2
     local sequence={anchor}
-    if not side or not c.byID[anchor] or c.byID[anchor].source=="internal" then return sequence,false end
+    local function trackingAllows(q)
+        local row,witness=c.byID[q],searchAttunementFaction[q]
+        if witness and row and row.title==witness[1] and faction~=witness[2] then return false end
+        return allows(q,faction)
+    end
+    if not side or not c.byID[anchor] or c.byID[anchor].source=="internal"
+        or trackingAllows(anchor)~=true then return sequence,false end
     local seen,visiting,edges={},{},{}
     local complete=true
     local function walk(q)
         seen[q],visiting[q]=true,true
         if c.unresolved[q] then complete=false end
-        local links={}
+        local links,conditional={},{}
         for _,e in ipairs(c.byNode[q] or {}) do
             local to=e.to
             local namedReferral=to==4490 and (q==3631 or q==4487 or q==4488 or q==4489)
             if e.from==q and not namedReferral and (e.kind=="sequence" or e.kind=="hard_all" or e.kind=="hard_any")
                 and (not e.optionSide or e.optionSide==0 or e.optionSide==side)
                 and (not e.targetSide or e.targetSide==0 or e.targetSide==side) then
-                local allowed=allows(to,faction)
-                if allowed==true then links[to]=true elseif allowed==nil then complete=false end
+                local allowed=trackingAllows(to)
+                if allowed==true then
+                    if e.kind=="hard_any" then conditional[to]=true else links[to]=true end
+                elseif allowed==nil then complete=false end
             end
         end
+        -- OR-only prerequisites do not prove that the destination belongs
+        -- to this pinned line. If another exact edge establishes continuity
+        -- keep it; otherwise withhold the ambiguous continuation and closure.
+        for to in pairs(conditional) do if not links[to] then complete=false end end
         local nextIDs={}
         for to in pairs(links) do nextIDs[#nextIDs+1]=to end
         table.sort(nextIDs)

@@ -125,7 +125,10 @@ local function rememberOrderNumbers(order)
 end
 
 local function orderFamily(anchor)
-    if runtime.orderOwner~=AT.char then runtime.orderOwner,runtime.orderFamilies=AT.char,{} end
+    local side=call(UnitFactionGroup,"player")
+    if runtime.orderOwner~=AT.char or runtime.orderSide~=side then
+        runtime.orderOwner,runtime.orderSide,runtime.orderFamilies=AT.char,side,{}
+    end
     local family=runtime.orderFamilies[anchor]
     if family and family[2] then return family[1],true end
     local now=call(GetTime)
@@ -144,9 +147,54 @@ local function orderFamily(anchor)
 end
 
 local function orderTurnedIn(q,onQuest)
-    if onQuest==true then return false end
+    if onQuest~=false then return false end
     local paid=field(AT.char,"trackingOrderPaid")
     return field(paid,q)==true or call(Q and Q.IsQuestFlaggedCompleted,q)==true
+end
+
+-- Explicit historical pins can use the same native bulk completion source
+-- as Quest Search. A positive applies to this exact unheld, one-time quest
+-- only, never to an unlisted ID or to an in-progress repeat. No bulk read
+-- is added to the normal tracking/HUD refresh.
+function runtime.orderHistoricalPin(anchor,held)
+    if held~=false then return nil,"invalid" end
+    local owner=AT.char
+    local guid=call(UnitGUID,"player")
+    local faction=call(UnitFactionGroup,"player")
+    if not isType(guid,"string") or not guid:match("^Player%-%d+%-%x+$")
+        or faction~="Alliance" and faction~="Horde" then return nil,"unverified" end
+    local paid,history,readHistory={}
+    local chain,closed=orderFamily(anchor)
+    local function capture(q,on)
+        if on~=false then return false end
+        if orderTurnedIn(q,on) then return true end
+        local exact=call(Q and Q.IsQuestFlaggedCompleted,q)
+        if exact~=nil or call(Q and Q.IsRepeatableQuest,q)~=false then return false end
+        local replay=Q and Q.IsQuestReplayable
+        if type(replay)=="function" and call(replay,q)~=false then return false end
+        if not readHistory then
+            history=call(AT.ReadLevelGuideQuestSearchHistory)
+            readHistory=true
+        end
+        if field(history,q)==true then paid[q]=true;return true end
+        return false
+    end
+    if not capture(anchor,held) then return nil,"invalid" end
+    local unfinished,knownPaid=false,1
+    for i=2,#chain do
+        local q=chain[i]
+        local on=call(Q and Q.IsOnQuest,q)
+        if capture(q,on) then knownPaid=knownPaid+1
+        elseif not AT.IsQuestExcluded(q) and call(Q and Q.IsFailed,q)~=true
+            and (on==true or on==false and call(Q and Q.IsQuestFlaggedCompleted,q)==false
+                and call(Q and Q.IsRepeatableQuest,q)==false and field(history,q)~=true) then
+            unfinished=true
+        end
+    end
+    if owner~=AT.char or guid~=call(UnitGUID,"player") or faction~=call(UnitFactionGroup,"player")
+        or Q~=C_QuestLog or call(Q and Q.IsOnQuest,anchor)~=false then return nil,"invalid" end
+    if not unfinished then return nil,closed and knownPaid==#chain and "complete" or "unverified" end
+    return paid
 end
 
 local function orderSlot(anchor,wantDisplay)
@@ -257,10 +305,11 @@ function AT.ToggleQuestTrackingOrder(id)
     end
     if AT.IsQuestExcluded(id) then return false,"excluded" end
     local held=call(Q and Q.IsOnQuest,id)
+    local historical
     if held~=true then
-        if not orderTurnedIn(id,held) then return false,"invalid" end
-        local finished,_,remaining=orderSlot(id)
-        if finished or not remaining then return false,"complete" end
+        local reason
+        historical,reason=runtime.orderHistoricalPin(id,held)
+        if not historical then return false,reason end
     end
     local covered={}
     for _,q in ipairs(orderFamily(id)) do covered[q]=true end
@@ -293,6 +342,10 @@ function AT.ToggleQuestTrackingOrder(id)
         if position>ORDER_LIMIT then return false,"full" end
         numbers[id]=position
         table.insert(order,at,id)
+    end
+    if historical and next(historical) then
+        if type(AT.char.trackingOrderPaid)~="table" then AT.char.trackingOrderPaid={} end
+        for q in pairs(historical) do AT.char.trackingOrderPaid[q]=true end
     end
     AT.char.questOrderPaused=nil
     orderChanged(true)
