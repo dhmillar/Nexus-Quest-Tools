@@ -801,6 +801,13 @@ local function enchantData(slot,id,verifyAbsence,capture)
     if not plain(info) or type(info)=="table" and not plain(info.id)
         or reported~=nil and reported~=id then return nil,nil,true end
     if type(lines)~="table" then return end
+    -- An exactly typed current item with an explicitly empty line table
+    -- proves no tooltip was rendered, not that no enchant exists. The
+    -- existing exact equipped-link read may corroborate this pending packet.
+    if capture and reported==id and field(info,"type")==0 and next(lines)==nil
+        and plain(info.hyperlink) and info.hyperlink==nil and plain(info.guid) and info.guid==nil then
+        return nil,nil,nil,nil,nil,true
+    end
     local kinds=Enum and Enum.TooltipDataLineType
     local ench,gem=field(kinds,"ItemEnchantmentPermanent"),field(kinds,"GemSocket")
     local labels,seen={},{}
