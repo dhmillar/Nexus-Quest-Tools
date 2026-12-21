@@ -18,7 +18,13 @@ Nexus Quest Tools is a World of Warcraft: Forever addon that organizes your ques
 
 ### Dungeon Finder Tools
 
-Enable **Dungeon Finder > Enable Dungeon Finder Tools** in NQT Settings, then open WoW Forever's Group Finder Browse tab and run a Dungeons search. The Group Finder uses a resizable NQT shell with WoW's original pages, artwork, list and actions. Drag the title bar to move it or the bottom-right grip to resize; both are saved. Search is on the filter row, with In Zone beside Refresh. Check In Zone to show listings WoW locates in your current zone. Enable Home Filter in Dungeon Finder settings to choose the tab and Group Browser category used on a fresh open. Click a role total to filter the matching solo listings, or click it again to clear the role filter. Role and class default to All; narrow them or search by character, class, or dungeon. Select a solo player and click **Ask to join** to send one ready-check whisper when a specific dungeon is known. NQT does not create a separate queue, auto-invite, or send background messages.
+1. In NQT Settings, turn on **Dungeon Finder → Enable Dungeon Finder Tools**.
+2. Open WoW Forever’s **Group Finder → Browse**, select **Dungeons** or **Raids**, and search in WoW’s window.
+3. Narrow those results in the separate **NQT / Group Finder Filters** panel. Filter by role, class, text, or **In Zone**. In Zone uses locations reported by WoW. For raid listings, role and class refer to the listing leader or solo player, not the whole roster.
+
+Use WoW’s result list for native listing actions. In the NQT panel, selecting a solo listing with a single matching activity enables **Ask to join**, which sends one ready-check whisper only when clicked. NQT does not start searches, queue, auto-invite, or send background messages.
+
+As of 1.5.2110, the old resizable Group Finder shell and **Enable Home Filter** automatic opener are retired so Blizzard’s protected search stays independent of NQT.
 
 ### Rank Quest
 
