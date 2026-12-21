@@ -8985,7 +8985,15 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             if read(liveMap)~=run.map or (not stillSelected and not lateReceipt and not (run.quick and run.quickReady))
                 or run.quick and not run.quickReady then clear();return end
             run.phase="held"
-            if run.quick then opened=run end
+            -- An explicit single-quest Follow already chose this offer.
+            -- Show its native held step instead of falling back to the
+            -- pickup search. This does not create a pin or track a quest.
+            local Q=C_QuestLog
+            if run.quick or run.originLeg and read(Q and Q.IsOnQuest,qid)==true
+                and read(Q and Q.IsFailed,qid)==false
+                and read(Q and Q.IsQuestDisabledForSession,qid)==false then
+                opened=run
+            end
             watchControls(true)
         elseif run.phase~="armed" and event=="QUEST_TURNED_IN" then
             run.phase="complete";mapNote=nil
