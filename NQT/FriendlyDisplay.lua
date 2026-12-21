@@ -44,7 +44,7 @@ end
 local function enqueue(u,full,initial)
     local row=jobs[u]
     if row and initial then
-        row.initial=true;row.classRecovery=nil;row.lostHealth=nil
+        row.initial=true;row.classRecovery=nil;row.lostHealth=nil;row.friendWitness=nil
         if row.healthReturn and healthReturn[u]==row.healthReturn then healthReturn[u]=nil end
         row.healthReturn=nil
     end
@@ -750,7 +750,7 @@ local function maybeLateFriendly(u,p)
         or safe(UnitCanAttack,"player",u)==true or player==true and otherFaction(u) then return end
     return known~=true or player==nil or safe(UnitIsFriend,"player",u)==nil
 end
-local function rememberWaiting(u)
+local function rememberWaiting(u,knownGuid)
     local p=safe(nameplate.GetNamePlateForUnit,u)
     if not maybeLateFriendly(u,p) then forgetWaiting(u);return end
     local now=safe(GetTime)
@@ -758,7 +758,7 @@ local function rememberWaiting(u)
     local row=waiting[u]
     if row and row.plate==p then return end
     if row then forgetWaiting(u) end
-    row={u=u,plate=p,due=now+1.4,delay=1.4}
+    row={u=u,plate=p,due=now+1.4,delay=1.4,guid=knownGuid,expires=knownGuid and now+12}
     waiting[u]=row
     append(waitingWork,row)
     scheduleMaintenance()
@@ -908,14 +908,21 @@ local function checkWaiting(now)
         local u=row.u
         if row.due<=now then
             local p=safe(nameplate.GetNamePlateForUnit,u)
-            if p~=row.plate or current[u] or not maybeLateFriendly(u,p) then forgetWaiting(u)
+            if p~=row.plate or current[u] or not maybeLateFriendly(u,p)
+                or row.guid and (row.expires<=now or safe(UnitGUID,u)~=row.guid) then forgetWaiting(u)
             else
                 -- Continue only for its actual accessible native frame.
                 -- A stationary town unit can receive class/visibility
                 -- later than the first two retry waves, without an event.
                 row.delay=math.min(3,row.delay*1.5)
                 row.due=now+row.delay
-                if available(p) then enqueue(u,true) end
+                if available(p) then
+                    if not row.guid then enqueue(u,true)
+                    elseif not jobs[u] then
+                        enqueue(u,true)
+                        jobs[u].friendWitness=row
+                    end
+                end
             end
         end
         if row==stop then break end
@@ -968,9 +975,13 @@ maintain=function()
             if p and modifiable(p) then enqueue(u,true,true) end
         else
             local style,source=mode(u,p)
-            if style~=current[u] or f.guid and safe(UnitGUID,u)~=f.guid then
+            local guid=f.guid and safe(UnitGUID,u)
+            if style~=current[u] or f.guid and guid~=f.guid then
+                local waitingGuid=not style and current[u]=="friend" and type(guid)=="string"
+                    and guid~="" and guid==f.guid and guid
                 clear(u)
-                if style then enqueue(u,true) end
+                if style then enqueue(u,true)
+                elseif waitingGuid then rememberWaiting(u,waitingGuid) end
             elseif style=="enemy" then syncEnemyBadge(f,style,source,u);maskEnemyName(p,u)
             else maskPlate(p,u) end
         end
@@ -1004,7 +1015,14 @@ pump=function()
                         if healthReturn[row.u]==row.healthReturn then healthReturn[row.u]=nil end
                     end
                 else
-                    local style,lostClass=update(row.u,row.classRecovery,row.lostHealth)
+                    local witness=row.friendWitness
+                    local style,lostClass
+                    local now=witness and safe(GetTime)
+                    if not witness or waiting[row.u]==witness and finite(now) and now<witness.expires
+                        and safe(nameplate.GetNamePlateForUnit,row.u)==witness.plate
+                        and safe(UnitGUID,row.u)==witness.guid and maybeLateFriendly(row.u,witness.plate) then
+                        style,lostClass=update(row.u,row.classRecovery,row.lostHealth)
+                    elseif waiting[row.u]==witness then forgetWaiting(row.u) end
                     if style then forgetWaiting(row.u) end
                     if style=="friend" then forgetRetry(row.u)
                     elseif lostClass then retryUnit(row.u,nil,lostClass)
