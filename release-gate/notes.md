@@ -1,3 +1,3 @@
-Nexus Quest Tracking Order now accepts a completed Quest Search result when an unfinished step in that same chain is verified. The chain keeps its numbered slot across zones and between turn-in and picking up the next step. Ambiguous branches do not count toward completion.
+The True Masters now appears in the active Stormwind quest view for the verified Alliance delivery and dialogue steps, even when the client reports Stormwind as a city rather than a zone. The original quest-log grouping stays intact, and the quest counts once.
 
-This update does not change walking routes.
+Walking routes are unchanged.
