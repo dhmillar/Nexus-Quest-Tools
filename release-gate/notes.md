@@ -1,2 +1,3 @@
-- Renamed the quest tracker from **Rank Quest** to **Nexus Quest** across the window, settings, menus, tooltips, chat messages, and bundled help.
-- Find **Lock Nexus Quest** in **Settings → Nexus Quest**. Existing preferences, tracker position, and quest state carry over.
+Fixes missing enchant and scope indicators for eligible equipped weapons when the game returns a matching item tooltip with no lines. NQT checks the equipped item link for corroboration and still leaves ambiguous or mismatched items unmarked.
+
+This update does not change route drawing.
