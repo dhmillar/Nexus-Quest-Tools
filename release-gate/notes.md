@@ -1,3 +1,5 @@
-The True Masters now appears in the active Stormwind quest view for the verified Alliance delivery and dialogue steps, even when the client reports Stormwind as a city rather than a zone. The original quest-log grouping stays intact, and the quest counts once.
+Top 10 Zones can recover when the quest log is empty and ordinary quest completion data arrives after the Guide opens. A newly verified unfinished quest can reappear as a catalog check; it is not counted as an available pickup or verified XP without separate game evidence.
 
-Walking routes are unchanged.
+The bag setting now explains that amber quest-item reminders do not mean an item is safe to discard. No red badge or deletion feature was added.
+
+Walking routes are unchanged. Tested offline with stock-client API fixtures.

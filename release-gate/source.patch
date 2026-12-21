@@ -1,196 +1,104 @@
---- a/NQT/QuestHUD.lua
-+++ b/NQT/QuestHUD.lua
-@@ -61,11 +61,28 @@
- function lifecycle.failedCaption()
-     return is(FAILED,"string") and FAILED~="" and FAILED or "Failed"
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -20988,6 +20988,71 @@
+     -- history request. A positive flag can wake, never itself admit a start.
+     if safe(w.HasFreshLevelingPaidPrerequisiteInput,w,true,scope)==true then return stamp end
  end
--local function zone(map)
-+-- The stock client can expose a capital as City instead of Zone.
-+-- Limit new admission to the attested 71542 city chart; neither the chart
-+-- name nor a similarly typed unrelated UIMAP is authority.
-+local displayCityCharts={[1453]=71542}
-+function lifecycle.verifiedDisplayCity(map,info)
-+    if not id(map) then return false end
-+    local known=displayCityCharts[map]
-+    local types=Enum and Enum.UIMapType
-+    if not known or field(info,"mapID")~=map
-+        or field(info,"mapType")~=(types and types.City or 2) then return false end
-+    local v,b=call(GetBuildInfo)
-+    return is(v,"string") and v=="1.60.1"
-+        and (is(b,"number") and b==known or is(b,"string") and b==tostring(known))
-+end
-+local function zone(map,allowVerifiedCity)
-     for _=1,8 do
-         if not id(map) then return end
-         local info=call(M and M.GetMapInfo,map)
--        if field(info,"mapType")==3 then return map,field(info,"name") end
-+        if field(info,"mapType")==3 or allowVerifiedCity and lifecycle.verifiedDisplayCity(map,info) then
-+            return map,field(info,"name")
-+        end
-+        if allowVerifiedCity and field(info,"mapType")==((Enum and Enum.UIMapType and Enum.UIMapType.Dungeon) or 4) then return end
-         local parent=field(info,"parentMapID")
-         if not id(parent) or parent==map then return end
-         map=parent
-@@ -73,24 +90,30 @@
- end
- -- A dungeon floor can have an outdoor zone as its map parent. The
- -- parent is useful for browsing, not proof that an objective is outside.
--local function outdoorPointInZone(map,x,y,zoneID)
-+local function outdoorPointInZone(map,x,y,zoneID,allowVerifiedCity)
-     if not id(map) or not id(zoneID) or not is(x,"number") or not is(y,"number")
-         or not (x>=0 and x<=1 and y>=0 and y<=1) or (x==0 and y==0) then return false end
-     local types=Enum and Enum.UIMapType
-+    local chart=map
-     for _=1,8 do
-         local info=call(M and M.GetMapInfo,map)
-         local kind=field(info,"mapType")
-         if kind==(types and types.Dungeon or 4) then return false end
-         if kind==(types and types.Zone or 3) then return map==zoneID end
-+        if allowVerifiedCity and lifecycle.verifiedDisplayCity(map,info) then
-+            -- Do not attribute coordinates reported in a different chart
-+            -- merely because its parent is this city.
-+            return chart==map and map==zoneID
-+        end
-         local parent=field(info,"parentMapID")
-         if not id(parent) or parent==map then return false end
-         map=parent
-     end
-     return false
- end
--local function playerZone()
-+local function playerZone(allowVerifiedCity)
-     local map=call(M and M.GetBestMapForUnit,"player")
--    local area,name=zone(map)
-+    local area,name=zone(map,allowVerifiedCity)
-     return area,name,map
- end
- local function mapName(map)
-@@ -116,15 +139,21 @@
-     if not found and not scan(extra) then return end
-     return found
- end
--local function nearbyPOIs(zoneID)
-+local function nearbyPOIs(zoneID,legacyView)
-     local ids={}
-     if not zoneID then return ids end
-     local source=call(Q and Q.GetQuestsOnMap,zoneID)
-+    local knownCity=not legacyView and id(zoneID) and displayCityCharts[zoneID]~=nil
-+        and lifecycle.verifiedDisplayCity(zoneID,call(M and M.GetMapInfo,zoneID))
-     if is(source,"table") then
-         for _,p in ipairs(source) do
-             local qid,x,y=field(p,"questID"),field(p,"x"),field(p,"y")
-             local map=field(p,"uiMapID") or field(p,"mapID")
--            local belongs=field(p,"isMapTransition")~=true and (not id(map) or map==zoneID or zone(map)==zoneID)
-+            -- City map queries can contain projected/offer-only POIs.
-+            -- Newly admitted City scope may not import any such record.
-+            local belongs=field(p,"isMapTransition")~=true and
-+                (knownCity and map==zoneID and field(p,"inProgress")==true
-+                    or not knownCity and (not id(map) or map==zoneID or zone(map)==zoneID))
-             if belongs and field(p,"isQuestStart")~=true
-                 and id(qid) and is(x,"number") and is(y,"number") and x>=0 and x<=1 and y>=0 and y<=1
-                 and (x~=0 or y~=0) then ids[qid]=p end
-@@ -492,10 +521,10 @@
- lifecycle.verifiedDisplayStages={
-     [4183]={map=1433,npc=344,access=1,faction="Alliance",readyReference=true},
-     [4186]={map=1433,npc=344,access=1,faction="Alliance",readyReference=true},
--    [4184]={map=1453,npc=1748,access=1,faction="Alliance"}, -- delivery
--    [4185]={map=1453,npc=1748,access=1,faction="Alliance"}, -- dialogue and hand-in in the same zone
-+    [4184]={map=1453,npc=1748,access=1,faction="Alliance",supplemental=true}, -- delivery
-+    [4185]={map=1453,npc=1748,access=1,faction="Alliance",supplemental=true}, -- dialogue and hand-in in the same zone
- }
--function lifecycle.verifiedDisplayDestination(row,target,x,y)
-+function lifecycle.verifiedDisplayDestination(row,target,x,y,legacyView)
-     local stage=lifecycle.verifiedDisplayStages[row.id]
-     if not stage or row.failed or row.partyOnly or row.dungeon then return end
-     local version,build=call(GetBuildInfo)
-@@ -506,8 +535,8 @@
-     if not is(side,"string") or side~=stage.faction or not is(active,"boolean") or active~=true then return end
-     -- A contradictory real waypoint wins over historical data. A coarse
-     -- category or incomplete packet, by itself, does not describe a step.
--    local native=zone(target)
--    if native and native~=stage.map and outdoorPointInZone(target,x,y,native) then return end
-+    local native=zone(target,not legacyView)
-+    if native and native~=stage.map and outdoorPointInZone(target,x,y,native,not legacyView) then return end
-     if stage.readyReference then
-         local ready=call(Q.ReadyForTurnIn,row.id)
-         if row.complete~=true or not is(ready,"boolean") or ready~=true then return end
-@@ -515,14 +544,20 @@
-     local data=AT.ForeverVerifiedEndpointReferences
-     if stage.readyReference then data=AT.ForeverQuestNPCReferences end
-     local refs=field(data,row.id)
-+    -- The authored current Stormwind stages rely on two exact supplemental
-+    -- records. Never replace a conflicting stronger record, and never extend
-+    -- the supplemental source to arbitrary quests (including similar titles).
-+    if not legacyView and refs==nil and stage.supplemental then
-+        refs=field(AT.ForeverSupplementalTurnInReferences,row.id)
++-- Stock quest flags can settle after a readable empty local POI batch.
++-- In that case wait for a real negative for one already-catalogued contact;
++-- a nil getter or history omission cannot supply a new recommendation.
++function AT.PeekLevelingCatalogHistory(w,s,raw,probe)
++    local pending=probe.catalogHistory
++    if pending and pending.stopped then return end
++    local stamp=s.levelingOfferIdentity
++    local scope=s.historyLoaded~=true and s.localStarterReadable==true and s.offerKey==""
++        and s.listedQuestCount==0 and s.pendingLogSlots==0
++        and AT.db and AT.db.enabled~=false and levelAdvanceScope(w,s,raw)
++    if not scope then
++        if pending then pending.stopped=true end
++        return
 +    end
-     local point=field(refs,1)
-     if not is(refs,"table") or #refs~=1 or field(point,1)~=stage.map
-         or field(point,4)~=1 or field(point,5)~=stage.npc or field(point,6)~=stage.access
--        or not outdoorPointInZone(stage.map,field(point,2),field(point,3),stage.map) then return end
-+        or not outdoorPointInZone(stage.map,field(point,2),field(point,3),stage.map,not legacyView) then return end
-     return stage.map
- end
- 
--local function build(zoneID,zoneName,playerMap,captureZoneLog,watchOutdoorIndex)
-+local function build(zoneID,zoneName,playerMap,captureZoneLog,watchOutdoorIndex,legacyView)
-     local result={zones={},rows={},dungeons={},remoteReadyZones={},current=zoneID,total=0,orderOwner=AT.char}
-     if not Q then return result end
-     local zonesByName,associated={},{}
-@@ -532,7 +567,7 @@
-         partyRetained,partyTurnedIn={},{}
++    local now=safe(GetTime)
++    if not number(now) then return end
++    if not pending then
++        local probes={}
++        for i=1,min(#s.places,160) do
++            local p=s.places[i]
++            if p.id==s.currentPlaceID and p.kind=="zone" and p.map==raw then
++                for j=1,min(#(p.quests or {}),128) do
++                    local q=p.quests[j]
++                    local g=q.giver
++                    local d=positive(q.id) and field(AT.ForeverLevelGuideQuests,q.id)
++                    if d and d[9]==q.name and positive(d[1]) and d[1]<=s.level
++                        and q.status=="Recorded start" and q.held==false and q.fits==true and q.eligible==true
++                        and not (q.confirmed or q.journeyOffers or q.locked or q.journeyUnavailable)
++                        and field(s.completed,q.id)==nil and field(s.hiddenQuestIDs,q.id)~=true
++                        and field(s.pendingAccepted,q.id)~=true and field(s.retiredPending,q.id)~=true
++                        and field(g,"map")==raw and positive(field(g,"entity"))
++                        and validName(field(g,"name")) and validPoint(field(g,"x"),field(g,"y"))
++                        and not (g.displayOnly or g.pickup or g.startReference) then
++                        probes[#probes+1]=q.id
++                    end
++                end
++                break
++            end
++        end
++        table.sort(probes)
++        for i=#probes,7,-1 do probes[i]=nil end
++        probe.catalogHistory={stamp=stamp,scope=scope,started=now,nextAt=now+2,
++            left=3,ids=probes,stopped=#probes==0}
++        return
++    end
++    if pending.stamp~=stamp or scope~=pending.scope or now<pending.started
++        or now-pending.started>13 or Q~=C_QuestLog then pending.stopped=true;return end
++    if now<pending.nextAt then return end
++    pending.left=pending.left-1
++    if pending.left==0 then pending.stopped=true else pending.nextAt=pending.started+(pending.left==2 and 6 or 11) end
++    for _,q in ipairs(pending.ids) do
++        if field(s.completed,q)==nil and safe(Q and Q.IsQuestFlaggedCompleted,q)==false
++            and safe(_G.IsQuestFlaggedCompleted,q)~=true and safe(Q.IsOnQuest,q)==false
++            and safe(Q.IsQuestDisabledForSession,q)==false and safe(Q.IsRepeatableQuest,q)==false
++            and safe(Q.IsQuestReplayable,q)==false then
++            -- Wake once, then make the existing freshly scoped owner census
++            -- and offer pipeline do all classification. No new offer/XP.
++            pending.stopped=true
++            if w.result==s and w:IsShown() and AT.db and AT.db.enabled~=false
++                and raw==safe(M and M.GetBestMapForUnit,"player")
++                and levelAdvanceScope(w,s,raw)==scope then return stamp end
++            return
++        end
++    end
++end
+ -- A stock marker can stay identical when the client's disabled
+ -- bit settles. Reuse the visible guide pulse after arrival, only for
+ -- already captured exact local NPCs and at most three times per scope.
+@@ -21149,6 +21214,7 @@
+     if not changed and not watch and not probe.unlock then
+         levelRefresh=AT.PeekColdLevelingHistory(self,snap,raw,probe)
+             or probe.left==0 and AT.PeekEnabledLevelingStocks(self,snap,raw,probe)
++            or probe.left==0 and AT.PeekLevelingCatalogHistory(self,snap,raw,probe)
+         changed=not not levelRefresh
      end
-     for key,value in pairs(nativeZoneNames()) do zonesByName[key]=value end
--    local poi=nearbyPOIs(zoneID)
-+    local poi=nearbyPOIs(zoneID,legacyView)
-     local nameIndex=nativeDungeonIndex()
-     local rawMap=playerMap or call(M and M.GetBestMapForUnit,"player")
-     local instanceMap,instanceName,insideDungeon=playerDungeon(rawMap)
-@@ -612,7 +647,7 @@
-                     row.dungeons=memberships or {instance}
-                     for _,name in ipairs(row.dungeons) do associateDungeon(name,row) end
-                 end
--                row.verifiedDisplayDestination=lifecycle.verifiedDisplayDestination(row,target,targetX,targetY)
-+                row.verifiedDisplayDestination=lifecycle.verifiedDisplayDestination(row,target,targetX,targetY,legacyView)
-                 if row.verifiedDisplayDestination then row.destination=row.verifiedDisplayDestination end
-                 local accepted=origins[qid]
-                 local origin=not id(accepted) and bundledOrigin(qid)
-@@ -904,7 +939,8 @@
- function Share.snapshot(scope,includePending)
-     local z,name,map=playerZone()
-     if logCache and not logCache.full then logDirty=true end
--    local snapshot=build(z,name,map)
-+    -- Keep the new display witness out of bulk sharing eligibility.
-+    local snapshot=build(z,name,map,nil,nil,true)
-     local bucket=snapshot.currentDungeon or snapshot.currentOutdoor
-     local roster,rows,unknown=Share.roster(),{},false
-     for q,row in pairs(snapshot.rows) do
-@@ -7963,7 +7999,7 @@
-     lifecycle.sync()
-     if initialPaintPending or call(AT.IsRankQuestItemLayoutLocked) then return end
-     local wasShown=hud:IsShown()
--    local pos,name,rawMap=playerZone()
-+    local pos,name,rawMap=playerZone(true)
-     local _,dungeon,insideDungeon=playerDungeon(rawMap)
-     local instanceKey=insideDungeon and (dungeon or true)
-     if pos~=currentZone or instanceKey~=currentDungeon then
-@@ -8105,7 +8141,7 @@
-             if not lifecycle.wants() or AT.db.questHUDCollapsed or not model then return end
-             Share.refresh()
-             local _,dungeon,insideDungeon=playerDungeon(nil,true)
--            if playerZone()~=currentZone or (insideDungeon and (dungeon or true))~=currentDungeon
-+            if playerZone(true)~=currentZone or (insideDungeon and (dungeon or true))~=currentDungeon
-                 or pollPartyChanges() then AT.RefreshQuestHUD()
-             elseif not AT.db.questHUDCollapsed then
-                 local changed=refreshHighlights(false)
+     if changed then
+--- a/NQT/Options.lua
++++ b/NQT/Options.lua
+@@ -827,7 +827,7 @@
+     rankOption(rankRight, 2, "rankQuestPartyAnnouncements", "Announce quest completion in party chat",
+         "Announces any completed quest to your party, with your Primary marker in front. Also shows kill and collection milestones on unfinished quests. On by default.")
+     rankOption(rankRight, 3, "questLeftoverMarks", "Mark leftover quest items in bags",
+-        "Shows a trash badge for verified leftovers and an amber badge for items from a quest you dropped. Keep amber items if you plan to retry the quest. Never deletes anything.")
++        "Shows amber reminders for quest items left after turn-in or after dropping a quest. A badge does not mean an item is safe to discard. Never deletes anything.")
+     rankOption(rankRight, 4, "questStartItemAlert", "Quest-starting item popup",
+         "Shows the icon for a newly acquired quest-starting item above your character. Click to open the quest offer, or right-click to dismiss.")
+     rankOption(rankRight, 5, "rankQuestDropRates", "Show item drop rates",
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2115
-+## Version: 1.5.2116
+-## Version: 1.5.2116
++## Version: 1.5.2117
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
