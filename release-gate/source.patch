@@ -1,54 +1,58 @@
---- a/NQT/FlightCountdown.lua
-+++ b/NQT/FlightCountdown.lua
-@@ -233,15 +233,14 @@
-     local value,seconds=0,elapsed
-     local unit=trip.partial and not trip.resumed and "SINCE RELOAD" or "ELAPSED"
-     local note
-+    local hasCountdown=trip.duration and elapsed<trip.duration and not trip.early
-     if trip.early then
-         note="Early landing requested"
--    elseif trip.duration then
--        seconds=math.max(0,trip.duration-elapsed)
--        value=math.min(1,elapsed/trip.duration)
-+    elseif hasCountdown then
-+        seconds=trip.duration-elapsed
-+        value=elapsed/trip.duration
-         unit=(trip.observedETA or trip.community) and "EST. TIME LEFT" or "TIME LEFT"
--        if seconds<=0 then
--            note="Waiting for landing"
--        elseif trip.timingKind=="measured" then
-+        if trip.timingKind=="measured" then
-             note="Recorded route"
-         elseif trip.timingKind=="legs" and not trip.factor then
-             note="Normal-speed estimate"
-@@ -250,6 +249,10 @@
-         else
-             note="Previous rides"
-         end
-+    elseif trip.duration then
-+        -- An exhausted observation is neither a live ETA nor evidence of
-+        -- arrival. Keep elapsed time and the taxi lifecycle intact.
-+        note="Still in flight"
-     elseif trip.unidentified then
-         note="Flight route not identified"
-     elseif trip.partial then
-@@ -271,7 +274,7 @@
-     setText(widgets.unit,unit)
-     setText(widgets.note,note)
-     -- An elapsed-only fallback must not take over another timer with a real ETA.
--    if trip.duration and not trip.early and trip.timingKind~="legs" then
-+    if hasCountdown and trip.timingKind~="legs" then
-         taxiCompatibility(true); trip.ownsDisplay=true
-     elseif trip.ownsDisplay then
-         taxiCompatibility(false); trip.ownsDisplay=nil
+--- a/NQT/CharacterStats.lua
++++ b/NQT/CharacterStats.lua
+@@ -278,6 +278,7 @@
+     if type(rows)~="table" or #rows==0 or #rows>MAX_STATS then return end
+     local groups,index,activeGroup,found={},{},nil,0
+     local genericHit
++    local replaceWeaponSkill=showEquippedSkills()
+     local function group(name)
+         local g={name=name,rows={},number=#groups+1}
+         groups[#groups+1]=g
+@@ -293,8 +294,16 @@
+             local key,identifier,id=nativeKey(raw)
+             local unit=field(raw,"unit")
+             if not key or index[key] or unit~=nil and unit~="player" then return end
+-            local label,value,detail,more,nativeNumber=materialize(raw,identifier,id)
+-            if not label or value==nil then return end -- exact stock fallback on unhandled fields
++            local label,value,detail,more,nativeNumber
++            if identifier=="WEAPON_SKILL" and replaceWeaponSkill then
++                -- Keep its schema/key only until the equipped-slot section
++                -- replaces it below. An unreadable redundant stock value
++                -- must not veto unrelated stats or a verified equipped skill.
++                label,value="",""
++            else
++                label,value,detail,more,nativeNumber=materialize(raw,identifier,id)
++                if not label or value==nil then return end -- exact stock fallback on unhandled fields
++            end
+             local threshold=explicitHit[identifier]
+             if identifier=="HITCHANCE" then
+                 if genericHit==nil then genericHit=genericHitTarget() or false end
+@@ -327,7 +336,7 @@
+         g.key=seen==1 and k or (k..":"..seen)
+     end
+     local retry
+-    if showEquippedSkills() then
++    if replaceWeaponSkill then
+         local after
+         for i,g in ipairs(groups) do
+             for j=#g.rows,1,-1 do
+@@ -356,7 +365,7 @@
+                 for _,schema in ipairs(list) do
+                     local identifier=field(schema,"stat")
+                     local key,_,id=nativeKey({name=identifier,id=field(schema,"id")})
+-                    if key and not index[key] and indexCount<MAX_STATS and (identifier~="WEAPON_SKILL" or not showEquippedSkills()) then
++                    if key and not index[key] and indexCount<MAX_STATS and (identifier~="WEAPON_SKILL" or not replaceWeaponSkill) then
+                         local row={key=key,label=fallbackLabel(identifier,id),available=false}
+                         waiting=waiting or group("Not currently shown")
+                         waiting.key="unavailable"
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2119
-+## Version: 1.5.2120
+-## Version: 1.5.2120
++## Version: 1.5.2121
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
