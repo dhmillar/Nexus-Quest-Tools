@@ -1,58 +1,94 @@
---- a/NQT/CharacterStats.lua
-+++ b/NQT/CharacterStats.lua
-@@ -278,6 +278,7 @@
-     if type(rows)~="table" or #rows==0 or #rows>MAX_STATS then return end
-     local groups,index,activeGroup,found={},{},nil,0
-     local genericHit
-+    local replaceWeaponSkill=showEquippedSkills()
-     local function group(name)
-         local g={name=name,rows={},number=#groups+1}
-         groups[#groups+1]=g
-@@ -293,8 +294,16 @@
-             local key,identifier,id=nativeKey(raw)
-             local unit=field(raw,"unit")
-             if not key or index[key] or unit~=nil and unit~="player" then return end
--            local label,value,detail,more,nativeNumber=materialize(raw,identifier,id)
--            if not label or value==nil then return end -- exact stock fallback on unhandled fields
-+            local label,value,detail,more,nativeNumber
-+            if identifier=="WEAPON_SKILL" and replaceWeaponSkill then
-+                -- Keep its schema/key only until the equipped-slot section
-+                -- replaces it below. An unreadable redundant stock value
-+                -- must not veto unrelated stats or a verified equipped skill.
-+                label,value="",""
-+            else
-+                label,value,detail,more,nativeNumber=materialize(raw,identifier,id)
-+                if not label or value==nil then return end -- exact stock fallback on unhandled fields
-+            end
-             local threshold=explicitHit[identifier]
-             if identifier=="HITCHANCE" then
-                 if genericHit==nil then genericHit=genericHitTarget() or false end
-@@ -327,7 +336,7 @@
-         g.key=seen==1 and k or (k..":"..seen)
+--- a/NQT/CharacterGear.lua
++++ b/NQT/CharacterGear.lua
+@@ -1,6 +1,6 @@
+ local _,AT=...
+ local driver,watching,paper
+-local combatEvent,renderReceipt
++local combatEvent,renderReceipt,combatReopen
+ local displays,items,requested={},{},{}
+ local revision,queued=0,false
+ local supportedBuilds={ [71139]=true,[71309]=true,[71346]=true }
+@@ -873,7 +873,7 @@
+         and ch and shown(ch) and field(ch,"activeSubframe")=="PaperDollFrame"
+         and paper==_G.PaperDollFrame and shown(paper) then return ch,AT.char,guid end
+ end
+-local function paintCombat(slotID)
++local function paintCombat(slotID,observeReopen)
+     stopHover()
+     local receipt=renderReceipt
+     local ch,character,guid=gearOwner()
+@@ -881,16 +881,18 @@
+     if not (receipt and (checkLevel or checkDetail) and ch and receipt.frame==ch and receipt.character==character
+         and receipt.guid==guid and receipt.paper==paper and receipt.db==AT.db
+         and receipt.level==checkLevel and receipt.detail==checkDetail) then hide();return end
+-    local checked={}
++    local checked,geometryPending={},false
+     local function sameSlot(ui)
+         local ok=checked[ui]
+         if ok~=nil then return ok end
+         local rect=ui.combatRect
+         local button,slot=visibleSlot(ui.token)
+-        local now=button==ui.slot and slot==ui.slotID and rect and bounds(button)
+-        local link=now and safe(GetInventoryItemLink,"player",slot)
++        local bound=button==ui.slot and slot==ui.slotID and rect
++        local now=bound and bounds(button)
++        local link=(now or observeReopen and bound) and safe(GetInventoryItemLink,"player",slot)
+         ok=not not (now and link and link==ui.link and now.l==rect.l and now.r==rect.r
+             and now.t==rect.t and now.b==rect.b and now.s==rect.s)
++        if observeReopen and link and link==ui.link and not ok then geometryPending=true end
+         checked[ui]=ok
+         return ok
      end
-     local retry
--    if showEquippedSkills() then
-+    if replaceWeaponSkill then
-         local after
-         for i,g in ipairs(groups) do
-             for j=#g.rows,1,-1 do
-@@ -356,7 +365,7 @@
-                 for _,schema in ipairs(list) do
-                     local identifier=field(schema,"stat")
-                     local key,_,id=nativeKey({name=identifier,id=field(schema,"id")})
--                    if key and not index[key] and indexCount<MAX_STATS and (identifier~="WEAPON_SKILL" or not showEquippedSkills()) then
-+                    if key and not index[key] and indexCount<MAX_STATS and (identifier~="WEAPON_SKILL" or not replaceWeaponSkill) then
-                         local row={key=key,label=fallbackLabel(identifier,id),available=false}
-                         waiting=waiting or group("Not currently shown")
-                         waiting.key="unavailable"
+@@ -901,6 +903,7 @@
+             else ui.frame:Hide() end
+         end
+     end
++    return geometryPending
+ end
+ local function paint()
+     local checkLevel,checkDetail=toggles()
+@@ -1071,7 +1074,23 @@
+     if panel~=paper then paper=panel;lastNoteLayout=nil;renderReceipt=nil;hide() end
+     if panel and not hooked[panel] and not combat() and type(panel.HookScript)=="function" then
+         panel:HookScript("OnShow",function()
+-            if paper==panel then if combat() then paintCombat() else queue() end end
++            if paper~=panel then return end
++            if not combat() then queue();return end
++            local version,build=safe(GetBuildInfo)
++            local check=version=="1.60.1" and tonumber(build)==71542
++            local pending=paintCombat(nil,check)
++            if not pending or combatReopen or not (C_Timer and type(C_Timer.After)=="function") then return end
++            local receipt,rev=renderReceipt,revision
++            local token={}
++            combatReopen=token
++            -- One fresh read after the warm paper doll settles. Keep the
++            -- original lease, exact slots/links/bounds and no tooltip reads.
++            C_Timer.After(0,function()
++                if combatReopen~=token then return end
++                combatReopen=nil
++                if watching and revision==rev and paper==panel and renderReceipt==receipt
++                    and combat() and shown(panel) then paintCombat() end
++            end)
+         end)
+         panel:HookScript("OnSizeChanged",function()
+             if paper==panel then
+@@ -1081,7 +1100,7 @@
+         end)
+         panel:HookScript("OnHide",function()
+             if paper==panel and watching then
+-                revision=revision+1;queued=false;hide()
++                revision=revision+1;queued=false;combatReopen=nil;hide()
+             end
+         end)
+         hooked[panel]=true
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2120
-+## Version: 1.5.2121
+-## Version: 1.5.2121
++## Version: 1.5.2122
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
