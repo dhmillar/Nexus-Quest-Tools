@@ -1,60 +1,117 @@
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -21027,7 +21027,8 @@
-     local now=safe(GetTime)
-     if not number(now) then return end
-     if not pending then
--        local probes={}
-+        local probes,paidContact,seen={},{},{}
-+        local predecessors=field(AT.NQTDB,"GuideChainPredecessors")
-         for i=1,min(#s.places,160) do
-             local p=s.places[i]
-             if p.id==s.currentPlaceID and p.kind=="zone" and p.map==raw then
-@@ -21035,7 +21036,7 @@
-                     local q=p.quests[j]
-                     local g=q.giver
-                     local d=positive(q.id) and field(AT.ForeverLevelGuideQuests,q.id)
--                    if d and d[9]==q.name and positive(d[1]) and d[1]<=s.level
-+                    if d and not seen[q.id] and d[9]==q.name and positive(d[1]) and d[1]<=s.level
-                         and q.status=="Recorded start" and q.held==false and q.fits==true and q.eligible==true
-                         and not (q.confirmed or q.journeyOffers or q.locked or q.journeyUnavailable)
-                         and field(s.completed,q.id)==nil and field(s.hiddenQuestIDs,q.id)~=true
-@@ -21044,12 +21045,26 @@
-                         and validName(field(g,"name")) and validPoint(field(g,"x"),field(g,"y"))
-                         and not (g.displayOnly or g.pickup or g.startReference) then
-                         probes[#probes+1]=q.id
-+                        seen[q.id]=true
-+                        local record=field(predecessors,q.id)
-+                        local prior=field(record,1)
-+                        -- Prioritize a recorded next contact over arbitrary
-+                        -- lower IDs. This chooses what to re-read only; it
-+                        -- does not prove the prior is required or a live offer.
-+                        if positive(prior) and field(record,2)==nil
-+                            and field(AT.ForeverLevelGuideQuests,prior)
-+                            and field(s.completed,prior)==true and field(s.listedQuestIDs,prior)~=true
-+                            and field(s.pendingAccepted,prior)~=true and field(s.hiddenQuestIDs,prior)~=true
-+                            and field(s.retiredPending,prior)~=true then paidContact[q.id]=true end
-                     end
-                 end
-                 break
-             end
+@@ -19354,7 +19354,7 @@
+             shownView.ready=shownView.ready-1
+             shownView.inProgress=shownView.inProgress+1
          end
--        table.sort(probes)
-+        table.sort(probes,function(x,y)
-+            if paidContact[x]~=paidContact[y] then return paidContact[x]==true end
-+            return x<y
+-        fact=("%d known  |  %d showing  |  %d available  |  %d in log  |  %d completed"):format(
++        fact=("%d cataloged  |  %d in list  |  %d available  |  %d in log  |  %d completed"):format(
+             shownView.total,shownView.visible,shownView.available,shownView.inProgress+shownView.ready,shownView.completed)
+     end
+     local hiddenHeld=false
+@@ -19928,7 +19928,7 @@
+                 local counts=sum and sum.dungeonView
+                 row.dungeonCatalogSummary=counts
+                 row.total:SetText(("%d available"):format(counts and counts.available or 0))
+-                row.chain:SetText(counts and counts.visible~=counts.total and ("%d showing"):format(counts.visible)
++                row.chain:SetText(counts and counts.visible~=counts.total and ("%d in list"):format(counts.visible)
+                     or ("%d known"):format(p.catalogCount or 0))
+             else
+                 row.dungeonCatalogSummary=nil
+@@ -19945,13 +19945,24 @@
+     w.questOffset=max(1,min(max(1,#list-questLimit+1),w.questOffset))
+     local showAll=w.mode=="dungeons" and chosen and (w.hideHeld or w.questKind)
+     w.showAllDungeonQuests:SetShown(not not showAll)
++    local scrollQuests=w.mode=="dungeons" and chosen~=nil and #list>questLimit
++    w.dungeonQuestEarlier:SetShown(scrollQuests)
++    w.dungeonQuestLater:SetShown(scrollQuests)
++    if scrollQuests then
++        for i,b in ipairs({w.dungeonQuestEarlier,w.dungeonQuestLater}) do
++            b:ClearAllPoints()
++            b:SetPoint("TOPRIGHT",w.questTitle,"TOPLEFT",(w.questWidth or 190)-(showAll and 64 or 0)-8-(2-i)*18,3)
++        end
++    end
++    w.dungeonQuestEarlier:SetEnabled(scrollQuests and w.questOffset>1)
++    w.dungeonQuestLater:SetEnabled(scrollQuests and w.questOffset+questLimit<=#list)
++    local room=(w.questWidth or 190)-(showAll and 68 or 4)-(scrollQuests and 37 or 0)
+     if w.mode=="dungeons" and chosen then
+-        w.questTitle:SetText(#list>0 and ("Quests  ·  %d–%d of %d"):format(w.questOffset,min(#list,w.questOffset+questLimit-1),#list)
+-            or "Quests  ·  0 showing")
++        local compact=room<134
++        w.questTitle:SetText(#list>0 and (compact and "%d–%d / %d" or "Quests  ·  %d–%d of %d"):format(
++            w.questOffset,min(#list,w.questOffset+questLimit-1),#list) or "Quests  ·  0 in list")
+     else w.questTitle:SetText("Quests") end
+-    if w.questWidth then
+-        fitLine(w.questTitle,w.questWidth-(showAll and 80 or 8))
+-    end
++    if w.questWidth then fitLine(w.questTitle,room-4) end
+     w.questEmpty:SetText(w.mode=="dungeons" and (not chosen and "No dungeons match your search or level filters."
+             or chosen.catalogCount==0 and "No quests are cataloged for this dungeon."
+             or w.hideHeld and w.questKind and "No quests match this type with in-log quests hidden."
+@@ -22747,6 +22758,27 @@
+         render()
+     end)
+     w.showAllDungeonQuests:Hide()
++    local function questScrollButton(mark,step,caption)
++        local wheel=listWheel("quest")
++        local b=button(browse,mark,16,19,0,0,function(self)
++            if w:IsShown() and w.mode=="dungeons" and w.renderedPlaceID
++                and self:IsVisible() and self:IsEnabled() then wheel(self,-step) end
 +        end)
-         for i=#probes,7,-1 do probes[i]=nil end
-         probe.catalogHistory={stamp=stamp,scope=scope,started=now,nextAt=now+2,
-             left=3,ids=probes,stopped=#probes==0}
++        b:SetScript("OnEnter",function(self)
++            if not GameTooltip then return end
++            GameTooltip:SetOwner(self,"ANCHOR_TOP")
++            GameTooltip:SetText(caption)
++            GameTooltip:AddLine("You can also scroll the quest list with the mouse wheel.",.75,.73,.63,true)
++            GameTooltip:Show()
++        end)
++        b:SetScript("OnLeave",function(self)
++            if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
++        end)
++        b:Hide()
++        return b
++    end
++    w.dungeonQuestEarlier=questScrollButton("▲",-1,"Earlier dungeon quests")
++    w.dungeonQuestLater=questScrollButton("▼",1,"Later dungeon quests")
+     w.areaRule=rect(browse,"BORDER",{.33,.27,.19,1},17,-335,286,1)
+     w.questRule=rect(browse,"BORDER",{.33,.27,.19,1},316,-335,537,1)
+     w.areaPanel=fill(browse,"BORDER",{.075,.085,.09,1})
+@@ -22754,6 +22786,8 @@
+     w.areaSurface=CreateFrame("Frame",nil,browse)
+     w.questSurface=CreateFrame("Frame",nil,browse)
+     w.showAllDungeonQuests:SetFrameLevel(w.questSurface:GetFrameLevel()+2)
++    w.dungeonQuestEarlier:SetFrameLevel(w.questSurface:GetFrameLevel()+2)
++    w.dungeonQuestLater:SetFrameLevel(w.questSurface:GetFrameLevel()+2)
+     guideWheel(w.areaSurface,listWheel("area"));guideWheel(w.questSurface,listWheel("quest"))
+     guideWheel(w,listWheel("quest"))
+     guideWheel(canvas,listWheel("quest"))
+@@ -22825,7 +22859,7 @@
+             GameTooltip:SetOwner(self,"ANCHOR_RIGHT");GameTooltip:SetText(self.place.name)
+             local catalog=self.dungeonCatalogSummary
+             if catalog then
+-                GameTooltip:AddLine(("%d known · %d showing"):format(catalog.total,catalog.visible),.8,.9,.9)
++                GameTooltip:AddLine(("%d cataloged · %d in list"):format(catalog.total,catalog.visible),.8,.9,.9)
+                 if catalog.extra>0 then
+                     GameTooltip:AddLine(("%d explicitly reviewed quest%s not in the catalog"):format(catalog.extra,catalog.extra==1 and "" or "s"),.74,.72,.67)
+                 end
+@@ -23117,7 +23151,8 @@
+         w.areaWidth,w.questWidth=areaW,questW
+         anchor(w.areaTitle,areaX+4,-first+21)
+         anchor(w.questTitle,questX+4,-first+21)
+-        anchor(w.showAllDungeonQuests,questX+questW-72,-first+24)
++        anchor(w.showAllDungeonQuests,questX+questW-64,-first+24)
++        w.showAllDungeonQuests:SetWidth(60)
+         anchor(w.areaRule,areaX,-first+3);w.areaRule:SetWidth(areaW)
+         anchor(w.questRule,questX,-first+3);w.questRule:SetWidth(questW)
+         anchor(w.areaSurface,areaX,-bodyTop);w.areaSurface:SetSize(areaW,bodyHeight)
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2122
-+## Version: 1.5.2123
+-## Version: 1.5.2123
++## Version: 1.5.2124
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
