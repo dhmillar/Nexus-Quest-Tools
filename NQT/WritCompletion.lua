@@ -218,7 +218,13 @@ local function refreshClassicAuction()
         watchHide(browse,function() for owner in pairs(classicIcons) do hide(owner) end end)
     end
     if not classicHook and hooksecurefunc and type(_G.AuctionFrameBrowse_Update)=="function" then
-        classicHook=pcall(hooksecurefunc,"AuctionFrameBrowse_Update",queueRefresh)
+        classicHook=pcall(hooksecurefunc,"AuctionFrameBrowse_Update",function()
+            if not enabled() then return end
+            -- A native row can already hold a different item before the queued
+            -- sweep. Drop its old cue immediately; only fresh evidence repaints.
+            for owner in pairs(classicIcons) do hide(owner) end
+            queueRefresh()
+        end)
     end
     local offset=call(_G.FauxScrollFrame_GetOffset,_G.BrowseScrollFrame)
     local count=call(_G.GetNumAuctionItems,"list")

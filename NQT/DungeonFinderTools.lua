@@ -431,7 +431,7 @@ local repaint
 local function knownBrowse()
     local browse=LFGBrowseFrame
     if not browse or not LFGParentFrame or not call(LFGParentFrame.IsShown,LFGParentFrame)
-        or not call(browse.IsVisible,browse) or call(browse.IsForbidden,browse)==true then return end
+        or call(browse.IsVisible,browse)~=true or call(browse.IsForbidden,browse)~=false then return end
     local cat,raid=browseCategory(browse)
     return browse,cat,raid
 end
@@ -636,8 +636,12 @@ local function observe(force)
     local browse,category=knownBrowse()
     if not browse then
         if panel then
+            local lostBrowse=panel.wasNative~=nil
             panel.wasNative,panel.dismissed,panel.observedCategory=nil,nil,nil
-            if not panel.manual then panel:Hide() elseif force then repaint(true) end
+            if lostBrowse then
+                panel.offset,panel.selected,panel.cache,panel.cacheKey,panel.evidence=1,nil,nil,nil,nil
+            end
+            if not panel.manual then panel:Hide() elseif force or lostBrowse then repaint(true) end
         end
         return
     end
