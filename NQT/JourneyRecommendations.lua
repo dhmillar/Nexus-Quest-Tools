@@ -11,9 +11,11 @@ local function id(v)return number(v) and v>0 and v%1==0 end
 local function scoreN(v,cap) return number(v) and math.min(cap,math.max(0,v)) or 0 end
 local function text(v) return type(v)=="string" and v~="" and v or nil end
 local function classify(q,locked)
+ -- Rows in the prerequisite bucket are previews, even if retained fields
+ -- contain an old offer or held state. A genuine journal row is separate.
+ if locked or q.locked or q.status=="Locked follow-up" then return "locked","strict_or_documented_chain" end
  if q.status=="Turn in" and q.held then return "turn_in","quest_log" end
  if q.held then return "objective","quest_log" end
- if locked or q.locked or q.status=="Locked follow-up" then return "locked","strict_or_documented_chain" end
  if q.status=="Pick up" then return "pick_up","live_offer" end
  if q.status=="Recorded start" then return "investigate","recorded_hint" end
  return "unknown","unknown"
@@ -68,7 +70,8 @@ function AT.BuildJourneyRecommendations(snapshot,profile)
   if type(p)=="table" and kinds[p.kind] and (id(p.id or p.map) or text(p.id)) then
    local placeID=p.id or p.map
    for phase=1,2 do
-    local a=phase==1 and p.quests or p.lockedChains
+    local a
+    if phase==1 then a=p.quests else a=p.lockedChains end
     for _,q in ipairs(type(a)=="table" and a or {}) do
      if type(q)=="table" and id(q.id) and rowsSeen<24000 then
       rowsSeen=rowsSeen+1

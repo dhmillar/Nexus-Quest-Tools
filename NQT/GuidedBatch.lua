@@ -97,7 +97,7 @@ local function state(r,q,o,env,slots)
         return "unknown"
     end
     if o.held~=false or o.turnedIn~=false then return "unknown" end
-    if o.eligible~=true or o.dungeon==nil then return "unknown" end
+    if o.eligible~=true or type(o.dungeon)~="boolean" then return "unknown" end
     if o.prerequisite==false then return "prerequisite" end
     if o.prerequisite~=true then return "unknown" end
     if slots==0 or env.logFull==true then return "waiting_for_space" end
@@ -125,6 +125,9 @@ function M.Reconcile(session,live,env)
     local view={active=session.active==true,rows={},counts={},nextQuest=nil}
     local slots=env.freeSlots
     if slots~=0 and not integer(slots,512) then slots=nil end
+    -- A readable "not full" without a usable count proves only one slot.
+    -- Do not schedule multiple pickups against the same partial observation.
+    if slots==nil and env.logFull==false then slots=1 end
     for i,q in ipairs(ordered(r.ids,env.order)) do
         local o=live[q]
         local status=state(r,q,o,env,slots)

@@ -6211,7 +6211,13 @@ function AT.BuildLevelGuide(playerLevel,size)
             end
         end
         p.lowDrops=0
-        p.here=currentArea and p.id==currentArea.id or p.map==current
+        -- A dungeon can share its entrance chart with an outdoor zone.
+        -- A confirmed current place must not be widened to all chart aliases.
+        if currentArea then
+            p.here=p.id==currentArea.id
+        else
+            p.here=positive(current) and p.map==current or false
+        end
         p.inBand=not p.lo or level>=p.lo and level<=p.hi
         table.sort(p.quests,better)
         for _,q in ipairs(p.quests) do
