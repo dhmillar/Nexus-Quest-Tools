@@ -1,6 +1,6 @@
 # Nexus Quest Tools for WoW Forever
 
-**Rank Quest party announcements (on by default):** NQT announces every completed quest in party chat with your chosen Primary raid marker, including quests with no kill or collection objectives. Kill and collection milestones on unfinished quests still show. The final objective and quest completion are one announcement when confirmed together. Turn it off in **Rank Quest → Announce quest completion in party chat**. It does not replay old completions or post to raids.
+**Nexus Quest party announcements (on by default):** NQT announces every completed quest in party chat with your chosen Primary raid marker, including quests with no kill or collection objectives. Kill and collection milestones on unfinished quests still show. The final objective and quest completion are one announcement when confirmed together. Turn it off in **Nexus Quest → Announce quest completion in party chat**. It does not replay old completions or post to raids.
 
 <img src="https://raw.githubusercontent.com/dhmillar/Nexus-Quest-Tools/main/assets/nexus-fire-cat.png" alt="Nexus Quest Tools fire-cat icon" width="112">
 
@@ -26,23 +26,25 @@ Use WoW’s result list for native listing actions. In the NQT panel, selecting 
 
 As of 1.5.2110, the old resizable Group Finder shell and **Enable Home Filter** automatic opener are retired so Blizzard’s protected search stays independent of NQT.
 
-### Rank Quest
+### Nexus Quest
+
+In **Settings → Nexus Quest**, use **Lock Nexus Quest** to keep the tracker in place without disabling its controls.
 
 Click the circular arrow just left of Search to resume tracking the closest eligible quest. It clears a manual quest selection and pauses a numbered quest order without deleting it (Ctrl-click a quest title to edit and resume the order). Your active map pin still takes priority until cleared.
 
-Rank Quest displays the XP reward to the right of the quest name when the game reports it (for example, 850 XP or 1.2k XP).
+Nexus Quest displays the XP reward to the right of the quest name when the game reports it (for example, 850 XP or 1.2k XP).
 
 - **A customizable floating quest log.** Filter by current zone, any zone, current dungeon, or all dungeons. Search the entire held quest log by quest title, area, dungeon, or objective. Collapse groups to keep the log tidy. Choose the compact Minimal or Map theme, adjust font size with − and +, and move, resize, or collapse the panel.
 - **Quest details at a glance.** See difficulty, kill and collection counts, group-quest skulls, and usable quest items when WoW supplies them. Use the left circle to focus a quest and the title to open it on the map. The Completed view shows quests still awaiting turn-in, including area, coordinates, and NPC when known.
-- **Drop rates.** Rank Quest optionally shows whole percentages for known item drops. Bundled observed Forever rates cover known NPCs and objects. Unknown rates stay blank.
+- **Drop rates.** Nexus Quest optionally shows whole percentages for known item drops. Bundled observed Forever rates cover known NPCs and objects. Unknown rates stay blank.
 - **Party objectives.** Hover for available party progress or use the person button for named counts under your own objectives. A quest can stay on the list while a party member still needs it. Counts depend on what WoW reports.
 - **Bag cleanup hints.** Optional badges explain why a verified leftover quest item is no longer needed by your current log. Items with uncertain data are left alone. The addon never destroys items.
 
-**Abandon Quests:** Review gray quests from the Rank Quest toolbar, then confirm abandoning one or the full list. Town Services is available through General settings.
+**Abandon Quests:** Review gray quests from the Nexus Quest toolbar, then confirm abandoning one or the full list. Town Services is available through General settings.
 
 ### NQT Level Guide
 
-Open with the map-book icon in Rank Quest. **For You** ranks available leveling areas; **Zones** and **Dungeons** let you browse. Pick Solo, 2 players, or 3 players to adjust recommendations, and filter by Kill, Collect, Mixed, or Other. Select a quest to see objectives and highlight its known start on the guide map. **Track** sets a waypoint to a known start or highlights a recorded item-drop area. Scroll Location and Quests independently. Quest Details shows the recorded starter beneath the right-hand quest list. **NPC Icons** toggles service categories, all off by default, and shows counts for the displayed map. Coverage is not exhaustive.
+Open with the map-book icon in Nexus Quest. **For You** ranks available leveling areas; **Zones** and **Dungeons** let you browse. Pick Solo, 2 players, or 3 players to adjust recommendations, and filter by Kill, Collect, Mixed, or Other. Select a quest to see objectives and highlight its known start on the guide map. **Track** sets a waypoint to a known start or highlights a recorded item-drop area. Scroll Location and Quests independently. Quest Details shows the recorded starter beneath the right-hand quest list. **NPC Icons** toggles service categories, all off by default, and shows counts for the displayed map. Coverage is not exhaustive.
 
 **Journey** is the default Level Guide view. Build or rebuild a saved plan for the current area. Journey shows confirmed pickups, active objective work and ready turn-ins, including a verified nearby hand-in for a quest from a different zone. Use **Track next** to route when a destination is verified, **Map** to inspect a location, or **Skip** to leave a step out. Clicking a quest in the game replaces a temporary Journey pickup route, not a pin you placed yourself. Journey never accepts or turns in a quest for you. If the guide verifies an eligible quest-start item already in your bags, it tells you which item to use instead of sending you back to where it dropped. After at least one turn-in, once you have turned in or intentionally skipped all steps in a saved Journey, **Preview next area** opens the next verified area checklist when there is no remaining confirmed work nearby. Previewing does not start a new plan or change your tracking.
 
@@ -59,13 +61,13 @@ Open with the map-book icon in Rank Quest. **For You** ranks available leveling 
 
 ## Standalone quest data
 
-Rank Quest uses built-in game APIs first, including active quest-item links and exact native turn-in map pins. A small set of handwritten factual item relationships includes Goretusk Liver → Goretusk Liver Pie and Murloc Eye → Westfall Stew. These were cross-checked on the individual [Goretusk Liver Pie](https://www.wowhead.com/forever/quest=22/goretusk-liver-pie) and [Westfall Stew](https://www.wowhead.com/forever/quest=38/westfall-stew) Wowhead Forever pages. No database, quest text, maps, or drop tables from Wowhead are bundled. Missing data stays unknown.
+Nexus Quest uses built-in game APIs first, including active quest-item links and exact native turn-in map pins. A small set of handwritten factual item relationships includes Goretusk Liver → Goretusk Liver Pie and Murloc Eye → Westfall Stew. These were cross-checked on the individual [Goretusk Liver Pie](https://www.wowhead.com/forever/quest=22/goretusk-liver-pie) and [Westfall Stew](https://www.wowhead.com/forever/quest=38/westfall-stew) Wowhead Forever pages. No database, quest text, maps, or drop tables from Wowhead are bundled. Missing data stays unknown.
 
 ## Install and update
 
 - **WowUp:** Select **WoW Forever**. If Nexus Quest Tools is not yet visible in Get Addons, choose **Install from URL** and paste `https://github.com/dhmillar/Nexus-Quest-Tools`. Use the repository URL, not the ZIP URL, to stay on the release update channel.
 - **Manual:** Download the attached Forever ZIP from [Releases](https://github.com/dhmillar/Nexus-Quest-Tools/releases/latest), not GitHub’s autogenerated source ZIP. Extract the folder supplied by the release into the Forever Interface/AddOns directory. Version 1.5.45 used the AutoTrack folder; version 1.5.95 uses NQT. Keep just one installed copy.
-- **Start here:** Type `/nqt` to open settings. `/at` and `/autotrack` still work. The four settings tabs are **General**, **Auto Macro**, **Rank Quest**, and **Dungeons**. Use `/reload` for updates to existing addon files; reopen WoW for a fresh install if it doesn’t appear on the addon list.
+- **Start here:** Type `/nqt` to open settings. `/at` and `/autotrack` still work. The four settings tabs are **General**, **Auto Macro**, **Nexus Quest**, and **Dungeons**. Use `/reload` for updates to existing addon files; reopen WoW for a fresh install if it doesn’t appear on the addon list.
 
 See the [changelog and hotfixes](CHANGELOG.md), [detailed controls](NQT/README.md), or [public release notes](https://github.com/dhmillar/Nexus-Quest-Tools/releases).
 
@@ -81,13 +83,13 @@ Set the version in `NQT/NQT.toc`, run `tools/New-Release.ps1`, and attach the re
 Data from Everloot (https://everloot.app), CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).
 EverlootDrops.lua is the separately licensed adapted data. It holds only NPC/object IDs, item IDs, and observed counts; no game-file layer or install pseudonyms. Snapshots: https://everloot.app/database/download (November 14, 2026) and https://everloot.app/docs/api/rollups-drops (data as of November 26, 2026). Keep the credit and share this adapted data on the same license. Filters: public observations from at least three installs for NPC and object sources. For each item and source type, smaller samples fill gaps only when no source has at least 20 eligible windows. Newer observations replace older ones for the same source unless the older sample is the only one with at least 20 windows. Rates are rounded up for display; a range indicates that different sources have different rates. Counts were not pooled. An absent rate is unknown, not zero. Observed rates per eligible loot window are estimates, not game constants. The addon rounds known drop rates for display.
 
-## Rank Quest vendor objectives
+## Nexus Quest vendor objectives
 
 Verified merchant objectives show a portrait and (NPC). Click either the portrait or its line to target, diamond-mark and ping the merchant out of combat when the client permits. This does not change the saved Auto Macro target or purchase anything. Current sources were cross-checked from [Forever Quest Log](https://foreverquestlog.com/quests/95988/) and [Wowhead Forever](https://www.wowhead.com/forever/npc=1464/innkeeper-helbrek).
 
 ## Standalone map pins versus Questie Forever defaults
 
-In Rank Quest settings, Show standalone map pins is on by default and is independent of other addons. Where Forever reports them, NQT shows available starts, active quest/waypoint pins, ready turn-ins, flight masters, and service POIs. It avoids drawing over detected stock quest pins. The standalone pins appear on the world map, not the minimap. The world map shows cursor coordinates while supported.
+In Nexus Quest settings, Show standalone map pins is on by default and is independent of other addons. Where Forever reports them, NQT shows available starts, active quest/waypoint pins, ready turn-ins, flight masters, and service POIs. It avoids drawing over detected stock quest pins. The standalone pins appear on the world map, not the minimap. The world map shows cursor coordinates while supported.
 
 Additional observed service pins: 12 innkeeper, 39 flight-master and 51 mailbox records. Coordinates are approximate interaction points, not exact spawns. Known factions are filtered; a mailbox or inn with unknown affiliation does not imply access. Observed quest givers is a separate off-by-default option, with 61 recorded locations. These are prior observations, not proof the quest is offered to your character.
 
@@ -116,7 +118,7 @@ Exact typed item objective IDs from the attributed Forever quest facts were join
 For the two Crest of Lordaeron versions, the client StartQuestID independently verifies the distinct Alliance and Horde starter items. Area text is supported by the [Alliance observations](https://www.wowhead.com/forever/quest=95189/crest-of-lordaeron#comments) and [Horde observations](https://www.wowhead.com/forever/quest=95204/crest-of-lordaeron#comments), and corroborated by [EG's Horde quest record](https://efficient.games/wowf/quests/id95204). The room descriptions are directions to check, not verified pins or rate claims.
 
 ### Riverglades quest-specific drop observations
-Source: [EG Link Forever loot snapshots](https://github.com/JIVESCORP/eg-link-output-wowf), CC BY 4.0 as attributed above. Item IDs match typed Forever quest objectives. The new samples cover 10–19 opened loot windows from at least two contributors in a single build; no pooled builds or transfer between quest IDs. Rank Quest labels the sample size and whether it was solo or party data, never treating the other mode as the current mode's odds. Existing qualified estimates take precedence. No rate is inferred from missing observations, non-loot objectives, or changed/unclear hotfix cohorts.
+Source: [EG Link Forever loot snapshots](https://github.com/JIVESCORP/eg-link-output-wowf), CC BY 4.0 as attributed above. Item IDs match typed Forever quest objectives. The new samples cover 10–19 opened loot windows from at least two contributors in a single build; no pooled builds or transfer between quest IDs. Nexus Quest labels the sample size and whether it was solo or party data, never treating the other mode as the current mode's odds. Existing qualified estimates take precedence. No rate is inferred from missing observations, non-loot objectives, or changed/unclear hotfix cohorts.
 
 ### Hand-checked Wowhead Forever references
 The specific figures for [Farmers’ Mementos](https://www.wowhead.com/forever/item=266148/farmers-mementos) and [Damaged Locket](https://www.wowhead.com/forever/item=266252/damaged-locket) were reviewed individually on 2026-11-27. These figures are reported references, not on-quest, per-kill or party-specific measurements. Both item IDs match typed Forever collection objectives. Did not import site assets, descriptions, comments, or a database dump.
