@@ -713,7 +713,7 @@ local function searchTownServices(role,group,single,receipt)
     end
     if receipt then
         near.searchScope={best=bestMap,capital=capital,chart=map,faction=faction,maps=C_Map,db=AT.db,
-            character=AT.char,role=role,group=group}
+            character=AT.char,guid=call(UnitGUID,"player"),role=role,group=group}
     end
     return near
 end
@@ -1402,13 +1402,28 @@ render=function(repeatSearch,newSearch,zoneChanged,nearbyTick)
             searchError,searchRetries="Waiting for landing.",nil
             if not collapsed then
                 local scope=results and results.searchScope
-                if sameSearchSample(scope,map,capital,chart,instance)
-                    and (searchInTransit and results.lastConfirmed and not repeatSearch and not zoneChanged
-                        or scope.faction==side()) then
-                    results.lastConfirmed=true
-                else
+                local faction,guid=side(),call(UnitGUID,"player")
+                if not sameSearchSample(scope,map,capital,chart,instance) or scope.faction~=faction
+                    or type(guid)~="string" or guid=="" or scope.guid~=guid then
                     results=nil
                 end
+                -- Deliberate category clicks can take one live native sample
+                -- in flight. Never run the search from a timer/zone event.
+                if (newSearch or repeatSearch) and selected and instance==false
+                    and AT.char and AT.db and AT.db.enabled~=false and faction>0
+                    and type(guid)=="string" and guid~="" and point(chart,x,y) then
+                    local owner,db,maps=AT.char,AT.db,C_Map
+                    local snapshot=searchTownServices(selected,selectedGroup,false,
+                        {sample={best=map,capital=capital,chart=chart,x=x,y=y,instance=false}})
+                    if snapshot and sameSearchSample(snapshot.searchScope,map,capital,chart,instance)
+                        and snapshot.searchScope.faction==faction and side()==faction
+                        and AT.char==owner and AT.db==db and C_Map==maps and call(UnitGUID,"player")==guid
+                        and call(UnitOnTaxi,"player")==true then
+                        snapshot.searchScope.guid=guid
+                        results=snapshot
+                    end
+                end
+                if results then results.lastConfirmed=true end
             elseif not searchInTransit and results then
                 -- A pre-flight position retry is not a verified taxi snapshot.
                 results.lastConfirmed=nil
@@ -1459,9 +1474,11 @@ render=function(repeatSearch,newSearch,zoneChanged,nearbyTick)
         nearbyResults(previous,map,capital,chart,x,y,directZone,instance,lists,currentDirect,now)
     end
     local showingResults=selected~=nil and results~=nil and #results>0
-    layoutColumns(showingResults)
+    -- Keep the chosen category's pane open when an in-flight sample drops.
+    local showingPane=showingResults or searching and selected~=nil and searchInTransit
+    layoutColumns(not not showingPane)
     local width=window:GetWidth()
-    local column=showingResults and math.max(148,math.min(220,math.floor(width*.43))) or math.max(178,width-24)
+    local column=showingPane and math.max(148,math.min(220,math.floor(width*.43))) or math.max(178,width-24)
     local resultColumn=math.max(172,width-column-35)
     catScroll:ClearAllPoints()
     catScroll:SetPoint("TOPLEFT",body,"TOPLEFT",0,0)
@@ -1471,7 +1488,7 @@ render=function(repeatSearch,newSearch,zoneChanged,nearbyTick)
     listScroll:SetPoint("TOPLEFT",catScroll,"TOPRIGHT",9,0)
     listScroll:SetPoint("BOTTOMRIGHT",body,"BOTTOMRIGHT",-2,27)
     listScroll:SetShown(showingResults)
-    backButton:SetShown(showingResults)
+    backButton:SetShown(not not showingPane)
     catBody:SetWidth(column)
     listBody:SetWidth(resultColumn)
     local options={}
@@ -1602,7 +1619,7 @@ render=function(repeatSearch,newSearch,zoneChanged,nearbyTick)
     renderResultRows()
     status:ClearAllPoints()
     status:SetPoint("BOTTOMLEFT",body,"BOTTOMLEFT",1,7)
-    status:SetPoint("BOTTOMRIGHT",body,"BOTTOMRIGHT",showingResults and -67 or -13,7)
+    status:SetPoint("BOTTOMRIGHT",body,"BOTTOMRIGHT",showingPane and -67 or -13,7)
     if showingResults and (list.lastConfirmed or priorCapitalPending) then
         status:SetText("Last confirmed · "..(searchInTransit and "Waiting for landing" or "Updating position"))
     elseif searching and selected and #list==0 then status:SetText(searchError or "No verified match.")
@@ -1653,6 +1670,13 @@ local function installWindowUpdates()
             if taxi~=false then searchRecovery=nil end
             if searchInTransit~=inTransit then
                 render()
+            elseif inTransit and results and results.lastConfirmed then
+                -- Only recheck this displayed sample's scope. An idle taxi
+                -- tick never enumerates trainers or projects distances.
+                local best,capital,_,_,_,_,inside,chart=player()
+                local scope=results.searchScope
+                if not sameSearchSample(scope,best,capital,chart,inside)
+                    or scope.faction~=side() or scope.guid~=call(UnitGUID,"player") then render() end
             elseif selected and not inTransit and searchRetries and searchRetries>0 then
                 searchRetries=searchRetries-1
                 refreshSearch(true)
