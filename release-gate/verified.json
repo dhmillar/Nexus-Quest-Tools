@@ -1,6 +1,6 @@
 {
-  "version": "1.5.2124",
-  "sha256": "640064e680cb8f8c1e277177d1ac47e9c395acdc6d196e1fa1f8dfc4fa76e400",
+  "version": "1.5.2125",
+  "sha256": "52cff73464432f53334c022d7da9aaf962d3bb36b2ee61c73d468fa1f48d18ed",
   "files": 123,
-  "curseforge": false
+  "curseforge": true
 }

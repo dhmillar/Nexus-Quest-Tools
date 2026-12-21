@@ -1,117 +1,53 @@
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -19354,7 +19354,7 @@
-             shownView.ready=shownView.ready-1
-             shownView.inProgress=shownView.inProgress+1
+--- a/NQT/DungeonFinderTools.lua
++++ b/NQT/DungeonFinderTools.lua
+@@ -431,7 +431,7 @@
+ local function knownBrowse()
+     local browse=LFGBrowseFrame
+     if not browse or not LFGParentFrame or not call(LFGParentFrame.IsShown,LFGParentFrame)
+-        or not call(browse.IsVisible,browse) or call(browse.IsForbidden,browse)==true then return end
++        or call(browse.IsVisible,browse)~=true or call(browse.IsForbidden,browse)~=false then return end
+     local cat,raid=browseCategory(browse)
+     return browse,cat,raid
+ end
+@@ -636,8 +636,12 @@
+     local browse,category=knownBrowse()
+     if not browse then
+         if panel then
++            local lostBrowse=panel.wasNative~=nil
+             panel.wasNative,panel.dismissed,panel.observedCategory=nil,nil,nil
+-            if not panel.manual then panel:Hide() elseif force then repaint(true) end
++            if lostBrowse then
++                panel.offset,panel.selected,panel.cache,panel.cacheKey,panel.evidence=1,nil,nil,nil,nil
++            end
++            if not panel.manual then panel:Hide() elseif force or lostBrowse then repaint(true) end
          end
--        fact=("%d known  |  %d showing  |  %d available  |  %d in log  |  %d completed"):format(
-+        fact=("%d cataloged  |  %d in list  |  %d available  |  %d in log  |  %d completed"):format(
-             shownView.total,shownView.visible,shownView.available,shownView.inProgress+shownView.ready,shownView.completed)
+         return
      end
-     local hiddenHeld=false
-@@ -19928,7 +19928,7 @@
-                 local counts=sum and sum.dungeonView
-                 row.dungeonCatalogSummary=counts
-                 row.total:SetText(("%d available"):format(counts and counts.available or 0))
--                row.chain:SetText(counts and counts.visible~=counts.total and ("%d showing"):format(counts.visible)
-+                row.chain:SetText(counts and counts.visible~=counts.total and ("%d in list"):format(counts.visible)
-                     or ("%d known"):format(p.catalogCount or 0))
-             else
-                 row.dungeonCatalogSummary=nil
-@@ -19945,13 +19945,24 @@
-     w.questOffset=max(1,min(max(1,#list-questLimit+1),w.questOffset))
-     local showAll=w.mode=="dungeons" and chosen and (w.hideHeld or w.questKind)
-     w.showAllDungeonQuests:SetShown(not not showAll)
-+    local scrollQuests=w.mode=="dungeons" and chosen~=nil and #list>questLimit
-+    w.dungeonQuestEarlier:SetShown(scrollQuests)
-+    w.dungeonQuestLater:SetShown(scrollQuests)
-+    if scrollQuests then
-+        for i,b in ipairs({w.dungeonQuestEarlier,w.dungeonQuestLater}) do
-+            b:ClearAllPoints()
-+            b:SetPoint("TOPRIGHT",w.questTitle,"TOPLEFT",(w.questWidth or 190)-(showAll and 64 or 0)-8-(2-i)*18,3)
-+        end
-+    end
-+    w.dungeonQuestEarlier:SetEnabled(scrollQuests and w.questOffset>1)
-+    w.dungeonQuestLater:SetEnabled(scrollQuests and w.questOffset+questLimit<=#list)
-+    local room=(w.questWidth or 190)-(showAll and 68 or 4)-(scrollQuests and 37 or 0)
-     if w.mode=="dungeons" and chosen then
--        w.questTitle:SetText(#list>0 and ("Quests  ·  %d–%d of %d"):format(w.questOffset,min(#list,w.questOffset+questLimit-1),#list)
--            or "Quests  ·  0 showing")
-+        local compact=room<134
-+        w.questTitle:SetText(#list>0 and (compact and "%d–%d / %d" or "Quests  ·  %d–%d of %d"):format(
-+            w.questOffset,min(#list,w.questOffset+questLimit-1),#list) or "Quests  ·  0 in list")
-     else w.questTitle:SetText("Quests") end
--    if w.questWidth then
--        fitLine(w.questTitle,w.questWidth-(showAll and 80 or 8))
--    end
-+    if w.questWidth then fitLine(w.questTitle,room-4) end
-     w.questEmpty:SetText(w.mode=="dungeons" and (not chosen and "No dungeons match your search or level filters."
-             or chosen.catalogCount==0 and "No quests are cataloged for this dungeon."
-             or w.hideHeld and w.questKind and "No quests match this type with in-log quests hidden."
-@@ -22747,6 +22758,27 @@
-         render()
-     end)
-     w.showAllDungeonQuests:Hide()
-+    local function questScrollButton(mark,step,caption)
-+        local wheel=listWheel("quest")
-+        local b=button(browse,mark,16,19,0,0,function(self)
-+            if w:IsShown() and w.mode=="dungeons" and w.renderedPlaceID
-+                and self:IsVisible() and self:IsEnabled() then wheel(self,-step) end
+--- a/NQT/WritCompletion.lua
++++ b/NQT/WritCompletion.lua
+@@ -218,7 +218,13 @@
+         watchHide(browse,function() for owner in pairs(classicIcons) do hide(owner) end end)
+     end
+     if not classicHook and hooksecurefunc and type(_G.AuctionFrameBrowse_Update)=="function" then
+-        classicHook=pcall(hooksecurefunc,"AuctionFrameBrowse_Update",queueRefresh)
++        classicHook=pcall(hooksecurefunc,"AuctionFrameBrowse_Update",function()
++            if not enabled() then return end
++            -- A native row can already hold a different item before the queued
++            -- sweep. Drop its old cue immediately; only fresh evidence repaints.
++            for owner in pairs(classicIcons) do hide(owner) end
++            queueRefresh()
 +        end)
-+        b:SetScript("OnEnter",function(self)
-+            if not GameTooltip then return end
-+            GameTooltip:SetOwner(self,"ANCHOR_TOP")
-+            GameTooltip:SetText(caption)
-+            GameTooltip:AddLine("You can also scroll the quest list with the mouse wheel.",.75,.73,.63,true)
-+            GameTooltip:Show()
-+        end)
-+        b:SetScript("OnLeave",function(self)
-+            if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
-+        end)
-+        b:Hide()
-+        return b
-+    end
-+    w.dungeonQuestEarlier=questScrollButton("▲",-1,"Earlier dungeon quests")
-+    w.dungeonQuestLater=questScrollButton("▼",1,"Later dungeon quests")
-     w.areaRule=rect(browse,"BORDER",{.33,.27,.19,1},17,-335,286,1)
-     w.questRule=rect(browse,"BORDER",{.33,.27,.19,1},316,-335,537,1)
-     w.areaPanel=fill(browse,"BORDER",{.075,.085,.09,1})
-@@ -22754,6 +22786,8 @@
-     w.areaSurface=CreateFrame("Frame",nil,browse)
-     w.questSurface=CreateFrame("Frame",nil,browse)
-     w.showAllDungeonQuests:SetFrameLevel(w.questSurface:GetFrameLevel()+2)
-+    w.dungeonQuestEarlier:SetFrameLevel(w.questSurface:GetFrameLevel()+2)
-+    w.dungeonQuestLater:SetFrameLevel(w.questSurface:GetFrameLevel()+2)
-     guideWheel(w.areaSurface,listWheel("area"));guideWheel(w.questSurface,listWheel("quest"))
-     guideWheel(w,listWheel("quest"))
-     guideWheel(canvas,listWheel("quest"))
-@@ -22825,7 +22859,7 @@
-             GameTooltip:SetOwner(self,"ANCHOR_RIGHT");GameTooltip:SetText(self.place.name)
-             local catalog=self.dungeonCatalogSummary
-             if catalog then
--                GameTooltip:AddLine(("%d known · %d showing"):format(catalog.total,catalog.visible),.8,.9,.9)
-+                GameTooltip:AddLine(("%d cataloged · %d in list"):format(catalog.total,catalog.visible),.8,.9,.9)
-                 if catalog.extra>0 then
-                     GameTooltip:AddLine(("%d explicitly reviewed quest%s not in the catalog"):format(catalog.extra,catalog.extra==1 and "" or "s"),.74,.72,.67)
-                 end
-@@ -23117,7 +23151,8 @@
-         w.areaWidth,w.questWidth=areaW,questW
-         anchor(w.areaTitle,areaX+4,-first+21)
-         anchor(w.questTitle,questX+4,-first+21)
--        anchor(w.showAllDungeonQuests,questX+questW-72,-first+24)
-+        anchor(w.showAllDungeonQuests,questX+questW-64,-first+24)
-+        w.showAllDungeonQuests:SetWidth(60)
-         anchor(w.areaRule,areaX,-first+3);w.areaRule:SetWidth(areaW)
-         anchor(w.questRule,questX,-first+3);w.questRule:SetWidth(questW)
-         anchor(w.areaSurface,areaX,-bodyTop);w.areaSurface:SetSize(areaW,bodyHeight)
+     end
+     local offset=call(_G.FauxScrollFrame_GetOffset,_G.BrowseScrollFrame)
+     local count=call(_G.GetNumAuctionItems,"list")
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2123
-+## Version: 1.5.2124
+-## Version: 1.5.2124
++## Version: 1.5.2125
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
