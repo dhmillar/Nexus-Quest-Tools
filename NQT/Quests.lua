@@ -790,7 +790,7 @@ local function measureProximity(id,ctx,poi,parent,blocked,limit,forFocus)
     if task==false or blob==false then return nil,"possible_exit" end
 end
 
--- Read-only proximity query for Rank Quest's visual highlights. It does
+-- Read-only proximity query for Nexus Quest's visual highlights. It does
 -- not change order, focus, watches, or the navigation destination.
 local lastInsideByQuest={}
 local function currentAreaPosition(ctx,parent)
@@ -1143,7 +1143,7 @@ local function run(early)
         retiringManual,manualHUDQuest,manualWasReady,manualFromMap,runtime.stockHUDInk=manualHUDQuest,nil,nil,nil,nil
     end
     -- Ready cleanup consults only native watches. When there is no focus
-    -- or ordered work, do not rescan the full log or the Rank Quest cache.
+    -- or ordered work, do not rescan the full log or the Nexus Quest cache.
     local watchesOnly=not early and db.autoFocus==false and db.hideCompleted==true
         and not (focus or ownedWatch or ownedSuper or focusFromOrder or manualHUDQuest or retiringManual)
         and (order==nil or type(order)=="table" and next(order)==nil)
@@ -1391,7 +1391,7 @@ function AT.GetQuestNavigationID()
         end
         return
     end
-    -- With automatic Rank Quest tracking off, keep existing stock
+    -- With automatic Nexus Quest tracking off, keep existing stock
     -- super-tracking behavior. Explicit NQT/HUD/map choices precede both modes.
     local selected = S and call(S.GetSuperTrackedQuestID)
     if validID(selected) and not AT.IsQuestExcluded(selected) then
@@ -2564,7 +2564,7 @@ local function liveObjectiveID(id,o,kind)
         end
     end
     if not found and kind=="monster" then
-        -- The rank quest macro already resolves English kill labels against this quest's
+        -- The Nexus Quest macro already resolves English kill labels against this quest's
         -- exact known targets. A name-only result is never an identity for routing.
         local label=field(o,"text")
         if isType(label,"string") and label~="" then

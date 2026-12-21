@@ -216,10 +216,10 @@ local function hint(tip,bag,slot)
     end
     local quest,_,category=AT.GetLeftoverQuestBagHint(bag,slot)
     if category=="review" then
-        append("Rank Quest: review before discarding",1,.74,.32)
+        append("Nexus Quest: review before discarding",1,.74,.32)
         append("Its quest is no longer in your log and was not turned in. Keep this item if you plan to take that quest again.",.9,.89,.86,true)
     elseif quest then
-        append("Rank Quest: leftover quest item",1,.74,.32)
+        append("Nexus Quest: leftover quest item",1,.74,.32)
         append("Its recorded quest was turned in; no current quest in the checked log uses it. A future quest may still need it.",.9,.89,.86,true)
     end
     if bagQuestLinks then
@@ -250,7 +250,7 @@ local function hint(tip,bag,slot)
                 local relation=role==1 and "Reward from " or role==2 and "Provided by " or ""
                 append(relation..title.." (#"..qid.."): "..status,.88,.92,.93,true)
             end
-            if selected and AT.SearchRankQuestItem then append("Shift-right-click to find linked quests in Rank Quest.",.67,.85,.83,true) end
+            if selected and AT.SearchRankQuestItem then append("Shift-right-click to find linked quests in Nexus Quest.",.67,.85,.83,true) end
         elseif item then
             local info=call(C_Container.GetContainerItemQuestInfo,bag,slot)
             if field(info,"isQuestItem")==true then
@@ -538,7 +538,7 @@ local function associatedQuest(bag,slot)
 end
 
 bagQuestLinks=associatedQuest
--- This only owns the interactive Rank Quest shortcut. Reading tooltip
+-- This only owns the interactive Nexus Quest shortcut. Reading tooltip
 -- links and painting leftover-item marks are independent features.
 function AT.IsBagQuestLinkEnabled()
     return AT.db and AT.db.enabled~=false and AT.db.questHUDEnabled==true

@@ -1756,7 +1756,7 @@ function AT.GetLevelGuideQuestSearchZoneResolver()
         if found then return {key=found.id,label=found.name,previewMap=found.map} end
     end
 end
--- Rank Quest's geography census is intentionally independent of For You:
+-- Nexus Quest's geography census is intentionally independent of For You:
 -- a pickup need not be available right now to count toward zone completion.
 local zoneCensus,zoneCensusData,zoneCompleted,zoneBulkLoaded
 local zoneCompletionMisses,zoneCompletionBucket={},nil
@@ -1917,7 +1917,7 @@ local function rememberTurnIn(q)
 end
 do
 -- Signed reciprocal one-time choices, not a title-based merge. The
--- work area (not the starting city) owns the Rank Quest denominator.
+-- work area (not the starting city) owns the Nexus Quest denominator.
 local zoneIntroIDs={[5093]=true,[5094]=true,[5095]=true,[91734]=true,[91735]=true,[91737]=true}
 local zoneIntroFamily={
     [1422]={28,50,50,"A Call to Arms: The Plaguelands!","ffffffffffffffff"},
@@ -9365,7 +9365,7 @@ local function objectiveIcon(r,catalog,qid,objective)
     elseif r.kind=="collect" then
         r.icon=positive(r.item) and (safe(C_Item and C_Item.GetItemIconByID,r.item) or safe(GetItemIcon,r.item)) or nil
         r.icon=r.icon or badges[2][3]
-        -- Match the same verified drop sources as Rank Quest. If no exact mob
+        -- Match the same verified drop sources as Nexus Quest. If no exact mob
         -- portrait is known, keep the item's own art instead of guessing.
         local drops=positive(r.item) and safe(AT.GetQuestDropMobNames,r.item,qid,objective)
         for _,name in ipairs(type(drops)=="table" and drops or {}) do
@@ -9927,7 +9927,7 @@ function AT.GetDungeonBrowseStatusText(q,wait)
 end
 local drawGuideObjectives
 
--- Exact 71346 food/profession tuples also attested in Rank Quest's ordinary
+-- Exact 71346 food/profession tuples also attested in Nexus Quest's ordinary
 -- bank profiles, narrowed to verified Browse recipients. Never reserve stock.
 do
 local b={profiles={
@@ -17931,7 +17931,7 @@ function AT.GetLevelGuideActionText(q,point,snapshot,selectedDetails)
                     if action then return action end
                 end
                 -- This native monster-shaped counter tracks freeing souls, not kills.
-                -- Reuse Rank Quest's exact actor/caption guard and retain the native count.
+                -- Reuse Nexus Quest's exact actor/caption guard and retain the native count.
                 if q.id==5282 and unfinished and field(objective,"numRequired")==15
                     and (field(objective,"objectiveID")==382541 or field(objective,"objectiveId")==382541) then
                     local count=field(objective,"numFulfilled")

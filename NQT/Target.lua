@@ -415,7 +415,7 @@ local function setName(value, partial, lock)
     return true
 end
 
--- A Rank Quest click sets an exact saved name. It never acquires a unit,
+-- A Nexus Quest click sets an exact saved name. It never acquires a unit,
 -- marks it, pings it, or unlocks a manually locked target.
 function AT.SetQuestMobTarget(value)
     if not enabled() then return false, "Auto Macro is disabled." end

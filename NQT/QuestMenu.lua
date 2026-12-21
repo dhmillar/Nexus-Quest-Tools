@@ -977,7 +977,7 @@ end
 
 
 
--- Rank Quest owns its menu and confirmation.
+-- Nexus Quest owns its menu and confirmation.
 local function menuCall(fn,...)
     if type(fn)~="function" then return end
     local ok,v=pcall(fn,...)
@@ -1073,7 +1073,7 @@ local function requestAbandon(id,grayOnly)
                 local done=abandonSelected(id)
                 if done then
                     if AT.RefreshRankQuestAfterAbandon then AT.RefreshRankQuestAfterAbandon(id) end
-                elseif AT.Say then AT.Say("WoW did not let Rank Quest abandon that quest.") end
+                elseif AT.Say then AT.Say("WoW did not let Nexus Quest abandon that quest.") end
             end,
         }
     end
@@ -1400,7 +1400,7 @@ function AT.OpenRankQuestMenu(owner,id,controls)
             end))
         end
         root:CreateButton(controls.minimized and "Maximize Quest" or "Minimize Quest",live(controls.toggleMinimized))
-        root:CreateButton(controls.locked and "Unlock Tracker" or "Lock Tracker",live(controls.toggleLock))
+        root:CreateButton(controls.locked and "Unlock Nexus Quest" or "Lock Nexus Quest",live(controls.toggleLock))
         if not excluded then
             root:CreateButton("Untrack Quest",live(function()
                 if combat() or AT.IsQuestExcluded(id) then return end

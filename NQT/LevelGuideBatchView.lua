@@ -8079,7 +8079,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         end
         -- Consume one text result from the existing exact native phase
         -- or landmark resolver. Their optional item/spell outputs are for
-        -- Rank Quest and are never carried into this passive Guide drawer.
+        -- Nexus Quest and are never carried into this passive Guide drawer.
         if q.status=="In log" and ready~=true and ready~=1 and type(rows)=="table" then
             local conversations=read(AT.GetHeldDiscoveryGroupProgress,qid,rows)
             if conversations then

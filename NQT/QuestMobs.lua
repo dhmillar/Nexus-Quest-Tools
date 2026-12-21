@@ -2036,7 +2036,7 @@ function AT.GetRankQuestHeldObjectName(qid,o,list)
 end
 
 function AT.GetRankQuestObjectItemState(qid,o)
-    -- This augments Rank Quest only. Keep the stock item action and original
+    -- This augments Nexus Quest only. Keep the stock item action and original
     -- acquisition directions when carried count is absent or unreadable.
     if not pos(qid) or not rankExactInventoryObjectWork[qid] or not AT.db
         or AT.db.enabled==false or AT.db.questHUDEnabled~=true or AT.db.questHUDCollapsed then return end

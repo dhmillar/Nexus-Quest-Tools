@@ -171,7 +171,7 @@ local buttonHelp = {
     ["Blessing assignments"] = "Choose default Paladin blessings by class and overrides for individual characters.",
     Add = "Add the names in the box without removing any saved pet names.",
     ["Save list"] = "Replace the friendly pet list with the names in the box. Save an empty box to clear the list.",
-    ["Primary marker: Skull"] = "Choose the raid marker used by Smart Target, the primary marker macro, and Rank Quest party announcements.",
+    ["Primary marker: Skull"] = "Choose the raid marker used by Smart Target, the primary marker macro, and Nexus Quest party announcements.",
     ["Place recall macro"] = "Pick up the Auto Track macro. Place it on an empty action-bar slot to recall your saved enemy.",
     ["Place primary macro"] = "Pick up the action-bar macro that marks your current enemy with your primary raid marker, and pings if enabled.",
     ["Place mouseover Ping"] = "Pick up the action-bar macro that sends an Attack ping for the enemy under your mouse.",
@@ -307,7 +307,7 @@ function AT.CreateSettingsShell(name,title,subtitle,strata)
     beam:SetHeight(1);beam:SetColorTexture(.50,.38,.21,.9)
     return panel
 end
--- The guide is an explicit planning surface, not a Rank Quest or GPS
+-- The guide is an explicit planning surface, not a Nexus Quest or GPS
 -- module. Keep a second entry point available even if that HUD is hidden.
 local function openLevelGuide()
     if not (AT.db and AT.db.enabled) then
@@ -338,7 +338,7 @@ local function buildPanel()
     rail:SetPoint("TOPLEFT",16,-86);rail:SetPoint("BOTTOMLEFT",16,16);rail:SetWidth(170)
     surface(rail,.063,.056,.044)
     shellText(rail,"CATEGORIES",14,-14,12,{.82,.69,.48})
-    local names={"General","Character","Auto Macro","Rank Quest","Dungeons","Classes","Nameplates","Bags","Dungeon Finder"}
+    local names={"General","Character","Auto Macro","Nexus Quest","Dungeons","Classes","Nameplates","Bags","Dungeon Finder"}
     local subtitles={"Core behavior and navigation.","Equipment details and your character stats.","Targeting, pings, and action-bar shortcuts.",
         "Quest tracking, drops, and party progress.","Instance maps, the live minimap, and boss markers.",
         "Buff reminders, Hunter Deadzone, and the Pet Bar.","Vendor displays and friendly or enemy player nameplates.","Item locks and gear item levels.","Find solo players in WoW Forever\'s Group Finder."}
@@ -776,7 +776,7 @@ local function buildPanel()
     option(general,"writCompletion","Enable Writ Completion",-110,
         "Mark Craftsman's Writs your character already completed in bags and the Auction House, and add Already Completed to their tooltips. Off by default.",310,220)
     setupButton(general,"Open Level Guide",196,314,-151,openLevelGuide,false,
-        "Open Leveling, Top 10 Zones or Dungeons. Rank Quest and the Routing Engine can stay off. Shortcut: /nqt guide.")
+        "Open Leveling, Top 10 Zones or Dungeons. Nexus Quest and the Routing Engine can stay off. Shortcut: /nqt guide.")
     shellText(general,"Shortcut: /nqt guide",318,controlY(-181),13,{.78,.72,.61})
     if AT.RefreshFlightTimer then
         option(general,"flightTimerEnabled","Enable Flight Timer",-219,
@@ -788,7 +788,7 @@ local function buildPanel()
         "Resize the percentage text without resizing the experience bar.",AT.RefreshPlayerXPBar,19,220,general)
 
     option(general,"townServicesAlwaysShow","Enable Nearby Services Window",-40,
-        "Show Town Services without a Rank Quest toolbar button. Use the minus button to minimize it, or turn this off to hide it.")
+        "Show Town Services without a Nexus Quest toolbar button. Use the minus button to minimize it, or turn this off to hide it.")
     sizeSlider("townServicesScale","Nearby Services scale",-85,60,150,1,100,"%","Resize the Nearby Services window, including its text and buttons.",AT.RefreshTownServicesWindow,19,220,general)
     sizeSlider("townServicesOpacity","Background opacity",-130,0,100,1,98,"%","Adjust the Nearby Services background from transparent to opaque. Text and buttons remain visible.",AT.RefreshTownServicesWindow,19,220,general)
     option(general,"townServicesDock","Dock Nearby Services to screen edge",-178,
@@ -810,10 +810,10 @@ local function buildPanel()
     local function rankOption(column,row,key,label,hint)
         option(rank,key,label,-25-(row-1)*28,hint,column,rankColumnWidth)
     end
-    rankOption(rankLeft, 1, "questHUDEnabled", "Enable Rank Quest",
-        "Show the movable, zone-organized Rank Quest panel and hide the stock quest display.")
-    rankOption(rankLeft, 2, "rankQuestLocked", "Lock Rank Quest",
-        "Keep the Rank Quest window in place and prevent resizing. Search, tracking and the toolbar still work. Uncheck to move it again.")
+    rankOption(rankLeft, 1, "questHUDEnabled", "Enable Nexus Quest",
+        "Show the movable, zone-organized Nexus Quest panel and hide the stock quest display.")
+    rankOption(rankLeft, 2, "rankQuestLocked", "Lock Nexus Quest",
+        "Keep the Nexus Quest window in place and prevent resizing. Search, tracking and the toolbar still work. Uncheck to move it again.")
     rankOption(rankLeft, 3, "autoFocus", "Automatically focus the closest quest",
         "Automatically select the closest eligible quest in your current zone. This changes tracking, not route calculation. Manual selections and pins take priority.")
     rankOption(rankLeft, 4, "hideCompleted", "Untrack ready-to-turn-in quests",

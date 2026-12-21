@@ -46,7 +46,7 @@ local function field(row,k)
     if is(row,"table") and ordinary(row[k]) then return row[k] end
 end
 -- Match the native tracker: Ready takes precedence, otherwise only the
--- client's affirmative failure bit can retire a Rank Quest checklist.
+-- client's affirmative failure bit can retire a Nexus Quest checklist.
 function lifecycle.nativeFailed(qid,ready)
     if ready==true or not id(qid) then return false end
     local failed=call(Q and Q.IsFailed,qid)
@@ -743,8 +743,8 @@ function AT.GetLevelGuideQuestLog() return model and model.rows end
 
 local function shareNotice(message)
     local chat=DEFAULT_CHAT_FRAME
-    if chat and chat.AddMessage then chat:AddMessage("Rank Quest: "..message)
-    elseif print then print("Rank Quest: "..message) end
+    if chat and chat.AddMessage then chat:AddMessage("Nexus Quest: "..message)
+    elseif print then print("Nexus Quest: "..message) end
 end
 
 local function stopSharing(reason)
@@ -4520,7 +4520,7 @@ end
 -- Native dungeon collection roles from Efficient Games (CC BY 4.0) Forever
 -- quest templates at revision 4168be383450c5ffe20ee12fbcd751c2c7ba6c65.
 -- Soran'ruk uses the very same actors already verified by the existing
--- Rank Quest source controls. Other encounter/wing wording follows the
+-- Nexus Quest source controls. Other encounter/wing wording follows the
 -- exact native objective text. No new encounter IDs or route locations.
 lifecycle.dungeonCollectionRoles={
     [1740]={title="The Orb of Soran'ruk",mask="ffffffffffffffff",rubbing=false,count=2,rows={
@@ -5035,7 +5035,7 @@ function lifecycle.hasExactChoiceOpenedEvidence(qid,item)
     return bucket and id(qid) and id(item) and bucket[qid] and bucket[qid][item]
 end
 
--- This is a read-only supplement for a source already admitted by Rank Quest.
+-- This is a read-only supplement for a source already admitted by Nexus Quest.
 -- It must never manufacture a selectable source or move an observation to an alias.
 function lifecycle.exactChoiceOpenedTip(qid,item,o,npc)
     if not id(npc) or not lifecycle.hasExactChoiceOpenedEvidence(qid,item) then return end
@@ -7263,7 +7263,7 @@ local function arrange(freshZoneLog)
     hud.rule:SetShown(a.map and not nativeArt or false)
     color(hud.rule,unpack(a.accent))
     hud.eyebrow:SetTextColor(unpack(a.accent))
-    hud.eyebrow:SetText("Rank Quest")
+    hud.eyebrow:SetText("Nexus Quest")
     applyTypography(hud.zoneName,a,12,a.font)
     applyTypography(hud.search,a,12,a.font)
     applyTypography(hud.searchHint,a,12,a.font)
@@ -8001,7 +8001,7 @@ function AT.RefreshQuestHUD()
         if AT.SyncRankQuestItemButtons then AT.SyncRankQuestItemButtons() end
     end
     AT.SyncBlizzardQuestHUD()
-    if perf then AT.PerfEnd("Rank Quest redraw",perf) end
+    if perf then AT.PerfEnd("Nexus Quest redraw",perf) end
 end
 
 function AT.SearchRankQuestItem(qid,itemLabel)
@@ -8178,7 +8178,7 @@ function AT.InitQuestHUD()
             AT.db.questHUDX=left-UIParent:GetWidth(); AT.db.questHUDY=top-UIParent:GetHeight()
         end
     end)
-    hud.eyebrow=text(header,"GameFontHighlightSmall");hud.eyebrow:SetPoint("TOPLEFT",13,-10);hud.eyebrow:SetText("Rank Quest")
+    hud.eyebrow=text(header,"GameFontHighlightSmall");hud.eyebrow:SetPoint("TOPLEFT",13,-10);hud.eyebrow:SetText("Nexus Quest")
     local search=CreateFrame("EditBox",nil,body)
     search:SetHeight(28)
     search:SetPoint("TOPLEFT",body,"TOPLEFT",13,-82)
@@ -8455,7 +8455,7 @@ function AT.InitQuestHUD()
     hud.noZones=text(menuContent,"GameFontDisableSmall");hud.noZones:SetText("No other zones")
     hud.noDungeons=text(menuContent,"GameFontDisableSmall");hud.noDungeons:SetText("No dungeon quests")
     menu:Hide()
-    hud.tab=button(hud,"Rank Quest  +",0,0,116,24,toggle)
+    hud.tab=button(hud,"Nexus Quest  +",0,0,116,24,toggle)
     hud.tab:ClearAllPoints();hud.tab:SetPoint("TOPRIGHT",hud,"TOPRIGHT",0,0)
     hud.scroll=wheelFrame(body,66,true)
     hud.scroll:SetScript("OnVerticalScroll",lifecycle.clockViewport)

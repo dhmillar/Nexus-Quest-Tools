@@ -574,7 +574,7 @@ function AT.InitRankQuestItems()
     observer:SetScript("OnEvent",function(_,event)
         if event~="PLAYER_REGEN_ENABLED" or not cleanupOnRegen or locked() then return end
         if rankEnabled() then
-            -- Rank Quest's active lifecycle will rebuild its bindings.
+            -- Nexus Quest's active lifecycle will rebuild its bindings.
             observer:UnregisterEvent("PLAYER_REGEN_ENABLED")
             cleanupOnRegen=nil
         else finishItemCleanup() end
