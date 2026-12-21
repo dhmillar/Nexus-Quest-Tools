@@ -46,7 +46,7 @@ end
 local frame = CreateFrame("Frame")
 local status
 local widgets = {}
-local current, pending, trip, dormant, unidentifiedAt
+local current, pending, trip, dormant, unidentifiedAt, resumeProbe
 local lastHook, earlyHook, hookedMap
 local listening = false
 local function enabled()
@@ -352,7 +352,7 @@ local function store(tr, elapsed)
 end
 
 local function endTrip()
-    trip, pending, dormant, unidentifiedAt = nil, nil, nil, nil
+    trip, pending, dormant, unidentifiedAt, resumeProbe = nil, nil, nil, nil, nil
     if status and status:IsShown() then status:Hide() end
     taxiCompatibility(false)
     frame:SetScript("OnUpdate", nil)
@@ -370,6 +370,15 @@ local function tick(_, elapsed)
         -- A backwards clock invalidates the pending request's time window.
         -- Still show elapsed time when native taxi status proves boarding.
         pending, dormant, unidentifiedAt = nil, nil, t
+    end
+    if not trip and not pending and resumeProbe then
+        local probe = resumeProbe
+        if taxi == false or t < probe.at or t - probe.at > 6 then endTrip(); return end
+        if taxi ~= true then return end
+        -- Start elapsed only on positive native proof, not the first
+        -- opaque frame on login. This trip is never a learned duration.
+        trip = { since=t, cancelled=true, partial=true, resumed=probe.resumed }
+        resumeProbe = nil
     end
     if not trip and not pending then
         if not unidentifiedAt or t-unidentifiedAt>6 or taxi==false then endTrip(); return end
@@ -582,7 +591,7 @@ local function take(slot)
     pending = { at=t, from=map.origin, fromName=map.originName, to=dst.id, toName=dst.name,
         side=side, profiles=profiles, chain=chain, pooled=dst.pooled, legEstimate=dst.legEstimate,
         lostAt=onTaxi()==true and t or nil }
-    current, dormant = nil, nil
+    current, dormant, resumeProbe = nil, nil, nil
     armTicks()
 end
 
@@ -609,10 +618,20 @@ local function getHooks()
 end
 
 local function resumePartial(resumed)
-    if onTaxi() ~= true or trip or pending then return end
+    if trip or pending or dormant or unidentifiedAt then return end
+    local taxi = onTaxi()
+    if taxi == false then return end
     -- Reloading or enabling mid-flight cannot recover a proven departure.
     local t = clock()
-    if t then trip = { since=t, cancelled=true, partial=true, resumed=resumed }; armTicks() end
+    if not t then return end
+    if taxi == true then
+        trip = { since=t, cancelled=true, partial=true, resumed=resumed }
+        resumeProbe = nil
+        armTicks()
+    elseif not resumeProbe and type(UnitOnTaxi) == "function" then
+        resumeProbe = { at=t, resumed=resumed }
+        armTicks(true)
+    end
 end
 
 frame:SetScript("OnEvent", function(_, event)
@@ -653,7 +672,7 @@ frame:SetScript("OnEvent", function(_, event)
             -- A post-hook from the same native boarding call wins if it
             -- identifies the route before the first scheduled frame.
             unidentifiedAt=t
-            dormant=nil
+            dormant,resumeProbe=nil,nil
             armTicks(true)
         end
     elseif event == "PLAYER_CONTROL_GAINED" then
