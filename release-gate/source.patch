@@ -1,30 +1,88 @@
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -8985,7 +8985,15 @@
-             if read(liveMap)~=run.map or (not stillSelected and not lateReceipt and not (run.quick and run.quickReady))
-                 or run.quick and not run.quickReady then clear();return end
-             run.phase="held"
--            if run.quick then opened=run end
-+            -- An explicit single-quest Follow already chose this offer.
-+            -- Show its native held step instead of falling back to the
-+            -- pickup search. This does not create a pin or track a quest.
-+            local Q=C_QuestLog
-+            if run.quick or run.originLeg and read(Q and Q.IsOnQuest,qid)==true
-+                and read(Q and Q.IsFailed,qid)==false
-+                and read(Q and Q.IsQuestDisabledForSession,qid)==false then
-+                opened=run
-+            end
-             watchControls(true)
-         elseif run.phase~="armed" and event=="QUEST_TURNED_IN" then
-             run.phase="complete";mapNote=nil
+--- a/NQT/FlightCountdown.lua
++++ b/NQT/FlightCountdown.lua
+@@ -46,7 +46,7 @@
+ local frame = CreateFrame("Frame")
+ local status
+ local widgets = {}
+-local current, pending, trip, dormant, unidentifiedAt
++local current, pending, trip, dormant, unidentifiedAt, resumeProbe
+ local lastHook, earlyHook, hookedMap
+ local listening = false
+ local function enabled()
+@@ -352,7 +352,7 @@
+ end
+ 
+ local function endTrip()
+-    trip, pending, dormant, unidentifiedAt = nil, nil, nil, nil
++    trip, pending, dormant, unidentifiedAt, resumeProbe = nil, nil, nil, nil, nil
+     if status and status:IsShown() then status:Hide() end
+     taxiCompatibility(false)
+     frame:SetScript("OnUpdate", nil)
+@@ -371,6 +371,15 @@
+         -- Still show elapsed time when native taxi status proves boarding.
+         pending, dormant, unidentifiedAt = nil, nil, t
+     end
++    if not trip and not pending and resumeProbe then
++        local probe = resumeProbe
++        if taxi == false or t < probe.at or t - probe.at > 6 then endTrip(); return end
++        if taxi ~= true then return end
++        -- Start elapsed only on positive native proof, not the first
++        -- opaque frame on login. This trip is never a learned duration.
++        trip = { since=t, cancelled=true, partial=true, resumed=probe.resumed }
++        resumeProbe = nil
++    end
+     if not trip and not pending then
+         if not unidentifiedAt or t-unidentifiedAt>6 or taxi==false then endTrip(); return end
+         if taxi~=true then return end
+@@ -582,7 +591,7 @@
+     pending = { at=t, from=map.origin, fromName=map.originName, to=dst.id, toName=dst.name,
+         side=side, profiles=profiles, chain=chain, pooled=dst.pooled, legEstimate=dst.legEstimate,
+         lostAt=onTaxi()==true and t or nil }
+-    current, dormant = nil, nil
++    current, dormant, resumeProbe = nil, nil, nil
+     armTicks()
+ end
+ 
+@@ -609,10 +618,20 @@
+ end
+ 
+ local function resumePartial(resumed)
+-    if onTaxi() ~= true or trip or pending then return end
++    if trip or pending or dormant or unidentifiedAt then return end
++    local taxi = onTaxi()
++    if taxi == false then return end
+     -- Reloading or enabling mid-flight cannot recover a proven departure.
+     local t = clock()
+-    if t then trip = { since=t, cancelled=true, partial=true, resumed=resumed }; armTicks() end
++    if not t then return end
++    if taxi == true then
++        trip = { since=t, cancelled=true, partial=true, resumed=resumed }
++        resumeProbe = nil
++        armTicks()
++    elseif not resumeProbe and type(UnitOnTaxi) == "function" then
++        resumeProbe = { at=t, resumed=resumed }
++        armTicks(true)
++    end
+ end
+ 
+ frame:SetScript("OnEvent", function(_, event)
+@@ -653,7 +672,7 @@
+             -- A post-hook from the same native boarding call wins if it
+             -- identifies the route before the first scheduled frame.
+             unidentifiedAt=t
+-            dormant=nil
++            dormant,resumeProbe=nil,nil
+             armTicks(true)
+         end
+     elseif event == "PLAYER_CONTROL_GAINED" then
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2126
-+## Version: 1.5.2127
+-## Version: 1.5.2127
++## Version: 1.5.2128
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
