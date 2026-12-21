@@ -21027,7 +21027,8 @@ function AT.PeekLevelingCatalogHistory(w,s,raw,probe)
     local now=safe(GetTime)
     if not number(now) then return end
     if not pending then
-        local probes={}
+        local probes,paidContact,seen={},{},{}
+        local predecessors=field(AT.NQTDB,"GuideChainPredecessors")
         for i=1,min(#s.places,160) do
             local p=s.places[i]
             if p.id==s.currentPlaceID and p.kind=="zone" and p.map==raw then
@@ -21035,7 +21036,7 @@ function AT.PeekLevelingCatalogHistory(w,s,raw,probe)
                     local q=p.quests[j]
                     local g=q.giver
                     local d=positive(q.id) and field(AT.ForeverLevelGuideQuests,q.id)
-                    if d and d[9]==q.name and positive(d[1]) and d[1]<=s.level
+                    if d and not seen[q.id] and d[9]==q.name and positive(d[1]) and d[1]<=s.level
                         and q.status=="Recorded start" and q.held==false and q.fits==true and q.eligible==true
                         and not (q.confirmed or q.journeyOffers or q.locked or q.journeyUnavailable)
                         and field(s.completed,q.id)==nil and field(s.hiddenQuestIDs,q.id)~=true
@@ -21044,12 +21045,26 @@ function AT.PeekLevelingCatalogHistory(w,s,raw,probe)
                         and validName(field(g,"name")) and validPoint(field(g,"x"),field(g,"y"))
                         and not (g.displayOnly or g.pickup or g.startReference) then
                         probes[#probes+1]=q.id
+                        seen[q.id]=true
+                        local record=field(predecessors,q.id)
+                        local prior=field(record,1)
+                        -- Prioritize a recorded next contact over arbitrary
+                        -- lower IDs. This chooses what to re-read only; it
+                        -- does not prove the prior is required or a live offer.
+                        if positive(prior) and field(record,2)==nil
+                            and field(AT.ForeverLevelGuideQuests,prior)
+                            and field(s.completed,prior)==true and field(s.listedQuestIDs,prior)~=true
+                            and field(s.pendingAccepted,prior)~=true and field(s.hiddenQuestIDs,prior)~=true
+                            and field(s.retiredPending,prior)~=true then paidContact[q.id]=true end
                     end
                 end
                 break
             end
         end
-        table.sort(probes)
+        table.sort(probes,function(x,y)
+            if paidContact[x]~=paidContact[y] then return paidContact[x]==true end
+            return x<y
+        end)
         for i=#probes,7,-1 do probes[i]=nil end
         probe.catalogHistory={stamp=stamp,scope=scope,started=now,nextAt=now+2,
             left=3,ids=probes,stopped=#probes==0}
