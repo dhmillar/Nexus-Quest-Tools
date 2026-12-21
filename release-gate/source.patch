@@ -1,102 +1,74 @@
---- a/NQT/CharacterGear.lua
-+++ b/NQT/CharacterGear.lua
-@@ -791,7 +791,11 @@
- local function enchantData(slot,id,verifyAbsence,capture)
-     -- Pull the real equipped item's structured data; never touch a visible
-     -- or hidden GameTooltip or compare arbitrary green text.
--    local info=safe(C_TooltipInfo and C_TooltipInfo.GetInventoryItem,"player",slot)
-+    local getter=C_TooltipInfo and C_TooltipInfo.GetInventoryItem
-+    if type(getter)~="function" then return end
-+    local ok,info=pcall(getter,"player",slot)
-+    if not ok or not plain(info) then return nil,nil,true end
-+    if info==nil then return nil,nil,nil,nil,nil,true end
-     local lines,reported=field(info,"lines"),field(info,"id")
-     -- A competing tooltip witness may be stale during a gear swap.
-     if not plain(info) or type(info)=="table" and not plain(info.id)
-@@ -826,6 +830,17 @@
-     end
-     return #labels>0 and table.concat(labels,"\n") or nil,(n and n<=4) and n or nil,permanent,verified==true,capture and info or nil
- end
-+-- A native inventory tooltip can return no rows while slot data loads.
-+-- A *returned nil*, not an error/protected/stale packet, permits one
-+-- alternate read of the exact current equipped weapon link.
-+local function typedEmptyWeaponLink(token,slot,link,id)
-+    if not (token=="MainHandSlot" or token=="SecondaryHandSlot" or token=="RangedSlot")
-+        or not empty71542Payload(link) then return end
-+    if safe(GetInventoryItemLink,"player",slot)~=link then return end
-+    local info=safe(C_TooltipInfo and C_TooltipInfo.GetHyperlink,link)
-+    if safe(GetInventoryItemLink,"player",slot)~=link then return end
-+    return current71542Enchant(token,link,id,info,true)
-+end
- local function itemLevelRead(requireAbsence,fn,...)
-     if not requireAbsence then local value=safe(fn,...);return value end
-     if type(fn)~="function" then return end
-@@ -856,9 +871,9 @@
-     local receipt=renderReceipt
-     local ch,character,guid=gearOwner()
-     local checkLevel,checkDetail=toggles()
--    if not (receipt and checkDetail and ch and receipt.frame==ch and receipt.character==character
-+    if not (receipt and (checkLevel or checkDetail) and ch and receipt.frame==ch and receipt.character==character
-         and receipt.guid==guid and receipt.paper==paper and receipt.db==AT.db
--        and receipt.level==checkLevel) then hide();return end
-+        and receipt.level==checkLevel and receipt.detail==checkDetail) then hide();return end
-     local checked={}
-     local function sameSlot(ui)
-         local ok=checked[ui]
-@@ -941,12 +956,12 @@
-             local exactEmpty=strict71542 and visible[token][3] and enchant==0
-             if checkLevel or rules then iLevel,noItemLevel=liveItemLevel(slot,link,checkLevel and exactEmpty) end
-             if checkDetail then
--                local tooltipUncertain,typedTooltip,proof
-+                local tooltipUncertain,typedTooltip,proof,inventoryNoResult
-                 -- A missing optional badge cannot hide an otherwise proved warning.
-                 -- Only documented no-result reads and a direct matching item link
-                 -- qualify here; unreadable levels or GUID-only proof stay quiet.
-                 local capture=exactEmpty and (not checkLevel or iLevel or noItemLevel)
--                label,gems,tooltipUncertain,typedTooltip,proof=enchantData(slot,id,verifyAbsence,capture)
-+                label,gems,tooltipUncertain,typedTooltip,proof,inventoryNoResult=enchantData(slot,id,verifyAbsence,capture)
-                 local ranged=token=="RangedSlot"
-                 local scope=rules and ranged and scopeTarget(link,id,iLevel)
-                 if not label and enchant and enchant>0 then label=("Enchant #%d"):format(enchant) end
-@@ -966,6 +981,10 @@
-                     -- New unbadged warnings are for the normal paper doll only.
-                     -- Do not displace an existing socket note or verified hand.
-                     noLevelWarning=noItemLevel==true and missing==true
-+                elseif not label and capture and inventoryNoResult and not tooltipUncertain then
-+                    label,oneHand=typedEmptyWeaponLink(token,slot,link,id)
-+                    missing=label and true or nil
-+                    noLevelWarning=noItemLevel==true and missing==true
-                 end
-             end
-             local c=C_Item
-@@ -1016,13 +1035,16 @@
-             -- Cache a proved weapon warning even when its independent iLvl
-             -- badge did not resolve. Combat only reuses the same item's display.
-             local weapon=token=="MainHandSlot" or token=="SecondaryHandSlot" or token=="RangedSlot"
--            ui.combatRect=(not ui.noLevelWarning or weapon) and (label or gemText or hands[token]) and geometry[token] or nil
-+            -- A verified iLvl badge can retain its own unchanged slot in
-+            -- combat even when Show Enchants is disabled.
-+            ui.combatRect=(not ui.noLevelWarning or weapon) and (badge or label or gemText or hands[token])
-+                and (geometry[token] or badge and bounds(button)) or nil
-             ui.frame:Show()
-     end
-     if wall then packNotes(notes,native,wall,noteSize) end
--    if checkDetail and (rules or knownRules(equippedWeaponSkillBuilds)) then
-+    if (checkLevel or checkDetail) and (rules or knownRules(equippedWeaponSkillBuilds)) then
-         local ch,character,guid=gearOwner()
--        if ch then renderReceipt={frame=ch,character=character,guid=guid,db=AT.db,paper=paper,level=checkLevel} end
-+        if ch then renderReceipt={frame=ch,character=character,guid=guid,db=AT.db,paper=paper,level=checkLevel,detail=checkDetail} end
-     end
-     for id in pairs(oldItems) do if not items[id] then requested[id]=nil end end
- end
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2107
-+## Version: 1.5.2108
+-## Version: 1.5.2108
++## Version: 1.5.2109
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+--- a/NQT/GuidedBatch.lua
++++ b/NQT/GuidedBatch.lua
+@@ -97,7 +97,7 @@
+         return "unknown"
+     end
+     if o.held~=false or o.turnedIn~=false then return "unknown" end
+-    if o.eligible~=true or o.dungeon==nil then return "unknown" end
++    if o.eligible~=true or type(o.dungeon)~="boolean" then return "unknown" end
+     if o.prerequisite==false then return "prerequisite" end
+     if o.prerequisite~=true then return "unknown" end
+     if slots==0 or env.logFull==true then return "waiting_for_space" end
+@@ -125,6 +125,9 @@
+     local view={active=session.active==true,rows={},counts={},nextQuest=nil}
+     local slots=env.freeSlots
+     if slots~=0 and not integer(slots,512) then slots=nil end
++    -- A readable "not full" without a usable count proves only one slot.
++    -- Do not schedule multiple pickups against the same partial observation.
++    if slots==nil and env.logFull==false then slots=1 end
+     for i,q in ipairs(ordered(r.ids,env.order)) do
+         local o=live[q]
+         local status=state(r,q,o,env,slots)
+--- a/NQT/JourneyRecommendations.lua
++++ b/NQT/JourneyRecommendations.lua
+@@ -11,9 +11,11 @@
+ local function scoreN(v,cap) return number(v) and math.min(cap,math.max(0,v)) or 0 end
+ local function text(v) return type(v)=="string" and v~="" and v or nil end
+ local function classify(q,locked)
++ -- Rows in the prerequisite bucket are previews, even if retained fields
++ -- contain an old offer or held state. A genuine journal row is separate.
++ if locked or q.locked or q.status=="Locked follow-up" then return "locked","strict_or_documented_chain" end
+  if q.status=="Turn in" and q.held then return "turn_in","quest_log" end
+  if q.held then return "objective","quest_log" end
+- if locked or q.locked or q.status=="Locked follow-up" then return "locked","strict_or_documented_chain" end
+  if q.status=="Pick up" then return "pick_up","live_offer" end
+  if q.status=="Recorded start" then return "investigate","recorded_hint" end
+  return "unknown","unknown"
+@@ -68,7 +70,8 @@
+   if type(p)=="table" and kinds[p.kind] and (id(p.id or p.map) or text(p.id)) then
+    local placeID=p.id or p.map
+    for phase=1,2 do
+-    local a=phase==1 and p.quests or p.lockedChains
++    local a
++    if phase==1 then a=p.quests else a=p.lockedChains end
+     for _,q in ipairs(type(a)=="table" and a or {}) do
+      if type(q)=="table" and id(q.id) and rowsSeen<24000 then
+       rowsSeen=rowsSeen+1
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -6211,7 +6211,13 @@
+             end
+         end
+         p.lowDrops=0
+-        p.here=currentArea and p.id==currentArea.id or p.map==current
++        -- A dungeon can share its entrance chart with an outdoor zone.
++        -- A confirmed current place must not be widened to all chart aliases.
++        if currentArea then
++            p.here=p.id==currentArea.id
++        else
++            p.here=positive(current) and p.map==current or false
++        end
+         p.inBand=not p.lo or level>=p.lo and level<=p.hi
+         table.sort(p.quests,better)
+         for _,q in ipairs(p.quests) do

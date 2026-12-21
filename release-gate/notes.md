@@ -1,6 +1,8 @@
-## Character gear fixes
+## Level Guide
 
-- If the game does not return an equipped weapon tooltip, NQT can independently verify a missing enchant or scope from the exact equipped link. Changed, unreadable, or ambiguous gear still receives no guessed warning.
-- Already-verified item-level badges stay visible in combat for unchanged gear, even when Show Enchants is off.
+- Locked follow-ups no longer appear as available pickups when a partial area snapshot lacks its current quest list.
+- With a readable non-full quest log but an unknown slot count, the guide reserves only the one slot it can verify. Unreadable dungeon status does not make a pickup actionable.
 
-Validated offline. No changes to flight times or walking routes.
+- The guide distinguishes your current outdoor zone from dungeons that share its entrance map.
+
+Offline regression-tested. No walking routes or flight timings changed.
