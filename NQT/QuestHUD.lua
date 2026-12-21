@@ -7240,7 +7240,7 @@ end
 function lifecycle.partitionTrackingOrder(data,entries)
     local rows,selected={},{}
     if not (is(data.orderOwner,"table") and rawequal(data.orderOwner,AT.char)) then return rows,entries,0 end
-    local slots=call(AT.GetTrackingOrderSlots)
+    local slots=call(AT.GetTrackingOrderSlots,true)
     if not is(slots,"table") or #slots>10 then return rows,entries,0 end
     local owned=0
     for _,slot in ipairs(slots) do

@@ -238,14 +238,88 @@ function AT.GetTrackingOrderCount()
     return order and math.min(#order,ORDER_LIMIT) or 0
 end
 
-function AT.GetTrackingOrderSlots()
+-- HUD-only recovery after reload. Preserve ordinary priority advancement,
+-- persistence and Options; history only corrects the visible checked step.
+function runtime.visibleOrderHistory()
+    local owner=AT.char
+    local guid,side=call(UnitGUID,"player"),call(UnitFactionGroup,"player")
+    local now=call(GetTime)
+    if not isType(owner,"table") or not isType(guid,"string") or not guid:match("^Player%-%d+%-%x+$")
+        or side~="Alliance" and side~="Horde" or Q~=C_QuestLog or not finite(now) or now<0
+        then return end
+    if call(InCombatLockdown)==true then return end
+    local h=runtime.orderHUDHistory
+    if not h or h.owner~=owner or h.guid~=guid or h.side~=side then
+        h={owner=owner,guid=guid,side=side,paid={},contradicted={},reads=0}
+        runtime.orderHUDHistory=h
+    end
+    return h,now
+end
+
+function runtime.orderHUDEligible(q,h)
+    local held=call(Q and Q.IsOnQuest,q)
+    local flag=call(Q and Q.IsQuestFlaggedCompleted,q)
+    if held==true or flag==false then h.contradicted[q]=true end
+    if h.contradicted[q] or held~=false or flag~=nil
+        or call(Q and Q.IsRepeatableQuest,q)~=false
+        or type(Q.IsQuestReplayable)=="function" and call(Q.IsQuestReplayable,q)~=false
+        or call(Q and Q.IsFailed,q)~=false or AT.IsQuestExcluded(q) then
+        return false
+    end
+    return true
+end
+
+function runtime.orderHUDRead(h,now,order,n)
+    if h.reads>=2 or h.at and now-h.at<2
+        or type(AT.ReadLevelGuideQuestSearchHistory)~="function" then return end
+    h.at,h.reads=now,h.reads+1
+    local history=call(AT.ReadLevelGuideQuestSearchHistory)
+    if h~=runtime.visibleOrderHistory() then return end
+    for i=1,n do
+        local anchor=order[i]
+        if validID(anchor) then
+            for _,q in ipairs(orderFamily(anchor)) do
+                if field(history,q)==true and runtime.orderHUDEligible(q,h) then h.paid[q]=true end
+            end
+        end
+    end
+end
+
+function AT.GetTrackingOrderSlots(visibleHUD)
     local rows,order={},trackingOrder()
     local numbers=order and stableOrderNumbers(order)
-    for i=1,order and math.min(#order,ORDER_LIMIT) or 0 do
+    local n=order and math.min(#order,ORDER_LIMIT) or 0
+    local h,now
+    if visibleHUD==true and n>0 then h,now=runtime.visibleOrderHistory() end
+    local admitted
+    for i=1,n do
         local anchor=order[i]
         if validID(anchor) then
             local finished,_,nextID,done,total,active=orderSlot(anchor,true)
-            if not finished then rows[#rows+1]={position=numbers and numbers[anchor] or i,anchor=anchor,nextID=nextID,done=done,total=total,active=active} end
+            if not finished then
+                if h then
+                    for _,q in ipairs(active) do
+                        if h.paid[q] then h.paid[q],h.contradicted[q]=nil,true end
+                    end
+                    if #active==0 and nextID and not h.paid[nextID]
+                        and not admitted and runtime.orderHUDEligible(nextID,h) then
+                        admitted=true
+                        runtime.orderHUDRead(h,now,order,n)
+                        if runtime.orderHUDHistory~=h then h=nil end
+                    end
+                    if h and #active==0 and nextID and h.paid[nextID] then
+                        local checked,first=0,nil
+                        for _,q in ipairs(orderFamily(anchor)) do
+                            local historical=h.paid[q] and runtime.orderHUDEligible(q,h)
+                            if h.contradicted[q] then h.paid[q]=nil end
+                            if historical or orderTurnedIn(q,call(Q and Q.IsOnQuest,q)) then checked=checked+1
+                            else first=first or q end
+                        end
+                        nextID,done=first,checked
+                    end
+                end
+                rows[#rows+1]={position=numbers and numbers[anchor] or i,anchor=anchor,nextID=nextID,done=done,total=total,active=active}
+            end
         end
     end
     return rows
