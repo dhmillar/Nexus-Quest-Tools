@@ -256,36 +256,36 @@ local function nativeActivityIDs(browse)
     local ids=dropdown and dropdown.selectedValues
     if public(ids) and type(ids)=="table" then return ids end
 end
-local function listingParty(info,id)
-    -- Use only the already-read documented listing ID and partyGUID.
-    if type(info)~="table" then return end
-    local resultID,party=rawget(info,"searchResultID"),rawget(info,"partyGUID")
-    if type(resultID)=="number" and public(resultID) and resultID==id
-        and type(party)=="string" and public(party) and party:match("^[%w]+%-%w[%w%-]*$") then
-        return party
-    end
-end
-local function finderSnapshot(selectedRole,selectedClass,search,onlyMine,onlyZone,category,raid,selection,observeDungeonZone)
+local function finderEvidence(onlyZone,category,raid)
     category=category or 2
-    local all,filtered,cache={},{},{}
-    if not supported() then return filtered,{"ALL"},{},"Unavailable" end
-    local own=activeDungeons(cache,category,raid)
+    local cache={}
+    local packet={all={},own={},cache=cache,raid=raid,onlyZone=onlyZone}
+    if not supported() then packet.error,packet.unsupported="Unavailable",true;return packet end
+    packet.own=activeDungeons(cache,category,raid)
     local _,ids=call(C_LFGList.GetFilteredSearchResults)
-    if type(ids)~="table" then return filtered,classChoices(selectedRole,all),own,"Unavailable" end
-    local q=type(search)=="string" and search:lower():match("^%s*(.-)%s*$") or ""
+    if type(ids)~="table" then packet.error="Unavailable";return packet end
     local seen={}
     local zone=onlyZone and currentZone() or nil
-    local zoneUnavailable=zone~=nil and next(zone)==nil
-    for i=1,zoneUnavailable and 0 or #ids do
+    packet.zoneUnavailable=zone~=nil and next(zone)==nil
+    for i=1,packet.zoneUnavailable and 0 or #ids do
         local id=field(ids,i)
         if type(id)=="number" and id>0 and not seen[id] then
             seen[id]=true
-            local row,info=candidate(id,cache,zone,raid or onlyZone and selectedRole=="ALL" and selectedClass=="ALL",category,raid,observeDungeonZone)
-            if row then
-                all[#all+1]=row
-                if selection and id==selection.id then selection.info=info end
-            end
+            local row=candidate(id,cache,zone,raid or onlyZone,category,raid)
+            if row then packet.all[#packet.all+1]=row end
         end
+    end
+    return packet
+end
+
+local function filterEvidence(packet,selectedRole,selectedClass,search,onlyMine)
+    local own,raid=packet.own,packet.raid
+    if packet.error then return {},packet.unsupported and {"ALL"} or classChoices(selectedRole,{}),own,packet.error end
+    local q=type(search)=="string" and search:lower():match("^%s*(.-)%s*$") or ""
+    local all,filtered={},{}
+    local groups=raid or packet.onlyZone and selectedRole=="ALL" and selectedClass=="ALL"
+    for _,r in ipairs(packet.all) do
+        if groups or r.solo then all[#all+1]=r end
     end
     local available=classChoices(selectedRole,all)
     local validClass=false
@@ -302,8 +302,11 @@ local function finderSnapshot(selectedRole,selectedClass,search,onlyMine,onlyZon
                 for key in pairs(totals) do if row.roles[key] then totals[key]=totals[key]+1 end end
             end
             if selectedRole=="ALL" or row.roles[selectedRole] then
-                row.destination=destination(row,own,q)
-                filtered[#filtered+1]=row
+                -- Another filter or a selection must not mutate shared evidence.
+                local view={}
+                for k,value in pairs(row) do view[k]=value end
+                view.destination=destination(row,own,q)
+                filtered[#filtered+1]=view
             end
         end
     end
@@ -312,7 +315,11 @@ local function finderSnapshot(selectedRole,selectedClass,search,onlyMine,onlyZon
         if a.name~=b.name then return a.name<b.name end
         return a.id<b.id
     end)
-    return filtered,available,own,nil,selectedClass,totals,zoneUnavailable,cache
+    return filtered,available,own,nil,selectedClass,totals,packet.zoneUnavailable,packet.cache
+end
+
+local function finderSnapshot(selectedRole,selectedClass,search,onlyMine,onlyZone,category,raid)
+    return filterEvidence(finderEvidence(onlyZone,category,raid),selectedRole,selectedClass,search,onlyMine)
 end
 function AT.GetDungeonFinderSnapshot(selectedRole,selectedClass,search,onlyMine,onlyZone,category,raid)
     return finderSnapshot(selectedRole,selectedClass,search,onlyMine,onlyZone,category,raid)
@@ -561,18 +568,34 @@ repaint=function(force)
         or nil
     local rows,allowed,_,why,valid,totals,zoneUnavailable
     if not mode then
-        if force or f.cacheKey~=key or not f.cache then
-            rows,allowed,_,why,valid,totals,zoneUnavailable=finderSnapshot(role,class,query,false,inZone,cat,raid)
+        local now=call(GetTime)
+        local e=f.evidence
+        local expired=type(now)~="number" or now~=now or not e or type(e.at)~="number"
+            or now<e.at or now-e.at>=3
+        if force or expired or e.owner~=browse or e.category~=cat or e.raid~=raid or e.zone~=inZone
+            or e.api~=C_LFGList or not supported() then
+            e={owner=browse,category=cat,raid=raid,zone=inZone,api=C_LFGList,at=now,
+                data=finderEvidence(inZone,cat,raid)}
+            f.evidence=e
+            f.cacheKey,f.cache=nil,nil
+        end
+        if f.cacheKey~=key or not f.cache then
+            rows,allowed,_,why,valid,totals,zoneUnavailable=filterEvidence(e.data,role,class,query,false)
             class=valid or class
             f.cacheKey=key;f.cache={rows,allowed,why,totals,zoneUnavailable}
         else
             local c=f.cache;rows,allowed,why,totals,zoneUnavailable=c[1],c[2],c[3],c[4],c[5]
         end
-    else f.cacheKey,f.cache=nil,nil end
+    else f.cacheKey,f.cache,f.evidence=nil,nil,nil end
     f.allowed=allowed or {"ALL"}
-    local filterMenu=key..":"..table.concat(f.allowed,",")
-    if f.filterMenu~=filterMenu then
-        f.filterMenu=filterMenu;f.role:GenerateMenu();f.class:GenerateMenu()
+    -- Menu descriptions depend on choices and selection, not query text,
+    -- page position, or listing titles. Keep an open menu stable while typing.
+    if f.menuRole~=role then
+        f.menuRole=role;f.role:GenerateMenu()
+    end
+    local classMenu=class..":"..table.concat(f.allowed,",")
+    if f.menuClass~=classMenu then
+        f.menuClass=classMenu;f.class:GenerateMenu()
     end
     local subtitle=raid and "Raids  /  Role and class match the listing leader or solo player."
         or cat and "Dungeons  /  Filter WoW’s current Browse results." or "Use the stock Group Finder to choose a category and search."
@@ -630,7 +653,7 @@ local function observe(force)
     local stateChanged=f.nativeState~=state
     f.nativeState=state
     if changed then
-        f.offset,f.selected,f.cache,f.cacheKey=1,nil,nil,nil
+        f.offset,f.selected,f.cache,f.cacheKey,f.evidence=1,nil,nil,nil,nil
     end
     f.wasNative,f.observedCategory=browse,category
     if category and not f.dismissed or f.manual then
@@ -647,18 +670,21 @@ function AT.OpenDungeonFinderTools()
 end
 function AT.RefreshDungeonFinderTools()
     if not enabled() then
-        if panel then panel:Hide();panel.cache,panel.manual,panel.wasNative,panel.observedCategory,panel.dismissed=nil,nil,nil,nil,nil end
+        if panel then panel:Hide();panel.cache,panel.evidence,panel.manual,panel.wasNative,panel.observedCategory,panel.dismissed=nil,nil,nil,nil,nil,nil end
         if watch then watch:Hide() end
         return
     end
     if not watch then
         watch=CreateFrame("Frame",nil,UIParent)
-        for _,event in ipairs({"LFG_LIST_SEARCH_RESULTS_RECEIVED","LFG_LIST_SEARCH_FAILED","LFG_LIST_SEARCH_RESULT_UPDATED",
+        for _,event in ipairs({"LFG_LIST_SEARCH_RESULTS_RECEIVED","LFG_LIST_SEARCH_FAILED","LFG_LIST_SEARCH_RESULT_UPDATED","LFG_LIST_ACTIVE_ENTRY_UPDATE",
                 "ZONE_CHANGED","ZONE_CHANGED_NEW_AREA","PLAYER_ENTERING_WORLD"}) do
             pcall(watch.RegisterEvent,watch,event)
         end
         local clock,dirty=0,true
-        watch:SetScript("OnEvent",function()dirty=true end)
+        watch:SetScript("OnEvent",function()
+            dirty=true
+            if panel then panel.evidence,panel.cache,panel.cacheKey=nil,nil,nil end
+        end)
         watch:SetScript("OnUpdate",function(_,dt)
             clock=clock+dt
             if clock>=.25 then

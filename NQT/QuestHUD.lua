@@ -1354,7 +1354,10 @@ local function openRowMenu(row)
             AT.char.rankQuestMinimized=state
             pushRefresh()
         end,
-        toggleLock=function() AT.db.rankQuestLocked=not AT.db.rankQuestLocked end,
+        toggleLock=function()
+            AT.db.rankQuestLocked=not AT.db.rankQuestLocked
+            if AT.OnRankQuestLockChanged then AT.OnRankQuestLockChanged() end
+        end,
     })
 end
 
@@ -8470,12 +8473,16 @@ function AT.InitQuestHUD()
     hud.empty:SetPoint("TOPLEFT",body,"TOPLEFT",126,-94);hud.empty:SetText("No active quests identified for this zone.")
     local resize=button(body,"/",0,0,14,14,function() end)
     resize:ClearAllPoints();resize:SetPoint("BOTTOMRIGHT",-3,3)
-    resize:SetScript("OnMouseDown",function()
-        if AT.db.rankQuestLocked or call(AT.IsRankQuestItemLayoutLocked) then return end
+    local resizing=false
+    resize:SetScript("OnMouseDown",function(_,key)
+        if key~="LeftButton" or AT.db.rankQuestLocked or call(AT.IsRankQuestItemLayoutLocked) then return end
         if AT.SuspendRankQuestItems then AT.SuspendRankQuestItems(true) end
+        resizing=true
         hud:StartSizing("BOTTOMRIGHT")
     end)
-    resize:SetScript("OnMouseUp",function()
+    resize:SetScript("OnMouseUp",function(_,key)
+        if key~="LeftButton" or not resizing then return end
+        resizing=false
         hud:StopMovingOrSizing()
         AT.db.questHUDWidth=hud:GetWidth();AT.db.questHUDHeight=hud:GetHeight()
         if AT.SuspendRankQuestItems then AT.SuspendRankQuestItems(false) end

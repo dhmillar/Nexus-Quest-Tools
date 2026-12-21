@@ -70,6 +70,7 @@ local function refreshPanel()
 end
 
 AT.OnHunterAmmoPreviewChanged=refreshPanel
+AT.OnRankQuestLockChanged=refreshPanel
 
 local function setGlobalEnabled(value)
     -- Close with the current setting so Guide can park an accepted Follow
@@ -383,6 +384,7 @@ local function buildPanel()
             local was=AT.db[key]
             local checked=self:GetChecked() and true or false
             if key=="enabled" then setGlobalEnabled(checked) else AT.db[key]=checked end
+            if key=="rankQuestLocked" then refreshPanel();return end
             if key=="nextMobHint" and not checked and AT.CancelNextMobHint then AT.CancelNextMobHint() end
             if key == "characterGearILVL" or key == "characterShowEnchants" then
                 if AT.RefreshCharacterGear then AT.RefreshCharacterGear() end
@@ -810,13 +812,15 @@ local function buildPanel()
     end
     rankOption(rankLeft, 1, "questHUDEnabled", "Enable Rank Quest",
         "Show the movable, zone-organized Rank Quest panel and hide the stock quest display.")
-    rankOption(rankLeft, 2, "autoFocus", "Automatically focus the closest quest",
+    rankOption(rankLeft, 2, "rankQuestLocked", "Lock Rank Quest",
+        "Keep the Rank Quest window in place and prevent resizing. Search, tracking and the toolbar still work. Uncheck to move it again.")
+    rankOption(rankLeft, 3, "autoFocus", "Automatically focus the closest quest",
         "Automatically select the closest eligible quest in your current zone. This changes tracking, not route calculation. Manual selections and pins take priority.")
-    rankOption(rankLeft, 3, "hideCompleted", "Untrack ready-to-turn-in quests",
+    rankOption(rankLeft, 4, "hideCompleted", "Untrack ready-to-turn-in quests",
         "Remove finished quests from the tracked list, except your manually tracked quest or current nearby turn-in. Quests remain in your log.")
-    rankOption(rankLeft, 4, "showQuestRoute", "Routing Engine",
+    rankOption(rankLeft, 5, "showQuestRoute", "Routing Engine",
         "Calculate and display walking routes on the minimap and world map. Off stops route processing and clears its working cache without changing automatic quest selection.\nWoW Forever 71427: open the Stock map and use /at routepin for a visible waypoint in your current Badlands or Azshara zone.\nWoW Forever 71542: bundled walking terrain is not verified. Use /at gps to check why a route line is missing.")
-    rankOption(rankLeft, 5, "showQuestFlightAdvice", "Suggest flights and ferries",
+    rankOption(rankLeft, 6, "showQuestFlightAdvice", "Suggest flights and ferries",
         "On the world map, suggest learned flights and supported ferry crossings for the current destination. Open the native flight map to learn connections. Never books or boards transport.")
     rankOption(rankRight, 1, "questPartyProgress", "Quest Party Progress",
         "Show the party progress Blizzard reports on hover, and keep shared quests visible while a party member still needs objectives.")

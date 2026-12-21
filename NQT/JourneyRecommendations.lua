@@ -109,7 +109,9 @@ function AT.BuildJourneyRecommendations(snapshot,profile)
       local effort=work+travel+((action=="pick_up") and 1.5 or 0)
       if action=="turn_in" then effort=1+travel end
       local reward=type(s)=="table" and s.rewardVerified==true and scoreN(s.rewardValue,100) or 0
-      local rank=(math.sqrt(xp>0 and xp or relative)*weight[1]+reward*weight[3]+(localArea and 5 or 0))/(effort^(.5*weight[2]))
+      -- An exact zero is known, not missing; do not score it as catalog XP.
+      local rankingXP=(xpConfirmed or xp>0) and xp or relative
+      local rank=(math.sqrt(rankingXP)*weight[1]+reward*weight[3]+(localArea and 5 or 0))/(effort^(.5*weight[2]))
       local entry={id=q.id,name=text(q.name) or ("Quest #"..q.id),status=q.status,action=action,evidence=evidence,
         actionable=allowed,blockedReason=reason,kind=p.kind,placeID=placeID,placeName=text(p.name),map=p.map,localArea=localArea,
         xp=xp,xpConfidence=xpConfirmed and "verified" or xp>0 and "estimate" or "none",work=work,effort=effort,reward=reward,

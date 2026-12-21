@@ -69,6 +69,7 @@ local defaults = {
     hunterDeadzoneY = 0,
     minimapAngle = 220,
     questHUDEnabled = false,
+    rankQuestLocked = false,
     smartBuffEnabled = false,
     smartBuffIconOnly = false,
     smartBuffHunterAspect = "hawk",
