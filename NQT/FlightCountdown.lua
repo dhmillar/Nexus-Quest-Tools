@@ -233,15 +233,14 @@ local function draw(t)
     local value,seconds=0,elapsed
     local unit=trip.partial and not trip.resumed and "SINCE RELOAD" or "ELAPSED"
     local note
+    local hasCountdown=trip.duration and elapsed<trip.duration and not trip.early
     if trip.early then
         note="Early landing requested"
-    elseif trip.duration then
-        seconds=math.max(0,trip.duration-elapsed)
-        value=math.min(1,elapsed/trip.duration)
+    elseif hasCountdown then
+        seconds=trip.duration-elapsed
+        value=elapsed/trip.duration
         unit=(trip.observedETA or trip.community) and "EST. TIME LEFT" or "TIME LEFT"
-        if seconds<=0 then
-            note="Waiting for landing"
-        elseif trip.timingKind=="measured" then
+        if trip.timingKind=="measured" then
             note="Recorded route"
         elseif trip.timingKind=="legs" and not trip.factor then
             note="Normal-speed estimate"
@@ -250,6 +249,10 @@ local function draw(t)
         else
             note="Previous rides"
         end
+    elseif trip.duration then
+        -- An exhausted observation is neither a live ETA nor evidence of
+        -- arrival. Keep elapsed time and the taxi lifecycle intact.
+        note="Still in flight"
     elseif trip.unidentified then
         note="Flight route not identified"
     elseif trip.partial then
@@ -271,7 +274,7 @@ local function draw(t)
     setText(widgets.unit,unit)
     setText(widgets.note,note)
     -- An elapsed-only fallback must not take over another timer with a real ETA.
-    if trip.duration and not trip.early and trip.timingKind~="legs" then
+    if hasCountdown and trip.timingKind~="legs" then
         taxiCompatibility(true); trip.ownsDisplay=true
     elseif trip.ownsDisplay then
         taxiCompatibility(false); trip.ownsDisplay=nil
