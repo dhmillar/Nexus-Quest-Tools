@@ -6302,15 +6302,37 @@ function AT.BuildLevelGuide(playerLevel,size)
                     if not dungeonCensus[p] then dungeonCensus[p]=facts end
                     local stage=dungeonCensus.exterior[id]
                     local completed=done(id)
+                    local heldStatus
+                    -- Exact Browse membership may exist without a planner definition.
+                    -- A positive live log bit can label it, but cannot add a pickup,
+                    -- objective, route or reward to either the Browse or planner.
+                    if not d and not reason and completed~=true and not retired[id]
+                        and level==reported and side>0 and pickupOwner and pickupOwner==AT.char
+                        and validName(pickupGUID) and pickupGUID==safe(UnitGUID,"player")
+                        and faction==safe(UnitFactionGroup,"player") and Q==C_QuestLog
+                        and safe(Q and Q.IsOnQuest,id)==true then
+                        local present=safe(AT.GetDungeonGuideNativeLogEvidence,id,true)
+                        local title=safe(Q and Q.GetTitleForQuestID,id)
+                        local native=field(field(AT.NQTDB,"NativeQuestDetails"),id)
+                        local recorded=field(native,9)
+                        if present==true and validName(title) and (not recorded or title==recorded)
+                            and (not native or AT.QuestCatalogRaceAllows(field(native,5),race,side)) then
+                            local flag=safe(Q and Q.ReadyForTurnIn,id)
+                            heldStatus=safe(Q and Q.IsFailed,id)==true and "failed"
+                                or (flag==true or flag==1) and "ready" or "inProgress"
+                            name=title
+                        end
+                    end
                     AT.RecordDungeonBrowseFact(dungeonCensus,p,id,name,field(d,2),field(d,1),completed,reason,nil,
                         not reason and completed==false and stage and stage.place==p.id and stage or nil)
+                    facts[id].heldStatus=heldStatus
                 end
             end
             p.dungeonCatalogFacts=facts
             local known,held=0,0
             for _,fact in pairs(facts) do
                 known=known+1
-                if fact.exterior then held=held+1 end
+                if fact.exterior or fact.heldStatus then held=held+1 end
             end
             for _,q in ipairs(p.quests) do
                 if not facts[q.id] then known=known+1 end

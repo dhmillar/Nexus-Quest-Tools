@@ -648,6 +648,11 @@ do
             if not positive(id) or seen[id] then return end
             seen[id]=true
             local state,text=catalogState(base,f,waits[id])
+            local heldStatus=not base and f and f.heldStatus
+            if heldStatus then
+                state=heldStatus=="ready" and "ready" or "inProgress"
+                text=heldStatus=="failed" and "Quest failed" or nil
+            end
             local repeatPickup=not base and f and f.done==true and not f.reason and f.repeatPickup
             if repeatPickup and safe(AT.IsCurrentPixDungeonBrowseOffer,repeatPickup,place)~=true then repeatPickup=nil end
             if repeatPickup then state,text="available",nil end
@@ -687,7 +692,11 @@ do
             q.dungeonCatalogState,q.dungeonCatalogText=state,text or stages[state][2]
             q.dungeonBrowseCheckingLog=state=="unknown" and text=="Checking quest log" or nil
             if q.dungeonBrowseCheckingLog then q.status="Checking quest log" end
-            q.dungeonReference=not action or exterior and true or cycle and true or nil
+            q.dungeonReference=not action or heldStatus and true or exterior and true or cycle and true or nil
+            if heldStatus then
+                q.held,q.status=true,heldStatus=="ready" and "Turn in" or "In log"
+                q.journeyFailed=heldStatus=="failed" or nil
+            end
             if cycle then
                 q.held=true
                 q.status=cycle=="ready" and "Turn in" or "In log"
