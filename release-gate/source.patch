@@ -1,282 +1,908 @@
 diff --git a/NQT/Core.lua b/NQT/Core.lua
-index 0de9cec..4432d8b 100644
+index 4432d8b..13a1da3 100644
 --- a/NQT/Core.lua
 +++ b/NQT/Core.lua
-@@ -69,6 +69,7 @@ local defaults = {
-     hunterDeadzoneY = 0,
-     minimapAngle = 220,
-     questHUDEnabled = false,
-+    rankQuestLocked = false,
-     smartBuffEnabled = false,
-     smartBuffIconOnly = false,
-     smartBuffHunterAspect = "hawk",
-diff --git a/NQT/DungeonFinderTools.lua b/NQT/DungeonFinderTools.lua
-index ddbe0ae..a19492f 100644
---- a/NQT/DungeonFinderTools.lua
-+++ b/NQT/DungeonFinderTools.lua
-@@ -256,37 +256,37 @@ local function nativeActivityIDs(browse)
-     local ids=dropdown and dropdown.selectedValues
-     if public(ids) and type(ids)=="table" then return ids end
+@@ -178,7 +178,7 @@ loader:SetScript("OnEvent", function(self, event, arg)
+         safeInit("Target macro", AT.InitTarget)
+         safeInit("Target portrait", AT.InitPortrait)
+         safeInit("Minimap guidance", AT.InitQuestRoute)
+-        safeInit("Rank Quest", AT.InitQuestHUD)
++        safeInit("Nexus Quest", AT.InitQuestHUD)
+         safeInit("Quest party sync", AT.InitQuestPartySync)
+         safeInit("Quest party announcements", AT.InitRankQuestAnnouncements)
+         safeInit("Map cursor coordinates", AT.InitMapCoordinates)
+diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
+index bad2a34..a015036 100644
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -1756,7 +1756,7 @@ function AT.GetLevelGuideQuestSearchZoneResolver()
+         if found then return {key=found.id,label=found.name,previewMap=found.map} end
+     end
  end
--local function listingParty(info,id)
--    -- Use only the already-read documented listing ID and partyGUID.
--    if type(info)~="table" then return end
--    local resultID,party=rawget(info,"searchResultID"),rawget(info,"partyGUID")
--    if type(resultID)=="number" and public(resultID) and resultID==id
--        and type(party)=="string" and public(party) and party:match("^[%w]+%-%w[%w%-]*$") then
--        return party
--    end
--end
--local function finderSnapshot(selectedRole,selectedClass,search,onlyMine,onlyZone,category,raid,selection,observeDungeonZone)
-+local function finderEvidence(onlyZone,category,raid)
-     category=category or 2
--    local all,filtered,cache={},{},{}
--    if not supported() then return filtered,{"ALL"},{},"Unavailable" end
--    local own=activeDungeons(cache,category,raid)
-+    local cache={}
-+    local packet={all={},own={},cache=cache,raid=raid,onlyZone=onlyZone}
-+    if not supported() then packet.error,packet.unsupported="Unavailable",true;return packet end
-+    packet.own=activeDungeons(cache,category,raid)
-     local _,ids=call(C_LFGList.GetFilteredSearchResults)
--    if type(ids)~="table" then return filtered,classChoices(selectedRole,all),own,"Unavailable" end
--    local q=type(search)=="string" and search:lower():match("^%s*(.-)%s*$") or ""
-+    if type(ids)~="table" then packet.error="Unavailable";return packet end
-     local seen={}
-     local zone=onlyZone and currentZone() or nil
--    local zoneUnavailable=zone~=nil and next(zone)==nil
--    for i=1,zoneUnavailable and 0 or #ids do
-+    packet.zoneUnavailable=zone~=nil and next(zone)==nil
-+    for i=1,packet.zoneUnavailable and 0 or #ids do
-         local id=field(ids,i)
-         if type(id)=="number" and id>0 and not seen[id] then
-             seen[id]=true
--            local row,info=candidate(id,cache,zone,raid or onlyZone and selectedRole=="ALL" and selectedClass=="ALL",category,raid,observeDungeonZone)
--            if row then
--                all[#all+1]=row
--                if selection and id==selection.id then selection.info=info end
--            end
-+            local row=candidate(id,cache,zone,raid or onlyZone,category,raid)
-+            if row then packet.all[#packet.all+1]=row end
-         end
-     end
-+    return packet
-+end
-+
-+local function filterEvidence(packet,selectedRole,selectedClass,search,onlyMine)
-+    local own,raid=packet.own,packet.raid
-+    if packet.error then return {},packet.unsupported and {"ALL"} or classChoices(selectedRole,{}),own,packet.error end
-+    local q=type(search)=="string" and search:lower():match("^%s*(.-)%s*$") or ""
-+    local all,filtered={},{}
-+    local groups=raid or packet.onlyZone and selectedRole=="ALL" and selectedClass=="ALL"
-+    for _,r in ipairs(packet.all) do
-+        if groups or r.solo then all[#all+1]=r end
-+    end
-     local available=classChoices(selectedRole,all)
-     local validClass=false
-     for _,k in ipairs(available) do if k==selectedClass then validClass=true end end
-@@ -302,8 +302,11 @@ local function finderSnapshot(selectedRole,selectedClass,search,onlyMine,onlyZon
-                 for key in pairs(totals) do if row.roles[key] then totals[key]=totals[key]+1 end end
-             end
-             if selectedRole=="ALL" or row.roles[selectedRole] then
--                row.destination=destination(row,own,q)
--                filtered[#filtered+1]=row
-+                -- Another filter or a selection must not mutate shared evidence.
-+                local view={}
-+                for k,value in pairs(row) do view[k]=value end
-+                view.destination=destination(row,own,q)
-+                filtered[#filtered+1]=view
-             end
-         end
-     end
-@@ -312,7 +315,11 @@ local function finderSnapshot(selectedRole,selectedClass,search,onlyMine,onlyZon
-         if a.name~=b.name then return a.name<b.name end
-         return a.id<b.id
-     end)
--    return filtered,available,own,nil,selectedClass,totals,zoneUnavailable,cache
-+    return filtered,available,own,nil,selectedClass,totals,packet.zoneUnavailable,packet.cache
-+end
-+
-+local function finderSnapshot(selectedRole,selectedClass,search,onlyMine,onlyZone,category,raid)
-+    return filterEvidence(finderEvidence(onlyZone,category,raid),selectedRole,selectedClass,search,onlyMine)
+--- Rank Quest's geography census is intentionally independent of For You:
++-- Nexus Quest's geography census is intentionally independent of For You:
+ -- a pickup need not be available right now to count toward zone completion.
+ local zoneCensus,zoneCensusData,zoneCompleted,zoneBulkLoaded
+ local zoneCompletionMisses,zoneCompletionBucket={},nil
+@@ -1917,7 +1917,7 @@ local function rememberTurnIn(q)
  end
- function AT.GetDungeonFinderSnapshot(selectedRole,selectedClass,search,onlyMine,onlyZone,category,raid)
-     return finderSnapshot(selectedRole,selectedClass,search,onlyMine,onlyZone,category,raid)
-@@ -561,18 +568,34 @@ repaint=function(force)
-         or nil
-     local rows,allowed,_,why,valid,totals,zoneUnavailable
-     if not mode then
--        if force or f.cacheKey~=key or not f.cache then
--            rows,allowed,_,why,valid,totals,zoneUnavailable=finderSnapshot(role,class,query,false,inZone,cat,raid)
-+        local now=call(GetTime)
-+        local e=f.evidence
-+        local expired=type(now)~="number" or now~=now or not e or type(e.at)~="number"
-+            or now<e.at or now-e.at>=3
-+        if force or expired or e.owner~=browse or e.category~=cat or e.raid~=raid or e.zone~=inZone
-+            or e.api~=C_LFGList or not supported() then
-+            e={owner=browse,category=cat,raid=raid,zone=inZone,api=C_LFGList,at=now,
-+                data=finderEvidence(inZone,cat,raid)}
-+            f.evidence=e
-+            f.cacheKey,f.cache=nil,nil
-+        end
-+        if f.cacheKey~=key or not f.cache then
-+            rows,allowed,_,why,valid,totals,zoneUnavailable=filterEvidence(e.data,role,class,query,false)
-             class=valid or class
-             f.cacheKey=key;f.cache={rows,allowed,why,totals,zoneUnavailable}
-         else
-             local c=f.cache;rows,allowed,why,totals,zoneUnavailable=c[1],c[2],c[3],c[4],c[5]
-         end
--    else f.cacheKey,f.cache=nil,nil end
-+    else f.cacheKey,f.cache,f.evidence=nil,nil,nil end
-     f.allowed=allowed or {"ALL"}
--    local filterMenu=key..":"..table.concat(f.allowed,",")
--    if f.filterMenu~=filterMenu then
--        f.filterMenu=filterMenu;f.role:GenerateMenu();f.class:GenerateMenu()
-+    -- Menu descriptions depend on choices and selection, not query text,
-+    -- page position, or listing titles. Keep an open menu stable while typing.
-+    if f.menuRole~=role then
-+        f.menuRole=role;f.role:GenerateMenu()
-+    end
-+    local classMenu=class..":"..table.concat(f.allowed,",")
-+    if f.menuClass~=classMenu then
-+        f.menuClass=classMenu;f.class:GenerateMenu()
-     end
-     local subtitle=raid and "Raids  /  Role and class match the listing leader or solo player."
-         or cat and "Dungeons  /  Filter WoW’s current Browse results." or "Use the stock Group Finder to choose a category and search."
-@@ -630,7 +653,7 @@ local function observe(force)
-     local stateChanged=f.nativeState~=state
-     f.nativeState=state
-     if changed then
--        f.offset,f.selected,f.cache,f.cacheKey=1,nil,nil,nil
-+        f.offset,f.selected,f.cache,f.cacheKey,f.evidence=1,nil,nil,nil,nil
-     end
-     f.wasNative,f.observedCategory=browse,category
-     if category and not f.dismissed or f.manual then
-@@ -647,18 +670,21 @@ function AT.OpenDungeonFinderTools()
+ do
+ -- Signed reciprocal one-time choices, not a title-based merge. The
+--- work area (not the starting city) owns the Rank Quest denominator.
++-- work area (not the starting city) owns the Nexus Quest denominator.
+ local zoneIntroIDs={[5093]=true,[5094]=true,[5095]=true,[91734]=true,[91735]=true,[91737]=true}
+ local zoneIntroFamily={
+     [1422]={28,50,50,"A Call to Arms: The Plaguelands!","ffffffffffffffff"},
+@@ -9365,7 +9365,7 @@ local function objectiveIcon(r,catalog,qid,objective)
+     elseif r.kind=="collect" then
+         r.icon=positive(r.item) and (safe(C_Item and C_Item.GetItemIconByID,r.item) or safe(GetItemIcon,r.item)) or nil
+         r.icon=r.icon or badges[2][3]
+-        -- Match the same verified drop sources as Rank Quest. If no exact mob
++        -- Match the same verified drop sources as Nexus Quest. If no exact mob
+         -- portrait is known, keep the item's own art instead of guessing.
+         local drops=positive(r.item) and safe(AT.GetQuestDropMobNames,r.item,qid,objective)
+         for _,name in ipairs(type(drops)=="table" and drops or {}) do
+@@ -9927,7 +9927,7 @@ function AT.GetDungeonBrowseStatusText(q,wait)
  end
- function AT.RefreshDungeonFinderTools()
-     if not enabled() then
--        if panel then panel:Hide();panel.cache,panel.manual,panel.wasNative,panel.observedCategory,panel.dismissed=nil,nil,nil,nil,nil end
-+        if panel then panel:Hide();panel.cache,panel.evidence,panel.manual,panel.wasNative,panel.observedCategory,panel.dismissed=nil,nil,nil,nil,nil,nil end
-         if watch then watch:Hide() end
-         return
-     end
-     if not watch then
-         watch=CreateFrame("Frame",nil,UIParent)
--        for _,event in ipairs({"LFG_LIST_SEARCH_RESULTS_RECEIVED","LFG_LIST_SEARCH_FAILED","LFG_LIST_SEARCH_RESULT_UPDATED",
-+        for _,event in ipairs({"LFG_LIST_SEARCH_RESULTS_RECEIVED","LFG_LIST_SEARCH_FAILED","LFG_LIST_SEARCH_RESULT_UPDATED","LFG_LIST_ACTIVE_ENTRY_UPDATE",
-                 "ZONE_CHANGED","ZONE_CHANGED_NEW_AREA","PLAYER_ENTERING_WORLD"}) do
-             pcall(watch.RegisterEvent,watch,event)
+ local drawGuideObjectives
+ 
+--- Exact 71346 food/profession tuples also attested in Rank Quest's ordinary
++-- Exact 71346 food/profession tuples also attested in Nexus Quest's ordinary
+ -- bank profiles, narrowed to verified Browse recipients. Never reserve stock.
+ do
+ local b={profiles={
+@@ -17931,7 +17931,7 @@ function AT.GetLevelGuideActionText(q,point,snapshot,selectedDetails)
+                     if action then return action end
+                 end
+                 -- This native monster-shaped counter tracks freeing souls, not kills.
+-                -- Reuse Rank Quest's exact actor/caption guard and retain the native count.
++                -- Reuse Nexus Quest's exact actor/caption guard and retain the native count.
+                 if q.id==5282 and unfinished and field(objective,"numRequired")==15
+                     and (field(objective,"objectiveID")==382541 or field(objective,"objectiveId")==382541) then
+                     local count=field(objective,"numFulfilled")
+diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
+index a821b6f..de09f00 100644
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -8079,7 +8079,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
          end
-         local clock,dirty=0,true
--        watch:SetScript("OnEvent",function()dirty=true end)
-+        watch:SetScript("OnEvent",function()
-+            dirty=true
-+            if panel then panel.evidence,panel.cache,panel.cacheKey=nil,nil,nil end
-+        end)
-         watch:SetScript("OnUpdate",function(_,dt)
-             clock=clock+dt
-             if clock>=.25 then
-diff --git a/NQT/JourneyRecommendations.lua b/NQT/JourneyRecommendations.lua
-index 9bb5b21..7151745 100644
---- a/NQT/JourneyRecommendations.lua
-+++ b/NQT/JourneyRecommendations.lua
-@@ -109,7 +109,9 @@ function AT.BuildJourneyRecommendations(snapshot,profile)
-       local effort=work+travel+((action=="pick_up") and 1.5 or 0)
-       if action=="turn_in" then effort=1+travel end
-       local reward=type(s)=="table" and s.rewardVerified==true and scoreN(s.rewardValue,100) or 0
--      local rank=(math.sqrt(xp>0 and xp or relative)*weight[1]+reward*weight[3]+(localArea and 5 or 0))/(effort^(.5*weight[2]))
-+      -- An exact zero is known, not missing; do not score it as catalog XP.
-+      local rankingXP=(xpConfirmed or xp>0) and xp or relative
-+      local rank=(math.sqrt(rankingXP)*weight[1]+reward*weight[3]+(localArea and 5 or 0))/(effort^(.5*weight[2]))
-       local entry={id=q.id,name=text(q.name) or ("Quest #"..q.id),status=q.status,action=action,evidence=evidence,
-         actionable=allowed,blockedReason=reason,kind=p.kind,placeID=placeID,placeName=text(p.name),map=p.map,localArea=localArea,
-         xp=xp,xpConfidence=xpConfirmed and "verified" or xp>0 and "estimate" or "none",work=work,effort=effort,reward=reward,
+         -- Consume one text result from the existing exact native phase
+         -- or landmark resolver. Their optional item/spell outputs are for
+-        -- Rank Quest and are never carried into this passive Guide drawer.
++        -- Nexus Quest and are never carried into this passive Guide drawer.
+         if q.status=="In log" and ready~=true and ready~=1 and type(rows)=="table" then
+             local conversations=read(AT.GetHeldDiscoveryGroupProgress,qid,rows)
+             if conversations then
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index 6586508..b90cefe 100644
+index b90cefe..44c1b10 100644
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2111
-+## Version: 1.5.2112
+-## Version: 1.5.2112
++## Version: 1.5.2113
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 diff --git a/NQT/Options.lua b/NQT/Options.lua
-index 348ce29..074a2c7 100644
+index 074a2c7..336123a 100644
 --- a/NQT/Options.lua
 +++ b/NQT/Options.lua
-@@ -70,6 +70,7 @@ local function refreshPanel()
+@@ -171,7 +171,7 @@ local buttonHelp = {
+     ["Blessing assignments"] = "Choose default Paladin blessings by class and overrides for individual characters.",
+     Add = "Add the names in the box without removing any saved pet names.",
+     ["Save list"] = "Replace the friendly pet list with the names in the box. Save an empty box to clear the list.",
+-    ["Primary marker: Skull"] = "Choose the raid marker used by Smart Target, the primary marker macro, and Rank Quest party announcements.",
++    ["Primary marker: Skull"] = "Choose the raid marker used by Smart Target, the primary marker macro, and Nexus Quest party announcements.",
+     ["Place recall macro"] = "Pick up the Auto Track macro. Place it on an empty action-bar slot to recall your saved enemy.",
+     ["Place primary macro"] = "Pick up the action-bar macro that marks your current enemy with your primary raid marker, and pings if enabled.",
+     ["Place mouseover Ping"] = "Pick up the action-bar macro that sends an Attack ping for the enemy under your mouse.",
+@@ -307,7 +307,7 @@ function AT.CreateSettingsShell(name,title,subtitle,strata)
+     beam:SetHeight(1);beam:SetColorTexture(.50,.38,.21,.9)
+     return panel
  end
+--- The guide is an explicit planning surface, not a Rank Quest or GPS
++-- The guide is an explicit planning surface, not a Nexus Quest or GPS
+ -- module. Keep a second entry point available even if that HUD is hidden.
+ local function openLevelGuide()
+     if not (AT.db and AT.db.enabled) then
+@@ -338,7 +338,7 @@ local function buildPanel()
+     rail:SetPoint("TOPLEFT",16,-86);rail:SetPoint("BOTTOMLEFT",16,16);rail:SetWidth(170)
+     surface(rail,.063,.056,.044)
+     shellText(rail,"CATEGORIES",14,-14,12,{.82,.69,.48})
+-    local names={"General","Character","Auto Macro","Rank Quest","Dungeons","Classes","Nameplates","Bags","Dungeon Finder"}
++    local names={"General","Character","Auto Macro","Nexus Quest","Dungeons","Classes","Nameplates","Bags","Dungeon Finder"}
+     local subtitles={"Core behavior and navigation.","Equipment details and your character stats.","Targeting, pings, and action-bar shortcuts.",
+         "Quest tracking, drops, and party progress.","Instance maps, the live minimap, and boss markers.",
+         "Buff reminders, Hunter Deadzone, and the Pet Bar.","Vendor displays and friendly or enemy player nameplates.","Item locks and gear item levels.","Find solo players in WoW Forever\'s Group Finder."}
+@@ -776,7 +776,7 @@ local function buildPanel()
+     option(general,"writCompletion","Enable Writ Completion",-110,
+         "Mark Craftsman's Writs your character already completed in bags and the Auction House, and add Already Completed to their tooltips. Off by default.",310,220)
+     setupButton(general,"Open Level Guide",196,314,-151,openLevelGuide,false,
+-        "Open Leveling, Top 10 Zones or Dungeons. Rank Quest and the Routing Engine can stay off. Shortcut: /nqt guide.")
++        "Open Leveling, Top 10 Zones or Dungeons. Nexus Quest and the Routing Engine can stay off. Shortcut: /nqt guide.")
+     shellText(general,"Shortcut: /nqt guide",318,controlY(-181),13,{.78,.72,.61})
+     if AT.RefreshFlightTimer then
+         option(general,"flightTimerEnabled","Enable Flight Timer",-219,
+@@ -788,7 +788,7 @@ local function buildPanel()
+         "Resize the percentage text without resizing the experience bar.",AT.RefreshPlayerXPBar,19,220,general)
  
- AT.OnHunterAmmoPreviewChanged=refreshPanel
-+AT.OnRankQuestLockChanged=refreshPanel
- 
- local function setGlobalEnabled(value)
-     -- Close with the current setting so Guide can park an accepted Follow
-@@ -383,6 +384,7 @@ local function buildPanel()
-             local was=AT.db[key]
-             local checked=self:GetChecked() and true or false
-             if key=="enabled" then setGlobalEnabled(checked) else AT.db[key]=checked end
-+            if key=="rankQuestLocked" then refreshPanel();return end
-             if key=="nextMobHint" and not checked and AT.CancelNextMobHint then AT.CancelNextMobHint() end
-             if key == "characterGearILVL" or key == "characterShowEnchants" then
-                 if AT.RefreshCharacterGear then AT.RefreshCharacterGear() end
-@@ -810,13 +812,15 @@ local function buildPanel()
+     option(general,"townServicesAlwaysShow","Enable Nearby Services Window",-40,
+-        "Show Town Services without a Rank Quest toolbar button. Use the minus button to minimize it, or turn this off to hide it.")
++        "Show Town Services without a Nexus Quest toolbar button. Use the minus button to minimize it, or turn this off to hide it.")
+     sizeSlider("townServicesScale","Nearby Services scale",-85,60,150,1,100,"%","Resize the Nearby Services window, including its text and buttons.",AT.RefreshTownServicesWindow,19,220,general)
+     sizeSlider("townServicesOpacity","Background opacity",-130,0,100,1,98,"%","Adjust the Nearby Services background from transparent to opaque. Text and buttons remain visible.",AT.RefreshTownServicesWindow,19,220,general)
+     option(general,"townServicesDock","Dock Nearby Services to screen edge",-178,
+@@ -810,10 +810,10 @@ local function buildPanel()
+     local function rankOption(column,row,key,label,hint)
+         option(rank,key,label,-25-(row-1)*28,hint,column,rankColumnWidth)
      end
-     rankOption(rankLeft, 1, "questHUDEnabled", "Enable Rank Quest",
-         "Show the movable, zone-organized Rank Quest panel and hide the stock quest display.")
--    rankOption(rankLeft, 2, "autoFocus", "Automatically focus the closest quest",
-+    rankOption(rankLeft, 2, "rankQuestLocked", "Lock Rank Quest",
-+        "Keep the Rank Quest window in place and prevent resizing. Search, tracking and the toolbar still work. Uncheck to move it again.")
-+    rankOption(rankLeft, 3, "autoFocus", "Automatically focus the closest quest",
+-    rankOption(rankLeft, 1, "questHUDEnabled", "Enable Rank Quest",
+-        "Show the movable, zone-organized Rank Quest panel and hide the stock quest display.")
+-    rankOption(rankLeft, 2, "rankQuestLocked", "Lock Rank Quest",
+-        "Keep the Rank Quest window in place and prevent resizing. Search, tracking and the toolbar still work. Uncheck to move it again.")
++    rankOption(rankLeft, 1, "questHUDEnabled", "Enable Nexus Quest",
++        "Show the movable, zone-organized Nexus Quest panel and hide the stock quest display.")
++    rankOption(rankLeft, 2, "rankQuestLocked", "Lock Nexus Quest",
++        "Keep the Nexus Quest window in place and prevent resizing. Search, tracking and the toolbar still work. Uncheck to move it again.")
+     rankOption(rankLeft, 3, "autoFocus", "Automatically focus the closest quest",
          "Automatically select the closest eligible quest in your current zone. This changes tracking, not route calculation. Manual selections and pins take priority.")
--    rankOption(rankLeft, 3, "hideCompleted", "Untrack ready-to-turn-in quests",
-+    rankOption(rankLeft, 4, "hideCompleted", "Untrack ready-to-turn-in quests",
-         "Remove finished quests from the tracked list, except your manually tracked quest or current nearby turn-in. Quests remain in your log.")
--    rankOption(rankLeft, 4, "showQuestRoute", "Routing Engine",
-+    rankOption(rankLeft, 5, "showQuestRoute", "Routing Engine",
-         "Calculate and display walking routes on the minimap and world map. Off stops route processing and clears its working cache without changing automatic quest selection.\nWoW Forever 71427: open the Stock map and use /at routepin for a visible waypoint in your current Badlands or Azshara zone.\nWoW Forever 71542: bundled walking terrain is not verified. Use /at gps to check why a route line is missing.")
--    rankOption(rankLeft, 5, "showQuestFlightAdvice", "Suggest flights and ferries",
-+    rankOption(rankLeft, 6, "showQuestFlightAdvice", "Suggest flights and ferries",
-         "On the world map, suggest learned flights and supported ferry crossings for the current destination. Open the native flight map to learn connections. Never books or boards transport.")
-     rankOption(rankRight, 1, "questPartyProgress", "Quest Party Progress",
-         "Show the party progress Blizzard reports on hover, and keep shared quests visible while a party member still needs objectives.")
+     rankOption(rankLeft, 4, "hideCompleted", "Untrack ready-to-turn-in quests",
 diff --git a/NQT/QuestHUD.lua b/NQT/QuestHUD.lua
-index bd36989..9255ecb 100644
+index 9255ecb..220afff 100644
 --- a/NQT/QuestHUD.lua
 +++ b/NQT/QuestHUD.lua
-@@ -1354,7 +1354,10 @@ local function openRowMenu(row)
-             AT.char.rankQuestMinimized=state
-             pushRefresh()
-         end,
--        toggleLock=function() AT.db.rankQuestLocked=not AT.db.rankQuestLocked end,
-+        toggleLock=function()
-+            AT.db.rankQuestLocked=not AT.db.rankQuestLocked
-+            if AT.OnRankQuestLockChanged then AT.OnRankQuestLockChanged() end
-+        end,
-     })
+@@ -46,7 +46,7 @@ local function field(row,k)
+     if is(row,"table") and ordinary(row[k]) then return row[k] end
+ end
+ -- Match the native tracker: Ready takes precedence, otherwise only the
+--- client's affirmative failure bit can retire a Rank Quest checklist.
++-- client's affirmative failure bit can retire a Nexus Quest checklist.
+ function lifecycle.nativeFailed(qid,ready)
+     if ready==true or not id(qid) then return false end
+     local failed=call(Q and Q.IsFailed,qid)
+@@ -743,8 +743,8 @@ function AT.GetLevelGuideQuestLog() return model and model.rows end
+ 
+ local function shareNotice(message)
+     local chat=DEFAULT_CHAT_FRAME
+-    if chat and chat.AddMessage then chat:AddMessage("Rank Quest: "..message)
+-    elseif print then print("Rank Quest: "..message) end
++    if chat and chat.AddMessage then chat:AddMessage("Nexus Quest: "..message)
++    elseif print then print("Nexus Quest: "..message) end
  end
  
-@@ -8470,12 +8473,16 @@ function AT.InitQuestHUD()
-     hud.empty:SetPoint("TOPLEFT",body,"TOPLEFT",126,-94);hud.empty:SetText("No active quests identified for this zone.")
-     local resize=button(body,"/",0,0,14,14,function() end)
-     resize:ClearAllPoints();resize:SetPoint("BOTTOMRIGHT",-3,3)
--    resize:SetScript("OnMouseDown",function()
--        if AT.db.rankQuestLocked or call(AT.IsRankQuestItemLayoutLocked) then return end
-+    local resizing=false
-+    resize:SetScript("OnMouseDown",function(_,key)
-+        if key~="LeftButton" or AT.db.rankQuestLocked or call(AT.IsRankQuestItemLayoutLocked) then return end
-         if AT.SuspendRankQuestItems then AT.SuspendRankQuestItems(true) end
-+        resizing=true
-         hud:StartSizing("BOTTOMRIGHT")
+ local function stopSharing(reason)
+@@ -4520,7 +4520,7 @@ end
+ -- Native dungeon collection roles from Efficient Games (CC BY 4.0) Forever
+ -- quest templates at revision 4168be383450c5ffe20ee12fbcd751c2c7ba6c65.
+ -- Soran'ruk uses the very same actors already verified by the existing
+--- Rank Quest source controls. Other encounter/wing wording follows the
++-- Nexus Quest source controls. Other encounter/wing wording follows the
+ -- exact native objective text. No new encounter IDs or route locations.
+ lifecycle.dungeonCollectionRoles={
+     [1740]={title="The Orb of Soran'ruk",mask="ffffffffffffffff",rubbing=false,count=2,rows={
+@@ -5035,7 +5035,7 @@ function lifecycle.hasExactChoiceOpenedEvidence(qid,item)
+     return bucket and id(qid) and id(item) and bucket[qid] and bucket[qid][item]
+ end
+ 
+--- This is a read-only supplement for a source already admitted by Rank Quest.
++-- This is a read-only supplement for a source already admitted by Nexus Quest.
+ -- It must never manufacture a selectable source or move an observation to an alias.
+ function lifecycle.exactChoiceOpenedTip(qid,item,o,npc)
+     if not id(npc) or not lifecycle.hasExactChoiceOpenedEvidence(qid,item) then return end
+@@ -7263,7 +7263,7 @@ local function arrange(freshZoneLog)
+     hud.rule:SetShown(a.map and not nativeArt or false)
+     color(hud.rule,unpack(a.accent))
+     hud.eyebrow:SetTextColor(unpack(a.accent))
+-    hud.eyebrow:SetText("Rank Quest")
++    hud.eyebrow:SetText("Nexus Quest")
+     applyTypography(hud.zoneName,a,12,a.font)
+     applyTypography(hud.search,a,12,a.font)
+     applyTypography(hud.searchHint,a,12,a.font)
+@@ -8001,7 +8001,7 @@ function AT.RefreshQuestHUD()
+         if AT.SyncRankQuestItemButtons then AT.SyncRankQuestItemButtons() end
+     end
+     AT.SyncBlizzardQuestHUD()
+-    if perf then AT.PerfEnd("Rank Quest redraw",perf) end
++    if perf then AT.PerfEnd("Nexus Quest redraw",perf) end
+ end
+ 
+ function AT.SearchRankQuestItem(qid,itemLabel)
+@@ -8178,7 +8178,7 @@ function AT.InitQuestHUD()
+             AT.db.questHUDX=left-UIParent:GetWidth(); AT.db.questHUDY=top-UIParent:GetHeight()
+         end
      end)
--    resize:SetScript("OnMouseUp",function()
-+    resize:SetScript("OnMouseUp",function(_,key)
-+        if key~="LeftButton" or not resizing then return end
-+        resizing=false
-         hud:StopMovingOrSizing()
-         AT.db.questHUDWidth=hud:GetWidth();AT.db.questHUDHeight=hud:GetHeight()
-         if AT.SuspendRankQuestItems then AT.SuspendRankQuestItems(false) end
+-    hud.eyebrow=text(header,"GameFontHighlightSmall");hud.eyebrow:SetPoint("TOPLEFT",13,-10);hud.eyebrow:SetText("Rank Quest")
++    hud.eyebrow=text(header,"GameFontHighlightSmall");hud.eyebrow:SetPoint("TOPLEFT",13,-10);hud.eyebrow:SetText("Nexus Quest")
+     local search=CreateFrame("EditBox",nil,body)
+     search:SetHeight(28)
+     search:SetPoint("TOPLEFT",body,"TOPLEFT",13,-82)
+@@ -8455,7 +8455,7 @@ function AT.InitQuestHUD()
+     hud.noZones=text(menuContent,"GameFontDisableSmall");hud.noZones:SetText("No other zones")
+     hud.noDungeons=text(menuContent,"GameFontDisableSmall");hud.noDungeons:SetText("No dungeon quests")
+     menu:Hide()
+-    hud.tab=button(hud,"Rank Quest  +",0,0,116,24,toggle)
++    hud.tab=button(hud,"Nexus Quest  +",0,0,116,24,toggle)
+     hud.tab:ClearAllPoints();hud.tab:SetPoint("TOPRIGHT",hud,"TOPRIGHT",0,0)
+     hud.scroll=wheelFrame(body,66,true)
+     hud.scroll:SetScript("OnVerticalScroll",lifecycle.clockViewport)
+diff --git a/NQT/QuestItems.lua b/NQT/QuestItems.lua
+index 9c0bef1..bad420c 100644
+--- a/NQT/QuestItems.lua
++++ b/NQT/QuestItems.lua
+@@ -574,7 +574,7 @@ function AT.InitRankQuestItems()
+     observer:SetScript("OnEvent",function(_,event)
+         if event~="PLAYER_REGEN_ENABLED" or not cleanupOnRegen or locked() then return end
+         if rankEnabled() then
+-            -- Rank Quest's active lifecycle will rebuild its bindings.
++            -- Nexus Quest's active lifecycle will rebuild its bindings.
+             observer:UnregisterEvent("PLAYER_REGEN_ENABLED")
+             cleanupOnRegen=nil
+         else finishItemCleanup() end
+diff --git a/NQT/QuestLeftovers.lua b/NQT/QuestLeftovers.lua
+index 0ffe7c7..1be807d 100644
+--- a/NQT/QuestLeftovers.lua
++++ b/NQT/QuestLeftovers.lua
+@@ -216,10 +216,10 @@ local function hint(tip,bag,slot)
+     end
+     local quest,_,category=AT.GetLeftoverQuestBagHint(bag,slot)
+     if category=="review" then
+-        append("Rank Quest: review before discarding",1,.74,.32)
++        append("Nexus Quest: review before discarding",1,.74,.32)
+         append("Its quest is no longer in your log and was not turned in. Keep this item if you plan to take that quest again.",.9,.89,.86,true)
+     elseif quest then
+-        append("Rank Quest: leftover quest item",1,.74,.32)
++        append("Nexus Quest: leftover quest item",1,.74,.32)
+         append("Its recorded quest was turned in; no current quest in the checked log uses it. A future quest may still need it.",.9,.89,.86,true)
+     end
+     if bagQuestLinks then
+@@ -250,7 +250,7 @@ local function hint(tip,bag,slot)
+                 local relation=role==1 and "Reward from " or role==2 and "Provided by " or ""
+                 append(relation..title.." (#"..qid.."): "..status,.88,.92,.93,true)
+             end
+-            if selected and AT.SearchRankQuestItem then append("Shift-right-click to find linked quests in Rank Quest.",.67,.85,.83,true) end
++            if selected and AT.SearchRankQuestItem then append("Shift-right-click to find linked quests in Nexus Quest.",.67,.85,.83,true) end
+         elseif item then
+             local info=call(C_Container.GetContainerItemQuestInfo,bag,slot)
+             if field(info,"isQuestItem")==true then
+@@ -538,7 +538,7 @@ local function associatedQuest(bag,slot)
+ end
+ 
+ bagQuestLinks=associatedQuest
+--- This only owns the interactive Rank Quest shortcut. Reading tooltip
++-- This only owns the interactive Nexus Quest shortcut. Reading tooltip
+ -- links and painting leftover-item marks are independent features.
+ function AT.IsBagQuestLinkEnabled()
+     return AT.db and AT.db.enabled~=false and AT.db.questHUDEnabled==true
+diff --git a/NQT/QuestMenu.lua b/NQT/QuestMenu.lua
+index fcc7795..c6cd9b5 100644
+--- a/NQT/QuestMenu.lua
++++ b/NQT/QuestMenu.lua
+@@ -977,7 +977,7 @@ end
+ 
+ 
+ 
+--- Rank Quest owns its menu and confirmation.
++-- Nexus Quest owns its menu and confirmation.
+ local function menuCall(fn,...)
+     if type(fn)~="function" then return end
+     local ok,v=pcall(fn,...)
+@@ -1073,7 +1073,7 @@ local function requestAbandon(id,grayOnly)
+                 local done=abandonSelected(id)
+                 if done then
+                     if AT.RefreshRankQuestAfterAbandon then AT.RefreshRankQuestAfterAbandon(id) end
+-                elseif AT.Say then AT.Say("WoW did not let Rank Quest abandon that quest.") end
++                elseif AT.Say then AT.Say("WoW did not let Nexus Quest abandon that quest.") end
+             end,
+         }
+     end
+@@ -1400,7 +1400,7 @@ function AT.OpenRankQuestMenu(owner,id,controls)
+             end))
+         end
+         root:CreateButton(controls.minimized and "Maximize Quest" or "Minimize Quest",live(controls.toggleMinimized))
+-        root:CreateButton(controls.locked and "Unlock Tracker" or "Lock Tracker",live(controls.toggleLock))
++        root:CreateButton(controls.locked and "Unlock Nexus Quest" or "Lock Nexus Quest",live(controls.toggleLock))
+         if not excluded then
+             root:CreateButton("Untrack Quest",live(function()
+                 if combat() or AT.IsQuestExcluded(id) then return end
+diff --git a/NQT/QuestMobs.lua b/NQT/QuestMobs.lua
+index 70ebcd9..e652a90 100644
+--- a/NQT/QuestMobs.lua
++++ b/NQT/QuestMobs.lua
+@@ -2036,7 +2036,7 @@ function AT.GetRankQuestHeldObjectName(qid,o,list)
+ end
+ 
+ function AT.GetRankQuestObjectItemState(qid,o)
+-    -- This augments Rank Quest only. Keep the stock item action and original
++    -- This augments Nexus Quest only. Keep the stock item action and original
+     -- acquisition directions when carried count is absent or unreadable.
+     if not pos(qid) or not rankExactInventoryObjectWork[qid] or not AT.db
+         or AT.db.enabled==false or AT.db.questHUDEnabled~=true or AT.db.questHUDCollapsed then return end
+diff --git a/NQT/Quests.lua b/NQT/Quests.lua
+index 312172b..4a09ef2 100644
+--- a/NQT/Quests.lua
++++ b/NQT/Quests.lua
+@@ -790,7 +790,7 @@ local function measureProximity(id,ctx,poi,parent,blocked,limit,forFocus)
+     if task==false or blob==false then return nil,"possible_exit" end
+ end
+ 
+--- Read-only proximity query for Rank Quest's visual highlights. It does
++-- Read-only proximity query for Nexus Quest's visual highlights. It does
+ -- not change order, focus, watches, or the navigation destination.
+ local lastInsideByQuest={}
+ local function currentAreaPosition(ctx,parent)
+@@ -1143,7 +1143,7 @@ local function run(early)
+         retiringManual,manualHUDQuest,manualWasReady,manualFromMap,runtime.stockHUDInk=manualHUDQuest,nil,nil,nil,nil
+     end
+     -- Ready cleanup consults only native watches. When there is no focus
+-    -- or ordered work, do not rescan the full log or the Rank Quest cache.
++    -- or ordered work, do not rescan the full log or the Nexus Quest cache.
+     local watchesOnly=not early and db.autoFocus==false and db.hideCompleted==true
+         and not (focus or ownedWatch or ownedSuper or focusFromOrder or manualHUDQuest or retiringManual)
+         and (order==nil or type(order)=="table" and next(order)==nil)
+@@ -1391,7 +1391,7 @@ function AT.GetQuestNavigationID()
+         end
+         return
+     end
+-    -- With automatic Rank Quest tracking off, keep existing stock
++    -- With automatic Nexus Quest tracking off, keep existing stock
+     -- super-tracking behavior. Explicit NQT/HUD/map choices precede both modes.
+     local selected = S and call(S.GetSuperTrackedQuestID)
+     if validID(selected) and not AT.IsQuestExcluded(selected) then
+@@ -2564,7 +2564,7 @@ local function liveObjectiveID(id,o,kind)
+         end
+     end
+     if not found and kind=="monster" then
+-        -- The rank quest macro already resolves English kill labels against this quest's
++        -- The Nexus Quest macro already resolves English kill labels against this quest's
+         -- exact known targets. A name-only result is never an identity for routing.
+         local label=field(o,"text")
+         if isType(label,"string") and label~="" then
+diff --git a/NQT/README.md b/NQT/README.md
+index 64383d1..7930b7a 100644
+--- a/NQT/README.md
++++ b/NQT/README.md
+@@ -1,31 +1,31 @@
+ # Nexus Quest Tools
+ 
+-## Level Guide and Rank Quest
++## Level Guide and Nexus Quest
+ 
+ Level Guide can recommend verified quests on your current map before a comparable courier expedition whose XP is earned on another map. The guide shows both reported totals and explains the extra hand-in leg; you can still choose the courier. It does not estimate a fastest trip without a verified route.
+ 
+-Rank Quest labels a quest **Failed** when WoW reports that state. It hides only that quest’s inactive objective, item, and target prompts; the quest can still be inspected or manually abandoned. A countdown reaching zero does not by itself mark a quest failed. Other quests and existing tracking or macro choices are left alone.
++Nexus Quest labels a quest **Failed** when WoW reports that state. It hides only that quest’s inactive objective, item, and target prompts; the quest can still be inspected or manually abandoned. A countdown reaching zero does not by itself mark a quest failed. Other quests and existing tracking or macro choices are left alone.
+ 
+-Rank Quest leaves completed item counters visible but removes the source buttons for those items. Unfinished objectives retain their targets, and the buttons return if a required item is lost. This does not change your chosen target macro.
++Nexus Quest leaves completed item counters visible but removes the source buttons for those items. Unfinished objectives retain their targets, and the buttons return if a required item is lost. This does not change your chosen target macro.
+ 
+-When an already-open native world mob tooltip first becomes relevant to a held Rank Quest objective, the existing native tooltip update now shows the verified quest clue without needing to hover again. This does not expand the set of marked mobs, change loot evidence, or alter the selected macro.
++When an already-open native world mob tooltip first becomes relevant to a held Nexus Quest objective, the existing native tooltip update now shows the verified quest clue without needing to hover again. This does not expand the set of marked mobs, change loot evidence, or alter the selected macro.
+ 
+-Rank Quest adds exact held-item guidance and missing manual source choices for Forever build 71346. These notes use the native quest/item text and exact creature templates from [Efficient Games](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346) (CC BY 4.0). The two Ashenvale items have separate recorded actors; the dagger source is shown only in the observed solo mode. Existing sources, loot notes, and manually selected targets are preserved. No new rates or route points are implied.
++Nexus Quest adds exact held-item guidance and missing manual source choices for Forever build 71346. These notes use the native quest/item text and exact creature templates from [Efficient Games](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346) (CC BY 4.0). The two Ashenvale items have separate recorded actors; the dagger source is shown only in the observed solo mode. Existing sources, loot notes, and manually selected targets are preserved. No new rates or route points are implied.
+ 
+-Rank Quest can show a **Hand-in landmark** (the building, settlement, or other local place) for verified ready quests. It keeps the existing recipient, coordinates, and tracking. On Forever build 71346, the notes match the already-resolved exact NPC and chart to the native quest directions and completion-pane captures from [Efficient Games](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346) (CC BY 4.0). These notes do not create new routes or map pins.
++Nexus Quest can show a **Hand-in landmark** (the building, settlement, or other local place) for verified ready quests. It keeps the existing recipient, coordinates, and tracking. On Forever build 71346, the notes match the already-resolved exact NPC and chart to the native quest directions and completion-pane captures from [Efficient Games](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346) (CC BY 4.0). These notes do not create new routes or map pins.
+ 
+-## Rank Quest: Nightmare Incursion targets
++## Nexus Quest: Nightmare Incursion targets
+ 
+-Rank Quest identifies 16 separately tracked defeat objectives on nine held Nightmare Incursion missions across Duskwood, Ashenvale, the Hinterlands, and Feralas. Same-count objectives stay separate (e.g. Lost Daughter vs. Vengeful Son and Dreamfire Hellcaller vs. Dreamfire Betrayer). Use the existing player-clicked target controls; when current verified portrait art is missing, the standard target icon is used. This does not predict when a mission is offered, identify an untargetable phase, create routes or drop rates, or turn rescue objectives into kills.
++Nexus Quest identifies 16 separately tracked defeat objectives on nine held Nightmare Incursion missions across Duskwood, Ashenvale, the Hinterlands, and Feralas. Same-count objectives stay separate (e.g. Lost Daughter vs. Vengeful Son and Dreamfire Hellcaller vs. Dreamfire Betrayer). Use the existing player-clicked target controls; when current verified portrait art is missing, the standard target icon is used. This does not predict when a mission is offered, identify an untargetable phase, create routes or drop rates, or turn rescue objectives into kills.
+ 
+ Source: [Efficient Games Forever quest caches](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), CC BY 4.0, Forever 1.60.1 builds 71139–71346; exact NPC template names/IDs cross-checked individually in the [Forever NPC database](https://db.icy-veins.com/wow-forever/npcs/).
+ For World of Warcraft: Forever 1.60.1 (interface 16001). Uses the Blizzard quest tracker and a native character-specific action-bar macro. Quest data and tracking are standalone; Questie and QuestieDB are not used.
+ 
+-**Rank Quest party announcements (on by default):** NQT announces every completed quest in party chat with your chosen Primary raid marker, including quests with no kill or collection objectives. Kill and collection milestones on unfinished quests still show. The final objective and quest completion are one announcement when confirmed together. Turn it off in **Rank Quest → Announce quest completion in party chat**. It does not replay old completions or post to raids.
++**Nexus Quest party announcements (on by default):** NQT announces every completed quest in party chat with your chosen Primary raid marker, including quests with no kill or collection objectives. Kill and collection milestones on unfinished quests still show. The final objective and quest completion are one announcement when confirmed together. Turn it off in **Nexus Quest → Announce quest completion in party chat**. It does not replay old completions or post to raids.
+ 
+ **Bags settings:** **Lock Bag Items** enables Ctrl-right-click to toggle a green lock on an exact item. The lock follows its item identity between supported carried bag slots. It blocks manual clicks and drags until you unlock it; it cannot block bulk sales, scripts or unsupported bag replacements, and it never buys back items. **Show Gear Item Levels** puts the current level at the bottom center in the item's quality color. Both options are on by default for new profiles and can be changed independently. Bag locks and gear levels also support Baganator’s live backpack views. Uncommon and better gear in the vendor shop shows its rarity-colored level when item levels are enabled.
+ 
+-Quest-starting item popup (Rank Quest settings, on by default): when you acquire an item that starts an eligible quest, click its icon above your character to open the standard offer. The icon clears as soon as you accept. Right-click to dismiss without accepting. The addon does not accept quests for you.
++Quest-starting item popup (Nexus Quest settings, on by default): when you acquire an item that starts an eligible quest, click its icon above your character to open the standard offer. The icon clears as soon as you accept. Right-click to dismiss without accepting. The addon does not accept quests for you.
+ 
+ ## Player ILVL
+ Open **NQT Settings → General**, enable **Player ILVL**, and select **Open Player ILVL**. The popup lists your party or raid with class-colored names and equipped item levels. Turn on **Show floating ILVL button** for a shortcut you can drag to place. Hover a group member’s character or nameplate to see their equipped item level.
+@@ -47,7 +47,7 @@ NQT leaves quest and service map markers to WoW and your other addons. Route lin
+ 
+ ## Abandon Quests, Town Services, and Nameplates
+ 
+-In the Rank Quest toolbar, click the red Abandon Quests icon to review quests WoW rates gray for your character. Each quest shows its known zone and current objective progress or turn-in status. Hover its Abandon button for the full objective list. Abandon one quest or confirm Abandon All for the displayed list. Confirming can remove quest progress or quest items. Non-gray quests are never included. Abandoning is unavailable in combat.
++In the Nexus Quest toolbar, click the red Abandon Quests icon to review quests WoW rates gray for your character. Each quest shows its known zone and current objective progress or turn-in status. Hover its Abandon button for the full objective list. Abandon one quest or confirm Abandon All for the displayed list. Confirming can remove quest progress or quest items. Non-gray quests are never included. Abandoning is unavailable in combat.
+ 
+ To show Town Services, open **General** and turn on **Enable Nearby Services Window**. It no longer needs a toolbar button. Use its minus button to minimize it, or switch the setting off to hide it. Selecting an NPC still sets a waypoint; browsing does not.
+ 
+@@ -103,15 +103,15 @@ Auto Track regularly focuses the closest unfinished quest with a verifiable obje
+ 
+ Right-click a quest and toggle its Auto Track exclusion. That choice is saved per character. An excluded quest is left to manual tracking, including after completion, until you re-enable it from its quest menu. If the quest disappears from the tracker, use /at excluded and /at include ID to restore it.
+ 
+-Rank Quest highlights objectives within 100 yards or when WoW confirms you are inside the objective area, and uses 125 yards for the highlight's exit threshold. Automatic focus compares all quests with a reliable distance, not just highlighted quests. Protected tracking updates catch up after combat.
++Nexus Quest highlights objectives within 100 yards or when WoW confirms you are inside the objective area, and uses 125 yards for the highlight's exit threshold. Automatic focus compares all quests with a reliable distance, not just highlighted quests. Protected tracking updates catch up after combat.
+ 
+ ## Manual quest queue
+-Ctrl+left-click quests in the Blizzard quest log, on-screen tracker, or the Rank Quest tracker to add them to your personal tracking order. In the native floating All Objectives tracker, each queued quest shows a large white number in a cyan-rimmed badge over its existing circle on the left. Normal icons return when you remove quests from the tracking order. The title and objective text are unchanged. The maximized world-map quest log uses the same badge over its quest circles, without adding numbers to the objective text. In the floating tracker, Ctrl+left-click changes the order without opening the map. Ordinary left-click still opens the quest. Ctrl+left-click again to remove a quest; use Add to Tracking Order or Remove from Tracking Order on a quest's right-click menu if needed. Choose Reset Tracking Order to clear all entries, or type /at order to list your saved order. Queued quests take priority over nearby automatic focus, even if no distance is available. Finishing a queued quest advances to the next one.
++Ctrl+left-click quests in the Blizzard quest log, on-screen tracker, or the Nexus Quest tracker to add them to your personal tracking order. In the native floating All Objectives tracker, each queued quest shows a large white number in a cyan-rimmed badge over its existing circle on the left. Normal icons return when you remove quests from the tracking order. The title and objective text are unchanged. The maximized world-map quest log uses the same badge over its quest circles, without adding numbers to the objective text. In the floating tracker, Ctrl+left-click changes the order without opening the map. Ordinary left-click still opens the quest. Ctrl+left-click again to remove a quest; use Add to Tracking Order or Remove from Tracking Order on a quest's right-click menu if needed. Choose Reset Tracking Order to clear all entries, or type /at order to list your saved order. Queued quests take priority over nearby automatic focus, even if no distance is available. Finishing a queued quest advances to the next one.
+ 
+ ## Minimap walking GPS
+ Auto Track draws a thin contour of the actual walkable route to the active quest. It stops drawing inside the objective area and resumes after you move out. It uses the game's task-area flag when available and otherwise uses remaining walking distance: hide at 35 yards, resume beyond 52. Walking guidance pauses during swimming, flying, or taxi rides without clearing the destination. It replans when you are back on foot. The contour updates as you move, follows the route's bends, and is a locally scaled preview rather than the minimap's exact zoom.
+ 
+-When an eligible quest, turn-in or map pin has a verified route, NQT draws the remaining walking path on the minimap. The active pin takes priority over the quest queue and automatic focus. No straight-line substitute is drawn when routing cannot verify a path. A known destination may still show a yard estimate; that estimate is not walking distance. In Rank Quest settings, turn off Routing Engine to release the walking survey and route caches without disabling quest selection. Type /at gps for route diagnostics.
++When an eligible quest, turn-in or map pin has a verified route, NQT draws the remaining walking path on the minimap. The active pin takes priority over the quest queue and automatic focus. No straight-line substitute is drawn when routing cannot verify a path. A known destination may still show a yard estimate; that estimate is not walking distance. In Nexus Quest settings, turn off Routing Engine to release the walking survey and route caches without disabling quest selection. Type /at gps for route diagnostics.
+ 
+ 
+ 
+@@ -128,50 +128,50 @@ In WoW Options > Keybindings > Nexus Quest Tools, bind Smart Target (out of comb
+ 
+ ### Full map route
+ The world map shows the remaining verified walking path when the displayed chart supports it. A known objective may still be marked when no walking path is available, but neither map draws a straight-line substitute. On arrival, both overlays stop drawing directions. Neither map input nor quest selection is changed.
+-### Rank Quest
++### Nexus Quest
+ 
+-Rank Quest displays the XP reward to the right of the quest name when the game reports it (for example, 850 XP or 1.2k XP).
+-Turn on **Enable Rank Quest** in the AT minimap settings. Current Zone shows quests in your current area or dungeon. A quest filed elsewhere can still appear if its current objective or turn-in is verified here; stale pins and old pickup locations do not override a confirmed remote location. The left count shows completed quests out of the cataloged outdoor quests for the displayed zone. It updates after turn-in and is separate from the unchanged quest-log count on the right. In Zones, choose All Zones below Current Zone to see each quest once across your whole log, including quests without known zones. In Progress and Completed still apply. All Zones stays selected while traveling; individual zone selections reset to Current when you enter a different zone. An already accepted quest needs a reliable quest-log category, native waypoint/POI, a locally recorded acceptance, or unambiguous starter data bundled with NQT. Ambiguous and unsupported quests are not silently assigned to the current zone.
+-Drag the header, resize by the bottom-right handle, click the theme name to switch between Map (default, native world-map quest-log artwork) and Minimal (transparent Friz Quadrata), click In Progress or Completed to switch status views, or collapse to the Rank Quest tab. Hover a quest to see its objectives. Click the quest name to open its details on the world map. Click its left circle to make it active for tracking and GPS; click a pinned circle again to resume normal queue/nearby tracking. Ctrl-click adds/removes it from Auto Track's queue. Right-click the quest or its tracking circle for quest actions, including Add/Remove/Reset Tracking Order, Focus/Unfocus, and Abandon Quest. Abandon requires confirmation and is available only for eligible quests in your own log. Enabling Rank Quest hides the Blizzard quest display; disabling it restores Blizzard visibility. Quest watches, the native quest log, and Questie are not changed by this visibility switch.
++Nexus Quest displays the XP reward to the right of the quest name when the game reports it (for example, 850 XP or 1.2k XP).
++Turn on **Enable Nexus Quest** in the AT minimap settings. Use **Lock Nexus Quest** in that same tab to keep the window in place without disabling its controls. Current Zone shows quests in your current area or dungeon. A quest filed elsewhere can still appear if its current objective or turn-in is verified here; stale pins and old pickup locations do not override a confirmed remote location. The left count shows completed quests out of the cataloged outdoor quests for the displayed zone. It updates after turn-in and is separate from the unchanged quest-log count on the right. In Zones, choose All Zones below Current Zone to see each quest once across your whole log, including quests without known zones. In Progress and Completed still apply. All Zones stays selected while traveling; individual zone selections reset to Current when you enter a different zone. An already accepted quest needs a reliable quest-log category, native waypoint/POI, a locally recorded acceptance, or unambiguous starter data bundled with NQT. Ambiguous and unsupported quests are not silently assigned to the current zone.
++Drag the header, resize by the bottom-right handle, click the theme name to switch between Map (default, native world-map quest-log artwork) and Minimal (transparent Friz Quadrata), click In Progress or Completed to switch status views, or collapse to the Nexus Quest tab. Hover a quest to see its objectives. Click the quest name to open its details on the world map. Click its left circle to make it active for tracking and GPS; click a pinned circle again to resume normal queue/nearby tracking. Ctrl-click adds/removes it from Auto Track's queue. Right-click the quest or its tracking circle for quest actions, including Add/Remove/Reset Tracking Order, Focus/Unfocus, and Abandon Quest. Abandon requires confirmation and is available only for eligible quests in your own log. Enabling Nexus Quest hides the Blizzard quest display; disabling it restores Blizzard visibility. Quest watches, the native quest log, and Questie are not changed by this visibility switch.
+ 
+-Open or close the full-height zone drawer with the narrow left handle. Tabs stack vertically; when more zones exist than fit, scroll vertically in the drawer. Quest rows show every native objective (including current kill/collection counts) and, when WoW exposes a special quest item for that quest, show the item icon and its hover tooltip. Click a visible quest-item tile to use that item outside combat. Use the stock item action or your bags during combat; Rank Quest keeps its moving item tiles inactive until combat ends.
+-Use the top - and + buttons to resize all Rank Quest text without scaling artwork and item icons. Font size persists across reloads. Minimal has no left bar: use its top Zones button instead. Quest titles show WoW's quest level and its player-relative difficulty color in every theme when those data are available.
++Open or close the full-height zone drawer with the narrow left handle. Tabs stack vertically; when more zones exist than fit, scroll vertically in the drawer. Quest rows show every native objective (including current kill/collection counts) and, when WoW exposes a special quest item for that quest, show the item icon and its hover tooltip. Click a visible quest-item tile to use that item outside combat. Use the stock item action or your bags during combat; Nexus Quest keeps its moving item tiles inactive until combat ends.
++Use the top - and + buttons to resize all Nexus Quest text without scaling artwork and item icons. Font size persists across reloads. Minimal has no left bar: use its top Zones button instead. Quest titles show WoW's quest level and its player-relative difficulty color in every theme when those data are available.
+ 
+ The quest list, zone drawer, and Minimal zone menu scroll with the mouse wheel without visible scrollbars.
+ 
+-Rank Quest defaults to In Progress. The Completed view shows objective-complete quests still in your quest log for the selected zone, even when Auto Track has removed their watch. It does not list quests you already turned in. The status filter does not change watches or your tracking order. Tracking order numbers appear to the left of quest names.
++Nexus Quest defaults to In Progress. The Completed view shows objective-complete quests still in your quest log for the selected zone, even when Auto Track has removed their watch. It does not list quests you already turned in. The status filter does not change watches or your tracking order. Tracking order numbers appear to the left of quest names.
+ 
+-The Blizzard quest display stays hidden if you collapse the Rank Quest to its tab. Unrelated Blizzard objective modules remain visible. Any native visibility change needed during combat waits until you leave combat.
++The Blizzard quest display stays hidden if you collapse the Nexus Quest to its tab. Unrelated Blizzard objective modules remain visible. Any native visibility change needed during combat waits until you leave combat.
+ 
+ The stock quest tracker stays visually hidden during native layout refreshes such as Ctrl-click tracking-order changes. The original Blizzard frame opacity is restored when Auto Track no longer replaces it.
+ 
+-Rank Quest highlights recently updated objectives in amber until completion or confirmed departure, and uses teal for verified quest areas or proximity to known objective locations. Quest grouping, focus, and the tracking order are not changed. If WoW briefly withholds location data, existing highlights are retained in the same zone. Highlights do not require a walking-path provider.
++Nexus Quest highlights recently updated objectives in amber until completion or confirmed departure, and uses teal for verified quest areas or proximity to known objective locations. Quest grouping, focus, and the tracking order are not changed. If WoW briefly withholds location data, existing highlights are retained in the same zone. Highlights do not require a walking-path provider.
+ 
+ A skull marks a group quest when WoW identifies it as a group quest or recommends more than one player. The quest tooltip shows the recommended group size when it is available.
+ 
+-Use **Dungeons** next to **Zones** to filter Rank Quest to a dungeon for which you hold quests. The list uses recognizable dungeon locations and quest data, and does not treat all group quests as dungeon quests. In Progress and Completed still apply. Choose **All zones** to clear the dungeon filter.
++Use **Dungeons** next to **Zones** to filter Nexus Quest to a dungeon for which you hold quests. The list uses recognizable dungeon locations and quest data, and does not treat all group quests as dungeon quests. In Progress and Completed still apply. Choose **All zones** to clear the dungeon filter.
+ 
+ Zones includes held quests from collapsed Blizzard categories, without changing their visible collapsed state. The list refreshes when quest data becomes available. A held quest with no verifiable zone appears under **Other quests** rather than being assigned a guessed zone.
+ 
+-**Quest Party Progress** is on by default. Click the person icon just left of In Progress / Completed to toggle inline remaining counts for other party members. Inline starts off and does not affect hover or quest retention. The inline view puts your objectives first, followed by a separate Party objectives section grouped by player. Only reported unfinished objectives are listed, and older counts are marked last reported. Hover a Rank Quest entry to see the counts WoW reports for your party, without sending addon messages. A quest can stay in In Progress while a party member still needs objectives, even after you complete it. After your turn-in it is a display-only entry, with no tracking or map actions. If WoW stops reporting a member, the tooltip marks last-reported counts as unavailable for up to 45 seconds. Leaving the party, disconnects, or reported completion clear pending entries as applicable.
++**Quest Party Progress** is on by default. Click the person icon just left of In Progress / Completed to toggle inline remaining counts for other party members. Inline starts off and does not affect hover or quest retention. The inline view puts your objectives first, followed by a separate Party objectives section grouped by player. Only reported unfinished objectives are listed, and older counts are marked last reported. Hover a Nexus Quest entry to see the counts WoW reports for your party, without sending addon messages. A quest can stay in In Progress while a party member still needs objectives, even after you complete it. After your turn-in it is a display-only entry, with no tracking or map actions. If WoW stops reporting a member, the tooltip marks last-reported counts as unavailable for up to 45 seconds. Leaving the party, disconnects, or reported completion clear pending entries as applicable.
+ 
+-In Rank Quest, click a ready quest's left tracking circle in Completed to pin its verified turn-in location. Click again to resume regular tracking. Pinning can't show a destination where the game and bundled data don't identify a finisher. The pin ends when you turn in or remove the quest.
++In Nexus Quest, click a ready quest's left tracking circle in Completed to pin its verified turn-in location. Click again to resume regular tracking. Pinning can't show a destination where the game and bundled data don't identify a finisher. The pin ends when you turn in or remove the quest.
+ 
+ ### 1.5.23
+ - Added All Zones to the Map and Minimal Zones panels.
+ - Focused ready-to-turn-in quests use exact native or verified bundled finisher locations. Guidance stays visible closer to the NPC; lines require a verified path and a reliable map position.
+ 
+ ### 1.5.24
+-- Added the Rank Quest right-click menu in both themes. Show on Map, Show in Quest Log, and other standard actions use NQT and Blizzard's UI.
+-- Abandon Quest names the quest and requires confirmation, checks eligibility and verifies the exact staged quest ID again before acting. Party-only quests and blocked in-combat actions cannot be abandoned from Rank Quest.
++- Added the Nexus Quest right-click menu in both themes. Show on Map, Show in Quest Log, and other standard actions use NQT and Blizzard's UI.
++- Abandon Quest names the quest and requires confirmation, checks eligibility and verifies the exact staged quest ID again before acting. Party-only quests and blocked in-combat actions cannot be abandoned from Nexus Quest.
+ 
+ ### 1.5.25
+-- Confirmed abandoned quests disappear from Rank Quest, even if the WoW quest log briefly shows stale data or a party member still has the quest. A confirmed turn-in can still show party progress. Reaccepting a quest restores its entry.
++- Confirmed abandoned quests disappear from Nexus Quest, even if the WoW quest log briefly shows stale data or a party member still has the quest. A confirmed turn-in can still show party progress. Reaccepting a quest restores its entry.
+ 
+ - Current Zone uses the current dungeon when inside a party instance, including named floors. All Zones and explicit filters remain available, and In Progress/Completed still apply.
+ 
+ ### 1.5.26
+-- Rank Quest shows Ready to turn in instead of your completed objective checklist. When a verified destination is available it shows the map name and coordinates, plus the finisher name when NQT can verify the NPC at that point. The existing party-progress controls still show unfinished party objectives. Looking up a destination does not change watches or GPS focus.
++- Nexus Quest shows Ready to turn in instead of your completed objective checklist. When a verified destination is available it shows the map name and coordinates, plus the finisher name when NQT can verify the NPC at that point. The existing party-progress controls still show unfinished party objectives. Looking up a destination does not change watches or GPS focus.
+ 
+ ### 1.5.27
+ - Turn-in rows put area and coordinates above the finisher name.
+@@ -180,7 +180,7 @@ In Rank Quest, click a ready quest's left tracking circle in Completed to pin it
+ ### 1.5.28
+ - Selecting a zone or dungeon with quests ready to turn in but none in progress automatically opens Completed. The manual status toggle still works, and the temporary fallback does not replace the player's status preference.
+ - The Dungeons picker has All Dungeons. It combines and deduplicates dungeon quests without including outdoor quests; the Zones picker still has All Zones.
+-- Rank Quest always uses the compact layout. Font size is still adjustable; the old Compact/Roomy setting is gone.
++- Nexus Quest always uses the compact layout. Font size is still adjustable; the old Compact/Roomy setting is gone.
+ - Minimal is the default theme for new settings. Existing Map and Minimal selections are preserved.
+ 
+ ### 1.5.29
+@@ -196,19 +196,19 @@ In Rank Quest, click a ready quest's left tracking circle in Completed to pin it
+ - Moves the font-size and dungeon/zone controls immediately below the top status/theme row.
+ 
+ ### 1.5.32
+-- Search Results, All Zones, and All Dungeons show named, collapsible branches with quest counts. Each quest appears once, under its best known area or dungeon. Search favors areas that match the query. Clicking a branch toggles its rows without changing tracking, and Rank Quest remembers each view’s collapsed branches.
++- Search Results, All Zones, and All Dungeons show named, collapsible branches with quest counts. Each quest appears once, under its best known area or dungeon. Search favors areas that match the query. Clicking a branch toggles its rows without changing tracking, and Nexus Quest remembers each view’s collapsed branches.
+ 
+ ### 1.5.33
+-- Settings now have General, Auto Macro, Rank Quest, and Dungeon Position tabs. Dungeon Position controls the map view, automatic opening, and player/party icons.
++- Settings now have General, Auto Macro, Nexus Quest, and Dungeon Position tabs. Dungeon Position controls the map view, automatic opening, and player/party icons.
+ - Opening the world map inside an instance opens Dungeon Position first when enabled. World Map switches back for that opening. An already-visible Dungeon Journal map takes precedence; otherwise AutoTrack can render floor textures directly from an installed Journal or use the client’s own matching floor art.
+ - No third-party art is bundled. If neither the client nor the installed Journal exposes floor art, the panel explains that there is no map available.
+ - Position icons only use the supported C_Map API and a matching native floor. Unavailable, restricted, or wrong-floor coordinates are not shown. Custom Journal artwork has no reliable coordinate alignment; AutoTrack never projects dots onto it from a different map.
+ 
+ ### 1.5.34
+-- Rank Quest search uses the same font size as its section heading, follows the font-size controls, and has a taller field.
++- Nexus Quest search uses the same font size as its section heading, follows the font-size controls, and has a taller field.
+ 
+ ### 1.5.35
+-- Rank Quest search starts tucked behind the magnifying glass at the far right. Click it to start typing. Search stays visible while working; click X or delete the query to close it.
++- Nexus Quest search starts tucked behind the magnifying glass at the far right. Click it to start typing. Search stays visible while working; click X or delete the query to close it.
+ - Dungeon Position can draw on Dungeon Journal's live map view when the selected dungeon and visible floor match verified native tiles. It only shows locations the game makes available; opening the map from Dungeon Position settings reports when live positions are unavailable.
+ 
+ ### 1.5.36
+@@ -242,7 +242,7 @@ In Rank Quest, click a ready quest's left tracking circle in Completed to pin it
+ - An unreadable mark state no longer prevents target selection. The macro will skip changing raid icons when it cannot verify which icons are free.
+ 
+ ### 1.5.53-preview
+-- Ctrl-left-click a bag item tied to one verified active quest to search for that exact quest in the Rank Quest floating log. A collapsed panel opens without capturing the keyboard, opening the stock quest window, or changing quest tracking.
++- Ctrl-left-click a bag item tied to one verified active quest to search for that exact quest in the Nexus Quest floating log. A collapsed panel opens without capturing the keyboard, opening the stock quest window, or changing quest tracking.
+ - Boss marking reserves existing Skull/X assignments even when the first boss moves off-screen, and uses the selected boss explicitly for Attack pings. Built-in roster: 292 boss records across 35 dungeon/wing lists, checked against DungeonJournal 2.1.5, plus client boss units and the installed Journal's additional data when available.
+ - Nexus shows its own verified quest link and character status in the bag tooltip. Teronis' Journal (item 5505) links to Raene's Cleansing (quest 1023). This is not a deletion recommendation.
+ 
+@@ -295,11 +295,11 @@ Built-in game APIs handle the normal quest log. The small handwritten bag lookup
+ These lookups cannot cause an item to be marked safe to discard. No Wowhead database or drop-rate table is bundled.
+ ### Optional drop-rate observations
+ Data from Everloot (https://everloot.app), CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).
+-EverlootDrops.lua is the separately licensed adapted data. It holds only NPC/object IDs, item IDs, and observed counts; no game-file layer or install pseudonyms. Snapshots: https://everloot.app/database/download (November 14, 2026) and https://everloot.app/docs/api/rollups-drops (data as of November 26, 2026). Keep the credit and share this adapted data on the same license. Filters: public observations from at least three installs for NPC and object sources. For each item and source type, smaller samples fill gaps only when no source has at least 20 eligible windows. Newer observations replace older ones for the same source unless the older sample is the only one with at least 20 windows. Rates are rounded up for display; a range indicates that different sources have different rates. Counts were not pooled. An absent rate is unknown, not zero. Observed rates per eligible loot window are estimates, not game constants. The November 28, 2026 refresh (04:50 UTC) only adds exact Forever quest objective items from public, confirmed rows with at least 12 loot windows and two successful windows across at least three installs. It retains better previous samples and does not import raw uploads or lower-confidence rows. `tools/refresh-everloot-quest-rates.cjs` checks the complete consecutive API snapshot; `lua tools/audit-nqtdb-loot.lua loot-gaps.tsv` reports the remaining review queue from the actual Rank Quest data selectors.
++EverlootDrops.lua is the separately licensed adapted data. It holds only NPC/object IDs, item IDs, and observed counts; no game-file layer or install pseudonyms. Snapshots: https://everloot.app/database/download (November 14, 2026) and https://everloot.app/docs/api/rollups-drops (data as of November 26, 2026). Keep the credit and share this adapted data on the same license. Filters: public observations from at least three installs for NPC and object sources. For each item and source type, smaller samples fill gaps only when no source has at least 20 eligible windows. Newer observations replace older ones for the same source unless the older sample is the only one with at least 20 windows. Rates are rounded up for display; a range indicates that different sources have different rates. Counts were not pooled. An absent rate is unknown, not zero. Observed rates per eligible loot window are estimates, not game constants. The November 28, 2026 refresh (04:50 UTC) only adds exact Forever quest objective items from public, confirmed rows with at least 12 loot windows and two successful windows across at least three installs. It retains better previous samples and does not import raw uploads or lower-confidence rows. `tools/refresh-everloot-quest-rates.cjs` checks the complete consecutive API snapshot; `lua tools/audit-nqtdb-loot.lua loot-gaps.tsv` reports the remaining review queue from the actual Nexus Quest data selectors.
+ 
+ ## Standalone map pins versus Questie Forever defaults
+ 
+-In Rank Quest settings, Show standalone map pins is on by default and is independent of other addons. Where Forever reports them, NQT shows available starts, active quest/waypoint pins, ready turn-ins, flight masters, and service POIs. It avoids drawing over detected stock quest pins. The standalone pins appear on the world map, not the minimap. The world map shows cursor coordinates while supported.
++In Nexus Quest settings, Show standalone map pins is on by default and is independent of other addons. Where Forever reports them, NQT shows available starts, active quest/waypoint pins, ready turn-ins, flight masters, and service POIs. It avoids drawing over detected stock quest pins. The standalone pins appear on the world map, not the minimap. The world map shows cursor coordinates while supported.
+ 
+ Additional observed service pins: 12 innkeeper, 39 flight-master and 51 mailbox records. Coordinates are approximate interaction points, not exact spawns. Known factions are filtered; a mailbox or inn with unknown affiliation does not imply access. Observed quest givers is a separate off-by-default option, with 61 recorded locations. These are prior observations, not proof the quest is offered to your character.
+ 
+@@ -341,10 +341,10 @@ ForeverVerifiedEndpoints.lua is adapted under [CC BY-SA 4.0](https://creativecom
+ 
+ ### Quest mob names and drops
+ 
+-Rank Quest shows known corpse-drop mobs under the item. Click a listed mob or a verified kill objective to set the exact saved Auto Macro name; this doesn't target, mark, or ping the mob. The saved-name lock and combat restrictions still apply. Hover the owned action-bar macro to see its saved name and any available mob details. The bundled English creature names, observed classifications and levels, and named quest corpse-drop links in `QuestMobData.lua` were adapted from [Efficient Games' live Forever data](https://github.com/JIVESCORP/eg-link-output-wowf/tree/1339ce5600bbc2b12e8f1081e584f548f62fa57f/data/wowf) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Drop-source names are observations, not an exhaustive list.
++Nexus Quest shows known corpse-drop mobs under the item. Click a listed mob or a verified kill objective to set the exact saved Auto Macro name; this doesn't target, mark, or ping the mob. The saved-name lock and combat restrictions still apply. Hover the owned action-bar macro to see its saved name and any available mob details. The bundled English creature names, observed classifications and levels, and named quest corpse-drop links in `QuestMobData.lua` were adapted from [Efficient Games' live Forever data](https://github.com/JIVESCORP/eg-link-output-wowf/tree/1339ce5600bbc2b12e8f1081e584f548f62fa57f/data/wowf) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Drop-source names are observations, not an exhaustive list.
+ 
+ ### Share quests with your party
+-Open the Rank Quest toolbar and click the green arrow next to Level Guide. Share All Quests checks your full log, Share Zone Quests uses Current Zone (or your current dungeon), and Share All Dungeon Quests checks every dungeon represented in your log. The batch attempts native offers one at a time; WoW decides recipient eligibility, and party members still accept each offer themselves. Use Stop Sharing in the same menu to cancel the remaining attempts.
++Open the Nexus Quest toolbar and click the green arrow next to Level Guide. Share All Quests checks your full log, Share Zone Quests uses Current Zone (or your current dungeon), and Share All Dungeon Quests checks every dungeon represented in your log. The batch attempts native offers one at a time; WoW decides recipient eligibility, and party members still accept each offer themselves. Use Stop Sharing in the same menu to cancel the remaining attempts.
+ 
+ Share Verify lists quests party members are confirmed not to have in their logs. Unavailable status is skipped. The same verification applies to bulk sharing. Use Share next to a quest to make a native group offer. Accepting the quest removes that member as a candidate on refresh. When WoW reports that a matched recipient has completed the quest or is not eligible, the addon reports the reason and drops that recipient for the current party session. WoW decides who receives each native group offer; a pending or unanswered offer is not a rejection.
+ With the party progress button on, a confirmed missing member appears in red with a green Share arrow on the quest row. That arrow makes a native group offer, not a private invite; the game controls delivery. The member returns to the usual progress display when their quest is confirmed.
+@@ -353,57 +353,57 @@ Share Verify also shows quest level and pickup details, including the NPC and co
+ 
+ Share Verify and the inline party rows show Offer pending while a recipient decides. An unanswered offer becomes available to retry after the short wait if WoW still confirms the quest is missing.
+ 
+-Rank Quest can match exact enUS quest item names from bundled Forever client data before the item cache finishes loading. Unknown rates are not invented, and solo and group quest samples remain separate.
++Nexus Quest can match exact enUS quest item names from bundled Forever client data before the item cache finishes loading. Unknown rates are not invented, and solo and group quest samples remain separate.
+ 
+-Rank Quest labels older **loot evidence** by what the record actually measured. Quest-specific archives retain their solo/party mode, build and opened-loot denominator where recorded. Item-only Everloot windows are not checked for quest eligibility or group mode; object observations do not become corpse estimates. Classic and published references are marked as references, not current Forever odds. The exact quest-objective guards for historical fallbacks are from [Efficient Games’ Forever quest exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
++Nexus Quest labels older **loot evidence** by what the record actually measured. Quest-specific archives retain their solo/party mode, build and opened-loot denominator where recorded. Item-only Everloot windows are not checked for quest eligibility or group mode; object observations do not become corpse estimates. Classic and published references are marked as references, not current Forever odds. The exact quest-objective guards for historical fallbacks are from [Efficient Games’ Forever quest exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ 
+-Rank Quest prioritizes observed Forever rates, then published references for exact items and creatures. Supplemental estimates in ForeverQuestFacts.lua use adapted [Efficient Games loot observations](https://github.com/JIVESCORP/eg-link-output-wowf/blob/main/DATASETS.md), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), filtered to known quest objectives and grouped by game build and solo/party mode. Loot-window samples are estimates, not guaranteed per-kill probabilities.
++Nexus Quest prioritizes observed Forever rates, then published references for exact items and creatures. Supplemental estimates in ForeverQuestFacts.lua use adapted [Efficient Games loot observations](https://github.com/JIVESCORP/eg-link-output-wowf/blob/main/DATASETS.md), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), filtered to known quest objectives and grouped by game build and solo/party mode. Loot-window samples are estimates, not guaranteed per-kill probabilities.
+ 
+-Rank Quest adds a short **Next** line to selected active tool objectives, including the correct Felwood moonwell, the Gorishi hive sample, and the supplies still required. The line clears when the exact objective finishes. For the Windfury Cone step, only cones carried in bags count; a supplemental Mortar and Pestle tile waits for all eight. Explicit in-game quest item buttons stay visible. An instruction is not a promise that the character is close enough to use the item. Adapted from [Efficient Games’ pinned Forever quest, objective and item-use records](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
++Nexus Quest adds a short **Next** line to selected active tool objectives, including the correct Felwood moonwell, the Gorishi hive sample, and the supplies still required. The line clears when the exact objective finishes. For the Windfury Cone step, only cones carried in bags count; a supplemental Mortar and Pestle tile waits for all eight. Explicit in-game quest item buttons stay visible. An instruction is not a promise that the character is close enough to use the item. Adapted from [Efficient Games’ pinned Forever quest, objective and item-use records](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ 
+-Rank Quest also shows **Forever loot samples** on supported item objectives and per-mob portrait hovers. Each sample is tied to one verified quest objective, NPC, party mode and historical client build. The numbers are observed item slots and opened loots, not a probability per kill. “Limited sample” marks a small or single-contributor sample. The exact native quest/item matches and numeric observations were adapted from [Efficient Games’ pinned Forever exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Different builds and solo/party observations were not pooled. A missing sample is unknown, not 0%. Some exact creature sources have a verified recorded region, client build and solo/party context but no usable numeric sample. The creature's Rank Quest tooltip labels that as a source observation, not a drop rate. The region is where that source was observed, not a pin or guarantee; a newer/unknown client or a different quest objective cannot reuse it.
++Nexus Quest also shows **Forever loot samples** on supported item objectives and per-mob portrait hovers. Each sample is tied to one verified quest objective, NPC, party mode and historical client build. The numbers are observed item slots and opened loots, not a probability per kill. “Limited sample” marks a small or single-contributor sample. The exact native quest/item matches and numeric observations were adapted from [Efficient Games’ pinned Forever exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Different builds and solo/party observations were not pooled. A missing sample is unknown, not 0%. Some exact creature sources have a verified recorded region, client build and solo/party context but no usable numeric sample. The creature's Nexus Quest tooltip labels that as a source observation, not a drop rate. The region is where that source was observed, not a pin or guarantee; a newer/unknown client or a different quest objective cannot reuse it.
+ 
+ A **Recorded object sources** row can also explain where a still-needed quest item was observed in an opened container or gathering object. Hover for the exact source, recorded item slots and opened-object count on the supported build and mode. Separate objects stay separate, and the note is not a drop chance, automatic action, or route.
+ 
+-**Recent creature observations** shows additional exact creature/item recordings from Forever build 71346 that did not already have an equivalent sample in the Rank Quest display. This read-only list preserves the original solo or party opened-loot count and separates same-named creatures by ID. It does not trigger or alter a targeting action and does not estimate a drop chance.
++**Recent creature observations** shows additional exact creature/item recordings from Forever build 71346 that did not already have an equivalent sample in the Nexus Quest display. This read-only list preserves the original solo or party opened-loot count and separates same-named creatures by ID. It does not trigger or alter a targeting action and does not estimate a drop chance.
+ 
+ For verified active outdoor objectives, a small orange **!** by a hostile nameplate and a line in its normal hover tooltip show the exact outstanding kill or item. It is intentionally not a blanket highlight for every mob in a zone. Nameplate and tooltip eligibility use native creature, objective, zone, faction and progress checks, with no addon targeting, loot or attack on hover. The outdoor relationships in QuestMobData.lua adapt [Efficient Games native Forever observations](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); the selected observations do not imply a drop percentage, and unsupported rows do not add a marker.
+ 
+-Rank Quest calls out **equipped turn-in gear** on verified Dungeon Set upgrades (*An Earnest Proposition*, *Just Compensation*, and *Saving the Best for Last*) on Forever build 71346. The warning appears only for an exact required piece currently in one of the player’s equipment slots. It updates when that slot changes and leaves the stock objectives, readiness, and turn-in controls alone. NQT never equips or unequips gear and does not turn in the quest. Source: [Efficient Games’ pinned Forever quest and item records](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
++Nexus Quest calls out **equipped turn-in gear** on verified Dungeon Set upgrades (*An Earnest Proposition*, *Just Compensation*, and *Saving the Best for Last*) on Forever build 71346. The warning appears only for an exact required piece currently in one of the player’s equipment slots. It updates when that slot changes and leaves the stock objectives, readiness, and turn-in controls alone. NQT never equips or unequips gear and does not turn in the quest. Source: [Efficient Games’ pinned Forever quest and item records](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ 
+-For the same verified Forever b71346 Dungeon Set upgrades, Rank Quest also points out when a **missing turn-in piece is in your bank**. Each required piece is checked separately; the closed-bank count is labeled last known. It is a retrieval hint, not readiness or proof that multiple quests can each use the same copy. Existing equipped-piece, carried-item, dungeon-source, and coin-cost details stay separate. Uses the [same pinned native quest and item source](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), CC BY 4.0, and the character-bank count (excluding reagent and account storage).
++For the same verified Forever b71346 Dungeon Set upgrades, Nexus Quest also points out when a **missing turn-in piece is in your bank**. Each required piece is checked separately; the closed-bank count is labeled last known. It is a retrieval hint, not readiness or proof that multiple quests can each use the same copy. Existing equipped-piece, carried-item, dungeon-source, and coin-cost details stay separate. Uses the [same pinned native quest and item source](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), CC BY 4.0, and the character-bank count (excluding reagent and account storage).
+ 
+-Rank Quest shows the current **base profession rank** toward skill 20 on verified active Camping 101 objectives, alongside the same exact trainer. Temporary bonuses do not count in this display. If WoW has not reported the matching base skill, the original trainer instruction remains without a progress number or a ready claim. Only the expanded Rank list with relevant instructions listens for changes; no extra polling. See [Blizzard’s Forever Camping guide](https://news.blizzard.com/en-gb/article/24301516/gather-around-the-campfire-in-world-of-warcraft-forever).
++Nexus Quest shows the current **base profession rank** toward skill 20 on verified active Camping 101 objectives, alongside the same exact trainer. Temporary bonuses do not count in this display. If WoW has not reported the matching base skill, the original trainer instruction remains without a progress number or a ready claim. Only the expanded Rank list with relevant instructions listens for changes; no extra polling. See [Blizzard’s Forever Camping guide](https://news.blizzard.com/en-gb/article/24301516/gather-around-the-campfire-in-world-of-warcraft-forever).
+ 
+-Rank Quest names the correct **riding trainer** on supported active Apprentice and Journeyman objectives. Camping 101 shows the trainer to see once the required profession skill reaches 20, and selected campfire quests name the correct campfire and show the wait step after the sit objective is credited. These directions are adapted from [Efficient Games’ pinned Forever quest and objective records](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). They do not train skills, change quest readiness, or place waypoints.
++Nexus Quest names the correct **riding trainer** on supported active Apprentice and Journeyman objectives. Camping 101 shows the trainer to see once the required profession skill reaches 20, and selected campfire quests name the correct campfire and show the wait step after the sit objective is credited. These directions are adapted from [Efficient Games’ pinned Forever quest and objective records](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). They do not train skills, change quest readiness, or place waypoints.
+ 
+-Rank Quest shows how many mount previews are left on verified first-mount and epic-mount quests. It names the recorded quest region, then calls out the reward choice when the last exact native preview is checked. The original preview entries stay visible. These presentation notes do not purchase, inspect, target, track or choose a mount. Exact English quest and objective identities are adapted from [Efficient Games’ pinned Forever quest exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
++Nexus Quest shows how many mount previews are left on verified first-mount and epic-mount quests. It names the recorded quest region, then calls out the reward choice when the last exact native preview is checked. The original preview entries stay visible. These presentation notes do not purchase, inspect, target, track or choose a mount. Exact English quest and objective identities are adapted from [Efficient Games’ pinned Forever quest exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ 
+-Ready Rank Quest rows may identify a previously unnamed exact recipient from a recorded same-build NPC hand-in. For example, the Ragefire Chasm objectives lead back to Rahauro in Thunder Bluff, and Thera Duskwhisper is the contact for the unnamed owl statuette hand-in in Winterspring. These labels do not pin or route the player or replace a known live recipient. Adapted from [Efficient Games' pinned Forever data](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
++Ready Nexus Quest rows may identify a previously unnamed exact recipient from a recorded same-build NPC hand-in. For example, the Ragefire Chasm objectives lead back to Rahauro in Thunder Bluff, and Thera Duskwhisper is the contact for the unnamed owl statuette hand-in in Winterspring. These labels do not pin or route the player or replace a known live recipient. Adapted from [Efficient Games' pinned Forever data](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ 
+-Rank Quest can name Ozzie Togglevolt in Kharanos for the ready Alliance quest The Day After, where available for the verified Forever build. Bewitchments and Glamours also has a verified Alliance-only Garion Wendell fallback on build 71139; that does not replace the Horde hand-in. Existing live names take priority and these text-only directions do not pin or route anyone. Adapted from [Efficient Games’ pinned Forever records](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
++Nexus Quest can name Ozzie Togglevolt in Kharanos for the ready Alliance quest The Day After, where available for the verified Forever build. Bewitchments and Glamours also has a verified Alliance-only Garion Wendell fallback on build 71139; that does not replace the Horde hand-in. Existing live names take priority and these text-only directions do not pin or route anyone. Adapted from [Efficient Games’ pinned Forever records](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ 
+-Existing Rank Quest quest-item hovers can explain the next use of fourteen additional verified tools, including readying a sample container, treating wounded soldiers, opening Twilight Cages, restoring pylons, and handling the exact summoning or collection step. Instructions require the held quest’s exact unfinished objective, a carried matching item and its expected item spell on a supported build. They do not add an item button, choose a target, cast a spell, or claim an item is usable out of range. Adapted from [Efficient Games’ pinned Forever quest and item-use records](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
++Existing Nexus Quest quest-item hovers can explain the next use of fourteen additional verified tools, including readying a sample container, treating wounded soldiers, opening Twilight Cages, restoring pylons, and handling the exact summoning or collection step. Instructions require the held quest’s exact unfinished objective, a carried matching item and its expected item spell on a supported build. They do not add an item button, choose a target, cast a spell, or claim an item is usable out of range. Adapted from [Efficient Games’ pinned Forever quest and item-use records](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ 
+-On a supported Forever build, a Rank Quest creature hover for an exact opened-loot sample names the objective item and shows its current progress. Shared creature portraits no longer make different quest items look like the same drop. If that exact requirement completes, leaves the log or becomes unreadable, its previous sample stops showing until the requirement is verified again. Existing item counts, source order, click behavior and observed loot denominators stay unchanged.
++On a supported Forever build, a Nexus Quest creature hover for an exact opened-loot sample names the objective item and shows its current progress. Shared creature portraits no longer make different quest items look like the same drop. If that exact requirement completes, leaves the log or becomes unreadable, its previous sample stops showing until the requirement is verified again. Existing item counts, source order, click behavior and observed loot denominators stay unchanged.
+ 
+-Rank Quest supplies a written next step for forty verified scripted escorts and defenses that have no ordinary tracker counters. For example, follow Belnistrasz to the idol before defending his ritual, distinguish the three OOX escort destinations, and stay with the correct Gizelton Caravan segment. These instructions appear only on a personally held, unfinished supported quest with a readable empty objective list. They do not show whether an escort has already started, select a target, or direct a route. Adapted from [Efficient Games’ pinned Forever quest templates](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
++Nexus Quest supplies a written next step for forty verified scripted escorts and defenses that have no ordinary tracker counters. For example, follow Belnistrasz to the idol before defending his ritual, distinguish the three OOX escort destinations, and stay with the correct Gizelton Caravan segment. These instructions appear only on a personally held, unfinished supported quest with a readable empty objective list. They do not show whether an escort has already started, select a target, or direct a route. Adapted from [Efficient Games’ pinned Forever quest templates](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ 
+-Rank Quest also shows practical clues for thirty-nine verified investigations and contacts without ordinary objective counters. The exact active quest distinguishes the barrel and windmill steps for Captain Sander, the pyre and keep steps at Fenris, and each of the three Un’Goro pylons. This is the written manual task on the confirmed held quest, not an automatic action, a map pin, a completed check, or new Level Guide availability. Adapted from [Efficient Games’ pinned Forever quest templates](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
++Nexus Quest also shows practical clues for thirty-nine verified investigations and contacts without ordinary objective counters. The exact active quest distinguishes the barrel and windmill steps for Captain Sander, the pyre and keep steps at Fenris, and each of the three Un’Goro pylons. This is the written manual task on the confirmed held quest, not an automatic action, a map pin, a completed check, or new Level Guide availability. Adapted from [Efficient Games’ pinned Forever quest templates](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ 
+-When a supported quest is ready and the game supplies no recipient name, Rank Quest can show a **recorded hand-in** with a name and zone. The label is not a waypoint and does not override another live destination or a stronger existing name. It is based on same-quest native completion dialogue and named actor/zone evidence from [Efficient Games’ pinned Forever records](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
++When a supported quest is ready and the game supplies no recipient name, Nexus Quest can show a **recorded hand-in** with a name and zone. The label is not a waypoint and does not override another live destination or a stronger existing name. It is based on same-quest native completion dialogue and named actor/zone evidence from [Efficient Games’ pinned Forever records](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ 
+-Rank Quest adds native approach and interaction notes to selected active scouting and dialogue objectives, including some Mount Hyjal and cross-zone preparations. These are narrative directions (for example, the shoreline anchor in Redridge or the broken cannon in Hyjal), not new waypoints or proof an event has started. Directions only appear for the player’s matching unfinished objective and are adapted from [Efficient Games’ pinned Forever quest records](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
++Nexus Quest adds native approach and interaction notes to selected active scouting and dialogue objectives, including some Mount Hyjal and cross-zone preparations. These are narrative directions (for example, the shoreline anchor in Redridge or the broken cannon in Hyjal), not new waypoints or proof an event has started. Directions only appear for the player’s matching unfinished objective and are adapted from [Efficient Games’ pinned Forever quest records](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ 
+-Rank Quest can show **what to do** on verified game-object steps, such as bringing the correct item, handling each object separately, or opening the right container. These are short directions adapted from [exact native Forever quest records](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf) provided by Efficient Games under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). These steps do not estimate loot, target NPCs, place pins, or use items. If the exact active counter is unavailable, NQT leaves the game’s objective wording intact.
++Nexus Quest can show **what to do** on verified game-object steps, such as bringing the correct item, handling each object separately, or opening the right container. These are short directions adapted from [exact native Forever quest records](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf) provided by Efficient Games under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). These steps do not estimate loot, target NPCs, place pins, or use items. If the exact active counter is unavailable, NQT leaves the game’s objective wording intact.
+ 
+ Performance: coalesces routine quest-watch updates and native map pin refresh bursts, and avoids scanning unopened quest starter candidates or the full loot-item catalog during routine quest progress.
+ 
+-If the built-in tracker has no quest item button, Rank Quest can show a held item with an on-use spell when the game links the item to that exact active quest. For The Lost Pages, the quest row lists missing manual pages by chapter and shows one manual bind button only for a complete set you carry. This excludes your bank and never binds anything automatically. The exact three recipes come from the [Forever client’s chapter spell records](https://foreverdb.net/spell/20529); matching [native quest and observed item-use data](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf) is attributed to Efficient Games (CC BY 4.0). Selected multi-stage item quests also show a **Next** instruction based on their exact unfinished objectives. The new totem button requires the matching item and on-use spell in your bags; it never casts for you. Objective and item-use evidence is from the pinned [Efficient Games Forever export](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), CC BY 4.0.
++If the built-in tracker has no quest item button, Nexus Quest can show a held item with an on-use spell when the game links the item to that exact active quest. For The Lost Pages, the quest row lists missing manual pages by chapter and shows one manual bind button only for a complete set you carry. This excludes your bank and never binds anything automatically. The exact three recipes come from the [Forever client’s chapter spell records](https://foreverdb.net/spell/20529); matching [native quest and observed item-use data](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf) is attributed to Efficient Games (CC BY 4.0). Selected multi-stage item quests also show a **Next** instruction based on their exact unfinished objectives. The new totem button requires the matching item and on-use spell in your bags; it never casts for you. Objective and item-use evidence is from the pinned [Efficient Games Forever export](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), CC BY 4.0.
+ 
+ ### Classic drop-rate fallback
+ 
+-Rank Quest > **Use Classic drop rates**, enabled by default, shows Classic estimates only when no Forever rate is available, and only for the same quest ID and required item ID. Turning off **Show item drop rates** hides all percentages. A Classic estimate can differ from the current Forever rate.
++Nexus Quest > **Use Classic drop rates**, enabled by default, shows Classic estimates only when no Forever rate is available, and only for the same quest ID and required item ID. Turning off **Show item drop rates** hides all percentages. A Classic estimate can differ from the current Forever rate.
+ 
+ `ClassicQuestDropReferences.lua` is an independently sourced numeric data table adapted from [CMaNGOS Classic-DB](https://github.com/cmangos/classic-db/tree/04bc47631b680b99cdfeee88488dafb5e871c207) under its [GPL-3.0 terms](ClassicDB.LICENSE.md), with the original [copyright notices](ClassicDB.COPYRIGHT.md). The table contains no upstream quest text, names, or comments. Rebuild it with `node tools/import-classic-drop-references.cjs classic.sql.gz NQT/ForeverQuestFacts.lua NQT/ClassicQuestDropReferences.lua` and the [pinned upstream source archive](https://github.com/cmangos/classic-db/blob/04bc47631b680b99cdfeee88488dafb5e871c207/Full_DB/ClassicDB_1_12_1_z2815.sql.gz). Only direct, ungrouped, unconditional loot rows contribute percentages; grouped and reference loot rolls are not estimated.
+ 
+@@ -413,11 +413,11 @@ ClassicQuestMobReferences.lua is an independent fallback adapted from the same p
+ 
+ ### NQTDB
+ 
+-Rank Quest can add a short approach or contact note to matching held exploration goals. For example, one quest category says Stormwind even though the search begins at Sentry Point outside Theramore. Named preview stages stay separate, and the guidance disappears when the matching goal is checked. Directions adapt exact English native quest and objective evidence from the [Efficient Games Forever export](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Directions neither add coordinates nor prove a route or change the quest's target or state.
++Nexus Quest can add a short approach or contact note to matching held exploration goals. For example, one quest category says Stormwind even though the search begins at Sentry Point outside Theramore. Named preview stages stay separate, and the guidance disappears when the matching goal is checked. Directions adapt exact English native quest and objective evidence from the [Efficient Games Forever export](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Directions neither add coordinates nor prove a route or change the quest's target or state.
+ 
+ A starter drop can be verified even when its exact pickup position is not. In that case Level Guide and Share Verify can name its observed source and independently matched instance without giving it a route or showing the outdoor entrance as the pickup. The pinned Efficient Games Forever loot, quest and creature/name records remain CC BY 4.0; the exact numeric Classic starter and dungeon identity checks use CMaNGOS Classic-DB (GPL-3.0-only, notices included). `tools/import-forever-starter-witnesses.cjs` optionally emits a TSV audit that separates valid areas, named but unmappable pickups, starter identity uncertainty, and missing actual pickup witnesses. A static starter metadata flag alone is not treated as verification.
+ 
+-Rank Quest can show separately corroborated outdoor turn-in labels for held, ready quests when no better source is available. Exact Forever NPC hand-in links, faction and close recorded positions are independently checked against Classic quest-recipient facts. Without a same-build completion witness these records are display hints and native-map lookup hints only, not standalone GPS destinations.
++Nexus Quest can show separately corroborated outdoor turn-in labels for held, ready quests when no better source is available. Exact Forever NPC hand-in links, faction and close recorded positions are independently checked against Classic quest-recipient facts. Without a same-build completion witness these records are display hints and native-map lookup hints only, not standalone GPS destinations.
+ 
+ When a quest requires using a held item on a specific object, the route engine can fall back to recorded approach locations if no usable native waypoint is available. NQT requires repeat successful casts on the exact objective target in more than one Forever build, and checks that the quest is held, the objective is unfinished and the usable item is in the bags.
+ 
+@@ -443,13 +443,13 @@ Level Guide filters out catalog-only internal placeholders such as <NYI>, <UNUSE
+ 
+ The pinned November 27 Forever client export corrects Treaty Obligations and Fledgling Rescue from level 51 to level 41. Both retain minimum level 40, their exact objective IDs and their client faction masks. Their verified coin rewards are now available in Level Guide. The two numeric corrections can be reproduced with `tools/reconcile-forever-hinterlands-levels.cjs` and the existing quest-rewards importer.
+ 
+-Level Guide objective details use the same verified monster portraits as Rank Quest for kill and collection objectives. Rank Quest can also offer the actual enemies for selected counters that credit a different creature: the two screechers for Screecher Spirits, Theldren for The Challenge, and Skyhopper for Bugged. Click the exact creature portrait to set its macro. A verified name can still be targeted when its model is unknown; quest objects and scripted credits are not guessed as targets.
++Level Guide objective details use the same verified monster portraits as Nexus Quest for kill and collection objectives. Nexus Quest can also offer the actual enemies for selected counters that credit a different creature: the two screechers for Screecher Spirits, Theldren for The Challenge, and Skyhopper for Bugged. Click the exact creature portrait to set its macro. A verified name can still be targeted when its model is unknown; quest objects and scripted credits are not guessed as targets.
+ 
+ If a quest mob lacks a portrait, NQTDB can supply an actual model listed for that exact Forever creature ID. Where a mob has several equally common appearances, the log shows one of those appearances until a live target portrait is available. Hidden quest-credit units are excluded.
+ 
+-Rank Quest can name documented loot objects for exact objectives previously missing a source. It requires confirmed positive public Everloot windows or repeat positive Efficient Games observations, plus an exact named object profile. Ordinary and spell-tagged object interactions (such as gathering and opening chests) use the same repeat-observation check. Objects with different IDs but the same display name share a text label, never an actionable object identity. This adds no percentage or map pin and does not expose object names to NPC targeting. The adapted Everloot observations remain CC BY-SA 4.0; Efficient Games profiles and observations are CC BY 4.0. Attribution and snapshot IDs are in the generated section. Rebuild the baseline gap input with `lua tools/audit-nqtdb-loot.lua loot-source-before.tsv "" baseline`, then run the named pickups importer with the public snapshot and pinned records.
++Nexus Quest can name documented loot objects for exact objectives previously missing a source. It requires confirmed positive public Everloot windows or repeat positive Efficient Games observations, plus an exact named object profile. Ordinary and spell-tagged object interactions (such as gathering and opening chests) use the same repeat-observation check. Objects with different IDs but the same display name share a text label, never an actionable object identity. This adds no percentage or map pin and does not expose object names to NPC targeting. The adapted Everloot observations remain CC BY-SA 4.0; Efficient Games profiles and observations are CC BY 4.0. Attribution and snapshot IDs are in the generated section. Rebuild the baseline gap input with `lua tools/audit-nqtdb-loot.lua loot-source-before.tsv "" baseline`, then run the named pickups importer with the public snapshot and pinned records.
+ 
+-Rank Quest shows the character’s live standing and exact recorded minimum on verified reputation objectives, including Gelkis/Magram, Timbermaw Hold, Argent Dawn, Zandalar and custom Forever factions. If the current bar uses the standard reputation scale, it can show the exact point shortfall; otherwise only the reported rank or an unavailable-state label is shown. These notes do not change eligibility or completion, toggle War, or infer requirements from quest rewards. Minimum-reputation objectives adapt the matching native English builds in [Efficient Games’ pinned Forever quest exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
++Nexus Quest shows the character’s live standing and exact recorded minimum on verified reputation objectives, including Gelkis/Magram, Timbermaw Hold, Argent Dawn, Zandalar and custom Forever factions. If the current bar uses the standard reputation scale, it can show the exact point shortfall; otherwise only the reported rank or an unavailable-state label is shown. These notes do not change eligibility or completion, toggle War, or infer requirements from quest rewards. Minimum-reputation objectives adapt the matching native English builds in [Efficient Games’ pinned Forever quest exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ 
+ The **likely quest start** references are a distinct section. They match a single Classic-DB quest starter against the same Forever quest ID, title and level, and use an independent observed position for that exact entity. Native and checked start sources take priority. The relationships come from the pinned CMaNGOS Classic-DB SQL under GPL-3.0-only (see ClassicDB.LICENSE.md and ClassicDB.COPYRIGHT.md); observed Forever locations and names remain attributed to Efficient Games under CC BY 4.0. Rebuild with `node tools/import-classic-start-references.cjs classic.sql.gz forever-npc-exports NQT`. This does not turn a historical reference into a recorded Forever offer or a turn-in.
+ NQTDB is an internal NQT catalog, not a second addon or a Questie dependency. The supplemental records in NQTDB.lua adapt [Efficient Games Forever observations](https://github.com/JIVESCORP/eg-link-output-wowf/tree/c1bf99bc2835bbe1b2dad82fb99f994c0cfffe33/data/wowf) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). They include quest interaction points, quest-item uses with observed progress, and outdoor positions where quest objective progress was recorded. Route destinations use these observations only when native pins are missing and held quest requirements match. They are approach points, not a terrain or transportation graph.
+@@ -470,9 +470,9 @@ In Classes → Pet health, enter one or more exact friendly pet names (separated
+ 
+ ### Quest routing and bag shortcuts
+ 
+-With routing on, Rank Quest can suggest a discovered flight connection or a verified Riverglades ferry crossing. Speak to a flight master normally to learn the available connections. NQT suggests transport, but never books or boards it.
++With routing on, Nexus Quest can suggest a discovered flight connection or a verified Riverglades ferry crossing. Speak to a flight master normally to learn the available connections. NQT suggests transport, but never books or boards it.
+ 
+-Shift-right-click a quest item in your bags to filter Rank Quest to matching active quests. Ctrl-right-click still toggles an exact item lock.
++Shift-right-click a quest item in your bags to filter Nexus Quest to matching active quests. Ctrl-right-click still toggles an exact item lock.
+ 
+ ### Overhead service icons
+ 
+@@ -480,67 +480,67 @@ Left-click an overhead vendor or trainer icon out of combat to target the matchi
+ 
+ ### Independent quest selection and routing
+ 
+-**Routing Engine** in Rank Quest settings is separate from **Automatically focus the closest quest**. Turning the engine off cancels walking calculations and route polling and releases decoded route and projection caches without changing quest selection. Leave the engine on for manual pins or quests, even with automatic focus disabled. The stock waypoint control remains available when the map supports it. Optional HUDs and nameplate settings no longer keep their high-frequency callbacks active while disabled.
++**Routing Engine** in Nexus Quest settings is separate from **Automatically focus the closest quest**. Turning the engine off cancels walking calculations and route polling and releases decoded route and projection caches without changing quest selection. Leave the engine on for manual pins or quests, even with automatic focus disabled. The stock waypoint control remains available when the map supports it. Optional HUDs and nameplate settings no longer keep their high-frequency callbacks active while disabled.
+ 
+ To diagnose a visible stutter, use `/nqt perf start`, play the same route or move through the same area, then use `/nqt perf stop`. Peak module time and call counts are local to your game. Compare the same situation with the feature off and on; total frame rate also depends on WoW and any other addons.
+ 
+ ### Active supplemental quest tools
+ 
+-Rank Quest rechecks live quest status before offering or using an addon-supplied quest-item button. Reported failed, disabled, completed, unheld, or unreadable quest states cannot leave an old optional button armed. The explicit Blizzard quest-item slot, a verified current quest log fallback while the held result loads, prior completion of repeatable quests, and native combat handling are unchanged. Item evidence remains tied to supported Forever quest and item observations.
++Nexus Quest rechecks live quest status before offering or using an addon-supplied quest-item button. Reported failed, disabled, completed, unheld, or unreadable quest states cannot leave an old optional button armed. The explicit Blizzard quest-item slot, a verified current quest log fallback while the held result loads, prior completion of repeatable quests, and native combat handling are unchanged. Item evidence remains tied to supported Forever quest and item observations.
+ 
+ ### Exact quest NPC actions
+ 
+ For an unfinished objective, the NPC shortcut is only active while the live quest still allows that action. In Standing Our Ground the follow shortcut uses Aamelia Windfield after the preceding conversation is credited. The matching Alliance Metzen rescue offers an exact nearby-unit shortcut alongside the existing reindeer dust control. These are manual targeting actions, not automatic movement, interactions, casts, markings, or pings for those two exact shortcuts. Quest evidence adapts [Efficient Games' pinned Forever quest templates](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ 
+-### Rank Quest physical hand-ins
++### Nexus Quest physical hand-ins
+ 
+ Exact ready-stage descriptions distinguish physical hand-ins that look alike: the same-titled Dalson keys open different objects, the two slime samples belong to different quests, and the cauldron key and bottle must match the named farm. The Stalvan step with packed Flintridge possessions names the Sealed Crate in Stormwind. The respective object-take records come from [pinned Efficient Games Forever data](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), on the verified builds only. No added pins or automatic object use.
+ 
+ Ready personal quests may show how to finish at a chest, grave, console, cauldron or another physical object. Instructions adapt [Efficient Games](https://efficient.games) original native quest text and object-role observations ([pinned WoW Forever export](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) and established endpoint references above. No new coordinates or character actions are supplied by these directions.
+ 
+-### Rank Quest field action credits
++### Nexus Quest field action credits
+ 
+ For verified held Alterac Valley, Arathi Basin, and holiday quests, a plain event counter can explain the actual action: assault the correct flag, defeat a mine's leader, check a named landmark, use reindeer dust, or launch the right kind of fireworks. It does not queue, use items, select enemies, or imply a holiday is currently active. These instructions adapt [Efficient Games’ pinned WoW Forever templates](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ 
+ Selected live Forever field counters can show practical authored directions alongside their original objective. These are not new targets, coordinates, drop sources, or progression overrides. Exact objective and quest-template witnesses from [Efficient Games](https://efficient.games) ([pinned WoW Forever dataset](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)); directions adapt consistent English native quest text for the matching client builds.
+ 
+-For current active Craftsman's Writs, Rank Quest can show the observed game quest-marker area before the requested goods are finished and remind you to carry the matching writ for normal delivery. A missing-writ warning requires matching native objective progress and a bags-only count; it doesn't change the game's Ready status or the separate Already Completed overlay. Source: [Blizzard's December 8 Forever hotfixes](https://news.blizzard.com/en-us/article/24315281/wow-forever-hotfixes-december-8-2026) and the pinned [Forever 71346 native quest templates](https://github.com/JIVESCORP/eg-link-output-wowf/blob/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346/quests.enUS.json) (Efficient Games, CC BY 4.0).
++For current active Craftsman's Writs, Nexus Quest can show the observed game quest-marker area before the requested goods are finished and remind you to carry the matching writ for normal delivery. A missing-writ warning requires matching native objective progress and a bags-only count; it doesn't change the game's Ready status or the separate Already Completed overlay. Source: [Blizzard's December 8 Forever hotfixes](https://news.blizzard.com/en-us/article/24315281/wow-forever-hotfixes-december-8-2026) and the pinned [Forever 71346 native quest templates](https://github.com/JIVESCORP/eg-link-output-wowf/blob/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346/quests.enUS.json) (Efficient Games, CC BY 4.0).
+ 
+-Rank Quest also distinguishes selected exact manual scene credits from kill counters: heal and fortify, speak and wait, release or bring someone back, and turn in a shipment or completed writ. A matched native scene keeps its own progress, current quest identity, valid role and allowed build; unrelated combat or collectible rows retain existing targets and choices. Nothing acts for you.
++Nexus Quest also distinguishes selected exact manual scene credits from kill counters: heal and fortify, speak and wait, release or bring someone back, and turn in a shipment or completed writ. A matched native scene keeps its own progress, current quest identity, valid role and allowed build; unrelated combat or collectible rows retain existing targets and choices. Nothing acts for you.
+ 
+-Rank Quest also guides eleven exact Forsaken item pickups through Tirisfal, Silverpine and Hillsbrad, including the Shadowvale root cellar, Pyrewood Village Inn and Nethander Stead. The notes match the held item objective with a recorded object pickup and the native directions. They leave other existing sources intact and do not turn an object observation into a drop chance or a walking route.
++Nexus Quest also guides eleven exact Forsaken item pickups through Tirisfal, Silverpine and Hillsbrad, including the Shadowvale root cellar, Pyrewood Village Inn and Nethander Stead. The notes match the held item objective with a recorded object pickup and the native directions. They leave other existing sources intact and do not turn an object observation into a drop chance or a walking route.
+ 
+-Across the eastern countryside, Rank Quest describes 34 more verified object-pickup objectives in 26 quests, including the exact Lake Everstill chest, Whelgar's four fragments, and separate supplies at Stonewatch. It keeps the unchanged item counters and any existing corpse alternatives. The hints require a matching held objective; they are read-only and make no claim about odds, availability, or a walkable route.
++Across the eastern countryside, Nexus Quest describes 34 more verified object-pickup objectives in 26 quests, including the exact Lake Everstill chest, Whelgar's four fragments, and separate supplies at Stonewatch. It keeps the unchanged item counters and any existing corpse alternatives. The hints require a matching held objective; they are read-only and make no claim about odds, availability, or a walkable route.
+ 
+-On supported Forever 71346 held hunt quests, Rank Quest can show the recorded landmark for the matching unfinished creature counter. For example, the successive Worgen in the Woods quests name different search areas, and the Shen’dar bandit hunt points to the waterfall cave. This is the original quest’s field direction, not a live spawn, pin, new target shortcut, or route. Adapted from [Efficient Games’ pinned Forever quest and creature observations](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
++On supported Forever 71346 held hunt quests, Nexus Quest can show the recorded landmark for the matching unfinished creature counter. For example, the successive Worgen in the Woods quests name different search areas, and the Shen’dar bandit hunt points to the waterfall cave. This is the original quest’s field direction, not a live spawn, pin, new target shortcut, or route. Adapted from [Efficient Games’ pinned Forever quest and creature observations](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ 
+-An active Hunter class lesson can name the exact creature for that quest's Taming Rod, the return trainer, or the next pet-training contact when the game provides no usable directions. The note checks the separately supplied rod only in bags. Carrying the rod does not indicate the tame is complete, and Rank Quest does not use it, target the creature, or change the game's existing quest item button. The directions adapt [Efficient Games’ pinned Forever quest and item-use exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
++An active Hunter class lesson can name the exact creature for that quest's Taming Rod, the return trainer, or the next pet-training contact when the game provides no usable directions. The note checks the separately supplied rod only in bags. Carrying the rod does not indicate the tame is complete, and Nexus Quest does not use it, target the creature, or change the game's existing quest item button. The directions adapt [Efficient Games’ pinned Forever quest and item-use exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ 
+-On verified Forever 71346 Shaman, Druid and Warlock quests, Rank Quest names the manual rite, fountain, summoning circle, or training contact needed by the exact held branch. Current counters can advance the instruction from finding or confronting to using or making the offering. No change to targeting, casting, quest completion, map pins, timers or pathing. These directions adapt the [pinned Efficient Games Forever native quest export](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
++On verified Forever 71346 Shaman, Druid and Warlock quests, Nexus Quest names the manual rite, fountain, summoning circle, or training contact needed by the exact held branch. Current counters can advance the instruction from finding or confronting to using or making the offering. No change to targeting, casting, quest completion, map pins, timers or pathing. These directions adapt the [pinned Efficient Games Forever native quest export](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ 
+ ### In-world native combat objectives
+ 
+-Rank Quest warns when a verified unfinished quest step needs a tool that is not in the player's bags. It uses recorded quest-conditioned item use tied to the exact native step, or the same unchanged step and native supplied item on supported builds. The note clears when the tool is carried or the linked step is checked, and does not count bank items or guess that unavailable bag data means missing. This does not use items, add target buttons, or promise where a replacement can be found. Sources: [Efficient Games' pinned Forever quest and item-use exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
++Nexus Quest warns when a verified unfinished quest step needs a tool that is not in the player's bags. It uses recorded quest-conditioned item use tied to the exact native step, or the same unchanged step and native supplied item on supported builds. The note clears when the tool is carried or the linked step is checked, and does not count bank items or guess that unavailable bag data means missing. This does not use items, add target buttons, or promise where a replacement can be found. Sources: [Efficient Games' pinned Forever quest and item-use exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ 
+ Nearby Services recognizes additional exact training menus on supported Forever builds, including actual class skills, trade skills, riding, pet training, and portals. A recorded menu identifies the service, not whether your character meets the skill or level requirements. Search combines multiple samples of the same trainer and keeps separate NPCs that merely share a name. Additional trainer and faction/location witnesses adapt the [pinned Efficient Games Forever exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ 
+ The orange objective badge and unit tooltip cover additional exact active outdoor kill targets. The native typed quest and objective, originally named kill target, independently observed creature ID and quest chart have to agree; the unit must actually be attackable. These are progress markers for units already visible, not new map positions, targeting macros or drop rates. Sources: [Efficient Games](https://efficient.games) [Forever quest and creature observations](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ 
+-The Rank Quest quest-item button hover shows the exact use context when a recorded tool is carried and the corresponding snapshotted objective is still active. For verified finished uses, supplementary buttons are removed without overriding Blizzard’s active quest-item slot. Instructions and their exact item/quest records adapt the [pinned Efficient Games Forever observations](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). No automatic quest item use or target selection.
++The Nexus Quest quest-item button hover shows the exact use context when a recorded tool is carried and the corresponding snapshotted objective is still active. For verified finished uses, supplementary buttons are removed without overriding Blizzard’s active quest-item slot. Instructions and their exact item/quest records adapt the [pinned Efficient Games Forever observations](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). No automatic quest item use or target selection.
+ 
+-Rank Quest can show the exact name to look for on certain held Forever world-object objectives, such as **Mound of Dirt** for the Scythe of Elune or **Ashen Soil** in the loyalist camp. The existing directions identify the correct location when several objects share that name. These notes do not add a target or waypoint. Source: [Efficient Games Forever 71346](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346) (CC BY 4.0).
++Nexus Quest can show the exact name to look for on certain held Forever world-object objectives, such as **Mound of Dirt** for the Scythe of Elune or **Ashen Soil** in the loyalist camp. The existing directions identify the correct location when several objects share that name. These notes do not add a target or waypoint. Source: [Efficient Games Forever 71346](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346) (CC BY 4.0).
+ 
+-Active Rank Quest can show the exact minimum live standing for additional verified centaur, Zandalar, Defilers, Timbermaw and Argent Dawn quest objectives. For example, the Magram and Gelkis versions of **Valley of Bones** show their own faction, and the Revered Argent Dawn version of the Naxxramas attunement is kept separate from its other quest IDs. Standing is read from the client, not adjusted by the addon; an unreadable standing or a changed scale is not a guessed point count. This does not claim a raid or quest is available. Native requirement references: [Efficient Games Forever quest exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf) (CC BY 4.0).
++Active Nexus Quest can show the exact minimum live standing for additional verified centaur, Zandalar, Defilers, Timbermaw and Argent Dawn quest objectives. For example, the Magram and Gelkis versions of **Valley of Bones** show their own faction, and the Revered Argent Dawn version of the Naxxramas attunement is kept separate from its other quest IDs. Standing is read from the client, not adjusted by the addon; an unreadable standing or a changed scale is not a guessed point count. This does not claim a raid or quest is available. Native requirement references: [Efficient Games Forever quest exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf) (CC BY 4.0).
+ 
+-Rank Quest shows verified preparation beside specific unfinished combat objectives, including the Temporal Displacer at Andorhal's silos, the Staff of the Mountain before fighting Ve'han, and the Brazier of Beckoning for the exact Valthalak-chain boss. Named location notes distinguish Legashi Stronghold and Mount Hyjal when the native data supports them. The directions do not summon a boss, change buttons or macros, or claim a spawn or route. Source: [Efficient Games' pinned Forever 71346 native quest records](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346) (CC BY 4.0).
++Nexus Quest shows verified preparation beside specific unfinished combat objectives, including the Temporal Displacer at Andorhal's silos, the Staff of the Mountain before fighting Ve'han, and the Brazier of Beckoning for the exact Valthalak-chain boss. Named location notes distinguish Legashi Stronghold and Mount Hyjal when the native data supports them. The directions do not summon a boss, change buttons or macros, or claim a spawn or route. Source: [Efficient Games' pinned Forever 71346 native quest records](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346) (CC BY 4.0).
+ 
+-### Rank Quest additional loot sources
++### Nexus Quest additional loot sources
+ 
+ Current **Recorded material sources** also lists positively observed sources for supported ordinary ingredients and cloth objectives. Cloth donation variants can share the same observed source records; they are not fresh samples. The exact client build, capture dates, creature, observed zone and solo or party count are shown, with no estimates of drop chances or changes to manual target options. Source: [Efficient Games Forever 71346, Dec 9–12, 2026](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346) (CC BY 4.0).
+ 
+ Hover the creature's portrait (or its entry under the extra targets button) to see its already-recorded exact same-mode Forever sample when the previous tooltip had only historical information or none. The same **Recent creature observations** panel remains available; current observations do not create a new target or claim a drop chance. Same-named alternatives without a resolved NPC ID still retain their separately labeled records in that panel.
+ 
+-Rank Quest shows additional exact **Recorded object sources** for current held item objectives, with the named object and its observed solo or party opening sample. Source: [Efficient Games Forever 71346, Dec 9–12, 2026](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346) (CC BY 4.0). The sample is not a drop chance, spawn promise or route. Existing receipts retain their dates and mode.
++Nexus Quest shows additional exact **Recorded object sources** for current held item objectives, with the named object and its observed solo or party opening sample. Source: [Efficient Games Forever 71346, Dec 9–12, 2026](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346) (CC BY 4.0). The sample is not a drop chance, spawn promise or route. Existing receipts retain their dates and mode.
+ 
+ 
+ An exact corpse observation with too few opened loots appears as a recorded source on the existing creature hover, not as an estimated drop rate. For a few objectives whose older observations cannot be represented by a unique target portrait, hover **More recorded loot sources** to see the named source and its original build/mode/counts separately. Neither display changes the target list or your route. Data adapts the [pinned Efficient Games Forever observations](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+@@ -559,43 +559,43 @@ A verified carry-only follow-up now names its own delivery rather than passing o
+ 
+ An orange badge and unit tooltip can also identify observed creature loot for the exact item a held outdoor quest still needs. The source is matched to the live objective, hostile creature, chart, supported Forever build, faction and solo/group observation. Finishing that item counter removes its hint. This does not imply a guaranteed drop, drop percentage, exclusive source, known spawn point, automatic target, or complete route. Quest-chest, pickpocket, gathering, summoning and other scripted stages are not ordinary corpse loot here. Sources: [Efficient Games](https://efficient.games) [Forever observations](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ 
+-### Rank Quest costs
++### Nexus Quest costs
+ 
+-If a held quest requires gold, silver or copper, Rank Quest shows the exact amount the game currently asks for and what you are short, if anything. The value updates when your character's money changes. Rank Quest never spends anything and does not infer a cost from quest text or reward data.
++If a held quest requires gold, silver or copper, Nexus Quest shows the exact amount the game currently asks for and what you are short, if anything. The value updates when your character's money changes. Nexus Quest never spends anything and does not infer a cost from quest text or reward data.
+ 
+-### Rank Quest timers
++### Nexus Quest timers
+ 
+-When the game reports a running timer for a quest you hold, Rank Quest shows the remaining time beside its title, without removing the XP label. The timer is also labeled in the row tooltip. It stops updating when the quest is complete, failed, no longer on screen, or Rank Quest is hidden or disabled. An authored time window in the Level Guide is only advance notice, not a started timer or an estimate of time remaining.
++When the game reports a running timer for a quest you hold, Nexus Quest shows the remaining time beside its title, without removing the XP label. The timer is also labeled in the row tooltip. It stops updating when the quest is complete, failed, no longer on screen, or Nexus Quest is hidden or disabled. An authored time window in the Level Guide is only advance notice, not a started timer or an estimate of time remaining.
+ 
+-### Rank Quest acquisition steps
++### Nexus Quest acquisition steps
+ 
+ Held item objectives can give exact native search or preparation instructions: which of multiple tablets is in which ruin, which barrels to inspect, a collection stage that happens after defeating an enemy, or a different area than the quest giver. These notes distinguish the intended gathering action from ordinary creature loot. They do not add drop rates, automated actions, or coordinates. Sources: [Efficient Games](https://efficient.games) [Forever quest exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ 
+-### Rank Quest item search directions
++### Nexus Quest item search directions
+ 
+-Rank Quest can show a separate **Field directions** line for exact unfinished b71346 objectives, such as the Raven Hill mausoleum, the correct regions for the Test of Skulls, Gustberry Lowlands and Dragonmaw Retreat. These are adapted from matched English quest instructions and same-build observed objective progress from [Efficient Games](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). They are not recorded spawns, map pins, loot rates, or paths. The setup keeps existing target actions and sampled loot unchanged.
++Nexus Quest can show a separate **Field directions** line for exact unfinished b71346 objectives, such as the Raven Hill mausoleum, the correct regions for the Test of Skulls, Gustberry Lowlands and Dragonmaw Retreat. These are adapted from matched English quest instructions and same-build observed objective progress from [Efficient Games](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). They are not recorded spawns, map pins, loot rates, or paths. The setup keeps existing target actions and sampled loot unchanged.
+ 
+-Rank Quest adds exact **item-source landmarks** such as the Tower of Ilgalar (not the Tower of Azora hand-in), the cave west of Thendal Grove, and the three separate Hydra's Head locations. The directions belong to the matching held, unfinished item objective on Forever build 71346 and do not move any target, route, or map pin. Native quest directions and independently witnessed sources: [Efficient Games Forever 71346](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346) (CC BY 4.0). No new drop rates are published.
++Nexus Quest adds exact **item-source landmarks** such as the Tower of Ilgalar (not the Tower of Azora hand-in), the cave west of Thendal Grove, and the three separate Hydra's Head locations. The directions belong to the matching held, unfinished item objective on Forever build 71346 and do not move any target, route, or map pin. Native quest directions and independently witnessed sources: [Efficient Games Forever 71346](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346) (CC BY 4.0). No new drop rates are published.
+ 
+ Additional confirmed held objectives give the exact lake, cave, farmhouse, grove, or camp when only a bare item counter or generic pickup was shown. Others distinguish filling a water tube or sampling a defeated ooze from looting an ordinary drop. Existing creature and object choices remain intact. These directions use [Efficient Games' pinned Forever quest templates](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); they do not add waypoints or claim odds.
+ 
+ Exact live item objectives can show the search area or access method from their own quest. These descriptions do not add coordinates, automatic routes, source NPCs, or drop rates. Authored directions adapt [Efficient Games](https://efficient.games) Forever English client observations ([pinned data](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
+ 
+-Rank Quest can show **Recorded material sources** for exact held cooking and ingredient objectives. Each observed creature, region, Forever build, and solo or party loot-window count is shown separately. Older observations are labeled. These are ordinary materials, not quest-only drops, per-kill chances, new targets, or routes. Adapted from the [pinned Efficient Games Forever captures](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
++Nexus Quest can show **Recorded material sources** for exact held cooking and ingredient objectives. Each observed creature, region, Forever build, and solo or party loot-window count is shown separately. Older observations are labeled. These are ordinary materials, not quest-only drops, per-kill chances, new targets, or routes. Adapted from the [pinned Efficient Games Forever captures](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ 
+-Rank Quest checks your bags for selected required supplies before displaying an unfinished outdoor object's next action. If the carried count cannot be read it keeps the original directions. A key or previously recovered quest material already in your bags can point straight to the next cage, grave, or rubbing; a positive count does not promise enough charges or items for every remaining objective. Existing item buttons remain the player's choice. Native quest/item/object identity and method adapt [Efficient Games' pinned Forever quest exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
++Nexus Quest checks your bags for selected required supplies before displaying an unfinished outdoor object's next action. If the carried count cannot be read it keeps the original directions. A key or previously recovered quest material already in your bags can point straight to the next cage, grave, or rubbing; a positive count does not promise enough charges or items for every remaining objective. Existing item buttons remain the player's choice. Native quest/item/object identity and method adapt [Efficient Games' pinned Forever quest exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ 
+-Rank Quest keeps addon-supplied item buttons tied to the confirmed stage of the Valthalak chain. Gear and preparation hand-ins do not offer unrelated amulet-use buttons; a summoning brazier retires only once all its recorded encounter counters are complete. The final quest separates the summon from the amulet's use on the defeated boss. The client's own quest-item button remains unchanged. Stage facts adapt [Efficient Games' pinned Forever quest templates](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
++Nexus Quest keeps addon-supplied item buttons tied to the confirmed stage of the Valthalak chain. Gear and preparation hand-ins do not offer unrelated amulet-use buttons; a summoning brazier retires only once all its recorded encounter counters are complete. The final quest separates the summon from the amulet's use on the defeated boss. The client's own quest-item button remains unchanged. Stage facts adapt [Efficient Games' pinned Forever quest templates](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ 
+-For matched held Forever quests, Rank Quest gives collection directions for Gaffer Jacks, the two Winter Frontier Fishery quests, Robes of Arcana, the two Luminous Residue quests and the three Undercity ingredients in Unending Torment. These reference native quest directions, not guaranteed vendor stock, current fishing season, or drop rates. Existing vendor, loot-source, and supplied-item actions are unchanged. Directions adapt [Efficient Games’ pinned English Forever quest templates](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
++For matched held Forever quests, Nexus Quest gives collection directions for Gaffer Jacks, the two Winter Frontier Fishery quests, Robes of Arcana, the two Luminous Residue quests and the three Undercity ingredients in Unending Torment. These reference native quest directions, not guaranteed vendor stock, current fishing season, or drop rates. Existing vendor, loot-source, and supplied-item actions are unchanged. Directions adapt [Efficient Games’ pinned English Forever quest templates](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ 
+-Rank Quest can explain held class introduction letters, notes, scrolls, and sigils while you carry the matching item. It names the trainer and recorded landmark if WoW doesn't already name the recipient; checking the letter is a reading suggestion, not a new requirement. The note does not add a map point, activate an item, or alter a confirmed hand-in. Directions adapt [Efficient Games' pinned English Forever templates](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
++Nexus Quest can explain held class introduction letters, notes, scrolls, and sigils while you carry the matching item. It names the trainer and recorded landmark if WoW doesn't already name the recipient; checking the letter is a reading suggestion, not a new requirement. The note does not add a map point, activate an item, or alter a confirmed hand-in. Directions adapt [Efficient Games' pinned English Forever templates](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ 
+-Rank Quest source hovers can show **Other mode only** for an exact creature and unfinished quest item when no matching observation can be shown for your current solo or party context. The label keeps the original mode, build, item slots, and opened loot windows. It is comparison evidence, never a rate for your current party or a chance per kill. Unverified client builds or unknown party state do not show these samples. Existing source choices and same-mode priority stay unchanged.
++Nexus Quest source hovers can show **Other mode only** for an exact creature and unfinished quest item when no matching observation can be shown for your current solo or party context. The label keeps the original mode, build, item slots, and opened loot windows. It is comparison evidence, never a rate for your current party or a chance per kill. Unverified client builds or unknown party state do not show these samples. Existing source choices and same-mode priority stay unchanged.
+ 
+-Rank Quest gives the recorded landmark for each of sixteen outdoor Midsummer flames when its exact native quest is already held. It also restores the Wyrmbog egg direction on supported Forever clients: The Brood of Onyxia is an outdoor quest in southern Dustwallow, not an Onyxia raid. These instructions do not create map pins, add combat or drop sources, or predict the holiday schedule. Adapted from [Efficient Games' pinned English Forever quest templates](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
++Nexus Quest gives the recorded landmark for each of sixteen outdoor Midsummer flames when its exact native quest is already held. It also restores the Wyrmbog egg direction on supported Forever clients: The Brood of Onyxia is an outdoor quest in southern Dustwallow, not an Onyxia raid. These instructions do not create map pins, add combat or drop sources, or predict the holiday schedule. Adapted from [Efficient Games' pinned English Forever quest templates](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ 
+-Rank Quest shows the recorded manual action for selected unfinished field counters that otherwise show only a credit label. Examples include using the Beacon Torch in an Andorhal tower doorway, filling an explorer's map at Shaper's Terrace landmarks, and placing a Sentinel Owl at the appropriate Darnassus landmark. Exact faction versions of the Arathi Basin and Silithyst objectives show their own location or turn-in contact. These are non-clickable notes; their existing targeting, native counters and controls stay unchanged.
++Nexus Quest shows the recorded manual action for selected unfinished field counters that otherwise show only a credit label. Examples include using the Beacon Torch in an Andorhal tower doorway, filling an explorer's map at Shaper's Terrace landmarks, and placing a Sentinel Owl at the appropriate Darnassus landmark. Exact faction versions of the Arathi Basin and Silithyst objectives show their own location or turn-in contact. These are non-clickable notes; their existing targeting, native counters and controls stay unchanged.
+ 
+ Sources: [Efficient Games Forever English quest exports, builds 71139/71309/71346 and recorded 71346 gossip](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Notes paraphrase the matching objective template and, for Ayessa and Elaadrin's recruitment, their exact observed gossip. No coordinates, loot odds or current event availability are inferred.
+ The orange world quest badge and unit hover include more exact active outdoor combat objectives seen on Forever build 71346, including Nightbane in Duskwood, the Mosshide near Dun Algaz, the Tarnished in Tirisfal, and targets in the Shen'dar Highlands. A native player-map change now retires the departed chart's badge and hover clues and shows existing clues as soon as the current chart is verified, without waiting for a quest update or adding a background scan. The hover keeps the native progress and adds the verified area clue where the quest names one. Recognizes only the matching live creature and unfinished native objective on a witnessed chart; no new route, automatic target, or drop estimate.
+@@ -604,29 +604,29 @@ For this added cohort, exact English quest and creature identities plus same-cha
+ 
+ World unit hover now labels verified next conversations and mount inspections for certain unfinished Forever b71346 quests, including the Elders, Bandarion Keep, Shen'dar Village, and faction capital contacts. The teal line appears for the specific live friendly creature in the observed outdoor chart, not on friendly nameplates or attackable targets. It disappears when you finish that objective. No automatic interaction, route or loot estimate. Uses [Efficient Games' current native quest export](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346) and [exact current/older Forever creature sightings](https://github.com/JIVESCORP/eg-link-output-wowf/tree/c1bf99bc2835bbe1b2dad82fb99f994c0cfffe33/data/wowf), both [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ 
+-For selected active **Forever b71346** quests, Rank Quest explains how to use a supplied tool to finish the exact pending objective. This includes wards, water samples, required reagents, and golem activation. Each instruction disappears when its objective completes; the note does not check bag possession, press the item, target enemies, or draw a route. The data adapts [Efficient Games’ pinned native quest export](https://github.com/JIVESCORP/eg-link-output-wowf/blob/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346/quests.enUS.json), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
++For selected active **Forever b71346** quests, Nexus Quest explains how to use a supplied tool to finish the exact pending objective. This includes wards, water samples, required reagents, and golem activation. Each instruction disappears when its objective completes; the note does not check bag possession, press the item, target enemies, or draw a route. The data adapts [Efficient Games’ pinned native quest export](https://github.com/JIVESCORP/eg-link-output-wowf/blob/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346/quests.enUS.json), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ 
+-Rank Quest shows the exact recipient for selected single-item deliveries before the client marks the quest ready. Readable bag-only counts distinguish a carried item from one not in your bags; no inventory claim is made when that count is unavailable. Existing Ready to Turn In behavior, objectives, and tracking are unchanged. Recipient and item matches use [Efficient Games’ pinned native Forever b71346 exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
++Nexus Quest shows the exact recipient for selected single-item deliveries before the client marks the quest ready. Readable bag-only counts distinguish a carried item from one not in your bags; no inventory claim is made when that count is unavailable. Existing Ready to Turn In behavior, objectives, and tracking are unchanged. Recipient and item matches use [Efficient Games’ pinned native Forever b71346 exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ 
+-Rank Quest adds passive instructions for selected exact unfinished Forever b71346 scouting triggers and training criteria. It shows what to inspect or which ability the quest asks the player to use, with no coordinates, key presses, combat actions, PvP queue, or assumption that a seasonal quest is available. Source: [Efficient Games’ pin for the current exact English native quest templates](https://github.com/JIVESCORP/eg-link-output-wowf/blob/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346/quests.enUS.json), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
++Nexus Quest adds passive instructions for selected exact unfinished Forever b71346 scouting triggers and training criteria. It shows what to inspect or which ability the quest asks the player to use, with no coordinates, key presses, combat actions, PvP queue, or assumption that a seasonal quest is available. Source: [Efficient Games’ pin for the current exact English native quest templates](https://github.com/JIVESCORP/eg-link-output-wowf/blob/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346/quests.enUS.json), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ 
+-Rank Quest names selected world objects listed for the exact unfinished quest item in **Forever b71346**. These notes use the matching native quest and world-object templates, not corpse assumptions, map pins, open counts, live object guarantees, or drop percentages. They disappear when the counter is satisfied or WoW marks the quest ready and do not change existing targeting or loot evidence. Source: [Efficient Games’ pinned Forever b71346 quest and object exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
++Nexus Quest names selected world objects listed for the exact unfinished quest item in **Forever b71346**. These notes use the matching native quest and world-object templates, not corpse assumptions, map pins, open counts, live object guarantees, or drop percentages. They disappear when the counter is satisfied or WoW marks the quest ready and do not change existing targeting or loot evidence. Source: [Efficient Games’ pinned Forever b71346 quest and object exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ 
+-Rank Quest can show selected creature names that the Forever b71346 client lists for the exact unfinished quest item, including the owls for Wicked Wisdom and the Frostmane troll for Call of Earth. Listed sources are separate from recorded loot samples and do not confirm a spawn, chance, or new target. Existing creature portraits and controls remain unchanged. Data from [Efficient Games](https://efficient.games), [pinned Forever client exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
++Nexus Quest can show selected creature names that the Forever b71346 client lists for the exact unfinished quest item, including the owls for Wicked Wisdom and the Frostmane troll for Call of Earth. Listed sources are separate from recorded loot samples and do not confirm a spawn, chance, or new target. Existing creature portraits and controls remain unchanged. Data from [Efficient Games](https://efficient.games), [pinned Forever client exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ 
+-Rank Quest can name observed dungeon sources for selected unfinished gear and material objectives (including Shadowcraft, Wildheart, Magister's and Elements pieces). These are recorded group-roll observations in the named encounter on Forever build 71346, not drop rates, guarantees, or new targets. Other verified sources and existing actions stay available. Data from [Efficient Games](https://efficient.games), [pinned Forever export](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); matched to the exact held quest objective.
++Nexus Quest can name observed dungeon sources for selected unfinished gear and material objectives (including Shadowcraft, Wildheart, Magister's and Elements pieces). These are recorded group-roll observations in the named encounter on Forever build 71346, not drop rates, guarantees, or new targets. Other verified sources and existing actions stay available. Data from [Efficient Games](https://efficient.games), [pinned Forever export](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); matched to the exact held quest objective.
+ 
+-Hover the text of an unfinished Rank Quest item objective, or its first creature portrait, to see the same verified loot evidence for that named creature. The tooltip keeps the original build, solo or party context, and opened-loot counts and labels any other-mode evidence as a comparison. This adds no new loot samples, rates, targets, or routes.
++Hover the text of an unfinished Nexus Quest item objective, or its first creature portrait, to see the same verified loot evidence for that named creature. The tooltip keeps the original build, solo or party context, and opened-loot counts and labels any other-mode evidence as a comparison. This adds no new loot samples, rates, targets, or routes.
+ 
+-Existing Rank Quest creature portraits and their combat objective text now show the recorded combat area on hover when the current held objective and actor match verified Forever evidence. Named landmarks are shown when that exact record has one. The area describes where the objective was witnessed, not the player's position, a live spawn, or a new waypoint. It stays separate from loot observations, and no targeting action changes. Source: existing exact archived English quest, creature and chart data from [Efficient Games Forever](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
++Existing Nexus Quest creature portraits and their combat objective text now show the recorded combat area on hover when the current held objective and actor match verified Forever evidence. Named landmarks are shown when that exact record has one. The area describes where the objective was witnessed, not the player's position, a live spawn, or a new waypoint. It stays separate from loot observations, and no targeting action changes. Source: existing exact archived English quest, creature and chart data from [Efficient Games Forever](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ 
+-Rank Quest can show the recorded encounter setup beside an unfinished Forever objective. Summon, bait, trap and transformation steps describe the exact native quest instructions, not an automatically targeted creature, guaranteed drop, route, or proof that a required tool is already in the player's bags. Source: [Efficient Games Forever 1.60.1.71346 native quest records](https://github.com/JIVESCORP/eg-link-output-wowf/blob/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346/quests.enUS.json), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
++Nexus Quest can show the recorded encounter setup beside an unfinished Forever objective. Summon, bait, trap and transformation steps describe the exact native quest instructions, not an automatically targeted creature, guaranteed drop, route, or proof that a required tool is already in the player's bags. Source: [Efficient Games Forever 1.60.1.71346 native quest records](https://github.com/JIVESCORP/eg-link-output-wowf/blob/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346/quests.enUS.json), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ 
+-Rank Quest adds passive tool directions for exact held Forever 71346 objectives: where to fill the four Crown of the Earth phials, how to collect the Xavian, Cliffspring and Eldarath samples, and when to use tools for documented dungeon and raid steps. The native quest/item templates from [Efficient Games](https://github.com/JIVESCORP/eg-link-output-wowf/blob/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346/quests.enUS.json) (CC BY 4.0) drive these notes. They do not claim the tool is in your bags, create a target or waypoint, or change loot rates.
++Nexus Quest adds passive tool directions for exact held Forever 71346 objectives: where to fill the four Crown of the Earth phials, how to collect the Xavian, Cliffspring and Eldarath samples, and when to use tools for documented dungeon and raid steps. The native quest/item templates from [Efficient Games](https://github.com/JIVESCORP/eg-link-output-wowf/blob/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346/quests.enUS.json) (CC BY 4.0) drive these notes. They do not claim the tool is in your bags, create a target or waypoint, or change loot rates.
+ 
+-Rank Quest's access clues identify what a documented key opens or where an unfinished objective's source is found, such as a particular shipwreck, chest, room or vault. They use the same exact Forever build and live quest/objective checks as encounter setup. A note does not pin a destination or claim a key is already carried or that a drop is guaranteed.
++Nexus Quest's access clues identify what a documented key opens or where an unfinished objective's source is found, such as a particular shipwreck, chest, room or vault. They use the same exact Forever build and live quest/objective checks as encounter setup. A note does not pin a destination or claim a key is already carried or that a drop is guaranteed.
+ 
+-For an exact observed quest-loot creature, its live unit tooltip can also show the recorded sample: item slots and the separately counted opened loot windows for that one quest, item, creature, build and mode. This is not a drop percentage or per-kill odds. Turn off Rank Quest's drop evidence setting to keep the orange marker and objective guidance without the sample line. These receipts reuse the pinned [Efficient Games Forever loot exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); they do not broaden source or item eligibility.
++For an exact observed quest-loot creature, its live unit tooltip can also show the recorded sample: item slots and the separately counted opened loot windows for that one quest, item, creature, build and mode. This is not a drop percentage or per-kill odds. Turn off Nexus Quest's drop evidence setting to keep the orange marker and objective guidance without the sample line. These receipts reuse the pinned [Efficient Games Forever loot exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); they do not broaden source or item eligibility.
+ 
+ The native Forever 71346 world quest marker and unit tooltip recognize additional directly observed creature sources for exact currently needed quest items in Durotar, Tirisfal, Arathi, Ashenvale, Zephras Isle and other verified outdoor charts. Includes the separate Prison Break In relics, The Damned's paws and wings, and observed Windsong and Al'Aketh sources. The new sources reuse the existing build/mode/quest/creature proof and receipt display; no new coordinates, automatic targeting, cross-mode or per-kill rate claims.
+ 
+@@ -634,9 +634,9 @@ Source: [Efficient Games' newer December 9–12 Forever 71346 snapshots](https:/
+ 
+ 
+ 
+-Rank Quest can show separate **Recorded Skinning sources** and **Recorded Mining sources** for an exact unfinished material objective. Hover to see the creature or ore deposit, the number of item slots, and the separately counted opened loot windows for that gathering method, Forever build, and solo or party mode. These ordinary-material observations do not count corpse loot or show a drop chance, required skill threshold, route or exclusive source. Sources: [Efficient Games Forever 71346 loot and trainer captures](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), CC BY 4.0.
++Nexus Quest can show separate **Recorded Skinning sources** and **Recorded Mining sources** for an exact unfinished material objective. Hover to see the creature or ore deposit, the number of item slots, and the separately counted opened loot windows for that gathering method, Forever build, and solo or party mode. These ordinary-material observations do not count corpse loot or show a drop chance, required skill threshold, route or exclusive source. Sources: [Efficient Games Forever 71346 loot and trainer captures](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), CC BY 4.0.
+ 
+-For nine exact Forever 71346 quest recipes, Rank Quest advances the existing tool instruction when all required items are verified in your bags. Bank items and unknown counts do not advance the step. This includes sealing a Felvine Shard, using the Skeleton Key Mold at Fire Plume Ridge, and the Heated Ancient Blade phase after Onyxia heats it. It doesn't claim the quest is Ready, predict a random crafting result, or use items for you. Source: [Efficient Games Forever quest and item evidence](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), CC BY 4.0.
++For nine exact Forever 71346 quest recipes, Nexus Quest advances the existing tool instruction when all required items are verified in your bags. Bank items and unknown counts do not advance the step. This includes sealing a Felvine Shard, using the Skeleton Key Mold at Fire Plume Ridge, and the Heated Ancient Blade phase after Onyxia heats it. It doesn't claim the quest is Ready, predict a random crafting result, or use items for you. Source: [Efficient Games Forever quest and item evidence](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), CC BY 4.0.
+ 
+ ### In-flight countdown (WoW Forever)
+ 
+diff --git a/NQT/Target.lua b/NQT/Target.lua
+index 7569591..92a4128 100644
+--- a/NQT/Target.lua
++++ b/NQT/Target.lua
+@@ -415,7 +415,7 @@ local function setName(value, partial, lock)
+     return true
+ end
+ 
+--- A Rank Quest click sets an exact saved name. It never acquires a unit,
++-- A Nexus Quest click sets an exact saved name. It never acquires a unit,
+ -- marks it, pings it, or unlocks a manually locked target.
+ function AT.SetQuestMobTarget(value)
+     if not enabled() then return false, "Auto Macro is disabled." end
