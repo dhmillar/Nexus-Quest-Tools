@@ -1,6 +1,6 @@
 local _,AT=...
 local driver,watching,paper
-local combatEvent,renderReceipt
+local combatEvent,renderReceipt,combatReopen
 local displays,items,requested={},{},{}
 local revision,queued=0,false
 local supportedBuilds={ [71139]=true,[71309]=true,[71346]=true }
@@ -873,7 +873,7 @@ local function gearOwner()
         and ch and shown(ch) and field(ch,"activeSubframe")=="PaperDollFrame"
         and paper==_G.PaperDollFrame and shown(paper) then return ch,AT.char,guid end
 end
-local function paintCombat(slotID)
+local function paintCombat(slotID,observeReopen)
     stopHover()
     local receipt=renderReceipt
     local ch,character,guid=gearOwner()
@@ -881,16 +881,18 @@ local function paintCombat(slotID)
     if not (receipt and (checkLevel or checkDetail) and ch and receipt.frame==ch and receipt.character==character
         and receipt.guid==guid and receipt.paper==paper and receipt.db==AT.db
         and receipt.level==checkLevel and receipt.detail==checkDetail) then hide();return end
-    local checked={}
+    local checked,geometryPending={},false
     local function sameSlot(ui)
         local ok=checked[ui]
         if ok~=nil then return ok end
         local rect=ui.combatRect
         local button,slot=visibleSlot(ui.token)
-        local now=button==ui.slot and slot==ui.slotID and rect and bounds(button)
-        local link=now and safe(GetInventoryItemLink,"player",slot)
+        local bound=button==ui.slot and slot==ui.slotID and rect
+        local now=bound and bounds(button)
+        local link=(now or observeReopen and bound) and safe(GetInventoryItemLink,"player",slot)
         ok=not not (now and link and link==ui.link and now.l==rect.l and now.r==rect.r
             and now.t==rect.t and now.b==rect.b and now.s==rect.s)
+        if observeReopen and link and link==ui.link and not ok then geometryPending=true end
         checked[ui]=ok
         return ok
     end
@@ -901,6 +903,7 @@ local function paintCombat(slotID)
             else ui.frame:Hide() end
         end
     end
+    return geometryPending
 end
 local function paint()
     local checkLevel,checkDetail=toggles()
@@ -1071,7 +1074,23 @@ local function attach()
     if panel~=paper then paper=panel;lastNoteLayout=nil;renderReceipt=nil;hide() end
     if panel and not hooked[panel] and not combat() and type(panel.HookScript)=="function" then
         panel:HookScript("OnShow",function()
-            if paper==panel then if combat() then paintCombat() else queue() end end
+            if paper~=panel then return end
+            if not combat() then queue();return end
+            local version,build=safe(GetBuildInfo)
+            local check=version=="1.60.1" and tonumber(build)==71542
+            local pending=paintCombat(nil,check)
+            if not pending or combatReopen or not (C_Timer and type(C_Timer.After)=="function") then return end
+            local receipt,rev=renderReceipt,revision
+            local token={}
+            combatReopen=token
+            -- One fresh read after the warm paper doll settles. Keep the
+            -- original lease, exact slots/links/bounds and no tooltip reads.
+            C_Timer.After(0,function()
+                if combatReopen~=token then return end
+                combatReopen=nil
+                if watching and revision==rev and paper==panel and renderReceipt==receipt
+                    and combat() and shown(panel) then paintCombat() end
+            end)
         end)
         panel:HookScript("OnSizeChanged",function()
             if paper==panel then
@@ -1081,7 +1100,7 @@ local function attach()
         end)
         panel:HookScript("OnHide",function()
             if paper==panel and watching then
-                revision=revision+1;queued=false;hide()
+                revision=revision+1;queued=false;combatReopen=nil;hide()
             end
         end)
         hooked[panel]=true
