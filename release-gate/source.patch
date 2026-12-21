@@ -1,31 +1,163 @@
-diff --git a/NQT/CharacterGear.lua b/NQT/CharacterGear.lua
-index 74ba9748a4e5d165ae472cd499af9da177ab741c..65f32c86e1165299f4647d711c02fbabcd0bd444 100644
---- a/NQT/CharacterGear.lua
-+++ b/NQT/CharacterGear.lua
-@@ -801,6 +801,13 @@ local function enchantData(slot,id,verifyAbsence,capture)
-     if not plain(info) or type(info)=="table" and not plain(info.id)
-         or reported~=nil and reported~=id then return nil,nil,true end
-     if type(lines)~="table" then return end
-+    -- An exactly typed current item with an explicitly empty line table
-+    -- proves no tooltip was rendered, not that no enchant exists. The
-+    -- existing exact equipped-link read may corroborate this pending packet.
-+    if capture and reported==id and field(info,"type")==0 and next(lines)==nil
-+        and plain(info.hyperlink) and info.hyperlink==nil and plain(info.guid) and info.guid==nil then
-+        return nil,nil,nil,nil,nil,true
+--- a/NQT/Quests.lua
++++ b/NQT/Quests.lua
+@@ -125,7 +125,10 @@
+ end
+ 
+ local function orderFamily(anchor)
+-    if runtime.orderOwner~=AT.char then runtime.orderOwner,runtime.orderFamilies=AT.char,{} end
++    local side=call(UnitFactionGroup,"player")
++    if runtime.orderOwner~=AT.char or runtime.orderSide~=side then
++        runtime.orderOwner,runtime.orderSide,runtime.orderFamilies=AT.char,side,{}
 +    end
-     local kinds=Enum and Enum.TooltipDataLineType
-     local ench,gem=field(kinds,"ItemEnchantmentPermanent"),field(kinds,"GemSocket")
-     local labels,seen={},{}
-diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index 44c1b100c950bd792e21e6948d63ea23b7eda8fd..d3cddbd968eb9d61ee0537633317ff565bca328c 100644
+     local family=runtime.orderFamilies[anchor]
+     if family and family[2] then return family[1],true end
+     local now=call(GetTime)
+@@ -144,9 +147,54 @@
+ end
+ 
+ local function orderTurnedIn(q,onQuest)
+-    if onQuest==true then return false end
++    if onQuest~=false then return false end
+     local paid=field(AT.char,"trackingOrderPaid")
+     return field(paid,q)==true or call(Q and Q.IsQuestFlaggedCompleted,q)==true
++end
++
++-- Explicit historical pins can use the same native bulk completion source
++-- as Quest Search. A positive applies to this exact unheld, one-time quest
++-- only, never to an unlisted ID or to an in-progress repeat. No bulk read
++-- is added to the normal tracking/HUD refresh.
++function runtime.orderHistoricalPin(anchor,held)
++    if held~=false then return nil,"invalid" end
++    local owner=AT.char
++    local guid=call(UnitGUID,"player")
++    local faction=call(UnitFactionGroup,"player")
++    if not isType(guid,"string") or not guid:match("^Player%-%d+%-%x+$")
++        or faction~="Alliance" and faction~="Horde" then return nil,"unverified" end
++    local paid,history,readHistory={}
++    local chain,closed=orderFamily(anchor)
++    local function capture(q,on)
++        if on~=false then return false end
++        if orderTurnedIn(q,on) then return true end
++        local exact=call(Q and Q.IsQuestFlaggedCompleted,q)
++        if exact~=nil or call(Q and Q.IsRepeatableQuest,q)~=false then return false end
++        local replay=Q and Q.IsQuestReplayable
++        if type(replay)=="function" and call(replay,q)~=false then return false end
++        if not readHistory then
++            history=call(AT.ReadLevelGuideQuestSearchHistory)
++            readHistory=true
++        end
++        if field(history,q)==true then paid[q]=true;return true end
++        return false
++    end
++    if not capture(anchor,held) then return nil,"invalid" end
++    local unfinished,knownPaid=false,1
++    for i=2,#chain do
++        local q=chain[i]
++        local on=call(Q and Q.IsOnQuest,q)
++        if capture(q,on) then knownPaid=knownPaid+1
++        elseif not AT.IsQuestExcluded(q) and call(Q and Q.IsFailed,q)~=true
++            and (on==true or on==false and call(Q and Q.IsQuestFlaggedCompleted,q)==false
++                and call(Q and Q.IsRepeatableQuest,q)==false and field(history,q)~=true) then
++            unfinished=true
++        end
++    end
++    if owner~=AT.char or guid~=call(UnitGUID,"player") or faction~=call(UnitFactionGroup,"player")
++        or Q~=C_QuestLog or call(Q and Q.IsOnQuest,anchor)~=false then return nil,"invalid" end
++    if not unfinished then return nil,closed and knownPaid==#chain and "complete" or "unverified" end
++    return paid
+ end
+ 
+ local function orderSlot(anchor,wantDisplay)
+@@ -257,10 +305,11 @@
+     end
+     if AT.IsQuestExcluded(id) then return false,"excluded" end
+     local held=call(Q and Q.IsOnQuest,id)
++    local historical
+     if held~=true then
+-        if not orderTurnedIn(id,held) then return false,"invalid" end
+-        local finished,_,remaining=orderSlot(id)
+-        if finished or not remaining then return false,"complete" end
++        local reason
++        historical,reason=runtime.orderHistoricalPin(id,held)
++        if not historical then return false,reason end
+     end
+     local covered={}
+     for _,q in ipairs(orderFamily(id)) do covered[q]=true end
+@@ -293,6 +342,10 @@
+         if position>ORDER_LIMIT then return false,"full" end
+         numbers[id]=position
+         table.insert(order,at,id)
++    end
++    if historical and next(historical) then
++        if type(AT.char.trackingOrderPaid)~="table" then AT.char.trackingOrderPaid={} end
++        for q in pairs(historical) do AT.char.trackingOrderPaid[q]=true end
+     end
+     AT.char.questOrderPaused=nil
+     orderChanged(true)
+--- a/NQT/LevelGuideQuestSearchData.lua
++++ b/NQT/LevelGuideQuestSearchData.lua
+@@ -995,23 +995,35 @@
+     local faction=call(UnitFactionGroup,"player")
+     local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+     local sequence={anchor}
+-    if not side or not c.byID[anchor] or c.byID[anchor].source=="internal" then return sequence,false end
++    local function trackingAllows(q)
++        local row,witness=c.byID[q],searchAttunementFaction[q]
++        if witness and row and row.title==witness[1] and faction~=witness[2] then return false end
++        return allows(q,faction)
++    end
++    if not side or not c.byID[anchor] or c.byID[anchor].source=="internal"
++        or trackingAllows(anchor)~=true then return sequence,false end
+     local seen,visiting,edges={},{},{}
+     local complete=true
+     local function walk(q)
+         seen[q],visiting[q]=true,true
+         if c.unresolved[q] then complete=false end
+-        local links={}
++        local links,conditional={},{}
+         for _,e in ipairs(c.byNode[q] or {}) do
+             local to=e.to
+             local namedReferral=to==4490 and (q==3631 or q==4487 or q==4488 or q==4489)
+             if e.from==q and not namedReferral and (e.kind=="sequence" or e.kind=="hard_all" or e.kind=="hard_any")
+                 and (not e.optionSide or e.optionSide==0 or e.optionSide==side)
+                 and (not e.targetSide or e.targetSide==0 or e.targetSide==side) then
+-                local allowed=allows(to,faction)
+-                if allowed==true then links[to]=true elseif allowed==nil then complete=false end
+-            end
+-        end
++                local allowed=trackingAllows(to)
++                if allowed==true then
++                    if e.kind=="hard_any" then conditional[to]=true else links[to]=true end
++                elseif allowed==nil then complete=false end
++            end
++        end
++        -- OR-only prerequisites do not prove that the destination belongs
++        -- to this pinned line. If another exact edge establishes continuity
++        -- keep it; otherwise withhold the ambiguous continuation and closure.
++        for to in pairs(conditional) do if not links[to] then complete=false end end
+         local nextIDs={}
+         for to in pairs(links) do nextIDs[#nextIDs+1]=to end
+         table.sort(nextIDs)
+--- a/NQT/QuestMenu.lua
++++ b/NQT/QuestMenu.lua
+@@ -38,7 +38,8 @@
+         elseif ok then AT.Say("Quest removed from tracking order.")
+         elseif result == "full" then AT.Say("Tracking order is full (10 quests). Ctrl-click a queued quest to remove it.")
+         elseif result == "excluded" then AT.Say("Include this quest again before adding it to the order.")
+-        elseif result == "complete" then AT.Say("That quest is already complete.")
++        elseif result == "complete" then AT.Say("That quest chain is already complete.")
++        elseif result == "unverified" then AT.Say("No unfinished step in that quest chain could be verified.")
+         else AT.Say("This quest could not be put in the tracking order.") end
+     end
+ end
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2113
-+## Version: 1.5.2114
+-## Version: 1.5.2114
++## Version: 1.5.2115
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
