@@ -19354,7 +19354,7 @@ render=function(reopenArt,searchMapPayout)
             shownView.ready=shownView.ready-1
             shownView.inProgress=shownView.inProgress+1
         end
-        fact=("%d known  |  %d showing  |  %d available  |  %d in log  |  %d completed"):format(
+        fact=("%d cataloged  |  %d in list  |  %d available  |  %d in log  |  %d completed"):format(
             shownView.total,shownView.visible,shownView.available,shownView.inProgress+shownView.ready,shownView.completed)
     end
     local hiddenHeld=false
@@ -19928,7 +19928,7 @@ render=function(reopenArt,searchMapPayout)
                 local counts=sum and sum.dungeonView
                 row.dungeonCatalogSummary=counts
                 row.total:SetText(("%d available"):format(counts and counts.available or 0))
-                row.chain:SetText(counts and counts.visible~=counts.total and ("%d showing"):format(counts.visible)
+                row.chain:SetText(counts and counts.visible~=counts.total and ("%d in list"):format(counts.visible)
                     or ("%d known"):format(p.catalogCount or 0))
             else
                 row.dungeonCatalogSummary=nil
@@ -19945,13 +19945,24 @@ render=function(reopenArt,searchMapPayout)
     w.questOffset=max(1,min(max(1,#list-questLimit+1),w.questOffset))
     local showAll=w.mode=="dungeons" and chosen and (w.hideHeld or w.questKind)
     w.showAllDungeonQuests:SetShown(not not showAll)
-    if w.mode=="dungeons" and chosen then
-        w.questTitle:SetText(#list>0 and ("Quests  ·  %d–%d of %d"):format(w.questOffset,min(#list,w.questOffset+questLimit-1),#list)
-            or "Quests  ·  0 showing")
-    else w.questTitle:SetText("Quests") end
-    if w.questWidth then
-        fitLine(w.questTitle,w.questWidth-(showAll and 80 or 8))
+    local scrollQuests=w.mode=="dungeons" and chosen~=nil and #list>questLimit
+    w.dungeonQuestEarlier:SetShown(scrollQuests)
+    w.dungeonQuestLater:SetShown(scrollQuests)
+    if scrollQuests then
+        for i,b in ipairs({w.dungeonQuestEarlier,w.dungeonQuestLater}) do
+            b:ClearAllPoints()
+            b:SetPoint("TOPRIGHT",w.questTitle,"TOPLEFT",(w.questWidth or 190)-(showAll and 64 or 0)-8-(2-i)*18,3)
+        end
     end
+    w.dungeonQuestEarlier:SetEnabled(scrollQuests and w.questOffset>1)
+    w.dungeonQuestLater:SetEnabled(scrollQuests and w.questOffset+questLimit<=#list)
+    local room=(w.questWidth or 190)-(showAll and 68 or 4)-(scrollQuests and 37 or 0)
+    if w.mode=="dungeons" and chosen then
+        local compact=room<134
+        w.questTitle:SetText(#list>0 and (compact and "%d–%d / %d" or "Quests  ·  %d–%d of %d"):format(
+            w.questOffset,min(#list,w.questOffset+questLimit-1),#list) or "Quests  ·  0 in list")
+    else w.questTitle:SetText("Quests") end
+    if w.questWidth then fitLine(w.questTitle,room-4) end
     w.questEmpty:SetText(w.mode=="dungeons" and (not chosen and "No dungeons match your search or level filters."
             or chosen.catalogCount==0 and "No quests are cataloged for this dungeon."
             or w.hideHeld and w.questKind and "No quests match this type with in-log quests hidden."
@@ -22747,6 +22758,27 @@ local function buildWindow()
         render()
     end)
     w.showAllDungeonQuests:Hide()
+    local function questScrollButton(mark,step,caption)
+        local wheel=listWheel("quest")
+        local b=button(browse,mark,16,19,0,0,function(self)
+            if w:IsShown() and w.mode=="dungeons" and w.renderedPlaceID
+                and self:IsVisible() and self:IsEnabled() then wheel(self,-step) end
+        end)
+        b:SetScript("OnEnter",function(self)
+            if not GameTooltip then return end
+            GameTooltip:SetOwner(self,"ANCHOR_TOP")
+            GameTooltip:SetText(caption)
+            GameTooltip:AddLine("You can also scroll the quest list with the mouse wheel.",.75,.73,.63,true)
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave",function(self)
+            if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+        end)
+        b:Hide()
+        return b
+    end
+    w.dungeonQuestEarlier=questScrollButton("▲",-1,"Earlier dungeon quests")
+    w.dungeonQuestLater=questScrollButton("▼",1,"Later dungeon quests")
     w.areaRule=rect(browse,"BORDER",{.33,.27,.19,1},17,-335,286,1)
     w.questRule=rect(browse,"BORDER",{.33,.27,.19,1},316,-335,537,1)
     w.areaPanel=fill(browse,"BORDER",{.075,.085,.09,1})
@@ -22754,6 +22786,8 @@ local function buildWindow()
     w.areaSurface=CreateFrame("Frame",nil,browse)
     w.questSurface=CreateFrame("Frame",nil,browse)
     w.showAllDungeonQuests:SetFrameLevel(w.questSurface:GetFrameLevel()+2)
+    w.dungeonQuestEarlier:SetFrameLevel(w.questSurface:GetFrameLevel()+2)
+    w.dungeonQuestLater:SetFrameLevel(w.questSurface:GetFrameLevel()+2)
     guideWheel(w.areaSurface,listWheel("area"));guideWheel(w.questSurface,listWheel("quest"))
     guideWheel(w,listWheel("quest"))
     guideWheel(canvas,listWheel("quest"))
@@ -22825,7 +22859,7 @@ local function buildWindow()
             GameTooltip:SetOwner(self,"ANCHOR_RIGHT");GameTooltip:SetText(self.place.name)
             local catalog=self.dungeonCatalogSummary
             if catalog then
-                GameTooltip:AddLine(("%d known · %d showing"):format(catalog.total,catalog.visible),.8,.9,.9)
+                GameTooltip:AddLine(("%d cataloged · %d in list"):format(catalog.total,catalog.visible),.8,.9,.9)
                 if catalog.extra>0 then
                     GameTooltip:AddLine(("%d explicitly reviewed quest%s not in the catalog"):format(catalog.extra,catalog.extra==1 and "" or "s"),.74,.72,.67)
                 end
@@ -23117,7 +23151,8 @@ local function buildWindow()
         w.areaWidth,w.questWidth=areaW,questW
         anchor(w.areaTitle,areaX+4,-first+21)
         anchor(w.questTitle,questX+4,-first+21)
-        anchor(w.showAllDungeonQuests,questX+questW-72,-first+24)
+        anchor(w.showAllDungeonQuests,questX+questW-64,-first+24)
+        w.showAllDungeonQuests:SetWidth(60)
         anchor(w.areaRule,areaX,-first+3);w.areaRule:SetWidth(areaW)
         anchor(w.questRule,questX,-first+3);w.questRule:SetWidth(questW)
         anchor(w.areaSurface,areaX,-bodyTop);w.areaSurface:SetSize(areaW,bodyHeight)
