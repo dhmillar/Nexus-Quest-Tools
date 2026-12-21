@@ -2,13 +2,7 @@ local _, AT = ...
 local panel, minimapButton, checks, status, targetStatus, primaryChoice, markerStatus
 local deadzonePreviewButton, deadzonePreviewHint, buffPreviewButton, buffScaleText, warlockStoneButton, hunterAspectButton
 local playerILVLOpen
-local homeTabButton,homeCategoryButton,ammoPreviewButton
-local finderTabs={{"browser","Group Browser"},{"listing","Create Listing"},{"who","Who List"}}
-local finderCategories={{"dungeons","Dungeons"},{"quests","Quests & Zones"},{"battlegrounds","Battlegrounds"},{"custom","Custom"}}
-local function finderChoice(choices,key)
-    for _,choice in ipairs(choices) do if choice[1]==key then return choice[2] end end
-    return choices[1][2]
-end
+local ammoPreviewButton
 local stoneNames={off="Off",spellstone="Spellstone",firestone="Firestone"}
 local titleColor={.97,.81,.50}
 local function controlY(y) return -73+math.floor(y*1.18) end
@@ -36,14 +30,6 @@ local function refreshPanel()
         local active=AT.db.enabled and AT.db.playerILVLEnabled
         checks.playerILVLFloating:SetEnabled(not not active)
         playerILVLOpen:SetEnabled(not not active)
-    end
-    if homeTabButton then
-        local show=AT.db.enabled and AT.db.dungeonFinderTools and AT.db.dungeonFinderHomeEnabled
-        checks.dungeonFinderHomeEnabled:SetEnabled(not not (AT.db.enabled and AT.db.dungeonFinderTools))
-        homeTabButton:SetShown(not not show)
-        homeTabButton:SetText("Default tab: "..finderChoice(finderTabs,AT.db.dungeonFinderHomeTab))
-        homeCategoryButton:SetShown(not not (show and finderChoice(finderTabs,AT.db.dungeonFinderHomeTab)=="Group Browser"))
-        homeCategoryButton:SetText("Default category: "..finderChoice(finderCategories,AT.db.dungeonFinderHomeCategory))
     end
     if deadzonePreviewButton then
         local preview = AT.IsHunterDeadzonePreview and AT.IsHunterDeadzonePreview()
@@ -808,51 +794,12 @@ local function buildPanel()
 
 
     option(finder,"dungeonFinderTools","Enable Dungeon Finder Tools",-2,
-        "Add role, class, name and dungeon filters directly to WoW Group Finder Browse.")
-    option(finder,"dungeonFinderHomeEnabled","Enable Home Filter",-30,
-        "Choose which tab to open whenever you freshly open Group Finder. Group Browser can start in a specific category.")
-    local function homePick(key,choices)
-        return function(self)
-            local function select(value) AT.db[key]=value;refreshPanel() end
-            if MenuUtil and MenuUtil.CreateContextMenu then
-                MenuUtil.CreateContextMenu(self,function(_,root)
-                    for _,entry in ipairs(choices) do
-                        local value,name=entry[1],entry[2]
-                        root:CreateRadio(name,function()
-                            return finderChoice(choices,AT.db[key])==name
-                        end,function() select(value) end)
-                    end
-                end)
-            else
-                for index,entry in ipairs(choices) do
-                    if entry[2]==finderChoice(choices,AT.db[key]) then
-                        select(choices[index%#choices+1][1]);break
-                    end
-                end
-            end
-        end
-    end
-    homeTabButton=setupButton(finder,"Default tab: Group Browser",253,22,-65,
-        homePick("dungeonFinderHomeTab",finderTabs),false,"Choose Group Browser, Create Listing, or Who List.")
-    homeCategoryButton=setupButton(finder,"Default category: Dungeons",253,22,-100,
-        homePick("dungeonFinderHomeCategory",finderCategories),false,"Choose which category Group Browser searches when opened.")
-    setupButton(finder,"Open Dungeon Finder Tools",226,18,-153,function()
+        "Show NQT's separate filters beside WoW Group Finder for Dungeons and Raids.")
+    setupButton(finder,"Open Dungeon Finder Filters",226,22,-39,function()
         if AT.OpenDungeonFinderTools then AT.OpenDungeonFinderTools() end
-    end,false,"Open Group Finder with native pages and NQT's resize grip in the bottom-right corner.")
-    makeText(finder,"GameFontHighlightSmall",-199,"Run a dungeon search, then narrow solo players inside the original Browse tab.")
-    makeText(finder,"GameFontDisableSmall",-225,"Both selectors start on All. Ask to join sends one whisper only on click.")
-    option(bags,"bagItemLocks","Lock Bag Items",-2,
-        "Ctrl-right-click an item to toggle a green lock. A locked slot blocks manual clicks and drags in supported bags. Unlock before moving or using it. Bulk sellers, macros, and other inventory tools can bypass this protection.")
-    option(bags,"bagItemLevels","Show Gear Item Levels",-30,
-        "Show item levels at the bottom center of gear icons, colored by rarity. Includes uncommon and better gear sold by vendors.")
-    makeText(bags,"GameFontDisableSmall",-69,"Locks protect supported bags from manual clicks and drags, not bulk sales.")
-    option(macro, "quietTarget", "Mute target macro sounds", -2, "Suppress the game's error sounds while the Auto Track target macro runs.")
-    option(macro, "pressSkull", "Raid marker on Smart Target press", -30, "Apply your primary raid marker to the enemy found by Smart Target out of combat, when WoW allows it.")
-    option(macro, "nextMobHint", "Highlight next visible untagged mob", -58, "Highlight a visible enemy matching your saved target that has not been tagged by another player.")
-    option(macro, "pingWithMarker", "Ping when placing marker", -86, "Add an Attack ping when Smart Target places a raid marker, if the client supports it.")
-    primaryChoice = setupButton(macro, "Primary marker: Skull", 300, 18, -118, choosePrimary)
-    markerStatus = makeText(macro, "GameFontHighlightSmall", -149, "")
-    targetStatus = makeText(macro, "GameFontHighlightSmall", -172, "")
+    end,false,"Open the filter panel. Start and refresh searches in WoW's own Group Finder.")
+    makeText(finder,"GameFontHighlightSmall",-83,"Role, class, search and In Zone filters work on WoW's current Browse results.")
+    makeText(finder,"GameFontDisableSmall",-109,"Select a solo listing to send a ready-check whisper on click.")
 
     -- Keep both columns inside the settings page even when the shell scales to fit.
     local rankLeft,rankRight,rankColumnWidth=14,307,268
