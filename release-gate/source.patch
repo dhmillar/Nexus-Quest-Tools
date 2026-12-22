@@ -1,3 +1,87 @@
+diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -14264,10 +14264,65 @@
+             end
+         end
+         self.levelUpTurnIn=winner
++        local area=current and dungeon and self.nextAreaCandidate
+         local text=winner and ("Level up nearby: Turn in %s (%d XP)"):format(winner.name,winner.xp)
++            or area and area.kind=="dungeon" and area.pickupQuest
++                and ("Dungeon pickup: %s  |  Check party and entry"):format(area.name)
+             or top and ("Best zone now: %s  |  %d actionable quests%s"):format(top.name,#top.rows,top.here and "  |  You're here" or "")
+             or current and self.deferredGroup and "Group offers deferred. Check your party size." or ""
+         if buildFeedback:GetText()~=text then buildFeedback:SetText(text) end
++    end
++    -- The outdoor shortlist cannot compare dungeon starts. With explicit
++    -- opt-in, let a better scored pickup batch compete before a remote trip.
++    -- Compare only complete, single-chart offers on the current slot budget.
++    -- Use Journey's own effort (including travel), never a new distance or ETA.
++    function frame:CompareDungeonPickup(areas,zone,chart,origin,snapshot)
++        if not (zone.kind=="zone" and chart==zone.map and id(origin) and origin~=chart
++            and snapshot and id(snapshot.level) and snapshot.level<60) then return end
++        local party=id(snapshot.size) and snapshot.size or 1
++        local function batch(a,map)
++            local effort=0
++            for _,row in ipairs(a.rows) do
++                local from=a.sources[row.id]
++                local q=from and from.quest
++                if not (row.actionable and row.action=="pick_up" and q and not q.held
++                    and from.offerMap==map and rankedMap(a,row,snapshot)==map
++                    and (row.xpConfidence=="estimate" or row.xpConfidence=="verified")
++                    and id(row.xp) and row.effort>0) then return end
++                if a.kind=="dungeon" then
++                    -- The normal party census covers outdoor starts only.
++                    -- Check just these competing dungeon offers, never infer
++                    -- party size, travel access or an open instance.
++                    local advice=read(AT.ReadLevelGuideGroupAdvice,row.id)
++                    if not safeTitle(row.offerPlaceName) or advice==true
++                        or id(advice) and advice>party then return end
++                elseif q.chain then return end
++                effort=effort+row.effort
++            end
++            if effort>0 then return a.verified+.75*a.estimated,effort end
++        end
++        local reward,cost,best
++        for _,a in ipairs(areas) do
++            local first=a.kind=="dungeon" and a.rows[1]
++            if first and a.score>zone.score and a.verified>=zone.verified and first.action=="pick_up" then
++                local source=a.sources[first.id]
++                local pickup=source and source.offerMap
++                if id(pickup) and pickup~=origin then
++                    if not reward then
++                        reward,cost=batch(zone,chart)
++                        if not reward then return end
++                    end
++                    local value,effort=batch(a,pickup)
++                    if value and value>reward and value*cost>reward*effort
++                        and (not best or a.score>best.score) then
++                        best=a
++                        best.pickupMap,best.pickupName,best.pickupQuest=pickup,safeTitle(first.offerPlaceName),first.id
++                        best.nextStep={id=first.id,action=first.action,name=safeTitle(first.name),map=pickup}
++                    end
++                end
++            end
++        end
++        return best
+     end
+     local nextAreaResult,nextAreaStrategy,nextAreaDungeons,nextAreaMap,nextAreaRecord,nextAreaOnlyObjectives,nextAreaCandidate
+     local function nextArea(map,record,onlyObjectives)
+@@ -14310,8 +14365,12 @@
+                                 if pickupName then a.pickupMap,a.pickupName,a.pickupQuest=chart,pickupName,step.id end
+                                 if exactInstance then a.objectiveMap,a.objectiveQuest=chart,step.id end
+                                 if dynamic then a.nextStep={id=step.id,action=step.action,name=safeTitle(step.name),map=chart} end
+-                                nextAreaCandidate=a
+-                                return a
++                                if dynamic and dungeon and mode==true and not onlyObjectives and step.action=="pick_up" then
++                                    nextAreaCandidate=frame:CompareDungeonPickup(candidates,a,chart,map,w.result) or a
++                                else
++                                    nextAreaCandidate=a
++                                end
++                                return nextAreaCandidate
+                             end
+                         end
+                     end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -5,106 +89,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2167
-+## Version: 1.5.2168
+-## Version: 1.5.2168
++## Version: 1.5.2169
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Route.lua b/NQT/Route.lua
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -5892,6 +5892,12 @@
-             pcall(hooksecurefunc,map,"OnMapChanged",function(self)
-                 if rawequal(self,map) then
-                     call(AT.InvalidateStitchedQuestClickLease,map)
-+                    -- Drop only the old native overlay. The normal refresh
-+                    -- checks the new surface and reuses the solved walk.
-+                    if rawequal(map,WorldMapFrame) and not refreshing and routeStatus=="routed"
-+                        and currentPath and currentPath.current71542Graph then
-+                        call(AT.WithdrawChangedWorldChart,map,currentPath)
-+                    end
-                     if statusQuest==4290 or statusQuest==3881 then call(AT.RevokeStockItemWatchOnDifferentChart,map) end
-                 end
-                 -- The local path is tied to a single chart. Never carry its
-diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -745,6 +745,23 @@
-     stockTravelLegend=nil
-     AT.InvalidateWorldRouteProjection()
-     AT.HideWorldQuestRoute(reason)
-+end
-+
-+-- MapCanvas:SetMapID can replace the artwork without changing the map
-+-- ID. Keep a missing art ID distinct from an unreadable or changing one.
-+local function displayedArt(map)
-+    local ok,art=pcall(frameMember,map,"mapArtID")
-+    if not ok or not clean(art) then return end
-+    if art==nil then return false end
-+    if finite(art) and art>=0 and art%1==0 then return art end
-+end
-+
-+function AT.WithdrawChangedWorldChart(map,path)
-+    if not (points and points.stockArt~=nil and rawequal(path,projectedPath)) then return end
-+    if not measurable(map) or call(map.GetMapID,map)~=projectedMap
-+        or displayedArt(map)~=points.stockArt then
-+        suspendWorldProjection("world-map chart changed")
-+    end
- end
- 
- function AT.ReleaseWorldQuestRouteState()
-@@ -3976,7 +3993,7 @@
-     local watchClipped=stitch and not (pad or m or ownCanvas or flight) and port and waypoint and status=="routed"
-         and walk and #snapshot.path.waypoints<=128 and snapshot.selected and snapshot.selected.map==id
-         and finite(stitch.version) and stitch.version>=7 and type(port.GetRect)=="function" and type(canvas.GetRect)=="function"
--    local edgeScope,recoveryUsed,stockWitness,stockChecked,crossInvalid
-+    local edgeScope,recoveryUsed,stockWitness,stockChecked,crossInvalid,stockArt
-     if walk then
-         local path=snapshot.path
-         local recoverPending=waypoint and path.roadAware==false and not path.coldForwardWaypoint
-@@ -4083,6 +4100,13 @@
-         local forward,inverse=maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos
-         local dryOverview=path.current71542Graph==true and not (pad or stitch or mapWise or ownCanvas)
-             and (id==1414 or id==1415) and kindOnMap==2 and parentOnMap==947
-+        if path.current71542Graph==true and not (pad or stitch or mapWise or ownCanvas) then
-+            stockArt=displayedArt(map)
-+            if stockArt==nil then
-+                suspendWorldProjection("world-map artwork unavailable")
-+                return
-+            end
-+        end
-         local prior=points and points.edgeBasis
-         local basis=points and points.stitchedBasis
-         local u0,v0,z0
-@@ -4099,7 +4123,7 @@
-         local changed=path.current71542Graph and basis and stitch and
-             (not rawequal(basis.project,stitch.CanvasFromWorldPos) or not rawequal(basis.forward,forward)
-             or not rawequal(basis.maps,maps) or basis.u~=u0 or basis.v~=v0 or basis.zoom~=z0)
--            or points and (points.stockRoundTrip~=stockRoundTrip
-+            or points and (points.stockArt~=stockArt or points.stockRoundTrip~=stockRoundTrip
-                 or (stockRoundTrip or dryOverview) and (not rawequal(points.stockMaps,maps)
-                     or not rawequal(points.stockForward,forward) or not rawequal(points.stockInverse,inverse)))
-             or edgeScope and (not prior or not rawequal(prior.maps,edgeScope.maps)
-@@ -4108,7 +4132,7 @@
-             or prior and not edgeScope
-         if child or path~=projectedPath or id~=projectedMap or changed or points and points.dryOverview~=dryOverview or pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town or pad.nativeObjective or pad.cave or pad.nativeStage) then
-             projectedPath,projectedMap,points=path,id,{coldForward=path.coldForwardWaypoint==true,
--                dryOverview=dryOverview,recoverPending=recoverPending==true,stockRoundTrip=stockRoundTrip,
-+                stockArt=stockArt,dryOverview=dryOverview,recoverPending=recoverPending==true,stockRoundTrip=stockRoundTrip,
-                 stockMaps=(stockRoundTrip or dryOverview) and maps or nil,stockForward=(stockRoundTrip or dryOverview) and forward or nil,
-                 stockInverse=(stockRoundTrip or dryOverview) and inverse or nil,
-                 stitchedBasis=stitch and {u=u0,v=v0,zoom=z0,api=stitch,project=stitch.CanvasFromWorldPos,maps=C_Map,vector=CreateVector2D,
-@@ -4543,6 +4567,13 @@
-         suspendWorldProjection("world-map placement or calibrated scale changed")
-         return false
-     end
-+    -- A chart can change while the existing refresh is projecting points.
-+    if stockArt~=nil and (not rawequal(map,WorldMapFrame) or not measurable(map)
-+        or call(map.GetMapID,map)~=id or not rawequal(call(map.GetCanvas,map),canvas)
-+        or displayedArt(map)~=stockArt) then
-+        suspendWorldProjection("world-map chart changed")
-+        return
-+    end
-     if child and (not rawequal(canvas,child.host) or call(child.current)~=true) then
-         suspendWorldProjection("outdoor chart changed")
-         return
