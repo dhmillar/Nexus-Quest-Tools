@@ -30,6 +30,7 @@ local function faction()
     if v == "Alliance" or v == "Horde" then return v end
 end
 local build = tostring(select(2, GetBuildInfo()))
+local currentBuild = build == "71542" and safe(GetBuildInfo) == "1.60.1"
 local function speed()
     local legacy = type(Constants) == "table" and Constants.LegacyConsts
     local tree = type(legacy) == "table" and legacy.LEGACY_TREE_ADVENTURE_ID
@@ -49,6 +50,7 @@ local widgets = {}
 local current, pending, trip, dormant, unidentifiedAt, resumeProbe
 local lastHook, earlyHook, hookedMap
 local listening = false
+local boardOpen, crossing
 local function enabled()
     local settings = NQT.db
     return settings and settings.enabled ~= false and settings.flightTimerEnabled ~= false
@@ -231,7 +233,7 @@ local function draw(t)
     if not status:IsShown() then status:Show() end
     local elapsed=math.max(0,t-trip.since)
     local value,seconds=0,elapsed
-    local unit=trip.partial and not trip.resumed and "SINCE RELOAD" or "ELAPSED"
+    local unit=trip.crossing and "SINCE LOAD" or trip.partial and not trip.resumed and "SINCE RELOAD" or "ELAPSED"
     local note
     local hasCountdown=trip.duration and elapsed<trip.duration and not trip.early
     if trip.early then
@@ -253,6 +255,8 @@ local function draw(t)
         -- An exhausted observation is neither a live ETA nor evidence of
         -- arrival. Keep elapsed time and the taxi lifecycle intact.
         note="Still in flight"
+    elseif trip.crossing then
+        note="Flight continued after loading"
     elseif trip.unidentified then
         note="Flight route not identified"
     elseif trip.partial then
@@ -373,11 +377,12 @@ local function tick(_, elapsed)
     end
     if not trip and not pending and resumeProbe then
         local probe = resumeProbe
-        if taxi == false or t < probe.at or t - probe.at > 6 then endTrip(); return end
+        if (taxi == false and not probe.wait) or t < probe.at or t - probe.at > 6 then endTrip(); return end
         if taxi ~= true then return end
         -- Start elapsed only on positive native proof, not the first
         -- opaque frame on login. This trip is never a learned duration.
-        trip = { since=t, cancelled=true, partial=true, resumed=probe.resumed }
+        trip = { since=t, cancelled=true, partial=true, resumed=probe.resumed,
+                unidentified=probe.unknown, crossing=probe.crossing, dismissed=probe.dismissed }
         resumeProbe = nil
     end
     if not trip and not pending then
@@ -386,8 +391,15 @@ local function tick(_, elapsed)
         trip={since=unidentifiedAt,partial=true,resumed=true,unidentified=true,cancelled=true}
         unidentifiedAt=nil
     end
+    -- A frame stall can straddle the pending window. Never turn
+    -- positive taxi evidence into a sleeping request, or backdate a
+    -- departure to the click when no control-loss witness arrived.
+    if not trip and t-pending.at>6 and taxi==true and (not pending.lostAt or t-pending.lostAt>6) then
+        trip={since=t,partial=true,resumed=true,unidentified=true,cancelled=true}
+        pending=nil
+    end
     if not trip then
-        if t - pending.at > 6 then
+        if t - pending.at > 6 and not (taxi==true and pending.lostAt) then
             -- A third-party confirmation may defer boarding. Stop polling and retain
             -- only a short event-bound receipt, never display or write for a no-op.
             dormant, pending = pending, nil
@@ -407,7 +419,7 @@ local function tick(_, elapsed)
             -- Click and confirmed boarding can be separated by an addon
             -- prompt. Bind the duration and recording key to departure.
             local factor, boost = speed()
-            if faction() == trip.side then
+            if trip.side and faction() == trip.side then
                 trip.factor, trip.boost = factor, boost
                 local chain = trip.chain
                 trip.key = trip.side and factor and chain and id(tonumber(build))
@@ -514,7 +526,7 @@ local function snapshot()
             if type(issecretvalue) == "function" and issecretvalue(state) then state = nil end
             local layer = raw.isMapLayerTransition
             local ordinary = not (type(issecretvalue) == "function" and issecretvalue(layer))
-                and (layer == nil or layer == false)
+                and (layer == false or not currentBuild and layer == nil)
             slots[slot] = { id = raw.nodeID, name = raw.name, state = state, ordinary = ordinary }
             if state == 0 or safe(TaxiNodeGetType, slot) == "CURRENT" then
                 if origin then return end
@@ -534,29 +546,50 @@ local function snapshot()
         if dst.id ~= origin and (dst.state == 1 or safe(TaxiNodeGetType, slot) == "REACHABLE") then
             local n = safe(GetNumRoutes, slot)
             if id(n) and n <= 32 then
-                local ids = { origin }
-                local ok = true
-                for k = 2, n do
-                    local hop = safe(TaxiGetNodeSlot, slot, k, true)
-                    local node = slots[hop]
-                    if not node or node.id == ids[#ids] or node.id == dst.id then ok = false; break end
-                    ids[#ids+1] = node.id
-                end
-                if ok then
-                    ids[#ids+1] = dst.id
-                    dst.chain = table.concat(ids, ">")
-                end
-                local profile=exactProfiles and exactProfiles[dst.id]
-                local pooled=pooledRows and pooledRows[dst.id]
-                if profile or pooled or legRows then
-                    dst.observedChain, dst.legEstimate = exactObservedChain(slots, originSlot, slot, n, legRows)
-                    if pooled and dst.observedChain==pooled.chain then dst.pooled=pooled end
+                if currentBuild then
+                    -- A partial slot sequence cannot key a previous ride,
+                    -- legacy estimate, new sample or same-build duration.
+                    if not duplicateNode then
+                        dst.observedChain, dst.legEstimate = exactObservedChain(slots, originSlot, slot, n, legRows)
+                        dst.chain = dst.observedChain
+                        local pooled = pooledRows and pooledRows[dst.id]
+                        if pooled and dst.chain==pooled.chain then dst.pooled=pooled end
+                    end
+                else
+                    local ids = { origin }
+                    local ok = true
+                    for k = 2, n do
+                        local hop = safe(TaxiGetNodeSlot, slot, k, true)
+                        local node = slots[hop]
+                        if not node or node.id == ids[#ids] or node.id == dst.id then ok = false; break end
+                        ids[#ids+1] = node.id
+                    end
+                    if ok then
+                        ids[#ids+1] = dst.id
+                        dst.chain = table.concat(ids, ">")
+                    end
+                    local profile=exactProfiles and exactProfiles[dst.id]
+                    local pooled=pooledRows and pooledRows[dst.id]
+                    if profile or pooled or legRows then
+                        dst.observedChain, dst.legEstimate = exactObservedChain(slots, originSlot, slot, n, legRows)
+                        if pooled and dst.observedChain==pooled.chain then dst.pooled=pooled end
+                    end
                 end
             end
             dst.reachable = true
         end
     end
     current = { origin = origin, originName = originName, slots = slots, at = clock() }
+end
+
+-- Only an explicit request with missing board evidence or an observed
+-- taxi entering a load boundary can wait through a false first sample.
+-- No route identity, estimated time or learning crosses that boundary.
+local function waitForRide(t, afterLoad)
+    if not t or trip or pending or unidentifiedAt or (resumeProbe and resumeProbe.wait) then return end
+    resumeProbe={at=t,wait=true,resumed=true,unknown=not afterLoad,crossing=afterLoad,
+        dismissed=afterLoad=="dismissed"}
+    armTicks(true)
 end
 
 local function take(slot)
@@ -579,11 +612,11 @@ local function take(slot)
     if not t then return end
     -- Prefer a still-open taxi read. The stock call may have closed the map before
     -- this secure post-hook; the most recent verified open/close snapshot then wins.
-    if not current or not current.closed then snapshot() end
+    if boardOpen~=false and (not current or not current.closed) then snapshot() end
     local map = current
-    if not map or not map.at or (map.closed and (t < map.closed or t - map.closed > 1.5)) then return end
+    if not map or not map.at or t < map.at or (map.closed and (t < map.closed or t - map.closed > 1.5)) then return waitForRide(t) end
     local dst = map.slots[slot]
-    if not (dst and dst.reachable and dst.id ~= map.origin) then return end
+    if not (dst and dst.reachable and dst.id ~= map.origin) then return waitForRide(t) end
     local side = faction()
     local profiles = observedProfiles(side, map.origin, dst.id)
     local chain = dst.chain
@@ -603,7 +636,7 @@ local function getHooks()
     end
     if FlightMapFrame and hookedMap ~= FlightMapFrame and type(FlightMapFrame.SetMapID) == "function" then
         local ok = pcall(hooksecurefunc, FlightMapFrame, "SetMapID", function()
-            if enabled() and current and not current.closed then snapshot() end
+            if enabled() and boardOpen then snapshot() end
         end)
         if ok then hookedMap = FlightMapFrame end
     end
@@ -640,19 +673,41 @@ frame:SetScript("OnEvent", function(_, event)
         getHooks()
     elseif event == "TAXIMAP_OPENED" then
         getHooks()
-        current, dormant = nil, nil
+        current, dormant, boardOpen = nil, nil, true
+        if pending then
+            pending.cancelled=true
+            pending.from,pending.to,pending.fromName,pending.toName=nil,nil,nil,nil
+        end
         if enabled() then snapshot() end
     elseif event == "TAXI_NODE_STATUS_CHANGED" then
-        if enabled() and current and not current.closed then snapshot() end
+        if enabled() and boardOpen then snapshot() end
     elseif event == "TAXIMAP_CLOSED" then
+        boardOpen=false
         if current and not current.closed then
             local closed = clock()
             if closed then current.closed = closed else current = nil end
         end
     elseif event == "PLAYER_CONTROL_LOST" then
-        if not enabled() or onTaxi() ~= true then return end
+        if onTaxi() ~= true then
+            -- A deferred booking may already be asleep when the control
+            -- event precedes taxi state. Wake once without its old ETA.
+            local request=pending or dormant
+            if request and not trip and not request.lostAt then
+                local at=clock()
+                if at and at-request.at>6 and at-request.at<=40 then
+                    pending,dormant=nil,nil
+                    waitForRide(at)
+                end
+            end
+            return
+        end
         local t = clock()
         if not t then return end
+        -- Use the same event window whether the last frame has already
+        -- put the request to sleep or has not run yet.
+        if pending and t-pending.at>6 and not pending.lostAt then
+            dormant,pending=pending,nil
+        end
         if not pending and dormant and t >= dormant.at and t - dormant.at <= 40 then
             pending, dormant = dormant, nil
             pending.at = t
@@ -679,18 +734,31 @@ frame:SetScript("OnEvent", function(_, event)
         if trip then
             trip.gainedAt = clock()
             tick(frame, 0.15)
-        elseif unidentifiedAt and not pending then
+        elseif (unidentifiedAt or resumeProbe and resumeProbe.wait and onTaxi()==false) and not pending then
             endTrip()
         end
+    elseif event == "ZONE_CHANGED_NEW_AREA" then
+        -- The departure hook can be absent during a loading transition.
+        -- A zone name alone proves nothing. Only a current native ride
+        -- can resume elapsed display, with no inherited route or duration.
+        if not trip and not pending and not unidentifiedAt and not resumeProbe and onTaxi()==true then
+            dormant=nil
+            resumePartial(true)
+        end
     elseif event == "PLAYER_ENTERING_WORLD" then
-        resumePartial()
+        if crossing then
+            waitForRide(clock(),crossing)
+            crossing=nil
+        else resumePartial() end
     elseif event == "PLAYER_LEAVING_WORLD" or event == "PLAYER_DEAD" then
-        current = nil
+        crossing=event=="PLAYER_LEAVING_WORLD" and trip and onTaxi()==true
+            and (trip.dismissed and "dismissed" or "active")
+        current, boardOpen = nil, nil
         endTrip()
     end
 end)
 local events = {"ADDON_LOADED","TAXIMAP_OPENED","TAXIMAP_CLOSED",
-    "TAXI_NODE_STATUS_CHANGED","PLAYER_CONTROL_LOST","PLAYER_CONTROL_GAINED",
+    "TAXI_NODE_STATUS_CHANGED","ZONE_CHANGED_NEW_AREA","PLAYER_CONTROL_LOST","PLAYER_CONTROL_GAINED",
     "PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","PLAYER_DEAD"}
 
 function NQT.RefreshFlightTimer(resumed)
@@ -698,7 +766,7 @@ function NQT.RefreshFlightTimer(resumed)
     if want == listening then return end
     listening = want
     if not listening then
-        current = nil
+        current, boardOpen, crossing = nil, nil, nil
         endTrip()
         for _, event in ipairs(events) do pcall(frame.UnregisterEvent, frame, event) end
         return
