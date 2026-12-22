@@ -3869,6 +3869,72 @@ local function localPinTurn(d,previous,side)
     return stable and {index=index,text=detail.turn,path=path,current=current} or nil,basis
 end
 
+-- Manual 71542 quest notices wake the normal planner. They never supply
+-- coordinates or choose a quest. Keep all pin changes on their own path.
+local swNotice={
+    extra={QUEST_LOG_UPDATE=true,QUEST_POI_UPDATE=true,QUEST_ACCEPTED=true,QUEST_COMPLETE=true,
+        QUEST_FINISHED=true,QUEST_REMOVED=true,QUEST_TURNED_IN=true},
+    existing={SUPER_TRACKING_CHANGED=true,SUPER_TRACKING_PATH_UPDATED=true,
+        QUEST_WATCH_UPDATE=true,QUEST_WATCH_LIST_CHANGED=true,WAYPOINT_UPDATE=true},
+}
+function swNotice.inScope()
+    if scopeWaypoint or exteriorWake or not AT.db then return false end
+    if currentPath and currentPath.sw71542 and selectionSource=="selected" then return true end
+    if AT.db.autoFocus==true or painted or delayedSelectedTaxi or routeStatus=="not_walking"
+        or routeStatus=="interior" or routeStatus=="planning" or routeStatus=="loading"
+        or (selectionSource and selectionSource~="selected" and selectionSource~="turn-in"
+        and selectionSource~="hud" and selectionSource~="order" and selectionSource~="guide") then return false end
+    local version,build=call(GetBuildInfo)
+    local map=call(C_Map and C_Map.GetBestMapForUnit,"player")
+    return ordinary(version) and version=="1.60.1" and ordinary(build) and (build=="71542" or build==71542)
+        and finite(map) and map==1453
+end
+function swNotice.subscribe(active)
+    local watch=active and swNotice.inScope() or false
+    swNotice.x,swNotice.y=nil,nil
+    if watch and selectionSource=="selected" and (routeStatus=="sw_sector" or routeStatus=="sw_blocked"
+        or routeStatus=="sw_floor" or routeStatus=="sw_range" or routeStatus=="sw_local") then
+        local map,x,y=call(C_QuestLog and C_QuestLog.GetNextWaypoint,statusQuest)
+        if finite(map) and map==1453 and frac(x,y) then swNotice.x,swNotice.y=x,y end
+    end
+    if watch==swNotice.active then return end
+    swNotice.active=watch
+    for event in pairs(swNotice.extra) do
+        call(watch and observer.RegisterEvent or observer.UnregisterEvent,observer,event)
+    end
+end
+function swNotice.retire()
+    -- A changed quest, role, objective, credit, owner or lost proof retires
+    -- both surfaces before the coalesced solve. No old distance grace period.
+    if not (currentPath and currentPath.sw71542 and selectionSource=="selected") then return false end
+    if call(AT.CheckSW71542,currentPath,1453)==true then return false end
+    AT.WithdrawSW71542(true)
+    lastWalkAt,lastWalkMap,metadata,arrival=nil,nil,nil,nil
+    call(AT.CancelQuestWalking)
+    return true
+end
+function swNotice.consume(pending)
+    if not pending or scopeWaypoint then return end
+    if pending.retired then return true end
+    if not swNotice.active or not swNotice.inScope() then return end
+    if currentPath and currentPath.sw71542 then return swNotice.retire() end
+    if painted or currentPath then return end
+    local id,source=call(AT.GetWalkingNavigationID)
+    if not ordinary(source) or not ordinary(id) then return end
+    if id~=statusQuest or source~=selectionSource then return true end
+    if source~="selected" or not finite(id) or id<=0 then return end
+    -- A previously unsupported target may have moved into coverage while
+    -- the short target cache still names its prior location.
+    local map,x,y=call(C_QuestLog and C_QuestLog.GetNextWaypoint,id)
+    if swNotice.x and frac(x,y) and x==swNotice.x and y==swNotice.y then return end
+    if finite(map) and map==1453 and (routeStatus=="objective_missing" or routeStatus=="provider_missing"
+        or routeStatus=="replan" or routeStatus=="arrival" or routeStatus=="sw_sector"
+        or routeStatus=="sw_floor" or routeStatus=="sw_local" or routeStatus=="sw_blocked"
+        or routeStatus=="sw_range" or routeStatus=="sw_chart" or routeStatus=="sw_stale") then
+        call(AT.CancelQuestWalking)
+        return true
+    end
+end
 local function draw(diagnostic)
     watchedSwitch.emptyCredit=nil
     if watchedSwitch.pending and not watchedSwitch.fresh(watchedSwitch.pending) then watchedSwitch.pending=nil end
@@ -3899,12 +3965,16 @@ local function draw(diagnostic)
     local source=AT.GetWalkingNavigationID or AT.GetQuestNavigationID or AT.GetFocusedQuestID
     local quest,origin=call(source)
     local old,oldSource,oldPaint,oldPose=scopeQuest,selectionSource,painted,newFocusPose
+    -- The HUD can take and release the same ID without changing its role
+    -- flags. Only the selected owner can supply a Stormwind objective.
+    local swSwitch=finite(quest) and quest==scopeQuest and oldSource~=origin
+        and (origin=="selected" or oldSource=="selected") and swNotice.inScope()
     selectionSource=origin
     if not finite(quest) then quest=nil end
     local waypoint=origin=="waypoint"
     local turnIn=not waypoint and quest and AT.IsQuestTurnInNavigation and AT.IsQuestTurnInNavigation(quest) or false
     local guide=origin=="guide"
-    if quest~=scopeQuest or turnIn~=scopeTurnIn or guide~=scopeGuide or waypoint~=scopeWaypoint then
+    if swSwitch or quest~=scopeQuest or turnIn~=scopeTurnIn or guide~=scopeGuide or waypoint~=scopeWaypoint then
         watchedSwitch.pending,watchedSwitch.wake,watchedSwitch.list=nil,nil,nil
         -- Only the exact new native selection can carry its own proof
         -- through retiring the old quest. Neither the old path nor its
@@ -4716,7 +4786,8 @@ local function updateObserver()
             else call(observer.UnregisterEvent,observer,routeEvents[i]) end
         end
     end
-    local objective=active and ((selectionSource=="watched" or selectionSource=="selected" and not scopeTurnIn)
+    swNotice.subscribe(active)
+    local objective=active and (swNotice.active or (selectionSource=="watched" or selectionSource=="selected" and not scopeTurnIn)
         and routeStatus=="routed" and painted~=nil
         or watchedSwitch.pending and routeStatus=="position" and selectionSource=="watched"
         or painted and painted.readyItem and routeStatus=="routed" and scopeTurnIn and selectionSource=="turn-in")
@@ -5761,13 +5832,13 @@ function AT.GetOnDemandGpsStatus()
     return status,quest,details,source,build
 end
 
-function AT.WithdrawSW71542()
+function AT.WithdrawSW71542(questChanged)
     if currentPath and currentPath.sw71542 then
         painted,mapRoute,currentPath,travelDetail=nil,nil,nil,nil
-        routeStatus,distanceSource="sw_pin",nil
+        routeStatus,distanceSource=questChanged and "sw_stale" or "sw_pin",nil
         if meter then meter:Hide() end
         hide()
-        call(AT.HideWorldQuestRoute,"waypoint changed")
+        call(AT.HideWorldQuestRoute,questChanged and "quest target changed" or "waypoint changed")
     end
 end
 
@@ -5911,7 +5982,10 @@ function AT.InitQuestRoute()
         exteriorWake=replacement
         return true
     end
+    selectedTaxiEvents.sw=swNotice
     local function onEvent(_,event,questID,nextMap)
+        local sw=selectedTaxiEvents.sw
+        if sw.extra[event] and not sw.active then return end
         local plainSwitch=(event=="SUPER_TRACKING_CHANGED" or event=="SUPER_TRACKING_PATH_UPDATED")
             and ordinary(questID) and questID==nil and ordinary(nextMap) and nextMap==nil
         selectedTaxiEvents.mixedSwitch=not plainSwitch or (eventPending and selectedTaxiEvents.mixedSwitch) or nil
@@ -5960,7 +6034,11 @@ function AT.InitQuestRoute()
             if tagged or finite(zone) and zone==held.goal.map then selectedTaxiEvents.settled=held
             else delayedSelectedTaxi,selectedTaxiEvents.settled=nil,nil end
         end
-        if event=="ZONE_CHANGED_INDOORS" then
+        if sw.active and (sw.extra[event] or sw.existing[event]) and sw.inScope() then
+            if not sw.pending then sw.pending={retired=sw.retire()} end
+            if event=="SUPER_TRACKING_CHANGED" or event=="QUEST_WATCH_LIST_CHANGED" then normalEvent=true end
+        elseif sw.extra[event] then return
+        elseif event=="ZONE_CHANGED_INDOORS" then
             local phase=call(IsIndoors)
             if interiorWake or indoorPinWake or not (ordinary(questID) and questID==nil and routeStatus=="interior"
                 and not exteriorWake and ordinary(phase) and phase==false) then return end
@@ -6207,6 +6285,8 @@ function AT.InitQuestRoute()
             selectedTaxiEvents.withNativePinPlacement=nil
             if placement then return placement(update) end
             eventPending=nil
+            local swPending=selectedTaxiEvents.sw.pending
+            selectedTaxiEvents.sw.pending=nil
             local normal,changed,path,previous,pose,ready,initial,visible,packet=normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake,movingReady,firstReady,visibleReady,visiblePacket
             local pendingWaypoint,interior=questWaypoint,interiorWake
             local sampling,samplingAt=selectedTaxiEvents.sampling,selectedTaxiEvents.samplingAt
@@ -6247,6 +6327,7 @@ function AT.InitQuestRoute()
             local pinClear=selectedTaxiEvents.watch.consumePinClear()
             local readyItem=selectedTaxiEvents.watch.consumeReadyItem()
             if wantRoute() then
+                if selectedTaxiEvents.sw.consume(swPending) then normal=true end
                 local watchResumed=watched and not normal and selectedTaxiEvents.watch.resume(watched)
                 if watchResumed then exteriorWake=watchResumed end
                 local wake=(changed or path) and call(AT.WakeColdAutomaticNativeQuestRoute,changed,path)==true
