@@ -2519,7 +2519,7 @@ function AT.BuildLevelingProspects(snapshot)
                         and type(g.x)=="number" and g.x>0 and g.x<1 and type(g.y)=="number" and g.y>0 and g.y<1
                         and state.held==false
                         and read(C_QuestLog and C_QuestLog.IsRepeatableQuest,q.id)~=true
-                    local recordedCatalogFollowup
+                    local recordedCatalogFollowup,catalogDeferred
                     if recorded then
                         local rule=recordedCatalogParents[q.id]
                         if rule then
@@ -2531,9 +2531,17 @@ function AT.BuildLevelingProspects(snapshot)
                     -- prerequisite and held checks. Unknown history can inform
                     -- a zone preview but never a new pickup or an XP total.
                     if recorded and state.turnedIn~=true and state.eligible~=false then
-                        local prior=read(AT.GetLevelingCatalogPayoutPrerequisite,q.id,q.name)
-                        if not prior or snapshot.completed and snapshot.completed[prior]==true then
+                        -- One display check per recorded contact. A held or pending
+                        -- parent is not payment, even if a stale flag says otherwise.
+                        -- Keep prospect evidence and confirmed offers independent.
+                        local ok,prior=pcall(AT.GetLevelingCatalogPayoutPrerequisite,q.id,q.name)
+                        if ok and ordinary(prior) and (prior==nil or id(prior)
+                            and snapshot.completed and snapshot.completed[prior]==true
+                            and not (snapshot.listedQuestIDs and snapshot.listedQuestIDs[prior])
+                            and not (snapshot.pendingAccepted and snapshot.pendingAccepted[prior])) then
                             snapshot.levelingZoneReferences[q]=true
+                        else
+                            catalogDeferred=true
                         end
                     end
                     local new=(offer or recorded) and state.turnedIn==false and state.eligible~=false and state.held~=true
@@ -2628,6 +2636,7 @@ function AT.BuildLevelingProspects(snapshot)
                                 recordedGroup=recordedGroup or nil,partyDeferred=partyDeferred or nil,
                                 recordedPoint=not proof and ("%.1f, %.1f"):format(g.x*100,g.y*100) or nil,
                                 recordedObject=recorded and reviewedObject(q,g) or nil,
+                                catalogDeferred=catalogDeferred,
                                 recordedWorkChart=recorded and areaLessCatalogChart(q,p,snapshot) or nil,
                                 offerPlaceName=proof and offer.id~=p.id and safeTitle(offer.name) or nil,
                                 crossChartWork=outgoing[q]==p and safeTitle(p.name) or nil,
@@ -2895,14 +2904,19 @@ function AT.GetLevelingTop10CatalogQuest(area,row)
         -- A start coordinate alone does not identify ordinary outdoor
         -- content (e.g. Darkmoon or the Fishing Extravaganza).
         if q and q.status=="Recorded start" and d and (id(d[3])
-            or row.recordedWorkChart and row.recordedWorkChart==area.map) then return q end
+            or row.recordedWorkChart and row.recordedWorkChart==area.map) then
+            if row.catalogDeferred then return nil,true end
+            return q
+        end
     end
 end
 function AT.GetLevelingCatalogComparison(area,level)
-    local c={starts=0,followups=0,near=0,estimated=0,unknown=0,paidChecks=0}
+    local c={starts=0,followups=0,near=0,estimated=0,unknown=0,paidChecks=0,deferred=0}
     for _,row in ipairs(area.rows) do
-        local q=AT.GetLevelingTop10CatalogQuest(area,row)
-        if q then
+        local q,deferred=AT.GetLevelingTop10CatalogQuest(area,row)
+        if deferred then
+            c.deferred=c.deferred+1
+        elseif q then
             c.starts=c.starts+1
             if row.projected and row.projected.paidGate then c.paidChecks=c.paidChecks+1 end
             if row.chain or row.recordedCatalogFollowup==true then c.followups=c.followups+1 end
@@ -3233,6 +3247,7 @@ local function prospectPreview(area,level,top)
         if catalog.starts>0 then parts[#parts+1]=catalog.starts.." catalog starts to check" end
         if catalog.estimated>0 then parts[#parts+1]=rewardNumber(catalog.estimated).." catalog est. XP" end
         if catalog.unknown>0 then parts[#parts+1]=catalog.unknown.." catalog rewards unknown" end
+        if catalog.deferred>0 then parts[#parts+1]=catalog.deferred.." awaiting prerequisite review" end
     elseif scouts>0 then parts[#parts+1]=scouts.." scouts" end
     if not partyPlan then parts[#parts+1]=prospectProgress(area,level) end
     return table.concat(parts,"  /  ")
@@ -13345,6 +13360,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local opened
         for _,q in ipairs(fresh and fresh.rows or {}) do
             if q.id==item.id and q.action==item.action and (not area.prospects or sameStart(area,item,fresh,q)) then
+                -- A visible catalog button can outlive the prerequisite evidence.
+                if frame.areaMode=="topZones" and q.action=="investigate" and q.catalogDeferred then break end
                 if objectClick then
                     local source=fresh.sources[q.id]
                     local g=source and source.quest.giver
@@ -17549,6 +17566,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 if not comparisonRanks[a.id] then
                     if (a.materialChecks or 0)>0 then materials[#materials+1]=a
                     elseif catalogByArea[a.id].starts==0
+                        and (catalogByArea[a.id].deferred==0 or a.confirmed>0
+                            or (a.reputationStarts or 0)>0 or (a.feeStarts or 0)>0)
                         and (a.confirmed<=(a.pickupZero or 0) or AT.LevelingPartyDeferredArea(a)) then other[#other+1]=a end
                 end
             end
