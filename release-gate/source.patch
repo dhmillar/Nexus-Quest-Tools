@@ -1,3 +1,307 @@
+diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -2559,7 +2559,7 @@
+                         and type(g.x)=="number" and g.x>0 and g.x<1 and type(g.y)=="number" and g.y>0 and g.y<1
+                         and state.held==false
+                         and read(C_QuestLog and C_QuestLog.IsRepeatableQuest,q.id)~=true
+-                    local recordedCatalogFollowup,catalogDeferred
++                    local recordedCatalogFollowup,catalogDeferred,catalogRequirement
+                     if recorded then
+                         local rule=recordedCatalogParents[q.id]
+                         if rule then
+@@ -2579,7 +2579,8 @@
+                             and snapshot.completed and snapshot.completed[prior]==true
+                             and not (snapshot.listedQuestIDs and snapshot.listedQuestIDs[prior])
+                             and not (snapshot.pendingAccepted and snapshot.pendingAccepted[prior])) then
+-                            snapshot.levelingZoneReferences[q]=true
++                            catalogRequirement=AT.ReviewRecordedZonePrerequisite and AT.ReviewRecordedZonePrerequisite(q,snapshot)
++                            if not catalogRequirement then snapshot.levelingZoneReferences[q]=true end
+                         else
+                             catalogDeferred=true
+                         end
+@@ -2668,7 +2669,7 @@
+                                 recordedGroup=recordedGroup or nil,partyDeferred=partyDeferred or nil,
+                                 recordedPoint=not proof and ("%.1f, %.1f"):format(g.x*100,g.y*100) or nil,
+                                 recordedObject=recorded and reviewedObject(q,g) or nil,
+-                                catalogDeferred=catalogDeferred,
++                                catalogDeferred=catalogDeferred,catalogRequirement=catalogRequirement,
+                                 recordedWorkChart=recorded and areaLessCatalogChart(q,p,snapshot) or nil,
+                                 offerPlaceName=proof and offer.id~=p.id and safeTitle(offer.name) or nil,
+                                 crossChartWork=outgoing[q]==p and safeTitle(p.name) or nil,
+@@ -2837,6 +2838,9 @@
+                     end
+                 end
+                 a.currentOfferSort=moved and currentMap or nil
++                -- With a live plan, retain the existing comparison of offers
++                -- against the full reference catalog. Only scout when needed.
++                if AT.HasLiveLevelingZonePlan(a) then snapshot.levelingZoneReferences.hasPlan=true end
+                 sortLevelingProspectRows(a)
+                 areas[#areas+1]=a
+             end
+@@ -2942,19 +2946,29 @@
+         end
+     end
+ end
+-function AT.GetLevelingCatalogComparison(area,level)
++function AT.GetLevelingCatalogComparison(area,level,review,solo)
+     local c={starts=0,followups=0,near=0,estimated=0,unknown=0,paidChecks=0,deferred=0}
+     for _,row in ipairs(area.rows) do
+         local q,deferred=AT.GetLevelingTop10CatalogQuest(area,row)
+         if deferred then
+             c.deferred=c.deferred+1
+         elseif q then
+-            c.starts=c.starts+1
+-            if row.projected and row.projected.paidGate then c.paidChecks=c.paidChecks+1 end
+-            if row.chain or row.recordedCatalogFollowup==true then c.followups=c.followups+1 end
+-            if id(q.level) and q.level>=level-4 and q.level<=level+4 then c.near=c.near+1 end
+-            local xp=q.levelingEstimatedXP
+-            if id(xp) then c.estimated=c.estimated+xp else c.unknown=c.unknown+1 end
++            -- Keep inspectable contacts separate from the set being compared.
++            -- The public census without a view still reports the raw catalog.
++            local reason=review and review(area,row,q,solo)
++            if reason then
++                c.omit=c.omit or {}
++                c.omit[row.id]=reason
++                if reason==true then c.groups=(c.groups or 0)+1
++                else c.requires=(c.requires or 0)+1 end
++            else
++                c.starts=c.starts+1
++                if row.projected and row.projected.paidGate then c.paidChecks=c.paidChecks+1 end
++                if row.chain or row.recordedCatalogFollowup==true then c.followups=c.followups+1 end
++                if id(q.level) and q.level>=level-4 and q.level<=level+4 then c.near=c.near+1 end
++                local xp=q.levelingEstimatedXP
++                if id(xp) then c.estimated=c.estimated+xp else c.unknown=c.unknown+1 end
++            end
+         end
+     end
+     return c
+@@ -3255,7 +3269,7 @@
+         or (gain<.01 and "Est. <0.01 levels" or ("Est. +%.2f levels"):format(math.floor(gain*100)/100)))
+     return projection and (unknown>0 and projection.." from listed XP" or projection)
+ end
+-local function prospectPreview(area,level,top)
++local function prospectPreview(area,level,top,comparison)
+     local count,reported,estimated,unknown,scouts,zero=prospectEvidence(area)
+     local parts,partyPlan
+     if top and (area.preferredCount or count)<count then
+@@ -3275,7 +3289,9 @@
+     if unknown>0 then parts[#parts+1]=unknown.." rewards unknown" end
+     if partyPlan then parts[#parts+1]=prospectProgress(area,level,true) end
+     if top then
+-        local catalog=AT.GetLevelingCatalogComparison(area,level)
++        local catalog=comparison or AT.GetLevelingCatalogComparison(area,level)
++        if catalog.groups then parts[#parts+1]=catalog.groups.." group checks excluded" end
++        if catalog.requires then parts[#parts+1]=catalog.requires.." prerequisite checks" end
+         if catalog.starts>0 then parts[#parts+1]=catalog.starts.." catalog starts to check" end
+         if catalog.estimated>0 then parts[#parts+1]=rewardNumber(catalog.estimated).." catalog est. XP" end
+         if catalog.unknown>0 then parts[#parts+1]=catalog.unknown.." catalog rewards unknown" end
+@@ -13684,7 +13700,9 @@
+         areaProgress:SetShown(focusedArea~=nil and not focusedArea.heldOnly and not areaPicker.leadMode)
+         if focusedArea and not focusedArea.heldOnly then
+             areaProgress:SetWidth(math.max(200,canvas:GetWidth()-58))
+-            areaProgress:SetText(focusedArea.prospects and prospectPreview(focusedArea,w.result and w.result.level,frame.areaMode=="topZones")
++            local top=frame.areaMode=="topZones"
++            areaPicker.catalogPreview=top and focusedArea.prospects and frame:CatalogStats(focusedArea,w.result)
++            areaProgress:SetText(focusedArea.prospects and prospectPreview(focusedArea,w.result and w.result.level,top,areaPicker.catalogPreview)
+                 or areaProjection(focusedArea,w.result and w.result.level))
+         end
+     end
+@@ -13749,11 +13767,44 @@
+             return "Offer unconfirmed | Alliance turn-in recorded"
+         end
+     end
++    -- Apply the same recorded-party and outstanding prerequisite evidence
++    -- to zone order, subtotal, and first contact. No acceptance is inferred.
++    function frame:CatalogReviewScope(s)
++        local t=s and s.levelingOfferIdentity
++        local version,build=read(GetBuildInfo)
++        if not (version=="1.60.1" and build=="71542" and t and s.levelingZoneReferences and not s.levelingZoneReferences.hasPlan
++            and s==w.result and s.historyLoaded==true and t.owner==AT.char and t.guid and t.guid==characterKey()
++            and t.level==s.level and s.level==read(AT.GetLiveLevelGuideLevel)
++            and (t.faction=="Alliance" or t.faction=="Horde") and t.faction==read(UnitFactionGroup,"player")
++            and id(s.rawPlayerMap) and t.rawMapID==s.rawPlayerMap and s.rawPlayerMap==read(C_Map and C_Map.GetBestMapForUnit,"player")
++            and s.pendingLogSlots==0 and not w:HasQueuedGuideCensus()) then return end
++        local tag=Enum and Enum.QuestTag and Enum.QuestTag.Group
++        return true,ordinary(tag) and tag==1 and s.size==1 and w.size==1
++            and (w.partyAuto==false or w.partyAuto==true and s.levelingCatalogSolo==true)
++    end
++    function comparison.exclude(area,row,q,solo)
++        if row.projected and row.projected.paidGate then return end
++        local s=w.result
++        if not (s.completed and s.completed[row.id]==false and q.eligible and q.fits
++            and not (q.held or q.locked or q.confirmed or q.journeyUnavailable)) then return end
++        if row.catalogRequirement then return row.catalogRequirement end
++        local d=AT.ForeverLevelGuideQuests[row.id]
++        if solo and d and d[4]==1 and d[9]==row.name and row.name==q.name then return true end
++        return comparison:RecordedPrerequisiteBeforeRemoteContact(area,row,s)
++    end
++    function frame:CatalogStats(area,s)
++        if not s then return end
++        local active,solo=self:CatalogReviewScope(s)
++        return AT.GetLevelingCatalogComparison(area,s.level,active and comparison.exclude,solo)
++    end
+     function comparison:CatalogOrder(areas,level)
+-        if self.catalogAreas==areas and self.catalogLevel==level then return self.catalogOrder,self.catalogByArea end
++        local active,solo=frame:CatalogReviewScope(w.result)
++        if self.catalogAreas==areas and self.catalogLevel==level and self.catalogSnapshot==w.result
++            and self.catalogReview==active and self.catalogSolo==solo then return self.catalogOrder,self.catalogByArea end
++        self.catalogSnapshot,self.catalogReview,self.catalogSolo=w.result,active,solo
+         local catalog,stats={},{}
+         for _,a in ipairs(areas) do
+-            local stat=AT.GetLevelingCatalogComparison(a,level)
++            local stat=AT.GetLevelingCatalogComparison(a,level,active and self.exclude,solo)
+             stat.localRecordedContact=a.localRecordedContact
+             stats[a.id]=stat
+             local live=a.confirmed>(a.pickupZero or 0) and not AT.LevelingPartyDeferredArea(a)
+@@ -13823,7 +13874,7 @@
+     function comparison:RecordedPrerequisiteBeforeRemoteContact(area,row,s)
+         -- These two distinct Felflick follow-ups require the same completed
+         -- quest, not whichever other quest the same actor offers first.
+-        -- This removes only a named remote suggestion, not a catalog row.
++        -- The contact remains inspectable with its prerequisite warning.
+         if not (area.here==false and row and not (row.actionable or row.projected or row.recordedObject)
+             and (row.id==95378 or row.id==95379) and s.historyLoaded==true) then return end
+         local parent=95319
+@@ -13865,7 +13916,9 @@
+         local solo=groupTag and s==w.result and s.size==1 and w.size==1
+             and s.listedQuestCount==0 and s.pendingLogSlots==0
+             and (w.partyAuto==false or w.partyAuto==true and s.levelingCatalogSolo==true)
+-        if self.catalogJourneySnapshot==s and self.catalogJourneyAreas==areas and self.catalogJourneySolo==solo then
++        local active,filterSolo=frame:CatalogReviewScope(s)
++        if self.catalogJourneySnapshot==s and self.catalogJourneyAreas==areas and self.catalogJourneySolo==solo
++            and self.catalogJourneyReview==active and self.catalogJourneyFilter==filterSolo then
+             local plan=self.catalogJourneyPlan
+             if plan and (plan.id or plan.requiredFirstID) then
+                 local listed,pending,paid=s.listedQuestIDs or {},s.pendingAccepted or {},s.completed or {}
+@@ -13884,12 +13937,21 @@
+             return plan
+         end
+         self.catalogJourneySnapshot,self.catalogJourneyAreas,self.catalogJourneyPlan=s,areas,nil
+-        self.catalogJourneySolo=solo
++        self.catalogJourneySolo,self.catalogJourneyReview,self.catalogJourneyFilter=solo,active,filterSolo
+         local order,stats=self:CatalogOrder(areas,s.level)
+         local area=order[1]
+         if not area then return end
+         local best,quest,weight,prerequisite,blocked,uncertain
+-        local reference=stats[area.id].continuingContact
++        local comparisonStats=stats[area.id]
++        local reference=comparisonStats.continuingContact
++        -- A blocked follow-up must not hide an independent, known-unpaid
++        -- ordinary NPC in the same zone. Reuse the existing zone scout.
++        if comparisonStats.requires and not reference then
++            for _,a in ipairs(frame:ZoneChecks(s) or {}) do
++                if a.map==area.map and a.unpaid and a.quest and not a.quest.chain
++                    and not comparisonStats.omit[a.quest.id] then reference=a.quest.id;break end
++            end
++        end
+         local ordinaryRow,ordinaryQuest,ordinaryWeight,ordinaryPrior
+         local listed,pending,paid,hidden=s.listedQuestIDs or {},s.pendingAccepted or {},s.completed or {},s.hiddenQuestIDs or {}
+         local function availableRecorded(row,q)
+@@ -13899,7 +13961,8 @@
+         end
+         for _,row in ipairs(area.rows) do
+             local q=AT.GetLevelingTop10CatalogQuest(area,row)
+-            if q and safeTitle(row.giver) and safeTitle(row.name) then
++            if q and not (comparisonStats.omit and comparisonStats.omit[row.id])
++                and safeTitle(row.giver) and safeTitle(row.name) then
+                 -- First visit a signed paid prerequisite handoff if present.
+                 -- Otherwise preserve the existing prospect order within level fit.
+                 local fit=id(q.level) and math.abs(q.level-s.level)<=4 and 1 or 0
+@@ -18014,6 +18077,7 @@
+         if comparing then xx,ww=compareColumns()
+         elseif not (top or planner) then
+             comparison.catalogAreas,comparison.catalogLevel,comparison.catalogOrder,comparison.catalogByArea=nil,nil,nil,nil
++            comparison.catalogSnapshot,areaPicker.catalogPreview=nil,nil
+             comparison.catalogJourneySnapshot,comparison.catalogJourneyAreas,comparison.catalogJourneyPlan=nil,nil,nil
+         end
+         local frameHeight=canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM
+@@ -18114,7 +18178,10 @@
+                         caption=(AT.LevelingPartyDeferredArea(item) and "Group offer"
+                             or fees>0 and "Coins needed for XP" or unpayable>0 and "Rep. needed for XP"
+                             or materials>0 and ("%d material %s"):format(materials,materials==1 and "check" or "checks")
+-                            or refRank and "Catalog check" or zero>0 and "Zero XP" or "Scout only")
++                            or catalog and catalog.groups and catalog.requires and ("%d group / %d gated"):format(catalog.groups,catalog.requires)
++                    or catalog and catalog.groups and ("%d group excluded"):format(catalog.groups)
++                    or catalog and catalog.requires and ("%d need review"):format(catalog.requires)
++                    or refRank and "Catalog check" or zero>0 and "Zero XP" or "Scout only")
+                             ..(caption~="" and "  /  "..caption or "")
+                     elseif groups>0 or unpayable>0 or fees>0 or materials>0 then
+                         -- Put the exclusions first so the party count
+@@ -18227,8 +18294,11 @@
+                     local noticePayee=(item.id==169 or item.id==180) and top and areaChoice and areaChoice.id==selected.id
+                         and w:IsVisible() and frame:IsVisible() and areaPicker:IsVisible()
+                         and comparison:RecordedNoticePayee(selected,item,w.result,guideKey)
+-                    local prior=top and areaChoice and areaChoice.id==selected.id
++                    local check=top and item.action=="investigate" and areaPicker.catalogPreview
++                    local excluded=check and check.omit and check.omit[item.id]
++                    local prior=excluded and excluded~=true and excluded or top and areaChoice and areaChoice.id==selected.id
+                         and frame:PassivePreviewPrior(selected,item,w.result,guideKey)
++                    if excluded==true then group="Recorded group quest, excluded from Solo" end
+                     if previewCapacity and item.action=="pick_up" and item.actionable==true
+                         and not (prior or noticePayee or item.recordedDetail) and record and record.quest.id==item.id
+                         and record.quest.confirmed==true and record.quest.waitingForSpace=="unknown" then
+@@ -18236,7 +18306,8 @@
+                         areaHint:SetText("Check quest-log space first. Recorded starts are unconfirmed.")
+                     end
+                     if prior then row.detail:SetWidth(math.max(200,canvas:GetWidth()-56)) end
+-                    row.detail:SetText(prior and ("Finish "..prior.." first"..xp)
++                    row.detail:SetText(excluded and excluded~=true and ("Check prerequisite: "..excluded)
++                        or prior and ("Finish "..prior.." first"..xp)
+                         or item.recordedDetail or noticePayee or not selected.prospects and item.action=="investigate" and ("Check with "..item.giver.." | Offer unconfirmed")
+                         or stage..source..(not item.recordedObject and item.recordedPoint and " | "..item.recordedPoint or "")..reason
+                             ..(item.recordedObject and item.recordedPoint and " | Approx. "..item.recordedPoint or "")
+diff --git a/NQT/LevelGuideQuestSearchData.lua b/NQT/LevelGuideQuestSearchData.lua
+--- a/NQT/LevelGuideQuestSearchData.lua
++++ b/NQT/LevelGuideQuestSearchData.lua
+@@ -268,7 +268,7 @@
+  [91697]={93831,"Meet the Elders","Sweetpaw Jam"},
+  [93826]={91697,"Deal Dread to Deadwood","Meet the Elders"},
+ }
+--- Search-only current-catalog prerequisites. Exact Forever QuestieDB
++-- Recorded current-catalog prerequisites. Exact Forever QuestieDB
+ -- v1.1.14 paid-to-offered witnesses a4c54254, authored 1963b936, and
+ -- matching 71542 titles/zone/side. The two parents at #88813 are AND.
+ -- No use by the Leveling availability, reward or route providers.
+@@ -295,6 +295,38 @@
+         [95122]={95119},[95123]={95119},[95124]={95123},[95165]={95123},
+     }},
+ }
++-- Share only this small signed AND table with the unconfirmed zone
++-- comparison. Do not load the Search index, infer gates from quest order,
++-- or change the availability, reward or waypoint providers.
++do
++    local byQuest={}
++    for _,region in ipairs(searchRegionalRequirements) do
++        for target in pairs(region[4]) do byQuest[target]=region end
++    end
++    function AT.ReviewRecordedZonePrerequisite(q,s)
++        local region=byQuest[q.id]
++        if not (region and q.status=="Recorded start" and q.eligible==true and q.fits==true and not q.held
++            and not q.confirmed and not q.journeyOffers and s.historyLoaded==true and s.completed
++            and s.completed[q.id]==false and s.listedQuestIDs and s.pendingAccepted and s.hiddenQuestIDs
++            and type(GetBuildInfo)=="function") then return end
++        local ok,version,build=pcall(GetBuildInfo)
++        if not (ok and plain(version) and version=="1.60.1" and plain(build) and build=="71542") then return end
++        local zone,mask,titles,requirements=unpack(region)
++        local function matches(key)
++            local record=field(AT.ForeverLevelGuideQuests,key)
++            return caption(titles[key]) and field(record,3)==zone and field(record,4)==0
++                and field(record,5)==mask and field(record,9)==titles[key]
++        end
++        if not matches(q.id) or q.name~=titles[q.id] then return end
++        local check
++        for _,key in ipairs(requirements[q.id]) do
++            if not matches(key) then return end
++            if not check and (s.completed[key]~=true or s.listedQuestIDs[key] or s.pendingAccepted[key]
++                or s.hiddenQuestIDs[key] or s.retiredPending and s.retiredPending[key]) then check=titles[key] end
++        end
++        return check
++    end
++end
+ -- A display-only veto for a named catalog reference. It does not grant an
+ -- offer, change ranking, read the Search index, or supply routing evidence.
+ function AT.GetLevelingCatalogPayoutPrerequisite(q,title)
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -5,295 +309,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2173
-+## Version: 1.5.2174
+-## Version: 1.5.2174
++## Version: 1.5.2175
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/TownServices.lua b/NQT/TownServices.lua
---- a/NQT/TownServices.lua
-+++ b/NQT/TownServices.lua
-@@ -750,6 +750,72 @@
-         rgb=("%02x%02x%02x"):format(byte(color.r),byte(color.g),byte(color.b))
-     end
-     return (rgb and ("|cff"..rgb..name.."|r") or name).." Trainer"
-+end
-+-- Match the established Vendor Icons artwork for professions and the
-+-- fallback class icons. Prefer Blizzard's own class atlas when available.
-+local trainerClassArt={
-+    WARRIOR="INV_Sword_27",PALADIN="Spell_Holy_HolyBolt",HUNTER="INV_Weapon_Bow_07",
-+    ROGUE="Ability_Rogue_SliceDice",PRIEST="Spell_Holy_PowerWordShield",SHAMAN="Spell_Nature_BloodLust",
-+    MAGE="Spell_Frost_FrostBolt02",WARLOCK="Spell_Shadow_DeathCoil",DRUID="Spell_Nature_Regeneration",
-+    DEATHKNIGHT="Spell_Deathknight_ClassIcon",MONK="ClassIcon_Monk",
-+    DEMONHUNTER="ClassIcon_DemonHunter",EVOKER="ClassIcon_Evoker",
-+}
-+local trainerProfessionArt={
-+    alchemy="Trade_Alchemy",blacksmithing="INV_Hammer_20",cooking="INV_Misc_Food_15",
-+    enchanting="Trade_Engraving",engineering="Trade_Engineering",["first aid"]="Spell_Holy_SealOfSacrifice",
-+    fishing="Trade_Fishing",herbalism="Trade_Herbalism",leatherworking="Trade_LeatherWorking",
-+    mining="Trade_Mining",skinning="INV_Misc_Pelt_Wolf_01",tailoring="Trade_Tailoring",
-+    jewelcrafting="INV_Misc_Gem_01",inscription="INV_Inscription_Tradeskill01",
-+}
-+local function trainerRowArt(r)
-+    if r.role~="class" and r.role~="profession" then return end
-+    local specialty=serviceSpecialty(r) or ""
-+    if r.role=="class" then
-+        local token=specialty:upper():gsub("%s+","")
-+        local art=trainerClassArt[token]
-+        if art then return art,"classicon-"..token:lower() end
-+    else
-+        local art=trainerProfessionArt[specialty]
-+        if art then return art end
-+    end
-+    -- Unknown specialties still get the existing category icon, never
-+    -- an inferred class or profession based on the NPC's name.
-+    return byRole[r.role][3]
-+end
-+local function updateTrainerRowIcon(b,r)
-+    local art,atlas=trainerRowArt(r)
-+    local inset=art and 20 or 0
-+    if b.trainerIconInset~=inset then
-+        b.title:ClearAllPoints();b.title:SetPoint("TOPLEFT",7+inset,-5)
-+        b.trainerIconInset=inset
-+    end
-+    if art then
-+        if not b.trainerIcon then
-+            local icon=b:CreateTexture(nil,"ARTWORK")
-+            icon:SetSize(16,16);icon:SetPoint("TOPLEFT",7,-4)
-+            b.trainerIcon=icon
-+        end
-+        local icon=b.trainerIcon
-+        local key=atlas or art
-+        if b.trainerIconKey~=key then
-+            -- Atlas assignment may adjust texture coordinates. Reset both
-+            -- before rebinding a shared row to another specialty.
-+            if icon.SetTexCoord then icon:SetTexCoord(0,1,0,1) end
-+            local info=atlas and call(C_Texture and C_Texture.GetAtlasInfo,atlas)
-+            local applied=type(info)=="table" and type(icon.SetAtlas)=="function"
-+                and pcall(icon.SetAtlas,icon,atlas,false)
-+            if not applied then
-+                if icon.SetTexCoord then icon:SetTexCoord(0,1,0,1) end
-+                icon:SetTexture("Interface\\Icons\\"..art)
-+            end
-+            b.trainerIconKey=key
-+        end
-+        icon:Show()
-+    elseif b.trainerIcon then
-+        b.trainerIcon:Hide()
-+        b.trainerIconKey=nil
-+    end
-+    return inset
- end
- local function townName(capital,zone,lists)
-     if capital and cities[capital] then return cities[capital].name end
-@@ -1369,7 +1435,8 @@
-         b:ClearAllPoints();b:SetPoint("TOPLEFT",0,-(rowIndex-1)*39)
-         local trainerType=selected==r.role and resultTrainerType(r)
-         -- The detail starts at x=7; leave two units inside the same row.
--        b:SetWidth(resultColumn-3);b.title:SetWidth(resultColumn-61);b.detail:SetWidth(resultColumn-(trainerType and 12 or 17))
-+        local trainerInset=updateTrainerRowIcon(b,r)
-+        b:SetWidth(resultColumn-3);b.title:SetWidth(resultColumn-61-trainerInset);b.detail:SetWidth(resultColumn-(trainerType and 12 or 17))
-         if b.lastConfirmed~=lastConfirmed then
-             b.lastConfirmed=lastConfirmed
-             b:SetEnabled(not lastConfirmed)
-diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -242,6 +242,49 @@
-     if fraction(du,dv) and math.abs(du-u)<=1e-6 and math.abs(dv-v)<=1e-6 then return a,b end
- end
- 
-+-- A native overview inverse may return nothing. Use the map rectangle
-+-- only to propose a display coordinate for an existing mainland vertex.
-+-- Require the source inverse and the independent destination forward
-+-- conversion, and never retain this alternate basis between paints.
-+function stockChartInk.rectangle(src,dst,chart)
-+    local root=chart.root
-+    if not root or not (dst==root or dst==947) or not rawequal(chart.stockMaps,C_Map)
-+        or not rawequal(chart.stockForward,C_Map.GetWorldPosFromMapPos)
-+        or not rawequal(chart.stockInverse,C_Map.GetMapPosFromWorldPos)
-+        or not rawequal(chart.info,C_Map.GetMapInfo) or not rawequal(chart.rect,C_Map.GetMapRectOnMap)
-+        or not rawequal(chart.vector,CreateVector2D) or call(InCombatLockdown)~=false
-+        or not measurable(canvas) or call(canvas.IsVisible,canvas)~=true
-+        or not (clean(OpenMapAPI) and OpenMapAPI==nil and clean(OpenMap) and OpenMap==nil
-+            and clean(MapWiseAPI) and MapWiseAPI==nil) then return end
-+    local function typed(m,k,parent)
-+        local row=call(chart.info,m)
-+        if type(row)~="table" then return false end
-+        local id,kind,p,flags=rawget(row,"mapID"),rawget(row,"mapType"),rawget(row,"parentMapID"),rawget(row,"flags")
-+        return finite(id) and id==m and finite(kind) and kind==k and finite(p) and p==parent
-+            and finite(flags) and flags>=0 and flags%1==0 and math.floor(flags/128)%2==0
-+            and math.floor(flags/1048576)%2==0
-+    end
-+    if not typed(src,3,root) or not typed(root,2,947) or dst==947 and not typed(dst,1,0) then return end
-+    local l,r,t,b=call(chart.rect,src,dst)
-+    if finite(l) and finite(r) and finite(t) and finite(b) and 0<=l and l<r and r<=1 and 0<=t and t<b and b<=1 then
-+        return l,r,t,b
-+    end
-+end
-+function stockChartInk.onRectangle(chart,src,x,y,dst,world,vec)
-+    if not fraction(x,y) or not (chart.root==1414 and world==1 or chart.root==1415 and world==0) then return end
-+    if chart.basis==nil then
-+        local l,r,t,b=stockChartInk.rectangle(src,dst,chart)
-+        chart.basis=l and {src,l,r,t,b} or false
-+    end
-+    local c=chart.basis
-+    if not c or src~=c[1] then return end
-+    local id,v=call(chart.stockInverse,world,vec,src)
-+    if not finite(id) or id~=src or not v then return end
-+    local a,b=call(call(frameMember,v,"GetXY"),v)
-+    if not fraction(a,b) or math.abs(a-x)>.000001 or math.abs(b-y)>.000001 then return end
-+    return c[2]+x*(c[3]-c[2]),c[4]+y*(c[5]-c[4])
-+end
-+
- local function project(src,x,y,dst,allowSibling,chart,strictWake)
-     if controller then
-         if chart and allowSibling then return projectController(controller,src,x,y,chart.recoverPending==true) end
-@@ -274,6 +317,8 @@
-     -- A solved native path can carry vertices on the parent continent
-     -- while the local inverse loads. Only project a verified walk into
-     -- its indicated child zone. Only request this for verified route vertices.
-+    local atlas=chart and chart.atlas
-+    if atlas and (not finite(parent) or parent~=atlas) then return end
-     local parentVertex=chart and allowSibling and srcKind==2 and dstKind==3 and dstParent==src
-     if not parentVertex and (srcKind~=3 or not (dstKind==1 or dstKind==2 or allowSibling and dstKind==3)) then return end
-     if dstKind~=3 then
-@@ -287,11 +332,15 @@
-     end
-     local world, vec=call(C_Map.GetWorldPosFromMapPos,src,CreateVector2D(x,y))
-     if not finite(world) or not clean(vec) or not vec then return end
-+    if chart and chart.dryOverview then
-+        local wx,wy=call(call(frameMember,vec,"GetXY"),vec)
-+        if not trustedAddonWorldPoint(src,x,y,world,vec,wx,wy) then return end
-+    end
-     if chart and allowSibling and dstKind==3 and AT.GetRouteProjectionWorld then
-         local destinationWorld=AT.GetRouteProjectionWorld(dst,chart)
-         if finite(destinationWorld) and world~=destinationWorld then return end
-     end
--    local id,dstVec
-+    local id,dstVec,a,b
-     local cold=chart and chart.coldForward
-     if cold then
-         local ok
-@@ -301,11 +350,13 @@
-         local ok
-         ok,id,dstVec=pcall(C_Map.GetMapPosFromWorldPos,world,vec,dst)
-         if not ok or not clean(id) or not clean(dstVec) then return end
--        if dstVec==nil and (id==nil or id==dst) then return nil,nil,nil,true end
-+        if dstVec==nil and (id==nil or id==dst) then
-+            if id==nil and chart.root then a,b=stockChartInk.onRectangle(chart,src,x,y,dst,world,vec) end
-+            if not a then return nil,nil,nil,true end
-+        end
-     else id,dstVec=call(C_Map.GetMapPosFromWorldPos,world,vec,dst) end
--    local a,b
-     if finite(id) and id==dst and clean(dstVec) and dstVec then
--        a,b=call(dstVec.GetXY,dstVec)
-+        a,b=call(call(frameMember,dstVec,"GetXY"),dstVec)
-     end
-     if chart and chart.dryOverview and id==dst and a==0 and b==0 then return nil,nil,nil,true end
-     if cold then
-@@ -347,14 +398,16 @@
-         -- Ordinary stock continent coordinates can be readable but
-         -- still identify the wrong physical point. Do not cache it as
-         -- a verified stroke or treat it as an early-recovery nil.
--        if not fraction(a,b) or a==0 and b==0 or not (dst==1414 and world==1 or dst==1415 and world==0) then return end
-+        local root=atlas or dst
-+        if not fraction(a,b) or not (root==1414 and world==1 or root==1415 and world==0) then return end
-         local actual,sample=call(C_Map.GetWorldPosFromMapPos,dst,CreateVector2D(a,b))
-         local wx,wy=call(vec.GetXY,vec)
-         local ax,ay
--        if clean(sample) and sample then ax,ay=call(sample.GetXY,sample) end
-+        if clean(sample) and sample then ax,ay=call(call(frameMember,sample,"GetXY"),sample) end
-         if not finite(actual) or actual~=world or not finite(wx) or not finite(wy) or not finite(ax) or not finite(ay)
-             or (ax-wx)^2+(ay-wy)^2>.10^2 then return end
-     end
-+    if chart and chart.root and id==nil and a then chart.rectUsed=true end
-     if parentVertex then
-         -- The native inverse can return a chart that doesn't describe the
-         -- requested world at this point. Check its round trip before use.
-@@ -3972,7 +4025,10 @@
-                     return
-                 end
-                 viewBounds={left,right,top,bottom}
--                artScale=math.max(1,cs/ps)
-+                -- MapCanvas can fit the art below unit scale. Keep the
-+                -- walk stroke in viewport units, with bounded compensation.
-+                local floorScale=walk and snapshot.path.current71542Graph==true and .125 or 1
-+                artScale=math.max(floorScale,cs/ps)
-             else
-                 -- An unreadable live viewport is not the whole canvas.
-                 -- Atlas geometry may have rebuilt without a new canvas or map ID.
-@@ -4098,8 +4154,11 @@
-             and #path.waypoints<=128 and not (pad or stitch or mapWise or ownCanvas) and (id==1414 or id==1415)
-         local maps=C_Map
-         local forward,inverse=maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos
--        local dryOverview=path.current71542Graph==true and not (pad or stitch or mapWise or ownCanvas)
--            and (id==1414 or id==1415) and kindOnMap==2 and parentOnMap==947
-+        local root=path.navVersion=="NQTDB-world0-71542-strict-1" and 1415
-+            or path.navVersion=="NQTDB-world1-71542-strict-1" and 1414 or nil
-+        local stockWalk=path.current71542Graph==true and not (pad or stitch or mapWise or ownCanvas)
-+        local atlas=stockWalk and id==947 and kindOnMap==1 and root or nil
-+        local dryOverview=stockWalk and (atlas~=nil or (id==1414 or id==1415) and kindOnMap==2 and parentOnMap==947)
-         if path.current71542Graph==true and not (pad or stitch or mapWise or ownCanvas) then
-             stockArt=displayedArt(map)
-             if stockArt==nil then
-@@ -4123,7 +4182,7 @@
-         local changed=path.current71542Graph and basis and stitch and
-             (not rawequal(basis.project,stitch.CanvasFromWorldPos) or not rawequal(basis.forward,forward)
-             or not rawequal(basis.maps,maps) or basis.u~=u0 or basis.v~=v0 or basis.zoom~=z0)
--            or points and (points.stockArt~=stockArt or points.stockRoundTrip~=stockRoundTrip
-+            or points and (points.rectUsed or points.atlas~=atlas or points.stockArt~=stockArt or points.stockRoundTrip~=stockRoundTrip
-                 or (stockRoundTrip or dryOverview) and (not rawequal(points.stockMaps,maps)
-                     or not rawequal(points.stockForward,forward) or not rawequal(points.stockInverse,inverse)))
-             or edgeScope and (not prior or not rawequal(prior.maps,edgeScope.maps)
-@@ -4134,11 +4193,16 @@
-             projectedPath,projectedMap,points=path,id,{coldForward=path.coldForwardWaypoint==true,
-                 stockArt=stockArt,dryOverview=dryOverview,recoverPending=recoverPending==true,stockRoundTrip=stockRoundTrip,
-                 stockMaps=(stockRoundTrip or dryOverview) and maps or nil,stockForward=(stockRoundTrip or dryOverview) and forward or nil,
--                stockInverse=(stockRoundTrip or dryOverview) and inverse or nil,
-+                stockInverse=(stockRoundTrip or dryOverview) and inverse or nil,atlas=atlas,
-+                root=dryOverview and #path.waypoints<=24 and not (chartInk or modeInk) and (not waypoint or directStockPin) and root or nil,
-                 stitchedBasis=stitch and {u=u0,v=v0,zoom=z0,api=stitch,project=stitch.CanvasFromWorldPos,maps=C_Map,vector=CreateVector2D,
-                     forward=C_Map.GetWorldPosFromMapPos,inverse=C_Map.GetMapPosFromWorldPos,info=C_Map.GetMapInfo},
-                 crossOpen=edgeScope~=nil,edgeBasis=edgeScope and {maps=edgeScope.maps,info=edgeScope.info,
-                     forward=edgeScope.forward,inverse=edgeScope.inverse,vector=edgeScope.vector}}
-+        end
-+        if points.root then
-+            points.basis=nil
-+            points.rect,points.info,points.vector=maps.GetMapRectOnMap,maps.GetMapInfo,CreateVector2D
-         end
-         local first,last=snapshot.segment,#path.waypoints
-         if child then last=math.min(last,first+128) end
-@@ -4567,6 +4631,32 @@
-         suspendWorldProjection("world-map placement or calibrated scale changed")
-         return false
-     end
-+    if stockArt~=nil and points and points.dryOverview then
-+        local c=points.rectUsed and points.basis
-+        if c then
-+            local l,r,t,b=stockChartInk.rectangle(c[1],id,points)
-+            local alpha=call(canvas.GetEffectiveAlpha or canvas.GetAlpha,canvas)
-+            if l~=c[2] or r~=c[3] or t~=c[4] or b~=c[5] or not finite(alpha) or alpha<=0
-+                or not measurable(port) or not rawequal(port.Child,canvas) or not rawequal(map.ScrollContainer,port)
-+                or call(port.IsVisible,port)~=true or call(canvas.GetWidth,canvas)~=w or call(canvas.GetHeight,canvas)~=h then
-+                suspendWorldProjection("world-map rectangle changed")
-+                return
-+            end
-+            if waypoint then
-+                local current,owner,raw=call(AT.GetSelectedUserWaypoint)
-+                if not (directStockPin and owner==nil and sameTravelPoint(current,snapshot.selected)
-+                    and raw==directStockPin.map and call(AT.DoesPublishedWaypointMatch,snapshot.path,owner,raw)==true) then
-+                    suspendWorldProjection("world-map waypoint changed")
-+                    return
-+                end
-+            end
-+        end
-+        if not rawequal(C_Map,points.stockMaps) or not rawequal(points.stockForward,C_Map.GetWorldPosFromMapPos)
-+            or not rawequal(points.stockInverse,C_Map.GetMapPosFromWorldPos) then
-+            suspendWorldProjection("world-map projection changed")
-+            return
-+        end
-+    end
-     -- A chart can change while the existing refresh is projecting points.
-     if stockArt~=nil and (not rawequal(map,WorldMapFrame) or not measurable(map)
-         or call(map.GetMapID,map)~=id or not rawequal(call(map.GetCanvas,map),canvas)
