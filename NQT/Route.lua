@@ -3091,11 +3091,15 @@ local function walk(d, scale, xLimit, yLimit, mask)
         end
     elseif not d.caveStaging and insideObjectiveArea(d,targetX,targetY,remaining) then return 0 end
     if not targetX or not targetY or remaining==math.huge then arrival = nil end
-    -- Geometry follows a one-way trim for this solved path, independent
-    -- of tiny back-and-forth samples at corners. Distance and arrival
-    -- above still use the current real position and nearest segment.
+    -- Keep the one-way trim except on a revalidated Stormwind walk.
+    -- Use its certified cumulative lengths to ignore small corner jitter
+    -- and restore only the existing path when the player walks back.
     if not trimSegment or candidate>trimSegment or candidate==trimSegment and fraction>trimFraction then
         trimSegment,trimFraction=candidate,fraction
+    elseif d.path.sw71542 and remain and best<=.65^2+.000001 then
+        local high=costs[trimSegment]+(costs[trimSegment+1]-costs[trimSegment])*trimFraction
+        local live=costs[candidate]+(costs[candidate+1]-costs[candidate])*fraction
+        if high-live>.65+.000001 then trimSegment,trimFraction=candidate,fraction end
     end
     local liveSegment,liveFraction=candidate,fraction
     candidate,fraction=trimSegment,trimFraction
