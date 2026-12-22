@@ -6101,9 +6101,9 @@ function AT.BuildLevelGuide(playerLevel,size)
         end
         p.quests=unique
     end
-    -- Compare known rewards and fallback estimates in the same units.
-    -- Use all usable reward samples, even when only one or two are reported,
-    -- and do not weight a quest twice just because it spans two instances.
+    -- The area browser compares relative work. Convert known XP to those
+    -- units, counting a shared quest once. This log-specific ratio cannot
+    -- establish a reward for a different quest.
     local exactSum,relativeSum,sampled=0,0,{}
     for _,p in ipairs(places) do
         for _,q in ipairs(p.quests) do
@@ -6184,8 +6184,16 @@ function AT.BuildLevelGuide(playerLevel,size)
             -- A capped character can still work on this quest, but neither
             -- a stale native amount nor an estimate is earnable leveling XP.
             if level>=60 then q.exactXP,q.estimatedXP=nil,nil;return end
-            q.estimatedXP=not q.exactXP and q.potential>0
-                and (estimate(q.id,q.potential,q.level,level) or ratio and max(25,25*floor(q.potential*ratio/25+.5))) or nil
+            -- Reuse the outdoor forecast, including an intentional unknown.
+            -- Dungeon and held rows use the same evidence rules. If neither
+            -- the quest nor its level band has support, keep only relative
+            -- potential for ordering, never convert a log sample into XP.
+            if q.levelingForecast then
+                q.estimatedXP=q.levelingEstimatedXP
+            else
+                q.estimatedXP=not q.exactXP and q.potential>0
+                    and estimate(q.id,q.potential,q.level,level) or nil
+            end
             local xp=q.exactXP or q.estimatedXP
             if ratio and xp and q.potential>0 then q.potential=xp/ratio;q.efficiency=q.potential/sqrt(q.work) end
         end
@@ -6363,7 +6371,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         levelingDungeonPaidStarts=currentArea and currentArea.levelingDungeonPaidStarts,
         levelingPartialBulkPending=currentArea and currentArea.levelingPartialBulkPending,
         levelingOfferIdentity=type(pickupOwner)=="table" and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$")
-            and {owner=pickupOwner,guid=pickupGUID,faction=faction,level=level,rawMapID=rawCurrent,
+            and {owner=pickupOwner,guid=pickupGUID,faction=faction,level=level,rawMapID=rawCurrent,race=race,class=class,
                 recordedSearchGivers71427=fieldPoints.recordedSearchGivers71427,
                 recordedSearchPaidReferral1453=fieldPoints.recordedSearchPaidReferral1453,
                 recordedScoutGroup71542=fieldPoints.recordedScoutGroup71542,

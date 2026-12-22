@@ -2412,6 +2412,7 @@ function AT.BuildLevelingProspects(snapshot)
     local slots=questlogSlots(C_QuestLog,snapshot)
     local origin,checkedOrigin,approachArea
     local places=snapshot.places or {}
+    snapshot.levelingZoneReferences={}
     local unlocks,campaigns,recorded=strictProspectUnlocks(places,snapshot)
     local byID,areas={},{}
     for _,p in ipairs(places) do byID[p.id]=p end
@@ -2524,6 +2525,15 @@ function AT.BuildLevelingProspects(snapshot)
                         if rule then
                             recorded=paidRecordedCatalogParent(rule,snapshot,p,q,g)
                             recordedCatalogFollowup=recorded==true or nil
+                        end
+                    end
+                    -- Retain only catalog contacts that passed the same giver,
+                    -- prerequisite and held checks. Unknown history can inform
+                    -- a zone preview but never a new pickup or an XP total.
+                    if recorded and state.turnedIn~=true and state.eligible~=false then
+                        local prior=read(AT.GetLevelingCatalogPayoutPrerequisite,q.id,q.name)
+                        if not prior or snapshot.completed and snapshot.completed[prior]==true then
+                            snapshot.levelingZoneReferences[q]=true
                         end
                     end
                     local new=(offer or recorded) and state.turnedIn==false and state.eligible~=false and state.held~=true
@@ -10485,6 +10495,135 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         if mouse=="LeftButton" then pane.unlockPress=pane.unlockGate or false end
     end)
     pane.unlock:Hide()
+    -- A recorded giver can help choose where to look while history loads.
+    -- Keep these checks outside the offer, XP, route and tracking models.
+    function frame:ZoneChecks(s)
+        local stamp=s and s.levelingOfferIdentity
+        if not (s and s==w.result and stamp and stamp.owner==AT.char and stamp.guid and stamp.guid==characterKey()
+            and (stamp.faction=="Alliance" or stamp.faction=="Horde") and stamp.faction==read(UnitFactionGroup,"player")
+            and id(stamp.race) and stamp.race==read(AT.ReadLevelGuideRaceIdentity)
+            and id(stamp.class) and stamp.class==read(AT.ReadLevelGuideClassIdentity)
+            and id(s.level) and s.level<60 and stamp.level==s.level and s.level==read(AT.GetLiveLevelGuideLevel)
+            and id(s.currentMap) and s.currentPlaceID=="zone:"..s.currentMap and s.rawPlayerMap==stamp.rawMapID
+            and id(s.rawPlayerMap) and s.rawPlayerMap==read(C_Map and C_Map.GetBestMapForUnit,"player")
+            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
+            and s.pendingLogSlots==0 and not s.pickupCapacity and not w:HasQueuedGuideCensus()) then return end
+        local refs=s.levelingZoneReferences
+        if not refs then
+            -- Journey can receive a new census without opening the area
+            -- picker. Reuse its existing prospect pass once per snapshot.
+            AT.BuildLevelingProspects(s)
+            refs=s.levelingZoneReferences
+            if not refs then return end
+        end
+        if refs.list then return refs.list end
+        local list={}
+        local function region(map)
+            local info=read(C_Map and C_Map.GetMapInfo,map)
+            if type(info)=="table" and ordinary(info.mapID) and info.mapID==map and id(info.parentMapID) then
+                return info.parentMapID
+            end
+        end
+        local here=region(s.currentMap)
+        for _,p in ipairs(s.places) do
+            if p.kind=="zone" and id(p.map) and safeTitle(p.name) and (not p.rangeKnown
+                or id(p.lo) and id(p.hi) and p.lo<=s.level and s.level<=p.hi) then
+                local a={name=p.name,map=p.map,band=p.rangeKnown,lo=p.rangeKnown and p.lo,hi=p.rangeKnown and p.hi,count=0,known=0,here=p.map==s.currentMap}
+                for _,q in ipairs(p.quests) do
+                    local g,d=q.giver,AT.ForeverLevelGuideQuests[q.id]
+                    if refs[q] and q.status=="Recorded start" and q.eligible and q.fits and id(q.min) and q.min<=s.level
+                        and id(q.level) and q.level>=s.level-2 and q.level<=s.level+3
+                        and not (q.locked or q.held or q.confirmed or q.lowXP or q.journeyUnavailable or q.journeyOffers
+                            or q.journeyCarriedStartItem or q.journeyUnlistedBag or q.levelingReputationDelay
+                            or s.completed[q.id] or s.listedQuestIDs[q.id] or s.pendingAccepted[q.id]
+                            or s.hiddenQuestIDs[q.id] or s.retiredPending[q.id])
+                        and d and id(d[3]) and d[4]==0 and d[9]==q.name and safeTitle(q.name)
+                        and g and g.map==p.map and id(g.npc) and g.npc==g.entity and safeTitle(g.name)
+                        and not (g.displayOnly or g.pickup or g.startReference)
+                        and type(g.x)=="number" and g.x>0 and g.x<1 and type(g.y)=="number" and g.y>0 and g.y<1 then
+                        local known=s.completed[q.id]==false
+                        local delta=math.abs(q.level-s.level)
+                        a.count=a.count+1
+                        if not a.band then
+                            a.lo=math.min(a.lo or q.level,q.level)
+                            a.hi=math.max(a.hi or q.level,q.level)
+                        end
+                        if known then a.known=a.known+1 end
+                        if not a.quest or known and not a.unpaid or known==a.unpaid and
+                            (delta<a.delta or delta==a.delta and q.id<a.quest.id) then
+                            a.quest,a.unpaid,a.delta=q,known,delta
+                        end
+                    end
+                end
+                if a.quest then
+                    -- Prefer nearby checks when coverage is comparable. A
+                    -- much larger remote catalog can still win. This is a
+                    -- ranking preference, never distance or travel evidence.
+                    local regional=here~=nil and here==region(p.map)
+                    a.weight=(a.known>0 and a.known or a.count)*(a.here and 3 or regional and 2 or 1)
+                    list[#list+1]=a
+                end
+            end
+        end
+        table.sort(list,function(a,b)
+            if (a.known>0)~=(b.known>0) then return a.known>0 end
+            if (a.hi>s.level)~=(b.hi>s.level) then return a.hi>s.level end
+            if a.weight~=b.weight then return a.weight>b.weight end
+            if a.here~=b.here then return a.here end
+            if a.known~=b.known then return a.known>b.known end
+            if a.count~=b.count then return a.count>b.count end
+            if a.delta~=b.delta then return a.delta<b.delta end
+            return a.map<b.map
+        end)
+        refs.list=list
+        return list
+    end
+    function frame:ZoneCheckLine(s)
+        local list=self:ZoneChecks(s)
+        local a=list and list[1]
+        if a then return "Check "..a.name.." for offers from "..a.quest.giver.name..". Pickup unconfirmed." end
+    end
+    function pane:PaintZoneChecks(top)
+        if not frame:GetLevelingColdScope() then return end
+        local list=frame:ZoneChecks(w.result)
+        local a=list and list[1]
+        if not a then return end
+        local width=self:GetWidth()
+        local note=w.result.localStarterUnreadable and "Local offers unreadable. " or ""
+        note=note..(w.result.historyLoaded and "Pickup and XP unconfirmed." or "History incomplete. Check offers before traveling.")
+        self.tag:SetText("ZONE CHECKS / LEVEL "..w.result.level)
+        if top then
+            local rows={}
+            local limit=math.max(1,math.min(10,math.floor((parent:GetHeight()-170)/23)))
+            for i=1,math.min(limit,#list) do
+                local z=list[i]
+                rows[i]=("%d.  %s   /   %s %d-%d%s"):format(i,z.name,z.band and "Lv" or "Quest Lv",z.lo,z.hi,z.here and "   /   Here" or "")
+            end
+            local y=72+23*#rows
+            place(self,parent,14,14,width,y+58);place(stripe,self,0,0,3,y+58)
+            place(self.summary,self,15,69,width-31,y-69)
+            place(self.next,self,15,y,width-31,50)
+            self.title:SetText("Zones to check")
+            self.summary:SetText(table.concat(rows,"\n"))
+            self.next:SetText(note.." Recorded contacts only. No verified starts yet.")
+            self.action:Hide()
+        else
+            local g=a.quest.giver
+            local body=width<490 and 94 or 68
+            local y=72+body
+            place(self,parent,14,14,width,y+100);place(stripe,self,0,0,3,y+100)
+            place(self.summary,self,15,68,width-31,body)
+            place(self.next,self,15,y,width-31,50)
+            place(self.action,self,15,y+57,155,28)
+            self.title:SetText("Check "..a.name)
+            self.summary:SetText(("%s %d-%d  /  Ask %s (%.1f, %.1f) about %s."):format(
+                a.band and "Level" or "Quest levels",a.lo,a.hi,g.name,g.x*100,g.y*100,a.quest.name))
+            self.next:SetText(note.." No verified starts yet.")
+            self.destination="rank"
+            self.action.caption:SetText("Compare zones")
+            self.action:Show()
+        end
+    end
     function pane:Paint(knownLevel,knownLocation,capped,hasRows)
         self.chapter,self.work,self.unlockGate,self.shownPayout,self.afterSlot,self.remotePlan,self.shownAfterRun=nil,nil,nil,nil,nil,nil,nil
         self.nearbyPickup,self.catalogJourney=nil,nil
@@ -13417,6 +13556,30 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             if a.name~=b.name then return a.name<b.name end
             return a.id<b.id
         end)
+        -- Preserve normal catalog ranking. When leaving a level band,
+        -- offer a continuing zone ahead of an exhausted range. Only move
+        -- an existing row, never a paid chapter or a live offer.
+        local first=catalog[1]
+        if first and stats[first.id].paidChecks==0 and id(first.hi) and level>=first.hi then
+            local leaving=not w.result.historyLoaded
+            for _,p in ipairs(w.result.places) do
+                if p.id==w.result.currentPlaceID and (not p.rangeKnown or id(p.hi) and level>=p.hi) then
+                    leaving=true
+                end
+            end
+            local checks=leaving and frame:ZoneChecks(w.result)
+            local ref=checks and checks[1]
+            if ref and ref.known>0 and ref.hi>level then
+                for i,a in ipairs(catalog) do
+                    if a.map==ref.map then
+                        table.remove(catalog,i)
+                        table.insert(catalog,1,a)
+                        stats[a.id].continuingContact=ref.quest.id
+                        break
+                    end
+                end
+            end
+        end
         self.catalogAreas,self.catalogLevel,self.catalogOrder,self.catalogByArea=areas,level,catalog,stats
         return catalog,stats
     end
@@ -13500,6 +13663,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local area=order[1]
         if not area then return end
         local best,quest,weight,prerequisite,blocked,uncertain
+        local reference=stats[area.id].continuingContact
         local ordinaryRow,ordinaryQuest,ordinaryWeight,ordinaryPrior
         local listed,pending,paid,hidden=s.listedQuestIDs or {},s.pendingAccepted or {},s.completed or {},s.hiddenQuestIDs or {}
         local function availableRecorded(row,q)
@@ -13513,7 +13677,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 -- First visit a signed paid prerequisite handoff if present.
                 -- Otherwise preserve the existing prospect order within level fit.
                 local fit=id(q.level) and math.abs(q.level-s.level)<=4 and 1 or 0
-                local priority=(row.projected and row.projected.paidGate and 2 or 0)+fit
+                -- Prefer the same ordinary contact as the zone preview
+                -- within level fit, preserving paid prerequisite priority.
+                local priority=(row.projected and row.projected.paidGate and 4 or 0)+2*fit
+                    + (reference==row.id and 1 or 0)
                 local prior=read(AT.GetLevelingCatalogPayoutPrerequisite,row.id,row.name)
                 local state=prior==nil and true or nil
                 if id(prior) then
@@ -17314,8 +17481,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             -- Keep the wider Top 10 back control and pane outside one another.
             if top then areaBack:Hide() end
             emptyPane:Paint(knownLevel,knownLocation,capped,#topZones>0)
-            if top and knownLevel and knownLocation and not capped and w.result.localStarterUnreadable then
-                emptyPane:PaintLocalOfferWait(false)
+            if top and knownLevel and knownLocation and not capped then
+                if w.result.localStarterUnreadable then emptyPane:PaintLocalOfferWait(false) end
+                emptyPane:PaintZoneChecks(true)
             end
             local live=not capacityHandIn and planner and knownLocation and not capped and frame.activityDecision
             local bag=autoNext and autoNext.kind=="bag" and autoNext or live and live.bags and live.bags[1]
@@ -17445,6 +17613,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                             -- elsewhere. Compare still uses the same catalog scope check.
                             emptyPane.catalogJourney=true
                             emptyPane.action.caption:SetText("Compare leveling zones")
+                            emptyPane:PaintZoneChecks(false)
                         else
                             -- Keep Compare and Browse, replace only the unconfirmed scout advice.
                             local cue=waiting and catalog.here==true and catalog.quest and not
@@ -17492,6 +17661,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                             emptyPane:PaintCatalogJourney(catalog,waiting,courier and not
                                 (stalledWork or reputationWork or recentProjected) and courier or nil,cue,localHandIn,localContact,groupUnverified)
                         end
+                    elseif not (recentProjected or courier or stalledWork or reputationWork or frame.mainTurnIn)
+                        and (waiting or scoutRecovery=="scout") then
+                        emptyPane:PaintZoneChecks(false)
                     end
                 end
             elseif bag and emptyPane.compare and (bag==autoNext or not dungeonPlan) then
@@ -17531,6 +17703,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 emptyPane.summary:SetText(ch.waiting and "The current step was handed in. The guide will update after the next giver confirms a matching offer."
                     or "Follow the selected step in your quest log. New quest suggestions are separate.")
                 emptyPane.next:SetText("The guide won't pick up a quest, move you or change your map pin.")
+            elseif planner and not (scoutRecovery or frame.dungeonManualOwner or chapterReview or frame.mainTurnIn)
+                and w.result and not w.result.historyLoaded then
+                emptyPane:PaintZoneChecks(false)
             end
             if planner then emptyPane:PaintLatestAward(frame:FormatMainTurnIn(frame.mainTurnIn)) end
             atlasBrowseEmpty=planner and knownLocation and not (frame.dungeonManualOwner or chapterReview
@@ -18207,6 +18382,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or snap and (quantities.capacity_unknown or 0)>0 and "Verified offers found. Check your quest-log space before picking them up."
             or dynamic and w.result and w.result.pickupCapacity=="unknown" and "Check quest-log space before planning pickups. Open Best zones to compare."
             or dynamic and w.result and w.result.pickupCapacity=="full" and "Quest log full. Free a slot before planning pickups."
+            or dynamic and not (dungeon or current or allSkipped) and frame:ZoneCheckLine(w.result)
             or (dynamic and "No verified quest action yet. Open Best zones to compare." or "No local quest action confirmed. Browse recorded starts or compare areas."))
         nextLine:SetWidth(math.max(1,canvas:GetWidth()-250))
         local tone = tones[frame.nextStatus] or neutralTone
