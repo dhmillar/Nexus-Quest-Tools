@@ -1236,6 +1236,10 @@ function AT.TakeGuideObjectiveFocus()
                 and (selected==0 and nav==nil or auto and nav==id and kind=="nearby") then
                 guide={id=id,epoch=epoch,char=AT.char,db=AT.db,nonce={},
                     selected=S.GetSuperTrackedQuestID,tracking=S.IsSuperTrackingQuest,
+                    best=M.GetBestMapForUnit,has=M.HasUserWaypoint,get=M.GetUserWaypoint,
+                    clock=GetTime,guid=call(UnitGUID,"player"),generation=AT.GetSignedOverviewPinEpoch,
+                    pose=UnitPosition,position=M.GetPlayerMapPosition,side=UnitFactionGroup,
+                    on=Q.IsOnQuest,ready=Q.ReadyForTurnIn,failed=Q.IsFailed,
                     goal=Q.GetNextWaypoint,point=Q.GetNextWaypointForMap,objectives=Q.GetQuestObjectives}
             end
         end
@@ -1245,8 +1249,9 @@ function AT.TakeGuideObjectiveFocus()
     end
 end
 -- The manual owner slot already expires on release, removal, replacement
--- and disable. Losing native corroboration permanently retires this click.
-function AT.ReadGuideObjectiveFocus(id)
+-- and disable. A brief nil player chart can suspend an already routed
+-- click, never create one. No token is returned without current map proof.
+function AT.ReadGuideObjectiveFocus(id,prior)
     local r=manualFromMap
     if type(r)~="table" or r.id~=id then return end
     local owner,epoch=call(AT.GetSignedOverviewPinEpoch)
@@ -1259,8 +1264,36 @@ function AT.ReadGuideObjectiveFocus(id)
         and ordinary(owner) and owner==nil and finite(epoch) and epoch==r.epoch
         and getSuper()==id and call(S and S.IsSuperTrackingQuest)==true
         and call(Q and Q.IsOnQuest,id)==true and call(Q.ReadyForTurnIn,id)==false and call(Q.IsFailed,id)==false
-        and call(M and M.GetBestMapForUnit,"player")==1453
-        and manualFromMap==r then return r.nonce end
+        and manualFromMap==r then
+        local ok,map=pcall(M.GetBestMapForUnit,"player")
+        if ok and ordinary(map) and manualFromMap==r then
+            if map==1453 and not r.gap then return r.nonce end
+            -- The observer can name the exact click from the last certified
+            -- path. A different chart, reader error or stale epoch ends it.
+            if (map==nil and (r.gap or rawequal(prior,r.nonce)) or map==1453 and r.gap)
+                and rawequal(r.best,M.GetBestMapForUnit) and rawequal(r.clock,GetTime)
+                and rawequal(r.generation,AT.GetSignedOverviewPinEpoch)
+                and rawequal(r.pose,UnitPosition) and rawequal(r.position,M.GetPlayerMapPosition)
+                and rawequal(r.side,UnitFactionGroup) and rawequal(r.on,Q.IsOnQuest)
+                and rawequal(r.ready,Q.ReadyForTurnIn) and rawequal(r.failed,Q.IsFailed)
+                and rawequal(r.get,M.GetUserWaypoint) and rawequal(r.has,M.HasUserWaypoint)
+                and isType(r.guid,"string") and r.guid~="" and r.guid==call(UnitGUID,"player")
+                and call(UnitFactionGroup,"player")=="Alliance" and call(r.has)==false
+                and AT.db and AT.db.enabled and AT.db.showQuestRoute~=false and AT.char and not AT.char.townServicePin
+                and OpenMap==nil and OpenMapAPI==nil and MapWiseAPI==nil then
+                local version,build=call(GetBuildInfo)
+                local t=call(r.clock)
+                local read,pin=pcall(r.get)
+                if version=="1.60.1" and (build=="71542" or build==71542)
+                    and read and ordinary(pin) and pin==nil and manualFromMap==r and finite(t)
+                    and (not r.gap or t>=r.gap and t-r.gap<=3) then
+                    if map==nil then r.gap=r.gap or t;return end
+                    r.gap=nil
+                    return r.nonce
+                end
+            end
+        end
+    end
     if manualFromMap==r then manualFromMap=true end
 end
 end

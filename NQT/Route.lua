@@ -3945,7 +3945,7 @@ end
 -- A plain HUD focus or automatic selection is never enough.
 swNotice.guideReader=AT.ReadGuideObjectiveFocus
 swNotice.orderReader=AT.ReadOrderObjectiveFocus
-function swNotice.guide(id)
+function swNotice.guide(id,prior)
     if selectionSource=="order" and not (scopeTurnIn or scopeGuide or scopeWaypoint)
         and rawequal(swNotice.orderReader,AT.ReadOrderObjectiveFocus) then
         local token=call(swNotice.orderReader,id)
@@ -3953,7 +3953,7 @@ function swNotice.guide(id)
     end
     if selectionSource~="hud" or scopeTurnIn or scopeWaypoint or scopeGuide
         or not finite(id) or id<=0 or not rawequal(swNotice.guideReader,AT.ReadGuideObjectiveFocus) then return end
-    local token=call(swNotice.guideReader,id)
+    local token=call(swNotice.guideReader,id,prior)
     return ordinary(token) and type(token)=="table" and token or nil
 end
 function swNotice.inScope()
@@ -3973,7 +3973,9 @@ function swNotice.subscribe(active)
     swNotice.x,swNotice.y=nil,nil
     -- Keep the explicit owner across a chart callback that retires
     -- the old path before the queued objective event is consumed.
-    swNotice.token=watch and swNotice.guide(statusQuest) or nil
+    local prior=routeStatus=="position" and currentPath and currentPath.sw71542
+        and not mapRoute and not painted and swNotice.token
+    swNotice.token=watch and swNotice.guide(statusQuest,prior) or nil
     if watch and (selectionSource=="selected" or swNotice.token) and (routeStatus=="sw_sector" or routeStatus=="sw_blocked"
         or routeStatus=="sw_floor" or routeStatus=="sw_range" or routeStatus=="sw_local") then
         local map,x,y=call(C_QuestLog and C_QuestLog.GetNextWaypoint,statusQuest)
@@ -4206,6 +4208,12 @@ local function draw(diagnostic)
             -- Quest and map are unchanged. Hide until we know where we are;
             -- a brief API gap should not throw away a valid route or async job.
             local now=GetTime and GetTime() or 0
+            -- A certified path cannot outlive missing body evidence. Drop
+            -- its solve and cached endpoint before the first fresh sample.
+            if not positionLost and currentPath and currentPath.sw71542 then
+                call(AT.CancelQuestWalking)
+                lastWalkAt,lastWalkMap,arrival=nil,nil,nil
+            end
             positionLost=positionLost or now
             if now-positionLost>3 and AT.CancelQuestWalking then AT.CancelQuestWalking() end
         end
@@ -4854,6 +4862,12 @@ local function pulseRoute()
         if ok and cached then return end
     end
     refresh(true)
+    -- A cold chart can settle on a poll without an event-driven refresh.
+    -- Subscribe the recovered objective before its next native change.
+    if swNotice.boarding and not scopeWaypoint and (not swNotice.active or
+        not swNotice.token and (selectionSource=="hud" or selectionSource=="order")) then
+        swNotice.rearm()
+    end
     if scopeWaypoint and AT.UpdateNativeWaypointArrival then pcall(AT.UpdateNativeWaypointArrival) end
 end
 
@@ -4915,6 +4929,8 @@ local function updateObserver()
     if active or next(hiddenQuestArrows) then call(observer.RegisterEvent,observer,"PLAYER_REGEN_ENABLED")
     else call(observer.UnregisterEvent,observer,"PLAYER_REGEN_ENABLED") end
 end
+
+swNotice.rearm=updateObserver
 
 local function refreshControl()
     if AT.UpdateWorldWaypointControl then pcall(AT.UpdateWorldWaypointControl) end
