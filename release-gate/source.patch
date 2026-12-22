@@ -1,114 +1,244 @@
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
+--- a/NQT/JourneyRecommendations.lua
++++ b/NQT/JourneyRecommendations.lua
+@@ -90,8 +90,15 @@
+       elseif not reason and not primary[action] then reason=action=="locked" and "prerequisite" or "unconfirmed" end
+       local r=routeProof(s,q.id,action)
+       local xpConfirmed=number(q.exactXP) and q.exactXP>=0
+-      local xp=xpConfirmed and scoreN(q.exactXP,250000) or scoreN(q.estimatedXP,250000)
+-      local relative=scoreN(q.potential,250000)
++      local estimate,relative=q.estimatedXP,q.potential
++      -- Match Top 10 for outdoor starts. The legacy conversion ratio
++      -- can depend on unrelated held rewards. Missing stays unknown.
++      if action=="pick_up" and p.kind=="zone" and q.levelingForecast==true
++       and number(relative) and relative>0 then
++       estimate,relative=q.levelingEstimatedXP,q.levelingPotential
++      end
++      local xp=xpConfirmed and scoreN(q.exactXP,250000) or scoreN(estimate,250000)
++      relative=scoreN(relative,250000)
+       if q.lowXP then xp,xpConfirmed,relative=0,false,0 end
+       local localArea=here~=nil and placeID==here or here==nil and world~=nil and p.map==world
+       local work=math.max(1,scoreN(q.work,500))
+--- a/NQT/Quests.lua
++++ b/NQT/Quests.lua
+@@ -1100,13 +1100,14 @@
+     if not manualWasReady then return AT.GetExplicitStockHUDTravelProof(id) end
+ end
+ 
+-function AT.FocusQuestFromWorldMap(id,stockProof)
++do
++local function focusFromMap(id,stockProof,guide)
+     if not manualEligible(id,true) then return false end
+     runtime.stockHUDInk=isType(stockProof,"function") and stockProof or nil
+     retireCrossWalkForManual(id)
+     restoreMapQuestOnce=id
+     local unchanged=manualHUDQuest==id and manualFromMap==true and AT.GetQuestHUDManualFocus()
+-    if not unchanged then manualHUDQuest,manualWasReady,manualFromMap=id,completed(id),true end
++    if not unchanged then manualHUDQuest,manualWasReady,manualFromMap=id,completed(id),guide or true end
+     local releasedPickup=call(AT.ReleaseLevelGuideJourneyPickup)==true
+     -- A repeat native click may have toggled this same quest off. Reapply
+     -- this explicit user action once, not on every tracking refresh.
+@@ -1115,6 +1116,57 @@
+     if AT.RefreshQuestRoute then AT.RefreshQuestRoute() end
+     if releasedPickup and AT.RefreshWorldRoute then AT.RefreshWorldRoute() end
+     return true
++end
++
++function AT.FocusQuestFromWorldMap(id,stockProof)
++    return focusFromMap(id,stockProof)
++end
++-- Only Level Guide receives this click handler. Ordinary manual focus,
++-- OpenMap, a restored selection or a repeated map click cannot mint it.
++local mapFocus=AT.FocusQuestFromWorldMap
++function AT.TakeGuideObjectiveFocus()
++    AT.TakeGuideObjectiveFocus=nil
++    return function(id)
++        if not rawequal(mapFocus,AT.FocusQuestFromWorldMap) then return false end
++        local guide
++        local version,build=call(GetBuildInfo)
++        if version=="1.60.1" and (build=="71542" or build==71542)
++            and call(M and M.GetBestMapForUnit,"player")==1453 then
++            local owner,epoch=call(AT.GetSignedOverviewPinEpoch)
++            local selected=getSuper()
++            local auto=selected==id and ownedSuper==id and focus==id and AT.db and AT.db.autoFocus==true
++            local nav,kind=call(AT.GetQuestNavigationID)
++            if owner==nil and finite(epoch) and call(M.HasUserWaypoint)==false and S and Q
++                and (selected==0 and nav==nil or auto and nav==id and kind=="nearby") then
++                guide={id=id,epoch=epoch,char=AT.char,db=AT.db,nonce={},
++                    selected=S.GetSuperTrackedQuestID,tracking=S.IsSuperTrackingQuest,
++                    goal=Q.GetNextWaypoint,point=Q.GetNextWaypointForMap,objectives=Q.GetQuestObjectives}
++            end
++        end
++        local ok=focusFromMap(id,nil,guide)
++        if guide and manualFromMap==guide then AT.ReadGuideObjectiveFocus(id) end
++        return ok
++    end
++end
++-- The manual owner slot already expires on release, removal, replacement
++-- and disable. Losing native corroboration permanently retires this click.
++function AT.ReadGuideObjectiveFocus(id)
++    local r=manualFromMap
++    if type(r)~="table" or r.id~=id then return end
++    local owner,epoch=call(AT.GetSignedOverviewPinEpoch)
++    if manualHUDQuest==id and not manualWasReady and rawequal(r.char,AT.char) and rawequal(r.db,AT.db)
++        and rawequal(mapFocus,AT.FocusQuestFromWorldMap) and rawequal(M,C_Map)
++        and rawequal(Q,C_QuestLog) and rawequal(S,C_SuperTrack)
++        and rawequal(r.selected,S.GetSuperTrackedQuestID) and rawequal(r.tracking,S.IsSuperTrackingQuest)
++        and rawequal(r.goal,Q.GetNextWaypoint) and rawequal(r.point,Q.GetNextWaypointForMap)
++        and rawequal(r.objectives,Q.GetQuestObjectives)
++        and ordinary(owner) and owner==nil and finite(epoch) and epoch==r.epoch
++        and getSuper()==id and call(S and S.IsSuperTrackingQuest)==true
++        and call(Q and Q.IsOnQuest,id)==true and call(Q.ReadyForTurnIn,id)==false and call(Q.IsFailed,id)==false
++        and call(M and M.GetBestMapForUnit,"player")==1453
++        and manualFromMap==r then return r.nonce end
++    if manualFromMap==r then manualFromMap=true end
++end
+ end
+ 
+ -- Stitched OpenMap pins only select Blizzard's quest when already watched.
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -20958,6 +20958,9 @@
-     probe.levelHigh=stamp
-     local t=levelAdvanceScope(w,after,safe(M and M.GetBestMapForUnit,"player")) and safe(GetTime)
-     if number(t) then
-+        -- Only a new high level for this same character and chart gets a
-+        -- fresh cold catalog window. Duplicates cannot renew the budget.
-+        probe.catalogHistory=nil
-         probe.levelAdvance={stamp=stamp,minimum=below,left=5,untilTime=t+7}
-     end
+@@ -7482,16 +7482,20 @@
+         or not logIdentity(q.id) then return "unavailable" end
+     return journeyNavigation(q,allowAuto)
  end
-@@ -21029,7 +21032,12 @@
+-local function trackHeld(q,allowAuto)
++local trackHeld
++do
++local guideObjectiveFocus=safe(AT.TakeGuideObjectiveFocus)
++trackHeld=function(q,allowAuto,objective)
+     if type(q)=="table" and positive(q.id) and (safe(Q and Q.IsFailed,q.id)==true
+         or not logIdentity(q.id,true)) then return false,"unavailable" end
+     local state=heldTrackState(q,allowAuto)
+     if state=="active" then return true,"active" end
+     if state~="available" then return false,state end
+-    local success=safe(AT.FocusQuestFromWorldMap,q.id)==true
++    local success=safe(objective and guideObjectiveFocus or AT.FocusQuestFromWorldMap,q.id)==true
+     if success and guide then selectGuideQuest(guide,q) end
+     if render then render() end
+     return success,success and "active" or "unavailable"
++end
+ end
+ local function outdoorForPlayer()
+     local raw=safe(M and M.GetBestMapForUnit,"player")
+@@ -8359,7 +8363,7 @@
+     if action=="active" then return true,"active" end
+     if action~="available" then return false,action end
+     if status=="pick_up" then return AT.TrackLevelGuideGiver(q,true,isDungeon) end
+-    return trackHeld(q,true)
++    return trackHeld(q,true,status=="objectives" and q.status=="In log")
+ end
+ function AT.GetActiveLevelGuideObject()
+     local g=trackedGiver
+@@ -21024,14 +21028,14 @@
+     -- history request. A positive flag can wake, never itself admit a start.
+     if safe(w.HasFreshLevelingPaidPrerequisiteInput,w,true,scope)==true then return stamp end
+ end
+--- Stock quest flags can settle after a readable empty local POI batch.
++-- Stock flags can settle after an empty or confirmed local offer batch.
+ -- In that case wait for a real negative for one already-catalogued contact;
+ -- a nil getter or history omission cannot supply a new recommendation.
+ function AT.PeekLevelingCatalogHistory(w,s,raw,probe)
+     local pending=probe.catalogHistory
      if pending and pending.stopped then return end
      local stamp=s.levelingOfferIdentity
-     local scope=s.historyLoaded~=true and s.localStarterReadable==true and s.offerKey==""
--        and s.listedQuestCount==0 and s.pendingLogSlots==0
-+        and s.pendingLogSlots==0 and (s.listedQuestCount==0
-+            or positive(s.listedQuestCount) and not s.duplicateListedQuestIDs
-+            and type(s.hiddenQuestIDs)=="table" and not next(s.hiddenQuestIDs)
-+            and type(s.pendingAccepted)=="table" and not next(s.pendingAccepted)
-+            and type(s.levelingLocalHeldPhases)=="table" and not next(s.levelingLocalHeldPhases)
-+            and type(s.readyTurnInsHere)=="table" and not next(s.readyTurnInsHere))
-         and AT.db and AT.db.enabled~=false and levelAdvanceScope(w,s,raw)
-     if not scope then
-         if pending then pending.stopped=true end
-@@ -21037,13 +21045,23 @@
-     end
-     local now=safe(GetTime)
-     if not number(now) then return end
--    if not pending then
-+    if pending then
-+        if scope~=pending.scope or not sameLevelAdvanceOwner(pending.stamp,stamp)
-+            or pending.stamp.level~=stamp.level or now<pending.started
-+            or now-pending.started>13 or Q~=C_QuestLog then pending.stopped=true;return end
-+        if now<pending.nextAt then return end
-+    end
-+    -- A log update may have rebuilt the still-cold census. Re-select from
-+    -- that snapshot only when due, preserving the deadline and attempts.
-+    if not pending or pending.stamp~=stamp then
+-    local scope=s.historyLoaded~=true and s.localStarterReadable==true and s.offerKey==""
++    local scope=s.historyLoaded~=true and s.localStarterReadable==true and type(s.offerKey)=="string"
+         and s.pendingLogSlots==0 and (s.listedQuestCount==0
+             or positive(s.listedQuestCount) and not s.duplicateListedQuestIDs
+             and type(s.hiddenQuestIDs)=="table" and not next(s.hiddenQuestIDs)
+@@ -21056,7 +21060,7 @@
+     if not pending or pending.stamp~=stamp then
          local probes,paidContact,seen={},{},{}
          local predecessors=field(AT.NQTDB,"GuideChainPredecessors")
--        for i=1,min(#s.places,160) do
--            local p=s.places[i]
--            if p.id==s.currentPlaceID and p.kind=="zone" and p.map==raw then
--                for j=1,min(#(p.quests or {}),128) do
-+        local left,here=128,nil
-+        local function collect(p)
-+            if p.kind=="zone" and positive(p.map) and p.id=="zone:"..p.map then
-+                local n=min(#(p.quests or {}),left)
-+                left=left-n
-+                for j=1,n do
+-        local left,here=128,nil
++        local left,here,observed=128,nil,s.offerKey==""
+         local function collect(p)
+             if p.kind=="zone" and positive(p.map) and p.id=="zone:"..p.map then
+                 local n=min(#(p.quests or {}),left)
+@@ -21065,6 +21069,11 @@
                      local q=p.quests[j]
                      local g=q.giver
                      local d=positive(q.id) and field(AT.ForeverLevelGuideQuests,q.id)
-@@ -21052,7 +21070,8 @@
++                    -- An existing local pickup does not settle remote completion
++                    -- history. Keep the same bounded flag probes and revalidation.
++                    if p==here and q.status=="Pick up" and q.confirmed==true and q.held==false
++                        and q.fits==true and q.eligible==true and q.availableHere==true
++                        and q.journeyMap==raw and q.journeyNativePickupPoint then observed=true end
+                     if d and not seen[q.id] and d[9]==q.name and positive(d[1]) and d[1]<=s.level
+                         and q.status=="Recorded start" and q.held==false and q.fits==true and q.eligible==true
                          and not (q.confirmed or q.journeyOffers or q.locked or q.journeyUnavailable)
-                         and field(s.completed,q.id)==nil and field(s.hiddenQuestIDs,q.id)~=true
-                         and field(s.pendingAccepted,q.id)~=true and field(s.retiredPending,q.id)~=true
--                        and field(g,"map")==raw and positive(field(g,"entity"))
-+                        and field(s.listedQuestIDs,q.id)~=true
-+                        and field(g,"map")==p.map and positive(field(g,"entity"))
-                         and validName(field(g,"name")) and validPoint(field(g,"x"),field(g,"y"))
-                         and not (g.displayOnly or g.pickup or g.startReference) then
-                         probes[#probes+1]=q.id
-@@ -21069,7 +21088,21 @@
-                             and field(s.retiredPending,prior)~=true then paidContact[q.id]=true end
-                     end
-                 end
--                break
-+            end
-+        end
-+        for i=1,min(#s.places,160) do
-+            local p=s.places[i]
-+            if p.id==s.currentPlaceID and p.map==raw and p.kind=="zone" then here=p;collect(p);break end
-+        end
-+        -- Top 10 is cross-zone. When no local starter qualifies, spend
-+        -- only the unused row budget on recorded, level-band zone leads.
-+        -- A flag can request the ordinary census, never grant an offer.
-+        if here and #probes==0 and left>0 then
-+            for i=1,min(#s.places,160) do
-+                local p=s.places[i]
-+                if p~=here and p.rangeKnown and positive(p.lo) and positive(p.hi)
-+                    and p.lo<=s.level and p.hi>=s.level then collect(p) end
-+                if left==0 or #probes>=6 then break end
-             end
+@@ -21094,10 +21103,11 @@
+             local p=s.places[i]
+             if p.id==s.currentPlaceID and p.map==raw and p.kind=="zone" then here=p;collect(p);break end
          end
-         table.sort(probes,function(x,y)
-@@ -21077,13 +21110,14 @@
-             return x<y
-         end)
-         for i=#probes,7,-1 do probes[i]=nil end
--        probe.catalogHistory={stamp=stamp,scope=scope,started=now,nextAt=now+2,
--            left=3,ids=probes,stopped=#probes==0}
--        return
--    end
--    if pending.stamp~=stamp or scope~=pending.scope or now<pending.started
--        or now-pending.started>13 or Q~=C_QuestLog then pending.stopped=true;return end
--    if now<pending.nextAt then return end
-+        if not pending then
-+            probe.catalogHistory={stamp=stamp,scope=scope,started=now,nextAt=now+2,
-+                left=3,ids=probes,stopped=#probes==0}
-+            return
-+        end
-+        pending.stamp,pending.ids=stamp,probes
-+        if #probes==0 then pending.stopped=true;return end
++        if not observed then probes={} end
+         -- Top 10 is cross-zone. When no local starter qualifies, spend
+         -- only the unused row budget on recorded, level-band zone leads.
+         -- A flag can request the ordinary census, never grant an offer.
+-        if here and #probes==0 and left>0 then
++        if observed and here and #probes==0 and left>0 then
+             for i=1,min(#s.places,160) do
+                 local p=s.places[i]
+                 if p~=here and p.rangeKnown and positive(p.lo) and positive(p.hi)
+--- a/NQT/Stormwind71542.lua
++++ b/NQT/Stormwind71542.lua
+@@ -303,10 +303,18 @@
+ end
+ 
+ local questKeys={"GetNextWaypointForMap","GetNextWaypoint","IsOnQuest","ReadyForTurnIn","IsFailed","GetQuestObjectives"}
++local guideReader=AT.ReadGuideObjectiveFocus
++local function guideOwner(id,kind)
++    if kind=="hud" and guideReader and rawequal(guideReader,AT.ReadGuideObjectiveFocus) then
++        return (guideReader(id))
 +    end
-     pending.left=pending.left-1
-     if pending.left==0 then pending.stopped=true else pending.nextAt=pending.started+(pending.left==2 and 6 or 11) end
-     for _,q in ipairs(pending.ids) do
++    return nil
++end
+ local function objective(t,id,kind)
+     local q,s=t.log,t.stock
+     local owner,e=t.GetSignedOverviewPinEpoch()
+-    requireTrue(id==t.quest and kind=="selected" and owner==nil and e==t.epoch
++    requireTrue(id==t.quest and owner==nil and e==t.epoch
++        and (not t.guide and kind=="selected" or t.guide and rawequal(t.guide,guideOwner(id,kind)))
+         and rawequal(q,C_QuestLog) and rawequal(s,C_SuperTrack)
+         and rawequal(t.tracking,s.IsSuperTrackingQuest) and rawequal(t.selected,s.GetSuperTrackedQuestID)
+         and rawequal(t.retired,AT.IsCompletedNativeQuestObjectivePoint)
+@@ -563,13 +571,14 @@
+     local version,build=GetBuildInfo()
+     if version~="1.60.1" or (build~="71542" and build~=71542) then AT.StopSW71542();return false end
+     local id,kind=AT.GetWalkingNavigationID()
+-    if id~=quest or not (quest==-1 and kind=="waypoint" or quest>0 and kind=="selected") then return false end
++    local guide=quest>0 and guideOwner(id,kind)
++    if id~=quest or not (quest==-1 and kind=="waypoint" or quest>0 and (kind=="selected" or guide)) then return false end
+     local owner,e=AT.GetSignedOverviewPinEpoch()
+     if quest==-1 and not (owner and owner.placement and owner.epoch==e and e>0) then
+         AT.StopSW71542()
+         return true,nil,nil,"sw_pin"
+     end
+-    if not lease then begin(quest,e) end
++    if not lease then begin(quest,e);lease.guide=guide end
+     requireTrue(lease.quest==quest and lease.epoch==e,"sw_stale")
+     return true,read(from,w,h,nil,target)
+ end
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -3904,7 +3904,7 @@
+ end
+ function swNotice.inScope()
+     if scopeWaypoint or exteriorWake or not AT.db then return false end
+-    if currentPath and currentPath.sw71542 and selectionSource=="selected" then return true end
++    if currentPath and currentPath.sw71542 and (selectionSource=="selected" or selectionSource=="hud") then return true end
+     if AT.db.autoFocus==true or painted or delayedSelectedTaxi or routeStatus=="not_walking"
+         or routeStatus=="interior" or routeStatus=="planning" or routeStatus=="loading"
+         or (selectionSource and selectionSource~="selected" and selectionSource~="turn-in"
+@@ -3931,7 +3931,7 @@
+ function swNotice.retire()
+     -- A changed quest, role, objective, credit, owner or lost proof retires
+     -- both surfaces before the coalesced solve. No old distance grace period.
+-    if not (currentPath and currentPath.sw71542 and selectionSource=="selected") then return false end
++    if not (currentPath and currentPath.sw71542 and (selectionSource=="selected" or selectionSource=="hud")) then return false end
+     if call(AT.CheckSW71542,currentPath,1453)==true then return false end
+     AT.WithdrawSW71542(true)
+     lastWalkAt,lastWalkMap,metadata,arrival=nil,nil,nil,nil
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -116,8 +246,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2142
-+## Version: 1.5.2143
+-## Version: 1.5.2143
++## Version: 1.5.2144
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
