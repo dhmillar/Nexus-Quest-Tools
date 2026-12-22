@@ -7782,6 +7782,11 @@ AT.BrowseQuestHUD=browse
 -- current module layout, and all third-party trackers are untouched.
 local hiddenStock,stockHooked,stockOpacity,applyingOpacity={},{},{},{}
 local syncPending, syncing
+local function stockTrackerSecretBuild()
+    local version,build=call(GetBuildInfo)
+    return is(version,"string") and version=="1.60.1"
+        and (is(build,"string") and build=="71542" or is(build,"number") and build==71542)
+end
 local function nativeContents(frame)
     local height=frame and call(frame.GetContentsHeight,frame)
     if is(height,"number") then return height>0 end
@@ -7792,6 +7797,7 @@ local function nativeContents(frame)
 end
 local function setStockAlpha(frame,alpha)
     if not frame or not frame.SetAlpha then return end
+    if stockTrackerSecretBuild() and (call(frame.IsForbidden,frame)==true or call(frame.IsProtected,frame)==true) then return end
     applyingOpacity[frame]=true
     local ok=pcall(frame.SetAlpha,frame,alpha)
     applyingOpacity[frame]=nil
@@ -7799,12 +7805,22 @@ local function setStockAlpha(frame,alpha)
 end
 local function stockAlpha(frame,suppress)
     if not frame then return end
+    if stockTrackerSecretBuild() and (call(InCombatLockdown)==true
+        or call(frame.IsForbidden,frame)==true or call(frame.IsProtected,frame)==true) then return end
     local old=stockOpacity[frame]
     local alpha=call(frame.GetAlpha,frame)
+    if stockTrackerSecretBuild() and not is(alpha,"number") then return end
     if suppress then
         if not is(alpha,"number") then return end
-        if old==nil then stockOpacity[frame]=alpha end
-        if alpha~=0 then setStockAlpha(frame,0) end
+        if stockTrackerSecretBuild() then
+            if alpha~=0 and setStockAlpha(frame,0) then
+                local changed=call(frame.GetAlpha,frame)
+                if is(changed,"number") and changed==0 and old==nil then stockOpacity[frame]=alpha end
+            end
+        else
+            if old==nil then stockOpacity[frame]=alpha end
+            if alpha~=0 then setStockAlpha(frame,0) end
+        end
     elseif old~=nil then
         if alpha==old or setStockAlpha(frame,old) then stockOpacity[frame]=nil end
     end
@@ -7832,7 +7848,9 @@ local function deferNativeSync()
 end
 local function stockUpdate()
     if not lifecycle.wants() then return end
-    if AT.SyncBlizzardQuestHUD then AT.SyncBlizzardQuestHUD(true) end
+    -- On the secret-aura client, do not mutate the native tracker while
+    -- its secure layout stack is in flight. Reconcile our pixels later.
+    if not stockTrackerSecretBuild() and AT.SyncBlizzardQuestHUD then AT.SyncBlizzardQuestHUD(true) end
     deferNativeSync()
 end
 local function observeStock(frame,layout)
@@ -7846,14 +7864,20 @@ local function observeStock(frame,layout)
                 if self~=frame or applyingOpacity[frame] or stockOpacity[frame]==nil then return end
                 if not is(alpha,"number") or alpha<0 or alpha>1 then return end
                 stockOpacity[frame]=alpha
-                if alpha~=0 then setStockAlpha(frame,0) end
+                if alpha~=0 then
+                    if stockTrackerSecretBuild() then deferNativeSync()
+                    else setStockAlpha(frame,0) end
+                end
             end)
         end
     end
 end
 function AT.SyncBlizzardQuestHUD(presentationOnly)
     if syncing or (not lifecycle.wants() and not next(hiddenStock) and not next(stockOpacity)) then return end
-    local canChangeVisibility=not presentationOnly and not (InCombatLockdown and InCombatLockdown())
+    local secretTracker=stockTrackerSecretBuild()
+    -- Native Hide/Show can invoke Blizzard slide/layout callbacks from
+    -- addon execution and taint the shared scenario/secret-aura update.
+    local canChangeVisibility=not secretTracker and not presentationOnly and not (InCombatLockdown and InCombatLockdown())
     local questFrame,container=QuestObjectiveTracker,ObjectiveTrackerFrame
     if not questFrame or not container then return end
     syncing=true
@@ -7882,7 +7906,9 @@ function AT.SyncBlizzardQuestHUD(presentationOnly)
         -- Ctrl-click queue updates trigger. Clear pixels in that same pass,
         -- then reconcile frame visibility outside combat when it is safe.
         stockAlpha(questFrame,true)
-        stockAlpha(container,hideOuter)
+        -- The shared container also lays out the scenario Maw aura module.
+        -- On this client do not suppress that native parent at all.
+        stockAlpha(container,not secretTracker and hideOuter)
         if canChangeVisibility then
             stockHide(questFrame)
             if hideOuter then stockHide(container)

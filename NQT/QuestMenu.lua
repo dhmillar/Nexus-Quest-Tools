@@ -944,9 +944,21 @@ function AT.RefreshQuestOrderBadges()
     pcall(scanLog)
     pcall(scanWorldMapPins)
     pcall(scanOpenMapQuestPins)
-    pcall(scanNativeTracker, QuestObjectiveTracker)
-    pcall(scanNativeTracker, CampaignQuestObjectiveTracker)
-    for block in pairs(blockCircle) do pcall(drawBlockCircle, block) end
+    -- Current Forever native tracker pools participate in a shared
+    -- secret-aura scenario layout. Never install insecure OnClick wrappers
+    -- or change stock pooled POI artwork on that client. NQT's own HUD and
+    -- the supported context menus retain the quest-order controls.
+    local version,build
+    if type(GetBuildInfo)=="function" then
+        local ok,v,b=pcall(GetBuildInfo)
+        if ok and readable(v) and readable(b) then version,build=v,b end
+    end
+    local secretTracker=version=="1.60.1" and (build=="71542" or build==71542)
+    if not secretTracker then
+        pcall(scanNativeTracker, QuestObjectiveTracker)
+        pcall(scanNativeTracker, CampaignQuestObjectiveTracker)
+        for block in pairs(blockCircle) do pcall(drawBlockCircle, block) end
+    end
     for row, data in pairs(rows) do
         if data.badge or data.inline then pcall(redraw, row, data) end
     end

@@ -1553,13 +1553,17 @@ local function data(quest,diagnostic)
     if not chart then return nil,whyChart end
     playerMap=chart
     local staging,original=AT.GetScrimshankStagingTarget(quest,1446)
+    -- A broad quest blob says the player is in the task area, not at a
+    -- particular unfinished objective. Let a positively solved path win;
+    -- preserve the old area-only behavior only when no exact goal exists.
+    local insideTaskArea=false
     if not staging and not scopeTurnIn and not scopeGuide and not scopeWaypoint and type(GetTaskInfo) == "function" then
         local ok, inside = pcall(GetTaskInfo, quest)
-        if ok and ordinary(inside) and inside == true then return {insideTaskArea=true} end
+        if ok and ordinary(inside) and inside == true then insideTaskArea=true end
     end
-    if not staging and not scopeTurnIn and not scopeGuide and not scopeWaypoint and C_Minimap and C_Minimap.IsInsideQuestBlob then
+    if not insideTaskArea and not staging and not scopeTurnIn and not scopeGuide and not scopeWaypoint and C_Minimap and C_Minimap.IsInsideQuestBlob then
         local ok,inside=pcall(C_Minimap.IsInsideQuestBlob,quest)
-        if ok and ordinary(inside) and inside==true then return {insideTaskArea=true} end
+        if ok and ordinary(inside) and inside==true then insideTaskArea=true end
     end
     local px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital,surveyedNarrow,coldGoal,gap,readyBody,bodyCurrent
     local freshX,freshY,freshZ,freshWorld,freshBody,freshPosition,freshForward,freshMaps
@@ -1694,6 +1698,14 @@ local function data(quest,diagnostic)
         end
     end
     if path and path.sw71542 and uncertainRotation then minimapProjection=false end
+    if insideTaskArea and not path and why=="objective_missing" then
+        -- No walking destination has been accepted; a display-only marker
+        -- must not be promoted into route geometry or "arrival".
+        local map,x,y=call(AT.GetQuestRouteDisplayPoint,quest)
+        if not (finite(map) and map>0 and frac(x,y) and (x~=0 or y~=0)) then
+            return {insideTaskArea=true}
+        end
+    end
     return {quest=quest, origin=origin, w=w, h=h, cosine=math.cos(heading), sine=math.sin(heading),
         path=path, selected=original or selected, reason=why, minimapProjection=minimapProjection,
         exactObjectPoint=selectionSource=="nearby" and exactObjectPoint==true and not (scopeWaypoint

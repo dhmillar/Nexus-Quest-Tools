@@ -32,6 +32,7 @@ end
 local function geometryEvidenceBuild(rawClient)
     local _,build=call(GetBuildInfo)
     if issecretvalue and issecretvalue(build) then return end
+    if build==71542 then build="71542" end
     -- 71346 has the same three world manifests, referenced terrain asset
     -- content keys, and routing-related table rows as verified 71309.
     if build=="71309" or build=="71346" then
@@ -198,6 +199,13 @@ local function data(point)
     local world=project(point)
     local db=AT.NQTDB
     if not db or not world then return end
+    if world==2991 and geometryEvidenceBuild()=="71542" then
+        -- An exact new-build island grid is separate from the archived
+        -- provider; never fall back to stale 71139 tiles for this build.
+        local current=db.Zephras71542
+        if point.map==2521 and current and current.navigationBuild==71542 and current.world==2991 then return current end
+        return
+    end
     if db.RouteWorlds and db.RouteWorlds[world] then return db.RouteWorlds[world] end
     if db.RouteTiles and db.RouteTiles.world==world then return db.RouteTiles end
 end
@@ -282,6 +290,9 @@ function zephrasLead.denied(from,to,x,y,X,Y,sample)
 end
 
 local function component(D,x,y)
+    -- The old component labels were computed on an entirely different
+    -- Zephras bake. Search the fresh reciprocal grid without them.
+    if D.world==2991 and D.navigationBuild==71542 then return end
     local groups=AT.NQTDB and AT.NQTDB.DryComponents
     local data=groups and groups[D.world]
     if not data then return end
@@ -467,7 +478,33 @@ local function transform(D,point,checkHeight,asOrigin)
         local cy=(D.ty+(Y+.5)/D.cells)*TILE
         if (x-cx)^2+(y-cy)^2>1.5^2 then return q1Origin(D,point,checkHeight) end
     end
-    if checkHeight and not confirmOrigin(world,x,y,z,point.map) then return end
+    if D.world==2991 and D.navigationBuild==71542 then
+        local maps=C_Map
+        if point.map~=2521 or world~=2991 or call(maps.GetBestMapForUnit,"player")~=2521
+            or geometryEvidenceBuild()~="71542" or call(IsIndoors)~=false or call(IsInInstance)~=false
+            or call(IsSwimming)~=false or call(IsFlying)~=false or call(UnitOnTaxi,"player")~=false
+            or call(UnitInVehicle,"player")~=false or playerSide()==0 then return end
+        local map,pos=call(maps.GetMapPosFromWorldPos,world,CreateVector2D(x,y),point.map)
+        local u,v
+        if pos and (not issecretvalue or not issecretvalue(pos)) then u,v=call(pos.GetXY,pos) end
+        if not (finite(map) and map==point.map and finite(u) and finite(v)
+            and abs(u-point.x)<=.000001 and abs(v-point.y)<=.000001) then return end
+        local cx,cy=cellCenter(D,X,Y)
+        local near=(x-cx)^2+(y-cy)^2<=.65^2
+        if not near then
+            for _,k in ipairs(allowedLinks[mask] or {}) do
+                local tx,ty=cellCenter(D,X+dx[k],Y+dy[k])
+                local f=((x-cx)*(tx-cx)+(y-cy)*(ty-cy))/((tx-cx)^2+(ty-cy)^2)
+                if f>=0 and f<=.5 and (x-cx-f*(tx-cx))^2+(y-cy-f*(ty-cy))^2<=.65^2 then near=true;break end
+            end
+        end
+        if not near then return end
+        if checkHeight then
+            local px,py,pz,pw=call(UnitPosition,"player")
+            if not (finite(px) and finite(py) and finite(pz) and finite(pw) and pw==world
+                and (px-x)^2+(py-y)^2<=.20^2 and abs(pz-z)<=2) then return end
+        end
+    elseif checkHeight and not confirmOrigin(world,x,y,z,point.map) then return end
     return X,Y
 end
 -- Local contours only add exact-build, independently certified foot paths.
@@ -1186,7 +1223,12 @@ local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork,skipConto
     return function()cancelled=true;if baseSearch then baseSearch() end end
 end
 local verified=setmetatable({},{__mode="k"})
-local api={version=2,minor=7,progressCallbacks=true,exactSingleGoal=true,GetFactionContext=playerSide,NavVersion=function()return "NQTDB-dry-multiworld-faction-1" end}
+local api={version=2,minor=7,progressCallbacks=true,exactSingleGoal=true,GetFactionContext=playerSide,NavVersion=function()
+    if geometryEvidenceBuild()=="71542" and call(C_Map and C_Map.GetBestMapForUnit,"player")==2521 then
+        return "NQTDB-zephras71542-strict-1"
+    end
+    return "NQTDB-dry-multiworld-faction-1"
+end}
 function api.EstimateWalks(_,from,targets,callback,onWork)
     local D=data(from)
     local sx,sy,usingWitness,connectorYards=transform(D,from,true,true)
@@ -1286,7 +1328,7 @@ local function startCell(from)
     local sx,sy,witness=transform(D,from,true,true)
     local now=call(GetTime)
     local previous=verified[from]
-    if D and not sx and previous and not previous[5] and previous[4]==D and finite(now) and now-previous[3]>=0 and now-previous[3]<=35 then
+    if D and D.navigationBuild~=71542 and not sx and previous and not previous[5] and previous[4]==D and finite(now) and now-previous[3]>=0 and now-previous[3]<=35 then
         sx,sy=previous[1],previous[2]
     end
     verified[from]=nil
@@ -14224,6 +14266,13 @@ local function eligible(origin,diagnostic)
         local signed=build=="71139" and D.navigationBuild==71139 and D.endpointFlags2
         zephrasLead.atlas,zephrasLead.tiles,zephrasLead.buildReader=signed and D or nil,
             signed and D.tiles or nil,signed and GetBuildInfo or nil
+    end
+    if build=="71542" then
+        if D.world~=2991 or D.navigationBuild~=71542 or origin.map~=2521
+            or not AT.NQTDB or D~=AT.NQTDB.Zephras71542 then return end
+        if call(IsIndoors)~=false or call(IsInInstance)~=false or call(IsSwimming)~=false
+            or call(IsFlying)~=false or call(UnitOnTaxi,"player")~=false or call(UnitInVehicle,"player")~=false then return end
+        return D
     end
     if not (build=="71037" or build=="71139") then
         if diagnostic and build=="71427" and D.navigationBuild==71139 then return nil,build end

@@ -207,8 +207,16 @@ local function syncVendorEvents()
     local want=active()
     for _,event in ipairs(vendorEvents) do setVendorEvent(event,want) end
     local d=AT.db
-    local pending=d and (d.vendorWorldCaptionLease or d.vendorNameplateLease)
-    setVendorEvent("PLAYER_REGEN_ENABLED",want or pending or clickInUse>0)
+    local pending=d and (d.vendorWorldCaptionLease or d.vendorNameplateLease or d.duplicateQuestIconLease)
+    -- The Blizzard low-priority interaction icon must be reconciled even
+    -- when no vendor overlay is present.
+    local get=C_CVar and C_CVar.GetCVar or GetCVar
+    local duplicateValue=safe(get,"SoftTargetLowPriorityIcons")
+    local duplicateSupported=d and d.enabled~=false
+        and (duplicateValue=="0" or duplicateValue=="1")
+    setVendorEvent("PLAYER_ENTERING_WORLD",want or duplicateSupported or pending)
+    setVendorEvent("PLAYER_REGEN_ENABLED",want or pending or duplicateSupported or clickInUse>0)
+    setVendorEvent("CVAR_UPDATE",duplicateSupported)
 end
 local cvarKeys={"nameplateShowFriendlyNpcs","nameplateShowFriends"}
 -- These are the game-world friendly/interactive captions, separate from
@@ -217,6 +225,7 @@ local cvarKeys={"nameplateShowFriendlyNpcs","nameplateShowFriends"}
 local worldCaptionKeys={"UnitNameFriendlySpecialNPCName","UnitNameInteractiveNPC"}
 local worldOwned={}
 local ownedKeys,applying={},false
+local duplicateEventSpent=false
 local function replaceWorldCaptions()
     local get=C_CVar and C_CVar.GetCVar or GetCVar
     return compactActive() and AT.db.vendorIconsExpandNPCs==true
@@ -231,6 +240,21 @@ local function syncAvailability()
     local want=active() and db.vendorIconsExpandNPCs==true and safe(IsInInstance)~=true
     local lease=type(db.vendorNameplateLease)=="table" and db.vendorNameplateLease or {}
     applying=true
+    -- Blizzard's native low-priority interaction icon duplicates existing
+    -- quest/loot effects. Suppress only that optional second icon, not the
+    -- stock quest effects, interaction binding, or other soft-target icons.
+    local duplicateKey="SoftTargetLowPriorityIcons"
+    local duplicateValue=safe(get,duplicateKey)
+    local suppressDuplicates=db.enabled~=false
+    if suppressDuplicates and duplicateValue=="1" then
+        safe(set,duplicateKey,"0")
+        if safe(get,duplicateKey)=="0" then db.duplicateQuestIconLease=true end
+    elseif not suppressDuplicates and db.duplicateQuestIconLease==true then
+        if duplicateValue=="0" then
+            safe(set,duplicateKey,"1")
+            if safe(get,duplicateKey)=="1" then db.duplicateQuestIconLease=nil end
+        elseif duplicateValue=="1" then db.duplicateQuestIconLease=nil end
+    end
     for _,key in ipairs(cvarKeys) do
         local value=safe(get,key)
         -- Vendor icons do not own the global friendly player-nameplate switch.
@@ -1532,7 +1556,18 @@ function AT.InitVendorIcons()
     eventFrame:SetScript("OnEvent",function(_,event,token)
         if event=="NAME_PLATE_UNIT_ADDED" then added(token)
         elseif event=="NAME_PLATE_UNIT_REMOVED" and tokenOK(token) then clear(token)
-        elseif event=="PLAYER_ENTERING_WORLD" then questMarkers=nil;AT.RefreshVendorIcons()
+        elseif event=="PLAYER_ENTERING_WORLD" then
+            duplicateEventSpent=false;questMarkers=nil;AT.RefreshVendorIcons()
+        elseif event=="CVAR_UPDATE" then
+            -- Some nameplate addons load their interaction preference
+            -- after NQT. Reconcile it once per world entry, not a CVar war.
+            if not applying and not duplicateEventSpent and plain(token) and type(token)=="string"
+                and token:lower()=="softtargetlowpriorityicons" then
+                local get=C_CVar and C_CVar.GetCVar or GetCVar
+                if safe(get,"SoftTargetLowPriorityIcons")=="1" and safe(InCombatLockdown)~=true then
+                    duplicateEventSpent=true;syncAvailability()
+                end
+            end
         elseif event=="MERCHANT_SHOW" then observeMerchant()
         elseif event=="PLAYER_REGEN_ENABLED" then
             syncAvailability();syncCompactNames()
