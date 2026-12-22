@@ -5973,6 +5973,18 @@ function AT.GetOnDemandGpsStatus()
     return status,quest,details,source,build
 end
 
+-- One read at an explicit order click, before changing navigation source.
+-- Check the published selection through the live terrain lease. No path
+-- object or native tracking authority is transferred to the priority list.
+function AT.IsCurrentSelectedSW71542(id)
+    local p,s=painted,mapRoute
+    return finite(id) and id>0 and routeStatus=="routed" and selectionSource=="selected"
+        and scopeQuest==id and statusQuest==id and not (scopeWaypoint or scopeGuide or scopeTurnIn or positionLost)
+        and p and p.status=="routed" and p.map==1453 and s and s.quest==id and p.snapshot==s
+        and currentPath and currentPath.sw71542 and s.path==currentPath
+        and call(AT.CheckSW71542,currentPath,1453)==true and painted==p and mapRoute==s and currentPath==s.path
+end
+
 function AT.WithdrawSW71542(questChanged,boarding)
     swNotice.watchBoarding(false)
     if currentPath and currentPath.sw71542 then

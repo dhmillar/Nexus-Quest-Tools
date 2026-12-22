@@ -353,6 +353,19 @@ function runtime.rememberOrderClick(order,anchor,pos,key)
         if type(Q[n])~="function" then return end
         r[n]=Q[n]
     end
+    -- A Ctrl-click can promote the already painted native selection.
+    -- Observe that same manual watch only. Never adopt it for release().
+    if AT.db.autoFocus==false and not (focus or ownedWatch or ownedSuper)
+        and call(r.selected)==anchor and call(r.tracking)==true then
+        local types=field(Enum,"QuestWatchType")
+        local manual=field(types,"Manual")
+        if finite(manual) and call(r.GetQuestWatchType,anchor)==manual
+            and rawequal(runtime.selectedPaint,AT.IsCurrentSelectedSW71542)
+            and rawequal(runtime.selectedCheck,AT.CheckSW71542)
+            and call(runtime.selectedPaint,anchor)==true then
+            r.nativeTypes,r.nativeManual=types,manual
+        end
+    end
     runtime.orderClicks[pos]=r
 end
 
@@ -372,7 +385,7 @@ function runtime.paidOrderPath(r,id)
 end
 
 function AT.ReadOrderObjectiveFocus(id)
-    if not (validID(id) and id==runtime.orderNav and id==focus and focusFromOrder and id==ownedSuper
+    if not (validID(id) and id==runtime.orderNav and id==focus and focusFromOrder
         and not (manualHUDQuest or retiringManual or focusTurnIn or AT.IsQuestExcluded(id))
         and AT.char and not AT.char.questOrderPaused and runtime.orderOwner==AT.char and runtime.orderSide=="Alliance"
         and Q==C_QuestLog and S==C_SuperTrack and M==C_Map and AT.db and AT.db.enabled and AT.db.showQuestRoute~=false) then return end
@@ -390,6 +403,18 @@ function AT.ReadOrderObjectiveFocus(id)
         and call(UnitFactionGroup,"player")=="Alliance") then runtime.orderClicks[pos]=nil;return end
     for _,n in ipairs(runtime.orderReaders) do
         if r[n]~=Q[n] then runtime.orderClicks[pos]=nil;return end
+    end
+    if id~=ownedSuper then
+        if not r.nativeTypes or id~=r.anchor then return end
+        if ownedWatch or ownedSuper or not (AT.db.autoFocus==false
+            and rawequal(runtime.selectedPaint,AT.IsCurrentSelectedSW71542)
+            and rawequal(r.nativeTypes,field(Enum,"QuestWatchType"))
+            and field(r.nativeTypes,"Manual")==r.nativeManual
+            and call(Q.GetQuestWatchType,id)==r.nativeManual
+            and call(S.GetSuperTrackedQuestID)==id and call(S.IsSuperTrackingQuest)==true) then
+            r.nativeTypes=nil
+            return
+        end
     end
     local _,closed=orderFamily(r.anchor)
     if not (closed and r.order[index]==r.anchor and stableOrderNumbers(order) and call(r.selected)==id and call(r.tracking)==true
@@ -558,6 +583,11 @@ local function release()
     runtime.zoneArrival,runtime.zoneFirstWalk=nil,nil
     local id = focus
     if not id then return end
+    if focusFromOrder then
+        for _,click in pairs(runtime.orderClicks) do
+            if click.anchor==id then click.nativeTypes=nil end
+        end
+    end
     if ownedSuper == id and S and getSuper() == id then
         call(S.SetSuperTrackedQuestID, 0)
     end
@@ -4801,6 +4831,7 @@ end
 
 function AT.InitQuests()
     if initialized then return end
+    runtime.selectedPaint,runtime.selectedCheck=AT.IsCurrentSelectedSW71542,AT.CheckSW71542
     initialized = true
     if type(SlashCmdList)=="table" then
         SLASH_NQTTURNINS1="/nqtturnins"
