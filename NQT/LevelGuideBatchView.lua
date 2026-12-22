@@ -2965,8 +2965,11 @@ function AT.GetLevelingCatalogComparison(area,level,review,solo)
                 c.starts=c.starts+1
                 if row.projected and row.projected.paidGate then c.paidChecks=c.paidChecks+1 end
                 if row.chain or row.recordedCatalogFollowup==true then c.followups=c.followups+1 end
-                if id(q.level) and q.level>=level-4 and q.level<=level+4 then c.near=c.near+1 end
                 local xp=q.levelingEstimatedXP
+                if id(q.level) and q.level>=level-4 and q.level<=level+4 then
+                    c.near=c.near+1
+                    if not id(xp) then c.nearUnknown=true end
+                end
                 if id(xp) then c.estimated=c.estimated+xp else c.unknown=c.unknown+1 end
             end
         end
@@ -13844,14 +13847,39 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     leaving=true
                 end
             end
-            local checks=leaving and frame:ZoneChecks(w.result)
+            -- On arrival in a continuing zone the old leader can still
+            -- be a starter zone with more recorded rows. Keep using the
+            -- Journey comparison of unfinished contacts and travel locality
+            -- if rank is based on incomplete rewards. Preserve a leader
+            -- with estimates for its full level-fit set.
+            local lead=stats[first.id]
+            local compare=solo and (lead.near==0 or lead.nearUnknown)
+            local checks=(leaving or compare) and frame:ZoneChecks(w.result)
             local ref=checks and checks[1]
             if ref and ref.known>0 and ref.hi>level then
                 for i,a in ipairs(catalog) do
                     if a.map==ref.map then
+                        local c=stats[a.id]
+                        if not leaving then
+                            -- Promote only an existing, reviewed NPC check
+                            -- from this census. A zone range inferred from
+                            -- quest levels or a deferred contact cannot win.
+                            if not (ref.band and ref.unpaid and ref.quest)
+                                or c.omit and c.omit[ref.quest.id] then break end
+                            local matched
+                            for _,row in ipairs(a.rows) do
+                                if row.id==ref.quest.id and row.recordedPoint
+                                    and AT.GetLevelingTop10CatalogQuest(a,row)==ref.quest then
+                                    matched=true
+                                    break
+                                end
+                            end
+                            if not matched then break end
+                            c.continuingZone=true
+                        end
                         table.remove(catalog,i)
                         table.insert(catalog,1,a)
-                        stats[a.id].continuingContact=ref.quest.id
+                        c.continuingContact=ref.quest.id
                         break
                     end
                 end
@@ -18181,6 +18209,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                             or catalog and catalog.groups and catalog.requires and ("%d group / %d gated"):format(catalog.groups,catalog.requires)
                     or catalog and catalog.groups and ("%d group excluded"):format(catalog.groups)
                     or catalog and catalog.requires and ("%d need review"):format(catalog.requires)
+                    or refRank and catalog and catalog.continuingZone and (item.here and "Check here" or "Next zone check")
                     or refRank and "Catalog check" or zero>0 and "Zero XP" or "Scout only")
                             ..(caption~="" and "  /  "..caption or "")
                     elseif groups>0 or unpayable>0 or fees>0 or materials>0 then
