@@ -1770,17 +1770,24 @@ local function completedQuestIDs(exactNativeParent,introIDs,introPaid)
     local exactNativePaid
     local nativeComplete=type(native)=="table"
     if nativeComplete then
+        local count,last,keyed=0,0,false
         for k,v in pairs(native) do
             local index=positive(k) and k%1==0
             local valueID=positive(v) and v%1==0
             if index and valueID then
+                count=count+1
+                if k>last then last=k end
                 lookup[v]=true
                 if v==exactNativeParent then exactNativePaid=true end
                 if introIDs and introIDs[v] then introPaid[v]=true end
             elseif index and plain(v) and type(v)=="boolean" then
+                keyed=true
                 if v then lookup[k]=true end
             else nativeComplete=false end
         end
+        -- Keep positives from broken packets. Only a dense ID list or
+        -- a separate ID-keyed boolean set can speak for absent rows.
+        if last~=count or keyed and count>0 then nativeComplete=false end
     end
     local legacy={}
     local returned=safe(_G.GetQuestsCompleted,legacy)
@@ -1821,6 +1828,7 @@ function AT.ForgetLevelGuideColdCompletion(q)
     if witness then
         witness.bulk[q],witness.live[q]=nil,nil
         if witness.checked then witness.checked[q]=nil end
+        if witness.disputed then witness.disputed[q]=nil end
     end
 end
 local function completionFlag(q,withNativeFlag)
@@ -4021,7 +4029,23 @@ function AT.BuildLevelGuide(playerLevel,size)
             -- Keep the existing set on unchanged refreshes.
             if changed or extent~=historyWitness.extent then
                 local evidence={}
-                for q in pairs(completed) do if data[q] then evidence[q]=true end end
+                local disputed=historyWitness.disputed
+                for q in pairs(completed) do
+                    if data[q] then
+                        evidence[q]=true
+                        if disputed then disputed[q]=nil end
+                    end
+                end
+                -- Equal or larger snapshots can still lose individual IDs.
+                -- Remember the conflict for pickup filtering only. Never
+                -- credit a missing completion toward a prerequisite.
+                for q in pairs(historyWitness.bulk) do
+                    if not evidence[q] then
+                        disputed=disputed or {}
+                        disputed[q]=true
+                    end
+                end
+                historyWitness.disputed=disputed and next(disputed) and disputed or nil
                 historyWitness.bulk,historyWitness.extent=evidence,extent
             end
         elseif historyWitness.extent>0 then
@@ -4586,6 +4610,11 @@ function AT.BuildLevelGuide(playerLevel,size)
                 end
             end
         end
+    end
+    if historyWitness and level==reported and historyWitness.disputed then
+        local disputed=historyWitness.disputed
+        for q in pairs(nativeHeld) do disputed[q]=nil end
+        for q,s in pairs(gossipOffers) do if s.direct then disputed[q]=nil end end
     end
     if retainedCold then
         -- Fresh native held rows or direct offers are stronger than cached
@@ -5320,6 +5349,15 @@ function AT.BuildLevelGuide(playerLevel,size)
                         and safe(Q and Q.IsQuestFlaggedCompleted,prior)==false and checkPrior(prior)==false then
                         canConsider=false
                     end
+                end
+                -- A stale marker or recorded giver cannot resolve a lost
+                -- non-repeatable completion. Leave actual progress and
+                -- current offers alone, including a fresh repeat cycle.
+                if canConsider and historyWitness and historyWitness.disputed and historyWitness.disputed[q]
+                    and level==reported and not (h or pending[q] or carried or gossipOffer or isDone==true)
+                    and q~=WATER_POUCH_REPEAT and not pixDungeonWeekly[q]
+                    and nonrepeatable(q) and safe(Q and Q.IsQuestReplayable,q)~=true then
+                    canConsider=false
                 end
                 local canOffer=canConsider and strictReady
                 -- An in-person offer can override incomplete local history; a map preview cannot.
