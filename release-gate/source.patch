@@ -1,307 +1,211 @@
-diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -2559,7 +2559,7 @@
-                         and type(g.x)=="number" and g.x>0 and g.x<1 and type(g.y)=="number" and g.y>0 and g.y<1
-                         and state.held==false
-                         and read(C_QuestLog and C_QuestLog.IsRepeatableQuest,q.id)~=true
--                    local recordedCatalogFollowup,catalogDeferred
-+                    local recordedCatalogFollowup,catalogDeferred,catalogRequirement
-                     if recorded then
-                         local rule=recordedCatalogParents[q.id]
-                         if rule then
-@@ -2579,7 +2579,8 @@
-                             and snapshot.completed and snapshot.completed[prior]==true
-                             and not (snapshot.listedQuestIDs and snapshot.listedQuestIDs[prior])
-                             and not (snapshot.pendingAccepted and snapshot.pendingAccepted[prior])) then
--                            snapshot.levelingZoneReferences[q]=true
-+                            catalogRequirement=AT.ReviewRecordedZonePrerequisite and AT.ReviewRecordedZonePrerequisite(q,snapshot)
-+                            if not catalogRequirement then snapshot.levelingZoneReferences[q]=true end
-                         else
-                             catalogDeferred=true
-                         end
-@@ -2668,7 +2669,7 @@
-                                 recordedGroup=recordedGroup or nil,partyDeferred=partyDeferred or nil,
-                                 recordedPoint=not proof and ("%.1f, %.1f"):format(g.x*100,g.y*100) or nil,
-                                 recordedObject=recorded and reviewedObject(q,g) or nil,
--                                catalogDeferred=catalogDeferred,
-+                                catalogDeferred=catalogDeferred,catalogRequirement=catalogRequirement,
-                                 recordedWorkChart=recorded and areaLessCatalogChart(q,p,snapshot) or nil,
-                                 offerPlaceName=proof and offer.id~=p.id and safeTitle(offer.name) or nil,
-                                 crossChartWork=outgoing[q]==p and safeTitle(p.name) or nil,
-@@ -2837,6 +2838,9 @@
-                     end
-                 end
-                 a.currentOfferSort=moved and currentMap or nil
-+                -- With a live plan, retain the existing comparison of offers
-+                -- against the full reference catalog. Only scout when needed.
-+                if AT.HasLiveLevelingZonePlan(a) then snapshot.levelingZoneReferences.hasPlan=true end
-                 sortLevelingProspectRows(a)
-                 areas[#areas+1]=a
+diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -2332,7 +2332,9 @@
              end
-@@ -2942,19 +2946,29 @@
          end
      end
+-    return {item=r[1],map=best and best[1],x=best and best[2],y=best and best[3],radius=best and best[4],areas=areas,
++    -- Display metadata only. Keep the original pickup and route authority unchanged.
++    local offer=not best and safe(AT.GetDungeonRecordedOffer,q)
++    return {itemRoleUnknown=offer and offer.item==r[1] or nil,item=r[1],map=best and best[1],x=best and best[2],y=best and best[3],radius=best and best[4],areas=areas,
+         sourceKind=best and best[5],source=best and best[6],sourceName=best and best[7],sourceArea=best and best[8],pickup=true}
  end
--function AT.GetLevelingCatalogComparison(area,level)
-+function AT.GetLevelingCatalogComparison(area,level,review,solo)
-     local c={starts=0,followups=0,near=0,estimated=0,unknown=0,paidChecks=0,deferred=0}
-     for _,row in ipairs(area.rows) do
-         local q,deferred=AT.GetLevelingTop10CatalogQuest(area,row)
-         if deferred then
-             c.deferred=c.deferred+1
-         elseif q then
--            c.starts=c.starts+1
--            if row.projected and row.projected.paidGate then c.paidChecks=c.paidChecks+1 end
--            if row.chain or row.recordedCatalogFollowup==true then c.followups=c.followups+1 end
--            if id(q.level) and q.level>=level-4 and q.level<=level+4 then c.near=c.near+1 end
--            local xp=q.levelingEstimatedXP
--            if id(xp) then c.estimated=c.estimated+xp else c.unknown=c.unknown+1 end
-+            -- Keep inspectable contacts separate from the set being compared.
-+            -- The public census without a view still reports the raw catalog.
-+            local reason=review and review(area,row,q,solo)
-+            if reason then
-+                c.omit=c.omit or {}
-+                c.omit[row.id]=reason
-+                if reason==true then c.groups=(c.groups or 0)+1
-+                else c.requires=(c.requires or 0)+1 end
-+            else
-+                c.starts=c.starts+1
-+                if row.projected and row.projected.paidGate then c.paidChecks=c.paidChecks+1 end
-+                if row.chain or row.recordedCatalogFollowup==true then c.followups=c.followups+1 end
-+                if id(q.level) and q.level>=level-4 and q.level<=level+4 then c.near=c.near+1 end
-+                local xp=q.levelingEstimatedXP
-+                if id(xp) then c.estimated=c.estimated+xp else c.unknown=c.unknown+1 end
-+            end
+ local function chooseGiver(q,p,side,fallback,giverOutdoor)
+@@ -9998,6 +10000,10 @@
+                 .." Exact position not verified.")
+         elseif result and q.confirmed and q.status=="Pick up" and not pickup then
+             step("No verified pickup map. Check the quest giver before entering.")
++        elseif area and area.source=="npc_offer_area" and area.recordedDungeon and not pickup and q.dungeonReference then
++            step((q.chain or q.locked) and "Check earlier steps before looking for the recorded NPC."
++                or "Check the recorded NPC area and confirm the offer before entering.")
++        elseif q.giver and q.giver.itemRoleUnknown then step("Confirm the pickup before traveling. The item alone does not verify a start.")
+         elseif q.giver and q.giver.pickup then step(when..source..". Use the item to begin the quest.")
+         elseif q.giver and q.giver.startReference then step("Possible pickup: "..source..". Confirm the offer before traveling.")
+         elseif area and area.source=="npc_offer_area" and q.dungeonReference
+@@ -11042,6 +11048,7 @@
+         end
+         local what=validName(item) and item or ("item #"..g.item)
+         if g.carried then return "In bags: "..what end
++        if g.itemRoleUnknown then return "Associated "..what.."  |  Pickup unverified" end
+         if not mapName and validName(g.sourceArea) and (not GetLocale or GetLocale()=="enUS" or GetLocale()=="enGB") then mapName=g.sourceArea end
+         if validName(g.sourceName) then
+             if g.sourceKind==4 then return "Combine "..g.sourceName.." to make "..what..(mapName and ("  |  "..mapName) or "") end
+diff --git a/NQT/LevelGuideDungeonQuestDetail.lua b/NQT/LevelGuideDungeonQuestDetail.lua
+--- a/NQT/LevelGuideDungeonQuestDetail.lua
++++ b/NQT/LevelGuideDungeonQuestDetail.lua
+@@ -178,6 +178,7 @@
+         end
+         return table.concat(lines,"\n")
+     elseif reason=="checkingLog" then return "Checking quest log"
++    elseif reason=="associated_item" then return "Associated item recorded. Pickup unverified."
+     elseif reason=="item" then return "Item starts this quest. No fixed NPC pickup verified."
+     elseif reason=="object" then return "This quest starts at an object. No exact location verified."
+     elseif reason=="faction" or reason=="restricted" then return "No pickup verified for this character."
+@@ -571,7 +572,10 @@
+     -- Quest Search has already reviewed the apparent item/NPC conflict.
+     -- Reuse only its passive area, never a starter, waypoint or live offer.
+     local places,g=cache.places,cache.offerArea
+-    if g and not item and not live and not restricted and #places==0 and cache.reason=="item"
++    local recorded=not (item or live or restricted) and #places==0 and call(AT.GetDungeonRecordedOffer,node.id)
++    if g and g.recordedDungeon then g=recorded end
++    if g and not item and not live and not restricted and #places==0
++        and (cache.reason=="item" or cache.reason=="missing" and g==recorded and not g.item)
+         and node.id==quest and node.status=="not_completed" and q.dungeonReference and not q.held
+         and (q.dungeonCatalogState=="unknown" or q.dungeonCatalogState=="locked")
+         and not (q.confirmed or q.journeyUnavailable or q.journeyFailed or q.journeyCarriedStartItem
+@@ -582,9 +586,10 @@
+         if side and faction==call(UnitFactionGroup,"player") and get(stamp,"level")==call(UnitLevel,"player")
+             and side==get(g,"side") and get(g,"quest")==quest and get(g,"owner")==who
+             and get(stamp,"guid")==who and rawequal(get(stamp,"owner"),AT.char) and rawequal(get(g,"character"),AT.char)
+-            and id(get(g,"actor")) and id(get(g,"item")) and id(get(g,"map"))
++            and id(get(g,"actor")) and (id(get(g,"item")) or g==recorded and cache.reason=="missing")
++            and id(get(g,"map"))
+             and text(get(g,"name")) and text(get(g,"area")) and chart(g.map)==g.area and xy(get(g,"x")) and xy(get(g,"y")) then
+-            places={{source="npc_offer_area",map=g.map,name=g.name,area=g.area,x=g.x,y=g.y}}
++            places={{source="npc_offer_area",recordedDungeon=g.recordedDungeon,map=g.map,name=g.name,area=g.area,x=g.x,y=g.y}}
          end
      end
-     return c
-@@ -3255,7 +3269,7 @@
-         or (gain<.01 and "Est. <0.01 levels" or ("Est. +%.2f levels"):format(math.floor(gain*100)/100)))
-     return projection and (unknown>0 and projection.." from listed XP" or projection)
+     local contactText
+@@ -636,7 +641,8 @@
+     end
+     local variant=get(place,"id")=="dungeon:blackmaw hold" and get(node,"source")~="archive" and not restricted
+         and call(AT.GetQuestCatalogVariantLabel,node.id,node.title) or nil
+-    return {id=quest,focus=node.id,node=node,root=root,chain=chain,places=places,reason=cache.reason,variantLabel=variant,
++    return {id=quest,focus=node.id,node=node,root=root,chain=chain,places=places,variantLabel=variant,
++        reason=recorded and recorded.item and cache.reason=="item" and "associated_item" or cache.reason,
+         itemStarter=item,recordedContact=contactText,status=status,focusPhase=phase,xp=xp,
+         chainEarned=chainEarned,chainEarnedPage=earned and earned.page}
  end
--local function prospectPreview(area,level,top)
-+local function prospectPreview(area,level,top,comparison)
-     local count,reported,estimated,unknown,scouts,zero=prospectEvidence(area)
-     local parts,partyPlan
-     if top and (area.preferredCount or count)<count then
-@@ -3275,7 +3289,9 @@
-     if unknown>0 then parts[#parts+1]=unknown.." rewards unknown" end
-     if partyPlan then parts[#parts+1]=prospectProgress(area,level,true) end
-     if top then
--        local catalog=AT.GetLevelingCatalogComparison(area,level)
-+        local catalog=comparison or AT.GetLevelingCatalogComparison(area,level)
-+        if catalog.groups then parts[#parts+1]=catalog.groups.." group checks excluded" end
-+        if catalog.requires then parts[#parts+1]=catalog.requires.." prerequisite checks" end
-         if catalog.starts>0 then parts[#parts+1]=catalog.starts.." catalog starts to check" end
-         if catalog.estimated>0 then parts[#parts+1]=rewardNumber(catalog.estimated).." catalog est. XP" end
-         if catalog.unknown>0 then parts[#parts+1]=catalog.unknown.." catalog rewards unknown" end
-@@ -13684,7 +13700,9 @@
-         areaProgress:SetShown(focusedArea~=nil and not focusedArea.heldOnly and not areaPicker.leadMode)
-         if focusedArea and not focusedArea.heldOnly then
-             areaProgress:SetWidth(math.max(200,canvas:GetWidth()-58))
--            areaProgress:SetText(focusedArea.prospects and prospectPreview(focusedArea,w.result and w.result.level,frame.areaMode=="topZones")
-+            local top=frame.areaMode=="topZones"
-+            areaPicker.catalogPreview=top and focusedArea.prospects and frame:CatalogStats(focusedArea,w.result)
-+            areaProgress:SetText(focusedArea.prospects and prospectPreview(focusedArea,w.result and w.result.level,top,areaPicker.catalogPreview)
-                 or areaProjection(focusedArea,w.result and w.result.level))
-         end
+diff --git a/NQT/LevelGuideQuestSearch.lua b/NQT/LevelGuideQuestSearch.lua
+--- a/NQT/LevelGuideQuestSearch.lua
++++ b/NQT/LevelGuideQuestSearch.lua
+@@ -1409,6 +1409,11 @@
      end
-@@ -13749,11 +13767,44 @@
-             return "Offer unconfirmed | Alliance turn-in recorded"
-         end
-     end
-+    -- Apply the same recorded-party and outstanding prerequisite evidence
-+    -- to zone order, subtotal, and first contact. No acceptance is inferred.
-+    function frame:CatalogReviewScope(s)
-+        local t=s and s.levelingOfferIdentity
-+        local version,build=read(GetBuildInfo)
-+        if not (version=="1.60.1" and build=="71542" and t and s.levelingZoneReferences and not s.levelingZoneReferences.hasPlan
-+            and s==w.result and s.historyLoaded==true and t.owner==AT.char and t.guid and t.guid==characterKey()
-+            and t.level==s.level and s.level==read(AT.GetLiveLevelGuideLevel)
-+            and (t.faction=="Alliance" or t.faction=="Horde") and t.faction==read(UnitFactionGroup,"player")
-+            and id(s.rawPlayerMap) and t.rawMapID==s.rawPlayerMap and s.rawPlayerMap==read(C_Map and C_Map.GetBestMapForUnit,"player")
-+            and s.pendingLogSlots==0 and not w:HasQueuedGuideCensus()) then return end
-+        local tag=Enum and Enum.QuestTag and Enum.QuestTag.Group
-+        return true,ordinary(tag) and tag==1 and s.size==1 and w.size==1
-+            and (w.partyAuto==false or w.partyAuto==true and s.levelingCatalogSolo==true)
-+    end
-+    function comparison.exclude(area,row,q,solo)
-+        if row.projected and row.projected.paidGate then return end
-+        local s=w.result
-+        if not (s.completed and s.completed[row.id]==false and q.eligible and q.fits
-+            and not (q.held or q.locked or q.confirmed or q.journeyUnavailable)) then return end
-+        if row.catalogRequirement then return row.catalogRequirement end
-+        local d=AT.ForeverLevelGuideQuests[row.id]
-+        if solo and d and d[4]==1 and d[9]==row.name and row.name==q.name then return true end
-+        return comparison:RecordedPrerequisiteBeforeRemoteContact(area,row,s)
-+    end
-+    function frame:CatalogStats(area,s)
-+        if not s then return end
-+        local active,solo=self:CatalogReviewScope(s)
-+        return AT.GetLevelingCatalogComparison(area,s.level,active and comparison.exclude,solo)
-+    end
-     function comparison:CatalogOrder(areas,level)
--        if self.catalogAreas==areas and self.catalogLevel==level then return self.catalogOrder,self.catalogByArea end
-+        local active,solo=frame:CatalogReviewScope(w.result)
-+        if self.catalogAreas==areas and self.catalogLevel==level and self.catalogSnapshot==w.result
-+            and self.catalogReview==active and self.catalogSolo==solo then return self.catalogOrder,self.catalogByArea end
-+        self.catalogSnapshot,self.catalogReview,self.catalogSolo=w.result,active,solo
-         local catalog,stats={},{}
-         for _,a in ipairs(areas) do
--            local stat=AT.GetLevelingCatalogComparison(a,level)
-+            local stat=AT.GetLevelingCatalogComparison(a,level,active and self.exclude,solo)
-             stat.localRecordedContact=a.localRecordedContact
-             stats[a.id]=stat
-             local live=a.confirmed>(a.pickupZero or 0) and not AT.LevelingPartyDeferredArea(a)
-@@ -13823,7 +13874,7 @@
-     function comparison:RecordedPrerequisiteBeforeRemoteContact(area,row,s)
-         -- These two distinct Felflick follow-ups require the same completed
-         -- quest, not whichever other quest the same actor offers first.
--        -- This removes only a named remote suggestion, not a catalog row.
-+        -- The contact remains inspectable with its prerequisite warning.
-         if not (area.here==false and row and not (row.actionable or row.projected or row.recordedObject)
-             and (row.id==95378 or row.id==95379) and s.historyLoaded==true) then return end
-         local parent=95319
-@@ -13865,7 +13916,9 @@
-         local solo=groupTag and s==w.result and s.size==1 and w.size==1
-             and s.listedQuestCount==0 and s.pendingLogSlots==0
-             and (w.partyAuto==false or w.partyAuto==true and s.levelingCatalogSolo==true)
--        if self.catalogJourneySnapshot==s and self.catalogJourneyAreas==areas and self.catalogJourneySolo==solo then
-+        local active,filterSolo=frame:CatalogReviewScope(s)
-+        if self.catalogJourneySnapshot==s and self.catalogJourneyAreas==areas and self.catalogJourneySolo==solo
-+            and self.catalogJourneyReview==active and self.catalogJourneyFilter==filterSolo then
-             local plan=self.catalogJourneyPlan
-             if plan and (plan.id or plan.requiredFirstID) then
-                 local listed,pending,paid=s.listedQuestIDs or {},s.pendingAccepted or {},s.completed or {}
-@@ -13884,12 +13937,21 @@
-             return plan
-         end
-         self.catalogJourneySnapshot,self.catalogJourneyAreas,self.catalogJourneyPlan=s,areas,nil
--        self.catalogJourneySolo=solo
-+        self.catalogJourneySolo,self.catalogJourneyReview,self.catalogJourneyFilter=solo,active,filterSolo
-         local order,stats=self:CatalogOrder(areas,s.level)
-         local area=order[1]
-         if not area then return end
-         local best,quest,weight,prerequisite,blocked,uncertain
--        local reference=stats[area.id].continuingContact
-+        local comparisonStats=stats[area.id]
-+        local reference=comparisonStats.continuingContact
-+        -- A blocked follow-up must not hide an independent, known-unpaid
-+        -- ordinary NPC in the same zone. Reuse the existing zone scout.
-+        if comparisonStats.requires and not reference then
-+            for _,a in ipairs(frame:ZoneChecks(s) or {}) do
-+                if a.map==area.map and a.unpaid and a.quest and not a.quest.chain
-+                    and not comparisonStats.omit[a.quest.id] then reference=a.quest.id;break end
-+            end
+     local function currentObjectScope(object)
+         if not object then return end
++        if object.recordedDungeon then
++            local proof=invoke(AT.GetDungeonRecordedOffer,object.quest)
++            if not proof or not proof.map or proof.map~=object.map or proof.area~=object.area
++                or proof.x~=object.x or proof.y~=object.y or proof.actor~=object.actor then return end
 +        end
-         local ordinaryRow,ordinaryQuest,ordinaryWeight,ordinaryPrior
-         local listed,pending,paid,hidden=s.listedQuestIDs or {},s.pendingAccepted or {},s.completed or {},s.hiddenQuestIDs or {}
-         local function availableRecorded(row,q)
-@@ -13899,7 +13961,8 @@
+         local side=s(invoke(UnitFactionGroup,"player"))
+         local current=side=="Alliance" and 1 or side=="Horde" and 2
+         return current==object.side and rawequal(AT.char,object.character)
+@@ -1443,7 +1448,8 @@
+         else
+             local recorded=data and tab(data.npcOfferPreview)
+             if #groups==0 and recorded and recorded.quest==self.selected and recorded.owner==self.character
+-                and rawequal(recorded.character,self.owner) and idOf(recorded.actor) and idOf(recorded.item)
++                and rawequal(recorded.character,self.owner) and idOf(recorded.actor)
++                and (idOf(recorded.item) or recorded.recordedDungeon and recorded.item==nil and data.reason=="missing")
+                 and idOf(recorded.map) and s(recorded.name) and s(recorded.area)
+                 and coordinate(recorded.x) and coordinate(recorded.y) then
+                 groups[1]={map=recorded.map,name=recorded.area,options={},index=1,npcOfferPreview=recorded}
+@@ -1811,7 +1817,8 @@
+         local actor=self.giverChoice and s(self.giverChoice.name)
+         local active=self.giverCharts and self.giverCharts[self.giverChart or 0]
+         local npc=active and active.npcOfferPreview
+-        clipped(self.chainLegend,npc and ("Item #%d is listed separately; its start role is unverified."):format(npc.item)
++        clipped(self.chainLegend,npc and not npc.item and "Recorded offer. Current availability unverified."
++            or npc and ("Item #%d is listed separately; its start role is unverified."):format(npc.item)
+             or active and active.objectPreview and pickupAreaLabel or actor and ("Verified giver: "..actor) or "",self.rightW-22)
+     end
+     local function foreignNativeDisplay(self,active,choice,old,empty,cold)
+@@ -2044,6 +2051,7 @@
+             clipped(location,"Recorded NPC offer: "..itemContact,w-20)
+         else
+             location:SetText(choice and choice.name or (#options>0 and ("Choose a giver (%d)"):format(#options)
++                or data and data.itemRoleUnknown and "Item listed. Pickup unverified."
+                 or self.selected and (giverWhy[data and data.reason] or giverWhy.missing) or "Select a quest"))
          end
-         for _,row in ipairs(area.rows) do
-             local q=AT.GetLevelingTop10CatalogQuest(area,row)
--            if q and safeTitle(row.giver) and safeTitle(row.name) then
-+            if q and not (comparisonStats.omit and comparisonStats.omit[row.id])
-+                and safeTitle(row.giver) and safeTitle(row.name) then
-                 -- First visit a signed paid prerequisite handoff if present.
-                 -- Otherwise preserve the existing prospect order within level fit.
-                 local fit=id(q.level) and math.abs(q.level-s.level)<=4 and 1 or 0
-@@ -18014,6 +18077,7 @@
-         if comparing then xx,ww=compareColumns()
-         elseif not (top or planner) then
-             comparison.catalogAreas,comparison.catalogLevel,comparison.catalogOrder,comparison.catalogByArea=nil,nil,nil,nil
-+            comparison.catalogSnapshot,areaPicker.catalogPreview=nil,nil
-             comparison.catalogJourneySnapshot,comparison.catalogJourneyAreas,comparison.catalogJourneyPlan=nil,nil,nil
-         end
-         local frameHeight=canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM
-@@ -18114,7 +18178,10 @@
-                         caption=(AT.LevelingPartyDeferredArea(item) and "Group offer"
-                             or fees>0 and "Coins needed for XP" or unpayable>0 and "Rep. needed for XP"
-                             or materials>0 and ("%d material %s"):format(materials,materials==1 and "check" or "checks")
--                            or refRank and "Catalog check" or zero>0 and "Zero XP" or "Scout only")
-+                            or catalog and catalog.groups and catalog.requires and ("%d group / %d gated"):format(catalog.groups,catalog.requires)
-+                    or catalog and catalog.groups and ("%d group excluded"):format(catalog.groups)
-+                    or catalog and catalog.requires and ("%d need review"):format(catalog.requires)
-+                    or refRank and "Catalog check" or zero>0 and "Zero XP" or "Scout only")
-                             ..(caption~="" and "  /  "..caption or "")
-                     elseif groups>0 or unpayable>0 or fees>0 or materials>0 then
-                         -- Put the exclusions first so the party count
-@@ -18227,8 +18294,11 @@
-                     local noticePayee=(item.id==169 or item.id==180) and top and areaChoice and areaChoice.id==selected.id
-                         and w:IsVisible() and frame:IsVisible() and areaPicker:IsVisible()
-                         and comparison:RecordedNoticePayee(selected,item,w.result,guideKey)
--                    local prior=top and areaChoice and areaChoice.id==selected.id
-+                    local check=top and item.action=="investigate" and areaPicker.catalogPreview
-+                    local excluded=check and check.omit and check.omit[item.id]
-+                    local prior=excluded and excluded~=true and excluded or top and areaChoice and areaChoice.id==selected.id
-                         and frame:PassivePreviewPrior(selected,item,w.result,guideKey)
-+                    if excluded==true then group="Recorded group quest, excluded from Solo" end
-                     if previewCapacity and item.action=="pick_up" and item.actionable==true
-                         and not (prior or noticePayee or item.recordedDetail) and record and record.quest.id==item.id
-                         and record.quest.confirmed==true and record.quest.waitingForSpace=="unknown" then
-@@ -18236,7 +18306,8 @@
-                         areaHint:SetText("Check quest-log space first. Recorded starts are unconfirmed.")
-                     end
-                     if prior then row.detail:SetWidth(math.max(200,canvas:GetWidth()-56)) end
--                    row.detail:SetText(prior and ("Finish "..prior.." first"..xp)
-+                    row.detail:SetText(excluded and excluded~=true and ("Check prerequisite: "..excluded)
-+                        or prior and ("Finish "..prior.." first"..xp)
-                         or item.recordedDetail or noticePayee or not selected.prospects and item.action=="investigate" and ("Check with "..item.giver.." | Offer unconfirmed")
-                         or stage..source..(not item.recordedObject and item.recordedPoint and " | "..item.recordedPoint or "")..reason
-                             ..(item.recordedObject and item.recordedPoint and " | Approx. "..item.recordedPoint or "")
+         paintRecordedGiverName(self,itemContact)
 diff --git a/NQT/LevelGuideQuestSearchData.lua b/NQT/LevelGuideQuestSearchData.lua
 --- a/NQT/LevelGuideQuestSearchData.lua
 +++ b/NQT/LevelGuideQuestSearchData.lua
-@@ -268,7 +268,7 @@
-  [91697]={93831,"Meet the Elders","Sweetpaw Jam"},
-  [93826]={91697,"Deal Dread to Deadwood","Meet the Elders"},
+@@ -1418,6 +1418,62 @@
+  [98575]={282346,3143,1411,4208,6838,2,2,2005368425,780499125},
+  [99134]={286176,1515,1420,6063,5183,2,2,653491027,1200462842},
  }
---- Search-only current-catalog prerequisites. Exact Forever QuestieDB
-+-- Recorded current-catalog prerequisites. Exact Forever QuestieDB
- -- v1.1.14 paid-to-offered witnesses a4c54254, authored 1963b936, and
- -- matching 71542 titles/zone/side. The two parents at #88813 are AND.
- -- No use by the Leveling availability, reward or route providers.
-@@ -295,6 +295,38 @@
-         [95122]={95119},[95123]={95119},[95124]={95123},[95165]={95123},
-     }},
- }
-+-- Share only this small signed AND table with the unconfirmed zone
-+-- comparison. Do not load the Search index, infer gates from quest order,
-+-- or change the availability, reward or waypoint providers.
-+do
-+    local byQuest={}
-+    for _,region in ipairs(searchRegionalRequirements) do
-+        for target in pairs(region[4]) do byQuest[target]=region end
++-- Read-only NPC offers and approximate interaction areas. Adapted from
++-- Efficient Games EG Live Link, CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
++-- https://github.com/JIVESCORP/eg-link-output-wowf/tree/36695d3301cdd49d4787ae2cca20547ae95e7a7e/data/wowf/1.60.1.71542
++-- quests.enUS.json joined by ID and title to npcs.json offers, never takes.
++-- An associated startItemId alone does not establish how to start the quest.
++local dungeonOffers={
++ -- title, minimum, area, dungeon, associated item, actor, name, chart, sample X/Y
++ [4771]={"Dawn's Gambit",57,2057,"Scholomance",12368,11035,"Betina Bigglezink",1423,7164,5011},
++ [5466]={"The Lich, Ras Frostwhisper",57,2057,"Scholomance",13752,11286,"Magistrate Marduke",1422,7045,7409},
++ [5263]={"Above and Beyond",55,2017,"Stratholme",nil,11039,"Duke Nicholas Zverenhoff",1423,7161,5015},
++ [5282]={"The Restless Souls",55,2017,"Stratholme",13289,11140,"Egan",1423,1141,2657},
++ [5463]={"Menethil's Gift",57,2017,"Stratholme",13585,11036,"Leonid Barthalomew the Revered",1423,7186,4834},
++}
++function AT.GetDungeonRecordedOffer(q)
++    local w=id(q) and dungeonOffers[q]
++    if not w or call(GetLocale)~="enUS" or type(GetBuildInfo)~="function" then return end
++    local ok,version,b=pcall(GetBuildInfo)
++    if not (ok and plain(version) and version=="1.60.1" and plain(b) and (b=="71542" or b==71542)) then return end
++    local d=field(AT.ForeverLevelGuideQuests,q)
++    local links=call(AT.ForeverDungeonsForQuest,q)
++    local f=call(UnitFactionGroup,"player")
++    local side=f=="Alliance" and 1 or f=="Horde" and 2
++    local owner=player()
++    if not (owner and type(AT.char)=="table" and side and field(d,9)==w[1] and field(d,1)==w[2]
++        and field(d,2)==60 and field(d,3)==w[3] and field(d,4)==81 and field(d,5)=="ffffffffffffffff"
++        and field(links,1)==w[4] and #links==1 and allows(q,side)==true) then return end
++    local function absent(set,key)
++        return plain(set) and type(set)=="table" and plain(set[key]) and set[key]==nil
 +    end
-+    function AT.ReviewRecordedZonePrerequisite(q,s)
-+        local region=byQuest[q.id]
-+        if not (region and q.status=="Recorded start" and q.eligible==true and q.fits==true and not q.held
-+            and not q.confirmed and not q.journeyOffers and s.historyLoaded==true and s.completed
-+            and s.completed[q.id]==false and s.listedQuestIDs and s.pendingAccepted and s.hiddenQuestIDs
-+            and type(GetBuildInfo)=="function") then return end
-+        local ok,version,build=pcall(GetBuildInfo)
-+        if not (ok and plain(version) and version=="1.60.1" and plain(build) and build=="71542") then return end
-+        local zone,mask,titles,requirements=unpack(region)
-+        local function matches(key)
-+            local record=field(AT.ForeverLevelGuideQuests,key)
-+            return caption(titles[key]) and field(record,3)==zone and field(record,4)==0
-+                and field(record,5)==mask and field(record,9)==titles[key]
-+        end
-+        if not matches(q.id) or q.name~=titles[q.id] then return end
-+        local check
-+        for _,key in ipairs(requirements[q.id]) do
-+            if not matches(key) then return end
-+            if not check and (s.completed[key]~=true or s.listedQuestIDs[key] or s.pendingAccepted[key]
-+                or s.hiddenQuestIDs[key] or s.retiredPending and s.retiredPending[key]) then check=titles[key] end
-+        end
-+        return check
++    local db=AT.NQTDB
++    if not (absent(AT.LevelGuideQuestGivers,q) and absent(AT.LevelGuideMoreOffers,q)
++        and absent(field(db,"Starts"),q) and absent(field(db,"ItemStarterWitnesses"),q)
++        and absent(field(db,"QuestSearchTradeCampEvidence"),q) and absent(AT.LevelGuideWorldStartAreas,q)) then return end
++    if w[5] then
++        local item=field(AT.LevelGuideItemStarts,q)
++        local places=field(item,2)
++        if not (field(item,1)==w[5] and absent(item,3) and type(places)=="table" and next(places)==nil
++            and absent(AT.LiveOnlyItemStarterWitnesses,w[5])) then return end
++    elseif not absent(AT.LevelGuideItemStarts,q) then return end
++    local offer={quest=q,title=w[1],actor=w[6],name=w[7],item=w[5],owner=owner,character=AT.char,side=side,
++        recordedDungeon=true}
++    local map=w[8]
++    local info=call(C_Map and C_Map.GetMapInfo,map)
++    local area=caption(field(info,"name"))
++    if area and field(info,"mapID")==map and field(info,"parentMapID")==1415 and field(info,"mapType")==3 then
++        offer.area,offer.map,offer.x,offer.y=area,map,w[9]/10000,w[10]/10000
++    end
++    return offer
++end
++local function previewDungeonOffer(q,row,data)
++    local offer=AT.GetDungeonRecordedOffer(q)
++    if offer and offer.owner==data.owner and offer.title==field(row,"title") then
++        if offer.item then data.itemRoleUnknown=true end
++        if offer.map then data.npcOfferPreview=offer end
 +    end
 +end
- -- A display-only veto for a named catalog reference. It does not grant an
- -- offer, change ranking, read the Search index, or supply routing evidence.
- function AT.GetLevelingCatalogPayoutPrerequisite(q,title)
+ local function recordedNpcDespiteItem(q,row,side,owner,db,camp,item)
+     local w=reviewedNpcItemConflicts[q]
+     local locations=field(item,2)
+@@ -1553,7 +1609,10 @@
+     end
+     if item or field(db.ItemStarterWitnesses,q) or field(camp,2) then
+         data.reason="item"
+-        if includeObject==true then data.npcOfferPreview=recordedNpcDespiteItem(q,row,side,data.owner,db,camp,item) end
++        if includeObject==true then
++            data.npcOfferPreview=recordedNpcDespiteItem(q,row,side,data.owner,db,camp,item)
++            if not data.npcOfferPreview then previewDungeonOffer(q,row,data) end
++        end
+         return data
+     end
+     local items=AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q] or {}
+@@ -1628,6 +1687,7 @@
+     end
+     if (includeObject==true or includeRecordedContact==true) and data.reason=="missing" and camp==nil then
+         data.recordedMissingContact=recordedMissingSearchContact(q,row,side,data.owner,db,noCurrentOffer)
++        if includeObject==true and not data.recordedMissingContact then previewDungeonOffer(q,row,data) end
+     end
+     return data
+ end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -309,8 +213,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2174
-+## Version: 1.5.2175
+-## Version: 1.5.2175
++## Version: 1.5.2176
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
