@@ -584,7 +584,7 @@ do
         end
         return kill and (collect and "mixed" or "kill") or collect and "collect" or "other"
     end
-    local function catalogState(q,f,wait)
+    local function catalogState(q,f,wait,capacity)
         if field(q,"held")==true then
             if q.journeyFailed then return "inProgress","Quest failed" end
             if q.journeyUnavailable then return "inProgress","In log · unavailable" end
@@ -609,7 +609,7 @@ do
             and (usable(field(q,"journeyOffers"),"table") and next(q.journeyOffers)
                 or positive(field(q,"journeyCarriedStartItem"))) then
             if q.dungeonBrowseCheckingLog then return "unknown","Checking quest log" end
-            local w=field(q,"waitingForSpace")
+            local w=capacity or field(q,"waitingForSpace")
             -- A batch orders suggestions to fit the log; it never makes
             -- another live, eligible offer impossible to choose instead.
             -- Keep the actual journey batching/Track flags on the copy.
@@ -647,7 +647,7 @@ do
         local function add(id,base,f)
             if not positive(id) or seen[id] then return end
             seen[id]=true
-            local state,text=catalogState(base,f,waits[id])
+            local state,text=catalogState(base,f,waits[id],place.dungeonBrowseCapacity)
             local heldStatus=not base and f and f.heldStatus
             if heldStatus then
                 state=heldStatus=="ready" and "ready" or "inProgress"
@@ -683,6 +683,9 @@ do
                 q.status,q.confirmed,q.availableHere,q.fits="Pick up",true,true,true
                 q.dungeonRepeatPickup=repeatPickup
                 -- A Browse-only row never enters place.quests or forecast XP.
+            end
+            if state=="waiting" and place.dungeonBrowseCapacity then
+                q.waitingForSpace=place.dungeonBrowseCapacity
             end
             if partial then
                 -- Browse-only phase; original leveling/ranking row is unchanged.

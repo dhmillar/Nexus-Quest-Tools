@@ -6328,6 +6328,9 @@ function AT.BuildLevelGuide(playerLevel,size)
                     facts[id].heldStatus=heldStatus
                 end
             end
+            -- Capacity applies to every live dungeon start, including ones
+            -- outside the XP band. Do not change the Journey plan or its rows.
+            p.dungeonBrowseCapacity=pickupCapacity
             p.dungeonCatalogFacts=facts
             local known,held=0,0
             for _,fact in pairs(facts) do
@@ -8320,16 +8323,63 @@ function AT.GetDungeonBrowsePickupProof(q,place,result)
     end
     if not ambiguous then return candidate end
 end
-function AT.RefreshDungeonBrowsePickup(w,shown)
+-- Browse can choose a different confirmed pickup for the same free
+-- slot. Journey retains its ordering. A later choice needs a current
+-- chart offer matching the recorded NPC, not an area or a lead.
+function AT.CanTrackDungeonBrowsePickup(q,proof,result)
+    if not (proof and proof.kind=="point" and q and q.id==proof.id and q.confirmed
+        and q.dungeonCatalogState=="available" and q.status=="Pick up" and result and not result.pickupCapacity)
+        or q.dungeonReference or q.dungeonBrowseLowXP or q.dungeonBrowseCheckingLog or q.levelingReputationDelay then return false end
+    if not q.waitingForSpace then return true end
+    local g,scope=q.giver,result.levelingOfferIdentity
+    return q.waitingForSpace=="batch" and q.fits and q.availableHere and q.eligible and q.verifiedLevel
+        and not (q.lowXP or q.journeyCarriedStartItem or q.dungeonNeedsPrior or q.dungeonHardPrior)
+        and result.pendingLogSlots==0 and field(result.completed,q.id)==false
+        and result.currentPlaceID=="zone:"..proof.map and field(q.journeyOffers,result.currentPlaceID)=="map_offer"
+        and proof.method=="map_offer" and (proof.actorEvidence=="native_actor" or proof.actorEvidence=="catalog_match")
+        and g and not g.displayOnly and positive(g.npc) and g.npc==proof.entity and g.entity==proof.entity
+        and g.name==proof.actor and g.map==proof.map and g.x==proof.x and g.y==proof.y
+        and scope and scope.owner==proof.owner and scope.guid==proof.guid
+        and scope.rawMapID==proof.map and result.currentMap==proof.map and result.rawPlayerMap==proof.map
+end
+function AT.RefreshDungeonBrowsePickup(w,shown,track)
+    local scope=track and w.result and w.result.levelingOfferIdentity or nil
+    if track and not (shown and scope and scope.owner==shown.owner and scope.guid==shown.guid
+        and (scope.faction=="Alliance" or scope.faction=="Horde") and positive(scope.level)) then return end
     if not (shown and w:IsShown() and w.mode=="dungeons" and shown.place==w.renderedPlaceID
         and shown.owner==AT.char and validName(shown.guid) and shown.guid==safe(UnitGUID,"player")
-        and w:RefreshJourneyEvidence() and shown.owner==AT.char and shown.guid==safe(UnitGUID,"player")) then return end
+        and w:RefreshJourneyEvidence(scope and scope.level,scope) and shown.owner==AT.char and shown.guid==safe(UnitGUID,"player")) then return end
     for _,p in ipairs(w.result.places or {}) do
         if p.id==shown.place then
             local rows=shown.repeatPickup and {AT.GetDungeonBrowseCatalogRow(p,shown.id)} or AT.GetDungeonGuideQuestList(p,w.hideHeld)
             for _,q in ipairs(rows) do
                 if q.id==shown.id then
                     local fresh=AT.GetDungeonBrowsePickupProof(q,p,w.result)
+                    if track then
+                        local current=safe(AT.GetDungeonBrowseCatalogRow,p,q.id)
+                        if not AT.CanTrackDungeonBrowsePickup(current,fresh,w.result)
+                            or not positive(safe(AT.GetLevelGuideFreeSlots,Q,w.result))
+                            or not rawequal(Q,C_QuestLog) or not rawequal(M,C_Map)
+                            or safe(Q and Q.IsOnQuest,q.id)~=false or safe(Q and Q.IsQuestFlaggedCompleted,q.id)~=false
+                            or safe(Q and Q.IsQuestDisabledForSession,q.id)~=false
+                            or safe(InCombatLockdown)~=false then return end
+                        if current.waitingForSpace=="batch" then
+                            local actor,entity=AT.MatchLevelGuideMapOfferContact(q.id,fresh.map,fresh.x,fresh.y,
+                                scope.faction=="Alliance" and 1 or 2)
+                            local ok,index=pcall(Q.GetLogIndexForQuestID,q.id)
+                            local entries,count=safe(Q.GetNumQuestLogEntries)
+                            local cap=safe(Q.GetMaxNumQuestsCanAccept)
+                            if actor~=fresh.actor or entity~=fresh.entity or not ok or not plain(index)
+                                or (index~=nil and index~=0) or safe(Q.IsFailed,q.id)~=false
+                                or not (type(count)=="number" and count==w.result.listedQuestCount and type(entries)=="number"
+                                    and entries>=count and entries<=512 and entries%1==0
+                                    and positive(cap) and cap%1==0 and cap<=512 and count<cap)
+                                or safe(IsInInstance)~=false or safe(M.CanSetUserWaypointOnMap,fresh.map)~=true
+                                or not (M.SetUserWaypoint and M.GetUserWaypoint and M.HasUserWaypoint)
+                                or safe(M.HasUserWaypoint)~=false or safe(AT.HasPriorityWaypoint)~=false
+                                or trackedGiver then return end
+                        end
+                    end
                     if fresh and fresh.kind==shown.kind and fresh.map==shown.map and fresh.method==shown.method
                         and fresh.actor==shown.actor and fresh.entity==shown.entity and fresh.actorEvidence==shown.actorEvidence
                         and fresh.x==shown.x and fresh.y==shown.y
@@ -8650,9 +8700,12 @@ function AT.TrackLevelGuideGiver(q,localOnly,isDungeon)
         if point and M and M.SetUserWaypoint then
             safe(M.SetUserWaypoint,point)
             native=sameWaypoint(g)
+            if q.dungeonAlternative and safe(M.HasUserWaypoint)~=true then native=false end
             if native then safe(C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint,true) end
         end
     end
+    -- A failed alternative pin must not turn into a local guide owner.
+    if q.dungeonAlternative and not native then settingWaypoint=nil;return false end
     local owner=safe(UnitGUID,"player")
     trackedGiver={id=q.id,map=g.map,x=g.x,y=g.y,name=g.name,native=native,journey=localOnly==true,
         owner=owner,
@@ -19999,7 +20052,7 @@ render=function(reopenArt,searchMapPayout)
             local start=preparing and AT.GetDungeonBrowsePickupProof(q,chosen,result)
             if preparing then
                 row.dungeonPickupProof=start and start.kind=="point" and start or nil
-                canTrack=row.dungeonPickupProof~=nil and not q.dungeonBrowseLowXP and not q.waitingForSpace
+                canTrack=AT.CanTrackDungeonBrowsePickup(q,row.dungeonPickupProof,result)
             end
             if w.dungeonTrackButton==row.waypoint and not AT.SameDungeonBrowseTrackPress(w,row,row.waypoint.dungeonTrackPress) then
                 AT.CancelDungeonBrowseTrackPress(w)
@@ -20376,12 +20429,23 @@ local function trackBrowseQuest(self,row)
         if trackedGiver and trackedGiver.id==q.id and shown.owner==AT.char and shown.guid==safe(UnitGUID,"player") then
             AT.TrackLevelGuideGiver(q);return
         end
-        local evidence,fresh=AT.RefreshDungeonBrowsePickup(self,shown)
-        if evidence and not fresh.dungeonBrowseLowXP and not fresh.waitingForSpace then
+        local evidence,fresh=AT.RefreshDungeonBrowsePickup(self,shown,true)
+        if evidence then
             local pickup={}
             for k,v in pairs(fresh) do pickup[k]=v end
+            -- Recorded NPC IDs are numbers. Only a positively identified
+            -- object can sponsor a world-object approach in Quests.lua.
+            pickup.dungeonAlternative=fresh.waitingForSpace=="batch"
+            local g=fresh.giver
+            local object
+            if evidence.method=="map_offer" and g and g.npc==nil and positive(evidence.entity) then
+                for _,r in ipairs(field(AT.LevelGuideQuestGivers,fresh.id) or {}) do
+                    if r[7]==1 and r[5]==evidence.entity and r[6]==evidence.actor
+                        and r[1]==evidence.map and r[2]==evidence.x and r[3]==evidence.y then object=true;break end
+                end
+            end
             pickup.giver={map=evidence.map,x=evidence.x,y=evidence.y,name=evidence.actor,
-                npc=evidence.method~="map_offer" or field(fresh.giver,"npc")==true,entity=evidence.entity}
+                npc=field(g,"npc"),entity=object and evidence.entity or nil}
             if AT.TrackLevelGuideGiver(pickup) then return end
         end
         render();return
