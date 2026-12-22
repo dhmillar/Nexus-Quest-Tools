@@ -1,3 +1,114 @@
+diff --git a/NQT/FlightCountdown.lua b/NQT/FlightCountdown.lua
+--- a/NQT/FlightCountdown.lua
++++ b/NQT/FlightCountdown.lua
+@@ -321,9 +321,11 @@
+     local side = NQT.ForeverTaxiMeasured and NQT.ForeverTaxiMeasured[tr.side]
+     local group = side and side[tr.from]
+     local observed = group and group[tr.to]
+-    -- Legacy measurements without itinerary evidence still require the
+-    -- existing route key and readable speed. Don't guess ones we can't match.
+-    if tr.key and minutes(observed) then return observed * tr.factor, true end
++    -- Endpoint-only measurements cannot identify the selected itinerary.
++    -- On 71542 retain that fallback only for a corroborated direct leg.
++    if tr.key and minutes(observed) and (not currentBuild or tr.direct and tr.legEstimate==observed) then
++        return observed * tr.factor, true
++    end
+     if minutes(tr.legEstimate) then return tr.legEstimate * (tr.factor or 1), true, nil, "legs" end
+ end
+ 
+@@ -375,6 +377,14 @@
+         -- Still show elapsed time when native taxi status proves boarding.
+         pending, dormant, unidentifiedAt = nil, nil, t
+     end
++    -- A control change can narrowly precede the booking timeout while
++    -- UnitOnTaxi is still cold. Expire the itinerary on time, but keep
++    -- the same bounded elapsed-only probe used for a later control event.
++    if not trip and pending and pending.awaitingAt and not pending.lostAt
++        and taxi~=true and t-pending.at>6 then
++        resumeProbe={at=pending.awaitingAt,wait=true,resumed=true,unknown=true}
++        pending,dormant,unidentifiedAt=nil,nil,nil
++    end
+     if not trip and not pending and resumeProbe then
+         local probe = resumeProbe
+         if (taxi == false and not probe.wait) or t < probe.at or t - probe.at > 6 then endTrip(); return end
+@@ -422,6 +432,7 @@
+             if trip.side and faction() == trip.side then
+                 trip.factor, trip.boost = factor, boost
+                 local chain = trip.chain
++                trip.direct = chain and chain == trip.from..">"..trip.to
+                 trip.key = trip.side and factor and chain and id(tonumber(build))
+                     and table.concat({build, trip.side, boost, chain}, ":") or nil
+                 local profile = trip.key and trip.profiles and trip.profiles[boost]
+@@ -563,6 +574,12 @@
+                         dst.chain = dst.observedChain
+                         local pooled = pooledRows and pooledRows[dst.id]
+                         if pooled and dst.chain==pooled.chain then dst.pooled=pooled end
++                        -- Additional pooled observations are timer-only. The
++                        -- board must also prove every directed leg.
++                        if not dst.pooled and dst.chain and dst.legEstimate then
++                            local samples=NQT.ForeverTaxiTimerSamples and NQT.ForeverTaxiTimerSamples[build]
++                            dst.pooled=samples and samples[dst.chain]
++                        end
+                     end
+                 else
+                     local ids = { origin }
+@@ -734,7 +751,10 @@
+             local request=pending or dormant
+             if request and not trip and not request.lostAt then
+                 local at=clock()
+-                if at and at-request.at>6 and at-request.at<=40 then
++                if currentBuild and request==pending and not request.cancelled and at
++                    and at>=request.at and at-request.at<=6 then
++                    request.awaitingAt=request.awaitingAt or at
++                elseif at and at-request.at>6 and at-request.at<=40 then
+                     pending,dormant=nil,nil
+                     waitForRide(at)
+                 end
+@@ -774,6 +794,8 @@
+         if trip then
+             trip.gainedAt = clock()
+             tick(frame, 0.15)
++        elseif pending and pending.awaitingAt and onTaxi()~=true then
++            pending.awaitingAt=nil
+         elseif (unidentifiedAt or resumeProbe and resumeProbe.wait and onTaxi()==false) and not pending then
+             endTrip()
+         end
+diff --git a/NQT/ForeverTaxiMeasured.lua b/NQT/ForeverTaxiMeasured.lua
+--- a/NQT/ForeverTaxiMeasured.lua
++++ b/NQT/ForeverTaxiMeasured.lua
+@@ -412,3 +412,32 @@
+   [3242] = { [52]=75, [53]=79, [559]=37 }, -- Tainted Foothills, Mount Hyjal
+   [3276] = { [5]=131, [8]=173, [71]=122 }, -- Farholde Keep, Riverglades
+ } }
++
++-- Additional timer-only observations for Forever 1.60.1.71542.
++-- Data from Efficient Games (https://efficient.games), CC BY 4.0
++-- https://creativecommons.org/licenses/by/4.0/
++-- https://github.com/JIVESCORP/eg-link-output-wowf/blob/36695d3301cdd49d4787ae2cca20547ae95e7a7e/data/wowf/1.60.1.71542/flights.json
++-- Condensed to directed paths with corroborated arrivals and the pooled
++-- median, count and range. No rider speed, faction or unlock is implied.
++NQT.ForeverTaxiTimerSamples = { ["71542"] = {
++    ["11>21>70"] = { seconds = 388, rides = 5, low = 388, high = 388, pooled = true },
++    ["17>21>70"] = { seconds = 345, rides = 1, low = 345, high = 345, pooled = true },
++    ["21>70"] = { seconds = 87, rides = 1, low = 87, high = 87, pooled = true },
++    ["2>12"] = { seconds = 117, rides = 1, low = 117, high = 117, pooled = true },
++    ["2>19"] = { seconds = 244, rides = 5, low = 244, high = 245, pooled = true },
++    ["2>5"] = { seconds = 113, rides = 1, low = 113, high = 113, pooled = true },
++    ["2>5>3276"] = { seconds = 245, rides = 1, low = 245, high = 245, pooled = true },
++    ["2>6>7"] = { seconds = 343, rides = 1, low = 343, high = 343, pooled = true },
++    ["2>6>7>16"] = { seconds = 450, rides = 1, low = 450, high = 450, pooled = true },
++    ["40>72"] = { seconds = 233, rides = 1, low = 233, high = 233, pooled = true },
++    ["56>18"] = { seconds = 260, rides = 1, low = 260, high = 260, pooled = true },
++    ["5>12"] = { seconds = 61, rides = 1, low = 61, high = 61, pooled = true },
++    ["5>2"] = { seconds = 113, rides = 1, low = 113, high = 113, pooled = true },
++    ["67>66"] = { seconds = 150, rides = 1, low = 150, high = 150, pooled = true },
++    ["70>21>17>76>68"] = { seconds = 589, rides = 1, low = 589, high = 589, pooled = true },
++    ["71>5"] = { seconds = 63, rides = 1, low = 63, high = 63, pooled = true },
++    ["74>71"] = { seconds = 96, rides = 1, low = 96, high = 96, pooled = true },
++    ["75>21"] = { seconds = 70, rides = 1, low = 70, high = 70, pooled = true },
++    ["7>16"] = { seconds = 113, rides = 1, low = 113, high = 113, pooled = true },
++    ["7>6>2"] = { seconds = 260, rides = 1, low = 260, high = 260, pooled = true },
++} }
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -5,113 +116,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2171
-+## Version: 1.5.2172
+-## Version: 1.5.2172
++## Version: 1.5.2173
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/VendorIcons.lua b/NQT/VendorIcons.lua
---- a/NQT/VendorIcons.lua
-+++ b/NQT/VendorIcons.lua
-@@ -206,7 +206,9 @@
- local function syncVendorEvents()
-     if not eventFrame then return end
-     local want=active()
--    for _,event in ipairs(vendorEvents) do setVendorEvent(event,want) end
-+    for _,event in ipairs(vendorEvents) do
-+        if event~="PLAYER_ENTERING_WORLD" then setVendorEvent(event,want) end
-+    end
-     local d=AT.db
-     local pending=d and (d.vendorWorldCaptionLease or d.vendorNameplateLease or d.duplicateQuestIconLease or d.duplicateInteractIconLease)
-     -- The Blizzard secondary interaction icons must be reconciled even
-@@ -219,7 +221,9 @@
-             if plain(value) and (value=="0" or value=="1") then duplicateSupported=true end
-         end
-     end
--    setVendorEvent("PLAYER_ENTERING_WORLD",want or duplicateSupported or pending)
-+    -- Both cursor reads can be cold at login with vendor overlays off.
-+    -- Keep the world-entry retry independent of the first read.
-+    setVendorEvent("PLAYER_ENTERING_WORLD",want or pending or d and d.enabled~=false)
-     setVendorEvent("PLAYER_REGEN_ENABLED",want or pending or duplicateSupported or clickInUse>0)
-     setVendorEvent("CVAR_UPDATE",duplicateSupported)
- end
-@@ -235,6 +239,49 @@
-     local get=C_CVar and C_CVar.GetCVar or GetCVar
-     return compactActive() and AT.db.vendorIconsExpandNPCs==true
-         and safe(get,"nameplateShowFriendlyNpcs")=="1"
-+end
-+-- Changing the interaction CVar updates Blizzard's value cache, but
-+-- does not repaint an existing cursor until the next soft-target event.
-+-- Ask the stock driver to re-evaluate that one NPC after the cache settles.
-+-- Leave friend/enemy selection and the actual texture entirely to Blizzard.
-+local cursorChange=0
-+local function refreshInteraction(value)
-+    cursorChange=cursorChange+1
-+    local stamp=cursorChange
-+    local guid=safe(UnitGUID,"softinteract")
-+    if type(guid)~="string" or not guid:match("^Creature%-") or not C_Timer then return end
-+    local plate=safe(C_NamePlate.GetNamePlateForUnit,"softinteract",false)
-+    if not plate or safe(plate.IsForbidden,plate)~=false then return end
-+    local frame=field(plate,"UnitFrame")
-+    if not frame then return end
-+    local function repaint()
-+        if stamp~=cursorChange or safe(InCombatLockdown)~=false or safe(UnitGUID,"softinteract")~=guid
-+            or safe(C_NamePlate.GetNamePlateForUnit,"softinteract",false)~=plate then return end
-+        local driver,mixin=NamePlateDriverFrame,NamePlateDriverMixin
-+        local function editable(f)
-+            return f and safe(f.IsForbidden,f)==false and safe(f.IsProtected,f)==false
-+        end
-+        if not driver or not mixin or not NamePlateBaseMixin or not editable(plate)
-+            or plate.driverFrame~=driver or plate.unitFrameTemplate~="NamePlateUnitFrameTemplate"
-+            or plate.GetUnit~=NamePlateBaseMixin.GetUnit or field(plate,"UnitFrame")~=frame
-+            or not editable(frame) or safe(frame.GetParent,frame)~=plate then return end
-+        local unit=safe(plate.GetUnit,plate)
-+        if type(unit)~="string" or not unit:match("^nameplate%d+$") or safe(UnitGUID,unit)~=guid
-+            or safe(UnitIsUnit,unit,"softinteract")~=true or safe(C_NamePlate.GetNamePlateForUnit,unit,false)~=plate then return end
-+        local target=field(frame,"SoftTargetFrame")
-+        if not editable(target) or safe(target.GetParent,target)~=frame then return end
-+        local icon=field(target,"Icon")
-+        if not icon or safe(icon.GetParent,icon)~=target or safe(icon.GetObjectType,icon)~="Texture"
-+            or safe(issecurevariable,frame,"SoftTargetFrame")~=true or safe(issecurevariable,target,"Icon")~=true then return end
-+        for _,key in ipairs({"UpdateSoftTargetIcon","UpdateSoftTargetIconInternal"}) do
-+            if driver[key]~=mixin[key] or safe(issecurevariable,driver,key)~=true then return end
-+        end
-+        local key="SoftTargetIconInteract"
-+        if safe(C_CVar and C_CVar.GetCVar or GetCVar,key)~=value or not CVarCallbackRegistry
-+            or safe(CVarCallbackRegistry.GetCVarValue,CVarCallbackRegistry,key)~=value then return end
-+        safe(driver.UpdateSoftTargetIcon,driver,plate)
-+    end
-+    safe(C_Timer.After,0,function() safe(repaint) end)
- end
- local function syncAvailability()
-     local db=AT.db
-@@ -253,11 +300,17 @@
-         local value=safe(get,key)
-         if plain(value) and suppressDuplicates and value=="1" then
-             safe(set,key,"0")
--            if safe(get,key)=="0" then db[field]=true end
-+            if safe(get,key)=="0" then
-+                db[field]=true
-+                if key=="SoftTargetIconInteract" then safe(refreshInteraction,"0") end
-+            end
-         elseif plain(value) and not suppressDuplicates and db[field]==true then
-             if value=="0" then
-                 safe(set,key,"1")
--                if safe(get,key)=="1" then db[field]=nil end
-+                if safe(get,key)=="1" then
-+                    db[field]=nil
-+                    if key=="SoftTargetIconInteract" then safe(refreshInteraction,"1") end
-+                end
-             elseif value=="1" then db[field]=nil end
-         end
-     end
-@@ -1635,6 +1688,9 @@
-             -- Make one retry at startup, not a perpetual setting tug-of-war.
-             ownedKeys={}
-             AT.RefreshVendorIcons()
-+        elseif AT.db and AT.db.enabled~=false and not registered.CVAR_UPDATE then
-+            -- Overlay disabled and both reads still cold at world entry.
-+            syncAvailability();syncVendorEvents()
-         end
-     end) end
- end
