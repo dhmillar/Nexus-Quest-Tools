@@ -1,233 +1,3 @@
-diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -2886,9 +2886,6 @@
-                     end
-                 end
-                 a.currentOfferSort=moved and currentMap or nil
--                -- With a live plan, retain the existing comparison of offers
--                -- against the full reference catalog. Only scout when needed.
--                if AT.HasLiveLevelingZonePlan(a) then snapshot.levelingZoneReferences.hasPlan=true end
-                 sortLevelingProspectRows(a)
-                 areas[#areas+1]=a
-             end
-@@ -3026,7 +3023,7 @@
- end
- -- A readable zone can still have no confirmed pickup. Preserve an
- -- inspect-only local catalog option beside the off-zone recommendation.
--function AT.GetLevelingCurrentZoneScoutAlternative(selected,areas,s,alternate)
-+function AT.GetLevelingCurrentZoneScoutAlternative(selected,areas,s,alternate,view)
-     local stamp=s and s.levelingOfferIdentity
-     local pending=s and s.localStarterUnreadable==true
-     local checked=s and s.localStarterReadable==true
-@@ -3045,7 +3042,7 @@
-     for _,a in ipairs(areas or {}) do
-         if a.id==s.currentPlaceID and a.map==s.currentMap and a.kind=="zone" and a.here
-             and a.prospects and a.confirmed==0 and safeTitle(a.name) then
--            local c=AT.GetLevelingCatalogComparison(a,s.level)
-+            local c=view and view:CatalogStats(a,s) or AT.GetLevelingCatalogComparison(a,s.level)
-             if c.starts>0 then return a,c.starts,pending and "pending" or "checked" end
-             return
-         end
-@@ -3054,7 +3051,7 @@
- -- This receipt compares observations, not a second score. If the
- -- current zone has no recommended start, show "none confirmed", never
- -- "no quests exist" or "the character has completed the zone".
--function AT.GetLevelingDecisionReceipt(winner,ranked,areas,snapshot)
-+function AT.GetLevelingDecisionReceipt(winner,ranked,areas,snapshot,view)
-     if not (winner and winner.prospects and snapshot and id(snapshot.level)
-         and snapshot.level==read(UnitLevel,"player") and id(snapshot.currentMap) and id(snapshot.rawPlayerMap)
-         and snapshot.rawPlayerMap==read(C_Map and C_Map.GetBestMapForUnit,"player")) then return end
-@@ -3086,8 +3083,9 @@
-     local function section(a,name,localComparison)
-         local starts,reported,estimate,unknown,group,zero=AT.GetLevelingPartyPlanEvidence(a or {})
-         local exclusions=localComparison and snapshot.levelingLocalExclusions
-+        local catalog=view and a and a.prospects and a.confirmed==0 and view:CatalogStats(a,snapshot)
-         return {name=name,confirmed=starts,group=group,
--            reported=reported,estimated=estimate,unknown=unknown,zero=zero,scouts=a and a.leads or 0,
-+            reported=reported,estimated=estimate,unknown=unknown,zero=zero,scouts=catalog and catalog.starts or a and a.leads or 0,
-             reputation=a and a.reputationStarts or 0,fees=a and a.feeStarts or 0,
-             paid=exclusions and exclusions.paid or 0,active=exclusions and exclusions.active or 0}
-     end
-@@ -4484,7 +4482,7 @@
-     local sample=frame.levelingCompareOpen
-     if sample and sample.snapshot==snapshot then return sample.position end
- end
--local function expedition(area,snapshot,contacts,capacity,sharedOrigin,skipScoutPreview)
-+local function expedition(frame,area,snapshot,contacts,capacity,sharedOrigin,skipScoutPreview)
-     local canPick=id(capacity)
-     local points,camps,entries,dimensions,byID={},{},{},{},{}
-     local origin=sharedOrigin or id(snapshot.currentMap) and currentRankingPosition(snapshot.currentMap)
-@@ -4505,7 +4503,25 @@
-     for _,item in ipairs(area.rows) do
-         if item.actionable and not item.partyDeferred and not knownNoXP(item) then xpAlternative=true;break end
-     end
--    for _,item in ipairs(area.rows) do
-+    -- A recorded prerequisite is not a stop after an unrelated live
-+    -- pickup. Remove reviewed exclusions before building camps so they
-+    -- cannot anchor a cluster, appear as Next Stop or inflate its size.
-+    -- Leave the raw rows intact for Top 10 inspection and manual review.
-+    local rows,scouts=area.rows,area.leads or 0
-+    if scouts>0 and area.prospects and AT.HasLiveLevelingZonePlan(area) then
-+        local c=frame:CatalogStats(area,snapshot)
-+        if c and (c.omit or c.deferred>0 or c.reviewed and c.starts<scouts) then
-+            rows={}
-+            for _,row in ipairs(area.rows) do
-+                if row.action=="investigate" and not row.actionable
-+                    and (row.catalogDeferred or c.omit and c.omit[row.id]
-+                        or c.reviewed and not row.projected and not AT.GetLevelingTop10CatalogQuest(area,row)) then
-+                    scouts=scouts-1
-+                else rows[#rows+1]=row end
-+            end
-+        end
-+    end
-+    for _,item in ipairs(rows) do
-         local src=area.sources[item.id]
-         local q=src.quest
-         local map=src.offerMap or area.map
-@@ -4594,7 +4610,7 @@
-         end
-         last=c.first
-     end
--    local order={stops=stops,entries=entries,origin=origin,byID=byID}
-+    local order={stops=stops,entries=entries,origin=origin,byID=byID,scouts=scouts}
-     local paired=localRewardCourse(area,snapshot,contacts,capacity,order)
-     local single=localSingleRewardCourse(area,snapshot,contacts,capacity,order)
-     if paired or single then
-@@ -5233,7 +5249,7 @@
-         local p=self.plan.origin
-         if from and (not p or ((p.x-from.x)*from.w)^2+((p.y-from.y)*from.h)^2>=60^2) then
-             local old=self.plan
--            self.plan=expedition(self.area,w.result,self.pickupContacts,self.pickupSlots)
-+            self.plan=expedition(frame,self.area,w.result,self.pickupContacts,self.pickupSlots)
-             if frame.activityCache and (old.rewardCourse and old.rewardCourse.single
-                 or self.plan.rewardCourse and self.plan.rewardCourse.single) then frame.activityCache.outdoors=nil end
-             frame:Update()
-@@ -7093,7 +7109,7 @@
-         if not self.plan or self.census~=w.result or self.area~=a or self.pickupSlots~=cap or origin
-             or not samePickupContacts(self.pickupContacts,contacts) then
-             self.pickupContacts,self.pickupSlots=contacts,cap
--            self.plan=expedition(a,w.result,contacts,cap,origin);self.census=w.result
-+            self.plan=expedition(frame,a,w.result,contacts,cap,origin);self.census=w.result
-         end
-         local plan=self.plan
-         local selected=plan.byID[self.focus]
-@@ -7194,7 +7210,7 @@
-         local localScout,scoutCount,scoutState
-         if not (self.preview or self.followHere or self.chosen or self.chapterRun or self.reading
-             or self.focusStamp or self.roadbook or self.pickupHandoff) then
--            localScout,scoutCount,scoutState=AT.GetLevelingCurrentZoneScoutAlternative(a,frame.levelingProspectAreas,w.result,alt)
-+            localScout,scoutCount,scoutState=AT.GetLevelingCurrentZoneScoutAlternative(a,frame.levelingProspectAreas,w.result,alt,frame)
-         end
-         -- A confirmed off-zone offer is not evidence that traveling beats
-         -- the local catalog. Never relabel a focused, followed or manual plan.
-@@ -7223,7 +7239,7 @@
-         label(self.offerMix,self,split,24,rightKey-split-12,14,("%d starts / %d follow-ups"):format(starts,chains))
-         local boardSpace=picker.planBoard and 105 or 0
-         label(self.risk,self,split,40,rightKey-split-12-boardSpace,14,
--            a.leads>0 and ("%d %s"):format(a.leads,a.leads==1 and "scout lead" or "scout leads") or "No scout leads")
-+            plan.scouts>0 and ("%d %s"):format(plan.scouts,plan.scouts==1 and "scout lead" or "scout leads") or "No scout leads")
-         self.compare:SetShown(not not picker.planBoard)
-         if picker.planBoard then box(self.compare,self,rightKey-112,35,96,19) end
-         label(self.reward,self,rightKey,6,width-rightKey-8,17,reward(a,preview))
-@@ -7594,7 +7610,7 @@
-         end
-         local deferred=a.preferredCount and a.confirmed-a.preferredCount or 0
-         local upside=deferred>0 and ("%d group %s to check"):format(deferred,deferred==1 and "suggestion" or "suggestions")
--            or a.leads>0 and ("%d scout %s unconfirmed"):format(a.leads,a.leads==1 and "lead" or "leads")
-+            or plan.scouts>0 and ("%d scout %s unconfirmed"):format(plan.scouts,plan.scouts==1 and "lead" or "leads")
-         local evidence=not self.preview and not self.followHere and a.offerComparison
-         if evidence and id(evidence.confirmed) and type(evidence.comparedConfirmed)=="number" then
-             comparison=(evidence.excludesZero and "%d vs %d XP prospects" or "%d vs %d confirmed")
-@@ -7612,7 +7628,7 @@
-             comparison="Last observed lead"
-             upside="No new XP reported"
-         elseif rank==1 and not scope then
--            local r=AT.GetLevelingDecisionReceipt(a,zones,frame.levelingProspectAreas,w.result)
-+            local r=AT.GetLevelingDecisionReceipt(a,zones,frame.levelingProspectAreas,w.result,frame)
-             self.reason.receipt=r
-             if r and r.slotPass then
-                 comparison=fmt(r.slotPass.localXP).." XP with current log space"
-@@ -13460,7 +13476,7 @@
-         for _,q in ipairs(fresh and fresh.rows or {}) do
-             if q.id==item.id and q.action==item.action and (not area.prospects or sameStart(area,item,fresh,q)) then
-                 -- A visible catalog button can outlive the prerequisite evidence.
--                if frame.areaMode=="topZones" and q.action=="investigate" and q.catalogDeferred then break end
-+                if frame.areaMode=="topZones" and q.action=="investigate" and (q.catalogDeferred or q.catalogRequirement) then break end
-                 if objectClick then
-                     local source=fresh.sources[q.id]
-                     local g=source and source.quest.giver
-@@ -13658,7 +13674,7 @@
-                 memo={zones=zones,contacts=contacts,choices={}}
-                 for i=1,math.min(4,#zones) do
-                     local area=zones[i]
--                    local order=expedition(area,w.result,contacts[i],c.slots,origin)
-+                    local order=expedition(frame,area,w.result,contacts[i],c.slots,origin)
-                     local first=order.entries[1]
-                     if order.rewardCourse then memo.rewardCourse,memo.rewardMode=order.rewardCourse,order.rewardMode end
-                     if first then memo.choices[#memo.choices+1]={area=area,step=first.item} end
-@@ -13820,10 +13836,13 @@
-     end
-     -- Apply the same recorded-party and outstanding prerequisite evidence
-     -- to zone order, subtotal, and first contact. No acceptance is inferred.
-+    -- The recorded comparison has its own evidence. A live offer in
-+    -- any area must not reintroduce group or gated starts into it.
-+    -- Confirmed actions are ranked separately and never filtered here.
-     function frame:CatalogReviewScope(s)
-         local t=s and s.levelingOfferIdentity
-         local version,build=read(GetBuildInfo)
--        if not (version=="1.60.1" and build=="71542" and t and s.levelingZoneReferences and not s.levelingZoneReferences.hasPlan
-+        if not (version=="1.60.1" and build=="71542" and t and s.levelingZoneReferences
-             and s==w.result and s.historyLoaded==true and t.owner==AT.char and t.guid and t.guid==characterKey()
-             and t.level==s.level and s.level==read(AT.GetLiveLevelGuideLevel)
-             and (t.faction=="Alliance" or t.faction=="Horde") and t.faction==read(UnitFactionGroup,"player")
-@@ -13846,7 +13865,9 @@
-     function frame:CatalogStats(area,s)
-         if not s then return end
-         local active,solo=self:CatalogReviewScope(s)
--        return AT.GetLevelingCatalogComparison(area,s.level,active and comparison.exclude,solo)
-+        local c=AT.GetLevelingCatalogComparison(area,s.level,active and comparison.exclude,solo)
-+        c.reviewed=active
-+        return c
-     end
-     function comparison:CatalogOrder(areas,level)
-         local active,solo=frame:CatalogReviewScope(w.result)
-@@ -14595,7 +14616,7 @@
-     local function fromOutdoor(a,snapshot,capacity,contacts,origin,singleComparison,skipScoutPreview)
-         if not a or not (a.prospects and #a.rows>0) then return end
-         local playerLocation=id(snapshot.currentMap) and id(snapshot.level)
--        local order=expedition(a,snapshot,contacts,capacity,origin,skipScoutPreview)
-+        local order=expedition(frame,a,snapshot,contacts,capacity,origin,skipScoutPreview)
-         local courseFirst,coursePeers,courseContact=AT.GetLevelingRankedCourseEntries(a,order,capacity)
-         local first=courseFirst or order.entries[1]
-         local starts,reported,estimated,unknown,groups,zero=AT.GetLevelingPartyPlanEvidence(a)
-@@ -14784,7 +14805,7 @@
-             stopOrder=stopOrder,compactSteps=compactSteps,sequentialStep=stopOrder and sequentialStep or nil,oneQuest=oneQuest,
-             disposition=canChoose and "actionable" or "preview",steps=take,blockers=blocks,
-             evidence={available=starts,reportedXP=reported,estimatedXP=estimated,
--                unknownRewards=unknown,scouts=a.leads,groupOffers=groups,knownZeroOffers=zero},
-+                unknownRewards=unknown,scouts=order.scouts,groupOffers=groups,knownZeroOffers=zero},
-             token={snapshot=snapshot,owner=AT.char,character=characterKey(),faction=read(UnitFactionGroup,"player"),
-                 area=a,step=first and first.item}}
-     end
-@@ -15101,7 +15122,7 @@
-                 local fresh,ranked=freshRankedArea(t.area)
-                 local cap=questlogSlots(C_QuestLog,w.result)
-                 local contacts=fresh and openPickupContacts(fresh,w.result)
--                local order=fresh and expedition(fresh,w.result,contacts,cap)
-+                local order=fresh and expedition(frame,fresh,w.result,contacts,cap)
-                 local first=order and (AT.GetLevelingRankedCourseEntries(fresh,order,cap) or order.entries[1])
-                 local updated
-                 if fresh then
-@@ -15680,7 +15701,7 @@
-         end
-         if d.winner and d.winner.kind=="outdoor" and zones and zones[1] and d.winner.id==zones[1].id
-             and not comparison then
--            local r=AT.GetLevelingDecisionReceipt(zones[1],zones,self.levelingProspectAreas,snapshot)
-+            local r=AT.GetLevelingDecisionReceipt(zones[1],zones,self.levelingProspectAreas,snapshot,self)
-             local reason
-             if not (planBoard.preview or planBoard.bagOnly or planBoard.dungeonChoice or planBoard.compareLocal
-                 or planBoard.compareOutdoor or dungeonPlan or self.directRankLead or w:HasQueuedGuideCensus())
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -235,8 +5,91 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2184
-+## Version: 1.5.2185
+-## Version: 1.5.2185
++## Version: 1.5.2186
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/Walking.lua b/NQT/Walking.lua
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -3314,18 +3314,29 @@
+ function AT.CaptureDryObjectiveChange(quest,source)
+     local saved,c=lastPublished,candidateCache
+     if not (saved and saved.quest==quest and not saved.turnIn and saved.road==false
+-        and saved.path.current71542Graph==true and not saved.remoteChart
++        and saved.path.current71542Graph==true
+         and c and c.quest==quest and c.map==saved.map and c.key==saved.key
+         and not (c.stale or c.turnIn or c.liveUnit) and #c.points==1 and #c.backups==0
+-        and exactDryRetryGoal(c.points[1],saved.target) and saved.target.map==saved.map
++        and exactDryRetryGoal(c.points[1],saved.target)
+         and (source=="selected" or source=="watched" or source=="nearby" and c.autoAuthority)
+         and clean(OpenMap) and OpenMap==nil and clean(OpenMapAPI) and OpenMapAPI==nil
+         and clean(MapWiseAPI) and MapWiseAPI==nil) then return end
+     local log,maps,stock=C_QuestLog,C_Map,C_SuperTrack
+     local scoped,general=log.GetNextWaypointForMap,log.GetNextWaypoint
+     local old=saved.target
+-    local x,y=safe(scoped,quest,saved.map)
+-    if not (finite(x) and finite(y) and (x~=old.x or y~=old.y)) then return end
++    -- A selected outdoor objective can be on the next chart. Consult
++    -- the destination's scoped waypoint, never the origin's exit hint.
++    local world=source=="selected" and (saved.nav=="NQTDB-world0-71542-strict-1" and 0
++        or saved.nav=="NQTDB-world1-71542-strict-1" and 1)
++    local remote=saved.remoteChart
++    if remote or old.map~=saved.map then
++        if not (world and remote and remote.world==world and exactDryRetryGoal(old,remote)) then return end
++    end
++    local chart=saved.map
++    if world then chart=safe(general,quest) end
++    if not (finite(chart) and chart>0 and chart%1==0) then return end
++    local x,y=safe(scoped,quest,chart)
++    if not (finite(x) and finite(y) and (chart~=old.map or x~=old.x or y~=old.y)) then return end
+     local owner,db,epoch,at=AT.char,AT.db,nativePinPlacementRevision,time()
+     local resolve=AT.GetFocusedQuestRouteTargets
+     return function()
+@@ -3348,17 +3359,26 @@
+         local function changed()
+             local id,kind=safe(AT.GetWalkingNavigationID)
+             local m,a,b=safe(general,quest)
+-            local u,v=safe(scoped,quest,saved.map)
+-            if finite(id) and id==quest and clean(kind) and kind==source and finite(m) and m==saved.map
++            local u,v=safe(scoped,quest,chart)
++            if finite(id) and id==quest and clean(kind) and kind==source and finite(m) and m==chart
+                 and finite(a) and finite(b) and finite(u) and finite(v) and u==a and v==b
+                 and a>=0 and b>=0 and a<=1 and b<=1 and (a~=0 or b~=0)
+-                and (a~=old.x or b~=old.y) then return {map=m,x=a,y=b} end
++                and (m~=old.map or a~=old.x or b~=old.y) then return {map=m,x=a,y=b} end
+         end
+         local nextGoal=changed()
+         if not nextGoal then return end
++        -- This check may expire a stale target observation only. A new
++        -- walk still requires the ordinary resolver and terrain provider.
++        if remote and not AT.ReadRemoteDryChart(old,world,remote) then return end
++        local proof
++        if chart~=saved.map then
++            proof=AT.ReadRemoteDryChart(nextGoal,world)
++            if not proof then return end
++        end
+         local id,list,other=safe(resolve,saved.map)
+         if not (finite(id) and id==quest and clean(list) and type(list)=="table" and #list==1
+             and clean(other) and type(other)=="table" and #other==0 and exactDryRetryGoal(list[1],nextGoal)
++            and (not proof or AT.ReadRemoteDryChart(nextGoal,world,proof))
+             and exactDryRetryGoal(changed(),nextGoal) and current()) then return end
+         candidateCache,lastGoodTargets=nil,nil
+         return true
+@@ -8008,9 +8028,12 @@
+         local originZ,originWorld,originWorldX,originWorldY=currentFloorSample()
+         local _,source=safe(AT.GetWalkingNavigationID)
+         local remote
+-        if not road and not turnIn and #cache.points==1 and #cache.backups==0 and cache.points[1].map~=from.map
+-            and (quest==WAYPOINT_ID and cache.nativeOwner and not cache.openOwner and not cache.nativeProjection
+-                and cache.nativeRawChart==cache.points[1].map or quest>0 and (source=="selected" or source=="watched" or source=="hud")) then
++        -- A resolved static hand-in also needs a current destination
++        -- chart. A loading inverse is not an off-mesh terrain result.
++        if not road and #cache.points==1 and #cache.backups==0 and cache.points[1].map~=from.map
++            and (not turnIn and (quest==WAYPOINT_ID and cache.nativeOwner and not cache.openOwner and not cache.nativeProjection
++                and cache.nativeRawChart==cache.points[1].map or quest>0 and (source=="selected" or source=="watched" or source=="hud"))
++                or turnIn and quest>0 and not cache.liveUnit and (source=="turn-in" or source=="hud")) then
+             local world=nav=="NQTDB-world0-71542-strict-1" and 0 or nav=="NQTDB-world1-71542-strict-1" and 1
+             if world then
+                 remote=AT.ReadRemoteDryChart(cache.points[1],world)
