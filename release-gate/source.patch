@@ -1,211 +1,3 @@
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -2332,7 +2332,9 @@
-             end
-         end
-     end
--    return {item=r[1],map=best and best[1],x=best and best[2],y=best and best[3],radius=best and best[4],areas=areas,
-+    -- Display metadata only. Keep the original pickup and route authority unchanged.
-+    local offer=not best and safe(AT.GetDungeonRecordedOffer,q)
-+    return {itemRoleUnknown=offer and offer.item==r[1] or nil,item=r[1],map=best and best[1],x=best and best[2],y=best and best[3],radius=best and best[4],areas=areas,
-         sourceKind=best and best[5],source=best and best[6],sourceName=best and best[7],sourceArea=best and best[8],pickup=true}
- end
- local function chooseGiver(q,p,side,fallback,giverOutdoor)
-@@ -9998,6 +10000,10 @@
-                 .." Exact position not verified.")
-         elseif result and q.confirmed and q.status=="Pick up" and not pickup then
-             step("No verified pickup map. Check the quest giver before entering.")
-+        elseif area and area.source=="npc_offer_area" and area.recordedDungeon and not pickup and q.dungeonReference then
-+            step((q.chain or q.locked) and "Check earlier steps before looking for the recorded NPC."
-+                or "Check the recorded NPC area and confirm the offer before entering.")
-+        elseif q.giver and q.giver.itemRoleUnknown then step("Confirm the pickup before traveling. The item alone does not verify a start.")
-         elseif q.giver and q.giver.pickup then step(when..source..". Use the item to begin the quest.")
-         elseif q.giver and q.giver.startReference then step("Possible pickup: "..source..". Confirm the offer before traveling.")
-         elseif area and area.source=="npc_offer_area" and q.dungeonReference
-@@ -11042,6 +11048,7 @@
-         end
-         local what=validName(item) and item or ("item #"..g.item)
-         if g.carried then return "In bags: "..what end
-+        if g.itemRoleUnknown then return "Associated "..what.."  |  Pickup unverified" end
-         if not mapName and validName(g.sourceArea) and (not GetLocale or GetLocale()=="enUS" or GetLocale()=="enGB") then mapName=g.sourceArea end
-         if validName(g.sourceName) then
-             if g.sourceKind==4 then return "Combine "..g.sourceName.." to make "..what..(mapName and ("  |  "..mapName) or "") end
-diff --git a/NQT/LevelGuideDungeonQuestDetail.lua b/NQT/LevelGuideDungeonQuestDetail.lua
---- a/NQT/LevelGuideDungeonQuestDetail.lua
-+++ b/NQT/LevelGuideDungeonQuestDetail.lua
-@@ -178,6 +178,7 @@
-         end
-         return table.concat(lines,"\n")
-     elseif reason=="checkingLog" then return "Checking quest log"
-+    elseif reason=="associated_item" then return "Associated item recorded. Pickup unverified."
-     elseif reason=="item" then return "Item starts this quest. No fixed NPC pickup verified."
-     elseif reason=="object" then return "This quest starts at an object. No exact location verified."
-     elseif reason=="faction" or reason=="restricted" then return "No pickup verified for this character."
-@@ -571,7 +572,10 @@
-     -- Quest Search has already reviewed the apparent item/NPC conflict.
-     -- Reuse only its passive area, never a starter, waypoint or live offer.
-     local places,g=cache.places,cache.offerArea
--    if g and not item and not live and not restricted and #places==0 and cache.reason=="item"
-+    local recorded=not (item or live or restricted) and #places==0 and call(AT.GetDungeonRecordedOffer,node.id)
-+    if g and g.recordedDungeon then g=recorded end
-+    if g and not item and not live and not restricted and #places==0
-+        and (cache.reason=="item" or cache.reason=="missing" and g==recorded and not g.item)
-         and node.id==quest and node.status=="not_completed" and q.dungeonReference and not q.held
-         and (q.dungeonCatalogState=="unknown" or q.dungeonCatalogState=="locked")
-         and not (q.confirmed or q.journeyUnavailable or q.journeyFailed or q.journeyCarriedStartItem
-@@ -582,9 +586,10 @@
-         if side and faction==call(UnitFactionGroup,"player") and get(stamp,"level")==call(UnitLevel,"player")
-             and side==get(g,"side") and get(g,"quest")==quest and get(g,"owner")==who
-             and get(stamp,"guid")==who and rawequal(get(stamp,"owner"),AT.char) and rawequal(get(g,"character"),AT.char)
--            and id(get(g,"actor")) and id(get(g,"item")) and id(get(g,"map"))
-+            and id(get(g,"actor")) and (id(get(g,"item")) or g==recorded and cache.reason=="missing")
-+            and id(get(g,"map"))
-             and text(get(g,"name")) and text(get(g,"area")) and chart(g.map)==g.area and xy(get(g,"x")) and xy(get(g,"y")) then
--            places={{source="npc_offer_area",map=g.map,name=g.name,area=g.area,x=g.x,y=g.y}}
-+            places={{source="npc_offer_area",recordedDungeon=g.recordedDungeon,map=g.map,name=g.name,area=g.area,x=g.x,y=g.y}}
-         end
-     end
-     local contactText
-@@ -636,7 +641,8 @@
-     end
-     local variant=get(place,"id")=="dungeon:blackmaw hold" and get(node,"source")~="archive" and not restricted
-         and call(AT.GetQuestCatalogVariantLabel,node.id,node.title) or nil
--    return {id=quest,focus=node.id,node=node,root=root,chain=chain,places=places,reason=cache.reason,variantLabel=variant,
-+    return {id=quest,focus=node.id,node=node,root=root,chain=chain,places=places,variantLabel=variant,
-+        reason=recorded and recorded.item and cache.reason=="item" and "associated_item" or cache.reason,
-         itemStarter=item,recordedContact=contactText,status=status,focusPhase=phase,xp=xp,
-         chainEarned=chainEarned,chainEarnedPage=earned and earned.page}
- end
-diff --git a/NQT/LevelGuideQuestSearch.lua b/NQT/LevelGuideQuestSearch.lua
---- a/NQT/LevelGuideQuestSearch.lua
-+++ b/NQT/LevelGuideQuestSearch.lua
-@@ -1409,6 +1409,11 @@
-     end
-     local function currentObjectScope(object)
-         if not object then return end
-+        if object.recordedDungeon then
-+            local proof=invoke(AT.GetDungeonRecordedOffer,object.quest)
-+            if not proof or not proof.map or proof.map~=object.map or proof.area~=object.area
-+                or proof.x~=object.x or proof.y~=object.y or proof.actor~=object.actor then return end
-+        end
-         local side=s(invoke(UnitFactionGroup,"player"))
-         local current=side=="Alliance" and 1 or side=="Horde" and 2
-         return current==object.side and rawequal(AT.char,object.character)
-@@ -1443,7 +1448,8 @@
-         else
-             local recorded=data and tab(data.npcOfferPreview)
-             if #groups==0 and recorded and recorded.quest==self.selected and recorded.owner==self.character
--                and rawequal(recorded.character,self.owner) and idOf(recorded.actor) and idOf(recorded.item)
-+                and rawequal(recorded.character,self.owner) and idOf(recorded.actor)
-+                and (idOf(recorded.item) or recorded.recordedDungeon and recorded.item==nil and data.reason=="missing")
-                 and idOf(recorded.map) and s(recorded.name) and s(recorded.area)
-                 and coordinate(recorded.x) and coordinate(recorded.y) then
-                 groups[1]={map=recorded.map,name=recorded.area,options={},index=1,npcOfferPreview=recorded}
-@@ -1811,7 +1817,8 @@
-         local actor=self.giverChoice and s(self.giverChoice.name)
-         local active=self.giverCharts and self.giverCharts[self.giverChart or 0]
-         local npc=active and active.npcOfferPreview
--        clipped(self.chainLegend,npc and ("Item #%d is listed separately; its start role is unverified."):format(npc.item)
-+        clipped(self.chainLegend,npc and not npc.item and "Recorded offer. Current availability unverified."
-+            or npc and ("Item #%d is listed separately; its start role is unverified."):format(npc.item)
-             or active and active.objectPreview and pickupAreaLabel or actor and ("Verified giver: "..actor) or "",self.rightW-22)
-     end
-     local function foreignNativeDisplay(self,active,choice,old,empty,cold)
-@@ -2044,6 +2051,7 @@
-             clipped(location,"Recorded NPC offer: "..itemContact,w-20)
-         else
-             location:SetText(choice and choice.name or (#options>0 and ("Choose a giver (%d)"):format(#options)
-+                or data and data.itemRoleUnknown and "Item listed. Pickup unverified."
-                 or self.selected and (giverWhy[data and data.reason] or giverWhy.missing) or "Select a quest"))
-         end
-         paintRecordedGiverName(self,itemContact)
-diff --git a/NQT/LevelGuideQuestSearchData.lua b/NQT/LevelGuideQuestSearchData.lua
---- a/NQT/LevelGuideQuestSearchData.lua
-+++ b/NQT/LevelGuideQuestSearchData.lua
-@@ -1418,6 +1418,62 @@
-  [98575]={282346,3143,1411,4208,6838,2,2,2005368425,780499125},
-  [99134]={286176,1515,1420,6063,5183,2,2,653491027,1200462842},
- }
-+-- Read-only NPC offers and approximate interaction areas. Adapted from
-+-- Efficient Games EG Live Link, CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
-+-- https://github.com/JIVESCORP/eg-link-output-wowf/tree/36695d3301cdd49d4787ae2cca20547ae95e7a7e/data/wowf/1.60.1.71542
-+-- quests.enUS.json joined by ID and title to npcs.json offers, never takes.
-+-- An associated startItemId alone does not establish how to start the quest.
-+local dungeonOffers={
-+ -- title, minimum, area, dungeon, associated item, actor, name, chart, sample X/Y
-+ [4771]={"Dawn's Gambit",57,2057,"Scholomance",12368,11035,"Betina Bigglezink",1423,7164,5011},
-+ [5466]={"The Lich, Ras Frostwhisper",57,2057,"Scholomance",13752,11286,"Magistrate Marduke",1422,7045,7409},
-+ [5263]={"Above and Beyond",55,2017,"Stratholme",nil,11039,"Duke Nicholas Zverenhoff",1423,7161,5015},
-+ [5282]={"The Restless Souls",55,2017,"Stratholme",13289,11140,"Egan",1423,1141,2657},
-+ [5463]={"Menethil's Gift",57,2017,"Stratholme",13585,11036,"Leonid Barthalomew the Revered",1423,7186,4834},
-+}
-+function AT.GetDungeonRecordedOffer(q)
-+    local w=id(q) and dungeonOffers[q]
-+    if not w or call(GetLocale)~="enUS" or type(GetBuildInfo)~="function" then return end
-+    local ok,version,b=pcall(GetBuildInfo)
-+    if not (ok and plain(version) and version=="1.60.1" and plain(b) and (b=="71542" or b==71542)) then return end
-+    local d=field(AT.ForeverLevelGuideQuests,q)
-+    local links=call(AT.ForeverDungeonsForQuest,q)
-+    local f=call(UnitFactionGroup,"player")
-+    local side=f=="Alliance" and 1 or f=="Horde" and 2
-+    local owner=player()
-+    if not (owner and type(AT.char)=="table" and side and field(d,9)==w[1] and field(d,1)==w[2]
-+        and field(d,2)==60 and field(d,3)==w[3] and field(d,4)==81 and field(d,5)=="ffffffffffffffff"
-+        and field(links,1)==w[4] and #links==1 and allows(q,side)==true) then return end
-+    local function absent(set,key)
-+        return plain(set) and type(set)=="table" and plain(set[key]) and set[key]==nil
-+    end
-+    local db=AT.NQTDB
-+    if not (absent(AT.LevelGuideQuestGivers,q) and absent(AT.LevelGuideMoreOffers,q)
-+        and absent(field(db,"Starts"),q) and absent(field(db,"ItemStarterWitnesses"),q)
-+        and absent(field(db,"QuestSearchTradeCampEvidence"),q) and absent(AT.LevelGuideWorldStartAreas,q)) then return end
-+    if w[5] then
-+        local item=field(AT.LevelGuideItemStarts,q)
-+        local places=field(item,2)
-+        if not (field(item,1)==w[5] and absent(item,3) and type(places)=="table" and next(places)==nil
-+            and absent(AT.LiveOnlyItemStarterWitnesses,w[5])) then return end
-+    elseif not absent(AT.LevelGuideItemStarts,q) then return end
-+    local offer={quest=q,title=w[1],actor=w[6],name=w[7],item=w[5],owner=owner,character=AT.char,side=side,
-+        recordedDungeon=true}
-+    local map=w[8]
-+    local info=call(C_Map and C_Map.GetMapInfo,map)
-+    local area=caption(field(info,"name"))
-+    if area and field(info,"mapID")==map and field(info,"parentMapID")==1415 and field(info,"mapType")==3 then
-+        offer.area,offer.map,offer.x,offer.y=area,map,w[9]/10000,w[10]/10000
-+    end
-+    return offer
-+end
-+local function previewDungeonOffer(q,row,data)
-+    local offer=AT.GetDungeonRecordedOffer(q)
-+    if offer and offer.owner==data.owner and offer.title==field(row,"title") then
-+        if offer.item then data.itemRoleUnknown=true end
-+        if offer.map then data.npcOfferPreview=offer end
-+    end
-+end
- local function recordedNpcDespiteItem(q,row,side,owner,db,camp,item)
-     local w=reviewedNpcItemConflicts[q]
-     local locations=field(item,2)
-@@ -1553,7 +1609,10 @@
-     end
-     if item or field(db.ItemStarterWitnesses,q) or field(camp,2) then
-         data.reason="item"
--        if includeObject==true then data.npcOfferPreview=recordedNpcDespiteItem(q,row,side,data.owner,db,camp,item) end
-+        if includeObject==true then
-+            data.npcOfferPreview=recordedNpcDespiteItem(q,row,side,data.owner,db,camp,item)
-+            if not data.npcOfferPreview then previewDungeonOffer(q,row,data) end
-+        end
-         return data
-     end
-     local items=AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q] or {}
-@@ -1628,6 +1687,7 @@
-     end
-     if (includeObject==true or includeRecordedContact==true) and data.reason=="missing" and camp==nil then
-         data.recordedMissingContact=recordedMissingSearchContact(q,row,side,data.owner,db,noCurrentOffer)
-+        if includeObject==true and not data.recordedMissingContact then previewDungeonOffer(q,row,data) end
-     end
-     return data
- end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -213,8 +5,211 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2175
-+## Version: 1.5.2176
+-## Version: 1.5.2176
++## Version: 1.5.2177
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -246,7 +246,7 @@
+ -- only to propose a display coordinate for an existing mainland vertex.
+ -- Require the source inverse and the independent destination forward
+ -- conversion, and never retain this alternate basis between paints.
+-function stockChartInk.rectangle(src,dst,chart)
++function stockChartInk.rectangleCurrent(dst,chart)
+     local root=chart.root
+     if not root or not (dst==root or dst==947) or not rawequal(chart.stockMaps,C_Map)
+         or not rawequal(chart.stockForward,C_Map.GetWorldPosFromMapPos)
+@@ -256,6 +256,11 @@
+         or not measurable(canvas) or call(canvas.IsVisible,canvas)~=true
+         or not (clean(OpenMapAPI) and OpenMapAPI==nil and clean(OpenMap) and OpenMap==nil
+             and clean(MapWiseAPI) and MapWiseAPI==nil) then return end
++    return true
++end
++function stockChartInk.rectangle(src,dst,chart)
++    if not stockChartInk.rectangleCurrent(dst,chart) then return end
++    local root=chart.root
+     local function typed(m,k,parent)
+         local row=call(chart.info,m)
+         if type(row)~="table" then return false end
+@@ -285,7 +290,60 @@
+     return c[2]+x*(c[3]-c[2]),c[4]+y*(c[5]-c[4])
+ end
+ 
+-local function project(src,x,y,dst,allowSibling,chart,strictWake)
++-- Only while a long stock walk needs the rectangle. The projection window
++-- belongs to this paint, source chart, body sample and current destination.
++function stockChartInk.windowOwner(snapshot,quest,kind,zone,root)
++    local path,goal=snapshot.path,snapshot.selected
++    local maps,log,body=C_Map,C_QuestLog,UnitPosition
++    local char,settings=AT.char,AT.db
++    local nextPoint,scoped=log and log.GetNextWaypoint,log and log.GetNextWaypointForMap
++    local read,watch,proof=AT.GetWalkingNavigationID,AT.GetSignedOverviewPinEpoch,AT.CheckPublishedDryWalk
++    local version,build=call(GetBuildInfo)
++    local x,y,z,world=call(body,"player")
++    local pin,epoch=call(AT.GetSignedOverviewPinEpoch)
++    if not (version=="1.60.1" and (build=="71542" or build==71542)
++        and char and settings and snapshot.quest==quest and path.roadAware==false
++        and goal and goal.map==zone and fraction(goal.x,goal.y) and finite(epoch)
++        and finite(x) and finite(y) and (x~=0 or y~=0) and finite(z) and z~=0
++        and (world==0 and root==1415 or world==1 and root==1414)
++        and not (snapshot.caveStaging or snapshot.metricWitness or path.current71542Approach
++            or path.gromgolApproach or path.freewindApproach or path.coldForwardWaypoint)) then return end
++    local gx,gy=goal.x,goal.y
++    local function current()
++        if not (rawequal(maps,C_Map) and rawequal(log,C_QuestLog) and rawequal(body,UnitPosition)
++            and rawequal(AT.char,char) and rawequal(AT.db,settings) and settings.enabled~=false
++            and rawequal(read,AT.GetWalkingNavigationID) and rawequal(watch,AT.GetSignedOverviewPinEpoch)
++            and rawequal(proof,AT.CheckPublishedDryWalk) and goal.map==zone and goal.x==gx and goal.y==gy
++            and settings.showQuestRoute==true and rawequal(snapshot.path,path) and rawequal(snapshot.selected,goal)
++            and call(maps.GetBestMapForUnit,"player")==zone and controllerWalkPhase()) then return false end
++        local id,source=call(AT.GetWalkingNavigationID)
++        if id~=quest or source~=kind then return false end
++        if kind=="waypoint" then
++            local target,owner,raw=call(AT.GetSelectedUserWaypoint)
++            if not (raw==zone and owner==nil and type(target)=="table" and target.map==zone and target.x==gx and target.y==gy
++                and call(AT.DoesPublishedWaypointMatch,path,owner,raw)==true) then return false end
++        else
++            if not (log and (kind=="selected" or kind=="nearby" or kind=="watched" or kind=="hud" or kind=="order")
++                and call(log.IsOnQuest,quest)==true and call(AT.IsQuestTurnInNavigation,quest)==false) then return false end
++            if not (rawequal(nextPoint,log.GetNextWaypoint) and rawequal(scoped,log.GetNextWaypointForMap)) then return false end
++            local m,u,v=call(nextPoint,quest)
++            local a,b=call(scoped,quest,zone)
++            if not (m==zone and u==gx and v==gy and a==gx and b==gy) then return false end
++        end
++        local owner,revision=call(AT.GetSignedOverviewPinEpoch)
++        local a,b,c,w=call(body,"player")
++        return rawequal(owner,pin) and revision==epoch and a==x and b==y and c==z and w==world
++    end
++    if not current() then return end
++    local u,v,why=call(AT.GetWaypointPlayerCoordinates,zone,false)
++    if why or not fraction(u,v) then return end
++    local origin={map=zone,x=u,y=v}
++    return function()
++        return call(proof,path,quest,origin)==true and current()
++    end
++end
++
++local function project(src,x,y,dst,allowSibling,chart,strictWake,window,index)
+     if controller then
+         if chart and allowSibling then return projectController(controller,src,x,y,chart.recoverPending==true) end
+         return
+@@ -351,7 +409,16 @@
+         ok,id,dstVec=pcall(C_Map.GetMapPosFromWorldPos,world,vec,dst)
+         if not ok or not clean(id) or not clean(dstVec) then return end
+         if dstVec==nil and (id==nil or id==dst) then
+-            if id==nil and chart.root then a,b=stockChartInk.onRectangle(chart,src,x,y,dst,world,vec) end
++            if id==nil and chart.root then
++                if window and index and index>=window.first and index<window.first+24 then
++                    if window.current==nil then
++                        window.current=call(stockChartInk.windowOwner,window.snapshot,window.quest,window.kind,src,chart.root) or false
++                    end
++                    if window.current then a,b=stockChartInk.onRectangle(chart,src,x,y,dst,world,vec) end
++                elseif not window then
++                    a,b=stockChartInk.onRectangle(chart,src,x,y,dst,world,vec)
++                end
++            end
+             if not a then return nil,nil,nil,true end
+         end
+     else id,dstVec=call(C_Map.GetMapPosFromWorldPos,world,vec,dst) end
+@@ -407,7 +474,14 @@
+         if not finite(actual) or actual~=world or not finite(wx) or not finite(wy) or not finite(ax) or not finite(ay)
+             or (ax-wx)^2+(ay-wy)^2>.10^2 then return end
+     end
+-    if chart and chart.root and id==nil and a then chart.rectUsed=true end
++    if chart and chart.root and id==nil and a then
++        chart.rectUsed=true
++        if window then
++            local slots=chart.rectSlots or {}
++            slots[#slots+1]=index
++            chart.rectSlots=slots
++        end
++    end
+     if parentVertex then
+         -- The native inverse can return a chart that doesn't describe the
+         -- requested world at this point. Check its round trip before use.
+@@ -4166,6 +4240,12 @@
+                 return
+             end
+         end
++        -- Forget only the temporary long-route projections. Keep healthy
++        -- native vertices and the existing failed-vertex retry queue hot.
++        if points and points.rectSlots then
++            for _,i in ipairs(points.rectSlots) do points[i]=nil end
++            points.rectUsed,points.rectSlots=nil,nil
++        end
+         local prior=points and points.edgeBasis
+         local basis=points and points.stitchedBasis
+         local u0,v0,z0
+@@ -4194,13 +4274,17 @@
+                 stockArt=stockArt,dryOverview=dryOverview,recoverPending=recoverPending==true,stockRoundTrip=stockRoundTrip,
+                 stockMaps=(stockRoundTrip or dryOverview) and maps or nil,stockForward=(stockRoundTrip or dryOverview) and forward or nil,
+                 stockInverse=(stockRoundTrip or dryOverview) and inverse or nil,atlas=atlas,
+-                root=dryOverview and #path.waypoints<=24 and not (chartInk or modeInk) and (not waypoint or directStockPin) and root or nil,
+                 stitchedBasis=stitch and {u=u0,v=v0,zoom=z0,api=stitch,project=stitch.CanvasFromWorldPos,maps=C_Map,vector=CreateVector2D,
+                     forward=C_Map.GetWorldPosFromMapPos,inverse=C_Map.GetMapPosFromWorldPos,info=C_Map.GetMapInfo},
+                 crossOpen=edgeScope~=nil,edgeBasis=edgeScope and {maps=edgeScope.maps,info=edgeScope.info,
+                     forward=edgeScope.forward,inverse=edgeScope.inverse,vector=edgeScope.vector}}
+         end
++        points.root=dryOverview and not (chartInk or modeInk) and (not waypoint or directStockPin) and root or nil
++        local window
+         if points.root then
++            if #path.waypoints>24 then
++                window={first=snapshot.segment,snapshot=snapshot,quest=quest,kind=kind}
++            end
+             points.basis=nil
+             points.rect,points.info,points.vector=maps.GetMapRectOnMap,maps.GetMapInfo,CreateVector2D
+         end
+@@ -4288,7 +4372,8 @@
+                 end
+                 return
+             end
+-            local u,v,outside,blank=project(pt.map,pt.x,pt.y,id,true,points,early or dryOverview or chartInk~=nil or modeInk~=nil)
++            local u,v,outside,blank=project(pt.map,pt.x,pt.y,id,true,points,early or dryOverview or chartInk~=nil or modeInk~=nil,
++                window,not early and i or nil)
+             if u then
+                 local p={u,v,outside}
+                 if not early then points[i]=p end
+@@ -4456,17 +4541,23 @@
+                     or (pad.cave or pad.nativeStage) and "OpenMap staging approach projection incomplete" or "OpenMap Journey pickup projection incomplete")
+                 return
+             else
++                if window then window.gap=true end
+                 flush()
+             end
+             a,b,edge=u,v,outside
+         end
+         flush()
++        if window and points.rectUsed then
++            -- The existing stock commit rechecks this after the final rectangle read.
++            stockWitness=window.current
++        end
+         if used>0 then
+             text=(path.gromgolApproach and "ZEPPELIN APPROACH ONLY  |  TOWER WALK NOT VERIFIED"
+                 or path.freewindApproach and "LIFT APPROACH ONLY  |  PLATFORM NOT VERIFIED" or snapshot.caveStaging and "CAVE STAGING POINT ONLY" or waypoint and "WALK TO WAYPOINT" or guide and "WALK TO QUEST START" or path.verifiedTurnInApproach and "WALK TO VERIFIED TURN-IN" or path.observedApproach and "WALK TO OBSERVED QUEST AREA" or status=="road" and "ROAD-AWARE WALK" or "WALKING ROUTE")
+             if path.swApproach or path.current71542Approach then
+                 text="VERIFIED APPROACH ONLY  |  FINAL WALK UNVERIFIED"
+             end
++            if window and points.rectUsed and window.gap then text="PARTIAL WALKING ROUTE" end
+             if pad and pad.town then text="WALK TO NEARBY SERVICE" end
+             if pad and pad.authoredStand then text="WALK TO VERIFIED APPROACH  |  PIN BEYOND WALKABLE ROUTE" end
+             if pad and pad.searchBookmark==true then text="WALK TO BOOKMARKED NPC" end
+@@ -4668,8 +4759,14 @@
+         suspendWorldProjection("outdoor chart changed")
+         return
+     end
+-    if stockWitness and stockWitness()~=true then
+-        suspendWorldProjection("stock continent waypoint changed during projection")
++    if stockWitness and call(stockWitness)~=true then
++        suspendWorldProjection("stock walking target changed during projection")
++        return
++    end
++    -- The last rectangle read and target checks may themselves invalidate
++    -- the native surface. A prior check cannot authorize a changed owner.
++    if stockArt~=nil and points and points.rectUsed and not stockChartInk.rectangleCurrent(id,points) then
++        suspendWorldProjection("world-map rectangle owner changed")
+         return
+     end
+     if recoveryUsed and recoveryUsed()~=true then
