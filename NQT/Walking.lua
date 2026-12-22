@@ -3342,6 +3342,42 @@ function AT.ReadOutdoorMicroQuestOrigin(maps,raw,map,quest)
     return u,v
 end
 
+-- A single remote outdoor target can be readable before its native
+-- transforms. Do not turn a missing chart into an 18-second terrain
+-- refusal. Only the ordinary planner can approve a walk or approach.
+-- Nil leaves other map types to the provider. False waits for the chart.
+function AT.ReadRemoteDryChart(point,world,prior)
+    if not goodPlace(point) then return false end
+    local maps,vector=C_Map,CreateVector2D
+    if not maps then return false end
+    local info,forward,inverse=maps.GetMapInfo,maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos
+    local id=point.map
+    local row=safe(info,id)
+    if not clean(row) or type(row)~="table" then return false end
+    local chart,kind,parent,flags=rawget(row,"mapID"),rawget(row,"mapType"),rawget(row,"parentMapID"),rawget(row,"flags")
+    if not (finite(chart) and chart==id and finite(kind) and finite(parent)) then return false end
+    if kind~=(Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3)
+        or parent~=(world==0 and 1415 or 1414) or id>=1453 and id<=1458 then return end
+    if not clean(flags) or flags~=nil and not (finite(flags) and flags>=0 and flags%1==0
+        and math.floor(flags/128)%2==0 and math.floor(flags/1048576)%2==0) then return false end
+    local v=safe(vector,point.x,point.y)
+    if not clean(v) or not v then return false end
+    local w,pos=safe(forward,id,v)
+    if not (finite(w) and w==world and clean(pos) and pos) then return false end
+    local x,y=safe(function()return pos:GetXY()end)
+    if not (finite(x) and finite(y) and (x~=0 or y~=0)
+        and isExactWorldOrigin(maps,world,pos,id,point.x,point.y)
+        and rawequal(maps,C_Map) and rawequal(vector,CreateVector2D) and rawequal(info,maps.GetMapInfo)
+        and rawequal(forward,maps.GetWorldPosFromMapPos) and rawequal(inverse,maps.GetMapPosFromWorldPos)) then return false end
+    if prior then
+        return exactDryRetryGoal(point,prior) and prior.wx==x and prior.wy==y
+            and rawequal(maps,prior.maps) and rawequal(info,prior.info) and rawequal(vector,prior.vector)
+            and rawequal(forward,prior.forward) and rawequal(inverse,prior.inverse),true
+    end
+    return {map=id,x=point.x,y=point.y,world=world,wx=x,wy=y,
+        maps=maps,info=info,vector=vector,forward=forward,inverse=inverse}
+end
+
 -- A published dry route can survive a short map gap. Before another
 -- full paint, check its actual provider, chart, faction and live origin
 -- with the same admission used for a new solve. Never start a search here.
@@ -3352,6 +3388,16 @@ function AT.CheckPublishedDryWalk(path,quest,from)
         and (saved.faction==1 or saved.faction==2)) then return false end
     local api=safe(AT.GetBundledWalkingAPI,from,false)
     if not clean(api) or not rawequal(api,saved.api) then return false end
+    local proof=saved.remoteChart
+    if proof then
+        local same,readable=AT.ReadRemoteDryChart(saved.target,proof.world,proof)
+        if not same then
+            -- A gap hides both overlays. A different positive projection
+            -- also retires the old solve before the next regular refresh.
+            if readable and lastPublished==saved then AT.ReplanQuestWalking(path) end
+            return false
+        end
+    end
     local nav=safe(api.NavVersion)
     return clean(nav) and nav==saved.nav and walkingFaction(api)==saved.faction and lastPublished==saved
         and nativePinPlacementRevision==epoch
@@ -5199,6 +5245,8 @@ local function valid(job)
     if state ~= job or not active(job.quest) or isTurnIn(job.quest)~=job.turnIn or travelSuspension() then return false end
     local api, nav = apiForWalking(job.from, job.quest,true,job.key,job.targets,job)
     if api ~= job.api or nav ~= job.nav or job.faction~=walkingFaction(api) then return false end
+    local proof=job.remoteChart
+    if proof and not AT.ReadRemoteDryChart(job.targets[1],proof.world,proof) then return false end
     if C_Map and C_Map.GetBestMapForUnit then
         local ok, map = pcall(C_Map.GetBestMapForUnit, "player")
         if not ok or (finite(map) and map~=job.from.map and AT.GetOutdoorMicroRouteParent(map)~=job.from.map) then return false end
@@ -7772,7 +7820,18 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic,X,
         local turnIn=cache.turnIn
         local originZ,originWorld,originWorldX,originWorldY=currentFloorSample()
         local _,source=safe(AT.GetWalkingNavigationID)
+        local remote
+        if not road and not turnIn and #cache.points==1 and #cache.backups==0 and cache.points[1].map~=from.map
+            and (quest==WAYPOINT_ID and cache.nativeOwner and not cache.openOwner and not cache.nativeProjection
+                and cache.nativeRawChart==cache.points[1].map or quest>0 and (source=="selected" or source=="watched" or source=="hud")) then
+            local world=nav=="NQTDB-world0-71542-strict-1" and 0 or nav=="NQTDB-world1-71542-strict-1" and 1
+            if world then
+                remote=AT.ReadRemoteDryChart(cache.points[1],world)
+                if remote==false then return nil,nil,"projection" end
+            end
+        end
         state = {quest=quest, source=source, from=from, api=api, nav=nav, targets=cache.points, backups=cache.backups, key=cache.key, turnIn=turnIn,
+            remoteChart=remote,
             started=now, phase=0, road=road,width=width,height=height,primaryTargets=cache.points,faction=walkingFaction(api),
             originZ=originZ,originWorld=originWorld,originWorldX=originWorldX,originWorldY=originWorldY,
             nativeOwner=cache.nativeOwner,openOwner=cache.openOwner,nativeRawChart=cache.nativeRawChart,
@@ -7958,6 +8017,7 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic,X,
             if lastGoodTargets and lastGoodTargets.firstNativeReady==firstReady then lastGoodTargets.firstNativeReady=nil end
         end
         lastPublished={path=state.path,target=state.best,primary=state.turnIn and state.primaryTargets[1] or nil,quest=quest,map=from.map,key=cache.key,turnIn=cache.turnIn,api=api,nav=nav,faction=state.faction,
+            remoteChart=state.remoteChart,
             startedWithoutFloor=quest==WAYPOINT_ID and state.originZ==nil or nil,
             nativeOwner=state.nativeOwner,openOwner=state.openOwner,nativeRawChart=state.nativeRawChart,
             rawPin=state.rawPin,nativeProjection=state.nativeProjection,road=state.road,autoAuthority=state.autoAuthority}
