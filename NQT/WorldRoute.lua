@@ -242,6 +242,49 @@ local function projectController(p,src,x,y,markPending)
     if fraction(du,dv) and math.abs(du-u)<=1e-6 and math.abs(dv-v)<=1e-6 then return a,b end
 end
 
+-- A native overview inverse may return nothing. Use the map rectangle
+-- only to propose a display coordinate for an existing mainland vertex.
+-- Require the source inverse and the independent destination forward
+-- conversion, and never retain this alternate basis between paints.
+function stockChartInk.rectangle(src,dst,chart)
+    local root=chart.root
+    if not root or not (dst==root or dst==947) or not rawequal(chart.stockMaps,C_Map)
+        or not rawequal(chart.stockForward,C_Map.GetWorldPosFromMapPos)
+        or not rawequal(chart.stockInverse,C_Map.GetMapPosFromWorldPos)
+        or not rawequal(chart.info,C_Map.GetMapInfo) or not rawequal(chart.rect,C_Map.GetMapRectOnMap)
+        or not rawequal(chart.vector,CreateVector2D) or call(InCombatLockdown)~=false
+        or not measurable(canvas) or call(canvas.IsVisible,canvas)~=true
+        or not (clean(OpenMapAPI) and OpenMapAPI==nil and clean(OpenMap) and OpenMap==nil
+            and clean(MapWiseAPI) and MapWiseAPI==nil) then return end
+    local function typed(m,k,parent)
+        local row=call(chart.info,m)
+        if type(row)~="table" then return false end
+        local id,kind,p,flags=rawget(row,"mapID"),rawget(row,"mapType"),rawget(row,"parentMapID"),rawget(row,"flags")
+        return finite(id) and id==m and finite(kind) and kind==k and finite(p) and p==parent
+            and finite(flags) and flags>=0 and flags%1==0 and math.floor(flags/128)%2==0
+            and math.floor(flags/1048576)%2==0
+    end
+    if not typed(src,3,root) or not typed(root,2,947) or dst==947 and not typed(dst,1,0) then return end
+    local l,r,t,b=call(chart.rect,src,dst)
+    if finite(l) and finite(r) and finite(t) and finite(b) and 0<=l and l<r and r<=1 and 0<=t and t<b and b<=1 then
+        return l,r,t,b
+    end
+end
+function stockChartInk.onRectangle(chart,src,x,y,dst,world,vec)
+    if not fraction(x,y) or not (chart.root==1414 and world==1 or chart.root==1415 and world==0) then return end
+    if chart.basis==nil then
+        local l,r,t,b=stockChartInk.rectangle(src,dst,chart)
+        chart.basis=l and {src,l,r,t,b} or false
+    end
+    local c=chart.basis
+    if not c or src~=c[1] then return end
+    local id,v=call(chart.stockInverse,world,vec,src)
+    if not finite(id) or id~=src or not v then return end
+    local a,b=call(call(frameMember,v,"GetXY"),v)
+    if not fraction(a,b) or math.abs(a-x)>.000001 or math.abs(b-y)>.000001 then return end
+    return c[2]+x*(c[3]-c[2]),c[4]+y*(c[5]-c[4])
+end
+
 local function project(src,x,y,dst,allowSibling,chart,strictWake)
     if controller then
         if chart and allowSibling then return projectController(controller,src,x,y,chart.recoverPending==true) end
@@ -274,6 +317,8 @@ local function project(src,x,y,dst,allowSibling,chart,strictWake)
     -- A solved native path can carry vertices on the parent continent
     -- while the local inverse loads. Only project a verified walk into
     -- its indicated child zone. Only request this for verified route vertices.
+    local atlas=chart and chart.atlas
+    if atlas and (not finite(parent) or parent~=atlas) then return end
     local parentVertex=chart and allowSibling and srcKind==2 and dstKind==3 and dstParent==src
     if not parentVertex and (srcKind~=3 or not (dstKind==1 or dstKind==2 or allowSibling and dstKind==3)) then return end
     if dstKind~=3 then
@@ -287,11 +332,15 @@ local function project(src,x,y,dst,allowSibling,chart,strictWake)
     end
     local world, vec=call(C_Map.GetWorldPosFromMapPos,src,CreateVector2D(x,y))
     if not finite(world) or not clean(vec) or not vec then return end
+    if chart and chart.dryOverview then
+        local wx,wy=call(call(frameMember,vec,"GetXY"),vec)
+        if not trustedAddonWorldPoint(src,x,y,world,vec,wx,wy) then return end
+    end
     if chart and allowSibling and dstKind==3 and AT.GetRouteProjectionWorld then
         local destinationWorld=AT.GetRouteProjectionWorld(dst,chart)
         if finite(destinationWorld) and world~=destinationWorld then return end
     end
-    local id,dstVec
+    local id,dstVec,a,b
     local cold=chart and chart.coldForward
     if cold then
         local ok
@@ -301,11 +350,13 @@ local function project(src,x,y,dst,allowSibling,chart,strictWake)
         local ok
         ok,id,dstVec=pcall(C_Map.GetMapPosFromWorldPos,world,vec,dst)
         if not ok or not clean(id) or not clean(dstVec) then return end
-        if dstVec==nil and (id==nil or id==dst) then return nil,nil,nil,true end
+        if dstVec==nil and (id==nil or id==dst) then
+            if id==nil and chart.root then a,b=stockChartInk.onRectangle(chart,src,x,y,dst,world,vec) end
+            if not a then return nil,nil,nil,true end
+        end
     else id,dstVec=call(C_Map.GetMapPosFromWorldPos,world,vec,dst) end
-    local a,b
     if finite(id) and id==dst and clean(dstVec) and dstVec then
-        a,b=call(dstVec.GetXY,dstVec)
+        a,b=call(call(frameMember,dstVec,"GetXY"),dstVec)
     end
     if chart and chart.dryOverview and id==dst and a==0 and b==0 then return nil,nil,nil,true end
     if cold then
@@ -347,14 +398,16 @@ local function project(src,x,y,dst,allowSibling,chart,strictWake)
         -- Ordinary stock continent coordinates can be readable but
         -- still identify the wrong physical point. Do not cache it as
         -- a verified stroke or treat it as an early-recovery nil.
-        if not fraction(a,b) or a==0 and b==0 or not (dst==1414 and world==1 or dst==1415 and world==0) then return end
+        local root=atlas or dst
+        if not fraction(a,b) or not (root==1414 and world==1 or root==1415 and world==0) then return end
         local actual,sample=call(C_Map.GetWorldPosFromMapPos,dst,CreateVector2D(a,b))
         local wx,wy=call(vec.GetXY,vec)
         local ax,ay
-        if clean(sample) and sample then ax,ay=call(sample.GetXY,sample) end
+        if clean(sample) and sample then ax,ay=call(call(frameMember,sample,"GetXY"),sample) end
         if not finite(actual) or actual~=world or not finite(wx) or not finite(wy) or not finite(ax) or not finite(ay)
             or (ax-wx)^2+(ay-wy)^2>.10^2 then return end
     end
+    if chart and chart.root and id==nil and a then chart.rectUsed=true end
     if parentVertex then
         -- The native inverse can return a chart that doesn't describe the
         -- requested world at this point. Check its round trip before use.
@@ -3972,7 +4025,10 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
                     return
                 end
                 viewBounds={left,right,top,bottom}
-                artScale=math.max(1,cs/ps)
+                -- MapCanvas can fit the art below unit scale. Keep the
+                -- walk stroke in viewport units, with bounded compensation.
+                local floorScale=walk and snapshot.path.current71542Graph==true and .125 or 1
+                artScale=math.max(floorScale,cs/ps)
             else
                 -- An unreadable live viewport is not the whole canvas.
                 -- Atlas geometry may have rebuilt without a new canvas or map ID.
@@ -4098,8 +4154,11 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             and #path.waypoints<=128 and not (pad or stitch or mapWise or ownCanvas) and (id==1414 or id==1415)
         local maps=C_Map
         local forward,inverse=maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos
-        local dryOverview=path.current71542Graph==true and not (pad or stitch or mapWise or ownCanvas)
-            and (id==1414 or id==1415) and kindOnMap==2 and parentOnMap==947
+        local root=path.navVersion=="NQTDB-world0-71542-strict-1" and 1415
+            or path.navVersion=="NQTDB-world1-71542-strict-1" and 1414 or nil
+        local stockWalk=path.current71542Graph==true and not (pad or stitch or mapWise or ownCanvas)
+        local atlas=stockWalk and id==947 and kindOnMap==1 and root or nil
+        local dryOverview=stockWalk and (atlas~=nil or (id==1414 or id==1415) and kindOnMap==2 and parentOnMap==947)
         if path.current71542Graph==true and not (pad or stitch or mapWise or ownCanvas) then
             stockArt=displayedArt(map)
             if stockArt==nil then
@@ -4123,7 +4182,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         local changed=path.current71542Graph and basis and stitch and
             (not rawequal(basis.project,stitch.CanvasFromWorldPos) or not rawequal(basis.forward,forward)
             or not rawequal(basis.maps,maps) or basis.u~=u0 or basis.v~=v0 or basis.zoom~=z0)
-            or points and (points.stockArt~=stockArt or points.stockRoundTrip~=stockRoundTrip
+            or points and (points.rectUsed or points.atlas~=atlas or points.stockArt~=stockArt or points.stockRoundTrip~=stockRoundTrip
                 or (stockRoundTrip or dryOverview) and (not rawequal(points.stockMaps,maps)
                     or not rawequal(points.stockForward,forward) or not rawequal(points.stockInverse,inverse)))
             or edgeScope and (not prior or not rawequal(prior.maps,edgeScope.maps)
@@ -4134,11 +4193,16 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             projectedPath,projectedMap,points=path,id,{coldForward=path.coldForwardWaypoint==true,
                 stockArt=stockArt,dryOverview=dryOverview,recoverPending=recoverPending==true,stockRoundTrip=stockRoundTrip,
                 stockMaps=(stockRoundTrip or dryOverview) and maps or nil,stockForward=(stockRoundTrip or dryOverview) and forward or nil,
-                stockInverse=(stockRoundTrip or dryOverview) and inverse or nil,
+                stockInverse=(stockRoundTrip or dryOverview) and inverse or nil,atlas=atlas,
+                root=dryOverview and #path.waypoints<=24 and not (chartInk or modeInk) and (not waypoint or directStockPin) and root or nil,
                 stitchedBasis=stitch and {u=u0,v=v0,zoom=z0,api=stitch,project=stitch.CanvasFromWorldPos,maps=C_Map,vector=CreateVector2D,
                     forward=C_Map.GetWorldPosFromMapPos,inverse=C_Map.GetMapPosFromWorldPos,info=C_Map.GetMapInfo},
                 crossOpen=edgeScope~=nil,edgeBasis=edgeScope and {maps=edgeScope.maps,info=edgeScope.info,
                     forward=edgeScope.forward,inverse=edgeScope.inverse,vector=edgeScope.vector}}
+        end
+        if points.root then
+            points.basis=nil
+            points.rect,points.info,points.vector=maps.GetMapRectOnMap,maps.GetMapInfo,CreateVector2D
         end
         local first,last=snapshot.segment,#path.waypoints
         if child then last=math.min(last,first+128) end
@@ -4566,6 +4630,32 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     if snapshot and snapshot.metricWitness and call(snapshot.metricWitness)~=true then
         suspendWorldProjection("world-map placement or calibrated scale changed")
         return false
+    end
+    if stockArt~=nil and points and points.dryOverview then
+        local c=points.rectUsed and points.basis
+        if c then
+            local l,r,t,b=stockChartInk.rectangle(c[1],id,points)
+            local alpha=call(canvas.GetEffectiveAlpha or canvas.GetAlpha,canvas)
+            if l~=c[2] or r~=c[3] or t~=c[4] or b~=c[5] or not finite(alpha) or alpha<=0
+                or not measurable(port) or not rawequal(port.Child,canvas) or not rawequal(map.ScrollContainer,port)
+                or call(port.IsVisible,port)~=true or call(canvas.GetWidth,canvas)~=w or call(canvas.GetHeight,canvas)~=h then
+                suspendWorldProjection("world-map rectangle changed")
+                return
+            end
+            if waypoint then
+                local current,owner,raw=call(AT.GetSelectedUserWaypoint)
+                if not (directStockPin and owner==nil and sameTravelPoint(current,snapshot.selected)
+                    and raw==directStockPin.map and call(AT.DoesPublishedWaypointMatch,snapshot.path,owner,raw)==true) then
+                    suspendWorldProjection("world-map waypoint changed")
+                    return
+                end
+            end
+        end
+        if not rawequal(C_Map,points.stockMaps) or not rawequal(points.stockForward,C_Map.GetWorldPosFromMapPos)
+            or not rawequal(points.stockInverse,C_Map.GetMapPosFromWorldPos) then
+            suspendWorldProjection("world-map projection changed")
+            return
+        end
     end
     -- A chart can change while the existing refresh is projecting points.
     if stockArt~=nil and (not rawequal(map,WorldMapFrame) or not measurable(map)

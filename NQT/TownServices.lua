@@ -751,6 +751,72 @@ local function trainerSpecialty(r)
     end
     return (rgb and ("|cff"..rgb..name.."|r") or name).." Trainer"
 end
+-- Match the established Vendor Icons artwork for professions and the
+-- fallback class icons. Prefer Blizzard's own class atlas when available.
+local trainerClassArt={
+    WARRIOR="INV_Sword_27",PALADIN="Spell_Holy_HolyBolt",HUNTER="INV_Weapon_Bow_07",
+    ROGUE="Ability_Rogue_SliceDice",PRIEST="Spell_Holy_PowerWordShield",SHAMAN="Spell_Nature_BloodLust",
+    MAGE="Spell_Frost_FrostBolt02",WARLOCK="Spell_Shadow_DeathCoil",DRUID="Spell_Nature_Regeneration",
+    DEATHKNIGHT="Spell_Deathknight_ClassIcon",MONK="ClassIcon_Monk",
+    DEMONHUNTER="ClassIcon_DemonHunter",EVOKER="ClassIcon_Evoker",
+}
+local trainerProfessionArt={
+    alchemy="Trade_Alchemy",blacksmithing="INV_Hammer_20",cooking="INV_Misc_Food_15",
+    enchanting="Trade_Engraving",engineering="Trade_Engineering",["first aid"]="Spell_Holy_SealOfSacrifice",
+    fishing="Trade_Fishing",herbalism="Trade_Herbalism",leatherworking="Trade_LeatherWorking",
+    mining="Trade_Mining",skinning="INV_Misc_Pelt_Wolf_01",tailoring="Trade_Tailoring",
+    jewelcrafting="INV_Misc_Gem_01",inscription="INV_Inscription_Tradeskill01",
+}
+local function trainerRowArt(r)
+    if r.role~="class" and r.role~="profession" then return end
+    local specialty=serviceSpecialty(r) or ""
+    if r.role=="class" then
+        local token=specialty:upper():gsub("%s+","")
+        local art=trainerClassArt[token]
+        if art then return art,"classicon-"..token:lower() end
+    else
+        local art=trainerProfessionArt[specialty]
+        if art then return art end
+    end
+    -- Unknown specialties still get the existing category icon, never
+    -- an inferred class or profession based on the NPC's name.
+    return byRole[r.role][3]
+end
+local function updateTrainerRowIcon(b,r)
+    local art,atlas=trainerRowArt(r)
+    local inset=art and 20 or 0
+    if b.trainerIconInset~=inset then
+        b.title:ClearAllPoints();b.title:SetPoint("TOPLEFT",7+inset,-5)
+        b.trainerIconInset=inset
+    end
+    if art then
+        if not b.trainerIcon then
+            local icon=b:CreateTexture(nil,"ARTWORK")
+            icon:SetSize(16,16);icon:SetPoint("TOPLEFT",7,-4)
+            b.trainerIcon=icon
+        end
+        local icon=b.trainerIcon
+        local key=atlas or art
+        if b.trainerIconKey~=key then
+            -- Atlas assignment may adjust texture coordinates. Reset both
+            -- before rebinding a shared row to another specialty.
+            if icon.SetTexCoord then icon:SetTexCoord(0,1,0,1) end
+            local info=atlas and call(C_Texture and C_Texture.GetAtlasInfo,atlas)
+            local applied=type(info)=="table" and type(icon.SetAtlas)=="function"
+                and pcall(icon.SetAtlas,icon,atlas,false)
+            if not applied then
+                if icon.SetTexCoord then icon:SetTexCoord(0,1,0,1) end
+                icon:SetTexture("Interface\\Icons\\"..art)
+            end
+            b.trainerIconKey=key
+        end
+        icon:Show()
+    elseif b.trainerIcon then
+        b.trainerIcon:Hide()
+        b.trainerIconKey=nil
+    end
+    return inset
+end
 local function townName(capital,zone,lists)
     if capital and cities[capital] then return cities[capital].name end
     local sub=call(GetSubZoneText)
@@ -1369,7 +1435,8 @@ local function renderResultRows()
         b:ClearAllPoints();b:SetPoint("TOPLEFT",0,-(rowIndex-1)*39)
         local trainerType=selected==r.role and resultTrainerType(r)
         -- The detail starts at x=7; leave two units inside the same row.
-        b:SetWidth(resultColumn-3);b.title:SetWidth(resultColumn-61);b.detail:SetWidth(resultColumn-(trainerType and 12 or 17))
+        local trainerInset=updateTrainerRowIcon(b,r)
+        b:SetWidth(resultColumn-3);b.title:SetWidth(resultColumn-61-trainerInset);b.detail:SetWidth(resultColumn-(trainerType and 12 or 17))
         if b.lastConfirmed~=lastConfirmed then
             b.lastConfirmed=lastConfirmed
             b:SetEnabled(not lastConfirmed)
