@@ -1,158 +1,257 @@
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -23913,7 +23913,10 @@
-             if batchView then safe(batchView.NoteReviewedHandIn,batchView,qid,second) end
-             andPayment=AT.WatchLevelingPaidUnlock(w,qid,nil,nil,refreshQueued,recordedPaid)
-             AT.InvalidateZoneQuestProgress(qid,true)
--        elseif event=="QUEST_QUERY_COMPLETE" then zoneBulkLoaded=nil;zoneCompletionMisses={} end
-+        elseif event=="QUEST_QUERY_COMPLETE" then
-+            zoneBulkLoaded=nil;zoneCompletionMisses={}
-+            if batchView and batchView.WatchRankedHistory then batchView:WatchRankedHistory() end
-+        end
-         -- A pin or native tracker change affects ownership and route
-         -- controls, not eligibility, objective progress or the catalog.
-         queueRefresh(false,event=="USER_WAYPOINT_UPDATED" or event=="SUPER_TRACKING_CHANGED")
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -7112,7 +7112,9 @@
-         box(right,self,left+8,bodyTop,pane,foot-bodyTop-7)
-         box(rim,self,left+8,bodyTop,2,50)
-         local at=e.map==w.result.currentMap
--        local verb=(item.fee and "Confirmed offer in " or item.actionable and "Travel to " or "Recorded lead in ")..(e.hub and (e.hub..", ") or "")..e.place
-+        local blockedPickup=item.actionable and item.action=="pick_up" and (not cap or cap==0)
-+        local verb=(item.fee and "Confirmed offer in " or blockedPickup and "Offer in "
-+            or item.actionable and "Travel to " or "Recorded lead in ")..(e.hub and (e.hub..", ") or "")..e.place
-         local point=e.directActor and "Offer open" or e.coords or "Area only"
-         local travel=e.directActor or at and (e.hub or e.place) or verb
-         if coldRemote or checkedRemote then
-@@ -16616,6 +16618,80 @@
+--- a/NQT/Transit.lua
++++ b/NQT/Transit.lua
+@@ -321,7 +321,7 @@
+         local chain,rides=field(row,"chain"),field(row,"rides")
+         if positiveID(land) and field(row,"pooled")==true and positiveID(rides)
+             and type(chain)=="string" and #chain>0 and #chain<=1024 then
+-            samples[land]={row=row,chain=chain,rides=rides}
++            samples[land]={row=row,chain=chain,rides=rides,seconds=field(row,"seconds")}
          end
-         return useful
      end
-+    -- A completion query can wake the census before per-ID history
-+    -- settles. Recheck just the existing six-ID phase witness on this
-+    -- visible automatic plan. Never re-query all offers on a timer.
-+    function frame:WatchRankedHistory()
-+        local scope=self:GetLevelingPassiveUnlockTabScope()
-+        local s,Q=autoProspectSnapshot(w)
-+        local now=read(GetTime)
-+        self.rankHistory=nil
-+        if scope and s and s==prospectCensus and not self.dungeonManualOwner
-+            and prospectRank and prospectRank[1] and ordinary(now) and type(now)=="number" then
-+            self.rankHistory={stamp=s.levelingOfferIdentity,api=Q,scope=scope,untilTime=now+7,pulse=0}
+     return samples
+@@ -345,8 +345,31 @@
+         UnitOnTaxi,InCombatLockdown,UnitInVehicle,UnitIsDeadOrGhost,TaxiFrame.IsVisible,issecretvalue,
+         AT.IsKnownCrossingCapital,AT.GetTravelAdvicePoints)
+ end
++-- A city-only opening is not a flight list. Remember just a single
++-- corroborated current master while waiting for the existing parent retry.
++local function cityMaster(result,origin,state)
++    if not stormwindSamples or result.id~=2 or result.map~=1453 or origin.map~=1453
++        or not result.isStop or #result.rows~=1 or #result.land~=0 or buildEpoch()~="71542"
++        or not taxiFlag(GetBuildInfo,"1.60.1") or not taxiFlag(UnitFactionGroup,"Alliance","player")
++        or field(result.info,"mapID")~=1453 or field(result.info,"parentMapID")~=1415
++        or field(result.info,"mapType")~=3 or not taxiFlag(TaxiFrame and TaxiFrame.IsVisible,true,TaxiFrame)
++        or OpenMap~=nil or OpenMapAPI~=nil or MapWiseAPI~=nil then return end
++    local row=result.rows[1]
++    local slot=field(row,"slotIndex")
++    local p=result.current
++    local gap=distance(origin,p)
++    if not positiveID(slot) or slot>512 or not gap or gap>40 or field(row,"state")~=state.Current
++        or not taxiFlag(TaxiNodeGetType,"CURRENT",slot) or not taxiFlag(TaxiNodeName,p.name,slot) then return end
++    local places,duplicates=discovered(result.map,true,1024)
++    local master=places[result.id]
++    if not master or not duplicates or duplicates[result.id] or master.name~=p.name
++        or (distance(master,p) or math.huge)>.10 then return end
++    local w,x,y=fromMap(p.map,p)
++    if w==0 then return {point=p,slot=slot,x=x,y=y} end
++end
+ local function capture()
+     liveBoard=nil
++    local city,emptyParent
+     if not transitEnabled() then return false end
+     local state=Enum and Enum.FlightPathState
+     local m=C_Map
+@@ -419,6 +442,11 @@
+             else for _,id in ipairs(contents) do if id~=current.id then land[#land+1]=id end end end
+             result={id=current.id,map=map,land=land,current=current,isStop=currentIsStop,rows=rows,info=mapInfo}
+         end
++        if result and result.map==1453 and result.id==2 and map==1453 then
++            city=safe(cityMaster,result,origin,state)
++        elseif city and map==1415 and field(mapInfo,"mapID")==1415 and field(mapInfo,"mapType")==2 then
++            emptyParent=ordinary(rows) and (rows==nil or type(rows)=="table" and next(rows)==nil)
 +        end
-+    end
-+    function frame:RefreshRankedHistory()
-+        local t=self.rankHistory
-+        if not t then return end
-+        local now=read(GetTime)
-+        if not ordinary(now) or type(now)~="number" or now>t.untilTime
-+            or self:GetLevelingPassiveUnlockTabScope()~=t.scope or self.dungeonManualOwner then
-+            self.rankHistory=nil;return
-+        end
-+        if w:HasQueuedGuideCensus() then return end
-+        local s,Q=autoProspectSnapshot(w)
-+        local stamp=s and s.levelingOfferIdentity
-+        local old=t.stamp
-+        if not (stamp and Q==t.api and s==prospectCensus and old.owner==stamp.owner
-+            and old.guid==stamp.guid and old.faction==stamp.faction and old.level==stamp.level
-+            and old.rawMapID==stamp.rawMapID) then self.rankHistory=nil;return end
-+        t.pulse=t.pulse+1
-+        if t.pulse==3 then return end
-+        if t.pulse>=4 then self.rankHistory=nil end
-+        if read(InCombatLockdown)==false and w:HasFreshLevelingPickupPhaseInput(s,Q,true) then
-+            self.rankHistory=nil
-+            if w:RefreshJourneyEvidence(s.level,stamp) then
-+                w.OnJourneyViewChanged()
-+                return true
-+            end
-+        end
-+    end
-+    -- A cold slot limit can settle with no roster change or quest event.
-+    -- Use only the existing visible one-second pulses, at most four probes
-+    -- per blocked census. A repaint of that census cannot restart the budget.
-+    function frame:RefreshSettledPickupCapacity(journey)
-+        local s=w.result
-+        if not s or self.capacityStamp==s.levelingOfferIdentity and self.capacityPulse==8 then return end
-+        if not ((s.pickupCapacity=="unknown" or journey and s.pickupCapacity=="full")
-+            and s.pendingLogSlots==0 and logCount(s.listedQuestCount) and s.listedQuestCount<=50
-+            and not self.dungeonManualOwner and not w:HasQueuedGuideCensus()) then return end
-+        if journey then
-+            if current or openedOffer or nextAreaPreviewRecord or areaChoice then return end
-+        elseif not self:GetLevelingPassiveUnlockTabScope() or prospectCensus~=s then return end
-+        if self.capacityStamp~=s.levelingOfferIdentity then
-+            self.capacityStamp,self.capacityPulse=s.levelingOfferIdentity,0
-+        end
-+        local p=self.capacityPulse
-+        if not p or p>=8 then return end
-+        self.capacityPulse=p+1
-+        if p~=0 and p~=1 and p~=3 and p~=7 then return end
-+        local snapshot,Q=autoProspectSnapshot(w)
-+        if snapshot~=s or read(InCombatLockdown)~=false then return end
-+        local entries,n=read(Q.GetNumQuestLogEntries)
-+        if not (logCount(entries) and logCount(n) and n<=entries and entries<=128 and n<=s.listedQuestCount) then return end
-+        if n<s.listedQuestCount then
-+            -- The desk and Top 10 already have a roster departure witness.
-+            if not journey or not w:HasJourneyCapacityOpened() then return end
-+        elseif s.pickupCapacity~="unknown" or questlogSlots(Q,s)==nil then return end
-+        self.capacityPulse=8
-+        if w:RefreshJourneyEvidence(s.level,s.levelingOfferIdentity) then
-+            -- A second, inconsistent capacity read must not start a loop.
-+            if w.result.pickupCapacity==s.pickupCapacity then self.capacityStamp=w.result.levelingOfferIdentity end
-+            w.OnJourneyViewChanged()
-+            return true
-+        end
-+    end
-     function frame:RefreshSettledLevelingRoster()
-         local scope=self:GetLevelingColdScope()
-         if not scope then rosterExchange=nil;return end
-@@ -17213,9 +17289,12 @@
-                 or "No eligible quest starts are confirmed for this character right now."))
-         areaHint:SetText(areaPicker.frontierMode and "Finish the listed hand-ins first. Not included in the totals below."
-             or top and not selected and frame.directRankLead and "* Last observed order. The game is rechecking quest XP."
--            or contextHint or areaNotice or firstStep and (capacity==0 and "Free a quest slot first.  |  " or "")..firstStep
-+            or contextHint or areaNotice
-+            or firstStep and first.actionable and first.action=="pick_up" and not capacity and "Check quest-log space before planning this pickup."
-+            or firstStep and (capacity==0 and "Free a quest slot first.  |  " or "")..firstStep
-             or comparisonRanks and #output>0 and (questlogSlots(C_QuestLog,w.result)==0
-                     and "Quest log full. Plan ahead; catalog starts and XP are not confirmed."
-+                or w.result.pickupCapacity=="unknown" and "Check quest-log space. # = plan offers  /  ~ = catalog checks."
-                 or next(catalogRanks) and "# = live plans  /  ~ = catalog checks. Paid chapter contacts first, then level fit."
-                 or not next(comparisonRanks) and groupComparisons
-                     and "Confirmed group offers are shown without a rank for this party choice."
-@@ -17795,6 +17874,7 @@
-             if locationElapsed>=1 then
-                 locationElapsed=0
-                 if AT.FollowLevelingLocation(w) or frame:RefreshSettledLevelingRoster()
-+                    or frame:RefreshSettledPickupCapacity(false) or frame:RefreshRankedHistory()
-                     or frame:RefreshSettlingLevelingWork() then fieldElapsed=0;return end
-                 if frame:RefreshSettlingMainTurnIn() then return end
-                 if emptyPane and emptyPane:RefreshFinalMarkerApproach() then fieldElapsed=0;return end
-@@ -17834,11 +17914,13 @@
-         -- or zone event. Only repaint while that lightweight check can help.
-         if dynamic and w:IsShown() and frame:IsShown() and not areaPicker:IsShown()
-             and rankedCensus==w.result and w.result and id(w.result.level) and w.result.level<60
--            and #(localPayouts or {})>0 then
-+            and (#(localPayouts or {})>0 or w.result.pickupCapacity
-+                and (frame.capacityStamp~=w.result.levelingOfferIdentity or frame.capacityPulse~=8)) then
-             adviceElapsed=adviceElapsed+delta
-             if adviceElapsed>=1 then
-                 adviceElapsed=0
--                frame:UpdateLiveLevelAdvice()
-+                if frame:RefreshSettledPickupCapacity(true) then return end
-+                if #(localPayouts or {})>0 then frame:UpdateLiveLevelAdvice() end
+         map=field(mapInfo,"parentMapID")
+     end
+     if not result then return false end
+@@ -448,11 +476,19 @@
+                         terminalEpoch=not scoped and num(epoch) and epoch or nil,openScope=scoped or nil,
+                         swReaders=stormwindSamples and not scoped and result.id==2 and result.map==1415
+                             and buildEpoch()=="71542" and safe(stormwindBoardReaders) or nil}
++                    if city and emptyParent and result.map==1453 and not scoped and world==0 and num(epoch) then
++                        local owner=safe(AT.GetSignedOverviewPinEpoch)
++                        if owner and owner.epoch==epoch and epoch>0 and rawequal(owner.owner,AT.char) then
++                            manualBoardOpening.city=city
++                            manualBoardOpening.pinOwner=owner
++                            manualBoardOpening.swReaders=safe(stormwindBoardReaders)
++                        end
++                    end
+                 end
              end
-         else adviceElapsed=0 end
-         if pickupMotion and w:IsShown() and frame:IsShown() and not areaPicker:IsShown()
-@@ -18123,6 +18205,8 @@
-             or outsidePickup and "New offers found. Check your quest-log space."
-             or snap and (quantities.waiting_for_space or 0)>0 and "Free a quest-log slot to pick up another quest."
-             or snap and (quantities.capacity_unknown or 0)>0 and "Verified offers found. Check your quest-log space before picking them up."
-+            or dynamic and w.result and w.result.pickupCapacity=="unknown" and "Check quest-log space before planning pickups. Open Best zones to compare."
-+            or dynamic and w.result and w.result.pickupCapacity=="full" and "Quest log full. Free a slot before planning pickups."
-             or (dynamic and "No verified quest action yet. Open Best zones to compare." or "No local quest action confirmed. Browse recorded starts or compare areas."))
-         nextLine:SetWidth(math.max(1,canvas:GetWidth()-250))
-         local tone = tones[frame.nextStatus] or neutralTone
+         end
+     end
+-    liveBoard={id=result.id,map=result.map,generation=openGeneration,known=known,
++    liveBoard={id=result.id,map=result.map,generation=openGeneration,known=known,city=city,
+         faction=safe(UnitFactionGroup,"player"),character=AT.char,build=buildEpoch(),alternative=alternative}
+     safe(AT.InvalidateTravelAdvice)
+     return true
+@@ -3536,6 +3572,15 @@
+         or faction.Alliance==faction.Horde or faction.Alliance==faction.Neutral or faction.Horde==faction.Neutral then return end
+     local snapshot=currentTaxiSnapshot()
+     if not snapshot or snapshot.alternate or snapshot.map~=1415 or snapshot.board~=2 then return end
++    local initial=receipt.city
++    if initial then
++        local active=board.city
++        if not active or not rawequal(owner,receipt.pinOwner) or active.slot~=initial.slot
++            or snapshot.slots[board.id]~=initial.slot
++            or (active.x-initial.x)^2+(active.y-initial.y)^2>.10^2
++            or not sameTaxiPose(initial.point,active.point,0,receipt.bodyX,receipt.bodyY)
++            or not sameTaxiPose(initial.point,snapshot.current,0,receipt.bodyX,receipt.bodyY) then return end
++    end
+     local choice=flightAdvice(origin,goal,true,snapshot)
+     if not choice or choice.stage~="choose_flight" or choice.board.id~=board.id then return end
+     local land=choice.land.id
+@@ -3567,12 +3612,45 @@
+     local G,H=contains(goal)
+     local L,M=contains(choice.land)
+     if G~=gx or H~=gy or L~=lx or M~=ly or not current() or record(land)~=expected then return end
++    if initial then
++        -- This receipt can refresh only the exact independently read slot.
++        -- A subsequent negative cue, even on the same screen, revokes it.
++        local proof=receipt.flight
++        if not proof then
++            local sample=stormwindSamples[land]
++            local function valid()
++                if not rawequal(manualBoardOpening,receipt) or receipt.generation~=openGeneration
++                    or not transitEnabled() or not rawequal(receipt.character,AT.char)
++                    or OpenMap~=nil or OpenMapAPI~=nil or MapWiseAPI~=nil or AT.char.townServicePin
++                    or buildEpoch()~="71542" or not taxiFlag(GetBuildInfo,"1.60.1") then return end
++                local list=stormwindBoardReaders()
++                if not list then return end
++                for k,v in pairs(receipt.swReaders) do if not rawequal(v,list[k]) then return end end
++                local raw=AT.GetNativeUserWaypoint()
++                local active,e=AT.GetSignedOverviewPinEpoch()
++                return rawequal(active,owner) and e==epoch and checkedPoint(raw)
++                    and raw.map==receipt.map and raw.x==receipt.x and raw.y==receipt.y
++                    and taxiFlag(m.HasUserWaypoint,true) and record(land)==expected
++                    and num(sample.seconds) and field(sample.row,"seconds")==sample.seconds
++            end
++            proof={map=board.map,from=board.id,to=land,slot=snapshot.slots[land],chain=expected,
++                sample=sample.row,valid=valid}
++            receipt.flight=proof
++            safe(AT.SettleLateFlightBoard,proof)
++            if not current() or record(land)~=expected or not rawequal(button,liveLandingButton(choice.land,snapshot))
++                or not taxiFlag(button.IsEnabled,true,button) then return end
++        end
++        if proof.to==land and proof.slot==snapshot.slots[land] and proof.chain==expected then
++            proof.seen=safe(GetTime)
++        end
++    end
+     local transfer=#via>0 and " via "..table.concat(via,", ") or ""
+     if #transfer>120 then transfer=" ("..(#chain-1).." legs)" end
+     return "Flight option: "..directory[land].name..transfer..". Walking route unavailable.",button
+ end
+ 
+ local function updateTaxiCue()
++    if manualBoardOpening and manualBoardOpening.flight then manualBoardOpening.flight.seen=nil end
+     local prior=readyQuestFlight
+     if prior then
+         -- If this existing refresh loses the confirmed route, discard
+--- a/NQT/FlightCountdown.lua
++++ b/NQT/FlightCountdown.lua
+@@ -499,7 +499,9 @@
+     return table.concat(chain, ">"), total and minutes(total) and total or nil
+ end
+ 
+-local function snapshot()
++local coldBoard
++local function snapshot(opening,expected)
++    coldBoard=nil
+     -- An incomplete refresh cannot prove a slot belongs to the old board.
+     -- A real TAXIMAP_CLOSED receipt is handled separately by take().
+     current = nil
+@@ -507,7 +509,13 @@
+     local map = safe(getMap, FlightMapFrame)
+     if not id(map) then map = safe(GetTaxiMapID) end
+     if not id(map) or type(C_TaxiMap) ~= "table" then return end
++    if expected and expected.map~=map then return end
+     local list = safe(C_TaxiMap.GetAllTaxiNodes, map)
++    if opening and currentBuild and NQT.char and (list==nil or type(list)=="table" and next(list)==nil) then
++        coldBoard={map=map,api=C_TaxiMap,reader=C_TaxiMap.GetAllTaxiNodes,character=NQT.char,
++            side=faction(),at=clock(),view=TaxiFrame,settings=NQT.db}
++        return
++    end
+     if type(list) ~= "table" then return end
+     local slots, origin, originName, originSlot, seen = {}, nil, nil, nil, {}
+     local nodesSeen, duplicateNode = {}, false
+@@ -543,7 +551,8 @@
+         and NQT.ForeverTaxiLegEstimates and NQT.ForeverTaxiLegEstimates[build]
+     if not (legRows and legRows[origin]) then legRows = nil end
+     for slot, dst in pairs(slots) do
+-        if dst.id ~= origin and (dst.state == 1 or safe(TaxiNodeGetType, slot) == "REACHABLE") then
++        if (not expected or slot==expected.slot) and dst.id ~= origin
++            and (dst.state == 1 or safe(TaxiNodeGetType, slot) == "REACHABLE") then
+             local n = safe(GetNumRoutes, slot)
+             if id(n) and n <= 32 then
+                 if currentBuild then
+@@ -579,7 +588,37 @@
+             dst.reachable = true
+         end
+     end
+-    current = { origin = origin, originName = originName, slots = slots, at = clock() }
++    local observed = { origin = origin, originName = originName, slots = slots, at = clock() }
++    if expected then return observed end
++    current=observed
++end
++
++-- The secure post-hook may run after the taxi map has closed. Only a
++-- previously empty opening may take this one extra read, while still open.
++-- The countdown independently reconstructs the actual directed itinerary.
++local function sameLateBoard(c,p)
++    return currentBuild and c.side and faction()==c.side and c.map==p.map
++        and rawequal(c.character,NQT.char) and rawequal(c.api,C_TaxiMap)
++        and rawequal(c.reader,C_TaxiMap.GetAllTaxiNodes) and rawequal(c.view,TaxiFrame)
++        and rawequal(c.settings,NQT.db) and safe(p.valid)==true
++        and p.sample.pooled==true and p.sample.chain==p.chain and minutes(p.sample.seconds)
++end
++function NQT.SettleLateFlightBoard(p)
++    local c,t=coldBoard,clock()
++    if not c or not boardOpen or current or not listening or not enabled() or pending or trip or dormant
++        or not t or not c.at or t<c.at or t-c.at>1.5 or not sameLateBoard(c,p) then return end
++    local observed=snapshot(false,p)
++    local dst=observed and observed.slots[p.slot]
++    if not (dst and dst.reachable and dst.id==p.to and observed.origin==p.from and dst.chain==p.chain
++        and rawequal(dst.pooled,p.sample) and boardOpen and not current and sameLateBoard(c,p)) then return end
++    observed.slots={[p.slot]=dst}
++    observed.opening,observed.proof=c,p
++    current=observed
++end
++local function freshLateFlight(map)
++    local p,t=map.proof,safe(GetTime)
++    return type(t)=="number" and type(p.seen)=="number" and t>=p.seen and t-p.seen<=1.5
++        and sameLateBoard(map.opening,p)
+ end
+ 
+ -- Only an explicit request with missing board evidence or an observed
+@@ -615,6 +654,7 @@
+     if boardOpen~=false and (not current or not current.closed) then snapshot() end
+     local map = current
+     if not map or not map.at or t < map.at or (map.closed and (t < map.closed or t - map.closed > 1.5)) then return waitForRide(t) end
++    if map.proof and safe(freshLateFlight,map)~=true then return waitForRide(t) end
+     local dst = map.slots[slot]
+     if not (dst and dst.reachable and dst.id ~= map.origin) then return waitForRide(t) end
+     local side = faction()
+@@ -678,11 +718,11 @@
+             pending.cancelled=true
+             pending.from,pending.to,pending.fromName,pending.toName=nil,nil,nil,nil
+         end
+-        if enabled() then snapshot() end
++        if enabled() then snapshot(true) end
+     elseif event == "TAXI_NODE_STATUS_CHANGED" then
+         if enabled() and boardOpen then snapshot() end
+     elseif event == "TAXIMAP_CLOSED" then
+-        boardOpen=false
++        boardOpen,coldBoard=false,nil
+         if current and not current.closed then
+             local closed = clock()
+             if closed then current.closed = closed else current = nil end
+@@ -753,7 +793,7 @@
+     elseif event == "PLAYER_LEAVING_WORLD" or event == "PLAYER_DEAD" then
+         crossing=event=="PLAYER_LEAVING_WORLD" and trip and onTaxi()==true
+             and (trip.dismissed and "dismissed" or "active")
+-        current, boardOpen = nil, nil
++        current, boardOpen, coldBoard = nil, nil, nil
+         endTrip()
+     end
+ end)
+@@ -766,7 +806,7 @@
+     if want == listening then return end
+     listening = want
+     if not listening then
+-        current, boardOpen, crossing = nil, nil, nil
++        current, boardOpen, crossing, coldBoard = nil, nil, nil, nil
+         endTrip()
+         for _, event in ipairs(events) do pcall(frame.UnregisterEvent, frame, event) end
+         return
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -160,8 +259,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2151
-+## Version: 1.5.2152
+-## Version: 1.5.2152
++## Version: 1.5.2153
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
