@@ -2332,7 +2332,9 @@ local function chooseItemStart(q,p,side)
             end
         end
     end
-    return {item=r[1],map=best and best[1],x=best and best[2],y=best and best[3],radius=best and best[4],areas=areas,
+    -- Display metadata only. Keep the original pickup and route authority unchanged.
+    local offer=not best and safe(AT.GetDungeonRecordedOffer,q)
+    return {itemRoleUnknown=offer and offer.item==r[1] or nil,item=r[1],map=best and best[1],x=best and best[2],y=best and best[3],radius=best and best[4],areas=areas,
         sourceKind=best and best[5],source=best and best[6],sourceName=best and best[7],sourceArea=best and best[8],pickup=true}
 end
 local function chooseGiver(q,p,side,fallback,giverOutdoor)
@@ -9998,6 +10000,10 @@ function AT.GetDungeonGuideWalkthrough(q,p,result,dossier)
                 .." Exact position not verified.")
         elseif result and q.confirmed and q.status=="Pick up" and not pickup then
             step("No verified pickup map. Check the quest giver before entering.")
+        elseif area and area.source=="npc_offer_area" and area.recordedDungeon and not pickup and q.dungeonReference then
+            step((q.chain or q.locked) and "Check earlier steps before looking for the recorded NPC."
+                or "Check the recorded NPC area and confirm the offer before entering.")
+        elseif q.giver and q.giver.itemRoleUnknown then step("Confirm the pickup before traveling. The item alone does not verify a start.")
         elseif q.giver and q.giver.pickup then step(when..source..". Use the item to begin the quest.")
         elseif q.giver and q.giver.startReference then step("Possible pickup: "..source..". Confirm the offer before traveling.")
         elseif area and area.source=="npc_offer_area" and q.dungeonReference
@@ -11042,6 +11048,7 @@ startDescription=function(g)
         end
         local what=validName(item) and item or ("item #"..g.item)
         if g.carried then return "In bags: "..what end
+        if g.itemRoleUnknown then return "Associated "..what.."  |  Pickup unverified" end
         if not mapName and validName(g.sourceArea) and (not GetLocale or GetLocale()=="enUS" or GetLocale()=="enGB") then mapName=g.sourceArea end
         if validName(g.sourceName) then
             if g.sourceKind==4 then return "Combine "..g.sourceName.." to make "..what..(mapName and ("  |  "..mapName) or "") end

@@ -178,6 +178,7 @@ function AT.GetDungeonDossierPickupText(g,reason,item)
         end
         return table.concat(lines,"\n")
     elseif reason=="checkingLog" then return "Checking quest log"
+    elseif reason=="associated_item" then return "Associated item recorded. Pickup unverified."
     elseif reason=="item" then return "Item starts this quest. No fixed NPC pickup verified."
     elseif reason=="object" then return "This quest starts at an object. No exact location verified."
     elseif reason=="faction" or reason=="restricted" then return "No pickup verified for this character."
@@ -571,7 +572,10 @@ function AT.GetLevelGuideDungeonQuestDossier(cache,q,place,result,live,focus,rev
     -- Quest Search has already reviewed the apparent item/NPC conflict.
     -- Reuse only its passive area, never a starter, waypoint or live offer.
     local places,g=cache.places,cache.offerArea
-    if g and not item and not live and not restricted and #places==0 and cache.reason=="item"
+    local recorded=not (item or live or restricted) and #places==0 and call(AT.GetDungeonRecordedOffer,node.id)
+    if g and g.recordedDungeon then g=recorded end
+    if g and not item and not live and not restricted and #places==0
+        and (cache.reason=="item" or cache.reason=="missing" and g==recorded and not g.item)
         and node.id==quest and node.status=="not_completed" and q.dungeonReference and not q.held
         and (q.dungeonCatalogState=="unknown" or q.dungeonCatalogState=="locked")
         and not (q.confirmed or q.journeyUnavailable or q.journeyFailed or q.journeyCarriedStartItem
@@ -582,9 +586,10 @@ function AT.GetLevelGuideDungeonQuestDossier(cache,q,place,result,live,focus,rev
         if side and faction==call(UnitFactionGroup,"player") and get(stamp,"level")==call(UnitLevel,"player")
             and side==get(g,"side") and get(g,"quest")==quest and get(g,"owner")==who
             and get(stamp,"guid")==who and rawequal(get(stamp,"owner"),AT.char) and rawequal(get(g,"character"),AT.char)
-            and id(get(g,"actor")) and id(get(g,"item")) and id(get(g,"map"))
+            and id(get(g,"actor")) and (id(get(g,"item")) or g==recorded and cache.reason=="missing")
+            and id(get(g,"map"))
             and text(get(g,"name")) and text(get(g,"area")) and chart(g.map)==g.area and xy(get(g,"x")) and xy(get(g,"y")) then
-            places={{source="npc_offer_area",map=g.map,name=g.name,area=g.area,x=g.x,y=g.y}}
+            places={{source="npc_offer_area",recordedDungeon=g.recordedDungeon,map=g.map,name=g.name,area=g.area,x=g.x,y=g.y}}
         end
     end
     local contactText
@@ -636,7 +641,8 @@ function AT.GetLevelGuideDungeonQuestDossier(cache,q,place,result,live,focus,rev
     end
     local variant=get(place,"id")=="dungeon:blackmaw hold" and get(node,"source")~="archive" and not restricted
         and call(AT.GetQuestCatalogVariantLabel,node.id,node.title) or nil
-    return {id=quest,focus=node.id,node=node,root=root,chain=chain,places=places,reason=cache.reason,variantLabel=variant,
+    return {id=quest,focus=node.id,node=node,root=root,chain=chain,places=places,variantLabel=variant,
+        reason=recorded and recorded.item and cache.reason=="item" and "associated_item" or cache.reason,
         itemStarter=item,recordedContact=contactText,status=status,focusPhase=phase,xp=xp,
         chainEarned=chainEarned,chainEarnedPage=earned and earned.page}
 end

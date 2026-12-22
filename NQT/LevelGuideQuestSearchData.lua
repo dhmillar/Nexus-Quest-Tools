@@ -1418,6 +1418,62 @@ local reviewedNpcItemConflicts={
  [98575]={282346,3143,1411,4208,6838,2,2,2005368425,780499125},
  [99134]={286176,1515,1420,6063,5183,2,2,653491027,1200462842},
 }
+-- Read-only NPC offers and approximate interaction areas. Adapted from
+-- Efficient Games EG Live Link, CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
+-- https://github.com/JIVESCORP/eg-link-output-wowf/tree/36695d3301cdd49d4787ae2cca20547ae95e7a7e/data/wowf/1.60.1.71542
+-- quests.enUS.json joined by ID and title to npcs.json offers, never takes.
+-- An associated startItemId alone does not establish how to start the quest.
+local dungeonOffers={
+ -- title, minimum, area, dungeon, associated item, actor, name, chart, sample X/Y
+ [4771]={"Dawn's Gambit",57,2057,"Scholomance",12368,11035,"Betina Bigglezink",1423,7164,5011},
+ [5466]={"The Lich, Ras Frostwhisper",57,2057,"Scholomance",13752,11286,"Magistrate Marduke",1422,7045,7409},
+ [5263]={"Above and Beyond",55,2017,"Stratholme",nil,11039,"Duke Nicholas Zverenhoff",1423,7161,5015},
+ [5282]={"The Restless Souls",55,2017,"Stratholme",13289,11140,"Egan",1423,1141,2657},
+ [5463]={"Menethil's Gift",57,2017,"Stratholme",13585,11036,"Leonid Barthalomew the Revered",1423,7186,4834},
+}
+function AT.GetDungeonRecordedOffer(q)
+    local w=id(q) and dungeonOffers[q]
+    if not w or call(GetLocale)~="enUS" or type(GetBuildInfo)~="function" then return end
+    local ok,version,b=pcall(GetBuildInfo)
+    if not (ok and plain(version) and version=="1.60.1" and plain(b) and (b=="71542" or b==71542)) then return end
+    local d=field(AT.ForeverLevelGuideQuests,q)
+    local links=call(AT.ForeverDungeonsForQuest,q)
+    local f=call(UnitFactionGroup,"player")
+    local side=f=="Alliance" and 1 or f=="Horde" and 2
+    local owner=player()
+    if not (owner and type(AT.char)=="table" and side and field(d,9)==w[1] and field(d,1)==w[2]
+        and field(d,2)==60 and field(d,3)==w[3] and field(d,4)==81 and field(d,5)=="ffffffffffffffff"
+        and field(links,1)==w[4] and #links==1 and allows(q,side)==true) then return end
+    local function absent(set,key)
+        return plain(set) and type(set)=="table" and plain(set[key]) and set[key]==nil
+    end
+    local db=AT.NQTDB
+    if not (absent(AT.LevelGuideQuestGivers,q) and absent(AT.LevelGuideMoreOffers,q)
+        and absent(field(db,"Starts"),q) and absent(field(db,"ItemStarterWitnesses"),q)
+        and absent(field(db,"QuestSearchTradeCampEvidence"),q) and absent(AT.LevelGuideWorldStartAreas,q)) then return end
+    if w[5] then
+        local item=field(AT.LevelGuideItemStarts,q)
+        local places=field(item,2)
+        if not (field(item,1)==w[5] and absent(item,3) and type(places)=="table" and next(places)==nil
+            and absent(AT.LiveOnlyItemStarterWitnesses,w[5])) then return end
+    elseif not absent(AT.LevelGuideItemStarts,q) then return end
+    local offer={quest=q,title=w[1],actor=w[6],name=w[7],item=w[5],owner=owner,character=AT.char,side=side,
+        recordedDungeon=true}
+    local map=w[8]
+    local info=call(C_Map and C_Map.GetMapInfo,map)
+    local area=caption(field(info,"name"))
+    if area and field(info,"mapID")==map and field(info,"parentMapID")==1415 and field(info,"mapType")==3 then
+        offer.area,offer.map,offer.x,offer.y=area,map,w[9]/10000,w[10]/10000
+    end
+    return offer
+end
+local function previewDungeonOffer(q,row,data)
+    local offer=AT.GetDungeonRecordedOffer(q)
+    if offer and offer.owner==data.owner and offer.title==field(row,"title") then
+        if offer.item then data.itemRoleUnknown=true end
+        if offer.map then data.npcOfferPreview=offer end
+    end
+end
 local function recordedNpcDespiteItem(q,row,side,owner,db,camp,item)
     local w=reviewedNpcItemConflicts[q]
     local locations=field(item,2)
@@ -1553,7 +1609,10 @@ function AT.GetLevelGuideQuestSearchGivers(q,includeObject,includeRecordedContac
     end
     if item or field(db.ItemStarterWitnesses,q) or field(camp,2) then
         data.reason="item"
-        if includeObject==true then data.npcOfferPreview=recordedNpcDespiteItem(q,row,side,data.owner,db,camp,item) end
+        if includeObject==true then
+            data.npcOfferPreview=recordedNpcDespiteItem(q,row,side,data.owner,db,camp,item)
+            if not data.npcOfferPreview then previewDungeonOffer(q,row,data) end
+        end
         return data
     end
     local items=AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q] or {}
@@ -1628,6 +1687,7 @@ function AT.GetLevelGuideQuestSearchGivers(q,includeObject,includeRecordedContac
     end
     if (includeObject==true or includeRecordedContact==true) and data.reason=="missing" and camp==nil then
         data.recordedMissingContact=recordedMissingSearchContact(q,row,side,data.owner,db,noCurrentOffer)
+        if includeObject==true and not data.recordedMissingContact then previewDungeonOffer(q,row,data) end
     end
     return data
 end

@@ -1409,6 +1409,11 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     end
     local function currentObjectScope(object)
         if not object then return end
+        if object.recordedDungeon then
+            local proof=invoke(AT.GetDungeonRecordedOffer,object.quest)
+            if not proof or not proof.map or proof.map~=object.map or proof.area~=object.area
+                or proof.x~=object.x or proof.y~=object.y or proof.actor~=object.actor then return end
+        end
         local side=s(invoke(UnitFactionGroup,"player"))
         local current=side=="Alliance" and 1 or side=="Horde" and 2
         return current==object.side and rawequal(AT.char,object.character)
@@ -1443,7 +1448,8 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         else
             local recorded=data and tab(data.npcOfferPreview)
             if #groups==0 and recorded and recorded.quest==self.selected and recorded.owner==self.character
-                and rawequal(recorded.character,self.owner) and idOf(recorded.actor) and idOf(recorded.item)
+                and rawequal(recorded.character,self.owner) and idOf(recorded.actor)
+                and (idOf(recorded.item) or recorded.recordedDungeon and recorded.item==nil and data.reason=="missing")
                 and idOf(recorded.map) and s(recorded.name) and s(recorded.area)
                 and coordinate(recorded.x) and coordinate(recorded.y) then
                 groups[1]={map=recorded.map,name=recorded.area,options={},index=1,npcOfferPreview=recorded}
@@ -1811,7 +1817,8 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         local actor=self.giverChoice and s(self.giverChoice.name)
         local active=self.giverCharts and self.giverCharts[self.giverChart or 0]
         local npc=active and active.npcOfferPreview
-        clipped(self.chainLegend,npc and ("Item #%d is listed separately; its start role is unverified."):format(npc.item)
+        clipped(self.chainLegend,npc and not npc.item and "Recorded offer. Current availability unverified."
+            or npc and ("Item #%d is listed separately; its start role is unverified."):format(npc.item)
             or active and active.objectPreview and pickupAreaLabel or actor and ("Verified giver: "..actor) or "",self.rightW-22)
     end
     local function foreignNativeDisplay(self,active,choice,old,empty,cold)
@@ -2044,6 +2051,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             clipped(location,"Recorded NPC offer: "..itemContact,w-20)
         else
             location:SetText(choice and choice.name or (#options>0 and ("Choose a giver (%d)"):format(#options)
+                or data and data.itemRoleUnknown and "Item listed. Pickup unverified."
                 or self.selected and (giverWhy[data and data.reason] or giverWhy.missing) or "Select a quest"))
         end
         paintRecordedGiverName(self,itemContact)
