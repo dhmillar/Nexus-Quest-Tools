@@ -55,7 +55,7 @@ local function bind(t,first)
         and rawequal(t.road,AT.GetRoadWalkingAPI)
         and t.char and not t.char.townServicePin and t.db and t.db.enabled~=false and t.db.showQuestRoute~=false
         and OpenMap==nil and OpenMapAPI==nil and MapWiseAPI==nil,"sw_stale")
-    requireTrue(terrain and rawequal(t.terrain,terrain) and terrain.current(),"sw_stale")
+    requireTrue(terrain and t.key==terrain.key and rawequal(t.terrain,terrain) and terrain.current(),"sw_stale")
     check(C_Map,api)
     check(_G,globals)
     check(AT,readers)
@@ -159,7 +159,7 @@ end
 -- Offline verification compared every eligible directed edge, height and
 -- endpoint to build 71542. These checks identify only the existing NQT
 -- input, which remains in its original attributed world data file.
-local function loadTile()
+local function loadReleased315()
     if terrain then requireTrue(terrain.current(),"sw_stale");return end
     local atlas=AT.NQTDB
     local worlds=atlas.RouteWorlds
@@ -206,6 +206,82 @@ local function loadTile()
     end
     requireTrue(count==1182,"sw_stale")
     nodes,stacked,terrain=points,layers,{current=current}
+end
+
+-- Added local charts. One tile per solve. No off-tile neighbor access.
+local extra={[314]={-8910,-8540,310,533,7932,1927945895,1092297258,382071160,341479537,"111111111111111111111111111111111111111111111111111111111111111111111111111111111",261},[338]={-8533,-8220,534,870,10296,2103921048,1469425998,1662412415,1574613197,"111111111111111111111111111111111111111111111111111111111111111111111111111111111",448}}
+local stamp="NQT-71542-local-194f61fc3d2fb31bbba2b227b5e84d43c80e2f25c78286770df164a6176eb64f"
+local function inside(r,x,y,inset)
+    return x>=r[1]+inset and x<=r[2]-inset and y>=r[3]+inset and y<=r[4]-inset
+end
+local function chartFits(t)
+    return abs(t.w-1737.5)<=.1 and abs(t.h-1158.34)<=.1
+        and abs(t.north+7995.83)<=.1 and abs(t.west-1722.92)<=.1
+        and abs(t.north-t.h+9154.17)<=.1 and abs(t.west-t.w+14.584)<=.1
+end
+local function loadTile(t)
+    local x,y,z,world=UnitPosition("player")
+    requireTrue(normal(x) and normal(y) and normal(z) and normal(world) and world==0,"sw_floor")
+    local tx,ty=floor(x/step/67),floor(y/step/67)
+    requireTrue(tx>=-30 and tx<12 and ty>=-14 and ty<9,"sw_range")
+    local key=(tx+30)*23+(ty+14)+1
+    local r=extra[key]
+    requireTrue(key==315 or (r and inside(r,x,y,0)),"sw_range")
+    if terrain and terrain.key~=key then nodes,stacked,terrain=nil,nil,nil end
+    t.key=key
+    if key==315 then
+        baseX,baseY=-17*67,67
+        loadReleased315()
+        terrain.key=315
+        t.revision="NQT-71542-0-315-2133"
+        return
+    end
+    t.revision=stamp.."-"..key
+    if terrain then requireTrue(terrain.current(),"sw_stale");return end
+    local atlas=AT.NQTDB
+    local worlds=atlas.RouteWorlds
+    local D=worlds[0]
+    local tiles=D.tiles
+    local packed=tiles[key]
+    local decode=AT.DecodeStormwindLocal
+    local function current()
+        return rawequal(atlas,AT.NQTDB) and rawequal(worlds,atlas.RouteWorlds) and rawequal(D,worlds[0])
+            and rawequal(tiles,D.tiles) and packed==tiles[key] and rawequal(decode,AT.DecodeStormwindLocal)
+            and D.world==0 and D.codec=="nq1" and D.navigationBuild==71139 and D.cells==67
+            and D.nx==42 and D.ny==23 and D.tx==-30 and D.ty==-14
+            and D.endpointFlags2==true and D.layerTransit==true and D.centerline==true
+    end
+    local function matches(data,a,b)
+        local p,q=0,0
+        for i=1,#data do
+            local c=data:byte(i)
+            p,q=(p*131+c)%2147483647,(q*257+c)%2147483647
+        end
+        return p==a and q==b
+    end
+    requireTrue(current() and type(packed)=="string" and #packed==r[5]
+        and matches(packed,r[6],r[7]),"sw_stale")
+    local bytes=decode(D,key,packed)
+    requireTrue(type(bytes)=="string" and #bytes==4489*3 and current()
+        and matches(bytes,r[8],r[9]),"sw_stale")
+    local points,layers,count={},{},0
+    baseX,baseY=tx*67,ty*67
+    for i=0,4488 do
+        local mask,l,h=bytes:byte(i*3+1,i*3+3)
+        if mask>0 then
+            local v=l+256*h
+            if v>=32768 then v=v-65536 end
+            local block=floor(i/67/8)*9+floor(i%67/8)+1
+            local a,b=center(i)
+            if v%2==1 then layers[i]=true
+            elseif v%4==0 and r[10]:byte(block)==49 and inside(r,a,b,4) then
+                points[i]={v/2,mask}
+                count=count+1
+            end
+        end
+    end
+    requireTrue(count==r[11] and current(),"sw_stale")
+    nodes,stacked,terrain=points,layers,{current=current,key=key}
 end
 
 local questKeys={"GetNextWaypointForMap","GetNextWaypoint","IsOnQuest","ReadyForTurnIn","IsFailed","GetQuestObjectives"}
@@ -270,7 +346,7 @@ local function linked(i,k)
     local b=nodes[j]
     if not (a and b and abs(i%67-j%67)<=1 and abs(a[1]-b[1])<=2) then return false end
     if floor(a[2]/bit[k])%2~=1 or floor(b[2]/bit[back[k]])%2~=1 then return false end
-    if k<=4 or a[2]==255 and b[2]==255 then return true end
+    if k<=4 or terrain.key==315 and a[2]==255 and b[2]==255 then return true end
     -- Additional diagonals have a reciprocal diagonal AND all four
     -- cardinal sides. Both complete sets were checked against 71542.
     local p,q=cornerX[k],cornerY[k]
@@ -338,7 +414,7 @@ local function solve(t,start,goal,owner,e,u,v,first,last)
     requireTrue(prev[goal],"sw_range")
     local ids,i={},goal
     while i do table.insert(ids,1,i); i=prev[i] end
-    local path={sw71542=true,swQuest=t.quest,navVersion="NQT-71542-0-315-2133",waypoints={},cumulativeYards={},roadAware=false,yards=0}
+    local path={sw71542=true,swQuest=t.quest,navVersion=t.revision,waypoints={},cumulativeYards={},roadAware=false,yards=0}
     local exact={}
     for n,j in ipairs(ids) do
         local x,y=center(j)
@@ -364,7 +440,7 @@ end
 local function verify(t,r,x,y,z,project)
     local path=r.path
     requireTrue(path.sw71542==true and path.swQuest==t.quest and path.roadAware==false
-        and path.navVersion=="NQT-71542-0-315-2133" and #path.waypoints==#r.exact
+        and path.navVersion==t.revision and #path.waypoints==#r.exact
         and path.swApproach==r.approach
         and #path.cumulativeYards==#r.exact and path.yards==r.exact[#r.exact].cost,"sw_stale")
     local fit=false
@@ -396,8 +472,13 @@ local function read(from,w,h,expected,target)
     local W,H=t.GetMapWorldSize(map)
     requireTrue(normal(W) and normal(H) and W==t.w and H==t.h and (not from or w==W and h==H))
     confirmAssignment(t)
+    if t.key~=315 then requireTrue(chartFits(t),"sw_chart") end
     local x,y,z=body(t,from)
     local px,py=chart(t,u,v)
+    if t.key~=315 then
+        local r=extra[t.key]
+        requireTrue(r and inside(r,x,y,0) and inside(r,px,py,0),"sw_range")
+    end
     local goal=cell(px,py)
     local start=cell(x,y)
     local r=held
@@ -441,7 +522,7 @@ local function begin(quest,epoch)
         t.retired,t.targets,t.source=AT.IsCompletedNativeQuestObjectivePoint,AT.GetFocusedQuestRouteTargets,AT.GetQuestNavigationID
         for _,key in ipairs(questKeys) do t[key]=t.log[key] end
     end
-    loadTile()
+    loadTile(t)
     t.terrain=terrain
     calibrate(t)
     lease=t

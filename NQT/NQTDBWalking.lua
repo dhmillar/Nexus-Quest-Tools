@@ -222,6 +222,12 @@ local function bits(D,x,y)
 end
 -- The build-specific reader receives the existing immutable tile bytes.
 -- It never changes eligible(), other worlds or the bundled provider.
+function AT.DecodeStormwindLocal(D,key,tile)
+    if D and D.world==0 and D.codec=="nq1" and D.cells==67 and (key==314 or key==338) and D.tiles[key]==tile then
+        return decoded(D,key,tile)
+    end
+end
+
 function AT.DecodeStormwind315(D,tile)
     if D and D.world==0 and D.codec=="nq1" and D.cells==67 and D.tiles[315]==tile then
         return decoded(D,315,tile)
