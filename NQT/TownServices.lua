@@ -321,6 +321,12 @@ AT.GetTownServiceContext=townContext
 local query
 local emptyServices={} -- Reuse while position is unavailable; do not redraw on every poll.
 local observedMerchants,merchantOrder={},{}
+-- Only observations made in this session can attest to the player's
+-- position at a merchant. Keep this private, including across list copies.
+local merchantRows=setmetatable({},{__mode="k"})
+local function rememberMerchant(source,row)
+    if source.map==1453 and source.merchantSample then merchantRows[row]=source end
+end
 local function queryServices(observeMap,bindChart)
     local bestMap,capital,_,_,px,py,instance,map,missing,directZone=player(observeMap,bindChart)
     if not finite(map) or instance or not capital and not px then
@@ -373,6 +379,7 @@ local function queryServices(observeMap,bindChart)
         if not capital and not x0 and (not d or d>1800) then return end
         if not capital and d and d>1800 then return end
         local result={map=r.map,id=r.id,x=r.x,y=r.y,name=r.name,role=r.role,group=r.group,distance=d,rank=rank or math.huge,repairBuild=r.repairBuild,merchantBuild=r.merchantBuild}
+        rememberMerchant(r,result)
         carryTrainerType(r,result,faction)
         local function collect(kind)
             local rows=lists[kind] or {};lists[kind]=rows
@@ -631,6 +638,7 @@ local function searchTownServices(role,group,single,receipt)
         local shownGroup=specialty and (clean(r.group)==specialty and r.group or specialty) or r.group
         local row={map=r.map,id=r.id,name=r.name,role=r.role,group=shownGroup,
             x=r.x,y=r.y,rank=distance,localOnly=localOnly or nil,trainerBuild=r.trainerBuild,repairBuild=r.repairBuild,merchantBuild=r.merchantBuild,specialty=specialty}
+        rememberMerchant(r,row)
         carryTrainerType(r,row,faction)
         if trainerSearchRoles[role] and finite(r.id) and r.id>0 then
             -- Multiple data samples of the same NPC are not multiple people.
@@ -813,6 +821,77 @@ function AT.GetConfirmedTownServiceNativeWaypoint()
 end
 local render
 local merchantObserver,lastMerchant
+local clickToken,merchantPin={},nil
+local stockMaps,stockPoint=C_Map,UiMapPoint
+local stockSet,stockGet,stockHas,stockCan=stockMaps and stockMaps.SetUserWaypoint,stockMaps and stockMaps.GetUserWaypoint,
+    stockMaps and stockMaps.HasUserWaypoint,stockMaps and stockMaps.CanSetUserWaypointOnMap
+local stockMake=stockPoint and stockPoint.CreateFromCoordinates
+local epoch,confirmed,service,guide=AT.GetSignedOverviewPinEpoch,AT.GetConfirmedTownServiceNativeWaypoint,
+    AT.GetTownServiceWaypoint,AT.GetLevelGuideRoutePoint
+local guid,body,build,sideAPI,clock=UnitGUID,UnitPosition,GetBuildInfo,UnitFactionGroup,GetTime
+local function scope()
+    return rawequal(stockMaps,C_Map) and rawequal(stockPoint,UiMapPoint) and stockPoint
+        and rawequal(stockMake,stockPoint.CreateFromCoordinates) and rawequal(stockSet,C_Map.SetUserWaypoint)
+        and rawequal(stockGet,C_Map.GetUserWaypoint) and rawequal(stockHas,C_Map.HasUserWaypoint)
+        and rawequal(stockCan,C_Map.CanSetUserWaypointOnMap) and rawequal(epoch,AT.GetSignedOverviewPinEpoch)
+        and rawequal(confirmed,AT.GetConfirmedTownServiceNativeWaypoint) and rawequal(service,AT.GetTownServiceWaypoint)
+        and rawequal(guide,AT.GetLevelGuideRoutePoint) and rawequal(guid,UnitGUID) and rawequal(body,UnitPosition)
+        and rawequal(build,GetBuildInfo) and rawequal(sideAPI,UnitFactionGroup) and rawequal(clock,GetTime)
+        and OpenMap==nil and OpenMapAPI==nil and MapWiseAPI==nil
+end
+local function sampleMerchant(rows)
+    local version,b=build()
+    if version~="1.60.1" or b~="71542" and b~=71542 or not scope() or sideAPI("player")~="Alliance"
+        or stockMaps.GetBestMapForUnit("player")~=1453 or IsInInstance()~=false or IsIndoors()~=false
+        or IsSwimming()~=false or IsFlying()~=false or IsFalling()~=false or UnitOnTaxi("player")~=false
+        or UnitInVehicle("player")~=false or UnitIsDeadOrGhost("player")~=false or InCombatLockdown()~=false then return end
+    local a,b,z,world=body("player")
+    local who,at=guid("player"),clock()
+    if not (finite(a) and finite(b) and finite(z) and finite(world) and world==0 and plain(who)
+        and type(who)=="string" and who~="" and finite(at) and AT.char and AT.db) then return end
+    for _,r in ipairs(rows) do
+        r.merchantSample={rows=rows,owner=AT.char,db=AT.db,who=who,a=a,b=b,z=z,at=at}
+    end
+end
+local function exact(p,x,y) return p and p.map==1453 and p.x==x and p.y==y end
+local function prepareMerchant(r,marker)
+    local src=merchantRows[r]
+    local sample=src and src.merchantSample
+    if not sample or not scope() or tracked or ownedNative or AT.char.townServicePin~=nil
+        or guide()~=nil or stockHas()~=false or stockGet()~=nil or stockCan(1453)~=true then return end
+    local _,prior=epoch()
+    local x,y=marker.position:GetXY()
+    local id,role=r.id,r.role
+    if not (finite(prior) and marker.uiMapID==1453 and exact(r,x,y) and finite(id) and id>0
+        and (role=="vendor" or role=="repair")) then return end
+    local function current()
+        local shop,now=observedMerchants[id],clock()
+        return scope() and finite(now) and now>=sample.at and now<sample.at+120
+            and shop and rawequal(shop.rows,sample.rows) and rawequal(src.merchantSample,sample)
+            and src.faction==1 and src.id==id and src.role==role and exact(src,x,y)
+            and rawequal(sample.owner,AT.char) and rawequal(sample.db,AT.db) and guid("player")==sample.who
+            and sideAPI("player")=="Alliance" and guide()==nil
+    end
+    if not current() then return end
+    return function(w)
+        local _,e=epoch()
+        local saved,native=AT.char.townServicePin,ownedNative
+        -- Require the update to have occurred within this actual setter.
+        -- Never adopt a later same-position placement on speculation.
+        if e~=prior+1 or not exact(native,x,y) or not exact(saved,x,y) or not exact(w,x,y) then return end
+        return function(pin,revision)
+            if revision==e and not settingWaypoint and rawequal(w,tracked) and rawequal(saved,pin)
+                and rawequal(native,ownedNative) and exact(saved,x,y) and exact(native,x,y)
+                and exact(w,x,y) and exact(w.stock,x,y) and not w.nativeUpdatePending and current()
+                and rawequal(confirmed(),w) and rawequal(w,tracked) and rawequal(pin,AT.char.townServicePin) then
+                return sample.a,sample.b,sample.z,x,y
+            end
+        end
+    end
+end
+if AT.BindSWMerchant then
+    AT.BindSWMerchant(function() return merchantPin end)
+end
 local function observeMerchant()
     if not AT.db or AT.db.enabled==false then return end
     local guid=call(UnitGUID,"npc")
@@ -837,6 +916,7 @@ local function observeMerchant()
     end
     add("vendor")
     if repair or old and old.repair then add("repair");repair=true end
+    if map==1453 and faction==1 then call(sampleMerchant,rows) end
     observedMerchants[npcID]={rows=rows,repair=repair}
     lastMerchant={id=npcID,repair=repair}
     query=nil
@@ -854,6 +934,7 @@ local function initMerchantObserver()
     end)
 end
 local function stopTrack(clearNative)
+    merchantPin=nil
     tracked=nil
     local current=nativeWaypoint()
     if clearNative and ownedPin(current) then
@@ -908,6 +989,12 @@ local function watchArrival(w)
         if call(IsInInstance)==true then stopTrack(false);return end
         if w.nativeUpdatePending then AT.GetTownServiceWaypoint() end
         local distance=not w.nativeUpdatePending and townDistance(w) or nil
+        -- XY proximity cannot certify a floor or authorize clearing a
+        -- Stormwind bookmark, even after the route or its receipt expired.
+        if w.map==1453 and distance and distance<=8 then
+            local version,b=call(GetBuildInfo)
+            if not version or not b or version=="1.60.1" and (b=="71542" or b==71542) then distance=nil end
+        end
         local arrived=not w.nativeUpdatePending and AT.WaypointArrivalReached and AT.WaypointArrivalReached(w,distance)
         local owner=arrived and stockServiceArrivalOwner(w)
         if owner then
@@ -930,15 +1017,22 @@ local function watchArrival(w)
     after(arrivalPeriod,tick)
 end
 
-function AT.TrackTownService(r)
+function AT.TrackTownService(r,token)
     if type(r)~="table" or not point(r.map,r.x,r.y) or call(IsInInstance)==true then return false end
     local api=_G.UiMapPoint or _G.MapPoint
     local oldNative=nativeWaypoint()
+    local fresh=token==clickToken and r.map==1453 and not oldNative and AT.char
+        and AT.char.townServicePin==nil and ownedNative==nil and tracked==nil
     local priorOwner=ownedPin(oldNative)
     settingWaypoint=true
+    merchantPin=nil
+    local finish
     local marker=call(api and api.CreateFromCoordinates,r.map,r.x,r.y)
     if marker and not same(r,oldNative) and call(C_Map and C_Map.CanSetUserWaypointOnMap,r.map)~=false then
-        call(C_Map and C_Map.SetUserWaypoint,marker)
+        if fresh then finish=call(prepareMerchant,r,marker) end
+        if finish then
+            if not pcall(stockSet,marker) then finish=nil end
+        else call(C_Map and C_Map.SetUserWaypoint,marker) end
     end
     local native=nativeWaypoint()
     if not same(r,native) and same(priorOwner,native) then
@@ -948,6 +1042,7 @@ function AT.TrackTownService(r)
     if same(priorOwner,native) or (same(r,native) and not same(oldNative,native)) then saveNativeOwner(native)
     else saveNativeOwner(nil) end
     tracked={map=r.map,x=r.x,y=r.y,name=r.name}
+    if finish then merchantPin=call(finish,tracked) end
     if same(r,native) then call(C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint,true) end
     tracked.stock=native
     settingWaypoint=nil
@@ -1238,7 +1333,7 @@ local function renderResultRows()
                     local enabled=call(self.IsEnabled,self)
                     if enabled==true and call(UnitOnTaxi,"player")==true then return end
                 end
-                AT.TrackTownService(self.result)
+                AT.TrackTownService(self.result,clickToken)
             end);resultButtons[i]=b
             b:SetHeight(36)
             b.title:ClearAllPoints();b.title:SetPoint("TOPLEFT",7,-5)

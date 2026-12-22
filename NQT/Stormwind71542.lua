@@ -42,6 +42,13 @@ local readers={"GetWalkingNavigationID","GetSelectedUserWaypoint","GetSignedOver
     "GetBundledWalkingAPI","GetFocusedQuestWalkingPath","GetWaypointPlayerCoordinates","GetWalkingTravelSuspension",
     "DecodeStormwind315","WalkSW71542","CheckSW71542","RevokeStationaryNativePinHold","GetNativeUserWaypoint",
     "DoesPublishedWaypointMatch","RenderWorldQuestRoute","RefreshQuestRoute"}
+-- TownServices binds once during addon loading. A persisted pin alone
+-- cannot grant a route, nor can a local service or another pin producer.
+local merchantReader
+function AT.BindSWMerchant(reader)
+    if not merchantReader and type(reader)=="function" then merchantReader=reader end
+    AT.BindSWMerchant=nil
+end
 local function bind(t,first)
     local function check(obj,keys)
         for _,key in ipairs(keys) do
@@ -53,8 +60,15 @@ local function bind(t,first)
         and rawequal(t.atlas,AT.NQTDB) and t.atlas and t.hazards and rawequal(t.hazards,t.atlas.FactionSettlementHazards)
         and t.regions and rawequal(t.regions,t.hazards[0]) and #t.regions>0
         and rawequal(t.road,AT.GetRoadWalkingAPI)
-        and t.char and not t.char.townServicePin and t.db and t.db.enabled~=false and t.db.showQuestRoute~=false
+        and t.char and rawequal(t.service,t.char.townServicePin) and t.db and t.db.enabled~=false and t.db.showQuestRoute~=false
         and OpenMap==nil and OpenMapAPI==nil and MapWiseAPI==nil,"sw_stale")
+    if t.service~=nil or merchantReader and merchantReader() then
+        requireTrue(t.quest==-1 and type(t.merchant)=="function" and rawequal(t.merchant,merchantReader()),"sw_stale")
+        local x,y,z,u,v=t.merchant(t.service,t.epoch)
+        requireTrue(normal(x) and normal(y) and normal(z) and normal(u) and normal(v),"sw_stale")
+        t.mu,t.mv=u,v
+        t.mx,t.my,t.mz=x,y,z
+    end
     requireTrue(terrain and t.key==terrain.key and rawequal(t.terrain,terrain) and terrain.current(),"sw_stale")
     check(C_Map,api)
     check(_G,globals)
@@ -338,6 +352,7 @@ local function ownership(t,r)
     local u,v=xy(native.position,true)
     requireTrue(native.uiMapID==map and u==p.x and v==p.y and (not r or rawequal(owner,r.owner)
         and e==r.e and u==r.u and v==r.v),"sw_pin")
+    if t.service then requireTrue(t.mu==u and t.mv==v,"sw_pin") end
     return owner,e,u,v
 end
 local delta={-67,67,1,-1,68,-68,66,-66}
@@ -508,6 +523,9 @@ local function read(from,w,h,expected,target)
         r.px,r.py=px,py
     end
     local endpt=r.exact[#r.exact]
+    if t.service then
+        requireTrue(distance(t.mx-px,t.my-py)<=.12 and abs(t.mz-endpt[3])<=1.5,"sw_floor")
+    end
     requireTrue(r.goal==goal and r.px==px and r.py==py
         and distance(px-endpt[1],py-endpt[2])<=(r.approach or .12),"sw_blocked")
     if from then
@@ -526,6 +544,8 @@ end
 local function begin(quest,epoch)
     local t={maps=C_Map,char=AT.char,db=AT.db,atlas=AT.NQTDB,road=AT.GetRoadWalkingAPI,residue=0,
         at=GetTime(),quest=quest,epoch=epoch}
+    t.service=t.char and t.char.townServicePin
+    if t.service~=nil and merchantReader then t.merchant=merchantReader() end
     t.last,t.hazards=t.at,t.atlas.FactionSettlementHazards
     t.regions=t.hazards and t.hazards[0]
     if quest>0 then
