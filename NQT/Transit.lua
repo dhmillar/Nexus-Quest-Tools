@@ -321,7 +321,7 @@ local function rememberStormwindSamples()
         local chain,rides=field(row,"chain"),field(row,"rides")
         if positiveID(land) and field(row,"pooled")==true and positiveID(rides)
             and type(chain)=="string" and #chain>0 and #chain<=1024 then
-            samples[land]={row=row,chain=chain,rides=rides}
+            samples[land]={row=row,chain=chain,rides=rides,seconds=field(row,"seconds")}
         end
     end
     return samples
@@ -345,8 +345,31 @@ local function stormwindBoardReaders()
         UnitOnTaxi,InCombatLockdown,UnitInVehicle,UnitIsDeadOrGhost,TaxiFrame.IsVisible,issecretvalue,
         AT.IsKnownCrossingCapital,AT.GetTravelAdvicePoints)
 end
+-- A city-only opening is not a flight list. Remember just a single
+-- corroborated current master while waiting for the existing parent retry.
+local function cityMaster(result,origin,state)
+    if not stormwindSamples or result.id~=2 or result.map~=1453 or origin.map~=1453
+        or not result.isStop or #result.rows~=1 or #result.land~=0 or buildEpoch()~="71542"
+        or not taxiFlag(GetBuildInfo,"1.60.1") or not taxiFlag(UnitFactionGroup,"Alliance","player")
+        or field(result.info,"mapID")~=1453 or field(result.info,"parentMapID")~=1415
+        or field(result.info,"mapType")~=3 or not taxiFlag(TaxiFrame and TaxiFrame.IsVisible,true,TaxiFrame)
+        or OpenMap~=nil or OpenMapAPI~=nil or MapWiseAPI~=nil then return end
+    local row=result.rows[1]
+    local slot=field(row,"slotIndex")
+    local p=result.current
+    local gap=distance(origin,p)
+    if not positiveID(slot) or slot>512 or not gap or gap>40 or field(row,"state")~=state.Current
+        or not taxiFlag(TaxiNodeGetType,"CURRENT",slot) or not taxiFlag(TaxiNodeName,p.name,slot) then return end
+    local places,duplicates=discovered(result.map,true,1024)
+    local master=places[result.id]
+    if not master or not duplicates or duplicates[result.id] or master.name~=p.name
+        or (distance(master,p) or math.huge)>.10 then return end
+    local w,x,y=fromMap(p.map,p)
+    if w==0 then return {point=p,slot=slot,x=x,y=y} end
+end
 local function capture()
     liveBoard=nil
+    local city,emptyParent
     if not transitEnabled() then return false end
     local state=Enum and Enum.FlightPathState
     local m=C_Map
@@ -419,6 +442,11 @@ local function capture()
             else for _,id in ipairs(contents) do if id~=current.id then land[#land+1]=id end end end
             result={id=current.id,map=map,land=land,current=current,isStop=currentIsStop,rows=rows,info=mapInfo}
         end
+        if result and result.map==1453 and result.id==2 and map==1453 then
+            city=safe(cityMaster,result,origin,state)
+        elseif city and map==1415 and field(mapInfo,"mapID")==1415 and field(mapInfo,"mapType")==2 then
+            emptyParent=ordinary(rows) and (rows==nil or type(rows)=="table" and next(rows)==nil)
+        end
         map=field(mapInfo,"parentMapID")
     end
     if not result then return false end
@@ -448,11 +476,19 @@ local function capture()
                         terminalEpoch=not scoped and num(epoch) and epoch or nil,openScope=scoped or nil,
                         swReaders=stormwindSamples and not scoped and result.id==2 and result.map==1415
                             and buildEpoch()=="71542" and safe(stormwindBoardReaders) or nil}
+                    if city and emptyParent and result.map==1453 and not scoped and world==0 and num(epoch) then
+                        local owner=safe(AT.GetSignedOverviewPinEpoch)
+                        if owner and owner.epoch==epoch and epoch>0 and rawequal(owner.owner,AT.char) then
+                            manualBoardOpening.city=city
+                            manualBoardOpening.pinOwner=owner
+                            manualBoardOpening.swReaders=safe(stormwindBoardReaders)
+                        end
+                    end
                 end
             end
         end
     end
-    liveBoard={id=result.id,map=result.map,generation=openGeneration,known=known,
+    liveBoard={id=result.id,map=result.map,generation=openGeneration,known=known,city=city,
         faction=safe(UnitFactionGroup,"player"),character=AT.char,build=buildEpoch(),alternative=alternative}
     safe(AT.InvalidateTravelAdvice)
     return true
@@ -3536,6 +3572,15 @@ local function stormwindBoardCue()
         or faction.Alliance==faction.Horde or faction.Alliance==faction.Neutral or faction.Horde==faction.Neutral then return end
     local snapshot=currentTaxiSnapshot()
     if not snapshot or snapshot.alternate or snapshot.map~=1415 or snapshot.board~=2 then return end
+    local initial=receipt.city
+    if initial then
+        local active=board.city
+        if not active or not rawequal(owner,receipt.pinOwner) or active.slot~=initial.slot
+            or snapshot.slots[board.id]~=initial.slot
+            or (active.x-initial.x)^2+(active.y-initial.y)^2>.10^2
+            or not sameTaxiPose(initial.point,active.point,0,receipt.bodyX,receipt.bodyY)
+            or not sameTaxiPose(initial.point,snapshot.current,0,receipt.bodyX,receipt.bodyY) then return end
+    end
     local choice=flightAdvice(origin,goal,true,snapshot)
     if not choice or choice.stage~="choose_flight" or choice.board.id~=board.id then return end
     local land=choice.land.id
@@ -3567,12 +3612,45 @@ local function stormwindBoardCue()
     local G,H=contains(goal)
     local L,M=contains(choice.land)
     if G~=gx or H~=gy or L~=lx or M~=ly or not current() or record(land)~=expected then return end
+    if initial then
+        -- This receipt can refresh only the exact independently read slot.
+        -- A subsequent negative cue, even on the same screen, revokes it.
+        local proof=receipt.flight
+        if not proof then
+            local sample=stormwindSamples[land]
+            local function valid()
+                if not rawequal(manualBoardOpening,receipt) or receipt.generation~=openGeneration
+                    or not transitEnabled() or not rawequal(receipt.character,AT.char)
+                    or OpenMap~=nil or OpenMapAPI~=nil or MapWiseAPI~=nil or AT.char.townServicePin
+                    or buildEpoch()~="71542" or not taxiFlag(GetBuildInfo,"1.60.1") then return end
+                local list=stormwindBoardReaders()
+                if not list then return end
+                for k,v in pairs(receipt.swReaders) do if not rawequal(v,list[k]) then return end end
+                local raw=AT.GetNativeUserWaypoint()
+                local active,e=AT.GetSignedOverviewPinEpoch()
+                return rawequal(active,owner) and e==epoch and checkedPoint(raw)
+                    and raw.map==receipt.map and raw.x==receipt.x and raw.y==receipt.y
+                    and taxiFlag(m.HasUserWaypoint,true) and record(land)==expected
+                    and num(sample.seconds) and field(sample.row,"seconds")==sample.seconds
+            end
+            proof={map=board.map,from=board.id,to=land,slot=snapshot.slots[land],chain=expected,
+                sample=sample.row,valid=valid}
+            receipt.flight=proof
+            safe(AT.SettleLateFlightBoard,proof)
+            if not current() or record(land)~=expected or not rawequal(button,liveLandingButton(choice.land,snapshot))
+                or not taxiFlag(button.IsEnabled,true,button) then return end
+        end
+        if proof.to==land and proof.slot==snapshot.slots[land] and proof.chain==expected then
+            proof.seen=safe(GetTime)
+        end
+    end
     local transfer=#via>0 and " via "..table.concat(via,", ") or ""
     if #transfer>120 then transfer=" ("..(#chain-1).." legs)" end
     return "Flight option: "..directory[land].name..transfer..". Walking route unavailable.",button
 end
 
 local function updateTaxiCue()
+    if manualBoardOpening and manualBoardOpening.flight then manualBoardOpening.flight.seen=nil end
     local prior=readyQuestFlight
     if prior then
         -- If this existing refresh loses the confirmed route, discard

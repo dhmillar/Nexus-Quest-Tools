@@ -499,7 +499,9 @@ local function exactObservedChain(slots, originSlot, lastSlot, legs, legRows)
     return table.concat(chain, ">"), total and minutes(total) and total or nil
 end
 
-local function snapshot()
+local coldBoard
+local function snapshot(opening,expected)
+    coldBoard=nil
     -- An incomplete refresh cannot prove a slot belongs to the old board.
     -- A real TAXIMAP_CLOSED receipt is handled separately by take().
     current = nil
@@ -507,7 +509,13 @@ local function snapshot()
     local map = safe(getMap, FlightMapFrame)
     if not id(map) then map = safe(GetTaxiMapID) end
     if not id(map) or type(C_TaxiMap) ~= "table" then return end
+    if expected and expected.map~=map then return end
     local list = safe(C_TaxiMap.GetAllTaxiNodes, map)
+    if opening and currentBuild and NQT.char and (list==nil or type(list)=="table" and next(list)==nil) then
+        coldBoard={map=map,api=C_TaxiMap,reader=C_TaxiMap.GetAllTaxiNodes,character=NQT.char,
+            side=faction(),at=clock(),view=TaxiFrame,settings=NQT.db}
+        return
+    end
     if type(list) ~= "table" then return end
     local slots, origin, originName, originSlot, seen = {}, nil, nil, nil, {}
     local nodesSeen, duplicateNode = {}, false
@@ -543,7 +551,8 @@ local function snapshot()
         and NQT.ForeverTaxiLegEstimates and NQT.ForeverTaxiLegEstimates[build]
     if not (legRows and legRows[origin]) then legRows = nil end
     for slot, dst in pairs(slots) do
-        if dst.id ~= origin and (dst.state == 1 or safe(TaxiNodeGetType, slot) == "REACHABLE") then
+        if (not expected or slot==expected.slot) and dst.id ~= origin
+            and (dst.state == 1 or safe(TaxiNodeGetType, slot) == "REACHABLE") then
             local n = safe(GetNumRoutes, slot)
             if id(n) and n <= 32 then
                 if currentBuild then
@@ -579,7 +588,37 @@ local function snapshot()
             dst.reachable = true
         end
     end
-    current = { origin = origin, originName = originName, slots = slots, at = clock() }
+    local observed = { origin = origin, originName = originName, slots = slots, at = clock() }
+    if expected then return observed end
+    current=observed
+end
+
+-- The secure post-hook may run after the taxi map has closed. Only a
+-- previously empty opening may take this one extra read, while still open.
+-- The countdown independently reconstructs the actual directed itinerary.
+local function sameLateBoard(c,p)
+    return currentBuild and c.side and faction()==c.side and c.map==p.map
+        and rawequal(c.character,NQT.char) and rawequal(c.api,C_TaxiMap)
+        and rawequal(c.reader,C_TaxiMap.GetAllTaxiNodes) and rawequal(c.view,TaxiFrame)
+        and rawequal(c.settings,NQT.db) and safe(p.valid)==true
+        and p.sample.pooled==true and p.sample.chain==p.chain and minutes(p.sample.seconds)
+end
+function NQT.SettleLateFlightBoard(p)
+    local c,t=coldBoard,clock()
+    if not c or not boardOpen or current or not listening or not enabled() or pending or trip or dormant
+        or not t or not c.at or t<c.at or t-c.at>1.5 or not sameLateBoard(c,p) then return end
+    local observed=snapshot(false,p)
+    local dst=observed and observed.slots[p.slot]
+    if not (dst and dst.reachable and dst.id==p.to and observed.origin==p.from and dst.chain==p.chain
+        and rawequal(dst.pooled,p.sample) and boardOpen and not current and sameLateBoard(c,p)) then return end
+    observed.slots={[p.slot]=dst}
+    observed.opening,observed.proof=c,p
+    current=observed
+end
+local function freshLateFlight(map)
+    local p,t=map.proof,safe(GetTime)
+    return type(t)=="number" and type(p.seen)=="number" and t>=p.seen and t-p.seen<=1.5
+        and sameLateBoard(map.opening,p)
 end
 
 -- Only an explicit request with missing board evidence or an observed
@@ -615,6 +654,7 @@ local function take(slot)
     if boardOpen~=false and (not current or not current.closed) then snapshot() end
     local map = current
     if not map or not map.at or t < map.at or (map.closed and (t < map.closed or t - map.closed > 1.5)) then return waitForRide(t) end
+    if map.proof and safe(freshLateFlight,map)~=true then return waitForRide(t) end
     local dst = map.slots[slot]
     if not (dst and dst.reachable and dst.id ~= map.origin) then return waitForRide(t) end
     local side = faction()
@@ -678,11 +718,11 @@ frame:SetScript("OnEvent", function(_, event)
             pending.cancelled=true
             pending.from,pending.to,pending.fromName,pending.toName=nil,nil,nil,nil
         end
-        if enabled() then snapshot() end
+        if enabled() then snapshot(true) end
     elseif event == "TAXI_NODE_STATUS_CHANGED" then
         if enabled() and boardOpen then snapshot() end
     elseif event == "TAXIMAP_CLOSED" then
-        boardOpen=false
+        boardOpen,coldBoard=false,nil
         if current and not current.closed then
             local closed = clock()
             if closed then current.closed = closed else current = nil end
@@ -753,7 +793,7 @@ frame:SetScript("OnEvent", function(_, event)
     elseif event == "PLAYER_LEAVING_WORLD" or event == "PLAYER_DEAD" then
         crossing=event=="PLAYER_LEAVING_WORLD" and trip and onTaxi()==true
             and (trip.dismissed and "dismissed" or "active")
-        current, boardOpen = nil, nil
+        current, boardOpen, coldBoard = nil, nil, nil
         endTrip()
     end
 end)
@@ -766,7 +806,7 @@ function NQT.RefreshFlightTimer(resumed)
     if want == listening then return end
     listening = want
     if not listening then
-        current, boardOpen, crossing = nil, nil, nil
+        current, boardOpen, crossing, coldBoard = nil, nil, nil, nil
         endTrip()
         for _, event in ipairs(events) do pcall(frame.UnregisterEvent, frame, event) end
         return
