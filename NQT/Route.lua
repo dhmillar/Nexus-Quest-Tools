@@ -3941,22 +3941,34 @@ function swNotice.board(event,unit)
     lastWalkAt,lastWalkMap,metadata,arrival=nil,nil,nil,nil
     call(AT.CancelQuestWalking)
 end
+-- Only Level Guide's explicit Track click can issue this receipt.
+-- A plain HUD focus or automatic selection is never enough.
+swNotice.guideReader=AT.ReadGuideObjectiveFocus
+function swNotice.guide(id)
+    if selectionSource~="hud" or scopeTurnIn or scopeWaypoint or scopeGuide
+        or not finite(id) or id<=0 or not rawequal(swNotice.guideReader,AT.ReadGuideObjectiveFocus) then return end
+    local token=call(swNotice.guideReader,id)
+    return ordinary(token) and type(token)=="table" and token or nil
+end
 function swNotice.inScope()
     if scopeWaypoint or exteriorWake or not AT.db then return false end
     if currentPath and currentPath.sw71542 and (selectionSource=="selected" or selectionSource=="hud") then return true end
-    if AT.db.autoFocus==true or painted or delayedSelectedTaxi or routeStatus=="not_walking"
+    if (AT.db.autoFocus==true and selectionSource~="hud") or painted or delayedSelectedTaxi or routeStatus=="not_walking"
         or routeStatus=="interior" or routeStatus=="planning" or routeStatus=="loading"
         or (selectionSource and selectionSource~="selected" and selectionSource~="turn-in"
         and selectionSource~="hud" and selectionSource~="order" and selectionSource~="guide") then return false end
     local version,build=call(GetBuildInfo)
     local map=call(C_Map and C_Map.GetBestMapForUnit,"player")
     return ordinary(version) and version=="1.60.1" and ordinary(build) and (build=="71542" or build==71542)
-        and finite(map) and map==1453
+        and finite(map) and map==1453 and (AT.db.autoFocus~=true or swNotice.guide(statusQuest)~=nil)
 end
 function swNotice.subscribe(active)
     local watch=active and swNotice.inScope() or false
     swNotice.x,swNotice.y=nil,nil
-    if watch and selectionSource=="selected" and (routeStatus=="sw_sector" or routeStatus=="sw_blocked"
+    -- Keep the explicit owner across a chart callback that retires
+    -- the old path before the queued objective event is consumed.
+    swNotice.token=watch and swNotice.guide(statusQuest) or nil
+    if watch and (selectionSource=="selected" or swNotice.token) and (routeStatus=="sw_sector" or routeStatus=="sw_blocked"
         or routeStatus=="sw_floor" or routeStatus=="sw_range" or routeStatus=="sw_local") then
         local map,x,y=call(C_QuestLog and C_QuestLog.GetNextWaypoint,statusQuest)
         if finite(map) and map==1453 and frac(x,y) then swNotice.x,swNotice.y=x,y end
@@ -3977,6 +3989,21 @@ function swNotice.retire()
     call(AT.CancelQuestWalking)
     return true
 end
+function swNotice.note()
+    local sw=swNotice
+    if not sw.pending then sw.pending={retired=sw.retire()}
+    elseif not sw.pending.retired and currentPath and currentPath.sw71542 and mapRoute
+        and mapRoute.path==currentPath and mapRoute.selected then
+        -- A later event in the same batch can move the objective.
+        -- Skip another full validation for an unchanged location.
+        local target=mapRoute.selected
+        local id=call(C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID)
+        local m,x,y=call(C_QuestLog and C_QuestLog.GetNextWaypoint,statusQuest)
+        if not (finite(id) and id==statusQuest and finite(m) and m==target.map and frac(x,y) and x==target.x and y==target.y) then
+            sw.pending.retired=sw.retire()
+        end
+    end
+end
 function swNotice.consume(pending)
     if not pending or scopeWaypoint then return end
     if pending.retired then return true end
@@ -3986,7 +4013,9 @@ function swNotice.consume(pending)
     local id,source=call(AT.GetWalkingNavigationID)
     if not ordinary(source) or not ordinary(id) then return end
     if id~=statusQuest or source~=selectionSource then return true end
-    if source~="selected" or not finite(id) or id<=0 then return end
+    if not finite(id) or id<=0 then return end
+    if source~="selected" and not (source=="hud" and swNotice.token
+        and rawequal(swNotice.token,(swNotice.guide(id)))) then return end
     -- A previously unsupported target may have moved into coverage while
     -- the short target cache still names its prior location.
     local map,x,y=call(C_QuestLog and C_QuestLog.GetNextWaypoint,id)
@@ -6150,7 +6179,7 @@ function AT.InitQuestRoute()
             else delayedSelectedTaxi,selectedTaxiEvents.settled=nil,nil end
         end
         if sw.active and (sw.extra[event] or sw.existing[event]) and sw.inScope() then
-            if not sw.pending then sw.pending={retired=sw.retire()} end
+            sw.note()
             if event=="SUPER_TRACKING_CHANGED" or event=="QUEST_WATCH_LIST_CHANGED" then normalEvent=true end
         elseif sw.extra[event] then return
         elseif event=="ZONE_CHANGED_INDOORS" then
