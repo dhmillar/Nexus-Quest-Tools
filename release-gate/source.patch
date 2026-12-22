@@ -5,1155 +5,335 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2156
-+## Version: 1.5.2157
+-## Version: 1.5.2157
++## Version: 1.5.2158
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-@@ -76,6 +76,7 @@
- LevelGuideGivers.lua
- NQTDB.lua
- NQTDBRouteTiles.lua
-+NQTDBZephras71542.lua
- NQTDBRouteWorld0.lua
+@@ -81,6 +81,29 @@
  NQTDBRouteWorld1.lua
  NQTDBDryComponents.lua
+ NQTDBDryLandmarks.lua
++NQTDBCurrent71542_0_00.lua
++NQTDBCurrent71542_0_tiles01.lua
++NQTDBCurrent71542_0_tiles02.lua
++NQTDBCurrent71542_0_tiles03.lua
++NQTDBCurrent71542_0_tiles04.lua
++NQTDBCurrent71542_0_tiles05.lua
++NQTDBCurrent71542_0_tiles06.lua
++NQTDBCurrent71542_0_components01.lua
++NQTDBCurrent71542_0_components02.lua
++NQTDBCurrent71542_0_components03.lua
++NQTDBCurrent71542_1_00.lua
++NQTDBCurrent71542_1_tiles01.lua
++NQTDBCurrent71542_1_tiles02.lua
++NQTDBCurrent71542_1_tiles03.lua
++NQTDBCurrent71542_1_tiles04.lua
++NQTDBCurrent71542_1_tiles05.lua
++NQTDBCurrent71542_1_tiles06.lua
++NQTDBCurrent71542_1_tiles07.lua
++NQTDBCurrent71542_1_tiles08.lua
++NQTDBCurrent71542_1_components01.lua
++NQTDBCurrent71542_1_components02.lua
++NQTDBCurrent71542_1_components03.lua
++NQTDBCurrent71542_1_components04.lua
+ NQTDBWalking.lua
+ Stormwind71542.lua
+ GuidedBatch.lua
 diff --git a/NQT/NQTDBWalking.lua b/NQT/NQTDBWalking.lua
 --- a/NQT/NQTDBWalking.lua
 +++ b/NQT/NQTDBWalking.lua
-@@ -32,6 +32,7 @@
- local function geometryEvidenceBuild(rawClient)
-     local _,build=call(GetBuildInfo)
-     if issecretvalue and issecretvalue(build) then return end
-+    if build==71542 then build="71542" end
-     -- 71346 has the same three world manifests, referenced terrain asset
-     -- content keys, and routing-related table rows as verified 71309.
-     if build=="71309" or build=="71346" then
-@@ -198,6 +199,13 @@
+@@ -195,6 +195,25 @@
+     local b=h.buckets[bucket(floor(px/TILE),floor(py/TILE))]
+     return not b or not intersects(b,px,py,X,Y)
+ end
++-- Independent build-71542 ordinary-zone chart admission. Never use a
++-- mainland bake for city/interior, overview or alternate-world charts.
++local function currentZone(map,world)
++    if not finite(map) or not (world==0 or world==1) or map>=1453 and map<=1458 then return false end
++    local info=call(C_Map and C_Map.GetMapInfo,map)
++    if not info or issecretvalue and issecretvalue(info) or type(info)~="table" then return false end
++    local id,kind,parent,flags=rawget(info,"mapID"),rawget(info,"mapType"),rawget(info,"parentMapID"),rawget(info,"flags")
++    return finite(id) and id==map and finite(kind) and kind==(Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3)
++        and finite(parent) and parent==(world==0 and 1415 or 1414)
++        and (flags==nil or finite(flags) and floor(flags/128)%2==0 and floor(flags/1048576)%2==0)
++end
++local function currentOnFoot()
++    local function no(f,...)
++        local v=call(f,...)
++        return (not issecretvalue or not issecretvalue(v)) and v==false
++    end
++    return no(IsIndoors) and no(IsInInstance) and no(IsSwimming) and no(IsFlying)
++        and no(UnitOnTaxi,"player") and no(UnitInVehicle,"player") and playerSide()~=0
++end
+ local function data(point)
      local world=project(point)
      local db=AT.NQTDB
-     if not db or not world then return end
-+    if world==2991 and geometryEvidenceBuild()=="71542" then
-+        -- An exact new-build island grid is separate from the archived
-+        -- provider; never fall back to stale 71139 tiles for this build.
-+        local current=db.Zephras71542
-+        if point.map==2521 and current and current.navigationBuild==71542 and current.world==2991 then return current end
+@@ -204,6 +223,11 @@
+         -- provider; never fall back to stale 71139 tiles for this build.
+         local current=db.Zephras71542
+         if point.map==2521 and current and current.navigationBuild==71542 and current.world==2991 then return current end
 +        return
 +    end
++    if geometryEvidenceBuild()=="71542" and (world==0 or world==1) then
++        local D=db.Current71542Worlds and db.Current71542Worlds[world]
++        if D and D.world==world and D.navigationBuild==71542 and D.components and currentZone(point.map,world) then return D end
+         return
+     end
      if db.RouteWorlds and db.RouteWorlds[world] then return db.RouteWorlds[world] end
-     if db.RouteTiles and db.RouteTiles.world==world then return db.RouteTiles end
- end
-@@ -282,6 +290,9 @@
- end
- 
- local function component(D,x,y)
-+    -- The old component labels were computed on an entirely different
-+    -- Zephras bake. Search the fresh reciprocal grid without them.
-+    if D.world==2991 and D.navigationBuild==71542 then return end
+@@ -294,7 +318,8 @@
+     -- Zephras bake. Search the fresh reciprocal grid without them.
+     if D.world==2991 and D.navigationBuild==71542 then return end
      local groups=AT.NQTDB and AT.NQTDB.DryComponents
-     local data=groups and groups[D.world]
+-    local data=groups and groups[D.world]
++    local data
++    if D.navigationBuild==71542 then data=D.components else data=groups and groups[D.world] end
      if not data then return end
-@@ -467,7 +478,33 @@
+     local n=D.cells
+     local key=floor(x/n)*D.ny+floor(y/n)+1
+@@ -478,12 +503,15 @@
          local cy=(D.ty+(Y+.5)/D.cells)*TILE
          if (x-cx)^2+(y-cy)^2>1.5^2 then return q1Origin(D,point,checkHeight) end
      end
--    if checkHeight and not confirmOrigin(world,x,y,z,point.map) then return end
-+    if D.world==2991 and D.navigationBuild==71542 then
-+        local maps=C_Map
-+        if point.map~=2521 or world~=2991 or call(maps.GetBestMapForUnit,"player")~=2521
-+            or geometryEvidenceBuild()~="71542" or call(IsIndoors)~=false or call(IsInInstance)~=false
-+            or call(IsSwimming)~=false or call(IsFlying)~=false or call(UnitOnTaxi,"player")~=false
-+            or call(UnitInVehicle,"player")~=false or playerSide()==0 then return end
-+        local map,pos=call(maps.GetMapPosFromWorldPos,world,CreateVector2D(x,y),point.map)
-+        local u,v
-+        if pos and (not issecretvalue or not issecretvalue(pos)) then u,v=call(pos.GetXY,pos) end
-+        if not (finite(map) and map==point.map and finite(u) and finite(v)
-+            and abs(u-point.x)<=.000001 and abs(v-point.y)<=.000001) then return end
-+        local cx,cy=cellCenter(D,X,Y)
-+        local near=(x-cx)^2+(y-cy)^2<=.65^2
-+        if not near then
-+            for _,k in ipairs(allowedLinks[mask] or {}) do
-+                local tx,ty=cellCenter(D,X+dx[k],Y+dy[k])
-+                local f=((x-cx)*(tx-cx)+(y-cy)*(ty-cy))/((tx-cx)^2+(ty-cy)^2)
-+                if f>=0 and f<=.5 and (x-cx-f*(tx-cx))^2+(y-cy-f*(ty-cy))^2<=.65^2 then near=true;break end
+-    if D.world==2991 and D.navigationBuild==71542 then
++    if D.navigationBuild==71542 then
+         local maps=C_Map
+-        if point.map~=2521 or world~=2991 or call(maps.GetBestMapForUnit,"player")~=2521
+-            or geometryEvidenceBuild()~="71542" or call(IsIndoors)~=false or call(IsInInstance)~=false
+-            or call(IsSwimming)~=false or call(IsFlying)~=false or call(UnitOnTaxi,"player")~=false
+-            or call(UnitInVehicle,"player")~=false or playerSide()==0 then return end
++        if geometryEvidenceBuild()~="71542" or not currentOnFoot() then return end
++        local liveMap=call(maps.GetBestMapForUnit,"player")
++        if not finite(liveMap) then return end
++        if world==2991 then
++            if point.map~=2521 or liveMap~=2521 then return end
++        elseif not currentZone(point.map,world) or not currentZone(liveMap,world)
++            or asOrigin and point.map~=liveMap then return end
+         local map,pos=call(maps.GetMapPosFromWorldPos,world,CreateVector2D(x,y),point.map)
+         local u,v
+         if pos and (not issecretvalue or not issecretvalue(pos)) then u,v=call(pos.GetXY,pos) end
+@@ -498,12 +526,26 @@
+                 if f>=0 and f<=.5 and (x-cx-f*(tx-cx))^2+(y-cy-f*(ty-cy))^2<=.65^2 then near=true;break end
+             end
+         end
+-        if not near then return end
++        -- A dry single-surface cell certifies its graph center, not an
++        -- arbitrary off-center point. Allow a same-cell route to/from the
++        -- center, with the final path labelled as an approach when needed.
++        -- Never synthesize a connector to an unknown surface.
+         if checkHeight then
+             local px,py,pz,pw=call(UnitPosition,"player")
+-            if not (finite(px) and finite(py) and finite(pz) and finite(pw) and pw==world
+-                and (px-x)^2+(py-y)^2<=.20^2 and abs(pz-z)<=2) then return end
+-        end
++            if finite(pw) and pw~=world then return end
++            if finite(pz) and pz~=0 and abs(pz-z)>4 then return end
++            if finite(px) and finite(py) and (px~=0 or py~=0) then
++                if (px-x)^2+(py-y)^2>.20^2 then return end
 +            end
++            local pos=call(maps.GetPlayerMapPosition,point.map,"player")
++            local u,v
++            if pos and (not issecretvalue or not issecretvalue(pos)) then u,v=call(pos.GetXY,pos) end
++            if not (finite(u) and finite(v) and abs(u-point.x)<=.000001 and abs(v-point.y)<=.000001) then return end
 +        end
-+        if not near then return end
-+        if checkHeight then
-+            local px,py,pz,pw=call(UnitPosition,"player")
-+            if not (finite(px) and finite(py) and finite(pz) and finite(pw) and pw==world
-+                and (px-x)^2+(py-y)^2<=.20^2 and abs(pz-z)<=2) then return end
-+        end
-+    elseif checkHeight and not confirmOrigin(world,x,y,z,point.map) then return end
++        -- The graph builder excluded every known layered/offset/clearance
++        -- cell and every one-way or excessive height step. Off-center
++        -- endpoints do not acquire an exact endpoint connector.
++        if not near then return X,Y,nil,nil,true end
+     elseif checkHeight and not confirmOrigin(world,x,y,z,point.map) then return end
      return X,Y
  end
- -- Local contours only add exact-build, independently certified foot paths.
-@@ -1186,7 +1223,12 @@
-     return function()cancelled=true;if baseSearch then baseSearch() end end
+@@ -1224,8 +1266,11 @@
  end
  local verified=setmetatable({},{__mode="k"})
--local api={version=2,minor=7,progressCallbacks=true,exactSingleGoal=true,GetFactionContext=playerSide,NavVersion=function()return "NQTDB-dry-multiworld-faction-1" end}
-+local api={version=2,minor=7,progressCallbacks=true,exactSingleGoal=true,GetFactionContext=playerSide,NavVersion=function()
-+    if geometryEvidenceBuild()=="71542" and call(C_Map and C_Map.GetBestMapForUnit,"player")==2521 then
-+        return "NQTDB-zephras71542-strict-1"
-+    end
-+    return "NQTDB-dry-multiworld-faction-1"
-+end}
- function api.EstimateWalks(_,from,targets,callback,onWork)
-     local D=data(from)
-     local sx,sy,usingWitness,connectorYards=transform(D,from,true,true)
-@@ -1286,7 +1328,7 @@
-     local sx,sy,witness=transform(D,from,true,true)
-     local now=call(GetTime)
-     local previous=verified[from]
--    if D and not sx and previous and not previous[5] and previous[4]==D and finite(now) and now-previous[3]>=0 and now-previous[3]<=35 then
-+    if D and D.navigationBuild~=71542 and not sx and previous and not previous[5] and previous[4]==D and finite(now) and now-previous[3]>=0 and now-previous[3]<=35 then
-         sx,sy=previous[1],previous[2]
+ local api={version=2,minor=7,progressCallbacks=true,exactSingleGoal=true,GetFactionContext=playerSide,NavVersion=function()
+-    if geometryEvidenceBuild()=="71542" and call(C_Map and C_Map.GetBestMapForUnit,"player")==2521 then
+-        return "NQTDB-zephras71542-strict-1"
++    if geometryEvidenceBuild()=="71542" then
++        local map=call(C_Map and C_Map.GetBestMapForUnit,"player")
++        if finite(map) and map==2521 then return "NQTDB-zephras71542-strict-1" end
++        if currentZone(map,0) then return "NQTDB-world0-71542-strict-1" end
++        if currentZone(map,1) then return "NQTDB-world1-71542-strict-1" end
      end
-     verified[from]=nil
-@@ -14225,6 +14267,13 @@
-         zephrasLead.atlas,zephrasLead.tiles,zephrasLead.buildReader=signed and D or nil,
+     return "NQTDB-dry-multiworld-faction-1"
+ end}
+@@ -1678,7 +1723,8 @@
+                             return originalProjectionOwner() and (not (usedParent or crossOpen) or parentProof())
+                         end
+                     end
+-                    callback({waypoints=points,yards=yards,cumulativeYards=cumulativeYards,navVersion=api.NavVersion(),roadAware=false,targetIndex=winner,coldForwardWaypoint=(coldWaypoint or originalProjectionOwner) and true or nil,continentProjectionCarrier=usedParent or nil,openMapCrossZoneProjection=originalProjectionOwner and crossOpen or nil,measuredFloorOrigin=rc and rc[8]=="measured-floor" and rc or nil})
++                    local _,_,_,_,approach=transform(D,to,false)
++                    callback({waypoints=points,yards=yards,cumulativeYards=cumulativeYards,navVersion=api.NavVersion(),roadAware=false,targetIndex=winner,nearbyApproach=D.navigationBuild==71542 and approach or nil,current71542Graph=D.navigationBuild==71542 or nil,current71542Approach=D.navigationBuild==71542 and approach or nil,coldForwardWaypoint=(coldWaypoint or originalProjectionOwner) and true or nil,continentProjectionCarrier=usedParent or nil,openMapCrossZoneProjection=originalProjectionOwner and crossOpen or nil,measuredFloorOrigin=rc and rc[8]=="measured-floor" and rc or nil})
+                     return
+                 end
+                 local k=keys[i]
+@@ -5399,10 +5445,16 @@
+ end
+ 
+ function api.WalkPath(_,from,to,callback,onWork,pinTarget)
+-    local leg=surveyedLeg(from,to,false,pinTarget) or thorkCanonicalApproach(from,to,false,pinTarget);if leg then callback(leg);return function()end end
++    local dataNow=data(from)
++    local freshMainland=dataNow and dataNow.navigationBuild==71542 and (dataNow.world==0 or dataNow.world==1)
++    local leg=not freshMainland and (surveyedLeg(from,to,false,pinTarget) or thorkCanonicalApproach(from,to,false,pinTarget));if leg then callback(leg);return function()end end
+     local D,sx,sy,witness=startCell(from)
+     local tx,ty=transform(D,to,false)
+-    if not(sx and tx) then return nil,"offmesh" end
++    if not sx then return nil,"offmesh" end
++    if not tx then
++        if D.navigationBuild==71542 and api.WalkApproachPath then return api.WalkApproachPath(nil,from,{to},callback,onWork) end
++        return nil,"offmesh"
++    end
+     local h=factionHazards(D.world)
+     if not approachSafe(D,h,from,sx,sy) or not approachSafe(D,h,to,tx,ty) then return nil,"hostile_settlement" end
+     if cutSeparated(D,sx,sy,tx,ty) then return nil,"hostile_settlement" end
+@@ -13914,6 +13966,10 @@
+ end
+ 
+ function api.WalkPinnedPath(owner,from,to,callback,onWork,directRaw,retryScope)
++    local D=data(from)
++    if D and D.navigationBuild==71542 and (D.world==0 or D.world==1) then
++        return api.WalkPath(owner,from,to,callback,onWork,false)
++    end
+     if from and from.surveyedNarrowOrigin then
+         local W,X,Y=project(from)
+         local _,_,z=call(UnitPosition,"player")
+@@ -14075,7 +14131,7 @@
+         -- and an exact survey. Only replace a successful route with a clear
+         -- >=16 yard advantage, and never retry projection or search budgets.
+         local limit=route and finite(route.yards) and route.yards-16 or nil
+-        if (limit and limit>0) or not route and (why=="offmesh" or why=="unreachable") then
++        if D.navigationBuild~=71542 and ((limit and limit>0) or not route and (why=="offmesh" or why=="unreachable")) then
+             local exact=typedNativeAlternative(from,targets,limit)
+             if exact then callback(exact);return end
+         end
+@@ -14130,7 +14186,13 @@
+             i=i+1
+             local target=targets[i]
+             if not target then
+-                if #goals==0 then complete(nil,projectable and "unreachable" or hostileTarget and "hostile_settlement" or "offmesh");return end
++                if #goals==0 then
++                    if D.navigationBuild==71542 and not projectable and not hostileTarget and api.WalkApproachPath then
++                        local job,why=api.WalkApproachPath(nil,from,targets,complete,onWork)
++                        if job then cancel=job;return end
++                    end
++                    complete(nil,projectable and "unreachable" or hostileTarget and "hostile_settlement" or "offmesh");return
++                end
+                 plan()
+                 return
+             end
+@@ -14207,13 +14269,27 @@
+             if not target then
+                 if #goals==0 then callback(nil,hostileTarget and "hostile_settlement" or "offmesh");return end
+                 cancel=beginPath(D,sx,sy,nil,nil,from,targets,function(route,why)
+-                    if route then route.nearbyApproach=true end
++                    if route then
++                        route.nearbyApproach=true
++                        if D.navigationBuild==71542 then route.current71542Approach=true;route.current71542Graph=true end
++                    end
+                     callback(route,why)
+                 end,goals,onWork,nil,nil,witness)
+                 return
+             end
+             local world,x,y=project(target)
+-            if world==D.world then
++            local nativeTarget=true
++            if D.navigationBuild==71542 then
++                nativeTarget=world==D.world and (D.world==2991 and target.map==2521 or currentZone(target.map,D.world))
++                if nativeTarget then
++                    local map,pos=call(C_Map.GetMapPosFromWorldPos,world,CreateVector2D(x,y),target.map)
++                    local u,v
++                    if pos and (not issecretvalue or not issecretvalue(pos)) then u,v=call(pos.GetXY,pos) end
++                    nativeTarget=finite(map) and map==target.map and finite(u) and finite(v)
++                        and abs(u-target.x)<=.000001 and abs(v-target.y)<=.000001
++                end
++            end
++            if world==D.world and nativeTarget then
+                 local X,Y=floor(x/step-D.tx*D.cells),floor(y/step-D.ty*D.cells)
+                 local mask,_,stacked,narrow=bits(D,X,Y)
+                 local initial=#goals
+@@ -14268,10 +14344,11 @@
              signed and D.tiles or nil,signed and GetBuildInfo or nil
      end
-+    if build=="71542" then
-+        if D.world~=2991 or D.navigationBuild~=71542 or origin.map~=2521
-+            or not AT.NQTDB or D~=AT.NQTDB.Zephras71542 then return end
-+        if call(IsIndoors)~=false or call(IsInInstance)~=false or call(IsSwimming)~=false
-+            or call(IsFlying)~=false or call(UnitOnTaxi,"player")~=false or call(UnitInVehicle,"player")~=false then return end
-+        return D
-+    end
+     if build=="71542" then
+-        if D.world~=2991 or D.navigationBuild~=71542 or origin.map~=2521
+-            or not AT.NQTDB or D~=AT.NQTDB.Zephras71542 then return end
+-        if call(IsIndoors)~=false or call(IsInInstance)~=false or call(IsSwimming)~=false
+-            or call(IsFlying)~=false or call(UnitOnTaxi,"player")~=false or call(UnitInVehicle,"player")~=false then return end
++        if D.navigationBuild~=71542 or not AT.NQTDB or not currentOnFoot() then return end
++        if D.world==2991 then
++            if origin.map~=2521 or D~=AT.NQTDB.Zephras71542 then return end
++        elseif not currentZone(origin.map,D.world) or not AT.NQTDB.Current71542Worlds
++            or D~=AT.NQTDB.Current71542Worlds[D.world] or not factionHazards(D.world) then return end
+         return D
+     end
      if not (build=="71037" or build=="71139") then
-         if diagnostic and build=="71427" and D.navigationBuild==71139 then return nil,build end
-         return
-diff --git a/NQT/NQTDBZephras71542.lua b/NQT/NQTDBZephras71542.lua
-new file mode 100644
---- /dev/null
-+++ b/NQT/NQTDBZephras71542.lua
-@@ -0,0 +1,33 @@
-+-- SPDX-License-Identifier: GPL-3.0-or-later
-+-- Standalone current-build island grid; admitted only by the build-scoped reader.
-+-- Derived terrain from cjber and contributors, Shortest Path Forever PR #1768 head c5f657d7f5b91d584e92b58371e7212191bb08ce; build 1.60.1.71542.
-+-- Strict reciprocal base edges only; no water, layered/off-center cell, restricted clearance or unchecked diagonal.
-+local _, AT = ...
-+AT.NQTDB = AT.NQTDB or {}
-+AT.NQTDB.Zephras71542 = {world=2991,cells=67,nx=7,ny=6,tx=2,ty=0, navigationBuild=71542,codec="nq1",endpointFlags2=true, tiles={
-+ [7]="Aq5BB/AmgABCBDjABBBVjBrfABBCGnDKfABBBErBIfABBBFvBIfABBBCjAGPBVzB9bBtfBInAA/CXbE/bDrjABACXXE/nDrjABACXXE/jDrnABACXXE/jDrjAA/BEXCOjEOjDfjBpfABBCGfDKfAEJBV/Ar4BpbABBCXjDrbAA+BB/As4AACCX/Ar4DrbAA9BV/As4BrbAACCXHDrXAA9CG/As4DfbBpbBVTC/XD/XBpbAAB",
-+ [8]="AUVBF/AqgBMfBIjABABCbAIbBBXABCBCjABDBBfABCBCfABrBB/AmQABCBCbAB/BFXBIfABABVjBrfAAiBB/AqYAAeCX/AmIDrjAACBVrBpfAAeBC/AqYAAeCG/AmYDOfBMjBMjCOfDKjAAJBB/AooABABVnBtfBObBdfB9jBpfAA9CGXDKfAABCGjEffD/jBpbAASBB/AqQAAoBB/AogAAECXnE/fD/fBpfAARBD/AqQAAmBV/AogB9fBrfAAECGjEOfEOjDKfAARBC/AqQAAmCX/AogE/fDrfAAIBBjAARBB/AqQAAiBV/AooB9fB9bC/fE/fD/fB9jB9fB9bBpjAAEBDfAARBC/AqQAAbBE/AogBInAAFCXbE/bE/fE/fE/fE/fE/jE/bEvfDKfAAEBXjBpjAARBB/AqQAAhCG/AogEffE/fE/fE/fE/jE/bE/fDrfAABBBfAADCGnDOfBJjAAQBG/AqQBJfAAEBB/AoYAAcCXnE/fE/bE/jE/fE/fE/fD/bB9fB/jB9fB9fBpfAACBDvAANBE/AqIBIfAACBDjAAEBD/AogAAcCXjE/fE/fE/fE/fE/fE/fEvfEOfEOfEPfEOjDKfAACBXvBpjAAKBE3BIfAAEBCjAADBF/AoYBrnAADBEzBJfAAXCXPE/fE/fE/fE/fE/fE/bDrfAACBDjAAECXzDrjAAIBEzBIfAAKCH/AogBrnAAEBXvB9fBpjAAUBVTC/bE/bE/fEvfEOfEOfEOfDffB9fB9fBrjAACBVvB9fC/jDrjAAGBEvBIfAAMCG/AooBfnBtjBInAACCGfEffDrfAACBVbBpfAAPBEbCOfEObEffE/bDrfAADCXfE/jE/fDrjAACCXvE/fE/fDrfAASBBzAACCG/Ao4DKjAAECGnDffB9bB9fC/fDrfAASCXXEvbDOfBMfBMfBMfCfjE/jE/fD/jB9jB9nC/fE/fE/jDvfBIfAARBCvAAJCX/ApIE/fE/fE/fDrfAADBVHBJXAALBV/ApIB9bCvfDKbAAECGnEOfEOfEPjEOjEfjE/fE/jEvfDKfAAcCGPEOfEffE/fD/fB9bB9bBtbB/XD/XBpbAAFBB/ApIAAECXfE/fDrfAAIBDnAABCXjE/jEvfDKfAAfCHPEffEvfEObEObEOXCOXEfbDrbAAFBD/ApIAAECXjE/jDrfAAFBVrBpbAABBXbBtfCOjEOfDKfAAgBDXCXTDrjAAECGDDLbAAEBE/ApIBKfAADBEjCOjEffDrjAAFCXnD/bB9fC/bDrjAAcBVPBpfAAEBVrB/bC/bDrfAAFBG/AoIBMfBJjAAJCX/ApgD/fBpjAADBFnCOfEfbE/fE/bDrfAACBFjBIfAAYCXLDrfAADBVvC/fE/bE/fDrfAAHBC/AoQAAJCG/ApoEOfDffBpnAABBEjBKbAABCXbE/fE/bDrjAACBCfAAHBBbAARCGPDLfAADCXvE/bE/jE/fDrfAATCXnD/fBpjAADCXXEvfEObDfjBpfAAIBVbBrfAALBBDAAGBDvAABBVnB9jC/fE/fE/fE/jDrfAAKBE/AroBIfAAHCX/AqAE/fDrfAACBEbCObDLfAABCXbDrjAAHBEbCPfDKjAAIBEHBMbBMfBKjAAGBGnBdjC/jE/fE/fE/nE/fE/fDrjAANBB/ArYAAFCX/AqQEfbDvfBMbBJfAACBDXAABCXbD/jBpfAACBEfBJfAADBDbAAEBEfBIfAAOCXXE/jE/fE/jE/jE/fE/jDrfAANBC/ArQAACBVbB9bBtXBOXEObDKbAABBCXAACBDXAABCXbE/fDrfAADBDjAADBDXAAUCGfEOfEOjEOjEffE/fEvfDKjAAQCX/ArIE/bDrbAAFBVDB9bB/bB9bC/fE/fDrfAADBDjAACBVbBrfAADBBbAAUCXnE/fDrfAAQBE/ArICfbE/bD/bBtbBMbBMbBMbBdbCvbEObEffE/bE/fE/bD/fB9fBpjAABBXfB9bBtfCOjDKXAADBDfAAUCGnEffD/fBpjAAQCX/ArAE/bE/bDrXAADCGTDKfAABCGXEObEOfEffE/bE/fD/jB9fC/bE/fDrjAAFBGXBInAAUCGfEffD/jB9fB9jB9bBpfAACBVXBpfAAB",
-+ [9]="ATZBV/ApAB9jBpfAABBEfBdfB9jB9jBpnAACBE/AqoBdfB9fB9bBpbAAGBV/AooBdXBtfBIjAAnBVzB9fC/fE/fDrfAACCXfEvjEOjDKnAADCG/AqoEObEffD/fB9fB9fBpfAADBX/Ao4EfXDrfAAFBV/AqIB9fAAhCGDEOfEOfEfbD/fB9bB9fC/jDrjAAHCH/AqYEOfEOjEOfDKfAADBG/ApIEfXDvfBpnAADBV7C/jE/jAAYBVLBpfAAKCGPEOfEffE/bE/jDrfAAHBC/AqQAAICX/ApAE/jBLnAADCX7E/fE/fAAXBVPC/bDrfAAMCGLEffE/fD/fBpjAAPCXXD/jDrjAADCG/AqQEffE/fAAXCXPEvbDKjAADBE/ArYBIfAAICX/ApAE/bE/jD/fB9bB9fBpfAALBVbC/fE/jDrjAAECG/AqQEOjAAWBVHCvfDKfAAOCGLEfbE/fE/fE/fE/fD/fBpfAAHBVbB9bB9fC/fE/jE/fD/jBpfAAbCG3DKfAAQCXHE/fE/fE/fE/bE/fD/fB9jB9fB9fB9fB9fB9bB9bC/fE/bE/fE/fE/jE/fE/jDrjAAtCXbE/fE/fE/fE/fE/fE/fE/fE/fE/fE/fE/fE/bE/bE/fEvfEObEOjEffE/jE/fD/jBpfAArBVjC/bE/fE/fE/fE/fE/bE/jE/fE/fE/fE/bE/fE/bEvfEObDLfAACCXfEvjEOfEfjD/fBpjAAqCXjE/bE/fE/fE/fE/fE/bE/fE/jE/fE/bE/fE/bE/fDrbAABBDfAACCHfDKfAABCXjE/fD/jB9fB9jBpjAAWBB3AAPBVHC/fE/fE/bE/fE/fE/fE/fE/bE/fE/fE/fE/bE/fE/bD/fBtfBOfBMfBNfBKfAACCXfE/fE/jE/jE/fDrjAAWBC/ApwAAOBV/AowC/fE/fE/fE/fE/fE/fE/fE/bE/fE/fE/fE/fE/bE/fE/bE/fDrfAACBDfAABBEfBMfCOfEOfEffE/jE/fD/jAAlCXjE/fE/fE/bE/fE/fE/fE/fE/fE/fE/fE/fE/fE/bE/fEvbEOfDKfAACBGfBJfAAECXfE/fE/jE/fAAkBVrC/fE/XE/fE/fE/fE/fE/fE/fE/fE/fE/fE/fE/fE/fE/bDrfAACBVbBpfAABBDfAACBFfBMfCffEvfEOfEPfAAfBFzBMfBIbAABBVfC/bE/fE/bE/fE/fE/fE/fE/fE/fE/fE/fE/fE/bE/fE/fE/fD/bBtfBMfCOfDffBtfBOfBNfBMfBLfAABCXfDrfAABBDfAAPBBjAANBEnBMfBLjAADCXbE/fE/bE/fE/fE/fE/fE/fE/bE/fE/jE/bE/fE/fE/fE/fE/fE/bDrfAACCXfDrfAABBDfAABBDfAABCXfD/fBtfBOfAAOBFfBOnBIjAAOBXfBpfAABBVfC/bE/fE/fE/fE/fE/fE/bE/fE/fE/fE/fE/fE/fE/fE/bE/fE/fE/fD/fB9fB9fC/fDrfAABBHbBMfBfjBtfCOfEOfDLfAAPBCjAAQCXrD/fB9bC/bE/fE/fE/fE/fE/bE/fEvfEOfEffE/fE/fE/fE/bE/fE/fE/fE/fE/fE/fE/fE/fE/bD/fB9fBrfAABCXfDrfAACBXjBpfAAbBBDAADCH/Ao4EOfEObEObEffE/fE/fE/bE/fE/fDrbAABCXfE/fE/fE/fE/fE/bE/fE/fE/fE/fE/fE/fE/fE/fE/fE/fD/fBtfCOfDOfBMjBMfCOfDLfAAaBV/AnYBrfAADBC/Ao4AADCXXE/fE/fE/bE/fE/bDrfAABCXfE/fE/fE/fE/fE/fE/bE/fE/fE/fE/fE/fE/fE/bE/fE/fE/fDrjAAFBDjAAPBV/AnQB9fBtfBMfBIfAABBEfBMfBInAACCXbDrfAAGBV/AooC/fE/bE/fE/fE/fE/bD/fB9fC/fE/fE/fE/fE/fE/fE/bE/fE/bE/fE/jE/bE/fE/fEvfEOfEOfDLfAAFBCnAAOBF/AnACOjEfjDrbAAHBVjC/fD/jBpfAAEBE/AogCffE/fE/fE/fE/fE/fE/fE/bE/fE/fE/fE/fE/fE/fE/fE/bE/fE/fE/bE/fE/fEvbEOfDLfAACBCjAATBE/AnABKfAABCGnDKbAAHCXjE/fE/fD/fBpfAAECG/AogEOfEffE/bE/fE/jE/fE/bEvfEOfEffE/fE/fE/fE/fE/fE/bE/fE/bE/fE/bDrfAABBHfBIfAAFBEjBdjB9jAAWBV/AnIB9fB9fC/fE/fE/fE/fD/fB9fBpjAAECX/AoYE/fE/fE/fE/jE/bDrfAABCXfE/fE/fE/fE/jE/bE/bE/fE/bEvfEObDKfAABBCfAAHCXnE/jAARBV/AnIBpbAACBVfC/fE/jE/fE/fE/fE/fE/fE/bE/jDrfAAECX/AoIE/jE/fE/jE/fE/fDrfAABCXfE/bE/jE/fE/fE/fE/fE/bE/bDrbAAKBVjC/jE/jAANBV/AnABpfAACCXfD/bB9fB9fC/fE/jE/fE/fE/fE/fE/fE/fE/jE/fD/jB9fB9nB9jB9nCfjEfjEfjE/fE/jE/fD/fB9fC/bE/fE/fE/jE/fE/fE/bE/fE/bDrbAAJBVjC/fE/jE/jAANCG/AnIDfbB9fB9fC/bE/fE/fE/fE/fE/fE/fE/jE/fE/fE/fE/fE/jE/fE/jE/fE/jE/nD/fD/jD/jE/nE/fE/jE/fE/fE/fE/fE/fE/fE/fE/jE/bE/fE/fE/bDrbAAJCXjE/fE/jE/jAAOCX/AnAE/fE/bE/fE/fEvfEOfEffE/fE/fE/jE/fE/fE/fE/fE/jE/fE/jE/fE/jE/jE/nE/jE/jE/fE/jE/jE/fE/fE/fE/fE/bE/jE/fE/fE/fE/fE/fE/bD/fB9fB9bBpfAAGCXjE/jE/jE/fAAOCX/AnAE/fE/bE/fEvfDKfAABCXfE/fE/fE/fE/jE/fE/fE/fE/jE/fE/jE/jE/jE/jE/jE/jE/jE/fE/jE/fE/fE/fE/fE/fE/fE/fE/fE/jE/fE/fE/fE/fE/bE/fE/fDrbAADBBfAACCXjE/jE/jE/fAAOCG/AnAEfbE/fE/fDrfAACCXfE/fE/fE/fE/fE/jE/fE/fE/fE/jE/jE/jE/jE/jE/jE/jE/jE/fE/fE/jE/fE/fE/fE/fE/fE/fE/fE/fE/jE/fE/fE/fE/fE/fE/bDrfAADBDbAABBVjC/jE/fE/jE/jAAPCG/Am4EfbE/fD/fB9jB9fC/bE/jE/fE/fE/fEvjEOfEOfEffE/jE/jE/jE/jE/jE/jE/jE/jE/fE/jE/fE/fE/fE/fE/fE/fE/fE/fE/jE/fE/jE/fE/bE/fE/fE/fD/bB9fB9fB9fB/fB9fC/jE/fE/jE/fE/jAAQCG/AmoEOjEOfEffE/fE/fE/fE/jE/fE/jDrfAACCXfE/jE/jE/jE/jE/jE/jE/jE/jE/jE/fE/fE/fE/jE/bE/fE/fE/fE/jE/fE/fE/jE/fE/bE/fE/fE/fE/fE/bE/fE/fE/jE/fE/jE/fE/fE/jE/fAATCG/AmoEffE/jE/fE/fE/jE/fD/jB9fB9fC/jE/jE/fE/jE/jE/jE/jE/jE/jE/jE/fE/jE/fE/fE/fE/fE/fE/fE/fE/jE/fE/fE/fE/fE/bE/fE/fE/fE/fE/fE/fE/fEvjEOfEOfEOjEOfEffAAUCG/AmoEOfEOfEOjEffE/jE/jE/fE/jE/fE/jE/jE/fE/jE/jE/jE/jE/jE/jE/fE/jE/fE/fE/fE/fE/fE/fE/jE/fE/fE/fE/fE/fE/fE/bE/fE/fEvfEOfEOfEfjDrfAAECXnAAYCX/AmwE/jE/fE/jE/jE/jE/fE/jE/fE/jE/jE/jE/jE/jE/fE/jE/jE/fE/fE/jE/fE/bE/jE/fE/fE/fE/fE/fE/fE/fE/fE/fE/fDrfAACCXfDrfAAECGrAAYCG/AmoEfjE/jE/jE/jE/jE/fE/jE/fE/jE/jE/jE/fE/jE/jE/jE/jE/fE/jE/fE/fE/jE/fE/fE/fE/fE/bE/fE/jE/fE/fE/bE/fDrfAACCHjDKfAACBBrAAbCX/AmwEvjEOjEOjEfjE/fE/jE/fE/jE/jE/fE/jE/jE/jE/jE/jE/fE/jE/fE/jE/fE/jE/fE/fE/fE/bE/fE/fE/jE/bE/fE/bD/jB9fB9fBrfAADBDrAAbCG/AmoDLjAACCXvE/fE/jE/jE/fE/fE/jE/jE/jE/jE/jE/jE/jE/fE/jE/fE/jE/fE/jE/fE/bE/fE/fE/fE/fE/fE/bE/fE/fE/fE/fDrjAADBHrBIbAACBBTAAYBX/AmwB9jB9jC/nE/fE/jE/jE/fE/fE/jE/jE/jE/jE/jE/jE/jE/fE/jE/jE/fE/jE/fE/fE/fE/bE/fE/fE/fE/fE/fE/fE/fE/fE/fD/fB9jBpjAABBDjAADBDLAADBFjBIfAATCX/AmoE/nE/jE/nE/fE/jE/fE/jE/fE/jE/jE/jE/jE/jE/jE/jE/fE/jE/jE/fE/jE/fE/jE/bE/fE/fE/fE/fE/bE/fE/fE/fE/jE/fE/fE/fDrnAABBXfB9fB9jAABBGHBdfB9fB9fBrjAAUCG/AmoEfjE/nE/nE/fE/jE/jE/fE/fE/jE/jE/jE/jE/nE/jE/fE/jE/fE/jE/jE/fE/fE/jE/fE/fE/bE/fE/fE/fE/fE/fE/fE/jE/fE/fE/jD/fB9fC/jEvfEOjAACCGHEOfEffDrbAAVCG/AmwEOnEOnEOjEfjE/fE/jE/fE/jE/jE/fE/nE/jE/jE/fE/jE/jE/fE/jE/fEvjEOfEOfEffE/fE/fE/fE/fE/fE/fE/jE/fE/fE/jE/fE/fE/jE/fDrjAAFCGDDObBMjBdfBpbAAWCGDEOjEOfEffE/jE/jE/jE/jE/jE/jE/jE/fE/jE/jE/fE/jDrfAACCXjE/fE/fE/fE/fE/fE/jE/fE/fE/fE/jE/fE/fE/jE/fDrjAAICG/AogDObBJfAAYCGLEfjE/jE/jE/jE/jE/jE/fE/jE/jE/fE/jEvfDKjAACCGjEfjE/bE/fE/jE/fE/fE/fE/jE/fE/fE/fE/jE/fE/jDrfAAKBX/AoYBpbAAEBBHAATCXrE/jE/jE/jE/jE/jE/jE/jE/fE/jE/fDrjAAECGrEOfEOfEffE/fEvfEOjEOfEOfEffE/fE/jE/fE/jD/fBtjAACBVTB9bBpbAABBBXAABBVTC/bD/bB9bB9bB9bB9bB/bB9jB9bBpfAACBB/AmwAANCX/AoAE/jE/jE/jE/jE/jE/fE/jE/jE/jE/fD/jB9fBpjAAFCXnE/fDrfAADCXjE/jE/fE/jE/fE/jDrfAABBVPC/bE/bD/bB9bB/bB9bC/bE/bE/bE/bE/bE/bE/fE/bE/fE/fDrfBVTBNXBKXAANCX/AoIE/jE/jE/jE/jE/fE/jE/jE/jE/fE/jE/fE/jD/fB9jBpnAACBVbC/jE/fD/fBpfAACCGjEffE/jE/fE/jEvfDOjAABCXHE/bE/bE/bE/bE/bE/bE/bE/bEvbEOfEObEOfEObEOfEfbE/fD/fB/XDLXAAOCX/AoYE/fE/jE/jE/fE/jE/jE/jE/fE/jE/fE/jE/fE/jE/jD/jBpfAABCXfE/fE/jE/fDrfAADCXjE/jE/fE/jDrfAAB",
-+ [10]="AT5Bp/AqIABCDrjABCD/jBpbABBE/jD/fBpbABAEOnEOfDKbBBTABCBGjBIbAGNBp/AowABCD/bBpfABBEObDOjBdfBtjBMjBIjAAFBV/ArYBpfAA4CX/AooDrfAAHCG/AroDKbAA2Bd/AoYB9jC/fDrjAA/CGXEfjEvfDOfBMjBIjAA+CXXDrfABBCXfDrfABBCXfDrfABBCXfDrjABABVbC/fD/fB9jBtfBIjAA9C/XE/fEvfEOjDLfAABBBfAA8E/bE/fDrfAABBDjAABBDjAAEBB7AA3E//AogE/fD/fB9fB/jBtfBKjAACBVzB9fB/nB9fB9nBpfAA0E//AogE/fE/fE/fE/jDrfAACBE7CffE/fE/jE/fE/jDrjAA0E//AogE/fE/fE/fE/jDrfAADCX/ApoEvfEObEOjEOjDKjAA0E//AogEvfEOfEOjEOfDOfBJnAACCXvDrjAA4E//AogDrfAAEBHrBIjAABCHrDKjAA4E//AogD/jB9fB9fB9jB9fBrfAABBVnBrnAA5E/HE/jE/fE/jE/fE/fD/fB9fC/nDrnAA5E/LEvfEOfEOjEPfEOfEOjEffE/jDrnAANBE/AswBJfAAqE//AooDrfAACBDjAACCGjEOjDLjAAMBV/AsYB9fBrjAAqE//AooDrjAACBDjAAEBXnBpjAALCX/AsYE/jD/bBpbAApEf/AowD/jB9fBtfBOfBdfBtjBMfBMjCffD/fB9jBpjAAJCX/AsgE/fE/bDLXAApCG/AowEfjEvjDKfAABCXfDrfAACCXnE/fE/fD/jBpfAAICX/AsgEvjDObDKbAAqCX/Ao4DrjAACCHjDKfAABBVjC/fE/jE/fE/fDrjAAICH/AswDOfBIjAArCX/ApAD/jB9fB9jBrfAABBVfC/fE/jE/fE/jEvfDKfAAHBV/As4B/jBpjAArBV/ApAC/jE/jE/jE/fDrfAABCXfE/jE/fE/jEvfDvjBpjAAGBV/AtACvbEvnDKjAArC//ApIE/jE/jE/jE/fD/fB9jC/fEvfEvjEOfEPjCvjBrjAAGCG/AtIEObBKnAAsEf/ApYE/fE/jE/jE/fEvfE/jEvfEvjBvjB9jC/fC/jB/jBpjAA0CG/ApgEffE/jE/jEvfE/jC/jEvfCvjCvjCvjEOfEffE/fD/nBpjAA0CX/ApwE/fE/jE/jCvjEOfEOjCOjCOjBKjAABCGfEObEPjD/nBpfAAzCX/Ap4E/jE/fEvjDKjAAHBEzCOfCfjDrjAAKBB/AyIAAnBM/AqACffE/jE/jDrfAAJBV/ArQC/fDvfBIjAAJBH/AyQBJXAAnCH/AqIEvjEvjDKjAAJCG/ArgEOfDKbAAKBC/AygBCTBBTAAlBM/AqQCfjCvjBKjAALBF/Ar4BIbAAMBC/AxoAAmCX/AqgDrjAAMBG/AsIBJfAAy",
-+ [13]="AA4BB/AtoAADCHDD/XC/XE/XE/XDrbAA5BC/AtoAADCH/AsoC/XE/bE/XE/bDrXAA8BV/AswC/XC/XE/fE/XE/bDrbAA7BV/As4CvbEOXEObEObEObEfXDrfAA2BV/AtwB9bB9bB9XB9bC/XDrbAAECGLDLbAA2CX/AtoE/bEvfEObEOXEObDKfAAFBDDAA2CX/AtoEvfDKbAAJBC/AsQAA2CG/AtoDKfAFTBV/Ax4B9fBpbABACGnEOfDKfASjBV/AuIB9fB9fB9fBpfAA+CXfE/fE/fE/bDrfAA9BFnCObEOfEObEffD/fB9fB9fBpfAACBVbB9bB9fBtfBtbB9XBpbAAxBD/AuQAADCXXE/fE/fE/fD/bB9fB9fC/bE/fE/bEvfC/XC/bDrbAAxBD/AuIAADCGbEffE/fE/bE/fE/fE/bE/fE/bE/fEvbCOXEObDfbB9bB9bB9bB9bBpbAArBV/AuAB/fB9fBpfAACCXfE/bE/fEvfEObEOfEfbE/fE/bDrbAACCXPE/bE/bE/bE/bD/bBpfAAqCH/At4EObEOnDLbAACCXfE/fE/fDrbAACCGbEObEffD/bB9XB9bC/bE/bE/bE/bE/bE/bDrbAAqBD/AuAAACBHfBMfBMfCfbE/fE/bD/fB9fBpbAACCXbE/bE/bE/bEvbEObEOXEfbE/bE/bDrbAAqBH/AuABIfAABBCfAACCXbE/fE/bE/fE/fDrbAACCXbE/fE/bE/bDLbAACCGPEObEObDKbAAqBD/AuIAAFCGbEfbE/bE/fE/bD/fB9fB9fC/fE/bE/fDvfDKXAAwBD/AuQAAGCXTE/bE/fE/fE/fE/fE/fE/bE/fEvfDKfAAwBE3BfbBpbAAFCHXEOfEObEffE/fE/fE/fEvfEOjDKbAAyCXrDrfAAFBDbAACCXXE/fE/jEvfDKfAA0CXjDrfAACBEfBdfB9fB/fB9bB9bC/fE/fE/jDrfAA1CGbDfnB9fBpfAABCGfEffE/fEvbEObEOfEffE/jDrfAA2CGnEOjDKbAACCGfEObDLbAACCXfE/fDrjAA9BCbAACCHfEOfDKjAA/BEjBKfACHBEnBdfBpfABBCGbDKfACHBE/AtQBIbAB8BE/AogBIjABQBB/ArIABBBVbBrfABBCGbDLfABCBCfAEJBV/AowB9fBpfAAuBBzAADBVHB9fBpfAAJBEfBMfCffE/jDrbAAqBE/ApoBIfAACBGXBMXBMbBMXCObEOfDKfAALCGfEOfDKfABE",
-+ [14]="AAHCG/ArAEObEfbD/bB9bBpbAAHCGLEObEOfEPfEOfEOfEPfDKjAAPBFjBIfAALCGbEffEvjEOfEOfDLfAACCXTDrfAADBV/ArQB9fB9fB9fBpbAACCGXEfbE/bDrbAABBEbBNbBMfBMbBIfAAEBCLAACBCnAAPBFjBKfAANCHbDKfAACBGfBdfB9bC/bDrbAACBV/ArYC/bE/fE/fE/jDrbAADCXPE/fDrbAACBCXAAPBBHAAKBCnAAKBVbBpfAABBVbBrjAAECXbE/bE/fDrbAABBV/AroCfbEfbE/fE/fE/fD/bBpfAABBVXC/bE/fD/bB9fBpfAAQBD/ApwAAMBVfBpbAAEBBjAACCXbDrfAABCXfDrjAAECGbEObEObDLfAABBH/Ar4DObEOXEffE/fE/fE/bD/fB9bCvbEObEOfEObEOfDLfAAOBE/ApwBdfB/fBpfAACBVjBpfAAEBVfBpfAABCXbD/bB9fBpjAABBEfBfbB9fB9fC/fD/fB9fC/fD/jBpfAAGBCPAABBC/AsAAACCXTE/fE/bE/fE/fEvbDKbAAEBGbBJbAAKBBDAABBBXAABCXbE/fD/jB9bB9fC/jDrfAABBBfAACCXfD/bB9fC/fE/bE/fDrfAACCGfEOfEffEvfEOfEffE/fE/fD/fB9jBpfAAJCX/AroE/fE/fEvfEObDKfAAGBDPAAKBXHB9bB/bB9bC/fE/bE/fE/fE/fE/fD/fBtfBKjAACCXbE/fE/fE/bE/fE/fDrfAAECXfDrfAABCXfE/fE/fE/fE/fDrfAADBBTAAFCG/AroEOfEffDrfAAIBGHBIbAAIBVTC/fE/bE/bE/bE/bE/fE/bE/fE/fE/fE/fDrfAABBBjAABCXbE/fE/fE/bE/fE/fD/fB9jBpbAACCXfDrfAABCGfEffE/fE/fE/fD/fBpfAABBVXB/bBpbAAGCX/ArwDrfAACBVvB9bBtfBIjAALBE/AqgCfbE/bE/fE/bE/fE/bE/fEvbEOfEObEffEvfDOfBMfBOfBMfCffE/fE/fE/bE/fE/fE/jE/fD/fB9bB9fC/fD/fBpfAABCXbE/fE/jE/fEvbDKfAABCGbEfbDrbAAGCX/AroDrjAACCGvEPbDKfAANCX/AqYE/fE/bE/fE/bE/fE/fDrbAACCXbDrfAAECGbEffE/fE/fEvfEOfEOfEfjE/bE/fE/fE/bEvfDOfBdbC/fE/jEvfEOfDKfAADCXTDrbAAGCG/AroDLjAADBCrAAOCX/AqgE/bE/fE/bEvfEOfEOfDffB9bB9bC/bD/fB9fB9fBpjAACCXXE/fE/fDrfAACCXjEvfEOfEObEffDrbAABCXbE/fE/jDrfAAEBVXC/bDrbAAHBX/ArwBpfAARCX/AqgE/bE/fEvfDKfAACCGbEObEfbE/fE/fE/fE/fDrfAACCXbE/fE/fD/fBtfBMjCffDrfAACCGXDKbAABCXbE/fE/jDrfAAECGbEfXDrbAAHCG/AroDKfAAQBV/AqoC/fEvbEOfDKfAAFCXPE/fE/fE/fE/fDvfBMfBdfCvbEOfEPjEOfDKfAABCGjDObBMfBJfAACBVTC/bE/fE/fDvjBMfBIjAADCGTDKbAAYBE/Aq4CPbEObDKbAAHCXPE/fE/fEvfEOfDKfAABCGfDLfAABBCfAAGBCfAACCXPE/fE/fE/fDrjAAbBE/ArgBdXBpbAACBCbAAIBEHCfXE/fE/fDrfAAEBXfBpfAAKCXTE/bE/fE/fDrjAAcCX/ArYDrXAAMCX/AqAE/fE/fDrfAAECXfDrfAAKCXTE/bE/fE/jDrfAAcCG/ArYDKbAALBV/AqIC/bE/fE/fDrfAAECGfDKfAAIBVbB9bC/bE/bE/fE/jDrfAAkBB7AADBVXC/bE/bE/fE/fD/fBpfAALBVjB9bC/bE/bE/bE/fE/bE/jDrfAAGBBXAAdBX/AqgB9bB9fB9fC/bE/bE/bE/fE/fE/fD/fB9jB9fBpfAACBBbAAFCXfE/fE/bE/bE/fE/bE/bE/fD/jB9fB9fB9jBpfAACBDTAAWBV/ArgB9bBpXAABBBXAACCXTE/fE/bE/bE/bE/fE/fE/fE/bE/fE/fE/fE/fDrfAACBXjB9fBpfAADCXfE/bE/fE/bE/fE/bE/bE/fE/bE/jE/fE/fD/fB9fB9bBrbAAWCX/ArgE/bDvbB9XBrXAACCXXE/fE/bE/bE/fE/bE/fE/fE/fE/bE/fE/fE/fD/jB9fB9fC/fE/fDrfAACBVjC/fE/bE/fE/bE/bE/bE/bE/fE/fE/fE/fE/fE/fE/fE/bDrfAAWCX/AroEvXEfXC/XD/bB9bB9bC/fE/fE/bE/fE/bE/fE/bE/fE/fE/bE/fE/fE/fE/jE/fE/fE/jE/fDrfAACCXfE/fE/fE/bE/fE/bE/bE/bE/bE/fE/fE/fE/fE/fE/fE/fDrfAAWCG/AroDLXCXTE/bE/bE/bE/fE/bE/fE/bE/fE/bE/fE/fE/fE/bE/bE/fE/fE/jE/fE/fE/fE/jE/fD/fB9fB9fC/fE/fE/fE/fE/fE/bE/bE/bE/bE/bE/fE/fE/fE/fE/fE/fDrjAATBV/AsABtbBIbAABBHPC/XE/XE/fE/bE/fE/bE/fE/fE/bE/fE/fE/bE/fE/bE/bE/fE/fE/jE/fE/fE/fE/jE/fE/fE/fE/fE/fE/fE/fE/fE/fE/bE/bE/bE/fE/bEvfEOfEOfEffE/fE/fDrfAATCG/AsIDKfAACCG/ArACOXEffEvbEOfEffE/bE/fE/fE/fE/bE/fE/bE/fE/bE/fE/fE/fE/fE/fE/fE/jE/fE/fE/fE/fE/fE/fE/fE/fE/fE/fE/fE/bE/bE/bE/fDrbAACCXjE/fE/fDrfAAZCX3DrfAABCXfE/bE/fE/fE/fE/bE/fE/bE/fE/bE/fE/fE/fE/fE/fE/jE/fE/fE/fE/fE/fE/fE/fE/fE/fE/fE/fE/fE/bE/fE/bEvfDKbAACCXfE/jE/fDrfAAZCXzD/fB9fC/fE/bE/fE/fE/fE/bE/fE/bE/fE/bE/fE/fE/fE/fE/jE/fE/fE/fE/fE/fE/fE/fE/fE/fE/fE/fE/fE/fE/bE/fE/fDrbAADCXfE/fE/fDrfAAWBV3BpfAABCXbE/fE/fE/fE/fEvbEOfEObEffE/fE/bE/fE/fE/bE/fE/jE/fE/fE/fE/fE/fE/jE/bE/fE/fE/fE/fE/fE/fE/fE/fE/bE/fE/fD/fBpfAABBVfC/fE/fE/fDrfAAHBB/As4AAMBV/Aq4B9fC/bD/fB9fC/fE/bE/fE/fE/fDrbAACCXbE/bE/fE/fE/bE/fE/fE/jE/fE/fE/fE/fE/jE/fE/fE/bE/fE/fE/fE/fE/fE/fE/fE/bE/fE/fEvfDOfBdjC/bE/fE/jE/fDrfAAHBC/AsoAAIBV/ArIB9bB9fB9bC/fE/bE/fE/fE/fE/fE/fE/fE/bE/fD/fB9bB9bC/fE/bE/fE/fE/bE/fE/jE/fE/fE/fE/jE/fE/fE/fE/fE/fE/bE/fE/fE/fE/fE/fE/bE/fE/fE/fDrfAABCXjE/fE/fE/fE/fDrjAAQCX3E/bE/bE/fE/fE/bE/fE/fE/fE/fE/fE/fEvfEObEffE/bE/bE/fE/bE/fE/fE/fE/fE/fE/fE/fE/fE/jE/fE/fE/fE/fE/fE/fE/fE/bE/fE/fE/fE/fE/fE/fE/fD/fB9fC/fE/jE/fE/fE/fDrfAAIBB/AsAAAFBVHB9bC/bE/fE/bE/fE/bE/fE/fE/fE/fE/fE/fE/fDrfAABCXbE/bE/bE/fE/fE/bE/fE/fE/fE/fE/fE/fE/jE/fE/fE/fE/fE/fE/fE/fE/fE/fE/fE/fE/bE/jE/fE/fE/fE/fE/fE/fE/fE/fE/fE/jDrfAAIBH/ArwBMbBdfB9bB9bB9bC/bE/fE/bE/bE/fE/fE/bE/fEvfEOfEffE/fE/fE/fD/fB9fC/bE/bE/fE/bE/fE/fE/bE/fE/fE/fE/fE/jE/fE/fE/fE/jE/fE/bE/fE/fE/fE/fE/fE/fE/fE/fE/fE/fE/fE/fE/fE/fE/fE/jE/fE/fDrjAAHBV/AroBrfAABCGbEfbE/bE/fE/bE/bE/bE/fE/fE/bE/fE/fDrfAABCXfE/fE/fE/fE/fE/fE/bE/fE/bE/bE/fE/fE/fE/fE/fE/fE/fE/fE/fE/jE/fE/fE/fE/fE/fE/fE/fE/bE/fE/fE/fE/fE/jE/fE/fE/bE/fE/jEvfEOfEOfEfjDrfAAHCX7D/fBpbAABCXbE/fE/bE/bE/fE/bE/fE/fE/bE/fE/fD/fB9fC/fE/fE/fE/fE/fE/fE/fE/bE/bE/fE/fE/bE/fE/fE/fE/fE/fE/jE/fE/fE/fE/fE/jE/fE/fE/fE/bE/fE/fE/fE/fE/fE/fE/fE/fE/fE/fE/fDrfAACCXnDrfAAHCX3E/bD/bB9fC/fE/bE/fE/bE/bE/fE/bE/fE/fE/fE/fE/fE/fE/fE/fE/fE/fE/fE/bE/fE/fE/fE/bE/fE/fE/fE/fE/fE/fE/fE/jE/fE/bE/jE/fE/jE/fE/fE/bE/fE/bE/fE/fE/fE/fE/fE/jE/bE/fE/fEvfDKjAACCXjDrfAABBV/AsABpbAACBVTB9fC/bEvbEOfEfbE/fE/fE/bE/fE/bE/fE/bE/fE/fE/fE/fE/fE/fE/fE/fE/fE/fE/bE/fE/bE/fE/fE/fE/fE/fE/fE/fE/fE/jE/fE/fE/fE/fE/jE/fE/fE/fE/fE/fE/fE/bE/fE/fEvbEOfEfjE/fE/fE/fE/fDrfAABBVjB9fC/fDrjAABCX/Ar4D/bB9XB9fC/bE/fEvbDKfAABCXbE/bE/fE/fE/fE/bE/fE/bE/fE/fE/fE/fE/fE/fE/fE/fEvfEOfEObEfbE/fE/fE/fE/jE/fE/fE/fE/fE/fE/jE/fE/fE/fE/fE/fE/jE/fE/fE/fE/fE/bE/fE/bE/fDrfAABCXfE/jE/fE/bE/fD/jB9fC/fE/fE/fDrjAABCG/Ar4EfbE/bE/bE/fEvbDKfAACCGXEfbE/fE/fE/bE/fE/bE/fE/fE/fE/fE/fE/fE/fE/fEvbDKjAACCHXEfXE/jE/fE/fEvjEOjEOfEfjE/jE/fEvfEOfEOfEOfEffE/fE/fE/fE/fE/fE/fE/bE/fE/fD/fB9fC/fE/fE/fE/fE/fE/fE/jE/fE/fE/jDrfAACCG7EfbE/bE/bDrbAAECXTE/fE/bE/fE/fE/bE/fE/fE/fE/fE/fE/fE/fE/bDrjAADBCXCGTEffE/fEfjDLjAACCGvEfjE/fDrfAADCHbEOjEOfEffE/bE/fE/fE/fEvbEOfEOfEffE/jE/fE/fE/bE/fE/jE/fE/jE/fE/fDrjAADCGzEPbEObDKbAACBVTB9fC/fE/fE/bE/fE/fE/bE/fE/fE/fE/fE/bE/fE/fE/fDrfAABBFjBIbAACCXLD/bD/jDLjAADCG/ArIEOfDOfBNfBIfAABBDbAACCXbE/jE/bE/fE/fDrfAACCXfE/fE/jEvbEOfEffE/jE/fE/jE/fE/fDrfAAEBCvAACBVPB9bC/fE/fE/fE/bE/fEvbEOfEOfEOjEffE/bE/fE/fE/bE/fE/bD/fBtjBKjAADCX/ApwE/fD/fDLjAAGBC/ArIAABBEbBfbB9bB9fC/fE/jE/fE/jE/fD/fB9fB9fC/fE/fE/jDrbAABCXfE/fE/jE/fE/fE/jDrfAAHCXbE/bE/bE/fE/fE/fE/bDrfAADCGjEffE/bE/fE/bE/bE/fEvbDKnAAECX/ApgE/fD/fDfjBpfAAICG/Aq4EObEfXE/jE/jE/nE/fE/fE/fE/jE/fE/fE/jE/fDrbAABCXfE/fE/jE/fE/fE/fDrjAAGBVTC/fE/bE/fE/fE/fE/fE/bDrfAAECXnE/bEvbEObEOXEffDrbAAEBV/ApQC/fE/fD/fE/jDrfAAJBV/AqYC/jE/jE/jE/nE/fE/jE/jE/fE/fE/fE/jE/fD/bB9fC/fE/fE/jE/fE/fE/fDrfAAGCXTE/bE/fE/fE/fE/fE/fE/bDrfAAECXrE/bDrXAACCXLDrfAADBV/ApIC/bE/jE/fE/fE/fD/jB9jBJnAACBVrBpfAADCHnEOjEOnEOnEfjE/jE/jE/jE/fE/jEvfEOfEOfEfbE/fE/fE/fE/jE/fE/bE/fDrjAAGCXLE/bE/fE/fE/jE/fE/fE/bDrfAAECHvEOXDKXAACCHDDKjAADCX/ApAE/bE/fE/fE/jE/fE/jD/jDfnB9jB9jC/fD/jB9fB9fBtnBKfAADCH/ArIEvjEvjE/jEvfE/jDrfAACCXfE/bE/fE/fE/jE/bE/fE/fDrfAAFBELCObEOfEffE/fEvfEOjEfbE/fDvbBMjBInAACBCjAAEBD/ApoAADBELCObEffEvfEOfEOfEOfEfjD/jE/nE/jE/jE/jE/fE/jE/fDrjAADBV/ArYCvfCvjC/jC/jE/fC/jDrfAACCXbE/fE/fE/fE/fEvfEOfEOfDLfAAICG/AqwEffDrfAABCXfE/bDrfAACBFvBIfAAEBV/ApYBrfAAFCGPDLfAADCGfEfnE/jEfnE/jE/fE/jE/jEvfDKnAADCX/ArgE/jC/jC/jE/fE/jE/fD/fB9fB9fC/bE/fEvfEOfEfjDrbAACBDfAAJCX/AqwD/fB9fC/fE/bDrfAABBFvBKfAAFCX/ApQD/bB9bBpbAAEBCfAAECXjD/jE/nE/jE/jE/jEvjDKfAADBV/ArgC/jE/jE/jE/jE/jE/fE/jE/fE/fEvbEOfEfbDrfAABCXjDrfAACBDfAAJCX/AqwE/fE/fE/bE/bDrfAABBCvAAFBV/ApIC/fE/bE/fDrbAAJCXjE/jE/jE/jE/jE/jDrjAAECH/AroE/jE/jE/jE/jE/fE/jE/fE/fE/fDrfAABCXbDrfAABCXjD/fB9fB9fBrfAAIBV/AqwC/bE/jEvfEvbEvbDrbAAGBV/ApAC/fEvfEObEOfDOfBMfBMfBJfAAGCXfE/nE/jE/jE/jEvjDKjAACBF/ArgBtjC/jC/nE/fE/jE/jE/fE/jE/fEvfEOfDffBtfCObDKfAABCXjE/fE/fEvfDKfAAICX/AqwE/bE/fEvfCOXCPbBObBInAAEBV/ApAC/fE/bDrfAAFBGfBIfAAFCXfE/jE/jE/jEvjDKnAADCH/AroC/nC/jE/fE/jE/jE/fE/jE/fE/fDrjAABCXfDrbAADCXjE/fE/fDrfAAIBV/AqwC/fE/fEvfDKfAABBDHAAEBVDB9bC/fE/bEvfDKfAAHBEfBMfBMfBMfBMfCOfEfjE/jE/jDrjAAECX/Ar4C/jE/jE/fE/jE/fE/jE/fE/fE/jDrfAABCXfD/fBpbAACCGjEOjEOfDKfAAEBV/AqwB9fB9fB9fCvfEObEOjDKfAACBG/ApwBNbBpbAACCXPE/fE/bE/fDrfAAOCXjE/jEvjDKjAADBV/AsAC/jE/fE/fE/jE/fE/jE/fE/fE/jEvfDOfBMfCOfEffD/bB9jBpfAAICH/Aq4EOfEObEOfDLfAAGCX/ApYB/bB9bB9bC/fE/fE/bE/fDrfAAFBEfBIfAAHCXjE/jDrjAAECX/AsIE/jE/jE/fE/fE/fE/fE/jE/fEvfDKfAADCXfE/fE/jDrfAAHBF/ArABKfAADBDTAAGCX/ApQE/bE/bEvfEOfEOfEfbE/fD/fB9fB9fBpfAAEBEfBdfB9fBtfBIfAABBEfCfjE/jDrjAAECX/AsQE/jE/jE/fE/fE/fE/fE/fEvfDKjAACBVfB9fC/fE/fE/fD/jBpfAAFBV/ArIBrfAAEBCTAAGCX/ApIE/bE/fDrfAACCXbE/fE/jE/bE/fD/fB9fBpfAADCGfEOfDKfAADCXjE/fDrjAAECX/AsYE/jE/jE/fE/fE/fE/fE/fDrfAADCXfE/fE/jE/fE/fE/fDrjAAFCG/ArIDKfAALCG/ApAEOfEObDffB9fB9fC/fE/fEvfEOjEfbE/fE/fD/fBpfAAHBVfCvjEOfDLjAAECG/AsgEPjE/jEvfEOfEOfEffE/fDrfAACBVfC/fE/fE/fE/jE/fE/fDrjAAVCG/Ao4EOfEfbE/fE/fDrjAABCHjEObEOfEffD/fB9fB9fB9fB9fB9fB9fB9fCvfDKjAABBCjAAFCG/As4COjDLfAACCHbEObDffB9fB9jC/bE/jE/fE/fE/fE/jE/fDrjAAMBV/AowB9fB9fBpfAAHCXfE/fE/fD/fB9fBrfAACCGnEfbE/fE/fE/fEvfEOfEOfEOjDKfAAKBC/AtIAACBCXAABCXfE/fE/fE/fE/fE/fE/jE/jE/fEvfDKjAAKBV/AowBtfCObEOfEffDrfAACBErBMbBIbAACCHbEOfEOfEOfEOfDOfBMjBIfAABCXfE/fE/jE/fDrfAAGBEjBIjAAGBV/AtgBdXBpbAACCXbE/fE/fE/fE/fE/fE/jE/jE/fDrjAAIBV/AowB9fBtbCOfDKfAACCGbDKfAAFBVjBtfBKbAAHBEjCfjE/fE/jE/bDrfAANBV/At4B/XE/XD/bB9bB9fC/bE/jE/fE/fE/fE/fE/jE/jE/jDrfAAHBV/AowCvbEOfDKfAAIBEfBMfBMfCObDKfAAJCXjE/fE/jEvbDKfAANCX/At4E/XE/bE/XE/fE/fE/fE/fE/fE/fE/fEvfE/jE/jE/jDrfAAGBF/AowCObDKfAAYCGfEffE/fDrfAAMBE/AuABdbC/bE/bE/XE/fE/fE/bE/jE/fE/fE/fE/fE/jC/jEvfE/jDrjAAGBC/AooAAbCHbEOfDLfAACBBfAAKCX/AtoE/jE/bE/bE/bE/fE/jE/fE/fE/fE/fE/fE/jE/jE/jC/jDrfAAiBC/AogAABBCfAACBCfAAKCG/AtwEOjEObEObEOfEOfEOfEOfEOfEOfEOjEOfEOfEOjEOjEOjDKfABJ",
-+ [15]="AABCX/ApQEvfEObEObEPXEObEObEffE/bDrbAAFCGXEfbE/fD/bD/bBpfAAMBE3CfjE/fE/jE/fE/jE/jE/fE/jE/fE/jE/jE/fE/jE/fE/jE/jD/fB9fC/jE/fE/jE/fDrfAABBBjAABCXfE/jE/fE/fDrjAACCG/ApQDKfAACBDPAACCXXE/bDrbAABBEbBMfBJfAACCXXE/fE/fE/bD/fBpjAAMCXzE/fE/jE/jE/fE/fE/jE/fE/jE/jE/jE/fE/jE/jE/fE/jE/jE/fE/jE/fE/fE/jD/fB9fBrfAABCXjEvfEOjEffD/jB9jAADBV/ApAB9bB/bB9bB9bC/fE/bDrbAADBGbBJbAABCXfE/bE/jE/fE/bD/jBpfAALCXvE/jE/fE/jE/fE/fE/jE/fE/jE/jE/jE/jE/fE/jE/jE/fE/jE/jE/fE/jE/fE/fE/jE/fD/fB9jC/fDrfAABCGjEPjEvjAADCX/ApAE/bE/bE/bE/bEvfEObDffBpbAADBDbAABCXbE/fE/fE/jE/fE/fDrfAABBBnAAJCGjEOjEOfEOjEffE/fE/jE/fE/jE/jE/jE/jE/jE/jE/fE/jE/fE/jE/jE/fE/jE/fE/fE/jE/fE/fE/jD/fBpjAABCXnC/jAABBV/ApIB9fC/bE/bE/bE/fE/bDrbAABCGbDObBJfAACBCbAABCXfE/bE/jE/fE/fE/fDrfAABBDjAANCGvEffE/jE/jE/fE/jE/jE/jE/jE/jE/fE/jE/jE/fE/jE/fE/jE/fE/jE/fE/jE/fE/jE/fD/jB9jC/jEvjAABCX/ApIE/fE/bE/bE/bEvfEObDObBJbAACBGbBMfBIfAACCXbE/fE/fE/jE/fE/fD/fB9fB/fBtfBIbAAIBBrAADCXnE/jE/jE/fE/jE/jE/jE/jE/jE/jE/fE/jE/fE/jE/jE/fE/jE/fE/jE/fE/jE/jE/fE/jEvjEOjEPjAABCX/ApIE/bE/fE/bE/bDrbAACBGXBJfAAEBEXBMfCffE/fE/fE/jE/fE/fE/fE/fE/fDrfAAIBEjBKfAABBEnBMfCfjE/jE/fE/jE/jE/jE/jE/jE/jE/fE/jE/jE/fE/jE/jE/fE/jE/fE/jE/jE/jE/fE/jE/jDrjAABCXnAABCX/ApAE/fE/bE/bE/fD/bBpbAACBGXBMfBMfBMfBIfAACCXbE/fE/jE/fE/fE/fE/fE/fEvfDKfAANCGrEfjE/jE/jE/jE/jE/jE/jE/jE/fE/jE/jE/fE/jE/jE/fE/jE/jE/fE/jE/jE/jE/jE/jD/jB9jC/jAABCX/ApAE/bE/fE/bEvbEOfDffBpbAAHBVXC/bE/fE/jE/fE/fE/fE/fE/fDrfAAPCXzE/fE/jE/jE/fE/jE/jE/jE/jE/fE/jE/jE/jE/fE/jE/jE/jE/jE/jE/jE/jE/jE/jE/jE/jEvjAABCX/Ao4E/fE/bE/fDrbAABCXbD/fB9bB9fB9fB9fBpfAABBEbCffE/fE/fE/fE/fE/fE/fE/fEvfDOfBJfAAOCGzEOfEfjE/jE/fE/jE/jE/jE/fE/jE/jE/jE/fE/nE/jEvjEOfEOjEfjE/nE/jE/jE/jE/jE/jEvjAABCX/Ao4E/bE/fE/bDrfAABCXbE/fE/fE/bE/jE/fDrfAACCXXE/fE/fE/fE/fE/fE/fE/fDrfAABBDfAAFBB/AmoAAKCG/ApIEOfEffE/jE/jE/fE/jE/fE/jE/jE/jE/nE/jDrjAACCXrE/jE/jE/nE/jE/jE/jEvjAABCX/Ao4E/fE/bE/fD/bB9fC/bE/fE/fE/bE/fE/fD/fB9jB9fC/bE/bE/fE/fE/fE/fE/fE/fDrfAABBXjB9bBpbAADBG/AmwBJbAALCX/ApQE/jE/fE/fE/jE/fE/jE/jEvjEOnEOjDKjAABBVnC/jE/nE/jE/jE/jEvjE/nEvjAABCX/ApAE/bE/fE/fE/bE/bE/fE/bE/fE/bE/fEvfEOfEOfEffEvbEOfEffE/fE/fE/fE/jE/fD/fB9fC/fEvbDOfBIXAADBD/AmoAALCX/ApgE/bE/jE/fEvfEOfEOjEOnDKjAAECG3EOjEOjEfnE/jE/jEvjC/nEvjAABCX/ApAE/fE/fEvbEOfEObEfbE/bE/fE/bE/fDrfAACCXbDrfAABCXfE/fE/fE/fE/jE/jEvfEOfEOfDLbAAFBC/AmwAALCX/ApoE/bEvfEOfDKfAALCG/ArQEOjEPjE/nC/nE/jAABCX/ApAE/fE/fDrbAACCGXEOfEfbE/fE/fDrbAACCXfD/fB9fC/fE/fE/fE/fE/jEvfDKjAACBDfAANBB/AqQAADCXHEvfDKfAAPCG/ArwCfjEvjE/nAABCX/ApAE/fE/fD/bBpfAADCGXEfbE/fD/fBtfBMfCOfEffE/fE/bE/fE/jE/fE/jDrfAADBXjBpjAAMBD/AqQAACBVLCvbDKfAARCG/Ar4EOnCPnAABCX/ApIE/bE/fEvfDObBMfBJbAACCXbE/fE/fDrfAACCXbE/fE/fE/fE/fE/fE/jD/jBpfAACCXjD/jBpjAALBD/AqIAABBVXC/XDrbAAJBV/AsoBpfAADBBvAAFCGLAABCX/ApIE/fE/bDrfAACBGbBJbAABCXfE/fE/fDrbAACCHfEOfEfbE/jE/fE/fE/jE/jD/fB9jB9fC/fE/jDvjBpnAAKBXvB9fC/XEvbDKXAAJCH/AswDOfBIfAACBGrBIfAAGCX/ApQEvbEOfDOfBdfBpbAABBGbBdfCvfEObEffD/fB9fB9bBrfAABCXfE/fE/jE/fE/jE/jE/fE/jE/fE/fEvjEOjBLnAAJBErCfbEvfE/bDrXAAKBC/AswAAMCX/ApQDrfAACCGfDLbAACCGbDLfAABCGbEOfEfbE/fDrfAABCXfE/fE/jE/fE/jE/fE/jE/fE/fE/jDrjAABBDnAAKCXjE/fC/XDrfAAXCGbDOfBJbAACBGbBJfAACBDbAADCXbE/fD/bB9jC/fE/fE/jE/fE/fE/jE/fE/jE/fE/jDrjAABBXnBpfAAJCXXE/fE/fDrbAAZBGfBdfBpfAABBCbAACBGbBJfAABBVbC/fE/fEvbEOjEOfEffE/jE/fE/fE/jE/fE/fE/fE/jD/jB9jC/fDvfBIfAAICGTEffE/fDrjAAaCGjDffBpbAAEBXbB9bC/fEvfEOfDKfAACCXfE/jE/fE/fE/jE/fE/fE/fE/jE/jE/jE/fDrfAAKCXPEvjDKjAAXBVnBpfAACCXbD/bBpbAABBEfBdfC/fE/bE/fDrfAADBVfC/fE/jE/fE/fE/fE/jE/fE/fE/fE/jE/jE/fD/fBpjAAJCGLDKjAAWBV/AwAAABCX/Ap4DrfAABBVbC/fE/bDrfAACCXbE/bE/fE/fDrfAACBVfC/fE/fE/fE/jE/fE/fE/fE/fE/jE/fE/fE/jE/fE/fD/jBpbAAUBE/AwoBIjAAKCXDAABCX/AqADrfAABCXbE/fE/bD/fBpbAABCGfEObEOfEffDvfBMfBdfC/fE/fE/fE/fE/fE/fE/jE/fE/fE/fE/jE/fE/fE/fE/fE/fDrfAANBF/AsgBIbAAKBB/AvgAAGBGjAABCX/AqAD/fB9fC/fE/fE/bE/fD/bBpfAADCXbDrfAABCXbE/jE/fE/fE/fE/fE/fE/fE/jE/fE/fE/fE/jE/fE/bE/fE/fD/bB9fBpXAALBD/AsYAAKBF/AvQBOjBIfAACBVfBpjAADCX/AqIE/fE/fE/fE/bE/fE/fE/bD/fB9fB9bB9bC/fD/fB9fC/fE/fE/jEvbEOfEOfEOfEfjE/fE/fE/fE/jE/fE/fE/fE/bE/fE/bE/fD/bBpbAAKBC/AsYAAEBB/AvgAAEBEXBKfAAECXfDrjAADCX/AqQE/fE/fE/fE/bE/fE/fE/bEvfEOfEObEObEOfEffE/bEvfEOjEOfDLbAADCXjE/jE/fE/fE/fE/jE/fEvbEOfEObEffE/bE/bD/bBpbAANBE/AvgBOfBJjAACBBTAADBVfB9fB9fCvfDKfAADCX/AqYE/fE/fE/fE/bE/fE/fEvbDKfAAECXTE/fDrfAACBDfAADCXfEvjEOfEOjEffE/fE/jDrbAACCXXE/fE/bE/bDrbAAPBG/AvgBdbBtbBKbAADCXjE/fE/fDrfAACBVbAABCX/AqgE/fE/fE/bE/fE/fE/bDrfAAFCXXE/bD/jBpfAABBXfB9bB9fBtfCOjDKbAACCGnEffE/fDrbAACCGXEffE/bE/bD/bBpbAAPCX/AvYDrbAACBVbB9fC/fE/fE/fDrfAACCXfAABCX/AqoE/fE/bE/fE/fE/bE/fDrfAAEBVbC/bE/fE/bD/jB9fC/fE/bE/jDrfAAFCGjEfbD/bBpbAACCXbE/fE/bE/bDrbAAPCX/AvQDrfAACCXbE/fE/fE/fEvfDKbAABBVfC/fAABCX/AqoE/fE/fE/bE/fE/fE/bD/fBpfAADCXbE/fE/fEvbEOjEOfEOfEPfEOfDKjAAGCGbEObDKbAACCXbEvbEObEObDKbAAOBE/AvgCfbDrbAACCXbE/fE/fE/bDrfAACCXfE/fAABCX/AqwE/fE/bE/fE/bE/fE/bE/fD/fB9fB9fB9fC/fEvfEOfDKfAADBGjBIjAAMCGHDKbAASCX/AvYDrbAACCXbE/bE/fE/fD/fB9bB9fC/fE/fAABCX/AqwE/fE/bE/fE/bE/fE/bE/fE/fE/fE/fE/fE/jDrfAAiBE/AwoBJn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B9bC/bE/fE/fE/fDrfAAECHjDKjAAJCXbE/jE/jE/fE/jE/fE/fE/fE/bE/fE/bE/fAADCX3DrfAACBBjAABBVfB9fB9bB9bC/fEvfDKjAALBVHC/fE/bE/fE/fE/fE/fE/bE/jE/fE/bE/jDrfAAEBDnAAKCXbE/jE/fE/jE/fE/jE/fE/bE/fE/bE/fE/fAACBVrCvjDOjBdfB9fB/fB9fC/fE/fE/bE/fE/fDrfAAKBVPB9bC/bE/fE/fE/fE/fE/fE/fE/fE/fE/fE/fE/fD/bB9fB9fB9fB9jBrfAAIBVrB9fC/fE/fE/fE/fE/jE/fE/bE/fE/bE/fE/fE/fAABBFvCObDKjAABCXfE/fE/fE/fE/fE/fE/bE/fE/bD/jB9fB9bB9bB9bBpfAAFCXXE/fE/fE/fE/fE/fE/fE/fE/fE/fE/fE/fE/fE/fE/bE/fE/fE/fE/fDrfAAICXvE/jE/bE/fE/jE/fE/fE/bE/fE/bE/fE/fE/fE/fAABBCzAACBVXC/fE/fE/fE/fE/fE/bE/fE/fE/fE/fE/fE/bE/bE/bD/fB9fB9bB9fB9fB9bC/fE/fE/jE/fE/jE/bE/fE/fE/fE/fE/fE/fE/fE/bE/fE/fE/fE/bE/fD/bBtbBIbAAGCX/AwgE/fEvfEOfEOfEPfEOfEfbE/bE/fE/fE/bE/jEvfAAECGnEOfEOfEOfEOfEObEOjEObEOfEOfEOfEOfEObEOfEObEObEOfEOfEOfEOfEOfEOfEOfEOfEOfEOjEOfEObEOfEOfEOfEOfEOfEOfEObEOfEObEOfEOfEObEObDKfAAGBE/AwoCObEOjDKfAACBCbAABCGbEObEObEOfEOfEOfDKjABD",
-+ [16]="AABCX/AqoDrjAANBC/AsYAAyB9/AqoCvjDKjABAEvbDKjAAHBE/AvIBIfAA4Br/ArAAAXBB/AvgAAqDr/ArIAAXBD/AvYAADBBnAAmBr/ArYAAXBX/AvQB9jBpjAABBCjAAmB//ArgBpnAAHBE/AwoBMnBNfBMbBIXAAJBV/AvYC/fE/fDrjAAoEv/ArgDrnAAJBC/Aw4AALCH/AvQEOjEOjDKfAAoEv/AroBrnAAQBB/AuYAACBVzBtjBKfAArCv/Ar4BvjBpnAAPBX/AuYB9nB9jCvjDKjAAsCv/AsAC/nB/nBpjAAOCX/AuYE/jEvjDKnAAtC//AsIC/nEvjD/nBpnAACBB3AAJBFzCOfEOjDKjAAHBB/AxQAAmC//AsQEvjEvnC/nDvjB9nB9nBvjBIjAAGBVvBtfBKjAAJBV/AxYBrfAAmC//AsYE/jC/nC/nE/jC/nEvjDKjAABBVjB9jB9fB9fB9jB9jC/fDrjAAJBV/AxoC/bDrfAAmEv/AsYE/nEvjE/nE/jE/nDrjAACCXnEvfEOjEffE/jE/jE/fDrjAAIBV/Ax4C/bE/bDrfAAmEv/AsgCvnEvjCvnEOjEOjDLjAACCXnDrfAABCXjE/jE/jEvfDKnAAHBV/AyQC/XE/bEvbDKfAAmCP/AswCvjC/nBrjAACBDnAACCXnDrfAABCXjE/jE/jDrfAAHBE/AyICfjE/XEvbDKbAAnCG/AtACOjCOjDLjAACBXnB9fB9jC/fD/jB9fC/fE/jE/fDrjAAICG/AyIEfbDrbAArBG/AtgBMjBdfC/jE/fE/fE/jE/fE/fE/fE/jE/fD/jB9fBpnAAHCX/Ax4DrbAAtCH/At4EObEfjE/fE/fE/fE/jE/fE/fE/jE/fE/jD/jBpfAAGCX/AxwDrfAAtBC/AuAAABCXfE/fE/fE/fE/fE/jE/fE/fE/jE/fE/jD/fBpnAAFCX/Ax4DrfAAvCX/AuIE/fE/fE/fE/fE/fE/fE/jE/fE/jE/fE/jDrjAAFCX/Ax4DrfAAvCX/AuQE/bEvjEOfEffE/fE/fE/fE/jE/fEvjEOfDKjAAFCG/AxwDKfAAoBp/AwIAAGCH/AuYEObDKfAABCGjEffE/fE/fE/fE/jDrfAACBBnAAuDL/AwAAAFBV/AuoBrXAAECXfE/fE/jE/fE/fDrjAACBXjBpjAAtDL7AAFCX/AuoDrbAAECXbEvjEOfEOfEffD/jB9fB9jC/jDrfAAtBXzBpfAAECXDDrbAAECXfDrfAACCXjE/fE/jE/fE/jD/fB9nBpnAArCXfDrfAADBVLC/bD/fB9fB9bB9fB9fC/fD/fB9fB9jCvfEOjEOfEOjEffEvjEOjDKjAAEBBvAABBFrBpjAAjCX/AvQDrfAACBVXC/bE/bE/bE/fE/fE/fE/bE/fE/fE/jE/fDrfAADCXrDrfAACBVrB9jB9jB9jBvjBtjCvnBrnAAjCv/AvIDOfBMfBdfC/bE/bE/fEvbEOfEObEOfEffE/fE/fE/fE/fDrjAADCXnDrjAACCXjE/nE/jEvjEvnCvnCvnBrjAAjDr/AvIAACCXbE/fEvfEObDKbAADCXbE/fE/fE/fE/jDrfAACBVnC/jD/fBpjAABCXjE/jE/nEvjCvnCvnCvnB/nBpjAAiDr/AvAAACCXjEvbDKfAAFCXTE/fE/fE/jE/fD/jB9jB9fC/jE/fE/jDrfAABCXnE/jEvjEvnCvnCvnCvnC/nD/jBpjAAhD//AvAB9fB9fC/fDrfAAGCXXE/fE/fE/fE/fE/jE/jE/jE/fE/jE/fD/jB9fC/jE/jE/nC/nC/nC/nC/nC/nE/jDrjAAhE//AvAE/fE/fE/fDrfAACBVbB9fB9bB9fC/fE/fE/fE/jE/fE/fEvjEOjEffE/jE/fE/jE/fE/jE/jE/nE/nE/nE/nE/nE/nEvjD/nBpnAAgE//Au4E/jE/fE/fD/fB9fB9fC/bE/fE/fE/fE/fE/fE/fE/fE/fEvjDKfAABCGnEffE/fE/jE/fE/jE/jE/nEfnEPnEOnEOnEfnEPnCOnDKjAAgE//Au4E/jE/fE/fE/fE/fE/fE/fE/fE/fE/fE/fE/bE/fE/jE/fDrfAADCXnE/jEvfEOfEfjE/jD/jD/nDLnAACBX3DrnAAiE//Au4E/jE/fE/fE/fE/jE/bE/fE/fE/fE/fE/fE/fE/fE/fE/fDrfAACBVnC/fEvjDKfAABCGjEOjEfjDvjDKjAACCG/AxIDKjAAiE//Au4E/jE/fE/fE/fE/jE/fE/bE/fE/fE/fE/fE/fE/fEvfEOfDfjB9fB9jC/fE/jDrfAAECHnDKjAAnE/HE/fE/fE/fE/jE/fE/fE/fE/fE/fE/bE/fE/jE/fDrfAABCXfE/jE/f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",
-+ [19]="ABrBE/ApYBdfBtbBMjBMfBIbAACBELBIfAA6CXzDrfABBCXbD/fBpjABACGXEPfDKfABBBDXABABEnBMbBKbAFQBBbABCBXnBpfABABEjCPjDKfABBBHnBpjABBCHjBKjABBBXjBtnBIjABACHTDKjABABEPBKnAVQBB/AzQABCBDfABCBDfABCBDfABBBVfBrfABABVfCvfDKfAA+BVfB9fCvfDKfAA+BVfC/fEvfDKfAA/CXfE/fDrfAA/BVfCvfEOfDKfAA/CHfDKfABABVfBrfABBCXfDrfABBCXfD/fBpfAA/BVfC/fE/fDrfAA/CGfEffE/fDrfABACXfEvfDKfABACXfDrfABBCXfDrfABBCGfDffBpfABBCGfDffB9fBpfABACXfE/fDrfABACGfEffD/fBpfABACGfEffD/fBpfABACGfEOfDffBpfABBCGfDLfABCBDfABCBDfABCBDfAAB",
-+ [20]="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Aw4B9fC/bE/bE/fE/XE/bE/fEvfEOfDKfAAGBBfAAGBCnAACBEfBMbCfbE/bE/fE/fD/fBpfAAJBBzAAJCG/AzQEffD/fBpfAADBV/Aw4BtfBIbAABBEfBMbCOfEOjEOfEObEOfEfbEfXE/fDrfAACBVjB9fB9fB9fBtbBMfBffBpfAAKCXfE/fE/fE/bE/fD/jBpjAADBErBIfAACBVfBrfAAKCG/AzQEffD/fBpfAACCX/AwwDrbAAJBGfEfXE/bDrfAACCXjE/fE/fEvfDKfAABCXbD/fBtjBIjAAICXbE/bE/fE/fE/bEvjDKjAAHCXnDrfAALCG/AzQEOfDLfAACCG/AwoDLbAAKCGfEfXD/fB9fB9fC/fE/jE/fDrfAACCXbE/fDrjAACBVfB9fBpfAACBVfB9fC/fE/bE/fE/fE/bDrjAAICGrDKfAANBX/AzQBpfAACBH/AwYBIfAAKCXfE/bE/fE/fE/fE/fE/jD/fBtfBMfCObEffD/fB9fBtfCOfEOfDffBtjBMfCOfEffE/fE/bE/fE/fE/fDrfAAEBFvBIfAARCX/AzQDrfAACBC/AwYAALCXfE/fE/bE/fE/fE/fE/fE/jDrfAACCXbE/fE/fDrfAACCHjDKfAACCHfEOfEObEffE/fE/fDrfAAEBDrAASCG/AzQDOfBJfAAMBE/AwgCObEOfEOfEOfEOfEfbE/fE/fDrjAACCXbE/fE/fDrfAABBVjBrfAADBDfAACCXbE/fE/fD/fBpjAACBVfB/fB9jB9fBpbAARBX/AzQB9bB9XB9bB9XBpXAANCX/AwQE/fE/fD/fB9fB9fC/fE/fE/fD/fB9fC/jD/fB9bB9fB9fBrfAACCGfEOfEOfEffD/fB9fB9fC/jE/fE/fE/fDrfAAGBF/AzABIfAAIBVnC/fE/bE/XE/bE/XD/XBpfAAFBBLAAEBV/AwoB9XC/bEvfEOfEOfEOfEffE/fE/fE/fE/fE/fE/fE/jE/bE/fE/fD/fB9fBpfAADCXfE/fE/fE/fE/fE/fE/fE/fD/fB9fB9fBpfAADBC/AzAAAIBEnCOfEffE/bE/XE/bE/XEvXDKfAAFBCLAAECG/AwoEOXEPbDKfAADCXfE/fE/fE/fE/fE/fE/fE/fE/fE/fE/fEvfEOfDLfAADCXfE/fE/fE/fE/fE/fE/fE/fEvfEOfEOfDKfAAOCH/AzQEObEObEOXEOXDKXAANBD/AwQAAECGfEffE/fE/fEvfEOjEOfEffEvbEOfEOfDKfAABBGfBdfB9fB9fC/fE/fE/fE/fE/fE/fE/fE/fDrfAAPBV/AzQBtfBKfAAMBE/AwoBMXBdfB9bB9fB9fB/jBpfAAECGbEffE/jDrfAACCXfDrfAAFCXbE/fE/fE/fE/fE/fE/fE/jE/bE/fE/fDrfAAPCX/AzQDrfAACBB/Aw4AAMCXLE/bE/jE/fE/jD/fBpfAAECGfEOfDLfAACCXfDrfAAFCXbE/fE/fE/fEvjEObEPjEOfEffE/bE/fDrfAAPCX/AzQDrfAACBH/AwwBIjAAIBBfAACCXHE/fE/fE/jE/fEvfDOfBMfBMbBIfAADBGjBMfBMjCffD/fBtfBMfBdfB9bB9fC/fE/fE/fEvfDKjAABBDfAABCGbEffE/fDrbAANBV/AzQB9fCvfDKfAABBV/AwwBrfAAIBEnBKfAACCX/AwAE/fE/fE/jE/fDrfAAKCGjEPfDKjAABCXfE/bE/fE/fE/fE/fDrfAACBDnAACCXXE/bD/fB9fBtjBIfAAJBV/AzQC/fEvfDKfAACCX/AwwDrfAAMCXDE/fE/fE/jE/fDrfAALBDnAACCGjEObEffE/fE/fE/fDrfAACBCrAACCXTE/bE/fEvfDKfAAJBV/AzQCvfEOfDKfAADCG/AwoDOfBMfBNfBMfBMfBdfB9fB9fBpfAADBVHC/bE/fE/fE/jE/fDrfAAKBFrBKfAAECXfE/fE/fE/fDrfAAFCXbE/bEvfDrbAAKCG/AzQDKfAAIBC/AwoAACCGbEffE/fDvfBMbBIXBVTC/bE/fE/fE/fE/jE/fDrfAAFBB/Aw4AAEBCHAAFCXjE/fE/fE/fDrfAAFCXbE/bE/bBrXAAFBB/AzYAACBVbBpfAAOCG/AwgEffDrfAACCXDE/fE/bE/fE/fE/fEvfDKjAAEBE/Aw4BOfBIjAAJCXHE/fE/fE/fD/fB9jBpfAADCGXEOXEfbD/bB9bBpbAADBD/AzYAACCHbDKfAAEBB/AwwAAKCXbDrfAACCX/AvoE/bE/bE/fE/fE/fDrfAAMBB3AAECXfE/fE/fE/fE/jE/fD/fB9jB9fBpbAACCXPE/XE/fDrbAADBD/AzYAACBDbAAEBV/AwwBrfAAKCXbDrfAACCX/AvgE/bE/fE/bE/fE/fDrbAACBE3BJfAAIBDrAAECXbE/fE/fE/fE/fE/jE/fE/jE/jDrbAACCGHEObEfbDrfAABBV/AzYB9fBrfAACBDbAADBV/AwwC/bDrfAAKCHfDKfAACCX/AvgE/bE/bE/fE/bE/fD/fBpbAACBC7AAHBEnBKjAAECXbE/bE/fE/fE/jE/jE/jE/jE/jDrfAAECX/AvYDrfAABCG/AzYEOfDLfAACBDbAADCX/AwwE/bD/fBpfAAJBDjAADCX/AvYE/bE/bE/fE/bE/fE/fDrfAAPBE/AwQCOXEffE/fE/fE/jEvjEOnEOjEOjDKjAAECG/AvYDKfAAB",
-+ [21]="ABFBV/AwAB9jB9fB9jB9bB9fB9jB9fB9fB9fBpfAADBFfBMbBdfB9bB9fB9bB9fB9jB9fB9fB9fBtjBMfBInAAJBVHB9bB9fB9bBtfBIfAAFBBjAAKBEnBdbB9fBpfAAECXrE/fE/jE/fE/fE/fE/fE/fE/fE/jD/fB9fB9fB9fBrfAABCHbEOfEObEfbE/jE/fEvfEOfEOjDKfAAEBBTAAFBVXCvbEOfEOfEOfDKfAAGBGjBMbBIjAAHBEfBMbCOfEOfDOfBIfAACBVvC/jE/fE/jE/fE/fE/fE/jE/fE/fE/fE/fE/fE/fE/fDrfAABBDbAACCGbEffE/fDrfAAHBDPAADBEfBMfCObDKfAAcCXvE/jE/fEvjEOjEffE/fE/fE/fE/fE/fE/fE/jE/fE/bDvfBMfBKfAADCXXE/fDrbAAHBGPBMfBIfAAhCXvE/fEvnDKfAABCXjE/fE/jE/bE/fE/jE/fE/fE/fE/fDrfAACBBbAACCXXE/bD/bB9fB9bBtbBMfBMbBIfAAlCGzEOjDKfAACCGrEffE/fE/fE/bE/fE/fE/fE/fE/fDrfAACBXXB9bB9bC/bE/fE/bE/bEvfDKbAAuCG/AwoEOfEffEvbEOfEOfEObEOfEffD/fBtbB9bC/bE/bE/bE/bE/bE/fEvbDKfAAxCX/AwwDrfAAECXTEvfEvXC/XE/fE/bE/bE/bE/fEvbDKfAAxBE/AxACOfDLbAAECHPEPbCvXC/XE/bE/fE/bE/fEvbDKfAA0BC/AxIAADBEHBLfCXTC/bC/XE/bE/fE/fEvbDKfAATBVfB9fB9fB9fB9fB9fB9fB9fBpfAAQBF/AyQBIfAABBEPBMbBMbBMbBIfAAGBH/AwIC/XE/bE/bE/bE/bEvfDKfAAKBBbAAIBVjC/fE/fE/fE/fE/jE/fE/fE/bD/fB9fBtfBIfAANBC/AyIAANCX/Av4C/bE/bE/bE/fE/bDrfAAJBVbBtfBKfAAGBVjB9fC/jE/fE/fE/fE/fE/jE/fE/fE/fE/bE/fDrfAAXBB/Ax4AAECX/AvwE/bE/bE/fE/fEvbDKfAAIBVfC/fDrfAAHCXfE/jE/jE/fE/fE/fE/fE/jE/fE/fE/fE/bE/fDrfAADBE/AwwBJnAARBE7BKfAAECX/AvoE/bE/fE/fEvbDKfAAHBVfB9fC/fEvfDKfAAGBVfC/jEvfEOjEOjEffE/fE/fE/fE/fE/fE/fE/fE/fD/fBpfAADBX/AxAB9bB9bB9XB9bBpfAASCXHE/bE/fEvfDKbAAHBVfC/fE/fE/fDrfAAGBVfC/jEvfDKjAACCXnE/fE/fE/fEvfEOfEOfEffE/fE/bD/jBpjAACCG/AxAEObEPbEOXEObDffB9fBpXAAFBB/AyAAAJBV/AvwC/bE/bEvfDKbAAICXfE/fE/jE/bDrfAAGCXfE/jDrjAADCXrE/fE/bE/fDrfAACCXjE/fE/bE/jDrfAAEBC3AACCXPE/fDrjAAFBG/AyIBMfBMfBIjAAFBV/AvwC/bE/bEvfDKbAAIBVfC/fE/jE/fE/fDrbAAFBVfC/jE/jDrjAADCXnE/fE/fE/fDrfAACCXjE/bE/bE/jDrfAAHCXnE/fD/jB9jAAMBVHC/bE/fEvbDKbAAJCXfE/fE/jE/fEvfDKbAAFCXfE/jE/jD/jBpjAACCXjE/fE/fEvjDKfAACCXfEvbEOfEOfDffB9fB9fBpjAACBVjB9fCvfEOfEOjEPjAALBVHC/bE/bEvfDKbAAJBVfCvfEOfEfjEvfDKbAAGCXfE/jE/jE/nDrfAACCHjEOfEPjDKfAACBEnCObDKfAACCXXE/fE/fD/fB9fB9jC/fEvjDKfAACBDvAALCX/AvoEvbEObDKfAAKCXfDrfAABCXfDrjAAHCGbEfnE/jE/jD/fB9jB9fBrfAABBCjAAICXbE/fE/fE/fE/jE/fE/fDrjAADBCzAAIBV/AvwB9bB9bCvfDKbAALBVfC/fDvfBMfCPfDKfAAICGnEfjE/jE/fE/jEvfDKjAAIBBrAABCXTE/bE/fE/fE/jE/fE/jDrbAALBVTC/bE/bEvfDKbAALBVfC/fE/fDrfAABBDfAAKCXrE/jE/fE/jDrfAAJBXrB9bC/bE/bE/fE/fE/fE/fE/jDrfAACBE3BdfAAEBFDB9bB9bC/bE/fEvbDKbAAMCXfE/fE/fD/fBtfBKfAAKCXrE/jE/fE/jDrjAAJCXjEvbEObEfbE/fE/fE/fE/jE/fDrjAADCG3AADBV/Av4C/bC/bE/fE/fEvbDKbAANCXfE/fE/fEvfDKfAALCXvE/fEvjEOfDOjBMfBJjAAGBVfCvbDKfAABCXTE/jE/fE/fE/fE/fD/jBpjAAEBEbBMXCfbE/fE/bEvfEOfDKbAAOCXfE/fEvfDKfAAMCXvE/jDrfAADBCnAAGCHfDKbAACCGXEOfEOjEObEffE/fE/jD/jBpfAAFCGLEObEOfDKfAAQCXfEvfDKfAANCXvE/jDrjAAJBVjBrbAACBBTAAECXjE/fE/fE/jD/jB9jB9jAAXCG/AvYDKfAAOCGvEOjDKjAAJCXjDrbAACBDTAAECXjE/fE/jE/fE/jE/fE/jAAtBBfAABBVjB9fBpfAABCXbD/bBpfAABBDTAAECXfE/jE/jE/fE/jE/fEvjAAtBGfBMfCffE/fD/fB9fC/bE/fDrfAABBHTBMfBMfBdfB9fC/fE/jE/jE/fE/jE/fDrfAAvCXjE/fE/bE/fE/fE/fD/fB9bBrfAACCXbE/fE/fE/jE/fE/jE/fE/fDrfAAvCXfE/fEvfEObEOjEfbE/fE/jD/bB9jB9fC/bE/bE/jE/fE/fE/jE/fE/fDrjAAtBVfB9bC/fE/bDrfAACCGfEffEvfEOjEOfEffE/bE/fEvfEOfEOjEffE/jE/fDrfAArBVXB9jC/fE/fE/bE/fDrfAADCGfDKfAACCGjEfbE/fDrfAACCXjE/jEvfDKjAAoBVDB9jB9jC/nE/fE/fE/fE/fEvfDOfBIfAAHCGjEObDLjAACCXfE/jDrjAAmBF/AvYBMfBMfCOjEfnE/fE/jE/jE/fEvfEOfDKfAALBXjB9fB9fC/jE/jDrfAAmBD/AvYAADCXrE/jE/fE/jE/fDrfAANCXnE/fE/fE/fE/jD/fB9fAAlBD/AvYAADCGvEffE/jE/fE/fDrfAANCXrE/bE/jE/fE/fE/fE/fAAkBV/AvYBrfAAECXvE/jE/fE/fD/fB9fB9fB9fB9fB9fBpjAAHCXnE/fE/fE/fE/fE/fE/fAAkCX/AvYD/fB9nBpjAACCXnE/fE/fE/fE/fE/fE/fE/fE/fE/jDrfAAEBErBMbBdjC/fE/fE/fE/fE/bE/fE/fAAkCX/AvYE/jE/jD/fB9jB9jC/jE/fE/fE/fE/fE/fEvfEOfEOfEOfDfjB9jB9jBpfAADCXjE/fE/fE/fE/fE/bE/fE/fAAkCX/AvYE/jE/jE/fE/jE/jE/fE/jE/fE/fE/fE/fDrfAADCXnE/jE/fD/jBpfAABBVfC/fE/fE/fE/fE/fE/fE/fE/fAAjBV/AvYC/fE/jE/fE/jE/jE/fE/jE/fE/fE/fE/fE/fDrfAADCXrE/jE/fEvjDOfBMfCOfEOfEOfEOfEOfEOfEffE/fE/fAAjCG/AvYEffE/jE/fE/jE/fE/jE/jE/fE/fE/fE/fE/fDrfAADCXvE/jEvfDKjAAICXfE/bE/fAAkCX/AvYE/fE/jE/fE/jE/fE/jE/fE/fE/fE/fE/jDrjAADCXvEvjDrjAAJCGbEffE/bAAkCH/AvYEOfEffE/jE/fE/jE/fE/fE/fE/fE/jE/jD/jB9jB9nB9jC/jE/jB/nBpnBErBNbBIfAAGCXDE/fAAkBD/AvYAABCXfE/fE/jE/fE/jE/fE/fE/fE/jE/jE/jE/nE/jE/jE/nE/jE/jD/jB9jBrjAAHCXDEvfAAJBV/AvYB9fB9fBtfBIfAAWBCfAABCXfE/fE/fE/jE/fE/jEvfEOfEfjE/jE/jE/nE/jE/nE/jE/jE/jE/jEvfDKjAAHCXHDrfAAJCG/AvYEffE/fDrfAAYBVfC/fE/fE/fE/fE/jE/fDrfAABCGnEOjEfnE/jE/jE/nE/jE/jE/fE/jDrfAAICHHDKjAAKCX/AvYE/fDrfAAYCGfEffE/fE/fE/fE/jE/fDrjAADCXrE/nE/jE/jE/jEvjEOjEOjDKjAAIBC/AwAAALCGLEffD/fBpjAABBBvAAWCGLEffE/fE/fE/jE/fD/jBpfAABBVnC/jE/jE/jE/jEvjDKjAAKBV/AvoBpfAAMCXXE/jD/jB9jBrjAAXCGPEOfEffEvjEOfEffD/jB9jC/fE/nE/fE/jE/jDrfAALCGDDKfAAMCXfE/jE/fEvnDKjAAZCGPDKjAABCGfEfjE/fE/jE/jE/fE/jEvfDKjAAJBELBIbAAOCXfE/jE/fDrjAACBBnAAbCXTE/jE/fE/jE/fE/jD/fBpbAAGBEXBIbAARCXfE/jE/jDrfAABBFjBKbAAaBEXCOfEOjEOfEfjE/fE/fE/fDrfAAQBVXBpfAAHCXfE/jE/fD/fBtjBKbAAfCGbEOfEOjEObDOfBMfBMfBIfAANCHfDKbAAGBVjC/fE/fEvjEOfDKfAA1BCbAAHCGbEOjEOfDKfAKQ",
-+ [22]="ABQBV/AvgB9jB9jB9fB9jB9fB9jB9fB9fB9jB9fB9fB9fB9fB9fB9fB9fB9fB9jB9fB9jB9fB9jB9jB9fB9jB9fB9jBpjAAlBV/AvYC/fE/jE/jE/jEvjEOfEOfEOjEffE/jE/fE/fE/fE/fE/fE/fE/fE/fE/jE/fE/jE/fE/jE/jE/fE/jE/fE/jDrnAAlCX/AvYE/jE/jE/jE/fDrjAADCXjE/jEvfEOfEOfEffE/fE/fE/fE/jE/fE/fE/jEvfEOjEOjEffE/fEvjEOjDKjAAlCX/AvgE/fE/jE/jE/jDrfAADCXjE/jDrfAACCXfE/fE/fE/jE/fE/fE/fE/jDrfAACCXnEvfDKfAAmBV/AvYC/jE/jE/jE/fE/jD/fB9fB9jB9fC/jE/fDrfAACCXfEvfEOjEOfEffE/fE/jE/fDrfAACCXjDrfAAnCX/AvYE/jE/nE/fE/jE/jE/fE/fE/fE/jE/fE/fD/fB9jB9fC/bDrjAACCXfE/fE/fE/jDrfAACCHfDrbAAHBE/AvQBMbBIfAAcBEnCOjEfjE/jE/jE/jE/fE/fE/jE/fE/fE/jE/fE/fE/fE/fE/fDrfAACCXfE/fE/fE/fD/fB9fB9fCvbBrbAAFBEDBIbAAhCX3E/jE/fE/jE/fE/jE/fE/fEvjEOfEOfEOfEffEvfEOfDOfBdfBtbCOjEffE/fE/fE/fE/bE/fEvbBKXAAoCXjE/fE/jE/fE/jE/fE/fE/jDrfAADCXbDrjAACCXbDrfAABCHjEOfEOfEObEOfEObDKfAABBELBIXAAlBE/AwICObEOfEffE/jE/fE/fE/jE/fDrfAADCXbDrfAACCXfDrfAABBDfAAxCGfEffE/fE/jE/fE/fD/fB9fB9fB9bC/fD/fB9fB9bC/fD/fB9jBrfAATBB/AvIAAUBBnAADBV3BpfAAECXfE/fE/jE/fE/fE/fE/bE/fE/fE/bE/fE/fE/fE/fE/fE/fDrfAAPBE/AvABMjBMbBdjBrjAASBEjBdjBrfAADCX3D/bBpfAABBVjB9bC/fE/jE/bEvfEOfEOfEOfEffE/bE/fE/fE/bE/fE/fE/jE/fD/bBpfAARCGLDKjAALBB/AxoAAHCX/AvoDrfAADCXvE/fDvfBMfCOfEffE/fE/fEvfDKfAADCXbE/fE/bE/fE/fE/fE/fE/jE/bE/fD/bBpbAAKBBLAAFBEzBNjBIbAAIBV/AxQB9jBrjAAHCX/AvwD/jB9fB9jB9jC/fE/fDrjAACCGbEffE/bDrfAAECXbE/fE/fE/fE/fE/fE/fE/fE/fE/bEvbDKbAAKBCTAAFBF/AwIBObBJfAAICX/AxQE/fD/jB9fB9fB9bAACBV/AwQB9bC/bE/fE/fE/jEvfEOfEfjDrfAADCXXE/fDrfAACBEbBMfCffE/fE/fE/fE/fE/fE/fE/fE/bEvbDKbAARBG7BdfBPbBIbAAHCX/AxQE/fE/fE/fE/fE/bB9LB9bC/fE/bE/bE/bE/jEvfDKfAABCXfD/fB9fB9fB9fC/bE/fD/fBtbBIfAACCHfEOfEffE/fE/fE/fEvfEOfEObDKbAAQBE/Aw4BdbBtfBObDObBNfBtjBMjBdnBpjAACBVjC/bE/jE/fE/fE/bE/fEOLEObEOfEfbE/bE/bE/jDrjAACCXbE/fE/fE/fE/fE/bE/fE/fDrbAACBVfBrfAABCXfE/fE/fEvfDKfAAUCX/AxAD/fB9fB9bC/bB/jB9nC/fDrfAACCXfE/fE/fE/fE/fE/fE/bAADCXHE/fE/bE/fDrfAABBVfC/fE/bE/fE/fE/fE/fE/fE/fD/bB9fB9fC/fD/fB9fC/fE/fE/fDrfAAVCX/AxIE/fE/fE/bE/fE/fE/jE/jD/bB9fB9fC/fE/fE/fE/fE/fE/fE/fAADCXHE/bE/bE/fD/fB9fC/fE/bE/fE/fE/fE/fE/fE/fE/fE/bE/fE/fE/fEvfEOfEOfEffEvfDKbAAKBBXAAKCG/AxQEffE/bE/fE/fE/fE/fE/jE/bE/fE/fE/fE/fE/fE/fE/fE/fE/bAADCXLE/fE/bE/fE/bE/fE/fE/fE/bE/fE/fE/fE/fEvfEOfEOfEObEOfEOfDLfAACCXbDrfAAKBVTBrjAALCX/AxQE/fE/fE/bE/fE/jE/fE/bE/fE/fE/fE/bE/jE/fE/fE/fE/bB9XB9bB9bC/fE/bE/fE/bE/bE/fE/fE/fE/fE/bE/fE/fE/fDrfAAFBDXAACCHbDKfAAKCXbDrjAAJBV/AxQB9fC/fE/fE/bE/fE/fE/fE/jE/bE/fE/fE/fE/bE/fE/fE/fE/fE/fEObEObEObEObEObEffE/bE/fE/bE/fE/fE/fE/fE/fE/fE/fDrfAAEBVPB/fB9fB9bBrfAAKBVfC/jDvfBIjAAHBV/AxQC/fE/bE/fE/fE/fE/fE/fE/fE/jE/bE/fE/fE/bE/fE/fE/fE/fE/fE/fAAFCXLE/fE/bE/bE/fE/fE/fE/fE/jE/bE/fD/fB9bB9bB9bB9fC/bE/bE/fEvbDKfAAKCGrEOfDLjAAGBV/AxYB9bC/fE/fE/bE/fEvfEOfEOfEffE/fE/fE/fE/fE/fE/bE/fE/fE/fE/fE/bE/fAADBBTAABCGfEfbE/fE/bE/fE/bE/jE/fE/fE/fE/bE/fE/bE/bE/bE/bEvbEOfEObDKfAAJBVrBpfAACBDnAADBV/AxQB9jB9fC/fE/bE/fE/fE/fEvfDKbAACCXfE/fE/fE/fE/fE/fE/bE/fE/fE/fE/bE/fE/fB9PBtfBMjBKfAACCXfE/bE/fE/bE/fE/fE/fE/fE/fE/fEvbEOXEObEfbEvbDKbAAMCHrDOjBdfBtfBrnAADCX/AxIE/jE/fE/fEvjEOfEOfEfbDrfAADCXfE/bE/fE/fE/fE/fE/fE/bE/fE/bE/fE/fE/fE/LDrjAADBVjC/fE/fE/bE/fE/fE/fE/fE/bE/jEvfDKbAACCGHDKbAAMBEvBLfAABCXjE/fB/nBpjAACCXzE/jE/jE/jDrfAACCXbDrfAADCXfEvbEOfEOfEOfEfbE/fE/fE/fE/bE/fE/fE/fEOLDKjAACBVjC/jE/fE/bE/fEvfEOfEffEvbEOfEPjDKfAASBHPBMjCOfEffE/jD/jB9jB9nC/nEvjEOjEOfDOfBIfAABCXfDrfAACBVfC/bDrfAADCGbEffE/fE/fE/fE/bE/fE/fAAECGXEffEvfEOfEOfDKfAABCXbD/fBtnBKbAASBVXBrbAACCGfEfjE/fE/nE/jE/jDrnAAEBVjC/bD/fB9fB9fC/fE/fDrfAAECXbE/fE/fE/fE/bE/fE/fAAFCXXDrfAADBVfC/fE/fDrjAATCGXDKfAADCXfE/jE/fE/jE/jDrjAAECXnE/fE/fE/fE/fE/fE/bDrfAAECGbEffE/fE/fE/fE/bE/fAAEBVXC/fDrfAADCXfE/jEvfDKbAAYCGfEOjEffE/jE/jD/fBpjAACBVnC/fE/fE/bE/fE/fEvfEOfDKbAAFCXbE/fE/fE/fE/fE/fAACBVXB9bC/fE/bDrfAADCXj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",
-+ [23]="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",
-+ [25]="ABBBC/AzQAhcBF/A1ABdnBJnABABDHBXrDvjBpXAA+BELBKnCGrEOjBKXASxBE/A6oBIjAINBVHB9fBtfBIfAAEBB/A5AAA5BV3C/fEvjDKfAADBF/A44BMjBfbBpbAA4CG/A54EObDKfAAEBG/A4oBdbCfjDPjBInAA+BVHB/fD/jDLnAA+BFTC/bE/fDfjDLjAA5BVnBtfBtbB9XBtbCvbC/bD/fD/jDvjBMfBMXBIbAA2CG7EObCOXCObEObCfXC/bEvjEOjDKjAAF",
-+ [26]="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AACBXfBpfAAEBEjBNfBMfBMfBMjBJjAABBEXCfbE/fDrfAAFBGrBdfC/fE/fE/fE/fE/fD/fB9fB9jC/fE/fE/fE/fEvfDKfAAKBVrC/bD/bB9fBpfAADCXXE/bE/bE/fE/fE/fE/fE/fDrbAACCXfD/fB9fBpfAADBDjAADBCjAACCXXE/fDrfAAGCGrEOfEffE/fE/fE/jE/fE/fE/fE/fE/fE/fE/fDrfAACBV/A3gBpjAAGBV/AzAC/bE/bE/fE/fD/fB9fB9bB9bC/bE/bEvbEOfEOfEffE/fE/fDrfAACCXfE/bE/fDrfAADBDnAAFBFbCObEffD/fB9fB9jB9fBpjAAECXjE/fE/fE/jE/fE/fE/fE/fE/fE/fE/fDrfAACCG/A3oDOjBIfAAFCX/AzAE/fE/bE/bE/fE/fE/bE/bEvfEObEObDKfAACCXbEvfEOfDOfBMbBMfCffE/fE/fD/fB9fB9jB9fBrjAAFBDbAABCXbE/fE/fE/jE/fD/jB9fBpjAACCXfE/fE/fE/fE/fE/fE/fE/jE/fE/fE/fDrfAAKCXzE/bE/bE/bE/fE/bE/bE/fDrbAAFCXTDrfAAECXfE/fE/fE/fE/jE/fE/jD/fB9fB9fB9bB9fB9bB/fB9fC/fE/fE/fE/fE/jE/fE/jDrfAACCXjE/fE/fE/fE/fE/fE/fE/fE/fE/fE/fD/jBpfAAJCXzE/bE/bE/bE/fE/bE/bE/bDrbAACBVXB9fB9fC/fDrfAAECXbE/jE/fE/fE/jE/fE/jE/fE/fE/fE/bE/bE/fE/bE/fE/jE/fE/fE/fE/fE/jE/fD/jBpfAABCXfE/fE/fE/jE/fE/fE/fE/fE/fE/fEvfEOfDLjAAJCXzE/bE/bE/bE/fE/bE/bE/bDrbAACCXbE/bE/fE/fD/fB9fB9bB9fB9fC/fE/jE/fE/jE/fE/fE/jE/fE/bE/fE/bE/fE/bE/fE/fE/jE/fE/fE/fE/fE/fE/jE/fD/fB9fC/jE/fE/fE/fE/fE/fE/fE/fE/jE/fDrfAABBCfAAJCX3E/bE/bE/bE/fE/bE/bE/bDrbAACCXbE/fE/bE/fE/fE/fE/fE/bE/fE/jE/fE/fE/jE/fE/fE/jE/fE/bE/fEvbEOfEObEffEvjEOfEOfEffE/fE/fE/fE/fE/fE/jE/fE/fE/fE/fE/jE/fE/fE/fE/fE/fE/fDrfAAGBE/A0YBIjAADCX/AzIE/bE/bE/fE/bE/fE/bE/bD/bB9bB9fC/bE/fE/bE/fE/fE/fE/fE/bE/jE/fE/fE/fE/jE/fE/fE/fE/jE/bEvfDKfAACCXbDrfAACCXbE/fEvfEOjEOfEffEvfEOfEOfEOjEffE/fE/fE/fE/fE/jE/fE/fDrfAALCX7E/bE/bE/fE/bE/fE/bE/bE/bE/fE/bE/bE/fE/fE/bE/fE/fE/fE/fE/fE/fE/fEvfEOjEffE/fE/fE/fE/fDrfAADCXbDrbAACCXfE/fDrfAACCGjDKfAADCGjEffE/fE/fE/fE/fE/fE/jDrfAALCX7E/fE/bE/bE/bE/fE/bE/bE/bE/fE/bE/fE/bE/fE/fE/bE/fE/fE/fE/fE/fE/fDrfAABCXjE/fE/fE/fE/fD/fBpbAACCXbD/fB9fB9fC/bEvjDKfAAICXnE/fE/fE/fE/fE/fE/fD/fB9fBpfAAFBE/Az4BJXAABBVXC/XE/fE/bE/bE/fE/bE/fE/bEfbE/bE/bE/fE/bE/fE/fE/fE/fE/fE/fE/bEvfEOfDOfBMjCffE/fE/fE/fE/fE/fD/bB9bB9fC/fE/fE/bE/fEvfDKjAAJCXnE/fE/fE/fE/fE/fE/fE/fE/fDrfAAGBX/AzoB9bC/bE/bE/bE/fE/bE/fEvbEOfDOfEOXEObEObEfbE/fE/bE/fE/fE/fE/fE/fE/fDrfAADCXfE/fE/fE/fE/fE/bE/fE/bE/fE/bE/fE/fEvfDKfAAGBB/AzYAADCG/AyIEffE/fEvfEOfEOfEOfEOfEOfDKfAAGCX/AzgE/bE/bE/fEvfEObEOfEOfDKbAAFCXLE/bE/fE/bE/fE/fE/fE/fE/jDrbAADCXbE/jE/fE/fE/bE/fE/bE/bE/fE/fE/fE/fDrfAAGBF/AzQBKjAAECG/AyIEOfDKfAALBE/AzoCfXE/fEvfEOfDKfAAJCG/AyYEOfEObEOfEOfEfbE/fE/fE/jDrfAACBVbC/fE/fE/bE/fE/fE/bE/fE/bE/fE/fE/fE/fDrfAAGBC/AzYAAUCXjE/fDrfAAQCG/AyQEOfEffE/fD/fB9fB9bC/fE/fE/fE/fE/bE/bE/fE/fE/bE/fE/fE/fE/fDrjAAJBBzAAFBBbAACBBzAAICXvE/fDrfAAGBV3BpfAAKCG/AyQEffE/fE/fEvfEOfEObEOfEOfEfbE/bE/fE/bE/fE/fE/fEvfEOjDKjAAJBXvB9bB9bB9fB9fB9fB/jB9nB9jBrfAAICH7EOfDKfAAFBE7CObDffBpbAAKCH/AyQEObEOjDLfAAECHXEObEOfEfbE/fE/fE/fDrfAALCG3EfbE/fE/fE/bEvjEOfEfjE/jD/jB9jBpjAAGBC3AAJCX3DLbAAEBBPAAFBC/AyQAACBDfAADBEbBKbAACCXbE/bE/jE/fDrfAAEBF/AzgBMjBMbBIbAAECX/AyYE/fE/fE/fDrfAABCGjEffE/jE/jDrjAACBB/A1QAANBXPDLXAAEBGTBIfAAHBC/AyYAAHCXPE/fE/fE/fDrjAADBE/AzgBKjAAHCX/AygE/fE/bEvfDKfAACCXjE/fE/jDrjAACBX/A1QBpbAAMBXXDrbAAVCX/AyIE/bE/fE/fDrjAAIBErBMjBMbBdfC/fE/fE/fDrbAADCGjEffE/jDrjAACCG/A1YDKbAAMCGXDKbAAUBE/AyYCObEObEfbE/jDrfAALCXrE/fEvfEOfDPfBIfAABBBfAABCXfE/jDrjAAIBEHBIfAAfCXjE/jD/fBpjAABBVjBpfAAHCXfEvfDKfAABBCfAABBVfB/fB9fC/fE/jDrfAApCXTE/fE/fD/jB9fC/jDrfAAHCXfDrfAADBVfC/fE/bE/jEvfEOfDKfAApCGXEOjEOfEffE/jE/fDrfAAFBEfBMfCffDrfAADCXbE/fE/fE/fDrjAAuCGfEffE/fDrfAAHCXbD/jB9fB9fB9fC/fE/fE/bE/jDrbAANBB/A3gAAhCG/AyoEffD/fB9fBtbBMfBdbB9jB9fB9bC/fE/jE/fE/fE/fE/fE/fE/fE/fDrfAANBC/A3wAAiCX/AyoE/fEvfDKfAABCGbEfbEvfEOfEOfEOjEOfEOfEOfEffE/fE/fE/fDrfAAwCXnE/bDrfAADCHXDKfAAGCGjEOfEOfEffDrfAAwCXnE/fDrfAADBCXAAKCXfD/fB9fBpfAAB",
-+ [27]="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",
-+ [28]="AATBG/AxoBJjAADBV/AzQC/fE/jD/bB9fC/fE/jE/fE/fE/jE/fE/fE/fE/bE/fE/fE/fDrjAADBX3BpfAABCHbEOfEfjE/fE/jE/fE/jE/fE/fE/fE/fE/jE/fE/bE/fE/fE/bDrfAAVBD/AyAAADCG/AzQEOfEPfEOjEOfEOfEPfEOfEOjEffE/jE/bE/fE/fE/bE/fE/jDvjBMnBdjB9jC/jD/fBtfBKfAABCXfE/jE/fE/jE/fE/fE/jE/fEvfEOfEOfEffE/bE/fE/fD/fB9bAANBBHAAGBG/AyQBJfAAEBD/AzQAADBCnAACCXfE/jE/fE/bE/fE/fE/fE/jDrjAABCXrE/jE/jE/fDrbAACCXjE/fE/jE/fE/fE/jE/fEvfDKfAACCXfE/fE/bE/fE/fE/fAAFBB/AvYAAFBV/AzgB9fBLjAAHBH/AygBtjBpnAACBDvAAGCXnE/fE/fE/fE/fE/fE/fE/jD/jB9jC/jE/jE/jE/fD/fB9fB9jC/fE/fE/fE/fEvjEOfEOfDLjAADCXbE/fE/fE/fE/fE/fAADBV/AvYB9fBrfAAFCX/AzQD/fDrjAAHCGLCfjB/jB9nBtjBKfAAFBVjC/jE/fE/fE/fE/fE/jE/fE/jE/jE/jE/jE/jE/jE/fE/fE/fE/fE/fE/jE/fE/fDrfAACBCjAADCXfE/fE/fE/fE/fE/fAACBV/AvYC/fE/fDrjAAEBE/Ay4COjEOjDKjAAICXXE/jE/jDrjAAFBVjC/jE/fE/fEvjEOfEffE/fE/jE/jE/jE/jE/jE/jE/jE/fE/fE/fE/fE/fE/fE/fE/jDrfAADBFfBMfBMfCOfEPfEOfEOjEffE/fAABBV/AvYCvfEOfEOfDKjAAOBE/AzIBdfC/jE/fE/fD/jBpfAABBBnAACCXbE/jE/fE/jDrfAABCXfE/jE/jE/jE/jE/jE/jE/jE/fE/fE/fE/fE/fE/fE/jE/fE/fDrjAADBCfAADBCfAACCGfEffAABCH/AvYDKfAASCX/AzQE/jE/fE/fE/fD/jB9fBrfAABBFfCOjEOjEOfEffD/fB9jC/fE/jE/jE/jE/jE/jE/fE/jE/jE/fE/fE/fE/fE/fE/fE/fE/jD/fB9fBpjAAJCXfBV/AvYBrfAAHBB/Ay4AAFBB7AAFCXXE/fEvfEObEOfEOfEffD/jB9fBrjAADCXjE/jE/fE/jE/jE/fE/nE/jE/jE/fE/jE/jE/fE/bE/fE/fE/fE/fE/jE/jE/fE/fDrfAAJCXfCG/AvgDOfBdfBpfAAFBC/Ay4AAFBG7BMfBIfAADCXXEvfDKfAADCXfE/fE/fDrjAACBVjC/jE/fE/jE/jE/jEvfEOjEfjE/jE/jE/jE/jE/bE/fE/fE/fE/fE/fE/jE/fE/fE/jD/fBpfAADBVfB9fB9bB9fB9fC/fAACCX/AvoDrjAAQBV/AzgC/fDrfAAECXfE/fE/jDrfAACCXnE/fE/jE/jE/jEvfDKjAABCXnE/jE/jE/jE/jE/bE/fEvbEOfEOfEOjEOfEfjE/fE/fE/fD/jBpfAACCGfEfbE/fE/bE/fE/fAACCX/Av4D/fB9jBpfAAFBB/AzAAAICXvE/fDrfAADBEfCffE/jE/fDrfAACCXnE/jE/fE/jE/jDrjAACCGnEfnE/jE/fE/jE/fE/bDrfAAECXjE/jE/fE/fE/fD/fBpjAACCXbE/bE/fE/fE/fAACCX/AwIE/bE/jDrjAAFBX/AzIBpjAAFBVnB9fC/fE/fDrfAAECXfE/jE/fD/jB9fB9fC/jE/jE/fE/jE/jDrjAADCGvEOjEffE/jE/fEvfDKfAAECXjE/fE/fE/fE/fE/jD/bB9fB9fC/fE/bE/fE/fE/fAABBE/AwQCffEvfEOfDKfAAFCX/AzQDrjAAEBEjCffE/fE/fE/fD/fB9fB9fB9fB9fC/jE/fE/jE/fE/fE/fE/jE/jE/jE/jE/jD/jBpjAAECXvE/fE/fDrfAACBVfB9jB9fC/fE/jE/fE/fE/fE/bE/fE/fE/fE/fE/fE/bE/fE/jAACCH/AwgDOfBJjAAGCG/AzYDLfAAFCXjE/fE/fE/fE/jE/fE/fEvfEOfEOfEOjEffE/fE/fE/jE/jE/jE/fE/jE/jE/jD/jB9jBpjAACCXnE/jE/fD/jB9fB9fC/fE/fE/fE/fE/fE/jE/fE/bE/fE/bE/fE/fE/fE/fE/fE/fE/fAACBH/AwwBtjBOfBIjAAGBD/AzoAAFCXfE/fE/fE/fE/fEvjEOfDKfAADCGfEOfEOjEffE/jE/jEvjEOjEOjEOjEfjE/jDrjAABBVnC/fE/fE/jE/jE/fE/fE/fE/fE/fE/fE/fE/fE/fEvfEObEObEffE/fE/fE/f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E/fE/fE/fE/fC/jEvfC/nC/jC/jE/fDrjAACBDfAAEBVjBpjAABCXjE/jE/fDrfAABBVfB9fCvfEOfDKfAAHCX/A1YE/fE/fDrfAACCXfE/bE/bE/bE/bE/bE/bE/bE/fEvjEObEfjDrjAACBHzDvnEvnEvnEvnE/jE/jE/fE/fE/fE/fEvfEvjEvjCvjE/jE/jE/jD/fB9fB9jBrfAACBVbB9jC/jD/fB9jC/fE/fE/jDvfBMfCffEvfDKfAAJC//A1YE/fE/fD/bBpfAABCXfE/bE/bE/bE/fE/bE/bE/fEvfDKfAABCXjD/jBtjBtnCvnCvnCPnCvnCvnCvnEOfEPfEOfEOfEPfE/jC/jC/jC/jC/jE/fE/jE/fE/jE/fD/fB9fB9bC/fE/jE/jE/fE/jE/fE/jEvfDKjAABCHbDKjAAKE//A1YE/fE/bE/fD/fB9fC/bE/fE/bE/bE/bE/fE/fE/fDrfAACCXnEvfEvjCvnCvnBrnCHrCvnCvjBKnAABBDjAACCXfC/jE/fE/jE/jE/jE/jE/fE/jE/fE/fE/fE/fE/bE/fE/jE/jE/jE/fE/fE/jDrjAACBCfAALE//A1QE/fE/fE/fE/bE/fE/bE/fE/bE/fE/fE/fE/fE/bD/jB9jB9jC/fE/fC/nC/jCvnBLnCHrCOnBKnAACBCrAACCHbE/jE/jE/fE/jE/jE/jE/fE/jE/fE/fE/fE/bE/fE/fEvjEOfEOjEOjEffE/jD/jB9jBpfAAME//A1IE/fE/fE/fE/fE/bE/fE/bE/fE/fE/fE/fE/fE/jE/fE/jE/jE/fE/fE/jE/nDrjBHrBLnAAFBV/A3YB9fC/fC/jE/fE/jE/fE/jE/jE/fE/fE/jE/bE/fE/fE/fE/fDrfAADCXrE/jEvjEOjDKfAAME//A1AE/fE/fE/fE/fE/fE/fE/bE/fE/fE/fE/jE/fE/jE/fE/jE/jEvfEOfEOjEPjDvnBrnBDrBBrAADBVzC/fE/fE/jE/fE/fE/jE/fE/jE/fE/jE/fE/fE/fE/fE/fE/fE/fDrfAADCHrEOjDKjAAOE//A1IE/fE/bE/fE/fE/fE/fE/bE/fE/fE/jE/fE/jE/jE/fE/jE/fDrfAACCHrCvnBLnBHrBvnBtnB9nB9jC/fE/jE/fE/jE/fE/jE/fE/jE/fE/jE/fE/fE/fE/fE/fE/fE/fE/fDrfAACBVnBrjAAQEv/A1IEOfEObEffE/fE/fE/fE/bE/jE/fE/fE/jE/jE/fE/jE/jE/fD/fB9fBtjCvnBrnBHrCPnCvnC/nC/nE/jE/fE/jE/fE/jE/jE/fE/jE/fE/jE/fE/fE/jE/fE/bE/fE/fE/fE/fD/jB9fB9jC/fDrjAAQDr/A1IAACCXbE/fE/fE/fE/bE/fE/jE/jE/jE/fE/jE/jE/fE/fE/jE/fEvjCvnBvnBrnCHrCfnC/nE/jE/jE/jE/fE/jE/jE/fE/jE/jE/jE/fE/jE/fE/fE/bE/jE/fE/bE/fE/fE/jEvfE/jEvfDrjAAQDr/A1IAACCXbE/fE/fE/fE/fE/fE/jE/fE/jE/jE/fE/jE/fE/jE/fE/fE/nC/nCvnBPnBrnCXrE/jE/nE/jE/fE/jE/jE/fE/jE/jE/jE/jE/fE/fE/fE/fE/fE/jE/fE/fE/fE/fE/fE/jC/jEvfBKjAAQD//A1IBpfAABCXbE/fE/fE/fE/fE/fE/jE/jE/fE/jE/jE/fE/jE/fE/fE/jEvjEvnDrnCXrB/nC/nE/nE/jE/jE/jE/jE/fE/jE/jE/jE/jE/jE/fE/fE/fE/fE/fE/jE/fE/fE/fEvfE/jEvfEvjDrjAARE//A1ADrjAABCGfEOfEOfEObEOfEfjE/jE/fE/jE/fE/jE/fE/jE/fE/jE/jEvjCvnBvnCvnEvnEvnEvnE/nE/jE/fE/jE/jE/fE/jE/nE/jE/fE/jE/fE/fE/fE/fE/fE/jE/fE/jE/fC/jEvfCOjBKjAARE//A1ADrjAAGCXjE/jE/fE/jE/fE/jE/fE/fE/jE/jEvjEvjCvnCvnCvnCvnCvnC/nC/nE/fE/jE/fE/jE/jE/jE/jE/jEvjEOjEOfEffE/fE/fE/jE/fE/jE/fE/jEvfDKjAAFBE/A8ABIXAAMEf/A04DrjAAGCXrE/jEvfEOfEOjEOfEffE/jE/jE/jE/jC/nC/nCvjCvnCvnC/nC/nE/jE/jE/jE/fE/jE/jE/jE/jE/jDrjAACCXjE/bE/jE/jE/fE/jE/jE/fDrjAAUCG/A04DfjB9jB9fB9fB9fB9jB9fC/jE/fDrjAADCXnE/jE/jE/jE/jEvjEvnE/nC/nC/nC/nE/jE/nE/jE/fE/jE/fE/jE/jE/jE/nDrjAACCXfE/fE/fE/jE/nE/fE/jE/jDrfAAVCG/A04EfjE/jE/fE/fE/fE/jE/fE/jDrjAACBVnC/jE/fE/jE/jE/nE/jC/nC/nEvjEvnE/nE/nE/jE/jE/jE/fE/jE/jE/jE/jE/jDrjAABBVjC/fE/fE/fE/jEvjE/nEvfE/jDrjAAWCX/A04E/jE/fE/jE/fE/fE/jEfjD/fB9jB9nC/fE/jE/jE/jE/jE/jE/nE/jE/nE/nC/nC/nE/jE/nE/jE/fE/jE/jE/jE/jE/jE/jD/jB9fC/jE/fEvfEOfEfjE/jC/nE/jC/jD/fBpjAAVCG/A04EOfEOfEOfEOjEffD/fEvjEOjEfnE/jE/jE/jE/jE/jEvjEOjEfnE/jE/nE/nE/nE/nE/jE/nE/jE/jE/fE/jE/jE/jE/jE/jE/jE/jE/fE/jDrfAABCXjE/jE/jEvjEOnEOfDfjBpjAAZCG/A04EOfDKjAABCXrEfjEfnE/jE/jE/jDrjAABCXrE/jE/nE/nE/nE/nE/nE/jE/jE/jE/jE/jE/jE/jE/jE/jE/jE/fE/jE/fDrfAABCXjE/nEvjDKjAACCXrDrfAAJBB/BAYAATBH/A1IDfnEfnEfnE/jE/jDrjAABCXrEvjEOnEfnE/nE/nE/nE/nE/fE/jE/jE/jE/jE/nE/jE/jE/fE/jE/jE/fD/fB9fC/jE/jDrjAADCHvDrjAAIBV/BAgBrbAATBC/A04BGrDfnEfnE/jE/jD/nB9jCvjDKnAABCHvEfnE/nE/nE/nE/jE/jE/jE/jE/jE/jE/jE/jE/jE/fE/jE/fE/fE/jE/jE/jD/jBpjAACCHrBrnAAICG/BAgDKXAAVBX/A1YEvnEfjE/nE/jE/nDrjAACBDzCHrE/nE/nE/nE/nE/jE/jE/jE/jE/fE/jE/jE/jE/jE/fE/jE/fE/fE/jE/jE/jD/jB9nB9jC/jBrnAAfCG/A1YDKnCGrEOfEPnEOjDKnAACBG3COnCPnEOjEOnEfnE/jE/jE/jE/jE/jE/jE/jE/jE/jE/fE/jE/fE/jE/fE/jE/jE/jE/jE/nE/jDrjAAjBC/A2QAAGBC/A4AAACCGzEfjE/jE/jE/jEvjEOjEOjEfjE/fE/jE/jE/fE/fE/jE/jE/fE/nE/jE/jEvjDrnAAuCG/A44EOjEOjEOjDKjAACCXrE/fEvjEOfEOjEffE/jE/jE/jEvfEOjEfnE/jB/nBpjAAHBE/A+YBIjAArCH/A54EOjDKfAACCHnEOfEOjEffDrjAABCXnE/jE/nD/jB9nBpnAANBF3BIfAAjBC/A6IAACBVjBtfBrjAACCXjDrjAABCHjE/nE/jE/jE/nD/nB9nBpnAAKBVjBrbAAmBE/A6QCOjEOjBKjAACCGfDfjBtfCvjC/nE/jEvjEvjEvnEvnDKnAAKCXfDrfAAtCG/A64EOjCPjCOjEOjEOjCOnCOjBKnAAJBVfB9fC/fDvfBMfAAuBCDAAJBE/A8QBIfAADBVXC/fEvjEOfDKbAA8BVjB9fC/bE/fDrfAA+CXjE/fE/bE/fD/fBpfAA1BB/A94AAGBV/A8QC/bE/fE/bE/fEvfDKfAALBE/A+ABJbAAbBB/A/oAAFBB/A+gAACBELBMfBMbBMjBOjBdjB9fBpfAADCG/A8IEfbE/fE/fEvfDKbAANBD/A9oAAbBC/A/wAADBVHBpfBCTAAHCGTEOfDKbAAECX/A8AE/fE/fDrfAAE",
-+ [29]="AACCX/A0QE/fE/fE/fE/fE/fE/fE/jE/fE/fE/fE/fE/jE/fE/jDrfAAxB9XB9bC/fE/fE/fE/fE/fE/fE/jE/fE/fE/fE/fE/fE/jE/fE/jDrfAAxE/bE/bE/fE/fE/bE/fE/fE/jE/fE/fE/fE/fE/fEvfEOjEOfEPfDOjBJjAAwE/bE/fE/bE/fEvbEObEOfEOjEffE/fE/fEvfEOfDKjAACBDjAABBCnAAwE/bE/fE/bE/bDrfAADCXbE/fEvfDKfAADBVnBrfAAyE/nE/fE/bE/bDrfAADCXXEvfDKfAADBVnCvjDKfAAyE/jE/fE/fE/bD/fB9bB9fB9bC/jDrfAAECXnDrfAAzE/jE/fE/bE/fE/fE/fE/bE/fE/fDrfAACBVfBtjCOjDKjAAzE/bE/fE/fE/fE/fE/fE/bE/fE/fD/fB9fB9fCvfDKfAA1E/jE/fE/fE/jE/fE/fE/bE/fE/fE/fE/fE/fDrjAA2E/bE/jE/fEvfEOfEOjEObEOfEOfEOfEffEvjDKfAA2E/bE/fEvfDKjAAGCGfDKjAA3E/XEvfDKjABAE/bDrjABBE/fDrjABBE/fD/jBpfABAE/fE/fDrfABAE/fE/jDrfABAE/fE/fDrfABAE/fEvfDKfABAEvjDKfABBDrjABCDrjABCDrjABCDKnAafBV/A/YB9fB9fBpbAA+BEXCOnEOfEfbD/fB9bB9bB9fBpjAA9CXjEvfE/XE/bE/fDvfBMfBIfAA7CGrEObCOXEfbE/bDrjABACGbEPbDKjAAyBE/A7wBMnBJjAALBV/A+IBrfAA1BG/A8IBIjAAKCG/A94DKfAAxBV/A7YBpjAAUBVfB9fBpbAAkBVvB9fBpbAACBVTC/fD/fBpjAAGBB/A9oAALBV/A74C/XE/bDrbAAjBVvC/fE/bD/bB9bB9bC/fE/bE/fD/jBpfAAFBG/A9gBMjBIjAAGBV/A8oBpXBVTC/bE/XE/fDvbBIbAAiCGvEffE/bE/bEvbEObEOfEfbE/fE/fD/jBpbAANCH/A8oDLXCXTEvXEPbEvbDrbAAgBI3AADCHXEOfEObDKbAACCXXEvbEOfEOfDLfAAKBV/A9oBpbBBTBCTBCTCGTDKXCGTCObBKbAAkBC7AAFCGLDKbAACBGfBdfBpfAAHBV/A9wCvbDObBKXAAqBB/A74AALCXLDrfAAHCG/A9oDKfAApBV/A8AB9bB9fBrfAALCXLD/bB9jBpfAAwCX3E/bEvfDOfBIfAAEBBzAAFCX/A7QE/bEvfDOjBInAAvCGvEfbDrfAAGBGzBIfAAECH/A7QEObDKjAAyCXzDrfAAKBVPBtbBKfAAz",
-+ [31]="AA2BE/A34BdbB9bC/fEvjDKfAA+CGXEffEvjDKfAA/BBPCHrDKfAA+BELBNnBvjBKjABACGfBKjADOBB/A8gAA6BB/A5IAAGBV/A8IBrjAA6BD/A5AAAFBV/A74C/jDrjAA6BC/A5AAAEBV/A7wC/fE/nD/jBpbAA9BELCfnE/nE/fE/fDvfBpbAA9CGbEfjE/fEvfEvbBvbBpXAA9CGrEOfEObCObCObBKXBBTAA+BEvBMbBMbBMXBKXA2d",
-+ [32]="AAtCX/AywEvfDKfAAOCGXEOfEffDrfAALBB/AxgAAiCX/Ay4DrfAAGBBjAACBBjAAHCXLDrfAALBC/AxYAAiCG/Ay4DLfAAGBCnAACBGfBdfBpfAAFCXLDrfAASBEbBIfAAbBXvBpfAAGBVnBpfAABCGfDOfBMfBMfBMfBIfAABCXLDrfAAHBVbB9jBpfAAGBEbBIfAAcBEzCfbDrfAAGCHnDKfAAICXLDrfAAHCXfE/fD/fBpfAAkCGvDfbB9bBpbAAEBCvAADBEfBIfAAECXLDrjAAHCXbE/fE/fDrfAAlCXrE/bDrbAAOCXfDrfAAHCGbEOfEffDvfBIfAACBBDAAhCX/AzAE/XDrbAAOCXfDrfAAJCHbDKfAADBDHAAhCG/AzAEfXD/fBpbAAEBVvB9fBtfBMfBMfBMfBIfAABBVPC/fDrfAAJBDXAAEBCPAAiCG/Ay4EfbD/fBpbAADCGvEOfDKfAAFCXPE/fDrjAAJBDTAAoCXrE/fD/fBpjAAHBVfBpfAABCXbE/fDrfAACBB/A6YAAGBC/AyYAAoCGvEOfEOfDffB9fB9jBpfAAECXbD/fB9fC/fE/fDrfAABBF/A6QBKfAAqBB/A1QAAHCX/AzAE/fE/fDrfAADBVbC/fE/fE/jE/fE/fDrfAABBD/A6IAAqBE/A1IBKjAAHCX/AzAE/bE/jD/bB9fB9fB9fC/jE/fE/fE/fEvfEOjDKfAABBC/A54AAzCG/AzAEffE/fE/fE/fE/fE/fE/fE/fE/fE/fDrjAAxBE/A0gBJfAAFCX/AzIE/fE/fE/bE/fE/fE/fE/jE/fE/fDvfBMfBJfAAwBG/A0gBIbAAECX/AzQE/bE/fE/fE/fE/fE/fE/fE/fE/fDrfAABBCfAAyBE/A0QBIfAACCX/AzQE/fE/fE/bE/fE/fE/fE/fE/fE/fDrfAA3BErCPXEOfEOfEffE/fEvfEOfEffEvbEOfDLfAA4BCnAACCXfE/fDrfAABCXbDrfAABBGfBMjBJbAA5CXnE/fDrfAABCGbDLjAADBDfAA5CXfE/jDrfAACBGfBIfAACBCfAA5CGfEOfDKfADGBVfBpfAA/BVfB9fC/fD/fB9fBpfAABBB/AyoAA7CG/AzoEOfEffEvfEOfDKfAABBD/AygAA9CX/AzoDrfAADBC/AyYAA9CX/AzoDrfABABVfC/fDrfABACXfE/fDrfABACXfE/bDrjABACXbE/bDrjABACXbE/bDrjAA+BVbB9fC/fE/fD/fBpfAA9CXfE/fE/bE/fE/fDrfAA6BBrAACCHXEObEffE/bE/jD/fBpjAA5BGnBdbB9bBrfAABCXbE/bE/fE/fDrnAA6CXjE/bDrbAABCXfE/bE/fE/fDvjBInAA5CXbE/fD/fB9bCvfEObEPfEOfDLjAA6CGjEOfEffE/bDrfAABBCbAABBDjAA8CHjEOfDKfAADBCfAA8BCfAEUBB/A1QABCBCfAS6",
-+ [33]="AABCX/AygE/fE/fE/fE/fDrjAAwBC/A7YCXrDrjAAKCX/AygEvfEOfEOfEOfDOjBJjAAwCG/A7wDKjAAKCX/AygDrfAAEBCjAA8CXbDrfAA2BV/A7wB9fBpfAAICX/AygD/fB9bB9fBpjAAyBE/A7wCOfEPfDKjAAICX/AygE/bE/fE/fDrjAA0BC/A7wAAJCH/AygEOfEOfEOfDPfBIfAA9BCjAADBCbABkBE/A7IBdjBpfABBCHjDKjABBBCfADnBB/AzIABCBDnABCBDjABCBCbAAiBF/A9gBIfAAUBE/A7YBdbBdbB9fB9fB9fAAnBC/A9wAAQBB/A74AAFBXTE/bE/bE/fE/fAABBE/Ay4BMfBInAA0BC/A74AAFCXTE/fE/bE/fE/fAA7BVnB9bB9fC/fE/bE/fE/fE/fAA6BEnCfbE/fE/fE/bE/fE/fE/fE/fAA7CGjEffE/fE/fE/bE/fE/fE/fAA8CGjEffEvfEOfEObEffE/fAA9CXnDrbAACCGbEffAA9CGrDLbAADCXbAA+BXnBpbAACCXbAA+CGrDObBdfB9fC/bABACGnEOfEfbABCCGjAB+BV/A+YBpbAA0BB/BCwAAJBV/A+4BdbB9bC/XDrXAA0BC/BCoAAHBV/A/gBtbBOXEOXEOXEOXDOXBIXBEPBJbAA5CH/A/gDKbAAHBG/A9QBIXAA3BF/A/wBKbAAKBE/A8wBMXAAzBV/A/4B9fBrbAA/BVjC/fEvbDKfAA+BVnC/bEvfDKjAA/CXfE/bDrjAA/BEfCOfEOfDKfACEBEfBInAAFBF/BDABIfABBBCjAA7BE/BAQBIjAJgBV/A6IB9jB9fBpjAADBBzAABBVjAA3BVDB9fC/bE/fE/jD/fB9jB9jB9jBfnBtjCOfAA2BVLC/bE/bE/fEvfEOfEfjE/fE/jD/jEPnDKjAA3CXPE/fEvbEObDKfAABCXfE/fE/jD/jDrjAA4CXbE/bDrbAADCXfE/fE/jE/fD/jBpjAA2BVbC/bE/bDrfAACBVbC/fE/fE/jE/fE/jD/jB9fAA1CXfE/bE/bDrfAACCGbEffE/fE/fE/jE/fEvjEOnAA1CGbEObEOfDfbBpbAACCXfE/fE/fE/jEvjDKjAA5CGXDfbB9fB9fC/fE/fE/jE/fDrjAA7CGbEObEffEvfEOfEOjEffDrjAA9CGXDLfAACCGnDffB9jBpjAA8BCTAADCGnEffD/fABBCHjEOfABBBDjAAB",
-+ [34]="AAJBE/A9gBPjBIbAAdBE/A/QCPfDKbAAPCG/A8AEOfEOfDKfAABBBbAAMBD/A9oAAfBC/A/YAAUBV/A74B/fB9fBtfAAEBBHAADBB/A9oAABBCfAAoBB/A/gAAJBV/A74B9fC/fE/fE/fDrfAADBVHBrjAADBH/A9oBInAAMBV/BDABpfAAaBE/A/gBKbAAHBV/A8AB9fC/fE/fE/fE/fE/fDrfAADCXDDrjAADBC/A9wAANCX/BDQDvfBpnAARBB/BAAAAPBV/A8IC/fEvfEOfEOfEffE/fE/bD/fAADCGHDKjAAOBB/BDAAACCGjEOnBLnBBvBBrAADBV/BGYBJnAAKBC/BAIAAOBF/A8QCOfEObDKjAACCXjE/XE/fE/fAANBE/BAwBJnAADBE/BDABLfAAEBCzBCvBCrAABBB/BFgBVrBfnDPnBIjAAWBV/A8YB9bBrfAADBVnB9bC/fE/bE/fE/fAACBB/A7IAALBC/BBAAAEBC/BDAAAIBC/BFYBGrDOnDKjAAXCX/A8QE/jDrfAACBVnC/bE/fE/bE/bE/fE/fAACBC/A7IAA0CX/A8YE/fDrfAACCXnE/fEvXEOfEfbE/jE/fAA0BVnB9XB9fC/fE/fD/jB9fB9nC/bE/bDrfAABCXbE/jE/fAA0CXjEvbEOfEffE/fE/fE/jE/fE/bE/fDrfAABCXfEvfEvjAAyBVjB9bC/bDrfAABCXfE/fE/fE/fE/fE/fEvfDOfBdfCvfE/nC/jAAHBB/A7QAAoBV/A8oB9fC/fE/fE/bD/fB9fC/fE/fE/fE/fE/fE/fDrfAABCGjEOjCPjEvjAAHBD/A7IAAnBE/A8wCfXE/fE/fE/fE/fE/fE/fE/fE/fEvfEOfEffE/fDvfBIjAACCGvCOjAAGBV/A7IBrfAAoCG/A8oEffE/fE/fE/fE/fE/fE/bE/fDrfAABCGfEOfDKjAAEBV/A9oAAFBV/A7IC/fD/fB9jB9fBpjAAUBB/A+QAANBV/A84BpXAACCXfE/fE/fE/fE/fE/fE/bE/fDrfAAICX/A94AACBV/A7AB9jB9fC/fEvfEOfEfjE/fD/fBpnAAEBBnAAOBC/A+AAAMBV/A9AC/bDvbBMbBdfC/fE/fE/fE/fE/fE/fE/fEvfDOfBIfAAHCX/A+IB9/A7IB9fC/fEvfEOfEOfDKfAABCXfE/jE/fDrjAAEBXnBpfAAaCX/A84E/bDrfAABCXbE/fE/fE/fE/fE/jE/fEvfDKfAAJCX/A+QE//A7QE/fE/fDrfAAECXbE/jE/fD/jB9jB9fB9fB9fC/fD/fBpfAAFBVzBpnAAOBV3B9bB9bB9fC/bE/fDrbAABCXfE/fE/fE/fE/jE/fEvfDKfAAIBV/A+wB9bC/XE//A7YE/bE/fDrfAACBBfAABCXfE/fE/jE/fE/jE/fE/fE/fE/fE/fD/fBpjAADBVzC/fD/jB9jBpjAAMCXrE/fE/bE/bE/fE/fD/fB9fCvfEOfEOfEfjEvfEvjDKfAAHBV/A+wB9jC/bE/bE/fE//A7YE/fE/fD/bB9fB9fB/fB9fC/fE/jE/fE/jE/fE/jE/fE/fE/fE/fE/fD/fB9jB9jB9jC/jE/jE/jE/jD/fB9jB9jB9fBpfAAGBVnB9fC/fE/bE/fE/bE/fE/fE/fEvfDKfAACCGrEOfBKjAAICX/A+wE/jE/fE/bEvfEv/A7gEObEOfEffE/fE/bE/fE/fE/jE/fE/fE/jE/jE/jE/fE/fE/bE/jE/fE/fE/fE/jE/jE/jEvjEOjEfjE/fE/jE/fE/fD/fBpfAABBVjB9jB9fB9fC/fE/fE/fE/fE/fEvbEOfEOfEOfDKfAAEBE3BJjAADBE/A+4BdbBpfAACCGjEOfEffEvfDKfDr/A7gAACCXbE/fE/fE/fE/fE/fE/fE/jE/fEvjEOfEffE/fE/fE/jE/fE/fE/jE/fE/jE/jDrnAABCXjE/fE/fE/jE/fE/fD/jB9fC/fE/jE/fE/fE/fE/fE/fE/fE/fDrfAAIBE/A94BKfAAECX/A+4D/fB9fBpfAACCGfDKjAABDr/A7YAACCXfE/fE/fE/fE/fE/fE/fE/jE/fDrjAABCGfEffE/fE/jE/fE/jE/fE/jE/jE/jDrjAABCXfE/fE/jE/jE/fE/fE/jEvfEOjEffE/fE/fE/fE/fE/fE/fE/fDrjAAIBV/A+QBpfAAECXzE/fEvfDKfAAFD//A7YB9jB9fC/fE/bE/fE/fE/fE/fE/jE/fE/fDrfAACCXjE/fE/jE/jE/fE/jE/jE/fE/jD/fB9fC/jE/fE/jE/fE/jE/jE/jDrfAABCXfE/fE/fE/fE/fE/fE/jEvfDrjAAFBV/A+YB9fB9fC/fDrfAADBVrC/jEvfDKfAAGE//A7gE/fE/jEvbEOfEObEffE/fE/fE/fE/jE/fDrfAACCXjE/jE/jE/fE/jE/fEvjEOfEOjEffE/fEvjEOjEffE/jE/fE/jE/fDrjAABCXfE/jE/fE/fE/jE/fE/fE/jBrjAAFCX/A+YE/fE/fE/fD/fB9jB9jB9fC/jE/jDrfAAHE//A7oE/fE/fDrfAACCXXE/fE/fE/fE/jE/fD/fB9jB9fC/jE/fE/jE/jE/jE/fDrfAACCXjE/fDrjAABCGnEffE/jE/fE/fD/jB9fC/jE/fE/fE/jE/jE/fE/jE/fD/jB9nBpnAACBVnC/fE/fE/nE/fE/fE/jE/fE/fE/jEvfDKfAAHE//A7oE/fE/fDrfAACCXbE/bE/fE/fE/fE/jE/fE/jE/fE/jE/jE/jE/fE/jE/fDrfAACCXjE/fD/jBpjAABCXnE/fE/fE/fE/jE/jE/fE/jE/jE/fE/jE/fE/jE/fE/jE/jDrjAABBVnC/jE/fE/jE/jEvfEOjEOfEOjEOfEOjDKjAAIE//A7wE/fE/fD/bB9bB9fC/fE/bE/fE/fE/jE/fE/fE/jE/jE/fE/jE/jE/jE/fE/fDrfAACCXjE/jE/fD/jB9jC/fE/jE/fE/jE/fE/jE/jE/jE/jE/fE/fE/fE/jE/jE/fE/jD/nB9fC/jE/jE/jE/fE/jDrjAAOEO/A74EfbE/fE/bE/bE/fE/fE/bE/fEvjEOfEOfEPjEOfEfjE/fE/jE/jE/fE/jE/fD/jB9fB9fC/jE/fE/fE/jE/fE/jE/jE/fE/fEvnEOjEfjE/fE/jE/jE/fE/fE/jE/fE/jE/jE/fE/jE/jE/jEvjEOjEOjDKfAAPCG/A74EfbE/bE/bE/fE/fE/bE/fDrfAACBCnAABCXjE/jE/fE/jE/jE/fE/fE/jE/fE/jE/fE/fE/jE/fE/jE/jE/fE/fEvjDKjAABCGnEfjE/jE/fE/fE/fE/jE/fE/jE/jE/jE/fE/jE/jDrjAATCX/A7wE/bE/fE/bE/bE/fE/fDrfAAECXrE/jE/fE/jE/jE/fE/fE/jE/fE/jE/fE/jE/fE/jE/jE/fE/jE/fDrfAADCXvE/jE/fE/fE/fE/jE/jE/jE/fE/jE/jE/fEvjDKnAAOBEvBMfBdfAACCX/A74E/bE/bE/bE/fE/bE/fDvfBIjAACBVnC/fE/jE/fE/jE/fE/jE/jE/fE/jE/jEvfEOjEOfEfjEvfEOjEOfEffDrjAACBVrC/fE/fE/jE/fE/fE/jE/jE/jE/jE/jEvfEOjDKfAARCG3AACCX/A74E/bE/bE/bE/fE/fEvfDKfAADCXnE/fE/fE/jE/fE/jE/jEvjEOjEOjEOjDLjAACCXjDrfAACCGjDffB9jB9jC/jE/fE/fE/fE/jE/fE/jE/jE/jE/jEvjDKjAAIBB/BBoAANCX/A8AE/bE/bE/bE/fE/bDrfAACBBjAABCXjE/fE/fE/fE/jE/fEvjDKjAADBD3AACCXjDrfAADCHjEOjEOjEffE/fE/fE/fE/fE/jE/jE/jE/jEvjDKjAAFBB/BAQAADBD/BBwAALBd/A8QB9fC/bE/XE/bE/bE/fE/fDrfAACBXfB9jC/fE/fE/fE/fE/jEvfDKnAAEBH7BMjBNfCOfDLfAABBVfB9fBrfAACCXnE/fE/fE/fE/fE/jE/jE/jE/jDrjAAFBF/BAQBKfAADBD/BB4AALCG/A8QEffE/bE/bE/bE/bE/fE/bD/fB9fB9fC/fE/jE/fE/fE/fE/jEvfDKjAADBV/A9YBtbBKbAABBCjAABBXfB9bC/fE/fDrfAACCXnE/fE/fE/fE/fE/jE/jE/jE/jDrnAAFBD/BAYAAEBC/BCAAAMCX/A8QE/bE/fE/XE/bE/fE/fE/bE/fE/fE/fE/jE/fE/fE/fEvjDKfAAECX/A9gDrbAAECXbE/bE/fEvfDOfBdjB9fC/jE/fE/bE/jE/fE/jE/fE/jEfnDLnAAEBF/BAQBrnAARCX/A8QE/bE/bE/fE/bE/bE/bE/fE/fE/fE/jE/fE/fE/fE/jDrfAAEBF/A9oCObDKbAADBEbCffE/bE/fDrfAABCGjEffE/fE/fE/fEvjEOfEffE/jD/fDPnDKjAAECG/BAgBKjAAQBV/A8QC/fE/bE/bE/bE/fE/bE/bE/fE/fE/fE/jE/fE/jE/fE/fDrjAAEBD/A9oAAGCXTE/bE/fDrfAACCXjE/fE/fEvfDKfAABCGfEfjD/fDrjAAXCX/A8QE/bE/fE/bE/bE/fE/bE/bE/fE/fE/fE/jE/jE/fE/fE/fDrjAAEBD/A9oAAFBETCPfEObEOfDKfAACCXjE/fE/bDrfAADCGjEffD/jBpjAAWCG/A8QEfbE/bE/bE/fE/bE/fE/bE/fE/fE/fE/jE/jE/fE/fE/fDrjAAEBX/A9oBpXAAFBDbAADBFbBMfCOfEPfEOfDKfAAECGfEfjD/jBpjAAWCX/A8AE/bE/fE/bE/fEvbEOfEOfEffE/jE/fE/jE/jE/fE/fD/fBpjAADCG/A9oDLXAAEBVbBvbBIfAABBVjBrbAACBCfAAHCXfEvjDKjAAWCG/A8AEfbE/fE/bEvfDKbAACCXfE/jE/jE/fE/jE/fE/fE/fD/fBpjAADBG/A9YBdfBpfAACCGXDLfAACCXfD/fBpfAAJCXfDrnAAYCX/A74E/fE/bDrfAADCXfEvfEOjEffE/jE/fE/fE/jE/fDrfAAECX/A9gDrbAADBHXBIfAABCXbE/fDrfAAJCXjDrnAAYCX/A74E/fE/bD/fB9bB9fB9fC/jDrfAABCXjE/jE/fE/fE/jE/fDrfAAECX/A9oD/bBpbAACBDXAABBVbC/fE/fD/fBpfAAICXjDrfAAYCH/A74EObEOfEObEffE/fE/fE/jDrfAABCXjE/jE/fE/jE/fE/fDrfAAECG/A9oEOfDOXBMbBdbB/fB9bC/fE/fE/fE/fD/fB9fBpfAAFBVfC/fDrjAAXBV/A74BrbAADCXbEvfEOfEOjDffB9jC/fE/fEvjEOjEOfEOfDOfBJfAAHCX7E/fE/fEvfEOfEOfEOfEOfEffD/fB9fBpfAACBVfC/fEvfDKjAAXCX/A7oDrfAADCXfDrfAACCXjE/fE/jE/fDrjAAEBXjBpfAAFBV7C/bE/fE/fDrjAAECGfEffE/fD/fB9fB9bC/jE/fDrfAAYCX/A7gD/bB9fB9fB9fC/jDrjAACCXfE/jE/fE/fDrjAAECXnD/fBpfAADBVzC/fE/jE/fE/jDvfBIfAAECXfE/fE/fE/bEvjEOfEOfDKfAAYCX/A7QE/fE/fE/fE/fE/jD/jB9jB9fC/fE/fE/fE/jD/fB9jB9jB9fB9jC/fE/fD/fB9jB9jB9jC/jE/fE/nE/fE/jDrfAAFCXfE/bE/fEvfDKjAAaBE/A7ICffE/fEvbEOfEOjEfjE/nE/fE/jE/fE/fE/fE/fE/jE/jE/fE/jE/jE/fE/jE/fE/fE/jE/jE/fE/jE/jE/jE/jD/fBpfAADBVfC/fE/bEvjDKfAAcCX/A7IE/bDrfAACCXnE/jEvjEOfEOjEOfEffE/bE/jE/jE/jE/jE/fE/jE/fE/jE/fE/jE/fE/jE/fE/jE/jE/jE/jD/fBtfBMfBMfCffE/fE/fDrfAAcB9/A7IC/fE/bD/fB9fBtfCOjEOjDKnAADCGjEObEfjE/jE/fE/jE/jE/jE/fE/jE/fE/jE/fE/fE/jE/jE/jE/jE/fE/jDrfAACCXfE/fEvfDKfAAcEf/A7IE/bE/fE/fE/bDrfAAICX3E/fE/jE/jE/jE/fE/jE/jE/fE/fE/jE/fEvjEOfEPnEOjEOfEOjDOfBIjAABCGbEOfDKjAAdCX/A7AE/fE/fE/fE/bDrfAAICG3EOjEffE/jEvjEOfEOjEOfEOjEffE/jEvfDKjAABBCjAAmCX/A64E/jE/fE/bEvfDKfAAKCX7E/jDrjAAECGrEOfDKjAApCX/A6wE/fE/jE/fDrbAALCH/A74EOjDKfAAwC//A6gE/jE/fE/jDrbAALBC/A8AAAyEO/A6gEOjEffE/fDrfABACXfE/fDrfAAKBB/A8IAA1CX/A6wE/bD/fBpfAAIBF/A8IBKbAAEBE/A+QBIbAAvCX/A6wE/bE/fD/fBpfAAHBC/A8AAA1BV/A6wC/bE/fE/fE/bD/jB9fB9fBpjAADBF3BIjAA0B9/A6gC/jE/fE/fE/fE/fE/fE/fE/fD/jB9fB9jBtjBKnAAZBE/BE4BIjAAaEO/A6oEffE/fE/fE/fE/fE/fE/fEvfEOjEOjEOjDKjAAWBB/BDgAAgCX/A6oE/fE/fE/fE/fE/fE/fDrjAAaBC/BDgAAf",
-+ [35]="AABCX/A74D/fBpfAAIBETCffDrbAA0BMzCfbE/fDrfAACBBjAAGCXPDrbAA1CHzEObDOfBdfB9fB/jBpfAAFCXPD/bB9bBpfAAzBD3AACCXbE/jE/fDrfAADBVXB9fC/bE/bE/fDvbBIjAAxB9zBrbAACCGbEOjEffD/fB9fB9fB9fC/bE/fE/bE/fE/bDrfAAyE/vD/bBpfAADCXfE/fE/fE/jE/fEPbEObEffE/fEvfDKfAAyE/rE/bD/fBpfAACCXjE/fEvfEOfDOjDObBdfCfbE/fDrfAAzE/nE/bEvfDvjBMbBMjCffE/jDrfAADBGfEObEPfDKfAAzE/fE/jEvfBKjAACCXfEvfDKjAADBFnBMXBKbAA0E/fEvfDKfAADCXnDrfAACBV3BtXBObBIbAA1E/TDrfAAECXrDrbAACCHzDKfAA3C/LD/fBtjBMnBMfBdfC/bDrfAACBCvAA4E/LE/jDrfAACCXnE/fDvbBIjAA6CfbE/fDrfAACCXnEvfDKfAA7C/fE/fD/fB9jBtfCvjDKfAA8E/fE/fE/fEvfEvjBKjAA9EvbEOjEOfEPfBKjAA+DrfAACBDjAA/DrfAACBCnAA/DrfABCDKjAIZBBnABCBDfABABVfB9fB/fBpfAAJBFXBMfBIfAAzC/nE/fEvfDKfAAIBFXBKfAACBBfAAyEOnEffDrfAAIBVXBrbAADBCfAAzCGrDKfAAICHXDKfABBBDfAA4BEnBIfAAIBDXABCBGjBMbBIbABDBBjAA1BEnBIfAAGBBjAAEBCLAA8BE3BLbAA7BVDBpjAAFBC7AAFBB/A+QAA1CXfDvfBIfAAKBDXAA1CGjDKfAAKBFXBKfABBBDbABCBCfAX2",
-+ [39]="ABBBD/A6oABCBGjBdbABCCGjAC5BF/BEABMjBIjAA+BE/BDQBMnBKnAABBEfBMXBIXABABEjBMXBIXACNBB/A/QABCBHbBpXABABEnCOXBKXABABEfBIbA4l",
-+ [40]="AABCX/A6oE/fE/fE/fE/fEvfEOfDKjAA6B9bC/fE/fE/fE/jE/fDrbAA8EOfEOfEOfEPjEOfEOfDKfAA/BDfABCBCfAFTBV/A9oBpfABBCHfDOfBIbABABDfABBBVfBrfAA8BB/A7oAADBE/A9gCObDKjAA7BF/A7gBKjABBBCXA2a",
-+ }}
-diff --git a/NQT/QuestHUD.lua b/NQT/QuestHUD.lua
---- a/NQT/QuestHUD.lua
-+++ b/NQT/QuestHUD.lua
-@@ -3479,94 +3479,94 @@
-     return "Recorded loot area: "..name
- end
- 
---- Efficient Games loot/kill exports b71139/b71309/b71346 (CC BY 4.0).
---- Quest-conditioned solo windows, item slots and inspected deaths. Admission
---- requires equal known non-empty corpses/opened windows, no unknown deaths,
---- unshared item slots, one contributor per aggregate and unchanged objective.
---- This is not number of kills that dropped the item or a live drop chance.
--lifecycle.inspectedSoloCorpseRecords={
--    [18]={[38]={752,381191,12,0,"Brotherhood of Thieves",9,"ffffffffffffffff",71139,12,19,19}},
--    [101]={[1270]={1129,381501,10,0,"The Totem of Infliction",10,"ffffffffffffffff",71309,2,10,10},[203]={2378,381503,10,2,"The Totem of Infliction",10,"ffffffffffffffff",71309,4,19,19}},
--    [156]={[202]={1598,380959,8,0,"Gather Rot Blossoms",10,"ffffffffffffffff",71309,8,19,19}},
--    [789]={[3124]={4862,380649,10,0,"Sting of the Scorpid",363,"ffffffffffffffff",71346,9,13,13}},
--    [867]={[3277]={5064,380967,8,0,"Harpy Raiders",17,"ffffffffffffffff",71139,4,12,12}},
--    [964]={[1783]={14619,381054,15,0,"Skeletal Fragments",28,"ffffffffffffffff",71309,4,10,10}},
--    [4084]={[8960]={11172,380772,11,0,"Silver Heart",490,"ffffffffffffffff",71309,5,13,15}},
--    [84162]={[11735]={22381,451880,15,0,"An Earnest Proposition",1637,"aa2aaaaa4e0ab3b2",71309,5,24,27}},
--    [92515]={[251245]={252670,465002,10,0,"The Problem With Prideclaws",16593,"ffffffffffffffff",71139,8,12,12}},
--    [92551]={[252068]={252760,465048,10,0,"Stolen Supplies",16593,"ffffffffffffffff",71309,5,10,10}},
--    [92684]={[251707]={253597,465409,7,1,"Ornery Ornery Galestriders",16593,"ffffffffffffffff",71346,7,17,17}},
--    [92685]={[252820]={253596,465408,7,1,"The Hills Have Eyes",16593,"ffffffffffffffff",71346,7,13,13}},
--    [93317]={[254588]={257941,466417,6,3,"Crab Season",16593,"ffffffffffffffff",71139,4,10,10}},
--    [93319]={[251918]={257945,466421,10,1,"Pilfered Windstones",16593,"ffffffffffffffff",71139,10,18,18}},
--    [95121]={[256807]={268345,469860,6,4,"A Taste of the Sea",16591,"ffffffffffffffff",71139,5,12,12}},
--    [97282]={[3130]={277665,475722,5,0,"Stormy Potential",14,"ffffffffffffffff",71346,5,7,12}},
--    [97558]={[1547]={278243,476114,6,1,"Hides for the Forsaken",85,"ffffffffffffffff",71139,4,9,10}},
--    [98245]={[1018]={280103,477104,10,0,"Razormaw Needling",11,"55155555b1354c4d",71346,10,15,18}},
--}
--
--local function inspectedCorpseRecord(qid,item,npc)
--    if not (id(qid) and id(item) and id(npc)) then return end
--    local bucket=lifecycle.inspectedSoloCorpseRecords[qid]
--    local r=bucket and bucket[npc]
--    if r and r[1]==item then return r end
--end
--
--local function inspectedCorpseNote(qid,item,r,o,list)
--    if not r or not Q or not lifecycle.wants() or AT.db.questHUDCollapsed or AT.db.rankQuestDropRates==false then return end
--    local version,build=call(GetBuildInfo)
--    local locale,group=call(GetLocale),call(IsInGroup)
--    if not is(version,"string") or version~="1.60.1" or not (is(build,"string") or id(build))
--        or tonumber(build)~=71346 or not is(locale,"string") or locale~="enUS" and locale~="enGB"
--        or not is(group,"boolean") or group then return end
--    if not is(list,"table") or #list<1 or #list>32 or field(o,"finished")~=false then return end
--    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
--    if not def or def[9]~=r[5] or def[3]~=r[6] or def[5]~=r[7] then return end
--    local signed
--    for _,rec in ipairs(def[10] or {}) do
--        if rec[1]==2 and rec[2]==item and rec[3]==r[3] then
--            if signed then return end
--            signed=true
--        end
--    end
--    if not signed then return end
--    local side=call(UnitFactionGroup,"player")
--    if not is(side,"string") or side~="Alliance" and side~="Horde" then return end
--    if r[7]~="ffffffffffffffff" then
--        local _,_,race=call(UnitRace,"player")
--        if not id(race) or call(AT.QuestCatalogRaceAllows,r[7],race,side=="Alliance" and 1 or 2)~=true then return end
--    end
--    local title,paid,ready=call(Q.GetTitleForQuestID,qid),call(Q.IsQuestFlaggedCompleted,qid),call(Q.ReadyForTurnIn,qid)
--    local index=call(Q.GetLogIndexForQuestID,qid)
--    local info=id(index) and call(Q.GetInfo,index)
--    if field(info,"questID")~=qid or field(info,"title")~=r[5] or not is(title,"string") or title~=r[5]
--        or not is(paid,"boolean") or paid or not is(ready,"boolean") or ready
--        or not ordinary(info.isHidden) or info.isHidden~=nil and info.isHidden~=false
--        or not lifecycle.supplementalToolStillActive(qid,info) then return end
--    local caption=AT.ForeverQuestItemNames and AT.ForeverQuestItemNames[item]
--    local cap,record,need=lifecycle.vendorObjectiveProof(qid,o,item,caption,true)
--    if not cap or not is(caption,"string") or need~=r[3] or record and record~=r[2] then return end
--    for _,k in ipairs({"storageIndex","typeId","typeID"}) do
--        local value=o[k]
--        if not ordinary(value) or value~=nil and value~=(k=="storageIndex" and r[4] or 1) then return end
--    end
--    for _,k in ipairs({"hidden","isHidden","isLocked","isAvailable"}) do
--        local value=o[k]
--        if not ordinary(value) or value~=nil and value~=(k=="isAvailable") then return end
--    end
--    local unique
--    for _,candidate in ipairs(list) do
--        if candidate==o or field(candidate,"type")=="item" and (lifecycle.overflowRecord(candidate)==r[2]
--            or dropName(field(candidate,"text"))==cap) then
--            if unique then return end
--            unique=candidate
--        end
--    end
--    if unique~=o then return end
--    return ("%s solo b%d: %d item slots in %d opened loots; %d inspected kills. Not a drop chance."):format(
--        r[8]==71346 and "Recorded" or "Historical",r[8],r[9],r[10],r[11])
--end
--
-+-- Efficient Games loot/kill exports b71139/b71309/b71346 (CC BY 4.0).
-+-- Quest-conditioned solo windows, item slots and inspected deaths. Admission
-+-- requires equal known non-empty corpses/opened windows, no unknown deaths,
-+-- unshared item slots, one contributor per aggregate and unchanged objective.
-+-- This is not number of kills that dropped the item or a live drop chance.
-+lifecycle.inspectedSoloCorpseRecords={
-+    [18]={[38]={752,381191,12,0,"Brotherhood of Thieves",9,"ffffffffffffffff",71139,12,19,19}},
-+    [101]={[1270]={1129,381501,10,0,"The Totem of Infliction",10,"ffffffffffffffff",71309,2,10,10},[203]={2378,381503,10,2,"The Totem of Infliction",10,"ffffffffffffffff",71309,4,19,19}},
-+    [156]={[202]={1598,380959,8,0,"Gather Rot Blossoms",10,"ffffffffffffffff",71309,8,19,19}},
-+    [789]={[3124]={4862,380649,10,0,"Sting of the Scorpid",363,"ffffffffffffffff",71346,9,13,13}},
-+    [867]={[3277]={5064,380967,8,0,"Harpy Raiders",17,"ffffffffffffffff",71139,4,12,12}},
-+    [964]={[1783]={14619,381054,15,0,"Skeletal Fragments",28,"ffffffffffffffff",71309,4,10,10}},
-+    [4084]={[8960]={11172,380772,11,0,"Silver Heart",490,"ffffffffffffffff",71309,5,13,15}},
-+    [84162]={[11735]={22381,451880,15,0,"An Earnest Proposition",1637,"aa2aaaaa4e0ab3b2",71309,5,24,27}},
-+    [92515]={[251245]={252670,465002,10,0,"The Problem With Prideclaws",16593,"ffffffffffffffff",71139,8,12,12}},
-+    [92551]={[252068]={252760,465048,10,0,"Stolen Supplies",16593,"ffffffffffffffff",71309,5,10,10}},
-+    [92684]={[251707]={253597,465409,7,1,"Ornery Ornery Galestriders",16593,"ffffffffffffffff",71346,7,17,17}},
-+    [92685]={[252820]={253596,465408,7,1,"The Hills Have Eyes",16593,"ffffffffffffffff",71346,7,13,13}},
-+    [93317]={[254588]={257941,466417,6,3,"Crab Season",16593,"ffffffffffffffff",71139,4,10,10}},
-+    [93319]={[251918]={257945,466421,10,1,"Pilfered Windstones",16593,"ffffffffffffffff",71139,10,18,18}},
-+    [95121]={[256807]={268345,469860,6,4,"A Taste of the Sea",16591,"ffffffffffffffff",71139,5,12,12}},
-+    [97282]={[3130]={277665,475722,5,0,"Stormy Potential",14,"ffffffffffffffff",71346,5,7,12}},
-+    [97558]={[1547]={278243,476114,6,1,"Hides for the Forsaken",85,"ffffffffffffffff",71139,4,9,10}},
-+    [98245]={[1018]={280103,477104,10,0,"Razormaw Needling",11,"55155555b1354c4d",71346,10,15,18}},
-+}
-+
-+local function inspectedCorpseRecord(qid,item,npc)
-+    if not (id(qid) and id(item) and id(npc)) then return end
-+    local bucket=lifecycle.inspectedSoloCorpseRecords[qid]
-+    local r=bucket and bucket[npc]
-+    if r and r[1]==item then return r end
-+end
-+
-+local function inspectedCorpseNote(qid,item,r,o,list)
-+    if not r or not Q or not lifecycle.wants() or AT.db.questHUDCollapsed or AT.db.rankQuestDropRates==false then return end
-+    local version,build=call(GetBuildInfo)
-+    local locale,group=call(GetLocale),call(IsInGroup)
-+    if not is(version,"string") or version~="1.60.1" or not (is(build,"string") or id(build))
-+        or tonumber(build)~=71346 or not is(locale,"string") or locale~="enUS" and locale~="enGB"
-+        or not is(group,"boolean") or group then return end
-+    if not is(list,"table") or #list<1 or #list>32 or field(o,"finished")~=false then return end
-+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
-+    if not def or def[9]~=r[5] or def[3]~=r[6] or def[5]~=r[7] then return end
-+    local signed
-+    for _,rec in ipairs(def[10] or {}) do
-+        if rec[1]==2 and rec[2]==item and rec[3]==r[3] then
-+            if signed then return end
-+            signed=true
-+        end
-+    end
-+    if not signed then return end
-+    local side=call(UnitFactionGroup,"player")
-+    if not is(side,"string") or side~="Alliance" and side~="Horde" then return end
-+    if r[7]~="ffffffffffffffff" then
-+        local _,_,race=call(UnitRace,"player")
-+        if not id(race) or call(AT.QuestCatalogRaceAllows,r[7],race,side=="Alliance" and 1 or 2)~=true then return end
-+    end
-+    local title,paid,ready=call(Q.GetTitleForQuestID,qid),call(Q.IsQuestFlaggedCompleted,qid),call(Q.ReadyForTurnIn,qid)
-+    local index=call(Q.GetLogIndexForQuestID,qid)
-+    local info=id(index) and call(Q.GetInfo,index)
-+    if field(info,"questID")~=qid or field(info,"title")~=r[5] or not is(title,"string") or title~=r[5]
-+        or not is(paid,"boolean") or paid or not is(ready,"boolean") or ready
-+        or not ordinary(info.isHidden) or info.isHidden~=nil and info.isHidden~=false
-+        or not lifecycle.supplementalToolStillActive(qid,info) then return end
-+    local caption=AT.ForeverQuestItemNames and AT.ForeverQuestItemNames[item]
-+    local cap,record,need=lifecycle.vendorObjectiveProof(qid,o,item,caption,true)
-+    if not cap or not is(caption,"string") or need~=r[3] or record and record~=r[2] then return end
-+    for _,k in ipairs({"storageIndex","typeId","typeID"}) do
-+        local value=o[k]
-+        if not ordinary(value) or value~=nil and value~=(k=="storageIndex" and r[4] or 1) then return end
-+    end
-+    for _,k in ipairs({"hidden","isHidden","isLocked","isAvailable"}) do
-+        local value=o[k]
-+        if not ordinary(value) or value~=nil and value~=(k=="isAvailable") then return end
-+    end
-+    local unique
-+    for _,candidate in ipairs(list) do
-+        if candidate==o or field(candidate,"type")=="item" and (lifecycle.overflowRecord(candidate)==r[2]
-+            or dropName(field(candidate,"text"))==cap) then
-+            if unique then return end
-+            unique=candidate
-+        end
-+    end
-+    if unique~=o then return end
-+    return ("%s solo b%d: %d item slots in %d opened loots; %d inspected kills. Not a drop chance."):format(
-+        r[8]==71346 and "Recorded" or "Historical",r[8],r[9],r[10],r[11])
-+end
-+
- 
- -- The existing scoped source pool and the original public Everloot row
- -- must independently agree. No quest-conditioned or per-kill inference.
-@@ -3664,7 +3664,7 @@
-         return
-     end
-     local qid,item,npc=owner.questId,owner.dropItem,owner.npcID
--    local sample,mode,itemContext,alternateObjective,alternateContext,alternateList,sampleObjective,sampleList
-+    local sample,mode,itemContext,alternateObjective,alternateContext,alternateList,sampleObjective,sampleList
-     if owner.allowLootSample and id(npc) and not owner.sharedDropPortrait and AT.db.rankQuestDropRates~=false then
-         local evidence=call(AT.GetForeverPublishedLootEvidence,qid,item,true)
-         if evidence then
-@@ -3672,7 +3672,7 @@
-             if not live then hideObjectiveMobTip(owner);return end
-             sample,mode=AT.GetRankQuestOpenedLootSample(qid,item,live,npc,true)
-             if sample then itemContext,sampleObjective,sampleList=description,live,activeList
--            else alternateObjective,alternateContext,alternateList=live,description,activeList end
-+            else alternateObjective,alternateContext,alternateList=live,description,activeList end
-         end
-     end
-     if not objectiveMobTip then
-@@ -3713,12 +3713,12 @@
-     tip.instruction:SetText(actionLabel and (actionLabel[2]..((owner.objectiveAction=="exact" or owner.objectiveAction=="soul") and " - Click to select a verified nearby unit out of combat" or " - Click to select out of combat")) or owner.vendorItem and "Vendor (NPC) · Click to target, mark, and ping out of combat" or owner.npcObjective and "Quest NPC - Click to target, mark, and ping out of combat" or "Click to set Auto Macro")
-     local pixels=call(tip.mob.GetUnboundedStringWidth,tip.mob)
-     local labelWidth=math.max(120,math.min(225,is(pixels,"number") and pixels or 175))
--    local recorded,liveEvidence,liveEvidenceList
-+    local recorded,liveEvidence,liveEvidenceList
-     local hasRecent=AT.db.rankQuestDropRates~=false and (not sample or sample[5]<71346)
-         and lifecycle.hasRecentPortraitEvidence(qid,item)
-     if owner.sparseLootSignature and id(npc) and not owner.sharedDropPortrait
-         and (hasRecent or not sample and lifecycle.hasExactChoiceOpenedEvidence(qid,item)) then
--        liveEvidence,liveEvidenceList=lifecycle.overflowObjective(qid,item,owner.sparseLootSignature,owner.sparseLootRecord)
-+        liveEvidence,liveEvidenceList=lifecycle.overflowObjective(qid,item,owner.sparseLootSignature,owner.sparseLootRecord)
-         if not sample and liveEvidence then recorded=lifecycle.exactChoiceOpenedTip(qid,item,liveEvidence,npc) end
-     end
-     local source
-@@ -3755,19 +3755,19 @@
-     if showComparison then
-         loot,itemContext=otherModeLootText(alternate,alternateMode),alternateContext
-     end
--    local inspected
--    local r=not owner.sharedDropPortrait and not owner.vendorItem and not owner.npcObjective
--        and not owner.objectiveAction and inspectedCorpseRecord(qid,item,npc)
--    local observedGroup=r and call(IsInGroup)
--    if r and AT.db.rankQuestDropRates~=false and is(observedGroup,"boolean") and not observedGroup then
--        local live,list=sampleObjective or alternateObjective or liveEvidence,sampleList or alternateList or liveEvidenceList
--        if not live then
--            local ignored
--            live,ignored,list=lifecycle.publishedLootHoverObjective(owner,{count=r[3],record=r[2]})
--        end
--        inspected=inspectedCorpseNote(qid,item,r,live,list)
--        if inspected then loot=loot and (loot.."\n"..inspected) or inspected end
--    end
-+    local inspected
-+    local r=not owner.sharedDropPortrait and not owner.vendorItem and not owner.npcObjective
-+        and not owner.objectiveAction and inspectedCorpseRecord(qid,item,npc)
-+    local observedGroup=r and call(IsInGroup)
-+    if r and AT.db.rankQuestDropRates~=false and is(observedGroup,"boolean") and not observedGroup then
-+        local live,list=sampleObjective or alternateObjective or liveEvidence,sampleList or alternateList or liveEvidenceList
-+        if not live then
-+            local ignored
-+            live,ignored,list=lifecycle.publishedLootHoverObjective(owner,{count=r[3],record=r[2]})
-+        end
-+        inspected=inspectedCorpseNote(qid,item,r,live,list)
-+        if inspected then loot=loot and (loot.."\n"..inspected) or inspected end
-+    end
-     if not loot and owner.allowLootSample and id(npc) and not owner.sharedDropPortrait
-         and not owner.vendorItem and not owner.npcObjective and not owner.objectiveAction
-         and (lifecycle.hasRecentPortraitEvidence(qid,item) or lifecycle.hasExactChoiceOpenedEvidence(qid,item)) then
-@@ -3787,7 +3787,7 @@
-     end
-     tip.sparseOpenedReceipt=not not recent or recorded~=nil or sparse~=nil
-     tip.exactChoiceOpenedReceipt=not not recent or recorded~=nil
--    tip.publishedLootReceipt=not not recent or sample~=nil or showComparison or source~=nil or inspected~=nil or historical~=nil
-+    tip.publishedLootReceipt=not not recent or sample~=nil or showComparison or source~=nil or inspected~=nil or historical~=nil
-     local combatArea=lifecycle.rankCombatAreaText(owner,liveCombat)
-     tip.combatAreaReceipt=combatArea~=nil
-     local context=itemContext or combatArea
-@@ -4852,8 +4852,8 @@
-         or not owner.overflow or owner.overflow[slot]~=name or owner.dropItem~=item
-         or owner.overflowSignature~=signature or not lifecycle.lootClickCurrent(owner,name) then return end
-     if signature then
--        local objective,list=lifecycle.overflowObjective(qid,item,signature,record)
--        if objective then return true,objective,list end
-+        local objective,list=lifecycle.overflowObjective(qid,item,signature,record)
-+        if objective then return true,objective,list end
-     else
-         -- Non-item choices must still name this live combat objective.
-         return lifecycle.combatClickCurrent(owner,name)
-@@ -5384,7 +5384,7 @@
-                         lifecycle.otherModeMenuTip=nil
-                     end
-                     tip:SetText(name)
--                    local alive,objective,list=lifecycle.overflowCurrent(owner,row,qid,slot,name,item,signature,record)
-+                    local alive,objective,list=lifecycle.overflowCurrent(owner,row,qid,slot,name,item,signature,record)
-                     if not alive then
-                         tip:AddLine("This objective changed. Open the source list again.",.76,.82,.86,true)
-                         return
-@@ -5392,24 +5392,24 @@
-                     if objective then
-                         local ids=owner.overflowNPCs
-                         local note,comparison,area,npc=lifecycle.overflowMobInfo(qid,item,objective,name,ids and ids[name])
--                        local inspected
--                        if lifecycle.inspectedSoloCorpseRecords[qid] and AT.db.rankQuestDropRates~=false then
--                            local _,npc,shared=call(AT.GetQuestMobDisplayID,name,true,qid,item,ids and ids[name])
--                            local r=not shared and inspectedCorpseRecord(qid,item,npc)
--                            inspected=inspectedCorpseNote(qid,item,r,objective,list)
--                        end
-+                        local inspected
-+                        if lifecycle.inspectedSoloCorpseRecords[qid] and AT.db.rankQuestDropRates~=false then
-+                            local _,npc,shared=call(AT.GetQuestMobDisplayID,name,true,qid,item,ids and ids[name])
-+                            local r=not shared and inspectedCorpseRecord(qid,item,npc)
-+                            inspected=inspectedCorpseNote(qid,item,r,objective,list)
-+                        end
-                         local historical
-                         if not note and not inspected and id(npc) then
-                             historical=lifecycle.everlootSourceNote(qid,item,objective,list,npc,name)
-                             if historical then note=historical end
-                         end
--                        if comparison or area or inspected or historical then
-+                        if comparison or area or inspected or historical then
-                             local anchor=call(tip.GetOwner,tip)
-                             if anchor and type(tip.Hide)=="function" then
-                                 lifecycle.otherModeMenuTip={tip=tip,owner=anchor,qid=qid}
-                             else
-                                 if comparison or historical then note=nil end
--                                area,inspected=nil,nil
-+                                area,inspected=nil,nil
-                             end
-                         end
-                         if note then
-@@ -5417,10 +5417,10 @@
-                             if area then tip:AddLine(area,.88,.82,.66,true) end
-                         elseif AT.db.rankQuestDropRates==false then
-                             tip:AddLine("Loot sample display is off.",.76,.82,.86,true)
--                        elseif not inspected then
--                            tip:AddLine("No exact loot observation available for this creature in this context.",.76,.82,.86,true)
--                        end
--                        if inspected then tip:AddLine(inspected,.88,.82,.66,true) end
-+                        elseif not inspected then
-+                            tip:AddLine("No exact loot observation available for this creature in this context.",.76,.82,.86,true)
-+                        end
-+                        if inspected then tip:AddLine(inspected,.88,.82,.66,true) end
-                         local selected=ids and ids[name]
-                         local source=id(selected) and call(AT.GetRankQuestSourceProvenance,qid,item,objective,list,selected,name)
-                         local anchor=is(source,"string") and call(tip.GetOwner,tip)
-@@ -5740,61 +5740,61 @@
-     end
- end
- 
--local function readReadyLogIndex(row)
--    local qid=row.id
--    local held,ready=call(Q.IsOnQuest,qid),call(Q.ReadyForTurnIn,qid)
--    if not is(held,"boolean") or not held or not is(ready,"boolean") or not ready then return end
--    for _,method in ipairs({"IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted"}) do
--        local reader=Q[method]
--        if reader~=nil then
--            if type(reader)~="function" then return end
--            local ok,state=pcall(reader,qid)
--            if not ok or not ordinary(state) or (state~=false and state~=0) then return end
--        end
--    end
--    local index=call(Q.GetLogIndexForQuestID,qid)
--    local info=id(index) and index<=500 and call(Q.GetInfo,index)
--    local title=call(Q.GetTitleForQuestID,qid)
--    if field(info,"questID")~=qid or not is(row.title,"string") or row.title==""
--        or field(info,"title")~=row.title or not is(title,"string") or title~=row.title then return end
--    for _,key in ipairs({"isHeader","isHidden","isTask","isBounty","isAutoComplete"}) do
--        if not ordinary(info[key]) or (info[key]~=nil and info[key]~=false) then return end
--    end
--    local state=info.isComplete
--    if not ordinary(state) or (state~=nil and state~=true and state~=1) then return end
--    return index
--end
--
---- The Blizzard Objective Tracker uses this same read for completed ordinary
---- quests. It's quest prose, not evidence that selects a new map/NPC or route.
--function lifecycle.readyQuestLogNote(row)
--    if row.partyOnly or row.failed or not row.complete or not Q
--        or type(GetQuestLogCompletionText)~="function" then return end
--    local version,build=call(GetBuildInfo)
--    if not is(version,"string") or version~="1.60.1"
--        or not (is(build,"string") or id(build)) or tonumber(build)~=71346 then return end
--    local locale=call(GetLocale)
--    if not is(locale,"string") or (locale~="enUS" and locale~="enGB") then return end
--    local owner,settings=AT.char,AT.db
--    local index=readReadyLogIndex(row)
--    if not index then return end
--    local note=call(GetQuestLogCompletionText,index)
--    if not is(note,"string") or #note==0 or #note>480 or note:find("[|$]") then return end
--    note=note:gsub("[\r\n\t]+"," ")
--    if note:find("%c") then return end
--    note=note:gsub("%s+"," "):match("^%s*(.-)%s*$")
--    if note=="" or AT.char~=owner or AT.db~=settings or not lifecycle.wants()
--        or settings.questHUDCollapsed
--        or readReadyLogIndex(row)~=index then return end
--    -- This exact Forever note still names Terry although the independently
--    -- witnessed current recipient of Delivering Closure is Abigail Lawson.
--    if row.id==94893 and note:find("Terry Lawrence",1,true) then return end
--    -- The recorded ready note for this step repeats the already completed
--    -- resurrection verbatim. Leave its independently known receiver intact.
--    if row.id==94438 and note:find("use it to resurrect Deathguard Falgan",1,true) then return end
--    return note
--end
--
-+local function readReadyLogIndex(row)
-+    local qid=row.id
-+    local held,ready=call(Q.IsOnQuest,qid),call(Q.ReadyForTurnIn,qid)
-+    if not is(held,"boolean") or not held or not is(ready,"boolean") or not ready then return end
-+    for _,method in ipairs({"IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted"}) do
-+        local reader=Q[method]
-+        if reader~=nil then
-+            if type(reader)~="function" then return end
-+            local ok,state=pcall(reader,qid)
-+            if not ok or not ordinary(state) or (state~=false and state~=0) then return end
-+        end
-+    end
-+    local index=call(Q.GetLogIndexForQuestID,qid)
-+    local info=id(index) and index<=500 and call(Q.GetInfo,index)
-+    local title=call(Q.GetTitleForQuestID,qid)
-+    if field(info,"questID")~=qid or not is(row.title,"string") or row.title==""
-+        or field(info,"title")~=row.title or not is(title,"string") or title~=row.title then return end
-+    for _,key in ipairs({"isHeader","isHidden","isTask","isBounty","isAutoComplete"}) do
-+        if not ordinary(info[key]) or (info[key]~=nil and info[key]~=false) then return end
-+    end
-+    local state=info.isComplete
-+    if not ordinary(state) or (state~=nil and state~=true and state~=1) then return end
-+    return index
-+end
-+
-+-- The Blizzard Objective Tracker uses this same read for completed ordinary
-+-- quests. It's quest prose, not evidence that selects a new map/NPC or route.
-+function lifecycle.readyQuestLogNote(row)
-+    if row.partyOnly or row.failed or not row.complete or not Q
-+        or type(GetQuestLogCompletionText)~="function" then return end
-+    local version,build=call(GetBuildInfo)
-+    if not is(version,"string") or version~="1.60.1"
-+        or not (is(build,"string") or id(build)) or tonumber(build)~=71346 then return end
-+    local locale=call(GetLocale)
-+    if not is(locale,"string") or (locale~="enUS" and locale~="enGB") then return end
-+    local owner,settings=AT.char,AT.db
-+    local index=readReadyLogIndex(row)
-+    if not index then return end
-+    local note=call(GetQuestLogCompletionText,index)
-+    if not is(note,"string") or #note==0 or #note>480 or note:find("[|$]") then return end
-+    note=note:gsub("[\r\n\t]+"," ")
-+    if note:find("%c") then return end
-+    note=note:gsub("%s+"," "):match("^%s*(.-)%s*$")
-+    if note=="" or AT.char~=owner or AT.db~=settings or not lifecycle.wants()
-+        or settings.questHUDCollapsed
-+        or readReadyLogIndex(row)~=index then return end
-+    -- This exact Forever note still names Terry although the independently
-+    -- witnessed current recipient of Delivering Closure is Abigail Lawson.
-+    if row.id==94893 and note:find("Terry Lawrence",1,true) then return end
-+    -- The recorded ready note for this step repeats the already completed
-+    -- resurrection verbatim. Leave its independently known receiver intact.
-+    if row.id==94438 and note:find("use it to resurrect Deathguard Falgan",1,true) then return end
-+    return note
-+end
-+
- local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyState,landmarkHint)
-     local ready=row.complete and not row.partyOnly
-     local list=not ready and not row.partyOnly and call(Q.GetQuestObjectives,row.id)
-@@ -5947,8 +5947,8 @@
-     end
-     local starterRecipient
-     if ready then
--        local note=lifecycle.readyQuestLogNote(row)
--        if note then add("Game hand-in note: "..note,0,.56,.86,.83) end
-+        local note=lifecycle.readyQuestLogNote(row)
-+        if note then add("Game hand-in note: "..note,0,.56,.86,.83) end
-         local map,x,y,npc,npcOnly,entity=lifecycle.readyDisplayPoint(row.id)
-         local area,coords
-         if id(map) and is(x,"number") and x>=0 and x<=1 and is(y,"number") and y>=0 and y<=1 then
-@@ -6513,72 +6513,72 @@
-     return field(native,"r"),field(native,"g"),field(native,"b")
- end
- 
--local function rewardVisible(region)
--    local visible=call(region and region.IsVisible,region)
--    return is(visible,"boolean") and visible
--end
--
--local function liveRewardCreature()
--    local exists,isPlayer=call(UnitExists,"questnpc"),call(UnitIsPlayer,"questnpc")
--    return is(exists,"boolean") and exists and is(isPlayer,"boolean") and not isPlayer
--end
--
--local function readyRewardPane()
--    local frame,panel,button=QuestFrame,QuestFrameRewardPanel,QuestFrameCompleteQuestButton
--    local info,rewards=QuestInfoFrame,QuestInfoRewardsFrame
--    if not rewardVisible(frame) or not rewardVisible(panel) or not rewardVisible(button)
--        or field(info,"acceptButton")~=button or field(info,"rewardsFrame")~=rewards
--        or not rewardVisible(rewards) then return end
--    for _,key in ipairs({"questLog","mapView"}) do
--        if not ordinary(info[key]) or (info[key]~=nil and info[key]~=false) then return end
--    end
--    return rewards
--end
--
--local function liveReadyRewardXP(row)
--    if not row.complete or row.failed or not Q or type(GetRewardXP)~="function" then return end
--    local version,build=call(GetBuildInfo)
--    if not is(version,"string") or version~="1.60.1"
--        or not (is(build,"string") or id(build)) or tonumber(build)~=71346 then return end
--    local rewards=readyRewardPane()
--    local frame=field(rewards,"XPFrame")
--    local label=field(frame,"ValueText")
--    if not rewardVisible(frame) or not rewardVisible(label) then return end
--    local owner,settings,shown=AT.char,AT.db,call(label.GetText,label)
--    local qid,title=call(GetQuestID),call(GetTitleText)
--    if not id(qid) or qid~=row.id or not is(title,"string") or title~=row.title
--        or not is(shown,"string") or shown=="" or #shown>40 then return end
--    local index=readReadyLogIndex(row)
--    if not index then return end
--    local player,actor,level=call(UnitGUID,"player"),call(UnitGUID,"questnpc"),call(UnitLevel,"player")
--    if not is(player,"string") or not player:match("^Player%-%d+%-%x+$")
--        or not is(actor,"string") or not actor:match("^Creature%-%d+%-%d+%-%d+%-%d+%-%d+%-%x+$")
--        or not id(level) or not liveRewardCreature() then return end
--
--    -- This is the same query the native reward panel uses, not a quest-log
--    -- selection. Match its visibly rendered number; ignore cold or zero XP.
--    local xp=call(GetRewardXP)
--    local formatted=id(xp) and xp<=2147483647 and call(BreakUpLargeNumbers,xp)
--    if not is(formatted,"string") or formatted~=shown or AT.char~=owner or AT.db~=settings
--        or not lifecycle.wants() or settings.questHUDCollapsed or readyRewardPane()~=rewards
--        or field(rewards,"XPFrame")~=frame or field(frame,"ValueText")~=label then return end
--    local q,t=call(GetQuestID),call(GetTitleText)
--    local p,g,l=call(UnitGUID,"player"),call(UnitGUID,"questnpc"),call(UnitLevel,"player")
--    local current=call(label.GetText,label)
--    if not id(q) or q~=qid or not is(t,"string") or t~=title
--        or not is(p,"string") or p~=player or not is(g,"string") or g~=actor
--        or not id(l) or l~=level or not is(current,"string") or current~=shown
--        or not rewardVisible(frame) or not rewardVisible(label) or not liveRewardCreature()
--        or readReadyLogIndex(row)~=index then return end
--    lifecycle.nativeReadyRewardPainted=true
--    return xp
--end
--
-+local function rewardVisible(region)
-+    local visible=call(region and region.IsVisible,region)
-+    return is(visible,"boolean") and visible
-+end
-+
-+local function liveRewardCreature()
-+    local exists,isPlayer=call(UnitExists,"questnpc"),call(UnitIsPlayer,"questnpc")
-+    return is(exists,"boolean") and exists and is(isPlayer,"boolean") and not isPlayer
-+end
-+
-+local function readyRewardPane()
-+    local frame,panel,button=QuestFrame,QuestFrameRewardPanel,QuestFrameCompleteQuestButton
-+    local info,rewards=QuestInfoFrame,QuestInfoRewardsFrame
-+    if not rewardVisible(frame) or not rewardVisible(panel) or not rewardVisible(button)
-+        or field(info,"acceptButton")~=button or field(info,"rewardsFrame")~=rewards
-+        or not rewardVisible(rewards) then return end
-+    for _,key in ipairs({"questLog","mapView"}) do
-+        if not ordinary(info[key]) or (info[key]~=nil and info[key]~=false) then return end
-+    end
-+    return rewards
-+end
-+
-+local function liveReadyRewardXP(row)
-+    if not row.complete or row.failed or not Q or type(GetRewardXP)~="function" then return end
-+    local version,build=call(GetBuildInfo)
-+    if not is(version,"string") or version~="1.60.1"
-+        or not (is(build,"string") or id(build)) or tonumber(build)~=71346 then return end
-+    local rewards=readyRewardPane()
-+    local frame=field(rewards,"XPFrame")
-+    local label=field(frame,"ValueText")
-+    if not rewardVisible(frame) or not rewardVisible(label) then return end
-+    local owner,settings,shown=AT.char,AT.db,call(label.GetText,label)
-+    local qid,title=call(GetQuestID),call(GetTitleText)
-+    if not id(qid) or qid~=row.id or not is(title,"string") or title~=row.title
-+        or not is(shown,"string") or shown=="" or #shown>40 then return end
-+    local index=readReadyLogIndex(row)
-+    if not index then return end
-+    local player,actor,level=call(UnitGUID,"player"),call(UnitGUID,"questnpc"),call(UnitLevel,"player")
-+    if not is(player,"string") or not player:match("^Player%-%d+%-%x+$")
-+        or not is(actor,"string") or not actor:match("^Creature%-%d+%-%d+%-%d+%-%d+%-%d+%-%x+$")
-+        or not id(level) or not liveRewardCreature() then return end
-+
-+    -- This is the same query the native reward panel uses, not a quest-log
-+    -- selection. Match its visibly rendered number; ignore cold or zero XP.
-+    local xp=call(GetRewardXP)
-+    local formatted=id(xp) and xp<=2147483647 and call(BreakUpLargeNumbers,xp)
-+    if not is(formatted,"string") or formatted~=shown or AT.char~=owner or AT.db~=settings
-+        or not lifecycle.wants() or settings.questHUDCollapsed or readyRewardPane()~=rewards
-+        or field(rewards,"XPFrame")~=frame or field(frame,"ValueText")~=label then return end
-+    local q,t=call(GetQuestID),call(GetTitleText)
-+    local p,g,l=call(UnitGUID,"player"),call(UnitGUID,"questnpc"),call(UnitLevel,"player")
-+    local current=call(label.GetText,label)
-+    if not id(q) or q~=qid or not is(t,"string") or t~=title
-+        or not is(p,"string") or p~=player or not is(g,"string") or g~=actor
-+        or not id(l) or l~=level or not is(current,"string") or current~=shown
-+        or not rewardVisible(frame) or not rewardVisible(label) or not liveRewardCreature()
-+        or readReadyLogIndex(row)~=index then return end
-+    lifecycle.nativeReadyRewardPainted=true
-+    return xp
-+end
-+
- local function questXPLabel(row)
-     if row.partyOnly then return end
--    -- Keep the character's normal by-ID value except while the exact live
--    -- ready reward dialog proves a different current reward.
--    local xp=liveReadyRewardXP(row) or call(GetQuestLogRewardXP,row.id)
-+    -- Keep the character's normal by-ID value except while the exact live
-+    -- ready reward dialog proves a different current reward.
-+    local xp=liveReadyRewardXP(row) or call(GetQuestLogRewardXP,row.id)
-     if not is(xp,"number") then xp=call(Q and Q.GetQuestRewardXP,row.id) end
-     if not id(xp) then return end
-     if xp<1000 then return tostring(xp).." XP" end
-@@ -7553,7 +7553,7 @@
-     drawTree("completed","Completed",completed)
-     local feeView={maximum=0}
-     lifecycle.feeView=feeView
--    lifecycle.nativeReadyRewardPainted=nil
-+    lifecycle.nativeReadyRewardPainted=nil
-     lifecycle.standingView=AT.GetRankQuestStandingGate and {snapshot={},pointGoals={}} or nil
-     lifecycle.handInGearView=type(GetInventoryItemID)=="function" and {slots={},indices={}} or nil
-     if type(AT.ReadRankCampingBaseSkill)=="function" then
-@@ -7782,6 +7782,11 @@
- -- current module layout, and all third-party trackers are untouched.
- local hiddenStock,stockHooked,stockOpacity,applyingOpacity={},{},{},{}
- local syncPending, syncing
-+local function stockTrackerSecretBuild()
-+    local version,build=call(GetBuildInfo)
-+    return is(version,"string") and version=="1.60.1"
-+        and (is(build,"string") and build=="71542" or is(build,"number") and build==71542)
-+end
- local function nativeContents(frame)
-     local height=frame and call(frame.GetContentsHeight,frame)
-     if is(height,"number") then return height>0 end
-@@ -7792,6 +7797,7 @@
- end
- local function setStockAlpha(frame,alpha)
-     if not frame or not frame.SetAlpha then return end
-+    if stockTrackerSecretBuild() and (call(frame.IsForbidden,frame)==true or call(frame.IsProtected,frame)==true) then return end
-     applyingOpacity[frame]=true
-     local ok=pcall(frame.SetAlpha,frame,alpha)
-     applyingOpacity[frame]=nil
-@@ -7799,12 +7805,22 @@
- end
- local function stockAlpha(frame,suppress)
-     if not frame then return end
-+    if stockTrackerSecretBuild() and (call(InCombatLockdown)==true
-+        or call(frame.IsForbidden,frame)==true or call(frame.IsProtected,frame)==true) then return end
-     local old=stockOpacity[frame]
-     local alpha=call(frame.GetAlpha,frame)
-+    if stockTrackerSecretBuild() and not is(alpha,"number") then return end
-     if suppress then
-         if not is(alpha,"number") then return end
--        if old==nil then stockOpacity[frame]=alpha end
--        if alpha~=0 then setStockAlpha(frame,0) end
-+        if stockTrackerSecretBuild() then
-+            if alpha~=0 and setStockAlpha(frame,0) then
-+                local changed=call(frame.GetAlpha,frame)
-+                if is(changed,"number") and changed==0 and old==nil then stockOpacity[frame]=alpha end
-+            end
-+        else
-+            if old==nil then stockOpacity[frame]=alpha end
-+            if alpha~=0 then setStockAlpha(frame,0) end
-+        end
-     elseif old~=nil then
-         if alpha==old or setStockAlpha(frame,old) then stockOpacity[frame]=nil end
-     end
-@@ -7832,7 +7848,9 @@
- end
- local function stockUpdate()
-     if not lifecycle.wants() then return end
--    if AT.SyncBlizzardQuestHUD then AT.SyncBlizzardQuestHUD(true) end
-+    -- On the secret-aura client, do not mutate the native tracker while
-+    -- its secure layout stack is in flight. Reconcile our pixels later.
-+    if not stockTrackerSecretBuild() and AT.SyncBlizzardQuestHUD then AT.SyncBlizzardQuestHUD(true) end
-     deferNativeSync()
- end
- local function observeStock(frame,layout)
-@@ -7846,14 +7864,20 @@
-                 if self~=frame or applyingOpacity[frame] or stockOpacity[frame]==nil then return end
-                 if not is(alpha,"number") or alpha<0 or alpha>1 then return end
-                 stockOpacity[frame]=alpha
--                if alpha~=0 then setStockAlpha(frame,0) end
-+                if alpha~=0 then
-+                    if stockTrackerSecretBuild() then deferNativeSync()
-+                    else setStockAlpha(frame,0) end
-+                end
-             end)
-         end
-     end
- end
- function AT.SyncBlizzardQuestHUD(presentationOnly)
-     if syncing or (not lifecycle.wants() and not next(hiddenStock) and not next(stockOpacity)) then return end
--    local canChangeVisibility=not presentationOnly and not (InCombatLockdown and InCombatLockdown())
-+    local secretTracker=stockTrackerSecretBuild()
-+    -- Native Hide/Show can invoke Blizzard slide/layout callbacks from
-+    -- addon execution and taint the shared scenario/secret-aura update.
-+    local canChangeVisibility=not secretTracker and not presentationOnly and not (InCombatLockdown and InCombatLockdown())
-     local questFrame,container=QuestObjectiveTracker,ObjectiveTrackerFrame
-     if not questFrame or not container then return end
-     syncing=true
-@@ -7882,7 +7906,9 @@
-         -- Ctrl-click queue updates trigger. Clear pixels in that same pass,
-         -- then reconcile frame visibility outside combat when it is safe.
-         stockAlpha(questFrame,true)
--        stockAlpha(container,hideOuter)
-+        -- The shared container also lays out the scenario Maw aura module.
-+        -- On this client do not suppress that native parent at all.
-+        stockAlpha(container,not secretTracker and hideOuter)
-         if canChangeVisibility then
-             stockHide(questFrame)
-             if hideOuter then stockHide(container)
-@@ -7972,7 +7998,7 @@
-         lifecycle.stopRankCombatArea()
-         lifecycle.clockStop()
-         lifecycle.feeView=nil
--        lifecycle.nativeReadyRewardPainted=nil
-+        lifecycle.nativeReadyRewardPainted=nil
-         lifecycle.bankInterest,lifecycle.bankCountPass=nil,nil
-         lifecycle.standingStop();lifecycle.campingStop();lifecycle.handInGearStop()
-     end
-@@ -8527,18 +8553,18 @@
-     local watcher=CreateFrame("Frame")
-     lifecycle.watcher=watcher
-     lifecycle.events={"PLAYER_ENTERING_WORLD","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_COMPLETE","QUEST_TURNED_IN","QUEST_LOG_UPDATE",
--        "QUEST_ITEM_UPDATE","QUEST_FINISHED","QUEST_DETAIL","QUEST_PROGRESS","QUEST_GREETING",
-+        "QUEST_ITEM_UPDATE","QUEST_FINISHED","QUEST_DETAIL","QUEST_PROGRESS","QUEST_GREETING",
-         "PLAYER_MONEY","QUEST_WATCH_UPDATE","BAG_UPDATE_DELAYED","BANKFRAME_OPENED","BANKFRAME_CLOSED","PLAYERBANKSLOTS_CHANGED","GET_ITEM_INFO_RECEIVED","ITEM_DATA_LOAD_RESULT","GROUP_ROSTER_UPDATE","QUEST_DATA_LOAD_RESULT","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","PLAYER_LEVEL_UP","PLAYER_MAP_CHANGED","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","SUPER_TRACKING_CHANGED","GLOBAL_MOUSE_DOWN","CHAT_MSG_SYSTEM","UI_ERROR_MESSAGE","UNIT_QUEST_LOG_CHANGED","PLAYER_TARGET_CHANGED","UNIT_PORTRAIT_UPDATE"}
-     watcher:SetScript("OnEvent",function(_,event,first,second)
-         if not lifecycle.wants() then if event=="PLAYER_REGEN_ENABLED" then AT.RefreshQuestHUD() end;return end
--        if event=="QUEST_ITEM_UPDATE" or event=="QUEST_FINISHED" or event=="QUEST_DETAIL"
--            or event=="QUEST_PROGRESS" or event=="QUEST_GREETING" then
--            if hud:IsShown() and not AT.db.questHUDCollapsed
--                and (lifecycle.nativeReadyRewardPainted or (event=="QUEST_ITEM_UPDATE" and readyRewardPane())) then
--                pushRefresh()
--            end
--            return
--        end
-+        if event=="QUEST_ITEM_UPDATE" or event=="QUEST_FINISHED" or event=="QUEST_DETAIL"
-+            or event=="QUEST_PROGRESS" or event=="QUEST_GREETING" then
-+            if hud:IsShown() and not AT.db.questHUDCollapsed
-+                and (lifecycle.nativeReadyRewardPainted or (event=="QUEST_ITEM_UPDATE" and readyRewardPane())) then
-+                pushRefresh()
-+            end
-+            return
-+        end
-         if event=="PLAYER_MONEY" then lifecycle.feeMoneyChanged();return end
-         if event=="UPDATE_FACTION" then lifecycle.standingChanged();return end
-         if event=="SKILL_LINES_CHANGED" then lifecycle.campingChanged();return end
-diff --git a/NQT/QuestMenu.lua b/NQT/QuestMenu.lua
---- a/NQT/QuestMenu.lua
-+++ b/NQT/QuestMenu.lua
-@@ -944,9 +944,21 @@
-     pcall(scanLog)
-     pcall(scanWorldMapPins)
-     pcall(scanOpenMapQuestPins)
--    pcall(scanNativeTracker, QuestObjectiveTracker)
--    pcall(scanNativeTracker, CampaignQuestObjectiveTracker)
--    for block in pairs(blockCircle) do pcall(drawBlockCircle, block) end
-+    -- Current Forever native tracker pools participate in a shared
-+    -- secret-aura scenario layout. Never install insecure OnClick wrappers
-+    -- or change stock pooled POI artwork on that client. NQT's own HUD and
-+    -- the supported context menus retain the quest-order controls.
-+    local version,build
-+    if type(GetBuildInfo)=="function" then
-+        local ok,v,b=pcall(GetBuildInfo)
-+        if ok and readable(v) and readable(b) then version,build=v,b end
-+    end
-+    local secretTracker=version=="1.60.1" and (build=="71542" or build==71542)
-+    if not secretTracker then
-+        pcall(scanNativeTracker, QuestObjectiveTracker)
-+        pcall(scanNativeTracker, CampaignQuestObjectiveTracker)
-+        for block in pairs(blockCircle) do pcall(drawBlockCircle, block) end
-+    end
-     for row, data in pairs(rows) do
-         if data.badge or data.inline then pcall(redraw, row, data) end
-     end
+@@ -14766,6 +14843,7 @@
+     -- Layered targets remain invalid. An exact measured origin may use
+     -- its dedicated connector only while the current floor is proved.
+     if D and transform(D,origin,not snapshot,true) then return api end
++    if D and D.navigationBuild==71542 then return end
+     if D and goal and (surveyedLeg(origin,goal,true,pinTarget,nil,nil,nil,origin and origin.map==1444 and prefix==true) or thorkCanonicalApproach(origin,goal,true,pinTarget)) then return api end
+     if D and snapshot then
+         local _,_,witness=q1Origin(D,origin,true,true)
 diff --git a/NQT/Route.lua b/NQT/Route.lua
 --- a/NQT/Route.lua
 +++ b/NQT/Route.lua
-@@ -1553,13 +1553,17 @@
-     if not chart then return nil,whyChart end
-     playerMap=chart
-     local staging,original=AT.GetScrimshankStagingTarget(quest,1446)
-+    -- A broad quest blob says the player is in the task area, not at a
-+    -- particular unfinished objective. Let a positively solved path win;
-+    -- preserve the old area-only behavior only when no exact goal exists.
-+    local insideTaskArea=false
-     if not staging and not scopeTurnIn and not scopeGuide and not scopeWaypoint and type(GetTaskInfo) == "function" then
-         local ok, inside = pcall(GetTaskInfo, quest)
--        if ok and ordinary(inside) and inside == true then return {insideTaskArea=true} end
--    end
--    if not staging and not scopeTurnIn and not scopeGuide and not scopeWaypoint and C_Minimap and C_Minimap.IsInsideQuestBlob then
-+        if ok and ordinary(inside) and inside == true then insideTaskArea=true end
-+    end
-+    if not insideTaskArea and not staging and not scopeTurnIn and not scopeGuide and not scopeWaypoint and C_Minimap and C_Minimap.IsInsideQuestBlob then
-         local ok,inside=pcall(C_Minimap.IsInsideQuestBlob,quest)
--        if ok and ordinary(inside) and inside==true then return {insideTaskArea=true} end
-+        if ok and ordinary(inside) and inside==true then insideTaskArea=true end
+@@ -2270,7 +2270,7 @@
+                 -- This short return-to-route lead is visual guidance only:
+                 -- it does not replace verified terrain or change the ETA.
+                 if not d.path.explicit71427 and not d.path.sw71542 and not d.path.freewindApproach and not d.path.gromgolApproach
+-                    and ax*ax+ay*ay>.01 and ax*ax+ay*ay<=limitSquared then
++                    and not d.path.current71542Graph and ax*ax+ay*ay>.01 and ax*ax+ay*ay<=limitSquared then
+                     local a,b,c,e=clipMini(0,0,ax,ay,xLimit,yLimit,mask)
+                     local x0,y0=projectedPoint(d,i)
+                     local tx,ty=projectedPoint(d,i+1)
+@@ -3324,7 +3324,8 @@
      end
-     local px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital,surveyedNarrow,coldGoal,gap,readyBody,bodyCurrent
-     local freshX,freshY,freshZ,freshWorld,freshBody,freshPosition,freshForward,freshMaps
-@@ -1694,6 +1698,14 @@
-         end
+     if routeStatus=="arrival" or routeStatus=="cave_staging" then return end
+     if (routeStatus=="routed" or routeStatus=="road") and travelDetail and finite(travelDetail.remain) then
+-        distanceSource="walking path"; return travelDetail.remain,false
++        distanceSource=currentPath and currentPath.current71542Approach and "walk to verified approach" or "walking path"
++        return travelDetail.remain,false
      end
-     if path and path.sw71542 and uncertainRotation then minimapProjection=false end
-+    if insideTaskArea and not path and why=="objective_missing" then
-+        -- No walking destination has been accepted; a display-only marker
-+        -- must not be promoted into route geometry or "arrival".
-+        local map,x,y=call(AT.GetQuestRouteDisplayPoint,quest)
-+        if not (finite(map) and map>0 and frac(x,y) and (x~=0 or y~=0)) then
-+            return {insideTaskArea=true}
-+        end
+     if statusQuest==10 and call(AT.GetScrimshankStagingTarget,10,1446) then return end
+     local meta=metaFor(statusQuest)
+@@ -4432,6 +4433,9 @@
+     local details=string.format("quest source: %s; location: %s; distance: %s; minimap: %s%s",
+         selectionSource or "none",location,distanceSource or "unavailable",
+         call(frame and frame.IsShown,frame)==true and "walking path" or "hidden",drawFailure and ("; rendering error: " .. drawFailure) or "")
++    if routeStatus=="routed" and currentPath and currentPath.current71542Approach then
++        details=details.."; final step to objective not verified"
 +    end
-     return {quest=quest, origin=origin, w=w, h=h, cosine=math.cos(heading), sine=math.sin(heading),
-         path=path, selected=original or selected, reason=why, minimapProjection=minimapProjection,
-         exactObjectPoint=selectionSource=="nearby" and exactObjectPoint==true and not (scopeWaypoint
+     local worldDisplay=call(AT.GetWorldRouteDisplayStatus)
+     if ordinary(worldDisplay) and type(worldDisplay)=="string" then details=details.."; world map: "..worldDisplay end
+     local input,rawChart,verified=call(AT.GetWaypointInputStatus,diagnostic)
 diff --git a/NQT/RouteData.Notice.md b/NQT/RouteData.Notice.md
 --- a/NQT/RouteData.Notice.md
 +++ b/NQT/RouteData.Notice.md
-@@ -55,3 +55,7 @@
- typed terminal is admitted as an ordinary destination or player origin.
- This only covers the proven Alliance outdoor approach, not ships,
- ports, phase changes, other floor transitions, or all of Teldrassil.
+@@ -59,3 +59,26 @@
+ ## Scoped Zephras Isle 1.60.1.71542 terrain
+ 
+ The separate `NQTDBZephras71542.lua` grid derives exclusively from Shortest Path Forever's proposed 71542 terrain rebake, https://github.com/cjber/shortest-path-forever/tree/c5f657d7f5b91d584e92b58371e7212191bb08ce, `Nav/Nav2991.lua` (blob 07def7ccf82a952b4a57bec99044f9097f305b2d), and `Nav/Nav2991_1.lua` (blob e567fed5fd85a5bda04da7c9bfbb292b8faec13e). The upstream PR is unmerged. Derived terrain only is distributed under GPL-3.0-or-later; no upstream runtime, road trails, game client files, or concealed coordinates are included. Its 25 tiles were independently decoded with the upstream floor restoration routines, retaining only ordinary dry base cells, excluding extra floors and off-center stands, restricted clearance, one-way links, and unchecked diagonals. The resulting 23,053 nodes and 139,170 reciprocal directed edges are restricted to current build 71542, world 2991 and live chart 2521. Native position, inverse projection, dry footing, and live origin height are required; no route where data or coordinates are unavailable is implied. The older grid and all other build guards remain unchanged. To reproduce the derived grid witness, copy RouteData.Zephras71542.verify.py and NQTDBZephras71542.lua into a scratch directory with the exact upstream Nav2991.lua, Nav2991_1.lua, tools/pack_nav_columns.py and tools/pack_nav_clearance.py from the pinned revision above. Run python RouteData.Zephras71542.verify.py; it independently decodes and compares the full published payload.
 +
-+## Scoped Zephras Isle 1.60.1.71542 terrain
-+
-+The separate `NQTDBZephras71542.lua` grid derives exclusively from Shortest Path Forever's proposed 71542 terrain rebake, https://github.com/cjber/shortest-path-forever/tree/c5f657d7f5b91d584e92b58371e7212191bb08ce, `Nav/Nav2991.lua` (blob 07def7ccf82a952b4a57bec99044f9097f305b2d), and `Nav/Nav2991_1.lua` (blob e567fed5fd85a5bda04da7c9bfbb292b8faec13e). The upstream PR is unmerged. Derived terrain only is distributed under GPL-3.0-or-later; no upstream runtime, road trails, game client files, or concealed coordinates are included. Its 25 tiles were independently decoded with the upstream floor restoration routines, retaining only ordinary dry base cells, excluding extra floors and off-center stands, restricted clearance, one-way links, and unchecked diagonals. The resulting 23,053 nodes and 139,170 reciprocal directed edges are restricted to current build 71542, world 2991 and live chart 2521. Native position, inverse projection, dry footing, and live origin height are required; no route where data or coordinates are unavailable is implied. The older grid and all other build guards remain unchanged. To reproduce the derived grid witness, copy RouteData.Zephras71542.verify.py and NQTDBZephras71542.lua into a scratch directory with the exact upstream Nav2991.lua, Nav2991_1.lua, tools/pack_nav_columns.py and tools/pack_nav_clearance.py from the pinned revision above. Run python RouteData.Zephras71542.verify.py; it independently decodes and compares the full published payload.
-diff --git a/NQT/RouteData.Zephras71542.verify.py b/NQT/RouteData.Zephras71542.verify.py
-new file mode 100644
---- /dev/null
-+++ b/NQT/RouteData.Zephras71542.verify.py
-@@ -0,0 +1,108 @@
-+# SPDX-License-Identifier: GPL-3.0-or-later
-+# Run from a detached scratch directory with the exact named upstream
-+# Nav2991.lua, Nav2991_1.lua, pack_nav_columns.py, pack_nav_clearance.py
-+# from c5f657d7f5b91d584e92b58371e7212191bb08ce, plus the shipped
-+# NQTDBZephras71542.lua. This is an independent derived-grid witness;
-+# it never accesses a client or modifies files.
-+from pathlib import Path
-+from collections import Counter
-+import base64,zlib,re,hashlib
-+from pack_nav_columns import restore_columns
-+from pack_nav_clearance import restore_clearance, Reader, clearance_offset, MOVES
-+N=67;CAP=N*N;NX=7;NY=6;A=b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-+D={}; counts=Counter()
-+header=Path("Nav2991.lua").read_bytes()
-+assert b"1.60.1.71542" in header and b"Map 2991 (Zephras Isle)" in header
-+p=Path("Nav2991_1.lua").read_bytes()
-+for m in re.finditer(rb'data\.packed\.(grid|height|floor)\[(\d+)\] = \{([^}]+)\}',p):
-+ field=m[1].decode();key=int(m[2]);raw=b''.join(zlib.decompress(base64.b64decode(b)) for b in re.findall(rb'"([A-Za-z0-9+/=]+)"',m[3]));D.setdefault(key,{})[field]=raw
-+assert len(D)==25
-+for k,t in D.items():
-+ g=Reader(t["grid"]);palette=[g.take(2) for _ in range(g.take())];values=[]
-+ while g.pos<len(g.values):
-+  x=g.take()
-+  if x>=48:values.extend([values[-1]]*(x-47))
-+  else:values.append(g.take(2) if x==47 else palette[x])
-+ assert len(values)==CAP
-+ z=Reader(t["height"]);heights={};last=delta=rem=0
-+ for cell,v in enumerate(values):
-+  if v>>8==0:continue
-+  pred=heights.get(cell-1) if cell%N else None
-+  if pred is None:pred=heights.get(cell-N,last)
-+  if rem:rem-=1;last=pred+delta
-+  else:
-+   v=z.take()
-+   if v==47:last=z.take(2)-2048
-+   else:
-+    assert v<48;delta=v-23;last=pred+delta
-+    while z.pos<len(z.values) and z.values[z.pos]>=48:rem+=z.take()-47
-+  heights[cell]=last
-+ assert z.pos==len(z.values) and rem==0
-+ f=restore_clearance(restore_columns(t["floor"]),N)
-+ # Independently use upstream restoration and structural reader, then extract only
-+ # the fields needed by conservative center-based base graph.
-+ q=Reader(f);layers=q.take(3);floor=set();cell=0
-+ for _ in range(layers):
-+  cell+=q.delta();floor.add(cell);q.take();q.take(2);q.take(2)
-+ bases=q.take(3)
-+ for _ in range(bases):q.delta();q.take(2)
-+ # Upstream parser handles landing/clearance offset. Use its boundary, and
-+ # reconstruct stand nodes by replaying from the drops prefix.
-+ drops_at,tail,node_count=clearance_offset(Reader(f),N)
-+ q=Reader(f);q.pos=drops_at;drops=q.take(3);q.pos+=drops*8;stands=set()
-+ if q.values[q.pos:q.pos+1]==b"@":
-+  q.pos+=1;ct=q.take(3);node=0
-+  for _ in range(ct):
-+   node+=q.delta()
-+   if node<CAP:stands.add(node)
-+  q.pos+=2*ct
-+  counts["allstands"]+=ct
-+ assert q.pos==tail
-+ clear=[0]*CAP
-+ for node,direction,layer in q.restrictions():
-+  if node<CAP and layer==0:clear[node]|=1<<(direction%8)
-+ t.update(values=values,heights=heights,floor=floor,stands=stands,clear=clear)
-+ counts["base_stands"]+=len(stands);counts["layers"]+=layers
-+back=[1,0,3,2,7,6,5,4];bins={k:bytearray(3*CAP) for k in D}
-+def slot(x,y):
-+ if not(0<=x<NX*N and 0<=y<NY*N):return
-+ k=x//N*NY+y//N+1;t=D.get(k);i=x%N*N+y%N
-+ if t and t["values"][i]>>8==1 and i not in t["floor"] and i not in t["stands"]:return k,t,i
-+def edge(a,b,d):
-+ if a is None or b is None:return False
-+ _,s,i=a;_,t,j=b
-+ return bool(s["values"][i]&(1<<d) and t["values"][j]&(1<<back[d]) and not(s["clear"][i]&(1<<d)) and not(t["clear"][j]&(1<<back[d])) and abs(s["heights"][i]-t["heights"][j])<=2)
-+for x in range(NX*N):
-+ for y in range(NY*N):
-+  a=slot(x,y)
-+  if a is None:continue
-+  k,t,i=a;mask=0
-+  for d,(dx,dy) in enumerate(MOVES):
-+   b=slot(x+dx,y+dy)
-+   if not edge(a,b,d):continue
-+   if d>=4:
-+    sx=0 if dx==1 else 1;sy=2 if dy==1 else 3
-+    q=slot(x+dx,y);r=slot(x,y+dy)
-+    if not(edge(a,q,sx) and edge(a,r,sy) and edge(q,b,sy) and edge(r,b,sx)):continue
-+   mask|=1<<d;counts["edges"]+=1
-+  if mask:
-+   counts["nodes"]+=1;bins[k][i*3]=mask;bins[k][i*3+1:i*3+3]=(t["heights"][i]*4).to_bytes(2,"little",signed=True)
-+def decode(s):
-+ p=0;z=0;out=bytearray()
-+ while p<len(s):
-+  a,b,c=[A.index(v) for v in s[p:p+3]];p+=3
-+  if a==0:out.extend(bytes(3*(b*64+c)));continue
-+  mask=(a-1)*64+b
-+  if c==63:
-+   d,e,f=[A.index(v) for v in s[p:p+3]];p+=3;n=d*4096+e*64+f;z=n//2 if n%2==0 else -(n+1)//2
-+  else:z+=c-31
-+  out.append(mask);out.extend(z.to_bytes(2,'little',signed=True))
-+ assert len(out)==CAP*3
-+ return out
-+source=Path("NQTDBZephras71542.lua").read_bytes()
-+new={int(m[1]):decode(m[2]) for m in re.finditer(rb'\[(\d+)\]="([A-Za-z0-9+/]+)"',source)}
-+assert bins==new,[(k,sum(a!=b for a,b in zip(bins[k],new[k]))) for k in bins if bins[k]!=new[k]]
-+assert counts["nodes"]==23053 and counts["edges"]==139170
-+assert counts["allstands"]==2111 and counts["base_stands"]==1159
-+print("PASS authoritative upstream Python floor restoration, 336675 exact encoded bytes, all 25 tiles,",dict(counts))
-+print("SHA256",hashlib.sha256(source).hexdigest())
-diff --git a/NQT/VendorIcons.lua b/NQT/VendorIcons.lua
---- a/NQT/VendorIcons.lua
-+++ b/NQT/VendorIcons.lua
-@@ -207,8 +207,16 @@
-     local want=active()
-     for _,event in ipairs(vendorEvents) do setVendorEvent(event,want) end
-     local d=AT.db
--    local pending=d and (d.vendorWorldCaptionLease or d.vendorNameplateLease)
--    setVendorEvent("PLAYER_REGEN_ENABLED",want or pending or clickInUse>0)
-+    local pending=d and (d.vendorWorldCaptionLease or d.vendorNameplateLease or d.duplicateQuestIconLease)
-+    -- The Blizzard low-priority interaction icon must be reconciled even
-+    -- when no vendor overlay is present.
-+    local get=C_CVar and C_CVar.GetCVar or GetCVar
-+    local duplicateValue=safe(get,"SoftTargetLowPriorityIcons")
-+    local duplicateSupported=d and d.enabled~=false
-+        and (duplicateValue=="0" or duplicateValue=="1")
-+    setVendorEvent("PLAYER_ENTERING_WORLD",want or duplicateSupported or pending)
-+    setVendorEvent("PLAYER_REGEN_ENABLED",want or pending or duplicateSupported or clickInUse>0)
-+    setVendorEvent("CVAR_UPDATE",duplicateSupported)
- end
- local cvarKeys={"nameplateShowFriendlyNpcs","nameplateShowFriends"}
- -- These are the game-world friendly/interactive captions, separate from
-@@ -217,6 +225,7 @@
- local worldCaptionKeys={"UnitNameFriendlySpecialNPCName","UnitNameInteractiveNPC"}
- local worldOwned={}
- local ownedKeys,applying={},false
-+local duplicateEventSpent=false
- local function replaceWorldCaptions()
-     local get=C_CVar and C_CVar.GetCVar or GetCVar
-     return compactActive() and AT.db.vendorIconsExpandNPCs==true
-@@ -231,6 +240,21 @@
-     local want=active() and db.vendorIconsExpandNPCs==true and safe(IsInInstance)~=true
-     local lease=type(db.vendorNameplateLease)=="table" and db.vendorNameplateLease or {}
-     applying=true
-+    -- Blizzard's native low-priority interaction icon duplicates existing
-+    -- quest/loot effects. Suppress only that optional second icon, not the
-+    -- stock quest effects, interaction binding, or other soft-target icons.
-+    local duplicateKey="SoftTargetLowPriorityIcons"
-+    local duplicateValue=safe(get,duplicateKey)
-+    local suppressDuplicates=db.enabled~=false
-+    if suppressDuplicates and duplicateValue=="1" then
-+        safe(set,duplicateKey,"0")
-+        if safe(get,duplicateKey)=="0" then db.duplicateQuestIconLease=true end
-+    elseif not suppressDuplicates and db.duplicateQuestIconLease==true then
-+        if duplicateValue=="0" then
-+            safe(set,duplicateKey,"1")
-+            if safe(get,duplicateKey)=="1" then db.duplicateQuestIconLease=nil end
-+        elseif duplicateValue=="1" then db.duplicateQuestIconLease=nil end
-+    end
-     for _,key in ipairs(cvarKeys) do
-         local value=safe(get,key)
-         -- Vendor icons do not own the global friendly player-nameplate switch.
-@@ -1532,7 +1556,18 @@
-     eventFrame:SetScript("OnEvent",function(_,event,token)
-         if event=="NAME_PLATE_UNIT_ADDED" then added(token)
-         elseif event=="NAME_PLATE_UNIT_REMOVED" and tokenOK(token) then clear(token)
--        elseif event=="PLAYER_ENTERING_WORLD" then questMarkers=nil;AT.RefreshVendorIcons()
-+        elseif event=="PLAYER_ENTERING_WORLD" then
-+            duplicateEventSpent=false;questMarkers=nil;AT.RefreshVendorIcons()
-+        elseif event=="CVAR_UPDATE" then
-+            -- Some nameplate addons load their interaction preference
-+            -- after NQT. Reconcile it once per world entry, not a CVar war.
-+            if not applying and not duplicateEventSpent and plain(token) and type(token)=="string"
-+                and token:lower()=="softtargetlowpriorityicons" then
-+                local get=C_CVar and C_CVar.GetCVar or GetCVar
-+                if safe(get,"SoftTargetLowPriorityIcons")=="1" and safe(InCombatLockdown)~=true then
-+                    duplicateEventSpent=true;syncAvailability()
-+                end
-+            end
-         elseif event=="MERCHANT_SHOW" then observeMerchant()
-         elseif event=="PLAYER_REGEN_ENABLED" then
-             syncAvailability();syncCompactNames()
++## Eastern Kingdoms and Kalimdor 1.60.1.71542 terrain
++This independent conservative dry graph is derived only from the proposed
++current-build rebake by Shortest Path Forever (GPL-3.0-or-later), commit
++c5f657d7f5b91d584e92b58371e7212191bb08ce. Upstream PR 1768 remains unmerged.
++The exact 60 source chunks and hashes are listed in RouteData.Mainland71542.source.json.
++Source: https://github.com/cjber/shortest-path-forever/tree/c5f657d7f5b91d584e92b58371e7212191bb08ce/Nav
++The derived terrain modules use GPL-3.0-or-later. No upstream runtime, client
++files, proprietary route trails, or hidden coordinates are copied. Obtain the
++pinned upstream files and tools/pack_nav_columns.py and tools/pack_nav_clearance.py.
++In a scratch directory rename the source manifest to source-manifest.json,
++and run the included convert, verify, component, and split scripts in that order.
++The graph retains 736 and 979 source tiles, respectively. Independent decoding
++validated 662262 and 910887 nodes, 3958580 and 5737610 directed reciprocal edges,
++and all components, including cross-tile links. Clearances, layered or off-center
++restricted cells, water, and unverified diagonal steps are conservatively excluded.
++The current-build walking engine uses only the new geometry and its own component
++indices on ordinary mainland charts; the archived datasets and scoped city
++provider remain separate. Same-cell endpoints are routed to validated graph
++centers. An unverified final segment is labelled a verified approach only rather
++than an exact route. Current native map and foot state remain prerequisites;
++positive contradictory height or body position is rejected. No full coverage
++or live-client verification is claimed.
