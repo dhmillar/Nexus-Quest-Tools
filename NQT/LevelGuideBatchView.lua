@@ -14264,10 +14264,65 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             end
         end
         self.levelUpTurnIn=winner
+        local area=current and dungeon and self.nextAreaCandidate
         local text=winner and ("Level up nearby: Turn in %s (%d XP)"):format(winner.name,winner.xp)
+            or area and area.kind=="dungeon" and area.pickupQuest
+                and ("Dungeon pickup: %s  |  Check party and entry"):format(area.name)
             or top and ("Best zone now: %s  |  %d actionable quests%s"):format(top.name,#top.rows,top.here and "  |  You're here" or "")
             or current and self.deferredGroup and "Group offers deferred. Check your party size." or ""
         if buildFeedback:GetText()~=text then buildFeedback:SetText(text) end
+    end
+    -- The outdoor shortlist cannot compare dungeon starts. With explicit
+    -- opt-in, let a better scored pickup batch compete before a remote trip.
+    -- Compare only complete, single-chart offers on the current slot budget.
+    -- Use Journey's own effort (including travel), never a new distance or ETA.
+    function frame:CompareDungeonPickup(areas,zone,chart,origin,snapshot)
+        if not (zone.kind=="zone" and chart==zone.map and id(origin) and origin~=chart
+            and snapshot and id(snapshot.level) and snapshot.level<60) then return end
+        local party=id(snapshot.size) and snapshot.size or 1
+        local function batch(a,map)
+            local effort=0
+            for _,row in ipairs(a.rows) do
+                local from=a.sources[row.id]
+                local q=from and from.quest
+                if not (row.actionable and row.action=="pick_up" and q and not q.held
+                    and from.offerMap==map and rankedMap(a,row,snapshot)==map
+                    and (row.xpConfidence=="estimate" or row.xpConfidence=="verified")
+                    and id(row.xp) and row.effort>0) then return end
+                if a.kind=="dungeon" then
+                    -- The normal party census covers outdoor starts only.
+                    -- Check just these competing dungeon offers, never infer
+                    -- party size, travel access or an open instance.
+                    local advice=read(AT.ReadLevelGuideGroupAdvice,row.id)
+                    if not safeTitle(row.offerPlaceName) or advice==true
+                        or id(advice) and advice>party then return end
+                elseif q.chain then return end
+                effort=effort+row.effort
+            end
+            if effort>0 then return a.verified+.75*a.estimated,effort end
+        end
+        local reward,cost,best
+        for _,a in ipairs(areas) do
+            local first=a.kind=="dungeon" and a.rows[1]
+            if first and a.score>zone.score and a.verified>=zone.verified and first.action=="pick_up" then
+                local source=a.sources[first.id]
+                local pickup=source and source.offerMap
+                if id(pickup) and pickup~=origin then
+                    if not reward then
+                        reward,cost=batch(zone,chart)
+                        if not reward then return end
+                    end
+                    local value,effort=batch(a,pickup)
+                    if value and value>reward and value*cost>reward*effort
+                        and (not best or a.score>best.score) then
+                        best=a
+                        best.pickupMap,best.pickupName,best.pickupQuest=pickup,safeTitle(first.offerPlaceName),first.id
+                        best.nextStep={id=first.id,action=first.action,name=safeTitle(first.name),map=pickup}
+                    end
+                end
+            end
+        end
+        return best
     end
     local nextAreaResult,nextAreaStrategy,nextAreaDungeons,nextAreaMap,nextAreaRecord,nextAreaOnlyObjectives,nextAreaCandidate
     local function nextArea(map,record,onlyObjectives)
@@ -14310,8 +14365,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                                 if pickupName then a.pickupMap,a.pickupName,a.pickupQuest=chart,pickupName,step.id end
                                 if exactInstance then a.objectiveMap,a.objectiveQuest=chart,step.id end
                                 if dynamic then a.nextStep={id=step.id,action=step.action,name=safeTitle(step.name),map=chart} end
-                                nextAreaCandidate=a
-                                return a
+                                if dynamic and dungeon and mode==true and not onlyObjectives and step.action=="pick_up" then
+                                    nextAreaCandidate=frame:CompareDungeonPickup(candidates,a,chart,map,w.result) or a
+                                else
+                                    nextAreaCandidate=a
+                                end
+                                return nextAreaCandidate
                             end
                         end
                     end
