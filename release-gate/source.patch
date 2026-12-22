@@ -5,211 +5,184 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2176
-+## Version: 1.5.2177
+-## Version: 1.5.2177
++## Version: 1.5.2178
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -246,7 +246,7 @@
- -- only to propose a display coordinate for an existing mainland vertex.
- -- Require the source inverse and the independent destination forward
- -- conversion, and never retain this alternate basis between paints.
--function stockChartInk.rectangle(src,dst,chart)
-+function stockChartInk.rectangleCurrent(dst,chart)
-     local root=chart.root
-     if not root or not (dst==root or dst==947) or not rawequal(chart.stockMaps,C_Map)
-         or not rawequal(chart.stockForward,C_Map.GetWorldPosFromMapPos)
-@@ -256,6 +256,11 @@
-         or not measurable(canvas) or call(canvas.IsVisible,canvas)~=true
-         or not (clean(OpenMapAPI) and OpenMapAPI==nil and clean(OpenMap) and OpenMap==nil
-             and clean(MapWiseAPI) and MapWiseAPI==nil) then return end
-+    return true
-+end
-+function stockChartInk.rectangle(src,dst,chart)
-+    if not stockChartInk.rectangleCurrent(dst,chart) then return end
-+    local root=chart.root
-     local function typed(m,k,parent)
-         local row=call(chart.info,m)
-         if type(row)~="table" then return false end
-@@ -285,7 +290,60 @@
-     return c[2]+x*(c[3]-c[2]),c[4]+y*(c[5]-c[4])
+diff --git a/NQT/Route.lua b/NQT/Route.lua
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -2045,7 +2045,7 @@
+         arrival = nil
+         return false
+     end
+-    arrival = {quest=d.quest, map=d.origin.map, x=x, y=y,
++    arrival = {quest=d.quest, map=d.origin.map, x=x, y=y, current71542Graph=d.path.current71542Graph,
+         precisePath=precise and d.path or nil,staticObject=precise and d.stockStaticItemPoint.object or nil}
+     return true
+ end
+@@ -4905,6 +4905,19 @@
+     return true
  end
  
--local function project(src,x,y,dst,allowSibling,chart,strictWake)
-+-- Only while a long stock walk needs the rectangle. The projection window
-+-- belongs to this paint, source chart, body sample and current destination.
-+function stockChartInk.windowOwner(snapshot,quest,kind,zone,root)
-+    local path,goal=snapshot.path,snapshot.selected
-+    local maps,log,body=C_Map,C_QuestLog,UnitPosition
-+    local char,settings=AT.char,AT.db
-+    local nextPoint,scoped=log and log.GetNextWaypoint,log and log.GetNextWaypointForMap
-+    local read,watch,proof=AT.GetWalkingNavigationID,AT.GetSignedOverviewPinEpoch,AT.CheckPublishedDryWalk
-+    local version,build=call(GetBuildInfo)
-+    local x,y,z,world=call(body,"player")
-+    local pin,epoch=call(AT.GetSignedOverviewPinEpoch)
-+    if not (version=="1.60.1" and (build=="71542" or build==71542)
-+        and char and settings and snapshot.quest==quest and path.roadAware==false
-+        and goal and goal.map==zone and fraction(goal.x,goal.y) and finite(epoch)
-+        and finite(x) and finite(y) and (x~=0 or y~=0) and finite(z) and z~=0
-+        and (world==0 and root==1415 or world==1 and root==1414)
-+        and not (snapshot.caveStaging or snapshot.metricWitness or path.current71542Approach
-+            or path.gromgolApproach or path.freewindApproach or path.coldForwardWaypoint)) then return end
-+    local gx,gy=goal.x,goal.y
-+    local function current()
-+        if not (rawequal(maps,C_Map) and rawequal(log,C_QuestLog) and rawequal(body,UnitPosition)
-+            and rawequal(AT.char,char) and rawequal(AT.db,settings) and settings.enabled~=false
-+            and rawequal(read,AT.GetWalkingNavigationID) and rawequal(watch,AT.GetSignedOverviewPinEpoch)
-+            and rawequal(proof,AT.CheckPublishedDryWalk) and goal.map==zone and goal.x==gx and goal.y==gy
-+            and settings.showQuestRoute==true and rawequal(snapshot.path,path) and rawequal(snapshot.selected,goal)
-+            and call(maps.GetBestMapForUnit,"player")==zone and controllerWalkPhase()) then return false end
-+        local id,source=call(AT.GetWalkingNavigationID)
-+        if id~=quest or source~=kind then return false end
-+        if kind=="waypoint" then
-+            local target,owner,raw=call(AT.GetSelectedUserWaypoint)
-+            if not (raw==zone and owner==nil and type(target)=="table" and target.map==zone and target.x==gx and target.y==gy
-+                and call(AT.DoesPublishedWaypointMatch,path,owner,raw)==true) then return false end
-+        else
-+            if not (log and (kind=="selected" or kind=="nearby" or kind=="watched" or kind=="hud" or kind=="order")
-+                and call(log.IsOnQuest,quest)==true and call(AT.IsQuestTurnInNavigation,quest)==false) then return false end
-+            if not (rawequal(nextPoint,log.GetNextWaypoint) and rawequal(scoped,log.GetNextWaypointForMap)) then return false end
-+            local m,u,v=call(nextPoint,quest)
-+            local a,b=call(scoped,quest,zone)
-+            if not (m==zone and u==gx and v==gy and a==gx and b==gy) then return false end
-+        end
-+        local owner,revision=call(AT.GetSignedOverviewPinEpoch)
-+        local a,b,c,w=call(body,"player")
-+        return rawequal(owner,pin) and revision==epoch and a==x and b==y and c==z and w==world
-+    end
-+    if not current() then return end
-+    local u,v,why=call(AT.GetWaypointPlayerCoordinates,zone,false)
-+    if why or not fraction(u,v) then return end
-+    local origin={map=zone,x=u,y=v}
-+    return function()
-+        return call(proof,path,quest,origin)==true and current()
++function watchedSwitch.subscribe(active)
++    local objective=active and (swNotice.active or (selectionSource=="watched" or selectionSource=="selected" and not scopeTurnIn)
++        and (routeStatus=="routed" and painted~=nil or routeStatus=="arrival" and arrival and arrival.current71542Graph)
++        or watchedSwitch.pending and routeStatus=="position" and selectionSource=="watched"
++        or painted and painted.readyItem and routeStatus=="routed" and scopeTurnIn and selectionSource=="turn-in")
++    objective=not not objective
++    if objective~=watchingManualObjective then
++        watchingManualObjective=objective
++        if objective then call(observer.RegisterEvent,observer,"QUEST_WATCH_UPDATE")
++        else call(observer.UnregisterEvent,observer,"QUEST_WATCH_UPDATE") end
 +    end
 +end
 +
-+local function project(src,x,y,dst,allowSibling,chart,strictWake,window,index)
-     if controller then
-         if chart and allowSibling then return projectController(controller,src,x,y,chart.recoverPending==true) end
-         return
-@@ -351,7 +409,16 @@
-         ok,id,dstVec=pcall(C_Map.GetMapPosFromWorldPos,world,vec,dst)
-         if not ok or not clean(id) or not clean(dstVec) then return end
-         if dstVec==nil and (id==nil or id==dst) then
--            if id==nil and chart.root then a,b=stockChartInk.onRectangle(chart,src,x,y,dst,world,vec) end
-+            if id==nil and chart.root then
-+                if window and index and index>=window.first and index<window.first+24 then
-+                    if window.current==nil then
-+                        window.current=call(stockChartInk.windowOwner,window.snapshot,window.quest,window.kind,src,chart.root) or false
-+                    end
-+                    if window.current then a,b=stockChartInk.onRectangle(chart,src,x,y,dst,world,vec) end
-+                elseif not window then
-+                    a,b=stockChartInk.onRectangle(chart,src,x,y,dst,world,vec)
+ local function pulseRoute()
+     -- A native selection event may have a proved replacement queued for
+     -- this same frame. Let the ordinary poll use that receipt before it
+@@ -4919,6 +4932,10 @@
+     if swNotice.boarding and not scopeWaypoint and (not swNotice.active or
+         not swNotice.token and (selectionSource=="hud" or selectionSource=="order")) then
+         swNotice.rearm()
++    else
++        -- A pending solve often publishes on a poll, after the event
++        -- refresh returned. Reconcile only the watch subscription here.
++        watchedSwitch.subscribe(routePolling)
+     end
+     if scopeWaypoint and AT.UpdateNativeWaypointArrival then pcall(AT.UpdateNativeWaypointArrival) end
+ end
+@@ -4961,16 +4978,7 @@
+         end
+     end
+     swNotice.subscribe(active)
+-    local objective=active and (swNotice.active or (selectionSource=="watched" or selectionSource=="selected" and not scopeTurnIn)
+-        and routeStatus=="routed" and painted~=nil
+-        or watchedSwitch.pending and routeStatus=="position" and selectionSource=="watched"
+-        or painted and painted.readyItem and routeStatus=="routed" and scopeTurnIn and selectionSource=="turn-in")
+-    objective=not not objective
+-    if objective~=watchingManualObjective then
+-        watchingManualObjective=objective
+-        if objective then call(observer.RegisterEvent,observer,"QUEST_WATCH_UPDATE")
+-        else call(observer.UnregisterEvent,observer,"QUEST_WATCH_UPDATE") end
+-    end
++    watchedSwitch.subscribe(active)
+     local controls=enabled() and true or false
+     if controlEvents~=controls then
+         controlEvents=controls
+@@ -6214,6 +6222,23 @@
+             return update()
+         end)
+     end
++    function selectedTaxiEvents.retireObjective()
++        painted,metadata,arrival=nil,nil,nil
++        -- The previous objective cannot lend its replan grace period to a different destination.
++        lastWalkAt,lastWalkMap=nil,nil
++    end
++    function selectedTaxiEvents.changedObjective(event,id,arg)
++        if not (ordinary(arg) and arg==nil and finite(scopeQuest) and scopeQuest==statusQuest
++            and (event=="QUEST_WATCH_UPDATE" and finite(id) and id==scopeQuest
++                or event=="SUPER_TRACKING_PATH_UPDATED" and selectionSource~="nearby" and ordinary(id) and id==nil)
++            and (routeStatus=="routed" and painted or routeStatus=="arrival" and arrival and arrival.current71542Graph)
++            and not (scopeWaypoint or scopeGuide or scopeTurnIn or exteriorWake or refreshing)
++            and (selectionSource=="selected" or selectionSource=="watched" or selectionSource=="nearby")) then return end
++        if not selectedTaxiEvents.recheck then
++            selectedTaxiEvents.recheck=call(AT.CaptureDryObjectiveChange,scopeQuest,selectionSource)
++        end
++        return selectedTaxiEvents.recheck~=nil
++    end
+     local function onEvent(_,event,questID,nextMap)
+         if event=="ADDON_LOADED" or event=="PLAYER_ENTERING_WORLD" then return selectedTaxiEvents.frameReady() end
+         local sw=selectedTaxiEvents.sw
+@@ -6310,6 +6335,8 @@
+             else interiorWake=taxiAuto end
+         elseif event=="SUPER_TRACKING_PATH_UPDATED" and selectedTaxiEvents.settled and selectedTaxiEvents.settled.marker then
+             -- The one scoped settlement below will validate this wake.
++        elseif selectedTaxiEvents.changedObjective(event,questID,nextMap) then
++            -- Consume once after coalescing. The final marker must stand on its own.
+         elseif event=="SUPER_TRACKING_PATH_UPDATED" then
+             local cold=call(AT.HasColdAutomaticNativeQuestRoute,false,true)==true
+             local warm=not cold and call(AT.GetWarmAutomaticNativeQuestRouteToken)
+@@ -6562,8 +6589,14 @@
+             selectedTaxiEvents.nativePinSettlement=nil
+             local pinClear=selectedTaxiEvents.watch.consumePinClear()
+             local readyItem=selectedTaxiEvents.watch.consumeReadyItem()
++            local recheck=selectedTaxiEvents.recheck
++            selectedTaxiEvents.recheck=nil
+             if wantRoute() then
+                 if selectedTaxiEvents.sw.consume(swPending) then normal=true end
++                if recheck and call(recheck)==true then
++                    selectedTaxiEvents.retireObjective()
++                    normal=true
 +                end
-+            end
-             if not a then return nil,nil,nil,true end
-         end
-     else id,dstVec=call(C_Map.GetMapPosFromWorldPos,world,vec,dst) end
-@@ -407,7 +474,14 @@
-         if not finite(actual) or actual~=world or not finite(wx) or not finite(wy) or not finite(ax) or not finite(ay)
-             or (ax-wx)^2+(ay-wy)^2>.10^2 then return end
+                 local watchResumed=watched and not normal and selectedTaxiEvents.watch.resume(watched)
+                 if watchResumed then exteriorWake=watchResumed end
+                 local wake=(changed or path) and call(AT.WakeColdAutomaticNativeQuestRoute,changed,path)==true
+diff --git a/NQT/Walking.lua b/NQT/Walking.lua
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -3176,6 +3176,63 @@
+         return false
      end
--    if chart and chart.root and id==nil and a then chart.rectUsed=true end
-+    if chart and chart.root and id==nil and a then
-+        chart.rectUsed=true
-+        if window then
-+            local slots=chart.rectSlots or {}
-+            slots[#slots+1]=index
-+            chart.rectSlots=slots
+     return true
++end
++
++-- A watch or path signal can precede the next target sample. It grants
++-- no coordinates. Expire just one changed, published objective and let
++-- the ordinary resolver and planner choose and validate the next walk.
++function AT.CaptureDryObjectiveChange(quest,source)
++    local saved,c=lastPublished,candidateCache
++    if not (saved and saved.quest==quest and not saved.turnIn and saved.road==false
++        and saved.path.current71542Graph==true and not saved.remoteChart
++        and c and c.quest==quest and c.map==saved.map and c.key==saved.key
++        and not (c.stale or c.turnIn or c.liveUnit) and #c.points==1 and #c.backups==0
++        and exactDryRetryGoal(c.points[1],saved.target) and saved.target.map==saved.map
++        and (source=="selected" or source=="watched" or source=="nearby" and c.autoAuthority)
++        and clean(OpenMap) and OpenMap==nil and clean(OpenMapAPI) and OpenMapAPI==nil
++        and clean(MapWiseAPI) and MapWiseAPI==nil) then return end
++    local log,maps,stock=C_QuestLog,C_Map,C_SuperTrack
++    local scoped,general=log.GetNextWaypointForMap,log.GetNextWaypoint
++    local old=saved.target
++    local x,y=safe(scoped,quest,saved.map)
++    if not (finite(x) and finite(y) and (x~=old.x or y~=old.y)) then return end
++    local owner,db,epoch,at=AT.char,AT.db,nativePinPlacementRevision,time()
++    local resolve=AT.GetFocusedQuestRouteTargets
++    return function()
++        local now=time()
++        local function current()
++            return lastPublished==saved and candidateCache==c and epoch==nativePinPlacementRevision
++                and owner and db and rawequal(owner,AT.char) and rawequal(db,AT.db)
++                and rawequal(log,C_QuestLog) and rawequal(maps,C_Map) and rawequal(stock,C_SuperTrack)
++                and rawequal(scoped,log.GetNextWaypointForMap) and rawequal(general,log.GetNextWaypoint)
++                and rawequal(resolve,AT.GetFocusedQuestRouteTargets)
++                and clean(OpenMap) and OpenMap==nil and clean(OpenMapAPI) and OpenMapAPI==nil
++                and clean(MapWiseAPI) and MapWiseAPI==nil
 +        end
++        if not (current() and finite(now) and finite(at) and now>=at and now-at<=SAMPLE_SECONDS
++            and safe(InCombatLockdown)==false and not travelSuspension()
++            and safe(maps.GetBestMapForUnit,"player")==saved.map and safe(maps.HasUserWaypoint)==false
++            and safe(log.IsOnQuest,quest)==true and safe(AT.IsQuestTurnInNavigation,quest)==false) then return end
++        local version,build=safe(GetBuildInfo)
++        if not (clean(version) and version=="1.60.1" and clean(build) and (build=="71542" or build==71542)) then return end
++        local function changed()
++            local id,kind=safe(AT.GetWalkingNavigationID)
++            local m,a,b=safe(general,quest)
++            local u,v=safe(scoped,quest,saved.map)
++            if finite(id) and id==quest and clean(kind) and kind==source and finite(m) and m==saved.map
++                and finite(a) and finite(b) and finite(u) and finite(v) and u==a and v==b
++                and a>=0 and b>=0 and a<=1 and b<=1 and (a~=0 or b~=0)
++                and (a~=old.x or b~=old.y) then return {map=m,x=a,y=b} end
++        end
++        local nextGoal=changed()
++        if not nextGoal then return end
++        local id,list,other=safe(resolve,saved.map)
++        if not (finite(id) and id==quest and clean(list) and type(list)=="table" and #list==1
++            and clean(other) and type(other)=="table" and #other==0 and exactDryRetryGoal(list[1],nextGoal)
++            and exactDryRetryGoal(changed(),nextGoal) and current()) then return end
++        candidateCache,lastGoodTargets=nil,nil
++        return true
 +    end
-     if parentVertex then
-         -- The native inverse can return a chart that doesn't describe the
-         -- requested world at this point. Check its round trip before use.
-@@ -4166,6 +4240,12 @@
-                 return
-             end
-         end
-+        -- Forget only the temporary long-route projections. Keep healthy
-+        -- native vertices and the existing failed-vertex retry queue hot.
-+        if points and points.rectSlots then
-+            for _,i in ipairs(points.rectSlots) do points[i]=nil end
-+            points.rectUsed,points.rectSlots=nil,nil
-+        end
-         local prior=points and points.edgeBasis
-         local basis=points and points.stitchedBasis
-         local u0,v0,z0
-@@ -4194,13 +4274,17 @@
-                 stockArt=stockArt,dryOverview=dryOverview,recoverPending=recoverPending==true,stockRoundTrip=stockRoundTrip,
-                 stockMaps=(stockRoundTrip or dryOverview) and maps or nil,stockForward=(stockRoundTrip or dryOverview) and forward or nil,
-                 stockInverse=(stockRoundTrip or dryOverview) and inverse or nil,atlas=atlas,
--                root=dryOverview and #path.waypoints<=24 and not (chartInk or modeInk) and (not waypoint or directStockPin) and root or nil,
-                 stitchedBasis=stitch and {u=u0,v=v0,zoom=z0,api=stitch,project=stitch.CanvasFromWorldPos,maps=C_Map,vector=CreateVector2D,
-                     forward=C_Map.GetWorldPosFromMapPos,inverse=C_Map.GetMapPosFromWorldPos,info=C_Map.GetMapInfo},
-                 crossOpen=edgeScope~=nil,edgeBasis=edgeScope and {maps=edgeScope.maps,info=edgeScope.info,
-                     forward=edgeScope.forward,inverse=edgeScope.inverse,vector=edgeScope.vector}}
-         end
-+        points.root=dryOverview and not (chartInk or modeInk) and (not waypoint or directStockPin) and root or nil
-+        local window
-         if points.root then
-+            if #path.waypoints>24 then
-+                window={first=snapshot.segment,snapshot=snapshot,quest=quest,kind=kind}
-+            end
-             points.basis=nil
-             points.rect,points.info,points.vector=maps.GetMapRectOnMap,maps.GetMapInfo,CreateVector2D
-         end
-@@ -4288,7 +4372,8 @@
-                 end
-                 return
-             end
--            local u,v,outside,blank=project(pt.map,pt.x,pt.y,id,true,points,early or dryOverview or chartInk~=nil or modeInk~=nil)
-+            local u,v,outside,blank=project(pt.map,pt.x,pt.y,id,true,points,early or dryOverview or chartInk~=nil or modeInk~=nil,
-+                window,not early and i or nil)
-             if u then
-                 local p={u,v,outside}
-                 if not early then points[i]=p end
-@@ -4456,17 +4541,23 @@
-                     or (pad.cave or pad.nativeStage) and "OpenMap staging approach projection incomplete" or "OpenMap Journey pickup projection incomplete")
-                 return
-             else
-+                if window then window.gap=true end
-                 flush()
-             end
-             a,b,edge=u,v,outside
-         end
-         flush()
-+        if window and points.rectUsed then
-+            -- The existing stock commit rechecks this after the final rectangle read.
-+            stockWitness=window.current
-+        end
-         if used>0 then
-             text=(path.gromgolApproach and "ZEPPELIN APPROACH ONLY  |  TOWER WALK NOT VERIFIED"
-                 or path.freewindApproach and "LIFT APPROACH ONLY  |  PLATFORM NOT VERIFIED" or snapshot.caveStaging and "CAVE STAGING POINT ONLY" or waypoint and "WALK TO WAYPOINT" or guide and "WALK TO QUEST START" or path.verifiedTurnInApproach and "WALK TO VERIFIED TURN-IN" or path.observedApproach and "WALK TO OBSERVED QUEST AREA" or status=="road" and "ROAD-AWARE WALK" or "WALKING ROUTE")
-             if path.swApproach or path.current71542Approach then
-                 text="VERIFIED APPROACH ONLY  |  FINAL WALK UNVERIFIED"
-             end
-+            if window and points.rectUsed and window.gap then text="PARTIAL WALKING ROUTE" end
-             if pad and pad.town then text="WALK TO NEARBY SERVICE" end
-             if pad and pad.authoredStand then text="WALK TO VERIFIED APPROACH  |  PIN BEYOND WALKABLE ROUTE" end
-             if pad and pad.searchBookmark==true then text="WALK TO BOOKMARKED NPC" end
-@@ -4668,8 +4759,14 @@
-         suspendWorldProjection("outdoor chart changed")
-         return
-     end
--    if stockWitness and stockWitness()~=true then
--        suspendWorldProjection("stock continent waypoint changed during projection")
-+    if stockWitness and call(stockWitness)~=true then
-+        suspendWorldProjection("stock walking target changed during projection")
-+        return
-+    end
-+    -- The last rectangle read and target checks may themselves invalidate
-+    -- the native surface. A prior check cannot authorize a changed owner.
-+    if stockArt~=nil and points and points.rectUsed and not stockChartInk.rectangleCurrent(id,points) then
-+        suspendWorldProjection("world-map rectangle owner changed")
-         return
-     end
-     if recoveryUsed and recoveryUsed()~=true then
+ end
+ 
+ function AT.InvalidateAutoQuestRouteTargets(quest,source,nativePOI)
