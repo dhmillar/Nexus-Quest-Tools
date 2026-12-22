@@ -1100,13 +1100,14 @@ function AT.GetExplicitStockHUDInkProof(id)
     if not manualWasReady then return AT.GetExplicitStockHUDTravelProof(id) end
 end
 
-function AT.FocusQuestFromWorldMap(id,stockProof)
+do
+local function focusFromMap(id,stockProof,guide)
     if not manualEligible(id,true) then return false end
     runtime.stockHUDInk=isType(stockProof,"function") and stockProof or nil
     retireCrossWalkForManual(id)
     restoreMapQuestOnce=id
     local unchanged=manualHUDQuest==id and manualFromMap==true and AT.GetQuestHUDManualFocus()
-    if not unchanged then manualHUDQuest,manualWasReady,manualFromMap=id,completed(id),true end
+    if not unchanged then manualHUDQuest,manualWasReady,manualFromMap=id,completed(id),guide or true end
     local releasedPickup=call(AT.ReleaseLevelGuideJourneyPickup)==true
     -- A repeat native click may have toggled this same quest off. Reapply
     -- this explicit user action once, not on every tracking refresh.
@@ -1115,6 +1116,57 @@ function AT.FocusQuestFromWorldMap(id,stockProof)
     if AT.RefreshQuestRoute then AT.RefreshQuestRoute() end
     if releasedPickup and AT.RefreshWorldRoute then AT.RefreshWorldRoute() end
     return true
+end
+
+function AT.FocusQuestFromWorldMap(id,stockProof)
+    return focusFromMap(id,stockProof)
+end
+-- Only Level Guide receives this click handler. Ordinary manual focus,
+-- OpenMap, a restored selection or a repeated map click cannot mint it.
+local mapFocus=AT.FocusQuestFromWorldMap
+function AT.TakeGuideObjectiveFocus()
+    AT.TakeGuideObjectiveFocus=nil
+    return function(id)
+        if not rawequal(mapFocus,AT.FocusQuestFromWorldMap) then return false end
+        local guide
+        local version,build=call(GetBuildInfo)
+        if version=="1.60.1" and (build=="71542" or build==71542)
+            and call(M and M.GetBestMapForUnit,"player")==1453 then
+            local owner,epoch=call(AT.GetSignedOverviewPinEpoch)
+            local selected=getSuper()
+            local auto=selected==id and ownedSuper==id and focus==id and AT.db and AT.db.autoFocus==true
+            local nav,kind=call(AT.GetQuestNavigationID)
+            if owner==nil and finite(epoch) and call(M.HasUserWaypoint)==false and S and Q
+                and (selected==0 and nav==nil or auto and nav==id and kind=="nearby") then
+                guide={id=id,epoch=epoch,char=AT.char,db=AT.db,nonce={},
+                    selected=S.GetSuperTrackedQuestID,tracking=S.IsSuperTrackingQuest,
+                    goal=Q.GetNextWaypoint,point=Q.GetNextWaypointForMap,objectives=Q.GetQuestObjectives}
+            end
+        end
+        local ok=focusFromMap(id,nil,guide)
+        if guide and manualFromMap==guide then AT.ReadGuideObjectiveFocus(id) end
+        return ok
+    end
+end
+-- The manual owner slot already expires on release, removal, replacement
+-- and disable. Losing native corroboration permanently retires this click.
+function AT.ReadGuideObjectiveFocus(id)
+    local r=manualFromMap
+    if type(r)~="table" or r.id~=id then return end
+    local owner,epoch=call(AT.GetSignedOverviewPinEpoch)
+    if manualHUDQuest==id and not manualWasReady and rawequal(r.char,AT.char) and rawequal(r.db,AT.db)
+        and rawequal(mapFocus,AT.FocusQuestFromWorldMap) and rawequal(M,C_Map)
+        and rawequal(Q,C_QuestLog) and rawequal(S,C_SuperTrack)
+        and rawequal(r.selected,S.GetSuperTrackedQuestID) and rawequal(r.tracking,S.IsSuperTrackingQuest)
+        and rawequal(r.goal,Q.GetNextWaypoint) and rawequal(r.point,Q.GetNextWaypointForMap)
+        and rawequal(r.objectives,Q.GetQuestObjectives)
+        and ordinary(owner) and owner==nil and finite(epoch) and epoch==r.epoch
+        and getSuper()==id and call(S and S.IsSuperTrackingQuest)==true
+        and call(Q and Q.IsOnQuest,id)==true and call(Q.ReadyForTurnIn,id)==false and call(Q.IsFailed,id)==false
+        and call(M and M.GetBestMapForUnit,"player")==1453
+        and manualFromMap==r then return r.nonce end
+    if manualFromMap==r then manualFromMap=true end
+end
 end
 
 -- Stitched OpenMap pins only select Blizzard's quest when already watched.

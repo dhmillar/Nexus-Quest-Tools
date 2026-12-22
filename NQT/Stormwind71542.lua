@@ -303,10 +303,18 @@ local function loadTile(t)
 end
 
 local questKeys={"GetNextWaypointForMap","GetNextWaypoint","IsOnQuest","ReadyForTurnIn","IsFailed","GetQuestObjectives"}
+local guideReader=AT.ReadGuideObjectiveFocus
+local function guideOwner(id,kind)
+    if kind=="hud" and guideReader and rawequal(guideReader,AT.ReadGuideObjectiveFocus) then
+        return (guideReader(id))
+    end
+    return nil
+end
 local function objective(t,id,kind)
     local q,s=t.log,t.stock
     local owner,e=t.GetSignedOverviewPinEpoch()
-    requireTrue(id==t.quest and kind=="selected" and owner==nil and e==t.epoch
+    requireTrue(id==t.quest and owner==nil and e==t.epoch
+        and (not t.guide and kind=="selected" or t.guide and rawequal(t.guide,guideOwner(id,kind)))
         and rawequal(q,C_QuestLog) and rawequal(s,C_SuperTrack)
         and rawequal(t.tracking,s.IsSuperTrackingQuest) and rawequal(t.selected,s.GetSuperTrackedQuestID)
         and rawequal(t.retired,AT.IsCompletedNativeQuestObjectivePoint)
@@ -563,13 +571,14 @@ local function offer(quest,from,w,h,target)
     local version,build=GetBuildInfo()
     if version~="1.60.1" or (build~="71542" and build~=71542) then AT.StopSW71542();return false end
     local id,kind=AT.GetWalkingNavigationID()
-    if id~=quest or not (quest==-1 and kind=="waypoint" or quest>0 and kind=="selected") then return false end
+    local guide=quest>0 and guideOwner(id,kind)
+    if id~=quest or not (quest==-1 and kind=="waypoint" or quest>0 and (kind=="selected" or guide)) then return false end
     local owner,e=AT.GetSignedOverviewPinEpoch()
     if quest==-1 and not (owner and owner.placement and owner.epoch==e and e>0) then
         AT.StopSW71542()
         return true,nil,nil,"sw_pin"
     end
-    if not lease then begin(quest,e) end
+    if not lease then begin(quest,e);lease.guide=guide end
     requireTrue(lease.quest==quest and lease.epoch==e,"sw_stale")
     return true,read(from,w,h,nil,target)
 end

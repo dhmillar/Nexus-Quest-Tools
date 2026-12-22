@@ -3904,7 +3904,7 @@ function swNotice.board(event,unit)
 end
 function swNotice.inScope()
     if scopeWaypoint or exteriorWake or not AT.db then return false end
-    if currentPath and currentPath.sw71542 and selectionSource=="selected" then return true end
+    if currentPath and currentPath.sw71542 and (selectionSource=="selected" or selectionSource=="hud") then return true end
     if AT.db.autoFocus==true or painted or delayedSelectedTaxi or routeStatus=="not_walking"
         or routeStatus=="interior" or routeStatus=="planning" or routeStatus=="loading"
         or (selectionSource and selectionSource~="selected" and selectionSource~="turn-in"
@@ -3931,7 +3931,7 @@ end
 function swNotice.retire()
     -- A changed quest, role, objective, credit, owner or lost proof retires
     -- both surfaces before the coalesced solve. No old distance grace period.
-    if not (currentPath and currentPath.sw71542 and selectionSource=="selected") then return false end
+    if not (currentPath and currentPath.sw71542 and (selectionSource=="selected" or selectionSource=="hud")) then return false end
     if call(AT.CheckSW71542,currentPath,1453)==true then return false end
     AT.WithdrawSW71542(true)
     lastWalkAt,lastWalkMap,metadata,arrival=nil,nil,nil,nil

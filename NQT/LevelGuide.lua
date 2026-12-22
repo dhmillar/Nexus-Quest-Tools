@@ -7482,16 +7482,20 @@ local function heldTrackState(q,allowAuto)
         or not logIdentity(q.id) then return "unavailable" end
     return journeyNavigation(q,allowAuto)
 end
-local function trackHeld(q,allowAuto)
+local trackHeld
+do
+local guideObjectiveFocus=safe(AT.TakeGuideObjectiveFocus)
+trackHeld=function(q,allowAuto,objective)
     if type(q)=="table" and positive(q.id) and (safe(Q and Q.IsFailed,q.id)==true
         or not logIdentity(q.id,true)) then return false,"unavailable" end
     local state=heldTrackState(q,allowAuto)
     if state=="active" then return true,"active" end
     if state~="available" then return false,state end
-    local success=safe(AT.FocusQuestFromWorldMap,q.id)==true
+    local success=safe(objective and guideObjectiveFocus or AT.FocusQuestFromWorldMap,q.id)==true
     if success and guide then selectGuideQuest(guide,q) end
     if render then render() end
     return success,success and "active" or "unavailable"
+end
 end
 local function outdoorForPlayer()
     local raw=safe(M and M.GetBestMapForUnit,"player")
@@ -8359,7 +8363,7 @@ function AT.TrackLevelGuideJourneyStep(q,status,isDungeon)
     if action=="active" then return true,"active" end
     if action~="available" then return false,action end
     if status=="pick_up" then return AT.TrackLevelGuideGiver(q,true,isDungeon) end
-    return trackHeld(q,true)
+    return trackHeld(q,true,status=="objectives" and q.status=="In log")
 end
 function AT.GetActiveLevelGuideObject()
     local g=trackedGiver
@@ -21024,14 +21028,14 @@ function AT.PeekColdLevelingHistory(w,s,raw,probe)
     -- history request. A positive flag can wake, never itself admit a start.
     if safe(w.HasFreshLevelingPaidPrerequisiteInput,w,true,scope)==true then return stamp end
 end
--- Stock quest flags can settle after a readable empty local POI batch.
+-- Stock flags can settle after an empty or confirmed local offer batch.
 -- In that case wait for a real negative for one already-catalogued contact;
 -- a nil getter or history omission cannot supply a new recommendation.
 function AT.PeekLevelingCatalogHistory(w,s,raw,probe)
     local pending=probe.catalogHistory
     if pending and pending.stopped then return end
     local stamp=s.levelingOfferIdentity
-    local scope=s.historyLoaded~=true and s.localStarterReadable==true and s.offerKey==""
+    local scope=s.historyLoaded~=true and s.localStarterReadable==true and type(s.offerKey)=="string"
         and s.pendingLogSlots==0 and (s.listedQuestCount==0
             or positive(s.listedQuestCount) and not s.duplicateListedQuestIDs
             and type(s.hiddenQuestIDs)=="table" and not next(s.hiddenQuestIDs)
@@ -21056,7 +21060,7 @@ function AT.PeekLevelingCatalogHistory(w,s,raw,probe)
     if not pending or pending.stamp~=stamp then
         local probes,paidContact,seen={},{},{}
         local predecessors=field(AT.NQTDB,"GuideChainPredecessors")
-        local left,here=128,nil
+        local left,here,observed=128,nil,s.offerKey==""
         local function collect(p)
             if p.kind=="zone" and positive(p.map) and p.id=="zone:"..p.map then
                 local n=min(#(p.quests or {}),left)
@@ -21065,6 +21069,11 @@ function AT.PeekLevelingCatalogHistory(w,s,raw,probe)
                     local q=p.quests[j]
                     local g=q.giver
                     local d=positive(q.id) and field(AT.ForeverLevelGuideQuests,q.id)
+                    -- An existing local pickup does not settle remote completion
+                    -- history. Keep the same bounded flag probes and revalidation.
+                    if p==here and q.status=="Pick up" and q.confirmed==true and q.held==false
+                        and q.fits==true and q.eligible==true and q.availableHere==true
+                        and q.journeyMap==raw and q.journeyNativePickupPoint then observed=true end
                     if d and not seen[q.id] and d[9]==q.name and positive(d[1]) and d[1]<=s.level
                         and q.status=="Recorded start" and q.held==false and q.fits==true and q.eligible==true
                         and not (q.confirmed or q.journeyOffers or q.locked or q.journeyUnavailable)
@@ -21094,10 +21103,11 @@ function AT.PeekLevelingCatalogHistory(w,s,raw,probe)
             local p=s.places[i]
             if p.id==s.currentPlaceID and p.map==raw and p.kind=="zone" then here=p;collect(p);break end
         end
+        if not observed then probes={} end
         -- Top 10 is cross-zone. When no local starter qualifies, spend
         -- only the unused row budget on recorded, level-band zone leads.
         -- A flag can request the ordinary census, never grant an offer.
-        if here and #probes==0 and left>0 then
+        if observed and here and #probes==0 and left>0 then
             for i=1,min(#s.places,160) do
                 local p=s.places[i]
                 if p~=here and p.rangeKnown and positive(p.lo) and positive(p.hi)

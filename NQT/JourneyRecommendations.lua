@@ -90,8 +90,15 @@ function AT.BuildJourneyRecommendations(snapshot,profile)
       elseif not reason and not primary[action] then reason=action=="locked" and "prerequisite" or "unconfirmed" end
       local r=routeProof(s,q.id,action)
       local xpConfirmed=number(q.exactXP) and q.exactXP>=0
-      local xp=xpConfirmed and scoreN(q.exactXP,250000) or scoreN(q.estimatedXP,250000)
-      local relative=scoreN(q.potential,250000)
+      local estimate,relative=q.estimatedXP,q.potential
+      -- Match Top 10 for outdoor starts. The legacy conversion ratio
+      -- can depend on unrelated held rewards. Missing stays unknown.
+      if action=="pick_up" and p.kind=="zone" and q.levelingForecast==true
+       and number(relative) and relative>0 then
+       estimate,relative=q.levelingEstimatedXP,q.levelingPotential
+      end
+      local xp=xpConfirmed and scoreN(q.exactXP,250000) or scoreN(estimate,250000)
+      relative=scoreN(relative,250000)
       if q.lowXP then xp,xpConfirmed,relative=0,false,0 end
       local localArea=here~=nil and placeID==here or here==nil and world~=nil and p.map==world
       local work=math.max(1,scoreN(q.work,500))
