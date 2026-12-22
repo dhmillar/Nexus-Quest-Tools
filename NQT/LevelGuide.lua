@@ -8206,6 +8206,73 @@ function AT.GetLevelGuideFollowHeldMapProof(q,phase,snapshot,wantStockReady)
         x=validPoint(x,y) and x or nil,y=validPoint(x,y) and y or nil,atlasCourierReady=stockReady}
 end
 
+-- A held quest can still be filed under its original giver. Resolve
+-- only the work AREA. No new point, track action or payout is authorized.
+function AT.GetLevelGuideHeldItemArea(q,rule,s)
+    local k,chart,item,count=q.id,rule[2],rule[5],rule[6]
+    local stamp=s.levelingOfferIdentity
+    local version,build=safe(GetBuildInfo)
+    local side=safe(UnitFactionGroup,"player")
+    if not (version=="1.60.1" and (build=="71542" or build==71542)
+        and Q==C_QuestLog and M==C_Map and q.held and q.confirmed and q.fits and q.eligible==true and q.status=="In log"
+        and q.journeyMap==chart and q.journeyNativeMap==chart and not (q.journeyFailed or q.journeyUnavailable
+            or q.lowXP or q.journeyActiveRepeat or q.journeyReadyElsewhere or q.levelingPayoutDelay)
+        and stamp and stamp.owner==AT.char and stamp.guid and stamp.guid==safe(UnitGUID,"player")
+        and stamp.faction==side and (side=="Alliance" or side=="Horde")
+        and stamp.level==s.level and s.level<60 and s.level==safe(UnitLevel,"player")
+        and s.currentMap==s.rawPlayerMap and stamp.rawMapID==s.rawPlayerMap
+        and s.rawPlayerMap==safe(M.GetBestMapForUnit,"player") and safe(IsInInstance)==false
+        and safe(IsIndoors)==false and safe(UnitOnTaxi,"player")==false
+        and s.listedQuestIDs[k] and s.completed[k]==false and not s.hiddenQuestIDs[k]
+        and not (AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[k])
+        and not (s.retiredPending and s.retiredPending[k])
+        and safe(Q.GetQuestUiMapID,k,false)==chart and safe(Q.IsOnQuest,k)==true
+        and safe(Q.IsFailed,k)==false and safe(Q.IsQuestDisabledForSession,k)==false
+        and safe(Q.IsQuestFlaggedCompleted,k)==false and safe(Q.ReadyForTurnIn,k)==false
+        and safe(Q.IsComplete,k)==false) then return end
+    local info=mapInfo(chart)
+    if field(info,"mapID")~=chart or field(info,"mapType")~=3 then return end
+    local starters=AT.LevelGuideQuestGivers[k]
+    local giver=starters and #starters==1 and starters[1]
+    local faction=side=="Alliance" and 1 or 2
+    if not (giver and giver[1]==rule[1] and giver[5]==rule[4] and not giver[7]
+        and (giver[4]==0 or giver[4]==faction)) then return end
+    local def=AT.ForeverLevelGuideQuests[k]
+    local rows=AT.NQTDB.ObjectiveSpots[k]
+    local ref=rows and rows[1]
+    local tuple=def and def[10] and #def[10]==1 and def[10][1]
+    if not (tuple and def[9]==q.name and def[4]==0 and tuple[1]==2 and tuple[2]==item and tuple[3]==count
+        and ref and #rows==1 and ref[1]=="item" and ref[2]==item and ref[3]==count
+        and type(ref[4])=="table" and #ref[4]>=2) then return end
+    for index in pairs(rows) do if index~=1 then return end end
+    for _,p in ipairs(ref[4]) do if p[1]~=chart or not validPoint(p[2],p[3]) then return end end
+    local live=safe(Q.GetQuestObjectives,k)
+    local o=field(live,1)
+    local n=field(o,"numFulfilled")
+    if not (o and #live==1 and field(o,"type")=="item" and field(o,"itemID")==item
+        and field(o,"finished")==false and field(o,"numRequired")==count
+        and number(n) and n==floor(n) and n<count) then return end
+    for index in pairs(live) do if index~=1 then return end end
+    local specific=heldCrossChartItems[k]
+    if specific and exactLocalHeldObjective(k,chart)~=chart then return end
+    local proof=AT.GetLevelGuideFollowHeldMapProof(q,"objectives",s)
+    if not (proof and proof.nativeObjective==true and proof.map==chart) then return end
+    -- Only the native reader owns the current point. All observations
+    -- must support the same zone, including any active waypoint.
+    if Q.GetNextWaypoint then
+        local ok,m,x,y=pcall(Q.GetNextWaypoint,k)
+        if not ok or not plain(m) or not plain(x) or not plain(y) then return end
+        if (m~=nil or x~=nil or y~=nil) and (m~=chart or not validPoint(x,y)) then return end
+    end
+    local spots,off=AT.GetObservedQuestObjectiveSpots(k,chart,true,true,true,live)
+    if not (spots and #spots>0 and off and #off==0) then return end
+    for _,p in ipairs(spots) do if p[1]~=chart then return end end
+    if safe(Q.GetQuestUiMapID,k,false)==chart and safe(Q.IsOnQuest,k)==true
+        and safe(Q.ReadyForTurnIn,k)==false and safe(Q.IsQuestFlaggedCompleted,k)==false
+        and stamp.owner==AT.char and stamp.guid==safe(UnitGUID,"player") and side==safe(UnitFactionGroup,"player")
+        and stamp.rawMapID==safe(M.GetBestMapForUnit,"player") then return chart end
+end
+
 -- The actual open hand-in UI is stronger than a lagging ready bit.
 -- No cached actor, old panel, coordinates or permission to interact.
 function AT.GetLevelGuideFollowHandInDialog(q,snapshot,rewardScene)

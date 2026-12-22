@@ -126,6 +126,16 @@ local function deferDungeonPickup(snapshot,quest)
     local party=id(snapshot.size) and snapshot.size or 1
     return advice==true or id(advice) and advice>party
 end
+local remoteWorldWork
+-- Use the same single-item chart joins as the pre-acceptance forecast.
+-- The census and native objective must independently agree after pickup.
+local function fieldArea(q,p,s)
+    local rule=remoteWorldWork[q.id]
+    if rule and rule[3]==2 and q.journeyNativeMap==rule[2] and p.map==rule[1]
+        and p.kind=="zone" and p.id=="zone:"..p.map and q.status=="In log" then
+        return read(AT.GetLevelGuideHeldItemArea,q,rule,s)
+    end
+end
 local function gather(w,map,placeID,dungeons,within,dynamic)
     local byID,candidates={},{}
     local partyReview
@@ -139,6 +149,17 @@ local function gather(w,map,placeID,dungeons,within,dynamic)
                 local onMap=turnInHere or not q.journeyReadyElsewhere and
                     (p.id==placeID or q.held and kind==false and id(map)
                         and (q.journeyMap==map or q.journeyLocalObjectiveMap==map))
+                -- The original catalog chart is still the Browse and
+                -- reward owner. Do not treat it as a local field step.
+                if dynamic and not within and onMap and p.id==placeID and q.held
+                    and q.journeyNativeMap~=map then
+                    local chart=fieldArea(q,p,w.result)
+                    if chart then
+                        for _,dest in ipairs(w.result.places) do
+                            if dest.kind=="zone" and dest.map==chart and dest.id=="zone:"..chart then onMap=false;break end
+                        end
+                    end
+                end
                 local offered=placeID and hasOffer(q,placeID)
                 if offered and dynamic and kind==false and p.id==placeID and (not within or within[q.id]==nil)
                     and id(w.result.level) and w.result.level<60 then
@@ -476,16 +497,23 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayo
     local remoteTurnIns=w.result.readyTurnInsElsewhere or {}
     -- A signed live objective override is action geography, not a
     -- reclassification of the quest's atlas row or proof of its payout.
-    local localObjectives={}
+    local moved,byField={},{}
     if localArea and localArea.kind=="zone" and localArea.map==currentMap then
         for _,place in ipairs(places) do
-            if place~=localArea and place.kind=="zone" then
+            if place.kind=="zone" then
                 for _,q in ipairs(place.quests or {}) do
-                    if id(q.id) and q.held and q.confirmed and q.status=="In log"
-                        and not q.journeyUnavailable and q.journeyLocalObjectiveMap==currentMap then
-                        local state=facts(q.id,{q=q,place=place},w.result,false)
-                        if state.held==true and state.ready==false and state.turnedIn~=true and state.eligible~=false then
-                            localObjectives[q.id]={quest=q,place=place}
+                    if id(q.id) and q.held and q.confirmed and q.status=="In log" and not q.journeyUnavailable then
+                        local chart=place~=localArea and q.journeyLocalObjectiveMap==currentMap and currentMap
+                            or fieldArea(q,place,w.result)
+                        local dest=chart==currentMap and localArea or chart and placesByID["zone:"..chart]
+                        if dest and dest.map==chart and dest.kind=="zone" and dest~=place then
+                            local state=facts(q.id,{q=q,place=place},w.result,false)
+                            if state.held==true and state.ready==false and state.turnedIn~=true and state.eligible~=false then
+                                local group=byField[dest] or {}
+                                byField[dest]=group
+                                group[q.id]={quest=q,place=place}
+                                moved[q.id]=true
+                            end
                         end
                     end
                 end
@@ -637,7 +665,11 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayo
                 -- A shared dungeon quest requires work in several places,
                 -- but a verified local payout happens once, outside them.
                 for _,q in pairs(sharedReady) do add(q) end
-                for _,objective in pairs(localObjectives) do add(objective.quest,objective.place) end
+            end
+            if byField[place] then
+                -- add() already defers the payout and retains the original
+                -- Browse record for an objective worked somewhere else.
+                for _,objective in pairs(byField[place]) do add(objective.quest,objective.place) end
             end
             if place.kind=="zone" then
                 -- The existing exterior recipient gets the single reported
@@ -653,7 +685,7 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayo
                 end
             end
             for _,q in ipairs(place.quests or {}) do
-                if not sharedReady[q.id] and not localObjectives[q.id] and not (place.kind=="zone"
+                if not sharedReady[q.id] and not moved[q.id] and not (place.kind=="zone"
                     and (remoteTurnIns[q.id] or localTurnIns and localTurnIns[q.id])) then add(q) end
             end
             if AT.GetLevelGuidePaymentWaits and (place.woolPair or place.silkPair) then
@@ -1966,7 +1998,7 @@ end
 -- different world chart than their recorded quest giver. The match below
 -- separates leveling destination from first pickup; it never moves a pin,
 -- adds an offer, promises a route, or implies other quests share the route.
-local remoteWorldWork={
+remoteWorldWork={
     [557]={1424,1416,2,2437,3715,4}, -- Bracers of Binding
     [580]={1434,1425,2,2491,3900,12}, -- Whiskey Slim's Lost Grog
     [1062]={1413,1442,1,4049,3989,15}, -- Goblin Invaders
