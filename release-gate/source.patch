@@ -1,165 +1,243 @@
-diff --git a/NQT/Route.lua b/NQT/Route.lua
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -3869,6 +3869,72 @@
-     return stable and {index=index,text=detail.turn,path=path,current=current} or nil,basis
+--- a/NQT/TownServices.lua
++++ b/NQT/TownServices.lua
+@@ -321,6 +321,12 @@
+ local query
+ local emptyServices={} -- Reuse while position is unavailable; do not redraw on every poll.
+ local observedMerchants,merchantOrder={},{}
++-- Only observations made in this session can attest to the player's
++-- position at a merchant. Keep this private, including across list copies.
++local merchantRows=setmetatable({},{__mode="k"})
++local function rememberMerchant(source,row)
++    if source.map==1453 and source.merchantSample then merchantRows[row]=source end
++end
+ local function queryServices(observeMap,bindChart)
+     local bestMap,capital,_,_,px,py,instance,map,missing,directZone=player(observeMap,bindChart)
+     if not finite(map) or instance or not capital and not px then
+@@ -373,6 +379,7 @@
+         if not capital and not x0 and (not d or d>1800) then return end
+         if not capital and d and d>1800 then return end
+         local result={map=r.map,id=r.id,x=r.x,y=r.y,name=r.name,role=r.role,group=r.group,distance=d,rank=rank or math.huge,repairBuild=r.repairBuild,merchantBuild=r.merchantBuild}
++        rememberMerchant(r,result)
+         carryTrainerType(r,result,faction)
+         local function collect(kind)
+             local rows=lists[kind] or {};lists[kind]=rows
+@@ -631,6 +638,7 @@
+         local shownGroup=specialty and (clean(r.group)==specialty and r.group or specialty) or r.group
+         local row={map=r.map,id=r.id,name=r.name,role=r.role,group=shownGroup,
+             x=r.x,y=r.y,rank=distance,localOnly=localOnly or nil,trainerBuild=r.trainerBuild,repairBuild=r.repairBuild,merchantBuild=r.merchantBuild,specialty=specialty}
++        rememberMerchant(r,row)
+         carryTrainerType(r,row,faction)
+         if trainerSearchRoles[role] and finite(r.id) and r.id>0 then
+             -- Multiple data samples of the same NPC are not multiple people.
+@@ -813,6 +821,77 @@
  end
- 
-+-- Manual 71542 quest notices wake the normal planner. They never supply
-+-- coordinates or choose a quest. Keep all pin changes on their own path.
-+local swNotice={
-+    extra={QUEST_LOG_UPDATE=true,QUEST_POI_UPDATE=true,QUEST_ACCEPTED=true,QUEST_COMPLETE=true,
-+        QUEST_FINISHED=true,QUEST_REMOVED=true,QUEST_TURNED_IN=true},
-+    existing={SUPER_TRACKING_CHANGED=true,SUPER_TRACKING_PATH_UPDATED=true,
-+        QUEST_WATCH_UPDATE=true,QUEST_WATCH_LIST_CHANGED=true,WAYPOINT_UPDATE=true},
-+}
-+function swNotice.inScope()
-+    if scopeWaypoint or exteriorWake or not AT.db then return false end
-+    if currentPath and currentPath.sw71542 and selectionSource=="selected" then return true end
-+    if AT.db.autoFocus==true or painted or delayedSelectedTaxi or routeStatus=="not_walking"
-+        or routeStatus=="interior" or routeStatus=="planning" or routeStatus=="loading"
-+        or (selectionSource and selectionSource~="selected" and selectionSource~="turn-in"
-+        and selectionSource~="hud" and selectionSource~="order" and selectionSource~="guide") then return false end
-+    local version,build=call(GetBuildInfo)
-+    local map=call(C_Map and C_Map.GetBestMapForUnit,"player")
-+    return ordinary(version) and version=="1.60.1" and ordinary(build) and (build=="71542" or build==71542)
-+        and finite(map) and map==1453
+ local render
+ local merchantObserver,lastMerchant
++local clickToken,merchantPin={},nil
++local stockMaps,stockPoint=C_Map,UiMapPoint
++local stockSet,stockGet,stockHas,stockCan=stockMaps and stockMaps.SetUserWaypoint,stockMaps and stockMaps.GetUserWaypoint,
++    stockMaps and stockMaps.HasUserWaypoint,stockMaps and stockMaps.CanSetUserWaypointOnMap
++local stockMake=stockPoint and stockPoint.CreateFromCoordinates
++local epoch,confirmed,service,guide=AT.GetSignedOverviewPinEpoch,AT.GetConfirmedTownServiceNativeWaypoint,
++    AT.GetTownServiceWaypoint,AT.GetLevelGuideRoutePoint
++local guid,body,build,sideAPI,clock=UnitGUID,UnitPosition,GetBuildInfo,UnitFactionGroup,GetTime
++local function scope()
++    return rawequal(stockMaps,C_Map) and rawequal(stockPoint,UiMapPoint) and stockPoint
++        and rawequal(stockMake,stockPoint.CreateFromCoordinates) and rawequal(stockSet,C_Map.SetUserWaypoint)
++        and rawequal(stockGet,C_Map.GetUserWaypoint) and rawequal(stockHas,C_Map.HasUserWaypoint)
++        and rawequal(stockCan,C_Map.CanSetUserWaypointOnMap) and rawequal(epoch,AT.GetSignedOverviewPinEpoch)
++        and rawequal(confirmed,AT.GetConfirmedTownServiceNativeWaypoint) and rawequal(service,AT.GetTownServiceWaypoint)
++        and rawequal(guide,AT.GetLevelGuideRoutePoint) and rawequal(guid,UnitGUID) and rawequal(body,UnitPosition)
++        and rawequal(build,GetBuildInfo) and rawequal(sideAPI,UnitFactionGroup) and rawequal(clock,GetTime)
++        and OpenMap==nil and OpenMapAPI==nil and MapWiseAPI==nil
 +end
-+function swNotice.subscribe(active)
-+    local watch=active and swNotice.inScope() or false
-+    swNotice.x,swNotice.y=nil,nil
-+    if watch and selectionSource=="selected" and (routeStatus=="sw_sector" or routeStatus=="sw_blocked"
-+        or routeStatus=="sw_floor" or routeStatus=="sw_range" or routeStatus=="sw_local") then
-+        local map,x,y=call(C_QuestLog and C_QuestLog.GetNextWaypoint,statusQuest)
-+        if finite(map) and map==1453 and frac(x,y) then swNotice.x,swNotice.y=x,y end
-+    end
-+    if watch==swNotice.active then return end
-+    swNotice.active=watch
-+    for event in pairs(swNotice.extra) do
-+        call(watch and observer.RegisterEvent or observer.UnregisterEvent,observer,event)
-+    end
-+end
-+function swNotice.retire()
-+    -- A changed quest, role, objective, credit, owner or lost proof retires
-+    -- both surfaces before the coalesced solve. No old distance grace period.
-+    if not (currentPath and currentPath.sw71542 and selectionSource=="selected") then return false end
-+    if call(AT.CheckSW71542,currentPath,1453)==true then return false end
-+    AT.WithdrawSW71542(true)
-+    lastWalkAt,lastWalkMap,metadata,arrival=nil,nil,nil,nil
-+    call(AT.CancelQuestWalking)
-+    return true
-+end
-+function swNotice.consume(pending)
-+    if not pending or scopeWaypoint then return end
-+    if pending.retired then return true end
-+    if not swNotice.active or not swNotice.inScope() then return end
-+    if currentPath and currentPath.sw71542 then return swNotice.retire() end
-+    if painted or currentPath then return end
-+    local id,source=call(AT.GetWalkingNavigationID)
-+    if not ordinary(source) or not ordinary(id) then return end
-+    if id~=statusQuest or source~=selectionSource then return true end
-+    if source~="selected" or not finite(id) or id<=0 then return end
-+    -- A previously unsupported target may have moved into coverage while
-+    -- the short target cache still names its prior location.
-+    local map,x,y=call(C_QuestLog and C_QuestLog.GetNextWaypoint,id)
-+    if swNotice.x and frac(x,y) and x==swNotice.x and y==swNotice.y then return end
-+    if finite(map) and map==1453 and (routeStatus=="objective_missing" or routeStatus=="provider_missing"
-+        or routeStatus=="replan" or routeStatus=="arrival" or routeStatus=="sw_sector"
-+        or routeStatus=="sw_floor" or routeStatus=="sw_local" or routeStatus=="sw_blocked"
-+        or routeStatus=="sw_range" or routeStatus=="sw_chart" or routeStatus=="sw_stale") then
-+        call(AT.CancelQuestWalking)
-+        return true
++local function sampleMerchant(rows)
++    local version,b=build()
++    if version~="1.60.1" or b~="71542" and b~=71542 or not scope() or sideAPI("player")~="Alliance"
++        or stockMaps.GetBestMapForUnit("player")~=1453 or IsInInstance()~=false or IsIndoors()~=false
++        or IsSwimming()~=false or IsFlying()~=false or IsFalling()~=false or UnitOnTaxi("player")~=false
++        or UnitInVehicle("player")~=false or UnitIsDeadOrGhost("player")~=false or InCombatLockdown()~=false then return end
++    local a,b,z,world=body("player")
++    local who,at=guid("player"),clock()
++    if not (finite(a) and finite(b) and finite(z) and finite(world) and world==0 and plain(who)
++        and type(who)=="string" and who~="" and finite(at) and AT.char and AT.db) then return end
++    for _,r in ipairs(rows) do
++        r.merchantSample={rows=rows,owner=AT.char,db=AT.db,who=who,a=a,b=b,z=z,at=at}
 +    end
 +end
- local function draw(diagnostic)
-     watchedSwitch.emptyCredit=nil
-     if watchedSwitch.pending and not watchedSwitch.fresh(watchedSwitch.pending) then watchedSwitch.pending=nil end
-@@ -3899,12 +3965,16 @@
-     local source=AT.GetWalkingNavigationID or AT.GetQuestNavigationID or AT.GetFocusedQuestID
-     local quest,origin=call(source)
-     local old,oldSource,oldPaint,oldPose=scopeQuest,selectionSource,painted,newFocusPose
-+    -- The HUD can take and release the same ID without changing its role
-+    -- flags. Only the selected owner can supply a Stormwind objective.
-+    local swSwitch=finite(quest) and quest==scopeQuest and oldSource~=origin
-+        and (origin=="selected" or oldSource=="selected") and swNotice.inScope()
-     selectionSource=origin
-     if not finite(quest) then quest=nil end
-     local waypoint=origin=="waypoint"
-     local turnIn=not waypoint and quest and AT.IsQuestTurnInNavigation and AT.IsQuestTurnInNavigation(quest) or false
-     local guide=origin=="guide"
--    if quest~=scopeQuest or turnIn~=scopeTurnIn or guide~=scopeGuide or waypoint~=scopeWaypoint then
-+    if swSwitch or quest~=scopeQuest or turnIn~=scopeTurnIn or guide~=scopeGuide or waypoint~=scopeWaypoint then
-         watchedSwitch.pending,watchedSwitch.wake,watchedSwitch.list=nil,nil,nil
-         -- Only the exact new native selection can carry its own proof
-         -- through retiring the old quest. Neither the old path nor its
-@@ -4716,7 +4786,8 @@
-             else call(observer.UnregisterEvent,observer,routeEvents[i]) end
-         end
++local function exact(p,x,y) return p and p.map==1453 and p.x==x and p.y==y end
++local function prepareMerchant(r,marker)
++    local src=merchantRows[r]
++    local sample=src and src.merchantSample
++    if not sample or not scope() or tracked or ownedNative or AT.char.townServicePin~=nil
++        or guide()~=nil or stockHas()~=false or stockGet()~=nil or stockCan(1453)~=true then return end
++    local _,prior=epoch()
++    local x,y=marker.position:GetXY()
++    local id,role=r.id,r.role
++    if not (finite(prior) and marker.uiMapID==1453 and exact(r,x,y) and finite(id) and id>0
++        and (role=="vendor" or role=="repair")) then return end
++    local function current()
++        local shop,now=observedMerchants[id],clock()
++        return scope() and finite(now) and now>=sample.at and now<sample.at+120
++            and shop and rawequal(shop.rows,sample.rows) and rawequal(src.merchantSample,sample)
++            and src.faction==1 and src.id==id and src.role==role and exact(src,x,y)
++            and rawequal(sample.owner,AT.char) and rawequal(sample.db,AT.db) and guid("player")==sample.who
++            and sideAPI("player")=="Alliance" and guide()==nil
++    end
++    if not current() then return end
++    return function(w)
++        local _,e=epoch()
++        local saved,native=AT.char.townServicePin,ownedNative
++        -- Require the update to have occurred within this actual setter.
++        -- Never adopt a later same-position placement on speculation.
++        if e~=prior+1 or not exact(native,x,y) or not exact(saved,x,y) or not exact(w,x,y) then return end
++        return function(pin,revision)
++            if revision==e and not settingWaypoint and rawequal(w,tracked) and rawequal(saved,pin)
++                and rawequal(native,ownedNative) and exact(saved,x,y) and exact(native,x,y)
++                and exact(w,x,y) and exact(w.stock,x,y) and not w.nativeUpdatePending and current()
++                and rawequal(confirmed(),w) and rawequal(w,tracked) and rawequal(pin,AT.char.townServicePin) then
++                return sample.a,sample.b,sample.z,x,y
++            end
++        end
++    end
++end
++if AT.BindSWMerchant then
++    AT.BindSWMerchant(function() return merchantPin end)
++end
+ local function observeMerchant()
+     if not AT.db or AT.db.enabled==false then return end
+     local guid=call(UnitGUID,"npc")
+@@ -837,6 +916,7 @@
      end
--    local objective=active and ((selectionSource=="watched" or selectionSource=="selected" and not scopeTurnIn)
-+    swNotice.subscribe(active)
-+    local objective=active and (swNotice.active or (selectionSource=="watched" or selectionSource=="selected" and not scopeTurnIn)
-         and routeStatus=="routed" and painted~=nil
-         or watchedSwitch.pending and routeStatus=="position" and selectionSource=="watched"
-         or painted and painted.readyItem and routeStatus=="routed" and scopeTurnIn and selectionSource=="turn-in")
-@@ -5761,13 +5832,13 @@
-     return status,quest,details,source,build
+     add("vendor")
+     if repair or old and old.repair then add("repair");repair=true end
++    if map==1453 and faction==1 then call(sampleMerchant,rows) end
+     observedMerchants[npcID]={rows=rows,repair=repair}
+     lastMerchant={id=npcID,repair=repair}
+     query=nil
+@@ -854,6 +934,7 @@
+     end)
+ end
+ local function stopTrack(clearNative)
++    merchantPin=nil
+     tracked=nil
+     local current=nativeWaypoint()
+     if clearNative and ownedPin(current) then
+@@ -908,6 +989,12 @@
+         if call(IsInInstance)==true then stopTrack(false);return end
+         if w.nativeUpdatePending then AT.GetTownServiceWaypoint() end
+         local distance=not w.nativeUpdatePending and townDistance(w) or nil
++        -- XY proximity cannot certify a floor or authorize clearing a
++        -- Stormwind bookmark, even after the route or its receipt expired.
++        if w.map==1453 and distance and distance<=8 then
++            local version,b=call(GetBuildInfo)
++            if not version or not b or version=="1.60.1" and (b=="71542" or b==71542) then distance=nil end
++        end
+         local arrived=not w.nativeUpdatePending and AT.WaypointArrivalReached and AT.WaypointArrivalReached(w,distance)
+         local owner=arrived and stockServiceArrivalOwner(w)
+         if owner then
+@@ -930,15 +1017,22 @@
+     after(arrivalPeriod,tick)
  end
  
--function AT.WithdrawSW71542()
-+function AT.WithdrawSW71542(questChanged)
-     if currentPath and currentPath.sw71542 then
-         painted,mapRoute,currentPath,travelDetail=nil,nil,nil,nil
--        routeStatus,distanceSource="sw_pin",nil
-+        routeStatus,distanceSource=questChanged and "sw_stale" or "sw_pin",nil
-         if meter then meter:Hide() end
-         hide()
--        call(AT.HideWorldQuestRoute,"waypoint changed")
-+        call(AT.HideWorldQuestRoute,questChanged and "quest target changed" or "waypoint changed")
+-function AT.TrackTownService(r)
++function AT.TrackTownService(r,token)
+     if type(r)~="table" or not point(r.map,r.x,r.y) or call(IsInInstance)==true then return false end
+     local api=_G.UiMapPoint or _G.MapPoint
+     local oldNative=nativeWaypoint()
++    local fresh=token==clickToken and r.map==1453 and not oldNative and AT.char
++        and AT.char.townServicePin==nil and ownedNative==nil and tracked==nil
+     local priorOwner=ownedPin(oldNative)
+     settingWaypoint=true
++    merchantPin=nil
++    local finish
+     local marker=call(api and api.CreateFromCoordinates,r.map,r.x,r.y)
+     if marker and not same(r,oldNative) and call(C_Map and C_Map.CanSetUserWaypointOnMap,r.map)~=false then
+-        call(C_Map and C_Map.SetUserWaypoint,marker)
++        if fresh then finish=call(prepareMerchant,r,marker) end
++        if finish then
++            if not pcall(stockSet,marker) then finish=nil end
++        else call(C_Map and C_Map.SetUserWaypoint,marker) end
      end
+     local native=nativeWaypoint()
+     if not same(r,native) and same(priorOwner,native) then
+@@ -948,6 +1042,7 @@
+     if same(priorOwner,native) or (same(r,native) and not same(oldNative,native)) then saveNativeOwner(native)
+     else saveNativeOwner(nil) end
+     tracked={map=r.map,x=r.x,y=r.y,name=r.name}
++    if finish then merchantPin=call(finish,tracked) end
+     if same(r,native) then call(C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint,true) end
+     tracked.stock=native
+     settingWaypoint=nil
+@@ -1238,7 +1333,7 @@
+                     local enabled=call(self.IsEnabled,self)
+                     if enabled==true and call(UnitOnTaxi,"player")==true then return end
+                 end
+-                AT.TrackTownService(self.result)
++                AT.TrackTownService(self.result,clickToken)
+             end);resultButtons[i]=b
+             b:SetHeight(36)
+             b.title:ClearAllPoints();b.title:SetPoint("TOPLEFT",7,-5)
+--- a/NQT/Stormwind71542.lua
++++ b/NQT/Stormwind71542.lua
+@@ -42,6 +42,13 @@
+     "GetBundledWalkingAPI","GetFocusedQuestWalkingPath","GetWaypointPlayerCoordinates","GetWalkingTravelSuspension",
+     "DecodeStormwind315","WalkSW71542","CheckSW71542","RevokeStationaryNativePinHold","GetNativeUserWaypoint",
+     "DoesPublishedWaypointMatch","RenderWorldQuestRoute","RefreshQuestRoute"}
++-- TownServices binds once during addon loading. A persisted pin alone
++-- cannot grant a route, nor can a local service or another pin producer.
++local merchantReader
++function AT.BindSWMerchant(reader)
++    if not merchantReader and type(reader)=="function" then merchantReader=reader end
++    AT.BindSWMerchant=nil
++end
+ local function bind(t,first)
+     local function check(obj,keys)
+         for _,key in ipairs(keys) do
+@@ -53,8 +60,15 @@
+         and rawequal(t.atlas,AT.NQTDB) and t.atlas and t.hazards and rawequal(t.hazards,t.atlas.FactionSettlementHazards)
+         and t.regions and rawequal(t.regions,t.hazards[0]) and #t.regions>0
+         and rawequal(t.road,AT.GetRoadWalkingAPI)
+-        and t.char and not t.char.townServicePin and t.db and t.db.enabled~=false and t.db.showQuestRoute~=false
++        and t.char and rawequal(t.service,t.char.townServicePin) and t.db and t.db.enabled~=false and t.db.showQuestRoute~=false
+         and OpenMap==nil and OpenMapAPI==nil and MapWiseAPI==nil,"sw_stale")
++    if t.service~=nil or merchantReader and merchantReader() then
++        requireTrue(t.quest==-1 and type(t.merchant)=="function" and rawequal(t.merchant,merchantReader()),"sw_stale")
++        local x,y,z,u,v=t.merchant(t.service,t.epoch)
++        requireTrue(normal(x) and normal(y) and normal(z) and normal(u) and normal(v),"sw_stale")
++        t.mu,t.mv=u,v
++        t.mx,t.my,t.mz=x,y,z
++    end
+     requireTrue(terrain and t.key==terrain.key and rawequal(t.terrain,terrain) and terrain.current(),"sw_stale")
+     check(C_Map,api)
+     check(_G,globals)
+@@ -338,6 +352,7 @@
+     local u,v=xy(native.position,true)
+     requireTrue(native.uiMapID==map and u==p.x and v==p.y and (not r or rawequal(owner,r.owner)
+         and e==r.e and u==r.u and v==r.v),"sw_pin")
++    if t.service then requireTrue(t.mu==u and t.mv==v,"sw_pin") end
+     return owner,e,u,v
  end
- 
-@@ -5911,7 +5982,10 @@
-         exteriorWake=replacement
-         return true
+ local delta={-67,67,1,-1,68,-68,66,-66}
+@@ -508,6 +523,9 @@
+         r.px,r.py=px,py
      end
-+    selectedTaxiEvents.sw=swNotice
-     local function onEvent(_,event,questID,nextMap)
-+        local sw=selectedTaxiEvents.sw
-+        if sw.extra[event] and not sw.active then return end
-         local plainSwitch=(event=="SUPER_TRACKING_CHANGED" or event=="SUPER_TRACKING_PATH_UPDATED")
-             and ordinary(questID) and questID==nil and ordinary(nextMap) and nextMap==nil
-         selectedTaxiEvents.mixedSwitch=not plainSwitch or (eventPending and selectedTaxiEvents.mixedSwitch) or nil
-@@ -5960,7 +6034,11 @@
-             if tagged or finite(zone) and zone==held.goal.map then selectedTaxiEvents.settled=held
-             else delayedSelectedTaxi,selectedTaxiEvents.settled=nil,nil end
-         end
--        if event=="ZONE_CHANGED_INDOORS" then
-+        if sw.active and (sw.extra[event] or sw.existing[event]) and sw.inScope() then
-+            if not sw.pending then sw.pending={retired=sw.retire()} end
-+            if event=="SUPER_TRACKING_CHANGED" or event=="QUEST_WATCH_LIST_CHANGED" then normalEvent=true end
-+        elseif sw.extra[event] then return
-+        elseif event=="ZONE_CHANGED_INDOORS" then
-             local phase=call(IsIndoors)
-             if interiorWake or indoorPinWake or not (ordinary(questID) and questID==nil and routeStatus=="interior"
-                 and not exteriorWake and ordinary(phase) and phase==false) then return end
-@@ -6207,6 +6285,8 @@
-             selectedTaxiEvents.withNativePinPlacement=nil
-             if placement then return placement(update) end
-             eventPending=nil
-+            local swPending=selectedTaxiEvents.sw.pending
-+            selectedTaxiEvents.sw.pending=nil
-             local normal,changed,path,previous,pose,ready,initial,visible,packet=normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake,movingReady,firstReady,visibleReady,visiblePacket
-             local pendingWaypoint,interior=questWaypoint,interiorWake
-             local sampling,samplingAt=selectedTaxiEvents.sampling,selectedTaxiEvents.samplingAt
-@@ -6247,6 +6327,7 @@
-             local pinClear=selectedTaxiEvents.watch.consumePinClear()
-             local readyItem=selectedTaxiEvents.watch.consumeReadyItem()
-             if wantRoute() then
-+                if selectedTaxiEvents.sw.consume(swPending) then normal=true end
-                 local watchResumed=watched and not normal and selectedTaxiEvents.watch.resume(watched)
-                 if watchResumed then exteriorWake=watchResumed end
-                 local wake=(changed or path) and call(AT.WakeColdAutomaticNativeQuestRoute,changed,path)==true
+     local endpt=r.exact[#r.exact]
++    if t.service then
++        requireTrue(distance(t.mx-px,t.my-py)<=.12 and abs(t.mz-endpt[3])<=1.5,"sw_floor")
++    end
+     requireTrue(r.goal==goal and r.px==px and r.py==py
+         and distance(px-endpt[1],py-endpt[2])<=(r.approach or .12),"sw_blocked")
+     if from then
+@@ -526,6 +544,8 @@
+ local function begin(quest,epoch)
+     local t={maps=C_Map,char=AT.char,db=AT.db,atlas=AT.NQTDB,road=AT.GetRoadWalkingAPI,residue=0,
+         at=GetTime(),quest=quest,epoch=epoch}
++    t.service=t.char and t.char.townServicePin
++    if t.service~=nil and merchantReader then t.merchant=merchantReader() end
+     t.last,t.hazards=t.at,t.atlas.FactionSettlementHazards
+     t.regions=t.hazards and t.hazards[0]
+     if quest>0 then
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -167,8 +245,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2137
-+## Version: 1.5.2138
+-## Version: 1.5.2138
++## Version: 1.5.2139
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
