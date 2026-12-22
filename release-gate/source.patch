@@ -1,3 +1,140 @@
+diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -118,6 +118,14 @@
+     local progress=q and q.journeySplitDungeonProgress
+     return status~="objectives" or type(progress)~="table" or progress[q.journeySplitDungeonID]~=false
+ end
++-- Only a new automatic dungeon pickup is deferred. A size suggestion
++-- describes the quest, never permission to enter or eligibility to accept.
++-- Keep held work, explicit browsing and saved plans independent.
++local function deferDungeonPickup(snapshot,quest)
++    local advice=read(AT.ReadLevelGuideGroupAdvice,quest)
++    local party=id(snapshot.size) and snapshot.size or 1
++    return advice==true or id(advice) and advice>party
++end
+ local function gather(w,map,placeID,dungeons,within,dynamic)
+     local byID,candidates={},{}
+     local partyReview
+@@ -136,6 +144,9 @@
+                     and id(w.result.level) and w.result.level<60 then
+                     partyReview=partyReview or AT.LevelingPickupPartyReview(w.result)
+                     if partyReview(q,p,true) then offered=false end
++                elseif offered and dynamic and dungeons and kind==true and (not within or within[q.id]==nil)
++                    and id(w.result.level) and w.result.level<60 and deferDungeonPickup(w.result,q.id) then
++                    offered=false
+                 end
+                 local pending
+                 local progress=q.journeySplitDungeonProgress
+@@ -457,7 +468,7 @@
+     local slots=questlogSlots(C_QuestLog,w.result)
+     local places=w.result.places or {}
+     local areas,placesByID={},{}
+-    local partyReview,deferredGroup
++    local partyReview,deferredGroup,deferredDungeon
+     for _,p in ipairs(places) do placesByID[p.id]=p end
+     local localArea=placesByID[currentPlace]
+     local localTurnIns=localArea and localArea.kind=="zone" and localArea.map==currentMap
+@@ -519,7 +530,7 @@
+         if (not onlyArea or onlyArea.id==place.id and onlyArea.kind==place.kind)
+             and id(place.map) and (place.kind=="zone" or place.kind=="dungeon" and dungeons) then
+             local quests,signals,sources,lead,recorded={}, {},{},0,{}
+-            local witnessedPickups=0
++            local witnessedPickups,partialDungeon=0,nil
+             local function add(q,originalPlace,recipient)
+                 if not id(q.id) or q.journeyUnlistedBag or not q.held and q.levelingReputationDelay
+                     or q.levelingCentaurPayout and q.status~="In log"
+@@ -563,6 +574,11 @@
+                                 pickup=false
+                                 deferredGroup=source.map==currentMap and "local" or deferredGroup or "remote"
+                             end
++                        elseif pickup and source and autoParty and not heldOnly and place.kind=="dungeon"
++                            and not q.held and deferDungeonPickup(w.result,q.id) then
++                            -- A deferred pickup must not consume a free slot or
++                            -- contribute XP or effort to the automatic batch.
++                            pickup,partialDungeon,deferredDungeon=false,true,true
+                         end
+                         if pickup or held then
+                             local row={}
+@@ -686,7 +702,7 @@
+                     unknownXP=unknownXP,deferredDungeonXP=deferredDungeonXP,deferredOutdoorXP=deferredOutdoorXP,
+                     sharedElsewhere=sharedElsewhere>0 and sharedElsewhere or nil,
+                     here=place.id==currentPlace,blocked=result and result.blocked or {},sources=sources,heldOnly=heldOnly,
+-                    recorded=recorded}
++                    recorded=recorded,partialDungeon=partialDungeon}
+             end
+         end
+     end
+@@ -698,7 +714,7 @@
+         if a.name~=b.name then return a.name<b.name end
+         return tostring(a.id)<tostring(b.id)
+     end)
+-    return areas,deferredGroup
++    return areas,deferredGroup,deferredDungeon
+ end
+ -- Compare actionable outdoor batches on the same level-based scales.
+ -- Do not interpret no advice as proof of soloability. A generic Group
+@@ -14394,7 +14410,8 @@
+         end
+         local reward,cost,best
+         for _,a in ipairs(areas) do
+-            local first=a.kind=="dungeon" and a.rows[1]
++            -- A filtered remainder cannot displace a complete outdoor plan.
++            local first=a.kind=="dungeon" and not a.partialDungeon and a.rows[1]
+             if first and a.score>zone.score and a.verified>=zone.verified and first.action=="pick_up" then
+                 local source=a.sources[first.id]
+                 local pickup=source and source.offerMap
+@@ -14423,7 +14440,8 @@
+             nextAreaCandidate=nil
+             local skipped=record and record.skipped
+             local function findArea(mode)
+-            local candidates=bestAreas(w,dungeon,nil,skipped,mode,nil,nil,nil,dynamic)
++            local candidates,_,deferred=bestAreas(w,dungeon,nil,skipped,mode,nil,nil,nil,dynamic)
++            if mode==true then frame.deferredDungeonPickup=not onlyObjectives and deferred or nil end
+             if dynamic and mode==true then
+                 local order,ranked={},dynamicZones()
+                 for i,a in ipairs(ranked) do order[a.id]=i end
+@@ -18320,6 +18338,13 @@
+                         end
+                     end
+                     local group=groupNotice(item.groupAdvice,item.recordedGroup)
++                    if dynamic and selected.kind=="dungeon" and not group and item.actionable
++                        and item.action=="pick_up" and record and not record.quest.held then
++                        -- Best areas stays open to manual review. Show the
++                        -- advice without turning a suggestion into a lock.
++                        local advice=read(AT.ReadLevelGuideGroupAdvice,item.id)
++                        group=groupNotice(advice)
++                    end
+                     local noticePayee=(item.id==169 or item.id==180) and top and areaChoice and areaChoice.id==selected.id
+                         and w:IsVisible() and frame:IsVisible() and areaPicker:IsVisible()
+                         and comparison:RecordedNoticePayee(selected,item,w.result,guideKey)
+@@ -18779,10 +18804,15 @@
+             or outsidePickup and "New offers found. Check your quest-log space."
+             or snap and (quantities.waiting_for_space or 0)>0 and "Free a quest-log slot to pick up another quest."
+             or snap and (quantities.capacity_unknown or 0)>0 and "Verified offers found. Check your quest-log space before picking them up."
+-            or dynamic and w.result and w.result.pickupCapacity=="unknown" and "Check quest-log space before planning pickups. Open Best zones to compare."
++            or dynamic and w.result and w.result.pickupCapacity=="unknown" and (dungeon
++                and "Check quest-log space before planning pickups. Open Best areas to compare."
++                or "Check quest-log space before planning pickups. Open Best zones to compare.")
+             or dynamic and w.result and w.result.pickupCapacity=="full" and "Quest log full. Free a slot before planning pickups."
+-            or dynamic and not (dungeon or current or allSkipped) and frame:ZoneCheckLine(w.result)
++            -- Dungeons are additive. An empty dungeon search must not
++            -- erase the same unconfirmed outdoor check or paid chapter.
++            or dynamic and not (current or allSkipped) and frame:ZoneCheckLine(w.result)
+             or dynamic and not current and frame.deferredGroup and "Review group quests in the Level Guide."
++            or dynamic and dungeon and "No verified quest action yet. Open Best areas to compare."
+             or (dynamic and "No verified quest action yet. Open Best zones to compare." or "No local quest action confirmed. Browse recorded starts or compare areas."))
+         nextLine:SetWidth(math.max(1,canvas:GetWidth()-250))
+         local tone = tones[frame.nextStatus] or neutralTone
+@@ -18830,6 +18860,8 @@
+                 or "Accept the quest in game to continue.")
+             or nextTitle and nextState~="available" and nextState~="active" and "No verified available route for the next step."
+             or frame.localHeldPreview and not dynamic and "Rebuild journey to add this quest to your saved plan."
++            or dynamic and dungeon and not (current or nextQuest or readyChoices or frame.nextAreaCandidate)
++                and id(map) and frame.deferredDungeonPickup and "Dungeon pickups deferred for your party. See Best areas."
+             or not canSave and "Preview works now. Saving resumes when character information is available."
+             or current and "Tracking is optional. This guide never accepts or turns in quests."
+             or (dynamic and "Steps update as you play. Tracking is always optional." or "Preview works without a saved plan. Build journey to keep your steps."))
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -5,182 +142,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2179
-+## Version: 1.5.2180
+-## Version: 1.5.2180
++## Version: 1.5.2181
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Walking.lua b/NQT/Walking.lua
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -258,6 +258,131 @@
-     if not (point and t.basis()) then return end
-     return function()return t.authorize(point) end
- end
-+end
-+
-+-- Shortest Path Forever v1.59.5 API 2.18 can put its next bend in the
-+-- user waypoint slot. An exact overlap does not establish who placed it.
-+-- Keep native priority but never adopt or clear that ambiguous placement.
-+local sharedPin={}
-+do
-+    local watch,held,reading
-+    local function field(t,k)
-+        if clean(t) and type(t)=="table" then
-+            local v=rawget(t,k)
-+            if clean(v) then return v end
-+        end
-+    end
-+    local function match(p,q)
-+        return p and q and p.map==q.map and p.x==q.x and p.y==q.y
-+    end
-+    local function point(t)
-+        local p={map=field(t,"map"),x=field(t,"x"),y=field(t,"y")}
-+        if goodPlace(p) and (p.x~=0 or p.y~=0) then return p end
-+    end
-+    local function current(t)
-+        return t and rawequal(watch,t) and rawequal(t.char,AT.char) and rawequal(t.maps,C_Map)
-+            and rawequal(t.build,GetBuildInfo) and rawequal(t.get,field(C_Map,"GetUserWaypoint"))
-+            and rawequal(t.has,field(C_Map,"HasUserWaypoint")) and clean(ShortestPathForever)
-+            and rawequal(t.addon,ShortestPathForever) and rawequal(t.api,field(t.addon,"API"))
-+            and field(t.api,"version")==2 and field(t.api,"minor")==18
-+            and rawequal(t.active,field(t.api,"Active")) and rawequal(t.read,field(t.api,"Guidance"))
-+            and rawequal(t.subscribe,field(t.api,"Subscribe"))
-+    end
-+    local function detach()
-+        local old=watch
-+        watch=nil
-+        if old then safe(old.stop) end
-+    end
-+    function sharedPin.empty()
-+        held=nil
-+        if watch then detach() end
-+    end
-+    local function connect()
-+        local addon=ShortestPathForever
-+        local api=field(addon,"API")
-+        if field(api,"version")~=2 or field(api,"minor")~=18 then return end
-+        local version,build=safe(GetBuildInfo)
-+        if not (clean(version) and version=="1.60.1" and clean(build) and (build=="71542" or build==71542)) then return end
-+        local t={api=api,addon=addon,maps=C_Map,char=AT.char,active=field(api,"Active"),
-+            build=GetBuildInfo,get=field(C_Map,"GetUserWaypoint"),has=field(C_Map,"HasUserWaypoint"),
-+            read=field(api,"Guidance"),subscribe=field(api,"Subscribe")}
-+        if type(t.active)~="function" or type(t.read)~="function" or type(t.subscribe)~="function" then return end
-+        watch=t
-+        local stop=safe(t.subscribe,function(changes)
-+            if reading or not current(t) then return end
-+            if field(changes,"active")~=true and field(changes,"guidance")~=true then return end
-+            t.sample=nil
-+            local db=AT.db
-+            if db and db.enabled~=false and db.showQuestRoute~=false then
-+                local pin=rawNativeWaypoint()
-+                local before=held
-+                if pin and sharedPin.check(pin) and held and held~=before then safe(AT.RefreshQuestRoute) end
-+            end
-+        end)
-+        if clean(stop) and type(stop)=="function" then t.stop=stop end
-+        return t
-+    end
-+    local function inspect(t,pin,epoch)
-+        local active=safe(t.active)
-+        if not clean(active) or type(active)~="boolean" then return end
-+        if not active then return false end
-+        local g=safe(t.read)
-+        local index,leg=field(g,"index"),field(g,"leg")
-+        if not (finite(index) and index>=1 and index%1==0 and finite(leg) and leg>=1 and leg%1==0) then return end
-+        local p=point(field(g,"point"))
-+        if not match(p,point(field(field(g,"waypoints"),index))) then return end
-+        if not match(p,pin) then return false end
-+        local still=safe(t.active)
-+        local has=safe(C_Map and C_Map.HasUserWaypoint)
-+        if clean(still) and still==true and clean(has) and has==true
-+            and match(pin,rawNativeWaypoint()) and epoch==nativePinPlacementRevision then return true end
-+    end
-+    function sharedPin.check(pin,clearing)
-+        local epoch=nativePinPlacementRevision
-+        if held then
-+            if held.epoch==epoch and (not pin or match(pin,held)) then return true end
-+            held=nil
-+        end
-+        if reading then return clearing end
-+        if watch and not current(watch) then detach() end
-+        if not clean(ShortestPathForever) or not ShortestPathForever then return end
-+        local t=watch
-+        if not pin then return clearing and t~=nil end
-+        if not clearing and t and t.epoch==epoch and match(pin,t.sample) then
-+            if not t.retry then return end
-+            local now=safe(GetTime)
-+            if finite(now) and now>=t.retry and now-t.retry<.5 then return end
-+        end
-+        reading=true
-+        t=t or connect()
-+        local answer
-+        if current(t) then
-+            answer=safe(inspect,t,pin,epoch)
-+            -- Never authorize a clear across a foreign call that changed
-+            -- the native point, even before its update event arrives.
-+            if clearing and answer==false then
-+                local present=safe(t.has)
-+                if not (clean(present) and present==true and match(pin,rawNativeWaypoint())) then answer=nil end
-+            end
-+        end
-+        reading=nil
-+        if not t then return end
-+        if not current(t) or epoch~=nativePinPlacementRevision then return clearing end
-+        if answer then
-+            held={map=pin.map,x=pin.x,y=pin.y,epoch=epoch}
-+            t.sample=nil
-+            return true
-+        end
-+        -- Active/Guidance can copy a full leg. On steady state use the
-+        -- documented change stream. Retry transient failures only on the
-+        -- existing reads. Destructive operations always inspect afresh.
-+        t.sample,t.epoch,t.retry={map=pin.map,x=pin.x,y=pin.y},epoch,nil
-+        if answer==nil or not t.stop then
-+            local now=safe(GetTime)
-+            if finite(now) then t.retry=now else t.sample=nil end
-+        end
-+        return clearing and answer==nil
-+    end
- end
- 
- local function nativeForRouting(proveEmpty)
-@@ -386,8 +511,10 @@
-                     and exhausted.epoch==owner.epoch then exhausted.next=owner end
-             end
-         end
-+        if sharedPin.check(pin) then return nil,pin and pin.map or chart,true,true,nil,true end
-         return pin,chart,true
-     end
-+    if present==false and definiteNil then sharedPin.empty() end
-     -- A successful read returning nil is not a confirmed clear.
-     if unknown and same and now>=previous.stamp
-         and now-previous.stamp<=1.25 then return nil,nil,true,true end
-@@ -954,7 +1081,8 @@
- -- On-demand only: distinguish active pins from saved markers, without
- -- printing coordinates or taking ownership of any pin.
- function AT.GetWaypointInputStatus(diagnostic)
--    local pin,chart,present=nativeForRouting()
-+    local pin,chart,present,_,_,shared=nativeForRouting()
-+    if shared then return "shared with Shortest Path Forever",chart end
-     if present then
-         local raw=type(diagnostic)=="table" and diagnostic.raw
-         local verified=pin and raw and diagnostic.build=="71427"
-@@ -973,7 +1101,8 @@
- local questAtLoad=AT.GetQuestNavigationID
- local fullNavigation
- local function walkingNavigation(idle)
--    local pin,_,present,held=nativeForRouting()
-+    local pin,_,present,held,_,shared=nativeForRouting()
-+    if shared then return nil,"shared waypoint" end
-     local source=AT.GetQuestNavigationID or AT.GetFocusedQuestID
-     if present then
-         if held then return WAYPOINT_ID,"waypoint" end
-@@ -1242,6 +1371,7 @@
-             journey,recheck=separateJourneyBehindStockPin(native)
-         end
-         if recheck and safe(recheck)~=true
-+            or sharedPin.check(native,true)
-             or displayedTarget and displayedTarget.kind=="native" and displayedTarget.revision~=nativePinPlacementRevision then
-             clearing=nil
-             return false
