@@ -1,114 +1,3 @@
-diff --git a/NQT/FlightCountdown.lua b/NQT/FlightCountdown.lua
---- a/NQT/FlightCountdown.lua
-+++ b/NQT/FlightCountdown.lua
-@@ -321,9 +321,11 @@
-     local side = NQT.ForeverTaxiMeasured and NQT.ForeverTaxiMeasured[tr.side]
-     local group = side and side[tr.from]
-     local observed = group and group[tr.to]
--    -- Legacy measurements without itinerary evidence still require the
--    -- existing route key and readable speed. Don't guess ones we can't match.
--    if tr.key and minutes(observed) then return observed * tr.factor, true end
-+    -- Endpoint-only measurements cannot identify the selected itinerary.
-+    -- On 71542 retain that fallback only for a corroborated direct leg.
-+    if tr.key and minutes(observed) and (not currentBuild or tr.direct and tr.legEstimate==observed) then
-+        return observed * tr.factor, true
-+    end
-     if minutes(tr.legEstimate) then return tr.legEstimate * (tr.factor or 1), true, nil, "legs" end
- end
- 
-@@ -375,6 +377,14 @@
-         -- Still show elapsed time when native taxi status proves boarding.
-         pending, dormant, unidentifiedAt = nil, nil, t
-     end
-+    -- A control change can narrowly precede the booking timeout while
-+    -- UnitOnTaxi is still cold. Expire the itinerary on time, but keep
-+    -- the same bounded elapsed-only probe used for a later control event.
-+    if not trip and pending and pending.awaitingAt and not pending.lostAt
-+        and taxi~=true and t-pending.at>6 then
-+        resumeProbe={at=pending.awaitingAt,wait=true,resumed=true,unknown=true}
-+        pending,dormant,unidentifiedAt=nil,nil,nil
-+    end
-     if not trip and not pending and resumeProbe then
-         local probe = resumeProbe
-         if (taxi == false and not probe.wait) or t < probe.at or t - probe.at > 6 then endTrip(); return end
-@@ -422,6 +432,7 @@
-             if trip.side and faction() == trip.side then
-                 trip.factor, trip.boost = factor, boost
-                 local chain = trip.chain
-+                trip.direct = chain and chain == trip.from..">"..trip.to
-                 trip.key = trip.side and factor and chain and id(tonumber(build))
-                     and table.concat({build, trip.side, boost, chain}, ":") or nil
-                 local profile = trip.key and trip.profiles and trip.profiles[boost]
-@@ -563,6 +574,12 @@
-                         dst.chain = dst.observedChain
-                         local pooled = pooledRows and pooledRows[dst.id]
-                         if pooled and dst.chain==pooled.chain then dst.pooled=pooled end
-+                        -- Additional pooled observations are timer-only. The
-+                        -- board must also prove every directed leg.
-+                        if not dst.pooled and dst.chain and dst.legEstimate then
-+                            local samples=NQT.ForeverTaxiTimerSamples and NQT.ForeverTaxiTimerSamples[build]
-+                            dst.pooled=samples and samples[dst.chain]
-+                        end
-                     end
-                 else
-                     local ids = { origin }
-@@ -734,7 +751,10 @@
-             local request=pending or dormant
-             if request and not trip and not request.lostAt then
-                 local at=clock()
--                if at and at-request.at>6 and at-request.at<=40 then
-+                if currentBuild and request==pending and not request.cancelled and at
-+                    and at>=request.at and at-request.at<=6 then
-+                    request.awaitingAt=request.awaitingAt or at
-+                elseif at and at-request.at>6 and at-request.at<=40 then
-                     pending,dormant=nil,nil
-                     waitForRide(at)
-                 end
-@@ -774,6 +794,8 @@
-         if trip then
-             trip.gainedAt = clock()
-             tick(frame, 0.15)
-+        elseif pending and pending.awaitingAt and onTaxi()~=true then
-+            pending.awaitingAt=nil
-         elseif (unidentifiedAt or resumeProbe and resumeProbe.wait and onTaxi()==false) and not pending then
-             endTrip()
-         end
-diff --git a/NQT/ForeverTaxiMeasured.lua b/NQT/ForeverTaxiMeasured.lua
---- a/NQT/ForeverTaxiMeasured.lua
-+++ b/NQT/ForeverTaxiMeasured.lua
-@@ -412,3 +412,32 @@
-   [3242] = { [52]=75, [53]=79, [559]=37 }, -- Tainted Foothills, Mount Hyjal
-   [3276] = { [5]=131, [8]=173, [71]=122 }, -- Farholde Keep, Riverglades
- } }
-+
-+-- Additional timer-only observations for Forever 1.60.1.71542.
-+-- Data from Efficient Games (https://efficient.games), CC BY 4.0
-+-- https://creativecommons.org/licenses/by/4.0/
-+-- https://github.com/JIVESCORP/eg-link-output-wowf/blob/36695d3301cdd49d4787ae2cca20547ae95e7a7e/data/wowf/1.60.1.71542/flights.json
-+-- Condensed to directed paths with corroborated arrivals and the pooled
-+-- median, count and range. No rider speed, faction or unlock is implied.
-+NQT.ForeverTaxiTimerSamples = { ["71542"] = {
-+    ["11>21>70"] = { seconds = 388, rides = 5, low = 388, high = 388, pooled = true },
-+    ["17>21>70"] = { seconds = 345, rides = 1, low = 345, high = 345, pooled = true },
-+    ["21>70"] = { seconds = 87, rides = 1, low = 87, high = 87, pooled = true },
-+    ["2>12"] = { seconds = 117, rides = 1, low = 117, high = 117, pooled = true },
-+    ["2>19"] = { seconds = 244, rides = 5, low = 244, high = 245, pooled = true },
-+    ["2>5"] = { seconds = 113, rides = 1, low = 113, high = 113, pooled = true },
-+    ["2>5>3276"] = { seconds = 245, rides = 1, low = 245, high = 245, pooled = true },
-+    ["2>6>7"] = { seconds = 343, rides = 1, low = 343, high = 343, pooled = true },
-+    ["2>6>7>16"] = { seconds = 450, rides = 1, low = 450, high = 450, pooled = true },
-+    ["40>72"] = { seconds = 233, rides = 1, low = 233, high = 233, pooled = true },
-+    ["56>18"] = { seconds = 260, rides = 1, low = 260, high = 260, pooled = true },
-+    ["5>12"] = { seconds = 61, rides = 1, low = 61, high = 61, pooled = true },
-+    ["5>2"] = { seconds = 113, rides = 1, low = 113, high = 113, pooled = true },
-+    ["67>66"] = { seconds = 150, rides = 1, low = 150, high = 150, pooled = true },
-+    ["70>21>17>76>68"] = { seconds = 589, rides = 1, low = 589, high = 589, pooled = true },
-+    ["71>5"] = { seconds = 63, rides = 1, low = 63, high = 63, pooled = true },
-+    ["74>71"] = { seconds = 96, rides = 1, low = 96, high = 96, pooled = true },
-+    ["75>21"] = { seconds = 70, rides = 1, low = 70, high = 70, pooled = true },
-+    ["7>16"] = { seconds = 113, rides = 1, low = 113, high = 113, pooled = true },
-+    ["7>6>2"] = { seconds = 260, rides = 1, low = 260, high = 260, pooled = true },
-+} }
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -116,8 +5,295 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2172
-+## Version: 1.5.2173
+-## Version: 1.5.2173
++## Version: 1.5.2174
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/TownServices.lua b/NQT/TownServices.lua
+--- a/NQT/TownServices.lua
++++ b/NQT/TownServices.lua
+@@ -750,6 +750,72 @@
+         rgb=("%02x%02x%02x"):format(byte(color.r),byte(color.g),byte(color.b))
+     end
+     return (rgb and ("|cff"..rgb..name.."|r") or name).." Trainer"
++end
++-- Match the established Vendor Icons artwork for professions and the
++-- fallback class icons. Prefer Blizzard's own class atlas when available.
++local trainerClassArt={
++    WARRIOR="INV_Sword_27",PALADIN="Spell_Holy_HolyBolt",HUNTER="INV_Weapon_Bow_07",
++    ROGUE="Ability_Rogue_SliceDice",PRIEST="Spell_Holy_PowerWordShield",SHAMAN="Spell_Nature_BloodLust",
++    MAGE="Spell_Frost_FrostBolt02",WARLOCK="Spell_Shadow_DeathCoil",DRUID="Spell_Nature_Regeneration",
++    DEATHKNIGHT="Spell_Deathknight_ClassIcon",MONK="ClassIcon_Monk",
++    DEMONHUNTER="ClassIcon_DemonHunter",EVOKER="ClassIcon_Evoker",
++}
++local trainerProfessionArt={
++    alchemy="Trade_Alchemy",blacksmithing="INV_Hammer_20",cooking="INV_Misc_Food_15",
++    enchanting="Trade_Engraving",engineering="Trade_Engineering",["first aid"]="Spell_Holy_SealOfSacrifice",
++    fishing="Trade_Fishing",herbalism="Trade_Herbalism",leatherworking="Trade_LeatherWorking",
++    mining="Trade_Mining",skinning="INV_Misc_Pelt_Wolf_01",tailoring="Trade_Tailoring",
++    jewelcrafting="INV_Misc_Gem_01",inscription="INV_Inscription_Tradeskill01",
++}
++local function trainerRowArt(r)
++    if r.role~="class" and r.role~="profession" then return end
++    local specialty=serviceSpecialty(r) or ""
++    if r.role=="class" then
++        local token=specialty:upper():gsub("%s+","")
++        local art=trainerClassArt[token]
++        if art then return art,"classicon-"..token:lower() end
++    else
++        local art=trainerProfessionArt[specialty]
++        if art then return art end
++    end
++    -- Unknown specialties still get the existing category icon, never
++    -- an inferred class or profession based on the NPC's name.
++    return byRole[r.role][3]
++end
++local function updateTrainerRowIcon(b,r)
++    local art,atlas=trainerRowArt(r)
++    local inset=art and 20 or 0
++    if b.trainerIconInset~=inset then
++        b.title:ClearAllPoints();b.title:SetPoint("TOPLEFT",7+inset,-5)
++        b.trainerIconInset=inset
++    end
++    if art then
++        if not b.trainerIcon then
++            local icon=b:CreateTexture(nil,"ARTWORK")
++            icon:SetSize(16,16);icon:SetPoint("TOPLEFT",7,-4)
++            b.trainerIcon=icon
++        end
++        local icon=b.trainerIcon
++        local key=atlas or art
++        if b.trainerIconKey~=key then
++            -- Atlas assignment may adjust texture coordinates. Reset both
++            -- before rebinding a shared row to another specialty.
++            if icon.SetTexCoord then icon:SetTexCoord(0,1,0,1) end
++            local info=atlas and call(C_Texture and C_Texture.GetAtlasInfo,atlas)
++            local applied=type(info)=="table" and type(icon.SetAtlas)=="function"
++                and pcall(icon.SetAtlas,icon,atlas,false)
++            if not applied then
++                if icon.SetTexCoord then icon:SetTexCoord(0,1,0,1) end
++                icon:SetTexture("Interface\\Icons\\"..art)
++            end
++            b.trainerIconKey=key
++        end
++        icon:Show()
++    elseif b.trainerIcon then
++        b.trainerIcon:Hide()
++        b.trainerIconKey=nil
++    end
++    return inset
+ end
+ local function townName(capital,zone,lists)
+     if capital and cities[capital] then return cities[capital].name end
+@@ -1369,7 +1435,8 @@
+         b:ClearAllPoints();b:SetPoint("TOPLEFT",0,-(rowIndex-1)*39)
+         local trainerType=selected==r.role and resultTrainerType(r)
+         -- The detail starts at x=7; leave two units inside the same row.
+-        b:SetWidth(resultColumn-3);b.title:SetWidth(resultColumn-61);b.detail:SetWidth(resultColumn-(trainerType and 12 or 17))
++        local trainerInset=updateTrainerRowIcon(b,r)
++        b:SetWidth(resultColumn-3);b.title:SetWidth(resultColumn-61-trainerInset);b.detail:SetWidth(resultColumn-(trainerType and 12 or 17))
+         if b.lastConfirmed~=lastConfirmed then
+             b.lastConfirmed=lastConfirmed
+             b:SetEnabled(not lastConfirmed)
+diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -242,6 +242,49 @@
+     if fraction(du,dv) and math.abs(du-u)<=1e-6 and math.abs(dv-v)<=1e-6 then return a,b end
+ end
+ 
++-- A native overview inverse may return nothing. Use the map rectangle
++-- only to propose a display coordinate for an existing mainland vertex.
++-- Require the source inverse and the independent destination forward
++-- conversion, and never retain this alternate basis between paints.
++function stockChartInk.rectangle(src,dst,chart)
++    local root=chart.root
++    if not root or not (dst==root or dst==947) or not rawequal(chart.stockMaps,C_Map)
++        or not rawequal(chart.stockForward,C_Map.GetWorldPosFromMapPos)
++        or not rawequal(chart.stockInverse,C_Map.GetMapPosFromWorldPos)
++        or not rawequal(chart.info,C_Map.GetMapInfo) or not rawequal(chart.rect,C_Map.GetMapRectOnMap)
++        or not rawequal(chart.vector,CreateVector2D) or call(InCombatLockdown)~=false
++        or not measurable(canvas) or call(canvas.IsVisible,canvas)~=true
++        or not (clean(OpenMapAPI) and OpenMapAPI==nil and clean(OpenMap) and OpenMap==nil
++            and clean(MapWiseAPI) and MapWiseAPI==nil) then return end
++    local function typed(m,k,parent)
++        local row=call(chart.info,m)
++        if type(row)~="table" then return false end
++        local id,kind,p,flags=rawget(row,"mapID"),rawget(row,"mapType"),rawget(row,"parentMapID"),rawget(row,"flags")
++        return finite(id) and id==m and finite(kind) and kind==k and finite(p) and p==parent
++            and finite(flags) and flags>=0 and flags%1==0 and math.floor(flags/128)%2==0
++            and math.floor(flags/1048576)%2==0
++    end
++    if not typed(src,3,root) or not typed(root,2,947) or dst==947 and not typed(dst,1,0) then return end
++    local l,r,t,b=call(chart.rect,src,dst)
++    if finite(l) and finite(r) and finite(t) and finite(b) and 0<=l and l<r and r<=1 and 0<=t and t<b and b<=1 then
++        return l,r,t,b
++    end
++end
++function stockChartInk.onRectangle(chart,src,x,y,dst,world,vec)
++    if not fraction(x,y) or not (chart.root==1414 and world==1 or chart.root==1415 and world==0) then return end
++    if chart.basis==nil then
++        local l,r,t,b=stockChartInk.rectangle(src,dst,chart)
++        chart.basis=l and {src,l,r,t,b} or false
++    end
++    local c=chart.basis
++    if not c or src~=c[1] then return end
++    local id,v=call(chart.stockInverse,world,vec,src)
++    if not finite(id) or id~=src or not v then return end
++    local a,b=call(call(frameMember,v,"GetXY"),v)
++    if not fraction(a,b) or math.abs(a-x)>.000001 or math.abs(b-y)>.000001 then return end
++    return c[2]+x*(c[3]-c[2]),c[4]+y*(c[5]-c[4])
++end
++
+ local function project(src,x,y,dst,allowSibling,chart,strictWake)
+     if controller then
+         if chart and allowSibling then return projectController(controller,src,x,y,chart.recoverPending==true) end
+@@ -274,6 +317,8 @@
+     -- A solved native path can carry vertices on the parent continent
+     -- while the local inverse loads. Only project a verified walk into
+     -- its indicated child zone. Only request this for verified route vertices.
++    local atlas=chart and chart.atlas
++    if atlas and (not finite(parent) or parent~=atlas) then return end
+     local parentVertex=chart and allowSibling and srcKind==2 and dstKind==3 and dstParent==src
+     if not parentVertex and (srcKind~=3 or not (dstKind==1 or dstKind==2 or allowSibling and dstKind==3)) then return end
+     if dstKind~=3 then
+@@ -287,11 +332,15 @@
+     end
+     local world, vec=call(C_Map.GetWorldPosFromMapPos,src,CreateVector2D(x,y))
+     if not finite(world) or not clean(vec) or not vec then return end
++    if chart and chart.dryOverview then
++        local wx,wy=call(call(frameMember,vec,"GetXY"),vec)
++        if not trustedAddonWorldPoint(src,x,y,world,vec,wx,wy) then return end
++    end
+     if chart and allowSibling and dstKind==3 and AT.GetRouteProjectionWorld then
+         local destinationWorld=AT.GetRouteProjectionWorld(dst,chart)
+         if finite(destinationWorld) and world~=destinationWorld then return end
+     end
+-    local id,dstVec
++    local id,dstVec,a,b
+     local cold=chart and chart.coldForward
+     if cold then
+         local ok
+@@ -301,11 +350,13 @@
+         local ok
+         ok,id,dstVec=pcall(C_Map.GetMapPosFromWorldPos,world,vec,dst)
+         if not ok or not clean(id) or not clean(dstVec) then return end
+-        if dstVec==nil and (id==nil or id==dst) then return nil,nil,nil,true end
++        if dstVec==nil and (id==nil or id==dst) then
++            if id==nil and chart.root then a,b=stockChartInk.onRectangle(chart,src,x,y,dst,world,vec) end
++            if not a then return nil,nil,nil,true end
++        end
+     else id,dstVec=call(C_Map.GetMapPosFromWorldPos,world,vec,dst) end
+-    local a,b
+     if finite(id) and id==dst and clean(dstVec) and dstVec then
+-        a,b=call(dstVec.GetXY,dstVec)
++        a,b=call(call(frameMember,dstVec,"GetXY"),dstVec)
+     end
+     if chart and chart.dryOverview and id==dst and a==0 and b==0 then return nil,nil,nil,true end
+     if cold then
+@@ -347,14 +398,16 @@
+         -- Ordinary stock continent coordinates can be readable but
+         -- still identify the wrong physical point. Do not cache it as
+         -- a verified stroke or treat it as an early-recovery nil.
+-        if not fraction(a,b) or a==0 and b==0 or not (dst==1414 and world==1 or dst==1415 and world==0) then return end
++        local root=atlas or dst
++        if not fraction(a,b) or not (root==1414 and world==1 or root==1415 and world==0) then return end
+         local actual,sample=call(C_Map.GetWorldPosFromMapPos,dst,CreateVector2D(a,b))
+         local wx,wy=call(vec.GetXY,vec)
+         local ax,ay
+-        if clean(sample) and sample then ax,ay=call(sample.GetXY,sample) end
++        if clean(sample) and sample then ax,ay=call(call(frameMember,sample,"GetXY"),sample) end
+         if not finite(actual) or actual~=world or not finite(wx) or not finite(wy) or not finite(ax) or not finite(ay)
+             or (ax-wx)^2+(ay-wy)^2>.10^2 then return end
+     end
++    if chart and chart.root and id==nil and a then chart.rectUsed=true end
+     if parentVertex then
+         -- The native inverse can return a chart that doesn't describe the
+         -- requested world at this point. Check its round trip before use.
+@@ -3972,7 +4025,10 @@
+                     return
+                 end
+                 viewBounds={left,right,top,bottom}
+-                artScale=math.max(1,cs/ps)
++                -- MapCanvas can fit the art below unit scale. Keep the
++                -- walk stroke in viewport units, with bounded compensation.
++                local floorScale=walk and snapshot.path.current71542Graph==true and .125 or 1
++                artScale=math.max(floorScale,cs/ps)
+             else
+                 -- An unreadable live viewport is not the whole canvas.
+                 -- Atlas geometry may have rebuilt without a new canvas or map ID.
+@@ -4098,8 +4154,11 @@
+             and #path.waypoints<=128 and not (pad or stitch or mapWise or ownCanvas) and (id==1414 or id==1415)
+         local maps=C_Map
+         local forward,inverse=maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos
+-        local dryOverview=path.current71542Graph==true and not (pad or stitch or mapWise or ownCanvas)
+-            and (id==1414 or id==1415) and kindOnMap==2 and parentOnMap==947
++        local root=path.navVersion=="NQTDB-world0-71542-strict-1" and 1415
++            or path.navVersion=="NQTDB-world1-71542-strict-1" and 1414 or nil
++        local stockWalk=path.current71542Graph==true and not (pad or stitch or mapWise or ownCanvas)
++        local atlas=stockWalk and id==947 and kindOnMap==1 and root or nil
++        local dryOverview=stockWalk and (atlas~=nil or (id==1414 or id==1415) and kindOnMap==2 and parentOnMap==947)
+         if path.current71542Graph==true and not (pad or stitch or mapWise or ownCanvas) then
+             stockArt=displayedArt(map)
+             if stockArt==nil then
+@@ -4123,7 +4182,7 @@
+         local changed=path.current71542Graph and basis and stitch and
+             (not rawequal(basis.project,stitch.CanvasFromWorldPos) or not rawequal(basis.forward,forward)
+             or not rawequal(basis.maps,maps) or basis.u~=u0 or basis.v~=v0 or basis.zoom~=z0)
+-            or points and (points.stockArt~=stockArt or points.stockRoundTrip~=stockRoundTrip
++            or points and (points.rectUsed or points.atlas~=atlas or points.stockArt~=stockArt or points.stockRoundTrip~=stockRoundTrip
+                 or (stockRoundTrip or dryOverview) and (not rawequal(points.stockMaps,maps)
+                     or not rawequal(points.stockForward,forward) or not rawequal(points.stockInverse,inverse)))
+             or edgeScope and (not prior or not rawequal(prior.maps,edgeScope.maps)
+@@ -4134,11 +4193,16 @@
+             projectedPath,projectedMap,points=path,id,{coldForward=path.coldForwardWaypoint==true,
+                 stockArt=stockArt,dryOverview=dryOverview,recoverPending=recoverPending==true,stockRoundTrip=stockRoundTrip,
+                 stockMaps=(stockRoundTrip or dryOverview) and maps or nil,stockForward=(stockRoundTrip or dryOverview) and forward or nil,
+-                stockInverse=(stockRoundTrip or dryOverview) and inverse or nil,
++                stockInverse=(stockRoundTrip or dryOverview) and inverse or nil,atlas=atlas,
++                root=dryOverview and #path.waypoints<=24 and not (chartInk or modeInk) and (not waypoint or directStockPin) and root or nil,
+                 stitchedBasis=stitch and {u=u0,v=v0,zoom=z0,api=stitch,project=stitch.CanvasFromWorldPos,maps=C_Map,vector=CreateVector2D,
+                     forward=C_Map.GetWorldPosFromMapPos,inverse=C_Map.GetMapPosFromWorldPos,info=C_Map.GetMapInfo},
+                 crossOpen=edgeScope~=nil,edgeBasis=edgeScope and {maps=edgeScope.maps,info=edgeScope.info,
+                     forward=edgeScope.forward,inverse=edgeScope.inverse,vector=edgeScope.vector}}
++        end
++        if points.root then
++            points.basis=nil
++            points.rect,points.info,points.vector=maps.GetMapRectOnMap,maps.GetMapInfo,CreateVector2D
+         end
+         local first,last=snapshot.segment,#path.waypoints
+         if child then last=math.min(last,first+128) end
+@@ -4567,6 +4631,32 @@
+         suspendWorldProjection("world-map placement or calibrated scale changed")
+         return false
+     end
++    if stockArt~=nil and points and points.dryOverview then
++        local c=points.rectUsed and points.basis
++        if c then
++            local l,r,t,b=stockChartInk.rectangle(c[1],id,points)
++            local alpha=call(canvas.GetEffectiveAlpha or canvas.GetAlpha,canvas)
++            if l~=c[2] or r~=c[3] or t~=c[4] or b~=c[5] or not finite(alpha) or alpha<=0
++                or not measurable(port) or not rawequal(port.Child,canvas) or not rawequal(map.ScrollContainer,port)
++                or call(port.IsVisible,port)~=true or call(canvas.GetWidth,canvas)~=w or call(canvas.GetHeight,canvas)~=h then
++                suspendWorldProjection("world-map rectangle changed")
++                return
++            end
++            if waypoint then
++                local current,owner,raw=call(AT.GetSelectedUserWaypoint)
++                if not (directStockPin and owner==nil and sameTravelPoint(current,snapshot.selected)
++                    and raw==directStockPin.map and call(AT.DoesPublishedWaypointMatch,snapshot.path,owner,raw)==true) then
++                    suspendWorldProjection("world-map waypoint changed")
++                    return
++                end
++            end
++        end
++        if not rawequal(C_Map,points.stockMaps) or not rawequal(points.stockForward,C_Map.GetWorldPosFromMapPos)
++            or not rawequal(points.stockInverse,C_Map.GetMapPosFromWorldPos) then
++            suspendWorldProjection("world-map projection changed")
++            return
++        end
++    end
+     -- A chart can change while the existing refresh is projecting points.
+     if stockArt~=nil and (not rawequal(map,WorldMapFrame) or not measurable(map)
+         or call(map.GetMapID,map)~=id or not rawequal(call(map.GetCanvas,map),canvas)
