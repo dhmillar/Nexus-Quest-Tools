@@ -1,242 +1,3 @@
-diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -2412,7 +2412,7 @@
-     local slots=questlogSlots(C_QuestLog,snapshot)
-     local origin,checkedOrigin,approachArea
-     local places=snapshot.places or {}
--    snapshot.levelingZoneReferences={}
-+    snapshot.levelingZoneReferences={chapter=AT.ReadLevelingChapterReview(snapshot)}
-     local unlocks,campaigns,recorded=strictProspectUnlocks(places,snapshot)
-     local byID,areas={},{}
-     for _,p in ipairs(places) do byID[p.id]=p end
-@@ -2634,7 +2634,7 @@
-                                 fieldItemsInBags=proof and carriedField[q] or nil,chain=q.chain==true}
-                             -- Catalog-only subtotal proof; do not promote this to action chain state.
-                             if recordedCatalogFollowup then row.recordedCatalogFollowup=true end
--                            local projected=recorded and q.levelingProjected
-+                            local projected=recorded and (q.levelingProjected or AT.ProjectedLevelingContact(snapshot,q.id))
-                             local identity=snapshot.levelingOfferIdentity
-                             if projected and identity and projected.owner==AT.char and projected.owner==identity.owner
-                                 and projected.guid==identity.guid and projected.guid==read(UnitGUID,"player")
-@@ -9577,6 +9577,152 @@
-     return option
- end
- 
-+-- Exact enUS nextQuestId records, Efficient Games CC BY 4.0
-+-- https://github.com/JIVESCORP/eg-link-output-wowf/tree/ebe76f0ddf54b82c08dbe45041d953bece0995ca/data/wowf/1.60.1.71542
-+-- 94369 is present in 36695d3301cdd49d4787ae2cca20547ae95e7a7e.
-+-- Sequence, not a hard unlock. Positions are existing NQT recorded starts.
-+-- The last row is a stop condition. A recipient is not a new giver.
-+do
-+local departures={
-+    Alliance={arrival=1416,city=1453,objective="Use the Skyborne Portal to Stormwind, then report to Bolvar Fordragon.",mask="55155555b1354c4d",side=1,
-+        {93835,12,"Confront Lorthuna"},
-+        {94369,12,"The Fate of Zephras",252475,"Elaadrin Evengale",.6657,.7994},
-+        {93089,13,"What Comes Next",252476,"Talaanis Shadowsong",.6622,.7662},
-+        {94946,13,"The Magical City of Dalaran",252475,"Elaadrin Evengale",.6657,.7994,"Dalaran City",92834},
-+        {94947,13,"Welcome to Azeroth","0000000100000000",1519}},
-+    Horde={arrival=1412,city=1454,objective="Report to Thrall in the Valley of Wisdom, Orgrimmar.",mask="aa2aaaaa4e0ab3b2",side=2,
-+        {92646,12,"Confront Lorthuna"},
-+        {93836,12,"The Fate of Zephras",251968,"Ayessa Dawnsinger",.5912,.7975},
-+        {93090,13,"What Comes Next",252476,"Talaanis Shadowsong",.662,.7656},
-+        {95349,13,"The Earthen Ring",251968,"Ayessa Dawnsinger",.5912,.7975,"Mulgore"},
-+        {95350,13,"Welcome to Azeroth","0000000200000000",1637}},
-+}
-+local function chapterOwner(s)
-+    local t=s and s.levelingOfferIdentity
-+    local route=t and departures[t.faction]
-+    if not (route and (s.currentMap==2521 or s.currentMap==route.arrival or s.currentMap==route.city)
-+        and s.rawPlayerMap==s.currentMap and t.rawMapID==s.currentMap
-+        and s.currentPlaceID=="zone:"..s.currentMap and t.owner==AT.char and t.guid and t.guid==characterKey()
-+        and t.faction==read(UnitFactionGroup,"player") and departures[t.faction]
-+        and id(t.race) and t.race==read(AT.ReadLevelGuideRaceIdentity)
-+        and id(t.class) and t.class==read(AT.ReadLevelGuideClassIdentity)
-+        and id(t.level) and t.level==s.level and t.level==read(AT.GetLiveLevelGuideLevel) and t.level<60
-+        and read(C_Map and C_Map.GetBestMapForUnit,"player")==s.currentMap
-+        and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false and read(IsInRaid)==false
-+        and read(GetLocale)=="enUS") then return end
-+    local v,b=read(GetBuildInfo)
-+    if v=="1.60.1" and b=="71542" then return departures[t.faction],t end
-+end
-+local function contactMatches(r,chain)
-+    local donor=r[9]
-+    if donor then
-+        local w=AT.ForeverSourceLinkedQuestStarters and AT.ForeverSourceLinkedQuestStarters[r[1]]
-+        if not (w and w[1]==r[4] and w[2]==2521 and w[3]==chain.side and w[4]==r[5]
-+            and w[5]==r[3] and w[6]==71139 and w[7]==r[6] and w[8]==r[7] and w[9]==donor) then return end
-+    end
-+    local db=AT.NQTDB or {}
-+    local found
-+    for _,source in ipairs({AT.LevelGuideMoreOffers or {},AT.LevelGuideQuestGivers or {},db.Starts or {},db.ClassicStarts or {}}) do
-+        if donor and source[r[1]] then return end
-+        local rows=source[donor or r[1]]
-+        if rows then
-+            local g=rows[1]
-+            if not (#rows==1 and g and g[1]==2521 and g[2]==r[6] and g[3]==r[7]
-+                and (g[4]==0 or g[4]==chain.side) and g[5]==r[4] and g[6]==r[5] and (g[7]==nil or g[7]==0)) then return end
-+            found=true
-+        end
-+    end
-+    return found and not (AT.LevelGuideHistoricalStartLeads and AT.LevelGuideHistoricalStartLeads[r[1]]
-+        or AT.LevelGuideWorldStartAreas and AT.LevelGuideWorldStartAreas[r[1]]
-+        or AT.LevelGuideItemStarts and AT.LevelGuideItemStarts[r[1]]
-+        or db.ItemStarterWitnesses and db.ItemStarterWitnesses[r[1]])
-+end
-+local function chapterReview(s)
-+    local chain,t=chapterOwner(s)
-+    if not chain or s.pendingLogSlots~=0 or not C_QuestLog then return end
-+    local Q=C_QuestLog
-+    if s.currentMap~=2521 and not s.listedQuestIDs[chain[#chain][1]] then return end
-+    local localRows,held,multiple={}
-+    for _,p in ipairs(s.places) do
-+        if p.id==s.currentPlaceID then
-+            for _,q in ipairs(p.quests) do
-+                localRows[q.id]=q
-+                if q.held and q.eligible and q.confirmed and not (q.journeyUnavailable or q.journeyFailed)
-+                    and s.listedQuestIDs[q.id] and read(Q.IsOnQuest,q.id)==true and safeTitle(q.name) then
-+                    if held then multiple=true else held=q end
-+                end
-+            end
-+        end
-+    end
-+    local nextIndex,active
-+    for i,r in ipairs(chain) do
-+        local k=r[1]
-+        local d=AT.ForeverLevelGuideQuests[k]
-+        local last=i==#chain
-+        if not (d and d[1]==7 and d[2]==r[2] and d[3]==(last and r[5] or 16593) and d[4]==0
-+            and d[5]==(last and r[4] or chain.mask) and d[8]==0 and d[9]==r[3]
-+            and not (s.hiddenQuestIDs[k] or s.pendingAccepted[k] or s.retiredPending[k])) then return end
-+        local on=read(Q.IsOnQuest,k)
-+        if not s.completed[k] and read(Q.IsQuestFlaggedCompleted,k)==true then return end
-+        if on==true and s.listedQuestIDs[k] then
-+            if active or s.completed[k] or read(Q.IsFailed,k)~=false or read(Q.IsQuestFlaggedCompleted,k)~=false
-+                or not AT.QuestCatalogRaceAllows(d[5],t.race,chain.side) or t.level<d[1] then return end
-+            active=r
-+        elseif on~=false or s.listedQuestIDs[k] then return
-+        elseif s.completed[k] then
-+            if nextIndex then return end
-+        elseif not nextIndex then nextIndex=i end
-+    end
-+    if s.currentMap~=2521 then
-+        -- Only the held terminal can speak for its own destination.
-+        -- Its race mask is narrower than the island chapter. Do not infer
-+        -- an offered quest or a starter from the preceding recipient.
-+        if active==chain[#chain] and read(Q.IsQuestFlaggedCompleted,chain[#chain-1][1])==true then
-+            return {held=active[3],objective=chain.objective}
-+        end
-+        return
-+    end
-+    if active then
-+        if active~=chain[#chain] then return {held=active[3],travel=active[8]} end
-+        return
-+    end
-+    if held and not multiple then return {held=held.name} end
-+    if held or not nextIndex or nextIndex==1 or nextIndex==#chain then return end
-+    if s.pickupCapacity or not (s.localStarterReadable or s.localStarterUnreadable) then return end
-+    local r,prev=chain[nextIndex],chain[nextIndex-1]
-+    local k=r[1]
-+    local green=read(GetQuestGreenRange)
-+    if not (t.level>=7 and (t.level<=r[2] or id(green) and t.level-r[2]<=green) and contactMatches(r,chain)
-+        and AT.QuestCatalogRaceAllows(chain.mask,t.race,chain.side)
-+        and s.completed[k]==false and read(Q.IsQuestFlaggedCompleted,k)==false
-+        and read(Q.IsQuestDisabledForSession,k)==false and read(Q.IsQuestTrivial,k)~=true) then return end
-+    for i=1,nextIndex do
-+        local q=chain[i][1]
-+        if read(Q.IsRepeatableQuest,q)~=false or read(Q.IsQuestReplayable,q)==true then return end
-+        if i<nextIndex and read(Q.IsQuestFlaggedCompleted,q)~=true then return end
-+    end
-+    local row=localRows[k]
-+    if row then
-+        local g=row.giver
-+        if not (row.status=="Recorded start" and row.eligible and row.fits and not (row.confirmed or row.locked
-+            or row.held or row.lowXP or row.journeyUnavailable or row.journeyOffers or row.journeyCarriedStartItem)
-+            and g and g.map==s.currentMap and g.npc==r[4] and g.entity==g.npc and g.name==r[5]
-+            and g.x==r[6] and g.y==r[7] and not (g.displayOnly or g.pickup or g.startReference)) then return end
-+    elseif not r[9] or s.historyLoaded~=true then return end
-+    return {id=k,quest=r[3],actor=r[5],point=("%.1f, %.1f"):format(r[6]*100,r[7]*100),
-+        loading=s.localStarterUnreadable,map=s.currentMap,rawMap=s.rawPlayerMap,prior=prev[1],priorTitle=prev[3],priorCount=1,paidGate=true,
-+        contactOnly=true,owner=t.owner,guid=t.guid,faction=t.faction,level=t.level}
-+end
-+function AT.ReadLevelingChapterReview(s)
-+    if not chapterOwner(s) then return end
-+    if s.chapterReview71542==nil then s.chapterReview71542=chapterReview(s) or false end
-+    return s.chapterReview71542 or nil
-+end
-+end
-+function AT.ProjectedLevelingContact(s,id)
-+    local check=s.levelingZoneReferences.chapter
-+    if check and check.id==id then return check end
-+end
- local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
-     local pane=CreateFrame("Frame",nil,parent)
-     pane.GetGate=chapterGateRecovery
-@@ -10579,9 +10725,29 @@
-         return list
-     end
-     function frame:ZoneCheckLine(s)
-+        local c=not w:HasQueuedGuideCensus() and AT.ReadLevelingChapterReview(s)
-+        if c and c.held then
-+            return c.objective or c.travel and ("In log: "..c.held.." / Skycutter to "..c.travel..". Check the quest log.")
-+                or ("In log: "..c.held..". Check the quest objectives.")
-+        elseif c then
-+            return ("Check "..c.actor.." for "..c.quest..". Pickup unconfirmed.")
-+        end
-         local list=self:ZoneChecks(s)
-         local a=list and list[1]
-         if a then return "Check "..a.name.." for offers from "..a.quest.giver.name..". Pickup unconfirmed." end
-+    end
-+    function pane:PaintChapterReview(c)
-+        self.tag:SetText(c.held and "ALREADY IN YOUR LOG" or "RECORDED CHAPTER / "..(safeTitle(w.result.currentPlaceName) or "Current zone"))
-+        self.title:SetText(c.held or c.quest)
-+        if c.held then
-+            self.summary:SetText(c.objective or c.travel and ("Quest objective: take the skycutter from Zephras Isle to "..c.travel..".")
-+                or "Check the objectives and turn-in details in your quest log.")
-+            self.next:SetText((c.travel or c.objective) and "Transport and walking route unverified." or "No new pickup assumed.")
-+        else
-+            self.summary:SetText(("After %s, check with %s (%s)."):format(c.priorTitle,c.actor,c.point))
-+            self.next:SetText(c.loading and "Local offers unreadable. Pickup and XP unconfirmed."
-+                or "Recorded contact only. Pickup and XP unconfirmed.")
-+        end
-     end
-     function pane:PaintZoneChecks(top)
-         if not frame:GetLevelingColdScope() then return end
-@@ -13560,7 +13726,18 @@
-         -- offer a continuing zone ahead of an exhausted range. Only move
-         -- an existing row, never a paid chapter or a live offer.
-         local first=catalog[1]
--        if first and stats[first.id].paidChecks==0 and id(first.hi) and level>=first.hi then
-+        local chapter=AT.ReadLevelingChapterReview(w.result)
-+        if chapter and chapter.id and first and stats[first.id].paidChecks==0 then
-+            -- A separate text-only contact may have no ordinary start row.
-+            -- Move only an existing catalog entry, never add a start or XP.
-+            for i,a in ipairs(catalog) do
-+                if a.map==chapter.map then
-+                    table.remove(catalog,i)
-+                    table.insert(catalog,1,a)
-+                    break
-+                end
-+            end
-+        elseif first and stats[first.id].paidChecks==0 and id(first.hi) and level>=first.hi then
-             local leaving=not w.result.historyLoaded
-             for _,p in ipairs(w.result.places) do
-                 if p.id==w.result.currentPlaceID and (not p.rangeKnown or id(p.hi) and level>=p.hi) then
-@@ -17604,8 +17781,12 @@
-                 end
-                 if fallback and not (plan or gate or outdoorWork or frame.dungeonManualOwner or bag
-                     or dungeonPlan and dungeonPlan.disposition=="actionable") then
--                    local catalog=comparison:CatalogJourney(areas,w.result)
--                    if catalog then
-+                    local review=not (recentProjected or courier or stalledWork or reputationWork
-+                        or w:HasQueuedGuideCensus()) and frame:GetLevelingColdScope() and AT.ReadLevelingChapterReview(w.result)
-+                    local catalog=not review and comparison:CatalogJourney(areas,w.result)
-+                    if review then
-+                        emptyPane:PaintChapterReview(review)
-+                    elseif catalog then
-                         if recentProjected and catalog.here==false then
-                             emptyPane.next:SetText("Pickup unconfirmed. XP not verified.")
-                         elseif waiting and catalog.here==false and catalog.id and not courier then
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -244,8 +5,219 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2161
-+## Version: 1.5.2162
+-## Version: 1.5.2162
++## Version: 1.5.2163
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/Route.lua b/NQT/Route.lua
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -608,7 +608,7 @@
+     return ordinary(side) and t.side==side
+ end
+ 
+-local function nearbyQuestPosition(maps,map,quest,source)
++local function nearbyQuestPosition(maps,map,quest,source,raw)
+     local t=handedOffPose
+     if t and not handoffPoseScope(t,maps,map,quest,source) then handedOffPose,t=nil,nil end
+     local ok,v=pcall(maps.GetPlayerMapPosition,map,"player")
+@@ -616,8 +616,15 @@
+         if t then return nil,nil,nil,nil,"position_conflict" end
+         return
+     end
++    local x,y
++    if v then x,y=call(v.GetXY,v) end
++    if raw and raw~=map and not (t or scopeTurnIn or scopeGuide or scopeWaypoint)
++        and (source=="nearby" or source=="selected" or source=="hud" or source=="order" or source=="watched")
++        and (v==nil or finite(x) and finite(y) and x==0 and y==0) then
++        local u,w=call(AT.ReadOutdoorMicroQuestOrigin,maps,raw,map,quest)
++        if frac(u,w) then return u,w,nil,nil,nil,nil,nil,true end
++    end
+     if v then
+-        local x,y=call(v.GetXY,v)
+         if source=="nearby" and not scopeTurnIn and finite(x) and finite(y) and x==0 and y==0 then
+             local u,w,goal=coldNearbyQuestOrigin(maps,map,quest,nil,true)
+             if goal and (not t or goal.x==t.targetX and goal.y==t.targetY) then return u,w,goal,true,nil,nil,true end
+@@ -1570,7 +1577,7 @@
+     local exactExit,ex,ey
+     local readyHandoff=padOpenWake.readyRoleWake
+     padOpenWake.readyRoleWake=nil
+-    local zeroAuto
++    local zeroAuto,microOrigin
+     local exit=exteriorWake
+     local manualExit=manualTaxiWake
+     manualTaxiWake=nil
+@@ -1592,9 +1599,9 @@
+             AT.GetWaypointPlayerCoordinates(playerMap,true,nil,true)
+         if originReason then return nil,originReason end
+     else
+-        px,py,coldGoal,gap,originReason,readyBody,zeroAuto=nearbyQuestPosition(maps,playerMap,quest,selectionSource)
++        px,py,coldGoal,gap,originReason,readyBody,zeroAuto,microOrigin=nearbyQuestPosition(maps,playerMap,quest,selectionSource,rawChart)
+         if originReason then return nil,originReason end
+-        if coldGoal or readyBody then recovered,coldGround=true,true end
++        if coldGoal or readyBody or microOrigin then recovered,coldGround=true,true end
+     end
+     if exactExit and (px~=ex or py~=ey or coldGoal or readyBody) then
+         exteriorWake=nil
+@@ -1654,6 +1661,7 @@
+             crossChart=manualExit.goal.map~=manualExit.map,current=function()return manualTaxiPose(manualExit,false) end}
+     end
+     local path, selected, why
++    if staging and microOrigin then return nil,"position" end
+     if staging and playerMap==1446 then
+         local dx,dy=(origin.x-staging.x)*w,(origin.y-staging.y)*h
+         if dx*dx+dy*dy<=.24^2 then
+@@ -1667,6 +1675,8 @@
+         path,selected,why,exactObjectPoint,staticItemPoint=AT.GetFocusedQuestWalkingPath(quest,origin,w,h,diagnostic,
+             freshX,freshY,freshZ,rawChart==playerMap and freshWorld or nil)
+     end
++    if microOrigin and path and not path.current71542Graph then return nil,"position" end
++    if microOrigin then insideTaskArea=false end
+     if metrics and path and (not selected or selected.map~=metricMap or selected.x~=metricX or selected.y~=metricY
+         or path.roadAware~=false or path.coldForwardWaypoint or path.measuredFloorOrigin or path.surveyedNarrowOrigin
+         or path.gromgolApproach or path.freewindApproach or path.durotarFloorArc or path.teldrassilFloorArc
+@@ -1713,7 +1723,7 @@
+         stockStaticItemPoint=selectionSource=="selected" and not (scopeWaypoint or scopeGuide or scopeTurnIn
+             or staging or recovered or metrics or readyBody or exactExit) and playerMap==rawChart and staticItemPoint or nil,
+         recoveredOrigin=recovered, metricWitness=metrics,
+-        readyBody=readyBody,zeroAuto=zeroAuto==true,
++        readyBody=readyBody,zeroAuto=zeroAuto==true,microOrigin=microOrigin,
+         coldGround=coldGround==true,caveStaging=staging~=nil, rotating=minimapProjection and rotating,bodyX=bodyX,bodyY=bodyY,bodyCurrent=bodyCurrent,
+         rawPlayerChart=rawChart,freshX=freshX,freshY=freshY,freshZ=freshZ,freshWorld=freshWorld,
+         freshBody=freshBody,freshPosition=freshPosition,freshForward=freshForward,freshMaps=freshMaps}
+@@ -2990,6 +3000,10 @@
+     if not best or best>limitSquared or (d.path.sw71542 and best>.65^2+.000001) then
+         scan(math.max(1,cursor-32),begin-1)
+         scan(finish+1,math.min(count-1,cursor+48))
++    elseif d.path.current71542Graph and candidate==begin and begin>1 and best>.65^2+.000001 then
++        -- A reversal can leave the local window while still inside the
++        -- 50-yard deviation cap. Only look back, within the existing budget.
++        scan(math.max(1,cursor-32),begin-1,true)
+     end
+     if nearbyIncomplete and (not candidate or candidate<begin or candidate>finish) then
+         local now=call(GetTime)
+@@ -3010,7 +3024,20 @@
+         and math.sqrt(cursorOffsetSquared)-math.sqrt(best)<=1 then
+         candidate,fraction,best=cursor,cursorFraction,cursorOffsetSquared
+     end
+-    if best > limitSquared then
++    local backOnGraph=false
++    if d.path.current71542Graph and trimSegment and not (d.metricWitness or nearbyIncomplete)
++        and (not d.recoveredOrigin or d.rawPlayerChart~=d.origin.map)
++        and (candidate<trimSegment or candidate==trimSegment and fraction<trimFraction
++            or candidate==1 and fraction==0 and best>12^2)
++        and d.path.waypoints[candidate].map==d.origin.map and d.path.waypoints[candidate+1].map==d.origin.map then
++        -- Origin admission already checked the terrain. Do not move a trim
++        -- backwards on a missing body or loading height.
++        local ok,x,y,z,w=pcall(UnitPosition,"player")
++        backOnGraph=ok and finite(x) and finite(y) and (x~=0 or y~=0) and finite(z) and z~=0 and finite(w)
++    end
++    -- Beyond the start there is no earlier edge to restore. Ask the normal
++    -- planner for a fresh trace instead of joining the player to the old one.
++    if best > limitSquared or backOnGraph and candidate==1 and fraction==0 and best>12^2 then
+         -- An adjacent chart can transiently fail to project its vertices.
+         -- A distant visible segment cannot prove deviation while a local
+         -- edge is unreadable; allow one bounded recovery without painting it.
+@@ -3106,12 +3133,12 @@
+         end
+     elseif not d.caveStaging and insideObjectiveArea(d,targetX,targetY,remaining) then return 0 end
+     if not targetX or not targetY or remaining==math.huge then arrival = nil end
+-    -- Keep the one-way trim except on a revalidated Stormwind walk.
+-    -- Use its certified cumulative lengths to ignore small corner jitter
+-    -- and restore only the existing path when the player walks back.
++    -- A revalidated dry walk can regain an earlier part of its own trace.
++    -- Use cumulative distance to ignore corner jitter. Only rewind on a
++    -- close fit to an existing same-chart leg, never add a player connector.
+     if not trimSegment or candidate>trimSegment or candidate==trimSegment and fraction>trimFraction then
+         trimSegment,trimFraction=candidate,fraction
+-    elseif d.path.sw71542 and remain and best<=.65^2+.000001 then
++    elseif (d.path.sw71542 or backOnGraph) and remain and best<=.65^2+.000001 then
+         local high=costs[trimSegment]+(costs[trimSegment+1]-costs[trimSegment])*trimFraction
+         local live=costs[candidate]+(costs[candidate+1]-costs[candidate])*fraction
+         if high-live>.65+.000001 then trimSegment,trimFraction=candidate,fraction end
+@@ -3541,7 +3568,7 @@
+ -- route also needs its original independent floor proof on fast redraws.
+ local function routeFloorCurrent(path,from)
+     if not path then return true end
+-    if path.sw71542 or path.explicit71427 then return false end -- no stale-position paint hold for explicit beta paths
++    if path.sw71542 or path.explicit71427 or path.current71542Graph then return false end -- require a fresh position
+     if path.gromgolApproach and (not from or call(AT.IsGromgolWalkStageCurrent,path,from)~=true) then return false end
+     if path.freewindApproach and (not from or call(AT.IsFreewindWalkStageCurrent,path,from)~=true) then return false end
+     if path.signedAlternative and (not from or call(AT.IsBundledSignedObjectiveAlternativeCurrent,path,from)~=true) then return false end
+@@ -4286,6 +4313,12 @@
+         end
+         return
+     end
++    if d.path.current71542Graph and call(AT.CheckPublishedDryWalk,d.path,d.quest,d.origin)~=true then
++        -- Keep the solve across a transient chart gap, never its pixels.
++        painted,currentPath,routeStatus,arrival=nil,nil,"position",nil
++        hide()
++        return
++    end
+     if d.path.sw71542 and call(AT.CheckSW71542,d.path,1453)~=true then
+         painted,currentPath,routeStatus=nil,nil,"sw_stale"
+         hide()
+@@ -4603,6 +4636,9 @@
+ end
+ 
+ local function routeDelay()
++    -- The child-only sample requires a full origin check. Keep the normal
++    -- full-refresh period instead of running that proof on fast minimap ticks.
++    if painted and painted.minimapData and painted.minimapData.microOrigin then return refreshPeriod end
+     if painted and painted.minimapAt and trimSegment and not painted.snapshot.path.explicit71427 and not painted.snapshot.path.sw71542 then return minimapPeriod end
+     return statusQuest and refreshPeriod or .9
+ end
+diff --git a/NQT/Walking.lua b/NQT/Walking.lua
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -3312,6 +3312,49 @@
+     else
+         lastRouteProgress=nil
+     end
++end
++
++-- A blank parent position during a town transition is not itself a
++-- coordinate. Require a live held quest, the same outdoor child, a native
++-- body inverse on ordinary mainland ground, and the provider's independent
++-- child-to-parent round trip. This supplies only the origin, never a goal.
++function AT.ReadOutdoorMicroQuestOrigin(maps,raw,map,quest)
++    local epoch=nativePinPlacementRevision
++    local version,build=safe(GetBuildInfo)
++    local held=safe(C_QuestLog and C_QuestLog.IsOnQuest,quest)
++    if not (clean(version) and version=="1.60.1" and clean(build) and (build=="71542" or build==71542)
++        and raw~=map and maps==C_Map and AT.GetOutdoorMicroRouteParent(raw)==map
++        and clean(held) and held==true) then return end
++    local child=safe(maps.GetMapInfo,raw)
++    if not clean(child) or type(child)~="table" then return end
++    local id,flags=rawget(child,"mapID"),rawget(child,"flags")
++    if not (finite(id) and id==raw and clean(flags) and (flags==nil or finite(flags)
++        and flags>=0 and flags%1==0 and math.floor(flags/128)%2==0 and math.floor(flags/1048576)%2==0)) then return end
++    local x,y,z,w=safe(UnitPosition,"player")
++    if not (finite(x) and finite(y) and finite(z) and z~=0 and finite(w) and (w==0 or w==1)) then return end
++    local u,v,why,recovered,cold=AT.GetWaypointPlayerCoordinates(map,true)
++    if why or recovered~=true or cold~=false then return end
++    local point={map=map,x=u,y=v}
++    local api=safe(AT.GetBundledWalkingAPI,point,false)
++    local current=safe(maps.GetBestMapForUnit,"player")
++    if not (clean(api) and api and finite(current) and current==raw and maps==C_Map and nativePinPlacementRevision==epoch
++        and AT.GetOutdoorMicroRouteParent(raw)==map) then return end
++    return u,v
++end
++
++-- A published dry route can survive a short map gap. Before another
++-- full paint, check its actual provider, chart, faction and live origin
++-- with the same admission used for a new solve. Never start a search here.
++function AT.CheckPublishedDryWalk(path,quest,from)
++    local saved,epoch=lastPublished,nativePinPlacementRevision
++    if not (saved and saved.path==path and path.current71542Graph==true and saved.quest==quest
++        and saved.map==from.map and saved.road==false and saved.api and saved.nav==path.navVersion
++        and (saved.faction==1 or saved.faction==2)) then return false end
++    local api=safe(AT.GetBundledWalkingAPI,from,false)
++    if not clean(api) or not rawequal(api,saved.api) then return false end
++    local nav=safe(api.NavVersion)
++    return clean(nav) and nav==saved.nav and walkingFaction(api)==saved.faction and lastPublished==saved
++        and nativePinPlacementRevision==epoch
+ end
+ 
+ function AT.ReplanQuestWalking(path)
