@@ -3409,6 +3409,72 @@ function AT.HideDismissedStockTravelLegend()
     end
 end
 
+-- OpenMap 0.8.19.2 does not stitch Micro charts. Showing()==false
+-- also describes a closed map, and its dungeon art has a separate owner.
+-- Pin this read-only witness to a single paint on the visible stock child.
+function stockChartInk.childOwner(map,host,port,kind,zone)
+    local api,addon,maps=OpenMapAPI,OpenMap,C_Map
+    if not ordinaryStockNil(MapWiseAPI) then return end
+    if ordinaryStockNil(api) and ordinaryStockNil(addon) then
+        return function()
+            return ordinaryStockNil(OpenMapAPI) and ordinaryStockNil(OpenMap) and ordinaryStockNil(MapWiseAPI)
+        end
+    end
+    if not (clean(api) and type(api)=="table" and clean(addon) and type(addon)=="table") then return end
+    local release,resolve=addon.version,addon.GetModule
+    if not (clean(release) and (release=="0.8.19.2" or release=="v0.8.19.2")) then return end
+    local mod=call(resolve,addon,"worldmap",true)
+    if type(mod)~="table" then return end
+    local showing,stitched,pad,view=api.Showing,api.IsStitched,api.GetPadMap,api.GetView
+    local own,dungeon,padShown,pin=mod.OwnViewOn,mod.DungeonViewShown,mod.PadViewShown,mod.WaypointPoint
+    local has,get,read,revision=maps.HasUserWaypoint,maps.GetUserWaypoint,AT.GetNativeUserWaypoint,AT.GetSignedOverviewPinEpoch
+    local owner,epoch=call(revision)
+    if not (finite(epoch) and epoch>=0 and type(pin)=="function" and type(get)=="function") then return end
+    local function empty(ok,a,b,c,d,e)
+        return ok and ordinaryStockNil(a) and ordinaryStockNil(b) and ordinaryStockNil(c)
+            and ordinaryStockNil(d) and ordinaryStockNil(e)
+    end
+    -- The pinned module returns zero values when neither pin exists.
+    local function noMarker(ok,...)
+        return ok and select("#",...)==0
+    end
+    local function target()
+        local now,rev=call(revision)
+        if not (rawequal(now,owner) and rev==epoch) then return false end
+        if kind~="waypoint" then
+            return owner==nil and call(has)==false and empty(pcall(get)) and noMarker(pcall(pin))
+        end
+        -- Never infer a native placement from the addon's mirror. Require
+        -- the existing published walk, raw point and current placement epoch.
+        local raw=call(read)
+        local point=owner and owner.placement
+        if not (point and epoch>0 and owner.epoch==epoch and rawequal(owner.owner,AT.char)
+            and rawequal(owner.maps,maps) and rawequal(owner.has,has) and rawequal(owner.get,get)
+            and call(has)==true and raw and raw.map==zone and point.map==zone
+            and fraction(raw.x,raw.y) and raw.x==point.x and raw.y==point.y) then return false end
+        local ok,m,x,y,owned=pcall(pin)
+        return ok and finite(m) and m==zone and finite(x) and finite(y)
+            and x==raw.x and y==raw.y and clean(owned) and owned==false
+    end
+    return function()
+        return ordinaryStockNil(MapWiseAPI) and rawequal(api,OpenMapAPI) and rawequal(addon,OpenMap)
+            and clean(addon.version) and addon.version==release and finite(api.major) and api.major==1
+            and finite(api.version) and api.version==7 and rawequal(resolve,addon.GetModule)
+            and rawequal(mod,call(resolve,addon,"worldmap",true))
+            and rawequal(showing,api.Showing) and rawequal(stitched,api.IsStitched)
+            and rawequal(pad,api.GetPadMap) and rawequal(view,api.GetView)
+            and rawequal(own,mod.OwnViewOn) and rawequal(dungeon,mod.DungeonViewShown)
+            and rawequal(padShown,mod.PadViewShown) and rawequal(pin,mod.WaypointPoint)
+            and rawequal(has,maps.HasUserWaypoint) and rawequal(get,maps.GetUserWaypoint)
+            and rawequal(read,AT.GetNativeUserWaypoint) and rawequal(revision,AT.GetSignedOverviewPinEpoch)
+            and call(map.IsShown,map)==true and rawequal(call(host.GetParent,host),port)
+            and call(host.GetAlpha,host)==1 and call(port.GetAlpha,port)==1
+            and call(showing)==false and call(stitched)==false and call(own)==false
+            and call(dungeon)==false and call(padShown)==false and empty(pcall(pad)) and empty(pcall(view))
+            and target()
+    end
+end
+
 -- Only the outdoor child the player is actually standing in can borrow
 -- its zone's solved dry walk. A displayed child alone is not floor proof.
 function stockChartInk.outdoorChild(map,id,zone,snapshot,quest,kind)
@@ -3416,12 +3482,13 @@ function stockChartInk.outdoorChild(map,id,zone,snapshot,quest,kind)
     local version,build=call(GetBuildInfo)
     if not (version=="1.60.1" and (build=="71542" or build==71542)
         and path.current71542Graph==true and path.roadAware==false and not snapshot.caveStaging
-        and ordinaryStockNil(OpenMapAPI) and ordinaryStockNil(OpenMap) and ordinaryStockNil(MapWiseAPI)
         and finite(zone) and id~=zone and call(AT.GetOutdoorMicroRouteParent,id)==zone
         and call(maps.GetBestMapForUnit,"player")==id and controllerWalkPhase()) then return end
     local host,port=call(map.GetCanvas,map),map.ScrollContainer
     if not (measurable(host) and measurable(port) and rawequal(port.Child,host)
         and call(host.IsVisible,host)==true and call(port.IsVisible,port)==true) then return end
+    local owns=stockChartInk.childOwner(map,host,port,kind,zone)
+    if not owns then return end
     local function lit(f)
         local a=call(f.GetEffectiveAlpha or f.GetAlpha,f)
         return finite(a) and a>0
@@ -3464,8 +3531,7 @@ function stockChartInk.outdoorChild(map,id,zone,snapshot,quest,kind)
             and rawequal(vec,CreateVector2D) and call(map.IsVisible,map)==true and call(map.GetMapID,map)==id
             and rawequal(call(map.GetCanvas,map),host) and rawequal(map.ScrollContainer,port)
             and rawequal(port.Child,host) and lit(host) and lit(port) and call(host.IsVisible,host)==true and call(port.IsVisible,port)==true
-            and ordinaryStockNil(OpenMapAPI) and ordinaryStockNil(OpenMap) and ordinaryStockNil(MapWiseAPI)
-            and call(maps.GetBestMapForUnit,"player")==id and record(id,5,zone) and record(zone,3,root)
+            and owns() and call(maps.GetBestMapForUnit,"player")==id and record(id,5,zone) and record(zone,3,root)
             and controllerWalkPhase()) then return false end
         local nav,source=call(AT.GetWalkingNavigationID)
         if nav~=quest or source~=kind or not rawequal(path,snapshot.path) then return false end
@@ -3500,7 +3566,7 @@ function stockChartInk.outdoorChild(map,id,zone,snapshot,quest,kind)
         local api=call(AT.GetBundledWalkingAPI,origin,false)
         if not (api and path.navVersion and call(api.NavVersion)==path.navVersion) then return end
     end
-    return {project=onChild,current=current}
+    return {project=onChild,current=current,host=host}
 end
 
 function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
@@ -3800,7 +3866,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     end
     local nextStitch,ownCanvas,ownPort,pinLevel,ownUnavailable
     if not pad then nextStitch,ownCanvas,ownPort,pinLevel,ownUnavailable=openMapSurface(map,r~=nil) end
-    if (chartInk or modeInk) and (nextStitch or ownCanvas or ownUnavailable) then
+    if (child or chartInk or modeInk) and (nextStitch or ownCanvas or ownUnavailable) then
         suspendWorldProjection("world-map stock surface changed")
         return
     end
@@ -4477,7 +4543,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         suspendWorldProjection("world-map placement or calibrated scale changed")
         return false
     end
-    if child and call(child.current)~=true then
+    if child and (not rawequal(canvas,child.host) or call(child.current)~=true) then
         suspendWorldProjection("outdoor chart changed")
         return
     end
