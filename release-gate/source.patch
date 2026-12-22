@@ -1,87 +1,3 @@
-diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -14264,10 +14264,65 @@
-             end
-         end
-         self.levelUpTurnIn=winner
-+        local area=current and dungeon and self.nextAreaCandidate
-         local text=winner and ("Level up nearby: Turn in %s (%d XP)"):format(winner.name,winner.xp)
-+            or area and area.kind=="dungeon" and area.pickupQuest
-+                and ("Dungeon pickup: %s  |  Check party and entry"):format(area.name)
-             or top and ("Best zone now: %s  |  %d actionable quests%s"):format(top.name,#top.rows,top.here and "  |  You're here" or "")
-             or current and self.deferredGroup and "Group offers deferred. Check your party size." or ""
-         if buildFeedback:GetText()~=text then buildFeedback:SetText(text) end
-+    end
-+    -- The outdoor shortlist cannot compare dungeon starts. With explicit
-+    -- opt-in, let a better scored pickup batch compete before a remote trip.
-+    -- Compare only complete, single-chart offers on the current slot budget.
-+    -- Use Journey's own effort (including travel), never a new distance or ETA.
-+    function frame:CompareDungeonPickup(areas,zone,chart,origin,snapshot)
-+        if not (zone.kind=="zone" and chart==zone.map and id(origin) and origin~=chart
-+            and snapshot and id(snapshot.level) and snapshot.level<60) then return end
-+        local party=id(snapshot.size) and snapshot.size or 1
-+        local function batch(a,map)
-+            local effort=0
-+            for _,row in ipairs(a.rows) do
-+                local from=a.sources[row.id]
-+                local q=from and from.quest
-+                if not (row.actionable and row.action=="pick_up" and q and not q.held
-+                    and from.offerMap==map and rankedMap(a,row,snapshot)==map
-+                    and (row.xpConfidence=="estimate" or row.xpConfidence=="verified")
-+                    and id(row.xp) and row.effort>0) then return end
-+                if a.kind=="dungeon" then
-+                    -- The normal party census covers outdoor starts only.
-+                    -- Check just these competing dungeon offers, never infer
-+                    -- party size, travel access or an open instance.
-+                    local advice=read(AT.ReadLevelGuideGroupAdvice,row.id)
-+                    if not safeTitle(row.offerPlaceName) or advice==true
-+                        or id(advice) and advice>party then return end
-+                elseif q.chain then return end
-+                effort=effort+row.effort
-+            end
-+            if effort>0 then return a.verified+.75*a.estimated,effort end
-+        end
-+        local reward,cost,best
-+        for _,a in ipairs(areas) do
-+            local first=a.kind=="dungeon" and a.rows[1]
-+            if first and a.score>zone.score and a.verified>=zone.verified and first.action=="pick_up" then
-+                local source=a.sources[first.id]
-+                local pickup=source and source.offerMap
-+                if id(pickup) and pickup~=origin then
-+                    if not reward then
-+                        reward,cost=batch(zone,chart)
-+                        if not reward then return end
-+                    end
-+                    local value,effort=batch(a,pickup)
-+                    if value and value>reward and value*cost>reward*effort
-+                        and (not best or a.score>best.score) then
-+                        best=a
-+                        best.pickupMap,best.pickupName,best.pickupQuest=pickup,safeTitle(first.offerPlaceName),first.id
-+                        best.nextStep={id=first.id,action=first.action,name=safeTitle(first.name),map=pickup}
-+                    end
-+                end
-+            end
-+        end
-+        return best
-     end
-     local nextAreaResult,nextAreaStrategy,nextAreaDungeons,nextAreaMap,nextAreaRecord,nextAreaOnlyObjectives,nextAreaCandidate
-     local function nextArea(map,record,onlyObjectives)
-@@ -14310,8 +14365,12 @@
-                                 if pickupName then a.pickupMap,a.pickupName,a.pickupQuest=chart,pickupName,step.id end
-                                 if exactInstance then a.objectiveMap,a.objectiveQuest=chart,step.id end
-                                 if dynamic then a.nextStep={id=step.id,action=step.action,name=safeTitle(step.name),map=chart} end
--                                nextAreaCandidate=a
--                                return a
-+                                if dynamic and dungeon and mode==true and not onlyObjectives and step.action=="pick_up" then
-+                                    nextAreaCandidate=frame:CompareDungeonPickup(candidates,a,chart,map,w.result) or a
-+                                else
-+                                    nextAreaCandidate=a
-+                                end
-+                                return nextAreaCandidate
-                             end
-                         end
-                     end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -89,8 +5,107 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2168
-+## Version: 1.5.2169
+-## Version: 1.5.2169
++## Version: 1.5.2170
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/Walking.lua b/NQT/Walking.lua
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -3342,6 +3342,42 @@
+     return u,v
+ end
+ 
++-- A single remote outdoor target can be readable before its native
++-- transforms. Do not turn a missing chart into an 18-second terrain
++-- refusal. Only the ordinary planner can approve a walk or approach.
++-- Nil leaves other map types to the provider. False waits for the chart.
++function AT.ReadRemoteDryChart(point,world,prior)
++    if not goodPlace(point) then return false end
++    local maps,vector=C_Map,CreateVector2D
++    if not maps then return false end
++    local info,forward,inverse=maps.GetMapInfo,maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos
++    local id=point.map
++    local row=safe(info,id)
++    if not clean(row) or type(row)~="table" then return false end
++    local chart,kind,parent,flags=rawget(row,"mapID"),rawget(row,"mapType"),rawget(row,"parentMapID"),rawget(row,"flags")
++    if not (finite(chart) and chart==id and finite(kind) and finite(parent)) then return false end
++    if kind~=(Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3)
++        or parent~=(world==0 and 1415 or 1414) or id>=1453 and id<=1458 then return end
++    if not clean(flags) or flags~=nil and not (finite(flags) and flags>=0 and flags%1==0
++        and math.floor(flags/128)%2==0 and math.floor(flags/1048576)%2==0) then return false end
++    local v=safe(vector,point.x,point.y)
++    if not clean(v) or not v then return false end
++    local w,pos=safe(forward,id,v)
++    if not (finite(w) and w==world and clean(pos) and pos) then return false end
++    local x,y=safe(function()return pos:GetXY()end)
++    if not (finite(x) and finite(y) and (x~=0 or y~=0)
++        and isExactWorldOrigin(maps,world,pos,id,point.x,point.y)
++        and rawequal(maps,C_Map) and rawequal(vector,CreateVector2D) and rawequal(info,maps.GetMapInfo)
++        and rawequal(forward,maps.GetWorldPosFromMapPos) and rawequal(inverse,maps.GetMapPosFromWorldPos)) then return false end
++    if prior then
++        return exactDryRetryGoal(point,prior) and prior.wx==x and prior.wy==y
++            and rawequal(maps,prior.maps) and rawequal(info,prior.info) and rawequal(vector,prior.vector)
++            and rawequal(forward,prior.forward) and rawequal(inverse,prior.inverse),true
++    end
++    return {map=id,x=point.x,y=point.y,world=world,wx=x,wy=y,
++        maps=maps,info=info,vector=vector,forward=forward,inverse=inverse}
++end
++
+ -- A published dry route can survive a short map gap. Before another
+ -- full paint, check its actual provider, chart, faction and live origin
+ -- with the same admission used for a new solve. Never start a search here.
+@@ -3352,6 +3388,16 @@
+         and (saved.faction==1 or saved.faction==2)) then return false end
+     local api=safe(AT.GetBundledWalkingAPI,from,false)
+     if not clean(api) or not rawequal(api,saved.api) then return false end
++    local proof=saved.remoteChart
++    if proof then
++        local same,readable=AT.ReadRemoteDryChart(saved.target,proof.world,proof)
++        if not same then
++            -- A gap hides both overlays. A different positive projection
++            -- also retires the old solve before the next regular refresh.
++            if readable and lastPublished==saved then AT.ReplanQuestWalking(path) end
++            return false
++        end
++    end
+     local nav=safe(api.NavVersion)
+     return clean(nav) and nav==saved.nav and walkingFaction(api)==saved.faction and lastPublished==saved
+         and nativePinPlacementRevision==epoch
+@@ -5199,6 +5245,8 @@
+     if state ~= job or not active(job.quest) or isTurnIn(job.quest)~=job.turnIn or travelSuspension() then return false end
+     local api, nav = apiForWalking(job.from, job.quest,true,job.key,job.targets,job)
+     if api ~= job.api or nav ~= job.nav or job.faction~=walkingFaction(api) then return false end
++    local proof=job.remoteChart
++    if proof and not AT.ReadRemoteDryChart(job.targets[1],proof.world,proof) then return false end
+     if C_Map and C_Map.GetBestMapForUnit then
+         local ok, map = pcall(C_Map.GetBestMapForUnit, "player")
+         if not ok or (finite(map) and map~=job.from.map and AT.GetOutdoorMicroRouteParent(map)~=job.from.map) then return false end
+@@ -7772,7 +7820,18 @@
+         local turnIn=cache.turnIn
+         local originZ,originWorld,originWorldX,originWorldY=currentFloorSample()
+         local _,source=safe(AT.GetWalkingNavigationID)
++        local remote
++        if not road and not turnIn and #cache.points==1 and #cache.backups==0 and cache.points[1].map~=from.map
++            and (quest==WAYPOINT_ID and cache.nativeOwner and not cache.openOwner and not cache.nativeProjection
++                and cache.nativeRawChart==cache.points[1].map or quest>0 and (source=="selected" or source=="watched" or source=="hud")) then
++            local world=nav=="NQTDB-world0-71542-strict-1" and 0 or nav=="NQTDB-world1-71542-strict-1" and 1
++            if world then
++                remote=AT.ReadRemoteDryChart(cache.points[1],world)
++                if remote==false then return nil,nil,"projection" end
++            end
++        end
+         state = {quest=quest, source=source, from=from, api=api, nav=nav, targets=cache.points, backups=cache.backups, key=cache.key, turnIn=turnIn,
++            remoteChart=remote,
+             started=now, phase=0, road=road,width=width,height=height,primaryTargets=cache.points,faction=walkingFaction(api),
+             originZ=originZ,originWorld=originWorld,originWorldX=originWorldX,originWorldY=originWorldY,
+             nativeOwner=cache.nativeOwner,openOwner=cache.openOwner,nativeRawChart=cache.nativeRawChart,
+@@ -7958,6 +8017,7 @@
+             if lastGoodTargets and lastGoodTargets.firstNativeReady==firstReady then lastGoodTargets.firstNativeReady=nil end
+         end
+         lastPublished={path=state.path,target=state.best,primary=state.turnIn and state.primaryTargets[1] or nil,quest=quest,map=from.map,key=cache.key,turnIn=cache.turnIn,api=api,nav=nav,faction=state.faction,
++            remoteChart=state.remoteChart,
+             startedWithoutFloor=quest==WAYPOINT_ID and state.originZ==nil or nil,
+             nativeOwner=state.nativeOwner,openOwner=state.openOwner,nativeRawChart=state.nativeRawChart,
+             rawPin=state.rawPin,nativeProjection=state.nativeProjection,road=state.road,autoAuthority=state.autoAuthority}
