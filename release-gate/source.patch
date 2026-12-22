@@ -1,24 +1,114 @@
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -3091,11 +3091,15 @@
-         end
-     elseif not d.caveStaging and insideObjectiveArea(d,targetX,targetY,remaining) then return 0 end
-     if not targetX or not targetY or remaining==math.huge then arrival = nil end
--    -- Geometry follows a one-way trim for this solved path, independent
--    -- of tiny back-and-forth samples at corners. Distance and arrival
--    -- above still use the current real position and nearest segment.
-+    -- Keep the one-way trim except on a revalidated Stormwind walk.
-+    -- Use its certified cumulative lengths to ignore small corner jitter
-+    -- and restore only the existing path when the player walks back.
-     if not trimSegment or candidate>trimSegment or candidate==trimSegment and fraction>trimFraction then
-         trimSegment,trimFraction=candidate,fraction
-+    elseif d.path.sw71542 and remain and best<=.65^2+.000001 then
-+        local high=costs[trimSegment]+(costs[trimSegment+1]-costs[trimSegment])*trimFraction
-+        local live=costs[candidate]+(costs[candidate+1]-costs[candidate])*fraction
-+        if high-live>.65+.000001 then trimSegment,trimFraction=candidate,fraction end
+diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -20958,6 +20958,9 @@
+     probe.levelHigh=stamp
+     local t=levelAdvanceScope(w,after,safe(M and M.GetBestMapForUnit,"player")) and safe(GetTime)
+     if number(t) then
++        -- Only a new high level for this same character and chart gets a
++        -- fresh cold catalog window. Duplicates cannot renew the budget.
++        probe.catalogHistory=nil
+         probe.levelAdvance={stamp=stamp,minimum=below,left=5,untilTime=t+7}
      end
-     local liveSegment,liveFraction=candidate,fraction
-     candidate,fraction=trimSegment,trimFraction
+ end
+@@ -21029,7 +21032,12 @@
+     if pending and pending.stopped then return end
+     local stamp=s.levelingOfferIdentity
+     local scope=s.historyLoaded~=true and s.localStarterReadable==true and s.offerKey==""
+-        and s.listedQuestCount==0 and s.pendingLogSlots==0
++        and s.pendingLogSlots==0 and (s.listedQuestCount==0
++            or positive(s.listedQuestCount) and not s.duplicateListedQuestIDs
++            and type(s.hiddenQuestIDs)=="table" and not next(s.hiddenQuestIDs)
++            and type(s.pendingAccepted)=="table" and not next(s.pendingAccepted)
++            and type(s.levelingLocalHeldPhases)=="table" and not next(s.levelingLocalHeldPhases)
++            and type(s.readyTurnInsHere)=="table" and not next(s.readyTurnInsHere))
+         and AT.db and AT.db.enabled~=false and levelAdvanceScope(w,s,raw)
+     if not scope then
+         if pending then pending.stopped=true end
+@@ -21037,13 +21045,23 @@
+     end
+     local now=safe(GetTime)
+     if not number(now) then return end
+-    if not pending then
++    if pending then
++        if scope~=pending.scope or not sameLevelAdvanceOwner(pending.stamp,stamp)
++            or pending.stamp.level~=stamp.level or now<pending.started
++            or now-pending.started>13 or Q~=C_QuestLog then pending.stopped=true;return end
++        if now<pending.nextAt then return end
++    end
++    -- A log update may have rebuilt the still-cold census. Re-select from
++    -- that snapshot only when due, preserving the deadline and attempts.
++    if not pending or pending.stamp~=stamp then
+         local probes,paidContact,seen={},{},{}
+         local predecessors=field(AT.NQTDB,"GuideChainPredecessors")
+-        for i=1,min(#s.places,160) do
+-            local p=s.places[i]
+-            if p.id==s.currentPlaceID and p.kind=="zone" and p.map==raw then
+-                for j=1,min(#(p.quests or {}),128) do
++        local left,here=128,nil
++        local function collect(p)
++            if p.kind=="zone" and positive(p.map) and p.id=="zone:"..p.map then
++                local n=min(#(p.quests or {}),left)
++                left=left-n
++                for j=1,n do
+                     local q=p.quests[j]
+                     local g=q.giver
+                     local d=positive(q.id) and field(AT.ForeverLevelGuideQuests,q.id)
+@@ -21052,7 +21070,8 @@
+                         and not (q.confirmed or q.journeyOffers or q.locked or q.journeyUnavailable)
+                         and field(s.completed,q.id)==nil and field(s.hiddenQuestIDs,q.id)~=true
+                         and field(s.pendingAccepted,q.id)~=true and field(s.retiredPending,q.id)~=true
+-                        and field(g,"map")==raw and positive(field(g,"entity"))
++                        and field(s.listedQuestIDs,q.id)~=true
++                        and field(g,"map")==p.map and positive(field(g,"entity"))
+                         and validName(field(g,"name")) and validPoint(field(g,"x"),field(g,"y"))
+                         and not (g.displayOnly or g.pickup or g.startReference) then
+                         probes[#probes+1]=q.id
+@@ -21069,7 +21088,21 @@
+                             and field(s.retiredPending,prior)~=true then paidContact[q.id]=true end
+                     end
+                 end
+-                break
++            end
++        end
++        for i=1,min(#s.places,160) do
++            local p=s.places[i]
++            if p.id==s.currentPlaceID and p.map==raw and p.kind=="zone" then here=p;collect(p);break end
++        end
++        -- Top 10 is cross-zone. When no local starter qualifies, spend
++        -- only the unused row budget on recorded, level-band zone leads.
++        -- A flag can request the ordinary census, never grant an offer.
++        if here and #probes==0 and left>0 then
++            for i=1,min(#s.places,160) do
++                local p=s.places[i]
++                if p~=here and p.rangeKnown and positive(p.lo) and positive(p.hi)
++                    and p.lo<=s.level and p.hi>=s.level then collect(p) end
++                if left==0 or #probes>=6 then break end
+             end
+         end
+         table.sort(probes,function(x,y)
+@@ -21077,13 +21110,14 @@
+             return x<y
+         end)
+         for i=#probes,7,-1 do probes[i]=nil end
+-        probe.catalogHistory={stamp=stamp,scope=scope,started=now,nextAt=now+2,
+-            left=3,ids=probes,stopped=#probes==0}
+-        return
+-    end
+-    if pending.stamp~=stamp or scope~=pending.scope or now<pending.started
+-        or now-pending.started>13 or Q~=C_QuestLog then pending.stopped=true;return end
+-    if now<pending.nextAt then return end
++        if not pending then
++            probe.catalogHistory={stamp=stamp,scope=scope,started=now,nextAt=now+2,
++                left=3,ids=probes,stopped=#probes==0}
++            return
++        end
++        pending.stamp,pending.ids=stamp,probes
++        if #probes==0 then pending.stopped=true;return end
++    end
+     pending.left=pending.left-1
+     if pending.left==0 then pending.stopped=true else pending.nextAt=pending.started+(pending.left==2 and 6 or 11) end
+     for _,q in ipairs(pending.ids) do
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -26,8 +116,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2141
-+## Version: 1.5.2142
+-## Version: 1.5.2142
++## Version: 1.5.2143
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
