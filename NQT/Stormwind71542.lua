@@ -63,8 +63,8 @@ local function bind(t,first)
     requireTrue(normal(now) and now>=t.last and now<t.at+120,"sw_stale")
     t.last=now
 end
--- 71542 MapConstantsDocumentation: 2 is Continent. City is a bit on a
--- UiMapDetails record. Require an independently confirmed Zone.
+-- Forever 71542 UiMap 1453 is a Zone under 1415. Its exported flags are
+-- zero. The native city query is a separate, non-nullable boolean.
 local function stormwind(t)
     local best=t.GetBestMapForUnit("player")
     if not normal(best) or best~=map then return false end
@@ -73,14 +73,20 @@ local function stormwind(t)
     local id,kind,flags=rawget(info,"mapID"),rawget(info,"mapType"),rawget(info,"flags")
     local parent,name=rawget(info,"parentMapID"),rawget(info,"name")
     if not (normal(id) and id==map and normal(kind) and kind>=0 and kind<=6 and kind%1==0
-        and normal(parent) and parent>=0 and parent%1==0 and parent~=map
+        and normal(parent) and parent==1415
         and readable(name) and type(name)=="string" and name~=""
         and normal(flags) and flags>=0 and flags<2^22 and flags%1==0) then return false end
     local city=t.IsCityMap(map)
     if not readable(city) or type(city)~="boolean" then return false end
-    return city and kind==3 and kind==Enum.UIMapType.Zone
+    if not (kind==3 and kind==Enum.UIMapType.Zone
         and Enum.UIMapFlag.IsCityMap==1048576 and Enum.UIMapFlag.NoWorldPositions==128
-        and floor(flags/1048576)%2==1 and floor(flags/128)%2==0
+        and floor(flags/128)%2==0
+        and (flags==0 or city and floor(flags/1048576)%2==1)) then return false end
+    if t.mapFlags~=nil then
+        return t.mapFlags==flags and t.city==city and t.mapName==name
+    end
+    t.mapFlags,t.city,t.mapName=flags,city,name
+    return true
 end
 local function context(t)
     local version,build=t.GetBuildInfo()
@@ -108,6 +114,17 @@ local function chart(t,u,v)
     t.residue=math.max(t.residue,err)
     requireTrue(err<=.08)
     return x,y
+end
+-- UiMapAssignment 46763, world 0. Use the independently measured chart.
+-- The rounded public bounds only veto inconsistent native measurements.
+local function confirmAssignment(t)
+    if t.mapFlags~=0 then return end
+    local x,y=chart(t,.25,.25)
+    local north,west=x+.25*t.h,y+.25*t.w
+    requireTrue(abs(north+7995.83)<=.08 and abs(west-1722.92)<=.08
+        and abs(north-t.h+9154.17)<=.08 and abs(west-t.w+14.584)<=.08
+        and abs(t.w-1737.504)<=.08 and abs(t.h-1158.34)<=.08,"sw_chart")
+    chart(t,.42,.44)
 end
 local function body(t,from)
     local u,v=xy(t.GetPlayerMapPosition(map,"player"),true)
@@ -377,7 +394,8 @@ local function read(from,w,h,expected,target)
     local owner,e,u,v=ownership(t,held)
     requireTrue(not target or target.map==map and u==target.x and v==target.y,"sw_stale")
     local W,H=t.GetMapWorldSize(map)
-    requireTrue(W==t.w and H==t.h and (not from or w==W and h==H))
+    requireTrue(normal(W) and normal(H) and W==t.w and H==t.h and (not from or w==W and h==H))
+    confirmAssignment(t)
     local x,y,z=body(t,from)
     local px,py=chart(t,u,v)
     local goal=cell(px,py)
@@ -405,6 +423,7 @@ local function read(from,w,h,expected,target)
     end
     verify(t,r,x,y,z,not expected)
     ownership(t,r)
+    requireTrue(stormwind(t),"sw_stale")
     bind(t)
     local current,epoch=t.GetSignedOverviewPinEpoch()
     requireTrue(rawequal(current,r.owner) and epoch==e and lease==t and (not expected or held==r),"sw_stale")
