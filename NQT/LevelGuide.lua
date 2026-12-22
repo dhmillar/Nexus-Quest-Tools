@@ -6748,7 +6748,8 @@ local GUIDE_MAP="Interface\\Icons\\INV_Misc_Map_01"
 local GUIDE_BOOK="Interface\\Icons\\INV_Misc_Book_09"
 local GUIDE_DUNGEON="Interface\\Icons\\INV_Misc_Head_Dragon_01"
 local guide,refreshQueued
-local trackedGiver,settingWaypoint
+local trackedGiver
+local pickupReceipt={updates=0}
 local palette={
     gold={.94,.76,.43},dim={.71,.66,.57},ink={.95,.91,.82},
     teal={.51,.86,.78},muted={.56,.57,.56},orange={.96,.61,.38},
@@ -7234,10 +7235,62 @@ local function refreshRoute()
     safe(AT.RefreshQuestRoute)
     safe(AT.RefreshWorldRoute)
 end
+-- Keep a receipt only for this session's explicit, confirmed giver.
+-- A matching coordinate alone cannot authorize clearing a native pin.
+function pickupReceipt.begin(q)
+    if not (q.confirmed and not q.held and q.status=="Pick up" and positive(q.id)
+        and AT.char and AT.db and Q and M and rawequal(Q,C_QuestLog) and rawequal(M,C_Map)) then return end
+    local _,revision=safe(AT.GetSignedOverviewPinEpoch)
+    local id=q.id
+    local r={id=id,owner=AT.char,db=AT.db,guidAPI=UnitGUID,sideAPI=UnitFactionGroup,
+        guid=safe(UnitGUID,"player"),side=safe(UnitFactionGroup,"player"),
+        held=Q.IsOnQuest,index=Q.GetLogIndexForQuestID,info=Q.GetInfo,paid=Q.IsQuestFlaggedCompleted,
+        disabled=Q.IsQuestDisabledForSession,failed=Q.IsFailed,entries=Q.GetNumQuestLogEntries,
+        get=M.GetUserWaypoint,has=M.HasUserWaypoint,set=M.SetUserWaypoint,drop=M.ClearUserWaypoint,
+        epoch=AT.GetSignedOverviewPinEpoch,revision=revision,updates=pickupReceipt.updates}
+    local ok,i=pcall(r.index,id)
+    r.absent=ok and plain(i) and (i==nil or i==0) and safe(r.held,id)==false
+        and safe(r.paid,id)==false and safe(r.disabled,id)==false
+    return r
+end
+function pickupReceipt.person(r)
+    return r and rawequal(r.owner,AT.char) and rawequal(r.db,AT.db) and r.db.enabled~=false
+        and rawequal(r.guidAPI,UnitGUID) and validName(r.guid) and safe(r.guidAPI,"player")==r.guid
+        and rawequal(r.sideAPI,UnitFactionGroup) and (r.side=="Alliance" or r.side=="Horde")
+        and safe(r.sideAPI,"player")==r.side
+end
+function pickupReceipt.read(r,g)
+    if safe(r.has)~=true then return end
+    local p=safe(r.get)
+    local v=field(p,"position")
+    local x,y=safe(field(v,"GetXY"),v)
+    if field(p,"uiMapID")==g.map and validPoint(x,y) then return x,y end
+end
+function pickupReceipt.owns(g)
+    local r=g.receipt
+    if not (r and r.written and r.id==g.id and g.owner==r.guid and pickupReceipt.person(r)
+        and safe(InCombatLockdown)==false and rawget(_G,"OpenMap")==nil and rawget(_G,"OpenMapAPI")==nil
+        and safe(AT.IsTownServiceWaypointAbsentForGuidePaint)==true and safe(AT.HasPriorityWaypoint,true)==false
+        and number(r.revision) and pickupReceipt.updates==r.updates+1) then return false end
+    local x,y=pickupReceipt.read(r,g)
+    local owner,epoch=safe(r.epoch)
+    local placement=field(owner,"placement")
+    return x~=nil and x==r.x and y==r.y and epoch==r.revision+1 and field(owner,"epoch")==epoch
+        and field(placement,"map")==g.map and field(placement,"x")==x and field(placement,"y")==y
+        and rawequal(field(owner,"owner"),r.owner) and rawequal(field(owner,"maps"),M)
+        and rawequal(field(owner,"get"),r.get) and rawequal(field(owner,"has"),r.has)
+        and rawequal(C_Map,M) and rawequal(r.epoch,AT.GetSignedOverviewPinEpoch)
+        and rawequal(r.get,M.GetUserWaypoint) and rawequal(r.has,M.HasUserWaypoint)
+        and rawequal(r.set,M.SetUserWaypoint) and rawequal(r.drop,M.ClearUserWaypoint)
+        and rawequal(trackedGiver,g) and rawequal(AT.char,r.owner) and pickupReceipt.updates==r.updates+1
+end
 local function stopGiver(clear)
     local previous=trackedGiver
+    local drop=previous and clear and previous.native and
+        (previous.receipt and safe(pickupReceipt.owns,previous) or not previous.receipt and sameWaypoint(previous))
+    if not rawequal(previous,trackedGiver) then return end
     trackedGiver=nil
-    if previous and clear and previous.native and sameWaypoint(previous) then safe(M and M.ClearUserWaypoint) end
+    if drop then safe(M and M.ClearUserWaypoint) end
     refreshRoute()
     if render then render() end
 end
@@ -7322,6 +7375,48 @@ local function journeyNavigation(q,allowAuto)
     if not automatic and positive(native) then return native==q.id and "active" or "other" end
     if not automatic and positive(nav) then return nav==q.id and "active" or "other" end
     return "available"
+end
+-- A log refresh may precede the native index or follow a missed
+-- QUEST_ACCEPTED. Require agreement on the exact visible row. History,
+-- an offer disappearing and a lone held bit are not acceptance.
+function pickupReceipt.accepted(g)
+    local r,id=g.receipt,g.id
+    if not (r and r.absent and r.id==id and g.owner==r.guid and rawequal(C_QuestLog,Q)
+        and rawequal(r.held,Q.IsOnQuest) and safe(r.held,id)==true and pickupReceipt.person(r)
+        and rawequal(r.index,Q.GetLogIndexForQuestID) and rawequal(r.info,Q.GetInfo)
+        and rawequal(r.entries,Q.GetNumQuestLogEntries) and rawequal(r.paid,Q.IsQuestFlaggedCompleted)
+        and rawequal(r.disabled,Q.IsQuestDisabledForSession) and rawequal(r.failed,Q.IsFailed)) then return end
+    local i=safe(r.index,id)
+    local total=safe(r.entries)
+    if not (positive(i) and i%1==0 and positive(total) and total%1==0 and i<=total and total<=512) then return end
+    local row=safe(r.info,i)
+    return field(row,"questID")==id and field(row,"isHeader")==false and field(row,"isHidden")==false
+        and safe(r.paid,id)==false and safe(r.disabled,id)==false and safe(r.failed,id)==false
+        and safe(r.index,id)==i and safe(r.held,id)==true and rawequal(Q,C_QuestLog)
+        and rawequal(g,trackedGiver) and rawequal(r.owner,AT.char)
+end
+-- The log may arrive before the existing deferred waypoint read.
+-- Never mint an owner here or carry the request into another placement.
+function pickupReceipt.consume(g,explicit)
+    local r=g.receipt
+    if g.native then
+        if safe(InCombatLockdown)~=false then return end
+        local owner,epoch=safe(r.epoch)
+        if r.written and number(r.revision) and pickupReceipt.updates==r.updates+1
+            and epoch==r.revision+1 and not field(owner,"placement") then
+            r.pending,r.explicit=epoch,explicit or r.explicit
+            return
+        end
+    end
+    stopGiver(true)
+end
+function AT.SettleGuidePickupPlacement(epoch)
+    local g=trackedGiver
+    local r=g and g.receipt
+    if not (r and r.pending and r.pending==epoch and not pickupReceipt.setting) then return end
+    local explicit=r.explicit
+    r.pending,r.explicit=nil,nil
+    if (explicit or pickupReceipt.accepted(g)) and safe(InCombatLockdown)==false then stopGiver(true) end
 end
 local function nativePickupWasAccepted(q)
     if safe(Q and Q.IsOnQuest,q)==true then return true end
@@ -8477,7 +8572,7 @@ function AT.ReadLevelGuideSearchForeignNativeForPaint(choice,owner,character,sid
         and type(a.make)=="function" and type(a.set)=="function") then return end
     local function stable()
         local om,api,mapWise=rawget(_G,"OpenMap"),rawget(_G,"OpenMapAPI"),rawget(_G,"MapWiseAPI")
-        return not settingWaypoint and trackedGiver==nil and type(db)=="table" and plain(db)
+        return not pickupReceipt.setting and trackedGiver==nil and type(db)=="table" and plain(db)
             and rawequal(db,AT.db) and plain(db.enabled) and db.enabled~=false
             and type(owner)=="table" and plain(owner) and rawequal(owner,AT.char)
             and plain(om) and om==nil and plain(api) and api==nil and plain(mapWise) and mapWise==nil
@@ -8598,7 +8693,7 @@ function AT.PinLevelGuideQuestSearchGiver(q,choice,owner,character,confirmation)
     local pointAPI=_G.UiMapPoint or _G.MapPoint
     local point=safe(pointAPI.CreateFromCoordinates,g.map,g.x,g.y)
     if not point then return "unsupported" end
-    settingWaypoint=true
+    pickupReceipt.setting=true
     safe(M.SetUserWaypoint,point)
     local placed=sameWaypoint(g)
     if placed then
@@ -8607,7 +8702,7 @@ function AT.PinLevelGuideQuestSearchGiver(q,choice,owner,character,confirmation)
             searchGet=M.GetUserWaypoint,searchHas=M.HasUserWaypoint}
         safe(C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint,true)
     end
-    settingWaypoint=nil
+    pickupReceipt.setting=nil
     if not placed then return "failed" end
     refreshRoute()
     return "pinned"
@@ -8680,7 +8775,10 @@ function AT.TrackLevelGuideGiver(q,localOnly,isDungeon)
     end
     if trackedGiver and trackedGiver.id==q.id then stopGiver(true);return true end
     if not g.pickup and giverWaypointBlock() then return false end
-    if trackedGiver and trackedGiver.native and sameWaypoint(trackedGiver) then safe(M and M.ClearUserWaypoint) end
+    if trackedGiver and trackedGiver.native and sameWaypoint(trackedGiver) then
+        if trackedGiver.receipt and not safe(pickupReceipt.owns,trackedGiver) then return false end
+        safe(M and M.ClearUserWaypoint)
+    end
     if g.pickup then
         trackedGiver={id=q.id,pickup=true,owner=safe(UnitGUID,"player")}
         if guide then
@@ -8694,26 +8792,34 @@ function AT.TrackLevelGuideGiver(q,localOnly,isDungeon)
     end
     local pointAPI=_G.UiMapPoint or _G.MapPoint
     local native
-    settingWaypoint=true
+    local receipt=pickupReceipt.begin(q)
+    pickupReceipt.setting=true
     if not localOnly and safe(M and M.CanSetUserWaypointOnMap,g.map)~=false then
         local point=safe(pointAPI and pointAPI.CreateFromCoordinates,g.map,g.x,g.y)
         if point and M and M.SetUserWaypoint then
-            safe(M.SetUserWaypoint,point)
+            local empty,prior
+            if receipt then empty,prior=pcall(receipt.get) end
+            local vacant=receipt and empty and plain(prior) and prior==nil and safe(receipt.has)==false
+            local written=pcall(M.SetUserWaypoint,point)
             native=sameWaypoint(g)
+            if native and written and vacant then
+                receipt.x,receipt.y=pickupReceipt.read(receipt,g)
+                receipt.written=receipt.x~=nil and abs(receipt.x-g.x)<.0000001 and abs(receipt.y-g.y)<.0000001
+            end
             if q.dungeonAlternative and safe(M.HasUserWaypoint)~=true then native=false end
             if native then safe(C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint,true) end
         end
     end
     -- A failed alternative pin must not turn into a local guide owner.
-    if q.dungeonAlternative and not native then settingWaypoint=nil;return false end
+    if q.dungeonAlternative and not native then pickupReceipt.setting=nil;return false end
     local owner=safe(UnitGUID,"player")
     trackedGiver={id=q.id,map=g.map,x=g.x,y=g.y,name=g.name,native=native,journey=localOnly==true,
-        owner=owner,
+        owner=owner,receipt=receipt,
         journeyDungeon=localOnly==true and isDungeon==true,
         journeyOwner=localOnly==true and owner or nil,
         object=not g.npc and positive(g.entity) and g.entity or nil,
         prior=safe(C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID)}
-    settingWaypoint=nil
+    pickupReceipt.setting=nil
     refreshRoute()
     if render then render() end
     return true
@@ -23336,6 +23442,7 @@ local function buildWindow()
         finishResize();menu:Hide();scaleMenu:Hide();optionsPanel:Hide();w:SetFrameStrata("FULLSCREEN_DIALOG");w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
     end)
     w:SetScript("OnEvent",function(_,event,qid,second)
+        if event=="USER_WAYPOINT_UPDATED" then pickupReceipt.updates=pickupReceipt.updates+1 end
         if AT.db and AT.db.enabled==false then return end
         -- Only these three player events are consumed here. Non-player
         -- faction updates otherwise requeue a census and discard a queued
@@ -23401,6 +23508,9 @@ local function buildWindow()
         end
         if event=="UNIT_LEVEL" and not w:HasGuideLevelChanged() then return end
         if event=="PLAYER_TARGET_CHANGED" or event=="PLAYER_REGEN_ENABLED" then
+            local g=trackedGiver
+            if event=="PLAYER_REGEN_ENABLED" and g and g.receipt and g.native
+                and not pickupReceipt.setting and safe(pickupReceipt.accepted,g) then pickupReceipt.consume(g) end
             if event=="PLAYER_REGEN_ENABLED" and w:IsVisible() and w.mode=="questSearch"
                 and not (w.batchView and w.batchView:IsShown()) and not w:HasQueuedGuideCensus()
                 and AT.db and AT.db.enabled~=false and searchPanel then
@@ -23751,7 +23861,7 @@ local function buildWindow()
             else accepted[qid]=nil end
         end
         local tracking=trackedGiver
-        if tracking and not settingWaypoint then
+        if tracking and not pickupReceipt.setting then
             if (event=="QUEST_ACCEPTED" and acceptedID==tracking.id)
                 or (event=="QUEST_TURNED_IN" and positive(qid) and qid==tracking.id) then
                 if tracking.native and tracking.questSearch then
@@ -23764,13 +23874,25 @@ local function buildWindow()
                         and rawequal(tracking.searchGet,M.GetUserWaypoint) and rawequal(tracking.searchHas,M.HasUserWaypoint)
                         and scope.guid==safe(UnitGUID,"player") and scope.faction==safe(UnitFactionGroup,"player")
                         and sameWaypoint(tracking)) then stopGiver(false) end
+                elseif tracking.native and tracking.receipt then pickupReceipt.consume(tracking,true)
                 else stopGiver(true) end
+            elseif tracking.receipt and event=="USER_WAYPOINT_UPDATED"
+                and pickupReceipt.updates>tracking.receipt.updates+1 and tracking.native then
+                -- Even identical coordinates can belong to a replacement.
+                stopGiver(false)
+            elseif tracking.receipt and (event=="QUEST_LOG_UPDATE" or event=="QUEST_QUERY_COMPLETE"
+                or event=="QUEST_POI_UPDATE" or event=="PLAYER_ENTERING_WORLD"
+                or event=="QUEST_WATCH_UPDATE" and positive(qid) and qid==tracking.id)
+                and safe(pickupReceipt.accepted,tracking) then
+                -- Leave the existing target resolver in charge of selection.
+                -- Combat can defer a native clear until the existing regen event.
+                pickupReceipt.consume(tracking)
             elseif not tracking.native and type(tracking.owner)=="string"
                 and tracking.owner==safe(UnitGUID,"player")
                 and (event=="QUEST_LOG_UPDATE" or event=="QUEST_POI_UPDATE" or event=="QUEST_QUERY_COMPLETE"
                     or event=="PLAYER_ENTERING_WORLD")
                 and (safe(Q and Q.IsQuestDisabledForSession,tracking.id)==true
-                    or event=="QUEST_LOG_UPDATE" and nativePickupWasAccepted(tracking.id)) then
+                    or not tracking.receipt and event=="QUEST_LOG_UPDATE" and nativePickupWasAccepted(tracking.id)) then
                 -- Browse can also highlight a recorded item pickup area. Retire
                 -- that exact route when the client withdraws it; never clear
                 -- a native/user waypoint or infer withdrawal from absent POIs.
@@ -23781,7 +23903,7 @@ local function buildWindow()
                 if positive(selected) and selected~=tracking.prior then stopGiver(false) end
             end
         end
-        if event=="USER_WAYPOINT_UPDATED" and not settingWaypoint and w.mode=="questSearch"
+        if event=="USER_WAYPOINT_UPDATED" and not pickupReceipt.setting and w.mode=="questSearch"
             and w:IsVisible() and not (batchView and batchView:IsShown())
             and not w:HasQueuedGuideCensus() and searchPanel then
             safe(searchPanel.RefreshReadableForeignNativePin,searchPanel,w,w.result)

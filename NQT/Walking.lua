@@ -4908,6 +4908,7 @@ function AT.RevokeStationaryNativePinHold(explicit)
         local ok,err=pcall(run)
         if rawequal(nativePlacementPending,token) then nativePlacementPending=nil end
         if not ok then error(err,0) end
+        if token.epoch==nativePinPlacementRevision then safe(AT.SettleGuidePickupPlacement,token.epoch) end
     end
 end
 
