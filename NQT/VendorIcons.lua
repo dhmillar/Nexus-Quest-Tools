@@ -202,18 +202,23 @@ local function syncVendorPoll()
         eventFrame:SetScript("OnUpdate",want and pollVisible or nil)
     end
 end
+local duplicateKeys={SoftTargetLowPriorityIcons="duplicateQuestIconLease",SoftTargetIconInteract="duplicateInteractIconLease"}
 local function syncVendorEvents()
     if not eventFrame then return end
     local want=active()
     for _,event in ipairs(vendorEvents) do setVendorEvent(event,want) end
     local d=AT.db
-    local pending=d and (d.vendorWorldCaptionLease or d.vendorNameplateLease or d.duplicateQuestIconLease)
-    -- The Blizzard low-priority interaction icon must be reconciled even
+    local pending=d and (d.vendorWorldCaptionLease or d.vendorNameplateLease or d.duplicateQuestIconLease or d.duplicateInteractIconLease)
+    -- The Blizzard secondary interaction icons must be reconciled even
     -- when no vendor overlay is present.
     local get=C_CVar and C_CVar.GetCVar or GetCVar
-    local duplicateValue=safe(get,"SoftTargetLowPriorityIcons")
-    local duplicateSupported=d and d.enabled~=false
-        and (duplicateValue=="0" or duplicateValue=="1")
+    local duplicateSupported=false
+    if d and d.enabled~=false then
+        for key in pairs(duplicateKeys) do
+            local value=safe(get,key)
+            if plain(value) and (value=="0" or value=="1") then duplicateSupported=true end
+        end
+    end
     setVendorEvent("PLAYER_ENTERING_WORLD",want or duplicateSupported or pending)
     setVendorEvent("PLAYER_REGEN_ENABLED",want or pending or duplicateSupported or clickInUse>0)
     setVendorEvent("CVAR_UPDATE",duplicateSupported)
@@ -225,7 +230,7 @@ local cvarKeys={"nameplateShowFriendlyNpcs","nameplateShowFriends"}
 local worldCaptionKeys={"UnitNameFriendlySpecialNPCName","UnitNameInteractiveNPC"}
 local worldOwned={}
 local ownedKeys,applying={},false
-local duplicateEventSpent=false
+local duplicateEventSpent={}
 local function replaceWorldCaptions()
     local get=C_CVar and C_CVar.GetCVar or GetCVar
     return compactActive() and AT.db.vendorIconsExpandNPCs==true
@@ -240,20 +245,21 @@ local function syncAvailability()
     local want=active() and db.vendorIconsExpandNPCs==true and safe(IsInInstance)~=true
     local lease=type(db.vendorNameplateLease)=="table" and db.vendorNameplateLease or {}
     applying=true
-    -- Blizzard's native low-priority interaction icon duplicates existing
-    -- quest/loot effects. Suppress only that optional second icon, not the
-    -- stock quest effects, interaction binding, or other soft-target icons.
-    local duplicateKey="SoftTargetLowPriorityIcons"
-    local duplicateValue=safe(get,duplicateKey)
+    -- The native nameplate soft-interaction cursor can independently draw a
+    -- second quest glyph. Lease only those two cursor options; preserve the
+    -- normal world quest effects, interaction binding and friend/enemy icons.
     local suppressDuplicates=db.enabled~=false
-    if suppressDuplicates and duplicateValue=="1" then
-        safe(set,duplicateKey,"0")
-        if safe(get,duplicateKey)=="0" then db.duplicateQuestIconLease=true end
-    elseif not suppressDuplicates and db.duplicateQuestIconLease==true then
-        if duplicateValue=="0" then
-            safe(set,duplicateKey,"1")
-            if safe(get,duplicateKey)=="1" then db.duplicateQuestIconLease=nil end
-        elseif duplicateValue=="1" then db.duplicateQuestIconLease=nil end
+    for key,field in pairs(duplicateKeys) do
+        local value=safe(get,key)
+        if plain(value) and suppressDuplicates and value=="1" then
+            safe(set,key,"0")
+            if safe(get,key)=="0" then db[field]=true end
+        elseif plain(value) and not suppressDuplicates and db[field]==true then
+            if value=="0" then
+                safe(set,key,"1")
+                if safe(get,key)=="1" then db[field]=nil end
+            elseif value=="1" then db[field]=nil end
+        end
     end
     for _,key in ipairs(cvarKeys) do
         local value=safe(get,key)
@@ -1557,15 +1563,17 @@ function AT.InitVendorIcons()
         if event=="NAME_PLATE_UNIT_ADDED" then added(token)
         elseif event=="NAME_PLATE_UNIT_REMOVED" and tokenOK(token) then clear(token)
         elseif event=="PLAYER_ENTERING_WORLD" then
-            duplicateEventSpent=false;questMarkers=nil;AT.RefreshVendorIcons()
+            duplicateEventSpent={};questMarkers=nil;AT.RefreshVendorIcons()
         elseif event=="CVAR_UPDATE" then
             -- Some nameplate addons load their interaction preference
             -- after NQT. Reconcile it once per world entry, not a CVar war.
-            if not applying and not duplicateEventSpent and plain(token) and type(token)=="string"
-                and token:lower()=="softtargetlowpriorityicons" then
+            if not applying and plain(token) and type(token)=="string" then
                 local get=C_CVar and C_CVar.GetCVar or GetCVar
-                if safe(get,"SoftTargetLowPriorityIcons")=="1" and safe(InCombatLockdown)~=true then
-                    duplicateEventSpent=true;syncAvailability()
+                for key in pairs(duplicateKeys) do
+                    if token:lower()==key:lower() and not duplicateEventSpent[key]
+                        and safe(get,key)=="1" and safe(InCombatLockdown)~=true then
+                        duplicateEventSpent[key]=true;syncAvailability()
+                    end
                 end
             end
         elseif event=="MERCHANT_SHOW" then observeMerchant()

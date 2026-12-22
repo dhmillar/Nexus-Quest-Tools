@@ -119,7 +119,7 @@ if not install() and type(CreateFrame) == "function" then
 end
 
 -- Outdoor objective context, exact native quest/objective/creature IDs only.
--- Safe sidecar marker: never recolor or hook Blizzard's protected nameplate,
+-- Tooltip-only context: never recolor or hook Blizzard's protected nameplate,
 -- install a click, select a unit, activate a macro or alter the objective.
 do
     local active,frame,hooked,indexedMap
@@ -288,30 +288,11 @@ do
         end
     end
     local function paint(plate,unit,validMap)
+        -- Quest objectives remain in the tooltip. Never add a second quest
+        -- punctuation glyph over a stock NPC/nameplate.
         if not plate or not readable(plate) then return end
         local mark=plates[plate]
-        local id=active and validMap and (next(byNPC) or next(lootByNPC) or next(listedByNPC)) and npc(unit)
-        local listed=id and listedByNPC[id]
-        -- This uses the same exact current item evidence as the world hover,
-        -- not a sample or probability. Require the actual hostile creature's
-        -- readable identity; never color the stock nameplate or health bar.
-        local exactListed=listed and read(UnitIsPlayer,unit)==false
-            and plain(read(UnitName,unit))==listed.name
-        local shouldShow=id and (byNPC[id]~=nil or
-            lootByNPC[id]~=nil and indexedLootMode==lootMode() or exactListed)
-        if shouldShow and not mark then
-            local ok,badge=pcall(function()
-                local hint=plate:CreateFontString(nil,"OVERLAY","GameFontNormal")
-                hint:SetPoint("LEFT",plate,"RIGHT",3,0)
-                hint:SetTextColor(1,.49,.10)
-                hint:SetText("!")
-                return hint
-            end)
-            if ok then mark=badge;plates[plate]=mark end
-        end
-        if mark then
-            if shouldShow then read(mark.Show,mark) else read(mark.Hide,mark) end
-        end
+        if mark then read(mark.Hide,mark) end
     end
     local function refreshPlates()
         units={}
