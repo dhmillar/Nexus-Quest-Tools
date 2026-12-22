@@ -369,13 +369,15 @@ local function hide()
 end
 
 local function rotateEnabled()
+    local uncertain
     if C_Minimap and C_Minimap.IsRotateMinimapIgnored then
         local ok,ignored=pcall(C_Minimap.IsRotateMinimapIgnored)
         if ok and ordinary(ignored) and ignored==true then return false end
+        uncertain=not ok or not ordinary(ignored) or type(ignored)~="boolean"
     end
-    if C_CVar and C_CVar.GetCVarBool then return call(C_CVar.GetCVarBool,"rotateMinimap") end
-    if GetCVarBool then return call(GetCVarBool,"rotateMinimap") end
-    return false
+    if C_CVar and C_CVar.GetCVarBool then return call(C_CVar.GetCVarBool,"rotateMinimap"),uncertain end
+    if GetCVarBool then return call(GetCVarBool,"rotateMinimap"),uncertain end
+    return false,uncertain
 end
 
 -- Build-71139 signed unstacked outdoor staging cell (component 979).
@@ -1609,7 +1611,7 @@ local function data(quest,diagnostic)
         w,h,metrics,metricMap,metricX,metricY=manualMapMetrics(playerMap,px,py)
     end
     if not (frac(px, py) and (px ~= 0 or py ~= 0) and finite(w) and finite(h) and w > 0 and h > 0) then return end
-    local rotating = rotateEnabled()
+    local rotating,uncertainRotation = rotateEnabled()
     local minimapProjection=ordinary(rotating) and type(rotating)=="boolean"
     local heading = 0
     if minimapProjection and rotating then
@@ -1691,6 +1693,7 @@ local function data(quest,diagnostic)
             path,why=nil,"position"
         end
     end
+    if path and path.sw71542 and uncertainRotation then minimapProjection=false end
     return {quest=quest, origin=origin, w=w, h=h, cosine=math.cos(heading), sine=math.sin(heading),
         path=path, selected=original or selected, reason=why, minimapProjection=minimapProjection,
         exactObjectPoint=selectionSource=="nearby" and exactObjectPoint==true and not (scopeWaypoint
@@ -3461,7 +3464,7 @@ local function makeMeter()
     meter=labelFrame
 end
 
-viewYards=function()
+viewYards=function(strict)
     if C_Minimap and C_Minimap.GetViewRadius then
         local ok,yards=pcall(C_Minimap.GetViewRadius)
         if ok and finite(yards) and yards>0 then return yards end
@@ -3470,7 +3473,7 @@ viewYards=function()
         -- Suppress only minimap geometry; the world route remains usable.
         return
     end
-    return previewYards
+    if not strict then return previewYards end
 end
 
 local function steadyStatus(status,map)
@@ -3888,7 +3891,43 @@ function swNotice.watchBoarding(on)
     swNotice.boarding=on
     local change=on and observer.RegisterEvent or observer.UnregisterEvent
     call(change,observer,"PLAYER_CONTROL_LOST")
+    call(change,observer,"MINIMAP_UPDATE_ZOOM")
     if not watchingVehicleExit then call(change,observer,"UNIT_ENTERED_VEHICLE") end
+end
+-- Only subscribed for a certified route. Let a queued focus event
+-- own its refresh. Never scale cached pixels.
+function swNotice.zoom()
+    if swNotice.boarding and not refreshing and routeStatus=="routed" and currentPath
+        and currentPath.sw71542 and mapRoute and rawequal(mapRoute.path,currentPath) then
+        hide()
+        if not eventPending then AT.RefreshQuestRoute() end
+    end
+end
+-- Use only a readable native replacement. Move our own two frames
+-- together and reuse their lines. A failed move stays hidden for retry.
+function swNotice.bind(host)
+    local kind=call(host.GetObjectType,host)
+    if not (ordinary(kind) and kind=="Minimap" and call(host.IsForbidden,host)==false
+        and call(InCombatLockdown)==false) then return end
+    local level=call(host.GetFrameLevel,host)
+    if not finite(level) then return end
+    frame.nqtHost=nil
+    frame:ClearAllPoints()
+    frame:SetParent(host)
+    frame:SetAllPoints(host)
+    frame:SetFrameLevel(level+1)
+    if meter then
+        meter:ClearAllPoints()
+        meter:SetParent(host)
+        meter:SetPoint("BOTTOM",host,"BOTTOM",0,5)
+        meter:SetFrameLevel(level+12)
+        meter.atOffset=5
+    end
+    if rawequal(host,Minimap) and rawequal(frame:GetParent(),host)
+        and (not meter or rawequal(meter:GetParent(),host)) then
+        frame.nqtHost=host
+        return true
+    end
 end
 function swNotice.board(event,unit)
     if not (swNotice.boarding and routeStatus=="routed" and currentPath and currentPath.sw71542
@@ -4169,7 +4208,7 @@ local function draw(diagnostic)
     if arrival and (arrival.quest~=d.quest or arrival.map~=d.origin.map) then arrival=nil end
     local width,height=call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap)
     local minimapScale,xLimit,yLimit,minimapMask
-    if d.minimapProjection then minimapScale,xLimit,yLimit,minimapMask=minimapBounds(width,height,viewYards()) end
+    if d.minimapProjection then minimapScale,xLimit,yLimit,minimapMask=minimapBounds(width,height,viewYards(d.path and d.path.sw71542)) end
     -- No verified route means no geometry.
     if not d.path then
         worldRetread=nil
@@ -4195,6 +4234,11 @@ local function draw(diagnostic)
         painted,currentPath,routeStatus=nil,nil,"sw_stale"
         hide()
         return
+    end
+    if d.path.sw71542 and not rawequal(frame.nqtHost,Minimap) then
+        hide()
+        if meter then meter:Hide() end
+        if call(swNotice.bind,Minimap)~=true then minimapScale=nil end
     end
     local count,routeWait=walk(d,minimapScale,xLimit,yLimit,minimapMask)
     if routeWait=="projection" then
@@ -4407,7 +4451,8 @@ refresh=function(periodic,diagnostic)
         if frame then frame:SetAlpha(mute and 0 or 1) end
         if meter then meter:SetAlpha(mute and 0 or 1) end
     end
-    pcall(drawMeter,yards,estimated,direct,nearUnverified,blockedUnverified)
+    if meter and frame and currentPath and currentPath.sw71542 and not rawequal(frame.nqtHost,Minimap) then call(meter.Hide,meter)
+    else pcall(drawMeter,yards,estimated,direct,nearUnverified,blockedUnverified) end
     pcall(updateStockQuestArrow)
     -- Share one same-pulse visibility read. Only terminal idle consumers
     -- can omit their otherwise unused quest fallback, not their pin reads.
@@ -5803,6 +5848,7 @@ local function ensureRouteArt()
             overlay:EnableMouse(false)
             overlay:SetFrameLevel(Minimap:GetFrameLevel()+1)
             frame,lines=overlay,{}
+            frame.nqtHost=Minimap
             pcall(makeMeter)
         else overlay:Hide() end
     end
@@ -6050,6 +6096,7 @@ function AT.InitQuestRoute()
     local function onEvent(_,event,questID,nextMap)
         if event=="ADDON_LOADED" or event=="PLAYER_ENTERING_WORLD" then return selectedTaxiEvents.frameReady() end
         local sw=selectedTaxiEvents.sw
+        if event=="MINIMAP_UPDATE_ZOOM" then return sw.zoom() end
         if event=="PLAYER_CONTROL_LOST" or event=="UNIT_ENTERED_VEHICLE" and sw.boarding then
             return sw.board(event,questID)
         end
