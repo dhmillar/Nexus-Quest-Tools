@@ -753,7 +753,7 @@ local function rowCopy(x)
         factionLabel=identity and identity[1]==x.title and identity[2] or nil, variantLabel=x.source=="catalog" and AT.GetQuestCatalogVariantLabel(x.id,x.title) or nil}
 end
 local searchSnapshotValid,searchListProgress,searchEarnedLedger
-function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantXP)
+function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantXP,checkVisible)
     local c=build()
     if not plain(query) or type(query)~="string" then query="" end
     local input=query:sub(1,160):gsub("^%s+",""):gsub("%s+$","")
@@ -900,6 +900,27 @@ function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantX
     local recorded=rewardRows and countProgress and searchEarnedLedger(snapshot.owner,snapshot.guid)
     local paidCandidates
     if countProgress then
+        -- An otherwise readable bulk packet can omit a completed quest.
+        -- Check only a whole small visible primary filter, never the catalog
+        -- or passive dungeon associations. Keep native bulk evidence intact.
+        local focused=evidenceAvailable and snapshot.typedOpenLog==true and input~="" and offset==0
+            and total>0 and total<=8 and total==primaryTotal and #found==total and call(checkVisible)==true
+        if focused then
+            local api=C_QuestLog
+            for _,row in ipairs(found) do
+                local q=row.id
+                if row.source=="catalog" and not (snapshot.logged[q] or snapshot.completed[q] or snapshot.status[q]
+                    or field(snapshot.hiddenLogged,q) or field(field(snapshot.owner,"levelGuideTurnIns"),q)) then
+                    local flag=call(api and api.IsQuestFlaggedCompleted,q)
+                    if flag~=true and call(_G.IsQuestFlaggedCompleted,q)==true then flag=true end
+                    local state="unknown"
+                    if flag==false then state="not_completed"
+                    elseif flag==true and call(api and api.IsOnQuest,q)==false and call(api.IsRepeatableQuest,q)==false
+                        and (not api.IsQuestReplayable or call(api.IsQuestReplayable,q)==false) then state="completed" end
+                    if rawequal(api,C_QuestLog) and searchSnapshotValid(snapshot) then snapshot.status[q]=state end
+                end
+            end
+        end
         -- Check only the displayed rows (or a small, focused filter) when
         -- the client cannot deliver bulk history. Never flag thousands of
         -- quests just because the search box changed.
@@ -938,7 +959,7 @@ function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantX
     end
     return {rows=found,total=total,zones=zones,catalogCount=#c.ordered,
         completedCount=countProgress and complete or nil,
-        completionComplete=total==0 or countProgress and (evidenceAvailable or checked==total) or false,
+        completionComplete=total==0 or countProgress and checked==total or false,
         matchedIDs=wantXP and matched or nil,matchedXPRows=rewardRows,matchedEdges=relevantEdges,paidCandidates=paidCandidates,
         exactMatchID=offset==0 and bands[1][1] and bands[1][1].id or nil}
 end

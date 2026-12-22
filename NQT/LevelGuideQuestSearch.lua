@@ -2370,6 +2370,18 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             and idOf(scope.level) and scope.level==result.level and idOf(scope.rawMapID)
             and scope.rawMapID==result.rawPlayerMap and scope.rawMapID==result.currentMap then return scope end
     end
+    local function currentFilterScene(self)
+        local result=self.guideXPSource
+        local stamp=tab(result) and tab(result.levelingOfferIdentity)
+        local version,build=invoke(GetBuildInfo)
+        if s(version)=="1.60.1" and (s(build)=="71542" or idOf(build)==71542)
+            and stamp and stamp.owner==self.owner and self.owner==AT.char and s(self.character)
+            and stamp.guid==self.character and stamp.guid==s(invoke(UnitGUID,"player"))
+            and (stamp.faction=="Alliance" or stamp.faction=="Horde") and stamp.faction==s(invoke(UnitFactionGroup,"player"))
+            and idOf(stamp.level) and stamp.level==result.level and stamp.level==idOf(invoke(UnitLevel,"player"))
+            and idOf(stamp.rawMapID) and stamp.rawMapID==result.rawPlayerMap
+            and stamp.rawMapID==idOf(invoke(C_Map and C_Map.GetBestMapForUnit,"player")) then return stamp end
+    end
     function pane:RefreshResults()
         if self.leftMode~="search" or not self.leftW or not (pane:IsShown() and absolute(pane)) then return end
         local q=trim(search:GetText() or "")
@@ -2387,7 +2399,8 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         if self.cachedResults and self.cachedResults.q==q and self.cachedResults.zone==self.zone
             and self.cachedResults.offset==self.resultOffset and self.cachedResults.limit==self.resultCap then data=self.cachedResults.data
         elseif type(AT.QueryLevelGuideQuestSearch)=="function" then
-            data=tab(invoke(AT.QueryLevelGuideQuestSearch,q,self.zone,self.resultOffset,self.resultCap,self.resultProgress,true))
+            data=tab(invoke(AT.QueryLevelGuideQuestSearch,q,self.zone,self.resultOffset,self.resultCap,self.resultProgress,true,
+                function()return currentFilterScene(self)~=nil end))
             if data then self.cachedResults={q=q,zone=self.zone,offset=self.resultOffset,limit=self.resultCap,data=data} end
         end
         if not data then err="Quest catalog not available yet." end
@@ -2573,6 +2586,13 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         resultsNav:SetText(#picks>0 and ("%d–%d of %d"):format(self.resultOffset+1,self.resultOffset+#picks,self.resultTotal) or "0 results")
         available(previous,self.resultOffset>0);available(nextPage,self.resultOffset+self.resultCap<self.resultTotal)
         if zoneMenu:IsShown() then self:PaintZones() end
+        -- Bind the shared header to exactly the rows the player could see.
+        local shown=self.shownRewardFilter
+        if shown and q~="" and total>0 and total<=8 and total==#picks and self.resultOffset==0
+            and progress and progress.typedOpenLog and not self.paidFilterStats then
+            local scene=currentFilterScene(self)
+            if scene then shown.compact={scene=scene,rows=picks} end
+        end
         -- The visible filter, not the catalogue, is the receipt. Every
         -- match must have been both sampled by Search and drawn here.
         local total=self.resultTotal
@@ -2615,6 +2635,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         -- A catalog result shows the beginning of its connected chain.
         -- A full-chain row keeps its viewport unless it moves out of view.
         if not branch then self:ShowLeftTab("map") else self:RefreshResults() end
+        self:RefreshMapCompletion()
     end
     function pane:UpdateChainView()
         self.chainView=self.fullChain and projectTree(self.tree,self.expandedBranches) or requiredTree(self.tree,self.selected)
@@ -3132,6 +3153,53 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             if receipt and receipt.held then receipt.paid=true end
         end
     end
+    local function explicitFalse(fn,id)
+        local answer=invoke(fn,id)
+        return payload(answer,"boolean") and answer==false
+    end
+    function pane:RefreshMapCompletion()
+        -- No hidden list refresh or second census. The selected chain must
+        -- independently cover every drawn ID in this exact filter.
+        local shown=self.shownRewardFilter
+        local c=shown and shown.compact
+        local progress=self.treeXPSnapshot
+        if not (c and self.leftMode=="map" and not self.paidFilterStats and absolute(catalogStats)
+            and self.resultOffset==0 and #c.rows==self.resultTotal and self.resultTotal<=self.resultCap
+            and shown.query==trim(search:GetText() or "") and shown.zone==self.zone
+            and self.tree and self.treeQuest==self.selected and self.treeRevision==self.progressRevision
+            and progress and progress.typedOpenLog
+            and progress.owner==self.owner and progress.guid==self.character and progress~=c.last) then return end
+        local scene=currentFilterScene(self)
+        if not scene or scene.owner~=c.scene.owner or scene.guid~=c.scene.guid or scene.faction~=c.scene.faction
+            or scene.level~=c.scene.level or scene.rawMapID~=c.scene.rawMapID then return end
+        local selected,complete,count=false,true,0
+        for i,row in ipairs(c.rows) do
+            local node=self.tree.rows[self.tree.index[row.id]]
+            if not (rows[i] and rows[i].quest==row and row.source=="catalog" and not row.currentPaidRepeat
+                and node and node.title==row.title and node.id==row.id) then return end
+            if row==self.selectedRow and row.id==self.selected then selected=true end
+            if node.state=="completed" then
+                if progress.logged[row.id] then return end
+                if not (progress.completed[row.id] or tab(self.owner.levelGuideTurnIns) and self.owner.levelGuideTurnIns[row.id]==true) then
+                    local api=C_QuestLog
+                    if progress.status[row.id]~="completed" or not api or not explicitFalse(api.IsOnQuest,row.id)
+                        or not explicitFalse(api.IsRepeatableQuest,row.id)
+                        or api.IsQuestReplayable and not explicitFalse(api.IsQuestReplayable,row.id) then return end
+                end
+                count=count+1
+            elseif node.state=="unknown" then complete=false end
+        end
+        if not selected then return end
+        local earned=invoke(AT.SummarizeLevelGuideQuestSearchEarned,c.rows,progress)
+        if not (earned and earned.total==#c.rows and earned.completed==count) then return end
+        c.last=progress
+        -- This build has no supported remaining-XP forecast in Quest Search.
+        self:PaintFilterStats(#c.rows,count,complete,earned,nil)
+        self.shownRewardFilter.compact=c
+        if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(catalogStats) then
+            tip(catalogStats,"Current quest filter",self.resultXPFootnote)
+        end
+    end
     function pane:RefreshPaidFilterStats()
         local stats=self:CurrentPaidFilterStats()
         if not stats then return end
@@ -3293,6 +3361,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             end
         end
         self:RefreshResults();self:RefreshTree(false,nil,nil,exact);self:RefreshPaidFilterStats()
+        self:RefreshMapCompletion()
         if exact and (exact.paid or exact.aggregate) and exact.unheld==2 and self.treeRevision==exactRevision then
             local snapshot=self.treeXPSnapshot
             local tree=self.tree
