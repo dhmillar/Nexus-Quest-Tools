@@ -1,257 +1,133 @@
---- a/NQT/Transit.lua
-+++ b/NQT/Transit.lua
-@@ -321,7 +321,7 @@
-         local chain,rides=field(row,"chain"),field(row,"rides")
-         if positiveID(land) and field(row,"pooled")==true and positiveID(rides)
-             and type(chain)=="string" and #chain>0 and #chain<=1024 then
--            samples[land]={row=row,chain=chain,rides=rides}
-+            samples[land]={row=row,chain=chain,rides=rides,seconds=field(row,"seconds")}
-         end
-     end
-     return samples
-@@ -345,8 +345,31 @@
-         UnitOnTaxi,InCombatLockdown,UnitInVehicle,UnitIsDeadOrGhost,TaxiFrame.IsVisible,issecretvalue,
-         AT.IsKnownCrossingCapital,AT.GetTravelAdvicePoints)
- end
-+-- A city-only opening is not a flight list. Remember just a single
-+-- corroborated current master while waiting for the existing parent retry.
-+local function cityMaster(result,origin,state)
-+    if not stormwindSamples or result.id~=2 or result.map~=1453 or origin.map~=1453
-+        or not result.isStop or #result.rows~=1 or #result.land~=0 or buildEpoch()~="71542"
-+        or not taxiFlag(GetBuildInfo,"1.60.1") or not taxiFlag(UnitFactionGroup,"Alliance","player")
-+        or field(result.info,"mapID")~=1453 or field(result.info,"parentMapID")~=1415
-+        or field(result.info,"mapType")~=3 or not taxiFlag(TaxiFrame and TaxiFrame.IsVisible,true,TaxiFrame)
-+        or OpenMap~=nil or OpenMapAPI~=nil or MapWiseAPI~=nil then return end
-+    local row=result.rows[1]
-+    local slot=field(row,"slotIndex")
-+    local p=result.current
-+    local gap=distance(origin,p)
-+    if not positiveID(slot) or slot>512 or not gap or gap>40 or field(row,"state")~=state.Current
-+        or not taxiFlag(TaxiNodeGetType,"CURRENT",slot) or not taxiFlag(TaxiNodeName,p.name,slot) then return end
-+    local places,duplicates=discovered(result.map,true,1024)
-+    local master=places[result.id]
-+    if not master or not duplicates or duplicates[result.id] or master.name~=p.name
-+        or (distance(master,p) or math.huge)>.10 then return end
-+    local w,x,y=fromMap(p.map,p)
-+    if w==0 then return {point=p,slot=slot,x=x,y=y} end
-+end
- local function capture()
-     liveBoard=nil
-+    local city,emptyParent
-     if not transitEnabled() then return false end
-     local state=Enum and Enum.FlightPathState
-     local m=C_Map
-@@ -419,6 +442,11 @@
-             else for _,id in ipairs(contents) do if id~=current.id then land[#land+1]=id end end end
-             result={id=current.id,map=map,land=land,current=current,isStop=currentIsStop,rows=rows,info=mapInfo}
-         end
-+        if result and result.map==1453 and result.id==2 and map==1453 then
-+            city=safe(cityMaster,result,origin,state)
-+        elseif city and map==1415 and field(mapInfo,"mapID")==1415 and field(mapInfo,"mapType")==2 then
-+            emptyParent=ordinary(rows) and (rows==nil or type(rows)=="table" and next(rows)==nil)
-+        end
-         map=field(mapInfo,"parentMapID")
-     end
-     if not result then return false end
-@@ -448,11 +476,19 @@
-                         terminalEpoch=not scoped and num(epoch) and epoch or nil,openScope=scoped or nil,
-                         swReaders=stormwindSamples and not scoped and result.id==2 and result.map==1415
-                             and buildEpoch()=="71542" and safe(stormwindBoardReaders) or nil}
-+                    if city and emptyParent and result.map==1453 and not scoped and world==0 and num(epoch) then
-+                        local owner=safe(AT.GetSignedOverviewPinEpoch)
-+                        if owner and owner.epoch==epoch and epoch>0 and rawequal(owner.owner,AT.char) then
-+                            manualBoardOpening.city=city
-+                            manualBoardOpening.pinOwner=owner
-+                            manualBoardOpening.swReaders=safe(stormwindBoardReaders)
-+                        end
-+                    end
-                 end
+--- a/NQT/Quests.lua
++++ b/NQT/Quests.lua
+@@ -1236,6 +1236,10 @@
+                 and (selected==0 and nav==nil or auto and nav==id and kind=="nearby") then
+                 guide={id=id,epoch=epoch,char=AT.char,db=AT.db,nonce={},
+                     selected=S.GetSuperTrackedQuestID,tracking=S.IsSuperTrackingQuest,
++                    best=M.GetBestMapForUnit,has=M.HasUserWaypoint,get=M.GetUserWaypoint,
++                    clock=GetTime,guid=call(UnitGUID,"player"),generation=AT.GetSignedOverviewPinEpoch,
++                    pose=UnitPosition,position=M.GetPlayerMapPosition,side=UnitFactionGroup,
++                    on=Q.IsOnQuest,ready=Q.ReadyForTurnIn,failed=Q.IsFailed,
+                     goal=Q.GetNextWaypoint,point=Q.GetNextWaypointForMap,objectives=Q.GetQuestObjectives}
              end
          end
+@@ -1245,8 +1249,9 @@
      end
--    liveBoard={id=result.id,map=result.map,generation=openGeneration,known=known,
-+    liveBoard={id=result.id,map=result.map,generation=openGeneration,known=known,city=city,
-         faction=safe(UnitFactionGroup,"player"),character=AT.char,build=buildEpoch(),alternative=alternative}
-     safe(AT.InvalidateTravelAdvice)
-     return true
-@@ -3536,6 +3572,15 @@
-         or faction.Alliance==faction.Horde or faction.Alliance==faction.Neutral or faction.Horde==faction.Neutral then return end
-     local snapshot=currentTaxiSnapshot()
-     if not snapshot or snapshot.alternate or snapshot.map~=1415 or snapshot.board~=2 then return end
-+    local initial=receipt.city
-+    if initial then
-+        local active=board.city
-+        if not active or not rawequal(owner,receipt.pinOwner) or active.slot~=initial.slot
-+            or snapshot.slots[board.id]~=initial.slot
-+            or (active.x-initial.x)^2+(active.y-initial.y)^2>.10^2
-+            or not sameTaxiPose(initial.point,active.point,0,receipt.bodyX,receipt.bodyY)
-+            or not sameTaxiPose(initial.point,snapshot.current,0,receipt.bodyX,receipt.bodyY) then return end
-+    end
-     local choice=flightAdvice(origin,goal,true,snapshot)
-     if not choice or choice.stage~="choose_flight" or choice.board.id~=board.id then return end
-     local land=choice.land.id
-@@ -3567,12 +3612,45 @@
-     local G,H=contains(goal)
-     local L,M=contains(choice.land)
-     if G~=gx or H~=gy or L~=lx or M~=ly or not current() or record(land)~=expected then return end
-+    if initial then
-+        -- This receipt can refresh only the exact independently read slot.
-+        -- A subsequent negative cue, even on the same screen, revokes it.
-+        local proof=receipt.flight
-+        if not proof then
-+            local sample=stormwindSamples[land]
-+            local function valid()
-+                if not rawequal(manualBoardOpening,receipt) or receipt.generation~=openGeneration
-+                    or not transitEnabled() or not rawequal(receipt.character,AT.char)
-+                    or OpenMap~=nil or OpenMapAPI~=nil or MapWiseAPI~=nil or AT.char.townServicePin
-+                    or buildEpoch()~="71542" or not taxiFlag(GetBuildInfo,"1.60.1") then return end
-+                local list=stormwindBoardReaders()
-+                if not list then return end
-+                for k,v in pairs(receipt.swReaders) do if not rawequal(v,list[k]) then return end end
-+                local raw=AT.GetNativeUserWaypoint()
-+                local active,e=AT.GetSignedOverviewPinEpoch()
-+                return rawequal(active,owner) and e==epoch and checkedPoint(raw)
-+                    and raw.map==receipt.map and raw.x==receipt.x and raw.y==receipt.y
-+                    and taxiFlag(m.HasUserWaypoint,true) and record(land)==expected
-+                    and num(sample.seconds) and field(sample.row,"seconds")==sample.seconds
+ end
+ -- The manual owner slot already expires on release, removal, replacement
+--- and disable. Losing native corroboration permanently retires this click.
+-function AT.ReadGuideObjectiveFocus(id)
++-- and disable. A brief nil player chart can suspend an already routed
++-- click, never create one. No token is returned without current map proof.
++function AT.ReadGuideObjectiveFocus(id,prior)
+     local r=manualFromMap
+     if type(r)~="table" or r.id~=id then return end
+     local owner,epoch=call(AT.GetSignedOverviewPinEpoch)
+@@ -1259,8 +1264,36 @@
+         and ordinary(owner) and owner==nil and finite(epoch) and epoch==r.epoch
+         and getSuper()==id and call(S and S.IsSuperTrackingQuest)==true
+         and call(Q and Q.IsOnQuest,id)==true and call(Q.ReadyForTurnIn,id)==false and call(Q.IsFailed,id)==false
+-        and call(M and M.GetBestMapForUnit,"player")==1453
+-        and manualFromMap==r then return r.nonce end
++        and manualFromMap==r then
++        local ok,map=pcall(M.GetBestMapForUnit,"player")
++        if ok and ordinary(map) and manualFromMap==r then
++            if map==1453 and not r.gap then return r.nonce end
++            -- The observer can name the exact click from the last certified
++            -- path. A different chart, reader error or stale epoch ends it.
++            if (map==nil and (r.gap or rawequal(prior,r.nonce)) or map==1453 and r.gap)
++                and rawequal(r.best,M.GetBestMapForUnit) and rawequal(r.clock,GetTime)
++                and rawequal(r.generation,AT.GetSignedOverviewPinEpoch)
++                and rawequal(r.pose,UnitPosition) and rawequal(r.position,M.GetPlayerMapPosition)
++                and rawequal(r.side,UnitFactionGroup) and rawequal(r.on,Q.IsOnQuest)
++                and rawequal(r.ready,Q.ReadyForTurnIn) and rawequal(r.failed,Q.IsFailed)
++                and rawequal(r.get,M.GetUserWaypoint) and rawequal(r.has,M.HasUserWaypoint)
++                and isType(r.guid,"string") and r.guid~="" and r.guid==call(UnitGUID,"player")
++                and call(UnitFactionGroup,"player")=="Alliance" and call(r.has)==false
++                and AT.db and AT.db.enabled and AT.db.showQuestRoute~=false and AT.char and not AT.char.townServicePin
++                and OpenMap==nil and OpenMapAPI==nil and MapWiseAPI==nil then
++                local version,build=call(GetBuildInfo)
++                local t=call(r.clock)
++                local read,pin=pcall(r.get)
++                if version=="1.60.1" and (build=="71542" or build==71542)
++                    and read and ordinary(pin) and pin==nil and manualFromMap==r and finite(t)
++                    and (not r.gap or t>=r.gap and t-r.gap<=3) then
++                    if map==nil then r.gap=r.gap or t;return end
++                    r.gap=nil
++                    return r.nonce
++                end
 +            end
-+            proof={map=board.map,from=board.id,to=land,slot=snapshot.slots[land],chain=expected,
-+                sample=sample.row,valid=valid}
-+            receipt.flight=proof
-+            safe(AT.SettleLateFlightBoard,proof)
-+            if not current() or record(land)~=expected or not rawequal(button,liveLandingButton(choice.land,snapshot))
-+                or not taxiFlag(button.IsEnabled,true,button) then return end
-+        end
-+        if proof.to==land and proof.slot==snapshot.slots[land] and proof.chain==expected then
-+            proof.seen=safe(GetTime)
 +        end
 +    end
-     local transfer=#via>0 and " via "..table.concat(via,", ") or ""
-     if #transfer>120 then transfer=" ("..(#chain-1).." legs)" end
-     return "Flight option: "..directory[land].name..transfer..". Walking route unavailable.",button
+     if manualFromMap==r then manualFromMap=true end
  end
- 
- local function updateTaxiCue()
-+    if manualBoardOpening and manualBoardOpening.flight then manualBoardOpening.flight.seen=nil end
-     local prior=readyQuestFlight
-     if prior then
-         -- If this existing refresh loses the confirmed route, discard
---- a/NQT/FlightCountdown.lua
-+++ b/NQT/FlightCountdown.lua
-@@ -499,7 +499,9 @@
-     return table.concat(chain, ">"), total and minutes(total) and total or nil
  end
- 
--local function snapshot()
-+local coldBoard
-+local function snapshot(opening,expected)
-+    coldBoard=nil
-     -- An incomplete refresh cannot prove a slot belongs to the old board.
-     -- A real TAXIMAP_CLOSED receipt is handled separately by take().
-     current = nil
-@@ -507,7 +509,13 @@
-     local map = safe(getMap, FlightMapFrame)
-     if not id(map) then map = safe(GetTaxiMapID) end
-     if not id(map) or type(C_TaxiMap) ~= "table" then return end
-+    if expected and expected.map~=map then return end
-     local list = safe(C_TaxiMap.GetAllTaxiNodes, map)
-+    if opening and currentBuild and NQT.char and (list==nil or type(list)=="table" and next(list)==nil) then
-+        coldBoard={map=map,api=C_TaxiMap,reader=C_TaxiMap.GetAllTaxiNodes,character=NQT.char,
-+            side=faction(),at=clock(),view=TaxiFrame,settings=NQT.db}
-+        return
-+    end
-     if type(list) ~= "table" then return end
-     local slots, origin, originName, originSlot, seen = {}, nil, nil, nil, {}
-     local nodesSeen, duplicateNode = {}, false
-@@ -543,7 +551,8 @@
-         and NQT.ForeverTaxiLegEstimates and NQT.ForeverTaxiLegEstimates[build]
-     if not (legRows and legRows[origin]) then legRows = nil end
-     for slot, dst in pairs(slots) do
--        if dst.id ~= origin and (dst.state == 1 or safe(TaxiNodeGetType, slot) == "REACHABLE") then
-+        if (not expected or slot==expected.slot) and dst.id ~= origin
-+            and (dst.state == 1 or safe(TaxiNodeGetType, slot) == "REACHABLE") then
-             local n = safe(GetNumRoutes, slot)
-             if id(n) and n <= 32 then
-                 if currentBuild then
-@@ -579,7 +588,37 @@
-             dst.reachable = true
-         end
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -3945,7 +3945,7 @@
+ -- A plain HUD focus or automatic selection is never enough.
+ swNotice.guideReader=AT.ReadGuideObjectiveFocus
+ swNotice.orderReader=AT.ReadOrderObjectiveFocus
+-function swNotice.guide(id)
++function swNotice.guide(id,prior)
+     if selectionSource=="order" and not (scopeTurnIn or scopeGuide or scopeWaypoint)
+         and rawequal(swNotice.orderReader,AT.ReadOrderObjectiveFocus) then
+         local token=call(swNotice.orderReader,id)
+@@ -3953,7 +3953,7 @@
      end
--    current = { origin = origin, originName = originName, slots = slots, at = clock() }
-+    local observed = { origin = origin, originName = originName, slots = slots, at = clock() }
-+    if expected then return observed end
-+    current=observed
-+end
+     if selectionSource~="hud" or scopeTurnIn or scopeWaypoint or scopeGuide
+         or not finite(id) or id<=0 or not rawequal(swNotice.guideReader,AT.ReadGuideObjectiveFocus) then return end
+-    local token=call(swNotice.guideReader,id)
++    local token=call(swNotice.guideReader,id,prior)
+     return ordinary(token) and type(token)=="table" and token or nil
+ end
+ function swNotice.inScope()
+@@ -3973,7 +3973,9 @@
+     swNotice.x,swNotice.y=nil,nil
+     -- Keep the explicit owner across a chart callback that retires
+     -- the old path before the queued objective event is consumed.
+-    swNotice.token=watch and swNotice.guide(statusQuest) or nil
++    local prior=routeStatus=="position" and currentPath and currentPath.sw71542
++        and not mapRoute and not painted and swNotice.token
++    swNotice.token=watch and swNotice.guide(statusQuest,prior) or nil
+     if watch and (selectionSource=="selected" or swNotice.token) and (routeStatus=="sw_sector" or routeStatus=="sw_blocked"
+         or routeStatus=="sw_floor" or routeStatus=="sw_range" or routeStatus=="sw_local") then
+         local map,x,y=call(C_QuestLog and C_QuestLog.GetNextWaypoint,statusQuest)
+@@ -4206,6 +4208,12 @@
+             -- Quest and map are unchanged. Hide until we know where we are;
+             -- a brief API gap should not throw away a valid route or async job.
+             local now=GetTime and GetTime() or 0
++            -- A certified path cannot outlive missing body evidence. Drop
++            -- its solve and cached endpoint before the first fresh sample.
++            if not positionLost and currentPath and currentPath.sw71542 then
++                call(AT.CancelQuestWalking)
++                lastWalkAt,lastWalkMap,arrival=nil,nil,nil
++            end
+             positionLost=positionLost or now
+             if now-positionLost>3 and AT.CancelQuestWalking then AT.CancelQuestWalking() end
+         end
+@@ -4854,6 +4862,12 @@
+         if ok and cached then return end
+     end
+     refresh(true)
++    -- A cold chart can settle on a poll without an event-driven refresh.
++    -- Subscribe the recovered objective before its next native change.
++    if swNotice.boarding and not scopeWaypoint and (not swNotice.active or
++        not swNotice.token and (selectionSource=="hud" or selectionSource=="order")) then
++        swNotice.rearm()
++    end
+     if scopeWaypoint and AT.UpdateNativeWaypointArrival then pcall(AT.UpdateNativeWaypointArrival) end
+ end
+ 
+@@ -4915,6 +4929,8 @@
+     if active or next(hiddenQuestArrows) then call(observer.RegisterEvent,observer,"PLAYER_REGEN_ENABLED")
+     else call(observer.UnregisterEvent,observer,"PLAYER_REGEN_ENABLED") end
+ end
 +
-+-- The secure post-hook may run after the taxi map has closed. Only a
-+-- previously empty opening may take this one extra read, while still open.
-+-- The countdown independently reconstructs the actual directed itinerary.
-+local function sameLateBoard(c,p)
-+    return currentBuild and c.side and faction()==c.side and c.map==p.map
-+        and rawequal(c.character,NQT.char) and rawequal(c.api,C_TaxiMap)
-+        and rawequal(c.reader,C_TaxiMap.GetAllTaxiNodes) and rawequal(c.view,TaxiFrame)
-+        and rawequal(c.settings,NQT.db) and safe(p.valid)==true
-+        and p.sample.pooled==true and p.sample.chain==p.chain and minutes(p.sample.seconds)
-+end
-+function NQT.SettleLateFlightBoard(p)
-+    local c,t=coldBoard,clock()
-+    if not c or not boardOpen or current or not listening or not enabled() or pending or trip or dormant
-+        or not t or not c.at or t<c.at or t-c.at>1.5 or not sameLateBoard(c,p) then return end
-+    local observed=snapshot(false,p)
-+    local dst=observed and observed.slots[p.slot]
-+    if not (dst and dst.reachable and dst.id==p.to and observed.origin==p.from and dst.chain==p.chain
-+        and rawequal(dst.pooled,p.sample) and boardOpen and not current and sameLateBoard(c,p)) then return end
-+    observed.slots={[p.slot]=dst}
-+    observed.opening,observed.proof=c,p
-+    current=observed
-+end
-+local function freshLateFlight(map)
-+    local p,t=map.proof,safe(GetTime)
-+    return type(t)=="number" and type(p.seen)=="number" and t>=p.seen and t-p.seen<=1.5
-+        and sameLateBoard(map.opening,p)
- end
++swNotice.rearm=updateObserver
  
- -- Only an explicit request with missing board evidence or an observed
-@@ -615,6 +654,7 @@
-     if boardOpen~=false and (not current or not current.closed) then snapshot() end
-     local map = current
-     if not map or not map.at or t < map.at or (map.closed and (t < map.closed or t - map.closed > 1.5)) then return waitForRide(t) end
-+    if map.proof and safe(freshLateFlight,map)~=true then return waitForRide(t) end
-     local dst = map.slots[slot]
-     if not (dst and dst.reachable and dst.id ~= map.origin) then return waitForRide(t) end
-     local side = faction()
-@@ -678,11 +718,11 @@
-             pending.cancelled=true
-             pending.from,pending.to,pending.fromName,pending.toName=nil,nil,nil,nil
-         end
--        if enabled() then snapshot() end
-+        if enabled() then snapshot(true) end
-     elseif event == "TAXI_NODE_STATUS_CHANGED" then
-         if enabled() and boardOpen then snapshot() end
-     elseif event == "TAXIMAP_CLOSED" then
--        boardOpen=false
-+        boardOpen,coldBoard=false,nil
-         if current and not current.closed then
-             local closed = clock()
-             if closed then current.closed = closed else current = nil end
-@@ -753,7 +793,7 @@
-     elseif event == "PLAYER_LEAVING_WORLD" or event == "PLAYER_DEAD" then
-         crossing=event=="PLAYER_LEAVING_WORLD" and trip and onTaxi()==true
-             and (trip.dismissed and "dismissed" or "active")
--        current, boardOpen = nil, nil
-+        current, boardOpen, coldBoard = nil, nil, nil
-         endTrip()
-     end
- end)
-@@ -766,7 +806,7 @@
-     if want == listening then return end
-     listening = want
-     if not listening then
--        current, boardOpen, crossing = nil, nil, nil
-+        current, boardOpen, crossing, coldBoard = nil, nil, nil, nil
-         endTrip()
-         for _, event in ipairs(events) do pcall(frame.UnregisterEvent, frame, event) end
-         return
+ local function refreshControl()
+     if AT.UpdateWorldWaypointControl then pcall(AT.UpdateWorldWaypointControl) end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -259,8 +135,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2152
-+## Version: 1.5.2153
+-## Version: 1.5.2153
++## Version: 1.5.2154
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
