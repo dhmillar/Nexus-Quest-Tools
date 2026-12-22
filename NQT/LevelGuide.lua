@@ -23913,7 +23913,10 @@ local function buildWindow()
             if batchView then safe(batchView.NoteReviewedHandIn,batchView,qid,second) end
             andPayment=AT.WatchLevelingPaidUnlock(w,qid,nil,nil,refreshQueued,recordedPaid)
             AT.InvalidateZoneQuestProgress(qid,true)
-        elseif event=="QUEST_QUERY_COMPLETE" then zoneBulkLoaded=nil;zoneCompletionMisses={} end
+        elseif event=="QUEST_QUERY_COMPLETE" then
+            zoneBulkLoaded=nil;zoneCompletionMisses={}
+            if batchView and batchView.WatchRankedHistory then batchView:WatchRankedHistory() end
+        end
         -- A pin or native tracker change affects ownership and route
         -- controls, not eligibility, objective progress or the catalog.
         queueRefresh(false,event=="USER_WAYPOINT_UPDATED" or event=="SUPER_TRACKING_CHANGED")

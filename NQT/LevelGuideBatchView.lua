@@ -7112,7 +7112,9 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         box(right,self,left+8,bodyTop,pane,foot-bodyTop-7)
         box(rim,self,left+8,bodyTop,2,50)
         local at=e.map==w.result.currentMap
-        local verb=(item.fee and "Confirmed offer in " or item.actionable and "Travel to " or "Recorded lead in ")..(e.hub and (e.hub..", ") or "")..e.place
+        local blockedPickup=item.actionable and item.action=="pick_up" and (not cap or cap==0)
+        local verb=(item.fee and "Confirmed offer in " or blockedPickup and "Offer in "
+            or item.actionable and "Travel to " or "Recorded lead in ")..(e.hub and (e.hub..", ") or "")..e.place
         local point=e.directActor and "Offer open" or e.coords or "Area only"
         local travel=e.directActor or at and (e.hub or e.place) or verb
         if coldRemote or checkedRemote then
@@ -16616,6 +16618,80 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         return useful
     end
+    -- A completion query can wake the census before per-ID history
+    -- settles. Recheck just the existing six-ID phase witness on this
+    -- visible automatic plan. Never re-query all offers on a timer.
+    function frame:WatchRankedHistory()
+        local scope=self:GetLevelingPassiveUnlockTabScope()
+        local s,Q=autoProspectSnapshot(w)
+        local now=read(GetTime)
+        self.rankHistory=nil
+        if scope and s and s==prospectCensus and not self.dungeonManualOwner
+            and prospectRank and prospectRank[1] and ordinary(now) and type(now)=="number" then
+            self.rankHistory={stamp=s.levelingOfferIdentity,api=Q,scope=scope,untilTime=now+7,pulse=0}
+        end
+    end
+    function frame:RefreshRankedHistory()
+        local t=self.rankHistory
+        if not t then return end
+        local now=read(GetTime)
+        if not ordinary(now) or type(now)~="number" or now>t.untilTime
+            or self:GetLevelingPassiveUnlockTabScope()~=t.scope or self.dungeonManualOwner then
+            self.rankHistory=nil;return
+        end
+        if w:HasQueuedGuideCensus() then return end
+        local s,Q=autoProspectSnapshot(w)
+        local stamp=s and s.levelingOfferIdentity
+        local old=t.stamp
+        if not (stamp and Q==t.api and s==prospectCensus and old.owner==stamp.owner
+            and old.guid==stamp.guid and old.faction==stamp.faction and old.level==stamp.level
+            and old.rawMapID==stamp.rawMapID) then self.rankHistory=nil;return end
+        t.pulse=t.pulse+1
+        if t.pulse==3 then return end
+        if t.pulse>=4 then self.rankHistory=nil end
+        if read(InCombatLockdown)==false and w:HasFreshLevelingPickupPhaseInput(s,Q,true) then
+            self.rankHistory=nil
+            if w:RefreshJourneyEvidence(s.level,stamp) then
+                w.OnJourneyViewChanged()
+                return true
+            end
+        end
+    end
+    -- A cold slot limit can settle with no roster change or quest event.
+    -- Use only the existing visible one-second pulses, at most four probes
+    -- per blocked census. A repaint of that census cannot restart the budget.
+    function frame:RefreshSettledPickupCapacity(journey)
+        local s=w.result
+        if not s or self.capacityStamp==s.levelingOfferIdentity and self.capacityPulse==8 then return end
+        if not ((s.pickupCapacity=="unknown" or journey and s.pickupCapacity=="full")
+            and s.pendingLogSlots==0 and logCount(s.listedQuestCount) and s.listedQuestCount<=50
+            and not self.dungeonManualOwner and not w:HasQueuedGuideCensus()) then return end
+        if journey then
+            if current or openedOffer or nextAreaPreviewRecord or areaChoice then return end
+        elseif not self:GetLevelingPassiveUnlockTabScope() or prospectCensus~=s then return end
+        if self.capacityStamp~=s.levelingOfferIdentity then
+            self.capacityStamp,self.capacityPulse=s.levelingOfferIdentity,0
+        end
+        local p=self.capacityPulse
+        if not p or p>=8 then return end
+        self.capacityPulse=p+1
+        if p~=0 and p~=1 and p~=3 and p~=7 then return end
+        local snapshot,Q=autoProspectSnapshot(w)
+        if snapshot~=s or read(InCombatLockdown)~=false then return end
+        local entries,n=read(Q.GetNumQuestLogEntries)
+        if not (logCount(entries) and logCount(n) and n<=entries and entries<=128 and n<=s.listedQuestCount) then return end
+        if n<s.listedQuestCount then
+            -- The desk and Top 10 already have a roster departure witness.
+            if not journey or not w:HasJourneyCapacityOpened() then return end
+        elseif s.pickupCapacity~="unknown" or questlogSlots(Q,s)==nil then return end
+        self.capacityPulse=8
+        if w:RefreshJourneyEvidence(s.level,s.levelingOfferIdentity) then
+            -- A second, inconsistent capacity read must not start a loop.
+            if w.result.pickupCapacity==s.pickupCapacity then self.capacityStamp=w.result.levelingOfferIdentity end
+            w.OnJourneyViewChanged()
+            return true
+        end
+    end
     function frame:RefreshSettledLevelingRoster()
         local scope=self:GetLevelingColdScope()
         if not scope then rosterExchange=nil;return end
@@ -17213,9 +17289,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 or "No eligible quest starts are confirmed for this character right now."))
         areaHint:SetText(areaPicker.frontierMode and "Finish the listed hand-ins first. Not included in the totals below."
             or top and not selected and frame.directRankLead and "* Last observed order. The game is rechecking quest XP."
-            or contextHint or areaNotice or firstStep and (capacity==0 and "Free a quest slot first.  |  " or "")..firstStep
+            or contextHint or areaNotice
+            or firstStep and first.actionable and first.action=="pick_up" and not capacity and "Check quest-log space before planning this pickup."
+            or firstStep and (capacity==0 and "Free a quest slot first.  |  " or "")..firstStep
             or comparisonRanks and #output>0 and (questlogSlots(C_QuestLog,w.result)==0
                     and "Quest log full. Plan ahead; catalog starts and XP are not confirmed."
+                or w.result.pickupCapacity=="unknown" and "Check quest-log space. # = plan offers  /  ~ = catalog checks."
                 or next(catalogRanks) and "# = live plans  /  ~ = catalog checks. Paid chapter contacts first, then level fit."
                 or not next(comparisonRanks) and groupComparisons
                     and "Confirmed group offers are shown without a rank for this party choice."
@@ -17795,6 +17874,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             if locationElapsed>=1 then
                 locationElapsed=0
                 if AT.FollowLevelingLocation(w) or frame:RefreshSettledLevelingRoster()
+                    or frame:RefreshSettledPickupCapacity(false) or frame:RefreshRankedHistory()
                     or frame:RefreshSettlingLevelingWork() then fieldElapsed=0;return end
                 if frame:RefreshSettlingMainTurnIn() then return end
                 if emptyPane and emptyPane:RefreshFinalMarkerApproach() then fieldElapsed=0;return end
@@ -17834,11 +17914,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         -- or zone event. Only repaint while that lightweight check can help.
         if dynamic and w:IsShown() and frame:IsShown() and not areaPicker:IsShown()
             and rankedCensus==w.result and w.result and id(w.result.level) and w.result.level<60
-            and #(localPayouts or {})>0 then
+            and (#(localPayouts or {})>0 or w.result.pickupCapacity
+                and (frame.capacityStamp~=w.result.levelingOfferIdentity or frame.capacityPulse~=8)) then
             adviceElapsed=adviceElapsed+delta
             if adviceElapsed>=1 then
                 adviceElapsed=0
-                frame:UpdateLiveLevelAdvice()
+                if frame:RefreshSettledPickupCapacity(true) then return end
+                if #(localPayouts or {})>0 then frame:UpdateLiveLevelAdvice() end
             end
         else adviceElapsed=0 end
         if pickupMotion and w:IsShown() and frame:IsShown() and not areaPicker:IsShown()
@@ -18123,6 +18205,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or outsidePickup and "New offers found. Check your quest-log space."
             or snap and (quantities.waiting_for_space or 0)>0 and "Free a quest-log slot to pick up another quest."
             or snap and (quantities.capacity_unknown or 0)>0 and "Verified offers found. Check your quest-log space before picking them up."
+            or dynamic and w.result and w.result.pickupCapacity=="unknown" and "Check quest-log space before planning pickups. Open Best zones to compare."
+            or dynamic and w.result and w.result.pickupCapacity=="full" and "Quest log full. Free a slot before planning pickups."
             or (dynamic and "No verified quest action yet. Open Best zones to compare." or "No local quest action confirmed. Browse recorded starts or compare areas."))
         nextLine:SetWidth(math.max(1,canvas:GetWidth()-250))
         local tone = tones[frame.nextStatus] or neutralTone
