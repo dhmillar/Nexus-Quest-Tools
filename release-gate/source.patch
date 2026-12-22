@@ -1,49 +1,242 @@
-diff --git a/NQT/MacroMobTooltip.lua b/NQT/MacroMobTooltip.lua
---- a/NQT/MacroMobTooltip.lua
-+++ b/NQT/MacroMobTooltip.lua
-@@ -119,7 +119,7 @@
+diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -2412,7 +2412,7 @@
+     local slots=questlogSlots(C_QuestLog,snapshot)
+     local origin,checkedOrigin,approachArea
+     local places=snapshot.places or {}
+-    snapshot.levelingZoneReferences={}
++    snapshot.levelingZoneReferences={chapter=AT.ReadLevelingChapterReview(snapshot)}
+     local unlocks,campaigns,recorded=strictProspectUnlocks(places,snapshot)
+     local byID,areas={},{}
+     for _,p in ipairs(places) do byID[p.id]=p end
+@@ -2634,7 +2634,7 @@
+                                 fieldItemsInBags=proof and carriedField[q] or nil,chain=q.chain==true}
+                             -- Catalog-only subtotal proof; do not promote this to action chain state.
+                             if recordedCatalogFollowup then row.recordedCatalogFollowup=true end
+-                            local projected=recorded and q.levelingProjected
++                            local projected=recorded and (q.levelingProjected or AT.ProjectedLevelingContact(snapshot,q.id))
+                             local identity=snapshot.levelingOfferIdentity
+                             if projected and identity and projected.owner==AT.char and projected.owner==identity.owner
+                                 and projected.guid==identity.guid and projected.guid==read(UnitGUID,"player")
+@@ -9577,6 +9577,152 @@
+     return option
  end
  
- -- Outdoor objective context, exact native quest/objective/creature IDs only.
---- Safe sidecar marker: never recolor or hook Blizzard's protected nameplate,
-+-- Tooltip-only context: never recolor or hook Blizzard's protected nameplate,
- -- install a click, select a unit, activate a macro or alter the objective.
- do
-     local active,frame,hooked,indexedMap
-@@ -288,30 +288,11 @@
-         end
++-- Exact enUS nextQuestId records, Efficient Games CC BY 4.0
++-- https://github.com/JIVESCORP/eg-link-output-wowf/tree/ebe76f0ddf54b82c08dbe45041d953bece0995ca/data/wowf/1.60.1.71542
++-- 94369 is present in 36695d3301cdd49d4787ae2cca20547ae95e7a7e.
++-- Sequence, not a hard unlock. Positions are existing NQT recorded starts.
++-- The last row is a stop condition. A recipient is not a new giver.
++do
++local departures={
++    Alliance={arrival=1416,city=1453,objective="Use the Skyborne Portal to Stormwind, then report to Bolvar Fordragon.",mask="55155555b1354c4d",side=1,
++        {93835,12,"Confront Lorthuna"},
++        {94369,12,"The Fate of Zephras",252475,"Elaadrin Evengale",.6657,.7994},
++        {93089,13,"What Comes Next",252476,"Talaanis Shadowsong",.6622,.7662},
++        {94946,13,"The Magical City of Dalaran",252475,"Elaadrin Evengale",.6657,.7994,"Dalaran City",92834},
++        {94947,13,"Welcome to Azeroth","0000000100000000",1519}},
++    Horde={arrival=1412,city=1454,objective="Report to Thrall in the Valley of Wisdom, Orgrimmar.",mask="aa2aaaaa4e0ab3b2",side=2,
++        {92646,12,"Confront Lorthuna"},
++        {93836,12,"The Fate of Zephras",251968,"Ayessa Dawnsinger",.5912,.7975},
++        {93090,13,"What Comes Next",252476,"Talaanis Shadowsong",.662,.7656},
++        {95349,13,"The Earthen Ring",251968,"Ayessa Dawnsinger",.5912,.7975,"Mulgore"},
++        {95350,13,"Welcome to Azeroth","0000000200000000",1637}},
++}
++local function chapterOwner(s)
++    local t=s and s.levelingOfferIdentity
++    local route=t and departures[t.faction]
++    if not (route and (s.currentMap==2521 or s.currentMap==route.arrival or s.currentMap==route.city)
++        and s.rawPlayerMap==s.currentMap and t.rawMapID==s.currentMap
++        and s.currentPlaceID=="zone:"..s.currentMap and t.owner==AT.char and t.guid and t.guid==characterKey()
++        and t.faction==read(UnitFactionGroup,"player") and departures[t.faction]
++        and id(t.race) and t.race==read(AT.ReadLevelGuideRaceIdentity)
++        and id(t.class) and t.class==read(AT.ReadLevelGuideClassIdentity)
++        and id(t.level) and t.level==s.level and t.level==read(AT.GetLiveLevelGuideLevel) and t.level<60
++        and read(C_Map and C_Map.GetBestMapForUnit,"player")==s.currentMap
++        and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false and read(IsInRaid)==false
++        and read(GetLocale)=="enUS") then return end
++    local v,b=read(GetBuildInfo)
++    if v=="1.60.1" and b=="71542" then return departures[t.faction],t end
++end
++local function contactMatches(r,chain)
++    local donor=r[9]
++    if donor then
++        local w=AT.ForeverSourceLinkedQuestStarters and AT.ForeverSourceLinkedQuestStarters[r[1]]
++        if not (w and w[1]==r[4] and w[2]==2521 and w[3]==chain.side and w[4]==r[5]
++            and w[5]==r[3] and w[6]==71139 and w[7]==r[6] and w[8]==r[7] and w[9]==donor) then return end
++    end
++    local db=AT.NQTDB or {}
++    local found
++    for _,source in ipairs({AT.LevelGuideMoreOffers or {},AT.LevelGuideQuestGivers or {},db.Starts or {},db.ClassicStarts or {}}) do
++        if donor and source[r[1]] then return end
++        local rows=source[donor or r[1]]
++        if rows then
++            local g=rows[1]
++            if not (#rows==1 and g and g[1]==2521 and g[2]==r[6] and g[3]==r[7]
++                and (g[4]==0 or g[4]==chain.side) and g[5]==r[4] and g[6]==r[5] and (g[7]==nil or g[7]==0)) then return end
++            found=true
++        end
++    end
++    return found and not (AT.LevelGuideHistoricalStartLeads and AT.LevelGuideHistoricalStartLeads[r[1]]
++        or AT.LevelGuideWorldStartAreas and AT.LevelGuideWorldStartAreas[r[1]]
++        or AT.LevelGuideItemStarts and AT.LevelGuideItemStarts[r[1]]
++        or db.ItemStarterWitnesses and db.ItemStarterWitnesses[r[1]])
++end
++local function chapterReview(s)
++    local chain,t=chapterOwner(s)
++    if not chain or s.pendingLogSlots~=0 or not C_QuestLog then return end
++    local Q=C_QuestLog
++    if s.currentMap~=2521 and not s.listedQuestIDs[chain[#chain][1]] then return end
++    local localRows,held,multiple={}
++    for _,p in ipairs(s.places) do
++        if p.id==s.currentPlaceID then
++            for _,q in ipairs(p.quests) do
++                localRows[q.id]=q
++                if q.held and q.eligible and q.confirmed and not (q.journeyUnavailable or q.journeyFailed)
++                    and s.listedQuestIDs[q.id] and read(Q.IsOnQuest,q.id)==true and safeTitle(q.name) then
++                    if held then multiple=true else held=q end
++                end
++            end
++        end
++    end
++    local nextIndex,active
++    for i,r in ipairs(chain) do
++        local k=r[1]
++        local d=AT.ForeverLevelGuideQuests[k]
++        local last=i==#chain
++        if not (d and d[1]==7 and d[2]==r[2] and d[3]==(last and r[5] or 16593) and d[4]==0
++            and d[5]==(last and r[4] or chain.mask) and d[8]==0 and d[9]==r[3]
++            and not (s.hiddenQuestIDs[k] or s.pendingAccepted[k] or s.retiredPending[k])) then return end
++        local on=read(Q.IsOnQuest,k)
++        if not s.completed[k] and read(Q.IsQuestFlaggedCompleted,k)==true then return end
++        if on==true and s.listedQuestIDs[k] then
++            if active or s.completed[k] or read(Q.IsFailed,k)~=false or read(Q.IsQuestFlaggedCompleted,k)~=false
++                or not AT.QuestCatalogRaceAllows(d[5],t.race,chain.side) or t.level<d[1] then return end
++            active=r
++        elseif on~=false or s.listedQuestIDs[k] then return
++        elseif s.completed[k] then
++            if nextIndex then return end
++        elseif not nextIndex then nextIndex=i end
++    end
++    if s.currentMap~=2521 then
++        -- Only the held terminal can speak for its own destination.
++        -- Its race mask is narrower than the island chapter. Do not infer
++        -- an offered quest or a starter from the preceding recipient.
++        if active==chain[#chain] and read(Q.IsQuestFlaggedCompleted,chain[#chain-1][1])==true then
++            return {held=active[3],objective=chain.objective}
++        end
++        return
++    end
++    if active then
++        if active~=chain[#chain] then return {held=active[3],travel=active[8]} end
++        return
++    end
++    if held and not multiple then return {held=held.name} end
++    if held or not nextIndex or nextIndex==1 or nextIndex==#chain then return end
++    if s.pickupCapacity or not (s.localStarterReadable or s.localStarterUnreadable) then return end
++    local r,prev=chain[nextIndex],chain[nextIndex-1]
++    local k=r[1]
++    local green=read(GetQuestGreenRange)
++    if not (t.level>=7 and (t.level<=r[2] or id(green) and t.level-r[2]<=green) and contactMatches(r,chain)
++        and AT.QuestCatalogRaceAllows(chain.mask,t.race,chain.side)
++        and s.completed[k]==false and read(Q.IsQuestFlaggedCompleted,k)==false
++        and read(Q.IsQuestDisabledForSession,k)==false and read(Q.IsQuestTrivial,k)~=true) then return end
++    for i=1,nextIndex do
++        local q=chain[i][1]
++        if read(Q.IsRepeatableQuest,q)~=false or read(Q.IsQuestReplayable,q)==true then return end
++        if i<nextIndex and read(Q.IsQuestFlaggedCompleted,q)~=true then return end
++    end
++    local row=localRows[k]
++    if row then
++        local g=row.giver
++        if not (row.status=="Recorded start" and row.eligible and row.fits and not (row.confirmed or row.locked
++            or row.held or row.lowXP or row.journeyUnavailable or row.journeyOffers or row.journeyCarriedStartItem)
++            and g and g.map==s.currentMap and g.npc==r[4] and g.entity==g.npc and g.name==r[5]
++            and g.x==r[6] and g.y==r[7] and not (g.displayOnly or g.pickup or g.startReference)) then return end
++    elseif not r[9] or s.historyLoaded~=true then return end
++    return {id=k,quest=r[3],actor=r[5],point=("%.1f, %.1f"):format(r[6]*100,r[7]*100),
++        loading=s.localStarterUnreadable,map=s.currentMap,rawMap=s.rawPlayerMap,prior=prev[1],priorTitle=prev[3],priorCount=1,paidGate=true,
++        contactOnly=true,owner=t.owner,guid=t.guid,faction=t.faction,level=t.level}
++end
++function AT.ReadLevelingChapterReview(s)
++    if not chapterOwner(s) then return end
++    if s.chapterReview71542==nil then s.chapterReview71542=chapterReview(s) or false end
++    return s.chapterReview71542 or nil
++end
++end
++function AT.ProjectedLevelingContact(s,id)
++    local check=s.levelingZoneReferences.chapter
++    if check and check.id==id then return check end
++end
+ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
+     local pane=CreateFrame("Frame",nil,parent)
+     pane.GetGate=chapterGateRecovery
+@@ -10579,9 +10725,29 @@
+         return list
      end
-     local function paint(plate,unit,validMap)
-+        -- Quest objectives remain in the tooltip. Never add a second quest
-+        -- punctuation glyph over a stock NPC/nameplate.
-         if not plate or not readable(plate) then return end
-         local mark=plates[plate]
--        local id=active and validMap and (next(byNPC) or next(lootByNPC) or next(listedByNPC)) and npc(unit)
--        local listed=id and listedByNPC[id]
--        -- This uses the same exact current item evidence as the world hover,
--        -- not a sample or probability. Require the actual hostile creature's
--        -- readable identity; never color the stock nameplate or health bar.
--        local exactListed=listed and read(UnitIsPlayer,unit)==false
--            and plain(read(UnitName,unit))==listed.name
--        local shouldShow=id and (byNPC[id]~=nil or
--            lootByNPC[id]~=nil and indexedLootMode==lootMode() or exactListed)
--        if shouldShow and not mark then
--            local ok,badge=pcall(function()
--                local hint=plate:CreateFontString(nil,"OVERLAY","GameFontNormal")
--                hint:SetPoint("LEFT",plate,"RIGHT",3,0)
--                hint:SetTextColor(1,.49,.10)
--                hint:SetText("!")
--                return hint
--            end)
--            if ok then mark=badge;plates[plate]=mark end
--        end
--        if mark then
--            if shouldShow then read(mark.Show,mark) else read(mark.Hide,mark) end
--        end
-+        if mark then read(mark.Hide,mark) end
+     function frame:ZoneCheckLine(s)
++        local c=not w:HasQueuedGuideCensus() and AT.ReadLevelingChapterReview(s)
++        if c and c.held then
++            return c.objective or c.travel and ("In log: "..c.held.." / Skycutter to "..c.travel..". Check the quest log.")
++                or ("In log: "..c.held..". Check the quest objectives.")
++        elseif c then
++            return ("Check "..c.actor.." for "..c.quest..". Pickup unconfirmed.")
++        end
+         local list=self:ZoneChecks(s)
+         local a=list and list[1]
+         if a then return "Check "..a.name.." for offers from "..a.quest.giver.name..". Pickup unconfirmed." end
++    end
++    function pane:PaintChapterReview(c)
++        self.tag:SetText(c.held and "ALREADY IN YOUR LOG" or "RECORDED CHAPTER / "..(safeTitle(w.result.currentPlaceName) or "Current zone"))
++        self.title:SetText(c.held or c.quest)
++        if c.held then
++            self.summary:SetText(c.objective or c.travel and ("Quest objective: take the skycutter from Zephras Isle to "..c.travel..".")
++                or "Check the objectives and turn-in details in your quest log.")
++            self.next:SetText((c.travel or c.objective) and "Transport and walking route unverified." or "No new pickup assumed.")
++        else
++            self.summary:SetText(("After %s, check with %s (%s)."):format(c.priorTitle,c.actor,c.point))
++            self.next:SetText(c.loading and "Local offers unreadable. Pickup and XP unconfirmed."
++                or "Recorded contact only. Pickup and XP unconfirmed.")
++        end
      end
-     local function refreshPlates()
-         units={}
+     function pane:PaintZoneChecks(top)
+         if not frame:GetLevelingColdScope() then return end
+@@ -13560,7 +13726,18 @@
+         -- offer a continuing zone ahead of an exhausted range. Only move
+         -- an existing row, never a paid chapter or a live offer.
+         local first=catalog[1]
+-        if first and stats[first.id].paidChecks==0 and id(first.hi) and level>=first.hi then
++        local chapter=AT.ReadLevelingChapterReview(w.result)
++        if chapter and chapter.id and first and stats[first.id].paidChecks==0 then
++            -- A separate text-only contact may have no ordinary start row.
++            -- Move only an existing catalog entry, never add a start or XP.
++            for i,a in ipairs(catalog) do
++                if a.map==chapter.map then
++                    table.remove(catalog,i)
++                    table.insert(catalog,1,a)
++                    break
++                end
++            end
++        elseif first and stats[first.id].paidChecks==0 and id(first.hi) and level>=first.hi then
+             local leaving=not w.result.historyLoaded
+             for _,p in ipairs(w.result.places) do
+                 if p.id==w.result.currentPlaceID and (not p.rangeKnown or id(p.hi) and level>=p.hi) then
+@@ -17604,8 +17781,12 @@
+                 end
+                 if fallback and not (plan or gate or outdoorWork or frame.dungeonManualOwner or bag
+                     or dungeonPlan and dungeonPlan.disposition=="actionable") then
+-                    local catalog=comparison:CatalogJourney(areas,w.result)
+-                    if catalog then
++                    local review=not (recentProjected or courier or stalledWork or reputationWork
++                        or w:HasQueuedGuideCensus()) and frame:GetLevelingColdScope() and AT.ReadLevelingChapterReview(w.result)
++                    local catalog=not review and comparison:CatalogJourney(areas,w.result)
++                    if review then
++                        emptyPane:PaintChapterReview(review)
++                    elseif catalog then
+                         if recentProjected and catalog.here==false then
+                             emptyPane.next:SetText("Pickup unconfirmed. XP not verified.")
+                         elseif waiting and catalog.here==false and catalog.id and not courier then
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -51,107 +244,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2160
-+## Version: 1.5.2161
+-## Version: 1.5.2161
++## Version: 1.5.2162
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/VendorIcons.lua b/NQT/VendorIcons.lua
---- a/NQT/VendorIcons.lua
-+++ b/NQT/VendorIcons.lua
-@@ -202,18 +202,23 @@
-         eventFrame:SetScript("OnUpdate",want and pollVisible or nil)
-     end
- end
-+local duplicateKeys={SoftTargetLowPriorityIcons="duplicateQuestIconLease",SoftTargetIconInteract="duplicateInteractIconLease"}
- local function syncVendorEvents()
-     if not eventFrame then return end
-     local want=active()
-     for _,event in ipairs(vendorEvents) do setVendorEvent(event,want) end
-     local d=AT.db
--    local pending=d and (d.vendorWorldCaptionLease or d.vendorNameplateLease or d.duplicateQuestIconLease)
--    -- The Blizzard low-priority interaction icon must be reconciled even
-+    local pending=d and (d.vendorWorldCaptionLease or d.vendorNameplateLease or d.duplicateQuestIconLease or d.duplicateInteractIconLease)
-+    -- The Blizzard secondary interaction icons must be reconciled even
-     -- when no vendor overlay is present.
-     local get=C_CVar and C_CVar.GetCVar or GetCVar
--    local duplicateValue=safe(get,"SoftTargetLowPriorityIcons")
--    local duplicateSupported=d and d.enabled~=false
--        and (duplicateValue=="0" or duplicateValue=="1")
-+    local duplicateSupported=false
-+    if d and d.enabled~=false then
-+        for key in pairs(duplicateKeys) do
-+            local value=safe(get,key)
-+            if plain(value) and (value=="0" or value=="1") then duplicateSupported=true end
-+        end
-+    end
-     setVendorEvent("PLAYER_ENTERING_WORLD",want or duplicateSupported or pending)
-     setVendorEvent("PLAYER_REGEN_ENABLED",want or pending or duplicateSupported or clickInUse>0)
-     setVendorEvent("CVAR_UPDATE",duplicateSupported)
-@@ -225,7 +230,7 @@
- local worldCaptionKeys={"UnitNameFriendlySpecialNPCName","UnitNameInteractiveNPC"}
- local worldOwned={}
- local ownedKeys,applying={},false
--local duplicateEventSpent=false
-+local duplicateEventSpent={}
- local function replaceWorldCaptions()
-     local get=C_CVar and C_CVar.GetCVar or GetCVar
-     return compactActive() and AT.db.vendorIconsExpandNPCs==true
-@@ -240,20 +245,21 @@
-     local want=active() and db.vendorIconsExpandNPCs==true and safe(IsInInstance)~=true
-     local lease=type(db.vendorNameplateLease)=="table" and db.vendorNameplateLease or {}
-     applying=true
--    -- Blizzard's native low-priority interaction icon duplicates existing
--    -- quest/loot effects. Suppress only that optional second icon, not the
--    -- stock quest effects, interaction binding, or other soft-target icons.
--    local duplicateKey="SoftTargetLowPriorityIcons"
--    local duplicateValue=safe(get,duplicateKey)
-+    -- The native nameplate soft-interaction cursor can independently draw a
-+    -- second quest glyph. Lease only those two cursor options; preserve the
-+    -- normal world quest effects, interaction binding and friend/enemy icons.
-     local suppressDuplicates=db.enabled~=false
--    if suppressDuplicates and duplicateValue=="1" then
--        safe(set,duplicateKey,"0")
--        if safe(get,duplicateKey)=="0" then db.duplicateQuestIconLease=true end
--    elseif not suppressDuplicates and db.duplicateQuestIconLease==true then
--        if duplicateValue=="0" then
--            safe(set,duplicateKey,"1")
--            if safe(get,duplicateKey)=="1" then db.duplicateQuestIconLease=nil end
--        elseif duplicateValue=="1" then db.duplicateQuestIconLease=nil end
-+    for key,field in pairs(duplicateKeys) do
-+        local value=safe(get,key)
-+        if plain(value) and suppressDuplicates and value=="1" then
-+            safe(set,key,"0")
-+            if safe(get,key)=="0" then db[field]=true end
-+        elseif plain(value) and not suppressDuplicates and db[field]==true then
-+            if value=="0" then
-+                safe(set,key,"1")
-+                if safe(get,key)=="1" then db[field]=nil end
-+            elseif value=="1" then db[field]=nil end
-+        end
-     end
-     for _,key in ipairs(cvarKeys) do
-         local value=safe(get,key)
-@@ -1557,15 +1563,17 @@
-         if event=="NAME_PLATE_UNIT_ADDED" then added(token)
-         elseif event=="NAME_PLATE_UNIT_REMOVED" and tokenOK(token) then clear(token)
-         elseif event=="PLAYER_ENTERING_WORLD" then
--            duplicateEventSpent=false;questMarkers=nil;AT.RefreshVendorIcons()
-+            duplicateEventSpent={};questMarkers=nil;AT.RefreshVendorIcons()
-         elseif event=="CVAR_UPDATE" then
-             -- Some nameplate addons load their interaction preference
-             -- after NQT. Reconcile it once per world entry, not a CVar war.
--            if not applying and not duplicateEventSpent and plain(token) and type(token)=="string"
--                and token:lower()=="softtargetlowpriorityicons" then
-+            if not applying and plain(token) and type(token)=="string" then
-                 local get=C_CVar and C_CVar.GetCVar or GetCVar
--                if safe(get,"SoftTargetLowPriorityIcons")=="1" and safe(InCombatLockdown)~=true then
--                    duplicateEventSpent=true;syncAvailability()
-+                for key in pairs(duplicateKeys) do
-+                    if token:lower()==key:lower() and not duplicateEventSpent[key]
-+                        and safe(get,key)=="1" and safe(InCombatLockdown)~=true then
-+                        duplicateEventSpent[key]=true;syncAvailability()
-+                    end
-                 end
-             end
-         elseif event=="MERCHANT_SHOW" then observeMerchant()
