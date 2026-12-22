@@ -246,7 +246,7 @@ end
 -- only to propose a display coordinate for an existing mainland vertex.
 -- Require the source inverse and the independent destination forward
 -- conversion, and never retain this alternate basis between paints.
-function stockChartInk.rectangle(src,dst,chart)
+function stockChartInk.rectangleCurrent(dst,chart)
     local root=chart.root
     if not root or not (dst==root or dst==947) or not rawequal(chart.stockMaps,C_Map)
         or not rawequal(chart.stockForward,C_Map.GetWorldPosFromMapPos)
@@ -256,6 +256,11 @@ function stockChartInk.rectangle(src,dst,chart)
         or not measurable(canvas) or call(canvas.IsVisible,canvas)~=true
         or not (clean(OpenMapAPI) and OpenMapAPI==nil and clean(OpenMap) and OpenMap==nil
             and clean(MapWiseAPI) and MapWiseAPI==nil) then return end
+    return true
+end
+function stockChartInk.rectangle(src,dst,chart)
+    if not stockChartInk.rectangleCurrent(dst,chart) then return end
+    local root=chart.root
     local function typed(m,k,parent)
         local row=call(chart.info,m)
         if type(row)~="table" then return false end
@@ -285,7 +290,60 @@ function stockChartInk.onRectangle(chart,src,x,y,dst,world,vec)
     return c[2]+x*(c[3]-c[2]),c[4]+y*(c[5]-c[4])
 end
 
-local function project(src,x,y,dst,allowSibling,chart,strictWake)
+-- Only while a long stock walk needs the rectangle. The projection window
+-- belongs to this paint, source chart, body sample and current destination.
+function stockChartInk.windowOwner(snapshot,quest,kind,zone,root)
+    local path,goal=snapshot.path,snapshot.selected
+    local maps,log,body=C_Map,C_QuestLog,UnitPosition
+    local char,settings=AT.char,AT.db
+    local nextPoint,scoped=log and log.GetNextWaypoint,log and log.GetNextWaypointForMap
+    local read,watch,proof=AT.GetWalkingNavigationID,AT.GetSignedOverviewPinEpoch,AT.CheckPublishedDryWalk
+    local version,build=call(GetBuildInfo)
+    local x,y,z,world=call(body,"player")
+    local pin,epoch=call(AT.GetSignedOverviewPinEpoch)
+    if not (version=="1.60.1" and (build=="71542" or build==71542)
+        and char and settings and snapshot.quest==quest and path.roadAware==false
+        and goal and goal.map==zone and fraction(goal.x,goal.y) and finite(epoch)
+        and finite(x) and finite(y) and (x~=0 or y~=0) and finite(z) and z~=0
+        and (world==0 and root==1415 or world==1 and root==1414)
+        and not (snapshot.caveStaging or snapshot.metricWitness or path.current71542Approach
+            or path.gromgolApproach or path.freewindApproach or path.coldForwardWaypoint)) then return end
+    local gx,gy=goal.x,goal.y
+    local function current()
+        if not (rawequal(maps,C_Map) and rawequal(log,C_QuestLog) and rawequal(body,UnitPosition)
+            and rawequal(AT.char,char) and rawequal(AT.db,settings) and settings.enabled~=false
+            and rawequal(read,AT.GetWalkingNavigationID) and rawequal(watch,AT.GetSignedOverviewPinEpoch)
+            and rawequal(proof,AT.CheckPublishedDryWalk) and goal.map==zone and goal.x==gx and goal.y==gy
+            and settings.showQuestRoute==true and rawequal(snapshot.path,path) and rawequal(snapshot.selected,goal)
+            and call(maps.GetBestMapForUnit,"player")==zone and controllerWalkPhase()) then return false end
+        local id,source=call(AT.GetWalkingNavigationID)
+        if id~=quest or source~=kind then return false end
+        if kind=="waypoint" then
+            local target,owner,raw=call(AT.GetSelectedUserWaypoint)
+            if not (raw==zone and owner==nil and type(target)=="table" and target.map==zone and target.x==gx and target.y==gy
+                and call(AT.DoesPublishedWaypointMatch,path,owner,raw)==true) then return false end
+        else
+            if not (log and (kind=="selected" or kind=="nearby" or kind=="watched" or kind=="hud" or kind=="order")
+                and call(log.IsOnQuest,quest)==true and call(AT.IsQuestTurnInNavigation,quest)==false) then return false end
+            if not (rawequal(nextPoint,log.GetNextWaypoint) and rawequal(scoped,log.GetNextWaypointForMap)) then return false end
+            local m,u,v=call(nextPoint,quest)
+            local a,b=call(scoped,quest,zone)
+            if not (m==zone and u==gx and v==gy and a==gx and b==gy) then return false end
+        end
+        local owner,revision=call(AT.GetSignedOverviewPinEpoch)
+        local a,b,c,w=call(body,"player")
+        return rawequal(owner,pin) and revision==epoch and a==x and b==y and c==z and w==world
+    end
+    if not current() then return end
+    local u,v,why=call(AT.GetWaypointPlayerCoordinates,zone,false)
+    if why or not fraction(u,v) then return end
+    local origin={map=zone,x=u,y=v}
+    return function()
+        return call(proof,path,quest,origin)==true and current()
+    end
+end
+
+local function project(src,x,y,dst,allowSibling,chart,strictWake,window,index)
     if controller then
         if chart and allowSibling then return projectController(controller,src,x,y,chart.recoverPending==true) end
         return
@@ -351,7 +409,16 @@ local function project(src,x,y,dst,allowSibling,chart,strictWake)
         ok,id,dstVec=pcall(C_Map.GetMapPosFromWorldPos,world,vec,dst)
         if not ok or not clean(id) or not clean(dstVec) then return end
         if dstVec==nil and (id==nil or id==dst) then
-            if id==nil and chart.root then a,b=stockChartInk.onRectangle(chart,src,x,y,dst,world,vec) end
+            if id==nil and chart.root then
+                if window and index and index>=window.first and index<window.first+24 then
+                    if window.current==nil then
+                        window.current=call(stockChartInk.windowOwner,window.snapshot,window.quest,window.kind,src,chart.root) or false
+                    end
+                    if window.current then a,b=stockChartInk.onRectangle(chart,src,x,y,dst,world,vec) end
+                elseif not window then
+                    a,b=stockChartInk.onRectangle(chart,src,x,y,dst,world,vec)
+                end
+            end
             if not a then return nil,nil,nil,true end
         end
     else id,dstVec=call(C_Map.GetMapPosFromWorldPos,world,vec,dst) end
@@ -407,7 +474,14 @@ local function project(src,x,y,dst,allowSibling,chart,strictWake)
         if not finite(actual) or actual~=world or not finite(wx) or not finite(wy) or not finite(ax) or not finite(ay)
             or (ax-wx)^2+(ay-wy)^2>.10^2 then return end
     end
-    if chart and chart.root and id==nil and a then chart.rectUsed=true end
+    if chart and chart.root and id==nil and a then
+        chart.rectUsed=true
+        if window then
+            local slots=chart.rectSlots or {}
+            slots[#slots+1]=index
+            chart.rectSlots=slots
+        end
+    end
     if parentVertex then
         -- The native inverse can return a chart that doesn't describe the
         -- requested world at this point. Check its round trip before use.
@@ -4166,6 +4240,12 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
                 return
             end
         end
+        -- Forget only the temporary long-route projections. Keep healthy
+        -- native vertices and the existing failed-vertex retry queue hot.
+        if points and points.rectSlots then
+            for _,i in ipairs(points.rectSlots) do points[i]=nil end
+            points.rectUsed,points.rectSlots=nil,nil
+        end
         local prior=points and points.edgeBasis
         local basis=points and points.stitchedBasis
         local u0,v0,z0
@@ -4194,13 +4274,17 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
                 stockArt=stockArt,dryOverview=dryOverview,recoverPending=recoverPending==true,stockRoundTrip=stockRoundTrip,
                 stockMaps=(stockRoundTrip or dryOverview) and maps or nil,stockForward=(stockRoundTrip or dryOverview) and forward or nil,
                 stockInverse=(stockRoundTrip or dryOverview) and inverse or nil,atlas=atlas,
-                root=dryOverview and #path.waypoints<=24 and not (chartInk or modeInk) and (not waypoint or directStockPin) and root or nil,
                 stitchedBasis=stitch and {u=u0,v=v0,zoom=z0,api=stitch,project=stitch.CanvasFromWorldPos,maps=C_Map,vector=CreateVector2D,
                     forward=C_Map.GetWorldPosFromMapPos,inverse=C_Map.GetMapPosFromWorldPos,info=C_Map.GetMapInfo},
                 crossOpen=edgeScope~=nil,edgeBasis=edgeScope and {maps=edgeScope.maps,info=edgeScope.info,
                     forward=edgeScope.forward,inverse=edgeScope.inverse,vector=edgeScope.vector}}
         end
+        points.root=dryOverview and not (chartInk or modeInk) and (not waypoint or directStockPin) and root or nil
+        local window
         if points.root then
+            if #path.waypoints>24 then
+                window={first=snapshot.segment,snapshot=snapshot,quest=quest,kind=kind}
+            end
             points.basis=nil
             points.rect,points.info,points.vector=maps.GetMapRectOnMap,maps.GetMapInfo,CreateVector2D
         end
@@ -4288,7 +4372,8 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
                 end
                 return
             end
-            local u,v,outside,blank=project(pt.map,pt.x,pt.y,id,true,points,early or dryOverview or chartInk~=nil or modeInk~=nil)
+            local u,v,outside,blank=project(pt.map,pt.x,pt.y,id,true,points,early or dryOverview or chartInk~=nil or modeInk~=nil,
+                window,not early and i or nil)
             if u then
                 local p={u,v,outside}
                 if not early then points[i]=p end
@@ -4456,17 +4541,23 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
                     or (pad.cave or pad.nativeStage) and "OpenMap staging approach projection incomplete" or "OpenMap Journey pickup projection incomplete")
                 return
             else
+                if window then window.gap=true end
                 flush()
             end
             a,b,edge=u,v,outside
         end
         flush()
+        if window and points.rectUsed then
+            -- The existing stock commit rechecks this after the final rectangle read.
+            stockWitness=window.current
+        end
         if used>0 then
             text=(path.gromgolApproach and "ZEPPELIN APPROACH ONLY  |  TOWER WALK NOT VERIFIED"
                 or path.freewindApproach and "LIFT APPROACH ONLY  |  PLATFORM NOT VERIFIED" or snapshot.caveStaging and "CAVE STAGING POINT ONLY" or waypoint and "WALK TO WAYPOINT" or guide and "WALK TO QUEST START" or path.verifiedTurnInApproach and "WALK TO VERIFIED TURN-IN" or path.observedApproach and "WALK TO OBSERVED QUEST AREA" or status=="road" and "ROAD-AWARE WALK" or "WALKING ROUTE")
             if path.swApproach or path.current71542Approach then
                 text="VERIFIED APPROACH ONLY  |  FINAL WALK UNVERIFIED"
             end
+            if window and points.rectUsed and window.gap then text="PARTIAL WALKING ROUTE" end
             if pad and pad.town then text="WALK TO NEARBY SERVICE" end
             if pad and pad.authoredStand then text="WALK TO VERIFIED APPROACH  |  PIN BEYOND WALKABLE ROUTE" end
             if pad and pad.searchBookmark==true then text="WALK TO BOOKMARKED NPC" end
@@ -4668,8 +4759,14 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         suspendWorldProjection("outdoor chart changed")
         return
     end
-    if stockWitness and stockWitness()~=true then
-        suspendWorldProjection("stock continent waypoint changed during projection")
+    if stockWitness and call(stockWitness)~=true then
+        suspendWorldProjection("stock walking target changed during projection")
+        return
+    end
+    -- The last rectangle read and target checks may themselves invalidate
+    -- the native surface. A prior check cannot authorize a changed owner.
+    if stockArt~=nil and points and points.rectUsed and not stockChartInk.rectangleCurrent(id,points) then
+        suspendWorldProjection("world-map rectangle owner changed")
         return
     end
     if recoveryUsed and recoveryUsed()~=true then
