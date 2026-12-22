@@ -865,8 +865,7 @@ local function updateMinimap()
     minimapButton:SetPoint("CENTER", Minimap, "CENTER", math.cos(angle)*radius, math.sin(angle)*radius)
 end
 
-function AT.InitOptions()
-    buildPanel()
+local function initMinimapButton()
     minimapButton = CreateFrame("Button", "AutoTrackMinimapButton", Minimap, "BackdropTemplate")
     minimapButton:SetSize(31, 31)
     minimapButton:SetFrameStrata("MEDIUM")
@@ -913,6 +912,25 @@ function AT.InitOptions()
     end)
     minimapButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
     updateMinimap()
+end
+
+function AT.InitOptions()
+    buildPanel()
+    if Minimap then initMinimapButton()
+    else
+        -- Keep settings and commands usable while the minimap is absent.
+        panel:RegisterEvent("PLAYER_ENTERING_WORLD")
+        panel:RegisterEvent("ADDON_LOADED")
+        panel:SetScript("OnEvent",function(self)
+            if not Minimap then return end
+            self:UnregisterEvent("PLAYER_ENTERING_WORLD")
+            self:UnregisterEvent("ADDON_LOADED")
+            self:SetScript("OnEvent",nil)
+            initMinimapButton()
+            minimapButton.icon:SetDesaturated(not AT.db.enabled)
+            minimapButton.icon:SetAlpha(AT.db.enabled and 1 or .76)
+        end)
+    end
     SLASH_AUTOTRACK1 = "/autotrack"
     SLASH_AUTOTRACK2 = "/at"
     SlashCmdList.AUTOTRACK = function(arg,editBox)

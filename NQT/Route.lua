@@ -5718,6 +5718,22 @@ local function hookMap()
                     call(AT.InvalidateStitchedQuestClickLease,map)
                     if statusQuest==4290 or statusQuest==3881 then call(AT.RevokeStockItemWatchOnDifferentChart,map) end
                 end
+                -- The local path is tied to a single chart. Never carry its
+                -- projected pixels across a chart switch, even between polls.
+                if rawequal(self,map) and rawequal(map,WorldMapFrame) and not refreshing and wantRoute()
+                    and routeStatus=="routed" and currentPath and currentPath.sw71542
+                    and mapRoute and rawequal(mapRoute.path,currentPath) then
+                    local chart=mapRoute.selected and mapRoute.selected.map
+                    call(AT.HideWorldQuestRoute,"chart changed")
+                    call(AT.InvalidateWorldRouteProjection)
+                    local shown=call(map.GetMapID,map)
+                    if not finite(chart) or call(AT.CheckSW71542,currentPath,chart)~=true then
+                        AT.WithdrawSW71542(not scopeWaypoint)
+                    elseif finite(shown) and shown==chart and call(map.IsVisible,map)==true then
+                        AT.RefreshQuestRoute()
+                    end
+                    return
+                end
                 if rawequal(self,map) and rawequal(map,WorldMapFrame) and AT.db and AT.db.enabled~=false
                     and AT.db.showQuestRoute~=false and scopeWaypoint and routeStatus=="routed" and statusQuest==-1
                     and not refreshing and mapRoute and mapRoute.path==currentPath then
@@ -5983,7 +5999,27 @@ function AT.InitQuestRoute()
         return true
     end
     selectedTaxiEvents.sw=swNotice
+    function selectedTaxiEvents.frameReady()
+        if not (padOpenWake.waitMini and Minimap or padOpenWake.waitMap and WorldMapFrame) then return end
+        if Minimap then padOpenWake.waitMini=nil end
+        if WorldMapFrame then padOpenWake.waitMap=nil end
+        if not (padOpenWake.waitMini or padOpenWake.waitMap) then
+            observer:UnregisterEvent("ADDON_LOADED")
+            observer:UnregisterEvent("PLAYER_ENTERING_WORLD")
+        end
+        AT.RefreshQuestRoute()
+    end
+    function selectedTaxiEvents.placed(placement,update)
+        -- Consume the ordinary placement token inside this event even
+        -- when neither painter is ready. Never synthesize one at login.
+        if frame or not padOpenWake.waitMini or not wantRoute() then return placement(update) end
+        return placement(function()
+            call(AT.GetSelectedUserWaypoint)
+            return update()
+        end)
+    end
     local function onEvent(_,event,questID,nextMap)
+        if event=="ADDON_LOADED" or event=="PLAYER_ENTERING_WORLD" then return selectedTaxiEvents.frameReady() end
         local sw=selectedTaxiEvents.sw
         if sw.extra[event] and not sw.active then return end
         local plainSwitch=(event=="SUPER_TRACKING_CHANGED" or event=="SUPER_TRACKING_PATH_UPDATED")
@@ -6283,7 +6319,7 @@ function AT.InitQuestRoute()
         local function update()
             local placement=selectedTaxiEvents.withNativePinPlacement
             selectedTaxiEvents.withNativePinPlacement=nil
-            if placement then return placement(update) end
+            if placement then return selectedTaxiEvents.placed(placement,update) end
             eventPending=nil
             local swPending=selectedTaxiEvents.sw.pending
             selectedTaxiEvents.sw.pending=nil
@@ -6501,6 +6537,11 @@ function AT.InitQuestRoute()
         if C_Timer and C_Timer.After then C_Timer.After(0,update) else update() end
     end
     observer:SetScript("OnEvent",onEvent)
+    padOpenWake.waitMini,padOpenWake.waitMap=not Minimap,not WorldMapFrame
+    if padOpenWake.waitMini or padOpenWake.waitMap then
+        observer:RegisterEvent("ADDON_LOADED")
+        observer:RegisterEvent("PLAYER_ENTERING_WORLD")
+    end
     function AT.ObserveAutomaticExteriorRoute(id)
         if routePolling and wantRoute() then onEvent(observer,"ZONE_CHANGED_INDOORS",id) end
     end
