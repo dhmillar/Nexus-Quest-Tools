@@ -1,354 +1,169 @@
---- a/NQT/Quests.lua
-+++ b/NQT/Quests.lua
-@@ -301,13 +301,13 @@
-                     for _,q in ipairs(active) do
-                         if h.paid[q] then h.paid[q],h.contradicted[q]=nil,true end
-                     end
--                    if #active==0 and nextID and not h.paid[nextID]
-+                    if nextID and nextID~=active[1] and not h.paid[nextID]
-                         and not admitted and runtime.orderHUDEligible(nextID,h) then
-                         admitted=true
-                         runtime.orderHUDRead(h,now,order,n)
-                         if runtime.orderHUDHistory~=h then h=nil end
-                     end
--                    if h and #active==0 and nextID and h.paid[nextID] then
-+                    if h and nextID and nextID~=active[1] and h.paid[nextID] then
-                         local checked,first=0,nil
-                         for _,q in ipairs(orderFamily(anchor)) do
-                             local historical=h.paid[q] and runtime.orderHUDEligible(q,h)
-@@ -325,6 +325,85 @@
-     return rows
- end
- 
-+-- A persisted order still controls ranking. Only this session's explicit
-+-- menu/HUD action may also supply a local objective owner.
-+runtime.orderKey={}
-+runtime.orderClicks={}
-+runtime.orderIssuers={menu=true,hud=true}
-+runtime.orderReaders={"GetNextWaypoint","GetNextWaypointForMap","GetQuestObjectives","IsOnQuest",
-+    "GetInfo","GetLogIndexForQuestID","IsFailed","ReadyForTurnIn","IsComplete","IsQuestFlaggedCompleted",
-+    "IsQuestDisabledForSession","IsRepeatableQuest","IsQuestReplayable","GetQuestWatchType"}
-+function runtime.rememberOrderClick(order,anchor,pos,key)
-+    runtime.orderClicks[pos]=nil
-+    if not rawequal(key,runtime.orderKey) or not (AT.db and AT.db.enabled and AT.db.showQuestRoute~=false)
-+        or manualHUDQuest or call(InCombatLockdown)~=false then return end
-+    local version,build=call(GetBuildInfo)
-+    local guid=call(UnitGUID,"player")
-+    local owner,epoch=call(AT.GetSignedOverviewPinEpoch)
-+    if not (version=="1.60.1" and (build=="71542" or build==71542) and Q==C_QuestLog and M==C_Map and S==C_SuperTrack
-+        and isType(guid,"string") and guid:match("^Player%-%d+%-%x+$") and call(UnitFactionGroup,"player")=="Alliance"
-+        and call(M.GetBestMapForUnit,"player")==1453 and owner==nil and finite(epoch)
-+        and call(M.HasUserWaypoint)==false and call(AT.HasPriorityWaypoint)==false
-+        and isType(AT.GetTrackingOrderChain,"function") and isType(AT.GetSignedOverviewPinEpoch,"function")) then return end
-+    local r={order=order,anchor=anchor,pos=pos,owner=AT.char,db=AT.db,guid=guid,epoch=epoch,
-+        generation=AT.GetSignedOverviewPinEpoch,chain=AT.GetTrackingOrderChain,atlas=AT.NQTDB,
-+        prior=AT.NQTDB.RecordedStartPrerequisites,selected=S.GetSuperTrackedQuestID,
-+        tracking=S.IsSuperTrackingQuest,has=M.HasUserWaypoint,get=M.GetUserWaypoint,nonce={}}
-+    for _,n in ipairs(runtime.orderReaders) do
-+        if type(Q[n])~="function" then return end
-+        r[n]=Q[n]
-+    end
-+    runtime.orderClicks[pos]=r
-+end
-+
-+-- Display links, shared titles and a missing parent never prove an unlock.
-+-- Require a chain of recorded mandatory predecessors back to the clicked
-+-- anchor and positive payments for all of them. The child must itself be held.
-+function runtime.paidOrderPath(r,id)
-+    for i=1,32 do
-+        if id==r.anchor then return true end
-+        local list=field(r.prior,id)
-+        if type(list)~="table" or #list~=1 then return false end
-+        id=list[1]
-+        if not validID(id) or not orderTurnedIn(id,call(Q.IsOnQuest,id))
-+            or call(Q.IsRepeatableQuest,id)~=false or call(Q.IsQuestReplayable,id)~=false then return false end
-+    end
-+    return false
-+end
-+
-+function AT.ReadOrderObjectiveFocus(id)
-+    if not (validID(id) and id==runtime.orderNav and id==focus and focusFromOrder and id==ownedSuper
-+        and not (manualHUDQuest or retiringManual or focusTurnIn or AT.IsQuestExcluded(id))
-+        and AT.char and not AT.char.questOrderPaused and runtime.orderOwner==AT.char and runtime.orderSide=="Alliance"
-+        and Q==C_QuestLog and S==C_SuperTrack and M==C_Map and AT.db and AT.db.enabled and AT.db.showQuestRoute~=false) then return end
-+    local order=AT.char.trackingOrder
-+    if type(order)~="table" then return end
-+    local index=orderIndexForQuest(order,id)
-+    local pos=index and field(AT.char.trackingOrderNumbers,order[index])
-+    local r=validID(pos) and runtime.orderClicks[pos]
-+    if not r then return end
-+    local owner,epoch=call(AT.GetSignedOverviewPinEpoch)
-+    if not (r.owner==AT.char and r.db==AT.db and r.order==AT.char.trackingOrder and r.guid==call(UnitGUID,"player")
-+        and owner==nil and epoch==r.epoch and r.generation==AT.GetSignedOverviewPinEpoch and r.chain==AT.GetTrackingOrderChain
-+        and r.atlas==AT.NQTDB and r.prior==r.atlas.RecordedStartPrerequisites and r.selected==S.GetSuperTrackedQuestID
-+        and r.tracking==S.IsSuperTrackingQuest and r.has==M.HasUserWaypoint and r.get==M.GetUserWaypoint
-+        and call(UnitFactionGroup,"player")=="Alliance") then runtime.orderClicks[pos]=nil;return end
-+    for _,n in ipairs(runtime.orderReaders) do
-+        if r[n]~=Q[n] then runtime.orderClicks[pos]=nil;return end
-+    end
-+    local _,closed=orderFamily(r.anchor)
-+    if not (closed and r.order[index]==r.anchor and stableOrderNumbers(order) and call(r.selected)==id and call(r.tracking)==true
-+        and call(r.has)==false and call(AT.HasPriorityWaypoint)==false and watched(id) and call(Q.IsOnQuest,id)==true
-+        and call(Q.IsFailed,id)==false and call(Q.ReadyForTurnIn,id)==false and call(Q.IsComplete,id)==false
-+        and call(Q.IsQuestDisabledForSession,id)==false and call(Q.IsQuestFlaggedCompleted,id)==false
-+        and call(Q.IsRepeatableQuest,id)==false and call(Q.IsQuestReplayable,id)==false
-+        and field(AT.char.trackingOrderPaid,id)~=true and runtime.paidOrderPath(r,id)) then return end
-+    local i=call(Q.GetLogIndexForQuestID,id)
-+    local entry=validID(i) and call(Q.GetInfo,i)
-+    if field(entry,"questID")==id and field(entry,"isHeader")==false and field(entry,"isHidden")==false
-+        and not completed(id) and runtime.orderClicks[pos]==r then return r.nonce end
-+end
-+
- local function orderChanged(explicit)
-     if explicit then
-         AT.RefreshQuests()
-@@ -343,6 +422,7 @@
- function AT.ResetTrackingOrder()
-     if type(AT.char) ~= "table" then return false end
-     AT.char.trackingOrder={}
-+    runtime.orderClicks={}
-     AT.char.trackingOrderNumbers=nil
-     AT.char.trackingOrderPaid=nil
-     AT.char.questOrderPaused=nil
-@@ -361,6 +441,7 @@
-     if not index then return false end
-     local numbers=rememberOrderNumbers(order)
-     table.remove(order,index)
-+    runtime.orderClicks[position]=nil
-     numbers[anchor]=nil
-     AT.char.questOrderPaused=nil
-     clearUnusedPaid()
-@@ -368,7 +449,7 @@
-     return true
- end
- 
--function AT.ToggleQuestTrackingOrder(id)
-+function AT.ToggleQuestTrackingOrder(id,key)
-     local order = trackingOrder()
-     if not order or not validID(id) then return false,"invalid" end
-     local index=orderIndexForQuest(order,id)
-@@ -422,8 +503,20 @@
-         for q in pairs(historical) do AT.char.trackingOrderPaid[q]=true end
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -6328,6 +6328,9 @@
+                     facts[id].heldStatus=heldStatus
+                 end
+             end
++            -- Capacity applies to every live dungeon start, including ones
++            -- outside the XP band. Do not change the Journey plan or its rows.
++            p.dungeonBrowseCapacity=pickupCapacity
+             p.dungeonCatalogFacts=facts
+             local known,held=0,0
+             for _,fact in pairs(facts) do
+@@ -8320,16 +8323,63 @@
      end
-     AT.char.questOrderPaused=nil
-+    call(runtime.rememberOrderClick,order,id,numbers[id],key)
-     orderChanged(true)
-     return true,"added",AT.GetQuestOrderPosition(id)
-+end
-+
-+function AT.TakeOrderClick(issuer)
-+    if not runtime.orderIssuers[issuer] then return end
-+    runtime.orderIssuers[issuer]=nil
-+    if not next(runtime.orderIssuers) then AT.TakeOrderClick=nil end
-+    local toggle=AT.ToggleQuestTrackingOrder
-+    return function(id)
-+        if rawequal(toggle,AT.ToggleQuestTrackingOrder) then return toggle(id,runtime.orderKey) end
-+        return false,"invalid"
-+    end
+     if not ambiguous then return candidate end
  end
- 
- local function nextOrderedQuest()
-@@ -436,7 +529,10 @@
-         if validID(anchor) then done,active=orderSlot(anchor) end
-         if not validID(anchor) or done then
-             numbers=numbers or rememberOrderNumbers(order)
--            if validID(anchor) then numbers[anchor]=nil end
-+            if validID(anchor) then
-+                if numbers[anchor] then runtime.orderClicks[numbers[anchor]]=nil end
-+                numbers[anchor]=nil
-+            end
-             table.remove(order,i);changed=true
-         elseif active then head=active end
-     end
-@@ -4339,7 +4435,10 @@
-             changedTarget=call(AT.InvalidateAutoQuestRouteTargets,q,source,nativePOI)==true or nil
+-function AT.RefreshDungeonBrowsePickup(w,shown)
++-- Browse can choose a different confirmed pickup for the same free
++-- slot. Journey retains its ordering. A later choice needs a current
++-- chart offer matching the recorded NPC, not an area or a lead.
++function AT.CanTrackDungeonBrowsePickup(q,proof,result)
++    if not (proof and proof.kind=="point" and q and q.id==proof.id and q.confirmed
++        and q.dungeonCatalogState=="available" and q.status=="Pick up" and result and not result.pickupCapacity)
++        or q.dungeonReference or q.dungeonBrowseLowXP or q.dungeonBrowseCheckingLog or q.levelingReputationDelay then return false end
++    if not q.waitingForSpace then return true end
++    local g,scope=q.giver,result.levelingOfferIdentity
++    return q.waitingForSpace=="batch" and q.fits and q.availableHere and q.eligible and q.verifiedLevel
++        and not (q.lowXP or q.journeyCarriedStartItem or q.dungeonNeedsPrior or q.dungeonHardPrior)
++        and result.pendingLogSlots==0 and field(result.completed,q.id)==false
++        and result.currentPlaceID=="zone:"..proof.map and field(q.journeyOffers,result.currentPlaceID)=="map_offer"
++        and proof.method=="map_offer" and (proof.actorEvidence=="native_actor" or proof.actorEvidence=="catalog_match")
++        and g and not g.displayOnly and positive(g.npc) and g.npc==proof.entity and g.entity==proof.entity
++        and g.name==proof.actor and g.map==proof.map and g.x==proof.x and g.y==proof.y
++        and scope and scope.owner==proof.owner and scope.guid==proof.guid
++        and scope.rawMapID==proof.map and result.currentMap==proof.map and result.rawPlayerMap==proof.map
++end
++function AT.RefreshDungeonBrowsePickup(w,shown,track)
++    local scope=track and w.result and w.result.levelingOfferIdentity or nil
++    if track and not (shown and scope and scope.owner==shown.owner and scope.guid==shown.guid
++        and (scope.faction=="Alliance" or scope.faction=="Horde") and positive(scope.level)) then return end
+     if not (shown and w:IsShown() and w.mode=="dungeons" and shown.place==w.renderedPlaceID
+         and shown.owner==AT.char and validName(shown.guid) and shown.guid==safe(UnitGUID,"player")
+-        and w:RefreshJourneyEvidence() and shown.owner==AT.char and shown.guid==safe(UnitGUID,"player")) then return end
++        and w:RefreshJourneyEvidence(scope and scope.level,scope) and shown.owner==AT.char and shown.guid==safe(UnitGUID,"player")) then return end
+     for _,p in ipairs(w.result.places or {}) do
+         if p.id==shown.place then
+             local rows=shown.repeatPickup and {AT.GetDungeonBrowseCatalogRow(p,shown.id)} or AT.GetDungeonGuideQuestList(p,w.hideHeld)
+             for _,q in ipairs(rows) do
+                 if q.id==shown.id then
+                     local fresh=AT.GetDungeonBrowsePickupProof(q,p,w.result)
++                    if track then
++                        local current=safe(AT.GetDungeonBrowseCatalogRow,p,q.id)
++                        if not AT.CanTrackDungeonBrowsePickup(current,fresh,w.result)
++                            or not positive(safe(AT.GetLevelGuideFreeSlots,Q,w.result))
++                            or not rawequal(Q,C_QuestLog) or not rawequal(M,C_Map)
++                            or safe(Q and Q.IsOnQuest,q.id)~=false or safe(Q and Q.IsQuestFlaggedCompleted,q.id)~=false
++                            or safe(Q and Q.IsQuestDisabledForSession,q.id)~=false
++                            or safe(InCombatLockdown)~=false then return end
++                        if current.waitingForSpace=="batch" then
++                            local actor,entity=AT.MatchLevelGuideMapOfferContact(q.id,fresh.map,fresh.x,fresh.y,
++                                scope.faction=="Alliance" and 1 or 2)
++                            local ok,index=pcall(Q.GetLogIndexForQuestID,q.id)
++                            local entries,count=safe(Q.GetNumQuestLogEntries)
++                            local cap=safe(Q.GetMaxNumQuestsCanAccept)
++                            if actor~=fresh.actor or entity~=fresh.entity or not ok or not plain(index)
++                                or (index~=nil and index~=0) or safe(Q.IsFailed,q.id)~=false
++                                or not (type(count)=="number" and count==w.result.listedQuestCount and type(entries)=="number"
++                                    and entries>=count and entries<=512 and entries%1==0
++                                    and positive(cap) and cap%1==0 and cap<=512 and count<cap)
++                                or safe(IsInInstance)~=false or safe(M.CanSetUserWaypointOnMap,fresh.map)~=true
++                                or not (M.SetUserWaypoint and M.GetUserWaypoint and M.HasUserWaypoint)
++                                or safe(M.HasUserWaypoint)~=false or safe(AT.HasPriorityWaypoint)~=false
++                                or trackedGiver then return end
++                        end
++                    end
+                     if fresh and fresh.kind==shown.kind and fresh.map==shown.map and fresh.method==shown.method
+                         and fresh.actor==shown.actor and fresh.entity==shown.entity and fresh.actorEvidence==shown.actorEvidence
+                         and fresh.x==shown.x and fresh.y==shown.y
+@@ -8650,9 +8700,12 @@
+         if point and M and M.SetUserWaypoint then
+             safe(M.SetUserWaypoint,point)
+             native=sameWaypoint(g)
++            if q.dungeonAlternative and safe(M.HasUserWaypoint)~=true then native=false end
+             if native then safe(C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint,true) end
          end
      end
--    if routeAlreadyHandled~=true and (switched or changedTarget) then call(AT.RefreshQuestRoute) end
-+    local orderedOwner=focusFromOrder and next(runtime.orderClicks) and call(AT.ReadOrderObjectiveFocus,focus) or nil
-+    local orderedChange=not rawequal(orderedOwner,runtime.lastOrderOwner)
-+    runtime.lastOrderOwner=orderedOwner
-+    if routeAlreadyHandled~=true and (switched or changedTarget or orderedChange) then call(AT.RefreshQuestRoute) end
-     if not ok and AT.db and AT.db.debug then
-         local handler=geterrorhandler and geterrorhandler()
-         if handler then handler(result) end
-@@ -4582,11 +4681,13 @@
-     end
- end
- 
--local function schedule(delay,playerChartEvent,readyHandoff)
-+local function schedule(delay,playerChartEvent,readyHandoff,orderID)
-     if not shouldReconcile() then return end
-     if queued then
--        if not (queued.routine and (playerChartEvent or readyHandoff)) then return end
--        if not readyHandoff then
-+        local urgent=queued.routine and validID(orderID) and next(runtime.orderClicks)
-+            and runtime.orderClicks[AT.GetQuestOrderPosition(orderID)]
-+        if not (queued.routine and (playerChartEvent or readyHandoff or urgent)) then return end
-+        if not readyHandoff and not urgent then
-             -- Do not let an unrelated buffered log event delay a positively new
-             -- player chart. Duplicate map/zone notifications stay coalesced.
-             local map=call(M and M.GetBestMapForUnit,"player")
-@@ -4626,7 +4727,7 @@
-     end
-     if changed and AT.RefreshQuestRoute then AT.RefreshQuestRoute() end
-     if changed then orderChanged() end
--    schedule()
-+    schedule(nil,nil,nil,id)
- end
- 
- -- Inspect the same candidates as auto-focus without changing the active watch.
-@@ -4755,7 +4856,8 @@
-                 and (event=="QUEST_POI_UPDATE" or event=="QUEST_WATCH_UPDATE" and validID(id) and id==focus)
-                 and not (InCombatLockdown and InCombatLockdown()) and completed(focus)
-             schedule(routine and not readyHandoff and .22 or 0,
--                autoRoute and (event=="PLAYER_MAP_CHANGED" or event=="ZONE_CHANGED_NEW_AREA"),readyHandoff)
-+                autoRoute and (event=="PLAYER_MAP_CHANGED" or event=="ZONE_CHANGED_NEW_AREA"),readyHandoff,
-+                event=="QUEST_ACCEPTED" and id)
-             if autoRoute and queued and queued.routine and queued.combat==nil and runtime.routeDirty
-                 and (event=="QUEST_LOG_UPDATE" and ordinary(id) and id==nil
-                     or event=="QUEST_WATCH_UPDATE" and validID(id) and id==focus) then
---- a/NQT/QuestMenu.lua
-+++ b/NQT/QuestMenu.lua
-@@ -30,8 +30,10 @@
-     if ok and readable(result) then return result end
- end
- 
--local function changeOrder(id)
--    local ok, result, position = AT.ToggleQuestTrackingOrder(id)
-+local orderedClick=AT.TakeOrderClick and AT.TakeOrderClick("menu")
-+local function changeOrder(id,direct)
-+    local toggle=direct~=false and orderedClick or AT.ToggleQuestTrackingOrder
-+    local ok, result, position = toggle(id)
-     if AT.Say then
-         if ok and result == "added" then
-             AT.Say(position and ("Quest added to tracking order #" .. position .. ".") or "Quest added to tracking order.")
-@@ -45,9 +47,14 @@
- end
- 
- -- Explicit clicks on a validated Quest Search result use the same order path.
--function AT.ChangeQuestTrackingOrderFromSearch(id)
-+local searchKey={}
-+function AT.TakeOrderSearchKey()
-+    AT.TakeOrderSearchKey=nil
-+    return searchKey
-+end
-+function AT.ChangeQuestTrackingOrderFromSearch(id,key)
-     if not questMenusEnabled() or not validID(id) or not AT.char then return end
--    changeOrder(id)
-+    changeOrder(id,rawequal(key,searchKey))
- end
- 
- local function orderLabel(id)
---- a/NQT/QuestHUD.lua
-+++ b/NQT/QuestHUD.lua
-@@ -2,7 +2,7 @@
- local Q,M=C_QuestLog,C_Map
- local hud, refreshPending, currentZone, currentDungeon, viewedZone, model
- local initialPaintPending
--local lifecycle={}
-+local lifecycle={orderClick=AT.TakeOrderClick and AT.TakeOrderClick("hud")}
- function lifecycle.wants()
-     return AT.db and AT.db.enabled~=false and AT.db.questHUDEnabled==true
- end
-@@ -1490,7 +1490,7 @@
-         if key=="RightButton" then openRowMenu(b);return end
-         if IsControlKeyDown and IsControlKeyDown() and AT.ToggleQuestTrackingOrder then
-             if lifecycle.nativeFailed(qid) and not call(AT.GetQuestOrderPosition,qid) then return end
--            local ok,msg=AT.ToggleQuestTrackingOrder(qid)
-+            local ok,msg=(lifecycle.orderClick or AT.ToggleQuestTrackingOrder)(qid)
-             if not ok and msg then AT.Say(msg) end
-         else
-             openQuest(qid)
---- a/NQT/LevelGuideQuestSearch.lua
-+++ b/NQT/LevelGuideQuestSearch.lua
-@@ -1,4 +1,5 @@
- local _,AT=...
-+local orderKey=AT.TakeOrderSearchKey and AT.TakeOrderSearchKey()
- local floor,min,max=math.floor,math.min,math.max
- local ink,gold,muted={.94,.91,.84,1},{1,.80,.49,1},{.70,.67,.61,1}
- local cold={.64,.65,.67,1}
-@@ -2174,7 +2175,7 @@
-                     and rawequal(receipt.quest,self.quest) and idOf(self.quest.id)
-                     and type(AT.ChangeQuestTrackingOrderFromSearch)=="function" then
-                     hideTip(self)
--                    AT.ChangeQuestTrackingOrderFromSearch(self.quest.id)
-+                    AT.ChangeQuestTrackingOrderFromSearch(self.quest.id,orderKey)
-                 end
-                 return
++    -- A failed alternative pin must not turn into a local guide owner.
++    if q.dungeonAlternative and not native then settingWaypoint=nil;return false end
+     local owner=safe(UnitGUID,"player")
+     trackedGiver={id=q.id,map=g.map,x=g.x,y=g.y,name=g.name,native=native,journey=localOnly==true,
+         owner=owner,
+@@ -19999,7 +20052,7 @@
+             local start=preparing and AT.GetDungeonBrowsePickupProof(q,chosen,result)
+             if preparing then
+                 row.dungeonPickupProof=start and start.kind=="point" and start or nil
+-                canTrack=row.dungeonPickupProof~=nil and not q.dungeonBrowseLowXP and not q.waitingForSpace
++                canTrack=AT.CanTrackDungeonBrowsePickup(q,row.dungeonPickupProof,result)
              end
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -3941,10 +3941,16 @@
-     lastWalkAt,lastWalkMap,metadata,arrival=nil,nil,nil,nil
-     call(AT.CancelQuestWalking)
- end
---- Only Level Guide's explicit Track click can issue this receipt.
-+-- Only explicit Guide or current-session ordered objective receipts qualify.
- -- A plain HUD focus or automatic selection is never enough.
- swNotice.guideReader=AT.ReadGuideObjectiveFocus
-+swNotice.orderReader=AT.ReadOrderObjectiveFocus
- function swNotice.guide(id)
-+    if selectionSource=="order" and not (scopeTurnIn or scopeGuide or scopeWaypoint)
-+        and rawequal(swNotice.orderReader,AT.ReadOrderObjectiveFocus) then
-+        local token=call(swNotice.orderReader,id)
-+        return ordinary(token) and type(token)=="table" and token or nil
-+    end
-     if selectionSource~="hud" or scopeTurnIn or scopeWaypoint or scopeGuide
-         or not finite(id) or id<=0 or not rawequal(swNotice.guideReader,AT.ReadGuideObjectiveFocus) then return end
-     local token=call(swNotice.guideReader,id)
-@@ -3952,8 +3958,8 @@
- end
- function swNotice.inScope()
-     if scopeWaypoint or exteriorWake or not AT.db then return false end
--    if currentPath and currentPath.sw71542 and (selectionSource=="selected" or selectionSource=="hud") then return true end
--    if (AT.db.autoFocus==true and selectionSource~="hud") or painted or delayedSelectedTaxi or routeStatus=="not_walking"
-+    if currentPath and currentPath.sw71542 and (selectionSource=="selected" or selectionSource=="hud" or selectionSource=="order") then return true end
-+    if (AT.db.autoFocus==true and selectionSource~="hud" and selectionSource~="order") or painted or delayedSelectedTaxi or routeStatus=="not_walking"
-         or routeStatus=="interior" or routeStatus=="planning" or routeStatus=="loading"
-         or (selectionSource and selectionSource~="selected" and selectionSource~="turn-in"
-         and selectionSource~="hud" and selectionSource~="order" and selectionSource~="guide") then return false end
-@@ -3982,7 +3988,7 @@
- function swNotice.retire()
-     -- A changed quest, role, objective, credit, owner or lost proof retires
-     -- both surfaces before the coalesced solve. No old distance grace period.
--    if not (currentPath and currentPath.sw71542 and (selectionSource=="selected" or selectionSource=="hud")) then return false end
-+    if not (currentPath and currentPath.sw71542 and (selectionSource=="selected" or selectionSource=="hud" or selectionSource=="order")) then return false end
-     if call(AT.CheckSW71542,currentPath,1453)==true then return false end
-     AT.WithdrawSW71542(true)
-     lastWalkAt,lastWalkMap,metadata,arrival=nil,nil,nil,nil
-@@ -4014,7 +4020,7 @@
-     if not ordinary(source) or not ordinary(id) then return end
-     if id~=statusQuest or source~=selectionSource then return true end
-     if not finite(id) or id<=0 then return end
--    if source~="selected" and not (source=="hud" and swNotice.token
-+    if source~="selected" and not ((source=="hud" or source=="order") and swNotice.token
-         and rawequal(swNotice.token,(swNotice.guide(id)))) then return end
-     -- A previously unsupported target may have moved into coverage while
-     -- the short target cache still names its prior location.
-@@ -4061,7 +4067,7 @@
-     -- The HUD can take and release the same ID without changing its role
-     -- flags. Only the selected owner can supply a Stormwind objective.
-     local swSwitch=finite(quest) and quest==scopeQuest and oldSource~=origin
--        and (origin=="selected" or oldSource=="selected") and swNotice.inScope()
-+        and (origin=="selected" or oldSource=="selected" or origin=="order" or oldSource=="order") and swNotice.inScope()
-     selectionSource=origin
-     if not finite(quest) then quest=nil end
-     local waypoint=origin=="waypoint"
---- a/NQT/Stormwind71542.lua
-+++ b/NQT/Stormwind71542.lua
-@@ -304,7 +304,11 @@
- 
- local questKeys={"GetNextWaypointForMap","GetNextWaypoint","IsOnQuest","ReadyForTurnIn","IsFailed","GetQuestObjectives"}
- local guideReader=AT.ReadGuideObjectiveFocus
-+local orderReader=AT.ReadOrderObjectiveFocus
- local function guideOwner(id,kind)
-+    if kind=="order" and orderReader and rawequal(orderReader,AT.ReadOrderObjectiveFocus) then
-+        return (orderReader(id))
-+    end
-     if kind=="hud" and guideReader and rawequal(guideReader,AT.ReadGuideObjectiveFocus) then
-         return (guideReader(id))
+             if w.dungeonTrackButton==row.waypoint and not AT.SameDungeonBrowseTrackPress(w,row,row.waypoint.dungeonTrackPress) then
+                 AT.CancelDungeonBrowseTrackPress(w)
+@@ -20376,12 +20429,23 @@
+         if trackedGiver and trackedGiver.id==q.id and shown.owner==AT.char and shown.guid==safe(UnitGUID,"player") then
+             AT.TrackLevelGuideGiver(q);return
+         end
+-        local evidence,fresh=AT.RefreshDungeonBrowsePickup(self,shown)
+-        if evidence and not fresh.dungeonBrowseLowXP and not fresh.waitingForSpace then
++        local evidence,fresh=AT.RefreshDungeonBrowsePickup(self,shown,true)
++        if evidence then
+             local pickup={}
+             for k,v in pairs(fresh) do pickup[k]=v end
++            -- Recorded NPC IDs are numbers. Only a positively identified
++            -- object can sponsor a world-object approach in Quests.lua.
++            pickup.dungeonAlternative=fresh.waitingForSpace=="batch"
++            local g=fresh.giver
++            local object
++            if evidence.method=="map_offer" and g and g.npc==nil and positive(evidence.entity) then
++                for _,r in ipairs(field(AT.LevelGuideQuestGivers,fresh.id) or {}) do
++                    if r[7]==1 and r[5]==evidence.entity and r[6]==evidence.actor
++                        and r[1]==evidence.map and r[2]==evidence.x and r[3]==evidence.y then object=true;break end
++                end
++            end
+             pickup.giver={map=evidence.map,x=evidence.x,y=evidence.y,name=evidence.actor,
+-                npc=evidence.method~="map_offer" or field(fresh.giver,"npc")==true,entity=evidence.entity}
++                npc=field(g,"npc"),entity=object and evidence.entity or nil}
+             if AT.TrackLevelGuideGiver(pickup) then return end
+         end
+         render();return
+--- a/NQT/DungeonReadiness.lua
++++ b/NQT/DungeonReadiness.lua
+@@ -584,7 +584,7 @@
+         end
+         return kill and (collect and "mixed" or "kill") or collect and "collect" or "other"
      end
+-    local function catalogState(q,f,wait)
++    local function catalogState(q,f,wait,capacity)
+         if field(q,"held")==true then
+             if q.journeyFailed then return "inProgress","Quest failed" end
+             if q.journeyUnavailable then return "inProgress","In log · unavailable" end
+@@ -609,7 +609,7 @@
+             and (usable(field(q,"journeyOffers"),"table") and next(q.journeyOffers)
+                 or positive(field(q,"journeyCarriedStartItem"))) then
+             if q.dungeonBrowseCheckingLog then return "unknown","Checking quest log" end
+-            local w=field(q,"waitingForSpace")
++            local w=capacity or field(q,"waitingForSpace")
+             -- A batch orders suggestions to fit the log; it never makes
+             -- another live, eligible offer impossible to choose instead.
+             -- Keep the actual journey batching/Track flags on the copy.
+@@ -647,7 +647,7 @@
+         local function add(id,base,f)
+             if not positive(id) or seen[id] then return end
+             seen[id]=true
+-            local state,text=catalogState(base,f,waits[id])
++            local state,text=catalogState(base,f,waits[id],place.dungeonBrowseCapacity)
+             local heldStatus=not base and f and f.heldStatus
+             if heldStatus then
+                 state=heldStatus=="ready" and "ready" or "inProgress"
+@@ -683,6 +683,9 @@
+                 q.status,q.confirmed,q.availableHere,q.fits="Pick up",true,true,true
+                 q.dungeonRepeatPickup=repeatPickup
+                 -- A Browse-only row never enters place.quests or forecast XP.
++            end
++            if state=="waiting" and place.dungeonBrowseCapacity then
++                q.waitingForSpace=place.dungeonBrowseCapacity
+             end
+             if partial then
+                 -- Browse-only phase; original leveling/ranking row is unchanged.
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -356,8 +171,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2148
-+## Version: 1.5.2149
+-## Version: 1.5.2149
++## Version: 1.5.2150
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
