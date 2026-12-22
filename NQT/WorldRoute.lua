@@ -297,7 +297,7 @@ local function project(src,x,y,dst,allowSibling,chart,strictWake)
         local ok
         ok,id,dstVec=pcall(C_Map.GetMapPosFromWorldPos,world,vec,dst)
         if not ok or not clean(id) or not clean(dstVec) then return end
-    elseif chart and chart.recoverPending then
+    elseif chart and (chart.recoverPending or chart.dryOverview) then
         local ok
         ok,id,dstVec=pcall(C_Map.GetMapPosFromWorldPos,world,vec,dst)
         if not ok or not clean(id) or not clean(dstVec) then return end
@@ -307,6 +307,7 @@ local function project(src,x,y,dst,allowSibling,chart,strictWake)
     if finite(id) and id==dst and clean(dstVec) and dstVec then
         a,b=call(dstVec.GetXY,dstVec)
     end
+    if chart and chart.dryOverview and id==dst and a==0 and b==0 then return nil,nil,nil,true end
     if cold then
         local blank=id==nil and dstVec==nil or id==dst and (dstVec==nil or a==0 and b==0)
         if blank and (dstKind==2 or dstKind==3) then
@@ -3408,6 +3409,100 @@ function AT.HideDismissedStockTravelLegend()
     end
 end
 
+-- Only the outdoor child the player is actually standing in can borrow
+-- its zone's solved dry walk. A displayed child alone is not floor proof.
+function stockChartInk.outdoorChild(map,id,zone,snapshot,quest,kind)
+    local maps,path=C_Map,snapshot.path
+    local version,build=call(GetBuildInfo)
+    if not (version=="1.60.1" and (build=="71542" or build==71542)
+        and path.current71542Graph==true and path.roadAware==false and not snapshot.caveStaging
+        and ordinaryStockNil(OpenMapAPI) and ordinaryStockNil(OpenMap) and ordinaryStockNil(MapWiseAPI)
+        and finite(zone) and id~=zone and call(AT.GetOutdoorMicroRouteParent,id)==zone
+        and call(maps.GetBestMapForUnit,"player")==id and controllerWalkPhase()) then return end
+    local host,port=call(map.GetCanvas,map),map.ScrollContainer
+    if not (measurable(host) and measurable(port) and rawequal(port.Child,host)
+        and call(host.IsVisible,host)==true and call(port.IsVisible,port)==true) then return end
+    local function lit(f)
+        local a=call(f.GetEffectiveAlpha or f.GetAlpha,f)
+        return finite(a) and a>0
+    end
+    local fwd,inv,pose,meta,body,vec=maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos,
+        maps.GetPlayerMapPosition,maps.GetMapInfo,UnitPosition,CreateVector2D
+    local function record(m,t,parent)
+        local r=call(meta,m)
+        if type(r)~="table" then return false end
+        local key,k,p,flags=rawget(r,"mapID"),rawget(r,"mapType"),rawget(r,"parentMapID"),rawget(r,"flags")
+        return finite(key) and key==m and finite(k) and k==t and finite(p) and p==parent and clean(flags)
+            and (flags==nil or finite(flags) and flags>=0 and flags%1==0
+            and math.floor(flags/128)%2==0 and math.floor(flags/1048576)%2==0)
+    end
+    local X,Y,Z,world=call(body,"player")
+    if not (finite(X) and finite(Y) and (X~=0 or Y~=0) and finite(Z) and Z~=0 and finite(world)) then return end
+    local root=world==0 and 1415 or world==1 and 1414 or world==2991 and zone==2521 and 947
+    if not root then return end
+    local function physical(m,u,v)
+        if not fraction(u,v) then return end
+        local w,p=call(fwd,m,call(vec,u,v))
+        if w~=world or not p then return end
+        local x,y=call(p.GetXY,p)
+        if finite(x) and finite(y) and (x~=0 or y~=0) then return x,y,p end
+    end
+    local function onChild(pt)
+        if not pt or pt.map~=zone then return end
+        local x,y,p=physical(zone,pt.x,pt.y)
+        if not p then return end
+        local dst,q=call(inv,world,p,id)
+        if dst~=id or not q then return end
+        local a,b=call(q.GetXY,q)
+        local A,B=physical(id,a,b)
+        if A and (A-x)^2+(B-y)^2<=.10^2 then return a,b end
+    end
+    local function current()
+        if not (rawequal(map,WorldMapFrame) and rawequal(maps,C_Map) and rawequal(body,UnitPosition)
+            and rawequal(pose,maps.GetPlayerMapPosition) and rawequal(meta,maps.GetMapInfo)
+            and rawequal(fwd,maps.GetWorldPosFromMapPos) and rawequal(inv,maps.GetMapPosFromWorldPos)
+            and rawequal(vec,CreateVector2D) and call(map.IsVisible,map)==true and call(map.GetMapID,map)==id
+            and rawequal(call(map.GetCanvas,map),host) and rawequal(map.ScrollContainer,port)
+            and rawequal(port.Child,host) and lit(host) and lit(port) and call(host.IsVisible,host)==true and call(port.IsVisible,port)==true
+            and ordinaryStockNil(OpenMapAPI) and ordinaryStockNil(OpenMap) and ordinaryStockNil(MapWiseAPI)
+            and call(maps.GetBestMapForUnit,"player")==id and record(id,5,zone) and record(zone,3,root)
+            and controllerWalkPhase()) then return false end
+        local nav,source=call(AT.GetWalkingNavigationID)
+        if nav~=quest or source~=kind or not rawequal(path,snapshot.path) then return false end
+        local goal=snapshot.selected
+        if not (goal and goal.map==zone and fraction(goal.x,goal.y)) then return false end
+        if kind=="waypoint" then
+            local target,owner,raw=call(AT.GetSelectedUserWaypoint)
+            if not (owner==nil and (raw==zone or raw==id) and sameTravelPoint(target,goal)
+                and call(AT.DoesPublishedWaypointMatch,path,owner,raw)==true) then return false end
+        else
+            local log=C_QuestLog
+            if not (log and (kind=="selected" or kind=="nearby" or kind=="watched" or kind=="hud" or kind=="order")
+                and call(log.IsOnQuest,quest)==true and call(AT.IsQuestTurnInNavigation,quest)==false) then return false end
+            local m,x,y=call(log.GetNextWaypoint,quest)
+            if not (m==zone and x==goal.x and y==goal.y) then return false end
+        end
+        local a,b,c,w=call(body,"player")
+        return a==X and b==Y and c==Z and w==world
+    end
+    if not current() then return end
+    local u,v,why=call(AT.GetWaypointPlayerCoordinates,zone,true)
+    if why or not fraction(u,v) then return end
+    local origin={map=zone,x=u,y=v}
+    local px,py=onChild(origin)
+    local pos=call(pose,id,"player")
+    if not (px and pos) then return end
+    local a,b=call(pos.GetXY,pos)
+    if not (fraction(a,b) and math.abs(px-a)<=.000001 and math.abs(py-b)<=.000001) then return end
+    if AT.CheckPublishedDryWalk then
+        if call(AT.CheckPublishedDryWalk,path,quest,origin)~=true then return end
+    else
+        local api=call(AT.GetBundledWalkingAPI,origin,false)
+        if not (api and path.navVersion and call(api.NavVersion)==path.navVersion) then return end
+    end
+    return {project=onChild,current=current}
+end
+
 function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     stockTravelLegend=nil
     stockChartInk.quest=nil
@@ -3693,7 +3788,13 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         suspendWorldProjection("world-map chart loading")
         return
     end
-    if kindOnMap==(kinds and kinds.Dungeon or 4) or kindOnMap==(kinds and kinds.Micro or 5) then
+    local child
+    if kindOnMap==(kinds and kinds.Micro or 5) then
+        if walk and status=="routed" and not (pad or mw or chartInk or modeInk) then
+            child=call(stockChartInk.outdoorChild,map,id,parentOnMap,snapshot,quest,kind)
+        end
+        if not child then suspendWorldProjection("outdoor chart unavailable");return end
+    elseif kindOnMap==(kinds and kinds.Dungeon or 4) then
         AT.HideWorldQuestRoute()
         return
     end
@@ -3701,6 +3802,11 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     if not pad then nextStitch,ownCanvas,ownPort,pinLevel,ownUnavailable=openMapSurface(map,r~=nil) end
     if (chartInk or modeInk) and (nextStitch or ownCanvas or ownUnavailable) then
         suspendWorldProjection("world-map stock surface changed")
+        return
+    end
+    if walk and snapshot.path.current71542Graph and not (pad or mw or nextStitch)
+        and clean(OpenMapAPI) and type(OpenMapAPI)=="table" and call(OpenMapAPI.Showing)=="stitched" then
+        suspendWorldProjection("OpenMap projection unavailable")
         return
     end
     if ownUnavailable then suspendWorldProjection("OpenMap canvas unavailable");return end
@@ -3909,29 +4015,55 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             and #path.waypoints<=128 and not (pad or stitch or mapWise or ownCanvas) and (id==1414 or id==1415)
         local maps=C_Map
         local forward,inverse=maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos
+        local dryOverview=path.current71542Graph==true and not (pad or stitch or mapWise or ownCanvas)
+            and (id==1414 or id==1415) and kindOnMap==2 and parentOnMap==947
         local prior=points and points.edgeBasis
-        local changed=points and (points.stockRoundTrip~=stockRoundTrip
-                or stockRoundTrip and (not rawequal(points.stockMaps,maps)
+        local basis=points and points.stitchedBasis
+        local u0,v0,z0
+        if path.current71542Graph and stitch and finite(stitch.version) and stitch.version==7 then
+            u0,v0,z0=call(stitch.GetView)
+            if not (finite(u0) and finite(v0) and finite(z0) and z0>0 and call(stitch.Showing)=="stitched"
+                and call(stitch.IsStitched)==true and finite(call(stitch.ArtTopLevel))) then
+                suspendWorldProjection("OpenMap projection unavailable")
+                return
+            end
+        end
+        -- A stitched host can change its projection without changing
+        -- Blizzard's map ID, the canvas object or the API table.
+        local changed=path.current71542Graph and basis and stitch and
+            (not rawequal(basis.project,stitch.CanvasFromWorldPos) or not rawequal(basis.forward,forward)
+            or not rawequal(basis.maps,maps) or basis.u~=u0 or basis.v~=v0 or basis.zoom~=z0)
+            or points and (points.stockRoundTrip~=stockRoundTrip
+                or (stockRoundTrip or dryOverview) and (not rawequal(points.stockMaps,maps)
                     or not rawequal(points.stockForward,forward) or not rawequal(points.stockInverse,inverse)))
             or edgeScope and (not prior or not rawequal(prior.maps,edgeScope.maps)
             or not rawequal(prior.info,edgeScope.info) or not rawequal(prior.forward,edgeScope.forward)
             or not rawequal(prior.inverse,edgeScope.inverse) or not rawequal(prior.vector,edgeScope.vector))
             or prior and not edgeScope
-        if path~=projectedPath or id~=projectedMap or changed or pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town or pad.nativeObjective or pad.cave or pad.nativeStage) then
+        if child or path~=projectedPath or id~=projectedMap or changed or points and points.dryOverview~=dryOverview or pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town or pad.nativeObjective or pad.cave or pad.nativeStage) then
             projectedPath,projectedMap,points=path,id,{coldForward=path.coldForwardWaypoint==true,
-                recoverPending=recoverPending==true,stockRoundTrip=stockRoundTrip,
-                stockMaps=stockRoundTrip and maps or nil,stockForward=stockRoundTrip and forward or nil,
-                stockInverse=stockRoundTrip and inverse or nil,
-                stitchedBasis=stitch and {api=stitch,project=stitch.CanvasFromWorldPos,maps=C_Map,vector=CreateVector2D,
+                dryOverview=dryOverview,recoverPending=recoverPending==true,stockRoundTrip=stockRoundTrip,
+                stockMaps=(stockRoundTrip or dryOverview) and maps or nil,stockForward=(stockRoundTrip or dryOverview) and forward or nil,
+                stockInverse=(stockRoundTrip or dryOverview) and inverse or nil,
+                stitchedBasis=stitch and {u=u0,v=v0,zoom=z0,api=stitch,project=stitch.CanvasFromWorldPos,maps=C_Map,vector=CreateVector2D,
                     forward=C_Map.GetWorldPosFromMapPos,inverse=C_Map.GetMapPosFromWorldPos,info=C_Map.GetMapInfo},
                 crossOpen=edgeScope~=nil,edgeBasis=edgeScope and {maps=edgeScope.maps,info=edgeScope.info,
                     forward=edgeScope.forward,inverse=edgeScope.inverse,vector=edgeScope.vector}}
         end
         local first,last=snapshot.segment,#path.waypoints
+        if child then last=math.min(last,first+128) end
         local now=GetTime and GetTime() or 0
         local function attempt(i,early)
             local pt=path.waypoints[i]
             if not clean(pt) or type(pt)~="table" then return end
+            if child then
+                -- No cached child coordinates across paints. Keep projection
+                -- work local and never connect across a missing vertex.
+                local x,y=call(child.project,pt)
+                if not x then return end
+                points[i]={x,y}
+                return points[i]
+            end
             if stockRoundTrip and not stockChecked then
                 stockChecked=true
                 local _,stockBuild=call(GetBuildInfo)
@@ -4002,7 +4134,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
                 end
                 return
             end
-            local u,v,outside,blank=project(pt.map,pt.x,pt.y,id,true,points,early or chartInk~=nil or modeInk~=nil)
+            local u,v,outside,blank=project(pt.map,pt.x,pt.y,id,true,points,early or dryOverview or chartInk~=nil or modeInk~=nil)
             if u then
                 local p={u,v,outside}
                 if not early then points[i]=p end
@@ -4018,7 +4150,12 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             local q=points.retry
             if not q then q={head=1,tail=0}; points.retry=q end
             q.tail=q.tail+1
-            q[q.tail]={i,now+((mapWise or stitch) and .35 or 2),blank==true}
+            -- On a cold continent map, give the first blank dry-graph
+            -- projections one normal refresh to settle. The existing
+            -- 24-vertex budget and two-second backoff still apply on retry.
+            local delay=(mapWise or stitch) and .35 or 2
+            if dryOverview and blank and not points.retryStarted then delay=.25 end
+            q[q.tail]={i,now+delay,blank==true}
         end
         -- Stock and third-party map projection data can arrive late.
         -- Retry failed vertices in insertion order with a per-refresh cap.
@@ -4093,6 +4230,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
                     end
                 end
             end
+            if dryOverview then points.retryStarted=true end
             for _=tried+1,24 do
                 local entry=q[q.head]
                 if not entry then break end
@@ -4172,7 +4310,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         if used>0 then
             text=(path.gromgolApproach and "ZEPPELIN APPROACH ONLY  |  TOWER WALK NOT VERIFIED"
                 or path.freewindApproach and "LIFT APPROACH ONLY  |  PLATFORM NOT VERIFIED" or snapshot.caveStaging and "CAVE STAGING POINT ONLY" or waypoint and "WALK TO WAYPOINT" or guide and "WALK TO QUEST START" or path.verifiedTurnInApproach and "WALK TO VERIFIED TURN-IN" or path.observedApproach and "WALK TO OBSERVED QUEST AREA" or status=="road" and "ROAD-AWARE WALK" or "WALKING ROUTE")
-            if path.swApproach then
+            if path.swApproach or path.current71542Approach then
                 text="VERIFIED APPROACH ONLY  |  FINAL WALK UNVERIFIED"
             end
             if pad and pad.town then text="WALK TO NEARBY SERVICE" end
@@ -4338,6 +4476,10 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     if snapshot and snapshot.metricWitness and call(snapshot.metricWitness)~=true then
         suspendWorldProjection("world-map placement or calibrated scale changed")
         return false
+    end
+    if child and call(child.current)~=true then
+        suspendWorldProjection("outdoor chart changed")
+        return
     end
     if stockWitness and stockWitness()~=true then
         suspendWorldProjection("stock continent waypoint changed during projection")
