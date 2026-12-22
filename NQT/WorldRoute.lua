@@ -473,6 +473,16 @@ local function project(src,x,y,dst,allowSibling,chart,strictWake,window,index)
         if clean(sample) and sample then ax,ay=call(call(frameMember,sample,"GetXY"),sample) end
         if not finite(actual) or actual~=world or not finite(wx) or not finite(wy) or not finite(ax) or not finite(ay)
             or (ax-wx)^2+(ay-wy)^2>.10^2 then return end
+        -- Retain two already verified mainland vertices as checks on
+        -- the projection cache. These never supply a point for drawing.
+        if chart and chart.root and chart.dryOverview and index and id==dst then
+            local anchor=chart.lastDirect or {}
+            anchor.src,anchor.x,anchor.y,anchor.u,anchor.v=src,x,y,a,b
+            anchor.world,anchor.wx,anchor.wy=world,wx,wy
+            if chart.firstDirect then chart.lastDirect=anchor else chart.firstDirect=anchor end
+            chart.directAdded=true
+            chart.directVector=chart.directVector or chart.vector
+        end
     end
     if chart and chart.root and id==nil and a then
         chart.rectUsed=true
@@ -883,11 +893,56 @@ local function displayedArt(map)
     if finite(art) and art>=0 and art%1==0 then return art end
 end
 
+-- Stock artwork and map IDs can stay constant while the underlying
+-- coordinate conversion changes. On a scene transition, compare only
+-- two cached vertices against the same physical points. A mismatch
+-- invalidates pixels only. The normal projection must earn them again.
+function stockChartInk.directCurrent(chart,dst)
+    if not chart or chart.directChecking then return false end
+    if not chart.firstDirect then return true end
+    chart.directChecking=true
+    local read,map=AT.GetSignedOverviewPinEpoch,WorldMapFrame
+    local owner,revision=call(read)
+    local forward,vector=chart.stockForward,chart.directVector
+    local function stable()
+        return rawequal(points,chart) and rawequal(C_Map,chart.stockMaps)
+            and rawequal(forward,C_Map.GetWorldPosFromMapPos)
+            and rawequal(chart.stockInverse,C_Map.GetMapPosFromWorldPos)
+            and rawequal(vector,CreateVector2D)
+    end
+    local function same(p,map,x,y)
+        local v=call(vector,x,y)
+        if not v then return false end
+        local w,out=call(forward,map,v)
+        if not finite(w) or w~=p.world or not out then return false end
+        local a,b=call(call(frameMember,out,"GetXY"),out)
+        return finite(a) and finite(b) and (a-p.wx)^2+(b-p.wy)^2<=.10^2
+    end
+    local function verified(p)
+        return same(p,p.src,p.x,p.y) and same(p,dst,p.u,p.v)
+    end
+    local ok=stable() and verified(chart.firstDirect)
+        and (not chart.lastDirect or verified(chart.lastDirect))
+        and map and rawequal(map,WorldMapFrame) and displayedArt(map)==chart.stockArt
+        and call(map.GetMapID,map)==dst and rawequal(call(map.GetCanvas,map),canvas)
+    local current,latest=call(read)
+    ok=ok and stable() and rawequal(read,AT.GetSignedOverviewPinEpoch)
+        and finite(revision) and revision==latest and rawequal(owner,current)
+    chart.directChecking=nil
+    return ok
+end
+
 function AT.WithdrawChangedWorldChart(map,path)
-    if not (points and points.stockArt~=nil and rawequal(path,projectedPath)) then return end
+    local chart=points
+    if not (chart and chart.stockArt~=nil and rawequal(path,projectedPath)) then return end
     if not measurable(map) or call(map.GetMapID,map)~=projectedMap
-        or displayedArt(map)~=points.stockArt then
+        or displayedArt(map)~=chart.stockArt
+        or chart.firstDirect and not stockChartInk.directCurrent(chart,projectedMap) then
         suspendWorldProjection("world-map chart changed")
+    elseif chart.firstDirect then
+        -- A map change can precede the new conversions. Confirm once
+        -- on the next ordinary paint, even if the view never moved.
+        chart.directPending=true
     end
 end
 
@@ -4723,6 +4778,20 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         return false
     end
     if stockArt~=nil and points and points.dryOverview then
+        -- A pan, zoom or changed progress window can be the first
+        -- refresh after a silent chart rebuild. A steady view does no
+        -- further reads. Also reject a change during the initial paint.
+        if points.firstDirect and (points.directAdded or points.directPending or not points.directBounds
+            or points.directW~=w or points.directH~=h or points.directScale~=artScale or points.directFirst~=snapshot.segment
+            or points.directBounds[1]~=viewBounds[1] or points.directBounds[2]~=viewBounds[2]
+            or points.directBounds[3]~=viewBounds[3] or points.directBounds[4]~=viewBounds[4]) then
+            if not stockChartInk.directCurrent(points,id) then
+                suspendWorldProjection("world-map projection changed")
+                return
+            end
+            points.directPending,points.directAdded,points.directBounds=points.directAdded,nil,viewBounds
+            points.directW,points.directH,points.directScale,points.directFirst=w,h,artScale,snapshot.segment
+        end
         local c=points.rectUsed and points.basis
         if c then
             local l,r,t,b=stockChartInk.rectangle(c[1],id,points)
