@@ -1955,6 +1955,13 @@ function AT.WaypointArrivalReached(point,yards,native)
         -- selected pin belongs to an interior micro/dungeon chart. A close
         -- position, or a prior surface distance, cannot prove that floor.
         if not goodPlace(point) or not verifiedArrivalChart(C_Map,point.map) then return false end
+        -- Stormwind 71542 has no independent proof of the clicked floor.
+        -- Neither an approach nor a coincident XY may clear a stock pin.
+        if point.map==1453 then
+            local version,build=safe(GetBuildInfo)
+            if not clean(version) or not clean(build) or version==nil or build==nil
+                or version=="1.60.1" and (build=="71542" or build==71542) then return false end
+        end
     elseif travelSuspension() then
         -- Nearby Services retains its existing travel/arrival policy.
         return false
@@ -3190,6 +3197,7 @@ clear=function()
 end
 
 function AT.CancelQuestWalking()
+    if AT.StopSW71542 then AT.StopSW71542() end
     explicit71427.stop()
     local db=AT.db
     if not db or db.enabled==false or db.showQuestRoute==false then
@@ -3307,6 +3315,7 @@ function AT.NoteQuestWalkingProgress(path, from, yards, segment)
 end
 
 function AT.ReplanQuestWalking(path)
+    if path and path.sw71542 then AT.StopSW71542();return end
     if path and path.explicit71427 and explicit71427.held and explicit71427.held.path==path then
         explicit71427.stop()
         return
@@ -3351,6 +3360,9 @@ function AT.ConfirmAutomaticObjectiveBodyPaint(path,quest,map,goal)
 end
 
 function AT.DoesPublishedWaypointMatch(path,openOwner,rawChart)
+    if path and path.sw71542 then
+        return openOwner==nil and safe(AT.CheckSW71542,path,rawChart)==true
+    end
     if path and path.explicit71427 then
         return openOwner==nil and AT.CanPaintExplicit71427Waypoint(path,rawChart)==true
     end
@@ -4877,6 +4889,7 @@ function AT.GetDirectOpenMapWalkProjectionOwner(goal)
 end
 
 function AT.RevokeStationaryNativePinHold(explicit)
+    if AT.StopSW71542 then AT.StopSW71542() end
     nativePinPlacementRevision=nativePinPlacementRevision+1
     explicit71427.stop()
     nativeWaitingSurvey=nil
@@ -7593,6 +7606,19 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic,X,
         and cache.nativeRawChart==cache.directManualRaw.map and not cache.stale
     local api,nav,road,why,unverified=apiForWalking(from,quest,nil,cache.key,cache.points,cache,directAudit)
     if not api then
+        if not why and from.map==1453 and AT.WalkSW71542 and not cache.stale
+            and not cache.turnIn and not cache.liveUnit and #cache.points==1
+            and cache.points[1].map==1453 and not from.manualTaxiPaint and not from.autoExactExitGoal
+            and not from.autoReadyBody and not from.autoColdGoal and not from.surveyedNarrowOrigin
+            and (quest>0 or quest==WAYPOINT_ID and cache.nativeOwner and not cache.openOwner
+                and not cache.nativeProjection and cache.nativeRawChart==1453 and cache.directManualRaw) then
+            local handled,path,goal,reason=AT.WalkSW71542(quest,from,width,height,cache.points[1])
+            if handled then
+                clear()
+                lastPublished,lastRouteProgress=nil,nil
+                return path,goal,reason
+            end
+        end
         local carried,target,status=carryCenterline(quest,from,width,height)
         if carried then return carried,target,status end
         clear()

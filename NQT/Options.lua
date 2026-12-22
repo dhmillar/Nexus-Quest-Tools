@@ -810,7 +810,7 @@ local function buildPanel()
     rankOption(rankLeft, 4, "hideCompleted", "Untrack ready-to-turn-in quests",
         "Remove finished quests from the tracked list, except your manually tracked quest or current nearby turn-in. Quests remain in your log.")
     rankOption(rankLeft, 5, "showQuestRoute", "Routing Engine",
-        "Calculate and display walking routes on the minimap and world map. Off stops route processing and clears its working cache without changing automatic quest selection.\nWoW Forever 71427: open the Stock map and use /at routepin for a visible waypoint in your current Badlands or Azshara zone.\nWoW Forever 71542: bundled walking terrain is not verified. Use /at gps to check why a route line is missing.")
+        "Calculate and display walking routes on the minimap and world map. Off stops route processing and clears its working cache without changing automatic quest selection.\nWoW Forever 71427: open the Stock map and use /at routepin for a visible waypoint in your current Badlands or Azshara zone.\nWoW Forever 71542: limited outdoor Stormwind paths for new Blizzard pins and selected quests. Approach lines stop before an unverified final walk. Stock Stormwind pins stay until cleared manually.")
     rankOption(rankLeft, 6, "showQuestFlightAdvice", "Suggest flights and ferries",
         "On the world map, suggest learned flights and supported ferry crossings for the current destination. Open the native flight map to learn connections. Never books or boards transport.")
     rankOption(rankRight, 1, "questPartyProgress", "Quest Party Progress",
@@ -964,6 +964,15 @@ function AT.InitOptions()
                 if AT.GetQuestRouteStatus then status,quest,details,source=AT.GetQuestRouteStatus() end
             end
             local messages={
+                sw_approach="Nearest verified approach only. The final walk to the pin is unverified.",
+                sw_end="The verified line ends here. Your pin is unchanged.",
+                sw_local="No separate verified walk in this cell.",
+                sw_floor="The floor is uncertain. No walking line.",
+                sw_blocked="This point has no verified dry connection. No walking line.",
+                sw_chart="Stormwind coordinates could not be verified. No walking line.",
+                sw_stale="The route evidence changed. Waiting for a fresh route.",
+                sw_range="Outside the verified local route. No walking line.",
+                sw_pin="Place a new stock Stormwind pin.",
                 provider_missing="No compatible walking-route provider is loaded for this map.",
                 objective_missing="No usable objective coordinates on this walking map.",
                 interior="Route hidden in an interior or uncertain floor.",
@@ -985,7 +994,7 @@ function AT.InitOptions()
                 local ok,version,build=pcall(GetBuildInfo)
                 if ok and (not issecretvalue or not issecretvalue(version) and not issecretvalue(build))
                     and version=="1.60.1" and (build=="71542" or build==71542) then
-                    messages.provider_missing="WoW Forever build 71542 has no verified bundled walking data. No route line was drawn."
+                    messages.provider_missing="No verified local walking route for this target on build 71542."
                 end
             end
             AT.Say("GPS" .. (source=="waypoint" and " waypoint" or quest and (" quest #" .. quest) or "") .. ": " ..

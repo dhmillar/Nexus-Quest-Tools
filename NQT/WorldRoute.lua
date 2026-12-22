@@ -3411,6 +3411,14 @@ end
 function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     stockTravelLegend=nil
     stockChartInk.quest=nil
+    if snapshot and snapshot.path and snapshot.path.sw71542 then
+        local host=WorldMapFrame
+        if not (host and quest==snapshot.path.swQuest and status=="routed" and call(host.IsVisible,host)==true
+            and call(AT.CheckSW71542,snapshot.path,call(host.GetMapID,host))==true) then
+            suspendWorldProjection("no walking geometry")
+            return
+        end
+    end
     if snapshot and snapshot.path and snapshot.path.explicit71427 then
         local host=WorldMapFrame
         local id=call(host and host.GetMapID,host)
@@ -4164,6 +4172,9 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         if used>0 then
             text=(path.gromgolApproach and "ZEPPELIN APPROACH ONLY  |  TOWER WALK NOT VERIFIED"
                 or path.freewindApproach and "LIFT APPROACH ONLY  |  PLATFORM NOT VERIFIED" or snapshot.caveStaging and "CAVE STAGING POINT ONLY" or waypoint and "WALK TO WAYPOINT" or guide and "WALK TO QUEST START" or path.verifiedTurnInApproach and "WALK TO VERIFIED TURN-IN" or path.observedApproach and "WALK TO OBSERVED QUEST AREA" or status=="road" and "ROAD-AWARE WALK" or "WALKING ROUTE")
+            if path.swApproach then
+                text="VERIFIED APPROACH ONLY  |  FINAL WALK UNVERIFIED"
+            end
             if pad and pad.town then text="WALK TO NEARBY SERVICE" end
             if pad and pad.authoredStand then text="WALK TO VERIFIED APPROACH  |  PIN BEYOND WALKABLE ROUTE" end
             if pad and pad.searchBookmark==true then text="WALK TO BOOKMARKED NPC" end
@@ -4313,6 +4324,11 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             suspendWorldProjection("automatic objective or recovered position changed")
             return
         end
+    end
+    if snapshot and snapshot.path and snapshot.path.sw71542
+        and (id~=1453 or call(AT.CheckSW71542,snapshot.path,id)~=true) then
+        suspendWorldProjection("no walking geometry")
+        return
     end
     if snapshot and snapshot.path and snapshot.path.explicit71427
         and call(AT.CanPaintExplicit71427Waypoint,snapshot.path,id)~=true then

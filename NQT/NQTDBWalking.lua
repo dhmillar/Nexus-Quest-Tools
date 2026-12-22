@@ -220,6 +220,14 @@ local function bits(D,x,y)
     local layerFlag=D.layerTransit and z%2 or 0
     return mask,z-layerFlag,layerFlag==1,false
 end
+-- The build-specific reader receives the existing immutable tile bytes.
+-- It never changes eligible(), other worlds or the bundled provider.
+function AT.DecodeStormwind315(D,tile)
+    if D and D.world==0 and D.codec=="nq1" and D.cells==67 and D.tiles[315]==tile then
+        return decoded(D,315,tile)
+    end
+end
+
 -- Veto only an advisory axis-aligned Zephras minimap lead, never
 -- admit a connector or change the solved trace. The ordinary faction
 -- check has already provided both native world coordinates.

@@ -2254,7 +2254,7 @@ local function paintMinimap(d, scale, xLimit, yLimit, candidate, fraction, mask)
                 ax,ay=ax+(bx-ax)*fraction,ay+(by-ay)*fraction
                 -- This short return-to-route lead is visual guidance only:
                 -- it does not replace verified terrain or change the ETA.
-                if not d.path.explicit71427 and not d.path.freewindApproach and not d.path.gromgolApproach
+                if not d.path.explicit71427 and not d.path.sw71542 and not d.path.freewindApproach and not d.path.gromgolApproach
                     and ax*ax+ay*ay>.01 and ax*ax+ay*ay<=limitSquared then
                     local a,b,c,e=clipMini(0,0,ax,ay,xLimit,yLimit,mask)
                     local x0,y0=projectedPoint(d,i)
@@ -3037,7 +3037,10 @@ local function walk(d, scale, xLimit, yLimit, mask)
             return 0,"zeppelin_staging"
         end
     end
-    if d.recoveredOrigin or d.metricWitness then arrival=nil
+    if d.path.sw71542 and scopeWaypoint then
+        arrival=nil
+        if remaining<=.8 then return 0,"sw_end" end
+    elseif d.recoveredOrigin or d.metricWitness then arrival=nil
     elseif d.path.freewindApproach or d.path.gromgolApproach then
         arrival=nil
         if remaining<=6 then return 0,d.path.gromgolApproach and "zeppelin_staging" or "lift_staging" end
@@ -3113,7 +3116,7 @@ local function walk(d, scale, xLimit, yLimit, mask)
     end
     if d.zeroAuto then mapRoute.zeroAutoOrigin={map=d.origin.map,x=d.origin.x,y=d.origin.y} end
     mapRoute.metricWitness=d.metricWitness
-    if not d.path.explicit71427 then
+    if not d.path.explicit71427 and not d.path.sw71542 then
         mapRoute.worldRetread=visualRetread(d,liveSegment,liveFraction,best,candidate,fraction)
     end
     if not scale then return end -- World-map snapshot does not need a drawable minimap.
@@ -3293,6 +3296,11 @@ end
 
 local function distanceStatus(blockedOrigin,blockedOwner,blockedEpoch,blockedPin)
     if not statusQuest or routeStatus=="disabled" or routeStatus=="no_quest" or routeStatus=="interior" or routeStatus=="not_walking" or routeStatus=="position_conflict" then return end
+    if routeStatus=="sw_local" or routeStatus=="sw_end" then return end
+    if routeStatus=="routed" and mapRoute and mapRoute.path and mapRoute.path.swApproach then
+        distanceSource="verified approach only"
+        return
+    end
     if routeStatus=="arrival" or routeStatus=="cave_staging" then return end
     if (routeStatus=="routed" or routeStatus=="road") and travelDetail and finite(travelDetail.remain) then
         distanceSource="walking path"; return travelDetail.remain,false
@@ -3387,6 +3395,12 @@ local function drawMeter(yards,estimated,direct,nearUnverified,blockedUnverified
     if routeStatus=="routed" and painted and painted.turnSeenAt==lastRefreshAt and finite(yards) then
         showTurnCue(painted.turn,painted.minimapSegment,painted.minimapFraction,true)
     else clearTurnCue() end
+    if routeStatus=="sw_end" or routeStatus=="sw_local" then
+        setHudLabel(meter.label,scopeWaypoint and "PIN KEPT" or "NO LOCAL WALK");meter:Show();return
+    end
+    if routeStatus=="routed" and mapRoute and mapRoute.path and mapRoute.path.swApproach then
+        setHudLabel(meter.label,"APPROACH ONLY");meter:Show();return
+    end
     if routeStatus=="cave_staging" then setHudLabel(meter.label,"CAVE STAGING ONLY");meter:Show();return end
     if routeStatus=="zeppelin_staging" then setHudLabel(meter.label,"ZEPPELIN APPROACH");meter:Show();return end
     if routeStatus=="lift_staging" then setHudLabel(meter.label,"LIFT APPROACH");meter:Show();return end
@@ -3502,7 +3516,7 @@ end
 -- route also needs its original independent floor proof on fast redraws.
 local function routeFloorCurrent(path,from)
     if not path then return true end
-    if path.explicit71427 then return false end -- no stale-position paint hold for explicit beta paths
+    if path.sw71542 or path.explicit71427 then return false end -- no stale-position paint hold for explicit beta paths
     if path.gromgolApproach and (not from or call(AT.IsGromgolWalkStageCurrent,path,from)~=true) then return false end
     if path.freewindApproach and (not from or call(AT.IsFreewindWalkStageCurrent,path,from)~=true) then return false end
     if path.signedAlternative and (not from or call(AT.IsBundledSignedObjectiveAlternativeCurrent,path,from)~=true) then return false end
@@ -4077,11 +4091,22 @@ local function draw(diagnostic)
         end
         return
     end
+    if d.path.sw71542 and call(AT.CheckSW71542,d.path,1453)~=true then
+        painted,currentPath,routeStatus=nil,nil,"sw_stale"
+        hide()
+        return
+    end
     local count,routeWait=walk(d,minimapScale,xLimit,yLimit,minimapMask)
     if routeWait=="projection" then
         painted=nil
         routeStatus=steadyStatus(routeWait,d.origin.map)
         hide();return
+    end
+    if routeWait=="sw_end" then
+        painted,currentPath,mapRoute,travelDetail,arrival=nil,nil,nil,nil,nil
+        routeStatus="sw_end"
+        hide()
+        return
     end
     if count==0 then
         painted,currentPath=nil,nil
@@ -4113,7 +4138,7 @@ local function draw(diagnostic)
     local minimapAt=count and now
     local pixelRotation,pixelCosine,pixelSine
     if count then pixelRotation,pixelCosine,pixelSine=d.rotating,d.cosine,d.sine end
-    if not count and not d.minimapProjection and painted and not (painted.bodyX or painted.cornerX or painted.shortVisible) and painted.snapshot.path==d.path
+    if not d.path.sw71542 and not count and not d.minimapProjection and painted and not (painted.bodyX or painted.cornerX or painted.shortVisible) and painted.snapshot.path==d.path
         and painted.map==d.origin.map and painted.minimapAt and now-painted.minimapAt<=1.25
         and heldMinimapProjectionMatches(painted) then
         pixelRotation,pixelCosine,pixelSine=painted.minimapRotating,painted.minimapCosine,painted.minimapSine
@@ -4158,6 +4183,7 @@ end
 -- an independently verified walking route still has a detour left.
 function AT.GetWaypointWalkingDistance(point)
     if type(point)~="table" or not scopeWaypoint or not mapRoute or not travelDetail then return end
+    if mapRoute.path.sw71542 then return end
     local p=mapRoute.selected
     if p and p.map==point.map and p.x==point.x and p.y==point.y and not mapRoute.path.freewindApproach and not mapRoute.path.gromgolApproach then
         return travelDetail.remain
@@ -4213,6 +4239,9 @@ function AT.GetQuestRouteStatus(key,diagnostic)
     if ordinary(input) and type(input)=="string" then
         details=details.."; pin: "..input..(finite(rawChart) and (" #"..rawChart) or "")
         if scopeWaypoint and m and finite(m.map) and m.map~=rawChart then details=details.." → #"..m.map end
+    end
+    if routeStatus=="routed" and scopeWaypoint and mapRoute and mapRoute.path and mapRoute.path.swApproach then
+        return "sw_approach",nil,details,selectionSource
     end
     return routeStatus,not scopeWaypoint and statusQuest or nil,details,selectionSource,
         routeStatus=="provider_missing" and selectionSource=="waypoint" and verified==true and diagnostic and diagnostic.build or nil
@@ -4313,6 +4342,14 @@ refresh=function(periodic,diagnostic)
         end
         if not mapOK and AT.HideWorldQuestRoute then pcall(AT.HideWorldQuestRoute) end
     end
+    if mapRoute and mapRoute.path and mapRoute.path.sw71542
+        and call(AT.CheckSW71542,mapRoute.path,1453)~=true then
+        mapRoute,painted,travelDetail,currentPath=nil,nil,nil,nil
+        routeStatus,distanceSource="sw_stale",nil
+        if meter then meter:Hide() end
+        hide()
+        call(AT.HideWorldQuestRoute,"no walking geometry")
+    end
     if perf then AT.PerfEnd("Quest route",perf) end
     refreshing=nil
     call(AT.UpdateVisibleRouteModeLease,periodic==true and mapRoute or nil,padOpenWake.stockChartProof)
@@ -4327,6 +4364,7 @@ local function wantRoute()
 end
 
 stopRoute=function()
+    if AT.RevokeSW71542 then AT.RevokeSW71542() end
     watchedSwitch.emptyCredit=nil
     watchedSwitch.pending,watchedSwitch.wake,watchedSwitch.list=nil,nil,nil
     autoPaintPending,handedOffPose,indoorAuto,exteriorWake,delayedTaxiChart,delayedSelectedTaxi=nil,nil,nil,nil,nil,nil
@@ -4358,7 +4396,7 @@ stopRoute=function()
 end
 
 local function routeDelay()
-    if painted and painted.minimapAt and trimSegment and not painted.snapshot.path.explicit71427 then return minimapPeriod end
+    if painted and painted.minimapAt and trimSegment and not painted.snapshot.path.explicit71427 and not painted.snapshot.path.sw71542 then return minimapPeriod end
     return statusQuest and refreshPeriod or .9
 end
 
@@ -4429,7 +4467,7 @@ local function fastMinimap()
     if not (p and p.minimapAt and p.minimapData and trimSegment and finite(now) and finite(lastRefreshAt)
         and now>=lastRefreshAt and now-lastRefreshAt<refreshPeriod-.001 and call(frame.IsShown,frame)~=false) then return false end
     local cached=p.minimapData
-    if cached.path.explicit71427 then return false end -- keep the ordinary full-refresh cadence
+    if cached.path.sw71542 or cached.path.explicit71427 then return false end -- keep the ordinary full-refresh cadence
     local paintedX,paintedY=p.bodyX or p.cornerX,p.bodyY or p.cornerY
     if p.turn and call(InCombatLockdown)~=false then clearTurnCue();p.turn=nil end
     if cached.path~=currentPath or cached.origin.map~=currentProjectionMap or not projected
@@ -5718,6 +5756,16 @@ function AT.GetOnDemandGpsStatus()
     return status,quest,details,source,build
 end
 
+function AT.WithdrawSW71542()
+    if currentPath and currentPath.sw71542 then
+        painted,mapRoute,currentPath,travelDetail=nil,nil,nil,nil
+        routeStatus,distanceSource="sw_pin",nil
+        if meter then meter:Hide() end
+        hide()
+        call(AT.HideWorldQuestRoute,"waypoint changed")
+    end
+end
+
 function AT.InitQuestRoute()
     if observer or not CreateFrame then return end
     ensureRouteArt()
@@ -6125,6 +6173,7 @@ function AT.InitQuestRoute()
             if painted then painted.turn,painted.turnBasis=nil,nil end
         end
         if event=="USER_WAYPOINT_UPDATED" then
+            AT.WithdrawSW71542()
             selectedTaxiEvents.watch.notePinClear(questID,nextMap)
             call(AT.InvalidateStockRouteReturn,WorldMapFrame)
             call(AT.ClearClippedStitchedPin)
