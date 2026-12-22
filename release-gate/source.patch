@@ -1,198 +1,94 @@
---- a/NQT/DungeonFinderTools.lua
-+++ b/NQT/DungeonFinderTools.lua
-@@ -438,11 +438,18 @@
-     local cat,raid=browseCategory(browse)
-     return browse,cat,raid
- end
-+local function active()
-+    return enabled() and panel and panel:IsShown()
-+end
- local function menu(button,options,getter,setter)
-     button:SetupMenu(function(_,root)
-+        local session=button.session
-         for _,pair in ipairs(options()) do
-             local k,label=pair[1],pair[2]
--            root:CreateRadio(label,function() return getter()==k end,function() setter(k);repaint(false) end)
-+            root:CreateRadio(label,function() return getter()==k end,function()
-+                if session~=button.session or not active() then return end
-+                setter(k);repaint(false)
-+            end)
-         end
-     end)
- end
-@@ -461,16 +468,17 @@
+--- a/NQT/Quests.lua
++++ b/NQT/Quests.lua
+@@ -353,6 +353,19 @@
+         if type(Q[n])~="function" then return end
+         r[n]=Q[n]
      end
-     local function button(name,width,x,y,fn)
-         local b=CreateFrame("Button",nil,f,"UIPanelButtonTemplate")
--        b:SetSize(width,22);b:SetPoint("TOPLEFT",f,"TOPLEFT",x,y);b:SetText(name);b:SetScript("OnClick",fn)
-+        b:SetSize(width,22);b:SetPoint("TOPLEFT",f,"TOPLEFT",x,y);b:SetText(name)
-+        b:SetScript("OnClick",function() if active() then fn() end end)
-         return b
-     end
-     local title=label("GameFontNormalLarge",16,-15);title:SetText("NQT  /  Group Finder Filters")
-     local drag=CreateFrame("Frame",nil,f)
-     drag:SetPoint("TOPLEFT",f,"TOPLEFT",0,0);drag:SetSize(479,37);drag:EnableMouse(true);drag:RegisterForDrag("LeftButton")
--    drag:SetScript("OnDragStart",function()f:StartMoving()end);drag:SetScript("OnDragStop",function()f:StopMovingOrSizing()end)
-+    drag:SetScript("OnDragStart",function()if active() then f:StartMoving() end end);drag:SetScript("OnDragStop",function()f:StopMovingOrSizing()end)
-     local close=CreateFrame("Button",nil,f,"UIPanelCloseButton")
-     close:SetPoint("TOPRIGHT",f,"TOPRIGHT",-4,-4)
--    close:SetScript("OnClick",function() f.dismissed=true;f.manual=nil;f:Hide() end)
-+    close:SetScript("OnClick",function() if not active() then return end;f.dismissed=true;f.manual=nil;f:Hide() end)
-     f.subtitle=label("GameFontHighlightSmall",16,-41)
-     f.subtitle:SetWidth(490);f.subtitle:SetWordWrap(false)
-     local function pick(x,w)
-@@ -488,6 +496,7 @@
-     f.search:SetSize(240,20);f.search:SetPoint("TOPLEFT",f,"TOPLEFT",274,-67)
-     f.search:SetAutoFocus(false);f.search:SetMaxLetters(80)
-     f.search:HookScript("OnTextChanged",function(self)
-+        if not active() then return end
-         query=clean(call(self.GetText,self),80) or "";f.offset=1;repaint(false)
-     end)
-     f.search:HookScript("OnEnterPressed",function(self)self:ClearFocus()end)
-@@ -495,7 +504,11 @@
-     zone:SetSize(20,20);zone:SetPoint("TOPLEFT",f,"TOPLEFT",15,-102)
-     zone:SetHitRectInsets(0,-50,0,0);zone:SetChecked(inZone)
-     local scope=label("GameFontHighlightSmall",37,-107);scope:SetText("In Zone")
--    zone:SetScript("OnClick",function(self)inZone=self:GetChecked()==true;f.offset=1;repaint(true)end)
-+    f.zone=zone
-+    zone:SetScript("OnClick",function(self)
-+        if not active() then return end
-+        inZone=self:GetChecked()==true;f.offset=1;repaint(true)
-+    end)
-     for i,spec in ipairs(roleTotals) do
-         local key,labelText=spec[1],spec[2]
-         local b=button(labelText,114,117+(i-1)*120,-101,function()
-@@ -504,6 +517,7 @@
-         f.buttons[key]={button=b,label=labelText}
-     end
-     local function shift(delta)
-+        if not active() then return end
-         f.offset=math.max(1,f.offset+delta);repaint(false)
-     end
-     f:SetScript("OnMouseWheel",function(_,delta)shift(delta>0 and -1 or 1)end)
-@@ -520,7 +534,7 @@
-         b.caption,b.activity=name,activity
-         b:SetScript("OnClick",function(self)
-             local entry=self.entry
--            if entry then
-+            if entry and active() then
-                 if f.selected==entry.id then f.selected=nil else f.selected=entry.id end
-                 repaint(false)
-             end
-@@ -683,30 +697,48 @@
-         if force or changed or stateChanged or not shown then repaint(true) end
-     else f:Hide() end
- end
-+local enableHint="Select Enable LFG Filters in NQT Settings under General."
- function AT.OpenDungeonFinderTools()
--    if not enabled() then AT.Say("Enable Dungeon Finder Tools in NQT Settings first.");return end
-+    if not enabled() then AT.Say(enableHint);return end
-     if not panel then panel=makePanel() end
-     panel.dismissed,panel.manual=nil,true
-     panel:Show();observe(true)
- end
-+local clock,dirty=0,false
- function AT.RefreshDungeonFinderTools()
-     if not enabled() then
--        if panel then panel:Hide();panel.cache,panel.evidence,panel.manual,panel.wasNative,panel.observedCategory,panel.dismissed=nil,nil,nil,nil,nil,nil end
--        if watch then watch:Hide() end
-+        if watch and watch:IsShown() then
-+            watch:Hide()
-+            watch:UnregisterAllEvents()
++    -- A Ctrl-click can promote the already painted native selection.
++    -- Observe that same manual watch only. Never adopt it for release().
++    if AT.db.autoFocus==false and not (focus or ownedWatch or ownedSuper)
++        and call(r.selected)==anchor and call(r.tracking)==true then
++        local types=field(Enum,"QuestWatchType")
++        local manual=field(types,"Manual")
++        if finite(manual) and call(r.GetQuestWatchType,anchor)==manual
++            and rawequal(runtime.selectedPaint,AT.IsCurrentSelectedSW71542)
++            and rawequal(runtime.selectedCheck,AT.CheckSW71542)
++            and call(runtime.selectedPaint,anchor)==true then
++            r.nativeTypes,r.nativeManual=types,manual
 +        end
-+        clock,dirty,lastBrowseCategory=0,false,nil
-+        local f=panel
-+        if f and not f.paused then
-+            f.paused=true
-+            f:Hide()
-+            -- Retain choices only. A listing ID can be reused by a new search.
-+            f.offset,f.selected,f.cache,f.cacheKey,f.evidence=1,nil,nil,nil,nil
-+            f.manual,f.wasNative,f.observedCategory,f.dismissed,f.nativeState=nil,nil,nil,nil,nil
-+            f.ready.entry=nil;f.ready:SetEnabled(false)
-+            for _,row in ipairs(f.rows) do row.entry=nil;row:Hide() end
-+            for _,button in ipairs({f.role,f.class}) do
-+                button.session={}
-+                call(button.CloseMenu,button)
-+            end
-+            f.menuRole,f.menuClass=nil,nil
-+        end
-         return
-     end
-     if not watch then
-         watch=CreateFrame("Frame",nil,UIParent)
--        for _,event in ipairs({"LFG_LIST_SEARCH_RESULTS_RECEIVED","LFG_LIST_SEARCH_FAILED","LFG_LIST_SEARCH_RESULT_UPDATED","LFG_LIST_ACTIVE_ENTRY_UPDATE",
--                "ZONE_CHANGED","ZONE_CHANGED_NEW_AREA","PLAYER_ENTERING_WORLD"}) do
--            pcall(watch.RegisterEvent,watch,event)
--        end
--        local clock,dirty=0,true
-+        watch:Hide()
-         watch:SetScript("OnEvent",function()
-+            if not enabled() then return end
-             dirty=true
-             if panel then panel.evidence,panel.cache,panel.cacheKey=nil,nil,nil end
-         end)
-         watch:SetScript("OnUpdate",function(_,dt)
-+            if not enabled() then return end
-             clock=clock+dt
-             if clock>=.25 then
-                 clock=0
-@@ -714,7 +746,20 @@
-             end
-         end)
-     end
--    watch:Show();observe(true)
-+    if not watch:IsShown() then
-+        for _,event in ipairs({"LFG_LIST_SEARCH_RESULTS_RECEIVED","LFG_LIST_SEARCH_FAILED","LFG_LIST_SEARCH_RESULT_UPDATED","LFG_LIST_ACTIVE_ENTRY_UPDATE",
-+                "ZONE_CHANGED","ZONE_CHANGED_NEW_AREA","PLAYER_ENTERING_WORLD"}) do
-+            pcall(watch.RegisterEvent,watch,event)
-+        end
-+        watch:Show()
 +    end
-+    if panel and panel.paused then
-+        panel.paused=nil
-+        panel.zone:SetChecked(inZone)
-+        if panel.search:GetText()~=query then panel.search:SetText(query) end
-+    end
-+    clock,dirty=0,false
-+    observe(true)
+     runtime.orderClicks[pos]=r
  end
- function AT.InitDungeonFinderTools()
+ 
+@@ -372,7 +385,7 @@
+ end
+ 
+ function AT.ReadOrderObjectiveFocus(id)
+-    if not (validID(id) and id==runtime.orderNav and id==focus and focusFromOrder and id==ownedSuper
++    if not (validID(id) and id==runtime.orderNav and id==focus and focusFromOrder
+         and not (manualHUDQuest or retiringManual or focusTurnIn or AT.IsQuestExcluded(id))
+         and AT.char and not AT.char.questOrderPaused and runtime.orderOwner==AT.char and runtime.orderSide=="Alliance"
+         and Q==C_QuestLog and S==C_SuperTrack and M==C_Map and AT.db and AT.db.enabled and AT.db.showQuestRoute~=false) then return end
+@@ -391,6 +404,18 @@
+     for _,n in ipairs(runtime.orderReaders) do
+         if r[n]~=Q[n] then runtime.orderClicks[pos]=nil;return end
+     end
++    if id~=ownedSuper then
++        if not r.nativeTypes or id~=r.anchor then return end
++        if ownedWatch or ownedSuper or not (AT.db.autoFocus==false
++            and rawequal(runtime.selectedPaint,AT.IsCurrentSelectedSW71542)
++            and rawequal(r.nativeTypes,field(Enum,"QuestWatchType"))
++            and field(r.nativeTypes,"Manual")==r.nativeManual
++            and call(Q.GetQuestWatchType,id)==r.nativeManual
++            and call(S.GetSuperTrackedQuestID)==id and call(S.IsSuperTrackingQuest)==true) then
++            r.nativeTypes=nil
++            return
++        end
++    end
+     local _,closed=orderFamily(r.anchor)
+     if not (closed and r.order[index]==r.anchor and stableOrderNumbers(order) and call(r.selected)==id and call(r.tracking)==true
+         and call(r.has)==false and call(AT.HasPriorityWaypoint)==false and watched(id) and call(Q.IsOnQuest,id)==true
+@@ -558,6 +583,11 @@
+     runtime.zoneArrival,runtime.zoneFirstWalk=nil,nil
+     local id = focus
+     if not id then return end
++    if focusFromOrder then
++        for _,click in pairs(runtime.orderClicks) do
++            if click.anchor==id then click.nativeTypes=nil end
++        end
++    end
+     if ownedSuper == id and S and getSuper() == id then
+         call(S.SetSuperTrackedQuestID, 0)
+     end
+@@ -4801,6 +4831,7 @@
+ 
+ function AT.InitQuests()
      if initialized then return end
-@@ -722,7 +767,7 @@
-     if SlashCmdList then
-         SLASH_NQTLFGZONE1="/nqtlfgzone"
-         SlashCmdList.NQTLFGZONE=function()
--            if not enabled() then AT.Say("Enable Dungeon Finder Tools first.");return end
-+            if not enabled() then AT.Say(enableHint);return end
-             local stats=shownZoneReport()
-             AT.Say(("Group Finder: %d local, %d elsewhere, %d without a location."):format(stats.same,stats.other,stats.missing))
-         end
---- a/NQT/Options.lua
-+++ b/NQT/Options.lua
-@@ -391,6 +391,11 @@
-                 refreshPanel()
-                 return
-             end
-+            if key == "dungeonFinderTools" then
-+                if AT.RefreshDungeonFinderTools then AT.RefreshDungeonFinderTools() end
-+                refreshPanel()
-+                return
-+            end
-             if key == "flightTimerEnabled" then
-                 AT.RefreshFlightTimer(true)
-                 refreshPanel()
-@@ -786,8 +791,9 @@
-         "Snap Nearby Services flush to the nearest edge, or both edges when dragged to a corner. Expanded and minimized positions are saved separately.")
++    runtime.selectedPaint,runtime.selectedCheck=AT.IsCurrentSelectedSW71542,AT.CheckSW71542
+     initialized = true
+     if type(SlashCmdList)=="table" then
+         SLASH_NQTTURNINS1="/nqtturnins"
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -5971,6 +5971,18 @@
+             "quest source: selected; location: unavailable; distance: unavailable; minimap: hidden; world map: no walking geometry",source
+     end
+     return status,quest,details,source,build
++end
++
++-- One read at an explicit order click, before changing navigation source.
++-- Check the published selection through the live terrain lease. No path
++-- object or native tracking authority is transferred to the priority list.
++function AT.IsCurrentSelectedSW71542(id)
++    local p,s=painted,mapRoute
++    return finite(id) and id>0 and routeStatus=="routed" and selectionSource=="selected"
++        and scopeQuest==id and statusQuest==id and not (scopeWaypoint or scopeGuide or scopeTurnIn or positionLost)
++        and p and p.status=="routed" and p.map==1453 and s and s.quest==id and p.snapshot==s
++        and currentPath and currentPath.sw71542 and s.path==currentPath
++        and call(AT.CheckSW71542,currentPath,1453)==true and painted==p and mapRoute==s and currentPath==s.path
+ end
  
- 
--    option(finder,"dungeonFinderTools","Enable Dungeon Finder Tools",-2,
--        "Show NQT's separate filters beside WoW Group Finder for Dungeons and Raids.")
-+    option(general,"dungeonFinderTools","Enable LFG Filters",-257,
-+        "Show NQT's role, class, search and zone filters beside Group Finder for dungeons and raids. Turn off to use Blizzard's results alone.",310,220)
-+    makeText(finder,"GameFontHighlightSmall",-2,"Turn LFG filters on or off in General.")
-     setupButton(finder,"Open Dungeon Finder Filters",226,22,-39,function()
-         if AT.OpenDungeonFinderTools then AT.OpenDungeonFinderTools() end
-     end,false,"Open the filter panel. Start and refresh searches in WoW's own Group Finder.")
+ function AT.WithdrawSW71542(questChanged,boarding)
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -200,8 +96,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2154
-+## Version: 1.5.2155
+-## Version: 1.5.2155
++## Version: 1.5.2156
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
