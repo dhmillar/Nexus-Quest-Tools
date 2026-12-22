@@ -118,6 +118,14 @@ local function journeyHasDungeonWork(q,status)
     local progress=q and q.journeySplitDungeonProgress
     return status~="objectives" or type(progress)~="table" or progress[q.journeySplitDungeonID]~=false
 end
+-- Only a new automatic dungeon pickup is deferred. A size suggestion
+-- describes the quest, never permission to enter or eligibility to accept.
+-- Keep held work, explicit browsing and saved plans independent.
+local function deferDungeonPickup(snapshot,quest)
+    local advice=read(AT.ReadLevelGuideGroupAdvice,quest)
+    local party=id(snapshot.size) and snapshot.size or 1
+    return advice==true or id(advice) and advice>party
+end
 local function gather(w,map,placeID,dungeons,within,dynamic)
     local byID,candidates={},{}
     local partyReview
@@ -136,6 +144,9 @@ local function gather(w,map,placeID,dungeons,within,dynamic)
                     and id(w.result.level) and w.result.level<60 then
                     partyReview=partyReview or AT.LevelingPickupPartyReview(w.result)
                     if partyReview(q,p,true) then offered=false end
+                elseif offered and dynamic and dungeons and kind==true and (not within or within[q.id]==nil)
+                    and id(w.result.level) and w.result.level<60 and deferDungeonPickup(w.result,q.id) then
+                    offered=false
                 end
                 local pending
                 local progress=q.journeySplitDungeonProgress
@@ -457,7 +468,7 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayo
     local slots=questlogSlots(C_QuestLog,w.result)
     local places=w.result.places or {}
     local areas,placesByID={},{}
-    local partyReview,deferredGroup
+    local partyReview,deferredGroup,deferredDungeon
     for _,p in ipairs(places) do placesByID[p.id]=p end
     local localArea=placesByID[currentPlace]
     local localTurnIns=localArea and localArea.kind=="zone" and localArea.map==currentMap
@@ -519,7 +530,7 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayo
         if (not onlyArea or onlyArea.id==place.id and onlyArea.kind==place.kind)
             and id(place.map) and (place.kind=="zone" or place.kind=="dungeon" and dungeons) then
             local quests,signals,sources,lead,recorded={}, {},{},0,{}
-            local witnessedPickups=0
+            local witnessedPickups,partialDungeon=0,nil
             local function add(q,originalPlace,recipient)
                 if not id(q.id) or q.journeyUnlistedBag or not q.held and q.levelingReputationDelay
                     or q.levelingCentaurPayout and q.status~="In log"
@@ -563,6 +574,11 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayo
                                 pickup=false
                                 deferredGroup=source.map==currentMap and "local" or deferredGroup or "remote"
                             end
+                        elseif pickup and source and autoParty and not heldOnly and place.kind=="dungeon"
+                            and not q.held and deferDungeonPickup(w.result,q.id) then
+                            -- A deferred pickup must not consume a free slot or
+                            -- contribute XP or effort to the automatic batch.
+                            pickup,partialDungeon,deferredDungeon=false,true,true
                         end
                         if pickup or held then
                             local row={}
@@ -686,7 +702,7 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayo
                     unknownXP=unknownXP,deferredDungeonXP=deferredDungeonXP,deferredOutdoorXP=deferredOutdoorXP,
                     sharedElsewhere=sharedElsewhere>0 and sharedElsewhere or nil,
                     here=place.id==currentPlace,blocked=result and result.blocked or {},sources=sources,heldOnly=heldOnly,
-                    recorded=recorded}
+                    recorded=recorded,partialDungeon=partialDungeon}
             end
         end
     end
@@ -698,7 +714,7 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayo
         if a.name~=b.name then return a.name<b.name end
         return tostring(a.id)<tostring(b.id)
     end)
-    return areas,deferredGroup
+    return areas,deferredGroup,deferredDungeon
 end
 -- Compare actionable outdoor batches on the same level-based scales.
 -- Do not interpret no advice as proof of soloability. A generic Group
@@ -14394,7 +14410,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         local reward,cost,best
         for _,a in ipairs(areas) do
-            local first=a.kind=="dungeon" and a.rows[1]
+            -- A filtered remainder cannot displace a complete outdoor plan.
+            local first=a.kind=="dungeon" and not a.partialDungeon and a.rows[1]
             if first and a.score>zone.score and a.verified>=zone.verified and first.action=="pick_up" then
                 local source=a.sources[first.id]
                 local pickup=source and source.offerMap
@@ -14423,7 +14440,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             nextAreaCandidate=nil
             local skipped=record and record.skipped
             local function findArea(mode)
-            local candidates=bestAreas(w,dungeon,nil,skipped,mode,nil,nil,nil,dynamic)
+            local candidates,_,deferred=bestAreas(w,dungeon,nil,skipped,mode,nil,nil,nil,dynamic)
+            if mode==true then frame.deferredDungeonPickup=not onlyObjectives and deferred or nil end
             if dynamic and mode==true then
                 local order,ranked={},dynamicZones()
                 for i,a in ipairs(ranked) do order[a.id]=i end
@@ -18320,6 +18338,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         end
                     end
                     local group=groupNotice(item.groupAdvice,item.recordedGroup)
+                    if dynamic and selected.kind=="dungeon" and not group and item.actionable
+                        and item.action=="pick_up" and record and not record.quest.held then
+                        -- Best areas stays open to manual review. Show the
+                        -- advice without turning a suggestion into a lock.
+                        local advice=read(AT.ReadLevelGuideGroupAdvice,item.id)
+                        group=groupNotice(advice)
+                    end
                     local noticePayee=(item.id==169 or item.id==180) and top and areaChoice and areaChoice.id==selected.id
                         and w:IsVisible() and frame:IsVisible() and areaPicker:IsVisible()
                         and comparison:RecordedNoticePayee(selected,item,w.result,guideKey)
@@ -18779,10 +18804,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or outsidePickup and "New offers found. Check your quest-log space."
             or snap and (quantities.waiting_for_space or 0)>0 and "Free a quest-log slot to pick up another quest."
             or snap and (quantities.capacity_unknown or 0)>0 and "Verified offers found. Check your quest-log space before picking them up."
-            or dynamic and w.result and w.result.pickupCapacity=="unknown" and "Check quest-log space before planning pickups. Open Best zones to compare."
+            or dynamic and w.result and w.result.pickupCapacity=="unknown" and (dungeon
+                and "Check quest-log space before planning pickups. Open Best areas to compare."
+                or "Check quest-log space before planning pickups. Open Best zones to compare.")
             or dynamic and w.result and w.result.pickupCapacity=="full" and "Quest log full. Free a slot before planning pickups."
-            or dynamic and not (dungeon or current or allSkipped) and frame:ZoneCheckLine(w.result)
+            -- Dungeons are additive. An empty dungeon search must not
+            -- erase the same unconfirmed outdoor check or paid chapter.
+            or dynamic and not (current or allSkipped) and frame:ZoneCheckLine(w.result)
             or dynamic and not current and frame.deferredGroup and "Review group quests in the Level Guide."
+            or dynamic and dungeon and "No verified quest action yet. Open Best areas to compare."
             or (dynamic and "No verified quest action yet. Open Best zones to compare." or "No local quest action confirmed. Browse recorded starts or compare areas."))
         nextLine:SetWidth(math.max(1,canvas:GetWidth()-250))
         local tone = tones[frame.nextStatus] or neutralTone
@@ -18830,6 +18860,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 or "Accept the quest in game to continue.")
             or nextTitle and nextState~="available" and nextState~="active" and "No verified available route for the next step."
             or frame.localHeldPreview and not dynamic and "Rebuild journey to add this quest to your saved plan."
+            or dynamic and dungeon and not (current or nextQuest or readyChoices or frame.nextAreaCandidate)
+                and id(map) and frame.deferredDungeonPickup and "Dungeon pickups deferred for your party. See Best areas."
             or not canSave and "Preview works now. Saving resumes when character information is available."
             or current and "Tracking is optional. This guide never accepts or turns in quests."
             or (dynamic and "Steps update as you play. Tracking is always optional." or "Preview works without a saved plan. Build journey to keep your steps."))
