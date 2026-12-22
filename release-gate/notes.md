@@ -1,5 +1,5 @@
-### Stormwind routing compatibility
+### More local walking routes in Stormwind
 
-Fixes an incorrect map check in Nexus Quest Tools 1.5.2133 that could reject the native Stormwind map before drawing the line on World of Warcraft: Forever build 1.60.1.71542. The addon now matches the map ID, parent, and exact chart bounds even when the map flags are zero.
+Adds verified sections in eastern and northern Stormwind for World of Warcraft: Forever build 1.60.1.71542, including areas near the flight master and the Dwarven District. The existing central Stormwind coverage and map detection fix remain intact.
 
-Offline replays verified a native waypoint, a marked approach, and a selected quest on both map displays, along with rejection of stale or mismatched data. This keeps the same limited outdoor Stormwind coverage as .2133; it does not add cross-zone routes. Not tested in the live game client.
+Offline replays passed for stock waypoints and selected quest objectives on the minimap and world map. Routes only draw within a supported area; this update does not create connections between the sections or across zones. A marked approach stops at the nearest verified endpoint rather than claiming you have arrived at the pin. Not tested in the live game client.
