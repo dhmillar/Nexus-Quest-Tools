@@ -3314,6 +3314,49 @@ function AT.NoteQuestWalkingProgress(path, from, yards, segment)
     end
 end
 
+-- A blank parent position during a town transition is not itself a
+-- coordinate. Require a live held quest, the same outdoor child, a native
+-- body inverse on ordinary mainland ground, and the provider's independent
+-- child-to-parent round trip. This supplies only the origin, never a goal.
+function AT.ReadOutdoorMicroQuestOrigin(maps,raw,map,quest)
+    local epoch=nativePinPlacementRevision
+    local version,build=safe(GetBuildInfo)
+    local held=safe(C_QuestLog and C_QuestLog.IsOnQuest,quest)
+    if not (clean(version) and version=="1.60.1" and clean(build) and (build=="71542" or build==71542)
+        and raw~=map and maps==C_Map and AT.GetOutdoorMicroRouteParent(raw)==map
+        and clean(held) and held==true) then return end
+    local child=safe(maps.GetMapInfo,raw)
+    if not clean(child) or type(child)~="table" then return end
+    local id,flags=rawget(child,"mapID"),rawget(child,"flags")
+    if not (finite(id) and id==raw and clean(flags) and (flags==nil or finite(flags)
+        and flags>=0 and flags%1==0 and math.floor(flags/128)%2==0 and math.floor(flags/1048576)%2==0)) then return end
+    local x,y,z,w=safe(UnitPosition,"player")
+    if not (finite(x) and finite(y) and finite(z) and z~=0 and finite(w) and (w==0 or w==1)) then return end
+    local u,v,why,recovered,cold=AT.GetWaypointPlayerCoordinates(map,true)
+    if why or recovered~=true or cold~=false then return end
+    local point={map=map,x=u,y=v}
+    local api=safe(AT.GetBundledWalkingAPI,point,false)
+    local current=safe(maps.GetBestMapForUnit,"player")
+    if not (clean(api) and api and finite(current) and current==raw and maps==C_Map and nativePinPlacementRevision==epoch
+        and AT.GetOutdoorMicroRouteParent(raw)==map) then return end
+    return u,v
+end
+
+-- A published dry route can survive a short map gap. Before another
+-- full paint, check its actual provider, chart, faction and live origin
+-- with the same admission used for a new solve. Never start a search here.
+function AT.CheckPublishedDryWalk(path,quest,from)
+    local saved,epoch=lastPublished,nativePinPlacementRevision
+    if not (saved and saved.path==path and path.current71542Graph==true and saved.quest==quest
+        and saved.map==from.map and saved.road==false and saved.api and saved.nav==path.navVersion
+        and (saved.faction==1 or saved.faction==2)) then return false end
+    local api=safe(AT.GetBundledWalkingAPI,from,false)
+    if not clean(api) or not rawequal(api,saved.api) then return false end
+    local nav=safe(api.NavVersion)
+    return clean(nav) and nav==saved.nav and walkingFaction(api)==saved.faction and lastPublished==saved
+        and nativePinPlacementRevision==epoch
+end
+
 function AT.ReplanQuestWalking(path)
     if path and path.sw71542 then AT.StopSW71542();return end
     if path and path.explicit71427 and explicit71427.held and explicit71427.held.path==path then

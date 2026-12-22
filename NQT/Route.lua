@@ -608,7 +608,7 @@ local function handoffPoseScope(t,maps,map,quest,source)
     return ordinary(side) and t.side==side
 end
 
-local function nearbyQuestPosition(maps,map,quest,source)
+local function nearbyQuestPosition(maps,map,quest,source,raw)
     local t=handedOffPose
     if t and not handoffPoseScope(t,maps,map,quest,source) then handedOffPose,t=nil,nil end
     local ok,v=pcall(maps.GetPlayerMapPosition,map,"player")
@@ -616,8 +616,15 @@ local function nearbyQuestPosition(maps,map,quest,source)
         if t then return nil,nil,nil,nil,"position_conflict" end
         return
     end
+    local x,y
+    if v then x,y=call(v.GetXY,v) end
+    if raw and raw~=map and not (t or scopeTurnIn or scopeGuide or scopeWaypoint)
+        and (source=="nearby" or source=="selected" or source=="hud" or source=="order" or source=="watched")
+        and (v==nil or finite(x) and finite(y) and x==0 and y==0) then
+        local u,w=call(AT.ReadOutdoorMicroQuestOrigin,maps,raw,map,quest)
+        if frac(u,w) then return u,w,nil,nil,nil,nil,nil,true end
+    end
     if v then
-        local x,y=call(v.GetXY,v)
         if source=="nearby" and not scopeTurnIn and finite(x) and finite(y) and x==0 and y==0 then
             local u,w,goal=coldNearbyQuestOrigin(maps,map,quest,nil,true)
             if goal and (not t or goal.x==t.targetX and goal.y==t.targetY) then return u,w,goal,true,nil,nil,true end
@@ -1570,7 +1577,7 @@ local function data(quest,diagnostic)
     local exactExit,ex,ey
     local readyHandoff=padOpenWake.readyRoleWake
     padOpenWake.readyRoleWake=nil
-    local zeroAuto
+    local zeroAuto,microOrigin
     local exit=exteriorWake
     local manualExit=manualTaxiWake
     manualTaxiWake=nil
@@ -1592,9 +1599,9 @@ local function data(quest,diagnostic)
             AT.GetWaypointPlayerCoordinates(playerMap,true,nil,true)
         if originReason then return nil,originReason end
     else
-        px,py,coldGoal,gap,originReason,readyBody,zeroAuto=nearbyQuestPosition(maps,playerMap,quest,selectionSource)
+        px,py,coldGoal,gap,originReason,readyBody,zeroAuto,microOrigin=nearbyQuestPosition(maps,playerMap,quest,selectionSource,rawChart)
         if originReason then return nil,originReason end
-        if coldGoal or readyBody then recovered,coldGround=true,true end
+        if coldGoal or readyBody or microOrigin then recovered,coldGround=true,true end
     end
     if exactExit and (px~=ex or py~=ey or coldGoal or readyBody) then
         exteriorWake=nil
@@ -1654,6 +1661,7 @@ local function data(quest,diagnostic)
             crossChart=manualExit.goal.map~=manualExit.map,current=function()return manualTaxiPose(manualExit,false) end}
     end
     local path, selected, why
+    if staging and microOrigin then return nil,"position" end
     if staging and playerMap==1446 then
         local dx,dy=(origin.x-staging.x)*w,(origin.y-staging.y)*h
         if dx*dx+dy*dy<=.24^2 then
@@ -1667,6 +1675,8 @@ local function data(quest,diagnostic)
         path,selected,why,exactObjectPoint,staticItemPoint=AT.GetFocusedQuestWalkingPath(quest,origin,w,h,diagnostic,
             freshX,freshY,freshZ,rawChart==playerMap and freshWorld or nil)
     end
+    if microOrigin and path and not path.current71542Graph then return nil,"position" end
+    if microOrigin then insideTaskArea=false end
     if metrics and path and (not selected or selected.map~=metricMap or selected.x~=metricX or selected.y~=metricY
         or path.roadAware~=false or path.coldForwardWaypoint or path.measuredFloorOrigin or path.surveyedNarrowOrigin
         or path.gromgolApproach or path.freewindApproach or path.durotarFloorArc or path.teldrassilFloorArc
@@ -1713,7 +1723,7 @@ local function data(quest,diagnostic)
         stockStaticItemPoint=selectionSource=="selected" and not (scopeWaypoint or scopeGuide or scopeTurnIn
             or staging or recovered or metrics or readyBody or exactExit) and playerMap==rawChart and staticItemPoint or nil,
         recoveredOrigin=recovered, metricWitness=metrics,
-        readyBody=readyBody,zeroAuto=zeroAuto==true,
+        readyBody=readyBody,zeroAuto=zeroAuto==true,microOrigin=microOrigin,
         coldGround=coldGround==true,caveStaging=staging~=nil, rotating=minimapProjection and rotating,bodyX=bodyX,bodyY=bodyY,bodyCurrent=bodyCurrent,
         rawPlayerChart=rawChart,freshX=freshX,freshY=freshY,freshZ=freshZ,freshWorld=freshWorld,
         freshBody=freshBody,freshPosition=freshPosition,freshForward=freshForward,freshMaps=freshMaps}
@@ -2990,6 +3000,10 @@ local function walk(d, scale, xLimit, yLimit, mask)
     if not best or best>limitSquared or (d.path.sw71542 and best>.65^2+.000001) then
         scan(math.max(1,cursor-32),begin-1)
         scan(finish+1,math.min(count-1,cursor+48))
+    elseif d.path.current71542Graph and candidate==begin and begin>1 and best>.65^2+.000001 then
+        -- A reversal can leave the local window while still inside the
+        -- 50-yard deviation cap. Only look back, within the existing budget.
+        scan(math.max(1,cursor-32),begin-1,true)
     end
     if nearbyIncomplete and (not candidate or candidate<begin or candidate>finish) then
         local now=call(GetTime)
@@ -3010,7 +3024,20 @@ local function walk(d, scale, xLimit, yLimit, mask)
         and math.sqrt(cursorOffsetSquared)-math.sqrt(best)<=1 then
         candidate,fraction,best=cursor,cursorFraction,cursorOffsetSquared
     end
-    if best > limitSquared then
+    local backOnGraph=false
+    if d.path.current71542Graph and trimSegment and not (d.metricWitness or nearbyIncomplete)
+        and (not d.recoveredOrigin or d.rawPlayerChart~=d.origin.map)
+        and (candidate<trimSegment or candidate==trimSegment and fraction<trimFraction
+            or candidate==1 and fraction==0 and best>12^2)
+        and d.path.waypoints[candidate].map==d.origin.map and d.path.waypoints[candidate+1].map==d.origin.map then
+        -- Origin admission already checked the terrain. Do not move a trim
+        -- backwards on a missing body or loading height.
+        local ok,x,y,z,w=pcall(UnitPosition,"player")
+        backOnGraph=ok and finite(x) and finite(y) and (x~=0 or y~=0) and finite(z) and z~=0 and finite(w)
+    end
+    -- Beyond the start there is no earlier edge to restore. Ask the normal
+    -- planner for a fresh trace instead of joining the player to the old one.
+    if best > limitSquared or backOnGraph and candidate==1 and fraction==0 and best>12^2 then
         -- An adjacent chart can transiently fail to project its vertices.
         -- A distant visible segment cannot prove deviation while a local
         -- edge is unreadable; allow one bounded recovery without painting it.
@@ -3106,12 +3133,12 @@ local function walk(d, scale, xLimit, yLimit, mask)
         end
     elseif not d.caveStaging and insideObjectiveArea(d,targetX,targetY,remaining) then return 0 end
     if not targetX or not targetY or remaining==math.huge then arrival = nil end
-    -- Keep the one-way trim except on a revalidated Stormwind walk.
-    -- Use its certified cumulative lengths to ignore small corner jitter
-    -- and restore only the existing path when the player walks back.
+    -- A revalidated dry walk can regain an earlier part of its own trace.
+    -- Use cumulative distance to ignore corner jitter. Only rewind on a
+    -- close fit to an existing same-chart leg, never add a player connector.
     if not trimSegment or candidate>trimSegment or candidate==trimSegment and fraction>trimFraction then
         trimSegment,trimFraction=candidate,fraction
-    elseif d.path.sw71542 and remain and best<=.65^2+.000001 then
+    elseif (d.path.sw71542 or backOnGraph) and remain and best<=.65^2+.000001 then
         local high=costs[trimSegment]+(costs[trimSegment+1]-costs[trimSegment])*trimFraction
         local live=costs[candidate]+(costs[candidate+1]-costs[candidate])*fraction
         if high-live>.65+.000001 then trimSegment,trimFraction=candidate,fraction end
@@ -3541,7 +3568,7 @@ end
 -- route also needs its original independent floor proof on fast redraws.
 local function routeFloorCurrent(path,from)
     if not path then return true end
-    if path.sw71542 or path.explicit71427 then return false end -- no stale-position paint hold for explicit beta paths
+    if path.sw71542 or path.explicit71427 or path.current71542Graph then return false end -- require a fresh position
     if path.gromgolApproach and (not from or call(AT.IsGromgolWalkStageCurrent,path,from)~=true) then return false end
     if path.freewindApproach and (not from or call(AT.IsFreewindWalkStageCurrent,path,from)~=true) then return false end
     if path.signedAlternative and (not from or call(AT.IsBundledSignedObjectiveAlternativeCurrent,path,from)~=true) then return false end
@@ -4286,6 +4313,12 @@ local function draw(diagnostic)
         end
         return
     end
+    if d.path.current71542Graph and call(AT.CheckPublishedDryWalk,d.path,d.quest,d.origin)~=true then
+        -- Keep the solve across a transient chart gap, never its pixels.
+        painted,currentPath,routeStatus,arrival=nil,nil,"position",nil
+        hide()
+        return
+    end
     if d.path.sw71542 and call(AT.CheckSW71542,d.path,1453)~=true then
         painted,currentPath,routeStatus=nil,nil,"sw_stale"
         hide()
@@ -4603,6 +4636,9 @@ stopRoute=function()
 end
 
 local function routeDelay()
+    -- The child-only sample requires a full origin check. Keep the normal
+    -- full-refresh period instead of running that proof on fast minimap ticks.
+    if painted and painted.minimapData and painted.minimapData.microOrigin then return refreshPeriod end
     if painted and painted.minimapAt and trimSegment and not painted.snapshot.path.explicit71427 and not painted.snapshot.path.sw71542 then return minimapPeriod end
     return statusQuest and refreshPeriod or .9
 end
