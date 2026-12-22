@@ -1,151 +1,85 @@
 --- a/NQT/Route.lua
 +++ b/NQT/Route.lua
-@@ -369,13 +369,15 @@
+@@ -3941,22 +3941,34 @@
+     lastWalkAt,lastWalkMap,metadata,arrival=nil,nil,nil,nil
+     call(AT.CancelQuestWalking)
  end
- 
- local function rotateEnabled()
-+    local uncertain
-     if C_Minimap and C_Minimap.IsRotateMinimapIgnored then
-         local ok,ignored=pcall(C_Minimap.IsRotateMinimapIgnored)
-         if ok and ordinary(ignored) and ignored==true then return false end
--    end
--    if C_CVar and C_CVar.GetCVarBool then return call(C_CVar.GetCVarBool,"rotateMinimap") end
--    if GetCVarBool then return call(GetCVarBool,"rotateMinimap") end
--    return false
-+        uncertain=not ok or not ordinary(ignored) or type(ignored)~="boolean"
-+    end
-+    if C_CVar and C_CVar.GetCVarBool then return call(C_CVar.GetCVarBool,"rotateMinimap"),uncertain end
-+    if GetCVarBool then return call(GetCVarBool,"rotateMinimap"),uncertain end
-+    return false,uncertain
- end
- 
- -- Build-71139 signed unstacked outdoor staging cell (component 979).
-@@ -1609,7 +1611,7 @@
-         w,h,metrics,metricMap,metricX,metricY=manualMapMetrics(playerMap,px,py)
-     end
-     if not (frac(px, py) and (px ~= 0 or py ~= 0) and finite(w) and finite(h) and w > 0 and h > 0) then return end
--    local rotating = rotateEnabled()
-+    local rotating,uncertainRotation = rotateEnabled()
-     local minimapProjection=ordinary(rotating) and type(rotating)=="boolean"
-     local heading = 0
-     if minimapProjection and rotating then
-@@ -1691,6 +1693,7 @@
-             path,why=nil,"position"
-         end
-     end
-+    if path and path.sw71542 and uncertainRotation then minimapProjection=false end
-     return {quest=quest, origin=origin, w=w, h=h, cosine=math.cos(heading), sine=math.sin(heading),
-         path=path, selected=original or selected, reason=why, minimapProjection=minimapProjection,
-         exactObjectPoint=selectionSource=="nearby" and exactObjectPoint==true and not (scopeWaypoint
-@@ -3461,7 +3464,7 @@
-     meter=labelFrame
- end
- 
--viewYards=function()
-+viewYards=function(strict)
-     if C_Minimap and C_Minimap.GetViewRadius then
-         local ok,yards=pcall(C_Minimap.GetViewRadius)
-         if ok and finite(yards) and yards>0 then return yards end
-@@ -3470,7 +3473,7 @@
-         -- Suppress only minimap geometry; the world route remains usable.
-         return
-     end
--    return previewYards
-+    if not strict then return previewYards end
- end
- 
- local function steadyStatus(status,map)
-@@ -3888,7 +3891,43 @@
-     swNotice.boarding=on
-     local change=on and observer.RegisterEvent or observer.UnregisterEvent
-     call(change,observer,"PLAYER_CONTROL_LOST")
-+    call(change,observer,"MINIMAP_UPDATE_ZOOM")
-     if not watchingVehicleExit then call(change,observer,"UNIT_ENTERED_VEHICLE") end
++-- Only Level Guide's explicit Track click can issue this receipt.
++-- A plain HUD focus or automatic selection is never enough.
++swNotice.guideReader=AT.ReadGuideObjectiveFocus
++function swNotice.guide(id)
++    if selectionSource~="hud" or scopeTurnIn or scopeWaypoint or scopeGuide
++        or not finite(id) or id<=0 or not rawequal(swNotice.guideReader,AT.ReadGuideObjectiveFocus) then return end
++    local token=call(swNotice.guideReader,id)
++    return ordinary(token) and type(token)=="table" and token or nil
 +end
-+-- Only subscribed for a certified route. Let a queued focus event
-+-- own its refresh. Never scale cached pixels.
-+function swNotice.zoom()
-+    if swNotice.boarding and not refreshing and routeStatus=="routed" and currentPath
-+        and currentPath.sw71542 and mapRoute and rawequal(mapRoute.path,currentPath) then
-+        hide()
-+        if not eventPending then AT.RefreshQuestRoute() end
+ function swNotice.inScope()
+     if scopeWaypoint or exteriorWake or not AT.db then return false end
+     if currentPath and currentPath.sw71542 and (selectionSource=="selected" or selectionSource=="hud") then return true end
+-    if AT.db.autoFocus==true or painted or delayedSelectedTaxi or routeStatus=="not_walking"
++    if (AT.db.autoFocus==true and selectionSource~="hud") or painted or delayedSelectedTaxi or routeStatus=="not_walking"
+         or routeStatus=="interior" or routeStatus=="planning" or routeStatus=="loading"
+         or (selectionSource and selectionSource~="selected" and selectionSource~="turn-in"
+         and selectionSource~="hud" and selectionSource~="order" and selectionSource~="guide") then return false end
+     local version,build=call(GetBuildInfo)
+     local map=call(C_Map and C_Map.GetBestMapForUnit,"player")
+     return ordinary(version) and version=="1.60.1" and ordinary(build) and (build=="71542" or build==71542)
+-        and finite(map) and map==1453
++        and finite(map) and map==1453 and (AT.db.autoFocus~=true or swNotice.guide(statusQuest)~=nil)
+ end
+ function swNotice.subscribe(active)
+     local watch=active and swNotice.inScope() or false
+     swNotice.x,swNotice.y=nil,nil
+-    if watch and selectionSource=="selected" and (routeStatus=="sw_sector" or routeStatus=="sw_blocked"
++    -- Keep the explicit owner across a chart callback that retires
++    -- the old path before the queued objective event is consumed.
++    swNotice.token=watch and swNotice.guide(statusQuest) or nil
++    if watch and (selectionSource=="selected" or swNotice.token) and (routeStatus=="sw_sector" or routeStatus=="sw_blocked"
+         or routeStatus=="sw_floor" or routeStatus=="sw_range" or routeStatus=="sw_local") then
+         local map,x,y=call(C_QuestLog and C_QuestLog.GetNextWaypoint,statusQuest)
+         if finite(map) and map==1453 and frac(x,y) then swNotice.x,swNotice.y=x,y end
+@@ -3977,6 +3989,21 @@
+     call(AT.CancelQuestWalking)
+     return true
+ end
++function swNotice.note()
++    local sw=swNotice
++    if not sw.pending then sw.pending={retired=sw.retire()}
++    elseif not sw.pending.retired and currentPath and currentPath.sw71542 and mapRoute
++        and mapRoute.path==currentPath and mapRoute.selected then
++        -- A later event in the same batch can move the objective.
++        -- Skip another full validation for an unchanged location.
++        local target=mapRoute.selected
++        local id=call(C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID)
++        local m,x,y=call(C_QuestLog and C_QuestLog.GetNextWaypoint,statusQuest)
++        if not (finite(id) and id==statusQuest and finite(m) and m==target.map and frac(x,y) and x==target.x and y==target.y) then
++            sw.pending.retired=sw.retire()
++        end
 +    end
 +end
-+-- Use only a readable native replacement. Move our own two frames
-+-- together and reuse their lines. A failed move stays hidden for retry.
-+function swNotice.bind(host)
-+    local kind=call(host.GetObjectType,host)
-+    if not (ordinary(kind) and kind=="Minimap" and call(host.IsForbidden,host)==false
-+        and call(InCombatLockdown)==false) then return end
-+    local level=call(host.GetFrameLevel,host)
-+    if not finite(level) then return end
-+    frame.nqtHost=nil
-+    frame:ClearAllPoints()
-+    frame:SetParent(host)
-+    frame:SetAllPoints(host)
-+    frame:SetFrameLevel(level+1)
-+    if meter then
-+        meter:ClearAllPoints()
-+        meter:SetParent(host)
-+        meter:SetPoint("BOTTOM",host,"BOTTOM",0,5)
-+        meter:SetFrameLevel(level+12)
-+        meter.atOffset=5
-+    end
-+    if rawequal(host,Minimap) and rawequal(frame:GetParent(),host)
-+        and (not meter or rawequal(meter:GetParent(),host)) then
-+        frame.nqtHost=host
-+        return true
-+    end
- end
- function swNotice.board(event,unit)
-     if not (swNotice.boarding and routeStatus=="routed" and currentPath and currentPath.sw71542
-@@ -4169,7 +4208,7 @@
-     if arrival and (arrival.quest~=d.quest or arrival.map~=d.origin.map) then arrival=nil end
-     local width,height=call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap)
-     local minimapScale,xLimit,yLimit,minimapMask
--    if d.minimapProjection then minimapScale,xLimit,yLimit,minimapMask=minimapBounds(width,height,viewYards()) end
-+    if d.minimapProjection then minimapScale,xLimit,yLimit,minimapMask=minimapBounds(width,height,viewYards(d.path and d.path.sw71542)) end
-     -- No verified route means no geometry.
-     if not d.path then
-         worldRetread=nil
-@@ -4195,6 +4234,11 @@
-         painted,currentPath,routeStatus=nil,nil,"sw_stale"
-         hide()
-         return
-+    end
-+    if d.path.sw71542 and not rawequal(frame.nqtHost,Minimap) then
-+        hide()
-+        if meter then meter:Hide() end
-+        if call(swNotice.bind,Minimap)~=true then minimapScale=nil end
-     end
-     local count,routeWait=walk(d,minimapScale,xLimit,yLimit,minimapMask)
-     if routeWait=="projection" then
-@@ -4407,7 +4451,8 @@
-         if frame then frame:SetAlpha(mute and 0 or 1) end
-         if meter then meter:SetAlpha(mute and 0 or 1) end
-     end
--    pcall(drawMeter,yards,estimated,direct,nearUnverified,blockedUnverified)
-+    if meter and frame and currentPath and currentPath.sw71542 and not rawequal(frame.nqtHost,Minimap) then call(meter.Hide,meter)
-+    else pcall(drawMeter,yards,estimated,direct,nearUnverified,blockedUnverified) end
-     pcall(updateStockQuestArrow)
-     -- Share one same-pulse visibility read. Only terminal idle consumers
-     -- can omit their otherwise unused quest fallback, not their pin reads.
-@@ -5803,6 +5848,7 @@
-             overlay:EnableMouse(false)
-             overlay:SetFrameLevel(Minimap:GetFrameLevel()+1)
-             frame,lines=overlay,{}
-+            frame.nqtHost=Minimap
-             pcall(makeMeter)
-         else overlay:Hide() end
-     end
-@@ -6050,6 +6096,7 @@
-     local function onEvent(_,event,questID,nextMap)
-         if event=="ADDON_LOADED" or event=="PLAYER_ENTERING_WORLD" then return selectedTaxiEvents.frameReady() end
-         local sw=selectedTaxiEvents.sw
-+        if event=="MINIMAP_UPDATE_ZOOM" then return sw.zoom() end
-         if event=="PLAYER_CONTROL_LOST" or event=="UNIT_ENTERED_VEHICLE" and sw.boarding then
-             return sw.board(event,questID)
+ function swNotice.consume(pending)
+     if not pending or scopeWaypoint then return end
+     if pending.retired then return true end
+@@ -3986,7 +4013,9 @@
+     local id,source=call(AT.GetWalkingNavigationID)
+     if not ordinary(source) or not ordinary(id) then return end
+     if id~=statusQuest or source~=selectionSource then return true end
+-    if source~="selected" or not finite(id) or id<=0 then return end
++    if not finite(id) or id<=0 then return end
++    if source~="selected" and not (source=="hud" and swNotice.token
++        and rawequal(swNotice.token,(swNotice.guide(id)))) then return end
+     -- A previously unsupported target may have moved into coverage while
+     -- the short target cache still names its prior location.
+     local map,x,y=call(C_QuestLog and C_QuestLog.GetNextWaypoint,id)
+@@ -6150,7 +6179,7 @@
+             else delayedSelectedTaxi,selectedTaxiEvents.settled=nil,nil end
          end
+         if sw.active and (sw.extra[event] or sw.existing[event]) and sw.inScope() then
+-            if not sw.pending then sw.pending={retired=sw.retire()} end
++            sw.note()
+             if event=="SUPER_TRACKING_CHANGED" or event=="QUEST_WATCH_LIST_CHANGED" then normalEvent=true end
+         elseif sw.extra[event] then return
+         elseif event=="ZONE_CHANGED_INDOORS" then
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -153,8 +87,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2146
-+## Version: 1.5.2147
+-## Version: 1.5.2147
++## Version: 1.5.2148
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
