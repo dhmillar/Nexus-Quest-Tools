@@ -321,9 +321,11 @@ local function lookup(tr)
     local side = NQT.ForeverTaxiMeasured and NQT.ForeverTaxiMeasured[tr.side]
     local group = side and side[tr.from]
     local observed = group and group[tr.to]
-    -- Legacy measurements without itinerary evidence still require the
-    -- existing route key and readable speed. Don't guess ones we can't match.
-    if tr.key and minutes(observed) then return observed * tr.factor, true end
+    -- Endpoint-only measurements cannot identify the selected itinerary.
+    -- On 71542 retain that fallback only for a corroborated direct leg.
+    if tr.key and minutes(observed) and (not currentBuild or tr.direct and tr.legEstimate==observed) then
+        return observed * tr.factor, true
+    end
     if minutes(tr.legEstimate) then return tr.legEstimate * (tr.factor or 1), true, nil, "legs" end
 end
 
@@ -375,6 +377,14 @@ local function tick(_, elapsed)
         -- Still show elapsed time when native taxi status proves boarding.
         pending, dormant, unidentifiedAt = nil, nil, t
     end
+    -- A control change can narrowly precede the booking timeout while
+    -- UnitOnTaxi is still cold. Expire the itinerary on time, but keep
+    -- the same bounded elapsed-only probe used for a later control event.
+    if not trip and pending and pending.awaitingAt and not pending.lostAt
+        and taxi~=true and t-pending.at>6 then
+        resumeProbe={at=pending.awaitingAt,wait=true,resumed=true,unknown=true}
+        pending,dormant,unidentifiedAt=nil,nil,nil
+    end
     if not trip and not pending and resumeProbe then
         local probe = resumeProbe
         if (taxi == false and not probe.wait) or t < probe.at or t - probe.at > 6 then endTrip(); return end
@@ -422,6 +432,7 @@ local function tick(_, elapsed)
             if trip.side and faction() == trip.side then
                 trip.factor, trip.boost = factor, boost
                 local chain = trip.chain
+                trip.direct = chain and chain == trip.from..">"..trip.to
                 trip.key = trip.side and factor and chain and id(tonumber(build))
                     and table.concat({build, trip.side, boost, chain}, ":") or nil
                 local profile = trip.key and trip.profiles and trip.profiles[boost]
@@ -563,6 +574,12 @@ local function snapshot(opening,expected)
                         dst.chain = dst.observedChain
                         local pooled = pooledRows and pooledRows[dst.id]
                         if pooled and dst.chain==pooled.chain then dst.pooled=pooled end
+                        -- Additional pooled observations are timer-only. The
+                        -- board must also prove every directed leg.
+                        if not dst.pooled and dst.chain and dst.legEstimate then
+                            local samples=NQT.ForeverTaxiTimerSamples and NQT.ForeverTaxiTimerSamples[build]
+                            dst.pooled=samples and samples[dst.chain]
+                        end
                     end
                 else
                     local ids = { origin }
@@ -734,7 +751,10 @@ frame:SetScript("OnEvent", function(_, event)
             local request=pending or dormant
             if request and not trip and not request.lostAt then
                 local at=clock()
-                if at and at-request.at>6 and at-request.at<=40 then
+                if currentBuild and request==pending and not request.cancelled and at
+                    and at>=request.at and at-request.at<=6 then
+                    request.awaitingAt=request.awaitingAt or at
+                elseif at and at-request.at>6 and at-request.at<=40 then
                     pending,dormant=nil,nil
                     waitForRide(at)
                 end
@@ -774,6 +794,8 @@ frame:SetScript("OnEvent", function(_, event)
         if trip then
             trip.gainedAt = clock()
             tick(frame, 0.15)
+        elseif pending and pending.awaitingAt and onTaxi()~=true then
+            pending.awaitingAt=nil
         elseif (unidentifiedAt or resumeProbe and resumeProbe.wait and onTaxi()==false) and not pending then
             endTrip()
         end

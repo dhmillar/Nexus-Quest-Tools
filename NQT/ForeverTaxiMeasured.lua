@@ -412,3 +412,32 @@ NQT.ForeverTaxiLegEstimates = { ["71542"] = {
   [3242] = { [52]=75, [53]=79, [559]=37 }, -- Tainted Foothills, Mount Hyjal
   [3276] = { [5]=131, [8]=173, [71]=122 }, -- Farholde Keep, Riverglades
 } }
+
+-- Additional timer-only observations for Forever 1.60.1.71542.
+-- Data from Efficient Games (https://efficient.games), CC BY 4.0
+-- https://creativecommons.org/licenses/by/4.0/
+-- https://github.com/JIVESCORP/eg-link-output-wowf/blob/36695d3301cdd49d4787ae2cca20547ae95e7a7e/data/wowf/1.60.1.71542/flights.json
+-- Condensed to directed paths with corroborated arrivals and the pooled
+-- median, count and range. No rider speed, faction or unlock is implied.
+NQT.ForeverTaxiTimerSamples = { ["71542"] = {
+    ["11>21>70"] = { seconds = 388, rides = 5, low = 388, high = 388, pooled = true },
+    ["17>21>70"] = { seconds = 345, rides = 1, low = 345, high = 345, pooled = true },
+    ["21>70"] = { seconds = 87, rides = 1, low = 87, high = 87, pooled = true },
+    ["2>12"] = { seconds = 117, rides = 1, low = 117, high = 117, pooled = true },
+    ["2>19"] = { seconds = 244, rides = 5, low = 244, high = 245, pooled = true },
+    ["2>5"] = { seconds = 113, rides = 1, low = 113, high = 113, pooled = true },
+    ["2>5>3276"] = { seconds = 245, rides = 1, low = 245, high = 245, pooled = true },
+    ["2>6>7"] = { seconds = 343, rides = 1, low = 343, high = 343, pooled = true },
+    ["2>6>7>16"] = { seconds = 450, rides = 1, low = 450, high = 450, pooled = true },
+    ["40>72"] = { seconds = 233, rides = 1, low = 233, high = 233, pooled = true },
+    ["56>18"] = { seconds = 260, rides = 1, low = 260, high = 260, pooled = true },
+    ["5>12"] = { seconds = 61, rides = 1, low = 61, high = 61, pooled = true },
+    ["5>2"] = { seconds = 113, rides = 1, low = 113, high = 113, pooled = true },
+    ["67>66"] = { seconds = 150, rides = 1, low = 150, high = 150, pooled = true },
+    ["70>21>17>76>68"] = { seconds = 589, rides = 1, low = 589, high = 589, pooled = true },
+    ["71>5"] = { seconds = 63, rides = 1, low = 63, high = 63, pooled = true },
+    ["74>71"] = { seconds = 96, rides = 1, low = 96, high = 96, pooled = true },
+    ["75>21"] = { seconds = 70, rides = 1, low = 70, high = 70, pooled = true },
+    ["7>16"] = { seconds = 113, rides = 1, low = 113, high = 113, pooled = true },
+    ["7>6>2"] = { seconds = 260, rides = 1, low = 260, high = 260, pooled = true },
+} }
