@@ -3314,18 +3314,29 @@ end
 function AT.CaptureDryObjectiveChange(quest,source)
     local saved,c=lastPublished,candidateCache
     if not (saved and saved.quest==quest and not saved.turnIn and saved.road==false
-        and saved.path.current71542Graph==true and not saved.remoteChart
+        and saved.path.current71542Graph==true
         and c and c.quest==quest and c.map==saved.map and c.key==saved.key
         and not (c.stale or c.turnIn or c.liveUnit) and #c.points==1 and #c.backups==0
-        and exactDryRetryGoal(c.points[1],saved.target) and saved.target.map==saved.map
+        and exactDryRetryGoal(c.points[1],saved.target)
         and (source=="selected" or source=="watched" or source=="nearby" and c.autoAuthority)
         and clean(OpenMap) and OpenMap==nil and clean(OpenMapAPI) and OpenMapAPI==nil
         and clean(MapWiseAPI) and MapWiseAPI==nil) then return end
     local log,maps,stock=C_QuestLog,C_Map,C_SuperTrack
     local scoped,general=log.GetNextWaypointForMap,log.GetNextWaypoint
     local old=saved.target
-    local x,y=safe(scoped,quest,saved.map)
-    if not (finite(x) and finite(y) and (x~=old.x or y~=old.y)) then return end
+    -- A selected outdoor objective can be on the next chart. Consult
+    -- the destination's scoped waypoint, never the origin's exit hint.
+    local world=source=="selected" and (saved.nav=="NQTDB-world0-71542-strict-1" and 0
+        or saved.nav=="NQTDB-world1-71542-strict-1" and 1)
+    local remote=saved.remoteChart
+    if remote or old.map~=saved.map then
+        if not (world and remote and remote.world==world and exactDryRetryGoal(old,remote)) then return end
+    end
+    local chart=saved.map
+    if world then chart=safe(general,quest) end
+    if not (finite(chart) and chart>0 and chart%1==0) then return end
+    local x,y=safe(scoped,quest,chart)
+    if not (finite(x) and finite(y) and (chart~=old.map or x~=old.x or y~=old.y)) then return end
     local owner,db,epoch,at=AT.char,AT.db,nativePinPlacementRevision,time()
     local resolve=AT.GetFocusedQuestRouteTargets
     return function()
@@ -3348,17 +3359,26 @@ function AT.CaptureDryObjectiveChange(quest,source)
         local function changed()
             local id,kind=safe(AT.GetWalkingNavigationID)
             local m,a,b=safe(general,quest)
-            local u,v=safe(scoped,quest,saved.map)
-            if finite(id) and id==quest and clean(kind) and kind==source and finite(m) and m==saved.map
+            local u,v=safe(scoped,quest,chart)
+            if finite(id) and id==quest and clean(kind) and kind==source and finite(m) and m==chart
                 and finite(a) and finite(b) and finite(u) and finite(v) and u==a and v==b
                 and a>=0 and b>=0 and a<=1 and b<=1 and (a~=0 or b~=0)
-                and (a~=old.x or b~=old.y) then return {map=m,x=a,y=b} end
+                and (m~=old.map or a~=old.x or b~=old.y) then return {map=m,x=a,y=b} end
         end
         local nextGoal=changed()
         if not nextGoal then return end
+        -- This check may expire a stale target observation only. A new
+        -- walk still requires the ordinary resolver and terrain provider.
+        if remote and not AT.ReadRemoteDryChart(old,world,remote) then return end
+        local proof
+        if chart~=saved.map then
+            proof=AT.ReadRemoteDryChart(nextGoal,world)
+            if not proof then return end
+        end
         local id,list,other=safe(resolve,saved.map)
         if not (finite(id) and id==quest and clean(list) and type(list)=="table" and #list==1
             and clean(other) and type(other)=="table" and #other==0 and exactDryRetryGoal(list[1],nextGoal)
+            and (not proof or AT.ReadRemoteDryChart(nextGoal,world,proof))
             and exactDryRetryGoal(changed(),nextGoal) and current()) then return end
         candidateCache,lastGoodTargets=nil,nil
         return true
@@ -8008,9 +8028,12 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic,X,
         local originZ,originWorld,originWorldX,originWorldY=currentFloorSample()
         local _,source=safe(AT.GetWalkingNavigationID)
         local remote
-        if not road and not turnIn and #cache.points==1 and #cache.backups==0 and cache.points[1].map~=from.map
-            and (quest==WAYPOINT_ID and cache.nativeOwner and not cache.openOwner and not cache.nativeProjection
-                and cache.nativeRawChart==cache.points[1].map or quest>0 and (source=="selected" or source=="watched" or source=="hud")) then
+        -- A resolved static hand-in also needs a current destination
+        -- chart. A loading inverse is not an off-mesh terrain result.
+        if not road and #cache.points==1 and #cache.backups==0 and cache.points[1].map~=from.map
+            and (not turnIn and (quest==WAYPOINT_ID and cache.nativeOwner and not cache.openOwner and not cache.nativeProjection
+                and cache.nativeRawChart==cache.points[1].map or quest>0 and (source=="selected" or source=="watched" or source=="hud"))
+                or turnIn and quest>0 and not cache.liveUnit and (source=="turn-in" or source=="hud")) then
             local world=nav=="NQTDB-world0-71542-strict-1" and 0 or nav=="NQTDB-world1-71542-strict-1" and 1
             if world then
                 remote=AT.ReadRemoteDryChart(cache.points[1],world)
