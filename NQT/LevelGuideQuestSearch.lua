@@ -1,4 +1,5 @@
 local _,AT=...
+local orderKey=AT.TakeOrderSearchKey and AT.TakeOrderSearchKey()
 local floor,min,max=math.floor,math.min,math.max
 local ink,gold,muted={.94,.91,.84,1},{1,.80,.49,1},{.70,.67,.61,1}
 local cold={.64,.65,.67,1}
@@ -2174,7 +2175,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                     and rawequal(receipt.quest,self.quest) and idOf(self.quest.id)
                     and type(AT.ChangeQuestTrackingOrderFromSearch)=="function" then
                     hideTip(self)
-                    AT.ChangeQuestTrackingOrderFromSearch(self.quest.id)
+                    AT.ChangeQuestTrackingOrderFromSearch(self.quest.id,orderKey)
                 end
                 return
             end

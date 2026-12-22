@@ -3941,10 +3941,16 @@ function swNotice.board(event,unit)
     lastWalkAt,lastWalkMap,metadata,arrival=nil,nil,nil,nil
     call(AT.CancelQuestWalking)
 end
--- Only Level Guide's explicit Track click can issue this receipt.
+-- Only explicit Guide or current-session ordered objective receipts qualify.
 -- A plain HUD focus or automatic selection is never enough.
 swNotice.guideReader=AT.ReadGuideObjectiveFocus
+swNotice.orderReader=AT.ReadOrderObjectiveFocus
 function swNotice.guide(id)
+    if selectionSource=="order" and not (scopeTurnIn or scopeGuide or scopeWaypoint)
+        and rawequal(swNotice.orderReader,AT.ReadOrderObjectiveFocus) then
+        local token=call(swNotice.orderReader,id)
+        return ordinary(token) and type(token)=="table" and token or nil
+    end
     if selectionSource~="hud" or scopeTurnIn or scopeWaypoint or scopeGuide
         or not finite(id) or id<=0 or not rawequal(swNotice.guideReader,AT.ReadGuideObjectiveFocus) then return end
     local token=call(swNotice.guideReader,id)
@@ -3952,8 +3958,8 @@ function swNotice.guide(id)
 end
 function swNotice.inScope()
     if scopeWaypoint or exteriorWake or not AT.db then return false end
-    if currentPath and currentPath.sw71542 and (selectionSource=="selected" or selectionSource=="hud") then return true end
-    if (AT.db.autoFocus==true and selectionSource~="hud") or painted or delayedSelectedTaxi or routeStatus=="not_walking"
+    if currentPath and currentPath.sw71542 and (selectionSource=="selected" or selectionSource=="hud" or selectionSource=="order") then return true end
+    if (AT.db.autoFocus==true and selectionSource~="hud" and selectionSource~="order") or painted or delayedSelectedTaxi or routeStatus=="not_walking"
         or routeStatus=="interior" or routeStatus=="planning" or routeStatus=="loading"
         or (selectionSource and selectionSource~="selected" and selectionSource~="turn-in"
         and selectionSource~="hud" and selectionSource~="order" and selectionSource~="guide") then return false end
@@ -3982,7 +3988,7 @@ end
 function swNotice.retire()
     -- A changed quest, role, objective, credit, owner or lost proof retires
     -- both surfaces before the coalesced solve. No old distance grace period.
-    if not (currentPath and currentPath.sw71542 and (selectionSource=="selected" or selectionSource=="hud")) then return false end
+    if not (currentPath and currentPath.sw71542 and (selectionSource=="selected" or selectionSource=="hud" or selectionSource=="order")) then return false end
     if call(AT.CheckSW71542,currentPath,1453)==true then return false end
     AT.WithdrawSW71542(true)
     lastWalkAt,lastWalkMap,metadata,arrival=nil,nil,nil,nil
@@ -4014,7 +4020,7 @@ function swNotice.consume(pending)
     if not ordinary(source) or not ordinary(id) then return end
     if id~=statusQuest or source~=selectionSource then return true end
     if not finite(id) or id<=0 then return end
-    if source~="selected" and not (source=="hud" and swNotice.token
+    if source~="selected" and not ((source=="hud" or source=="order") and swNotice.token
         and rawequal(swNotice.token,(swNotice.guide(id)))) then return end
     -- A previously unsupported target may have moved into coverage while
     -- the short target cache still names its prior location.
@@ -4061,7 +4067,7 @@ local function draw(diagnostic)
     -- The HUD can take and release the same ID without changing its role
     -- flags. Only the selected owner can supply a Stormwind objective.
     local swSwitch=finite(quest) and quest==scopeQuest and oldSource~=origin
-        and (origin=="selected" or oldSource=="selected") and swNotice.inScope()
+        and (origin=="selected" or oldSource=="selected" or origin=="order" or oldSource=="order") and swNotice.inScope()
     selectionSource=origin
     if not finite(quest) then quest=nil end
     local waypoint=origin=="waypoint"

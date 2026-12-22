@@ -30,8 +30,10 @@ local function invoke(frame, method)
     if ok and readable(result) then return result end
 end
 
-local function changeOrder(id)
-    local ok, result, position = AT.ToggleQuestTrackingOrder(id)
+local orderedClick=AT.TakeOrderClick and AT.TakeOrderClick("menu")
+local function changeOrder(id,direct)
+    local toggle=direct~=false and orderedClick or AT.ToggleQuestTrackingOrder
+    local ok, result, position = toggle(id)
     if AT.Say then
         if ok and result == "added" then
             AT.Say(position and ("Quest added to tracking order #" .. position .. ".") or "Quest added to tracking order.")
@@ -45,9 +47,14 @@ local function changeOrder(id)
 end
 
 -- Explicit clicks on a validated Quest Search result use the same order path.
-function AT.ChangeQuestTrackingOrderFromSearch(id)
+local searchKey={}
+function AT.TakeOrderSearchKey()
+    AT.TakeOrderSearchKey=nil
+    return searchKey
+end
+function AT.ChangeQuestTrackingOrderFromSearch(id,key)
     if not questMenusEnabled() or not validID(id) or not AT.char then return end
-    changeOrder(id)
+    changeOrder(id,rawequal(key,searchKey))
 end
 
 local function orderLabel(id)

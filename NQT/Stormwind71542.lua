@@ -304,7 +304,11 @@ end
 
 local questKeys={"GetNextWaypointForMap","GetNextWaypoint","IsOnQuest","ReadyForTurnIn","IsFailed","GetQuestObjectives"}
 local guideReader=AT.ReadGuideObjectiveFocus
+local orderReader=AT.ReadOrderObjectiveFocus
 local function guideOwner(id,kind)
+    if kind=="order" and orderReader and rawequal(orderReader,AT.ReadOrderObjectiveFocus) then
+        return (orderReader(id))
+    end
     if kind=="hud" and guideReader and rawequal(guideReader,AT.ReadGuideObjectiveFocus) then
         return (guideReader(id))
     end

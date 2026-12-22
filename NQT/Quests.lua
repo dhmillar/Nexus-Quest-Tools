@@ -301,13 +301,13 @@ function AT.GetTrackingOrderSlots(visibleHUD)
                     for _,q in ipairs(active) do
                         if h.paid[q] then h.paid[q],h.contradicted[q]=nil,true end
                     end
-                    if #active==0 and nextID and not h.paid[nextID]
+                    if nextID and nextID~=active[1] and not h.paid[nextID]
                         and not admitted and runtime.orderHUDEligible(nextID,h) then
                         admitted=true
                         runtime.orderHUDRead(h,now,order,n)
                         if runtime.orderHUDHistory~=h then h=nil end
                     end
-                    if h and #active==0 and nextID and h.paid[nextID] then
+                    if h and nextID and nextID~=active[1] and h.paid[nextID] then
                         local checked,first=0,nil
                         for _,q in ipairs(orderFamily(anchor)) do
                             local historical=h.paid[q] and runtime.orderHUDEligible(q,h)
@@ -323,6 +323,85 @@ function AT.GetTrackingOrderSlots(visibleHUD)
         end
     end
     return rows
+end
+
+-- A persisted order still controls ranking. Only this session's explicit
+-- menu/HUD action may also supply a local objective owner.
+runtime.orderKey={}
+runtime.orderClicks={}
+runtime.orderIssuers={menu=true,hud=true}
+runtime.orderReaders={"GetNextWaypoint","GetNextWaypointForMap","GetQuestObjectives","IsOnQuest",
+    "GetInfo","GetLogIndexForQuestID","IsFailed","ReadyForTurnIn","IsComplete","IsQuestFlaggedCompleted",
+    "IsQuestDisabledForSession","IsRepeatableQuest","IsQuestReplayable","GetQuestWatchType"}
+function runtime.rememberOrderClick(order,anchor,pos,key)
+    runtime.orderClicks[pos]=nil
+    if not rawequal(key,runtime.orderKey) or not (AT.db and AT.db.enabled and AT.db.showQuestRoute~=false)
+        or manualHUDQuest or call(InCombatLockdown)~=false then return end
+    local version,build=call(GetBuildInfo)
+    local guid=call(UnitGUID,"player")
+    local owner,epoch=call(AT.GetSignedOverviewPinEpoch)
+    if not (version=="1.60.1" and (build=="71542" or build==71542) and Q==C_QuestLog and M==C_Map and S==C_SuperTrack
+        and isType(guid,"string") and guid:match("^Player%-%d+%-%x+$") and call(UnitFactionGroup,"player")=="Alliance"
+        and call(M.GetBestMapForUnit,"player")==1453 and owner==nil and finite(epoch)
+        and call(M.HasUserWaypoint)==false and call(AT.HasPriorityWaypoint)==false
+        and isType(AT.GetTrackingOrderChain,"function") and isType(AT.GetSignedOverviewPinEpoch,"function")) then return end
+    local r={order=order,anchor=anchor,pos=pos,owner=AT.char,db=AT.db,guid=guid,epoch=epoch,
+        generation=AT.GetSignedOverviewPinEpoch,chain=AT.GetTrackingOrderChain,atlas=AT.NQTDB,
+        prior=AT.NQTDB.RecordedStartPrerequisites,selected=S.GetSuperTrackedQuestID,
+        tracking=S.IsSuperTrackingQuest,has=M.HasUserWaypoint,get=M.GetUserWaypoint,nonce={}}
+    for _,n in ipairs(runtime.orderReaders) do
+        if type(Q[n])~="function" then return end
+        r[n]=Q[n]
+    end
+    runtime.orderClicks[pos]=r
+end
+
+-- Display links, shared titles and a missing parent never prove an unlock.
+-- Require a chain of recorded mandatory predecessors back to the clicked
+-- anchor and positive payments for all of them. The child must itself be held.
+function runtime.paidOrderPath(r,id)
+    for i=1,32 do
+        if id==r.anchor then return true end
+        local list=field(r.prior,id)
+        if type(list)~="table" or #list~=1 then return false end
+        id=list[1]
+        if not validID(id) or not orderTurnedIn(id,call(Q.IsOnQuest,id))
+            or call(Q.IsRepeatableQuest,id)~=false or call(Q.IsQuestReplayable,id)~=false then return false end
+    end
+    return false
+end
+
+function AT.ReadOrderObjectiveFocus(id)
+    if not (validID(id) and id==runtime.orderNav and id==focus and focusFromOrder and id==ownedSuper
+        and not (manualHUDQuest or retiringManual or focusTurnIn or AT.IsQuestExcluded(id))
+        and AT.char and not AT.char.questOrderPaused and runtime.orderOwner==AT.char and runtime.orderSide=="Alliance"
+        and Q==C_QuestLog and S==C_SuperTrack and M==C_Map and AT.db and AT.db.enabled and AT.db.showQuestRoute~=false) then return end
+    local order=AT.char.trackingOrder
+    if type(order)~="table" then return end
+    local index=orderIndexForQuest(order,id)
+    local pos=index and field(AT.char.trackingOrderNumbers,order[index])
+    local r=validID(pos) and runtime.orderClicks[pos]
+    if not r then return end
+    local owner,epoch=call(AT.GetSignedOverviewPinEpoch)
+    if not (r.owner==AT.char and r.db==AT.db and r.order==AT.char.trackingOrder and r.guid==call(UnitGUID,"player")
+        and owner==nil and epoch==r.epoch and r.generation==AT.GetSignedOverviewPinEpoch and r.chain==AT.GetTrackingOrderChain
+        and r.atlas==AT.NQTDB and r.prior==r.atlas.RecordedStartPrerequisites and r.selected==S.GetSuperTrackedQuestID
+        and r.tracking==S.IsSuperTrackingQuest and r.has==M.HasUserWaypoint and r.get==M.GetUserWaypoint
+        and call(UnitFactionGroup,"player")=="Alliance") then runtime.orderClicks[pos]=nil;return end
+    for _,n in ipairs(runtime.orderReaders) do
+        if r[n]~=Q[n] then runtime.orderClicks[pos]=nil;return end
+    end
+    local _,closed=orderFamily(r.anchor)
+    if not (closed and r.order[index]==r.anchor and stableOrderNumbers(order) and call(r.selected)==id and call(r.tracking)==true
+        and call(r.has)==false and call(AT.HasPriorityWaypoint)==false and watched(id) and call(Q.IsOnQuest,id)==true
+        and call(Q.IsFailed,id)==false and call(Q.ReadyForTurnIn,id)==false and call(Q.IsComplete,id)==false
+        and call(Q.IsQuestDisabledForSession,id)==false and call(Q.IsQuestFlaggedCompleted,id)==false
+        and call(Q.IsRepeatableQuest,id)==false and call(Q.IsQuestReplayable,id)==false
+        and field(AT.char.trackingOrderPaid,id)~=true and runtime.paidOrderPath(r,id)) then return end
+    local i=call(Q.GetLogIndexForQuestID,id)
+    local entry=validID(i) and call(Q.GetInfo,i)
+    if field(entry,"questID")==id and field(entry,"isHeader")==false and field(entry,"isHidden")==false
+        and not completed(id) and runtime.orderClicks[pos]==r then return r.nonce end
 end
 
 local function orderChanged(explicit)
@@ -343,6 +422,7 @@ end
 function AT.ResetTrackingOrder()
     if type(AT.char) ~= "table" then return false end
     AT.char.trackingOrder={}
+    runtime.orderClicks={}
     AT.char.trackingOrderNumbers=nil
     AT.char.trackingOrderPaid=nil
     AT.char.questOrderPaused=nil
@@ -361,6 +441,7 @@ function AT.RemoveQuestTrackingOrderSlot(anchor,position)
     if not index then return false end
     local numbers=rememberOrderNumbers(order)
     table.remove(order,index)
+    runtime.orderClicks[position]=nil
     numbers[anchor]=nil
     AT.char.questOrderPaused=nil
     clearUnusedPaid()
@@ -368,7 +449,7 @@ function AT.RemoveQuestTrackingOrderSlot(anchor,position)
     return true
 end
 
-function AT.ToggleQuestTrackingOrder(id)
+function AT.ToggleQuestTrackingOrder(id,key)
     local order = trackingOrder()
     if not order or not validID(id) then return false,"invalid" end
     local index=orderIndexForQuest(order,id)
@@ -422,8 +503,20 @@ function AT.ToggleQuestTrackingOrder(id)
         for q in pairs(historical) do AT.char.trackingOrderPaid[q]=true end
     end
     AT.char.questOrderPaused=nil
+    call(runtime.rememberOrderClick,order,id,numbers[id],key)
     orderChanged(true)
     return true,"added",AT.GetQuestOrderPosition(id)
+end
+
+function AT.TakeOrderClick(issuer)
+    if not runtime.orderIssuers[issuer] then return end
+    runtime.orderIssuers[issuer]=nil
+    if not next(runtime.orderIssuers) then AT.TakeOrderClick=nil end
+    local toggle=AT.ToggleQuestTrackingOrder
+    return function(id)
+        if rawequal(toggle,AT.ToggleQuestTrackingOrder) then return toggle(id,runtime.orderKey) end
+        return false,"invalid"
+    end
 end
 
 local function nextOrderedQuest()
@@ -436,7 +529,10 @@ local function nextOrderedQuest()
         if validID(anchor) then done,active=orderSlot(anchor) end
         if not validID(anchor) or done then
             numbers=numbers or rememberOrderNumbers(order)
-            if validID(anchor) then numbers[anchor]=nil end
+            if validID(anchor) then
+                if numbers[anchor] then runtime.orderClicks[numbers[anchor]]=nil end
+                numbers[anchor]=nil
+            end
             table.remove(order,i);changed=true
         elseif active then head=active end
     end
@@ -4339,7 +4435,10 @@ local function refreshQuests(routeAlreadyHandled,early)
             changedTarget=call(AT.InvalidateAutoQuestRouteTargets,q,source,nativePOI)==true or nil
         end
     end
-    if routeAlreadyHandled~=true and (switched or changedTarget) then call(AT.RefreshQuestRoute) end
+    local orderedOwner=focusFromOrder and next(runtime.orderClicks) and call(AT.ReadOrderObjectiveFocus,focus) or nil
+    local orderedChange=not rawequal(orderedOwner,runtime.lastOrderOwner)
+    runtime.lastOrderOwner=orderedOwner
+    if routeAlreadyHandled~=true and (switched or changedTarget or orderedChange) then call(AT.RefreshQuestRoute) end
     if not ok and AT.db and AT.db.debug then
         local handler=geterrorhandler and geterrorhandler()
         if handler then handler(result) end
@@ -4582,11 +4681,13 @@ local function resumePaidCensus(id,xp,money)
     end
 end
 
-local function schedule(delay,playerChartEvent,readyHandoff)
+local function schedule(delay,playerChartEvent,readyHandoff,orderID)
     if not shouldReconcile() then return end
     if queued then
-        if not (queued.routine and (playerChartEvent or readyHandoff)) then return end
-        if not readyHandoff then
+        local urgent=queued.routine and validID(orderID) and next(runtime.orderClicks)
+            and runtime.orderClicks[AT.GetQuestOrderPosition(orderID)]
+        if not (queued.routine and (playerChartEvent or readyHandoff or urgent)) then return end
+        if not readyHandoff and not urgent then
             -- Do not let an unrelated buffered log event delay a positively new
             -- player chart. Duplicate map/zone notifications stay coalesced.
             local map=call(M and M.GetBestMapForUnit,"player")
@@ -4626,7 +4727,7 @@ function AT.ForgetRemovedQuest(id,paid)
     end
     if changed and AT.RefreshQuestRoute then AT.RefreshQuestRoute() end
     if changed then orderChanged() end
-    schedule()
+    schedule(nil,nil,nil,id)
 end
 
 -- Inspect the same candidates as auto-focus without changing the active watch.
@@ -4755,7 +4856,8 @@ function AT.InitQuests()
                 and (event=="QUEST_POI_UPDATE" or event=="QUEST_WATCH_UPDATE" and validID(id) and id==focus)
                 and not (InCombatLockdown and InCombatLockdown()) and completed(focus)
             schedule(routine and not readyHandoff and .22 or 0,
-                autoRoute and (event=="PLAYER_MAP_CHANGED" or event=="ZONE_CHANGED_NEW_AREA"),readyHandoff)
+                autoRoute and (event=="PLAYER_MAP_CHANGED" or event=="ZONE_CHANGED_NEW_AREA"),readyHandoff,
+                event=="QUEST_ACCEPTED" and id)
             if autoRoute and queued and queued.routine and queued.combat==nil and runtime.routeDirty
                 and (event=="QUEST_LOG_UPDATE" and ordinary(id) and id==nil
                     or event=="QUEST_WATCH_UPDATE" and validID(id) and id==focus) then

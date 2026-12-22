@@ -2,7 +2,7 @@ local _, AT = ...
 local Q,M=C_QuestLog,C_Map
 local hud, refreshPending, currentZone, currentDungeon, viewedZone, model
 local initialPaintPending
-local lifecycle={}
+local lifecycle={orderClick=AT.TakeOrderClick and AT.TakeOrderClick("hud")}
 function lifecycle.wants()
     return AT.db and AT.db.enabled~=false and AT.db.questHUDEnabled==true
 end
@@ -1490,7 +1490,7 @@ local function addRow(n)
         if key=="RightButton" then openRowMenu(b);return end
         if IsControlKeyDown and IsControlKeyDown() and AT.ToggleQuestTrackingOrder then
             if lifecycle.nativeFailed(qid) and not call(AT.GetQuestOrderPosition,qid) then return end
-            local ok,msg=AT.ToggleQuestTrackingOrder(qid)
+            local ok,msg=(lifecycle.orderClick or AT.ToggleQuestTrackingOrder)(qid)
             if not ok and msg then AT.Say(msg) end
         else
             openQuest(qid)
