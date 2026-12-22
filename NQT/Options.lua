@@ -1,5 +1,5 @@
 local _, AT = ...
-local panel, minimapButton, checks, status, targetStatus, primaryChoice, markerStatus
+local panel, minimapButton, checks, status
 local deadzonePreviewButton, deadzonePreviewHint, buffPreviewButton, buffScaleText, warlockStoneButton, hunterAspectButton
 local playerILVLOpen
 local ammoPreviewButton
@@ -58,15 +58,6 @@ local function refreshPanel()
     if issecretvalue and issecretvalue(title) then title = nil end
     status:SetText(not AT.db.enabled and "Paused" or not AT.db.autoFocus and "Nearby focus is off" or
         (id and ("Focused: " .. (title or ("Quest #" .. id))) or "Scanning for a nearby quest..."))
-    local current = AT.GetTargetName and AT.GetTargetName()
-    targetStatus:SetText(current and current ~= "" and ("Saved target: " .. current .. (AT.IsPartialTarget and AT.IsPartialTarget() and " (partial)" or "")) or "No target saved")
-    if primaryChoice and AT.GetPrimaryMarker and AT.MarkerNames then
-        local label = AT.MarkerNames[AT.GetPrimaryMarker()]
-        local secondary = AT.GetSecondaryMarker and AT.MarkerNames[AT.GetSecondaryMarker()] or "X"
-        local notice = AT.GetMarkerPingNotice and AT.GetMarkerPingNotice()
-        primaryChoice:SetText("Primary marker: " .. label)
-        markerStatus:SetText(notice or ("Mouseover secondary marker: " .. secondary))
-    end
 end
 
 AT.OnHunterAmmoPreviewChanged=refreshPanel
