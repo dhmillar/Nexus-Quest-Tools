@@ -219,14 +219,18 @@ local function chartFits(t)
         and abs(t.north+7995.83)<=.1 and abs(t.west-1722.92)<=.1
         and abs(t.north-t.h+9154.17)<=.1 and abs(t.west-t.w+14.584)<=.1
 end
-local function loadTile(t)
-    local x,y,z,world=UnitPosition("player")
-    requireTrue(normal(x) and normal(y) and normal(z) and normal(world) and world==0,"sw_floor")
+local function sector(x,y)
     local tx,ty=floor(x/step/67),floor(y/step/67)
     requireTrue(tx>=-30 and tx<12 and ty>=-14 and ty<9,"sw_range")
     local key=(tx+30)*23+(ty+14)+1
     local r=extra[key]
     requireTrue(key==315 or (r and inside(r,x,y,0)),"sw_range")
+    return key,tx,ty,r
+end
+local function loadTile(t)
+    local x,y,z,world=UnitPosition("player")
+    requireTrue(normal(x) and normal(y) and normal(z) and normal(world) and world==0,"sw_floor")
+    local key,tx,ty,r=sector(x,y)
     if terrain and terrain.key~=key then nodes,stacked,terrain=nil,nil,nil end
     t.key=key
     if key==315 then
@@ -398,10 +402,14 @@ local function vertex(t,x,y)
 end
 local function solve(t,start,goal,owner,e,u,v,first,last)
     local queue,prev,depth={start},{[start]=false},{[start]=0}
+    -- Same FIFO order and dequeue cap. One edge changes each grid axis by at most one.
+    local limit,gx,gy=24,floor(goal/67),goal%67
+    requireTrue(abs(floor(start/67)-gx)<=limit and abs(start%67-gy)<=limit,"sw_range")
     for n=1,192 do
         local i=queue[n]
         if not i or prev[goal] then break end
-        if depth[i]<12 then
+        local left=limit-depth[i]
+        if depth[i]<12 or (left>0 and abs(floor(i/67)-gx)<=left and abs(i%67-gy)<=left) then
             for k,d in ipairs(delta) do
                 local j=i+d
                 if prev[j]==nil and linked(i,k) then
@@ -475,7 +483,11 @@ local function read(from,w,h,expected,target)
     if t.key~=315 then requireTrue(chartFits(t),"sw_chart") end
     local x,y,z=body(t,from)
     local px,py=chart(t,u,v)
-    if t.key~=315 then
+    -- A footprint identifies coverage only. Never load a second graph or join tiles.
+    if not held and chartFits(t) then
+        requireTrue(sector(x,y)==t.key,"sw_range")
+        requireTrue(sector(px,py)==t.key,"sw_sector")
+    elseif t.key~=315 then
         local r=extra[t.key]
         requireTrue(r and inside(r,x,y,0) and inside(r,px,py,0),"sw_range")
     end
@@ -544,7 +556,7 @@ end
 local function failed(why)
     AT.StopSW71542()
     if why=="sw_floor" or why=="sw_blocked" or why=="sw_range" or why=="sw_pin" or why=="sw_stale"
-        or why=="objective_missing" then return why end
+        or why=="sw_sector" or why=="objective_missing" then return why end
     return "sw_chart"
 end
 function AT.WalkSW71542(quest,from,w,h,target)

@@ -2970,7 +2970,9 @@ local function walk(d, scale, xLimit, yLimit, mask)
     local begin,finish=math.max(1,cursor-6),math.min(cursor+7,count-1)
     scan(begin,finish,true)
     local limitSquared=offPathYards^2+.000001 -- coordinate rounding at exactly 50 yd
-    if not best or best>limitSquared then
+    -- A validated Stormwind walk fits within .65 yd of a recorded leg.
+    -- After missed updates, recover that leg before painting a stale tail.
+    if not best or best>limitSquared or (d.path.sw71542 and best>.65^2+.000001) then
         scan(math.max(1,cursor-32),begin-1)
         scan(finish+1,math.min(count-1,cursor+48))
     end
@@ -3296,7 +3298,7 @@ end
 
 local function distanceStatus(blockedOrigin,blockedOwner,blockedEpoch,blockedPin)
     if not statusQuest or routeStatus=="disabled" or routeStatus=="no_quest" or routeStatus=="interior" or routeStatus=="not_walking" or routeStatus=="position_conflict" then return end
-    if routeStatus=="sw_local" or routeStatus=="sw_end" then return end
+    if routeStatus=="sw_local" or routeStatus=="sw_end" or routeStatus=="sw_sector" then return end
     if routeStatus=="routed" and mapRoute and mapRoute.path and mapRoute.path.swApproach then
         distanceSource="verified approach only"
         return
@@ -3395,6 +3397,9 @@ local function drawMeter(yards,estimated,direct,nearUnverified,blockedUnverified
     if routeStatus=="routed" and painted and painted.turnSeenAt==lastRefreshAt and finite(yards) then
         showTurnCue(painted.turn,painted.minimapSegment,painted.minimapFraction,true)
     else clearTurnCue() end
+    if routeStatus=="sw_sector" then
+        setHudLabel(meter.label,"NO VERIFIED LINK");meter:Show();return
+    end
     if routeStatus=="sw_end" or routeStatus=="sw_local" then
         setHudLabel(meter.label,scopeWaypoint and "PIN KEPT" or "NO LOCAL WALK");meter:Show();return
     end
