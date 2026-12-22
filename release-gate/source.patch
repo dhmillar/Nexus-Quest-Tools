@@ -1,92 +1,3 @@
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -1770,17 +1770,24 @@
-     local exactNativePaid
-     local nativeComplete=type(native)=="table"
-     if nativeComplete then
-+        local count,last,keyed=0,0,false
-         for k,v in pairs(native) do
-             local index=positive(k) and k%1==0
-             local valueID=positive(v) and v%1==0
-             if index and valueID then
-+                count=count+1
-+                if k>last then last=k end
-                 lookup[v]=true
-                 if v==exactNativeParent then exactNativePaid=true end
-                 if introIDs and introIDs[v] then introPaid[v]=true end
-             elseif index and plain(v) and type(v)=="boolean" then
-+                keyed=true
-                 if v then lookup[k]=true end
-             else nativeComplete=false end
-         end
-+        -- Keep positives from broken packets. Only a dense ID list or
-+        -- a separate ID-keyed boolean set can speak for absent rows.
-+        if last~=count or keyed and count>0 then nativeComplete=false end
-     end
-     local legacy={}
-     local returned=safe(_G.GetQuestsCompleted,legacy)
-@@ -1821,6 +1828,7 @@
-     if witness then
-         witness.bulk[q],witness.live[q]=nil,nil
-         if witness.checked then witness.checked[q]=nil end
-+        if witness.disputed then witness.disputed[q]=nil end
-     end
- end
- local function completionFlag(q,withNativeFlag)
-@@ -4021,7 +4029,23 @@
-             -- Keep the existing set on unchanged refreshes.
-             if changed or extent~=historyWitness.extent then
-                 local evidence={}
--                for q in pairs(completed) do if data[q] then evidence[q]=true end end
-+                local disputed=historyWitness.disputed
-+                for q in pairs(completed) do
-+                    if data[q] then
-+                        evidence[q]=true
-+                        if disputed then disputed[q]=nil end
-+                    end
-+                end
-+                -- Equal or larger snapshots can still lose individual IDs.
-+                -- Remember the conflict for pickup filtering only. Never
-+                -- credit a missing completion toward a prerequisite.
-+                for q in pairs(historyWitness.bulk) do
-+                    if not evidence[q] then
-+                        disputed=disputed or {}
-+                        disputed[q]=true
-+                    end
-+                end
-+                historyWitness.disputed=disputed and next(disputed) and disputed or nil
-                 historyWitness.bulk,historyWitness.extent=evidence,extent
-             end
-         elseif historyWitness.extent>0 then
-@@ -4587,6 +4611,11 @@
-             end
-         end
-     end
-+    if historyWitness and level==reported and historyWitness.disputed then
-+        local disputed=historyWitness.disputed
-+        for q in pairs(nativeHeld) do disputed[q]=nil end
-+        for q,s in pairs(gossipOffers) do if s.direct then disputed[q]=nil end end
-+    end
-     if retainedCold then
-         -- Fresh native held rows or direct offers are stronger than cached
-         -- planning history. A name-only map POI does not erase the cache.
-@@ -5320,6 +5349,15 @@
-                         and safe(Q and Q.IsQuestFlaggedCompleted,prior)==false and checkPrior(prior)==false then
-                         canConsider=false
-                     end
-+                end
-+                -- A stale marker or recorded giver cannot resolve a lost
-+                -- non-repeatable completion. Leave actual progress and
-+                -- current offers alone, including a fresh repeat cycle.
-+                if canConsider and historyWitness and historyWitness.disputed and historyWitness.disputed[q]
-+                    and level==reported and not (h or pending[q] or carried or gossipOffer or isDone==true)
-+                    and q~=WATER_POUCH_REPEAT and not pixDungeonWeekly[q]
-+                    and nonrepeatable(q) and safe(Q and Q.IsQuestReplayable,q)~=true then
-+                    canConsider=false
-                 end
-                 local canOffer=canConsider and strictReady
-                 -- An in-person offer can override incomplete local history; a map preview cannot.
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -94,8 +5,113 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2170
-+## Version: 1.5.2171
+-## Version: 1.5.2171
++## Version: 1.5.2172
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/VendorIcons.lua b/NQT/VendorIcons.lua
+--- a/NQT/VendorIcons.lua
++++ b/NQT/VendorIcons.lua
+@@ -206,7 +206,9 @@
+ local function syncVendorEvents()
+     if not eventFrame then return end
+     local want=active()
+-    for _,event in ipairs(vendorEvents) do setVendorEvent(event,want) end
++    for _,event in ipairs(vendorEvents) do
++        if event~="PLAYER_ENTERING_WORLD" then setVendorEvent(event,want) end
++    end
+     local d=AT.db
+     local pending=d and (d.vendorWorldCaptionLease or d.vendorNameplateLease or d.duplicateQuestIconLease or d.duplicateInteractIconLease)
+     -- The Blizzard secondary interaction icons must be reconciled even
+@@ -219,7 +221,9 @@
+             if plain(value) and (value=="0" or value=="1") then duplicateSupported=true end
+         end
+     end
+-    setVendorEvent("PLAYER_ENTERING_WORLD",want or duplicateSupported or pending)
++    -- Both cursor reads can be cold at login with vendor overlays off.
++    -- Keep the world-entry retry independent of the first read.
++    setVendorEvent("PLAYER_ENTERING_WORLD",want or pending or d and d.enabled~=false)
+     setVendorEvent("PLAYER_REGEN_ENABLED",want or pending or duplicateSupported or clickInUse>0)
+     setVendorEvent("CVAR_UPDATE",duplicateSupported)
+ end
+@@ -235,6 +239,49 @@
+     local get=C_CVar and C_CVar.GetCVar or GetCVar
+     return compactActive() and AT.db.vendorIconsExpandNPCs==true
+         and safe(get,"nameplateShowFriendlyNpcs")=="1"
++end
++-- Changing the interaction CVar updates Blizzard's value cache, but
++-- does not repaint an existing cursor until the next soft-target event.
++-- Ask the stock driver to re-evaluate that one NPC after the cache settles.
++-- Leave friend/enemy selection and the actual texture entirely to Blizzard.
++local cursorChange=0
++local function refreshInteraction(value)
++    cursorChange=cursorChange+1
++    local stamp=cursorChange
++    local guid=safe(UnitGUID,"softinteract")
++    if type(guid)~="string" or not guid:match("^Creature%-") or not C_Timer then return end
++    local plate=safe(C_NamePlate.GetNamePlateForUnit,"softinteract",false)
++    if not plate or safe(plate.IsForbidden,plate)~=false then return end
++    local frame=field(plate,"UnitFrame")
++    if not frame then return end
++    local function repaint()
++        if stamp~=cursorChange or safe(InCombatLockdown)~=false or safe(UnitGUID,"softinteract")~=guid
++            or safe(C_NamePlate.GetNamePlateForUnit,"softinteract",false)~=plate then return end
++        local driver,mixin=NamePlateDriverFrame,NamePlateDriverMixin
++        local function editable(f)
++            return f and safe(f.IsForbidden,f)==false and safe(f.IsProtected,f)==false
++        end
++        if not driver or not mixin or not NamePlateBaseMixin or not editable(plate)
++            or plate.driverFrame~=driver or plate.unitFrameTemplate~="NamePlateUnitFrameTemplate"
++            or plate.GetUnit~=NamePlateBaseMixin.GetUnit or field(plate,"UnitFrame")~=frame
++            or not editable(frame) or safe(frame.GetParent,frame)~=plate then return end
++        local unit=safe(plate.GetUnit,plate)
++        if type(unit)~="string" or not unit:match("^nameplate%d+$") or safe(UnitGUID,unit)~=guid
++            or safe(UnitIsUnit,unit,"softinteract")~=true or safe(C_NamePlate.GetNamePlateForUnit,unit,false)~=plate then return end
++        local target=field(frame,"SoftTargetFrame")
++        if not editable(target) or safe(target.GetParent,target)~=frame then return end
++        local icon=field(target,"Icon")
++        if not icon or safe(icon.GetParent,icon)~=target or safe(icon.GetObjectType,icon)~="Texture"
++            or safe(issecurevariable,frame,"SoftTargetFrame")~=true or safe(issecurevariable,target,"Icon")~=true then return end
++        for _,key in ipairs({"UpdateSoftTargetIcon","UpdateSoftTargetIconInternal"}) do
++            if driver[key]~=mixin[key] or safe(issecurevariable,driver,key)~=true then return end
++        end
++        local key="SoftTargetIconInteract"
++        if safe(C_CVar and C_CVar.GetCVar or GetCVar,key)~=value or not CVarCallbackRegistry
++            or safe(CVarCallbackRegistry.GetCVarValue,CVarCallbackRegistry,key)~=value then return end
++        safe(driver.UpdateSoftTargetIcon,driver,plate)
++    end
++    safe(C_Timer.After,0,function() safe(repaint) end)
+ end
+ local function syncAvailability()
+     local db=AT.db
+@@ -253,11 +300,17 @@
+         local value=safe(get,key)
+         if plain(value) and suppressDuplicates and value=="1" then
+             safe(set,key,"0")
+-            if safe(get,key)=="0" then db[field]=true end
++            if safe(get,key)=="0" then
++                db[field]=true
++                if key=="SoftTargetIconInteract" then safe(refreshInteraction,"0") end
++            end
+         elseif plain(value) and not suppressDuplicates and db[field]==true then
+             if value=="0" then
+                 safe(set,key,"1")
+-                if safe(get,key)=="1" then db[field]=nil end
++                if safe(get,key)=="1" then
++                    db[field]=nil
++                    if key=="SoftTargetIconInteract" then safe(refreshInteraction,"1") end
++                end
+             elseif value=="1" then db[field]=nil end
+         end
+     end
+@@ -1635,6 +1688,9 @@
+             -- Make one retry at startup, not a perpetual setting tug-of-war.
+             ownedKeys={}
+             AT.RefreshVendorIcons()
++        elseif AT.db and AT.db.enabled~=false and not registered.CVAR_UPDATE then
++            -- Overlay disabled and both reads still cold at world entry.
++            syncAvailability();syncVendorEvents()
+         end
+     end) end
+ end
