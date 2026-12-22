@@ -653,10 +653,16 @@ local function xyValid(x, y)
         and (x ~= 0 or y ~= 0)
 end
 
-local function mapContext()
+local function mapContext(routeMap)
     if not M then return end
     local id = call(M.GetBestMapForUnit, "player")
     if not validID(id) then return end
+    -- Routing already normalizes a positively outdoor child chart to its
+    -- zone. Use the same live proof for its objective query, never an
+    -- arbitrary requested map or an interior/dungeon floor.
+    if validID(routeMap) and routeMap~=id and call(AT.GetOutdoorMicroRouteParent,id)==routeMap then
+        id=routeMap
+    end
     local ctx = { id = id }
     local points = call(Q.GetQuestsOnMap, id)
     if isType(points, "table") then ctx.points = points end
@@ -4064,7 +4070,7 @@ end
 function AT.GetFocusedQuestRouteTargets(mapID,priorDunemaul)
     local id,source = AT.GetQuestNavigationID()
     if not id or (source=="selected" and AT.IsConfirmedFailedSelectedQuestRoute(id,source)) then return end
-    local ctx = mapContext()
+    local ctx = mapContext(mapID)
     if not ctx or ctx.id ~= mapID then return id end
     local split,point=readSplitObjective(id,ctx,source)
     if split then return id,point and {point} or {},{},point,true end

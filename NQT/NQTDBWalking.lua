@@ -206,6 +206,14 @@ local function currentZone(map,world)
         and finite(parent) and parent==(world==0 and 1415 or 1414)
         and (flags==nil or finite(flags) and floor(flags/128)%2==0 and floor(flags/1048576)%2==0)
 end
+-- Use the same outdoor micro-chart classification as the route UI.
+-- A town sub-chart does not own a different terrain graph.
+local function currentLiveZone()
+    local raw=call(C_Map and C_Map.GetBestMapForUnit,"player")
+    if not finite(raw) then return end
+    local parent=call(AT.GetOutdoorMicroRouteParent,raw)
+    return finite(parent) and parent or raw,raw
+end
 local function currentOnFoot()
     local function no(f,...)
         local v=call(f,...)
@@ -506,7 +514,7 @@ local function transform(D,point,checkHeight,asOrigin)
     if D.navigationBuild==71542 then
         local maps=C_Map
         if geometryEvidenceBuild()~="71542" or not currentOnFoot() then return end
-        local liveMap=call(maps.GetBestMapForUnit,"player")
+        local liveMap,rawMap=currentLiveZone()
         if not finite(liveMap) then return end
         if world==2991 then
             if point.map~=2521 or liveMap~=2521 then return end
@@ -540,7 +548,26 @@ local function transform(D,point,checkHeight,asOrigin)
             local pos=call(maps.GetPlayerMapPosition,point.map,"player")
             local u,v
             if pos and (not issecretvalue or not issecretvalue(pos)) then u,v=call(pos.GetXY,pos) end
-            if not (finite(u) and finite(v) and abs(u-point.x)<=.000001 and abs(v-point.y)<=.000001) then return end
+            local nativeMatch=finite(u) and finite(v) and abs(u-point.x)<=.000001 and abs(v-point.y)<=.000001
+            -- A positively readable contradictory parent sample is never
+            -- replaced. If the parent has no sample or a loading sentinel,
+            -- prove the same point through the active child chart.
+            local blank=not pos or finite(u) and finite(v) and u==0 and v==0
+            if not nativeMatch and blank and rawMap~=liveMap and point.map==liveMap then
+                local child=call(maps.GetPlayerMapPosition,rawMap,"player")
+                local a,b
+                if child and (not issecretvalue or not issecretvalue(child)) then a,b=call(child.GetXY,child) end
+                if finite(a) and finite(b) and a>=0 and a<=1 and b>=0 and b<=1 and (a~=0 or b~=0) then
+                    local w,c,d=project({map=rawMap,x=a,y=b})
+                    if w==world and (c-x)^2+(d-y)^2<=.02^2 then
+                        local id,p=call(maps.GetMapPosFromWorldPos,w,CreateVector2D(c,d),rawMap)
+                        local A,B
+                        if p and (not issecretvalue or not issecretvalue(p)) then A,B=call(p.GetXY,p) end
+                        nativeMatch=finite(id) and id==rawMap and finite(A) and finite(B) and abs(A-a)<=.000001 and abs(B-b)<=.000001
+                    end
+                end
+            end
+            if not nativeMatch then return end
         end
         -- The graph builder excluded every known layered/offset/clearance
         -- cell and every one-way or excessive height step. Off-center
@@ -1267,7 +1294,7 @@ end
 local verified=setmetatable({},{__mode="k"})
 local api={version=2,minor=7,progressCallbacks=true,exactSingleGoal=true,GetFactionContext=playerSide,NavVersion=function()
     if geometryEvidenceBuild()=="71542" then
-        local map=call(C_Map and C_Map.GetBestMapForUnit,"player")
+        local map=currentLiveZone()
         if finite(map) and map==2521 then return "NQTDB-zephras71542-strict-1" end
         if currentZone(map,0) then return "NQTDB-world0-71542-strict-1" end
         if currentZone(map,1) then return "NQTDB-world1-71542-strict-1" end
