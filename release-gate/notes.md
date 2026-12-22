@@ -1,7 +1,1 @@
-### Longer local Stormwind walking routes
-
-- Extends the tested walking distance in the three supported Stormwind areas on Forever 1.60.1.71542. Tested examples cover about 136 to 198 yards; actual coverage depends on verified walkable ground.
-- Clears old route lines when the player skips past a route segment between updates.
-- Shows **NO VERIFIED LINK** for unsupported crossings between these areas instead of drawing an unverified route or reporting a walking distance.
-
-Offline waypoint and quest replays passed on both map displays. This update does not add routes between the three areas or in other zones and was not tested in the live game client.
+Fix missing flight-board cue for native map pins on verified Stormwind departures in WoW Forever 1.60.1.71542. When the current Alliance taxi board independently confirms a shipped measured itinerary, pin ownership, destination chart, reachable slots and enabled landing button, show the flight option and explicitly state that walking is unavailable. Eligible routes are derived from the data; currently two corroborated departures. Existing quest advice and local walking remain unchanged. 116 offline taxi scenarios and 185 earlier routing/map identity cases passed. No live client test or expanded general walking coverage.
