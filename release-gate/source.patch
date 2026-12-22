@@ -1,166 +1,271 @@
---- a/NQT/LevelGuideQuestSearchData.lua
-+++ b/NQT/LevelGuideQuestSearchData.lua
-@@ -753,7 +753,7 @@
-         factionLabel=identity and identity[1]==x.title and identity[2] or nil, variantLabel=x.source=="catalog" and AT.GetQuestCatalogVariantLabel(x.id,x.title) or nil}
+--- a/NQT/FlightCountdown.lua
++++ b/NQT/FlightCountdown.lua
+@@ -30,6 +30,7 @@
+     if v == "Alliance" or v == "Horde" then return v end
  end
- local searchSnapshotValid,searchListProgress,searchEarnedLedger
--function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantXP)
-+function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantXP,checkVisible)
-     local c=build()
-     if not plain(query) or type(query)~="string" then query="" end
-     local input=query:sub(1,160):gsub("^%s+",""):gsub("%s+$","")
-@@ -900,6 +900,27 @@
-     local recorded=rewardRows and countProgress and searchEarnedLedger(snapshot.owner,snapshot.guid)
-     local paidCandidates
-     if countProgress then
-+        -- An otherwise readable bulk packet can omit a completed quest.
-+        -- Check only a whole small visible primary filter, never the catalog
-+        -- or passive dungeon associations. Keep native bulk evidence intact.
-+        local focused=evidenceAvailable and snapshot.typedOpenLog==true and input~="" and offset==0
-+            and total>0 and total<=8 and total==primaryTotal and #found==total and call(checkVisible)==true
-+        if focused then
-+            local api=C_QuestLog
-+            for _,row in ipairs(found) do
-+                local q=row.id
-+                if row.source=="catalog" and not (snapshot.logged[q] or snapshot.completed[q] or snapshot.status[q]
-+                    or field(snapshot.hiddenLogged,q) or field(field(snapshot.owner,"levelGuideTurnIns"),q)) then
-+                    local flag=call(api and api.IsQuestFlaggedCompleted,q)
-+                    if flag~=true and call(_G.IsQuestFlaggedCompleted,q)==true then flag=true end
-+                    local state="unknown"
-+                    if flag==false then state="not_completed"
-+                    elseif flag==true and call(api and api.IsOnQuest,q)==false and call(api.IsRepeatableQuest,q)==false
-+                        and (not api.IsQuestReplayable or call(api.IsQuestReplayable,q)==false) then state="completed" end
-+                    if rawequal(api,C_QuestLog) and searchSnapshotValid(snapshot) then snapshot.status[q]=state end
+ local build = tostring(select(2, GetBuildInfo()))
++local currentBuild = build == "71542" and safe(GetBuildInfo) == "1.60.1"
+ local function speed()
+     local legacy = type(Constants) == "table" and Constants.LegacyConsts
+     local tree = type(legacy) == "table" and legacy.LEGACY_TREE_ADVENTURE_ID
+@@ -49,6 +50,7 @@
+ local current, pending, trip, dormant, unidentifiedAt, resumeProbe
+ local lastHook, earlyHook, hookedMap
+ local listening = false
++local boardOpen, crossing
+ local function enabled()
+     local settings = NQT.db
+     return settings and settings.enabled ~= false and settings.flightTimerEnabled ~= false
+@@ -231,7 +233,7 @@
+     if not status:IsShown() then status:Show() end
+     local elapsed=math.max(0,t-trip.since)
+     local value,seconds=0,elapsed
+-    local unit=trip.partial and not trip.resumed and "SINCE RELOAD" or "ELAPSED"
++    local unit=trip.crossing and "SINCE LOAD" or trip.partial and not trip.resumed and "SINCE RELOAD" or "ELAPSED"
+     local note
+     local hasCountdown=trip.duration and elapsed<trip.duration and not trip.early
+     if trip.early then
+@@ -253,6 +255,8 @@
+         -- An exhausted observation is neither a live ETA nor evidence of
+         -- arrival. Keep elapsed time and the taxi lifecycle intact.
+         note="Still in flight"
++    elseif trip.crossing then
++        note="Flight continued after loading"
+     elseif trip.unidentified then
+         note="Flight route not identified"
+     elseif trip.partial then
+@@ -373,11 +377,12 @@
+     end
+     if not trip and not pending and resumeProbe then
+         local probe = resumeProbe
+-        if taxi == false or t < probe.at or t - probe.at > 6 then endTrip(); return end
++        if (taxi == false and not probe.wait) or t < probe.at or t - probe.at > 6 then endTrip(); return end
+         if taxi ~= true then return end
+         -- Start elapsed only on positive native proof, not the first
+         -- opaque frame on login. This trip is never a learned duration.
+-        trip = { since=t, cancelled=true, partial=true, resumed=probe.resumed }
++        trip = { since=t, cancelled=true, partial=true, resumed=probe.resumed,
++                unidentified=probe.unknown, crossing=probe.crossing, dismissed=probe.dismissed }
+         resumeProbe = nil
+     end
+     if not trip and not pending then
+@@ -386,8 +391,15 @@
+         trip={since=unidentifiedAt,partial=true,resumed=true,unidentified=true,cancelled=true}
+         unidentifiedAt=nil
+     end
++    -- A frame stall can straddle the pending window. Never turn
++    -- positive taxi evidence into a sleeping request, or backdate a
++    -- departure to the click when no control-loss witness arrived.
++    if not trip and t-pending.at>6 and taxi==true and (not pending.lostAt or t-pending.lostAt>6) then
++        trip={since=t,partial=true,resumed=true,unidentified=true,cancelled=true}
++        pending=nil
++    end
+     if not trip then
+-        if t - pending.at > 6 then
++        if t - pending.at > 6 and not (taxi==true and pending.lostAt) then
+             -- A third-party confirmation may defer boarding. Stop polling and retain
+             -- only a short event-bound receipt, never display or write for a no-op.
+             dormant, pending = pending, nil
+@@ -407,7 +419,7 @@
+             -- Click and confirmed boarding can be separated by an addon
+             -- prompt. Bind the duration and recording key to departure.
+             local factor, boost = speed()
+-            if faction() == trip.side then
++            if trip.side and faction() == trip.side then
+                 trip.factor, trip.boost = factor, boost
+                 local chain = trip.chain
+                 trip.key = trip.side and factor and chain and id(tonumber(build))
+@@ -514,7 +526,7 @@
+             if type(issecretvalue) == "function" and issecretvalue(state) then state = nil end
+             local layer = raw.isMapLayerTransition
+             local ordinary = not (type(issecretvalue) == "function" and issecretvalue(layer))
+-                and (layer == nil or layer == false)
++                and (layer == false or not currentBuild and layer == nil)
+             slots[slot] = { id = raw.nodeID, name = raw.name, state = state, ordinary = ordinary }
+             if state == 0 or safe(TaxiNodeGetType, slot) == "CURRENT" then
+                 if origin then return end
+@@ -534,29 +546,50 @@
+         if dst.id ~= origin and (dst.state == 1 or safe(TaxiNodeGetType, slot) == "REACHABLE") then
+             local n = safe(GetNumRoutes, slot)
+             if id(n) and n <= 32 then
+-                local ids = { origin }
+-                local ok = true
+-                for k = 2, n do
+-                    local hop = safe(TaxiGetNodeSlot, slot, k, true)
+-                    local node = slots[hop]
+-                    if not node or node.id == ids[#ids] or node.id == dst.id then ok = false; break end
+-                    ids[#ids+1] = node.id
+-                end
+-                if ok then
+-                    ids[#ids+1] = dst.id
+-                    dst.chain = table.concat(ids, ">")
+-                end
+-                local profile=exactProfiles and exactProfiles[dst.id]
+-                local pooled=pooledRows and pooledRows[dst.id]
+-                if profile or pooled or legRows then
+-                    dst.observedChain, dst.legEstimate = exactObservedChain(slots, originSlot, slot, n, legRows)
+-                    if pooled and dst.observedChain==pooled.chain then dst.pooled=pooled end
++                if currentBuild then
++                    -- A partial slot sequence cannot key a previous ride,
++                    -- legacy estimate, new sample or same-build duration.
++                    if not duplicateNode then
++                        dst.observedChain, dst.legEstimate = exactObservedChain(slots, originSlot, slot, n, legRows)
++                        dst.chain = dst.observedChain
++                        local pooled = pooledRows and pooledRows[dst.id]
++                        if pooled and dst.chain==pooled.chain then dst.pooled=pooled end
++                    end
++                else
++                    local ids = { origin }
++                    local ok = true
++                    for k = 2, n do
++                        local hop = safe(TaxiGetNodeSlot, slot, k, true)
++                        local node = slots[hop]
++                        if not node or node.id == ids[#ids] or node.id == dst.id then ok = false; break end
++                        ids[#ids+1] = node.id
++                    end
++                    if ok then
++                        ids[#ids+1] = dst.id
++                        dst.chain = table.concat(ids, ">")
++                    end
++                    local profile=exactProfiles and exactProfiles[dst.id]
++                    local pooled=pooledRows and pooledRows[dst.id]
++                    if profile or pooled or legRows then
++                        dst.observedChain, dst.legEstimate = exactObservedChain(slots, originSlot, slot, n, legRows)
++                        if pooled and dst.observedChain==pooled.chain then dst.pooled=pooled end
++                    end
+                 end
+             end
+             dst.reachable = true
+         end
+     end
+     current = { origin = origin, originName = originName, slots = slots, at = clock() }
++end
++
++-- Only an explicit request with missing board evidence or an observed
++-- taxi entering a load boundary can wait through a false first sample.
++-- No route identity, estimated time or learning crosses that boundary.
++local function waitForRide(t, afterLoad)
++    if not t or trip or pending or unidentifiedAt or (resumeProbe and resumeProbe.wait) then return end
++    resumeProbe={at=t,wait=true,resumed=true,unknown=not afterLoad,crossing=afterLoad,
++        dismissed=afterLoad=="dismissed"}
++    armTicks(true)
+ end
+ 
+ local function take(slot)
+@@ -579,11 +612,11 @@
+     if not t then return end
+     -- Prefer a still-open taxi read. The stock call may have closed the map before
+     -- this secure post-hook; the most recent verified open/close snapshot then wins.
+-    if not current or not current.closed then snapshot() end
++    if boardOpen~=false and (not current or not current.closed) then snapshot() end
+     local map = current
+-    if not map or not map.at or (map.closed and (t < map.closed or t - map.closed > 1.5)) then return end
++    if not map or not map.at or t < map.at or (map.closed and (t < map.closed or t - map.closed > 1.5)) then return waitForRide(t) end
+     local dst = map.slots[slot]
+-    if not (dst and dst.reachable and dst.id ~= map.origin) then return end
++    if not (dst and dst.reachable and dst.id ~= map.origin) then return waitForRide(t) end
+     local side = faction()
+     local profiles = observedProfiles(side, map.origin, dst.id)
+     local chain = dst.chain
+@@ -603,7 +636,7 @@
+     end
+     if FlightMapFrame and hookedMap ~= FlightMapFrame and type(FlightMapFrame.SetMapID) == "function" then
+         local ok = pcall(hooksecurefunc, FlightMapFrame, "SetMapID", function()
+-            if enabled() and current and not current.closed then snapshot() end
++            if enabled() and boardOpen then snapshot() end
+         end)
+         if ok then hookedMap = FlightMapFrame end
+     end
+@@ -640,19 +673,41 @@
+         getHooks()
+     elseif event == "TAXIMAP_OPENED" then
+         getHooks()
+-        current, dormant = nil, nil
++        current, dormant, boardOpen = nil, nil, true
++        if pending then
++            pending.cancelled=true
++            pending.from,pending.to,pending.fromName,pending.toName=nil,nil,nil,nil
++        end
+         if enabled() then snapshot() end
+     elseif event == "TAXI_NODE_STATUS_CHANGED" then
+-        if enabled() and current and not current.closed then snapshot() end
++        if enabled() and boardOpen then snapshot() end
+     elseif event == "TAXIMAP_CLOSED" then
++        boardOpen=false
+         if current and not current.closed then
+             local closed = clock()
+             if closed then current.closed = closed else current = nil end
+         end
+     elseif event == "PLAYER_CONTROL_LOST" then
+-        if not enabled() or onTaxi() ~= true then return end
++        if onTaxi() ~= true then
++            -- A deferred booking may already be asleep when the control
++            -- event precedes taxi state. Wake once without its old ETA.
++            local request=pending or dormant
++            if request and not trip and not request.lostAt then
++                local at=clock()
++                if at and at-request.at>6 and at-request.at<=40 then
++                    pending,dormant=nil,nil
++                    waitForRide(at)
 +                end
 +            end
++            return
 +        end
-         -- Check only the displayed rows (or a small, focused filter) when
-         -- the client cannot deliver bulk history. Never flag thousands of
-         -- quests just because the search box changed.
-@@ -938,7 +959,7 @@
-     end
-     return {rows=found,total=total,zones=zones,catalogCount=#c.ordered,
-         completedCount=countProgress and complete or nil,
--        completionComplete=total==0 or countProgress and (evidenceAvailable or checked==total) or false,
-+        completionComplete=total==0 or countProgress and checked==total or false,
-         matchedIDs=wantXP and matched or nil,matchedXPRows=rewardRows,matchedEdges=relevantEdges,paidCandidates=paidCandidates,
-         exactMatchID=offset==0 and bands[1][1] and bands[1][1].id or nil}
- end
---- a/NQT/LevelGuideQuestSearch.lua
-+++ b/NQT/LevelGuideQuestSearch.lua
-@@ -2370,6 +2370,18 @@
-             and idOf(scope.level) and scope.level==result.level and idOf(scope.rawMapID)
-             and scope.rawMapID==result.rawPlayerMap and scope.rawMapID==result.currentMap then return scope end
-     end
-+    local function currentFilterScene(self)
-+        local result=self.guideXPSource
-+        local stamp=tab(result) and tab(result.levelingOfferIdentity)
-+        local version,build=invoke(GetBuildInfo)
-+        if s(version)=="1.60.1" and (s(build)=="71542" or idOf(build)==71542)
-+            and stamp and stamp.owner==self.owner and self.owner==AT.char and s(self.character)
-+            and stamp.guid==self.character and stamp.guid==s(invoke(UnitGUID,"player"))
-+            and (stamp.faction=="Alliance" or stamp.faction=="Horde") and stamp.faction==s(invoke(UnitFactionGroup,"player"))
-+            and idOf(stamp.level) and stamp.level==result.level and stamp.level==idOf(invoke(UnitLevel,"player"))
-+            and idOf(stamp.rawMapID) and stamp.rawMapID==result.rawPlayerMap
-+            and stamp.rawMapID==idOf(invoke(C_Map and C_Map.GetBestMapForUnit,"player")) then return stamp end
-+    end
-     function pane:RefreshResults()
-         if self.leftMode~="search" or not self.leftW or not (pane:IsShown() and absolute(pane)) then return end
-         local q=trim(search:GetText() or "")
-@@ -2387,7 +2399,8 @@
-         if self.cachedResults and self.cachedResults.q==q and self.cachedResults.zone==self.zone
-             and self.cachedResults.offset==self.resultOffset and self.cachedResults.limit==self.resultCap then data=self.cachedResults.data
-         elseif type(AT.QueryLevelGuideQuestSearch)=="function" then
--            data=tab(invoke(AT.QueryLevelGuideQuestSearch,q,self.zone,self.resultOffset,self.resultCap,self.resultProgress,true))
-+            data=tab(invoke(AT.QueryLevelGuideQuestSearch,q,self.zone,self.resultOffset,self.resultCap,self.resultProgress,true,
-+                function()return currentFilterScene(self)~=nil end))
-             if data then self.cachedResults={q=q,zone=self.zone,offset=self.resultOffset,limit=self.resultCap,data=data} end
+         local t = clock()
+         if not t then return end
++        -- Use the same event window whether the last frame has already
++        -- put the request to sleep or has not run yet.
++        if pending and t-pending.at>6 and not pending.lostAt then
++            dormant,pending=pending,nil
++        end
+         if not pending and dormant and t >= dormant.at and t - dormant.at <= 40 then
+             pending, dormant = dormant, nil
+             pending.at = t
+@@ -679,18 +734,31 @@
+         if trip then
+             trip.gainedAt = clock()
+             tick(frame, 0.15)
+-        elseif unidentifiedAt and not pending then
++        elseif (unidentifiedAt or resumeProbe and resumeProbe.wait and onTaxi()==false) and not pending then
+             endTrip()
          end
-         if not data then err="Quest catalog not available yet." end
-@@ -2573,6 +2586,13 @@
-         resultsNav:SetText(#picks>0 and ("%d–%d of %d"):format(self.resultOffset+1,self.resultOffset+#picks,self.resultTotal) or "0 results")
-         available(previous,self.resultOffset>0);available(nextPage,self.resultOffset+self.resultCap<self.resultTotal)
-         if zoneMenu:IsShown() then self:PaintZones() end
-+        -- Bind the shared header to exactly the rows the player could see.
-+        local shown=self.shownRewardFilter
-+        if shown and q~="" and total>0 and total<=8 and total==#picks and self.resultOffset==0
-+            and progress and progress.typedOpenLog and not self.paidFilterStats then
-+            local scene=currentFilterScene(self)
-+            if scene then shown.compact={scene=scene,rows=picks} end
++    elseif event == "ZONE_CHANGED_NEW_AREA" then
++        -- The departure hook can be absent during a loading transition.
++        -- A zone name alone proves nothing. Only a current native ride
++        -- can resume elapsed display, with no inherited route or duration.
++        if not trip and not pending and not unidentifiedAt and not resumeProbe and onTaxi()==true then
++            dormant=nil
++            resumePartial(true)
 +        end
-         -- The visible filter, not the catalogue, is the receipt. Every
-         -- match must have been both sampled by Search and drawn here.
-         local total=self.resultTotal
-@@ -2615,6 +2635,7 @@
-         -- A catalog result shows the beginning of its connected chain.
-         -- A full-chain row keeps its viewport unless it moves out of view.
-         if not branch then self:ShowLeftTab("map") else self:RefreshResults() end
-+        self:RefreshMapCompletion()
+     elseif event == "PLAYER_ENTERING_WORLD" then
+-        resumePartial()
++        if crossing then
++            waitForRide(clock(),crossing)
++            crossing=nil
++        else resumePartial() end
+     elseif event == "PLAYER_LEAVING_WORLD" or event == "PLAYER_DEAD" then
+-        current = nil
++        crossing=event=="PLAYER_LEAVING_WORLD" and trip and onTaxi()==true
++            and (trip.dismissed and "dismissed" or "active")
++        current, boardOpen = nil, nil
+         endTrip()
      end
-     function pane:UpdateChainView()
-         self.chainView=self.fullChain and projectTree(self.tree,self.expandedBranches) or requiredTree(self.tree,self.selected)
-@@ -3132,6 +3153,53 @@
-             if receipt and receipt.held then receipt.paid=true end
-         end
-     end
-+    local function explicitFalse(fn,id)
-+        local answer=invoke(fn,id)
-+        return payload(answer,"boolean") and answer==false
-+    end
-+    function pane:RefreshMapCompletion()
-+        -- No hidden list refresh or second census. The selected chain must
-+        -- independently cover every drawn ID in this exact filter.
-+        local shown=self.shownRewardFilter
-+        local c=shown and shown.compact
-+        local progress=self.treeXPSnapshot
-+        if not (c and self.leftMode=="map" and not self.paidFilterStats and absolute(catalogStats)
-+            and self.resultOffset==0 and #c.rows==self.resultTotal and self.resultTotal<=self.resultCap
-+            and shown.query==trim(search:GetText() or "") and shown.zone==self.zone
-+            and self.tree and self.treeQuest==self.selected and self.treeRevision==self.progressRevision
-+            and progress and progress.typedOpenLog
-+            and progress.owner==self.owner and progress.guid==self.character and progress~=c.last) then return end
-+        local scene=currentFilterScene(self)
-+        if not scene or scene.owner~=c.scene.owner or scene.guid~=c.scene.guid or scene.faction~=c.scene.faction
-+            or scene.level~=c.scene.level or scene.rawMapID~=c.scene.rawMapID then return end
-+        local selected,complete,count=false,true,0
-+        for i,row in ipairs(c.rows) do
-+            local node=self.tree.rows[self.tree.index[row.id]]
-+            if not (rows[i] and rows[i].quest==row and row.source=="catalog" and not row.currentPaidRepeat
-+                and node and node.title==row.title and node.id==row.id) then return end
-+            if row==self.selectedRow and row.id==self.selected then selected=true end
-+            if node.state=="completed" then
-+                if progress.logged[row.id] then return end
-+                if not (progress.completed[row.id] or tab(self.owner.levelGuideTurnIns) and self.owner.levelGuideTurnIns[row.id]==true) then
-+                    local api=C_QuestLog
-+                    if progress.status[row.id]~="completed" or not api or not explicitFalse(api.IsOnQuest,row.id)
-+                        or not explicitFalse(api.IsRepeatableQuest,row.id)
-+                        or api.IsQuestReplayable and not explicitFalse(api.IsQuestReplayable,row.id) then return end
-+                end
-+                count=count+1
-+            elseif node.state=="unknown" then complete=false end
-+        end
-+        if not selected then return end
-+        local earned=invoke(AT.SummarizeLevelGuideQuestSearchEarned,c.rows,progress)
-+        if not (earned and earned.total==#c.rows and earned.completed==count) then return end
-+        c.last=progress
-+        -- This build has no supported remaining-XP forecast in Quest Search.
-+        self:PaintFilterStats(#c.rows,count,complete,earned,nil)
-+        self.shownRewardFilter.compact=c
-+        if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(catalogStats) then
-+            tip(catalogStats,"Current quest filter",self.resultXPFootnote)
-+        end
-+    end
-     function pane:RefreshPaidFilterStats()
-         local stats=self:CurrentPaidFilterStats()
-         if not stats then return end
-@@ -3293,6 +3361,7 @@
-             end
-         end
-         self:RefreshResults();self:RefreshTree(false,nil,nil,exact);self:RefreshPaidFilterStats()
-+        self:RefreshMapCompletion()
-         if exact and (exact.paid or exact.aggregate) and exact.unheld==2 and self.treeRevision==exactRevision then
-             local snapshot=self.treeXPSnapshot
-             local tree=self.tree
+ end)
+ local events = {"ADDON_LOADED","TAXIMAP_OPENED","TAXIMAP_CLOSED",
+-    "TAXI_NODE_STATUS_CHANGED","PLAYER_CONTROL_LOST","PLAYER_CONTROL_GAINED",
++    "TAXI_NODE_STATUS_CHANGED","ZONE_CHANGED_NEW_AREA","PLAYER_CONTROL_LOST","PLAYER_CONTROL_GAINED",
+     "PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","PLAYER_DEAD"}
+ 
+ function NQT.RefreshFlightTimer(resumed)
+@@ -698,7 +766,7 @@
+     if want == listening then return end
+     listening = want
+     if not listening then
+-        current = nil
++        current, boardOpen, crossing = nil, nil, nil
+         endTrip()
+         for _, event in ipairs(events) do pcall(frame.UnregisterEvent, frame, event) end
+         return
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -168,8 +273,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2144
-+## Version: 1.5.2145
+-## Version: 1.5.2145
++## Version: 1.5.2146
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
