@@ -120,6 +120,7 @@ local function journeyHasDungeonWork(q,status)
 end
 local function gather(w,map,placeID,dungeons,within,dynamic)
     local byID,candidates={},{}
+    local partyReview
     local hasLocal,outsideHeld,outsidePickup,outsideObjective=false,false,false,false
     local outsideVerified
     for _,p in ipairs(w.result and w.result.places or {}) do
@@ -131,6 +132,11 @@ local function gather(w,map,placeID,dungeons,within,dynamic)
                     (p.id==placeID or q.held and kind==false and id(map)
                         and (q.journeyMap==map or q.journeyLocalObjectiveMap==map))
                 local offered=placeID and hasOffer(q,placeID)
+                if offered and dynamic and kind==false and p.id==placeID and (not within or within[q.id]==nil)
+                    and id(w.result.level) and w.result.level<60 then
+                    partyReview=partyReview or AT.LevelingPickupPartyReview(w.result)
+                    if partyReview(q,p,true) then offered=false end
+                end
                 local pending
                 local progress=q.journeySplitDungeonProgress
                 if kind==true and q.held and q.status=="In log" and type(progress)=="table" then
@@ -440,7 +446,7 @@ local function pickupProximity(q,place,map,getOrigin)
             yards=math.sqrt(((from.x-point.x)*from.w)^2+((from.y-point.y)*from.h)^2)}
     end
 end
-local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayout,unreportedReady,currentKey)
+local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayout,unreportedReady,currentKey,autoParty)
     local build=AT.BuildJourneyRecommendations
     if type(build)~="function" or not w.result or not id(w.result.level) then return {} end
     local capped=w.result.level>=60
@@ -451,6 +457,7 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayo
     local slots=questlogSlots(C_QuestLog,w.result)
     local places=w.result.places or {}
     local areas,placesByID={},{}
+    local partyReview,deferredGroup
     for _,p in ipairs(places) do placesByID[p.id]=p end
     local localArea=placesByID[currentPlace]
     local localTurnIns=localArea and localArea.kind=="zone" and localArea.map==currentMap
@@ -550,6 +557,13 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayo
                             and observed.eligible==true
                         local held=q.held and observed.held==true and observed.turnedIn~=true and observed.ready~=nil
                             and observed.eligible~=false and (q.fits or grayOnly or (readyAboveBand or exactSharedPayout) and observed.ready==true)
+                        if pickup and source and autoParty and not heldOnly and place.kind=="zone" and not q.held then
+                            partyReview=partyReview or AT.LevelingPickupPartyReview(w.result)
+                            if partyReview(q,source,place.map==currentMap) then
+                                pickup=false
+                                deferredGroup=source.map==currentMap and "local" or deferredGroup or "remote"
+                            end
+                        end
                         if pickup or held then
                             local row={}
                             for k,v in pairs(q) do row[k]=v end
@@ -684,7 +698,7 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayo
         if a.name~=b.name then return a.name<b.name end
         return tostring(a.id)<tostring(b.id)
     end)
-    return areas
+    return areas,deferredGroup
 end
 -- Compare actionable outdoor batches on the same level-based scales.
 -- Do not interpret no advice as proof of soloability. A generic Group
@@ -2395,9 +2409,11 @@ local function recordedWorkReference(q,p,places,stamp,snapshot)
         workName=workName,recordedDetail="Pickup unconfirmed: "..g.name}
 end
 
-function AT.BuildLevelingProspects(snapshot)
-    local level=snapshot and snapshot.level
-    if not id(level) or level>=60 then return {},{} end
+-- Use the same party evidence for outdoor Auto pickups and Top 10.
+-- A size suggestion affects recommendations only. Keep confirmed offers
+-- in Browse and never displace accepted objectives or manual plans.
+function AT.LevelingPickupPartyReview(snapshot)
+    local level=snapshot.level
     local currentMap,currentPlace=location(snapshot)
     local party=id(snapshot.size) and snapshot.size or 1
     local nearby=snapshot.levelingNearbyParty
@@ -2406,23 +2422,6 @@ function AT.BuildLevelingProspects(snapshot)
         and nearby.map==currentMap and nearby.rawMap==read(C_Map and C_Map.GetBestMapForUnit,"player")
         and read(IsInGroup)==true and read(IsInRaid)==false and read(IsInInstance)==false
         and read(UnitOnTaxi,"player")==false) then nearby=nil end
-    local materialCounts,feeChecks={},{}
-    snapshot.levelingMaterialCounts=materialCounts
-    snapshot.levelingForecastFees,snapshot.levelingJointFeeEvidence=nil,nil
-    local slots=questlogSlots(C_QuestLog,snapshot)
-    local origin,checkedOrigin,approachArea
-    local places=snapshot.places or {}
-    snapshot.levelingZoneReferences={chapter=AT.ReadLevelingChapterReview(snapshot)}
-    local unlocks,campaigns,recorded=strictProspectUnlocks(places,snapshot)
-    local byID,areas={},{}
-    for _,p in ipairs(places) do byID[p.id]=p end
-    local outgoing,incoming,carriedField,unreadField={},{},{},{}
-    local playerPlace=byID[currentPlace]
-    local previewAreas,previewRecords
-    local previewStamp=snapshot.historyLoaded==true and playerPlace and playerPlace.kind=="zone"
-        and playerPlace.map==currentMap and snapshot.rawPlayerMap==currentMap and snapshot.levelingOfferIdentity
-    if previewStamp and (previewStamp.owner~=AT.char or not previewStamp.guid
-        or previewStamp.level~=level or previewStamp.rawMapID~=currentMap) then previewStamp=nil end
     local groupScope
     local function exactRecordedGroup(q,offer,actor)
         -- Only defer a verified stock starter whose recorded quest identity
@@ -2444,6 +2443,47 @@ function AT.BuildLevelingProspects(snapshot)
         end
         return groupScope
     end
+    return function(q,offer,localWork,actor)
+        local advice,fresh=forecastGroupAdvice(q,snapshot)
+        local recorded
+        if not (advice or fresh) and q.levelingRecordedGroup then
+            actor=actor or safeTitle(read(AT.GetLevelGuideOfferActor,q,offer.id))
+            recorded=exactRecordedGroup(q,offer,actor)
+            if recorded then advice=true end
+        end
+        local matched
+        if nearby and id(advice) and advice>party and advice<=5 and id(q.min)
+            and localWork and offer.map==currentMap then
+            local size=1
+            for _,lv in ipairs(nearby.levels) do if lv>=q.min then size=size+1 end end
+            if size>=advice then matched=size end
+        end
+        return advice==true or id(advice) and advice>party and not matched,advice,recorded,matched
+    end
+end
+
+function AT.BuildLevelingProspects(snapshot)
+    local level=snapshot and snapshot.level
+    if not id(level) or level>=60 then return {},{} end
+    local currentMap,currentPlace=location(snapshot)
+    local partyReview=AT.LevelingPickupPartyReview(snapshot)
+    local materialCounts,feeChecks={},{}
+    snapshot.levelingMaterialCounts=materialCounts
+    snapshot.levelingForecastFees,snapshot.levelingJointFeeEvidence=nil,nil
+    local slots=questlogSlots(C_QuestLog,snapshot)
+    local origin,checkedOrigin,approachArea
+    local places=snapshot.places or {}
+    snapshot.levelingZoneReferences={chapter=AT.ReadLevelingChapterReview(snapshot)}
+    local unlocks,campaigns,recorded=strictProspectUnlocks(places,snapshot)
+    local byID,areas={},{}
+    for _,p in ipairs(places) do byID[p.id]=p end
+    local outgoing,incoming,carriedField,unreadField={},{},{},{}
+    local playerPlace=byID[currentPlace]
+    local previewAreas,previewRecords
+    local previewStamp=snapshot.historyLoaded==true and playerPlace and playerPlace.kind=="zone"
+        and playerPlace.map==currentMap and snapshot.rawPlayerMap==currentMap and snapshot.levelingOfferIdentity
+    if previewStamp and (previewStamp.owner~=AT.char or not previewStamp.guid
+        or previewStamp.level~=level or previewStamp.rawMapID~=currentMap) then previewStamp=nil end
     local function reviewedObject(q,g)
         if g.npc~=nil or not AT.MatchLevelGuideRecordedObject then return end
         local stamp=snapshot.levelingOfferIdentity
@@ -2610,19 +2650,11 @@ function AT.BuildLevelingProspects(snapshot)
                                     actor=safeTitle(q.journeyLiveOfferActor)
                                 end
                             end
-                            local advice,freshAdvice
-                            if proof then advice,freshAdvice=forecastGroupAdvice(q,snapshot) end
-                            local recordedGroup=proof and not (advice or freshAdvice) and q.levelingRecordedGroup
-                                and exactRecordedGroup(q,offer,actor)
-                            if recordedGroup then advice=true end
-                            local matchedNearby
-                            if nearby and id(advice) and advice>party and advice<=5 and id(q.min)
-                                and p.map==currentMap and offer.map==currentMap and outgoing[q]~=p then
-                                local size=1
-                                for _,lv in ipairs(nearby.levels) do if lv>=q.min then size=size+1 end end
-                                if size>=advice then matchedNearby=size end
+                            local partyDeferred,advice,recordedGroup,matchedNearby
+                            if proof then
+                                partyDeferred,advice,recordedGroup,matchedNearby=partyReview(q,offer,
+                                    p.map==currentMap and outgoing[q]~=p,actor)
                             end
-                            local partyDeferred=advice==true or id(advice) and advice>party and not matchedNearby
                             local row={id=q.id,name=safeTitle(q.name) or ("Quest #"..q.id),
                                 action=proof and "pick_up" or "investigate",actionable=proof,
                                 xp=xp,xpConfidence=proof and (id(q.exactXP) or knownZero) and "verified" or xp>0 and "estimate" or "none",
@@ -13159,7 +13191,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         local mode=area.heldOnly and "held" or nextAreaPreviewSteps~=nil
         return bestAreas(w,dungeon,area,nextAreaPreviewRecord and nextAreaPreviewRecord.skipped,mode,nil,
-            (frame.areaMode==nil or frame.areaMode=="allAreas"),guid)[1]
+            (frame.areaMode==nil or frame.areaMode=="allAreas"),guid,dynamic and nextAreaPreviewSteps~=nil)[1]
     end
     local function forecastTrack(area,item)
         local source=area.prospects and item.actionable and area.sources[item.id]
@@ -14170,7 +14202,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     local function dynamicZones()
         if rankedCensus~=w.result or rankedStrategy~=w.journeyStrategy or rankedDungeons~=dungeon or not rankedZones then
             rankedCensus,rankedStrategy,rankedDungeons=w.result,w.journeyStrategy,dungeon
-            local areas=bestAreas(w,false,nil,nil,nil,dungeon)
+            local areas,deferred=bestAreas(w,false,nil,nil,nil,dungeon,nil,nil,true)
+            frame.deferredGroup=deferred
             rankedZones=AT.RankJourneyLevelingZones(areas,w.result and w.result.level,true)
             localPayouts={}
             for _,area in ipairs(areas) do
@@ -14232,7 +14265,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         self.levelUpTurnIn=winner
         local text=winner and ("Level up nearby: Turn in %s (%d XP)"):format(winner.name,winner.xp)
-            or top and ("Best zone now: %s  |  %d actionable quests%s"):format(top.name,#top.rows,top.here and "  |  You're here" or "") or ""
+            or top and ("Best zone now: %s  |  %d actionable quests%s"):format(top.name,#top.rows,top.here and "  |  You're here" or "")
+            or current and self.deferredGroup and "Group offers deferred. Check your party size." or ""
         if buildFeedback:GetText()~=text then buildFeedback:SetText(text) end
     end
     local nextAreaResult,nextAreaStrategy,nextAreaDungeons,nextAreaMap,nextAreaRecord,nextAreaOnlyObjectives,nextAreaCandidate
@@ -14243,7 +14277,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             nextAreaCandidate=nil
             local skipped=record and record.skipped
             local function findArea(mode)
-            local candidates=bestAreas(w,dungeon,nil,skipped,mode)
+            local candidates=bestAreas(w,dungeon,nil,skipped,mode,nil,nil,nil,dynamic)
             if dynamic and mode==true then
                 local order,ranked={},dynamicZones()
                 for i,a in ipairs(ranked) do order[a.id]=i end
@@ -17132,7 +17166,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     function frame:InvalidateLevelingMaterialProspects()
         prospectCensus=nil
     end
-    frame.InvalidateLevelingPartyProspects=frame.InvalidateLevelingMaterialProspects
+    function frame:InvalidateLevelingPartyProspects()
+        prospectCensus,rankedCensus,nextAreaResult=nil,nil,nil
+    end
     function frame:RefreshProspectAffordability()
         if not (w:IsShown() and self:IsShown() and areaPicker:IsShown() and w.result==prospectCensus
             and (self.areaMode=="leveling" or self.areaMode=="topZones")) then return end
@@ -17341,7 +17377,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             frame.directRankLead,frame.directRankOrder=nil,nil
             areas=bestAreas(w,dungeon,heldPreview and areaChoice or nil,
                 nextAreaPreviewRecord and nextAreaPreviewRecord.skipped,heldPreview and "held" or nil,nil,
-                (frame.areaMode==nil or frame.areaMode=="allAreas"),guideKey)
+                (frame.areaMode==nil or frame.areaMode=="allAreas"),guideKey,dynamic and nextAreaPreviewSteps~=nil)
         end
         local recordedOnly
         local selected,rank,chapterReview,scoutRecovery,retainedOfferVerified,capacityBasis
@@ -18367,6 +18403,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local session=preview(m,key,map,ids)
         local obs,env=live(map,by,session,ids)
         local snap=session and read(m.Reconcile,session,obs,env)
+        if dynamic then frame.recommendedZone=dynamicZones()[1] end
         local count=snap and #snap.rows or 0
         -- The ready hand-in chooser can have more rows than the saved plan.
         -- Only clamp the shared page cursor once the displayed list is known.
@@ -18378,6 +18415,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local quantities=snap and snap.counts or {}
         overview:SetText(snap and ("%s: %s | %d turned in | %d skipped | Rows %d-%d of %d"):format(current and "Journey" or "Preview",name or "Current location",quantities.turned_in or 0,quantities.skipped or 0,summaryOffset,math.min(count,summaryOffset+journeyPageSize-1),count)
             or not id(map) and "Current area cannot be verified yet. Browse available areas."
+            or dynamic and frame.deferredGroup=="local" and "Local group offers are available for review."
             or ("%d confirmed local quests. Compare other zones below."):format(#ids))
         local nextQuest=snap and snap.nextQuest
         frame.nextQuest=nextQuest
@@ -18574,7 +18612,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or frame.nextAreaCandidate and (((outsidePickup or waitingForCapacity) and (env.logFull==true
                 and "Free a quest-log slot for local pickups. " or "Check your quest-log space for local pickups. ")
                 or (allSkipped and "No unskipped local work. " or failedHistory and "A saved quest failed. "
-                    or current and "Journey complete. " or "No verified local work. ")).."Next area: "..(frame.nextAreaCandidate.pickupName or frame.nextAreaCandidate.name))
+                    or current and "Journey complete. "
+                    or dynamic and frame.deferredGroup=="local" and "Local group offers deferred. "
+                    or "No verified local work. ")).."Next area: "..(frame.nextAreaCandidate.pickupName or frame.nextAreaCandidate.name))
             or outsidePickup and env.logFull==true and (dynamic and "Free a quest-log slot to pick up another quest."
                 or "Free a quest-log slot, then choose Rebuild journey.")
             or outsidePickup and "New offers found. Check your quest-log space."
@@ -18583,6 +18623,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or dynamic and w.result and w.result.pickupCapacity=="unknown" and "Check quest-log space before planning pickups. Open Best zones to compare."
             or dynamic and w.result and w.result.pickupCapacity=="full" and "Quest log full. Free a slot before planning pickups."
             or dynamic and not (dungeon or current or allSkipped) and frame:ZoneCheckLine(w.result)
+            or dynamic and not current and frame.deferredGroup and "Review group quests in the Level Guide."
             or (dynamic and "No verified quest action yet. Open Best zones to compare." or "No local quest action confirmed. Browse recorded starts or compare areas."))
         nextLine:SetWidth(math.max(1,canvas:GetWidth()-250))
         local tone = tones[frame.nextStatus] or neutralTone
@@ -18661,8 +18702,6 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         buildFeedback:SetWidth(hintWidth)
         if built and (built.owner~=key or built.map~=map or not current) then built=nil end
         if dynamic then
-            local top=dynamicZones()[1]
-            frame.recommendedZone=top
             frame:UpdateLiveLevelAdvice()
         else
         buildFeedback:SetText(built and ("Journey built: %d %s."):format(built.count,built.count==1 and "step" or "steps") or "")
