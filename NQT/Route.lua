@@ -2045,7 +2045,7 @@ local function insideObjectiveArea(d, x, y, distance)
         arrival = nil
         return false
     end
-    arrival = {quest=d.quest, map=d.origin.map, x=x, y=y,
+    arrival = {quest=d.quest, map=d.origin.map, x=x, y=y, current71542Graph=d.path.current71542Graph,
         precisePath=precise and d.path or nil,staticObject=precise and d.stockStaticItemPoint.object or nil}
     return true
 end
@@ -4905,6 +4905,19 @@ local function fastMinimap()
     return true
 end
 
+function watchedSwitch.subscribe(active)
+    local objective=active and (swNotice.active or (selectionSource=="watched" or selectionSource=="selected" and not scopeTurnIn)
+        and (routeStatus=="routed" and painted~=nil or routeStatus=="arrival" and arrival and arrival.current71542Graph)
+        or watchedSwitch.pending and routeStatus=="position" and selectionSource=="watched"
+        or painted and painted.readyItem and routeStatus=="routed" and scopeTurnIn and selectionSource=="turn-in")
+    objective=not not objective
+    if objective~=watchingManualObjective then
+        watchingManualObjective=objective
+        if objective then call(observer.RegisterEvent,observer,"QUEST_WATCH_UPDATE")
+        else call(observer.UnregisterEvent,observer,"QUEST_WATCH_UPDATE") end
+    end
+end
+
 local function pulseRoute()
     -- A native selection event may have a proved replacement queued for
     -- this same frame. Let the ordinary poll use that receipt before it
@@ -4919,6 +4932,10 @@ local function pulseRoute()
     if swNotice.boarding and not scopeWaypoint and (not swNotice.active or
         not swNotice.token and (selectionSource=="hud" or selectionSource=="order")) then
         swNotice.rearm()
+    else
+        -- A pending solve often publishes on a poll, after the event
+        -- refresh returned. Reconcile only the watch subscription here.
+        watchedSwitch.subscribe(routePolling)
     end
     if scopeWaypoint and AT.UpdateNativeWaypointArrival then pcall(AT.UpdateNativeWaypointArrival) end
 end
@@ -4961,16 +4978,7 @@ local function updateObserver()
         end
     end
     swNotice.subscribe(active)
-    local objective=active and (swNotice.active or (selectionSource=="watched" or selectionSource=="selected" and not scopeTurnIn)
-        and routeStatus=="routed" and painted~=nil
-        or watchedSwitch.pending and routeStatus=="position" and selectionSource=="watched"
-        or painted and painted.readyItem and routeStatus=="routed" and scopeTurnIn and selectionSource=="turn-in")
-    objective=not not objective
-    if objective~=watchingManualObjective then
-        watchingManualObjective=objective
-        if objective then call(observer.RegisterEvent,observer,"QUEST_WATCH_UPDATE")
-        else call(observer.UnregisterEvent,observer,"QUEST_WATCH_UPDATE") end
-    end
+    watchedSwitch.subscribe(active)
     local controls=enabled() and true or false
     if controlEvents~=controls then
         controlEvents=controls
@@ -6214,6 +6222,23 @@ function AT.InitQuestRoute()
             return update()
         end)
     end
+    function selectedTaxiEvents.retireObjective()
+        painted,metadata,arrival=nil,nil,nil
+        -- The previous objective cannot lend its replan grace period to a different destination.
+        lastWalkAt,lastWalkMap=nil,nil
+    end
+    function selectedTaxiEvents.changedObjective(event,id,arg)
+        if not (ordinary(arg) and arg==nil and finite(scopeQuest) and scopeQuest==statusQuest
+            and (event=="QUEST_WATCH_UPDATE" and finite(id) and id==scopeQuest
+                or event=="SUPER_TRACKING_PATH_UPDATED" and selectionSource~="nearby" and ordinary(id) and id==nil)
+            and (routeStatus=="routed" and painted or routeStatus=="arrival" and arrival and arrival.current71542Graph)
+            and not (scopeWaypoint or scopeGuide or scopeTurnIn or exteriorWake or refreshing)
+            and (selectionSource=="selected" or selectionSource=="watched" or selectionSource=="nearby")) then return end
+        if not selectedTaxiEvents.recheck then
+            selectedTaxiEvents.recheck=call(AT.CaptureDryObjectiveChange,scopeQuest,selectionSource)
+        end
+        return selectedTaxiEvents.recheck~=nil
+    end
     local function onEvent(_,event,questID,nextMap)
         if event=="ADDON_LOADED" or event=="PLAYER_ENTERING_WORLD" then return selectedTaxiEvents.frameReady() end
         local sw=selectedTaxiEvents.sw
@@ -6310,6 +6335,8 @@ function AT.InitQuestRoute()
             else interiorWake=taxiAuto end
         elseif event=="SUPER_TRACKING_PATH_UPDATED" and selectedTaxiEvents.settled and selectedTaxiEvents.settled.marker then
             -- The one scoped settlement below will validate this wake.
+        elseif selectedTaxiEvents.changedObjective(event,questID,nextMap) then
+            -- Consume once after coalescing. The final marker must stand on its own.
         elseif event=="SUPER_TRACKING_PATH_UPDATED" then
             local cold=call(AT.HasColdAutomaticNativeQuestRoute,false,true)==true
             local warm=not cold and call(AT.GetWarmAutomaticNativeQuestRouteToken)
@@ -6562,8 +6589,14 @@ function AT.InitQuestRoute()
             selectedTaxiEvents.nativePinSettlement=nil
             local pinClear=selectedTaxiEvents.watch.consumePinClear()
             local readyItem=selectedTaxiEvents.watch.consumeReadyItem()
+            local recheck=selectedTaxiEvents.recheck
+            selectedTaxiEvents.recheck=nil
             if wantRoute() then
                 if selectedTaxiEvents.sw.consume(swPending) then normal=true end
+                if recheck and call(recheck)==true then
+                    selectedTaxiEvents.retireObjective()
+                    normal=true
+                end
                 local watchResumed=watched and not normal and selectedTaxiEvents.watch.resume(watched)
                 if watchResumed then exteriorWake=watchResumed end
                 local wake=(changed or path) and call(AT.WakeColdAutomaticNativeQuestRoute,changed,path)==true

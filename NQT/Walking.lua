@@ -3178,6 +3178,63 @@ function AT.PrimeNewAutomaticFocusTarget(quest,map,point)
     return true
 end
 
+-- A watch or path signal can precede the next target sample. It grants
+-- no coordinates. Expire just one changed, published objective and let
+-- the ordinary resolver and planner choose and validate the next walk.
+function AT.CaptureDryObjectiveChange(quest,source)
+    local saved,c=lastPublished,candidateCache
+    if not (saved and saved.quest==quest and not saved.turnIn and saved.road==false
+        and saved.path.current71542Graph==true and not saved.remoteChart
+        and c and c.quest==quest and c.map==saved.map and c.key==saved.key
+        and not (c.stale or c.turnIn or c.liveUnit) and #c.points==1 and #c.backups==0
+        and exactDryRetryGoal(c.points[1],saved.target) and saved.target.map==saved.map
+        and (source=="selected" or source=="watched" or source=="nearby" and c.autoAuthority)
+        and clean(OpenMap) and OpenMap==nil and clean(OpenMapAPI) and OpenMapAPI==nil
+        and clean(MapWiseAPI) and MapWiseAPI==nil) then return end
+    local log,maps,stock=C_QuestLog,C_Map,C_SuperTrack
+    local scoped,general=log.GetNextWaypointForMap,log.GetNextWaypoint
+    local old=saved.target
+    local x,y=safe(scoped,quest,saved.map)
+    if not (finite(x) and finite(y) and (x~=old.x or y~=old.y)) then return end
+    local owner,db,epoch,at=AT.char,AT.db,nativePinPlacementRevision,time()
+    local resolve=AT.GetFocusedQuestRouteTargets
+    return function()
+        local now=time()
+        local function current()
+            return lastPublished==saved and candidateCache==c and epoch==nativePinPlacementRevision
+                and owner and db and rawequal(owner,AT.char) and rawequal(db,AT.db)
+                and rawequal(log,C_QuestLog) and rawequal(maps,C_Map) and rawequal(stock,C_SuperTrack)
+                and rawequal(scoped,log.GetNextWaypointForMap) and rawequal(general,log.GetNextWaypoint)
+                and rawequal(resolve,AT.GetFocusedQuestRouteTargets)
+                and clean(OpenMap) and OpenMap==nil and clean(OpenMapAPI) and OpenMapAPI==nil
+                and clean(MapWiseAPI) and MapWiseAPI==nil
+        end
+        if not (current() and finite(now) and finite(at) and now>=at and now-at<=SAMPLE_SECONDS
+            and safe(InCombatLockdown)==false and not travelSuspension()
+            and safe(maps.GetBestMapForUnit,"player")==saved.map and safe(maps.HasUserWaypoint)==false
+            and safe(log.IsOnQuest,quest)==true and safe(AT.IsQuestTurnInNavigation,quest)==false) then return end
+        local version,build=safe(GetBuildInfo)
+        if not (clean(version) and version=="1.60.1" and clean(build) and (build=="71542" or build==71542)) then return end
+        local function changed()
+            local id,kind=safe(AT.GetWalkingNavigationID)
+            local m,a,b=safe(general,quest)
+            local u,v=safe(scoped,quest,saved.map)
+            if finite(id) and id==quest and clean(kind) and kind==source and finite(m) and m==saved.map
+                and finite(a) and finite(b) and finite(u) and finite(v) and u==a and v==b
+                and a>=0 and b>=0 and a<=1 and b<=1 and (a~=0 or b~=0)
+                and (a~=old.x or b~=old.y) then return {map=m,x=a,y=b} end
+        end
+        local nextGoal=changed()
+        if not nextGoal then return end
+        local id,list,other=safe(resolve,saved.map)
+        if not (finite(id) and id==quest and clean(list) and type(list)=="table" and #list==1
+            and clean(other) and type(other)=="table" and #other==0 and exactDryRetryGoal(list[1],nextGoal)
+            and exactDryRetryGoal(changed(),nextGoal) and current()) then return end
+        candidateCache,lastGoodTargets=nil,nil
+        return true
+    end
+end
+
 function AT.InvalidateAutoQuestRouteTargets(quest,source,nativePOI)
     if not ownAutoQuest(quest,source) then return end
     -- Expire only the target observation. Same fingerprint means reuse
