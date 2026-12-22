@@ -206,7 +206,9 @@ local duplicateKeys={SoftTargetLowPriorityIcons="duplicateQuestIconLease",SoftTa
 local function syncVendorEvents()
     if not eventFrame then return end
     local want=active()
-    for _,event in ipairs(vendorEvents) do setVendorEvent(event,want) end
+    for _,event in ipairs(vendorEvents) do
+        if event~="PLAYER_ENTERING_WORLD" then setVendorEvent(event,want) end
+    end
     local d=AT.db
     local pending=d and (d.vendorWorldCaptionLease or d.vendorNameplateLease or d.duplicateQuestIconLease or d.duplicateInteractIconLease)
     -- The Blizzard secondary interaction icons must be reconciled even
@@ -219,7 +221,9 @@ local function syncVendorEvents()
             if plain(value) and (value=="0" or value=="1") then duplicateSupported=true end
         end
     end
-    setVendorEvent("PLAYER_ENTERING_WORLD",want or duplicateSupported or pending)
+    -- Both cursor reads can be cold at login with vendor overlays off.
+    -- Keep the world-entry retry independent of the first read.
+    setVendorEvent("PLAYER_ENTERING_WORLD",want or pending or d and d.enabled~=false)
     setVendorEvent("PLAYER_REGEN_ENABLED",want or pending or duplicateSupported or clickInUse>0)
     setVendorEvent("CVAR_UPDATE",duplicateSupported)
 end
@@ -235,6 +239,49 @@ local function replaceWorldCaptions()
     local get=C_CVar and C_CVar.GetCVar or GetCVar
     return compactActive() and AT.db.vendorIconsExpandNPCs==true
         and safe(get,"nameplateShowFriendlyNpcs")=="1"
+end
+-- Changing the interaction CVar updates Blizzard's value cache, but
+-- does not repaint an existing cursor until the next soft-target event.
+-- Ask the stock driver to re-evaluate that one NPC after the cache settles.
+-- Leave friend/enemy selection and the actual texture entirely to Blizzard.
+local cursorChange=0
+local function refreshInteraction(value)
+    cursorChange=cursorChange+1
+    local stamp=cursorChange
+    local guid=safe(UnitGUID,"softinteract")
+    if type(guid)~="string" or not guid:match("^Creature%-") or not C_Timer then return end
+    local plate=safe(C_NamePlate.GetNamePlateForUnit,"softinteract",false)
+    if not plate or safe(plate.IsForbidden,plate)~=false then return end
+    local frame=field(plate,"UnitFrame")
+    if not frame then return end
+    local function repaint()
+        if stamp~=cursorChange or safe(InCombatLockdown)~=false or safe(UnitGUID,"softinteract")~=guid
+            or safe(C_NamePlate.GetNamePlateForUnit,"softinteract",false)~=plate then return end
+        local driver,mixin=NamePlateDriverFrame,NamePlateDriverMixin
+        local function editable(f)
+            return f and safe(f.IsForbidden,f)==false and safe(f.IsProtected,f)==false
+        end
+        if not driver or not mixin or not NamePlateBaseMixin or not editable(plate)
+            or plate.driverFrame~=driver or plate.unitFrameTemplate~="NamePlateUnitFrameTemplate"
+            or plate.GetUnit~=NamePlateBaseMixin.GetUnit or field(plate,"UnitFrame")~=frame
+            or not editable(frame) or safe(frame.GetParent,frame)~=plate then return end
+        local unit=safe(plate.GetUnit,plate)
+        if type(unit)~="string" or not unit:match("^nameplate%d+$") or safe(UnitGUID,unit)~=guid
+            or safe(UnitIsUnit,unit,"softinteract")~=true or safe(C_NamePlate.GetNamePlateForUnit,unit,false)~=plate then return end
+        local target=field(frame,"SoftTargetFrame")
+        if not editable(target) or safe(target.GetParent,target)~=frame then return end
+        local icon=field(target,"Icon")
+        if not icon or safe(icon.GetParent,icon)~=target or safe(icon.GetObjectType,icon)~="Texture"
+            or safe(issecurevariable,frame,"SoftTargetFrame")~=true or safe(issecurevariable,target,"Icon")~=true then return end
+        for _,key in ipairs({"UpdateSoftTargetIcon","UpdateSoftTargetIconInternal"}) do
+            if driver[key]~=mixin[key] or safe(issecurevariable,driver,key)~=true then return end
+        end
+        local key="SoftTargetIconInteract"
+        if safe(C_CVar and C_CVar.GetCVar or GetCVar,key)~=value or not CVarCallbackRegistry
+            or safe(CVarCallbackRegistry.GetCVarValue,CVarCallbackRegistry,key)~=value then return end
+        safe(driver.UpdateSoftTargetIcon,driver,plate)
+    end
+    safe(C_Timer.After,0,function() safe(repaint) end)
 end
 local function syncAvailability()
     local db=AT.db
@@ -253,11 +300,17 @@ local function syncAvailability()
         local value=safe(get,key)
         if plain(value) and suppressDuplicates and value=="1" then
             safe(set,key,"0")
-            if safe(get,key)=="0" then db[field]=true end
+            if safe(get,key)=="0" then
+                db[field]=true
+                if key=="SoftTargetIconInteract" then safe(refreshInteraction,"0") end
+            end
         elseif plain(value) and not suppressDuplicates and db[field]==true then
             if value=="0" then
                 safe(set,key,"1")
-                if safe(get,key)=="1" then db[field]=nil end
+                if safe(get,key)=="1" then
+                    db[field]=nil
+                    if key=="SoftTargetIconInteract" then safe(refreshInteraction,"1") end
+                end
             elseif value=="1" then db[field]=nil end
         end
     end
@@ -1635,6 +1688,9 @@ function AT.InitVendorIcons()
             -- Make one retry at startup, not a perpetual setting tug-of-war.
             ownedKeys={}
             AT.RefreshVendorIcons()
+        elseif AT.db and AT.db.enabled~=false and not registered.CVAR_UPDATE then
+            -- Overlay disabled and both reads still cold at world entry.
+            syncAvailability();syncVendorEvents()
         end
     end) end
 end
