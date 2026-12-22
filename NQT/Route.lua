@@ -2270,7 +2270,7 @@ local function paintMinimap(d, scale, xLimit, yLimit, candidate, fraction, mask)
                 -- This short return-to-route lead is visual guidance only:
                 -- it does not replace verified terrain or change the ETA.
                 if not d.path.explicit71427 and not d.path.sw71542 and not d.path.freewindApproach and not d.path.gromgolApproach
-                    and ax*ax+ay*ay>.01 and ax*ax+ay*ay<=limitSquared then
+                    and not d.path.current71542Graph and ax*ax+ay*ay>.01 and ax*ax+ay*ay<=limitSquared then
                     local a,b,c,e=clipMini(0,0,ax,ay,xLimit,yLimit,mask)
                     local x0,y0=projectedPoint(d,i)
                     local tx,ty=projectedPoint(d,i+1)
@@ -3324,7 +3324,8 @@ local function distanceStatus(blockedOrigin,blockedOwner,blockedEpoch,blockedPin
     end
     if routeStatus=="arrival" or routeStatus=="cave_staging" then return end
     if (routeStatus=="routed" or routeStatus=="road") and travelDetail and finite(travelDetail.remain) then
-        distanceSource="walking path"; return travelDetail.remain,false
+        distanceSource=currentPath and currentPath.current71542Approach and "walk to verified approach" or "walking path"
+        return travelDetail.remain,false
     end
     if statusQuest==10 and call(AT.GetScrimshankStagingTarget,10,1446) then return end
     local meta=metaFor(statusQuest)
@@ -4432,6 +4433,9 @@ function AT.GetQuestRouteStatus(key,diagnostic)
     local details=string.format("quest source: %s; location: %s; distance: %s; minimap: %s%s",
         selectionSource or "none",location,distanceSource or "unavailable",
         call(frame and frame.IsShown,frame)==true and "walking path" or "hidden",drawFailure and ("; rendering error: " .. drawFailure) or "")
+    if routeStatus=="routed" and currentPath and currentPath.current71542Approach then
+        details=details.."; final step to objective not verified"
+    end
     local worldDisplay=call(AT.GetWorldRouteDisplayStatus)
     if ordinary(worldDisplay) and type(worldDisplay)=="string" then details=details.."; world map: "..worldDisplay end
     local input,rawChart,verified=call(AT.GetWaypointInputStatus,diagnostic)

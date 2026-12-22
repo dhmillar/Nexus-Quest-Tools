@@ -59,3 +59,26 @@ ports, phase changes, other floor transitions, or all of Teldrassil.
 ## Scoped Zephras Isle 1.60.1.71542 terrain
 
 The separate `NQTDBZephras71542.lua` grid derives exclusively from Shortest Path Forever's proposed 71542 terrain rebake, https://github.com/cjber/shortest-path-forever/tree/c5f657d7f5b91d584e92b58371e7212191bb08ce, `Nav/Nav2991.lua` (blob 07def7ccf82a952b4a57bec99044f9097f305b2d), and `Nav/Nav2991_1.lua` (blob e567fed5fd85a5bda04da7c9bfbb292b8faec13e). The upstream PR is unmerged. Derived terrain only is distributed under GPL-3.0-or-later; no upstream runtime, road trails, game client files, or concealed coordinates are included. Its 25 tiles were independently decoded with the upstream floor restoration routines, retaining only ordinary dry base cells, excluding extra floors and off-center stands, restricted clearance, one-way links, and unchecked diagonals. The resulting 23,053 nodes and 139,170 reciprocal directed edges are restricted to current build 71542, world 2991 and live chart 2521. Native position, inverse projection, dry footing, and live origin height are required; no route where data or coordinates are unavailable is implied. The older grid and all other build guards remain unchanged. To reproduce the derived grid witness, copy RouteData.Zephras71542.verify.py and NQTDBZephras71542.lua into a scratch directory with the exact upstream Nav2991.lua, Nav2991_1.lua, tools/pack_nav_columns.py and tools/pack_nav_clearance.py from the pinned revision above. Run python RouteData.Zephras71542.verify.py; it independently decodes and compares the full published payload.
+
+## Eastern Kingdoms and Kalimdor 1.60.1.71542 terrain
+This independent conservative dry graph is derived only from the proposed
+current-build rebake by Shortest Path Forever (GPL-3.0-or-later), commit
+c5f657d7f5b91d584e92b58371e7212191bb08ce. Upstream PR 1768 remains unmerged.
+The exact 60 source chunks and hashes are listed in RouteData.Mainland71542.source.json.
+Source: https://github.com/cjber/shortest-path-forever/tree/c5f657d7f5b91d584e92b58371e7212191bb08ce/Nav
+The derived terrain modules use GPL-3.0-or-later. No upstream runtime, client
+files, proprietary route trails, or hidden coordinates are copied. Obtain the
+pinned upstream files and tools/pack_nav_columns.py and tools/pack_nav_clearance.py.
+In a scratch directory rename the source manifest to source-manifest.json,
+and run the included convert, verify, component, and split scripts in that order.
+The graph retains 736 and 979 source tiles, respectively. Independent decoding
+validated 662262 and 910887 nodes, 3958580 and 5737610 directed reciprocal edges,
+and all components, including cross-tile links. Clearances, layered or off-center
+restricted cells, water, and unverified diagonal steps are conservatively excluded.
+The current-build walking engine uses only the new geometry and its own component
+indices on ordinary mainland charts; the archived datasets and scoped city
+provider remain separate. Same-cell endpoints are routed to validated graph
+centers. An unverified final segment is labelled a verified approach only rather
+than an exact route. Current native map and foot state remain prerequisites;
+positive contradictory height or body position is rejected. No full coverage
+or live-client verification is claimed.

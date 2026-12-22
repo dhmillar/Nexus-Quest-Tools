@@ -195,6 +195,25 @@ local function approachSafe(D,h,p,x,y)
     local b=h.buckets[bucket(floor(px/TILE),floor(py/TILE))]
     return not b or not intersects(b,px,py,X,Y)
 end
+-- Independent build-71542 ordinary-zone chart admission. Never use a
+-- mainland bake for city/interior, overview or alternate-world charts.
+local function currentZone(map,world)
+    if not finite(map) or not (world==0 or world==1) or map>=1453 and map<=1458 then return false end
+    local info=call(C_Map and C_Map.GetMapInfo,map)
+    if not info or issecretvalue and issecretvalue(info) or type(info)~="table" then return false end
+    local id,kind,parent,flags=rawget(info,"mapID"),rawget(info,"mapType"),rawget(info,"parentMapID"),rawget(info,"flags")
+    return finite(id) and id==map and finite(kind) and kind==(Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3)
+        and finite(parent) and parent==(world==0 and 1415 or 1414)
+        and (flags==nil or finite(flags) and floor(flags/128)%2==0 and floor(flags/1048576)%2==0)
+end
+local function currentOnFoot()
+    local function no(f,...)
+        local v=call(f,...)
+        return (not issecretvalue or not issecretvalue(v)) and v==false
+    end
+    return no(IsIndoors) and no(IsInInstance) and no(IsSwimming) and no(IsFlying)
+        and no(UnitOnTaxi,"player") and no(UnitInVehicle,"player") and playerSide()~=0
+end
 local function data(point)
     local world=project(point)
     local db=AT.NQTDB
@@ -204,6 +223,11 @@ local function data(point)
         -- provider; never fall back to stale 71139 tiles for this build.
         local current=db.Zephras71542
         if point.map==2521 and current and current.navigationBuild==71542 and current.world==2991 then return current end
+        return
+    end
+    if geometryEvidenceBuild()=="71542" and (world==0 or world==1) then
+        local D=db.Current71542Worlds and db.Current71542Worlds[world]
+        if D and D.world==world and D.navigationBuild==71542 and D.components and currentZone(point.map,world) then return D end
         return
     end
     if db.RouteWorlds and db.RouteWorlds[world] then return db.RouteWorlds[world] end
@@ -294,7 +318,8 @@ local function component(D,x,y)
     -- Zephras bake. Search the fresh reciprocal grid without them.
     if D.world==2991 and D.navigationBuild==71542 then return end
     local groups=AT.NQTDB and AT.NQTDB.DryComponents
-    local data=groups and groups[D.world]
+    local data
+    if D.navigationBuild==71542 then data=D.components else data=groups and groups[D.world] end
     if not data then return end
     local n=D.cells
     local key=floor(x/n)*D.ny+floor(y/n)+1
@@ -478,12 +503,15 @@ local function transform(D,point,checkHeight,asOrigin)
         local cy=(D.ty+(Y+.5)/D.cells)*TILE
         if (x-cx)^2+(y-cy)^2>1.5^2 then return q1Origin(D,point,checkHeight) end
     end
-    if D.world==2991 and D.navigationBuild==71542 then
+    if D.navigationBuild==71542 then
         local maps=C_Map
-        if point.map~=2521 or world~=2991 or call(maps.GetBestMapForUnit,"player")~=2521
-            or geometryEvidenceBuild()~="71542" or call(IsIndoors)~=false or call(IsInInstance)~=false
-            or call(IsSwimming)~=false or call(IsFlying)~=false or call(UnitOnTaxi,"player")~=false
-            or call(UnitInVehicle,"player")~=false or playerSide()==0 then return end
+        if geometryEvidenceBuild()~="71542" or not currentOnFoot() then return end
+        local liveMap=call(maps.GetBestMapForUnit,"player")
+        if not finite(liveMap) then return end
+        if world==2991 then
+            if point.map~=2521 or liveMap~=2521 then return end
+        elseif not currentZone(point.map,world) or not currentZone(liveMap,world)
+            or asOrigin and point.map~=liveMap then return end
         local map,pos=call(maps.GetMapPosFromWorldPos,world,CreateVector2D(x,y),point.map)
         local u,v
         if pos and (not issecretvalue or not issecretvalue(pos)) then u,v=call(pos.GetXY,pos) end
@@ -498,12 +526,26 @@ local function transform(D,point,checkHeight,asOrigin)
                 if f>=0 and f<=.5 and (x-cx-f*(tx-cx))^2+(y-cy-f*(ty-cy))^2<=.65^2 then near=true;break end
             end
         end
-        if not near then return end
+        -- A dry single-surface cell certifies its graph center, not an
+        -- arbitrary off-center point. Allow a same-cell route to/from the
+        -- center, with the final path labelled as an approach when needed.
+        -- Never synthesize a connector to an unknown surface.
         if checkHeight then
             local px,py,pz,pw=call(UnitPosition,"player")
-            if not (finite(px) and finite(py) and finite(pz) and finite(pw) and pw==world
-                and (px-x)^2+(py-y)^2<=.20^2 and abs(pz-z)<=2) then return end
+            if finite(pw) and pw~=world then return end
+            if finite(pz) and pz~=0 and abs(pz-z)>4 then return end
+            if finite(px) and finite(py) and (px~=0 or py~=0) then
+                if (px-x)^2+(py-y)^2>.20^2 then return end
+            end
+            local pos=call(maps.GetPlayerMapPosition,point.map,"player")
+            local u,v
+            if pos and (not issecretvalue or not issecretvalue(pos)) then u,v=call(pos.GetXY,pos) end
+            if not (finite(u) and finite(v) and abs(u-point.x)<=.000001 and abs(v-point.y)<=.000001) then return end
         end
+        -- The graph builder excluded every known layered/offset/clearance
+        -- cell and every one-way or excessive height step. Off-center
+        -- endpoints do not acquire an exact endpoint connector.
+        if not near then return X,Y,nil,nil,true end
     elseif checkHeight and not confirmOrigin(world,x,y,z,point.map) then return end
     return X,Y
 end
@@ -1224,8 +1266,11 @@ local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork,skipConto
 end
 local verified=setmetatable({},{__mode="k"})
 local api={version=2,minor=7,progressCallbacks=true,exactSingleGoal=true,GetFactionContext=playerSide,NavVersion=function()
-    if geometryEvidenceBuild()=="71542" and call(C_Map and C_Map.GetBestMapForUnit,"player")==2521 then
-        return "NQTDB-zephras71542-strict-1"
+    if geometryEvidenceBuild()=="71542" then
+        local map=call(C_Map and C_Map.GetBestMapForUnit,"player")
+        if finite(map) and map==2521 then return "NQTDB-zephras71542-strict-1" end
+        if currentZone(map,0) then return "NQTDB-world0-71542-strict-1" end
+        if currentZone(map,1) then return "NQTDB-world1-71542-strict-1" end
     end
     return "NQTDB-dry-multiworld-faction-1"
 end}
@@ -1678,7 +1723,8 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
                             return originalProjectionOwner() and (not (usedParent or crossOpen) or parentProof())
                         end
                     end
-                    callback({waypoints=points,yards=yards,cumulativeYards=cumulativeYards,navVersion=api.NavVersion(),roadAware=false,targetIndex=winner,coldForwardWaypoint=(coldWaypoint or originalProjectionOwner) and true or nil,continentProjectionCarrier=usedParent or nil,openMapCrossZoneProjection=originalProjectionOwner and crossOpen or nil,measuredFloorOrigin=rc and rc[8]=="measured-floor" and rc or nil})
+                    local _,_,_,_,approach=transform(D,to,false)
+                    callback({waypoints=points,yards=yards,cumulativeYards=cumulativeYards,navVersion=api.NavVersion(),roadAware=false,targetIndex=winner,nearbyApproach=D.navigationBuild==71542 and approach or nil,current71542Graph=D.navigationBuild==71542 or nil,current71542Approach=D.navigationBuild==71542 and approach or nil,coldForwardWaypoint=(coldWaypoint or originalProjectionOwner) and true or nil,continentProjectionCarrier=usedParent or nil,openMapCrossZoneProjection=originalProjectionOwner and crossOpen or nil,measuredFloorOrigin=rc and rc[8]=="measured-floor" and rc or nil})
                     return
                 end
                 local k=keys[i]
@@ -5399,10 +5445,16 @@ local function thorkCanonicalApproach(from,to,checkOnly,pinTarget)
 end
 
 function api.WalkPath(_,from,to,callback,onWork,pinTarget)
-    local leg=surveyedLeg(from,to,false,pinTarget) or thorkCanonicalApproach(from,to,false,pinTarget);if leg then callback(leg);return function()end end
+    local dataNow=data(from)
+    local freshMainland=dataNow and dataNow.navigationBuild==71542 and (dataNow.world==0 or dataNow.world==1)
+    local leg=not freshMainland and (surveyedLeg(from,to,false,pinTarget) or thorkCanonicalApproach(from,to,false,pinTarget));if leg then callback(leg);return function()end end
     local D,sx,sy,witness=startCell(from)
     local tx,ty=transform(D,to,false)
-    if not(sx and tx) then return nil,"offmesh" end
+    if not sx then return nil,"offmesh" end
+    if not tx then
+        if D.navigationBuild==71542 and api.WalkApproachPath then return api.WalkApproachPath(nil,from,{to},callback,onWork) end
+        return nil,"offmesh"
+    end
     local h=factionHazards(D.world)
     if not approachSafe(D,h,from,sx,sy) or not approachSafe(D,h,to,tx,ty) then return nil,"hostile_settlement" end
     if cutSeparated(D,sx,sy,tx,ty) then return nil,"hostile_settlement" end
@@ -13914,6 +13966,10 @@ function AT.IsBundledSurveyedPinProjectionMethod(method)
 end
 
 function api.WalkPinnedPath(owner,from,to,callback,onWork,directRaw,retryScope)
+    local D=data(from)
+    if D and D.navigationBuild==71542 and (D.world==0 or D.world==1) then
+        return api.WalkPath(owner,from,to,callback,onWork,false)
+    end
     if from and from.surveyedNarrowOrigin then
         local W,X,Y=project(from)
         local _,_,z=call(UnitPosition,"player")
@@ -14075,7 +14131,7 @@ function api.WalkBestPath(_,from,targets,callback,onWork)
         -- and an exact survey. Only replace a successful route with a clear
         -- >=16 yard advantage, and never retry projection or search budgets.
         local limit=route and finite(route.yards) and route.yards-16 or nil
-        if (limit and limit>0) or not route and (why=="offmesh" or why=="unreachable") then
+        if D.navigationBuild~=71542 and ((limit and limit>0) or not route and (why=="offmesh" or why=="unreachable")) then
             local exact=typedNativeAlternative(from,targets,limit)
             if exact then callback(exact);return end
         end
@@ -14130,7 +14186,13 @@ function api.WalkBestPath(_,from,targets,callback,onWork)
             i=i+1
             local target=targets[i]
             if not target then
-                if #goals==0 then complete(nil,projectable and "unreachable" or hostileTarget and "hostile_settlement" or "offmesh");return end
+                if #goals==0 then
+                    if D.navigationBuild==71542 and not projectable and not hostileTarget and api.WalkApproachPath then
+                        local job,why=api.WalkApproachPath(nil,from,targets,complete,onWork)
+                        if job then cancel=job;return end
+                    end
+                    complete(nil,projectable and "unreachable" or hostileTarget and "hostile_settlement" or "offmesh");return
+                end
                 plan()
                 return
             end
@@ -14207,13 +14269,27 @@ function api.WalkApproachPath(_,from,targets,callback,onWork)
             if not target then
                 if #goals==0 then callback(nil,hostileTarget and "hostile_settlement" or "offmesh");return end
                 cancel=beginPath(D,sx,sy,nil,nil,from,targets,function(route,why)
-                    if route then route.nearbyApproach=true end
+                    if route then
+                        route.nearbyApproach=true
+                        if D.navigationBuild==71542 then route.current71542Approach=true;route.current71542Graph=true end
+                    end
                     callback(route,why)
                 end,goals,onWork,nil,nil,witness)
                 return
             end
             local world,x,y=project(target)
-            if world==D.world then
+            local nativeTarget=true
+            if D.navigationBuild==71542 then
+                nativeTarget=world==D.world and (D.world==2991 and target.map==2521 or currentZone(target.map,D.world))
+                if nativeTarget then
+                    local map,pos=call(C_Map.GetMapPosFromWorldPos,world,CreateVector2D(x,y),target.map)
+                    local u,v
+                    if pos and (not issecretvalue or not issecretvalue(pos)) then u,v=call(pos.GetXY,pos) end
+                    nativeTarget=finite(map) and map==target.map and finite(u) and finite(v)
+                        and abs(u-target.x)<=.000001 and abs(v-target.y)<=.000001
+                end
+            end
+            if world==D.world and nativeTarget then
                 local X,Y=floor(x/step-D.tx*D.cells),floor(y/step-D.ty*D.cells)
                 local mask,_,stacked,narrow=bits(D,X,Y)
                 local initial=#goals
@@ -14268,10 +14344,11 @@ local function eligible(origin,diagnostic)
             signed and D.tiles or nil,signed and GetBuildInfo or nil
     end
     if build=="71542" then
-        if D.world~=2991 or D.navigationBuild~=71542 or origin.map~=2521
-            or not AT.NQTDB or D~=AT.NQTDB.Zephras71542 then return end
-        if call(IsIndoors)~=false or call(IsInInstance)~=false or call(IsSwimming)~=false
-            or call(IsFlying)~=false or call(UnitOnTaxi,"player")~=false or call(UnitInVehicle,"player")~=false then return end
+        if D.navigationBuild~=71542 or not AT.NQTDB or not currentOnFoot() then return end
+        if D.world==2991 then
+            if origin.map~=2521 or D~=AT.NQTDB.Zephras71542 then return end
+        elseif not currentZone(origin.map,D.world) or not AT.NQTDB.Current71542Worlds
+            or D~=AT.NQTDB.Current71542Worlds[D.world] or not factionHazards(D.world) then return end
         return D
     end
     if not (build=="71037" or build=="71139") then
@@ -14766,6 +14843,7 @@ function AT.GetBundledWalkingAPI(origin,snapshot,goal,pinTarget,diagnostic,prefi
     -- Layered targets remain invalid. An exact measured origin may use
     -- its dedicated connector only while the current floor is proved.
     if D and transform(D,origin,not snapshot,true) then return api end
+    if D and D.navigationBuild==71542 then return end
     if D and goal and (surveyedLeg(origin,goal,true,pinTarget,nil,nil,nil,origin and origin.map==1444 and prefix==true) or thorkCanonicalApproach(origin,goal,true,pinTarget)) then return api end
     if D and snapshot then
         local _,_,witness=q1Origin(D,origin,true,true)

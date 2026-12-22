@@ -3,7 +3,7 @@
 ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
 ## Notes: Closest-quest tracking and a reusable named-target macro.
 ## Author: Dennis
-## Version: 1.5.2157
+## Version: 1.5.2158
 ## SavedVariables: AutoTrackDB
 ## SavedVariablesPerCharacter: AutoTrackCharDB
 ## OptionalDeps: ForeverDungeonJournal
@@ -81,6 +81,29 @@ NQTDBRouteWorld0.lua
 NQTDBRouteWorld1.lua
 NQTDBDryComponents.lua
 NQTDBDryLandmarks.lua
+NQTDBCurrent71542_0_00.lua
+NQTDBCurrent71542_0_tiles01.lua
+NQTDBCurrent71542_0_tiles02.lua
+NQTDBCurrent71542_0_tiles03.lua
+NQTDBCurrent71542_0_tiles04.lua
+NQTDBCurrent71542_0_tiles05.lua
+NQTDBCurrent71542_0_tiles06.lua
+NQTDBCurrent71542_0_components01.lua
+NQTDBCurrent71542_0_components02.lua
+NQTDBCurrent71542_0_components03.lua
+NQTDBCurrent71542_1_00.lua
+NQTDBCurrent71542_1_tiles01.lua
+NQTDBCurrent71542_1_tiles02.lua
+NQTDBCurrent71542_1_tiles03.lua
+NQTDBCurrent71542_1_tiles04.lua
+NQTDBCurrent71542_1_tiles05.lua
+NQTDBCurrent71542_1_tiles06.lua
+NQTDBCurrent71542_1_tiles07.lua
+NQTDBCurrent71542_1_tiles08.lua
+NQTDBCurrent71542_1_components01.lua
+NQTDBCurrent71542_1_components02.lua
+NQTDBCurrent71542_1_components03.lua
+NQTDBCurrent71542_1_components04.lua
 NQTDBWalking.lua
 Stormwind71542.lua
 GuidedBatch.lua
