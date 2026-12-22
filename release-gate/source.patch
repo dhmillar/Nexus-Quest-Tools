@@ -1,97 +1,36 @@
---- a/NQT/DungeonFinderTools.lua
-+++ b/NQT/DungeonFinderTools.lua
-@@ -278,7 +278,7 @@
-     return packet
+--- a/NQT/Options.lua
++++ b/NQT/Options.lua
+@@ -1,5 +1,5 @@
+ local _, AT = ...
+-local panel, minimapButton, checks, status, targetStatus, primaryChoice, markerStatus
++local panel, minimapButton, checks, status
+ local deadzonePreviewButton, deadzonePreviewHint, buffPreviewButton, buffScaleText, warlockStoneButton, hunterAspectButton
+ local playerILVLOpen
+ local ammoPreviewButton
+@@ -58,15 +58,6 @@
+     if issecretvalue and issecretvalue(title) then title = nil end
+     status:SetText(not AT.db.enabled and "Paused" or not AT.db.autoFocus and "Nearby focus is off" or
+         (id and ("Focused: " .. (title or ("Quest #" .. id))) or "Scanning for a nearby quest..."))
+-    local current = AT.GetTargetName and AT.GetTargetName()
+-    targetStatus:SetText(current and current ~= "" and ("Saved target: " .. current .. (AT.IsPartialTarget and AT.IsPartialTarget() and " (partial)" or "")) or "No target saved")
+-    if primaryChoice and AT.GetPrimaryMarker and AT.MarkerNames then
+-        local label = AT.MarkerNames[AT.GetPrimaryMarker()]
+-        local secondary = AT.GetSecondaryMarker and AT.MarkerNames[AT.GetSecondaryMarker()] or "X"
+-        local notice = AT.GetMarkerPingNotice and AT.GetMarkerPingNotice()
+-        primaryChoice:SetText("Primary marker: " .. label)
+-        markerStatus:SetText(notice or ("Mouseover secondary marker: " .. secondary))
+-    end
  end
  
--local function filterEvidence(packet,selectedRole,selectedClass,search,onlyMine)
-+local function filterEvidence(packet,selectedRole,selectedClass,search,onlyMine,keepClass)
-     local own,raid=packet.own,packet.raid
-     if packet.error then return {},packet.unsupported and {"ALL"} or classChoices(selectedRole,{}),own,packet.error end
-     local q=type(search)=="string" and search:lower():match("^%s*(.-)%s*$") or ""
-@@ -290,7 +290,10 @@
-     local available=classChoices(selectedRole,all)
-     local validClass=false
-     for _,k in ipairs(available) do if k==selectedClass then validClass=true end end
--    if not validClass then selectedClass="ALL" end
-+    if not validClass then
-+        if keepClass then available[#available+1]=selectedClass
-+        else selectedClass="ALL" end
-+    end
-     local totals={TANK=0,DAMAGER=0,HEALER=0}
-     for _,row in ipairs(all) do
-         local hit=q=="" or row.name:lower():find(q,1,true) or row.title and row.title:lower():find(q,1,true)
-@@ -475,12 +478,12 @@
-         b:SetPoint("TOPLEFT",f,"TOPLEFT",x,-65);b:SetWidth(w);return b
-     end
-     f.role=pick(15,112);f.class=pick(135,133)
--    menu(f.role,function()return roles end,function()return role end,function(k)role=k;f.offset=1 end)
-+    menu(f.role,function()return roles end,function()return role end,function(k)if role~=k then f.classChoiceRole=nil end;role=k;f.offset=1 end)
-     menu(f.class,function()
-         local options={}
-         for _,k in ipairs(f.allowed) do options[#options+1]={k,k=="ALL" and "All classes" or className(k)} end
-         return options
--    end,function()return class end,function(k)class=k;f.offset=1 end)
-+    end,function()return class end,function(k)class=k;f.classChoiceRole=k~="ALL" and role or nil;f.offset=1 end)
-     f.search=CreateFrame("EditBox",nil,f,"SearchBoxTemplate")
-     f.search:SetSize(240,20);f.search:SetPoint("TOPLEFT",f,"TOPLEFT",274,-67)
-     f.search:SetAutoFocus(false);f.search:SetMaxLetters(80)
-@@ -496,7 +499,7 @@
-     for i,spec in ipairs(roleTotals) do
-         local key,labelText=spec[1],spec[2]
-         local b=button(labelText,114,117+(i-1)*120,-101,function()
--            role=role==key and "ALL" or key;f.offset=1;repaint(false)
-+            f.classChoiceRole=nil;role=role==key and "ALL" or key;f.offset=1;repaint(false)
-         end)
-         f.buttons[key]={button=b,label=labelText}
-     end
-@@ -560,7 +563,8 @@
-         searching=not public(s) or s==true
-         failed=not public(f) or f==true
-     end
--    local key=(cat and tostring(cat) or "none")..":"..role..":"..class..":"..query..":"..tostring(inZone)
-+    local keepClass=f.classChoiceRole==role and class~="ALL"
-+    local key=(cat and tostring(cat) or "none")..":"..role..":"..class..":"..query..":"..tostring(inZone)..":"..tostring(keepClass)
-     local mode=not browse and "Open Browse in WoW Group Finder."
-         or not cat and "Select Dungeons or Raids in WoW Group Finder."
-         or searching and "Waiting for WoW to finish searching."
-@@ -580,14 +584,27 @@
-             f.cacheKey,f.cache=nil,nil
-         end
-         if f.cacheKey~=key or not f.cache then
--            rows,allowed,_,why,valid,totals,zoneUnavailable=filterEvidence(e.data,role,class,query,false)
-+            rows,allowed,_,why,valid,totals,zoneUnavailable=filterEvidence(e.data,role,class,query,false,keepClass)
-             class=valid or class
-+            if class=="ALL" then f.classChoiceRole=nil end
-             f.cacheKey=key;f.cache={rows,allowed,why,totals,zoneUnavailable}
-         else
-             local c=f.cache;rows,allowed,why,totals,zoneUnavailable=c[1],c[2],c[3],c[4],c[5]
-         end
-     else f.cacheKey,f.cache,f.evidence=nil,nil,nil end
-     f.allowed=allowed or {"ALL"}
-+    if keepClass then
-+        local available=false
-+        for _,k in ipairs(f.allowed) do if k==class then available=true;break end end
-+        if not available then
-+            -- The selected radio remains available even during a no-data redraw.
-+            -- Copy choices so result cache and public snapshot remain untouched.
-+            local choices={}
-+            for i,k in ipairs(f.allowed) do choices[i]=k end
-+            choices[#choices+1]=class
-+            f.allowed=choices
-+        end
-+    end
-     -- Menu descriptions depend on choices and selection, not query text,
-     -- page position, or listing titles. Keep an open menu stable while typing.
-     if f.menuRole~=role then
+ AT.OnHunterAmmoPreviewChanged=refreshPanel
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2129
-+## Version: 1.5.2130
+-## Version: 1.5.2130
++## Version: 1.5.2132
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
