@@ -306,6 +306,45 @@ local function rememberSecondaryTaxiBoard(result,root,origin,state)
         forward=api.GetWorldPosFromMapPos,has=api.HasUserWaypoint,rawReader=AT.GetNativeUserWaypoint,
         body=UnitPosition,taxi=taxi,all=taxi.GetAllTaxiNodes,directory=taxi.GetTaxiNodesForMap}
 end
+-- Freeze only positive directed records when the shipped data has loaded.
+-- The active board still has to prove every slot and hop independently.
+local stormwindSamples
+local function rememberStormwindSamples()
+    local build=field(AT.ForeverTaxiPooled,"71542")
+    local rows=field(build,2)
+    if type(rows)~="table" then return end
+    local samples={pool=AT.ForeverTaxiPooled,build=build,rows=rows}
+    local count=0
+    for land,row in pairs(rows) do
+        count=count+1
+        if count>MAX_LANDS then return end
+        local chain,rides=field(row,"chain"),field(row,"rides")
+        if positiveID(land) and field(row,"pooled")==true and positiveID(rides)
+            and type(chain)=="string" and #chain>0 and #chain<=1024 then
+            samples[land]={row=row,chain=chain,rides=rides}
+        end
+    end
+    return samples
+end
+local function stormwindBoardReaders()
+    local function readers(...)
+        local t={...}
+        for i=1,select("#",...) do
+            if not ordinary(t[i]) or t[i]==nil or i>4 and type(t[i])~="function" then return end
+        end
+        return t
+    end
+    return readers(C_Map,C_TaxiMap,TaxiFrame,AT.db,AT.GetNativeUserWaypoint,AT.GetSelectedUserWaypoint,
+        AT.GetSignedOverviewPinEpoch,AT.GetWalkingNavigationID,AT.GetQuestRouteStatus,
+        C_Map.GetMapInfo,C_Map.GetBestMapForUnit,C_Map.GetPlayerMapPosition,
+        C_Map.GetWorldPosFromMapPos,C_Map.GetMapPosFromWorldPos,C_TaxiMap.GetAllTaxiNodes,
+        C_TaxiMap.GetTaxiNodesForMap,UnitPosition,UnitFactionGroup,NumTaxiNodes,TaxiNodeName,
+        TaxiNodeGetType,GetNumRoutes,TaxiGetNodeSlot,AT.IsFactionWalkSegmentSafe,GetBuildInfo,
+        C_Map.GetUserWaypoint,C_Map.HasUserWaypoint,C_Map.GetMapWorldSize,C_Map.IsCityMap,AT.GetWalkingTravelSuspension,
+        C_Map.GetMapInfoAtPosition,CreateVector2D,IsIndoors,IsInInstance,IsFlying,IsSwimming,IsFalling,
+        UnitOnTaxi,InCombatLockdown,UnitInVehicle,UnitIsDeadOrGhost,TaxiFrame.IsVisible,issecretvalue,
+        AT.IsKnownCrossingCapital,AT.GetTravelAdvicePoints)
+end
 local function capture()
     liveBoard=nil
     if not transitEnabled() then return false end
@@ -406,7 +445,9 @@ local function capture()
                     local _,epoch=safe(AT.GetSignedOverviewPinEpoch)
                     manualBoardOpening={generation=openGeneration,id=result.id,character=AT.char,
                         map=pin.map,x=pin.x,y=pin.y,world=world,bodyZ=z,bodyX=X,bodyY=Y,
-                        terminalEpoch=not scoped and num(epoch) and epoch or nil,openScope=scoped or nil}
+                        terminalEpoch=not scoped and num(epoch) and epoch or nil,openScope=scoped or nil,
+                        swReaders=stormwindSamples and not scoped and result.id==2 and result.map==1415
+                            and buildEpoch()=="71542" and safe(stormwindBoardReaders) or nil}
                 end
             end
         end
@@ -418,6 +459,10 @@ local function capture()
 end
 
 function AT.InitFlightRoutes()
+    -- Transit.lua initializes once before ForeverTaxiMeasured.lua is loaded.
+    if stormwindSamples==nil and type(AT.ForeverTaxiPooled)=="table" then
+        stormwindSamples=safe(rememberStormwindSamples) or false
+    end
     if not transitEnabled() then
         if watching then
             watching=false
@@ -3381,6 +3426,152 @@ function AT.ReadReadyQuestFlightCue(quest)
     return t
 end
 
+-- Only the open native board can sponsor this Stormwind pin cue.
+-- No authority for ferries, walking, off-board advice or travel time.
+local function stormwindBoardCue()
+    local receipt,board,m,api,view=manualBoardOpening,liveBoard,C_Map,C_TaxiMap,TaxiFrame
+    if not receipt or not board or not open or board.id~=2 or board.map~=1415 or board.build~="71542"
+        or board.faction~="Alliance" or receipt.id~=2 or receipt.world~=0 or receipt.openScope
+        or not receipt.swReaders or not (m and api and view and AT.char and AT.db)
+        or not positiveID(receipt.map) or receipt.map==1453 or not stormwindSamples then return end
+    local owner,epoch=AT.GetSignedOverviewPinEpoch()
+    local function record(land)
+        local pool=stormwindSamples
+        local sample=pool[land]
+        if not sample or not rawequal(AT.ForeverTaxiPooled,pool.pool)
+            or not rawequal(field(pool.pool,board.build),pool.build)
+            or not rawequal(field(pool.build,board.id),pool.rows)
+            or not rawequal(field(pool.rows,land),sample.row)
+            or field(sample.row,"chain")~=sample.chain or field(sample.row,"pooled")~=true
+            or field(sample.row,"rides")~=sample.rides then return end
+        return sample.chain
+    end
+    local function zone(id)
+        local info=m.GetMapInfo(id)
+        local flags,name=field(info,"flags"),field(info,"name")
+        if field(info,"mapID")~=id or field(info,"mapType")~=3 or field(info,"parentMapID")~=1415
+            or type(name)~="string" or name=="" or not num(flags) or flags<0 or flags>=2^22
+            or flags%1~=0 or math.floor(flags/128)%2~=0 then return end
+        local city=m.IsCityMap(id)
+        local width,height=m.GetMapWorldSize(id)
+        if not num(width) or not num(height) or width<=0 or height<=0 then return end
+        if id~=1453 then
+            return ordinary(city) and city==false and math.floor(flags/1048576)%2==0
+                and AT.IsKnownCrossingCapital(id)==false
+        end
+        local w,x,y=fromMap(id,{x=.42,y=.44})
+        return ordinary(city) and type(city)=="boolean" and (flags==0 or city and math.floor(flags/1048576)%2==1)
+            and w==0 and num(width) and num(height) and math.abs(width-1737.504)<=.08 and math.abs(height-1158.34)<=.08
+            and math.abs(x+.44*height+7995.83)<=.08 and math.abs(y+.42*width-1722.92)<=.08
+    end
+    -- Both points must independently hit the actual Zone on its parent.
+    -- A rectangle overlap, a matching name or a timing sample cannot do this.
+    local function contains(point)
+        local w,x,y=fromMap(point.map,point)
+        if w~=0 or x==0 and y==0 then return end
+        for _,map in ipairs({1415,receipt.map}) do
+            local id,v=m.GetMapPosFromWorldPos(w,CreateVector2D(x,y),map)
+            local a,b=coordinates(v)
+            if not positiveID(id) or id~=map or not a or a<=0 or a>=1 or b<=0 or b>=1 then return end
+            local p={map=id,x=a,y=b}
+            local W,X,Y=fromMap(id,p)
+            if W~=w or (X-x)^2+(Y-y)^2>.10^2 then return end
+            if map==1415 then
+                local hit=m.GetMapInfoAtPosition(map,a,b)
+                if field(hit,"mapID")~=receipt.map or field(hit,"mapType")~=3
+                    or field(hit,"parentMapID")~=1415 then return end
+            elseif AT.IsFactionWalkSegmentSafe(p,p)~=true then return end
+        end
+        return x,y
+    end
+    local function current()
+        local version,build=GetBuildInfo()
+        if not open or not rawequal(receipt,manualBoardOpening) or receipt.generation~=openGeneration
+            or not rawequal(board,liveBoard) or board.generation~=openGeneration
+            or not rawequal(receipt.character,AT.char) or not rawequal(board.character,AT.char)
+            or not transitEnabled() or not taxiFlag(view.IsVisible,true,view) or not rawequal(taxiCue:GetParent(),view)
+            or not ordinary(version) or version~="1.60.1" or not ordinary(build) or (build~="71542" and build~=71542)
+            or not taxiFlag(UnitFactionGroup,"Alliance","player") or AT.char.townServicePin
+            or OpenMap~=nil or OpenMapAPI~=nil or MapWiseAPI~=nil
+            or not taxiFlag(m.GetBestMapForUnit,1453,"player") or AT.GetWalkingTravelSuspension()
+            or AT.GetQuestRouteStatus()~="provider_missing" then return end
+        local list=stormwindBoardReaders()
+        if not list then return end
+        for k,v in pairs(receipt.swReaders) do if not rawequal(v,list[k]) then return end end
+        local world,x,y,z=taxiGroundPose()
+        local parent=m.GetMapInfo(1415)
+        if world~=0 or math.abs(z-receipt.bodyZ)>3 or (x-receipt.bodyX)^2+(y-receipt.bodyY)^2>40^2
+            or field(parent,"mapID")~=1415 or field(parent,"mapType")~=2
+            or not zone(1453) or not zone(receipt.map) then return end
+        local raw=rawTaxiPin()
+        local point,external,chart=AT.GetSelectedUserWaypoint()
+        local active,e=AT.GetSignedOverviewPinEpoch()
+        local p=owner and owner.placement
+        if not p or not rawequal(active,owner) or not num(epoch) or epoch<=0 or e~=epoch
+            or receipt.terminalEpoch~=epoch or owner.epoch~=epoch or not rawequal(owner.owner,AT.char)
+            or not rawequal(owner.maps,m) or not rawequal(owner.get,m.GetUserWaypoint)
+            or not rawequal(owner.has,m.HasUserWaypoint) or external~=nil or chart~=receipt.map
+            or not raw or not checkedPoint(point) or raw.map~=chart or point.map~=chart or p.map~=chart
+            or p.x~=raw.x or p.y~=raw.y or point.x~=raw.x or point.y~=raw.y
+            or raw.x~=receipt.x or raw.y~=receipt.y then return end
+        local u,v=coordinates(m.GetPlayerMapPosition(1453,"player"))
+        local origin={map=1453,x=u,y=v}
+        local function check(a)
+            local w,X,Y=fromMap(a.map,a)
+            if w~=0 or AT.IsFactionWalkSegmentSafe(a,a)~=true then return end
+            local id,pos=m.GetMapPosFromWorldPos(0,CreateVector2D(X,Y),a.map)
+            local i,j=coordinates(pos)
+            if not i or id~=a.map or math.abs(i-a.x)>.00001 or math.abs(j-a.y)>.00001 then return end
+            return X,Y
+        end
+        if not u then return end
+        local X,Y=check(origin)
+        if X and (x-X)^2+(y-Y)^2<=.10^2 and math.abs(X+7995.83+1158.34*v)<=.12
+            and math.abs(Y-1722.92+1737.504*u)<=.12 and check(raw) then return origin,raw end
+    end
+    local origin,goal=current()
+    if not origin then return end
+    local faction=Enum and Enum.FlightPathFaction
+    if not faction or not num(faction.Alliance) or not num(faction.Horde) or not num(faction.Neutral)
+        or faction.Alliance==faction.Horde or faction.Alliance==faction.Neutral or faction.Horde==faction.Neutral then return end
+    local snapshot=currentTaxiSnapshot()
+    if not snapshot or snapshot.alternate or snapshot.map~=1415 or snapshot.board~=2 then return end
+    local choice=flightAdvice(origin,goal,true,snapshot)
+    if not choice or choice.stage~="choose_flight" or choice.board.id~=board.id then return end
+    local land=choice.land.id
+    local expected=record(land)
+    if not expected
+        or not freshLandingMatches(1415,snapshot.nodes[2],choice.board)
+        or not freshLandingMatches(1415,snapshot.nodes[land],choice.land)
+        or (distance(origin,choice.board) or math.huge)>40 then return end
+    local gx,gy=contains(goal)
+    local lx,ly=contains(choice.land)
+    if not gx or not lx or (gx-lx)^2+(gy-ly)^2>100^2 then return end
+    local chain=liveFlightChain(board.id,land,snapshot)
+    if not chain or table.concat(chain,">")~=expected then return end
+    local directory,duplicates=discovered(1415,true,1024)
+    local via,seen={},{}
+    for i,id in ipairs(chain) do
+        local node,row=directory[id],snapshot.nodes[id]
+        if seen[id] or not node or not duplicates or duplicates[id] or not freshLandingMatches(1415,row,node)
+            or field(row,"isMapLayerTransition")~=false or i>1 and not liveTaxiReachable(snapshot,id)
+            or not taxiFlag(TaxiNodeName,node.name,snapshot.slots[id]) then return end
+        seen[id]=true
+        if i>1 and i<#chain then via[#via+1]=node.name end
+    end
+    local button=liveLandingButton(choice.land,snapshot)
+    if not button or not taxiFlag(button.IsEnabled,true,button) then return end
+    local again=liveFlightChain(board.id,land,snapshot)
+    if not again or table.concat(again,">")~=expected or not rawequal(button,liveLandingButton(choice.land,snapshot))
+        or not taxiFlag(button.IsEnabled,true,button) then return end
+    local G,H=contains(goal)
+    local L,M=contains(choice.land)
+    if G~=gx or H~=gy or L~=lx or M~=ly or not current() or record(land)~=expected then return end
+    local transfer=#via>0 and " via "..table.concat(via,", ") or ""
+    if #transfer>120 then transfer=" ("..(#chain-1).." legs)" end
+    return "Flight option: "..directory[land].name..transfer..". Walking route unavailable.",button
+end
+
 local function updateTaxiCue()
     local prior=readyQuestFlight
     if prior then
@@ -3392,8 +3583,20 @@ local function updateTaxiCue()
     taxiMark:Hide()
     if not transitEnabled() or not open or not liveBoard or safe(InCombatLockdown)==true then return syncManualTaxiCue() end
     local quest,kind=safe(AT.GetWalkingNavigationID or AT.GetQuestNavigationID)
-    local origin,goal=safe(AT.GetTravelAdvicePoints,quest,kind)
-    if not origin or not goal then return syncManualTaxiCue() end
+    local ok,origin,goal=pcall(AT.GetTravelAdvicePoints,quest,kind)
+    if not ok or not origin or not goal then
+        syncManualTaxiCue()
+        if ok and origin==nil and goal==nil and quest==-1 and kind=="waypoint" then
+            local text,button=safe(stormwindBoardCue)
+            if text and button then
+                taxiMark:ClearAllPoints()
+                taxiMark:SetPoint("BOTTOM",button,"TOP",0,1)
+                taxiText:SetText(text)
+                taxiMark:Show()
+            end
+        end
+        return
+    end
     if kind~="waypoint" and kind~="guide" and safe(AT.GetFerryRouteAdvice,origin,goal,quest) then return syncManualTaxiCue() end
     local snapshot=currentTaxiSnapshot()
     local flight=flightAdvice(origin,goal,true,snapshot)
