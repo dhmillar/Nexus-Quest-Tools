@@ -438,11 +438,18 @@ local function knownBrowse()
     local cat,raid=browseCategory(browse)
     return browse,cat,raid
 end
+local function active()
+    return enabled() and panel and panel:IsShown()
+end
 local function menu(button,options,getter,setter)
     button:SetupMenu(function(_,root)
+        local session=button.session
         for _,pair in ipairs(options()) do
             local k,label=pair[1],pair[2]
-            root:CreateRadio(label,function() return getter()==k end,function() setter(k);repaint(false) end)
+            root:CreateRadio(label,function() return getter()==k end,function()
+                if session~=button.session or not active() then return end
+                setter(k);repaint(false)
+            end)
         end
     end)
 end
@@ -461,16 +468,17 @@ local function makePanel()
     end
     local function button(name,width,x,y,fn)
         local b=CreateFrame("Button",nil,f,"UIPanelButtonTemplate")
-        b:SetSize(width,22);b:SetPoint("TOPLEFT",f,"TOPLEFT",x,y);b:SetText(name);b:SetScript("OnClick",fn)
+        b:SetSize(width,22);b:SetPoint("TOPLEFT",f,"TOPLEFT",x,y);b:SetText(name)
+        b:SetScript("OnClick",function() if active() then fn() end end)
         return b
     end
     local title=label("GameFontNormalLarge",16,-15);title:SetText("NQT  /  Group Finder Filters")
     local drag=CreateFrame("Frame",nil,f)
     drag:SetPoint("TOPLEFT",f,"TOPLEFT",0,0);drag:SetSize(479,37);drag:EnableMouse(true);drag:RegisterForDrag("LeftButton")
-    drag:SetScript("OnDragStart",function()f:StartMoving()end);drag:SetScript("OnDragStop",function()f:StopMovingOrSizing()end)
+    drag:SetScript("OnDragStart",function()if active() then f:StartMoving() end end);drag:SetScript("OnDragStop",function()f:StopMovingOrSizing()end)
     local close=CreateFrame("Button",nil,f,"UIPanelCloseButton")
     close:SetPoint("TOPRIGHT",f,"TOPRIGHT",-4,-4)
-    close:SetScript("OnClick",function() f.dismissed=true;f.manual=nil;f:Hide() end)
+    close:SetScript("OnClick",function() if not active() then return end;f.dismissed=true;f.manual=nil;f:Hide() end)
     f.subtitle=label("GameFontHighlightSmall",16,-41)
     f.subtitle:SetWidth(490);f.subtitle:SetWordWrap(false)
     local function pick(x,w)
@@ -488,6 +496,7 @@ local function makePanel()
     f.search:SetSize(240,20);f.search:SetPoint("TOPLEFT",f,"TOPLEFT",274,-67)
     f.search:SetAutoFocus(false);f.search:SetMaxLetters(80)
     f.search:HookScript("OnTextChanged",function(self)
+        if not active() then return end
         query=clean(call(self.GetText,self),80) or "";f.offset=1;repaint(false)
     end)
     f.search:HookScript("OnEnterPressed",function(self)self:ClearFocus()end)
@@ -495,7 +504,11 @@ local function makePanel()
     zone:SetSize(20,20);zone:SetPoint("TOPLEFT",f,"TOPLEFT",15,-102)
     zone:SetHitRectInsets(0,-50,0,0);zone:SetChecked(inZone)
     local scope=label("GameFontHighlightSmall",37,-107);scope:SetText("In Zone")
-    zone:SetScript("OnClick",function(self)inZone=self:GetChecked()==true;f.offset=1;repaint(true)end)
+    f.zone=zone
+    zone:SetScript("OnClick",function(self)
+        if not active() then return end
+        inZone=self:GetChecked()==true;f.offset=1;repaint(true)
+    end)
     for i,spec in ipairs(roleTotals) do
         local key,labelText=spec[1],spec[2]
         local b=button(labelText,114,117+(i-1)*120,-101,function()
@@ -504,6 +517,7 @@ local function makePanel()
         f.buttons[key]={button=b,label=labelText}
     end
     local function shift(delta)
+        if not active() then return end
         f.offset=math.max(1,f.offset+delta);repaint(false)
     end
     f:SetScript("OnMouseWheel",function(_,delta)shift(delta>0 and -1 or 1)end)
@@ -520,7 +534,7 @@ local function makePanel()
         b.caption,b.activity=name,activity
         b:SetScript("OnClick",function(self)
             local entry=self.entry
-            if entry then
+            if entry and active() then
                 if f.selected==entry.id then f.selected=nil else f.selected=entry.id end
                 repaint(false)
             end
@@ -683,30 +697,48 @@ local function observe(force)
         if force or changed or stateChanged or not shown then repaint(true) end
     else f:Hide() end
 end
+local enableHint="Select Enable LFG Filters in NQT Settings under General."
 function AT.OpenDungeonFinderTools()
-    if not enabled() then AT.Say("Enable Dungeon Finder Tools in NQT Settings first.");return end
+    if not enabled() then AT.Say(enableHint);return end
     if not panel then panel=makePanel() end
     panel.dismissed,panel.manual=nil,true
     panel:Show();observe(true)
 end
+local clock,dirty=0,false
 function AT.RefreshDungeonFinderTools()
     if not enabled() then
-        if panel then panel:Hide();panel.cache,panel.evidence,panel.manual,panel.wasNative,panel.observedCategory,panel.dismissed=nil,nil,nil,nil,nil,nil end
-        if watch then watch:Hide() end
+        if watch and watch:IsShown() then
+            watch:Hide()
+            watch:UnregisterAllEvents()
+        end
+        clock,dirty,lastBrowseCategory=0,false,nil
+        local f=panel
+        if f and not f.paused then
+            f.paused=true
+            f:Hide()
+            -- Retain choices only. A listing ID can be reused by a new search.
+            f.offset,f.selected,f.cache,f.cacheKey,f.evidence=1,nil,nil,nil,nil
+            f.manual,f.wasNative,f.observedCategory,f.dismissed,f.nativeState=nil,nil,nil,nil,nil
+            f.ready.entry=nil;f.ready:SetEnabled(false)
+            for _,row in ipairs(f.rows) do row.entry=nil;row:Hide() end
+            for _,button in ipairs({f.role,f.class}) do
+                button.session={}
+                call(button.CloseMenu,button)
+            end
+            f.menuRole,f.menuClass=nil,nil
+        end
         return
     end
     if not watch then
         watch=CreateFrame("Frame",nil,UIParent)
-        for _,event in ipairs({"LFG_LIST_SEARCH_RESULTS_RECEIVED","LFG_LIST_SEARCH_FAILED","LFG_LIST_SEARCH_RESULT_UPDATED","LFG_LIST_ACTIVE_ENTRY_UPDATE",
-                "ZONE_CHANGED","ZONE_CHANGED_NEW_AREA","PLAYER_ENTERING_WORLD"}) do
-            pcall(watch.RegisterEvent,watch,event)
-        end
-        local clock,dirty=0,true
+        watch:Hide()
         watch:SetScript("OnEvent",function()
+            if not enabled() then return end
             dirty=true
             if panel then panel.evidence,panel.cache,panel.cacheKey=nil,nil,nil end
         end)
         watch:SetScript("OnUpdate",function(_,dt)
+            if not enabled() then return end
             clock=clock+dt
             if clock>=.25 then
                 clock=0
@@ -714,7 +746,20 @@ function AT.RefreshDungeonFinderTools()
             end
         end)
     end
-    watch:Show();observe(true)
+    if not watch:IsShown() then
+        for _,event in ipairs({"LFG_LIST_SEARCH_RESULTS_RECEIVED","LFG_LIST_SEARCH_FAILED","LFG_LIST_SEARCH_RESULT_UPDATED","LFG_LIST_ACTIVE_ENTRY_UPDATE",
+                "ZONE_CHANGED","ZONE_CHANGED_NEW_AREA","PLAYER_ENTERING_WORLD"}) do
+            pcall(watch.RegisterEvent,watch,event)
+        end
+        watch:Show()
+    end
+    if panel and panel.paused then
+        panel.paused=nil
+        panel.zone:SetChecked(inZone)
+        if panel.search:GetText()~=query then panel.search:SetText(query) end
+    end
+    clock,dirty=0,false
+    observe(true)
 end
 function AT.InitDungeonFinderTools()
     if initialized then return end
@@ -722,7 +767,7 @@ function AT.InitDungeonFinderTools()
     if SlashCmdList then
         SLASH_NQTLFGZONE1="/nqtlfgzone"
         SlashCmdList.NQTLFGZONE=function()
-            if not enabled() then AT.Say("Enable Dungeon Finder Tools first.");return end
+            if not enabled() then AT.Say(enableHint);return end
             local stats=shownZoneReport()
             AT.Say(("Group Finder: %d local, %d elsewhere, %d without a location."):format(stats.same,stats.other,stats.missing))
         end

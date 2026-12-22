@@ -391,6 +391,11 @@ local function buildPanel()
                 refreshPanel()
                 return
             end
+            if key == "dungeonFinderTools" then
+                if AT.RefreshDungeonFinderTools then AT.RefreshDungeonFinderTools() end
+                refreshPanel()
+                return
+            end
             if key == "flightTimerEnabled" then
                 AT.RefreshFlightTimer(true)
                 refreshPanel()
@@ -786,8 +791,9 @@ local function buildPanel()
         "Snap Nearby Services flush to the nearest edge, or both edges when dragged to a corner. Expanded and minimized positions are saved separately.")
 
 
-    option(finder,"dungeonFinderTools","Enable Dungeon Finder Tools",-2,
-        "Show NQT's separate filters beside WoW Group Finder for Dungeons and Raids.")
+    option(general,"dungeonFinderTools","Enable LFG Filters",-257,
+        "Show NQT's role, class, search and zone filters beside Group Finder for dungeons and raids. Turn off to use Blizzard's results alone.",310,220)
+    makeText(finder,"GameFontHighlightSmall",-2,"Turn LFG filters on or off in General.")
     setupButton(finder,"Open Dungeon Finder Filters",226,22,-39,function()
         if AT.OpenDungeonFinderTools then AT.OpenDungeonFinderTools() end
     end,false,"Open the filter panel. Start and refresh searches in WoW's own Group Finder.")
