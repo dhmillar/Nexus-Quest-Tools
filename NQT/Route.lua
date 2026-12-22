@@ -3877,6 +3877,27 @@ local swNotice={
     existing={SUPER_TRACKING_CHANGED=true,SUPER_TRACKING_PATH_UPDATED=true,
         QUEST_WATCH_UPDATE=true,QUEST_WATCH_LIST_CHANGED=true,WAYPOINT_UPDATE=true},
 }
+-- Boarding can begin and end between two ordinary route samples.
+-- Retire the old trim immediately. Only the usual planner may draw again.
+function swNotice.watchBoarding(on)
+    if not observer or (swNotice.boarding==true)==on then return end
+    swNotice.boarding=on
+    local change=on and observer.RegisterEvent or observer.UnregisterEvent
+    call(change,observer,"PLAYER_CONTROL_LOST")
+    if not watchingVehicleExit then call(change,observer,"UNIT_ENTERED_VEHICLE") end
+end
+function swNotice.board(event,unit)
+    if not (swNotice.boarding and routeStatus=="routed" and currentPath and currentPath.sw71542
+        and mapRoute and rawequal(currentPath,mapRoute.path)) then return end
+    local taxi=event=="PLAYER_CONTROL_LOST"
+    if not taxi and not (ordinary(unit) and unit=="player") then return end
+    local riding
+    if taxi then riding=call(UnitOnTaxi,"player") else riding=call(UnitInVehicle,"player") end
+    if not ordinary(riding) or riding~=true then return end
+    AT.WithdrawSW71542(false,true)
+    lastWalkAt,lastWalkMap,metadata,arrival=nil,nil,nil,nil
+    call(AT.CancelQuestWalking)
+end
 function swNotice.inScope()
     if scopeWaypoint or exteriorWake or not AT.db then return false end
     if currentPath and currentPath.sw71542 and selectionSource=="selected" then return true end
@@ -4425,6 +4446,8 @@ refresh=function(periodic,diagnostic)
         hide()
         call(AT.HideWorldQuestRoute,"no walking geometry")
     end
+    swNotice.watchBoarding(routeStatus=="routed" and currentPath and currentPath.sw71542
+        and mapRoute and rawequal(mapRoute.path,currentPath) or false)
     if perf then AT.PerfEnd("Quest route",perf) end
     refreshing=nil
     call(AT.UpdateVisibleRouteModeLease,periodic==true and mapRoute or nil,padOpenWake.stockChartProof)
@@ -4439,6 +4462,7 @@ local function wantRoute()
 end
 
 stopRoute=function()
+    swNotice.watchBoarding(false)
     if AT.RevokeSW71542 then AT.RevokeSW71542() end
     watchedSwitch.emptyCredit=nil
     watchedSwitch.pending,watchedSwitch.wake,watchedSwitch.list=nil,nil,nil
@@ -5848,13 +5872,14 @@ function AT.GetOnDemandGpsStatus()
     return status,quest,details,source,build
 end
 
-function AT.WithdrawSW71542(questChanged)
+function AT.WithdrawSW71542(questChanged,boarding)
+    swNotice.watchBoarding(false)
     if currentPath and currentPath.sw71542 then
         painted,mapRoute,currentPath,travelDetail=nil,nil,nil,nil
-        routeStatus,distanceSource=questChanged and "sw_stale" or "sw_pin",nil
+        routeStatus,distanceSource=boarding and "not_walking" or questChanged and "sw_stale" or "sw_pin",nil
         if meter then meter:Hide() end
         hide()
-        call(AT.HideWorldQuestRoute,questChanged and "quest target changed" or "waypoint changed")
+        call(AT.HideWorldQuestRoute,boarding and "travel in progress" or questChanged and "quest target changed" or "waypoint changed")
     end
 end
 
@@ -6021,6 +6046,9 @@ function AT.InitQuestRoute()
     local function onEvent(_,event,questID,nextMap)
         if event=="ADDON_LOADED" or event=="PLAYER_ENTERING_WORLD" then return selectedTaxiEvents.frameReady() end
         local sw=selectedTaxiEvents.sw
+        if event=="PLAYER_CONTROL_LOST" or event=="UNIT_ENTERED_VEHICLE" and sw.boarding then
+            return sw.board(event,questID)
+        end
         if sw.extra[event] and not sw.active then return end
         local plainSwitch=(event=="SUPER_TRACKING_CHANGED" or event=="SUPER_TRACKING_PATH_UPDATED")
             and ordinary(questID) and questID==nil and ordinary(nextMap) and nextMap==nil
