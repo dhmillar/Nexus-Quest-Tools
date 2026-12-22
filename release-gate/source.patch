@@ -1,244 +1,166 @@
---- a/NQT/JourneyRecommendations.lua
-+++ b/NQT/JourneyRecommendations.lua
-@@ -90,8 +90,15 @@
-       elseif not reason and not primary[action] then reason=action=="locked" and "prerequisite" or "unconfirmed" end
-       local r=routeProof(s,q.id,action)
-       local xpConfirmed=number(q.exactXP) and q.exactXP>=0
--      local xp=xpConfirmed and scoreN(q.exactXP,250000) or scoreN(q.estimatedXP,250000)
--      local relative=scoreN(q.potential,250000)
-+      local estimate,relative=q.estimatedXP,q.potential
-+      -- Match Top 10 for outdoor starts. The legacy conversion ratio
-+      -- can depend on unrelated held rewards. Missing stays unknown.
-+      if action=="pick_up" and p.kind=="zone" and q.levelingForecast==true
-+       and number(relative) and relative>0 then
-+       estimate,relative=q.levelingEstimatedXP,q.levelingPotential
-+      end
-+      local xp=xpConfirmed and scoreN(q.exactXP,250000) or scoreN(estimate,250000)
-+      relative=scoreN(relative,250000)
-       if q.lowXP then xp,xpConfirmed,relative=0,false,0 end
-       local localArea=here~=nil and placeID==here or here==nil and world~=nil and p.map==world
-       local work=math.max(1,scoreN(q.work,500))
---- a/NQT/Quests.lua
-+++ b/NQT/Quests.lua
-@@ -1100,13 +1100,14 @@
-     if not manualWasReady then return AT.GetExplicitStockHUDTravelProof(id) end
+--- a/NQT/LevelGuideQuestSearchData.lua
++++ b/NQT/LevelGuideQuestSearchData.lua
+@@ -753,7 +753,7 @@
+         factionLabel=identity and identity[1]==x.title and identity[2] or nil, variantLabel=x.source=="catalog" and AT.GetQuestCatalogVariantLabel(x.id,x.title) or nil}
  end
- 
--function AT.FocusQuestFromWorldMap(id,stockProof)
-+do
-+local function focusFromMap(id,stockProof,guide)
-     if not manualEligible(id,true) then return false end
-     runtime.stockHUDInk=isType(stockProof,"function") and stockProof or nil
-     retireCrossWalkForManual(id)
-     restoreMapQuestOnce=id
-     local unchanged=manualHUDQuest==id and manualFromMap==true and AT.GetQuestHUDManualFocus()
--    if not unchanged then manualHUDQuest,manualWasReady,manualFromMap=id,completed(id),true end
-+    if not unchanged then manualHUDQuest,manualWasReady,manualFromMap=id,completed(id),guide or true end
-     local releasedPickup=call(AT.ReleaseLevelGuideJourneyPickup)==true
-     -- A repeat native click may have toggled this same quest off. Reapply
-     -- this explicit user action once, not on every tracking refresh.
-@@ -1115,6 +1116,57 @@
-     if AT.RefreshQuestRoute then AT.RefreshQuestRoute() end
-     if releasedPickup and AT.RefreshWorldRoute then AT.RefreshWorldRoute() end
-     return true
-+end
-+
-+function AT.FocusQuestFromWorldMap(id,stockProof)
-+    return focusFromMap(id,stockProof)
-+end
-+-- Only Level Guide receives this click handler. Ordinary manual focus,
-+-- OpenMap, a restored selection or a repeated map click cannot mint it.
-+local mapFocus=AT.FocusQuestFromWorldMap
-+function AT.TakeGuideObjectiveFocus()
-+    AT.TakeGuideObjectiveFocus=nil
-+    return function(id)
-+        if not rawequal(mapFocus,AT.FocusQuestFromWorldMap) then return false end
-+        local guide
-+        local version,build=call(GetBuildInfo)
-+        if version=="1.60.1" and (build=="71542" or build==71542)
-+            and call(M and M.GetBestMapForUnit,"player")==1453 then
-+            local owner,epoch=call(AT.GetSignedOverviewPinEpoch)
-+            local selected=getSuper()
-+            local auto=selected==id and ownedSuper==id and focus==id and AT.db and AT.db.autoFocus==true
-+            local nav,kind=call(AT.GetQuestNavigationID)
-+            if owner==nil and finite(epoch) and call(M.HasUserWaypoint)==false and S and Q
-+                and (selected==0 and nav==nil or auto and nav==id and kind=="nearby") then
-+                guide={id=id,epoch=epoch,char=AT.char,db=AT.db,nonce={},
-+                    selected=S.GetSuperTrackedQuestID,tracking=S.IsSuperTrackingQuest,
-+                    goal=Q.GetNextWaypoint,point=Q.GetNextWaypointForMap,objectives=Q.GetQuestObjectives}
+ local searchSnapshotValid,searchListProgress,searchEarnedLedger
+-function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantXP)
++function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantXP,checkVisible)
+     local c=build()
+     if not plain(query) or type(query)~="string" then query="" end
+     local input=query:sub(1,160):gsub("^%s+",""):gsub("%s+$","")
+@@ -900,6 +900,27 @@
+     local recorded=rewardRows and countProgress and searchEarnedLedger(snapshot.owner,snapshot.guid)
+     local paidCandidates
+     if countProgress then
++        -- An otherwise readable bulk packet can omit a completed quest.
++        -- Check only a whole small visible primary filter, never the catalog
++        -- or passive dungeon associations. Keep native bulk evidence intact.
++        local focused=evidenceAvailable and snapshot.typedOpenLog==true and input~="" and offset==0
++            and total>0 and total<=8 and total==primaryTotal and #found==total and call(checkVisible)==true
++        if focused then
++            local api=C_QuestLog
++            for _,row in ipairs(found) do
++                local q=row.id
++                if row.source=="catalog" and not (snapshot.logged[q] or snapshot.completed[q] or snapshot.status[q]
++                    or field(snapshot.hiddenLogged,q) or field(field(snapshot.owner,"levelGuideTurnIns"),q)) then
++                    local flag=call(api and api.IsQuestFlaggedCompleted,q)
++                    if flag~=true and call(_G.IsQuestFlaggedCompleted,q)==true then flag=true end
++                    local state="unknown"
++                    if flag==false then state="not_completed"
++                    elseif flag==true and call(api and api.IsOnQuest,q)==false and call(api.IsRepeatableQuest,q)==false
++                        and (not api.IsQuestReplayable or call(api.IsQuestReplayable,q)==false) then state="completed" end
++                    if rawequal(api,C_QuestLog) and searchSnapshotValid(snapshot) then snapshot.status[q]=state end
++                end
 +            end
 +        end
-+        local ok=focusFromMap(id,nil,guide)
-+        if guide and manualFromMap==guide then AT.ReadGuideObjectiveFocus(id) end
-+        return ok
-+    end
-+end
-+-- The manual owner slot already expires on release, removal, replacement
-+-- and disable. Losing native corroboration permanently retires this click.
-+function AT.ReadGuideObjectiveFocus(id)
-+    local r=manualFromMap
-+    if type(r)~="table" or r.id~=id then return end
-+    local owner,epoch=call(AT.GetSignedOverviewPinEpoch)
-+    if manualHUDQuest==id and not manualWasReady and rawequal(r.char,AT.char) and rawequal(r.db,AT.db)
-+        and rawequal(mapFocus,AT.FocusQuestFromWorldMap) and rawequal(M,C_Map)
-+        and rawequal(Q,C_QuestLog) and rawequal(S,C_SuperTrack)
-+        and rawequal(r.selected,S.GetSuperTrackedQuestID) and rawequal(r.tracking,S.IsSuperTrackingQuest)
-+        and rawequal(r.goal,Q.GetNextWaypoint) and rawequal(r.point,Q.GetNextWaypointForMap)
-+        and rawequal(r.objectives,Q.GetQuestObjectives)
-+        and ordinary(owner) and owner==nil and finite(epoch) and epoch==r.epoch
-+        and getSuper()==id and call(S and S.IsSuperTrackingQuest)==true
-+        and call(Q and Q.IsOnQuest,id)==true and call(Q.ReadyForTurnIn,id)==false and call(Q.IsFailed,id)==false
-+        and call(M and M.GetBestMapForUnit,"player")==1453
-+        and manualFromMap==r then return r.nonce end
-+    if manualFromMap==r then manualFromMap=true end
-+end
- end
- 
- -- Stitched OpenMap pins only select Blizzard's quest when already watched.
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -7482,16 +7482,20 @@
-         or not logIdentity(q.id) then return "unavailable" end
-     return journeyNavigation(q,allowAuto)
- end
--local function trackHeld(q,allowAuto)
-+local trackHeld
-+do
-+local guideObjectiveFocus=safe(AT.TakeGuideObjectiveFocus)
-+trackHeld=function(q,allowAuto,objective)
-     if type(q)=="table" and positive(q.id) and (safe(Q and Q.IsFailed,q.id)==true
-         or not logIdentity(q.id,true)) then return false,"unavailable" end
-     local state=heldTrackState(q,allowAuto)
-     if state=="active" then return true,"active" end
-     if state~="available" then return false,state end
--    local success=safe(AT.FocusQuestFromWorldMap,q.id)==true
-+    local success=safe(objective and guideObjectiveFocus or AT.FocusQuestFromWorldMap,q.id)==true
-     if success and guide then selectGuideQuest(guide,q) end
-     if render then render() end
-     return success,success and "active" or "unavailable"
-+end
- end
- local function outdoorForPlayer()
-     local raw=safe(M and M.GetBestMapForUnit,"player")
-@@ -8359,7 +8363,7 @@
-     if action=="active" then return true,"active" end
-     if action~="available" then return false,action end
-     if status=="pick_up" then return AT.TrackLevelGuideGiver(q,true,isDungeon) end
--    return trackHeld(q,true)
-+    return trackHeld(q,true,status=="objectives" and q.status=="In log")
- end
- function AT.GetActiveLevelGuideObject()
-     local g=trackedGiver
-@@ -21024,14 +21028,14 @@
-     -- history request. A positive flag can wake, never itself admit a start.
-     if safe(w.HasFreshLevelingPaidPrerequisiteInput,w,true,scope)==true then return stamp end
- end
---- Stock quest flags can settle after a readable empty local POI batch.
-+-- Stock flags can settle after an empty or confirmed local offer batch.
- -- In that case wait for a real negative for one already-catalogued contact;
- -- a nil getter or history omission cannot supply a new recommendation.
- function AT.PeekLevelingCatalogHistory(w,s,raw,probe)
-     local pending=probe.catalogHistory
-     if pending and pending.stopped then return end
-     local stamp=s.levelingOfferIdentity
--    local scope=s.historyLoaded~=true and s.localStarterReadable==true and s.offerKey==""
-+    local scope=s.historyLoaded~=true and s.localStarterReadable==true and type(s.offerKey)=="string"
-         and s.pendingLogSlots==0 and (s.listedQuestCount==0
-             or positive(s.listedQuestCount) and not s.duplicateListedQuestIDs
-             and type(s.hiddenQuestIDs)=="table" and not next(s.hiddenQuestIDs)
-@@ -21056,7 +21060,7 @@
-     if not pending or pending.stamp~=stamp then
-         local probes,paidContact,seen={},{},{}
-         local predecessors=field(AT.NQTDB,"GuideChainPredecessors")
--        local left,here=128,nil
-+        local left,here,observed=128,nil,s.offerKey==""
-         local function collect(p)
-             if p.kind=="zone" and positive(p.map) and p.id=="zone:"..p.map then
-                 local n=min(#(p.quests or {}),left)
-@@ -21065,6 +21069,11 @@
-                     local q=p.quests[j]
-                     local g=q.giver
-                     local d=positive(q.id) and field(AT.ForeverLevelGuideQuests,q.id)
-+                    -- An existing local pickup does not settle remote completion
-+                    -- history. Keep the same bounded flag probes and revalidation.
-+                    if p==here and q.status=="Pick up" and q.confirmed==true and q.held==false
-+                        and q.fits==true and q.eligible==true and q.availableHere==true
-+                        and q.journeyMap==raw and q.journeyNativePickupPoint then observed=true end
-                     if d and not seen[q.id] and d[9]==q.name and positive(d[1]) and d[1]<=s.level
-                         and q.status=="Recorded start" and q.held==false and q.fits==true and q.eligible==true
-                         and not (q.confirmed or q.journeyOffers or q.locked or q.journeyUnavailable)
-@@ -21094,10 +21103,11 @@
-             local p=s.places[i]
-             if p.id==s.currentPlaceID and p.map==raw and p.kind=="zone" then here=p;collect(p);break end
-         end
-+        if not observed then probes={} end
-         -- Top 10 is cross-zone. When no local starter qualifies, spend
-         -- only the unused row budget on recorded, level-band zone leads.
-         -- A flag can request the ordinary census, never grant an offer.
--        if here and #probes==0 and left>0 then
-+        if observed and here and #probes==0 and left>0 then
-             for i=1,min(#s.places,160) do
-                 local p=s.places[i]
-                 if p~=here and p.rangeKnown and positive(p.lo) and positive(p.hi)
---- a/NQT/Stormwind71542.lua
-+++ b/NQT/Stormwind71542.lua
-@@ -303,10 +303,18 @@
- end
- 
- local questKeys={"GetNextWaypointForMap","GetNextWaypoint","IsOnQuest","ReadyForTurnIn","IsFailed","GetQuestObjectives"}
-+local guideReader=AT.ReadGuideObjectiveFocus
-+local function guideOwner(id,kind)
-+    if kind=="hud" and guideReader and rawequal(guideReader,AT.ReadGuideObjectiveFocus) then
-+        return (guideReader(id))
-+    end
-+    return nil
-+end
- local function objective(t,id,kind)
-     local q,s=t.log,t.stock
-     local owner,e=t.GetSignedOverviewPinEpoch()
--    requireTrue(id==t.quest and kind=="selected" and owner==nil and e==t.epoch
-+    requireTrue(id==t.quest and owner==nil and e==t.epoch
-+        and (not t.guide and kind=="selected" or t.guide and rawequal(t.guide,guideOwner(id,kind)))
-         and rawequal(q,C_QuestLog) and rawequal(s,C_SuperTrack)
-         and rawequal(t.tracking,s.IsSuperTrackingQuest) and rawequal(t.selected,s.GetSuperTrackedQuestID)
-         and rawequal(t.retired,AT.IsCompletedNativeQuestObjectivePoint)
-@@ -563,13 +571,14 @@
-     local version,build=GetBuildInfo()
-     if version~="1.60.1" or (build~="71542" and build~=71542) then AT.StopSW71542();return false end
-     local id,kind=AT.GetWalkingNavigationID()
--    if id~=quest or not (quest==-1 and kind=="waypoint" or quest>0 and kind=="selected") then return false end
-+    local guide=quest>0 and guideOwner(id,kind)
-+    if id~=quest or not (quest==-1 and kind=="waypoint" or quest>0 and (kind=="selected" or guide)) then return false end
-     local owner,e=AT.GetSignedOverviewPinEpoch()
-     if quest==-1 and not (owner and owner.placement and owner.epoch==e and e>0) then
-         AT.StopSW71542()
-         return true,nil,nil,"sw_pin"
+         -- Check only the displayed rows (or a small, focused filter) when
+         -- the client cannot deliver bulk history. Never flag thousands of
+         -- quests just because the search box changed.
+@@ -938,7 +959,7 @@
      end
--    if not lease then begin(quest,e) end
-+    if not lease then begin(quest,e);lease.guide=guide end
-     requireTrue(lease.quest==quest and lease.epoch==e,"sw_stale")
-     return true,read(from,w,h,nil,target)
+     return {rows=found,total=total,zones=zones,catalogCount=#c.ordered,
+         completedCount=countProgress and complete or nil,
+-        completionComplete=total==0 or countProgress and (evidenceAvailable or checked==total) or false,
++        completionComplete=total==0 or countProgress and checked==total or false,
+         matchedIDs=wantXP and matched or nil,matchedXPRows=rewardRows,matchedEdges=relevantEdges,paidCandidates=paidCandidates,
+         exactMatchID=offset==0 and bands[1][1] and bands[1][1].id or nil}
  end
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -3904,7 +3904,7 @@
- end
- function swNotice.inScope()
-     if scopeWaypoint or exteriorWake or not AT.db then return false end
--    if currentPath and currentPath.sw71542 and selectionSource=="selected" then return true end
-+    if currentPath and currentPath.sw71542 and (selectionSource=="selected" or selectionSource=="hud") then return true end
-     if AT.db.autoFocus==true or painted or delayedSelectedTaxi or routeStatus=="not_walking"
-         or routeStatus=="interior" or routeStatus=="planning" or routeStatus=="loading"
-         or (selectionSource and selectionSource~="selected" and selectionSource~="turn-in"
-@@ -3931,7 +3931,7 @@
- function swNotice.retire()
-     -- A changed quest, role, objective, credit, owner or lost proof retires
-     -- both surfaces before the coalesced solve. No old distance grace period.
--    if not (currentPath and currentPath.sw71542 and selectionSource=="selected") then return false end
-+    if not (currentPath and currentPath.sw71542 and (selectionSource=="selected" or selectionSource=="hud")) then return false end
-     if call(AT.CheckSW71542,currentPath,1453)==true then return false end
-     AT.WithdrawSW71542(true)
-     lastWalkAt,lastWalkMap,metadata,arrival=nil,nil,nil,nil
+--- a/NQT/LevelGuideQuestSearch.lua
++++ b/NQT/LevelGuideQuestSearch.lua
+@@ -2370,6 +2370,18 @@
+             and idOf(scope.level) and scope.level==result.level and idOf(scope.rawMapID)
+             and scope.rawMapID==result.rawPlayerMap and scope.rawMapID==result.currentMap then return scope end
+     end
++    local function currentFilterScene(self)
++        local result=self.guideXPSource
++        local stamp=tab(result) and tab(result.levelingOfferIdentity)
++        local version,build=invoke(GetBuildInfo)
++        if s(version)=="1.60.1" and (s(build)=="71542" or idOf(build)==71542)
++            and stamp and stamp.owner==self.owner and self.owner==AT.char and s(self.character)
++            and stamp.guid==self.character and stamp.guid==s(invoke(UnitGUID,"player"))
++            and (stamp.faction=="Alliance" or stamp.faction=="Horde") and stamp.faction==s(invoke(UnitFactionGroup,"player"))
++            and idOf(stamp.level) and stamp.level==result.level and stamp.level==idOf(invoke(UnitLevel,"player"))
++            and idOf(stamp.rawMapID) and stamp.rawMapID==result.rawPlayerMap
++            and stamp.rawMapID==idOf(invoke(C_Map and C_Map.GetBestMapForUnit,"player")) then return stamp end
++    end
+     function pane:RefreshResults()
+         if self.leftMode~="search" or not self.leftW or not (pane:IsShown() and absolute(pane)) then return end
+         local q=trim(search:GetText() or "")
+@@ -2387,7 +2399,8 @@
+         if self.cachedResults and self.cachedResults.q==q and self.cachedResults.zone==self.zone
+             and self.cachedResults.offset==self.resultOffset and self.cachedResults.limit==self.resultCap then data=self.cachedResults.data
+         elseif type(AT.QueryLevelGuideQuestSearch)=="function" then
+-            data=tab(invoke(AT.QueryLevelGuideQuestSearch,q,self.zone,self.resultOffset,self.resultCap,self.resultProgress,true))
++            data=tab(invoke(AT.QueryLevelGuideQuestSearch,q,self.zone,self.resultOffset,self.resultCap,self.resultProgress,true,
++                function()return currentFilterScene(self)~=nil end))
+             if data then self.cachedResults={q=q,zone=self.zone,offset=self.resultOffset,limit=self.resultCap,data=data} end
+         end
+         if not data then err="Quest catalog not available yet." end
+@@ -2573,6 +2586,13 @@
+         resultsNav:SetText(#picks>0 and ("%d–%d of %d"):format(self.resultOffset+1,self.resultOffset+#picks,self.resultTotal) or "0 results")
+         available(previous,self.resultOffset>0);available(nextPage,self.resultOffset+self.resultCap<self.resultTotal)
+         if zoneMenu:IsShown() then self:PaintZones() end
++        -- Bind the shared header to exactly the rows the player could see.
++        local shown=self.shownRewardFilter
++        if shown and q~="" and total>0 and total<=8 and total==#picks and self.resultOffset==0
++            and progress and progress.typedOpenLog and not self.paidFilterStats then
++            local scene=currentFilterScene(self)
++            if scene then shown.compact={scene=scene,rows=picks} end
++        end
+         -- The visible filter, not the catalogue, is the receipt. Every
+         -- match must have been both sampled by Search and drawn here.
+         local total=self.resultTotal
+@@ -2615,6 +2635,7 @@
+         -- A catalog result shows the beginning of its connected chain.
+         -- A full-chain row keeps its viewport unless it moves out of view.
+         if not branch then self:ShowLeftTab("map") else self:RefreshResults() end
++        self:RefreshMapCompletion()
+     end
+     function pane:UpdateChainView()
+         self.chainView=self.fullChain and projectTree(self.tree,self.expandedBranches) or requiredTree(self.tree,self.selected)
+@@ -3132,6 +3153,53 @@
+             if receipt and receipt.held then receipt.paid=true end
+         end
+     end
++    local function explicitFalse(fn,id)
++        local answer=invoke(fn,id)
++        return payload(answer,"boolean") and answer==false
++    end
++    function pane:RefreshMapCompletion()
++        -- No hidden list refresh or second census. The selected chain must
++        -- independently cover every drawn ID in this exact filter.
++        local shown=self.shownRewardFilter
++        local c=shown and shown.compact
++        local progress=self.treeXPSnapshot
++        if not (c and self.leftMode=="map" and not self.paidFilterStats and absolute(catalogStats)
++            and self.resultOffset==0 and #c.rows==self.resultTotal and self.resultTotal<=self.resultCap
++            and shown.query==trim(search:GetText() or "") and shown.zone==self.zone
++            and self.tree and self.treeQuest==self.selected and self.treeRevision==self.progressRevision
++            and progress and progress.typedOpenLog
++            and progress.owner==self.owner and progress.guid==self.character and progress~=c.last) then return end
++        local scene=currentFilterScene(self)
++        if not scene or scene.owner~=c.scene.owner or scene.guid~=c.scene.guid or scene.faction~=c.scene.faction
++            or scene.level~=c.scene.level or scene.rawMapID~=c.scene.rawMapID then return end
++        local selected,complete,count=false,true,0
++        for i,row in ipairs(c.rows) do
++            local node=self.tree.rows[self.tree.index[row.id]]
++            if not (rows[i] and rows[i].quest==row and row.source=="catalog" and not row.currentPaidRepeat
++                and node and node.title==row.title and node.id==row.id) then return end
++            if row==self.selectedRow and row.id==self.selected then selected=true end
++            if node.state=="completed" then
++                if progress.logged[row.id] then return end
++                if not (progress.completed[row.id] or tab(self.owner.levelGuideTurnIns) and self.owner.levelGuideTurnIns[row.id]==true) then
++                    local api=C_QuestLog
++                    if progress.status[row.id]~="completed" or not api or not explicitFalse(api.IsOnQuest,row.id)
++                        or not explicitFalse(api.IsRepeatableQuest,row.id)
++                        or api.IsQuestReplayable and not explicitFalse(api.IsQuestReplayable,row.id) then return end
++                end
++                count=count+1
++            elseif node.state=="unknown" then complete=false end
++        end
++        if not selected then return end
++        local earned=invoke(AT.SummarizeLevelGuideQuestSearchEarned,c.rows,progress)
++        if not (earned and earned.total==#c.rows and earned.completed==count) then return end
++        c.last=progress
++        -- This build has no supported remaining-XP forecast in Quest Search.
++        self:PaintFilterStats(#c.rows,count,complete,earned,nil)
++        self.shownRewardFilter.compact=c
++        if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(catalogStats) then
++            tip(catalogStats,"Current quest filter",self.resultXPFootnote)
++        end
++    end
+     function pane:RefreshPaidFilterStats()
+         local stats=self:CurrentPaidFilterStats()
+         if not stats then return end
+@@ -3293,6 +3361,7 @@
+             end
+         end
+         self:RefreshResults();self:RefreshTree(false,nil,nil,exact);self:RefreshPaidFilterStats()
++        self:RefreshMapCompletion()
+         if exact and (exact.paid or exact.aggregate) and exact.unheld==2 and self.treeRevision==exactRevision then
+             local snapshot=self.treeXPSnapshot
+             local tree=self.tree
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -246,8 +168,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2143
-+## Version: 1.5.2144
+-## Version: 1.5.2144
++## Version: 1.5.2145
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
