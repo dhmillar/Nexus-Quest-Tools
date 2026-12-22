@@ -2559,7 +2559,7 @@ function AT.BuildLevelingProspects(snapshot)
                         and type(g.x)=="number" and g.x>0 and g.x<1 and type(g.y)=="number" and g.y>0 and g.y<1
                         and state.held==false
                         and read(C_QuestLog and C_QuestLog.IsRepeatableQuest,q.id)~=true
-                    local recordedCatalogFollowup,catalogDeferred
+                    local recordedCatalogFollowup,catalogDeferred,catalogRequirement
                     if recorded then
                         local rule=recordedCatalogParents[q.id]
                         if rule then
@@ -2579,7 +2579,8 @@ function AT.BuildLevelingProspects(snapshot)
                             and snapshot.completed and snapshot.completed[prior]==true
                             and not (snapshot.listedQuestIDs and snapshot.listedQuestIDs[prior])
                             and not (snapshot.pendingAccepted and snapshot.pendingAccepted[prior])) then
-                            snapshot.levelingZoneReferences[q]=true
+                            catalogRequirement=AT.ReviewRecordedZonePrerequisite and AT.ReviewRecordedZonePrerequisite(q,snapshot)
+                            if not catalogRequirement then snapshot.levelingZoneReferences[q]=true end
                         else
                             catalogDeferred=true
                         end
@@ -2668,7 +2669,7 @@ function AT.BuildLevelingProspects(snapshot)
                                 recordedGroup=recordedGroup or nil,partyDeferred=partyDeferred or nil,
                                 recordedPoint=not proof and ("%.1f, %.1f"):format(g.x*100,g.y*100) or nil,
                                 recordedObject=recorded and reviewedObject(q,g) or nil,
-                                catalogDeferred=catalogDeferred,
+                                catalogDeferred=catalogDeferred,catalogRequirement=catalogRequirement,
                                 recordedWorkChart=recorded and areaLessCatalogChart(q,p,snapshot) or nil,
                                 offerPlaceName=proof and offer.id~=p.id and safeTitle(offer.name) or nil,
                                 crossChartWork=outgoing[q]==p and safeTitle(p.name) or nil,
@@ -2837,6 +2838,9 @@ function AT.BuildLevelingProspects(snapshot)
                     end
                 end
                 a.currentOfferSort=moved and currentMap or nil
+                -- With a live plan, retain the existing comparison of offers
+                -- against the full reference catalog. Only scout when needed.
+                if AT.HasLiveLevelingZonePlan(a) then snapshot.levelingZoneReferences.hasPlan=true end
                 sortLevelingProspectRows(a)
                 areas[#areas+1]=a
             end
@@ -2942,19 +2946,29 @@ function AT.GetLevelingTop10CatalogQuest(area,row)
         end
     end
 end
-function AT.GetLevelingCatalogComparison(area,level)
+function AT.GetLevelingCatalogComparison(area,level,review,solo)
     local c={starts=0,followups=0,near=0,estimated=0,unknown=0,paidChecks=0,deferred=0}
     for _,row in ipairs(area.rows) do
         local q,deferred=AT.GetLevelingTop10CatalogQuest(area,row)
         if deferred then
             c.deferred=c.deferred+1
         elseif q then
-            c.starts=c.starts+1
-            if row.projected and row.projected.paidGate then c.paidChecks=c.paidChecks+1 end
-            if row.chain or row.recordedCatalogFollowup==true then c.followups=c.followups+1 end
-            if id(q.level) and q.level>=level-4 and q.level<=level+4 then c.near=c.near+1 end
-            local xp=q.levelingEstimatedXP
-            if id(xp) then c.estimated=c.estimated+xp else c.unknown=c.unknown+1 end
+            -- Keep inspectable contacts separate from the set being compared.
+            -- The public census without a view still reports the raw catalog.
+            local reason=review and review(area,row,q,solo)
+            if reason then
+                c.omit=c.omit or {}
+                c.omit[row.id]=reason
+                if reason==true then c.groups=(c.groups or 0)+1
+                else c.requires=(c.requires or 0)+1 end
+            else
+                c.starts=c.starts+1
+                if row.projected and row.projected.paidGate then c.paidChecks=c.paidChecks+1 end
+                if row.chain or row.recordedCatalogFollowup==true then c.followups=c.followups+1 end
+                if id(q.level) and q.level>=level-4 and q.level<=level+4 then c.near=c.near+1 end
+                local xp=q.levelingEstimatedXP
+                if id(xp) then c.estimated=c.estimated+xp else c.unknown=c.unknown+1 end
+            end
         end
     end
     return c
@@ -3255,7 +3269,7 @@ local function prospectProgress(area,level,plan)
         or (gain<.01 and "Est. <0.01 levels" or ("Est. +%.2f levels"):format(math.floor(gain*100)/100)))
     return projection and (unknown>0 and projection.." from listed XP" or projection)
 end
-local function prospectPreview(area,level,top)
+local function prospectPreview(area,level,top,comparison)
     local count,reported,estimated,unknown,scouts,zero=prospectEvidence(area)
     local parts,partyPlan
     if top and (area.preferredCount or count)<count then
@@ -3275,7 +3289,9 @@ local function prospectPreview(area,level,top)
     if unknown>0 then parts[#parts+1]=unknown.." rewards unknown" end
     if partyPlan then parts[#parts+1]=prospectProgress(area,level,true) end
     if top then
-        local catalog=AT.GetLevelingCatalogComparison(area,level)
+        local catalog=comparison or AT.GetLevelingCatalogComparison(area,level)
+        if catalog.groups then parts[#parts+1]=catalog.groups.." group checks excluded" end
+        if catalog.requires then parts[#parts+1]=catalog.requires.." prerequisite checks" end
         if catalog.starts>0 then parts[#parts+1]=catalog.starts.." catalog starts to check" end
         if catalog.estimated>0 then parts[#parts+1]=rewardNumber(catalog.estimated).." catalog est. XP" end
         if catalog.unknown>0 then parts[#parts+1]=catalog.unknown.." catalog rewards unknown" end
@@ -13684,7 +13700,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         areaProgress:SetShown(focusedArea~=nil and not focusedArea.heldOnly and not areaPicker.leadMode)
         if focusedArea and not focusedArea.heldOnly then
             areaProgress:SetWidth(math.max(200,canvas:GetWidth()-58))
-            areaProgress:SetText(focusedArea.prospects and prospectPreview(focusedArea,w.result and w.result.level,frame.areaMode=="topZones")
+            local top=frame.areaMode=="topZones"
+            areaPicker.catalogPreview=top and focusedArea.prospects and frame:CatalogStats(focusedArea,w.result)
+            areaProgress:SetText(focusedArea.prospects and prospectPreview(focusedArea,w.result and w.result.level,top,areaPicker.catalogPreview)
                 or areaProjection(focusedArea,w.result and w.result.level))
         end
     end
@@ -13749,11 +13767,44 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             return "Offer unconfirmed | Alliance turn-in recorded"
         end
     end
+    -- Apply the same recorded-party and outstanding prerequisite evidence
+    -- to zone order, subtotal, and first contact. No acceptance is inferred.
+    function frame:CatalogReviewScope(s)
+        local t=s and s.levelingOfferIdentity
+        local version,build=read(GetBuildInfo)
+        if not (version=="1.60.1" and build=="71542" and t and s.levelingZoneReferences and not s.levelingZoneReferences.hasPlan
+            and s==w.result and s.historyLoaded==true and t.owner==AT.char and t.guid and t.guid==characterKey()
+            and t.level==s.level and s.level==read(AT.GetLiveLevelGuideLevel)
+            and (t.faction=="Alliance" or t.faction=="Horde") and t.faction==read(UnitFactionGroup,"player")
+            and id(s.rawPlayerMap) and t.rawMapID==s.rawPlayerMap and s.rawPlayerMap==read(C_Map and C_Map.GetBestMapForUnit,"player")
+            and s.pendingLogSlots==0 and not w:HasQueuedGuideCensus()) then return end
+        local tag=Enum and Enum.QuestTag and Enum.QuestTag.Group
+        return true,ordinary(tag) and tag==1 and s.size==1 and w.size==1
+            and (w.partyAuto==false or w.partyAuto==true and s.levelingCatalogSolo==true)
+    end
+    function comparison.exclude(area,row,q,solo)
+        if row.projected and row.projected.paidGate then return end
+        local s=w.result
+        if not (s.completed and s.completed[row.id]==false and q.eligible and q.fits
+            and not (q.held or q.locked or q.confirmed or q.journeyUnavailable)) then return end
+        if row.catalogRequirement then return row.catalogRequirement end
+        local d=AT.ForeverLevelGuideQuests[row.id]
+        if solo and d and d[4]==1 and d[9]==row.name and row.name==q.name then return true end
+        return comparison:RecordedPrerequisiteBeforeRemoteContact(area,row,s)
+    end
+    function frame:CatalogStats(area,s)
+        if not s then return end
+        local active,solo=self:CatalogReviewScope(s)
+        return AT.GetLevelingCatalogComparison(area,s.level,active and comparison.exclude,solo)
+    end
     function comparison:CatalogOrder(areas,level)
-        if self.catalogAreas==areas and self.catalogLevel==level then return self.catalogOrder,self.catalogByArea end
+        local active,solo=frame:CatalogReviewScope(w.result)
+        if self.catalogAreas==areas and self.catalogLevel==level and self.catalogSnapshot==w.result
+            and self.catalogReview==active and self.catalogSolo==solo then return self.catalogOrder,self.catalogByArea end
+        self.catalogSnapshot,self.catalogReview,self.catalogSolo=w.result,active,solo
         local catalog,stats={},{}
         for _,a in ipairs(areas) do
-            local stat=AT.GetLevelingCatalogComparison(a,level)
+            local stat=AT.GetLevelingCatalogComparison(a,level,active and self.exclude,solo)
             stat.localRecordedContact=a.localRecordedContact
             stats[a.id]=stat
             local live=a.confirmed>(a.pickupZero or 0) and not AT.LevelingPartyDeferredArea(a)
@@ -13823,7 +13874,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     function comparison:RecordedPrerequisiteBeforeRemoteContact(area,row,s)
         -- These two distinct Felflick follow-ups require the same completed
         -- quest, not whichever other quest the same actor offers first.
-        -- This removes only a named remote suggestion, not a catalog row.
+        -- The contact remains inspectable with its prerequisite warning.
         if not (area.here==false and row and not (row.actionable or row.projected or row.recordedObject)
             and (row.id==95378 or row.id==95379) and s.historyLoaded==true) then return end
         local parent=95319
@@ -13865,7 +13916,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local solo=groupTag and s==w.result and s.size==1 and w.size==1
             and s.listedQuestCount==0 and s.pendingLogSlots==0
             and (w.partyAuto==false or w.partyAuto==true and s.levelingCatalogSolo==true)
-        if self.catalogJourneySnapshot==s and self.catalogJourneyAreas==areas and self.catalogJourneySolo==solo then
+        local active,filterSolo=frame:CatalogReviewScope(s)
+        if self.catalogJourneySnapshot==s and self.catalogJourneyAreas==areas and self.catalogJourneySolo==solo
+            and self.catalogJourneyReview==active and self.catalogJourneyFilter==filterSolo then
             local plan=self.catalogJourneyPlan
             if plan and (plan.id or plan.requiredFirstID) then
                 local listed,pending,paid=s.listedQuestIDs or {},s.pendingAccepted or {},s.completed or {}
@@ -13884,12 +13937,21 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             return plan
         end
         self.catalogJourneySnapshot,self.catalogJourneyAreas,self.catalogJourneyPlan=s,areas,nil
-        self.catalogJourneySolo=solo
+        self.catalogJourneySolo,self.catalogJourneyReview,self.catalogJourneyFilter=solo,active,filterSolo
         local order,stats=self:CatalogOrder(areas,s.level)
         local area=order[1]
         if not area then return end
         local best,quest,weight,prerequisite,blocked,uncertain
-        local reference=stats[area.id].continuingContact
+        local comparisonStats=stats[area.id]
+        local reference=comparisonStats.continuingContact
+        -- A blocked follow-up must not hide an independent, known-unpaid
+        -- ordinary NPC in the same zone. Reuse the existing zone scout.
+        if comparisonStats.requires and not reference then
+            for _,a in ipairs(frame:ZoneChecks(s) or {}) do
+                if a.map==area.map and a.unpaid and a.quest and not a.quest.chain
+                    and not comparisonStats.omit[a.quest.id] then reference=a.quest.id;break end
+            end
+        end
         local ordinaryRow,ordinaryQuest,ordinaryWeight,ordinaryPrior
         local listed,pending,paid,hidden=s.listedQuestIDs or {},s.pendingAccepted or {},s.completed or {},s.hiddenQuestIDs or {}
         local function availableRecorded(row,q)
@@ -13899,7 +13961,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         for _,row in ipairs(area.rows) do
             local q=AT.GetLevelingTop10CatalogQuest(area,row)
-            if q and safeTitle(row.giver) and safeTitle(row.name) then
+            if q and not (comparisonStats.omit and comparisonStats.omit[row.id])
+                and safeTitle(row.giver) and safeTitle(row.name) then
                 -- First visit a signed paid prerequisite handoff if present.
                 -- Otherwise preserve the existing prospect order within level fit.
                 local fit=id(q.level) and math.abs(q.level-s.level)<=4 and 1 or 0
@@ -18014,6 +18077,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if comparing then xx,ww=compareColumns()
         elseif not (top or planner) then
             comparison.catalogAreas,comparison.catalogLevel,comparison.catalogOrder,comparison.catalogByArea=nil,nil,nil,nil
+            comparison.catalogSnapshot,areaPicker.catalogPreview=nil,nil
             comparison.catalogJourneySnapshot,comparison.catalogJourneyAreas,comparison.catalogJourneyPlan=nil,nil,nil
         end
         local frameHeight=canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM
@@ -18114,7 +18178,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         caption=(AT.LevelingPartyDeferredArea(item) and "Group offer"
                             or fees>0 and "Coins needed for XP" or unpayable>0 and "Rep. needed for XP"
                             or materials>0 and ("%d material %s"):format(materials,materials==1 and "check" or "checks")
-                            or refRank and "Catalog check" or zero>0 and "Zero XP" or "Scout only")
+                            or catalog and catalog.groups and catalog.requires and ("%d group / %d gated"):format(catalog.groups,catalog.requires)
+                    or catalog and catalog.groups and ("%d group excluded"):format(catalog.groups)
+                    or catalog and catalog.requires and ("%d need review"):format(catalog.requires)
+                    or refRank and "Catalog check" or zero>0 and "Zero XP" or "Scout only")
                             ..(caption~="" and "  /  "..caption or "")
                     elseif groups>0 or unpayable>0 or fees>0 or materials>0 then
                         -- Put the exclusions first so the party count
@@ -18227,8 +18294,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     local noticePayee=(item.id==169 or item.id==180) and top and areaChoice and areaChoice.id==selected.id
                         and w:IsVisible() and frame:IsVisible() and areaPicker:IsVisible()
                         and comparison:RecordedNoticePayee(selected,item,w.result,guideKey)
-                    local prior=top and areaChoice and areaChoice.id==selected.id
+                    local check=top and item.action=="investigate" and areaPicker.catalogPreview
+                    local excluded=check and check.omit and check.omit[item.id]
+                    local prior=excluded and excluded~=true and excluded or top and areaChoice and areaChoice.id==selected.id
                         and frame:PassivePreviewPrior(selected,item,w.result,guideKey)
+                    if excluded==true then group="Recorded group quest, excluded from Solo" end
                     if previewCapacity and item.action=="pick_up" and item.actionable==true
                         and not (prior or noticePayee or item.recordedDetail) and record and record.quest.id==item.id
                         and record.quest.confirmed==true and record.quest.waitingForSpace=="unknown" then
@@ -18236,7 +18306,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         areaHint:SetText("Check quest-log space first. Recorded starts are unconfirmed.")
                     end
                     if prior then row.detail:SetWidth(math.max(200,canvas:GetWidth()-56)) end
-                    row.detail:SetText(prior and ("Finish "..prior.." first"..xp)
+                    row.detail:SetText(excluded and excluded~=true and ("Check prerequisite: "..excluded)
+                        or prior and ("Finish "..prior.." first"..xp)
                         or item.recordedDetail or noticePayee or not selected.prospects and item.action=="investigate" and ("Check with "..item.giver.." | Offer unconfirmed")
                         or stage..source..(not item.recordedObject and item.recordedPoint and " | "..item.recordedPoint or "")..reason
                             ..(item.recordedObject and item.recordedPoint and " | Approx. "..item.recordedPoint or "")

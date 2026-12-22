@@ -268,7 +268,7 @@ local searchChapterPayoutPrior={
  [91697]={93831,"Meet the Elders","Sweetpaw Jam"},
  [93826]={91697,"Deal Dread to Deadwood","Meet the Elders"},
 }
--- Search-only current-catalog prerequisites. Exact Forever QuestieDB
+-- Recorded current-catalog prerequisites. Exact Forever QuestieDB
 -- v1.1.14 paid-to-offered witnesses a4c54254, authored 1963b936, and
 -- matching 71542 titles/zone/side. The two parents at #88813 are AND.
 -- No use by the Leveling availability, reward or route providers.
@@ -295,6 +295,38 @@ local searchRegionalRequirements={
         [95122]={95119},[95123]={95119},[95124]={95123},[95165]={95123},
     }},
 }
+-- Share only this small signed AND table with the unconfirmed zone
+-- comparison. Do not load the Search index, infer gates from quest order,
+-- or change the availability, reward or waypoint providers.
+do
+    local byQuest={}
+    for _,region in ipairs(searchRegionalRequirements) do
+        for target in pairs(region[4]) do byQuest[target]=region end
+    end
+    function AT.ReviewRecordedZonePrerequisite(q,s)
+        local region=byQuest[q.id]
+        if not (region and q.status=="Recorded start" and q.eligible==true and q.fits==true and not q.held
+            and not q.confirmed and not q.journeyOffers and s.historyLoaded==true and s.completed
+            and s.completed[q.id]==false and s.listedQuestIDs and s.pendingAccepted and s.hiddenQuestIDs
+            and type(GetBuildInfo)=="function") then return end
+        local ok,version,build=pcall(GetBuildInfo)
+        if not (ok and plain(version) and version=="1.60.1" and plain(build) and build=="71542") then return end
+        local zone,mask,titles,requirements=unpack(region)
+        local function matches(key)
+            local record=field(AT.ForeverLevelGuideQuests,key)
+            return caption(titles[key]) and field(record,3)==zone and field(record,4)==0
+                and field(record,5)==mask and field(record,9)==titles[key]
+        end
+        if not matches(q.id) or q.name~=titles[q.id] then return end
+        local check
+        for _,key in ipairs(requirements[q.id]) do
+            if not matches(key) then return end
+            if not check and (s.completed[key]~=true or s.listedQuestIDs[key] or s.pendingAccepted[key]
+                or s.hiddenQuestIDs[key] or s.retiredPending and s.retiredPending[key]) then check=titles[key] end
+        end
+        return check
+    end
+end
 -- A display-only veto for a named catalog reference. It does not grant an
 -- offer, change ranking, read the Search index, or supply routing evidence.
 function AT.GetLevelingCatalogPayoutPrerequisite(q,title)
