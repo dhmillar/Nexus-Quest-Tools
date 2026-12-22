@@ -747,6 +747,23 @@ local function suspendWorldProjection(reason)
     AT.HideWorldQuestRoute(reason)
 end
 
+-- MapCanvas:SetMapID can replace the artwork without changing the map
+-- ID. Keep a missing art ID distinct from an unreadable or changing one.
+local function displayedArt(map)
+    local ok,art=pcall(frameMember,map,"mapArtID")
+    if not ok or not clean(art) then return end
+    if art==nil then return false end
+    if finite(art) and art>=0 and art%1==0 then return art end
+end
+
+function AT.WithdrawChangedWorldChart(map,path)
+    if not (points and points.stockArt~=nil and rawequal(path,projectedPath)) then return end
+    if not measurable(map) or call(map.GetMapID,map)~=projectedMap
+        or displayedArt(map)~=points.stockArt then
+        suspendWorldProjection("world-map chart changed")
+    end
+end
+
 function AT.ReleaseWorldQuestRouteState()
     AT.HideWorldQuestRoute()
     projectedPath,projectedMap,points=nil,nil,nil
@@ -3976,7 +3993,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     local watchClipped=stitch and not (pad or m or ownCanvas or flight) and port and waypoint and status=="routed"
         and walk and #snapshot.path.waypoints<=128 and snapshot.selected and snapshot.selected.map==id
         and finite(stitch.version) and stitch.version>=7 and type(port.GetRect)=="function" and type(canvas.GetRect)=="function"
-    local edgeScope,recoveryUsed,stockWitness,stockChecked,crossInvalid
+    local edgeScope,recoveryUsed,stockWitness,stockChecked,crossInvalid,stockArt
     if walk then
         local path=snapshot.path
         local recoverPending=waypoint and path.roadAware==false and not path.coldForwardWaypoint
@@ -4083,6 +4100,13 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         local forward,inverse=maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos
         local dryOverview=path.current71542Graph==true and not (pad or stitch or mapWise or ownCanvas)
             and (id==1414 or id==1415) and kindOnMap==2 and parentOnMap==947
+        if path.current71542Graph==true and not (pad or stitch or mapWise or ownCanvas) then
+            stockArt=displayedArt(map)
+            if stockArt==nil then
+                suspendWorldProjection("world-map artwork unavailable")
+                return
+            end
+        end
         local prior=points and points.edgeBasis
         local basis=points and points.stitchedBasis
         local u0,v0,z0
@@ -4099,7 +4123,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         local changed=path.current71542Graph and basis and stitch and
             (not rawequal(basis.project,stitch.CanvasFromWorldPos) or not rawequal(basis.forward,forward)
             or not rawequal(basis.maps,maps) or basis.u~=u0 or basis.v~=v0 or basis.zoom~=z0)
-            or points and (points.stockRoundTrip~=stockRoundTrip
+            or points and (points.stockArt~=stockArt or points.stockRoundTrip~=stockRoundTrip
                 or (stockRoundTrip or dryOverview) and (not rawequal(points.stockMaps,maps)
                     or not rawequal(points.stockForward,forward) or not rawequal(points.stockInverse,inverse)))
             or edgeScope and (not prior or not rawequal(prior.maps,edgeScope.maps)
@@ -4108,7 +4132,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             or prior and not edgeScope
         if child or path~=projectedPath or id~=projectedMap or changed or points and points.dryOverview~=dryOverview or pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town or pad.nativeObjective or pad.cave or pad.nativeStage) then
             projectedPath,projectedMap,points=path,id,{coldForward=path.coldForwardWaypoint==true,
-                dryOverview=dryOverview,recoverPending=recoverPending==true,stockRoundTrip=stockRoundTrip,
+                stockArt=stockArt,dryOverview=dryOverview,recoverPending=recoverPending==true,stockRoundTrip=stockRoundTrip,
                 stockMaps=(stockRoundTrip or dryOverview) and maps or nil,stockForward=(stockRoundTrip or dryOverview) and forward or nil,
                 stockInverse=(stockRoundTrip or dryOverview) and inverse or nil,
                 stitchedBasis=stitch and {u=u0,v=v0,zoom=z0,api=stitch,project=stitch.CanvasFromWorldPos,maps=C_Map,vector=CreateVector2D,
@@ -4542,6 +4566,13 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     if snapshot and snapshot.metricWitness and call(snapshot.metricWitness)~=true then
         suspendWorldProjection("world-map placement or calibrated scale changed")
         return false
+    end
+    -- A chart can change while the existing refresh is projecting points.
+    if stockArt~=nil and (not rawequal(map,WorldMapFrame) or not measurable(map)
+        or call(map.GetMapID,map)~=id or not rawequal(call(map.GetCanvas,map),canvas)
+        or displayedArt(map)~=stockArt) then
+        suspendWorldProjection("world-map chart changed")
+        return
     end
     if child and (not rawequal(canvas,child.host) or call(child.current)~=true) then
         suspendWorldProjection("outdoor chart changed")

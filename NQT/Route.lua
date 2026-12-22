@@ -5892,6 +5892,12 @@ local function hookMap()
             pcall(hooksecurefunc,map,"OnMapChanged",function(self)
                 if rawequal(self,map) then
                     call(AT.InvalidateStitchedQuestClickLease,map)
+                    -- Drop only the old native overlay. The normal refresh
+                    -- checks the new surface and reuses the solved walk.
+                    if rawequal(map,WorldMapFrame) and not refreshing and routeStatus=="routed"
+                        and currentPath and currentPath.current71542Graph then
+                        call(AT.WithdrawChangedWorldChart,map,currentPath)
+                    end
                     if statusQuest==4290 or statusQuest==3881 then call(AT.RevokeStockItemWatchOnDifferentChart,map) end
                 end
                 -- The local path is tied to a single chart. Never carry its
