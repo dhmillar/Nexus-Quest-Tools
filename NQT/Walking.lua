@@ -260,6 +260,131 @@ function AT.TakePendingLiteralStockSurvey()
 end
 end
 
+-- Shortest Path Forever v1.59.5 API 2.18 can put its next bend in the
+-- user waypoint slot. An exact overlap does not establish who placed it.
+-- Keep native priority but never adopt or clear that ambiguous placement.
+local sharedPin={}
+do
+    local watch,held,reading
+    local function field(t,k)
+        if clean(t) and type(t)=="table" then
+            local v=rawget(t,k)
+            if clean(v) then return v end
+        end
+    end
+    local function match(p,q)
+        return p and q and p.map==q.map and p.x==q.x and p.y==q.y
+    end
+    local function point(t)
+        local p={map=field(t,"map"),x=field(t,"x"),y=field(t,"y")}
+        if goodPlace(p) and (p.x~=0 or p.y~=0) then return p end
+    end
+    local function current(t)
+        return t and rawequal(watch,t) and rawequal(t.char,AT.char) and rawequal(t.maps,C_Map)
+            and rawequal(t.build,GetBuildInfo) and rawequal(t.get,field(C_Map,"GetUserWaypoint"))
+            and rawequal(t.has,field(C_Map,"HasUserWaypoint")) and clean(ShortestPathForever)
+            and rawequal(t.addon,ShortestPathForever) and rawequal(t.api,field(t.addon,"API"))
+            and field(t.api,"version")==2 and field(t.api,"minor")==18
+            and rawequal(t.active,field(t.api,"Active")) and rawequal(t.read,field(t.api,"Guidance"))
+            and rawequal(t.subscribe,field(t.api,"Subscribe"))
+    end
+    local function detach()
+        local old=watch
+        watch=nil
+        if old then safe(old.stop) end
+    end
+    function sharedPin.empty()
+        held=nil
+        if watch then detach() end
+    end
+    local function connect()
+        local addon=ShortestPathForever
+        local api=field(addon,"API")
+        if field(api,"version")~=2 or field(api,"minor")~=18 then return end
+        local version,build=safe(GetBuildInfo)
+        if not (clean(version) and version=="1.60.1" and clean(build) and (build=="71542" or build==71542)) then return end
+        local t={api=api,addon=addon,maps=C_Map,char=AT.char,active=field(api,"Active"),
+            build=GetBuildInfo,get=field(C_Map,"GetUserWaypoint"),has=field(C_Map,"HasUserWaypoint"),
+            read=field(api,"Guidance"),subscribe=field(api,"Subscribe")}
+        if type(t.active)~="function" or type(t.read)~="function" or type(t.subscribe)~="function" then return end
+        watch=t
+        local stop=safe(t.subscribe,function(changes)
+            if reading or not current(t) then return end
+            if field(changes,"active")~=true and field(changes,"guidance")~=true then return end
+            t.sample=nil
+            local db=AT.db
+            if db and db.enabled~=false and db.showQuestRoute~=false then
+                local pin=rawNativeWaypoint()
+                local before=held
+                if pin and sharedPin.check(pin) and held and held~=before then safe(AT.RefreshQuestRoute) end
+            end
+        end)
+        if clean(stop) and type(stop)=="function" then t.stop=stop end
+        return t
+    end
+    local function inspect(t,pin,epoch)
+        local active=safe(t.active)
+        if not clean(active) or type(active)~="boolean" then return end
+        if not active then return false end
+        local g=safe(t.read)
+        local index,leg=field(g,"index"),field(g,"leg")
+        if not (finite(index) and index>=1 and index%1==0 and finite(leg) and leg>=1 and leg%1==0) then return end
+        local p=point(field(g,"point"))
+        if not match(p,point(field(field(g,"waypoints"),index))) then return end
+        if not match(p,pin) then return false end
+        local still=safe(t.active)
+        local has=safe(C_Map and C_Map.HasUserWaypoint)
+        if clean(still) and still==true and clean(has) and has==true
+            and match(pin,rawNativeWaypoint()) and epoch==nativePinPlacementRevision then return true end
+    end
+    function sharedPin.check(pin,clearing)
+        local epoch=nativePinPlacementRevision
+        if held then
+            if held.epoch==epoch and (not pin or match(pin,held)) then return true end
+            held=nil
+        end
+        if reading then return clearing end
+        if watch and not current(watch) then detach() end
+        if not clean(ShortestPathForever) or not ShortestPathForever then return end
+        local t=watch
+        if not pin then return clearing and t~=nil end
+        if not clearing and t and t.epoch==epoch and match(pin,t.sample) then
+            if not t.retry then return end
+            local now=safe(GetTime)
+            if finite(now) and now>=t.retry and now-t.retry<.5 then return end
+        end
+        reading=true
+        t=t or connect()
+        local answer
+        if current(t) then
+            answer=safe(inspect,t,pin,epoch)
+            -- Never authorize a clear across a foreign call that changed
+            -- the native point, even before its update event arrives.
+            if clearing and answer==false then
+                local present=safe(t.has)
+                if not (clean(present) and present==true and match(pin,rawNativeWaypoint())) then answer=nil end
+            end
+        end
+        reading=nil
+        if not t then return end
+        if not current(t) or epoch~=nativePinPlacementRevision then return clearing end
+        if answer then
+            held={map=pin.map,x=pin.x,y=pin.y,epoch=epoch}
+            t.sample=nil
+            return true
+        end
+        -- Active/Guidance can copy a full leg. On steady state use the
+        -- documented change stream. Retry transient failures only on the
+        -- existing reads. Destructive operations always inspect afresh.
+        t.sample,t.epoch,t.retry={map=pin.map,x=pin.x,y=pin.y},epoch,nil
+        if answer==nil or not t.stop then
+            local now=safe(GetTime)
+            if finite(now) then t.retry=now else t.sample=nil end
+        end
+        return clearing and answer==nil
+    end
+end
+
 local function nativeForRouting(proveEmpty)
     local expectedMaps,expectedGet,expectedHas
     if proveEmpty then
@@ -386,8 +511,10 @@ local function nativeForRouting(proveEmpty)
                     and exhausted.epoch==owner.epoch then exhausted.next=owner end
             end
         end
+        if sharedPin.check(pin) then return nil,pin and pin.map or chart,true,true,nil,true end
         return pin,chart,true
     end
+    if present==false and definiteNil then sharedPin.empty() end
     -- A successful read returning nil is not a confirmed clear.
     if unknown and same and now>=previous.stamp
         and now-previous.stamp<=1.25 then return nil,nil,true,true end
@@ -954,7 +1081,8 @@ end
 -- On-demand only: distinguish active pins from saved markers, without
 -- printing coordinates or taking ownership of any pin.
 function AT.GetWaypointInputStatus(diagnostic)
-    local pin,chart,present=nativeForRouting()
+    local pin,chart,present,_,_,shared=nativeForRouting()
+    if shared then return "shared with Shortest Path Forever",chart end
     if present then
         local raw=type(diagnostic)=="table" and diagnostic.raw
         local verified=pin and raw and diagnostic.build=="71427"
@@ -973,7 +1101,8 @@ do
 local questAtLoad=AT.GetQuestNavigationID
 local fullNavigation
 local function walkingNavigation(idle)
-    local pin,_,present,held=nativeForRouting()
+    local pin,_,present,held,_,shared=nativeForRouting()
+    if shared then return nil,"shared waypoint" end
     local source=AT.GetQuestNavigationID or AT.GetFocusedQuestID
     if present then
         if held then return WAYPOINT_ID,"waypoint" end
@@ -1242,6 +1371,7 @@ function AT.ClearNavigationWaypoint(expectedNative,allowOpenMap,displayedTarget,
             journey,recheck=separateJourneyBehindStockPin(native)
         end
         if recheck and safe(recheck)~=true
+            or sharedPin.check(native,true)
             or displayedTarget and displayedTarget.kind=="native" and displayedTarget.revision~=nativePinPlacementRevision then
             clearing=nil
             return false
