@@ -3411,7 +3411,39 @@ local function distanceStatus(blockedOrigin,blockedOwner,blockedEpoch,blockedPin
     end
     if statusQuest==10 and call(AT.GetScrimshankStagingTarget,10,1446) then return end
     local meta=metaFor(statusQuest)
-    local ok,yards,_,_,from=pcall(yardEstimate,meta)
+    local ok,yards,dx,dy,from=pcall(yardEstimate,meta)
+    -- A readable current native pin can remain useful even when the current
+    -- walking provider declines the chart or endpoint. Show direction
+    -- and horizontal map range, not a pretend walking distance or line.
+    -- Never substitute a stale service marker for a newly placed pin.
+    if scopeWaypoint and statusQuest==-1 and selectionSource=="waypoint" and (meta.service or meta.exactNative)
+        and not (meta.exactNative and ok and finite(yards) and yards<.5)
+        and not (mapRoute or travelDetail) and (routeStatus=="provider_missing"
+            or routeStatus=="offmesh" or routeStatus=="unreachable") then
+        local pin=call(C_Map and C_Map.GetUserWaypoint)
+        if ordinary(pin) and type(pin)=="table" and finite(pin.uiMapID) and pin.uiMapID==meta.map
+            and ordinary(pin.position) and pin.position then
+            local x,y=call(pin.position.GetXY,pin.position)
+            local live=call(C_Map.GetBestMapForUnit,"player")
+            if finite(x) and finite(y) and math.abs(x-meta.x)<.0001 and math.abs(y-meta.y)<.0001
+                and finite(live) and live==meta.map then
+                local direction=""
+                if ok and finite(yards) and yards>=.5 and finite(dx) and finite(dy) and from and from.map==meta.map then
+                    local ax,ay=math.abs(dx),math.abs(dy)
+                    local vertical=ay>=ax*.414214 and (dy<0 and "N" or "S") or ""
+                    local horizontal=ax>=ay*.414214 and (dx<0 and "W" or "E") or ""
+                    direction=vertical..horizontal
+                    distanceSource="direct map coordinates (not a walking route)"
+                    return yards,true,nil,nil,nil,direction
+                end
+                distanceSource="destination pin only"
+                return nil,nil,nil,nil,nil,direction
+            end
+        end
+        -- Retain existing non-service cross-chart estimate behavior; no
+        -- native pin-only label is authorized for a different/opaque pin.
+        if meta.service then return end
+    end
     if ok and finite(yards) then
         distanceSource="map coordinates"
         -- A local XY estimate can round to zero without a verified walk or
@@ -3494,7 +3526,7 @@ local function showTurnCue(cue,segment,fraction,resize)
     end
 end
 
-local function drawMeter(yards,estimated,direct,nearUnverified,blockedUnverified)
+local function drawMeter(yards,estimated,direct,nearUnverified,blockedUnverified,serviceDirection)
     if not meter then return end
     if routeStatus=="routed" and painted and painted.turnSeenAt==lastRefreshAt and finite(yards) then
         showTurnCue(painted.turn,painted.minimapSegment,painted.minimapFraction,true)
@@ -3511,13 +3543,21 @@ local function drawMeter(yards,estimated,direct,nearUnverified,blockedUnverified
     if routeStatus=="cave_staging" then setHudLabel(meter.label,"CAVE STAGING ONLY");meter:Show();return end
     if routeStatus=="zeppelin_staging" then setHudLabel(meter.label,"ZEPPELIN APPROACH");meter:Show();return end
     if routeStatus=="lift_staging" then setHudLabel(meter.label,"LIFT APPROACH");meter:Show();return end
-    if not finite(yards) then meter:Hide(); return end
+    if not finite(yards) and serviceDirection==nil then meter:Hide(); return end
     local ok,offset=pcall(meterOffset)
     if not ok then offset=5 end
     if meter.atOffset~=offset then
         meter:ClearAllPoints()
         meter:SetPoint("BOTTOM",Minimap,"BOTTOM",0,offset)
         meter.atOffset=offset
+    end
+    if serviceDirection~=nil then
+        setHudLabel(meter.label,finite(yards) and yards>=.5
+            and (serviceDirection.." "..math.floor(yards+.5).." yd direct") or "PIN ONLY")
+        setHudLabel(meter.turnCue,finite(yards) and yards>=.5 and "PIN ONLY - NO WALK" or "NO WALK ROUTE")
+        meter.turnCue:Show()
+        meter.turnCueVisible=true
+        meter:Show();return
     end
     if blockedUnverified then setHudLabel(meter.label,"No verified route");meter:Show();return end
     if nearUnverified then setHudLabel(meter.label,"No verified walk");meter:Show();return end
@@ -4611,7 +4651,7 @@ refresh=function(periodic,diagnostic)
         if ordinary(err) and type(err)=="string" then drawFailure=err:sub(1,140) end
         routeStatus,mapRoute="position",nil; hide()
     end
-    local distanceOK,yards,estimated,direct,nearUnverified,blockedUnverified=
+    local distanceOK,yards,estimated,direct,nearUnverified,blockedUnverified,serviceDirection=
         pcall(distanceStatus,err,blockedOwner,blockedEpoch,blockedPin)
     if not distanceOK then yards=nil end
     local mute=routeStatus=="routed" and selectionSource=="selected" and statusQuest==5863
@@ -4623,7 +4663,7 @@ refresh=function(periodic,diagnostic)
         if meter then meter:SetAlpha(mute and 0 or 1) end
     end
     if meter and not padOpenWake.miniReady() then call(meter.Hide,meter)
-    else pcall(drawMeter,yards,estimated,direct,nearUnverified,blockedUnverified) end
+    else pcall(drawMeter,yards,estimated,direct,nearUnverified,blockedUnverified,serviceDirection) end
     pcall(updateStockQuestArrow)
     -- Share one same-pulse visibility read. Only terminal idle consumers
     -- can omit their otherwise unused quest fallback, not their pin reads.

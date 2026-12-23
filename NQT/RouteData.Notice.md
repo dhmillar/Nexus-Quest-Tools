@@ -82,3 +82,35 @@ centers. An unverified final segment is labelled a verified approach only rather
 than an exact route. Current native map and foot state remain prerequisites;
 positive contradictory height or body position is rejected. No full coverage
 or live-client verification is claimed.
+
+## Exact 1.60.1.71619 static dry-geometry parity
+
+Blizzard's public `wowf` build manifests identify build configs
+`8974db196b2e67b4609f41ce1a88f552` (71542) and
+`2544a6cbf19971cf97258bcc87b3285c` (71619). Their authenticated decoded roots
+have MD5s `68e9966c7dfd8acd18bca499f7770ebb` and
+`f61686def5abb32f789b2727d9bda249`, respectively. All 917 block metadata
+headers, file-data-ID and name-hash arrays match; both roots describe
+2,433,339 entries. Exactly 135 content-key entries changed, corresponding to
+63 distinct file data IDs. All are identified by the public community
+listfile (SHA-256
+`87da20f122fc27af8c305caee0610c5fd8a9d91e0cf17b4290e8d3ab5f5b5442`):
+DB2 spell, item, condition, cooldown, appearance, creature display/movement,
+mount, criteria, conversation, hotfix/global strings records; exception
+handler/loader DLLs; and Blizzard's shared Network settings Lua. No
+terrain, WDT/ADT, WMO/M2, physics or world-collision file changed. The
+Map, UiMap, UiMapAssignment, AreaTable, LiquidType and AreaTrigger exports
+are byte-identical. Sources: https://wago.tools/api/builds,
+https://us.cdn.blizzard.com/tpr/wow/, and
+https://github.com/wowdev/wow-listfile/releases/latest .
+
+The strict static dry graphs admitted on build 71542 may therefore be
+used on exact build 71619 only, under the same chart, native position,
+faction and grounded proof rules. This does not certify NPC/actor
+movement, changed spells or transport, dynamic server phase, city
+interiors, layered terrain or any other build. No new graph or game
+client assets are bundled. Darnassus and other cities remain excluded
+from ordinary-zone admission. Where a readable Nearby Services or exact same-chart native pin
+has no verified walk, the existing minimap meter labels the compass
+bearing and horizontal map distance as destination-only, without
+drawing invented walking geometry.

@@ -301,7 +301,7 @@ function stockChartInk.windowOwner(snapshot,quest,kind,zone,root)
     local version,build=call(GetBuildInfo)
     local x,y,z,world=call(body,"player")
     local pin,epoch=call(AT.GetSignedOverviewPinEpoch)
-    if not (version=="1.60.1" and (build=="71542" or build==71542)
+    if not (version=="1.60.1" and (build=="71542" or build==71542 or build=="71619" or build==71619)
         and char and settings and snapshot.quest==quest and path.roadAware==false
         and goal and goal.map==zone and fraction(goal.x,goal.y) and finite(epoch)
         and finite(x) and finite(y) and (x~=0 or y~=0) and finite(z) and z~=0
@@ -3737,7 +3737,7 @@ end
 function stockChartInk.outdoorChild(map,id,zone,snapshot,quest,kind)
     local maps,path=C_Map,snapshot.path
     local version,build=call(GetBuildInfo)
-    if not (version=="1.60.1" and (build=="71542" or build==71542)
+    if not (version=="1.60.1" and (build=="71542" or build==71542 or build=="71619" or build==71619)
         and path.current71542Graph==true and path.roadAware==false and not snapshot.caveStaging
         and finite(zone) and id~=zone and call(AT.GetOutdoorMicroRouteParent,id)==zone
         and call(maps.GetBestMapForUnit,"player")==id and controllerWalkPhase()) then return end

@@ -302,7 +302,7 @@ do
         local api=field(addon,"API")
         if field(api,"version")~=2 or field(api,"minor")~=18 then return end
         local version,build=safe(GetBuildInfo)
-        if not (clean(version) and version=="1.60.1" and clean(build) and (build=="71542" or build==71542)) then return end
+        if not (clean(version) and version=="1.60.1" and clean(build) and (build=="71542" or build==71542 or build=="71619" or build==71619)) then return end
         local t={api=api,addon=addon,maps=C_Map,char=AT.char,active=field(api,"Active"),
             build=GetBuildInfo,get=field(C_Map,"GetUserWaypoint"),has=field(C_Map,"HasUserWaypoint"),
             read=field(api,"Guidance"),subscribe=field(api,"Subscribe")}
@@ -3619,7 +3619,7 @@ function AT.CaptureDryObjectiveChange(quest,source)
             and sameOrigin() and safe(maps.HasUserWaypoint)==false
             and safe(log.IsOnQuest,quest)==true and safe(AT.IsQuestTurnInNavigation,quest)==ready) then return end
         local version,build=safe(GetBuildInfo)
-        if not (clean(version) and version=="1.60.1" and clean(build) and (build=="71542" or build==71542)) then return end
+        if not (clean(version) and version=="1.60.1" and clean(build) and (build=="71542" or build==71542 or build=="71619" or build==71619)) then return end
         local function changed()
             local id,kind=safe(AT.GetWalkingNavigationID)
             local m,a,b=safe(general,quest)
@@ -3820,7 +3820,7 @@ function AT.ReadOutdoorMicroQuestOrigin(maps,raw,map,quest)
     local epoch=nativePinPlacementRevision
     local version,build=safe(GetBuildInfo)
     local held=safe(C_QuestLog and C_QuestLog.IsOnQuest,quest)
-    if not (clean(version) and version=="1.60.1" and clean(build) and (build=="71542" or build==71542)
+    if not (clean(version) and version=="1.60.1" and clean(build) and (build=="71542" or build==71542 or build=="71619" or build==71619)
         and raw~=map and maps==C_Map and AT.GetOutdoorMicroRouteParent(raw)==map
         and clean(held) and held==true) then return end
     local child=safe(maps.GetMapInfo,raw)
@@ -5793,7 +5793,7 @@ function AT.CaptureCurrent71542NativePinPaint(job,cache)
         local v=safe(f,p)
         return clean(v) and v~=true
     end
-    if not (clean(version) and clean(build) and version=="1.60.1" and (build=="71542" or build==71542) and job.quest==WAYPOINT_ID
+    if not (clean(version) and clean(build) and version=="1.60.1" and (build=="71542" or build==71542 or build=="71619" or build==71619) and job.quest==WAYPOINT_ID
         and job.source=="waypoint" and not (job.road or job.turnIn or job.openOwner)
         and (job.nav=="NQTDB-world0-71542-strict-1" or job.nav=="NQTDB-world1-71542-strict-1"
             or job.nav=="NQTDB-zephras71542-strict-1")

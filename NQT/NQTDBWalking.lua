@@ -30,9 +30,16 @@ end
 -- map/liquid tables. See the release's client compatibility audit.
 -- This is not an open-ended minimum-version check.
 local function geometryEvidenceBuild(rawClient)
-    local _,build=call(GetBuildInfo)
-    if issecretvalue and issecretvalue(build) then return end
+    local version,build=call(GetBuildInfo)
+    if issecretvalue and (issecretvalue(build) or issecretvalue(version)) then return end
     if build==71542 then build="71542" end
+    -- Exact 71619 compatibility for the static dry graph only. The entire
+    -- authenticated CASC root delta contains no terrain/collision assets;
+    -- map/assignment/liquid metadata is unchanged. See RouteData.Notice.md.
+    if version=="1.60.1" and (build=="71619" or build==71619) then
+        if rawClient then return "71542","71619" end
+        return "71542"
+    end
     -- 71346 has the same three world manifests, referenced terrain asset
     -- content keys, and routing-related table rows as verified 71309.
     if build=="71309" or build=="71346" then
