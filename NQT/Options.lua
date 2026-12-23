@@ -483,7 +483,7 @@ local function buildPanel()
         "Quest tracking, drops, and party progress.","Instance maps, the live minimap, and boss markers.",
         "Buff reminders, Hunter Deadzone, and the Pet Bar.","Vendor displays and friendly or enemy player nameplates.","Item locks and gear item levels.","Find solo players in WoW Forever\'s Group Finder."}
     local pages,tabs,containers,pageLayouts,pageHeights={},{},{},{},{}
-    local contentHeights={440,480,390,405,340,515,485,220,235}
+    local contentHeights={470,480,390,405,340,515,485,220,235}
     local function showPage(which)
         for i,container in ipairs(containers) do
             container:SetShown(i==which)
@@ -553,6 +553,11 @@ local function buildPanel()
                 refreshPanel()
                 return
             end
+            if key == "gatherLevelEnabled" then
+                if AT.RefreshGatherLevel then AT.RefreshGatherLevel() end
+                refreshPanel()
+                return
+            end
             if key == "flightTimerEnabled" then
                 AT.RefreshFlightTimer(true)
                 refreshPanel()
@@ -567,6 +572,7 @@ local function buildPanel()
                 if not was and AT.db[key] and AT.ResetTownServicesPosition then AT.ResetTownServicesPosition() end
                 if AT.UpdateTownServicesVisibility then AT.UpdateTownServicesVisibility() end
             end
+            if key == "enabled" and AT.RefreshGatherLevel then AT.RefreshGatherLevel() end
             if (key == "rankQuestPartyAnnouncements" or key == "enabled") and AT.RefreshRankQuestAnnouncements then AT.RefreshRankQuestAnnouncements() end
             if (key == "questStartItemAlert" or key == "enabled") and AT.RefreshQuestStartItemAlert then AT.RefreshQuestStartItemAlert() end
             updateState()
@@ -952,6 +958,8 @@ local function buildPanel()
 
     option(general,"dungeonFinderTools","Enable LFG Filters",-257,
         "Show NQT's role, class, search and zone filters beside Group Finder for dungeons and raids. Turn off to use Blizzard's results alone.",310,220)
+    option(general,"gatherLevelEnabled","Gather Level enabled",-292,
+        "While Find Herbs or Find Minerals is active, show a colored skill-up indicator for a hovered, readable gathering node. Known-node skill-up tiers are estimated; native skill restrictions take precedence. Native minimap dots may be private to WoW; no all-dot overlay or inferred locations. Off by default.",310,220)
     makeText(finder,"GameFontHighlightSmall",-2,"Turn LFG filters on or off in General.")
     setupButton(finder,"Open Dungeon Finder Filters",226,22,-39,function()
         if AT.OpenDungeonFinderTools then AT.OpenDungeonFinderTools() end
