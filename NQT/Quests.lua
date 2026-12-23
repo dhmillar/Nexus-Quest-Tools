@@ -204,7 +204,7 @@ function runtime.questRouteBlocked(id)
     return call(Q and Q.IsFailed,id)==true or call(Q and Q.IsQuestDisabledForSession,id)==true
 end
 
-local function orderSlot(anchor,wantDisplay)
+local function orderSlot(anchor,wantDisplay,recovery)
     local ids,closed=orderFamily(anchor)
     local nextID,routeID,done,active= nil,nil,0,wantDisplay and {} or nil
     for _,q in ipairs(ids) do
@@ -214,7 +214,14 @@ local function orderSlot(anchor,wantDisplay)
             nextID=nextID or q
             if held==true and not AT.IsQuestExcluded(q) then
                 if active then active[#active+1]=q end
-                if not routeID and not completed(q) and not runtime.questRouteBlocked(q) then routeID=q end
+                if not routeID then
+                    if not completed(q) and not runtime.questRouteBlocked(q) then routeID=q
+                    elseif recovery then recovery[#recovery+1]={id=q,held=true} end
+                end
+            elseif recovery and not routeID and not AT.IsQuestExcluded(q) then
+                -- An earlier unresolved family member may become held
+                -- before the native event or indexed log settles.
+                recovery[#recovery+1]={id=q,held=false}
             end
         end
     end
@@ -551,14 +558,148 @@ function AT.TakeOrderClick(issuer)
     end
 end
 
+-- Retain only IDs that could preempt the current eligible order head.
+-- This is read-only session evidence; it cannot move a slot, change a
+-- watch, supertrack a quest, or use another character's order.
+function runtime.rememberOrderRecovery(order,head,slots)
+    runtime.orderRecovery=nil
+    if not order or #order==0 or AT.char.questOrderPaused or Q~=C_QuestLog then return end
+    local guid,side,now=call(UnitGUID,"player"),runtime.orderSide,call(GetTime)
+    if not isType(guid,"string") or not guid:match("^Player%-%d+%-%x+$")
+        or (side~="Alliance" and side~="Horde") or not finite(now) or now<0 then return end
+    local anchors,known,later,seen={}, {},{},{}
+    local reached
+    for i=1,math.min(#order,ORDER_LIMIT) do
+        local anchor=order[i]
+        anchors[i]=anchor
+        local r=not reached and slots[anchor]
+        if r then
+            for _,candidate in ipairs(r.probes) do
+                if not seen[candidate.id] then
+                    local list=candidate.held and known or later
+                    list[#list+1]=candidate.id;seen[candidate.id]=true
+                end
+            end
+            if r.route then reached=true end
+        end
+    end
+    local heldCount=#known
+    local fixed=heldCount<=2 and math.max(1,heldCount) or 1
+    for _,id in ipairs(later) do known[#known+1]=id end
+    if #known==0 then return end
+    runtime.orderRecovery={owner=AT.char,guid=guid,side=side,order=order,anchors=anchors,
+        head=head,ids=known,at=now,heldCount=heldCount,fixed=fixed,heldCursor=fixed+1,
+        laterCursor=math.max(heldCount,fixed)+1,rejected={},reader=AT.GetTrackingOrderChain}
+end
+
+function runtime.scanOrderHead(order)
+    local slots,head={}
+    for i=1,math.min(#order,ORDER_LIMIT) do
+        local anchor=order[i]
+        if validID(anchor) then
+            local probes={}
+            local _,route=orderSlot(anchor,false,probes)
+            slots[anchor]={route=route,probes=probes}
+            if route then head=route;break end
+        end
+    end
+    return head,slots
+end
+
+function runtime.orderRecoveryCurrent(w,order)
+    if not (w and w==runtime.orderRecovery and rawequal(order,w.order) and rawequal(AT.char,w.owner)
+        and not AT.char.questOrderPaused and rawequal(runtime.orderOwner,w.owner)
+        and w.guid==call(UnitGUID,"player") and w.side==call(UnitFactionGroup,"player")
+        and w.head==runtime.orderNav and Q==C_QuestLog and rawequal(w.reader,AT.GetTrackingOrderChain)
+        and #w.anchors==math.min(#order,ORDER_LIMIT)) then return false end
+    for i,anchor in ipairs(w.anchors) do if order[i]~=anchor then return false end end
+    return true
+end
+
+function runtime.readOrderRecoveryPhase(q)
+    local heldReader,readyReader,failedReader,disabledReader=Q.IsOnQuest,Q.ReadyForTurnIn,Q.IsFailed,Q.IsQuestDisabledForSession
+    local held=call(heldReader,q)
+    if held~=true then
+        return false,held==false and Q==C_QuestLog and rawequal(heldReader,Q.IsOnQuest)
+    end
+    local ready,failed,disabled=call(readyReader,q),call(failedReader,q),call(disabledReader,q)
+    local excluded=AT.IsQuestExcluded(q)
+    local finished=completed(q)
+    if Q~=C_QuestLog or not rawequal(heldReader,Q.IsOnQuest)
+        or not rawequal(readyReader,Q.ReadyForTurnIn) or not rawequal(failedReader,Q.IsFailed)
+        or not rawequal(disabledReader,Q.IsQuestDisabledForSession) then return false,false end
+    return (ready==false or ready==0) and failed==false and disabled==false and not excluded and not finished,
+        ready==true or ready==1 or failed==true or disabled==true or excluded or finished
+end
+
+function runtime.recoverOrderHead(order)
+    local w=runtime.orderRecovery
+    if not w or w.head~=runtime.orderNav or not rawequal(w.owner,AT.char) or not rawequal(w.order,order) then return end
+    local now=call(GetTime)
+    if not finite(now) or now<0 then return end
+    if now<w.at then w.at=now;return end
+    if now-w.at<.25 then return end
+    w.at=now
+    if not runtime.orderRecoveryCurrent(w,order) then runtime.orderRecovery=nil;return end
+    -- Preserve the earliest previously blocked candidate and spend the
+    -- remaining shared four-ID budget on separate held and unresolved
+    -- rotations. A long unaccepted chain must not starve a blocked
+    -- visible quest in another numbered slot.
+    local count=#w.ids
+    local indices={}
+    for i=1,math.min(w.fixed,count) do indices[#indices+1]=i end
+    local heldRemaining=math.max(0,w.heldCount-w.fixed)
+    local laterFirst=math.max(w.heldCount,w.fixed)+1
+    local laterCount=math.max(0,count-laterFirst+1)
+    local heldBudget=math.min(heldRemaining,4-#indices-(laterCount>0 and 1 or 0))
+    for _=1,heldBudget do
+        indices[#indices+1]=w.heldCursor
+        w.heldCursor=w.heldCursor>=w.heldCount and w.fixed+1 or w.heldCursor+1
+    end
+    for _=1,math.min(laterCount,4-#indices) do
+        indices[#indices+1]=w.laterCursor
+        w.laterCursor=w.laterCursor>=count and laterFirst or w.laterCursor+1
+    end
+    local checked={}
+    for _,index in ipairs(indices) do
+        local q=w.ids[index]
+        if q and not checked[q] then
+            checked[q]=true
+            local eligible,ended=runtime.readOrderRecoveryPhase(q)
+            if eligible and not w.rejected[q] and runtime.orderRecoveryCurrent(w,order)
+                and AT.GetQuestOrderPosition(q) then
+                local head,slots=runtime.scanOrderHead(order)
+                if not runtime.orderRecoveryCurrent(w,order) then return end
+                if head and head~=w.head and runtime.readOrderRecoveryPhase(head)==true
+                    and runtime.orderRecoveryCurrent(w,order) then
+                    runtime.orderNav=head
+                    runtime.rememberOrderRecovery(order,head,slots)
+                    return true
+                end
+                -- A contradictory full read must not create a repeating
+                -- expensive census. A changed native phase or ordinary
+                -- order reconciliation clears this one receipt.
+                w.rejected[q]=true
+            elseif ended then
+                w.rejected[q]=nil
+            end
+        end
+    end
+end
+
 local function nextOrderedQuest()
     local order=trackingOrder()
-    if not order then return end
+    if not order then runtime.orderRecovery=nil;return end
     local changed,head,numbers
+    local slots={}
     for i=math.min(#order,ORDER_LIMIT),1,-1 do
         local anchor=order[i]
         local done,active
-        if validID(anchor) then done,active=orderSlot(anchor) end
+        if validID(anchor) then
+            local probes={}
+            done,active=orderSlot(anchor,false,probes)
+            slots[anchor]={route=active,probes=probes}
+        end
         if not validID(anchor) or done then
             numbers=numbers or rememberOrderNumbers(order)
             if validID(anchor) then
@@ -571,6 +712,7 @@ local function nextOrderedQuest()
     if changed then clearUnusedPaid();orderChanged() end
     if not order[1] then AT.char.questOrderPaused=nil end
     runtime.orderNav=head
+    runtime.rememberOrderRecovery(order,head,slots)
     if not AT.char.questOrderPaused then return head end
 end
 local function getSuper()
@@ -1719,6 +1861,9 @@ function AT.GetQuestNavigationID()
     local manual=AT.GetQuestHUDManualFocus()
     if manual then return manual,"hud" end
     local order = trackingOrder()
+    if order and #order>0 and not AT.char.questOrderPaused and rawequal(runtime.orderOwner,AT.char) then
+        runtime.recoverOrderHead(order)
+    end
     local ordered=runtime.orderNav
     if order and #order>0 and not AT.char.questOrderPaused and rawequal(runtime.orderOwner,AT.char)
         and validID(ordered) and not AT.IsQuestExcluded(ordered)
@@ -1732,15 +1877,9 @@ function AT.GetQuestNavigationID()
         -- Match the regular orderSlot selection immediately; neither an
         -- absent/protected held answer nor a bare pin proves progression.
         if held==true or held==false then
-            local nextHead
-            for i=1,math.min(#order,ORDER_LIMIT) do
-                local anchor=order[i]
-                if validID(anchor) then
-                    local _,candidate=orderSlot(anchor)
-                    if candidate then nextHead=candidate;break end
-                end
-            end
+            local nextHead,slots=runtime.scanOrderHead(order)
             runtime.orderNav=nextHead
+            runtime.rememberOrderRecovery(order,nextHead,slots)
             if nextHead then return nextHead,"order" end
         end
     end
