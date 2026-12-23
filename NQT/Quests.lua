@@ -217,8 +217,12 @@ local function orderSlot(anchor,wantDisplay,recovery,watchMembers)
             if held==true and not AT.IsQuestExcluded(q) then
                 if active then active[#active+1]=q end
                 if not routeID then
-                    if not completed(q) and not runtime.questRouteBlocked(q) then routeID=q
-                    elseif recovery then recovery[#recovery+1]={id=q,held=true} end
+                    local finished=completed(q)
+                    if not finished and not runtime.questRouteBlocked(q) then routeID=q
+                    elseif recovery then
+                        local ready=finished and call(Q.ReadyForTurnIn,q)==true and not runtime.questRouteBlocked(q)
+                        recovery[#recovery+1]={id=q,held=true,ready=ready or nil}
+                    end
                 end
             elseif recovery and not routeID and not AT.IsQuestExcluded(q) then
                 -- An earlier unresolved family member may become held
@@ -572,7 +576,7 @@ function runtime.rememberOrderRecovery(order,head,slots)
     local guid,side,now=call(UnitGUID,"player"),runtime.orderSide,call(GetTime)
     if not isType(guid,"string") or not guid:match("^Player%-%d+%-%x+$")
         or (side~="Alliance" and side~="Horde") or not finite(now) or now<0 then return end
-    local anchors,known,later,seen={}, {},{},{}
+    local anchors,known,later,seen,readySeen={}, {},{},{},{}
     local reached
     for i=1,math.min(#order,ORDER_LIMIT) do
         local anchor=order[i]
@@ -583,6 +587,7 @@ function runtime.rememberOrderRecovery(order,head,slots)
                 if not seen[candidate.id] then
                     local list=candidate.held and known or later
                     list[#list+1]=candidate.id;seen[candidate.id]=true
+                    if candidate.ready then readySeen[candidate.id]=true end
                 end
             end
             if r.route then reached=true end
@@ -594,7 +599,7 @@ function runtime.rememberOrderRecovery(order,head,slots)
     if #known==0 then return end
     runtime.orderRecovery={owner=AT.char,guid=guid,side=side,order=order,anchors=anchors,
         head=head,ids=known,at=now,heldCount=heldCount,fixed=fixed,heldCursor=fixed+1,
-        laterCursor=math.max(heldCount,fixed)+1,rejected={},reader=AT.GetTrackingOrderChain}
+        laterCursor=math.max(heldCount,fixed)+1,rejected={},readySeen=readySeen,reader=AT.GetTrackingOrderChain}
 end
 
 function runtime.scanOrderHead(order)
@@ -634,7 +639,8 @@ function runtime.readOrderRecoveryPhase(q)
         or not rawequal(readyReader,Q.ReadyForTurnIn) or not rawequal(failedReader,Q.IsFailed)
         or not rawequal(disabledReader,Q.IsQuestDisabledForSession) then return false,false end
     return (ready==false or ready==0) and failed==false and disabled==false and not excluded and not finished,
-        ready==true or ready==1 or failed==true or disabled==true or excluded or finished
+        ready==true or ready==1 or failed==true or disabled==true or excluded or finished,
+        ready==true and failed==false and disabled==false and not excluded
 end
 
 function runtime.recoverOrderHead(order)
@@ -670,7 +676,15 @@ function runtime.recoverOrderHead(order)
         local q=w.ids[index]
         if q and not checked[q] then
             checked[q]=true
-            local eligible,ended=runtime.readOrderRecoveryPhase(q)
+            local eligible,ended,ready=runtime.readOrderRecoveryPhase(q)
+            -- The existing bounded native recovery probe already read the
+            -- ready bit. Recover only this known held member, without a
+            -- second full-log or family scan.
+            if index<=w.heldCount and w.readySeen then
+                local prior=w.readySeen[q]
+                if ready and not prior then w.readySeen[q]=true;w.readyAt=nil
+                elseif not ready and prior then w.readySeen[q]=nil;w.readyAt=nil end
+            end
             if eligible and not w.rejected[q] and runtime.orderRecoveryCurrent(w,order)
                 and AT.GetQuestOrderPosition(q) then
                 local head,slots=runtime.scanOrderHead(order)
@@ -692,6 +706,42 @@ function runtime.recoverOrderHead(order)
     end
 end
 
+-- A numbered priority remains held after its objectives finish. Preserve
+-- the existing active-objective-first policy, but do not drop navigation
+-- when the only remaining numbered work is a native ready hand-in.
+function runtime.orderReadyCandidate()
+    local order=trackingOrder()
+    local w=runtime.orderRecovery
+    if not (order and #order>0 and not runtime.orderNav and w and not w.head
+        and w.readySeen and next(w.readySeen) and runtime.orderRecoveryCurrent(w,order)
+        and finite(w.heldCount) and w.heldCount>=1 and w.heldCount<=32) then return end
+    local version,build=call(GetBuildInfo)
+    if not (version=="1.60.1" and (build=="71542" or build==71542)
+        and AT.GetCurrentOrdinaryReadyMainland()) then return end
+    local function eligible(id)
+        local position=validID(id) and AT.GetQuestOrderPosition(id)
+        return finite(position) and position>=1 and position<=10 and position%1==0
+            and not AT.IsQuestExcluded(id) and call(Q.IsOnQuest,id)==true
+            and call(Q.ReadyForTurnIn,id)==true and call(Q.IsFailed,id)==false
+            and call(Q.IsQuestDisabledForSession,id)==false
+    end
+    -- Reuse the already bounded recovery roster. Never rescan every quest
+    -- or borrow an unaccepted chain entry for a ready route.
+    local now=call(GetTime)
+    if not finite(now) then return end
+    if w.readyAt and now>=w.readyAt and now-w.readyAt<.25 then
+        if not w.readyHead then return end
+        if eligible(w.readyHead) then return w.readyHead end
+    end
+    w.readyAt,w.readyHead=now,nil
+    for i=1,w.heldCount do
+        local id=w.ids[i]
+        if w.readySeen[id] then
+            if eligible(id) then w.readyHead=id;return id end
+            w.readySeen[id]=nil
+        end
+    end
+end
 local function nextOrderedQuest()
     local order=trackingOrder()
     if not order then runtime.orderRecovery=nil;return end
@@ -1937,6 +1987,47 @@ function AT.CaptureCurrentDirectQuestOwner(id,source,wantReady)
     local readyPhase=wantReady==true
     if readyPhase and not AT.GetCurrentOrdinaryReadyMainland() then return end
     if source=="watched" then return AT.CaptureCurrentManualWatchOwner(id,readyPhase) end
+    if source=="order" and readyPhase then
+        local db,char,log,maps=AT.db,AT.char,Q,M
+        local guid,side=call(UnitGUID,"player"),call(UnitFactionGroup,"player")
+        local map=AT.GetCurrentOrdinaryReadyMainland()
+        local slot=call(log and log.GetLogIndexForQuestID,id)
+        local row=validID(slot) and slot<=128 and call(log.GetInfo,slot)
+        local title=field(row,"title")
+        local position=AT.GetQuestOrderPosition(id)
+        local order=trackingOrder()
+        local orderOwner=runtime.orderOwner
+        local nav,positionRead=AT.GetQuestNavigationID,AT.GetQuestOrderPosition
+        local held,ready,failed,disabled=log and log.IsOnQuest,log and log.ReadyForTurnIn,log and log.IsFailed,log and log.IsQuestDisabledForSession
+        local index,info=log and log.GetLogIndexForQuestID,log and log.GetInfo
+        if not (type(db)=="table" and type(char)=="table" and db.enabled==true
+            and validID(map) and validID(id) and validID(position) and position<=10
+            and type(title)=="string" and title~="" and type(guid)=="string"
+            and (side=="Alliance" or side=="Horde") and rawequal(orderOwner,char)
+            and runtime.orderReadyCandidate()==id) then return end
+        local function current()
+            if not (rawequal(db,AT.db) and rawequal(char,AT.char) and db.enabled==true and db.showQuestRoute~=false
+                and rawequal(log,Q) and rawequal(log,C_QuestLog) and rawequal(maps,M) and rawequal(maps,C_Map)
+                and rawequal(order,trackingOrder()) and rawequal(orderOwner,runtime.orderOwner) and not char.questOrderPaused
+                and not manualHUDQuest and not validID(call(AT.GetLevelGuideRoutePoint))
+                and rawequal(nav,AT.GetQuestNavigationID) and rawequal(positionRead,AT.GetQuestOrderPosition)
+                and rawequal(held,log.IsOnQuest) and rawequal(ready,log.ReadyForTurnIn)
+                and rawequal(failed,log.IsFailed) and rawequal(disabled,log.IsQuestDisabledForSession)
+                and rawequal(index,log.GetLogIndexForQuestID) and rawequal(info,log.GetInfo)
+                and call(UnitGUID,"player")==guid and call(UnitFactionGroup,"player")==side
+                and AT.GetCurrentOrdinaryReadyMainland()==map and call(IsInInstance)==false and call(maps.HasUserWaypoint)==false
+                and call(positionRead,id)==position and runtime.orderReadyCandidate()==id
+                and call(held,id)==true and call(ready,id)==true and call(failed,id)==false and call(disabled,id)==false
+                and call(index,id)==slot) then return false end
+            local selected=S and call(S.GetSuperTrackedQuestID)
+            if not (db.autoFocus or not validID(selected) or selected==id or selected==ownedSuper) then return false end
+            local entry=call(info,slot)
+            return field(entry,"questID")==id and field(entry,"title")==title and field(entry,"isHeader")==false
+                and field(entry,"isHidden")==false and field(entry,"isTask")==false
+                and ordinary(entry.questLogIndex) and (entry.questLogIndex==nil or entry.questLogIndex==slot)
+        end
+        return current() and current or nil
+    end
     local db,char,log,maps,stock=AT.db,AT.char,C_QuestLog,C_Map,C_SuperTrack
     if not (source=="selected" or source=="hud") or not (validID(id) and type(db)=="table" and type(char)=="table"
         and log==Q and maps==M and stock==S and db.enabled==true) then return end
@@ -2045,6 +2136,14 @@ function AT.GetQuestNavigationID()
             runtime.orderNav=nextHead
             runtime.rememberOrderRecovery(order,nextHead,slots)
             if nextHead then return nextHead,"order" end
+        end
+    end
+    local pendingReady=runtime.orderReadyCandidate()
+    if pendingReady then
+        local selected=S and call(S.GetSuperTrackedQuestID)
+        if (AT.db.autoFocus or not validID(selected) or selected==pendingReady or selected==ownedSuper)
+            and AT.CaptureCurrentDirectQuestOwner(pendingReady,"order",true) then
+            return pendingReady,"turn-in"
         end
     end
     if AT.db.autoFocus then
@@ -3010,6 +3109,13 @@ function AT.GetQuestTurnInPoint(id,viewMap)
     if not AT.IsQuestTurnInNavigation(id) then return end
     if seasonalDarkmoon(id) then return darkmoonTurnIn(id) end
     local q,source=AT.GetQuestNavigationID()
+    if q==id and source=="turn-in" and AT.CaptureCurrentDirectQuestOwner(id,"order",true) then
+        local live=AT.CaptureCurrentReadyNativeRecipient(id,"order")
+        if live and live.current() then return live.map,live.x,live.y end
+        -- Numbered ready ownership is not proof of a receiver. No generic
+        -- or remembered turn-in may replace the vanished native row.
+        return
+    end
     local watchedReady=q==id and source=="turn-in" and AT.CaptureCurrentManualWatchOwner(id,true)
     local hudTransition=q==id and source=="hud" and not manualWasReady and AT.db.autoFocus==false
         and AT.CaptureCurrentDirectQuestOwner(id,"hud",true)
@@ -4557,6 +4663,7 @@ function AT.GetFocusedQuestRouteTargets(mapID,priorDunemaul)
         if source=="nearby-turn-in" and holdMovingReadyRoute(id) then return id,targets,backups end
         local m,x,y=AT.GetQuestTurnInPoint(id,mapID)
         if not m then
+            if source=="turn-in" and AT.CaptureCurrentDirectQuestOwner(id,"order",true) then return id,targets,backups end
             m,x,y=liveMovingHandIn(id,mapID,ctx)
             if m then capture(x,y,m);if targets[1] then targets[1].liveFinisher=true end;return id,targets,backups end
         end

@@ -3313,7 +3313,7 @@ end
 -- longer guidance, even if the unique recipient has not loaded yet.
 function AT.CaptureExplicitReadyDryChange(quest,source)
     local saved,c=lastPublished,candidateCache
-    if not (source=="selected" or source=="watched" or source=="hud" or source=="turn-in")
+    if not (source=="selected" or source=="watched" or source=="hud" or source=="turn-in" or source=="order")
         or not (saved and c and saved.quest==quest and c.quest==quest and c.map==saved.map
         and c.key==saved.key and c.turnIn==saved.turnIn and saved.road==false
         and saved.path.current71542Graph==true and not (c.stale or c.liveUnit)
@@ -3322,14 +3322,75 @@ function AT.CaptureExplicitReadyDryChange(quest,source)
         and clean(MapWiseAPI) and MapWiseAPI==nil) then return end
     local origin,parent=safe(AT.GetCurrentOrdinaryReadyMainland)
     if not (finite(origin) and origin==saved.map and (parent==1414 or parent==1415)) then return end
+    -- Observe the current numbered head first: its objective-to-ready
+    -- transition can happen before the native quest-log event settles.
+    if source=="order" then
+        local id,mode=safe(AT.GetWalkingNavigationID)
+        if not finite(id) or not clean(mode) or id~=quest or mode~="turn-in" then
+            -- The existing order policy advances a later active objective
+            -- before a ready hand-in. A positive old ready bit plus exact
+            -- new numbered owner can retire old ink before the next poll.
+            -- The event contributes no destination or route authority.
+            if not (finite(id) and id>0 and id~=quest and clean(mode) and mode=="order" and not saved.turnIn) then return end
+            local owner,db,log,maps,epoch,at=AT.char,AT.db,C_QuestLog,C_Map,nativePinPlacementRevision,time()
+            local guid,side=safe(UnitGUID,"player"),safe(UnitFactionGroup,"player")
+            local position,nav=AT.GetQuestOrderPosition,AT.GetWalkingNavigationID
+            local index,info=log.GetLogIndexForQuestID,log.GetInfo
+            local from,to=safe(position,quest),safe(position,id)
+            local oldSlot,newSlot=safe(index,quest),safe(index,id)
+            local oldRow=finite(oldSlot) and oldSlot>=1 and oldSlot<=128 and oldSlot%1==0 and safe(info,oldSlot)
+            local newRow=finite(newSlot) and newSlot>=1 and newSlot<=128 and newSlot%1==0 and safe(info,newSlot)
+            local oldTitle=clean(oldRow) and type(oldRow)=="table" and oldRow.title
+            local newTitle=clean(newRow) and type(newRow)=="table" and newRow.title
+            if not (finite(from) and from>=1 and from<=10 and from%1==0 and finite(to) and to>=from and to<=10 and to%1==0
+                and clean(oldTitle) and type(oldTitle)=="string" and oldTitle~=""
+                and clean(newTitle) and type(newTitle)=="string" and newTitle~=""
+                and clean(guid) and type(guid)=="string" and clean(side) and (side=="Alliance" or side=="Horde")) then return end
+            local function bit(fn,want,...)
+                local value=safe(fn,...)
+                return clean(value) and value==want
+            end
+            local function active(q,slot,title,ready)
+                local entry=safe(info,slot)
+                return clean(entry) and type(entry)=="table" and finite(entry.questID) and entry.questID==q
+                    and clean(entry.title) and entry.title==title and clean(entry.isHeader) and entry.isHeader==false
+                    and clean(entry.isHidden) and entry.isHidden==false and clean(entry.isTask) and entry.isTask==false
+                    and clean(entry.questLogIndex) and (entry.questLogIndex==nil or entry.questLogIndex==slot)
+                    and bit(index,slot,q) and bit(log.IsOnQuest,true,q) and bit(log.ReadyForTurnIn,ready,q)
+                    and bit(log.IsFailed,false,q) and bit(log.IsQuestDisabledForSession,false,q)
+                    and (ready or bit(log.IsComplete,false,q))
+            end
+            local function current()
+                local now=time()
+                local q,kind=safe(nav)
+                return finite(now) and finite(at) and now>=at and now-at<=SAMPLE_SECONDS
+                    and owner==AT.char and db==AT.db and epoch==nativePinPlacementRevision
+                    and rawequal(log,C_QuestLog) and rawequal(maps,C_Map) and rawequal(position,AT.GetQuestOrderPosition)
+                    and rawequal(nav,AT.GetWalkingNavigationID) and rawequal(index,log.GetLogIndexForQuestID) and rawequal(info,log.GetInfo)
+                    and lastPublished==saved and candidateCache==c and bit(UnitGUID,guid,"player") and bit(UnitFactionGroup,side,"player")
+                    and finite(q) and q==id and clean(kind) and kind=="order" and bit(position,from,quest) and bit(position,to,id)
+                    and bit(maps.GetBestMapForUnit,saved.map,"player") and bit(maps.HasUserWaypoint,false)
+                    and bit(InCombatLockdown,false) and not travelSuspension() and verifiedOutdoors()
+                    and (saved.faction==1 or saved.faction==2) and walkingFaction(saved.api)==saved.faction
+                    and active(quest,oldSlot,oldTitle,true) and active(id,newSlot,newTitle,false)
+            end
+            if not current() then return end
+            return function()
+                if not current() then return end
+                candidateCache,lastGoodTargets=nil,nil
+                return true
+            end
+        end
+    end
     local kind=source
     if source=="turn-in" then
-        kind=safe(AT.CaptureCurrentDirectQuestOwner,quest,"selected",true) and "selected" or "watched"
+        kind=safe(AT.CaptureCurrentDirectQuestOwner,quest,"order",true) and "order"
+            or safe(AT.CaptureCurrentDirectQuestOwner,quest,"selected",true) and "selected" or "watched"
     end
     local owner=safe(AT.CaptureCurrentDirectQuestOwner,quest,kind,true)
     if not owner then return end
     local receipt=safe(AT.CaptureCurrentReadyNativeRecipient,quest,kind)
-    if not receipt then
+    if not receipt and kind~="order" then
         -- A missing receiver must not extend this mainland-only wake to
         -- a positively different continent/capital/instance hint. A real
         -- independently verified recipient always outranks such a hint.
@@ -3379,7 +3440,8 @@ end
 function AT.CaptureExplicitReadyRecovery(quest,source)
     if source~="turn-in" and source~="hud" then return end
     local kind=source=="hud" and "hud"
-        or (safe(AT.CaptureCurrentDirectQuestOwner,quest,"selected",true) and "selected" or "watched")
+        or (safe(AT.CaptureCurrentDirectQuestOwner,quest,"order",true) and "order"
+            or safe(AT.CaptureCurrentDirectQuestOwner,quest,"selected",true) and "selected" or "watched")
     local receipt=safe(AT.CaptureCurrentReadyNativeRecipient,quest,kind)
     if not receipt then return end
     local char,db,maps,log,epoch,at=AT.char,AT.db,C_Map,C_QuestLog,nativePinPlacementRevision,time()
@@ -6274,7 +6336,8 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
                 and (job.best.map==job.from.map or job.remoteChart and exactDryRetryGoal(job.best,job.remoteChart)) then
                 local q=job.quest
                 local kind=job.source=="hud" and "hud"
-                    or (safe(AT.CaptureCurrentDirectQuestOwner,q,"selected",true) and "selected" or "watched")
+                    or (safe(AT.CaptureCurrentDirectQuestOwner,q,"order",true) and "order"
+                        or safe(AT.CaptureCurrentDirectQuestOwner,q,"selected",true) and "selected" or "watched")
                 local receipt=safe(AT.CaptureCurrentReadyNativeRecipient,q,kind)
                 if receipt and exactDryRetryGoal(receipt,job.best) then
                     job.readyNativeReceipt=receipt
