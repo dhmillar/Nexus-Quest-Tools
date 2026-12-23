@@ -4,6 +4,8 @@
 -- Adapted from Forever quests.enUS snapshots; only numeric facts. Highest-priority build wins per quest.
 -- Row: minimum player level (0 unknown), quest level (0 unknown), then {item ID, required amount}.
 -- Exact-ID 71139 reconciliation and confirmed item cast: https://github.com/JIVESCORP/eg-link-output-wowf/tree/1339ce5600bbc2b12e8f1081e584f548f62fa57f/data/wowf/1.60.1.71139
+-- Current 71542 minimum-level facts reconciled from the same CC BY 4.0
+-- Efficient Games snapshot, blob a71a35bfdab00ee924c8b78cd7f382c7c4e01723.
 local _,AT=...
 AT.ForeverQuestFacts={
  [1]={1,4},
@@ -3826,7 +3828,7 @@ AT.ForeverQuestFacts={
  [79362]={18,25,{281146,1},{281147,1}},
  [79363]={18,27,{281145,1}},
  [79364]={30,33},
- [79365]={0,40},
+ [79365]={100,40},
  [79366]={30,40,{212792,1},{268582,1}},
  [79442]={30,40,{212792,1}},
  [79482]={25,60},
@@ -4255,9 +4257,9 @@ AT.ForeverQuestFacts={
  [92463]={2,3},
  [92464]={2,3},
  [92465]={2,3},
- [92466]={3,4,{251924,1}},
- [92467]={3,4},
- [92468]={3,4,{6656,1}},
+ [92466]={4,4,{251924,1}},
+ [92467]={4,4},
+ [92468]={4,4,{6656,1}},
  [92469]={3,4},
  [92470]={2,5,{252665,1}},
  [92471]={4,4},

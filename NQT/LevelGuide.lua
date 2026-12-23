@@ -31,6 +31,30 @@ local function plausibleQuest(q,title)
     return not (internalQuestTags[prefix] or name:match("^test quest") or name:match("^qa[%s:_]")
         or name:match("^unused[:%s]") or name:match("^deprecated[:%s]"))
 end
+-- Current-build supplemental details never enter prospective data.
+-- Only the exact, currently visible native log identity and owner may
+-- supply these held metadata; an unheld POI or stale log bit may not.
+function AT.GetCurrentHeldLevelGuideQuestDetail(q)
+    local d=field(AT.ForeverCurrentHeldQuestDetails,q)
+    if not d or not positive(q) or q~=floor(q) or not plausibleQuest(q,field(d,9)) then return end
+    local owner,guid=AT.char,safe(UnitGUID,"player")
+    local version,build=safe(GetBuildInfo)
+    local locale=safe(GetLocale)
+    if not (plain(owner) and type(owner)=="table" and validName(guid)
+        and version=="1.60.1" and (build==71542 or build=="71542")
+        and (locale=="enUS" or locale=="enGB") and plain(Q) and type(Q)=="table" and Q==C_QuestLog) then return end
+    local index,info,owns=Q.GetLogIndexForQuestID,Q.GetInfo,Q.IsOnQuest
+    if safe(owns,q)~=true then return end
+    local i=safe(index,q)
+    local row=positive(i) and i==floor(i) and i<=128 and safe(info,i)
+    if not (type(row)=="table" and plain(row) and field(row,"questID")==q
+        and field(row,"title")==d[9] and field(row,"isHeader")==false
+        and field(row,"isHidden")==false and field(row,"isTask")==false
+        and plain(row.questLogIndex) and (row.questLogIndex==nil or row.questLogIndex==i)
+        and safe(owns,q)==true and owner==AT.char and guid==safe(UnitGUID,"player")
+        and Q==C_QuestLog and index==Q.GetLogIndexForQuestID and info==Q.GetInfo and owns==Q.IsOnQuest) then return end
+    return d
+end
 -- AreaTable ID, UI map ID, guide band, English fallback. The bands are
 -- planning ranges, not access restrictions.
 local classicZones={
@@ -1481,6 +1505,13 @@ function AT.ScoreLevelGuideQuest(q,data,level,size,info)
         end
     end
     local relative=(qLevel+7)^1.25*(data and tierWeight[data[6]] or .77)*(data and data[7] or 1)*scale
+    -- A current held-only metadata row has exact item requirements,
+    -- but may lack a complete objective mix and payout evidence. Do
+    -- not extrapolate a peer reward from that partial record. A native
+    -- positive character-specific reward may still rank the real hold.
+    if data and rawequal(data,field(AT.ForeverCurrentHeldQuestDetails,q)) and not positive(apiXP) then
+        relative=0
+    end
     -- The first-time quest with the same name (#1707) still gives XP.
     if q==1878 then relative,apiXP=0,nil end
     local noPayout=apiXP==0 and dialogXP==0
@@ -4844,7 +4875,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         end
         if not d and h and safe(Q and Q.IsOnQuest,q)==true then
             local native=AT.NQTDB and AT.NQTDB.NativeQuestDetails
-            d=native and native[q]
+            d=native and native[q] or AT.GetCurrentHeldLevelGuideQuestDetail(q)
         end
         local liveStart=live[q]
         local unlistedBag=not d and not h and q==97267 and carriedStarts[q]==275985
@@ -4869,6 +4900,10 @@ function AT.BuildLevelGuide(playerLevel,size)
         end
         qLevel=qLevel or knownLevel(d and d[2])
         local minLevel=d and d[1] or 0
+        -- An over-cap source value is not a playable level requirement.
+        -- Exclude prospective offers; a positively held native quest
+        -- remains browsable rather than inventing a requirement of 100.
+        if minLevel>60 and h and safe(Q and Q.IsOnQuest,q)==true then minLevel=0 end
         if q==97290 and side==2 then minLevel=15 end
         local area=d and d[3]
         local p,tag
@@ -6390,7 +6425,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                         and safe(Q and Q.IsOnQuest,id)==true then
                         local present=safe(AT.GetDungeonGuideNativeLogEvidence,id,true)
                         local title=safe(Q and Q.GetTitleForQuestID,id)
-                        local native=field(field(AT.NQTDB,"NativeQuestDetails"),id)
+                        local native=field(field(AT.NQTDB,"NativeQuestDetails"),id) or AT.GetCurrentHeldLevelGuideQuestDetail(id)
                         local recorded=field(native,9)
                         if present==true and validName(title) and (not recorded or title==recorded)
                             and (not native or AT.QuestCatalogRaceAllows(field(native,5),race,side)) then
@@ -9033,7 +9068,7 @@ local function nativeQuestDetail(q,field)
     if not positive(q) or safe(Q and Q.IsOnQuest,q)~=true then return end
     local db=AT.NQTDB
     local rows=db and db[field]
-    return rows and rows[q]
+    return rows and rows[q] or field=="NativeQuestDetails" and AT.GetCurrentHeldLevelGuideQuestDetail(q)
 end
 local function objectiveItemName(id)
     local name=safe(C_Item and C_Item.GetItemNameByID,id) or safe(GetItemInfo,id)
@@ -9832,7 +9867,13 @@ function AT.GetLevelGuideObjectiveRows(qid,inspectPrePortal)
             elseif kind==2 and positive(id) then
                 name=objectiveItemName(id)
             end
-            local line=("%s: 0/%d"):format(validName(name) and name or scripted and "Objective" or kind==1 and "Kills" or "Collect",n)
+            local line
+            if rawequal(row,field(AT.ForeverCurrentHeldQuestDetails,qid)) then
+                -- Exact item requirement, not a claim of zero progress.
+                line=("%s ×%d (progress unavailable)"):format(validName(name) and name or ("Item #%d"):format(id),n)
+            else
+                line=("%s: 0/%d"):format(validName(name) and name or scripted and "Objective" or kind==1 and "Kills" or "Collect",n)
+            end
             lines[#lines+1]=objectiveIcon({text=line,kind=scripted and "other" or kind==1 and "kill" or "collect",
                 npc=not scripted and kind==1 and id or nil,item=kind==2 and id or nil,mob=not scripted and kind==1 and name or nil},catalog,qid)
         end
