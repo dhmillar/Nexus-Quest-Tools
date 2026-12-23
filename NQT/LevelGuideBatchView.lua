@@ -13885,15 +13885,76 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         c.reviewed=active
         return c
     end
+    -- Catalog-only comparison for a solo, empty log. No local weighting
+    -- of offers, paid chapters, material checks or earned rewards.
+    function comparison:LocalReview(s,solo)
+        local stamp=solo and s.levelingOfferIdentity
+        return stamp and w.journeyStrategy=="balanced" and s.listedQuestCount==0
+            and not s.pickupCapacity and not frame.dungeonManualOwner and id(s.level) and s.level<60
+            and id(s.currentMap) and s.rawPlayerMap==s.currentMap and s.currentPlaceID=="zone:"..s.currentMap
+            and id(stamp.class) and id(stamp.race) and stamp.class==read(AT.ReadLevelGuideClassIdentity)
+            and stamp.race==read(AT.ReadLevelGuideRaceIdentity)
+            and read(UnitOnTaxi,"player")==false and read(IsInInstance)==false or false
+    end
+    function comparison:LocalContact(s,a,row,stats)
+        local q=AT.GetLevelingTop10CatalogQuest(a,row)
+        if not (q and row.recordedPoint and q.name==row.name and q.id==row.id
+            and not (row.projected or row.recordedObject or row.catalogRequirement
+                or q.passivePreviewUnpaidPrior or stats.omit and stats.omit[row.id])
+            and s.completed[q.id]==false and frame:IsRecordedZoneNPC(s,s.levelingZoneReferences,a,q)
+            and q.giver.name==row.giver) then return end
+        local prior=AT.GetLevelingCatalogPayoutPrerequisite(row.id,row.name)
+        if prior~=nil and not (id(prior) and s.completed[prior]==true and not
+            (s.listedQuestIDs[prior] or s.pendingAccepted[prior] or s.hiddenQuestIDs[prior]
+            or s.retiredPending[prior])) then return end
+        return q
+    end
+    function comparison:PreferLocalCheck(catalog,stats,s)
+        -- The existing scout list compares near-level, unpaid NPCs
+        -- using locality. Require an outright win over the other area's
+        -- scout weight AND its broader level-fit count. Do not infer XP.
+        local list=frame:ZoneChecks(s)
+        local ref=list and list[1]
+        if not (ref and ref.here and ref.band and ref.hi>s.level and ref.unpaid
+            and ref.known==ref.count and ref.known>1 and ref.weight>stats[catalog[1].id].near) then return end
+        local rival
+        for _,check in ipairs(list) do if check.map==catalog[1].map then rival=check;break end end
+        if not (rival and rival.band and rival.known>0 and ref.weight>rival.weight) then return end
+        for i,a in ipairs(catalog) do
+            if a.id==s.currentPlaceID and a.map==ref.map and a.here then
+                local count,match,c=0,false,stats[a.id]
+                for _,row in ipairs(a.rows) do
+                    local q=self:LocalContact(s,a,row,c)
+                    if q and q.level>=s.level-2 and q.level<=s.level+3 then
+                        count=count+1
+                        if q==ref.quest then match=true end
+                    end
+                end
+                if match and count==ref.known then
+                    c.continuingZone,c.continuingContact=true,ref.quest.id
+                    self.localWinner=a
+                    table.remove(catalog,i)
+                    table.insert(catalog,1,a)
+                end
+                return
+            end
+        end
+    end
     function comparison:CatalogOrder(areas,level)
         local active,solo=frame:CatalogReviewScope(w.result)
+        local localReview=self:LocalReview(w.result,solo)
         if self.catalogAreas==areas and self.catalogLevel==level and self.catalogSnapshot==w.result
+            and self.catalogLocal==localReview
             and self.catalogReview==active and self.catalogSolo==solo then return self.catalogOrder,self.catalogByArea end
         self.catalogSnapshot,self.catalogReview,self.catalogSolo=w.result,active,solo
+        self.catalogLocal,self.localWinner=localReview,nil
+        self.inspectOnly=localReview
         local catalog,stats={},{}
         for _,a in ipairs(areas) do
             local stat=AT.GetLevelingCatalogComparison(a,level,active and self.exclude,solo)
             stat.localRecordedContact=a.localRecordedContact
+            if a.confirmed>0 or stat.paidChecks>0 or (a.materialChecks or 0)>0
+                or (a.reputationStarts or 0)>0 or (a.feeStarts or 0)>0 then self.inspectOnly=false end
             stats[a.id]=stat
             local live=a.confirmed>(a.pickupZero or 0) and not AT.LevelingPartyDeferredArea(a)
             if not live and (a.materialChecks or 0)==0 and stat.starts>0 then catalog[#catalog+1]=a end
@@ -13969,7 +14030,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     end
                 end
             end
+        elseif first and self.inspectOnly and not chapter and not first.here
+            and id(first.hi) and level<first.hi and stats[first.id].nearUnknown then
+            self:PreferLocalCheck(catalog,stats,w.result)
         end
+        if chapter then self.inspectOnly=false end
         self.catalogAreas,self.catalogLevel,self.catalogOrder,self.catalogByArea=areas,level,catalog,stats
         return catalog,stats
     end
@@ -14033,7 +14098,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and s.listedQuestCount==0 and s.pendingLogSlots==0
             and (w.partyAuto==false or w.partyAuto==true and s.levelingCatalogSolo==true)
         local active,filterSolo=frame:CatalogReviewScope(s)
+        local localReview=self:LocalReview(s,filterSolo)
         if self.catalogJourneySnapshot==s and self.catalogJourneyAreas==areas and self.catalogJourneySolo==solo
+            and self.catalogJourneyLocal==localReview
             and self.catalogJourneyReview==active and self.catalogJourneyFilter==filterSolo then
             local plan=self.catalogJourneyPlan
             if plan and (plan.id or plan.requiredFirstID) then
@@ -14052,6 +14119,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             end
             return plan
         end
+        self.catalogJourneyLocal=localReview
         self.catalogJourneySnapshot,self.catalogJourneyAreas,self.catalogJourneyPlan=s,areas,nil
         self.catalogJourneySolo,self.catalogJourneyReview,self.catalogJourneyFilter=solo,active,filterSolo
         local order,stats=self:CatalogOrder(areas,s.level)
@@ -14173,6 +14241,29 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and self:IsRecordedZoneNPC(s,refs,a,q) and q.giver.name==plan.actor
             and math.abs(q.level-s.level)<=4 then
             return {name=a.name,map=a.map,quest=q}
+        end
+    end
+    -- Keep the named Leveling contact visible on page one of its
+    -- Top 10 preview. Reorder only the temporary display list.
+    function comparison:FirstCheck(areas,a,output,s)
+        if not (a.prospects and a.kind=="zone" and a.confirmed==0 and #output>0
+            and not frame.dungeonManualOwner and not nextAreaPreviewRecord) then return end
+        local active,solo=frame:CatalogReviewScope(s)
+        if not (active and self:LocalReview(s,solo)) then return end
+        local plan=self:RecordedJourney(areas,s)
+        if not (self.inspectOnly and plan and plan.zoneSource==a and id(plan.id)
+            and plan.point and not plan.object and self.catalogByArea) then return end
+        local stats=self.catalogByArea[a.id]
+        if not stats or stats.requires then return end
+        for i,row in ipairs(output) do
+            if row.id==plan.id then
+                local q=self:LocalContact(s,a,row,stats)
+                if q and q.name==plan.quest and row.giver==plan.actor and math.abs(q.level-s.level)<=4 then
+                    if i>1 then table.remove(output,i);table.insert(output,1,row) end
+                    return row
+                end
+                return
+            end
         end
     end
     local headings={{"Area",{.91,.83,.70,1}},{"Plan starts",{.48,.88,.78,1}},{"Plan XP",{1,.78,.40,1}},
@@ -17890,7 +17981,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         elseif planBoard and planBoard:IsShown() then planBoard:Close() end
         if areaPicker.expeditionFollow then areaPicker.expeditionFollow:Render() end
         areaTitle:Show();areaHint:Show()
-        local output={}
+        local output,firstCheck={}
         local comparisonRanks,groupComparisons,catalogRanks,catalogByArea
         areaPicker.localGroupReview=nil;areaPicker.localGroupButton:Hide()
         local recordedPreview=selected and recordedOnly and #selected.rows==0 and #selected.blocked==0
@@ -17934,6 +18025,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         and (not top or q.action~="investigate" or AT.GetLevelingTop10CatalogQuest(selected,q)) then
                         output[#output+1]=q
                     end
+                end
+                if top and not needsBags and not recordedPreview then
+                    firstCheck=comparison:FirstCheck(areas,selected,output,w.result)
                 end
                 for _,q in ipairs(selected.blocked) do
                     if not needsBags or q.action~="materials_check" then output[#output+1]=q end
@@ -18051,6 +18145,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or comparisonRanks and #output>0 and (questlogSlots(C_QuestLog,w.result)==0
                     and "Quest log full. Plan ahead; catalog starts and XP are not confirmed."
                 or w.result.pickupCapacity=="unknown" and "Check quest-log space. # = plan offers  /  ~ = catalog checks."
+                or next(catalogRanks) and comparison.localWinner==output[1]
+                    and "~ = catalog checks. Nearby level-fit contacts first. Offers unconfirmed."
                 or next(catalogRanks) and "# = live plans  /  ~ = catalog checks. Paid chapter contacts first, then level fit."
                 or not next(comparisonRanks) and groupComparisons
                     and "Confirmed group offers are shown without a rank for this party choice."
@@ -18496,7 +18592,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         or item.xpConfidence=="verified" and (" | %d XP"):format(item.xp)
                         or item.xpConfidence=="estimate" and (" | %d %s"):format(item.xp,
                             selected.prospects and not item.actionable and "XP if offered" or "estimated XP")
-                        or (item.actionable and " | XP unknown" or "")
+                        or ((item.actionable or item==firstCheck) and " | XP unknown" or "")
                     local carried=record and record.quest.journeyCarriedStartItem
                     local source=carried and " | Starts from your bags" or item.offerPlaceName and (" | Starts in "..item.offerPlaceName) or ""
                     if item.action=="pick_up" and item.actionable and record and not carried then
