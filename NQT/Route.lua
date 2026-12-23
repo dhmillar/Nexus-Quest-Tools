@@ -3544,7 +3544,7 @@ local function steadyStatus(status,map)
 end
 
 local function minimapProjectionMatches(p)
-    if not (p and p.minimapAt and Minimap) then return false end
+    if not (p and p.minimapAt and Minimap and frame and rawequal(frame.nqtHost,Minimap)) then return false end
     local w,h=call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap)
     local scale,xLimit,yLimit,mask=minimapBounds(w,h,viewYards())
     return scale~=nil and scale==p.minimapScale and xLimit==p.xLimit and yLimit==p.yLimit and mask==p.minimapMask
@@ -3961,6 +3961,8 @@ function swNotice.bind(host)
     local kind=call(host.GetObjectType,host)
     if not (ordinary(kind) and kind=="Minimap" and call(host.IsForbidden,host)==false
         and call(InCombatLockdown)==false) then return end
+    if type(host.CanBeAccessedInContext)=="function" and call(host.CanBeAccessedInContext,host)~=true
+        or type(host.IsAnchoringRestricted)=="function" and call(host.IsAnchoringRestricted,host)~=false then return end
     local level=call(host.GetFrameLevel,host)
     if not finite(level) then return end
     frame.nqtHost=nil
@@ -4114,6 +4116,18 @@ local function draw(diagnostic)
         setIndoorPinReceipt(nil)
         setVehiclePinReceipt(nil)
         hide(); return
+    end
+    -- The native minimap can be recreated without a route target changing.
+    -- Existing line and meter parents belong to the old host, even when
+    -- the replacement has the same dimensions, zoom and rotation.
+    if not rawequal(frame.nqtHost,Minimap) then
+        hide()
+        if meter then call(meter.Hide,meter) end
+        if painted then painted.minimapAt=nil end
+        -- Reuse the existing guarded native reparent operation for all
+        -- route kinds. On a restricted/partial host, leave our art hidden
+        -- and continue the independently checked world route.
+        call(swNotice.bind,Minimap)
     end
     local source=AT.GetWalkingNavigationID or AT.GetQuestNavigationID or AT.GetFocusedQuestID
     local quest,origin=call(source)
@@ -4301,9 +4315,11 @@ local function draw(diagnostic)
     end
     taskArrivalAt=nil
     if arrival and (arrival.quest~=d.quest or arrival.map~=d.origin.map) then arrival=nil end
-    local width,height=call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap)
     local minimapScale,xLimit,yLimit,minimapMask
-    if d.minimapProjection then minimapScale,xLimit,yLimit,minimapMask=minimapBounds(width,height,viewYards(d.path and d.path.sw71542)) end
+    if d.minimapProjection and rawequal(frame.nqtHost,Minimap) then
+        local width,height=call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap)
+        minimapScale,xLimit,yLimit,minimapMask=minimapBounds(width,height,viewYards(d.path and d.path.sw71542))
+    end
     -- No verified route means no geometry.
     if not d.path then
         worldRetread=nil
@@ -4336,10 +4352,13 @@ local function draw(diagnostic)
         hide()
         return
     end
-    if d.path.sw71542 and not rawequal(frame.nqtHost,Minimap) then
+    if not rawequal(frame.nqtHost,Minimap) then
+        -- A route is independent of the minimap that displays it. If the
+        -- host changed during the full read, keep world-map progression
+        -- but never paint onto a retired native frame.
         hide()
-        if meter then meter:Hide() end
-        if call(swNotice.bind,Minimap)~=true then minimapScale=nil end
+        if meter then call(meter.Hide,meter) end
+        minimapScale=nil
     end
     local count,routeWait=walk(d,minimapScale,xLimit,yLimit,minimapMask)
     if routeWait=="projection" then
@@ -4555,7 +4574,7 @@ refresh=function(periodic,diagnostic)
         if frame then frame:SetAlpha(mute and 0 or 1) end
         if meter then meter:SetAlpha(mute and 0 or 1) end
     end
-    if meter and frame and currentPath and currentPath.sw71542 and not rawequal(frame.nqtHost,Minimap) then call(meter.Hide,meter)
+    if meter and frame and not rawequal(frame.nqtHost,Minimap) then call(meter.Hide,meter)
     else pcall(drawMeter,yards,estimated,direct,nearUnverified,blockedUnverified) end
     pcall(updateStockQuestArrow)
     -- Share one same-pulse visibility read. Only terminal idle consumers
@@ -4720,7 +4739,8 @@ local function fastMinimap()
     local accepted=p and p.shortProven
     if p then p.shortPending,p.shortProven=nil,nil end
     if not (p and p.minimapAt and p.minimapData and trimSegment and finite(now) and finite(lastRefreshAt)
-        and now>=lastRefreshAt and now-lastRefreshAt<refreshPeriod-.001 and call(frame.IsShown,frame)~=false) then return false end
+        and now>=lastRefreshAt and now-lastRefreshAt<refreshPeriod-.001 and call(frame.IsShown,frame)~=false
+        and rawequal(frame.nqtHost,Minimap)) then return false end
     local cached=p.minimapData
     if cached.path.sw71542 or cached.path.explicit71427 then return false end -- keep the ordinary full-refresh cadence
     local paintedX,paintedY=p.bodyX or p.cornerX,p.bodyY or p.cornerY
