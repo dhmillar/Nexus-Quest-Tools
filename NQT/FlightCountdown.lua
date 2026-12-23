@@ -514,7 +514,10 @@ end
 local coldBoard
 local function rememberOpening(map,origin,slot,name)
     coldBoard={map=map,api=C_TaxiMap,reader=C_TaxiMap.GetAllTaxiNodes,character=NQT.char,
-        side=faction(),at=clock(),view=TaxiFrame,settings=NQT.db,
+        side=faction(),at=clock(),view=TaxiFrame,settings=NQT.db,guid=safe(UnitGUID,"player"),
+        flightView=FlightMapFrame,mapReader=FlightMapFrame and FlightMapFrame.GetMapID,fallbackReader=GetTaxiMapID,
+        nodeType=TaxiNodeGetType,nodeName=TaxiNodeName,nodeCount=NumTaxiNodes,
+        routeCount=GetNumRoutes,nodeSlot=TaxiGetNodeSlot,
         master=origin,masterSlot=slot,masterName=name}
 end
 -- A native status notification can precede the actual destination list.
@@ -525,9 +528,10 @@ local function retainColdOpening(c,map,origin,slot,name)
     if not (c and currentBuild and boardOpen and c.side and faction()==c.side
         and c.map==map and t and c.at and t>=c.at and t-c.at<=1.5
         and rawequal(c.character,NQT.char) and rawequal(c.settings,NQT.db)
-        and rawequal(c.view,TaxiFrame) and rawequal(c.api,C_TaxiMap)
+        and c.guid==safe(UnitGUID,"player") and rawequal(c.view,TaxiFrame) and rawequal(c.api,C_TaxiMap)
         and rawequal(c.reader,C_TaxiMap.GetAllTaxiNodes)
-        and (not origin or origin==c.master and slot==c.masterSlot and name==c.masterName)) then return end
+        and (not origin or not c.master or origin==c.master and slot==c.masterSlot and name==c.masterName)) then return end
+    if origin and not c.master then c.master,c.masterSlot,c.masterName=origin,slot,name end
     coldBoard=c
 end
 local function snapshot(opening,expected)
@@ -553,8 +557,10 @@ local function snapshot(opening,expected)
         end
     end
     if currentBuild and (list==nil or type(list)=="table" and next(list)==nil) then
-        if opening and NQT.char then rememberOpening(map)
-        elseif priorCold then retainColdOpening(priorCold,map) end
+        if readable then
+            if opening and NQT.char then rememberOpening(map)
+            elseif priorCold then retainColdOpening(priorCold,map) end
+        end
         return nil,readable and "cold" or nil,map
     end
     if type(list) ~= "table" then return end
@@ -584,12 +590,12 @@ local function snapshot(opening,expected)
         end
     end
     if not origin then return end
-    if currentBuild and (opening or priorCold) and next(list)==1 and next(list,1)==nil
+    if currentBuild and next(list)==1 and next(list,1)==nil
         and slots[originSlot].ordinary and slots[originSlot].state==0
         and safe(TaxiNodeGetType,originSlot)=="CURRENT" and safe(TaxiNodeName,originSlot)==originName then
         if opening and NQT.char then rememberOpening(map,origin,originSlot,originName)
         elseif priorCold then retainColdOpening(priorCold,map,origin,originSlot,originName) end
-        return
+        return nil,"cold",map,origin,originSlot,originName
     end
     if expected and expected.masterSlot and (originSlot~=expected.masterSlot or originName~=expected.masterName) then return end
     local exactProfiles = not duplicateNode and observedProfiles(faction(), origin)
@@ -655,6 +661,62 @@ local function snapshot(opening,expected)
     end
     if expected then return observed end
     current=observed
+end
+
+-- A stock board can become readable without a status event or a route
+-- guidance pin. Capture its exact native itinerary before the secure
+-- posthook closes the board. Three bounded reads share the original
+-- opening receipt; settled, closed, moved, replaced or expired boards
+-- cannot renew either the schedule or the route identity.
+local function probeColdFlightBoard()
+    local c=coldBoard
+    local timer=C_Timer and C_Timer.After
+    if not (currentBuild and c and type(timer)=="function"
+        and type(c.guid)=="string" and c.guid~="" and c.view and c.side and c.character and c.settings) then return end
+    local function sameSurface()
+        return rawequal(c.flightView,FlightMapFrame)
+            and rawequal(c.mapReader,FlightMapFrame and FlightMapFrame.GetMapID)
+            and rawequal(c.fallbackReader,GetTaxiMapID)
+            and rawequal(c.nodeType,TaxiNodeGetType) and rawequal(c.nodeName,TaxiNodeName)
+            and rawequal(c.nodeCount,NumTaxiNodes) and rawequal(c.routeCount,GetNumRoutes)
+            and rawequal(c.nodeSlot,TaxiGetNodeSlot)
+    end
+    local function valid()
+        local t=clock()
+        return rawequal(coldBoard,c) and not current and boardOpen==true and listening and enabled()
+            and not (pending or trip or dormant or unidentifiedAt)
+            and onTaxi()==false and t and c.at and t>=c.at and t-c.at<=1.5
+            and safe(UnitGUID,"player")==c.guid and faction()==c.side
+            and rawequal(c.character,NQT.char) and rawequal(c.settings,NQT.db)
+            and rawequal(c.view,TaxiFrame) and rawequal(c.api,C_TaxiMap)
+            and rawequal(c.reader,C_TaxiMap.GetAllTaxiNodes) and sameSurface()
+    end
+    for _,delay in ipairs({.15,.50,1.00}) do
+        safe(timer,delay,function()
+            if not valid() then
+                if rawequal(coldBoard,c) then coldBoard=nil end
+                return
+            end
+            local map=safe(FlightMapFrame and FlightMapFrame.GetMapID,FlightMapFrame)
+            if not id(map) then map=safe(GetTaxiMapID) end
+            if map~=c.map or not valid() then coldBoard=nil;return end
+            snapshot()
+            if current then
+                local b=current.booking
+                if not (b and b.map==c.map and b.guid==c.guid and b.side==c.side
+                    and rawequal(b.character,c.character) and rawequal(b.settings,c.settings)
+                    and rawequal(b.taxiFrame,c.view) and rawequal(b.api,c.api)
+                    and rawequal(b.reader,c.reader)
+                    and (not c.master or current.origin==c.master and b.masterSlot==c.masterSlot
+                        and current.originName==c.masterName)
+                    and boardOpen==true and listening and enabled() and onTaxi()==false
+                    and safe(UnitGUID,"player")==c.guid and faction()==c.side
+                    and rawequal(NQT.char,c.character) and rawequal(NQT.db,c.settings)
+                    and rawequal(TaxiFrame,c.view) and rawequal(C_TaxiMap,c.api)
+                    and rawequal(C_TaxiMap.GetAllTaxiNodes,c.reader) and sameSurface()) then current=nil end
+            end
+        end)
+    end
 end
 
 -- The secure post-hook may run after the taxi map has closed. Only a
@@ -782,15 +844,18 @@ local function take(slot)
     if not t then return end
     -- Prefer a still-open taxi read. The stock call may have closed the map before
     -- this secure post-hook; the most recent verified open/close snapshot then wins.
-    local prior,phase,boardMap
+    local prior,phase,boardMap,boardMaster,boardMasterSlot,boardMasterName
     if boardOpen~=false and (not current or not current.closed) then
         prior=current
         local _
-        _,phase,boardMap=snapshot()
+        _,phase,boardMap,boardMaster,boardMasterSlot,boardMasterName=snapshot()
     end
     local map = current
     local boardingAt
-    if not map and phase=="cold" and safe(posthookBooking,prior,boardMap,slot,t)==true then
+    if not map and phase=="cold"
+        and (not boardMaster or prior and prior.booking and prior.origin==boardMaster
+            and prior.booking.masterSlot==boardMasterSlot and prior.originName==boardMasterName)
+        and safe(posthookBooking,prior,boardMap,slot,t)==true then
         map,boardingAt=prior,unidentifiedAt
     end
     if not map or not map.at or t < map.at or (map.closed and (t < map.closed or t - map.closed > 1.5)) then return waitForRide(t) end
@@ -876,7 +941,7 @@ frame:SetScript("OnEvent", function(_, event)
             pending.cancelled=true
             pending.from,pending.to,pending.fromName,pending.toName=nil,nil,nil,nil
         end
-        if enabled() then snapshot(true) end
+        if enabled() then snapshot(true);probeColdFlightBoard() end
     elseif event == "TAXI_NODE_STATUS_CHANGED" then
         if enabled() and boardOpen then snapshot() end
     elseif event == "TAXIMAP_CLOSED" then
