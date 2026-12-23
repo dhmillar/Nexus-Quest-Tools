@@ -1722,23 +1722,27 @@ function AT.GetQuestNavigationID()
     local ordered=runtime.orderNav
     if order and #order>0 and not AT.char.questOrderPaused and rawequal(runtime.orderOwner,AT.char)
         and validID(ordered) and not AT.IsQuestExcluded(ordered)
-        and call(Q.IsOnQuest,ordered)==true and not completed(ordered)
         and AT.GetQuestOrderPosition(ordered) then
-        if not runtime.questRouteBlocked(ordered) then return ordered,"order" end
-        -- The native disabled/failed bit may change before the coalesced
-        -- quest-log scan. Retire this stale GPS head immediately and read
-        -- the bounded existing priority families once for the next held
-        -- eligible destination. Do not renumber, remove, or acquire watches.
-        local nextHead
-        for i=1,math.min(#order,ORDER_LIMIT) do
-            local anchor=order[i]
-            if validID(anchor) then
-                local _,candidate=orderSlot(anchor)
-                if candidate then nextHead=candidate;break end
-            end
+        local held=call(Q.IsOnQuest,ordered)
+        if held==true and not completed(ordered) and not runtime.questRouteBlocked(ordered) then
+            return ordered,"order"
         end
-        runtime.orderNav=nextHead
-        if nextHead then return nextHead,"order" end
+        -- Objective completion, exact removal (hand-in or abandonment),
+        -- failure and session unavailability can precede quest-log events.
+        -- Match the regular orderSlot selection immediately; neither an
+        -- absent/protected held answer nor a bare pin proves progression.
+        if held==true or held==false then
+            local nextHead
+            for i=1,math.min(#order,ORDER_LIMIT) do
+                local anchor=order[i]
+                if validID(anchor) then
+                    local _,candidate=orderSlot(anchor)
+                    if candidate then nextHead=candidate;break end
+                end
+            end
+            runtime.orderNav=nextHead
+            if nextHead then return nextHead,"order" end
+        end
     end
     if AT.db.autoFocus then
         -- Blizzard can choose a new SuperTrackedQuest automatically after
