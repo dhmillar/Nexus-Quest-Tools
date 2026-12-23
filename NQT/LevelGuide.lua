@@ -21711,6 +21711,118 @@ function AT.HasFocusedDungeonSplitLegChange(self)
         and AT.GetFocusedDungeonSplitReview(self,q,self.result,scope.guid,fresh)~=nil
 end
 
+-- An explicit visit can precede QUEST_LOG_UPDATE. The dungeon
+-- named by the previous view need not be the one just acquired.
+-- Compare only log IDs against the existing dungeon fact indexes.
+function AT.ReviewDungeonLogOnEntry(self)
+    local s,Q=self.result,C_QuestLog
+    local stamp=s and s.levelingOfferIdentity
+    local function current()
+        local version,build=safe(GetBuildInfo)
+        return version=="1.60.1" and build=="71542" and Q and Q==C_QuestLog
+            and M==C_Map and stamp and stamp.owner==AT.char and validName(stamp.guid)
+            and stamp.guid==safe(UnitGUID,"player")
+            and stamp.faction==safe(UnitFactionGroup,"player") and stamp.level==AT.GetLiveLevelGuideLevel()
+            and positive(stamp.class) and stamp.class==safe(AT.ReadLevelGuideClassIdentity)
+            and positive(stamp.race) and stamp.race==safe(AT.ReadLevelGuideRaceIdentity)
+            and positive(stamp.rawMapID) and stamp.rawMapID==safe(M and M.GetBestMapForUnit,"player")
+            and s==self.result and s.historyLoaded and s.pendingLogSlots==0 and not self:HasQueuedGuideCensus()
+    end
+    if not current() then return true end
+    local entries,occupied=safe(Q.GetNumQuestLogEntries)
+    if not (number(entries) and entries<=96 and entries%1==0 and number(occupied)
+        and occupied<=entries and occupied%1==0) then return true end
+    local ids,n={},0
+    for i=1,entries do
+        local row=safe(Q.GetInfo,i)
+        local id,header=field(row,"questID"),field(row,"isHeader")
+        if header==false then
+            if not positive(id) or id%1~=0 or ids[id] then return true end
+            ids[id],n=i,n+1
+        elseif header~=true then return true end
+    end
+    if n~=occupied then return true end
+    for id in pairs(s.listedQuestIDs) do if not ids[id] then ids[id]=false end end
+    if not next(ids) then return true end
+
+    local function observe(id,index,fact)
+        local paid=safe(Q.IsQuestFlaggedCompleted,id)
+        if type(paid)~="boolean" or safe(Q.IsRepeatableQuest,id)~=false
+            or safe(Q.IsQuestReplayable,id)~=false then return end
+        if type(Q.GetLogIndexForQuestID)~="function" then return end
+        local ok,slot=pcall(Q.GetLogIndexForQuestID,id)
+        if not ok or not plain(slot) then return end
+        if not index then
+            if (slot==nil or slot==0) and safe(Q.IsOnQuest,id)==false then
+                return paid and "paid" or "left"
+            end
+            return
+        end
+        if paid or slot~=index or safe(Q.IsOnQuest,id)~=true then return end
+        local row=safe(Q.GetInfo,index)
+        if not (field(row,"questID")==id and field(row,"isHeader")==false
+            and field(row,"isHidden")==false and field(row,"isTask")==false
+            and validName(fact.name) and field(row,"title")==fact.name
+            and positive(fact.level) and field(row,"level")==fact.level) then return end
+        local failed,disabled=safe(Q.IsFailed,id),safe(Q.IsQuestDisabledForSession,id)
+        local ready,mark=safe(Q.ReadyForTurnIn,id),field(row,"isComplete")
+        if type(failed)~="boolean" or type(disabled)~="boolean" or not plain(row.isComplete) then return end
+        if failed then return "failed" end
+        if disabled then return "disabled" end
+        local phase
+        if (ready==true or ready==1) and (mark==true or mark==1 or mark==nil) then phase="ready"
+        elseif (ready==false or ready==0) and (mark==false or mark==0 or mark==nil) then phase="active"
+        else return end
+        local xp=safe(_G.GetQuestLogRewardXP,id)
+        if not positive(xp) or xp%1~=0 then xp=safe(Q.GetQuestRewardXP,id) end
+        return phase,positive(xp) and xp%1==0 and xp or nil
+    end
+    local function state(q)
+        if not q.held then return q.dungeonCatalogState=="completed" and "paid" or "left" end
+        if q.journeyFailed then return "failed" end
+        if q.journeyUnavailable then return "disabled" end
+        return q.status=="Turn in" and "ready" or "active"
+    end
+    local function compare(p,id,index)
+        local fact=field(p.dungeonCatalogFacts,id)
+        if not fact or s.completed[id]~=false or s.hiddenQuestIDs[id] or s.pendingAccepted[id]
+            or s.retiredPending[id] or field(s.duplicateListedQuestIDs,id) then return end
+        local q=safe(AT.GetDungeonBrowseCatalogRow,p,id)
+        if not (q and q.name==fact.name and not q.journeyActiveRepeat) then return end
+        local phase,xp=observe(id,index,fact)
+        if not phase then return end
+        if phase~=state(q) then xp=nil
+        elseif not (xp and xp~=q.exactXP and q.confirmed and q.held) then return end
+        -- An observation only wakes the normal census. Require it to
+        -- reproduce this exact change before committing the new list.
+        local function accept(result)
+            if not (current() and result.historyLoaded and result.pendingLogSlots==0
+                and result.levelingOfferIdentity.class==stamp.class and result.levelingOfferIdentity.race==stamp.race
+                and result.completed[id]==(phase=="paid") and not result.hiddenQuestIDs[id]
+                and not field(result.duplicateListedQuestIDs,id)) then return false end
+            for _,place in ipairs(result.places) do
+                if place.id==p.id and place.kind=="dungeon" then
+                    local other=AT.GetDungeonBrowseCatalogRow(place,id)
+                    local now,reward=observe(id,index,fact)
+                    return other and other.name==q.name and state(other)==phase and now==phase
+                        and (not xp or xp==reward and xp==other.exactXP)
+                end
+            end
+            return false
+        end
+        if not current() then return false end
+        return self:RefreshJourneyEvidence(s.level,stamp,accept)
+    end
+    for _,p in ipairs(s.places) do
+        if p.kind=="dungeon" then
+            for id,index in pairs(ids) do
+                local renewed=compare(p,id,index)
+                if renewed~=nil then return renewed end
+            end
+        end
+    end
+    return true
+end
 local function buildWindow()
     -- The Guide and Options share the NQT visual vocabulary: warm surfaces,
     -- bronze rule, gold category stripe. This is a persistent shell, not a
@@ -22057,8 +22169,10 @@ local function buildWindow()
             if mode=="dungeons" then
                 local refresh=w:HasQueuedGuideCensus() or w:HasGuideLevelChanged()
                 if not refresh and w.HasJourneyLocationChanged then refresh,drillMap=w:HasJourneyLocationChanged() end
-                if (refresh or w.HasJourneyCapacityOpened and w:HasJourneyCapacityOpened()
-                    or dungeonBrowsePhaseChanged(mode)) and not w:RefreshJourneyEvidence() then return end
+                if refresh or w.HasJourneyCapacityOpened and w:HasJourneyCapacityOpened()
+                    or dungeonBrowsePhaseChanged(mode) then
+                    if not w:RefreshJourneyEvidence() then return end
+                elseif not AT.ReviewDungeonLogOnEntry(w) then return end
             end
             if mode=="zones" and w.HasSelectedZoneReadyChanged
                 and w:HasSelectedZoneReadyChanged(rememberedBrowseArea(mode))
