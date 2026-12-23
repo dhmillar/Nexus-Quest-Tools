@@ -389,6 +389,11 @@ local function tick(_, elapsed)
     if not trip and not pending and resumeProbe then
         local probe = resumeProbe
         if (taxi == false and not probe.wait) or t < probe.at or t - probe.at > 6 then endTrip(); return end
+        local owner=probe.nativeOwner
+        if owner and (not rawequal(owner.character,NQT.char) or not rawequal(owner.settings,NQT.db)
+            or safe(UnitGUID,"player")~=owner.guid or faction()~=owner.side) then
+            endTrip(); return
+        end
         if taxi ~= true then return end
         -- Start elapsed only on positive native proof, not the first
         -- opaque frame on login. This trip is never a learned duration.
@@ -758,6 +763,30 @@ local function waitForRide(t, afterLoad)
     armTicks(true)
 end
 
+-- A missing/delayed secure booking hook must not suppress the timer for
+-- an entire ride. Only a recently closed, uniquely identified ordinary
+-- native board can authorize waiting through an initial false taxi state.
+-- The receipt is consumed for probing once, not for a destination or ETA.
+local function closedBoardDeparture(t)
+    local b=current
+    local p=b and b.booking
+    if not (currentBuild and b and p and boardOpen==false and not b.departureProbe
+        and not resumeProbe and type(b.closed)=="number" and t>=b.closed and t-b.closed<=1.5
+        and type(b.at)=="number" and b.at<=b.closed and t-b.at<=6
+        and type(p.guid)=="string" and p.guid~="" and safe(UnitGUID,"player")==p.guid
+        and faction()==p.side and rawequal(p.character,NQT.char) and rawequal(p.settings,NQT.db)
+        and rawequal(p.taxiFrame,TaxiFrame) and rawequal(p.flightFrame,FlightMapFrame)
+        and rawequal(p.api,C_TaxiMap) and rawequal(p.reader,C_TaxiMap and C_TaxiMap.GetAllTaxiNodes)) then return end
+    local master=b.slots[p.masterSlot]
+    if not (master and master.ordinary and master.state==0 and master.id==b.origin) then return end
+    b.departureProbe=true
+    waitForRide(t)
+    if resumeProbe then
+        resumeProbe.nativeBoard=b
+        resumeProbe.nativeOwner=p
+    end
+end
+
 -- A second board can open before the landing debounce finishes.
 -- Treat it as a separate booking only after control returns and the
 -- player is off the taxi. Never learn the interrupted sample or pass
@@ -936,6 +965,7 @@ frame:SetScript("OnEvent", function(_, event)
             trip.boardAt = (ground == false or ground == nil and trip.absent) and clock() or nil
             separateBoard()
         end
+        if resumeProbe and resumeProbe.nativeBoard then endTrip() end
         current, dormant, boardOpen = nil, nil, true
         if pending then
             pending.cancelled=true
@@ -948,7 +978,15 @@ frame:SetScript("OnEvent", function(_, event)
         boardOpen,coldBoard=false,nil
         if current and not current.closed then
             local closed = clock()
-            if closed then current.closed = closed else current = nil end
+            if closed then
+                current.closed=closed
+                local lost=current.preCloseLoss
+                current.preCloseLoss=nil
+                if not trip and not pending and not dormant and not unidentifiedAt
+                    and type(lost)=="number" and closed>=lost and closed-lost<=.25 then
+                    closedBoardDeparture(closed)
+                end
+            else current=nil end
         end
     elseif event == "PLAYER_CONTROL_LOST" then
         if onTaxi() ~= true then
@@ -963,6 +1001,16 @@ frame:SetScript("OnEvent", function(_, event)
                 elseif at and at-request.at>6 and at-request.at<=40 then
                     pending,dormant=nil,nil
                     waitForRide(at)
+                end
+            elseif not request and not trip and not unidentifiedAt then
+                local at=clock()
+                if at then
+                    if boardOpen==true and current and currentBuild and not current.preCloseLoss
+                        and not current.closed and type(current.at)=="number" and at>=current.at and at-current.at<=6 then
+                        current.preCloseLoss=at
+                    else
+                        closedBoardDeparture(at)
+                    end
                 end
             end
             return
@@ -997,13 +1045,16 @@ frame:SetScript("OnEvent", function(_, event)
             armTicks(true)
         end
     elseif event == "PLAYER_CONTROL_GAINED" then
+        if current then current.preCloseLoss=nil end
         if trip then
             trip.gainedAt = clock()
             separateBoard()
             if trip then tick(frame, 0.15) end
         elseif pending and pending.awaitingAt and onTaxi()~=true then
             pending.awaitingAt=nil
-        elseif (unidentifiedAt or resumeProbe and resumeProbe.wait and onTaxi()==false) and not pending then
+        elseif (unidentifiedAt or resumeProbe and resumeProbe.wait
+            and (resumeProbe.nativeBoard and onTaxi()~=true
+                or not resumeProbe.nativeBoard and onTaxi()==false)) and not pending then
             endTrip()
         end
     elseif event == "ZONE_CHANGED_NEW_AREA" then
