@@ -1,113 +1,159 @@
-diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -2042,6 +2042,28 @@
- -- Only these complete bundled item/chart joins are admitted after a
- -- matching acceptance. This neither adds work charts nor expands ranking.
- function AT.GetLevelingAcceptedAtlasFieldRule(q)
-+    -- Extend only the current, signed ordinary one-item work joins.
-+    -- Prior clients retain the original deliberately narrow six rows.
-+    local version,build=read(GetBuildInfo)
-+    if version=="1.60.1" and ordinary(build) and tonumber(build)==71542 then
-+        local function ordinaryWorkCharts(r)
-+            local a,b=r and read(C_Map and C_Map.GetMapInfo,r[1]),r and read(C_Map and C_Map.GetMapInfo,r[2])
-+            return type(a)=="table" and type(b)=="table" and ordinary(a.mapType) and ordinary(b.mapType)
-+                and ordinary(a.mapID) and ordinary(b.mapID) and a.mapID==r[1] and b.mapID==r[2]
-+                and a.mapType==3 and b.mapType==3 and ordinary(a.parentMapID) and ordinary(b.parentMapID)
-+                and (a.parentMapID==1414 or a.parentMapID==1415)
-+                and (a.parentMapID==b.parentMapID
-+                    -- Exact Tanaris/Hinterlands cross-world collection. This
-+                    -- is the textual field continuation, never a route.
-+                    or q==2641 and a.parentMapID==1414 and b.parentMapID==1415)
-+        end
-+        local r=remoteWorldWork[q]
-+        if r and r[3]==2 and ordinaryWorkCharts(r) then return r[1],r[2],r[4],r[5],r[6] end
-+        r=remoteFieldWork[q]
-+        local o=r and r[6]==0 and #r[8]==1 and r[8][1]
-+        if o and o[1]==2 and ordinaryWorkCharts(r) then return r[1],r[2],r[3],o[2],o[3] end
-+        return
-+    end
-     if q==557 or q==580 or q==1116 or q==4061 or q==4504 then
-         local r=remoteWorldWork[q]
-         if r[3]==2 then return r[1],r[2],r[4],r[5],r[6] end
-@@ -2084,26 +2106,30 @@
-     [5726]={"Hidden Enemies",9,12,1637,"ffffffffffffffff",{{2,14544,1}}}, -- Skull Rock, Durotar
-     [97985]={"Thundering Hearts",25,33,1497,"aa2aaaaa4e0ab3b2",{{2,279186,1}}}, -- Thousand Needles
- }
--function AT.HasCurrentLevelingWorkAreaEvidence(q,snapshot)
--    local r=evidence[q.id]
--    local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id]
-+function AT.MatchCurrentLevelingWorkDefinition(q)
-+    local r=type(q)=="table" and evidence[q.id]
-+    local d=r and AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id]
-     local version,build=read(GetBuildInfo)
-     if not (r and d and version=="1.60.1" and ordinary(build) and tonumber(build)==71542
-         and q.name==r[1] and d[9]==r[1] and d[1]==r[2] and d[2]==r[3] and d[3]==r[4] and d[5]==r[5]
--        and q.min==r[2] and q.level==r[3] and q.eligible==true and snapshot.historyLoaded==true
-+        and q.min==r[2] and q.level==r[3] and q.eligible==true) then return end
-+    local tuple=d[10]
-+    if type(tuple)~="table" or #tuple~=#r[6] then return end
-+    for i,o in ipairs(r[6]) do
-+        local t=tuple[i]
-+        if not (type(t)=="table" and t[1]==o[1] and t[2]==o[2] and t[3]==o[3]) then return end
-+    end
-+    return true
+diff --git a/NQT/EnemyThreatPercent.lua b/NQT/EnemyThreatPercent.lua
+--- a/NQT/EnemyThreatPercent.lua
++++ b/NQT/EnemyThreatPercent.lua
+@@ -3,6 +3,7 @@
+ local tracked, drawn = {}, {}
+ local pendingLayout, layoutScheduled = {}, false
+ local waitingLateLayout, activeLateLayout = {}, nil
++local lateNative, lateNativeQueue, lateNativeTimer, updateInitialLayout = {}, {}, nil, nil
+ local widgets = setmetatable({}, {__mode = "k"})
+ local events = {
+     "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "UNIT_THREAT_LIST_UPDATE",
+@@ -230,16 +231,32 @@
+     if activeLateLayout then activeLateLayout[unit] = nil end
+ end
+ 
++local function retireLateNativeOwner(unit)
++    lateNative[unit],pendingLayout[unit],tracked[unit]=nil,nil,nil
++    forgetLateLayout(unit)
++    hide(unit)
 +end
 +
-+function AT.HasCurrentLevelingWorkAreaEvidence(q,snapshot)
-+    return AT.MatchCurrentLevelingWorkDefinition(q) and snapshot.historyLoaded==true
-         and snapshot.completed and snapshot.completed[q.id]==false
-         and read(C_QuestLog and C_QuestLog.IsOnQuest,q.id)==false
-         and read(C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted,q.id)==false
-         and read(C_QuestLog and C_QuestLog.IsQuestDisabledForSession,q.id)==false
-         and read(C_QuestLog and C_QuestLog.IsQuestTrivial,q.id)==false
--        and read(UnitOnTaxi,"player")==false) then return end
--    local tuple=d[10]
--    if type(tuple)~="table" or #tuple~=#r[6] then return end
--    for i,o in ipairs(r[6]) do
--        local t=tuple[i]
--        if not (type(t)=="table" and t[1]==o[1] and t[2]==o[2] and t[3]==o[3]) then return end
--    end
--    return true
-+        and read(UnitOnTaxi,"player")==false
- end
- end
- local function workDestination(q,p,places,localArea,snapshot,materialCounts)
-@@ -10505,6 +10531,13 @@
-         local Q=C_QuestLog
-         if not (stamp and Q and stamp~=r.source and stamp~=r.dirty) then return end
-         if not q and r.checked==nil and s.pendingAccepted and s.pendingAccepted[r.id] then return end
-+        if r.currentWork then
-+            local ok,home,target,_,item,count=pcall(AT.GetLevelingAcceptedAtlasFieldRule,r.id)
-+            if not (ok and ordinary(home) and ordinary(target) and ordinary(item) and ordinary(count) and q and read(AT.MatchCurrentLevelingWorkDefinition,q)==true
-+                and home==r.origin and target==r.target and item==r.item and count==r.count) then
-+                frame.acceptedAtlasField=nil;return
-+            end
+ local function update(unit, plainOnly)
+     if not active or not token(unit) or not tracked[unit] then return "untracked" end
+     local plate = plateFor(unit)
+     if not plate then hide(unit); return "plate_missing" end
+     if not accessible(plate) then hide(unit); return "plate_inaccessible" end
+     local actual = boundUnit(plate)
++    local late = lateNative[unit]
++    if late then
++        if read(UnitGUID, unit) ~= late.guid or late.bound and late.bound ~= plate then
++            retireLateNativeOwner(unit);return "plate_recycled"
 +        end
-         if not (q and q.confirmed and q.eligible==true and q.held and q.status=="In log" and q.name==r.questName
-             and q.journeyNativeMap==r.target and not (q.lowXP or q.journeyFailed or q.journeyUnavailable
-                 or q.journeyActiveRepeat or q.levelingStandingGate or q.levelingPayoutDelay or q.journeyDialogActor)
-@@ -11916,7 +11949,9 @@
-             and read(C_Map and C_Map.GetBestMapForUnit,"player")==home) then return end
-         local version,build=read(GetBuildInfo)
-         local locale=read(GetLocale)
--        if not (version=="1.60.1" and ordinary(build) and (tonumber(build)==71139 or tonumber(build)==71309 or tonumber(build)==71346)
-+        local current=version=="1.60.1" and ordinary(build) and tonumber(build)==71542
-+        if not (version=="1.60.1" and ordinary(build) and (tonumber(build)==71139 or tonumber(build)==71309 or tonumber(build)==71346
-+            or current and read(AT.MatchCurrentLevelingWorkDefinition,quest)==true)
-             and (locale=="enUS" or locale=="enGB")) then return end
-         if not (quest and src.offerMap==home and src.offerPlaceID=="zone:"..home) then return end
-         if detail then
-@@ -11933,7 +11968,8 @@
-             elseif shown~=false then return end
-         end
-         self.acceptedAtlasField={id=qid,scope=scope,source=stamp,origin=home,target=target,area=a.name,
--            owner=stamp.owner,guid=stamp.guid,faction=stamp.faction,level=stamp.level,questName=def[9],item=object,name=name,count=count}
-+            owner=stamp.owner,guid=stamp.guid,faction=stamp.faction,level=stamp.level,questName=def[9],item=object,name=name,count=count,
-+            currentWork=current and true or nil}
++        -- A recovered native allocation must positively belong to this
++        -- exact unit; an undocumented or pooled old binding is not enough.
++        if actual ~= unit then hide(unit); return "plate_pending_binding" end
++    end
+     if token(actual) and actual ~= unit then hide(unit); return "plate_recycled" end
+     local parent, source, hp, bars, outer = plateLayout(plate, unit)
+     if not parent then hide(unit); return source end
+     forgetLateLayout(unit)
++    lateNative[unit] = nil
+     if not hp and not bars and not outer then hide(unit); return "no_writable_anchor", source end
+     local mode, value = percent(unit, plainOnly)
+     if not mode then hide(unit); return value, source end
+@@ -338,10 +355,80 @@
+     end) then activeLateLayout = nil end
+ end
+ 
+-local function updateInitialLayout(unit, plate)
++-- A native ADD event can precede frame allocation, including when a
++-- crowded encounter creates enemies at once. Recover only the original
++-- public enemy GUID with its exact readable native binding, on one bounded
++-- shared timer. No native threat value or Plater art is fabricated.
++local function nativeTime()
++    local now=read(GetTime)
++    if type(now)=="number" and now>=0 and now<math.huge then return now end
++end
++local function scheduleLateNative()
++    if lateNativeTimer or not next(lateNative) then return end
++    local after=field(C_Timer,"After")
++    if type(after)~="function" then lateNative,lateNativeQueue={},{};return end
++    local receipt={}
++    lateNativeTimer=receipt
++    if not pcall(after,.25,function()
++        if lateNativeTimer~=receipt then return end
++        lateNativeTimer=nil
++        if not active then return end
++        local now=nativeTime()
++        local batch,limit=lateNativeQueue,64
++        lateNativeQueue={}
++        -- Bound native work and holder allocs in each frame. Untouched
++        -- entries go first on the next shared pass, so none starve.
++        for i=limit+1,#batch do
++            local e=batch[i]
++            if lateNative[e.unit]==e then lateNativeQueue[#lateNativeQueue+1]=e end
++        end
++        for i=1,math.min(#batch,limit) do
++            local expected=batch[i]
++            local unit=expected.unit
++            if lateNative[unit]~=expected then
++                -- Removed/replaced while this batch was queued.
++            elseif read(UnitGUID,unit)~=expected.guid then
++                retireLateNativeOwner(unit)
++            elseif not now or now>expected.expires or not tracked[unit] or not eligible(unit) then
++                lateNative[unit],pendingLayout[unit]=nil,nil
++                forgetLateLayout(unit)
++            else
++                local plate=plateFor(unit)
++                if expected.bound and expected.bound~=plate then
++                    retireLateNativeOwner(unit)
++                elseif plate and not accessible(plate) then
++                    -- Never retry an inaccessible native object.
++                    lateNative[unit],pendingLayout[unit]=nil,nil
++                    forgetLateLayout(unit)
++                elseif plate and not expected.bound and visible(plate) and boundUnit(plate)==unit then
++                    expected.bound=plate
++                    -- Run the normal exact stock/Plater ADD layout once.
++                    -- Its own existing deferred checks remain authoritative.
++                    updateInitialLayout(unit,plate)
++                end
++            end
++            if lateNative[unit]==expected then lateNativeQueue[#lateNativeQueue+1]=expected end
++        end
++        scheduleLateNative()
++    end) then lateNativeTimer=nil;lateNative,lateNativeQueue={},{} end
++end
++local function queueLateNative(unit)
++    local now,guid=nativeTime(),read(UnitGUID,unit)
++    if not (now and type(guid)=="string" and #guid<=128
++        and (guid:match("^Creature%-") or guid:match("^Vehicle%-") or guid:match("^Pet%-"))
++        and eligible(unit)) then return end
++    local old=lateNative[unit]
++    if old and old.guid==guid then return end -- never renew an existing deadline
++    local entry={unit=unit,guid=guid,expires=now+6}
++    lateNative[unit]=entry;lateNativeQueue[#lateNativeQueue+1]=entry
++    scheduleLateNative()
++end
++
++updateInitialLayout=function(unit, plate)
+     forgetLateLayout(unit)
+     pendingLayout[unit] = nil
+     local result = update(unit)
++    if result=="plate_missing" then queueLateNative(unit);return end
+     if result ~= "plater_pending" or not eligible(unit) then return end
+     local after = field(C_Timer, "After")
+     if type(after) ~= "function" then return end
+@@ -404,6 +491,7 @@
+     for unit in pairs(drawn) do hide(unit) end
+     for _, widget in pairs(widgets) do resetDocks(widget) end
+     tracked, pendingLayout, waitingLateLayout = {}, {}, {}
++    lateNative,lateNativeQueue,lateNativeTimer={},{},nil
+     if activeLateLayout then
+         for unit in pairs(activeLateLayout) do activeLateLayout[unit] = nil end
      end
-     frame:HookScript("OnHide",function(self)
-         self.acceptedAtlasField,self.atlasDetailScope=nil,nil
+@@ -436,6 +524,12 @@
+         if token(unit) then
+             hide(unit)
+             local plate = plateFor(unit)
++            local previous=lateNative[unit]
++            if previous and (read(UnitGUID,unit)~=previous.guid or previous.bound and previous.bound~=plate) then
++                -- Only a real native ADD may establish a new owner after
++                -- the discarded late ticket. Preserve same-GUID deadline.
++                retireLateNativeOwner(unit)
++            end
+             if preview and preview.plate == plate and preview.unit ~= unit then clearPreview() end
+             resetDocks(widgets[plate])
+             resetDocks(widgets[activePlaterFrame(plate)])
+@@ -445,7 +539,7 @@
+     elseif event == "NAME_PLATE_UNIT_REMOVED" then
+         if token(unit) then
+             hide(unit)
+-            tracked[unit], pendingLayout[unit] = nil, nil
++            tracked[unit], pendingLayout[unit], lateNative[unit] = nil, nil, nil
+             forgetLateLayout(unit)
+             if preview and preview.unit == unit then clearPreview() end
+         end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -115,8 +161,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2271
-+## Version: 1.5.2272
+-## Version: 1.5.2272
++## Version: 1.5.2273
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
