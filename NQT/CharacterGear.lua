@@ -962,7 +962,44 @@ local function paintCombat(slotID,observeReopen)
     end
     return geometryPending
 end
-local function paint()
+local paint
+local gearSettlement
+local function settleVisibleGear(wants,signature)
+    -- The ordinary item-data event is preferred. Some native tooltip
+    -- packets settle without one; let only the current visible paper doll
+    -- recheck within a finite opening/equipment generation.
+    if #wants==0 then gearSettlement=nil;return end
+    if not (watching and C_Timer and type(C_Timer.After)=="function") then return end
+    local ch,character,guid=gearOwner()
+    if not ch then return end
+    local lease=gearSettlement
+    if not lease or lease.rev~=revision or lease.paper~=paper or lease.ch~=ch
+        or lease.character~=character or lease.guid~=guid or lease.db~=AT.db or lease.signature~=signature then
+        lease={rev=revision,paper=paper,ch=ch,character=character,guid=guid,db=AT.db,signature=signature,attempt=0}
+        gearSettlement=lease
+    end
+    lease.wants=wants
+    if lease.waiting or lease.attempt>=5 then return end
+    lease.waiting=true
+    local delay=.5*2^lease.attempt
+    C_Timer.After(delay,function()
+        if gearSettlement~=lease then return end
+        lease.waiting=nil
+        local _,detail=toggles()
+        if not (watching and detail and not queued and not combat() and revision==lease.rev
+            and paper==lease.paper and AT.db==lease.db) then return end
+        local owner,who,key=gearOwner()
+        if owner~=lease.ch or who~=lease.character or key~=lease.guid then return end
+        for _,r in ipairs(lease.wants) do
+            local button,slot,native=visibleSlot(r.token)
+            if button~=r.button or slot~=r.slot or not native
+                or safe(GetInventoryItemLink,"player",slot)~=r.link then return end
+        end
+        lease.attempt=lease.attempt+1
+        paint()
+    end)
+end
+paint=function()
     local checkLevel,checkDetail=toggles()
     if combat() then paintCombat();return end
     if not (checkLevel or checkDetail) or not shown(paper) then hide();return end
@@ -979,6 +1016,7 @@ local function paint()
     local wall
     local native,geometry,notes,visible={},{},{},{}
     local entries,hands={},{}
+    local settling,settlingKey={},{}
     if checkDetail then
         local l,r,b,t
         for _,known in ipairs(slots) do
@@ -1020,6 +1058,7 @@ local function paint()
         if ui and ui.slot~=button then stopHover(ui);ui.frame:Hide();ui=nil;displays[token]=nil end
         local link=slot and safe(GetInventoryItemLink,"player",slot)
         local id,enchant=itemPayload(link)
+        if strict71542 and id then settlingKey[#settlingKey+1]=token.."="..link end
         local iLevel,label,gems,missing,oneHand,noItemLevel,noLevelWarning
         if id then
             items[id]=true
@@ -1034,7 +1073,8 @@ local function paint()
                 label,gems,tooltipUncertain,typedTooltip,proof,inventoryNoResult=enchantData(slot,id,verifyAbsence,capture)
                 local ranged=token=="RangedSlot"
                 local scope=rules and ranged and scopeTarget(link,id,iLevel)
-                if not label and enchant and enchant>0 then label=("Enchant #%d"):format(enchant) end
+                local unnamed=not label and enchant and enchant>0
+                if unnamed then label=("Enchant #%d"):format(enchant) end
                 if not label and enchant==0 and rules and (not verifyAbsence or
                     typedTooltip and not tooltipUncertain and completeEmptyEnchantLink(link)) then
                     if scope and not tooltipUncertain then label,missing="Missing Scope",true
@@ -1055,6 +1095,11 @@ local function paint()
                     label,oneHand=typedEmptyWeaponLink(token,slot,link,id)
                     missing=label and true or nil
                     noLevelWarning=noItemLevel==true and missing==true
+                end
+                local target=armorTargets[token] or token=="MainHandSlot" or token=="SecondaryHandSlot" or ranged
+                if strict71542 and visible[token][3] and (unnamed or not label and target
+                    and enchant==0 and empty71542Payload(link)) then
+                    settling[#settling+1]={token=token,button=button,slot=slot,link=link}
                 end
             end
             local c=C_Item
@@ -1120,6 +1165,7 @@ local function paint()
         end
     end
     for id in pairs(oldItems) do if not items[id] then requested[id]=nil end end
+    settleVisibleGear(settling,table.concat(settlingKey,"\031"))
 end
 local function queue()
     if not watching or not shown(paper) or queued then return end
@@ -1163,7 +1209,7 @@ local function attach()
         end)
         panel:HookScript("OnHide",function()
             if paper==panel and watching then
-                revision=revision+1;queued=false;combatReopen=nil;hide()
+                revision=revision+1;queued=false;combatReopen=nil;gearSettlement=nil;hide()
             end
         end)
         hooked[panel]=true
@@ -1173,7 +1219,7 @@ function AT.RefreshCharacterGear()
     local checkLevel,checkDetail=toggles()
     if not checkLevel and not checkDetail then
         if watching then
-            watching=false;revision=revision+1;queued=false;renderReceipt=nil;combatEvent=nil
+            watching=false;revision=revision+1;queued=false;renderReceipt=nil;combatEvent=nil;gearSettlement=nil
             driver:UnregisterAllEvents();hide();items,requested={},{}
         end
         return
@@ -1182,7 +1228,7 @@ function AT.RefreshCharacterGear()
         driver=CreateFrame("Frame")
         driver:SetScript("OnEvent",function(_,event,itemID,ok)
             if event=="PLAYER_REGEN_DISABLED" then
-                combatEvent=true;revision=revision+1;queued=false
+                combatEvent=true;revision=revision+1;queued=false;gearSettlement=nil
                 stopHover()
                 for _,ui in pairs(displays) do
                     if ui.hits then for font in pairs(ui.hits) do hideHit(ui,font) end end
@@ -1193,7 +1239,7 @@ function AT.RefreshCharacterGear()
             elseif event=="PLAYER_REGEN_ENABLED" then
                 combatEvent=nil;attach()
             elseif event=="PLAYER_LEAVING_WORLD" then
-                combatEvent=nil;renderReceipt=nil;revision=revision+1;queued=false;hide();return
+                combatEvent=nil;renderReceipt=nil;revision=revision+1;queued=false;gearSettlement=nil;hide();return
             elseif combat() then
                 if event=="UNIT_INVENTORY_CHANGED" and plain(itemID) and itemID=="player"
                     or event=="PLAYER_ENTERING_WORLD" or event=="UI_SCALE_CHANGED" or event=="DISPLAY_SIZE_CHANGED" then
