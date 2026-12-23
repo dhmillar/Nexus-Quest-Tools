@@ -4996,7 +4996,10 @@ local function pulseRoute()
     -- Startup may finish after our native load notifications. The
     -- same route poll can acquire optional minimap art without changing
     -- the normal periodic world-route refresh or idle optimization.
-    if not frame or padOpenWake.waitMap and WorldMapFrame then call(padOpenWake.discoverRouteHosts) end
+    if not frame or WorldMapFrame and (padOpenWake.waitMap
+        or not rawequal(mapHooked,WorldMapFrame) or rawequal(padOpenWake.mapHookPending,WorldMapFrame)) then
+        call(padOpenWake.discoverRouteHosts)
+    end
     if not (eventPending and watchedSwitch.beforeSelectedPoll and watchedSwitch.beforeSelectedPoll()) then
         local ok,cached=pcall(fastMinimap)
         if ok and cached then return end
@@ -5956,10 +5959,21 @@ end
 
 local function hookMap()
     local map=WorldMapFrame
-    if not map or map==mapHooked or not ordinary(map) or call(map.IsForbidden,map)==true then return end
+    if not map or not ordinary(map) or rawequal(map,mapHooked) and not rawequal(map,padOpenWake.mapHookPending)
+        or type(map.IsForbidden)=="function" and call(map.IsForbidden,map)~=false
+        or type(map.CanBeAccessedInContext)=="function" and call(map.CanBeAccessedInContext,map)~=true
+        or type(map.IsAnchoringRestricted)=="function" and call(map.IsAnchoringRestricted,map)~=false then return end
     if type(map.HookScript)~="function" then return end
-    local ok=pcall(map.HookScript,map,"OnShow",function()
-        if not enabled() then return end
+    -- MapCanvas roots may be recreated or temporarily swapped by a map
+    -- provider. Remember successful native hooks independently for each
+    -- root; never attach a duplicate when a previous root returns.
+    local hooks=padOpenWake.mapHooks
+    if not hooks then hooks=setmetatable({},{__mode="k"});padOpenWake.mapHooks=hooks end
+    local installed=hooks[map]
+    if not installed then installed={};hooks[map]=installed end
+    if not installed.show then
+        installed.show=pcall(map.HookScript,map,"OnShow",function(self)
+        if not rawequal(self,map) or not rawequal(map,WorldMapFrame) or not enabled() then return end
         call(AT.InvalidateStitchedQuestClickLease,map)
         -- OpenMap can close and reopen between route polls. The map's
         -- own entry point still has to reproject from its live atlas.
@@ -5968,11 +5982,13 @@ local function hookMap()
             AT.RefreshQuestRoute()
             pcall(padOpenWake.arm,map)
         else refreshControl() end
-    end)
-    if ok then
+        end)
+    end
+    if installed.show then
         mapHooked=map
-        if type(hooksecurefunc)=="function" and type(map.OnMapChanged)=="function" then
-            pcall(hooksecurefunc,map,"OnMapChanged",function(self)
+        if not installed.chart and type(hooksecurefunc)=="function" and type(map.OnMapChanged)=="function" then
+            installed.chart=pcall(hooksecurefunc,map,"OnMapChanged",function(self)
+                if not rawequal(self,map) or not rawequal(map,WorldMapFrame) then return end
                 if rawequal(self,map) then
                     call(AT.InvalidateStitchedQuestClickLease,map)
                     -- Drop only the old native overlay. The normal refresh
@@ -6016,7 +6032,9 @@ local function hookMap()
                 end
             end)
         end
-        if type(AT.ClearClippedStitchedPin)=="function" and pcall(map.HookScript,map,"OnHide",function()
+        if not installed.hide and type(AT.ClearClippedStitchedPin)=="function" then
+            installed.hide=pcall(map.HookScript,map,"OnHide",function(self)
+            if not rawequal(self,map) or not rawequal(map,WorldMapFrame) then return end
             call(AT.InvalidateStitchedQuestClickLease,map)
             call(AT.InvalidateStockRouteReturn,map)
             if rawequal(padOpenWake.stitchedHideMap,map) then
@@ -6028,8 +6046,13 @@ local function hookMap()
                     call(AT.RefreshReadyQuestFlightCardFromRoute,statusQuest)
                 end
             end
-        end) then padOpenWake.stitchedHideMap=map end
+            end)
+        end
+        if installed.hide then padOpenWake.stitchedHideMap=map end
     end
+    -- If the native root is only partly constructed, reuse the existing
+    -- route pulse to finish missing hooks without repeating successful ones.
+    padOpenWake.mapHookPending=not (installed.show and installed.chart and installed.hide) and map or nil
 end
 
 local function ensureRouteArt()
