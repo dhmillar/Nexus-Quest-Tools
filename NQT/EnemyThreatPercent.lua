@@ -3,6 +3,7 @@ local active, driver, preview, previewPending
 local tracked, drawn = {}, {}
 local pendingLayout, layoutScheduled = {}, false
 local waitingLateLayout, activeLateLayout = {}, nil
+local lateNative, lateNativeQueue, lateNativeTimer, updateInitialLayout = {}, {}, nil, nil
 local widgets = setmetatable({}, {__mode = "k"})
 local events = {
     "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "UNIT_THREAT_LIST_UPDATE",
@@ -230,16 +231,32 @@ local function forgetLateLayout(unit)
     if activeLateLayout then activeLateLayout[unit] = nil end
 end
 
+local function retireLateNativeOwner(unit)
+    lateNative[unit],pendingLayout[unit],tracked[unit]=nil,nil,nil
+    forgetLateLayout(unit)
+    hide(unit)
+end
+
 local function update(unit, plainOnly)
     if not active or not token(unit) or not tracked[unit] then return "untracked" end
     local plate = plateFor(unit)
     if not plate then hide(unit); return "plate_missing" end
     if not accessible(plate) then hide(unit); return "plate_inaccessible" end
     local actual = boundUnit(plate)
+    local late = lateNative[unit]
+    if late then
+        if read(UnitGUID, unit) ~= late.guid or late.bound and late.bound ~= plate then
+            retireLateNativeOwner(unit);return "plate_recycled"
+        end
+        -- A recovered native allocation must positively belong to this
+        -- exact unit; an undocumented or pooled old binding is not enough.
+        if actual ~= unit then hide(unit); return "plate_pending_binding" end
+    end
     if token(actual) and actual ~= unit then hide(unit); return "plate_recycled" end
     local parent, source, hp, bars, outer = plateLayout(plate, unit)
     if not parent then hide(unit); return source end
     forgetLateLayout(unit)
+    lateNative[unit] = nil
     if not hp and not bars and not outer then hide(unit); return "no_writable_anchor", source end
     local mode, value = percent(unit, plainOnly)
     if not mode then hide(unit); return value, source end
@@ -338,10 +355,80 @@ local function scheduleLateStock(after)
     end) then activeLateLayout = nil end
 end
 
-local function updateInitialLayout(unit, plate)
+-- A native ADD event can precede frame allocation, including when a
+-- crowded encounter creates enemies at once. Recover only the original
+-- public enemy GUID with its exact readable native binding, on one bounded
+-- shared timer. No native threat value or Plater art is fabricated.
+local function nativeTime()
+    local now=read(GetTime)
+    if type(now)=="number" and now>=0 and now<math.huge then return now end
+end
+local function scheduleLateNative()
+    if lateNativeTimer or not next(lateNative) then return end
+    local after=field(C_Timer,"After")
+    if type(after)~="function" then lateNative,lateNativeQueue={},{};return end
+    local receipt={}
+    lateNativeTimer=receipt
+    if not pcall(after,.25,function()
+        if lateNativeTimer~=receipt then return end
+        lateNativeTimer=nil
+        if not active then return end
+        local now=nativeTime()
+        local batch,limit=lateNativeQueue,64
+        lateNativeQueue={}
+        -- Bound native work and holder allocs in each frame. Untouched
+        -- entries go first on the next shared pass, so none starve.
+        for i=limit+1,#batch do
+            local e=batch[i]
+            if lateNative[e.unit]==e then lateNativeQueue[#lateNativeQueue+1]=e end
+        end
+        for i=1,math.min(#batch,limit) do
+            local expected=batch[i]
+            local unit=expected.unit
+            if lateNative[unit]~=expected then
+                -- Removed/replaced while this batch was queued.
+            elseif read(UnitGUID,unit)~=expected.guid then
+                retireLateNativeOwner(unit)
+            elseif not now or now>expected.expires or not tracked[unit] or not eligible(unit) then
+                lateNative[unit],pendingLayout[unit]=nil,nil
+                forgetLateLayout(unit)
+            else
+                local plate=plateFor(unit)
+                if expected.bound and expected.bound~=plate then
+                    retireLateNativeOwner(unit)
+                elseif plate and not accessible(plate) then
+                    -- Never retry an inaccessible native object.
+                    lateNative[unit],pendingLayout[unit]=nil,nil
+                    forgetLateLayout(unit)
+                elseif plate and not expected.bound and visible(plate) and boundUnit(plate)==unit then
+                    expected.bound=plate
+                    -- Run the normal exact stock/Plater ADD layout once.
+                    -- Its own existing deferred checks remain authoritative.
+                    updateInitialLayout(unit,plate)
+                end
+            end
+            if lateNative[unit]==expected then lateNativeQueue[#lateNativeQueue+1]=expected end
+        end
+        scheduleLateNative()
+    end) then lateNativeTimer=nil;lateNative,lateNativeQueue={},{} end
+end
+local function queueLateNative(unit)
+    local now,guid=nativeTime(),read(UnitGUID,unit)
+    if not (now and type(guid)=="string" and #guid<=128
+        and (guid:match("^Creature%-") or guid:match("^Vehicle%-") or guid:match("^Pet%-"))
+        and eligible(unit)) then return end
+    local old=lateNative[unit]
+    if old and old.guid==guid then return end -- never renew an existing deadline
+    local entry={unit=unit,guid=guid,expires=now+6}
+    lateNative[unit]=entry;lateNativeQueue[#lateNativeQueue+1]=entry
+    scheduleLateNative()
+end
+
+updateInitialLayout=function(unit, plate)
     forgetLateLayout(unit)
     pendingLayout[unit] = nil
     local result = update(unit)
+    if result=="plate_missing" then queueLateNative(unit);return end
     if result ~= "plater_pending" or not eligible(unit) then return end
     local after = field(C_Timer, "After")
     if type(after) ~= "function" then return end
@@ -404,6 +491,7 @@ local function clear()
     for unit in pairs(drawn) do hide(unit) end
     for _, widget in pairs(widgets) do resetDocks(widget) end
     tracked, pendingLayout, waitingLateLayout = {}, {}, {}
+    lateNative,lateNativeQueue,lateNativeTimer={},{},nil
     if activeLateLayout then
         for unit in pairs(activeLateLayout) do activeLateLayout[unit] = nil end
     end
@@ -436,6 +524,12 @@ local function process(_, event, unit)
         if token(unit) then
             hide(unit)
             local plate = plateFor(unit)
+            local previous=lateNative[unit]
+            if previous and (read(UnitGUID,unit)~=previous.guid or previous.bound and previous.bound~=plate) then
+                -- Only a real native ADD may establish a new owner after
+                -- the discarded late ticket. Preserve same-GUID deadline.
+                retireLateNativeOwner(unit)
+            end
             if preview and preview.plate == plate and preview.unit ~= unit then clearPreview() end
             resetDocks(widgets[plate])
             resetDocks(widgets[activePlaterFrame(plate)])
@@ -445,7 +539,7 @@ local function process(_, event, unit)
     elseif event == "NAME_PLATE_UNIT_REMOVED" then
         if token(unit) then
             hide(unit)
-            tracked[unit], pendingLayout[unit] = nil, nil
+            tracked[unit], pendingLayout[unit], lateNative[unit] = nil, nil, nil
             forgetLateLayout(unit)
             if preview and preview.unit == unit then clearPreview() end
         end
