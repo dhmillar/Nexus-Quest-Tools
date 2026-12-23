@@ -2623,10 +2623,11 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             local scene=currentFilterScene(self)
             if scene then shown.compact={scene=scene,rows=picks} end
         end
-        -- A broad filter already counted every match when these exact
-        -- page rows were rendered. Preserve only that page's membership
-        -- and aggregate, not thousands of hidden catalog IDs. A selected
-        -- chain can later confirm a newly complete row on this page.
+        -- The exact deliberate query already counted every match, across
+        -- all pages. Retain the original rendered page and its aggregate,
+        -- plus the existing query's unpaid catalog membership index.
+        -- Later visible chain rows may prove completion off that page;
+        -- do not issue a hidden query or check unrelated catalog IDs.
         if shown and not shown.compact and not self.paidFilterStats and complete
             and total>0 and #picks>0 and earned and earned.total==total and earned.completed==completed
             and progress and progress.owner==self.owner and progress.guid==self.character
@@ -2634,7 +2635,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             local scene=currentFilterScene(self)
             if scene then
                 shown.broad={scene=scene,rows=picks,offset=self.resultOffset,limit=self.resultCap,
-                    total=total,count=completed,confirmed={}}
+                    total=total,count=completed,confirmed={},unpaid=tab(data.unpaidCatalog)}
             end
         end
         -- The visible filter, not the catalogue, is the receipt. Every
@@ -3109,6 +3110,10 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         chainStatus:SetText(visibleCount>0 and ("%d–%d of %d rows"):format(self.treeOffset+1,min(self.treeOffset+self.treeCap,visibleCount),visibleCount)
             or "Select a quest")
         available(chainPrev,self.treeOffset>0);available(chainNext,self.treeOffset+self.treeCap<visibleCount)
+        if self.leftMode=="map" and self.shownRewardFilter and self.shownRewardFilter.broad
+            and self.RefreshVisibleBroadMapCompletion then
+            self:RefreshVisibleBroadMapCompletion(self.shownRewardFilter)
+        end
     end
 
     function pane:ExactMapFilter()
@@ -3211,36 +3216,63 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             and shown.query==trim(search:GetText() or "") and shown.zone==self.zone
             and self.tree and self.treeQuest==self.selected and self.treeRevision==self.progressRevision
             and progress and progress.typedOpenLog and progress.historyAvailable==true
-            and progress.owner==self.owner and progress.guid==self.character and progress~=c.last
+            and progress.owner==self.owner and progress.guid==self.character
+            and (progress~=c.last or self.chainView~=c.lastView or self.treeOffset~=c.lastOffset
+                or self.treeCap~=c.lastCap)
             and scene.owner==c.scene.owner and scene.guid==c.scene.guid and scene.faction==c.scene.faction
             and scene.level==c.scene.level and scene.rawMapID==c.scene.rawMapID
             and shown.earned and shown.earned.total==c.total and shown.earned.completed==c.count) then return end
-        -- The previous page is still the exact source of this header.
-        -- Other chain branches may not be in that filter: ignore them.
-        local pending={}
-        local api=C_QuestLog
+        -- Verify every prior rendered page binding before adding any
+        -- completion. The original filter membership is independent of the
+        -- currently selected chain, which may cross zones and pages.
         for i,row in ipairs(c.rows) do
             if not (rows[i] and rows[i].quest==row) then return end
-            local node=self.tree.rows[self.tree.index[row.id]]
-            if row.source=="catalog" and not row.completed and not row.currentPaidRepeat and not c.confirmed[row.id]
-                and node and node.id==row.id and node.title==row.title and node.state=="completed"
-                and (progress.completed[row.id]==true or progress.status[row.id]=="completed")
-                and not progress.logged[row.id]
-                and not (tab(progress.hiddenLogged) and progress.hiddenLogged[row.id])
-                and api and explicitFalse(api.IsOnQuest,row.id) and explicitFalse(api.IsFailed,row.id)
-                and invoke(api.IsQuestFlaggedCompleted,row.id)==true and explicitFalse(api.IsRepeatableQuest,row.id)
-                and (not api.IsQuestReplayable or explicitFalse(api.IsQuestReplayable,row.id)) then
+        end
+        local pending,seen={},{}
+        local api=C_QuestLog
+        local function observe(qid,title,node)
+            if seen[qid] then return end
+            seen[qid]=true
+            if not c.confirmed[qid]
+                and node and node.id==qid and node.title==title and node.state=="completed"
+                and (progress.completed[qid]==true or progress.status[qid]=="completed")
+                and not progress.logged[qid]
+                and not (tab(progress.hiddenLogged) and progress.hiddenLogged[qid])
+                and api and explicitFalse(api.IsOnQuest,qid) and explicitFalse(api.IsFailed,qid)
+                and invoke(api.IsQuestFlaggedCompleted,qid)==true and explicitFalse(api.IsRepeatableQuest,qid)
+                and (not api.IsQuestReplayable or explicitFalse(api.IsQuestReplayable,qid)) then
                 -- A direct selected-chain read can already know the
                 -- native flag without a bulk entry. Preserve that exact
                 -- one-time receipt so returning to Search cannot roll
                 -- the observed completion back.
-                if progress.completed[row.id]==true
-                    or invoke(AT.ConfirmVisibleQuestSearchCompletion,row.id,row.title,progress,true,true)==true then
-                    pending[#pending+1]=row.id
+                if progress.completed[qid]==true
+                    or invoke(AT.ConfirmVisibleQuestSearchCompletion,qid,title,progress,true,true)==true then
+                    pending[#pending+1]=qid
                 end
             end
         end
-        c.last=progress
+        for _,row in ipairs(c.rows) do
+            if row.source=="catalog" and not row.completed and not row.currentPaidRepeat then
+                observe(row.id,row.title,self.tree.rows[self.tree.index[row.id]])
+            end
+        end
+        -- A connected quest from any page may now be genuinely visible
+        -- on the right. Check only those painted cards (at most treeCap),
+        -- not every chain node or filter member. Exact ID and title must
+        -- be in the initial unpaid membership; unmatched or already-paid
+        -- branches never affect this filter's count.
+        local view=self.chainView
+        if c.unpaid and view then
+            for i=1,min(self.treeCap,#branches) do
+                local card=branches[i]
+                local row=card and card.row
+                if row and row==view.rows[self.treeOffset+i] and not row.stub and idOf(row.id)
+                    and absolute(card) and c.unpaid[row.id]==row.title then
+                    observe(row.id,row.title,self.tree.rows[self.tree.index[row.id]])
+                end
+            end
+        end
+        c.last,c.lastView,c.lastOffset,c.lastCap=progress,view,self.treeOffset,self.treeCap
         if #pending==0 or c.count+#pending>c.total or self.shownRewardFilter~=shown or api~=C_QuestLog
             or currentFilterScene(self)~=scene then return end
         local earned={}
@@ -3252,6 +3284,10 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         earned.completed=c.count
         self:PaintFilterStats(c.total,c.count,true,earned,nil)
         self.shownRewardFilter.broad=c
+        -- The original filter cache preceded this new history receipt.
+        -- Discard only those cached results; the Map keeps its existing
+        -- aggregate and never launches a hidden replacement query.
+        self.cachedResults,self.resultProgress,self.earnedFilter=nil,nil,nil
         if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(catalogStats) then
             tip(catalogStats,"Current quest filter",self.resultXPFootnote)
         end

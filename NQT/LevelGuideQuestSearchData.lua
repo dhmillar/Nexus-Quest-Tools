@@ -931,6 +931,10 @@ function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantX
     local observed=db and db.GuideSameLevelObservedXP
     local recorded=rewardRows and countProgress and searchEarnedLedger(snapshot.owner,snapshot.guid)
     local paidCandidates
+    -- Membership and initial unpaid state are already determined by this
+    -- deliberate full-filter query. Retain a compact ID/title index, not
+    -- another set of native flag calls, for subsequent visible chain steps.
+    local unpaidCatalog=wantXP and evidenceAvailable and {} or nil
     if countProgress then
         -- An otherwise readable bulk packet can omit a completed quest.
         -- Check only a whole small visible primary filter, never the catalog
@@ -970,6 +974,10 @@ function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantX
                 complete=complete+1
             end
             if state~="unknown" then checked=checked+1 end
+            if unpaidCatalog and state=="not_completed" and row and row.source=="catalog"
+                and not field(snapshot.hiddenLogged,id) and not field(snapshot.logged,id) then
+                unpaidCatalog[id]=row.title
+            end
             if rewardRows then
                 -- Keep only already-held, historically unpaid real matches.
                 -- Copy neither the catalogue nor even the entire filter.
@@ -992,7 +1000,7 @@ function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantX
     return {rows=found,total=total,zones=zones,catalogCount=#c.ordered,
         completedCount=countProgress and complete or nil,
         completionComplete=total==0 or countProgress and checked==total or false,
-        matchedIDs=wantXP and matched or nil,matchedXPRows=rewardRows,matchedEdges=relevantEdges,paidCandidates=paidCandidates,
+        matchedIDs=wantXP and matched or nil,unpaidCatalog=checked==total and unpaidCatalog or nil,matchedXPRows=rewardRows,matchedEdges=relevantEdges,paidCandidates=paidCandidates,
         exactMatchID=offset==0 and bands[1][1] and bands[1][1].id or nil}
 end
 
