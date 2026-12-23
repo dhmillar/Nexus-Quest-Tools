@@ -4,6 +4,7 @@ local deadzonePreviewButton, deadzonePreviewHint, buffPreviewButton, buffScaleTe
 local playerILVLOpen
 local ammoPreviewButton
 local gatherStyleButtons={}
+local gatherColorSwatches={}
 local stoneNames={off="Off",spellstone="Spellstone",firestone="Firestone"}
 local titleColor={.97,.81,.50}
 local function controlY(y) return -73+math.floor(y*1.18) end
@@ -35,6 +36,9 @@ local function refreshPanel()
     if AT.GetGathererStyle then
         local style=AT.GetGathererStyle()
         for key,b in pairs(gatherStyleButtons) do b:SetNQTSelected(style==key);b:SetEnabled(AT.db.enabled~=false) end
+        if AT.GetGathererColor then
+            for key,swatch in pairs(gatherColorSwatches) do local r,g,b=AT.GetGathererColor(key);swatch:SetColorTexture(r,g,b,1) end
+        end
     end
     if deadzonePreviewButton then
         local preview = AT.IsHunterDeadzonePreview and AT.IsHunterDeadzonePreview()
@@ -491,7 +495,7 @@ local function buildPanel()
         "Quest tracking, drops, and party progress.","Instance maps, the live minimap, and boss markers.",
         "Buff reminders, Hunter Deadzone, and the Pet Bar.","Vendor displays and friendly or enemy player nameplates.","Item locks and gear item levels.","Find solo players in WoW Forever\'s Group Finder.","Choose nearby gathering-object markers."}
     local pages,tabs,containers,pageLayouts,pageHeights={},{},{},{},{}
-    local contentHeights={470,480,390,405,340,515,485,220,235,665}
+    local contentHeights={470,480,390,405,340,515,485,220,235,720}
     local function showPage(which)
         for i,container in ipairs(containers) do
             container:SetShown(i==which)
@@ -1009,28 +1013,49 @@ local function buildPanel()
             if preview then preview:SetPoint("CENTER",b,"TOP",0,35) end
         end
     end
-    sizeSlider("gathererMarkerSize","Marker size",-164,64,160,1,112," px",
+    local function chooseGathererColor(key)
+        if not AT.GetGathererColor or not AT.SetGathererColor then return end
+        if not ColorPickerFrame and C_AddOns and C_AddOns.LoadAddOn and InCombatLockdown()==false then pcall(C_AddOns.LoadAddOn,"Blizzard_ColorPickerFrame") end
+        if not ColorPickerFrame or not ColorPickerFrame.SetupColorPickerAndShow then if AT.Say then AT.Say("WoW's color picker is unavailable.") end;return end
+        local r,g,b=AT.GetGathererColor(key)
+        ColorPickerFrame:SetupColorPickerAndShow({r=r,g=g,b=b,hasOpacity=false,
+            swatchFunc=function()
+                local rr,gg,bb=ColorPickerFrame:GetColorRGB()
+                AT.SetGathererColor(key,rr,gg,bb);refreshPanel()
+            end,
+            cancelFunc=function(previous)
+                if type(previous)=="table" then AT.SetGathererColor(key,previous.r,previous.g,previous.b) else AT.SetGathererColor(key,r,g,b) end
+                refreshPanel()
+            end})
+    end
+    for i,spec in ipairs({{"arrow","Arrow color"},{"circle","Circle color"},{"triangle","Triangle color"}}) do
+        local key=spec[1]
+        local b=setupButton(gather,spec[2],151,19+(i-1)*165,-157,function() chooseGathererColor(key) end,false,"Set an independent marker color.")
+        local swatch=b:CreateTexture(nil,"OVERLAY");swatch:SetSize(15,15);swatch:SetPoint("LEFT",b,"LEFT",9,0)
+        gatherColorSwatches[key]=swatch
+    end
+    sizeSlider("gathererMarkerSize","Marker size",-196,64,160,1,112," px",
         "Adjust all three marker styles. The live preview and active marker update instantly.",AT.RefreshGathererAppearance,19,235,gather)
-    sizeSlider("gathererMarkerOffset","Vertical position",-164,-110,40,1,-48," px",
+    sizeSlider("gathererMarkerOffset","Vertical position",-196,-110,40,1,-48," px",
         "Negative values move the marker down toward the gatherable object. Camera and model height vary.",AT.RefreshGathererAppearance,304,235,gather)
-    shellText(gather,"LIVE PREVIEW",21,controlY(-201),14,{.89,.78,.56})
+    shellText(gather,"LIVE PREVIEW",21,controlY(-233),14,{.89,.78,.56})
     local previewCard=CreateFrame("Frame",nil,gather,"BackdropTemplate")
-    previewCard:SetPoint("TOPLEFT",19,controlY(-223));previewCard:SetSize(253,203)
+    previewCard:SetPoint("TOPLEFT",19,controlY(-255));previewCard:SetSize(253,203)
     surface(previewCard,.055,.069,.049)
     if AT.CreateGathererLivePreview then
         local visual=AT.CreateGathererLivePreview(previewCard)
         if visual then visual:SetPoint("CENTER",previewCard,"CENTER",0,0) end
     end
-    shellText(gather,"Sample node · scaled preview",25,controlY(-406),12,{.72,.68,.56})
-    option(gather,"gathererQuestObjects","Also highlight active quest objects",-231,
+    shellText(gather,"Sample node · scaled preview",25,controlY(-438),12,{.72,.68,.56})
+    option(gather,"gathererQuestObjects","Also highlight active quest objects",-263,
         "Only game objects confirmed by the native active quest relationship.",291,267)
-    option(gather,"gathererLootables","Also highlight lootable objects",-267,
+    option(gather,"gathererLootables","Also highlight lootable objects",-299,
         "Only world objects with an explicit native loot cursor.",291,267)
-    shellText(gather,"Align the marker with the node",300,controlY(-310),13,{.89,.78,.56})
-    shellText(gather,"Adjust vertical position if needed.",300,controlY(-332),12,{.72,.68,.56})
-    makeText(gather,"GameFontHighlightSmall",-434,"One native Interact target at a time, within about 15 yards.")
-    makeText(gather,"GameFontDisableSmall",-455,"Does not gather automatically or draw over NPCs.")
-    makeText(gather,"GameFontDisableSmall",-476,"Disable Lueur before enabling Gatherer to avoid duplicate markers.")
+    shellText(gather,"Align the marker with the node",300,controlY(-342),13,{.89,.78,.56})
+    shellText(gather,"Adjust vertical position if needed.",300,controlY(-364),12,{.72,.68,.56})
+    makeText(gather,"GameFontHighlightSmall",-466,"One native Interact target at a time, within about 15 yards.")
+    makeText(gather,"GameFontDisableSmall",-487,"Does not gather automatically or draw over NPCs.")
+    makeText(gather,"GameFontDisableSmall",-508,"Disable Lueur before enabling Gatherer to avoid duplicate markers.")
     makeText(finder,"GameFontHighlightSmall",-2,"Turn LFG filters on or off in General.")
     setupButton(finder,"Open Dungeon Finder Filters",226,22,-39,function()
         if AT.OpenDungeonFinderTools then AT.OpenDungeonFinderTools() end

@@ -4,15 +4,239 @@ local _, AT = ...
 -- protected minimap tooltips, derives world coordinates, or interacts.
 local SOFT = "softinteract"
 local watch, marker, probe, activePlate, activeUnit, activeStyle
-local livePreview
+local livePreview, combatMarker, activeMode
+local samplePreviews={}
+local observingNative=false
 local DEFAULT_SIZE,DEFAULT_OFFSET=112,-48
 local sessionPaused, changing, started, elapsed, cvarElapsed = false, false, false, 0, 0
 local inWorld=true
 local visibleUnits = {}
 local styles = {arrow=true,circle=true,triangle=true}
+-- Gathering-object classification facts only. No terrain, node positions, artwork
+-- or source-addon implementation are included.
+-- Efficient Games (https://efficient.games), CC BY 4.0:
+-- https://github.com/JIVESCORP/eg-link-output-wowf/tree/ae3e0bd6a490924fc550dc2e6e4ec3224945d630/data/wowf
+-- 15 exact observed live Forever builds 70532–71619, latest record per ID.
+-- Type 3 chest/50 gathering node, current Lock table skill 2 Herbalism / 3 Mining.
+-- Spell-lock 4522 variants require same exact name, display ID and loot record as
+-- a lock-proven gathering object. These are category evidence, not spawn evidence.
+-- Distinct factual names crosschecked with ForeverNodes, MIT, Lvcid/Wuild:
+-- https://github.com/LvcidLabs/ForeverNodes/tree/b06ef1d7fc22ce76e8b3cb2831abc7f27923d4f9
+-- No GPL implementation or language tables copied.
+local catalogIDs={
+ [324]={"ore","small thorium vein",71619},
+ [1610]={"ore","incendicite mineral vein",71542},
+ [1617]={"herb","silverleaf",71619},
+ [1618]={"herb","peacebloom",71619},
+ [1619]={"herb","earthroot",71619},
+ [1620]={"herb","mageroyal",71619},
+ [1621]={"herb","briarthorn",71619},
+ [1622]={"herb","bruiseweed",71619},
+ [1623]={"herb","wild steelbloom",71619},
+ [1624]={"herb","kingsblood",71619},
+ [1628]={"herb","grave moss",71542},
+ [1667]={"ore","incendicite mineral vein",71542},
+ [1731]={"ore","copper vein",71619},
+ [1732]={"ore","tin vein",71619},
+ [1733]={"ore","silver vein",71619},
+ [1734]={"ore","gold vein",71619},
+ [1735]={"ore","iron deposit",71619},
+ [2040]={"ore","mithril deposit",71619},
+ [2041]={"herb","liferoot",71619},
+ [2042]={"herb","fadeleaf",71619},
+ [2043]={"herb","khadgar's whisker",71619},
+ [2044]={"herb","wintersbite",71542},
+ [2045]={"herb","stranglekelp",71619},
+ [2046]={"herb","goldthorn",71619},
+ [2047]={"ore","truesilver deposit",71619},
+ [2054]={"ore","tin vein",71309},
+ [2055]={"ore","copper vein",71309},
+ [2653]={"ore","lesser bloodstone deposit",71542},
+ [2866]={"herb","firebloom",71619},
+ [3724]={"herb","peacebloom",71542},
+ [3725]={"herb","silverleaf",71542},
+ [3726]={"herb","earthroot",71619},
+ [3727]={"herb","mageroyal",71542},
+ [3729]={"herb","briarthorn",71619},
+ [3730]={"herb","bruiseweed",71542},
+ [3763]={"ore","copper vein",71542},
+ [3764]={"ore","tin vein",71542},
+ [13891]={"herb","serpentbloom",71542},
+ [19903]={"ore","indurium mineral vein",71542},
+ [73940]={"ore","ooze covered silver vein",71139},
+ [73941]={"ore","ooze covered gold vein",71427},
+ [103711]={"ore","tin vein",71542},
+ [103713]={"ore","copper vein",71542},
+ [105569]={"ore","silver vein",71542},
+ [123309]={"ore","ooze covered truesilver deposit",71542},
+ [123310]={"ore","ooze covered mithril deposit",71542},
+ [123848]={"ore","ooze covered thorium vein",71427},
+ [141853]={"herb","violet tragan",71427},
+ [142140]={"herb","purple lotus",71619},
+ [142141]={"herb","arthas' tears",71542},
+ [142142]={"herb","sungrass",71619},
+ [142143]={"herb","blindweed",71542},
+ [142144]={"herb","ghost mushroom",71542},
+ [142145]={"herb","gromsblood",71542},
+ [150079]={"ore","mithril deposit",71542},
+ [150080]={"ore","gold vein",71346},
+ [150081]={"ore","truesilver deposit",71542},
+ [150082]={"ore","small thorium vein",71542},
+ [165658]={"ore","dark iron deposit",71619},
+ [175207]={"herb","beached sea creature",71542},
+ [175404]={"ore","rich thorium vein",71619},
+ [175566]={"herb","gloom weed",71542},
+ [175928]={"herb","incendia agave",71542},
+ [176189]={"herb","skeletal sea turtle",71542},
+ [176583]={"herb","golden sansam",71619},
+ [176584]={"herb","dreamfoil",71619},
+ [176586]={"herb","mountain silversage",71619},
+ [176587]={"herb","plaguebloom",71542},
+ [176588]={"herb","icecap",71619},
+ [176589]={"herb","black lotus",71542},
+ [176636]={"herb","sungrass",71542},
+ [176637]={"herb","gromsblood",71542},
+ [176638]={"herb","golden sansam",71542},
+ [176639]={"herb","dreamfoil",71542},
+ [176640]={"herb","mountain silversage",71346},
+ [176641]={"herb","plaguebloom",71542},
+ [176642]={"herb","arthas' tears",71542},
+ [176643]={"ore","small thorium vein",71542},
+ [176645]={"ore","mithril deposit",71542},
+ [176753]={"herb","doom weed",71542},
+ [177388]={"ore","ooze covered rich thorium vein",71542},
+ [181108]={"ore","truesilver deposit",71309},
+ [181109]={"ore","gold vein",71139},
+ [562111]={"ore","poor copper vein",71619},
+ [566779]={"ore","heavy thorium vein",71619},
+ [566786]={"herb","demonsage",71542},
+ [566788]={"herb","marefoil",71542},
+ [618987]={"herb","stranglekelp",71542},
+ [619105]={"herb","icecap",71427},
+ [654624]={"herb","hyjal silphium",71427},
+ [656160]={"herb","wilted peacebloom",71619},
+ [656161]={"herb","stunted silverleaf",71619},
+ [656333]={"ore","large chunk of amber",71139},
+ [657380]={"herb","silverleaf",71139},
+ [657382]={"herb","peacebloom",71542},
+ [657383]={"herb","earthroot",71542},
+ [657384]={"herb","mageroyal",71427},
+ [657385]={"herb","briarthorn",71139},
+ [657386]={"herb","bruiseweed",70862},
+ [657387]={"herb","wild steelbloom",70862},
+ [657388]={"herb","kingsblood",71542},
+ [657390]={"herb","liferoot",71542},
+ [657391]={"herb","fadeleaf",71346},
+ [657392]={"herb","khadgar's whisker",71427},
+ [657394]={"herb","stranglekelp",71037},
+ [657395]={"herb","firebloom",71542},
+ [657396]={"herb","purple lotus",71346},
+ [657397]={"herb","goldthorn",71542},
+ [657399]={"herb","sungrass",71139},
+ [657400]={"herb","blindweed",71309},
+ [657401]={"herb","ghost mushroom",71542},
+ [657402]={"herb","gromsblood",71139},
+ [657403]={"herb","golden sansam",71346},
+ [657404]={"herb","dreamfoil",71542},
+ [657405]={"herb","mountain silversage",71542},
+ [657408]={"herb","plaguebloom",71346},
+ [657409]={"herb","black lotus",71542},
+ [657454]={"herb","wilted peacebloom",71139},
+ [657455]={"herb","stunted silverleaf",71139},
+ [657456]={"herb","peacebloom",71542},
+ [657457]={"herb","silverleaf",71542},
+ [657458]={"herb","earthroot",71346},
+ [657459]={"herb","mageroyal",71346},
+ [657460]={"herb","briarthorn",71346},
+ [677486]={"herb","wilting dreamfoil",71619},
+ [677487]={"herb","wilting mountain silversage",71619},
+ [694732]={"herb","tomb weed",71542},
+}
+local catalogNames={
+ ["arthas' tears"]="herb",
+ ["black lotus"]="herb",
+ ["blindweed"]="herb",
+ ["briarthorn"]="herb",
+ ["bruiseweed"]="herb",
+ ["chunk of amber"]="ore",
+ ["cold iron deposit"]="ore",
+ ["copper vein"]="ore",
+ ["dark iron deposit"]="ore",
+ ["demonsage"]="herb",
+ ["doom weed"]="herb",
+ ["dreamfoil"]="herb",
+ ["dreamroot"]="herb",
+ ["earthroot"]="herb",
+ ["fadeleaf"]="herb",
+ ["firebloom"]="herb",
+ ["fool's gold vein"]="ore",
+ ["ghost mushroom"]="herb",
+ ["gloom weed"]="herb",
+ ["gold vein"]="ore",
+ ["golden sansam"]="herb",
+ ["goldthorn"]="herb",
+ ["grave moss"]="herb",
+ ["greater moonstone formation"]="ore",
+ ["gromsblood"]="herb",
+ ["heavy thorium vein"]="ore",
+ ["hyjal silphium"]="herb",
+ ["icecap"]="herb",
+ ["incendia agave"]="herb",
+ ["incendicite mineral vein"]="ore",
+ ["indurium mineral vein"]="ore",
+ ["iron deposit"]="ore",
+ ["khadgar's whisker"]="herb",
+ ["kingsblood"]="herb",
+ ["large chunk of amber"]="ore",
+ ["large obsidian chunk"]="ore",
+ ["lesser bloodstone deposit"]="ore",
+ ["lesser copper vein"]="ore",
+ ["liferoot"]="herb",
+ ["mageroyal"]="herb",
+ ["marefoil"]="herb",
+ ["minor copper vein"]="ore",
+ ["mithril deposit"]="ore",
+ ["moonroot"]="herb",
+ ["mountain silversage"]="herb",
+ ["nightmare moss"]="herb",
+ ["ooze covered gold vein"]="ore",
+ ["ooze covered iron deposit"]="ore",
+ ["ooze covered mithril deposit"]="ore",
+ ["ooze covered rich thorium vein"]="ore",
+ ["ooze covered silver vein"]="ore",
+ ["ooze covered thorium vein"]="ore",
+ ["ooze covered truesilver deposit"]="ore",
+ ["peacebloom"]="herb",
+ ["plaguebloom"]="herb",
+ ["poor copper vein"]="ore",
+ ["purple lotus"]="herb",
+ ["rich thorium vein"]="ore",
+ ["silver vein"]="ore",
+ ["silverleaf"]="herb",
+ ["skeletal sea turtle"]="herb",
+ ["small copper vein"]="ore",
+ ["small obsidian chunk"]="ore",
+ ["small thorium vein"]="ore",
+ ["star lotus"]="herb",
+ ["starsilver vein"]="ore",
+ ["stranglekelp"]="herb",
+ ["stunted silverleaf"]="herb",
+ ["sungrass"]="herb",
+ ["tin vein"]="ore",
+ ["tomb weed"]="herb",
+ ["truesilver deposit"]="ore",
+ ["violet tragan"]="herb",
+ ["weak copper vein"]="ore",
+ ["wild steelbloom"]="herb",
+ ["wilted peacebloom"]="herb",
+ ["wilting dreamfoil"]="herb",
+ ["wilting mountain silversage"]="herb",
+ ["wintersbite"]="herb",
+}
+
 local nativeIDs={}
 local nativeCursors = {
-    GatherHerbs="herb", Mine="ore",
+    GatherHerbs="herb", GatherHerb="herb", Gather="herb", Mine="ore", Mining="ore",
     Quest="quest", QuestInteract="quest", QuestTurnIn="quest",
     PickLock="loot", LootAll="loot", Pickup="loot",
 }
@@ -74,7 +298,7 @@ local cvars = {
     {"nameplateGameObjectMaxDistance","60",true},
 }
 local function restore()
-    if not AT.db or type(AT.db.gathererCVarRestore)~="table" then started=false;return true end
+    if not AT.db or type(AT.db.gathererCVarRestore)~="table" then started=false;observingNative=false;return true end
     if not outOfCombat() or lueurLoaded() or isGamepad() then return false end
     if C_CVar and C_CVar.AreCVarsLoaded and read(C_CVar.AreCVarsLoaded)~=true then return false end
     local ledger=AT.db.gathererCVarRestore
@@ -86,7 +310,7 @@ local function restore()
             elseif curr and cset(k,row.original) then ledger[k]=nil end
         else ledger[k]=nil end
     end
-    if next(ledger)==nil then AT.db.gathererCVarRestore=nil;started=false;return true end
+    if next(ledger)==nil then AT.db.gathererCVarRestore=nil;started=false;observingNative=false;return true end
     return false
 end
 local function apply()
@@ -102,7 +326,7 @@ local function apply()
     for _,spec in ipairs(cvars) do
         local current=cget(spec[1])
         if not current then
-            sessionPaused=true;notify("Gatherer paused: the client does not expose its required native Interact settings.");return false
+            started=true;observingNative=true;notify("Gatherer is using available native object markers without changing Interact settings.");return true
         end
         if not sameValue(current,spec[2]) and (not spec[3] or (tonumber(current) or 0)<tonumber(spec[2])) then
             plan[#plan+1]={spec[1],current,spec[2]}
@@ -112,10 +336,10 @@ local function apply()
     for _,row in ipairs(plan) do
         AT.db.gathererCVarRestore[row[1]]={original=row[2],applied=row[3]}
         if not cset(row[1],row[3]) then
-            sessionPaused=true;restore();notify("Gatherer paused: WoW did not accept a native Interact setting.");return false
+            restore();started=true;observingNative=true;notify("Gatherer is using available native object markers; WoW did not accept a setting.");return true
         end
     end
-    started=true
+    started=true;observingNative=false
     return true
 end
 local function settingsStillOwned()
@@ -148,26 +372,73 @@ local function classifyArt(val)
     if type(val)~="string" then return nil end
     local name=val:lower()
     local blocked=name:find("unable",1,true)~=nil
-    if name:find("gatherherbs",1,true) then return "herb",blocked end
-    if name:find("mine",1,true) then return "ore",blocked end
+    if name:find("gatherherb",1,true) or name:match("^gather$") or name:match("^unablegather$") or name:find("_gather_",1,true) or name:find("_unablegather_",1,true) then return "herb",blocked end
+    if name:find("mine",1,true) or name:find("mining",1,true) then return "ore",blocked end
     if name:find("quest",1,true) then return "quest",blocked end
     if name:find("picklock",1,true) or name:find("lootall",1,true) or name:find("pickup",1,true) then return "loot",blocked end
+end
+-- A native gathering icon is strongest evidence and supports all locales.
+-- Seeded and alternate gathering-node variants sometimes expose a generic
+-- cursor instead. Use independently exposed exact GameObject identity, not
+-- hidden world/minimap data, when the native cursor legitimately returns false.
+local function identityValue(f,unit)
+    if type(f)~="function" then return nil,true end
+    local ok,v=pcall(f,unit)
+    if not ok or not ordinary(v) then return nil,false end
+    return v,true
+end
+local function objectID(guid)
+    if type(guid)~="string" then return nil end
+    local id=guid:match("^GameObject%-%d+%-%d+%-%d+%-%d+%-(%d+)%-[%x]+$")
+    return id and tonumber(id) or nil
+end
+local function normalizedName(n)
+    if not ordinary(n) or type(n)~="string" then return nil end
+    n=n:lower():match("^%s*(.-)%s*$")
+    return n~="" and n or nil
+end
+local function catalogKind(unit,preferID)
+    local guid,ok=identityValue(UnitGUID,unit)
+    if not ok then return nil end
+    local name,nameOK=identityValue(UnitName,unit)
+    if not nameOK then return nil end
+    local id=objectID(guid)
+    -- A provided non-gameobject GUID is a contradiction, not a fallback.
+    if guid and guid~="" and not id then return nil end
+    local n=normalizedName(name)
+    local row=id and catalogIDs[id]
+    if row then
+        local locale=read(GetLocale)
+        -- IDs are global; compare the English name only where it is meaningful.
+        if (locale=="enUS" or locale=="enGB") and n and row[2]~="" and n~=row[2] then return nil end
+        return row[1]
+    end
+    if preferID then return nil end
+    if n then return catalogNames[n] end
 end
 local function classify(unit)
     if read(UnitIsGameObject,unit)~=true then return nil end
     prepareCursor()
-    if not probe or read(SetUnitCursorTexture,probe,unit,nil,true,false)~=true then return nil end
-    local ok,raw=pcall(probe.GetTexture,probe)
-    if not ok or not ordinary(raw) then return nil end
-    local atlas
-    if type(probe.GetAtlas)=="function" then
-        local a,b=pcall(probe.GetAtlas,probe);if not a or not ordinary(b) then return nil end;atlas=b
+    if not probe or type(SetUnitCursorTexture)~="function" then return nil end
+    local called,hasCursor=pcall(SetUnitCursorTexture,probe,unit,nil,true,false)
+    if not called or not ordinary(hasCursor) or type(hasCursor)~="boolean" then return nil end
+    local kind,blocked
+    if hasCursor then
+        local ok,raw=pcall(probe.GetTexture,probe)
+        if not ok or not ordinary(raw) then return nil end
+        local atlas
+        if type(probe.GetAtlas)=="function" then
+            local a,b=pcall(probe.GetAtlas,probe);if not a or not ordinary(b) then return nil end;atlas=b
+        end
+        kind,blocked=classifyArt(raw)
+        if not kind then kind,blocked=classifyArt(atlas) end
+        if kind=="herb" or kind=="ore" then return kind,blocked end
     end
-    local kind,blocked=classifyArt(raw)
-    if not kind then kind,blocked=classifyArt(atlas) end
-    if kind=="herb" or kind=="ore" then return kind,blocked end
-    -- Quest objects are only included on additional opt-in and explicit
-    -- native quest relation. Loot cursor is explicit, never guessed by name.
+    -- No stale probe texture read after false; no fallback on a secret
+    -- cursor/identity. A conflicting explicit category requires exact ID.
+    local known=catalogKind(unit,kind=="quest" or kind=="loot")
+    if known then return known,blocked==true end
+    if not hasCursor then return nil end
     if AT.db.gathererQuestObjects==true and read(C_QuestLog and C_QuestLog.UnitIsRelatedToActiveQuest,unit)==true then return "quest",blocked end
     if kind=="loot" and AT.db.gathererLootables==true then return kind,blocked end
 end
@@ -179,15 +450,79 @@ local function plateFor(unit)
     if type(alpha)=="number" and alpha<=0 then return nil end
     return p
 end
-local function resolve()
-    if read(UnitIsGameObject,SOFT)~=true then return nil end
-    local p=plateFor(SOFT)
-    if p then return SOFT,p end
-    -- Recycled nameplates: accept only a positive native identity match.
-    for u in pairs(visibleUnits) do
-        if read(UnitIsUnit,u,SOFT)==true and read(UnitIsGameObject,u)==true then
-            p=plateFor(u); if p then return u,p end
+local function sameNativeObject(a,b)
+    if type(UnitIsUnit)=="function" then
+        local ok,match=pcall(UnitIsUnit,a,b)
+        if not ok or not ordinary(match) then return false end
+        if match==true then return true end
+    end
+    local x,xOK=identityValue(UnitGUID,a);local y,yOK=identityValue(UnitGUID,b)
+    return xOK and yOK and objectID(x)~=nil and objectID(y)~=nil and x==y
+end
+local function seedVisibleObjects()
+    if not C_NamePlate or type(C_NamePlate.GetNamePlates)~="function" then return end
+    local plates=read(C_NamePlate.GetNamePlates,false)
+    if type(plates)~="table" then return end
+    -- One bounded native enumeration when the feature starts. Later
+    -- additions/removals use nameplate events, not full-tick scans.
+    local count=0
+    for _,p in pairs(plates)do
+        count=count+1;if count>200 then break end
+        if ordinary(p) and method(p,"IsForbidden")==false then
+            local u=method(p,"GetUnit")
+            if type(u)=="string" and u:match("^nameplate%d+$") and read(UnitIsGameObject,u)==true then visibleUnits[u]=p end
         end
+    end
+end
+local function candidate(u,p,requireReach)
+    if not p or read(UnitIsGameObject,u)~=true then return nil end
+    if requireReach and read(UnitIsInInteractRange,u)~=true then return nil end
+    local k,b=classify(u)
+    if k then return u,p,k,b end
+end
+local function resolve()
+    local soft=read(UnitIsGameObject,SOFT)
+    -- Restricted or unavailable identity is not permission to search around it.
+    if type(soft)~="boolean" then return nil end
+    if soft then
+        local u,p,k,b=candidate(SOFT,plateFor(SOFT),false)
+        if u then return u,p,k,b end
+        -- Resolve the same live object via another accessible nameplate token
+        -- if the direct softinteract cursor/plate is not ready.
+        for token in pairs(visibleUnits)do
+            if read(UnitIsGameObject,token)==true and sameNativeObject(token,SOFT) then
+                u,p,k,b=candidate(token,plateFor(token),false)
+                if u then return u,p,k,b end
+            end
+        end
+    end
+    -- Hover fallback is still an actual, visible world-object nameplate.
+    if read(UnitIsGameObject,"mouseover")==true and read(UnitIsInInteractRange,"mouseover")==true then
+        local u,p,k,b=candidate("mouseover",plateFor("mouseover"),true)
+        if u then return u,p,k,b end
+        for token in pairs(visibleUnits)do
+            if read(UnitIsGameObject,token)==true and sameNativeObject(token,"mouseover") then
+                u,p,k,b=candidate(token,plateFor(token),true)
+                if u then return u,p,k,b end
+            end
+        end
+    end
+    -- Underwater and other contexts can omit a soft target. Only select an
+    -- already exposed visible native game object's plate if exactly one
+    -- known gathering object is in native interaction range. No guessed
+    -- distance, no hidden objects, and no choosing between multiple nodes.
+    if not soft and read(UnitExists,SOFT)==false then
+        local u,p,k,b,count
+        count=0
+        for token in pairs(visibleUnits)do
+            local a,q,c,d=candidate(token,plateFor(token),true)
+            if a and (c=="herb" or c=="ore") then
+                count=count+1
+                if count>1 then return nil end
+                u,p,k,b=a,q,c,d
+            end
+        end
+        if count==1 then return u,p,k,b end
     end
 end
 -- Original art: vector-like line textures, no external artwork.
@@ -199,45 +534,79 @@ local function segment(frame,x1,y1,x2,y2,thick,r,g,b,a)
     line:SetColorTexture(r,g,b,a)
     return line
 end
--- Bright solid arrow with dark rim and an outer gold halo. Ring and
--- triangle use matching heavy cores and ambient glow for dark terrain.
+-- Independent editable palette per shape. All line regions are reused and
+-- recolored rather than recreated as the player moves a color picker.
+local defaultColors={arrow={1,.83,.12},circle={1,.12,.10},triangle={.21,1,.22}}
+local function colorChannel(v,d)
+    if not ordinary(v) or type(v)~="number" or v~=v or v==math.huge or v==-math.huge then return d end
+    return math.max(0,math.min(1,v))
+end
+function AT.GetGathererColor(key)
+    local d=defaultColors[key] or defaultColors.arrow
+    local row=AT.db and AT.db.gathererColors
+    row=type(row)=="table" and row[key] or nil
+    if type(row)~="table" then return d[1],d[2],d[3] end
+    return colorChannel(row[1],d[1]),colorChannel(row[2],d[2]),colorChannel(row[3],d[3])
+end
+local function paintInk(line,key,role,a)
+    local r,g,b=AT.GetGathererColor(key)
+    if role=="edge" then r,g,b=.025,.028,.034
+    elseif role=="light" then r,g,b=r+(1-r)*.48,g+(1-g)*.48,b+(1-b)*.48
+    elseif role=="shade" then r,g,b=r*.70,g*.70,b*.70
+    elseif role=="mid" then r,g,b=r*.9,g*.9,b*.9
+    elseif role=="top" then r,g,b=r+(1-r)*.22,g+(1-g)*.22,b+(1-b)*.22 end
+    line:SetColorTexture(r,g,b,a)
+end
+local function ink(frame,key,x1,y1,x2,y2,w,role,alpha)
+    local line=segment(frame,x1,y1,x2,y2,w,1,1,1,alpha or 1)
+    frame.inks[#frame.inks+1]={line,role,alpha or 1}
+    paintInk(line,key,role,alpha or 1)
+end
+local function paint(frame,key)
+    for _,v in ipairs(frame.inks or {})do paintInk(v[1],key,v[2],v[3])end
+end
+-- Sleek faceted gold pointer, broad tapered shaft and spearhead: overlapping
+-- fill rows form smooth solid geometry without the previous thin outlined
+-- double edges. Deep rim, a tinted aura, and a subtle raised center highlight.
 local function arrow(frame,size)
-    local outline={{-.13,.43},{.13,.43},{.13,.06},{.34,.06},{0,-.43},{-.34,.06},{-.13,.06},{-.13,.43}}
+    local key="arrow"
+    local outline={{-.07,.43},{.07,.43},{.13,.30},{.13,.06},{.34,.06},{0,-.44},{-.34,.06},{-.13,.06},{-.13,.30},{-.07,.43}}
     for i=1,#outline-1 do
         local a,b=outline[i],outline[i+1]
-        segment(frame,a[1]*size,a[2]*size,b[1]*size,b[2]*size,12,1,.71,.05,.33)
-        segment(frame,a[1]*size,a[2]*size,b[1]*size,b[2]*size,7,.04,.025,.005,1)
+        ink(frame,key,a[1]*size,a[2]*size,b[1]*size,b[2]*size,12,"core",.20)
+        ink(frame,key,a[1]*size,a[2]*size,b[1]*size,b[2]*size,6,"edge",1)
     end
-    -- Filled shaft and triangular head: closely spaced colored strokes.
-    for i=0,11 do
-        local y=(.43-i*.37/11)*size
-        segment(frame,-.116*size,y,.116*size,y,4,1,.88,.20,1)
+    local function width(y)
+        if y>.30 then return .07+(.43-y)/.13*.06 end
+        if y>.06 then return .13 end
+        return math.max(.008,.34*(y+.44)/.50)
     end
-    for i=0,19 do
-        local frac=i/19
-        local w=math.max(.008*size,.322*size*(1-frac))
-        local y=(.06-.48*frac)*size
-        segment(frame,-w,y,w,y,4,1,.80+.14*(1-frac),.16,1)
+    for i=0,51 do
+        local y=.43-.87*i/51
+        local w=width(y)*size
+        ink(frame,key,-w,y*size,w,y*size,3,"edge",1)
     end
-    segment(frame,-.095*size,.39*size,-.095*size,.09*size,3,1,1,.73,1)
-    for i=1,#outline-1 do
-        local a,b=outline[i],outline[i+1]
-        segment(frame,a[1]*size,a[2]*size,b[1]*size,b[2]*size,2,1,.96,.54,1)
+    for i=1,50 do
+        local y=.43-.87*i/51
+        local w=math.max(.6,width(y)*size-2.6)
+        local role=y>.23 and "top" or y<-.15 and "mid" or "core"
+        ink(frame,key,-w,y*size,w,y*size,2.8,role,1)
     end
+    -- One narrow upper shaft accent; no horizontal striping or duplicate outline.
+    ink(frame,key,-.058*size,.35*size,-.082*size,.115*size,2.5,"light",.9)
+    ink(frame,key,-.28*size,.024*size,0,-.39*size,2,"light",.8)
 end
 local function shape(frame,style,size)
+    frame.inks={}
     if style=="arrow" then arrow(frame,size);return end
-    local r,g,b=1,.12,.10
-    if style=="triangle" then r,g,b=.21,1,.22 end
     local points={}
     if style=="circle" then
         for i=0,32 do local n=i*math.pi/16;points[#points+1]={math.cos(n)*size*.43,math.sin(n)*size*.43} end
     else points={{0,size*.47},{-size*.48,-size*.34},{size*.48,-size*.34},{0,size*.47}} end
-    local width=5
-    for i=1,#points-1 do local a,c=points[i],points[i+1];segment(frame,a[1],a[2],c[1],c[2],width+10,r,g,b,.32) end
-    for i=1,#points-1 do local a,c=points[i],points[i+1];segment(frame,a[1],a[2],c[1],c[2],width+4,.035,.035,.035,1) end
-    for i=1,#points-1 do local a,c=points[i],points[i+1];segment(frame,a[1],a[2],c[1],c[2],width,r,g,b,1) end
-    for i=1,#points-1 do local a,c=points[i],points[i+1];segment(frame,a[1],a[2],c[1],c[2],1.3,math.min(1,r+.34),math.min(1,g+.34),math.min(1,b+.34),.95) end
+    for i=1,#points-1 do local a,c=points[i],points[i+1];ink(frame,style,a[1],a[2],c[1],c[2],15,"core",.32) end
+    for i=1,#points-1 do local a,c=points[i],points[i+1];ink(frame,style,a[1],a[2],c[1],c[2],9,"edge",1) end
+    for i=1,#points-1 do local a,c=points[i],points[i+1];ink(frame,style,a[1],a[2],c[1],c[2],5,"core",1) end
+    for i=1,#points-1 do local a,c=points[i],points[i+1];ink(frame,style,a[1],a[2],c[1],c[2],1.3,"light",.95) end
 end
 local function bounded(v,lo,hi,default)
     if not ordinary(v) or type(v)~="number" or v~=v or v==math.huge or v==-math.huge then return default end
@@ -272,7 +641,7 @@ end
 function AT.CreateGathererPreview(owner,key)
     if not styles[key] or not owner then return nil end
     local f=makeArt(owner,key)
-    if f then f:SetScale(.49) end
+    if f then f:SetScale(.49);samplePreviews[key]=f end
     return f
 end
 local function updateLivePreview()
@@ -311,11 +680,12 @@ function AT.CreateGathererLivePreview(owner)
     return preview
 end
 local function hide()
+    if combatMarker then pcall(combatMarker.Hide,combatMarker);pcall(combatMarker.ClearAllPoints,combatMarker) end
     if marker and activePlate then
         pcall(marker.Hide,marker)
         if outOfCombat() then pcall(marker.ClearAllPoints,marker) end
     end
-    activePlate,activeUnit,activeStyle=nil,nil,nil
+    activePlate,activeUnit,activeStyle,activeMode=nil,nil,nil,nil
 end
 -- Preserve native visibility and never force a hidden/zero-alpha plate.
 -- A visible native object may be dim; the addon owns its marker opacity.
@@ -323,41 +693,79 @@ local function visibleAlpha(p)
     local alpha=method(p,"GetEffectiveAlpha")
     return method(p,"IsVisible")==true and type(alpha)=="number" and alpha>0 and alpha<=1
 end
+local function screenPoint(p)
+    -- Render an addon-owned, noninteractive overlay in combat. Read only
+    -- ordinary screen coordinates of the positively visible native plate;
+    -- do not anchor to/reparent or move any protected native frame.
+    if not visibleAlpha(p) or method(p,"IsForbidden")~=false then return nil end
+    if type(p.GetCenter)~="function" then return nil end
+    local ok,x,y=pcall(p.GetCenter,p)
+    if not ok or not ordinary(x) or not ordinary(y) or type(x)~="number" or type(y)~="number" then return nil end
+    local ps,us=method(p,"GetEffectiveScale"),method(UIParent,"GetEffectiveScale")
+    local w,h=method(UIParent,"GetWidth"),method(UIParent,"GetHeight")
+    if type(ps)~="number" or type(us)~="number" or ps<=0 or us<=0 or type(w)~="number" or type(h)~="number" then return nil end
+    x,y=x*ps/us,y*ps/us
+    if x~=x or y~=y or x<0 or y<0 or x>w or y>h then return nil end
+    return x,y
+end
+local function newMarker()
+    local m=CreateFrame("Frame",nil,UIParent)
+    m:SetSize(100,100);m:EnableMouse(false);m:Hide();m.art={}
+    return m
+end
+local function combatPosition(m,p,key,size,offset,t)
+    local x,y=screenPoint(p)
+    if not x then return false end
+    local ok=pcall(function()
+        m:ClearAllPoints();m:SetPoint("CENTER",UIParent,"BOTTOMLEFT",x,y+offset+(key=="arrow" and arrowY(size,t) or 0))
+    end)
+    return ok
+end
 local function show(unit,p,blocked)
     local key=AT.GetGathererStyle()
     local size,offset=AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset()
-    if not marker then
-        marker=CreateFrame("Frame",nil,UIParent)
-        marker:SetSize(100,100);marker:EnableMouse(false);marker:Hide()
-        marker.art={}
-    end
-    if activePlate~=p or activeUnit~=unit or activeStyle~=key or marker.markerSize~=size or marker.markerOffset~=offset then
+    local combat=read(InCombatLockdown)
+    if type(combat)~="boolean" then hide();return end
+    local mode=combat and "combat" or "world"
+    if combat then
+        if not screenPoint(p) then hide();return end
+        if not combatMarker then combatMarker=newMarker();if combatMarker.SetFrameStrata then combatMarker:SetFrameStrata("MEDIUM") end end
+    elseif not marker then marker=newMarker() end
+    if activeMode~=mode then hide() end
+    local m=combat and combatMarker or marker
+    if activePlate~=p or activeUnit~=unit or activeStyle~=key or activeMode~=mode or m.markerSize~=size or m.markerOffset~=offset then
         local ok=pcall(function()
-            marker:Hide();marker:ClearAllPoints();marker:SetParent(p)
-            marker:SetSize(size,size)
-            marker:SetPoint("CENTER",p,"CENTER",0,offset+(key=="arrow" and arrowY(size) or 0))
-            local level=method(p,"GetFrameLevel")
-            if type(level)=="number" then marker:SetFrameLevel(level+1) end
-            local f=displayArt(marker,key,size/100);if not f then error("Marker art unavailable") end
-            f:ClearAllPoints();f:SetPoint("CENTER",marker,"CENTER",0,0)
-            marker.markerSize,marker.markerOffset=size,offset
+            m:Hide();m:ClearAllPoints();m:SetSize(size,size)
+            if not combat then
+                m:SetParent(p);m:SetPoint("CENTER",p,"CENTER",0,offset+(key=="arrow" and arrowY(size) or 0))
+                local level=method(p,"GetFrameLevel")
+                if type(level)=="number" then m:SetFrameLevel(level+1) end
+            end
+            local f=displayArt(m,key,size/100);if not f then error("Marker art unavailable") end
+            f:ClearAllPoints();f:SetPoint("CENTER",m,"CENTER",0,0)
+            m.markerSize,m.markerOffset=size,offset
         end)
-        if not ok then marker:Hide();marker:ClearAllPoints();hide();return end
-        activePlate,activeUnit,activeStyle=p,unit,key
+        if not ok then pcall(m.Hide,m);hide();return end
+        activePlate,activeUnit,activeStyle,activeMode=p,unit,key,mode
     end
-    local opaque=visibleAlpha(p)
-    if marker.SetIgnoreParentAlpha then marker:SetIgnoreParentAlpha(opaque) else opaque=false end
-    marker.ownOpaque=opaque
+    if combat then
+        local t=read(GetTime)
+        if not combatPosition(m,p,key,size,offset,type(t)=="number" and t or nil) then hide();return end
+    else
+        local opaque=visibleAlpha(p)
+        if m.SetIgnoreParentAlpha then m:SetIgnoreParentAlpha(opaque) else opaque=false end
+        m.ownOpaque=opaque
+    end
     local inRange=read(UnitIsInInteractRange,unit)
-    marker:SetAlpha(blocked and .70 or inRange==false and .95 or 1)
-    marker:Show()
+    m:SetAlpha(blocked and .70 or inRange==false and .95 or 1)
+    m:Show()
 end
 local function evaluate()
-    if not enabled() or not inWorld or sessionPaused or lueurLoaded() or isGamepad() or not outOfCombat() or not started then hide();return end
-    local u,p=resolve()
-    if not u then hide();return end
-    local k,blocked=classify(u)
-    if not k then hide();return end
+    if not enabled() or not inWorld or sessionPaused or lueurLoaded() or isGamepad() then hide();return end
+    local combat=read(InCombatLockdown)
+    if type(combat)~="boolean" or not started and not combat then hide();return end
+    local u,p,k,blocked=resolve()
+    if not u or not k then hide();return end
     show(u,p,blocked)
 end
 local function tick(_,dt)
@@ -366,31 +774,60 @@ local function tick(_,dt)
         hide(); if sessionPaused or not enabled() then watch:SetScript("OnUpdate",nil) end
         return
     end
-    if not outOfCombat() then hide();return end
     if cvarElapsed>=.50 then
         cvarElapsed=0
-        if not started then apply()
-        elseif not settingsStillOwned() and not changing then
-            sessionPaused=true;hide();restore();watch:SetScript("OnUpdate",nil);notify("Gatherer paused because another setting changed. Toggle Gatherer to restart.");return
+        if not started then if outOfCombat() and apply() then seedVisibleObjects() end
+        elseif not observingNative and not settingsStillOwned() and not changing then
+            observingNative=true
+            local ledger=AT.db.gathererCVarRestore
+            if type(ledger)=="table" then
+                for _,spec in ipairs(cvars)do
+                    local k=spec[1];local row=ledger[k];local curr=cget(k)
+                    if type(row)=="table" and curr and not sameValue(curr,row.applied) then ledger[k]=nil end
+                end
+            end
+            notify("Gatherer is now following the game's native Interact settings without overriding the changed setting.")
         end
     end
     if elapsed>=.12 then elapsed=0;evaluate() end
-    if activePlate and marker.ownOpaque and not visibleAlpha(activePlate) then hide();return end
-    if activePlate and activeStyle=="arrow" then
-        local t=read(GetTime)
-        if type(t)=="number" then
-            local ok=pcall(function()
-                marker:ClearAllPoints();marker:SetPoint("CENTER",activePlate,"CENTER",0,AT.GetGathererMarkerOffset()+arrowY(AT.GetGathererMarkerSize(),t))
-            end);if not ok then hide() end
+    local m=activeMode=="combat" and combatMarker or marker
+    if activePlate and m then
+        local currentCombat=read(InCombatLockdown)
+        if type(currentCombat)~="boolean" or currentCombat~=(activeMode=="combat") then hide();return end
+        if activeMode=="combat" then
+            local t=read(GetTime)
+            if not combatPosition(m,activePlate,activeStyle,AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset(),type(t)=="number" and t or nil) then hide();return end
+        elseif m.ownOpaque and not visibleAlpha(activePlate) then hide();return
+        elseif activeStyle=="arrow" then
+            local t=read(GetTime)
+            if type(t)=="number" then
+                local ok=pcall(function()
+                    m:ClearAllPoints();m:SetPoint("CENTER",activePlate,"CENTER",0,AT.GetGathererMarkerOffset()+arrowY(AT.GetGathererMarkerSize(),t))
+                end);if not ok then hide() end
+            end
         end
-    elseif activePlate and activeStyle=="triangle" then
-        local t=read(GetTime)
-        if type(t)=="number" and marker.art.triangle then marker.art.triangle:SetAlpha(.91+.09*math.sin(t*4)) end
+        if activeStyle=="triangle" then
+            local t=read(GetTime)
+            if type(t)=="number" and m.art.triangle then m.art.triangle:SetAlpha(.91+.09*math.sin(t*4)) end
+        end
     end
 end
 function AT.SetGathererStyle(key)
     if not AT.db or not ordinary(key) or not styles[key] then return false end
     AT.db.gathererStyle=key;hide();evaluate();updateLivePreview();return true
+end
+function AT.SetGathererColor(key,r,g,b)
+    if not AT.db or not ordinary(key) or not styles[key] then return false end
+    for _,v in ipairs({r,g,b})do if not ordinary(v) or type(v)~="number" or v~=v or v<0 or v>1 then return false end end
+    if type(r)~="number" or type(g)~="number" or type(b)~="number" then return false end
+    AT.db.gathererColors=type(AT.db.gathererColors)=="table" and AT.db.gathererColors or {}
+    AT.db.gathererColors[key]={r,g,b}
+    if samplePreviews[key] then paint(samplePreviews[key],key) end
+    for _,m in pairs({world=marker,combat=combatMarker,preview=livePreview})do
+        if m.art and m.art[key] then paint(m.art[key],key) end
+    end
+    updateLivePreview()
+    return true
 end
 function AT.RefreshGathererAppearance()
     updateLivePreview();if watch then evaluate() end
@@ -406,7 +843,7 @@ function AT.RefreshGatherer(reset)
         return
     end
     watch:SetScript("OnUpdate",tick)
-    if not sessionPaused then apply();evaluate() end
+    if not sessionPaused then local wasStarted=started;apply();if started and (not wasStarted or reset) then seedVisibleObjects() end;evaluate() end
 end
 function AT.InitGatherer()
     if watch then return end
@@ -426,8 +863,8 @@ function AT.InitGatherer()
             return
         elseif event=="PLAYER_LOGOUT" then hide();restore();return
         elseif event=="PLAYER_LEAVING_WORLD" then inWorld=false;visibleUnits={};hide();return
-        elseif event=="PLAYER_REGEN_DISABLED" then hide();return
-        elseif event=="PLAYER_ENTERING_WORLD" then inWorld=true;AT.RefreshGatherer();return
+        elseif event=="PLAYER_REGEN_DISABLED" then hide();evaluate();return
+        elseif event=="PLAYER_ENTERING_WORLD" then inWorld=true;AT.RefreshGatherer();if enabled() and started then seedVisibleObjects();evaluate() end;return
         elseif event=="PLAYER_REGEN_ENABLED" or event=="INPUT_INTERFACE_STYLE_CHANGED" then AT.RefreshGatherer();return
         end
         if enabled() and not sessionPaused then evaluate() else hide() end
