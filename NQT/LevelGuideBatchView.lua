@@ -12569,7 +12569,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             return self.levelingUnlockScope
         end
     end
-    function frame:RefreshNearbyPartyForVisit()
+    function frame:RefreshNearbyPartyForVisit(rosterOnly)
         local s=w.result
         local stamp=s and s.levelingOfferIdentity
         if not (stamp and stamp.owner==AT.char and stamp.guid==characterKey()
@@ -12582,11 +12582,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         -- changing the deliberate size, or rediscovering the same offers.
         local old=s.levelingNearbyParty
         local auto=w.partyAuto
-        local fresh=auto and read(AT.ReadLevelGuideNearbyParty,s)
-        local changed=self:RefreshForecastGroupAdvice(s)
-        local rosterChanged=auto and (old and old.key)~=(fresh and fresh.key)
+        local fresh,solo,unreadable
+        if auto then fresh,solo,unreadable=read(AT.ReadLevelGuideNearbyParty,s) end
+        local changed=not rosterOnly and self:RefreshForecastGroupAdvice(s)
+        local rosterChanged=auto and ((old and old.key)~=(fresh and fresh.key)
+            or s.levelingCatalogSolo~=solo or s.levelingCatalogGroupUnreadable~=unreadable)
         if not rosterChanged and not changed then return end
-        if auto then s.levelingNearbyParty=fresh end
+        if auto then
+            s.levelingNearbyParty,s.levelingCatalogSolo,s.levelingCatalogGroupUnreadable=fresh,solo,unreadable
+        end
         self:InvalidateLevelingPartyProspects()
         if self.activityCache then self.activityCache.outdoors=nil end
         return true
@@ -16479,6 +16483,35 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     function frame:RefreshForecastGroupAdvice(snapshot)
         if prospectCensus==snapshot then return AT.RefreshLevelingForegroundGroupAdvice(snapshot,prospectRank) end
     end
+    function frame:RefreshNearbyPartyPulse()
+        -- Only the visible, automatic comparison owns a passive roster
+        -- read. Manual party sizes, pinned journeys, detailed choices and
+        -- dungeon preparations remain under the player's control.
+        local s=w.result
+        local scope=self:GetLevelingColdScope()
+        if not (w.partyAuto and scope and s and prospectCensus==s
+            and not self.dungeonManualOwner and not w:HasQueuedGuideCensus()
+            and read(InCombatLockdown)==false and read(IsInInstance)==false
+            and read(UnitOnTaxi,"player")==false) then
+            self.nearbyPartyPulse=nil;return
+        end
+        local t=read(GetTime)
+        if not ordinary(t) or type(t)~="number" or t~=t or t<0 or t>=math.huge then return end
+        local pulse=self.nearbyPartyPulse
+        if not pulse or pulse.scope~=scope or pulse.snapshot~=s or t<pulse.at then
+            self.nearbyPartyPulse={scope=scope,snapshot=s,at=t};return
+        end
+        if t-pulse.at<3 then return end
+        pulse.at=t
+        -- A stable confirmed solo needs no party member API calls. When
+        -- the roster changes, the existing helper validates at most four
+        -- exact nearby player identities, levels, phase and range.
+        if s.levelingCatalogSolo==true and not s.levelingNearbyParty and read(IsInGroup)==false then return end
+        if self:RefreshNearbyPartyForVisit(true) then
+            w.OnJourneyViewChanged()
+            return true
+        end
+    end
     function frame:ReadKnownRemotePlan()
         local s=w.result
         local stamp=s and s.levelingOfferIdentity
@@ -19187,6 +19220,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     or frame:RefreshSettledPickupCapacity(false) or frame:RefreshRankedHistory()
                     or frame:RefreshRetiredForecastOffers()
                     or frame:RefreshEnabledForecastOffer()
+                    or frame:RefreshNearbyPartyPulse()
                     or frame:RefreshSettlingLevelingWork() then fieldElapsed=0;return end
                 if frame:RefreshSettlingMainTurnIn() then return end
                 if emptyPane and emptyPane:RefreshFinalMarkerApproach() then fieldElapsed=0;return end

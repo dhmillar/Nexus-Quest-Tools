@@ -23931,9 +23931,10 @@ local function buildWindow()
                 queueRefresh(false,true)
             elseif w:IsShown() and w.partyAuto and w.result and validName(qid) and qid:match("^party[1-4]$") then
                 local old=w.result.levelingNearbyParty
-                local ready=AT.ReadLevelGuideNearbyParty(w.result)
-                if (old and old.key)~=(ready and ready.key) then
-                    w.result.levelingNearbyParty=ready
+                local ready,solo,unreadable=AT.ReadLevelGuideNearbyParty(w.result)
+                if (old and old.key)~=(ready and ready.key) or w.result.levelingCatalogSolo~=solo
+                    or w.result.levelingCatalogGroupUnreadable~=unreadable then
+                    w.result.levelingNearbyParty,w.result.levelingCatalogSolo,w.result.levelingCatalogGroupUnreadable=ready,solo,unreadable
                     if w.batchView and w.batchView.InvalidateLevelingPartyProspects then w.batchView:InvalidateLevelingPartyProspects() end
                     queueRefresh(false,true)
                 end
