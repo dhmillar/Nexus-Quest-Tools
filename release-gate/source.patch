@@ -1,59 +1,54 @@
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -21273,6 +21273,42 @@
-     end
-     return self:RefreshJourneyEvidence(s.level,stamp,accept)
+diff --git a/NQT/FlightCountdown.lua b/NQT/FlightCountdown.lua
+--- a/NQT/FlightCountdown.lua
++++ b/NQT/FlightCountdown.lua
+@@ -516,7 +516,21 @@
+         side=faction(),at=clock(),view=TaxiFrame,settings=NQT.db,
+         master=origin,masterSlot=slot,masterName=name}
  end
-+-- Late native POI availability is independent of class/race readiness.
-+-- Once the existing cold probes are exhausted, read only this player's
-+-- unresolved local chart on a sparse visible forecast tick. A reply
-+-- wakes the normal producer; it is never itself a pickup or quest route.
-+function AT.RefreshLateLevelingStarts(self,s,raw,probe)
-+    local c=probe.cold
-+    if not (c and not c.delay and s.localStarterUnreadable and Q==C_QuestLog) then return end
-+    local scope=levelGuideColdInput(self,s,raw)
-+    if not scope then return end
-+    local stamp=s.levelingOfferIdentity
-+    local p=c.lateStarts
-+    if not p or p.snapshot~=s then
-+        p={snapshot=s,scope=scope,delay=8,attempts=0};c.lateStarts=p
-+    end
-+    if p.attempts>=3 or p.scope~=scope then return end
-+    p.delay=p.delay-1
-+    if p.delay>0 then return end
-+    p.delay=8
-+    if (stamp.race and AT.ReadLevelGuideRaceIdentity()~=stamp.race)
-+        or (stamp.class and AT.ReadLevelGuideClassIdentity()~=stamp.class) then return end
-+    local rows=safe(Q and Q.GetQuestsOnMap,raw)
-+    if not levelGuideReadableStarts(rows) then return end
-+    local key=AT.LevelingOfferKey(rows)
-+    if #key>2^15 then return end
-+    p.attempts=p.attempts+1
-+    local function accept(result)
-+        local actual=result.levelingOfferIdentity
-+        return self.result==s and not self:HasQueuedGuideCensus()
-+            and levelGuideColdInput(self,s,raw)==scope and Q==C_QuestLog
-+            and result.localStarterReadable==true and result.currentMap==raw
-+            and result.offerKey==key and actual
-+            and (not stamp.race or actual.race==stamp.race and AT.ReadLevelGuideRaceIdentity()==stamp.race)
-+            and (not stamp.class or actual.class==stamp.class and AT.ReadLevelGuideClassIdentity()==stamp.class)
-+    end
-+    return self:RefreshJourneyEvidence(s.level,stamp,accept)
++-- A native status notification can precede the actual destination list.
++-- Keep only the exact opening receipt across another cold read of the
++-- same board; never renew its deadline or retain previously drawn slots.
++local function retainColdOpening(c,map,origin,slot,name)
++    local t=clock()
++    if not (c and currentBuild and boardOpen and c.side and faction()==c.side
++        and c.map==map and t and c.at and t>=c.at and t-c.at<=1.5
++        and rawequal(c.character,NQT.char) and rawequal(c.settings,NQT.db)
++        and rawequal(c.view,TaxiFrame) and rawequal(c.api,C_TaxiMap)
++        and rawequal(c.reader,C_TaxiMap.GetAllTaxiNodes)
++        and (not origin or origin==c.master and slot==c.masterSlot and name==c.masterName)) then return end
++    coldBoard=c
 +end
- -- A stationary chart's arrival window can be long exhausted when a
- -- genuine level-up lands before the new level's native starter markers.
- -- Reuse the existing visible forecast tick; no extra timer or map scan.
-@@ -21750,7 +21786,8 @@
-         changed=reconsiderColdLeveling(snap,probe)
+ local function snapshot(opening,expected)
++    local priorCold=not opening and not expected and coldBoard
+     coldBoard=nil
+     -- An incomplete refresh cannot prove a slot belongs to the old board.
+     -- A real TAXIMAP_CLOSED receipt is handled separately by take().
+@@ -527,8 +541,9 @@
+     if not id(map) or type(C_TaxiMap) ~= "table" then return end
+     if expected and expected.map~=map then return end
+     local list = safe(C_TaxiMap.GetAllTaxiNodes, map)
+-    if opening and currentBuild and NQT.char and (list==nil or type(list)=="table" and next(list)==nil) then
+-        rememberOpening(map)
++    if currentBuild and (list==nil or type(list)=="table" and next(list)==nil) then
++        if opening and NQT.char then rememberOpening(map)
++        elseif priorCold then retainColdOpening(priorCold,map) end
+         return
      end
-     if not changed and not watch and not probe.unlock then
--        if probe.left==0 and AT.RefreshLateLevelingProfile(self,snap,raw,probe) then
-+        if probe.left==0 and (AT.RefreshLateLevelingProfile(self,snap,raw,probe)
-+            or AT.RefreshLateLevelingStarts(self,snap,raw,probe)) then
-             render()
-             return true
+     if type(list) ~= "table" then return end
+@@ -558,10 +573,11 @@
          end
+     end
+     if not origin then return end
+-    if opening and currentBuild and NQT.char and next(list)==1 and next(list,1)==nil
++    if currentBuild and (opening or priorCold) and next(list)==1 and next(list,1)==nil
+         and slots[originSlot].ordinary and slots[originSlot].state==0
+         and safe(TaxiNodeGetType,originSlot)=="CURRENT" and safe(TaxiNodeName,originSlot)==originName then
+-        rememberOpening(map,origin,originSlot,originName)
++        if opening and NQT.char then rememberOpening(map,origin,originSlot,originName)
++        elseif priorCold then retainColdOpening(priorCold,map,origin,originSlot,originName) end
+         return
+     end
+     if expected and expected.masterSlot and (originSlot~=expected.masterSlot or originName~=expected.masterName) then return end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -61,8 +56,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2210
-+## Version: 1.5.2211
+-## Version: 1.5.2211
++## Version: 1.5.2212
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
