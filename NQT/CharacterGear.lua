@@ -788,7 +788,45 @@ local function emptySocket(caption)
     end
     return false
 end
-local function enchantData(slot,id,verifyAbsence,capture)
+-- The same base item can be equipped with different permanent enchants
+-- and sockets. A positively conflicting enhancement payload is not the
+-- current item's tooltip, even if the native packet's base ID matches.
+local function enhancementIdentity(link)
+    if not plain(link) or not text(link) then return end
+    local payload=link:match("|Hitem:([^|]+)|h")
+    if not payload then return end
+    local fields={}
+    for value in (payload..":"):gmatch("([^:]*):") do
+        if value~="" and (#value>10 or not value:match("^%d+$")) then return end
+        fields[#fields+1]=tonumber(value) or 0
+        if #fields==6 then break end
+    end
+    if #fields~=6 or not integer(fields[1],2147483647) then return end
+    for i=2,6 do
+        if fields[i]<0 or fields[i]>2147483647 then return end
+    end
+    -- Normalize empty/zero link fields. Link tint, player level and
+    -- presentation-only metadata do not change these enhancements.
+    return table.concat(fields,":")
+end
+local function conflictingEnhancements(info,link)
+    local expected=enhancementIdentity(link)
+    if not expected or not plain(info) or type(info)~="table" then return end
+    local witness=field(info,"hyperlink")
+    if not plain(info.hyperlink) then return true end
+    if witness~=nil then
+        -- An explicit present but unreadable item link cannot support
+        -- a typed enchant or gem line on the current exact loadout.
+        return enhancementIdentity(witness)~=expected
+    end
+    local guid=field(info,"guid")
+    if text(guid) and #guid<=64 and guid:match("^Item%-%d+%-%d+%-%x+$") then
+        local linked=safe(C_Item and C_Item.GetItemLinkByGUID,guid)
+        local actual=enhancementIdentity(linked)
+        if actual and actual~=expected then return true end
+    end
+end
+local function enchantData(slot,id,verifyAbsence,capture,exactLink)
     -- Pull the real equipped item's structured data; never touch a visible
     -- or hidden GameTooltip or compare arbitrary green text.
     local getter=C_TooltipInfo and C_TooltipInfo.GetInventoryItem
@@ -799,7 +837,8 @@ local function enchantData(slot,id,verifyAbsence,capture)
     local lines,reported=field(info,"lines"),field(info,"id")
     -- A competing tooltip witness may be stale during a gear swap.
     if not plain(info) or type(info)=="table" and not plain(info.id)
-        or reported~=nil and reported~=id then return nil,nil,true end
+        or reported~=nil and reported~=id then return nil,nil,true,nil,nil,nil,true end
+    if exactLink and conflictingEnhancements(info,exactLink) then return nil,nil,true,nil,nil,nil,true end
     if type(lines)~="table" then return end
     -- An exactly typed current item with an explicitly empty line table
     -- proves no tooltip was rendered, not that no enchant exists. The
@@ -1065,12 +1104,13 @@ paint=function()
             local exactEmpty=strict71542 and visible[token][3] and enchant==0
             if checkLevel or rules then iLevel,noItemLevel=liveItemLevel(slot,link,checkLevel and exactEmpty) end
             if checkDetail then
-                local tooltipUncertain,typedTooltip,proof,inventoryNoResult
+                local tooltipUncertain,typedTooltip,proof,inventoryNoResult,identityConflict
                 -- A missing optional badge cannot hide an otherwise proved warning.
                 -- Only documented no-result reads and a direct matching item link
                 -- qualify here; unreadable levels or GUID-only proof stay quiet.
                 local capture=exactEmpty and (not checkLevel or iLevel or noItemLevel)
-                label,gems,tooltipUncertain,typedTooltip,proof,inventoryNoResult=enchantData(slot,id,verifyAbsence,capture)
+                label,gems,tooltipUncertain,typedTooltip,proof,inventoryNoResult,identityConflict=
+                    enchantData(slot,id,verifyAbsence,capture,strict71542 and visible[token][3] and link)
                 local ranged=token=="RangedSlot"
                 local scope=rules and ranged and scopeTarget(link,id,iLevel)
                 local unnamed=not label and enchant and enchant>0
@@ -1097,7 +1137,7 @@ paint=function()
                     noLevelWarning=noItemLevel==true and missing==true
                 end
                 local target=armorTargets[token] or token=="MainHandSlot" or token=="SecondaryHandSlot" or ranged
-                if strict71542 and visible[token][3] and (unnamed or not label and target
+                if strict71542 and visible[token][3] and (identityConflict or unnamed or not label and target
                     and enchant==0 and empty71542Payload(link)) then
                     settling[#settling+1]={token=token,button=button,slot=slot,link=link}
                 end
