@@ -1,94 +1,3 @@
-diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -17242,10 +17242,10 @@
-         return self:HasFreshLevelingEnabledStockInput(s)
-     end
-     -- An unchanged map marker can outlive a positive native session
--    -- disable. Check only the currently visible automatic forecast's
-+    -- disable or a positively paid non-repeatable start. Check only the currently visible automatic forecast's
-     -- existing exact map offers, not the catalogue or remote map API.
-     -- A positive native change is only a wake for the normal census.
--    function frame:RefreshDisabledForecastOffers()
-+    function frame:RefreshRetiredForecastOffers()
-         local s,Q=autoProspectSnapshot(w)
-         local scope=self:GetLevelingColdScope()
-         if not (s and Q and scope and prospectCensus==s and s.rawPlayerMap==s.currentMap
-@@ -17263,7 +17263,12 @@
-         if (stamp.race and stamp.race~=read(AT.ReadLevelGuideRaceIdentity))
-             or (stamp.class and stamp.class~=read(AT.ReadLevelGuideClassIdentity)) then return end
-         local checked,n={},0
--        local function disabled(a,row)
-+        local function paid(qid)
-+            return read(Q.IsQuestFlaggedCompleted,qid)==true and read(Q.IsOnQuest,qid)==false
-+                and read(Q.IsFailed,qid)==false and read(Q.IsRepeatableQuest,qid)==false
-+                and read(Q.IsQuestReplayable,qid)==false
-+        end
-+        local function retired(a,row)
-             if not (a and row and row.actionable and row.action=="pick_up" and not row.partyDeferred
-                 and id(row.id) and n<4 and not checked[row.id]) then return end
-             local qid=row.id
-@@ -17281,8 +17286,13 @@
-                     or s.hiddenQuestIDs and s.hiddenQuestIDs[qid]
-                     or s.pendingAccepted and s.pendingAccepted[qid])) then return end
-             checked[qid],n=true,n+1
--            if read(Q.IsQuestDisabledForSession,qid)==true and read(Q.IsOnQuest,qid)==false
--                and read(Q.IsQuestFlaggedCompleted,qid)==false then
-+            local completion=read(Q.IsQuestFlaggedCompleted,qid)
-+            if completion==true then
-+                -- A paid non-repeatable is not a temporarily disabled
-+                -- offer, so no re-enable receipt may be created.
-+                if paid(qid) then probe.withdrawnContact=nil;return qid,true end
-+            elseif completion==false and read(Q.IsQuestDisabledForSession,qid)==true
-+                and read(Q.IsOnQuest,qid)==false then
-                 local native=q.journeyNativeOfferActors and q.journeyNativeOfferActors[src.offerPlaceID]
-                 if safeTitle(native) then
-                     probe.withdrawnContact={qid=qid,map=p.map,x=p.x,y=p.y,actor=native,named=true}
-@@ -17292,16 +17302,16 @@
-                 return qid
-             end
-         end
--        local lost
-+        local lost,lostPaid
-         if self.areaMode=="leveling" and desk:IsVisible() and desk.census==s then
--            lost=disabled(desk.area,desk.item)
-+            lost,lostPaid=retired(desk.area,desk.item)
-         end
-         if not lost then
-             for i=1,math.min(2,#(prospectRank or {})) do
-                 local area=prospectRank[i]
-                 for j,row in ipairs(area.rows) do
-                     if j>12 or n>=4 or not row.actionable then break end
--                    lost=disabled(area,row)
-+                    lost,lostPaid=retired(area,row)
-                     if lost then break end
-                 end
-                 if lost or n>=4 then break end
-@@ -17314,8 +17324,13 @@
-             if autoProspectSnapshot(w)~=s or prospectCensus~=s or Q~=C_QuestLog
-                 or self:GetLevelingColdScope()~=scope or w:HasQueuedGuideCensus() or not actual
-                 or stamp.race and (actual.race~=stamp.race or read(AT.ReadLevelGuideRaceIdentity)~=stamp.race)
--                or stamp.class and (actual.class~=stamp.class or read(AT.ReadLevelGuideClassIdentity)~=stamp.class)
--                or read(Q.IsQuestDisabledForSession,lost)~=true or read(Q.IsOnQuest,lost)~=false
-+                or stamp.class and (actual.class~=stamp.class or read(AT.ReadLevelGuideClassIdentity)~=stamp.class) then return false end
-+            if lostPaid then
-+                if not (paid(lost) and result.completed and result.completed[lost]==true)
-+                    or result.listedQuestIDs and result.listedQuestIDs[lost]
-+                    or result.hiddenQuestIDs and result.hiddenQuestIDs[lost]
-+                    or result.pendingAccepted and result.pendingAccepted[lost] then return false end
-+            elseif read(Q.IsQuestDisabledForSession,lost)~=true or read(Q.IsOnQuest,lost)~=false
-                 or read(Q.IsQuestFlaggedCompleted,lost)~=false then return false end
-             for _,area in ipairs(result.places or {}) do
-                 for _,q in ipairs(area.quests or {}) do
-@@ -19061,7 +19076,7 @@
-                 locationElapsed=0
-                 if AT.FollowLevelingLocation(w) or frame:RefreshSettledLevelingRoster()
-                     or frame:RefreshSettledPickupCapacity(false) or frame:RefreshRankedHistory()
--                    or frame:RefreshDisabledForecastOffers()
-+                    or frame:RefreshRetiredForecastOffers()
-                     or frame:RefreshEnabledForecastOffer()
-                     or frame:RefreshSettlingLevelingWork() then fieldElapsed=0;return end
-                 if frame:RefreshSettlingMainTurnIn() then return end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -96,8 +5,93 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2217
-+## Version: 1.5.2218
+-## Version: 1.5.2218
++## Version: 1.5.2219
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/Route.lua b/NQT/Route.lua
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -4996,7 +4996,10 @@
+     -- Startup may finish after our native load notifications. The
+     -- same route poll can acquire optional minimap art without changing
+     -- the normal periodic world-route refresh or idle optimization.
+-    if not frame or padOpenWake.waitMap and WorldMapFrame then call(padOpenWake.discoverRouteHosts) end
++    if not frame or WorldMapFrame and (padOpenWake.waitMap
++        or not rawequal(mapHooked,WorldMapFrame) or rawequal(padOpenWake.mapHookPending,WorldMapFrame)) then
++        call(padOpenWake.discoverRouteHosts)
++    end
+     if not (eventPending and watchedSwitch.beforeSelectedPoll and watchedSwitch.beforeSelectedPoll()) then
+         local ok,cached=pcall(fastMinimap)
+         if ok and cached then return end
+@@ -5956,10 +5959,21 @@
+ 
+ local function hookMap()
+     local map=WorldMapFrame
+-    if not map or map==mapHooked or not ordinary(map) or call(map.IsForbidden,map)==true then return end
++    if not map or not ordinary(map) or rawequal(map,mapHooked) and not rawequal(map,padOpenWake.mapHookPending)
++        or type(map.IsForbidden)=="function" and call(map.IsForbidden,map)~=false
++        or type(map.CanBeAccessedInContext)=="function" and call(map.CanBeAccessedInContext,map)~=true
++        or type(map.IsAnchoringRestricted)=="function" and call(map.IsAnchoringRestricted,map)~=false then return end
+     if type(map.HookScript)~="function" then return end
+-    local ok=pcall(map.HookScript,map,"OnShow",function()
+-        if not enabled() then return end
++    -- MapCanvas roots may be recreated or temporarily swapped by a map
++    -- provider. Remember successful native hooks independently for each
++    -- root; never attach a duplicate when a previous root returns.
++    local hooks=padOpenWake.mapHooks
++    if not hooks then hooks=setmetatable({},{__mode="k"});padOpenWake.mapHooks=hooks end
++    local installed=hooks[map]
++    if not installed then installed={};hooks[map]=installed end
++    if not installed.show then
++        installed.show=pcall(map.HookScript,map,"OnShow",function(self)
++        if not rawequal(self,map) or not rawequal(map,WorldMapFrame) or not enabled() then return end
+         call(AT.InvalidateStitchedQuestClickLease,map)
+         -- OpenMap can close and reopen between route polls. The map's
+         -- own entry point still has to reproject from its live atlas.
+@@ -5968,11 +5982,13 @@
+             AT.RefreshQuestRoute()
+             pcall(padOpenWake.arm,map)
+         else refreshControl() end
+-    end)
+-    if ok then
++        end)
++    end
++    if installed.show then
+         mapHooked=map
+-        if type(hooksecurefunc)=="function" and type(map.OnMapChanged)=="function" then
+-            pcall(hooksecurefunc,map,"OnMapChanged",function(self)
++        if not installed.chart and type(hooksecurefunc)=="function" and type(map.OnMapChanged)=="function" then
++            installed.chart=pcall(hooksecurefunc,map,"OnMapChanged",function(self)
++                if not rawequal(self,map) or not rawequal(map,WorldMapFrame) then return end
+                 if rawequal(self,map) then
+                     call(AT.InvalidateStitchedQuestClickLease,map)
+                     -- Drop only the old native overlay. The normal refresh
+@@ -6016,7 +6032,9 @@
+                 end
+             end)
+         end
+-        if type(AT.ClearClippedStitchedPin)=="function" and pcall(map.HookScript,map,"OnHide",function()
++        if not installed.hide and type(AT.ClearClippedStitchedPin)=="function" then
++            installed.hide=pcall(map.HookScript,map,"OnHide",function(self)
++            if not rawequal(self,map) or not rawequal(map,WorldMapFrame) then return end
+             call(AT.InvalidateStitchedQuestClickLease,map)
+             call(AT.InvalidateStockRouteReturn,map)
+             if rawequal(padOpenWake.stitchedHideMap,map) then
+@@ -6028,8 +6046,13 @@
+                     call(AT.RefreshReadyQuestFlightCardFromRoute,statusQuest)
+                 end
+             end
+-        end) then padOpenWake.stitchedHideMap=map end
+-    end
++            end)
++        end
++        if installed.hide then padOpenWake.stitchedHideMap=map end
++    end
++    -- If the native root is only partly constructed, reuse the existing
++    -- route pulse to finish missing hooks without repeating successful ones.
++    padOpenWake.mapHookPending=not (installed.show and installed.chart and installed.hide) and map or nil
+ end
+ 
+ local function ensureRouteArt()
