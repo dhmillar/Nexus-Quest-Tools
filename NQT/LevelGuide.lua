@@ -21583,7 +21583,24 @@ function AT.RefreshVisibleLevelingPlayerLevel(self)
             self.levelingColdAttempt=s
             return -- changed context is owned by the normal native event
         end
-        self.levelingColdAttempt=s
+        -- A census can encounter one transient unreadable or stale player
+        -- read after the first coherent poll. Do not permanently strand
+        -- this cold result when the validated census declines to replace it.
+        -- Retry only this same snapshot, after the existing visible probe
+        -- delay, with at most three full reads and all normal scope guards.
+        local retry=self.levelingColdRetry
+        if not retry or retry.snapshot~=s then
+            retry={snapshot=s,guid=guid,faction=faction,map=raw,level=live,
+                scope=scope or view:GetLevelingColdScope(),attempts=0,delay=0}
+            self.levelingColdRetry=retry
+        elseif retry.guid~=guid or retry.faction~=faction or retry.map~=raw or retry.level~=live
+            or retry.scope~=(scope or view:GetLevelingColdScope()) then
+            self.levelingColdAttempt=s
+            return -- a different owner/location/view must use its own census
+        end
+        if retry.delay>0 then retry.delay=retry.delay-1;return end
+        retry.attempts=retry.attempts+1
+        if retry.attempts>=3 then self.levelingColdAttempt=s end
         local function unchanged(result)
             local stamp=result.levelingOfferIdentity
             return self.result==s and not self:HasQueuedGuideCensus() and not result.awaitingPlayer
@@ -21594,10 +21611,11 @@ function AT.RefreshVisibleLevelingPlayerLevel(self)
         end
         if self:RefreshJourneyEvidence(live,{owner=AT.char,guid=guid,faction=faction,rawMapID=raw},
             pending and unchanged or nil) then
-            self.levelingColdAttempt=nil
+            self.levelingColdAttempt,self.levelingColdRetry=nil,nil
             render()
             return true
         end
+        retry.delay=2
         return
     end
     local stamp=s.levelingOfferIdentity
@@ -23765,7 +23783,7 @@ local function buildWindow()
         if w.result then w.result.levelingOpenDungeonMenus=nil end
         AT.SetLevelGuideIntroMenu(false)
         w.RefreshSuntaraRecovery()
-        w.levelingProbe,w.levelingColdAttempt=nil,nil
+        w.levelingProbe,w.levelingColdAttempt,w.levelingColdRetry=nil,nil,nil
         w.dalaranBrowseAccess=nil
         local who=safe(UnitGUID,"player")
         local section=w.sectionNav.current
