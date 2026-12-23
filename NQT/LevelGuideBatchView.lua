@@ -17305,16 +17305,31 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local lost,lostPaid
         if self.areaMode=="leveling" and desk:IsVisible() and desk.census==s then
             lost,lostPaid=retired(desk.area,desk.item)
+        elseif self.areaMode=="topZones" and prospectRank and prospectRank[1] then
+            local first=prospectRank[1]
+            lost,lostPaid=retired(first,first.rows[1])
         end
         if not lost then
-            for i=1,math.min(2,#(prospectRank or {})) do
-                local area=prospectRank[i]
-                for j,row in ipairs(area.rows) do
-                    if j>12 or n>=4 or not row.actionable then break end
-                    lost,lostPaid=retired(area,row)
-                    if lost then break end
-                end
-                if lost or n>=4 then break end
+            -- Every displayed Top 10 alternative needs the same native
+            -- phase validation. Rotate by row across zones instead of
+            -- repeatedly checking the top two zones' first four IDs.
+            -- The current Journey or leading ranked pickup keeps priority above; the
+            -- remaining budget stays shared. No catalogue, map or extra
+            -- row scan: spend at most the prior 24 row slots per pulse.
+            local count=math.min(10,#(prospectRank or {}))
+            local slots=count*12
+            for _=1,math.min(24,slots) do
+                if n>=4 then break end
+                local cursor=((probe.cursor or 1)-1)%slots
+                probe.cursor=cursor+1
+                local area=prospectRank[cursor%count+1]
+                local row=area.rows[math.floor(cursor/count)+1]
+                lost,lostPaid=retired(area,row)
+                -- If the next normal census cannot yet verify this exact
+                -- transition, retry the same slot on its existing bounded
+                -- attempt budget rather than delaying it for a full sweep.
+                if lost then break end
+                probe.cursor=(cursor+1)%slots+1
             end
         end
         if not lost then return end
