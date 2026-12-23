@@ -37,6 +37,24 @@ local function call(fn,...)
     if ok then return a,b,c end
 end
 
+-- A native host can become unreadable without being replaced. Refuse
+-- geometry reads and new minimap ink for that exact object until the
+-- host can again be accessed; this never changes world route authority.
+function padOpenWake.miniReadable(host)
+    if not host or not ordinary(host) then return false end
+    local forbidden,access,anchor=host.IsForbidden,host.CanBeAccessedInContext,host.IsAnchoringRestricted
+    if type(forbidden)=="function" and call(forbidden,host)~=false
+        or type(access)=="function" and call(access,host)~=true
+        or type(anchor)=="function" and call(anchor,host)~=false then return false end
+    return rawequal(host,Minimap)
+end
+function padOpenWake.miniReady()
+    local host=Minimap
+    return frame~=nil and rawequal(frame.nqtHost,host) and padOpenWake.miniReadable(host)
+end
+
+watchedSwitch.miniReadable,watchedSwitch.miniReady=padOpenWake.miniReadable,padOpenWake.miniReady
+
 local function zoneChart(map,cache,verifiedParent,stockGapWorld)
     local maps=C_Map
     if not (maps and CreateVector2D and finite(map)) then return end
@@ -2737,6 +2755,7 @@ function shortCorner.current(d,t,now,high,fraction,scale,xLimit,yLimit,mask)
     local u,v
     if ordinary(p) and p then u,v=call(p.GetXY,p) end
     if b~=t.map or not frac(u,v) or ((u-d.origin.x)*d.w)^2+((v-d.origin.y)*d.h)^2>.03^2 then return end
+    if not padOpenWake.miniReady() then return end
     local s,l,r,k=minimapBounds(call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap),viewYards())
     local rotated=rotateEnabled()
     if s~=scale or l~=xLimit or r~=yLimit or k~=mask or not ordinary(rotated) or rotated~=d.rotating then return end
@@ -3544,7 +3563,7 @@ local function steadyStatus(status,map)
 end
 
 local function minimapProjectionMatches(p)
-    if not (p and p.minimapAt and Minimap and frame and rawequal(frame.nqtHost,Minimap)) then return false end
+    if not (p and p.minimapAt and padOpenWake.miniReady()) then return false end
     local w,h=call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap)
     local scale,xLimit,yLimit,mask=minimapBounds(w,h,viewYards())
     return scale~=nil and scale==p.minimapScale and xLimit==p.xLimit and yLimit==p.yLimit and mask==p.minimapMask
@@ -4123,14 +4142,16 @@ local function draw(diagnostic)
     -- The native minimap can be recreated without a route target changing.
     -- Existing line and meter parents belong to the old host, even when
     -- the replacement has the same dimensions, zoom and rotation.
-    if frame and (not Minimap or not rawequal(frame.nqtHost,Minimap)) then
-        hide()
+    if frame and not watchedSwitch.miniReady() then
+        call(hide)
         if meter then call(meter.Hide,meter) end
         if painted then painted.minimapAt=nil end
         -- Reuse the existing guarded native reparent operation for all
         -- route kinds. On a restricted/partial host, leave our art hidden
         -- and continue the independently checked world route.
-        if Minimap then call(swNotice.bind,Minimap) end
+        if Minimap and not rawequal(frame.nqtHost,Minimap) and watchedSwitch.miniReadable(Minimap) then
+            call(swNotice.bind,Minimap)
+        end
     end
     local source=AT.GetWalkingNavigationID or AT.GetQuestNavigationID or AT.GetFocusedQuestID
     local quest,origin=call(source)
@@ -4319,7 +4340,7 @@ local function draw(diagnostic)
     taskArrivalAt=nil
     if arrival and (arrival.quest~=d.quest or arrival.map~=d.origin.map) then arrival=nil end
     local minimapScale,xLimit,yLimit,minimapMask
-    if frame and Minimap and d.minimapProjection and rawequal(frame.nqtHost,Minimap) then
+    if d.minimapProjection and watchedSwitch.miniReady() then
         local width,height=call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap)
         minimapScale,xLimit,yLimit,minimapMask=minimapBounds(width,height,viewYards(d.path and d.path.sw71542))
     end
@@ -4355,11 +4376,11 @@ local function draw(diagnostic)
         hide()
         return
     end
-    if not frame or not Minimap or not rawequal(frame.nqtHost,Minimap) then
+    if not watchedSwitch.miniReady() then
         -- A route is independent of the minimap that displays it. If the
         -- host changed during the full read, keep world-map progression
         -- but never paint onto a retired native frame.
-        hide()
+        call(hide)
         if meter then call(meter.Hide,meter) end
         minimapScale=nil
     end
@@ -4531,7 +4552,7 @@ local function stockQuestArrow(art)
     return path=="interface/minimap/minimap-questarrow" or path=="interface/minimap/minimap-questarrow.blp"
 end
 local function updateStockQuestArrow()
-    if not Minimap or call(InCombatLockdown)==true then return end
+    if not padOpenWake.miniReadable(Minimap) or call(InCombatLockdown)==true then return end
     local active=not scopeWaypoint and not scopeGuide and finite(statusQuest) and
         (call(frame and frame.IsShown,frame)==true)
     for art,prior in pairs(hiddenQuestArrows) do
@@ -4577,7 +4598,7 @@ refresh=function(periodic,diagnostic)
         if frame then frame:SetAlpha(mute and 0 or 1) end
         if meter then meter:SetAlpha(mute and 0 or 1) end
     end
-    if meter and frame and (not Minimap or not rawequal(frame.nqtHost,Minimap)) then call(meter.Hide,meter)
+    if meter and not padOpenWake.miniReady() then call(meter.Hide,meter)
     else pcall(drawMeter,yards,estimated,direct,nearUnverified,blockedUnverified) end
     pcall(updateStockQuestArrow)
     -- Share one same-pulse visibility read. Only terminal idle consumers
@@ -4743,7 +4764,7 @@ local function fastMinimap()
     if p then p.shortPending,p.shortProven=nil,nil end
     if not (p and p.minimapAt and p.minimapData and trimSegment and finite(now) and finite(lastRefreshAt)
         and now>=lastRefreshAt and now-lastRefreshAt<refreshPeriod-.001 and frame and call(frame.IsShown,frame)~=false
-        and Minimap and rawequal(frame.nqtHost,Minimap)) then return false end
+        and padOpenWake.miniReady()) then return false end
     local cached=p.minimapData
     if cached.path.sw71542 or cached.path.explicit71427 then return false end -- keep the ordinary full-refresh cadence
     local paintedX,paintedY=p.bodyX or p.cornerX,p.bodyY or p.cornerY
@@ -4839,6 +4860,7 @@ local function fastMinimap()
         or not bodyX and paintedX
     if not bodyChanged and not p.shortVisible and px*px+py*py<.04 and math.abs(cosine-(p.minimapCosine or cached.cosine))<.008
         and math.abs(sine-(p.minimapSine or cached.sine))<.008 and rotating==p.minimapRotating and minimapProjectionMatches(p) then return true end
+    if not padOpenWake.miniReady() then return false end
     local scale,xLimit,yLimit,mask=minimapBounds(call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap),viewYards())
     if not scale then return false end
     local d={origin={map=map,x=x,y=y},path=cached.path,w=cached.w,h=cached.h,cosine=cosine,sine=sine,
