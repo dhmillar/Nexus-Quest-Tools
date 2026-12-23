@@ -6,6 +6,13 @@ local SOFT = "softinteract"
 local watch, marker, probe, activePlate, activeUnit, activeStyle
 local livePreview, combatMarker, activeMode
 local samplePreviews={}
+local learnedGathering={}
+local professionDirty=true
+local professionElapsed=0
+-- SkillLine IDs from Forever 71619: native Herbalism/Mining headers and
+-- their actual expansion skill rows. Positive player rank proves learning;
+-- the existence of a row or native tracking icon alone does not.
+local gatheringLines={herb={182,2944},ore={186,2946}}
 local observingNative=false
 local DEFAULT_SIZE,DEFAULT_OFFSET=112,-48
 local sessionPaused, changing, started, elapsed, cvarElapsed = false, false, false, 0, 0
@@ -255,6 +262,29 @@ local function method(obj,k,...)
     local ok,fn=pcall(function() return obj[k] end)
     if ok and ordinary(fn) then return read(fn,obj,...) end
 end
+local function skillField(row,key)
+    if not ordinary(row) or type(row)~="table" then return nil end
+    local ok,v=pcall(function() return row[key] end)
+    if ok and ordinary(v) then return v end
+end
+local function learnedLine(id)
+    local row=read(C_SkillInfo and C_SkillInfo.GetSkillLineInfoByID,id)
+    local rank,cap=skillField(row,"rank"),skillField(row,"maxRank")
+    return skillField(row,"skillID")==id and skillField(row,"isHeader")==false
+        and type(rank)=="number" and rank>=1 and rank<=1000 and rank%1==0
+        and type(cap)=="number" and cap>=rank and cap<=1000 and cap%1==0
+end
+local function refreshProfessions()
+    for kind,ids in pairs(gatheringLines) do
+        -- A parent and child can both be present and differ in rank. Either
+        -- exact, readable positive native skill row proves the profession.
+        learnedGathering[kind]=learnedLine(ids[1]) or learnedLine(ids[2])
+    end
+    professionDirty=false;professionElapsed=0
+end
+local function eligibleKind(kind)
+    return kind~="herb" and kind~="ore" or learnedGathering[kind]==true
+end
 local function notify(s) if AT.Say then AT.Say(s) end end
 local function outOfCombat() return read(InCombatLockdown)==false end
 local function enabled()
@@ -478,7 +508,7 @@ local function candidate(u,p,requireReach)
     if not p or read(UnitIsGameObject,u)~=true then return nil end
     if requireReach and read(UnitIsInInteractRange,u)~=true then return nil end
     local k,b=classify(u)
-    if k then return u,p,k,b end
+    if k and eligibleKind(k) then return u,p,k,b end
 end
 local function resolve()
     local soft=read(UnitIsGameObject,SOFT)
@@ -764,12 +794,14 @@ local function evaluate()
     if not enabled() or not inWorld or sessionPaused or lueurLoaded() or isGamepad() then hide();return end
     local combat=read(InCombatLockdown)
     if type(combat)~="boolean" or not started and not combat then hide();return end
+    if professionDirty then refreshProfessions() end
     local u,p,k,blocked=resolve()
     if not u or not k then hide();return end
     show(u,p,blocked)
 end
 local function tick(_,dt)
-    elapsed=elapsed+dt;cvarElapsed=cvarElapsed+dt
+    elapsed=elapsed+dt;cvarElapsed=cvarElapsed+dt;professionElapsed=professionElapsed+dt
+    if professionElapsed>=.5 then professionDirty=true end
     if not enabled() or not inWorld or sessionPaused or lueurLoaded() or isGamepad() then
         hide(); if sessionPaused or not enabled() then watch:SetScript("OnUpdate",nil) end
         return
@@ -834,6 +866,7 @@ function AT.RefreshGathererAppearance()
 end
 function AT.RefreshGatherer(reset)
     if not watch or not AT.db then return end
+    professionDirty=true
     if reset then sessionPaused=false end
     hide()
     if not enabled() then watch:SetScript("OnUpdate",nil);restore();return end
@@ -861,14 +894,18 @@ function AT.InitGatherer()
             if not old then return end
             if unit==activeUnit or old==activePlate or activePlate and method(activePlate,"IsShown")~=true then hide() end
             return
+        elseif event=="SKILL_LINES_CHANGED" or event=="SPELLS_CHANGED" then
+            professionDirty=true
+            if enabled() then evaluate() else hide() end
+            return
         elseif event=="PLAYER_LOGOUT" then hide();restore();return
-        elseif event=="PLAYER_LEAVING_WORLD" then inWorld=false;visibleUnits={};hide();return
+        elseif event=="PLAYER_LEAVING_WORLD" then inWorld=false;visibleUnits={};learnedGathering={};professionDirty=true;hide();return
         elseif event=="PLAYER_REGEN_DISABLED" then hide();evaluate();return
         elseif event=="PLAYER_ENTERING_WORLD" then inWorld=true;AT.RefreshGatherer();if enabled() and started then seedVisibleObjects();evaluate() end;return
         elseif event=="PLAYER_REGEN_ENABLED" or event=="INPUT_INTERFACE_STYLE_CHANGED" then AT.RefreshGatherer();return
         end
         if enabled() and not sessionPaused then evaluate() else hide() end
     end)
-    for _,event in ipairs({"PLAYER_SOFT_INTERACT_CHANGED","NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","PLAYER_LOGOUT","INPUT_INTERFACE_STYLE_CHANGED","CVAR_UPDATE"}) do pcall(watch.RegisterEvent,watch,event) end
+    for _,event in ipairs({"PLAYER_SOFT_INTERACT_CHANGED","NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","PLAYER_LOGOUT","INPUT_INTERFACE_STYLE_CHANGED","CVAR_UPDATE","SKILL_LINES_CHANGED","SPELLS_CHANGED"}) do pcall(watch.RegisterEvent,watch,event) end
     AT.RefreshGatherer()
 end

@@ -998,7 +998,7 @@ local function buildPanel()
     option(general,"dungeonFinderTools","Enable LFG Filters",-257,
         "Show NQT's role, class, search and zone filters beside Group Finder for dungeons and raids. Turn off to use Blizzard's results alone.",310,220)
     option(gather,"gathererEnabled","Enable Gatherer",-2,
-        "Highlight the native nearby herbalism or mining object with your chosen marker. Restores owned Interact settings when disabled. Off by default.")
+        "Highlight nearby native gathering objects only for your learned Herbalism and/or Mining professions. Restores owned Interact settings when disabled. Off by default.")
     shellText(gather,"Marker style",19,controlY(-37),15)
     for i,spec in ipairs({{"arrow","Bouncing arrow"},{"circle","Red circle"},{"triangle","Green triangle"}}) do
         local key=spec[1]
