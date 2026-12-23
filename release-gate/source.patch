@@ -1,29 +1,68 @@
-diff --git a/NQT/ForeverQuestFacts.lua b/NQT/ForeverQuestFacts.lua
---- a/NQT/ForeverQuestFacts.lua
-+++ b/NQT/ForeverQuestFacts.lua
-@@ -15195,3 +15195,22 @@
-         [270435]={record=462544,count=1,title="The Tarnished",mask="0000000000000010",side=2,[0]={{259431,1,1,1420,"Rudolph Gelhardt",1}},},
-     },
- }
-+
-+-- Current 71542 exact quest/objective-specific opened corpse observations.
+diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -2051,6 +2051,51 @@
+         if o and o[1]==2 then return r[1],r[2],r[3],o[2],o[3] end
+     end
+ end
++-- Current b71542 native quest templates explicitly name these work locations.
 +-- Data from Efficient Games (https://efficient.games), CC BY 4.0.
-+-- https://creativecommons.org/licenses/by/4.0/ ; adapted to exact objective and raw solo loot counts.
-+-- JIVESCORP/eg-link-output-wowf commit 36695d3301cdd49d4787ae2cca20547ae95e7a7e.
-+-- loot.json 4b48d5162e198321c08d8ec48ffa0e726e968bed; quests.enUS.json a71a35bfdab00ee924c8b78cd7f382c7c4e01723.
-+-- Each is a limited one-contributor sample, not a per-kill rate. No planner/ranking input.
-+AT.ForeverCurrentOpenedLootEvidence={
-+ [209]={[1524]={record=380022,count=18,current71542=true,identity={"Skullsplitter Tusks",37,42,33,"ffffffffffffffff"},[0]={{667,4,23,1,71542,0},{696,9,23,1,71542,0},{780,3,12,1,71542,0}}}},
-+ [213]={[4106]={record=379996,count=8,current71542=true,identity={"Hostile Takeover",31,36,33,"ffffffffffffffff"},[0]={{1096,8,14,1,71542,0}}}},
-+ [501]={[3496]={record=380622,count=10,current71542=true,identity={"Elixir of Pain",21,24,267,"ffffffffffffffff"},[0]={{2384,8,13,1,71542,0}}}},
-+ [587]={[3910]={record=381086,count=15,current71542=true,identity={"Up to Snuff",37,41,33,"ffffffffffffffff"},[0]={{1561,3,12,1,71542,0},{1562,5,10,1,71542,0},{1564,3,9,1,71542,0}}}},
-+ [606]={[3919]={record=380331,count=5,current71542=true,identity={"Scaring Shaky",30,41,33,"ffffffffffffffff"},[0]={{1557,5,8,1,71542,0}}}},
-+ [642]={[4435]={record=380567,count=12,current71542=true,identity={"The Princess Trapped",30,37,45,"ffffffffffffffff"},[0]={{2572,8,20,1,71542,0},{2573,3,5,1,71542,0}}}},
-+ [4809]={[12444]={record=382761,count=8,current71542=true,identity={"Chillwind Horns",50,54,618,"ffffffffffffffff"},[0]={{7447,2,5,1,71542,0},{7448,4,9,1,71542,0}}}},
-+ [6134]={[15849]={record=382287,count=8,current71542=true,identity={"Ghost-o-plasm Round Up",34,39,405,"ffffffffffffffff"},[0]={{11560,8,8,1,71542,0}}}},
-+ [8924]={[21935]={record=383824,count=12,current71542=true,identity={"Hunting for Ectoplasm",58,60,440,"ffffffffffffffff"},[0]={{8542,6,7,1,71542,0}}}},
-+ [96107]={[271793]={record=472319,count=6,current71542=true,identity={"Feathers for Fletching",36,40,16591,"aa2aaaaa4e0ab3b2"},[0]={{263343,4,9,1,71542,0}}}},
++-- https://creativecommons.org/licenses/by/4.0/ ; adapted to factual identity and
++-- named work geography, no new navigation coordinates or pickup claims.
++-- JIVESCORP/eg-link-output-wowf commit 36695d3301cdd49d4787ae2cca20547ae95e7a7e,
++-- quests.enUS.json blob a71a35bfdab00ee924c8b78cd7f382c7c4e01723.
++-- Existing exact objective spots corroborate the named work chart; the original
++-- signed starter, active offer, current character and all prior checks still apply.
++do
++local evidence={
++    [564]={"Costly Menace",30,34,267,"ffffffffffffffff",{{1,2406,8},{1,2407,10}}}, -- Alterac Mountains
++    [676]={"The Hammer May Fall",30,32,267,"ffffffffffffffff",{{1,2562,8},{1,2564,10}}}, -- Arathi Highlands
++    [450]={"A Recipe For Death",9,15,130,"ffffffffffffffff",{{2,3255,1}}}, -- Pyrewood Village
++    [518]={"The Crown of Will",34,39,267,"ffffffffffffffff",{{1,2254,14}}}, -- Alterac Mountains
++    [1107]={"Encrusted Tail Fins",28,35,400,"ffffffffffffffff",{{2,5796,10}}}, -- Vile Reef, Stranglethorn Vale
++    [1131]={"Steelsnap",20,30,1638,"ffffffffffffffff",{{2,5837,1}}}, -- Thousand Needles
++    [1136]={"Frostmaw",26,37,1638,"ffffffffffffffff",{{2,5811,1}}}, -- Alterac Mountains
++    [1154]={"Test of Lore",26,30,400,"ffffffffffffffff",{{2,5860,1}}}, -- Dor'danil, Ashenvale
++    [1187]={"Razzeric's Tweaking",29,41,400,"ffffffffffffffff",{{2,5862,1}}}, -- Dustwallow Marsh
++    [2641]={"Sprinkle's Secret Ingredient",44,49,440,"ffffffffffffffff",{{2,8526,1}}}, -- The Hinterlands
++    [5726]={"Hidden Enemies",9,12,1637,"ffffffffffffffff",{{2,14544,1}}}, -- Skull Rock, Durotar
++    [97985]={"Thundering Hearts",25,33,1497,"aa2aaaaa4e0ab3b2",{{2,279186,1}}}, -- Thousand Needles
 +}
++function AT.HasCurrentLevelingWorkAreaEvidence(q,snapshot)
++    local r=evidence[q.id]
++    local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id]
++    local version,build=read(GetBuildInfo)
++    if not (r and d and version=="1.60.1" and ordinary(build) and tonumber(build)==71542
++        and q.name==r[1] and d[9]==r[1] and d[1]==r[2] and d[2]==r[3] and d[3]==r[4] and d[5]==r[5]
++        and q.min==r[2] and q.level==r[3] and q.eligible==true and snapshot.historyLoaded==true
++        and snapshot.completed and snapshot.completed[q.id]==false
++        and read(C_QuestLog and C_QuestLog.IsOnQuest,q.id)==false
++        and read(C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted,q.id)==false
++        and read(C_QuestLog and C_QuestLog.IsQuestDisabledForSession,q.id)==false
++        and read(C_QuestLog and C_QuestLog.IsQuestTrivial,q.id)==false
++        and read(UnitOnTaxi,"player")==false) then return end
++    local tuple=d[10]
++    if type(tuple)~="table" or #tuple~=#r[6] then return end
++    for i,o in ipairs(r[6]) do
++        local t=tuple[i]
++        if not (type(t)=="table" and t[1]==o[1] and t[2]==o[2] and t[3]==o[3]) then return end
++    end
++    return true
++end
++end
+ local function workDestination(q,p,places,localArea,snapshot,materialCounts)
+     local exact=remoteFieldWork[q.id]
+     local multi=remoteMultiKillWork[q.id]
+@@ -2064,7 +2109,8 @@
+         local version,build=read(GetBuildInfo)
+         local info=read(C_Map and C_Map.GetMapInfo,r[2])
+         if version~="1.60.1" or not ordinary(build) or (tonumber(build)~=71139 and tonumber(build)~=71309
+-            and tonumber(build)~=71346) or type(info)~="table" or not ordinary(info.mapType)
++            and tonumber(build)~=71346 and not AT.HasCurrentLevelingWorkAreaEvidence(q,snapshot))
++            or type(info)~="table" or not ordinary(info.mapType)
+             or info.mapType~=3 then return end
+     end
+     local npc=(multi or exact) and r[3] or r[4]
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -31,122 +70,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2264
-+## Version: 1.5.2265
+-## Version: 1.5.2265
++## Version: 1.5.2266
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/QuestHUD.lua b/NQT/QuestHUD.lua
---- a/NQT/QuestHUD.lua
-+++ b/NQT/QuestHUD.lua
-@@ -1991,7 +1991,13 @@
-     -- Incomplete client context is not Solo. Keep this distinct from a
-     -- rejected objective identity, which also guards existing target rows.
-     if not is(group,"boolean") or version~="1.60.1"
--        or (liveBuild~=71139 and liveBuild~=71309 and liveBuild~=71346) then return end
-+        or (liveBuild~=71139 and liveBuild~=71309 and liveBuild~=71346 and liveBuild~=71542) then return end
-+    if liveBuild==71542 then
-+        -- Current limited observations must never inherit historical objective
-+        -- or source identity. Require a matching held, unfinished live item.
-+        if evidence.current71542~=true or not objective
-+            or not call(lifecycle.currentOpenedLootObjective,qid,item,objective,evidence) then return end
-+    end
-     local mode=group and 1 or 0
-     if otherMode==true then mode=1-mode end
-     local best
-@@ -3353,7 +3359,7 @@
-     local known,mode,rejected=AT.GetRankQuestOpenedLootSample(qid,item,o)
-     if rejected then return "" end
-     local old,rows,kind,basis,source=objectiveDropSuffix(qid,item)
--    if known and (known[6]==1 or not kind) then
-+    if known and (known[5]==71542 or known[6]==1 or not kind) then
-         return "  |cffb8c5d2"..openedLootText(known,mode,true).."|r"
-     end
-     if old=="" then return "" end
-@@ -3906,6 +3912,37 @@
- -- Re-read only this visible portrait's current native counter on hover.
- -- A persisted source receipt is historical and not evidence an objective is
- -- still unfinished after the player loots or replaces the quest in the log.
-+function lifecycle.currentOpenedLootObjective(qid,item,o,evidence)
-+    if evidence.current71542~=true or call(Q and Q.IsOnQuest,qid)~=true
-+        or call(Q and Q.IsQuestFlaggedCompleted,qid)~=false then return end
-+    local index=call(Q.GetLogIndexForQuestID,qid)
-+    local info=id(index) and call(Q.GetInfo,index)
-+    local identity=evidence.identity
-+    if field(info,"questID")~=qid or field(info,"title")~=identity[1]
-+        or call(Q.GetTitleForQuestID,qid)~=identity[1]
-+        or (call(GetLocale)~="enUS" and call(GetLocale)~="enGB")
-+        or not lifecycle.supplementalToolStillActive(qid,info) then return end
-+    for _,k in ipairs({"isHidden","isHeader","isTask","isBounty","isAutoComplete"}) do
-+        local v=info[k]
-+        if not ordinary(v) or v~=nil and v~=false then return end
-+    end
-+    local faction=call(UnitFactionGroup,"player")
-+    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
-+    local raceOK,_,_,race=pcall(UnitRace,"player")
-+    if not side or not raceOK or not id(race) or (race>64 and race~=95 and race~=96)
-+        or call(AT.QuestCatalogRaceAllows,identity[5],race,side)~=true then return end
-+    local cap,record,need,have=lifecycle.vendorObjectiveProof(qid,o,item)
-+    if not cap or need~=evidence.count or record and record~=evidence.record then return end
-+    local list=call(Q.GetQuestObjectives,qid)
-+    if not is(list,"table") or #list>32 then return end
-+    local matches=0
-+    for _,live in ipairs(list) do
-+        local c,r,n,h=lifecycle.vendorObjectiveProof(qid,live,item)
-+        if c==cap and r==record and n==need and h==have then matches=matches+1 end
-+    end
-+    return matches==1
-+end
-+
- function lifecycle.publishedLootHoverObjective(owner,evidence)
-     local qid,item,index=owner.questId,owner.dropItem,owner.lootClickIndex
-     if not lifecycle.wants() or AT.db.questHUDCollapsed or not Q or not id(qid) or not id(item) or not id(index) then return end
-@@ -3913,7 +3950,8 @@
-     if not is(held,"boolean") or not held or not is(call(IsInGroup),"boolean") then return end
-     local v,b=call(GetBuildInfo)
-     local build=(is(b,"number") or is(b,"string")) and tonumber(b)
--    if not is(v,"string") or v~="1.60.1" or build~=71139 and build~=71309 and build~=71346 then return end
-+    if not is(v,"string") or v~="1.60.1" or build~=71139 and build~=71309 and build~=71346
-+        and not (build==71542 and evidence.current71542==true) then return end
-     local log=call(Q.GetLogIndexForQuestID,qid)
-     local info=id(log) and call(Q.GetInfo,log)
-     if field(info,"questID")~=qid or not lifecycle.supplementalToolStillActive(qid,info) then return end
-diff --git a/NQT/QuestMobs.lua b/NQT/QuestMobs.lua
---- a/NQT/QuestMobs.lua
-+++ b/NQT/QuestMobs.lua
-@@ -9091,17 +9091,34 @@
- -- requirement/count for HUD consumers and don't turn object pickups into drops.
- function AT.GetForeverPublishedLootEvidence(qid,item,includeHistory)
-     if not pos(qid) or not pos(item) then return end
-+    local current
-+    local ok,version,raw=pcall(GetBuildInfo)
-+    if ok and public(version,"string") and version=="1.60.1" and (public(raw,"number") or public(raw,"string")) and tonumber(raw)==71542 then
-+        local r=AT.ForeverCurrentOpenedLootEvidence and AT.ForeverCurrentOpenedLootEvidence[qid]
-+        current=r and r[item]
-+        if current then
-+            local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
-+            local k=current.identity
-+            if not (d and d[9]==k[1] and d[1]==k[2] and d[2]==k[3] and d[3]==k[4] and d[5]==k[5]) then return end
-+            local match=0
-+            for _,o in ipairs(d[10] or {}) do
-+                if o[1]==2 and o[2]==item and o[3]==current.count then match=match+1 end
-+            end
-+            if match~=1 then return end
-+        end
-+    end
-     local q=AT.ForeverPublishedLootEvidence and AT.ForeverPublishedLootEvidence[qid]
-     local loot=q and q[item]
-     local archived=includeHistory and cohortClientBuild() and AT.ForeverHistoryLootEvidence and AT.ForeverHistoryLootEvidence[qid]
-     local history=archived and archived[item]
-     if loot and history and (loot.record~=history.record or loot.count~=history.count) then history=nil end
--    if not loot and not history then return end
-+    if not loot and not history and not current then return end
-     local db=AT.NQTDB
-     local containers=db and db.ContainerOnlyQuestItems and db.ContainerOnlyQuestItems[qid]
-     local origin=AT.ForeverQuestItemOrigins and AT.ForeverQuestItemOrigins[item]
-     local capture=corpseCaptureCombat[qid]
-     if containers and containers[item] or origin and origin[qid]==2 or capture and capture[1]==item then return end
-+    if current then return current end
-     return loot or history,loot and history or nil
- end
- function AT.GetForeverDropSampleSourceName(npc)
