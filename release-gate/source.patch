@@ -1,3 +1,61 @@
+diff --git a/NQT/FlightCountdown.lua b/NQT/FlightCountdown.lua
+--- a/NQT/FlightCountdown.lua
++++ b/NQT/FlightCountdown.lua
+@@ -49,6 +49,7 @@
+ local widgets = {}
+ local current, pending, trip, dormant, unidentifiedAt, resumeProbe
+ local lastHook, earlyHook, hookedMap
++local bookingHookToken, landingHookToken, mapHookToken, mapHookMethod
+ local listening = false
+ local boardOpen, crossing
+ local function enabled()
+@@ -809,23 +810,36 @@
+ 
+ local function getHooks()
+     if type(hooksecurefunc) ~= "function" then return end
++    -- A later flight addon may wrap the already-hooked native global.
++    -- The retired callback then runs inside the newer callback for the
++    -- same physical request. Only the successfully installed current
++    -- generation can own a receipt; two real calls still reach it twice.
+     if type(TakeTaxiNode) == "function" and TakeTaxiNode ~= lastHook then
+-        local ok = pcall(hooksecurefunc, "TakeTaxiNode", take)
+-        if ok then lastHook = TakeTaxiNode end
+-    end
+-    if FlightMapFrame and hookedMap ~= FlightMapFrame and type(FlightMapFrame.SetMapID) == "function" then
+-        local ok = pcall(hooksecurefunc, FlightMapFrame, "SetMapID", function()
+-            if enabled() and boardOpen then snapshot() end
++        local token = {}
++        local ok = pcall(hooksecurefunc, "TakeTaxiNode", function(slot)
++            if bookingHookToken==token and TakeTaxiNode==lastHook then take(slot) end
+         end)
+-        if ok then hookedMap = FlightMapFrame end
+-    end
+-    if not earlyHook and type(TaxiRequestEarlyLanding) == "function" then
++        if ok then lastHook,bookingHookToken=TakeTaxiNode,token end
++    end
++    local host = FlightMapFrame
++    if host and type(host.SetMapID) == "function"
++        and (hookedMap ~= host or mapHookMethod ~= host.SetMapID) then
++        local token = {}
++        local ok = pcall(hooksecurefunc, host, "SetMapID", function()
++            if mapHookToken==token and hookedMap==host and FlightMapFrame==host
++                and host.SetMapID==mapHookMethod and enabled() and boardOpen then snapshot() end
++        end)
++        if ok then hookedMap,mapHookMethod,mapHookToken=host,host.SetMapID,token end
++    end
++    if type(TaxiRequestEarlyLanding) == "function" and TaxiRequestEarlyLanding ~= earlyHook then
++        local token = {}
+         local ok = pcall(hooksecurefunc, "TaxiRequestEarlyLanding", function()
++            if landingHookToken~=token or TaxiRequestEarlyLanding~=earlyHook then return end
+             if trip then trip.cancelled, trip.early, trip.duration = true, true, nil end
+             if pending then pending.cancelled, pending.early = true, true end
+             if dormant then dormant.cancelled, dormant.early = true, true end
+         end)
+-        if ok then earlyHook = true end
++        if ok then earlyHook,landingHookToken=TaxiRequestEarlyLanding,token end
+     end
+ end
+ 
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -5,55 +63,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2228
-+## Version: 1.5.2229
+-## Version: 1.5.2229
++## Version: 1.5.2230
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Quests.lua b/NQT/Quests.lua
---- a/NQT/Quests.lua
-+++ b/NQT/Quests.lua
-@@ -1722,23 +1722,27 @@
-     local ordered=runtime.orderNav
-     if order and #order>0 and not AT.char.questOrderPaused and rawequal(runtime.orderOwner,AT.char)
-         and validID(ordered) and not AT.IsQuestExcluded(ordered)
--        and call(Q.IsOnQuest,ordered)==true and not completed(ordered)
-         and AT.GetQuestOrderPosition(ordered) then
--        if not runtime.questRouteBlocked(ordered) then return ordered,"order" end
--        -- The native disabled/failed bit may change before the coalesced
--        -- quest-log scan. Retire this stale GPS head immediately and read
--        -- the bounded existing priority families once for the next held
--        -- eligible destination. Do not renumber, remove, or acquire watches.
--        local nextHead
--        for i=1,math.min(#order,ORDER_LIMIT) do
--            local anchor=order[i]
--            if validID(anchor) then
--                local _,candidate=orderSlot(anchor)
--                if candidate then nextHead=candidate;break end
--            end
--        end
--        runtime.orderNav=nextHead
--        if nextHead then return nextHead,"order" end
-+        local held=call(Q.IsOnQuest,ordered)
-+        if held==true and not completed(ordered) and not runtime.questRouteBlocked(ordered) then
-+            return ordered,"order"
-+        end
-+        -- Objective completion, exact removal (hand-in or abandonment),
-+        -- failure and session unavailability can precede quest-log events.
-+        -- Match the regular orderSlot selection immediately; neither an
-+        -- absent/protected held answer nor a bare pin proves progression.
-+        if held==true or held==false then
-+            local nextHead
-+            for i=1,math.min(#order,ORDER_LIMIT) do
-+                local anchor=order[i]
-+                if validID(anchor) then
-+                    local _,candidate=orderSlot(anchor)
-+                    if candidate then nextHead=candidate;break end
-+                end
-+            end
-+            runtime.orderNav=nextHead
-+            if nextHead then return nextHead,"order" end
-+        end
-     end
-     if AT.db.autoFocus then
-         -- Blizzard can choose a new SuperTrackedQuest automatically after
