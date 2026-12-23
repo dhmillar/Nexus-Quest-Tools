@@ -5,104 +5,319 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2252
-+## Version: 1.5.2253
+-## Version: 1.5.2253
++## Version: 1.5.2254
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/Quests.lua b/NQT/Quests.lua
+--- a/NQT/Quests.lua
++++ b/NQT/Quests.lua
+@@ -1855,6 +1855,138 @@
+     return true
+ end
+ 
++-- A single explicit stock watch is an owner, not an automatic-nearest
++-- candidate. Current ordinary mainland native evidence may preserve it
++-- across a zone boundary without moving the player's stock selection.
++function AT.CaptureCurrentManualWatchOwner(id)
++    local db,char,log,maps,stock=AT.db,AT.char,C_QuestLog,C_Map,C_SuperTrack
++    local types=field(Enum,"QuestWatchType")
++    local manual=field(types,"Manual")
++    if not (validID(id) and type(db)=="table" and type(char)=="table" and log==Q and maps==M and stock==S
++        and finite(manual) and db.enabled==true and db.autoFocus==false) then return end
++    local version,build=call(GetBuildInfo)
++    local side,guid=call(UnitFactionGroup,"player"),call(UnitGUID,"player")
++    local map=call(maps.GetBestMapForUnit,"player")
++    if not (version=="1.60.1" and (build=="71542" or build==71542)
++        and (side=="Alliance" or side=="Horde") and type(guid)=="string" and guid~="" and validID(map)) then return end
++    local count,index,watch=log.GetNumQuestWatches,log.GetQuestIDForQuestWatchIndex,log.GetQuestWatchType
++    local tracked,tracking=stock.GetSuperTrackedQuestID,stock.IsSuperTrackingQuest
++    local anything,priority=stock.IsSuperTrackingAnything,stock.GetHighestPrioritySuperTrackingType
++    local best,held,ready,failed,disabled=maps.GetBestMapForUnit,log.IsOnQuest,log.ReadyForTurnIn,log.IsFailed,log.IsQuestDisabledForSession
++    local rowIndex,rowInfo=log.GetLogIndexForQuestID,log.GetInfo
++    local slot=call(rowIndex,id)
++    local row=validID(slot) and slot<=128 and call(rowInfo,slot)
++    local title=field(row,"title")
++    if not (type(title)=="string" and title~="" and type(tracked)=="function") then return end
++    local function current()
++        local v,b=call(GetBuildInfo)
++        if v~=version or b~=build or not (rawequal(db,AT.db) and rawequal(char,AT.char)
++            and db.enabled==true and db.autoFocus==false and db.showQuestRoute~=false
++            and rawequal(log,C_QuestLog) and rawequal(log,Q) and rawequal(maps,C_Map) and rawequal(maps,M)
++            and rawequal(stock,C_SuperTrack) and rawequal(stock,S) and rawequal(types,field(Enum,"QuestWatchType"))
++            and field(types,"Manual")==manual
++            and rawequal(count,log.GetNumQuestWatches) and rawequal(index,log.GetQuestIDForQuestWatchIndex)
++            and rawequal(watch,log.GetQuestWatchType) and rawequal(tracked,stock.GetSuperTrackedQuestID)
++            and rawequal(tracking,stock.IsSuperTrackingQuest) and rawequal(best,maps.GetBestMapForUnit)
++            and rawequal(anything,stock.IsSuperTrackingAnything) and rawequal(priority,stock.GetHighestPrioritySuperTrackingType)
++            and (anything==nil or call(anything)==false)
++            and rawequal(held,log.IsOnQuest) and rawequal(ready,log.ReadyForTurnIn)
++            and rawequal(failed,log.IsFailed) and rawequal(disabled,log.IsQuestDisabledForSession)
++            and rawequal(rowIndex,log.GetLogIndexForQuestID) and rawequal(rowInfo,log.GetInfo)
++            and not manualHUDQuest and not ownedWatch and not ownedSuper and not AT.IsQuestExcluded(id)
++            and call(UnitFactionGroup,"player")==side and call(UnitGUID,"player")==guid and call(best,"player")==map
++            and call(count)==1 and call(index,1)==id and call(watch,id)==manual
++            and call(held,id)==true and call(ready,id)==false and call(failed,id)==false
++            and call(disabled,id)==false and call(tracking)==false and call(rowIndex,id)==slot
++            and call(maps.HasUserWaypoint)==false and call(IsInInstance)==false) then return false end
++        local entry=call(rowInfo,slot)
++        if not (field(entry,"questID")==id and field(entry,"title")==title and field(entry,"isHeader")==false
++            and field(entry,"isHidden")==false and field(entry,"isTask")==false
++            and ordinary(entry.questLogIndex) and (entry.questLogIndex==nil or entry.questLogIndex==slot)) then return false end
++        local ok,active=pcall(tracked)
++        if not (ok and ordinary(active) and (active==nil or active==0)) then return false end
++        if priority~=nil then
++            local read,kind=pcall(priority)
++            if not (read and ordinary(kind) and kind==nil) then return false end
++        end
++        return true
++    end
++    return current() and current or nil
++end
++-- Explicit HUD or selected native ownership for an already observed
++-- exact quest objective handoff. This does not establish a destination.
++function AT.CaptureCurrentDirectQuestOwner(id,source)
++    if source=="watched" then return AT.CaptureCurrentManualWatchOwner(id) end
++    local db,char,log,maps,stock=AT.db,AT.char,C_QuestLog,C_Map,C_SuperTrack
++    if not (source=="selected" or source=="hud") or not (validID(id) and type(db)=="table" and type(char)=="table"
++        and log==Q and maps==M and stock==S and db.enabled==true) then return end
++    local version,build=call(GetBuildInfo)
++    local side,guid=call(UnitFactionGroup,"player"),call(UnitGUID,"player")
++    local map=call(maps.GetBestMapForUnit,"player")
++    local auto=db.autoFocus
++    if not (version=="1.60.1" and (build=="71542" or build==71542)
++        and (side=="Alliance" or side=="Horde") and type(guid)=="string" and guid~="" and validID(map)
++        and (source=="hud" or auto==false)) then return end
++    local tracked,tracking=stock.GetSuperTrackedQuestID,stock.IsSuperTrackingQuest
++    local best,held,ready,failed,disabled=maps.GetBestMapForUnit,log.IsOnQuest,log.ReadyForTurnIn,log.IsFailed,log.IsQuestDisabledForSession
++    local rowIndex,rowInfo=log.GetLogIndexForQuestID,log.GetInfo
++    local nav,hud=AT.GetQuestNavigationID,AT.GetQuestHUDManualFocus
++    local slot=call(rowIndex,id)
++    local row=validID(slot) and slot<=128 and call(rowInfo,slot)
++    local title=field(row,"title")
++    if not (type(title)=="string" and title~="") then return end
++    local function current()
++        local v,b=call(GetBuildInfo)
++        if v~=version or b~=build or not (rawequal(db,AT.db) and rawequal(char,AT.char)
++            and db.enabled==true and db.autoFocus==auto and db.showQuestRoute~=false
++            and rawequal(log,C_QuestLog) and rawequal(log,Q) and rawequal(maps,C_Map) and rawequal(maps,M)
++            and rawequal(stock,C_SuperTrack) and rawequal(stock,S)
++            and rawequal(tracked,stock.GetSuperTrackedQuestID) and rawequal(tracking,stock.IsSuperTrackingQuest)
++            and rawequal(best,maps.GetBestMapForUnit) and rawequal(held,log.IsOnQuest) and rawequal(ready,log.ReadyForTurnIn)
++            and rawequal(failed,log.IsFailed) and rawequal(disabled,log.IsQuestDisabledForSession)
++            and rawequal(rowIndex,log.GetLogIndexForQuestID) and rawequal(rowInfo,log.GetInfo)
++            and rawequal(nav,AT.GetQuestNavigationID) and rawequal(hud,AT.GetQuestHUDManualFocus)
++            and not AT.IsQuestExcluded(id) and call(UnitFactionGroup,"player")==side
++            and call(UnitGUID,"player")==guid and call(best,"player")==map and call(held,id)==true
++            and call(ready,id)==false and call(failed,id)==false and call(disabled,id)==false
++            and call(rowIndex,id)==slot and call(maps.HasUserWaypoint)==false and call(IsInInstance)==false) then return false end
++        local entry=call(rowInfo,slot)
++        if not (field(entry,"questID")==id and field(entry,"title")==title and field(entry,"isHeader")==false
++            and field(entry,"isHidden")==false and field(entry,"isTask")==false
++            and ordinary(entry.questLogIndex) and (entry.questLogIndex==nil or entry.questLogIndex==slot)) then return false end
++        local q,kind=call(nav)
++        return q==id and kind==source and (source=="hud" and call(hud)==id
++            or source=="selected" and call(tracked)==id and call(tracking)==true)
++    end
++    return current() and current or nil
++end
++
++function runtime.remoteManualWatchGoal(id,ctx)
++    local owner=AT.CaptureCurrentManualWatchOwner(id)
++    if not owner or not ctx or zoneID(ctx.id)~=ctx.id then return end
++    local maps,log=M,Q
++    local general,scoped=log.GetNextWaypoint,log.GetNextWaypointForMap
++    local map,x,y=call(general,id)
++    if not (validID(map) and map~=ctx.id and xyValid(x,y) and zoneID(map)==map) then return end
++    local from,to=call(maps.GetMapInfo,ctx.id),call(maps.GetMapInfo,map)
++    local parent=field(from,"parentMapID")
++    if not (field(from,"mapID")==ctx.id and field(to,"mapID")==map
++        and (parent==1414 or parent==1415) and field(to,"parentMapID")==parent) then return end
++    local a,b=call(scoped,id,map)
++    if a~=x or b~=y then return end
++    local function current()
++        local m,u,v=call(general,id)
++        local i,j=call(scoped,id,map)
++        local f,t=call(maps.GetMapInfo,ctx.id),call(maps.GetMapInfo,map)
++        return owner() and rawequal(general,log.GetNextWaypoint) and rawequal(scoped,log.GetNextWaypointForMap)
++            and field(f,"mapID")==ctx.id and field(t,"mapID")==map
++            and field(f,"parentMapID")==parent and field(t,"parentMapID")==parent
++            and zoneID(ctx.id)==ctx.id and zoneID(map)==map
++            and m==map and u==x and v==y and i==x and j==y
++    end
++    return current() and {map=map,x=x,y=y,current=current} or nil
++end
++
+ -- Navigation follows the first eligible order entry even if Blizzard's quest
+ -- watch list is full or the UI watch API has not caught up with the queue.
+ function AT.GetQuestNavigationID()
+@@ -1931,6 +2063,8 @@
+                     if zoneID(m)==zone then return id,"turn-in" end
+                 end
+             elseif held~=false and progressInZone(id,ctx,poiByID[id],parent,zone) then
++                return id,"watched"
++            elseif held==true and not blocked and runtime.remoteManualWatchGoal(id,ctx) then
+                 return id,"watched"
+             end
+         end
+@@ -4243,6 +4377,15 @@
+     if not id or (source=="selected" and AT.IsConfirmedFailedSelectedQuestRoute(id,source)) then return end
+     local ctx = mapContext(mapID)
+     if not ctx or ctx.id ~= mapID then return id end
++    local remoteWatch=source=="watched" and runtime.remoteManualWatchGoal(id,ctx)
++    if remoteWatch then
++        local world=getPlayerWorld(ctx)
++        local targetWorld=worldPosition(remoteWatch.map,remoteWatch.x,remoteWatch.y)
++        -- Do not borrow a stale local POI, recorded target, or untyped
++        -- transition marker when the sole manual watch owns a foreign chart.
++        return id,world~=nil and targetWorld==world and remoteWatch.current()
++            and {{map=remoteWatch.map,x=remoteWatch.x,y=remoteWatch.y}} or {},{}
++    end
+     local split,point=readSplitObjective(id,ctx,source)
+     if split then return id,point and {point} or {},{},point,true end
+     local targets, seen, backups = {}, {}, {}
+diff --git a/NQT/Route.lua b/NQT/Route.lua
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -6407,7 +6407,8 @@
+             and not (scopeWaypoint or scopeGuide or exteriorWake or refreshing)
+             and (not scopeTurnIn and (selectionSource=="selected" or selectionSource=="watched" or selectionSource=="nearby"
+                 or selectionSource=="order"
+-                or selectionSource=="hud" and watchedSwitch.poi and event~="SUPER_TRACKING_PATH_UPDATED")
++                or selectionSource=="hud" and watchedSwitch.poi and (event~="SUPER_TRACKING_PATH_UPDATED"
++                    or call(AT.CaptureCurrentDirectQuestOwner,scopeQuest,"hud")))
+                 or scopeTurnIn and selectionSource=="turn-in" and watchedSwitch.poi)) then return end
+         if not selectedTaxiEvents.recheck then
+             selectedTaxiEvents.recheck=call(AT.CaptureDryObjectiveChange,scopeQuest,selectionSource)
 diff --git a/NQT/Walking.lua b/NQT/Walking.lua
 --- a/NQT/Walking.lua
 +++ b/NQT/Walking.lua
-@@ -3322,7 +3322,8 @@
-         and c.turnIn==ready and not (c.stale or c.liveUnit) and #c.points==1 and #c.backups==0
+@@ -3316,6 +3316,7 @@
+     local ready=source=="turn-in"
+     local manual=source=="hud" and AT.GetQuestHUDManualFocus
+     local ordered=source=="order" and AT.GetQuestOrderPosition
++    local direct=not ready and not ordered and safe(AT.CaptureCurrentDirectQuestOwner,quest,source)
+     if not (saved and saved.quest==quest and saved.turnIn==ready and saved.road==false
+         and saved.path.current71542Graph==true
+         and c and c.quest==quest and c.map==saved.map and c.key==saved.key
+@@ -3323,7 +3324,7 @@
          and exactDryRetryGoal(c.points[1],saved.target)
          and (ready or source=="selected" or source=="watched" or source=="nearby" and c.autoAuthority
--            or (manual or ordered) and saved.map==saved.target.map)
-+            or manual and saved.map==saved.target.map
-+            or ordered and (saved.map==saved.target.map or saved.remoteChart))
+             or manual and saved.map==saved.target.map
+-            or ordered and (saved.map==saved.target.map or saved.remoteChart))
++            or (ordered or direct) and (saved.map==saved.target.map or saved.remoteChart))
          and clean(OpenMap) and OpenMap==nil and clean(OpenMapAPI) and OpenMapAPI==nil
          and clean(MapWiseAPI) and MapWiseAPI==nil) then return end
      local log,maps,stock=C_QuestLog,C_Map,C_SuperTrack
-@@ -3330,7 +3331,8 @@
+@@ -3331,7 +3332,7 @@
      local old=saved.target
      -- A selected outdoor objective can be on the next chart. Consult
      -- the destination's scoped waypoint, never the origin's exit hint.
--    local world=(ready or source=="selected") and (saved.nav=="NQTDB-world0-71542-strict-1" and 0
-+    local world=(ready or source=="selected" or ordered)
-+        and (saved.nav=="NQTDB-world0-71542-strict-1" and 0
+-    local world=(ready or source=="selected" or ordered)
++    local world=(ready or source=="selected" or ordered or direct)
+         and (saved.nav=="NQTDB-world0-71542-strict-1" and 0
          or saved.nav=="NQTDB-world1-71542-strict-1" and 1)
      if ready and not (world and saved.primary and exactDryRetryGoal(saved.primary,old)
-         and not (c.points[1].liveFinisher or c.firstNativeReady) and AT.db and AT.db.autoFocus==false) then return end
-@@ -3457,16 +3459,27 @@
+@@ -3431,7 +3432,8 @@
+     return function()
+         local now=time()
+         local function current()
+-            return heldManual() and lastPublished==saved and candidateCache==c and epoch==nativePinPlacementRevision
++            return heldManual() and (not direct or safe(direct)==true)
++                and lastPublished==saved and candidateCache==c and epoch==nativePinPlacementRevision
+                 and owner and db and rawequal(owner,AT.char) and rawequal(db,AT.db)
+                 and rawequal(log,C_QuestLog) and rawequal(maps,C_Map) and rawequal(stock,C_SuperTrack)
+                 and rawequal(scoped,log.GetNextWaypointForMap) and rawequal(general,log.GetNextWaypoint)
+@@ -3459,11 +3461,11 @@
          if not nextGoal then return end
          -- This check may expire a stale target observation only. A new
          -- walk still requires the ordinary resolver and terrain provider.
--        if remote and not AT.ReadRemoteDryChart(old,world,remote) then return end
-+        if remote and not AT.ReadRemoteDryChart(old,world,remote) and not ordered then return end
+-        if remote and not AT.ReadRemoteDryChart(old,world,remote) and not ordered then return end
++        if remote and not AT.ReadRemoteDryChart(old,world,remote) and not (ordered or direct) then return end
          local proof
          if ready or chart~=saved.map then
              proof=AT.ReadRemoteDryChart(nextGoal,world)
--            if not proof then return end
-+            -- A numbered owner and the exact paired native goal can
-+            -- withdraw obsolete guidance even if the new ordinary
-+            -- destination chart is currently unreadable. This is not
-+            -- permission to solve: the new job must obtain its own
-+            -- positive reciprocal projection before any terrain call.
-+            -- Unsupported charts keep their separate transit/instance
-+            -- resolution path; a changed native pair may only retire
-+            -- the old numbered walk, never turn such a chart into ink.
-+            if not proof and not ordered then return end
+-            -- A numbered owner and the exact paired native goal can
++            -- An exact explicit owner and the paired native goal can
+             -- withdraw obsolete guidance even if the new ordinary
+             -- destination chart is currently unreadable. This is not
+             -- permission to solve: the new job must obtain its own
+@@ -3471,10 +3473,10 @@
+             -- Unsupported charts keep their separate transit/instance
+             -- resolution path; a changed native pair may only retire
+             -- the old numbered walk, never turn such a chart into ink.
+-            if not proof and not ordered then return end
++            if not proof and not (ordered or direct) then return end
          end
          local id,list,other=safe(resolve,saved.map)
--        if not (finite(id) and id==quest and clean(list) and type(list)=="table" and #list==1
--            and clean(other) and type(other)=="table" and #other==0 and exactDryRetryGoal(list[1],nextGoal)
--            and not (ready and list[1].liveFinisher)
-+        local empty=ordered and chart~=saved.map and not proof and clean(list)
-+            and type(list)=="table" and #list==0
-+        if not (finite(id) and id==quest and clean(list) and type(list)=="table"
-+            and clean(other) and type(other)=="table" and #other==0
-+            and (empty or #list==1 and exactDryRetryGoal(list[1],nextGoal)
-+                and not (ready and list[1].liveFinisher))
+-        local empty=ordered and chart~=saved.map and not proof and clean(list)
++        local empty=(ordered or direct) and chart~=saved.map and not proof and clean(list)
+             and type(list)=="table" and #list==0
+         if not (finite(id) and id==quest and clean(list) and type(list)=="table"
+             and clean(other) and type(other)=="table" and #other==0
+@@ -3483,6 +3485,10 @@
              and (not proof or AT.ReadRemoteDryChart(nextGoal,world,proof))
              and exactDryRetryGoal(changed(),nextGoal) and current()) then return end
          candidateCache,lastGoodTargets=nil,nil
-@@ -6162,9 +6175,11 @@
-             elseif job.source=="order" and AT.QueueCurrentAutoQuestPaint and path.current71542Graph==true
-                 and not (job.turnIn or job.road or job.usingBackup or latest.stale or latest.liveUnit)
-                 and #latest.points==1 and #latest.backups==0 and exactDryRetryGoal(latest.points[1],job.best)
--                and job.best.map==job.from.map then
--                -- A solved same-chart priority objective is ready for the
--                -- ordinary painter just like the automatic nearby owner.
-+                and (job.best.map==job.from.map
-+                    or job.remoteChart and exactDryRetryGoal(job.best,job.remoteChart)) then
-+                -- A solved same-world priority objective is ready for the
-+                -- ordinary painter. A foreign chart needs the exact
-+                -- reciprocal receipt already bound to this terrain solve.
-                 -- Do not wait for the next full poll merely because the
-                 -- owner is a numbered priority. Recheck its active slot,
-                 -- exact native destination and original owner before paint.
-@@ -8184,12 +8199,23 @@
-         if not road and #cache.points==1 and #cache.backups==0 and cache.points[1].map~=from.map
-             and (not turnIn and (quest==WAYPOINT_ID and cache.nativeOwner and not cache.openOwner
-                 and (overview or not projection and cache.nativeRawChart==cache.points[1].map)
--                or quest>0 and (source=="selected" or source=="watched" or source=="hud"))
-+                or quest>0 and (source=="selected" or source=="watched" or source=="hud" or source=="order"))
-                 or turnIn and quest>0 and not cache.liveUnit and (source=="turn-in" or source=="hud")) then
-             local world=nav=="NQTDB-world0-71542-strict-1" and 0 or nav=="NQTDB-world1-71542-strict-1" and 1
++        if direct then
++            AT.pendingDirectDryObjectiveWake={quest=quest,source=source,goal=nextGoal,owner=direct,
++                character=owner,db=db,epoch=epoch,at=now}
++        end
+         return true
+     end
+ end
+@@ -3506,6 +3512,7 @@
+ end
+ 
+ function AT.CancelQuestWalking()
++    AT.pendingDirectDryObjectiveWake=nil
+     if AT.StopSW71542 then AT.StopSW71542() end
+     explicit71427.stop()
+     local db=AT.db
+@@ -6221,6 +6228,36 @@
+                             and clean(row.questLogIndex) and (row.questLogIndex==nil or row.questLogIndex==slot)
+                             and finite(m) and m==goal.map and finite(u) and u==goal.x and finite(v) and v==goal.y
+                             and finite(x) and x==u and finite(y) and y==v and valid(job)
++                    end
++                    if current() then AT.QueueCurrentAutoQuestPaint(path,current,nil,true) end
++                end
++            elseif AT.pendingDirectDryObjectiveWake and AT.QueueCurrentAutoQuestPaint and path.current71542Graph==true
++                and (job.source=="selected" or job.source=="watched" or job.source=="hud")
++                and not (job.turnIn or job.road or job.usingBackup or latest.stale or latest.liveUnit
++                    or job.from.selectedTaxiPaint or job.from.scopedSelectedPaint or job.from.pinClearReadyPaint)
++                and #latest.points==1 and #latest.backups==0 and exactDryRetryGoal(latest.points[1],job.best)
++                and (job.best.map==job.from.map or job.remoteChart and exactDryRetryGoal(job.best,job.remoteChart)) then
++                local wake=AT.pendingDirectDryObjectiveWake
++                local q,source=job.quest,job.source
++                AT.pendingDirectDryObjectiveWake=nil
++                if wake.quest==q and wake.source==source and exactDryRetryGoal(wake.goal,job.best) then
++                    local log,maps=C_QuestLog,C_Map
++                    local general,scoped=log.GetNextWaypoint,log.GetNextWaypointForMap
++                    local function current()
++                        local now=time()
++                        if not (state==job and job.path==path and wake.character==AT.char and wake.db==AT.db
++                            and wake.epoch==nativePinPlacementRevision and finite(now) and finite(wake.at)
++                            and now>=wake.at and now-wake.at<=2 and rawequal(log,C_QuestLog) and rawequal(maps,C_Map)
++                            and rawequal(general,log.GetNextWaypoint) and rawequal(scoped,log.GetNextWaypointForMap)
++                            and safe(InCombatLockdown)==false and not travelSuspension() and verifiedOutdoors()
++                            and safe(wake.owner)==true and exactDryRetryGoal(wake.goal,job.best)) then return false end
++                        local m,x,y=safe(general,q)
++                        local u,v=safe(scoped,q,wake.goal.map)
++                        local id,kind=safe(AT.GetWalkingNavigationID)
++                        return finite(id) and id==q and clean(kind) and kind==source
++                            and finite(m) and m==wake.goal.map and finite(x) and finite(y)
++                            and x==wake.goal.x and y==wake.goal.y and finite(u) and finite(v) and u==x and v==y
++                            and valid(job) and safe(wake.owner)==true
+                     end
+                     if current() then AT.QueueCurrentAutoQuestPaint(path,current,nil,true) end
+                 end
+@@ -8205,7 +8242,7 @@
              if world then
                  remote=AT.ReadRemoteDryChart(cache.points[1],world)
                  if remote==false then return nil,nil,"projection" end
-+                if source=="order" and remote==nil then
-+                    local destination=cache.points[1].map
-+                    local chart=safe(C_Map and C_Map.GetMapInfo,destination)
-+                    -- A normal foreign outdoor chart cannot lend this
-+                    -- continent's dry graph an unsupported parent or
-+                    -- other missing proof. Keep capital/instance special
-+                    -- handling and the separate transit resolver intact.
-+                    local kind=clean(chart) and type(chart)=="table" and rawget(chart,"mapType")
-+                    if finite(kind) and kind==(Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3)
-+                        and not (destination>=1453 and destination<=1458) then return nil,nil,"projection" end
-+                end
-             end
-         end
-         state = {quest=quest, source=source, from=from, api=api, nav=nav, targets=cache.points, backups=cache.backups, key=cache.key, turnIn=turnIn,
+-                if source=="order" and remote==nil then
++                if remote==nil and (source=="order" or safe(AT.CaptureCurrentDirectQuestOwner,quest,source)) then
+                     local destination=cache.points[1].map
+                     local chart=safe(C_Map and C_Map.GetMapInfo,destination)
+                     -- A normal foreign outdoor chart cannot lend this
