@@ -1,641 +1,23 @@
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -362,7 +362,99 @@
-     if q==6124 and credit==12299 then return "Cure sickly deer" end
-     if q==6129 and credit==12297 then return "Cure sickly gazelles" end
- end
--local function readObjectives(q,data,held,shopFacts)
-+-- A positive, but only partly hydrated, native objective array must not
-+-- make a multi-objective quest appear implausibly cheap. This additional
-+-- work is an estimate (unread objectives), never native progress or phase.
-+function AT.GetLevelGuideMissingTypedWork(q,data,live)
-+    local fact=field(AT.ForeverLevelGuideTypedWorkBoth,q)
-+    local signed=field(fact,6)
-+    local catalog=field(data,10)
-+    if type(signed)~="table" or type(catalog)~="table" or #signed~=#catalog
-+        or #signed<2 or #signed>10 or type(live)~="table" or not plain(live)
-+        or #live<1 or #live>=#signed or data[9]~=fact[1] or data[1]~=fact[2]
-+        or data[2]~=fact[3] or data[3]~=fact[4] or data[5]~=fact[5] then return end
-+    local version,build=safe(GetBuildInfo)
-+    if version~="1.60.1" or not (build==71542 or build=="71542" or build==71619 or build=="71619") then return end
-+    local locale=safe(GetLocale)
-+    if locale~="enUS" and locale~="enGB" then return end
-+    local owner,guid=AT.char,safe(UnitGUID,"player")
-+    if type(owner)~="table" or not plain(owner) or not validName(guid) or Q~=C_QuestLog then return end
-+    local index,info,owns=Q.GetLogIndexForQuestID,Q.GetInfo,Q.IsOnQuest
-+    if safe(owns,q)~=true then return end
-+    local i=safe(index,q)
-+    local row=positive(i) and i==floor(i) and i<=128 and safe(info,i)
-+    local function sameOwner()
-+        return owner==AT.char and guid==safe(UnitGUID,"player") and Q==C_QuestLog
-+            and index==Q.GetLogIndexForQuestID and info==Q.GetInfo and owns==Q.IsOnQuest
-+            and safe(owns,q)==true and safe(index,q)==i
-+    end
-+    if type(row)~="table" or not plain(row) or field(row,"questID")~=q
-+        or field(row,"title")~=fact[1] or field(row,"isHeader")~=false
-+        or field(row,"isTask")~=false or field(row,"isHidden")~=false
-+        or not plain(row.questLogIndex) or row.questLogIndex~=nil and row.questLogIndex~=i then return end
-+    local byType,seenCatalog,seenLive={}, {}, {}
-+    for n,r in ipairs(signed) do
-+        local k=r[1]..":"..r[2]
-+        if byType[k] then return end
-+        byType[k]=r
-+    end
-+    for _,r in ipairs(catalog) do
-+        if type(r)~="table" or not plain(r) or not plain(r[1]) or not plain(r[2]) or not plain(r[3]) then return end
-+        local k=r[1]..":"..r[2]
-+        local match=byType[k]
-+        if not match or seenCatalog[k] or match[3]~=r[3] then return end
-+        seenCatalog[k]=true
-+        -- Special scripted interaction definitions are not omitted combat
-+        -- authority. Keep their existing full native/static behavior.
-+        if r[1]==1 and (safe(AT.IsScriptedQuestObjective,q,{type="monster",npcID=r[2]})
-+            or staticCuringCredit(q,r[1],r[2],r[3]) or healingWork[q] or q==5163) then return end
-+    end
-+    local count=0
-+    for n,o in pairs(live) do
-+        if not positive(n) or n~=floor(n) or n>#live or type(o)~="table" or not plain(o) then return end
-+        count=count+1
-+        for _,k in ipairs({"type","text","objectiveID","objectiveId","npcID","creatureID","monsterID",
-+            "itemID","itemId","objectID","objectId","numRequired","numFulfilled","finished"}) do
-+            if not plain(o[k]) then return end
-+        end
-+        local kind=objectiveType(o.type,o.text)
-+        if kind==3 or safe(AT.IsScriptedQuestObjective,q,o,o.text) or kind==1 and (o.type~="monster" and o.type~="killcredit")
-+            or kind==2 and o.type~="item" then return end
-+        local target
-+        local keys=kind==1 and {"npcID","creatureID","monsterID","objectID","objectId"}
-+            or {"itemID","itemId","objectID","objectId"}
-+        for _,k in ipairs(keys) do
-+            local v=o[k]
-+            if v~=nil then
-+                if not positive(v) or v~=floor(v) or target and target~=v then return end
-+                target=v
-+            end
-+        end
-+        if not target or kind==1 and (o.itemID~=nil or o.itemId~=nil)
-+            or kind==2 and (o.npcID~=nil or o.creatureID~=nil or o.monsterID~=nil) then return end
-+        local k=kind..":"..target
-+        local match=byType[k]
-+        if not match or seenLive[k] or o.numRequired~=match[3]
-+            or o.objectiveID~=nil and o.objectiveID~=match[4] or o.objectiveId~=nil and o.objectiveId~=match[4]
-+            or not number(o.numFulfilled) or o.numFulfilled~=floor(o.numFulfilled)
-+            or type(o.finished)~="boolean" or o.finished~=(o.numFulfilled>=match[3]) then return end
-+        local a,b
-+        if validName(o.text) then a,b=o.text:match("(%d+)%s*/%s*(%d+)%s*$") end
-+        if a and (tonumber(b)~=match[3] or (tonumber(a)>=match[3])~=o.finished) then return end
-+        seenLive[k]=true
-+    end
-+    local fresh=safe(info,i)
-+    if count~=#live or not sameOwner() or type(fresh)~="table" or not plain(fresh)
-+        or field(fresh,"questID")~=q or field(fresh,"title")~=fact[1]
-+        or field(fresh,"isHeader")~=false or field(fresh,"isHidden")~=false or field(fresh,"isTask")~=false
-+        or not plain(fresh.questLogIndex) or fresh.questLogIndex~=nil and fresh.questLogIndex~=i then return end
-+    local missing={}
-+    for _,r in ipairs(catalog) do
-+        if not seenLive[r[1]..":"..r[2]] then missing[#missing+1]=r end
-+    end
-+    if #missing==#signed-count then return missing end
-+end
-+local function readObjectives(q,data,held,shopFacts,estimateMissing)
-     local catalog=data and data[10] or {}
-     local db=AT.NQTDB
-     local heal=healingWork[q]
-@@ -439,7 +531,12 @@
-             add(interaction and 3 or kind,interaction and 0 or id or 0,amount,remaining,
-                 not interaction and shopItem or nil)
-         end
--        return out,live,completeMix and ordinal[1]==#byKind[1] and ordinal[2]==#byKind[2] and ordinal[3]==#byKind[3]
-+        local missing=estimateMissing and AT.GetLevelGuideMissingTypedWork(q,data,live)
-+        if missing then
-+            for _,r in ipairs(missing) do add(r[1],r[2],r[3],r[3]) end
-+            completeMix=false
-+        end
-+        return out,live,completeMix and ordinal[1]==#byKind[1] and ordinal[2]==#byKind[2] and ordinal[3]==#byKind[3],not not missing
-     end
-     for _,r in ipairs(catalog) do
-         local scripted=r[1]==1 and safe(AT.IsScriptedQuestObjective,q,{type="monster",npcID=r[2]})
-@@ -1583,7 +1680,8 @@
-         and db and db.VendorObjectives and db.VendorObjectives[q]
-     local stock,shopping=shopFacts and {} or nil,shopFacts and {} or nil
-     local shopTypes,shopUnits=0,0
--    local objectives,live,completeMix=readObjectives(q,data,info.held,shopFacts)
-+    local objectives,live,completeMix,workEstimateIncomplete=readObjectives(q,data,info.held,shopFacts,
-+        info.status=="In log" and info.workEstimateAuthorized==true)
-     local splitProgress
-     if info.held and info.status=="In log" then splitProgress=splitDungeonProgress(q,data,live) end
-     for _,ob in ipairs(objectives) do
-@@ -1648,6 +1746,7 @@
-     if noPayout then relative=0 end
-     return {kind=category,remainingKind=remainingKind,work=work,potential=relative,exactXP=apiXP,
-         levelingNoPayout=noPayout or nil,
-+        workEstimateIncomplete=info.status=="In log" and workEstimateIncomplete or nil,
-         lowRate=slowest,lootEvidence=lootEvidence,unknown=unknown>0,kills=kills,items=items,level=qLevel,vendorItems=shopTypes,vendorVisits=visits,
-         journeySplitDungeonProgress=splitProgress}
- end
-@@ -6266,6 +6365,8 @@
-                         and validName(namedPoint.catalogActor) and positive(namedPoint.catalogEntity))
-                         or q==WATER_POUCH_REPEAT or zeroXPRepeat or (d and d[7]==0)
-                     local score=AT.ScoreLevelGuideQuest(q,d,level,size,{held=h~=nil,status=status,level=qLevel,
-+                        workEstimateAuthorized=h~=nil and listedQuestIDs[q]==true and not (hiddenQuestIDs[q] or retired[q] or failed
-+                            or field(fieldPoints.duplicateListedQuestIDs,q)) and not (pending[q] or blockedStarts[q]),
-                         shopMap=(h or liveOffer) and p.kind=="zone" and p.map or nil,shopSide=side,
-                         dialogueXP=not h and liveOffer and q==openRewardID and currentArea and rawCurrent
-                             and live[q] and live[q][currentArea.id] and openRewardXP or nil,
-@@ -21083,6 +21184,7 @@
-             row.icon:SetTexture(q.kind=="kill" and "Interface\\Icons\\INV_Sword_04" or q.kind=="collect" and "Interface\\Icons\\INV_Misc_Bag_10" or GUIDE_BOOK)
-             row.name:SetText((q.verifiedLevel and ("[%d] "):format(q.level) or "")..q.name)
-             row.detail:SetText((caption[q.kind] or "Quest")..rateLine(q)..
-+                (q.workEstimateIncomplete and "  |  Some objective progress unread" or "")..
-                 (q.journeyFailed and "  |  Quest failed" or q.waitingForSpace and (q.waitingForSpace=="unknown" and "  |  Quest-log space unknown" or q.waitingForSpace=="batch" and "  |  Later pickup" or "  |  Quest log full") or q.min>result.level and ("  |  Requires level "..q.min) or q.held and q.lowXP and "  |  In log: not an XP recommendation" or not q.fits and "  |  Outside leveling band" or ""))
-             local g=q.giver
-             local heldTrack=not q.dungeonRepeatCycle and heldTrackState(q) or nil
-diff --git a/NQT/LevelGuideData.lua b/NQT/LevelGuideData.lua
---- a/NQT/LevelGuideData.lua
-+++ b/NQT/LevelGuideData.lua
-@@ -6185,3 +6185,481 @@
-  [100361]={10,60,17,0,"aa2aaaaa4e0ab3b2",0,1.0,0,"You're Hired!",{{3,0,3}}},
-  [100363]={10,60,17,0,"aa2aaaaa4e0ab3b2",0,1.0,0,"Special Deliveries",{{3,0,3}}},
- }
-+
-+-- Exact complete typed objective identities, common to Efficient Games captured
-+-- Forever 1.60.1.71542 (6815dd40; SHA256 b0e0d39c26ef8f881fcf9f5e44e9c7a545f2c8b42d620de6ca138d38f2df2979)
-+-- and 1.60.1.71619 (b568b4e5dc087055aeacd01fd5c19446f303ce61;
-+-- SHA256 5b32eae7295cf5137219e37ebd1d94b509647ca7ebfc9d0a90ed4f3936903935).
-+-- CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
-+-- https://github.com/JIVESCORP/eg-link-output-wowf/tree/main/data/wowf/1.60.1.71619
-+-- Work estimate only for exact currently held quests with positively identified
-+-- partial native rows. Never used as proof of progress/ready, route, or new offer.
-+AT.ForeverLevelGuideTypedWorkBoth={
-+ [12]={"The People's Militia",9,12,40,"ffffffffffffffff",{{1,95,15,379994},{1,504,15,379993}}},
-+ [13]={"The People's Militia",9,14,40,"ffffffffffffffff",{{1,589,15,380900},{1,590,15,380901}}},
-+ [14]={"The People's Militia",9,17,40,"ffffffffffffffff",{{1,121,5,379979},{1,122,15,379978},{1,449,5,379980}}},
-+ [38]={"Westfall Stew",9,13,40,"ffffffffffffffff",{{2,729,3,380058},{2,730,3,380059},{2,731,3,380060},{2,732,3,380061}}},
-+ [52]={"Protect the Frontier",7,10,12,"ffffffffffffffff",{{1,118,8,379963},{1,822,5,379964}}},
-+ [55]={"Morbent Fel",20,32,10,"ffffffffffffffff",{{1,1200,1,381322},{2,7297,1,381323}}},
-+ [92]={"Redridge Goulash",15,18,44,"ffffffffffffffff",{{2,1080,5,380897},{2,1081,5,380898},{2,2296,5,380896}}},
-+ [101]={"The Totem of Infliction",18,25,10,"ffffffffffffffff",{{2,1129,10,381501},{2,1130,5,381502},{2,2378,10,381503}}},
-+ [116]={"Dry Times",12,15,44,"ffffffffffffffff",{{2,1262,1,380668},{2,1939,1,380671},{2,1941,1,380669},{2,1942,1,380670}}},
-+ [124]={"A Baying of Gnolls",15,20,44,"ffffffffffffffff",{{1,426,10,380097},{1,430,8,380098}}},
-+ [152]={"The Coast Isn't Clear",10,19,40,"ffffffffffffffff",{{1,126,7,380064},{1,127,7,380066},{1,171,7,380065},{1,517,7,380067}}},
-+ [202]={"Colonel Kurzen",30,40,33,"ffffffffffffffff",{{1,939,6,380024},{1,978,4,380025},{2,3615,1,380026}}},
-+ [204]={"Bad Medicine",30,34,33,"ffffffffffffffff",{{2,2633,7,381028},{2,2634,1,381029}}},
-+ [207]={"Kurzen's Mystery",30,38,33,"ffffffffffffffff",{{2,2005,1,379938},{2,2006,1,379939},{2,2007,1,379940},{2,2008,1,379941}}},
-+ [216]={"Between a Rock and a Thistlefur",21,24,331,"ffffffffffffffff",{{1,3924,12,380073},{1,3925,12,380072}}},
-+ [222]={"Worgen in the Woods",23,31,10,"ffffffffffffffff",{{1,206,8,380032},{1,920,8,380033}}},
-+ [224]={"In Defense of the King's Lands",10,12,38,"ffffffffffffffff",{{1,1161,10,380081},{1,1162,10,380082}}},
-+ [255]={"Mercenaries",15,19,38,"ffffffffffffffff",{{1,1178,4,380214},{1,1179,4,380216},{1,1180,4,380215}}},
-+ [276]={"Tramping Paws",20,21,11,"ffffffffffffffff",{{1,1007,15,381273},{1,1008,10,381274}}},
-+ [279]={"Claws from the Deep",20,22,11,"ffffffffffffffff",{{1,1024,12,380137},{2,3618,1,380138}}},
-+ [294]={"Ormer's Revenge",22,24,11,"ffffffffffffffff",{{1,1020,10,379954},{1,1021,10,379955}}},
-+ [299]={"Uncovering the Past",22,27,11,"ffffffffffffffff",{{2,2658,1,380084},{2,2659,1,380085},{2,2660,1,380086},{2,2661,1,380087}}},
-+ [303]={"The Dark Iron War",22,30,11,"ffffffffffffffff",{{1,1051,15,380150},{1,1052,5,380152},{1,1053,5,380151},{1,1054,5,380153}}},
-+ [317]={"Stocking Jetsteam",2,6,1,"ffffffffffffffff",{{2,769,4,380195},{2,6952,2,380196}}},
-+ [335]={"A Noble Brew",25,30,1519,"ffffffffffffffff",{{2,2779,1,380170},{2,2784,1,380171}}},
-+ [338]={"The Green Hills of Stranglethorn",30,40,33,"ffffffffffffffff",{{2,2756,1,380372},{2,2757,1,380373},{2,2758,1,380374},{2,2759,1,380375}}},
-+ [339]={"Chapter I",30,40,33,"ffffffffffffffff",{{2,2725,1,381181},{2,2728,1,381182},{2,2730,1,381183},{2,2732,1,381184}}},
-+ [340]={"Chapter II",30,40,33,"ffffffffffffffff",{{2,2734,1,380337},{2,2735,1,380338},{2,2738,1,380339},{2,2740,1,380340}}},
-+ [341]={"Chapter III",30,40,33,"ffffffffffffffff",{{2,2742,1,380068},{2,2744,1,380069},{2,2745,1,380070},{2,2748,1,380071}}},
-+ [342]={"Chapter IV",30,40,33,"ffffffffffffffff",{{2,2749,1,380378},{2,2750,1,380379},{2,2751,1,380380}}},
-+ [364]={"The Mindless Ones",1,2,154,"ffffffffffffffff",{{1,1501,8,380328},{1,1502,8,380329}}},
-+ [370]={"At War With The Scarlet Crusade",5,9,85,"ffffffffffffffff",{{1,1536,3,381102},{1,1537,3,381101},{1,1662,1,381100}}},
-+ [371]={"At War With The Scarlet Crusade",5,10,85,"ffffffffffffffff",{{1,1538,5,380301},{1,1664,1,380300}}},
-+ [385]={"Crocolisk Hunting",10,15,38,"ffffffffffffffff",{{2,2924,5,380167},{2,2925,6,380168}}},
-+ [387]={"Quell the Uprising",22,26,717,"ffffffffffffffff",{{1,1706,10,380237},{1,1711,8,380238},{1,1715,8,380239}}},
-+ [408]={"The Family Crypt",7,13,85,"ffffffffffffffff",{{1,1530,8,380399},{1,1534,8,380398},{2,3082,1,380400}}},
-+ [412]={"Operation Recombobulation",7,10,1,"ffffffffffffffff",{{2,3083,8,380190},{2,3084,8,380191}}},
-+ [418]={"Thelsamar Blood Sausages",7,11,38,"ffffffffffffffff",{{2,3172,3,380291},{2,3173,3,380292},{2,3174,3,380293}}},
-+ [451]={"A Recipe For Death",9,18,130,"ffffffffffffffff",{{2,3256,6,380355},{2,3257,6,380356},{2,3258,1,380357}}},
-+ [456]={"The Balance of Nature",1,2,188,"ffffffffffffffff",{{1,1984,4,380161},{1,2031,7,380160}}},
-+ [488]={"Zenn's Bidding",4,5,141,"ffffffffffffffff",{{2,3409,3,380604},{2,3411,3,380605},{2,3412,3,380606}}},
-+ [515]={"Elixir of Agony",24,30,267,"ffffffffffffffff",{{2,3388,1,380393},{2,3508,1,380392},{2,3509,5,380394},{2,3510,5,380395}}},
-+ [516]={"Beren's Peril",16,21,130,"ffffffffffffffff",{{1,1973,6,381239},{1,1974,6,381238}}},
-+ [540]={"Preserving Knowledge",20,38,267,"ffffffffffffffff",{{2,3658,5,381243},{2,3659,1,381244}}},
-+ [545]={"Dalaran Patrols",30,35,36,"ffffffffffffffff",{{1,2358,6,381285},{1,2359,8,381286}}},
-+ [564]={"Costly Menace",30,34,267,"ffffffffffffffff",{{1,2406,8,381288},{1,2407,10,381289}}},
-+ [565]={"Bartolo's Yeti Fur Cloak",29,34,267,"ffffffffffffffff",{{2,2321,1,380659},{2,2997,1,380658},{2,3719,1,380660},{2,3720,10,380661}}},
-+ [569]={"The Defense of Grom'gol",33,37,33,"ffffffffffffffff",{{1,1142,10,380425},{1,1144,5,380426}}},
-+ [574]={"Special Forces",30,38,33,"ffffffffffffffff",{{1,938,10,380584},{1,941,6,380585}}},
-+ [585]={"Speaking with Nezzliok",30,40,33,"ffffffffffffffff",{{2,3906,1,380675},{2,3907,1,380676},{2,3908,1,380677}}},
-+ [604]={"The Bloodsail Buccaneers",37,43,33,"ffffffffffffffff",{{1,1563,10,381235},{2,3920,1,381236},{2,3921,1,381237}}},
-+ [608]={"The Bloodsail Buccaneers",37,45,33,"ffffffffffffffff",{{1,2546,1,381013},{1,2548,1,381012},{1,2550,1,381011}}},
-+ [609]={"Voodoo Dues",30,44,33,"ffffffffffffffff",{{2,3924,1,380313},{2,3925,1,380314},{2,3926,1,380315}}},
-+ [651]={"Stones of Binding",30,38,45,"ffffffffffffffff",{{2,4483,1,380408},{2,4484,1,380409},{2,4485,1,380410}}},
-+ [654]={"Tanaris Field Sampling",38,46,440,"ffffffffffffffff",{{2,8523,1,380424},{2,9438,8,380423},{2,9440,8,380421},{2,9441,8,380422}}},
-+ [679]={"Call to Arms",30,40,45,"ffffffffffffffff",{{1,2570,15,380193},{1,2571,10,380194}}},
-+ [685]={"WANTED: Otto and Falconcrest",30,40,45,"ffffffffffffffff",{{2,4516,1,380222},{2,4517,1,380223}}},
-+ [691]={"Worth Its Weight in Gold",30,36,45,"ffffffffffffffff",{{2,4503,10,381169},{2,4522,4,381170},{2,5040,1,381171}}},
-+ [696]={"Attack on the Tower",30,39,45,"ffffffffffffffff",{{2,4530,1,380991},{2,4531,1,380992},{2,4532,1,380993}}},
-+ [715]={"Liquid Stone",35,37,3,"ffffffffffffffff",{{2,929,1,380859},{2,3823,1,380860}}},
-+ [735]={"The Star, the Hand and the Heart",30,44,3,"55155555b1354c4d",{{2,4641,1,380842},{2,4644,1,380843},{2,4646,1,380841}}},
-+ [739]={"Murdaloc",30,42,3,"ffffffffffffffff",{{1,2893,12,381263},{1,2945,1,381262}}},
-+ [764]={"The Venture Co.",5,10,215,"ffffffffffffffff",{{1,2978,14,381276},{1,2979,6,381277}}},
-+ [821]={"Chen's Empty Keg",11,15,17,"ffffffffffffffff",{{2,4893,5,381056},{2,4894,5,381057},{2,4895,1,381058}}},
-+ [878]={"Tribes at War",14,21,17,"ffffffffffffffff",{{1,3260,6,381146},{1,3261,12,381147},{1,3263,12,381148}}},
-+ [887]={"Southsea Freebooters",9,14,17,"ffffffffffffffff",{{1,3381,12,380506},{1,3382,6,380507}}},
-+ [914]={"Leaders of the Fang",10,22,718,"ffffffffffffffff",{{2,9738,1,381454},{2,9739,1,381455},{2,9740,1,381456},{2,9741,1,381457}}},
-+ [943]={"The Absent Minded Prospector",15,24,11,"ffffffffffffffff",{{2,5233,1,381313},{2,5234,1,381314}}},
-+ [947]={"Cave Mushrooms",12,17,148,"ffffffffffffffff",{{2,5270,1,381215},{2,5271,5,381214}}},
-+ [982]={"Deep Ocean, Vast Sea",13,17,148,"ffffffffffffffff",{{2,12191,1,381026},{2,12192,1,381027}}},
-+ [1012]={"Insane Druids",24,32,331,"ffffffffffffffff",{{1,3940,1,380838},{1,3941,1,380839},{1,3942,1,380840}}},
-+ [1025]={"An Aggressive Defense",18,24,331,"ffffffffffffffff",{{1,3743,12,381360},{1,3746,1,381357},{1,3749,2,381358},{1,3750,10,381359}}},
-+ [1046]={"Raene's Cleansing",18,30,331,"ffffffffffffffff",{{2,5388,1,381232},{2,5462,1,381233}}},
-+ [1053]={"In the Name of the Light",34,40,796,"ffffffffffffffff",{{1,3974,1,380895},{1,3975,1,380894},{1,3976,1,380893},{1,3977,1,380892}}},
-+ [1057]={"Reclaiming the Charred Vale",20,27,406,"ffffffffffffffff",{{1,4022,6,380954},{1,4023,6,380957},{1,4024,6,380956},{1,4025,6,380955}}},
-+ [1068]={"Shredding Machines",13,23,406,"ffffffffffffffff",{{1,4073,1,380756},{1,4074,1,380757}}},
-+ [1071]={"A Gnome's Respite",17,21,406,"ffffffffffffffff",{{1,3989,10,381580},{1,3991,10,381581}}},
-+ [1147]={"The Swarm Grows",29,35,400,"ffffffffffffffff",{{1,4130,5,381032},{1,4131,5,381034},{1,4133,5,381033}}},
-+ [1175]={"A Bump in the Road",28,33,400,"ffffffffffffffff",{{1,4147,10,380708},{1,4150,6,380710},{1,4151,10,380709}}},
-+ [1193]={"A Broken Trap",56,60,2557,"ffffffffffffffff",{{2,3829,1,381119},{2,15994,1,381118}}},
-+ [1396]={"Encroaching Wildlife",30,37,8,"ffffffffffffffff",{{1,767,10,381449},{1,858,10,381448},{1,1084,8,381447}}},
-+ [1435]={"The Burning of Spirits",25,33,405,"ffffffffffffffff",{{2,6435,15,381498},{2,6436,1,381497}}},
-+ [1459]={"Reagents for Reclaimers Inc.",30,35,405,"ffffffffffffffff",{{2,6248,7,381610},{2,6249,3,381611}}},
-+ [1487]={"Deviate Eradication",15,21,718,"ffffffffffffffff",{{1,3636,7,381389},{1,5056,7,381392},{1,5755,7,381390},{1,5761,7,381391}}},
-+ [1690]={"Wastewander Justice",40,43,440,"ffffffffffffffff",{{1,5616,10,381804},{1,5618,10,381803}}},
-+ [2038]={"Bingles' Missing Supplies",12,15,38,"ffffffffffffffff",{{2,7343,1,381902},{2,7345,1,381903},{2,7346,1,381904},{2,7376,1,381905}}},
-+ [2098]={"Gyromast's Retrieval",14,20,148,"ffffffffffffffff",{{2,7498,1,381893},{2,7499,1,381894},{2,7500,1,381895}}},
-+ [2201]={"Find the Gems",37,43,1517,"55155555b1354c4d",{{2,7669,1,381790},{2,7670,1,381791},{2,7671,1,381792}}},
-+ [2339]={"Find the Gems and Power Source",37,44,1517,"ffffffffffffffff",{{2,7669,1,382022},{2,7670,1,382023},{2,7671,1,382024},{2,7672,1,382025}}},
-+ [2418]={"Power Stones",30,36,1517,"ffffffffffffffff",{{2,8009,8,382055},{2,8052,8,382056}}},
-+ [2500]={"Badlands Reagent Run",36,39,38,"ffffffffffffffff",{{2,7846,10,381646},{2,7847,5,381645},{2,7848,5,381647}}},
-+ [2581]={"Snickerfang Jowls",45,50,4,"ffffffffffffffff",{{2,8391,3,380474},{2,8392,2,380475},{2,8393,1,380476}}},
-+ [2582]={"Rage of Ages",45,50,4,"ffffffffffffffff",{{2,8391,3,380601},{2,8392,2,380602},{2,8393,1,380603}}},
-+ [2583]={"A Boar's Vitality",45,50,4,"ffffffffffffffff",{{2,8392,3,380801},{2,8393,2,380802},{2,8394,1,380803}}},
-+ [2585]={"The Decisive Striker",45,50,4,"ffffffffffffffff",{{2,8392,1,381018},{2,8393,3,381016},{2,8396,2,381017}}},
-+ [2586]={"Salt of the Scorpok",45,50,4,"ffffffffffffffff",{{2,8392,1,380230},{2,8393,3,380228},{2,8396,2,380229}}},
-+ [2601]={"The Basilisk's Bite",45,50,4,"ffffffffffffffff",{{2,8394,10,380349},{2,8396,2,380350}}},
-+ [2603]={"Vulture's Vigor",45,50,4,"ffffffffffffffff",{{2,8391,2,380556},{2,8396,10,380555}}},
-+ [2746]={"Items of Some Consequence",16,31,1519,"ffffffffffffffff",{{2,4306,3,381799},{2,8683,2,381800}}},
-+ [2841]={"Rig Wars",25,35,133,"ffffffffffffffff",{{2,9153,1,381898},{2,9299,1,381899}}},
-+ [2877]={"Skulk Rock Clean-up",40,48,47,"ffffffffffffffff",{{1,2655,10,382043},{1,2656,10,382044}}},
-+ [2970]={"Doling Justice",38,47,357,"ffffffffffffffff",{{1,7725,10,382136},{1,7726,12,382135},{1,7727,6,382137}}},
-+ [2980]={"The Ogres of Feralas",38,44,357,"ffffffffffffffff",{{1,5234,5,382324},{1,5236,10,382322},{1,5240,10,382323}}},
-+ [2982]={"The High Wilderness",39,44,357,"ffffffffffffffff",{{1,5232,8,382244},{1,5236,8,382243},{1,5240,8,382242}}},
-+ [2987]={"Gordunni Cobalt",38,43,357,"ffffffffffffffff",{{2,9463,12,382175},{2,9466,1,382176}}},
-+ [3063]={"Vengeance on the Northspring",45,50,357,"ffffffffffffffff",{{1,5362,4,381715},{1,5363,4,381716},{1,5364,4,381717},{1,5366,4,381718}}},
-+ [3126]={"Treant Muisek",40,50,357,"ffffffffffffffff",{{2,9593,3,381836},{2,9606,1,381837}}},
-+ [3127]={"Mountain Giant Muisek",40,50,357,"ffffffffffffffff",{{2,9597,7,382238},{2,9621,1,382239}}},
-+ [3161]={"Gahz'ridian",43,48,440,"ffffffffffffffff",{{2,8443,30,382197},{2,9978,1,382198}}},
-+ [3361]={"A Refugee's Quandary",3,3,132,"ffffffffffffffff",{{2,10438,1,382442},{2,16313,1,382443},{2,16314,1,382444}}},
-+ [3362]={"Thistleshrub Valley",45,50,440,"ffffffffffffffff",{{1,5485,8,382384},{1,5490,8,382383}}},
-+ [3374]={"The Essence of Eranikus",48,55,8,"ffffffffffffffff",{{2,10455,1,382554},{2,10589,1,382553}}},
-+ [3375]={"Replacement Phial",37,42,1517,"ffffffffffffffff",{{2,1708,1,382843},{2,3827,1,382841},{2,3857,1,382842}}},
-+ [3505]={"Betrayed",44,53,16,"aa2aaaaa4e0ab3b2",{{1,6198,6,382401},{1,6199,6,382400}}},
-+ [3517]={"Stealing Knowledge",45,52,16,"ffffffffffffffff",{{2,10538,1,382150},{2,10539,1,382151},{2,10540,1,382152},{2,10541,1,382153}}},
-+ [3527]={"The Prophecy of Mosh'aru",40,47,1176,"ffffffffffffffff",{{2,10660,1,382458},{2,10661,1,382459}}},
-+ [3568]={"Seeping Corruption",45,52,1497,"ffffffffffffffff",{{2,10691,1,382403},{2,10692,1,382404},{2,10693,1,382405},{2,10694,1,382406}}},
-+ [3601]={"Kim'jael Indeed!",47,53,16,"ffffffffffffffff",{{2,10715,1,382704},{2,10717,1,382703},{2,10718,1,382706},{2,10722,1,382705}}},
-+ [3823]={"Extinguish the Firegut",48,52,46,"ffffffffffffffff",{{1,7033,7,382948},{1,7034,15,382947},{1,7035,7,382949}}},
-+ [3907]={"Disharmony of Fire",48,56,1584,"ffffffffffffffff",{{1,9017,1,383196},{2,11126,1,383197}}},
-+ [4063]={"The Rise of the Machines",52,58,1584,"ffffffffffffffff",{{2,11268,1,383356},{2,11269,10,383357}}},
-+ [4081]={"KILL ON SIGHT: Dark Iron Dwarves",48,52,1584,"ffffffffffffffff",{{1,8890,10,381530},{1,8891,15,381529},{1,8892,5,381531}}},
-+ [4082]={"KILL ON SIGHT: High Ranking Dark Iron Officials",50,54,1584,"ffffffffffffffff",{{1,8893,10,381021},{1,8894,10,381020},{1,8895,10,381022}}},
-+ [4083]={"The Spectral Chalice",40,55,1584,"ffffffffffffffff",{{2,3577,20,381039},{2,6037,10,381040},{2,7910,2,381038}}},
-+ [4120]={"The Strength of Corruption",47,52,357,"ffffffffffffffff",{{1,8957,12,381344},{1,8961,12,381345}}},
-+ [4146]={"Zapper Fuel",47,52,490,"ffffffffffffffff",{{2,11318,5,383374},{2,11319,1,383373}}},
-+ [4182]={"Dragonkin Menace",48,54,46,"ffffffffffffffff",{{1,7040,10,383328},{1,7041,4,383330},{1,7044,1,383329},{1,7047,15,383327}}},
-+ [4201]={"The Love Potion",50,54,1584,"ffffffffffffffff",{{2,8846,4,383264},{2,11405,10,383265},{2,11413,1,383266}}},
-+ [4284]={"Crystals of Power",47,53,490,"ffffffffffffffff",{{2,11184,7,383625},{2,11185,7,383624},{2,11186,7,383622},{2,11188,7,383623}}},
-+ [4381]={"Crystal Restore",47,53,490,"ffffffffffffffff",{{2,11185,10,383632},{2,11188,10,383631}}},
-+ [4382]={"Crystal Force",47,53,490,"ffffffffffffffff",{{2,11184,10,383703},{2,11185,10,383702}}},
-+ [4383]={"Crystal Ward",47,53,490,"ffffffffffffffff",{{2,11185,10,383402},{2,11186,10,383401}}},
-+ [4384]={"Crystal Yield",47,53,490,"ffffffffffffffff",{{2,11184,10,383308},{2,11186,10,383307}}},
-+ [4385]={"Crystal Charge",47,53,490,"ffffffffffffffff",{{2,11186,10,383309},{2,11188,10,383310}}},
-+ [4386]={"Crystal Spire",47,53,490,"ffffffffffffffff",{{2,11184,10,383657},{2,11188,10,383658}}},
-+ [4449]={"Caught!",43,45,51,"ffffffffffffffff",{{1,5839,8,382715},{2,4306,15,382716}}},
-+ [4450]={"Ledger from Tanaris",43,46,51,"ffffffffffffffff",{{2,11723,1,382103},{2,11724,1,382102},{2,11725,20,382101},{2,11727,1,382100}}},
-+ [4512]={"A Little Slime Goes a Long Way",48,52,1537,"ffffffffffffffff",{{2,11947,6,382736},{2,11949,6,382737}}},
-+ [4521]={"Wild Guardians",52,56,361,"ffffffffffffffff",{{1,7450,15,383566},{1,7451,15,383565}}},
-+ [4735]={"Egg Collection",57,60,1583,"ffffffffffffffff",{{2,12241,8,383403},{2,12287,1,383404}}},
-+ [4742]={"Seal of Ascension",57,60,1583,"ffffffffffffffff",{{2,12219,1,383552},{2,12335,1,383550},{2,12336,1,383549},{2,12337,1,383551}}},
-+ [4971]={"A Matter of Time",53,56,28,"ffffffffffffffff",{{1,10717,15,382090},{2,12627,1,382091}}},
-+ [5065]={"The Lost Tablets of Mosh'aru",40,58,139,"ffffffffffffffff",{{2,12411,1,382707},{2,12412,1,382708}}},
-+ [5082]={"Threat of the Winterfall",52,56,618,"ffffffffffffffff",{{1,7440,8,382646},{1,7441,8,382647},{1,7442,8,382645}}},
-+ [5098]={"All Along the Watchtowers",50,56,28,"ffffffffffffffff",{{1,10902,1,382816},{1,10903,1,382817},{1,10904,1,382818},{1,10905,1,382819}}},
-+ [5124]={"Fiery Plate Gauntlets",55,60,618,"ffffffffffffffff",{{2,7078,2,382418},{2,7910,4,382419},{2,12655,6,382417},{2,12812,1,382416}}},
-+ [5127]={"The Demon Forge",55,60,1583,"ffffffffffffffff",{{2,12806,1,382241},{2,12847,1,382240}}},
-+ [5151]={"Hypercapacitor Gizmo",24,30,400,"ffffffffffffffff",{{2,12942,1,382529},{2,12946,1,382530}}},
-+ [5155]={"Forces of Jaedenar",48,51,361,"ffffffffffffffff",{{1,7112,6,382598},{1,7113,4,382596},{1,7115,6,382597},{1,7125,4,382595}}},
-+ [5166]={"Breastplate of the Chromatic Flight",57,60,28,"ffffffffffffffff",{{2,12607,10,382743},{2,12735,10,382745},{2,12871,1,382742},{2,12938,10,382744}}},
-+ [5167]={"Legplates of the Chromatic Defier",57,60,28,"ffffffffffffffff",{{2,12607,10,382615},{2,12753,5,382617},{2,12871,1,382614},{2,12938,10,382616}}},
-+ [5168]={"Heroes of Darrowshire",50,56,139,"ffffffffffffffff",{{2,12954,1,382657},{2,12955,1,382658}}},
-+ [5216]={"Target: Felstone Field",50,53,28,"ffffffffffffffff",{{2,13186,1,382377},{2,13194,1,382376}}},
-+ [5229]={"Target: Felstone Field",50,53,28,"ffffffffffffffff",{{2,13186,1,382625},{2,13194,1,382624}}},
-+ [5231]={"Target: Dalson's Tears",50,55,28,"ffffffffffffffff",{{2,13187,1,382687},{2,13195,1,382686}}},
-+ [5247]={"Fragments of the Past",53,57,139,"ffffffffffffffff",{{2,11562,5,383397},{2,12655,1,383396},{2,16973,1,383398}}},
-+ [5341]={"Barov Family Fortune",52,60,2057,"ffffffffffffffff",{{2,13448,1,381669},{2,13450,1,381670},{2,13451,1,381671},{2,13471,1,381668}}},
-+ [5518]={"The Gordok Ogre Suit",56,60,2557,"ffffffffffffffff",{{2,8170,8,381691},{2,14048,4,381690},{2,14341,2,381692},{2,18240,1,381693}}},
-+ [5535]={"Spiritual Unrest",45,47,16,"ffffffffffffffff",{{1,6116,6,382694},{1,6117,6,382695}}},
-+ [5536]={"A Land Filled with Hatred",45,47,16,"ffffffffffffffff",{{1,6125,6,383189},{1,6126,2,383190},{1,6127,2,383191}}},
-+ [5542]={"Demon Dogs",52,56,139,"ffffffffffffffff",{{1,8596,20,383333},{1,8597,5,383334},{1,8598,5,383335}}},
-+ [5561]={"Kodo Roundup",30,34,405,"ffffffffffffffff",{{1,11627,5,383304},{2,13892,1,383305}}},
-+ [5581]={"Portals of the Legion",32,38,405,"ffffffffffffffff",{{1,11937,6,383165},{2,14547,1,383166}}},
-+ [5728]={"Hidden Enemies",9,16,2437,"ffffffffffffffff",{{1,11518,1,383651},{1,11519,1,383650}}},
-+ [5863]={"The Dunemaul Compound",44,49,440,"ffffffffffffffff",{{1,5472,10,383580},{1,5474,10,383579},{1,12046,1,383581}}},
-+ [5901]={"A Plague Upon Thee",48,55,85,"ffffffffffffffff",{{2,15042,1,382894},{2,15043,100,382895}}},
-+ [6004]={"Unfinished Business",50,56,28,"ffffffffffffffff",{{1,1826,2,383903},{1,1831,2,383902},{1,1833,2,383904},{1,10605,2,383901}}},
-+ [6026]={"That's Asking A Lot",54,58,139,"ffffffffffffffff",{{2,10560,8,383648},{2,10562,8,383647},{2,11128,1,383646},{2,12359,2,383645}}},
-+ [6042]={"Un-Life's Little Annoyances",54,58,139,"ffffffffffffffff",{{1,8601,20,383508},{1,8602,10,383509}}},
-+ [6133]={"The Ranger Lord's Behest",54,60,139,"ffffffffffffffff",{{1,8563,8,381852},{1,8564,8,381851},{1,8565,8,381850},{2,15847,1,381853}}},
-+ [6134]={"Ghost-o-plasm Round Up",34,39,405,"ffffffffffffffff",{{2,15848,1,382286},{2,15849,8,382287}}},
-+ [6161]={"Claim Rackmore's Treasure!",30,36,405,"ffffffffffffffff",{{2,15878,1,383684},{2,15881,1,383685}}},
-+ [6543]={"The Warsong Reports",17,19,17,"ffffffffffffffff",{{2,16763,1,383642},{2,16764,1,383641},{2,16765,1,383643}}},
-+ [6548]={"Avenge My Village",12,18,406,"ffffffffffffffff",{{1,11910,8,383734},{1,11911,6,383735}}},
-+ [6626]={"A Host of Evil",28,35,722,"ffffffffffffffff",{{1,7872,8,382349},{1,7873,8,382347},{1,7874,8,382348}}},
-+ [7029]={"Vyletongue Corruption",41,47,2100,"ffffffffffffffff",{{1,13696,8,383835},{2,17696,1,383836}}},
-+ [7302]={"Fallen Sky Lords",51,60,2597,"ffffffffffffffff",{{1,14026,1,382722},{1,14027,1,382724},{1,14028,1,382723}}},
-+ [7483]={"Libram of Rapidity",54,60,2557,"ffffffffffffffff",{{2,12938,2,382196},{2,14344,2,382195},{2,18332,1,382193},{2,18335,1,382194}}},
-+ [7484]={"Libram of Focus",54,60,2557,"ffffffffffffffff",{{2,12753,2,383042},{2,14344,4,383041},{2,18333,1,383039},{2,18335,1,383040}}},
-+ [7485]={"Libram of Protection",54,60,2557,"ffffffffffffffff",{{2,12735,1,383694},{2,14344,2,383693},{2,18334,1,383691},{2,18335,1,383692}}},
-+ [7728]={"STOLEN: Smithing Tuyere and Lookout's Spyglass",45,48,51,"ffffffffffffffff",{{2,18959,1,384090},{2,18960,1,384091}}},
-+ [7729]={"JOB OPPORTUNITY: Culling the Competition",45,48,51,"ffffffffffffffff",{{1,5844,15,384123},{1,5846,15,384122}}},
-+ [7828]={"Stalking the Stalkers",44,48,47,"ffffffffffffffff",{{1,2925,15,384061},{1,2926,15,384060}}},
-+ [7841]={"Message to the Wildhammer",44,48,47,"ffffffffffffffff",{{1,2691,15,384235},{1,2692,15,384234},{1,2693,15,384237},{1,2694,15,384236}}},
-+ [7862]={"Job Opening: Guard Captain of Revantusk Village",46,51,47,"ffffffffffffffff",{{1,2643,20,384012},{1,2645,20,384013},{1,2646,20,384014},{1,2647,20,384015}}},
-+ [7961]={"Waskily Wabbits!",1,1,9,"ffffffffffffffff",{{1,14886,60,382766},{1,16479,60,382765}}},
-+ [8120]={"The Battle for Arathi Basin!",50,55,3358,"ffffffffffffffff",{{1,15001,1,383504},{1,15002,1,383503},{1,15004,1,383502},{1,15005,1,383501}}},
-+ [8278]={"Noggle's Last Hope",54,57,1377,"ffffffffffffffff",{{2,20374,3,382563},{2,20375,3,382562},{2,20377,3,382564}}},
-+ [8279]={"The Twilight Lexicon",54,60,1377,"ffffffffffffffff",{{2,20394,1,382074},{2,20395,1,382075},{2,20396,1,382076}}},
-+ [8304]={"Dearest Natalia",58,60,1377,"ffffffffffffffff",{{1,15221,1,382569},{1,15222,1,382570}}},
-+ [8332]={"Dukes of the Council",60,60,1377,"ffffffffffffffff",{{2,14344,1,382006},{2,20513,3,382007}}},
-+ [8366]={"Southsea Shakedown",40,45,440,"ffffffffffffffff",{{1,7855,10,383490},{1,7856,10,383491},{1,7857,10,383492},{1,7858,10,383493}}},
-+ [8367]={"For Great Honor",51,60,1637,"ffffffffffffffff",{{2,20558,3,383511},{2,20559,3,383512},{2,20560,3,383513},{2,274895,3,478931}}},
-+ [8371]={"Concerted Efforts",51,60,1537,"ffffffffffffffff",{{2,20558,3,383774},{2,20559,3,383773},{2,20560,3,383772},{2,274895,3,478925}}},
-+ [8460]={"Timbermaw Ally",45,48,361,"ffffffffffffffff",{{1,7153,6,384028},{1,7154,6,384030},{1,7155,6,384029}}},
-+ [8461]={"Deadwood of the North",45,55,1769,"ffffffffffffffff",{{1,7156,6,384141},{1,7157,6,384142},{1,7158,6,384143}}},
-+ [8464]={"Winterfall Activity",45,58,1769,"ffffffffffffffff",{{1,7438,8,384295},{1,7439,8,384293},{1,7440,8,384294}}},
-+ [8924]={"Hunting for Ectoplasm",58,60,440,"ffffffffffffffff",{{2,21935,12,383824},{2,21936,12,383823},{2,21937,12,383822},{2,21946,1,383825}}},
-+ [8926]={"Just Compensation",58,60,1537,"55155555b1354c4d",{{2,16716,1,383863},{2,16717,1,383864}}},
-+ [8931]={"Just Compensation",58,60,1537,"55155555b1354c4d",{{2,16676,1,384195},{2,16680,1,384194}}},
-+ [8933]={"Just Compensation",58,60,1537,"55155555b1354c4d",{{2,16723,1,383688},{2,16724,1,383689}}},
-+ [8935]={"Just Compensation",58,60,1537,"55155555b1354c4d",{{2,16712,1,384173},{2,16713,1,384172}}},
-+ [8937]={"Just Compensation",58,60,1537,"55155555b1354c4d",{{2,16736,1,384455},{2,16737,1,384456}}},
-+ [8938]={"Just Compensation",58,60,1637,"aa2aaaaa4e0ab3b2",{{2,16676,1,384145},{2,16680,1,384144}}},
-+ [8942]={"Just Compensation",58,60,1637,"aa2aaaaa4e0ab3b2",{{2,16672,1,384086},{2,16673,1,384085}}},
-+ [8947]={"Anthion's Strange Request",58,60,139,"ffffffffffffffff",{{2,11371,3,381479},{2,12810,20,381480},{2,14342,3,381481},{2,15407,4,381482}}},
-+ [8950]={"The Instigator's Enchantment",58,60,2557,"ffffffffffffffff",{{2,14344,8,382013},{2,20520,4,382012},{2,22224,1,382011}}},
-+ [8953]={"Anthion's Parting Words",58,60,1537,"55155555b1354c4d",{{2,16682,1,384064},{2,16687,1,384065},{2,16689,1,384066}}},
-+ [8957]={"Anthion's Parting Words",58,60,1637,"aa2aaaaa4e0ab3b2",{{2,16668,1,384470},{2,16669,1,384471},{2,16670,1,384469}}},
-+ [8961]={"Three Kings of Flame",58,60,25,"ffffffffffffffff",{{2,21987,1,384642},{2,21988,1,384643},{2,22014,1,384645},{2,279415,1,384644}}},
-+ [8990]={"The Right Piece of Lord Valthalak's Amulet",58,60,2557,"ffffffffffffffff",{{1,16097,1,384736},{2,22048,1,384737},{2,22050,1,384738}}},
-+ [8994]={"Final Preparations",58,60,25,"ffffffffffffffff",{{2,13512,1,385079},{2,22138,40,385078}}},
-+ [8995]={"Mea Culpa, Lord Valthalak",58,60,1583,"ffffffffffffffff",{{1,16042,1,384797},{2,22048,1,384798}}},
-+ [8999]={"Saving the Best for Last",58,60,1537,"55155555b1354c4d",{{2,16706,1,384561},{2,16720,1,384560}}},
-+ [9017]={"Anthion's Parting Words",58,60,1637,"aa2aaaaa4e0ab3b2",{{2,16675,1,385019},{2,16678,1,385020},{2,16679,1,385021}}},
-+ [9018]={"Anthion's Parting Words",58,60,1637,"aa2aaaaa4e0ab3b2",{{2,16682,1,385113},{2,16687,1,385114},{2,16689,1,385115}}},
-+ [9019]={"Anthion's Parting Words",58,60,1637,"aa2aaaaa4e0ab3b2",{{2,16691,1,384397},{2,16694,1,384398},{2,16695,1,384399}}},
-+ [9020]={"Anthion's Parting Words",58,60,1637,"aa2aaaaa4e0ab3b2",{{2,16708,1,384936},{2,16709,1,384935},{2,16711,1,384934}}},
-+ [79362]={"Grant's Shield",18,25,10,"55155555b1354c4d",{{2,281146,1,446121},{2,281147,1,477663}}},
-+ [81919]={"Brought to Heel",45,54,4,"ffffffffffffffff",{{2,220213,1,448994},{2,220216,1,448999}}},
-+ [84163]={"Just Compensation",58,60,1537,"55155555b1354c4d",{{2,16716,1,451887},{2,16717,1,451888}}},
-+ [84164]={"Just Compensation",58,60,1537,"55155555b1354c4d",{{2,16676,1,451892},{2,16680,1,451891}}},
-+ [84166]={"Just Compensation",58,60,1537,"55155555b1354c4d",{{2,16723,1,451899},{2,16724,1,451900}}},
-+ [84169]={"Just Compensation",58,60,1537,"55155555b1354c4d",{{2,16702,1,451911},{2,16705,1,451912}}},
-+ [84175]={"Just Compensation",58,60,1637,"aa2aaaaa4e0ab3b2",{{2,16712,1,451936},{2,16713,1,451935}}},
-+ [84176]={"Just Compensation",58,60,1637,"aa2aaaaa4e0ab3b2",{{2,16672,1,451940},{2,16673,1,451939}}},
-+ [84178]={"Just Compensation",58,60,1637,"aa2aaaaa4e0ab3b2",{{2,16736,1,451947},{2,16737,1,451948}}},
-+ [84182]={"Anthion's Parting Words",58,60,1537,"55155555b1354c4d",{{2,16725,1,451970},{2,16728,1,451971},{2,16729,1,451972}}},
-+ [84187]={"Anthion's Parting Words",58,60,1637,"aa2aaaaa4e0ab3b2",{{2,16715,1,452000},{2,16718,1,452002},{2,16719,1,452001}}},
-+ [84190]={"Anthion's Parting Words",58,60,1637,"aa2aaaaa4e0ab3b2",{{2,16691,1,452018},{2,16694,1,452019},{2,16695,1,452020}}},
-+ [84191]={"Anthion's Parting Words",58,60,1637,"aa2aaaaa4e0ab3b2",{{2,16708,1,452026},{2,16709,1,452025},{2,16711,1,452024}}},
-+ [84192]={"Anthion's Parting Words",58,60,1637,"aa2aaaaa4e0ab3b2",{{2,16668,1,452031},{2,16669,1,452032},{2,16670,1,452030}}},
-+ [84193]={"Anthion's Parting Words",58,60,1637,"aa2aaaaa4e0ab3b2",{{2,16699,1,452037},{2,16701,1,452038},{2,16704,1,452036}}},
-+ [84194]={"Anthion's Parting Words",58,60,1637,"aa2aaaaa4e0ab3b2",{{2,16732,1,452043},{2,16733,1,452044},{2,16734,1,452042}}},
-+ [84198]={"Saving the Best for Last",58,60,1537,"55155555b1354c4d",{{2,16726,1,452060},{2,16727,1,452059}}},
-+ [84200]={"Saving the Best for Last",58,60,1537,"55155555b1354c4d",{{2,16707,1,452067},{2,16721,1,452068}}},
-+ [84203]={"Saving the Best for Last",58,60,1637,"aa2aaaaa4e0ab3b2",{{2,16706,1,452080},{2,16720,1,452079}}},
-+ [84208]={"Saving the Best for Last",58,60,1637,"aa2aaaaa4e0ab3b2",{{2,16666,1,452100},{2,16667,1,452099}}},
-+ [84209]={"Saving the Best for Last",58,60,1637,"aa2aaaaa4e0ab3b2",{{2,16698,1,452103},{2,16700,1,452104}}},
-+ [84213]={"Rift Away",58,62,2317,"ffffffffffffffff",{{1,212252,1,452362},{2,276782,1,475337}}},
-+ [86574]={"Stonetalon Supply Run",20,24,406,"55155555b1354c4d",{{2,277915,1,475773},{2,277917,6,475774}}},
-+ [86577]={"A Sampling of Putrescence",48,55,361,"ffffffffffffffff",{{2,277958,8,475820},{2,277959,10,475821}}},
-+ [86585]={"Banner of the Fallen",10,17,38,"55155555b1354c4d",{{1,269185,1,475960},{2,253247,1,475904}}},
-+ [86746]={"The Legashi Threat",47,53,16,"ffffffffffffffff",{{1,6200,5,457333},{1,6201,5,457332},{1,6202,5,457331}}},
-+ [86757]={"Slowing the Orc Advance",25,30,331,"55155555b1354c4d",{{2,279505,6,476916},{2,279507,4,476917}}},
-+ [91564]={"Itching for a Fixing",54,57,616,"55155555b1354c4d",{{2,10561,2,473445},{2,11590,1,473446}}},
-+ [91777]={"Rare Books",1,7,12,"ffffffffffffffff",{{2,248003,1,463429},{2,248004,1,463430}}},
-+ [91794]={"Flags of Our Forebears",54,59,616,"aa2aaaaa4e0ab3b2",{{2,253249,1,473678},{2,274949,3,473679}}},
-+ [92017]={"Cleansing Winds",56,59,616,"ffffffffffffffff",{{2,274287,5,463947},{2,274288,3,463948}}},
-+ [92066]={"The Twin Bears",47,55,16554,"ffffffffffffffff",{{2,249693,1,464117},{2,249694,1,464116}}},
-+ [92069]={"Claws That Rend, Tusks that Gore",45,58,16554,"ffffffffffffffff",{{2,249696,1,464239},{2,249697,1,464120}}},
-+ [92109]={"My First Alchemy Set",10,10,40,"55155555b1354c4d",{{2,765,5,464214},{2,2447,5,464213},{2,3371,5,464212}}},
-+ [92189]={"Back to the Grind",54,57,616,"55155555b1354c4d",{{2,12404,2,473440},{2,12644,2,473441}}},
-+ [92457]={"Starving Arcane",24,33,16544,"55155555b1354c4d",{{1,246600,8,477713},{1,247001,8,475671},{1,247003,8,475670}}},
-+ [92465]={"Agitators",2,3,16593,"ffffffffffffffff",{{1,251143,6,464773},{1,251160,7,464772}}},
-+ [92544]={"Al'Aketh Thugs",2,5,16593,"ffffffffffffffff",{{1,251145,6,464979},{1,251448,4,464980},{1,256935,1,467909}}},
-+ [92683]={"Flutterfly Dust",5,9,16593,"ffffffffffffffff",{{2,253595,5,465407},{2,253666,1,465417}}},
-+ [92742]={"Testing the Wells",9,12,40,"55155555b1354c4d",{{2,254545,1,465709},{2,254546,1,465707},{2,254547,1,465708}}},
-+ [92840]={"Catching Wind",5,11,16593,"55155555b1354c4d",{{1,253306,6,465667},{2,254584,1,466324}}},
-+ [92859]={"Shroud of the Winter Wilds",55,60,618,"ffffffffffffffff",{{2,281241,5,477789},{2,281242,5,477790}}},
-+ [92867]={"Ground to Keep",32,39,45,"ffffffffffffffff",{{1,2558,3,476309},{1,2569,5,476306},{1,2588,6,476308},{1,2590,3,476307}}},
-+ [92909]={"Harvesting the Harvesters",8,15,40,"55155555b1354c4d",{{2,255007,14,465794},{2,255010,5,465795}}},
-+ [93176]={"My Little Friends",25,35,8,"ffffffffffffffff",{{2,213566,1,466283},{2,213567,1,466285},{2,213568,1,466284}}},
-+ [93404]={"Rot and Regret",35,49,2100,"ffffffffffffffff",{{1,255638,1,466929},{2,258296,1,466492}}},
-+ [93422]={"Blackthorne Blackout",54,60,616,"ffffffffffffffff",{{1,264508,1,472776},{2,273772,1,472777}}},
-+ [93444]={"Bait the Beast",56,60,616,"ffffffffffffffff",{{1,264867,1,472989},{2,274162,1,473078}}},
-+ [93567]={"Ends Meet",56,58,616,"ffffffffffffffff",{{1,255777,1,466751},{2,274795,1,477678}}},
-+ [93584]={"Cult Closure",56,60,616,"ffffffffffffffff",{{1,249551,10,470403},{1,264570,10,472977}}},
-+ [93606]={"Not on Squealing Terms",35,45,16651,"ffffffffffffffff",{{2,260237,1,466977},{2,260244,1,466978}}},
-+ [93737]={"The Broken Construct",4,9,16593,"aa2aaaaa4e0ab3b2",{{1,256083,1,467280},{2,260880,1,467283},{2,260881,1,467281},{2,260883,1,467282}}},
-+ [94212]={"Craftsman's Writ: Elixir of Wisdom",1,60,16941,"ffffffffffffffff",{{2,3383,1,468132},{2,264012,1,468131}}},
-+ [94213]={"Craftsman's Writ: Lesser Mana Potion",1,60,16941,"ffffffffffffffff",{{2,3385,1,468134},{2,264013,1,468133}}},
-+ [94214]={"Craftsman's Writ: Shadow Protection Potion",1,60,16941,"ffffffffffffffff",{{2,6048,1,468140},{2,264014,1,468139}}},
-+ [94215]={"Craftsman's Writ: Free Action Potion",1,60,16941,"ffffffffffffffff",{{2,5634,1,468142},{2,264015,1,468141}}},
-+ [94216]={"Craftsman's Writ: Elixir of Lesser Agility",1,60,16941,"ffffffffffffffff",{{2,3390,1,468144},{2,264016,1,468143}}},
-+ [94217]={"Craftsman's Writ: Lesser Troll's Blood Elixir",1,60,16941,"ffffffffffffffff",{{2,3388,1,468146},{2,264017,1,468145}}},
-+ [94218]={"Craftsman's Writ: Elixir of Defense",1,60,16941,"ffffffffffffffff",{{2,8951,1,468148},{2,264018,1,468147}}},
-+ [94219]={"Craftsman's Writ: Draught of Water Breathing",1,60,16941,"ffffffffffffffff",{{2,5996,1,468150},{2,264019,1,468149}}},
-+ [94220]={"Craftsman's Writ: Pearl-Handled Dagger",1,60,16941,"ffffffffffffffff",{{2,5540,1,468152},{2,264020,1,468151}}},
-+ [94221]={"Craftsman's Writ: Golden Rod",1,60,16941,"ffffffffffffffff",{{2,11128,1,468154},{2,264021,1,468153}}},
-+ [94222]={"Craftsman's Writ: Iridescent Hammer",1,60,16941,"ffffffffffffffff",{{2,5541,1,468156},{2,264022,1,468155}}},
-+ [94223]={"Craftsman's Writ: Silver Skeleton Key",1,60,16941,"ffffffffffffffff",{{2,15869,1,468158},{2,264023,1,468157}}},
-+ [94224]={"Craftsman's Writ: Heavy Bronze Mace",1,60,16941,"ffffffffffffffff",{{2,3491,1,468160},{2,264024,1,468159}}},
-+ [94225]={"Craftsman's Writ: Rough Bronze Leggings",1,60,16941,"ffffffffffffffff",{{2,2865,1,468162},{2,264025,1,468161}}},
-+ [94226]={"Craftsman's Writ: Green Iron Gauntlets",1,60,16941,"ffffffffffffffff",{{2,3485,1,468164},{2,264026,1,468163}}},
-+ [94227]={"Craftsman's Writ: Big Bronze Knife",1,60,16941,"ffffffffffffffff",{{2,3848,1,468166},{2,264027,1,468165}}},
-+ [94228]={"Craftsman's Writ: Green Iron Boots",1,60,16941,"ffffffffffffffff",{{2,3484,1,468168},{2,264028,1,468167}}},
-+ [94229]={"Craftsman's Writ: Ornate Spyglass",1,60,16941,"ffffffffffffffff",{{2,5507,1,468170},{2,264029,1,468169}}},
-+ [94230]={"Craftsman's Writ: Explosive Sheep",1,60,16941,"ffffffffffffffff",{{2,4384,1,468172},{2,264030,1,468171}}},
-+ [94231]={"Craftsman's Writ: Moonsight Rifle",1,60,16941,"ffffffffffffffff",{{2,4383,1,468174},{2,264031,1,468173}}},
-+ [94232]={"Craftsman's Writ: Minor Recombobulator",1,60,16941,"ffffffffffffffff",{{2,4381,1,468176},{2,264032,1,468175}}},
-+ [94233]={"Craftsman's Writ: Practice Lock",1,60,16941,"ffffffffffffffff",{{2,6712,1,468178},{2,264033,1,468177}}},
-+ [94234]={"Craftsman's Writ: Shadow Goggles",1,60,16941,"ffffffffffffffff",{{2,4373,1,468180},{2,264034,1,468179}}},
-+ [94235]={"Craftsman's Writ: Gnomish Universal Remote",1,60,16941,"ffffffffffffffff",{{2,7506,1,468182},{2,264035,1,468181}}},
-+ [94236]={"Craftsman's Writ: Big Bronze Bomb",1,60,16941,"ffffffffffffffff",{{2,4380,1,468184},{2,264036,1,468183}}},
-+ [94237]={"Craftsman's Writ: Crafted Solid Shot",1,60,16941,"ffffffffffffffff",{{2,8069,200,468186},{2,264037,1,468185}}},
-+ [94238]={"Craftsman's Writ: Heavy Leather Ball",1,60,16941,"ffffffffffffffff",{{2,18662,1,468188},{2,264038,1,468187}}},
-+ [94239]={"Craftsman's Writ: Fine Leather Pants",1,60,16941,"ffffffffffffffff",{{2,5958,1,468190},{2,264039,1,468189}}},
-+ [94240]={"Craftsman's Writ: Herbalist's Gloves",1,60,16941,"ffffffffffffffff",{{2,7349,1,468192},{2,264040,1,468191}}},
-+ [94241]={"Craftsman's Writ: Dark Leather Tunic",1,60,16941,"ffffffffffffffff",{{2,2317,1,468194},{2,264041,1,468193}}},
-+ [94242]={"Craftsman's Writ: Pilferer's Gloves",1,60,16941,"ffffffffffffffff",{{2,7358,1,468196},{2,264042,1,468195}}},
-+ [94243]={"Craftsman's Writ: Heavy Quiver",1,60,16941,"ffffffffffffffff",{{2,7371,1,468198},{2,264043,1,468197}}},
-+ [94244]={"Craftsman's Writ: Dark Leather Shoulders",1,60,16941,"ffffffffffffffff",{{2,4252,1,468200},{2,264044,1,468199}}},
-+ [94245]={"Craftsman's Writ: Barbaric Gloves",1,60,16941,"ffffffffffffffff",{{2,4254,1,468202},{2,264045,1,468201}}},
-+ [94246]={"Craftsman's Writ: Red Whelp Gloves",1,60,16941,"ffffffffffffffff",{{2,7284,1,468204},{2,264046,1,468203}}},
-+ [94247]={"Craftsman's Writ: Lesser Wizard's Robe",1,60,16941,"ffffffffffffffff",{{2,5766,1,468206},{2,264047,1,468205}}},
-+ [94248]={"Craftsman's Writ: Blue Overalls",1,60,16941,"ffffffffffffffff",{{2,6263,1,468208},{2,264048,1,468207}}},
-+ [94249]={"Craftsman's Writ: Azure Silk Hood",1,60,16941,"ffffffffffffffff",{{2,7048,1,468210},{2,264049,1,468209}}},
-+ [94250]={"Craftsman's Writ: Small Silk Pack",1,60,16941,"ffffffffffffffff",{{2,4245,1,468212},{2,264050,1,468211}}},
-+ [94251]={"Craftsman's Writ: Phoenix Pants",1,60,16941,"ffffffffffffffff",{{2,4317,1,468214},{2,264051,1,468213}}},
-+ [94252]={"Craftsman's Writ: Red Woolen Boots",1,60,16941,"ffffffffffffffff",{{2,4313,1,468216},{2,264052,1,468215}}},
-+ [94253]={"Craftsman's Writ: Colorful Kilt",1,60,16941,"ffffffffffffffff",{{2,10048,1,468218},{2,264053,1,468217}}},
-+ [94254]={"Craftsman's Writ: Greater Adept's Robe",1,60,16941,"ffffffffffffffff",{{2,6264,1,468220},{2,264054,1,468219}}},
-+ [94255]={"Craftsman's Writ: Spider Silk Slippers",1,60,16941,"ffffffffffffffff",{{2,4321,1,468222},{2,264055,1,468221}}},
-+ [94256]={"Craftsman's Writ: Frost Protection Potion",1,60,16941,"ffffffffffffffff",{{2,6050,1,468224},{2,264056,1,468223}}},
-+ [94257]={"Craftsman's Writ: Lesser Invisibility Potion",1,60,16941,"ffffffffffffffff",{{2,3823,1,468226},{2,264057,1,468225}}},
-+ [94258]={"Craftsman's Writ: Lesser Stoneshield Potion",1,60,16941,"ffffffffffffffff",{{2,4623,1,468228},{2,264058,1,468227}}},
-+ [94259]={"Craftsman's Writ: Nature Protection Potion",1,60,16941,"ffffffffffffffff",{{2,6052,1,468230},{2,264059,1,468229}}},
-+ [94260]={"Craftsman's Writ: Catseye Draught",1,60,16941,"ffffffffffffffff",{{2,10592,1,468232},{2,264060,1,468231}}},
-+ [94261]={"Craftsman's Writ: Great Rage Potion",1,60,16941,"ffffffffffffffff",{{2,5633,1,468234},{2,264061,1,468233}}},
-+ [94262]={"Craftsman's Writ: Mana Potion",1,60,16941,"ffffffffffffffff",{{2,3827,1,468236},{2,264062,1,468235}}},
-+ [94263]={"Craftsman's Writ: Fire Protection Potion",1,60,16941,"ffffffffffffffff",{{2,6049,1,468238},{2,264063,1,468237}}},
-+ [94264]={"Craftsman's Writ: Shadow Oil",1,60,16941,"ffffffffffffffff",{{2,3824,1,468240},{2,264064,1,468239}}},
-+ [94265]={"Craftsman's Writ: Goblin Rocket Fuel",1,60,16941,"ffffffffffffffff",{{2,9061,1,468242},{2,264065,1,468241}}},
-+ [94266]={"Craftsman's Writ: Elixir of Agility",1,60,16941,"ffffffffffffffff",{{2,8949,1,468244},{2,264066,1,468243}}},
-+ [94267]={"Craftsman's Writ: Wildvine Potion",1,60,16941,"ffffffffffffffff",{{2,9144,1,468246},{2,264067,1,468245}}},
-+ [94268]={"Craftsman's Writ: Steel Plate Helm",1,60,16941,"ffffffffffffffff",{{2,7922,1,468248},{2,264068,1,468247}}},
-+ [94269]={"Craftsman's Writ: Inlaid Mithril Cylinder",1,60,16941,"ffffffffffffffff",{{2,9060,1,468250},{2,264069,1,468249}}},
-+ [94270]={"Craftsman's Writ: Steel Weapon Chain",1,60,16941,"ffffffffffffffff",{{2,6041,1,468252},{2,264070,1,468251}}},
-+ [94271]={"Craftsman's Writ: Ornate Mithril Shoulders",1,60,16941,"ffffffffffffffff",{{2,7928,1,468254},{2,264071,1,468253}}},
-+ [94272]={"Craftsman's Writ: Blue Glittering Axe",1,60,16941,"ffffffffffffffff",{{2,7942,1,468256},{2,264072,1,468255}}},
-+ [94273]={"Craftsman's Writ: Moonsteel Broadsword",1,60,16941,"ffffffffffffffff",{{2,3853,1,468258},{2,264073,1,468257}}},
-+ [94274]={"Craftsman's Writ: Golden Scale Coif",1,60,16941,"ffffffffffffffff",{{2,3837,1,468260},{2,264074,1,468259}}},
-+ [94275]={"Craftsman's Writ: Solid Sharpening Stone",1,60,16941,"ffffffffffffffff",{{2,7964,1,468262},{2,264075,1,468261}}},
-+ [94276]={"Craftsman's Writ: Wicked Mithril Blade",1,60,16941,"ffffffffffffffff",{{2,7943,1,468264},{2,264076,1,468263}}},
-+ [94277]={"Craftsman's Writ: Truesilver Rod",1,60,16941,"ffffffffffffffff",{{2,11144,1,468266},{2,264077,1,468265}}},
-+ [94278]={"Craftsman's Writ: Golden Scale Gauntlets",1,60,16941,"ffffffffffffffff",{{2,9366,1,468268},{2,264078,1,468267}}},
-+ [94279]={"Craftsman's Writ: Heavy Mithril Axe",1,60,16941,"ffffffffffffffff",{{2,7941,1,468270},{2,264079,1,468269}}},
-+ [94280]={"Craftsman's Writ: Mechanical Dragonling",1,60,16941,"ffffffffffffffff",{{2,4396,1,468272},{2,264080,1,468271}}},
-+ [94281]={"Craftsman's Writ: Advanced Target Dummy",1,60,16941,"ffffffffffffffff",{{2,4392,1,468274},{2,264081,1,468273}}},
-+ [94282]={"Craftsman's Writ: Craftsman's Monocle",1,60,16941,"ffffffffffffffff",{{2,4393,1,468276},{2,264082,1,468275}}},
-+ [94283]={"Craftsman's Writ: Goblin Land Mine",1,60,16941,"ffffffffffffffff",{{2,4395,1,468278},{2,264083,1,468277}}},
-+ [94284]={"Craftsman's Writ: Catseye Ultra Goggles",1,60,16941,"ffffffffffffffff",{{2,10501,1,468280},{2,264084,1,468279}}},
-+ [94285]={"Craftsman's Writ: Unstable Trigger",1,60,16941,"ffffffffffffffff",{{2,10560,1,468282},{2,264085,1,468281}}},
-+ [94286]={"Craftsman's Writ: Flash Bomb",1,60,16941,"ffffffffffffffff",{{2,4852,1,468284},{2,264086,1,468283}}},
-+ [94287]={"Craftsman's Writ: Fire Goggles",1,60,16941,"ffffffffffffffff",{{2,10500,1,468286},{2,264087,1,468285}}},
-+ [94288]={"Craftsman's Writ: Mithril Frag Bomb",1,60,16941,"ffffffffffffffff",{{2,10514,1,468288},{2,264088,1,468287}}},
-+ [94289]={"Craftsman's Writ: Gyromatic Micro-Adjuster",1,60,16941,"ffffffffffffffff",{{2,10498,1,468290},{2,264089,1,468289}}},
-+ [94290]={"Craftsman's Writ: Mechanical Repair Kit",1,60,16941,"ffffffffffffffff",{{2,11590,1,468292},{2,264090,1,468291}}},
-+ [94291]={"Craftsman's Writ: Dark Iron Bomb",1,60,16941,"ffffffffffffffff",{{2,16005,1,468294},{2,264091,1,468293}}},
-+ [94292]={"Craftsman's Writ: Comfortable Leather Hat",1,60,16941,"ffffffffffffffff",{{2,8174,1,468296},{2,264092,1,468295}}},
-+ [94293]={"Craftsman's Writ: Guardian Cloak",1,60,16941,"ffffffffffffffff",{{2,5965,1,468298},{2,264093,1,468297}}},
-+ [94294]={"Craftsman's Writ: Dusky Bracers",1,60,16941,"ffffffffffffffff",{{2,7378,1,468300},{2,264094,1,468299}}},
-+ [94295]={"Craftsman's Writ: Wild Leather Helmet",1,60,16941,"ffffffffffffffff",{{2,8214,1,468302},{2,264095,1,468301}}},
-+ [94296]={"Craftsman's Writ: Wild Leather Shoulders",1,60,16941,"ffffffffffffffff",{{2,8210,1,468304},{2,264096,1,468303}}},
-+ [94297]={"Craftsman's Writ: Quickdraw Quiver",1,60,16941,"ffffffffffffffff",{{2,8217,1,468306},{2,264097,1,468305}}},
-+ [94298]={"Craftsman's Writ: Swift Boots",1,60,16941,"ffffffffffffffff",{{2,7391,1,468308},{2,264098,1,468307}}},
-+ [94299]={"Craftsman's Writ: Nightscape Shoulders",1,60,16941,"ffffffffffffffff",{{2,8192,1,468310},{2,264099,1,468309}}},
-+ [94300]={"Craftsman's Writ: Big Voodoo Mask",1,60,16941,"ffffffffffffffff",{{2,8201,1,468312},{2,264100,1,468311}}},
-+ [94301]={"Craftsman's Writ: Big Voodoo Robe",1,60,16941,"ffffffffffffffff",{{2,8200,1,468314},{2,264101,1,468313}}},
-+ [94302]={"Craftsman's Writ: Turtle Scale Breastplate",1,60,16941,"ffffffffffffffff",{{2,8189,1,468316},{2,264102,1,468315}}},
-+ [94303]={"Craftsman's Writ: Thick Leather Ammo Pouch",1,60,16941,"ffffffffffffffff",{{2,8218,1,468318},{2,264103,1,468317}}},
-+ [94304]={"Craftsman's Writ: Mageweave Bag",1,60,16941,"ffffffffffffffff",{{2,10050,1,468320},{2,264104,1,468319}}},
-+ [94305]={"Craftsman's Writ: Shadoweave Gloves",1,60,16941,"ffffffffffffffff",{{2,10023,1,468322},{2,264105,1,468321}}},
-+ [94306]={"Craftsman's Writ: Crimson Silk Robe",1,60,16941,"ffffffffffffffff",{{2,7063,1,468324},{2,264106,1,468323}}},
-+ [94307]={"Craftsman's Writ: Shadoweave Robe",1,60,16941,"ffffffffffffffff",{{2,10004,1,468326},{2,264107,1,468325}}},
-+ [94308]={"Craftsman's Writ: Enchanted Mageweave Pouch",1,60,16941,"ffffffffffffffff",{{2,22246,1,468328},{2,264108,1,468327}}},
-+ [94309]={"Craftsman's Writ: Star Belt",1,60,16941,"ffffffffffffffff",{{2,4329,1,468330},{2,264109,1,468329}}},
-+ [94310]={"Craftsman's Writ: Black Mageweave Vest",1,60,16941,"ffffffffffffffff",{{2,9998,1,468332},{2,264110,1,468331}}},
-+ [94311]={"Craftsman's Writ: Red Mageweave Pants",1,60,16941,"ffffffffffffffff",{{2,10009,1,468334},{2,264111,1,468333}}},
-+ [94312]={"Craftsman's Writ: Orange Martial Shirt",1,60,16941,"ffffffffffffffff",{{2,10052,1,468336},{2,264112,1,468335}}},
-+ [94313]={"Craftsman's Writ: White Bandit Mask",1,60,16941,"ffffffffffffffff",{{2,10008,1,468338},{2,264113,1,468337}}},
-+ [94314]={"Craftsman's Writ: Cindercloth Robe",1,60,16941,"ffffffffffffffff",{{2,10042,1,468340},{2,264114,1,468339}}},
-+ [94315]={"Craftsman's Writ: Earthen Silk Belt",1,60,16941,"ffffffffffffffff",{{2,7061,1,468342},{2,264115,1,468341}}},
-+ [94316]={"Craftsman's Writ: Potion of Demonslaying",1,60,16941,"ffffffffffffffff",{{2,9224,1,468344},{2,264116,1,468343}}},
-+ [94317]={"Craftsman's Writ: Dreamless Sleep Potion",1,60,16941,"ffffffffffffffff",{{2,12190,1,468346},{2,264117,1,468345}}},
-+ [94318]={"Craftsman's Writ: Greater Fire Protection Potion",1,60,16941,"ffffffffffffffff",{{2,13457,1,468348},{2,264118,1,468347}}},
-+ [94319]={"Craftsman's Writ: Draught of Detect Demon",1,60,16941,"ffffffffffffffff",{{2,9233,1,468350},{2,264119,1,468349}}},
-+ [94320]={"Craftsman's Writ: Gift of Arthas",1,60,16941,"ffffffffffffffff",{{2,9088,1,468352},{2,264120,1,468351}}},
-+ [94321]={"Craftsman's Writ: Flask of Chromatic Resistance",1,60,16941,"ffffffffffffffff",{{2,13513,1,468354},{2,264121,1,468353}}},
-+ [94322]={"Craftsman's Writ: Limited Invulnerability Potion",1,60,16941,"ffffffffffffffff",{{2,3387,1,468356},{2,264122,1,468355}}},
-+ [94323]={"Craftsman's Writ: Major Rejuvenation Potion",1,60,16941,"ffffffffffffffff",{{2,18253,1,468358},{2,264123,1,468357}}},
-+ [94324]={"Craftsman's Writ: Distilled Firewater",1,60,16941,"ffffffffffffffff",{{2,246948,1,468360},{2,264124,1,468359}}},
-+ [94325]={"Craftsman's Writ: Radiant Circlet",1,60,16941,"ffffffffffffffff",{{2,12417,1,468362},{2,264125,1,468361}}},
-+ [94326]={"Craftsman's Writ: Radiant Belt",1,60,16941,"ffffffffffffffff",{{2,12416,1,468364},{2,264126,1,468363}}},
-+ [94327]={"Craftsman's Writ: Orcish War Leggings",1,60,16941,"ffffffffffffffff",{{2,7929,1,468366},{2,264127,1,468365}}},
-+ [94328]={"Craftsman's Writ: Mithril Spurs",1,60,16941,"ffffffffffffffff",{{2,7969,1,468368},{2,264128,1,468367}}},
-+ [94329]={"Craftsman's Writ: Imperial Plate Chest",1,60,16941,"ffffffffffffffff",{{2,12422,1,468370},{2,264129,1,468369}}},
-+ [94330]={"Craftsman's Writ: Darkrune Gauntlets",1,60,16941,"ffffffffffffffff",{{2,20549,1,468372},{2,264130,1,468371}}},
-+ [94331]={"Craftsman's Writ: Huge Thorium Battleaxe",1,60,16941,"ffffffffffffffff",{{2,12775,1,468374},{2,264131,1,468373}}},
-+ [94332]={"Craftsman's Writ: Arcanite Skeleton Key",1,60,16941,"ffffffffffffffff",{{2,15872,1,468376},{2,264132,1,468375}}},
-+ [94333]={"Craftsman's Writ: Ebon Shiv",1,60,16941,"ffffffffffffffff",{{2,7947,1,468378},{2,264133,1,468377}}},
-+ [94334]={"Craftsman's Writ: Masterwork Target Dummy",1,60,16941,"ffffffffffffffff",{{2,16023,1,468380},{2,264134,1,468379}}},
-+ [94335]={"Craftsman's Writ: Green Lens",1,60,16941,"ffffffffffffffff",{{2,10504,1,468382},{2,264135,1,468381}}},
-+ [94336]={"Craftsman's Writ: Lifelike Mechanical Toad",1,60,16941,"ffffffffffffffff",{{2,15996,1,468384},{2,264136,1,468383}}},
-+ [94337]={"Craftsman's Writ: Gnomish Alarm-O-Bot",1,60,16941,"ffffffffffffffff",{{2,18645,1,468386},{2,264137,1,468385}}},
-+ [94338]={"Craftsman's Writ: Goblin Jumper Cables XL",1,60,16941,"ffffffffffffffff",{{2,18587,1,468388},{2,264138,1,468387}}},
-+ [94339]={"Craftsman's Writ: Field Repair Bot 74A",1,60,16941,"ffffffffffffffff",{{2,18232,1,468390},{2,264139,1,468389}}},
-+ [94340]={"Craftsman's Writ: Truesilver Transformer",1,60,16941,"ffffffffffffffff",{{2,18631,1,468392},{2,264140,1,468391}}},
-+ [94341]={"Craftsman's Writ: Sniper Scope",1,60,16941,"ffffffffffffffff",{{2,10548,1,468394},{2,264141,1,468393}}},
-+ [94342]={"Craftsman's Writ: Tranquil Mechanical Yeti",1,60,16941,"ffffffffffffffff",{{2,21277,1,468396},{2,264142,1,468395}}},
-+ [94343]={"Craftsman's Writ: Wicked Leather Pants",1,60,16941,"ffffffffffffffff",{{2,15087,1,468398},{2,264143,1,468397}}},
-+ [94344]={"Craftsman's Writ: Gordok Ogre Suit",1,60,16941,"ffffffffffffffff",{{2,18258,1,468400},{2,264144,1,468399}}},
-+ [94345]={"Craftsman's Writ: Volcanic Breastplate",1,60,16941,"ffffffffffffffff",{{2,15053,1,468402},{2,264145,1,468401}}},
-+ [94346]={"Craftsman's Writ: Runic Leather Headband",1,60,16941,"ffffffffffffffff",{{2,15094,1,468404},{2,264146,1,468403}}},
-+ [94347]={"Craftsman's Writ: Wicked Leather Bracers",1,60,16941,"ffffffffffffffff",{{2,15084,1,468406},{2,264147,1,468405}}},
-+ [94348]={"Craftsman's Writ: Chimeric Vest",1,60,16941,"ffffffffffffffff",{{2,15075,1,468408},{2,264148,1,468407}}},
-+ [94349]={"Craftsman's Writ: Heavy Scorpid Helm",1,60,16941,"ffffffffffffffff",{{2,15080,1,468410},{2,264149,1,468409}}},
-+ [94350]={"Craftsman's Writ: Runic Leather Bracers",1,60,16941,"ffffffffffffffff",{{2,15092,1,468412},{2,264150,1,468411}}},
-+ [94351]={"Craftsman's Writ: Frostsaber Boots",1,60,16941,"ffffffffffffffff",{{2,15071,1,468414},{2,264151,1,468413}}},
-+ [94352]={"Craftsman's Writ: Wizardweave Turban",1,60,16941,"ffffffffffffffff",{{2,14130,1,468416},{2,264152,1,468415}}},
-+ [94353]={"Craftsman's Writ: Runecloth Bag",1,60,16941,"ffffffffffffffff",{{2,14046,1,468418},{2,264153,1,468417}}},
-+ [94354]={"Craftsman's Writ: Runecloth Boots",1,60,16941,"ffffffffffffffff",{{2,13864,1,468420},{2,264154,1,468419}}},
-+ [94355]={"Craftsman's Writ: Tuxedo Jacket",1,60,16941,"ffffffffffffffff",{{2,10036,1,468422},{2,264155,1,468421}}},
-+ [94356]={"Craftsman's Writ: Felcloth Boots",1,60,16941,"ffffffffffffffff",{{2,14108,1,468424},{2,264156,1,468423}}},
-+ [94357]={"Craftsman's Writ: Cenarion Herb Bag",1,60,16941,"ffffffffffffffff",{{2,22251,1,468426},{2,264157,1,468425}}},
-+ [94358]={"Craftsman's Writ: Shadoweave Mask",1,60,16941,"ffffffffffffffff",{{2,10025,1,468428},{2,264158,1,468427}}},
-+ [94359]={"Craftsman's Writ: Ghostweave Vest",1,60,16941,"ffffffffffffffff",{{2,14141,1,468430},{2,264159,1,468429}}},
-+ [94360]={"Craftsman's Writ: Soul Pouch",1,60,16941,"ffffffffffffffff",{{2,21340,1,468432},{2,264160,1,468431}}},
-+ [94483]={"Show Them How It's Done",36,39,16591,"aa2aaaaa4e0ab3b2",{{1,257926,12,468778},{1,270667,8,476938}}},
-+ [94678]={"Gnoll Infestation",36,38,16591,"55155555b1354c4d",{{1,255769,6,469076},{1,255770,8,469074},{1,255772,8,469075}}},
-+ [94745]={"Carving a Path",38,44,16591,"aa2aaaaa4e0ab3b2",{{1,256795,8,469108},{1,256797,8,469107},{1,256799,8,470758}}},
-+ [94842]={"Unsavory Plant Food",36,38,16591,"55155555b1354c4d",{{2,266156,4,469225},{2,266157,4,469226},{2,267266,8,469578}}},
-+ [94858]={"All That's Left",36,40,16591,"55155555b1354c4d",{{2,266251,1,469253},{2,266252,1,469540}}},
-+ [94889]={"Carving a Path",38,44,16591,"55155555b1354c4d",{{1,256795,8,469303},{1,256797,8,469302},{1,256799,8,469573}}},
-+ [94974]={"Key Ingredients",38,41,16842,"aa2aaaaa4e0ab3b2",{{2,3575,12,469487},{2,4304,4,469488}}},
-+ [94981]={"Key Ingredients",38,41,16842,"55155555b1354c4d",{{2,3575,12,469517},{2,4304,4,469516}}},
-+ [95065]={"Fishin' Time",7,12,1519,"55155555b1354c4d",{{2,6529,1,474593},{2,6530,3,474594}}},
-+ [95107]={"Deeproar Down",54,58,616,"ffffffffffffffff",{{1,259875,1,470104},{2,268507,1,469830}}},
-+ [95108]={"Mystic Mix",54,58,616,"ffffffffffffffff",{{1,259876,2,469831},{1,260373,1,470230},{1,260374,1,470229}}},
-+ [95119]={"Unfriendly Competition",38,43,16591,"ffffffffffffffff",{{1,257901,10,469850},{1,257910,10,469851}}},
-+ [95124]={"Admiral Lamora",38,45,16591,"ffffffffffffffff",{{1,257861,1,469875},{2,268506,1,470103}}},
-+ [95163]={"Drive Them Back",38,40,16591,"aa2aaaaa4e0ab3b2",{{1,266883,10,470096},{2,268521,1,474448}}},
-+ [95267]={"The Monster Surfaces",38,42,16591,"ffffffffffffffff",{{2,268633,1,470205},{2,268647,1,470206}}},
-+ [95601]={"The Purple Ones",36,40,16591,"aa2aaaaa4e0ab3b2",{{1,261711,5,471021},{1,262169,10,471022}}},
-+ [95642]={"Abominable Magics",36,40,16591,"55155555b1354c4d",{{1,262006,25,471122},{2,269990,1,477844}}},
-+ [95816]={"Sign Me Up!",1,60,44,"ffffffffffffffff",{{2,270888,1,471440},{2,270897,1,471441}}},
-+ [95924]={"Panic at the Digsite",55,60,16985,"55155555b1354c4d",{{1,253215,6,471734},{1,261786,9,471735},{1,261813,1,471733}}},
-+ [95928]={"Crystalline Elements",55,60,16985,"aa2aaaaa4e0ab3b2",{{2,271894,1,471856},{2,271898,1,471857},{2,271902,1,471858},{2,271912,1,471859}}},
-+ [96015]={"A Miner Problem",38,43,16591,"55155555b1354c4d",{{1,260995,5,471825},{1,260996,5,471826}}},
-+ [96018]={"Powering the Pylons",35,43,16651,"ffffffffffffffff",{{1,263435,1,471842},{1,263436,1,471843},{2,255662,1,471808},{2,271882,1,471848}}},
-+ [96137]={"Ira's Dagger",18,25,10,"55155555b1354c4d",{{1,628,7,477655},{1,923,10,477654},{2,281143,1,477661}}},
-+ [96241]={"Talkin' bout Toxins, Mon",23,29,215,"aa2aaaaa4e0ab3b2",{{2,273001,5,472575},{2,273015,1,477910}}},
-+ [96303]={"Memory Mist",54,60,616,"ffffffffffffffff",{{1,264715,5,472842},{2,273857,1,472978}}},
-+ [96622]={"A Rest Without Pain",54,57,16848,"aa2aaaaa4e0ab3b2",{{1,265899,1,473759},{1,265900,1,473760}}},
-+ [97047]={"The Cook in the Cage",30,38,33,"ffffffffffffffff",{{2,216616,1,474894},{2,216617,1,474895}}},
-+ [97250]={"Wrongly Blamed, Justly Corrected",18,23,17,"aa2aaaaa4e0ab3b2",{{1,268622,2,475564},{1,268623,1,475565}}},
-+ [97277]={"Grund and Gozwin",4,6,77,"ffffffffffffffff",{{1,269075,1,475853},{2,277976,1,475712}}},
-+ [97404]={"Too Bad to Bear",55,59,618,"aa2aaaaa4e0ab3b2",{{2,278097,1,475872},{2,278098,1,475873}}},
-+ [97448]={"Just Compensation",58,60,1537,"55155555b1354c4d",{{2,16672,1,475919},{2,16673,1,475918}}},
-+ [97449]={"Anthion's Parting Words",58,60,1537,"55155555b1354c4d",{{2,16668,1,475927},{2,16669,1,475928},{2,16670,1,475926}}},
-+ [97617]={"Safety Checks",35,40,3,"55155555b1354c4d",{{2,278402,8,476219},{2,278403,1,476220},{2,278404,1,476221}}},
-+ [98067]={"Eyes of the Sentinels",1,11,1657,"55155555b1354c4d",{{1,270418,1,476834},{1,270419,1,476835},{1,270420,1,476836},{1,270421,1,476837}}},
-+ [98070]={"Stop the Screeching",25,30,400,"aa2aaaaa4e0ab3b2",{{1,4100,5,476885},{1,4101,5,476833},{1,4104,5,476886}}},
-+ [98071]={"Brewer's Trade",23,27,267,"55155555b1354c4d",{{1,270426,1,476846},{2,279389,1,476847}}},
-+ [98095]={"Valuable Vantages",19,25,267,"aa2aaaaa4e0ab3b2",{{1,270573,1,476862},{1,270574,1,476861},{1,270575,1,476860}}},
-+ [98197]={"Spoils of War",18,22,11,"55155555b1354c4d",{{2,279821,6,476984},{2,279822,30,476985}}},
-+ [98251]={"Never Coming Back",18,23,1638,"aa2aaaaa4e0ab3b2",{{1,3809,6,477148},{1,3817,6,477147}}},
-+ [98283]={"Carnage",22,30,11,"ffffffffffffffff",{{2,280330,1,477263},{2,280331,1,477866}}},
-+ [98291]={"Death to the Dragonmaw",22,30,11,"55155555b1354c4d",{{1,271346,3,477281},{1,271348,5,477280},{1,271351,8,477279}}},
-+ [98387]={"Blackrock Blockade",18,21,44,"ffffffffffffffff",{{2,280839,10,477503},{2,280841,8,477559}}},
-+ [98392]={"Darkness in the Glade",6,12,141,"55155555b1354c4d",{{2,280831,1,477551},{2,280832,1,477552},{2,280834,1,477553}}},
-+ [98403]={"Twisted Hatred",4,12,141,"ffffffffffffffff",{{1,272096,8,477604},{2,281023,1,477605}}},
-+ [98424]={"Fizsprocket's Notes",5,10,215,"aa2aaaaa4e0ab3b2",{{2,281035,1,477614},{2,281036,1,477615},{2,281037,1,477616}}},
-+ [99049]={"Threat from Below",8,9,14,"aa2aaaaa4e0ab3b2",{{2,286010,1,479286},{2,286011,1,479285},{2,286012,1,479284}}},
-+ [99050]={"The Great Tree Provides",4,10,141,"55155555b1354c4d",{{2,159,1,479312},{2,3371,1,479311},{2,286017,6,479310}}},
-+ [99130]={"An Enticing Offer",4,7,12,"55155555b1354c4d",{{2,286214,18,479453},{2,286215,6,479454}}},
-+}
+diff --git a/NQT/Core.lua b/NQT/Core.lua
+--- a/NQT/Core.lua
++++ b/NQT/Core.lua
+@@ -75,6 +75,8 @@
+     smartBuffHunterAspect = "hawk",
+     smartBuffDruidMark = true,
+     smartBuffDruidThorns = false,
++    smartShiftBear = true,
++    smartShiftCat = false,
+     dungeonFinderTools = false,
+     dungeonFinderHomeEnabled = false,
+     dungeonFinderHomeTab = "browser",
+@@ -201,6 +203,7 @@
+         safeInit("Friendly nameplates", AT.InitFriendlyDisplay)
+         safeInit("Enemy threat percentage", AT.RefreshEnemyThreatPercent)
+         safeInit("Smart Buff", AT.InitSmartBuff)
++        safeInit("Druid Smart Shift", AT.InitSmartShift)
+         safeInit("Character gear", AT.RefreshCharacterGear)
+         safeInit("Character stats", AT.RefreshCharacterStats)
+         safeInit("Player ILVL", AT.RefreshPlayerILVL)
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -643,8 +25,202 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2299
-+## Version: 1.5.2300
+-## Version: 1.5.2300
++## Version: 1.5.2301
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/Options.lua b/NQT/Options.lua
+--- a/NQT/Options.lua
++++ b/NQT/Options.lua
+@@ -106,6 +106,7 @@
+     if (AT.db.enabled==false or not AT.db.questHUDEnabled) and AT.CloseGrayQuestAbandon then AT.CloseGrayQuestAbandon() end
+     if AT.RefreshFriendlyDisplay then AT.RefreshFriendlyDisplay() end
+     if AT.RefreshSmartBuff then AT.RefreshSmartBuff() end
++    if AT.RefreshSmartShift then AT.RefreshSmartShift() end
+     refreshPanel()
+     if minimapButton then
+         minimapButton.icon:SetDesaturated(not AT.db.enabled)
+@@ -529,6 +530,15 @@
+                 refreshPanel()
+                 return
+             end
++            if key=="smartShiftBear" or key=="smartShiftCat" then
++                if AT.SetSmartShiftPreference then
++                    local choose=self:GetChecked() and key or (key=="smartShiftBear" and "smartShiftCat" or "smartShiftBear")
++                    local ok,why=AT.SetSmartShiftPreference(choose=="smartShiftCat" and "cat" or "bear")
++                    if why and AT.Say then AT.Say(why) end
++                end
++                refreshPanel()
++                return
++            end
+             local was=AT.db[key]
+             local checked=self:GetChecked() and true or false
+             if key=="enabled" then setGlobalEnabled(checked) else AT.db[key]=checked end
+@@ -610,10 +620,10 @@
+         "Set up the Hunter Deadzone warning, pet XP, and ammo reminders.",
+         "Choose blessing assignments for your Paladin.",
+         "Choose a weapon-stone reminder for your Warlock.",
+-        "Choose which Druid buffs Smart Buff tracks and casts.",
++        "Choose Druid buffs and configure Smart Shift.",
+     }
+     local classPages,classTabs={},{}
+-    local classContentHeights={480,515,255,255,320}
++    local classContentHeights={480,515,255,255,550}
+     local function showClassPage(which)
+         pageHeights[6](classContentHeights[which])
+         for i,page in ipairs(classPages) do
+@@ -812,6 +822,20 @@
+     setupButton(druid,"Smart Buff settings",145,205,-90,function()showClassPage(1)end,false,
+         "Open the shared Smart Buff options to turn on reminders and the macro.")
+     makeText(druid,"GameFontHighlightSmall",-124,"Requires Smart Buff reminders to be enabled on the Smart Buff tab.")
++
++    card(druid,-255,212,"Druid Smart Shift")
++    makeText(druid,"GameFontHighlightSmall",-183,"Choose your preferred combat and travel exit form.")
++    option(druid,"smartShiftBear","Bear priority",-208,
++        "Prefer Bear (Dire Bear when learned). Falls back to Cat until learned.",19)
++    option(druid,"smartShiftCat","Cat priority",-208,
++        "Prefer Cat. Falls back to Bear until learned.",291)
++    setupButton(druid,"Place Smart Shift macro",180,19,-244,function()
++        if not AT.PickupSmartShiftMacro then return end
++        local ok,why=AT.PickupSmartShiftMacro()
++        if not ok and why and AT.Say then AT.Say(why) end
++    end,false,"Drag the native Smart Shift macro to your action bar. Its tooltip/icon follows the next eligible cast.")
++    makeText(druid,"GameFontHighlightSmall",-277,"Water: Aquatic. Combat: preferred form if not already Bear/Cat.")
++    makeText(druid,"GameFontHighlightSmall",-298,"Out of combat: Travel; press again to return to your preferred form.")
+ 
+     option(nameplates, "vendorIcons", "Vendor Icons", -12, "Show service icons for vendors and trainers with usable nameplates. Includes fixed-size NPC names and subtitles where WoW provides editable nameplates. The quest marker is untouched.")
+     option(nameplates, "friendlyNames", "Friendly Names", -109,
+diff --git a/NQT/SmartBuff.lua b/NQT/SmartBuff.lua
+--- a/NQT/SmartBuff.lua
++++ b/NQT/SmartBuff.lua
+@@ -926,3 +926,108 @@
+     AT.RefreshSmartBuff()
+ end
+ 
++
++-- Smart Shift: a native, character-specific macro. No spell is ever cast by
++-- addon code. Stance numbers come from the current learned shapeshift bar.
++local shiftIDs={[5487]="bear",[9634]="bear",[768]="cat",[1066]="aquatic",[783]="travel"}
++local shiftFrame
++local shiftIdle="#showtooltip\n/stopmacro"
++function AT.GetSmartShiftPreference()
++    return AT.db and safe(AT.db.smartShiftCat)==true and safe(AT.db.smartShiftBear)~=true and "cat" or "bear"
++end
++local function normalizeShiftPreference(key)
++    if not AT.db then return end
++    AT.db.smartShiftBear=key=="bear"
++    AT.db.smartShiftCat=key=="cat"
++end
++local function shiftForms()
++    local n=call(GetNumShapeshiftForms)
++    if type(n)~="number" or n<0 or n>32 or n%1~=0 then return nil,"Shapeshift forms are not ready." end
++    local forms={}
++    for i=1,n do
++        local _,_,_,id=call(GetShapeshiftFormInfo,i)
++        if type(id)~="number" or id<=0 or id%1~=0 then return nil,"Shapeshift forms are still loading." end
++        local key=shiftIDs[id]
++        if key then
++            local name=spellName(id)
++            if type(name)~="string" or name=="" or #name>160 or name:find("[%c%[%];/|!]") then
++                return nil,"A learned form's spell name is not ready."
++            end
++            local form=forms[key]
++            if not form then form={name=name,id=id,indices={}};forms[key]=form end
++            if key=="bear" and id==9634 then form.name,form.id=name,id end
++            form.indices[#form.indices+1]=i
++        end
++    end
++    return forms
++end
++function AT.BuildSmartShiftMacro()
++    if shortClass()~="DRUID" then return nil,"Smart Shift is available to Druids." end
++    local forms,why=shiftForms()
++    if not forms then return nil,why end
++    local preferred=forms[AT.GetSmartShiftPreference()] or forms.bear or forms.cat
++    local clauses={}
++    local function indices(form)
++        return table.concat(form.indices,"/")
++    end
++    local function add(test,form)
++        clauses[#clauses+1]=test.." !"..form.name
++    end
++    -- Aquatic has first priority in water. ! prevents a repeat press
++    -- from canceling the active form. Combat never selects travel.
++    if forms.aquatic then add("[swimming]",forms.aquatic) end
++    if preferred then
++        local combatIndices={}
++        for _,key in ipairs({"bear","cat"}) do
++            local f=forms[key]
++            if f then for _,i in ipairs(f.indices) do combatIndices[#combatIndices+1]=i end end
++        end
++        local condition="[combat,noform:"..table.concat(combatIndices,"/").."]"
++        if forms.travel then
++            condition=condition.."[nocombat,form:"..indices(forms.travel).."][nocombat,indoors,noform:"..indices(preferred).."]"
++        else
++            condition=condition.."[nocombat,noform:"..indices(preferred).."]"
++        end
++        add(condition,preferred)
++    end
++    if forms.travel then
++        -- The previous travel-form condition wins before this branch.
++        add("[nocombat,outdoors,noform:"..indices(forms.travel).."]",forms.travel)
++    end
++    if #clauses==0 then return shiftIdle,"No usable shapeshift forms learned yet." end
++    local command="#showtooltip\n/cast "..table.concat(clauses,";")
++    if #command+#"# NQT:smart-shift:v1"+1>255 then return nil,"Smart Shift exceeds WoW's macro limit in this language." end
++    return command
++end
++function AT.RefreshSmartShift()
++    if not AT.db or shortClass()~="DRUID" or call(InCombatLockdown)~=false or not AT.SyncSmartShiftAction then return end
++    if AT.db.enabled==false then return AT.SyncSmartShiftAction(shiftIdle,false) end
++    local command,why=AT.BuildSmartShiftMacro()
++    if not command then return false,why end
++    return AT.SyncSmartShiftAction(command,false)
++end
++function AT.SetSmartShiftPreference(key)
++    if not AT.db or not ordinary(key) or key~="bear" and key~="cat" then return false,"Choose Bear or Cat." end
++    normalizeShiftPreference(key)
++    if call(InCombatLockdown)~=false then return true,"Smart Shift preference saved. The macro will update when combat ends." end
++    local ok,why=AT.RefreshSmartShift()
++    return true,ok==false and why or nil
++end
++function AT.PickupSmartShiftMacro()
++    if not AT.db or AT.db.enabled==false then return false,"Enable NQT first." end
++    if call(InCombatLockdown)~=false then return false,"Leave combat before setting up Smart Shift." end
++    local command,why=AT.BuildSmartShiftMacro()
++    if not command or command==shiftIdle then return false,why end
++    if not AT.SyncSmartShiftAction then return false,"WoW's macro editor is unavailable." end
++    return AT.SyncSmartShiftAction(command,true)
++end
++function AT.InitSmartShift()
++    if AT.db then normalizeShiftPreference(AT.GetSmartShiftPreference()) end
++    if shiftFrame or shortClass()~="DRUID" or not CreateFrame then return end
++    shiftFrame=CreateFrame("Frame")
++    shiftFrame:SetScript("OnEvent",function() AT.RefreshSmartShift() end)
++    for _,event in ipairs({"PLAYER_ENTERING_WORLD","SPELLS_CHANGED","UPDATE_SHAPESHIFT_FORMS","PLAYER_REGEN_ENABLED"}) do
++        pcall(shiftFrame.RegisterEvent,shiftFrame,event)
++    end
++    AT.RefreshSmartShift()
++end
+diff --git a/NQT/Target.lua b/NQT/Target.lua
+--- a/NQT/Target.lua
++++ b/NQT/Target.lua
+@@ -315,6 +315,17 @@
+     local buffIcon = dynamic and 134400 or fallback
+     if pickup then return pickupNative(buffHeader,buffLabels,buffIcon,command,true,dynamic and fallback) end
+     return syncNative(buffHeader,buffLabels,buffIcon,command,false,true,dynamic and fallback)
++end
++
++-- An owned native character macro: secure conditions are evaluated by the
++-- game on the player's press. The question-mark icon + #showtooltip is
++-- resolved by the same native cast command, including in combat.
++local shiftHeader, shiftLabels = "# NQT:smart-shift:v1", {"NQT Smart Shift","NQT Shift"}
++function AT.SyncSmartShiftAction(command,pickup)
++    if not InCombatLockdown or InCombatLockdown()~=false then return false,"Leave combat before setting up Smart Shift." end
++    if type(command)~="string" or #shiftHeader+1+#command>255 then return false,"Smart Shift exceeds WoW's macro limit." end
++    if pickup then return pickupNative(shiftHeader,shiftLabels,134400,command) end
++    return syncNative(shiftHeader,shiftLabels,134400,command,false)
+ end
+ 
+ local primaryHeader, primaryLabels = "# AutoTrack:skull:v1", {"AT Skull", "AutoTrack Skull"}
