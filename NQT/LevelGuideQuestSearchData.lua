@@ -1826,11 +1826,38 @@ local currentRecordedOffers={
     [91902]={"A Sealed Crate",256390,"Marcy Baker",1,1433,980,7112,0,0,60,0,"ffffffffffffffff",0},
     [91907]={"A Sealed Crate",256390,"Marcy Baker",1,1433,980,7112,0,0,60,0,"ffffffffffffffff",0},
 }
+-- Current 71619 offer observations, Efficient Games CC BY 4.0.
+-- https://github.com/JIVESCORP/eg-link-output-wowf/tree/ae3e0bd6a490924fc550dc2e6e4ec3224945d630/data/wowf/1.60.1.71619
+-- npcs.json blob ea5660e70470adca33decb1d10edf44bff0d00d0,
+-- SHA256 f9cded4ce52c9f3ea063eb9fb97635bd1f3e0d73414054b60086f6cc87c8f26a.
+-- Exact quest metadata from quests.enUS.json b568b4e5dc087055aeacd01fd5c19446f303ce61;
+-- all listed quest identities also exist in current native QuestV2.
+-- Approximate interaction positions, not spawn coordinates or proof of current availability.
+local currentRecordedOffers71619={
+    [1053]={"In the Name of the Light",3980,"Raleigh the Devout",1,1424,5144,5845,0,34,40,796,"ffffffffffffffff",0,81,7,3.25},
+    [1204]={"Mudrock Soup and Bugs",4794,"Morgan Stern",1,1445,6634,4544,1,33,38,15,"ffffffffffffffff",0,0,5,1.0},
+    [1220]={"Captain Vimes",4947,"Theramore Lieutenant",1,1445,6505,4707,1,30,35,15,"ffffffffffffffff",5917,0,5,1.0},
+    [1258]={"... and Bugs",4794,"Morgan Stern",1,1445,6634,4544,1,33,40,15,"ffffffffffffffff",0,0,5,1.0},
+    [1259]={"Lieutenant Paval Reethe",4944,"Captain Garran Vimes",1,1445,6821,4857,1,30,40,15,"ffffffffffffffff",0,0,1,1.0},
+    [1285]={"Daelin's Men",4948,"Adjutant Tesoran",1,1445,6804,4816,1,30,38,15,"ffffffffffffffff",0,0,1,1.0},
+    [1286]={"The Deserters",4944,"Captain Garran Vimes",1,1445,6821,4857,1,30,38,15,"ffffffffffffffff",0,0,5,1.0},
+    [1287]={"The Deserters",5089,"Balos Jacken",1,1445,3612,5429,1,30,38,15,"ffffffffffffffff",0,0,5,1.0},
+    [1319]={"The Black Shield",4944,"Captain Garran Vimes",1,1445,6821,4857,1,30,35,15,"ffffffffffffffff",5919,0,1,1.0},
+    [1320]={"The Black Shield",4941,"Caz Twosprocket",1,1445,6476,5038,1,30,35,15,"ffffffffffffffff",0,0,3,1.0},
+    [7070]={"Shadowshard Fragments",4967,"Archmage Tervosh",1,1445,6639,4928,1,39,42,2100,"ffffffffffffffff",0,81,5,1.95},
+    [96126]={"An Ogre's Captive",259057,"Dunston Willis",1,2548,6872,1254,0,38,44,16591,"55155555b1354c4d",0,0,5,1.0},
+    [96770]={"The Witch Doctor's Head",20735,"Archmage Lan'dalock",1,1416,1538,7391,0,39,46,1176,"55155555b1354c4d",0,81,6,2.0},
+    [96773]={"The Coldbringer's Eye",20735,"Archmage Lan'dalock",1,1416,1538,7391,0,34,41,722,"55155555b1354c4d",0,81,6,2.1},
+    [98233]={"Sword in the Slime",271167,"Guard Jameson",1,1445,6555,4556,1,36,42,15,"55155555b1354c4d",0,0,5,1.0},
+}
 local function currentRecordedContact(q,opposing,nativeOnly)
-    local r=id(q) and currentRecordedOffers[q]
-    if not r or nativeOnly and r[13]>0 or call(GetLocale)~="enUS" or type(GetBuildInfo)~="function" then return end
+    if not id(q) or call(GetLocale)~="enUS" or type(GetBuildInfo)~="function" then return end
     local ok,version,b=pcall(GetBuildInfo)
-    if not (ok and plain(version) and version=="1.60.1" and plain(b) and (b==71542 or b=="71542")) then return end
+    if not (ok and plain(version) and version=="1.60.1" and plain(b)) then return end
+    local epoch=b==71542 or b=="71542"
+    epoch=epoch and 71542 or (b==71619 or b=="71619") and 71619 or nil
+    local r=epoch==71542 and currentRecordedOffers[q] or epoch==71619 and currentRecordedOffers71619[q]
+    if not r or nativeOnly and r[13]>0 then return end
     local f=call(UnitFactionGroup,"player")
     local side=f=="Alliance" and 1 or f=="Horde" and 2
     local owner,character=player(),AT.char
@@ -1839,7 +1866,8 @@ local function currentRecordedContact(q,opposing,nativeOnly)
     if not (owner and type(character)=="table" and side and r[4]==(opposing and 3-side or side)
         and (nativeOnly or field(row,"source")=="catalog" and field(row,"title")==r[1] and field(row,"level")==r[10])
         and field(d,9)==r[1] and field(d,1)==r[9] and field(d,2)==r[10]
-        and field(d,3)==r[11] and field(d,5)==r[12] and allows(q,side,nativeOnly)==true) then return end
+        and field(d,3)==r[11] and field(d,5)==r[12] and allows(q,side,nativeOnly)==true
+        and (epoch==71542 or field(d,4)==r[14] and field(d,6)==r[15] and field(d,7)==r[16] and field(d,8)==0)) then return end
     local function absent(t,k)
         return plain(t) and type(t)=="table" and plain(t[k]) and t[k]==nil
     end
@@ -1862,22 +1890,23 @@ local function currentRecordedContact(q,opposing,nativeOnly)
     if not (area and field(info,"mapID")==map and field(info,"parentMapID")==continent
         and (kind==3 or kind==2 and map>=1453 and map<=1458)
         and coords(x,y) and x>0 and x<1 and y>0 and y<1) then return end
-    for _,set in ipairs({AT.LevelGuideQuestGivers or false,AT.LevelGuideMoreOffers or false,field(db,"Starts") or false}) do
+    for _,set in ipairs({AT.LevelGuideQuestGivers or false,AT.LevelGuideMoreOffers or false,field(db,"Starts") or false,
+        epoch==71619 and (field(db,"ClassicStarts") or false) or nil}) do
         if not plain(set) or type(set)~="table" then return end
         local src=set[q]
         if not plain(src) or src~=nil and type(src)~="table" then return end
         for _,v in ipairs(src or {}) do
             -- Existing direct NPC evidence may corroborate an item-contact
             -- preview, never conflict with the actor or current observed area.
-            if not (item and type(v)=="table" and plain(v[7]) and (v[7]==nil or v[7]==0)
-                and field(v,1)==map and field(v,4)==side and field(v,5)==r[2] and field(v,6)==r[3]
+            if not ((item or nativeOnly and epoch==71619) and type(v)=="table" and plain(v[7]) and (v[7]==nil or v[7]==0)
+                and field(v,1)==map and field(v,4)==r[4] and field(v,5)==r[2] and field(v,6)==r[3]
                 and coords(field(v,2),field(v,3))
                 and math.abs(v[2]-x)+math.abs(v[3]-y)<=.004) then return end
         end
     end
     if player()~=owner or not rawequal(AT.char,character) or call(UnitFactionGroup,"player")~=f then return end
     return {quest=q,title=r[1],actor=r[2],name=r[3],map=map,x=x,y=y,area=area,item=item,
-        owner=owner,character=character,side=r[4],currentRecordedOffer=true}
+        owner=owner,character=character,side=r[4],currentRecordedOffer=true,sourceBuild=epoch}
 end
 function AT.GetCurrentQuestSearchOfferPreview(q)
     return currentRecordedContact(q,false,false)
@@ -1917,12 +1946,19 @@ local currentUnknownFactionObjects={
     [5067]={"Leggings of Arcana",175927,"Malyfous's Catalogue",1452,6102,3876,1,57,60,618,"ffffffffffffffff"},
     [5068]={"Breastplate of Bloodthirst",175927,"Malyfous's Catalogue",1452,6102,3876,1,57,60,618,"ffffffffffffffff"},
 }
+local currentUnknownFactionOffers71619={
+    [1222]={"Stinky's Escape",4880,"\"Stinky\" Ignatz",1445,4686,1765,1,30,37,15,"55155555b1354c4d",0,5,1.0},
+}
 function AT.GetCurrentQuestSearchPassiveOffer(q,object)
-    local source=object==true and currentUnknownFactionObjects or currentUnknownFactionOffers
-    local w=id(q) and source[q]
-    if not w or call(GetLocale)~="enUS" or type(GetBuildInfo)~="function" then return end
+    if not id(q) or call(GetLocale)~="enUS" or type(GetBuildInfo)~="function" then return end
     local ok,v,b=pcall(GetBuildInfo)
-    if not (ok and plain(v) and v=="1.60.1" and plain(b) and (b==71542 or b=="71542")) then return end
+    if not (ok and plain(v) and v=="1.60.1" and plain(b)) then return end
+    local epoch=b==71542 or b=="71542"
+    epoch=epoch and 71542 or (b==71619 or b=="71619") and 71619 or nil
+    local source=epoch==71542 and (object==true and currentUnknownFactionObjects or currentUnknownFactionOffers)
+        or epoch==71619 and object~=true and currentUnknownFactionOffers71619
+    local w=source and source[q]
+    if not w then return end
     local owner,character=player(),AT.char
     local faction=call(UnitFactionGroup,"player")
     local side=faction=="Alliance" and 1 or faction=="Horde" and 2
@@ -1932,7 +1968,8 @@ function AT.GetCurrentQuestSearchPassiveOffer(q,object)
         and field(row,"source")=="catalog" and field(row,"title")==w[1] and field(row,"level")==w[9]
         and field(d,9)==w[1] and field(d,1)==w[8] and field(d,2)==w[9]
         and field(d,3)==w[10] and field(d,5)==w[11] and allows(q,side)==true
-        and call(AT.QuestCatalogRaceAllows,w[11],nil,side)==true) then return end
+        and call(AT.QuestCatalogRaceAllows,w[11],nil,side)==true
+        and (epoch==71542 or field(d,4)==w[12] and field(d,6)==w[13] and field(d,7)==w[14] and field(d,8)==0)) then return end
     local function absent(t,k)
         return plain(t) and type(t)=="table" and plain(t[k]) and t[k]==nil
     end
@@ -1941,7 +1978,7 @@ function AT.GetCurrentQuestSearchPassiveOffer(q,object)
         and absent(field(db,"Starts"),q) and absent(field(db,"ItemStarterWitnesses"),q)
         and absent(field(db,"QuestSearchTradeCampEvidence"),q) and absent(AT.LevelGuideWorldStartAreas,q)
         and absent(AT.LevelGuideItemStarts,q) and absent(AT.ForeverObservedOfferContacts,q)
-        and not currentRecordedOffers[q]) then return end
+        and not (epoch==71542 and currentRecordedOffers[q] or epoch==71619 and currentRecordedOffers71619[q])) then return end
     local map,x,y=w[4],w[5]/10000,w[6]/10000
     local info=call(C_Map and C_Map.GetMapInfo,map)
     local name,kind=caption(field(info,"name")),field(info,"mapType")
@@ -1958,9 +1995,17 @@ local currentContactWitnesses={}
 currentContactWitness=function(q)
     local contact=currentRecordedContact(q,false,true)
     if not contact then return end
+    if contact.sourceBuild==71619 then
+        local native=C_QuestLog
+        local level=call(UnitLevel,"player")
+        if not (native and id(level) and level>=currentRecordedOffers71619[q][9]
+            and id(raceID()) and id(call(AT.ReadLevelGuideClassIdentity))
+            and call(native.IsOnQuest,q)==false and call(native.IsQuestFlaggedCompleted,q)==false
+            and call(native.IsQuestDisabledForSession,q)==false and call(native.IsFailed,q)==false) then return end
+    end
     local w=currentContactWitnesses[q]
-    if not w then
-        w={contact.actor,contact.map,contact.side,contact.name,contact.title,71542,contact.x,contact.y}
+    if not w or w[6]~=contact.sourceBuild then
+        w={contact.actor,contact.map,contact.side,contact.name,contact.title,contact.sourceBuild,contact.x,contact.y}
         currentContactWitnesses[q]=w
     end
     return w,contact
@@ -1968,11 +2013,17 @@ end
 -- Only corroborate an independently validated stock native offer point.
 -- No item or uncertain starter enters this path; no historical position
 -- is returned as a route. No Quest Search catalog build on the planner path.
-function AT.MatchCurrentNativeOfferContact(q,map,x,y,side,opposing,actor)
+function AT.HasCurrent71619OfferContact(q)
+    local r=id(q) and currentRecordedOffers71619[q]
+    return r and r[13]==0 or false
+end
+function AT.MatchCurrentNativeOfferContact(q,map,x,y,side,opposing,actor,requiredBuild,packetCheck)
     if not (id(q) and id(map) and coords(x,y) and x>0 and x<1 and y>0 and y<1
         and (side==1 or side==2) and (opposing==true or opposing==false)) then return end
     local contact=currentRecordedContact(q,opposing,true)
-    if not (contact and contact.map==map and contact.side==(opposing and 3-side or side)) then return end
+    if not (contact and (requiredBuild==nil or contact.sourceBuild==requiredBuild)
+        and contact.map==map and contact.side==(opposing and 3-side or side)) then return end
+    if contact.sourceBuild==71619 and (type(packetCheck)~="function" or call(packetCheck,q,not opposing)~=true) then return end
     local distance=math.abs(x-contact.x)+math.abs(y-contact.y)
     if actor~=nil then
         if not (caption(actor)==contact.name and distance<=.006) then return end

@@ -2632,7 +2632,7 @@ end
 -- contact only where the exact quest's recorded NPC independently matches
 -- this chart and native point. Classic/historical starts, objects and
 -- incompatible faction variants are not a substitute for that evidence.
-function AT.MatchLevelGuideMapOfferContact(q,map,x,y,side)
+function AT.MatchLevelGuideMapOfferContact(q,map,x,y,side,packetCheck)
     if not (positive(q) and positive(map) and validPoint(x,y) and (side==1 or side==2)) then return end
     local who,entity,conflict,primary
     local function consider(rows,supplemental)
@@ -2652,7 +2652,7 @@ function AT.MatchLevelGuideMapOfferContact(q,map,x,y,side)
     consider(AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q])
     if not conflict then consider(AT.LevelGuideMoreOffers and AT.LevelGuideMoreOffers[q],true) end
     if not conflict then
-        if not entity then who,entity=safe(AT.MatchCurrentNativeOfferContact,q,map,x,y,side,false) end
+        if not entity then who,entity=safe(AT.MatchCurrentNativeOfferContact,q,map,x,y,side,false,nil,nil,packetCheck) end
         return who,entity
     end
 end
@@ -4302,6 +4302,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         local carriedPayoutBuild=plainBuild and type(b)=="string" and b=="71542" and locale=="enUS"
         b=plainBuild and (type(b)=="string" or type(b)=="number") and tonumber(b)
         if (locale=="enUS" or locale=="enGB") and plain(v) and v=="1.60.1" then
+            fieldPoints.currentContactBuild71619=locale=="enUS" and b==71619
             if b==71139 or b==71309 or b==71346 then projectedOwner=b
             elseif recordedBuild then fieldPoints.recordedSearchGivers71427=true
             elseif carriedPayoutBuild then
@@ -4533,7 +4534,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         candidates[q]=true
     end
     local signedZoneCharts={}
-    local function opposedMapGiver(q,nativeMap,v,offerPlace)
+    local function opposedMapGiver(q,nativeMap,v,offerPlace,packetCheck)
         if side~=1 and side~=2 or not positive(q) then return false end
         local x,y=field(v,"x"),field(v,"y")
         local name=field(v,"questGiverName")
@@ -4554,7 +4555,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                 -- Exact current historical actor only corroborates the
                 -- independently owned stock marker on this chart. Reject
                 -- the opposing contact, never every instance of this quest.
-                return safe(AT.MatchCurrentNativeOfferContact,q,nativeMap,x,y,side,true)~=nil
+                return safe(AT.MatchCurrentNativeOfferContact,q,nativeMap,x,y,side,true,nil,nil,packetCheck)~=nil
             end
             if signedZoneCharts[nativeMap]==nil then signedZoneCharts[nativeMap]=field(mapInfo(nativeMap),"mapType")==3 end
             if not signedZoneCharts[nativeMap] then return false end
@@ -4601,13 +4602,56 @@ function AT.BuildLevelGuide(playerLevel,size)
         end
         if not opposed and not starters and offerPlace.kind=="zone" and offerPlace.map==nativeMap
             and AT.LevelingCompareOwnedStart(v,nativeMap,offerPlace.map) then
-            opposed=safe(AT.MatchCurrentNativeOfferContact,q,nativeMap,x,y,side,true,name)~=nil
+            opposed=safe(AT.MatchCurrentNativeOfferContact,q,nativeMap,x,y,side,true,name,nil,packetCheck)~=nil
         end
         return opposed==true
     end
     local function pinStarts(list,p,questLines,nativeMap,admissionOnly)
         if type(list)~="table" then return end
         local strictProof={}
+        -- New current-build contacts need structural corroboration.
+        -- Reuse this native packet, check at most once and only if needed.
+        local packetValid,questChecks=nil,{}
+        local function packetShape()
+            if packetValid~=nil then return packetValid end
+            packetValid=false
+            if not plain(list) or #list>128 then return false end
+            local count=0
+            for k,row in pairs(list) do
+                local q=field(row,"questID")
+                if not (positive(k) and k%1==0 and k<=#list and positive(q) and q%1==0) then return false end
+                count=count+1
+                if count>#list then return false end
+            end
+            packetValid=count==#list
+            return packetValid
+        end
+        local function packetCheck(q,wanted)
+            if not packetShape() then return false end
+            if not wanted then return true end
+            local info=questChecks[q]
+            if info==nil then
+                local held,paid,disabled,failed=safe(Q and Q.IsOnQuest,q),safe(Q and Q.IsQuestFlaggedCompleted,q),
+                    safe(Q and Q.IsQuestDisabledForSession,q),safe(Q and Q.IsFailed,q)
+                info={blocked=held==true or paid==true or disabled==true or failed==true,
+                    known=held==false and paid==false and disabled==false and failed==false}
+                questChecks[q]=info
+            end
+            if wanted=="blocked" then return info.blocked end
+            return info.known and positive(race) and positive(class) and pickupOwner==AT.char
+                and validName(pickupGUID) and level==reported and safe(UnitGUID,"player")==pickupGUID
+        end
+        local function currentContactBlocked(q,row)
+            -- An explicit contradictory state wins over this exact current
+            -- contact. An unrelated native alternative remains independent.
+            if not (fieldPoints.currentContactBuild71619 and AT.HasCurrent71619OfferContact and AT.HasCurrent71619OfferContact(q)==true
+                and p.kind=="zone" and p.map==nativeMap
+                and AT.LevelingCompareOwnedStart(row,nativeMap,p.map)
+                and plain(row.questGiverName) and (row.questGiverName==nil or validName(field(row,"questGiverName")))) then return false end
+            local x,y=field(row,"x"),field(row,"y")
+            if not safe(AT.MatchCurrentNativeOfferContact,q,nativeMap,x,y,side,false,field(row,"questGiverName"),71619,packetShape) then return false end
+            return packetCheck(q,"blocked")
+        end
         local compareLocal
         if not questLines and currentArea and p==currentArea and p.kind=="zone"
             and (nativeMap==currentMap or admissionOnly and nativeMap==rawCurrent)
@@ -4633,6 +4677,13 @@ function AT.BuildLevelGuide(playerLevel,size)
                         and validName(g.name) and validPoint(x,y) and abs(g.x-x)+abs(g.y-y)<=.006
                         and plain(v.startMapID) and (v.startMapID==nil or actual==nativeMap)
                         and plain(v.questGiverName) and (v.questGiverName==nil or validName(actor) and key(actor)==key(g.name)) then
+                        proof.verified=true
+                    elseif not g and AT.LevelingCompareOwnedStart(v,nativeMap,p.map)
+                        and plain(v.questGiverName) and (v.questGiverName==nil or validName(actor))
+                        and field(v,"isMapIndicatorQuest")==false and plain(v.childDepth) and (v.childDepth==nil or v.childDepth==0)
+                        and safe(AT.MatchCurrentNativeOfferContact,q,nativeMap,x,y,side,false,actor,71619,packetCheck) then
+                        -- The exact current 71619 contact corroborates a positive native
+                        -- marker only. The missing recorded starter is not an offer itself.
                         proof.verified=true
                     else proof.conflict=true end
                 end
@@ -4667,7 +4718,7 @@ function AT.BuildLevelGuide(playerLevel,size)
             local strictOK=not positive(q) or not strictChains[q] or proof and proof.verified and not proof.conflict
             if questLines then
                 if valid and positive(actual) then pin(q,p,known) end
-            elseif valid and strictOK and not opposedMapGiver(q,nativeMap,v,p) then
+            elseif valid and strictOK and not opposedMapGiver(q,nativeMap,v,p,packetCheck) and not currentContactBlocked(q,v) then
                 pin(q,p,live,"map_offer")
                 local x,y=field(v,"x"),field(v,"y")
                 local previous=positive(q) and nativeStarts[q]
@@ -4693,7 +4744,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                     local stockAnonymous=actor==nil and plain(v.questGiverName) and v.mapID==nativeMap and v.inProgress==false
                         and v.isMapIndicatorQuest==false and plain(v.childDepth)
                         and (v.childDepth==nil or v.childDepth==0)
-                    if stockAnonymous then name,entity=AT.MatchLevelGuideMapOfferContact(q,nativeMap,x,y,side) end
+                    if stockAnonymous then name,entity=AT.MatchLevelGuideMapOfferContact(q,nativeMap,x,y,side,packetCheck) end
                     local prior=points[p.id]
                     if prior==nil then
                         points[p.id]={map=nativeMap,x=x,y=y,catalogActor=name,catalogEntity=entity,stockAnonymous=stockAnonymous or nil}

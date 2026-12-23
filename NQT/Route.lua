@@ -3531,6 +3531,12 @@ local function drawMeter(yards,estimated,direct,nearUnverified,blockedUnverified
     if routeStatus=="routed" and painted and painted.turnSeenAt==lastRefreshAt and finite(yards) then
         showTurnCue(painted.turn,painted.minimapSegment,painted.minimapFraction,true)
     else clearTurnCue() end
+    local city=watchedSwitch.cityApproach
+    if city and call(city.current)==true then
+        setHudLabel(meter.label,"CITY APPROACH")
+        setHudLabel(meter.turnCue,math.floor(city.yards+.5).." yd | PIN KEPT")
+        meter.turnCue:Show();meter.turnCueVisible=true;meter:Show();return
+    end
     if routeStatus=="sw_sector" then
         setHudLabel(meter.label,"NO VERIFIED LINK");meter:Show();return
     end
@@ -4173,10 +4179,73 @@ function swNotice.consume(pending)
         return true
     end
 end
+function watchedSwitch.finishCityApproach()
+    local proof=watchedSwitch.cityApproach
+    if proof and call(proof.current)~=true then
+        watchedSwitch.cityApproach,watchedSwitch.cityApproachCached=nil,nil
+        hide()
+        if meter then call(meter.Hide,meter) end
+        call(AT.HideWorldQuestRoute,"city approach owner or floor changed")
+    end
+end
+
+function watchedSwitch.paintCityApproach(d)
+-- Independent city approach: not a walking path, never enters
+-- mapRoute/currentPath or grants quest / arrival authority.
+if scopeWaypoint and d.origin.map==1457 and d.rawPlayerChart==1457
+    and (routeStatus=="provider_missing" or routeStatus=="offmesh" or routeStatus=="unreachable") then
+    local owner=call(AT.GetTownServiceWaypoint)
+    local id=call(AT.MatchCityApproachOwner,owner)
+    local prior=watchedSwitch.cityApproachCached
+    local proof=id and prior and prior.serviceID==id and call(prior.current)==true and prior
+        or id and call(AT.PlanVerifiedCityApproach,id,owner)
+    watchedSwitch.cityApproachCached=proof
+    if proof and call(proof.current)==true then
+        watchedSwitch.cityApproach=proof
+        -- No estimated minimap scale: current city projection is
+        -- admitted only with a live native view radius/rotation.
+        local scale,xlim,ylim,mask
+        local rotating,uncertain=rotateEnabled()
+        if d.minimapProjection and not uncertain and rotating==d.rotating
+            and watchedSwitch.miniReady() then
+            scale,xlim,ylim,mask=minimapBounds(call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap),viewYards(true))
+        end
+        if scale then
+            local used=0
+            -- The proof origin and assignment dimensions are
+            -- independently round-tripped; no synthetic connector.
+            local projection={origin=proof.origin,w=proof.width,h=proof.height,cosine=d.cosine,sine=d.sine}
+            for i=1,#proof.points-1 do
+                local a,b=proof.points[i],proof.points[i+1]
+                local ax,ay=relative(projection,a.x,a.y)
+                local bx,by=relative(projection,b.x,b.y)
+                local x,y,u,v=clipMini(ax,ay,bx,by,xlim,ylim,mask)
+                if x then
+                    used=used+1
+                    local l=lineFor(used)
+                    l:SetColorTexture(.82,.45,1,.96)
+                    l.autoTrackGlow:SetColorTexture(.60,.24,1,.35)
+                    place(l,x*scale,y*scale,u*scale,v*scale)
+                end
+            end
+            clearLines(used+1)
+            local rotateNow,uncertainNow=rotateEnabled()
+            local sx,xx,yy,mm=minimapBounds(call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap),viewYards(true))
+            local facing=rotating and call(GetPlayerFacing) or 0
+            if used>0 and call(proof.current)==true and watchedSwitch.miniReady()
+                and not uncertainNow and rotateNow==rotating and sx==scale and xx==xlim and yy==ylim and mm==mask
+                and finite(facing) and math.cos(facing)==d.cosine and math.sin(facing)==d.sine then frame:Show()
+            else hide() end
+        end
+    end
+end
+end
+
 local function draw(diagnostic)
     watchedSwitch.emptyCredit=nil
     if watchedSwitch.pending and not watchedSwitch.fresh(watchedSwitch.pending) then watchedSwitch.pending=nil end
     travelDetail,mapRoute=nil,nil
+    watchedSwitch.cityApproach=nil
     if delayedTaxiChart then
         local now=call(GetTime)
         if not finite(now) or now<delayedTaxiChart.at or now-delayedTaxiChart.at>.8 then delayedTaxiChart=nil end
@@ -4421,6 +4490,7 @@ local function draw(diagnostic)
         routeStatus=steadyStatus(routeStatus,d.origin.map)
         painted=nil
         hide()
+        watchedSwitch.paintCityApproach(d)
         if pinOwner and routeStatus=="hostile_settlement" and d.rawPlayerChart==d.origin.map
             and pinPoint.map==d.origin.map and rawequal(d.freshMaps,C_Map)
             and finite(d.freshX) and finite(d.freshY) and finite(d.freshZ)
@@ -4582,9 +4652,10 @@ function AT.GetQuestRouteStatus(key,diagnostic)
             location="recorded objective area (fallback)"
         end
     end
+    local city=call(AT.ReadCityApproachVisual)
     local details=string.format("quest source: %s; location: %s; distance: %s; minimap: %s%s",
-        selectionSource or "none",location,distanceSource or "unavailable",
-        call(frame and frame.IsShown,frame)==true and "walking path" or "hidden",drawFailure and ("; rendering error: " .. drawFailure) or "")
+        selectionSource or "none",location,city and "verified city approach length; final connector unverified" or distanceSource or "unavailable",
+        call(frame and frame.IsShown,frame)==true and (city and "city approach only" or "walking path") or "hidden",drawFailure and ("; rendering error: " .. drawFailure) or "")
     if routeStatus=="routed" and currentPath and currentPath.current71542Approach then
         details=details.."; final step to objective not verified"
     end
@@ -4649,7 +4720,7 @@ refresh=function(periodic,diagnostic)
     watchedSwitch.travelCardDraw=nil
     if not ok then
         if ordinary(err) and type(err)=="string" then drawFailure=err:sub(1,140) end
-        routeStatus,mapRoute="position",nil; hide()
+        routeStatus,mapRoute="position",nil; watchedSwitch.cityApproach=nil; hide()
     end
     local distanceOK,yards,estimated,direct,nearUnverified,blockedUnverified,serviceDirection=
         pcall(distanceStatus,err,blockedOwner,blockedEpoch,blockedPin)
@@ -4698,6 +4769,7 @@ refresh=function(periodic,diagnostic)
         end
         if not mapOK and AT.HideWorldQuestRoute then pcall(AT.HideWorldQuestRoute) end
     end
+    watchedSwitch.finishCityApproach()
     if mapRoute and mapRoute.path and mapRoute.path.sw71542
         and call(AT.CheckSW71542,mapRoute.path,1453)~=true then
         mapRoute,painted,travelDetail,currentPath=nil,nil,nil,nil
@@ -7055,4 +7127,12 @@ function AT.InitQuestRoute()
         end
     end
     AT.RefreshQuestRoute()
+end
+
+
+-- Display only; callers cannot acquire route authority from this receipt.
+function AT.ReadCityApproachVisual()
+    local proof=watchedSwitch.cityApproach
+    if scopeWaypoint and (routeStatus=="provider_missing" or routeStatus=="offmesh" or routeStatus=="unreachable")
+        and proof and call(proof.current)==true then return proof end
 end

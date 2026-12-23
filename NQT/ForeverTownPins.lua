@@ -9907,6 +9907,9 @@ AT.TownServiceData[#AT.TownServiceData+1]={map=1457,id=4160,name="Ainethil",role
 AT.TownServiceData[#AT.TownServiceData+1]={map=1457,id=4213,name="Taladan",role="profession",x=0.6,y=0.12,faction=1,city=1457,group="Enchanting"}
 -- https://guide.wow4ever.se/en/npc/4753
 AT.TownServiceData[#AT.TownServiceData+1]={map=1457,id=4753,name="Jartsam",role="riding",x=0.38,y=0.16,faction=1,city=1457}
+-- Current Efficient Games NPC interaction, 71542, 2026-12-23, CC BY 4.0.
+-- Vendor gossip and observed player approach; not a trainer or an exact NPC floor.
+AT.TownServiceData[#AT.TownServiceData+1]={map=1457,id=4730,name="Lelanai",role="vendor",x=0.3807,y=0.1542,faction=1,city=1457,group="Mounts"}
 -- https://guide.wow4ever.se/en/npc/11041
 AT.TownServiceData[#AT.TownServiceData+1]={map=1457,id=11041,name="Milla Fairancora",role="profession",x=0.55,y=0.21,faction=1,city=1457,group="Alchemy"}
 -- https://guide.wow4ever.se/en/npc/11042
@@ -10635,8 +10638,6 @@ AT.TownServiceClassicReference={
  {map=1457,id=4231,name="Kieran",role="vendor",x=0.6499,y=0.6021,faction=1},
  {map=1457,id=4233,name="Mythidan",role="vendor",x=0.6519,y=0.6072,faction=1},
  {map=1457,id=4235,name="Turian",role="vendor",x=0.6267,y=0.6559,faction=1},
- {map=1457,id=4730,name="Lelanai",role="innkeeper",x=0.3828,y=0.1536,faction=1},
- {map=1457,id=4730,name="Lelanai",role="vendor",x=0.3828,y=0.1536,faction=1},
  {map=1457,id=5191,name="Shalumon",role="vendor",x=0.7040,y=0.2340,faction=1},
  {map=1457,id=8665,name="Shylenai",role="vendor",x=0.6964,y=0.4590,faction=1},
  {map=1457,id=10089,name="Silvaria",role="pet",x=0.4247,y=0.0917,faction=1},

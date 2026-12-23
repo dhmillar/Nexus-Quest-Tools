@@ -2070,6 +2070,7 @@ end
 -- A cross-wall detour is not arrival, even if the pin is close in a straight
 -- line. Without a verified path, require the player to reach the pin itself.
 function AT.WaypointArrivalReached(point,yards,native)
+    if safe(AT.IsCityApproachArrivalUnverified,point)==true then return false end
     if not finite(yards) or yards>8 then return false end
     if native==true then
         -- Clearance changes the user's saved destination. Passing over the

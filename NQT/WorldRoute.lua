@@ -595,9 +595,12 @@ local function line(i,w,h,ax,ay,bx,by,turnIn,artScale,waypoint,bounds)
         glow:SetThickness(4/artScale)
         region.nqtScale=artScale
     end
-    local style=waypoint and 3 or turnIn and 2 or 1
+    local style=waypoint=="city_approach" and 4 or waypoint and 3 or turnIn and 2 or 1
     if region.nqtStyle~=style then
-        if style==3 then
+        if style==4 then
+            region:SetColorTexture(.82,.45,1,.96)
+            glow:SetColorTexture(.60,.24,1,.35)
+        elseif style==3 then
             region:SetColorTexture(.25,.65,1,1)
             glow:SetColorTexture(.12,.43,1,.36)
         elseif style==2 then
@@ -903,6 +906,73 @@ local function displayedArt(map)
     if not ok or not clean(art) then return end
     if art==nil then return false end
     if finite(art) and art>=0 and art%1==0 then return art end
+end
+
+-- Separate city approach visual. No snapshot/path, quest, route or
+-- arrival authority. Use only the independently measured exact stock
+-- city canvas: alternate art, projection and missing viewport stay hidden.
+function stockChartInk.renderCityApproach(proof)
+    local map=WorldMapFrame
+    local function reject(reason)
+        suspendWorldProjection(reason or "city approach unavailable")
+        return true
+    end
+    if not (clean(proof) and type(proof)=="table" and proof.status=="approach_only"
+        and proof.arrivalAllowed==false and proof.finalConnectorVerified==false
+        and call(proof.current)==true and measurable(map) and call(map.IsVisible,map)==true
+        and call(map.GetMapID,map)==1457) then return reject() end
+    local function stockSurface()
+        if map~=WorldMapFrame or not measurable(map) or call(map.IsVisible,map)~=true
+            or call(map.GetMapID,map)~=1457 or mapWiseSurface(map)
+            or AT.IsOpenMapPadSurfaceActive() or AT.IsOpenMapDungeonSurfaceActive() then return end
+        local stitch,own,_,_,unavailable=openMapSurface(map,false)
+        if stitch or own or unavailable then return end
+        local id,parent=mapKind(1457)
+        if id~=3 or parent~=1414 then return end
+        local host=call(map.GetCanvas,map)
+        local port=call(frameMember,map,"ScrollContainer")
+        if not (measurable(host) and measurable(port) and call(host.IsVisible,host)==true) then return end
+        local art=displayedArt(map)
+        local w,h=call(host.GetWidth,host),call(host.GetHeight,host)
+        local l,b,pw,ph=call(port.GetRect,port)
+        local cl,cb,cw,ch=call(host.GetRect,host)
+        local ps,cs=call(port.GetEffectiveScale,port),call(host.GetEffectiveScale,host)
+        if art==nil or not (finite(w) and w>0 and finite(h) and h>0
+            and finite(l) and finite(b) and finite(pw) and pw>0 and finite(ph) and ph>0
+            and finite(cl) and finite(cb) and finite(cw) and cw>0 and finite(ch) and ch>0
+            and finite(ps) and ps>0 and finite(cs) and cs>0) then return end
+        local left,right=math.max(0,(l*ps-cl*cs)/(w*cs)),math.min(1,((l+pw)*ps-cl*cs)/(w*cs))
+        local top,bottom=math.max(0,((cb+ch)*cs-(b+ph)*ps)/(h*cs)),math.min(1,((cb+ch)*cs-b*ps)/(h*cs))
+        if left>=right or top>=bottom then return end
+        return {host=host,port=port,art=art,w=w,h=h,scale=math.max(.125,cs/ps),bounds={left,right,top,bottom}}
+    end
+    local s=stockSurface()
+    if not s then return reject() end
+    AT.InvalidateWorldRouteProjection()
+    controller,stitch,mapWise,mapWiseKey=nil,nil,nil,nil
+    if not setup(s.host) then return reject() end
+    local used=0
+    for i=1,#proof.points-1 do
+        local a,b=proof.points[i],proof.points[i+1]
+        if a.map~=1457 or b.map~=1457 or not fraction(a.x,a.y) or not fraction(b.x,b.y) then return reject() end
+        if line(used+1,s.w,s.h,a.x,a.y,b.x,b.y,false,s.scale,"city_approach",s.bounds) then used=used+1 end
+    end
+    for i=used+1,#lines do
+        local r=lines[i]
+        if r.nqtShown then r:Hide();r.autoTrackGlow:Hide();r.nqtShown=false end
+    end
+    local latest=stockSurface()
+    if not (latest and rawequal(latest.host,s.host) and rawequal(latest.port,s.port) and latest.art==s.art
+        and latest.w==s.w and latest.h==s.h and latest.scale==s.scale
+        and call(proof.current)==true) then return reject() end
+    for i=1,4 do if latest.bounds[i]~=s.bounds[i] then return reject() end end
+    legend:ClearAllPoints()
+    legend:SetPoint("TOP",s.host,"TOPLEFT",s.w*(s.bounds[1]+s.bounds[2])/2,-s.h*s.bounds[3]-15)
+    legend:SetTextColor(.82,.45,1)
+    legend:SetText("CITY APPROACH | "..math.floor(proof.yards+.5).." yd | FINAL CONNECTION UNVERIFIED")
+    worldRouteDisplay=used>0 and "city approach only (Blizzard)" or "city approach outside view or at approach point"
+    overlay:Show()
+    return true
 end
 
 function stockChartInk.zoneBinding(quest,kind,selected)
@@ -3899,6 +3969,11 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     -- Cave/instance routes have no outdoor geometry. Do not query map
     -- providers, inspect the canvas, or create an overlay just to hide it.
     if not (chartInk or modeInk) then call(AT.UpdateWorldWaypointControl) end
+    if waypoint and quest==-1 and not snapshot and (status=="provider_missing" or status=="offmesh" or status=="unreachable")
+        and not (chartInk or modeInk) then
+        local city=call(AT.ReadCityApproachVisual)
+        if city and stockChartInk.renderCityApproach(city) then return end
+    end
     if status=="interior" then
         AT.HideWorldQuestRoute("no walking geometry")
         return

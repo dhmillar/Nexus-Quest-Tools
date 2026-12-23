@@ -114,3 +114,41 @@ from ordinary-zone admission. Where a readable Nearby Services or exact same-cha
 has no verified walk, the existing minimap meter labels the compass
 bearing and horizontal map distance as destination-only, without
 drawing invented walking geometry.
+
+## Darnassus verified service-area approach overlay (unnumbered candidate)
+
+CityApproachProofData.lua is an original conservative derived subset of the
+GPL-3.0-or-later SPF terrain sources at commit
+`c5f657d7f5b91d584e92b58371e7212191bb08ce`, with the same attribution,
+source files and static build parity described above. It contains 1,258
+grounded, centered cells and 3,918 reciprocal directed cardinal dry edges
+in three independently connected components, with all competing source
+surface heights retained. No raw terrain or runtime third-party route code
+is included in the new module. Every included edge has positive reciprocal
+signed source evidence; no diagonal, arbitrary corner, water, inferred
+doorway, or priced-only edge is admitted. Exact 71542 and 71619 only.
+
+Six service areas have a uniquely recorded center in these components:
+Jartsam, Lelanai, Me'lynn, Mydrannul, Alaindia's north location and Jaeana's
+north location. Jartsam and Lelanai have actual 71542 player interaction
+position reports dated 2026-12-23 from Efficient Games (CC BY 4.0),
+https://github.com/JIVESCORP/eg-link-output-wowf/blob/main/DATASETS.md .
+The source NPC snapshot SHA-256 is
+`bb00a3e0fcfd72834f4c0805615c2919c380263093165405fca713ddf48c612a`.
+Lelanai's reported vendor gossip and position supply a current vendor
+entry rather than a historical innkeeper reference. The other catalog
+vicinities are corroborated by Forever Scout player reports
+(https://guide.wow4ever.se/en/npc/4159, /4241, /3562, /4169).
+None supplies a verified NPC Z or final doorway/interaction connector.
+
+The separate purple CITY APPROACH visual is not an ordinary walking
+route, does not replace quest navigation, and never authorizes arrival,
+automatic pin removal, cross-component travel or the unverified last
+segment. It requires an exact NQT-owned native service pin and positive
+live reciprocal position, actual grounded body height and a unique
+signed center (or a narrowly measured flat signed centerline). Stock
+full-map and minimap projections are independently guarded. Unreadable,
+changed or contradictory owners, floors, charts or view geometry
+withdraw the display. Unsupported trainer floors, including Darnassus
+Druid trainers, retain destination-only pins. No actual game-client
+testing or full city-coverage claim.
