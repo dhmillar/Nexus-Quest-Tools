@@ -1,48 +1,3 @@
-diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -17042,11 +17042,16 @@
-         -- when the old XP totals put it below the first four. No map read
-         -- or background scan: at most 36 previously confirmed quest IDs
-         -- per explicit comparison/Leveling visit.
--        for i=1,math.min(10,#(prospectRank or {})) do
-+        local count=math.min(10,#(prospectRank or {}))
-+        local cursor,remaining={},10*16
-+        local function probe(i,quota,limit)
-             local area=prospectRank[i]
-+            if area.confirmed==0 then return end
-+            local j=cursor[i] or 1
-             local perArea=0
--            for j,row in ipairs(area.rows) do
--                if j>16 or n>=36 or perArea>=(i<=4 and 6 or 2) then break end
-+            while j<=limit and j<=#area.rows and remaining>0 and n<36 and perArea<quota do
-+                local row=area.rows[j]
-+                j,remaining=j+1,remaining-1
-                 local q=row.id
-                 local src=id(q) and area.sources[q]
-                 local prior=src and src.quest
-@@ -17063,6 +17068,21 @@
-                     if id(total) and total~=prior.exactXP then return true end
-                 end
-             end
-+            cursor[i]=j
-+        end
-+        -- Keep each zone's original reservation. Sparse alternatives
-+        -- leave room for later offers in a dense zone. Visit one more
-+        -- eligible start per zone per round without rereading any row.
-+        for i=1,count do
-+            if probe(i,i<=4 and 6 or 2,16) then return true end
-+        end
-+        while n<36 and remaining>0 do
-+            local before=n
-+            for i=1,count do
-+                if n>=36 or remaining==0 then break end
-+                if probe(i,1,36) then return true end
-+            end
-+            if n==before then break end
-         end
-         return lateDungeonPickupInput(s,Q,open,reward)
-     end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -50,8 +5,96 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2196
-+## Version: 1.5.2197
+-## Version: 1.5.2197
++## Version: 1.5.2198
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/Route.lua b/NQT/Route.lua
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -4912,10 +4912,14 @@
+         or painted and painted.readyItem and routeStatus=="routed" and scopeTurnIn and selectionSource=="turn-in")
+     -- Reconcile on publication, including routes completed by the poll.
+     -- Stormwind's existing listener owns the event while it is active.
+-    local poi=not not (active and not swNotice.active and routeStatus=="routed"
+-        and painted and not painted.readyItem and currentPath and currentPath.current71542Graph
+-        and (selectionSource=="selected" and not scopeTurnIn or selectionSource=="turn-in" and scopeTurnIn)
+-        and not (scopeGuide or scopeWaypoint or exteriorWake))
++    -- A POI update can be the only signal between two objectives,
++    -- including when arrival has already retired both painters.
++    local dry=routeStatus=="routed" and painted and not painted.readyItem and currentPath and currentPath.current71542Graph
++    local endpoint=routeStatus=="arrival" and arrival and arrival.current71542Graph and arrival.quest==scopeQuest
++    local poi=not not (active and not swNotice.active and not (scopeGuide or scopeWaypoint or exteriorWake)
++        and (not scopeTurnIn and (dry or endpoint)
++            and (selectionSource=="selected" or selectionSource=="watched" or selectionSource=="hud")
++            or dry and selectionSource=="turn-in" and scopeTurnIn))
+     if poi~=watchedSwitch.poi then
+         watchedSwitch.poi=poi
+         if not swNotice.active then call(poi and observer.RegisterEvent or observer.UnregisterEvent,observer,"QUEST_POI_UPDATE") end
+@@ -6244,7 +6248,8 @@
+                 or event=="SUPER_TRACKING_PATH_UPDATED" and selectionSource~="nearby" and ordinary(id) and id==nil)
+             and (routeStatus=="routed" and painted or routeStatus=="arrival" and arrival and arrival.current71542Graph)
+             and not (scopeWaypoint or scopeGuide or exteriorWake or refreshing)
+-            and (not scopeTurnIn and (selectionSource=="selected" or selectionSource=="watched" or selectionSource=="nearby")
++            and (not scopeTurnIn and (selectionSource=="selected" or selectionSource=="watched" or selectionSource=="nearby"
++                or selectionSource=="hud" and watchedSwitch.poi and event~="SUPER_TRACKING_PATH_UPDATED")
+                 or scopeTurnIn and selectionSource=="turn-in" and watchedSwitch.poi)) then return end
+         if not selectedTaxiEvents.recheck then
+             selectedTaxiEvents.recheck=call(AT.CaptureDryObjectiveChange,scopeQuest,selectionSource)
+diff --git a/NQT/Walking.lua b/NQT/Walking.lua
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -3314,12 +3314,14 @@
+ function AT.CaptureDryObjectiveChange(quest,source)
+     local saved,c=lastPublished,candidateCache
+     local ready=source=="turn-in"
++    local manual=source=="hud" and AT.GetQuestHUDManualFocus
+     if not (saved and saved.quest==quest and saved.turnIn==ready and saved.road==false
+         and saved.path.current71542Graph==true
+         and c and c.quest==quest and c.map==saved.map and c.key==saved.key
+         and c.turnIn==ready and not (c.stale or c.liveUnit) and #c.points==1 and #c.backups==0
+         and exactDryRetryGoal(c.points[1],saved.target)
+-        and (ready or source=="selected" or source=="watched" or source=="nearby" and c.autoAuthority)
++        and (ready or source=="selected" or source=="watched" or source=="nearby" and c.autoAuthority
++            or manual and saved.map==saved.target.map)
+         and clean(OpenMap) and OpenMap==nil and clean(OpenMapAPI) and OpenMapAPI==nil
+         and clean(MapWiseAPI) and MapWiseAPI==nil) then return end
+     local log,maps,stock=C_QuestLog,C_Map,C_SuperTrack
+@@ -3344,6 +3346,27 @@
+     local resolve=AT.GetFocusedQuestRouteTargets
+     local pins=ready and log.GetQuestsOnMap
+     local index,info=log.GetLogIndexForQuestID,log.GetInfo
++    -- A manual HUD or map click can own the walk without Blizzard
++    -- super-tracking it. Require the same active, visible log entry.
++    local slot=manual and safe(index,quest)
++    if manual then
++        local focus=safe(manual)
++        if not (finite(focus) and focus==quest and finite(slot) and slot>0 and slot%1==0) then return end
++    end
++    local function heldManual()
++        if not manual then return true end
++        local focus,atSlot=safe(manual),safe(index,quest)
++        local held,failed=safe(log.IsOnQuest,quest),safe(log.IsFailed,quest)
++        local done,turn=safe(log.IsComplete,quest),safe(log.ReadyForTurnIn,quest)
++        if not (rawequal(manual,AT.GetQuestHUDManualFocus) and finite(focus) and focus==quest
++            and rawequal(index,log.GetLogIndexForQuestID) and rawequal(info,log.GetInfo)
++            and finite(atSlot) and atSlot==slot and clean(held) and held==true and clean(failed) and failed==false
++            and clean(done) and done==false and clean(turn) and turn==false
++            and (saved.faction==1 or saved.faction==2) and walkingFaction(saved.api)==saved.faction) then return false end
++        local row=safe(info,slot)
++        return clean(row) and type(row)=="table" and finite(row.questID) and row.questID==quest
++            and clean(row.isHidden) and row.isHidden==false and clean(row.isHeader) and row.isHeader==false
++    end
+     -- The generic waypoint may only hint at an exit. Require an exact,
+     -- unique ready POI and the normal resolver's independent agreement.
+     -- An old chart still claiming a receiver vetoes a cross-chart change.
+@@ -3383,7 +3406,7 @@
+     return function()
+         local now=time()
+         local function current()
+-            return lastPublished==saved and candidateCache==c and epoch==nativePinPlacementRevision
++            return heldManual() and lastPublished==saved and candidateCache==c and epoch==nativePinPlacementRevision
+                 and owner and db and rawequal(owner,AT.char) and rawequal(db,AT.db)
+                 and rawequal(log,C_QuestLog) and rawequal(maps,C_Map) and rawequal(stock,C_SuperTrack)
+                 and rawequal(scoped,log.GetNextWaypointForMap) and rawequal(general,log.GetNextWaypoint)
