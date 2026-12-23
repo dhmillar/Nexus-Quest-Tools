@@ -49,6 +49,7 @@ local status
 local widgets = {}
 local current, pending, trip, dormant, unidentifiedAt, resumeProbe
 local lastHook, earlyHook, hookedMap
+local bookingHookToken, landingHookToken, mapHookToken, mapHookMethod
 local listening = false
 local boardOpen, crossing
 local function enabled()
@@ -809,23 +810,36 @@ end
 
 local function getHooks()
     if type(hooksecurefunc) ~= "function" then return end
+    -- A later flight addon may wrap the already-hooked native global.
+    -- The retired callback then runs inside the newer callback for the
+    -- same physical request. Only the successfully installed current
+    -- generation can own a receipt; two real calls still reach it twice.
     if type(TakeTaxiNode) == "function" and TakeTaxiNode ~= lastHook then
-        local ok = pcall(hooksecurefunc, "TakeTaxiNode", take)
-        if ok then lastHook = TakeTaxiNode end
-    end
-    if FlightMapFrame and hookedMap ~= FlightMapFrame and type(FlightMapFrame.SetMapID) == "function" then
-        local ok = pcall(hooksecurefunc, FlightMapFrame, "SetMapID", function()
-            if enabled() and boardOpen then snapshot() end
+        local token = {}
+        local ok = pcall(hooksecurefunc, "TakeTaxiNode", function(slot)
+            if bookingHookToken==token and TakeTaxiNode==lastHook then take(slot) end
         end)
-        if ok then hookedMap = FlightMapFrame end
+        if ok then lastHook,bookingHookToken=TakeTaxiNode,token end
     end
-    if not earlyHook and type(TaxiRequestEarlyLanding) == "function" then
+    local host = FlightMapFrame
+    if host and type(host.SetMapID) == "function"
+        and (hookedMap ~= host or mapHookMethod ~= host.SetMapID) then
+        local token = {}
+        local ok = pcall(hooksecurefunc, host, "SetMapID", function()
+            if mapHookToken==token and hookedMap==host and FlightMapFrame==host
+                and host.SetMapID==mapHookMethod and enabled() and boardOpen then snapshot() end
+        end)
+        if ok then hookedMap,mapHookMethod,mapHookToken=host,host.SetMapID,token end
+    end
+    if type(TaxiRequestEarlyLanding) == "function" and TaxiRequestEarlyLanding ~= earlyHook then
+        local token = {}
         local ok = pcall(hooksecurefunc, "TaxiRequestEarlyLanding", function()
+            if landingHookToken~=token or TaxiRequestEarlyLanding~=earlyHook then return end
             if trip then trip.cancelled, trip.early, trip.duration = true, true, nil end
             if pending then pending.cancelled, pending.early = true, true end
             if dormant then dormant.cancelled, dormant.early = true, true end
         end)
-        if ok then earlyHook = true end
+        if ok then earlyHook,landingHookToken=TaxiRequestEarlyLanding,token end
     end
 end
 
