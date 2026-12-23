@@ -3909,6 +3909,15 @@ function AT.BuildLevelGuide(playerLevel,size)
     local side=faction=="Alliance" and 1 or faction=="Horde" and 2 or -1
     local pickupOwner,pickupGUID=AT.char,side>0 and level==reported and safe(UnitGUID,"player")
     local fieldPoints={}
+    -- An arrival can supply a valid level before the faction or player ID.
+    -- Remember only the known fields, never a substitute offer identity.
+    if not playerLevel and type(pickupOwner)=="table"
+        and not (validName(pickupGUID) and pickupGUID:match("^Player%-%d+%-%x+$")) then
+        local guid=pickupGUID
+        if side<0 then guid=safe(UnitGUID,"player") end
+        fieldPoints.awaitingPlayer={coldOwner=pickupOwner,coldFaction=validName(faction) and faction or nil,
+            coldGUID=validName(guid) and guid:match("^Player%-%d+%-%x+$") and guid or nil,race=race,class=class}
+    end
     local projectedOwner
     if type(pickupOwner)=="table" and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$")
         and positive(race) and positive(class) and level==reported and level<60 and safe(IsInInstance)==false then
@@ -5200,7 +5209,8 @@ function AT.BuildLevelGuide(playerLevel,size)
                 -- quests. Only a real held quest or live starting POI wins.
                 local plausible=plausibleQuest(q,d and d[9])
                 local repeatHeld=isDone==true and h~=nil and AT.IsLevelGuideActiveRepeat(q)
-                local canConsider=factionOkay and raceOkay and eligible and level>=minLevel
+                -- A map marker alone cannot establish the current player.
+                local canConsider=(not fieldPoints.awaitingPlayer or h) and factionOkay and raceOkay and eligible and level>=minLevel
                 if canConsider and not h and classMask and not class and isDone~=true and (liveStart or plausible) then
                     awaitingClass=level==reported or awaitingClass
                 end
@@ -6421,6 +6431,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     end)
     return {level=level,size=size,places=places,currentMap=currentMap,currentPlaceID=currentArea and currentArea.id,
         rawPlayerMap=rawCurrent,currentPlaceName=currentArea and currentArea.name,
+        awaitingPlayer=fieldPoints.awaitingPlayer,
         dalaranContactChart=projectedOwner and currentArea and currentArea.kind=="zone"
             and currentMap==rawCurrent and zones[1421] and zones[1421].dalaranContactChart or nil,
         levelingLocalExclusions=currentArea and currentArea.levelingLocalExclusions,
@@ -19344,6 +19355,7 @@ render=function(reopenArt,searchMapPayout)
         or w.size==1 and "Solo" or (w.size.." players"))
     w.sectionNav:Paint(journey and (ranking and "rank" or "leveling") or w.mode)
     local levelText=not positive(result.level) and "Level unavailable" or ("Level %d"):format(result.level)
+    if journey and result.awaitingPlayer then levelText=levelText.."   /   Waiting for player details" end
     local section=journey and (ranking and "Top 10 Zones" or "Leveling")
         or questSearch and "Quest Search" or w.mode=="dungeons" and "Dungeons" or "Zone details"
     w.headerSub:SetText(questSearch and levelText or section.."   /   "..levelText)
@@ -21542,26 +21554,46 @@ function AT.RefreshVisibleLevelingPlayerLevel(self)
         and view and view:IsShown() and view.areaPicker and view.areaPicker:IsShown()
         and (view.areaMode=="leveling" or view.areaMode=="topZones")) then return end
     local live=AT.GetLiveLevelGuideLevel()
-    if not live or live==s.level then return end
-    if s.contextMissing=="level" and not s.level then
+    local pending=s.awaitingPlayer
+    if not live or live==s.level and not pending then return end
+    if pending or s.contextMissing=="level" and not s.level then
         -- A cold snapshot has no normal level/offer stamp. On the existing
         -- visible tick only, recover once after the native identity is
         -- coherent. Don't treat a tab opening, fallback value, or raw map
         -- browse as evidence of the player's level.
-        if self.levelingColdAttempt==s or type(s.coldOwner)~="table" or s.coldOwner~=AT.char
+        local cold=pending or s
+        if self.levelingColdAttempt==s or type(cold.coldOwner)~="table" or cold.coldOwner~=AT.char
             or not (view.GetLevelingColdScope and view:GetLevelingColdScope())
             or safe(UnitOnTaxi,"player")~=false then return end
         local guid,faction=safe(UnitGUID,"player"),safe(UnitFactionGroup,"player")
         local raw=safe(M and M.GetBestMapForUnit,"player")
         if not (validName(guid) and guid:match("^Player%-%d+%-%x+$")
             and (faction=="Alliance" or faction=="Horde") and positive(raw) and raw%1==0) then return end
-        if (s.coldGUID and s.coldGUID~=guid) or (s.coldFaction and s.coldFaction~=faction)
-            or (s.coldMap and s.coldMap~=raw) then
+        local scope
+        if pending then
+            scope=view.GetLevelingPassiveUnlockTabScope and view:GetLevelingPassiveUnlockTabScope()
+            if not scope or safe(IsInInstance)~=false or not positive(s.rawPlayerMap) then return end
+            if pending.race and not AT.ReadLevelGuideRaceIdentity()
+                or pending.class and not AT.ReadLevelGuideClassIdentity() then return end
+        end
+        if (cold.coldGUID and cold.coldGUID~=guid) or (cold.coldFaction and cold.coldFaction~=faction)
+            or (cold.coldMap and cold.coldMap~=raw) or pending and (s.rawPlayerMap~=raw
+            or pending.race and pending.race~=AT.ReadLevelGuideRaceIdentity()
+            or pending.class and pending.class~=AT.ReadLevelGuideClassIdentity()) then
             self.levelingColdAttempt=s
             return -- changed context is owned by the normal native event
         end
         self.levelingColdAttempt=s
-        if self:RefreshJourneyEvidence(live,{owner=AT.char,guid=guid,faction=faction,rawMapID=raw}) then
+        local function unchanged(result)
+            local stamp=result.levelingOfferIdentity
+            return self.result==s and not self:HasQueuedGuideCensus() and not result.awaitingPlayer
+                and cold.coldOwner==AT.char and view==self.batchView and scope==view:GetLevelingPassiveUnlockTabScope()
+                and safe(UnitOnTaxi,"player")==false and safe(IsInInstance)==false
+                and (not pending.race or stamp.race==pending.race and AT.ReadLevelGuideRaceIdentity()==pending.race)
+                and (not pending.class or stamp.class==pending.class and AT.ReadLevelGuideClassIdentity()==pending.class)
+        end
+        if self:RefreshJourneyEvidence(live,{owner=AT.char,guid=guid,faction=faction,rawMapID=raw},
+            pending and unchanged or nil) then
             self.levelingColdAttempt=nil
             render()
             return true
@@ -21614,6 +21646,9 @@ function AT.FollowLevelingLocation(self)
             or not zone and field(mapInfo(raw),"mapType")==4 and snap.currentPlaceID
                 and snap.currentPlaceID:match("^zone:")
     end
+    -- Reserve the arrival checks for this player. The local markers
+    -- can settle a tick after the identity, even on a stable chart.
+    if not changed and snap.awaitingPlayer then return end
     if not changed and positive(raw) then AT.RearmLevelingTaxiArrival(self,snap,raw,probe) end
     if not changed and probe.left==0 and watch and probe.unlock and probe.unlock.level~=snap.level then
         AT.CarryLevelingPaidUnlockAtLevel(self,snap,probe,watch)
