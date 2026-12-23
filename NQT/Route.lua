@@ -4973,10 +4973,15 @@ function watchedSwitch.subscribe(active)
     -- including when arrival has already retired both painters.
     local dry=routeStatus=="routed" and painted and not painted.readyItem and currentPath and currentPath.current71542Graph
     local endpoint=routeStatus=="arrival" and arrival and arrival.current71542Graph and arrival.quest==scopeQuest
+    local waitingReady=active and scopeTurnIn and finite(scopeQuest) and scopeQuest==statusQuest
+        and (routeStatus=="turnin_missing" or routeStatus=="projection" or routeStatus=="objective_missing")
+        and (selectionSource=="hud" and call(AT.CaptureCurrentDirectQuestOwner,scopeQuest,"hud",true)
+            or selectionSource=="turn-in" and (call(AT.CaptureCurrentDirectQuestOwner,scopeQuest,"selected",true)
+                or call(AT.CaptureCurrentManualWatchOwner,scopeQuest,true)))
     local poi=not not (active and not swNotice.active and not (scopeGuide or scopeWaypoint or exteriorWake)
         and (not scopeTurnIn and (dry or endpoint)
             and (selectionSource=="selected" or selectionSource=="watched" or selectionSource=="hud" or selectionSource=="order")
-            or dry and selectionSource=="turn-in" and scopeTurnIn))
+            or dry and (selectionSource=="turn-in" or selectionSource=="hud") and scopeTurnIn or waitingReady))
     if poi~=watchedSwitch.poi then
         watchedSwitch.poi=poi
         if not swNotice.active then call(poi and observer.RegisterEvent or observer.UnregisterEvent,observer,"QUEST_POI_UPDATE") end
@@ -6399,6 +6404,21 @@ function AT.InitQuestRoute()
         lastWalkAt,lastWalkMap=nil,nil
     end
     function selectedTaxiEvents.changedObjective(event,id,arg)
+        if ordinary(arg) and arg==nil and finite(scopeQuest) and scopeQuest==statusQuest
+            and (event=="QUEST_WATCH_UPDATE" and finite(id) and id==scopeQuest
+                or (event=="QUEST_POI_UPDATE" or event=="SUPER_TRACKING_PATH_UPDATED") and ordinary(id) and id==nil)
+            and (routeStatus=="routed" and painted or routeStatus=="arrival" and arrival and arrival.current71542Graph
+                or scopeTurnIn and (routeStatus=="turnin_missing" or routeStatus=="projection" or routeStatus=="objective_missing"))
+            and not (scopeWaypoint or scopeGuide or exteriorWake or refreshing) then
+            if not selectedTaxiEvents.recheck then
+                if scopeTurnIn and (routeStatus=="turnin_missing" or routeStatus=="projection" or routeStatus=="objective_missing") then
+                    selectedTaxiEvents.recheck=call(AT.CaptureExplicitReadyRecovery,scopeQuest,selectionSource)
+                else
+                    selectedTaxiEvents.recheck=call(AT.CaptureExplicitReadyDryChange,scopeQuest,selectionSource)
+                end
+            end
+            if selectedTaxiEvents.recheck then return true end
+        end
         if not (ordinary(arg) and arg==nil and finite(scopeQuest) and scopeQuest==statusQuest
             and (event=="QUEST_WATCH_UPDATE" and finite(id) and id==scopeQuest
                 or event=="QUEST_POI_UPDATE" and watchedSwitch.poi and ordinary(id) and id==nil

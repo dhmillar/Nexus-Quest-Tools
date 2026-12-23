@@ -853,6 +853,16 @@ local function zoneID(id)
     end
 end
 
+-- Current ordinary mainland chart only. The new explicit ready
+-- transition does not alter Zephras, capitals, instances or transit.
+function AT.GetCurrentOrdinaryReadyMainland()
+    local map=call(M and M.GetBestMapForUnit,"player")
+    local row=validID(map) and call(M and M.GetMapInfo,map)
+    local parent=field(row,"parentMapID")
+    if validID(map) and not (map>=1453 and map<=1458) and field(row,"mapID")==map
+        and field(row,"mapType")==3 and (parent==1414 or parent==1415) then return map,parent end
+end
+
 local function worldPosition(mapID, x, y)
     if not M or not CreateVector2D then return end
     local vector = call(CreateVector2D, x, y)
@@ -1323,8 +1333,14 @@ local function manualEligible(id, fromMap)
     return false
 end
 function AT.GetQuestHUDManualFocus()
-    if manualEligible(manualHUDQuest,manualFromMap) and (manualWasReady or not completed(manualHUDQuest)) then
-        return manualHUDQuest
+    if manualEligible(manualHUDQuest,manualFromMap) then
+        if manualWasReady or not completed(manualHUDQuest) then return manualHUDQuest end
+        -- A deliberate HUD choice with automatic focus off remains owned
+        -- until its actual native ready quest is handed in or abandoned.
+        -- The recipient itself still requires a separate native proof.
+        if AT.db.autoFocus==false and call(AT.CaptureCurrentDirectQuestOwner,manualHUDQuest,"hud",true) then
+            return manualHUDQuest
+        end
     end
 end
 local function retireCrossWalkForManual(id)
@@ -1858,7 +1874,9 @@ end
 -- A single explicit stock watch is an owner, not an automatic-nearest
 -- candidate. Current ordinary mainland native evidence may preserve it
 -- across a zone boundary without moving the player's stock selection.
-function AT.CaptureCurrentManualWatchOwner(id)
+function AT.CaptureCurrentManualWatchOwner(id,wantReady)
+    local readyPhase=wantReady==true
+    if readyPhase and not AT.GetCurrentOrdinaryReadyMainland() then return end
     local db,char,log,maps,stock=AT.db,AT.char,C_QuestLog,C_Map,C_SuperTrack
     local types=field(Enum,"QuestWatchType")
     local manual=field(types,"Manual")
@@ -1896,7 +1914,7 @@ function AT.CaptureCurrentManualWatchOwner(id)
             and not manualHUDQuest and not ownedWatch and not ownedSuper and not AT.IsQuestExcluded(id)
             and call(UnitFactionGroup,"player")==side and call(UnitGUID,"player")==guid and call(best,"player")==map
             and call(count)==1 and call(index,1)==id and call(watch,id)==manual
-            and call(held,id)==true and call(ready,id)==false and call(failed,id)==false
+            and call(held,id)==true and call(ready,id)==readyPhase and call(failed,id)==false
             and call(disabled,id)==false and call(tracking)==false and call(rowIndex,id)==slot
             and call(maps.HasUserWaypoint)==false and call(IsInInstance)==false) then return false end
         local entry=call(rowInfo,slot)
@@ -1915,8 +1933,10 @@ function AT.CaptureCurrentManualWatchOwner(id)
 end
 -- Explicit HUD or selected native ownership for an already observed
 -- exact quest objective handoff. This does not establish a destination.
-function AT.CaptureCurrentDirectQuestOwner(id,source)
-    if source=="watched" then return AT.CaptureCurrentManualWatchOwner(id) end
+function AT.CaptureCurrentDirectQuestOwner(id,source,wantReady)
+    local readyPhase=wantReady==true
+    if readyPhase and not AT.GetCurrentOrdinaryReadyMainland() then return end
+    if source=="watched" then return AT.CaptureCurrentManualWatchOwner(id,readyPhase) end
     local db,char,log,maps,stock=AT.db,AT.char,C_QuestLog,C_Map,C_SuperTrack
     if not (source=="selected" or source=="hud") or not (validID(id) and type(db)=="table" and type(char)=="table"
         and log==Q and maps==M and stock==S and db.enabled==true) then return end
@@ -1948,12 +1968,19 @@ function AT.CaptureCurrentDirectQuestOwner(id,source)
             and rawequal(nav,AT.GetQuestNavigationID) and rawequal(hud,AT.GetQuestHUDManualFocus)
             and not AT.IsQuestExcluded(id) and call(UnitFactionGroup,"player")==side
             and call(UnitGUID,"player")==guid and call(best,"player")==map and call(held,id)==true
-            and call(ready,id)==false and call(failed,id)==false and call(disabled,id)==false
+            and call(ready,id)==readyPhase and call(failed,id)==false and call(disabled,id)==false
             and call(rowIndex,id)==slot and call(maps.HasUserWaypoint)==false and call(IsInInstance)==false) then return false end
         local entry=call(rowInfo,slot)
         if not (field(entry,"questID")==id and field(entry,"title")==title and field(entry,"isHeader")==false
             and field(entry,"isHidden")==false and field(entry,"isTask")==false
             and ordinary(entry.questLogIndex) and (entry.questLogIndex==nil or entry.questLogIndex==slot)) then return false end
+        if readyPhase then
+            -- Ready ownership can be checked during GetQuestNavigationID
+            -- itself, before the objective-to-recipient phase is published.
+            return (source=="hud" and manualHUDQuest==id and manualEligible(id,manualFromMap)
+                    and (manualWasReady or db.autoFocus==false))
+                or (source=="selected" and not manualHUDQuest and call(tracked)==id and call(tracking)==true)
+        end
         local q,kind=call(nav)
         return q==id and kind==source and (source=="hud" and call(hud)==id
             or source=="selected" and call(tracked)==id and call(tracking)==true)
@@ -2061,6 +2088,10 @@ function AT.GetQuestNavigationID()
                     local m=resolveTurnInPoint(id,ctx.id,false)
                     if not m then m=recordedTurnInPoint(id) end
                     if zoneID(m)==zone then return id,"turn-in" end
+                    -- Exact sole manual native watch remains the ready
+                    -- owner even when the foreign recipient is loading.
+                    -- GetQuestTurnInPoint still requires its own proof.
+                    if AT.CaptureCurrentManualWatchOwner(id,true) then return id,"turn-in" end
                 end
             elseif held~=false and progressInZone(id,ctx,poiByID[id],parent,zone) then
                 return id,"watched"
@@ -2926,9 +2957,100 @@ recordedTurnInPoint=function(id)
     end
 end
 
+-- Exact native ready receiver, independent of generic objective hints.
+-- The ordinary resolver may discover the chart, but the destination is
+-- a unique positive native receiver row, never a giver or cached POI.
+function AT.CaptureCurrentReadyNativeRecipient(id,source)
+    local owner=AT.CaptureCurrentDirectQuestOwner(id,source,true)
+    if not owner then return end
+    local log,maps=Q,M
+    local origin=AT.GetCurrentOrdinaryReadyMainland()
+    if not origin then return end
+    local m,x,y=resolveTurnInPoint(id,origin,false)
+    if not (validID(origin) and zoneID(origin)==origin and validID(m) and zoneID(m)==m and xyValid(x,y)) then return end
+    local read=log.GetQuestsOnMap
+    local function chart(map,parent)
+        local info=call(maps.GetMapInfo,map)
+        return field(info,"mapID")==map and field(info,"mapType")==3 and field(info,"parentMapID")==parent
+    end
+    local parent=field(call(maps.GetMapInfo,origin),"parentMapID")
+    if (parent~=1414 and parent~=1415) or not chart(origin,parent) or not chart(m,parent) then return end
+    local function unique(map,wanted)
+        local rows=call(read,map)
+        if not isType(rows,"table") or #rows>256 then return false end
+        local found=false
+        for _,r in ipairs(rows) do
+            local q=field(r,"questID")
+            if not validID(q) then return false end
+            if q==id then
+                -- A still-held objective or projected transition is not
+                -- the recipient. Only a complete native ready row counts.
+                if field(r,"inProgress")==false and field(r,"isQuestStart")==false then
+                    if not (wanted and not found and field(r,"mapID")==map
+                        and field(r,"isMapIndicatorQuest")==false
+                        and ordinary(r.childDepth) and (r.childDepth==nil or r.childDepth==0)
+                        and field(r,"x")==x and field(r,"y")==y) then return false end
+                    found=true
+                elseif wanted then return false end
+            end
+        end
+        return found==wanted
+    end
+    local function current()
+        if not (owner() and rawequal(log,Q) and rawequal(maps,M) and rawequal(read,log.GetQuestsOnMap)
+            and call(maps.GetBestMapForUnit,"player")==origin and chart(origin,parent) and chart(m,parent)
+            and unique(m,true) and (m==origin or unique(origin,false))) then return false end
+        local a,b,c=resolveTurnInPoint(id,origin,false)
+        return a==m and b==x and c==y and owner() and unique(m,true) and (m==origin or unique(origin,false))
+    end
+    return current() and {id=id,map=m,x=x,y=y,source=source,current=current,owner=owner} or nil
+end
+
 function AT.GetQuestTurnInPoint(id,viewMap)
     if not AT.IsQuestTurnInNavigation(id) then return end
     if seasonalDarkmoon(id) then return darkmoonTurnIn(id) end
+    local q,source=AT.GetQuestNavigationID()
+    local watchedReady=q==id and source=="turn-in" and AT.CaptureCurrentManualWatchOwner(id,true)
+    local hudTransition=q==id and source=="hud" and not manualWasReady and AT.db.autoFocus==false
+        and AT.CaptureCurrentDirectQuestOwner(id,"hud",true)
+    local selectedReady=q==id and source=="turn-in" and not watchedReady
+        and AT.CaptureCurrentDirectQuestOwner(id,"selected",true)
+    local prior=AT.currentExplicitReadyRecipient
+    local priorOwned=prior and prior.id==id and call(prior.owner)==true
+    if selectedReady then
+        local live=AT.CaptureCurrentReadyNativeRecipient(id,"selected")
+        if live and live.current() then return live.map,live.x,live.y end
+        -- A previous actual receiver that is no longer uniquely readable
+        -- cannot be replaced by a generic or recorded fallback.
+        if priorOwned and prior.source=="selected" then return end
+        local origin=call(M.GetBestMapForUnit,"player")
+        local m=resolveTurnInPoint(id,origin,false)
+        local parent=field(call(M.GetMapInfo,origin),"parentMapID")
+        if validID(m) and zoneID(origin)==origin and zoneID(m)==m
+            and (parent==1414 or parent==1415) and field(call(M.GetMapInfo,m),"parentMapID")==parent then return end
+        -- Older/special charts and cold independently-recorded hand-ins
+        -- retain their existing path; no new proof is inferred here.
+    end
+    if watchedReady or hudTransition then
+        local live=AT.CaptureCurrentReadyNativeRecipient(id,watchedReady and "watched" or "hud")
+        if live and live.current() then return live.map,live.x,live.y end
+        -- Preserve the pre-existing local watch fallback only. A newly
+        -- retained foreign watch or HUD ready phase cannot borrow it.
+        if watchedReady and not (priorOwned and prior.source=="watched") then
+            local origin=call(M.GetBestMapForUnit,"player")
+            local hint=call(Q.GetNextWaypoint,id)
+            if not validID(hint) or zoneID(hint)==zoneID(origin) then
+                -- A present but non-unique/contradictory native recipient
+                -- is never permission to fall back to a recorded point.
+                local m=resolveTurnInPoint(id,origin,false)
+                if not m then
+                    local a,x,y=recordedTurnInPoint(id)
+                    if a and zoneID(a)==zoneID(origin) and watchedReady() then return a,x,y end
+                end
+            end
+        end
+        return
+    end
     if holdMovingReadyRoute(id) and not AT.GetQuestHUDManualFocus() then return end
     if focus==id and focusTurnIn and focusTurnIn.nativePacket and not AT.GetQuestHUDManualFocus() then
         local r=focusTurnIn.nativePacket
@@ -5215,6 +5337,10 @@ function AT.InitQuests()
         if autoRoute and event=="QUEST_POI_UPDATE" then
             runtime.routeProjectionDirty=true
             if resumeCrossArrival(id) then return end
+        end
+        if (event=="QUEST_TURNED_IN" or event=="QUEST_REMOVED" or event=="QUEST_ACCEPTED")
+            and AT.currentExplicitReadyRecipient and AT.currentExplicitReadyRecipient.id==id then
+            AT.currentExplicitReadyRecipient=nil
         end
         if event=="QUEST_TURNED_IN" or event=="QUEST_REMOVED" then
             if autoRoute and event=="QUEST_TURNED_IN" and resumePaidCensus(id,newMap,third) then

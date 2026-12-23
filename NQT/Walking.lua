@@ -3308,6 +3308,94 @@ function AT.PrimeNewAutomaticFocusTarget(quest,map,point)
     return true
 end
 
+-- A currently chosen native quest can change from doing objectives to
+-- ready-to-hand-in before the normal log poll. Its old objective is no
+-- longer guidance, even if the unique recipient has not loaded yet.
+function AT.CaptureExplicitReadyDryChange(quest,source)
+    local saved,c=lastPublished,candidateCache
+    if not (source=="selected" or source=="watched" or source=="hud" or source=="turn-in")
+        or not (saved and c and saved.quest==quest and c.quest==quest and c.map==saved.map
+        and c.key==saved.key and c.turnIn==saved.turnIn and saved.road==false
+        and saved.path.current71542Graph==true and not (c.stale or c.liveUnit)
+        and #c.points==1 and #c.backups==0 and exactDryRetryGoal(c.points[1],saved.target)
+        and clean(OpenMap) and OpenMap==nil and clean(OpenMapAPI) and OpenMapAPI==nil
+        and clean(MapWiseAPI) and MapWiseAPI==nil) then return end
+    local origin,parent=safe(AT.GetCurrentOrdinaryReadyMainland)
+    if not (finite(origin) and origin==saved.map and (parent==1414 or parent==1415)) then return end
+    local kind=source
+    if source=="turn-in" then
+        kind=safe(AT.CaptureCurrentDirectQuestOwner,quest,"selected",true) and "selected" or "watched"
+    end
+    local owner=safe(AT.CaptureCurrentDirectQuestOwner,quest,kind,true)
+    if not owner then return end
+    local receipt=safe(AT.CaptureCurrentReadyNativeRecipient,quest,kind)
+    if not receipt then
+        -- A missing receiver must not extend this mainland-only wake to
+        -- a positively different continent/capital/instance hint. A real
+        -- independently verified recipient always outranks such a hint.
+        local hint=safe(C_QuestLog and C_QuestLog.GetNextWaypoint,quest)
+        if finite(hint) and hint>0 then
+            local row=safe(C_Map and C_Map.GetMapInfo,hint)
+            if clean(row) and type(row)=="table" then
+                local k,p=rawget(row,"mapType"),rawget(row,"parentMapID")
+                if finite(k) and k~=3 or finite(p) and p~=parent
+                    or hint>=1453 and hint<=1458 then return end
+            end
+        end
+    end
+    local prior=saved.readyNativeReceipt
+    local lost=saved.turnIn and not receipt and prior and prior.id==quest and prior.source==kind
+        and exactDryRetryGoal(prior,saved.target) and safe(prior.owner)==true and safe(prior.current)~=true
+    if saved.turnIn and not lost and (not receipt or exactDryRetryGoal(receipt,saved.target)) then return end
+    local char,db,maps,log,epoch,at=AT.char,AT.db,C_Map,C_QuestLog,nativePinPlacementRevision,time()
+    local expected=kind=="hud" and "hud" or "turn-in"
+    return function()
+        local q,mode=safe(AT.GetWalkingNavigationID)
+        local now=time()
+        if not (finite(now) and finite(at) and now>=at and now-at<=SAMPLE_SECONDS
+            and rawequal(char,AT.char) and rawequal(db,AT.db) and rawequal(maps,C_Map) and rawequal(log,C_QuestLog)
+            and epoch==nativePinPlacementRevision and lastPublished==saved and candidateCache==c
+            and safe(InCombatLockdown)==false and not travelSuspension()
+            and safe(maps.GetBestMapForUnit,"player")==saved.map and safe(maps.HasUserWaypoint)==false
+            and finite(q) and q==quest and clean(mode) and mode==expected
+            and safe(AT.IsQuestTurnInNavigation,quest)==true and safe(owner)==true) then return end
+        if saved.turnIn and not (receipt and safe(receipt.current)==true
+            or lost and safe(prior.owner)==true and safe(prior.current)~=true) then return end
+        -- On a proven role change an unavailable recipient does not
+        -- justify keeping the obsolete objective's route. A fresh solve
+        -- still needs the normal resolver and terrain validation.
+        candidateCache,lastGoodTargets=nil,nil
+        if not saved.turnIn then
+            -- Keep only the fact that a native ready phase replaced the
+            -- old objective. Missing receiver data is not a destination.
+            AT.currentExplicitReadyRecipient={id=quest,source=kind,owner=owner}
+        end
+        return true
+    end
+end
+
+-- Missing recipient does not mean the explicit held ready owner went
+-- away. A newly verified native recipient may wake its normal solve.
+function AT.CaptureExplicitReadyRecovery(quest,source)
+    if source~="turn-in" and source~="hud" then return end
+    local kind=source=="hud" and "hud"
+        or (safe(AT.CaptureCurrentDirectQuestOwner,quest,"selected",true) and "selected" or "watched")
+    local receipt=safe(AT.CaptureCurrentReadyNativeRecipient,quest,kind)
+    if not receipt then return end
+    local char,db,maps,log,epoch,at=AT.char,AT.db,C_Map,C_QuestLog,nativePinPlacementRevision,time()
+    return function()
+        local q,mode=safe(AT.GetWalkingNavigationID)
+        local now=time()
+        if not (finite(now) and finite(at) and now>=at and now-at<=SAMPLE_SECONDS
+            and rawequal(char,AT.char) and rawequal(db,AT.db) and rawequal(maps,C_Map) and rawequal(log,C_QuestLog)
+            and epoch==nativePinPlacementRevision and finite(q) and q==quest and clean(mode) and mode==source
+            and safe(InCombatLockdown)==false and not travelSuspension() and safe(maps.HasUserWaypoint)==false
+            and safe(AT.IsQuestTurnInNavigation,quest)==true and safe(receipt.current)==true) then return end
+        candidateCache,lastGoodTargets=nil,nil
+        return true
+    end
+end
+
 -- A watch, POI or path signal can precede the next target sample. It grants
 -- no coordinates. Expire just one changed, published target and let
 -- the ordinary resolver and planner choose and validate the next walk.
@@ -6179,6 +6267,29 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
                         if state==job and job.path==path then clear() end
                     end or nil,paintOnly~=nil)
                 end
+            elseif job.turnIn and (job.source=="turn-in" or job.source=="hud") and AT.QueueCurrentAutoQuestPaint
+                and path.current71542Graph==true and not (job.road or job.usingBackup or latest.stale or latest.liveUnit
+                    or job.from.selectedTaxiPaint or job.from.scopedSelectedPaint)
+                and #latest.points==1 and #latest.backups==0 and exactDryRetryGoal(latest.points[1],job.best)
+                and (job.best.map==job.from.map or job.remoteChart and exactDryRetryGoal(job.best,job.remoteChart)) then
+                local q=job.quest
+                local kind=job.source=="hud" and "hud"
+                    or (safe(AT.CaptureCurrentDirectQuestOwner,q,"selected",true) and "selected" or "watched")
+                local receipt=safe(AT.CaptureCurrentReadyNativeRecipient,q,kind)
+                if receipt and exactDryRetryGoal(receipt,job.best) then
+                    job.readyNativeReceipt=receipt
+                    local char,db,epoch=AT.char,AT.db,nativePinPlacementRevision
+                    local function current()
+                        local id,source=safe(AT.GetWalkingNavigationID)
+                        return char==AT.char and db==AT.db and epoch==nativePinPlacementRevision
+                            and state==job and job.path==path and finite(id) and id==q
+                            and clean(source) and source==job.source and safe(AT.IsQuestTurnInNavigation,q)==true
+                            and safe(InCombatLockdown)==false and not travelSuspension() and verifiedOutdoors()
+                            and exactDryRetryGoal(receipt,job.best) and safe(receipt.current)==true
+                            and valid(job) and safe(receipt.current)==true
+                    end
+                    if current() then AT.QueueCurrentAutoQuestPaint(path,current,nil,true) end
+                end
             elseif job.source=="order" and AT.QueueCurrentAutoQuestPaint and path.current71542Graph==true
                 and not (job.turnIn or job.road or job.usingBackup or latest.stale or latest.liveUnit)
                 and #latest.points==1 and #latest.backups==0 and exactDryRetryGoal(latest.points[1],job.best)
@@ -8442,10 +8553,13 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic,X,
             if lastGoodTargets and lastGoodTargets.firstNativeReady==firstReady then lastGoodTargets.firstNativeReady=nil end
         end
         lastPublished={path=state.path,target=state.best,primary=state.turnIn and state.primaryTargets[1] or nil,quest=quest,map=from.map,key=cache.key,turnIn=cache.turnIn,api=api,nav=nav,faction=state.faction,
-            remoteChart=state.remoteChart,
+            remoteChart=state.remoteChart,readyNativeReceipt=state.readyNativeReceipt,
             startedWithoutFloor=quest==WAYPOINT_ID and state.originZ==nil or nil,
             nativeOwner=state.nativeOwner,openOwner=state.openOwner,nativeRawChart=state.nativeRawChart,
             rawPin=state.rawPin,nativeProjection=state.nativeProjection,road=state.road,autoAuthority=state.autoAuthority}
+        if state.readyNativeReceipt and safe(state.readyNativeReceipt.current)==true then
+            AT.currentExplicitReadyRecipient=state.readyNativeReceipt
+        end
         if quest==WAYPOINT_ID and state.road==false and state.best then
             if state.nativeRawChart==1414 or state.nativeRawChart==1415 then
                 lastPublished.stockOverview=safe(AT.CaptureNativeOverviewSeamAuthority,lastPublished)
