@@ -4,6 +4,8 @@ local _, AT = ...
 -- protected minimap tooltips, derives world coordinates, or interacts.
 local SOFT = "softinteract"
 local watch, marker, probe, activePlate, activeUnit, activeStyle
+local livePreview
+local DEFAULT_SIZE,DEFAULT_OFFSET=112,-48
 local sessionPaused, changing, started, elapsed, cvarElapsed = false, false, false, 0, 0
 local inWorld=true
 local visibleUnits = {}
@@ -172,6 +174,9 @@ end
 local function plateFor(unit)
     local p=read(C_NamePlate and C_NamePlate.GetNamePlateForUnit,unit,false)
     if not p or method(p,"IsForbidden")~=false or method(p,"IsShown")~=true then return nil end
+    if method(p,"IsVisible")==false then return nil end
+    local alpha=method(p,"GetEffectiveAlpha")
+    if type(alpha)=="number" and alpha<=0 then return nil end
     return p
 end
 local function resolve()
@@ -194,35 +199,116 @@ local function segment(frame,x1,y1,x2,y2,thick,r,g,b,a)
     line:SetColorTexture(r,g,b,a)
     return line
 end
+-- Bright solid arrow with dark rim and an outer gold halo. Ring and
+-- triangle use matching heavy cores and ambient glow for dark terrain.
+local function arrow(frame,size)
+    local outline={{-.13,.43},{.13,.43},{.13,.06},{.34,.06},{0,-.43},{-.34,.06},{-.13,.06},{-.13,.43}}
+    for i=1,#outline-1 do
+        local a,b=outline[i],outline[i+1]
+        segment(frame,a[1]*size,a[2]*size,b[1]*size,b[2]*size,12,1,.71,.05,.33)
+        segment(frame,a[1]*size,a[2]*size,b[1]*size,b[2]*size,7,.04,.025,.005,1)
+    end
+    -- Filled shaft and triangular head: closely spaced colored strokes.
+    for i=0,11 do
+        local y=(.43-i*.37/11)*size
+        segment(frame,-.116*size,y,.116*size,y,4,1,.88,.20,1)
+    end
+    for i=0,19 do
+        local frac=i/19
+        local w=math.max(.008*size,.322*size*(1-frac))
+        local y=(.06-.48*frac)*size
+        segment(frame,-w,y,w,y,4,1,.80+.14*(1-frac),.16,1)
+    end
+    segment(frame,-.095*size,.39*size,-.095*size,.09*size,3,1,1,.73,1)
+    for i=1,#outline-1 do
+        local a,b=outline[i],outline[i+1]
+        segment(frame,a[1]*size,a[2]*size,b[1]*size,b[2]*size,2,1,.96,.54,1)
+    end
+end
 local function shape(frame,style,size)
-    local r,g,b=1,.83,.20
-    if style=="circle" then r,g,b=1,.12,.10 elseif style=="triangle" then r,g,b=.24,1,.34 end
+    if style=="arrow" then arrow(frame,size);return end
+    local r,g,b=1,.12,.10
+    if style=="triangle" then r,g,b=.21,1,.22 end
     local points={}
     if style=="circle" then
         for i=0,32 do local n=i*math.pi/16;points[#points+1]={math.cos(n)*size*.43,math.sin(n)*size*.43} end
-    elseif style=="triangle" then points={{0,size*.47},{-size*.48,-size*.34},{size*.48,-size*.34},{0,size*.47}}
-    else points={{-size*.24,size*.08},{0,-size*.26},{size*.24,size*.08}} end
-    local width=style=="arrow" and 4 or 3
-    -- Dark edging plus luminous broad stroke; solid readable core.
-    for i=1,#points-1 do local a,c=points[i],points[i+1];segment(frame,a[1],a[2],c[1],c[2],width+6,r,g,b,.16) end
-    for i=1,#points-1 do local a,c=points[i],points[i+1];segment(frame,a[1],a[2],c[1],c[2],width+2,.06,.08,.05,.92) end
+    else points={{0,size*.47},{-size*.48,-size*.34},{size*.48,-size*.34},{0,size*.47}} end
+    local width=5
+    for i=1,#points-1 do local a,c=points[i],points[i+1];segment(frame,a[1],a[2],c[1],c[2],width+10,r,g,b,.32) end
+    for i=1,#points-1 do local a,c=points[i],points[i+1];segment(frame,a[1],a[2],c[1],c[2],width+4,.035,.035,.035,1) end
     for i=1,#points-1 do local a,c=points[i],points[i+1];segment(frame,a[1],a[2],c[1],c[2],width,r,g,b,1) end
-    if style=="arrow" then
-        segment(frame,0,size*.42,0,-size*.16,10,r,g,b,.18)
-        segment(frame,0,size*.42,0,-size*.16,6,.05,.06,.06,1)
-        segment(frame,0,size*.42,0,-size*.16,4,r,g,b,1)
-    end
+    for i=1,#points-1 do local a,c=points[i],points[i+1];segment(frame,a[1],a[2],c[1],c[2],1.3,math.min(1,r+.34),math.min(1,g+.34),math.min(1,b+.34),.95) end
 end
+local function bounded(v,lo,hi,default)
+    if not ordinary(v) or type(v)~="number" or v~=v or v==math.huge or v==-math.huge then return default end
+    return math.floor(math.min(hi,math.max(lo,v))+.5)
+end
+function AT.GetGathererMarkerSize() return bounded(AT.db and AT.db.gathererMarkerSize,64,160,DEFAULT_SIZE) end
+function AT.GetGathererMarkerOffset() return bounded(AT.db and AT.db.gathererMarkerOffset,-110,40,DEFAULT_OFFSET) end
 function AT.GetGathererStyle()
     local key=AT.db and AT.db.gathererStyle
     return ordinary(key) and styles[key] and key or "arrow"
 end
+-- Both in-world art and preview are created at exactly the same nominal
+-- geometry; scaling changes size without recreating dozens of regions.
+local function makeArt(owner,key)
+    local f=CreateFrame("Frame",nil,owner)
+    f:SetSize(100,100);f:EnableMouse(false)
+    if not f.CreateLine or not pcall(shape,f,key,100) then f:Hide();return nil end
+    return f
+end
+local function displayArt(owner,key,scale)
+    owner.art=owner.art or {}
+    if not owner.art[key] then owner.art[key]=makeArt(owner,key) end
+    local f=owner.art[key]
+    if not f then return nil end
+    for k,v in pairs(owner.art) do v:SetShown(k==key) end
+    f:SetScale(scale)
+    return f
+end
+local function arrowY(size,t)
+    return size*.55+(t and size*.095*math.sin(t*6) or 0)
+end
 function AT.CreateGathererPreview(owner,key)
     if not styles[key] or not owner then return nil end
-    local frame=CreateFrame("Frame",nil,owner)
-    frame:SetSize(56,56);frame:EnableMouse(false)
-    if not frame.CreateLine or not pcall(shape,frame,key,49) then frame:Hide();return nil end
-    return frame
+    local f=makeArt(owner,key)
+    if f then f:SetScale(.49) end
+    return f
+end
+local function updateLivePreview()
+    if not livePreview then return end
+    local key=AT.GetGathererStyle()
+    local size,offset=AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset()
+    local styleChanged=livePreview.key~=key or livePreview.markerSize~=size
+    local f=livePreview.art and livePreview.art[key]
+    if styleChanged or not f then
+        f=displayArt(livePreview,key,size/100*.62)
+        livePreview.key,livePreview.markerSize=key,size
+    end
+    if not f then return end
+    local t=read(GetTime)
+    if type(t)~="number" then t=0 end
+    local y=(offset-DEFAULT_OFFSET+(key=="arrow" and arrowY(size,t) or 0))*.62
+    -- Representative node, centered below the nameplate by the default offset.
+    f:ClearAllPoints();f:SetPoint("CENTER",livePreview,"CENTER",0,-24+y)
+    if key=="triangle" then f:SetAlpha(.91+.09*math.sin(t*4)) else f:SetAlpha(1) end
+end
+function AT.CreateGathererLivePreview(owner)
+    if not owner then return nil end
+    local preview=CreateFrame("Frame",nil,owner)
+    preview:SetSize(242,194);preview:EnableMouse(false)
+    preview.art={};preview.elapsed=0
+    if preview.SetClipsChildren then preview:SetClipsChildren(true) end
+    local tex=preview:CreateTexture(nil,"ARTWORK")
+    tex:SetTexture("Interface/Icons/INV_Misc_Herb_07")
+    tex:SetSize(25,25);tex:SetPoint("CENTER",preview,"CENTER",0,-24)
+    livePreview=preview
+    updateLivePreview()
+    preview:SetScript("OnUpdate",function(_,dt)
+        preview.elapsed=(preview.elapsed or 0)+dt
+        if preview.elapsed>=.025 then preview.elapsed=0;updateLivePreview() end
+    end)
+    return preview
 end
 local function hide()
     if marker and activePlate then
@@ -231,29 +317,39 @@ local function hide()
     end
     activePlate,activeUnit,activeStyle=nil,nil,nil
 end
+-- Preserve native visibility and never force a hidden/zero-alpha plate.
+-- A visible native object may be dim; the addon owns its marker opacity.
+local function visibleAlpha(p)
+    local alpha=method(p,"GetEffectiveAlpha")
+    return method(p,"IsVisible")==true and type(alpha)=="number" and alpha>0 and alpha<=1
+end
 local function show(unit,p,blocked)
     local key=AT.GetGathererStyle()
+    local size,offset=AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset()
     if not marker then
         marker=CreateFrame("Frame",nil,UIParent)
-        marker:SetSize(84,84);marker:EnableMouse(false);marker:Hide()
+        marker:SetSize(100,100);marker:EnableMouse(false);marker:Hide()
         marker.art={}
     end
-    if activePlate~=p or activeUnit~=unit or activeStyle~=key then
+    if activePlate~=p or activeUnit~=unit or activeStyle~=key or marker.markerSize~=size or marker.markerOffset~=offset then
         local ok=pcall(function()
             marker:Hide();marker:ClearAllPoints();marker:SetParent(p)
-            marker:SetPoint("CENTER",p,"CENTER",0,key=="arrow" and 42 or 0)
+            marker:SetSize(size,size)
+            marker:SetPoint("CENTER",p,"CENTER",0,offset+(key=="arrow" and arrowY(size) or 0))
             local level=method(p,"GetFrameLevel")
             if type(level)=="number" then marker:SetFrameLevel(level+1) end
-            if not marker.art[key] then
-                local f=CreateFrame("Frame",nil,marker);f:SetAllPoints(marker);f:EnableMouse(false);shape(f,key,key=="arrow" and 54 or 76);marker.art[key]=f
-            end
-            for k,f in pairs(marker.art) do f:SetShown(k==key) end
+            local f=displayArt(marker,key,size/100);if not f then error("Marker art unavailable") end
+            f:ClearAllPoints();f:SetPoint("CENTER",marker,"CENTER",0,0)
+            marker.markerSize,marker.markerOffset=size,offset
         end)
         if not ok then marker:Hide();marker:ClearAllPoints();hide();return end
         activePlate,activeUnit,activeStyle=p,unit,key
     end
+    local opaque=visibleAlpha(p)
+    if marker.SetIgnoreParentAlpha then marker:SetIgnoreParentAlpha(opaque) else opaque=false end
+    marker.ownOpaque=opaque
     local inRange=read(UnitIsInInteractRange,unit)
-    marker:SetAlpha(blocked and .32 or inRange==false and .58 or .95)
+    marker:SetAlpha(blocked and .70 or inRange==false and .95 or 1)
     marker:Show()
 end
 local function evaluate()
@@ -279,21 +375,25 @@ local function tick(_,dt)
         end
     end
     if elapsed>=.12 then elapsed=0;evaluate() end
+    if activePlate and marker.ownOpaque and not visibleAlpha(activePlate) then hide();return end
     if activePlate and activeStyle=="arrow" then
         local t=read(GetTime)
         if type(t)=="number" then
             local ok=pcall(function()
-                marker:ClearAllPoints();marker:SetPoint("CENTER",activePlate,"CENTER",0,42+9*math.sin(t*6))
+                marker:ClearAllPoints();marker:SetPoint("CENTER",activePlate,"CENTER",0,AT.GetGathererMarkerOffset()+arrowY(AT.GetGathererMarkerSize(),t))
             end);if not ok then hide() end
         end
     elseif activePlate and activeStyle=="triangle" then
         local t=read(GetTime)
-        if type(t)=="number" and marker.art.triangle then marker.art.triangle:SetAlpha(.78+.22*math.sin(t*4)) end
+        if type(t)=="number" and marker.art.triangle then marker.art.triangle:SetAlpha(.91+.09*math.sin(t*4)) end
     end
 end
 function AT.SetGathererStyle(key)
     if not AT.db or not ordinary(key) or not styles[key] then return false end
-    AT.db.gathererStyle=key;hide();evaluate();return true
+    AT.db.gathererStyle=key;hide();evaluate();updateLivePreview();return true
+end
+function AT.RefreshGathererAppearance()
+    updateLivePreview();if watch then evaluate() end
 end
 function AT.RefreshGatherer(reset)
     if not watch or not AT.db then return end
