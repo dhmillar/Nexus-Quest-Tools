@@ -2994,12 +2994,23 @@ local function walk(d, scale, xLimit, yLimit, mask)
     -- intersection. Only widen the search after losing that section.
     local begin,finish=math.max(1,cursor-6),math.min(cursor+7,count-1)
     scan(begin,finish,true)
+    -- The strict graph has no player-to-line connector. Even an
+    -- interior leg can be completely outside the minimap after a detour.
+    -- Use the existing near-leg budget only on ordinary dry walks.
+    local checkDetour=best and best>12^2+.000001 and trimSegment and d.path.current71542Graph and d.path.roadAware==false
+        and not (d.metricWitness or nearbyIncomplete or d.recoveredOrigin and d.rawPlayerChart==d.origin.map)
+        and not (d.path.nearbyApproach or d.path.measuredFloorOrigin or d.path.surveyedNarrowOrigin
+            or d.path.freewindApproach or d.path.gromgolApproach or d.caveStaging or d.coldGround)
     local limitSquared=offPathYards^2+.000001 -- coordinate rounding at exactly 50 yd
     -- A validated Stormwind walk fits within .65 yd of a recorded leg.
     -- After missed updates, recover that leg before painting a stale tail.
     if not best or best>limitSquared or (d.path.sw71542 and best>.65^2+.000001) then
         scan(math.max(1,cursor-32),begin-1)
         scan(finish+1,math.min(count-1,cursor+48))
+    elseif checkDetour and candidate==finish and finish<count-1 then
+        -- Missed frames can leave the player beyond the local scan. Look
+        -- for forward progress within the existing recovery window first.
+        scan(finish+1,math.min(count-1,cursor+48),true)
     elseif d.path.current71542Graph and candidate==begin and begin>1 and best>.65^2+.000001 then
         -- A reversal can leave the local window while still inside the
         -- 50-yard deviation cap. Only look back, within the existing budget.
@@ -3024,20 +3035,21 @@ local function walk(d, scale, xLimit, yLimit, mask)
         and math.sqrt(cursorOffsetSquared)-math.sqrt(best)<=1 then
         candidate,fraction,best=cursor,cursorFraction,cursorOffsetSquared
     end
+    local detached=checkDetour and best>12^2+.000001
     local backOnGraph=false
     if d.path.current71542Graph and trimSegment and not (d.metricWitness or nearbyIncomplete)
         and (not d.recoveredOrigin or d.rawPlayerChart~=d.origin.map)
         and (candidate<trimSegment or candidate==trimSegment and fraction<trimFraction
-            or candidate==1 and fraction==0 and best>12^2)
+            or detached or candidate==1 and fraction==0 and best>12^2)
         and d.path.waypoints[candidate].map==d.origin.map and d.path.waypoints[candidate+1].map==d.origin.map then
         -- Origin admission already checked the terrain. Do not move a trim
         -- backwards on a missing body or loading height.
         local ok,x,y,z,w=pcall(UnitPosition,"player")
         backOnGraph=ok and finite(x) and finite(y) and (x~=0 or y~=0) and finite(z) and z~=0 and finite(w)
     end
-    -- Beyond the start there is no earlier edge to restore. Ask the normal
-    -- planner for a fresh trace instead of joining the player to the old one.
-    if best > limitSquared or backOnGraph and candidate==1 and fraction==0 and best>12^2 then
+    -- Ask the normal planner for a fresh trace instead of joining
+    -- the player to the old one or advancing a detached cursor.
+    if best > limitSquared or backOnGraph and (detached or candidate==1 and fraction==0 and best>12^2) then
         -- An adjacent chart can transiently fail to project its vertices.
         -- A distant visible segment cannot prove deviation while a local
         -- edge is unreadable; allow one bounded recovery without painting it.
