@@ -3840,6 +3840,25 @@ function AT.ReadOutdoorMicroQuestOrigin(maps,raw,map,quest)
     return u,v
 end
 
+-- A current explicitly tracked native raw-child pickup can recover its
+-- same grounded parent body just like an exact held objective. Keep the
+-- unheld authority independent of ReadOutdoorMicroQuestOrigin.
+function AT.ReadOutdoorMicroGuideOrigin(maps,raw,map,quest)
+    local reader=AT.ReadLevelGuideOwnedChildPickup
+    local witness=safe(reader,quest,raw,map)
+    if type(witness)~="function" or safe(witness)~=true then return end
+    local epoch=nativePinPlacementRevision
+    local z,r,c=safe(AT.GetCurrentOrdinaryReadyMainland)
+    if not (maps==C_Map and z==map and c==raw and (r==1414 or r==1415)) then return end
+    local u,v,why,recovered,cold=AT.GetWaypointPlayerCoordinates(map,true)
+    if why or recovered~=true or cold~=false then return end
+    local api=safe(AT.GetBundledWalkingAPI,{map=map,x=u,y=v},false)
+    if clean(api) and api and maps==C_Map and nativePinPlacementRevision==epoch
+        and rawequal(reader,AT.ReadLevelGuideOwnedChildPickup)
+        and safe(witness)==true and safe(maps.GetBestMapForUnit,"player")==raw
+        and AT.GetOutdoorMicroRouteParent(raw)==map then return u,v end
+end
+
 -- A single remote outdoor target can be readable before its native
 -- transforms. Do not turn a missing chart into an 18-second terrain
 -- refusal. Only the ordinary planner can approve a walk or approach.

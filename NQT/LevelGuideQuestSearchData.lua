@@ -588,6 +588,19 @@ local function build()
                         end
                     end
                 end
+                -- Same-build variant area records are independent passive
+                -- filter memberships, never a quest giver or route. The
+                -- main directory still counts this one quest ID once.
+                local alternate=field(AT.QuestSearchRecordedAreaAliases,q)
+                if alternate and row.source=="catalog" and name==alternate[1]
+                    and level==alternate[2] and area==alternate[3] then
+                    local p=call(classify,alternate[4],q)
+                    local k,l=caption(field(p,"key")),caption(field(p,"label"))
+                    if k and l and k~=row.zoneKey then
+                        row.searchRecordedAreaKey=k;row.searchRecordedAreaLabel=l
+                        addToZone(k,l,row)
+                    end
+                end
                 -- Existing effective Dungeons Browse membership is a passive filter,
                 -- never a replacement for the canonical zone or preview source.
                 if type(linked)=="table" and #linked>1 then
@@ -949,6 +962,7 @@ local function rowCopy(x)
     local identity=searchAttunementFaction[x.id]
     local currentSide=currentFactionIdentity(x)
     return {id=x.id,title=x.title,zoneKey=x.zoneKey,zoneLabel=x.zoneLabel,level=x.level,source=x.source,observedBuild=x.observedBuild,
+        recordedAlternateArea=x.searchRecordedAreaLabel,
         factionLabel=identity and identity[1]==x.title and identity[2] or currentSide==1 and "Alliance" or currentSide==2 and "Horde" or nil, variantLabel=x.source=="catalog" and AT.GetQuestCatalogVariantLabel(x.id,x.title) or nil}
 end
 local searchSnapshotValid,searchListProgress,searchEarnedLedger
@@ -971,7 +985,7 @@ function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantX
     local countProgress=searchSnapshotValid and searchSnapshotValid(snapshot)
     local matched=(countProgress or wantXP) and {} or nil
     local function check(row,joined)
-        if zoneKey and zoneKey~=row.zoneKey and zoneKey~=row.searchParentKey
+        if zoneKey and zoneKey~=row.zoneKey and zoneKey~=row.searchParentKey and zoneKey~=row.searchRecordedAreaKey
             and not (row.dungeonFilters and row.dungeonFilters[zoneKey]) then return end
         if row.source=="internal" and row.id~=literal then return end
         local score
@@ -1774,7 +1788,9 @@ end
 -- blob a71a35bfdab00ee924c8b78cd7f382c7c4e01723. Each currently observed
 -- actor offered this exact quest; positions are approximate interaction
 -- samples. No unlock, offer now, route or exact NPC coordinate is implied.
+-- Latest verified current offer addition (NPC source f23f32e01ab78e68d8743bde7eab28bfe0e661de).
 local currentRecordedOffers={
+    [7165]={"Earned Reverence",13840,"Warmaster Laggrond",2,1416,6228,5907,0,51,60,2597,"ffffffffffffffff",0},
     [54]={"Report to Goldshire",197,"Marshal McBride",1,1429,4882,4166,0,1,5,9,"ffffffffffffffff",745},
     [91775]={"Book Return",240,"Marshal Dughan",1,1429,4217,6589,0,1,6,12,"ffffffffffffffff",279935},
     [157]={"Deliver the Thread",265,"Madame Eva",1,1431,7570,4533,0,20,24,10,"ffffffffffffffff",1596},
@@ -1865,6 +1881,78 @@ local function currentRecordedContact(q,opposing,nativeOnly)
 end
 function AT.GetCurrentQuestSearchOfferPreview(q)
     return currentRecordedContact(q,false,false)
+end
+-- Current exact offer identities only. Efficient Games CC BY 4.0.
+-- npcs.json git blob f23f32e01ab78e68d8743bde7eab28bfe0e661de,
+-- SHA256 bb00a3e0fcfd72834f4c0805615c2919c380263093165405fca713ddf48c612a
+-- Matching quests.enUS.json SHA256 b0e0d39c26ef8f881fcf9f5e44e9c7a545f2c8b42d620de6ca138d38f2df2979.
+-- Only explicit offer rows (never takes), a unique observed actor and
+-- same-chart interaction samples. Source does not identify actor faction;
+-- these are passive approximate map contacts, never a current native
+-- giver, available quest, pin, route, exact spawn or prerequisite.
+local currentUnknownFactionOffers={
+    [601]={"Water Elementals",2496,"Baron Revilgaz",1434,2720,7693,0,32,37,33,"55155555b1354c4d"},
+    [3512]={"In Eranikus' Own Words",5353,"Itharius",1435,1369,7164,0,48,55,8,"ffffffffffffffff"},
+    [4809]={"Chillwind Horns",10468,"Felnok Steelspring",1452,6159,3857,1,50,54,618,"ffffffffffffffff"},
+    [5142]={"Little Pamela",10927,"Marlene Redpath",1422,4913,7893,0,50,55,139,"ffffffffffffffff"},
+    [5264]={"Lord Maxwell Tyrosus",11039,"Duke Nicholas Zverenhoff",1423,7161,5015,0,55,60,139,"ffffffffffffffff"},
+    [5265]={"The Argent Hold",11034,"Lord Maxwell Tyrosus",1423,7184,4847,0,55,60,139,"ffffffffffffffff"},
+    [5513]={"Mantles of the Dawn",11536,"Quartermaster Miranda Breechlock",1423,7173,5028,0,55,60,139,"ffffffffffffffff"},
+    [6164]={"Augustus' Receipt Book",12384,"Augustus the Touched",1423,1137,2652,0,50,55,139,"ffffffffffffffff"},
+    [7021]={"Great-father Winter is Here!",13431,"Whulwert Copperpinch",1456,4376,5932,1,10,60,0,"aa2aaaaa4e0ab3b2"},
+    [7790]={"River Ends",270191,"Fallen Skyborne",1422,7003,4414,0,53,57,139,"ffffffffffffffff"},
+    [8925]={"A Portable Power Source",16014,"Mux Manascrambler",1446,5245,2728,1,58,60,440,"ffffffffffffffff"},
+    [8928]={"A Shifty Merchant",16014,"Mux Manascrambler",1446,5245,2728,1,58,60,440,"ffffffffffffffff"},
+    [8945]={"Dead Man's Plea",16016,"Anthion Harmon",1423,2612,1168,0,58,60,2017,"ffffffffffffffff"},
+    [8947]={"Anthion's Strange Request",16016,"Anthion Harmon",1423,2612,1168,0,58,60,139,"ffffffffffffffff"},
+    [8961]={"Three Kings of Flame",16033,"Bodley",1428,3228,2593,0,58,60,25,"ffffffffffffffff"},
+    [8963]={"Components of Importance",16033,"Bodley",1428,3228,2593,0,58,60,25,"ffffffffffffffff"},
+    [8986]={"More Components of Importance",16033,"Bodley",1428,3228,2593,0,58,60,25,"ffffffffffffffff"},
+    [92069]={"Claws That Rend, Tusks that Gore",8405,"Ogtinc",1447,4238,4270,1,45,58,16554,"ffffffffffffffff"},
+    [97327]={"Blackmaw Pouches",235903,"Ekkal",1447,4199,3895,1,55,60,16554,"ffffffffffffffff"},
+    [98462]={"Shroud of the Winter Wilds",11188,"Evie Whirlbrew",1452,6077,3780,1,55,60,618,"ffffffffffffffff"},
+}
+local currentUnknownFactionObjects={
+    [5063]={"Cap of the Scarlet Savant",175927,"Malyfous's Catalogue",1452,6102,3876,1,57,60,618,"ffffffffffffffff"},
+    [5067]={"Leggings of Arcana",175927,"Malyfous's Catalogue",1452,6102,3876,1,57,60,618,"ffffffffffffffff"},
+    [5068]={"Breastplate of Bloodthirst",175927,"Malyfous's Catalogue",1452,6102,3876,1,57,60,618,"ffffffffffffffff"},
+}
+function AT.GetCurrentQuestSearchPassiveOffer(q,object)
+    local source=object==true and currentUnknownFactionObjects or currentUnknownFactionOffers
+    local w=id(q) and source[q]
+    if not w or call(GetLocale)~="enUS" or type(GetBuildInfo)~="function" then return end
+    local ok,v,b=pcall(GetBuildInfo)
+    if not (ok and plain(v) and v=="1.60.1" and plain(b) and (b==71542 or b=="71542")) then return end
+    local owner,character=player(),AT.char
+    local faction=call(UnitFactionGroup,"player")
+    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+    local row=build().byID[q]
+    local d=object==true and field(AT.ForeverCurrentHeldQuestDetails,q) or field(AT.ForeverLevelGuideQuests,q)
+    if not (owner and type(character)=="table" and side
+        and field(row,"source")=="catalog" and field(row,"title")==w[1] and field(row,"level")==w[9]
+        and field(d,9)==w[1] and field(d,1)==w[8] and field(d,2)==w[9]
+        and field(d,3)==w[10] and field(d,5)==w[11] and allows(q,side)==true
+        and call(AT.QuestCatalogRaceAllows,w[11],nil,side)==true) then return end
+    local function absent(t,k)
+        return plain(t) and type(t)=="table" and plain(t[k]) and t[k]==nil
+    end
+    local db=AT.NQTDB
+    if not (absent(AT.LevelGuideQuestGivers,q) and absent(AT.LevelGuideMoreOffers,q)
+        and absent(field(db,"Starts"),q) and absent(field(db,"ItemStarterWitnesses"),q)
+        and absent(field(db,"QuestSearchTradeCampEvidence"),q) and absent(AT.LevelGuideWorldStartAreas,q)
+        and absent(AT.LevelGuideItemStarts,q) and absent(AT.ForeverObservedOfferContacts,q)
+        and not currentRecordedOffers[q]) then return end
+    local map,x,y=w[4],w[5]/10000,w[6]/10000
+    local info=call(C_Map and C_Map.GetMapInfo,map)
+    local name,kind=caption(field(info,"name")),field(info,"mapType")
+    local continent=w[7]==0 and 1415 or w[7]==1 and 1414
+    if not (name and field(info,"mapID")==map and field(info,"parentMapID")==continent
+        and (kind==3 or kind==2 and map>=1453 and map<=1458)
+        and coords(x,y) and x>0 and x<1 and y>0 and y<1
+        and player()==owner and rawequal(AT.char,character) and call(UnitFactionGroup,"player")==faction) then return end
+    -- side identifies the viewing character, NOT the actor's faction.
+    return {quest=q,title=w[1],actor=w[2],name=w[3],map=map,x=x,y=y,area=name,side=side,owner=owner,character=character,
+        recordedPassiveOffer=true,unknownActorFaction=true,object=object==true and w[2] or nil}
 end
 local currentContactWitnesses={}
 currentContactWitness=function(q)
@@ -2013,6 +2101,14 @@ function AT.GetLevelGuideQuestSearchGivers(q,includeObject,includeRecordedContac
             if not data.npcOfferPreview then
                 local contact=AT.GetCurrentQuestSearchOfferPreview(q)
                 if contact and not contact.item then data.npcOfferPreview=contact end
+            end
+            if not data.npcOfferPreview then
+                local npc=AT.GetCurrentQuestSearchPassiveOffer(q,false)
+                if npc then data.npcOfferPreview=npc
+                else
+                    local object=AT.GetCurrentQuestSearchPassiveOffer(q,true)
+                    if object then data.reason="object";data.objectPreview=object end
+                end
             end
         end
     end

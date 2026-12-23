@@ -15,6 +15,36 @@ end
 local verbs={open_item="Open from your bags",pickup="Pick up",travel="Travel",enter="Enter",objectives="Objectives",turnin="Hand in",scout="Check with",inspect="Review"}
 local route={verified="Travel connection verified",scene="Map location known, route not checked",unknown="Travel path not verified"}
 local kinds={outdoor="OUTDOOR EXPEDITION",dungeon="DUNGEON PLAN",bag="IN YOUR BAGS",payout="READY HAND-IN"}
+-- Use the stock game textures already supported by this client; no new
+-- bitmap files, network calls or route assumptions are needed to draw.
+local planArt={outdoor="Interface\\Icons\\INV_Misc_Map_01",dungeon="Interface\\Icons\\INV_Misc_Head_Dragon_01",
+    bag="Interface\\Icons\\INV_Misc_Bag_08",payout="Interface\\GossipFrame\\ActiveQuestIcon"}
+local stepArt={
+    pickup={"Interface\\GossipFrame\\AvailableQuestIcon",gold},turnin={"Interface\\GossipFrame\\ActiveQuestIcon",mint},
+    objectives={"Interface\\Icons\\INV_Misc_Book_11",blue},travel={"Interface\\Icons\\INV_Misc_Map_01",blue},
+    enter={"Interface\\Icons\\INV_Misc_Head_Dragon_01",gold},open_item={"Interface\\Icons\\INV_Misc_Bag_08",gold},
+    scout={"Interface\\Icons\\INV_Misc_Map_01",muted},inspect={"Interface\\Icons\\INV_Misc_Book_11",muted},
+}
+local function art(o,path)
+    o:SetTexture(path)
+    if o.SetTexCoord then o:SetTexCoord(.07,.93,.07,.93) end
+end
+local function tint(o,c)
+    o:SetColorTexture(c[1],c[2],c[3],c[4] or 1)
+end
+local function buttonColor(b,selected)
+    if b.bg then tint(b.bg,selected and {.37,.25,.105,1} or {.13,.15,.16,1}) end
+    if b.caption and b.caption.SetTextColor then b.caption:SetTextColor(unpack(selected and gold or white)) end
+end
+-- No estimated portion is presented as game-reported. Missing reward
+-- values do not contribute and are never treated as zero. Only the
+-- already-produced evidence is read by these presentation helpers.
+local function xpParts(p)
+    if not p then return 0,0,0,0 end
+    local e,h,stop=p.evidence or {},p.horizon or {},p.stopYield or {}
+    return int(e.reportedXP),int(e.estimatedXP),int(e.unknownRewards),
+        math.max(int(e.xpToLevel),int(h.gap),int(stop.needed))
+end
 local function box(o,target,x,y,w,h)
     o:ClearAllPoints();o:SetPoint("TOPLEFT",target,"TOPLEFT",x,-y);o:SetSize(math.max(1,w),math.max(1,h))
 end
@@ -399,10 +429,16 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         c.otherPickup:Hide()
         fill(theme,c,panel):SetAllPoints()
         c.accent=fill(theme,c,rule)
+        c.artBack=fill(theme,c,{.23,.19,.13,1})
+        c.art=c:CreateTexture(nil,"ARTWORK")
         c.tag=ink(theme,c,11,mint)
         c.title=ink(theme,c,18,gold);c.available=ink(theme,c,13,mint)
         c.xp=ink(theme,c,12,blue);c.risk=ink(theme,c,11,muted)
         c.notice=ink(theme,c,11,muted,true)
+        c.xpBack=fill(theme,c,{.20,.19,.16,1})
+        c.xpReported=fill(theme,c,{.47,.78,.55,1})
+        c.xpEstimated=fill(theme,c,{.42,.61,.86,1})
+        c.xpBack:Hide();c.xpReported:Hide();c.xpEstimated:Hide()
         c.recordedTag=ink(theme,c,11,blue)
         c.recordedContact=ink(theme,c,11,muted,true)
         c.recordedStatus=ink(theme,c,11,muted)
@@ -418,8 +454,81 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         c.prevStep=button(c,"‹ Earlier",80,function() page(-1) end)
         c.nextStep=button(c,"Later ›",80,function() page(1) end)
         c.steps={}
+        c.stepDetails=CreateFrame("Frame",nil,c)
+        c.stepDetails:SetFrameLevel(c:GetFrameLevel()+7)
+        c.stepDetails:EnableMouse(true);c.stepDetails:Hide()
+        fill(theme,c.stepDetails,{.065,.072,.078,1}):SetAllPoints()
+        c.stepDetails.edge=fill(theme,c.stepDetails,gold)
+        c.stepDetails.icon=c.stepDetails:CreateTexture(nil,"ARTWORK")
+        c.stepDetails.title=ink(theme,c.stepDetails,17,gold,true)
+        c.stepDetails.body=ink(theme,c.stepDetails,13,white,true)
+        c.stepDetails.note=ink(theme,c.stepDetails,11,muted,true)
+        c.stepDetails.close=button(c.stepDetails,"Close",72,function()
+            c.openStep=nil;c.stepDetails:Hide()
+        end)
+        local function sameStep(a,b)
+            if type(a)~="table" or type(b)~="table" then return false end
+            for _,k in ipairs({"kind","questID","actor","itemID","mapID","x","y","title","detail","routeEvidence","actionable"}) do
+                if a[k]~=b[k] then return false end
+            end
+            return true
+        end
+        local function closeStep()
+            c.openStep=nil;c.stepDetails:Hide()
+        end
+        c.HideStepDetails=closeStep
+        function c:PaintStepDetails(width,height)
+            local open=self.openStep
+            if not (open and self.plan and open.owner==AT.char and open.chapter==(sheet.chapterOnly==true)
+                and (open.plan==self.plan or samePreview(open.plan,self.plan)) and self:IsVisible()
+                and not sheet.activeOneQuest and height>=145) then closeStep();return end
+            local row=self.steps[open.row]
+            if not (row and row.stepIndex==open.index and sameStep(row.stepValue,open.step)) then closeStep();return end
+            local step=row.stepValue
+            local overlay=self.stepDetails
+            local y=math.max(38,math.floor(height*.19))
+            local oh=math.min(height-y-39,220)
+            if oh<94 then closeStep();return end
+            local ow=width-20
+            box(overlay,self,10,y,ow,oh)
+            box(overlay.edge,overlay,0,0,ow,2)
+            box(overlay.icon,overlay,12,14,26,26)
+            art(overlay.icon,(stepArt[step.kind] or stepArt.inspect)[1])
+            fieldText(overlay.title,overlay,48,10,ow-140,46,(verbs[step.kind] or "Review")..": "..(text(step.title) or "Quest details"))
+            box(overlay.close,overlay,ow-82,10,72,24)
+            fieldText(overlay.body,overlay,12,59,ow-24,math.max(18,oh-92),
+                text(step.detail) or text(step.actor) or route[step.routeEvidence] or "Review this quest in your guide.")
+            fieldText(overlay.note,overlay,12,oh-31,ow-24,28,
+                route[step.routeEvidence] or "Review only; map and tracking are separate.")
+            overlay:Show()
+        end
         for i=1,4 do
-            local s={no=ink(theme,c,14,mint),title=ink(theme,c,14,white),detail=ink(theme,c,11,muted,true)}
+            local s={no=ink(theme,c,11,muted),title=ink(theme,c,14,white),detail=ink(theme,c,11,muted,true)}
+            s.back=fill(theme,c,{.08,.095,.10,1})
+            s.edge=fill(theme,c,rule)
+            s.icon=c:CreateTexture(nil,"ARTWORK")
+            s.hit=CreateFrame("Button",nil,c)
+            s.hit:SetFrameLevel(c:GetFrameLevel()+2);s.hit:RegisterForClicks("LeftButtonUp")
+            theme.fill(s.hit,"HIGHLIGHT",{.97,.72,.35,.12}):SetAllPoints()
+            s.hit:SetScript("OnMouseDown",function(b,mouse)
+                if mouse=="LeftButton" then
+                    b.stepPress=s.stepValue and s.hit:IsVisible() and {owner=AT.char,plan=c.plan,step=s.stepValue,
+                        index=s.stepIndex,chapter=sheet.chapterOnly==true} or false
+                end
+            end)
+            s.hit:SetScript("OnClick",function(b,mouse)
+                local pressed=b.stepPress;b.stepPress=nil
+                if mouse~=nil and mouse~="LeftButton" then return end
+                if not (sheet:IsVisible() and c:IsVisible() and b:IsVisible() and handlers.allowed()
+                    and c.plan and s.stepValue and not sheet.activeOneQuest) then return end
+                if pressed~=nil and not (pressed and pressed.owner==AT.char and pressed.index==s.stepIndex
+                    and pressed.chapter==(sheet.chapterOnly==true) and (pressed.plan==c.plan or samePreview(pressed.plan,c.plan))
+                    and sameStep(pressed.step,s.stepValue)) then return end
+                if c.openStep and c.openStep.row==i then closeStep();return end
+                c.openStep={owner=AT.char,plan=c.plan,step=s.stepValue,row=i,index=s.stepIndex,chapter=sheet.chapterOnly==true}
+                c:PaintStepDetails(c:GetWidth(),c:GetHeight())
+            end)
+            s.hit:HookScript("OnHide",function(b)if b.stepPress~=nil then b.stepPress=false end end)
             c.steps[i]=s
         end
         c.preview=cardButton(c,"Preview",116,function()
@@ -456,6 +565,10 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         for _,c in ipairs(sheet.cards) do
             if c.preview.planPress~=nil then c.preview.planPress=false end
             if c.use.planPress~=nil then c.use.planPress=false end
+            c.HideStepDetails()
+            for _,step in ipairs(c.steps) do
+                if step.hit.stepPress~=nil then step.hit.stepPress=false end
+            end
         end
     end)
     local function hideStepPager(c)
@@ -478,6 +591,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
     local function paintRecovery(self,w,h)
         for _,c in ipairs(self.cards) do
             c.plan,c.prepSibling=nil,nil
+            c.HideStepDetails()
             for _,b in ipairs({c.preview,c.use,c.otherPickup,c.chapterToggle}) do b:Hide() end
             hideStepPager(c)
             c.recordedTag:Hide();c.recordedContact:Hide();c.recordedStatus:Hide()
@@ -535,6 +649,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         for _,c in ipairs(self.cards) do
             hideStepPager(c)
             c.jointFeeBase=nil
+            c.HideStepDetails()
         end
         recovery:Hide();self.reviewPlans:Hide()
         self:SetScript("OnUpdate",nil);walkRefresh=0;self:Hide()
@@ -725,7 +840,12 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
             if c:IsShown() then
                 local width=preview and w-28 or cardW
                 box(c,self,i==1 and 14 or 24+cardW,top,width,cardHeight)
-                box(c.accent,c,9,4,33,2)
+                box(c.accent,c,0,0,3,cardHeight)
+                tint(c.accent,p and samePlan(p,decision.winner) and gold or p and blue or rule)
+                box(c.artBack,c,12,10,32,35)
+                box(c.art,c,16,14,24,27)
+                art(c.art,planArt[p and p.kind] or stepArt.inspect[1])
+                c.artBack:SetShown(p~=nil);c.art:SetShown(p~=nil)
                 local fieldW=width-24
                 local dungeon=p and p.kind=="dungeon"
                 local held=dungeon and p.stage=="held_review"
@@ -772,10 +892,11 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                         c.recordedTag:Show();c.recordedContact:Show();c.recordedStatus:Show()
                     end
                 end
-                fieldText(c.tag,c,12,10,infoW,15,tag or "PLAN STATUS")
+                local headerX=p and 52 or 12
+                fieldText(c.tag,c,headerX,10,math.max(1,infoW-headerX+12),15,tag or "PLAN STATUS")
                 local title=p and p.title or empty and (i==1 and "No verified plan yet" or "Other options")
                     or "No second confirmed plan"
-                fieldText(c.title,c,12,26,infoW,24,title)
+                fieldText(c.title,c,headerX,26,math.max(1,infoW-headerX+12),24,title)
                 local avail,xp,risk=labels(p and p.evidence or {},dungeon)
                 if dungeon and p.evidence then
                     if p.token and p.token.inPerson and int(p.evidence.reportedZeroRewards)>0 then
@@ -860,6 +981,24 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 fieldText(c.xp,c,12,71,infoW,16,p and xp or "")
                 fieldText(c.risk,c,12,89,infoW,16,p and risk or "")
                 c.xp:SetShown(not chapterVisible);c.risk:SetShown(not chapterVisible)
+                -- Two segments, from the same reported / estimated fields in
+                -- the labels. If the level gap is unknown, size relative to
+                -- the sum of those known values, not a fabricated level.
+                local rx,ex,ux,gap=xpParts(p)
+                local total=rx+ex
+                local showXP=p~=nil and not chapterVisible and total>0 and not menuReview
+                    and not (dungeonXP or remaining or p.jointFee or p.token and p.token.method=="compare_held_quest_without_reported_xp")
+                if showXP then
+                    local barWidth=infoW
+                    local denom=gap>0 and math.max(gap,total) or total
+                    local rw,ew=math.floor(barWidth*rx/denom+.5),math.floor(barWidth*ex/denom+.5)
+                    rw=math.min(barWidth,rw);ew=math.min(barWidth-rw,ew)
+                    box(c.xpBack,c,12,105,barWidth,4)
+                    box(c.xpReported,c,12,105,math.max(1,rw),4)
+                    box(c.xpEstimated,c,12+rw,105,math.max(1,ew),4)
+                    c.xpReported:SetShown(rx>0 and rw>0);c.xpEstimated:SetShown(ex>0 and ew>0)
+                else c.xpReported:Hide();c.xpEstimated:Hide() end
+                c.xpBack:SetShown(not not showXP)
                 if p and p.jointFee and p.jointFee.status and not (chapterVisible or q or mode=="unknownLocation") then
                     c.jointFeeBase={xp=xp,risk=risk}
                     paintJointFee(c)
@@ -902,7 +1041,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 if mode=="unknownLocation" then note="Your location is still loading. Preview only." end
                 local actionY=cardHeight-35
                 local stepSize=chapterVisible and 42 or preview and 47 or 50
-                local stepY=chapterVisible and 77 or 106
+                local stepY=chapterVisible and 77 or showXP and 114 or 107
                 local noteY=p and actionY-25 or 55
                 local limit=math.min(preview and #c.steps or 3,math.max(1,math.floor((noteY-2-stepY)/stepSize)))
                 local visibleSteps=p and (not preview and p.compactSteps or p.steps)
@@ -931,7 +1070,29 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                                 edge.dungeon and ("; dungeon: "..edge.dungeon) or "")} or nil
                     end
                     local y=stepY+(j-1)*stepSize
-                    fieldText(row.no,c,12,y,21,18,step and ("%02d"):format(index))
+                    local rowArt=step and (stepArt[step.kind] or stepArt.inspect)
+                    box(row.back,c,9,y,fieldW+6,math.max(1,stepSize-4))
+                    box(row.edge,c,9,y,2,math.max(1,stepSize-4))
+                    if rowArt then
+                        tint(row.edge,rowArt[2])
+                        art(row.icon,rowArt[1])
+                    end
+                    box(row.icon,c,15,y+4,18,19)
+                    fieldText(row.no,c,15,y+24,21,13,step and ("%02d"):format(index))
+                    box(row.hit,c,9,y,fieldW+6,math.max(1,stepSize-4))
+                    -- Rebind only after retiring a press whose step, plan,
+                    -- quest or identity changed between down and up.
+                    local pressed=row.hit.stepPress
+                    if pressed and (pressed.owner~=AT.char or pressed.index~=index or not step
+                        or pressed.chapter~=(self.chapterOnly==true)
+                        or not (pressed.plan==p or samePreview(pressed.plan,p))
+                        or pressed.step.kind~=step.kind or pressed.step.questID~=step.questID
+                        or pressed.step.title~=step.title or pressed.step.detail~=step.detail) then
+                        row.hit.stepPress=false
+                    end
+                    row.stepValue,row.stepIndex=step,index
+                    row.back:SetShown(step~=nil);row.edge:SetShown(step~=nil)
+                    row.icon:SetShown(step~=nil);row.hit:SetShown(step~=nil)
                     local stepTitle=step and (text(step.title) or "Quest details")
                     -- Non-clickable also describes valid secondary pickups.
                     -- Only the exact source row can identify a deferred group.
@@ -986,7 +1147,10 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                     self.foot:SetShown(not self.useOneQuest:IsShown())
                 end
                 c.use:SetShown(canUse and not self.activeOneQuest)
-            end
+                buttonColor(c.use,canUse)
+                buttonColor(c.preview,false)
+                c:PaintStepDetails(width,cardHeight)
+            else c.HideStepDetails() end
             -- Retire a changed press at the rebind even if this plan
             -- returns to the same card before the eventual release.
             recheckCardPress(c,c.preview)

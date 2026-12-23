@@ -567,7 +567,24 @@ function AT.GetQuestSearchSupplement()
     -- Treat re-observed exact title/level/area records as current, retaining
     -- historical data, internal tags and all independently authored corrections.
     -- No dialogues or other raw assets are imported.
+-- Current Forever 71542: Efficient Games, CC BY 4.0.
+-- https://github.com/JIVESCORP/eg-link-output-wowf/tree/main/data/wowf/1.60.1.71542
+-- quests.enUS.json collected Dec18-23, SHA256 b0e0d39c26ef8f881fcf9f5e44e9c7a545f2c8b42d620de6ca138d38f2df2979.
+    -- Newly observed identities, including cap-level alternatives, are
+    -- read-only catalogue rows. No availability or pickup is inferred.
     local current={
+        [84495]={"Fiery Plate Gauntlets",60,618},
+        [96384]={"Legacy Reward: Spectral Bear Tabard",60,17},
+        [96919]={"Field of Honor: Week 8",60,1741},
+        [98981]={"The Weight of the World",60,616},
+        [99008]={"Blood Pact",60,616},
+        [99015]={"Blood Pact",60,616},
+        [99019]={"Heart of Flesh, Heart of Stone",60,616},
+        [99020]={"Heart of Flesh, Heart of Stone",60,616},
+        [99027]={"A Kingly Tribute",60,616},
+        [99033]={"A Kingly Tribute",60,616},
+        [99036]={"The Path of Frost",60,616},
+        [99042]={"The Path of Frost",60,616},
         [5709]={"<NYI> Flirting With Darkness",35,nil},
         [6983]={"You're a Mean One...",60,nil},
         [6984]={"A Smokywood Pastures' Thank You!",60,nil},
@@ -699,6 +716,19 @@ function AT.GetQuestSearchSupplement()
         local row=quests[q]
         if row and not AT.QuestSearchInternal[q] then AT.QuestSearchCurrent71542[q]=row[1] end
     end
+    -- Latest exact reconfirmations with positive levels, identical titles
+    -- and areas. Keep earlier alternate/unknown area evidence separate.
+    for _,q in ipairs({1036,5063,5067,5068,7491,7493,8115,8316,8376,8377,8380,8381,8484,8951,9001,9002,9004,9005,9006,9009,9010,9013,9233,66286,66291,66292,66295,84201,84551,86326,89224,94399,96266,96351,96414,96422,96915,96916,96917,97235,97252,97267,97269,97273,99600,99602,100360,100361,100362}) do
+        local row=quests[q]
+        if row and not AT.QuestSearchInternal[q] then
+            previous[q]=nil
+            AT.QuestSearchCurrent71542[q]=row[1]
+        end
+    end
+    -- This same current build contains both recorded area variants.
+    -- Preserve canonical prior association; add a passive alternate filter
+    -- rather than inventing the giver or silently replacing geography.
+    AT.QuestSearchRecordedAreaAliases={[100363]={"Special Deliveries",60,17,44}}
     -- A current-build nextQuestId supplies sequence only, not a gate.
     -- Missing endpoint records remain explicit partial chain coverage.
     local currentSequence={

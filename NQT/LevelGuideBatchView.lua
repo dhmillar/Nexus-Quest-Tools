@@ -451,9 +451,22 @@ function AT.GetLevelGuideSharedReadyRecipient(result,chart,quest,forDisplay)
     if map==chart and id(quest) then return sharedDungeonReady(result,map,quest,forDisplay==true)[quest] end
 end
 local function currentRankingPosition(map)
-    local pos=read(C_Map and C_Map.GetPlayerMapPosition,map,"player")
-    local x,y=read(function()if pos then return pos:GetXY() end end)
-    local w,h=read(C_Map and C_Map.GetMapWorldSize,map)
+    local maps=C_Map
+    local raw=read(maps and maps.GetBestMapForUnit,"player")
+    local x,y
+    if id(raw) and raw~=map then
+        -- The client's parent position is commonly nil/zero inside a town
+        -- micro chart. Only reuse the exact reciprocal grounded body from
+        -- the existing route authority; never infer a position from a POI.
+        local zone,_,child,body=read(AT.GetCurrentOrdinaryReadyMainland,true)
+        if zone~=map or child~=raw or type(body)~="table" or body.map~=map or body.raw~=raw
+            or maps~=C_Map or read(maps.GetBestMapForUnit,"player")~=raw then return end
+        x,y=body.x,body.y
+    else
+        local pos=read(maps and maps.GetPlayerMapPosition,map,"player")
+        x,y=read(function()if pos then return pos:GetXY() end end)
+    end
+    local w,h=read(maps and maps.GetMapWorldSize,map)
     local function coord(v) return ordinary(v) and type(v)=="number" and v>=0 and v<=1 end
     -- The native client reports (0,0) while a player chart is loading.
     if coord(x) and coord(y) and (x~=0 or y~=0) and type(w)=="number" and w>0 and w<1000000
@@ -527,7 +540,6 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayo
             and not w:HasQueuedGuideCensus() and (not onlyArea or onlyArea.kind=="zone")
         sharedReady,sharedEvidence,sharedRemote=sharedDungeonReady(w.result,currentMap,nil,nil,bestDungeon,currentKey,allowRemote)
     else sharedReady={} end
-    local sampled,originX,originY,worldWidth,worldHeight
     local pickupOrigin,seenPickupOrigin
     local function bestPickupOrigin()
         if not seenPickupOrigin then
@@ -541,16 +553,9 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayo
         if place~=localArea or place.kind~="zone" or place.map~=currentMap or read(IsInInstance)~=false then return end
         local chart,actor,x,y=read(AT.GetLevelGuideReadyHandoff,q,currentMap,w.result)
         if chart~=currentMap or not safeTitle(actor) or not (valid(x) and valid(y)) or (x==0 and y==0) then return end
-        if not sampled then
-            sampled=true
-            local p=read(C_Map and C_Map.GetPlayerMapPosition,currentMap,"player")
-            originX,originY=read(function()if p then return p:GetXY() end end)
-            worldWidth,worldHeight=read(C_Map and C_Map.GetMapWorldSize,currentMap)
-        end
-        if valid(originX) and valid(originY) and (originX~=0 or originY~=0)
-            and type(worldWidth)=="number" and worldWidth>0 and worldWidth<1000000
-            and type(worldHeight)=="number" and worldHeight>0 and worldHeight<1000000 then
-            local yards=math.sqrt(((x-originX)*worldWidth)^2+((y-originY)*worldHeight)^2)
+        local origin=bestPickupOrigin()
+        if origin then
+            local yards=math.sqrt(((x-origin.x)*origin.w)^2+((y-origin.y)*origin.h)^2)
             return {questID=q.id,map=chart,verified=true,yards=yards,x=x,y=y}
         end
     end
@@ -4728,6 +4733,17 @@ local function expedition(frame,area,snapshot,contacts,capacity,sharedOrigin,ski
         local p=live and q.levelingOfferPoints and q.levelingOfferPoints[src.offerPlaceID]
             or not item.actionable and not item.fee and q.giver
         local e={item=item,map=map,place=item.offerPlaceName or area.name,directActor=contacts and contacts[item.id]}
+        -- Keep a projected native child receipt separate from stock parent
+        -- offer points (which also qualify specialized contact/chain rules).
+        -- The exact guide map marker is presentation and an explicit Track
+        -- target only; this does not establish an NPC, XP, or shortcut.
+        local child=not p and live and area.here and map==snapshot.currentMap
+            and q.journeyNativePickupPoint
+        if child and child.rawChild and child.rawChart==snapshot.rawPlayerMap
+            and child.map==map and child==q.giver
+            and read(AT.IsLevelGuideChildPickupScopeCurrent,child)==true then
+            p=child;e.nativeChildPoint=true
+        end
         e.contact=pickupContact(area,item,snapshot.currentMap)
         -- Plain Compare may bypass a stock preview already guaranteed
         -- to reject this scout. Keep supported contact checks unchanged.
@@ -7541,6 +7557,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             else chart:ShowFieldMap(e.map,e.x,e.y) end
         end
         local info=item.fee and "Offer confirmed; payout deferred" or e.directActor and "Talking to the giver" or e.from and (e.from<8 and "At the marker" or ("~%d yd direct"):format(math.floor(e.from+.5)))
+            or e.nativeChildPoint and "Verified native pickup marker"
             or not e.coords and "No exact start" or not item.actionable and "Recorded start" or at and "Local offer" or "Remote offer"
         if not alternate and info=="Remote offer" and id(exteriorScene) and exteriorScene==w.result.currentMap
             and w.result.localStarterUnreadable==true and a.kind=="zone" and a.map==e.map and e.map~=exteriorScene
@@ -7556,7 +7573,9 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         if coldRemote then info="Local offers not verified"
         elseif checkedRemote then info="No local pickup confirmed" end
         label(self.compass,self,12,foot-25,left-22,18,
-            alternate and "Area only   /   No verified route" or info.."   /   Not a walking route")
+            alternate and "Area only   /   No verified route" or info..(e.nativeChildPoint
+                and (trackState=="available" and "   /   Track to route" or trackState=="active" and "   /   Tracking" or "   /   Track unavailable")
+                or "   /   Not a walking route"))
         local top=bodyTop+(short and 7 or 13)
         for _,o in ipairs({self.order,self.contact,self.detail,self.flag,self.goalLabel,self.goal,self.step,self.questHint}) do o:Show() end
         local heldTitle,heldPhase
@@ -7580,6 +7599,9 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local recordedContact=source and safeTitle(read(AT.GetLevelGuideRecordedStockContact,source.quest,source.offerPlaceID))
         local actor=e.directActor and ("Already speaking with "..e.directActor) or item.giver and ("Find "..item.giver..(e.hub and not at and (" at "..e.hub) or "")) or "Check the quest offer on the map"
         if recordedContact then actor="Look for "..recordedContact.." (recorded giver)" end
+        if e.nativeChildPoint and not item.giver and not recordedContact then
+            actor="Follow the verified native pickup marker"
+        end
         if item.objectStarter then actor="Interact with "..item.objectStarter end
         -- A passive Atlas caption on the exact selected local stock offer.
         -- exteriorScene already revalidated this census's live character
@@ -13411,7 +13433,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         progressBack:SetWidth(ww-144)
         progressFill:SetWidth(count>0 and math.max(1,(ww-144)*math.min(done,count)/count) or 1)
         progressFill:SetShown(count>0 and done>0)
-        local listW=frame.chart and math.floor((ww-38)*.56) or ww-2*ROW_INSET
+        -- Keep a useful title and action column on compact windows while
+        -- giving the map more of the canvas on wide displays.
+        local listW=frame.chart and math.floor((ww-38)*(ww>=1050 and .49 or .56)) or ww-2*ROW_INSET
         local mapX=ROW_INSET+listW+12
         chartTitle:ClearAllPoints();chartTitle:SetPoint("TOPLEFT",mapX,-173)
         if frame.chart then
@@ -14505,15 +14529,20 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end
     local function compareColumns()
         local width=math.floor(canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT-28)
-        local body=width-82
-        local gx,tw={3},{}
-        tw[1]=body
-        for i,spec in ipairs({{62,.100},{59,.097},{76,.116},{75,.112},{61,.092},{92,.133}}) do
-            tw[i+1]=math.max(spec[1],math.floor(body*spec[2]))
-            tw[1]=tw[1]-tw[i+1]
+        -- One or two large cards; never the old seven-column dense table.
+        comparison.cardColumns=width>=880 and 2 or 1
+        comparison.cardWidth=math.floor((width-(comparison.cardColumns-1)*8)/comparison.cardColumns)
+        local gx,tw={3},{comparison.cardWidth}
+        -- Legacy comparison labels retain their exact numeric values for
+        -- the card tooltip; only the total is drawn in its larger field.
+        for j=2,#headings do gx[j],tw[j]=3,comparison.cardWidth end
+        for j,h in ipairs(comparison.headings) do
+            h:SetShown(j==1)
+            if j==1 then
+                h:SetText("Remaining XP  •  click a zone to preview and inspect the breakdown")
+                column(h,comparison,18,58,width-8,16)
+            end
         end
-        for i=2,#headings do gx[i]=gx[i-1]+tw[i-1] end
-        for i,h in ipairs(comparison.headings) do column(h,comparison,14+gx[i],58,tw[i]-5,16) end
         return gx,tw
     end
     comparison.headings={}
@@ -14567,6 +14596,157 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         row.catalogFollowups=comparisonInk(row,"",headings[6][2])
         row.catalogUnknown=comparisonInk(row,"",headings[7][2])
         row.catalogFollowups:Hide();row.catalogUnknown:Hide()
+        -- Card widgets consume the already-computed Top10 XP model only.
+        -- They never search native data, change ranking, or own navigation.
+        row.zoneCard={
+            back=theme.fill(row,"BACKGROUND",{.105,.103,.088,1}),
+            accent=theme.fill(row,"BORDER",{.53,.40,.22,1}),
+            iconBack=theme.fill(row,"BORDER",{.23,.19,.14,1}),
+            icon=row:CreateTexture(nil,"ARTWORK"),
+            total=theme.label(row,"GameFontNormalLarge","",{1,.82,.47,1}),
+            totalTag=comparisonInk(row,"TOTAL XP",{.73,.72,.68,1}),
+            caution=comparisonInk(row,"",{.79,.74,.64,1}),
+            live=comparisonInk(row,"",{.53,.87,.72,1}),
+            catalog=comparisonInk(row,"",{.83,.71,.49,1}),
+            liveBG=theme.fill(row,"BORDER",{.15,.22,.20,1}),
+            catalogBG=theme.fill(row,"BORDER",{.23,.19,.12,1}),
+            fit=theme.fill(row,"ARTWORK",{.23,.22,.18,1}),
+            fitMarker=theme.fill(row,"OVERLAY",{.90,.77,.45,1}),
+            xpBack=theme.fill(row,"BORDER",{.20,.21,.19,1}),xp={},
+        }
+        local card=row.zoneCard
+        for _,color in ipairs({{.50,.78,.54,1},{.47,.68,.91,1},{.96,.73,.36,1}}) do
+            card.xp[#card.xp+1]=theme.fill(row,"ARTWORK",color)
+        end
+        card.total:SetWordWrap(false);card.total:SetJustifyH("RIGHT")
+        card.totalTag:SetJustifyH("RIGHT");card.caution:SetJustifyH("RIGHT")
+        card.hit=CreateFrame("Button",nil,row)
+        card.hit:RegisterForClicks("LeftButtonUp")
+        card.hit:SetFrameLevel(row:GetFrameLevel()+1)
+        theme.fill(card.hit,"HIGHLIGHT",{.97,.72,.35,.10}):SetAllPoints()
+        card.hit:SetScript("OnMouseDown",function(b,mouse)
+            if mouse=="LeftButton" then
+                b.press=row.area and row.item and b:IsVisible() and {area=row.area,item=row.item,
+                    snapshot=w.result,owner=AT.char,who=characterKey()} or false
+            end
+        end)
+        card.hit:HookScript("OnHide",function(b)
+            if b.press~=nil then b.press=false end
+            if GameTooltip and read(GameTooltip.IsOwned,GameTooltip,b)==true then GameTooltip:Hide() end
+        end)
+        card.hit:SetScript("OnClick",function(b,mouse)
+            local press=b.press;b.press=nil
+            if mouse~=nil and mouse~="LeftButton" then return end
+            if not (b:IsVisible() and row:IsVisible() and row.preview:IsVisible() and frame.areaMode=="topZones"
+                and row.area and row.area==row.item and w:IsVisible() and areaPicker:IsVisible()) then return end
+            if press~=nil and not (press and press.area==row.area and press.item==row.item
+                and press.snapshot==w.result and press.owner==AT.char and press.who==characterKey()) then return end
+            local click=row.preview:GetScript("OnClick")
+            if click then click(row.preview,"LeftButton") end
+        end)
+        card.hit:SetScript("OnEnter",function(b)
+            if not (GameTooltip and b:IsVisible() and frame.areaMode=="topZones" and row.item==row.area) then return end
+            local v=card.view
+            if not v then return end
+            GameTooltip:SetOwner(b,"ANCHOR_CURSOR")
+            GameTooltip:AddLine(v.name,.98,.83,.54,true)
+            if v.band then GameTooltip:AddLine(v.band,.85,.82,.70,true) end
+            if v.caption~="" then GameTooltip:AddLine(v.caption,.83,.81,.74,true) end
+            GameTooltip:AddLine(("%d confirmed starts · %s reported XP · %s est. XP"):format(v.count,
+                v.reported>0 and rewardNumber(v.reported) or "—",v.estimated>0 and rewardNumber(v.estimated) or "—"),.85,.91,.86,true)
+            if v.unknown>0 then GameTooltip:AddLine(v.unknown.." plan rewards unknown",.92,.77,.56,true) end
+            local c=v.stats
+            if c and c.starts>0 then
+                GameTooltip:AddLine(("%d catalog starts · %s if offered"):format(c.starts,
+                    c.estimated>0 and ("~"..rewardNumber(c.estimated).." XP") or "XP unknown"),.70,.83,.96,true)
+                if c.followups>0 then GameTooltip:AddLine(c.followups.." follow-up starts",.83,.81,.74,true) end
+            end
+            if c and c.totalCount>0 then
+                GameTooltip:AddLine("Total XP: "..v.amount..(c.totalUnknown>0 and " (partial subtotal)" or ""),.95,.79,.46,true)
+                if c.totalUnknown>0 then GameTooltip:AddLine(c.totalUnknown.." total rewards unknown",.92,.77,.56,true) end
+                if c.archived>0 then GameTooltip:AddLine(c.archived.." older-build reward estimates",.92,.77,.56,true) end
+            end
+            GameTooltip:AddLine("Bar compares known XP with the highest known total on this list. Green: reported; blue: estimated live rewards; gold: catalog if offered.",.79,.79,.73,true)
+            GameTooltip:AddLine("Click to preview quests. Pickup and travel are confirmed separately.",.97,.84,.58,true)
+            GameTooltip:Show()
+        end)
+        card.hit:SetScript("OnLeave",function(b)
+            if GameTooltip and read(GameTooltip.IsOwned,GameTooltip,b)==true then GameTooltip:Hide() end
+        end)
+        function card:Clear()
+            self.view=nil
+            for _,k in ipairs({"back","accent","iconBack","icon","total","totalTag","caution","live","catalog",
+                "liveBG","catalogBG","fit","fitMarker","xpBack","hit"}) do self[k]:Hide() end
+            for _,bar in ipairs(self.xp) do bar:Hide() end
+        end
+        function card:Paint(item,ordinal,refRank,count,reported,estimated,unknown,catalog,level)
+            local width=comparison.cardWidth
+            local height=AREA_ROW_HEIGHT+62
+            local color=ordinal and {.68,.55,.29,1} or refRank and {.39,.58,.81,1} or {.38,.37,.34,1}
+            if ordinal==1 or refRank==1 then color=ordinal==1 and {.98,.75,.31,1} or {.58,.77,.98,1} end
+            self.accent:SetColorTexture(unpack(color))
+            self.back:SetColorTexture(ordinal==1 and .16 or .105,ordinal==1 and .13 or .103,.088,1)
+            column(self.back,row,0,0,width,height);self.back:Show()
+            column(self.accent,row,0,0,3,height);self.accent:Show()
+            column(self.iconBack,row,10,10,28,30);self.iconBack:Show()
+            column(self.icon,row,14,14,20,22)
+            self.icon:SetTexture(item.kind=="dungeon" and "Interface\\Icons\\INV_Misc_Head_Dragon_01" or "Interface\\Icons\\INV_Misc_Map_01")
+            self.icon:Show()
+            local totalWidth=math.min(136,math.floor(width*.33))
+            column(row.name,row,45,8,width-totalWidth-61,22)
+            column(row.detail,row,45,30,width-totalWidth-61,16)
+            column(self.totalTag,row,width-totalWidth-10,6,totalWidth,13);self.totalTag:Show()
+            column(self.total,row,width-totalWidth-10,19,totalWidth,25)
+            local amount=row.comparison[7]:GetText()
+            self.total:SetText(amount);self.total:Show()
+            local caution=catalog and catalog.totalUnknown>0 and (catalog.totalUnknown.." XP unknown")
+                or catalog and catalog.archived>0 and (catalog.archived.." older est.")
+                or catalog and catalog.totalCount>0 and (catalog.starts>0 or catalog.planEstimated>0) and "If offered"
+                or catalog and catalog.known>0 and "Reported rewards" or "XP unavailable"
+            column(self.caution,row,width-totalWidth-10,43,totalWidth,16)
+            self.caution:SetText(caution);self.caution:Show()
+            local band=id(item.lo) and id(item.hi) and id(level) and item.hi>=item.lo
+            if band then
+                local length=math.max(12,math.min(100,width-totalWidth-62))
+                local location=math.max(0,math.min(1,(level-item.lo)/math.max(1,item.hi-item.lo)))
+                column(self.fit,row,45,47,length,2);self.fit:Show()
+                column(self.fitMarker,row,45+math.floor((length-3)*location+.5),45,3,6)
+                self.fitMarker:SetColorTexture(level>=item.lo and level<=item.hi and .49 or .92,
+                    level>=item.lo and level<=item.hi and .82 or .65,.44,1);self.fitMarker:Show()
+            else self.fit:Hide();self.fitMarker:Hide() end
+            local chip=math.min(108,math.floor((width-112)/2)-9)
+            chip=math.max(76,chip)
+            column(self.liveBG,row,10,58,chip,16);self.liveBG:Show()
+            column(self.catalogBG,row,16+chip,58,chip,16);self.catalogBG:Show()
+            column(self.live,row,16,59,chip-8,14);self.live:SetText(("Plan · %d"):format(count));self.live:Show()
+            column(self.catalog,row,22+chip,59,chip-8,14)
+            self.catalog:SetText(("Catalog · %d"):format(catalog and catalog.starts or 0));self.catalog:Show()
+            local denom=comparison.cardScale
+            local bw=math.max(20,width-111)
+            local parts={reported,estimated,catalog and catalog.estimated or 0}
+            local known=catalog and catalog.known>0 and id(denom)
+            column(self.xpBack,row,10,82,bw,7);self.xpBack:SetShown(not not known)
+            local progress=0
+            for i,n in ipairs(parts) do
+                local next=known and math.min(denom,progress+math.max(0,n)) or 0
+                local left,right=known and math.floor(bw*progress/denom+.5) or 0,known and math.floor(bw*next/denom+.5) or 0
+                column(self.xp[i],row,10+left,82,math.max(1,right-left),7)
+                self.xp[i]:SetShown(not not known and right>left)
+                progress=next
+            end
+            for j=2,#headings do row.comparison[j]:Hide() end
+            row.catalogFollowups:Hide();row.catalogUnknown:Hide()
+            row.preview:ClearAllPoints();row.preview:SetPoint("TOPRIGHT",row,"TOPRIGHT",-9,-66)
+            row.preview:SetSize(82,24);row.preview:SetFrameLevel(row:GetFrameLevel()+3)
+            if row.preview.bg then row.preview.bg:SetColorTexture(ordinal and .30 or .16,ordinal and .23 or .23,ordinal and .10 or .32,1) end
+            self.view={name=safeTitle(item.name) or "Leveling area",band=band and ("Level %d–%d"):format(item.lo,item.hi) or nil,
+                caption=row.detail:GetText(),count=count,reported=reported,estimated=estimated,unknown=unknown,stats=catalog,amount=amount}
+            local press=self.hit.press
+            if press and (press.area~=row.area or press.item~=row.item or press.snapshot~=w.result
+                or press.owner~=AT.char or press.who~=characterKey()) then self.hit.press=false end
+            column(self.hit,row,0,0,width,height);self.hit:Show()
+        end
+        row.zoneCard:Clear()
         row.preview=theme.button(row,"Preview",76,20,0,0,function()
             if row.area then
                 -- Let the already-queued paint settle a known stale rank row;
@@ -18495,6 +18675,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         comparison:Hide()
         for _,row in ipairs(list) do
             row.compareRule:Hide()
+            row.zoneCard:Clear()
             row.catalogFollowups:Hide();row.catalogUnknown:Hide()
             for j=2,#headings do row.comparison[j]:Hide() end
         end
@@ -19139,7 +19320,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local comparing=top and not selected and not recordedOnly and #output>0
         comparison:SetShown(comparing)
         local xx,ww
-        if comparing then xx,ww=compareColumns()
+        if comparing then
+            xx,ww=compareColumns()
+            -- Scale across all ranked cards, not just this page; no new
+            -- native reads and no relative-position rank assumptions.
+            comparison.cardScale=0
+            for _,a in ipairs(output) do
+                local stats=catalogByArea and catalogByArea[a.id]
+                if stats and stats.known>0 then comparison.cardScale=math.max(comparison.cardScale,stats.totalXP) end
+            end
         elseif not (top or planner) then
             comparison.catalogAreas,comparison.catalogLevel,comparison.catalogOrder,comparison.catalogByArea=nil,nil,nil,nil
             comparison.catalogSnapshot,areaPicker.catalogPreview=nil,nil
@@ -19163,8 +19352,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 for _,entry in ipairs(offChart.rows) do output[#output+1]=entry end
             end
         end
-        local available=frameHeight-AREA_FOOTER_INSET-AREA_BUTTON_HEIGHT-AREA_FOOTER_GAP-AREA_ROW_TOP-AREA_ROW_HEIGHT
-        local slots=math.max(1,math.min(PAGE,1+math.floor(available/AREA_ROW_STRIDE)))
+        local available=frameHeight-AREA_FOOTER_INSET-AREA_BUTTON_HEIGHT-AREA_FOOTER_GAP-AREA_ROW_TOP
+            -(comparing and AREA_ROW_HEIGHT+62 or AREA_ROW_HEIGHT)
+        local slots=math.min(PAGE,(comparing and comparison.cardColumns or 1)
+            *math.max(1,1+math.floor(available/(comparing and AREA_ROW_STRIDE+64 or AREA_ROW_STRIDE))))
         if slots~=areaPageSize then
             areaPage=1+math.floor(((areaPage-1)*areaPageSize)/slots)
             areaPageSize=slots
@@ -19213,6 +19404,22 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local item=i<=areaPageSize and output[(areaPage-1)*areaPageSize+i] or nil
             row.area=selected or item
             row.item=item
+            -- Two columns on wide screens and one on narrow. Every
+            -- ordinary quest list retains its original row geometry.
+            row:ClearAllPoints()
+            if comparing then
+                row:SetPoint("TOPLEFT",14+((i-1)%comparison.cardColumns)*(comparison.cardWidth+8),
+                    -AREA_ROW_TOP-math.floor((i-1)/comparison.cardColumns)*(AREA_ROW_STRIDE+64))
+                row:SetSize(comparison.cardWidth,AREA_ROW_HEIGHT+62)
+            else
+                row:SetPoint("TOPLEFT",14,-AREA_ROW_TOP-(i-1)*AREA_ROW_STRIDE)
+                row:SetPoint("TOPRIGHT",areaPicker,"TOPRIGHT",-14,-AREA_ROW_TOP-(i-1)*AREA_ROW_STRIDE)
+                row:SetHeight(AREA_ROW_HEIGHT)
+            end
+            row.name:ClearAllPoints();row.name:SetPoint("TOPLEFT",3,-2)
+            row.detail:ClearAllPoints();row.detail:SetPoint("TOPLEFT",3,-21)
+            row.preview:SetSize(76,20)
+            if row.preview.bg then row.preview.bg:SetColorTexture(.11,.12,.13,1) end
             if row.recordedMapObject then
                 row.map.caption:SetText("Map")
                 row.map:SetWidth(76)
@@ -19291,8 +19498,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                             or (catalog.archived.." older estimates"));row.catalogUnknown:Show()
                     end
                     local last=#headings
-                    column(row.compareRule,row,0,AREA_ROW_HEIGHT-1,xx[last]+ww[last]-3,1)
-                    row.compareRule:Show();row.preview:Show();row.browse:Hide()
+                    -- No evidence tier is discarded: the card shows total
+                    -- and counts, and the tooltip exposes exact component
+                    -- amounts with coverage and archived-data caveats.
+                    row.zoneCard:Paint(item,ordinal,refRank,count,reported,estimated,unknown,catalog,level)
+                    row.compareRule:Hide();row.preview:Show();row.browse:Hide()
                 elseif areaPicker.frontierMode then
                     row.name:SetText("|cffe6ba70Locked:|r "..item.name)
                     row.name:SetWidth(math.max(200,canvas:GetWidth()-56))

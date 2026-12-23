@@ -2834,6 +2834,168 @@ function AT.LevelingCompareOwnedStart(v,chart,areaMap)
     end
     return true
 end
+-- A current native child offer is a different coordinate chart, not a
+-- historical giver. Normalize only a uniquely verified stock marker with
+-- grounded current child identity and a reciprocal native world transform.
+do
+    local function unique(list,id,chart)
+        if not (plain(list) and type(list)=="table" and #list<=128) then return end
+        local found
+        for _,r in ipairs(list) do
+            local q=field(r,"questID")
+            if not (positive(q) and q%1==0) then return end
+            if q==id then
+                if found or not AT.LevelingCompareOwnedStart(r,chart,chart)
+                    -- Stock may omit these optional bits; the native
+                    -- unheld/unpaid/eligible checks below are independent.
+                    or not plain(r.questGiverName)
+                    or r.questGiverName~=nil and not validName(r.questGiverName) then return end
+                for _,k in ipairs({"isTask","isBounty","isWorldQuest","isMapTransition"}) do
+                    if not plain(r[k]) or r[k]~=nil and r[k]~=false then return end
+                end
+                found=r
+            end
+        end
+        return found
+    end
+    local function noParent(list,id,raw,parent)
+        if not (plain(list) and type(list)=="table" and #list<=128) then return false end
+        for _,r in ipairs(list) do
+            local q=field(r,"questID")
+            if not positive(q) or q%1~=0 then return false end
+            if q==id then
+                -- A positively typed display-only child mirror is not a
+                -- second locally owned starter; all ambiguous rows veto.
+                local depth=field(r,"childDepth")
+                if field(r,"mapID")~=raw or field(r,"isQuestStart")~=true
+                    or field(r,"inProgress")~=false or not plain(r.isMapIndicatorQuest)
+                    or not (r.isMapIndicatorQuest==true or positive(depth)) then return false end
+            end
+        end
+        return true
+    end
+    function AT.ReadLevelGuideChildPickup(q,raw,parent,expected,childRows,parentRows,ground)
+        if not (positive(q) and positive(raw) and positive(parent)
+            and type(expected)=="table" and expected.owner==AT.char and validName(expected.guid)
+            and (expected.faction=="Alliance" or expected.faction=="Horde") and positive(expected.level)
+            and rawequal(M,C_Map) and rawequal(Q,C_QuestLog)) then return end
+        local map,log,owner=M,Q,AT.char
+        local read,forward,inverse,make=log.GetQuestsOnMap,map.GetWorldPosFromMapPos,map.GetMapPosFromWorldPos,CreateVector2D
+        local guid,side,level=UnitGUID,UnitFactionGroup,UnitLevel
+        local nativeGround=AT.GetCurrentOrdinaryReadyMainland
+        local best,info,pose,body,build=map.GetBestMapForUnit,map.GetMapInfo,map.GetPlayerMapPosition,UnitPosition,GetBuildInfo
+        local inside,taxi=IsInInstance,UnitOnTaxi
+        local held,paid,index,disabled,failed=log.IsOnQuest,log.IsQuestFlaggedCompleted,log.GetLogIndexForQuestID,
+            log.IsQuestDisabledForSession,log.IsFailed
+        local function same()
+            local version,b=safe(build)
+            return version=="1.60.1" and (b=="71542" or b==71542)
+                and rawequal(build,GetBuildInfo) and rawequal(body,UnitPosition)
+                and rawequal(best,map.GetBestMapForUnit) and rawequal(info,map.GetMapInfo)
+                and rawequal(pose,map.GetPlayerMapPosition)
+                and rawequal(map,C_Map) and rawequal(log,C_QuestLog) and rawequal(owner,AT.char)
+                and rawequal(read,log.GetQuestsOnMap) and rawequal(forward,map.GetWorldPosFromMapPos)
+                and rawequal(inverse,map.GetMapPosFromWorldPos) and rawequal(make,CreateVector2D)
+                and rawequal(nativeGround,AT.GetCurrentOrdinaryReadyMainland)
+                and rawequal(guid,UnitGUID) and safe(guid,"player")==expected.guid
+                and rawequal(side,UnitFactionGroup) and safe(side,"player")==expected.faction
+                and rawequal(level,UnitLevel) and safe(level,"player")==expected.level
+                and rawequal(inside,IsInInstance) and safe(inside)==false
+                and rawequal(taxi,UnitOnTaxi) and safe(taxi,"player")==false
+                and safe(IsIndoors)==false and safe(IsFlying)==false and safe(IsSwimming)==false
+                and safe(IsFalling)==false and safe(UnitInVehicle,"player")==false and safe(UnitIsDeadOrGhost,"player")==false
+                and safe(map.GetBestMapForUnit,"player")==raw
+                and rawequal(held,log.IsOnQuest) and safe(held,q)==false
+                and rawequal(paid,log.IsQuestFlaggedCompleted) and safe(paid,q)==false
+                and rawequal(index,log.GetLogIndexForQuestID)
+                and rawequal(disabled,log.IsQuestDisabledForSession) and safe(disabled,q)==false
+                and rawequal(failed,log.IsFailed) and safe(failed,q)==false
+        end
+        if not same() then return end
+        local ok,slot=pcall(index,q)
+        if not (ok and plain(slot) and (slot==nil or slot==0)) then return end
+        local zone,root,child
+        if ground then zone,root,child=ground[1],ground[2],ground[3]
+        else zone,root,child=safe(nativeGround) end
+        if zone~=parent or child~=raw or (root~=1414 and root~=1415) then return end
+        if childRows==nil then childRows=safe(read,raw) end
+        if raw~=parent and parentRows==nil then parentRows=safe(read,parent) end
+        local row=unique(childRows,q,raw)
+        if not row or raw~=parent and not noParent(parentRows,q,raw,parent) then return end
+        local sx,sy=field(row,"x"),field(row,"y")
+        local world=root==1414 and 1 or 0
+        local function finite(v) return plain(v) and type(v)=="number" and v==v and abs(v)<100000000 end
+        local function xy(point)
+            if plain(point) and point then return safe(function()return point:GetXY()end) end
+        end
+        local w,p=safe(forward,raw,safe(make,sx,sy))
+        local X,Y=xy(p)
+        if not (w==world and finite(X) and finite(Y) and (X~=0 or Y~=0)) then return end
+        local chart,v=safe(inverse,world,p,parent)
+        local x,y=xy(v)
+        if chart~=parent or not validPoint(x,y) or x<=0 or x>=1 or y<=0 or y>=1 then return end
+        local w2,p2=safe(forward,parent,safe(make,x,y))
+        local A,B=xy(p2)
+        if not (w2==world and finite(A) and finite(B) and (A-X)^2+(B-Y)^2<=.10^2) then return end
+        local back,rawPoint=safe(inverse,world,p2,raw)
+        local rx,ry=xy(rawPoint)
+        if back~=raw or not validPoint(rx,ry) or abs(rx-sx)>.000001 or abs(ry-sy)>.000001 then return end
+        local g,npc=AT.MatchLevelGuideMapOfferContact(q,parent,x,y,expected.faction=="Alliance" and 1 or 2)
+        local actor=field(row,"questGiverName")
+        if g and actor and key(g)~=key(actor) then return end
+        if not ground then
+            local z,r,c=safe(nativeGround)
+            if z~=parent or r~=root or c~=raw then return end
+        end
+        if not same() then return end
+        local function opposed(rows)
+            for _,v in ipairs(rows or {}) do
+                if v[1]==parent and validPoint(v[2],v[3]) and abs(v[2]-x)+abs(v[3]-y)<=.004
+                    and v[4]~=0 and v[4]~=(expected.faction=="Alliance" and 1 or 2) then return true end
+            end
+        end
+        if opposed(AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q])
+            or opposed(AT.LevelGuideMoreOffers and AT.LevelGuideMoreOffers[q])
+            or safe(AT.MatchCurrentNativeOfferContact,q,parent,x,y,expected.faction=="Alliance" and 1 or 2,true,actor) then return end
+        if not same() then return end
+        return {map=parent,x=x,y=y,name=actor or g,nativeActor=actor,nativeStart=true,
+            npc=npc,entity=npc,mapFit=true,
+            nativeLocalPickup=true,rawChild=raw~=parent and raw or nil,rawChart=raw,
+            rawX=sx,rawY=sy,childQuest=q,childOwner=owner,childGUID=expected.guid,childFaction=expected.faction,
+            childLevel=expected.level,childMaps=map,childLog=log,childReader=read,childForward=forward,childInverse=inverse,
+            childVector=make,childGround=nativeGround,childNPC=npc}
+    end
+    -- Rendering only checks the existing receipt's identity. The click
+    -- and active renderer independently re-read the native marker;
+    -- passive list/Best Areas paint must not scan maps for every row.
+    function AT.IsLevelGuideChildPickupScopeCurrent(g)
+        return type(g)=="table" and g.nativeLocalPickup and g.childOwner==AT.char
+            and g.childMaps==M and g.childMaps==C_Map and g.childLog==Q and g.childLog==C_QuestLog
+            and g.childReader==Q.GetQuestsOnMap and g.childForward==M.GetWorldPosFromMapPos
+            and g.childInverse==M.GetMapPosFromWorldPos and g.childVector==CreateVector2D
+            and g.childGround==AT.GetCurrentOrdinaryReadyMainland
+            and g.rawChart==safe(M.GetBestMapForUnit,"player") and g.childGUID==safe(UnitGUID,"player")
+            and g.childFaction==safe(UnitFactionGroup,"player") and g.childLevel==safe(UnitLevel,"player")
+            and safe(Q.IsOnQuest,g.childQuest)==false and safe(Q.IsQuestFlaggedCompleted,g.childQuest)==false
+            and safe(Q.IsQuestDisabledForSession,g.childQuest)==false and safe(Q.IsFailed,g.childQuest)==false
+            and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
+    end
+    function AT.RefreshLevelGuideChildPickup(g)
+        if not (type(g)=="table" and g.nativeLocalPickup and g.childOwner==AT.char and g.childMaps==M and g.childLog==Q
+            and rawequal(g.childReader,Q.GetQuestsOnMap) and rawequal(g.childForward,M.GetWorldPosFromMapPos)
+            and rawequal(g.childInverse,M.GetMapPosFromWorldPos) and rawequal(g.childVector,CreateVector2D)
+            and rawequal(g.childGround,AT.GetCurrentOrdinaryReadyMainland)) then return end
+        local raw=safe(M.GetBestMapForUnit,"player")
+        if not positive(raw) then return end
+        local fresh=AT.ReadLevelGuideChildPickup(g.childQuest,raw,g.map,
+            {owner=g.childOwner,guid=g.childGUID,faction=g.childFaction,level=g.childLevel})
+        -- The user owns this exact quest pickup, not a guessed alternative
+        -- actor. One native marker can update its location across siblings
+        -- or parent; incompatible positive identities suspend it.
+        if fresh and (not g.nativeActor or not fresh.nativeActor or g.nativeActor==fresh.nativeActor)
+            and (not g.childNPC or not fresh.childNPC or g.childNPC==fresh.childNPC) then return fresh end
+    end
+end
 -- Proven local work can cross the quest's original catalog boundary.
 -- Keep this evidence-scoped: #633's Wetlands entry has an independently
 -- verified live object-echo target on the Arathi side of the bridge.
@@ -4607,6 +4769,66 @@ function AT.BuildLevelGuide(playerLevel,size)
         local micro=safe(Q and Q.GetQuestsOnMap,rawCurrent)
         handoffPOIs.microKey=AT.LevelingOfferKey(micro)
         pinStarts(micro,currentArea,false,rawCurrent,true)
+        -- The zone owns eligibility; only exact positive raw geometry may
+        -- own a pickup destination. Existing native parent starts win.
+        local z,r,c=safe(AT.GetCurrentOrdinaryReadyMainland)
+        if z==currentMap and c==rawCurrent and type(micro)=="table" and plain(micro) and #micro<=128
+            and plain(currentPOIs) and type(currentPOIs)=="table" and #currentPOIs<=128 then
+            local projected,tested={},{}
+            for _,row in ipairs(micro) do
+                local q=field(row,"questID")
+                if positive(q) and not tested[q] and not nativeStarts[q] and live[q] and live[q][currentArea.id] then
+                    tested[q]=true
+                    local g=safe(AT.ReadLevelGuideChildPickup,q,rawCurrent,currentMap,
+                        {owner=pickupOwner,guid=pickupGUID,faction=faction,level=level},micro,currentPOIs,{z,r,c})
+                    if g then projected[q]=g end
+                end
+            end
+            -- Ground is sampled once at each end of this bounded census,
+            -- not anew for each offer. No route is minted by the census.
+            local Z,R,C=safe(AT.GetCurrentOrdinaryReadyMainland)
+            if Z==z and R==r and C==c then
+                for q,g in pairs(projected) do
+                    if g.childOwner==AT.char and g.childGUID==safe(UnitGUID,"player")
+                        and g.childFaction==safe(UnitFactionGroup,"player") and g.childLevel==safe(UnitLevel,"player")
+                        and g.childMaps==C_Map and g.childLog==C_QuestLog and g.childReader==Q.GetQuestsOnMap
+                        and g.childForward==M.GetWorldPosFromMapPos and g.childInverse==M.GetMapPosFromWorldPos
+                        and g.childVector==CreateVector2D and g.childGround==AT.GetCurrentOrdinaryReadyMainland then
+                        nativeStarts[q]=g
+                    end
+                end
+            end
+        end
+    end
+    if currentArea and currentArea.kind=="zone" and rawCurrent==currentMap
+        and type(currentPOIs)=="table" and plain(currentPOIs) and #currentPOIs<=128 then
+        local z,r,c=safe(AT.GetCurrentOrdinaryReadyMainland)
+        if z==currentMap and c==rawCurrent then
+            local checked,verified={},{}
+            for _,row in ipairs(currentPOIs) do
+                local q=field(row,"questID")
+                local g=positive(q) and nativeStarts[q]
+                if g and g.map==currentMap and not checked[q] and g.nativeStart
+                    and live[q] and live[q][currentArea.id] then
+                    checked[q]=true
+                    local evidence=safe(AT.ReadLevelGuideChildPickup,q,rawCurrent,currentMap,
+                        {owner=pickupOwner,guid=pickupGUID,faction=faction,level=level},currentPOIs,nil,{z,r,c})
+                    if evidence and evidence.x==g.x and evidence.y==g.y then verified[q]=evidence end
+                end
+            end
+            local Z,R,C=safe(AT.GetCurrentOrdinaryReadyMainland)
+            if Z==z and R==r and C==c then
+                for q,g in pairs(verified) do
+                    if g.childOwner==AT.char and g.childGUID==safe(UnitGUID,"player")
+                        and g.childFaction==safe(UnitFactionGroup,"player") and g.childLevel==safe(UnitLevel,"player")
+                        and g.childMaps==C_Map and g.childLog==C_QuestLog and g.childReader==Q.GetQuestsOnMap
+                        and g.childForward==M.GetWorldPosFromMapPos and g.childInverse==M.GetMapPosFromWorldPos
+                        and g.childVector==CreateVector2D and g.childGround==AT.GetCurrentOrdinaryReadyMainland then
+                        nativeStarts[q]=g
+                    end
+                end
+            end
+        end
     end
     -- Only query the NPC offer list while its gossip window is actually
     -- open. Never cache a conversation or suppose an old catalog entry is
@@ -6106,10 +6328,13 @@ function AT.BuildLevelGuide(playerLevel,size)
                     if not h and score.journeyOffers and nativeStarts[q] then
                         local details=nativeStarts[q]
                         local localOffer=details.map==currentMap and currentArea and score.journeyOffers[currentArea.id]
-                        if not score.giver or (not score.giver.mapFit or score.giver.displayOnly) and details.map==p.map
+                        local recorded=score.giver
+                        local directLocal=details.nativeLocalPickup and localOffer and not (recorded
+                            and (recorded.pickup or recorded.startReference or positive(recorded.entity) and not recorded.npc))
+                        if directLocal or not score.giver or (not score.giver.mapFit or score.giver.displayOnly) and details.map==p.map
                             or localOffer and (score.giver.map~=currentMap or score.giver.displayOnly) then
                             local prior=score.giver
-                            if not details.name and prior and prior.map==details.map and validPoint(prior.x,prior.y)
+                            if not details.nativeLocalPickup and not details.name and prior and prior.map==details.map and validPoint(prior.x,prior.y)
                                 and abs(prior.x-details.x)+abs(prior.y-details.y)<.006 then details.name=prior.name end
                             score.giver=details
                         end
@@ -7655,9 +7880,42 @@ function AT.StopLevelGuideDungeonPickup()
     stopGiver(false)
     return true
 end
+function AT.ReadLevelGuideOwnedChildPickup(id,raw,map)
+    local g=trackedGiver
+    if not (g and g.id==id and g.journey and not g.native and not g.journeyDungeon and g.childPickup
+        and g.childPickup.rawChild==raw and g.childPickup.map==map) then return end
+    local q,m,x,y=AT.GetLevelGuideRoutePoint()
+    if q==id and m==map and trackedGiver==g and g.childPickup.rawChild==raw then
+        local witness=safe(AT.CaptureLevelGuideJourneyWalk,id,{map=m,x=x,y=y})
+        if witness then return witness end
+    end
+end
 function AT.GetLevelGuideRoutePoint()
     local g=trackedGiver
     if not g or g.pickup then return end
+    if g.childPickup then
+        local p=g.childPickup
+        local raw=safe(M and M.GetBestMapForUnit,"player")
+        if p.childOwner~=AT.char or p.childMaps~=C_Map or p.childLog~=C_QuestLog
+            or p.childGUID~=safe(UnitGUID,"player") or p.childFaction~=safe(UnitFactionGroup,"player")
+            or p.childLevel~=safe(UnitLevel,"player") or not positive(raw)
+            or p.childReader~=Q.GetQuestsOnMap or p.childForward~=M.GetWorldPosFromMapPos or p.childInverse~=M.GetMapPosFromWorldPos
+            or p.childVector~=CreateVector2D or p.childGround~=AT.GetCurrentOrdinaryReadyMainland
+            or safe(Q.IsOnQuest,g.id)~=false or safe(Q.IsQuestFlaggedCompleted,g.id)~=false
+            or safe(Q.IsQuestDisabledForSession,g.id)~=false or safe(Q.IsFailed,g.id)~=false
+            or safe(IsInInstance)~=false or safe(UnitOnTaxi,"player")~=false then return end
+        local t=safe(GetTime)
+        if not number(t) or not number(g.childChecked) or t<g.childChecked
+            or t-g.childChecked>=.10 or g.childCheckedRaw~=raw then
+            local fresh=safe(AT.RefreshLevelGuideChildPickup,g.childPickup)
+            g.childChecked,g.childCheckedRaw,g.childValid=t,raw,fresh~=nil
+            if fresh and trackedGiver==g then
+                g.childPickup=fresh
+                g.map,g.x,g.y,g.name=fresh.map,fresh.x,fresh.y,fresh.name
+            end
+        end
+        if not g.childValid or trackedGiver~=g then return end
+    end
     return g.id,g.map,g.x,g.y,g.name
 end
 -- Held-step tracking is always an explicit click. A manual-focus quest ID
@@ -8030,7 +8288,10 @@ local function journeyDestination(q,status)
         local g=q.giver
         if g and not g.pickup and not g.startReference and not g.displayOnly
             and (positive(g.entity) or g.nativeStart and q.journeyOffers)
-            and outdoor(g.map)==map and validPoint(g.x,g.y) then return g.map,g.x,g.y end
+            and outdoor(g.map)==map and validPoint(g.x,g.y) then
+            if g.nativeLocalPickup and safe(AT.IsLevelGuideChildPickupScopeCurrent,g)~=true then return end
+            return g.map,g.x,g.y
+        end
     end
 end
 -- These signed Blackfathom tasks take place inside the instance. The
@@ -8216,7 +8477,16 @@ function AT.GetLevelGuideJourneyTrackState(q,status)
         if characterAcceptances()[q.id]~=nil then return "unavailable" end
         local state=journeyNavigation(q,true)
         if state~="available" then return state end
-        if trackedGiver then return trackedGiver.id==q.id and not trackedGiver.native and "active" or "other" end
+        if trackedGiver then
+            local paused=trackedGiver.childPickup and trackedGiver.childPickup.childOwner==AT.char
+                and trackedGiver.journeyOwner==safe(UnitGUID,"player") and not trackedGiver.native
+                and not AT.GetLevelGuideRoutePoint()
+            if paused and trackedGiver.id==q.id then return "unverified" end
+            -- A suspended exact native pickup cannot block the player's
+            -- deliberate switch to another current verified start. An
+            -- active route or a foreign native pin retains precedence.
+            if not paused then return trackedGiver.id==q.id and not trackedGiver.native and "active" or "other" end
+        end
     else return "unavailable" end
     return journeyDestination(q,status) and "available" or "unverified"
 end
@@ -9137,6 +9407,10 @@ function AT.CaptureLevelGuideJourneyWalk(quest,point)
     local held,ready,flag=log.IsOnQuest,log.ReadyForTurnIn,log.IsQuestFlaggedCompleted
     local disabled,index=log.IsQuestDisabledForSession,log.GetLogIndexForQuestID
     local function current()
+        if g.childPickup then
+            local id,chart,u,v=AT.GetLevelGuideRoutePoint()
+            if id~=quest or chart~=map or u~=x or v~=y then return false end
+        end
         return rawequal(g,trackedGiver) and rawequal(owner,AT.char) and rawequal(C_QuestLog,log)
             and rawequal(UnitGUID,guidAPI) and validName(guid) and safe(guidAPI,"player")==guid
             and g.journeyOwner==guid and g.id==quest and g.name==name and g.map==map and g.x==x and g.y==y
@@ -9155,12 +9429,24 @@ function AT.TrackLevelGuideGiver(q,localOnly,isDungeon)
     if q and positive(q.id) and blockedGuidePickup(q.id) then return false end
     local g=q and q.status~="In log" and q.status~="Turn in" and q.giver
     if not g or g.displayOnly or not positive(g.map) or not validPoint(g.x,g.y) then return false end
+    if g.nativeLocalPickup then
+        local fresh=safe(AT.RefreshLevelGuideChildPickup,g)
+        if not (fresh and fresh.x==g.x and fresh.y==g.y and fresh.rawChart==g.rawChart and fresh.rawX==g.rawX and fresh.rawY==g.rawY) then return false end
+    end
     if InCombatLockdown and InCombatLockdown() then return false end
+    local suspended
     if localOnly and trackedGiver then
-        return trackedGiver.id==q.id and not trackedGiver.pickup and not trackedGiver.native or false
+        if trackedGiver.id~=q.id and trackedGiver.childPickup and not trackedGiver.native
+            and trackedGiver.childPickup.childOwner==AT.char and trackedGiver.journeyOwner==safe(UnitGUID,"player")
+            and not AT.GetLevelGuideRoutePoint() then
+            suspended=trackedGiver
+        else
+            return trackedGiver.id==q.id and not trackedGiver.pickup and not trackedGiver.native or false
+        end
     end
     if trackedGiver and trackedGiver.id==q.id then stopGiver(true);return true end
     if not g.pickup and giverWaypointBlock() then return false end
+    if suspended and (trackedGiver~=suspended or AT.GetLevelGuideRoutePoint()) then return false end
     if trackedGiver and trackedGiver.native and sameWaypoint(trackedGiver) then
         if trackedGiver.receipt and not safe(pickupReceipt.owns,trackedGiver) then return false end
         safe(M and M.ClearUserWaypoint)
@@ -9200,7 +9486,7 @@ function AT.TrackLevelGuideGiver(q,localOnly,isDungeon)
     if q.dungeonAlternative and not native then pickupReceipt.setting=nil;return false end
     local owner=safe(UnitGUID,"player")
     trackedGiver={id=q.id,map=g.map,x=g.x,y=g.y,name=g.name,native=native,journey=localOnly==true,
-        owner=owner,receipt=receipt,
+        owner=owner,receipt=receipt,childPickup=localOnly==true and g.nativeLocalPickup and g or nil,
         journeyDungeon=localOnly==true and isDungeon==true,
         journeyOwner=localOnly==true and owner or nil,
         object=not g.npc and positive(g.entity) and g.entity or nil,
@@ -20518,6 +20804,32 @@ render=function(reopenArt,searchMapPayout)
             local relative=(entries[1] and visibleScores[entries[1].id] or 0)
             row.bar:SetWidth(max(1,min(1,visibleScores[p.id]/max(1,relative))*(w.areaWidth-42)))
             row.bar:SetShown(visibleScores[p.id]>0)
+            row.dungeonProgress:Hide()
+            if w.mode=="dungeons" and row.dungeonCatalogSummary then
+                -- The selected view is the denominator. Hidden/filtered
+                -- quests remain in the separately displayed full catalog
+                -- count; the segments are never represented as whole-
+                -- dungeon completion or unobserved availability.
+                local counts=row.dungeonCatalogSummary
+                local total=counts.visible
+                if positive(total) then
+                    row.bar:Hide()
+                    local width=math.max(1,w.areaWidth-8)
+                    row.dungeonProgress:ClearAllPoints()
+                    row.dungeonProgress:SetPoint("BOTTOMLEFT",row,"BOTTOMLEFT",4,2)
+                    row.dungeonProgress:SetSize(width,3)
+                    local progress=0
+                    for i,key in ipairs({"completed","ready","inProgress","available"}) do
+                        local b=row.dungeonProgress.parts[i]
+                        local next=math.min(total,progress+(type(counts[key])=="number" and math.max(0,counts[key]) or 0))
+                        local left,right=math.floor(width*progress/total+.5),math.floor(width*next/total+.5)
+                        b:ClearAllPoints();b:SetPoint("TOPLEFT",row.dungeonProgress,"TOPLEFT",left,0)
+                        b:SetSize(math.max(1,right-left),3);b:SetShown(right>left)
+                        progress=next
+                    end
+                    row.dungeonProgress:Show()
+                end
+            end
             row.isSelected=p==chosen
             row.bg:SetColorTexture(row.isSelected and .215 or .09,row.isSelected and .18 or .10,row.isSelected and .13 or .11,1)
         end
@@ -20619,19 +20931,40 @@ render=function(reopenArt,searchMapPayout)
             active(row.waypoint,selected)
             local width=w.questWidth-(canTrack and 88 or 32)
             local showHeld=w.mode=="dungeons" and (q.held==true or q.dungeonCatalogState~=nil)
-            fitLine(row.name,max(45,width-(showHeld and 130 or 0)))
+            -- Give the quest title the full first line. The prior 130px
+            -- inline phase reservation left a 45px title on compact windows.
+            -- Place the phase on a separate second-line badge and make the
+            -- full status/reward/pickup details available from the row tooltip.
+            fitLine(row.name,max(45,width))
             fitLine(row.detail,width)
+            row.detail:Show()
+            row.phaseStripe:Hide();row.phaseBadge:Hide()
             local status=rootUnknown and "Current phase not verified" or picked and starterSlotUnverified and "Recorded start"
                 or picked and w.lordaeronReadyConflict==q.id and "In log" or q.status
             if picked and starterSlotUnverified then row.detail:SetText("Check the quest offer on this item.") end
             if showHeld then
-                local _,caption=AT.GetDungeonBrowseViewState(q,picked and starterSlotUnverified,browsePaymentWaits[q.id])
+                local phase,caption=AT.GetDungeonBrowseViewState(q,picked and starterSlotUnverified,browsePaymentWaits[q.id])
                 row.status:SetText(rootUnknown and status or picked and w.lordaeronReadyConflict==q.id and "In progress · check credit" or caption)
-            else row.status:SetText(status) end
-            row.status:SetShown(showHeld)
-            if showHeld then
-                row.status:ClearAllPoints();row.status:SetPoint("TOPRIGHT",canTrack and -68 or -8,-4)
+                if rootUnknown then phase="unknown"
+                elseif picked and w.lordaeronReadyConflict==q.id then phase="inProgress" end
+                local treatment=row.phaseArt[phase] or row.phaseArt.unknown
+                row.icon:SetTexture(treatment[1])
+                row.phaseStripe:SetColorTexture(treatment[2],treatment[3],treatment[4],.95)
+                row.phaseStripe:SetHeight(row:GetHeight());row.phaseStripe:Show()
+                local badgeWidth=math.max(42,math.min(width-6,math.min(124,math.floor(width*.55))))
+                row.phaseBadge:ClearAllPoints();row.phaseBadge:SetPoint("TOPLEFT",row,"TOPLEFT",27,-17)
+                row.phaseBadge:SetSize(badgeWidth,12)
+                row.phaseBadge:SetColorTexture(treatment[2]*.19,treatment[3]*.19,treatment[4]*.19,1);row.phaseBadge:Show()
+                row.status:ClearAllPoints();row.status:SetPoint("TOPLEFT",row.phaseBadge,"TOPLEFT",3,0)
+                row.status:SetJustifyH("LEFT");fitLine(row.status,math.max(18,badgeWidth-6))
+                row.detail:ClearAllPoints();row.detail:SetPoint("TOPLEFT",row.phaseBadge,"TOPRIGHT",5,0)
+                fitLine(row.detail,math.max(20,width-badgeWidth-5));row.detail:SetShown(width-badgeWidth-5>=48)
+            else
+                row.status:SetText(status)
+                row.status:SetJustifyH("RIGHT")
+                row.detail:ClearAllPoints();row.detail:SetPoint("TOPLEFT",27,-17)
             end
+            row.status:SetShown(showHeld)
             row.name:SetTextColor(unpack(status=="Pick up" and palette.teal or status=="Turn in" and palette.gold or palette.ink))
             row.status:SetTextColor(unpack(rootUnknown and palette.dim or q.dungeonCatalogState=="available" and not (picked and starterSlotUnverified) and palette.teal
                 or status=="Turn in" and palette.gold or status=="Pick up" and palette.teal or palette.dim))
@@ -23789,6 +24122,7 @@ local function buildWindow()
                 end
                 GameTooltip:AddLine(("%d available · %d active · %d ready to turn in"):format(catalog.available,catalog.inProgress,catalog.ready),.8,.9,.9)
                 GameTooltip:AddLine(("%d completed · %d prerequisite blocked · %d unknown"):format(catalog.completed,catalog.locked,catalog.unknown),.74,.72,.67)
+                GameTooltip:AddLine("Bar: completed (green), ready (gold), active (blue), available (teal) in the current list.",.80,.80,.73,true)
                 if catalog.restricted+catalog.ineligible+catalog.waiting>0 then
                     GameTooltip:AddLine(("%d restricted · %d unavailable · %d waiting"):format(catalog.restricted,catalog.ineligible,catalog.waiting),.74,.72,.67)
                 end
@@ -23808,6 +24142,12 @@ local function buildWindow()
             if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
         end)
         row.bar=rect(row,"ARTWORK",{.63,.49,.30,.5},30,-31,1,2)
+        row.dungeonProgress=CreateFrame("Frame",nil,row);row.dungeonProgress:Hide()
+        fill(row.dungeonProgress,"BACKGROUND",{.20,.22,.23,1}):SetAllPoints()
+        row.dungeonProgress.parts={}
+        for _,color in ipairs({{.50,.77,.55,1},{.97,.75,.35,1},{.43,.67,.85,1},{.48,.84,.76,1}}) do
+            row.dungeonProgress.parts[#row.dungeonProgress.parts+1]=fill(row.dungeonProgress,"ARTWORK",color)
+        end
         guideWheel(row,listWheel("area"))
         w.areas[i]=row
     end
@@ -23871,6 +24211,13 @@ local function buildWindow()
             GameTooltip:SetOwner(self,"ANCHOR_RIGHT");GameTooltip:SetText(q.name)
             local start=startDescription(q.giver)
             if start~="" then GameTooltip:AddLine(start,.88,.88,.88,true) end
+            if w.mode=="dungeons" then
+                local status=self.status:GetText()
+                if type(status)=="string" and status~="" then GameTooltip:AddLine(status,.94,.83,.59,true) end
+                local detail=self.detail:GetText()
+                if type(detail)=="string" and detail~="" then GameTooltip:AddLine(detail,.83,.87,.89,true) end
+                GameTooltip:AddLine("Click the quest to inspect its map and chain. Track remains a separate action.",.76,.74,.69,true)
+            end
             GameTooltip:Show()
         end)
         row:SetScript("OnLeave",function(self)
@@ -23882,6 +24229,16 @@ local function buildWindow()
         row.name=label(row,"GameFontHighlight","");row.name:SetPoint("TOPLEFT",29,-3);row.name:SetWidth(400);row.name:SetWordWrap(false)
         row.detail=label(row,"GameFontHighlightSmall","",palette.dim);row.detail:SetPoint("TOPLEFT",29,-16)
         row.status=label(row,"GameFontHighlightSmall","",palette.teal);row.status:SetPoint("TOPRIGHT",-90,-4);row.status:SetJustifyH("RIGHT")
+        row.phaseStripe=rect(row,"ARTWORK",{.3,.34,.36,1},0,0,2,28);row.phaseStripe:Hide()
+        row.phaseBadge=rect(row,"BORDER",{.12,.16,.17,1},27,-17,92,12);row.phaseBadge:Hide()
+        row.phaseArt={
+            completed={"Interface\\Buttons\\UI-CheckBox-Check",.50,.77,.55},
+            ready={"Interface\\GossipFrame\\ActiveQuestIcon",.97,.75,.35},
+            inProgress={"Interface\\Icons\\INV_Misc_Map_01",.43,.67,.85},
+            available={"Interface\\GossipFrame\\AvailableQuestIcon",.48,.84,.76},
+            waiting={"Interface\\Icons\\INV_Misc_Book_11",.82,.69,.47},
+            unknown={"Interface\\Icons\\INV_Misc_Book_11",.62,.62,.58},
+        }
         row.waypoint=button(row,"Track",53,20,0,0,function(self)
             local p=self.dungeonTrackPress
             self.dungeonTrackPress=nil
@@ -24573,6 +24930,14 @@ local function buildWindow()
         end
         local tracking=trackedGiver
         if tracking and not pickupReceipt.setting then
+            if tracking.childPickup and (event=="QUEST_POI_UPDATE" or event=="QUEST_LOG_UPDATE"
+                or event=="QUEST_QUERY_COMPLETE" or event=="ZONE_CHANGED" or event=="ZONE_CHANGED_INDOORS"
+                or event=="ZONE_CHANGED_NEW_AREA" or event=="PLAYER_ENTERING_WORLD") then
+                local had,x,y=tracking.childValid,tracking.x,tracking.y
+                tracking.childChecked=nil
+                local active=AT.GetLevelGuideRoutePoint()==tracking.id
+                if had~=active or tracking.x~=x or tracking.y~=y then safe(AT.RefreshQuestRoute);safe(AT.RefreshWorldRoute) end
+            end
             if (event=="QUEST_ACCEPTED" and acceptedID==tracking.id)
                 or (event=="QUEST_TURNED_IN" and positive(qid) and qid==tracking.id) then
                 if tracking.native and tracking.questSearch then

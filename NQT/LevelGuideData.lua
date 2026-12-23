@@ -5658,7 +5658,22 @@ AT.ForeverLevelingCompletionWindows={
 -- Item type/amount is exact; other positive objectives are generic work,
 -- never asserted as kills, loot sources or route targets. Unknown class
 -- metadata remains unset and only the already-proven native hold is used.
+-- Current Forever 71542: Efficient Games, CC BY 4.0.
+-- https://github.com/JIVESCORP/eg-link-output-wowf/tree/main/data/wowf/1.60.1.71542
+-- quests.enUS.json collected Dec18-23, SHA256 b0e0d39c26ef8f881fcf9f5e44e9c7a545f2c8b42d620de6ca138d38f2df2979.
+-- Additional exact current held-only identities. Do not add prospective
+-- class, repeat, starter, location or route claims from an item record.
 AT.ForeverCurrentHeldQuestDetails={
+ [8951]={58,60,1537,81,"55155555b1354c4d",7,2.0,0,"Anthion's Parting Words",{{2,16715,1},{2,16719,1},{2,16718,1}}},
+ [9000]={58,60,1537,81,"55155555b1354c4d",2,2.0,0,"Saving the Best for Last",{{2,16677,1},{2,16674,1}}},
+ [9001]={58,60,1537,81,"55155555b1354c4d",2,2.0,0,"Saving the Best for Last",{{2,16686,1},{2,16688,1}}},
+ [9008]={58,60,1637,81,"aa2aaaaa4e0ab3b2",2,2.0,0,"Saving the Best for Last",{{2,16677,1},{2,16674,1}}},
+ [9010]={58,60,1637,81,"aa2aaaaa4e0ab3b2",2,2.0,0,"Saving the Best for Last",{{2,16707,1},{2,16721,1}}},
+ [9012]={58,60,1637,81,"aa2aaaaa4e0ab3b2",2,2.0,0,"Saving the Best for Last",{{2,16698,1},{2,16700,1}}},
+ [9014]={58,60,1637,81,"aa2aaaaa4e0ab3b2",2,2.0,0,"Saving the Best for Last",{{2,16686,1},{2,16688,1}}},
+ [84196]={58,60,1537,81,"55155555b1354c4d",2,2.0,0,"Saving the Best for Last",{{2,16677,1},{2,16674,1}}},
+ [84495]={55,60,618,1,"ffffffffffffffff",6,1.0,0,"Fiery Plate Gauntlets",{{2,12812,1},{2,12655,6},{2,7078,2},{2,7910,4}}},
+ [84551]={54,60,2557,81,"ffffffffffffffff",5,1.0,0,"The Light and How To Swing It",{{2,228690,1}}},
  [1036]={55,60,33,0,"ffffffffffffffff",1,1,0,"Avast Ye, Scallywag",{{3,0,3000}}},
  [4621]={55,60,33,0,"ffffffffffffffff",7,1,0,"Avast Ye, Admiral!",{{3,0,1},{3,0,1},{3,0,3000}}},
  [5063]={57,60,618,1,"ffffffffffffffff",0,1,0,"Cap of the Scarlet Savant",{{2,12731,1},{2,12735,5},{2,12363,8},{2,12734,5},{3,0,500000}}},

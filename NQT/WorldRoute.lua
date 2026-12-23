@@ -3750,8 +3750,13 @@ function stockChartInk.outdoorChild(map,id,zone,snapshot,quest,kind)
     local remote=targetMap~=zone
     local owns=stockChartInk.childOwner(map,host,port,kind,targetMap,not remote and id or nil)
     if not owns then return end
-    local ready
-    if (kind=="turn-in" or kind=="hud") and call(AT.IsQuestTurnInNavigation,quest)==true then
+    local ready,guideWitness
+    if kind=="guide" then
+        local q,m,x,y=call(AT.GetLevelGuideRoutePoint)
+        if remote or q~=quest or m~=zone or x~=selected.x or y~=selected.y then return end
+        guideWitness=call(AT.ReadLevelGuideOwnedChildPickup,quest,id,zone)
+        if type(guideWitness)~="function" or call(guideWitness)~=true then return end
+    elseif (kind=="turn-in" or kind=="hud") and call(AT.IsQuestTurnInNavigation,quest)==true then
         local source=kind=="hud" and "hud"
             or call(AT.CaptureCurrentDirectQuestOwner,quest,"order",true) and "order"
             or call(AT.CaptureCurrentDirectQuestOwner,quest,"selected",true) and "selected" or "watched"
@@ -3816,6 +3821,9 @@ function stockChartInk.outdoorChild(map,id,zone,snapshot,quest,kind)
             local target,owner,raw=call(AT.GetSelectedUserWaypoint)
             if not (owner==nil and (raw==targetMap or not remote and raw==id) and sameTravelPoint(target,goal)
                 and call(AT.DoesPublishedWaypointMatch,path,owner,raw)==true) then return false end
+        elseif guideWitness then
+            local q,m,x,y=call(AT.GetLevelGuideRoutePoint)
+            if q~=quest or m~=zone or x~=goal.x or y~=goal.y or call(guideWitness)~=true then return false end
         elseif ready then
             -- A current native ready row, not an objective waypoint or a
             -- recorded NPC, owns the displayed local fraction of the route.

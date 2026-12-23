@@ -642,6 +642,13 @@ local function nearbyQuestPosition(maps,map,quest,source,raw)
         local u,w=call(AT.ReadOutdoorMicroQuestOrigin,maps,raw,map,quest)
         if frac(u,w) then return u,w,nil,nil,nil,nil,nil,true end
     end
+    -- An explicitly owned native child pickup is the only unheld
+    -- Guide point permitted to recover a nil/zero parent body position.
+    if raw and raw~=map and scopeGuide and not (t or scopeTurnIn or scopeWaypoint)
+        and source=="guide" and (v==nil or finite(x) and finite(y) and x==0 and y==0) then
+        local u,w=call(AT.ReadOutdoorMicroGuideOrigin,maps,raw,map,quest)
+        if frac(u,w) then return u,w,nil,nil,nil,nil,nil,true end
+    end
     -- A positively witnessed same-zone ready receiver while standing
     -- on the exact current outdoor child can use the already existing
     -- signed child-body origin. A generic hint, missing recipient, or

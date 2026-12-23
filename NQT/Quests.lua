@@ -906,7 +906,7 @@ end
 -- Exact ordinary mainland chart, including a positively grounded outdoor
 -- child standing on the same zone. A displayed child, a cave or an inferred
 -- transform is not a player origin. Return the actual raw chart separately.
-function AT.GetCurrentOrdinaryReadyMainland()
+function AT.GetCurrentOrdinaryReadyMainland(includePosition)
     local map=call(M and M.GetBestMapForUnit,"player")
     local row=validID(map) and call(M and M.GetMapInfo,map)
     local parent=field(row,"parentMapID")
@@ -960,6 +960,9 @@ function AT.GetCurrentOrdinaryReadyMainland()
     if not xyValid(u,v) or xyValid(sx,sy) and not reciprocal(parent,stock)
         or call(AT.IsRecoveredWaypointOriginGround,{map=parent,x=u,y=v},W,X,Y,Z)~=true
         or call(M.GetBestMapForUnit,"player")~=map then return end
+    -- The optional fourth value contains this same verified body projection.
+    -- Consumers can compare local travel distance without another map solve.
+    if includePosition==true then return parent,root,map,{map=parent,x=u,y=v,raw=map} end
     return parent,root,map
 end
 
