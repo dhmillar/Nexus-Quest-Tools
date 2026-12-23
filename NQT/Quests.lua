@@ -2131,25 +2131,40 @@ end
 
 function runtime.remoteManualWatchGoal(id,ctx)
     local owner=AT.CaptureCurrentManualWatchOwner(id)
-    if not owner or not ctx or zoneID(ctx.id)~=ctx.id then return end
+    if not owner or not ctx then return end
     local maps,log=M,Q
+    local origin,raw=ctx.id,call(maps.GetBestMapForUnit,"player")
+    local function exactOrigin()
+        if call(maps.GetBestMapForUnit,"player")~=raw then return false end
+        if raw==origin then return zoneID(origin)==origin end
+        local parent,_,current=AT.GetCurrentOrdinaryReadyMainland()
+        return parent==origin and current==raw
+    end
+    -- A sole manual native watch does not lose ownership simply because
+    -- the player stands on a verified outdoor child of the route chart.
+    if raw==origin and zoneID(origin)~=origin then
+        local parent,_,current=AT.GetCurrentOrdinaryReadyMainland()
+        if not parent or current~=raw then return end
+        origin=parent
+    end
+    if not exactOrigin() then return end
     local general,scoped=log.GetNextWaypoint,log.GetNextWaypointForMap
     local map,x,y=call(general,id)
-    if not (validID(map) and map~=ctx.id and xyValid(x,y) and zoneID(map)==map) then return end
-    local from,to=call(maps.GetMapInfo,ctx.id),call(maps.GetMapInfo,map)
+    if not (validID(map) and map~=origin and xyValid(x,y) and zoneID(map)==map) then return end
+    local from,to=call(maps.GetMapInfo,origin),call(maps.GetMapInfo,map)
     local parent=field(from,"parentMapID")
-    if not (field(from,"mapID")==ctx.id and field(to,"mapID")==map
+    if not (field(from,"mapID")==origin and field(to,"mapID")==map
         and (parent==1414 or parent==1415) and field(to,"parentMapID")==parent) then return end
     local a,b=call(scoped,id,map)
     if a~=x or b~=y then return end
     local function current()
         local m,u,v=call(general,id)
         local i,j=call(scoped,id,map)
-        local f,t=call(maps.GetMapInfo,ctx.id),call(maps.GetMapInfo,map)
+        local f,t=call(maps.GetMapInfo,origin),call(maps.GetMapInfo,map)
         return owner() and rawequal(general,log.GetNextWaypoint) and rawequal(scoped,log.GetNextWaypointForMap)
-            and field(f,"mapID")==ctx.id and field(t,"mapID")==map
+            and field(f,"mapID")==origin and field(t,"mapID")==map
             and field(f,"parentMapID")==parent and field(t,"parentMapID")==parent
-            and zoneID(ctx.id)==ctx.id and zoneID(map)==map
+            and exactOrigin() and zoneID(map)==map
             and m==map and u==x and v==y and i==x and j==y
     end
     return current() and {map=map,x=x,y=y,current=current} or nil

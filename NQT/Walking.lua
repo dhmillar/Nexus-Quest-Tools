@@ -3481,6 +3481,15 @@ function AT.CaptureDryObjectiveChange(quest,source)
         and clean(OpenMap) and OpenMap==nil and clean(OpenMapAPI) and OpenMapAPI==nil
         and clean(MapWiseAPI) and MapWiseAPI==nil) then return end
     local log,maps,stock=C_QuestLog,C_Map,C_SuperTrack
+    local raw=safe(maps.GetBestMapForUnit,"player")
+    local function sameOrigin()
+        if not finite(raw) or safe(maps.GetBestMapForUnit,"player")~=raw then return false end
+        if raw==saved.map then return true end
+        if ready or not (ordered or direct) then return false end
+        local map,_,actual=safe(AT.GetCurrentOrdinaryReadyMainland)
+        return map==saved.map and actual==raw
+    end
+    if not sameOrigin() then return end
     local scoped,general=log.GetNextWaypointForMap,log.GetNextWaypoint
     local old=saved.target
     -- A selected outdoor objective can be on the next chart. Consult
@@ -3596,7 +3605,7 @@ function AT.CaptureDryObjectiveChange(quest,source)
         end
         if not (current() and finite(now) and finite(at) and now>=at and now-at<=SAMPLE_SECONDS
             and safe(InCombatLockdown)==false and not travelSuspension()
-            and safe(maps.GetBestMapForUnit,"player")==saved.map and safe(maps.HasUserWaypoint)==false
+            and sameOrigin() and safe(maps.HasUserWaypoint)==false
             and safe(log.IsOnQuest,quest)==true and safe(AT.IsQuestTurnInNavigation,quest)==ready) then return end
         local version,build=safe(GetBuildInfo)
         if not (clean(version) and version=="1.60.1" and clean(build) and (build=="71542" or build==71542)) then return end
@@ -3636,7 +3645,7 @@ function AT.CaptureDryObjectiveChange(quest,source)
             and (empty or #list==1 and exactDryRetryGoal(list[1],nextGoal)
                 and not (ready and list[1].liveFinisher))
             and (not proof or AT.ReadRemoteDryChart(nextGoal,world,proof))
-            and exactDryRetryGoal(changed(),nextGoal) and current()) then return end
+            and exactDryRetryGoal(changed(),nextGoal) and current() and sameOrigin()) then return end
         candidateCache,lastGoodTargets=nil,nil
         if direct then
             AT.pendingDirectDryObjectiveWake={quest=quest,source=source,goal=nextGoal,owner=direct,
@@ -6376,6 +6385,13 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
                 local index,info=log.GetLogIndexForQuestID,log.GetInfo
                 local general,scoped=log.GetNextWaypoint,log.GetNextWaypointForMap
                 local order,slot=safe(position,q),safe(index,q)
+                local raw=safe(maps.GetBestMapForUnit,"player")
+                local function sameOrigin()
+                    if not finite(raw) or safe(maps.GetBestMapForUnit,"player")~=raw then return false end
+                    if raw==job.from.map then return true end
+                    local map,_,actual=safe(AT.GetCurrentOrdinaryReadyMainland)
+                    return map==job.from.map and actual==raw
+                end
                 local entry=finite(slot) and slot>=1 and slot<=128 and safe(info,slot)
                 local title=clean(entry) and type(entry)=="table" and entry.title
                 if finite(order) and order>=1 and order<=10 and order%1==0 and finite(slot) and slot>=1
@@ -6392,7 +6408,7 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
                             and rawequal(index,log.GetLogIndexForQuestID) and rawequal(info,log.GetInfo)
                             and rawequal(general,log.GetNextWaypoint) and rawequal(scoped,log.GetNextWaypointForMap)
                             and bit(InCombatLockdown,false) and not travelSuspension() and verifiedOutdoors()
-                            and finite(map) and map==job.from.map and bit(maps.HasUserWaypoint,false)
+                            and finite(map) and sameOrigin() and bit(maps.HasUserWaypoint,false)
                             and finite(rank) and rank==order and finite(atSlot) and atSlot==slot and exactDryRetryGoal(job.best,goal)
                             and bit(log.IsOnQuest,true,q) and bit(log.IsFailed,false,q)
                             and bit(log.IsQuestDisabledForSession,false,q) and bit(log.IsComplete,false,q)
@@ -6406,7 +6422,7 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
                             and clean(row.isHidden) and row.isHidden==false and clean(row.isTask) and row.isTask==false
                             and clean(row.questLogIndex) and (row.questLogIndex==nil or row.questLogIndex==slot)
                             and finite(m) and m==goal.map and finite(u) and u==goal.x and finite(v) and v==goal.y
-                            and finite(x) and x==u and finite(y) and y==v and valid(job)
+                            and finite(x) and x==u and finite(y) and y==v and valid(job) and sameOrigin()
                     end
                     if current() then AT.QueueCurrentAutoQuestPaint(path,current,nil,true) end
                 end
@@ -6430,6 +6446,11 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
                             and rawequal(general,log.GetNextWaypoint) and rawequal(scoped,log.GetNextWaypointForMap)
                             and safe(InCombatLockdown)==false and not travelSuspension() and verifiedOutdoors()
                             and safe(wake.owner)==true and exactDryRetryGoal(wake.goal,job.best)) then return false end
+                        local raw=safe(maps.GetBestMapForUnit,"player")
+                        if raw~=job.from.map then
+                            local parent,_,actual=safe(AT.GetCurrentOrdinaryReadyMainland)
+                            if parent~=job.from.map or actual~=raw then return false end
+                        end
                         local m,x,y=safe(general,q)
                         local u,v=safe(scoped,q,wake.goal.map)
                         local id,kind=safe(AT.GetWalkingNavigationID)
