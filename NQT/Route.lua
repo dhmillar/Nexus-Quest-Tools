@@ -3655,7 +3655,7 @@ local function holdPainted(quest,from)
     if painted.bodyX or painted.cornerX or painted.shortVisible or not painted.minimapAt or now-painted.minimapAt>(extended and 3 or 1.25)
         or not heldMinimapProjectionMatches(painted,extended) then
         painted.minimapAt=nil
-        frame:Hide()
+        hide()
     end
     return true
 end
@@ -4106,7 +4106,7 @@ local function draw(diagnostic)
     -- The minimap global may briefly disappear during host recreation.
     -- Only the minimap painter loses authority; the verified world route
     -- still has its own player, target, chart and terrain witnesses.
-    if not (frame and AT.db and AT.db.enabled ~= false and AT.db.showQuestRoute ~= false) then
+    if not (AT.db and AT.db.enabled ~= false and AT.db.showQuestRoute ~= false) then
         worldRetread,delayedTaxiChart,delayedSelectedTaxi=nil,nil,nil
         if AT.CancelQuestWalking then AT.CancelQuestWalking() end
         arrival,scopeQuest,scopeTurnIn,scopeGuide,scopeWaypoint,positionLost = nil,nil,nil,nil,nil,nil
@@ -4123,7 +4123,7 @@ local function draw(diagnostic)
     -- The native minimap can be recreated without a route target changing.
     -- Existing line and meter parents belong to the old host, even when
     -- the replacement has the same dimensions, zoom and rotation.
-    if not Minimap or not rawequal(frame.nqtHost,Minimap) then
+    if frame and (not Minimap or not rawequal(frame.nqtHost,Minimap)) then
         hide()
         if meter then call(meter.Hide,meter) end
         if painted then painted.minimapAt=nil end
@@ -4319,7 +4319,7 @@ local function draw(diagnostic)
     taskArrivalAt=nil
     if arrival and (arrival.quest~=d.quest or arrival.map~=d.origin.map) then arrival=nil end
     local minimapScale,xLimit,yLimit,minimapMask
-    if Minimap and d.minimapProjection and rawequal(frame.nqtHost,Minimap) then
+    if frame and Minimap and d.minimapProjection and rawequal(frame.nqtHost,Minimap) then
         local width,height=call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap)
         minimapScale,xLimit,yLimit,minimapMask=minimapBounds(width,height,viewYards(d.path and d.path.sw71542))
     end
@@ -4355,7 +4355,7 @@ local function draw(diagnostic)
         hide()
         return
     end
-    if not Minimap or not rawequal(frame.nqtHost,Minimap) then
+    if not frame or not Minimap or not rawequal(frame.nqtHost,Minimap) then
         -- A route is independent of the minimap that displays it. If the
         -- host changed during the full read, keep world-map progression
         -- but never paint onto a retired native frame.
@@ -4742,7 +4742,7 @@ local function fastMinimap()
     local accepted=p and p.shortProven
     if p then p.shortPending,p.shortProven=nil,nil end
     if not (p and p.minimapAt and p.minimapData and trimSegment and finite(now) and finite(lastRefreshAt)
-        and now>=lastRefreshAt and now-lastRefreshAt<refreshPeriod-.001 and call(frame.IsShown,frame)~=false
+        and now>=lastRefreshAt and now-lastRefreshAt<refreshPeriod-.001 and frame and call(frame.IsShown,frame)~=false
         and Minimap and rawequal(frame.nqtHost,Minimap)) then return false end
     local cached=p.minimapData
     if cached.path.sw71542 or cached.path.explicit71427 then return false end -- keep the ordinary full-refresh cadence
@@ -4971,6 +4971,10 @@ local function pulseRoute()
     -- A native selection event may have a proved replacement queued for
     -- this same frame. Let the ordinary poll use that receipt before it
     -- retires the old snapshot; it still runs the normal reconciliation.
+    -- Startup may finish after our native load notifications. The
+    -- same route poll can acquire optional minimap art without changing
+    -- the normal periodic world-route refresh or idle optimization.
+    if not frame or padOpenWake.waitMap and WorldMapFrame then call(padOpenWake.discoverRouteHosts) end
     if not (eventPending and watchedSwitch.beforeSelectedPoll and watchedSwitch.beforeSelectedPoll()) then
         local ok,cached=pcall(fastMinimap)
         if ok and cached then return end
@@ -5013,7 +5017,7 @@ end
 local routeEvents={"SUPER_TRACKING_CHANGED","SUPER_TRACKING_PATH_UPDATED","WAYPOINT_UPDATE","QUEST_WATCH_LIST_CHANGED","PLAYER_MAP_CHANGED","ZONE_CHANGED_NEW_AREA"}
 local function updateObserver()
     if not observer then return end
-    local active=wantRoute() and frame~=nil or false
+    local active=not not wantRoute()
     if routePolling~=active then
         routePolling=active;elapsed=0
         if routeTimer then call(routeTimer.Cancel,routeTimer);routeTimer=nil end
@@ -6007,16 +6011,50 @@ local function hookMap()
 end
 
 local function ensureRouteArt()
-    if wantRoute() and not frame and Minimap and CreateFrame then
-        local overlay=CreateFrame("Frame",nil,Minimap)
-        if overlay.CreateLine then
-            overlay:SetAllPoints(Minimap)
-            overlay:EnableMouse(false)
-            overlay:SetFrameLevel(Minimap:GetFrameLevel()+1)
-            frame,lines=overlay,{}
-            frame.nqtHost=Minimap
-            pcall(makeMeter)
-        else overlay:Hide() end
+    local host=Minimap
+    if not (wantRoute() and not frame and ordinary(host) and host and CreateFrame) then return end
+    if type(host.IsForbidden)=="function" and call(host.IsForbidden,host)~=false
+        or type(host.CanBeAccessedInContext)=="function" and call(host.CanBeAccessedInContext,host)~=true
+        or type(host.IsAnchoringRestricted)=="function" and call(host.IsAnchoringRestricted,host)~=false then return end
+    local level=call(host.GetFrameLevel,host)
+    if not finite(level) then return end
+    -- A partial initial frame must not allocate another hidden frame on
+    -- each route poll. Reuse our one unpainted candidate on this host.
+    local art=padOpenWake.initialMini
+    if not art or not rawequal(art.host,host) then
+        local overlay=call(CreateFrame,"Frame",nil,host)
+        if not overlay then return end
+        art={host=host,overlay=overlay}
+        padOpenWake.initialMini=art
+    end
+    local overlay=art.overlay
+    if type(overlay.CreateLine)~="function" then call(overlay.Hide,overlay);return end
+    local ok=pcall(function()
+        overlay:SetAllPoints(host)
+        overlay:EnableMouse(false)
+        overlay:SetFrameLevel(level+1)
+    end)
+    if not ok or not rawequal(host,Minimap) or not rawequal(call(overlay.GetParent,overlay),host) then
+        call(overlay.Hide,overlay);return
+    end
+    frame,lines=overlay,{}
+    frame.nqtHost=host
+    padOpenWake.initialMini=nil
+    pcall(makeMeter)
+    if dunemaulDisplayMuted then
+        call(frame.SetAlpha,frame,0)
+        if meter then call(meter.SetAlpha,meter,0) end
+    end
+end
+function padOpenWake.discoverRouteHosts()
+    hookMap()
+    ensureRouteArt()
+    local waiting=padOpenWake.waitMini or padOpenWake.waitMap
+    if frame then padOpenWake.waitMini=nil end
+    if mapHooked and rawequal(mapHooked,WorldMapFrame) then padOpenWake.waitMap=nil end
+    if waiting and not (padOpenWake.waitMini or padOpenWake.waitMap) then
+        call(observer.UnregisterEvent,observer,"ADDON_LOADED")
+        call(observer.UnregisterEvent,observer,"PLAYER_ENTERING_WORLD")
     end
 end
 
@@ -6061,7 +6099,7 @@ function AT.RefreshQuestRoute(key,diagnostic)
     if not observer then return end
     hookMap()
     ensureRouteArt()
-    if wantRoute() and frame then
+    if wantRoute() then
         local hadTarget=statusQuest~=nil
         refresh(nil,diagnostic)
         if routePolling and routeTimer and hadTarget~=(statusQuest~=nil) then
