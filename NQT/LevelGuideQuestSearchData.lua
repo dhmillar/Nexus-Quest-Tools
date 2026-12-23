@@ -779,10 +779,101 @@ function AT.GetQuestCatalogVariantLabel(q,title)
         return q==96246 and "Repeatable exchange" or "Intro quest"
     end
 end
+-- Current public catalog exact faction identities, including the corresponding
+-- authored alternatives. Efficient Games CC BY 4.0, JIVESCORP/eg-link-output-wowf
+-- 36695d3301cdd49d4787ae2cca20547ae95e7a7e; 1.60.1.71542 quests.enUS.json.
+-- These masks identify faction only; they do not create a pickup or offer.
+local currentFactionRows={
+    [8484]={"The Brokering of Peace",1},
+    [8485]={"The Brokering of Peace",2},
+    [8951]={"Anthion's Parting Words",1},
+    [8952]={"Anthion's Parting Words",1},
+    [8953]={"Anthion's Parting Words",1},
+    [8954]={"Anthion's Parting Words",1},
+    [8955]={"Anthion's Parting Words",1},
+    [8956]={"Anthion's Parting Words",1},
+    [8957]={"Anthion's Parting Words",2},
+    [8958]={"Anthion's Parting Words",1},
+    [8999]={"Saving the Best for Last",1},
+    [9000]={"Saving the Best for Last",1},
+    [9001]={"Saving the Best for Last",1},
+    [9002]={"Saving the Best for Last",1},
+    [9003]={"Saving the Best for Last",1},
+    [9004]={"Saving the Best for Last",1},
+    [9005]={"Saving the Best for Last",1},
+    [9006]={"Saving the Best for Last",1},
+    [9007]={"Saving the Best for Last",2},
+    [9008]={"Saving the Best for Last",2},
+    [9009]={"Saving the Best for Last",2},
+    [9010]={"Saving the Best for Last",2},
+    [9011]={"Saving the Best for Last",2},
+    [9012]={"Saving the Best for Last",2},
+    [9013]={"Saving the Best for Last",2},
+    [9014]={"Saving the Best for Last",2},
+    [9016]={"Anthion's Parting Words",2},
+    [9017]={"Anthion's Parting Words",2},
+    [9018]={"Anthion's Parting Words",2},
+    [9019]={"Anthion's Parting Words",2},
+    [9020]={"Anthion's Parting Words",2},
+    [9021]={"Anthion's Parting Words",2},
+    [9022]={"Anthion's Parting Words",2},
+    [82081]={"A Broken Ritual",1},
+    [82083]={"A Broken Ritual",2},
+    [84179]={"Anthion's Parting Words",1},
+    [84180]={"Anthion's Parting Words",1},
+    [84181]={"Anthion's Parting Words",1},
+    [84182]={"Anthion's Parting Words",1},
+    [84183]={"Anthion's Parting Words",1},
+    [84184]={"Anthion's Parting Words",1},
+    [84185]={"Anthion's Parting Words",1},
+    [84186]={"Anthion's Parting Words",1},
+    [84187]={"Anthion's Parting Words",2},
+    [84188]={"Anthion's Parting Words",2},
+    [84189]={"Anthion's Parting Words",2},
+    [84190]={"Anthion's Parting Words",2},
+    [84191]={"Anthion's Parting Words",2},
+    [84192]={"Anthion's Parting Words",2},
+    [84193]={"Anthion's Parting Words",2},
+    [84194]={"Anthion's Parting Words",2},
+    [84195]={"Saving the Best for Last",1},
+    [84196]={"Saving the Best for Last",1},
+    [84197]={"Saving the Best for Last",1},
+    [84198]={"Saving the Best for Last",1},
+    [84199]={"Saving the Best for Last",1},
+    [84200]={"Saving the Best for Last",1},
+    [84201]={"Saving the Best for Last",1},
+    [84202]={"Saving the Best for Last",1},
+    [84203]={"Saving the Best for Last",2},
+    [84205]={"Saving the Best for Last",2},
+    [84206]={"Saving the Best for Last",2},
+    [84207]={"Saving the Best for Last",2},
+    [84208]={"Saving the Best for Last",2},
+    [84210]={"Saving the Best for Last",2},
+    [93733]={"Greaser Greetings",1},
+    [94399]={"Ravasaur Provisions",2},
+    [97413]={"Anthion's Parting Words",2},
+    [97414]={"Saving the Best for Last",2},
+    [97449]={"Anthion's Parting Words",1},
+    [97450]={"Saving the Best for Last",1},
+    [100360]={"You're Hired!",1},
+    [100361]={"You're Hired!",2},
+    [100362]={"Special Deliveries",1},
+    [100363]={"Special Deliveries",2},
+}
+local function currentFactionIdentity(row)
+    if not row or row.source~="catalog" or not factionBranchScope() then return end
+    local witness=currentFactionRows[row.id]
+    if not witness or row.title~=witness[1] then return end
+    local base=field(AT.ForeverLevelGuideQuests,row.id)
+    local mask=witness[2]==1 and "55155555b1354c4d" or "aa2aaaaa4e0ab3b2"
+    if base and (field(base,9)~=row.title or field(base,5)~=mask) then return end
+    return witness[2],mask
+end
 local function rowCopy(x)
     local identity=searchAttunementFaction[x.id]
+    local currentSide=currentFactionIdentity(x)
     return {id=x.id,title=x.title,zoneKey=x.zoneKey,zoneLabel=x.zoneLabel,level=x.level,source=x.source,observedBuild=x.observedBuild,
-        factionLabel=identity and identity[1]==x.title and identity[2] or nil, variantLabel=x.source=="catalog" and AT.GetQuestCatalogVariantLabel(x.id,x.title) or nil}
+        factionLabel=identity and identity[1]==x.title and identity[2] or currentSide==1 and "Alliance" or currentSide==2 and "Horde" or nil, variantLabel=x.source=="catalog" and AT.GetQuestCatalogVariantLabel(x.id,x.title) or nil}
 end
 local searchSnapshotValid,searchListProgress,searchEarnedLedger
 function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantXP,checkVisible)
@@ -1035,6 +1126,13 @@ end
 local function allows(q,side)
     local d=(AT.ForeverLevelGuideQuests or {})[q]
     local mask=caption(field(d,5))
+    local exactSide,exactMask=currentFactionIdentity(build().byID[q])
+    if exactSide then
+        local playerSide=side=="Alliance" and 1 or side=="Horde" and 2 or side
+        if playerSide~=1 and playerSide~=2 then return nil end
+        if playerSide~=exactSide then return false end
+        side,mask=playerSide,exactMask
+    end
     if mask and not (mask:match("^0+$") or #mask==16 and mask:match("^[fF]+$")) then
         local race=raceID()
         if not race then return nil end
