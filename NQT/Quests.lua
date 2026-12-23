@@ -197,6 +197,13 @@ function runtime.orderHistoricalPin(anchor,held)
     return paid
 end
 
+function runtime.questRouteBlocked(id)
+    -- A failed or session-disabled held quest still belongs to its
+    -- numbered chain, but cannot own an objective walking destination.
+    -- Only a positive native answer blocks older/unavailable API readers.
+    return call(Q and Q.IsFailed,id)==true or call(Q and Q.IsQuestDisabledForSession,id)==true
+end
+
 local function orderSlot(anchor,wantDisplay)
     local ids,closed=orderFamily(anchor)
     local nextID,routeID,done,active= nil,nil,0,wantDisplay and {} or nil
@@ -207,7 +214,7 @@ local function orderSlot(anchor,wantDisplay)
             nextID=nextID or q
             if held==true and not AT.IsQuestExcluded(q) then
                 if active then active[#active+1]=q end
-                if not routeID and not completed(q) then routeID=q end
+                if not routeID and not completed(q) and not runtime.questRouteBlocked(q) then routeID=q end
             end
         end
     end
@@ -1601,7 +1608,7 @@ local function run(early)
         end
     end
     for id in pairs(ids) do
-        if not AT.IsQuestExcluded(id) then
+        if not AT.IsQuestExcluded(id) and not runtime.questRouteBlocked(id) then
             local d,turnIn
             if completed(id) then
                 if currentZone and activeQuest(id,ids) then
@@ -1716,7 +1723,23 @@ function AT.GetQuestNavigationID()
     if order and #order>0 and not AT.char.questOrderPaused and rawequal(runtime.orderOwner,AT.char)
         and validID(ordered) and not AT.IsQuestExcluded(ordered)
         and call(Q.IsOnQuest,ordered)==true and not completed(ordered)
-        and AT.GetQuestOrderPosition(ordered) then return ordered,"order" end
+        and AT.GetQuestOrderPosition(ordered) then
+        if not runtime.questRouteBlocked(ordered) then return ordered,"order" end
+        -- The native disabled/failed bit may change before the coalesced
+        -- quest-log scan. Retire this stale GPS head immediately and read
+        -- the bounded existing priority families once for the next held
+        -- eligible destination. Do not renumber, remove, or acquire watches.
+        local nextHead
+        for i=1,math.min(#order,ORDER_LIMIT) do
+            local anchor=order[i]
+            if validID(anchor) then
+                local _,candidate=orderSlot(anchor)
+                if candidate then nextHead=candidate;break end
+            end
+        end
+        runtime.orderNav=nextHead
+        if nextHead then return nextHead,"order" end
+    end
     if AT.db.autoFocus then
         -- Blizzard can choose a new SuperTrackedQuest automatically after
         -- an old watch is cleared. That is not a manual cross-zone choice.
@@ -1725,7 +1748,7 @@ function AT.GetQuestNavigationID()
         local map=call(M and M.GetBestMapForUnit,"player")
         local area=zoneID(map) or map
         if autoFocusArea and autoFocusArea==area and focus and not focusFromOrder
-            and not AT.IsQuestExcluded(focus) and call(Q.IsOnQuest,focus)~=false then
+            and not AT.IsQuestExcluded(focus) and not runtime.questRouteBlocked(focus) and call(Q.IsOnQuest,focus)~=false then
             if focusTurnIn and focusTurnIn.liveSight then
                 if call(Q.IsOnQuest,focus)==true and call(Q.ReadyForTurnIn,focus)==true then return focus,"nearby-turn-in" end
                 return
@@ -1738,7 +1761,7 @@ function AT.GetQuestNavigationID()
     -- With automatic Nexus Quest tracking off, keep existing stock
     -- super-tracking behavior. Explicit NQT/HUD/map choices precede both modes.
     local selected = S and call(S.GetSuperTrackedQuestID)
-    if validID(selected) and not AT.IsQuestExcluded(selected) then
+    if validID(selected) and not AT.IsQuestExcluded(selected) and not runtime.questRouteBlocked(selected) then
         if completed(selected) then
             if selected~=ownedSuper and call(Q.IsOnQuest,selected)==true then return selected,"turn-in" end
         elseif call(Q.IsOnQuest,selected) ~= false or (C_TaskQuest and call(C_TaskQuest.IsActive,selected) == true) then
@@ -1749,7 +1772,7 @@ function AT.GetQuestNavigationID()
     -- it is unambiguous which quest the player has asked to track.
     if call(Q.GetNumQuestWatches)==1 then
         local id = call(Q.GetQuestIDForQuestWatchIndex,1)
-        if validID(id) and not AT.IsQuestExcluded(id) then
+        if validID(id) and not AT.IsQuestExcluded(id) and not runtime.questRouteBlocked(id) then
             local held=call(Q.IsOnQuest,id)
             local ctx,poiByID,parent,blocked=proximityContext()
             local zone=not blocked and ctx and zoneID(ctx.id)
