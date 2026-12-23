@@ -17282,7 +17282,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     or s.pendingAccepted and s.pendingAccepted[qid])) then return end
             checked[qid],n=true,n+1
             if read(Q.IsQuestDisabledForSession,qid)==true and read(Q.IsOnQuest,qid)==false
-                and read(Q.IsQuestFlaggedCompleted,qid)==false then return qid end
+                and read(Q.IsQuestFlaggedCompleted,qid)==false then
+                local native=q.journeyNativeOfferActors and q.journeyNativeOfferActors[src.offerPlaceID]
+                if safeTitle(native) then
+                    probe.withdrawnContact={qid=qid,map=p.map,x=p.x,y=p.y,actor=native,named=true}
+                elseif p.stockAnonymous and safeTitle(p.catalogActor) and id(p.catalogEntity) then
+                    probe.withdrawnContact={qid=qid,map=p.map,x=p.x,y=p.y,actor=p.catalogActor,entity=p.catalogEntity}
+                else probe.withdrawnContact=nil end
+                return qid
+            end
         end
         local lost
         if self.areaMode=="leveling" and desk:IsVisible() and desk.census==s then
@@ -17317,6 +17325,80 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             return true
         end
         if w:RefreshJourneyEvidence(s.level,stamp,accept) then
+            local proof=probe.withdrawnContact
+            if proof and proof.qid==lost then
+                self.enabledForecastProbe={snapshot=w.result,scope=scope,contact=proof,delay=8,attempts=0}
+            end
+            w.OnJourneyViewChanged()
+            return true
+        end
+    end
+    -- A named local or remote offer positively withdrawn by the forecast
+    -- may become enabled again without a second quest notification. Retain
+    -- only its exact contact for this one automatically rebuilt census.
+    -- No map reads until a positive enable bit wakes the normal census.
+    function frame:RefreshEnabledForecastOffer()
+        local probe=self.enabledForecastProbe
+        if not probe then return end
+        local s,Q=autoProspectSnapshot(w)
+        local scope=self:GetLevelingColdScope()
+        if not (s and Q and scope and probe.snapshot==s and probe.scope==scope
+            and prospectCensus==s and s.rawPlayerMap==s.currentMap
+            and not self.dungeonManualOwner and not w:HasQueuedGuideCensus()
+            and read(InCombatLockdown)==false) then
+            if w.result~=probe.snapshot then self.enabledForecastProbe=nil end
+            return
+        end
+        if probe.attempts>=3 then return end
+        probe.delay=probe.delay-1
+        if probe.delay>0 then return end
+        probe.delay=8
+        local stamp,p=s.levelingOfferIdentity,probe.contact
+        local qid=p.qid
+        local function enabled()
+            return s.completed and s.completed[qid]==false
+                and not (s.listedQuestIDs and s.listedQuestIDs[qid]
+                    or s.hiddenQuestIDs and s.hiddenQuestIDs[qid]
+                    or s.pendingAccepted and s.pendingAccepted[qid])
+                and read(Q.IsQuestDisabledForSession,qid)==false
+                and read(Q.IsOnQuest,qid)==false and read(Q.IsQuestFlaggedCompleted,qid)==false
+                and read(Q.IsFailed,qid)==false and read(Q.IsRepeatableQuest,qid)==false
+                and read(Q.IsQuestReplayable,qid)~=true and read(Q.IsQuestTrivial,qid)==false
+        end
+        if (stamp.race and stamp.race~=read(AT.ReadLevelGuideRaceIdentity))
+            or (stamp.class and stamp.class~=read(AT.ReadLevelGuideClassIdentity))
+            or not enabled() then return end
+        probe.attempts=probe.attempts+1
+        local function accept(result)
+            local actual=result.levelingOfferIdentity
+            if autoProspectSnapshot(w)~=s or prospectCensus~=s or Q~=C_QuestLog
+                or self:GetLevelingColdScope()~=scope or w:HasQueuedGuideCensus() or not actual
+                or stamp.race and (actual.race~=stamp.race or read(AT.ReadLevelGuideRaceIdentity)~=stamp.race)
+                or stamp.class and (actual.class~=stamp.class or read(AT.ReadLevelGuideClassIdentity)~=stamp.class)
+                or not enabled() then return false end
+            local place="zone:"..p.map
+            local side=stamp.faction=="Alliance" and 1 or stamp.faction=="Horde" and 2
+            for _,a in ipairs(result.places or {}) do
+                if a.id==place and a.map==p.map then
+                    for _,q in ipairs(a.quests or {}) do
+                        local point=q.levelingOfferPoints and q.levelingOfferPoints[place]
+                        if q.id==qid and q.confirmed and q.status=="Pick up" and not q.held
+                            and q.journeyOffers and q.journeyOffers[place]=="map_offer"
+                            and point and point.map==p.map and point.x==p.x and point.y==p.y
+                            and result.completed and result.completed[qid]==false then
+                            local actor,entity=read(AT.MatchLevelGuideMapOfferContact,qid,p.map,p.x,p.y,side)
+                            local native=q.journeyNativeOfferActors and q.journeyNativeOfferActors[place]
+                            if p.named then return native==p.actor end
+                            return actor==p.actor and entity==p.entity and point.stockAnonymous
+                                and point.catalogActor==actor and point.catalogEntity==entity
+                        end
+                    end
+                end
+            end
+            return false
+        end
+        if w:RefreshJourneyEvidence(s.level,stamp,accept) then
+            self.enabledForecastProbe=nil
             w.OnJourneyViewChanged()
             return true
         end
@@ -18980,6 +19062,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 if AT.FollowLevelingLocation(w) or frame:RefreshSettledLevelingRoster()
                     or frame:RefreshSettledPickupCapacity(false) or frame:RefreshRankedHistory()
                     or frame:RefreshDisabledForecastOffers()
+                    or frame:RefreshEnabledForecastOffer()
                     or frame:RefreshSettlingLevelingWork() then fieldElapsed=0;return end
                 if frame:RefreshSettlingMainTurnIn() then return end
                 if emptyPane and emptyPane:RefreshFinalMarkerApproach() then fieldElapsed=0;return end
