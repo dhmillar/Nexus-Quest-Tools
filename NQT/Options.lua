@@ -106,6 +106,7 @@ local function updateState()
     if (AT.db.enabled==false or not AT.db.questHUDEnabled) and AT.CloseGrayQuestAbandon then AT.CloseGrayQuestAbandon() end
     if AT.RefreshFriendlyDisplay then AT.RefreshFriendlyDisplay() end
     if AT.RefreshSmartBuff then AT.RefreshSmartBuff() end
+    if AT.RefreshSmartShift then AT.RefreshSmartShift() end
     refreshPanel()
     if minimapButton then
         minimapButton.icon:SetDesaturated(not AT.db.enabled)
@@ -529,6 +530,15 @@ local function buildPanel()
                 refreshPanel()
                 return
             end
+            if key=="smartShiftBear" or key=="smartShiftCat" then
+                if AT.SetSmartShiftPreference then
+                    local choose=self:GetChecked() and key or (key=="smartShiftBear" and "smartShiftCat" or "smartShiftBear")
+                    local ok,why=AT.SetSmartShiftPreference(choose=="smartShiftCat" and "cat" or "bear")
+                    if why and AT.Say then AT.Say(why) end
+                end
+                refreshPanel()
+                return
+            end
             local was=AT.db[key]
             local checked=self:GetChecked() and true or false
             if key=="enabled" then setGlobalEnabled(checked) else AT.db[key]=checked end
@@ -610,10 +620,10 @@ local function buildPanel()
         "Set up the Hunter Deadzone warning, pet XP, and ammo reminders.",
         "Choose blessing assignments for your Paladin.",
         "Choose a weapon-stone reminder for your Warlock.",
-        "Choose which Druid buffs Smart Buff tracks and casts.",
+        "Choose Druid buffs and configure Smart Shift.",
     }
     local classPages,classTabs={},{}
-    local classContentHeights={480,515,255,255,320}
+    local classContentHeights={480,515,255,255,550}
     local function showClassPage(which)
         pageHeights[6](classContentHeights[which])
         for i,page in ipairs(classPages) do
@@ -812,6 +822,20 @@ local function buildPanel()
     setupButton(druid,"Smart Buff settings",145,205,-90,function()showClassPage(1)end,false,
         "Open the shared Smart Buff options to turn on reminders and the macro.")
     makeText(druid,"GameFontHighlightSmall",-124,"Requires Smart Buff reminders to be enabled on the Smart Buff tab.")
+
+    card(druid,-255,212,"Druid Smart Shift")
+    makeText(druid,"GameFontHighlightSmall",-183,"Choose your preferred combat and travel exit form.")
+    option(druid,"smartShiftBear","Bear priority",-208,
+        "Prefer Bear (Dire Bear when learned). Falls back to Cat until learned.",19)
+    option(druid,"smartShiftCat","Cat priority",-208,
+        "Prefer Cat. Falls back to Bear until learned.",291)
+    setupButton(druid,"Place Smart Shift macro",180,19,-244,function()
+        if not AT.PickupSmartShiftMacro then return end
+        local ok,why=AT.PickupSmartShiftMacro()
+        if not ok and why and AT.Say then AT.Say(why) end
+    end,false,"Drag the native Smart Shift macro to your action bar. Its tooltip/icon follows the next eligible cast.")
+    makeText(druid,"GameFontHighlightSmall",-277,"Water: Aquatic. Combat: preferred form if not already Bear/Cat.")
+    makeText(druid,"GameFontHighlightSmall",-298,"Out of combat: Travel; press again to return to your preferred form.")
 
     option(nameplates, "vendorIcons", "Vendor Icons", -12, "Show service icons for vendors and trainers with usable nameplates. Includes fixed-size NPC names and subtitles where WoW provides editable nameplates. The quest marker is untouched.")
     option(nameplates, "friendlyNames", "Friendly Names", -109,

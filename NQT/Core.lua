@@ -75,6 +75,8 @@ local defaults = {
     smartBuffHunterAspect = "hawk",
     smartBuffDruidMark = true,
     smartBuffDruidThorns = false,
+    smartShiftBear = true,
+    smartShiftCat = false,
     dungeonFinderTools = false,
     dungeonFinderHomeEnabled = false,
     dungeonFinderHomeTab = "browser",
@@ -201,6 +203,7 @@ loader:SetScript("OnEvent", function(self, event, arg)
         safeInit("Friendly nameplates", AT.InitFriendlyDisplay)
         safeInit("Enemy threat percentage", AT.RefreshEnemyThreatPercent)
         safeInit("Smart Buff", AT.InitSmartBuff)
+        safeInit("Druid Smart Shift", AT.InitSmartShift)
         safeInit("Character gear", AT.RefreshCharacterGear)
         safeInit("Character stats", AT.RefreshCharacterStats)
         safeInit("Player ILVL", AT.RefreshPlayerILVL)

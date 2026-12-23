@@ -317,6 +317,17 @@ function AT.SyncSmartBuffAction(command,pickup)
     return syncNative(buffHeader,buffLabels,buffIcon,command,false,true,dynamic and fallback)
 end
 
+-- An owned native character macro: secure conditions are evaluated by the
+-- game on the player's press. The question-mark icon + #showtooltip is
+-- resolved by the same native cast command, including in combat.
+local shiftHeader, shiftLabels = "# NQT:smart-shift:v1", {"NQT Smart Shift","NQT Shift"}
+function AT.SyncSmartShiftAction(command,pickup)
+    if not InCombatLockdown or InCombatLockdown()~=false then return false,"Leave combat before setting up Smart Shift." end
+    if type(command)~="string" or #shiftHeader+1+#command>255 then return false,"Smart Shift exceeds WoW's macro limit." end
+    if pickup then return pickupNative(shiftHeader,shiftLabels,134400,command) end
+    return syncNative(shiftHeader,shiftLabels,134400,command,false)
+end
+
 local primaryHeader, primaryLabels = "# AutoTrack:skull:v1", {"AT Skull", "AutoTrack Skull"}
 local secondaryHeader, secondaryLabels = "# AutoTrack:cross:v1", {"AT X", "AutoTrack X"}
 local function primaryCommand()

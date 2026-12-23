@@ -926,3 +926,108 @@ function AT.InitSmartBuff()
     AT.RefreshSmartBuff()
 end
 
+
+-- Smart Shift: a native, character-specific macro. No spell is ever cast by
+-- addon code. Stance numbers come from the current learned shapeshift bar.
+local shiftIDs={[5487]="bear",[9634]="bear",[768]="cat",[1066]="aquatic",[783]="travel"}
+local shiftFrame
+local shiftIdle="#showtooltip\n/stopmacro"
+function AT.GetSmartShiftPreference()
+    return AT.db and safe(AT.db.smartShiftCat)==true and safe(AT.db.smartShiftBear)~=true and "cat" or "bear"
+end
+local function normalizeShiftPreference(key)
+    if not AT.db then return end
+    AT.db.smartShiftBear=key=="bear"
+    AT.db.smartShiftCat=key=="cat"
+end
+local function shiftForms()
+    local n=call(GetNumShapeshiftForms)
+    if type(n)~="number" or n<0 or n>32 or n%1~=0 then return nil,"Shapeshift forms are not ready." end
+    local forms={}
+    for i=1,n do
+        local _,_,_,id=call(GetShapeshiftFormInfo,i)
+        if type(id)~="number" or id<=0 or id%1~=0 then return nil,"Shapeshift forms are still loading." end
+        local key=shiftIDs[id]
+        if key then
+            local name=spellName(id)
+            if type(name)~="string" or name=="" or #name>160 or name:find("[%c%[%];/|!]") then
+                return nil,"A learned form's spell name is not ready."
+            end
+            local form=forms[key]
+            if not form then form={name=name,id=id,indices={}};forms[key]=form end
+            if key=="bear" and id==9634 then form.name,form.id=name,id end
+            form.indices[#form.indices+1]=i
+        end
+    end
+    return forms
+end
+function AT.BuildSmartShiftMacro()
+    if shortClass()~="DRUID" then return nil,"Smart Shift is available to Druids." end
+    local forms,why=shiftForms()
+    if not forms then return nil,why end
+    local preferred=forms[AT.GetSmartShiftPreference()] or forms.bear or forms.cat
+    local clauses={}
+    local function indices(form)
+        return table.concat(form.indices,"/")
+    end
+    local function add(test,form)
+        clauses[#clauses+1]=test.." !"..form.name
+    end
+    -- Aquatic has first priority in water. ! prevents a repeat press
+    -- from canceling the active form. Combat never selects travel.
+    if forms.aquatic then add("[swimming]",forms.aquatic) end
+    if preferred then
+        local combatIndices={}
+        for _,key in ipairs({"bear","cat"}) do
+            local f=forms[key]
+            if f then for _,i in ipairs(f.indices) do combatIndices[#combatIndices+1]=i end end
+        end
+        local condition="[combat,noform:"..table.concat(combatIndices,"/").."]"
+        if forms.travel then
+            condition=condition.."[nocombat,form:"..indices(forms.travel).."][nocombat,indoors,noform:"..indices(preferred).."]"
+        else
+            condition=condition.."[nocombat,noform:"..indices(preferred).."]"
+        end
+        add(condition,preferred)
+    end
+    if forms.travel then
+        -- The previous travel-form condition wins before this branch.
+        add("[nocombat,outdoors,noform:"..indices(forms.travel).."]",forms.travel)
+    end
+    if #clauses==0 then return shiftIdle,"No usable shapeshift forms learned yet." end
+    local command="#showtooltip\n/cast "..table.concat(clauses,";")
+    if #command+#"# NQT:smart-shift:v1"+1>255 then return nil,"Smart Shift exceeds WoW's macro limit in this language." end
+    return command
+end
+function AT.RefreshSmartShift()
+    if not AT.db or shortClass()~="DRUID" or call(InCombatLockdown)~=false or not AT.SyncSmartShiftAction then return end
+    if AT.db.enabled==false then return AT.SyncSmartShiftAction(shiftIdle,false) end
+    local command,why=AT.BuildSmartShiftMacro()
+    if not command then return false,why end
+    return AT.SyncSmartShiftAction(command,false)
+end
+function AT.SetSmartShiftPreference(key)
+    if not AT.db or not ordinary(key) or key~="bear" and key~="cat" then return false,"Choose Bear or Cat." end
+    normalizeShiftPreference(key)
+    if call(InCombatLockdown)~=false then return true,"Smart Shift preference saved. The macro will update when combat ends." end
+    local ok,why=AT.RefreshSmartShift()
+    return true,ok==false and why or nil
+end
+function AT.PickupSmartShiftMacro()
+    if not AT.db or AT.db.enabled==false then return false,"Enable NQT first." end
+    if call(InCombatLockdown)~=false then return false,"Leave combat before setting up Smart Shift." end
+    local command,why=AT.BuildSmartShiftMacro()
+    if not command or command==shiftIdle then return false,why end
+    if not AT.SyncSmartShiftAction then return false,"WoW's macro editor is unavailable." end
+    return AT.SyncSmartShiftAction(command,true)
+end
+function AT.InitSmartShift()
+    if AT.db then normalizeShiftPreference(AT.GetSmartShiftPreference()) end
+    if shiftFrame or shortClass()~="DRUID" or not CreateFrame then return end
+    shiftFrame=CreateFrame("Frame")
+    shiftFrame:SetScript("OnEvent",function() AT.RefreshSmartShift() end)
+    for _,event in ipairs({"PLAYER_ENTERING_WORLD","SPELLS_CHANGED","UPDATE_SHAPESHIFT_FORMS","PLAYER_REGEN_ENABLED"}) do
+        pcall(shiftFrame.RegisterEvent,shiftFrame,event)
+    end
+    AT.RefreshSmartShift()
+end
