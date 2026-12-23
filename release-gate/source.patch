@@ -1,3 +1,46 @@
+diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -17305,16 +17305,31 @@
+         local lost,lostPaid
+         if self.areaMode=="leveling" and desk:IsVisible() and desk.census==s then
+             lost,lostPaid=retired(desk.area,desk.item)
++        elseif self.areaMode=="topZones" and prospectRank and prospectRank[1] then
++            local first=prospectRank[1]
++            lost,lostPaid=retired(first,first.rows[1])
+         end
+         if not lost then
+-            for i=1,math.min(2,#(prospectRank or {})) do
+-                local area=prospectRank[i]
+-                for j,row in ipairs(area.rows) do
+-                    if j>12 or n>=4 or not row.actionable then break end
+-                    lost,lostPaid=retired(area,row)
+-                    if lost then break end
+-                end
+-                if lost or n>=4 then break end
++            -- Every displayed Top 10 alternative needs the same native
++            -- phase validation. Rotate by row across zones instead of
++            -- repeatedly checking the top two zones' first four IDs.
++            -- The current Journey or leading ranked pickup keeps priority above; the
++            -- remaining budget stays shared. No catalogue, map or extra
++            -- row scan: spend at most the prior 24 row slots per pulse.
++            local count=math.min(10,#(prospectRank or {}))
++            local slots=count*12
++            for _=1,math.min(24,slots) do
++                if n>=4 then break end
++                local cursor=((probe.cursor or 1)-1)%slots
++                probe.cursor=cursor+1
++                local area=prospectRank[cursor%count+1]
++                local row=area.rows[math.floor(cursor/count)+1]
++                lost,lostPaid=retired(area,row)
++                -- If the next normal census cannot yet verify this exact
++                -- transition, retry the same slot on its existing bounded
++                -- attempt budget rather than delaying it for a full sweep.
++                if lost then break end
++                probe.cursor=(cursor+1)%slots+1
+             end
+         end
+         if not lost then return end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -5,93 +48,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2218
-+## Version: 1.5.2219
+-## Version: 1.5.2219
++## Version: 1.5.2220
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Route.lua b/NQT/Route.lua
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -4996,7 +4996,10 @@
-     -- Startup may finish after our native load notifications. The
-     -- same route poll can acquire optional minimap art without changing
-     -- the normal periodic world-route refresh or idle optimization.
--    if not frame or padOpenWake.waitMap and WorldMapFrame then call(padOpenWake.discoverRouteHosts) end
-+    if not frame or WorldMapFrame and (padOpenWake.waitMap
-+        or not rawequal(mapHooked,WorldMapFrame) or rawequal(padOpenWake.mapHookPending,WorldMapFrame)) then
-+        call(padOpenWake.discoverRouteHosts)
-+    end
-     if not (eventPending and watchedSwitch.beforeSelectedPoll and watchedSwitch.beforeSelectedPoll()) then
-         local ok,cached=pcall(fastMinimap)
-         if ok and cached then return end
-@@ -5956,10 +5959,21 @@
- 
- local function hookMap()
-     local map=WorldMapFrame
--    if not map or map==mapHooked or not ordinary(map) or call(map.IsForbidden,map)==true then return end
-+    if not map or not ordinary(map) or rawequal(map,mapHooked) and not rawequal(map,padOpenWake.mapHookPending)
-+        or type(map.IsForbidden)=="function" and call(map.IsForbidden,map)~=false
-+        or type(map.CanBeAccessedInContext)=="function" and call(map.CanBeAccessedInContext,map)~=true
-+        or type(map.IsAnchoringRestricted)=="function" and call(map.IsAnchoringRestricted,map)~=false then return end
-     if type(map.HookScript)~="function" then return end
--    local ok=pcall(map.HookScript,map,"OnShow",function()
--        if not enabled() then return end
-+    -- MapCanvas roots may be recreated or temporarily swapped by a map
-+    -- provider. Remember successful native hooks independently for each
-+    -- root; never attach a duplicate when a previous root returns.
-+    local hooks=padOpenWake.mapHooks
-+    if not hooks then hooks=setmetatable({},{__mode="k"});padOpenWake.mapHooks=hooks end
-+    local installed=hooks[map]
-+    if not installed then installed={};hooks[map]=installed end
-+    if not installed.show then
-+        installed.show=pcall(map.HookScript,map,"OnShow",function(self)
-+        if not rawequal(self,map) or not rawequal(map,WorldMapFrame) or not enabled() then return end
-         call(AT.InvalidateStitchedQuestClickLease,map)
-         -- OpenMap can close and reopen between route polls. The map's
-         -- own entry point still has to reproject from its live atlas.
-@@ -5968,11 +5982,13 @@
-             AT.RefreshQuestRoute()
-             pcall(padOpenWake.arm,map)
-         else refreshControl() end
--    end)
--    if ok then
-+        end)
-+    end
-+    if installed.show then
-         mapHooked=map
--        if type(hooksecurefunc)=="function" and type(map.OnMapChanged)=="function" then
--            pcall(hooksecurefunc,map,"OnMapChanged",function(self)
-+        if not installed.chart and type(hooksecurefunc)=="function" and type(map.OnMapChanged)=="function" then
-+            installed.chart=pcall(hooksecurefunc,map,"OnMapChanged",function(self)
-+                if not rawequal(self,map) or not rawequal(map,WorldMapFrame) then return end
-                 if rawequal(self,map) then
-                     call(AT.InvalidateStitchedQuestClickLease,map)
-                     -- Drop only the old native overlay. The normal refresh
-@@ -6016,7 +6032,9 @@
-                 end
-             end)
-         end
--        if type(AT.ClearClippedStitchedPin)=="function" and pcall(map.HookScript,map,"OnHide",function()
-+        if not installed.hide and type(AT.ClearClippedStitchedPin)=="function" then
-+            installed.hide=pcall(map.HookScript,map,"OnHide",function(self)
-+            if not rawequal(self,map) or not rawequal(map,WorldMapFrame) then return end
-             call(AT.InvalidateStitchedQuestClickLease,map)
-             call(AT.InvalidateStockRouteReturn,map)
-             if rawequal(padOpenWake.stitchedHideMap,map) then
-@@ -6028,8 +6046,13 @@
-                     call(AT.RefreshReadyQuestFlightCardFromRoute,statusQuest)
-                 end
-             end
--        end) then padOpenWake.stitchedHideMap=map end
--    end
-+            end)
-+        end
-+        if installed.hide then padOpenWake.stitchedHideMap=map end
-+    end
-+    -- If the native root is only partly constructed, reuse the existing
-+    -- route pulse to finish missing hooks without repeating successful ones.
-+    padOpenWake.mapHookPending=not (installed.show and installed.chart and installed.hide) and map or nil
- end
- 
- local function ensureRouteArt()
