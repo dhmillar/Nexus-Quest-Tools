@@ -1,3 +1,59 @@
+diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -21273,6 +21273,42 @@
+     end
+     return self:RefreshJourneyEvidence(s.level,stamp,accept)
+ end
++-- Late native POI availability is independent of class/race readiness.
++-- Once the existing cold probes are exhausted, read only this player's
++-- unresolved local chart on a sparse visible forecast tick. A reply
++-- wakes the normal producer; it is never itself a pickup or quest route.
++function AT.RefreshLateLevelingStarts(self,s,raw,probe)
++    local c=probe.cold
++    if not (c and not c.delay and s.localStarterUnreadable and Q==C_QuestLog) then return end
++    local scope=levelGuideColdInput(self,s,raw)
++    if not scope then return end
++    local stamp=s.levelingOfferIdentity
++    local p=c.lateStarts
++    if not p or p.snapshot~=s then
++        p={snapshot=s,scope=scope,delay=8,attempts=0};c.lateStarts=p
++    end
++    if p.attempts>=3 or p.scope~=scope then return end
++    p.delay=p.delay-1
++    if p.delay>0 then return end
++    p.delay=8
++    if (stamp.race and AT.ReadLevelGuideRaceIdentity()~=stamp.race)
++        or (stamp.class and AT.ReadLevelGuideClassIdentity()~=stamp.class) then return end
++    local rows=safe(Q and Q.GetQuestsOnMap,raw)
++    if not levelGuideReadableStarts(rows) then return end
++    local key=AT.LevelingOfferKey(rows)
++    if #key>2^15 then return end
++    p.attempts=p.attempts+1
++    local function accept(result)
++        local actual=result.levelingOfferIdentity
++        return self.result==s and not self:HasQueuedGuideCensus()
++            and levelGuideColdInput(self,s,raw)==scope and Q==C_QuestLog
++            and result.localStarterReadable==true and result.currentMap==raw
++            and result.offerKey==key and actual
++            and (not stamp.race or actual.race==stamp.race and AT.ReadLevelGuideRaceIdentity()==stamp.race)
++            and (not stamp.class or actual.class==stamp.class and AT.ReadLevelGuideClassIdentity()==stamp.class)
++    end
++    return self:RefreshJourneyEvidence(s.level,stamp,accept)
++end
+ -- A stationary chart's arrival window can be long exhausted when a
+ -- genuine level-up lands before the new level's native starter markers.
+ -- Reuse the existing visible forecast tick; no extra timer or map scan.
+@@ -21750,7 +21786,8 @@
+         changed=reconsiderColdLeveling(snap,probe)
+     end
+     if not changed and not watch and not probe.unlock then
+-        if probe.left==0 and AT.RefreshLateLevelingProfile(self,snap,raw,probe) then
++        if probe.left==0 and (AT.RefreshLateLevelingProfile(self,snap,raw,probe)
++            or AT.RefreshLateLevelingStarts(self,snap,raw,probe)) then
+             render()
+             return true
+         end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -5,76 +61,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2209
-+## Version: 1.5.2210
+-## Version: 1.5.2210
++## Version: 1.5.2211
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Route.lua b/NQT/Route.lua
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -4103,7 +4103,10 @@
-         local at=delayedSelectedTaxi.taxi.at
-         if not finite(now) or now<at or now-at>.8 then delayedSelectedTaxi=nil end
-     end
--    if not (frame and Minimap and AT.db and AT.db.enabled ~= false and AT.db.showQuestRoute ~= false) then
-+    -- The minimap global may briefly disappear during host recreation.
-+    -- Only the minimap painter loses authority; the verified world route
-+    -- still has its own player, target, chart and terrain witnesses.
-+    if not (frame and AT.db and AT.db.enabled ~= false and AT.db.showQuestRoute ~= false) then
-         worldRetread,delayedTaxiChart,delayedSelectedTaxi=nil,nil,nil
-         if AT.CancelQuestWalking then AT.CancelQuestWalking() end
-         arrival,scopeQuest,scopeTurnIn,scopeGuide,scopeWaypoint,positionLost = nil,nil,nil,nil,nil,nil
-@@ -4120,14 +4123,14 @@
-     -- The native minimap can be recreated without a route target changing.
-     -- Existing line and meter parents belong to the old host, even when
-     -- the replacement has the same dimensions, zoom and rotation.
--    if not rawequal(frame.nqtHost,Minimap) then
-+    if not Minimap or not rawequal(frame.nqtHost,Minimap) then
-         hide()
-         if meter then call(meter.Hide,meter) end
-         if painted then painted.minimapAt=nil end
-         -- Reuse the existing guarded native reparent operation for all
-         -- route kinds. On a restricted/partial host, leave our art hidden
-         -- and continue the independently checked world route.
--        call(swNotice.bind,Minimap)
-+        if Minimap then call(swNotice.bind,Minimap) end
-     end
-     local source=AT.GetWalkingNavigationID or AT.GetQuestNavigationID or AT.GetFocusedQuestID
-     local quest,origin=call(source)
-@@ -4316,7 +4319,7 @@
-     taskArrivalAt=nil
-     if arrival and (arrival.quest~=d.quest or arrival.map~=d.origin.map) then arrival=nil end
-     local minimapScale,xLimit,yLimit,minimapMask
--    if d.minimapProjection and rawequal(frame.nqtHost,Minimap) then
-+    if Minimap and d.minimapProjection and rawequal(frame.nqtHost,Minimap) then
-         local width,height=call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap)
-         minimapScale,xLimit,yLimit,minimapMask=minimapBounds(width,height,viewYards(d.path and d.path.sw71542))
-     end
-@@ -4352,7 +4355,7 @@
-         hide()
-         return
-     end
--    if not rawequal(frame.nqtHost,Minimap) then
-+    if not Minimap or not rawequal(frame.nqtHost,Minimap) then
-         -- A route is independent of the minimap that displays it. If the
-         -- host changed during the full read, keep world-map progression
-         -- but never paint onto a retired native frame.
-@@ -4574,7 +4577,7 @@
-         if frame then frame:SetAlpha(mute and 0 or 1) end
-         if meter then meter:SetAlpha(mute and 0 or 1) end
-     end
--    if meter and frame and not rawequal(frame.nqtHost,Minimap) then call(meter.Hide,meter)
-+    if meter and frame and (not Minimap or not rawequal(frame.nqtHost,Minimap)) then call(meter.Hide,meter)
-     else pcall(drawMeter,yards,estimated,direct,nearUnverified,blockedUnverified) end
-     pcall(updateStockQuestArrow)
-     -- Share one same-pulse visibility read. Only terminal idle consumers
-@@ -4740,7 +4743,7 @@
-     if p then p.shortPending,p.shortProven=nil,nil end
-     if not (p and p.minimapAt and p.minimapData and trimSegment and finite(now) and finite(lastRefreshAt)
-         and now>=lastRefreshAt and now-lastRefreshAt<refreshPeriod-.001 and call(frame.IsShown,frame)~=false
--        and rawequal(frame.nqtHost,Minimap)) then return false end
-+        and Minimap and rawequal(frame.nqtHost,Minimap)) then return false end
-     local cached=p.minimapData
-     if cached.path.sw71542 or cached.path.explicit71427 then return false end -- keep the ordinary full-refresh cadence
-     local paintedX,paintedY=p.bodyX or p.cornerX,p.bodyY or p.cornerY
