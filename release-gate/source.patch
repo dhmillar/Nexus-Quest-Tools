@@ -1,60 +1,3 @@
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -21237,6 +21237,42 @@
-     if s.awaitingClass and AT.ReadLevelGuideClassIdentity() then return true end
-     return s.localStarterUnreadable and levelGuideReadableStarts(safe(Q and Q.GetQuestsOnMap,s.currentMap))
- end
-+-- Race and class eligibility can arrive well after the bounded POI probes
-+-- expire. Keep only a lightweight profile read on the visible unresolved
-+-- forecast, not a repeating catalog or quest-map scan.
-+function AT.RefreshLateLevelingProfile(self,s,raw,probe)
-+    local c=probe.cold
-+    if not c or c.delay or not (s.awaitingRace or s.awaitingClass) then return end
-+    local p=c.profile
-+    if not p or p.snapshot~=s then
-+        p={snapshot=s,delay=4,attempts=0};c.profile=p
-+    end
-+    if p.attempts>=3 then return end
-+    p.delay=p.delay-1
-+    if p.delay>0 then return end
-+    p.delay=4
-+    local scope=levelGuideColdInput(self,s,raw)
-+    if not scope then return end
-+    local stamp=s.levelingOfferIdentity
-+    local race,class=AT.ReadLevelGuideRaceIdentity(),AT.ReadLevelGuideClassIdentity()
-+    if (stamp.race and race~=stamp.race) or (stamp.class and class~=stamp.class)
-+        or (p.race and race~=p.race) or (p.class and class~=p.class)
-+        or not (s.awaitingRace and race or s.awaitingClass and class) then return end
-+    p.race,p.class=race,class
-+    p.attempts=p.attempts+1
-+    -- The new profile is a wake hint, never eligibility on its own.
-+    -- Require a fresh census for the same character, chart and tab,
-+    -- and prove both identity fields agree during that census.
-+    local function accept(result)
-+        local actual=result.levelingOfferIdentity
-+        return self.result==s and not self:HasQueuedGuideCensus()
-+            and levelGuideColdInput(self,s,raw)==scope
-+            and actual and actual.race==race and actual.class==class
-+            and AT.ReadLevelGuideRaceIdentity()==race and AT.ReadLevelGuideClassIdentity()==class
-+            and not (race and result.awaitingRace or class and result.awaitingClass)
-+    end
-+    return self:RefreshJourneyEvidence(s.level,stamp,accept)
-+end
- -- A stationary chart's arrival window can be long exhausted when a
- -- genuine level-up lands before the new level's native starter markers.
- -- Reuse the existing visible forecast tick; no extra timer or map scan.
-@@ -21714,6 +21750,10 @@
-         changed=reconsiderColdLeveling(snap,probe)
-     end
-     if not changed and not watch and not probe.unlock then
-+        if probe.left==0 and AT.RefreshLateLevelingProfile(self,snap,raw,probe) then
-+            render()
-+            return true
-+        end
-         levelRefresh=AT.PeekColdLevelingHistory(self,snap,raw,probe)
-             or probe.left==0 and AT.PeekEnabledLevelingStocks(self,snap,raw,probe)
-             or probe.left==0 and AT.PeekLevelingCatalogHistory(self,snap,raw,probe)
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -62,8 +5,81 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2206
-+## Version: 1.5.2207
+-## Version: 1.5.2207
++## Version: 1.5.2208
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -4372,7 +4372,8 @@
+         local prior=points and points.edgeBasis
+         local basis=points and points.stitchedBasis
+         local u0,v0,z0
+-        if path.current71542Graph and stitch and finite(stitch.version) and stitch.version==7 then
++        if path.current71542Graph and stitch and finite(stitch.version)
++            and (stitch.version>=7 or stitch.version>=6 and type(stitch.GetView)=="function") then
+             u0,v0,z0=call(stitch.GetView)
+             if not (finite(u0) and finite(v0) and finite(z0) and z0>0 and call(stitch.Showing)=="stitched"
+                 and call(stitch.IsStitched)==true and finite(call(stitch.ArtTopLevel))) then
+@@ -4384,7 +4385,13 @@
+         -- Blizzard's map ID, the canvas object or the API table.
+         local changed=path.current71542Graph and basis and stitch and
+             (not rawequal(basis.project,stitch.CanvasFromWorldPos) or not rawequal(basis.forward,forward)
+-            or not rawequal(basis.maps,maps) or basis.u~=u0 or basis.v~=v0 or basis.zoom~=z0)
++            or not rawequal(basis.maps,maps) or not rawequal(basis.vector,CreateVector2D)
++            or basis.u~=u0 or basis.v~=v0 or basis.zoom~=z0)
++            or points and mapWise and (not points.mapWiseBasis
++                or not rawequal(points.mapWiseBasis.project,mapWise.Projection)
++                or not rawequal(points.mapWiseBasis.maps,maps)
++                or not rawequal(points.mapWiseBasis.forward,forward)
++                or not rawequal(points.mapWiseBasis.vector,CreateVector2D))
+             or points and (points.rectUsed or points.atlas~=atlas or points.stockArt~=stockArt or points.stockRoundTrip~=stockRoundTrip
+                 or points.zoneWorld~=zoneWorld or zoneWorld and not rawequal(points.directVector,CreateVector2D)
+                 or (stockRoundTrip or dryOverview or zoneWorld) and (not rawequal(points.stockMaps,maps)
+@@ -4393,6 +4400,25 @@
+             or not rawequal(prior.info,edgeScope.info) or not rawequal(prior.forward,edgeScope.forward)
+             or not rawequal(prior.inverse,edgeScope.inverse) or not rawequal(prior.vector,edgeScope.vector))
+             or prior and not edgeScope
++        -- Some exposed map projections can change their internal transform
++        -- while their frame, provider table, callback and map ID stay put.
++        -- On MapWise or an older stitched surface without a view tuple,
++        -- compare at most two previously projected vertices to the live
++        -- provider. Unreadable or displaced anchors invalidate cached
++        -- pixels, not the solved route or selected destination.
++        if not changed and path==projectedPath and id==projectedMap and points
++            and (mapWise or stitch and not finite(u0)) then
++            local first,last=points.externalFirst,points.externalLast
++            for _,i in ipairs({first,last~=first and last or nil}) do
++                local prior,pt=points[i],path.waypoints[i]
++                if type(prior)=="table" and clean(pt) and type(pt)=="table" then
++                    local u,v=project(pt.map,pt.x,pt.y,id,true,points)
++                    if not finite(u) or not finite(v) or math.abs(u-prior[1])>1e-8 or math.abs(v-prior[2])>1e-8 then
++                        changed=true;break
++                    end
++                end
++            end
++        end
+         if child or path~=projectedPath or id~=projectedMap or changed or points and points.dryOverview~=dryOverview or pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town or pad.nativeObjective or pad.cave or pad.nativeStage) then
+             projectedPath,projectedMap,points=path,id,{coldForward=path.coldForwardWaypoint==true,
+                 stockArt=stockArt,dryOverview=dryOverview,recoverPending=recoverPending==true,stockRoundTrip=stockRoundTrip,
+@@ -4402,6 +4428,7 @@
+                 stockInverse=(stockRoundTrip or dryOverview or zoneWorld) and inverse or nil,atlas=atlas,
+                 stitchedBasis=stitch and {u=u0,v=v0,zoom=z0,api=stitch,project=stitch.CanvasFromWorldPos,maps=C_Map,vector=CreateVector2D,
+                     forward=C_Map.GetWorldPosFromMapPos,inverse=C_Map.GetMapPosFromWorldPos,info=C_Map.GetMapInfo},
++                mapWiseBasis=mapWise and {project=mapWise.Projection,maps=maps,forward=forward,vector=CreateVector2D},
+                 crossOpen=edgeScope~=nil,edgeBasis=edgeScope and {maps=edgeScope.maps,info=edgeScope.info,
+                     forward=edgeScope.forward,inverse=edgeScope.inverse,vector=edgeScope.vector}}
+         end
+@@ -4507,6 +4534,10 @@
+                 local p={u,v,outside}
+                 if not early then
+                     points[i]=p
++                    if mapWise or stitch and not finite(u0) then
++                        points.externalFirst=points.externalFirst or i
++                        points.externalLast=i
++                    end
+                     -- A stock zone can display vertices from another
+                     -- outdoor chart. These pixels depend on both native
+                     -- conversions even while the map and art IDs stay put.
