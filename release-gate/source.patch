@@ -1,85 +1,169 @@
-diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -17410,15 +17410,19 @@
-                 -- A paid non-repeatable is not a temporarily disabled
-                 -- offer, so no re-enable receipt may be created.
-                 if paid(qid) then probe.withdrawnContact=nil;return qid,true end
--            elseif completion==false and disabled==true
-+            elseif completion==false and (disabled==true or (disabled==false
-+                and read(Q.IsQuestTrivial,qid)==true and read(Q.IsFailed,qid)==false
-+                and read(Q.IsRepeatableQuest,qid)==false and read(Q.IsQuestReplayable,qid)==false))
-                 and read(Q.IsOnQuest,qid)==false then
-+                local trivial=disabled==false
-                 local native=q.journeyNativeOfferActors and q.journeyNativeOfferActors[src.offerPlaceID]
-                 if safeTitle(native) then
-                     probe.withdrawnContact={qid=qid,map=p.map,x=p.x,y=p.y,actor=native,named=true}
-                 elseif p.stockAnonymous and safeTitle(p.catalogActor) and id(p.catalogEntity) then
-                     probe.withdrawnContact={qid=qid,map=p.map,x=p.x,y=p.y,actor=p.catalogActor,entity=p.catalogEntity}
-                 else probe.withdrawnContact=nil end
--                return qid
-+                if probe.withdrawnContact then probe.withdrawnContact.trivial=trivial or nil end
-+                return qid,nil,nil,nil,trivial
-             elseif completion==false and disabled==false then
-                 local holding=read(Q.IsOnQuest,qid)
-                 local held=holding==true and nativePickup(qid,row.name,holding)
-@@ -17440,12 +17444,12 @@
+diff --git a/NQT/LevelGuideQuestSearch.lua b/NQT/LevelGuideQuestSearch.lua
+--- a/NQT/LevelGuideQuestSearch.lua
++++ b/NQT/LevelGuideQuestSearch.lua
+@@ -2623,10 +2623,11 @@
+             local scene=currentFilterScene(self)
+             if scene then shown.compact={scene=scene,rows=picks} end
+         end
+-        -- A broad filter already counted every match when these exact
+-        -- page rows were rendered. Preserve only that page's membership
+-        -- and aggregate, not thousands of hidden catalog IDs. A selected
+-        -- chain can later confirm a newly complete row on this page.
++        -- The exact deliberate query already counted every match, across
++        -- all pages. Retain the original rendered page and its aggregate,
++        -- plus the existing query's unpaid catalog membership index.
++        -- Later visible chain rows may prove completion off that page;
++        -- do not issue a hidden query or check unrelated catalog IDs.
+         if shown and not shown.compact and not self.paidFilterStats and complete
+             and total>0 and #picks>0 and earned and earned.total==total and earned.completed==completed
+             and progress and progress.owner==self.owner and progress.guid==self.character
+@@ -2634,7 +2635,7 @@
+             local scene=currentFilterScene(self)
+             if scene then
+                 shown.broad={scene=scene,rows=picks,offset=self.resultOffset,limit=self.resultCap,
+-                    total=total,count=completed,confirmed={}}
++                    total=total,count=completed,confirmed={},unpaid=tab(data.unpaidCatalog)}
+             end
+         end
+         -- The visible filter, not the catalogue, is the receipt. Every
+@@ -3109,6 +3110,10 @@
+         chainStatus:SetText(visibleCount>0 and ("%d–%d of %d rows"):format(self.treeOffset+1,min(self.treeOffset+self.treeCap,visibleCount),visibleCount)
+             or "Select a quest")
+         available(chainPrev,self.treeOffset>0);available(chainNext,self.treeOffset+self.treeCap<visibleCount)
++        if self.leftMode=="map" and self.shownRewardFilter and self.shownRewardFilter.broad
++            and self.RefreshVisibleBroadMapCompletion then
++            self:RefreshVisibleBroadMapCompletion(self.shownRewardFilter)
++        end
+     end
+ 
+     function pane:ExactMapFilter()
+@@ -3211,36 +3216,63 @@
+             and shown.query==trim(search:GetText() or "") and shown.zone==self.zone
+             and self.tree and self.treeQuest==self.selected and self.treeRevision==self.progressRevision
+             and progress and progress.typedOpenLog and progress.historyAvailable==true
+-            and progress.owner==self.owner and progress.guid==self.character and progress~=c.last
++            and progress.owner==self.owner and progress.guid==self.character
++            and (progress~=c.last or self.chainView~=c.lastView or self.treeOffset~=c.lastOffset
++                or self.treeCap~=c.lastCap)
+             and scene.owner==c.scene.owner and scene.guid==c.scene.guid and scene.faction==c.scene.faction
+             and scene.level==c.scene.level and scene.rawMapID==c.scene.rawMapID
+             and shown.earned and shown.earned.total==c.total and shown.earned.completed==c.count) then return end
+-        -- The previous page is still the exact source of this header.
+-        -- Other chain branches may not be in that filter: ignore them.
+-        local pending={}
+-        local api=C_QuestLog
++        -- Verify every prior rendered page binding before adding any
++        -- completion. The original filter membership is independent of the
++        -- currently selected chain, which may cross zones and pages.
+         for i,row in ipairs(c.rows) do
+             if not (rows[i] and rows[i].quest==row) then return end
+-            local node=self.tree.rows[self.tree.index[row.id]]
+-            if row.source=="catalog" and not row.completed and not row.currentPaidRepeat and not c.confirmed[row.id]
+-                and node and node.id==row.id and node.title==row.title and node.state=="completed"
+-                and (progress.completed[row.id]==true or progress.status[row.id]=="completed")
+-                and not progress.logged[row.id]
+-                and not (tab(progress.hiddenLogged) and progress.hiddenLogged[row.id])
+-                and api and explicitFalse(api.IsOnQuest,row.id) and explicitFalse(api.IsFailed,row.id)
+-                and invoke(api.IsQuestFlaggedCompleted,row.id)==true and explicitFalse(api.IsRepeatableQuest,row.id)
+-                and (not api.IsQuestReplayable or explicitFalse(api.IsQuestReplayable,row.id)) then
++        end
++        local pending,seen={},{}
++        local api=C_QuestLog
++        local function observe(qid,title,node)
++            if seen[qid] then return end
++            seen[qid]=true
++            if not c.confirmed[qid]
++                and node and node.id==qid and node.title==title and node.state=="completed"
++                and (progress.completed[qid]==true or progress.status[qid]=="completed")
++                and not progress.logged[qid]
++                and not (tab(progress.hiddenLogged) and progress.hiddenLogged[qid])
++                and api and explicitFalse(api.IsOnQuest,qid) and explicitFalse(api.IsFailed,qid)
++                and invoke(api.IsQuestFlaggedCompleted,qid)==true and explicitFalse(api.IsRepeatableQuest,qid)
++                and (not api.IsQuestReplayable or explicitFalse(api.IsQuestReplayable,qid)) then
+                 -- A direct selected-chain read can already know the
+                 -- native flag without a bulk entry. Preserve that exact
+                 -- one-time receipt so returning to Search cannot roll
+                 -- the observed completion back.
+-                if progress.completed[row.id]==true
+-                    or invoke(AT.ConfirmVisibleQuestSearchCompletion,row.id,row.title,progress,true,true)==true then
+-                    pending[#pending+1]=row.id
++                if progress.completed[qid]==true
++                    or invoke(AT.ConfirmVisibleQuestSearchCompletion,qid,title,progress,true,true)==true then
++                    pending[#pending+1]=qid
                  end
              end
          end
--        local lost,lostPaid,reward,pickup
-+        local lost,lostPaid,reward,pickup,lostTrivial
-         if self.areaMode=="leveling" and desk:IsVisible() and desk.census==s then
--            lost,lostPaid,reward,pickup=retired(desk.area,desk.item)
-+            lost,lostPaid,reward,pickup,lostTrivial=retired(desk.area,desk.item)
-         elseif self.areaMode=="topZones" and prospectRank and prospectRank[1] then
-             local first=prospectRank[1]
--            lost,lostPaid,reward,pickup=retired(first,first.rows[1])
-+            lost,lostPaid,reward,pickup,lostTrivial=retired(first,first.rows[1])
+-        c.last=progress
++        for _,row in ipairs(c.rows) do
++            if row.source=="catalog" and not row.completed and not row.currentPaidRepeat then
++                observe(row.id,row.title,self.tree.rows[self.tree.index[row.id]])
++            end
++        end
++        -- A connected quest from any page may now be genuinely visible
++        -- on the right. Check only those painted cards (at most treeCap),
++        -- not every chain node or filter member. Exact ID and title must
++        -- be in the initial unpaid membership; unmatched or already-paid
++        -- branches never affect this filter's count.
++        local view=self.chainView
++        if c.unpaid and view then
++            for i=1,min(self.treeCap,#branches) do
++                local card=branches[i]
++                local row=card and card.row
++                if row and row==view.rows[self.treeOffset+i] and not row.stub and idOf(row.id)
++                    and absolute(card) and c.unpaid[row.id]==row.title then
++                    observe(row.id,row.title,self.tree.rows[self.tree.index[row.id]])
++                end
++            end
++        end
++        c.last,c.lastView,c.lastOffset,c.lastCap=progress,view,self.treeOffset,self.treeCap
+         if #pending==0 or c.count+#pending>c.total or self.shownRewardFilter~=shown or api~=C_QuestLog
+             or currentFilterScene(self)~=scene then return end
+         local earned={}
+@@ -3252,6 +3284,10 @@
+         earned.completed=c.count
+         self:PaintFilterStats(c.total,c.count,true,earned,nil)
+         self.shownRewardFilter.broad=c
++        -- The original filter cache preceded this new history receipt.
++        -- Discard only those cached results; the Map keeps its existing
++        -- aggregate and never launches a hidden replacement query.
++        self.cachedResults,self.resultProgress,self.earnedFilter=nil,nil,nil
+         if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(catalogStats) then
+             tip(catalogStats,"Current quest filter",self.resultXPFootnote)
          end
-         if not lost then
-             -- Every displayed Top 10 alternative needs the same native
-@@ -17462,7 +17466,7 @@
-                 probe.cursor=cursor+1
-                 local area=prospectRank[cursor%count+1]
-                 local row=area.rows[math.floor(cursor/count)+1]
--                lost,lostPaid,reward,pickup=retired(area,row)
-+                lost,lostPaid,reward,pickup,lostTrivial=retired(area,row)
-                 -- If the next normal census cannot yet verify this exact
-                 -- transition, retry the same slot on its existing bounded
-                 -- attempt budget rather than delaying it for a full sweep.
-@@ -17522,11 +17526,22 @@
-                     or result.listedQuestIDs and result.listedQuestIDs[lost]
-                     or result.hiddenQuestIDs and result.hiddenQuestIDs[lost]
-                     or result.pendingAccepted and result.pendingAccepted[lost] then return false end
-+            elseif lostTrivial then
-+                if read(Q.IsQuestDisabledForSession,lost)~=false or read(Q.IsQuestTrivial,lost)~=true
-+                    or read(Q.IsOnQuest,lost)~=false or read(Q.IsQuestFlaggedCompleted,lost)~=false
-+                    or read(Q.IsFailed,lost)~=false or read(Q.IsRepeatableQuest,lost)~=false
-+                    or read(Q.IsQuestReplayable,lost)~=false
-+                    or not (result.completed and result.completed[lost]==false)
-+                    or result.listedQuestIDs and result.listedQuestIDs[lost]
-+                    or result.hiddenQuestIDs and result.hiddenQuestIDs[lost]
-+                    or result.pendingAccepted and result.pendingAccepted[lost] then return false end
-             elseif read(Q.IsQuestDisabledForSession,lost)~=true or read(Q.IsOnQuest,lost)~=false
-                 or read(Q.IsQuestFlaggedCompleted,lost)~=false then return false end
-             for _,area in ipairs(result.places or {}) do
-                 for _,q in ipairs(area.quests or {}) do
--                    if q.id==lost and q.confirmed and q.status=="Pick up" and not q.held then return false end
-+                    if q.id==lost and q.confirmed and q.status=="Pick up" and not q.held
-+                        and (not lostTrivial or not q.lowXP or q.fits or q.availableHere
-+                            or q.exactXP~=nil or q.potential~=0) then return false end
-                 end
+diff --git a/NQT/LevelGuideQuestSearchData.lua b/NQT/LevelGuideQuestSearchData.lua
+--- a/NQT/LevelGuideQuestSearchData.lua
++++ b/NQT/LevelGuideQuestSearchData.lua
+@@ -931,6 +931,10 @@
+     local observed=db and db.GuideSameLevelObservedXP
+     local recorded=rewardRows and countProgress and searchEarnedLedger(snapshot.owner,snapshot.guid)
+     local paidCandidates
++    -- Membership and initial unpaid state are already determined by this
++    -- deliberate full-filter query. Retain a compact ID/title index, not
++    -- another set of native flag calls, for subsequent visible chain steps.
++    local unpaidCatalog=wantXP and evidenceAvailable and {} or nil
+     if countProgress then
+         -- An otherwise readable bulk packet can omit a completed quest.
+         -- Check only a whole small visible primary filter, never the catalog
+@@ -970,6 +974,10 @@
+                 complete=complete+1
              end
-             return true
-@@ -17591,6 +17606,7 @@
-                         local point=q.levelingOfferPoints and q.levelingOfferPoints[place]
-                         if q.id==qid and q.confirmed and q.status=="Pick up" and not q.held
-                             and q.journeyOffers and q.journeyOffers[place]=="map_offer"
-+                            and (not p.trivial or q.fits and not q.lowXP)
-                             and point and point.map==p.map and point.x==p.x and point.y==p.y
-                             and result.completed and result.completed[qid]==false then
-                             local actor,entity=read(AT.MatchLevelGuideMapOfferContact,qid,p.map,p.x,p.y,side)
+             if state~="unknown" then checked=checked+1 end
++            if unpaidCatalog and state=="not_completed" and row and row.source=="catalog"
++                and not field(snapshot.hiddenLogged,id) and not field(snapshot.logged,id) then
++                unpaidCatalog[id]=row.title
++            end
+             if rewardRows then
+                 -- Keep only already-held, historically unpaid real matches.
+                 -- Copy neither the catalogue nor even the entire filter.
+@@ -992,7 +1000,7 @@
+     return {rows=found,total=total,zones=zones,catalogCount=#c.ordered,
+         completedCount=countProgress and complete or nil,
+         completionComplete=total==0 or countProgress and checked==total or false,
+-        matchedIDs=wantXP and matched or nil,matchedXPRows=rewardRows,matchedEdges=relevantEdges,paidCandidates=paidCandidates,
++        matchedIDs=wantXP and matched or nil,unpaidCatalog=checked==total and unpaidCatalog or nil,matchedXPRows=rewardRows,matchedEdges=relevantEdges,paidCandidates=paidCandidates,
+         exactMatchID=offset==0 and bands[1][1] and bands[1][1].id or nil}
+ end
+ 
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -87,8 +171,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2246
-+## Version: 1.5.2247
+-## Version: 1.5.2247
++## Version: 1.5.2248
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
