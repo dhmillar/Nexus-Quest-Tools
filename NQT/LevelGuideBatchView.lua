@@ -2051,6 +2051,51 @@ function AT.GetLevelingAcceptedAtlasFieldRule(q)
         if o and o[1]==2 then return r[1],r[2],r[3],o[2],o[3] end
     end
 end
+-- Current b71542 native quest templates explicitly name these work locations.
+-- Data from Efficient Games (https://efficient.games), CC BY 4.0.
+-- https://creativecommons.org/licenses/by/4.0/ ; adapted to factual identity and
+-- named work geography, no new navigation coordinates or pickup claims.
+-- JIVESCORP/eg-link-output-wowf commit 36695d3301cdd49d4787ae2cca20547ae95e7a7e,
+-- quests.enUS.json blob a71a35bfdab00ee924c8b78cd7f382c7c4e01723.
+-- Existing exact objective spots corroborate the named work chart; the original
+-- signed starter, active offer, current character and all prior checks still apply.
+do
+local evidence={
+    [564]={"Costly Menace",30,34,267,"ffffffffffffffff",{{1,2406,8},{1,2407,10}}}, -- Alterac Mountains
+    [676]={"The Hammer May Fall",30,32,267,"ffffffffffffffff",{{1,2562,8},{1,2564,10}}}, -- Arathi Highlands
+    [450]={"A Recipe For Death",9,15,130,"ffffffffffffffff",{{2,3255,1}}}, -- Pyrewood Village
+    [518]={"The Crown of Will",34,39,267,"ffffffffffffffff",{{1,2254,14}}}, -- Alterac Mountains
+    [1107]={"Encrusted Tail Fins",28,35,400,"ffffffffffffffff",{{2,5796,10}}}, -- Vile Reef, Stranglethorn Vale
+    [1131]={"Steelsnap",20,30,1638,"ffffffffffffffff",{{2,5837,1}}}, -- Thousand Needles
+    [1136]={"Frostmaw",26,37,1638,"ffffffffffffffff",{{2,5811,1}}}, -- Alterac Mountains
+    [1154]={"Test of Lore",26,30,400,"ffffffffffffffff",{{2,5860,1}}}, -- Dor'danil, Ashenvale
+    [1187]={"Razzeric's Tweaking",29,41,400,"ffffffffffffffff",{{2,5862,1}}}, -- Dustwallow Marsh
+    [2641]={"Sprinkle's Secret Ingredient",44,49,440,"ffffffffffffffff",{{2,8526,1}}}, -- The Hinterlands
+    [5726]={"Hidden Enemies",9,12,1637,"ffffffffffffffff",{{2,14544,1}}}, -- Skull Rock, Durotar
+    [97985]={"Thundering Hearts",25,33,1497,"aa2aaaaa4e0ab3b2",{{2,279186,1}}}, -- Thousand Needles
+}
+function AT.HasCurrentLevelingWorkAreaEvidence(q,snapshot)
+    local r=evidence[q.id]
+    local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id]
+    local version,build=read(GetBuildInfo)
+    if not (r and d and version=="1.60.1" and ordinary(build) and tonumber(build)==71542
+        and q.name==r[1] and d[9]==r[1] and d[1]==r[2] and d[2]==r[3] and d[3]==r[4] and d[5]==r[5]
+        and q.min==r[2] and q.level==r[3] and q.eligible==true and snapshot.historyLoaded==true
+        and snapshot.completed and snapshot.completed[q.id]==false
+        and read(C_QuestLog and C_QuestLog.IsOnQuest,q.id)==false
+        and read(C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted,q.id)==false
+        and read(C_QuestLog and C_QuestLog.IsQuestDisabledForSession,q.id)==false
+        and read(C_QuestLog and C_QuestLog.IsQuestTrivial,q.id)==false
+        and read(UnitOnTaxi,"player")==false) then return end
+    local tuple=d[10]
+    if type(tuple)~="table" or #tuple~=#r[6] then return end
+    for i,o in ipairs(r[6]) do
+        local t=tuple[i]
+        if not (type(t)=="table" and t[1]==o[1] and t[2]==o[2] and t[3]==o[3]) then return end
+    end
+    return true
+end
+end
 local function workDestination(q,p,places,localArea,snapshot,materialCounts)
     local exact=remoteFieldWork[q.id]
     local multi=remoteMultiKillWork[q.id]
@@ -2064,7 +2109,8 @@ local function workDestination(q,p,places,localArea,snapshot,materialCounts)
         local version,build=read(GetBuildInfo)
         local info=read(C_Map and C_Map.GetMapInfo,r[2])
         if version~="1.60.1" or not ordinary(build) or (tonumber(build)~=71139 and tonumber(build)~=71309
-            and tonumber(build)~=71346) or type(info)~="table" or not ordinary(info.mapType)
+            and tonumber(build)~=71346 and not AT.HasCurrentLevelingWorkAreaEvidence(q,snapshot))
+            or type(info)~="table" or not ordinary(info.mapType)
             or info.mapType~=3 then return end
     end
     local npc=(multi or exact) and r[3] or r[4]
