@@ -12,6 +12,9 @@ local function call(fn,...)
     if ok then return a,b,c,d,e,f end
 end
 local pending, active, completeLog, scanned={}, {}, false, false
+local scanOwner
+local visibleButtons, layoutHooks=setmetatable({},{__mode="k"}),setmetatable({},{__mode="k"})
+local badgeLayout=setmetatable({},{__mode="k"})
 local painted=setmetatable({},{__mode="k"})
 local turninLimit=250
 local function enabled()
@@ -65,7 +68,8 @@ local function objectiveIDs(qid,index)
 end
 local function scan()
     active,completeLog,scanned={},false,false
-    if not enabled() or not C_QuestLog then pending={};return end
+    if not enabled() or not C_QuestLog then pending={};scanOwner=nil;return end
+    if not rawequal(scanOwner,AT.char) then pending={};scanOwner=AT.char end
     local shown,total=call(C_QuestLog.GetNumQuestLogEntries)
     if not isa(shown,"number") or shown<0 or shown>1000 or not isa(total,"number") or total<0 or total>1000 then return end
     local count,covered=0,true
@@ -77,8 +81,8 @@ local function scan()
         if id(qid) and field(row,"isHeader")==false then
             count=count+1
             local items,known=objectiveIDs(qid,i)
+            if observed[qid] or not known then covered=false end
             observed[qid]=items
-            if not known then covered=false end
             for item in pairs(items) do active[item]=true end
         end
     end
@@ -104,7 +108,7 @@ end
 
 local function remember(qid,removed)
     if not enabled() or not id(qid) then return end
-    local entry=pending[qid]
+    local entry=rawequal(scanOwner,AT.char) and pending[qid]
     local items={}
     for item in pairs(entry and entry.items or {}) do items[item]=true end
     local facts=AT.ForeverQuestFacts and AT.ForeverQuestFacts[qid]
@@ -130,7 +134,7 @@ local function remember(qid,removed)
     end
 end
 function AT.GetLeftoverQuestBagHint(bag,slot)
-    if not enabled() or not scanned or not C_Container or not C_QuestLog or not C_Item
+    if not enabled() or not scanned or not rawequal(scanOwner,AT.char) or not C_Container or not C_QuestLog or not C_Item
         or not isa(bag,"number") or bag<0 or bag>(NUM_BAG_SLOTS or 4) or bag%1~=0 or not id(slot) then return end
     local item=call(C_Container.GetContainerItemID,bag,slot)
     if not id(item) or active[item] or item==3898
@@ -156,7 +160,8 @@ function AT.GetLeftoverQuestBagHint(bag,slot)
         local repeatable=call(C_QuestLog.IsRepeatableQuest,qid)
         local done=call(C_QuestLog.IsQuestFlaggedCompleted,qid)
         if not clean(on) or on~=false or not clean(repeatable) or not clean(done)
-            or repeatable~=false and not (review==qid and repeatable==nil) then return end
+            or repeatable~=false and not (review==qid and repeatable==nil)
+            or call(C_QuestLog.IsQuestReplayable,qid)==true then return end
         if done==true then
             if not id(quest) or qid<quest then quest=qid end
         elseif done~=false or review~=qid then return end
@@ -171,7 +176,8 @@ function AT.GetLeftoverQuestBagHint(bag,slot)
     local repeatable=call(C_QuestLog.IsRepeatableQuest,quest)
     if not clean(done) or (reviewOnly and done~=false or not reviewOnly and done~=true)
         or not clean(isOn) or isOn~=false or not clean(repeatable)
-        or repeatable~=false and not (reviewOnly and repeatable==nil) then return end
+        or repeatable~=false and not (reviewOnly and repeatable==nil)
+        or call(C_QuestLog.IsQuestReplayable,quest)==true then return end
     local _,_,_,_,_,class=call(C_Item.GetItemInfoInstant,item)
     local questClass=Enum and Enum.ItemClass and Enum.ItemClass.Questitem or 12
     if not clean(class) or class~=questClass then return end
@@ -266,52 +272,85 @@ local function hint(tip,bag,slot)
         if tip.Show then tip:Show() end
     end
 end
+local function sized(v)
+    return isa(v,"number") and v>0 and v<=512
+end
 local function paint(button)
     if not button then return end
     local mark=painted[button]
-    if not enabled() then if mark then mark:Hide() end;return end
+    if not enabled() or not visibleButtons[button] or call(button.IsVisible,button)~=true
+        or call(button.IsForbidden,button)==true then if mark then mark:Hide() end;return end
     local bag,slot=call(button.GetBagID,button),call(button.GetID,button)
     local quest,_,category=AT.GetLeftoverQuestBagHint(bag,slot)
-    if not quest then if mark then mark:Hide() end;return end
+    if not quest or category~="turned-in" then if mark then mark:Hide() end;return end
+    local name=call(button.GetName,button)
+    local icon=button.icon or button.Icon or (isa(name,"string") and _G[name.."IconTexture"])
+    local host=icon and call(icon.GetParent,icon)==button and icon or button
+    local w,h=call(host.GetWidth,host),call(host.GetHeight,host)
+    if not sized(w) or not sized(h) then if mark then mark:Hide() end;return end
+    local size=math.min(w,h)*.30
     if not mark then
         if not button.CreateTexture or (InCombatLockdown and InCombatLockdown()) then return end
         mark=button:CreateTexture(nil,"OVERLAY",nil,7)
-        mark:SetSize(15,15);mark:SetPoint("TOPRIGHT",button,"TOPRIGHT",-1,-1)
         mark:SetTexture("Interface/AddOns/NQT/LeftoverTrash.tga")
+        if mark.SetVertexColor then mark:SetVertexColor(1,.15,.15) end
         painted[button]=mark
     end
-    if mark.SetVertexColor then
-        if category=="review" then mark:SetVertexColor(1,.65,.27) else mark:SetVertexColor(1,1,1) end
+    local prior=badgeLayout[button]
+    if not prior or prior.host~=host or prior.size~=size then
+        mark:ClearAllPoints();mark:SetPoint("CENTER",host,"CENTER",0,0);mark:SetSize(size,size)
+        badgeLayout[button]={host=host,size=size}
+    end
+    -- Resize in place without re-reading the whole log or adding hitboxes.
+    for _,region in ipairs({button,host}) do
+        if not layoutHooks[region] and call(InCombatLockdown)==false then
+            local callback=function() paint(button) end
+            local hooked=type(region.HookScript)=="function" and pcall(region.HookScript,region,"OnSizeChanged",callback)
+            -- Texture regions need not expose frame scripts. Track their
+            -- own native size setters with secure post-hooks instead.
+            if not hooked and region~=button and type(hooksecurefunc)=="function" then
+                for _,method in ipairs({"SetSize","SetWidth","SetHeight"}) do
+                    if type(region[method])=="function" and pcall(hooksecurefunc,region,method,callback) then hooked=true end
+                end
+            end
+            if hooked then layoutHooks[region]=true end
+        end
     end
     mark:Show()
 end
 local function refreshButtons()
-    for button in pairs(painted) do paint(button) end
-    if not enabled() then return end
-    local function each(frame)
-        if not frame or not frame.IsShown or not frame:IsShown() then return end
-        if type(frame.EnumerateValidItems)=="function" then
-            for _,item in frame:EnumerateValidItems() do paint(item) end
+    visibleButtons=setmetatable({},{__mode="k"})
+    if enabled() then
+        local function visit(button)
+            if not button or visibleButtons[button] or call(button.IsVisible,button)~=true then return end
+            visibleButtons[button]=true;paint(button)
         end
-        local name=call(frame.GetName,frame)
-        if isa(name,"string") then for i=1,160 do
-            local item=_G[name.."Item"..i]
-            if item then paint(item) end
-        end end
+        local function each(frame)
+            if not frame or call(frame.IsVisible,frame)~=true then return end
+            if type(frame.EnumerateValidItems)=="function" then
+                pcall(function() for _,item in frame:EnumerateValidItems() do visit(item) end end)
+            end
+            local name=call(frame.GetName,frame)
+            if isa(name,"string") then for i=1,160 do
+                local item=_G[name.."Item"..i]
+                if item then visit(item) end
+            end end
+        end
+        eachCustomBagButton(visit)
+        each(_G.ContainerFrameCombinedBags)
+        for i=1,(NUM_CONTAINER_FRAMES or 13) do each(_G["ContainerFrame"..i]) end
+        -- The existing public adapter admits only visible live backpack
+        -- pools, not cached alts, banks or dummy buttons.
+        if AT.VisitBaganatorBagButtons then AT.VisitBaganatorBagButtons(visit) end
     end
-    eachCustomBagButton(paint)
-    each(_G.ContainerFrameCombinedBags)
-    for i=1,(NUM_CONTAINER_FRAMES or 13) do each(_G["ContainerFrame"..i]) end
+    for button,mark in pairs(painted) do if not visibleButtons[button] then mark:Hide() end end
 end
 local hookedTooltips=setmetatable({},{__mode="k"})
 local hookedFrames=setmetatable({},{__mode="k"})
 local function hookBagFrame(frame)
     if not frame or hookedFrames[frame] then return end
     local callback=function()
-        if not enabled() then return end
-        if type(frame.EnumerateValidItems)=="function" then
-            for _,item in frame:EnumerateValidItems() do paint(item) end
-        end
+        refreshButtons()
     end
     local hooked=false
     if hooksecurefunc and type(frame.UpdateItems)=="function" then
@@ -321,6 +360,18 @@ local function hookBagFrame(frame)
     if hooked then hookedFrames[frame]=true end
 end
 local hookedBags
+local hookedLayouts=setmetatable({},{__mode="k"})
+local function hookLayout(host,method)
+    if not host or hookedLayouts[host] or call(InCombatLockdown)~=false then return end
+    if type(hooksecurefunc)=="function" and type(host[method])=="function"
+        and pcall(hooksecurefunc,host,method,refreshButtons) then
+        hookedLayouts[host]=true
+        if type(host.HookScript)=="function" then
+            pcall(host.HookScript,host,"OnHide",refreshButtons)
+            pcall(host.HookScript,host,"OnShow",refreshButtons)
+        end
+    end
+end
 local function installHooks()
     if not AT.db or AT.db.enabled==false then return end
     local tip=GameTooltip
@@ -330,6 +381,12 @@ local function installHooks()
     if not enabled() then return end
     hookBagFrame(_G.ContainerFrameCombinedBags)
     for i=1,(NUM_CONTAINER_FRAMES or 13) do hookBagFrame(_G["ContainerFrame"..i]) end
+    if AT.VisitBaganatorBackpacks then
+        AT.VisitBaganatorBackpacks(function(frame)hookLayout(frame,"OnFinished")end)
+    end
+    local q=_G.EnhanceQoL
+    local bags=q and q.Bags
+    hookLayout(bags and bags.Core,"AssignStableButtonsToLayout")
     local mixin=ContainerFrameItemButtonMixin
     if hooksecurefunc and mixin and not hookedBags and type(mixin.Update)=="function" then
         hookedBags=pcall(hooksecurefunc,mixin,"Update",paint)
