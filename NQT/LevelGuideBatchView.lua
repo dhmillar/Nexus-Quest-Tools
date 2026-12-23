@@ -17241,6 +17241,86 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         return self:HasFreshLevelingEnabledStockInput(s)
     end
+    -- An unchanged map marker can outlive a positive native session
+    -- disable. Check only the currently visible automatic forecast's
+    -- existing exact map offers, not the catalogue or remote map API.
+    -- A positive native change is only a wake for the normal census.
+    function frame:RefreshDisabledForecastOffers()
+        local s,Q=autoProspectSnapshot(w)
+        local scope=self:GetLevelingColdScope()
+        if not (s and Q and scope and prospectCensus==s and s.rawPlayerMap==s.currentMap
+            and not self.dungeonManualOwner and not w:HasQueuedGuideCensus()
+            and read(InCombatLockdown)==false) then return end
+        local stamp=s.levelingOfferIdentity
+        local probe=self.disabledForecastProbe
+        if not probe or probe.snapshot~=s then
+            probe={snapshot=s,scope=scope,delay=4,attempts=0};self.disabledForecastProbe=probe
+        end
+        if probe.scope~=scope or probe.attempts>=3 then return end
+        probe.delay=probe.delay-1
+        if probe.delay>0 then return end
+        probe.delay=4
+        if (stamp.race and stamp.race~=read(AT.ReadLevelGuideRaceIdentity))
+            or (stamp.class and stamp.class~=read(AT.ReadLevelGuideClassIdentity)) then return end
+        local checked,n={},0
+        local function disabled(a,row)
+            if not (a and row and row.actionable and row.action=="pick_up" and not row.partyDeferred
+                and id(row.id) and n<4 and not checked[row.id]) then return end
+            local qid=row.id
+            local src=a.sources and a.sources[qid]
+            local q=src and src.quest
+            local p=q and q.levelingOfferPoints and q.levelingOfferPoints[src.offerPlaceID]
+            if not (q and q.id==qid and q.confirmed and not q.held and q.status=="Pick up"
+                and id(src.offerMap) and src.offerPlaceID=="zone:"..src.offerMap
+                and q.journeyOffers and q.journeyOffers[src.offerPlaceID]=="map_offer"
+                and p and p.map==src.offerMap and ordinary(p.x) and ordinary(p.y)
+                and type(p.x)=="number" and p.x>0 and p.x<1
+                and type(p.y)=="number" and p.y>0 and p.y<1
+                and s.completed and s.completed[qid]==false
+                and not (s.listedQuestIDs and s.listedQuestIDs[qid]
+                    or s.hiddenQuestIDs and s.hiddenQuestIDs[qid]
+                    or s.pendingAccepted and s.pendingAccepted[qid])) then return end
+            checked[qid],n=true,n+1
+            if read(Q.IsQuestDisabledForSession,qid)==true and read(Q.IsOnQuest,qid)==false
+                and read(Q.IsQuestFlaggedCompleted,qid)==false then return qid end
+        end
+        local lost
+        if self.areaMode=="leveling" and desk:IsVisible() and desk.census==s then
+            lost=disabled(desk.area,desk.item)
+        end
+        if not lost then
+            for i=1,math.min(2,#(prospectRank or {})) do
+                local area=prospectRank[i]
+                for j,row in ipairs(area.rows) do
+                    if j>12 or n>=4 or not row.actionable then break end
+                    lost=disabled(area,row)
+                    if lost then break end
+                end
+                if lost or n>=4 then break end
+            end
+        end
+        if not lost then return end
+        probe.attempts=probe.attempts+1
+        local function accept(result)
+            local actual=result.levelingOfferIdentity
+            if autoProspectSnapshot(w)~=s or prospectCensus~=s or Q~=C_QuestLog
+                or self:GetLevelingColdScope()~=scope or w:HasQueuedGuideCensus() or not actual
+                or stamp.race and (actual.race~=stamp.race or read(AT.ReadLevelGuideRaceIdentity)~=stamp.race)
+                or stamp.class and (actual.class~=stamp.class or read(AT.ReadLevelGuideClassIdentity)~=stamp.class)
+                or read(Q.IsQuestDisabledForSession,lost)~=true or read(Q.IsOnQuest,lost)~=false
+                or read(Q.IsQuestFlaggedCompleted,lost)~=false then return false end
+            for _,area in ipairs(result.places or {}) do
+                for _,q in ipairs(area.quests or {}) do
+                    if q.id==lost and q.confirmed and q.status=="Pick up" and not q.held then return false end
+                end
+            end
+            return true
+        end
+        if w:RefreshJourneyEvidence(s.level,stamp,accept) then
+            w.OnJourneyViewChanged()
+            return true
+        end
+    end
     -- Shared with the bounded visible settlement pulse. Keep the
     -- existing deliberate-entry recheck, and require exact native
     -- status (not missing or opaque data) for an automatic wake.
@@ -18899,6 +18979,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 locationElapsed=0
                 if AT.FollowLevelingLocation(w) or frame:RefreshSettledLevelingRoster()
                     or frame:RefreshSettledPickupCapacity(false) or frame:RefreshRankedHistory()
+                    or frame:RefreshDisabledForecastOffers()
                     or frame:RefreshSettlingLevelingWork() then fieldElapsed=0;return end
                 if frame:RefreshSettlingMainTurnIn() then return end
                 if emptyPane and emptyPane:RefreshFinalMarkerApproach() then fieldElapsed=0;return end
