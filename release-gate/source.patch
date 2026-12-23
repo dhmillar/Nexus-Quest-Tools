@@ -1,3 +1,125 @@
+diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -2902,6 +2902,15 @@
+     end
+     snapshot.levelingForecastFees=feeChecks.affordability
+     snapshot.levelingJointFeeEvidence=read(AT.GetLevelingJointFeeEvidence,snapshot,feeChecks)
++    -- Quest steps can open directly, without the Leveling or Top 10 tab.
++    -- Keep their existing census for the empty-log fallback only.
++    if snapshot.historyLoaded==true and snapshot.listedQuestCount==0 and snapshot.pendingLogSlots==0 then
++        local refs=snapshot.levelingZoneReferences
++        refs.scoutAreas=areas
++        for _,a in ipairs(areas) do
++            if a.confirmed>0 or (a.materialChecks or 0)>0 then refs.scoutAreas=nil;break end
++        end
++    end
+     return areas,AT.RankJourneyLevelingZones(areas,level,true,snapshot,slots),approachArea
+ end
+ 
+@@ -10773,6 +10782,19 @@
+     pane.unlock:Hide()
+     -- A recorded giver can help choose where to look while history loads.
+     -- Keep these checks outside the offer, XP, route and tracking models.
++    function frame:IsRecordedZoneNPC(s,refs,p,q)
++        local g,d=q.giver,AT.ForeverLevelGuideQuests[q.id]
++        return refs[q] and q.status=="Recorded start" and q.eligible and q.fits and id(q.min) and q.min<=s.level
++            and id(q.level)
++            and not (q.locked or q.held or q.confirmed or q.lowXP or q.journeyUnavailable or q.journeyOffers
++                or q.journeyCarriedStartItem or q.journeyUnlistedBag or q.levelingReputationDelay
++                or s.completed[q.id] or s.listedQuestIDs[q.id] or s.pendingAccepted[q.id]
++                or s.hiddenQuestIDs[q.id] or s.retiredPending[q.id])
++            and d and id(d[3]) and d[4]==0 and d[9]==q.name and safeTitle(q.name)
++            and g and g.map==p.map and id(g.npc) and g.npc==g.entity and safeTitle(g.name)
++            and not (g.displayOnly or g.pickup or g.startReference)
++            and type(g.x)=="number" and g.x>0 and g.x<1 and type(g.y)=="number" and g.y>0 and g.y<1
++    end
+     function frame:ZoneChecks(s)
+         local stamp=s and s.levelingOfferIdentity
+         if not (s and s==w.result and stamp and stamp.owner==AT.char and stamp.guid and stamp.guid==characterKey()
+@@ -10806,17 +10828,8 @@
+                 or id(p.lo) and id(p.hi) and p.lo<=s.level and s.level<=p.hi) then
+                 local a={name=p.name,map=p.map,band=p.rangeKnown,lo=p.rangeKnown and p.lo,hi=p.rangeKnown and p.hi,count=0,known=0,here=p.map==s.currentMap}
+                 for _,q in ipairs(p.quests) do
+-                    local g,d=q.giver,AT.ForeverLevelGuideQuests[q.id]
+-                    if refs[q] and q.status=="Recorded start" and q.eligible and q.fits and id(q.min) and q.min<=s.level
+-                        and id(q.level) and q.level>=s.level-2 and q.level<=s.level+3
+-                        and not (q.locked or q.held or q.confirmed or q.lowXP or q.journeyUnavailable or q.journeyOffers
+-                            or q.journeyCarriedStartItem or q.journeyUnlistedBag or q.levelingReputationDelay
+-                            or s.completed[q.id] or s.listedQuestIDs[q.id] or s.pendingAccepted[q.id]
+-                            or s.hiddenQuestIDs[q.id] or s.retiredPending[q.id])
+-                        and d and id(d[3]) and d[4]==0 and d[9]==q.name and safeTitle(q.name)
+-                        and g and g.map==p.map and id(g.npc) and g.npc==g.entity and safeTitle(g.name)
+-                        and not (g.displayOnly or g.pickup or g.startReference)
+-                        and type(g.x)=="number" and g.x>0 and g.x<1 and type(g.y)=="number" and g.y>0 and g.y<1 then
++                    if refs[q] and self:IsRecordedZoneNPC(s,refs,p,q)
++                        and q.level>=s.level-2 and q.level<=s.level+3 then
+                         local known=s.completed[q.id]==false
+                         local delta=math.abs(q.level-s.level)
+                         a.count=a.count+1
+@@ -10863,8 +10876,11 @@
+             return ("Check "..c.actor.." for "..c.quest..". Pickup unconfirmed.")
+         end
+         local list=self:ZoneChecks(s)
+-        local a=list and list[1]
+-        if a then return "Check "..a.name.." for offers from "..a.quest.giver.name..". Pickup unconfirmed." end
++        if not list then return end
++        local a=self:RankedZoneCheck(s) or list[1]
++        if a and self:IsRecordedZoneNPC(s,s.levelingZoneReferences,a,a.quest) then
++            return "Check "..a.name.." for offers from "..a.quest.giver.name..". Pickup unconfirmed."
++        end
+     end
+     function pane:PaintChapterReview(c)
+         self.tag:SetText(c.held and "ALREADY IN YOUR LOG" or "RECORDED CHAPTER / "..(safeTitle(w.result.currentPlaceName) or "Current zone"))
+@@ -14008,6 +14024,9 @@
+     end
+     function comparison:CatalogJourney(areas,s)
+         if not frame:CatalogJourneyScope(s) then return end
++        return self:RecordedJourney(areas,s)
++    end
++    function comparison:RecordedJourney(areas,s)
+         local tag=Enum and Enum.QuestTag and Enum.QuestTag.Group
+         local groupTag=ordinary(tag) and tag==1
+         local solo=groupTag and s==w.result and s.size==1 and w.size==1
+@@ -14122,7 +14141,7 @@
+         end
+         local nearby=not area.here and stats[s.currentPlaceID]
+         local alternate=nearby and nearby.starts>0 and safeTitle(s.currentPlaceName)
+-        local plan={zone=area.name,actor=best and best.giver,quest=best and best.name,taggedScout=taggedScout,
++        local plan={zoneSource=area,zone=area.name,actor=best and best.giver,quest=best and best.name,taggedScout=taggedScout,
+             id=best and best.id,prerequisite=prerequisite,
+             requiredFirst=requiredFirst,requiredFirstID=requiredFirstID,recordedFollowupID=recordedFollowupID,
+             count=stats[area.id].starts,here=area.here==true,blocked=blocked,uncertain=uncertain,soloGroup=soloGroup,
+@@ -14132,6 +14151,29 @@
+             estimate=quest and id(quest.levelingEstimatedXP) and quest.levelingEstimatedXP or nil}
+         self.catalogJourneyPlan=plan
+         return plan
++    end
++    -- A passive check is a contact, never an offer, plan or tracking
++    -- request. Keep the locality fallback for incomplete history, party
++    -- review, held work and contacts without an ordinary NPC witness.
++    function frame:RankedZoneCheck(s)
++        local refs=s.levelingZoneReferences
++        local areas=refs.scoutAreas
++        if not (areas and s.listedQuestCount==0 and s.rawPlayerMap==s.currentMap
++            and w:IsShown() and self:IsShown() and not self.areaPicker:IsShown()
++            and AT.db and AT.db.enabled~=false)
++            or self.areaMode or self.dungeonManualOwner or areaChoice or nextAreaPreviewRecord then return end
++        local active,solo=self:CatalogReviewScope(s)
++        if not (active and solo) then return end
++        local plan=comparison:RecordedJourney(areas,s)
++        if not (plan and id(plan.id) and plan.point and not plan.object and s.completed[plan.id]==false) then return end
++        local a=plan.zoneSource
++        local src=a and a.sources[plan.id]
++        local q=src and src.quest
++        if q and a.name==plan.zone and q.id==plan.id and q.name==plan.quest
++            and self:IsRecordedZoneNPC(s,refs,a,q) and q.giver.name==plan.actor
++            and math.abs(q.level-s.level)<=4 then
++            return {name=a.name,map=a.map,quest=q}
++        end
+     end
+     local headings={{"Area",{.91,.83,.70,1}},{"Plan starts",{.48,.88,.78,1}},{"Plan XP",{1,.78,.40,1}},
+         {"Plan est. XP",{.67,.81,.95,1}},{"XP unknown",{.81,.79,.74,1}},
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -5,91 +127,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2185
-+## Version: 1.5.2186
+-## Version: 1.5.2186
++## Version: 1.5.2187
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Walking.lua b/NQT/Walking.lua
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -3314,18 +3314,29 @@
- function AT.CaptureDryObjectiveChange(quest,source)
-     local saved,c=lastPublished,candidateCache
-     if not (saved and saved.quest==quest and not saved.turnIn and saved.road==false
--        and saved.path.current71542Graph==true and not saved.remoteChart
-+        and saved.path.current71542Graph==true
-         and c and c.quest==quest and c.map==saved.map and c.key==saved.key
-         and not (c.stale or c.turnIn or c.liveUnit) and #c.points==1 and #c.backups==0
--        and exactDryRetryGoal(c.points[1],saved.target) and saved.target.map==saved.map
-+        and exactDryRetryGoal(c.points[1],saved.target)
-         and (source=="selected" or source=="watched" or source=="nearby" and c.autoAuthority)
-         and clean(OpenMap) and OpenMap==nil and clean(OpenMapAPI) and OpenMapAPI==nil
-         and clean(MapWiseAPI) and MapWiseAPI==nil) then return end
-     local log,maps,stock=C_QuestLog,C_Map,C_SuperTrack
-     local scoped,general=log.GetNextWaypointForMap,log.GetNextWaypoint
-     local old=saved.target
--    local x,y=safe(scoped,quest,saved.map)
--    if not (finite(x) and finite(y) and (x~=old.x or y~=old.y)) then return end
-+    -- A selected outdoor objective can be on the next chart. Consult
-+    -- the destination's scoped waypoint, never the origin's exit hint.
-+    local world=source=="selected" and (saved.nav=="NQTDB-world0-71542-strict-1" and 0
-+        or saved.nav=="NQTDB-world1-71542-strict-1" and 1)
-+    local remote=saved.remoteChart
-+    if remote or old.map~=saved.map then
-+        if not (world and remote and remote.world==world and exactDryRetryGoal(old,remote)) then return end
-+    end
-+    local chart=saved.map
-+    if world then chart=safe(general,quest) end
-+    if not (finite(chart) and chart>0 and chart%1==0) then return end
-+    local x,y=safe(scoped,quest,chart)
-+    if not (finite(x) and finite(y) and (chart~=old.map or x~=old.x or y~=old.y)) then return end
-     local owner,db,epoch,at=AT.char,AT.db,nativePinPlacementRevision,time()
-     local resolve=AT.GetFocusedQuestRouteTargets
-     return function()
-@@ -3348,17 +3359,26 @@
-         local function changed()
-             local id,kind=safe(AT.GetWalkingNavigationID)
-             local m,a,b=safe(general,quest)
--            local u,v=safe(scoped,quest,saved.map)
--            if finite(id) and id==quest and clean(kind) and kind==source and finite(m) and m==saved.map
-+            local u,v=safe(scoped,quest,chart)
-+            if finite(id) and id==quest and clean(kind) and kind==source and finite(m) and m==chart
-                 and finite(a) and finite(b) and finite(u) and finite(v) and u==a and v==b
-                 and a>=0 and b>=0 and a<=1 and b<=1 and (a~=0 or b~=0)
--                and (a~=old.x or b~=old.y) then return {map=m,x=a,y=b} end
-+                and (m~=old.map or a~=old.x or b~=old.y) then return {map=m,x=a,y=b} end
-         end
-         local nextGoal=changed()
-         if not nextGoal then return end
-+        -- This check may expire a stale target observation only. A new
-+        -- walk still requires the ordinary resolver and terrain provider.
-+        if remote and not AT.ReadRemoteDryChart(old,world,remote) then return end
-+        local proof
-+        if chart~=saved.map then
-+            proof=AT.ReadRemoteDryChart(nextGoal,world)
-+            if not proof then return end
-+        end
-         local id,list,other=safe(resolve,saved.map)
-         if not (finite(id) and id==quest and clean(list) and type(list)=="table" and #list==1
-             and clean(other) and type(other)=="table" and #other==0 and exactDryRetryGoal(list[1],nextGoal)
-+            and (not proof or AT.ReadRemoteDryChart(nextGoal,world,proof))
-             and exactDryRetryGoal(changed(),nextGoal) and current()) then return end
-         candidateCache,lastGoodTargets=nil,nil
-         return true
-@@ -8008,9 +8028,12 @@
-         local originZ,originWorld,originWorldX,originWorldY=currentFloorSample()
-         local _,source=safe(AT.GetWalkingNavigationID)
-         local remote
--        if not road and not turnIn and #cache.points==1 and #cache.backups==0 and cache.points[1].map~=from.map
--            and (quest==WAYPOINT_ID and cache.nativeOwner and not cache.openOwner and not cache.nativeProjection
--                and cache.nativeRawChart==cache.points[1].map or quest>0 and (source=="selected" or source=="watched" or source=="hud")) then
-+        -- A resolved static hand-in also needs a current destination
-+        -- chart. A loading inverse is not an off-mesh terrain result.
-+        if not road and #cache.points==1 and #cache.backups==0 and cache.points[1].map~=from.map
-+            and (not turnIn and (quest==WAYPOINT_ID and cache.nativeOwner and not cache.openOwner and not cache.nativeProjection
-+                and cache.nativeRawChart==cache.points[1].map or quest>0 and (source=="selected" or source=="watched" or source=="hud"))
-+                or turnIn and quest>0 and not cache.liveUnit and (source=="turn-in" or source=="hud")) then
-             local world=nav=="NQTDB-world0-71542-strict-1" and 0 or nav=="NQTDB-world1-71542-strict-1" and 1
-             if world then
-                 remote=AT.ReadRemoteDryChart(cache.points[1],world)
