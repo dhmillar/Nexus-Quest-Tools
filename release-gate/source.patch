@@ -1,299 +1,296 @@
-diff --git a/NQT/CityApproachProof.lua b/NQT/CityApproachProof.lua
---- a/NQT/CityApproachProof.lua
-+++ b/NQT/CityApproachProof.lua
-@@ -265,5 +265,23 @@
- -- A catalog position is not an interaction floor. This guard remains
- -- independent of whether an approach is currently visible or solvable.
- function AT.IsCityApproachArrivalUnverified(owner)
--    return AT.MatchCityApproachOwner(owner)~=nil
--end
-+    if AT.MatchCityApproachOwner(owner)~=nil then return true end
-+    -- A 2D native pin on positively verified stacked static geometry
-+    -- cannot certify the requested layer; deny arrival but add no route.
-+    -- On an unknown build this imported current geometry is not evidence.
-+    if not supported() or field(owner,"map")~=1457 then return false end
-+    local u,v=field(owner,"x"),field(owner,"y")
-+    if not finite(u) or not finite(v) or u<0 or u>1 or v<0 or v>1 then return false end
-+    local graph=AT.CityApproachProofData
-+    local cells=graph and graph.layeredArrivalCells
-+    if not cells then return false end
-+    local gx=math.floor((XMAX-v*H)/graph.step)
-+    local gy=math.floor((YMAX-u*W)/graph.step)
-+    local runs=cells[gx]
-+    if runs then
-+        for i=1,#runs,2 do
-+            if gy>=runs[i] and gy<=runs[i+1] then return true end
-+        end
-+    end
-+    return false
+diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -768,22 +768,34 @@
+ local function knownNoXP(row)
+     return row.actionable and row.action=="pick_up" and row.xpConfidence=="verified" and row.xp==0
+ end
++-- A zero from the scoped current reward model is a ranking-only exclusion.
++-- The real offer remains available in Browse/explicit review. Never
++-- describe this as a game-reported zero or suppress a reported positive XP.
++function AT.LevelingModelZeroOffer(row)
++    return row.actionable and row.action=="pick_up" and row.xpConfidence=="estimate"
++        and row.xpModelZero==true and row.xp==0
 +end
-diff --git a/NQT/CityApproachProofData.lua b/NQT/CityApproachProofData.lua
---- a/NQT/CityApproachProofData.lua
-+++ b/NQT/CityApproachProofData.lua
-@@ -4,6 +4,96 @@
- local _, AT=...
- AT.CityApproachProofData={
- map=1457,world=1,step=1600/201,version="city-dry-centered-v2",
-+layeredArrivalCells={
-+[1198]={238,238,240,240,243,243,252,252,258,258,260,260,269,272,274,276,278,279,289,289,293,293,297,300,302,303,305,307,311,322,327,327},
-+[1199]={237,237,242,242,244,249,253,256,258,259,267,267,270,270,276,277,279,280,284,285,289,289,291,291,296,299,302,303,305,306,309,324,327,327},
-+[1200]={238,238,244,245,250,250,253,255,267,267,272,273,275,275,277,277,282,285,290,291,296,298,300,301,308,325,335,335},
-+[1201]={237,238,241,241,244,245,247,249,268,270,275,277,281,283,295,301,307,326,328,328,334,336},
-+[1202]={240,242,244,244,247,250,253,253,257,257,259,259,262,262,264,265,268,269,277,278,281,284,289,291,295,298,300,301,306,312,314,315,318,318,321,328,333,334,337,337},
-+[1203]={241,241,246,249,252,253,257,257,259,259,261,261,266,269,276,284,290,291,293,294,296,300,306,327,330,330,332,334},
-+[1204]={245,246,252,252,254,254,257,259,261,261,265,265,268,269,276,277,282,284,286,286,289,293,297,299,305,331,337,338},
-+[1205]={243,244,251,251,255,255,257,259,261,261,263,264,266,266,269,269,277,277,285,288,290,292,297,297,301,328},
-+[1206]={238,239,245,245,251,251,255,255,258,259,263,265,267,268,272,272,277,277,289,290,296,298,301,308,310,323,325,328},
-+[1207]={236,237,240,240,245,245,251,251,254,254,258,258,262,263,267,268,272,273,278,278,286,287,290,291,294,297,301,308,310,323,325,332},
-+[1208]={236,236,240,242,254,255,257,257,262,265,269,270,274,276,278,278,285,288,290,295,301,332,342,342},
-+[1209]={236,236,239,242,254,255,259,259,262,265,269,270,275,275,283,285,288,289,291,293,301,332,344,344,346,346,349,349,351,351},
-+[1210]={236,236,239,241,253,254,262,262,269,270,275,277,282,284,288,289,301,332,351,351},
-+[1211]={236,239,254,255,262,262,264,264,267,267,270,270,281,282,289,290,301,332,337,338,343,345},
-+[1212]={237,238,244,244,252,255,261,261,265,265,268,268,271,271,273,273,281,282,289,290,301,308,310,323,325,332,343,345},
-+[1213]={241,242,250,250,252,253,255,257,261,263,268,273,282,283,287,290,298,308,310,332,336,339,343,343,345,346},
-+[1214]={236,236,252,252,254,254,256,257,259,259,261,263,266,266,269,272,283,284,286,290,297,297,300,332,335,336,343,343,345,346},
-+[1215]={236,236,245,245,247,247,251,252,258,258,260,262,269,269,271,275,284,287,289,291,296,297,302,303,305,328,335,335,341,341,343,343,345,345},
-+[1216]={236,237,240,241,248,251,266,266,269,270,275,275,285,286,290,293,296,299,302,303,306,327,335,335,343,343,346,346},
-+[1217]={236,236,240,244,266,266,270,270,276,276,291,294,296,298,306,313,316,319,321,327,335,336,343,343,346,347},
-+[1218]={236,237,243,244,247,247,249,253,259,261,266,266,276,276,291,295,297,297,307,326,335,339,343,343,345,347},
-+[1219]={237,240,245,245,247,247,250,254,260,262,265,265,276,276,287,289,292,295,307,327,336,337,343,343,345,345,347,347},
-+[1220]={237,241,244,244,257,257,259,260,262,265,270,270,275,275,286,290,294,294,306,330,335,335},
-+[1221]={239,239,256,260,262,262,268,268,270,274,285,291,304,309,311,322,325,328,330,330,344,344},
-+[1222]={238,238,243,243,245,247,255,255,257,257,259,261,270,274,285,292,304,304,306,309,314,320,326,328,345,346},
-+[1223]={237,239,243,244,247,247,254,255,259,259,261,263,267,270,272,277,286,291,307,308,314,320,325,325,344,345,347,347},
-+[1224]={239,239,246,246,249,249,251,251,259,264,269,269,271,272,276,278,287,290,303,303,308,308,314,320,325,326,328,328,344,344,347,347},
-+[1225]={238,238,242,242,244,244,246,246,253,254,257,260,264,264,268,269,271,272,277,278,288,290,308,308,314,319,328,328,336,338,344,344},
-+[1226]={236,237,241,242,244,245,264,265,267,267,269,269,271,272,277,278,284,286,314,319,329,329,335,335,339,340,344,344},
-+[1227]={236,236,241,241,248,251,255,257,259,259,264,268,271,272,277,278,283,287,314,320,328,329,334,335,340,341,346,346},
-+[1228]={242,242,259,259,265,265,271,271,277,278,283,287,314,320,334,334,341,341,344,345,348,348},
-+[1229]={242,242,244,244,248,248,254,255,257,257,264,266,271,274,276,279,285,287,289,290,292,292,316,320,334,334,344,344,348,348},
-+[1230]={248,248,253,253,258,259,264,267,272,283,289,292,316,318,334,334,340,340,344,344,346,346,348,348},
-+[1231]={248,248,252,252,254,255,263,264,266,266,279,286,289,291,294,294,316,318,334,335,340,340,345,345,368,368},
-+[1232]={251,253,258,258,263,265,280,286,289,295,316,318,335,339},
-+[1233]={248,248,250,250,253,253,256,256,258,258,265,265,280,285,292,295,316,318,339,339,345,345,347,347},
-+[1234]={250,251,253,254,257,257,280,285,292,296,316,318,320,321,347,347},
-+[1235]={255,257,265,265,281,281,283,285,292,295,316,318,320,321,345,345},
-+[1236]={248,248,252,252,255,255,257,257,259,259,316,320,322,323},
-+[1237]={247,248,250,251,255,265,280,280,291,296,316,319,323,323,338,341},
-+[1238]={237,237,256,258,260,264,280,284,289,297,302,302,316,320,322,323,337,337,341,341,347,348},
-+[1239]={237,238,256,260,263,265,280,284,289,297,302,304,316,318,321,321,336,336,342,342,345,345,348,348},
-+[1240]={237,238,241,241,243,244,248,250,255,257,259,259,264,264,281,283,285,287,289,296,301,304,309,310,316,318,342,342,347,347},
-+[1241]={237,239,255,255,257,260,262,264,282,290,292,296,303,304,309,310,316,318,336,336,341,343},
-+[1242]={238,238,243,243,245,245,255,255,260,260,262,265,282,290,293,295,310,310,314,314,316,316,318,318,337,338,341,341},
-+[1243]={238,238,243,244,253,255,261,261,265,266,285,289,291,294,313,315,337,340,345,345},
-+[1244]={238,238,242,244,253,255,259,261,266,266,285,287,289,293,314,314,339,340,342,342,345,345},
-+[1245]={239,242,245,247,250,253,260,261,266,267,285,295},
-+[1246]={247,250,261,261,265,265,267,267,285,295,338,338,340,340},
-+[1247]={262,265,285,295,337,340},
-+[1248]={238,239,248,248,253,254,285,310,322,322},
-+[1249]={239,239,248,248,250,254,284,309,322,323,339,339},
-+[1250]={248,250,254,254,284,309,322,323,338,339},
-+[1251]={248,248,285,306},
-+[1252]={248,248,285,295,338,338},
-+[1253]={248,253,285,295,338,339},
-+[1254]={248,253,259,259,263,263,285,295,338,339},
-+[1255]={243,243,248,253,258,258,264,264,285,293},
-+[1256]={236,237,240,243,248,248,256,256,258,259,285,293,296,296,315,315},
-+[1257]={236,237,241,242,247,248,254,258,264,264,286,289,295,297,312,315,339,339,341,342},
-+[1258]={236,236,242,242,247,251,254,255,257,259,264,264,282,289,295,297,300,301,310,311,315,316,339,339,341,343},
-+[1259]={242,242,248,248,250,253,259,263,285,288,300,302,310,310,316,316,342,343},
-+[1260]={242,242,248,248,250,253,255,262,281,283,300,300,310,310,316,316,344,344},
-+[1261]={242,242,250,252,255,255,257,262,271,277,281,284,294,296,305,305,310,310,316,316,344,345},
-+[1262]={240,240,242,244,259,262,271,274,276,284,293,296,300,302,305,306,310,311,316,316,322,324,336,337},
-+[1263]={236,236,239,241,243,249,260,262,271,271,277,283,285,285,292,297,299,299,305,307,311,311,315,316,318,324,334,334,336,337,345,345},
-+[1264]={237,237,240,240,243,243,251,253,255,255,260,263,271,271,277,277,283,286,292,299,301,301,306,306,314,319,321,324,333,333,338,338},
-+[1265]={241,241,243,243,263,263,271,272,277,278,281,286,292,301,303,305,315,321,333,333,338,339,344,344,347,347},
-+[1266]={240,241,244,247,249,251,260,261,265,266,271,272,277,278,280,286,294,305,316,323,325,327,333,333},
-+[1267]={238,239,243,246,251,252,255,256,258,264,266,267,272,272,276,278,280,287,294,297,302,306,316,324,327,327,333,334,338,338,346,347},
-+[1268]={239,239,241,242,246,247,255,256,258,261,263,264,272,276,281,285,303,306,316,327,334,337,344,344,346,347},
-+[1269]={241,242,246,246,249,249,252,252,256,256,261,261,263,269,272,274,277,278,282,284,287,288,302,302,316,318,323,327,346,347},
-+[1270]={240,240,242,242,245,246,249,250,252,252,256,257,262,263,265,269,275,278,285,291,301,307,315,317,324,327,344,344,347,347},
-+[1271]={241,241,245,246,250,250,252,253,257,257,264,264,266,269,274,279,285,293,301,307,315,317,325,327,344,345,347,347},
-+[1272]={239,239,242,242,245,246,252,252,257,257,262,266,268,270,272,272,274,275,278,280,286,293,295,296,301,307,315,316,328,328,344,345,347,347},
-+[1273]={238,238,251,252,254,254,261,261,264,265,267,270,272,272,275,276,278,280,288,297,299,306,311,311,314,317,325,328,343,346},
-+[1274]={237,239,252,252,254,254,257,257,261,263,265,273,275,278,280,281,288,296,299,306,309,309,311,317,321,321,325,325,328,329,336,339,344,345},
-+[1275]={236,236,238,238,253,253,257,257,259,262,265,266,270,274,276,277,280,281,287,296,299,302,305,305,310,313,315,317,320,322,324,325,328,328,335,335,337,337,340,340,343,345},
-+[1276]={236,236,238,238,252,253,256,256,261,261,265,265,270,275,277,281,288,292,295,296,299,302,310,317,320,328,334,334,340,340,343,343,345,347,368,368},
-+[1277]={236,236,238,238,252,253,259,259,263,263,265,265,270,271,273,273,277,280,282,284,287,289,309,317,319,326,334,334,340,340,346,346,368,368},
-+[1278]={239,239,243,243,256,256,259,259,263,265,267,267,270,270,278,279,281,282,284,288,310,311,314,318,320,325,334,334,340,340,343,343,346,346,368,368},
-+[1279]={240,243,256,256,259,260,263,263,265,265,268,268,272,272,278,282,285,287,310,311,314,326,335,335,339,339,342,342},
-+[1280]={241,242,244,244,256,259,263,263,265,269,272,273,278,281,287,288,310,314,317,318,321,325,335,336,338,339,342,342},
-+[1281]={242,243,245,246,258,259,265,271,277,280,287,288,311,314,317,318,320,323,341,342},
-+[1282]={243,243,245,246,259,260,262,264,267,268,270,270,277,277,280,281,287,287,313,320,340,340},
-+[1283]={241,243,245,245,261,262,270,270,277,277,280,281,286,287,301,303,305,306,314,317,319,321,340,340},
-+[1284]={236,237,240,246,263,265,270,271,275,275,281,283,286,286,301,301,306,306,315,316,320,320},
-+[1285]={236,236,240,241,258,258,260,261,265,265,268,268,271,274,281,281,283,283,285,285,301,301,315,315,320,320,326,329,333,333,337,337,340,341},
-+},
- nodes={
- {1235,267,1330,0,{3,209}},
- {1236,266,1330,0,{3,4}},
-diff --git a/NQT/DungeonCatalog.lua b/NQT/DungeonCatalog.lua
---- a/NQT/DungeonCatalog.lua
-+++ b/NQT/DungeonCatalog.lua
-@@ -95,7 +95,7 @@
- -- KroldokQuestEvidence (16842), AlcazQuestEvidence (16620), and
- -- LordaeronQuestEvidence (16611). Exact current category observations
- -- supplement Browse only; no inferred journal or actionable membership.
--local currentBrowseOnly={["sunken temple"]={82081},["dire maul"]={98685,97269},["razorfen downs"]={6522},
-+local currentBrowseOnly={["sunken temple"]={82081},["dire maul"]={98685,97269,5519,7429},["blackrock depths"]={4295},["razorfen downs"]={6522},
-     ["krol'dok stronghold"]={94997,95056},["alcaz prison"]={96369,96379},["ruins of lordaeron"]={97289,97291,97292},
-     ["excavation site: wetlands"]={95663,95737,95810}}
- function AT.GetForeverDungeonBrowseIDs(name)
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -35,13 +35,15 @@
- -- Only the exact, currently visible native log identity and owner may
- -- supply these held metadata; an unheld POI or stale log bit may not.
- function AT.GetCurrentHeldLevelGuideQuestDetail(q)
--    local d=field(AT.ForeverCurrentHeldQuestDetails,q)
--    if not d or not positive(q) or q~=floor(q) or not plausibleQuest(q,field(d,9)) then return end
-+    if not positive(q) or q~=floor(q) then return end
-     local owner,guid=AT.char,safe(UnitGUID,"player")
-     local version,build=safe(GetBuildInfo)
-     local locale=safe(GetLocale)
-+    local d=field((build==71542 or build=="71542") and AT.ForeverCurrentHeldQuestDetails
-+        or (build==71619 or build=="71619") and AT.ForeverCurrentHeldQuestDetails71619,q)
-+    if not d or not plausibleQuest(q,field(d,9)) then return end
-     if not (plain(owner) and type(owner)=="table" and validName(guid)
--        and version=="1.60.1" and (build==71542 or build=="71542")
-+        and version=="1.60.1" and (build==71542 or build=="71542" or build==71619 or build=="71619")
-         and (locale=="enUS" or locale=="enGB") and plain(Q) and type(Q)=="table" and Q==C_QuestLog) then return end
-     local index,info,owns=Q.GetLogIndexForQuestID,Q.GetInfo,Q.IsOnQuest
-     if safe(owns,q)~=true then return end
-@@ -86,16 +88,30 @@
-     [95737]={"Excavation Site: Wetlands","Seeking Caitlin",24,31,16732,81,"ffffffffffffffff"},
-     [95810]={"Excavation Site: Wetlands","Lost Relic Carry",24,31,16732,81,"55155555b1354c4d"},
- }
-+-- Three additional exact current AreaTable dungeon categories, not
-+-- prospective quest membership or new pickup/path authority.
-+local currentDungeonBrowse71619={
-+    [4295]={"Blackrock Depths","Rocknot's Ale",1,1,1584,81,"ffffffffffffffff"},
-+    [5519]={"Dire Maul","The Gordok Ogre Suit",56,60,2557,81,"ffffffffffffffff"},
-+    [7429]={"Dire Maul","Free Knot!",56,60,2557,81,"ffffffffffffffff"},
-+}
- function AT.GetCurrentDungeonBrowseMetadata(q,dungeon)
--    local w=field(currentDungeonBrowse,q)
--    if not w or dungeon~=w[1] then return end
-     local version,build=safe(GetBuildInfo)
-     local locale=safe(GetLocale)
--    if version~="1.60.1" or (build~=71542 and build~="71542")
--        or (locale~="enUS" and locale~="enGB") then return end
--    local d=field(AT.ForeverCurrentHeldQuestDetails,q)
--        or field(field(AT.NQTDB,"NativeQuestDetails"),q)
--        or field(AT.ForeverLevelGuideQuests,q)
-+    local w=field(currentDungeonBrowse,q)
-+        or (build==71619 or build=="71619") and field(currentDungeonBrowse71619,q)
-+    if not w or dungeon~=w[1] then return end
-+    if version~="1.60.1" or (locale~="enUS" and locale~="enGB") then return end
-+    local d
-+    if build==71542 or build=="71542" then
-+        d=field(AT.ForeverCurrentHeldQuestDetails,q)
-+            or field(field(AT.NQTDB,"NativeQuestDetails"),q)
-+            or field(AT.ForeverLevelGuideQuests,q)
-+    elseif build==71619 or build=="71619" then
-+        -- Only a witnessed current row that corroborates the known dungeon
-+        -- category. This is Browse metadata, not planner/pickup admission.
-+        d=field(AT.ForeverCurrentHeldQuestDetails71619,q)
-+    else return end
-     if field(d,9)==w[2] and field(d,1)==w[3] and field(d,2)==w[4]
-         and field(d,3)==w[5] and field(d,4)==w[6] and field(d,5)==w[7]
-         and (not field(AT.QuestSearchCurrent71542,q)
-@@ -1556,7 +1572,7 @@
-     -- but may lack a complete objective mix and payout evidence. Do
-     -- not extrapolate a peer reward from that partial record. A native
-     -- positive character-specific reward may still rank the real hold.
--    if data and rawequal(data,field(AT.ForeverCurrentHeldQuestDetails,q)) and not positive(apiXP) then
-+    if data and (rawequal(data,field(AT.ForeverCurrentHeldQuestDetails,q)) or rawequal(data,field(AT.ForeverCurrentHeldQuestDetails71619,q))) and not positive(apiXP) then
-         relative=0
-     end
-     -- The first-time quest with the same name (#1707) still gives XP.
-@@ -9914,6 +9930,13 @@
-     end
-     local name=item and objectiveItemName(item)
-     if validName(name) then return ("%s: %d/%d"):format(name,have,need),item end
-+    -- Cold item cache must not silently lose an otherwise exact live
-+    -- objective from this current held-only record. A numeric label is
-+    -- honest until the requested native item name arrives.
-+    local witness=item and AT.GetCurrentHeldLevelGuideQuestDetail(qid)
-+    if witness and rawequal(witness,field(AT.ForeverCurrentHeldQuestDetails71619,qid)) then
-+        return ("Item #%d: %d/%d"):format(item,have,need),item
-+    end
++function AT.LevelingNoRankXP(row)
++    return knownNoXP(row) or AT.LevelingModelZeroOffer(row)
++end
+ -- A genuine offer can still be a poor Auto plan for the player's chosen
+ -- party. Keep the offer and its XP in Browse, but don't give travel advice
+ -- when every possibly paying offer was already deferred for this party.
+ function AT.LevelingPartyDeferredArea(area)
+     return area and area.prospects and type(area.preferredCount)=="number"
+-        and area.confirmed>(area.pickupZero or 0) and area.preferredCount<=(area.preferredZero or 0)
++        and area.confirmed>(area.pickupZero or 0)+(area.pickupModelZero or 0)
++        and area.preferredCount<=(area.preferredZero or 0)+(area.preferredModelZero or 0)
  end
- 
- local function heldMonsterProgressText(qid,o,catalog)
-@@ -10449,7 +10472,7 @@
-                 name=objectiveItemName(id)
+ -- Share only the live-plan eligibility boundary between Main's compare
+ -- card and Top 10. Scout and party-deferred rows remain open as previews.
+ function AT.HasLiveLevelingZonePlan(area)
+-    return area and area.confirmed>(area.pickupZero or 0) and not AT.LevelingPartyDeferredArea(area)
++    return area and area.confirmed>(area.pickupZero or 0)+(area.pickupModelZero or 0)
++        and not AT.LevelingPartyDeferredArea(area)
+ end
+ local function expeditionEvidence(area)
+-    local e={offers=0,known=0,unknown=0,zero=0,verified=0,estimated=0,first=0,second=0,third=0}
++    local e={offers=0,known=0,unknown=0,zero=0,modelZero=0,verified=0,estimated=0,first=0,second=0,third=0}
+     for _,row in ipairs(area.rows) do
+-        if row.actionable and row.action=="pick_up" and not row.partyDeferred and not knownNoXP(row) then
++        if row.actionable and row.action=="pick_up" and not row.partyDeferred and not AT.LevelingNoRankXP(row) then
+             e.offers=e.offers+1
+             if row.xpConfidence=="verified" and (id(row.xp) or row.xp==0) then
+                 e.known=e.known+1;e.verified=e.verified+row.xp
+@@ -796,7 +808,10 @@
+                 elseif q>e.second then e.second,e.third=q,e.second
+                 elseif q>e.third then e.third=q end
              end
-             local line
--            if rawequal(row,field(AT.ForeverCurrentHeldQuestDetails,qid)) then
-+            if (rawequal(row,field(AT.ForeverCurrentHeldQuestDetails,qid)) or rawequal(row,field(AT.ForeverCurrentHeldQuestDetails71619,qid))) then
-                 -- Exact item requirement, not a claim of zero progress.
-                 line=("%s ×%d (progress unavailable)"):format(validName(name) and name or ("Item #%d"):format(id),n)
-             else
-diff --git a/NQT/LevelGuideData.lua b/NQT/LevelGuideData.lua
---- a/NQT/LevelGuideData.lua
-+++ b/NQT/LevelGuideData.lua
-@@ -6129,3 +6129,59 @@
-    return (AT.EstimateLevelGuideQuestReward71542(id,level,title,questLevel))
-   end
+-        elseif knownNoXP(row) and not row.partyDeferred then e.zero=e.zero+1 end
++        elseif AT.LevelingNoRankXP(row) and not row.partyDeferred then
++            e.zero=e.zero+1
++            if AT.LevelingModelZeroOffer(row) then e.modelZero=e.modelZero+1 end
++        end
+     end
+     return e
  end
-+
-+-- Separate current-build native-held metadata. Efficient Games CC BY 4.0.
-+-- https://github.com/JIVESCORP/eg-link-output-wowf/blob/ae3e0bd6a490924fc550dc2e6e4ec3224945d630/data/wowf/1.60.1.71619/quests.enUS.json
-+-- Git blob b568b4e5dc087055aeacd01fd5c19446f303ce61; Dec23 2026.
-+-- A published row is not proof of acceptance, availability or a route.
-+-- Exact indexed native held identity is mandatory; no prospective imports.
-+-- Preserve authored Barrens correction for #100363, as prior build.
-+AT.ForeverCurrentHeldQuestDetails71619={
-+ [4295]={1,1,1584,81,"ffffffffffffffff",0,1.0,0,"Rocknot's Ale",{{2,11325,2}}},
-+ [5063]={57,60,618,1,"ffffffffffffffff",0,1.0,0,"Cap of the Scarlet Savant",{{2,12731,1},{2,12735,5},{2,12363,8},{2,12734,5},{3,0,500000}}},
-+ [5067]={57,60,618,1,"ffffffffffffffff",0,1.0,0,"Leggings of Arcana",{{2,12731,1},{2,12735,5},{2,12360,5},{2,12736,5},{3,0,500000}}},
-+ [5068]={57,60,618,1,"ffffffffffffffff",0,1.0,0,"Breastplate of Bloodthirst",{{2,12731,1},{2,12735,10},{2,12360,5},{2,12753,5},{3,0,500000}}},
-+ [5227]={50,58,28,0,"ffffffffffffffff",1,1.0,0,"Gahrron's Withering Cauldron",{{2,13320,1},{2,13354,4},{2,14047,4}}},
-+ [5519]={56,60,2557,81,"ffffffffffffffff",0,1.0,0,"The Gordok Ogre Suit",{{2,14048,4},{2,8170,8},{2,14341,2},{2,18240,1}}},
-+ [7061]={10,60,0,0,"ffffffffffffffff",1,1.0,0,"The Feast of Winter Veil",{{2,17735,1}}},
-+ [7429]={56,60,2557,81,"ffffffffffffffff",1,1.0,0,"Free Knot!",{{2,18250,1}}},
-+ [8122]={50,60,3358,41,"ffffffffffffffff",7,1.0,0,"Take Five Bases",{}},
-+ [8376]={58,60,1377,62,"ffffffffffffffff",5,1.0,0,"Armaments of War",{}},
-+ [8377]={58,60,1377,62,"ffffffffffffffff",5,1.0,0,"Armaments of War",{}},
-+ [8378]={58,60,1377,62,"ffffffffffffffff",5,1.0,0,"Armaments of War",{}},
-+ [8484]={45,60,1769,0,"55155555b1354c4d",7,1.0,0,"The Brokering of Peace",{{2,21155,1},{3,0,42000}}},
-+ [9002]={58,60,1537,81,"55155555b1354c4d",2,2.0,0,"Saving the Best for Last",{{2,16727,1},{2,16726,1}}},
-+ [9010]={58,60,1637,81,"aa2aaaaa4e0ab3b2",2,2.0,0,"Saving the Best for Last",{{2,16707,1},{2,16721,1}}},
-+ [9014]={58,60,1637,81,"aa2aaaaa4e0ab3b2",2,2.0,0,"Saving the Best for Last",{{2,16686,1},{2,16688,1}}},
-+ [9123]={60,60,139,0,"ffffffffffffffff",0,1.0,0,"The Dread Citadel - Naxxramas",{{3,0,42000}}},
-+ [9259]={30,60,33,0,"ffffffffffffffff",0,1.0,0,"Traitor to the Bloodsail",{{2,4306,40},{2,2604,4}}},
-+ [9266]={40,60,33,0,"ffffffffffffffff",0,1.0,0,"Making Amends",{{2,14047,40},{2,3857,4}}},
-+ [84196]={58,60,1537,81,"55155555b1354c4d",2,2.0,0,"Saving the Best for Last",{{2,16677,1},{2,16674,1}}},
-+ [84551]={54,60,2557,81,"ffffffffffffffff",5,1.0,0,"The Light and How To Swing It",{{2,228690,1}}},
-+ [93162]={40,50,51,0,"ffffffffffffffff",0,1.0,0,"Head of the Obliterator",{{2,221257,1},{2,221256,1},{2,221259,1},{2,221258,1}}},
-+ [94399]={58,60,490,0,"aa2aaaaa4e0ab3b2",0,1.0,0,"Ravasaur Provisions",{{2,264360,5},{2,264361,5}}},
-+ [96266]={60,60,618,0,"ffffffffffffffff",5,1.0,0,"Secret of the Barrow Deeps",{{2,12360,2},{2,16203,1},{2,277153,1}}},
-+ [96344]={60,60,616,0,"ffffffffffffffff",0,1.0,0,"Friendly Advice",{}},
-+ [96351]={60,60,616,0,"ffffffffffffffff",0,1.0,0,"Skill Issue",{{3,0,1}}},
-+ [96404]={60,60,616,0,"ffffffffffffffff",0,1.0,0,"A Useful Concoction",{}},
-+ [96414]={60,60,616,0,"ffffffffffffffff",0,1.0,0,"Choice Ammunition",{}},
-+ [96601]={54,54,0,0,"ffffffffffffffff",1,1.0,0,"CLUCK! CLUCK!",{{2,274958,1}}},
-+ [96915]={60,60,3358,0,"ffffffffffffffff",0,1.0,0,"Field of Honor: Week 4",{{3,0,1}}},
-+ [96917]={60,60,16606,0,"ffffffffffffffff",0,1.0,0,"Field of Honor: Week 6",{{3,0,1}}},
-+ [96918]={60,60,16606,0,"ffffffffffffffff",0,1.0,0,"Field of Honor: Week 7",{{3,0,1}}},
-+ [97235]={60,60,618,0,"ffffffffffffffff",0,1.0,0,"A Ring of Gems",{{2,12655,8}}},
-+ [97267]={60,60,16871,0,"ffffffffffffffff",0,1.0,0,"Unsullied Owl Statuette",{{2,275985,1}}},
-+ [98685]={54,60,2557,81,"ffffffffffffffff",2,2.0,0,"Libram of Binding",{{2,282712,1},{2,18335,1},{2,14344,2},{2,12363,1}}},
-+ [98898]={40,49,16606,41,"ffffffffffffffff",0,1.0,0,"Darkspear Islands Clash",{{2,274895,3}}},
-+ [98900]={50,59,16606,41,"ffffffffffffffff",0,1.0,0,"Darkspear Islands Clash",{{2,274895,3}}},
-+ [98902]={60,60,16606,41,"ffffffffffffffff",3,1.0,0,"Darkspear Islands Clash",{{2,274895,3}}},
-+ [98969]={60,60,616,0,"ffffffffffffffff",0,1.0,0,"The Eyes of the Spire",{{2,279033,1},{2,285808,1},{2,285868,1}}},
-+ [98970]={60,60,616,0,"ffffffffffffffff",0,1.0,0,"The Eyes of the Spire",{{2,285808,1},{2,285868,1},{2,279031,1}}},
-+ [98981]={60,60,616,0,"ffffffffffffffff",0,1.0,0,"The Weight of the World",{{2,279030,1},{2,285872,1},{2,285873,1}}},
-+ [99015]={60,60,616,0,"ffffffffffffffff",0,1.0,0,"Blood Pact",{{2,279036,1},{2,285949,1}}},
-+ [99019]={60,60,616,0,"ffffffffffffffff",0,1.0,0,"Heart of Flesh, Heart of Stone",{{2,279026,1},{2,285951,1},{2,285952,1}}},
-+ [99027]={60,60,616,0,"ffffffffffffffff",0,1.0,0,"A Kingly Tribute",{{2,279039,1},{2,285953,1}}},
-+ [99036]={60,60,616,0,"ffffffffffffffff",0,1.0,0,"The Path of Frost",{{2,279042,1},{2,285960,1},{2,285962,1}}},
-+ [100361]={10,60,17,0,"aa2aaaaa4e0ab3b2",0,1.0,0,"You're Hired!",{{3,0,3}}},
-+ [100363]={10,60,17,0,"aa2aaaaa4e0ab3b2",0,1.0,0,"Special Deliveries",{{3,0,3}}},
-+}
+@@ -834,6 +849,7 @@
+         picked.area.offerComparison={otherName=first.area.name,otherId=first.area.id,
+             confirmed=best.offers,comparedConfirmed=reference.offers,unknown=best.unknown,comparedUnknown=reference.unknown,
+             excludesZero=best.zero>0 or reference.zero>0,
++            excludesEstimatedZero=best.modelZero>0 or reference.modelZero>0,
+             verifiedXP=best.verified,comparedVerifiedXP=reference.verified,
+             estimatedXP=best.estimated,comparedEstimatedXP=reference.estimated}
+     end
+@@ -3102,15 +3118,19 @@
+ end
+ local function prospectEvidence(area)
+     return area.confirmed or 0, area.verified or 0, area.pickupEstimated or 0,
+-        area.pickupUnknown or 0, area.leads or 0, area.pickupZero or 0
++        math.max(0,(area.pickupUnknown or 0)-(area.pickupModelZero or 0)),
++        area.leads or 0, area.pickupZero or 0,area.pickupModelZero or 0
+ end
+ -- This is the same party-compatible XP set that can earn a Top 10
+ -- live rank. Keep separately offered group, zero-XP, and fee/reputation
+ -- rows available in the explicit zone preview, not in its plan totals.
+ function AT.GetLevelingPartyPlanEvidence(a)
+-    local preferred,zero=a.preferredCount or 0,a.preferredZero or 0
+-    return math.max(0,preferred-zero),a.preferredVerified or 0,a.preferredEstimated or 0,
+-        a.preferredUnknown or 0,math.max(0,(a.confirmed or 0)-preferred),zero
++    local preferred,zero,modelZero=a.preferredCount or 0,a.preferredZero or 0,a.preferredModelZero or 0
++    -- Internal unknown counts intentionally include nominal-zero offers so
++    -- exact native payout gates fail closed. The displayed XP plan uses
++    -- the same nonzero/unknown set as RankJourneyLevelingZones instead.
++    return math.max(0,preferred-zero-modelZero),a.preferredVerified or 0,a.preferredEstimated or 0,
++        math.max(0,(a.preferredUnknown or 0)-modelZero),math.max(0,(a.confirmed or 0)-preferred),zero,modelZero
+ end
+ -- Top 10 reference lens only. The prospect census has already excluded
+ -- held, hidden, completed, wrong-faction, ineligible and locked starts.
+@@ -3327,11 +3347,11 @@
+     local bName=compared and safeTitle(compared.name) or otherLocal and safeTitle(snapshot.currentPlaceName)
+     if not aName then return end
+     local function section(a,name,localComparison)
+-        local starts,reported,estimate,unknown,group,zero=AT.GetLevelingPartyPlanEvidence(a or {})
++        local starts,reported,estimate,unknown,group,zero,modelZero=AT.GetLevelingPartyPlanEvidence(a or {})
+         local exclusions=localComparison and snapshot.levelingLocalExclusions
+         local catalog=view and a and a.prospects and a.confirmed==0 and view:CatalogStats(a,snapshot)
+         return {name=name,confirmed=starts,group=group,
+-            reported=reported,estimated=estimate,unknown=unknown,zero=zero,scouts=catalog and catalog.starts or a and a.leads or 0,
++            reported=reported,estimated=estimate,unknown=unknown,zero=zero,modelZero=modelZero,scouts=catalog and catalog.starts or a and a.leads or 0,
+             reputation=a and a.reputationStarts or 0,fees=a and a.feeStarts or 0,
+             paid=exclusions and exclusions.paid or 0,active=exclusions and exclusions.active or 0}
+     end
+@@ -3356,6 +3376,7 @@
+ local function receiptScope(s)
+     local parts={("%d plan starts"):format(s.confirmed)}
+     if s.group>0 then parts[#parts+1]=("%d group offers outside plan"):format(s.group) end
++    if (s.modelZero or 0)>0 then parts[#parts+1]=("%d offers estimated 0 XP (review only)"):format(s.modelZero) end
+     if s.reputation>0 then parts[#parts+1]=("%d offered with reputation needed for XP"):format(s.reputation) end
+     if (s.fees or 0)>0 then parts[#parts+1]=("%d offered with coins needed for XP"):format(s.fees) end
+     if s.scouts>0 then parts[#parts+1]=("%d unconfirmed leads"):format(s.scouts) end
+@@ -3565,13 +3586,13 @@
+     return projection and (unknown>0 and projection.." from listed XP" or projection)
+ end
+ local function prospectPreview(area,level,top,comparison)
+-    local count,reported,estimated,unknown,scouts,zero=prospectEvidence(area)
++    local count,reported,estimated,unknown,scouts,zero,modelZero=prospectEvidence(area)
+     local parts,partyPlan
+     if top and (area.preferredCount or count)<count then
+         -- Keep the group offers inspectable below. This heading's XP
+         -- and level estimate describe only the same set as the zone rank.
+         local groups
+-        count,reported,estimated,unknown,groups,zero=AT.GetLevelingPartyPlanEvidence(area)
++        count,reported,estimated,unknown,groups,zero,modelZero=AT.GetLevelingPartyPlanEvidence(area)
+         parts={("%d in party plan"):format(count),("%d group not counted"):format(groups)}
+         partyPlan=true
+     else
+@@ -3582,6 +3603,7 @@
+     if (area.feeStarts or 0)>0 then parts[#parts+1]=("%d require coins before payout"):format(area.feeStarts) end
+     if reported>0 or zero>0 then parts[#parts+1]=rewardNumber(reported).." reported XP" end
+     if estimated>0 then parts[#parts+1]=rewardNumber(estimated).." estimated XP" end
++    if modelZero>0 then parts[#parts+1]=modelZero.." offers estimated 0 XP" end
+     if unknown>0 then parts[#parts+1]=unknown.." rewards unknown" end
+     if partyPlan then parts[#parts+1]=prospectProgress(area,level,true) end
+     if top then
+@@ -4261,7 +4283,8 @@
+     local group,total={},1
+     for offset=1,#plan.entries-1 do
+         local e=plan.entries[(active.ordinal-1+offset)%#plan.entries+1]
+-        if sameContact(contact,previewOnly and e.previewContact or e.contact) and pickupCompatible(active.item,e.item) then
++        if not AT.LevelingModelZeroOffer(active.item) and not AT.LevelingModelZeroOffer(e.item)
++            and sameContact(contact,previewOnly and e.previewContact or e.contact) and pickupCompatible(active.item,e.item) then
+             local compatible=true
+             for _,other in ipairs(group) do
+                 if not pickupCompatible(other.item,e.item) then compatible=false;break end
+@@ -5004,7 +5027,7 @@
+     end
+     local xpAlternative
+     for _,item in ipairs(area.rows) do
+-        if item.actionable and not item.partyDeferred and not knownNoXP(item) then xpAlternative=true;break end
++        if item.actionable and not item.partyDeferred and not AT.LevelingNoRankXP(item) then xpAlternative=true;break end
+     end
+     -- A recorded prerequisite is not a stop after an unrelated live
+     -- pickup. Remove reviewed exclusions before building camps so they
+@@ -5063,7 +5086,7 @@
+     local function priority(e)
+         -- An open rewardless conversation cannot displace a compatible
+         -- XP-oriented pickup. Keep it in the itinerary and manual preview.
+-        if xpAlternative and knownNoXP(e.item) then return 5 end
++        if xpAlternative and AT.LevelingNoRankXP(e.item) then return 5 end
+         return (e.item.materialsFirst and 1.30 or 0)+(e.item.laterDelivery and -1.20 or 0)
+             +(e.item.actionable and (e.item.partyDeferred and 4 or 8) or e.item.projected and 3 or 0)
+             +(canPick and e.directActor and not e.item.partyDeferred and 4 or 0)
+@@ -7558,10 +7581,10 @@
+     end
+     local fmt=rewardNumber
+     local function reward(a,preview)
+-        local confirmed,reported,estimated,unknown,_,zero
+-        if preview then confirmed,reported,estimated,unknown,_,zero=prospectEvidence(a)
+-        else confirmed,reported,estimated,unknown=AT.GetLevelingPartyPlanEvidence(a) end
+-        if confirmed==0 then return "No confirmed rewards" end
++        local confirmed,reported,estimated,unknown,_,zero,modelZero
++        if preview then confirmed,reported,estimated,unknown,_,zero,modelZero=prospectEvidence(a)
++        else confirmed,reported,estimated,unknown,_,zero,modelZero=AT.GetLevelingPartyPlanEvidence(a) end
++        if confirmed==0 then return modelZero>0 and "0 XP estimated" or "No confirmed rewards" end
+         if reported>0 or zero and zero>0 then return fmt(reported).." verified XP" end
+         if estimated>0 then return "No game-reported XP" end
+         return unknown>0 and "XP not reported" or "No game-reported XP"
+@@ -7570,11 +7593,12 @@
+         local a=self.area
+         if not a or not self:IsShown() then return end
+         local preview=self.preview or self.followHere
+-        local _,_,estimated,unknown
+-        if preview then _,_,estimated,unknown=prospectEvidence(a)
+-        else _,_,estimated,unknown=AT.GetLevelingPartyPlanEvidence(a) end
++        local _,_,estimated,unknown,_,_,modelZero
++        if preview then _,_,estimated,unknown,_,_,modelZero=prospectEvidence(a)
++        else _,_,estimated,unknown,_,_,modelZero=AT.GetLevelingPartyPlanEvidence(a) end
+         local info={}
+         if estimated>0 then info[#info+1]=fmt(estimated).." est. XP" end
++        if modelZero>0 then info[#info+1]=modelZero.." at ~0 XP" end
+         if unknown>0 then info[#info+1]=unknown.." unknown" end
+         self.estimate:SetText(#info>0 and table.concat(info," / ") or "")
+         local projection=prospectProgress(a,w.result.level,not preview)
+@@ -7735,7 +7759,7 @@
+             and item.actionable and item.action=="pick_up"
+         local bandText=id(a.lo) and id(a.hi) and ("  /  Lv %d-%d"):format(a.lo,a.hi) or ""
+         local scope=self.chosen and self.chosen.id==a.id and self.chosen.scope
+-        local mode=item.fee and "FEE PREVIEW" or a.confirmed==0 and "SCOUT PREVIEW" or self.preview and "PREVIEW" or self.followHere and "LOCAL"
++        local mode=item.fee and "FEE PREVIEW" or AT.LevelingModelZeroOffer(item) and "OFFER REVIEW" or a.confirmed==0 and "SCOUT PREVIEW" or self.preview and "PREVIEW" or self.followHere and "LOCAL"
+             or scope=="quick_level" and "NEXT LEVEL PLAN" or scope=="sustained" and "SUSTAINED PLAN"
+             or self.chosen and self.chosen.id==a.id and "USING PLAN" or (coldRemote or checkedRemote) and "PICKUP OPTION" or "RECOMMENDED"
+         label(self.rank,self,60,8,split-76,16,mode..(rank>0 and a.confirmed>0 and "   #"..rank or "")..bandText)
+@@ -7880,9 +7904,9 @@
+         local heldTitle,heldPhase
+         if cap and cap>0 and not alternate then heldTitle,heldPhase=self:HeldChapterForeground(a,item,deliberate) end
+         local text=heldTitle or cap==0 and "Free a quest slot first" or not cap and "Check quest-log space"
+-            or (item.fee and "Review " or item.partyDeferred and "Review " or item.actionable and "Pick up " or "Unconfirmed: ")..item.name
++            or ((item.fee or item.partyDeferred or AT.LevelingModelZeroOffer(item)) and "Review " or item.actionable and "Pick up " or "Unconfirmed: ")..item.name
+         label(self.flag,self,x,top,r-112,16,heldTitle and "FOLLOWING CHAPTER" or (self.roadbook and (self.roadbook.retry and "PICK UP AGAIN" or "NEXT CONTACT")
+-            or item.fee and "COINS NEEDED" or item.partyDeferred and "GROUP OFFER"
++            or item.fee and "COINS NEEDED" or AT.LevelingModelZeroOffer(item) and "0 XP ESTIMATE" or item.partyDeferred and "GROUP OFFER"
+             or direct and e==direct and "AT THIS NPC" or self.focus and "STEP PREVIEW"
+             or e.directActor and "AT THIS NPC" or at and "START HERE" or item.actionable and "ON ARRIVAL" or "SCOUTING LEG")..
+             (item.chain and "   /   FOLLOW-UP" or ""))
+@@ -7917,7 +7941,7 @@
+         end
+         local details=(not cap or cap==0) and (item.name.."  /  "..actor) or actor
+         label(self.contact,self,x,headline+48,r,33,heldTitle and (heldPhase.."\nOptional pickup: "..item.name) or details)
+-        local xp=item.actionable and (item.xp>0 or item.xpConfidence=="verified")
++        local xp=item.actionable and (item.xp>0 or item.xpConfidence=="verified" or AT.LevelingModelZeroOffer(item))
+             and ("   /   "..fmt(item.xp)..(item.xpConfidence=="verified" and " XP" or " est. XP")) or ""
+         local sole=plan.singleReward and plan.singleReward.questID==item.id and not (self.preview
+             or self.followHere or self.focus or self.roadbook) and plan.singleReward
+@@ -15750,14 +15774,15 @@
+         local order=expedition(frame,a,snapshot,contacts,capacity,origin,skipScoutPreview)
+         local courseFirst,coursePeers,courseContact=AT.GetLevelingRankedCourseEntries(a,order,capacity)
+         local first=courseFirst or order.entries[1]
+-        local starts,reported,estimated,unknown,groups,zero=AT.GetLevelingPartyPlanEvidence(a)
++        local starts,reported,estimated,unknown,groups,zero,modelZero=AT.GetLevelingPartyPlanEvidence(a)
+         local canChoose=playerLocation and capacity and capacity>0 and starts>0
+-            and first and first.item.actionable and not first.item.partyDeferred and not knownNoXP(first.item)
++            and first and first.item.actionable and not first.item.partyDeferred and not AT.LevelingNoRankXP(first.item)
+         local blocks={}
+         if not playerLocation then blocks[1]="Waiting for your character's location."
+         elseif first and first.item.fee then blocks[1]="Offer confirmed. "..AT.LevelingForecastFeeText(first.item.fee)
+         elseif a.confirmed==0 then blocks[1]="Scouting only. No offer is confirmed."
+         elseif starts==0 and groups>0 then blocks[1]="Check suggested party size before starting the group quests."
++        elseif starts==0 and modelZero>0 then blocks[1]="Offers estimated at 0 XP. Review their details or possible follow-ups; not an XP plan."
+         elseif starts==0 then blocks[1]="No XP-bearing or unknown-reward starts for this plan."
+         elseif capacity==0 then blocks[1]="Free a quest log slot before accepting."
+         elseif not capacity then blocks[1]="Quest log capacity is not reported." end
+@@ -15781,7 +15806,7 @@
+                     title=names and ("%d quests with %s"):format(#names,actor) or e.item.name,
+                     detail=detail,actor=actor or e.item.giver,questID=e.item.id,mapID=e.map,x=e.x,y=e.y,
+                     routeEvidence=e.x and e.item.actionable and "scene" or "unknown",
+-                    actionable=e.item.actionable and not e.item.partyDeferred and not knownNoXP(e.item) or false}
++                    actionable=e.item.actionable and not e.item.partyDeferred and not AT.LevelingNoRankXP(e.item) or false}
+             end
+             local excluded={[first.item.id]=true}
+             local buddies,contact,oneSlotYield
+@@ -15955,7 +15980,8 @@
+             stopOrder=stopOrder,compactSteps=compactSteps,sequentialStep=stopOrder and sequentialStep or nil,oneQuest=oneQuest,
+             disposition=canChoose and "actionable" or "preview",steps=take,blockers=blocks,
+             evidence={available=starts,reportedXP=reported,estimatedXP=estimated,
+-                unknownRewards=unknown,scouts=order.scouts,groupOffers=groups,knownZeroOffers=zero},
++                unknownRewards=unknown,scouts=order.scouts,groupOffers=groups,knownZeroOffers=zero,
++                reportedZeroRewards=zero,estimatedZeroOffers=modelZero},
+             token={snapshot=snapshot,owner=AT.char,character=characterKey(),faction=read(UnitFactionGroup,"player"),
+                 area=a,step=first and first.item}}
+     end
+@@ -16845,7 +16871,8 @@
+         local r=zones and zones[1] and zones[1].offerComparison
+         if not d.reason and not dungeonPlan and r and d.winner and id(r.confirmed)
+             and type(r.comparedConfirmed)=="number" and safeTitle(r.otherName) then
+-            d.reason=(r.excludesZero and "%d XP prospects vs %d in %s. Known zero XP excluded."
++            d.reason=(r.excludesEstimatedZero and "%d XP prospects vs %d in %s. Reported or estimated zero XP excluded."
++                or r.excludesZero and "%d XP prospects vs %d in %s. Known zero XP excluded."
+                 or "%d confirmed offers vs %d in %s. Unknown XP stays separate.")
+                 :format(r.confirmed,r.comparedConfirmed,r.otherName)
+         end
+diff --git a/NQT/LevelGuidePlanBoard.lua b/NQT/LevelGuidePlanBoard.lua
+--- a/NQT/LevelGuidePlanBoard.lua
++++ b/NQT/LevelGuidePlanBoard.lua
+@@ -127,7 +127,7 @@
+ end
+ local function labels(e,dungeon)
+     local a,r,s,u,l=int(e.available),int(e.reportedXP),int(e.estimatedXP),int(e.unknownRewards),int(e.scouts)
+-    local z=int(e.reportedZeroRewards)
++    local z,m=int(e.reportedZeroRewards),int(e.estimatedZeroOffers)
+     if dungeon and e.dungeonOffers and e.dungeonOffers>=a then
+         local scope=("%d at this stop"):format(a)
+         if e.dungeonOffers>a then scope=scope..(" / %d dungeon-wide"):format(e.dungeonOffers) end
+@@ -138,9 +138,10 @@
+     end
+     return dungeon and (a==1 and "1 eligible pickup" or a.." eligible pickups")
+         or (a==1 and "1 available quest" or a.." available quests"),
+-        ("Reported %s  /  Est. %s XP"):format((r>0 or z>0) and numbers(r) or "—",s>0 and numbers(s) or "—"),
++        ("Reported %s  /  Est. %s XP"):format((r>0 or z>0) and numbers(r) or "—",(s>0 or m>0) and numbers(s) or "—"),
+         (dungeon and "Payout after quest completion"
+-            or (u.." unknown "..(u==1 and "reward" or "rewards"))..(l>0 and ("  /  %d scouts"):format(l) or ""))
++            or (u.." unknown "..(u==1 and "reward" or "rewards"))..(m>0 and ("  /  %d at ~0 XP"):format(m) or "")
++                ..(l>0 and ("  /  %d scouts"):format(l) or ""))
+ end
+ local function sortedDecision(d)
+     local out={}
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -301,19 +298,210 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2296
-+## Version: 1.5.2297
+-## Version: 1.5.2297
++## Version: 1.5.2298
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/RouteData.Notice.md b/NQT/RouteData.Notice.md
---- a/NQT/RouteData.Notice.md
-+++ b/NQT/RouteData.Notice.md
-@@ -152,3 +152,7 @@
- withdraw the display. Unsupported trainer floors, including Darnassus
- Druid trainers, retain destination-only pins. No actual game-client
- testing or full city-coverage claim.
+diff --git a/NQT/NQTDBWalking.lua b/NQT/NQTDBWalking.lua
+--- a/NQT/NQTDBWalking.lua
++++ b/NQT/NQTDBWalking.lua
+@@ -14428,6 +14428,53 @@
+     if check() then return check end
+ end
+ 
 +
-+### Darnassus layered endpoint exclusion
++-- Deny a current ordinary waypoint arrival on positively contradictory
++-- body height. Only the admitted signed dry cell and exact native
++-- position count; no route or arrival authority is created.
++function AT.IsCurrentDryWaypointHeightContradicted(point)
++    local version,build=call(GetBuildInfo)
++    if (issecretvalue and (issecretvalue(version) or issecretvalue(build)))
++        or version~="1.60.1" or not (build=="71542" or build==71542 or build=="71619" or build==71619) then return false end
++    if (issecretvalue and issecretvalue(point)) or type(point)~="table"
++        or not finite(point.map) or not finite(point.x) or not finite(point.y)
++        or point.x<0 or point.x>1 or point.y<0 or point.y>1 then return false end
++    local D=eligible(point)
++    if not (D and D.navigationBuild==71542 and D.endpointFlags2 and D.cells==67) then return false end
++    local maps,atlas,body=C_Map,AT.NQTDB,UnitPosition
++    local forward,inverse,position,best,info=maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos,
++        maps.GetPlayerMapPosition,maps.GetBestMapForUnit,maps.GetMapInfo
++    local raw=call(best,"player")
++    if not finite(raw) or raw~=point.map then return false end
++    local world,x,y=project(point)
++    local px,py,z,pw=call(body,"player")
++    if not (finite(world) and world==D.world and finite(pw) and pw==world
++        and finite(x) and finite(y) and finite(px) and finite(py) and finite(z)
++        and (px~=0 or py~=0) and (px-x)^2+(py-y)^2<=8^2) then return false end
++    local pos=call(position,raw,"player")
++    if (issecretvalue and issecretvalue(pos)) or not pos then return false end
++    local u,v=call(pos.GetXY,pos)
++    if not (finite(u) and finite(v) and u>=0 and u<=1 and v>=0 and v<=1 and (u~=0 or v~=0)) then return false end
++    local origin={map=raw,x=u,y=v}
++    local w,a,b=project(origin)
++    if w~=world or not finite(a) or not finite(b) or (a-px)^2+(b-py)^2>.20^2 then return false end
++    -- transform verifies the exact forward/inverse map identity and
++    -- current chart, without granting a connection from either point.
++    local X,Y=transform(D,point,false)
++    local U,V=transform(D,origin,false,true)
++    if not (finite(X) and finite(Y) and U==X and V==Y) then return false end
++    local mask,h,layered,narrow=bits(D,X,Y)
++    if not (finite(mask) and mask>0 and finite(h) and not layered and not narrow and abs(z-h)>4) then return false end
++    local A,B,Z,W=call(body,"player")
++    local live=call(best,"player")
++    return rawequal(C_Map,maps) and rawequal(AT.NQTDB,atlas) and rawequal(UnitPosition,body)
++        and rawequal(maps.GetWorldPosFromMapPos,forward) and rawequal(maps.GetMapPosFromWorldPos,inverse)
++        and rawequal(maps.GetPlayerMapPosition,position) and rawequal(maps.GetBestMapForUnit,best)
++        and rawequal(maps.GetMapInfo,info) and finite(live) and live==raw and eligible(point)==D
++        and finite(A) and finite(B) and finite(Z) and finite(W) and W==world
++        and (A-px)^2+(B-py)^2<=.05^2 and Z==z
++end
 +
-+The same independently verified nine attributed static navigation tiles supply 3,281 positively observed multi-surface cells encoded as 1,068 inclusive y-ranges across 88 x-rows. On the supported 71542 and 71619 static-parity builds these cells deny automatic arrival on ambiguous 2D native waypoints. They do not grant a walk route, identify an NPC floor, or establish arrival authority. Explicit user clearing remains available.
+ -- A replacement world sample is accepted only over conservative packed
+ -- dry terrain at the player's actual height. Do not grant layered cells,
+ -- unsigned narrow ledges, or unsupported versions a new origin.
+diff --git a/NQT/TownServices.lua b/NQT/TownServices.lua
+--- a/NQT/TownServices.lua
++++ b/NQT/TownServices.lua
+@@ -860,6 +860,12 @@
+ local function same(a,b)
+     return a and b and a.map==b.map and math.abs(a.x-b.x)<.0001 and math.abs(a.y-b.y)<.0001
+ end
++-- The requested service position may be quantized by the native API.
++-- Compare two native observations exactly once we have that observed
++-- marker; tolerances cannot confer ownership of a replacement marker.
++local function sameNative(a,b)
++    return a and b and a.map==b.map and a.x==b.x and a.y==b.y
++end
+ local function saveNativeOwner(p)
+     ownedNative=p
+     if AT.char then AT.char.townServicePin=p and {map=p.map,x=p.x,y=p.y} or nil end
+@@ -867,14 +873,14 @@
+ local function ownedPin(current)
+     local record=ownedNative or AT.char and AT.char.townServicePin
+     if type(record)~="table" or not point(record.map,record.x,record.y) then return end
+-    if same(record,current) then return record end
++    if sameNative(record,current) then return record end
+     if not settingWaypoint then saveNativeOwner(nil) end
+ end
+ function AT.GetTownServiceWaypoint()
+     if not tracked or AT.db and AT.db.enabled==false or call(IsInInstance)==true then return end
+     if same(tracked,tracked.stock) then
+         local live=nativeWaypoint()
+-        if live and not same(tracked,live) then return end
++        if live and not sameNative(tracked.stock,live) then return end
+         if live then tracked.nativeUpdatePending=nil end
+         if not live and (tracked.nativeUpdatePending or call(C_Map and C_Map.HasUserWaypoint)~=true) then return end
+     end
+@@ -889,7 +895,7 @@
+ -- have been placed by NQT. A merely local service cannot own a native pin.
+ function AT.GetConfirmedTownServiceNativeWaypoint()
+     local p=AT.GetTownServiceWaypoint()
+-    if p and same(p,p.stock) and same(p,ownedNative) then return p end
++    if p and same(p,p.stock) and sameNative(p.stock,ownedNative) then return p end
+ end
+ local render
+ local merchantObserver,lastMerchant
+@@ -1010,10 +1016,16 @@
+     tracked=nil
+     local current=nativeWaypoint()
+     if clearNative and ownedPin(current) then
+-        settingWaypoint=true
+-        call(C_Map and C_Map.ClearUserWaypoint)
+-        settingWaypoint=nil
+-        ownedPin(nativeWaypoint())
++        if call(AT.IsNativeWaypointClearVeto,current)~=false then
++            -- The explicit local service was dismissed, not the foreign
++            -- marker. Retire only this addon's stored native ownership.
++            saveNativeOwner(nil)
++        else
++            settingWaypoint=true
++            call(C_Map and C_Map.ClearUserWaypoint)
++            settingWaypoint=nil
++            ownedPin(nativeWaypoint())
++        end
+     else
+         ownedPin(current)
+     end
+@@ -1048,7 +1060,7 @@
+ -- Keep the extra proof local to a tracked service with a known Stock pin.
+ local function stockServiceArrivalOwner(w)
+     local owner=ownedNative
+-    if same(w,w.stock) and same(w,owner)
++    if same(w,w.stock) and sameNative(w.stock,owner)
+         and plain(OpenMap) and OpenMap==nil and plain(OpenMapAPI) and OpenMapAPI==nil
+         and plain(MapWiseAPI) and MapWiseAPI==nil then return owner end
+ end
+@@ -1068,6 +1080,10 @@
+             if not version or not b or version=="1.60.1" and (b=="71542" or b==71542) then distance=nil end
+         end
+         local arrived=not w.nativeUpdatePending and AT.WaypointArrivalReached and AT.WaypointArrivalReached(w,distance)
++        if arrived and same(w,w.stock) and sameNative(w.stock,ownedNative) then
++            local marker=nativeWaypoint()
++            if not sameNative(w.stock,marker) or call(AT.IsNativeWaypointClearVeto,marker)~=false then arrived=false end
++        end
+         local owner=arrived and stockServiceArrivalOwner(w)
+         if owner then
+             local alive=call(UnitIsDeadOrGhost,"player")==false
+@@ -1107,11 +1123,14 @@
+         else call(C_Map and C_Map.SetUserWaypoint,marker) end
+     end
+     local native=nativeWaypoint()
+-    if not same(r,native) and same(priorOwner,native) then
+-        call(C_Map and C_Map.ClearUserWaypoint)
+-        native=nativeWaypoint()
+-    end
+-    if same(priorOwner,native) or (same(r,native) and not same(oldNative,native)) then saveNativeOwner(native)
++    if not same(r,native) and sameNative(priorOwner,native) then
++        if call(AT.IsNativeWaypointClearVeto,native)~=false then priorOwner=nil
++        else
++            call(C_Map and C_Map.ClearUserWaypoint)
++            native=nativeWaypoint()
++        end
++    end
++    if sameNative(priorOwner,native) or (same(r,native) and not sameNative(oldNative,native)) then saveNativeOwner(native)
+     else saveNativeOwner(nil) end
+     tracked={map=r.map,x=r.x,y=r.y,name=r.name}
+     if finish then merchantPin=call(finish,tracked) end
+@@ -2026,11 +2045,11 @@
+             if tracked and same(tracked,tracked.stock) and e=="USER_WAYPOINT_UPDATED" and hasUnreadable then
+                 tracked.nativeUpdatePending=true
+                 tracked.arrivalSamples=nil
+-            elseif tracked and marker and same(tracked,marker) then
++            elseif tracked and marker and sameNative(tracked.stock,marker) then
+                 tracked.nativeUpdatePending=nil
+             end
+             if tracked and e=="USER_WAYPOINT_UPDATED" and not hasUnreadable
+-                and ((marker or tracked.stock) and not same(marker,tracked.stock)) then stopTrack(false)
++                and ((marker or tracked.stock) and not sameNative(marker,tracked.stock)) then stopTrack(false)
+             elseif shown or shown==nil and window:IsShown() then topControls() end
+         end
+         if e=="ZONE_CHANGED" or e=="ZONE_CHANGED_NEW_AREA" or e=="PLAYER_ENTERING_WORLD" or e=="ZONE_CHANGED_INDOORS" then
+diff --git a/NQT/Walking.lua b/NQT/Walking.lua
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -383,6 +383,16 @@
+         end
+         return clearing and answer==nil
+     end
++end
++
++-- Reuse the existing SPF ownership guard before any service watcher
++-- attempts a destructive native clear. A changed or unreadable
++-- marker is not permission to clear the old one.
++function AT.IsNativeWaypointClearVeto(point)
++    if not clean(point) or not goodPlace(point) then return true end
++    local current=rawNativeWaypoint()
++    if not current or current.map~=point.map or current.x~=point.x or current.y~=point.y then return true end
++    return sharedPin.check(current,true)==true
+ end
+ 
+ local function nativeForRouting(proveEmpty)
+@@ -2072,6 +2082,7 @@
+ function AT.WaypointArrivalReached(point,yards,native)
+     if safe(AT.IsCityApproachArrivalUnverified,point)==true then return false end
+     if not finite(yards) or yards>8 then return false end
++    if safe(AT.IsCurrentDryWaypointHeightContradicted,point)==true then return false end
+     if native==true then
+         -- Clearance changes the user's saved destination. Passing over the
+         -- same horizontal position in the air (or as a ghost) is not proof
