@@ -17268,7 +17268,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 and read(Q.IsFailed,qid)==false and read(Q.IsRepeatableQuest,qid)==false
                 and read(Q.IsQuestReplayable,qid)==false
         end
-        local function freshReward(qid,phaseChecked)
+        local function freshReward(qid,phaseChecked,knownUnheld)
             -- A visible independent offer may gain a native reward total
             -- without a quest event. No dialog, pending/held, failed,
             -- disabled, replayable or trivial quest may qualify here.
@@ -17276,7 +17276,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 if f and read(f.IsVisible,f)~=false then return end
             end
             if type(_G.GetQuestLogRewardXP)~="function" and type(Q.GetQuestRewardXP)~="function" then return end
-            if read(Q.IsOnQuest,qid)~=false
+            if not knownUnheld and read(Q.IsOnQuest,qid)~=false
                 or not phaseChecked and (read(Q.IsQuestFlaggedCompleted,qid)~=false or read(Q.IsQuestDisabledForSession,qid)~=false)
                 or read(Q.IsQuestTrivial,qid)~=false
                 or read(Q.IsFailed,qid)~=false or read(Q.IsRepeatableQuest,qid)~=false
@@ -17284,6 +17284,28 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local xp=read(_G.GetQuestLogRewardXP,qid)
             if not id(xp) then xp=read(Q.GetQuestRewardXP,qid) end
             if id(xp) then return xp end
+        end
+        local function nativePickup(qid,title,knownHeld)
+            -- A same-size exchange can leave the count and POI unchanged
+            -- even after a real visible quest is accepted. Read only an
+            -- already-ranked offer; do not walk the live log on idle ticks.
+            local heldReader,failedReader,indexReader,infoReader,countReader=Q.IsOnQuest,Q.IsFailed,Q.GetLogIndexForQuestID,Q.GetInfo,Q.GetNumQuestLogEntries
+            if knownHeld==nil then knownHeld=read(heldReader,qid) end
+            if knownHeld~=true or read(failedReader,qid)~=false then return end
+            local index=read(indexReader,qid)
+            if not id(index) or index>128 then return end
+            local row=read(infoReader,index)
+            if not (ordinary(row) and type(row)=="table" and id(row.questID) and row.questID==qid
+                and safeTitle(row.title)==title and ordinary(row.isHeader) and row.isHeader==false
+                and ordinary(row.isHidden) and row.isHidden==false and ordinary(row.isTask) and row.isTask==false
+                and ordinary(row.questLogIndex) and (row.questLogIndex==nil or row.questLogIndex==index)) then return end
+            local entries,count=read(countReader)
+            if not (logCount(entries) and logCount(count) and entries>=index and entries<=128
+                and count>0 and count<=50 and count<=entries) then return end
+            if Q~=C_QuestLog or heldReader~=Q.IsOnQuest or failedReader~=Q.IsFailed or indexReader~=Q.GetLogIndexForQuestID
+                or infoReader~=Q.GetInfo or countReader~=Q.GetNumQuestLogEntries then return end
+            return {name=title,index=index,count=count,entries=entries,heldReader=heldReader,failedReader=failedReader,
+                indexReader=indexReader,infoReader=infoReader,countReader=countReader}
         end
         local function retired(a,row)
             if not (a and row and row.actionable and row.action=="pick_up" and not row.partyDeferred
@@ -17318,22 +17340,29 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     probe.withdrawnContact={qid=qid,map=p.map,x=p.x,y=p.y,actor=p.catalogActor,entity=p.catalogEntity}
                 else probe.withdrawnContact=nil end
                 return qid
-            elseif completion==false and disabled==false and not (q.lowXP or q.levelingNoPayout or q.levelingPayoutDelay) then
+            elseif completion==false and disabled==false then
+                local holding=read(Q.IsOnQuest,qid)
+                local held=holding==true and nativePickup(qid,row.name,holding)
+                if held then
+                    probe.withdrawnContact=nil
+                    return qid,nil,nil,held
+                end
+                if holding~=false or q.lowXP or q.levelingNoPayout or q.levelingPayoutDelay then return end
                 -- Spend the same four row quota and use existing native
                 -- total evidence, never invent XP for an unconfirmed start.
-                local total=freshReward(qid,true)
+                local total=freshReward(qid,true,true)
                 if total and total~=q.exactXP then
                     probe.withdrawnContact=nil
                     return qid,nil,{xp=total,place=src.offerPlaceID,map=p.map,x=p.x,y=p.y}
                 end
             end
         end
-        local lost,lostPaid,reward
+        local lost,lostPaid,reward,pickup
         if self.areaMode=="leveling" and desk:IsVisible() and desk.census==s then
-            lost,lostPaid,reward=retired(desk.area,desk.item)
+            lost,lostPaid,reward,pickup=retired(desk.area,desk.item)
         elseif self.areaMode=="topZones" and prospectRank and prospectRank[1] then
             local first=prospectRank[1]
-            lost,lostPaid,reward=retired(first,first.rows[1])
+            lost,lostPaid,reward,pickup=retired(first,first.rows[1])
         end
         if not lost then
             -- Every displayed Top 10 alternative needs the same native
@@ -17350,7 +17379,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 probe.cursor=cursor+1
                 local area=prospectRank[cursor%count+1]
                 local row=area.rows[math.floor(cursor/count)+1]
-                lost,lostPaid,reward=retired(area,row)
+                lost,lostPaid,reward,pickup=retired(area,row)
                 -- If the next normal census cannot yet verify this exact
                 -- transition, retry the same slot on its existing bounded
                 -- attempt budget rather than delaying it for a full sweep.
@@ -17366,7 +17395,28 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 or self:GetLevelingColdScope()~=scope or w:HasQueuedGuideCensus() or not actual
                 or stamp.race and (actual.race~=stamp.race or read(AT.ReadLevelGuideRaceIdentity)~=stamp.race)
                 or stamp.class and (actual.class~=stamp.class or read(AT.ReadLevelGuideClassIdentity)~=stamp.class) then return false end
-            if reward then
+            if pickup then
+                local live=nativePickup(lost,pickup.name)
+                if not (live and live.index==pickup.index and live.count==pickup.count
+                    and live.entries==pickup.entries and live.heldReader==pickup.heldReader and live.failedReader==pickup.failedReader
+                    and live.indexReader==pickup.indexReader and live.infoReader==pickup.infoReader and live.countReader==pickup.countReader
+                    and read(Q.IsQuestFlaggedCompleted,lost)==false
+                    and read(Q.IsQuestDisabledForSession,lost)==false
+                    and result.listedQuestCount==live.count
+                    and result.listedQuestIDs and result.listedQuestIDs[lost]==true
+                    and not (result.hiddenQuestIDs and result.hiddenQuestIDs[lost]
+                        or result.pendingAccepted and result.pendingAccepted[lost])) then return false end
+                -- The rebuilt census, not the witness, owns the held
+                -- record and all resulting ranking/count/route decisions.
+                local found
+                for _,area in ipairs(result.places or {}) do
+                    for _,q in ipairs(area.quests or {}) do
+                        if q.id==lost and q.confirmed and q.status=="Pick up" and not q.held then return false end
+                        if q.id==lost and q.held and q.name==pickup.name then found=true end
+                    end
+                end
+                return found==true
+            elseif reward then
                 if freshReward(lost)~=reward.xp or not (result.completed and result.completed[lost]==false)
                     or result.listedQuestIDs and result.listedQuestIDs[lost]
                     or result.hiddenQuestIDs and result.hiddenQuestIDs[lost]
