@@ -1,150 +1,134 @@
-diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -2218,16 +2218,18 @@
-     if hint~=nil then return hint or nil,true end -- a fresh native answer supersedes recorded advice
-     return q.levelingGroupAdvice
- end
--function AT.RefreshLevelingForegroundGroupAdvice(snapshot,ranked)
-+function AT.RefreshLevelingForegroundGroupAdvice(snapshot,ranked,pulse)
-     local Q=C_QuestLog
-     if not (Q and type(ranked)=="table" and id(snapshot.currentMap)
-         and snapshot.currentPlaceID=="zone:"..snapshot.currentMap
-         and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false) then return end
--    local seen,changed,total={},false,0
--    for _,area in ipairs(ranked) do
-+    local seen,changed,total,checks={},false,0,{}
-+    local capacity=pulse and 40 or 18
-+    for rank,area in ipairs(ranked) do
-+        if pulse and rank>10 then break end
-         local selected=0
-         for index,row in ipairs(area.rows) do
--            if index>24 or not row.actionable or selected>=4 or total>=18 then break end
-+            if index>24 or not row.actionable or selected>=4 or total>=capacity then break end
-             local src=area.sources[row.id]
-             local q=src and src.quest
-             local catalog=q and AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id]
-@@ -2235,35 +2237,45 @@
-                 and not q.held and not q.locked and not q.lowXP and not q.journeyUnavailable
-                 and row.action=="pick_up" and not (row.xpConfidence=="verified" and row.xp==0)
-                 and id(src.offerMap) and q.journeyOffers and q.journeyOffers[src.offerPlaceID]
--                and (row.groupAdvice~=nil or catalog and catalog[4]==1) then
-+                and (row.groupAdvice~=nil or catalog and catalog[4]==1
-+                    or snapshot.levelingForegroundGroupAdvice and snapshot.levelingForegroundGroupAdvice[q.id]~=nil) then
-                 -- The catalog group tag only chooses what to recheck.
-                 -- Keep established advice on partial reads or accepted/paid IDs.
-                 seen[q.id],selected,total=true,selected+1,total+1
--                if read(Q.IsOnQuest,q.id)==false and read(Q.IsQuestFlaggedCompleted,q.id)==false
--                    and read(Q.IsQuestDisabledForSession,q.id)==false and read(Q.IsQuestTrivial,q.id)~=true then
--                    local hint,exact,tag=read(AT.ReadLevelGuideGroupAdvice,q.id)
--                    local before,fresh=forecastGroupAdvice(q,snapshot)
--                    local recorded=row.recordedGroup and not fresh
--                    -- Admit a fresh native Group tag only for an unresolved
--                    -- live offer in the current exact chart, never in place
--                    -- of an established size or non-group answer.
--                    local nativeGroup=hint==true and tag==true and before==nil and not fresh
--                        and q.levelingGroupAdviceUnresolved==true and snapshot.levelingOfferIdentity
--                        and snapshot.levelingOfferIdentity.owner==AT.char
--                        and src.offerMap==snapshot.currentMap and src.offerMap==snapshot.rawPlayerMap
--                        and src.offerPlaceID==snapshot.currentPlaceID
--                        and q.journeyOffers[src.offerPlaceID]=="map_offer"
--                    if (exact==true or recorded and tag==true or nativeGroup) and (recorded or before~=hint) then
--                        local hints=snapshot.levelingForegroundGroupAdvice
--                        if not hints then hints={};snapshot.levelingForegroundGroupAdvice=hints end
--                        hints[q.id]=hint or false
--                        changed=true
--                    end
--                end
--            end
--        end
--        if total>=18 then break end
--    end
-+                checks[#checks+1]={q=q,src=src,row=row}
-+            end
-+        end
-+        if total>=capacity then break end
-+    end
-+    local count=#checks
-+    local limit=pulse and math.min(count,4) or count
-+    local first=pulse and (pulse.cursor or 0) or 0
-+    for i=1,limit do
-+        local candidate=checks[(first+i-1)%count+1]
-+        local q,src,row=candidate.q,candidate.src,candidate.row
-+        if read(Q.IsOnQuest,q.id)==false and read(Q.IsQuestFlaggedCompleted,q.id)==false
-+            and read(Q.IsQuestDisabledForSession,q.id)==false and read(Q.IsQuestTrivial,q.id)~=true then
-+            local hint,exact,tag=read(AT.ReadLevelGuideGroupAdvice,q.id)
-+            local before,fresh=forecastGroupAdvice(q,snapshot)
-+            local recorded=row.recordedGroup and not fresh
-+            -- Admit a fresh native Group tag only for an unresolved
-+            -- live offer in the current exact chart, never in place
-+            -- of an established size or non-group answer.
-+            local nativeGroup=hint==true and tag==true and before==nil and not fresh
-+                and q.levelingGroupAdviceUnresolved==true and snapshot.levelingOfferIdentity
-+                and snapshot.levelingOfferIdentity.owner==AT.char
-+                and src.offerMap==snapshot.currentMap and src.offerMap==snapshot.rawPlayerMap
-+                and src.offerPlaceID==snapshot.currentPlaceID
-+                and q.journeyOffers[src.offerPlaceID]=="map_offer"
-+            if (exact==true or recorded and tag==true or nativeGroup) and (recorded or before~=hint) then
-+                local hints=snapshot.levelingForegroundGroupAdvice
-+                if not hints then hints={};snapshot.levelingForegroundGroupAdvice=hints end
-+                hints[q.id]=hint or false
-+                changed=true
-+            end
-+        end
-+    end
-+    if pulse then pulse.cursor=count>0 and (first+limit)%count or 0 end
-     return changed
- end
- -- A few normal Forever quests have no AreaTable category because
-@@ -16483,6 +16495,40 @@
-     function frame:RefreshForecastGroupAdvice(snapshot)
-         if prospectCensus==snapshot then return AT.RefreshLevelingForegroundGroupAdvice(snapshot,prospectRank) end
+diff --git a/NQT/CharacterGear.lua b/NQT/CharacterGear.lua
+--- a/NQT/CharacterGear.lua
++++ b/NQT/CharacterGear.lua
+@@ -962,7 +962,44 @@
      end
-+    function frame:RefreshForecastGroupAdvicePulse()
-+        local s=w.result
-+        local stamp=s and s.levelingOfferIdentity
-+        local scope=self:GetLevelingPassiveUnlockTabScope()
-+        if not (scope and stamp and prospectCensus==s and stamp.owner==AT.char
-+            and not self.dungeonManualOwner and not w:HasQueuedGuideCensus()
-+            and read(InCombatLockdown)==false and read(IsInInstance)==false
-+            and read(UnitOnTaxi,"player")==false) then
-+            self.forecastGroupPulse=nil;return
-+        end
-+        local t=read(GetTime)
-+        if not ordinary(t) or type(t)~="number" or t~=t or t<0 or t>=math.huge then return end
-+        local pulse=self.forecastGroupPulse
-+        if not pulse or pulse.scope~=scope or pulse.snapshot~=s or t<pulse.at then
-+            self.forecastGroupPulse={scope=scope,snapshot=s,at=t};return
-+        end
-+        if t-pulse.at<3 then return end
-+        pulse.at=t
-+        if not (stamp.guid==characterKey() and stamp.faction==read(UnitFactionGroup,"player")
-+            and stamp.level==s.level and stamp.level==read(AT.GetLiveLevelGuideLevel)
-+            and id(stamp.rawMapID) and stamp.rawMapID==s.rawPlayerMap
-+            and stamp.rawMapID==read(C_Map and C_Map.GetBestMapForUnit,"player")) then
-+            self.forecastGroupPulse=nil;return
-+        end
-+        -- Read only the existing ranked, confirmed group-offer candidates,
-+        -- a rotating maximum of four. Never alter manual party size or
-+        -- acquire a new offer; unresolved native reads leave prior advice.
-+        if AT.RefreshLevelingForegroundGroupAdvice(s,prospectRank,pulse) then
-+            self:InvalidateLevelingPartyProspects()
-+            if self.activityCache then self.activityCache.outdoors=nil end
-+            w.OnJourneyViewChanged()
-+            return true
-+        end
+     return geometryPending
+ end
+-local function paint()
++local paint
++local gearSettlement
++local function settleVisibleGear(wants,signature)
++    -- The ordinary item-data event is preferred. Some native tooltip
++    -- packets settle without one; let only the current visible paper doll
++    -- recheck within a finite opening/equipment generation.
++    if #wants==0 then gearSettlement=nil;return end
++    if not (watching and C_Timer and type(C_Timer.After)=="function") then return end
++    local ch,character,guid=gearOwner()
++    if not ch then return end
++    local lease=gearSettlement
++    if not lease or lease.rev~=revision or lease.paper~=paper or lease.ch~=ch
++        or lease.character~=character or lease.guid~=guid or lease.db~=AT.db or lease.signature~=signature then
++        lease={rev=revision,paper=paper,ch=ch,character=character,guid=guid,db=AT.db,signature=signature,attempt=0}
++        gearSettlement=lease
 +    end
-     function frame:RefreshNearbyPartyPulse()
-         -- Only the visible, automatic comparison owns a passive roster
-         -- read. Manual party sizes, pinned journeys, detailed choices and
-@@ -19221,6 +19267,7 @@
-                     or frame:RefreshRetiredForecastOffers()
-                     or frame:RefreshEnabledForecastOffer()
-                     or frame:RefreshNearbyPartyPulse()
-+                    or frame:RefreshForecastGroupAdvicePulse()
-                     or frame:RefreshSettlingLevelingWork() then fieldElapsed=0;return end
-                 if frame:RefreshSettlingMainTurnIn() then return end
-                 if emptyPane and emptyPane:RefreshFinalMarkerApproach() then fieldElapsed=0;return end
++    lease.wants=wants
++    if lease.waiting or lease.attempt>=5 then return end
++    lease.waiting=true
++    local delay=.5*2^lease.attempt
++    C_Timer.After(delay,function()
++        if gearSettlement~=lease then return end
++        lease.waiting=nil
++        local _,detail=toggles()
++        if not (watching and detail and not queued and not combat() and revision==lease.rev
++            and paper==lease.paper and AT.db==lease.db) then return end
++        local owner,who,key=gearOwner()
++        if owner~=lease.ch or who~=lease.character or key~=lease.guid then return end
++        for _,r in ipairs(lease.wants) do
++            local button,slot,native=visibleSlot(r.token)
++            if button~=r.button or slot~=r.slot or not native
++                or safe(GetInventoryItemLink,"player",slot)~=r.link then return end
++        end
++        lease.attempt=lease.attempt+1
++        paint()
++    end)
++end
++paint=function()
+     local checkLevel,checkDetail=toggles()
+     if combat() then paintCombat();return end
+     if not (checkLevel or checkDetail) or not shown(paper) then hide();return end
+@@ -979,6 +1016,7 @@
+     local wall
+     local native,geometry,notes,visible={},{},{},{}
+     local entries,hands={},{}
++    local settling,settlingKey={},{}
+     if checkDetail then
+         local l,r,b,t
+         for _,known in ipairs(slots) do
+@@ -1020,6 +1058,7 @@
+         if ui and ui.slot~=button then stopHover(ui);ui.frame:Hide();ui=nil;displays[token]=nil end
+         local link=slot and safe(GetInventoryItemLink,"player",slot)
+         local id,enchant=itemPayload(link)
++        if strict71542 and id then settlingKey[#settlingKey+1]=token.."="..link end
+         local iLevel,label,gems,missing,oneHand,noItemLevel,noLevelWarning
+         if id then
+             items[id]=true
+@@ -1034,7 +1073,8 @@
+                 label,gems,tooltipUncertain,typedTooltip,proof,inventoryNoResult=enchantData(slot,id,verifyAbsence,capture)
+                 local ranged=token=="RangedSlot"
+                 local scope=rules and ranged and scopeTarget(link,id,iLevel)
+-                if not label and enchant and enchant>0 then label=("Enchant #%d"):format(enchant) end
++                local unnamed=not label and enchant and enchant>0
++                if unnamed then label=("Enchant #%d"):format(enchant) end
+                 if not label and enchant==0 and rules and (not verifyAbsence or
+                     typedTooltip and not tooltipUncertain and completeEmptyEnchantLink(link)) then
+                     if scope and not tooltipUncertain then label,missing="Missing Scope",true
+@@ -1056,6 +1096,11 @@
+                     missing=label and true or nil
+                     noLevelWarning=noItemLevel==true and missing==true
+                 end
++                local target=armorTargets[token] or token=="MainHandSlot" or token=="SecondaryHandSlot" or ranged
++                if strict71542 and visible[token][3] and (unnamed or not label and target
++                    and enchant==0 and empty71542Payload(link)) then
++                    settling[#settling+1]={token=token,button=button,slot=slot,link=link}
++                end
+             end
+             local c=C_Item
+             if not iLevel and (checkLevel or rules) and not requested[id]
+@@ -1120,6 +1165,7 @@
+         end
+     end
+     for id in pairs(oldItems) do if not items[id] then requested[id]=nil end end
++    settleVisibleGear(settling,table.concat(settlingKey,"\031"))
+ end
+ local function queue()
+     if not watching or not shown(paper) or queued then return end
+@@ -1163,7 +1209,7 @@
+         end)
+         panel:HookScript("OnHide",function()
+             if paper==panel and watching then
+-                revision=revision+1;queued=false;combatReopen=nil;hide()
++                revision=revision+1;queued=false;combatReopen=nil;gearSettlement=nil;hide()
+             end
+         end)
+         hooked[panel]=true
+@@ -1173,7 +1219,7 @@
+     local checkLevel,checkDetail=toggles()
+     if not checkLevel and not checkDetail then
+         if watching then
+-            watching=false;revision=revision+1;queued=false;renderReceipt=nil;combatEvent=nil
++            watching=false;revision=revision+1;queued=false;renderReceipt=nil;combatEvent=nil;gearSettlement=nil
+             driver:UnregisterAllEvents();hide();items,requested={},{}
+         end
+         return
+@@ -1182,7 +1228,7 @@
+         driver=CreateFrame("Frame")
+         driver:SetScript("OnEvent",function(_,event,itemID,ok)
+             if event=="PLAYER_REGEN_DISABLED" then
+-                combatEvent=true;revision=revision+1;queued=false
++                combatEvent=true;revision=revision+1;queued=false;gearSettlement=nil
+                 stopHover()
+                 for _,ui in pairs(displays) do
+                     if ui.hits then for font in pairs(ui.hits) do hideHit(ui,font) end end
+@@ -1193,7 +1239,7 @@
+             elseif event=="PLAYER_REGEN_ENABLED" then
+                 combatEvent=nil;attach()
+             elseif event=="PLAYER_LEAVING_WORLD" then
+-                combatEvent=nil;renderReceipt=nil;revision=revision+1;queued=false;hide();return
++                combatEvent=nil;renderReceipt=nil;revision=revision+1;queued=false;gearSettlement=nil;hide();return
+             elseif combat() then
+                 if event=="UNIT_INVENTORY_CHANGED" and plain(itemID) and itemID=="player"
+                     or event=="PLAYER_ENTERING_WORLD" or event=="UI_SCALE_CHANGED" or event=="DISPLAY_SIZE_CHANGED" then
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -152,8 +136,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2240
-+## Version: 1.5.2241
+-## Version: 1.5.2241
++## Version: 1.5.2242
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
