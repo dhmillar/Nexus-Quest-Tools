@@ -648,8 +648,31 @@ local function waitForRide(t, afterLoad)
     armTicks(true)
 end
 
+-- A second board can open before the landing debounce finishes.
+-- Treat it as a separate booking only after control returns and the
+-- player is off the taxi. Never learn the interrupted sample or pass
+-- its clock, dismissal or route to the next request.
+local function separateBoard(request)
+    if not (currentBuild and trip and trip.boardAt) then return end
+    local t = clock()
+    if not t or t < trip.boardAt or trip.boardAt < trip.since or t - trip.boardAt > 1.5 then return end
+    local gained = trip.gainedAt
+    if gained and gained >= trip.since and t >= gained and t - gained < 1.25 and onTaxi() == false then
+        endTrip()
+    elseif request then
+        -- The second request overlaps ambiguous control/ground state.
+        -- Separate the clocks without attributing either journey.
+        endTrip()
+        current, coldBoard = nil, nil
+        waitForRide(t)
+        return true
+    end
+end
+
 local function take(slot)
-    if not enabled() or trip then return end
+    if not enabled() then return end
+    if trip and id(slot) and separateBoard(true) then return end
+    if trip then return end
     local t
     local receipt = pending
     if not receipt and dormant then
@@ -730,6 +753,11 @@ frame:SetScript("OnEvent", function(_, event)
         getHooks()
     elseif event == "TAXIMAP_OPENED" then
         getHooks()
+        if currentBuild and trip then
+            local ground = onTaxi()
+            trip.boardAt = (ground == false or ground == nil and trip.absent) and clock() or nil
+            separateBoard()
+        end
         current, dormant, boardOpen = nil, nil, true
         if pending then
             pending.cancelled=true
@@ -793,7 +821,8 @@ frame:SetScript("OnEvent", function(_, event)
     elseif event == "PLAYER_CONTROL_GAINED" then
         if trip then
             trip.gainedAt = clock()
-            tick(frame, 0.15)
+            separateBoard()
+            if trip then tick(frame, 0.15) end
         elseif pending and pending.awaitingAt and onTaxi()~=true then
             pending.awaitingAt=nil
         elseif (unidentifiedAt or resumeProbe and resumeProbe.wait and onTaxi()==false) and not pending then
