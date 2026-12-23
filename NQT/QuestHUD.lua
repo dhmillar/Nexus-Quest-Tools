@@ -1991,7 +1991,13 @@ function AT.GetRankQuestOpenedLootSample(qid,item,objective,npc,includeHistory,o
     -- Incomplete client context is not Solo. Keep this distinct from a
     -- rejected objective identity, which also guards existing target rows.
     if not is(group,"boolean") or version~="1.60.1"
-        or (liveBuild~=71139 and liveBuild~=71309 and liveBuild~=71346) then return end
+        or (liveBuild~=71139 and liveBuild~=71309 and liveBuild~=71346 and liveBuild~=71542) then return end
+    if liveBuild==71542 then
+        -- Current limited observations must never inherit historical objective
+        -- or source identity. Require a matching held, unfinished live item.
+        if evidence.current71542~=true or not objective
+            or not call(lifecycle.currentOpenedLootObjective,qid,item,objective,evidence) then return end
+    end
     local mode=group and 1 or 0
     if otherMode==true then mode=1-mode end
     local best
@@ -3353,7 +3359,7 @@ function AT.GetRankQuestLootAnnotation(qid,item,o)
     local known,mode,rejected=AT.GetRankQuestOpenedLootSample(qid,item,o)
     if rejected then return "" end
     local old,rows,kind,basis,source=objectiveDropSuffix(qid,item)
-    if known and (known[6]==1 or not kind) then
+    if known and (known[5]==71542 or known[6]==1 or not kind) then
         return "  |cffb8c5d2"..openedLootText(known,mode,true).."|r"
     end
     if old=="" then return "" end
@@ -3906,6 +3912,37 @@ end
 -- Re-read only this visible portrait's current native counter on hover.
 -- A persisted source receipt is historical and not evidence an objective is
 -- still unfinished after the player loots or replaces the quest in the log.
+function lifecycle.currentOpenedLootObjective(qid,item,o,evidence)
+    if evidence.current71542~=true or call(Q and Q.IsOnQuest,qid)~=true
+        or call(Q and Q.IsQuestFlaggedCompleted,qid)~=false then return end
+    local index=call(Q.GetLogIndexForQuestID,qid)
+    local info=id(index) and call(Q.GetInfo,index)
+    local identity=evidence.identity
+    if field(info,"questID")~=qid or field(info,"title")~=identity[1]
+        or call(Q.GetTitleForQuestID,qid)~=identity[1]
+        or (call(GetLocale)~="enUS" and call(GetLocale)~="enGB")
+        or not lifecycle.supplementalToolStillActive(qid,info) then return end
+    for _,k in ipairs({"isHidden","isHeader","isTask","isBounty","isAutoComplete"}) do
+        local v=info[k]
+        if not ordinary(v) or v~=nil and v~=false then return end
+    end
+    local faction=call(UnitFactionGroup,"player")
+    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+    local raceOK,_,_,race=pcall(UnitRace,"player")
+    if not side or not raceOK or not id(race) or (race>64 and race~=95 and race~=96)
+        or call(AT.QuestCatalogRaceAllows,identity[5],race,side)~=true then return end
+    local cap,record,need,have=lifecycle.vendorObjectiveProof(qid,o,item)
+    if not cap or need~=evidence.count or record and record~=evidence.record then return end
+    local list=call(Q.GetQuestObjectives,qid)
+    if not is(list,"table") or #list>32 then return end
+    local matches=0
+    for _,live in ipairs(list) do
+        local c,r,n,h=lifecycle.vendorObjectiveProof(qid,live,item)
+        if c==cap and r==record and n==need and h==have then matches=matches+1 end
+    end
+    return matches==1
+end
+
 function lifecycle.publishedLootHoverObjective(owner,evidence)
     local qid,item,index=owner.questId,owner.dropItem,owner.lootClickIndex
     if not lifecycle.wants() or AT.db.questHUDCollapsed or not Q or not id(qid) or not id(item) or not id(index) then return end
@@ -3913,7 +3950,8 @@ function lifecycle.publishedLootHoverObjective(owner,evidence)
     if not is(held,"boolean") or not held or not is(call(IsInGroup),"boolean") then return end
     local v,b=call(GetBuildInfo)
     local build=(is(b,"number") or is(b,"string")) and tonumber(b)
-    if not is(v,"string") or v~="1.60.1" or build~=71139 and build~=71309 and build~=71346 then return end
+    if not is(v,"string") or v~="1.60.1" or build~=71139 and build~=71309 and build~=71346
+        and not (build==71542 and evidence.current71542==true) then return end
     local log=call(Q.GetLogIndexForQuestID,qid)
     local info=id(log) and call(Q.GetInfo,log)
     if field(info,"questID")~=qid or not lifecycle.supplementalToolStillActive(qid,info) then return end

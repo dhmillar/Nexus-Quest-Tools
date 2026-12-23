@@ -15195,3 +15195,22 @@ AT.RankQuestExactChoiceOpenedEvidence={
         [270435]={record=462544,count=1,title="The Tarnished",mask="0000000000000010",side=2,[0]={{259431,1,1,1420,"Rudolph Gelhardt",1}},},
     },
 }
+
+-- Current 71542 exact quest/objective-specific opened corpse observations.
+-- Data from Efficient Games (https://efficient.games), CC BY 4.0.
+-- https://creativecommons.org/licenses/by/4.0/ ; adapted to exact objective and raw solo loot counts.
+-- JIVESCORP/eg-link-output-wowf commit 36695d3301cdd49d4787ae2cca20547ae95e7a7e.
+-- loot.json 4b48d5162e198321c08d8ec48ffa0e726e968bed; quests.enUS.json a71a35bfdab00ee924c8b78cd7f382c7c4e01723.
+-- Each is a limited one-contributor sample, not a per-kill rate. No planner/ranking input.
+AT.ForeverCurrentOpenedLootEvidence={
+ [209]={[1524]={record=380022,count=18,current71542=true,identity={"Skullsplitter Tusks",37,42,33,"ffffffffffffffff"},[0]={{667,4,23,1,71542,0},{696,9,23,1,71542,0},{780,3,12,1,71542,0}}}},
+ [213]={[4106]={record=379996,count=8,current71542=true,identity={"Hostile Takeover",31,36,33,"ffffffffffffffff"},[0]={{1096,8,14,1,71542,0}}}},
+ [501]={[3496]={record=380622,count=10,current71542=true,identity={"Elixir of Pain",21,24,267,"ffffffffffffffff"},[0]={{2384,8,13,1,71542,0}}}},
+ [587]={[3910]={record=381086,count=15,current71542=true,identity={"Up to Snuff",37,41,33,"ffffffffffffffff"},[0]={{1561,3,12,1,71542,0},{1562,5,10,1,71542,0},{1564,3,9,1,71542,0}}}},
+ [606]={[3919]={record=380331,count=5,current71542=true,identity={"Scaring Shaky",30,41,33,"ffffffffffffffff"},[0]={{1557,5,8,1,71542,0}}}},
+ [642]={[4435]={record=380567,count=12,current71542=true,identity={"The Princess Trapped",30,37,45,"ffffffffffffffff"},[0]={{2572,8,20,1,71542,0},{2573,3,5,1,71542,0}}}},
+ [4809]={[12444]={record=382761,count=8,current71542=true,identity={"Chillwind Horns",50,54,618,"ffffffffffffffff"},[0]={{7447,2,5,1,71542,0},{7448,4,9,1,71542,0}}}},
+ [6134]={[15849]={record=382287,count=8,current71542=true,identity={"Ghost-o-plasm Round Up",34,39,405,"ffffffffffffffff"},[0]={{11560,8,8,1,71542,0}}}},
+ [8924]={[21935]={record=383824,count=12,current71542=true,identity={"Hunting for Ectoplasm",58,60,440,"ffffffffffffffff"},[0]={{8542,6,7,1,71542,0}}}},
+ [96107]={[271793]={record=472319,count=6,current71542=true,identity={"Feathers for Fletching",36,40,16591,"aa2aaaaa4e0ab3b2"},[0]={{263343,4,9,1,71542,0}}}},
+}

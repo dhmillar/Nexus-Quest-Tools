@@ -9091,17 +9091,34 @@ local exactQuestCaptionSources={
 -- requirement/count for HUD consumers and don't turn object pickups into drops.
 function AT.GetForeverPublishedLootEvidence(qid,item,includeHistory)
     if not pos(qid) or not pos(item) then return end
+    local current
+    local ok,version,raw=pcall(GetBuildInfo)
+    if ok and public(version,"string") and version=="1.60.1" and (public(raw,"number") or public(raw,"string")) and tonumber(raw)==71542 then
+        local r=AT.ForeverCurrentOpenedLootEvidence and AT.ForeverCurrentOpenedLootEvidence[qid]
+        current=r and r[item]
+        if current then
+            local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+            local k=current.identity
+            if not (d and d[9]==k[1] and d[1]==k[2] and d[2]==k[3] and d[3]==k[4] and d[5]==k[5]) then return end
+            local match=0
+            for _,o in ipairs(d[10] or {}) do
+                if o[1]==2 and o[2]==item and o[3]==current.count then match=match+1 end
+            end
+            if match~=1 then return end
+        end
+    end
     local q=AT.ForeverPublishedLootEvidence and AT.ForeverPublishedLootEvidence[qid]
     local loot=q and q[item]
     local archived=includeHistory and cohortClientBuild() and AT.ForeverHistoryLootEvidence and AT.ForeverHistoryLootEvidence[qid]
     local history=archived and archived[item]
     if loot and history and (loot.record~=history.record or loot.count~=history.count) then history=nil end
-    if not loot and not history then return end
+    if not loot and not history and not current then return end
     local db=AT.NQTDB
     local containers=db and db.ContainerOnlyQuestItems and db.ContainerOnlyQuestItems[qid]
     local origin=AT.ForeverQuestItemOrigins and AT.ForeverQuestItemOrigins[item]
     local capture=corpseCaptureCombat[qid]
     if containers and containers[item] or origin and origin[qid]==2 or capture and capture[1]==item then return end
+    if current then return current end
     return loot or history,loot and history or nil
 end
 function AT.GetForeverDropSampleSourceName(npc)
