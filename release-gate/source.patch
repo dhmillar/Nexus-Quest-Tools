@@ -1,342 +1,396 @@
-diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -14609,6 +14609,173 @@
-     for i,spec in ipairs(headings) do
-         comparison.headings[i]=comparisonInk(comparison,spec[1],spec[2])
-     end
-+    -- Visual preview only; the existing census owns order, eligibility, and XP.
-+    -- The embedded chart never creates a route or alters a player's pin.
-+    areaPicker.previewBoard=CreateFrame("Frame",nil,areaPicker)
-+    do
-+        local board=areaPicker.previewBoard
-+        board.back=theme.fill(board,"BACKGROUND",{.11,.105,.09,1});board.back:SetAllPoints()
-+        board.accent=theme.fill(board,"BORDER",{.67,.52,.28,1})
-+        board.heading=theme.label(board,"GameFontNormalLarge","",{.98,.83,.53,1})
-+        board.total=theme.label(board,"GameFontNormalLarge","",{1,.84,.48,1})
-+        board.summary=theme.label(board,"GameFontHighlightSmall","",{.78,.85,.79,1})
-+        board.note=theme.label(board,"GameFontHighlightSmall","",{.8,.76,.66,1})
-+        board.legend=theme.label(board,"GameFontHighlightSmall","",{.77,.80,.75,1})
-+        board.bar=theme.fill(board,"BORDER",{.22,.20,.16,1});board.parts={}
-+        for _,color in ipairs({{.53,.8,.57,1},{.47,.69,.94,1},{.95,.72,.36,1}}) do
-+            board.parts[#board.parts+1]=theme.fill(board,"ARTWORK",color)
-+        end
-+        board.chart=theme.journeyChart and theme.journeyChart(board)
-+        function board:Current()
-+            return self:IsVisible() and w:IsVisible() and areaPicker:IsVisible()
-+                and frame.areaMode=="topZones" and self.snapshot==w.result and self.area==focusedArea
-+                and self.owner==AT.char and self.who==characterKey()
-+                and not w:HasQueuedGuideCensus()
-+        end
-+        function board:Inspect(row)
-+            if not (self:Current() and row:IsVisible() and row.area==self.area and row.item) then return end
-+            self.selected=row.item.id
-+            self.heading:SetText(row.item.name)
-+            local card=row.previewCard
-+            if card then
-+                self.note:SetText(card.original or "")
-+                self.note:SetWordWrap(true)
-+            end
-+            if self.chart then
-+                local record=row.area.sources and row.area.sources[row.item.id]
-+                local q=record and record.quest
-+                local pt=q and row.item.action=="pick_up" and row.item.actionable and q.journeyNativePickupPoint
-+                    or q and row.item.action=="investigate" and q.giver
-+                if pt and pt.map==self.area.map and ordinary(pt.x) and ordinary(pt.y)
-+                    and type(pt.x)=="number" and type(pt.y)=="number" and pt.x>=0 and pt.x<=1 and pt.y>=0 and pt.y<=1 then
-+                    self.chart:ShowFieldMap(self.area.map,pt.x,pt.y)
-+                else self.chart:DrawStops() end
-+            end
-+            for _,r in ipairs(list) do
-+                if r.previewCard and r.previewCard.bg:IsShown() then
-+                    local active=r==row
-+                    r.previewCard.bg:SetColorTexture(active and .19 or .105,active and .16 or .105,.085,1)
-+                end
-+            end
-+        end
-+        function board:Reset()
-+            self.snapshot,self.area,self.owner,self.who=nil,nil,nil,nil
-+            self:Hide()
-+        end
-+        function board:Layout(area,output,stats,height)
-+            local width=canvas:GetWidth()-28
-+            if width<350 or height<245 then self:Reset();return false end
-+            local split=width>=690
-+            local bw=split and math.floor(width*.43) or width
-+            local bh=split and math.max(135,height-AREA_ROW_TOP-42) or math.min(190,math.max(125,math.floor(height*.40)))
-+            local rx=split and 14+bw+10 or 14
-+            self.rowX,self.rowWidth,self.rowTop=rx,split and width-bw-10 or width,split and AREA_ROW_TOP or AREA_ROW_TOP+bh+8
-+            self.snapshot,self.owner,self.area,self.who=w.result,AT.char,area,characterKey()
-+            if self.selectionArea~=area.id or self.selectionOwner~=self.owner or self.selectionWho~=self.who then self.selected=nil end
-+            self.selectionArea,self.selectionOwner,self.selectionWho=area.id,self.owner,self.who
-+            column(self,areaPicker,14,AREA_ROW_TOP,bw,bh)
-+            column(self.accent,self,0,0,bw,3)
-+            self.heading:SetText("Zone overview");self.heading:SetWordWrap(false);column(self.heading,self,10,9,bw-20,20)
-+            local known=stats and stats.known>0
-+            local amount=known and rewardNumber(stats.totalXP) or "Unknown"
-+            local estimated=known and (stats.starts>0 or stats.planEstimated>0)
-+            self.total:SetText(amount..(estimated and "  EST. XP" or "  XP"))
-+            column(self.total,self,10,31,bw-20,21)
-+            self.summary:SetText(stats and ("%d plan   /   %d catalog"):format(stats.planCount or 0,stats.starts or 0)
-+                or "Comparable XP unavailable")
-+            column(self.summary,self,10,55,bw-20,17)
-+            local parts={stats and stats.planReported or 0,stats and stats.planEstimated or 0,stats and stats.estimated or 0}
-+            local denom=known and math.max(1,stats.totalXP) or 1
-+            local total=bw-20;local start=0
-+            column(self.bar,self,10,75,total,7);self.bar:SetShown(not not known)
-+            for i,value in ipairs(parts) do
-+                local finish=math.min(total,math.floor((start+value/denom*total)+.5))
-+                column(self.parts[i],self,10+start,75,math.max(1,finish-start),7)
-+                self.parts[i]:SetShown(not not known and finish>start);start=finish
-+            end
-+            local caption=stats and stats.totalUnknown>0 and (stats.totalUnknown.." rewards unknown; partial subtotal.")
-+                or stats and stats.archived>0 and (stats.archived.." older reward estimates.")
-+                or estimated and "Catalog estimates are conditional on offers." or known and "Reported rewards only." or "Review the individual quest steps."
-+            self.note:SetText(caption)
-+            self.note:SetWordWrap(true)
-+            local mapTop,mapHeight=89,math.max(28,bh-164)
-+            if split then
-+                column(self.note,self,10,bh-49,bw-20,34)
-+                column(self.legend,self,10,bh-67,bw-20,16)
-+            else
-+                -- Compact view uses a smaller chart and leaves readable
-+                -- row actions below it; never overlay page controls.
-+                self.note:Hide()
-+                mapHeight=math.max(28,bh-112)
-+                column(self.legend,self,10,bh-20,bw-20,16)
-+            end
-+            self.note:SetShown(split)
-+            self.legend:SetText("Green: confirmed  •  Gold: check only")
-+            if self.chart then column(self.chart,self,10,mapTop,bw-20,mapHeight);self.chart:Show() end
-+            self:Show()
-+            return true
-+        end
-+        function board:PaintMap()
-+            if self.chart and self.area and id(self.area.map) then
-+                self.chart:ShowFieldMap(self.area.map,nil,nil)
-+            end
-+        end
-+        if board.chart then
-+            local chart=board.chart;chart.marks={}
-+            function chart:DrawStops()
-+                for _,b in ipairs(self.marks) do
-+                    if GameTooltip and read(GameTooltip.IsOwned,GameTooltip,b)==true then GameTooltip:Hide() end
-+                    b.row,b.press=nil,false;b:Hide()
-+                end
-+                if not (board:Current() and self.baseArt and self.mapGeometry) then return end
-+                local g=self.mapGeometry
-+                local used={}
-+                for _,row in ipairs(list) do
-+                    local item=row.item
-+                    local record=row.area==board.area and item and row.area.sources and row.area.sources[item.id]
-+                    local q=record and record.quest
-+                    local pt=q and item.action=="pick_up" and item.actionable and q.journeyNativePickupPoint
-+                        or q and item.action=="investigate" and q.giver
-+                    if row:IsVisible() and pt and pt.map==board.area.map and ordinary(pt.x) and ordinary(pt.y)
-+                        and type(pt.x)=="number" and type(pt.y)=="number" and pt.x>=0 and pt.x<=1 and pt.y>=0 and pt.y<=1 then
-+                        local x,y=g.x+pt.x*g.w,g.y+pt.y*g.h
-+                        if x>=11 and y>=11 and x<=self:GetWidth()-11 and y<=self:GetHeight()-11 then
-+                            local clear=true
-+                            for _,v in ipairs(used) do if math.abs(x-v[1])<20 and math.abs(y-v[2])<20 then clear=false;break end end
-+                            if clear then
-+                                local i=#used+1;used[i]={x,y}
-+                                local b=self.marks[i] or theme.button(self,"",22,22,0,0,function(btn)
-+                                    local press=btn.press;btn.press=nil
-+                                    if press and btn.row==press.row and btn.row.item==press.item
-+                                        and board.snapshot==press.snapshot and board:Current() then board:Inspect(btn.row) end
-+                                end)
-+                                self.marks[i]=b;b.row=row
-+                                b:SetScript("OnMouseDown",function(btn,mouse)
-+                                    btn.press=mouse=="LeftButton" and btn.row and {row=btn.row,item=btn.row.item,snapshot=board.snapshot} or false
-+                                end)
-+                                b:SetScript("OnEnter",function(btn)
-+                                    local r=btn.row
-+                                    if board:Current() and r and r.item and GameTooltip then
-+                                        GameTooltip:SetOwner(btn,"ANCHOR_CURSOR")
-+                                        GameTooltip:AddLine(r.item.name,.98,.83,.55,true)
-+                                        GameTooltip:AddLine(r.item.actionable and "Confirmed pickup — inspect" or "Recorded location — verify offer",.86,.78,.59,true)
-+                                        GameTooltip:Show()
-+                                    end
-+                                end)
-+                                b:SetScript("OnLeave",function(btn)
-+                                    if GameTooltip and read(GameTooltip.IsOwned,GameTooltip,btn)==true then GameTooltip:Hide() end
-+                                end)
-+                                b.caption:SetText(item.id==board.selected and "●" or item.actionable and "!" or "?")
-+                                if b.bg then b.bg:SetColorTexture(item.actionable and .24 or .64,item.actionable and .55 or .42,.13,1) end
-+                                column(b,self,x-11,y-11,22,22);b:Show()
-+                            end
-+                        end
-+                    end
-+                end
+diff --git a/NQT/Core.lua b/NQT/Core.lua
+--- a/NQT/Core.lua
++++ b/NQT/Core.lua
+@@ -26,6 +26,7 @@
+     playerILVLFloating = false,
+     flightTimerEnabled = true,
+     writCompletion = false,
++    gatherLevelEnabled = false,
+     playerXPPercent = false,
+     playerXPPercentSize = 12,
+     autoFocus = true,
+diff --git a/NQT/GatherLevel.lua b/NQT/GatherLevel.lua
+new file mode 100644
+--- /dev/null
++++ b/NQT/GatherLevel.lua
+@@ -0,0 +1,377 @@
++-- Gather Level: presentation for *actually hovered*, readable gathering objects.
++-- Native Minimap tracking blip names may be secret; never enumerate blips,
++-- move a cursor, call SetMinimapMouseover, or change tracking to probe nodes.
++-- API witness: Blizzard UI 1.60.1.71542, d3c9f5a2632e742b0314bd01ac547abf30d4b8f5,
++-- MinimapDocumentation, MinimapFrameAPIDocumentation, TooltipInfoSharedDocumentation,
++-- SkillInfoDocumentation and Blizzard_Minimap/Mainline/Minimap.lua.
++local _, AT = ...
++local function plain(v)
++    if type(issecretvalue) ~= "function" then return true end
++    local ok, secret = pcall(issecretvalue,v)
++    return ok and not secret
++end
++local function read(fn,...)
++    if type(fn)~="function" then return nil end
++    local ok,a,b,c,d=pcall(fn,...)
++    if not ok then return nil end
++    if not (plain(a) and plain(b) and plain(c) and plain(d)) then return nil end
++    return a,b,c,d
++end
++local function field(a,k)
++    if not plain(a) or type(a)~="table" then return nil end
++    local ok,v=pcall(function() return a[k] end)
++    if ok and plain(v) then return v end
++end
++local function integer(v,lo,hi)
++    return plain(v) and type(v)=="number" and v==v and v>=lo and v<=hi and v%1==0
++end
++local function text(v)
++    if not plain(v) or type(v)~="string" or #v==0 or #v>180 then return nil end
++    -- No secret-to-string conversion, pattern probing, hidden tooltip, or
++    -- fallback through the FontString that the native tooltip draws.
++    return v
++end
++local skillIDs={
++    {id=182,child=2944,track=2383,name="Herbalism"},
++    {id=186,child=2946,track=2580,name="Mining"},
++}
++-- Exact-name standard resource facts. Minimums independently crosschecked
++-- against 71542 Lock.csv skill lock classes 2 and 3. The per-name thresholds
++-- are current Forever player-observed color boundaries (not server API):
++-- https://www.wowhead.com/forever/guide/professions/herbalism/overview-leveling
++-- Starlynk's direct observations, cross-checked against the current guides'
++-- changed yellow-to-green behavior. Do not use Classic's 50-point green offset.
++-- No fallback to a default skill for an unknown name; variants/ambiguous
++-- names remain unknown unless the native requirement is readable.
++local nodes={}
++local function add(kind,need,names)
++    for name in names:gmatch("[^;]+") do nodes[name]={kind=kind,need=need} end
++end
++add(1,1,"Peacebloom;Silverleaf")
++add(1,15,"Earthroot")
++add(1,50,"Mageroyal")
++add(1,70,"Briarthorn")
++add(1,85,"Stranglekelp")
++add(1,100,"Bruiseweed")
++add(1,115,"Wild Steelbloom")
++add(1,120,"Grave Moss")
++add(1,125,"Kingsblood")
++add(1,150,"Liferoot")
++add(1,160,"Fadeleaf")
++add(1,170,"Goldthorn")
++add(1,185,"Khadgar's Whisker")
++add(1,195,"Wintersbite")
++add(1,205,"Firebloom")
++add(1,210,"Purple Lotus")
++add(1,220,"Arthas' Tears")
++add(1,230,"Sungrass")
++add(1,235,"Blindweed")
++add(1,245,"Ghost Mushroom")
++add(1,250,"Gromsblood")
++add(1,260,"Golden Sansam")
++add(1,270,"Dreamfoil")
++add(1,280,"Mountain Silversage")
++add(1,285,"Plaguebloom")
++add(1,290,"Icecap")
++add(1,300,"Black Lotus")
++add(2,1,"Copper Vein")
++add(2,65,"Tin Vein;Incendicite Mineral Vein")
++add(2,75,"Silver Vein;Ooze Covered Silver Vein;Lesser Bloodstone Deposit")
++add(2,125,"Iron Deposit")
++add(2,150,"Indurium Mineral Vein")
++add(2,155,"Gold Vein;Ooze Covered Gold Vein")
++add(2,175,"Mithril Deposit;Ooze Covered Mithril Deposit")
++add(2,230,"Dark Iron Deposit;Truesilver Deposit;Ooze Covered Truesilver Deposit")
++add(2,245,"Small Thorium Vein;Ooze Covered Thorium Vein")
++-- Hakkari Thorium has conflicting public requirements; do not assume.
++add(2,275,"Rich Thorium Vein;Ooze Covered Rich Thorium Vein")
++add(2,305,"Small Obsidian Chunk;Large Obsidian Chunk")
++local colors={
++    red={1,.20,.20,"X","Skill too low"},
++    orange={1,.50,.15,"↑","Guaranteed tier"},
++    yellow={1,.84,.12,"↑","Good skill-up chance"},
++    green={.32,.96,.30,"↑","Low skill-up chance"},
++    gray={.62,.65,.65,"–","No skill-up"},
++}
++local function enabled()
++    return AT.db and AT.db.enabled~=false and AT.db.gatherLevelEnabled==true
++end
++local function currentBuild()
++    local version,build=read(GetBuildInfo)
++    return version=="1.60.1" and (build=="71542" or build=="71619")
++end
++local function activeTracking()
++    local out={}
++    local api=C_Minimap
++    local count=read(api and api.GetNumTrackingTypes)
++    if not integer(count,0,128) then return out end
++    for i=1,count do
++        local info=read(api.GetTrackingInfo,i)
++        local spelling=field(info,"spellID")
++        local active=field(info,"active")
++        if active==true then
++            for index,profession in ipairs(skillIDs) do
++                if spelling==profession.track then out[index]=true end
 +            end
 +        end
-+        board:Reset()
 +    end
-     for i=1,PAGE do
-         local row=CreateFrame("Frame",nil,areaPicker)
-         row:SetPoint("TOPLEFT",14,-AREA_ROW_TOP-(i-1)*AREA_ROW_STRIDE)
-@@ -14874,6 +15041,100 @@
-             frame:Update()
-         end)
-         row.browse:ClearAllPoints();row.browse:SetPoint("RIGHT",row,"RIGHT",0,0)
-+        row.previewCard={bg=theme.fill(row,"BACKGROUND",{.105,.105,.085,1}),stripe=theme.fill(row,"BORDER",{.82,.66,.34,1}),
-+            icon=row:CreateTexture(nil,"ARTWORK"),phase=comparisonInk(row,"",{.82,.79,.65,1}),
-+            reward=comparisonInk(row,"",{.96,.79,.42,1})}
-+        do
-+            local c=row.previewCard
-+            c.chain=theme.button(row,"Chain",57,19,0,0,function(btn)
-+                local pressed=btn.press;btn.press=nil
-+                local board=areaPicker.previewBoard
-+                if not (pressed and board:Current() and row:IsVisible() and btn:IsVisible()
-+                    and pressed.item==row.item and pressed.area==row.area and pressed.snapshot==w.result) then return end
-+                local quest=row.item.id
-+                local hits=read(AT.QueryLevelGuideQuestSearch,"#"..quest,nil,0,1)
-+                local entry=hits and hits.total==1 and hits.rows and hits.rows[1]
-+                if not (entry and entry.id==quest and board:Current() and w.searchTab and w.searchTab:IsVisible()
-+                    and w.questSearchPanel and pressed.owner==AT.char and pressed.who==characterKey()) then return end
-+                read(w.searchTab:GetScript("OnClick"),w.searchTab,"LeftButton")
-+                if w.mode=="questSearch" and w.questSearchPanel:IsVisible() and pressed.owner==AT.char
-+                    and pressed.who==characterKey() then w.questSearchPanel:Select(entry,false) end
-+            end)
-+            c.chain:SetScript("OnMouseDown",function(btn,mouse)
-+                btn.press=mouse=="LeftButton" and row.item and {item=row.item,area=row.area,snapshot=w.result,
-+                    owner=AT.char,who=characterKey()} or false
-+            end)
-+            c.hit=CreateFrame("Button",nil,row)
-+            c.hit:RegisterForClicks("LeftButtonUp")
-+            theme.fill(c.hit,"HIGHLIGHT",{.95,.72,.35,.09}):SetAllPoints()
-+            c.hit:SetScript("OnMouseDown",function(btn,mouse)
-+                btn.press=mouse=="LeftButton" and row.item and {item=row.item,area=row.area,snapshot=w.result} or false
-+            end)
-+            c.hit:SetScript("OnClick",function(btn)
-+                local press=btn.press;btn.press=nil
-+                if press and press.item==row.item and press.area==row.area and press.snapshot==w.result then
-+                    areaPicker.previewBoard:Inspect(row)
-+                end
-+            end)
-+            c.hit:SetScript("OnEnter",function(btn)
-+                if GameTooltip and areaPicker.previewBoard:Current() and row.item then
-+                    GameTooltip:SetOwner(btn,"ANCHOR_CURSOR")
-+                    GameTooltip:AddLine(row.item.name,.98,.83,.55,true)
-+                    GameTooltip:AddLine(c.original or "",.88,.91,.85,true)
-+                    GameTooltip:AddLine("Click to inspect • Map and Track remain separate.",.84,.75,.51,true)
-+                    GameTooltip:Show()
-+                end
-+            end)
-+            c.hit:SetScript("OnLeave",function(btn)
-+                if GameTooltip and read(GameTooltip.IsOwned,GameTooltip,btn)==true then GameTooltip:Hide() end
-+            end)
-+            function c:Clear()
-+                self.original=nil;self.hit.press=false;self.chain.press=false
-+                if GameTooltip and read(GameTooltip.IsOwned,GameTooltip,self.hit)==true then GameTooltip:Hide() end
-+                for _,o in ipairs({self.bg,self.stripe,self.icon,self.phase,self.reward,self.hit,self.chain}) do o:Hide() end
-+            end
-+            function c:Paint(item,width)
-+                local phase=item.action
-+                local tone=item.actionable and (tones[phase=="objective" and "objectives" or phase] or neutralTone)
-+                    or {.87,.68,.31,"Interface\\GossipFrame\\AvailableQuestIcon"}
-+                local label=phase=="locked_followup" and "LOCKED" or phase=="materials_check" and "CHECK BAGS"
-+                    or phase=="recorded_work_reference" and "WORK REFERENCE" or phase=="investigate" and "SCOUT"
-+                    or phase=="pick_up" and "PICK UP" or phase=="objective" and "OBJECTIVE" or phase=="turn_in" and "TURN IN" or "REVIEW"
-+                self.original=row.detail:GetText()
-+                column(self.bg,row,0,0,width,66);self.bg:Show()
-+                self.stripe:SetColorTexture(tone[1],tone[2],tone[3],1)
-+                column(self.stripe,row,0,0,3,66);self.stripe:Show()
-+                self.icon:SetTexture(tone[4]);column(self.icon,row,8,8,23,23);self.icon:Show()
-+                local chain=id(item.id) and w.questSearchPanel and w.searchTab and type(AT.QueryLevelGuideQuestSearch)=="function"
-+                self.chain:SetShown(not not chain)
-+                column(self.chain,row,width-62,4,57,19);self.chain:SetFrameLevel(row:GetFrameLevel()+3)
-+                column(row.name,row,39,4,width-49-(chain and 61 or 0),20)
-+                row.name:SetWordWrap(false)
-+                self.phase:SetText(label);self.phase:SetTextColor(tone[1],tone[2],tone[3],1)
-+                column(self.phase,row,39,25,115,14);self.phase:Show()
-+                local stats=areaPicker.catalogPreview
-+                local reference=stats and stats.xpByID and stats.xpByID[item.id]
-+                local excluded=stats and stats.omit and stats.omit[item.id]
-+                local value=reference and reference.xp
-+                local reward=excluded and "NOT COUNTED"
-+                    or reference and type(value)=="number" and (rewardNumber(value)..
-+                        (reference.quality=="reported" and " XP" or reference.confirmed and " EST. XP" or " XP IF OFFERED"))
-+                    or reference and "XP UNKNOWN"
-+                    or item.actionable and item.xpConfidence=="verified" and (rewardNumber(item.xp).." XP")
-+                    or item.actionable and item.xpConfidence=="estimate" and (rewardNumber(item.xp).." EST. XP")
-+                    or "XP UNKNOWN"
-+                if item.action=="materials_check" or item.action=="recorded_work_reference" then reward="NOT COUNTED" end
-+                self.reward:SetText(reward);self.reward:SetJustifyH("RIGHT")
-+                column(self.reward,row,width-160,25,150,14);self.reward:Show()
-+                local control=(row.map:IsShown() and row.map:GetWidth()+6 or 0)+(row.browse:IsShown() and row.browse:GetWidth()+6 or 0)
-+                column(row.detail,row,39,45,math.max(60,width-49-control),14)
-+                row.map:ClearAllPoints();row.map:SetPoint("BOTTOMRIGHT",row,"BOTTOMRIGHT",row.browse:IsShown() and -82 or -5,5)
-+                row.browse:ClearAllPoints();row.browse:SetPoint("BOTTOMRIGHT",row,"BOTTOMRIGHT",-5,5)
-+                if row.map.SetFrameLevel then row.map:SetFrameLevel(row:GetFrameLevel()+3);row.browse:SetFrameLevel(row:GetFrameLevel()+3) end
-+                column(self.hit,row,0,0,width,66);self.hit:SetFrameLevel(row:GetFrameLevel()+1);self.hit:Show()
-+            end
-+            c:Clear()
-+        end
-         list[i]=row
-     end
-     local function switchPage(delta) areaPage=math.max(1,areaPage+delta);frame:Update() end
-@@ -18735,8 +18996,10 @@
-         end
-         frame.exteriorPrepPoints,frame.exteriorPrepCensus,frame.nearbyExteriorPrep=nil,nil,nil
-         comparison:Hide()
-+        areaPicker.previewBoard:Reset()
-         for _,row in ipairs(list) do
-             row.compareRule:Hide()
-+            row.previewCard:Clear()
-             row.zoneCard:Clear()
-             row.catalogFollowups:Hide();row.catalogUnknown:Hide()
-             for j=2,#headings do row.comparison[j]:Hide() end
-@@ -19414,10 +19677,13 @@
-                 for _,entry in ipairs(offChart.rows) do output[#output+1]=entry end
-             end
-         end
--        local available=frameHeight-AREA_FOOTER_INSET-AREA_BUTTON_HEIGHT-AREA_FOOTER_GAP-AREA_ROW_TOP
--            -(comparing and AREA_ROW_HEIGHT+62 or AREA_ROW_HEIGHT)
-+        local preview=top and selected and not areaPicker.frontierMode and not showLeads
-+            and areaPicker.previewBoard:Layout(selected,output,areaPicker.catalogPreview,frameHeight)
-+        local available=frameHeight-AREA_FOOTER_INSET-AREA_BUTTON_HEIGHT-AREA_FOOTER_GAP
-+            -(preview and areaPicker.previewBoard.rowTop or AREA_ROW_TOP)
-+            -(comparing and AREA_ROW_HEIGHT+62 or preview and 66 or AREA_ROW_HEIGHT)
-         local slots=math.min(PAGE,(comparing and comparison.cardColumns or 1)
--            *math.max(1,1+math.floor(available/(comparing and AREA_ROW_STRIDE+64 or AREA_ROW_STRIDE))))
-+            *math.max(1,1+math.floor(available/(comparing and AREA_ROW_STRIDE+64 or preview and 71 or AREA_ROW_STRIDE))))
-         if slots~=areaPageSize then
-             areaPage=1+math.floor(((areaPage-1)*areaPageSize)/slots)
-             areaPageSize=slots
-@@ -19473,6 +19739,10 @@
-                 row:SetPoint("TOPLEFT",14+((i-1)%comparison.cardColumns)*(comparison.cardWidth+8),
-                     -AREA_ROW_TOP-math.floor((i-1)/comparison.cardColumns)*(AREA_ROW_STRIDE+64))
-                 row:SetSize(comparison.cardWidth,AREA_ROW_HEIGHT+62)
-+            elseif preview then
-+                local board=areaPicker.previewBoard
-+                row:SetPoint("TOPLEFT",board.rowX,-board.rowTop-(i-1)*71)
-+                row:SetSize(board.rowWidth,66)
-             else
-                 row:SetPoint("TOPLEFT",14,-AREA_ROW_TOP-(i-1)*AREA_ROW_STRIDE)
-                 row:SetPoint("TOPRIGHT",areaPicker,"TOPRIGHT",-14,-AREA_ROW_TOP-(i-1)*AREA_ROW_STRIDE)
-@@ -19487,6 +19757,8 @@
-                 row.map:SetWidth(76)
-                 row.map:ClearAllPoints();row.map:SetPoint("RIGHT",row,"RIGHT",-88,0)
-             end
-+            row.map:ClearAllPoints();row.map:SetPoint("RIGHT",row,"RIGHT",-88,0)
-+            row.browse:ClearAllPoints();row.browse:SetPoint("RIGHT",row,"RIGHT",0,0)
-             row.chart,row.mapOwner,row.mapCharacter,row.recordedMapObject=nil,nil,nil,nil
-             row.browseOwner,row.browseCharacter=nil,nil
-             row.map:Hide()
-@@ -19731,8 +20003,10 @@
-                     row.detail:SetText(table.concat(detail," | "))
-                     row.preview:Show();row.browse.caption:SetText("Browse");row.browse:SetShown(not prospectView)
-                 end
--            end
--        end
-+                if preview then row.previewCard:Paint(item,areaPicker.previewBoard.rowWidth) end
++    return out
++end
++local function skill(kind)
++    local line=skillIDs[kind]
++    local api=C_SkillInfo
++    local get=api and api.GetSkillLineInfoByID
++    if type(get)~="function" then return nil end
++    local ok,first=pcall(get,line.id)
++    if not ok or not plain(first) then return nil end
++    local ok2,second=pcall(get,line.child)
++    if not ok2 or not plain(second) then return nil end
++    for _,info in pairs({first=first,second=second}) do
++        if type(info)=="table" then
++            for _,key in ipairs({"rank","maxRank","modifier","name","skillID","isHeader"}) do
++                local success,value=pcall(function()return info[key]end)
++                if not success or not plain(value) then return nil end
 +            end
 +        end
-+        if preview then areaPicker.previewBoard:PaintMap() end
-     end
-     local adviceElapsed,fieldElapsed,locationElapsed=0,0,0
-     local payoutElapsed=0
++    end
++    local function valid(info,expected)
++        local rank,cap,bonus=field(info,"rank"),field(info,"maxRank"),field(info,"modifier")
++        local name=field(info,"name")
++        if field(info,"skillID")~=expected or field(info,"isHeader")~=false
++            or not text(name) or not integer(rank,1,1000) or not integer(cap,math.max(2,rank),1000)
++            or not integer(bonus,-1000,1000) then return nil end
++        return {rank=rank,cap=cap,effective=rank+bonus,name=name}
++    end
++    local a,b=valid(first,line.id),valid(second,line.child)
++    -- Forever has a parent and an actual gathering skill line. Never
++    -- sum duplicate rows; a disagreement is unknown, not a guessed rank.
++    if a and b then
++        if a.rank~=b.rank or a.cap~=b.cap or a.effective~=b.effective then return nil end
++        return a
++    end
++    return a or b
++end
++local function nativeRequirement(lines,profession)
++    local lineCount=#lines
++    if lineCount>24 then return nil,nil,true end
++    -- Accept only the exact localized client format, not a substring or
++    -- someone's unrelated tooltip augmentation. Native red requirement
++    -- wins even if the recorded numbers appear to allow gathering.
++    local format=text(ITEM_MIN_SKILL)
++    if not format then return nil,nil end
++    local requirement,red
++    local prefix=read(string.format,format,profession,123456)
++    if not prefix then return nil,nil end
++    local left,right=prefix:match("^(.-)123456(.-)$")
++    if not left then return nil,nil end
++    local function escape(s)return (s:gsub("(%W)","%%%1")) end
++    local pattern="^"..escape(left).."(%d+)"..escape(right).."$"
++    for i=2,lineCount do
++        local ok,raw=pcall(function()return lines[i]end)
++        if not ok or not plain(raw) then return nil,nil,true end
++        local line=field(lines,i)
++        if type(line)=="table" then
++            local success,leftText=pcall(function()return line.leftText end)
++            if not success or not plain(leftText) then return nil,nil,true end
++        end
++        local value=text(field(line,"leftText"))
++        if value then
++            local match=value:match(pattern)
++            local need=match and tonumber(match)
++            if integer(need,1,1000) then
++                if requirement and requirement~=need then return nil,nil,true end
++                requirement=need
++                local ok,rawColor=pcall(function()return line.leftColor end)
++                if not ok or not plain(rawColor) then return nil,nil,true end
++                local color=field(line,"leftColor")
++                local r,g,b=field(color,"r"),field(color,"g"),field(color,"b")
++                if type(r)=="number" and type(g)=="number" and type(b)=="number"
++                    and r>=.85 and g<=.35 and b<=.35 then red=true end
++            end
++        end
++    end
++    return requirement,red
++end
++local function evaluate(data,kindType)
++    if not enabled() or not plain(data) or type(data)~="table" then return nil end
++    local types=Enum and Enum.TooltipDataType
++    local t=field(data,"type")
++    if not types or t~=kindType or (t~=types.Object and t~=types.MinimapMouseover) then return nil end
++    local lines=field(data,"lines")
++    if type(lines)~="table" or #lines<1 or #lines>24 then return nil end
++    -- A minimap hover can include more than one object. Never put one
++    -- object's status beside another overlapping anonymous native dot.
++    if t==types.MinimapMouseover and #lines~=1 then return nil end
++    local name=text(field(field(lines,1),"leftText"))
++    if not name then return nil end
++    local tracking=activeTracking()
++    local record=currentBuild() and nodes[name] or nil
++    local found
++    for kind=1,2 do
++        if tracking[kind] and (not record or record.kind==kind) then
++            local s=skill(kind)
++            if s then
++                local native,red,conflict=nativeRequirement(lines,s.name)
++                if conflict then return nil end
++                local need=native or record and record.need
++                if need then
++                    if found then return nil end
++                    found={name=name,skill=s,kind=kind,need=need,native=native,red=red,
++                        modeled=record~=nil and (not native or native==record.need)}
++                end
++            end
++        end
++    end
++    if not found then return nil end
++    local f=found
++    local s=f.skill
++    if f.red or (f.native and s.effective<f.need) then f.tier="red";f.estimated=false
++    elseif not f.modeled then
++        -- Native threshold without a matching current-build color model:
++        -- exact minimum/skill cap only; do not guess a skill-up tier.
++        if s.rank>=s.cap and f.native and s.effective>=f.need then f.tier="gray";f.estimated=false
++        else return nil end
++    elseif s.effective<f.need then
++        -- The public table indicates too low, not a guarantee against
++        -- specialized tool exceptions. Mark as an estimate unless native.
++        f.tier="red";f.estimated=not f.native
++    elseif s.rank>=s.cap then f.tier="gray";f.estimated=false
++    else
++        local base=f.need==1 and 0 or f.need
++        local rank=s.rank
++        if rank>=base+100 then f.tier="gray"
++        elseif rank>=base+65 then f.tier="green"
++        elseif rank>=base+25 then f.tier="yellow"
++        else f.tier="orange" end
++        f.estimated=true
++    end
++    if f.tier=="red" and f.native and not f.red and s.effective>=f.need then return nil end
++    return f
++end
++
++local widget,activeType
++local function hide()
++    activeType=nil
++    if widget then widget:Hide() end
++end
++local function ensureWidget()
++    if widget then return widget end
++    if not CreateFrame or not UIParent then return nil end
++    widget=CreateFrame("Frame",nil,UIParent,"BackdropTemplate")
++    widget:SetFrameStrata("TOOLTIP")
++    widget:EnableMouse(false)
++    widget:SetSize(182,38)
++    widget.fill=widget:CreateTexture(nil,"BACKGROUND")
++    widget.fill:SetAllPoints(widget)
++    widget.fill:SetColorTexture(.06,.06,.05,.94)
++    widget.icon=widget:CreateFontString(nil,"OVERLAY","GameFontNormalLarge")
++    widget.icon:SetPoint("LEFT",widget,"LEFT",4,0)
++    widget.icon:SetSize(23,25)
++    widget.icon:SetJustifyH("CENTER")
++    widget.caption=widget:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
++    widget.caption:SetPoint("TOPLEFT",widget,"TOPLEFT",30,-4)
++    widget.caption:SetWidth(148)
++    widget.caption:SetJustifyH("LEFT")
++    widget.details=widget:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
++    widget.details:SetPoint("TOPLEFT",widget,"TOPLEFT",30,-18)
++    widget.details:SetWidth(148)
++    widget.details:SetJustifyH("LEFT")
++    widget:Hide()
++    return widget
++end
++local function paint(data,kindType)
++    local types=Enum and Enum.TooltipDataType
++    local mini=types and kindType==types.MinimapMouseover
++    -- A chip follows the physical hover only if the game supplied a
++    -- readable, unique native tracking tooltip. No synthetic position.
++    if mini and not (Minimap and read(Minimap.IsMouseOver,Minimap)==true
++        and read(Minimap.IsVisible,Minimap)==true) then hide();return end
++    local f=evaluate(data,kindType)
++    if not f then hide();return end
++    local b=ensureWidget()
++    if not b then return end
++    local c=colors[f.tier]
++    b.icon:SetText(c[4]);b.icon:SetTextColor(c[1],c[2],c[3],1)
++    b.caption:SetText(c[5]..(f.estimated and " (est.)" or ""))
++    b.caption:SetTextColor(c[1],c[2],c[3],1)
++    if f.tier=="gray" and f.skill.rank>=f.skill.cap then b.caption:SetText("Profession cap reached") end
++    local bonus=f.skill.effective-f.skill.rank
++    b.details:SetText(bonus~=0 and ("%d (%+d) skill · Req %d"):format(f.skill.rank,bonus,f.need)
++        or ("%d/%d skill · Req %d"):format(f.skill.rank,f.skill.cap,f.need))
++    b:ClearAllPoints()
++    if mini then
++        local x,y=read(GetCursorPosition)
++        local scale=read(UIParent.GetEffectiveScale,UIParent)
++        if type(x)~="number" or type(y)~="number" or type(scale)~="number" or scale<=0
++            or x~=x or y~=y or x<0 or y<0 then hide();return end
++        -- Compact arrow is adjacent to the real pointer. The node's
++        -- coordinates are not provided by Blizzard, so do not cache it.
++        b:SetSize(25,25)
++        b.caption:Hide();b.details:Hide()
++        b.icon:ClearAllPoints();b.icon:SetPoint("CENTER",b,"CENTER",0,0)
++        b:SetPoint("RIGHT",UIParent,"BOTTOMLEFT",x/scale-8,y/scale)
++    else
++        b:SetSize(182,38);b.caption:Show();b.details:Show()
++        b.icon:ClearAllPoints();b.icon:SetPoint("LEFT",b,"LEFT",4,0)
++        b:SetPoint("TOPLEFT",GameTooltip,"BOTTOMLEFT",0,-2)
++    end
++    activeType=kindType
++    b:Show()
++end
++local function onTooltip(tooltip,data)
++    if tooltip~=GameTooltip then return end
++    if not enabled() or not plain(data) then hide();return end
++    local t=field(data,"type")
++    local types=Enum and Enum.TooltipDataType
++    if not types or (t~=types.Object and t~=types.MinimapMouseover) then hide();return end
++    paint(data,t)
++end
++local attached=false
++function AT.RefreshGatherLevel()
++    hide()
++    if attached or not (enabled() and GameTooltip and TooltipDataProcessor
++        and type(TooltipDataProcessor.AddTooltipPostCall)=="function"
++        and Enum and Enum.TooltipDataType) then return end
++    local types=Enum.TooltipDataType
++    -- AllTypes handles immediate invalidation when the tooltip changes to
++    -- an item/player etc. No scanning the world or minimap.
++    local all=TooltipDataProcessor.AllTypes
++    if all~=nil then
++        local ok=pcall(TooltipDataProcessor.AddTooltipPostCall,all,onTooltip)
++        if not ok then return end
++    else
++        if not integer(types.Object,0,128) then return end
++        if not pcall(TooltipDataProcessor.AddTooltipPostCall,types.Object,onTooltip) then return end
++        if integer(types.MinimapMouseover,0,128) then
++            pcall(TooltipDataProcessor.AddTooltipPostCall,types.MinimapMouseover,onTooltip)
++        end
++    end
++    attached=true
++    if GameTooltip.HookScript then
++        GameTooltip:HookScript("OnHide",hide)
++        pcall(GameTooltip.HookScript,GameTooltip,"OnTooltipCleared",hide)
++    end
++    if Minimap and Minimap.HookScript then Minimap:HookScript("OnLeave",hide) end
++    local b=ensureWidget()
++    if b then
++        local elapsed=0
++        b:SetScript("OnUpdate",function(_,dt)
++            elapsed=elapsed+dt
++            if elapsed<.15 then return end
++            elapsed=0
++            if not (enabled() and activeType and read(GameTooltip.IsShown,GameTooltip)==true) then hide();return end
++            local data=read(GameTooltip.GetTooltipData,GameTooltip)
++            if not data then hide();return end
++            paint(data,activeType)
++        end)
++    end
++end
++if CreateFrame then
++    local events=CreateFrame("Frame")
++    for _,event in ipairs({"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","SKILL_LINES_CHANGED","MINIMAP_UPDATE_TRACKING"}) do
++        pcall(events.RegisterEvent,events,event)
++    end
++    events:SetScript("OnEvent",function()
++        AT.RefreshGatherLevel()
++    end)
++end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -344,8 +398,57 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2287
-+## Version: 1.5.2288
+-## Version: 1.5.2288
++## Version: 1.5.2289
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+@@ -29,6 +29,7 @@
+ BagItemLocks.lua
+ BagItemLevels.lua
+ WritCompletion.lua
++GatherLevel.lua
+ DungeonCatalog.lua
+ EverlootDrops.lua
+ ForeverQuestFacts.lua
+diff --git a/NQT/Options.lua b/NQT/Options.lua
+--- a/NQT/Options.lua
++++ b/NQT/Options.lua
+@@ -483,7 +483,7 @@
+         "Quest tracking, drops, and party progress.","Instance maps, the live minimap, and boss markers.",
+         "Buff reminders, Hunter Deadzone, and the Pet Bar.","Vendor displays and friendly or enemy player nameplates.","Item locks and gear item levels.","Find solo players in WoW Forever\'s Group Finder."}
+     local pages,tabs,containers,pageLayouts,pageHeights={},{},{},{},{}
+-    local contentHeights={440,480,390,405,340,515,485,220,235}
++    local contentHeights={470,480,390,405,340,515,485,220,235}
+     local function showPage(which)
+         for i,container in ipairs(containers) do
+             container:SetShown(i==which)
+@@ -553,6 +553,11 @@
+                 refreshPanel()
+                 return
+             end
++            if key == "gatherLevelEnabled" then
++                if AT.RefreshGatherLevel then AT.RefreshGatherLevel() end
++                refreshPanel()
++                return
++            end
+             if key == "flightTimerEnabled" then
+                 AT.RefreshFlightTimer(true)
+                 refreshPanel()
+@@ -567,6 +572,7 @@
+                 if not was and AT.db[key] and AT.ResetTownServicesPosition then AT.ResetTownServicesPosition() end
+                 if AT.UpdateTownServicesVisibility then AT.UpdateTownServicesVisibility() end
+             end
++            if key == "enabled" and AT.RefreshGatherLevel then AT.RefreshGatherLevel() end
+             if (key == "rankQuestPartyAnnouncements" or key == "enabled") and AT.RefreshRankQuestAnnouncements then AT.RefreshRankQuestAnnouncements() end
+             if (key == "questStartItemAlert" or key == "enabled") and AT.RefreshQuestStartItemAlert then AT.RefreshQuestStartItemAlert() end
+             updateState()
+@@ -952,6 +958,8 @@
+ 
+     option(general,"dungeonFinderTools","Enable LFG Filters",-257,
+         "Show NQT's role, class, search and zone filters beside Group Finder for dungeons and raids. Turn off to use Blizzard's results alone.",310,220)
++    option(general,"gatherLevelEnabled","Gather Level enabled",-292,
++        "While Find Herbs or Find Minerals is active, show a colored skill-up indicator for a hovered, readable gathering node. Known-node skill-up tiers are estimated; native skill restrictions take precedence. Native minimap dots may be private to WoW; no all-dot overlay or inferred locations. Off by default.",310,220)
+     makeText(finder,"GameFontHighlightSmall",-2,"Turn LFG filters on or off in General.")
+     setupButton(finder,"Open Dungeon Finder Filters",226,22,-39,function()
+         if AT.OpenDungeonFinderTools then AT.OpenDungeonFinderTools() end
