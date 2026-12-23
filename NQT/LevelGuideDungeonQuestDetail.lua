@@ -17,7 +17,7 @@ local function showXP(n)
     return tostring(floor(n)):reverse():gsub("(%d%d%d)","%1,"):reverse():gsub("^,","")
 end
 local stateText={completed="Completed",ready="Ready to turn in",failed="Failed",
-    in_progress="Accepted · In progress",not_completed="Not completed",unknown="Progress unknown"}
+    in_progress="Accepted · In progress",unavailable="In log · unavailable",not_completed="Not completed",unknown="Progress unknown"}
 local paths={hard_all="Required",hard_any="One of these",sequence="Recorded order",breadcrumb="Breadcrumb"}
 local importance={hard_all=1,hard_any=2,sequence=3,breadcrumb=4}
 local function chart(n) return id(n) and text(get(call(C_Map and C_Map.GetMapInfo,n),"name")) end

@@ -11,6 +11,7 @@ local tone={
     completed={"Completed",cold},
     in_progress={"In progress",{.40,.82,.92,1}},
     failed={"Failed",{.96,.53,.45,1}},
+    unavailable={"In log · unavailable",{.96,.68,.38,1}},
     ready={"Ready to turn in",{.58,.89,.65,1}},
     not_completed={"Not completed",gold},
     unknown={"Progress unknown",muted},
@@ -2545,7 +2546,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                     and visibleIndex[hit.id]==hit.title then
                     local native=progress.logged[hit.id]
                     local saved=tab(self.owner.levelGuideTurnIns)
-                    if (native=="in_progress" or native=="ready" or native=="failed")
+                    if (native=="in_progress" or native=="ready" or native=="failed" or native=="unavailable")
                         and progress.completed[hit.id]~=true and not (saved and saved[hit.id]==true) then
                         phase=native
                     end
@@ -2572,7 +2573,8 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                 if held then textAt(r.completedMark,r,width-71,21,63,15,"In log")
                 else
                     local caption=mark=="completed" and "- Completed" or mark=="in_progress" and "In log"
-                        or mark=="ready" and "Turn in" or mark=="failed" and "Failed" or ""
+                        or mark=="ready" and "Turn in" or mark=="failed" and "Failed"
+                        or mark=="unavailable" and "Unavailable" or ""
                     textAt(r.completedMark,r,width-99,3,91,17,caption)
                 end
                 r.completedMark:SetShown(mark~=nil)
@@ -2953,7 +2955,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             elseif logCount then visibleStatus=("%d in log; jump between active branches"):format(logCount)
             elseif detail then
                 local held=0
-                for _,row in ipairs(rows) do if row.state=="ready" or row.state=="in_progress" then held=held+1 end end
+                for _,row in ipairs(rows) do if row.state=="ready" or row.state=="in_progress" or row.state=="unavailable" or row.state=="failed" then held=held+1 end end
                 visibleStatus=held==0 and "No current step verified" or (held.." in log; no single current step verified")
             end
             local coverage=not detail and "Choose a quest in the Search tab."
@@ -3623,7 +3625,47 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     theme.wheel(left,function(_,d) pane:StepResults(d>0 and -1 or 1) end)
     theme.wheel(right,function(_,d) pane:StepTree(d>0 and -1 or 1,1) end)
     theme.wheel(zoneMenu,function(_,d) pane:StepZones(d>0 and -1 or 1) end)
+    -- Only an already visible, previously held catalog row is eligible.
+    -- Rotate through result/chain cards at most once per 1.25 seconds;
+    -- no full log/history query unless its exact new native phase differs.
+    pane:SetScript("OnUpdate",function(self,dt)
+        if not payload(dt,"number") or dt<0 then return end
+        self.phaseProbeElapsed=(self.phaseProbeElapsed or 0)+dt
+        if self.phaseProbeElapsed<1.25 then return end
+        self.phaseProbeElapsed=0
+        if not absolute(self) or self.owner~=AT.char or self.character~=s(invoke(UnitGUID,"player"))
+            or invoke(InCombatLockdown)~=false or zoneMenu:IsShown()
+            or search.HasFocus and search:HasFocus()==true then return end
+        local probe=AT.ReadVisibleQuestSearchHeldPhase
+        if type(probe)~="function" then return end
+        local candidates,seen={},{}
+        local function add(row,snapshot)
+            local id=row and idOf(row.id)
+            local title=row and s(row.title,nil)
+            local catalog=id and tab(AT.ForeverLevelGuideQuests) and tab(AT.ForeverLevelGuideQuests[id])
+            local old=snapshot and tab(snapshot.logged) and snapshot.logged[id]
+            if id and not seen[id] and title and catalog and catalog[9]==title and snapshot and snapshot.owner==self.owner
+                and snapshot.guid==self.character and (old=="in_progress" or old=="ready" or old=="failed" or old=="unavailable") then
+                seen[id]=true;candidates[#candidates+1]={id=id,title=title,snapshot=snapshot,phase=old}
+            end
+        end
+        if self.leftMode=="search" then
+            for _,f in ipairs(rows) do if absolute(f) then add(f.quest,self.resultProgress) end end
+        end
+        for _,f in ipairs(branches) do
+            if absolute(f) and f.row and not f.row.stub then add(f.row,self.treeXPSnapshot) end
+        end
+        if #candidates==0 then self.phaseProbeCursor=0;return end
+        self.phaseProbeCursor=(self.phaseProbeCursor or 0)%#candidates+1
+        local candidate=candidates[self.phaseProbeCursor]
+        local phase=invoke(probe,candidate.id,candidate.title,candidate.snapshot)
+        if phase and phase~=candidate.phase and self.owner==AT.char and self.character==s(invoke(UnitGUID,"player")) then
+            self:InvalidateProgress()
+            self:Refresh(self.owner,self.character,self.guideXPSource)
+        end
+    end)
     pane:SetScript("OnHide",function()
+        pane.phaseProbeElapsed,pane.phaseProbeCursor=nil,nil
         pane:HideSearchChainPaidTip()
         hoveredRecordRow=nil
         pane.mapFilterReopen=nil

@@ -6710,7 +6710,7 @@ local function summarizeQuestSearchXP(rows,edges,e,filterStats,valid,raw)
             elseif excluded then result.alternativeCount=result.alternativeCount+1
                 result.excludedCount=result.excludedCount+1
                 kind="alternative"
-            elseif valid and (state=="failed" or e.blocked[id]) then result.excludedCount=result.excludedCount+1;kind="excluded"
+            elseif valid and (state=="failed" or state=="unavailable" or e.blocked[id]) then result.excludedCount=result.excludedCount+1;kind="excluded"
             elseif not valid then result.unknownCount=result.unknownCount+1
             elseif result.capped then result.excludedCount=result.excludedCount+1;kind="excluded"
             else

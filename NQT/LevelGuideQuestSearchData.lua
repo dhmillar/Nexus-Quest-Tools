@@ -1795,7 +1795,8 @@ function AT.GetLevelGuideQuestSearchSnapshot(keyboardFirst,keyboardSecond,keyboa
                 local done=call(q and q.ReadyForTurnIn,n)
                 local bit=field(row,"isComplete")
                 local failed=bit==-1 or field(row,"isFailed")==true or call(q and q.IsFailed,n)==true
-                active[n]=failed and "failed" or (done==true or done~=false and (bit==true or bit==1)) and "ready" or "in_progress"
+                active[n]=failed and "failed" or call(q and q.IsQuestDisabledForSession,n)==true and "unavailable"
+                    or (done==true or done~=false and (bit==true or bit==1)) and "ready" or "in_progress"
                 if indexedSearchRows and shownQuests<=total and header==false and hidden==false
                     and field(row,"isTask")==false and field(row,"questLogIndex")==idx then
                     -- The exact indexed ID/title may label a failed quest
@@ -1806,7 +1807,7 @@ function AT.GetLevelGuideQuestSearchSnapshot(keyboardFirst,keyboardSecond,keyboa
             if keyboard and (n==keyboardFirst or n==keyboardSecond) then
                 if keyboardID or header~=false or field(row,"isHidden")~=false
                     or field(row,"isTask")~=false or field(row,"questLogIndex")~=idx
-                    or field(row,"title")~=keyboardTitle or not active[n] or active[n]=="failed"
+                    or field(row,"title")~=keyboardTitle or not active[n] or active[n]=="failed" or active[n]=="unavailable"
                     or paid[n]==true or field(field(AT.char,"levelGuideTurnIns"),n)==true then
                     keyboardAmbiguous=true
                 else keyboardID=n end
@@ -2005,6 +2006,35 @@ do
         return result
     end
 end
+-- One visible held row can prove a changed phase before the stock quest
+-- log emits its update. Never turn unreadable/secret responses into a
+-- recovery. This is a read-only exact indexed witness, not a catalogue scan.
+function AT.ReadVisibleQuestSearchHeldPhase(q,title,snapshot)
+    local owner,guid=AT.char,player()
+    if not (id(q) and caption(title) and type(snapshot)=="table"
+        and snapshot.owner==owner and snapshot.guid==guid and guid
+        and field(snapshot.logged,q) and not field(snapshot.hiddenLogged,q)) then return end
+    local api=C_QuestLog
+    local indexReader,infoReader,heldReader=api and api.GetLogIndexForQuestID,api and api.GetInfo,api and api.IsOnQuest
+    local failedReader,disabledReader,readyReader=api and api.IsFailed,api and api.IsQuestDisabledForSession,api and api.ReadyForTurnIn
+    local index=call(indexReader,q)
+    local row=id(index) and index<=1000 and call(infoReader,index)
+    if not (field(row,"questID")==q and field(row,"title")==title and field(row,"isHeader")==false
+        and field(row,"isHidden")==false and field(row,"isTask")==false
+        and (field(row,"questLogIndex")==nil or field(row,"questLogIndex")==index)
+        and call(heldReader,q)==true) then return end
+    local failed,disabled,ready=call(failedReader,q),call(disabledReader,q),call(readyReader,q)
+    local bit=field(row,"isComplete")
+    local phase
+    if failed==true or bit==-1 or field(row,"isFailed")==true then phase="failed"
+    elseif failed==false and disabled==true then phase="unavailable"
+    elseif failed==false and disabled==false and ready==true then phase="ready"
+    elseif failed==false and disabled==false and ready==false and bit~=true and bit~=1 then phase="in_progress" end
+    if phase and api==C_QuestLog and indexReader==api.GetLogIndexForQuestID and infoReader==api.GetInfo
+        and heldReader==api.IsOnQuest and failedReader==api.IsFailed and disabledReader==api.IsQuestDisabledForSession
+        and readyReader==api.ReadyForTurnIn and owner==AT.char and guid==player() then return phase end
+end
+
 local function progress(q,s,reopened)
     if not s then return "unknown" end
     local active=s.logged[q]
@@ -2016,6 +2046,7 @@ local function progress(q,s,reopened)
     if reopened and held==false then reopened.unheld=(reopened.unheld or 0)+1 end
     if held==true then
         if call(api.IsFailed,q)==true then return "failed" end
+        if call(api.IsQuestDisabledForSession,q)==true then return "unavailable" end
         return call(api.ReadyForTurnIn,q)==true and "ready" or "in_progress"
     end
     if s.completed[q] or field(field(s.owner,"levelGuideTurnIns"),q)==true then return "completed" end
