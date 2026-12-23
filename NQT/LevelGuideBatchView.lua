@@ -2218,16 +2218,18 @@ local function forecastGroupAdvice(q,snapshot)
     if hint~=nil then return hint or nil,true end -- a fresh native answer supersedes recorded advice
     return q.levelingGroupAdvice
 end
-function AT.RefreshLevelingForegroundGroupAdvice(snapshot,ranked)
+function AT.RefreshLevelingForegroundGroupAdvice(snapshot,ranked,pulse)
     local Q=C_QuestLog
     if not (Q and type(ranked)=="table" and id(snapshot.currentMap)
         and snapshot.currentPlaceID=="zone:"..snapshot.currentMap
         and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false) then return end
-    local seen,changed,total={},false,0
-    for _,area in ipairs(ranked) do
+    local seen,changed,total,checks={},false,0,{}
+    local capacity=pulse and 40 or 18
+    for rank,area in ipairs(ranked) do
+        if pulse and rank>10 then break end
         local selected=0
         for index,row in ipairs(area.rows) do
-            if index>24 or not row.actionable or selected>=4 or total>=18 then break end
+            if index>24 or not row.actionable or selected>=4 or total>=capacity then break end
             local src=area.sources[row.id]
             local q=src and src.quest
             local catalog=q and AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id]
@@ -2235,35 +2237,45 @@ function AT.RefreshLevelingForegroundGroupAdvice(snapshot,ranked)
                 and not q.held and not q.locked and not q.lowXP and not q.journeyUnavailable
                 and row.action=="pick_up" and not (row.xpConfidence=="verified" and row.xp==0)
                 and id(src.offerMap) and q.journeyOffers and q.journeyOffers[src.offerPlaceID]
-                and (row.groupAdvice~=nil or catalog and catalog[4]==1) then
+                and (row.groupAdvice~=nil or catalog and catalog[4]==1
+                    or snapshot.levelingForegroundGroupAdvice and snapshot.levelingForegroundGroupAdvice[q.id]~=nil) then
                 -- The catalog group tag only chooses what to recheck.
                 -- Keep established advice on partial reads or accepted/paid IDs.
                 seen[q.id],selected,total=true,selected+1,total+1
-                if read(Q.IsOnQuest,q.id)==false and read(Q.IsQuestFlaggedCompleted,q.id)==false
-                    and read(Q.IsQuestDisabledForSession,q.id)==false and read(Q.IsQuestTrivial,q.id)~=true then
-                    local hint,exact,tag=read(AT.ReadLevelGuideGroupAdvice,q.id)
-                    local before,fresh=forecastGroupAdvice(q,snapshot)
-                    local recorded=row.recordedGroup and not fresh
-                    -- Admit a fresh native Group tag only for an unresolved
-                    -- live offer in the current exact chart, never in place
-                    -- of an established size or non-group answer.
-                    local nativeGroup=hint==true and tag==true and before==nil and not fresh
-                        and q.levelingGroupAdviceUnresolved==true and snapshot.levelingOfferIdentity
-                        and snapshot.levelingOfferIdentity.owner==AT.char
-                        and src.offerMap==snapshot.currentMap and src.offerMap==snapshot.rawPlayerMap
-                        and src.offerPlaceID==snapshot.currentPlaceID
-                        and q.journeyOffers[src.offerPlaceID]=="map_offer"
-                    if (exact==true or recorded and tag==true or nativeGroup) and (recorded or before~=hint) then
-                        local hints=snapshot.levelingForegroundGroupAdvice
-                        if not hints then hints={};snapshot.levelingForegroundGroupAdvice=hints end
-                        hints[q.id]=hint or false
-                        changed=true
-                    end
-                end
+                checks[#checks+1]={q=q,src=src,row=row}
             end
         end
-        if total>=18 then break end
+        if total>=capacity then break end
     end
+    local count=#checks
+    local limit=pulse and math.min(count,4) or count
+    local first=pulse and (pulse.cursor or 0) or 0
+    for i=1,limit do
+        local candidate=checks[(first+i-1)%count+1]
+        local q,src,row=candidate.q,candidate.src,candidate.row
+        if read(Q.IsOnQuest,q.id)==false and read(Q.IsQuestFlaggedCompleted,q.id)==false
+            and read(Q.IsQuestDisabledForSession,q.id)==false and read(Q.IsQuestTrivial,q.id)~=true then
+            local hint,exact,tag=read(AT.ReadLevelGuideGroupAdvice,q.id)
+            local before,fresh=forecastGroupAdvice(q,snapshot)
+            local recorded=row.recordedGroup and not fresh
+            -- Admit a fresh native Group tag only for an unresolved
+            -- live offer in the current exact chart, never in place
+            -- of an established size or non-group answer.
+            local nativeGroup=hint==true and tag==true and before==nil and not fresh
+                and q.levelingGroupAdviceUnresolved==true and snapshot.levelingOfferIdentity
+                and snapshot.levelingOfferIdentity.owner==AT.char
+                and src.offerMap==snapshot.currentMap and src.offerMap==snapshot.rawPlayerMap
+                and src.offerPlaceID==snapshot.currentPlaceID
+                and q.journeyOffers[src.offerPlaceID]=="map_offer"
+            if (exact==true or recorded and tag==true or nativeGroup) and (recorded or before~=hint) then
+                local hints=snapshot.levelingForegroundGroupAdvice
+                if not hints then hints={};snapshot.levelingForegroundGroupAdvice=hints end
+                hints[q.id]=hint or false
+                changed=true
+            end
+        end
+    end
+    if pulse then pulse.cursor=count>0 and (first+limit)%count or 0 end
     return changed
 end
 -- A few normal Forever quests have no AreaTable category because
@@ -16483,6 +16495,40 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     function frame:RefreshForecastGroupAdvice(snapshot)
         if prospectCensus==snapshot then return AT.RefreshLevelingForegroundGroupAdvice(snapshot,prospectRank) end
     end
+    function frame:RefreshForecastGroupAdvicePulse()
+        local s=w.result
+        local stamp=s and s.levelingOfferIdentity
+        local scope=self:GetLevelingPassiveUnlockTabScope()
+        if not (scope and stamp and prospectCensus==s and stamp.owner==AT.char
+            and not self.dungeonManualOwner and not w:HasQueuedGuideCensus()
+            and read(InCombatLockdown)==false and read(IsInInstance)==false
+            and read(UnitOnTaxi,"player")==false) then
+            self.forecastGroupPulse=nil;return
+        end
+        local t=read(GetTime)
+        if not ordinary(t) or type(t)~="number" or t~=t or t<0 or t>=math.huge then return end
+        local pulse=self.forecastGroupPulse
+        if not pulse or pulse.scope~=scope or pulse.snapshot~=s or t<pulse.at then
+            self.forecastGroupPulse={scope=scope,snapshot=s,at=t};return
+        end
+        if t-pulse.at<3 then return end
+        pulse.at=t
+        if not (stamp.guid==characterKey() and stamp.faction==read(UnitFactionGroup,"player")
+            and stamp.level==s.level and stamp.level==read(AT.GetLiveLevelGuideLevel)
+            and id(stamp.rawMapID) and stamp.rawMapID==s.rawPlayerMap
+            and stamp.rawMapID==read(C_Map and C_Map.GetBestMapForUnit,"player")) then
+            self.forecastGroupPulse=nil;return
+        end
+        -- Read only the existing ranked, confirmed group-offer candidates,
+        -- a rotating maximum of four. Never alter manual party size or
+        -- acquire a new offer; unresolved native reads leave prior advice.
+        if AT.RefreshLevelingForegroundGroupAdvice(s,prospectRank,pulse) then
+            self:InvalidateLevelingPartyProspects()
+            if self.activityCache then self.activityCache.outdoors=nil end
+            w.OnJourneyViewChanged()
+            return true
+        end
+    end
     function frame:RefreshNearbyPartyPulse()
         -- Only the visible, automatic comparison owns a passive roster
         -- read. Manual party sizes, pinned journeys, detailed choices and
@@ -19221,6 +19267,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     or frame:RefreshRetiredForecastOffers()
                     or frame:RefreshEnabledForecastOffer()
                     or frame:RefreshNearbyPartyPulse()
+                    or frame:RefreshForecastGroupAdvicePulse()
                     or frame:RefreshSettlingLevelingWork() then fieldElapsed=0;return end
                 if frame:RefreshSettlingMainTurnIn() then return end
                 if emptyPane and emptyPane:RefreshFinalMarkerApproach() then fieldElapsed=0;return end
