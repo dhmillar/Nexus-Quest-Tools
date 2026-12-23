@@ -7235,13 +7235,135 @@ function lifecycle.handInGearChanged(slot)
     if known.required[previous] or known.required[now] or known.bankPending and proof~=oldProof then pushRefresh() end
 end
 
+-- Capture only the already resolved numbered families when the ordinary
+-- HUD model is painted. Separate known active, earliest missing, other
+-- unresolved and immediately contradictory rows so a long family cannot
+-- starve an independently numbered quest. The visible poll reads at most
+-- four exact IDs; it never walks the complete native log on idle frames.
+function lifecycle.rememberPriorityRoster(data,slots)
+    local owner=AT.char
+    local guid=call(UnitGUID,"player")
+    local order=field(owner,"trackingOrder")
+    if not (is(owner,"table") and rawequal(owner,data.orderOwner) and is(guid,"string")
+        and guid:match("^Player%-%d+%-%x+$") and is(order,"table") and #order>0 and #order<=10
+        and #slots>0 and #slots<=10) then lifecycle.priorityRoster=nil;return end
+    local groups,seen,anchors,parts={{},{},{},{}},{},{},{}
+    for i,anchor in ipairs(order) do if not id(anchor) then lifecycle.priorityRoster=nil;return end;anchors[i]=anchor end
+    for _,slot in ipairs(slots) do
+        local first=false
+        if is(slot.members,"table") and #slot.members<=32 then
+            for _,m in ipairs(slot.members) do
+                local q=m.id
+                local row=id(q) and data.rows[q]
+                local modeled=row and not row.partyOnly
+                if id(q) and not seen[q] and not m.excluded and (modeled or not m.paid) then
+                    seen[q]=true
+                    local bucket
+                    if m.held==true and not modeled or m.held==false and modeled then bucket=1
+                    elseif modeled then bucket=2
+                    elseif not first then first=true;bucket=3
+                    else bucket=4 end
+                    groups[bucket][#groups[bucket]+1]=q
+                end
+            end
+        end
+    end
+    if not next(seen) then lifecycle.priorityRoster=nil;return end
+    for i,g in ipairs(groups) do parts[i]=table.concat(g,",") end
+    local signature=table.concat(anchors,",")..":"..table.concat(parts,";")
+    local old=lifecycle.priorityRoster
+    if old and old.data==data and old.owner==owner and old.guid==guid and old.order==order and old.signature==signature then return end
+    lifecycle.priorityRoster={data=data,owner=owner,guid=guid,order=order,anchors=anchors,groups=groups,
+        signature=signature,cursors={0,0,0,0},
+        rejected=old and old.data==data and old.owner==owner and old.guid==guid and old.rejected or {}}
+end
+
+function lifecycle.priorityRosterCurrent(w)
+    local guid=call(UnitGUID,"player")
+    if not (w and w==lifecycle.priorityRoster and w.data==model and w.owner==AT.char
+        and is(guid,"string") and w.guid==guid and Q==C_QuestLog and field(AT.char,"trackingOrder")==w.order
+        and #w.order==#w.anchors) then return false end
+    for i,anchor in ipairs(w.anchors) do if w.order[i]~=anchor then return false end end
+    return true
+end
+
+function lifecycle.refreshPriorityRoster()
+    local w=lifecycle.priorityRoster
+    if not w or not lifecycle.wants() then return end
+    local locked=call(InCombatLockdown)
+    if not (w and hud and call(hud.IsVisible,hud)==true and not AT.db.questHUDCollapsed
+        and is(locked,"boolean") and locked==false and call(AT.IsRankQuestItemLayoutLocked)~=true
+        and lifecycle.priorityRosterCurrent(w)) then return end
+    local checked,n={},0
+    local function inspect(q)
+        if call(AT.IsQuestExcluded,q)~=false then return end
+        local heldReader,indexReader,infoReader,countReader=Q.IsOnQuest,Q.GetLogIndexForQuestID,Q.GetInfo,Q.GetNumQuestLogEntries
+        local flagReader=Q.IsQuestFlaggedCompleted
+        local held=call(heldReader,q)
+        local row=model.rows[q]
+        local previous=not not (row and not row.partyOnly)
+        if not is(held,"boolean") then return end
+        if held==previous then w.rejected[q]=nil;return end
+        if w.rejected[q]==held or type(indexReader)~="function" then return end
+        local ok,index=pcall(indexReader,q)
+        if not ok or not ordinary(index) then return end
+        if held then
+            local info=id(index) and index<=1000 and call(infoReader,index)
+            local title=field(info,"title")
+            if not (field(info,"questID")==q and is(title,"string") and title~=""
+                and field(info,"isHeader")==false and field(info,"isHidden")==false and field(info,"isTask")==false
+                and (field(info,"questLogIndex")==nil or field(info,"questLogIndex")==index)) then return end
+            local nativeTitle=call(Q.GetTitleForQuestID,q)
+            if is(nativeTitle,"string") and nativeTitle~="" and nativeTitle~=title then return end
+            local entries,count=call(countReader)
+            if not (is(entries,"number") and entries%1==0 and entries>=index and entries<=1000
+                and is(count,"number") and count%1==0 and count>0 and count<=entries and count<=50) then return end
+        else
+            if index~=nil and index~=0 or not is(call(flagReader,q),"boolean") then return end
+        end
+        local confirmed=call(heldReader,q)
+        if not (lifecycle.priorityRosterCurrent(w) and heldReader==Q.IsOnQuest and indexReader==Q.GetLogIndexForQuestID
+            and infoReader==Q.GetInfo and countReader==Q.GetNumQuestLogEntries and flagReader==Q.IsQuestFlaggedCompleted
+            and is(confirmed,"boolean") and confirmed==held) then return end
+        -- The same native evidence used by ordinary acceptance/removal
+        -- can wake the normal producer without touching stock watches.
+        if held then removedQuests[q],partyTurnedIn[q]=nil,nil end
+        AT.RefreshQuestHUD()
+        local fresh=model and model.rows[q]
+        if not not (fresh and not fresh.partyOnly)~=held then
+            local current=lifecycle.priorityRoster
+            if current and current.owner==w.owner and current.guid==w.guid and current.order==w.order then current.rejected[q]=held end
+        end
+        return true
+    end
+    -- One rotating choice from each nonempty class, then spend unused
+    -- capacity fairly on the remaining queues; no more than four IDs.
+    for _=1,4 do
+        for i,g in ipairs(w.groups) do
+            if n>=4 then return end
+            for _=1,#g do
+                w.cursors[i]=w.cursors[i]%#g+1
+                local q=g[w.cursors[i]]
+                if not checked[q] then
+                    checked[q],n=true,n+1
+                    if inspect(q) then return true end
+                    break
+                end
+            end
+        end
+    end
+end
+
 -- Keep all explicitly ordered, active player quests in one fixed section,
 -- even if the current zone, dungeon, bag-item view, or search excludes them.
 function lifecycle.partitionTrackingOrder(data,entries)
     local rows,selected={},{}
-    if not (is(data.orderOwner,"table") and rawequal(data.orderOwner,AT.char)) then return rows,entries,0 end
-    local slots=call(AT.GetTrackingOrderSlots,true)
-    if not is(slots,"table") or #slots>10 then return rows,entries,0 end
+    if not (is(data.orderOwner,"table") and rawequal(data.orderOwner,AT.char)) then lifecycle.priorityRoster=nil;return rows,entries,0 end
+    local slots,roster=call(AT.GetTrackingOrderSlots,true)
+    if not is(slots,"table") or #slots>10 then lifecycle.priorityRoster=nil;return rows,entries,0 end
+    -- Include completed slots only in the internal roster witness. Their
+    -- old modeled active rows may still need removal; never draw them.
+    lifecycle.rememberPriorityRoster(data,is(roster,"table") and roster or slots)
     local owned=0
     for _,slot in ipairs(slots) do
         local pos=slot.position
@@ -7996,6 +8118,7 @@ function AT.RefreshQuestHUD()
     if not lifecycle.wants() or AT.db.questHUDCollapsed or AT.db.rankQuestDropRates==false then lifecycle.stopOpenedReceipts() end
     if not lifecycle.wants() or AT.db.questHUDCollapsed then
         lifecycle.stopRankCombatArea()
+        lifecycle.priorityRoster=nil
         lifecycle.clockStop()
         lifecycle.feeView=nil
         lifecycle.nativeReadyRewardPainted=nil
@@ -8169,6 +8292,7 @@ lifecycle.poll=function()
             local _,dungeon,insideDungeon=playerDungeon(nil,true)
             if playerZone(true)~=currentZone or (insideDungeon and (dungeon or true))~=currentDungeon
                 or pollPartyChanges() then AT.RefreshQuestHUD()
+            elseif lifecycle.refreshPriorityRoster() then return
             elseif not AT.db.questHUDCollapsed then
                 local changed=refreshHighlights(false)
                 local activeID,source=call(AT.GetQuestNavigationID)

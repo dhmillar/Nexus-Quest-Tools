@@ -204,12 +204,14 @@ function runtime.questRouteBlocked(id)
     return call(Q and Q.IsFailed,id)==true or call(Q and Q.IsQuestDisabledForSession,id)==true
 end
 
-local function orderSlot(anchor,wantDisplay,recovery)
+local function orderSlot(anchor,wantDisplay,recovery,watchMembers)
     local ids,closed=orderFamily(anchor)
-    local nextID,routeID,done,active= nil,nil,0,wantDisplay and {} or nil
+    local nextID,routeID,done,active,members= nil,nil,0,wantDisplay and {} or nil,watchMembers and {} or nil
     for _,q in ipairs(ids) do
         local held=call(Q and Q.IsOnQuest,q)
-        if orderTurnedIn(q,held) then done=done+1
+        local paid=orderTurnedIn(q,held)
+        if members then members[#members+1]={id=q,held=held,paid=paid,excluded=AT.IsQuestExcluded(q)} end
+        if paid then done=done+1
         else
             nextID=nextID or q
             if held==true and not AT.IsQuestExcluded(q) then
@@ -225,7 +227,7 @@ local function orderSlot(anchor,wantDisplay,recovery)
             end
         end
     end
-    return closed and done==#ids,routeID,nextID,done,#ids,active
+    return closed and done==#ids,routeID,nextID,done,#ids,active,members
 end
 
 local function orderIndexForQuest(order,id)
@@ -301,6 +303,7 @@ end
 
 function AT.GetTrackingOrderSlots(visibleHUD)
     local rows,order={},trackingOrder()
+    local roster=visibleHUD==true and {} or nil
     local numbers=order and stableOrderNumbers(order)
     local n=order and math.min(#order,ORDER_LIMIT) or 0
     local h,now
@@ -309,7 +312,8 @@ function AT.GetTrackingOrderSlots(visibleHUD)
     for i=1,n do
         local anchor=order[i]
         if validID(anchor) then
-            local finished,_,nextID,done,total,active=orderSlot(anchor,true)
+            local finished,_,nextID,done,total,active,members=orderSlot(anchor,true,nil,roster~=nil)
+            if roster then roster[#roster+1]={anchor=anchor,members=members} end
             if not finished then
                 if h then
                     for _,q in ipairs(active) do
@@ -336,6 +340,7 @@ function AT.GetTrackingOrderSlots(visibleHUD)
             end
         end
     end
+    if roster then return rows,roster end
     return rows
 end
 
