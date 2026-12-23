@@ -878,9 +878,11 @@ local function enchantData(slot,id,verifyAbsence,capture,exactLink)
 end
 -- A native inventory tooltip can return no rows while slot data loads.
 -- A *returned nil*, not an error/protected/stale packet, permits one
--- alternate read of the exact current equipped weapon link.
-local function typedEmptyWeaponLink(token,slot,link,id)
-    if not (token=="MainHandSlot" or token=="SecondaryHandSlot" or token=="RangedSlot")
+-- alternate read of the exact current equipped item link. Restrict
+-- to the same proven ordinary armor and weapon targets as the primary
+-- structured tooltip; a nil inventory packet alone proves nothing.
+local function typedEmptyEquipmentLink(token,slot,link,id)
+    if not (armorTargets[token] or token=="MainHandSlot" or token=="SecondaryHandSlot" or token=="RangedSlot")
         or not empty71542Payload(link) then return end
     if safe(GetInventoryItemLink,"player",slot)~=link then return end
     local info=safe(C_TooltipInfo and C_TooltipInfo.GetHyperlink,link)
@@ -1128,11 +1130,12 @@ paint=function()
                 elseif not label and proof and not tooltipUncertain and (not noItemLevel or not gems) then
                     label,oneHand=current71542Enchant(token,link,id,proof,noItemLevel==true)
                     missing=label and true or nil
-                    -- New unbadged warnings are for the normal paper doll only.
-                    -- Do not displace an existing socket note or verified hand.
+                    -- The exact identity/typed tooltip proved the warning;
+                    -- the independent badge is still unavailable. Do not
+                    -- displace an existing socket note or verified hand.
                     noLevelWarning=noItemLevel==true and missing==true
                 elseif not label and capture and inventoryNoResult and not tooltipUncertain then
-                    label,oneHand=typedEmptyWeaponLink(token,slot,link,id)
+                    label,oneHand=typedEmptyEquipmentLink(token,slot,link,id)
                     missing=label and true or nil
                     noLevelWarning=noItemLevel==true and missing==true
                 end
@@ -1187,12 +1190,12 @@ paint=function()
                     missing=missing,peer=peer,peerRect=peer and geometry.SecondaryHandSlot}
             end
             ui.badge:SetShown(not not badge);ui.value:SetShown(not not badge)
-            -- Cache a proved weapon warning even when its independent iLvl
-            -- badge did not resolve. Combat only reuses the same item's display.
-            local weapon=token=="MainHandSlot" or token=="SecondaryHandSlot" or token=="RangedSlot"
-            -- A verified iLvl badge can retain its own unchanged slot in
-            -- combat even when Show Enchants is disabled.
-            ui.combatRect=(not ui.noLevelWarning or weapon) and (badge or label or gemText or hands[token])
+            -- A verified missing enchant or scope is no less reliable
+            -- because its unrelated iLvl badge did not resolve. Combat
+            -- only reuses the exact same item, owner and measured layout.
+            -- A verified iLvl badge also retains its unchanged slot when
+            -- Show Enchants is disabled.
+            ui.combatRect=(badge or label or gemText or hands[token])
                 and (geometry[token] or badge and bounds(button)) or nil
             ui.frame:Show()
     end
