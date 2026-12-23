@@ -14407,6 +14407,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local areas,deferred=bestAreas(w,false,nil,nil,nil,dungeon,nil,nil,true)
             frame.deferredGroup=deferred
             rankedZones=AT.RankJourneyLevelingZones(areas,w.result and w.result.level,true)
+            frame:MatchBalancedPickupOrder(w.result,rankedZones)
             localPayouts={}
             for _,area in ipairs(areas) do
                 if area.here then
@@ -16143,6 +16144,99 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and not step.mapID and step.routeEvidence=="none" then return p end
     end
     local prospectCensus,prospectAreas,prospectRank
+    -- Quest steps builds executable batches separately from the guide.
+    -- Reuse its comparison only for matching sets of live remote offers.
+    -- Move an existing batch, never copy a scout or change a saved step.
+    function frame:MatchBalancedPickupOrder(s,ranked)
+        local first=ranked[1]
+        local t=s and s.levelingOfferIdentity
+        if not (first and ranked[2] and t and s==w.result and s.historyLoaded==true
+            and s.listedQuestCount==0 and s.pendingLogSlots==0 and s.size==1 and w.size==1
+            and w.journeyStrategy=="balanced" and id(s.level) and s.level<60
+            and id(s.currentMap) and s.currentMap==s.rawPlayerMap and s.currentPlaceID=="zone:"..s.currentMap
+            and id(t.class) and id(t.race) and t.class==read(AT.ReadLevelGuideClassIdentity) and t.race==read(AT.ReadLevelGuideRaceIdentity)
+            and read(UnitOnTaxi,"player")==false and read(IsInInstance)==false)
+            or first.here or current or areaChoice or nextAreaPreviewRecord or self.dungeonManualOwner
+            or s.pickupCapacity or w:HasQueuedGuideCensus() then return end
+        -- Leave mixed indoor/outdoor competitions to CompareDungeonPickup.
+        if dungeon then
+            for _,p in ipairs(s.places) do
+                if p.kind=="dungeon" then
+                    for _,q in ipairs(p.quests) do
+                        if q.confirmed and q.status=="Pick up" and q.fits and q.eligible then return end
+                    end
+                end
+            end
+        end
+        local refs=s.levelingZoneReferences
+        local offers=prospectCensus==s and prospectRank or refs and refs.balancedOffers
+        if not offers then
+            -- Quest steps may receive a fresh census before either ranking
+            -- tab. This runs once at rank construction, never on repaint.
+            local _,order=AT.BuildLevelingProspects(s)
+            offers=order
+            if s.levelingZoneReferences then s.levelingZoneReferences.balancedOffers=order end
+        end
+        local active,solo=self:CatalogReviewScope(s)
+        local lead=offers and offers[1]
+        if not (active and solo and lead and lead.id~=first.id and not lead.here) then return end
+        local alternative,position
+        for i,a in ipairs(offers) do if a.id==first.id then alternative=a;break end end
+        for i,a in ipairs(ranked) do if a.id==lead.id then position=i;break end end
+        if not (alternative and position) then return end
+        local slots=questlogSlots(C_QuestLog,s)
+        local function matched(a,p)
+            if not (a.kind=="zone" and a.id==p.id and a.map==p.map and a.map~=s.currentMap
+                and p.confirmed==#a.rows and p.confirmed==a.confirmed and p.confirmed>0
+                and id(slots) and slots>=p.confirmed and p.preferredCount==p.confirmed
+                and p.pickupZero==0 and p.pickupUnknown==a.unknownXP and p.verified==a.verified
+                and p.pickupEstimated==a.estimated and p.materialChecks==0) then return end
+            local rows,cost={},0
+            for _,r in ipairs(p.rows) do if r.actionable then rows[r.id]=r end end
+            for _,r in ipairs(a.rows) do
+                local src,other,offer=a.sources[r.id],p.sources[r.id],rows[r.id]
+                local q=src and src.quest
+                local point=q and q.levelingOfferPoints and q.levelingOfferPoints[a.id]
+                if not (q and other and q==other.quest and q.id==r.id and q.status=="Pick up"
+                    and q.eligible and q.confirmed and q.fits and q.levelingForecast and id(q.min) and q.min<=s.level
+                    and src.offerMap==a.map and other.offerMap==a.map and src.offerPlaceID==a.id
+                    and other.offerPlaceID==a.id and q.journeyOffers and q.journeyOffers[a.id]=="map_offer"
+                    and type(point)=="table" and point.map==a.map and ordinary(point.x) and ordinary(point.y)
+                    and type(point.x)=="number" and type(point.y)=="number" and point.x>0 and point.x<1 and point.y>0 and point.y<1
+                    and s.completed[r.id]==false and not (s.listedQuestIDs[r.id] or s.pendingAccepted[r.id]
+                        or s.hiddenQuestIDs[r.id] or s.retiredPending[r.id] or q.held or q.lowXP or q.locked
+                        or q.journeyUnavailable or q.journeyCarriedStartItem or q.levelingReputationDelay)
+                    and offer and offer.action=="pick_up" and r.actionable and r.action=="pick_up"
+                    and q.name==r.name and offer.name==r.name and offer.xpConfidence==r.xpConfidence and offer.xp==r.xp
+                    and not (offer.partyDeferred or offer.delivery or offer.crossChartWork or offer.fee
+                        or offer.reputationGoal or offer.materialsReady or offer.completionWindow or q.chain)
+                    and type(r.effort)=="number" and r.effort>0) then return end
+                local ok,prior=pcall(AT.GetLevelingCatalogPayoutPrerequisite,q.id,q.name)
+                if not ok or not ordinary(prior) or prior~=nil and not (id(prior) and s.completed[prior]==true
+                    and not (s.listedQuestIDs[prior] or s.pendingAccepted[prior] or s.hiddenQuestIDs[prior]
+                        or s.retiredPending[prior])) then return end
+                rows[r.id]=nil
+                cost=cost+r.effort
+            end
+            return cost
+        end
+        local chosen=ranked[position]
+        local cost,compared=matched(chosen,lead),matched(first,alternative)
+        if not (cost and compared) then return end
+        -- Missing XP stays unknown. Use the guide's own large-cluster
+        -- decision, or require better reward per unit of Journey effort
+        -- with at least as many pickups and no loss of verified XP.
+        local basis=lead.offerComparison
+        if basis and basis.otherId==first.id and basis.confirmed==lead.confirmed
+            and basis.comparedConfirmed==first.confirmed and basis.unknown==lead.pickupUnknown
+            and basis.comparedUnknown==alternative.pickupUnknown
+            or lead.pickupUnknown==0 and alternative.pickupUnknown==0
+            and lead.confirmed>=first.confirmed and lead.verified>=first.verified
+            and (lead.verified+.75*lead.pickupEstimated)*compared>(first.verified+.75*first.estimated)*cost then
+            table.remove(ranked,position)
+            table.insert(ranked,1,chosen)
+        end
+    end
     -- A failed reward read is not a changed reward. Keep one short
     -- already-visible ordering, never the old XP values or offer rows.
     local function rankOrderScope(s)
