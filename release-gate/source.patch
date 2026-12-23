@@ -1,111 +1,39 @@
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -3909,6 +3909,15 @@
-     local side=faction=="Alliance" and 1 or faction=="Horde" and 2 or -1
-     local pickupOwner,pickupGUID=AT.char,side>0 and level==reported and safe(UnitGUID,"player")
-     local fieldPoints={}
-+    -- An arrival can supply a valid level before the faction or player ID.
-+    -- Remember only the known fields, never a substitute offer identity.
-+    if not playerLevel and type(pickupOwner)=="table"
-+        and not (validName(pickupGUID) and pickupGUID:match("^Player%-%d+%-%x+$")) then
-+        local guid=pickupGUID
-+        if side<0 then guid=safe(UnitGUID,"player") end
-+        fieldPoints.awaitingPlayer={coldOwner=pickupOwner,coldFaction=validName(faction) and faction or nil,
-+            coldGUID=validName(guid) and guid:match("^Player%-%d+%-%x+$") and guid or nil,race=race,class=class}
-+    end
-     local projectedOwner
-     if type(pickupOwner)=="table" and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$")
-         and positive(race) and positive(class) and level==reported and level<60 and safe(IsInInstance)==false then
-@@ -5200,7 +5209,8 @@
-                 -- quests. Only a real held quest or live starting POI wins.
-                 local plausible=plausibleQuest(q,d and d[9])
-                 local repeatHeld=isDone==true and h~=nil and AT.IsLevelGuideActiveRepeat(q)
--                local canConsider=factionOkay and raceOkay and eligible and level>=minLevel
-+                -- A map marker alone cannot establish the current player.
-+                local canConsider=(not fieldPoints.awaitingPlayer or h) and factionOkay and raceOkay and eligible and level>=minLevel
-                 if canConsider and not h and classMask and not class and isDone~=true and (liveStart or plausible) then
-                     awaitingClass=level==reported or awaitingClass
-                 end
-@@ -6421,6 +6431,7 @@
-     end)
-     return {level=level,size=size,places=places,currentMap=currentMap,currentPlaceID=currentArea and currentArea.id,
-         rawPlayerMap=rawCurrent,currentPlaceName=currentArea and currentArea.name,
-+        awaitingPlayer=fieldPoints.awaitingPlayer,
-         dalaranContactChart=projectedOwner and currentArea and currentArea.kind=="zone"
-             and currentMap==rawCurrent and zones[1421] and zones[1421].dalaranContactChart or nil,
-         levelingLocalExclusions=currentArea and currentArea.levelingLocalExclusions,
-@@ -19344,6 +19355,7 @@
-         or w.size==1 and "Solo" or (w.size.." players"))
-     w.sectionNav:Paint(journey and (ranking and "rank" or "leveling") or w.mode)
-     local levelText=not positive(result.level) and "Level unavailable" or ("Level %d"):format(result.level)
-+    if journey and result.awaitingPlayer then levelText=levelText.."   /   Waiting for player details" end
-     local section=journey and (ranking and "Top 10 Zones" or "Leveling")
-         or questSearch and "Quest Search" or w.mode=="dungeons" and "Dungeons" or "Zone details"
-     w.headerSub:SetText(questSearch and levelText or section.."   /   "..levelText)
-@@ -21542,26 +21554,46 @@
-         and view and view:IsShown() and view.areaPicker and view.areaPicker:IsShown()
-         and (view.areaMode=="leveling" or view.areaMode=="topZones")) then return end
-     local live=AT.GetLiveLevelGuideLevel()
--    if not live or live==s.level then return end
--    if s.contextMissing=="level" and not s.level then
-+    local pending=s.awaitingPlayer
-+    if not live or live==s.level and not pending then return end
-+    if pending or s.contextMissing=="level" and not s.level then
-         -- A cold snapshot has no normal level/offer stamp. On the existing
-         -- visible tick only, recover once after the native identity is
-         -- coherent. Don't treat a tab opening, fallback value, or raw map
-         -- browse as evidence of the player's level.
--        if self.levelingColdAttempt==s or type(s.coldOwner)~="table" or s.coldOwner~=AT.char
-+        local cold=pending or s
-+        if self.levelingColdAttempt==s or type(cold.coldOwner)~="table" or cold.coldOwner~=AT.char
-             or not (view.GetLevelingColdScope and view:GetLevelingColdScope())
-             or safe(UnitOnTaxi,"player")~=false then return end
-         local guid,faction=safe(UnitGUID,"player"),safe(UnitFactionGroup,"player")
-         local raw=safe(M and M.GetBestMapForUnit,"player")
-         if not (validName(guid) and guid:match("^Player%-%d+%-%x+$")
-             and (faction=="Alliance" or faction=="Horde") and positive(raw) and raw%1==0) then return end
--        if (s.coldGUID and s.coldGUID~=guid) or (s.coldFaction and s.coldFaction~=faction)
--            or (s.coldMap and s.coldMap~=raw) then
-+        local scope
-+        if pending then
-+            scope=view.GetLevelingPassiveUnlockTabScope and view:GetLevelingPassiveUnlockTabScope()
-+            if not scope or safe(IsInInstance)~=false or not positive(s.rawPlayerMap) then return end
-+            if pending.race and not AT.ReadLevelGuideRaceIdentity()
-+                or pending.class and not AT.ReadLevelGuideClassIdentity() then return end
-+        end
-+        if (cold.coldGUID and cold.coldGUID~=guid) or (cold.coldFaction and cold.coldFaction~=faction)
-+            or (cold.coldMap and cold.coldMap~=raw) or pending and (s.rawPlayerMap~=raw
-+            or pending.race and pending.race~=AT.ReadLevelGuideRaceIdentity()
-+            or pending.class and pending.class~=AT.ReadLevelGuideClassIdentity()) then
-             self.levelingColdAttempt=s
-             return -- changed context is owned by the normal native event
-         end
-         self.levelingColdAttempt=s
--        if self:RefreshJourneyEvidence(live,{owner=AT.char,guid=guid,faction=faction,rawMapID=raw}) then
-+        local function unchanged(result)
-+            local stamp=result.levelingOfferIdentity
-+            return self.result==s and not self:HasQueuedGuideCensus() and not result.awaitingPlayer
-+                and cold.coldOwner==AT.char and view==self.batchView and scope==view:GetLevelingPassiveUnlockTabScope()
-+                and safe(UnitOnTaxi,"player")==false and safe(IsInInstance)==false
-+                and (not pending.race or stamp.race==pending.race and AT.ReadLevelGuideRaceIdentity()==pending.race)
-+                and (not pending.class or stamp.class==pending.class and AT.ReadLevelGuideClassIdentity()==pending.class)
-+        end
-+        if self:RefreshJourneyEvidence(live,{owner=AT.char,guid=guid,faction=faction,rawMapID=raw},
-+            pending and unchanged or nil) then
-             self.levelingColdAttempt=nil
-             render()
-             return true
-@@ -21614,6 +21646,9 @@
-             or not zone and field(mapInfo(raw),"mapType")==4 and snap.currentPlaceID
-                 and snap.currentPlaceID:match("^zone:")
-     end
-+    -- Reserve the arrival checks for this player. The local markers
-+    -- can settle a tick after the identity, even on a stable chart.
-+    if not changed and snap.awaitingPlayer then return end
-     if not changed and positive(raw) then AT.RearmLevelingTaxiArrival(self,snap,raw,probe) end
-     if not changed and probe.left==0 and watch and probe.unlock and probe.unlock.level~=snap.level then
-         AT.CarryLevelingPaidUnlockAtLevel(self,snap,probe,watch)
+diff --git a/NQT/ForeverTownPins.lua b/NQT/ForeverTownPins.lua
+--- a/NQT/ForeverTownPins.lua
++++ b/NQT/ForeverTownPins.lua
+@@ -8935,11 +8935,11 @@
+  {map=1437,id=8305,name="Kixxle",role="vendor",x=0.502,y=0.3786,faction=0,group="Alchemy Supplies"},
+  {map=1438,id=3589,name="Keina",role="repair",x=0.5933,y=0.4113,faction=1},
+  {map=1438,id=3589,name="Keina",role="vendor",x=0.5933,y=0.4113,faction=1},
+- {map=1438,id=3596,name="Ayanna Everstride",role="class",x=0.5862,y=0.4048,faction=1},
++ {map=1438,id=3596,name="Ayanna Everstride",role="class",x=0.5862,y=0.4048,faction=1,group="Hunter"},
+  {map=1438,id=3600,name="Laurna Morninglight",role="class",x=0.5555,y=0.5676,faction=1,group="Priest"},
+  {map=1438,id=3601,name="Dazalar",role="class",x=0.5667,y=0.5945,faction=1,group="Hunter"},
+- {map=1438,id=3603,name="킨드라 카인드위스퍼",role="profession",x=0.5763,y=0.6066,faction=1},
+- {map=1438,id=3604,name="말로른 블레이드리프",role="profession",x=0.5769,y=0.6073,faction=1},
++ {map=1438,id=3603,name="킨드라 카인드위스퍼",nameEN="Cyndra Kindwhisper",role="profession",x=0.5763,y=0.6066,faction=1,group="Alchemy"},
++ {map=1438,id=3604,name="말로른 블레이드리프",nameEN="Malorne Bladeleaf",role="profession",x=0.5769,y=0.6073,faction=1,group="Herbalism"},
+  {map=1438,id=3605,name="Nadyia Maneweaver",role="profession",x=0.4183,y=0.4951,faction=1,group="Leatherworking"},
+  {map=1438,id=3605,name="Nadyia Maneweaver",role="vendor",x=0.4183,y=0.4951,faction=1},
+  {map=1438,id=3608,name="Aldia",role="general",x=0.5545,y=0.5722,faction=1},
+@@ -8961,7 +8961,7 @@
+  {map=1438,id=10051,name="Seriadne",role="stable",x=0.5668,y=0.5964,faction=1},
+  {map=1438,id=10118,name="Nessa Shadowsong",role="vendor",x=0.5631,y=0.9243,faction=1,group="Fishing Supplies"},
+  {map=1438,id=142109,name="Mailbox",role="mailbox",x=0.5605,y=0.5841,faction=0,object=true},
+- {map=1438,id=267333,name="Terunne Bearshaper",role="profession",x=0.5939,y=0.387,faction=1},
++ {map=1438,id=267333,name="Terunne Bearshaper",role="profession",x=0.5939,y=0.387,faction=1,group="Skinning"},
+  {map=1438,id=267333,name="Terunne Bearshaper",role="vendor",x=0.5939,y=0.387,faction=1},
+  {map=1439,id=3702,name="Alanndarian Nightsong",role="pet",x=0.3769,y=0.4072,faction=1},
+  {map=1439,id=3841,name="Caylais Moonfeather",role="flight",x=0.3641,y=0.4552,faction=1},
+@@ -9617,7 +9617,7 @@
+  {map=2521,id=257421,name="Tephri Thriceforged",role="vendor",x=0.4474,y=0.4423,faction=0,group="Weapons"},
+  {map=2521,id=257422,name="Railee Thriceforged",role="repair",x=0.5897,y=0.7539,faction=0},
+  {map=2521,id=257422,name="Railee Thriceforged",role="vendor",x=0.5897,y=0.7539,faction=0,group="Weapons"},
+- {map=2521,id=265756,name="Genn Fairweather",role="class",x=0.5381,y=0.8132,faction=0},
++ -- Genn has a distinct riding entry and stable service; he has no proven class specialty.
+  {map=2521,id=265756,name="Genn Fairweather",role="repair",x=0.5381,y=0.8132,faction=0},
+  {map=2521,id=265756,name="Genn Fairweather",role="riding",x=0.5381,y=0.8132,faction=0},
+  {map=2521,id=265756,name="Genn Fairweather",role="vendor",x=0.5381,y=0.8132,faction=0},
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -113,8 +41,46 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2202
-+## Version: 1.5.2203
+-## Version: 1.5.2203
++## Version: 1.5.2204
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/TownServices.lua b/NQT/TownServices.lua
+--- a/NQT/TownServices.lua
++++ b/NQT/TownServices.lua
+@@ -156,7 +156,8 @@
+     local locale=call(GetLocale)
+     local vendors=v=="1.60.1" and b==71346 and (locale=="enUS" or locale=="enGB") and exactVendorWindows71346
+     for _,r in ipairs(AT.TownServiceData or {}) do
+-        if r.id and not r.object and displayName(r.name) then exactNames[r.id]=r.name end
++        local name=displayName(r.name) or displayName(r.nameEN)
++        if r.id and not r.object and name then exactNames[r.id]=name end
+     end
+     local function add(map,id,name,role,x,y,faction,group,capital,shop,trainerBuild,repairBuild,merchantBuild,publishedRecord)
+         if not byRole[role] or not point(map,x,y) then return end
+@@ -196,7 +197,7 @@
+         local m=byMap[map] or {};byMap[map]=m;m[#m+1]=row
+     end
+     for _,r in ipairs(AT.TownServiceData or {}) do
+-        add(r.map,r.id,r.name,r.role,r.x,r.y,r.faction,r.group,r.city,r.shop,nil,nil,nil,not r.object)
++        add(r.map,r.id,displayName(r.name) or displayName(r.nameEN),r.role,r.x,r.y,r.faction,r.group,r.city,r.shop,nil,nil,nil,not r.object)
+     end
+     for id,r in pairs(verifiedNative or {}) do
+         add(r[5],id,r[1],r[2],r[6],r[7],r[4],r[3],nil,nil,b)
+@@ -802,8 +803,13 @@
+             -- before rebinding a shared row to another specialty.
+             if icon.SetTexCoord then icon:SetTexCoord(0,1,0,1) end
+             local info=atlas and call(C_Texture and C_Texture.GetAtlasInfo,atlas)
+-            local applied=type(info)=="table" and type(icon.SetAtlas)=="function"
+-                and pcall(icon.SetAtlas,icon,atlas,false)
++            local applied
++            if type(info)=="table" and type(icon.SetAtlas)=="function" then
++                local ok,result=pcall(icon.SetAtlas,icon,atlas,false)
++                -- Some surface implementations explicitly reject an atlas
++                -- without throwing. A normal void return is still success.
++                applied=ok and plain(result) and result~=false
++            end
+             if not applied then
+                 if icon.SetTexCoord then icon:SetTexCoord(0,1,0,1) end
+                 icon:SetTexture("Interface\\Icons\\"..art)
