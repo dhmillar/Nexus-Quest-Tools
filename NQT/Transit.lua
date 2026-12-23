@@ -480,6 +480,18 @@ local function capture(openedAt,probe)
                         terminalEpoch=not scoped and num(epoch) and epoch or nil,openScope=scoped or nil,
                         swReaders=stormwindSamples and not scoped and result.id==2 and result.map==1415
                             and buildEpoch()=="71542" and safe(stormwindBoardReaders) or nil}
+                    -- A single matching continent master has no destination yet.
+                    -- Keep its identity separate from the empty-parent retry.
+                    if num(openedAt) and city and manualBoardOpening.swReaders and result.isStop
+                        and next(result.rows)==1 and next(result.rows,1)==nil
+                        and field(result.rows[1],"slotIndex")==city.slot
+                        and safe(sameTaxiPose,city.point,result.current,world,X,Y) then
+                        local owner=safe(AT.GetSignedOverviewPinEpoch)
+                        if owner and num(epoch) and epoch>0 and owner.epoch==epoch and rawequal(owner.owner,AT.char) then
+                            manualBoardOpening.master=city
+                            manualBoardOpening.pinOwner=owner
+                        end
+                    end
                     if city and emptyParent and result.map==1453 and not scoped and world==0 and num(epoch) then
                         local owner=safe(AT.GetSignedOverviewPinEpoch)
                         if owner and owner.epoch==epoch and epoch>0 and rawequal(owner.owner,AT.char) then
@@ -3659,7 +3671,13 @@ local function stormwindBoardCue(retry)
     local G,H=contains(goal)
     local L,M=contains(choice.land)
     if G~=gx or H~=gy or L~=lx or M~=ly or not current() or record(land)~=expected then return end
-    if initial then
+    -- A master-only opening may settle the countdown only while both
+    -- projections still agree. Never change the ordinary landing cue.
+    local master=receipt.master
+    if initial or master and board.city and rawequal(owner,receipt.pinOwner)
+        and board.city.slot==master.slot and snapshot.slots[board.id]==master.slot
+        and safe(sameTaxiPose,master.point,board.city.point,receipt.world,receipt.bodyX,receipt.bodyY)
+        and safe(sameTaxiPose,master.point,snapshot.current,receipt.world,receipt.bodyX,receipt.bodyY) then
         -- This receipt can refresh only the exact independently read slot.
         -- A subsequent negative cue, even on the same screen, revokes it.
         local proof=receipt.flight
@@ -3681,6 +3699,7 @@ local function stormwindBoardCue(retry)
                     and num(sample.seconds) and field(sample.row,"seconds")==sample.seconds
             end
             proof={map=board.map,from=board.id,to=land,slot=snapshot.slots[land],chain=expected,
+                masterSlot=master and master.slot,masterName=master and master.point.name,
                 sample=sample.row,valid=valid}
             receipt.flight=proof
             safe(AT.SettleLateFlightBoard,proof)

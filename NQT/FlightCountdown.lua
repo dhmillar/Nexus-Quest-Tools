@@ -511,6 +511,11 @@ local function exactObservedChain(slots, originSlot, lastSlot, legs, legRows)
 end
 
 local coldBoard
+local function rememberOpening(map,origin,slot,name)
+    coldBoard={map=map,api=C_TaxiMap,reader=C_TaxiMap.GetAllTaxiNodes,character=NQT.char,
+        side=faction(),at=clock(),view=TaxiFrame,settings=NQT.db,
+        master=origin,masterSlot=slot,masterName=name}
+end
 local function snapshot(opening,expected)
     coldBoard=nil
     -- An incomplete refresh cannot prove a slot belongs to the old board.
@@ -523,8 +528,7 @@ local function snapshot(opening,expected)
     if expected and expected.map~=map then return end
     local list = safe(C_TaxiMap.GetAllTaxiNodes, map)
     if opening and currentBuild and NQT.char and (list==nil or type(list)=="table" and next(list)==nil) then
-        coldBoard={map=map,api=C_TaxiMap,reader=C_TaxiMap.GetAllTaxiNodes,character=NQT.char,
-            side=faction(),at=clock(),view=TaxiFrame,settings=NQT.db}
+        rememberOpening(map)
         return
     end
     if type(list) ~= "table" then return end
@@ -554,6 +558,13 @@ local function snapshot(opening,expected)
         end
     end
     if not origin then return end
+    if opening and currentBuild and NQT.char and next(list)==1 and next(list,1)==nil
+        and slots[originSlot].ordinary and slots[originSlot].state==0
+        and safe(TaxiNodeGetType,originSlot)=="CURRENT" and safe(TaxiNodeName,originSlot)==originName then
+        rememberOpening(map,origin,originSlot,originName)
+        return
+    end
+    if expected and expected.masterSlot and (originSlot~=expected.masterSlot or originName~=expected.masterName) then return end
     local exactProfiles = not duplicateNode and observedProfiles(faction(), origin)
     local pooledBuild = safe(GetBuildInfo)=="1.60.1" and NQT.ForeverTaxiPooled
         and NQT.ForeverTaxiPooled[build]
@@ -611,10 +622,11 @@ local function snapshot(opening,expected)
 end
 
 -- The secure post-hook may run after the taxi map has closed. Only a
--- previously empty opening may take this one extra read, while still open.
+-- board opened without destinations may take this extra read, while open.
 -- The countdown independently reconstructs the actual directed itinerary.
 local function sameLateBoard(c,p)
     return currentBuild and c.side and faction()==c.side and c.map==p.map
+        and c.masterSlot==p.masterSlot and c.masterName==p.masterName and (not c.master or c.master==p.from)
         and rawequal(c.character,NQT.char) and rawequal(c.api,C_TaxiMap)
         and rawequal(c.reader,C_TaxiMap.GetAllTaxiNodes) and rawequal(c.view,TaxiFrame)
         and rawequal(c.settings,NQT.db) and safe(p.valid)==true
