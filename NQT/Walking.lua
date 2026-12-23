@@ -8030,9 +8030,18 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic,X,
         local remote
         -- A resolved static hand-in also needs a current destination
         -- chart. A loading inverse is not an off-mesh terrain result.
+        -- A native continent/world hit can resolve the child before
+        -- that zone's scoped inverse is ready. Treat that gap like a
+        -- direct pin on the same chart, retaining the original owner.
+        local projection=cache.nativeProjection
+        local overview=projection and projection.source=="native" and cache.rawPin
+            and (cache.nativeRawChart==1414 or cache.nativeRawChart==1415 or cache.nativeRawChart==947)
+            and cache.rawPin.map==cache.nativeRawChart and rawequal(projection.nativeOwner,cache.nativeOwner)
+            and exactDryRetryGoal(projection.child,cache.points[1])
         if not road and #cache.points==1 and #cache.backups==0 and cache.points[1].map~=from.map
-            and (not turnIn and (quest==WAYPOINT_ID and cache.nativeOwner and not cache.openOwner and not cache.nativeProjection
-                and cache.nativeRawChart==cache.points[1].map or quest>0 and (source=="selected" or source=="watched" or source=="hud"))
+            and (not turnIn and (quest==WAYPOINT_ID and cache.nativeOwner and not cache.openOwner
+                and (overview or not projection and cache.nativeRawChart==cache.points[1].map)
+                or quest>0 and (source=="selected" or source=="watched" or source=="hud"))
                 or turnIn and quest>0 and not cache.liveUnit and (source=="turn-in" or source=="hud")) then
             local world=nav=="NQTDB-world0-71542-strict-1" and 0 or nav=="NQTDB-world1-71542-strict-1" and 1
             if world then
