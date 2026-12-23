@@ -126,12 +126,18 @@ local function browseCategory(browse)
     local getter=api and api.GetLfgCategoryInfo
     if type(getter)~="function" then return nil,nil,"loading" end
     local memo=lastBrowseCategory
-    if not (memo and memo.known and memo.id==id and rawequal(memo.drop,drop) and rawequal(memo.api,api)
+    local now=call(GetTime)
+    -- A typed but obsolete category caption cannot suppress Raid forever.
+    -- Revalidate the native category on the same bounded three-second
+    -- lease as its results; loading still settles on the next native tick.
+    local timed=type(now)=="number" and now==now and now<math.huge
+    local expired=timed and (not memo or type(memo.at)~="number" or now<memo.at or now-memo.at>=3)
+    if not (memo and memo.known and not expired and memo.id==id and rawequal(memo.drop,drop) and rawequal(memo.api,api)
         and rawequal(memo.getter,getter)) then
         local name=zoneName(field(call(getter,id),"name"))
         local raid=name~="" and (name=="raid" or name=="raids" or name==zoneName(RAID)
             or name==zoneName(RAIDS) or name==zoneName(LFG_TYPE_RAID))
-        memo={id=id,drop=drop,api=api,getter=getter,raid=raid,known=name~=""}
+        memo={id=id,drop=drop,api=api,getter=getter,raid=raid,known=name~="",at=timed and now or nil}
         lastBrowseCategory=memo
     end
     if memo.raid then return id,true,"supported" end
@@ -170,6 +176,107 @@ end
 local function listingArea(id,leader,member)
     return clean(field(leader,"areaName"),180) or clean(field(member,"areaName"),180)
 end
+-- Forever 1.60.1.71542's generated C_LFGList documentation specifies
+-- optional direct leader and indexed member records of the same typed
+-- LfgSearchResultPlayerInfo. Never infer a leader from member order.
+local function raidGroupLeader(id,result,count,cache)
+    local api=C_LFGList
+    local get=api and api.GetSearchResultLeaderInfo
+    local absent=type(get)~="function"
+    local leaderName=clean(field(result,"leaderName"),100)
+    if not absent then
+        local ok,record=pcall(get,id)
+        if not ok or not public(record) then return end
+        if record~=nil then
+            if field(record,"isLeader")~=true then return end
+            local name=clean(field(record,"name"),100)
+            if leaderName and name and name~=leaderName then return end
+            return record
+        end
+    end
+    -- Recovery is only for a normal absent direct packet on this known
+    -- build and an exact, public grouped listing identity. Do not inspect
+    -- more data to work around protected, errored or contradictory reads.
+    local version,build=call(GetBuildInfo)
+    local guid=clean(field(result,"partyGUID"),128)
+    local ids=field(result,"activityIDs")
+    if version~="1.60.1" or tonumber(build)~=71542 or not (leaderName and guid
+        and field(result,"searchResultID")==id and field(result,"hasSelf")==false
+        and field(result,"isDelisted")==false and field(result,"censored")==false
+        and type(count)=="number" and count>=2 and count<=40 and count%1==0
+        and type(ids)=="table" and #ids>=1 and #ids<=96) then return end
+    local activities={}
+    for i=1,#ids do
+        local activity=field(ids,i)
+        if type(activity)~="number" or activity<=0 or activity%1~=0 then return end
+        activities[i]=activity
+    end
+    local member=api.GetSearchResultPlayerInfo
+    if type(member)~="function" then return end
+    local function readMember(i)
+        local ok,m=pcall(member,id,i)
+        if C_LFGList~=api or not ok or not public(m) or type(m)~="table"
+            or not public(m.isLeader) or type(m.isLeader)~="boolean" then return end
+        return m
+    end
+    local function exact(m)
+        return field(m,"isLeader")==true and clean(field(m,"name"),100)==leaderName
+            and public(m.isLeaver) and (m.isLeaver==nil or m.isLeaver==false)
+    end
+    local function sameActivities(current)
+        if type(current)~="table" or #current~=#activities then return end
+        for i=1,#activities do if field(current,i)~=activities[i] then return end end
+        return true
+    end
+    local function finish(m,index)
+        if not exact(m) then return end
+        -- A complete unique native leader record never crosses a reused
+        -- result ID, changed party/leader/count, activity or listing state.
+        local fresh=call(api.GetSearchResultInfo,id)
+        if C_LFGList~=api or field(fresh,"searchResultID")~=id or field(fresh,"partyGUID")~=guid
+            or field(fresh,"leaderName")~=leaderName or field(fresh,"numMembers")~=count
+            or field(fresh,"hasSelf")~=false or field(fresh,"isDelisted")~=false
+            or field(fresh,"censored")~=false or not sameActivities(field(fresh,"activityIDs")) or not exact(m) then return end
+        local nextHints=cache.nextRaidLeaderHints
+        if nextHints then
+            -- Only an index/identity witness is retained. Future snapshots
+            -- must read the current leader class, roles and area afresh.
+            nextHints[id]={guid=guid,name=leaderName,count=count,activities=activities,index=index}
+        end
+        return m
+    end
+    local hint=cache.raidLeaderHints and cache.raidLeaderHints[id]
+    if hint and hint.guid==guid and hint.name==leaderName and hint.count==count
+        and sameActivities(hint.activities) and hint.index>=1 and hint.index<=count then
+        local budget=cache.raidLeaderHintBudget
+        if budget==nil then budget=160 end
+        if budget<1 then return end
+        cache.raidLeaderHintBudget=budget-1
+        local m=readMember(hint.index)
+        if not m then return end
+        if m.isLeader then
+            if exact(m) then return finish(m,hint.index) end
+            return
+        end
+        -- The previously verified index now describes a different member.
+        -- A complete current scan may recover the moved exact leader.
+    end
+    local budget=cache.raidLeaderBudget
+    if budget==nil then budget=160 end
+    if budget<count then return end
+    local matched,index
+    for i=1,count do
+        budget=budget-1
+        cache.raidLeaderBudget=budget
+        local m=readMember(i)
+        if not m then return end
+        if m.isLeader then
+            if matched or not exact(m) then return end
+            matched,index=m,i
+        end
+    end
+    if matched then return finish(matched,index) end
+end
 local function candidate(id,cache,zone,includeGroups,category,raid,observeDungeonZone)
     local result=call(C_LFGList.GetSearchResultInfo,id)
     local count=field(result,"numMembers")
@@ -178,8 +285,9 @@ local function candidate(id,cache,zone,includeGroups,category,raid,observeDungeo
         or field(result,"isDelisted")~=false or field(result,"censored")==true then return nil,result end
     local dungeons=raid and activityList(result,cache,category,true) or nil
     if raid and #dungeons==0 then return end
-    local leader=(count>1 or zone and not raid) and call(C_LFGList.GetSearchResultLeaderInfo,id) or nil
-    if raid and field(leader,"isLeader")~=true then leader=nil end
+    local leader
+    if raid and count>1 then leader=raidGroupLeader(id,result,count,cache)
+    elseif count>1 or zone and not raid then leader=call(C_LFGList.GetSearchResultLeaderInfo,id) end
     local member
     if count==1 then
         member=call(C_LFGList.GetSearchResultPlayerInfo,id,1) or (not raid and leader)
@@ -257,9 +365,10 @@ local function nativeActivityIDs(browse)
     local ids=dropdown and dropdown.selectedValues
     if public(ids) and type(ids)=="table" then return ids end
 end
-local function finderEvidence(onlyZone,category,raid)
+local function finderEvidence(onlyZone,category,raid,leaderHints)
     category=category or 2
     local cache={}
+    if raid and leaderHints then cache.raidLeaderHints,cache.nextRaidLeaderHints=leaderHints,{} end
     local packet={all={},own={},cache=cache,raid=raid,onlyZone=onlyZone}
     if not supported() then packet.error,packet.unsupported="Unavailable",true;return packet end
     packet.own=activeDungeons(cache,category,raid)
@@ -374,9 +483,13 @@ local function zoneReport(category,raid,cache,checkSingleAway)
             local count=field(result,"numMembers")
             if type(count)=="number" and count>=1 and field(result,"hasSelf")~=true and field(result,"isDelisted")~=true
                 and (not raid or #activityList(result,cache,category,true)>0) then
-                local leader=call(C_LFGList.GetSearchResultLeaderInfo,id)
+                local leader
+                if raid and count>1 then leader=raidGroupLeader(id,result,count,cache)
+                else
+                    leader=call(C_LFGList.GetSearchResultLeaderInfo,id)
+                    if raid and field(leader,"isLeader")~=true then leader=nil end
+                end
                 local solo=count==1 and call(C_LFGList.GetSearchResultPlayerInfo,id,1) or nil
-                if raid and field(leader,"isLeader")~=true then leader=nil end
                 local area=listingArea(id,leader,solo)
                 -- Keep unknown or unreadable locations on the established path.
                 local key=not area and "missing" or areaMatches(zone,area) and "same" or "other"
@@ -559,7 +672,7 @@ local function makePanel()
     end)
     f.footer=label("GameFontDisableSmall",17,-391)
     f.footer:SetWidth(490);f.footer:SetWordWrap(false)
-    f:SetScript("OnHide",function()f.search:ClearFocus();f:StopMovingOrSizing()end)
+    f:SetScript("OnHide",function()f.raidLeaderHints=nil;f.search:ClearFocus();f:StopMovingOrSizing()end)
     f:Hide()
     return f
 end
@@ -600,18 +713,26 @@ repaint=function(force)
             or now<e.at or now-e.at>=3
         if force or expired or e.owner~=browse or e.category~=cat or e.raid~=raid or e.zone~=inZone
             or e.api~=C_LFGList or not supported() then
+            local hintScope=f.raidLeaderHints
+            if raid and not (hintScope and hintScope.owner==browse and hintScope.category==cat
+                and hintScope.api==C_LFGList) then
+                hintScope={owner=browse,category=cat,api=C_LFGList,rows={}}
+            elseif not raid then hintScope=nil end
             e={owner=browse,category=cat,raid=raid,zone=inZone,api=C_LFGList,at=now,
-                data=finderEvidence(inZone,cat,raid)}
+                data=finderEvidence(inZone,cat,raid,hintScope and hintScope.rows)}
             local live,liveCat,liveRaid=knownBrowse()
             if live~=browse or liveCat~=cat or liveRaid~=raid or e.api~=C_LFGList
                 or not public(browse.searching) or browse.searching==true
                 or not public(browse.searchFailed) or browse.searchFailed==true then
                 mode="Waiting for WoW's current search."
                 f.evidence,f.cacheKey,f.cache=nil,nil,nil
+                f.raidLeaderHints=nil
                 f.refreshRetryAt=type(now)=="number" and now==now and now<math.huge and now+3 or nil
             else
                 f.refreshRetryAt=nil
                 f.evidence=e
+                if hintScope then hintScope.rows=e.data.cache.nextRaidLeaderHints or {} end
+                f.raidLeaderHints=hintScope
                 f.cacheKey,f.cache=nil,nil
             end
         end
@@ -623,7 +744,7 @@ repaint=function(force)
         elseif not mode then
             local c=f.cache;rows,allowed,why,totals,zoneUnavailable=c[1],c[2],c[3],c[4],c[5]
         end
-    else f.cacheKey,f.cache,f.evidence=nil,nil,nil end
+    else f.cacheKey,f.cache,f.evidence,f.raidLeaderHints=nil,nil,nil,nil end
     f.allowed=allowed or {"ALL"}
     if keepClass then
         local available=false
@@ -693,6 +814,7 @@ local function observe(force)
             local lostBrowse=panel.wasNative~=nil
             panel.wasNative,panel.dismissed,panel.observedCategory,panel.categoryState,panel.hadSupported=nil,nil,nil,nil,nil
             if lostBrowse then
+                panel.raidLeaderHints=nil
                 panel.offset,panel.selected,panel.selectedIdentity,panel.cache,panel.cacheKey,panel.evidence,panel.refreshRetryAt=1,nil,nil,nil,nil,nil,nil
                 panel.ready.entry=nil;panel.ready:SetEnabled(false)
                 for _,row in ipairs(panel.rows) do row.entry=nil;row:Hide() end
@@ -715,6 +837,7 @@ local function observe(force)
     local stateChanged=f.nativeState~=state
     f.nativeState=state
     if changed then
+        f.raidLeaderHints=nil
         f.offset,f.selected,f.selectedIdentity,f.cache,f.cacheKey,f.evidence,f.refreshRetryAt=1,nil,nil,nil,nil,nil,nil
     end
     f.wasNative,f.observedCategory,f.categoryState=browse,category,categoryState
