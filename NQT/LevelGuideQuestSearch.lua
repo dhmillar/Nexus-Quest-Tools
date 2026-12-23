@@ -2484,8 +2484,9 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                 end
             end
         end
-        local filterStats=data and (data.paidCandidates or lateCandidates)
-            and {candidates=data.paidCandidates,lateCandidates=lateCandidates}
+        local captureHistory=data and data.completionComplete==true and currentFilterScene(self)
+        local filterStats=data and (data.paidCandidates or lateCandidates or captureHistory)
+            and {candidates=data.paidCandidates,lateCandidates=lateCandidates,captureHistory=not not captureHistory}
         local xp,raw
         if data then xp,raw=self:ReadXPTotals(data.matchedXPRows or data.matchedIDs,data.matchedEdges,self.resultProgress,filterStats) end
         local levelReward=self.levelReward
@@ -2641,24 +2642,29 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         if zoneMenu:IsShown() then self:PaintZones() end
         -- Bind the shared header to exactly the rows the player could see.
         local shown=self.shownRewardFilter
+        local historyReceipt=filterStats and filterStats.historyRows
         if shown and q~="" and total>0 and total<=8 and total==#picks and self.resultOffset==0
-            and progress and progress.typedOpenLog and not self.paidFilterStats then
+            and progress and progress.typedOpenLog and (not self.paidFilterStats or historyReceipt) then
             local scene=currentFilterScene(self)
-            if scene then shown.compact={scene=scene,rows=picks} end
+            if scene then
+                shown.compact={scene=scene,rows=picks,count=completed,confirmed={},
+                    xp=xp and not xp.unavailable and xp or nil,historyRows=filterStats and filterStats.historyRows}
+            end
         end
         -- The exact deliberate query already counted every match, across
         -- all pages. Retain the original rendered page and its aggregate,
         -- plus the existing query's unpaid catalog membership index.
         -- Later visible chain rows may prove completion off that page;
         -- do not issue a hidden query or check unrelated catalog IDs.
-        if shown and not shown.compact and not self.paidFilterStats and complete
+        if shown and not shown.compact and (not self.paidFilterStats or historyReceipt) and complete
             and total>0 and #picks>0 and earned and earned.total==total and earned.completed==completed
             and progress and progress.owner==self.owner and progress.guid==self.character
             and progress.typedOpenLog==true and progress.historyAvailable==true then
             local scene=currentFilterScene(self)
             if scene then
                 shown.broad={scene=scene,rows=picks,offset=self.resultOffset,limit=self.resultCap,
-                    total=total,count=completed,confirmed={},unpaid=tab(data.unpaidCatalog)}
+                    total=total,count=completed,confirmed={},unpaid=tab(data.unpaidCatalog),
+                    xp=xp and not xp.unavailable and xp or nil,historyRows=filterStats and filterStats.historyRows}
             end
         end
         -- The visible filter, not the catalogue, is the receipt. Every
@@ -3212,7 +3218,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         if event=="PLAYER_ENTERING_WORLD" then self.paidFilterStats=nil;return end
         local stats=self:CurrentPaidFilterStats()
         if not stats then return end
-        if paid and stats.rows[paid] then
+        if paid and (stats.rows[paid] or stats.historySettled and stats.historySettled[paid]) then
             stats.pending=stats.pending or {};stats.pending[paid]=true
         end
         if stats.lateRows and sameLatePaymentScope(stats,self.guideXPSource) then
@@ -3230,11 +3236,30 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         local answer=invoke(fn,id)
         return payload(answer,"boolean") and answer==false
     end
+    local function permitsHistoryFilter(self,c)
+        local stats=self.paidFilterStats
+        return not stats or stats.build==71542 and c.historyRows~=nil and stats.historyRows==c.historyRows
+            and stats.owner==c.scene.owner and stats.guid==c.scene.guid and stats.raw==c.scene.rawMapID
+            and stats.faction==c.scene.faction and stats.level==c.scene.level and stats.completed==c.count
+    end
+    local function syncHistoryFilter(self,c,earned,ids)
+        local stats=self.paidFilterStats
+        if not stats or stats.build~=71542 or stats.historyRows~=c.historyRows then return end
+        stats.completed,stats.earned,stats.xp=c.count,earned,c.xp
+        if not c.xp then stats.levelHistoryOnly=true end
+        stats.historySettled=stats.historySettled or {}
+        for _,q in ipairs(ids) do
+            stats.historySettled[q]=true
+            stats.rows[q]=nil
+            if stats.lateRows then stats.lateRows[q]=nil end
+            if stats.late then stats.late[q]=nil end
+        end
+    end
     function pane:RefreshVisibleBroadMapCompletion(shown)
         local c=shown and shown.broad
         local progress=self.treeXPSnapshot
         local scene=currentFilterScene(self)
-        if not (c and scene and self.leftMode=="map" and not self.paidFilterStats and absolute(catalogStats)
+        if not (c and scene and self.leftMode=="map" and permitsHistoryFilter(self,c) and absolute(catalogStats)
             and self.resultOffset==c.offset and self.resultCap==c.limit and self.resultTotal==c.total
             and shown.query==trim(search:GetText() or "") and shown.zone==self.zone
             and self.tree and self.treeQuest==self.selected and self.treeRevision==self.progressRevision
@@ -3302,10 +3327,13 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         for k,v in pairs(shown.earned) do earned[k]=v end
         for _,id in ipairs(pending) do c.confirmed[id]=true end
         c.count=c.count+#pending
-        -- One-time history confirms completion only. Do not claim an
-        -- earned payment or apply a hidden chain's future reward total.
+        -- One-time history confirms completion only. The existing exact
+        -- filtered contribution receipt may retire that quest's remaining
+        -- amount, but no earned XP or hidden future reward is inferred.
         earned.completed=c.count
-        self:PaintFilterStats(c.total,c.count,true,earned,nil)
+        c.xp=tab(invoke(AT.ReconcileLevelGuideQuestSearchHistoryXP,c.xp,c.historyRows,pending))
+        syncHistoryFilter(self,c,earned,pending)
+        self:PaintFilterStats(c.total,c.count,true,earned,c.xp)
         self.shownRewardFilter.broad=c
         -- The original filter cache preceded this new history receipt.
         -- Discard only those cached results; the Map keeps its existing
@@ -3325,7 +3353,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         local shown=self.shownRewardFilter
         local c=shown and shown.compact
         local progress=self.treeXPSnapshot
-        if not (c and self.leftMode=="map" and not self.paidFilterStats and absolute(catalogStats)
+        if not (c and self.leftMode=="map" and permitsHistoryFilter(self,c) and absolute(catalogStats)
             and self.resultOffset==0 and #c.rows==self.resultTotal and self.resultTotal<=self.resultCap
             and shown.query==trim(search:GetText() or "") and shown.zone==self.zone
             and self.tree and self.treeQuest==self.selected and self.treeRevision==self.progressRevision
@@ -3335,6 +3363,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         if not scene or scene.owner~=c.scene.owner or scene.guid~=c.scene.guid or scene.faction~=c.scene.faction
             or scene.level~=c.scene.level or scene.rawMapID~=c.scene.rawMapID then return end
         local selected,complete,count=false,true,0
+        local pending={}
         for i,row in ipairs(c.rows) do
             local node=self.tree.rows[self.tree.index[row.id]]
             if not (rows[i] and rows[i].quest==row and row.source=="catalog" and not row.currentPaidRepeat
@@ -3349,14 +3378,33 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                         or api.IsQuestReplayable and not explicitFalse(api.IsQuestReplayable,row.id) then return end
                 end
                 count=count+1
+                if not (row.completed or c.confirmed[row.id]) then pending[#pending+1]=row.id end
             elseif node.state=="unknown" then complete=false end
         end
         if not selected then return end
         local earned=invoke(AT.SummarizeLevelGuideQuestSearchEarned,c.rows,progress)
         if not (earned and earned.total==#c.rows and earned.completed==count) then return end
         c.last=progress
-        -- This build has no supported remaining-XP forecast in Quest Search.
-        self:PaintFilterStats(#c.rows,count,complete,earned,nil)
+        if c.xp then
+            if count==c.count+#pending then
+                c.xp=tab(invoke(AT.ReconcileLevelGuideQuestSearchHistoryXP,c.xp,c.historyRows,pending))
+            else c.xp=nil end
+        end
+        for _,id in ipairs(pending) do c.confirmed[id]=true end
+        c.count=count
+        if self.paidFilterStats and self.paidFilterStats.historyRows==c.historyRows then
+            -- The paid-filter path owns the native earned-XP receipt.
+            -- Advance completion only so a later real payout can add its
+            -- actual earned amount once, without a second debit.
+            local prior={}
+            for k,v in pairs(self.paidFilterStats.earned) do prior[k]=v end
+            prior.completed=count
+            earned=prior
+            syncHistoryFilter(self,c,earned,pending)
+        end
+        -- No extra catalogue query: retire only previously evaluated
+        -- exact filter rows, never claim payment from a completion flag.
+        self:PaintFilterStats(#c.rows,count,complete,earned,c.xp)
         self.shownRewardFilter.compact=c
         if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(catalogStats) then
             tip(catalogStats,"Current quest filter",self.resultXPFootnote)
@@ -3366,10 +3414,11 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         local stats=self:CurrentPaidFilterStats()
         if not stats then return end
         local pending,changed=stats.pending,false
+        local settled={}
         stats.pending=nil
         local progress=self.treeRevision==self.progressRevision and self.treeXPSnapshot
         for q in pairs(pending or {}) do
-            if invoke(AT.ApplyLevelGuideQuestSearchFilterPayment,q,stats,stats.levelHistoryOnly and progress or nil)==true then changed=true end
+            if invoke(AT.ApplyLevelGuideQuestSearchFilterPayment,q,stats,stats.levelHistoryOnly and progress or nil)==true then changed=true;settled[q]=true end
         end
         if stats.lateRows and not sameLatePaymentScope(stats,self.guideXPSource) then
             stats.lateRows,stats.late=nil,nil
@@ -3379,7 +3428,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                     stats.late[q],stats.lateRows[q]=nil,nil
                 elseif receipt.paid then
                     if invoke(AT.ApplyRenderedLevelGuideQuestSearchPayment,q,stats,progress)==true then
-                        stats.late[q]=nil;changed=true
+                        stats.late[q]=nil;changed=true;settled[q]=true
                     end
                 elseif progress.logged[q]=="ready" or progress.logged[q]=="in_progress" then
                     receipt.held=true
@@ -3389,7 +3438,15 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         if not changed then return end
         -- Only these three labels belong to the whole filter. Do not
         -- refresh the hidden result list or move the selected giver.
+        local shown=self.shownRewardFilter
+        local compact,broad=shown and shown.compact,shown and shown.broad
+        local history=compact or broad
+        if history and history.historyRows and history.historyRows==stats.historyRows then
+            for q in pairs(settled) do history.confirmed[q]=true;history.historyRows[q]=nil end
+            history.count,history.xp=stats.completed,stats.xp
+        else compact,broad=nil,nil end
         self:PaintFilterStats(stats.total,stats.completed,stats.complete,stats.earned,stats.xp)
+        self.shownRewardFilter.compact,self.shownRewardFilter.broad=compact,broad
         if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(catalogStats) then
             tip(catalogStats,"Current quest filter",self.resultXPFootnote)
         end

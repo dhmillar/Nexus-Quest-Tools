@@ -1552,7 +1552,112 @@ end
 local function xpDecay(qLevel,playerLevel)
     return max(.16,1-max(0,playerLevel-qLevel-3)*.15)
 end
-local function xpEstimator(data,records,sameLevel)
+-- Current exact character-level observations from Efficient Games, CC BY 4.0.
+-- https://github.com/JIVESCORP/eg-link-output-wowf/tree/36695d3301cdd49d4787ae2cca20547ae95e7a7e/data/wowf/1.60.1.71542
+-- turn_ins.json c9f8a8049f3258e6f3002ed5a097f8321f144114 and
+-- quests.enUS.json a71a35bfdab00ee924c8b78cd7f382c7c4e01723.
+-- 55 new positive observation rows and four known conflicting prior samples.
+-- Exact level/race/faction/quest identity only; never calibrate a curve,
+-- infer availability, replace the game-reported reward, or sum a conflict.
+do
+local currentObservedXP={
+ [6]={2,5,9,"ffffffffffffffff",4,1,"Bounty on Garrick Padfoot",{{5,"Alliance","Human",340}}},
+ [21]={1,5,9,"ffffffffffffffff",5,1,"Skirmish at Echo Ridge",{{5,"Alliance","Human",450}}},
+ [149]={20,24,10,"ffffffffffffffff",2,1,"Ghost Hair Thread",{{25,"Alliance","Human",490}}},
+ [154]={20,24,10,"ffffffffffffffff",1,1,"Return the Comb",{{26,"Alliance","Human",200}}},
+ [174]={20,25,10,"ffffffffffffffff",5,1,"Look to the Stars",{{25,"Alliance","Human",2000}}},
+ [175]={20,25,10,"ffffffffffffffff",3,1,"Look to the Stars",{{25,"Alliance","Human",1000}}},
+ [177]={20,25,10,"ffffffffffffffff",4,1,"Look to the Stars",{{26,"Alliance","Human",1500}}},
+ [191]={28,33,33,"ffffffffffffffff",3,1,"Panther Mastery",{{39,"Alliance","Human",1050},{39,"Horde","Scourge",1081}}},
+ [192]={28,38,33,"ffffffffffffffff",4,1,"Panther Mastery",{{40,"Alliance","Human",false}}},
+ [194]={28,34,33,"ffffffffffffffff",3,1,"Raptor Mastery",{{39,"Horde","Scourge",1390}}},
+ [196]={28,41,33,"ffffffffffffffff",4,1,"Raptor Mastery",{{39,"Alliance","Human",false}}},
+ [209]={37,42,33,"ffffffffffffffff",5,1,"Skullsplitter Tusks",{{40,"Alliance","Human",3450}}},
+ [213]={31,36,33,"ffffffffffffffff",5,1,"Hostile Takeover",{{40,"Alliance","Human",false}}},
+ [261]={34,39,405,"ffffffffffffffff",5,1,"Down the Scarlet Path",{{41,"Alliance","Human",3000}}},
+ [356]={6,11,85,"ffffffffffffffff",4,1,"Rear Guard Patrol",{{16,"Horde","Skyborne",650}}},
+ [496]={19,22,267,"ffffffffffffffff",1,1,"Elixir of Suffering",{{26,"Horde","Scourge",180}}},
+ [498]={17,22,267,"ffffffffffffffff",6,1,"The Rescue",{{26,"Horde","Scourge",2200}}},
+ [499]={19,22,267,"ffffffffffffffff",5,1,"Elixir of Suffering",{{26,"Horde","Scourge",1750}}},
+ [595]={37,41,33,"ffffffffffffffff",4,1,"The Bloodsail Buccaneers",{{39,"Alliance","Human",2450}}},
+ [597]={37,41,33,"ffffffffffffffff",4,1,"The Bloodsail Buccaneers",{{39,"Alliance","Human",2450}}},
+ [599]={37,41,33,"ffffffffffffffff",2,1,"The Bloodsail Buccaneers",{{39,"Alliance","Human",825}}},
+ [606]={30,41,33,"ffffffffffffffff",5,1,"Scaring Shaky",{{39,"Alliance","Human",3300}}},
+ [607]={30,41,33,"ffffffffffffffff",4,1,"Return to MacKinley",{{39,"Alliance","Human",2450}}},
+ [622]={32,37,33,"ffffffffffffffff",5,1,"Return to Corporal Kaleb",{{40,"Alliance","Human",2850}}},
+ [627]={32,37,33,"ffffffffffffffff",4,1,"Favor for Krazek",{{40,"Alliance","Human",2100}}},
+ [642]={30,37,45,"ffffffffffffffff",5,1,"The Princess Trapped",{{39,"Alliance","Human",2850}}},
+ [651]={30,38,45,"ffffffffffffffff",5,1,"Stones of Binding",{{40,"Alliance","Human",2850}}},
+ [1048]={33,42,796,"ffffffffffffffff",7,2.375,"Into The Scarlet Monastery",{{38,"Horde","Scourge",12617}}},
+ [1113]={30,33,796,"ffffffffffffffff",6,2.375,"Hearts of Zeal",{{37,"Horde","Scourge",7850}}},
+ [1454]={30,39,405,"ffffffffffffffff",5,1,"The Karnitol Shipwreck",{{39,"Alliance","Human",3000}}},
+ [1455]={30,39,405,"ffffffffffffffff",3,1,"The Karnitol Shipwreck",{{41,"Alliance","Human",1500}}},
+ [3341]={37,42,722,"ffffffffffffffff",6,2.1,"Bring the End",{{39,"Horde","Scourge",9321}}},
+ [3523]={32,37,722,"ffffffffffffffff",1,2.375,"Scourge of the Downs",{{38,"Horde","Scourge",675}}},
+ [3525]={32,37,722,"ffffffffffffffff",7,2.375,"Extinguishing the Idol",{{38,"Horde","Scourge",10100}}},
+ [3903]={2,4,9,"ffffffffffffffff",1,1,"Milly Osworth",{{4,"Alliance","Human",35}}},
+ [3904]={2,4,9,"ffffffffffffffff",3,1,"Milly's Harvest",{{5,"Alliance","Human",180}}},
+ [3905]={2,4,9,"ffffffffffffffff",5,1,"Grape Manifest",{{5,"Alliance","Human",360}}},
+ [5725]={9,16,2437,"ffffffffffffffff",6,2.025,"The Power to Destroy...",{{16,"Horde","Skyborne",3038}}},
+ [6132]={34,39,405,"ffffffffffffffff",4,1,"Get Me Out of Here!",{{40,"Alliance","Human",2250}}},
+ [6134]={34,39,405,"ffffffffffffffff",4,1,"Ghost-o-plasm Round Up",{{40,"Alliance","Human",2250}}},
+ [6161]={30,36,405,"ffffffffffffffff",5,1,"Claim Rackmore's Treasure!",{{40,"Alliance","Human",2800}}},
+ [6521]={28,36,722,"ffffffffffffffff",6,2.1,"An Unholy Alliance",{{39,"Horde","Scourge",7570}}},
+ [6626]={28,35,722,"ffffffffffffffff",6,2.375,"A Host of Evil",{{39,"Horde","Scourge",8200}}},
+ [93224]={30,40,405,"55155555b1354c4d",4,1,"Carved Centaur Totems",{{41,"Alliance","Human",2350}}},
+ [94678]={36,38,16591,"55155555b1354c4d",5,1,"Gnoll Infestation",{{38,"Alliance","Human",2850}}},
+ [94879]={36,40,16591,"55155555b1354c4d",5,1,"Scraps of Knowledge",{{38,"Alliance","Human",3150}}},
+ [94886]={38,44,16591,"55155555b1354c4d",1,1,"The Western Front",{{38,"Alliance","Human",380}}},
+ [95062]={36,36,16591,"aa2aaaaa4e0ab3b2",1,1,"Frazzlespark's Crate",{{39,"Horde","Scourge",280}}},
+ [95141]={36,38,33,"aa2aaaaa4e0ab3b2",1,1,"Report to Rog'mar",{{39,"Horde","Scourge",298}}},
+ [95789]={34,40,16550,"ffffffffffffffff",6,2.675,"Shady Saltseers",{{41,"Alliance","Human",10450}}},
+ [95791]={34,40,16550,"ffffffffffffffff",6,2.675,"The Saltseer Captain",{{41,"Alliance","Human",10450}}},
+ [95943]={36,38,16591,"55155555b1354c4d",4,1,"Foreman's Plight",{{38,"Alliance","Human",false}}},
+ [96009]={36,38,16591,"55155555b1354c4d",4,1,"High Stakes",{{38,"Alliance","Human",2150}}},
+ [96107]={36,40,16591,"aa2aaaaa4e0ab3b2",5,1,"Feathers for Fletching",{{39,"Horde","Scourge",3150}}},
+ [97171]={40,40,11,"0000000000000001",3,1,"Your First Horse",{{40,"Alliance","Human",1550}}},
+ [97196]={34,41,722,"aa2aaaaa4e0ab3b2",6,2.1,"The Coldbringer's Eye",{{39,"Horde","Scourge",8858}}},
+ [97332]={36,41,33,"ffffffffffffffff",5,1,"Twice Misplaced Trust",{{39,"Horde","Scourge",3300}}},
+ [99156]={10,13,85,"aa2aaaaa4e0ab3b2",5,1,"Rear Guard Patrol",{{16,"Horde","Skyborne",900}}},
+}
+function AT.LevelGuideCurrentRewardScope(owner,guid,faction,level)
+    local version,raw=safe(GetBuildInfo)
+    local _,token,race=safe(UnitRace,"player")
+    if type(owner)~="table" or owner~=AT.char or not validName(guid)
+        or not guid:match("^Player%-%d+%-%x+$") or guid~=safe(UnitGUID,"player")
+        or faction~=safe(UnitFactionGroup,"player") or level~=AT.GetLiveLevelGuideLevel()
+        or not positive(level) or level>=60 or version~="1.60.1" or tonumber(raw)~=71542
+        or safe(GetLocale)~="enUS" or not positive(race) or race%1~=0
+        or not (token=="Human" and faction=="Alliance"
+            or (token=="Scourge" or token=="Skyborne") and faction=="Horde") then return end
+    return {owner=owner,guid=guid,faction=faction,level=level,token=token,race=race,cache={}}
+end
+function AT.ReadLevelGuideCurrentObservedXP(q,level,scope)
+    local r=currentObservedXP[q]
+    if not r or not scope or scope.owner~=AT.char or scope.level~=level then return end
+    local cached=scope.cache[q]
+    if cached~=nil then return cached or nil,cached==false end
+    local hit
+    for _,v in ipairs(r[8]) do
+        if level==v[1] and scope.faction==v[2] and scope.token==v[3] then hit=v;break end
+    end
+    if not hit then return end
+    local d=field(AT.ForeverLevelGuideQuests,q)
+    if not (field(d,1)==r[1] and field(d,2)==r[2] and field(d,3)==r[3]
+        and field(d,5)==r[4] and field(d,6)==r[5] and field(d,7)==r[6]
+        and field(d,9)==r[7] and field(d,8)==0
+        and AT.QuestCatalogRaceAllows(r[4],scope.race,scope.faction=="Alliance" and 1 or 2)) then return end
+    local value=hit[4]
+    if value==false or safe(Q and Q.IsRepeatableQuest,q)~=false
+        or safe(Q and Q.IsQuestTrivial,q)==true then
+        scope.cache[q]=false
+        return nil,true
+    end
+    scope.cache[q]=value
+    return value
+end
+end
+local function xpEstimator(data,records,sameLevel,currentObserved)
     local byLevel
     local function ensurePeerLevels()
         if byLevel then return end
@@ -1572,6 +1677,8 @@ local function xpEstimator(data,records,sameLevel)
     end
     local factors={}
     return function(q,relative,qLevel,playerLevel,noPeer)
+        local measured,blocked=AT.ReadLevelGuideCurrentObservedXP(q,playerLevel,currentObserved)
+        if measured or blocked then return measured end
         local samples=records[q]
         if samples and samples[playerLevel] then return samples[playerLevel] end
         local observed=sameLevel[q]
@@ -4069,7 +4176,8 @@ function AT.BuildLevelGuide(playerLevel,size)
     local db=AT.NQTDB or {}
     local strictChains=db.RecordedStartPrerequisites or {}
     local documentedChains=db.GuideChainPredecessors or {}
-    local estimate=xpEstimator(data,db.GuideMeasuredQuestXP or {},db.GuideSameLevelObservedXP or {})
+    local estimate=xpEstimator(data,db.GuideMeasuredQuestXP or {},db.GuideSameLevelObservedXP or {},
+        AT.LevelGuideCurrentRewardScope(pickupOwner,pickupGUID,faction,level))
     do
         local step=projectedOwner and currentArea and currentArea.kind=="zone"
             and rawCurrent==currentMap and atlasObjectSteps[currentMap]
@@ -6569,7 +6677,11 @@ local function questSearchXPPlayer()
     local build=plain(raw) and (type(raw)=="number" or type(raw)=="string") and tonumber(raw)
     if type(owner)=="table" and type(guid)=="string" and guid:match("^Player%-%d+%-%x+$")
         and (faction=="Alliance" or faction=="Horde") and level and version=="1.60.1"
-        and (build==71139 or build==71309 or build==71346) then
+        and (build==71139 or build==71309 or build==71346 or build==71542) then
+        if build==71542 then
+            local _,raceToken,race=safe(UnitRace,"player")
+            return owner,guid,faction,level,build,raceToken,race
+        end
         return owner,guid,faction,level,build
     end
 end
@@ -6622,9 +6734,9 @@ local function excludesQuestSearchAlternative(set,id,e)
     return false
 end
 function AT.PrepareLevelGuideQuestSearchXP(result,progress)
-    local owner,guid,faction,level,build=questSearchXPPlayer()
+    local owner,guid,faction,level,build,raceToken,race=questSearchXPPlayer()
     local receipt={reported={},estimated={},held={},blocked={},alternates={groups={},byQuest={}},progress=progress,owner=owner,guid=guid,
-        faction=faction,level=level,build=build}
+        faction=faction,level=level,build=build,raceToken=raceToken,currentRace=race}
     if not (owner and field(progress,"owner")==owner and field(progress,"guid")==guid
         and type(field(progress,"logged"))=="table" and type(field(progress,"completed"))=="table"
         and type(field(progress,"status"))=="table") then return receipt end
@@ -6632,6 +6744,7 @@ function AT.PrepareLevelGuideQuestSearchXP(result,progress)
     receipt.alternates=guideQuestSearchAlternatives()
     receipt.race,receipt.class=AT.ReadLevelGuideRaceIdentity(),AT.ReadLevelGuideClassIdentity()
     receipt.side=faction=="Alliance" and 1 or 2
+    if build==71542 then receipt.currentObserved=AT.LevelGuideCurrentRewardScope(owner,guid,faction,level) end
     local green=safe(GetQuestGreenRange)
     receipt.green=number(green) and green<=30 and green%1==0 and green or nil
     if not receipt.green and level<60 then
@@ -6645,7 +6758,8 @@ function AT.PrepareLevelGuideQuestSearchXP(result,progress)
     end
     local stamp=field(result,"levelingOfferIdentity")
     if not (field(stamp,"owner")==owner and field(stamp,"guid")==guid and field(stamp,"faction")==faction
-        and field(stamp,"level")==level and field(result,"level")==level) then return receipt end
+        and field(stamp,"level")==level and field(result,"level")==level
+        and (build~=71542 or field(stamp,"race")==receipt.race and field(stamp,"class")==receipt.class)) then return receipt end
     receipt.guideCompleted=field(result,"completed")
     receipt.capped=level>=60
     if receipt.capped then return receipt end
@@ -6704,7 +6818,8 @@ local function questSearchReferenceXP(id,row,e)
     local data=field(AT.ForeverLevelGuideQuests,id)
     local minLevel,qLevel=field(data,1),field(data,2)
     if not (positive(minLevel) and minLevel<=e.level and positive(qLevel) and qLevel<=60
-        and (e.green and qLevel>=e.level-e.green or e.sameLevelReference and qLevel==e.level)
+        and (e.green and qLevel>=e.level-e.green or e.sameLevelReference and qLevel==e.level
+            or e.build==71542 and not e.green)
         and field(data,9)==field(row,"title") and positive(field(data,7))) then return end
     local classMask=AT.GetLevelingGuideClassMask(id,data)
     if not (e.race and AT.QuestCatalogRaceAllows(field(data,5),e.race,e.side)
@@ -6717,6 +6832,9 @@ local function questSearchReferenceXP(id,row,e)
     -- Explicit dungeon-reward gates are not implied by an inactive catalog
     -- entry. Character-observed dungeon rewards above use the native census.
     if field(data,4)==81 or id==1878 or id==WATER_POUCH_REPEAT then return end
+    if e.build==71542 then
+        return AT.ReadLevelGuideCurrentObservedXP(id,e.level,e.currentObserved)
+    end
     local db=AT.NQTDB
     local reference=questSearchXpNumber(field(field(field(db,"GuideMeasuredQuestXP"),id),e.level))
         or questSearchXpNumber(field(field(field(db,"GuideSameLevelObservedXP"),id),e.level))
@@ -6761,8 +6879,10 @@ local function summarizeQuestSearchXP(rows,edges,e,filterStats,valid,raw)
     if filterStats and valid and positive(raw) then
         filterStats.owner,filterStats.guid,filterStats.faction,filterStats.level,filterStats.build,filterStats.raw=
             e.owner,e.guid,e.faction,e.level,e.build,raw
+        filterStats.raceToken,filterStats.currentRace=e.raceToken,e.currentRace
         filterStats.rows={}
         if field(filterStats,"lateCandidates") then filterStats.lateRows={} end
+        if e.build==71542 and filterStats.captureHistory==true then filterStats.historyRows={} end
     end
     local scopeAlternatives,seen={groups={},byQuest={}},{ }
     markQuestSearchAlternatives(scopeAlternatives,edges)
@@ -6774,7 +6894,7 @@ local function summarizeQuestSearchXP(rows,edges,e,filterStats,valid,raw)
             local source=field(row,"source")
             local state=valid and (field(e.progress.logged,id) or field(row,"status") or field(e.progress.status,id)) or nil
             local paid=valid and (state=="completed" or field(e.progress.completed,id)==true
-                or field(e.guideCompleted,id)==true or field(field(owner,"levelGuideTurnIns"),id)==true)
+                or field(e.guideCompleted,id)==true or field(field(e.owner,"levelGuideTurnIns"),id)==true)
             local held=valid and e.held[id]
             local excluded=valid and (excludesQuestSearchAlternative(e.alternates,id,e)
                 or excludesQuestSearchAlternative(scopeAlternatives,id,e))
@@ -6809,6 +6929,11 @@ local function summarizeQuestSearchXP(rows,edges,e,filterStats,valid,raw)
                 else result.unknownCount=result.unknownCount+1;kind="unknown" end
             end
             if kind and filterStats and filterStats.rows then
+                -- A deliberate query may pass numeric IDs or sparse XP
+                -- rows rather than the catalogue label. The visible-map
+                -- completion receipt independently requires exact unpaid
+                -- catalogue membership/title before retiring any amount.
+                if filterStats.historyRows and not paid then filterStats.historyRows[id]={kind,amount} end
                 if field(filterStats.candidates,id) and (state=="ready" or state=="in_progress") then
                     filterStats.rows[id]={kind,amount}
                 elseif filterStats.lateRows and field(filterStats.lateCandidates,id)
@@ -6825,9 +6950,9 @@ local function summarizeQuestSearchXP(rows,edges,e,filterStats,valid,raw)
 end
 
 function AT.SummarizeLevelGuideQuestSearchXP(rows,edges,e,filterStats)
-    local owner,guid,faction,level,build=questSearchXPPlayer()
+    local owner,guid,faction,level,build,raceToken,race=questSearchXPPlayer()
     local valid=field(e,"valid")==true and owner~=nil and owner==e.owner and guid==e.guid and faction==e.faction
-        and level==e.level and build==e.build
+        and level==e.level and build==e.build and (build~=71542 or raceToken==e.raceToken and race==e.currentRace)
     local raw=valid and (filterStats or positive(e.raw)) and safe(M and M.GetBestMapForUnit,"player")
     return summarizeQuestSearchXP(rows,edges,e,filterStats,valid,raw),raw
 end
@@ -6841,6 +6966,7 @@ function AT.ReuseLevelGuideQuestSearchLevelXP(rows,edges,e,treeProgress,result,r
         or type(AT.char)~="table" or field(e,"valid")~=true
         or field(scope,"owner")~=AT.char or e.owner~=AT.char or e.guid~=field(scope,"guid")
         or e.level~=field(scope,"level") or e.level~=field(result,"level") or e.faction~=field(scope,"faction")
+        or e.build==71542 and field(scope,"race")~=e.race
         or field(treeProgress,"owner")~=e.owner or field(treeProgress,"guid")~=e.guid
         or field(prior,"owner")~=e.owner or field(prior,"guid")~=e.guid
         or positive(e.raw) and (e.raw~=raw or raw~=field(scope,"rawMapID")) then return end
@@ -6852,22 +6978,37 @@ function AT.ReuseLevelGuideQuestSearchLevelXP(rows,edges,e,treeProgress,result,r
     return summarizeQuestSearchXP(rows,edges,e,nil,true,raw)
 end
 
+local function removeSearchXPContribution(xp,row)
+    local kind,amount=row[1],row[2]
+    local countKey=kind=="alternative" and "excludedCount" or kind.."Count"
+    local xpKey=amount and kind.."XP"
+    if not number(xp[countKey]) or xp[countKey]<1 or (xpKey and (not number(xp[xpKey]) or xp[xpKey]<amount))
+        or (kind=="alternative" and xp.alternativeCount<1) or xp.completedCount>=xp.totalCount then return end
+    -- A held alternative already blocked its peers; replacing its held
+    -- witness with a paid witness cannot change their saved contributions.
+    xp[countKey]=xp[countKey]-1
+    if xpKey then xp[xpKey]=xp[xpKey]-amount end
+    if kind=="alternative" then xp.alternativeCount=xp.alternativeCount-1 end
+    xp.completedCount=xp.completedCount+1
+    return true
+end
+function AT.ReconcileLevelGuideQuestSearchHistoryXP(xp,historyRows,ids)
+    if not (type(xp)=="table" and not xp.unavailable and type(historyRows)=="table"
+        and type(ids)=="table" and #ids<=64) then return end
+    local copy,seen={},{}
+    for k,v in pairs(xp) do copy[k]=v end
+    for _,q in ipairs(ids) do
+        local row=historyRows[q]
+        if seen[q] or not row or not removeSearchXPContribution(copy,row) then return end
+        seen[q]=true
+    end
+    for q in pairs(seen) do historyRows[q]=nil end
+    return copy
+end
 local function applySearchFilterPayment(q,stats,row,earnedXP)
     if stats.completed>=stats.total then return end
     local earned=stats.earned
-    if not stats.levelHistoryOnly then
-        local xp,kind,amount=stats.xp,row[1],row[2]
-        local countKey=kind=="alternative" and "excludedCount" or kind.."Count"
-        local xpKey=amount and kind.."XP"
-        if xp[countKey]<1 or (xpKey and xp[xpKey]<amount)
-            or (kind=="alternative" and xp.alternativeCount<1) then return end
-        -- A held alternative already blocked its peers; replacing its held
-        -- witness with a paid witness cannot change their saved contributions.
-        xp[countKey]=xp[countKey]-1
-        if xpKey then xp[xpKey]=xp[xpKey]-amount end
-        if kind=="alternative" then xp.alternativeCount=xp.alternativeCount-1 end
-        xp.completedCount=xp.completedCount+1
-    end
+    if not stats.levelHistoryOnly and not removeSearchXPContribution(stats.xp,row) then return end
     stats.completed=stats.completed+1
     earned.completed=earned.completed+1
     if earnedXP~=nil then earned.xp,earned.recorded=earned.xp+earnedXP,earned.recorded+1 end
@@ -6875,12 +7016,24 @@ local function applySearchFilterPayment(q,stats,row,earnedXP)
 end
 function AT.ApplyLevelGuideQuestSearchFilterPayment(q,stats,progress)
     local row=stats.rows[q]
-    if not row or stats.levelHistoryOnly and not safe(AT.HasSettledLevelFilterPayment,q,stats.owner,stats.guid,progress) then return end
-    local owner,guid,faction,level,build=questSearchXPPlayer()
+    local history=stats.historySettled and stats.historySettled[q]
+    if not (row or history) or stats.levelHistoryOnly and not safe(AT.HasSettledLevelFilterPayment,q,stats.owner,stats.guid,progress) then return end
+    local owner,guid,faction,level,build,raceToken,race=questSearchXPPlayer()
     if not (owner and owner==stats.owner and guid==stats.guid and faction==stats.faction and level==stats.level
-        and build==stats.build and stats.raw==safe(M and M.GetBestMapForUnit,"player")) then return end
+        and build==stats.build and (build~=71542 or stats.raceToken==raceToken and stats.currentRace==race)
+        and stats.raw==safe(M and M.GetBestMapForUnit,"player")) then return end
     local paid,earnedXP=AT.ReadLevelGuideQuestSearchFilterPayment(q,owner,guid)
-    if paid~=true or not applySearchFilterPayment(q,stats,row,earnedXP) then return end
+    if paid~=true then return end
+    if history then
+        -- The exact history update already retired this remaining reward
+        -- and counted completion. An actual native receipt may add earned
+        -- XP once, but must never debit it or count completion again.
+        if earnedXP~=nil then
+            stats.earned.xp=stats.earned.xp+earnedXP
+            stats.earned.recorded=stats.earned.recorded+1
+        end
+        stats.historySettled[q]=nil
+    elseif not applySearchFilterPayment(q,stats,row,earnedXP) then return end
     stats.rows[q]=nil
     return true
 end
