@@ -621,32 +621,103 @@ local function number(v,low,high,default)
     return math.max(low,math.min(high,math.floor(v+.5)))
 end
 local questMarkers
-local function liveQuestMarker(plate)
-    for _,owner in ipairs({plate,field(plate,"UnitFrame") or plate,field(plate,"unitFramePlater") or plate}) do
-        for _,key in ipairs({"QuestIcon","questIcon","QuestMarker","questMarker","QuestIndicator","questIndicator"}) do
-            local icon=field(owner,key)
-            if type(icon)=="table" and (not icon.IsForbidden or safe(icon.IsForbidden,icon)==false)
-                and safe(icon.IsVisible or icon.IsShown,icon)==true and safe(icon.GetAlpha,icon)~=0 then
-                local atlas=safe(icon.GetAtlas,icon)
-                local texture=safe(icon.GetTexture,icon)
-                if type(atlas)=="string" then
-                    atlas=atlas:lower()
-                    if atlas:match("^quest%-available") or atlas:match("^quest%-turnin") or atlas=="quest-recurring-available"
-                        or atlas=="quest-recurring-turnin" or atlas:match("^quest%-legendary%-available") or atlas:match("^quest%-complete") then
-                        return icon
-                    end
-                end
-                if type(texture)=="string" then
-                    local asset=texture:lower():match("([^/\\]+)$")
-                    if asset=="availablequesticon" or asset=="activequesticon" or asset=="availablelegendaryquesticon"
-                        or asset=="availablequesticon.blp" or asset=="activequesticon.blp" then
-                            return icon
-                        end
-                end
-            end
+-- Asset names from Blizzard's current cursor/quest art paths (community
+-- listfile, verified through native GetFileIDFromPath where available).
+-- Only exact quest-status art: never generic quest objective, loot, or
+-- service icons. Recognize yellow/gray, repeatable, campaign and turn-in.
+local questAssets={
+    quest=true,questrepeatable=true,questturnin=true,
+    unablequest=true,unablequestrepeatable=true,unablequestturnin=true,
+    availablequesticon=true,activequesticon=true,incompletequesticon=true,
+    dailyquesticon=true,dailyactivequesticon=true,activelegendaryquesticon=true,availablelegendaryquesticon=true,
+    campaignactivequesticon=true,campaignavailablequesticon=true,campaignincompletequesticon=true,
+}
+local questFileIDs={
+    [131030]=true,[131031]=true,[131032]=true,[131057]=true,[131058]=true,[131059]=true,
+    [132048]=true,[132049]=true,[365195]=true,[368364]=true,[368577]=true,[646979]=true,[646980]=true,
+    [3532316]=true,[3532317]=true,[3532318]=true,
+    [4624272]=true,[4675649]=true,[4675651]=true,[4675652]=true,
+    [4675701]=true,[4675703]=true,[4675704]=true,[5148916]=true,
+    [5201666]=true,[5376505]=true,[5376508]=true,[6009167]=true,[6074836]=true,
+    [6074839]=true,[6074842]=true,[6074857]=true,[6074860]=true,[6074863]=true,
+}
+local function statusArt(v)
+    if not plain(v) then return false end
+    if type(v)=="number" then
+        if questFileIDs[v] then return true end
+        v=safe(C_Texture and C_Texture.GetFilenameFromFileDataID,v)
+    end
+    if type(v)~="string" or #v>200 then return false end
+    local k=v:lower():gsub("\\","/"):match("([^/]+)$")
+    if not k then return false end
+    k=k:gsub("%.blp$","")
+    if questAssets[k] then return true end
+    -- Standard native atlases for available, turn-in and incomplete status.
+    if k:match("^quest%-available") or k:match("^quest%-turnin") or k:match("^quest%-complete")
+        or k:match("^quest%-incomplete") or k:match("^quest%-inprogress")
+        or k:match("^quest%-[%a]+%-available") or k:match("^quest%-[%a]+%-turnin")
+        or k:match("^quest%-[%a]+%-incomplete") then return true end
+    if k:match("^cursor_crosshair_") then
+        local cue=k:gsub("^cursor_crosshair_",""):gsub("_%d+$","")
+        if questAssets[cue] then return true end
+    end
+    local prefix=k:match("^ui([%a]*quest)cursor2x$") or k:match("^ui([%a]*quest)crosshair2x$")
+    return prefix=="quest" or prefix=="campaignquest" or prefix=="legendaryquest" or prefix=="importantquest"
+        or prefix=="wrapperquest" or prefix=="repeatablequest" or prefix=="recurringquest"
+end
+local function readArt(icon)
+    if not plain(icon) or type(icon)~="table" or safe(icon.IsForbidden,icon)==true then return false end
+    -- Read only ordinary native artwork; no mutation of any stock region.
+    for _,key in ipairs({"GetAtlas","GetTexture","GetTextureFileID","GetTextureFilePath"}) do
+        local method=icon[key]
+        if plain(method) and type(method)=="function" then
+            local ok,v=pcall(method,icon)
+            if not ok or not plain(v) then return false end
+            if statusArt(v) then return true end
         end
     end
     return false
+end
+local function shownQuestArt(icon)
+    return plain(icon) and type(icon)=="table" and safe(icon.IsForbidden,icon)~=true
+        and safe(icon.IsVisible or icon.IsShown,icon)==true and safe(icon.GetAlpha,icon)~=0
+        and safe(icon.GetEffectiveAlpha,icon)~=0 and readArt(icon)
+end
+local function liveQuestMarker(plate)
+    for _,owner in ipairs({plate,field(plate,"UnitFrame") or plate,field(plate,"unitFramePlater") or plate,
+        field(plate,"unitFrame") or plate}) do
+        for _,key in ipairs({"QuestIcon","questIcon","QuestMarker","questMarker","QuestIndicator","questIndicator",
+            "QuestMark","questMark","QuestStatusIcon","questStatusIcon"}) do
+            local icon=field(owner,key)
+            if shownQuestArt(icon) then return true end
+            if type(icon)=="table" then
+                if shownQuestArt(field(icon,"Icon")) or shownQuestArt(field(icon,"Texture")) then return true end
+            end
+        end
+        -- Native SoftTargetFrame.Icon is an exposed status cursor, not the
+        -- engine-rendered main mark. Read its quest art without touching it.
+        local target=field(owner,"SoftTargetFrame")
+        if target and shownQuestArt(field(target,"Icon")) then return true end
+    end
+    return false
+end
+local questProbe
+local function nativeQuestCursor(entry)
+    -- The engine overhead marker need not be a Lua region. Query the public
+    -- native cursor status for this exact live NPC into OUR hidden texture.
+    -- No CVar changes, target changes, stock frame writes or secret probing.
+    if not entry.token or type(entry.guid)~="string" or type(SetUnitCursorTexture)~="function"
+        or safe(UnitGUID,entry.token)~=entry.guid then return false end
+    if not questProbe then
+        local ok,t=pcall(UIParent.CreateTexture,UIParent,nil,"BACKGROUND")
+        if not ok or not t then return false end
+        questProbe=t;questProbe:Hide()
+    end
+    -- Clear our probe first; a failed or partial query cannot reuse prior art.
+    if type(questProbe.SetTexture)~="function" or not pcall(questProbe.SetTexture,questProbe,nil) then return false end
+    local ok,has=pcall(SetUnitCursorTexture,questProbe,entry.token,nil,true,false)
+    if not ok or not plain(has) or has~=true then return false end
+    return readArt(questProbe)
 end
 
 local function markerIndex()
@@ -668,13 +739,16 @@ local function markerIndex()
     end
     local function offers(rows)
         for _,p in ipairs(type(rows)=="table" and rows or {}) do
-            local id,startMap=field(p,"questID"),field(p,"startMapID")
+            local id,startMap,poiMap=field(p,"questID"),field(p,"startMapID"),field(p,"mapID")
             if field(p,"isQuestStart")==true and field(p,"isHidden")~=true and field(p,"inProgress")~=true
-                and (not startMap or startMap==map) and type(id)=="number" and safe(q.IsOnQuest,id)~=true
+                and (not startMap or startMap==map) and (not poiMap or poiMap==map) and type(id)=="number" and safe(q.IsOnQuest,id)~=true
                 and safe(q.IsQuestFlaggedCompleted,id)~=true then
                 record(field(p,"questGiverCreatureID") or field(p,"questGiverNPCID"),field(p,"questGiverName"))
-                for _,g in ipairs(AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[id] or {}) do
-                    if g[1]==map and (g[4]==0 or g[4]==side) then record(g[5],g[6]) end
+                for _,db in ipairs({AT.LevelGuideQuestGivers or {},AT.LevelGuideMoreOffers or {},
+                    AT.NQTDB and AT.NQTDB.ClassicStarts or {}}) do
+                    for _,g in ipairs(db[id] or {}) do
+                        if g[1]==map and (g[4]==0 or g[4]==side) then record(g[5],g[6]) end
+                    end
                 end
             end
         end
@@ -714,7 +788,7 @@ local function markerIndex()
 end
 
 local function questMarkerState(entry)
-    if liveQuestMarker(entry.plate) then return true end
+    if liveQuestMarker(entry.plate) or nativeQuestCursor(entry) then return true end
     local idx=markerIndex()
     return idx.ids[entry.npcID]==true or idx.names[clean(entry.labelName)]==true
 end
@@ -1416,8 +1490,8 @@ local function update(token)
     if not pcall(entry.frame.SetPoint,entry.frame,"BOTTOM",plate,"TOP",0,2) then return false end
     entry.roles,entry.labelName=roles,name or ""
     entry.npcID,entry.guid=creatureID(guid),guid
-    local beside=questMarkerState(entry)
     entry.token=token
+    local beside=questMarkerState(entry)
     paint(entry,beside,vendorNameAnchor(entry))
     local previous=overlays[token]
     if previous and previous~=entry then
