@@ -1,56 +1,104 @@
 diff --git a/NQT/CharacterGear.lua b/NQT/CharacterGear.lua
 --- a/NQT/CharacterGear.lua
 +++ b/NQT/CharacterGear.lua
-@@ -878,9 +878,11 @@
+@@ -699,7 +699,16 @@
  end
- -- A native inventory tooltip can return no rows while slot data loads.
- -- A *returned nil*, not an error/protected/stale packet, permits one
---- alternate read of the exact current equipped weapon link.
--local function typedEmptyWeaponLink(token,slot,link,id)
--    if not (token=="MainHandSlot" or token=="SecondaryHandSlot" or token=="RangedSlot")
-+-- alternate read of the exact current equipped item link. Restrict
-+-- to the same proven ordinary armor and weapon targets as the primary
-+-- structured tooltip; a nil inventory packet alone proves nothing.
-+local function typedEmptyEquipmentLink(token,slot,link,id)
-+    if not (armorTargets[token] or token=="MainHandSlot" or token=="SecondaryHandSlot" or token=="RangedSlot")
-         or not empty71542Payload(link) then return end
-     if safe(GetInventoryItemLink,"player",slot)~=link then return end
-     local info=safe(C_TooltipInfo and C_TooltipInfo.GetHyperlink,link)
-@@ -1128,11 +1130,12 @@
-                 elseif not label and proof and not tooltipUncertain and (not noItemLevel or not gems) then
-                     label,oneHand=current71542Enchant(token,link,id,proof,noItemLevel==true)
-                     missing=label and true or nil
--                    -- New unbadged warnings are for the normal paper doll only.
--                    -- Do not displace an existing socket note or verified hand.
-+                    -- The exact identity/typed tooltip proved the warning;
-+                    -- the independent badge is still unavailable. Do not
-+                    -- displace an existing socket note or verified hand.
-                     noLevelWarning=noItemLevel==true and missing==true
-                 elseif not label and capture and inventoryNoResult and not tooltipUncertain then
--                    label,oneHand=typedEmptyWeaponLink(token,slot,link,id)
-+                    label,oneHand=typedEmptyEquipmentLink(token,slot,link,id)
-                     missing=label and true or nil
-                     noLevelWarning=noItemLevel==true and missing==true
+ local function weaponInstant(ok,...)
+     if not ok then return end
+-    if select("#",...)==0 then return nil,nil,nil,nil,nil,nil,nil,true end
++    local count=select("#",...)
++    local absent=count<=7
++    for i=1,count do
++        local v=select(i,...)
++        if not plain(v) or v~=nil then absent=false;break end
++    end
++    -- A successful no-value or explicit nil packet is a pending read,
++    -- not a negative type result. Opaque, partial, or contradictory
++    -- metadata is not a receipt.
++    if absent then return nil,nil,nil,nil,nil,nil,nil,true end
+     local a,b,c,d,e,f,g=...
+     return own(a),own(b),own(c),own(d),own(e),own(f),own(g)
+ end
+@@ -741,7 +750,7 @@
+     local out={}
+     local supported,_,build=knownRules(equippedWeaponSkillBuilds)
+     if not supported then return out end
+-    local memo,receipt={},nil
++    local memo,receipts={},{}
+     for _,slot in ipairs(equippedWeaponSlots) do
+         local native=safe(GetInventorySlotInfo,slot[2])
+         if native==nil or native==slot[1] then
+@@ -751,13 +760,14 @@
+                 local known,pending=weaponSkill(slot[2],link,id,memo,build==71542 and native==slot[1])
+                 if known then out[#out+1]={slot=slot[1],label=known.label,rank=known.rank}
+                 elseif pending and retryableWeaponLink(link) then
+-                    -- Two unresolved slots are not this one-item retry.
+-                    receipt=receipt==nil and {slot=slot[1],id=id,link=link} or false
++                    -- At most the three exact equipped slots; equal base
++                    -- IDs still carry their own slot and full item link.
++                    receipts[#receipts+1]={slot=slot[1],id=id,link=link}
                  end
-@@ -1187,12 +1190,12 @@
-                     missing=missing,peer=peer,peerRect=peer and geometry.SecondaryHandSlot}
              end
-             ui.badge:SetShown(not not badge);ui.value:SetShown(not not badge)
--            -- Cache a proved weapon warning even when its independent iLvl
--            -- badge did not resolve. Combat only reuses the same item's display.
--            local weapon=token=="MainHandSlot" or token=="SecondaryHandSlot" or token=="RangedSlot"
--            -- A verified iLvl badge can retain its own unchanged slot in
--            -- combat even when Show Enchants is disabled.
--            ui.combatRect=(not ui.noLevelWarning or weapon) and (badge or label or gemText or hands[token])
-+            -- A verified missing enchant or scope is no less reliable
-+            -- because its unrelated iLvl badge did not resolve. Combat
-+            -- only reuses the exact same item, owner and measured layout.
-+            -- A verified iLvl badge also retains its unchanged slot when
-+            -- Show Enchants is disabled.
-+            ui.combatRect=(badge or label or gemText or hands[token])
-                 and (geometry[token] or badge and bounds(button)) or nil
-             ui.frame:Show()
+         end
      end
+-    return out,receipt
++    return out,#receipts>0 and receipts or nil
+ end
+ function AT.ResolveCharacterEquippedWeaponSkill(receipt)
+     local slotID,id,wanted=field(receipt,"slot"),field(receipt,"id"),field(receipt,"link")
+diff --git a/NQT/CharacterStats.lua b/NQT/CharacterStats.lua
+--- a/NQT/CharacterStats.lua
++++ b/NQT/CharacterStats.lua
+@@ -2035,24 +2035,40 @@
+ 
+ local function settleWeaponLoad(itemID,ok)
+     local retry=UI.weaponLoad
+-    if not (retry and number(itemID)==retry.pending.id and plain(ok) and ok==true) then return end
+-    clearWeaponLoad()
+-    if UI.refreshing or not showEquippedSkills() or combatState()~=false then return end
++    if not (retry and number(itemID) and plain(ok) and ok==true) then return end
++    local matches,remaining={},{}
++    for _,pending in ipairs(retry.pending) do
++        local to=pending.id==itemID and matches or remaining
++        to[#to+1]=pending
++    end
++    if #matches==0 then return end
++    if UI.refreshing or not showEquippedSkills() or combatState()~=false then clearWeaponLoad();return end
+     local p,ch,paper,pane=exactProjection()
+     if not (p and visible(p) and visible(ch) and visible(paper) and visible(pane)
+         and UI.owner==retry.owner and UI.guid==retry.guid
+-        and UI.groups==retry.groups and field(pane,"elementData")==retry.raw) then return end
+-    local proof=call(AT.ResolveCharacterEquippedWeaponSkill,retry.pending)
+-    if type(proof)~="table" or field(proof,"slot")~=retry.pending.slot then return end
++        and UI.groups==retry.groups and field(pane,"elementData")==retry.raw) then clearWeaponLoad();return end
++    -- Consume each matching item-ready receipt exactly once. Other cold
++    -- slots may settle later and their receipts remain independently live.
++    retry.pending=remaining
++    if #remaining==0 then clearWeaponLoad() end
++    local proved={}
++    for _,pending in ipairs(matches) do
++        local proof=call(AT.ResolveCharacterEquippedWeaponSkill,pending)
++        if type(proof)=="table" and field(proof,"slot")==pending.slot then
++            proved[#proved+1]=proof
++        end
++    end
++    if #proved==0 then return end
+     local section=UI.groups[retry.position]
+     if section and section.key==equippedSkillSection then
+         for _,row in ipairs(section.rows) do UI.index[row.key]=nil end
+         UI.live=UI.live-#section.rows
+         table.remove(UI.groups,retry.position)
+     end
+-    -- This is our same projection, with one freshly verified skill; do not
+-    -- call native stat formatters or reread the other equipped slots.
+-    retry.data[#retry.data+1]=proof
++    -- This is our same projection, with only the freshly verified
++    -- matching slots; do not call native stat formatters or reread an
++    -- unrelated equipped slot. Re-label equal skills as a pair.
++    for _,proof in ipairs(proved) do retry.data[#retry.data+1]=proof end
+     UI.live=UI.live+insertWeaponSkills(UI.groups,UI.index,retry.position,retry.after,retry.data)
+     invalidate();repaint()
+ end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -58,8 +106,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2260
-+## Version: 1.5.2261
+-## Version: 1.5.2261
++## Version: 1.5.2262
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
