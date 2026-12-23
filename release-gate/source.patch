@@ -1,54 +1,3 @@
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -21583,7 +21583,24 @@
-             self.levelingColdAttempt=s
-             return -- changed context is owned by the normal native event
-         end
--        self.levelingColdAttempt=s
-+        -- A census can encounter one transient unreadable or stale player
-+        -- read after the first coherent poll. Do not permanently strand
-+        -- this cold result when the validated census declines to replace it.
-+        -- Retry only this same snapshot, after the existing visible probe
-+        -- delay, with at most three full reads and all normal scope guards.
-+        local retry=self.levelingColdRetry
-+        if not retry or retry.snapshot~=s then
-+            retry={snapshot=s,guid=guid,faction=faction,map=raw,level=live,
-+                scope=scope or view:GetLevelingColdScope(),attempts=0,delay=0}
-+            self.levelingColdRetry=retry
-+        elseif retry.guid~=guid or retry.faction~=faction or retry.map~=raw or retry.level~=live
-+            or retry.scope~=(scope or view:GetLevelingColdScope()) then
-+            self.levelingColdAttempt=s
-+            return -- a different owner/location/view must use its own census
-+        end
-+        if retry.delay>0 then retry.delay=retry.delay-1;return end
-+        retry.attempts=retry.attempts+1
-+        if retry.attempts>=3 then self.levelingColdAttempt=s end
-         local function unchanged(result)
-             local stamp=result.levelingOfferIdentity
-             return self.result==s and not self:HasQueuedGuideCensus() and not result.awaitingPlayer
-@@ -21594,10 +21611,11 @@
-         end
-         if self:RefreshJourneyEvidence(live,{owner=AT.char,guid=guid,faction=faction,rawMapID=raw},
-             pending and unchanged or nil) then
--            self.levelingColdAttempt=nil
-+            self.levelingColdAttempt,self.levelingColdRetry=nil,nil
-             render()
-             return true
-         end
-+        retry.delay=2
-         return
-     end
-     local stamp=s.levelingOfferIdentity
-@@ -23765,7 +23783,7 @@
-         if w.result then w.result.levelingOpenDungeonMenus=nil end
-         AT.SetLevelGuideIntroMenu(false)
-         w.RefreshSuntaraRecovery()
--        w.levelingProbe,w.levelingColdAttempt=nil,nil
-+        w.levelingProbe,w.levelingColdAttempt,w.levelingColdRetry=nil,nil,nil
-         w.dalaranBrowseAccess=nil
-         local who=safe(UnitGUID,"player")
-         local section=w.sectionNav.current
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -56,8 +5,98 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2204
-+## Version: 1.5.2205
+-## Version: 1.5.2205
++## Version: 1.5.2206
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/Route.lua b/NQT/Route.lua
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -3544,7 +3544,7 @@
+ end
+ 
+ local function minimapProjectionMatches(p)
+-    if not (p and p.minimapAt and Minimap) then return false end
++    if not (p and p.minimapAt and Minimap and frame and rawequal(frame.nqtHost,Minimap)) then return false end
+     local w,h=call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap)
+     local scale,xLimit,yLimit,mask=minimapBounds(w,h,viewYards())
+     return scale~=nil and scale==p.minimapScale and xLimit==p.xLimit and yLimit==p.yLimit and mask==p.minimapMask
+@@ -3961,6 +3961,8 @@
+     local kind=call(host.GetObjectType,host)
+     if not (ordinary(kind) and kind=="Minimap" and call(host.IsForbidden,host)==false
+         and call(InCombatLockdown)==false) then return end
++    if type(host.CanBeAccessedInContext)=="function" and call(host.CanBeAccessedInContext,host)~=true
++        or type(host.IsAnchoringRestricted)=="function" and call(host.IsAnchoringRestricted,host)~=false then return end
+     local level=call(host.GetFrameLevel,host)
+     if not finite(level) then return end
+     frame.nqtHost=nil
+@@ -4114,6 +4116,18 @@
+         setIndoorPinReceipt(nil)
+         setVehiclePinReceipt(nil)
+         hide(); return
++    end
++    -- The native minimap can be recreated without a route target changing.
++    -- Existing line and meter parents belong to the old host, even when
++    -- the replacement has the same dimensions, zoom and rotation.
++    if not rawequal(frame.nqtHost,Minimap) then
++        hide()
++        if meter then call(meter.Hide,meter) end
++        if painted then painted.minimapAt=nil end
++        -- Reuse the existing guarded native reparent operation for all
++        -- route kinds. On a restricted/partial host, leave our art hidden
++        -- and continue the independently checked world route.
++        call(swNotice.bind,Minimap)
+     end
+     local source=AT.GetWalkingNavigationID or AT.GetQuestNavigationID or AT.GetFocusedQuestID
+     local quest,origin=call(source)
+@@ -4301,9 +4315,11 @@
+     end
+     taskArrivalAt=nil
+     if arrival and (arrival.quest~=d.quest or arrival.map~=d.origin.map) then arrival=nil end
+-    local width,height=call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap)
+     local minimapScale,xLimit,yLimit,minimapMask
+-    if d.minimapProjection then minimapScale,xLimit,yLimit,minimapMask=minimapBounds(width,height,viewYards(d.path and d.path.sw71542)) end
++    if d.minimapProjection and rawequal(frame.nqtHost,Minimap) then
++        local width,height=call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap)
++        minimapScale,xLimit,yLimit,minimapMask=minimapBounds(width,height,viewYards(d.path and d.path.sw71542))
++    end
+     -- No verified route means no geometry.
+     if not d.path then
+         worldRetread=nil
+@@ -4336,10 +4352,13 @@
+         hide()
+         return
+     end
+-    if d.path.sw71542 and not rawequal(frame.nqtHost,Minimap) then
++    if not rawequal(frame.nqtHost,Minimap) then
++        -- A route is independent of the minimap that displays it. If the
++        -- host changed during the full read, keep world-map progression
++        -- but never paint onto a retired native frame.
+         hide()
+-        if meter then meter:Hide() end
+-        if call(swNotice.bind,Minimap)~=true then minimapScale=nil end
++        if meter then call(meter.Hide,meter) end
++        minimapScale=nil
+     end
+     local count,routeWait=walk(d,minimapScale,xLimit,yLimit,minimapMask)
+     if routeWait=="projection" then
+@@ -4555,7 +4574,7 @@
+         if frame then frame:SetAlpha(mute and 0 or 1) end
+         if meter then meter:SetAlpha(mute and 0 or 1) end
+     end
+-    if meter and frame and currentPath and currentPath.sw71542 and not rawequal(frame.nqtHost,Minimap) then call(meter.Hide,meter)
++    if meter and frame and not rawequal(frame.nqtHost,Minimap) then call(meter.Hide,meter)
+     else pcall(drawMeter,yards,estimated,direct,nearUnverified,blockedUnverified) end
+     pcall(updateStockQuestArrow)
+     -- Share one same-pulse visibility read. Only terminal idle consumers
+@@ -4720,7 +4739,8 @@
+     local accepted=p and p.shortProven
+     if p then p.shortPending,p.shortProven=nil,nil end
+     if not (p and p.minimapAt and p.minimapData and trimSegment and finite(now) and finite(lastRefreshAt)
+-        and now>=lastRefreshAt and now-lastRefreshAt<refreshPeriod-.001 and call(frame.IsShown,frame)~=false) then return false end
++        and now>=lastRefreshAt and now-lastRefreshAt<refreshPeriod-.001 and call(frame.IsShown,frame)~=false
++        and rawequal(frame.nqtHost,Minimap)) then return false end
+     local cached=p.minimapData
+     if cached.path.sw71542 or cached.path.explicit71427 then return false end -- keep the ordinary full-refresh cadence
+     local paintedX,paintedY=p.bodyX or p.cornerX,p.bodyY or p.cornerY
