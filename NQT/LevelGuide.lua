@@ -1820,6 +1820,19 @@ function AT.GetLevelGuideQuestSearchZoneResolver()
         [348]={47,1425,"Aerie Peak","The Hinterlands"},
         [2361]={493,1450,"Nighthaven","Moonglade"},
         [16848]={616,2482,"Elderwild","Mount Hyjal"},
+        -- Direct current AreaTable children; this remains Search-only geography.
+        [24]={12,1429,"Northshire Abbey","Elwynn Forest"},
+        [35]={33,1434,"Booty Bay","Stranglethorn Vale"},
+        [77]={1,1426,"Anvilmar","Dun Morogh"},
+        [131]={1,1426,"Kharanos","Dun Morogh"},
+        [146]={38,1432,"Stonewrought Dam","Loch Modan"},
+        [221]={215,1412,"Camp Narache","Mulgore"},
+        [702]={141,1438,"Rut'theran Village","Teldrassil"},
+        [987]={440,1446,"Land's End Beach","Tanaris"},
+        [1116]={357,1444,"Feathermoon Stronghold","Feralas"},
+        [1769]={361,1448,"Timbermaw Hold","Felwood"},
+        [2317]={440,1446,"South Seas","Tanaris"},
+        [16335]={139,1423,"New Avalon","Eastern Plaguelands"},
     }
     local _,zones,categories,dungeonAreas,dungeons,_,names=mapSet()
     local fromArea={}

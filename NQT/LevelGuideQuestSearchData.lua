@@ -441,6 +441,74 @@ local searchOutdoorCurrent={
     [95006]=2361,[96209]=2361,
     [96622]=16848,[96674]=16848,
 }
+-- Current 71542 native AreaTable and exact quest-template associations.
+-- Data from Efficient Games, CC BY 4.0 (https://efficient.games).
+-- JIVESCORP/eg-link-output-wowf 36695d3301cdd49d4787ae2cca20547ae95e7a7e,
+-- quests.enUS.json blob a71a35bfdab00ee924c8b78cd7f382c7c4e01723.
+-- AreaTable: wowsims/gamedata 187d644378bde069f1c9255b120d4737bf461dd9,
+-- blob 21bf445b2adf97d62f7cb743a3658de1ca314819. Signed title, level and
+-- area; exclude known dungeon, raid and duel records, never move a map pin.
+local currentParentSearch={
+    [15]={9,"Investigate Echo Ridge",3},
+    [783]={9,"A Threat Within",1},
+    [3904]={9,"Milly's Harvest",4},
+    [3905]={9,"Grape Manifest",4},
+    [7961]={9,"Waskily Wabbits!",1},
+    [91743]={9,"Rascally Rodents",2},
+    [91772]={9,"Shhh! We're Hunting Kobolds",4},
+    [5805]={24,"Welcome!",1},
+    [91741]={24,"Nibbled-On Book",2},
+    [83934]={35,"Show Me the Money!",60},
+    [97277]={77,"Grund and Gozwin",6},
+    [6722]={131,"The Hunter's Path",10},
+    [170]={132,"A New Threat",2},
+    [179]={132,"Dwarven Outfitters",1},
+    [218]={132,"The Stolen Journal",5},
+    [79975]={146,"Eagle's Fist",32},
+    [364]={154,"The Mindless Ones",2},
+    [383]={154,"Vital Intelligence",5},
+    [5847]={154,"Welcome!",1},
+    [6395]={154,"Marla's Last Wish",5},
+    [458]={188,"The Woodland Protector",1},
+    [920]={188,"Tenaron's Summons",5},
+    [921]={188,"Crown of the Earth",5},
+    [928]={188,"Crown of the Earth",5},
+    [3521]={188,"Iverron's Antidote",4},
+    [3522]={188,"Iverron's Antidote",4},
+    [4495]={188,"A Good Friend",4},
+    [747]={220,"The Hunt Begins",2},
+    [752]={220,"A Humble Task",2},
+    [753]={220,"A Humble Task",3},
+    [757]={220,"Rite of Strength",4},
+    [763]={220,"Rites of the Earthmother",5},
+    [781]={220,"Attack on Camp Narache",4},
+    [1656]={220,"A Task Unfinished",5},
+    [95805]={220,"Grace of An'she and Mu'sha",4},
+    [5844]={221,"Welcome!",1},
+    [86620]={348,"Fledgling Rescue",41},
+    [787]={363,"The New Horde",1},
+    [790]={363,"Sarkoth",5},
+    [794]={363,"Burning Blade Medallion",5},
+    [97279]={363,"Wayward Weapons",2},
+    [978]={702,"Moontouched Wildkin",55},
+    [979]={702,"Find Ranshalla",57},
+    [3661]={702,"Favored of Elune?",47},
+    [84135]={987,"Beach Bot",60},
+    [3788]={1116,"Jonespyre's Request",50},
+    [3791]={1116,"The Mystery of Morrowgrain",50},
+    [8461]={1769,"Deadwood of the North",55},
+    [8464]={1769,"Winterfall Activity",58},
+    [8481]={1769,"The Root of All Evil",60},
+    [8484]={1769,"The Brokering of Peace",60,true},
+    [8485]={1769,"The Brokering of Peace",60},
+    [86798]={1769,"Timbermaw Reinforcements",55},
+    [84137]={2317,"Mechanical Romance",60},
+    [84138]={2317,"Frosty Favors",60},
+    [84213]={2317,"Rift Away",62},
+    [89224]={16335,"Food Shortage",60,true},
+    [89340]={16335,"Preposterously Prosed Postage",60},
+    [89381]={16335,"Pin Cushion",60,true},
+}
 local cache
 local function build()
     if cache then return cache end
@@ -501,10 +569,18 @@ local function build()
                 addToZone(key,label,row)
                 -- A corroborated outdoor parent widens this Search filter only.
                 -- Keep the authored area, preview and global directory identity intact.
-                if row.source=="catalog" and not linked and area and searchOutdoorCurrent[q]==area
+                local parentWitness=currentParentSearch[q]
+                local previousParent=area and searchOutdoorCurrent[q]==area
+                    and field(old,3)==area and field(old,9)==name
+                local exactParent=parentWitness and parentWitness[1]==area
+                    and parentWitness[2]==name and parentWitness[3]==level
+                    and (not parentWitness[4] and field(old,3)==area and field(old,9)==name
+                        and field(old,2)==level or parentWitness[4] and not old
+                        and not older[q] and field(live,3)==area and field(live,1)==name and field(live,2)==level)
+                if row.source=="catalog" and not linked and (previousParent or exactParent)
                     and key:sub(1,5)=="area:" then
                     local parentKey=field(place,"searchParentKey")
-                    if parentKey and field(old,3)==area and field(old,9)==name then
+                    if parentKey then
                         local parentLabel=field(place,"searchParentLabel")
                         if parentLabel then
                             row.searchParentKey=parentKey
