@@ -2496,11 +2496,12 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         -- The same typed native log sample already supplies exact ID and
         -- title evidence for the result page. Ordinary filters can display
         -- held/ready/failed status without another quest query or scan.
-        if progress and progress.typedOpenLog==true and progress.historyAvailable==true
-            and tab(self.owner) and rawequal(self.owner,AT.char) and rawequal(progress.owner,self.owner)
+        if progress and tab(self.owner) and rawequal(self.owner,AT.char) and rawequal(progress.owner,self.owner)
             and s(self.character,nil) and progress.guid==self.character
             and self.character==s(invoke(UnitGUID,"player")) then
-            visibleIndex=tab(progress.indexedSearchRows)
+            if progress.typedOpenLog==true and progress.historyAvailable==true then
+                visibleIndex=tab(progress.indexedSearchRows)
+            else visibleIndex=tab(progress.indexedSearchHeld) end
         end
         local total=self.resultTotal
         local first=picks[1]

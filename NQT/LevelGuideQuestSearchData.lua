@@ -1749,6 +1749,11 @@ function AT.GetLevelGuideQuestSearchSnapshot(keyboardFirst,keyboardSecond,keyboa
     -- this is the visible Search list's normal bounded log sample.
     local indexedSearchRows=visibleSearchRows==true and type(total)=="number"
         and total>=1 and total<=64 and total%1==0 and {} or nil
+    -- The whole log need not be expanded to prove one ordinary visible
+    -- row. Keep duplicate detection separate from the strict keyboard
+    -- receipt, including an explicitly hidden copy of the same ID.
+    local searchSeen,searchDuplicate
+    if indexedSearchRows then searchSeen,searchDuplicate={},{} end
     local singleIndexedRepeatGap
     if type(count)=="number" and count>=0 and count<=1000 then
         for idx=1,math.floor(count) do
@@ -1767,6 +1772,10 @@ function AT.GetLevelGuideQuestSearchSnapshot(keyboardFirst,keyboardSecond,keyboa
             else row=call(q and q.GetInfo,idx) end
             local n=field(row,"questID")
             local header,hidden=field(row,"isHeader"),field(row,"isHidden")
+            if searchSeen and id(n) and header~=true then
+                if searchSeen[n] then searchDuplicate[n]=true end
+                searchSeen[n]=true
+            end
             if header==true then
                 local fold=field(row,"isCollapsed")
                 if fold==true then collapsed=true end
@@ -1815,6 +1824,26 @@ function AT.GetLevelGuideQuestSearchSnapshot(keyboardFirst,keyboardSecond,keyboa
         singleIndexedRepeatGap=singleIndexedRepeatGap or nil,
         typedOpenLog=logComplete and typedRows and strictlyVisible and total==shownQuests or nil}
     if snapshot.typedOpenLog then snapshot.indexedSearchRows=indexedSearchRows end
+    -- An unrelated collapsed category or unavailable bulk completion
+    -- packet is not evidence that an exact visible held row disappeared.
+    -- On those partial snapshots only, corroborate the indexed rows
+    -- with the positive native held API. No hidden or catalogue scan;
+    -- at most the existing <=64 visible quest IDs, once per snapshot.
+    -- This receipt labels current presence only, never completion or
+    -- a keyboard selection, and known historical payment still wins.
+    if indexedSearchRows and logComplete and typedRows and shownQuests<=total
+        and not (snapshot.typedOpenLog and holdWitness) then
+        local heldReader=field(q,"IsOnQuest")
+        local receipt,saved={},field(snapshot.owner,"levelGuideTurnIns")
+        if type(heldReader)=="function" then
+            for n,title in pairs(indexedSearchRows) do
+                if not (searchDuplicate[n] or field(hiddenLogged,n)==true or paid[n]==true
+                    or field(saved,n)==true) and active[n] and call(heldReader,n)==true then receipt[n]=title end
+            end
+            if rawequal(q,C_QuestLog) and rawequal(heldReader,field(q,"IsOnQuest"))
+                and rawequal(snapshot.owner,AT.char) and player()==guid then snapshot.indexedSearchHeld=receipt end
+        end
+    end
     if (bulkPaid or nativeMatches) and logComplete and typedRows and not collapsed and total==shownQuests
         and active[ID]==nil and field(hiddenLogged,ID)~=true then
         local book=searchEarnedLedger(AT.char,guid)
