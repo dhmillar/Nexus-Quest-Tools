@@ -752,13 +752,24 @@ local function maybeLateFriendly(u,p)
 end
 local function rememberWaiting(u,knownGuid)
     local p=safe(nameplate.GetNamePlateForUnit,u)
-    if not maybeLateFriendly(u,p) then forgetWaiting(u);return end
+    -- NAME_PLATE_UNIT_ADDED can arrive before the stock driver makes its
+    -- native frame available. Existing fast waves cannot observe a later
+    -- silent allocation. Retain only an exact, already public friendly
+    -- player's GUID, never an invented frame or an unresolved unit.
+    local awaitingBinding
+    if p==nil then
+        local guid=safe(UnitGUID,u)
+        if not (friendOn() and outdoor() and friendly(u) and type(guid)=="string" and guid~=""
+            and (not knownGuid or knownGuid==guid)) then forgetWaiting(u);return end
+        knownGuid,awaitingBinding=guid,true
+    elseif not maybeLateFriendly(u,p) then forgetWaiting(u);return end
     local now=safe(GetTime)
     if not finite(now) then return end
     local row=waiting[u]
     if row and row.plate==p then return end
     if row then forgetWaiting(u) end
-    row={u=u,plate=p,due=now+1.4,delay=1.4,guid=knownGuid,expires=knownGuid and now+12}
+    row={u=u,plate=p,due=now+1.4,delay=1.4,guid=knownGuid,expires=knownGuid and now+12,
+        awaitingBinding=awaitingBinding}
     waiting[u]=row
     append(waitingWork,row)
     scheduleMaintenance()
@@ -908,19 +919,31 @@ local function checkWaiting(now)
         local u=row.u
         if row.due<=now then
             local p=safe(nameplate.GetNamePlateForUnit,u)
-            if p~=row.plate or current[u] or not maybeLateFriendly(u,p)
-                or row.guid and (row.expires<=now or safe(UnitGUID,u)~=row.guid) then forgetWaiting(u)
-            else
-                -- Continue only for its actual accessible native frame.
-                -- A stationary town unit can receive class/visibility
-                -- later than the first two retry waves, without an event.
-                row.delay=math.min(3,row.delay*1.5)
-                row.due=now+row.delay
-                if available(p) then
-                    if not row.guid then enqueue(u,true)
-                    elseif not jobs[u] then
-                        enqueue(u,true)
-                        jobs[u].friendWitness=row
+            if row.awaitingBinding then
+                if current[u] or row.expires<=now or not (friendOn() and outdoor() and friendly(u)
+                    and safe(UnitGUID,u)==row.guid) then forgetWaiting(u)
+                elseif modifiable(p) then
+                    -- The exact same GUID finally has a real, readable
+                    -- native frame. Convert to the existing binding
+                    -- witness without renewing the original deadline.
+                    row.plate,row.awaitingBinding=p,nil
+                end
+            end
+            if waiting[u]==row then
+                if not row.awaitingBinding and (p~=row.plate or current[u] or not maybeLateFriendly(u,p)
+                    or row.guid and (row.expires<=now or safe(UnitGUID,u)~=row.guid)) then forgetWaiting(u)
+                else
+                    -- Continue only under the existing rotating shared
+                    -- budget. A missing/protected frame gets no art and
+                    -- no census. Once bound, normal ownership checks apply.
+                    row.delay=math.min(3,row.delay*1.5)
+                    row.due=now+row.delay
+                    if not row.awaitingBinding and available(p) then
+                        if not row.guid then enqueue(u,true)
+                        elseif not jobs[u] then
+                            enqueue(u,true)
+                            jobs[u].friendWitness=row
+                        end
                     end
                 end
             end
