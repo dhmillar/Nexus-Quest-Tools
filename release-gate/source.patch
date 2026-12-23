@@ -1,123 +1,153 @@
-diff --git a/NQT/LevelGuideQuestSearchData.lua b/NQT/LevelGuideQuestSearchData.lua
---- a/NQT/LevelGuideQuestSearchData.lua
-+++ b/NQT/LevelGuideQuestSearchData.lua
-@@ -779,10 +779,101 @@
-         return q==96246 and "Repeatable exchange" or "Intro quest"
+diff --git a/NQT/FlightCountdown.lua b/NQT/FlightCountdown.lua
+--- a/NQT/FlightCountdown.lua
++++ b/NQT/FlightCountdown.lua
+@@ -514,7 +514,10 @@
+ local coldBoard
+ local function rememberOpening(map,origin,slot,name)
+     coldBoard={map=map,api=C_TaxiMap,reader=C_TaxiMap.GetAllTaxiNodes,character=NQT.char,
+-        side=faction(),at=clock(),view=TaxiFrame,settings=NQT.db,
++        side=faction(),at=clock(),view=TaxiFrame,settings=NQT.db,guid=safe(UnitGUID,"player"),
++        flightView=FlightMapFrame,mapReader=FlightMapFrame and FlightMapFrame.GetMapID,fallbackReader=GetTaxiMapID,
++        nodeType=TaxiNodeGetType,nodeName=TaxiNodeName,nodeCount=NumTaxiNodes,
++        routeCount=GetNumRoutes,nodeSlot=TaxiGetNodeSlot,
+         master=origin,masterSlot=slot,masterName=name}
+ end
+ -- A native status notification can precede the actual destination list.
+@@ -525,9 +528,10 @@
+     if not (c and currentBuild and boardOpen and c.side and faction()==c.side
+         and c.map==map and t and c.at and t>=c.at and t-c.at<=1.5
+         and rawequal(c.character,NQT.char) and rawequal(c.settings,NQT.db)
+-        and rawequal(c.view,TaxiFrame) and rawequal(c.api,C_TaxiMap)
++        and c.guid==safe(UnitGUID,"player") and rawequal(c.view,TaxiFrame) and rawequal(c.api,C_TaxiMap)
+         and rawequal(c.reader,C_TaxiMap.GetAllTaxiNodes)
+-        and (not origin or origin==c.master and slot==c.masterSlot and name==c.masterName)) then return end
++        and (not origin or not c.master or origin==c.master and slot==c.masterSlot and name==c.masterName)) then return end
++    if origin and not c.master then c.master,c.masterSlot,c.masterName=origin,slot,name end
+     coldBoard=c
+ end
+ local function snapshot(opening,expected)
+@@ -553,8 +557,10 @@
+         end
      end
+     if currentBuild and (list==nil or type(list)=="table" and next(list)==nil) then
+-        if opening and NQT.char then rememberOpening(map)
+-        elseif priorCold then retainColdOpening(priorCold,map) end
++        if readable then
++            if opening and NQT.char then rememberOpening(map)
++            elseif priorCold then retainColdOpening(priorCold,map) end
++        end
+         return nil,readable and "cold" or nil,map
+     end
+     if type(list) ~= "table" then return end
+@@ -584,12 +590,12 @@
+         end
+     end
+     if not origin then return end
+-    if currentBuild and (opening or priorCold) and next(list)==1 and next(list,1)==nil
++    if currentBuild and next(list)==1 and next(list,1)==nil
+         and slots[originSlot].ordinary and slots[originSlot].state==0
+         and safe(TaxiNodeGetType,originSlot)=="CURRENT" and safe(TaxiNodeName,originSlot)==originName then
+         if opening and NQT.char then rememberOpening(map,origin,originSlot,originName)
+         elseif priorCold then retainColdOpening(priorCold,map,origin,originSlot,originName) end
+-        return
++        return nil,"cold",map,origin,originSlot,originName
+     end
+     if expected and expected.masterSlot and (originSlot~=expected.masterSlot or originName~=expected.masterName) then return end
+     local exactProfiles = not duplicateNode and observedProfiles(faction(), origin)
+@@ -657,6 +663,62 @@
+     current=observed
  end
-+-- Current public catalog exact faction identities, including the corresponding
-+-- authored alternatives. Efficient Games CC BY 4.0, JIVESCORP/eg-link-output-wowf
-+-- 36695d3301cdd49d4787ae2cca20547ae95e7a7e; 1.60.1.71542 quests.enUS.json.
-+-- These masks identify faction only; they do not create a pickup or offer.
-+local currentFactionRows={
-+    [8484]={"The Brokering of Peace",1},
-+    [8485]={"The Brokering of Peace",2},
-+    [8951]={"Anthion's Parting Words",1},
-+    [8952]={"Anthion's Parting Words",1},
-+    [8953]={"Anthion's Parting Words",1},
-+    [8954]={"Anthion's Parting Words",1},
-+    [8955]={"Anthion's Parting Words",1},
-+    [8956]={"Anthion's Parting Words",1},
-+    [8957]={"Anthion's Parting Words",2},
-+    [8958]={"Anthion's Parting Words",1},
-+    [8999]={"Saving the Best for Last",1},
-+    [9000]={"Saving the Best for Last",1},
-+    [9001]={"Saving the Best for Last",1},
-+    [9002]={"Saving the Best for Last",1},
-+    [9003]={"Saving the Best for Last",1},
-+    [9004]={"Saving the Best for Last",1},
-+    [9005]={"Saving the Best for Last",1},
-+    [9006]={"Saving the Best for Last",1},
-+    [9007]={"Saving the Best for Last",2},
-+    [9008]={"Saving the Best for Last",2},
-+    [9009]={"Saving the Best for Last",2},
-+    [9010]={"Saving the Best for Last",2},
-+    [9011]={"Saving the Best for Last",2},
-+    [9012]={"Saving the Best for Last",2},
-+    [9013]={"Saving the Best for Last",2},
-+    [9014]={"Saving the Best for Last",2},
-+    [9016]={"Anthion's Parting Words",2},
-+    [9017]={"Anthion's Parting Words",2},
-+    [9018]={"Anthion's Parting Words",2},
-+    [9019]={"Anthion's Parting Words",2},
-+    [9020]={"Anthion's Parting Words",2},
-+    [9021]={"Anthion's Parting Words",2},
-+    [9022]={"Anthion's Parting Words",2},
-+    [82081]={"A Broken Ritual",1},
-+    [82083]={"A Broken Ritual",2},
-+    [84179]={"Anthion's Parting Words",1},
-+    [84180]={"Anthion's Parting Words",1},
-+    [84181]={"Anthion's Parting Words",1},
-+    [84182]={"Anthion's Parting Words",1},
-+    [84183]={"Anthion's Parting Words",1},
-+    [84184]={"Anthion's Parting Words",1},
-+    [84185]={"Anthion's Parting Words",1},
-+    [84186]={"Anthion's Parting Words",1},
-+    [84187]={"Anthion's Parting Words",2},
-+    [84188]={"Anthion's Parting Words",2},
-+    [84189]={"Anthion's Parting Words",2},
-+    [84190]={"Anthion's Parting Words",2},
-+    [84191]={"Anthion's Parting Words",2},
-+    [84192]={"Anthion's Parting Words",2},
-+    [84193]={"Anthion's Parting Words",2},
-+    [84194]={"Anthion's Parting Words",2},
-+    [84195]={"Saving the Best for Last",1},
-+    [84196]={"Saving the Best for Last",1},
-+    [84197]={"Saving the Best for Last",1},
-+    [84198]={"Saving the Best for Last",1},
-+    [84199]={"Saving the Best for Last",1},
-+    [84200]={"Saving the Best for Last",1},
-+    [84201]={"Saving the Best for Last",1},
-+    [84202]={"Saving the Best for Last",1},
-+    [84203]={"Saving the Best for Last",2},
-+    [84205]={"Saving the Best for Last",2},
-+    [84206]={"Saving the Best for Last",2},
-+    [84207]={"Saving the Best for Last",2},
-+    [84208]={"Saving the Best for Last",2},
-+    [84210]={"Saving the Best for Last",2},
-+    [93733]={"Greaser Greetings",1},
-+    [94399]={"Ravasaur Provisions",2},
-+    [97413]={"Anthion's Parting Words",2},
-+    [97414]={"Saving the Best for Last",2},
-+    [97449]={"Anthion's Parting Words",1},
-+    [97450]={"Saving the Best for Last",1},
-+    [100360]={"You're Hired!",1},
-+    [100361]={"You're Hired!",2},
-+    [100362]={"Special Deliveries",1},
-+    [100363]={"Special Deliveries",2},
-+}
-+local function currentFactionIdentity(row)
-+    if not row or row.source~="catalog" or not factionBranchScope() then return end
-+    local witness=currentFactionRows[row.id]
-+    if not witness or row.title~=witness[1] then return end
-+    local base=field(AT.ForeverLevelGuideQuests,row.id)
-+    local mask=witness[2]==1 and "55155555b1354c4d" or "aa2aaaaa4e0ab3b2"
-+    if base and (field(base,9)~=row.title or field(base,5)~=mask) then return end
-+    return witness[2],mask
-+end
- local function rowCopy(x)
-     local identity=searchAttunementFaction[x.id]
-+    local currentSide=currentFactionIdentity(x)
-     return {id=x.id,title=x.title,zoneKey=x.zoneKey,zoneLabel=x.zoneLabel,level=x.level,source=x.source,observedBuild=x.observedBuild,
--        factionLabel=identity and identity[1]==x.title and identity[2] or nil, variantLabel=x.source=="catalog" and AT.GetQuestCatalogVariantLabel(x.id,x.title) or nil}
-+        factionLabel=identity and identity[1]==x.title and identity[2] or currentSide==1 and "Alliance" or currentSide==2 and "Horde" or nil, variantLabel=x.source=="catalog" and AT.GetQuestCatalogVariantLabel(x.id,x.title) or nil}
- end
- local searchSnapshotValid,searchListProgress,searchEarnedLedger
- function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantXP,checkVisible)
-@@ -1035,6 +1126,13 @@
- local function allows(q,side)
-     local d=(AT.ForeverLevelGuideQuests or {})[q]
-     local mask=caption(field(d,5))
-+    local exactSide,exactMask=currentFactionIdentity(build().byID[q])
-+    if exactSide then
-+        local playerSide=side=="Alliance" and 1 or side=="Horde" and 2 or side
-+        if playerSide~=1 and playerSide~=2 then return nil end
-+        if playerSide~=exactSide then return false end
-+        side,mask=playerSide,exactMask
+ 
++-- A stock board can become readable without a status event or a route
++-- guidance pin. Capture its exact native itinerary before the secure
++-- posthook closes the board. Three bounded reads share the original
++-- opening receipt; settled, closed, moved, replaced or expired boards
++-- cannot renew either the schedule or the route identity.
++local function probeColdFlightBoard()
++    local c=coldBoard
++    local timer=C_Timer and C_Timer.After
++    if not (currentBuild and c and type(timer)=="function"
++        and type(c.guid)=="string" and c.guid~="" and c.view and c.side and c.character and c.settings) then return end
++    local function sameSurface()
++        return rawequal(c.flightView,FlightMapFrame)
++            and rawequal(c.mapReader,FlightMapFrame and FlightMapFrame.GetMapID)
++            and rawequal(c.fallbackReader,GetTaxiMapID)
++            and rawequal(c.nodeType,TaxiNodeGetType) and rawequal(c.nodeName,TaxiNodeName)
++            and rawequal(c.nodeCount,NumTaxiNodes) and rawequal(c.routeCount,GetNumRoutes)
++            and rawequal(c.nodeSlot,TaxiGetNodeSlot)
 +    end
-     if mask and not (mask:match("^0+$") or #mask==16 and mask:match("^[fF]+$")) then
-         local race=raceID()
-         if not race then return nil end
++    local function valid()
++        local t=clock()
++        return rawequal(coldBoard,c) and not current and boardOpen==true and listening and enabled()
++            and not (pending or trip or dormant or unidentifiedAt)
++            and onTaxi()==false and t and c.at and t>=c.at and t-c.at<=1.5
++            and safe(UnitGUID,"player")==c.guid and faction()==c.side
++            and rawequal(c.character,NQT.char) and rawequal(c.settings,NQT.db)
++            and rawequal(c.view,TaxiFrame) and rawequal(c.api,C_TaxiMap)
++            and rawequal(c.reader,C_TaxiMap.GetAllTaxiNodes) and sameSurface()
++    end
++    for _,delay in ipairs({.15,.50,1.00}) do
++        safe(timer,delay,function()
++            if not valid() then
++                if rawequal(coldBoard,c) then coldBoard=nil end
++                return
++            end
++            local map=safe(FlightMapFrame and FlightMapFrame.GetMapID,FlightMapFrame)
++            if not id(map) then map=safe(GetTaxiMapID) end
++            if map~=c.map or not valid() then coldBoard=nil;return end
++            snapshot()
++            if current then
++                local b=current.booking
++                if not (b and b.map==c.map and b.guid==c.guid and b.side==c.side
++                    and rawequal(b.character,c.character) and rawequal(b.settings,c.settings)
++                    and rawequal(b.taxiFrame,c.view) and rawequal(b.api,c.api)
++                    and rawequal(b.reader,c.reader)
++                    and (not c.master or current.origin==c.master and b.masterSlot==c.masterSlot
++                        and current.originName==c.masterName)
++                    and boardOpen==true and listening and enabled() and onTaxi()==false
++                    and safe(UnitGUID,"player")==c.guid and faction()==c.side
++                    and rawequal(NQT.char,c.character) and rawequal(NQT.db,c.settings)
++                    and rawequal(TaxiFrame,c.view) and rawequal(C_TaxiMap,c.api)
++                    and rawequal(C_TaxiMap.GetAllTaxiNodes,c.reader) and sameSurface()) then current=nil end
++            end
++        end)
++    end
++end
++
+ -- The secure post-hook may run after the taxi map has closed. Only a
+ -- board opened without destinations may take this extra read, while open.
+ -- The countdown independently reconstructs the actual directed itinerary.
+@@ -782,15 +844,18 @@
+     if not t then return end
+     -- Prefer a still-open taxi read. The stock call may have closed the map before
+     -- this secure post-hook; the most recent verified open/close snapshot then wins.
+-    local prior,phase,boardMap
++    local prior,phase,boardMap,boardMaster,boardMasterSlot,boardMasterName
+     if boardOpen~=false and (not current or not current.closed) then
+         prior=current
+         local _
+-        _,phase,boardMap=snapshot()
++        _,phase,boardMap,boardMaster,boardMasterSlot,boardMasterName=snapshot()
+     end
+     local map = current
+     local boardingAt
+-    if not map and phase=="cold" and safe(posthookBooking,prior,boardMap,slot,t)==true then
++    if not map and phase=="cold"
++        and (not boardMaster or prior and prior.booking and prior.origin==boardMaster
++            and prior.booking.masterSlot==boardMasterSlot and prior.originName==boardMasterName)
++        and safe(posthookBooking,prior,boardMap,slot,t)==true then
+         map,boardingAt=prior,unidentifiedAt
+     end
+     if not map or not map.at or t < map.at or (map.closed and (t < map.closed or t - map.closed > 1.5)) then return waitForRide(t) end
+@@ -876,7 +941,7 @@
+             pending.cancelled=true
+             pending.from,pending.to,pending.fromName,pending.toName=nil,nil,nil,nil
+         end
+-        if enabled() then snapshot(true) end
++        if enabled() then snapshot(true);probeColdFlightBoard() end
+     elseif event == "TAXI_NODE_STATUS_CHANGED" then
+         if enabled() and boardOpen then snapshot() end
+     elseif event == "TAXIMAP_CLOSED" then
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -125,8 +155,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2255
-+## Version: 1.5.2256
+-## Version: 1.5.2256
++## Version: 1.5.2257
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
