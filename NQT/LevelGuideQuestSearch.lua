@@ -2492,7 +2492,16 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         else subtitle:SetText("Find a quest, check verified requirements, and preview its giver.") end
         resultEmpty:SetText(err or "No quests found. Try another name, ID, or zone.")
         resultEmpty:SetShown(#picks==0)
-        local indexed
+        local indexed,visibleIndex
+        -- The same typed native log sample already supplies exact ID and
+        -- title evidence for the result page. Ordinary filters can display
+        -- held/ready/failed status without another quest query or scan.
+        if progress and progress.typedOpenLog==true and progress.historyAvailable==true
+            and tab(self.owner) and rawequal(self.owner,AT.char) and rawequal(progress.owner,self.owner)
+            and s(self.character,nil) and progress.guid==self.character
+            and self.character==s(invoke(UnitGUID,"player")) then
+            visibleIndex=tab(progress.indexedSearchRows)
+        end
         local total=self.resultTotal
         local first=picks[1]
         local ids=data and tab(data.matchedIDs)
@@ -2501,7 +2510,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             and progress and progress.typedOpenLog==true and progress.historyAvailable==true
             and tab(self.owner) and rawequal(self.owner,AT.char) and rawequal(progress.owner,self.owner)
             and s(self.character,nil) and progress.guid==self.character then
-            local native=tab(progress.indexedSearchRows)
+            local native=visibleIndex
             if native then
                 local members,whole={},true
                 for _,id in ipairs(ids) do
@@ -2530,8 +2539,16 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                 r.rule:SetShown(selected)
                 place(r.rule,r,0,0,3,h)
                 r.caption:SetTextColor(unpack(hit.completed and completedGreen or selected and gold or ink))
-                local badge=hit.completed and 94 or 0
-                textAt(r.caption,r,9,3,width-17-badge,17,hit.title)
+                local phase
+                if visibleIndex and hit.source=="catalog" and not (hit.completed or hit.currentPaidRepeat)
+                    and visibleIndex[hit.id]==hit.title then
+                    local native=progress.logged[hit.id]
+                    local saved=tab(self.owner.levelGuideTurnIns)
+                    if (native=="in_progress" or native=="ready" or native=="failed")
+                        and progress.completed[hit.id]~=true and not (saved and saved[hit.id]==true) then
+                        phase=native
+                    end
+                end
                 local zoneText=priorZone~=hit.zoneKey and hit.zoneLabel.."  /  " or ""
                 local identity="#"..hit.id..(hit.level and ("  /  Lv %d"):format(hit.level) or "")..(hit.observedBuild and "  /  Older" or "")
                 local meta=(hit.factionLabel and hit.factionLabel.."  /  " or "")..zoneText..identity
@@ -2539,24 +2556,25 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                     -- Put the distinguishing label and ID first at narrow widths.
                     meta=hit.variantLabel.."  /  "..identity..(priorZone~=hit.zoneKey and "  /  "..hit.zoneLabel or "")
                 end
-                local held=false
-                if indexed and hit.source=="catalog" and not (hit.completed or hit.currentPaidRepeat)
-                    and indexed[hit.id]==hit.title then
-                    local native=progress.logged[hit.id]
-                    local saved=tab(self.owner.levelGuideTurnIns)
-                    -- Keep the full existing identity line. If a narrow
-                    -- row cannot spare a second-line badge, do not squeeze
-                    -- its ID, area or level to add one.
-                    held=(native=="in_progress" or native=="ready") and progress.completed[hit.id]~=true
-                        and not (saved and saved[hit.id]==true) and #meta*12<=width-17-70
-                end
-                if held~=r.inLogBadge then
-                    if held or r.inLogBadge then r.completedMark:SetTextColor(unpack(held and tone.in_progress[2] or completedGreen)) end
-                    r.inLogBadge=held
+                -- Preserve the exact duplicate-title row's compact badge
+                -- where its identity line can spare the space. Otherwise
+                -- use the same top-right slot as the Completed badge, so
+                -- every verified held phase retains its full area/ID line.
+                local held=phase=="in_progress" and indexed and #meta*12<=width-17-70 or false
+                local mark=hit.completed and "completed" or phase
+                local badge=mark and not held and 94 or 0
+                textAt(r.caption,r,9,3,width-17-badge,17,hit.title)
+                if mark~=r.resultBadgeState then
+                    r.completedMark:SetTextColor(unpack(mark and mark~="completed" and tone[mark][2] or completedGreen))
+                    r.resultBadgeState=mark
                 end
                 if held then textAt(r.completedMark,r,width-71,21,63,15,"In log")
-                else textAt(r.completedMark,r,width-99,3,91,17,hit.completed and "- Completed" or "") end
-                r.completedMark:SetShown(hit.completed or held)
+                else
+                    local caption=mark=="completed" and "- Completed" or mark=="in_progress" and "In log"
+                        or mark=="ready" and "Turn in" or mark=="failed" and "Failed" or ""
+                    textAt(r.completedMark,r,width-99,3,91,17,caption)
+                end
+                r.completedMark:SetShown(mark~=nil)
                 local metaWidth=width-17-(held and 70 or 0)
                 local side=hit.branchFaction
                 if not hit.factionLabel and (side=="Alliance" or side=="Horde") then

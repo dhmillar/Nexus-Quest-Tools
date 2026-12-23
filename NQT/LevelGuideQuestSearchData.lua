@@ -1787,8 +1787,10 @@ function AT.GetLevelGuideQuestSearchSnapshot(keyboardFirst,keyboardSecond,keyboa
                 local bit=field(row,"isComplete")
                 local failed=bit==-1 or field(row,"isFailed")==true or call(q and q.IsFailed,n)==true
                 active[n]=failed and "failed" or (done==true or done~=false and (bit==true or bit==1)) and "ready" or "in_progress"
-                if indexedSearchRows and shownQuests<=total and header==false and hidden==false and not failed
+                if indexedSearchRows and shownQuests<=total and header==false and hidden==false
                     and field(row,"isTask")==false and field(row,"questLogIndex")==idx then
+                    -- The exact indexed ID/title may label a failed quest
+                    -- too. Keyboard selection still rejects failed rows.
                     indexedSearchRows[n]=caption(field(row,"title"))
                 end
             end
