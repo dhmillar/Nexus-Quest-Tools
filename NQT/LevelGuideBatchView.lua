@@ -13887,16 +13887,20 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         c.reviewed=active
         return c
     end
-    -- Catalog-only comparison for a solo, empty log. No local weighting
-    -- of offers, paid chapters, material checks or earned rewards.
-    function comparison:LocalReview(s,solo)
+    function comparison:ReviewIdentity(s,solo)
         local stamp=solo and s.levelingOfferIdentity
-        return stamp and w.journeyStrategy=="balanced" and s.listedQuestCount==0
+        return stamp
             and not s.pickupCapacity and not frame.dungeonManualOwner and id(s.level) and s.level<60
             and id(s.currentMap) and s.rawPlayerMap==s.currentMap and s.currentPlaceID=="zone:"..s.currentMap
             and id(stamp.class) and id(stamp.race) and stamp.class==read(AT.ReadLevelGuideClassIdentity)
             and stamp.race==read(AT.ReadLevelGuideRaceIdentity)
             and read(UnitOnTaxi,"player")==false and read(IsInInstance)==false or false
+    end
+    -- Keep catalog-only comparisons restricted to Balanced with an
+    -- empty log. Checking a live chart for changed offers is separate.
+    function comparison:LocalReview(s,solo)
+        return solo and s and w.journeyStrategy=="balanced" and s.listedQuestCount==0
+            and self:ReviewIdentity(s,solo) or false
     end
     function comparison:LocalContact(s,a,row,stats)
         local q=AT.GetLevelingTop10CatalogQuest(a,row)
@@ -16668,15 +16672,25 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or comparison.catalogSnapshot==s and comparison.catalogOrder and comparison.catalogOrder[1]
         if not (a and a.prospects and a.kind=="zone" and id(a.map) and a.id=="zone:"..a.map
             and a.map~=s.currentMap and a.remoteStartKey~=nil) then return true end
+        local count,pace,dungeons=s.listedQuestCount,w.journeyStrategy,dungeon
+        if not (logCount(count) and count<=50 and isStrategy(pace)) then return true end
         local function eligible()
             local active,solo=self:CatalogReviewScope(s)
-            return active and comparison:LocalReview(s,solo) and C_QuestLog==Q and s==prospectCensus
-                and scope()
+            return active and comparison:ReviewIdentity(s,solo) and C_QuestLog==Q and s==prospectCensus
+                and w.journeyStrategy==pace and dungeon==dungeons and s.listedQuestCount==count
+                and (count==0 and pace=="balanced" or dynamic and not current) and scope()
         end
         if not eligible() then return true end
         local found
         for _,area in ipairs(prospectAreas) do if a==area then found=true;break end end
         if not found then return true end
+        -- Reject inconsistent occupancy before requesting the chart.
+        -- A stable visit only needs the aggregate, never a journal scan.
+        local function rosterSize()
+            local entries,n=read(Q.GetNumQuestLogEntries)
+            if logCount(entries) and entries<=50 and entries>=count and n==count then return entries end
+        end
+        if count>0 and not rosterSize() then return true end
         local key=read(AT.LevelGuideRemoteStartKey,a.map,read(Q.GetQuestsOnMap,a.map))
         local paid
         if not key or key=="" or key==a.remoteStartKey then
@@ -16705,14 +16719,41 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             end
             if not paid then return true end
         end
+        -- Only a changed chart or a settled payment gets this bounded
+        -- journal check. A matching count alone can hide a quest swap.
+        -- No row here is evidence of a new offer or a recommendation.
+        local function sameLog(result)
+            if count==0 then return true end
+            local entries=rosterSize()
+            if not (entries and id(questlogSlots(Q,result)) and type(s.listedQuestIDs)=="table"
+                and type(result.listedQuestIDs)=="table") then return false end
+            local seen,total={},0
+            for i=1,entries do
+                local row=read(Q.GetInfo,i)
+                if type(row)~="table" or not ordinary(row.isHeader) then return false end
+                if row.isHeader==false then
+                    local q=row.questID
+                    if not (id(q) and not seen[q] and s.listedQuestIDs[q] and result.listedQuestIDs[q]
+                        and ordinary(row.isHidden) and row.isHidden==false
+                        and ordinary(row.isTask) and row.isTask==false
+                        and not (s.hiddenQuestIDs[q] or s.pendingAccepted[q] or result.hiddenQuestIDs[q]
+                            or result.pendingAccepted[q])
+                        and read(Q.GetLogIndexForQuestID,q)==i and read(Q.IsOnQuest,q)==true) then return false end
+                    seen[q],total=true,total+1
+                elseif row.isHeader~=true then return false end
+            end
+            return total==count
+        end
+        if not sameLog(s) then return true end
         local function matches(result)
             if not (eligible() and result.historyLoaded==true and result.size==s.size
-                and result.listedQuestCount==0 and result.pendingLogSlots==0
+                and result.listedQuestCount==count and result.pendingLogSlots==0
                 and result.levelingOfferIdentity.class==s.levelingOfferIdentity.class
                 and result.levelingOfferIdentity.race==s.levelingOfferIdentity.race
                 and result.currentPlaceID==s.currentPlaceID and result.currentMap==s.currentMap
                 and (not paid or result.completed[paid]==true)
-                and result.levelingCatalogSolo==s.levelingCatalogSolo) then return false end
+                and result.levelingCatalogSolo==s.levelingCatalogSolo
+                and sameLog(result) and eligible()) then return false end
             for _,p in ipairs(result.places) do
                 if p.id==a.id and p.kind=="zone" and p.map==a.map then return p.remoteStartKey==key end
             end
