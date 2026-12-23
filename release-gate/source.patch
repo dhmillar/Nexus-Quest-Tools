@@ -1,112 +1,3 @@
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -5559,6 +5559,20 @@
-                 if locked then
-                     local onQuest=safe(Q and Q.IsOnQuest,q)
-                     locked=onQuest~=true
-+                    -- A strict follow-up can already have a local marker before
-+                    -- its required payments settle. Save a bounded recheck list,
-+                    -- never an offer, a reward or permission to start the quest.
-+                    if onQuest==false and (strictChains[q] or all) and not outdoorHard
-+                    and (not strictReady or pendingChain=="held_required_prior")
-+                    and p==currentArea and p.kind=="zone" and p.map==rawCurrent and level==reported
-+                    and not (hiddenQuestIDs[q] or listedQuestIDs[q] or accepted[q] or failed)
-+                    and liveStart and liveStart[p.id] and field(offerEvidence[q],p.id)=="map_offer" then
-+                        local starts=p.levelingStrictStarts or {}
-+                        if #starts<12 then
-+                            starts[#starts+1]={quest=q,required=strictChains[q],campaign=all}
-+                            p.levelingStrictStarts=starts
-+                        end
-+                    end
-                     if q==95319 and onQuest==false and fieldPoints.felflickNativeUnpaid
-                         and fieldPoints.felflickSessionEnabled and projectedOwner and historyLoaded
-                         and pickupOwner==AT.char and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$")
-@@ -6413,6 +6427,7 @@
-         levelingOffChartContact=currentArea and currentArea.levelingOffChartContact,
-         disabledLevelingStarts=currentArea and currentArea.disabledLevelingStarts,
-         levelingGatedStockStarts=currentArea and currentArea.levelingGatedStockStarts,
-+        levelingStrictStarts=currentArea and currentArea.levelingStrictStarts,
-         levelingDungeonPaidStarts=currentArea and currentArea.levelingDungeonPaidStarts,
-         levelingPartialBulkPending=currentArea and currentArea.levelingPartialBulkPending,
-         levelingOfferIdentity=type(pickupOwner)=="table" and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$")
-@@ -21303,6 +21318,35 @@
-         end
-     end
- end
-+-- Required chains and campaigns use all-of payments. Do not apply
-+-- this test to advisory or alternative edges. A change only requests
-+-- the ordinary census, which must see the current offer again.
-+function AT.HasSettledLevelingChain(w,s,raw)
-+    local starts=s and s.levelingStrictStarts
-+    if not (starts and w.result==s and Q and type(Q.GetLogIndexForQuestID)=="function"
-+        and levelAdvanceScope(w,s,raw) and not nativeTurnInDialog()) then return end
-+    local function absent(q)
-+        if safe(Q.IsOnQuest,q)~=false then return false end
-+        local ok,index=pcall(Q.GetLogIndexForQuestID,q)
-+        return ok and plain(index) and (index==nil or index==0)
-+    end
-+    for _,entry in ipairs(starts) do
-+        local changed=false
-+        local function settled(ids)
-+            for _,prior in ipairs(ids or {}) do
-+                if safe(Q.IsQuestFlaggedCompleted,prior)~=true
-+                or safe(Q.IsRepeatableQuest,prior)~=false or safe(Q.IsQuestReplayable,prior)==true
-+                or safe(Q.IsFailed,prior)==true or not absent(prior) then return false end
-+                if s.completed[prior]~=true or s.listedQuestIDs[prior] then changed=true end
-+            end
-+            return true
-+        end
-+        local q=entry.quest
-+        if settled(entry.required) and settled(entry.campaign) and changed
-+        and safe(Q.IsQuestFlaggedCompleted,q)==false and safe(Q.IsQuestDisabledForSession,q)==false
-+        and safe(Q.IsFailed,q)==false and absent(q) then return true end
-+    end
-+end
- -- A reload can expose a real signed starter marker before the player’s
- -- earlier completion flags load. Unlike the turn-in watcher, this does
- -- not require a new award event or an active prerequisite in the log.
-@@ -21310,7 +21354,8 @@
-     local pending=probe.history
-     if pending and pending.left==0 then return end
-     local rows=s.levelingGatedStockStarts
--    if s.historyLoaded and not s.levelingPartialBulkPending or type(rows)~="table" or #rows==0 or #rows>12 then return end
-+    local outdoor=(not s.historyLoaded or s.levelingPartialBulkPending) and type(rows)=="table" and #rows>0 and #rows<=12
-+    if not (outdoor or s.levelingStrictStarts) then return end
-     local stamp=s.levelingOfferIdentity
-     local scope=levelAdvanceScope(w,s,raw,false,true)
-     if not scope then
-@@ -21320,8 +21365,10 @@
-     local now=safe(GetTime)
-     if not number(now) then return end
-     if not pending then
--        local found
--        for _,entry in ipairs(rows) do if entry.historyPending then found=true;break end end
-+        local found=s.levelingStrictStarts
-+        if outdoor then
-+            for _,entry in ipairs(rows) do if entry.historyPending then found=true;break end end
-+        end
-         if not found then return end
-         pending={stamp=stamp,scope=scope,left=3,delay=3,began=now}
-         probe.history=pending
-@@ -21335,7 +21382,8 @@
-     pending.delay=pending.left==2 and 4 or pending.left==1 and 8 or 0
-     -- Probe only the already matched local rows, without a map or bulk
-     -- history request. A positive flag can wake, never itself admit a start.
--    if safe(w.HasFreshLevelingPaidPrerequisiteInput,w,true,scope)==true then return stamp end
-+    if outdoor and safe(w.HasFreshLevelingPaidPrerequisiteInput,w,true,scope)==true
-+    or AT.HasSettledLevelingChain(w,s,raw) then return stamp end
- end
- -- Stock flags can settle after an empty or confirmed local offer batch.
- -- In that case wait for a real negative for one already-catalogued contact;
-@@ -22411,6 +22459,7 @@
-                     or w.HasFreshLevelingProspectInput and w:HasFreshLevelingProspectInput()
-                     or w.HasFreshLevelingPhaseInput and w:HasFreshLevelingPhaseInput()
-                     or w.HasFreshLevelingPaidPrerequisiteInput and w:HasFreshLevelingPaidPrerequisiteInput()
-+                    or w.result and w.result.levelingStrictStarts and AT.HasSettledLevelingChain(w,w.result,safe(M and M.GetBestMapForUnit,"player"))
-                     or w.HasFreshLevelingRewardInput and w:HasFreshLevelingRewardInput()
-                     or w.HasFreshLevelingHeldInput and w:HasFreshLevelingHeldInput())
-                     and not w:RefreshJourneyEvidence() then return end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -114,8 +5,61 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2198
-+## Version: 1.5.2199
+-## Version: 1.5.2199
++## Version: 1.5.2200
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/Route.lua b/NQT/Route.lua
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -2994,12 +2994,23 @@
+     -- intersection. Only widen the search after losing that section.
+     local begin,finish=math.max(1,cursor-6),math.min(cursor+7,count-1)
+     scan(begin,finish,true)
++    -- The strict graph has no player-to-line connector. Even an
++    -- interior leg can be completely outside the minimap after a detour.
++    -- Use the existing near-leg budget only on ordinary dry walks.
++    local checkDetour=best and best>12^2+.000001 and trimSegment and d.path.current71542Graph and d.path.roadAware==false
++        and not (d.metricWitness or nearbyIncomplete or d.recoveredOrigin and d.rawPlayerChart==d.origin.map)
++        and not (d.path.nearbyApproach or d.path.measuredFloorOrigin or d.path.surveyedNarrowOrigin
++            or d.path.freewindApproach or d.path.gromgolApproach or d.caveStaging or d.coldGround)
+     local limitSquared=offPathYards^2+.000001 -- coordinate rounding at exactly 50 yd
+     -- A validated Stormwind walk fits within .65 yd of a recorded leg.
+     -- After missed updates, recover that leg before painting a stale tail.
+     if not best or best>limitSquared or (d.path.sw71542 and best>.65^2+.000001) then
+         scan(math.max(1,cursor-32),begin-1)
+         scan(finish+1,math.min(count-1,cursor+48))
++    elseif checkDetour and candidate==finish and finish<count-1 then
++        -- Missed frames can leave the player beyond the local scan. Look
++        -- for forward progress within the existing recovery window first.
++        scan(finish+1,math.min(count-1,cursor+48),true)
+     elseif d.path.current71542Graph and candidate==begin and begin>1 and best>.65^2+.000001 then
+         -- A reversal can leave the local window while still inside the
+         -- 50-yard deviation cap. Only look back, within the existing budget.
+@@ -3024,20 +3035,21 @@
+         and math.sqrt(cursorOffsetSquared)-math.sqrt(best)<=1 then
+         candidate,fraction,best=cursor,cursorFraction,cursorOffsetSquared
+     end
++    local detached=checkDetour and best>12^2+.000001
+     local backOnGraph=false
+     if d.path.current71542Graph and trimSegment and not (d.metricWitness or nearbyIncomplete)
+         and (not d.recoveredOrigin or d.rawPlayerChart~=d.origin.map)
+         and (candidate<trimSegment or candidate==trimSegment and fraction<trimFraction
+-            or candidate==1 and fraction==0 and best>12^2)
++            or detached or candidate==1 and fraction==0 and best>12^2)
+         and d.path.waypoints[candidate].map==d.origin.map and d.path.waypoints[candidate+1].map==d.origin.map then
+         -- Origin admission already checked the terrain. Do not move a trim
+         -- backwards on a missing body or loading height.
+         local ok,x,y,z,w=pcall(UnitPosition,"player")
+         backOnGraph=ok and finite(x) and finite(y) and (x~=0 or y~=0) and finite(z) and z~=0 and finite(w)
+     end
+-    -- Beyond the start there is no earlier edge to restore. Ask the normal
+-    -- planner for a fresh trace instead of joining the player to the old one.
+-    if best > limitSquared or backOnGraph and candidate==1 and fraction==0 and best>12^2 then
++    -- Ask the normal planner for a fresh trace instead of joining
++    -- the player to the old one or advancing a detached cursor.
++    if best > limitSquared or backOnGraph and (detached or candidate==1 and fraction==0 and best>12^2) then
+         -- An adjacent chart can transiently fail to project its vertices.
+         -- A distant visible segment cannot prove deviation while a local
+         -- edge is unreadable; allow one bounded recovery without painting it.

@@ -1,1 +1,1 @@
-Refresh automatic Journey on settled mandatory prerequisites for confirmed local quest starts. Preserve existing ranking, travel, ownership and XP confidence; no direct promotion, new timer, or client test.
+Recover verified walk geometry on both maps after lateral detours beyond the existing near-leg tolerance. Preserve ownership, terrain and floor guards; use only the existing solver and forward recovery window. No in-game test.
