@@ -4372,7 +4372,8 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         local prior=points and points.edgeBasis
         local basis=points and points.stitchedBasis
         local u0,v0,z0
-        if path.current71542Graph and stitch and finite(stitch.version) and stitch.version==7 then
+        if path.current71542Graph and stitch and finite(stitch.version)
+            and (stitch.version>=7 or stitch.version>=6 and type(stitch.GetView)=="function") then
             u0,v0,z0=call(stitch.GetView)
             if not (finite(u0) and finite(v0) and finite(z0) and z0>0 and call(stitch.Showing)=="stitched"
                 and call(stitch.IsStitched)==true and finite(call(stitch.ArtTopLevel))) then
@@ -4384,7 +4385,13 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         -- Blizzard's map ID, the canvas object or the API table.
         local changed=path.current71542Graph and basis and stitch and
             (not rawequal(basis.project,stitch.CanvasFromWorldPos) or not rawequal(basis.forward,forward)
-            or not rawequal(basis.maps,maps) or basis.u~=u0 or basis.v~=v0 or basis.zoom~=z0)
+            or not rawequal(basis.maps,maps) or not rawequal(basis.vector,CreateVector2D)
+            or basis.u~=u0 or basis.v~=v0 or basis.zoom~=z0)
+            or points and mapWise and (not points.mapWiseBasis
+                or not rawequal(points.mapWiseBasis.project,mapWise.Projection)
+                or not rawequal(points.mapWiseBasis.maps,maps)
+                or not rawequal(points.mapWiseBasis.forward,forward)
+                or not rawequal(points.mapWiseBasis.vector,CreateVector2D))
             or points and (points.rectUsed or points.atlas~=atlas or points.stockArt~=stockArt or points.stockRoundTrip~=stockRoundTrip
                 or points.zoneWorld~=zoneWorld or zoneWorld and not rawequal(points.directVector,CreateVector2D)
                 or (stockRoundTrip or dryOverview or zoneWorld) and (not rawequal(points.stockMaps,maps)
@@ -4393,6 +4400,25 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             or not rawequal(prior.info,edgeScope.info) or not rawequal(prior.forward,edgeScope.forward)
             or not rawequal(prior.inverse,edgeScope.inverse) or not rawequal(prior.vector,edgeScope.vector))
             or prior and not edgeScope
+        -- Some exposed map projections can change their internal transform
+        -- while their frame, provider table, callback and map ID stay put.
+        -- On MapWise or an older stitched surface without a view tuple,
+        -- compare at most two previously projected vertices to the live
+        -- provider. Unreadable or displaced anchors invalidate cached
+        -- pixels, not the solved route or selected destination.
+        if not changed and path==projectedPath and id==projectedMap and points
+            and (mapWise or stitch and not finite(u0)) then
+            local first,last=points.externalFirst,points.externalLast
+            for _,i in ipairs({first,last~=first and last or nil}) do
+                local prior,pt=points[i],path.waypoints[i]
+                if type(prior)=="table" and clean(pt) and type(pt)=="table" then
+                    local u,v=project(pt.map,pt.x,pt.y,id,true,points)
+                    if not finite(u) or not finite(v) or math.abs(u-prior[1])>1e-8 or math.abs(v-prior[2])>1e-8 then
+                        changed=true;break
+                    end
+                end
+            end
+        end
         if child or path~=projectedPath or id~=projectedMap or changed or points and points.dryOverview~=dryOverview or pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town or pad.nativeObjective or pad.cave or pad.nativeStage) then
             projectedPath,projectedMap,points=path,id,{coldForward=path.coldForwardWaypoint==true,
                 stockArt=stockArt,dryOverview=dryOverview,recoverPending=recoverPending==true,stockRoundTrip=stockRoundTrip,
@@ -4402,6 +4428,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
                 stockInverse=(stockRoundTrip or dryOverview or zoneWorld) and inverse or nil,atlas=atlas,
                 stitchedBasis=stitch and {u=u0,v=v0,zoom=z0,api=stitch,project=stitch.CanvasFromWorldPos,maps=C_Map,vector=CreateVector2D,
                     forward=C_Map.GetWorldPosFromMapPos,inverse=C_Map.GetMapPosFromWorldPos,info=C_Map.GetMapInfo},
+                mapWiseBasis=mapWise and {project=mapWise.Projection,maps=maps,forward=forward,vector=CreateVector2D},
                 crossOpen=edgeScope~=nil,edgeBasis=edgeScope and {maps=edgeScope.maps,info=edgeScope.info,
                     forward=edgeScope.forward,inverse=edgeScope.inverse,vector=edgeScope.vector}}
         end
@@ -4507,6 +4534,10 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
                 local p={u,v,outside}
                 if not early then
                     points[i]=p
+                    if mapWise or stitch and not finite(u0) then
+                        points.externalFirst=points.externalFirst or i
+                        points.externalLast=i
+                    end
                     -- A stock zone can display vertices from another
                     -- outdoor chart. These pixels depend on both native
                     -- conversions even while the map and art IDs stay put.
