@@ -156,7 +156,8 @@ local function dataset()
     local locale=call(GetLocale)
     local vendors=v=="1.60.1" and b==71346 and (locale=="enUS" or locale=="enGB") and exactVendorWindows71346
     for _,r in ipairs(AT.TownServiceData or {}) do
-        if r.id and not r.object and displayName(r.name) then exactNames[r.id]=r.name end
+        local name=displayName(r.name) or displayName(r.nameEN)
+        if r.id and not r.object and name then exactNames[r.id]=name end
     end
     local function add(map,id,name,role,x,y,faction,group,capital,shop,trainerBuild,repairBuild,merchantBuild,publishedRecord)
         if not byRole[role] or not point(map,x,y) then return end
@@ -196,7 +197,7 @@ local function dataset()
         local m=byMap[map] or {};byMap[map]=m;m[#m+1]=row
     end
     for _,r in ipairs(AT.TownServiceData or {}) do
-        add(r.map,r.id,r.name,r.role,r.x,r.y,r.faction,r.group,r.city,r.shop,nil,nil,nil,not r.object)
+        add(r.map,r.id,displayName(r.name) or displayName(r.nameEN),r.role,r.x,r.y,r.faction,r.group,r.city,r.shop,nil,nil,nil,not r.object)
     end
     for id,r in pairs(verifiedNative or {}) do
         add(r[5],id,r[1],r[2],r[6],r[7],r[4],r[3],nil,nil,b)
@@ -802,8 +803,13 @@ local function updateTrainerRowIcon(b,r)
             -- before rebinding a shared row to another specialty.
             if icon.SetTexCoord then icon:SetTexCoord(0,1,0,1) end
             local info=atlas and call(C_Texture and C_Texture.GetAtlasInfo,atlas)
-            local applied=type(info)=="table" and type(icon.SetAtlas)=="function"
-                and pcall(icon.SetAtlas,icon,atlas,false)
+            local applied
+            if type(info)=="table" and type(icon.SetAtlas)=="function" then
+                local ok,result=pcall(icon.SetAtlas,icon,atlas,false)
+                -- Some surface implementations explicitly reject an atlas
+                -- without throwing. A normal void return is still success.
+                applied=ok and plain(result) and result~=false
+            end
             if not applied then
                 if icon.SetTexCoord then icon:SetTexCoord(0,1,0,1) end
                 icon:SetTexture("Interface\\Icons\\"..art)
