@@ -1,3 +1,189 @@
+diff --git a/NQT/LevelGuideQuestSearch.lua b/NQT/LevelGuideQuestSearch.lua
+--- a/NQT/LevelGuideQuestSearch.lua
++++ b/NQT/LevelGuideQuestSearch.lua
+@@ -3145,6 +3145,7 @@
+     end
+     function pane:InvalidateProgress(paid,event,accepted)
+         self:HideSearchChainPaidTip()
++        if event then self.rejectedPhaseReceipt=nil end
+         -- Carry only deliberate existing keyboard input across this stock log
+         -- repaint. A changed filter or an untyped/recycled row cannot inherit it.
+         if event=="QUEST_LOG_UPDATE" and keyboardRow and keyboardQuest and keyboardRow.quest==keyboardQuest
+@@ -3639,33 +3640,72 @@
+         local probe=AT.ReadVisibleQuestSearchHeldPhase
+         if type(probe)~="function" then return end
+         local candidates,seen={},{}
+-        local function add(row,snapshot)
++        local selection
++        local function add(row,snapshot,allowAcquire)
+             local id=row and idOf(row.id)
+             local title=row and s(row.title,nil)
+             local catalog=id and tab(AT.ForeverLevelGuideQuests) and tab(AT.ForeverLevelGuideQuests[id])
+             local old=snapshot and tab(snapshot.logged) and snapshot.logged[id]
+             if id and not seen[id] and title and catalog and catalog[9]==title and snapshot and snapshot.owner==self.owner
+-                and snapshot.guid==self.character and (old=="in_progress" or old=="ready" or old=="failed" or old=="unavailable") then
+-                seen[id]=true;candidates[#candidates+1]={id=id,title=title,snapshot=snapshot,phase=old}
++                and snapshot.guid==self.character then
++                local acquire=allowAcquire and not old and not row.completed and row.state~="completed"
++                    and not (tab(snapshot.completed) and snapshot.completed[id]
++                        or tab(snapshot.status) and snapshot.status[id]=="completed")
++                if acquire or old=="in_progress" or old=="ready" or old=="failed" or old=="unavailable" then
++                    local candidate={id=id,title=title,snapshot=snapshot,phase=old or "not_held",acquire=acquire==true}
++                    seen[id]=true;candidates[#candidates+1]=candidate
++                    if id==self.selected then selection=candidate end
++                end
+             end
+         end
+         if self.leftMode=="search" then
+-            for _,f in ipairs(rows) do if absolute(f) then add(f.quest,self.resultProgress) end end
++            -- A small deliberate filter or its selected row can also gain
++            -- an exact hold. Do not poll every unheld catalog row.
++            local small=self.resultOffset==0 and self.resultTotal>0 and self.resultTotal<=8 and trim(search:GetText() or "")~=""
++            for _,f in ipairs(rows) do
++                if absolute(f) and f.quest then add(f.quest,self.resultProgress,small or f.quest.id==self.selected) end
++            end
+         end
+         for _,f in ipairs(branches) do
+-            if absolute(f) and f.row and not f.row.stub then add(f.row,self.treeXPSnapshot) end
+-        end
+-        if #candidates==0 then self.phaseProbeCursor=0;return end
+-        self.phaseProbeCursor=(self.phaseProbeCursor or 0)%#candidates+1
+-        local candidate=candidates[self.phaseProbeCursor]
+-        local phase=invoke(probe,candidate.id,candidate.title,candidate.snapshot)
+-        if phase and phase~=candidate.phase and self.owner==AT.char and self.character==s(invoke(UnitGUID,"player")) then
++            if absolute(f) and f.row and not f.row.stub then add(f.row,self.treeXPSnapshot,true) end
++        end
++        if #candidates==0 then self.phaseProbeCursor,self.phaseProbeSelection=0,nil;return end
++        local candidate
++        if selection and not self.phaseProbeSelection then
++            candidate=selection;self.phaseProbeSelection=true
++        else
++            self.phaseProbeCursor=(self.phaseProbeCursor or 0)%#candidates+1
++            candidate=candidates[self.phaseProbeCursor];self.phaseProbeSelection=nil
++        end
++        local phase=invoke(probe,candidate.id,candidate.title,candidate.snapshot,candidate.acquire)
++        local rejected=self.rejectedPhaseReceipt
++        if rejected and (rejected.owner~=self.owner or rejected.guid~=self.character) then rejected=nil;self.rejectedPhaseReceipt=nil end
++        if phase and rejected and rejected[candidate.id] and rejected[candidate.id]~=phase then rejected[candidate.id]=nil end
++        local rejectedCount=0
++        if rejected then for id in pairs(rejected) do if idOf(id) then rejectedCount=rejectedCount+1 end end end
++        if phase and phase~=candidate.phase and rejectedCount<64 and not (rejected and rejected[candidate.id]==phase)
++            and self.owner==AT.char and self.character==s(invoke(UnitGUID,"player")) then
++            if phase=="completed" and invoke(AT.ConfirmVisibleQuestSearchCompletion,candidate.id,candidate.title,candidate.snapshot)~=true then return end
+             self:InvalidateProgress()
+             self:Refresh(self.owner,self.character,self.guideXPSource)
++            -- A fresh bounded census still owns the actual displayed
++            -- log. If it contradicts the witness, await a real event or
++            -- a different native phase, not repeated full snapshots.
++            local now=self.leftMode=="search" and self.resultProgress or self.treeXPSnapshot
++            local held=now and tab(now.logged) and now.logged[candidate.id]
++            local confirmed=now and now.owner==self.owner and now.guid==self.character
++                and (phase=="completed" and not held and tab(now.completed) and now.completed[candidate.id]==true
++                    or phase=="not_completed" and not held or held==phase)
++            if not confirmed then
++                rejected=rejected or {owner=self.owner,guid=self.character}
++                local count=0;for id in pairs(rejected) do if idOf(id) then count=count+1 end end
++                if count<64 or rejected[candidate.id] then rejected[candidate.id]=phase end
++                self.rejectedPhaseReceipt=rejected
++            end
+         end
+     end)
+     pane:SetScript("OnHide",function()
+-        pane.phaseProbeElapsed,pane.phaseProbeCursor=nil,nil
++        pane.phaseProbeElapsed,pane.phaseProbeCursor,pane.phaseProbeSelection,pane.rejectedPhaseReceipt=nil,nil,nil,nil
+         pane:HideSearchChainPaidTip()
+         hoveredRecordRow=nil
+         pane.mapFilterReopen=nil
+diff --git a/NQT/LevelGuideQuestSearchData.lua b/NQT/LevelGuideQuestSearchData.lua
+--- a/NQT/LevelGuideQuestSearchData.lua
++++ b/NQT/LevelGuideQuestSearchData.lua
+@@ -2009,20 +2009,56 @@
+ -- One visible held row can prove a changed phase before the stock quest
+ -- log emits its update. Never turn unreadable/secret responses into a
+ -- recovery. This is a read-only exact indexed witness, not a catalogue scan.
+-function AT.ReadVisibleQuestSearchHeldPhase(q,title,snapshot)
++function AT.ReadVisibleQuestSearchHeldPhase(q,title,snapshot,allowAcquire)
+     local owner,guid=AT.char,player()
+-    if not (id(q) and caption(title) and type(snapshot)=="table"
+-        and snapshot.owner==owner and snapshot.guid==guid and guid
+-        and field(snapshot.logged,q) and not field(snapshot.hiddenLogged,q)) then return end
++    local oldHeld=field(field(snapshot,"logged"),q)
++    local catalog=field(AT.ForeverLevelGuideQuests,q)
++    if not (id(q) and caption(title) and field(catalog,9)==title and plain(snapshot) and type(snapshot)=="table"
++        and plain(owner) and type(owner)=="table" and snapshot.owner==owner and snapshot.guid==guid and guid
++        and not field(snapshot.hiddenLogged,q)
++        and (oldHeld or allowAcquire==true
++            and field(snapshot.completed,q)~=true and field(snapshot.status,q)~="completed"
++            and field(field(owner,"levelGuideTurnIns"),q)~=true)) then return end
+     local api=C_QuestLog
+     local indexReader,infoReader,heldReader=api and api.GetLogIndexForQuestID,api and api.GetInfo,api and api.IsOnQuest
+     local failedReader,disabledReader,readyReader=api and api.IsFailed,api and api.IsQuestDisabledForSession,api and api.ReadyForTurnIn
++    local held=call(heldReader,q)
++    -- A nil/zero index is useful only when it was actually returned by
++    -- the public native reader, not thrown, protected or contradicted.
++    -- Require an earlier exact visible hold and a current explicit departure.
++    if held==false and oldHeld and type(indexReader)=="function"
++        and (snapshot.typedOpenLog==true or field(snapshot.indexedSearchHeld,q)==title) then
++        local priorTitle=field(snapshot.indexedSearchRows,q)
++        if priorTitle and priorTitle~=title then return end
++        local ok,index=pcall(indexReader,q)
++        if not ok or not plain(index) or index~=nil and index~=0 then return end
++        local flagReader,repeatReader,replayReader=api.IsQuestFlaggedCompleted,api.IsRepeatableQuest,api.IsQuestReplayable
++        local flag=call(flagReader,q)
++        local phase
++        if flag==false then phase="not_completed"
++        elseif flag==true and call(repeatReader,q)==false
++            and (not replayReader or call(replayReader,q)==false) then phase="completed" end
++        if phase and api==C_QuestLog and indexReader==api.GetLogIndexForQuestID
++            and heldReader==api.IsOnQuest and flagReader==api.IsQuestFlaggedCompleted
++            and repeatReader==api.IsRepeatableQuest and replayReader==api.IsQuestReplayable
++            and owner==AT.char and guid==player() then return phase end
++        return
++    end
++    if held~=true then return end
+     local index=call(indexReader,q)
+     local row=id(index) and index<=1000 and call(infoReader,index)
+     if not (field(row,"questID")==q and field(row,"title")==title and field(row,"isHeader")==false
+         and field(row,"isHidden")==false and field(row,"isTask")==false
+-        and (field(row,"questLogIndex")==nil or field(row,"questLogIndex")==index)
+-        and call(heldReader,q)==true) then return end
++        and (field(row,"questLogIndex")==nil or field(row,"questLogIndex")==index)) then return end
++    local countReader
++    if not oldHeld then
++        -- A newly accepted row must be in the ordinary visible log range.
++        -- Never enlarge/expand a collapsed log or manufacture an active row.
++        countReader=api.GetNumQuestLogEntries
++        local shown=call(countReader)
++        if type(shown)~="number" or shown%1~=0 or shown<index or shown>1000
++            or field(row,"questLogIndex")~=index then return end
++    end
+     local failed,disabled,ready=call(failedReader,q),call(disabledReader,q),call(readyReader,q)
+     local bit=field(row,"isComplete")
+     local phase
+@@ -2032,7 +2068,22 @@
+     elseif failed==false and disabled==false and ready==false and bit~=true and bit~=1 then phase="in_progress" end
+     if phase and api==C_QuestLog and indexReader==api.GetLogIndexForQuestID and infoReader==api.GetInfo
+         and heldReader==api.IsOnQuest and failedReader==api.IsFailed and disabledReader==api.IsQuestDisabledForSession
+-        and readyReader==api.ReadyForTurnIn and owner==AT.char and guid==player() then return phase end
++        and readyReader==api.ReadyForTurnIn and (not countReader or countReader==api.GetNumQuestLogEntries)
++        and owner==AT.char and guid==player() then return phase end
++end
++
++-- This native one-time completed flag is session evidence for the
++-- completion count even if the bulk completion packet is delayed.
++-- It supplies no actual reward, never writes the earned-XP ledger, and
++-- is not recorded for an invented/ambiguous departure or repeat.
++function AT.ConfirmVisibleQuestSearchCompletion(q,title,snapshot)
++    local owner,guid=AT.char,player()
++    if not guid or field(snapshot,"owner")~=owner or field(snapshot,"guid")~=guid
++        or AT.ReadVisibleQuestSearchHeldPhase(q,title,snapshot)~="completed"
++        or owner~=AT.char or guid~=player() then return false end
++    if ownerKey~=guid or ownerRef~=owner then ownerKey,ownerRef,turnInEvidence=guid,owner,{} end
++    turnInEvidence[q]=true
++    return true
+ end
+ 
+ local function progress(q,s,reopened)
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -5,260 +191,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2233
-+## Version: 1.5.2234
+-## Version: 1.5.2234
++## Version: 1.5.2235
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/TownServices.lua b/NQT/TownServices.lua
---- a/NQT/TownServices.lua
-+++ b/NQT/TownServices.lua
-@@ -1324,6 +1324,7 @@
- local resetResultsScroll,lastRenderedLists
- local searching,searchError,searchInTransit,searchRetries
- local searchRecovery
-+local flightSearchHold
- local activeResults
- -- The visible Nearby selection is not a waypoint. Across one missing-map
- -- update, keep only the category and context needed to re-verify it.
-@@ -1500,6 +1501,7 @@
-                 best=receipt.best,capital=receipt.capital,faction=faction,maps=C_Map,db=AT.db,character=AT.char}
-         end
-     end
-+    flightSearchHold=nil
-     results,searchError,searchRetries=rows or {},err,nil
- end
- local function trySearchRecovery()
-@@ -1526,9 +1528,20 @@
-     local repeatSearch=searching and selected==role and selectedGroup==group and results and #results>0
-     selected,selectedGroup=role,group
-     local newSearch=searching and not repeatSearch
--    if newSearch then results=nil end
-+    if newSearch then results,flightSearchHold=nil,nil end
-     resetResultsScroll=true
-     render(repeatSearch,newSearch)
-+end
-+-- A confirmed search is a display-only receipt, not a destination.
-+-- While a positively observed taxi carries the same character across
-+-- charts, its last confirmed category rows remain useful for browsing.
-+-- Identity, faction, selected category and API ownership still match.
-+local function sameSearchOwner(scope)
-+    local guid=call(UnitGUID,"player")
-+    return scope and scope.maps==C_Map and scope.db==AT.db and scope.character
-+        and scope.character==AT.char and AT.db and AT.db.enabled~=false
-+        and scope.role==selected and scope.group==selectedGroup and scope.faction>0
-+        and scope.faction==side() and type(guid)=="string" and guid~="" and scope.guid==guid
- end
- local function sameSearchScope(scope,map,capital)
-     return scope and finite(map) and scope.best==map and scope.capital==capital
-@@ -1538,6 +1551,84 @@
-     return instance==false and sameSearchScope(scope,map,capital)
-         and finite(chart) and scope.chart==chart and scope.role==selected and scope.group==selectedGroup
-         and scope.faction>0
-+end
-+local function updateSearch(repeatSearch,newSearch,changed,map,capital,chart,x,y,instance)
-+    local priorCapitalPending
-+    local taxi=call(UnitOnTaxi,"player")
-+    local inTransit=taxi==true
-+    if taxi==nil and (searchInTransit or flightSearchHold) then
-+        -- Opaque travel state cannot authorize a stale destination or
-+        -- a new position scan. Wait for the next positive native state.
-+        inTransit=true
-+        searchRecovery,searchRetries,flightSearchHold,results=nil,nil,nil,nil
-+        searchError="Waiting for travel status."
-+    elseif inTransit then
-+        searchRecovery=nil
-+        searchError,searchRetries="Waiting for landing.",nil
-+        if not collapsed then
-+            local scope=results and results.searchScope
-+            local faction,guid=side(),call(UnitGUID,"player")
-+            if instance~=false or not sameSearchOwner(scope) then
-+                results,flightSearchHold=nil,nil
-+            elseif results and #results>0 then
-+                flightSearchHold=results
-+            end
-+            -- Deliberate category clicks can take one live native sample
-+            -- in flight. Never run the search from a timer/zone event.
-+            if (newSearch or repeatSearch) and selected and instance==false
-+                and AT.char and AT.db and AT.db.enabled~=false and faction>0
-+                and type(guid)=="string" and guid~="" and point(chart,x,y) then
-+                local owner,db,maps=AT.char,AT.db,C_Map
-+                local snapshot=searchTownServices(selected,selectedGroup,false,
-+                    {sample={best=map,capital=capital,chart=chart,x=x,y=y,instance=false}})
-+                if snapshot and sameSearchSample(snapshot.searchScope,map,capital,chart,instance)
-+                    and snapshot.searchScope.faction==faction and side()==faction
-+                    and AT.char==owner and AT.db==db and C_Map==maps and call(UnitGUID,"player")==guid
-+                    and call(UnitOnTaxi,"player")==true then
-+                    snapshot.searchScope.guid=guid
-+                    results,flightSearchHold=snapshot,snapshot
-+                end
-+            end
-+            if results then results.lastConfirmed=true;flightSearchHold=results end
-+        end
-+    elseif repeatSearch or newSearch then
-+        local scope=results and results.searchScope
-+        if repeatSearch and taxi==false and not point(chart,x,y)
-+            and sameSearchOwner(scope) and (sameSearchSample(scope,map,capital,chart,instance)
-+                or flightSearchHold==results and instance==false) then
-+            results.lastConfirmed=true
-+            searchRetries=3
-+        else
-+            results,flightSearchHold=nil,nil
-+            refreshSearch(false,nil,{best=map,capital=capital,chart=chart,x=x,y=y,instance=instance})
-+        end
-+    else
-+        local lastFlight=taxi==false and instance==false and results and flightSearchHold==results
-+            and results.lastConfirmed and sameSearchOwner(results.searchScope)
-+        if results and results.lastConfirmed and not lastFlight
-+            and (flightSearchHold==results or not sameSearchScope(results.searchScope,map,capital) or taxi==nil) then
-+            results,flightSearchHold=nil,nil
-+        end
-+        -- Keep the old disabled list only through the existing bounded
-+        -- position retries. The first real landing pose replaces it
-+        -- with a freshly ranked complete category; no stale pin click.
-+        if selected and (changed or searchInTransit) then
-+            refreshSearch(false,nil,{best=map,capital=capital,chart=chart,x=x,y=y,instance=instance})
-+        end
-+    end
-+    local scope=results and results.searchScope
-+    if taxi==false and instance==false and searchRetries and scope and scope.character
-+        and scope.db==AT.db and scope.character==AT.char and scope.maps==C_Map
-+        and scope.role==selected and scope.group==selectedGroup and scope.faction>0
-+        and finite(map) and finite(scope.best) and map~=scope.best
-+        and map==capital and map==chart and scope.best==scope.capital and scope.best==scope.chart
-+        and cities[map] and cities[scope.best] and cities[map].side==scope.faction
-+        and cities[scope.best].side==scope.faction and not point(chart,x,y) then
-+        -- Retained distances belong to the previous capital, not the current pose.
-+        priorCapitalPending=true
-+    end
-+    searchInTransit=inTransit
-+    return priorCapitalPending
- end
- render=function(repeatSearch,newSearch,zoneChanged,nearbyTick)
-     if not window or layoutChanging or not window:IsShown() then return end
-@@ -1562,69 +1653,7 @@
-         showUnavailable=false
-     end
-     local priorCapitalPending
--    if searching then
--        local taxi=call(UnitOnTaxi,"player")
--        local inTransit=taxi==true
--        if inTransit then
--            searchRecovery=nil
--            searchError,searchRetries="Waiting for landing.",nil
--            if not collapsed then
--                local scope=results and results.searchScope
--                local faction,guid=side(),call(UnitGUID,"player")
--                if not sameSearchSample(scope,map,capital,chart,instance) or scope.faction~=faction
--                    or type(guid)~="string" or guid=="" or scope.guid~=guid then
--                    results=nil
--                end
--                -- Deliberate category clicks can take one live native sample
--                -- in flight. Never run the search from a timer/zone event.
--                if (newSearch or repeatSearch) and selected and instance==false
--                    and AT.char and AT.db and AT.db.enabled~=false and faction>0
--                    and type(guid)=="string" and guid~="" and point(chart,x,y) then
--                    local owner,db,maps=AT.char,AT.db,C_Map
--                    local snapshot=searchTownServices(selected,selectedGroup,false,
--                        {sample={best=map,capital=capital,chart=chart,x=x,y=y,instance=false}})
--                    if snapshot and sameSearchSample(snapshot.searchScope,map,capital,chart,instance)
--                        and snapshot.searchScope.faction==faction and side()==faction
--                        and AT.char==owner and AT.db==db and C_Map==maps and call(UnitGUID,"player")==guid
--                        and call(UnitOnTaxi,"player")==true then
--                        snapshot.searchScope.guid=guid
--                        results=snapshot
--                    end
--                end
--                if results then results.lastConfirmed=true end
--            elseif not searchInTransit and results then
--                -- A pre-flight position retry is not a verified taxi snapshot.
--                results.lastConfirmed=nil
--            end
--        elseif repeatSearch or newSearch then
--            local scope=results and results.searchScope
--            if repeatSearch and taxi==false and not point(chart,x,y)
--                and sameSearchSample(scope,map,capital,chart,instance) and scope.faction==side() then
--                results.lastConfirmed=true
--                searchRetries=3
--            else
--                results=nil
--                refreshSearch(false,nil,{best=map,capital=capital,chart=chart,x=x,y=y,instance=instance})
--            end
--        else
--            if results and results.lastConfirmed and (not sameSearchScope(results.searchScope,map,capital) or taxi==nil) then
--                results=nil
--            end
--            if selected and (changed or searchInTransit) then refreshSearch() end
--        end
--        local scope=results and results.searchScope
--        if taxi==false and instance==false and searchRetries and scope and scope.character
--            and scope.db==AT.db and scope.character==AT.char and scope.maps==C_Map
--            and scope.role==selected and scope.group==selectedGroup and scope.faction>0
--            and finite(map) and finite(scope.best) and map~=scope.best
--            and map==capital and map==chart and scope.best==scope.capital and scope.best==scope.chart
--            and cities[map] and cities[scope.best] and cities[map].side==scope.faction
--            and cities[scope.best].side==scope.faction and not point(chart,x,y) then
--            -- Retained distances belong to the previous capital, not the current pose.
--            priorCapitalPending=true
--        end
--        searchInTransit=inTransit
--    end
-+    if searching then priorCapitalPending=updateSearch(repeatSearch,newSearch,changed,map,capital,chart,x,y,instance) end
-     local lists,currentDirect,now=emptyServices
-     if not searching then
-         local _
-@@ -1836,15 +1865,15 @@
-             local taxi=call(UnitOnTaxi,"player")
-             local inTransit=taxi==true
-             if taxi~=false then searchRecovery=nil end
--            if searchInTransit~=inTransit then
-+            if taxi==nil and (searchInTransit or flightSearchHold) or searchInTransit~=inTransit then
-                 render()
-             elseif inTransit and results and results.lastConfirmed then
-                 -- Only recheck this displayed sample's scope. An idle taxi
-                 -- tick never enumerates trainers or projects distances.
-                 local best,capital,_,_,_,_,inside,chart=player()
-                 local scope=results.searchScope
--                if not sameSearchSample(scope,best,capital,chart,inside)
--                    or scope.faction~=side() or scope.guid~=call(UnitGUID,"player") then render() end
-+                if inside~=false or not sameSearchOwner(scope) or best~=activeMap
-+                    or capital~=activeCapital then render() end
-             elseif selected and not inTransit and searchRetries and searchRetries>0 then
-                 searchRetries=searchRetries-1
-                 refreshSearch(true)
-@@ -1862,7 +1891,7 @@
-             end
-         end
-     end)
--    window:SetScript("OnHide",function()searchRecovery=nil;nearbyChoice=nil;window:StopMovingOrSizing()end)
-+    window:SetScript("OnHide",function()searchRecovery=nil;flightSearchHold=nil;nearbyChoice=nil;window:StopMovingOrSizing()end)
- end
- local function setup()
-     if window then return true end
-@@ -1936,7 +1965,7 @@
-     searchButton=button(window,"Search All",function()
-         searching=not searching
-         selected,selectedGroup,results,searchError,searchRetries=nil,nil,nil,nil,nil
--        searchRecovery=nil
-+        searchRecovery,flightSearchHold=nil,nil
-         showUnavailable=false
-         render()
-         if catBody:GetHeight()>1 then catScroll:SetVerticalScroll(0) end
-@@ -1956,7 +1985,7 @@
-     status=label(body,"",10);status:SetPoint("BOTTOMLEFT",1,7);status:SetPoint("BOTTOMRIGHT",-13,7)
-     backButton=button(body,"Back",function()
-         selected,selectedGroup,results=nil,nil,nil
--        searchRecovery=nil
-+        searchRecovery,flightSearchHold=nil,nil
-         render()
-     end)
-     backButton:SetPoint("BOTTOMRIGHT",-11,0);backButton:SetSize(49,21);backButton:Hide()
-@@ -2016,7 +2045,7 @@
-     activeMap,activeCapital,selected,selectedGroup,results=nil,nil,nil,nil,nil
-     heightSignature=nil
-     searching,searchError,searchInTransit,searchRetries=nil,nil,nil,nil
--    searchRecovery=nil
-+    searchRecovery,flightSearchHold=nil,nil
-     query=nil
-     window:Show()
-     render()
