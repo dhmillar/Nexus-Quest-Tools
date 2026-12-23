@@ -1680,8 +1680,9 @@ end
 end
 local function xpEstimator(data,records,sameLevel,currentObserved)
     local nativeVersion,nativeBuild=safe(GetBuildInfo)
-    local referenceBuild=nativeVersion=="1.60.1" and plain(nativeBuild) and tonumber(nativeBuild)==71542
-        and type(AT.EstimateLevelGuideQuestReward71542)=="function"
+    local build=plain(nativeBuild) and tonumber(nativeBuild)
+    local referenceBuild=nativeVersion=="1.60.1" and (build==71542 or build==71619)
+        and type(AT.EstimateLevelGuideQuestRewardForBuild)=="function"
     local byLevel
     local function ensurePeerLevels()
         if byLevel then return end
@@ -1708,7 +1709,7 @@ local function xpEstimator(data,records,sameLevel,currentObserved)
         -- to a population curve or unrelated active-log reward. Older builds,
         -- held work and dungeon previews retain their existing estimator.
         if forecast and referenceBuild then
-            return AT.EstimateLevelGuideQuestReward71542(q,playerLevel,referenceTitle,qLevel)
+            return AT.EstimateLevelGuideQuestRewardForBuild(q,playerLevel,referenceTitle,qLevel,build)
         end
         local samples=records[q]
         if samples and samples[playerLevel] then return samples[playerLevel] end

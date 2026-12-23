@@ -748,5 +748,34 @@ function AT.GetQuestSearchSupplement()
         sequence[q]=to
         AT.QuestSearchPriorWitness[q]=71542
     end
+    -- Exact 71619 observations, Efficient Games Dec23 2026, CC BY 4.0,
+    -- quests.enUS.json blob b568b4e5dc087055aeacd01fd5c19446f303ce61.
+    -- Missing catalog identities (no eligibility/route assertion), and
+    -- 42 supplemental rows with identical current title/level/area.
+    -- Do not mark the other older observations as retired or current.
+    local current71619={
+        [5227]={"Gahrron's Withering Cauldron",58,28},
+        [7429]={"Free Knot!",60,2557},
+        [9123]={"The Dread Citadel - Naxxramas",60,139},
+        [9266]={"Making Amends",60,33},
+    }
+    local ok,version,build=pcall(GetBuildInfo)
+    local live71619=ok and (not issecretvalue or not issecretvalue(version) and not issecretvalue(build))
+        and version=="1.60.1" and (build=="71619" or build==71619)
+    AT.QuestSearchCurrent71619={}
+    for q,row in pairs(current71619) do
+        if not quests[q] then
+            quests[q]=row
+            previous[q]=not live71619 and 71619 or nil
+            AT.QuestSearchCurrent71619[q]=row[1]
+        end
+    end
+    for _,q in ipairs({4295,5063,5067,5068,5519,7061,8122,8376,8377,8378,8484,9002,9010,9014,9259,84196,84551,93162,94399,96266,96344,96351,96404,96414,96601,96915,96917,96918,97235,97267,98685,98898,98900,98902,98969,98970,98981,99015,99019,99027,99036,100361}) do
+        local row=quests[q]
+        if row and not AT.QuestSearchInternal[q] then
+            AT.QuestSearchCurrent71619[q]=row[1]
+            if live71619 then previous[q]=nil end
+        end
+    end
     return quests,sequence,previous
 end

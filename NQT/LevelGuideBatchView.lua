@@ -2619,7 +2619,7 @@ function AT.BuildLevelingProspects(snapshot)
     if not id(level) or level>=60 then return {},{} end
     local currentMap,currentPlace=location(snapshot)
     local nativeVersion,nativeBuild=read(GetBuildInfo)
-    local referenceBuild=nativeVersion=="1.60.1" and ordinary(nativeBuild) and tonumber(nativeBuild)==71542
+    local referenceBuild=nativeVersion=="1.60.1" and ordinary(nativeBuild) and (tonumber(nativeBuild)==71542 or tonumber(nativeBuild)==71619)
     local partyReview=AT.LevelingPickupPartyReview(snapshot)
     local materialCounts,feeChecks={},{}
     snapshot.levelingMaterialCounts=materialCounts
@@ -3178,10 +3178,11 @@ function AT.GetLevelingTop10XPComparison(area,level,review,solo,snapshot,scope)
     c.starts,c.followups,c.estimated,c.unknown,c.near,c.paidChecks=0,0,0,0,0,0
     c.planCount,c.planReported,c.planEstimated,c.planUnknown,c.planZero=0,0,0,0,0
     c.known,c.archived,c.zero=0,0,0
+    c.conditionalXP,c.conditionalCount=0,0
     c.xpByID={}
     local seen={}
     local version,build=read(GetBuildInfo)
-    local useModel=version=="1.60.1" and ordinary(build) and tonumber(build)==71542
+    local useModel=version=="1.60.1" and ordinary(build) and (tonumber(build)==71542 or tonumber(build)==71619)
     local function unavailable(q)
         return (snapshot and (snapshot.completed and snapshot.completed[q.id]==true
             or snapshot.listedQuestIDs and snapshot.listedQuestIDs[q.id]
@@ -3208,19 +3209,28 @@ function AT.GetLevelingTop10XPComparison(area,level,review,solo,snapshot,scope)
                 if id(observed) then amount,quality=observed,"observed" end
                 if conflict then quality="conflict" end
             end
-            if amount==nil and quality~="conflict" and useModel and AT.EstimateLevelGuideQuestReward71542 then
-                amount,quality=AT.EstimateLevelGuideQuestReward71542(q.id,level,q.name,q.level)
+            if amount==nil and quality~="conflict" and useModel and AT.EstimateLevelGuideQuestRewardForBuild then
+                amount,quality=AT.EstimateLevelGuideQuestRewardForBuild(q.id,level,q.name,q.level,tonumber(build))
             end
             if not useModel and amount==nil and quality~="conflict" then
                 local legacy=q.levelingEstimatedXP
                 if id(legacy) then amount,quality=legacy,"archived" end
+            end
+            local conditional
+            if not live and amount==nil and quality~="conflict" and useModel and tonumber(build)==71619
+                and AT.ReadLevelGuideConditionalReward71619 then
+                conditional=AT.ReadLevelGuideConditionalReward71619(q.id,level,q.name,q.level)
+                if conditional~=nil then
+                    c.conditionalCount=c.conditionalCount+1
+                    c.conditionalXP=c.conditionalXP+conditional
+                end
             end
             if amount~=nil then
                 c.known=c.known+1
                 if quality=="archived" then c.archived=c.archived+1 end
                 if amount==0 then c.zero=c.zero+1 end
                 c.xpByID[q.id]={xp=amount,quality=quality,confirmed=live==true}
-            else c.xpByID[q.id]={quality="unknown",confirmed=live==true} end
+            else c.xpByID[q.id]={quality=conditional~=nil and "conditional" or "unknown",conditionalXP=conditional,confirmed=live==true} end
             if live then
                 if amount==0 then c.planZero=c.planZero+1
                 else
@@ -4559,6 +4569,80 @@ local function heldFieldTarget(q,def,kind,target)
     return found==true
 end
 
+-- 71542 exact current Raptor Mastery starter and held-only counterpart.
+-- Efficient Games current build Dec 19–23 2026, CC BY 4.0, quests blob
+-- 6815dd40 / NPCs f23f32e0: Hemet #715 positively offers #195 at
+-- .3564,.1076 on #1434. #568 shares creature #686 at four exact
+-- recorded fields, but current starter evidence for #568 is absent.
+-- Authorize only a fresh verified #195 pickup with #568 already held.
+-- Keep this contact isolated from ordinary preview, Follow and Track.
+local function currentHeldRaptorContact(area,first,s)
+    local i=first.item
+    local src=area.sources and area.sources[195]
+    local q=src and src.quest
+    local p=q and q.levelingOfferPoints and q.levelingOfferPoints[src.offerPlaceID]
+    local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[195]
+    local Q,M=C_QuestLog,C_Map
+    local who,level=characterKey(),read(UnitLevel,"player")
+    local _,_,race=read(UnitRace,"player")
+    local stamp=s.levelingOfferIdentity
+    local function alive()
+        return Q==C_QuestLog and M==C_Map and stamp==s.levelingOfferIdentity
+            and stamp.owner==AT.char and stamp.guid==who and characterKey()==who
+            and stamp.faction=="Horde" and read(UnitFactionGroup,"player")=="Horde"
+            and stamp.level==level and level==s.level and level==read(UnitLevel,"player")
+            and stamp.rawMapID==1434 and s.rawPlayerMap==1434 and s.currentMap==1434
+            and s.currentPlaceID==area.id and read(M and M.GetBestMapForUnit,"player")==1434
+            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false and read(IsInRaid)==false
+            and read(UnitIsDeadOrGhost,"player")==false
+    end
+    if not (who and id(level) and level<60 and id(race) and type(stamp)=="table" and alive()
+        and s.historyLoaded==true and area.here and area.kind=="zone" and area.map==1434
+        and i.id==195 and i.name=="Raptor Mastery" and i.giver=="Hemet Nesingwary"
+        and i.actorEvidence=="catalog_match" and i.actionable==true and i.action=="pick_up"
+        and not (i.partyDeferred or i.groupAdvice or i.completionWindow or i.fee or i.materialsReady
+            or i.reputationGoal or i.delivery or i.crossChartWork or i.objectStarter)
+        and src and src.offerMap==1434 and src.offerPlaceID==area.id
+        and q and q.id==195 and q.name=="Raptor Mastery" and q.min==28 and q.level==36
+        and d and d[1]==28 and d[2]==36 and d[3]==33 and d[4]==0 and d[5]=="ffffffffffffffff"
+        and d[9]=="Raptor Mastery" and read(AT.QuestCatalogRaceAllows,d[5],race,2)==true
+        and q.confirmed==true and q.fits==true and q.eligible==true and q.status=="Pick up"
+        and not (q.held or q.locked or q.journeyUnavailable or q.journeyUnlistedBag or q.journeyCarriedStartItem)
+        and q.journeyOffers and q.journeyOffers[src.offerPlaceID]=="map_offer"
+        and p and p.map==1434 and p.stockAnonymous==true and p.catalogActor=="Hemet Nesingwary" and p.catalogEntity==715
+        and ordinary(p.x) and ordinary(p.y) and type(p.x)=="number" and type(p.y)=="number"
+        and p.x>0 and p.x<1 and p.y>0 and p.y<1 and p.x==first.x and p.y==first.y
+        and math.abs(p.x-.3564)+math.abs(p.y-.1076)<=.004
+        and not (s.pendingAccepted and s.pendingAccepted[195] or s.listedQuestIDs and s.listedQuestIDs[195]
+            or s.retiredPending and s.retiredPending[195] or s.hiddenQuestIDs and s.hiddenQuestIDs[195])
+        and read(Q and Q.IsQuestTrivial,195)==false and read(Q and Q.IsQuestReplayable,195)==false
+        and read(Q and Q.IsQuestReplayable,568)==false and read(Q and Q.IsQuestTrivial,568)==false) then return end
+    local chart=read(M and M.GetMapInfo,1434)
+    if not (ordinary(chart) and type(chart)=="table" and ordinary(chart.mapType) and chart.mapType==3) then return end
+    local actor,npc=read(AT.MatchLevelGuideMapOfferContact,195,1434,p.x,p.y,2)
+    if actor~="Hemet Nesingwary" or npc~=715 then return end
+    local live=read(Q and Q.GetQuestsOnMap,1434)
+    if not (ordinary(live) and type(live)=="table" and #live>0 and #live<=128 and alive()) then return end
+    local count=0
+    for k,r in pairs(live) do
+        if not (id(k) and k<=#live and ordinary(r) and type(r)=="table" and ordinary(r.questID)) then return end
+        if r.questID==195 then
+            count=count+1
+            if count~=1 or not (ordinary(r.mapID) and r.mapID==1434 and ordinary(r.isQuestStart) and r.isQuestStart==true
+                and ordinary(r.inProgress) and r.inProgress==false and ordinary(r.isMapIndicatorQuest) and r.isMapIndicatorQuest==false
+                and ordinary(r.questGiverName) and r.questGiverName==nil
+                and ordinary(r.childDepth) and (r.childDepth==nil or r.childDepth==0)
+                and ordinary(r.isHidden) and (r.isHidden==nil or r.isHidden==false)
+                and ordinary(r.isOnQuest) and (r.isOnQuest==nil or r.isOnQuest==false)
+                and ordinary(r.isAccountCompleted) and (r.isAccountCompleted==nil or r.isAccountCompleted==false)
+                and ordinary(r.x) and ordinary(r.y) and r.x==p.x and r.y==p.y) then return end
+        end
+    end
+    if count==1 and alive() then
+        return {map=1434,x=p.x,y=p.y,npc=715,actor="Hemet Nesingwary",faction="Horde",currentAdvisory=true}
+    end
+end
+
 function AT.GetLevelingHeldFieldPair(area,first,s,slots)
     local item=first and first.item
     local other=item and pairedFieldMembership[item.id]
@@ -4570,13 +4654,14 @@ function AT.GetLevelingHeldFieldPair(area,first,s,slots)
     local locale=read(GetLocale)
     local v,build=read(GetBuildInfo)
     build=tonumber(build)
+    local current=build==71542 and item and item.id==195 and other==568 and faction=="Horde"
     if not (item and item.actionable and item.action=="pick_up" and id(slots) and slots>=1 and id(map)
         and s.currentMap==map and area.map==map and first.map==map and first.x and first.y
         and not (item.partyDeferred or item.completionWindow or item.delivery or item.crossChartWork or item.materialsReady
             or knownNoXP(item)) and who and (faction=="Alliance" or faction=="Horde")
         and type(stamp)=="table" and stamp.owner==AT.char and stamp.guid==who and stamp.rawMapID==map and stamp.faction==faction
         and stamp.level==s.level and s.level==read(UnitLevel,"player") and map==read(C_Map and C_Map.GetBestMapForUnit,"player")
-        and v=="1.60.1" and (build==71139 or build==71309 or build==71346)
+        and v=="1.60.1" and (build==71139 or build==71309 or build==71346 or current)
         and (locale=="enUS" or locale=="enGB") and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
         and read(IsInRaid)==false and read(UnitIsDeadOrGhost,"player")==false) then return end
     local pickup,held,k,target,caption,loot=item.id
@@ -4594,7 +4679,7 @@ function AT.GetLevelingHeldFieldPair(area,first,s,slots)
     if not (held==other and s.completed and s.completed[held]==false and s.completed[pickup]==false
         and not (s.hiddenQuestIDs and s.hiddenQuestIDs[held] or s.retiredPending and s.retiredPending[held]
             or AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[held])) then return end
-    local contact=first.previewContact
+    local contact=not current and first.previewContact or current and currentHeldRaptorContact(area,first,s)
     local Q=C_QuestLog
     local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[held]
     local index=read(Q and Q.GetLogIndexForQuestID,held)
@@ -4602,6 +4687,8 @@ function AT.GetLevelingHeldFieldPair(area,first,s,slots)
     if not (contact and contact.map==map and contact.faction==faction and id(contact.npc)
         and contact.x==first.x and contact.y==first.y and item.giver==contact.actor
         and def and safeTitle(def[9]) and id(def[1]) and s.level>=def[1] and def[4]==0
+        and (not current or (def[1]==33 and def[2]==36 and def[3]==33 and def[5]=="ffffffffffffffff"
+            and def[9]=="The Defense of Grom'gol" and k==1 and target==686))
         and ordinary(row) and type(row)=="table" and ordinary(row.questID) and row.questID==held
         and ordinary(row.title) and row.title==def[9] and ordinary(row.isHeader) and row.isHeader==false
         and ordinary(row.isHidden) and row.isHidden==false and read(_G.GetQuestUiMapID,held,true)==map
@@ -14869,7 +14956,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 column(self.parts[i],self,10+start,75,math.max(1,finish-start),7)
                 self.parts[i]:SetShown(not not known and finish>start);start=finish
             end
-            local caption=stats and stats.totalUnknown>0 and (stats.totalUnknown.." rewards unknown; partial subtotal.")
+            local caption=stats and (stats.conditionalCount or 0)>0 and (("%d conditional rewards excluded; see rows."):format(stats.conditionalCount))
+                or stats and stats.totalUnknown>0 and (stats.totalUnknown.." rewards unknown; partial subtotal.")
                 or stats and stats.archived>0 and (stats.archived.." older reward estimates.")
                 or estimated and "Catalog estimates are conditional on offers." or known and "Reported rewards only." or "Review the individual quest steps."
             self.note:SetText(caption)
@@ -15067,6 +15155,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             if c and c.totalCount>0 then
                 GameTooltip:AddLine(v.totalTag..": "..v.amount..(c.totalUnknown>0 and " (partial subtotal)" or ""),.95,.79,.46,true)
                 if c.totalUnknown>0 then GameTooltip:AddLine(c.totalUnknown.." total rewards unknown",.92,.77,.56,true) end
+                if (c.conditionalCount or 0)>0 then
+                    GameTooltip:AddLine(("%d conditional rewards (%s estimated XP if eligible) excluded from ranked XP. Current quest identity is incomplete."):format(
+                        c.conditionalCount,rewardNumber(c.conditionalXP)),.92,.77,.56,true)
+                end
                 if c.archived>0 then GameTooltip:AddLine(c.archived.." older-build reward estimates",.92,.77,.56,true) end
             end
             GameTooltip:AddLine("Bar compares known XP with the highest known total on this list. Green: reported; blue: estimated live rewards; gold: catalog if offered.",.79,.79,.73,true)
@@ -15295,6 +15387,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local reward=excluded and "NOT COUNTED"
                     or reference and type(value)=="number" and (rewardNumber(value)..
                         (reference.quality=="reported" and " XP" or reference.confirmed and " EST. XP" or " XP IF OFFERED"))
+                    or reference and reference.conditionalXP~=nil and (rewardNumber(reference.conditionalXP).." XP NOT RANKED")
                     or reference and "XP UNKNOWN"
                     or item.actionable and item.xpConfidence=="verified" and (rewardNumber(item.xp).." XP")
                     or item.actionable and item.xpConfidence=="estimate" and (rewardNumber(item.xp).." EST. XP")
@@ -20073,7 +20166,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     if reference then
                         xp=reference.xp~=nil and (" | %d %s"):format(reference.xp,
                             reference.quality=="reported" and "XP" or reference.confirmed and "estimated XP"
-                            or "XP if offered") or " | XP unknown"
+                            or "XP if offered") or reference.conditionalXP~=nil and
+                            (" | %d conditional XP; not ranked"):format(reference.conditionalXP) or " | XP unknown"
                     end
                     local carried=record and record.quest.journeyCarriedStartItem
                     local source=carried and " | Starts from your bags" or item.offerPlaceName and (" | Starts in "..item.offerPlaceName) or ""

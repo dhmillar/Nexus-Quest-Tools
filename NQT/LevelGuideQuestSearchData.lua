@@ -2128,6 +2128,9 @@ function AT.GetLevelGuideQuestSearchSnapshot(keyboardFirst,keyboardSecond,keyboa
     if not ok or not plain(paid) then paid,bulk=nil,nil end
     local holdWitness=type(paid)=="table" and plain(bulk) and bulk==true
     local active,list={}
+    local buildOK,version,buildID=pcall(GetBuildInfo)
+    local currentTitles=buildOK and plain(version) and plain(buildID) and version=="1.60.1"
+        and (buildID==71619 or buildID=="71619") and {} or nil
     if type(paid)~="table" then
         paid={};list=call(q and q.GetAllCompletedQuestIDs)
         holdWitness=type(list)=="table"
@@ -2215,6 +2218,13 @@ function AT.GetLevelGuideQuestSearchSnapshot(keyboardFirst,keyboardSecond,keyboa
                 end
             end
             if id(n) and header~=true and hidden~=true then
+                if currentTitles then
+                    local title=caption(field(row,"title"))
+                    -- The already-read native title can reject a contradictory
+                    -- identity for a current supplemental catalogue row. Do not
+                    -- query another log index or expand the native log scan.
+                    if currentTitles[n]~=nil then currentTitles[n]=false else currentTitles[n]=title or false end
+                end
                 local done=call(q and q.ReadyForTurnIn,n)
                 local bit=field(row,"isComplete")
                 local failed=bit==-1 or field(row,"isFailed")==true or call(q and q.IsFailed,n)==true
@@ -2244,7 +2254,7 @@ function AT.GetLevelGuideQuestSearchSnapshot(keyboardFirst,keyboardSecond,keyboa
     local collapsedLogGap=logComplete and typedRows and collapsed and type(total)=="number"
         and total>shownQuests and total<=1000 and total%1==0
     local snapshot={guid=guid,owner=AT.char,logged=active,completed=paid,status={},historyAvailable=holdWitness,logComplete=logComplete,
-        hiddenLogged=hiddenLogged,collapsedLogGap=collapsedLogGap or nil,
+        hiddenLogged=hiddenLogged,current71619Titles=currentTitles,collapsedLogGap=collapsedLogGap or nil,
         singleIndexedRepeatGap=singleIndexedRepeatGap or nil,
         typedOpenLog=logComplete and typedRows and strictlyVisible and total==shownQuests or nil}
     if snapshot.typedOpenLog then snapshot.indexedSearchRows=indexedSearchRows end
@@ -2440,7 +2450,11 @@ function AT.IsVisibleQuestSearchCatalogIdentity(q,title)
     local catalog=field(AT.ForeverLevelGuideQuests,q)
     if field(catalog,9)==title then return true end
     local row=build().byID[q]
-    return field(AT.QuestSearchCurrent71542,q)==title and row and row.source=="catalog" and row.title==title or false
+    local ok,version,build=pcall(GetBuildInfo)
+    local current=field(AT.QuestSearchCurrent71542,q)==title
+        or ok and plain(version) and plain(build) and version=="1.60.1"
+            and (build=="71619" or build==71619) and field(AT.QuestSearchCurrent71619,q)==title
+    return current and row and row.source=="catalog" and row.title==title or false
 end
 function AT.ReadVisibleQuestSearchHeldPhase(q,title,snapshot,allowAcquire,acceptKnownCompletion)
     local owner,guid=AT.char,player()
@@ -2533,7 +2547,11 @@ end
 local function progress(q,s,reopened)
     if not s then return "unknown" end
     local active=s.logged[q]
-    if active then return active end
+    if active then
+        local expected=field(AT.QuestSearchCurrent71619,q)
+        if expected and s.current71619Titles and s.current71619Titles[q]~=expected then return "unknown" end
+        return active
+    end
     -- If the log index is temporarily incomplete, a positive native exact
     -- held witness still takes precedence over old completion history.
     local api=C_QuestLog
@@ -2560,7 +2578,11 @@ searchSnapshotValid=function(s)
 end
 searchListProgress=function(q,s,allowFlag)
     local active=s.logged[q]
-    if active then return active end
+    if active then
+        local expected=field(AT.QuestSearchCurrent71619,q)
+        if expected and s.current71619Titles and s.current71619Titles[q]~=expected then return "unknown" end
+        return active
+    end
     if s.completed[q] or field(field(s.owner,"levelGuideTurnIns"),q)==true then return "completed" end
     local cached=s.status[q]
     if cached then return cached end
