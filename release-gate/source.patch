@@ -5,417 +5,260 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2232
-+## Version: 1.5.2233
+-## Version: 1.5.2233
++## Version: 1.5.2234
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/QuestLeftovers.lua b/NQT/QuestLeftovers.lua
---- a/NQT/QuestLeftovers.lua
-+++ b/NQT/QuestLeftovers.lua
-@@ -220,7 +220,8 @@
-         tip:AddLine(...)
-         added=true
-     end
--    local quest,_,category=AT.GetLeftoverQuestBagHint(bag,slot)
-+    local quest,item,category=AT.GetLeftoverQuestBagHint(bag,slot)
-+    if call(AT.IsCompletedWritItem,item)==true then quest,category=nil,nil end
-     if category=="review" then
-         append("Nexus Quest: review before discarding",1,.74,.32)
-         append("Its quest is no longer in your log and was not turned in. Keep this item if you plan to take that quest again.",.9,.89,.86,true)
-@@ -281,8 +282,8 @@
-     if not enabled() or not visibleButtons[button] or call(button.IsVisible,button)~=true
-         or call(button.IsForbidden,button)==true then if mark then mark:Hide() end;return end
-     local bag,slot=call(button.GetBagID,button),call(button.GetID,button)
--    local quest,_,category=AT.GetLeftoverQuestBagHint(bag,slot)
--    if not quest or category~="turned-in" then if mark then mark:Hide() end;return end
-+    local quest,item,category=AT.GetLeftoverQuestBagHint(bag,slot)
-+    if not quest or category~="turned-in" or call(AT.IsCompletedWritItem,item)==true then if mark then mark:Hide() end;return end
-     local name=call(button.GetName,button)
-     local icon=button.icon or button.Icon or (isa(name,"string") and _G[name.."IconTexture"])
-     local host=icon and call(icon.GetParent,icon)==button and icon or button
-@@ -344,6 +345,11 @@
-         if AT.VisitBaganatorBagButtons then AT.VisitBaganatorBagButtons(visit) end
-     end
-     for button,mark in pairs(painted) do if not visibleButtons[button] then mark:Hide() end end
-+end
-+-- Writ toggle may change only which visual cue owns an item. Reuse
-+-- the existing owner-validated census; never scan the log for a setting repaint.
-+function AT.RefreshQuestLeftoverBadges()
-+    refreshButtons()
- end
- local hookedTooltips=setmetatable({},{__mode="k"})
- local hookedFrames=setmetatable({},{__mode="k"})
-diff --git a/NQT/WritCompletion.lua b/NQT/WritCompletion.lua
---- a/NQT/WritCompletion.lua
-+++ b/NQT/WritCompletion.lua
-@@ -21,7 +21,14 @@
- local function call(fn, ...)
-     if type(fn) ~= "function" then return end
-     local ok, a, b, c = pcall(fn, ...)
--    if ok then return a,b,c end
-+    if ok then
-+        if issecretvalue then
-+            if issecretvalue(a) then a=nil end
-+            if issecretvalue(b) then b=nil end
-+            if issecretvalue(c) then c=nil end
-+        end
-+        return a,b,c
-+    end
- end
- 
- local function enabled()
-@@ -36,12 +43,18 @@
-     return (not issecretvalue or not issecretvalue(flag)) and flag == true
- end
- 
-+-- Other NQT item cues can defer only to an enabled, exactly completed
-+-- Writ; no catalog relationship or discard evidence is changed.
-+AT.IsCompletedWritItem=completed
-+
- local overlays = setmetatable({}, {__mode="k"})
- local hooked = setmetatable({}, {__mode="k"})
- local tooltips = setmetatable({}, {__mode="k"})
-+local bagOwners = setmetatable({}, {__mode="k"})
-+local auctionClosed
- local tooltipLine = "Already Completed"
- local cleanTexture = "Interface\\AddOns\\NQT\\WritBlocked.tga"
--local eventFrame, scheduled, tooltipProcessor, classicHook
-+local eventFrame, scheduled, tooltipProcessor, classicHook, classicToken
- local running=false
- local queueRefresh
- 
-@@ -76,7 +89,7 @@
- end
- 
- local function paintBag(button)
--    if not enabled() then return end
-+    if not enabled() or not bagOwners[button] then hide(button);return end
-     local bag,slot=call(button.GetBagID,button),call(button.GetID,button)
-     if type(bag)~="number" or bag%1~=0 or type(slot)~="number" or slot<1 or slot%1~=0
-         or not (bag>=0 and bag<=(NUM_BAG_SLOTS or 4) or (Enum and Enum.BagIndex and bag==Enum.BagIndex.ReagentBag)) then
-@@ -93,14 +106,25 @@
-     paint(button,icon,id)
- end
- 
-+local function invalidateBags()
-+    if not enabled() then return end
-+    for owner in pairs(bagOwners) do hide(owner) end
-+    bagOwners=setmetatable({}, {__mode="k"})
-+    queueRefresh()
-+end
-+
- local function visitBag(button)
--    if not button or type(button.GetBagID)~="function" or type(button.GetID)~="function" then return end
-+    if not button or type(button.GetBagID)~="function" or type(button.GetID)~="function"
-+        or call(button.IsVisible,button)~=true or bagOwners[button] then return end
-+    bagOwners[button]=true
-     if not hooked[button] and not call(InCombatLockdown) then
-         hooked[button]=true
-         hook(button,"Update",paintBag)
-         if type(button.HookScript)=="function" then
--            pcall(button.HookScript,button,"OnShow",paintBag)
--            pcall(button.HookScript,button,"OnHide",hideFromHook)
-+            pcall(button.HookScript,button,"OnShow",queueRefresh)
-+            pcall(button.HookScript,button,"OnHide",function(owner)
-+                bagOwners[owner]=nil;hide(owner);queueRefresh()
-+            end)
+diff --git a/NQT/TownServices.lua b/NQT/TownServices.lua
+--- a/NQT/TownServices.lua
++++ b/NQT/TownServices.lua
+@@ -1324,6 +1324,7 @@
+ local resetResultsScroll,lastRenderedLists
+ local searching,searchError,searchInTransit,searchRetries
+ local searchRecovery
++local flightSearchHold
+ local activeResults
+ -- The visible Nearby selection is not a waypoint. Across one missing-map
+ -- update, keep only the category and context needed to re-verify it.
+@@ -1500,6 +1501,7 @@
+                 best=receipt.best,capital=receipt.capital,faction=faction,maps=C_Map,db=AT.db,character=AT.char}
          end
      end
-     paintBag(button)
-@@ -110,8 +134,11 @@
-     if not frame then return end
-     if not hooked[frame] and not call(InCombatLockdown) then
-         hooked[frame]=true
--        hook(frame,"UpdateItems",queueRefresh)
--        if type(frame.HookScript)=="function" then pcall(frame.HookScript,frame,"OnShow",queueRefresh) end
-+        hook(frame,"UpdateItems",invalidateBags)
-+        if type(frame.HookScript)=="function" then
-+            pcall(frame.HookScript,frame,"OnShow",invalidateBags)
-+            pcall(frame.HookScript,frame,"OnHide",invalidateBags)
-+        end
-     end
-     if call(frame.IsVisible,frame)~=true then return end
-     if type(frame.EnumerateValidItems)=="function" then
-@@ -127,12 +154,19 @@
++    flightSearchHold=nil
+     results,searchError,searchRetries=rows or {},err,nil
  end
- 
- local function refreshBags()
-+    local previous=bagOwners
-+    bagOwners=setmetatable({}, {__mode="k"})
-     visitBagFrame(_G.ContainerFrameCombinedBags)
-     for i=1,(NUM_CONTAINER_FRAMES or 13) do visitBagFrame(_G["ContainerFrame"..i]) end
-     if AT.VisitBaganatorBackpacks and AT.VisitBaganatorBagButtons then
-         AT.VisitBaganatorBackpacks(function(frame)
-             if hooked[frame] or call(InCombatLockdown) then return end
--            hooked[frame]=true; hook(frame,"OnFinished",queueRefresh)
-+            local hookedFrame=hook(frame,"OnFinished",invalidateBags)
-+            if type(frame.HookScript)=="function" then
-+                hookedFrame=pcall(frame.HookScript,frame,"OnHide",invalidateBags) or hookedFrame
-+                pcall(frame.HookScript,frame,"OnShow",invalidateBags)
+ local function trySearchRecovery()
+@@ -1526,9 +1528,20 @@
+     local repeatSearch=searching and selected==role and selectedGroup==group and results and #results>0
+     selected,selectedGroup=role,group
+     local newSearch=searching and not repeatSearch
+-    if newSearch then results=nil end
++    if newSearch then results,flightSearchHold=nil,nil end
+     resetResultsScroll=true
+     render(repeatSearch,newSearch)
++end
++-- A confirmed search is a display-only receipt, not a destination.
++-- While a positively observed taxi carries the same character across
++-- charts, its last confirmed category rows remain useful for browsing.
++-- Identity, faction, selected category and API ownership still match.
++local function sameSearchOwner(scope)
++    local guid=call(UnitGUID,"player")
++    return scope and scope.maps==C_Map and scope.db==AT.db and scope.character
++        and scope.character==AT.char and AT.db and AT.db.enabled~=false
++        and scope.role==selected and scope.group==selectedGroup and scope.faction>0
++        and scope.faction==side() and type(guid)=="string" and guid~="" and scope.guid==guid
+ end
+ local function sameSearchScope(scope,map,capital)
+     return scope and finite(map) and scope.best==map and scope.capital==capital
+@@ -1538,6 +1551,84 @@
+     return instance==false and sameSearchScope(scope,map,capital)
+         and finite(chart) and scope.chart==chart and scope.role==selected and scope.group==selectedGroup
+         and scope.faction>0
++end
++local function updateSearch(repeatSearch,newSearch,changed,map,capital,chart,x,y,instance)
++    local priorCapitalPending
++    local taxi=call(UnitOnTaxi,"player")
++    local inTransit=taxi==true
++    if taxi==nil and (searchInTransit or flightSearchHold) then
++        -- Opaque travel state cannot authorize a stale destination or
++        -- a new position scan. Wait for the next positive native state.
++        inTransit=true
++        searchRecovery,searchRetries,flightSearchHold,results=nil,nil,nil,nil
++        searchError="Waiting for travel status."
++    elseif inTransit then
++        searchRecovery=nil
++        searchError,searchRetries="Waiting for landing.",nil
++        if not collapsed then
++            local scope=results and results.searchScope
++            local faction,guid=side(),call(UnitGUID,"player")
++            if instance~=false or not sameSearchOwner(scope) then
++                results,flightSearchHold=nil,nil
++            elseif results and #results>0 then
++                flightSearchHold=results
 +            end
-+            if hookedFrame then hooked[frame]=true end
-         end)
-         AT.VisitBaganatorBagButtons(visitBag)
++            -- Deliberate category clicks can take one live native sample
++            -- in flight. Never run the search from a timer/zone event.
++            if (newSearch or repeatSearch) and selected and instance==false
++                and AT.char and AT.db and AT.db.enabled~=false and faction>0
++                and type(guid)=="string" and guid~="" and point(chart,x,y) then
++                local owner,db,maps=AT.char,AT.db,C_Map
++                local snapshot=searchTownServices(selected,selectedGroup,false,
++                    {sample={best=map,capital=capital,chart=chart,x=x,y=y,instance=false}})
++                if snapshot and sameSearchSample(snapshot.searchScope,map,capital,chart,instance)
++                    and snapshot.searchScope.faction==faction and side()==faction
++                    and AT.char==owner and AT.db==db and C_Map==maps and call(UnitGUID,"player")==guid
++                    and call(UnitOnTaxi,"player")==true then
++                    snapshot.searchScope.guid=guid
++                    results,flightSearchHold=snapshot,snapshot
++                end
++            end
++            if results then results.lastConfirmed=true;flightSearchHold=results end
++        end
++    elseif repeatSearch or newSearch then
++        local scope=results and results.searchScope
++        if repeatSearch and taxi==false and not point(chart,x,y)
++            and sameSearchOwner(scope) and (sameSearchSample(scope,map,capital,chart,instance)
++                or flightSearchHold==results and instance==false) then
++            results.lastConfirmed=true
++            searchRetries=3
++        else
++            results,flightSearchHold=nil,nil
++            refreshSearch(false,nil,{best=map,capital=capital,chart=chart,x=x,y=y,instance=instance})
++        end
++    else
++        local lastFlight=taxi==false and instance==false and results and flightSearchHold==results
++            and results.lastConfirmed and sameSearchOwner(results.searchScope)
++        if results and results.lastConfirmed and not lastFlight
++            and (flightSearchHold==results or not sameSearchScope(results.searchScope,map,capital) or taxi==nil) then
++            results,flightSearchHold=nil,nil
++        end
++        -- Keep the old disabled list only through the existing bounded
++        -- position retries. The first real landing pose replaces it
++        -- with a freshly ranked complete category; no stale pin click.
++        if selected and (changed or searchInTransit) then
++            refreshSearch(false,nil,{best=map,capital=capital,chart=chart,x=x,y=y,instance=instance})
++        end
++    end
++    local scope=results and results.searchScope
++    if taxi==false and instance==false and searchRetries and scope and scope.character
++        and scope.db==AT.db and scope.character==AT.char and scope.maps==C_Map
++        and scope.role==selected and scope.group==selectedGroup and scope.faction>0
++        and finite(map) and finite(scope.best) and map~=scope.best
++        and map==capital and map==chart and scope.best==scope.capital and scope.best==scope.chart
++        and cities[map] and cities[scope.best] and cities[map].side==scope.faction
++        and cities[scope.best].side==scope.faction and not point(chart,x,y) then
++        -- Retained distances belong to the previous capital, not the current pose.
++        priorCapitalPending=true
++    end
++    searchInTransit=inTransit
++    return priorCapitalPending
+ end
+ render=function(repeatSearch,newSearch,zoneChanged,nearbyTick)
+     if not window or layoutChanging or not window:IsShown() then return end
+@@ -1562,69 +1653,7 @@
+         showUnavailable=false
      end
-@@ -140,7 +174,7 @@
-     local bags=q and q.Bags
-     local core=bags and bags.Core
-     if core and not hooked[core] and not call(InCombatLockdown) then
--        hooked[core]=hook(core,"AssignStableButtonsToLayout",queueRefresh) and true or nil
-+        hooked[core]=hook(core,"AssignStableButtonsToLayout",invalidateBags) and true or nil
-     end
-     local state=bags and bags.variables and bags.variables.state
-     for bag,row in pairs(state and state.itemButtonsByBag or {}) do
-@@ -150,6 +184,7 @@
+     local priorCapitalPending
+-    if searching then
+-        local taxi=call(UnitOnTaxi,"player")
+-        local inTransit=taxi==true
+-        if inTransit then
+-            searchRecovery=nil
+-            searchError,searchRetries="Waiting for landing.",nil
+-            if not collapsed then
+-                local scope=results and results.searchScope
+-                local faction,guid=side(),call(UnitGUID,"player")
+-                if not sameSearchSample(scope,map,capital,chart,instance) or scope.faction~=faction
+-                    or type(guid)~="string" or guid=="" or scope.guid~=guid then
+-                    results=nil
+-                end
+-                -- Deliberate category clicks can take one live native sample
+-                -- in flight. Never run the search from a timer/zone event.
+-                if (newSearch or repeatSearch) and selected and instance==false
+-                    and AT.char and AT.db and AT.db.enabled~=false and faction>0
+-                    and type(guid)=="string" and guid~="" and point(chart,x,y) then
+-                    local owner,db,maps=AT.char,AT.db,C_Map
+-                    local snapshot=searchTownServices(selected,selectedGroup,false,
+-                        {sample={best=map,capital=capital,chart=chart,x=x,y=y,instance=false}})
+-                    if snapshot and sameSearchSample(snapshot.searchScope,map,capital,chart,instance)
+-                        and snapshot.searchScope.faction==faction and side()==faction
+-                        and AT.char==owner and AT.db==db and C_Map==maps and call(UnitGUID,"player")==guid
+-                        and call(UnitOnTaxi,"player")==true then
+-                        snapshot.searchScope.guid=guid
+-                        results=snapshot
+-                    end
+-                end
+-                if results then results.lastConfirmed=true end
+-            elseif not searchInTransit and results then
+-                -- A pre-flight position retry is not a verified taxi snapshot.
+-                results.lastConfirmed=nil
+-            end
+-        elseif repeatSearch or newSearch then
+-            local scope=results and results.searchScope
+-            if repeatSearch and taxi==false and not point(chart,x,y)
+-                and sameSearchSample(scope,map,capital,chart,instance) and scope.faction==side() then
+-                results.lastConfirmed=true
+-                searchRetries=3
+-            else
+-                results=nil
+-                refreshSearch(false,nil,{best=map,capital=capital,chart=chart,x=x,y=y,instance=instance})
+-            end
+-        else
+-            if results and results.lastConfirmed and (not sameSearchScope(results.searchScope,map,capital) or taxi==nil) then
+-                results=nil
+-            end
+-            if selected and (changed or searchInTransit) then refreshSearch() end
+-        end
+-        local scope=results and results.searchScope
+-        if taxi==false and instance==false and searchRetries and scope and scope.character
+-            and scope.db==AT.db and scope.character==AT.char and scope.maps==C_Map
+-            and scope.role==selected and scope.group==selectedGroup and scope.faction>0
+-            and finite(map) and finite(scope.best) and map~=scope.best
+-            and map==capital and map==chart and scope.best==scope.capital and scope.best==scope.chart
+-            and cities[map] and cities[scope.best] and cities[map].side==scope.faction
+-            and cities[scope.best].side==scope.faction and not point(chart,x,y) then
+-            -- Retained distances belong to the previous capital, not the current pose.
+-            priorCapitalPending=true
+-        end
+-        searchInTransit=inTransit
+-    end
++    if searching then priorCapitalPending=updateSearch(repeatSearch,newSearch,changed,map,capital,chart,x,y,instance) end
+     local lists,currentDirect,now=emptyServices
+     if not searching then
+         local _
+@@ -1836,15 +1865,15 @@
+             local taxi=call(UnitOnTaxi,"player")
+             local inTransit=taxi==true
+             if taxi~=false then searchRecovery=nil end
+-            if searchInTransit~=inTransit then
++            if taxi==nil and (searchInTransit or flightSearchHold) or searchInTransit~=inTransit then
+                 render()
+             elseif inTransit and results and results.lastConfirmed then
+                 -- Only recheck this displayed sample's scope. An idle taxi
+                 -- tick never enumerates trainers or projects distances.
+                 local best,capital,_,_,_,_,inside,chart=player()
+                 local scope=results.searchScope
+-                if not sameSearchSample(scope,best,capital,chart,inside)
+-                    or scope.faction~=side() or scope.guid~=call(UnitGUID,"player") then render() end
++                if inside~=false or not sameSearchOwner(scope) or best~=activeMap
++                    or capital~=activeCapital then render() end
+             elseif selected and not inTransit and searchRetries and searchRetries>0 then
+                 searchRetries=searchRetries-1
+                 refreshSearch(true)
+@@ -1862,7 +1891,7 @@
              end
          end
-     end
-+    for owner in pairs(previous) do if not bagOwners[owner] then hide(owner) end end
+     end)
+-    window:SetScript("OnHide",function()searchRecovery=nil;nearbyChoice=nil;window:StopMovingOrSizing()end)
++    window:SetScript("OnHide",function()searchRecovery=nil;flightSearchHold=nil;nearbyChoice=nil;window:StopMovingOrSizing()end)
  end
- 
- local function addTooltip(tooltip, id)
-@@ -179,7 +214,9 @@
-                 if enabled() then addTooltip(t,call(_G.GetAuctionItemLink,kind,index)) end
-             end)
-             hook(tip,"SetItemKey",function(t,key)
--                if enabled() then addTooltip(t,type(key)=="table" and key.itemID or key) end
-+                if enabled() and not (issecretvalue and issecretvalue(key)) then
-+                    addTooltip(t,type(key)=="table" and key.itemID or key)
-+                end
-             end)
-             hook(tip,"SetHyperlink",addTooltip)
-         end
-@@ -187,16 +224,29 @@
-     if not tooltipProcessor and TooltipDataProcessor and Enum and Enum.TooltipDataType
-         and Enum.TooltipDataType.Item and type(TooltipDataProcessor.AddTooltipPostCall)=="function" then
-         tooltipProcessor=pcall(TooltipDataProcessor.AddTooltipPostCall,Enum.TooltipDataType.Item,function(t,data)
--            if enabled() then addTooltip(t,type(data)=="table" and data.id) end
-+            if enabled() and not (issecretvalue and issecretvalue(data)) then
-+                addTooltip(t,type(data)=="table" and data.id)
-+            end
-         end)
-     end
- end
- 
- local classicIcons = setmetatable({}, {__mode="k"})
- local modernOwners = setmetatable({}, {__mode="k"})
-+local modernDisplays = setmetatable({}, {__mode="k"})
-+local function clearModern()
-+    for owner in pairs(modernOwners) do hide(owner) end
-+    modernOwners,modernDisplays=setmetatable({}, {__mode="k"}),setmetatable({}, {__mode="k"})
-+end
- local function clearAuction()
-     for owner in pairs(classicIcons) do hide(owner) end
--    for owner in pairs(modernOwners) do hide(owner) end
-+    classicIcons=setmetatable({}, {__mode="k"})
-+    clearModern()
-+end
-+local function invalidateModern()
-+    if not enabled() then return end
-+    clearModern()
-+    queueRefresh()
- end
- 
- local function watchHide(frame, callback)
-@@ -211,28 +261,35 @@
-     local browse=_G.AuctionFrameBrowse
-     if not browse or call(browse.IsVisible,browse)~=true then
-         for owner in pairs(classicIcons) do hide(owner) end
-+        classicIcons=setmetatable({}, {__mode="k"})
-         return
-     end
-     if not hooked[browse] then
-         hooked[browse]=true
-         watchHide(browse,function() for owner in pairs(classicIcons) do hide(owner) end end)
-     end
--    if not classicHook and hooksecurefunc and type(_G.AuctionFrameBrowse_Update)=="function" then
--        classicHook=pcall(hooksecurefunc,"AuctionFrameBrowse_Update",function()
--            if not enabled() then return end
-+    if classicHook~=_G.AuctionFrameBrowse_Update and hooksecurefunc and type(_G.AuctionFrameBrowse_Update)=="function" then
-+        local token={}
-+        local ok=pcall(hooksecurefunc,"AuctionFrameBrowse_Update",function()
-+            if not enabled() or auctionClosed or classicToken~=token or classicHook~=_G.AuctionFrameBrowse_Update then return end
-             -- A native row can already hold a different item before the queued
-             -- sweep. Drop its old cue immediately; only fresh evidence repaints.
-             for owner in pairs(classicIcons) do hide(owner) end
-+            classicIcons=setmetatable({}, {__mode="k"})
-             queueRefresh()
-         end)
-+        if ok then classicHook,classicToken=_G.AuctionFrameBrowse_Update,token end
-     end
-     local offset=call(_G.FauxScrollFrame_GetOffset,_G.BrowseScrollFrame)
-     local count=call(_G.GetNumAuctionItems,"list")
-     local max=NUM_BROWSE_TO_DISPLAY or 8
-     if type(offset)~="number" or offset<0 or type(count)~="number" or max<1 or max>40 then
-         for owner in pairs(classicIcons) do hide(owner) end
-+        classicIcons=setmetatable({}, {__mode="k"})
-         return
-     end
-+    local previous=classicIcons
-+    classicIcons=setmetatable({}, {__mode="k"})
-     for i=1,max do
-         local key="BrowseButton"..i
-         local row,owner=_G[key],_G[key.."Item"]
-@@ -245,6 +302,7 @@
-             paint(owner,_G[key.."ItemIconTexture"] or owner.Icon or owner.icon,id)
-         end
-     end
-+    for owner in pairs(previous) do if not classicIcons[owner] then hide(owner) end end
- end
- 
- local function readable(v)
-@@ -264,7 +322,7 @@
- end
- 
- local function paintCell(cell,itemKey)
--    if not enabled() then return end
-+    if not enabled() or auctionClosed or not modernOwners[cell] then hide(cell);return end
-     if hasPending(cell.pendingItemID) then hide(cell);return end
-     local id=keyID(itemKey)
-     if not questID(id) or id~=keyID(rowKey(cell.rowData)) then hide(cell);return end
-@@ -279,6 +337,7 @@
- end
- 
- local function visitCells(row,depth)
-+    if not row or call(row.IsVisible,row)~=true then return end
-     if type(row.UpdateDisplay)=="function" and type(row.ClearDisplay)=="function" and row.Icon then
-         modernOwners[row]=true
-         if not hooked[row] and not call(InCombatLockdown) then
-@@ -288,7 +347,9 @@
-             hook(row,"Populate",function(cell,data)
-                 if enabled() then paintCell(cell,rowKey(data)) end
-             end)
--            watchHide(row,hide)
-+            watchHide(row,function(owner)
-+                modernOwners[owner]=nil;hide(owner);queueRefresh()
-+            end)
-         end
-         paintCell(row,rowKey(row.rowData))
-     elseif depth>0 and type(row.GetChildren)=="function" then
-@@ -301,11 +362,14 @@
-     if not scroll or call(list.IsVisible,list)~=true then return end
-     if not hooked[list] and not call(InCombatLockdown) then
-         hooked[list]=true
--        hook(list,"RefreshScrollFrame",queueRefresh)
--        hook(list,"OnScrollBoxScroll",queueRefresh)
--        if type(list.HookScript)=="function" then pcall(list.HookScript,list,"OnShow",queueRefresh) end
-+        hook(list,"RefreshScrollFrame",invalidateModern)
-+        hook(list,"OnScrollBoxScroll",invalidateModern)
-+        if type(list.HookScript)=="function" then
-+            pcall(list.HookScript,list,"OnShow",invalidateModern)
-+            pcall(list.HookScript,list,"OnHide",invalidateModern)
-+        end
-         if ScrollUtil and type(ScrollUtil.AddInitializedFrameCallback)=="function" then
--            pcall(ScrollUtil.AddInitializedFrameCallback,scroll,queueRefresh,nil,false)
-+            pcall(ScrollUtil.AddInitializedFrameCallback,scroll,invalidateModern,nil,false)
-         end
-     end
-     if type(scroll.ForEachFrame)=="function" then
-@@ -314,10 +378,11 @@
- end
- 
- local function paintDisplay(display)
--    if not enabled() then return end
-     local button=display.ItemButton
--    if not button then return end
--    modernOwners[button]=true
-+    local admitted=modernDisplays[display]
-+    if not enabled() or auctionClosed or not button or admitted~=button or not modernOwners[button] then
-+        hide(admitted);hide(button);return
-+    end
-     -- SetItemKey can leave the last listing's link and icon visible until
-     -- the selected item's metadata loads; never mark the previous listing.
-     if hasPending(display.pendingItemKey) then hide(button);return end
-@@ -325,26 +390,35 @@
- end
- 
- local function visitDisplay(display)
--    if not display or not display.ItemButton then return end
-+    if not display or not display.ItemButton or call(display.IsVisible,display)~=true then return end
-+    modernDisplays[display]=display.ItemButton
-+    modernOwners[display.ItemButton]=true
-     if not hooked[display] and not call(InCombatLockdown) then
-         hooked[display]=true
-         hook(display,"SetItemInternal",paintDisplay)
-         hook(display,"SetItemKey",paintDisplay)
-         hook(display,"Reset",function(d) if enabled() then hide(d.ItemButton) end end)
--        watchHide(display,function(d) hide(d.ItemButton) end)
-+        watchHide(display,function(d)
-+            local owner=modernDisplays[d]
-+            modernDisplays[d]=nil
-+            if owner then modernOwners[owner]=nil;hide(owner) end
-+            hide(d.ItemButton);queueRefresh()
-+        end)
-     end
-     paintDisplay(display)
- end
- 
- local function refreshModernAuction()
-     local frame=_G.AuctionHouseFrame
--    if not frame or call(frame.IsVisible,frame)~=true then
--        for owner in pairs(modernOwners) do hide(owner) end
-+    if auctionClosed or not frame or call(frame.IsVisible,frame)~=true then
-+        clearModern()
-         return
-     end
-+    local previous=modernOwners
-+    modernOwners,modernDisplays=setmetatable({}, {__mode="k"}),setmetatable({}, {__mode="k"})
-     if not hooked[frame] and not call(InCombatLockdown) then
-         hooked[frame]=true
--        hook(frame,"SetDisplayMode",queueRefresh)
-+        hook(frame,"SetDisplayMode",invalidateModern)
-         watchHide(frame,clearAuction)
-     end
-     for _,section in pairs({frame.BrowseResultsFrame,frame.ItemBuyFrame,frame.CommoditiesBuyFrame,frame.AuctionsFrame}) do
-@@ -353,6 +427,7 @@
-             visitDisplay(section.ItemDisplay)
-         elseif section.ItemDisplay then hide(section.ItemDisplay.ItemButton) end
-     end
-+    for owner in pairs(previous) do if not modernOwners[owner] then hide(owner) end end
- end
- 
- local function cancelRefresh()
-@@ -371,8 +446,10 @@
-         if not running or not enabled() then return end
-         hookTooltips()
-         refreshBags()
--        refreshClassicAuction()
--        refreshModernAuction()
-+        if not auctionClosed then
-+            refreshClassicAuction()
-+            refreshModernAuction()
-+        end
-     end
-     if C_Timer and type(C_Timer.NewTimer)=="function" then ticket.timer=C_Timer.NewTimer(0,run)
-     elseif C_Timer and type(C_Timer.After)=="function" then C_Timer.After(0,run)
-@@ -391,20 +468,28 @@
-         running=false
-         if eventFrame then eventFrame:UnregisterAllEvents() end
-         for owner in pairs(overlays) do hide(owner) end
-+        bagOwners=setmetatable({}, {__mode="k"})
-+        clearAuction()
-         for tip in pairs(tooltips) do call(tip.Hide,tip);tooltips[tip]=nil end
-+        call(AT.RefreshQuestLeftoverBadges)
-         return
-     end
-     if not eventFrame then
-         eventFrame=CreateFrame("Frame")
-         eventFrame:SetScript("OnEvent",function(_,event)
-             if not running or not enabled() then return end
--            if event=="AUCTION_HOUSE_CLOSED" then clearAuction();return end
-+            if event=="AUCTION_HOUSE_CLOSED" then auctionClosed=true;clearAuction();return end
-+            if event=="AUCTION_HOUSE_SHOW" then auctionClosed=false end
-+            if event=="PLAYER_ENTERING_WORLD" then auctionClosed=true;clearAuction();invalidateBags() end
-+            if event=="BAG_UPDATE_DELAYED" then invalidateBags() end
-             queueRefresh()
-         end)
-     end
-     if not running then
-+        auctionClosed=nil -- a new enable can occur after an unobserved reopen
-         running=true
-         for _,event in ipairs(events) do pcall(eventFrame.RegisterEvent,eventFrame,event) end
-+        call(AT.RefreshQuestLeftoverBadges)
-     end
-     queueRefresh()
- end
+ local function setup()
+     if window then return true end
+@@ -1936,7 +1965,7 @@
+     searchButton=button(window,"Search All",function()
+         searching=not searching
+         selected,selectedGroup,results,searchError,searchRetries=nil,nil,nil,nil,nil
+-        searchRecovery=nil
++        searchRecovery,flightSearchHold=nil,nil
+         showUnavailable=false
+         render()
+         if catBody:GetHeight()>1 then catScroll:SetVerticalScroll(0) end
+@@ -1956,7 +1985,7 @@
+     status=label(body,"",10);status:SetPoint("BOTTOMLEFT",1,7);status:SetPoint("BOTTOMRIGHT",-13,7)
+     backButton=button(body,"Back",function()
+         selected,selectedGroup,results=nil,nil,nil
+-        searchRecovery=nil
++        searchRecovery,flightSearchHold=nil,nil
+         render()
+     end)
+     backButton:SetPoint("BOTTOMRIGHT",-11,0);backButton:SetSize(49,21);backButton:Hide()
+@@ -2016,7 +2045,7 @@
+     activeMap,activeCapital,selected,selectedGroup,results=nil,nil,nil,nil,nil
+     heightSignature=nil
+     searching,searchError,searchInTransit,searchRetries=nil,nil,nil,nil
+-    searchRecovery=nil
++    searchRecovery,flightSearchHold=nil,nil
+     query=nil
+     window:Show()
+     render()
