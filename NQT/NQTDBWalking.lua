@@ -14428,6 +14428,53 @@ function AT.CaptureCurrent71542PinTerminal(origin,goal,finish,world)
     if check() then return check end
 end
 
+
+-- Deny a current ordinary waypoint arrival on positively contradictory
+-- body height. Only the admitted signed dry cell and exact native
+-- position count; no route or arrival authority is created.
+function AT.IsCurrentDryWaypointHeightContradicted(point)
+    local version,build=call(GetBuildInfo)
+    if (issecretvalue and (issecretvalue(version) or issecretvalue(build)))
+        or version~="1.60.1" or not (build=="71542" or build==71542 or build=="71619" or build==71619) then return false end
+    if (issecretvalue and issecretvalue(point)) or type(point)~="table"
+        or not finite(point.map) or not finite(point.x) or not finite(point.y)
+        or point.x<0 or point.x>1 or point.y<0 or point.y>1 then return false end
+    local D=eligible(point)
+    if not (D and D.navigationBuild==71542 and D.endpointFlags2 and D.cells==67) then return false end
+    local maps,atlas,body=C_Map,AT.NQTDB,UnitPosition
+    local forward,inverse,position,best,info=maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos,
+        maps.GetPlayerMapPosition,maps.GetBestMapForUnit,maps.GetMapInfo
+    local raw=call(best,"player")
+    if not finite(raw) or raw~=point.map then return false end
+    local world,x,y=project(point)
+    local px,py,z,pw=call(body,"player")
+    if not (finite(world) and world==D.world and finite(pw) and pw==world
+        and finite(x) and finite(y) and finite(px) and finite(py) and finite(z)
+        and (px~=0 or py~=0) and (px-x)^2+(py-y)^2<=8^2) then return false end
+    local pos=call(position,raw,"player")
+    if (issecretvalue and issecretvalue(pos)) or not pos then return false end
+    local u,v=call(pos.GetXY,pos)
+    if not (finite(u) and finite(v) and u>=0 and u<=1 and v>=0 and v<=1 and (u~=0 or v~=0)) then return false end
+    local origin={map=raw,x=u,y=v}
+    local w,a,b=project(origin)
+    if w~=world or not finite(a) or not finite(b) or (a-px)^2+(b-py)^2>.20^2 then return false end
+    -- transform verifies the exact forward/inverse map identity and
+    -- current chart, without granting a connection from either point.
+    local X,Y=transform(D,point,false)
+    local U,V=transform(D,origin,false,true)
+    if not (finite(X) and finite(Y) and U==X and V==Y) then return false end
+    local mask,h,layered,narrow=bits(D,X,Y)
+    if not (finite(mask) and mask>0 and finite(h) and not layered and not narrow and abs(z-h)>4) then return false end
+    local A,B,Z,W=call(body,"player")
+    local live=call(best,"player")
+    return rawequal(C_Map,maps) and rawequal(AT.NQTDB,atlas) and rawequal(UnitPosition,body)
+        and rawequal(maps.GetWorldPosFromMapPos,forward) and rawequal(maps.GetMapPosFromWorldPos,inverse)
+        and rawequal(maps.GetPlayerMapPosition,position) and rawequal(maps.GetBestMapForUnit,best)
+        and rawequal(maps.GetMapInfo,info) and finite(live) and live==raw and eligible(point)==D
+        and finite(A) and finite(B) and finite(Z) and finite(W) and W==world
+        and (A-px)^2+(B-py)^2<=.05^2 and Z==z
+end
+
 -- A replacement world sample is accepted only over conservative packed
 -- dry terrain at the player's actual height. Do not grant layered cells,
 -- unsigned narrow ledges, or unsupported versions a new origin.

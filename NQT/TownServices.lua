@@ -860,6 +860,12 @@ end
 local function same(a,b)
     return a and b and a.map==b.map and math.abs(a.x-b.x)<.0001 and math.abs(a.y-b.y)<.0001
 end
+-- The requested service position may be quantized by the native API.
+-- Compare two native observations exactly once we have that observed
+-- marker; tolerances cannot confer ownership of a replacement marker.
+local function sameNative(a,b)
+    return a and b and a.map==b.map and a.x==b.x and a.y==b.y
+end
 local function saveNativeOwner(p)
     ownedNative=p
     if AT.char then AT.char.townServicePin=p and {map=p.map,x=p.x,y=p.y} or nil end
@@ -867,14 +873,14 @@ end
 local function ownedPin(current)
     local record=ownedNative or AT.char and AT.char.townServicePin
     if type(record)~="table" or not point(record.map,record.x,record.y) then return end
-    if same(record,current) then return record end
+    if sameNative(record,current) then return record end
     if not settingWaypoint then saveNativeOwner(nil) end
 end
 function AT.GetTownServiceWaypoint()
     if not tracked or AT.db and AT.db.enabled==false or call(IsInInstance)==true then return end
     if same(tracked,tracked.stock) then
         local live=nativeWaypoint()
-        if live and not same(tracked,live) then return end
+        if live and not sameNative(tracked.stock,live) then return end
         if live then tracked.nativeUpdatePending=nil end
         if not live and (tracked.nativeUpdatePending or call(C_Map and C_Map.HasUserWaypoint)~=true) then return end
     end
@@ -889,7 +895,7 @@ end
 -- have been placed by NQT. A merely local service cannot own a native pin.
 function AT.GetConfirmedTownServiceNativeWaypoint()
     local p=AT.GetTownServiceWaypoint()
-    if p and same(p,p.stock) and same(p,ownedNative) then return p end
+    if p and same(p,p.stock) and sameNative(p.stock,ownedNative) then return p end
 end
 local render
 local merchantObserver,lastMerchant
@@ -1010,10 +1016,16 @@ local function stopTrack(clearNative)
     tracked=nil
     local current=nativeWaypoint()
     if clearNative and ownedPin(current) then
-        settingWaypoint=true
-        call(C_Map and C_Map.ClearUserWaypoint)
-        settingWaypoint=nil
-        ownedPin(nativeWaypoint())
+        if call(AT.IsNativeWaypointClearVeto,current)~=false then
+            -- The explicit local service was dismissed, not the foreign
+            -- marker. Retire only this addon's stored native ownership.
+            saveNativeOwner(nil)
+        else
+            settingWaypoint=true
+            call(C_Map and C_Map.ClearUserWaypoint)
+            settingWaypoint=nil
+            ownedPin(nativeWaypoint())
+        end
     else
         ownedPin(current)
     end
@@ -1048,7 +1060,7 @@ end
 -- Keep the extra proof local to a tracked service with a known Stock pin.
 local function stockServiceArrivalOwner(w)
     local owner=ownedNative
-    if same(w,w.stock) and same(w,owner)
+    if same(w,w.stock) and sameNative(w.stock,owner)
         and plain(OpenMap) and OpenMap==nil and plain(OpenMapAPI) and OpenMapAPI==nil
         and plain(MapWiseAPI) and MapWiseAPI==nil then return owner end
 end
@@ -1068,6 +1080,10 @@ local function watchArrival(w)
             if not version or not b or version=="1.60.1" and (b=="71542" or b==71542) then distance=nil end
         end
         local arrived=not w.nativeUpdatePending and AT.WaypointArrivalReached and AT.WaypointArrivalReached(w,distance)
+        if arrived and same(w,w.stock) and sameNative(w.stock,ownedNative) then
+            local marker=nativeWaypoint()
+            if not sameNative(w.stock,marker) or call(AT.IsNativeWaypointClearVeto,marker)~=false then arrived=false end
+        end
         local owner=arrived and stockServiceArrivalOwner(w)
         if owner then
             local alive=call(UnitIsDeadOrGhost,"player")==false
@@ -1107,11 +1123,14 @@ function AT.TrackTownService(r,token)
         else call(C_Map and C_Map.SetUserWaypoint,marker) end
     end
     local native=nativeWaypoint()
-    if not same(r,native) and same(priorOwner,native) then
-        call(C_Map and C_Map.ClearUserWaypoint)
-        native=nativeWaypoint()
+    if not same(r,native) and sameNative(priorOwner,native) then
+        if call(AT.IsNativeWaypointClearVeto,native)~=false then priorOwner=nil
+        else
+            call(C_Map and C_Map.ClearUserWaypoint)
+            native=nativeWaypoint()
+        end
     end
-    if same(priorOwner,native) or (same(r,native) and not same(oldNative,native)) then saveNativeOwner(native)
+    if sameNative(priorOwner,native) or (same(r,native) and not sameNative(oldNative,native)) then saveNativeOwner(native)
     else saveNativeOwner(nil) end
     tracked={map=r.map,x=r.x,y=r.y,name=r.name}
     if finish then merchantPin=call(finish,tracked) end
@@ -2026,11 +2045,11 @@ local function setup()
             if tracked and same(tracked,tracked.stock) and e=="USER_WAYPOINT_UPDATED" and hasUnreadable then
                 tracked.nativeUpdatePending=true
                 tracked.arrivalSamples=nil
-            elseif tracked and marker and same(tracked,marker) then
+            elseif tracked and marker and sameNative(tracked.stock,marker) then
                 tracked.nativeUpdatePending=nil
             end
             if tracked and e=="USER_WAYPOINT_UPDATED" and not hasUnreadable
-                and ((marker or tracked.stock) and not same(marker,tracked.stock)) then stopTrack(false)
+                and ((marker or tracked.stock) and not sameNative(marker,tracked.stock)) then stopTrack(false)
             elseif shown or shown==nil and window:IsShown() then topControls() end
         end
         if e=="ZONE_CHANGED" or e=="ZONE_CHANGED_NEW_AREA" or e=="PLAYER_ENTERING_WORLD" or e=="ZONE_CHANGED_INDOORS" then

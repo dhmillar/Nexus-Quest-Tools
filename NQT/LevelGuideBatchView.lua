@@ -768,22 +768,34 @@ end
 local function knownNoXP(row)
     return row.actionable and row.action=="pick_up" and row.xpConfidence=="verified" and row.xp==0
 end
+-- A zero from the scoped current reward model is a ranking-only exclusion.
+-- The real offer remains available in Browse/explicit review. Never
+-- describe this as a game-reported zero or suppress a reported positive XP.
+function AT.LevelingModelZeroOffer(row)
+    return row.actionable and row.action=="pick_up" and row.xpConfidence=="estimate"
+        and row.xpModelZero==true and row.xp==0
+end
+function AT.LevelingNoRankXP(row)
+    return knownNoXP(row) or AT.LevelingModelZeroOffer(row)
+end
 -- A genuine offer can still be a poor Auto plan for the player's chosen
 -- party. Keep the offer and its XP in Browse, but don't give travel advice
 -- when every possibly paying offer was already deferred for this party.
 function AT.LevelingPartyDeferredArea(area)
     return area and area.prospects and type(area.preferredCount)=="number"
-        and area.confirmed>(area.pickupZero or 0) and area.preferredCount<=(area.preferredZero or 0)
+        and area.confirmed>(area.pickupZero or 0)+(area.pickupModelZero or 0)
+        and area.preferredCount<=(area.preferredZero or 0)+(area.preferredModelZero or 0)
 end
 -- Share only the live-plan eligibility boundary between Main's compare
 -- card and Top 10. Scout and party-deferred rows remain open as previews.
 function AT.HasLiveLevelingZonePlan(area)
-    return area and area.confirmed>(area.pickupZero or 0) and not AT.LevelingPartyDeferredArea(area)
+    return area and area.confirmed>(area.pickupZero or 0)+(area.pickupModelZero or 0)
+        and not AT.LevelingPartyDeferredArea(area)
 end
 local function expeditionEvidence(area)
-    local e={offers=0,known=0,unknown=0,zero=0,verified=0,estimated=0,first=0,second=0,third=0}
+    local e={offers=0,known=0,unknown=0,zero=0,modelZero=0,verified=0,estimated=0,first=0,second=0,third=0}
     for _,row in ipairs(area.rows) do
-        if row.actionable and row.action=="pick_up" and not row.partyDeferred and not knownNoXP(row) then
+        if row.actionable and row.action=="pick_up" and not row.partyDeferred and not AT.LevelingNoRankXP(row) then
             e.offers=e.offers+1
             if row.xpConfidence=="verified" and (id(row.xp) or row.xp==0) then
                 e.known=e.known+1;e.verified=e.verified+row.xp
@@ -796,7 +808,10 @@ local function expeditionEvidence(area)
                 elseif q>e.second then e.second,e.third=q,e.second
                 elseif q>e.third then e.third=q end
             end
-        elseif knownNoXP(row) and not row.partyDeferred then e.zero=e.zero+1 end
+        elseif AT.LevelingNoRankXP(row) and not row.partyDeferred then
+            e.zero=e.zero+1
+            if AT.LevelingModelZeroOffer(row) then e.modelZero=e.modelZero+1 end
+        end
     end
     return e
 end
@@ -834,6 +849,7 @@ local function remedyMissingRewards(candidates)
         picked.area.offerComparison={otherName=first.area.name,otherId=first.area.id,
             confirmed=best.offers,comparedConfirmed=reference.offers,unknown=best.unknown,comparedUnknown=reference.unknown,
             excludesZero=best.zero>0 or reference.zero>0,
+            excludesEstimatedZero=best.modelZero>0 or reference.modelZero>0,
             verifiedXP=best.verified,comparedVerifiedXP=reference.verified,
             estimatedXP=best.estimated,comparedEstimatedXP=reference.estimated}
     end
@@ -3102,15 +3118,19 @@ local function rewardNumber(n)
 end
 local function prospectEvidence(area)
     return area.confirmed or 0, area.verified or 0, area.pickupEstimated or 0,
-        area.pickupUnknown or 0, area.leads or 0, area.pickupZero or 0
+        math.max(0,(area.pickupUnknown or 0)-(area.pickupModelZero or 0)),
+        area.leads or 0, area.pickupZero or 0,area.pickupModelZero or 0
 end
 -- This is the same party-compatible XP set that can earn a Top 10
 -- live rank. Keep separately offered group, zero-XP, and fee/reputation
 -- rows available in the explicit zone preview, not in its plan totals.
 function AT.GetLevelingPartyPlanEvidence(a)
-    local preferred,zero=a.preferredCount or 0,a.preferredZero or 0
-    return math.max(0,preferred-zero),a.preferredVerified or 0,a.preferredEstimated or 0,
-        a.preferredUnknown or 0,math.max(0,(a.confirmed or 0)-preferred),zero
+    local preferred,zero,modelZero=a.preferredCount or 0,a.preferredZero or 0,a.preferredModelZero or 0
+    -- Internal unknown counts intentionally include nominal-zero offers so
+    -- exact native payout gates fail closed. The displayed XP plan uses
+    -- the same nonzero/unknown set as RankJourneyLevelingZones instead.
+    return math.max(0,preferred-zero-modelZero),a.preferredVerified or 0,a.preferredEstimated or 0,
+        math.max(0,(a.preferredUnknown or 0)-modelZero),math.max(0,(a.confirmed or 0)-preferred),zero,modelZero
 end
 -- Top 10 reference lens only. The prospect census has already excluded
 -- held, hidden, completed, wrong-faction, ineligible and locked starts.
@@ -3327,11 +3347,11 @@ function AT.GetLevelingDecisionReceipt(winner,ranked,areas,snapshot,view)
     local bName=compared and safeTitle(compared.name) or otherLocal and safeTitle(snapshot.currentPlaceName)
     if not aName then return end
     local function section(a,name,localComparison)
-        local starts,reported,estimate,unknown,group,zero=AT.GetLevelingPartyPlanEvidence(a or {})
+        local starts,reported,estimate,unknown,group,zero,modelZero=AT.GetLevelingPartyPlanEvidence(a or {})
         local exclusions=localComparison and snapshot.levelingLocalExclusions
         local catalog=view and a and a.prospects and a.confirmed==0 and view:CatalogStats(a,snapshot)
         return {name=name,confirmed=starts,group=group,
-            reported=reported,estimated=estimate,unknown=unknown,zero=zero,scouts=catalog and catalog.starts or a and a.leads or 0,
+            reported=reported,estimated=estimate,unknown=unknown,zero=zero,modelZero=modelZero,scouts=catalog and catalog.starts or a and a.leads or 0,
             reputation=a and a.reputationStarts or 0,fees=a and a.feeStarts or 0,
             paid=exclusions and exclusions.paid or 0,active=exclusions and exclusions.active or 0}
     end
@@ -3356,6 +3376,7 @@ end
 local function receiptScope(s)
     local parts={("%d plan starts"):format(s.confirmed)}
     if s.group>0 then parts[#parts+1]=("%d group offers outside plan"):format(s.group) end
+    if (s.modelZero or 0)>0 then parts[#parts+1]=("%d offers estimated 0 XP (review only)"):format(s.modelZero) end
     if s.reputation>0 then parts[#parts+1]=("%d offered with reputation needed for XP"):format(s.reputation) end
     if (s.fees or 0)>0 then parts[#parts+1]=("%d offered with coins needed for XP"):format(s.fees) end
     if s.scouts>0 then parts[#parts+1]=("%d unconfirmed leads"):format(s.scouts) end
@@ -3565,13 +3586,13 @@ local function prospectProgress(area,level,plan)
     return projection and (unknown>0 and projection.." from listed XP" or projection)
 end
 local function prospectPreview(area,level,top,comparison)
-    local count,reported,estimated,unknown,scouts,zero=prospectEvidence(area)
+    local count,reported,estimated,unknown,scouts,zero,modelZero=prospectEvidence(area)
     local parts,partyPlan
     if top and (area.preferredCount or count)<count then
         -- Keep the group offers inspectable below. This heading's XP
         -- and level estimate describe only the same set as the zone rank.
         local groups
-        count,reported,estimated,unknown,groups,zero=AT.GetLevelingPartyPlanEvidence(area)
+        count,reported,estimated,unknown,groups,zero,modelZero=AT.GetLevelingPartyPlanEvidence(area)
         parts={("%d in party plan"):format(count),("%d group not counted"):format(groups)}
         partyPlan=true
     else
@@ -3582,6 +3603,7 @@ local function prospectPreview(area,level,top,comparison)
     if (area.feeStarts or 0)>0 then parts[#parts+1]=("%d require coins before payout"):format(area.feeStarts) end
     if reported>0 or zero>0 then parts[#parts+1]=rewardNumber(reported).." reported XP" end
     if estimated>0 then parts[#parts+1]=rewardNumber(estimated).." estimated XP" end
+    if modelZero>0 then parts[#parts+1]=modelZero.." offers estimated 0 XP" end
     if unknown>0 then parts[#parts+1]=unknown.." rewards unknown" end
     if partyPlan then parts[#parts+1]=prospectProgress(area,level,true) end
     if top then
@@ -4261,7 +4283,8 @@ local function contactCompanions(plan,active,slots,previewOnly)
     local group,total={},1
     for offset=1,#plan.entries-1 do
         local e=plan.entries[(active.ordinal-1+offset)%#plan.entries+1]
-        if sameContact(contact,previewOnly and e.previewContact or e.contact) and pickupCompatible(active.item,e.item) then
+        if not AT.LevelingModelZeroOffer(active.item) and not AT.LevelingModelZeroOffer(e.item)
+            and sameContact(contact,previewOnly and e.previewContact or e.contact) and pickupCompatible(active.item,e.item) then
             local compatible=true
             for _,other in ipairs(group) do
                 if not pickupCompatible(other.item,e.item) then compatible=false;break end
@@ -5004,7 +5027,7 @@ local function expedition(frame,area,snapshot,contacts,capacity,sharedOrigin,ski
     end
     local xpAlternative
     for _,item in ipairs(area.rows) do
-        if item.actionable and not item.partyDeferred and not knownNoXP(item) then xpAlternative=true;break end
+        if item.actionable and not item.partyDeferred and not AT.LevelingNoRankXP(item) then xpAlternative=true;break end
     end
     -- A recorded prerequisite is not a stop after an unrelated live
     -- pickup. Remove reviewed exclusions before building camps so they
@@ -5063,7 +5086,7 @@ local function expedition(frame,area,snapshot,contacts,capacity,sharedOrigin,ski
     local function priority(e)
         -- An open rewardless conversation cannot displace a compatible
         -- XP-oriented pickup. Keep it in the itinerary and manual preview.
-        if xpAlternative and knownNoXP(e.item) then return 5 end
+        if xpAlternative and AT.LevelingNoRankXP(e.item) then return 5 end
         return (e.item.materialsFirst and 1.30 or 0)+(e.item.laterDelivery and -1.20 or 0)
             +(e.item.actionable and (e.item.partyDeferred and 4 or 8) or e.item.projected and 3 or 0)
             +(canPick and e.directActor and not e.item.partyDeferred and 4 or 0)
@@ -7558,10 +7581,10 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
     end
     local fmt=rewardNumber
     local function reward(a,preview)
-        local confirmed,reported,estimated,unknown,_,zero
-        if preview then confirmed,reported,estimated,unknown,_,zero=prospectEvidence(a)
-        else confirmed,reported,estimated,unknown=AT.GetLevelingPartyPlanEvidence(a) end
-        if confirmed==0 then return "No confirmed rewards" end
+        local confirmed,reported,estimated,unknown,_,zero,modelZero
+        if preview then confirmed,reported,estimated,unknown,_,zero,modelZero=prospectEvidence(a)
+        else confirmed,reported,estimated,unknown,_,zero,modelZero=AT.GetLevelingPartyPlanEvidence(a) end
+        if confirmed==0 then return modelZero>0 and "0 XP estimated" or "No confirmed rewards" end
         if reported>0 or zero and zero>0 then return fmt(reported).." verified XP" end
         if estimated>0 then return "No game-reported XP" end
         return unknown>0 and "XP not reported" or "No game-reported XP"
@@ -7570,11 +7593,12 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local a=self.area
         if not a or not self:IsShown() then return end
         local preview=self.preview or self.followHere
-        local _,_,estimated,unknown
-        if preview then _,_,estimated,unknown=prospectEvidence(a)
-        else _,_,estimated,unknown=AT.GetLevelingPartyPlanEvidence(a) end
+        local _,_,estimated,unknown,_,_,modelZero
+        if preview then _,_,estimated,unknown,_,_,modelZero=prospectEvidence(a)
+        else _,_,estimated,unknown,_,_,modelZero=AT.GetLevelingPartyPlanEvidence(a) end
         local info={}
         if estimated>0 then info[#info+1]=fmt(estimated).." est. XP" end
+        if modelZero>0 then info[#info+1]=modelZero.." at ~0 XP" end
         if unknown>0 then info[#info+1]=unknown.." unknown" end
         self.estimate:SetText(#info>0 and table.concat(info," / ") or "")
         local projection=prospectProgress(a,w.result.level,not preview)
@@ -7735,7 +7759,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             and item.actionable and item.action=="pick_up"
         local bandText=id(a.lo) and id(a.hi) and ("  /  Lv %d-%d"):format(a.lo,a.hi) or ""
         local scope=self.chosen and self.chosen.id==a.id and self.chosen.scope
-        local mode=item.fee and "FEE PREVIEW" or a.confirmed==0 and "SCOUT PREVIEW" or self.preview and "PREVIEW" or self.followHere and "LOCAL"
+        local mode=item.fee and "FEE PREVIEW" or AT.LevelingModelZeroOffer(item) and "OFFER REVIEW" or a.confirmed==0 and "SCOUT PREVIEW" or self.preview and "PREVIEW" or self.followHere and "LOCAL"
             or scope=="quick_level" and "NEXT LEVEL PLAN" or scope=="sustained" and "SUSTAINED PLAN"
             or self.chosen and self.chosen.id==a.id and "USING PLAN" or (coldRemote or checkedRemote) and "PICKUP OPTION" or "RECOMMENDED"
         label(self.rank,self,60,8,split-76,16,mode..(rank>0 and a.confirmed>0 and "   #"..rank or "")..bandText)
@@ -7880,9 +7904,9 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local heldTitle,heldPhase
         if cap and cap>0 and not alternate then heldTitle,heldPhase=self:HeldChapterForeground(a,item,deliberate) end
         local text=heldTitle or cap==0 and "Free a quest slot first" or not cap and "Check quest-log space"
-            or (item.fee and "Review " or item.partyDeferred and "Review " or item.actionable and "Pick up " or "Unconfirmed: ")..item.name
+            or ((item.fee or item.partyDeferred or AT.LevelingModelZeroOffer(item)) and "Review " or item.actionable and "Pick up " or "Unconfirmed: ")..item.name
         label(self.flag,self,x,top,r-112,16,heldTitle and "FOLLOWING CHAPTER" or (self.roadbook and (self.roadbook.retry and "PICK UP AGAIN" or "NEXT CONTACT")
-            or item.fee and "COINS NEEDED" or item.partyDeferred and "GROUP OFFER"
+            or item.fee and "COINS NEEDED" or AT.LevelingModelZeroOffer(item) and "0 XP ESTIMATE" or item.partyDeferred and "GROUP OFFER"
             or direct and e==direct and "AT THIS NPC" or self.focus and "STEP PREVIEW"
             or e.directActor and "AT THIS NPC" or at and "START HERE" or item.actionable and "ON ARRIVAL" or "SCOUTING LEG")..
             (item.chain and "   /   FOLLOW-UP" or ""))
@@ -7917,7 +7941,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         end
         local details=(not cap or cap==0) and (item.name.."  /  "..actor) or actor
         label(self.contact,self,x,headline+48,r,33,heldTitle and (heldPhase.."\nOptional pickup: "..item.name) or details)
-        local xp=item.actionable and (item.xp>0 or item.xpConfidence=="verified")
+        local xp=item.actionable and (item.xp>0 or item.xpConfidence=="verified" or AT.LevelingModelZeroOffer(item))
             and ("   /   "..fmt(item.xp)..(item.xpConfidence=="verified" and " XP" or " est. XP")) or ""
         local sole=plan.singleReward and plan.singleReward.questID==item.id and not (self.preview
             or self.followHere or self.focus or self.roadbook) and plan.singleReward
@@ -15750,14 +15774,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local order=expedition(frame,a,snapshot,contacts,capacity,origin,skipScoutPreview)
         local courseFirst,coursePeers,courseContact=AT.GetLevelingRankedCourseEntries(a,order,capacity)
         local first=courseFirst or order.entries[1]
-        local starts,reported,estimated,unknown,groups,zero=AT.GetLevelingPartyPlanEvidence(a)
+        local starts,reported,estimated,unknown,groups,zero,modelZero=AT.GetLevelingPartyPlanEvidence(a)
         local canChoose=playerLocation and capacity and capacity>0 and starts>0
-            and first and first.item.actionable and not first.item.partyDeferred and not knownNoXP(first.item)
+            and first and first.item.actionable and not first.item.partyDeferred and not AT.LevelingNoRankXP(first.item)
         local blocks={}
         if not playerLocation then blocks[1]="Waiting for your character's location."
         elseif first and first.item.fee then blocks[1]="Offer confirmed. "..AT.LevelingForecastFeeText(first.item.fee)
         elseif a.confirmed==0 then blocks[1]="Scouting only. No offer is confirmed."
         elseif starts==0 and groups>0 then blocks[1]="Check suggested party size before starting the group quests."
+        elseif starts==0 and modelZero>0 then blocks[1]="Offers estimated at 0 XP. Review their details or possible follow-ups; not an XP plan."
         elseif starts==0 then blocks[1]="No XP-bearing or unknown-reward starts for this plan."
         elseif capacity==0 then blocks[1]="Free a quest log slot before accepting."
         elseif not capacity then blocks[1]="Quest log capacity is not reported." end
@@ -15781,7 +15806,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     title=names and ("%d quests with %s"):format(#names,actor) or e.item.name,
                     detail=detail,actor=actor or e.item.giver,questID=e.item.id,mapID=e.map,x=e.x,y=e.y,
                     routeEvidence=e.x and e.item.actionable and "scene" or "unknown",
-                    actionable=e.item.actionable and not e.item.partyDeferred and not knownNoXP(e.item) or false}
+                    actionable=e.item.actionable and not e.item.partyDeferred and not AT.LevelingNoRankXP(e.item) or false}
             end
             local excluded={[first.item.id]=true}
             local buddies,contact,oneSlotYield
@@ -15955,7 +15980,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             stopOrder=stopOrder,compactSteps=compactSteps,sequentialStep=stopOrder and sequentialStep or nil,oneQuest=oneQuest,
             disposition=canChoose and "actionable" or "preview",steps=take,blockers=blocks,
             evidence={available=starts,reportedXP=reported,estimatedXP=estimated,
-                unknownRewards=unknown,scouts=order.scouts,groupOffers=groups,knownZeroOffers=zero},
+                unknownRewards=unknown,scouts=order.scouts,groupOffers=groups,knownZeroOffers=zero,
+                reportedZeroRewards=zero,estimatedZeroOffers=modelZero},
             token={snapshot=snapshot,owner=AT.char,character=characterKey(),faction=read(UnitFactionGroup,"player"),
                 area=a,step=first and first.item}}
     end
@@ -16845,7 +16871,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local r=zones and zones[1] and zones[1].offerComparison
         if not d.reason and not dungeonPlan and r and d.winner and id(r.confirmed)
             and type(r.comparedConfirmed)=="number" and safeTitle(r.otherName) then
-            d.reason=(r.excludesZero and "%d XP prospects vs %d in %s. Known zero XP excluded."
+            d.reason=(r.excludesEstimatedZero and "%d XP prospects vs %d in %s. Reported or estimated zero XP excluded."
+                or r.excludesZero and "%d XP prospects vs %d in %s. Known zero XP excluded."
                 or "%d confirmed offers vs %d in %s. Unknown XP stays separate.")
                 :format(r.confirmed,r.comparedConfirmed,r.otherName)
         end

@@ -385,6 +385,16 @@ do
     end
 end
 
+-- Reuse the existing SPF ownership guard before any service watcher
+-- attempts a destructive native clear. A changed or unreadable
+-- marker is not permission to clear the old one.
+function AT.IsNativeWaypointClearVeto(point)
+    if not clean(point) or not goodPlace(point) then return true end
+    local current=rawNativeWaypoint()
+    if not current or current.map~=point.map or current.x~=point.x or current.y~=point.y then return true end
+    return sharedPin.check(current,true)==true
+end
+
 local function nativeForRouting(proveEmpty)
     local expectedMaps,expectedGet,expectedHas
     if proveEmpty then
@@ -2072,6 +2082,7 @@ end
 function AT.WaypointArrivalReached(point,yards,native)
     if safe(AT.IsCityApproachArrivalUnverified,point)==true then return false end
     if not finite(yards) or yards>8 then return false end
+    if safe(AT.IsCurrentDryWaypointHeightContradicted,point)==true then return false end
     if native==true then
         -- Clearance changes the user's saved destination. Passing over the
         -- same horizontal position in the air (or as a ghost) is not proof
