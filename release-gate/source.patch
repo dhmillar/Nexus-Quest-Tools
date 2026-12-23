@@ -1,195 +1,96 @@
-diff --git a/NQT/DungeonFinderTools.lua b/NQT/DungeonFinderTools.lua
---- a/NQT/DungeonFinderTools.lua
-+++ b/NQT/DungeonFinderTools.lua
-@@ -120,11 +120,11 @@
- local function browseCategory(browse)
-     local drop=browse and browse.CategoryDropdown
-     local id=drop and call(drop.GetValue,drop)
--    if id==2 then return 2,false end
--    if type(id)~="number" or id<=0 or id%1~=0 then return end
-+    if id==2 then return 2,false,"supported" end
-+    if type(id)~="number" or id<=0 or id%1~=0 then return nil,nil,"loading" end
-     local api=C_LFGList
-     local getter=api and api.GetLfgCategoryInfo
--    if type(getter)~="function" then return end
-+    if type(getter)~="function" then return nil,nil,"loading" end
-     local memo=lastBrowseCategory
-     if not (memo and memo.known and memo.id==id and rawequal(memo.drop,drop) and rawequal(memo.api,api)
-         and rawequal(memo.getter,getter)) then
-@@ -134,7 +134,8 @@
-         memo={id=id,drop=drop,api=api,getter=getter,raid=raid,known=name~=""}
-         lastBrowseCategory=memo
+diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -23931,9 +23931,10 @@
+                 queueRefresh(false,true)
+             elseif w:IsShown() and w.partyAuto and w.result and validName(qid) and qid:match("^party[1-4]$") then
+                 local old=w.result.levelingNearbyParty
+-                local ready=AT.ReadLevelGuideNearbyParty(w.result)
+-                if (old and old.key)~=(ready and ready.key) then
+-                    w.result.levelingNearbyParty=ready
++                local ready,solo,unreadable=AT.ReadLevelGuideNearbyParty(w.result)
++                if (old and old.key)~=(ready and ready.key) or w.result.levelingCatalogSolo~=solo
++                    or w.result.levelingCatalogGroupUnreadable~=unreadable then
++                    w.result.levelingNearbyParty,w.result.levelingCatalogSolo,w.result.levelingCatalogGroupUnreadable=ready,solo,unreadable
+                     if w.batchView and w.batchView.InvalidateLevelingPartyProspects then w.batchView:InvalidateLevelingPartyProspects() end
+                     queueRefresh(false,true)
+                 end
+diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -12569,7 +12569,7 @@
+             return self.levelingUnlockScope
+         end
      end
--    if memo.raid then return id,true end
-+    if memo.raid then return id,true,"supported" end
-+    return nil,nil,memo.known and "unsupported" or "loading"
- end
- local function activityList(entry,cache,category,raid,observeDungeonZone)
-     category=category or 2
-@@ -435,8 +436,8 @@
-     local browse=LFGBrowseFrame
-     if not browse or not LFGParentFrame or not call(LFGParentFrame.IsShown,LFGParentFrame)
-         or call(browse.IsVisible,browse)~=true or call(browse.IsForbidden,browse)~=false then return end
--    local cat,raid=browseCategory(browse)
--    return browse,cat,raid
-+    local cat,raid,state=browseCategory(browse)
-+    return browse,cat,raid,state
- end
- local function active()
-     return enabled() and panel and panel:IsShown()
-@@ -535,7 +536,13 @@
-         b:SetScript("OnClick",function(self)
-             local entry=self.entry
-             if entry and active() then
--                if f.selected==entry.id then f.selected=nil else f.selected=entry.id end
-+                if f.selected==entry.id then
-+                    f.selected,f.selectedIdentity=nil,nil
-+                else
-+                    f.selected=entry.id
-+                    f.selectedIdentity={id=entry.id,name=entry.name,category=entry.category,solo=entry.solo,
-+                        destination=entry.destination and entry.destination.id}
-+                end
-                 repaint(false)
-             end
-         end)
-@@ -570,7 +577,7 @@
- repaint=function(force)
-     if not panel or not panel:IsShown() or not enabled() then return end
-     local f=panel
--    local browse,cat,raid=knownBrowse()
-+    local browse,cat,raid,categoryState=knownBrowse()
-     local searching,failed=false,false
-     if browse then
-         local s,f=browse.searching,browse.searchFailed
-@@ -580,6 +587,7 @@
-     local keepClass=f.classChoiceRole==role and class~="ALL"
-     local key=(cat and tostring(cat) or "none")..":"..role..":"..class..":"..query..":"..tostring(inZone)..":"..tostring(keepClass)
-     local mode=not browse and "Open Browse in WoW Group Finder."
-+        or categoryState=="loading" and "Waiting for WoW to identify the current category."
-         or not cat and "Select Dungeons or Raids in WoW Group Finder."
-         or searching and "Waiting for WoW to finish searching."
-         or failed and "WoW search failed. Use the native Refresh button."
-@@ -594,15 +602,25 @@
-             or e.api~=C_LFGList or not supported() then
-             e={owner=browse,category=cat,raid=raid,zone=inZone,api=C_LFGList,at=now,
-                 data=finderEvidence(inZone,cat,raid)}
--            f.evidence=e
--            f.cacheKey,f.cache=nil,nil
--        end
--        if f.cacheKey~=key or not f.cache then
-+            local live,liveCat,liveRaid=knownBrowse()
-+            if live~=browse or liveCat~=cat or liveRaid~=raid or e.api~=C_LFGList
-+                or not public(browse.searching) or browse.searching==true
-+                or not public(browse.searchFailed) or browse.searchFailed==true then
-+                mode="Waiting for WoW's current search."
-+                f.evidence,f.cacheKey,f.cache=nil,nil,nil
-+                f.refreshRetryAt=type(now)=="number" and now==now and now<math.huge and now+3 or nil
-+            else
-+                f.refreshRetryAt=nil
-+                f.evidence=e
-+                f.cacheKey,f.cache=nil,nil
-+            end
+-    function frame:RefreshNearbyPartyForVisit()
++    function frame:RefreshNearbyPartyForVisit(rosterOnly)
+         local s=w.result
+         local stamp=s and s.levelingOfferIdentity
+         if not (stamp and stamp.owner==AT.char and stamp.guid==characterKey()
+@@ -12582,11 +12582,15 @@
+         -- changing the deliberate size, or rediscovering the same offers.
+         local old=s.levelingNearbyParty
+         local auto=w.partyAuto
+-        local fresh=auto and read(AT.ReadLevelGuideNearbyParty,s)
+-        local changed=self:RefreshForecastGroupAdvice(s)
+-        local rosterChanged=auto and (old and old.key)~=(fresh and fresh.key)
++        local fresh,solo,unreadable
++        if auto then fresh,solo,unreadable=read(AT.ReadLevelGuideNearbyParty,s) end
++        local changed=not rosterOnly and self:RefreshForecastGroupAdvice(s)
++        local rosterChanged=auto and ((old and old.key)~=(fresh and fresh.key)
++            or s.levelingCatalogSolo~=solo or s.levelingCatalogGroupUnreadable~=unreadable)
+         if not rosterChanged and not changed then return end
+-        if auto then s.levelingNearbyParty=fresh end
++        if auto then
++            s.levelingNearbyParty,s.levelingCatalogSolo,s.levelingCatalogGroupUnreadable=fresh,solo,unreadable
 +        end
-+        if not mode and (f.cacheKey~=key or not f.cache) then
-             rows,allowed,_,why,valid,totals,zoneUnavailable=filterEvidence(e.data,role,class,query,false,keepClass)
-             class=valid or class
-             if class=="ALL" then f.classChoiceRole=nil end
-             f.cacheKey=key;f.cache={rows,allowed,why,totals,zoneUnavailable}
--        else
-+        elseif not mode then
-             local c=f.cache;rows,allowed,why,totals,zoneUnavailable=c[1],c[2],c[3],c[4],c[5]
-         end
-     else f.cacheKey,f.cache,f.evidence=nil,nil,nil end
-@@ -637,8 +655,13 @@
-     rows=rows or {}
-     f.offset=math.min(f.offset,math.max(1,#rows-#f.rows+1))
-     local selected
--    for _,entry in ipairs(rows) do if entry.id==f.selected then selected=entry;break end end
--    if not selected then f.selected=nil end
-+    local identity=f.selectedIdentity
-+    for _,entry in ipairs(rows) do
-+        if identity and entry.id==f.selected and entry.id==identity.id and entry.name==identity.name
-+            and entry.category==identity.category and entry.solo==identity.solo
-+            and (entry.destination and entry.destination.id)==identity.destination then selected=entry;break end
-+    end
-+    if not selected then f.selected,f.selectedIdentity=nil,nil end
-     for i,b in ipairs(f.rows) do
-         local entry=rows[i+f.offset-1]
-         b.entry=entry
-@@ -664,13 +687,15 @@
- 
- local function observe(force)
-     if not enabled() then return end
--    local browse,category=knownBrowse()
-+    local browse,category,raid,categoryState=knownBrowse()
-     if not browse then
-         if panel then
-             local lostBrowse=panel.wasNative~=nil
--            panel.wasNative,panel.dismissed,panel.observedCategory=nil,nil,nil
-+            panel.wasNative,panel.dismissed,panel.observedCategory,panel.categoryState,panel.hadSupported=nil,nil,nil,nil,nil
-             if lostBrowse then
--                panel.offset,panel.selected,panel.cache,panel.cacheKey,panel.evidence=1,nil,nil,nil,nil
-+                panel.offset,panel.selected,panel.selectedIdentity,panel.cache,panel.cacheKey,panel.evidence,panel.refreshRetryAt=1,nil,nil,nil,nil,nil,nil
-+                panel.ready.entry=nil;panel.ready:SetEnabled(false)
-+                for _,row in ipairs(panel.rows) do row.entry=nil;row:Hide() end
-             end
-             if not panel.manual then panel:Hide() elseif force or lostBrowse then repaint(true) end
-         end
-@@ -681,21 +706,36 @@
-         panel=makePanel();layoutNear(panel,LFGParentFrame)
+         self:InvalidateLevelingPartyProspects()
+         if self.activityCache then self.activityCache.outdoors=nil end
+         return true
+@@ -16478,6 +16482,35 @@
      end
-     local f=panel
--    local changed=f.observedCategory~=category or f.wasNative~=browse
-+    local changed=f.observedCategory~=category or f.wasNative~=browse or f.categoryState~=categoryState
-+    if f.wasNative~=browse or categoryState=="unsupported" then f.hadSupported=nil end
-+    if category then f.hadSupported=true end
-     local searching,failed=browse.searching,browse.searchFailed
-     local state=not public(searching) and "pending" or searching==true and "pending"
-         or not public(failed) and "failed" or failed==true and "failed" or "readable"
-     local stateChanged=f.nativeState~=state
-     f.nativeState=state
-     if changed then
--        f.offset,f.selected,f.cache,f.cacheKey,f.evidence=1,nil,nil,nil,nil
--    end
--    f.wasNative,f.observedCategory=browse,category
--    if category and not f.dismissed or f.manual then
-+        f.offset,f.selected,f.selectedIdentity,f.cache,f.cacheKey,f.evidence,f.refreshRetryAt=1,nil,nil,nil,nil,nil,nil
+     function frame:RefreshForecastGroupAdvice(snapshot)
+         if prospectCensus==snapshot then return AT.RefreshLevelingForegroundGroupAdvice(snapshot,prospectRank) end
 +    end
-+    f.wasNative,f.observedCategory,f.categoryState=browse,category,categoryState
-+    -- A known Browse session can briefly lose its category ID/name while
-+    -- Dungeons switches to Raids. Keep the filter shell and choices open,
-+    -- but never keep the old results or their actions during the gap.
-+    if (category or categoryState=="loading" and f.hadSupported) and not f.dismissed or f.manual then
-         local shown=f:IsShown()
-         if not shown then f:Show() end
--        if force or changed or stateChanged or not shown then repaint(true) end
--    else f:Hide() end
-+        -- The existing three-second expiry used by repaint must also
-+        -- work when the native result packet settles without an event.
-+        -- No result read on a closed, dismissed, loading or failed view.
-+        local e=f.evidence
-+        local now=call(GetTime)
-+        local expired=category and state=="readable" and type(now)=="number" and now==now and now<math.huge
-+            and (not f.refreshRetryAt or now>=f.refreshRetryAt)
-+            and (not e or e.api~=C_LFGList or type(e.at)~="number" or now<e.at or now-e.at>=3)
-+        if force or changed or stateChanged or not shown or expired then repaint(true) end
-+    else
-+        if f:IsShown() then repaint(true);f:Hide() end
-+    end
- end
- local enableHint="Select Enable LFG Filters in NQT Settings under General."
- function AT.OpenDungeonFinderTools()
-@@ -717,8 +757,8 @@
-             f.paused=true
-             f:Hide()
-             -- Retain choices only. A listing ID can be reused by a new search.
--            f.offset,f.selected,f.cache,f.cacheKey,f.evidence=1,nil,nil,nil,nil
--            f.manual,f.wasNative,f.observedCategory,f.dismissed,f.nativeState=nil,nil,nil,nil,nil
-+            f.offset,f.selected,f.selectedIdentity,f.cache,f.cacheKey,f.evidence,f.refreshRetryAt=1,nil,nil,nil,nil,nil,nil
-+            f.manual,f.wasNative,f.observedCategory,f.dismissed,f.nativeState,f.categoryState,f.hadSupported=nil,nil,nil,nil,nil,nil,nil
-             f.ready.entry=nil;f.ready:SetEnabled(false)
-             for _,row in ipairs(f.rows) do row.entry=nil;row:Hide() end
-             for _,button in ipairs({f.role,f.class}) do
++    function frame:RefreshNearbyPartyPulse()
++        -- Only the visible, automatic comparison owns a passive roster
++        -- read. Manual party sizes, pinned journeys, detailed choices and
++        -- dungeon preparations remain under the player's control.
++        local s=w.result
++        local scope=self:GetLevelingColdScope()
++        if not (w.partyAuto and scope and s and prospectCensus==s
++            and not self.dungeonManualOwner and not w:HasQueuedGuideCensus()
++            and read(InCombatLockdown)==false and read(IsInInstance)==false
++            and read(UnitOnTaxi,"player")==false) then
++            self.nearbyPartyPulse=nil;return
++        end
++        local t=read(GetTime)
++        if not ordinary(t) or type(t)~="number" or t~=t or t<0 or t>=math.huge then return end
++        local pulse=self.nearbyPartyPulse
++        if not pulse or pulse.scope~=scope or pulse.snapshot~=s or t<pulse.at then
++            self.nearbyPartyPulse={scope=scope,snapshot=s,at=t};return
++        end
++        if t-pulse.at<3 then return end
++        pulse.at=t
++        -- A stable confirmed solo needs no party member API calls. When
++        -- the roster changes, the existing helper validates at most four
++        -- exact nearby player identities, levels, phase and range.
++        if s.levelingCatalogSolo==true and not s.levelingNearbyParty and read(IsInGroup)==false then return end
++        if self:RefreshNearbyPartyForVisit(true) then
++            w.OnJourneyViewChanged()
++            return true
++        end
+     end
+     function frame:ReadKnownRemotePlan()
+         local s=w.result
+@@ -19187,6 +19220,7 @@
+                     or frame:RefreshSettledPickupCapacity(false) or frame:RefreshRankedHistory()
+                     or frame:RefreshRetiredForecastOffers()
+                     or frame:RefreshEnabledForecastOffer()
++                    or frame:RefreshNearbyPartyPulse()
+                     or frame:RefreshSettlingLevelingWork() then fieldElapsed=0;return end
+                 if frame:RefreshSettlingMainTurnIn() then return end
+                 if emptyPane and emptyPane:RefreshFinalMarkerApproach() then fieldElapsed=0;return end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -197,8 +98,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2236
-+## Version: 1.5.2237
+-## Version: 1.5.2237
++## Version: 1.5.2238
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
