@@ -1,3 +1,181 @@
+diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -13885,15 +13885,76 @@
+         c.reviewed=active
+         return c
+     end
++    -- Catalog-only comparison for a solo, empty log. No local weighting
++    -- of offers, paid chapters, material checks or earned rewards.
++    function comparison:LocalReview(s,solo)
++        local stamp=solo and s.levelingOfferIdentity
++        return stamp and w.journeyStrategy=="balanced" and s.listedQuestCount==0
++            and not s.pickupCapacity and not frame.dungeonManualOwner and id(s.level) and s.level<60
++            and id(s.currentMap) and s.rawPlayerMap==s.currentMap and s.currentPlaceID=="zone:"..s.currentMap
++            and id(stamp.class) and id(stamp.race) and stamp.class==read(AT.ReadLevelGuideClassIdentity)
++            and stamp.race==read(AT.ReadLevelGuideRaceIdentity)
++            and read(UnitOnTaxi,"player")==false and read(IsInInstance)==false or false
++    end
++    function comparison:LocalContact(s,a,row,stats)
++        local q=AT.GetLevelingTop10CatalogQuest(a,row)
++        if not (q and row.recordedPoint and q.name==row.name and q.id==row.id
++            and not (row.projected or row.recordedObject or row.catalogRequirement
++                or q.passivePreviewUnpaidPrior or stats.omit and stats.omit[row.id])
++            and s.completed[q.id]==false and frame:IsRecordedZoneNPC(s,s.levelingZoneReferences,a,q)
++            and q.giver.name==row.giver) then return end
++        local prior=AT.GetLevelingCatalogPayoutPrerequisite(row.id,row.name)
++        if prior~=nil and not (id(prior) and s.completed[prior]==true and not
++            (s.listedQuestIDs[prior] or s.pendingAccepted[prior] or s.hiddenQuestIDs[prior]
++            or s.retiredPending[prior])) then return end
++        return q
++    end
++    function comparison:PreferLocalCheck(catalog,stats,s)
++        -- The existing scout list compares near-level, unpaid NPCs
++        -- using locality. Require an outright win over the other area's
++        -- scout weight AND its broader level-fit count. Do not infer XP.
++        local list=frame:ZoneChecks(s)
++        local ref=list and list[1]
++        if not (ref and ref.here and ref.band and ref.hi>s.level and ref.unpaid
++            and ref.known==ref.count and ref.known>1 and ref.weight>stats[catalog[1].id].near) then return end
++        local rival
++        for _,check in ipairs(list) do if check.map==catalog[1].map then rival=check;break end end
++        if not (rival and rival.band and rival.known>0 and ref.weight>rival.weight) then return end
++        for i,a in ipairs(catalog) do
++            if a.id==s.currentPlaceID and a.map==ref.map and a.here then
++                local count,match,c=0,false,stats[a.id]
++                for _,row in ipairs(a.rows) do
++                    local q=self:LocalContact(s,a,row,c)
++                    if q and q.level>=s.level-2 and q.level<=s.level+3 then
++                        count=count+1
++                        if q==ref.quest then match=true end
++                    end
++                end
++                if match and count==ref.known then
++                    c.continuingZone,c.continuingContact=true,ref.quest.id
++                    self.localWinner=a
++                    table.remove(catalog,i)
++                    table.insert(catalog,1,a)
++                end
++                return
++            end
++        end
++    end
+     function comparison:CatalogOrder(areas,level)
+         local active,solo=frame:CatalogReviewScope(w.result)
++        local localReview=self:LocalReview(w.result,solo)
+         if self.catalogAreas==areas and self.catalogLevel==level and self.catalogSnapshot==w.result
++            and self.catalogLocal==localReview
+             and self.catalogReview==active and self.catalogSolo==solo then return self.catalogOrder,self.catalogByArea end
+         self.catalogSnapshot,self.catalogReview,self.catalogSolo=w.result,active,solo
++        self.catalogLocal,self.localWinner=localReview,nil
++        self.inspectOnly=localReview
+         local catalog,stats={},{}
+         for _,a in ipairs(areas) do
+             local stat=AT.GetLevelingCatalogComparison(a,level,active and self.exclude,solo)
+             stat.localRecordedContact=a.localRecordedContact
++            if a.confirmed>0 or stat.paidChecks>0 or (a.materialChecks or 0)>0
++                or (a.reputationStarts or 0)>0 or (a.feeStarts or 0)>0 then self.inspectOnly=false end
+             stats[a.id]=stat
+             local live=a.confirmed>(a.pickupZero or 0) and not AT.LevelingPartyDeferredArea(a)
+             if not live and (a.materialChecks or 0)==0 and stat.starts>0 then catalog[#catalog+1]=a end
+@@ -13969,7 +14030,11 @@
+                     end
+                 end
+             end
+-        end
++        elseif first and self.inspectOnly and not chapter and not first.here
++            and id(first.hi) and level<first.hi and stats[first.id].nearUnknown then
++            self:PreferLocalCheck(catalog,stats,w.result)
++        end
++        if chapter then self.inspectOnly=false end
+         self.catalogAreas,self.catalogLevel,self.catalogOrder,self.catalogByArea=areas,level,catalog,stats
+         return catalog,stats
+     end
+@@ -14033,7 +14098,9 @@
+             and s.listedQuestCount==0 and s.pendingLogSlots==0
+             and (w.partyAuto==false or w.partyAuto==true and s.levelingCatalogSolo==true)
+         local active,filterSolo=frame:CatalogReviewScope(s)
++        local localReview=self:LocalReview(s,filterSolo)
+         if self.catalogJourneySnapshot==s and self.catalogJourneyAreas==areas and self.catalogJourneySolo==solo
++            and self.catalogJourneyLocal==localReview
+             and self.catalogJourneyReview==active and self.catalogJourneyFilter==filterSolo then
+             local plan=self.catalogJourneyPlan
+             if plan and (plan.id or plan.requiredFirstID) then
+@@ -14052,6 +14119,7 @@
+             end
+             return plan
+         end
++        self.catalogJourneyLocal=localReview
+         self.catalogJourneySnapshot,self.catalogJourneyAreas,self.catalogJourneyPlan=s,areas,nil
+         self.catalogJourneySolo,self.catalogJourneyReview,self.catalogJourneyFilter=solo,active,filterSolo
+         local order,stats=self:CatalogOrder(areas,s.level)
+@@ -14173,6 +14241,29 @@
+             and self:IsRecordedZoneNPC(s,refs,a,q) and q.giver.name==plan.actor
+             and math.abs(q.level-s.level)<=4 then
+             return {name=a.name,map=a.map,quest=q}
++        end
++    end
++    -- Keep the named Leveling contact visible on page one of its
++    -- Top 10 preview. Reorder only the temporary display list.
++    function comparison:FirstCheck(areas,a,output,s)
++        if not (a.prospects and a.kind=="zone" and a.confirmed==0 and #output>0
++            and not frame.dungeonManualOwner and not nextAreaPreviewRecord) then return end
++        local active,solo=frame:CatalogReviewScope(s)
++        if not (active and self:LocalReview(s,solo)) then return end
++        local plan=self:RecordedJourney(areas,s)
++        if not (self.inspectOnly and plan and plan.zoneSource==a and id(plan.id)
++            and plan.point and not plan.object and self.catalogByArea) then return end
++        local stats=self.catalogByArea[a.id]
++        if not stats or stats.requires then return end
++        for i,row in ipairs(output) do
++            if row.id==plan.id then
++                local q=self:LocalContact(s,a,row,stats)
++                if q and q.name==plan.quest and row.giver==plan.actor and math.abs(q.level-s.level)<=4 then
++                    if i>1 then table.remove(output,i);table.insert(output,1,row) end
++                    return row
++                end
++                return
++            end
+         end
+     end
+     local headings={{"Area",{.91,.83,.70,1}},{"Plan starts",{.48,.88,.78,1}},{"Plan XP",{1,.78,.40,1}},
+@@ -17890,7 +17981,7 @@
+         elseif planBoard and planBoard:IsShown() then planBoard:Close() end
+         if areaPicker.expeditionFollow then areaPicker.expeditionFollow:Render() end
+         areaTitle:Show();areaHint:Show()
+-        local output={}
++        local output,firstCheck={}
+         local comparisonRanks,groupComparisons,catalogRanks,catalogByArea
+         areaPicker.localGroupReview=nil;areaPicker.localGroupButton:Hide()
+         local recordedPreview=selected and recordedOnly and #selected.rows==0 and #selected.blocked==0
+@@ -17934,6 +18025,9 @@
+                         and (not top or q.action~="investigate" or AT.GetLevelingTop10CatalogQuest(selected,q)) then
+                         output[#output+1]=q
+                     end
++                end
++                if top and not needsBags and not recordedPreview then
++                    firstCheck=comparison:FirstCheck(areas,selected,output,w.result)
+                 end
+                 for _,q in ipairs(selected.blocked) do
+                     if not needsBags or q.action~="materials_check" then output[#output+1]=q end
+@@ -18051,6 +18145,8 @@
+             or comparisonRanks and #output>0 and (questlogSlots(C_QuestLog,w.result)==0
+                     and "Quest log full. Plan ahead; catalog starts and XP are not confirmed."
+                 or w.result.pickupCapacity=="unknown" and "Check quest-log space. # = plan offers  /  ~ = catalog checks."
++                or next(catalogRanks) and comparison.localWinner==output[1]
++                    and "~ = catalog checks. Nearby level-fit contacts first. Offers unconfirmed."
+                 or next(catalogRanks) and "# = live plans  /  ~ = catalog checks. Paid chapter contacts first, then level fit."
+                 or not next(comparisonRanks) and groupComparisons
+                     and "Confirmed group offers are shown without a rank for this party choice."
+@@ -18496,7 +18592,7 @@
+                         or item.xpConfidence=="verified" and (" | %d XP"):format(item.xp)
+                         or item.xpConfidence=="estimate" and (" | %d %s"):format(item.xp,
+                             selected.prospects and not item.actionable and "XP if offered" or "estimated XP")
+-                        or (item.actionable and " | XP unknown" or "")
++                        or ((item.actionable or item==firstCheck) and " | XP unknown" or "")
+                     local carried=record and record.quest.journeyCarriedStartItem
+                     local source=carried and " | Starts from your bags" or item.offerPlaceName and (" | Starts in "..item.offerPlaceName) or ""
+                     if item.action=="pick_up" and item.actionable and record and not carried then
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -5,202 +183,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2189
-+## Version: 1.5.2190
+-## Version: 1.5.2190
++## Version: 1.5.2191
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -390,12 +390,24 @@
-     end
-     local world, vec=call(C_Map.GetWorldPosFromMapPos,src,CreateVector2D(x,y))
-     if not finite(world) or not clean(vec) or not vec then return end
--    if chart and chart.dryOverview then
-+    if chart and (chart.dryOverview or chart.zoneWorld) then
-         local wx,wy=call(call(frameMember,vec,"GetXY"),vec)
-         if not trustedAddonWorldPoint(src,x,y,world,vec,wx,wy) then return end
-+        if chart.zoneWorld then
-+            if world~=chart.zoneWorld then return end
-+            chart.zoneX,chart.zoneY=wx,wy
-+        end
-     end
-     if chart and allowSibling and dstKind==3 and AT.GetRouteProjectionWorld then
-         local destinationWorld=AT.GetRouteProjectionWorld(dst,chart)
-+        if chart.zoneWorld and destinationWorld~=world then
-+            -- A wrong-world center during layout is not a permanent
-+            -- answer. Keep the reader's existing retry deadline and
-+            -- leave these vertices in the bounded failed-point queue.
-+            chart.worldProofID=nil
-+            chart.zoneWaiting=true
-+            return
-+        end
-         if finite(destinationWorld) and world~=destinationWorld then return end
-     end
-     local id,dstVec,a,b
-@@ -893,6 +905,28 @@
-     if finite(art) and art>=0 and art%1==0 then return art end
- end
- 
-+function stockChartInk.zoneBinding(quest,kind,selected)
-+    local read=AT.GetSignedOverviewPinEpoch
-+    local owner,epoch=call(read)
-+    local log=C_QuestLog
-+    local native=(kind=="selected" or kind=="nearby" or kind=="watched") and log and log.GetNextWaypoint
-+    local m,x,y=call(native,quest)
-+    local exact=selected and finite(m) and fraction(x,y)
-+        and m==selected.map and x==selected.x and y==selected.y
-+    return function()
-+        local id,source=call(AT.GetWalkingNavigationID)
-+        if id~=quest or source~=kind then return false end
-+        if exact then
-+            local a,b,c=call(native,quest)
-+            if a~=m or b~=x or c~=y or not rawequal(C_QuestLog,log)
-+                or not rawequal(log.GetNextWaypoint,native) then return false end
-+        end
-+        local who,revision=call(read)
-+        return finite(epoch) and revision==epoch and rawequal(owner,who)
-+            and rawequal(read,AT.GetSignedOverviewPinEpoch)
-+    end
-+end
-+
- -- Stock artwork and map IDs can stay constant while the underlying
- -- coordinate conversion changes. On a scene transition, compare only
- -- two cached vertices against the same physical points. A mismatch
-@@ -918,13 +952,30 @@
-         local a,b=call(call(frameMember,out,"GetXY"),out)
-         return finite(a) and finite(b) and (a-p.wx)^2+(b-p.wy)^2<=.10^2
-     end
-+    local axes
-     local function verified(p)
--        return same(p,p.src,p.x,p.y) and same(p,dst,p.u,p.v)
-+        if not same(p,p.src,p.x,p.y) then return false end
-+        if not chart.zoneWorld or fraction(p.u,p.v) then return same(p,dst,p.u,p.v) end
-+        -- An edge can enter the view from outside this chart. Never
-+        -- pass out-of-bounds UVs to the client. Recheck the original
-+        -- three measured basis points once, solely to reject stale ink.
-+        if axes==nil then
-+            local a=chart.chart
-+            local function sample(u,v,x,y)
-+                return same({world=p.world,wx=x,wy=y},dst,u,v)
-+            end
-+            axes=a and a[8]==p.world and a[9]==dst
-+                and sample(.25,.25,a[1],a[2])
-+                and sample(.75,.25,a[1]+a[3]/2,a[2]+a[4]/2)
-+                and sample(.25,.75,a[1]+a[5]/2,a[2]+a[6]/2)
-+        end
-+        return axes
-     end
-     local ok=stable() and verified(chart.firstDirect)
-         and (not chart.lastDirect or verified(chart.lastDirect))
-         and map and rawequal(map,WorldMapFrame) and displayedArt(map)==chart.stockArt
-         and call(map.GetMapID,map)==dst and rawequal(call(map.GetCanvas,map),canvas)
-+    if ok and chart.zoneBinding then ok=call(chart.zoneBinding)==true end
-     local current,latest=call(read)
-     ok=ok and stable() and rawequal(read,AT.GetSignedOverviewPinEpoch)
-         and finite(revision) and revision==latest and rawequal(owner,current)
-@@ -4287,6 +4338,13 @@
-             or path.navVersion=="NQTDB-world1-71542-strict-1" and 1414 or nil
-         local stockWalk=path.current71542Graph==true and not (pad or stitch or mapWise or ownCanvas)
-         local atlas=stockWalk and id==947 and kindOnMap==1 and root or nil
-+        local zoneWorld=stockWalk and root and kindOnMap==3 and parentOnMap==root
-+            and (root==1415 and 0 or 1) or nil
-+        -- A hidden child can rebuild without a root map event.
-+        if zoneWorld and (call(canvas.IsVisible,canvas)~=true or port and call(port.IsVisible,port)~=true) then
-+            suspendWorldProjection("world-map zone surface hidden")
-+            return
-+        end
-         local dryOverview=stockWalk and (atlas~=nil or (id==1414 or id==1415) and kindOnMap==2 and parentOnMap==947)
-         if path.current71542Graph==true and not (pad or stitch or mapWise or ownCanvas) then
-             stockArt=displayedArt(map)
-@@ -4318,7 +4376,8 @@
-             (not rawequal(basis.project,stitch.CanvasFromWorldPos) or not rawequal(basis.forward,forward)
-             or not rawequal(basis.maps,maps) or basis.u~=u0 or basis.v~=v0 or basis.zoom~=z0)
-             or points and (points.rectUsed or points.atlas~=atlas or points.stockArt~=stockArt or points.stockRoundTrip~=stockRoundTrip
--                or (stockRoundTrip or dryOverview) and (not rawequal(points.stockMaps,maps)
-+                or points.zoneWorld~=zoneWorld or zoneWorld and not rawequal(points.directVector,CreateVector2D)
-+                or (stockRoundTrip or dryOverview or zoneWorld) and (not rawequal(points.stockMaps,maps)
-                     or not rawequal(points.stockForward,forward) or not rawequal(points.stockInverse,inverse)))
-             or edgeScope and (not prior or not rawequal(prior.maps,edgeScope.maps)
-             or not rawequal(prior.info,edgeScope.info) or not rawequal(prior.forward,edgeScope.forward)
-@@ -4327,8 +4386,10 @@
-         if child or path~=projectedPath or id~=projectedMap or changed or points and points.dryOverview~=dryOverview or pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town or pad.nativeObjective or pad.cave or pad.nativeStage) then
-             projectedPath,projectedMap,points=path,id,{coldForward=path.coldForwardWaypoint==true,
-                 stockArt=stockArt,dryOverview=dryOverview,recoverPending=recoverPending==true,stockRoundTrip=stockRoundTrip,
--                stockMaps=(stockRoundTrip or dryOverview) and maps or nil,stockForward=(stockRoundTrip or dryOverview) and forward or nil,
--                stockInverse=(stockRoundTrip or dryOverview) and inverse or nil,atlas=atlas,
-+                zoneWorld=zoneWorld,directVector=zoneWorld and CreateVector2D or nil,
-+                stockMaps=(stockRoundTrip or dryOverview or zoneWorld) and maps or nil,
-+                stockForward=(stockRoundTrip or dryOverview or zoneWorld) and forward or nil,
-+                stockInverse=(stockRoundTrip or dryOverview or zoneWorld) and inverse or nil,atlas=atlas,
-                 stitchedBasis=stitch and {u=u0,v=v0,zoom=z0,api=stitch,project=stitch.CanvasFromWorldPos,maps=C_Map,vector=CreateVector2D,
-                     forward=C_Map.GetWorldPosFromMapPos,inverse=C_Map.GetMapPosFromWorldPos,info=C_Map.GetMapInfo},
-                 crossOpen=edgeScope~=nil,edgeBasis=edgeScope and {maps=edgeScope.maps,info=edgeScope.info,
-@@ -4427,11 +4488,26 @@
-                 end
-                 return
-             end
-+            if zoneWorld and pt.map~=id and not points.zoneBinding then
-+                points.zoneBinding=stockChartInk.zoneBinding(quest,kind,snapshot.selected)
-+            end
-             local u,v,outside,blank=project(pt.map,pt.x,pt.y,id,true,points,early or dryOverview or chartInk~=nil or modeInk~=nil,
-                 window,not early and i or nil)
-             if u then
-                 local p={u,v,outside}
--                if not early then points[i]=p end
-+                if not early then
-+                    points[i]=p
-+                    -- A stock zone can display vertices from another
-+                    -- outdoor chart. These pixels depend on both native
-+                    -- conversions even while the map and art IDs stay put.
-+                    if zoneWorld and pt.map~=id then
-+                        local anchor=points.lastDirect or {}
-+                        anchor.src,anchor.x,anchor.y,anchor.u,anchor.v=pt.map,pt.x,pt.y,u,v
-+                        anchor.world,anchor.wx,anchor.wy=zoneWorld,points.zoneX,points.zoneY
-+                        if points.firstDirect then points.lastDirect=anchor else points.firstDirect=anchor end
-+                        points.directAdded=true
-+                    end
-+                end
-                 return p
-             end
-             if early then return end
-@@ -4449,6 +4525,7 @@
-             -- 24-vertex budget and two-second backoff still apply on retry.
-             local delay=(mapWise or stitch) and .35 or 2
-             if dryOverview and blank and not points.retryStarted then delay=.25 end
-+            if points.zoneWaiting and not points.retryStarted then delay=.35 end
-             q[q.tail]={i,now+delay,blank==true}
-         end
-         -- Stock and third-party map projection data can arrive late.
-@@ -4524,7 +4601,7 @@
-                     end
-                 end
-             end
--            if dryOverview then points.retryStarted=true end
-+            if dryOverview or points.zoneWaiting then points.retryStarted=true end
-             for _=tried+1,24 do
-                 local entry=q[q.head]
-                 if not entry then break end
-@@ -4777,7 +4854,7 @@
-         suspendWorldProjection("world-map placement or calibrated scale changed")
-         return false
-     end
--    if stockArt~=nil and points and points.dryOverview then
-+    if stockArt~=nil and points and (points.dryOverview or points.zoneWorld and points.firstDirect) then
-         -- A pan, zoom or changed progress window can be the first
-         -- refresh after a silent chart rebuild. A steady view does no
-         -- further reads. Also reject a change during the initial paint.
-@@ -4785,7 +4862,11 @@
-             or points.directW~=w or points.directH~=h or points.directScale~=artScale or points.directFirst~=snapshot.segment
-             or points.directBounds[1]~=viewBounds[1] or points.directBounds[2]~=viewBounds[2]
-             or points.directBounds[3]~=viewBounds[3] or points.directBounds[4]~=viewBounds[4]) then
--            if not stockChartInk.directCurrent(points,id) then
-+            if not stockChartInk.directCurrent(points,id) or points.zoneWorld and
-+                (not measurable(canvas) or call(canvas.IsVisible,canvas)~=true
-+                    or call(canvas.GetWidth,canvas)~=w or call(canvas.GetHeight,canvas)~=h
-+                    or not rawequal(port,map.ScrollContainer) or port and
-+                        (not measurable(port) or call(port.IsVisible,port)~=true)) then
-                 suspendWorldProjection("world-map projection changed")
-                 return
-             end
