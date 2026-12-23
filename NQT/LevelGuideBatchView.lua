@@ -2902,6 +2902,15 @@ function AT.BuildLevelingProspects(snapshot)
     end
     snapshot.levelingForecastFees=feeChecks.affordability
     snapshot.levelingJointFeeEvidence=read(AT.GetLevelingJointFeeEvidence,snapshot,feeChecks)
+    -- Quest steps can open directly, without the Leveling or Top 10 tab.
+    -- Keep their existing census for the empty-log fallback only.
+    if snapshot.historyLoaded==true and snapshot.listedQuestCount==0 and snapshot.pendingLogSlots==0 then
+        local refs=snapshot.levelingZoneReferences
+        refs.scoutAreas=areas
+        for _,a in ipairs(areas) do
+            if a.confirmed>0 or (a.materialChecks or 0)>0 then refs.scoutAreas=nil;break end
+        end
+    end
     return areas,AT.RankJourneyLevelingZones(areas,level,true,snapshot,slots),approachArea
 end
 
@@ -10773,6 +10782,19 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
     pane.unlock:Hide()
     -- A recorded giver can help choose where to look while history loads.
     -- Keep these checks outside the offer, XP, route and tracking models.
+    function frame:IsRecordedZoneNPC(s,refs,p,q)
+        local g,d=q.giver,AT.ForeverLevelGuideQuests[q.id]
+        return refs[q] and q.status=="Recorded start" and q.eligible and q.fits and id(q.min) and q.min<=s.level
+            and id(q.level)
+            and not (q.locked or q.held or q.confirmed or q.lowXP or q.journeyUnavailable or q.journeyOffers
+                or q.journeyCarriedStartItem or q.journeyUnlistedBag or q.levelingReputationDelay
+                or s.completed[q.id] or s.listedQuestIDs[q.id] or s.pendingAccepted[q.id]
+                or s.hiddenQuestIDs[q.id] or s.retiredPending[q.id])
+            and d and id(d[3]) and d[4]==0 and d[9]==q.name and safeTitle(q.name)
+            and g and g.map==p.map and id(g.npc) and g.npc==g.entity and safeTitle(g.name)
+            and not (g.displayOnly or g.pickup or g.startReference)
+            and type(g.x)=="number" and g.x>0 and g.x<1 and type(g.y)=="number" and g.y>0 and g.y<1
+    end
     function frame:ZoneChecks(s)
         local stamp=s and s.levelingOfferIdentity
         if not (s and s==w.result and stamp and stamp.owner==AT.char and stamp.guid and stamp.guid==characterKey()
@@ -10806,17 +10828,8 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
                 or id(p.lo) and id(p.hi) and p.lo<=s.level and s.level<=p.hi) then
                 local a={name=p.name,map=p.map,band=p.rangeKnown,lo=p.rangeKnown and p.lo,hi=p.rangeKnown and p.hi,count=0,known=0,here=p.map==s.currentMap}
                 for _,q in ipairs(p.quests) do
-                    local g,d=q.giver,AT.ForeverLevelGuideQuests[q.id]
-                    if refs[q] and q.status=="Recorded start" and q.eligible and q.fits and id(q.min) and q.min<=s.level
-                        and id(q.level) and q.level>=s.level-2 and q.level<=s.level+3
-                        and not (q.locked or q.held or q.confirmed or q.lowXP or q.journeyUnavailable or q.journeyOffers
-                            or q.journeyCarriedStartItem or q.journeyUnlistedBag or q.levelingReputationDelay
-                            or s.completed[q.id] or s.listedQuestIDs[q.id] or s.pendingAccepted[q.id]
-                            or s.hiddenQuestIDs[q.id] or s.retiredPending[q.id])
-                        and d and id(d[3]) and d[4]==0 and d[9]==q.name and safeTitle(q.name)
-                        and g and g.map==p.map and id(g.npc) and g.npc==g.entity and safeTitle(g.name)
-                        and not (g.displayOnly or g.pickup or g.startReference)
-                        and type(g.x)=="number" and g.x>0 and g.x<1 and type(g.y)=="number" and g.y>0 and g.y<1 then
+                    if refs[q] and self:IsRecordedZoneNPC(s,refs,p,q)
+                        and q.level>=s.level-2 and q.level<=s.level+3 then
                         local known=s.completed[q.id]==false
                         local delta=math.abs(q.level-s.level)
                         a.count=a.count+1
@@ -10863,8 +10876,11 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
             return ("Check "..c.actor.." for "..c.quest..". Pickup unconfirmed.")
         end
         local list=self:ZoneChecks(s)
-        local a=list and list[1]
-        if a then return "Check "..a.name.." for offers from "..a.quest.giver.name..". Pickup unconfirmed." end
+        if not list then return end
+        local a=self:RankedZoneCheck(s) or list[1]
+        if a and self:IsRecordedZoneNPC(s,s.levelingZoneReferences,a,a.quest) then
+            return "Check "..a.name.." for offers from "..a.quest.giver.name..". Pickup unconfirmed."
+        end
     end
     function pane:PaintChapterReview(c)
         self.tag:SetText(c.held and "ALREADY IN YOUR LOG" or "RECORDED CHAPTER / "..(safeTitle(w.result.currentPlaceName) or "Current zone"))
@@ -14008,6 +14024,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end
     function comparison:CatalogJourney(areas,s)
         if not frame:CatalogJourneyScope(s) then return end
+        return self:RecordedJourney(areas,s)
+    end
+    function comparison:RecordedJourney(areas,s)
         local tag=Enum and Enum.QuestTag and Enum.QuestTag.Group
         local groupTag=ordinary(tag) and tag==1
         local solo=groupTag and s==w.result and s.size==1 and w.size==1
@@ -14122,7 +14141,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         local nearby=not area.here and stats[s.currentPlaceID]
         local alternate=nearby and nearby.starts>0 and safeTitle(s.currentPlaceName)
-        local plan={zone=area.name,actor=best and best.giver,quest=best and best.name,taggedScout=taggedScout,
+        local plan={zoneSource=area,zone=area.name,actor=best and best.giver,quest=best and best.name,taggedScout=taggedScout,
             id=best and best.id,prerequisite=prerequisite,
             requiredFirst=requiredFirst,requiredFirstID=requiredFirstID,recordedFollowupID=recordedFollowupID,
             count=stats[area.id].starts,here=area.here==true,blocked=blocked,uncertain=uncertain,soloGroup=soloGroup,
@@ -14132,6 +14151,29 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             estimate=quest and id(quest.levelingEstimatedXP) and quest.levelingEstimatedXP or nil}
         self.catalogJourneyPlan=plan
         return plan
+    end
+    -- A passive check is a contact, never an offer, plan or tracking
+    -- request. Keep the locality fallback for incomplete history, party
+    -- review, held work and contacts without an ordinary NPC witness.
+    function frame:RankedZoneCheck(s)
+        local refs=s.levelingZoneReferences
+        local areas=refs.scoutAreas
+        if not (areas and s.listedQuestCount==0 and s.rawPlayerMap==s.currentMap
+            and w:IsShown() and self:IsShown() and not self.areaPicker:IsShown()
+            and AT.db and AT.db.enabled~=false)
+            or self.areaMode or self.dungeonManualOwner or areaChoice or nextAreaPreviewRecord then return end
+        local active,solo=self:CatalogReviewScope(s)
+        if not (active and solo) then return end
+        local plan=comparison:RecordedJourney(areas,s)
+        if not (plan and id(plan.id) and plan.point and not plan.object and s.completed[plan.id]==false) then return end
+        local a=plan.zoneSource
+        local src=a and a.sources[plan.id]
+        local q=src and src.quest
+        if q and a.name==plan.zone and q.id==plan.id and q.name==plan.quest
+            and self:IsRecordedZoneNPC(s,refs,a,q) and q.giver.name==plan.actor
+            and math.abs(q.level-s.level)<=4 then
+            return {name=a.name,map=a.map,quest=q}
+        end
     end
     local headings={{"Area",{.91,.83,.70,1}},{"Plan starts",{.48,.88,.78,1}},{"Plan XP",{1,.78,.40,1}},
         {"Plan est. XP",{.67,.81,.95,1}},{"XP unknown",{.81,.79,.74,1}},
