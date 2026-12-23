@@ -1324,6 +1324,7 @@ end
 local resetResultsScroll,lastRenderedLists
 local searching,searchError,searchInTransit,searchRetries
 local searchRecovery
+local flightSearchHold
 local activeResults
 -- The visible Nearby selection is not a waypoint. Across one missing-map
 -- update, keep only the category and context needed to re-verify it.
@@ -1500,6 +1501,7 @@ local function refreshSearch(retry,recovered,sample)
                 best=receipt.best,capital=receipt.capital,faction=faction,maps=C_Map,db=AT.db,character=AT.char}
         end
     end
+    flightSearchHold=nil
     results,searchError,searchRetries=rows or {},err,nil
 end
 local function trySearchRecovery()
@@ -1526,9 +1528,20 @@ local function choose(role,group)
     local repeatSearch=searching and selected==role and selectedGroup==group and results and #results>0
     selected,selectedGroup=role,group
     local newSearch=searching and not repeatSearch
-    if newSearch then results=nil end
+    if newSearch then results,flightSearchHold=nil,nil end
     resetResultsScroll=true
     render(repeatSearch,newSearch)
+end
+-- A confirmed search is a display-only receipt, not a destination.
+-- While a positively observed taxi carries the same character across
+-- charts, its last confirmed category rows remain useful for browsing.
+-- Identity, faction, selected category and API ownership still match.
+local function sameSearchOwner(scope)
+    local guid=call(UnitGUID,"player")
+    return scope and scope.maps==C_Map and scope.db==AT.db and scope.character
+        and scope.character==AT.char and AT.db and AT.db.enabled~=false
+        and scope.role==selected and scope.group==selectedGroup and scope.faction>0
+        and scope.faction==side() and type(guid)=="string" and guid~="" and scope.guid==guid
 end
 local function sameSearchScope(scope,map,capital)
     return scope and finite(map) and scope.best==map and scope.capital==capital
@@ -1538,6 +1551,84 @@ local function sameSearchSample(scope,map,capital,chart,instance)
     return instance==false and sameSearchScope(scope,map,capital)
         and finite(chart) and scope.chart==chart and scope.role==selected and scope.group==selectedGroup
         and scope.faction>0
+end
+local function updateSearch(repeatSearch,newSearch,changed,map,capital,chart,x,y,instance)
+    local priorCapitalPending
+    local taxi=call(UnitOnTaxi,"player")
+    local inTransit=taxi==true
+    if taxi==nil and (searchInTransit or flightSearchHold) then
+        -- Opaque travel state cannot authorize a stale destination or
+        -- a new position scan. Wait for the next positive native state.
+        inTransit=true
+        searchRecovery,searchRetries,flightSearchHold,results=nil,nil,nil,nil
+        searchError="Waiting for travel status."
+    elseif inTransit then
+        searchRecovery=nil
+        searchError,searchRetries="Waiting for landing.",nil
+        if not collapsed then
+            local scope=results and results.searchScope
+            local faction,guid=side(),call(UnitGUID,"player")
+            if instance~=false or not sameSearchOwner(scope) then
+                results,flightSearchHold=nil,nil
+            elseif results and #results>0 then
+                flightSearchHold=results
+            end
+            -- Deliberate category clicks can take one live native sample
+            -- in flight. Never run the search from a timer/zone event.
+            if (newSearch or repeatSearch) and selected and instance==false
+                and AT.char and AT.db and AT.db.enabled~=false and faction>0
+                and type(guid)=="string" and guid~="" and point(chart,x,y) then
+                local owner,db,maps=AT.char,AT.db,C_Map
+                local snapshot=searchTownServices(selected,selectedGroup,false,
+                    {sample={best=map,capital=capital,chart=chart,x=x,y=y,instance=false}})
+                if snapshot and sameSearchSample(snapshot.searchScope,map,capital,chart,instance)
+                    and snapshot.searchScope.faction==faction and side()==faction
+                    and AT.char==owner and AT.db==db and C_Map==maps and call(UnitGUID,"player")==guid
+                    and call(UnitOnTaxi,"player")==true then
+                    snapshot.searchScope.guid=guid
+                    results,flightSearchHold=snapshot,snapshot
+                end
+            end
+            if results then results.lastConfirmed=true;flightSearchHold=results end
+        end
+    elseif repeatSearch or newSearch then
+        local scope=results and results.searchScope
+        if repeatSearch and taxi==false and not point(chart,x,y)
+            and sameSearchOwner(scope) and (sameSearchSample(scope,map,capital,chart,instance)
+                or flightSearchHold==results and instance==false) then
+            results.lastConfirmed=true
+            searchRetries=3
+        else
+            results,flightSearchHold=nil,nil
+            refreshSearch(false,nil,{best=map,capital=capital,chart=chart,x=x,y=y,instance=instance})
+        end
+    else
+        local lastFlight=taxi==false and instance==false and results and flightSearchHold==results
+            and results.lastConfirmed and sameSearchOwner(results.searchScope)
+        if results and results.lastConfirmed and not lastFlight
+            and (flightSearchHold==results or not sameSearchScope(results.searchScope,map,capital) or taxi==nil) then
+            results,flightSearchHold=nil,nil
+        end
+        -- Keep the old disabled list only through the existing bounded
+        -- position retries. The first real landing pose replaces it
+        -- with a freshly ranked complete category; no stale pin click.
+        if selected and (changed or searchInTransit) then
+            refreshSearch(false,nil,{best=map,capital=capital,chart=chart,x=x,y=y,instance=instance})
+        end
+    end
+    local scope=results and results.searchScope
+    if taxi==false and instance==false and searchRetries and scope and scope.character
+        and scope.db==AT.db and scope.character==AT.char and scope.maps==C_Map
+        and scope.role==selected and scope.group==selectedGroup and scope.faction>0
+        and finite(map) and finite(scope.best) and map~=scope.best
+        and map==capital and map==chart and scope.best==scope.capital and scope.best==scope.chart
+        and cities[map] and cities[scope.best] and cities[map].side==scope.faction
+        and cities[scope.best].side==scope.faction and not point(chart,x,y) then
+        -- Retained distances belong to the previous capital, not the current pose.
+        priorCapitalPending=true
+    end
+    searchInTransit=inTransit
+    return priorCapitalPending
 end
 render=function(repeatSearch,newSearch,zoneChanged,nearbyTick)
     if not window or layoutChanging or not window:IsShown() then return end
@@ -1562,69 +1653,7 @@ render=function(repeatSearch,newSearch,zoneChanged,nearbyTick)
         showUnavailable=false
     end
     local priorCapitalPending
-    if searching then
-        local taxi=call(UnitOnTaxi,"player")
-        local inTransit=taxi==true
-        if inTransit then
-            searchRecovery=nil
-            searchError,searchRetries="Waiting for landing.",nil
-            if not collapsed then
-                local scope=results and results.searchScope
-                local faction,guid=side(),call(UnitGUID,"player")
-                if not sameSearchSample(scope,map,capital,chart,instance) or scope.faction~=faction
-                    or type(guid)~="string" or guid=="" or scope.guid~=guid then
-                    results=nil
-                end
-                -- Deliberate category clicks can take one live native sample
-                -- in flight. Never run the search from a timer/zone event.
-                if (newSearch or repeatSearch) and selected and instance==false
-                    and AT.char and AT.db and AT.db.enabled~=false and faction>0
-                    and type(guid)=="string" and guid~="" and point(chart,x,y) then
-                    local owner,db,maps=AT.char,AT.db,C_Map
-                    local snapshot=searchTownServices(selected,selectedGroup,false,
-                        {sample={best=map,capital=capital,chart=chart,x=x,y=y,instance=false}})
-                    if snapshot and sameSearchSample(snapshot.searchScope,map,capital,chart,instance)
-                        and snapshot.searchScope.faction==faction and side()==faction
-                        and AT.char==owner and AT.db==db and C_Map==maps and call(UnitGUID,"player")==guid
-                        and call(UnitOnTaxi,"player")==true then
-                        snapshot.searchScope.guid=guid
-                        results=snapshot
-                    end
-                end
-                if results then results.lastConfirmed=true end
-            elseif not searchInTransit and results then
-                -- A pre-flight position retry is not a verified taxi snapshot.
-                results.lastConfirmed=nil
-            end
-        elseif repeatSearch or newSearch then
-            local scope=results and results.searchScope
-            if repeatSearch and taxi==false and not point(chart,x,y)
-                and sameSearchSample(scope,map,capital,chart,instance) and scope.faction==side() then
-                results.lastConfirmed=true
-                searchRetries=3
-            else
-                results=nil
-                refreshSearch(false,nil,{best=map,capital=capital,chart=chart,x=x,y=y,instance=instance})
-            end
-        else
-            if results and results.lastConfirmed and (not sameSearchScope(results.searchScope,map,capital) or taxi==nil) then
-                results=nil
-            end
-            if selected and (changed or searchInTransit) then refreshSearch() end
-        end
-        local scope=results and results.searchScope
-        if taxi==false and instance==false and searchRetries and scope and scope.character
-            and scope.db==AT.db and scope.character==AT.char and scope.maps==C_Map
-            and scope.role==selected and scope.group==selectedGroup and scope.faction>0
-            and finite(map) and finite(scope.best) and map~=scope.best
-            and map==capital and map==chart and scope.best==scope.capital and scope.best==scope.chart
-            and cities[map] and cities[scope.best] and cities[map].side==scope.faction
-            and cities[scope.best].side==scope.faction and not point(chart,x,y) then
-            -- Retained distances belong to the previous capital, not the current pose.
-            priorCapitalPending=true
-        end
-        searchInTransit=inTransit
-    end
+    if searching then priorCapitalPending=updateSearch(repeatSearch,newSearch,changed,map,capital,chart,x,y,instance) end
     local lists,currentDirect,now=emptyServices
     if not searching then
         local _
@@ -1836,15 +1865,15 @@ local function installWindowUpdates()
             local taxi=call(UnitOnTaxi,"player")
             local inTransit=taxi==true
             if taxi~=false then searchRecovery=nil end
-            if searchInTransit~=inTransit then
+            if taxi==nil and (searchInTransit or flightSearchHold) or searchInTransit~=inTransit then
                 render()
             elseif inTransit and results and results.lastConfirmed then
                 -- Only recheck this displayed sample's scope. An idle taxi
                 -- tick never enumerates trainers or projects distances.
                 local best,capital,_,_,_,_,inside,chart=player()
                 local scope=results.searchScope
-                if not sameSearchSample(scope,best,capital,chart,inside)
-                    or scope.faction~=side() or scope.guid~=call(UnitGUID,"player") then render() end
+                if inside~=false or not sameSearchOwner(scope) or best~=activeMap
+                    or capital~=activeCapital then render() end
             elseif selected and not inTransit and searchRetries and searchRetries>0 then
                 searchRetries=searchRetries-1
                 refreshSearch(true)
@@ -1862,7 +1891,7 @@ local function installWindowUpdates()
             end
         end
     end)
-    window:SetScript("OnHide",function()searchRecovery=nil;nearbyChoice=nil;window:StopMovingOrSizing()end)
+    window:SetScript("OnHide",function()searchRecovery=nil;flightSearchHold=nil;nearbyChoice=nil;window:StopMovingOrSizing()end)
 end
 local function setup()
     if window then return true end
@@ -1936,7 +1965,7 @@ local function setup()
     searchButton=button(window,"Search All",function()
         searching=not searching
         selected,selectedGroup,results,searchError,searchRetries=nil,nil,nil,nil,nil
-        searchRecovery=nil
+        searchRecovery,flightSearchHold=nil,nil
         showUnavailable=false
         render()
         if catBody:GetHeight()>1 then catScroll:SetVerticalScroll(0) end
@@ -1956,7 +1985,7 @@ local function setup()
     status=label(body,"",10);status:SetPoint("BOTTOMLEFT",1,7);status:SetPoint("BOTTOMRIGHT",-13,7)
     backButton=button(body,"Back",function()
         selected,selectedGroup,results=nil,nil,nil
-        searchRecovery=nil
+        searchRecovery,flightSearchHold=nil,nil
         render()
     end)
     backButton:SetPoint("BOTTOMRIGHT",-11,0);backButton:SetSize(49,21);backButton:Hide()
@@ -2016,7 +2045,7 @@ local function show()
     activeMap,activeCapital,selected,selectedGroup,results=nil,nil,nil,nil,nil
     heightSignature=nil
     searching,searchError,searchInTransit,searchRetries=nil,nil,nil,nil
-    searchRecovery=nil
+    searchRecovery,flightSearchHold=nil,nil
     query=nil
     window:Show()
     render()
