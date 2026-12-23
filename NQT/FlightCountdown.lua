@@ -540,11 +540,21 @@ local function snapshot(opening,expected)
     if not id(map) then map = safe(GetTaxiMapID) end
     if not id(map) or type(C_TaxiMap) ~= "table" then return end
     if expected and expected.map~=map then return end
-    local list = safe(C_TaxiMap.GetAllTaxiNodes, map)
+    -- Distinguish a readable missing/empty board from a rejected,
+    -- errored or opaque API result: only the former can explain a board
+    -- that disappears inside the native booking call.
+    local list,readable
+    local reader=C_TaxiMap.GetAllTaxiNodes
+    if type(reader)=="function" then
+        local ok,value=pcall(reader,map)
+        if ok and not (type(issecretvalue)=="function" and issecretvalue(value)) then
+            list,readable=value,true
+        end
+    end
     if currentBuild and (list==nil or type(list)=="table" and next(list)==nil) then
         if opening and NQT.char then rememberOpening(map)
         elseif priorCold then retainColdOpening(priorCold,map) end
-        return
+        return nil,readable and "cold" or nil,map
     end
     if type(list) ~= "table" then return end
     local slots, origin, originName, originSlot, seen = {}, nil, nil, nil, {}
@@ -633,6 +643,15 @@ local function snapshot(opening,expected)
         end
     end
     local observed = { origin = origin, originName = originName, slots = slots, at = clock() }
+    if currentBuild and type(NQT.char)=="table" and TaxiFrame then
+        local side=faction()
+        if side then
+            observed.booking={map=map,character=NQT.char,settings=NQT.db,side=side,taxiFrame=TaxiFrame,
+                flightFrame=FlightMapFrame,mapReader=getMap,fallbackReader=GetTaxiMapID,api=C_TaxiMap,reader=reader,
+                nodeType=TaxiNodeGetType,nodeName=TaxiNodeName,nodeCount=NumTaxiNodes,
+                routeCount=GetNumRoutes,nodeSlot=TaxiGetNodeSlot,masterSlot=originSlot,guid=safe(UnitGUID,"player")}
+        end
+    end
     if expected then return observed end
     current=observed
 end
@@ -697,6 +716,49 @@ local function separateBoard(request)
     end
 end
 
+-- The secure post-hook can run after native boarding and before the
+-- delayed TAXIMAP_CLOSED event. Only an exact, recently read same-board
+-- itinerary plus a same-call positive control-loss taxi witness may
+-- bridge the readable nil/empty destination list in that interval.
+-- This does not preserve a board across a conflicting or opaque read.
+local function posthookBooking(prior,map,slot,t)
+    local proof=prior and prior.booking
+    local dst=prior and prior.slots[slot]
+    local function sameBoard()
+        return boardOpen==true and type(proof.guid)=="string" and proof.guid~=""
+            and safe(UnitGUID,"player")==proof.guid and faction()==proof.side
+            and rawequal(proof.character,NQT.char) and rawequal(proof.settings,NQT.db)
+            and rawequal(proof.taxiFrame,TaxiFrame) and rawequal(proof.flightFrame,FlightMapFrame)
+            and rawequal(proof.mapReader,FlightMapFrame and FlightMapFrame.GetMapID)
+            and rawequal(proof.fallbackReader,GetTaxiMapID) and rawequal(proof.api,C_TaxiMap)
+            and rawequal(proof.reader,C_TaxiMap.GetAllTaxiNodes) and rawequal(proof.nodeType,TaxiNodeGetType)
+            and rawequal(proof.nodeName,TaxiNodeName) and rawequal(proof.nodeCount,NumTaxiNodes)
+            and rawequal(proof.routeCount,GetNumRoutes) and rawequal(proof.nodeSlot,TaxiGetNodeSlot)
+    end
+    if not (currentBuild and proof and dst and dst.reachable
+        and type(dst.chain)=="string" and dst.id~=prior.origin and not prior.closed
+        and type(prior.at)=="number" and t>=prior.at and t-prior.at<=6
+        and type(unidentifiedAt)=="number" and t>=unidentifiedAt and t-unidentifiedAt<=.25
+        and unidentifiedAt>=prior.at and onTaxi()==true
+        and proof.map==map and sameBoard()) then return end
+    -- The raw board may already be gone but the stock master or the
+    -- destination name still readable. Any positive conflict rejects
+    -- this old proof; "NONE" or nil is an unavailable slot, not a name.
+    local masterName=safe(proof.nodeName,proof.masterSlot)
+    local masterType=safe(proof.nodeType,proof.masterSlot)
+    local destinationName=safe(proof.nodeName,slot)
+    local destinationType=safe(proof.nodeType,slot)
+    if type(masterName)=="string" and masterName~="" and masterName~=prior.originName
+        or masterType=="REACHABLE" or masterType=="DISTANT"
+        or type(destinationName)=="string" and destinationName~="" and destinationName~=dst.name
+        or destinationType=="CURRENT" or destinationType=="DISTANT" then return end
+    local chart=safe(proof.mapReader,proof.flightFrame)
+    if not id(chart) then chart=safe(proof.fallbackReader) end
+    local checked=clock()
+    return chart==map and sameBoard() and onTaxi()==true and checked and checked>=t
+        and type(unidentifiedAt)=="number" and checked-unidentifiedAt<=.25
+end
+
 local function take(slot)
     if not enabled() then return end
     if trip and id(slot) and separateBoard(true) then return end
@@ -719,8 +781,17 @@ local function take(slot)
     if not t then return end
     -- Prefer a still-open taxi read. The stock call may have closed the map before
     -- this secure post-hook; the most recent verified open/close snapshot then wins.
-    if boardOpen~=false and (not current or not current.closed) then snapshot() end
+    local prior,phase,boardMap
+    if boardOpen~=false and (not current or not current.closed) then
+        prior=current
+        local _
+        _,phase,boardMap=snapshot()
+    end
     local map = current
+    local boardingAt
+    if not map and phase=="cold" and safe(posthookBooking,prior,boardMap,slot,t)==true then
+        map,boardingAt=prior,unidentifiedAt
+    end
     if not map or not map.at or t < map.at or (map.closed and (t < map.closed or t - map.closed > 1.5)) then return waitForRide(t) end
     if map.proof and safe(freshLateFlight,map)~=true then return waitForRide(t) end
     local dst = map.slots[slot]
@@ -729,9 +800,9 @@ local function take(slot)
     local profiles = observedProfiles(side, map.origin, dst.id)
     local chain = dst.chain
     if profiles then chain = dst.observedChain end
-    pending = { at=t, from=map.origin, fromName=map.originName, to=dst.id, toName=dst.name,
+    pending = { at=boardingAt or t, from=map.origin, fromName=map.originName, to=dst.id, toName=dst.name,
         side=side, profiles=profiles, chain=chain, pooled=dst.pooled, legEstimate=dst.legEstimate,
-        lostAt=onTaxi()==true and t or nil }
+        lostAt=boardingAt or (onTaxi()==true and t or nil) }
     current, dormant, resumeProbe = nil, nil, nil
     armTicks()
 end
