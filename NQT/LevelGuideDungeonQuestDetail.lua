@@ -366,11 +366,6 @@ local function focusedLivePhase(cache,q,place,result,who,root)
     end
     local phase=state=="ready" and get(q,"status")=="Turn in" and "turn_in"
         or state=="inProgress" and get(q,"status")=="In log" and "objectives"
-    local cached=cache.livePhase
-    if cached and cached.row==q and cached.phase==phase then
-        local point=cached.view.point
-        if not (point and point.nativeExterior) or call(AT.GetLevelGuideVisibleExteriorRecipient,q)==point then return cached.view end
-    end
     local Q=C_QuestLog
     local index=call(Q and Q.GetLogIndexForQuestID,quest)
     local row=id(index) and index<=512 and call(Q.GetInfo,index)
@@ -391,7 +386,16 @@ local function focusedLivePhase(cache,q,place,result,who,root)
     if not (live and (phase=="turn_in" and (native==true or native==1)
         or phase=="objectives" and (native==false or native==0)
             and (get(row,"isComplete")==false or get(row,"isComplete")==0))) then
+        cache.livePhase=nil
         return {phase="unknown",text="Current quest phase not verified."}
+    end
+    -- Reuse expensive location proof only after checking the selected
+    -- quest's current native phase. A snapshot can outlive an abandon,
+    -- turn-in, failure or disabled marker before the next quest event.
+    local cached=cache.livePhase
+    if cached and cached.row==q and cached.phase==phase then
+        local point=cached.view.point
+        if not (point and point.nativeExterior) or call(AT.GetLevelGuideVisibleExteriorRecipient,q)==point then return cached.view end
     end
     local proof=call(AT.GetLevelGuideDungeonDossierLocation,q)
     local map=id(get(proof,"map"))
@@ -568,6 +572,12 @@ function AT.GetLevelGuideDungeonQuestDossier(cache,q,place,result,live,focus,rev
     end
     if phase and phase.phase=="unknown" and (status=="Ready to turn in" or status=="Accepted · In progress") then
         status="Current phase not verified"
+    end
+    if scoped and node.id~=quest and phase then
+        -- Keep the focused chain row consistent with the detailed view.
+        -- Other steps retain their census state; a later valid read
+        -- restores the actual scoped status without rebuilding the graph.
+        node.dungeonScopeStatus=status
     end
     -- Quest Search has already reviewed the apparent item/NPC conflict.
     -- Reuse only its passive area, never a starter, waypoint or live offer.
