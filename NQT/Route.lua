@@ -4912,10 +4912,14 @@ function watchedSwitch.subscribe(active)
         or painted and painted.readyItem and routeStatus=="routed" and scopeTurnIn and selectionSource=="turn-in")
     -- Reconcile on publication, including routes completed by the poll.
     -- Stormwind's existing listener owns the event while it is active.
-    local poi=not not (active and not swNotice.active and routeStatus=="routed"
-        and painted and not painted.readyItem and currentPath and currentPath.current71542Graph
-        and (selectionSource=="selected" and not scopeTurnIn or selectionSource=="turn-in" and scopeTurnIn)
-        and not (scopeGuide or scopeWaypoint or exteriorWake))
+    -- A POI update can be the only signal between two objectives,
+    -- including when arrival has already retired both painters.
+    local dry=routeStatus=="routed" and painted and not painted.readyItem and currentPath and currentPath.current71542Graph
+    local endpoint=routeStatus=="arrival" and arrival and arrival.current71542Graph and arrival.quest==scopeQuest
+    local poi=not not (active and not swNotice.active and not (scopeGuide or scopeWaypoint or exteriorWake)
+        and (not scopeTurnIn and (dry or endpoint)
+            and (selectionSource=="selected" or selectionSource=="watched" or selectionSource=="hud")
+            or dry and selectionSource=="turn-in" and scopeTurnIn))
     if poi~=watchedSwitch.poi then
         watchedSwitch.poi=poi
         if not swNotice.active then call(poi and observer.RegisterEvent or observer.UnregisterEvent,observer,"QUEST_POI_UPDATE") end
@@ -6244,7 +6248,8 @@ function AT.InitQuestRoute()
                 or event=="SUPER_TRACKING_PATH_UPDATED" and selectionSource~="nearby" and ordinary(id) and id==nil)
             and (routeStatus=="routed" and painted or routeStatus=="arrival" and arrival and arrival.current71542Graph)
             and not (scopeWaypoint or scopeGuide or exteriorWake or refreshing)
-            and (not scopeTurnIn and (selectionSource=="selected" or selectionSource=="watched" or selectionSource=="nearby")
+            and (not scopeTurnIn and (selectionSource=="selected" or selectionSource=="watched" or selectionSource=="nearby"
+                or selectionSource=="hud" and watchedSwitch.poi and event~="SUPER_TRACKING_PATH_UPDATED")
                 or scopeTurnIn and selectionSource=="turn-in" and watchedSwitch.poi)) then return end
         if not selectedTaxiEvents.recheck then
             selectedTaxiEvents.recheck=call(AT.CaptureDryObjectiveChange,scopeQuest,selectionSource)

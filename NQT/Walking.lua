@@ -3314,12 +3314,14 @@ end
 function AT.CaptureDryObjectiveChange(quest,source)
     local saved,c=lastPublished,candidateCache
     local ready=source=="turn-in"
+    local manual=source=="hud" and AT.GetQuestHUDManualFocus
     if not (saved and saved.quest==quest and saved.turnIn==ready and saved.road==false
         and saved.path.current71542Graph==true
         and c and c.quest==quest and c.map==saved.map and c.key==saved.key
         and c.turnIn==ready and not (c.stale or c.liveUnit) and #c.points==1 and #c.backups==0
         and exactDryRetryGoal(c.points[1],saved.target)
-        and (ready or source=="selected" or source=="watched" or source=="nearby" and c.autoAuthority)
+        and (ready or source=="selected" or source=="watched" or source=="nearby" and c.autoAuthority
+            or manual and saved.map==saved.target.map)
         and clean(OpenMap) and OpenMap==nil and clean(OpenMapAPI) and OpenMapAPI==nil
         and clean(MapWiseAPI) and MapWiseAPI==nil) then return end
     local log,maps,stock=C_QuestLog,C_Map,C_SuperTrack
@@ -3344,6 +3346,27 @@ function AT.CaptureDryObjectiveChange(quest,source)
     local resolve=AT.GetFocusedQuestRouteTargets
     local pins=ready and log.GetQuestsOnMap
     local index,info=log.GetLogIndexForQuestID,log.GetInfo
+    -- A manual HUD or map click can own the walk without Blizzard
+    -- super-tracking it. Require the same active, visible log entry.
+    local slot=manual and safe(index,quest)
+    if manual then
+        local focus=safe(manual)
+        if not (finite(focus) and focus==quest and finite(slot) and slot>0 and slot%1==0) then return end
+    end
+    local function heldManual()
+        if not manual then return true end
+        local focus,atSlot=safe(manual),safe(index,quest)
+        local held,failed=safe(log.IsOnQuest,quest),safe(log.IsFailed,quest)
+        local done,turn=safe(log.IsComplete,quest),safe(log.ReadyForTurnIn,quest)
+        if not (rawequal(manual,AT.GetQuestHUDManualFocus) and finite(focus) and focus==quest
+            and rawequal(index,log.GetLogIndexForQuestID) and rawequal(info,log.GetInfo)
+            and finite(atSlot) and atSlot==slot and clean(held) and held==true and clean(failed) and failed==false
+            and clean(done) and done==false and clean(turn) and turn==false
+            and (saved.faction==1 or saved.faction==2) and walkingFaction(saved.api)==saved.faction) then return false end
+        local row=safe(info,slot)
+        return clean(row) and type(row)=="table" and finite(row.questID) and row.questID==quest
+            and clean(row.isHidden) and row.isHidden==false and clean(row.isHeader) and row.isHeader==false
+    end
     -- The generic waypoint may only hint at an exit. Require an exact,
     -- unique ready POI and the normal resolver's independent agreement.
     -- An old chart still claiming a receiver vetoes a cross-chart change.
@@ -3383,7 +3406,7 @@ function AT.CaptureDryObjectiveChange(quest,source)
     return function()
         local now=time()
         local function current()
-            return lastPublished==saved and candidateCache==c and epoch==nativePinPlacementRevision
+            return heldManual() and lastPublished==saved and candidateCache==c and epoch==nativePinPlacementRevision
                 and owner and db and rawequal(owner,AT.char) and rawequal(db,AT.db)
                 and rawequal(log,C_QuestLog) and rawequal(maps,C_Map) and rawequal(stock,C_SuperTrack)
                 and rawequal(scoped,log.GetNextWaypointForMap) and rawequal(general,log.GetNextWaypoint)
