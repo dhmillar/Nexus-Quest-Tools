@@ -441,3 +441,33 @@ NQT.ForeverTaxiTimerSamples = { ["71542"] = {
     ["7>16"] = { seconds = 113, rides = 1, low = 113, high = 113, pooled = true },
     ["7>6>2"] = { seconds = 260, rides = 1, low = 260, high = 260, pooled = true },
 } }
+
+
+-- 71619 current taxi topology: Wago TaxiNodes, TaxiPath, TaxiPathNode
+-- exports byte-identical to 71542; SHA256 respectively
+-- 4360793e0edfbb8de62d12d87a69260b6a1bc6314b1e506b141c33e8802d8249
+-- 3e5c18b53621ca7cd2618447e12498874e6aba7aa7f1f6bfda9a7977979da179
+-- b0c6a777dbd934bf299c41feda0ed0a3f4845bbf58b373115724e6c6abb585c8.
+-- All 291 archived directed nominal leg estimates match unique current
+-- TaxiPath edges and >=2 native path points. The duplicate 84>85 IDs
+-- 494/10552 have byte-identical directed geometry, flags and cost. This is topology evidence,
+-- not a measured 71619 ETA or proof of unchanged player speed.
+-- Retain prior MIT Flight Countdown source attribution above; normal
+-- speed estimates are still gated by the exact selected native itinerary.
+NQT.ForeverTaxiLegEstimates["71619"] = NQT.ForeverTaxiLegEstimates["71542"]
+
+-- Timer-only current completed arrivals; no pooled travel-route admission.
+-- Efficient Games (https://efficient.games), CC BY 4.0,
+-- https://github.com/JIVESCORP/eg-link-output-wowf/blob/main/data/wowf/1.60.1.71619/flights.json
+-- Git blob f11ed5a44de8e947d965a75c8358a337f00b0a6c,
+-- SHA256 575206967ed8b2701b403d315b9cdc668ee09dd5f97b72cf67aea3697ef66d89, Dec23 2026.
+-- Each itinerary has an arrived sample at the exact final TaxiNodes world
+-- within .1 yard. Other observed routes supply no completed duration.
+-- Rider faction/speed not known; do not apply a speed multiplier to samples.
+NQT.ForeverTaxiTimerSamples["71619"] = {
+    ["19>2>6>7>14"] = { chain = "19>2>6>7>14", seconds = 650, rides = 1, low = 650, high = 650, pooled = true },
+    ["2>19"] = { chain = "2>19", seconds = 244, rides = 1, low = 244, high = 244, pooled = true },
+    ["2>5>3276"] = { chain = "2>5>3276", seconds = 245, rides = 1, low = 245, high = 245, pooled = true },
+    ["39>32"] = { chain = "39>32", seconds = 154, rides = 1, low = 154, high = 154, pooled = true },
+    ["80>32"] = { chain = "80>32", seconds = 105, rides = 1, low = 105, high = 105, pooled = true },
+}

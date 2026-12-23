@@ -30,7 +30,10 @@ local function faction()
     if v == "Alliance" or v == "Horde" then return v end
 end
 local build = tostring(select(2, GetBuildInfo()))
-local currentBuild = build == "71542" and safe(GetBuildInfo) == "1.60.1"
+-- Both exact current taxi topology builds use the bounded native board
+-- receipt. 71619 topology and timer samples are separately witnessed in
+-- ForeverTaxiMeasured.lua. No older build gets this current proof.
+local currentBuild = (build == "71542" or build == "71619") and safe(GetBuildInfo) == "1.60.1"
 local function speed()
     local legacy = type(Constants) == "table" and Constants.LegacyConsts
     local tree = type(legacy) == "table" and legacy.LEGACY_TREE_ADVENTURE_ID
@@ -317,6 +320,13 @@ local function lookup(tr)
         return tr.observed.seconds, true, tr.observed
     end
     if tr.pooled and minutes(tr.pooled.seconds) then
+        -- Current 71619 pooled samples do not report rider speed. A player
+        -- with a positively read boosted speed gets the independently
+        -- selected nominal legs at that speed instead of pretending the
+        -- sample was a normal-speed ride and scaling it.
+        if build=="71619" and tr.boost==1 and tr.factor and minutes(tr.legEstimate) then
+            return tr.legEstimate*tr.factor,true,nil,"legs"
+        end
         return tr.pooled.seconds, true, tr.pooled
     end
     local side = NQT.ForeverTaxiMeasured and NQT.ForeverTaxiMeasured[tr.side]
@@ -571,8 +581,23 @@ local function snapshot(opening,expected)
     if type(list) ~= "table" then return end
     local slots, origin, originName, originSlot, seen = {}, nil, nil, nil, {}
     local nodesSeen, duplicateNode = {}, false
-    if #list > 512 then return end
+    local size=#list
+    if size > 512 then return end
+    if currentBuild then
+        -- Native GetAllTaxiNodes is a bounded array. ipairs alone can
+        -- silently hide a contradictory duplicate after a sparse gap.
+        local count=0
+        for k in pairs(list) do
+            count=count+1
+            if count>size or not id(k) or k>size then return end
+        end
+        if count~=size then return end
+    end
     for _, raw in ipairs(list) do
+        -- An ordinary outer table may contain unreadable native entries.
+        -- Never index a secret nested row; do not treat it as a cold board
+        -- or reuse earlier itinerary evidence on its behalf.
+        if type(issecretvalue)=="function" and issecretvalue(raw) then return end
         if type(raw) == "table" and id(raw.slotIndex) and raw.slotIndex <= 512 and id(raw.nodeID)
             and type(raw.name) == "string"
             and not (type(issecretvalue) == "function" and issecretvalue(raw.name))
@@ -592,7 +617,7 @@ local function snapshot(opening,expected)
                 if origin then return end
                 origin, originName, originSlot = raw.nodeID, raw.name, slot
             end
-        end
+        elseif currentBuild then return end
     end
     if not origin then return end
     if currentBuild and next(list)==1 and next(list,1)==nil

@@ -51,6 +51,41 @@ local function buildEpoch()
     local _,build=safe(GetBuildInfo)
     if ordinary(build) and (type(build)=="string" or num(build)) then return tostring(build) end
 end
+-- Current native boards are arrays. A truncated or ambiguous capture is
+-- not a new observation of which routes are no longer reachable.
+local function checkedNativeBoard()
+    local build=buildEpoch()
+    return (build=="71542" or build=="71619") and safe(GetBuildInfo)=="1.60.1"
+end
+local function boardArray(rows,state,map)
+    if not ordinary(rows) or type(rows)~="table" then return false end
+    local size,count=#rows,0
+    if size>1024 then return false end
+    for k in pairs(rows) do
+        count=count+1
+        if count>size or not positiveID(k) or k>size then return false end
+    end
+    if count~=size then return false end
+    local ids,slots,current={},{},0
+    for _,row in ipairs(rows) do
+        if not ordinary(row) or type(row)~="table" then return false end
+        local id,slot,kind=field(row,"nodeID"),field(row,"slotIndex"),field(row,"state")
+        local transition=field(row,"isMapLayerTransition")
+        if not positiveID(id) or ids[id] or not num(kind)
+            or kind~=state.Current and kind~=state.Reachable and kind~=state.Unreachable
+            or type(transition)~="boolean" then return false end
+        ids[id]=true
+        if positiveID(slot) then
+            if slots[slot] then return false end
+            slots[slot]=true
+        end
+        if kind==state.Current then
+            current=current+1
+            if current>1 or not location(map,row) then return false end
+        elseif kind==state.Reachable and transition==false and not location(map,row) then return false end
+    end
+    return true
+end
 local function evidence(write)
     local build=buildEpoch()
     if not build or not AT.char then
@@ -380,12 +415,20 @@ local function capture(openedAt,probe)
     if not x then return false end
     local origin={map=map,x=x,y=y}
     local result,visited,secondary=nil,{},nil
+    local checked=checkedNativeBoard()
     -- The native API projects onto the map queried. Check current zone then
     -- parent maps so a map-wide flight list can expose inter-zone destinations.
     for _=1,6 do
         if not positiveID(map) or visited[map] then break end
         visited[map]=true
-        local rows=safe(C_TaxiMap and C_TaxiMap.GetAllTaxiNodes,map)
+        local rows
+        if checked then
+            local reader=C_TaxiMap and C_TaxiMap.GetAllTaxiNodes
+            if not ordinary(reader) or type(reader)~="function" then return false end
+            local ok,value=pcall(reader,map)
+            if not ok or not ordinary(value) or value~=nil and not boardArray(value,state,map) then return false end
+            rows=value
+        else rows=safe(C_TaxiMap and C_TaxiMap.GetAllTaxiNodes,map) end
         local mapInfo=safe(m.GetMapInfo,map)
         local count,current,currentIsStop,land,contents,distinct=0,nil,false,{},{},{}
         if ordinary(rows) and type(rows)=="table" then
@@ -460,7 +503,14 @@ local function capture(openedAt,probe)
     if n>=MAX_BOARDS and not cache[result.id] then return false end
     -- Replace, don't union: a fresh, explicitly opened map supersedes
     -- its prior availability. No player names or travel history are stored.
-    cache[result.id]={map=result.map,land=result.land}
+    -- A readable single current master is a cold opening, not evidence
+    -- that earlier known landings were removed. Keep the ephemeral live
+    -- board for the existing refresh; ordinary advice remains unconfirmed.
+    local old=cache[result.id]
+    if not (checked and #result.rows==1 and #result.land==0 and old
+        and type(old.land)=="table" and #old.land>0) then
+        cache[result.id]={map=result.map,land=result.land}
+    end
     local known={}
     for _,id in ipairs(result.land) do known[id]=true end
     local alternative=secondary and rememberSecondaryTaxiBoard(result,secondary,origin,state)
@@ -590,7 +640,8 @@ end
 local function taxiSnapshot(map,state,known,originMap,x,y,scout)
     local expected=liveBoard.id
     local rows=safe(C_TaxiMap and C_TaxiMap.GetAllTaxiNodes,map)
-    if not ordinary(rows) or type(rows)~="table" or #rows>1024 then return end
+    if not ordinary(rows) or type(rows)~="table" or #rows>1024
+        or checkedNativeBoard() and not boardArray(rows,state,map) then return end
     local current,currentCount,ids,reverse,duplicate,slotConflict=nil,0,{},{},{},{}
     local cleanMissing=true
     for _,row in ipairs(rows) do
