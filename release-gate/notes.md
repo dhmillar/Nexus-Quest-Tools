@@ -1,1 +1,1 @@
-Recover verified walk geometry on both maps after lateral detours beyond the existing near-leg tolerance. Preserve ownership, terrain and floor guards; use only the existing solver and forward recovery window. No in-game test.
+Refresh automatic solo Journey confirmed remote pickup choices with unrelated held quests and supported pace settings. Revalidate bounded log identity only for positive changes, preserve manual selections and uncertain offer evidence. No client test.
