@@ -1,39 +1,54 @@
-diff --git a/NQT/ForeverTownPins.lua b/NQT/ForeverTownPins.lua
---- a/NQT/ForeverTownPins.lua
-+++ b/NQT/ForeverTownPins.lua
-@@ -8935,11 +8935,11 @@
-  {map=1437,id=8305,name="Kixxle",role="vendor",x=0.502,y=0.3786,faction=0,group="Alchemy Supplies"},
-  {map=1438,id=3589,name="Keina",role="repair",x=0.5933,y=0.4113,faction=1},
-  {map=1438,id=3589,name="Keina",role="vendor",x=0.5933,y=0.4113,faction=1},
-- {map=1438,id=3596,name="Ayanna Everstride",role="class",x=0.5862,y=0.4048,faction=1},
-+ {map=1438,id=3596,name="Ayanna Everstride",role="class",x=0.5862,y=0.4048,faction=1,group="Hunter"},
-  {map=1438,id=3600,name="Laurna Morninglight",role="class",x=0.5555,y=0.5676,faction=1,group="Priest"},
-  {map=1438,id=3601,name="Dazalar",role="class",x=0.5667,y=0.5945,faction=1,group="Hunter"},
-- {map=1438,id=3603,name="킨드라 카인드위스퍼",role="profession",x=0.5763,y=0.6066,faction=1},
-- {map=1438,id=3604,name="말로른 블레이드리프",role="profession",x=0.5769,y=0.6073,faction=1},
-+ {map=1438,id=3603,name="킨드라 카인드위스퍼",nameEN="Cyndra Kindwhisper",role="profession",x=0.5763,y=0.6066,faction=1,group="Alchemy"},
-+ {map=1438,id=3604,name="말로른 블레이드리프",nameEN="Malorne Bladeleaf",role="profession",x=0.5769,y=0.6073,faction=1,group="Herbalism"},
-  {map=1438,id=3605,name="Nadyia Maneweaver",role="profession",x=0.4183,y=0.4951,faction=1,group="Leatherworking"},
-  {map=1438,id=3605,name="Nadyia Maneweaver",role="vendor",x=0.4183,y=0.4951,faction=1},
-  {map=1438,id=3608,name="Aldia",role="general",x=0.5545,y=0.5722,faction=1},
-@@ -8961,7 +8961,7 @@
-  {map=1438,id=10051,name="Seriadne",role="stable",x=0.5668,y=0.5964,faction=1},
-  {map=1438,id=10118,name="Nessa Shadowsong",role="vendor",x=0.5631,y=0.9243,faction=1,group="Fishing Supplies"},
-  {map=1438,id=142109,name="Mailbox",role="mailbox",x=0.5605,y=0.5841,faction=0,object=true},
-- {map=1438,id=267333,name="Terunne Bearshaper",role="profession",x=0.5939,y=0.387,faction=1},
-+ {map=1438,id=267333,name="Terunne Bearshaper",role="profession",x=0.5939,y=0.387,faction=1,group="Skinning"},
-  {map=1438,id=267333,name="Terunne Bearshaper",role="vendor",x=0.5939,y=0.387,faction=1},
-  {map=1439,id=3702,name="Alanndarian Nightsong",role="pet",x=0.3769,y=0.4072,faction=1},
-  {map=1439,id=3841,name="Caylais Moonfeather",role="flight",x=0.3641,y=0.4552,faction=1},
-@@ -9617,7 +9617,7 @@
-  {map=2521,id=257421,name="Tephri Thriceforged",role="vendor",x=0.4474,y=0.4423,faction=0,group="Weapons"},
-  {map=2521,id=257422,name="Railee Thriceforged",role="repair",x=0.5897,y=0.7539,faction=0},
-  {map=2521,id=257422,name="Railee Thriceforged",role="vendor",x=0.5897,y=0.7539,faction=0,group="Weapons"},
-- {map=2521,id=265756,name="Genn Fairweather",role="class",x=0.5381,y=0.8132,faction=0},
-+ -- Genn has a distinct riding entry and stable service; he has no proven class specialty.
-  {map=2521,id=265756,name="Genn Fairweather",role="repair",x=0.5381,y=0.8132,faction=0},
-  {map=2521,id=265756,name="Genn Fairweather",role="riding",x=0.5381,y=0.8132,faction=0},
-  {map=2521,id=265756,name="Genn Fairweather",role="vendor",x=0.5381,y=0.8132,faction=0},
+diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -21583,7 +21583,24 @@
+             self.levelingColdAttempt=s
+             return -- changed context is owned by the normal native event
+         end
+-        self.levelingColdAttempt=s
++        -- A census can encounter one transient unreadable or stale player
++        -- read after the first coherent poll. Do not permanently strand
++        -- this cold result when the validated census declines to replace it.
++        -- Retry only this same snapshot, after the existing visible probe
++        -- delay, with at most three full reads and all normal scope guards.
++        local retry=self.levelingColdRetry
++        if not retry or retry.snapshot~=s then
++            retry={snapshot=s,guid=guid,faction=faction,map=raw,level=live,
++                scope=scope or view:GetLevelingColdScope(),attempts=0,delay=0}
++            self.levelingColdRetry=retry
++        elseif retry.guid~=guid or retry.faction~=faction or retry.map~=raw or retry.level~=live
++            or retry.scope~=(scope or view:GetLevelingColdScope()) then
++            self.levelingColdAttempt=s
++            return -- a different owner/location/view must use its own census
++        end
++        if retry.delay>0 then retry.delay=retry.delay-1;return end
++        retry.attempts=retry.attempts+1
++        if retry.attempts>=3 then self.levelingColdAttempt=s end
+         local function unchanged(result)
+             local stamp=result.levelingOfferIdentity
+             return self.result==s and not self:HasQueuedGuideCensus() and not result.awaitingPlayer
+@@ -21594,10 +21611,11 @@
+         end
+         if self:RefreshJourneyEvidence(live,{owner=AT.char,guid=guid,faction=faction,rawMapID=raw},
+             pending and unchanged or nil) then
+-            self.levelingColdAttempt=nil
++            self.levelingColdAttempt,self.levelingColdRetry=nil,nil
+             render()
+             return true
+         end
++        retry.delay=2
+         return
+     end
+     local stamp=s.levelingOfferIdentity
+@@ -23765,7 +23783,7 @@
+         if w.result then w.result.levelingOpenDungeonMenus=nil end
+         AT.SetLevelGuideIntroMenu(false)
+         w.RefreshSuntaraRecovery()
+-        w.levelingProbe,w.levelingColdAttempt=nil,nil
++        w.levelingProbe,w.levelingColdAttempt,w.levelingColdRetry=nil,nil,nil
+         w.dalaranBrowseAccess=nil
+         local who=safe(UnitGUID,"player")
+         local section=w.sectionNav.current
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -41,46 +56,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2203
-+## Version: 1.5.2204
+-## Version: 1.5.2204
++## Version: 1.5.2205
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/TownServices.lua b/NQT/TownServices.lua
---- a/NQT/TownServices.lua
-+++ b/NQT/TownServices.lua
-@@ -156,7 +156,8 @@
-     local locale=call(GetLocale)
-     local vendors=v=="1.60.1" and b==71346 and (locale=="enUS" or locale=="enGB") and exactVendorWindows71346
-     for _,r in ipairs(AT.TownServiceData or {}) do
--        if r.id and not r.object and displayName(r.name) then exactNames[r.id]=r.name end
-+        local name=displayName(r.name) or displayName(r.nameEN)
-+        if r.id and not r.object and name then exactNames[r.id]=name end
-     end
-     local function add(map,id,name,role,x,y,faction,group,capital,shop,trainerBuild,repairBuild,merchantBuild,publishedRecord)
-         if not byRole[role] or not point(map,x,y) then return end
-@@ -196,7 +197,7 @@
-         local m=byMap[map] or {};byMap[map]=m;m[#m+1]=row
-     end
-     for _,r in ipairs(AT.TownServiceData or {}) do
--        add(r.map,r.id,r.name,r.role,r.x,r.y,r.faction,r.group,r.city,r.shop,nil,nil,nil,not r.object)
-+        add(r.map,r.id,displayName(r.name) or displayName(r.nameEN),r.role,r.x,r.y,r.faction,r.group,r.city,r.shop,nil,nil,nil,not r.object)
-     end
-     for id,r in pairs(verifiedNative or {}) do
-         add(r[5],id,r[1],r[2],r[6],r[7],r[4],r[3],nil,nil,b)
-@@ -802,8 +803,13 @@
-             -- before rebinding a shared row to another specialty.
-             if icon.SetTexCoord then icon:SetTexCoord(0,1,0,1) end
-             local info=atlas and call(C_Texture and C_Texture.GetAtlasInfo,atlas)
--            local applied=type(info)=="table" and type(icon.SetAtlas)=="function"
--                and pcall(icon.SetAtlas,icon,atlas,false)
-+            local applied
-+            if type(info)=="table" and type(icon.SetAtlas)=="function" then
-+                local ok,result=pcall(icon.SetAtlas,icon,atlas,false)
-+                -- Some surface implementations explicitly reject an atlas
-+                -- without throwing. A normal void return is still success.
-+                applied=ok and plain(result) and result~=false
-+            end
-             if not applied then
-                 if icon.SetTexCoord then icon:SetTexCoord(0,1,0,1) end
-                 icon:SetTexture("Interface\\Icons\\"..art)
