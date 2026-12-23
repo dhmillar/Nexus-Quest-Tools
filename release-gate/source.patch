@@ -1,3 +1,180 @@
+diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -6710,7 +6710,7 @@
+             elseif excluded then result.alternativeCount=result.alternativeCount+1
+                 result.excludedCount=result.excludedCount+1
+                 kind="alternative"
+-            elseif valid and (state=="failed" or e.blocked[id]) then result.excludedCount=result.excludedCount+1;kind="excluded"
++            elseif valid and (state=="failed" or state=="unavailable" or e.blocked[id]) then result.excludedCount=result.excludedCount+1;kind="excluded"
+             elseif not valid then result.unknownCount=result.unknownCount+1
+             elseif result.capped then result.excludedCount=result.excludedCount+1;kind="excluded"
+             else
+diff --git a/NQT/LevelGuideDungeonQuestDetail.lua b/NQT/LevelGuideDungeonQuestDetail.lua
+--- a/NQT/LevelGuideDungeonQuestDetail.lua
++++ b/NQT/LevelGuideDungeonQuestDetail.lua
+@@ -17,7 +17,7 @@
+     return tostring(floor(n)):reverse():gsub("(%d%d%d)","%1,"):reverse():gsub("^,","")
+ end
+ local stateText={completed="Completed",ready="Ready to turn in",failed="Failed",
+-    in_progress="Accepted · In progress",not_completed="Not completed",unknown="Progress unknown"}
++    in_progress="Accepted · In progress",unavailable="In log · unavailable",not_completed="Not completed",unknown="Progress unknown"}
+ local paths={hard_all="Required",hard_any="One of these",sequence="Recorded order",breadcrumb="Breadcrumb"}
+ local importance={hard_all=1,hard_any=2,sequence=3,breadcrumb=4}
+ local function chart(n) return id(n) and text(get(call(C_Map and C_Map.GetMapInfo,n),"name")) end
+diff --git a/NQT/LevelGuideQuestSearch.lua b/NQT/LevelGuideQuestSearch.lua
+--- a/NQT/LevelGuideQuestSearch.lua
++++ b/NQT/LevelGuideQuestSearch.lua
+@@ -11,6 +11,7 @@
+     completed={"Completed",cold},
+     in_progress={"In progress",{.40,.82,.92,1}},
+     failed={"Failed",{.96,.53,.45,1}},
++    unavailable={"In log · unavailable",{.96,.68,.38,1}},
+     ready={"Ready to turn in",{.58,.89,.65,1}},
+     not_completed={"Not completed",gold},
+     unknown={"Progress unknown",muted},
+@@ -2545,7 +2546,7 @@
+                     and visibleIndex[hit.id]==hit.title then
+                     local native=progress.logged[hit.id]
+                     local saved=tab(self.owner.levelGuideTurnIns)
+-                    if (native=="in_progress" or native=="ready" or native=="failed")
++                    if (native=="in_progress" or native=="ready" or native=="failed" or native=="unavailable")
+                         and progress.completed[hit.id]~=true and not (saved and saved[hit.id]==true) then
+                         phase=native
+                     end
+@@ -2572,7 +2573,8 @@
+                 if held then textAt(r.completedMark,r,width-71,21,63,15,"In log")
+                 else
+                     local caption=mark=="completed" and "- Completed" or mark=="in_progress" and "In log"
+-                        or mark=="ready" and "Turn in" or mark=="failed" and "Failed" or ""
++                        or mark=="ready" and "Turn in" or mark=="failed" and "Failed"
++                        or mark=="unavailable" and "Unavailable" or ""
+                     textAt(r.completedMark,r,width-99,3,91,17,caption)
+                 end
+                 r.completedMark:SetShown(mark~=nil)
+@@ -2953,7 +2955,7 @@
+             elseif logCount then visibleStatus=("%d in log; jump between active branches"):format(logCount)
+             elseif detail then
+                 local held=0
+-                for _,row in ipairs(rows) do if row.state=="ready" or row.state=="in_progress" then held=held+1 end end
++                for _,row in ipairs(rows) do if row.state=="ready" or row.state=="in_progress" or row.state=="unavailable" or row.state=="failed" then held=held+1 end end
+                 visibleStatus=held==0 and "No current step verified" or (held.." in log; no single current step verified")
+             end
+             local coverage=not detail and "Choose a quest in the Search tab."
+@@ -3623,7 +3625,47 @@
+     theme.wheel(left,function(_,d) pane:StepResults(d>0 and -1 or 1) end)
+     theme.wheel(right,function(_,d) pane:StepTree(d>0 and -1 or 1,1) end)
+     theme.wheel(zoneMenu,function(_,d) pane:StepZones(d>0 and -1 or 1) end)
++    -- Only an already visible, previously held catalog row is eligible.
++    -- Rotate through result/chain cards at most once per 1.25 seconds;
++    -- no full log/history query unless its exact new native phase differs.
++    pane:SetScript("OnUpdate",function(self,dt)
++        if not payload(dt,"number") or dt<0 then return end
++        self.phaseProbeElapsed=(self.phaseProbeElapsed or 0)+dt
++        if self.phaseProbeElapsed<1.25 then return end
++        self.phaseProbeElapsed=0
++        if not absolute(self) or self.owner~=AT.char or self.character~=s(invoke(UnitGUID,"player"))
++            or invoke(InCombatLockdown)~=false or zoneMenu:IsShown()
++            or search.HasFocus and search:HasFocus()==true then return end
++        local probe=AT.ReadVisibleQuestSearchHeldPhase
++        if type(probe)~="function" then return end
++        local candidates,seen={},{}
++        local function add(row,snapshot)
++            local id=row and idOf(row.id)
++            local title=row and s(row.title,nil)
++            local catalog=id and tab(AT.ForeverLevelGuideQuests) and tab(AT.ForeverLevelGuideQuests[id])
++            local old=snapshot and tab(snapshot.logged) and snapshot.logged[id]
++            if id and not seen[id] and title and catalog and catalog[9]==title and snapshot and snapshot.owner==self.owner
++                and snapshot.guid==self.character and (old=="in_progress" or old=="ready" or old=="failed" or old=="unavailable") then
++                seen[id]=true;candidates[#candidates+1]={id=id,title=title,snapshot=snapshot,phase=old}
++            end
++        end
++        if self.leftMode=="search" then
++            for _,f in ipairs(rows) do if absolute(f) then add(f.quest,self.resultProgress) end end
++        end
++        for _,f in ipairs(branches) do
++            if absolute(f) and f.row and not f.row.stub then add(f.row,self.treeXPSnapshot) end
++        end
++        if #candidates==0 then self.phaseProbeCursor=0;return end
++        self.phaseProbeCursor=(self.phaseProbeCursor or 0)%#candidates+1
++        local candidate=candidates[self.phaseProbeCursor]
++        local phase=invoke(probe,candidate.id,candidate.title,candidate.snapshot)
++        if phase and phase~=candidate.phase and self.owner==AT.char and self.character==s(invoke(UnitGUID,"player")) then
++            self:InvalidateProgress()
++            self:Refresh(self.owner,self.character,self.guideXPSource)
++        end
++    end)
+     pane:SetScript("OnHide",function()
++        pane.phaseProbeElapsed,pane.phaseProbeCursor=nil,nil
+         pane:HideSearchChainPaidTip()
+         hoveredRecordRow=nil
+         pane.mapFilterReopen=nil
+diff --git a/NQT/LevelGuideQuestSearchData.lua b/NQT/LevelGuideQuestSearchData.lua
+--- a/NQT/LevelGuideQuestSearchData.lua
++++ b/NQT/LevelGuideQuestSearchData.lua
+@@ -1795,7 +1795,8 @@
+                 local done=call(q and q.ReadyForTurnIn,n)
+                 local bit=field(row,"isComplete")
+                 local failed=bit==-1 or field(row,"isFailed")==true or call(q and q.IsFailed,n)==true
+-                active[n]=failed and "failed" or (done==true or done~=false and (bit==true or bit==1)) and "ready" or "in_progress"
++                active[n]=failed and "failed" or call(q and q.IsQuestDisabledForSession,n)==true and "unavailable"
++                    or (done==true or done~=false and (bit==true or bit==1)) and "ready" or "in_progress"
+                 if indexedSearchRows and shownQuests<=total and header==false and hidden==false
+                     and field(row,"isTask")==false and field(row,"questLogIndex")==idx then
+                     -- The exact indexed ID/title may label a failed quest
+@@ -1806,7 +1807,7 @@
+             if keyboard and (n==keyboardFirst or n==keyboardSecond) then
+                 if keyboardID or header~=false or field(row,"isHidden")~=false
+                     or field(row,"isTask")~=false or field(row,"questLogIndex")~=idx
+-                    or field(row,"title")~=keyboardTitle or not active[n] or active[n]=="failed"
++                    or field(row,"title")~=keyboardTitle or not active[n] or active[n]=="failed" or active[n]=="unavailable"
+                     or paid[n]==true or field(field(AT.char,"levelGuideTurnIns"),n)==true then
+                     keyboardAmbiguous=true
+                 else keyboardID=n end
+@@ -2005,6 +2006,35 @@
+         return result
+     end
+ end
++-- One visible held row can prove a changed phase before the stock quest
++-- log emits its update. Never turn unreadable/secret responses into a
++-- recovery. This is a read-only exact indexed witness, not a catalogue scan.
++function AT.ReadVisibleQuestSearchHeldPhase(q,title,snapshot)
++    local owner,guid=AT.char,player()
++    if not (id(q) and caption(title) and type(snapshot)=="table"
++        and snapshot.owner==owner and snapshot.guid==guid and guid
++        and field(snapshot.logged,q) and not field(snapshot.hiddenLogged,q)) then return end
++    local api=C_QuestLog
++    local indexReader,infoReader,heldReader=api and api.GetLogIndexForQuestID,api and api.GetInfo,api and api.IsOnQuest
++    local failedReader,disabledReader,readyReader=api and api.IsFailed,api and api.IsQuestDisabledForSession,api and api.ReadyForTurnIn
++    local index=call(indexReader,q)
++    local row=id(index) and index<=1000 and call(infoReader,index)
++    if not (field(row,"questID")==q and field(row,"title")==title and field(row,"isHeader")==false
++        and field(row,"isHidden")==false and field(row,"isTask")==false
++        and (field(row,"questLogIndex")==nil or field(row,"questLogIndex")==index)
++        and call(heldReader,q)==true) then return end
++    local failed,disabled,ready=call(failedReader,q),call(disabledReader,q),call(readyReader,q)
++    local bit=field(row,"isComplete")
++    local phase
++    if failed==true or bit==-1 or field(row,"isFailed")==true then phase="failed"
++    elseif failed==false and disabled==true then phase="unavailable"
++    elseif failed==false and disabled==false and ready==true then phase="ready"
++    elseif failed==false and disabled==false and ready==false and bit~=true and bit~=1 then phase="in_progress" end
++    if phase and api==C_QuestLog and indexReader==api.GetLogIndexForQuestID and infoReader==api.GetInfo
++        and heldReader==api.IsOnQuest and failedReader==api.IsFailed and disabledReader==api.IsQuestDisabledForSession
++        and readyReader==api.ReadyForTurnIn and owner==AT.char and guid==player() then return phase end
++end
++
+ local function progress(q,s,reopened)
+     if not s then return "unknown" end
+     local active=s.logged[q]
+@@ -2016,6 +2046,7 @@
+     if reopened and held==false then reopened.unheld=(reopened.unheld or 0)+1 end
+     if held==true then
+         if call(api.IsFailed,q)==true then return "failed" end
++        if call(api.IsQuestDisabledForSession,q)==true then return "unavailable" end
+         return call(api.ReadyForTurnIn,q)==true and "ready" or "in_progress"
+     end
+     if s.completed[q] or field(field(s.owner,"levelGuideTurnIns"),q)==true then return "completed" end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -5,95 +182,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2226
-+## Version: 1.5.2227
+-## Version: 1.5.2227
++## Version: 1.5.2228
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Quests.lua b/NQT/Quests.lua
---- a/NQT/Quests.lua
-+++ b/NQT/Quests.lua
-@@ -197,6 +197,13 @@
-     return paid
- end
- 
-+function runtime.questRouteBlocked(id)
-+    -- A failed or session-disabled held quest still belongs to its
-+    -- numbered chain, but cannot own an objective walking destination.
-+    -- Only a positive native answer blocks older/unavailable API readers.
-+    return call(Q and Q.IsFailed,id)==true or call(Q and Q.IsQuestDisabledForSession,id)==true
-+end
-+
- local function orderSlot(anchor,wantDisplay)
-     local ids,closed=orderFamily(anchor)
-     local nextID,routeID,done,active= nil,nil,0,wantDisplay and {} or nil
-@@ -207,7 +214,7 @@
-             nextID=nextID or q
-             if held==true and not AT.IsQuestExcluded(q) then
-                 if active then active[#active+1]=q end
--                if not routeID and not completed(q) then routeID=q end
-+                if not routeID and not completed(q) and not runtime.questRouteBlocked(q) then routeID=q end
-             end
-         end
-     end
-@@ -1601,7 +1608,7 @@
-         end
-     end
-     for id in pairs(ids) do
--        if not AT.IsQuestExcluded(id) then
-+        if not AT.IsQuestExcluded(id) and not runtime.questRouteBlocked(id) then
-             local d,turnIn
-             if completed(id) then
-                 if currentZone and activeQuest(id,ids) then
-@@ -1716,7 +1723,23 @@
-     if order and #order>0 and not AT.char.questOrderPaused and rawequal(runtime.orderOwner,AT.char)
-         and validID(ordered) and not AT.IsQuestExcluded(ordered)
-         and call(Q.IsOnQuest,ordered)==true and not completed(ordered)
--        and AT.GetQuestOrderPosition(ordered) then return ordered,"order" end
-+        and AT.GetQuestOrderPosition(ordered) then
-+        if not runtime.questRouteBlocked(ordered) then return ordered,"order" end
-+        -- The native disabled/failed bit may change before the coalesced
-+        -- quest-log scan. Retire this stale GPS head immediately and read
-+        -- the bounded existing priority families once for the next held
-+        -- eligible destination. Do not renumber, remove, or acquire watches.
-+        local nextHead
-+        for i=1,math.min(#order,ORDER_LIMIT) do
-+            local anchor=order[i]
-+            if validID(anchor) then
-+                local _,candidate=orderSlot(anchor)
-+                if candidate then nextHead=candidate;break end
-+            end
-+        end
-+        runtime.orderNav=nextHead
-+        if nextHead then return nextHead,"order" end
-+    end
-     if AT.db.autoFocus then
-         -- Blizzard can choose a new SuperTrackedQuest automatically after
-         -- an old watch is cleared. That is not a manual cross-zone choice.
-@@ -1725,7 +1748,7 @@
-         local map=call(M and M.GetBestMapForUnit,"player")
-         local area=zoneID(map) or map
-         if autoFocusArea and autoFocusArea==area and focus and not focusFromOrder
--            and not AT.IsQuestExcluded(focus) and call(Q.IsOnQuest,focus)~=false then
-+            and not AT.IsQuestExcluded(focus) and not runtime.questRouteBlocked(focus) and call(Q.IsOnQuest,focus)~=false then
-             if focusTurnIn and focusTurnIn.liveSight then
-                 if call(Q.IsOnQuest,focus)==true and call(Q.ReadyForTurnIn,focus)==true then return focus,"nearby-turn-in" end
-                 return
-@@ -1738,7 +1761,7 @@
-     -- With automatic Nexus Quest tracking off, keep existing stock
-     -- super-tracking behavior. Explicit NQT/HUD/map choices precede both modes.
-     local selected = S and call(S.GetSuperTrackedQuestID)
--    if validID(selected) and not AT.IsQuestExcluded(selected) then
-+    if validID(selected) and not AT.IsQuestExcluded(selected) and not runtime.questRouteBlocked(selected) then
-         if completed(selected) then
-             if selected~=ownedSuper and call(Q.IsOnQuest,selected)==true then return selected,"turn-in" end
-         elseif call(Q.IsOnQuest,selected) ~= false or (C_TaskQuest and call(C_TaskQuest.IsActive,selected) == true) then
-@@ -1749,7 +1772,7 @@
-     -- it is unambiguous which quest the player has asked to track.
-     if call(Q.GetNumQuestWatches)==1 then
-         local id = call(Q.GetQuestIDForQuestWatchIndex,1)
--        if validID(id) and not AT.IsQuestExcluded(id) then
-+        if validID(id) and not AT.IsQuestExcluded(id) and not runtime.questRouteBlocked(id) then
-             local held=call(Q.IsOnQuest,id)
-             local ctx,poiByID,parent,blocked=proximityContext()
-             local zone=not blocked and ctx and zoneID(ctx.id)
