@@ -2061,6 +2061,16 @@ end
 -- signed starter, active offer, current character and all prior checks still apply.
 do
 local evidence={
+    -- Exact current material joins for the older signed field charts.
+    [557]={"Bracers of Binding",30,33,267,"ffffffffffffffff",{{2,3715,4}}}, -- Dalaran ruins in Alterac
+    [580]={"Whiskey Slim's Lost Grog",40,50,33,"ffffffffffffffff",{{2,3900,12}}}, -- Overlook Cliffs, Hinterlands
+    [1069]={"Deepmoss Spider Eggs",15,20,17,"ffffffffffffffff",{{2,5570,15}}}, -- Windshear Crag and Sishir Canyon, Stonetalon
+    [1116]={"Dream Dust in the Swamp",30,36,400,"ffffffffffffffff",{{2,5803,10}}}, -- Swamp of Sorrows
+    [1153]={"A New Ore Sample",25,29,17,"ffffffffffffffff",{{2,5842,1}}}, -- Thousand Needles
+    [2934]={"Undamaged Venom Sac",40,45,47,"ffffffffffffffff",{{2,9322,1}}}, -- Hinterlands, Shadra Alor
+    [4061]={"The Rise of the Machines",52,54,46,"ffffffffffffffff",{{2,11266,10}}}, -- Burning Steppes
+    [4504]={"Super Sticky",48,54,440,"ffffffffffffffff",{{2,11834,12}}}, -- northern Un Goro tar pits
+    [97538]={"Pigments for Paints",20,26,406,"aa2aaaaa4e0ab3b2",{{2,278201,30}}}, -- Mirkfallon Lake, Stonetalon
     [564]={"Costly Menace",30,34,267,"ffffffffffffffff",{{1,2406,8},{1,2407,10}}}, -- Alterac Mountains
     [676]={"The Hammer May Fall",30,32,267,"ffffffffffffffff",{{1,2562,8},{1,2564,10}}}, -- Arathi Highlands
     [450]={"A Recipe For Death",9,15,130,"ffffffffffffffff",{{2,3255,1}}}, -- Pyrewood Village
@@ -2163,7 +2173,8 @@ local function workDestination(q,p,places,localArea,snapshot,materialCounts)
         local version,build=read(GetBuildInfo)
         local chart=read(C_Map and C_Map.GetMapInfo,r[2])
         legacyCarried=version=="1.60.1" and ordinary(build)
-            and (tonumber(build)==71139 or tonumber(build)==71309 or tonumber(build)==71346)
+            and (tonumber(build)==71139 or tonumber(build)==71309 or tonumber(build)==71346
+                or AT.HasCurrentLevelingWorkAreaEvidence(q,snapshot))
             and type(chart)=="table" and ordinary(chart.mapType) and chart.mapType==3
     end
     local needsTravel,unreadableBags=false,false
