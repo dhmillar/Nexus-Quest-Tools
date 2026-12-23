@@ -1,140 +1,55 @@
-diff --git a/NQT/LevelGuideQuestSearch.lua b/NQT/LevelGuideQuestSearch.lua
---- a/NQT/LevelGuideQuestSearch.lua
-+++ b/NQT/LevelGuideQuestSearch.lua
-@@ -1129,6 +1129,11 @@
-         local outcome,confirmation=invoke(AT.PinLevelGuideQuestSearchGiver,pane.selected,pane.giverChoice,
-             pane.owner,pane.character,pane.giverConfirm)
-         pane.giverOutcome,pane.giverConfirm=outcome or "unavailable",confirmation
-+        if outcome=="stale" and pane.giverData and pane.giverData.currentRecordedContact then
-+            -- A failed click may never write a new point. Replace the stale
-+            -- marker with the newly observed choice or passive evidence.
-+            pane:LoadGiver()
-+        end
-         pane:PaintGiver()
-     end)
-     local cancelPin=command(giverView,"Cancel",function(self)
-@@ -1735,7 +1740,9 @@
-         local data=p.giverData
-         if absolute(giverView) and p.leftMode=="map" and p.giverQuest==p.selected and p.treeQuest==p.selected
-             and not p.giverChoice and not p.giverConfirm and group and #p.giverCharts==1 and #group.options==0
--            and not (group.objectPreview or group.npcOfferPreview)
-+            and not group.objectPreview and (not group.npcOfferPreview or data and data.currentRecordedContact
-+                and group.npcOfferPreview.currentRecordedOffer and group.npcOfferPreview.actor==data.currentRecordedContact.actor
-+                and group.npcOfferPreview.quest==p.selected)
-             and data and data.reason=="missing" and data.nativePOIWitness and data.previewMap==group.map then
-             return data,group
-         end
-@@ -1789,7 +1796,17 @@
-             hideTip(pin);hideTip(cancelPin)
-             group.options[1],data.options[1],self.giverChoice=nil,nil,nil
-             self.giverConfirm,self.giverOutcome=nil,nil
--            data.reason="currentMapUnconfirmed"
-+            if data.currentRecordedContact then
-+                local contact=tab(invoke(AT.GetCurrentQuestSearchOfferPreview,token.quest))
-+                if contact and contact.map==group.map and contact.actor==data.currentRecordedContact.actor then
-+                    data.reason="missing"
-+                    group.npcOfferPreview,data.npcOfferPreview=contact,contact
-+                else
-+                    data.reason="currentMapUnconfirmed"
-+                end
-+            else
-+                data.reason="currentMapUnconfirmed"
-+            end
-             self:PaintGiver(group)
-             return
-         end
-@@ -1800,6 +1817,7 @@
-         group.options[1],data.options[1],self.giverChoice=choice,choice,choice
-         data.reason=nil
-         data.recordedMissingContact=nil
-+        if data.currentRecordedContact then group.npcOfferPreview,data.npcOfferPreview=nil,nil end
-         self:PaintGiver(group)
-     end
-     function pane:PaintGiverMap()
-@@ -2003,7 +2021,8 @@
-         local active=groups[self.giverChart or 0]
-         local object=active and active.objectPreview
-         local npc=active and active.npcOfferPreview
--        if (object or npc) and not currentObjectScope(object or npc) then
-+        local current=data and data.currentRecordedContact
-+        if (object or npc or current) and not currentObjectScope(object or npc or current) then
-             self:LoadGiver()
-             groups,data=self.giverCharts or {},self.giverData
-             active=groups[self.giverChart or 0]
-diff --git a/NQT/LevelGuideQuestSearchData.lua b/NQT/LevelGuideQuestSearchData.lua
---- a/NQT/LevelGuideQuestSearchData.lua
-+++ b/NQT/LevelGuideQuestSearchData.lua
-@@ -1237,6 +1237,7 @@
-     return ordered,complete
+diff --git a/NQT/CharacterGear.lua b/NQT/CharacterGear.lua
+--- a/NQT/CharacterGear.lua
++++ b/NQT/CharacterGear.lua
+@@ -878,9 +878,11 @@
  end
- 
-+local currentContactWitness
- local function nativeContactWitness(q,row,side)
-     local w=(AT.ForeverObservedOfferContacts or {})[q]
-     if not w or w[3]~=side or w[5]~=row.title then return end
-@@ -1289,7 +1290,7 @@
- end
- function AT.IsLevelGuideCapturedQuestSearchGiverMissing(q,w,chartID,matches)
-     if not (id(q) and type(w)=="table" and plain(w)
--        and rawequal(w,field(AT.ForeverObservedOfferContacts,q)) and w[2]==chartID
-+        and (rawequal(w,field(AT.ForeverObservedOfferContacts,q)) or currentContactWitness and rawequal(w,currentContactWitness(q))) and w[2]==chartID
-         and completeNativeContactPacket(matches)) then return end
-     local seen,ownedOffer={},false
-     for _,r in ipairs(matches) do
-@@ -1305,7 +1306,7 @@
- end
- function AT.GetLevelGuideCapturedQuestSearchGiver(q,w,chartID,matches)
-     if not (id(q) and type(w)=="table" and plain(w)
--        and rawequal(w,field(AT.ForeverObservedOfferContacts,q)) and w[2]==chartID
-+        and (rawequal(w,field(AT.ForeverObservedOfferContacts,q)) or currentContactWitness and rawequal(w,currentContactWitness(q))) and w[2]==chartID
-         and completeNativeContactPacket(matches)) then return end
-     local native=matchNativeContact(q,w,matches,false)
-     if not native then return end
-@@ -1789,6 +1790,17 @@
- function AT.GetCurrentQuestSearchOfferPreview(q)
-     return currentRecordedContact(q,false,false)
- end
-+local currentContactWitnesses={}
-+currentContactWitness=function(q)
-+    local contact=currentRecordedContact(q,false,true)
-+    if not contact then return end
-+    local w=currentContactWitnesses[q]
-+    if not w then
-+        w={contact.actor,contact.map,contact.side,contact.name,contact.title,71542,contact.x,contact.y}
-+        currentContactWitnesses[q]=w
-+    end
-+    return w,contact
-+end
- -- Only corroborate an independently validated stock native offer point.
- -- No item or uncertain starter enters this path; no historical position
- -- is returned as a route. No Quest Search catalog build on the planner path.
-@@ -1880,16 +1892,25 @@
-         if #data.options==0 then
-             local native
-             local witness=nativeContactWitness(q,row,side)
-+            local current,contact=currentContactWitness(q)
-+            if current and not witness then
-+                witness=current
-+                data.currentRecordedContact=contact
-+                -- The native chart is the only pickup authority. It may
-+                -- differ from a quest's catalogue category.
-+                data.previewMap,data.previewName=contact.map,contact.area
-+            end
-             if witness and (not capturedWitness or rawequal(witness,capturedWitness)) then
-                 local matches=call(C_QuestLog and C_QuestLog.GetQuestsOnMap,witness[2])
--                if not capturedWitness or completeNativeContactPacket(matches) then
-+                if not (capturedWitness or current==witness) or completeNativeContactPacket(matches) then
-                     native,noCurrentOffer=matchNativeContact(q,witness,matches,(includeObject==true or includeRecordedContact==true)
-                         and recordedMissingSearchContacts[q]~=nil)
+ -- A native inventory tooltip can return no rows while slot data loads.
+ -- A *returned nil*, not an error/protected/stale packet, permits one
+--- alternate read of the exact current equipped weapon link.
+-local function typedEmptyWeaponLink(token,slot,link,id)
+-    if not (token=="MainHandSlot" or token=="SecondaryHandSlot" or token=="RangedSlot")
++-- alternate read of the exact current equipped item link. Restrict
++-- to the same proven ordinary armor and weapon targets as the primary
++-- structured tooltip; a nil inventory packet alone proves nothing.
++local function typedEmptyEquipmentLink(token,slot,link,id)
++    if not (armorTargets[token] or token=="MainHandSlot" or token=="SecondaryHandSlot" or token=="RangedSlot")
+         or not empty71542Payload(link) then return end
+     if safe(GetInventoryItemLink,"player",slot)~=link then return end
+     local info=safe(C_TooltipInfo and C_TooltipInfo.GetHyperlink,link)
+@@ -1128,11 +1130,12 @@
+                 elseif not label and proof and not tooltipUncertain and (not noItemLevel or not gems) then
+                     label,oneHand=current71542Enchant(token,link,id,proof,noItemLevel==true)
+                     missing=label and true or nil
+-                    -- New unbadged warnings are for the normal paper doll only.
+-                    -- Do not displace an existing socket note or verified hand.
++                    -- The exact identity/typed tooltip proved the warning;
++                    -- the independent badge is still unavailable. Do not
++                    -- displace an existing socket note or verified hand.
+                     noLevelWarning=noItemLevel==true and missing==true
+                 elseif not label and capture and inventoryNoResult and not tooltipUncertain then
+-                    label,oneHand=typedEmptyWeaponLink(token,slot,link,id)
++                    label,oneHand=typedEmptyEquipmentLink(token,slot,link,id)
+                     missing=label and true or nil
+                     noLevelWarning=noItemLevel==true and missing==true
                  end
-                 if native then
-                     offer(native,"current")
-+                    if current==witness and #data.options==1 then data.options[1].capturedWitness=witness end
-                     if includeObject==true and #data.options==1 and data.previewMap==witness[2] then data.nativePOIWitness=witness end
--                elseif includeObject==true and noCurrentOffer==true and data.previewMap==witness[2] then data.nativePOIWitness=witness end
-+                elseif includeObject==true and (noCurrentOffer==true or current==witness) and data.previewMap==witness[2] then data.nativePOIWitness=witness end
+@@ -1187,12 +1190,12 @@
+                     missing=missing,peer=peer,peerRect=peer and geometry.SecondaryHandSlot}
              end
-         end
+             ui.badge:SetShown(not not badge);ui.value:SetShown(not not badge)
+-            -- Cache a proved weapon warning even when its independent iLvl
+-            -- badge did not resolve. Combat only reuses the same item's display.
+-            local weapon=token=="MainHandSlot" or token=="SecondaryHandSlot" or token=="RangedSlot"
+-            -- A verified iLvl badge can retain its own unchanged slot in
+-            -- combat even when Show Enchants is disabled.
+-            ui.combatRect=(not ui.noLevelWarning or weapon) and (badge or label or gemText or hands[token])
++            -- A verified missing enchant or scope is no less reliable
++            -- because its unrelated iLvl badge did not resolve. Combat
++            -- only reuses the exact same item, owner and measured layout.
++            -- A verified iLvl badge also retains its unchanged slot when
++            -- Show Enchants is disabled.
++            ui.combatRect=(badge or label or gemText or hands[token])
+                 and (geometry[token] or badge and bounds(button)) or nil
+             ui.frame:Show()
      end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
@@ -143,8 +58,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2259
-+## Version: 1.5.2260
+-## Version: 1.5.2260
++## Version: 1.5.2261
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
