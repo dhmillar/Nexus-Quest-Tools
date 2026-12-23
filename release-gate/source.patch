@@ -1,3 +1,150 @@
+diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -2218,16 +2218,18 @@
+     if hint~=nil then return hint or nil,true end -- a fresh native answer supersedes recorded advice
+     return q.levelingGroupAdvice
+ end
+-function AT.RefreshLevelingForegroundGroupAdvice(snapshot,ranked)
++function AT.RefreshLevelingForegroundGroupAdvice(snapshot,ranked,pulse)
+     local Q=C_QuestLog
+     if not (Q and type(ranked)=="table" and id(snapshot.currentMap)
+         and snapshot.currentPlaceID=="zone:"..snapshot.currentMap
+         and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false) then return end
+-    local seen,changed,total={},false,0
+-    for _,area in ipairs(ranked) do
++    local seen,changed,total,checks={},false,0,{}
++    local capacity=pulse and 40 or 18
++    for rank,area in ipairs(ranked) do
++        if pulse and rank>10 then break end
+         local selected=0
+         for index,row in ipairs(area.rows) do
+-            if index>24 or not row.actionable or selected>=4 or total>=18 then break end
++            if index>24 or not row.actionable or selected>=4 or total>=capacity then break end
+             local src=area.sources[row.id]
+             local q=src and src.quest
+             local catalog=q and AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id]
+@@ -2235,35 +2237,45 @@
+                 and not q.held and not q.locked and not q.lowXP and not q.journeyUnavailable
+                 and row.action=="pick_up" and not (row.xpConfidence=="verified" and row.xp==0)
+                 and id(src.offerMap) and q.journeyOffers and q.journeyOffers[src.offerPlaceID]
+-                and (row.groupAdvice~=nil or catalog and catalog[4]==1) then
++                and (row.groupAdvice~=nil or catalog and catalog[4]==1
++                    or snapshot.levelingForegroundGroupAdvice and snapshot.levelingForegroundGroupAdvice[q.id]~=nil) then
+                 -- The catalog group tag only chooses what to recheck.
+                 -- Keep established advice on partial reads or accepted/paid IDs.
+                 seen[q.id],selected,total=true,selected+1,total+1
+-                if read(Q.IsOnQuest,q.id)==false and read(Q.IsQuestFlaggedCompleted,q.id)==false
+-                    and read(Q.IsQuestDisabledForSession,q.id)==false and read(Q.IsQuestTrivial,q.id)~=true then
+-                    local hint,exact,tag=read(AT.ReadLevelGuideGroupAdvice,q.id)
+-                    local before,fresh=forecastGroupAdvice(q,snapshot)
+-                    local recorded=row.recordedGroup and not fresh
+-                    -- Admit a fresh native Group tag only for an unresolved
+-                    -- live offer in the current exact chart, never in place
+-                    -- of an established size or non-group answer.
+-                    local nativeGroup=hint==true and tag==true and before==nil and not fresh
+-                        and q.levelingGroupAdviceUnresolved==true and snapshot.levelingOfferIdentity
+-                        and snapshot.levelingOfferIdentity.owner==AT.char
+-                        and src.offerMap==snapshot.currentMap and src.offerMap==snapshot.rawPlayerMap
+-                        and src.offerPlaceID==snapshot.currentPlaceID
+-                        and q.journeyOffers[src.offerPlaceID]=="map_offer"
+-                    if (exact==true or recorded and tag==true or nativeGroup) and (recorded or before~=hint) then
+-                        local hints=snapshot.levelingForegroundGroupAdvice
+-                        if not hints then hints={};snapshot.levelingForegroundGroupAdvice=hints end
+-                        hints[q.id]=hint or false
+-                        changed=true
+-                    end
+-                end
+-            end
+-        end
+-        if total>=18 then break end
+-    end
++                checks[#checks+1]={q=q,src=src,row=row}
++            end
++        end
++        if total>=capacity then break end
++    end
++    local count=#checks
++    local limit=pulse and math.min(count,4) or count
++    local first=pulse and (pulse.cursor or 0) or 0
++    for i=1,limit do
++        local candidate=checks[(first+i-1)%count+1]
++        local q,src,row=candidate.q,candidate.src,candidate.row
++        if read(Q.IsOnQuest,q.id)==false and read(Q.IsQuestFlaggedCompleted,q.id)==false
++            and read(Q.IsQuestDisabledForSession,q.id)==false and read(Q.IsQuestTrivial,q.id)~=true then
++            local hint,exact,tag=read(AT.ReadLevelGuideGroupAdvice,q.id)
++            local before,fresh=forecastGroupAdvice(q,snapshot)
++            local recorded=row.recordedGroup and not fresh
++            -- Admit a fresh native Group tag only for an unresolved
++            -- live offer in the current exact chart, never in place
++            -- of an established size or non-group answer.
++            local nativeGroup=hint==true and tag==true and before==nil and not fresh
++                and q.levelingGroupAdviceUnresolved==true and snapshot.levelingOfferIdentity
++                and snapshot.levelingOfferIdentity.owner==AT.char
++                and src.offerMap==snapshot.currentMap and src.offerMap==snapshot.rawPlayerMap
++                and src.offerPlaceID==snapshot.currentPlaceID
++                and q.journeyOffers[src.offerPlaceID]=="map_offer"
++            if (exact==true or recorded and tag==true or nativeGroup) and (recorded or before~=hint) then
++                local hints=snapshot.levelingForegroundGroupAdvice
++                if not hints then hints={};snapshot.levelingForegroundGroupAdvice=hints end
++                hints[q.id]=hint or false
++                changed=true
++            end
++        end
++    end
++    if pulse then pulse.cursor=count>0 and (first+limit)%count or 0 end
+     return changed
+ end
+ -- A few normal Forever quests have no AreaTable category because
+@@ -16483,6 +16495,40 @@
+     function frame:RefreshForecastGroupAdvice(snapshot)
+         if prospectCensus==snapshot then return AT.RefreshLevelingForegroundGroupAdvice(snapshot,prospectRank) end
+     end
++    function frame:RefreshForecastGroupAdvicePulse()
++        local s=w.result
++        local stamp=s and s.levelingOfferIdentity
++        local scope=self:GetLevelingPassiveUnlockTabScope()
++        if not (scope and stamp and prospectCensus==s and stamp.owner==AT.char
++            and not self.dungeonManualOwner and not w:HasQueuedGuideCensus()
++            and read(InCombatLockdown)==false and read(IsInInstance)==false
++            and read(UnitOnTaxi,"player")==false) then
++            self.forecastGroupPulse=nil;return
++        end
++        local t=read(GetTime)
++        if not ordinary(t) or type(t)~="number" or t~=t or t<0 or t>=math.huge then return end
++        local pulse=self.forecastGroupPulse
++        if not pulse or pulse.scope~=scope or pulse.snapshot~=s or t<pulse.at then
++            self.forecastGroupPulse={scope=scope,snapshot=s,at=t};return
++        end
++        if t-pulse.at<3 then return end
++        pulse.at=t
++        if not (stamp.guid==characterKey() and stamp.faction==read(UnitFactionGroup,"player")
++            and stamp.level==s.level and stamp.level==read(AT.GetLiveLevelGuideLevel)
++            and id(stamp.rawMapID) and stamp.rawMapID==s.rawPlayerMap
++            and stamp.rawMapID==read(C_Map and C_Map.GetBestMapForUnit,"player")) then
++            self.forecastGroupPulse=nil;return
++        end
++        -- Read only the existing ranked, confirmed group-offer candidates,
++        -- a rotating maximum of four. Never alter manual party size or
++        -- acquire a new offer; unresolved native reads leave prior advice.
++        if AT.RefreshLevelingForegroundGroupAdvice(s,prospectRank,pulse) then
++            self:InvalidateLevelingPartyProspects()
++            if self.activityCache then self.activityCache.outdoors=nil end
++            w.OnJourneyViewChanged()
++            return true
++        end
++    end
+     function frame:RefreshNearbyPartyPulse()
+         -- Only the visible, automatic comparison owns a passive roster
+         -- read. Manual party sizes, pinned journeys, detailed choices and
+@@ -19221,6 +19267,7 @@
+                     or frame:RefreshRetiredForecastOffers()
+                     or frame:RefreshEnabledForecastOffer()
+                     or frame:RefreshNearbyPartyPulse()
++                    or frame:RefreshForecastGroupAdvicePulse()
+                     or frame:RefreshSettlingLevelingWork() then fieldElapsed=0;return end
+                 if frame:RefreshSettlingMainTurnIn() then return end
+                 if emptyPane and emptyPane:RefreshFinalMarkerApproach() then fieldElapsed=0;return end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -5,223 +152,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2239
-+## Version: 1.5.2240
+-## Version: 1.5.2240
++## Version: 1.5.2241
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Quests.lua b/NQT/Quests.lua
---- a/NQT/Quests.lua
-+++ b/NQT/Quests.lua
-@@ -204,7 +204,7 @@
-     return call(Q and Q.IsFailed,id)==true or call(Q and Q.IsQuestDisabledForSession,id)==true
- end
- 
--local function orderSlot(anchor,wantDisplay)
-+local function orderSlot(anchor,wantDisplay,recovery)
-     local ids,closed=orderFamily(anchor)
-     local nextID,routeID,done,active= nil,nil,0,wantDisplay and {} or nil
-     for _,q in ipairs(ids) do
-@@ -214,7 +214,14 @@
-             nextID=nextID or q
-             if held==true and not AT.IsQuestExcluded(q) then
-                 if active then active[#active+1]=q end
--                if not routeID and not completed(q) and not runtime.questRouteBlocked(q) then routeID=q end
-+                if not routeID then
-+                    if not completed(q) and not runtime.questRouteBlocked(q) then routeID=q
-+                    elseif recovery then recovery[#recovery+1]={id=q,held=true} end
-+                end
-+            elseif recovery and not routeID and not AT.IsQuestExcluded(q) then
-+                -- An earlier unresolved family member may become held
-+                -- before the native event or indexed log settles.
-+                recovery[#recovery+1]={id=q,held=false}
-             end
-         end
-     end
-@@ -551,14 +558,148 @@
-     end
- end
- 
-+-- Retain only IDs that could preempt the current eligible order head.
-+-- This is read-only session evidence; it cannot move a slot, change a
-+-- watch, supertrack a quest, or use another character's order.
-+function runtime.rememberOrderRecovery(order,head,slots)
-+    runtime.orderRecovery=nil
-+    if not order or #order==0 or AT.char.questOrderPaused or Q~=C_QuestLog then return end
-+    local guid,side,now=call(UnitGUID,"player"),runtime.orderSide,call(GetTime)
-+    if not isType(guid,"string") or not guid:match("^Player%-%d+%-%x+$")
-+        or (side~="Alliance" and side~="Horde") or not finite(now) or now<0 then return end
-+    local anchors,known,later,seen={}, {},{},{}
-+    local reached
-+    for i=1,math.min(#order,ORDER_LIMIT) do
-+        local anchor=order[i]
-+        anchors[i]=anchor
-+        local r=not reached and slots[anchor]
-+        if r then
-+            for _,candidate in ipairs(r.probes) do
-+                if not seen[candidate.id] then
-+                    local list=candidate.held and known or later
-+                    list[#list+1]=candidate.id;seen[candidate.id]=true
-+                end
-+            end
-+            if r.route then reached=true end
-+        end
-+    end
-+    local heldCount=#known
-+    local fixed=heldCount<=2 and math.max(1,heldCount) or 1
-+    for _,id in ipairs(later) do known[#known+1]=id end
-+    if #known==0 then return end
-+    runtime.orderRecovery={owner=AT.char,guid=guid,side=side,order=order,anchors=anchors,
-+        head=head,ids=known,at=now,heldCount=heldCount,fixed=fixed,heldCursor=fixed+1,
-+        laterCursor=math.max(heldCount,fixed)+1,rejected={},reader=AT.GetTrackingOrderChain}
-+end
-+
-+function runtime.scanOrderHead(order)
-+    local slots,head={}
-+    for i=1,math.min(#order,ORDER_LIMIT) do
-+        local anchor=order[i]
-+        if validID(anchor) then
-+            local probes={}
-+            local _,route=orderSlot(anchor,false,probes)
-+            slots[anchor]={route=route,probes=probes}
-+            if route then head=route;break end
-+        end
-+    end
-+    return head,slots
-+end
-+
-+function runtime.orderRecoveryCurrent(w,order)
-+    if not (w and w==runtime.orderRecovery and rawequal(order,w.order) and rawequal(AT.char,w.owner)
-+        and not AT.char.questOrderPaused and rawequal(runtime.orderOwner,w.owner)
-+        and w.guid==call(UnitGUID,"player") and w.side==call(UnitFactionGroup,"player")
-+        and w.head==runtime.orderNav and Q==C_QuestLog and rawequal(w.reader,AT.GetTrackingOrderChain)
-+        and #w.anchors==math.min(#order,ORDER_LIMIT)) then return false end
-+    for i,anchor in ipairs(w.anchors) do if order[i]~=anchor then return false end end
-+    return true
-+end
-+
-+function runtime.readOrderRecoveryPhase(q)
-+    local heldReader,readyReader,failedReader,disabledReader=Q.IsOnQuest,Q.ReadyForTurnIn,Q.IsFailed,Q.IsQuestDisabledForSession
-+    local held=call(heldReader,q)
-+    if held~=true then
-+        return false,held==false and Q==C_QuestLog and rawequal(heldReader,Q.IsOnQuest)
-+    end
-+    local ready,failed,disabled=call(readyReader,q),call(failedReader,q),call(disabledReader,q)
-+    local excluded=AT.IsQuestExcluded(q)
-+    local finished=completed(q)
-+    if Q~=C_QuestLog or not rawequal(heldReader,Q.IsOnQuest)
-+        or not rawequal(readyReader,Q.ReadyForTurnIn) or not rawequal(failedReader,Q.IsFailed)
-+        or not rawequal(disabledReader,Q.IsQuestDisabledForSession) then return false,false end
-+    return (ready==false or ready==0) and failed==false and disabled==false and not excluded and not finished,
-+        ready==true or ready==1 or failed==true or disabled==true or excluded or finished
-+end
-+
-+function runtime.recoverOrderHead(order)
-+    local w=runtime.orderRecovery
-+    if not w or w.head~=runtime.orderNav or not rawequal(w.owner,AT.char) or not rawequal(w.order,order) then return end
-+    local now=call(GetTime)
-+    if not finite(now) or now<0 then return end
-+    if now<w.at then w.at=now;return end
-+    if now-w.at<.25 then return end
-+    w.at=now
-+    if not runtime.orderRecoveryCurrent(w,order) then runtime.orderRecovery=nil;return end
-+    -- Preserve the earliest previously blocked candidate and spend the
-+    -- remaining shared four-ID budget on separate held and unresolved
-+    -- rotations. A long unaccepted chain must not starve a blocked
-+    -- visible quest in another numbered slot.
-+    local count=#w.ids
-+    local indices={}
-+    for i=1,math.min(w.fixed,count) do indices[#indices+1]=i end
-+    local heldRemaining=math.max(0,w.heldCount-w.fixed)
-+    local laterFirst=math.max(w.heldCount,w.fixed)+1
-+    local laterCount=math.max(0,count-laterFirst+1)
-+    local heldBudget=math.min(heldRemaining,4-#indices-(laterCount>0 and 1 or 0))
-+    for _=1,heldBudget do
-+        indices[#indices+1]=w.heldCursor
-+        w.heldCursor=w.heldCursor>=w.heldCount and w.fixed+1 or w.heldCursor+1
-+    end
-+    for _=1,math.min(laterCount,4-#indices) do
-+        indices[#indices+1]=w.laterCursor
-+        w.laterCursor=w.laterCursor>=count and laterFirst or w.laterCursor+1
-+    end
-+    local checked={}
-+    for _,index in ipairs(indices) do
-+        local q=w.ids[index]
-+        if q and not checked[q] then
-+            checked[q]=true
-+            local eligible,ended=runtime.readOrderRecoveryPhase(q)
-+            if eligible and not w.rejected[q] and runtime.orderRecoveryCurrent(w,order)
-+                and AT.GetQuestOrderPosition(q) then
-+                local head,slots=runtime.scanOrderHead(order)
-+                if not runtime.orderRecoveryCurrent(w,order) then return end
-+                if head and head~=w.head and runtime.readOrderRecoveryPhase(head)==true
-+                    and runtime.orderRecoveryCurrent(w,order) then
-+                    runtime.orderNav=head
-+                    runtime.rememberOrderRecovery(order,head,slots)
-+                    return true
-+                end
-+                -- A contradictory full read must not create a repeating
-+                -- expensive census. A changed native phase or ordinary
-+                -- order reconciliation clears this one receipt.
-+                w.rejected[q]=true
-+            elseif ended then
-+                w.rejected[q]=nil
-+            end
-+        end
-+    end
-+end
-+
- local function nextOrderedQuest()
-     local order=trackingOrder()
--    if not order then return end
-+    if not order then runtime.orderRecovery=nil;return end
-     local changed,head,numbers
-+    local slots={}
-     for i=math.min(#order,ORDER_LIMIT),1,-1 do
-         local anchor=order[i]
-         local done,active
--        if validID(anchor) then done,active=orderSlot(anchor) end
-+        if validID(anchor) then
-+            local probes={}
-+            done,active=orderSlot(anchor,false,probes)
-+            slots[anchor]={route=active,probes=probes}
-+        end
-         if not validID(anchor) or done then
-             numbers=numbers or rememberOrderNumbers(order)
-             if validID(anchor) then
-@@ -571,6 +712,7 @@
-     if changed then clearUnusedPaid();orderChanged() end
-     if not order[1] then AT.char.questOrderPaused=nil end
-     runtime.orderNav=head
-+    runtime.rememberOrderRecovery(order,head,slots)
-     if not AT.char.questOrderPaused then return head end
- end
- local function getSuper()
-@@ -1719,6 +1861,9 @@
-     local manual=AT.GetQuestHUDManualFocus()
-     if manual then return manual,"hud" end
-     local order = trackingOrder()
-+    if order and #order>0 and not AT.char.questOrderPaused and rawequal(runtime.orderOwner,AT.char) then
-+        runtime.recoverOrderHead(order)
-+    end
-     local ordered=runtime.orderNav
-     if order and #order>0 and not AT.char.questOrderPaused and rawequal(runtime.orderOwner,AT.char)
-         and validID(ordered) and not AT.IsQuestExcluded(ordered)
-@@ -1732,15 +1877,9 @@
-         -- Match the regular orderSlot selection immediately; neither an
-         -- absent/protected held answer nor a bare pin proves progression.
-         if held==true or held==false then
--            local nextHead
--            for i=1,math.min(#order,ORDER_LIMIT) do
--                local anchor=order[i]
--                if validID(anchor) then
--                    local _,candidate=orderSlot(anchor)
--                    if candidate then nextHead=candidate;break end
--                end
--            end
-+            local nextHead,slots=runtime.scanOrderHead(order)
-             runtime.orderNav=nextHead
-+            runtime.rememberOrderRecovery(order,nextHead,slots)
-             if nextHead then return nextHead,"order" end
-         end
-     end
