@@ -2499,7 +2499,10 @@ function AT.MatchLevelGuideMapOfferContact(q,map,x,y,side)
     end
     consider(AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q])
     if not conflict then consider(AT.LevelGuideMoreOffers and AT.LevelGuideMoreOffers[q],true) end
-    if not conflict then return who,entity end
+    if not conflict then
+        if not entity then who,entity=safe(AT.MatchCurrentNativeOfferContact,q,map,x,y,side,false) end
+        return who,entity
+    end
 end
 -- Separate scene evidence for object-starting offers. Original Forever
 -- ObjectTrace questStarts and the packed exact starter records corroborate
@@ -4232,7 +4235,12 @@ function AT.BuildLevelGuide(playerLevel,size)
             end
             local primary=AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q]
             local more=AT.LevelGuideMoreOffers and AT.LevelGuideMoreOffers[q]
-            if not (primary or more) then return false end
+            if not (primary or more) then
+                -- Exact current historical actor only corroborates the
+                -- independently owned stock marker on this chart. Reject
+                -- the opposing contact, never every instance of this quest.
+                return safe(AT.MatchCurrentNativeOfferContact,q,nativeMap,x,y,side,true)~=nil
+            end
             if signedZoneCharts[nativeMap]==nil then signedZoneCharts[nativeMap]=field(mapInfo(nativeMap),"mapType")==3 end
             if not signedZoneCharts[nativeMap] then return false end
             local actor,entity,exact,ambiguous,signed
@@ -4275,6 +4283,10 @@ function AT.BuildLevelGuide(playerLevel,size)
                 if r[4]==0 or r[4]==side then return false end
                 if r[4]==3-side then opposed=true end
             end
+        end
+        if not opposed and not starters and offerPlace.kind=="zone" and offerPlace.map==nativeMap
+            and AT.LevelingCompareOwnedStart(v,nativeMap,offerPlace.map) then
+            opposed=safe(AT.MatchCurrentNativeOfferContact,q,nativeMap,x,y,side,true,name)~=nil
         end
         return opposed==true
     end

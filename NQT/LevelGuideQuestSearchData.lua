@@ -1123,10 +1123,11 @@ local function raceID()
     local ok,_,_,race=pcall(UnitRace,"player")
     return ok and id(race) and race or nil
 end
-local function allows(q,side)
+local function allows(q,side,baseOnly)
     local d=(AT.ForeverLevelGuideQuests or {})[q]
     local mask=caption(field(d,5))
-    local exactSide,exactMask=currentFactionIdentity(build().byID[q])
+    local exactSide,exactMask
+    if not baseOnly then exactSide,exactMask=currentFactionIdentity(build().byID[q]) end
     if exactSide then
         local playerSide=side=="Alliance" and 1 or side=="Horde" and 2 or side
         if playerSide~=1 and playerSide~=2 then return nil end
@@ -1732,20 +1733,20 @@ local currentRecordedOffers={
     [91902]={"A Sealed Crate",256390,"Marcy Baker",1,1433,980,7112,0,0,60,0,"ffffffffffffffff",0},
     [91907]={"A Sealed Crate",256390,"Marcy Baker",1,1433,980,7112,0,0,60,0,"ffffffffffffffff",0},
 }
-function AT.GetCurrentQuestSearchOfferPreview(q)
+local function currentRecordedContact(q,opposing,nativeOnly)
     local r=id(q) and currentRecordedOffers[q]
-    if not r or call(GetLocale)~="enUS" or type(GetBuildInfo)~="function" then return end
+    if not r or nativeOnly and r[13]>0 or call(GetLocale)~="enUS" or type(GetBuildInfo)~="function" then return end
     local ok,version,b=pcall(GetBuildInfo)
     if not (ok and plain(version) and version=="1.60.1" and plain(b) and (b==71542 or b=="71542")) then return end
     local f=call(UnitFactionGroup,"player")
     local side=f=="Alliance" and 1 or f=="Horde" and 2
     local owner,character=player(),AT.char
-    local row=build().byID[q]
+    local row=not nativeOnly and build().byID[q]
     local d=field(AT.ForeverLevelGuideQuests,q)
-    if not (owner and type(character)=="table" and side==r[4] and field(row,"source")=="catalog"
-        and field(row,"title")==r[1] and field(row,"level")==r[10]
+    if not (owner and type(character)=="table" and side and r[4]==(opposing and 3-side or side)
+        and (nativeOnly or field(row,"source")=="catalog" and field(row,"title")==r[1] and field(row,"level")==r[10])
         and field(d,9)==r[1] and field(d,1)==r[9] and field(d,2)==r[10]
-        and field(d,3)==r[11] and field(d,5)==r[12] and allows(q,side)==true) then return end
+        and field(d,3)==r[11] and field(d,5)==r[12] and allows(q,side,nativeOnly)==true) then return end
     local function absent(t,k)
         return plain(t) and type(t)=="table" and plain(t[k]) and t[k]==nil
     end
@@ -1783,7 +1784,24 @@ function AT.GetCurrentQuestSearchOfferPreview(q)
     end
     if player()~=owner or not rawequal(AT.char,character) or call(UnitFactionGroup,"player")~=f then return end
     return {quest=q,title=r[1],actor=r[2],name=r[3],map=map,x=x,y=y,area=area,item=item,
-        owner=owner,character=character,side=side,currentRecordedOffer=true}
+        owner=owner,character=character,side=r[4],currentRecordedOffer=true}
+end
+function AT.GetCurrentQuestSearchOfferPreview(q)
+    return currentRecordedContact(q,false,false)
+end
+-- Only corroborate an independently validated stock native offer point.
+-- No item or uncertain starter enters this path; no historical position
+-- is returned as a route. No Quest Search catalog build on the planner path.
+function AT.MatchCurrentNativeOfferContact(q,map,x,y,side,opposing,actor)
+    if not (id(q) and id(map) and coords(x,y) and x>0 and x<1 and y>0 and y<1
+        and (side==1 or side==2) and (opposing==true or opposing==false)) then return end
+    local contact=currentRecordedContact(q,opposing,true)
+    if not (contact and contact.map==map and contact.side==(opposing and 3-side or side)) then return end
+    local distance=math.abs(x-contact.x)+math.abs(y-contact.y)
+    if actor~=nil then
+        if not (caption(actor)==contact.name and distance<=.006) then return end
+    elseif distance>(opposing and .0015 or .004) then return end
+    return contact.name,contact.actor
 end
 
 function AT.GetLevelGuideQuestSearchGivers(q,includeObject,includeRecordedContact,capturedWitness)
