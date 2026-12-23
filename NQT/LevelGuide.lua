@@ -362,7 +362,99 @@ local function staticCuringCredit(q,kind,credit,amount)
     if q==6124 and credit==12299 then return "Cure sickly deer" end
     if q==6129 and credit==12297 then return "Cure sickly gazelles" end
 end
-local function readObjectives(q,data,held,shopFacts)
+-- A positive, but only partly hydrated, native objective array must not
+-- make a multi-objective quest appear implausibly cheap. This additional
+-- work is an estimate (unread objectives), never native progress or phase.
+function AT.GetLevelGuideMissingTypedWork(q,data,live)
+    local fact=field(AT.ForeverLevelGuideTypedWorkBoth,q)
+    local signed=field(fact,6)
+    local catalog=field(data,10)
+    if type(signed)~="table" or type(catalog)~="table" or #signed~=#catalog
+        or #signed<2 or #signed>10 or type(live)~="table" or not plain(live)
+        or #live<1 or #live>=#signed or data[9]~=fact[1] or data[1]~=fact[2]
+        or data[2]~=fact[3] or data[3]~=fact[4] or data[5]~=fact[5] then return end
+    local version,build=safe(GetBuildInfo)
+    if version~="1.60.1" or not (build==71542 or build=="71542" or build==71619 or build=="71619") then return end
+    local locale=safe(GetLocale)
+    if locale~="enUS" and locale~="enGB" then return end
+    local owner,guid=AT.char,safe(UnitGUID,"player")
+    if type(owner)~="table" or not plain(owner) or not validName(guid) or Q~=C_QuestLog then return end
+    local index,info,owns=Q.GetLogIndexForQuestID,Q.GetInfo,Q.IsOnQuest
+    if safe(owns,q)~=true then return end
+    local i=safe(index,q)
+    local row=positive(i) and i==floor(i) and i<=128 and safe(info,i)
+    local function sameOwner()
+        return owner==AT.char and guid==safe(UnitGUID,"player") and Q==C_QuestLog
+            and index==Q.GetLogIndexForQuestID and info==Q.GetInfo and owns==Q.IsOnQuest
+            and safe(owns,q)==true and safe(index,q)==i
+    end
+    if type(row)~="table" or not plain(row) or field(row,"questID")~=q
+        or field(row,"title")~=fact[1] or field(row,"isHeader")~=false
+        or field(row,"isTask")~=false or field(row,"isHidden")~=false
+        or not plain(row.questLogIndex) or row.questLogIndex~=nil and row.questLogIndex~=i then return end
+    local byType,seenCatalog,seenLive={}, {}, {}
+    for n,r in ipairs(signed) do
+        local k=r[1]..":"..r[2]
+        if byType[k] then return end
+        byType[k]=r
+    end
+    for _,r in ipairs(catalog) do
+        if type(r)~="table" or not plain(r) or not plain(r[1]) or not plain(r[2]) or not plain(r[3]) then return end
+        local k=r[1]..":"..r[2]
+        local match=byType[k]
+        if not match or seenCatalog[k] or match[3]~=r[3] then return end
+        seenCatalog[k]=true
+        -- Special scripted interaction definitions are not omitted combat
+        -- authority. Keep their existing full native/static behavior.
+        if r[1]==1 and (safe(AT.IsScriptedQuestObjective,q,{type="monster",npcID=r[2]})
+            or staticCuringCredit(q,r[1],r[2],r[3]) or healingWork[q] or q==5163) then return end
+    end
+    local count=0
+    for n,o in pairs(live) do
+        if not positive(n) or n~=floor(n) or n>#live or type(o)~="table" or not plain(o) then return end
+        count=count+1
+        for _,k in ipairs({"type","text","objectiveID","objectiveId","npcID","creatureID","monsterID",
+            "itemID","itemId","objectID","objectId","numRequired","numFulfilled","finished"}) do
+            if not plain(o[k]) then return end
+        end
+        local kind=objectiveType(o.type,o.text)
+        if kind==3 or safe(AT.IsScriptedQuestObjective,q,o,o.text) or kind==1 and (o.type~="monster" and o.type~="killcredit")
+            or kind==2 and o.type~="item" then return end
+        local target
+        local keys=kind==1 and {"npcID","creatureID","monsterID","objectID","objectId"}
+            or {"itemID","itemId","objectID","objectId"}
+        for _,k in ipairs(keys) do
+            local v=o[k]
+            if v~=nil then
+                if not positive(v) or v~=floor(v) or target and target~=v then return end
+                target=v
+            end
+        end
+        if not target or kind==1 and (o.itemID~=nil or o.itemId~=nil)
+            or kind==2 and (o.npcID~=nil or o.creatureID~=nil or o.monsterID~=nil) then return end
+        local k=kind..":"..target
+        local match=byType[k]
+        if not match or seenLive[k] or o.numRequired~=match[3]
+            or o.objectiveID~=nil and o.objectiveID~=match[4] or o.objectiveId~=nil and o.objectiveId~=match[4]
+            or not number(o.numFulfilled) or o.numFulfilled~=floor(o.numFulfilled)
+            or type(o.finished)~="boolean" or o.finished~=(o.numFulfilled>=match[3]) then return end
+        local a,b
+        if validName(o.text) then a,b=o.text:match("(%d+)%s*/%s*(%d+)%s*$") end
+        if a and (tonumber(b)~=match[3] or (tonumber(a)>=match[3])~=o.finished) then return end
+        seenLive[k]=true
+    end
+    local fresh=safe(info,i)
+    if count~=#live or not sameOwner() or type(fresh)~="table" or not plain(fresh)
+        or field(fresh,"questID")~=q or field(fresh,"title")~=fact[1]
+        or field(fresh,"isHeader")~=false or field(fresh,"isHidden")~=false or field(fresh,"isTask")~=false
+        or not plain(fresh.questLogIndex) or fresh.questLogIndex~=nil and fresh.questLogIndex~=i then return end
+    local missing={}
+    for _,r in ipairs(catalog) do
+        if not seenLive[r[1]..":"..r[2]] then missing[#missing+1]=r end
+    end
+    if #missing==#signed-count then return missing end
+end
+local function readObjectives(q,data,held,shopFacts,estimateMissing)
     local catalog=data and data[10] or {}
     local db=AT.NQTDB
     local heal=healingWork[q]
@@ -439,7 +531,12 @@ local function readObjectives(q,data,held,shopFacts)
             add(interaction and 3 or kind,interaction and 0 or id or 0,amount,remaining,
                 not interaction and shopItem or nil)
         end
-        return out,live,completeMix and ordinal[1]==#byKind[1] and ordinal[2]==#byKind[2] and ordinal[3]==#byKind[3]
+        local missing=estimateMissing and AT.GetLevelGuideMissingTypedWork(q,data,live)
+        if missing then
+            for _,r in ipairs(missing) do add(r[1],r[2],r[3],r[3]) end
+            completeMix=false
+        end
+        return out,live,completeMix and ordinal[1]==#byKind[1] and ordinal[2]==#byKind[2] and ordinal[3]==#byKind[3],not not missing
     end
     for _,r in ipairs(catalog) do
         local scripted=r[1]==1 and safe(AT.IsScriptedQuestObjective,q,{type="monster",npcID=r[2]})
@@ -1583,7 +1680,8 @@ function AT.ScoreLevelGuideQuest(q,data,level,size,info)
         and db and db.VendorObjectives and db.VendorObjectives[q]
     local stock,shopping=shopFacts and {} or nil,shopFacts and {} or nil
     local shopTypes,shopUnits=0,0
-    local objectives,live,completeMix=readObjectives(q,data,info.held,shopFacts)
+    local objectives,live,completeMix,workEstimateIncomplete=readObjectives(q,data,info.held,shopFacts,
+        info.status=="In log" and info.workEstimateAuthorized==true)
     local splitProgress
     if info.held and info.status=="In log" then splitProgress=splitDungeonProgress(q,data,live) end
     for _,ob in ipairs(objectives) do
@@ -1648,6 +1746,7 @@ function AT.ScoreLevelGuideQuest(q,data,level,size,info)
     if noPayout then relative=0 end
     return {kind=category,remainingKind=remainingKind,work=work,potential=relative,exactXP=apiXP,
         levelingNoPayout=noPayout or nil,
+        workEstimateIncomplete=info.status=="In log" and workEstimateIncomplete or nil,
         lowRate=slowest,lootEvidence=lootEvidence,unknown=unknown>0,kills=kills,items=items,level=qLevel,vendorItems=shopTypes,vendorVisits=visits,
         journeySplitDungeonProgress=splitProgress}
 end
@@ -6266,6 +6365,8 @@ function AT.BuildLevelGuide(playerLevel,size)
                         and validName(namedPoint.catalogActor) and positive(namedPoint.catalogEntity))
                         or q==WATER_POUCH_REPEAT or zeroXPRepeat or (d and d[7]==0)
                     local score=AT.ScoreLevelGuideQuest(q,d,level,size,{held=h~=nil,status=status,level=qLevel,
+                        workEstimateAuthorized=h~=nil and listedQuestIDs[q]==true and not (hiddenQuestIDs[q] or retired[q] or failed
+                            or field(fieldPoints.duplicateListedQuestIDs,q)) and not (pending[q] or blockedStarts[q]),
                         shopMap=(h or liveOffer) and p.kind=="zone" and p.map or nil,shopSide=side,
                         dialogueXP=not h and liveOffer and q==openRewardID and currentArea and rawCurrent
                             and live[q] and live[q][currentArea.id] and openRewardXP or nil,
@@ -21083,6 +21184,7 @@ render=function(reopenArt,searchMapPayout)
             row.icon:SetTexture(q.kind=="kill" and "Interface\\Icons\\INV_Sword_04" or q.kind=="collect" and "Interface\\Icons\\INV_Misc_Bag_10" or GUIDE_BOOK)
             row.name:SetText((q.verifiedLevel and ("[%d] "):format(q.level) or "")..q.name)
             row.detail:SetText((caption[q.kind] or "Quest")..rateLine(q)..
+                (q.workEstimateIncomplete and "  |  Some objective progress unread" or "")..
                 (q.journeyFailed and "  |  Quest failed" or q.waitingForSpace and (q.waitingForSpace=="unknown" and "  |  Quest-log space unknown" or q.waitingForSpace=="batch" and "  |  Later pickup" or "  |  Quest log full") or q.min>result.level and ("  |  Requires level "..q.min) or q.held and q.lowXP and "  |  In log: not an XP recommendation" or not q.fits and "  |  Outside leveling band" or ""))
             local g=q.giver
             local heldTrack=not q.dungeonRepeatCycle and heldTrackState(q) or nil
