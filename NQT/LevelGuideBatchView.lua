@@ -693,7 +693,7 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayo
                 if not sharedReady[q.id] and not moved[q.id] and not (place.kind=="zone"
                     and (remoteTurnIns[q.id] or localTurnIns and localTurnIns[q.id])) then add(q) end
             end
-            if AT.GetLevelGuidePaymentWaits and (place.woolPair or place.silkPair) then
+            if AT.GetLevelGuidePaymentWaits and (place.woolPair or place.silkPair or place.extraClothPayments) then
                 local ready={}
                 for _,q in ipairs(quests) do if q.held and q.status=="Turn in" then ready[q.id]=true end end
                 local waits=AT.GetLevelGuidePaymentWaits(place,function(q)return ready[q] end)
@@ -10880,7 +10880,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
                     end
                     if phase and here and standing then phase=nil end
                     if phase and here and q.held and q.confirmed and not (q.lowXP or q.journeyActiveRepeat or q.levelingPayoutDelay
-                        or q.journeyFailed or q.journeyUnavailable or q.waitingForWool or q.waitingForSilk
+                        or q.journeyFailed or q.journeyUnavailable or q.waitingForWool or q.waitingForSilk or q.waitingForCloth
                         or s.hiddenQuestIDs and s.hiddenQuestIDs[q.id] or s.completed and s.completed[q.id]
                         or AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[q.id])
                         and s.listedQuestIDs and s.listedQuestIDs[q.id] and read(Q and Q.IsOnQuest,q.id)==true
@@ -11043,7 +11043,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
                     local quest=q.id
                     if q.held and q.confirmed and q.fits and q.status=="In log" and q.journeyNativeMap==map
                         and id(q.exactXP) and not (q.lowXP or q.journeyFailed or q.journeyUnavailable or q.journeyActiveRepeat
-                            or q.levelingStandingGate or q.levelingPayoutDelay or q.waitingForSilk or q.waitingForWool
+                            or q.levelingStandingGate or q.levelingPayoutDelay or q.waitingForSilk or q.waitingForWool or q.waitingForCloth
                             or q.journeyLocalObjectiveMap or q.journeySplitDungeonProgress or completionWindow(quest))
                         and s.listedQuestIDs and s.listedQuestIDs[quest]
                         and not (s.hiddenQuestIDs and s.hiddenQuestIDs[quest])
@@ -12279,7 +12279,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 -- it from a remote POI, a recorded lead, or a saved ID alone.
                 state[q]=facts(q,source,w.result,source and source.localAction and source.offer)
             end
-            if AT.GetLevelGuidePaymentWaits and w.result and (w.result.woolPair or w.result.silkPair) then
+            if AT.GetLevelGuidePaymentWaits and w.result and (w.result.woolPair or w.result.silkPair or w.result.extraClothPayments) then
                 local waits=AT.GetLevelGuidePaymentWaits(w.result,function(q)
                     local o=state[q]
                     return o and o.held==true and o.ready==true and o.turnedIn~=true
@@ -12590,7 +12590,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end
     local function verifiedHandoff(qid,source,map)
         local q=source and source.q
-        if not (q and q.confirmed and q.held and q.status=="Turn in" and not q.waitingForWool and not q.waitingForSilk) then return end
+        if not (q and q.confirmed and q.held and q.status=="Turn in" and not q.waitingForWool and not q.waitingForSilk and not q.waitingForCloth) then return end
         local outdoorDungeon=source.place.kind=="dungeon" and id(map) and read(IsInInstance)==false
             and (dungeon or q.journeyTurnInMap==map)
         if source.place.kind~="zone" and not outdoorDungeon then return end
@@ -19237,7 +19237,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and safeTitle(q.name) and q.name==phase.name and not (q.lowXP or q.journeyFailed or q.journeyUnavailable
                 or q.journeyActiveRepeat or q.journeyLiveIncomplete or q.journeyDialogActor or q.journeyReadyElsewhere
                 or q.levelingStandingGate or q.levelingReputationDelay or q.levelingPayoutDelay
-                or q.levelingCentaurPayout or q.waitingForWool or q.waitingForSilk
+                or q.levelingCentaurPayout or q.waitingForWool or q.waitingForSilk or q.waitingForCloth
                 or c.owner.levelGuideTurnIns and c.owner.levelGuideTurnIns[quest])) then return end
         -- Both proofs belong to the current paint. A recorded actor alone
         -- cannot promote a hand-in, and no additional POI read is needed.
@@ -20503,6 +20503,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             if r.id==nextQuest then
                 nextStatus=stages[r.status]
                 local q=by[r.id] and by[r.id].q
+                if r.status=="waiting_for_materials" and q and q.extraClothMaterial then nextStatus="Check "..q.extraClothMaterial end
                 frame.nextRecord,frame.nextStatus=q,r.status
                 nextState=q and journeyHasDungeonWork(q,r.status) and read(AT.GetLevelGuideJourneyTrackState,q,r.status)
                 -- Reuse the same evidence-aware instructions in the
@@ -20841,7 +20842,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 row.edge:SetColorTexture(tint[1],tint[2],tint[3],(r.id==nextQuest or readyPreview and r.id==readyPreview.quest.id) and .92 or .36)
                 row.background:SetColorTexture(r.id==nextQuest and .19 or .099,r.id==nextQuest and .157 or .124,r.id==nextQuest and .107 or .136,1)
                 row.status:SetTextColor(tint[1],tint[2],tint[3],1)
-                local stage=r.status=="waiting_for_materials" and q and q.silkDonation and "Check Silk Cloth"
+                local stage=r.status=="waiting_for_materials" and q and q.extraClothMaterial and ("Check "..q.extraClothMaterial)
+                    or r.status=="waiting_for_materials" and q and q.silkDonation and "Check Silk Cloth"
                     or stages[r.status] or "Can't verify"
                 local remote=q and r.status=="turn_in" and id(q.journeyReadyElsewhere)
                     and read(C_Map and C_Map.GetMapInfo,q.journeyReadyElsewhere)

@@ -702,16 +702,83 @@ end
 function AT.GetLevelGuidePaymentWaits(source,usable)
     local out={}
     if type(source)~="table" then return out end
-    for _,group in ipairs({{source.woolPair,source.woolTier},{source.silkPair,source.silkTier}}) do
-        local pair,tier=unpack(group)
+    local function group(pair,tier,prefer)
         if pair and tier~=nil then
             local a,b=pair[1],pair[2]
-            local waitA,waitB=AT.GetLevelGuideWoolWait(tier,usable(a),usable(b),source.paymentDialog==b)
+            local waitA,waitB=AT.GetLevelGuideWoolWait(tier,usable(a),usable(b),prefer==b)
             if waitA then out[a]=true end
             if waitB then out[b]=true end
         end
     end
+    group(source.woolPair,source.woolTier,source.paymentDialog)
+    group(source.silkPair,source.silkTier,source.paymentDialog)
+    for _,payment in ipairs(source.extraClothPayments or {}) do group(payment.pair,payment.tier) end
     return out
+end
+-- Current exact independent one-time donations. Efficient Games CC BY 4.0:
+-- 71542 quests blob 6815dd40 and 71619 quests blob b568b4e5,
+-- distinct objective IDs, each 60 of the same item, different faction
+-- reward IDs. Native exact indexed held identity is required. No new
+-- pickup, giver, route, prerequisite, or cross-faction authority.
+do
+local extra={
+    {7827,7834,item=4306,label="Silk Cloth",map=1454,side=2,min=26,area=1637,tier=2,title="A Donation of Silk"},
+    {7804,7809,item=4338,label="Mageweave Cloth",map=1455,side=1,min=40,area=1537,tier=3,title="A Donation of Mageweave"},
+    {7831,7835,item=4338,label="Mageweave Cloth",map=1454,side=2,min=40,area=1637,tier=3,title="A Donation of Mageweave"},
+    {7805,7811,item=14047,label="Runecloth",map=1455,side=1,min=50,area=1537,tier=5,title="A Donation of Runecloth"},
+}
+function AT.GetLevelGuideAdditionalClothPayments(held,listed,hidden,duplicate,data,level,reported,side,owner,guid,completed,ready,zones)
+    local version,build=safe(GetBuildInfo)
+    local locale=safe(GetLocale)
+    local faction=side==1 and "Alliance" or side==2 and "Horde"
+    if not (version=="1.60.1" and (build==71542 or build=="71542" or build==71619 or build=="71619")
+        and (locale=="enUS" or locale=="enGB") and owner and owner==AT.char and validName(guid)
+        and guid==safe(UnitGUID,"player") and faction and faction==safe(UnitFactionGroup,"player")
+        and level==reported and level==safe(UnitLevel,"player") and Q==C_QuestLog) then return end
+    local groups,byID={},{}
+    local index,info,owns=Q.GetLogIndexForQuestID,Q.GetInfo,Q.IsOnQuest
+    local function ordinaryHold(q,pair)
+        local d=field(data,q)
+        local objectives=field(d,10)
+        local goal=field(objectives,1)
+        if not (held[q] and listed[q] and not hidden[q] and not field(duplicate,q) and not completed(q)
+            and field(d,1)==pair.min and field(d,2)==60 and field(d,3)==pair.area and field(d,4)==0
+            and field(d,5)=="ffffffffffffffff" and field(d,6)==pair.tier and field(d,7)==1
+            and field(d,9)==pair.title and type(objectives)=="table" and #objectives==1
+            and field(goal,1)==2 and field(goal,2)==pair.item and field(goal,3)==60
+            and safe(owns,q)==true) then return end
+        local i=safe(index,q)
+        local r=positive(i) and i==floor(i) and i<=128 and safe(info,i)
+        if not (field(r,"questID")==q and field(r,"title")==pair.title
+            and field(r,"isHeader")==false and field(r,"isHidden")==false and field(r,"isTask")==false
+            and plain(r.questLogIndex) and (r.questLogIndex==nil or r.questLogIndex==i)
+            and safe(owns,q)==true and owner==AT.char and guid==safe(UnitGUID,"player")
+            and faction==safe(UnitFactionGroup,"player") and Q==C_QuestLog
+            and index==Q.GetLogIndexForQuestID and info==Q.GetInfo and owns==Q.IsOnQuest) then return end
+        return true
+    end
+    for _,pair in ipairs(extra) do
+        if side==pair.side and zones[pair.map] then
+            local a,b=ordinaryHold(pair[1],pair),ordinaryHold(pair[2],pair)
+            if a and b or a and ready(pair[1]) or b and ready(pair[2]) then
+                local g={pair=pair,tier=woolPaymentTier(pair.item),both=a and b or false}
+                groups[#groups+1]=g
+                if a then byID[pair[1]]=g end
+                if b then byID[pair[2]]=g end
+                local zone=zones[pair.map]
+                zone.extraClothPayments=zone.extraClothPayments or {}
+                zone.extraClothPayments[#zone.extraClothPayments+1]=g
+            end
+        end
+    end
+    return #groups>0 and groups or nil,byID
+end
+function AT.HasLevelGuideAdditionalClothChange(result)
+    for _,g in ipairs(result.extraClothPayments or {}) do
+        if g.tier~=woolPaymentTier(g.pair.item) then return true end
+    end
+    return false
+end
 end
 -- These class-only offers omit a class mask in the raw quest export.
 -- Forever Dungeon Journal's Zul'Farrak records identify the Rogue and Mage routes.
@@ -5207,6 +5274,9 @@ function AT.BuildLevelGuide(playerLevel,size)
     local silkTier=silkPair and woolPaymentTier(4306) or nil
     if woolPair then zones[woolPair.map].woolPair,zones[woolPair.map].woolTier=woolPair,woolTier end
     if silkPair then zones[silkPair.map].silkPair,zones[silkPair.map].silkTier=silkPair,silkTier end
+    fieldPoints.extraClothPayments,fieldPoints.extraClothByID=AT.GetLevelGuideAdditionalClothPayments(
+        held,listedQuestIDs,hiddenQuestIDs,fieldPoints.duplicateListedQuestIDs,data,level,reported,side,pickupOwner,pickupGUID,
+        function(q)return done(q)~=false end,woolReady,zones)
     local pending,retired={},{}
     local pendingLogSlots,chargedHeld=0,{}
     local function livePartialObjective(q)
@@ -6307,6 +6377,14 @@ function AT.BuildLevelGuide(playerLevel,size)
                         and (q==woolPair[1] or q==woolPair[2]) or nil
                     score.silkDonation=silkSpec and p.map==silkSpec.map and (q==silkSpec[1] or q==silkSpec[2]) or nil
                     score.waitingForSilk=score.silkDonation and silkTier==0 and status=="Turn in" or nil
+                    do
+                        local g=field(fieldPoints.extraClothByID,q)
+                        if g and h and p.map==g.pair.map then
+                            score.extraClothHeld=g.both or false
+                            score.extraClothMaterial=g.pair.label
+                            if g.tier==0 and status=="Turn in" then score.waitingForCloth=g.pair.label end
+                        end
+                    end
                     score.journeyUnavailable=h~=nil and (failed or not eligible) or nil
                     if repID then
                         if level==reported and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$") then
@@ -6503,6 +6581,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                             or spec and (q==spec[1] or q==spec[2]) and p.map==spec.map
                                 and (h or spec.localOffers and liveOffer and offerEvidence[q] and offerEvidence[q][p.id])
                             or score.silkDonation and (h or liveOffer and offerEvidence[q] and offerEvidence[q][p.id])
+                            or score.extraClothHeld
                         if #ids>0 and q~=1878 and q~=1707 and not separate then
                             table.sort(ids)
                             score.variantKey=lower(qname):gsub("%s+"," ")..":"..table.concat(ids,",")
@@ -6555,7 +6634,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                         and p.id=="dungeon:zul'farrak" and d and d[4]==81 and d[9]==qname and qname=="Nekrum's Medallion"
                         and canConsider and isDone==false and listedQuestIDs[q]==true and not hiddenQuestIDs[q]
                         and not (retired[q] or field(fieldPoints.duplicateListedQuestIDs,q) or repeatHeld or score.journeyLiveIncomplete
-                            or score.journeyUnavailable or score.levelingPayoutDelay or score.waitingForWool or score.waitingForSilk)
+                            or score.journeyUnavailable or score.levelingPayoutDelay or score.waitingForWool or score.waitingForSilk or score.waitingForCloth)
                         and score.fits and score.confirmed and score.journeyTurnInMap==rawCurrent
                         and score.journeyDialogActor==dialogActor and not field(field(pickupOwner,"levelGuideTurnIns"),q) then
                         local refs=field(AT.ForeverSupplementalTurnInReferences,q)
@@ -6593,7 +6672,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                         if exterior and p.kind=="zone" and p.map==exterior.map and h and listedQuestIDs[q]
                             and isDone==false and not (retired[q] or hiddenQuestIDs[q] or score.journeyUnavailable
                                 or score.journeyFailed or score.journeyLiveIncomplete or score.levelingPayoutDelay
-                                or score.waitingForWool or score.waitingForSilk)
+                                or score.waitingForWool or score.waitingForSilk or score.waitingForCloth)
                             and (not exterior.ready or not (positive(score.journeyTurnInMap) and score.journeyTurnInMap~=exterior.map
                                 or validName(score.journeyTurnInActor) and score.journeyTurnInActor~=exterior.actor
                                 or validName(score.journeyDialogActor) and score.journeyDialogActor~=exterior.actor))
@@ -6821,7 +6900,16 @@ function AT.BuildLevelGuide(playerLevel,size)
         end
         p.inBand=not p.lo or level>=p.lo and level<=p.hi
         table.sort(p.quests,better)
+        local extraWaits
+        if p.extraClothPayments then
+            local ready={}
+            for _,q in ipairs(p.quests) do
+                if q.held and q.confirmed and q.status=="Turn in" and not q.journeyUnavailable and not q.journeyFailed then ready[q.id]=true end
+            end
+            extraWaits=AT.GetLevelGuidePaymentWaits({extraClothPayments=p.extraClothPayments},function(q)return ready[q] end)
+        end
         for _,q in ipairs(p.quests) do
+            if q.extraClothMaterial and extraWaits and extraWaits[q.id] then q.extraClothWait=true end
             if q.confirmed and q.held and not q.fits and not q.journeyUnavailable then p.progressCount=p.progressCount+1 end
             q.waitingForSpace=q.confirmed and not q.levelingReputationDelay and q.fits and q.status=="Pick up"
                 and (pickupCapacity or firstPickups and not firstPickups[q.id] and "batch") or nil
@@ -6833,7 +6921,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                 and (p==currentArea or q.journeyNativeMap==currentMap or q.journeyTurnInMap==currentMap)
                 and q.held and q.confirmed and listedQuestIDs[q.id] and not hiddenQuestIDs[q.id]
                 and (q.fits or q.journeyUnavailable) and not q.lowXP
-                and not (q.journeyActiveRepeat or q.waitingForWool or q.waitingForSilk or q.levelingPayoutDelay
+                and not (q.journeyActiveRepeat or q.waitingForWool or q.waitingForSilk or q.waitingForCloth or q.levelingPayoutDelay
                     or q.levelingReputationDelay or q.levelingCentaurPayout or q.journeyDialogActor)
                 and (q.status=="In log" or q.status=="Turn in") then
                 local phase=q.journeyFailed and "failed" or q.journeyUnavailable and "disabled" or q.status
@@ -6849,7 +6937,8 @@ function AT.BuildLevelGuide(playerLevel,size)
             end
             if q.fits and not q.levelingReputationDelay and not q.levelingCentaurPayout
                 and not (q.status=="Turn in" and q.levelingPayoutDelay)
-                and not q.waitingForSpace and not q.waitingForWool and not q.waitingForSilk then
+                and not q.waitingForSpace and not q.waitingForWool and not q.waitingForSilk and not q.waitingForCloth
+                and not (extraWaits and extraWaits[q.id]) then
                 if q.confirmed then
                     -- Best Areas may credit this independently verified
                     -- hand-in to the current chart, not its objective zone.
@@ -6988,7 +7077,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         levelingOpenDungeonMenus=fieldPoints.paidDungeonMenuReviews,
         levelingOpenExteriorDungeonHandIn=fieldPoints.levelingOpenExteriorDungeonHandIn,
         completed=completed,historyLoaded=historyLoaded,pendingAccepted=pending,readyTurnInsHere=readyTurnInsHere,readyTurnInsElsewhere=readyTurnInsElsewhere,
-        levelingLocalHeldPhases=levelingLocalHeldPhases,levelingHeldStanding=levelingHeldStanding,retiredPending=retired,hiddenQuestIDs=hiddenQuestIDs,woolPair=woolPair,woolTier=woolTier,silkPair=silkPair,silkTier=silkTier,capturedPOIs=capturedPOIs,capturedReadyPOIs=capturedReadyPOIs,
+        levelingLocalHeldPhases=levelingLocalHeldPhases,levelingHeldStanding=levelingHeldStanding,retiredPending=retired,hiddenQuestIDs=hiddenQuestIDs,woolPair=woolPair,woolTier=woolTier,silkPair=silkPair,silkTier=silkTier,extraClothPayments=fieldPoints.extraClothPayments,capturedPOIs=capturedPOIs,capturedReadyPOIs=capturedReadyPOIs,
         onyxiaNotePrerequisiteUnpaid=fieldPoints.onyxiaParentUnpaid and fieldPoints.onyxiaNoteUnpaid or nil,
         pendingLogSlots=pendingLogSlots,listedQuestCount=listedQuestCount,listedQuestIDs=listedQuestIDs,carriedStarts=carriedStarts,pickupCapacity=pickupCapacity,
         duplicateListedQuestIDs=fieldPoints.duplicateListedQuestIDs,
@@ -8255,7 +8344,7 @@ local function mixedDungeonObjective(q)
     return nil,"Check the Necromancy objectives in your quest log."
 end
 local function heldTrackState(q,allowAuto)
-    if type(q)~="table" or not q.held or not positive(q.id) or q.journeyUnavailable or q.journeyFailed or q.waitingForWool or q.waitingForSilk
+    if type(q)~="table" or not q.held or not positive(q.id) or q.journeyUnavailable or q.journeyFailed or q.waitingForWool or q.waitingForSilk or q.waitingForCloth
         or q.status~="In log" and q.status~="Turn in" then return end
     if q.status=="Turn in" and AT.GetLevelGuideCentaurPayoutDelay(q.id) then return end
     if q.status=="In log" and mixedDungeonQuests[q.id] then return end
@@ -16012,6 +16101,10 @@ function AT.GetLevelGuideActionText(q,point,snapshot,selectedDetails)
     if q.levelingStandingGoal then return q.levelingStandingGoal end
     if q.waitingForWool then return "Collect 60 Wool Cloth before turning in this quest." end
     if q.waitingForSilk then return "Collect 60 Silk Cloth before turning in this quest." end
+    if q.waitingForCloth then return "Collect 60 "..q.waitingForCloth.." before turning in this quest." end
+    if q.extraClothWait then
+        return "Each donation needs 60 "..q.extraClothMaterial..". Check your bags or choose one donation before the other."
+    end
     if q.waitingForSpace=="batch" then return "Later pickup. You can use the open slot for this quest instead." end
     if q.waitingForSpace=="unknown" then return "Quest-log space is unknown. Check your quest log before picking up this quest." end
     if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
@@ -19699,7 +19792,7 @@ do
         for _,q in ipairs(rows) do
             if q.id==quest and q.name==name and q.held and q.confirmed and q.status=="Turn in"
                 and not (q.journeyFailed or q.journeyUnavailable or q.journeyLiveIncomplete or q.levelingPayoutDelay
-                    or q.levelingCentaurPayout or q.waitingForWool or q.waitingForSilk or q.journeyWingMap==false
+                    or q.levelingCentaurPayout or q.waitingForWool or q.waitingForSilk or q.waitingForCloth or q.journeyWingMap==false
                     or positive(q.journeyWingMap) and q.journeyWingMap~=floor) then
                 local members=safe(AT.ForeverDungeonsForQuest,quest)
                 if type(members)=="table" and #members==1 and members[1]==place.name then
@@ -19745,7 +19838,7 @@ function AT.GetLevelGuideCurrentDungeonHandoff(result,place,floor,rows,payment)
         if q.held and q.confirmed and q.status=="Turn in" and positive(q.id)
             and not (q.journeyFailed or q.journeyUnavailable or q.levelingPayoutDelay
                 or q.levelingCentaurPayout or q.journeyLiveIncomplete
-                or q.waitingForWool or q.waitingForSilk or q.journeyWingMap==false
+                or q.waitingForWool or q.waitingForSilk or q.waitingForCloth or q.journeyWingMap==false
                 or positive(q.journeyWingMap) and q.journeyWingMap~=floor) then
             local membership=safe(AT.ForeverDungeonsForQuest,q.id)
             local held,ready=safe(AT.GetDungeonGuideNativeLogEvidence,q.id,false)
@@ -19793,7 +19886,7 @@ function AT.GetLevelGuideDungeonExitWork(result,place,rows,payment)
     for _,q in ipairs(rows or AT.GetDungeonGuideQuestList(place,false)) do
         if positive(q.id) and q.held and q.confirmed and q.status=="Turn in"
             and not (q.journeyFailed or q.journeyUnavailable or q.levelingPayoutDelay
-                or q.levelingCentaurPayout or q.journeyLiveIncomplete or q.waitingForWool or q.waitingForSilk
+                or q.levelingCentaurPayout or q.journeyLiveIncomplete or q.waitingForWool or q.waitingForSilk or q.waitingForCloth
                 or q.journeyWingMap==false or positive(q.journeyWingMap) and q.journeyWingMap~=currentFloor) then
             local id=q.id
             local membership=safe(AT.ForeverDungeonsForQuest,id)
@@ -20067,7 +20160,7 @@ render=function(reopenArt,searchMapPayout)
         local score=p.score
         if w.hideHeld or w.questKind then
             score=0
-            for _,q in ipairs(views[p.id]) do if q.confirmed and not q.journeyUnavailable and not q.waitingForSpace and not q.waitingForWool and not q.waitingForSilk then score=score+q.efficiency+q.potential*.10 end end
+            for _,q in ipairs(views[p.id]) do if q.confirmed and not q.journeyUnavailable and not q.waitingForSpace and not q.waitingForWool and not q.waitingForSilk and not q.waitingForCloth then score=score+q.efficiency+q.potential*.10 end end
         end
         visibleScores[p.id]=score
         if w.mode=="forYou" and #views[p.id]==0 then table.remove(entries,i) end
@@ -24893,7 +24986,8 @@ local function buildWindow()
                     changed=chart~=cached.map or caption~=cached.text
                 end
                 if changed or result.woolTier~=nil and result.woolTier~=woolPaymentTier()
-                    or result.silkTier~=nil and result.silkTier~=woolPaymentTier(4306) then queueRefresh()
+                    or result.silkTier~=nil and result.silkTier~=woolPaymentTier(4306)
+                    or AT.HasLevelGuideAdditionalClothChange(result) then queueRefresh()
                 elseif w.batchView and w.batchView:IsShown()
                     and (w.batchView.areaMode=="leveling" or w.batchView.areaMode=="topZones")
                     and safe(AT.CheckLevelingMaterialChange,result)==true then

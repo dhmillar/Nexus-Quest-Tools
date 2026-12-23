@@ -2097,12 +2097,13 @@ function AT.WaypointArrivalReached(point,yards,native)
         -- selected pin belongs to an interior micro/dungeon chart. A close
         -- position, or a prior surface distance, cannot prove that floor.
         if not goodPlace(point) or not verifiedArrivalChart(C_Map,point.map) then return false end
-        -- Stormwind 71542 has no independent proof of the clicked floor.
+        -- Stormwind 71542/71619 have no independent proof of the clicked floor.
         -- Neither an approach nor a coincident XY may clear a stock pin.
         if point.map==1453 then
             local version,build=safe(GetBuildInfo)
             if not clean(version) or not clean(build) or version==nil or build==nil
-                or version=="1.60.1" and (build=="71542" or build==71542) then return false end
+                or version=="1.60.1" and (build=="71542" or build==71542
+                    or build=="71619" or build==71619) then return false end
         end
     elseif travelSuspension() then
         -- Nearby Services retains its existing travel/arrival policy.

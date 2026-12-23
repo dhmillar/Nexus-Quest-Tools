@@ -1077,10 +1077,14 @@ local function watchArrival(w)
         -- Stormwind bookmark, even after the route or its receipt expired.
         if w.map==1453 and distance and distance<=8 then
             local version,b=call(GetBuildInfo)
-            if not version or not b or version=="1.60.1" and (b=="71542" or b==71542) then distance=nil end
+            if not version or not b or version=="1.60.1" and (b=="71542" or b==71542
+                or b=="71619" or b==71619) then distance=nil end
         end
-        local arrived=not w.nativeUpdatePending and AT.WaypointArrivalReached and AT.WaypointArrivalReached(w,distance)
-        if arrived and same(w,w.stock) and sameNative(w.stock,ownedNative) then
+        -- If this service can clear an actual native pin, require the same
+        -- fresh footing and floor authority as the manual native watcher.
+        local ownsStock=not w.nativeUpdatePending and same(w,w.stock) and sameNative(w.stock,ownedNative)
+        local arrived=not w.nativeUpdatePending and AT.WaypointArrivalReached and AT.WaypointArrivalReached(w,distance,ownsStock==true)
+        if arrived and ownsStock then
             local marker=nativeWaypoint()
             if not sameNative(w.stock,marker) or call(AT.IsNativeWaypointClearVeto,marker)~=false then arrived=false end
         end
