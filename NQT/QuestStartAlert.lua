@@ -308,6 +308,8 @@ local function updateAlertEvents()
     end
 end
 function AT.RefreshQuestStartItemAlert()
+    -- The global enable toggle also refreshes the independent clam shortcut.
+    if AT.RefreshClamButton then AT.RefreshClamButton() end
     if not enabled() then
         accepted,scheduled={},nil
     end
@@ -431,4 +433,211 @@ function AT.InitQuestStartItemAlert()
     end)
     updateAlertEvents()
     refresh(true)
+end
+
+-- Persistent, manual clam opening shortcut. Only known Forever bag-openable
+-- clam item IDs are eligible; neither clam meat nor other containers qualify.
+-- Current Forever item witnesses: wowhead.com/forever/item=5523, =5524,
+-- =7973, =15874 (each has the native "Right Click to Open" tooltip).
+-- Native secure item handler: Gethe/wow-ui-source forever SecureTemplates.lua
+-- blob 66f203e31a819f383ea3c6920be8d4f6556848eb, SECURE_ACTIONS.item.
+do
+    local clamArt={
+        [5523]="Interface\\Icons\\INV_Misc_Shell_01",
+        [5524]="Interface\\Icons\\INV_Misc_Shell_02",
+        [7973]="Interface\\Icons\\INV_Misc_Shell_03",
+        [15874]="Interface\\Icons\\INV_Misc_Shell_03",
+    }
+    local CLAM_SIZE=60
+    local clam,observer,shown,lootOpen
+    local function active() return AT.db and AT.db.enabled==true end
+    local function safeCombat() return call(InCombatLockdown)==false end
+    local function bagCount()
+        local n=positive(NUM_TOTAL_EQUIPPED_BAG_SLOTS) and NUM_TOTAL_EQUIPPED_BAG_SLOTS
+            or positive(NUM_BAG_SLOTS) and NUM_BAG_SLOTS or 4
+        return math.min(5,n) -- backpack and carried bags only, never bank storage
+    end
+    local function snapshotClams(wanted)
+        local total,first,usable,matching=0
+        for bag=0,bagCount() do
+            local n=call(bags.GetContainerNumSlots,bag)
+            for slot=1,positive(n) and math.min(100,n) or 0 do
+                local info=call(bags.GetContainerItemInfo,bag,slot)
+                local id=field(info,"itemID")
+                local count=field(info,"stackCount")
+                if positive(id) and clamArt[id] and positive(count) then
+                    total=total+count
+                    local row={id=id,bag=bag,slot=slot,icon=field(info,"iconFileID"),link=field(info,"hyperlink")}
+                    first=first or row
+                    if field(info,"isLocked")==false then
+                        usable=usable or row
+                        if id==wanted then matching=matching or row end
+                    end
+                end
+            end
+        end
+        return total,usable or first,usable~=nil,matching
+    end
+    local function blockedInteraction()
+        if lootOpen then return true end
+        -- Do not hand a bag-slot use action to merchant, mail, bank, trade
+        -- or other item-interaction modes which can redirect ordinary clicks.
+        for _,frame in ipairs({"MerchantFrame","BankFrame","GuildBankFrame","TradeFrame",
+            "MailFrame","OpenMailFrame","AuctionHouseFrame","AuctionFrame","LootFrame",
+            "ItemSocketingFrame","ItemUpgradeFrame","ScrappingMachineFrame"}) do
+            local f=_G[frame]
+            if f and call(f.IsShown,f)==true then return true end
+        end
+        if type(GetCursorInfo)=="function" then
+            local ok,kind=pcall(GetCursorInfo)
+            if not ok or issecretvalue and issecretvalue(kind) or kind~=nil then return true end
+        end
+        return false
+    end
+    local function clearAction()
+        clam:SetAttribute("type1",nil)
+        clam:SetAttribute("item1",nil)
+    end
+    local function hideClam()
+        clearAction()
+        clam:Hide()
+        shown=nil
+        if GameTooltip and call(GameTooltip.IsOwned,GameTooltip,clam) then GameTooltip:Hide() end
+    end
+    local function positionClam()
+        if not clam or not safeCombat() then return end
+        local w,h=call(UIParent.GetWidth,UIParent),call(UIParent.GetHeight,UIParent)
+        if not readable(w,"number") or not readable(h,"number") or w<CLAM_SIZE or h<CLAM_SIZE
+            or w>=math.huge or h>=math.huge or w~=w or h~=h then return end
+        local ok,x,y=pcall(playerPlatePoint)
+        if not ok or not readable(x,"number") or not readable(y,"number") or x~=x or y~=y
+            or x<0 or x>w or y<0 or y>h then
+            x,y=w/2,h*.62
+        end
+        -- Preserve the existing quest-starting item alert when both are present.
+        if button and call(button.IsShown,button)==true then
+            x=x+CLAM_SIZE/2+SIZE/2+6
+            if x>w-CLAM_SIZE/2 then x=x-CLAM_SIZE-SIZE-12 end
+        end
+        x,y=math.max(CLAM_SIZE/2,math.min(w-CLAM_SIZE/2,x)),
+            math.max(0,math.min(h-CLAM_SIZE,y))
+        clam:ClearAllPoints()
+        clam:SetPoint("BOTTOM",UIParent,"BOTTOMLEFT",x,y)
+    end
+    local function setClamAction(entry)
+        -- SecureCmdItemParse supports the exact carried bag and slot. Revalidate
+        -- that location immediately before the one native hardware-click action.
+        clam:SetAttribute("item1",entry.bag.." "..entry.slot)
+        clam:SetAttribute("type1","item")
+    end
+    local function refreshClam()
+        if not clam or not safeCombat() then return end
+        if not active() then hideClam();return end
+        local total,row,usable=snapshotClams()
+        if not row or total==0 then hideClam();return end
+        local icon=row.icon
+        if not positive(icon) and not (readable(icon,"string") and icon~="") then
+            icon=C_Item and call(C_Item.GetItemIconByID,row.id)
+        end
+        if not positive(icon) and not (readable(icon,"string") and icon~="") then icon=clamArt[row.id] end
+        local ready=usable and not blockedInteraction()
+        shown=row
+        shown.total,shown.ready=total,ready
+        clam.icon:SetTexture(icon)
+        clam.icon:SetDesaturated(not ready)
+        clam.count:SetText(tostring(total))
+        if ready then setClamAction(row) else clearAction() end
+        positionClam()
+        clam:Show()
+    end
+    function AT.RefreshClamButton()
+        if clam then refreshClam() end
+    end
+    local function createClam()
+        if clam or not safeCombat() then return end
+        clam=CreateFrame("Button",nil,UIParent,"SecureActionButtonTemplate,SecureHandlerStateTemplate")
+        clam:SetSize(CLAM_SIZE,CLAM_SIZE)
+        clam:SetFrameStrata("HIGH")
+        clam:RegisterForClicks("LeftButtonUp")
+        clam:SetAttribute("useOnKeyDown",false)
+        local rim=clam:CreateTexture(nil,"BACKGROUND")
+        rim:SetAllPoints()
+        rim:SetColorTexture(.92,.71,.23,1)
+        clam.icon=clam:CreateTexture(nil,"ARTWORK")
+        clam.icon:SetPoint("TOPLEFT",3,-3)
+        clam.icon:SetPoint("BOTTOMRIGHT",-3,3)
+        clam.icon:SetTexCoord(.06,.94,.06,.94)
+        clam.count=clam:CreateFontString(nil,"OVERLAY","GameFontNormalLarge")
+        clam.count:SetPoint("BOTTOMRIGHT",-4,4)
+        clam.count:SetTextColor(1,1,1)
+        clam.count:SetShadowColor(0,0,0,1)
+        clam.count:SetShadowOffset(1,-1)
+        clam:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square","ADD")
+        clam:SetAttribute("_onstate-clamcombat",[[
+            if newstate == "locked" then
+                self:SetAttribute("type1",nil)
+                self:SetAttribute("item1",nil)
+                self:Hide()
+            end
+        ]])
+        RegisterStateDriver(clam,"clamcombat","[combat] locked; free")
+        clam:SetScript("PreClick",function(_,key)
+            if not safeCombat() then return end
+            -- Never open a different item than the icon the player clicked.
+            local id=shown and shown.id
+            if key~="LeftButton" or not active() or not id or blockedInteraction() then clearAction();return end
+            local _,_,_,row=snapshotClams(id)
+            if not row then clearAction();return end
+            local exact=call(bags.GetContainerItemInfo,row.bag,row.slot)
+            if field(exact,"itemID")~=id or not positive(field(exact,"stackCount"))
+                or field(exact,"isLocked")~=false then clearAction();return end
+            setClamAction(row)
+        end)
+        clam:SetScript("PostClick",function()
+            -- Only repaint; never use a second item or call Click ourselves.
+            refreshClam()
+        end)
+        clam:SetScript("OnEnter",function(self)
+            if not shown or not GameTooltip then return end
+            GameTooltip:SetOwner(self,"ANCHOR_TOP")
+            if not (readable(shown.link,"string") and type(GameTooltip.SetHyperlink)=="function"
+                and pcall(GameTooltip.SetHyperlink,GameTooltip,shown.link)) then
+                GameTooltip:SetText("Openable clam")
+            end
+            GameTooltip:AddLine(shown.total.." clams in your bags",1,.85,.52,true)
+            GameTooltip:AddLine(shown.ready and "Left-click to open one clam."
+                or "Clam opening unavailable while items are locked or another item interaction is open.",1,.85,.52,true)
+            GameTooltip:Show()
+        end)
+        clam:SetScript("OnLeave",function(self)
+            if GameTooltip and call(GameTooltip.IsOwned,GameTooltip,self) then GameTooltip:Hide() end
+        end)
+        local elapsed=0
+        clam:SetScript("OnUpdate",function(_,dt)
+            elapsed=elapsed+dt
+            if elapsed>=.15 and safeCombat() then elapsed=0;positionClam() end
+        end)
+        clam:Hide()
+    end
+    function AT.InitClamButton()
+        if observer or not bags or not UIParent or type(RegisterStateDriver)~="function"
+            or type(InCombatLockdown)~="function" then return end
+        observer=CreateFrame("Frame")
+        observer:SetScript("OnEvent",function(_,event)
+            if event=="LOOT_OPENED" then lootOpen=true
+            elseif event=="LOOT_CLOSED" or event=="PLAYER_ENTERING_WORLD" then lootOpen=false end
+            if not safeCombat() then return end
+            createClam()
+            refreshClam()
+        end)
+        for _,event in ipairs({"BAG_UPDATE_DELAYED","ITEM_LOCK_CHANGED","PLAYER_REGEN_ENABLED",
+            "PLAYER_ENTERING_WORLD","UI_SCALE_CHANGED","CURSOR_CHANGED","LOOT_OPENED","LOOT_CLOSED",
+            "MERCHANT_SHOW","MERCHANT_CLOSED","BANKFRAME_OPENED","BANKFRAME_CLOSED",
+            "GUILDBANKFRAME_OPENED","GUILDBANKFRAME_CLOSED","TRADE_SHOW","TRADE_CLOSED",
+            "MAIL_SHOW","MAIL_CLOSED","AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED"}) do
+            pcall(observer.RegisterEvent,observer,event)
+        end
+        createClam()
+        refreshClam()
+    end
 end
