@@ -592,18 +592,47 @@ local function keepCombatProjection()
     return true
 end
 
-local function invalidateCombatWeaponRows(slot)
+local function refreshCombatWeaponRows()
     if not (UI.combatFrozen or UI.closedProjection) or not showEquippedSkills() then return end
+    -- Keep the exact existing player projection and frozen layout. Read
+    -- only the three public equipped weapon slots and their skill lines;
+    -- never refresh protected stock stats, create rows or move frames.
+    if not exactProjection() then release();return end
+    local version,build=call(GetBuildInfo)
+    build=tonumber(build)
+    local verified={}
+    if version=="1.60.1" and (build==71427 or build==71542) then
+        local needed=false
+        for _,panel in pairs(UI.panels or {}) do
+            for _,card in ipairs(panel.cards) do
+                local key=card.data and card.data.key
+                if key and key:sub(1,#equippedSkillSection+1)==equippedSkillSection..":" then needed=true;break end
+            end
+            if needed then break end
+        end
+        if needed then
+            local proof=call(AT.GetCharacterEquippedWeaponSkills)
+            if type(proof)=="table" then
+                insertWeaponSkills({},verified,1,nil,proof)
+            end
+        end
+    end
     for _,panel in pairs(UI.panels or {}) do
         for _,card in ipairs(panel.cards) do
             local key=card.data and card.data.key
             local prefix=equippedSkillSection..":"
             local n=key and key:sub(1,#prefix)==prefix and tonumber(key:sub(#prefix+1))
-            if n and (slot==nil or n==slot) and card.value then
-                local label=n==16 and (text(_G.INVTYPE_WEAPONMAINHAND) or "Main Hand")
+            if n and card.value then
+                local current=verified[key]
+                -- Re-evaluate both hands so same-skill labels stay correct
+                -- after replacing either weapon. Unreadable identities or
+                -- ranks must show no stale value.
+                local label=current and current.label or n==16 and (text(_G.INVTYPE_WEAPONMAINHAND) or "Main Hand")
                     or n==17 and (text(_G.INVTYPE_WEAPONOFFHAND) or "Off Hand")
                     or n==18 and (text(_G.INVTYPE_RANGED) or "Ranged")
-                if label then card.label:SetText(label);card.value:SetText("—") end
+                if label then
+                    card.label:SetText(label);card.value:SetText(current and current.value or "—")
+                end
             end
         end
     end
@@ -2038,7 +2067,7 @@ local function event(_,ev,name,ok)
     if ev=="SKILL_LINES_CHANGED" or ev=="PLAYER_EQUIPMENT_CHANGED" then
         if ev=="PLAYER_EQUIPMENT_CHANGED" and name~=16 and name~=17 and name~=18 then return end
         local combat=combatState()
-        if combat==true then clearWeaponLoad();invalidateCombatWeaponRows(ev=="PLAYER_EQUIPMENT_CHANGED" and name or nil)
+        if combat==true then clearWeaponLoad();refreshCombatWeaponRows()
         elseif combat==false and showEquippedSkills() and canOverlay() and not UI.stockMode then refresh(true)
         elseif UI.closedProjection then release() end
         return
