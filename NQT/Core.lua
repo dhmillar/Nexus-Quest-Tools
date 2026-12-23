@@ -26,7 +26,6 @@ local defaults = {
     playerILVLFloating = false,
     flightTimerEnabled = true,
     writCompletion = false,
-    gatherLevelEnabled = false,
     playerXPPercent = false,
     playerXPPercentSize = 12,
     autoFocus = true,

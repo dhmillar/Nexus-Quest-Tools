@@ -716,7 +716,7 @@ function runtime.orderReadyCandidate()
         and w.readySeen and next(w.readySeen) and runtime.orderRecoveryCurrent(w,order)
         and finite(w.heldCount) and w.heldCount>=1 and w.heldCount<=32) then return end
     local version,build=call(GetBuildInfo)
-    if not (version=="1.60.1" and (build=="71542" or build==71542)
+    if not (version=="1.60.1" and (build=="71542" or build==71542 or build=="71619" or build==71619)
         and AT.GetCurrentOrdinaryReadyMainland()) then return end
     local function eligible(id)
         local position=validID(id) and AT.GetQuestOrderPosition(id)
@@ -914,7 +914,7 @@ function AT.GetCurrentOrdinaryReadyMainland(includePosition)
         and field(row,"mapType")==3 and (parent==1414 or parent==1415) then return map,parent,map end
     local version,build=call(GetBuildInfo)
     local flags=field(row,"flags")
-    if not (version=="1.60.1" and (build=="71542" or build==71542)
+    if not (version=="1.60.1" and (build=="71542" or build==71542 or build=="71619" or build==71619)
         and validID(map) and field(row,"mapID")==map and field(row,"mapType")==5
         and ordinary(row.flags) and (flags==nil or finite(flags) and flags>=0 and flags%1==0
             and math.floor(flags/128)%2==0 and math.floor(flags/1048576)%2==0)
@@ -1988,7 +1988,7 @@ function AT.CaptureCurrentManualWatchOwner(id,wantReady)
     local version,build=call(GetBuildInfo)
     local side,guid=call(UnitFactionGroup,"player"),call(UnitGUID,"player")
     local map=call(maps.GetBestMapForUnit,"player")
-    if not (version=="1.60.1" and (build=="71542" or build==71542)
+    if not (version=="1.60.1" and (build=="71542" or build==71542 or build=="71619" or build==71619)
         and (side=="Alliance" or side=="Horde") and type(guid)=="string" and guid~="" and validID(map)) then return end
     local count,index,watch=log.GetNumQuestWatches,log.GetQuestIDForQuestWatchIndex,log.GetQuestWatchType
     local tracked,tracking=stock.GetSuperTrackedQuestID,stock.IsSuperTrackingQuest
@@ -2088,7 +2088,7 @@ function AT.CaptureCurrentDirectQuestOwner(id,source,wantReady)
     local side,guid=call(UnitFactionGroup,"player"),call(UnitGUID,"player")
     local map=call(maps.GetBestMapForUnit,"player")
     local auto=db.autoFocus
-    if not (version=="1.60.1" and (build=="71542" or build==71542)
+    if not (version=="1.60.1" and (build=="71542" or build==71542 or build=="71619" or build==71619)
         and (side=="Alliance" or side=="Horde") and type(guid)=="string" and guid~="" and validID(map)
         and (source=="hud" or auto==false)) then return end
     local tracked,tracking=stock.GetSuperTrackedQuestID,stock.IsSuperTrackingQuest
@@ -4750,7 +4750,7 @@ function AT.ReadCurrentChildObjectivePoint(id,parent,source,expectedMap,expected
         and Q==C_QuestLog and M==C_Map and S==C_SuperTrack and type(AT.char)=="table"
         and type(AT.db)=="table" and AT.db.enabled==true and AT.db.showQuestRoute~=false) then return end
     local version,build=call(GetBuildInfo)
-    if version~="1.60.1" or (build~="71542" and build~=71542) then return end
+    if version~="1.60.1" or (build~="71542" and build~=71542 and build~="71619" and build~=71619) then return end
     local maps,log,char,db=M,Q,AT.char,AT.db
     local side,guid=call(UnitFactionGroup,"player"),call(UnitGUID,"player")
     if not ((side=="Alliance" or side=="Horde") and type(guid)=="string" and guid~="") then return end
