@@ -143,13 +143,22 @@ local function skill(kind)
         return {rank=rank,cap=cap,effective=rank+bonus,name=name}
     end
     local a,b=valid(first,line.id),valid(second,line.child)
-    -- Forever has a parent and an actual gathering skill line. Never
-    -- sum duplicate rows; a disagreement is unknown, not a guessed rank.
+    -- The 71542 native SkillsFrame displays the parent skill summary.
+    -- Exact SkillLineAbility progression points to 2944/2946 (children)
+    -- for gathering and the corresponding profession rank abilities.
+    -- Prefer the actual skill-up line's rank and cap; preserve the
+    -- parent's independently reported effective skill solely to detect
+    -- any disagreement on the required-skill boundary. Never add them.
     if a and b then
-        if a.rank~=b.rank or a.cap~=b.cap or a.effective~=b.effective then return nil end
-        return a
+        if not currentBuild() then
+            -- No child-progression source proof for a different build.
+            if a.rank~=b.rank or a.cap~=b.cap or a.effective~=b.effective then return nil end
+            return a
+        end
+        b.parentEffective=a.effective
+        return b
     end
-    return a or b
+    return b or a
 end
 local function nativeRequirement(lines,profession)
     local lineCount=#lines
@@ -225,7 +234,15 @@ local function evaluate(data,kindType)
     if not found then return nil end
     local f=found
     local s=f.skill
-    if f.red or (f.native and s.effective<f.need) then f.tier="red";f.estimated=false
+    local boundaryConflict=s.parentEffective~=nil and
+        ((s.effective>=f.need)~=(s.parentEffective>=f.need))
+    if f.red then f.tier="red";f.estimated=false
+    elseif boundaryConflict then
+        -- Client data proves the child is the skill-up source, not
+        -- which conflicting effective value the server uses for locks.
+        -- Only an explicit native red requirement resolves that case.
+        return nil
+    elseif f.native and s.effective<f.need then f.tier="red";f.estimated=false
     elseif not f.modeled then
         -- Native threshold without a matching current-build color model:
         -- exact minimum/skill cap only; do not guess a skill-up tier.
