@@ -21273,6 +21273,42 @@ function AT.RefreshLateLevelingProfile(self,s,raw,probe)
     end
     return self:RefreshJourneyEvidence(s.level,stamp,accept)
 end
+-- Late native POI availability is independent of class/race readiness.
+-- Once the existing cold probes are exhausted, read only this player's
+-- unresolved local chart on a sparse visible forecast tick. A reply
+-- wakes the normal producer; it is never itself a pickup or quest route.
+function AT.RefreshLateLevelingStarts(self,s,raw,probe)
+    local c=probe.cold
+    if not (c and not c.delay and s.localStarterUnreadable and Q==C_QuestLog) then return end
+    local scope=levelGuideColdInput(self,s,raw)
+    if not scope then return end
+    local stamp=s.levelingOfferIdentity
+    local p=c.lateStarts
+    if not p or p.snapshot~=s then
+        p={snapshot=s,scope=scope,delay=8,attempts=0};c.lateStarts=p
+    end
+    if p.attempts>=3 or p.scope~=scope then return end
+    p.delay=p.delay-1
+    if p.delay>0 then return end
+    p.delay=8
+    if (stamp.race and AT.ReadLevelGuideRaceIdentity()~=stamp.race)
+        or (stamp.class and AT.ReadLevelGuideClassIdentity()~=stamp.class) then return end
+    local rows=safe(Q and Q.GetQuestsOnMap,raw)
+    if not levelGuideReadableStarts(rows) then return end
+    local key=AT.LevelingOfferKey(rows)
+    if #key>2^15 then return end
+    p.attempts=p.attempts+1
+    local function accept(result)
+        local actual=result.levelingOfferIdentity
+        return self.result==s and not self:HasQueuedGuideCensus()
+            and levelGuideColdInput(self,s,raw)==scope and Q==C_QuestLog
+            and result.localStarterReadable==true and result.currentMap==raw
+            and result.offerKey==key and actual
+            and (not stamp.race or actual.race==stamp.race and AT.ReadLevelGuideRaceIdentity()==stamp.race)
+            and (not stamp.class or actual.class==stamp.class and AT.ReadLevelGuideClassIdentity()==stamp.class)
+    end
+    return self:RefreshJourneyEvidence(s.level,stamp,accept)
+end
 -- A stationary chart's arrival window can be long exhausted when a
 -- genuine level-up lands before the new level's native starter markers.
 -- Reuse the existing visible forecast tick; no extra timer or map scan.
@@ -21750,7 +21786,8 @@ function AT.FollowLevelingLocation(self)
         changed=reconsiderColdLeveling(snap,probe)
     end
     if not changed and not watch and not probe.unlock then
-        if probe.left==0 and AT.RefreshLateLevelingProfile(self,snap,raw,probe) then
+        if probe.left==0 and (AT.RefreshLateLevelingProfile(self,snap,raw,probe)
+            or AT.RefreshLateLevelingStarts(self,snap,raw,probe)) then
             render()
             return true
         end
