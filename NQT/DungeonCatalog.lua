@@ -87,7 +87,17 @@ for _,list in pairs(browseIDs) do table.sort(list) end
 -- Exact current publisher category associations, only for passive Browse.
 -- Do not update quests/catalog: prospective membership, pickup evidence,
 -- dungeon entrance and navigation must remain the original relations.
-local currentBrowseOnly={["sunken temple"]={82081},["dire maul"]={98685}}
+-- 71542 later current publisher observations also confirm the passive
+-- Dire Maul category for #97269 and the Razorfen Downs *related* chain
+-- category for the RFK item-start #6522. Original journal membership wins
+-- for actual planning/route; browse only in the second category.
+-- Additional launch-dungeon categories are separately signed in shipped
+-- KroldokQuestEvidence (16842), AlcazQuestEvidence (16620), and
+-- LordaeronQuestEvidence (16611). Exact current category observations
+-- supplement Browse only; no inferred journal or actionable membership.
+local currentBrowseOnly={["sunken temple"]={82081},["dire maul"]={98685,97269},["razorfen downs"]={6522},
+    ["krol'dok stronghold"]={94997,95056},["alcaz prison"]={96369,96379},["ruins of lordaeron"]={97289,97291,97292},
+    ["excavation site: wetlands"]={95663,95737,95810}}
 function AT.GetForeverDungeonBrowseIDs(name)
     local k=key(name)
     k=k and key(names[k] or name)

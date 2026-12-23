@@ -3946,6 +3946,175 @@ local function pickupCompatible(a,b)
 end
 AT.LookupIndependentLevelingSlotPair=pickupCompatible
 
+-- Current 71542 contact evidence for same-stop *preview only*. Positive
+-- quest offers, exact identity/race/level and tightly clustered positions:
+-- Efficient Games Dec 19–23 2026, CC BY 4.0, quests JSON blob 6815dd40,
+-- NPC JSON blob f23f32e0, https://github.com/JIVESCORP/eg-link-output-wowf/tree/main/data/wowf/1.60.1.71542
+-- Generated only for current multi-offer actors whose recorded shipped
+-- starter and current source independently agree. An observed sequence is
+-- not proof of simultaneity. Each member must still have a unique current
+-- native offer; never turn this presentation into Follow/route authority.
+do
+local witness={
+    [91758]={197,1429,1,4882,4166,1,4,"ffffffffffffffff","Follow That Kobold!","Marshal McBride",91772},
+    [96627]={197,1429,1,4882,4166,4,6,"55155555b1354c4d","The Adventurer","Marshal McBride",0},
+    [175]={276,1431,1,7980,4796,20,25,"ffffffffffffffff","Look to the Stars","Viktori Prism'Antras",177},
+    [181]={276,1431,1,7980,4796,20,30,"ffffffffffffffff","Look to the Stars","Viktori Prism'Antras",0},
+    [356]={1495,1420,2,6555,6022,6,11,"ffffffffffffffff","Rear Guard Patrol","Deathguard Linnea",99156},
+    [99156]={1495,1420,2,6555,6022,10,13,"aa2aaaaa4e0ab3b2","Rear Guard Patrol","Deathguard Linnea",0},
+    [3517]={8587,1447,2,2251,5143,45,52,"ffffffffffffffff","Stealing Knowledge","Jediga",0},
+    [92346]={8587,1447,2,2251,5143,45,55,"aa2aaaaa4e0ab3b2","Beneath Nordrassil","Jediga",92343},
+    [93786]={256418,2548,2,5942,4570,35,36,"aa2aaaaa4e0ab3b2","A Message in Blood","Krom'rosh",93787},
+    [93787]={256418,2548,2,5942,4570,36,36,"aa2aaaaa4e0ab3b2","Food for the Taking","Krom'rosh",0},
+    [94888]={258023,2548,1,3073,4900,38,44,"55155555b1354c4d","No Soldier Left Behind","Sergeant Riftan",0},
+    [94889]={258023,2548,1,3073,4900,38,44,"55155555b1354c4d","Carving a Path","Sergeant Riftan",0},
+    [96015]={258023,2548,1,3073,4900,38,43,"55155555b1354c4d","A Miner Problem","Sergeant Riftan",0},
+    [96107]={258031,2548,2,6045,4780,36,40,"aa2aaaaa4e0ab3b2","Feathers for Fletching","Neza Bloodsnout",96108},
+    [96108]={258031,2548,2,6045,4780,36,40,"aa2aaaaa4e0ab3b2","Poison Tips","Neza Bloodsnout",96109},
+    [95998]={263399,1429,1,4491,6342,4,6,"55155555b1354c4d","The Great Outdoors","Sam Sarsaparilla",0},
+    [96626]={263399,1429,1,4491,6342,4,6,"55155555b1354c4d","Camping 101: Cooking","Sam Sarsaparilla",0},
+    [97923]={263399,1429,1,4491,6342,4,6,"55155555b1354c4d","Camping 101: Mining","Sam Sarsaparilla",0},
+}
+function AT.GetCurrentLevelingPreviewCompanions(area,plan,active,snapshot,slots)
+    if not (id(slots) and slots>=2 and area and area.here and area.kind=="zone" and plan and active and active.item and snapshot) then return end
+    local first=active.item
+    local base=witness[first.id]
+    if not base then return end
+    local Q,M=C_QuestLog,C_Map
+    local stamp=snapshot.levelingOfferIdentity
+    local guid,side,level=characterKey(),read(UnitFactionGroup,"player"),read(UnitLevel,"player")
+    local raceSide=side=="Alliance" and 1 or side=="Horde" and 2
+    local _,_,race=read(UnitRace,"player")
+    local map,raw=base[2],snapshot.rawPlayerMap
+    local child=id(raw) and raw~=map
+    local version,build=read(GetBuildInfo)
+    local locale=read(GetLocale)
+    local function current()
+        return Q==C_QuestLog and M==C_Map and stamp==snapshot.levelingOfferIdentity
+            and stamp.owner==AT.char and stamp.guid==guid and characterKey()==guid and stamp.faction==side
+            and read(UnitFactionGroup,"player")==side and stamp.level==level and read(UnitLevel,"player")==level
+            and read(M and M.GetBestMapForUnit,"player")==raw and snapshot.rawPlayerMap==raw
+            and snapshot.currentMap==map and stamp.rawMapID==raw and snapshot.currentPlaceID==area.id and area.map==map
+            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false and read(UnitIsDeadOrGhost,"player")==false
+    end
+    if not (version=="1.60.1" and tonumber(build)==71542 and (locale=="enUS" or locale=="enGB")
+        and id(raw) and id(level) and level<60 and id(race) and raceSide==base[3] and guid and type(stamp)=="table"
+        and current() and snapshot.historyLoaded==true) then return end
+    local info=read(M and M.GetMapInfo,map)
+    if not (type(info)=="table" and ordinary(info.mapType) and info.mapType==3) then return end
+    local function valid(v) return ordinary(v) and type(v)=="number" and v>0 and v<1 end
+    local function usable(e)
+        local i=e and e.item
+        local row=i and witness[i.id]
+        if not (row and row[1]==base[1] and row[2]==map and row[3]==raceSide and i.name==row[9]
+            and (child and (i.giver==nil or i.giver==row[10]) and (i.actorEvidence==nil or i.actorEvidence=="catalog_match" or i.actorEvidence=="native_actor")
+                or not child and i.giver==row[10] and i.actorEvidence=="catalog_match")
+            and i.action=="pick_up" and i.actionable==true
+            and not (i.partyDeferred or i.groupAdvice or i.completionWindow or i.fee or i.materialsReady
+                or i.reputationGoal or i.delivery or i.crossChartWork or i.objectStarter or knownNoXP(i))) then return end
+        local src=area.sources[i.id]
+        local q,place=src and src.quest,src and src.offerPlaceID
+        local point=child and q and q.journeyNativePickupPoint or not child and q and q.levelingOfferPoints and q.levelingOfferPoints[place]
+        local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[i.id]
+        if not (src and src.offerMap==map and place==area.id and q and q.id==i.id and q.name==row[9]
+            and q.min==row[6] and q.level==row[7] and d and d[1]==row[6] and d[2]==row[7] and d[5]==row[8] and d[9]==row[9]
+            and read(AT.QuestCatalogRaceAllows,row[8],race,raceSide)==true
+            and q.confirmed==true and q.fits==true and q.eligible==true and q.status=="Pick up"
+            and not (q.held or q.locked or q.journeyUnavailable or q.journeyUnlistedBag or q.journeyCarriedStartItem)
+            and q.journeyOffers and q.journeyOffers[place]=="map_offer"
+            and point and point.map==map and (child and point==q.giver and point.rawChild==raw and point.rawChart==raw
+                and point.nativeLocalPickup==true and point.childQuest==i.id and point.npc==row[1] and point.name==row[10]
+                and read(AT.IsLevelGuideChildPickupScopeCurrent,point)==true
+                or not child and point.stockAnonymous==true and point.catalogActor==row[10] and point.catalogEntity==row[1])
+            and valid(point.x) and valid(point.y) and math.abs(point.x-row[4]/10000)+math.abs(point.y-row[5]/10000)<=.004
+            and snapshot.completed and snapshot.completed[i.id]==false
+            and not (snapshot.pendingAccepted and snapshot.pendingAccepted[i.id] or snapshot.listedQuestIDs and snapshot.listedQuestIDs[i.id]
+                or snapshot.retiredPending and snapshot.retiredPending[i.id] or snapshot.hiddenQuestIDs and snapshot.hiddenQuestIDs[i.id])
+            and read(Q and Q.IsOnQuest,i.id)==false and read(Q and Q.IsQuestFlaggedCompleted,i.id)==false
+            and read(Q and Q.IsQuestDisabledForSession,i.id)==false and read(Q and Q.IsQuestTrivial,i.id)==false
+            and read(Q and Q.IsRepeatableQuest,i.id)==false and read(Q and Q.IsQuestReplayable,i.id)==false) then return end
+        local actor,npc=read(AT.MatchLevelGuideMapOfferContact,i.id,map,point.x,point.y,raceSide)
+        if actor==row[10] and npc==row[1] then return {entry=e,row=row,point=point} end
+    end
+    local start=usable(active)
+    if not start then return end
+    local selected={start}
+    for offset=1,#plan.entries-1 do
+        local e=plan.entries[(active.ordinal-1+offset)%#plan.entries+1]
+        if e and e.item and witness[e.item.id] and witness[e.item.id][1]==base[1] then
+            local peer=usable(e)
+            if peer then
+                local yes=true
+                for _,member in ipairs(selected) do
+                    if member.row[11]==e.item.id or peer.row[11]==member.entry.item.id
+                        or not pickupCompatible(member.entry.item,e.item)
+                        or math.abs(member.point.x-peer.point.x)+math.abs(member.point.y-peer.point.y)>.003 then yes=false;break end
+                end
+                if yes then selected[#selected+1]=peer end
+            end
+        end
+    end
+    if #selected<2 then return end
+    -- One small current-map read, only for a possible multi-offer stop.
+    -- No global map sweep or separate route solve. Reject withdrawn and
+    -- conflicting duplicate rows before painting the advisory group.
+    local live=read(Q and Q.GetQuestsOnMap,raw)
+    if not (type(live)=="table" and #live>0 and #live<=128 and current()) then return end
+    local parentRows,ground
+    if child then
+        parentRows=read(Q and Q.GetQuestsOnMap,map)
+        local z,r,c=read(AT.GetCurrentOrdinaryReadyMainland)
+        if not (type(parentRows)=="table" and #parentRows<=128 and z==map and c==raw and (r==1414 or r==1415)) then return end
+        ground={z,r,c}
+    end
+    local function fresh(member)
+        local id=member.entry.item.id
+        if child then
+            -- Exact same existing reciprocal native proof for each member,
+            -- one shared raw/parent read and one grounded body receipt.
+            -- Its result is still only advisory and never passed to Track.
+            local p=read(AT.ReadLevelGuideChildPickup,id,raw,map,
+                {owner=stamp.owner,guid=guid,faction=side,level=level},live,parentRows,ground)
+            return p and p.map==map and p.rawChild==raw and p.childQuest==id
+                and p.name==member.row[10] and p.npc==member.row[1]
+                and math.abs(p.x-member.point.x)<=.000001 and math.abs(p.y-member.point.y)<=.000001
+                and p.rawX==member.point.rawX and p.rawY==member.point.rawY
+        end
+        local count=0
+        for _,r in ipairs(live) do
+            if not (ordinary(r) and type(r)=="table" and ordinary(r.questID)) then return end
+            if r.questID==id then
+                count=count+1
+                if count~=1 or not (ordinary(r.mapID) and r.mapID==map and ordinary(r.isQuestStart) and r.isQuestStart==true
+                    and ordinary(r.inProgress) and r.inProgress==false and ordinary(r.isMapIndicatorQuest) and r.isMapIndicatorQuest==false
+                    and ordinary(r.questGiverName) and r.questGiverName==nil and ordinary(r.childDepth) and (r.childDepth==nil or r.childDepth==0)
+                    and ordinary(r.isHidden) and (r.isHidden==nil or r.isHidden==false)
+                    and ordinary(r.isOnQuest) and (r.isOnQuest==nil or r.isOnQuest==false)
+                    and ordinary(r.isAccountCompleted) and (r.isAccountCompleted==nil or r.isAccountCompleted==false)
+                    and valid(r.x) and valid(r.y) and r.x==member.point.x and r.y==member.point.y) then return end
+            end
+        end
+        return count==1
+    end
+    if not fresh(start) then return end
+    local group,total={},1
+    for i=2,#selected do
+        local peer=selected[i]
+        if fresh(peer) then
+            total=total+1
+            if #group<math.min(4,slots)-1 then group[#group+1]=peer.entry end
+        end
+    end
+    if #group>0 and current() then
+        if child then
+            local z,r,c=read(AT.GetCurrentOrdinaryReadyMainland)
+            if z~=ground[1] or r~=ground[2] or c~=ground[3] then return end
+        end
+        return group,total,{map=map,actor=base[10],currentAdvisory=true}
+    end
+end
+end
+
 -- Match each native pickup independently. Every member starts and pays
 -- at the same verified NPC; all objectives are already proved on this chart.
 function AT.GetLevelingLocalLevelCourse(area,rows,s)
@@ -4254,6 +4423,10 @@ local function contactPlanText(item,contact,group,total)
     local count=1+#group
     local summary=count==2 and total==2 and "Pick up both" or ("Pick up %d of %d"):format(count,total)
     local remaining=count-#names
+    if contact.currentAdvisory then
+        return ("Current map shows %d offers near recorded %s. Review %d at that contact: "):format(total,contact.actor,count)
+            ..table.concat(names,"; ")..". Verify each with the NPC; complete their objectives separately."
+    end
     return summary.." from "..contact.actor.." before starting the objectives: "..table.concat(names,"; ")
         ..(remaining>0 and ("; %d more"):format(remaining) or "")..". Complete each quest’s objectives separately."
 end
@@ -7720,6 +7893,9 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             groupHere,totalHere,previewContact=contactCompanions(plan,e,cap,true)
         else self.contactGroup=nil end
         self:RememberStockContact(a,e,not sole and not courseFirst and groupHere,not sole and not courseFirst and previewContact)
+        if not (sole or courseFirst or groupHere or shared) then
+            groupHere,totalHere,previewContact=AT.GetCurrentLevelingPreviewCompanions(a,plan,e,w.result,cap)
+        end
         local heldPair=not (sole or shared or groupHere) and AT.GetLevelingHeldFieldPair(a,e,w.result,cap)
         if heldPair and not unlock and not gateProgress then
             label(self.goalLabel,self,x,line+(short and 5 or 10),r,16,goalLabel.."  /  SHARED FIELD")
@@ -7738,7 +7914,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             box(inset,self,x,by,r,insetHeight);box(divider,self,x,by,2,insetHeight)
             box(bearing,self,x+10,by+5,22,22)
             label(self.bundle,self,x+36,by+10,r-42,16,shared and "SHARED FIELD WORK"
-                or groupHere and "SAME CONTACT" or same and "BEFORE YOU LEAVE" or "NEXT STOP")
+                or groupHere and (previewContact.currentAdvisory and "SAME CONTACT / REVIEW" or "SAME CONTACT") or same and "BEFORE YOU LEAVE" or "NEXT STOP")
             label(self.buddy,self,x+12,by+30,r-20,20,(other.actionable and "Pick up " or "Check for ")..other.name)
             local contact=(other.giver or nextEntry.place)..(nextEntry.coords and ("  /  "..nextEntry.coords) or "")
             if nextEntry.map~=e.map then contact=nextEntry.place.."  /  "..contact end
@@ -7805,7 +7981,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
                 or "Hand-in is in "..finishArea..". See Steps for objectives and the recipient.")
                 or shared and ("Pick up both before field work. See Steps for the shared target"..(killOnly and "." or " and loot."))
                 or heldPair and ("Shared target: "..heldPair.target..". Pick up this quest first. See Steps.")
-                or contactText and "Pick up the other quests at this contact. See Steps for the order." or compactInstruction)
+                or contactText and (previewContact.currentAdvisory and "Check the other current offers at this contact. See Steps." or "Pick up the other quests at this contact. See Steps for the order.") or compactInstruction)
             or "Use Steps to read the details."
         if gateProgress and not alternate and not (elsewhere or shared or heldPair or contactText or item.fee)
             and goalBottom-goalY>=42 then inline=compactInstruction.."\n"..gateProgress end
@@ -15520,6 +15696,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 if courseFirst then buddies,contact=coursePeers,courseContact
                 else
                     local group,_,proof=contactCompanions(order,first,capacity,true)
+                    if not group then group,_,proof=AT.GetCurrentLevelingPreviewCompanions(a,order,first,snapshot,capacity) end
                     buddies,contact=group,proof
                 end
             end
@@ -15527,18 +15704,22 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             if buddies then
                 names={first.item.name}
                 for _,e in ipairs(buddies) do names[#names+1]=e.item.name;excluded[e.item.id]=true end
-                stopYield=canChoose and AT.GetLevelingLocalStopYield(a,first,buddies,contact,snapshot) or nil
+                stopYield=canChoose and not contact.currentAdvisory and AT.GetLevelingLocalStopYield(a,first,buddies,contact,snapshot) or nil
             elseif canChoose and not single and capacity==1 then
                 stopYield,contact,sequentialStep,oneSlotYield=AT.GetLevelingOneSlotStop(a,first,order,snapshot,capacity)
             end
             -- Compare already verifies this single hand-in while checking
             -- the bundled reward. Keep both choices, without probing a
             -- second time or choosing a different Atlas step.
-            if canChoose and not (single or courseFirst or singleComparison) then
+            if canChoose and not (single or courseFirst or singleComparison or contact and contact.currentAdvisory) then
                 oneQuest=AT.GetLevelingOneQuestReview(first,order,contact,oneSlotYield or stopYield,snapshot)
                 if oneQuest then oneQuest.size,oneQuest.partyAuto=snapshot.size,w.partyAuto end
             end
             take[1]=pickup(first,names,buddies and contact.actor)
+            if contact and contact.currentAdvisory then
+                take[1].title=("Review %d offers with %s"):format(#names,contact.actor)
+                take[1].detail="Current map offers: "..table.concat(names,"; ")..". Verify each with the NPC. Only the first pickup can be tracked from this plan."
+            end
             if stopYield and stopYield.covers then
                 local earned={}
                 for _,r in ipairs(stopYield.members) do earned[#earned+1]=r.name end
@@ -15622,6 +15803,20 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     questID=q,actor=single and single.contact.actor or delivery and delivery.actor or nil,
                     mapID=single and single.contact.map or delivery and delivery.map or material and material.map or payoff and payoff.map or nil,
                     routeEvidence="unknown",actionable=false}
+            end
+            if contact and contact.currentAdvisory and buddies then
+                -- Every recommended companion still has separate objectives
+                -- and recipient review; no second route/click/credit claim.
+                for _,e in ipairs(buddies) do
+                    local q=e.item.id
+                    local goal=safeTitle(read(AT.GetLevelingFieldGoal,q))
+                    local actor,place=read(AT.GetLevelingFieldFinish,q)
+                    actor,place=safeTitle(actor),safeTitle(place)
+                    take[#take+1]={kind="objectives",title=e.item.name,questID=q,
+                        detail=goal or "Review this quest's own objectives after accepting.",routeEvidence="unknown",actionable=false}
+                    take[#take+1]={kind="turnin",title=actor and place and (actor.." in "..place) or "Check the quest log",questID=q,
+                        detail="Verify the recipient after this quest's objectives. No ready reward or route is verified.",routeEvidence="unknown",actionable=false}
+                end
             end
             if not (stopOrder or single or fieldPair) then
                 for _,e in ipairs(order.entries) do

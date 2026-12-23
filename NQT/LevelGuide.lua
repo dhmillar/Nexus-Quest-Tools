@@ -65,6 +65,26 @@ local currentDungeonBrowse={
     [82081]={"Sunken Temple","A Broken Ritual",50,50,1477,0,"55155555b1354c4d"},
     [98685]={"Dire Maul","Libram of Binding",54,60,2557,81,"ffffffffffffffff"},
     [84551]={"Dire Maul","The Light and How To Swing It",54,60,2557,81,"ffffffffffffffff"},
+    -- Efficient Games CC BY 4.0 current 71542 Dec19–23 quests blob 6815dd40.
+    -- Category observation only: #6522 remains an RFK item-start and
+    -- #97269 has no positive prospective pickup/route/XP proof.
+    [6522]={"Razorfen Downs","An Unholy Alliance",28,36,722,81,"ffffffffffffffff"},
+    [97269]={"Dire Maul","The Darkened Glaive",60,60,2557,0,"ffffffffffffffff"},
+    -- Exact current category associations independently confirmed by bundled
+    -- KroldokQuestEvidence, AlcazQuestEvidence and LordaeronQuestEvidence.
+    [94997]={"Krol'dok Stronghold","Lingering Essence",38,42,16842,0,"55155555b1354c4d"},
+    [95056]={"Krol'dok Stronghold","Krol'dok No More!",40,42,16842,81,"aa2aaaaa4e0ab3b2"},
+    [96369]={"Alcaz Prison","Bad News for Folkar",48,53,16620,81,"aa2aaaaa4e0ab3b2"},
+    [96379]={"Alcaz Prison","State Secrets",48,53,16620,0,"ffffffffffffffff"},
+    [97289]={"Ruins of Lordaeron","Unending Torment",15,21,16611,0,"aa2aaaaa4e0ab3b2"},
+    [97291]={"Ruins of Lordaeron","Unending Torment",15,21,16611,0,"aa2aaaaa4e0ab3b2"},
+    [97292]={"Ruins of Lordaeron","Unending Torment",15,21,16611,0,"aa2aaaaa4e0ab3b2"},
+    -- Current native AreaTable 71542 row 16732: Excavation Site: Wetlands.
+    -- https://wago.tools/db2/AreaTable/csv?build=1.60.1.71542&locale=enUS
+    -- Current publisher quest category, not a new entrance/pickup assertion.
+    [95663]={"Excavation Site: Wetlands","Dragonmaw Rumors",24,31,16732,81,"ffffffffffffffff"},
+    [95737]={"Excavation Site: Wetlands","Seeking Caitlin",24,31,16732,81,"ffffffffffffffff"},
+    [95810]={"Excavation Site: Wetlands","Lost Relic Carry",24,31,16732,81,"55155555b1354c4d"},
 }
 function AT.GetCurrentDungeonBrowseMetadata(q,dungeon)
     local w=field(currentDungeonBrowse,q)
@@ -75,6 +95,7 @@ function AT.GetCurrentDungeonBrowseMetadata(q,dungeon)
         or (locale~="enUS" and locale~="enGB") then return end
     local d=field(AT.ForeverCurrentHeldQuestDetails,q)
         or field(field(AT.NQTDB,"NativeQuestDetails"),q)
+        or field(AT.ForeverLevelGuideQuests,q)
     if field(d,9)==w[2] and field(d,1)==w[3] and field(d,2)==w[4]
         and field(d,3)==w[5] and field(d,4)==w[6] and field(d,5)==w[7]
         and (not field(AT.QuestSearchCurrent71542,q)
@@ -6800,7 +6821,8 @@ function AT.BuildLevelGuide(playerLevel,size)
             local facts=dungeonCensus[p] or {}
             for _,id in ipairs(safe(AT.GetForeverDungeonBrowseIDs,p.name) or {}) do
                 local d=data[id]
-                local browse=d or AT.GetCurrentDungeonBrowseMetadata(id,p.name)
+                local passiveCurrent=AT.GetCurrentDungeonBrowseMetadata(id,p.name)
+                local browse=d or passiveCurrent
                 local name=field(browse,9)
                 if not facts[id] and (not browse or plausibleQuest(id,name)) then
                     local reason
@@ -6819,14 +6841,14 @@ function AT.BuildLevelGuide(playerLevel,size)
                     -- Exact Browse membership may exist without a planner definition.
                     -- A positive live log bit can label it, but cannot add a pickup,
                     -- objective, route or reward to either the Browse or planner.
-                    if not d and not reason and completed~=true and not retired[id]
+                    if (not d or passiveCurrent) and not reason and completed~=true and not retired[id]
                         and level==reported and side>0 and pickupOwner and pickupOwner==AT.char
                         and validName(pickupGUID) and pickupGUID==safe(UnitGUID,"player")
                         and faction==safe(UnitFactionGroup,"player") and Q==C_QuestLog
                         and safe(Q and Q.IsOnQuest,id)==true then
                         local present=safe(AT.GetDungeonGuideNativeLogEvidence,id,true)
                         local title=safe(Q and Q.GetTitleForQuestID,id)
-                        local native=field(field(AT.NQTDB,"NativeQuestDetails"),id) or AT.GetCurrentHeldLevelGuideQuestDetail(id)
+                        local native=field(field(AT.NQTDB,"NativeQuestDetails"),id) or AT.GetCurrentHeldLevelGuideQuestDetail(id) or passiveCurrent
                         local recorded=field(native,9)
                         if present==true and validName(title) and (not recorded or title==recorded)
                             and (not native or AT.QuestCatalogRaceAllows(field(native,5),race,side)) then
