@@ -1,3 +1,109 @@
+diff --git a/NQT/LevelGuideQuestSearch.lua b/NQT/LevelGuideQuestSearch.lua
+--- a/NQT/LevelGuideQuestSearch.lua
++++ b/NQT/LevelGuideQuestSearch.lua
+@@ -2492,7 +2492,16 @@
+         else subtitle:SetText("Find a quest, check verified requirements, and preview its giver.") end
+         resultEmpty:SetText(err or "No quests found. Try another name, ID, or zone.")
+         resultEmpty:SetShown(#picks==0)
+-        local indexed
++        local indexed,visibleIndex
++        -- The same typed native log sample already supplies exact ID and
++        -- title evidence for the result page. Ordinary filters can display
++        -- held/ready/failed status without another quest query or scan.
++        if progress and progress.typedOpenLog==true and progress.historyAvailable==true
++            and tab(self.owner) and rawequal(self.owner,AT.char) and rawequal(progress.owner,self.owner)
++            and s(self.character,nil) and progress.guid==self.character
++            and self.character==s(invoke(UnitGUID,"player")) then
++            visibleIndex=tab(progress.indexedSearchRows)
++        end
+         local total=self.resultTotal
+         local first=picks[1]
+         local ids=data and tab(data.matchedIDs)
+@@ -2501,7 +2510,7 @@
+             and progress and progress.typedOpenLog==true and progress.historyAvailable==true
+             and tab(self.owner) and rawequal(self.owner,AT.char) and rawequal(progress.owner,self.owner)
+             and s(self.character,nil) and progress.guid==self.character then
+-            local native=tab(progress.indexedSearchRows)
++            local native=visibleIndex
+             if native then
+                 local members,whole={},true
+                 for _,id in ipairs(ids) do
+@@ -2530,8 +2539,16 @@
+                 r.rule:SetShown(selected)
+                 place(r.rule,r,0,0,3,h)
+                 r.caption:SetTextColor(unpack(hit.completed and completedGreen or selected and gold or ink))
+-                local badge=hit.completed and 94 or 0
+-                textAt(r.caption,r,9,3,width-17-badge,17,hit.title)
++                local phase
++                if visibleIndex and hit.source=="catalog" and not (hit.completed or hit.currentPaidRepeat)
++                    and visibleIndex[hit.id]==hit.title then
++                    local native=progress.logged[hit.id]
++                    local saved=tab(self.owner.levelGuideTurnIns)
++                    if (native=="in_progress" or native=="ready" or native=="failed")
++                        and progress.completed[hit.id]~=true and not (saved and saved[hit.id]==true) then
++                        phase=native
++                    end
++                end
+                 local zoneText=priorZone~=hit.zoneKey and hit.zoneLabel.."  /  " or ""
+                 local identity="#"..hit.id..(hit.level and ("  /  Lv %d"):format(hit.level) or "")..(hit.observedBuild and "  /  Older" or "")
+                 local meta=(hit.factionLabel and hit.factionLabel.."  /  " or "")..zoneText..identity
+@@ -2539,24 +2556,25 @@
+                     -- Put the distinguishing label and ID first at narrow widths.
+                     meta=hit.variantLabel.."  /  "..identity..(priorZone~=hit.zoneKey and "  /  "..hit.zoneLabel or "")
+                 end
+-                local held=false
+-                if indexed and hit.source=="catalog" and not (hit.completed or hit.currentPaidRepeat)
+-                    and indexed[hit.id]==hit.title then
+-                    local native=progress.logged[hit.id]
+-                    local saved=tab(self.owner.levelGuideTurnIns)
+-                    -- Keep the full existing identity line. If a narrow
+-                    -- row cannot spare a second-line badge, do not squeeze
+-                    -- its ID, area or level to add one.
+-                    held=(native=="in_progress" or native=="ready") and progress.completed[hit.id]~=true
+-                        and not (saved and saved[hit.id]==true) and #meta*12<=width-17-70
+-                end
+-                if held~=r.inLogBadge then
+-                    if held or r.inLogBadge then r.completedMark:SetTextColor(unpack(held and tone.in_progress[2] or completedGreen)) end
+-                    r.inLogBadge=held
++                -- Preserve the exact duplicate-title row's compact badge
++                -- where its identity line can spare the space. Otherwise
++                -- use the same top-right slot as the Completed badge, so
++                -- every verified held phase retains its full area/ID line.
++                local held=phase=="in_progress" and indexed and #meta*12<=width-17-70 or false
++                local mark=hit.completed and "completed" or phase
++                local badge=mark and not held and 94 or 0
++                textAt(r.caption,r,9,3,width-17-badge,17,hit.title)
++                if mark~=r.resultBadgeState then
++                    r.completedMark:SetTextColor(unpack(mark and mark~="completed" and tone[mark][2] or completedGreen))
++                    r.resultBadgeState=mark
+                 end
+                 if held then textAt(r.completedMark,r,width-71,21,63,15,"In log")
+-                else textAt(r.completedMark,r,width-99,3,91,17,hit.completed and "- Completed" or "") end
+-                r.completedMark:SetShown(hit.completed or held)
++                else
++                    local caption=mark=="completed" and "- Completed" or mark=="in_progress" and "In log"
++                        or mark=="ready" and "Turn in" or mark=="failed" and "Failed" or ""
++                    textAt(r.completedMark,r,width-99,3,91,17,caption)
++                end
++                r.completedMark:SetShown(mark~=nil)
+                 local metaWidth=width-17-(held and 70 or 0)
+                 local side=hit.branchFaction
+                 if not hit.factionLabel and (side=="Alliance" or side=="Horde") then
+diff --git a/NQT/LevelGuideQuestSearchData.lua b/NQT/LevelGuideQuestSearchData.lua
+--- a/NQT/LevelGuideQuestSearchData.lua
++++ b/NQT/LevelGuideQuestSearchData.lua
+@@ -1787,8 +1787,10 @@
+                 local bit=field(row,"isComplete")
+                 local failed=bit==-1 or field(row,"isFailed")==true or call(q and q.IsFailed,n)==true
+                 active[n]=failed and "failed" or (done==true or done~=false and (bit==true or bit==1)) and "ready" or "in_progress"
+-                if indexedSearchRows and shownQuests<=total and header==false and hidden==false and not failed
++                if indexedSearchRows and shownQuests<=total and header==false and hidden==false
+                     and field(row,"isTask")==false and field(row,"questLogIndex")==idx then
++                    -- The exact indexed ID/title may label a failed quest
++                    -- too. Keyboard selection still rejects failed rows.
+                     indexedSearchRows[n]=caption(field(row,"title"))
+                 end
+             end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -5,81 +111,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2207
-+## Version: 1.5.2208
+-## Version: 1.5.2208
++## Version: 1.5.2209
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -4372,7 +4372,8 @@
-         local prior=points and points.edgeBasis
-         local basis=points and points.stitchedBasis
-         local u0,v0,z0
--        if path.current71542Graph and stitch and finite(stitch.version) and stitch.version==7 then
-+        if path.current71542Graph and stitch and finite(stitch.version)
-+            and (stitch.version>=7 or stitch.version>=6 and type(stitch.GetView)=="function") then
-             u0,v0,z0=call(stitch.GetView)
-             if not (finite(u0) and finite(v0) and finite(z0) and z0>0 and call(stitch.Showing)=="stitched"
-                 and call(stitch.IsStitched)==true and finite(call(stitch.ArtTopLevel))) then
-@@ -4384,7 +4385,13 @@
-         -- Blizzard's map ID, the canvas object or the API table.
-         local changed=path.current71542Graph and basis and stitch and
-             (not rawequal(basis.project,stitch.CanvasFromWorldPos) or not rawequal(basis.forward,forward)
--            or not rawequal(basis.maps,maps) or basis.u~=u0 or basis.v~=v0 or basis.zoom~=z0)
-+            or not rawequal(basis.maps,maps) or not rawequal(basis.vector,CreateVector2D)
-+            or basis.u~=u0 or basis.v~=v0 or basis.zoom~=z0)
-+            or points and mapWise and (not points.mapWiseBasis
-+                or not rawequal(points.mapWiseBasis.project,mapWise.Projection)
-+                or not rawequal(points.mapWiseBasis.maps,maps)
-+                or not rawequal(points.mapWiseBasis.forward,forward)
-+                or not rawequal(points.mapWiseBasis.vector,CreateVector2D))
-             or points and (points.rectUsed or points.atlas~=atlas or points.stockArt~=stockArt or points.stockRoundTrip~=stockRoundTrip
-                 or points.zoneWorld~=zoneWorld or zoneWorld and not rawequal(points.directVector,CreateVector2D)
-                 or (stockRoundTrip or dryOverview or zoneWorld) and (not rawequal(points.stockMaps,maps)
-@@ -4393,6 +4400,25 @@
-             or not rawequal(prior.info,edgeScope.info) or not rawequal(prior.forward,edgeScope.forward)
-             or not rawequal(prior.inverse,edgeScope.inverse) or not rawequal(prior.vector,edgeScope.vector))
-             or prior and not edgeScope
-+        -- Some exposed map projections can change their internal transform
-+        -- while their frame, provider table, callback and map ID stay put.
-+        -- On MapWise or an older stitched surface without a view tuple,
-+        -- compare at most two previously projected vertices to the live
-+        -- provider. Unreadable or displaced anchors invalidate cached
-+        -- pixels, not the solved route or selected destination.
-+        if not changed and path==projectedPath and id==projectedMap and points
-+            and (mapWise or stitch and not finite(u0)) then
-+            local first,last=points.externalFirst,points.externalLast
-+            for _,i in ipairs({first,last~=first and last or nil}) do
-+                local prior,pt=points[i],path.waypoints[i]
-+                if type(prior)=="table" and clean(pt) and type(pt)=="table" then
-+                    local u,v=project(pt.map,pt.x,pt.y,id,true,points)
-+                    if not finite(u) or not finite(v) or math.abs(u-prior[1])>1e-8 or math.abs(v-prior[2])>1e-8 then
-+                        changed=true;break
-+                    end
-+                end
-+            end
-+        end
-         if child or path~=projectedPath or id~=projectedMap or changed or points and points.dryOverview~=dryOverview or pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town or pad.nativeObjective or pad.cave or pad.nativeStage) then
-             projectedPath,projectedMap,points=path,id,{coldForward=path.coldForwardWaypoint==true,
-                 stockArt=stockArt,dryOverview=dryOverview,recoverPending=recoverPending==true,stockRoundTrip=stockRoundTrip,
-@@ -4402,6 +4428,7 @@
-                 stockInverse=(stockRoundTrip or dryOverview or zoneWorld) and inverse or nil,atlas=atlas,
-                 stitchedBasis=stitch and {u=u0,v=v0,zoom=z0,api=stitch,project=stitch.CanvasFromWorldPos,maps=C_Map,vector=CreateVector2D,
-                     forward=C_Map.GetWorldPosFromMapPos,inverse=C_Map.GetMapPosFromWorldPos,info=C_Map.GetMapInfo},
-+                mapWiseBasis=mapWise and {project=mapWise.Projection,maps=maps,forward=forward,vector=CreateVector2D},
-                 crossOpen=edgeScope~=nil,edgeBasis=edgeScope and {maps=edgeScope.maps,info=edgeScope.info,
-                     forward=edgeScope.forward,inverse=edgeScope.inverse,vector=edgeScope.vector}}
-         end
-@@ -4507,6 +4534,10 @@
-                 local p={u,v,outside}
-                 if not early then
-                     points[i]=p
-+                    if mapWise or stitch and not finite(u0) then
-+                        points.externalFirst=points.externalFirst or i
-+                        points.externalLast=i
-+                    end
-                     -- A stock zone can display vertices from another
-                     -- outdoor chart. These pixels depend on both native
-                     -- conversions even while the map and art IDs stay put.
