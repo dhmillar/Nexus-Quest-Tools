@@ -55,6 +55,32 @@ function AT.GetCurrentHeldLevelGuideQuestDetail(q)
         and Q==C_QuestLog and index==Q.GetLogIndexForQuestID and info==Q.GetInfo and owns==Q.IsOnQuest) then return end
     return d
 end
+-- Read-only dungeon catalogue metadata, current client publisher snapshot:
+-- Efficient Games CC BY 4.0, blob a71a35bfdab00ee924c8b78cd7f382c7c4e01723.
+-- Known category and faction are not availability or route facts.
+-- #82081 is Alliance A Broken Ritual; the Horde #82083 is a distinct ID.
+-- #84551 already has exact journal membership but no planner definition.
+do
+local currentDungeonBrowse={
+    [82081]={"Sunken Temple","A Broken Ritual",50,50,1477,0,"55155555b1354c4d"},
+    [98685]={"Dire Maul","Libram of Binding",54,60,2557,81,"ffffffffffffffff"},
+    [84551]={"Dire Maul","The Light and How To Swing It",54,60,2557,81,"ffffffffffffffff"},
+}
+function AT.GetCurrentDungeonBrowseMetadata(q,dungeon)
+    local w=field(currentDungeonBrowse,q)
+    if not w or dungeon~=w[1] then return end
+    local version,build=safe(GetBuildInfo)
+    local locale=safe(GetLocale)
+    if version~="1.60.1" or (build~=71542 and build~="71542")
+        or (locale~="enUS" and locale~="enGB") then return end
+    local d=field(AT.ForeverCurrentHeldQuestDetails,q)
+        or field(field(AT.NQTDB,"NativeQuestDetails"),q)
+    if field(d,9)==w[2] and field(d,1)==w[3] and field(d,2)==w[4]
+        and field(d,3)==w[5] and field(d,4)==w[6] and field(d,5)==w[7]
+        and (not field(AT.QuestSearchCurrent71542,q)
+            or field(AT.QuestSearchCurrent71542,q)==w[2]) then return d end
+end
+end
 -- AreaTable ID, UI map ID, guide band, English fallback. The bands are
 -- planning ranges, not access restrictions.
 local classicZones={
@@ -6400,17 +6426,18 @@ function AT.BuildLevelGuide(playerLevel,size)
             local facts=dungeonCensus[p] or {}
             for _,id in ipairs(safe(AT.GetForeverDungeonBrowseIDs,p.name) or {}) do
                 local d=data[id]
-                local name=field(d,9)
-                if not facts[id] and (not d or plausibleQuest(id,name)) then
+                local browse=d or AT.GetCurrentDungeonBrowseMetadata(id,p.name)
+                local name=field(browse,9)
+                if not facts[id] and (not browse or plausibleQuest(id,name)) then
                     local reason
                     local f=bundledFaction[id] or dungeonFaction[id]
                     local classMask=AT.GetLevelingGuideClassMask(id,d)
                     if hiddenQuestIDs[id] or blocked(id) then reason="Unavailable"
-                    elseif side>0 and (d and not AT.QuestCatalogRaceAllows(d[5],nil,side)
+                    elseif side>0 and (browse and not AT.QuestCatalogRaceAllows(browse[5],nil,side)
                         or f and f~="Both" and f~=faction) then reason="Different faction"
-                    elseif race and d and not AT.QuestCatalogRaceAllows(d[5],race) then reason="Different race"
+                    elseif race and browse and not AT.QuestCatalogRaceAllows(browse[5],race) then reason="Different race"
                     elseif class and classMask and not maskHas(classMask,class) then reason="Different class"
-                    elseif d and positive(d[1]) and level<d[1] then reason="Requires level "..d[1] end
+                    elseif browse and positive(browse[1]) and level<browse[1] then reason="Requires level "..browse[1] end
                     if not dungeonCensus[p] then dungeonCensus[p]=facts end
                     local stage=dungeonCensus.exterior[id]
                     local completed=done(id)
@@ -6435,7 +6462,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                             name=title
                         end
                     end
-                    AT.RecordDungeonBrowseFact(dungeonCensus,p,id,name,field(d,2),field(d,1),completed,reason,nil,
+                    AT.RecordDungeonBrowseFact(dungeonCensus,p,id,name,field(browse,2),field(browse,1),completed,reason,nil,
                         not reason and completed==false and stage and stage.place==p.id and stage or nil)
                     facts[id].heldStatus=heldStatus
                 end

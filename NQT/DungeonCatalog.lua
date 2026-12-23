@@ -84,9 +84,28 @@ for id,list in pairs(quests) do
     end
 end
 for _,list in pairs(browseIDs) do table.sort(list) end
+-- Exact current publisher category associations, only for passive Browse.
+-- Do not update quests/catalog: prospective membership, pickup evidence,
+-- dungeon entrance and navigation must remain the original relations.
+local currentBrowseOnly={["sunken temple"]={82081},["dire maul"]={98685}}
 function AT.GetForeverDungeonBrowseIDs(name)
     local k=key(name)
-    return k and browseIDs[key(names[k] or name)]
+    k=k and key(names[k] or name)
+    local base=k and browseIDs[k]
+    local extra=k and currentBrowseOnly[k]
+    if not (base and extra and AT.GetCurrentDungeonBrowseMetadata) then return base end
+    local merged
+    for _,q in ipairs(extra) do
+        if AT.GetCurrentDungeonBrowseMetadata(q,names[k] or name) then
+            if not merged then
+                merged={}
+                for i,id in ipairs(base) do merged[i]=id end
+            end
+            merged[#merged+1]=q
+        end
+    end
+    if merged then table.sort(merged);return merged end
+    return base
 end
 
 function AT.ForeverDungeonName(instanceID,name)
