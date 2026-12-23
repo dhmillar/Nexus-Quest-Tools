@@ -5,7 +5,8 @@ local ordered,roster,cache,attempted,rows,retries={},{},{},{},{},{}
 local pending,timer,hover,nextInspect,rangeUntil,busyTimer,groupInspectLease
 local generation=0
 local interval,timeout,ttl=2.25,4,120
-local worker,paint
+local worker,paint,refreshExpiry
+local expiryTimer,expiryAt
 local function plain(v) return not issecretvalue or not issecretvalue(v) end
 local function safe(fn,...)
     if type(fn)~="function" then return end
@@ -410,16 +411,59 @@ local function tooltip(t)
     local h=hover
     if h and h.guid==guid then
         local fs=h.index and _G["GameTooltipTextLeft"..h.index]
-        if fs and safe(fs.GetText,fs)==h.text then paintHover();schedule();return end
+        if fs and safe(fs.GetText,fs)==h.text then paintHover();refreshExpiry();schedule();return end
     end
     local text=tipString(r)
     t:AddLine(text,.97,.81,.50)
     local index=safe(t.NumLines,t)
     hover={guid=guid,text=text,index=finite(index) and index or nil}
-    schedule()
+    refreshExpiry();schedule()
 end
 local function interest()
     return shown(window) or (hover and shown(GameTooltip) and tooltipUnit(GameTooltip)==hover.guid and roster[hover.guid])
+end
+-- The worker intentionally stops once a visible group/hover has positive
+-- results. A result still has a finite lifetime; without a separate deadline
+-- the painted value could outlive its cache forever when no native event fires.
+-- One timer tracks only the earliest visible positive result. It never issues
+-- an inspection directly; the ordinary worker retains cadence and ownership.
+local function clearExpiry()
+    if expiryTimer then expiryTimer:Cancel() end
+    expiryTimer,expiryAt=nil,nil
+end
+refreshExpiry=function()
+    local due
+    local t=now()
+    local function consider(r)
+        local v=r and r.unit~="player" and cache[r.guid]
+        if v and v.untilTime>t and (not due or v.untilTime<due) then due=v.untilTime end
+    end
+    if active and AT.db and AT.db.enabled==true and AT.db.playerILVLEnabled==true then
+        if inspectVisible(window) then for _,r in ipairs(ordered) do consider(r) end end
+        if hover and inspectVisible(GameTooltip) and tooltipUnit(GameTooltip)==hover.guid then consider(roster[hover.guid]) end
+    end
+    if due==expiryAt and expiryTimer then return end
+    clearExpiry()
+    if not due or not C_Timer or not C_Timer.NewTimer then return end
+    local g,db,char=generation,AT.db,AT.char
+    expiryAt=due
+    local handle
+    handle=C_Timer.NewTimer(math.max(.01,due-t),function()
+        if expiryTimer~=handle then return end
+        expiryTimer,expiryAt=nil,nil
+        if not active or generation~=g or db~=AT.db or char~=AT.char
+            or db.enabled~=true or db.playerILVLEnabled~=true then return end
+        local visible=inspectVisible(window)
+        local hovered=hover and inspectVisible(GameTooltip) and tooltipUnit(GameTooltip)==hover.guid and roster[hover.guid]
+        if not (visible or hovered) then return end
+        -- Redraw without changing the group's order or grabbing inspect
+        -- ownership; an already active request remains governed by its timer.
+        if visible then paint(nil,true) end
+        if hovered then paintHover() end
+        refreshExpiry()
+        schedule()
+    end)
+    expiryTimer=handle
 end
 local hookedInspectFrames=setmetatable({},{__mode="k"})
 local function inspectClosed()
@@ -540,7 +584,7 @@ local function event(_,e,guid)
                 if proof then proof[guid]=nil end
             end
         end
-        paintHover();paint();schedule()
+        paintHover();paint();refreshExpiry();schedule()
         return
     end
     local hoverRoster,nameY,nameUnit
@@ -577,6 +621,7 @@ local function event(_,e,guid)
         end
     end
     paint(nil,e=="GROUP_ROSTER_UPDATE",nameY,nameUnit,guid);paintHover(hoverRoster)
+    refreshExpiry()
     if interest() then schedule() end
 end
 local function makeWindow()
@@ -615,7 +660,7 @@ local function makeWindow()
         rebuild(true)
         if pending and roster[pending.guid] then attempted[pending.guid]=now()+15;retries[pending.guid]=1 end
         rangeUntil=now()+60
-        paint();schedule()
+        paint();refreshExpiry();schedule()
     end)
     window.playerColumn=label(window,"GameFontNormal");window.playerColumn:SetText("Player")
     window.levelColumn=label(window,"GameFontNormal");window.levelColumn:SetText("Item level")
@@ -712,6 +757,7 @@ local function makeWindow()
         showTextDrawer(false)
         rangeUntil=nil;finishResize()
         if frame.UnregisterEvent then frame:UnregisterEvent("UNIT_IN_RANGE_UPDATE") end
+        refreshExpiry()
         if not interest() then clearTimer() end
     end)
     if UISpecialFrames then UISpecialFrames[#UISpecialFrames+1]="NQTPlayerILVLWindow" end
@@ -749,7 +795,7 @@ function AT.TogglePlayerILVL()
     textPrefs.pct=textPercent(AT.char and AT.char.playerILVLTextScale)
     textPrefs.slider:SetValue(textPrefs.pct)
     fitWindow();layoutWindow()
-    paint();schedule()
+    paint();refreshExpiry();schedule()
 end
 local function hook()
     if hooked or not GameTooltip then return end
@@ -760,7 +806,7 @@ local function hook()
     end
     if not hooked then return end
     if GameTooltip.HookScript then
-        local function clear() if active then hover=nil end end
+        local function clear() if active then hover=nil;refreshExpiry() end end
         pcall(GameTooltip.HookScript,GameTooltip,"OnTooltipCleared",clear)
         pcall(GameTooltip.HookScript,GameTooltip,"OnHide",clear)
     end
@@ -776,7 +822,7 @@ function AT.RefreshPlayerILVL()
         if fs and shown(GameTooltip) and tooltipUnit(GameTooltip)==h.guid and safe(fs.GetText,fs)==h.text then
             fs:SetText("")
         end
-        active=false;generation=generation+1;clearTimer();pending=nil;hover=nil;groupInspectLease=nil
+        active=false;generation=generation+1;clearTimer();clearExpiry();pending=nil;hover=nil;groupInspectLease=nil
         frame:UnregisterAllEvents()
         if window then window:Hide() end
         if shortcut then shortcut:Hide() end

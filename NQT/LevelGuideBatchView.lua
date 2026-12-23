@@ -12987,7 +12987,18 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local liveLevel=read(UnitLevel,"player")
         local leveled=id(liveLevel) and liveLevel<=60 and w.result and liveLevel~=w.result.level
         local queued=w.HasQueuedGuideCensus and w:HasQueuedGuideCensus()
-        if (queued or moved or leveled or w:HasJourneyCapacityOpened() or readyEvidenceChanged()) and not refreshEvidence() then
+        -- This foreground comparison must respect the same bounded native
+        -- changes as Leveling and Compare plans. Otherwise a settled chart
+        -- can keep a paid pickup or an obsolete XP total in Top 10 long
+        -- after its passive probes have stopped. The usual census remains
+        -- the only source of eligibility, destination, and reward values.
+        if (queued or moved or leveled or w:HasJourneyCapacityOpened() or readyEvidenceChanged()
+            or w.HasFreshLevelingPhaseInput and w:HasFreshLevelingPhaseInput()
+            or w.HasFreshLevelingPaidPrerequisiteInput and w:HasFreshLevelingPaidPrerequisiteInput()
+            or w.HasFreshLevelingPickupPhaseInput and w:HasFreshLevelingPickupPhaseInput()
+            or w.HasFreshLevelingRewardInput and w:HasFreshLevelingRewardInput()
+            or w.HasFreshLevelingHeldInput and w:HasFreshLevelingHeldInput()
+            or w.HasFreshLevelingProspectInput and w:HasFreshLevelingProspectInput(true)) and not refreshEvidence() then
             notice="The quest or character information is updating. Try Best areas again."
             frame:Update()
             return

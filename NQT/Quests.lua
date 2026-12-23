@@ -3131,8 +3131,51 @@ function AT.CaptureCurrentReadyNativeRecipient(id,source)
     local origin,root,raw=AT.GetCurrentOrdinaryReadyMainland()
     if not origin or not raw then return end
     local m,x,y=resolveTurnInPoint(id,origin,false)
-    if not (validID(origin) and zoneID(origin)==origin and validID(m) and zoneID(m)==m and xyValid(x,y)) then return end
+    if not (validID(origin) and zoneID(origin)==origin and validID(m) and xyValid(x,y)) then return end
+    local nativeMap,nativeX,nativeY=m,x,y
+    local childRecipient=m==raw and raw~=origin
+    if not childRecipient and zoneID(m)~=m then return end
     local read=log.GetQuestsOnMap
+    local forward,inverse,vec=maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos,CreateVector2D
+    local function normalizeChild()
+        -- Reuse the exact currently grounded owner/child and project
+        -- the native receiver itself, never the generic quest waypoint.
+        if not (childRecipient and owner() and rawequal(maps,M) and rawequal(maps,C_Map)
+            and rawequal(forward,maps.GetWorldPosFromMapPos) and rawequal(inverse,maps.GetMapPosFromWorldPos)
+            and rawequal(vec,CreateVector2D) and rawequal(read,log.GetQuestsOnMap)) then return end
+        local a,b,c=AT.GetCurrentOrdinaryReadyMainland()
+        if a~=origin or b~=root or c~=raw then return end
+        local world=root==1415 and 0 or root==1414 and 1
+        if world==nil then return end
+        local function xy(p)
+            if not ordinary(p) or not p then return end
+            return call(function()return p:GetXY()end)
+        end
+        local function from(chart,u,v)
+            local w,p=call(forward,chart,call(vec,u,v))
+            local X,Y=xy(p)
+            if w==world and finite(X) and finite(Y) and (X~=0 or Y~=0) then return X,Y,p end
+        end
+        local X,Y,p=from(raw,nativeX,nativeY)
+        if not p then return end
+        local map,point=call(inverse,world,p,origin)
+        local u,v=xy(point)
+        if map~=origin or not xyValid(u,v) then return end
+        local A,B,round=from(origin,u,v)
+        if not round or (A-X)^2+(B-Y)^2>.10^2 then return end
+        local back,rawPoint=call(inverse,world,round,raw)
+        local rx,ry=xy(rawPoint)
+        if back~=raw or not xyValid(rx,ry) or math.abs(rx-nativeX)>.000001 or math.abs(ry-nativeY)>.000001
+            or not matchesTurnInReference(id,origin,u,v) or not owner()
+            or not rawequal(forward,maps.GetWorldPosFromMapPos) or not rawequal(inverse,maps.GetMapPosFromWorldPos)
+            or not rawequal(vec,CreateVector2D) or not rawequal(read,log.GetQuestsOnMap) then return end
+        return u,v
+    end
+    if childRecipient then
+        x,y=normalizeChild()
+        if not xyValid(x,y) then return end
+        m=origin
+    end
     local function chart(map,parent)
         local info=call(maps.GetMapInfo,map)
         return field(info,"mapID")==map and field(info,"mapType")==3 and field(info,"parentMapID")==parent
@@ -3153,7 +3196,8 @@ function AT.CaptureCurrentReadyNativeRecipient(id,source)
                     if not (wanted and not found and field(r,"mapID")==map
                         and field(r,"isMapIndicatorQuest")==false
                         and ordinary(r.childDepth) and (r.childDepth==nil or r.childDepth==0)
-                        and field(r,"x")==x and field(r,"y")==y) then return false end
+                        and field(r,"x")==nativeX and field(r,"y")==nativeY
+                        and (not childRecipient or field(r,"isHidden")==false and field(r,"isOnQuest")==true)) then return false end
                     found=true
                 elseif wanted then return false end
             end
@@ -3164,17 +3208,40 @@ function AT.CaptureCurrentReadyNativeRecipient(id,source)
         local originNow,rootNow,rawNow=AT.GetCurrentOrdinaryReadyMainland()
         if not (owner() and rawequal(log,Q) and rawequal(maps,M) and rawequal(read,log.GetQuestsOnMap)
             and originNow==origin and rootNow==root and rawNow==raw and chart(origin,parent) and chart(m,parent)
-            and unique(m,true) and (m==origin or unique(origin,false))) then return false end
+            and unique(nativeMap,true) and (nativeMap==origin or unique(origin,false))) then return false end
         local a,b,c=resolveTurnInPoint(id,origin,false)
-        return a==m and b==x and c==y and owner() and unique(m,true) and (m==origin or unique(origin,false))
+        if a~=nativeMap or b~=nativeX or c~=nativeY then return false end
+        if childRecipient then
+            local u,v=normalizeChild()
+            if u~=x or v~=y then return false end
+        end
+        if not (owner() and unique(nativeMap,true) and (nativeMap==origin or unique(origin,false))) then return false end
+        if childRecipient then
+            -- The final native receiver reads may themselves precede a
+            -- chart, owner or provider change. Recheck the same grounded
+            -- child scope before publishing any normalized recipient.
+            local z,r,c=AT.GetCurrentOrdinaryReadyMainland()
+            return z==origin and r==root and c==raw and owner()
+                and rawequal(read,log.GetQuestsOnMap) and rawequal(forward,maps.GetWorldPosFromMapPos)
+                and rawequal(inverse,maps.GetMapPosFromWorldPos) and rawequal(vec,CreateVector2D)
+        end
+        return true
     end
-    return current() and {id=id,map=m,x=x,y=y,source=source,current=current,owner=owner} or nil
+    return current() and {id=id,map=m,x=x,y=y,source=source,current=current,owner=owner,
+        rawChild=childRecipient and nativeMap or nil} or nil
 end
 
 function AT.GetQuestTurnInPoint(id,viewMap)
     if not AT.IsQuestTurnInNavigation(id) then return end
     if seasonalDarkmoon(id) then return darkmoonTurnIn(id) end
     local q,source=AT.GetQuestNavigationID()
+    if q==id and source=="hud" and manualWasReady then
+        local zone,_,raw=AT.GetCurrentOrdinaryReadyMainland()
+        if zone and raw~=zone then
+            local live=AT.CaptureCurrentReadyNativeRecipient(id,"hud")
+            if live and live.rawChild==raw and live.current() then return live.map,live.x,live.y end
+        end
+    end
     if q==id and source=="turn-in" and AT.CaptureCurrentDirectQuestOwner(id,"order",true) then
         local live=AT.CaptureCurrentReadyNativeRecipient(id,"order")
         if live and live.current() then return live.map,live.x,live.y end
@@ -4668,6 +4735,105 @@ function runtime.sameDunemaulScene(a,b)
         and rawequal(a.scoped,b.scoped) and rawequal(a.general,b.general) and rawequal(a.stockRead,b.stockRead)
 end
 
+-- A positively grounded current outdoor Micro chart can report the
+-- native quest objective only in its own coordinates. Normalize a single
+-- exact native objective pair to the existing parent dry-graph chart,
+-- without turning a displayed/remote Micro, cave, or guessed POI into
+-- a walk target. The renderer calls the same witness for its live proof.
+function AT.ReadCurrentChildObjectivePoint(id,parent,source,expectedMap,expectedX,expectedY)
+    if not (validID(id) and validID(parent) and validID(expectedMap) and expectedMap~=parent
+        and xyValid(expectedX,expectedY) and (source=="selected" or source=="watched"
+            or source=="hud" or source=="order" or source=="nearby")
+        and Q==C_QuestLog and M==C_Map and S==C_SuperTrack and type(AT.char)=="table"
+        and type(AT.db)=="table" and AT.db.enabled==true and AT.db.showQuestRoute~=false) then return end
+    local version,build=call(GetBuildInfo)
+    if version~="1.60.1" or (build~="71542" and build~=71542) then return end
+    local maps,log,char,db=M,Q,AT.char,AT.db
+    local side,guid=call(UnitFactionGroup,"player"),call(UnitGUID,"player")
+    if not ((side=="Alliance" or side=="Horde") and type(guid)=="string" and guid~="") then return end
+    local general,scoped,nav=log.GetNextWaypoint,log.GetNextWaypointForMap,AT.GetQuestNavigationID
+    local forward,inverse,vec=maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos,CreateVector2D
+    local held,ready,failed,disabled,index,info=log.IsOnQuest,log.ReadyForTurnIn,log.IsFailed,
+        log.IsQuestDisabledForSession,log.GetLogIndexForQuestID,log.GetInfo
+    local best,has,meta,pose,body=maps.GetBestMapForUnit,maps.HasUserWaypoint,maps.GetMapInfo,maps.GetPlayerMapPosition,UnitPosition
+    local slot=call(index,id)
+    local row=validID(slot) and slot<=128 and call(info,slot)
+    local title=field(row,"title")
+    if type(title)~="string" or title=="" then return end
+    local function owner()
+        local quest,kind=call(nav)
+        local entry=call(info,slot)
+        return rawequal(maps,C_Map) and rawequal(log,C_QuestLog)
+            and rawequal(char,AT.char) and rawequal(db,AT.db) and db.enabled==true and db.showQuestRoute~=false
+            and rawequal(nav,AT.GetQuestNavigationID) and rawequal(general,log.GetNextWaypoint)
+            and rawequal(scoped,log.GetNextWaypointForMap) and rawequal(forward,maps.GetWorldPosFromMapPos)
+            and rawequal(inverse,maps.GetMapPosFromWorldPos) and rawequal(vec,CreateVector2D)
+            and rawequal(held,log.IsOnQuest) and rawequal(ready,log.ReadyForTurnIn)
+            and rawequal(failed,log.IsFailed) and rawequal(disabled,log.IsQuestDisabledForSession)
+            and rawequal(index,log.GetLogIndexForQuestID) and rawequal(info,log.GetInfo)
+            and rawequal(best,maps.GetBestMapForUnit) and rawequal(has,maps.HasUserWaypoint)
+            and rawequal(meta,maps.GetMapInfo) and rawequal(pose,maps.GetPlayerMapPosition) and rawequal(body,UnitPosition)
+            and call(UnitGUID,"player")==guid and call(UnitFactionGroup,"player")==side
+            and call(best,"player")==expectedMap and call(has)==false
+            and quest==id and kind==source and call(held,id)==true and call(ready,id)==false
+            and call(failed,id)==false and call(disabled,id)==false
+            and call(index,id)==slot and not AT.IsQuestExcluded(id)
+            and field(entry,"questID")==id and field(entry,"title")==title and field(entry,"isHeader")==false
+            and field(entry,"isHidden")==false and field(entry,"isTask")==false
+            and ordinary(entry.questLogIndex) and (entry.questLogIndex==nil or entry.questLogIndex==slot)
+    end
+    if not owner() then return end
+    local zone,root,raw=AT.GetCurrentOrdinaryReadyMainland()
+    if zone~=parent or raw~=expectedMap or (root~=1414 and root~=1415) then return end
+    local world=root==1415 and 0 or 1
+    local function xy(p)
+        if not ordinary(p) or not p then return end
+        return call(function()return p:GetXY()end)
+    end
+    local function from(chart,x,y)
+        local w,p=call(forward,chart,call(vec,x,y))
+        local a,b=xy(p)
+        if w==world and finite(a) and finite(b) and (a~=0 or b~=0) then return a,b,p end
+    end
+    local function nativePair()
+        local m,x,y=call(general,id)
+        local a,b=call(scoped,id,expectedMap)
+        return m==expectedMap and x==expectedX and y==expectedY and a==x and b==y
+    end
+    if not nativePair() then return end
+    local X,Y,point=from(expectedMap,expectedX,expectedY)
+    if not point then return end
+    local m,p=call(inverse,world,point,parent)
+    local x,y=xy(p)
+    if m~=parent or not xyValid(x,y) then return end
+    local A,B,round=from(parent,x,y)
+    if not round or (A-X)^2+(B-Y)^2>.10^2 then return end
+    local c,rawPoint=call(inverse,world,round,expectedMap)
+    local u,v=xy(rawPoint)
+    if c~=expectedMap or not xyValid(u,v) or math.abs(u-expectedX)>.000001 or math.abs(v-expectedY)>.000001 then return end
+    -- An independently readable parent-scoped answer must agree at the
+    -- same physical point. Errors/opaque values are not absent evidence.
+    local ok,sx,sy=pcall(scoped,id,parent)
+    if not (ok and ordinary(sx) and ordinary(sy)) then return end
+    if sx~=nil or sy~=nil then
+        if sx~=0 or sy~=0 then
+            if not xyValid(sx,sy) then return end
+            local a,b=from(parent,sx,sy)
+            if not a or (a-X)^2+(b-Y)^2>.10^2
+                or math.abs(sx-x)>.000001 or math.abs(sy-y)>.000001 then return end
+            -- Keep the already authoritative parent answer exactly; do
+            -- not introduce a second target differing by floating rounding.
+            x,y=sx,sy
+        end
+    end
+    local liveZone,liveRoot,liveRaw=AT.GetCurrentOrdinaryReadyMainland()
+    if liveZone~=zone or liveRoot~=root or liveRaw~=raw then return end
+    if call(AT.IsCompletedNativeQuestObjectivePoint,id,expectedMap,expectedX,expectedY)==true
+        or call(AT.IsCompletedNativeQuestObjectivePoint,id,parent,x,y)==true
+        or not nativePair() or not owner() then return end
+    return {map=parent,x=x,y=y}
+end
+
 function AT.GetFocusedQuestRouteTargets(mapID,priorDunemaul)
     local id,source = AT.GetQuestNavigationID()
     if not id or (source=="selected" and AT.IsConfirmedFailedSelectedQuestRoute(id,source)) then return end
@@ -4885,7 +5051,17 @@ function AT.GetFocusedQuestRouteTargets(mapID,priorDunemaul)
         if retiredNative and chart==retiredNative[1] and x==retiredNative[2] and y==retiredNative[3] then return end
         local done,proof=AT.IsCompletedNativeQuestObjectivePoint(id,chart,x,y)
         if done then retiredNative,retiredProof={chart,x,y},proof or retiredProof
-        else capture(x,y,m) end
+        else
+            local normalized
+            if validID(m) and m~=mapID and m==call(M.GetBestMapForUnit,"player") then
+                normalized=AT.ReadCurrentChildObjectivePoint(id,mapID,source,m,x,y)
+            end
+            if normalized then
+                local count=#targets
+                capture(normalized.x,normalized.y,normalized.map)
+                if #targets>count then targets[#targets].nativeChildObjective={map=m,x=x,y=y} end
+            else capture(x,y,m) end
+        end
     end
     if AT.GetNativeQuestRoutePointForMap then
         local nx,ny=call(AT.GetNativeQuestRoutePointForMap,id,mapID)

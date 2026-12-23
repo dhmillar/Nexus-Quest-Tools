@@ -11135,8 +11135,9 @@ drawGuideObjectives=function(w,q,location,place,carriedWake,inspectPrePortal)
     local panel,content=w.objectives,w.objectivesContent
     local dossier=w.dungeonDossier
     local chainView=dossier and w.dungeonDossierChain
+    local rootUnknown=dossier and dossier.rootPhaseUnknown
     local rows,_,prePortal
-    if not chainView then rows,_,prePortal=AT.GetLevelGuideObjectiveRows(q.id,inspectPrePortal) end
+    if not chainView and not rootUnknown then rows,_,prePortal=AT.GetLevelGuideObjectiveRows(q.id,inspectPrePortal) end
     rows=rows or {}
     w.browseBankDraw=nil
     local bank=not dossier and AT.levelGuideBrowseBank.notes(w,q,place,rows)
@@ -11172,7 +11173,7 @@ drawGuideObjectives=function(w,q,location,place,carriedWake,inspectPrePortal)
     end
     local observed=not chainView and not dossier and browseObservedLoot(w,q,place,rows[1])
     if observed then table.insert(rows,direction and 3 or 2,{kind="description",text=observed}) end
-    if not chainView and w.mode=="dungeons" and place and not q.dungeonExteriorPhase then
+    if not chainView and not rootUnknown and w.mode=="dungeons" and place and not q.dungeonExteriorPhase then
         -- A settled paid reference keeps its historical details, not new directions to do the quest.
         local result=w.result
         local stamp=result and result.levelingOfferIdentity
@@ -11259,7 +11260,7 @@ drawGuideObjectives=function(w,q,location,place,carriedWake,inspectPrePortal)
                     local state,requirements=AT.GetDungeonDossierChainText(chain,node)
                     if node.id==dossier.id and dossier.selectedCheckCredit then state=dossier.selectedCheckCredit end
                     local isFocus=node.id==dossier.focus
-                    if isFocus and dossier.focusPhase and dossier.focusPhase.phase=="unknown" then state=dossier.status end
+                    if isFocus and (rootUnknown or dossier.focusPhase and dossier.focusPhase.phase=="unknown") then state=dossier.status end
                     local prefix=isFocus and "> " or ""
                     local detail=("%s%d. %s  ·  %s"):format(prefix,k,node.title,state)
                     local earned=not isFocus and state=="Completed" and node.zone and page==dossier.chainEarnedPage
@@ -11273,8 +11274,8 @@ drawGuideObjectives=function(w,q,location,place,carriedWake,inspectPrePortal)
                     end
                     if isFocus then
                         local current=dossier.focusPhase
-                        detail=detail.."\n"..(current and w.dungeonDossierShowing=="quest" and current.text
-                            or dossier.recordedContact or pickup)
+                        detail=detail.."\n"..(rootUnknown and w.dungeonDossierShowing=="quest" and "Current quest phase not verified."
+                            or current and w.dungeonDossierShowing=="quest" and current.text or dossier.recordedContact or pickup)
                     end
                     rows[#rows+1]={kind="description",text=detail,node=node.id,inset=min(3,node.depth or 0)*6,focus=isFocus,
                         done=node.status=="completed",earnedZone=earnedZone,earnedDetail=earnedDetail}
@@ -20005,6 +20006,11 @@ render=function(reopenArt,searchMapPayout)
     -- its explicit no-map guard has been decided independently.
     if w.UpdateDungeonDossier then w:UpdateDungeonDossier(dungeonPrep or selectedHeld and w.mode=="dungeons",
         selectedQuest,chosen,result,pickupProof,not w.openDungeonPrerequisite and prior or nil,lordaeronCheckCredit) end
+    if w.dungeonDossier and w.dungeonDossier.rootPhaseUnknown then
+        heldPreview,dest,pinKey,w.heldBrowse,exteriorBrowse=nil,nil,nil,nil,nil
+        location="Current quest phase not verified."
+        w.heroFact:SetText("Checking selected quest · counts from last census")
+    end
     -- The legacy BFD place chart still identifies Darkshore quest work.
     -- The already-verified entrance area is only for a fallback view.
     local bfdEntrance
@@ -20072,7 +20078,8 @@ render=function(reopenArt,searchMapPayout)
             and pickupProof.map==step.mapID and step.mapID==result.currentMap and result.rawPlayerMap==step.mapID
             and scope and scope.owner==pickupProof.owner and scope.guid==pickupProof.guid
             and validName(selectedQuest.name) and ("Map shows "..selectedQuest.name..". Confirm with "..step.actor.." in Grom'gol.")
-        w.heroAction:SetText(exteriorBrowse and exteriorBrowse.text
+        w.heroAction:SetText(w.dungeonDossier and w.dungeonDossier.rootPhaseUnknown and "Current quest phase not verified."
+            or exteriorBrowse and exteriorBrowse.text
             or pickupProof and pickupProof.repeatPickup and location
             or selectedQuest.dungeonPartialBrowse and (AT.IsLevelGuideDungeonExteriorUnitPartialID(selectedQuest.id)
                 and dungeonPlan and dungeonPlan.next and (dungeonPlan.next.kind=="objectives"
@@ -20286,7 +20293,10 @@ render=function(reopenArt,searchMapPayout)
         if b.splitReview then w.heroAction:SetText("Remaining dungeon: "..b.splitReview.destination.name..".") end
     end
     local dossierLabel
-    if w.dungeonDossier and w.dungeonDossierShowing=="quest" and w.dungeonDossier.focusPhase then
+    if w.dungeonDossier and w.dungeonDossier.rootPhaseUnknown and w.dungeonDossierShowing=="quest" then
+        map,dest,pinKey=nil,nil,nil
+        dossierLabel="CURRENT PHASE NOT VERIFIED"
+    elseif w.dungeonDossier and w.dungeonDossierShowing=="quest" and w.dungeonDossier.focusPhase then
         local d=w.dungeonDossier
         local current=d.focusPhase
         -- This is a read-only alternate node, never the root's native
@@ -20334,6 +20344,15 @@ render=function(reopenArt,searchMapPayout)
             or selectedQuest.status=="Turn in" and "TURN-IN MAP UNKNOWN" or "OBJECTIVE MAP UNKNOWN"
     elseif w.dungeonDossier and selectedQuest.dungeonReference then
         w.mapButton:Hide();w.nextDungeonMap:Hide()
+    end
+    if w.dungeonDossier and w.dungeonDossier.rootPhaseUnknown then
+        -- Only a deliberate historical pickup can remain in the miniature
+        -- map. None of the root's old live/native actions may survive.
+        local button=w.mapButton
+        button:Hide();w.nextDungeonMap:Hide()
+        button.map,button.quest,button.dungeonPickupProof,button.pickup,button.recipientProof,button.entryPrep=nil,nil,nil,nil,nil,nil
+        w.nextDungeonMap.proof,w.nextDungeonMap.splitReview=nil,nil
+        w.heroAction:SetText("Current quest phase not verified.")
     end
     local inspectedChainPhase=w.dungeonDossier and w.dungeonDossier.focusPhase
     if inspectedChainPhase and inspectedChainPhase.passiveExternal then
@@ -20549,8 +20568,10 @@ render=function(reopenArt,searchMapPayout)
                 (q.journeyFailed and "  |  Quest failed" or q.waitingForSpace and (q.waitingForSpace=="unknown" and "  |  Quest-log space unknown" or q.waitingForSpace=="batch" and "  |  Later pickup" or "  |  Quest log full") or q.min>result.level and ("  |  Requires level "..q.min) or q.held and q.lowXP and "  |  In log: not an XP recommendation" or not q.fits and "  |  Outside leveling band" or ""))
             local g=q.giver
             local heldTrack=not q.dungeonRepeatCycle and heldTrackState(q) or nil
+            local rootUnknown=picked and w.dungeonDossier and w.dungeonDossier.rootPhaseUnknown
+            if rootUnknown then heldTrack=nil end
             row.heldTrack=heldTrack
-            local canTrack=not q.dungeonReference and (heldTrack~=nil or g and not q.levelingReputationDelay and not q.dungeonBrowseLowXP and not g.displayOnly and positive(g.map) and validPoint(g.x,g.y))
+            local canTrack=not rootUnknown and not q.dungeonReference and (heldTrack~=nil or g and not q.levelingReputationDelay and not q.dungeonBrowseLowXP and not g.displayOnly and positive(g.map) and validPoint(g.x,g.y))
             row.dungeonPickupProof=nil
             local preparing=w.mode=="dungeons" and not q.held
             local start=preparing and AT.GetDungeonBrowsePickupProof(q,chosen,result)
@@ -20592,6 +20613,7 @@ render=function(reopenArt,searchMapPayout)
             elseif q.exactXP then row.detail:SetText(("%d XP  |  "):format(q.exactXP)..row.detail:GetText())
             elseif q.estimatedXP then row.detail:SetText(("Est. %d XP  |  "):format(q.estimatedXP)..row.detail:GetText()) end
             if w.mode=="dungeons" and q.lowXP then row.detail:SetText("Low XP  |  "..row.detail:GetText()) end
+            if rootUnknown then row.detail:SetText("Current quest phase not verified.") end
             local selected=heldTrack=="active" or not heldTrack and canTrack and trackedGiver and trackedGiver.id==q.id
             row.waypoint.caption:SetText(heldTrack and (heldTrack=="active" and "Active" or "Track") or selected and "Stop" or "Track")
             active(row.waypoint,selected)
@@ -20599,19 +20621,19 @@ render=function(reopenArt,searchMapPayout)
             local showHeld=w.mode=="dungeons" and (q.held==true or q.dungeonCatalogState~=nil)
             fitLine(row.name,max(45,width-(showHeld and 130 or 0)))
             fitLine(row.detail,width)
-            local status=picked and starterSlotUnverified and "Recorded start"
+            local status=rootUnknown and "Current phase not verified" or picked and starterSlotUnverified and "Recorded start"
                 or picked and w.lordaeronReadyConflict==q.id and "In log" or q.status
             if picked and starterSlotUnverified then row.detail:SetText("Check the quest offer on this item.") end
             if showHeld then
                 local _,caption=AT.GetDungeonBrowseViewState(q,picked and starterSlotUnverified,browsePaymentWaits[q.id])
-                row.status:SetText(picked and w.lordaeronReadyConflict==q.id and "In progress · check credit" or caption)
+                row.status:SetText(rootUnknown and status or picked and w.lordaeronReadyConflict==q.id and "In progress · check credit" or caption)
             else row.status:SetText(status) end
             row.status:SetShown(showHeld)
             if showHeld then
                 row.status:ClearAllPoints();row.status:SetPoint("TOPRIGHT",canTrack and -68 or -8,-4)
             end
             row.name:SetTextColor(unpack(status=="Pick up" and palette.teal or status=="Turn in" and palette.gold or palette.ink))
-            row.status:SetTextColor(unpack(q.dungeonCatalogState=="available" and not (picked and starterSlotUnverified) and palette.teal
+            row.status:SetTextColor(unpack(rootUnknown and palette.dim or q.dungeonCatalogState=="available" and not (picked and starterSlotUnverified) and palette.teal
                 or status=="Turn in" and palette.gold or status=="Pick up" and palette.teal or palette.dim))
         elseif w.dungeonTrackButton==row.waypoint then
             AT.CancelDungeonBrowseTrackPress(w)
@@ -22659,7 +22681,15 @@ local function buildWindow()
         if not normalized and type(result.currentPlaceID)=="string" and result.currentPlaceID:match("^dungeon:") and positive(raw) then
             normalized=raw
         end
-        return normalized~=result.currentMap,raw
+        -- Eligibility and route/contact proofs carry the native raw chart
+        -- as well as its parent zone. Entering or leaving a typed exterior
+        -- child may keep the same displayed zone; an explicit Journey/Best
+        -- areas click must not reuse its previous raw-chart census while
+        -- waiting for the ordinary location pulse. No additional polling.
+        local changed=normalized~=result.currentMap
+        if not changed and positive(raw) and raw%1==0 and normalized~=nil
+            and raw~=result.rawPlayerMap then changed=true end
+        return changed,raw
     end
     function w:HasRenderedDungeonDialogPickupArea()
         local d,b=self.dungeonDossier,self.mapButton
@@ -23500,7 +23530,7 @@ local function buildWindow()
             and not self:HasQueuedGuideCensus() and (self.dungeonDossierPage or 1) or nil
         local d=scope and AT.GetLevelGuideDungeonQuestDossier and AT.GetLevelGuideDungeonQuestDossier(
             self.dungeonDossierCache,q,place,result,live,self.dungeonDossierFocus,self.dungeonDossierChain and review or nil,earnedPage)
-        if d and q and d.id==q.id and selectedCheckCredit then
+        if d and q and d.id==q.id and selectedCheckCredit and not d.rootPhaseUnknown then
             d.selectedCheckCredit=selectedCheckCredit
             if d.focus==d.id then d.status=selectedCheckCredit end
         end

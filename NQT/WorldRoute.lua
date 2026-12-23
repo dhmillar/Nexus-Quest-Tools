@@ -3662,7 +3662,7 @@ end
 -- OpenMap 0.8.19.2 does not stitch Micro charts. Showing()==false
 -- also describes a closed map, and its dungeon art has a separate owner.
 -- Pin this read-only witness to a single paint on the visible stock child.
-function stockChartInk.childOwner(map,host,port,kind,pinMap)
+function stockChartInk.childOwner(map,host,port,kind,pinMap,rawChild)
     local api,addon,maps=OpenMapAPI,OpenMap,C_Map
     if not ordinaryStockNil(MapWiseAPI) then return end
     if ordinaryStockNil(api) and ordinaryStockNil(addon) then
@@ -3698,12 +3698,19 @@ function stockChartInk.childOwner(map,host,port,kind,pinMap)
         -- the existing published walk, raw point and current placement epoch.
         local raw=call(read)
         local point=owner and owner.placement
+        -- A native pin inside this exact outdoor child has a raw chart
+        -- distinct from the normalized zone used by the solved dry graph.
+        -- The mirror must still match the actual native placement, not the
+        -- normalized destination. The caller separately verifies the same
+        -- published walk, child floor and reciprocal projection at commit.
+        local rawMap=raw and raw.map
         if not (point and epoch>0 and owner.epoch==epoch and rawequal(owner.owner,AT.char)
             and rawequal(owner.maps,maps) and rawequal(owner.has,has) and rawequal(owner.get,get)
-            and call(has)==true and raw and raw.map==pinMap and point.map==pinMap
+            and call(has)==true and finite(rawMap) and (rawMap==pinMap or rawMap==rawChild)
+            and finite(point.map) and point.map==rawMap
             and fraction(raw.x,raw.y) and raw.x==point.x and raw.y==point.y) then return false end
         local ok,m,x,y,owned=pcall(pin)
-        return ok and finite(m) and m==pinMap and finite(x) and finite(y)
+        return ok and finite(m) and m==rawMap and finite(x) and finite(y)
             and x==raw.x and y==raw.y and clean(owned) and owned==false
     end
     return function()
@@ -3741,7 +3748,7 @@ function stockChartInk.outdoorChild(map,id,zone,snapshot,quest,kind)
     if not (selected and finite(selected.map) and fraction(selected.x,selected.y)) then return end
     local targetMap=selected.map
     local remote=targetMap~=zone
-    local owns=stockChartInk.childOwner(map,host,port,kind,targetMap)
+    local owns=stockChartInk.childOwner(map,host,port,kind,targetMap,not remote and id or nil)
     if not owns then return end
     local ready
     if (kind=="turn-in" or kind=="hud") and call(AT.IsQuestTurnInNavigation,quest)==true then
@@ -3818,7 +3825,10 @@ function stockChartInk.outdoorChild(map,id,zone,snapshot,quest,kind)
             if not (log and (kind=="selected" or kind=="nearby" or kind=="watched" or kind=="hud" or kind=="order")
                 and call(log.IsOnQuest,quest)==true and call(AT.IsQuestTurnInNavigation,quest)==false) then return false end
             local m,x,y=call(log.GetNextWaypoint,quest)
-            if not (m==targetMap and x==goal.x and y==goal.y) then return false end
+            if not (m==targetMap and x==goal.x and y==goal.y) then
+                local raw=not remote and m==id and call(AT.ReadCurrentChildObjectivePoint,quest,zone,kind,m,x,y)
+                if not (raw and sameTravelPoint(raw,goal)) then return false end
+            end
         end
         local a,b,c,w=call(body,"player")
         return a==X and b==Y and c==Z and w==world

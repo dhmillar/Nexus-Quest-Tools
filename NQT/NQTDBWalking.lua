@@ -14386,6 +14386,41 @@ local function eligible(origin,diagnostic)
         or call(IsFlying)==true or call(UnitOnTaxi,"player")==true then return end
     return D
 end
+-- A current-build pinned walk may terminate at its selected dry cell
+-- center. Authenticate only that already-solved endpoint and origin;
+-- never reuse the old 71139 endpoint certificate or add a connector.
+function AT.CaptureCurrent71542PinTerminal(origin,goal,finish,world)
+    local D=eligible(origin)
+    if not (D and D.navigationBuild==71542 and D.world==world
+        and data(goal)==D and data(finish)==D and D.cells==67) then return end
+    local atlas,maps=AT.NQTDB,C_Map
+    local worlds,tiles,components=atlas.Current71542Worlds,D.tiles,D.components
+    local forward,inverse,info=maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos,maps.GetMapInfo
+    local side=playerSide()
+    local h=factionHazards(world)
+    if world~=2991 and not h then return end
+    local function stable()
+        return AT.NQTDB==atlas and C_Map==maps and D.tiles==tiles and D.components==components
+            and (world==2991 and atlas.Zephras71542==D or world~=2991
+                and atlas.Current71542Worlds==worlds and worlds[world]==D)
+            and maps.GetWorldPosFromMapPos==forward and maps.GetMapPosFromWorldPos==inverse
+            and maps.GetMapInfo==info and playerSide()==side and geometryEvidenceBuild()=="71542"
+            and currentOnFoot()
+    end
+    local function check()
+        if not stable() or eligible(origin)~=D or data(goal)~=D or data(finish)~=D then return false end
+        local ox,oy=transform(D,origin,true,true)
+        local X,Y=transform(D,goal,false)
+        local u,v=transform(D,finish,false)
+        if not (ox and oy and X and Y and u==X and v==Y) then return false end
+        local a,_,layer,narrow=bits(D,ox,oy)
+        local b,_,l,n=bits(D,X,Y)
+        return finite(a) and a>0 and not layer and not narrow and finite(b) and b>0 and not l and not n
+            and approachSafe(D,h,goal,X,Y) and approachSafe(D,h,finish,u,v) and stable()
+    end
+    if check() then return check end
+end
+
 -- A replacement world sample is accepted only over conservative packed
 -- dry terrain at the player's actual height. Do not grant layered cells,
 -- unsigned narrow ledges, or unsupported versions a new origin.

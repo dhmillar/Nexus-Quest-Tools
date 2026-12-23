@@ -522,6 +522,40 @@ local function matchesRecordedPickup(g,stamp,who,node)
         and call(C_QuestLog and C_QuestLog.IsOnQuest,node.id)==false
         and call(C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted,node.id)==false
 end
+-- The selected root is not a read-only alternate chain node. Its native
+-- map and general dungeon preparation controls remain intact on valid
+-- evidence, but its old census cannot authorize a stale active phase.
+-- Keep the existing combined Ready semantics: a native log may report
+-- isComplete before the dedicated ReadyForTurnIn API catches up.
+local function selectedRootPhaseUnknown(q,result,who)
+    if not (get(q,"held")==true and get(q,"confirmed")==true
+        and not (get(q,"journeyFailed") or get(q,"journeyUnavailable") or get(q,"dungeonRepeatCycle")
+            or get(q,"journeyActiveRepeat"))
+        and (get(q,"status")=="Turn in" or get(q,"status")=="In log")) then return false end
+    local quest=id(get(q,"id"))
+    local stamp=get(result,"levelingOfferIdentity")
+    if not (quest and get(stamp,"owner")==AT.char and get(stamp,"guid")==who
+        and get(stamp,"faction")==call(UnitFactionGroup,"player")
+        and get(stamp,"level")==call(UnitLevel,"player")
+        and id(get(stamp,"rawMapID")) and get(stamp,"rawMapID")==call(C_Map and C_Map.GetBestMapForUnit,"player")) then return true end
+    local Q=C_QuestLog
+    local index=call(Q and Q.GetLogIndexForQuestID,quest)
+    local row=id(index) and index<=512 and call(Q.GetInfo,index)
+    if not (get(row,"questID")==quest and text(get(row,"title"))==text(get(q,"name"))
+        and get(row,"isHeader")==false and get(row,"isHidden")==false
+        and call(Q.IsOnQuest,quest)==true
+        and call(Q.IsQuestDisabledForSession,quest)~=true and call(Q.IsFailed,quest)~=true
+        and call(Q.IsQuestFlaggedCompleted,quest)~=true
+        and not (get(get(result,"retiredPending"),quest) or get(get(result,"hiddenQuestIDs"),quest))) then return true end
+    if get(q,"status")=="In log" and (get(q,"journeyLiveIncomplete") or get(q,"dungeonCombatPhaseCheck")) then return false end
+    local native=call(Q.ReadyForTurnIn,quest)
+    local complete=call(Q.IsComplete,quest)
+    local indexed=get(row,"isComplete")
+    local ready=native==true or native==1 or complete==true or complete==1 or indexed==true or indexed==1
+    return get(q,"status")=="Turn in" and not ready and (native==false or native==0)
+        or get(q,"status")=="In log" and ready
+end
+
 function AT.GetLevelGuideDungeonQuestDossier(cache,q,place,result,live,focus,review,earnedPage)
     local who=call(UnitGUID,"player")
     local quest=id(get(q,"id"))
@@ -572,6 +606,11 @@ function AT.GetLevelGuideDungeonQuestDossier(cache,q,place,result,live,focus,rev
     end
     if phase and phase.phase=="unknown" and (status=="Ready to turn in" or status=="Accepted · In progress") then
         status="Current phase not verified"
+    end
+    local rootPhaseUnknown=node.id==quest and selectedRootPhaseUnknown(q,result,who)
+    if rootPhaseUnknown then
+        status="Current phase not verified"
+        root.dungeonScopeStatus=status
     end
     if scoped and node.id~=quest and phase then
         -- Keep the focused chain row consistent with the detailed view.
@@ -644,7 +683,7 @@ function AT.GetLevelGuideDungeonQuestDossier(cache,q,place,result,live,focus,rev
             if #candidates>0 and #candidates<=12 then earned={page=page,candidates=candidates,amounts={}} end
         end
     end
-    local xp=AT.GetDungeonDossierXP(node,cache,earned)
+    local xp=rootPhaseUnknown and "XP not rechecked" or AT.GetDungeonDossierXP(node,cache,earned)
     local chainEarned=earned and earned.amounts
     if chainEarned then
         for k,amount in pairs(chainEarned) do chainEarned[k]=showXP(amount).." XP earned" end
@@ -653,7 +692,7 @@ function AT.GetLevelGuideDungeonQuestDossier(cache,q,place,result,live,focus,rev
         and call(AT.GetQuestCatalogVariantLabel,node.id,node.title) or nil
     return {id=quest,focus=node.id,node=node,root=root,chain=chain,places=places,variantLabel=variant,
         reason=recorded and recorded.item and cache.reason=="item" and "associated_item" or cache.reason,
-        itemStarter=item,recordedContact=contactText,status=status,focusPhase=phase,xp=xp,
+        itemStarter=item,recordedContact=contactText,status=status,focusPhase=phase,xp=xp,rootPhaseUnknown=rootPhaseUnknown,
         chainEarned=chainEarned,chainEarnedPage=earned and earned.page}
 end
 -- Exact historical continuation context only. The client templates in

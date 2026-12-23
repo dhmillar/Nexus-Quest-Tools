@@ -642,6 +642,23 @@ local function nearbyQuestPosition(maps,map,quest,source,raw)
         local u,w=call(AT.ReadOutdoorMicroQuestOrigin,maps,raw,map,quest)
         if frac(u,w) then return u,w,nil,nil,nil,nil,nil,true end
     end
+    -- A positively witnessed same-zone ready receiver while standing
+    -- on the exact current outdoor child can use the already existing
+    -- signed child-body origin. A generic hint, missing recipient, or
+    -- different recipient zone/raw chart
+    -- cannot enable this recovery.
+    if raw and raw~=map and scopeTurnIn and not (t or scopeGuide or scopeWaypoint)
+        and (source=="turn-in" or source=="hud")
+        and (v==nil or finite(x) and finite(y) and x==0 and y==0) then
+        local kind=source=="hud" and "hud"
+            or (call(AT.CaptureCurrentDirectQuestOwner,quest,"order",true) and "order"
+                or call(AT.CaptureCurrentDirectQuestOwner,quest,"selected",true) and "selected" or "watched")
+        local receipt=call(AT.CaptureCurrentReadyNativeRecipient,quest,kind)
+        if receipt and (receipt.rawChild==nil or receipt.rawChild==raw) and receipt.map==map and call(receipt.current)==true then
+            local u,w=call(AT.ReadOutdoorMicroQuestOrigin,maps,raw,map,quest)
+            if frac(u,w) and call(receipt.current)==true then return u,w,nil,nil,nil,nil,nil,true end
+        end
+    end
     if v then
         if source=="nearby" and not scopeTurnIn and finite(x) and finite(y) and x==0 and y==0 then
             local u,w,goal=coldNearbyQuestOrigin(maps,map,quest,nil,true)
