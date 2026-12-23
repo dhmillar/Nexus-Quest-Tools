@@ -1,33 +1,125 @@
-diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -2061,6 +2061,16 @@
- -- signed starter, active offer, current character and all prior checks still apply.
- do
- local evidence={
-+    -- Exact current material joins for the older signed field charts.
-+    [557]={"Bracers of Binding",30,33,267,"ffffffffffffffff",{{2,3715,4}}}, -- Dalaran ruins in Alterac
-+    [580]={"Whiskey Slim's Lost Grog",40,50,33,"ffffffffffffffff",{{2,3900,12}}}, -- Overlook Cliffs, Hinterlands
-+    [1069]={"Deepmoss Spider Eggs",15,20,17,"ffffffffffffffff",{{2,5570,15}}}, -- Windshear Crag and Sishir Canyon, Stonetalon
-+    [1116]={"Dream Dust in the Swamp",30,36,400,"ffffffffffffffff",{{2,5803,10}}}, -- Swamp of Sorrows
-+    [1153]={"A New Ore Sample",25,29,17,"ffffffffffffffff",{{2,5842,1}}}, -- Thousand Needles
-+    [2934]={"Undamaged Venom Sac",40,45,47,"ffffffffffffffff",{{2,9322,1}}}, -- Hinterlands, Shadra Alor
-+    [4061]={"The Rise of the Machines",52,54,46,"ffffffffffffffff",{{2,11266,10}}}, -- Burning Steppes
-+    [4504]={"Super Sticky",48,54,440,"ffffffffffffffff",{{2,11834,12}}}, -- northern Un Goro tar pits
-+    [97538]={"Pigments for Paints",20,26,406,"aa2aaaaa4e0ab3b2",{{2,278201,30}}}, -- Mirkfallon Lake, Stonetalon
-     [564]={"Costly Menace",30,34,267,"ffffffffffffffff",{{1,2406,8},{1,2407,10}}}, -- Alterac Mountains
-     [676]={"The Hammer May Fall",30,32,267,"ffffffffffffffff",{{1,2562,8},{1,2564,10}}}, -- Arathi Highlands
-     [450]={"A Recipe For Death",9,15,130,"ffffffffffffffff",{{2,3255,1}}}, -- Pyrewood Village
-@@ -2163,7 +2173,8 @@
-         local version,build=read(GetBuildInfo)
-         local chart=read(C_Map and C_Map.GetMapInfo,r[2])
-         legacyCarried=version=="1.60.1" and ordinary(build)
--            and (tonumber(build)==71139 or tonumber(build)==71309 or tonumber(build)==71346)
-+            and (tonumber(build)==71139 or tonumber(build)==71309 or tonumber(build)==71346
-+                or AT.HasCurrentLevelingWorkAreaEvidence(q,snapshot))
-             and type(chart)=="table" and ordinary(chart.mapType) and chart.mapType==3
-     end
-     local needsTravel,unreadableBags=false,false
+diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -1820,6 +1820,19 @@
+         [348]={47,1425,"Aerie Peak","The Hinterlands"},
+         [2361]={493,1450,"Nighthaven","Moonglade"},
+         [16848]={616,2482,"Elderwild","Mount Hyjal"},
++        -- Direct current AreaTable children; this remains Search-only geography.
++        [24]={12,1429,"Northshire Abbey","Elwynn Forest"},
++        [35]={33,1434,"Booty Bay","Stranglethorn Vale"},
++        [77]={1,1426,"Anvilmar","Dun Morogh"},
++        [131]={1,1426,"Kharanos","Dun Morogh"},
++        [146]={38,1432,"Stonewrought Dam","Loch Modan"},
++        [221]={215,1412,"Camp Narache","Mulgore"},
++        [702]={141,1438,"Rut'theran Village","Teldrassil"},
++        [987]={440,1446,"Land's End Beach","Tanaris"},
++        [1116]={357,1444,"Feathermoon Stronghold","Feralas"},
++        [1769]={361,1448,"Timbermaw Hold","Felwood"},
++        [2317]={440,1446,"South Seas","Tanaris"},
++        [16335]={139,1423,"New Avalon","Eastern Plaguelands"},
+     }
+     local _,zones,categories,dungeonAreas,dungeons,_,names=mapSet()
+     local fromArea={}
+diff --git a/NQT/LevelGuideQuestSearchData.lua b/NQT/LevelGuideQuestSearchData.lua
+--- a/NQT/LevelGuideQuestSearchData.lua
++++ b/NQT/LevelGuideQuestSearchData.lua
+@@ -441,6 +441,74 @@
+     [95006]=2361,[96209]=2361,
+     [96622]=16848,[96674]=16848,
+ }
++-- Current 71542 native AreaTable and exact quest-template associations.
++-- Data from Efficient Games, CC BY 4.0 (https://efficient.games).
++-- JIVESCORP/eg-link-output-wowf 36695d3301cdd49d4787ae2cca20547ae95e7a7e,
++-- quests.enUS.json blob a71a35bfdab00ee924c8b78cd7f382c7c4e01723.
++-- AreaTable: wowsims/gamedata 187d644378bde069f1c9255b120d4737bf461dd9,
++-- blob 21bf445b2adf97d62f7cb743a3658de1ca314819. Signed title, level and
++-- area; exclude known dungeon, raid and duel records, never move a map pin.
++local currentParentSearch={
++    [15]={9,"Investigate Echo Ridge",3},
++    [783]={9,"A Threat Within",1},
++    [3904]={9,"Milly's Harvest",4},
++    [3905]={9,"Grape Manifest",4},
++    [7961]={9,"Waskily Wabbits!",1},
++    [91743]={9,"Rascally Rodents",2},
++    [91772]={9,"Shhh! We're Hunting Kobolds",4},
++    [5805]={24,"Welcome!",1},
++    [91741]={24,"Nibbled-On Book",2},
++    [83934]={35,"Show Me the Money!",60},
++    [97277]={77,"Grund and Gozwin",6},
++    [6722]={131,"The Hunter's Path",10},
++    [170]={132,"A New Threat",2},
++    [179]={132,"Dwarven Outfitters",1},
++    [218]={132,"The Stolen Journal",5},
++    [79975]={146,"Eagle's Fist",32},
++    [364]={154,"The Mindless Ones",2},
++    [383]={154,"Vital Intelligence",5},
++    [5847]={154,"Welcome!",1},
++    [6395]={154,"Marla's Last Wish",5},
++    [458]={188,"The Woodland Protector",1},
++    [920]={188,"Tenaron's Summons",5},
++    [921]={188,"Crown of the Earth",5},
++    [928]={188,"Crown of the Earth",5},
++    [3521]={188,"Iverron's Antidote",4},
++    [3522]={188,"Iverron's Antidote",4},
++    [4495]={188,"A Good Friend",4},
++    [747]={220,"The Hunt Begins",2},
++    [752]={220,"A Humble Task",2},
++    [753]={220,"A Humble Task",3},
++    [757]={220,"Rite of Strength",4},
++    [763]={220,"Rites of the Earthmother",5},
++    [781]={220,"Attack on Camp Narache",4},
++    [1656]={220,"A Task Unfinished",5},
++    [95805]={220,"Grace of An'she and Mu'sha",4},
++    [5844]={221,"Welcome!",1},
++    [86620]={348,"Fledgling Rescue",41},
++    [787]={363,"The New Horde",1},
++    [790]={363,"Sarkoth",5},
++    [794]={363,"Burning Blade Medallion",5},
++    [97279]={363,"Wayward Weapons",2},
++    [978]={702,"Moontouched Wildkin",55},
++    [979]={702,"Find Ranshalla",57},
++    [3661]={702,"Favored of Elune?",47},
++    [84135]={987,"Beach Bot",60},
++    [3788]={1116,"Jonespyre's Request",50},
++    [3791]={1116,"The Mystery of Morrowgrain",50},
++    [8461]={1769,"Deadwood of the North",55},
++    [8464]={1769,"Winterfall Activity",58},
++    [8481]={1769,"The Root of All Evil",60},
++    [8484]={1769,"The Brokering of Peace",60,true},
++    [8485]={1769,"The Brokering of Peace",60},
++    [86798]={1769,"Timbermaw Reinforcements",55},
++    [84137]={2317,"Mechanical Romance",60},
++    [84138]={2317,"Frosty Favors",60},
++    [84213]={2317,"Rift Away",62},
++    [89224]={16335,"Food Shortage",60,true},
++    [89340]={16335,"Preposterously Prosed Postage",60},
++    [89381]={16335,"Pin Cushion",60,true},
++}
+ local cache
+ local function build()
+     if cache then return cache end
+@@ -501,10 +569,18 @@
+                 addToZone(key,label,row)
+                 -- A corroborated outdoor parent widens this Search filter only.
+                 -- Keep the authored area, preview and global directory identity intact.
+-                if row.source=="catalog" and not linked and area and searchOutdoorCurrent[q]==area
++                local parentWitness=currentParentSearch[q]
++                local previousParent=area and searchOutdoorCurrent[q]==area
++                    and field(old,3)==area and field(old,9)==name
++                local exactParent=parentWitness and parentWitness[1]==area
++                    and parentWitness[2]==name and parentWitness[3]==level
++                    and (not parentWitness[4] and field(old,3)==area and field(old,9)==name
++                        and field(old,2)==level or parentWitness[4] and not old
++                        and not older[q] and field(live,3)==area and field(live,1)==name and field(live,2)==level)
++                if row.source=="catalog" and not linked and (previousParent or exactParent)
+                     and key:sub(1,5)=="area:" then
+                     local parentKey=field(place,"searchParentKey")
+-                    if parentKey and field(old,3)==area and field(old,9)==name then
++                    if parentKey then
+                         local parentLabel=field(place,"searchParentLabel")
+                         if parentLabel then
+                             row.searchParentKey=parentKey
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -35,8 +127,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2268
-+## Version: 1.5.2269
+-## Version: 1.5.2269
++## Version: 1.5.2270
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
