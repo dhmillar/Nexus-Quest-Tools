@@ -3322,7 +3322,8 @@ function AT.CaptureDryObjectiveChange(quest,source)
         and c.turnIn==ready and not (c.stale or c.liveUnit) and #c.points==1 and #c.backups==0
         and exactDryRetryGoal(c.points[1],saved.target)
         and (ready or source=="selected" or source=="watched" or source=="nearby" and c.autoAuthority
-            or (manual or ordered) and saved.map==saved.target.map)
+            or manual and saved.map==saved.target.map
+            or ordered and (saved.map==saved.target.map or saved.remoteChart))
         and clean(OpenMap) and OpenMap==nil and clean(OpenMapAPI) and OpenMapAPI==nil
         and clean(MapWiseAPI) and MapWiseAPI==nil) then return end
     local log,maps,stock=C_QuestLog,C_Map,C_SuperTrack
@@ -3330,7 +3331,8 @@ function AT.CaptureDryObjectiveChange(quest,source)
     local old=saved.target
     -- A selected outdoor objective can be on the next chart. Consult
     -- the destination's scoped waypoint, never the origin's exit hint.
-    local world=(ready or source=="selected") and (saved.nav=="NQTDB-world0-71542-strict-1" and 0
+    local world=(ready or source=="selected" or ordered)
+        and (saved.nav=="NQTDB-world0-71542-strict-1" and 0
         or saved.nav=="NQTDB-world1-71542-strict-1" and 1)
     if ready and not (world and saved.primary and exactDryRetryGoal(saved.primary,old)
         and not (c.points[1].liveFinisher or c.firstNativeReady) and AT.db and AT.db.autoFocus==false) then return end
@@ -3457,16 +3459,27 @@ function AT.CaptureDryObjectiveChange(quest,source)
         if not nextGoal then return end
         -- This check may expire a stale target observation only. A new
         -- walk still requires the ordinary resolver and terrain provider.
-        if remote and not AT.ReadRemoteDryChart(old,world,remote) then return end
+        if remote and not AT.ReadRemoteDryChart(old,world,remote) and not ordered then return end
         local proof
         if ready or chart~=saved.map then
             proof=AT.ReadRemoteDryChart(nextGoal,world)
-            if not proof then return end
+            -- A numbered owner and the exact paired native goal can
+            -- withdraw obsolete guidance even if the new ordinary
+            -- destination chart is currently unreadable. This is not
+            -- permission to solve: the new job must obtain its own
+            -- positive reciprocal projection before any terrain call.
+            -- Unsupported charts keep their separate transit/instance
+            -- resolution path; a changed native pair may only retire
+            -- the old numbered walk, never turn such a chart into ink.
+            if not proof and not ordered then return end
         end
         local id,list,other=safe(resolve,saved.map)
-        if not (finite(id) and id==quest and clean(list) and type(list)=="table" and #list==1
-            and clean(other) and type(other)=="table" and #other==0 and exactDryRetryGoal(list[1],nextGoal)
-            and not (ready and list[1].liveFinisher)
+        local empty=ordered and chart~=saved.map and not proof and clean(list)
+            and type(list)=="table" and #list==0
+        if not (finite(id) and id==quest and clean(list) and type(list)=="table"
+            and clean(other) and type(other)=="table" and #other==0
+            and (empty or #list==1 and exactDryRetryGoal(list[1],nextGoal)
+                and not (ready and list[1].liveFinisher))
             and (not proof or AT.ReadRemoteDryChart(nextGoal,world,proof))
             and exactDryRetryGoal(changed(),nextGoal) and current()) then return end
         candidateCache,lastGoodTargets=nil,nil
@@ -6162,9 +6175,11 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
             elseif job.source=="order" and AT.QueueCurrentAutoQuestPaint and path.current71542Graph==true
                 and not (job.turnIn or job.road or job.usingBackup or latest.stale or latest.liveUnit)
                 and #latest.points==1 and #latest.backups==0 and exactDryRetryGoal(latest.points[1],job.best)
-                and job.best.map==job.from.map then
-                -- A solved same-chart priority objective is ready for the
-                -- ordinary painter just like the automatic nearby owner.
+                and (job.best.map==job.from.map
+                    or job.remoteChart and exactDryRetryGoal(job.best,job.remoteChart)) then
+                -- A solved same-world priority objective is ready for the
+                -- ordinary painter. A foreign chart needs the exact
+                -- reciprocal receipt already bound to this terrain solve.
                 -- Do not wait for the next full poll merely because the
                 -- owner is a numbered priority. Recheck its active slot,
                 -- exact native destination and original owner before paint.
@@ -8184,12 +8199,23 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic,X,
         if not road and #cache.points==1 and #cache.backups==0 and cache.points[1].map~=from.map
             and (not turnIn and (quest==WAYPOINT_ID and cache.nativeOwner and not cache.openOwner
                 and (overview or not projection and cache.nativeRawChart==cache.points[1].map)
-                or quest>0 and (source=="selected" or source=="watched" or source=="hud"))
+                or quest>0 and (source=="selected" or source=="watched" or source=="hud" or source=="order"))
                 or turnIn and quest>0 and not cache.liveUnit and (source=="turn-in" or source=="hud")) then
             local world=nav=="NQTDB-world0-71542-strict-1" and 0 or nav=="NQTDB-world1-71542-strict-1" and 1
             if world then
                 remote=AT.ReadRemoteDryChart(cache.points[1],world)
                 if remote==false then return nil,nil,"projection" end
+                if source=="order" and remote==nil then
+                    local destination=cache.points[1].map
+                    local chart=safe(C_Map and C_Map.GetMapInfo,destination)
+                    -- A normal foreign outdoor chart cannot lend this
+                    -- continent's dry graph an unsupported parent or
+                    -- other missing proof. Keep capital/instance special
+                    -- handling and the separate transit resolver intact.
+                    local kind=clean(chart) and type(chart)=="table" and rawget(chart,"mapType")
+                    if finite(kind) and kind==(Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3)
+                        and not (destination>=1453 and destination<=1458) then return nil,nil,"projection" end
+                end
             end
         end
         state = {quest=quest, source=source, from=from, api=api, nav=nav, targets=cache.points, backups=cache.backups, key=cache.key, turnIn=turnIn,
