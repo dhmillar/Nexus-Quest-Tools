@@ -3315,13 +3315,14 @@ function AT.CaptureDryObjectiveChange(quest,source)
     local saved,c=lastPublished,candidateCache
     local ready=source=="turn-in"
     local manual=source=="hud" and AT.GetQuestHUDManualFocus
+    local ordered=source=="order" and AT.GetQuestOrderPosition
     if not (saved and saved.quest==quest and saved.turnIn==ready and saved.road==false
         and saved.path.current71542Graph==true
         and c and c.quest==quest and c.map==saved.map and c.key==saved.key
         and c.turnIn==ready and not (c.stale or c.liveUnit) and #c.points==1 and #c.backups==0
         and exactDryRetryGoal(c.points[1],saved.target)
         and (ready or source=="selected" or source=="watched" or source=="nearby" and c.autoAuthority
-            or manual and saved.map==saved.target.map)
+            or (manual or ordered) and saved.map==saved.target.map)
         and clean(OpenMap) and OpenMap==nil and clean(OpenMapAPI) and OpenMapAPI==nil
         and clean(MapWiseAPI) and MapWiseAPI==nil) then return end
     local log,maps,stock=C_QuestLog,C_Map,C_SuperTrack
@@ -3346,19 +3347,38 @@ function AT.CaptureDryObjectiveChange(quest,source)
     local resolve=AT.GetFocusedQuestRouteTargets
     local pins=ready and log.GetQuestsOnMap
     local index,info=log.GetLogIndexForQuestID,log.GetInfo
-    -- A manual HUD or map click can own the walk without Blizzard
-    -- super-tracking it. Require the same active, visible log entry.
-    local slot=manual and safe(index,quest)
+    -- A manual HUD click or the active numbered priority can own the
+    -- walk without Blizzard super-tracking it. Require the same active,
+    -- visible log entry and, for priority, the same numbered owner.
+    local slot=(manual or ordered) and safe(index,quest)
+    local orderPosition=ordered and safe(ordered,quest)
+    local orderEntry=ordered and finite(slot) and slot<=128 and safe(info,slot)
+    local orderTitle=clean(orderEntry) and type(orderEntry)=="table" and orderEntry.title
+    if ordered then
+        local id,kind=safe(AT.GetWalkingNavigationID)
+        if not (finite(orderPosition) and orderPosition>=1 and orderPosition<=10 and orderPosition%1==0
+            and finite(slot) and slot>=1 and slot<=128 and slot%1==0
+            and finite(id) and id==quest and clean(kind) and kind=="order"
+            and clean(orderTitle) and type(orderTitle)=="string" and orderTitle~="") then return end
+    end
     if manual then
         local focus=safe(manual)
         if not (finite(focus) and focus==quest and finite(slot) and slot>0 and slot%1==0) then return end
     end
     local function heldManual()
-        if not manual then return true end
-        local focus,atSlot=safe(manual),safe(index,quest)
+        if not (manual or ordered) then return true end
+        local focus,atSlot=manual and safe(manual),safe(index,quest)
+        if ordered then
+            local id,kind=safe(AT.GetWalkingNavigationID)
+            local position,disabled=safe(ordered,quest),safe(log.IsQuestDisabledForSession,quest)
+            if not (rawequal(ordered,AT.GetQuestOrderPosition) and finite(position) and position==orderPosition
+                and finite(id) and id==quest and clean(kind) and kind=="order"
+                and clean(disabled) and disabled==false) then return false end
+            focus=id
+        end
         local held,failed=safe(log.IsOnQuest,quest),safe(log.IsFailed,quest)
         local done,turn=safe(log.IsComplete,quest),safe(log.ReadyForTurnIn,quest)
-        if not (rawequal(manual,AT.GetQuestHUDManualFocus) and finite(focus) and focus==quest
+        if not ((not manual or rawequal(manual,AT.GetQuestHUDManualFocus)) and finite(focus) and focus==quest
             and rawequal(index,log.GetLogIndexForQuestID) and rawequal(info,log.GetInfo)
             and finite(atSlot) and atSlot==slot and clean(held) and held==true and clean(failed) and failed==false
             and clean(done) and done==false and clean(turn) and turn==false
@@ -3366,6 +3386,9 @@ function AT.CaptureDryObjectiveChange(quest,source)
         local row=safe(info,slot)
         return clean(row) and type(row)=="table" and finite(row.questID) and row.questID==quest
             and clean(row.isHidden) and row.isHidden==false and clean(row.isHeader) and row.isHeader==false
+            and (not ordered or clean(row.title) and row.title==orderTitle
+                and clean(row.isTask) and row.isTask==false
+                and clean(row.questLogIndex) and (row.questLogIndex==nil or row.questLogIndex==slot))
     end
     -- The generic waypoint may only hint at an exit. Require an exact,
     -- unique ready POI and the normal resolver's independent agreement.
@@ -6135,6 +6158,56 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
                     end,not paintOnly and function()
                         if state==job and job.path==path then clear() end
                     end or nil,paintOnly~=nil)
+                end
+            elseif job.source=="order" and AT.QueueCurrentAutoQuestPaint and path.current71542Graph==true
+                and not (job.turnIn or job.road or job.usingBackup or latest.stale or latest.liveUnit)
+                and #latest.points==1 and #latest.backups==0 and exactDryRetryGoal(latest.points[1],job.best)
+                and job.best.map==job.from.map then
+                -- A solved same-chart priority objective is ready for the
+                -- ordinary painter just like the automatic nearby owner.
+                -- Do not wait for the next full poll merely because the
+                -- owner is a numbered priority. Recheck its active slot,
+                -- exact native destination and original owner before paint.
+                local q,owner,db,epoch=job.quest,AT.char,AT.db,nativePinPlacementRevision
+                local goal={map=job.best.map,x=job.best.x,y=job.best.y}
+                local log,maps=C_QuestLog,C_Map
+                local navigation,position=AT.GetWalkingNavigationID,AT.GetQuestOrderPosition
+                local index,info=log.GetLogIndexForQuestID,log.GetInfo
+                local general,scoped=log.GetNextWaypoint,log.GetNextWaypointForMap
+                local order,slot=safe(position,q),safe(index,q)
+                local entry=finite(slot) and slot>=1 and slot<=128 and safe(info,slot)
+                local title=clean(entry) and type(entry)=="table" and entry.title
+                if finite(order) and order>=1 and order<=10 and order%1==0 and finite(slot) and slot>=1
+                    and slot<=128 and slot%1==0 and clean(title) and type(title)=="string" and title~="" then
+                    local function bit(fn,want,...)
+                        local value=safe(fn,...)
+                        return clean(value) and value==want
+                    end
+                    local function current()
+                        local map,rank,atSlot=safe(maps.GetBestMapForUnit,"player"),safe(position,q),safe(index,q)
+                        if not (state==job and job.path==path and owner==AT.char and db==AT.db
+                            and epoch==nativePinPlacementRevision and rawequal(log,C_QuestLog) and rawequal(maps,C_Map)
+                            and rawequal(navigation,AT.GetWalkingNavigationID) and rawequal(position,AT.GetQuestOrderPosition)
+                            and rawequal(index,log.GetLogIndexForQuestID) and rawequal(info,log.GetInfo)
+                            and rawequal(general,log.GetNextWaypoint) and rawequal(scoped,log.GetNextWaypointForMap)
+                            and bit(InCombatLockdown,false) and not travelSuspension() and verifiedOutdoors()
+                            and finite(map) and map==job.from.map and bit(maps.HasUserWaypoint,false)
+                            and finite(rank) and rank==order and finite(atSlot) and atSlot==slot and exactDryRetryGoal(job.best,goal)
+                            and bit(log.IsOnQuest,true,q) and bit(log.IsFailed,false,q)
+                            and bit(log.IsQuestDisabledForSession,false,q) and bit(log.IsComplete,false,q)
+                            and bit(log.ReadyForTurnIn,false,q)) then return false end
+                        local id,kind=safe(navigation)
+                        local row=safe(info,slot)
+                        local m,u,v=safe(general,q);local x,y=safe(scoped,q,goal.map)
+                        return finite(id) and id==q and clean(kind) and kind=="order"
+                            and clean(row) and type(row)=="table" and finite(row.questID) and row.questID==q
+                            and clean(row.title) and row.title==title and clean(row.isHeader) and row.isHeader==false
+                            and clean(row.isHidden) and row.isHidden==false and clean(row.isTask) and row.isTask==false
+                            and clean(row.questLogIndex) and (row.questLogIndex==nil or row.questLogIndex==slot)
+                            and finite(m) and m==goal.map and finite(u) and u==goal.x and finite(v) and v==goal.y
+                            and finite(x) and x==u and finite(y) and y==v and valid(job)
+                    end
+                    if current() then AT.QueueCurrentAutoQuestPaint(path,current,nil,true) end
                 end
             elseif ownAutoQuest(job.quest,job.source) and AT.QueueCurrentAutoQuestPaint then
                 local owner=AT.char
