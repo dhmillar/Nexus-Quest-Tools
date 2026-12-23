@@ -390,12 +390,24 @@ local function project(src,x,y,dst,allowSibling,chart,strictWake,window,index)
     end
     local world, vec=call(C_Map.GetWorldPosFromMapPos,src,CreateVector2D(x,y))
     if not finite(world) or not clean(vec) or not vec then return end
-    if chart and chart.dryOverview then
+    if chart and (chart.dryOverview or chart.zoneWorld) then
         local wx,wy=call(call(frameMember,vec,"GetXY"),vec)
         if not trustedAddonWorldPoint(src,x,y,world,vec,wx,wy) then return end
+        if chart.zoneWorld then
+            if world~=chart.zoneWorld then return end
+            chart.zoneX,chart.zoneY=wx,wy
+        end
     end
     if chart and allowSibling and dstKind==3 and AT.GetRouteProjectionWorld then
         local destinationWorld=AT.GetRouteProjectionWorld(dst,chart)
+        if chart.zoneWorld and destinationWorld~=world then
+            -- A wrong-world center during layout is not a permanent
+            -- answer. Keep the reader's existing retry deadline and
+            -- leave these vertices in the bounded failed-point queue.
+            chart.worldProofID=nil
+            chart.zoneWaiting=true
+            return
+        end
         if finite(destinationWorld) and world~=destinationWorld then return end
     end
     local id,dstVec,a,b
@@ -893,6 +905,28 @@ local function displayedArt(map)
     if finite(art) and art>=0 and art%1==0 then return art end
 end
 
+function stockChartInk.zoneBinding(quest,kind,selected)
+    local read=AT.GetSignedOverviewPinEpoch
+    local owner,epoch=call(read)
+    local log=C_QuestLog
+    local native=(kind=="selected" or kind=="nearby" or kind=="watched") and log and log.GetNextWaypoint
+    local m,x,y=call(native,quest)
+    local exact=selected and finite(m) and fraction(x,y)
+        and m==selected.map and x==selected.x and y==selected.y
+    return function()
+        local id,source=call(AT.GetWalkingNavigationID)
+        if id~=quest or source~=kind then return false end
+        if exact then
+            local a,b,c=call(native,quest)
+            if a~=m or b~=x or c~=y or not rawequal(C_QuestLog,log)
+                or not rawequal(log.GetNextWaypoint,native) then return false end
+        end
+        local who,revision=call(read)
+        return finite(epoch) and revision==epoch and rawequal(owner,who)
+            and rawequal(read,AT.GetSignedOverviewPinEpoch)
+    end
+end
+
 -- Stock artwork and map IDs can stay constant while the underlying
 -- coordinate conversion changes. On a scene transition, compare only
 -- two cached vertices against the same physical points. A mismatch
@@ -918,13 +952,30 @@ function stockChartInk.directCurrent(chart,dst)
         local a,b=call(call(frameMember,out,"GetXY"),out)
         return finite(a) and finite(b) and (a-p.wx)^2+(b-p.wy)^2<=.10^2
     end
+    local axes
     local function verified(p)
-        return same(p,p.src,p.x,p.y) and same(p,dst,p.u,p.v)
+        if not same(p,p.src,p.x,p.y) then return false end
+        if not chart.zoneWorld or fraction(p.u,p.v) then return same(p,dst,p.u,p.v) end
+        -- An edge can enter the view from outside this chart. Never
+        -- pass out-of-bounds UVs to the client. Recheck the original
+        -- three measured basis points once, solely to reject stale ink.
+        if axes==nil then
+            local a=chart.chart
+            local function sample(u,v,x,y)
+                return same({world=p.world,wx=x,wy=y},dst,u,v)
+            end
+            axes=a and a[8]==p.world and a[9]==dst
+                and sample(.25,.25,a[1],a[2])
+                and sample(.75,.25,a[1]+a[3]/2,a[2]+a[4]/2)
+                and sample(.25,.75,a[1]+a[5]/2,a[2]+a[6]/2)
+        end
+        return axes
     end
     local ok=stable() and verified(chart.firstDirect)
         and (not chart.lastDirect or verified(chart.lastDirect))
         and map and rawequal(map,WorldMapFrame) and displayedArt(map)==chart.stockArt
         and call(map.GetMapID,map)==dst and rawequal(call(map.GetCanvas,map),canvas)
+    if ok and chart.zoneBinding then ok=call(chart.zoneBinding)==true end
     local current,latest=call(read)
     ok=ok and stable() and rawequal(read,AT.GetSignedOverviewPinEpoch)
         and finite(revision) and revision==latest and rawequal(owner,current)
@@ -4287,6 +4338,13 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             or path.navVersion=="NQTDB-world1-71542-strict-1" and 1414 or nil
         local stockWalk=path.current71542Graph==true and not (pad or stitch or mapWise or ownCanvas)
         local atlas=stockWalk and id==947 and kindOnMap==1 and root or nil
+        local zoneWorld=stockWalk and root and kindOnMap==3 and parentOnMap==root
+            and (root==1415 and 0 or 1) or nil
+        -- A hidden child can rebuild without a root map event.
+        if zoneWorld and (call(canvas.IsVisible,canvas)~=true or port and call(port.IsVisible,port)~=true) then
+            suspendWorldProjection("world-map zone surface hidden")
+            return
+        end
         local dryOverview=stockWalk and (atlas~=nil or (id==1414 or id==1415) and kindOnMap==2 and parentOnMap==947)
         if path.current71542Graph==true and not (pad or stitch or mapWise or ownCanvas) then
             stockArt=displayedArt(map)
@@ -4318,7 +4376,8 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             (not rawequal(basis.project,stitch.CanvasFromWorldPos) or not rawequal(basis.forward,forward)
             or not rawequal(basis.maps,maps) or basis.u~=u0 or basis.v~=v0 or basis.zoom~=z0)
             or points and (points.rectUsed or points.atlas~=atlas or points.stockArt~=stockArt or points.stockRoundTrip~=stockRoundTrip
-                or (stockRoundTrip or dryOverview) and (not rawequal(points.stockMaps,maps)
+                or points.zoneWorld~=zoneWorld or zoneWorld and not rawequal(points.directVector,CreateVector2D)
+                or (stockRoundTrip or dryOverview or zoneWorld) and (not rawequal(points.stockMaps,maps)
                     or not rawequal(points.stockForward,forward) or not rawequal(points.stockInverse,inverse)))
             or edgeScope and (not prior or not rawequal(prior.maps,edgeScope.maps)
             or not rawequal(prior.info,edgeScope.info) or not rawequal(prior.forward,edgeScope.forward)
@@ -4327,8 +4386,10 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         if child or path~=projectedPath or id~=projectedMap or changed or points and points.dryOverview~=dryOverview or pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town or pad.nativeObjective or pad.cave or pad.nativeStage) then
             projectedPath,projectedMap,points=path,id,{coldForward=path.coldForwardWaypoint==true,
                 stockArt=stockArt,dryOverview=dryOverview,recoverPending=recoverPending==true,stockRoundTrip=stockRoundTrip,
-                stockMaps=(stockRoundTrip or dryOverview) and maps or nil,stockForward=(stockRoundTrip or dryOverview) and forward or nil,
-                stockInverse=(stockRoundTrip or dryOverview) and inverse or nil,atlas=atlas,
+                zoneWorld=zoneWorld,directVector=zoneWorld and CreateVector2D or nil,
+                stockMaps=(stockRoundTrip or dryOverview or zoneWorld) and maps or nil,
+                stockForward=(stockRoundTrip or dryOverview or zoneWorld) and forward or nil,
+                stockInverse=(stockRoundTrip or dryOverview or zoneWorld) and inverse or nil,atlas=atlas,
                 stitchedBasis=stitch and {u=u0,v=v0,zoom=z0,api=stitch,project=stitch.CanvasFromWorldPos,maps=C_Map,vector=CreateVector2D,
                     forward=C_Map.GetWorldPosFromMapPos,inverse=C_Map.GetMapPosFromWorldPos,info=C_Map.GetMapInfo},
                 crossOpen=edgeScope~=nil,edgeBasis=edgeScope and {maps=edgeScope.maps,info=edgeScope.info,
@@ -4427,11 +4488,26 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
                 end
                 return
             end
+            if zoneWorld and pt.map~=id and not points.zoneBinding then
+                points.zoneBinding=stockChartInk.zoneBinding(quest,kind,snapshot.selected)
+            end
             local u,v,outside,blank=project(pt.map,pt.x,pt.y,id,true,points,early or dryOverview or chartInk~=nil or modeInk~=nil,
                 window,not early and i or nil)
             if u then
                 local p={u,v,outside}
-                if not early then points[i]=p end
+                if not early then
+                    points[i]=p
+                    -- A stock zone can display vertices from another
+                    -- outdoor chart. These pixels depend on both native
+                    -- conversions even while the map and art IDs stay put.
+                    if zoneWorld and pt.map~=id then
+                        local anchor=points.lastDirect or {}
+                        anchor.src,anchor.x,anchor.y,anchor.u,anchor.v=pt.map,pt.x,pt.y,u,v
+                        anchor.world,anchor.wx,anchor.wy=zoneWorld,points.zoneX,points.zoneY
+                        if points.firstDirect then points.lastDirect=anchor else points.firstDirect=anchor end
+                        points.directAdded=true
+                    end
+                end
                 return p
             end
             if early then return end
@@ -4449,6 +4525,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             -- 24-vertex budget and two-second backoff still apply on retry.
             local delay=(mapWise or stitch) and .35 or 2
             if dryOverview and blank and not points.retryStarted then delay=.25 end
+            if points.zoneWaiting and not points.retryStarted then delay=.35 end
             q[q.tail]={i,now+delay,blank==true}
         end
         -- Stock and third-party map projection data can arrive late.
@@ -4524,7 +4601,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
                     end
                 end
             end
-            if dryOverview then points.retryStarted=true end
+            if dryOverview or points.zoneWaiting then points.retryStarted=true end
             for _=tried+1,24 do
                 local entry=q[q.head]
                 if not entry then break end
@@ -4777,7 +4854,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         suspendWorldProjection("world-map placement or calibrated scale changed")
         return false
     end
-    if stockArt~=nil and points and points.dryOverview then
+    if stockArt~=nil and points and (points.dryOverview or points.zoneWorld and points.firstDirect) then
         -- A pan, zoom or changed progress window can be the first
         -- refresh after a silent chart rebuild. A steady view does no
         -- further reads. Also reject a change during the initial paint.
@@ -4785,7 +4862,11 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             or points.directW~=w or points.directH~=h or points.directScale~=artScale or points.directFirst~=snapshot.segment
             or points.directBounds[1]~=viewBounds[1] or points.directBounds[2]~=viewBounds[2]
             or points.directBounds[3]~=viewBounds[3] or points.directBounds[4]~=viewBounds[4]) then
-            if not stockChartInk.directCurrent(points,id) then
+            if not stockChartInk.directCurrent(points,id) or points.zoneWorld and
+                (not measurable(canvas) or call(canvas.IsVisible,canvas)~=true
+                    or call(canvas.GetWidth,canvas)~=w or call(canvas.GetHeight,canvas)~=h
+                    or not rawequal(port,map.ScrollContainer) or port and
+                        (not measurable(port) or call(port.IsVisible,port)~=true)) then
                 suspendWorldProjection("world-map projection changed")
                 return
             end
