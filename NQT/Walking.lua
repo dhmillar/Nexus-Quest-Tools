@@ -3308,17 +3308,18 @@ function AT.PrimeNewAutomaticFocusTarget(quest,map,point)
     return true
 end
 
--- A watch or path signal can precede the next target sample. It grants
--- no coordinates. Expire just one changed, published objective and let
+-- A watch, POI or path signal can precede the next target sample. It grants
+-- no coordinates. Expire just one changed, published target and let
 -- the ordinary resolver and planner choose and validate the next walk.
 function AT.CaptureDryObjectiveChange(quest,source)
     local saved,c=lastPublished,candidateCache
-    if not (saved and saved.quest==quest and not saved.turnIn and saved.road==false
+    local ready=source=="turn-in"
+    if not (saved and saved.quest==quest and saved.turnIn==ready and saved.road==false
         and saved.path.current71542Graph==true
         and c and c.quest==quest and c.map==saved.map and c.key==saved.key
-        and not (c.stale or c.turnIn or c.liveUnit) and #c.points==1 and #c.backups==0
+        and c.turnIn==ready and not (c.stale or c.liveUnit) and #c.points==1 and #c.backups==0
         and exactDryRetryGoal(c.points[1],saved.target)
-        and (source=="selected" or source=="watched" or source=="nearby" and c.autoAuthority)
+        and (ready or source=="selected" or source=="watched" or source=="nearby" and c.autoAuthority)
         and clean(OpenMap) and OpenMap==nil and clean(OpenMapAPI) and OpenMapAPI==nil
         and clean(MapWiseAPI) and MapWiseAPI==nil) then return end
     local log,maps,stock=C_QuestLog,C_Map,C_SuperTrack
@@ -3326,8 +3327,10 @@ function AT.CaptureDryObjectiveChange(quest,source)
     local old=saved.target
     -- A selected outdoor objective can be on the next chart. Consult
     -- the destination's scoped waypoint, never the origin's exit hint.
-    local world=source=="selected" and (saved.nav=="NQTDB-world0-71542-strict-1" and 0
+    local world=(ready or source=="selected") and (saved.nav=="NQTDB-world0-71542-strict-1" and 0
         or saved.nav=="NQTDB-world1-71542-strict-1" and 1)
+    if ready and not (world and saved.primary and exactDryRetryGoal(saved.primary,old)
+        and not (c.points[1].liveFinisher or c.firstNativeReady) and AT.db and AT.db.autoFocus==false) then return end
     local remote=saved.remoteChart
     if remote or old.map~=saved.map then
         if not (world and remote and remote.world==world and exactDryRetryGoal(old,remote)) then return end
@@ -3339,6 +3342,44 @@ function AT.CaptureDryObjectiveChange(quest,source)
     if not (finite(x) and finite(y) and (chart~=old.map or x~=old.x or y~=old.y)) then return end
     local owner,db,epoch,at=AT.char,AT.db,nativePinPlacementRevision,time()
     local resolve=AT.GetFocusedQuestRouteTargets
+    local pins=ready and log.GetQuestsOnMap
+    local index,info=log.GetLogIndexForQuestID,log.GetInfo
+    -- The generic waypoint may only hint at an exit. Require an exact,
+    -- unique ready POI and the normal resolver's independent agreement.
+    -- An old chart still claiming a receiver vetoes a cross-chart change.
+    local function receiver(m,a,b)
+        local slot=safe(index,quest)
+        local entry=finite(slot) and slot>0 and slot%1==0 and safe(info,slot)
+        if not (clean(entry) and type(entry)=="table" and finite(entry.questID) and entry.questID==quest
+            and clean(entry.isHidden) and entry.isHidden==false and clean(entry.isHeader) and entry.isHeader==false
+            and db.autoFocus==false and rawequal(log.GetQuestsOnMap,pins)
+            and rawequal(index,log.GetLogIndexForQuestID) and rawequal(info,log.GetInfo)
+            and safe(stock.IsSuperTrackingQuest)==true and safe(stock.GetSuperTrackedQuestID)==quest
+            and safe(log.IsOnQuest,quest)==true and safe(log.ReadyForTurnIn,quest)==true
+            and safe(log.IsComplete,quest)==true and safe(log.IsFailed,quest)==false
+            and walkingFaction(saved.api)==saved.faction and safe(maps.HasUserWaypoint)==false) then return false end
+        local function unique(map,wanted)
+            local rows=safe(pins,map)
+            if not (clean(rows) and type(rows)=="table" and #rows<=256) then return false end
+            local seen=false
+            for _,row in ipairs(rows) do
+                if not (clean(row) and type(row)=="table" and finite(row.questID)) then return false end
+                if row.questID==quest then
+                    if not (wanted and not seen and finite(row.mapID) and row.mapID==map
+                        and clean(row.inProgress) and row.inProgress==false
+                        and clean(row.isQuestStart) and row.isQuestStart==false
+                        and clean(row.isMapIndicatorQuest) and row.isMapIndicatorQuest==false
+                        and clean(row.childDepth) and (row.childDepth==nil or finite(row.childDepth) and row.childDepth==0)
+                        and finite(row.x) and row.x==a and finite(row.y) and row.y==b) then return false end
+                    seen=true
+                end
+            end
+            return seen==wanted
+        end
+        return unique(m,true) and (m==old.map or unique(old.map,false))
+            and rawequal(pins,log.GetQuestsOnMap) and safe(stock.GetSuperTrackedQuestID)==quest
+            and safe(maps.HasUserWaypoint)==false and safe(AT.IsQuestTurnInNavigation,quest)==true
+    end
     return function()
         local now=time()
         local function current()
@@ -3353,7 +3394,7 @@ function AT.CaptureDryObjectiveChange(quest,source)
         if not (current() and finite(now) and finite(at) and now>=at and now-at<=SAMPLE_SECONDS
             and safe(InCombatLockdown)==false and not travelSuspension()
             and safe(maps.GetBestMapForUnit,"player")==saved.map and safe(maps.HasUserWaypoint)==false
-            and safe(log.IsOnQuest,quest)==true and safe(AT.IsQuestTurnInNavigation,quest)==false) then return end
+            and safe(log.IsOnQuest,quest)==true and safe(AT.IsQuestTurnInNavigation,quest)==ready) then return end
         local version,build=safe(GetBuildInfo)
         if not (clean(version) and version=="1.60.1" and clean(build) and (build=="71542" or build==71542)) then return end
         local function changed()
@@ -3363,7 +3404,8 @@ function AT.CaptureDryObjectiveChange(quest,source)
             if finite(id) and id==quest and clean(kind) and kind==source and finite(m) and m==chart
                 and finite(a) and finite(b) and finite(u) and finite(v) and u==a and v==b
                 and a>=0 and b>=0 and a<=1 and b<=1 and (a~=0 or b~=0)
-                and (m~=old.map or a~=old.x or b~=old.y) then return {map=m,x=a,y=b} end
+                and (m~=old.map or a~=old.x or b~=old.y)
+                and (not ready or receiver(m,a,b)) then return {map=m,x=a,y=b} end
         end
         local nextGoal=changed()
         if not nextGoal then return end
@@ -3371,13 +3413,14 @@ function AT.CaptureDryObjectiveChange(quest,source)
         -- walk still requires the ordinary resolver and terrain provider.
         if remote and not AT.ReadRemoteDryChart(old,world,remote) then return end
         local proof
-        if chart~=saved.map then
+        if ready or chart~=saved.map then
             proof=AT.ReadRemoteDryChart(nextGoal,world)
             if not proof then return end
         end
         local id,list,other=safe(resolve,saved.map)
         if not (finite(id) and id==quest and clean(list) and type(list)=="table" and #list==1
             and clean(other) and type(other)=="table" and #other==0 and exactDryRetryGoal(list[1],nextGoal)
+            and not (ready and list[1].liveFinisher)
             and (not proof or AT.ReadRemoteDryChart(nextGoal,world,proof))
             and exactDryRetryGoal(changed(),nextGoal) and current()) then return end
         candidateCache,lastGoodTargets=nil,nil

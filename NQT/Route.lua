@@ -4910,7 +4910,17 @@ function watchedSwitch.subscribe(active)
         and (routeStatus=="routed" and painted~=nil or routeStatus=="arrival" and arrival and arrival.current71542Graph)
         or watchedSwitch.pending and routeStatus=="position" and selectionSource=="watched"
         or painted and painted.readyItem and routeStatus=="routed" and scopeTurnIn and selectionSource=="turn-in")
-    objective=not not objective
+    -- Reconcile on publication, including routes completed by the poll.
+    -- Stormwind's existing listener owns the event while it is active.
+    local poi=not not (active and not swNotice.active and routeStatus=="routed"
+        and painted and not painted.readyItem and currentPath and currentPath.current71542Graph
+        and (selectionSource=="selected" and not scopeTurnIn or selectionSource=="turn-in" and scopeTurnIn)
+        and not (scopeGuide or scopeWaypoint or exteriorWake))
+    if poi~=watchedSwitch.poi then
+        watchedSwitch.poi=poi
+        if not swNotice.active then call(poi and observer.RegisterEvent or observer.UnregisterEvent,observer,"QUEST_POI_UPDATE") end
+    end
+    objective=not not (objective or poi)
     if objective~=watchingManualObjective then
         watchingManualObjective=objective
         if objective then call(observer.RegisterEvent,observer,"QUEST_WATCH_UPDATE")
@@ -6230,10 +6240,12 @@ function AT.InitQuestRoute()
     function selectedTaxiEvents.changedObjective(event,id,arg)
         if not (ordinary(arg) and arg==nil and finite(scopeQuest) and scopeQuest==statusQuest
             and (event=="QUEST_WATCH_UPDATE" and finite(id) and id==scopeQuest
+                or event=="QUEST_POI_UPDATE" and watchedSwitch.poi and ordinary(id) and id==nil
                 or event=="SUPER_TRACKING_PATH_UPDATED" and selectionSource~="nearby" and ordinary(id) and id==nil)
             and (routeStatus=="routed" and painted or routeStatus=="arrival" and arrival and arrival.current71542Graph)
-            and not (scopeWaypoint or scopeGuide or scopeTurnIn or exteriorWake or refreshing)
-            and (selectionSource=="selected" or selectionSource=="watched" or selectionSource=="nearby")) then return end
+            and not (scopeWaypoint or scopeGuide or exteriorWake or refreshing)
+            and (not scopeTurnIn and (selectionSource=="selected" or selectionSource=="watched" or selectionSource=="nearby")
+                or scopeTurnIn and selectionSource=="turn-in" and watchedSwitch.poi)) then return end
         if not selectedTaxiEvents.recheck then
             selectedTaxiEvents.recheck=call(AT.CaptureDryObjectiveChange,scopeQuest,selectionSource)
         end
@@ -6246,7 +6258,10 @@ function AT.InitQuestRoute()
         if event=="PLAYER_CONTROL_LOST" or event=="UNIT_ENTERED_VEHICLE" and sw.boarding then
             return sw.board(event,questID)
         end
-        if sw.extra[event] and not sw.active then return end
+        if sw.extra[event] and not sw.active then
+            if event~="QUEST_POI_UPDATE" or not selectedTaxiEvents.watch.poi
+                or not selectedTaxiEvents.changedObjective(event,questID,nextMap) then return end
+        end
         local plainSwitch=(event=="SUPER_TRACKING_CHANGED" or event=="SUPER_TRACKING_PATH_UPDATED")
             and ordinary(questID) and questID==nil and ordinary(nextMap) and nextMap==nil
         selectedTaxiEvents.mixedSwitch=not plainSwitch or (eventPending and selectedTaxiEvents.mixedSwitch) or nil
@@ -6298,7 +6313,8 @@ function AT.InitQuestRoute()
         if sw.active and (sw.extra[event] or sw.existing[event]) and sw.inScope() then
             sw.note()
             if event=="SUPER_TRACKING_CHANGED" or event=="QUEST_WATCH_LIST_CHANGED" then normalEvent=true end
-        elseif sw.extra[event] then return
+        elseif sw.extra[event] then
+            if event~="QUEST_POI_UPDATE" or not selectedTaxiEvents.recheck then return end
         elseif event=="ZONE_CHANGED_INDOORS" then
             local phase=call(IsIndoors)
             if interiorWake or indoorPinWake or not (ordinary(questID) and questID==nil and routeStatus=="interior"
