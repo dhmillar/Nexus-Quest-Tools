@@ -5559,6 +5559,20 @@ function AT.BuildLevelGuide(playerLevel,size)
                 if locked then
                     local onQuest=safe(Q and Q.IsOnQuest,q)
                     locked=onQuest~=true
+                    -- A strict follow-up can already have a local marker before
+                    -- its required payments settle. Save a bounded recheck list,
+                    -- never an offer, a reward or permission to start the quest.
+                    if onQuest==false and (strictChains[q] or all) and not outdoorHard
+                    and (not strictReady or pendingChain=="held_required_prior")
+                    and p==currentArea and p.kind=="zone" and p.map==rawCurrent and level==reported
+                    and not (hiddenQuestIDs[q] or listedQuestIDs[q] or accepted[q] or failed)
+                    and liveStart and liveStart[p.id] and field(offerEvidence[q],p.id)=="map_offer" then
+                        local starts=p.levelingStrictStarts or {}
+                        if #starts<12 then
+                            starts[#starts+1]={quest=q,required=strictChains[q],campaign=all}
+                            p.levelingStrictStarts=starts
+                        end
+                    end
                     if q==95319 and onQuest==false and fieldPoints.felflickNativeUnpaid
                         and fieldPoints.felflickSessionEnabled and projectedOwner and historyLoaded
                         and pickupOwner==AT.char and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$")
@@ -6413,6 +6427,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         levelingOffChartContact=currentArea and currentArea.levelingOffChartContact,
         disabledLevelingStarts=currentArea and currentArea.disabledLevelingStarts,
         levelingGatedStockStarts=currentArea and currentArea.levelingGatedStockStarts,
+        levelingStrictStarts=currentArea and currentArea.levelingStrictStarts,
         levelingDungeonPaidStarts=currentArea and currentArea.levelingDungeonPaidStarts,
         levelingPartialBulkPending=currentArea and currentArea.levelingPartialBulkPending,
         levelingOfferIdentity=type(pickupOwner)=="table" and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$")
@@ -21303,6 +21318,35 @@ local function advancedLevelingOffer(rows,s,watch)
         end
     end
 end
+-- Required chains and campaigns use all-of payments. Do not apply
+-- this test to advisory or alternative edges. A change only requests
+-- the ordinary census, which must see the current offer again.
+function AT.HasSettledLevelingChain(w,s,raw)
+    local starts=s and s.levelingStrictStarts
+    if not (starts and w.result==s and Q and type(Q.GetLogIndexForQuestID)=="function"
+        and levelAdvanceScope(w,s,raw) and not nativeTurnInDialog()) then return end
+    local function absent(q)
+        if safe(Q.IsOnQuest,q)~=false then return false end
+        local ok,index=pcall(Q.GetLogIndexForQuestID,q)
+        return ok and plain(index) and (index==nil or index==0)
+    end
+    for _,entry in ipairs(starts) do
+        local changed=false
+        local function settled(ids)
+            for _,prior in ipairs(ids or {}) do
+                if safe(Q.IsQuestFlaggedCompleted,prior)~=true
+                or safe(Q.IsRepeatableQuest,prior)~=false or safe(Q.IsQuestReplayable,prior)==true
+                or safe(Q.IsFailed,prior)==true or not absent(prior) then return false end
+                if s.completed[prior]~=true or s.listedQuestIDs[prior] then changed=true end
+            end
+            return true
+        end
+        local q=entry.quest
+        if settled(entry.required) and settled(entry.campaign) and changed
+        and safe(Q.IsQuestFlaggedCompleted,q)==false and safe(Q.IsQuestDisabledForSession,q)==false
+        and safe(Q.IsFailed,q)==false and absent(q) then return true end
+    end
+end
 -- A reload can expose a real signed starter marker before the player’s
 -- earlier completion flags load. Unlike the turn-in watcher, this does
 -- not require a new award event or an active prerequisite in the log.
@@ -21310,7 +21354,8 @@ function AT.PeekColdLevelingHistory(w,s,raw,probe)
     local pending=probe.history
     if pending and pending.left==0 then return end
     local rows=s.levelingGatedStockStarts
-    if s.historyLoaded and not s.levelingPartialBulkPending or type(rows)~="table" or #rows==0 or #rows>12 then return end
+    local outdoor=(not s.historyLoaded or s.levelingPartialBulkPending) and type(rows)=="table" and #rows>0 and #rows<=12
+    if not (outdoor or s.levelingStrictStarts) then return end
     local stamp=s.levelingOfferIdentity
     local scope=levelAdvanceScope(w,s,raw,false,true)
     if not scope then
@@ -21320,8 +21365,10 @@ function AT.PeekColdLevelingHistory(w,s,raw,probe)
     local now=safe(GetTime)
     if not number(now) then return end
     if not pending then
-        local found
-        for _,entry in ipairs(rows) do if entry.historyPending then found=true;break end end
+        local found=s.levelingStrictStarts
+        if outdoor then
+            for _,entry in ipairs(rows) do if entry.historyPending then found=true;break end end
+        end
         if not found then return end
         pending={stamp=stamp,scope=scope,left=3,delay=3,began=now}
         probe.history=pending
@@ -21335,7 +21382,8 @@ function AT.PeekColdLevelingHistory(w,s,raw,probe)
     pending.delay=pending.left==2 and 4 or pending.left==1 and 8 or 0
     -- Probe only the already matched local rows, without a map or bulk
     -- history request. A positive flag can wake, never itself admit a start.
-    if safe(w.HasFreshLevelingPaidPrerequisiteInput,w,true,scope)==true then return stamp end
+    if outdoor and safe(w.HasFreshLevelingPaidPrerequisiteInput,w,true,scope)==true
+    or AT.HasSettledLevelingChain(w,s,raw) then return stamp end
 end
 -- Stock flags can settle after an empty or confirmed local offer batch.
 -- In that case wait for a real negative for one already-catalogued contact;
@@ -22411,6 +22459,7 @@ local function buildWindow()
                     or w.HasFreshLevelingProspectInput and w:HasFreshLevelingProspectInput()
                     or w.HasFreshLevelingPhaseInput and w:HasFreshLevelingPhaseInput()
                     or w.HasFreshLevelingPaidPrerequisiteInput and w:HasFreshLevelingPaidPrerequisiteInput()
+                    or w.result and w.result.levelingStrictStarts and AT.HasSettledLevelingChain(w,w.result,safe(M and M.GetBestMapForUnit,"player"))
                     or w.HasFreshLevelingRewardInput and w:HasFreshLevelingRewardInput()
                     or w.HasFreshLevelingHeldInput and w:HasFreshLevelingHeldInput())
                     and not w:RefreshJourneyEvidence() then return end
