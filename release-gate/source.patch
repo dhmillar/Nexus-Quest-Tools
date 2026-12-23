@@ -1,159 +1,109 @@
-diff --git a/NQT/EnemyThreatPercent.lua b/NQT/EnemyThreatPercent.lua
---- a/NQT/EnemyThreatPercent.lua
-+++ b/NQT/EnemyThreatPercent.lua
-@@ -3,6 +3,7 @@
- local tracked, drawn = {}, {}
- local pendingLayout, layoutScheduled = {}, false
- local waitingLateLayout, activeLateLayout = {}, nil
-+local lateNative, lateNativeQueue, lateNativeTimer, updateInitialLayout = {}, {}, nil, nil
- local widgets = setmetatable({}, {__mode = "k"})
- local events = {
-     "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "UNIT_THREAT_LIST_UPDATE",
-@@ -230,16 +231,32 @@
-     if activeLateLayout then activeLateLayout[unit] = nil end
+diff --git a/NQT/FlightCountdown.lua b/NQT/FlightCountdown.lua
+--- a/NQT/FlightCountdown.lua
++++ b/NQT/FlightCountdown.lua
+@@ -389,6 +389,11 @@
+     if not trip and not pending and resumeProbe then
+         local probe = resumeProbe
+         if (taxi == false and not probe.wait) or t < probe.at or t - probe.at > 6 then endTrip(); return end
++        local owner=probe.nativeOwner
++        if owner and (not rawequal(owner.character,NQT.char) or not rawequal(owner.settings,NQT.db)
++            or safe(UnitGUID,"player")~=owner.guid or faction()~=owner.side) then
++            endTrip(); return
++        end
+         if taxi ~= true then return end
+         -- Start elapsed only on positive native proof, not the first
+         -- opaque frame on login. This trip is never a learned duration.
+@@ -758,6 +763,30 @@
+     armTicks(true)
  end
  
-+local function retireLateNativeOwner(unit)
-+    lateNative[unit],pendingLayout[unit],tracked[unit]=nil,nil,nil
-+    forgetLateLayout(unit)
-+    hide(unit)
-+end
-+
- local function update(unit, plainOnly)
-     if not active or not token(unit) or not tracked[unit] then return "untracked" end
-     local plate = plateFor(unit)
-     if not plate then hide(unit); return "plate_missing" end
-     if not accessible(plate) then hide(unit); return "plate_inaccessible" end
-     local actual = boundUnit(plate)
-+    local late = lateNative[unit]
-+    if late then
-+        if read(UnitGUID, unit) ~= late.guid or late.bound and late.bound ~= plate then
-+            retireLateNativeOwner(unit);return "plate_recycled"
-+        end
-+        -- A recovered native allocation must positively belong to this
-+        -- exact unit; an undocumented or pooled old binding is not enough.
-+        if actual ~= unit then hide(unit); return "plate_pending_binding" end
++-- A missing/delayed secure booking hook must not suppress the timer for
++-- an entire ride. Only a recently closed, uniquely identified ordinary
++-- native board can authorize waiting through an initial false taxi state.
++-- The receipt is consumed for probing once, not for a destination or ETA.
++local function closedBoardDeparture(t)
++    local b=current
++    local p=b and b.booking
++    if not (currentBuild and b and p and boardOpen==false and not b.departureProbe
++        and not resumeProbe and type(b.closed)=="number" and t>=b.closed and t-b.closed<=1.5
++        and type(b.at)=="number" and b.at<=b.closed and t-b.at<=6
++        and type(p.guid)=="string" and p.guid~="" and safe(UnitGUID,"player")==p.guid
++        and faction()==p.side and rawequal(p.character,NQT.char) and rawequal(p.settings,NQT.db)
++        and rawequal(p.taxiFrame,TaxiFrame) and rawequal(p.flightFrame,FlightMapFrame)
++        and rawequal(p.api,C_TaxiMap) and rawequal(p.reader,C_TaxiMap and C_TaxiMap.GetAllTaxiNodes)) then return end
++    local master=b.slots[p.masterSlot]
++    if not (master and master.ordinary and master.state==0 and master.id==b.origin) then return end
++    b.departureProbe=true
++    waitForRide(t)
++    if resumeProbe then
++        resumeProbe.nativeBoard=b
++        resumeProbe.nativeOwner=p
 +    end
-     if token(actual) and actual ~= unit then hide(unit); return "plate_recycled" end
-     local parent, source, hp, bars, outer = plateLayout(plate, unit)
-     if not parent then hide(unit); return source end
-     forgetLateLayout(unit)
-+    lateNative[unit] = nil
-     if not hp and not bars and not outer then hide(unit); return "no_writable_anchor", source end
-     local mode, value = percent(unit, plainOnly)
-     if not mode then hide(unit); return value, source end
-@@ -338,10 +355,80 @@
-     end) then activeLateLayout = nil end
- end
- 
--local function updateInitialLayout(unit, plate)
-+-- A native ADD event can precede frame allocation, including when a
-+-- crowded encounter creates enemies at once. Recover only the original
-+-- public enemy GUID with its exact readable native binding, on one bounded
-+-- shared timer. No native threat value or Plater art is fabricated.
-+local function nativeTime()
-+    local now=read(GetTime)
-+    if type(now)=="number" and now>=0 and now<math.huge then return now end
-+end
-+local function scheduleLateNative()
-+    if lateNativeTimer or not next(lateNative) then return end
-+    local after=field(C_Timer,"After")
-+    if type(after)~="function" then lateNative,lateNativeQueue={},{};return end
-+    local receipt={}
-+    lateNativeTimer=receipt
-+    if not pcall(after,.25,function()
-+        if lateNativeTimer~=receipt then return end
-+        lateNativeTimer=nil
-+        if not active then return end
-+        local now=nativeTime()
-+        local batch,limit=lateNativeQueue,64
-+        lateNativeQueue={}
-+        -- Bound native work and holder allocs in each frame. Untouched
-+        -- entries go first on the next shared pass, so none starve.
-+        for i=limit+1,#batch do
-+            local e=batch[i]
-+            if lateNative[e.unit]==e then lateNativeQueue[#lateNativeQueue+1]=e end
-+        end
-+        for i=1,math.min(#batch,limit) do
-+            local expected=batch[i]
-+            local unit=expected.unit
-+            if lateNative[unit]~=expected then
-+                -- Removed/replaced while this batch was queued.
-+            elseif read(UnitGUID,unit)~=expected.guid then
-+                retireLateNativeOwner(unit)
-+            elseif not now or now>expected.expires or not tracked[unit] or not eligible(unit) then
-+                lateNative[unit],pendingLayout[unit]=nil,nil
-+                forgetLateLayout(unit)
-+            else
-+                local plate=plateFor(unit)
-+                if expected.bound and expected.bound~=plate then
-+                    retireLateNativeOwner(unit)
-+                elseif plate and not accessible(plate) then
-+                    -- Never retry an inaccessible native object.
-+                    lateNative[unit],pendingLayout[unit]=nil,nil
-+                    forgetLateLayout(unit)
-+                elseif plate and not expected.bound and visible(plate) and boundUnit(plate)==unit then
-+                    expected.bound=plate
-+                    -- Run the normal exact stock/Plater ADD layout once.
-+                    -- Its own existing deferred checks remain authoritative.
-+                    updateInitialLayout(unit,plate)
-+                end
-+            end
-+            if lateNative[unit]==expected then lateNativeQueue[#lateNativeQueue+1]=expected end
-+        end
-+        scheduleLateNative()
-+    end) then lateNativeTimer=nil;lateNative,lateNativeQueue={},{} end
-+end
-+local function queueLateNative(unit)
-+    local now,guid=nativeTime(),read(UnitGUID,unit)
-+    if not (now and type(guid)=="string" and #guid<=128
-+        and (guid:match("^Creature%-") or guid:match("^Vehicle%-") or guid:match("^Pet%-"))
-+        and eligible(unit)) then return end
-+    local old=lateNative[unit]
-+    if old and old.guid==guid then return end -- never renew an existing deadline
-+    local entry={unit=unit,guid=guid,expires=now+6}
-+    lateNative[unit]=entry;lateNativeQueue[#lateNativeQueue+1]=entry
-+    scheduleLateNative()
 +end
 +
-+updateInitialLayout=function(unit, plate)
-     forgetLateLayout(unit)
-     pendingLayout[unit] = nil
-     local result = update(unit)
-+    if result=="plate_missing" then queueLateNative(unit);return end
-     if result ~= "plater_pending" or not eligible(unit) then return end
-     local after = field(C_Timer, "After")
-     if type(after) ~= "function" then return end
-@@ -404,6 +491,7 @@
-     for unit in pairs(drawn) do hide(unit) end
-     for _, widget in pairs(widgets) do resetDocks(widget) end
-     tracked, pendingLayout, waitingLateLayout = {}, {}, {}
-+    lateNative,lateNativeQueue,lateNativeTimer={},{},nil
-     if activeLateLayout then
-         for unit in pairs(activeLateLayout) do activeLateLayout[unit] = nil end
-     end
-@@ -436,6 +524,12 @@
-         if token(unit) then
-             hide(unit)
-             local plate = plateFor(unit)
-+            local previous=lateNative[unit]
-+            if previous and (read(UnitGUID,unit)~=previous.guid or previous.bound and previous.bound~=plate) then
-+                -- Only a real native ADD may establish a new owner after
-+                -- the discarded late ticket. Preserve same-GUID deadline.
-+                retireLateNativeOwner(unit)
-+            end
-             if preview and preview.plate == plate and preview.unit ~= unit then clearPreview() end
-             resetDocks(widgets[plate])
-             resetDocks(widgets[activePlaterFrame(plate)])
-@@ -445,7 +539,7 @@
-     elseif event == "NAME_PLATE_UNIT_REMOVED" then
-         if token(unit) then
-             hide(unit)
--            tracked[unit], pendingLayout[unit] = nil, nil
-+            tracked[unit], pendingLayout[unit], lateNative[unit] = nil, nil, nil
-             forgetLateLayout(unit)
-             if preview and preview.unit == unit then clearPreview() end
+ -- A second board can open before the landing debounce finishes.
+ -- Treat it as a separate booking only after control returns and the
+ -- player is off the taxi. Never learn the interrupted sample or pass
+@@ -936,6 +965,7 @@
+             trip.boardAt = (ground == false or ground == nil and trip.absent) and clock() or nil
+             separateBoard()
          end
++        if resumeProbe and resumeProbe.nativeBoard then endTrip() end
+         current, dormant, boardOpen = nil, nil, true
+         if pending then
+             pending.cancelled=true
+@@ -948,7 +978,15 @@
+         boardOpen,coldBoard=false,nil
+         if current and not current.closed then
+             local closed = clock()
+-            if closed then current.closed = closed else current = nil end
++            if closed then
++                current.closed=closed
++                local lost=current.preCloseLoss
++                current.preCloseLoss=nil
++                if not trip and not pending and not dormant and not unidentifiedAt
++                    and type(lost)=="number" and closed>=lost and closed-lost<=.25 then
++                    closedBoardDeparture(closed)
++                end
++            else current=nil end
+         end
+     elseif event == "PLAYER_CONTROL_LOST" then
+         if onTaxi() ~= true then
+@@ -963,6 +1001,16 @@
+                 elseif at and at-request.at>6 and at-request.at<=40 then
+                     pending,dormant=nil,nil
+                     waitForRide(at)
++                end
++            elseif not request and not trip and not unidentifiedAt then
++                local at=clock()
++                if at then
++                    if boardOpen==true and current and currentBuild and not current.preCloseLoss
++                        and not current.closed and type(current.at)=="number" and at>=current.at and at-current.at<=6 then
++                        current.preCloseLoss=at
++                    else
++                        closedBoardDeparture(at)
++                    end
+                 end
+             end
+             return
+@@ -997,13 +1045,16 @@
+             armTicks(true)
+         end
+     elseif event == "PLAYER_CONTROL_GAINED" then
++        if current then current.preCloseLoss=nil end
+         if trip then
+             trip.gainedAt = clock()
+             separateBoard()
+             if trip then tick(frame, 0.15) end
+         elseif pending and pending.awaitingAt and onTaxi()~=true then
+             pending.awaitingAt=nil
+-        elseif (unidentifiedAt or resumeProbe and resumeProbe.wait and onTaxi()==false) and not pending then
++        elseif (unidentifiedAt or resumeProbe and resumeProbe.wait
++            and (resumeProbe.nativeBoard and onTaxi()~=true
++                or not resumeProbe.nativeBoard and onTaxi()==false)) and not pending then
+             endTrip()
+         end
+     elseif event == "ZONE_CHANGED_NEW_AREA" then
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -161,8 +111,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2272
-+## Version: 1.5.2273
+-## Version: 1.5.2273
++## Version: 1.5.2274
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
