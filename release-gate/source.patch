@@ -1,3 +1,94 @@
+diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -17242,10 +17242,10 @@
+         return self:HasFreshLevelingEnabledStockInput(s)
+     end
+     -- An unchanged map marker can outlive a positive native session
+-    -- disable. Check only the currently visible automatic forecast's
++    -- disable or a positively paid non-repeatable start. Check only the currently visible automatic forecast's
+     -- existing exact map offers, not the catalogue or remote map API.
+     -- A positive native change is only a wake for the normal census.
+-    function frame:RefreshDisabledForecastOffers()
++    function frame:RefreshRetiredForecastOffers()
+         local s,Q=autoProspectSnapshot(w)
+         local scope=self:GetLevelingColdScope()
+         if not (s and Q and scope and prospectCensus==s and s.rawPlayerMap==s.currentMap
+@@ -17263,7 +17263,12 @@
+         if (stamp.race and stamp.race~=read(AT.ReadLevelGuideRaceIdentity))
+             or (stamp.class and stamp.class~=read(AT.ReadLevelGuideClassIdentity)) then return end
+         local checked,n={},0
+-        local function disabled(a,row)
++        local function paid(qid)
++            return read(Q.IsQuestFlaggedCompleted,qid)==true and read(Q.IsOnQuest,qid)==false
++                and read(Q.IsFailed,qid)==false and read(Q.IsRepeatableQuest,qid)==false
++                and read(Q.IsQuestReplayable,qid)==false
++        end
++        local function retired(a,row)
+             if not (a and row and row.actionable and row.action=="pick_up" and not row.partyDeferred
+                 and id(row.id) and n<4 and not checked[row.id]) then return end
+             local qid=row.id
+@@ -17281,8 +17286,13 @@
+                     or s.hiddenQuestIDs and s.hiddenQuestIDs[qid]
+                     or s.pendingAccepted and s.pendingAccepted[qid])) then return end
+             checked[qid],n=true,n+1
+-            if read(Q.IsQuestDisabledForSession,qid)==true and read(Q.IsOnQuest,qid)==false
+-                and read(Q.IsQuestFlaggedCompleted,qid)==false then
++            local completion=read(Q.IsQuestFlaggedCompleted,qid)
++            if completion==true then
++                -- A paid non-repeatable is not a temporarily disabled
++                -- offer, so no re-enable receipt may be created.
++                if paid(qid) then probe.withdrawnContact=nil;return qid,true end
++            elseif completion==false and read(Q.IsQuestDisabledForSession,qid)==true
++                and read(Q.IsOnQuest,qid)==false then
+                 local native=q.journeyNativeOfferActors and q.journeyNativeOfferActors[src.offerPlaceID]
+                 if safeTitle(native) then
+                     probe.withdrawnContact={qid=qid,map=p.map,x=p.x,y=p.y,actor=native,named=true}
+@@ -17292,16 +17302,16 @@
+                 return qid
+             end
+         end
+-        local lost
++        local lost,lostPaid
+         if self.areaMode=="leveling" and desk:IsVisible() and desk.census==s then
+-            lost=disabled(desk.area,desk.item)
++            lost,lostPaid=retired(desk.area,desk.item)
+         end
+         if not lost then
+             for i=1,math.min(2,#(prospectRank or {})) do
+                 local area=prospectRank[i]
+                 for j,row in ipairs(area.rows) do
+                     if j>12 or n>=4 or not row.actionable then break end
+-                    lost=disabled(area,row)
++                    lost,lostPaid=retired(area,row)
+                     if lost then break end
+                 end
+                 if lost or n>=4 then break end
+@@ -17314,8 +17324,13 @@
+             if autoProspectSnapshot(w)~=s or prospectCensus~=s or Q~=C_QuestLog
+                 or self:GetLevelingColdScope()~=scope or w:HasQueuedGuideCensus() or not actual
+                 or stamp.race and (actual.race~=stamp.race or read(AT.ReadLevelGuideRaceIdentity)~=stamp.race)
+-                or stamp.class and (actual.class~=stamp.class or read(AT.ReadLevelGuideClassIdentity)~=stamp.class)
+-                or read(Q.IsQuestDisabledForSession,lost)~=true or read(Q.IsOnQuest,lost)~=false
++                or stamp.class and (actual.class~=stamp.class or read(AT.ReadLevelGuideClassIdentity)~=stamp.class) then return false end
++            if lostPaid then
++                if not (paid(lost) and result.completed and result.completed[lost]==true)
++                    or result.listedQuestIDs and result.listedQuestIDs[lost]
++                    or result.hiddenQuestIDs and result.hiddenQuestIDs[lost]
++                    or result.pendingAccepted and result.pendingAccepted[lost] then return false end
++            elseif read(Q.IsQuestDisabledForSession,lost)~=true or read(Q.IsOnQuest,lost)~=false
+                 or read(Q.IsQuestFlaggedCompleted,lost)~=false then return false end
+             for _,area in ipairs(result.places or {}) do
+                 for _,q in ipairs(area.quests or {}) do
+@@ -19061,7 +19076,7 @@
+                 locationElapsed=0
+                 if AT.FollowLevelingLocation(w) or frame:RefreshSettledLevelingRoster()
+                     or frame:RefreshSettledPickupCapacity(false) or frame:RefreshRankedHistory()
+-                    or frame:RefreshDisabledForecastOffers()
++                    or frame:RefreshRetiredForecastOffers()
+                     or frame:RefreshEnabledForecastOffer()
+                     or frame:RefreshSettlingLevelingWork() then fieldElapsed=0;return end
+                 if frame:RefreshSettlingMainTurnIn() then return end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -5,131 +96,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2216
-+## Version: 1.5.2217
+-## Version: 1.5.2217
++## Version: 1.5.2218
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Route.lua b/NQT/Route.lua
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -36,6 +36,24 @@
-     local ok,a,b,c=pcall(fn,...)
-     if ok then return a,b,c end
- end
-+
-+-- A native host can become unreadable without being replaced. Refuse
-+-- geometry reads and new minimap ink for that exact object until the
-+-- host can again be accessed; this never changes world route authority.
-+function padOpenWake.miniReadable(host)
-+    if not host or not ordinary(host) then return false end
-+    local forbidden,access,anchor=host.IsForbidden,host.CanBeAccessedInContext,host.IsAnchoringRestricted
-+    if type(forbidden)=="function" and call(forbidden,host)~=false
-+        or type(access)=="function" and call(access,host)~=true
-+        or type(anchor)=="function" and call(anchor,host)~=false then return false end
-+    return rawequal(host,Minimap)
-+end
-+function padOpenWake.miniReady()
-+    local host=Minimap
-+    return frame~=nil and rawequal(frame.nqtHost,host) and padOpenWake.miniReadable(host)
-+end
-+
-+watchedSwitch.miniReadable,watchedSwitch.miniReady=padOpenWake.miniReadable,padOpenWake.miniReady
- 
- local function zoneChart(map,cache,verifiedParent,stockGapWorld)
-     local maps=C_Map
-@@ -2737,6 +2755,7 @@
-     local u,v
-     if ordinary(p) and p then u,v=call(p.GetXY,p) end
-     if b~=t.map or not frac(u,v) or ((u-d.origin.x)*d.w)^2+((v-d.origin.y)*d.h)^2>.03^2 then return end
-+    if not padOpenWake.miniReady() then return end
-     local s,l,r,k=minimapBounds(call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap),viewYards())
-     local rotated=rotateEnabled()
-     if s~=scale or l~=xLimit or r~=yLimit or k~=mask or not ordinary(rotated) or rotated~=d.rotating then return end
-@@ -3544,7 +3563,7 @@
- end
- 
- local function minimapProjectionMatches(p)
--    if not (p and p.minimapAt and Minimap and frame and rawequal(frame.nqtHost,Minimap)) then return false end
-+    if not (p and p.minimapAt and padOpenWake.miniReady()) then return false end
-     local w,h=call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap)
-     local scale,xLimit,yLimit,mask=minimapBounds(w,h,viewYards())
-     return scale~=nil and scale==p.minimapScale and xLimit==p.xLimit and yLimit==p.yLimit and mask==p.minimapMask
-@@ -4123,14 +4142,16 @@
-     -- The native minimap can be recreated without a route target changing.
-     -- Existing line and meter parents belong to the old host, even when
-     -- the replacement has the same dimensions, zoom and rotation.
--    if frame and (not Minimap or not rawequal(frame.nqtHost,Minimap)) then
--        hide()
-+    if frame and not watchedSwitch.miniReady() then
-+        call(hide)
-         if meter then call(meter.Hide,meter) end
-         if painted then painted.minimapAt=nil end
-         -- Reuse the existing guarded native reparent operation for all
-         -- route kinds. On a restricted/partial host, leave our art hidden
-         -- and continue the independently checked world route.
--        if Minimap then call(swNotice.bind,Minimap) end
-+        if Minimap and not rawequal(frame.nqtHost,Minimap) and watchedSwitch.miniReadable(Minimap) then
-+            call(swNotice.bind,Minimap)
-+        end
-     end
-     local source=AT.GetWalkingNavigationID or AT.GetQuestNavigationID or AT.GetFocusedQuestID
-     local quest,origin=call(source)
-@@ -4319,7 +4340,7 @@
-     taskArrivalAt=nil
-     if arrival and (arrival.quest~=d.quest or arrival.map~=d.origin.map) then arrival=nil end
-     local minimapScale,xLimit,yLimit,minimapMask
--    if frame and Minimap and d.minimapProjection and rawequal(frame.nqtHost,Minimap) then
-+    if d.minimapProjection and watchedSwitch.miniReady() then
-         local width,height=call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap)
-         minimapScale,xLimit,yLimit,minimapMask=minimapBounds(width,height,viewYards(d.path and d.path.sw71542))
-     end
-@@ -4355,11 +4376,11 @@
-         hide()
-         return
-     end
--    if not frame or not Minimap or not rawequal(frame.nqtHost,Minimap) then
-+    if not watchedSwitch.miniReady() then
-         -- A route is independent of the minimap that displays it. If the
-         -- host changed during the full read, keep world-map progression
-         -- but never paint onto a retired native frame.
--        hide()
-+        call(hide)
-         if meter then call(meter.Hide,meter) end
-         minimapScale=nil
-     end
-@@ -4531,7 +4552,7 @@
-     return path=="interface/minimap/minimap-questarrow" or path=="interface/minimap/minimap-questarrow.blp"
- end
- local function updateStockQuestArrow()
--    if not Minimap or call(InCombatLockdown)==true then return end
-+    if not padOpenWake.miniReadable(Minimap) or call(InCombatLockdown)==true then return end
-     local active=not scopeWaypoint and not scopeGuide and finite(statusQuest) and
-         (call(frame and frame.IsShown,frame)==true)
-     for art,prior in pairs(hiddenQuestArrows) do
-@@ -4577,7 +4598,7 @@
-         if frame then frame:SetAlpha(mute and 0 or 1) end
-         if meter then meter:SetAlpha(mute and 0 or 1) end
-     end
--    if meter and frame and (not Minimap or not rawequal(frame.nqtHost,Minimap)) then call(meter.Hide,meter)
-+    if meter and not padOpenWake.miniReady() then call(meter.Hide,meter)
-     else pcall(drawMeter,yards,estimated,direct,nearUnverified,blockedUnverified) end
-     pcall(updateStockQuestArrow)
-     -- Share one same-pulse visibility read. Only terminal idle consumers
-@@ -4743,7 +4764,7 @@
-     if p then p.shortPending,p.shortProven=nil,nil end
-     if not (p and p.minimapAt and p.minimapData and trimSegment and finite(now) and finite(lastRefreshAt)
-         and now>=lastRefreshAt and now-lastRefreshAt<refreshPeriod-.001 and frame and call(frame.IsShown,frame)~=false
--        and Minimap and rawequal(frame.nqtHost,Minimap)) then return false end
-+        and padOpenWake.miniReady()) then return false end
-     local cached=p.minimapData
-     if cached.path.sw71542 or cached.path.explicit71427 then return false end -- keep the ordinary full-refresh cadence
-     local paintedX,paintedY=p.bodyX or p.cornerX,p.bodyY or p.cornerY
-@@ -4839,6 +4860,7 @@
-         or not bodyX and paintedX
-     if not bodyChanged and not p.shortVisible and px*px+py*py<.04 and math.abs(cosine-(p.minimapCosine or cached.cosine))<.008
-         and math.abs(sine-(p.minimapSine or cached.sine))<.008 and rotating==p.minimapRotating and minimapProjectionMatches(p) then return true end
-+    if not padOpenWake.miniReady() then return false end
-     local scale,xLimit,yLimit,mask=minimapBounds(call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap),viewYards())
-     if not scale then return false end
-     local d={origin={map=map,x=x,y=y},path=cached.path,w=cached.w,h=cached.h,cosine=cosine,sine=sine,
