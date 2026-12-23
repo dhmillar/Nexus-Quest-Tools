@@ -6129,3 +6129,59 @@ do
    return (AT.EstimateLevelGuideQuestReward71542(id,level,title,questLevel))
   end
 end
+
+-- Separate current-build native-held metadata. Efficient Games CC BY 4.0.
+-- https://github.com/JIVESCORP/eg-link-output-wowf/blob/ae3e0bd6a490924fc550dc2e6e4ec3224945d630/data/wowf/1.60.1.71619/quests.enUS.json
+-- Git blob b568b4e5dc087055aeacd01fd5c19446f303ce61; Dec23 2026.
+-- A published row is not proof of acceptance, availability or a route.
+-- Exact indexed native held identity is mandatory; no prospective imports.
+-- Preserve authored Barrens correction for #100363, as prior build.
+AT.ForeverCurrentHeldQuestDetails71619={
+ [4295]={1,1,1584,81,"ffffffffffffffff",0,1.0,0,"Rocknot's Ale",{{2,11325,2}}},
+ [5063]={57,60,618,1,"ffffffffffffffff",0,1.0,0,"Cap of the Scarlet Savant",{{2,12731,1},{2,12735,5},{2,12363,8},{2,12734,5},{3,0,500000}}},
+ [5067]={57,60,618,1,"ffffffffffffffff",0,1.0,0,"Leggings of Arcana",{{2,12731,1},{2,12735,5},{2,12360,5},{2,12736,5},{3,0,500000}}},
+ [5068]={57,60,618,1,"ffffffffffffffff",0,1.0,0,"Breastplate of Bloodthirst",{{2,12731,1},{2,12735,10},{2,12360,5},{2,12753,5},{3,0,500000}}},
+ [5227]={50,58,28,0,"ffffffffffffffff",1,1.0,0,"Gahrron's Withering Cauldron",{{2,13320,1},{2,13354,4},{2,14047,4}}},
+ [5519]={56,60,2557,81,"ffffffffffffffff",0,1.0,0,"The Gordok Ogre Suit",{{2,14048,4},{2,8170,8},{2,14341,2},{2,18240,1}}},
+ [7061]={10,60,0,0,"ffffffffffffffff",1,1.0,0,"The Feast of Winter Veil",{{2,17735,1}}},
+ [7429]={56,60,2557,81,"ffffffffffffffff",1,1.0,0,"Free Knot!",{{2,18250,1}}},
+ [8122]={50,60,3358,41,"ffffffffffffffff",7,1.0,0,"Take Five Bases",{}},
+ [8376]={58,60,1377,62,"ffffffffffffffff",5,1.0,0,"Armaments of War",{}},
+ [8377]={58,60,1377,62,"ffffffffffffffff",5,1.0,0,"Armaments of War",{}},
+ [8378]={58,60,1377,62,"ffffffffffffffff",5,1.0,0,"Armaments of War",{}},
+ [8484]={45,60,1769,0,"55155555b1354c4d",7,1.0,0,"The Brokering of Peace",{{2,21155,1},{3,0,42000}}},
+ [9002]={58,60,1537,81,"55155555b1354c4d",2,2.0,0,"Saving the Best for Last",{{2,16727,1},{2,16726,1}}},
+ [9010]={58,60,1637,81,"aa2aaaaa4e0ab3b2",2,2.0,0,"Saving the Best for Last",{{2,16707,1},{2,16721,1}}},
+ [9014]={58,60,1637,81,"aa2aaaaa4e0ab3b2",2,2.0,0,"Saving the Best for Last",{{2,16686,1},{2,16688,1}}},
+ [9123]={60,60,139,0,"ffffffffffffffff",0,1.0,0,"The Dread Citadel - Naxxramas",{{3,0,42000}}},
+ [9259]={30,60,33,0,"ffffffffffffffff",0,1.0,0,"Traitor to the Bloodsail",{{2,4306,40},{2,2604,4}}},
+ [9266]={40,60,33,0,"ffffffffffffffff",0,1.0,0,"Making Amends",{{2,14047,40},{2,3857,4}}},
+ [84196]={58,60,1537,81,"55155555b1354c4d",2,2.0,0,"Saving the Best for Last",{{2,16677,1},{2,16674,1}}},
+ [84551]={54,60,2557,81,"ffffffffffffffff",5,1.0,0,"The Light and How To Swing It",{{2,228690,1}}},
+ [93162]={40,50,51,0,"ffffffffffffffff",0,1.0,0,"Head of the Obliterator",{{2,221257,1},{2,221256,1},{2,221259,1},{2,221258,1}}},
+ [94399]={58,60,490,0,"aa2aaaaa4e0ab3b2",0,1.0,0,"Ravasaur Provisions",{{2,264360,5},{2,264361,5}}},
+ [96266]={60,60,618,0,"ffffffffffffffff",5,1.0,0,"Secret of the Barrow Deeps",{{2,12360,2},{2,16203,1},{2,277153,1}}},
+ [96344]={60,60,616,0,"ffffffffffffffff",0,1.0,0,"Friendly Advice",{}},
+ [96351]={60,60,616,0,"ffffffffffffffff",0,1.0,0,"Skill Issue",{{3,0,1}}},
+ [96404]={60,60,616,0,"ffffffffffffffff",0,1.0,0,"A Useful Concoction",{}},
+ [96414]={60,60,616,0,"ffffffffffffffff",0,1.0,0,"Choice Ammunition",{}},
+ [96601]={54,54,0,0,"ffffffffffffffff",1,1.0,0,"CLUCK! CLUCK!",{{2,274958,1}}},
+ [96915]={60,60,3358,0,"ffffffffffffffff",0,1.0,0,"Field of Honor: Week 4",{{3,0,1}}},
+ [96917]={60,60,16606,0,"ffffffffffffffff",0,1.0,0,"Field of Honor: Week 6",{{3,0,1}}},
+ [96918]={60,60,16606,0,"ffffffffffffffff",0,1.0,0,"Field of Honor: Week 7",{{3,0,1}}},
+ [97235]={60,60,618,0,"ffffffffffffffff",0,1.0,0,"A Ring of Gems",{{2,12655,8}}},
+ [97267]={60,60,16871,0,"ffffffffffffffff",0,1.0,0,"Unsullied Owl Statuette",{{2,275985,1}}},
+ [98685]={54,60,2557,81,"ffffffffffffffff",2,2.0,0,"Libram of Binding",{{2,282712,1},{2,18335,1},{2,14344,2},{2,12363,1}}},
+ [98898]={40,49,16606,41,"ffffffffffffffff",0,1.0,0,"Darkspear Islands Clash",{{2,274895,3}}},
+ [98900]={50,59,16606,41,"ffffffffffffffff",0,1.0,0,"Darkspear Islands Clash",{{2,274895,3}}},
+ [98902]={60,60,16606,41,"ffffffffffffffff",3,1.0,0,"Darkspear Islands Clash",{{2,274895,3}}},
+ [98969]={60,60,616,0,"ffffffffffffffff",0,1.0,0,"The Eyes of the Spire",{{2,279033,1},{2,285808,1},{2,285868,1}}},
+ [98970]={60,60,616,0,"ffffffffffffffff",0,1.0,0,"The Eyes of the Spire",{{2,285808,1},{2,285868,1},{2,279031,1}}},
+ [98981]={60,60,616,0,"ffffffffffffffff",0,1.0,0,"The Weight of the World",{{2,279030,1},{2,285872,1},{2,285873,1}}},
+ [99015]={60,60,616,0,"ffffffffffffffff",0,1.0,0,"Blood Pact",{{2,279036,1},{2,285949,1}}},
+ [99019]={60,60,616,0,"ffffffffffffffff",0,1.0,0,"Heart of Flesh, Heart of Stone",{{2,279026,1},{2,285951,1},{2,285952,1}}},
+ [99027]={60,60,616,0,"ffffffffffffffff",0,1.0,0,"A Kingly Tribute",{{2,279039,1},{2,285953,1}}},
+ [99036]={60,60,616,0,"ffffffffffffffff",0,1.0,0,"The Path of Frost",{{2,279042,1},{2,285960,1},{2,285962,1}}},
+ [100361]={10,60,17,0,"aa2aaaaa4e0ab3b2",0,1.0,0,"You're Hired!",{{3,0,3}}},
+ [100363]={10,60,17,0,"aa2aaaaa4e0ab3b2",0,1.0,0,"Special Deliveries",{{3,0,3}}},
+}

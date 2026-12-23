@@ -152,3 +152,7 @@ changed or contradictory owners, floors, charts or view geometry
 withdraw the display. Unsupported trainer floors, including Darnassus
 Druid trainers, retain destination-only pins. No actual game-client
 testing or full city-coverage claim.
+
+### Darnassus layered endpoint exclusion
+
+The same independently verified nine attributed static navigation tiles supply 3,281 positively observed multi-surface cells encoded as 1,068 inclusive y-ranges across 88 x-rows. On the supported 71542 and 71619 static-parity builds these cells deny automatic arrival on ambiguous 2D native waypoints. They do not grant a walk route, identify an NPC floor, or establish arrival authority. Explicit user clearing remains available.

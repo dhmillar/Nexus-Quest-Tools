@@ -265,5 +265,23 @@ end
 -- A catalog position is not an interaction floor. This guard remains
 -- independent of whether an approach is currently visible or solvable.
 function AT.IsCityApproachArrivalUnverified(owner)
-    return AT.MatchCityApproachOwner(owner)~=nil
+    if AT.MatchCityApproachOwner(owner)~=nil then return true end
+    -- A 2D native pin on positively verified stacked static geometry
+    -- cannot certify the requested layer; deny arrival but add no route.
+    -- On an unknown build this imported current geometry is not evidence.
+    if not supported() or field(owner,"map")~=1457 then return false end
+    local u,v=field(owner,"x"),field(owner,"y")
+    if not finite(u) or not finite(v) or u<0 or u>1 or v<0 or v>1 then return false end
+    local graph=AT.CityApproachProofData
+    local cells=graph and graph.layeredArrivalCells
+    if not cells then return false end
+    local gx=math.floor((XMAX-v*H)/graph.step)
+    local gy=math.floor((YMAX-u*W)/graph.step)
+    local runs=cells[gx]
+    if runs then
+        for i=1,#runs,2 do
+            if gy>=runs[i] and gy<=runs[i+1] then return true end
+        end
+    end
+    return false
 end

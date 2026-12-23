@@ -35,13 +35,15 @@ end
 -- Only the exact, currently visible native log identity and owner may
 -- supply these held metadata; an unheld POI or stale log bit may not.
 function AT.GetCurrentHeldLevelGuideQuestDetail(q)
-    local d=field(AT.ForeverCurrentHeldQuestDetails,q)
-    if not d or not positive(q) or q~=floor(q) or not plausibleQuest(q,field(d,9)) then return end
+    if not positive(q) or q~=floor(q) then return end
     local owner,guid=AT.char,safe(UnitGUID,"player")
     local version,build=safe(GetBuildInfo)
     local locale=safe(GetLocale)
+    local d=field((build==71542 or build=="71542") and AT.ForeverCurrentHeldQuestDetails
+        or (build==71619 or build=="71619") and AT.ForeverCurrentHeldQuestDetails71619,q)
+    if not d or not plausibleQuest(q,field(d,9)) then return end
     if not (plain(owner) and type(owner)=="table" and validName(guid)
-        and version=="1.60.1" and (build==71542 or build=="71542")
+        and version=="1.60.1" and (build==71542 or build=="71542" or build==71619 or build=="71619")
         and (locale=="enUS" or locale=="enGB") and plain(Q) and type(Q)=="table" and Q==C_QuestLog) then return end
     local index,info,owns=Q.GetLogIndexForQuestID,Q.GetInfo,Q.IsOnQuest
     if safe(owns,q)~=true then return end
@@ -86,16 +88,30 @@ local currentDungeonBrowse={
     [95737]={"Excavation Site: Wetlands","Seeking Caitlin",24,31,16732,81,"ffffffffffffffff"},
     [95810]={"Excavation Site: Wetlands","Lost Relic Carry",24,31,16732,81,"55155555b1354c4d"},
 }
+-- Three additional exact current AreaTable dungeon categories, not
+-- prospective quest membership or new pickup/path authority.
+local currentDungeonBrowse71619={
+    [4295]={"Blackrock Depths","Rocknot's Ale",1,1,1584,81,"ffffffffffffffff"},
+    [5519]={"Dire Maul","The Gordok Ogre Suit",56,60,2557,81,"ffffffffffffffff"},
+    [7429]={"Dire Maul","Free Knot!",56,60,2557,81,"ffffffffffffffff"},
+}
 function AT.GetCurrentDungeonBrowseMetadata(q,dungeon)
-    local w=field(currentDungeonBrowse,q)
-    if not w or dungeon~=w[1] then return end
     local version,build=safe(GetBuildInfo)
     local locale=safe(GetLocale)
-    if version~="1.60.1" or (build~=71542 and build~="71542")
-        or (locale~="enUS" and locale~="enGB") then return end
-    local d=field(AT.ForeverCurrentHeldQuestDetails,q)
-        or field(field(AT.NQTDB,"NativeQuestDetails"),q)
-        or field(AT.ForeverLevelGuideQuests,q)
+    local w=field(currentDungeonBrowse,q)
+        or (build==71619 or build=="71619") and field(currentDungeonBrowse71619,q)
+    if not w or dungeon~=w[1] then return end
+    if version~="1.60.1" or (locale~="enUS" and locale~="enGB") then return end
+    local d
+    if build==71542 or build=="71542" then
+        d=field(AT.ForeverCurrentHeldQuestDetails,q)
+            or field(field(AT.NQTDB,"NativeQuestDetails"),q)
+            or field(AT.ForeverLevelGuideQuests,q)
+    elseif build==71619 or build=="71619" then
+        -- Only a witnessed current row that corroborates the known dungeon
+        -- category. This is Browse metadata, not planner/pickup admission.
+        d=field(AT.ForeverCurrentHeldQuestDetails71619,q)
+    else return end
     if field(d,9)==w[2] and field(d,1)==w[3] and field(d,2)==w[4]
         and field(d,3)==w[5] and field(d,4)==w[6] and field(d,5)==w[7]
         and (not field(AT.QuestSearchCurrent71542,q)
@@ -1556,7 +1572,7 @@ function AT.ScoreLevelGuideQuest(q,data,level,size,info)
     -- but may lack a complete objective mix and payout evidence. Do
     -- not extrapolate a peer reward from that partial record. A native
     -- positive character-specific reward may still rank the real hold.
-    if data and rawequal(data,field(AT.ForeverCurrentHeldQuestDetails,q)) and not positive(apiXP) then
+    if data and (rawequal(data,field(AT.ForeverCurrentHeldQuestDetails,q)) or rawequal(data,field(AT.ForeverCurrentHeldQuestDetails71619,q))) and not positive(apiXP) then
         relative=0
     end
     -- The first-time quest with the same name (#1707) still gives XP.
@@ -9914,6 +9930,13 @@ local function heldItemProgressText(qid,o)
     end
     local name=item and objectiveItemName(item)
     if validName(name) then return ("%s: %d/%d"):format(name,have,need),item end
+    -- Cold item cache must not silently lose an otherwise exact live
+    -- objective from this current held-only record. A numeric label is
+    -- honest until the requested native item name arrives.
+    local witness=item and AT.GetCurrentHeldLevelGuideQuestDetail(qid)
+    if witness and rawequal(witness,field(AT.ForeverCurrentHeldQuestDetails71619,qid)) then
+        return ("Item #%d: %d/%d"):format(item,have,need),item
+    end
 end
 
 local function heldMonsterProgressText(qid,o,catalog)
@@ -10449,7 +10472,7 @@ function AT.GetLevelGuideObjectiveRows(qid,inspectPrePortal)
                 name=objectiveItemName(id)
             end
             local line
-            if rawequal(row,field(AT.ForeverCurrentHeldQuestDetails,qid)) then
+            if (rawequal(row,field(AT.ForeverCurrentHeldQuestDetails,qid)) or rawequal(row,field(AT.ForeverCurrentHeldQuestDetails71619,qid))) then
                 -- Exact item requirement, not a claim of zero progress.
                 line=("%s ×%d (progress unavailable)"):format(validName(name) and name or ("Item #%d"):format(id),n)
             else
