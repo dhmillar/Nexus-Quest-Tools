@@ -1,1 +1,1 @@
-Refresh confirmed same-zone objective changes for explicit HUD, watched, and selected quest owners, including map-only updates at arrival. Withdraw stale geometry and let the existing verified solver recalculate; preserve ownership, surface, provider and waypoint guards. No new terrain, invented route, polling, or live-client test.
+Refresh automatic Journey on settled mandatory prerequisites for confirmed local quest starts. Preserve existing ranking, travel, ownership and XP confidence; no direct promotion, new timer, or client test.

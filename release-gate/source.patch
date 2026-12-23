@@ -1,3 +1,112 @@
+diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -5559,6 +5559,20 @@
+                 if locked then
+                     local onQuest=safe(Q and Q.IsOnQuest,q)
+                     locked=onQuest~=true
++                    -- A strict follow-up can already have a local marker before
++                    -- its required payments settle. Save a bounded recheck list,
++                    -- never an offer, a reward or permission to start the quest.
++                    if onQuest==false and (strictChains[q] or all) and not outdoorHard
++                    and (not strictReady or pendingChain=="held_required_prior")
++                    and p==currentArea and p.kind=="zone" and p.map==rawCurrent and level==reported
++                    and not (hiddenQuestIDs[q] or listedQuestIDs[q] or accepted[q] or failed)
++                    and liveStart and liveStart[p.id] and field(offerEvidence[q],p.id)=="map_offer" then
++                        local starts=p.levelingStrictStarts or {}
++                        if #starts<12 then
++                            starts[#starts+1]={quest=q,required=strictChains[q],campaign=all}
++                            p.levelingStrictStarts=starts
++                        end
++                    end
+                     if q==95319 and onQuest==false and fieldPoints.felflickNativeUnpaid
+                         and fieldPoints.felflickSessionEnabled and projectedOwner and historyLoaded
+                         and pickupOwner==AT.char and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$")
+@@ -6413,6 +6427,7 @@
+         levelingOffChartContact=currentArea and currentArea.levelingOffChartContact,
+         disabledLevelingStarts=currentArea and currentArea.disabledLevelingStarts,
+         levelingGatedStockStarts=currentArea and currentArea.levelingGatedStockStarts,
++        levelingStrictStarts=currentArea and currentArea.levelingStrictStarts,
+         levelingDungeonPaidStarts=currentArea and currentArea.levelingDungeonPaidStarts,
+         levelingPartialBulkPending=currentArea and currentArea.levelingPartialBulkPending,
+         levelingOfferIdentity=type(pickupOwner)=="table" and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$")
+@@ -21303,6 +21318,35 @@
+         end
+     end
+ end
++-- Required chains and campaigns use all-of payments. Do not apply
++-- this test to advisory or alternative edges. A change only requests
++-- the ordinary census, which must see the current offer again.
++function AT.HasSettledLevelingChain(w,s,raw)
++    local starts=s and s.levelingStrictStarts
++    if not (starts and w.result==s and Q and type(Q.GetLogIndexForQuestID)=="function"
++        and levelAdvanceScope(w,s,raw) and not nativeTurnInDialog()) then return end
++    local function absent(q)
++        if safe(Q.IsOnQuest,q)~=false then return false end
++        local ok,index=pcall(Q.GetLogIndexForQuestID,q)
++        return ok and plain(index) and (index==nil or index==0)
++    end
++    for _,entry in ipairs(starts) do
++        local changed=false
++        local function settled(ids)
++            for _,prior in ipairs(ids or {}) do
++                if safe(Q.IsQuestFlaggedCompleted,prior)~=true
++                or safe(Q.IsRepeatableQuest,prior)~=false or safe(Q.IsQuestReplayable,prior)==true
++                or safe(Q.IsFailed,prior)==true or not absent(prior) then return false end
++                if s.completed[prior]~=true or s.listedQuestIDs[prior] then changed=true end
++            end
++            return true
++        end
++        local q=entry.quest
++        if settled(entry.required) and settled(entry.campaign) and changed
++        and safe(Q.IsQuestFlaggedCompleted,q)==false and safe(Q.IsQuestDisabledForSession,q)==false
++        and safe(Q.IsFailed,q)==false and absent(q) then return true end
++    end
++end
+ -- A reload can expose a real signed starter marker before the player’s
+ -- earlier completion flags load. Unlike the turn-in watcher, this does
+ -- not require a new award event or an active prerequisite in the log.
+@@ -21310,7 +21354,8 @@
+     local pending=probe.history
+     if pending and pending.left==0 then return end
+     local rows=s.levelingGatedStockStarts
+-    if s.historyLoaded and not s.levelingPartialBulkPending or type(rows)~="table" or #rows==0 or #rows>12 then return end
++    local outdoor=(not s.historyLoaded or s.levelingPartialBulkPending) and type(rows)=="table" and #rows>0 and #rows<=12
++    if not (outdoor or s.levelingStrictStarts) then return end
+     local stamp=s.levelingOfferIdentity
+     local scope=levelAdvanceScope(w,s,raw,false,true)
+     if not scope then
+@@ -21320,8 +21365,10 @@
+     local now=safe(GetTime)
+     if not number(now) then return end
+     if not pending then
+-        local found
+-        for _,entry in ipairs(rows) do if entry.historyPending then found=true;break end end
++        local found=s.levelingStrictStarts
++        if outdoor then
++            for _,entry in ipairs(rows) do if entry.historyPending then found=true;break end end
++        end
+         if not found then return end
+         pending={stamp=stamp,scope=scope,left=3,delay=3,began=now}
+         probe.history=pending
+@@ -21335,7 +21382,8 @@
+     pending.delay=pending.left==2 and 4 or pending.left==1 and 8 or 0
+     -- Probe only the already matched local rows, without a map or bulk
+     -- history request. A positive flag can wake, never itself admit a start.
+-    if safe(w.HasFreshLevelingPaidPrerequisiteInput,w,true,scope)==true then return stamp end
++    if outdoor and safe(w.HasFreshLevelingPaidPrerequisiteInput,w,true,scope)==true
++    or AT.HasSettledLevelingChain(w,s,raw) then return stamp end
+ end
+ -- Stock flags can settle after an empty or confirmed local offer batch.
+ -- In that case wait for a real negative for one already-catalogued contact;
+@@ -22411,6 +22459,7 @@
+                     or w.HasFreshLevelingProspectInput and w:HasFreshLevelingProspectInput()
+                     or w.HasFreshLevelingPhaseInput and w:HasFreshLevelingPhaseInput()
+                     or w.HasFreshLevelingPaidPrerequisiteInput and w:HasFreshLevelingPaidPrerequisiteInput()
++                    or w.result and w.result.levelingStrictStarts and AT.HasSettledLevelingChain(w,w.result,safe(M and M.GetBestMapForUnit,"player"))
+                     or w.HasFreshLevelingRewardInput and w:HasFreshLevelingRewardInput()
+                     or w.HasFreshLevelingHeldInput and w:HasFreshLevelingHeldInput())
+                     and not w:RefreshJourneyEvidence() then return end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -5,96 +114,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2197
-+## Version: 1.5.2198
+-## Version: 1.5.2198
++## Version: 1.5.2199
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Route.lua b/NQT/Route.lua
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -4912,10 +4912,14 @@
-         or painted and painted.readyItem and routeStatus=="routed" and scopeTurnIn and selectionSource=="turn-in")
-     -- Reconcile on publication, including routes completed by the poll.
-     -- Stormwind's existing listener owns the event while it is active.
--    local poi=not not (active and not swNotice.active and routeStatus=="routed"
--        and painted and not painted.readyItem and currentPath and currentPath.current71542Graph
--        and (selectionSource=="selected" and not scopeTurnIn or selectionSource=="turn-in" and scopeTurnIn)
--        and not (scopeGuide or scopeWaypoint or exteriorWake))
-+    -- A POI update can be the only signal between two objectives,
-+    -- including when arrival has already retired both painters.
-+    local dry=routeStatus=="routed" and painted and not painted.readyItem and currentPath and currentPath.current71542Graph
-+    local endpoint=routeStatus=="arrival" and arrival and arrival.current71542Graph and arrival.quest==scopeQuest
-+    local poi=not not (active and not swNotice.active and not (scopeGuide or scopeWaypoint or exteriorWake)
-+        and (not scopeTurnIn and (dry or endpoint)
-+            and (selectionSource=="selected" or selectionSource=="watched" or selectionSource=="hud")
-+            or dry and selectionSource=="turn-in" and scopeTurnIn))
-     if poi~=watchedSwitch.poi then
-         watchedSwitch.poi=poi
-         if not swNotice.active then call(poi and observer.RegisterEvent or observer.UnregisterEvent,observer,"QUEST_POI_UPDATE") end
-@@ -6244,7 +6248,8 @@
-                 or event=="SUPER_TRACKING_PATH_UPDATED" and selectionSource~="nearby" and ordinary(id) and id==nil)
-             and (routeStatus=="routed" and painted or routeStatus=="arrival" and arrival and arrival.current71542Graph)
-             and not (scopeWaypoint or scopeGuide or exteriorWake or refreshing)
--            and (not scopeTurnIn and (selectionSource=="selected" or selectionSource=="watched" or selectionSource=="nearby")
-+            and (not scopeTurnIn and (selectionSource=="selected" or selectionSource=="watched" or selectionSource=="nearby"
-+                or selectionSource=="hud" and watchedSwitch.poi and event~="SUPER_TRACKING_PATH_UPDATED")
-                 or scopeTurnIn and selectionSource=="turn-in" and watchedSwitch.poi)) then return end
-         if not selectedTaxiEvents.recheck then
-             selectedTaxiEvents.recheck=call(AT.CaptureDryObjectiveChange,scopeQuest,selectionSource)
-diff --git a/NQT/Walking.lua b/NQT/Walking.lua
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -3314,12 +3314,14 @@
- function AT.CaptureDryObjectiveChange(quest,source)
-     local saved,c=lastPublished,candidateCache
-     local ready=source=="turn-in"
-+    local manual=source=="hud" and AT.GetQuestHUDManualFocus
-     if not (saved and saved.quest==quest and saved.turnIn==ready and saved.road==false
-         and saved.path.current71542Graph==true
-         and c and c.quest==quest and c.map==saved.map and c.key==saved.key
-         and c.turnIn==ready and not (c.stale or c.liveUnit) and #c.points==1 and #c.backups==0
-         and exactDryRetryGoal(c.points[1],saved.target)
--        and (ready or source=="selected" or source=="watched" or source=="nearby" and c.autoAuthority)
-+        and (ready or source=="selected" or source=="watched" or source=="nearby" and c.autoAuthority
-+            or manual and saved.map==saved.target.map)
-         and clean(OpenMap) and OpenMap==nil and clean(OpenMapAPI) and OpenMapAPI==nil
-         and clean(MapWiseAPI) and MapWiseAPI==nil) then return end
-     local log,maps,stock=C_QuestLog,C_Map,C_SuperTrack
-@@ -3344,6 +3346,27 @@
-     local resolve=AT.GetFocusedQuestRouteTargets
-     local pins=ready and log.GetQuestsOnMap
-     local index,info=log.GetLogIndexForQuestID,log.GetInfo
-+    -- A manual HUD or map click can own the walk without Blizzard
-+    -- super-tracking it. Require the same active, visible log entry.
-+    local slot=manual and safe(index,quest)
-+    if manual then
-+        local focus=safe(manual)
-+        if not (finite(focus) and focus==quest and finite(slot) and slot>0 and slot%1==0) then return end
-+    end
-+    local function heldManual()
-+        if not manual then return true end
-+        local focus,atSlot=safe(manual),safe(index,quest)
-+        local held,failed=safe(log.IsOnQuest,quest),safe(log.IsFailed,quest)
-+        local done,turn=safe(log.IsComplete,quest),safe(log.ReadyForTurnIn,quest)
-+        if not (rawequal(manual,AT.GetQuestHUDManualFocus) and finite(focus) and focus==quest
-+            and rawequal(index,log.GetLogIndexForQuestID) and rawequal(info,log.GetInfo)
-+            and finite(atSlot) and atSlot==slot and clean(held) and held==true and clean(failed) and failed==false
-+            and clean(done) and done==false and clean(turn) and turn==false
-+            and (saved.faction==1 or saved.faction==2) and walkingFaction(saved.api)==saved.faction) then return false end
-+        local row=safe(info,slot)
-+        return clean(row) and type(row)=="table" and finite(row.questID) and row.questID==quest
-+            and clean(row.isHidden) and row.isHidden==false and clean(row.isHeader) and row.isHeader==false
-+    end
-     -- The generic waypoint may only hint at an exit. Require an exact,
-     -- unique ready POI and the normal resolver's independent agreement.
-     -- An old chart still claiming a receiver vetoes a cross-chart change.
-@@ -3383,7 +3406,7 @@
-     return function()
-         local now=time()
-         local function current()
--            return lastPublished==saved and candidateCache==c and epoch==nativePinPlacementRevision
-+            return heldManual() and lastPublished==saved and candidateCache==c and epoch==nativePinPlacementRevision
-                 and owner and db and rawequal(owner,AT.char) and rawequal(db,AT.db)
-                 and rawequal(log,C_QuestLog) and rawequal(maps,C_Map) and rawequal(stock,C_SuperTrack)
-                 and rawequal(scoped,log.GetNextWaypointForMap) and rawequal(general,log.GetNextWaypoint)
