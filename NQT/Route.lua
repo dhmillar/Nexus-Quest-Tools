@@ -4103,7 +4103,10 @@ local function draw(diagnostic)
         local at=delayedSelectedTaxi.taxi.at
         if not finite(now) or now<at or now-at>.8 then delayedSelectedTaxi=nil end
     end
-    if not (frame and Minimap and AT.db and AT.db.enabled ~= false and AT.db.showQuestRoute ~= false) then
+    -- The minimap global may briefly disappear during host recreation.
+    -- Only the minimap painter loses authority; the verified world route
+    -- still has its own player, target, chart and terrain witnesses.
+    if not (frame and AT.db and AT.db.enabled ~= false and AT.db.showQuestRoute ~= false) then
         worldRetread,delayedTaxiChart,delayedSelectedTaxi=nil,nil,nil
         if AT.CancelQuestWalking then AT.CancelQuestWalking() end
         arrival,scopeQuest,scopeTurnIn,scopeGuide,scopeWaypoint,positionLost = nil,nil,nil,nil,nil,nil
@@ -4120,14 +4123,14 @@ local function draw(diagnostic)
     -- The native minimap can be recreated without a route target changing.
     -- Existing line and meter parents belong to the old host, even when
     -- the replacement has the same dimensions, zoom and rotation.
-    if not rawequal(frame.nqtHost,Minimap) then
+    if not Minimap or not rawequal(frame.nqtHost,Minimap) then
         hide()
         if meter then call(meter.Hide,meter) end
         if painted then painted.minimapAt=nil end
         -- Reuse the existing guarded native reparent operation for all
         -- route kinds. On a restricted/partial host, leave our art hidden
         -- and continue the independently checked world route.
-        call(swNotice.bind,Minimap)
+        if Minimap then call(swNotice.bind,Minimap) end
     end
     local source=AT.GetWalkingNavigationID or AT.GetQuestNavigationID or AT.GetFocusedQuestID
     local quest,origin=call(source)
@@ -4316,7 +4319,7 @@ local function draw(diagnostic)
     taskArrivalAt=nil
     if arrival and (arrival.quest~=d.quest or arrival.map~=d.origin.map) then arrival=nil end
     local minimapScale,xLimit,yLimit,minimapMask
-    if d.minimapProjection and rawequal(frame.nqtHost,Minimap) then
+    if Minimap and d.minimapProjection and rawequal(frame.nqtHost,Minimap) then
         local width,height=call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap)
         minimapScale,xLimit,yLimit,minimapMask=minimapBounds(width,height,viewYards(d.path and d.path.sw71542))
     end
@@ -4352,7 +4355,7 @@ local function draw(diagnostic)
         hide()
         return
     end
-    if not rawequal(frame.nqtHost,Minimap) then
+    if not Minimap or not rawequal(frame.nqtHost,Minimap) then
         -- A route is independent of the minimap that displays it. If the
         -- host changed during the full read, keep world-map progression
         -- but never paint onto a retired native frame.
@@ -4574,7 +4577,7 @@ refresh=function(periodic,diagnostic)
         if frame then frame:SetAlpha(mute and 0 or 1) end
         if meter then meter:SetAlpha(mute and 0 or 1) end
     end
-    if meter and frame and not rawequal(frame.nqtHost,Minimap) then call(meter.Hide,meter)
+    if meter and frame and (not Minimap or not rawequal(frame.nqtHost,Minimap)) then call(meter.Hide,meter)
     else pcall(drawMeter,yards,estimated,direct,nearUnverified,blockedUnverified) end
     pcall(updateStockQuestArrow)
     -- Share one same-pulse visibility read. Only terminal idle consumers
@@ -4740,7 +4743,7 @@ local function fastMinimap()
     if p then p.shortPending,p.shortProven=nil,nil end
     if not (p and p.minimapAt and p.minimapData and trimSegment and finite(now) and finite(lastRefreshAt)
         and now>=lastRefreshAt and now-lastRefreshAt<refreshPeriod-.001 and call(frame.IsShown,frame)~=false
-        and rawequal(frame.nqtHost,Minimap)) then return false end
+        and Minimap and rawequal(frame.nqtHost,Minimap)) then return false end
     local cached=p.minimapData
     if cached.path.sw71542 or cached.path.explicit71427 then return false end -- keep the ordinary full-refresh cadence
     local paintedX,paintedY=p.bodyX or p.cornerX,p.bodyY or p.cornerY
