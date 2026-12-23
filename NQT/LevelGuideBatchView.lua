@@ -14609,6 +14609,173 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     for i,spec in ipairs(headings) do
         comparison.headings[i]=comparisonInk(comparison,spec[1],spec[2])
     end
+    -- Visual preview only; the existing census owns order, eligibility, and XP.
+    -- The embedded chart never creates a route or alters a player's pin.
+    areaPicker.previewBoard=CreateFrame("Frame",nil,areaPicker)
+    do
+        local board=areaPicker.previewBoard
+        board.back=theme.fill(board,"BACKGROUND",{.11,.105,.09,1});board.back:SetAllPoints()
+        board.accent=theme.fill(board,"BORDER",{.67,.52,.28,1})
+        board.heading=theme.label(board,"GameFontNormalLarge","",{.98,.83,.53,1})
+        board.total=theme.label(board,"GameFontNormalLarge","",{1,.84,.48,1})
+        board.summary=theme.label(board,"GameFontHighlightSmall","",{.78,.85,.79,1})
+        board.note=theme.label(board,"GameFontHighlightSmall","",{.8,.76,.66,1})
+        board.legend=theme.label(board,"GameFontHighlightSmall","",{.77,.80,.75,1})
+        board.bar=theme.fill(board,"BORDER",{.22,.20,.16,1});board.parts={}
+        for _,color in ipairs({{.53,.8,.57,1},{.47,.69,.94,1},{.95,.72,.36,1}}) do
+            board.parts[#board.parts+1]=theme.fill(board,"ARTWORK",color)
+        end
+        board.chart=theme.journeyChart and theme.journeyChart(board)
+        function board:Current()
+            return self:IsVisible() and w:IsVisible() and areaPicker:IsVisible()
+                and frame.areaMode=="topZones" and self.snapshot==w.result and self.area==focusedArea
+                and self.owner==AT.char and self.who==characterKey()
+                and not w:HasQueuedGuideCensus()
+        end
+        function board:Inspect(row)
+            if not (self:Current() and row:IsVisible() and row.area==self.area and row.item) then return end
+            self.selected=row.item.id
+            self.heading:SetText(row.item.name)
+            local card=row.previewCard
+            if card then
+                self.note:SetText(card.original or "")
+                self.note:SetWordWrap(true)
+            end
+            if self.chart then
+                local record=row.area.sources and row.area.sources[row.item.id]
+                local q=record and record.quest
+                local pt=q and row.item.action=="pick_up" and row.item.actionable and q.journeyNativePickupPoint
+                    or q and row.item.action=="investigate" and q.giver
+                if pt and pt.map==self.area.map and ordinary(pt.x) and ordinary(pt.y)
+                    and type(pt.x)=="number" and type(pt.y)=="number" and pt.x>=0 and pt.x<=1 and pt.y>=0 and pt.y<=1 then
+                    self.chart:ShowFieldMap(self.area.map,pt.x,pt.y)
+                else self.chart:DrawStops() end
+            end
+            for _,r in ipairs(list) do
+                if r.previewCard and r.previewCard.bg:IsShown() then
+                    local active=r==row
+                    r.previewCard.bg:SetColorTexture(active and .19 or .105,active and .16 or .105,.085,1)
+                end
+            end
+        end
+        function board:Reset()
+            self.snapshot,self.area,self.owner,self.who=nil,nil,nil,nil
+            self:Hide()
+        end
+        function board:Layout(area,output,stats,height)
+            local width=canvas:GetWidth()-28
+            if width<350 or height<245 then self:Reset();return false end
+            local split=width>=690
+            local bw=split and math.floor(width*.43) or width
+            local bh=split and math.max(135,height-AREA_ROW_TOP-42) or math.min(190,math.max(125,math.floor(height*.40)))
+            local rx=split and 14+bw+10 or 14
+            self.rowX,self.rowWidth,self.rowTop=rx,split and width-bw-10 or width,split and AREA_ROW_TOP or AREA_ROW_TOP+bh+8
+            self.snapshot,self.owner,self.area,self.who=w.result,AT.char,area,characterKey()
+            if self.selectionArea~=area.id or self.selectionOwner~=self.owner or self.selectionWho~=self.who then self.selected=nil end
+            self.selectionArea,self.selectionOwner,self.selectionWho=area.id,self.owner,self.who
+            column(self,areaPicker,14,AREA_ROW_TOP,bw,bh)
+            column(self.accent,self,0,0,bw,3)
+            self.heading:SetText("Zone overview");self.heading:SetWordWrap(false);column(self.heading,self,10,9,bw-20,20)
+            local known=stats and stats.known>0
+            local amount=known and rewardNumber(stats.totalXP) or "Unknown"
+            local estimated=known and (stats.starts>0 or stats.planEstimated>0)
+            self.total:SetText(amount..(estimated and "  EST. XP" or "  XP"))
+            column(self.total,self,10,31,bw-20,21)
+            self.summary:SetText(stats and ("%d plan   /   %d catalog"):format(stats.planCount or 0,stats.starts or 0)
+                or "Comparable XP unavailable")
+            column(self.summary,self,10,55,bw-20,17)
+            local parts={stats and stats.planReported or 0,stats and stats.planEstimated or 0,stats and stats.estimated or 0}
+            local denom=known and math.max(1,stats.totalXP) or 1
+            local total=bw-20;local start=0
+            column(self.bar,self,10,75,total,7);self.bar:SetShown(not not known)
+            for i,value in ipairs(parts) do
+                local finish=math.min(total,math.floor((start+value/denom*total)+.5))
+                column(self.parts[i],self,10+start,75,math.max(1,finish-start),7)
+                self.parts[i]:SetShown(not not known and finish>start);start=finish
+            end
+            local caption=stats and stats.totalUnknown>0 and (stats.totalUnknown.." rewards unknown; partial subtotal.")
+                or stats and stats.archived>0 and (stats.archived.." older reward estimates.")
+                or estimated and "Catalog estimates are conditional on offers." or known and "Reported rewards only." or "Review the individual quest steps."
+            self.note:SetText(caption)
+            self.note:SetWordWrap(true)
+            local mapTop,mapHeight=89,math.max(28,bh-164)
+            if split then
+                column(self.note,self,10,bh-49,bw-20,34)
+                column(self.legend,self,10,bh-67,bw-20,16)
+            else
+                -- Compact view uses a smaller chart and leaves readable
+                -- row actions below it; never overlay page controls.
+                self.note:Hide()
+                mapHeight=math.max(28,bh-112)
+                column(self.legend,self,10,bh-20,bw-20,16)
+            end
+            self.note:SetShown(split)
+            self.legend:SetText("Green: confirmed  •  Gold: check only")
+            if self.chart then column(self.chart,self,10,mapTop,bw-20,mapHeight);self.chart:Show() end
+            self:Show()
+            return true
+        end
+        function board:PaintMap()
+            if self.chart and self.area and id(self.area.map) then
+                self.chart:ShowFieldMap(self.area.map,nil,nil)
+            end
+        end
+        if board.chart then
+            local chart=board.chart;chart.marks={}
+            function chart:DrawStops()
+                for _,b in ipairs(self.marks) do
+                    if GameTooltip and read(GameTooltip.IsOwned,GameTooltip,b)==true then GameTooltip:Hide() end
+                    b.row,b.press=nil,false;b:Hide()
+                end
+                if not (board:Current() and self.baseArt and self.mapGeometry) then return end
+                local g=self.mapGeometry
+                local used={}
+                for _,row in ipairs(list) do
+                    local item=row.item
+                    local record=row.area==board.area and item and row.area.sources and row.area.sources[item.id]
+                    local q=record and record.quest
+                    local pt=q and item.action=="pick_up" and item.actionable and q.journeyNativePickupPoint
+                        or q and item.action=="investigate" and q.giver
+                    if row:IsVisible() and pt and pt.map==board.area.map and ordinary(pt.x) and ordinary(pt.y)
+                        and type(pt.x)=="number" and type(pt.y)=="number" and pt.x>=0 and pt.x<=1 and pt.y>=0 and pt.y<=1 then
+                        local x,y=g.x+pt.x*g.w,g.y+pt.y*g.h
+                        if x>=11 and y>=11 and x<=self:GetWidth()-11 and y<=self:GetHeight()-11 then
+                            local clear=true
+                            for _,v in ipairs(used) do if math.abs(x-v[1])<20 and math.abs(y-v[2])<20 then clear=false;break end end
+                            if clear then
+                                local i=#used+1;used[i]={x,y}
+                                local b=self.marks[i] or theme.button(self,"",22,22,0,0,function(btn)
+                                    local press=btn.press;btn.press=nil
+                                    if press and btn.row==press.row and btn.row.item==press.item
+                                        and board.snapshot==press.snapshot and board:Current() then board:Inspect(btn.row) end
+                                end)
+                                self.marks[i]=b;b.row=row
+                                b:SetScript("OnMouseDown",function(btn,mouse)
+                                    btn.press=mouse=="LeftButton" and btn.row and {row=btn.row,item=btn.row.item,snapshot=board.snapshot} or false
+                                end)
+                                b:SetScript("OnEnter",function(btn)
+                                    local r=btn.row
+                                    if board:Current() and r and r.item and GameTooltip then
+                                        GameTooltip:SetOwner(btn,"ANCHOR_CURSOR")
+                                        GameTooltip:AddLine(r.item.name,.98,.83,.55,true)
+                                        GameTooltip:AddLine(r.item.actionable and "Confirmed pickup — inspect" or "Recorded location — verify offer",.86,.78,.59,true)
+                                        GameTooltip:Show()
+                                    end
+                                end)
+                                b:SetScript("OnLeave",function(btn)
+                                    if GameTooltip and read(GameTooltip.IsOwned,GameTooltip,btn)==true then GameTooltip:Hide() end
+                                end)
+                                b.caption:SetText(item.id==board.selected and "●" or item.actionable and "!" or "?")
+                                if b.bg then b.bg:SetColorTexture(item.actionable and .24 or .64,item.actionable and .55 or .42,.13,1) end
+                                column(b,self,x-11,y-11,22,22);b:Show()
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        board:Reset()
+    end
     for i=1,PAGE do
         local row=CreateFrame("Frame",nil,areaPicker)
         row:SetPoint("TOPLEFT",14,-AREA_ROW_TOP-(i-1)*AREA_ROW_STRIDE)
@@ -14874,6 +15041,100 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             frame:Update()
         end)
         row.browse:ClearAllPoints();row.browse:SetPoint("RIGHT",row,"RIGHT",0,0)
+        row.previewCard={bg=theme.fill(row,"BACKGROUND",{.105,.105,.085,1}),stripe=theme.fill(row,"BORDER",{.82,.66,.34,1}),
+            icon=row:CreateTexture(nil,"ARTWORK"),phase=comparisonInk(row,"",{.82,.79,.65,1}),
+            reward=comparisonInk(row,"",{.96,.79,.42,1})}
+        do
+            local c=row.previewCard
+            c.chain=theme.button(row,"Chain",57,19,0,0,function(btn)
+                local pressed=btn.press;btn.press=nil
+                local board=areaPicker.previewBoard
+                if not (pressed and board:Current() and row:IsVisible() and btn:IsVisible()
+                    and pressed.item==row.item and pressed.area==row.area and pressed.snapshot==w.result) then return end
+                local quest=row.item.id
+                local hits=read(AT.QueryLevelGuideQuestSearch,"#"..quest,nil,0,1)
+                local entry=hits and hits.total==1 and hits.rows and hits.rows[1]
+                if not (entry and entry.id==quest and board:Current() and w.searchTab and w.searchTab:IsVisible()
+                    and w.questSearchPanel and pressed.owner==AT.char and pressed.who==characterKey()) then return end
+                read(w.searchTab:GetScript("OnClick"),w.searchTab,"LeftButton")
+                if w.mode=="questSearch" and w.questSearchPanel:IsVisible() and pressed.owner==AT.char
+                    and pressed.who==characterKey() then w.questSearchPanel:Select(entry,false) end
+            end)
+            c.chain:SetScript("OnMouseDown",function(btn,mouse)
+                btn.press=mouse=="LeftButton" and row.item and {item=row.item,area=row.area,snapshot=w.result,
+                    owner=AT.char,who=characterKey()} or false
+            end)
+            c.hit=CreateFrame("Button",nil,row)
+            c.hit:RegisterForClicks("LeftButtonUp")
+            theme.fill(c.hit,"HIGHLIGHT",{.95,.72,.35,.09}):SetAllPoints()
+            c.hit:SetScript("OnMouseDown",function(btn,mouse)
+                btn.press=mouse=="LeftButton" and row.item and {item=row.item,area=row.area,snapshot=w.result} or false
+            end)
+            c.hit:SetScript("OnClick",function(btn)
+                local press=btn.press;btn.press=nil
+                if press and press.item==row.item and press.area==row.area and press.snapshot==w.result then
+                    areaPicker.previewBoard:Inspect(row)
+                end
+            end)
+            c.hit:SetScript("OnEnter",function(btn)
+                if GameTooltip and areaPicker.previewBoard:Current() and row.item then
+                    GameTooltip:SetOwner(btn,"ANCHOR_CURSOR")
+                    GameTooltip:AddLine(row.item.name,.98,.83,.55,true)
+                    GameTooltip:AddLine(c.original or "",.88,.91,.85,true)
+                    GameTooltip:AddLine("Click to inspect • Map and Track remain separate.",.84,.75,.51,true)
+                    GameTooltip:Show()
+                end
+            end)
+            c.hit:SetScript("OnLeave",function(btn)
+                if GameTooltip and read(GameTooltip.IsOwned,GameTooltip,btn)==true then GameTooltip:Hide() end
+            end)
+            function c:Clear()
+                self.original=nil;self.hit.press=false;self.chain.press=false
+                if GameTooltip and read(GameTooltip.IsOwned,GameTooltip,self.hit)==true then GameTooltip:Hide() end
+                for _,o in ipairs({self.bg,self.stripe,self.icon,self.phase,self.reward,self.hit,self.chain}) do o:Hide() end
+            end
+            function c:Paint(item,width)
+                local phase=item.action
+                local tone=item.actionable and (tones[phase=="objective" and "objectives" or phase] or neutralTone)
+                    or {.87,.68,.31,"Interface\\GossipFrame\\AvailableQuestIcon"}
+                local label=phase=="locked_followup" and "LOCKED" or phase=="materials_check" and "CHECK BAGS"
+                    or phase=="recorded_work_reference" and "WORK REFERENCE" or phase=="investigate" and "SCOUT"
+                    or phase=="pick_up" and "PICK UP" or phase=="objective" and "OBJECTIVE" or phase=="turn_in" and "TURN IN" or "REVIEW"
+                self.original=row.detail:GetText()
+                column(self.bg,row,0,0,width,66);self.bg:Show()
+                self.stripe:SetColorTexture(tone[1],tone[2],tone[3],1)
+                column(self.stripe,row,0,0,3,66);self.stripe:Show()
+                self.icon:SetTexture(tone[4]);column(self.icon,row,8,8,23,23);self.icon:Show()
+                local chain=id(item.id) and w.questSearchPanel and w.searchTab and type(AT.QueryLevelGuideQuestSearch)=="function"
+                self.chain:SetShown(not not chain)
+                column(self.chain,row,width-62,4,57,19);self.chain:SetFrameLevel(row:GetFrameLevel()+3)
+                column(row.name,row,39,4,width-49-(chain and 61 or 0),20)
+                row.name:SetWordWrap(false)
+                self.phase:SetText(label);self.phase:SetTextColor(tone[1],tone[2],tone[3],1)
+                column(self.phase,row,39,25,115,14);self.phase:Show()
+                local stats=areaPicker.catalogPreview
+                local reference=stats and stats.xpByID and stats.xpByID[item.id]
+                local excluded=stats and stats.omit and stats.omit[item.id]
+                local value=reference and reference.xp
+                local reward=excluded and "NOT COUNTED"
+                    or reference and type(value)=="number" and (rewardNumber(value)..
+                        (reference.quality=="reported" and " XP" or reference.confirmed and " EST. XP" or " XP IF OFFERED"))
+                    or reference and "XP UNKNOWN"
+                    or item.actionable and item.xpConfidence=="verified" and (rewardNumber(item.xp).." XP")
+                    or item.actionable and item.xpConfidence=="estimate" and (rewardNumber(item.xp).." EST. XP")
+                    or "XP UNKNOWN"
+                if item.action=="materials_check" or item.action=="recorded_work_reference" then reward="NOT COUNTED" end
+                self.reward:SetText(reward);self.reward:SetJustifyH("RIGHT")
+                column(self.reward,row,width-160,25,150,14);self.reward:Show()
+                local control=(row.map:IsShown() and row.map:GetWidth()+6 or 0)+(row.browse:IsShown() and row.browse:GetWidth()+6 or 0)
+                column(row.detail,row,39,45,math.max(60,width-49-control),14)
+                row.map:ClearAllPoints();row.map:SetPoint("BOTTOMRIGHT",row,"BOTTOMRIGHT",row.browse:IsShown() and -82 or -5,5)
+                row.browse:ClearAllPoints();row.browse:SetPoint("BOTTOMRIGHT",row,"BOTTOMRIGHT",-5,5)
+                if row.map.SetFrameLevel then row.map:SetFrameLevel(row:GetFrameLevel()+3);row.browse:SetFrameLevel(row:GetFrameLevel()+3) end
+                column(self.hit,row,0,0,width,66);self.hit:SetFrameLevel(row:GetFrameLevel()+1);self.hit:Show()
+            end
+            c:Clear()
+        end
         list[i]=row
     end
     local function switchPage(delta) areaPage=math.max(1,areaPage+delta);frame:Update() end
@@ -18735,8 +18996,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         frame.exteriorPrepPoints,frame.exteriorPrepCensus,frame.nearbyExteriorPrep=nil,nil,nil
         comparison:Hide()
+        areaPicker.previewBoard:Reset()
         for _,row in ipairs(list) do
             row.compareRule:Hide()
+            row.previewCard:Clear()
             row.zoneCard:Clear()
             row.catalogFollowups:Hide();row.catalogUnknown:Hide()
             for j=2,#headings do row.comparison[j]:Hide() end
@@ -19414,10 +19677,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 for _,entry in ipairs(offChart.rows) do output[#output+1]=entry end
             end
         end
-        local available=frameHeight-AREA_FOOTER_INSET-AREA_BUTTON_HEIGHT-AREA_FOOTER_GAP-AREA_ROW_TOP
-            -(comparing and AREA_ROW_HEIGHT+62 or AREA_ROW_HEIGHT)
+        local preview=top and selected and not areaPicker.frontierMode and not showLeads
+            and areaPicker.previewBoard:Layout(selected,output,areaPicker.catalogPreview,frameHeight)
+        local available=frameHeight-AREA_FOOTER_INSET-AREA_BUTTON_HEIGHT-AREA_FOOTER_GAP
+            -(preview and areaPicker.previewBoard.rowTop or AREA_ROW_TOP)
+            -(comparing and AREA_ROW_HEIGHT+62 or preview and 66 or AREA_ROW_HEIGHT)
         local slots=math.min(PAGE,(comparing and comparison.cardColumns or 1)
-            *math.max(1,1+math.floor(available/(comparing and AREA_ROW_STRIDE+64 or AREA_ROW_STRIDE))))
+            *math.max(1,1+math.floor(available/(comparing and AREA_ROW_STRIDE+64 or preview and 71 or AREA_ROW_STRIDE))))
         if slots~=areaPageSize then
             areaPage=1+math.floor(((areaPage-1)*areaPageSize)/slots)
             areaPageSize=slots
@@ -19473,6 +19739,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 row:SetPoint("TOPLEFT",14+((i-1)%comparison.cardColumns)*(comparison.cardWidth+8),
                     -AREA_ROW_TOP-math.floor((i-1)/comparison.cardColumns)*(AREA_ROW_STRIDE+64))
                 row:SetSize(comparison.cardWidth,AREA_ROW_HEIGHT+62)
+            elseif preview then
+                local board=areaPicker.previewBoard
+                row:SetPoint("TOPLEFT",board.rowX,-board.rowTop-(i-1)*71)
+                row:SetSize(board.rowWidth,66)
             else
                 row:SetPoint("TOPLEFT",14,-AREA_ROW_TOP-(i-1)*AREA_ROW_STRIDE)
                 row:SetPoint("TOPRIGHT",areaPicker,"TOPRIGHT",-14,-AREA_ROW_TOP-(i-1)*AREA_ROW_STRIDE)
@@ -19487,6 +19757,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 row.map:SetWidth(76)
                 row.map:ClearAllPoints();row.map:SetPoint("RIGHT",row,"RIGHT",-88,0)
             end
+            row.map:ClearAllPoints();row.map:SetPoint("RIGHT",row,"RIGHT",-88,0)
+            row.browse:ClearAllPoints();row.browse:SetPoint("RIGHT",row,"RIGHT",0,0)
             row.chart,row.mapOwner,row.mapCharacter,row.recordedMapObject=nil,nil,nil,nil
             row.browseOwner,row.browseCharacter=nil,nil
             row.map:Hide()
@@ -19731,8 +20003,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     row.detail:SetText(table.concat(detail," | "))
                     row.preview:Show();row.browse.caption:SetText("Browse");row.browse:SetShown(not prospectView)
                 end
+                if preview then row.previewCard:Paint(item,areaPicker.previewBoard.rowWidth) end
             end
         end
+        if preview then areaPicker.previewBoard:PaintMap() end
     end
     local adviceElapsed,fieldElapsed,locationElapsed=0,0,0
     local payoutElapsed=0
