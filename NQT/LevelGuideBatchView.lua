@@ -1713,8 +1713,8 @@ function AT.RankJourneyLevelingZones(areas,level,preferNearby,snapshot,slots)
             local confirmed=a.prospects and a.confirmed>0
             -- Available to accept and capable of contributing leveling XP
             -- are distinct. Verified zero remains visible but isn't XP work.
-            local all=confirmed and math.max(0,a.confirmed-(a.pickupZero or 0))
-            local preferred=confirmed and math.max(0,(a.preferredCount or 0)-(a.preferredZero or 0))
+            local all=confirmed and math.max(0,a.confirmed-(a.pickupZero or 0)-(a.pickupModelZero or 0))
+            local preferred=confirmed and math.max(0,(a.preferredCount or 0)-(a.preferredZero or 0)-(a.preferredModelZero or 0))
             local matched=preferred and preferred>0
             local partial=matched and preferred<all
             -- A completed chapter plus an exact recorded next contact is
@@ -1727,17 +1727,21 @@ function AT.RankJourneyLevelingZones(areas,level,preferNearby,snapshot,slots)
             local estimated=partial and a.preferredEstimated
                 or confirmed and (a.pickupEstimated or 0) or projected and a.projectedEstimatedXP or a.estimated or 0
             local xp=verified+.75*estimated
-            local pool=partial and preferred or confirmed and all or projected and a.projectedCount or a.prospects and .55*a.leads or n
+            local pool=partial and preferred or confirmed and all or projected and a.projectedCount
+                or a.prospects and .55*(a.leadRankCount or math.max(0,a.leads-(a.leadModelZero or 0))) or n
             local work=math.max(0,partial and a.preferredWork or confirmed and (a.pickupWork or 0)
-                or projected and a.projectedWork or a.score or 0)
+                or projected and a.projectedWork or a.prospects and a.leadRankWork or a.score or 0)
             local gap=id(a.lo) and id(a.hi) and math.max(0,a.lo-level,level-a.hi) or nil
             local fit=gap and 1/(1+.22*gap) or .5
             local score=.50*xp/(xp+xpAnchor)+.28*pool/(pool+3)+.17*work/(work+workAnchor)+.04*fit
             -- When no offer is confirmed, preserve the preference for a
             -- scout in the current zone rather than sending the player
             -- farther on similarly uncertain information.
-            local localStart=preferNearby and (confirmed and (partial and (a.preferredPotentialXPHere or (a.preferredZero or 0)==0 and a.preferredHere)
-                or not partial and (a.firstPotentialXPHere or (a.pickupZero or 0)==0 and a.firstHere)) or not confirmed and a.here==true) or false
+            local localStart=preferNearby and (confirmed and (partial and (a.preferredPotentialXPHere
+                    or (a.preferredZero or 0)==0 and (a.preferredModelZero or 0)==0 and a.preferredHere)
+                or not partial and (a.firstPotentialXPHere
+                    or (a.pickupZero or 0)==0 and (a.pickupModelZero or 0)==0 and a.firstHere))
+                or not confirmed and a.here==true) or false
             local withoutLocal=localStart and score or nil
             if localStart then score=score+(confirmed and .025 or .035) end
             candidates[#candidates+1]={area=a,rank=score,tier=tier,localStart=localStart,withoutLocal=withoutLocal}
@@ -2614,6 +2618,8 @@ function AT.BuildLevelingProspects(snapshot)
     local level=snapshot and snapshot.level
     if not id(level) or level>=60 then return {},{} end
     local currentMap,currentPlace=location(snapshot)
+    local nativeVersion,nativeBuild=read(GetBuildInfo)
+    local referenceBuild=nativeVersion=="1.60.1" and ordinary(nativeBuild) and tonumber(nativeBuild)==71542
     local partyReview=AT.LevelingPickupPartyReview(snapshot)
     local materialCounts,feeChecks={},{}
     snapshot.levelingMaterialCounts=materialCounts
@@ -2662,6 +2668,8 @@ function AT.BuildLevelingProspects(snapshot)
                 rows={},sources={},blocked={},recorded={},leads=0,unknownXP=0,starts=0,followups=0,
                 reputationStarts=0,feeStarts=0,materialChecks=0,
                 verified=0,estimated=0,pickupEstimated=0,leadEstimated=0,pickupWork=0,pickupUnknown=0,pickupZero=0,
+                pickupModelZero=0,preferredModelZero=0,leadModelZero=0,
+                leadRankCount=0,leadRankWork=0,
                 projectedCount=0,projectedEstimatedXP=0,projectedUnknown=0,projectedWork=0,
                 preferredCount=0,preferredZero=0,preferredVerified=0,preferredEstimated=0,preferredUnknown=0,preferredWork=0,
                 score=0,confirmed=0,counts={pick_up=0,turn_in=0,objective=0},mix={},prospects=true,nextUnlocks=unlocks,campaignNext=campaigns,
@@ -2778,11 +2786,12 @@ function AT.BuildLevelingProspects(snapshot)
                             if not q.levelingForecast then forecastEstimate=q.estimatedXP end
                             local xp=id(q.exactXP) and q.exactXP or id(forecastEstimate) and forecastEstimate or 0
                             local knownZero=proof and q.levelingNoPayout==true
+                            local modelZero=not q.exactXP and q.levelingEstimatedZero==true and forecastEstimate==0
                             local effort=math.max(1,tonumber(q.work) or 10)
-                            local order=knownZero and 0 or math.sqrt(xp>0 and xp or math.max(1,q.levelingPotential or q.potential or 0))/effort^.5
+                            local order=(knownZero or modelZero) and 0 or math.sqrt(xp>0 and xp or math.max(1,q.levelingPotential or q.potential or 0))/effort^.5
                             -- Account for a higher-level challenge equally in
                             -- the usual presentation and common-evidence pace.
-                            local pace=proof and q.levelingForecast and id(q.level) and q.levelingPotential
+                            local pace=proof and not modelZero and q.levelingForecast and id(q.level) and q.levelingPotential
                                 and q.levelingPotential>0 and math.sqrt(q.levelingPotential/effort) or nil
                             if id(q.level) and q.level>level+3 then
                                 local challenge=1+.14*(q.level-level-3)
@@ -2807,7 +2816,8 @@ function AT.BuildLevelingProspects(snapshot)
                             end
                             local row={id=q.id,name=safeTitle(q.name) or ("Quest #"..q.id),
                                 action=proof and "pick_up" or "investigate",actionable=proof,
-                                xp=xp,xpConfidence=proof and (id(q.exactXP) or knownZero) and "verified" or xp>0 and "estimate" or "none",
+                                xp=xp,xpConfidence=proof and (id(q.exactXP) or knownZero) and "verified" or (xp>0 or modelZero) and "estimate" or "none",
+                                xpModelZero=modelZero or nil,xpModelQuality=q.levelingXPQuality,
                                 order=order,giver=actor or not proof and g.name or nil,
                                 reputationGoal=proof and q.levelingStandingGoal or nil,
                                 completionWindow=proof and completionWindow(q.id) or nil,
@@ -2889,12 +2899,16 @@ function AT.BuildLevelingProspects(snapshot)
                                 if not partyDeferred then
                                     a.preferredCount=a.preferredCount+1
                                     if knownZero then a.preferredZero=a.preferredZero+1 end
+                                    if modelZero then a.preferredModelZero=a.preferredModelZero+1 end
                                     a.preferredWork=a.preferredWork+order
                                     if row.xpConfidence=="verified" then a.preferredVerified=a.preferredVerified+xp
-                                    elseif row.xpConfidence=="estimate" then a.preferredEstimated=a.preferredEstimated+xp
+                                    elseif row.xpConfidence=="estimate" and not modelZero then a.preferredEstimated=a.preferredEstimated+xp
                                     else a.preferredUnknown=a.preferredUnknown+1 end
                                 end
-                                if row.xpConfidence=="none" then a.pickupUnknown=a.pickupUnknown+1
+                                -- Do not pass a static zero into native-only exact
+                                -- payout gates; it remains unverified live XP.
+                                if modelZero then a.pickupModelZero=a.pickupModelZero+1 end
+                                if row.xpConfidence=="none" or modelZero then a.pickupUnknown=a.pickupUnknown+1
                                 elseif knownZero then a.pickupZero=a.pickupZero+1 end
                                 if row.xpConfidence=="verified" then a.verified=a.verified+xp
                                 else
@@ -2913,7 +2927,7 @@ function AT.BuildLevelingProspects(snapshot)
                                             and type(point.x)=="number" and point.x>0 and point.x<1
                                             and type(point.y)=="number" and point.y>0 and point.y<1 then
                                         a.firstHere=true
-                                        if not knownZero then
+                                        if not (knownZero or modelZero) then
                                             a.firstPotentialXPHere=true
                                             if not partyDeferred then a.preferredPotentialXPHere=true end
                                         end
@@ -2923,9 +2937,24 @@ function AT.BuildLevelingProspects(snapshot)
                             else
                                 a.leads=a.leads+1
                                 a.estimated=a.estimated+xp
-                                a.leadEstimated=a.leadEstimated+xp
+                                local md=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id]
+                                local groupTag=Enum and Enum.QuestTag and Enum.QuestTag.Group
+                                local reviewSolo=snapshot.historyLoaded==true and snapshot.size==1
+                                    and snapshot.levelingCatalogSolo==true and ordinary(groupTag) and groupTag==1
+                                    and md and md[4]==groupTag and md[9]==q.name
+                                local eligible=not referenceBuild or (not catalogDeferred and not catalogRequirement and q.eligible==true
+                                    and md and (id(md[3]) or row.recordedWorkChart==p.map) and not reviewSolo)
+                                if eligible then
+                                    a.leadEstimated=a.leadEstimated+xp
+                                    if modelZero then a.leadModelZero=a.leadModelZero+1
+                                    else a.leadRankCount=a.leadRankCount+1 end
+                                    a.leadRankWork=a.leadRankWork+.55*order
+                                end
+                                -- Display-only leads do not inflate this area's reward
+                                -- or score. Keep their individual row for inspection.
+                                a.estimated=a.estimated-(eligible and 0 or xp)
                             end
-                            if xp==0 then a.unknownXP=a.unknownXP+1 end
+                            if xp==0 and (not modelZero or proof) then a.unknownXP=a.unknownXP+1 end
                             a.score=a.score+order*(proof and 1 or .55)
                         end
                     end
@@ -3102,7 +3131,8 @@ function AT.GetLevelingTop10CatalogQuest(area,row)
     end
 end
 function AT.GetLevelingCatalogComparison(area,level,review,solo)
-    local c={starts=0,followups=0,near=0,estimated=0,unknown=0,paidChecks=0,deferred=0}
+    local c={starts=0,followups=0,near=0,estimated=0,unknown=0,paidChecks=0,deferred=0,
+        known=0,zero=0,archived=0,referenceModel=false}
     for _,row in ipairs(area.rows) do
         local q,deferred=AT.GetLevelingTop10CatalogQuest(area,row)
         if deferred then
@@ -3121,11 +3151,20 @@ function AT.GetLevelingCatalogComparison(area,level,review,solo)
                 if row.projected and row.projected.paidGate then c.paidChecks=c.paidChecks+1 end
                 if row.chain or row.recordedCatalogFollowup==true then c.followups=c.followups+1 end
                 local xp=q.levelingEstimatedXP
+                local known=id(xp) or xp==0 and q.levelingEstimatedZero==true
+                local quality=q.levelingXPQuality
+                if quality=="current" or quality=="archived" or quality=="observed" or quality=="conflict" then
+                    c.referenceModel=true
+                end
                 if id(q.level) and q.level>=level-4 and q.level<=level+4 then
                     c.near=c.near+1
-                    if not id(xp) then c.nearUnknown=true end
+                    if not known then c.nearUnknown=true end
                 end
-                if id(xp) then c.estimated=c.estimated+xp else c.unknown=c.unknown+1 end
+                if known then
+                    c.estimated=c.estimated+xp;c.known=c.known+1
+                    if xp==0 then c.zero=c.zero+1 end
+                    if quality=="archived" then c.archived=c.archived+1 end
+                else c.unknown=c.unknown+1 end
             end
         end
     end
@@ -11591,10 +11630,16 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         end
         self.summary:SetText(courier and (courier[3].."\n"..courier[4].." / "..courier[5]) or summary)
         local prior=plan.prior and ("After "..plan.prior..". ") or ""
+        local reward=plan.estimate~=nil and ("First stop ~"..rewardNumber(plan.estimate).." XP.") or "First reward unknown."
+        if plan.zoneEstimate~=nil and id(plan.referenceLevel) then
+            reward=("Zone ~%s XP at L%d if offered."):format(rewardNumber(plan.zoneEstimate),plan.referenceLevel)
+                .. ((plan.zoneUnknown or 0)>0 and (" "..plan.zoneUnknown.." unknown.") or "")
+                .. ((plan.zoneArchived or 0)>0 and (" "..plan.zoneArchived.." older est.") or "")
+                .. (plan.estimate~=nil and (" First ~"..rewardNumber(plan.estimate).." XP.") or " First reward unknown.")
+        end
         local note=("%s%d recorded %s here. %s %s%s"):format(prior,plan.count,
             plan.count==1 and "start" or "starts",waiting and "Local offers are loading; pickup not confirmed." or "Pickup not confirmed.",
-            plan.estimate and ("~"..rewardNumber(plan.estimate).." XP if offered.") or "XP unknown.",
-            plan.here and "" or plan.nearby and (" Local alternative: "..plan.nearby..".") or " Verify access before traveling.")
+            reward,plan.here and "" or plan.nearby and (" Local alternative: "..plan.nearby..".") or " Verify access before traveling.")
         self.next:SetText(courier and "No verified route for this hand-in." or note)
         self.destination="rank";self.action.caption:SetText("Compare leveling zones");self.action:Show()
         if remoteUnknownZone and width>=390 then
@@ -14211,6 +14256,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local x,y=stats[a.id],stats[b.id]
             -- Completion-aware recorded starts are a separate evidence tier.
             if (x.paidChecks>0)~=(y.paidChecks>0) then return x.paidChecks>0 end
+            -- Current-build recorded XP is the same conditional reward
+            -- comparison as Top 10. Incomplete coverage remains a subtotal;
+            -- no unknown reward is treated as paid or as a known zero.
+            if x.referenceModel or y.referenceModel then
+                if (x.known>0)~=(y.known>0) then return x.known>0 end
+                if x.estimated~=y.estimated then return x.estimated>y.estimated end
+                if x.unknown~=y.unknown then return x.unknown<y.unknown end
+            end
             if x.near~=y.near then return x.near>y.near end
             if x.starts~=y.starts then return x.starts>y.starts end
             if x.unknown==y.unknown and x.estimated~=y.estimated then return x.estimated>y.estimated end
@@ -14402,6 +14455,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 -- within level fit, preserving paid prerequisite priority.
                 local priority=(row.projected and row.projected.paidGate and 4 or 0)+2*fit
                     + (reference==row.id and 1 or 0)
+                if row.xpModelZero and not (row.projected and row.projected.paidGate or reference==row.id) then
+                    priority=priority-4
+                end
                 local prior=read(AT.GetLevelingCatalogPayoutPrerequisite,row.id,row.name)
                 local state=prior==nil and true or nil
                 if id(prior) then
@@ -14464,7 +14520,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             point=best and best.recordedPoint,object=best and best.recordedObject,
             nearby=alternate and ("%s (%d recorded)"):format(alternate,nearby.starts),
             prior=best and best.projected and best.projected.paidGate and safeTitle(best.projected.priorTitle),
-            estimate=quest and id(quest.levelingEstimatedXP) and quest.levelingEstimatedXP or nil}
+            estimate=quest and (id(quest.levelingEstimatedXP) or quest.levelingEstimatedXP==0 and quest.levelingEstimatedZero)
+                and quest.levelingEstimatedXP or nil,
+            zoneEstimate=comparisonStats.referenceModel and comparisonStats.known>0 and comparisonStats.estimated or nil,
+            zoneUnknown=comparisonStats.unknown,zoneKnown=comparisonStats.known,zoneArchived=comparisonStats.archived,
+            referenceLevel=s.level}
         self.catalogJourneyPlan=plan
         return plan
     end
@@ -14658,11 +14718,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local c=v.stats
             if c and c.starts>0 then
                 GameTooltip:AddLine(("%d catalog starts · %s if offered"):format(c.starts,
-                    c.estimated>0 and ("~"..rewardNumber(c.estimated).." XP") or "XP unknown"),.70,.83,.96,true)
+                    c.estimated>0 and (rewardNumber(c.estimated).." estimated XP") or "XP unknown"),.70,.83,.96,true)
                 if c.followups>0 then GameTooltip:AddLine(c.followups.." follow-up starts",.83,.81,.74,true) end
             end
             if c and c.totalCount>0 then
-                GameTooltip:AddLine("Total XP: "..v.amount..(c.totalUnknown>0 and " (partial subtotal)" or ""),.95,.79,.46,true)
+                GameTooltip:AddLine(v.totalTag..": "..v.amount..(c.totalUnknown>0 and " (partial subtotal)" or ""),.95,.79,.46,true)
                 if c.totalUnknown>0 then GameTooltip:AddLine(c.totalUnknown.." total rewards unknown",.92,.77,.56,true) end
                 if c.archived>0 then GameTooltip:AddLine(c.archived.." older-build reward estimates",.92,.77,.56,true) end
             end
@@ -14698,6 +14758,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             column(self.totalTag,row,width-totalWidth-10,6,totalWidth,13);self.totalTag:Show()
             column(self.total,row,width-totalWidth-10,19,totalWidth,25)
             local amount=row.comparison[7]:GetText()
+            local totalTag=catalog and catalog.known>0 and (catalog.starts>0 or catalog.planEstimated>0) and "EST. XP" or "XP"
+            self.totalTag:SetText(totalTag)
             self.total:SetText(amount);self.total:Show()
             local caution=catalog and catalog.totalUnknown>0 and (catalog.totalUnknown.." XP unknown")
                 or catalog and catalog.archived>0 and (catalog.archived.." older est.")
@@ -14740,7 +14802,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             row.preview:SetSize(82,24);row.preview:SetFrameLevel(row:GetFrameLevel()+3)
             if row.preview.bg then row.preview.bg:SetColorTexture(ordinal and .30 or .16,ordinal and .23 or .23,ordinal and .10 or .32,1) end
             self.view={name=safeTitle(item.name) or "Leveling area",band=band and ("Level %d–%d"):format(item.lo,item.hi) or nil,
-                caption=row.detail:GetText(),count=count,reported=reported,estimated=estimated,unknown=unknown,stats=catalog,amount=amount}
+                caption=row.detail:GetText(),count=count,reported=reported,estimated=estimated,unknown=unknown,stats=catalog,amount=amount,totalTag=totalTag}
             local press=self.hit.press
             if press and (press.area~=row.area or press.item~=row.item or press.snapshot~=w.result
                 or press.owner~=AT.char or press.who~=characterKey()) then self.hit.press=false end
@@ -19053,14 +19115,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 and "No eligible quest starts verified. Full quest history is unavailable."
                 or "No eligible quest starts are confirmed for this character right now."))
         areaHint:SetText(areaPicker.frontierMode and "Finish the listed hand-ins first. Not included in the totals below."
-            or top and not selected and frame.directRankLead and "* Last observed order. The game is rechecking quest XP."
+            or top and not selected and frame.directRankLead and "Last observed order. The game is rechecking quest XP."
             or contextHint or areaNotice
             or firstStep and first.actionable and first.action=="pick_up" and not capacity and "Check quest-log space before planning this pickup."
             or firstStep and (capacity==0 and "Free a quest slot first.  |  " or "")..firstStep
             or comparisonRanks and #output>0 and (questlogSlots(C_QuestLog,w.result)==0
                     and "Quest log full. Plan ahead; catalog starts and XP are not confirmed."
-                or w.result.pickupCapacity=="unknown" and "Check quest-log space. # = plan offers  /  ~ = catalog checks."
-                or next(catalogRanks) and "# = confirmed only  /  ~ = includes catalog estimates. Ranked by current-level XP; incomplete totals are subtotals."
+                or w.result.pickupCapacity=="unknown" and "Check quest-log space. Confirmed plans and catalog checks are labeled separately."
+                or next(catalogRanks) and "XP = reported rewards; EST. XP includes estimates. Incomplete totals are subtotals."
                 or not next(comparisonRanks) and groupComparisons
                     and "Confirmed group offers are shown without a rank for this party choice."
                 or "Plan totals use your party choice. Preview other offers. Active and completed quests are excluded.")
@@ -19434,9 +19496,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local ordinal=comparing and (comparisonRanks and comparisonRanks[item.id]
                     or not comparisonRanks and ((areaPage-1)*areaPageSize+i))
                 local refRank=comparing and catalogRanks and catalogRanks[item.id]
-                row.name:SetText((ordinal and (frame.directRankLead==item and ("%d*   "):format(ordinal)
-                    or ("#%d   "):format(ordinal))
-                    or refRank and ("~%d   "):format(refRank) or "")..(safeTitle(item.name) or "Unknown quest"))
+                row.name:SetText(((ordinal or refRank) and ("%d.   "):format(ordinal or refRank) or "")..(safeTitle(item.name) or "Unknown quest"))
                 row.name:SetWidth(comparing and ww[1]-8 or math.max(200,canvas:GetWidth()-230))
                 row.detail:SetWidth(comparing and ww[1]-8 or math.max(200,canvas:GetWidth()-230))
                 row.preview:ClearAllPoints()
@@ -19477,7 +19537,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     end
                     local total=catalog and catalog.totalCount>0
                     local amount=total and (catalog.known==0 and "Unknown"
-                        or ((catalog.starts>0 or catalog.planEstimated>0) and "~" or "")..rewardNumber(catalog.totalXP)) or "—"
+                        or rewardNumber(catalog.totalXP)) or "—"
                     local values={[2]=tostring(count),[3]=reported>0 and rewardNumber(reported) or "—",
                         [4]=estimated>0 and rewardNumber(estimated) or "—",[5]=count==0 and "—" or tostring(unknown),
                         [6]=hasCatalog and tostring(catalog.starts) or "—",[7]=amount}

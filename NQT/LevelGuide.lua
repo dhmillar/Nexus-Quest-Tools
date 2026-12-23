@@ -1658,6 +1658,9 @@ function AT.ReadLevelGuideCurrentObservedXP(q,level,scope)
 end
 end
 local function xpEstimator(data,records,sameLevel,currentObserved)
+    local nativeVersion,nativeBuild=safe(GetBuildInfo)
+    local referenceBuild=nativeVersion=="1.60.1" and plain(nativeBuild) and tonumber(nativeBuild)==71542
+        and type(AT.EstimateLevelGuideQuestReward71542)=="function"
     local byLevel
     local function ensurePeerLevels()
         if byLevel then return end
@@ -1676,9 +1679,16 @@ local function xpEstimator(data,records,sameLevel,currentObserved)
         end
     end
     local factors={}
-    return function(q,relative,qLevel,playerLevel,noPeer)
+    return function(q,relative,qLevel,playerLevel,noPeer,referenceTitle,forecast)
         local measured,blocked=AT.ReadLevelGuideCurrentObservedXP(q,playerLevel,currentObserved)
-        if measured or blocked then return measured end
+        if measured or blocked then return measured,measured and "observed" or "conflict" end
+        -- Identical reference inputs to Top 10 for actual outdoor leveling
+        -- prospects. A current source conflict/unknown must not fall back
+        -- to a population curve or unrelated active-log reward. Older builds,
+        -- held work and dungeon previews retain their existing estimator.
+        if forecast and referenceBuild then
+            return AT.EstimateLevelGuideQuestReward71542(q,playerLevel,referenceTitle,qLevel)
+        end
         local samples=records[q]
         if samples and samples[playerLevel] then return samples[playerLevel] end
         local observed=sameLevel[q]
@@ -6665,7 +6675,13 @@ function AT.BuildLevelGuide(playerLevel,size)
                                     and native.entity==r[7] and native.name==r[8] and native.title==r[5]
                         end
                     end
-                    q.levelingEstimatedXP=estimate(q.id,q.potential,q.level,level,noPeer)
+                    q.levelingEstimatedXP,q.levelingXPQuality=estimate(q.id,q.potential,q.level,level,noPeer,q.name,true)
+                    -- A zero from a static reward tier is a nominal estimate,
+                    -- never native no-payout evidence. Keep the real offer.
+                    if q.levelingEstimatedXP==0
+                        and (q.levelingXPQuality=="current" or q.levelingXPQuality=="archived") then
+                        q.levelingEstimatedZero=true
+                    end
                 end
                 q.levelingForecast=true
             end

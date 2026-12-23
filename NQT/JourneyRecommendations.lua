@@ -98,6 +98,8 @@ function AT.BuildJourneyRecommendations(snapshot,profile)
        estimate,relative=q.levelingEstimatedXP,q.levelingPotential
       end
       local xp=xpConfirmed and scoreN(q.exactXP,250000) or scoreN(estimate,250000)
+       local modelZero=not xpConfirmed and action=="pick_up" and p.kind=="zone" and q.levelingForecast==true
+          and q.levelingEstimatedZero==true and estimate==0
       relative=scoreN(relative,250000)
       if q.lowXP then xp,xpConfirmed,relative=0,false,0 end
       local localArea=here~=nil and placeID==here or here==nil and world~=nil and p.map==world
@@ -117,11 +119,13 @@ function AT.BuildJourneyRecommendations(snapshot,profile)
       if action=="turn_in" then effort=1+travel end
       local reward=type(s)=="table" and s.rewardVerified==true and scoreN(s.rewardValue,100) or 0
       -- An exact zero is known, not missing; do not score it as catalog XP.
-      local rankingXP=(xpConfirmed or xp>0) and xp or relative
+      local rankingXP=(xpConfirmed or xp>0 or modelZero) and xp or relative
       local rank=(math.sqrt(rankingXP)*weight[1]+reward*weight[3]+(localArea and 5 or 0))/(effort^(.5*weight[2]))
+       if modelZero and (profile.strategy=="quick" or profile.strategy=="experience") then rank=0 end
       local entry={id=q.id,name=text(q.name) or ("Quest #"..q.id),status=q.status,action=action,evidence=evidence,
         actionable=allowed,blockedReason=reason,kind=p.kind,placeID=placeID,placeName=text(p.name),map=p.map,localArea=localArea,
-        xp=xp,xpConfidence=xpConfirmed and "verified" or xp>0 and "estimate" or "none",work=work,effort=effort,reward=reward,
+        xp=xp,xpConfidence=xpConfirmed and "verified" or (xp>0 or modelZero) and "estimate" or "none",
+         xpModelZero=modelZero or nil,work=work,effort=effort,reward=reward,
         kindOfWork=text(action=="objective" and q.remainingKind) or text(q.kind),offerPlaceName=action=="pick_up" and text(q.offerPlaceName) or nil,
         dungeonXP=p.kind=="dungeon" and action=="objective"
           and (q.dungeonXP=="split" or q.dungeonXP=="unknown" or q.dungeonXP=="mixed") and q.dungeonXP or nil,
