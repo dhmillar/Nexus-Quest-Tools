@@ -1,188 +1,3 @@
-diff --git a/NQT/LevelGuideQuestSearch.lua b/NQT/LevelGuideQuestSearch.lua
---- a/NQT/LevelGuideQuestSearch.lua
-+++ b/NQT/LevelGuideQuestSearch.lua
-@@ -2623,6 +2623,20 @@
-             local scene=currentFilterScene(self)
-             if scene then shown.compact={scene=scene,rows=picks} end
-         end
-+        -- A broad filter already counted every match when these exact
-+        -- page rows were rendered. Preserve only that page's membership
-+        -- and aggregate, not thousands of hidden catalog IDs. A selected
-+        -- chain can later confirm a newly complete row on this page.
-+        if shown and not shown.compact and not self.paidFilterStats and complete
-+            and total>0 and #picks>0 and earned and earned.total==total and earned.completed==completed
-+            and progress and progress.owner==self.owner and progress.guid==self.character
-+            and progress.typedOpenLog==true and progress.historyAvailable==true then
-+            local scene=currentFilterScene(self)
-+            if scene then
-+                shown.broad={scene=scene,rows=picks,offset=self.resultOffset,limit=self.resultCap,
-+                    total=total,count=completed,confirmed={}}
-+            end
-+        end
-         -- The visible filter, not the catalogue, is the receipt. Every
-         -- match must have been both sampled by Search and drawn here.
-         local total=self.resultTotal
-@@ -3188,7 +3202,65 @@
-         local answer=invoke(fn,id)
-         return payload(answer,"boolean") and answer==false
-     end
-+    function pane:RefreshVisibleBroadMapCompletion(shown)
-+        local c=shown and shown.broad
-+        local progress=self.treeXPSnapshot
-+        local scene=currentFilterScene(self)
-+        if not (c and scene and self.leftMode=="map" and not self.paidFilterStats and absolute(catalogStats)
-+            and self.resultOffset==c.offset and self.resultCap==c.limit and self.resultTotal==c.total
-+            and shown.query==trim(search:GetText() or "") and shown.zone==self.zone
-+            and self.tree and self.treeQuest==self.selected and self.treeRevision==self.progressRevision
-+            and progress and progress.typedOpenLog and progress.historyAvailable==true
-+            and progress.owner==self.owner and progress.guid==self.character and progress~=c.last
-+            and scene.owner==c.scene.owner and scene.guid==c.scene.guid and scene.faction==c.scene.faction
-+            and scene.level==c.scene.level and scene.rawMapID==c.scene.rawMapID
-+            and shown.earned and shown.earned.total==c.total and shown.earned.completed==c.count) then return end
-+        -- The previous page is still the exact source of this header.
-+        -- Other chain branches may not be in that filter: ignore them.
-+        local pending={}
-+        local api=C_QuestLog
-+        for i,row in ipairs(c.rows) do
-+            if not (rows[i] and rows[i].quest==row) then return end
-+            local node=self.tree.rows[self.tree.index[row.id]]
-+            if row.source=="catalog" and not row.completed and not row.currentPaidRepeat and not c.confirmed[row.id]
-+                and node and node.id==row.id and node.title==row.title and node.state=="completed"
-+                and (progress.completed[row.id]==true or progress.status[row.id]=="completed")
-+                and not progress.logged[row.id]
-+                and not (tab(progress.hiddenLogged) and progress.hiddenLogged[row.id])
-+                and api and explicitFalse(api.IsOnQuest,row.id) and explicitFalse(api.IsFailed,row.id)
-+                and invoke(api.IsQuestFlaggedCompleted,row.id)==true and explicitFalse(api.IsRepeatableQuest,row.id)
-+                and (not api.IsQuestReplayable or explicitFalse(api.IsQuestReplayable,row.id)) then
-+                -- A direct selected-chain read can already know the
-+                -- native flag without a bulk entry. Preserve that exact
-+                -- one-time receipt so returning to Search cannot roll
-+                -- the observed completion back.
-+                if progress.completed[row.id]==true
-+                    or invoke(AT.ConfirmVisibleQuestSearchCompletion,row.id,row.title,progress,true,true)==true then
-+                    pending[#pending+1]=row.id
-+                end
-+            end
-+        end
-+        c.last=progress
-+        if #pending==0 or c.count+#pending>c.total or self.shownRewardFilter~=shown or api~=C_QuestLog
-+            or currentFilterScene(self)~=scene then return end
-+        local earned={}
-+        for k,v in pairs(shown.earned) do earned[k]=v end
-+        for _,id in ipairs(pending) do c.confirmed[id]=true end
-+        c.count=c.count+#pending
-+        -- One-time history confirms completion only. Do not claim an
-+        -- earned payment or apply a hidden chain's future reward total.
-+        earned.completed=c.count
-+        self:PaintFilterStats(c.total,c.count,true,earned,nil)
-+        self.shownRewardFilter.broad=c
-+        if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(catalogStats) then
-+            tip(catalogStats,"Current quest filter",self.resultXPFootnote)
-+        end
-+    end
-     function pane:RefreshMapCompletion()
-+        if self.shownRewardFilter and self.shownRewardFilter.broad then
-+            self:RefreshVisibleBroadMapCompletion(self.shownRewardFilter)
-+            return
-+        end
-         -- No hidden list refresh or second census. The selected chain must
-         -- independently cover every drawn ID in this exact filter.
-         local shown=self.shownRewardFilter
-@@ -3626,7 +3698,8 @@
-     theme.wheel(left,function(_,d) pane:StepResults(d>0 and -1 or 1) end)
-     theme.wheel(right,function(_,d) pane:StepTree(d>0 and -1 or 1,1) end)
-     theme.wheel(zoneMenu,function(_,d) pane:StepZones(d>0 and -1 or 1) end)
--    -- Only an already visible, previously held catalog row is eligible.
-+    -- Only an already visible held row or the existing focused catalog
-+    -- candidates can supply precise new native evidence.
-     -- Rotate through result/chain cards at most once per 1.25 seconds;
-     -- no full log/history query unless its exact new native phase differs.
-     pane:SetScript("OnUpdate",function(self,dt)
-@@ -3685,7 +3758,7 @@
-         if rejected then for id in pairs(rejected) do if idOf(id) then rejectedCount=rejectedCount+1 end end end
-         if phase and phase~=candidate.phase and rejectedCount<64 and not (rejected and rejected[candidate.id]==phase)
-             and self.owner==AT.char and self.character==s(invoke(UnitGUID,"player")) then
--            if phase=="completed" and invoke(AT.ConfirmVisibleQuestSearchCompletion,candidate.id,candidate.title,candidate.snapshot)~=true then return end
-+            if phase=="completed" and invoke(AT.ConfirmVisibleQuestSearchCompletion,candidate.id,candidate.title,candidate.snapshot,candidate.acquire)~=true then return end
-             self:InvalidateProgress()
-             self:Refresh(self.owner,self.character,self.guideXPSource)
-             -- A fresh bounded census still owns the actual displayed
-diff --git a/NQT/LevelGuideQuestSearchData.lua b/NQT/LevelGuideQuestSearchData.lua
---- a/NQT/LevelGuideQuestSearchData.lua
-+++ b/NQT/LevelGuideQuestSearchData.lua
-@@ -2009,7 +2009,7 @@
- -- One visible held row can prove a changed phase before the stock quest
- -- log emits its update. Never turn unreadable/secret responses into a
- -- recovery. This is a read-only exact indexed witness, not a catalogue scan.
--function AT.ReadVisibleQuestSearchHeldPhase(q,title,snapshot,allowAcquire)
-+function AT.ReadVisibleQuestSearchHeldPhase(q,title,snapshot,allowAcquire,acceptKnownCompletion)
-     local owner,guid=AT.char,player()
-     local oldHeld=field(field(snapshot,"logged"),q)
-     local catalog=field(AT.ForeverLevelGuideQuests,q)
-@@ -2017,30 +2017,42 @@
-         and plain(owner) and type(owner)=="table" and snapshot.owner==owner and snapshot.guid==guid and guid
-         and not field(snapshot.hiddenLogged,q)
-         and (oldHeld or allowAcquire==true
--            and field(snapshot.completed,q)~=true and field(snapshot.status,q)~="completed"
-+            and field(snapshot.completed,q)~=true
-+            and (field(snapshot.status,q)~="completed" or acceptKnownCompletion==true)
-             and field(field(owner,"levelGuideTurnIns"),q)~=true)) then return end
-     local api=C_QuestLog
-     local indexReader,infoReader,heldReader=api and api.GetLogIndexForQuestID,api and api.GetInfo,api and api.IsOnQuest
-     local failedReader,disabledReader,readyReader=api and api.IsFailed,api and api.IsQuestDisabledForSession,api and api.ReadyForTurnIn
-     local held=call(heldReader,q)
--    -- A nil/zero index is useful only when it was actually returned by
--    -- the public native reader, not thrown, protected or contradicted.
--    -- Require an earlier exact visible hold and a current explicit departure.
--    if held==false and oldHeld and type(indexReader)=="function"
-+    -- A focused, already visible unheld catalog row can also receive a
-+    -- late one-time completion flag after the readable bulk packet. It
-+    -- must still be unheld in a fully typed log, with an exact absent
-+    -- native index. This is history evidence, not a turn-in reward.
-+    local unheldCompletion=not oldHeld and allowAcquire==true
-+        and snapshot.typedOpenLog==true and snapshot.historyAvailable==true
-+    if held==false and (oldHeld or unheldCompletion) and type(indexReader)=="function"
-         and (snapshot.typedOpenLog==true or field(snapshot.indexedSearchHeld,q)==title) then
-         local priorTitle=field(snapshot.indexedSearchRows,q)
-         if priorTitle and priorTitle~=title then return end
-+        local flagReader,repeatReader,replayReader=api.IsQuestFlaggedCompleted,api.IsRepeatableQuest,api.IsQuestReplayable
-+        -- For an unheld row do not ask for an index repeatedly when the
-+        -- ordinary native one-time flag has not changed.
-+        local flag
-+        if unheldCompletion then
-+            flag=call(flagReader,q)
-+            if flag~=true or call(failedReader,q)~=false then return end
-+        end
-         local ok,index=pcall(indexReader,q)
-         if not ok or not plain(index) or index~=nil and index~=0 then return end
--        local flagReader,repeatReader,replayReader=api.IsQuestFlaggedCompleted,api.IsRepeatableQuest,api.IsQuestReplayable
--        local flag=call(flagReader,q)
-+        if oldHeld then flag=call(flagReader,q) end
-         local phase
--        if flag==false then phase="not_completed"
-+        if flag==false and oldHeld then phase="not_completed"
-         elseif flag==true and call(repeatReader,q)==false
-             and (not replayReader or call(replayReader,q)==false) then phase="completed" end
-         if phase and api==C_QuestLog and indexReader==api.GetLogIndexForQuestID
-             and heldReader==api.IsOnQuest and flagReader==api.IsQuestFlaggedCompleted
-             and repeatReader==api.IsRepeatableQuest and replayReader==api.IsQuestReplayable
-+            and (not unheldCompletion or failedReader==api.IsFailed)
-             and owner==AT.char and guid==player() then return phase end
-         return
-     end
-@@ -2076,10 +2088,10 @@
- -- completion count even if the bulk completion packet is delayed.
- -- It supplies no actual reward, never writes the earned-XP ledger, and
- -- is not recorded for an invented/ambiguous departure or repeat.
--function AT.ConfirmVisibleQuestSearchCompletion(q,title,snapshot)
-+function AT.ConfirmVisibleQuestSearchCompletion(q,title,snapshot,allowUnheld,acceptKnownCompletion)
-     local owner,guid=AT.char,player()
-     if not guid or field(snapshot,"owner")~=owner or field(snapshot,"guid")~=guid
--        or AT.ReadVisibleQuestSearchHeldPhase(q,title,snapshot)~="completed"
-+        or AT.ReadVisibleQuestSearchHeldPhase(q,title,snapshot,allowUnheld==true,acceptKnownCompletion==true)~="completed"
-         or owner~=AT.char or guid~=player() then return false end
-     if ownerKey~=guid or ownerRef~=owner then ownerKey,ownerRef,turnInEvidence=guid,owner,{} end
-     turnInEvidence[q]=true
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -190,8 +5,222 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2244
-+## Version: 1.5.2245
+-## Version: 1.5.2245
++## Version: 1.5.2246
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/QuestHUD.lua b/NQT/QuestHUD.lua
+--- a/NQT/QuestHUD.lua
++++ b/NQT/QuestHUD.lua
+@@ -7235,13 +7235,135 @@
+     if known.required[previous] or known.required[now] or known.bankPending and proof~=oldProof then pushRefresh() end
+ end
+ 
++-- Capture only the already resolved numbered families when the ordinary
++-- HUD model is painted. Separate known active, earliest missing, other
++-- unresolved and immediately contradictory rows so a long family cannot
++-- starve an independently numbered quest. The visible poll reads at most
++-- four exact IDs; it never walks the complete native log on idle frames.
++function lifecycle.rememberPriorityRoster(data,slots)
++    local owner=AT.char
++    local guid=call(UnitGUID,"player")
++    local order=field(owner,"trackingOrder")
++    if not (is(owner,"table") and rawequal(owner,data.orderOwner) and is(guid,"string")
++        and guid:match("^Player%-%d+%-%x+$") and is(order,"table") and #order>0 and #order<=10
++        and #slots>0 and #slots<=10) then lifecycle.priorityRoster=nil;return end
++    local groups,seen,anchors,parts={{},{},{},{}},{},{},{}
++    for i,anchor in ipairs(order) do if not id(anchor) then lifecycle.priorityRoster=nil;return end;anchors[i]=anchor end
++    for _,slot in ipairs(slots) do
++        local first=false
++        if is(slot.members,"table") and #slot.members<=32 then
++            for _,m in ipairs(slot.members) do
++                local q=m.id
++                local row=id(q) and data.rows[q]
++                local modeled=row and not row.partyOnly
++                if id(q) and not seen[q] and not m.excluded and (modeled or not m.paid) then
++                    seen[q]=true
++                    local bucket
++                    if m.held==true and not modeled or m.held==false and modeled then bucket=1
++                    elseif modeled then bucket=2
++                    elseif not first then first=true;bucket=3
++                    else bucket=4 end
++                    groups[bucket][#groups[bucket]+1]=q
++                end
++            end
++        end
++    end
++    if not next(seen) then lifecycle.priorityRoster=nil;return end
++    for i,g in ipairs(groups) do parts[i]=table.concat(g,",") end
++    local signature=table.concat(anchors,",")..":"..table.concat(parts,";")
++    local old=lifecycle.priorityRoster
++    if old and old.data==data and old.owner==owner and old.guid==guid and old.order==order and old.signature==signature then return end
++    lifecycle.priorityRoster={data=data,owner=owner,guid=guid,order=order,anchors=anchors,groups=groups,
++        signature=signature,cursors={0,0,0,0},
++        rejected=old and old.data==data and old.owner==owner and old.guid==guid and old.rejected or {}}
++end
++
++function lifecycle.priorityRosterCurrent(w)
++    local guid=call(UnitGUID,"player")
++    if not (w and w==lifecycle.priorityRoster and w.data==model and w.owner==AT.char
++        and is(guid,"string") and w.guid==guid and Q==C_QuestLog and field(AT.char,"trackingOrder")==w.order
++        and #w.order==#w.anchors) then return false end
++    for i,anchor in ipairs(w.anchors) do if w.order[i]~=anchor then return false end end
++    return true
++end
++
++function lifecycle.refreshPriorityRoster()
++    local w=lifecycle.priorityRoster
++    if not w or not lifecycle.wants() then return end
++    local locked=call(InCombatLockdown)
++    if not (w and hud and call(hud.IsVisible,hud)==true and not AT.db.questHUDCollapsed
++        and is(locked,"boolean") and locked==false and call(AT.IsRankQuestItemLayoutLocked)~=true
++        and lifecycle.priorityRosterCurrent(w)) then return end
++    local checked,n={},0
++    local function inspect(q)
++        if call(AT.IsQuestExcluded,q)~=false then return end
++        local heldReader,indexReader,infoReader,countReader=Q.IsOnQuest,Q.GetLogIndexForQuestID,Q.GetInfo,Q.GetNumQuestLogEntries
++        local flagReader=Q.IsQuestFlaggedCompleted
++        local held=call(heldReader,q)
++        local row=model.rows[q]
++        local previous=not not (row and not row.partyOnly)
++        if not is(held,"boolean") then return end
++        if held==previous then w.rejected[q]=nil;return end
++        if w.rejected[q]==held or type(indexReader)~="function" then return end
++        local ok,index=pcall(indexReader,q)
++        if not ok or not ordinary(index) then return end
++        if held then
++            local info=id(index) and index<=1000 and call(infoReader,index)
++            local title=field(info,"title")
++            if not (field(info,"questID")==q and is(title,"string") and title~=""
++                and field(info,"isHeader")==false and field(info,"isHidden")==false and field(info,"isTask")==false
++                and (field(info,"questLogIndex")==nil or field(info,"questLogIndex")==index)) then return end
++            local nativeTitle=call(Q.GetTitleForQuestID,q)
++            if is(nativeTitle,"string") and nativeTitle~="" and nativeTitle~=title then return end
++            local entries,count=call(countReader)
++            if not (is(entries,"number") and entries%1==0 and entries>=index and entries<=1000
++                and is(count,"number") and count%1==0 and count>0 and count<=entries and count<=50) then return end
++        else
++            if index~=nil and index~=0 or not is(call(flagReader,q),"boolean") then return end
++        end
++        local confirmed=call(heldReader,q)
++        if not (lifecycle.priorityRosterCurrent(w) and heldReader==Q.IsOnQuest and indexReader==Q.GetLogIndexForQuestID
++            and infoReader==Q.GetInfo and countReader==Q.GetNumQuestLogEntries and flagReader==Q.IsQuestFlaggedCompleted
++            and is(confirmed,"boolean") and confirmed==held) then return end
++        -- The same native evidence used by ordinary acceptance/removal
++        -- can wake the normal producer without touching stock watches.
++        if held then removedQuests[q],partyTurnedIn[q]=nil,nil end
++        AT.RefreshQuestHUD()
++        local fresh=model and model.rows[q]
++        if not not (fresh and not fresh.partyOnly)~=held then
++            local current=lifecycle.priorityRoster
++            if current and current.owner==w.owner and current.guid==w.guid and current.order==w.order then current.rejected[q]=held end
++        end
++        return true
++    end
++    -- One rotating choice from each nonempty class, then spend unused
++    -- capacity fairly on the remaining queues; no more than four IDs.
++    for _=1,4 do
++        for i,g in ipairs(w.groups) do
++            if n>=4 then return end
++            for _=1,#g do
++                w.cursors[i]=w.cursors[i]%#g+1
++                local q=g[w.cursors[i]]
++                if not checked[q] then
++                    checked[q],n=true,n+1
++                    if inspect(q) then return true end
++                    break
++                end
++            end
++        end
++    end
++end
++
+ -- Keep all explicitly ordered, active player quests in one fixed section,
+ -- even if the current zone, dungeon, bag-item view, or search excludes them.
+ function lifecycle.partitionTrackingOrder(data,entries)
+     local rows,selected={},{}
+-    if not (is(data.orderOwner,"table") and rawequal(data.orderOwner,AT.char)) then return rows,entries,0 end
+-    local slots=call(AT.GetTrackingOrderSlots,true)
+-    if not is(slots,"table") or #slots>10 then return rows,entries,0 end
++    if not (is(data.orderOwner,"table") and rawequal(data.orderOwner,AT.char)) then lifecycle.priorityRoster=nil;return rows,entries,0 end
++    local slots,roster=call(AT.GetTrackingOrderSlots,true)
++    if not is(slots,"table") or #slots>10 then lifecycle.priorityRoster=nil;return rows,entries,0 end
++    -- Include completed slots only in the internal roster witness. Their
++    -- old modeled active rows may still need removal; never draw them.
++    lifecycle.rememberPriorityRoster(data,is(roster,"table") and roster or slots)
+     local owned=0
+     for _,slot in ipairs(slots) do
+         local pos=slot.position
+@@ -7996,6 +8118,7 @@
+     if not lifecycle.wants() or AT.db.questHUDCollapsed or AT.db.rankQuestDropRates==false then lifecycle.stopOpenedReceipts() end
+     if not lifecycle.wants() or AT.db.questHUDCollapsed then
+         lifecycle.stopRankCombatArea()
++        lifecycle.priorityRoster=nil
+         lifecycle.clockStop()
+         lifecycle.feeView=nil
+         lifecycle.nativeReadyRewardPainted=nil
+@@ -8169,6 +8292,7 @@
+             local _,dungeon,insideDungeon=playerDungeon(nil,true)
+             if playerZone(true)~=currentZone or (insideDungeon and (dungeon or true))~=currentDungeon
+                 or pollPartyChanges() then AT.RefreshQuestHUD()
++            elseif lifecycle.refreshPriorityRoster() then return
+             elseif not AT.db.questHUDCollapsed then
+                 local changed=refreshHighlights(false)
+                 local activeID,source=call(AT.GetQuestNavigationID)
+diff --git a/NQT/Quests.lua b/NQT/Quests.lua
+--- a/NQT/Quests.lua
++++ b/NQT/Quests.lua
+@@ -204,12 +204,14 @@
+     return call(Q and Q.IsFailed,id)==true or call(Q and Q.IsQuestDisabledForSession,id)==true
+ end
+ 
+-local function orderSlot(anchor,wantDisplay,recovery)
++local function orderSlot(anchor,wantDisplay,recovery,watchMembers)
+     local ids,closed=orderFamily(anchor)
+-    local nextID,routeID,done,active= nil,nil,0,wantDisplay and {} or nil
++    local nextID,routeID,done,active,members= nil,nil,0,wantDisplay and {} or nil,watchMembers and {} or nil
+     for _,q in ipairs(ids) do
+         local held=call(Q and Q.IsOnQuest,q)
+-        if orderTurnedIn(q,held) then done=done+1
++        local paid=orderTurnedIn(q,held)
++        if members then members[#members+1]={id=q,held=held,paid=paid,excluded=AT.IsQuestExcluded(q)} end
++        if paid then done=done+1
+         else
+             nextID=nextID or q
+             if held==true and not AT.IsQuestExcluded(q) then
+@@ -225,7 +227,7 @@
+             end
+         end
+     end
+-    return closed and done==#ids,routeID,nextID,done,#ids,active
++    return closed and done==#ids,routeID,nextID,done,#ids,active,members
+ end
+ 
+ local function orderIndexForQuest(order,id)
+@@ -301,6 +303,7 @@
+ 
+ function AT.GetTrackingOrderSlots(visibleHUD)
+     local rows,order={},trackingOrder()
++    local roster=visibleHUD==true and {} or nil
+     local numbers=order and stableOrderNumbers(order)
+     local n=order and math.min(#order,ORDER_LIMIT) or 0
+     local h,now
+@@ -309,7 +312,8 @@
+     for i=1,n do
+         local anchor=order[i]
+         if validID(anchor) then
+-            local finished,_,nextID,done,total,active=orderSlot(anchor,true)
++            local finished,_,nextID,done,total,active,members=orderSlot(anchor,true,nil,roster~=nil)
++            if roster then roster[#roster+1]={anchor=anchor,members=members} end
+             if not finished then
+                 if h then
+                     for _,q in ipairs(active) do
+@@ -336,6 +340,7 @@
+             end
+         end
+     end
++    if roster then return rows,roster end
+     return rows
+ end
+ 
