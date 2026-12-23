@@ -1,169 +1,3 @@
-diff --git a/NQT/LevelGuideQuestSearch.lua b/NQT/LevelGuideQuestSearch.lua
---- a/NQT/LevelGuideQuestSearch.lua
-+++ b/NQT/LevelGuideQuestSearch.lua
-@@ -2623,10 +2623,11 @@
-             local scene=currentFilterScene(self)
-             if scene then shown.compact={scene=scene,rows=picks} end
-         end
--        -- A broad filter already counted every match when these exact
--        -- page rows were rendered. Preserve only that page's membership
--        -- and aggregate, not thousands of hidden catalog IDs. A selected
--        -- chain can later confirm a newly complete row on this page.
-+        -- The exact deliberate query already counted every match, across
-+        -- all pages. Retain the original rendered page and its aggregate,
-+        -- plus the existing query's unpaid catalog membership index.
-+        -- Later visible chain rows may prove completion off that page;
-+        -- do not issue a hidden query or check unrelated catalog IDs.
-         if shown and not shown.compact and not self.paidFilterStats and complete
-             and total>0 and #picks>0 and earned and earned.total==total and earned.completed==completed
-             and progress and progress.owner==self.owner and progress.guid==self.character
-@@ -2634,7 +2635,7 @@
-             local scene=currentFilterScene(self)
-             if scene then
-                 shown.broad={scene=scene,rows=picks,offset=self.resultOffset,limit=self.resultCap,
--                    total=total,count=completed,confirmed={}}
-+                    total=total,count=completed,confirmed={},unpaid=tab(data.unpaidCatalog)}
-             end
-         end
-         -- The visible filter, not the catalogue, is the receipt. Every
-@@ -3109,6 +3110,10 @@
-         chainStatus:SetText(visibleCount>0 and ("%d–%d of %d rows"):format(self.treeOffset+1,min(self.treeOffset+self.treeCap,visibleCount),visibleCount)
-             or "Select a quest")
-         available(chainPrev,self.treeOffset>0);available(chainNext,self.treeOffset+self.treeCap<visibleCount)
-+        if self.leftMode=="map" and self.shownRewardFilter and self.shownRewardFilter.broad
-+            and self.RefreshVisibleBroadMapCompletion then
-+            self:RefreshVisibleBroadMapCompletion(self.shownRewardFilter)
-+        end
-     end
- 
-     function pane:ExactMapFilter()
-@@ -3211,36 +3216,63 @@
-             and shown.query==trim(search:GetText() or "") and shown.zone==self.zone
-             and self.tree and self.treeQuest==self.selected and self.treeRevision==self.progressRevision
-             and progress and progress.typedOpenLog and progress.historyAvailable==true
--            and progress.owner==self.owner and progress.guid==self.character and progress~=c.last
-+            and progress.owner==self.owner and progress.guid==self.character
-+            and (progress~=c.last or self.chainView~=c.lastView or self.treeOffset~=c.lastOffset
-+                or self.treeCap~=c.lastCap)
-             and scene.owner==c.scene.owner and scene.guid==c.scene.guid and scene.faction==c.scene.faction
-             and scene.level==c.scene.level and scene.rawMapID==c.scene.rawMapID
-             and shown.earned and shown.earned.total==c.total and shown.earned.completed==c.count) then return end
--        -- The previous page is still the exact source of this header.
--        -- Other chain branches may not be in that filter: ignore them.
--        local pending={}
--        local api=C_QuestLog
-+        -- Verify every prior rendered page binding before adding any
-+        -- completion. The original filter membership is independent of the
-+        -- currently selected chain, which may cross zones and pages.
-         for i,row in ipairs(c.rows) do
-             if not (rows[i] and rows[i].quest==row) then return end
--            local node=self.tree.rows[self.tree.index[row.id]]
--            if row.source=="catalog" and not row.completed and not row.currentPaidRepeat and not c.confirmed[row.id]
--                and node and node.id==row.id and node.title==row.title and node.state=="completed"
--                and (progress.completed[row.id]==true or progress.status[row.id]=="completed")
--                and not progress.logged[row.id]
--                and not (tab(progress.hiddenLogged) and progress.hiddenLogged[row.id])
--                and api and explicitFalse(api.IsOnQuest,row.id) and explicitFalse(api.IsFailed,row.id)
--                and invoke(api.IsQuestFlaggedCompleted,row.id)==true and explicitFalse(api.IsRepeatableQuest,row.id)
--                and (not api.IsQuestReplayable or explicitFalse(api.IsQuestReplayable,row.id)) then
-+        end
-+        local pending,seen={},{}
-+        local api=C_QuestLog
-+        local function observe(qid,title,node)
-+            if seen[qid] then return end
-+            seen[qid]=true
-+            if not c.confirmed[qid]
-+                and node and node.id==qid and node.title==title and node.state=="completed"
-+                and (progress.completed[qid]==true or progress.status[qid]=="completed")
-+                and not progress.logged[qid]
-+                and not (tab(progress.hiddenLogged) and progress.hiddenLogged[qid])
-+                and api and explicitFalse(api.IsOnQuest,qid) and explicitFalse(api.IsFailed,qid)
-+                and invoke(api.IsQuestFlaggedCompleted,qid)==true and explicitFalse(api.IsRepeatableQuest,qid)
-+                and (not api.IsQuestReplayable or explicitFalse(api.IsQuestReplayable,qid)) then
-                 -- A direct selected-chain read can already know the
-                 -- native flag without a bulk entry. Preserve that exact
-                 -- one-time receipt so returning to Search cannot roll
-                 -- the observed completion back.
--                if progress.completed[row.id]==true
--                    or invoke(AT.ConfirmVisibleQuestSearchCompletion,row.id,row.title,progress,true,true)==true then
--                    pending[#pending+1]=row.id
-+                if progress.completed[qid]==true
-+                    or invoke(AT.ConfirmVisibleQuestSearchCompletion,qid,title,progress,true,true)==true then
-+                    pending[#pending+1]=qid
-                 end
-             end
-         end
--        c.last=progress
-+        for _,row in ipairs(c.rows) do
-+            if row.source=="catalog" and not row.completed and not row.currentPaidRepeat then
-+                observe(row.id,row.title,self.tree.rows[self.tree.index[row.id]])
-+            end
-+        end
-+        -- A connected quest from any page may now be genuinely visible
-+        -- on the right. Check only those painted cards (at most treeCap),
-+        -- not every chain node or filter member. Exact ID and title must
-+        -- be in the initial unpaid membership; unmatched or already-paid
-+        -- branches never affect this filter's count.
-+        local view=self.chainView
-+        if c.unpaid and view then
-+            for i=1,min(self.treeCap,#branches) do
-+                local card=branches[i]
-+                local row=card and card.row
-+                if row and row==view.rows[self.treeOffset+i] and not row.stub and idOf(row.id)
-+                    and absolute(card) and c.unpaid[row.id]==row.title then
-+                    observe(row.id,row.title,self.tree.rows[self.tree.index[row.id]])
-+                end
-+            end
-+        end
-+        c.last,c.lastView,c.lastOffset,c.lastCap=progress,view,self.treeOffset,self.treeCap
-         if #pending==0 or c.count+#pending>c.total or self.shownRewardFilter~=shown or api~=C_QuestLog
-             or currentFilterScene(self)~=scene then return end
-         local earned={}
-@@ -3252,6 +3284,10 @@
-         earned.completed=c.count
-         self:PaintFilterStats(c.total,c.count,true,earned,nil)
-         self.shownRewardFilter.broad=c
-+        -- The original filter cache preceded this new history receipt.
-+        -- Discard only those cached results; the Map keeps its existing
-+        -- aggregate and never launches a hidden replacement query.
-+        self.cachedResults,self.resultProgress,self.earnedFilter=nil,nil,nil
-         if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(catalogStats) then
-             tip(catalogStats,"Current quest filter",self.resultXPFootnote)
-         end
-diff --git a/NQT/LevelGuideQuestSearchData.lua b/NQT/LevelGuideQuestSearchData.lua
---- a/NQT/LevelGuideQuestSearchData.lua
-+++ b/NQT/LevelGuideQuestSearchData.lua
-@@ -931,6 +931,10 @@
-     local observed=db and db.GuideSameLevelObservedXP
-     local recorded=rewardRows and countProgress and searchEarnedLedger(snapshot.owner,snapshot.guid)
-     local paidCandidates
-+    -- Membership and initial unpaid state are already determined by this
-+    -- deliberate full-filter query. Retain a compact ID/title index, not
-+    -- another set of native flag calls, for subsequent visible chain steps.
-+    local unpaidCatalog=wantXP and evidenceAvailable and {} or nil
-     if countProgress then
-         -- An otherwise readable bulk packet can omit a completed quest.
-         -- Check only a whole small visible primary filter, never the catalog
-@@ -970,6 +974,10 @@
-                 complete=complete+1
-             end
-             if state~="unknown" then checked=checked+1 end
-+            if unpaidCatalog and state=="not_completed" and row and row.source=="catalog"
-+                and not field(snapshot.hiddenLogged,id) and not field(snapshot.logged,id) then
-+                unpaidCatalog[id]=row.title
-+            end
-             if rewardRows then
-                 -- Keep only already-held, historically unpaid real matches.
-                 -- Copy neither the catalogue nor even the entire filter.
-@@ -992,7 +1000,7 @@
-     return {rows=found,total=total,zones=zones,catalogCount=#c.ordered,
-         completedCount=countProgress and complete or nil,
-         completionComplete=total==0 or countProgress and checked==total or false,
--        matchedIDs=wantXP and matched or nil,matchedXPRows=rewardRows,matchedEdges=relevantEdges,paidCandidates=paidCandidates,
-+        matchedIDs=wantXP and matched or nil,unpaidCatalog=checked==total and unpaidCatalog or nil,matchedXPRows=rewardRows,matchedEdges=relevantEdges,paidCandidates=paidCandidates,
-         exactMatchID=offset==0 and bands[1][1] and bands[1][1].id or nil}
- end
- 
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -171,8 +5,168 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2247
-+## Version: 1.5.2248
+-## Version: 1.5.2248
++## Version: 1.5.2249
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/Route.lua b/NQT/Route.lua
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -4963,7 +4963,7 @@
+ end
+ 
+ function watchedSwitch.subscribe(active)
+-    local objective=active and (swNotice.active or (selectionSource=="watched" or selectionSource=="selected" and not scopeTurnIn)
++    local objective=active and (swNotice.active or (selectionSource=="watched" or (selectionSource=="selected" or selectionSource=="order") and not scopeTurnIn)
+         and (routeStatus=="routed" and painted~=nil or routeStatus=="arrival" and arrival and arrival.current71542Graph)
+         or watchedSwitch.pending and routeStatus=="position" and selectionSource=="watched"
+         or painted and painted.readyItem and routeStatus=="routed" and scopeTurnIn and selectionSource=="turn-in")
+@@ -4975,7 +4975,7 @@
+     local endpoint=routeStatus=="arrival" and arrival and arrival.current71542Graph and arrival.quest==scopeQuest
+     local poi=not not (active and not swNotice.active and not (scopeGuide or scopeWaypoint or exteriorWake)
+         and (not scopeTurnIn and (dry or endpoint)
+-            and (selectionSource=="selected" or selectionSource=="watched" or selectionSource=="hud")
++            and (selectionSource=="selected" or selectionSource=="watched" or selectionSource=="hud" or selectionSource=="order")
+             or dry and selectionSource=="turn-in" and scopeTurnIn))
+     if poi~=watchedSwitch.poi then
+         watchedSwitch.poi=poi
+@@ -6406,6 +6406,7 @@
+             and (routeStatus=="routed" and painted or routeStatus=="arrival" and arrival and arrival.current71542Graph)
+             and not (scopeWaypoint or scopeGuide or exteriorWake or refreshing)
+             and (not scopeTurnIn and (selectionSource=="selected" or selectionSource=="watched" or selectionSource=="nearby"
++                or selectionSource=="order"
+                 or selectionSource=="hud" and watchedSwitch.poi and event~="SUPER_TRACKING_PATH_UPDATED")
+                 or scopeTurnIn and selectionSource=="turn-in" and watchedSwitch.poi)) then return end
+         if not selectedTaxiEvents.recheck then
+diff --git a/NQT/Walking.lua b/NQT/Walking.lua
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -3315,13 +3315,14 @@
+     local saved,c=lastPublished,candidateCache
+     local ready=source=="turn-in"
+     local manual=source=="hud" and AT.GetQuestHUDManualFocus
++    local ordered=source=="order" and AT.GetQuestOrderPosition
+     if not (saved and saved.quest==quest and saved.turnIn==ready and saved.road==false
+         and saved.path.current71542Graph==true
+         and c and c.quest==quest and c.map==saved.map and c.key==saved.key
+         and c.turnIn==ready and not (c.stale or c.liveUnit) and #c.points==1 and #c.backups==0
+         and exactDryRetryGoal(c.points[1],saved.target)
+         and (ready or source=="selected" or source=="watched" or source=="nearby" and c.autoAuthority
+-            or manual and saved.map==saved.target.map)
++            or (manual or ordered) and saved.map==saved.target.map)
+         and clean(OpenMap) and OpenMap==nil and clean(OpenMapAPI) and OpenMapAPI==nil
+         and clean(MapWiseAPI) and MapWiseAPI==nil) then return end
+     local log,maps,stock=C_QuestLog,C_Map,C_SuperTrack
+@@ -3346,19 +3347,38 @@
+     local resolve=AT.GetFocusedQuestRouteTargets
+     local pins=ready and log.GetQuestsOnMap
+     local index,info=log.GetLogIndexForQuestID,log.GetInfo
+-    -- A manual HUD or map click can own the walk without Blizzard
+-    -- super-tracking it. Require the same active, visible log entry.
+-    local slot=manual and safe(index,quest)
++    -- A manual HUD click or the active numbered priority can own the
++    -- walk without Blizzard super-tracking it. Require the same active,
++    -- visible log entry and, for priority, the same numbered owner.
++    local slot=(manual or ordered) and safe(index,quest)
++    local orderPosition=ordered and safe(ordered,quest)
++    local orderEntry=ordered and finite(slot) and slot<=128 and safe(info,slot)
++    local orderTitle=clean(orderEntry) and type(orderEntry)=="table" and orderEntry.title
++    if ordered then
++        local id,kind=safe(AT.GetWalkingNavigationID)
++        if not (finite(orderPosition) and orderPosition>=1 and orderPosition<=10 and orderPosition%1==0
++            and finite(slot) and slot>=1 and slot<=128 and slot%1==0
++            and finite(id) and id==quest and clean(kind) and kind=="order"
++            and clean(orderTitle) and type(orderTitle)=="string" and orderTitle~="") then return end
++    end
+     if manual then
+         local focus=safe(manual)
+         if not (finite(focus) and focus==quest and finite(slot) and slot>0 and slot%1==0) then return end
+     end
+     local function heldManual()
+-        if not manual then return true end
+-        local focus,atSlot=safe(manual),safe(index,quest)
++        if not (manual or ordered) then return true end
++        local focus,atSlot=manual and safe(manual),safe(index,quest)
++        if ordered then
++            local id,kind=safe(AT.GetWalkingNavigationID)
++            local position,disabled=safe(ordered,quest),safe(log.IsQuestDisabledForSession,quest)
++            if not (rawequal(ordered,AT.GetQuestOrderPosition) and finite(position) and position==orderPosition
++                and finite(id) and id==quest and clean(kind) and kind=="order"
++                and clean(disabled) and disabled==false) then return false end
++            focus=id
++        end
+         local held,failed=safe(log.IsOnQuest,quest),safe(log.IsFailed,quest)
+         local done,turn=safe(log.IsComplete,quest),safe(log.ReadyForTurnIn,quest)
+-        if not (rawequal(manual,AT.GetQuestHUDManualFocus) and finite(focus) and focus==quest
++        if not ((not manual or rawequal(manual,AT.GetQuestHUDManualFocus)) and finite(focus) and focus==quest
+             and rawequal(index,log.GetLogIndexForQuestID) and rawequal(info,log.GetInfo)
+             and finite(atSlot) and atSlot==slot and clean(held) and held==true and clean(failed) and failed==false
+             and clean(done) and done==false and clean(turn) and turn==false
+@@ -3366,6 +3386,9 @@
+         local row=safe(info,slot)
+         return clean(row) and type(row)=="table" and finite(row.questID) and row.questID==quest
+             and clean(row.isHidden) and row.isHidden==false and clean(row.isHeader) and row.isHeader==false
++            and (not ordered or clean(row.title) and row.title==orderTitle
++                and clean(row.isTask) and row.isTask==false
++                and clean(row.questLogIndex) and (row.questLogIndex==nil or row.questLogIndex==slot))
+     end
+     -- The generic waypoint may only hint at an exit. Require an exact,
+     -- unique ready POI and the normal resolver's independent agreement.
+@@ -6135,6 +6158,56 @@
+                     end,not paintOnly and function()
+                         if state==job and job.path==path then clear() end
+                     end or nil,paintOnly~=nil)
++                end
++            elseif job.source=="order" and AT.QueueCurrentAutoQuestPaint and path.current71542Graph==true
++                and not (job.turnIn or job.road or job.usingBackup or latest.stale or latest.liveUnit)
++                and #latest.points==1 and #latest.backups==0 and exactDryRetryGoal(latest.points[1],job.best)
++                and job.best.map==job.from.map then
++                -- A solved same-chart priority objective is ready for the
++                -- ordinary painter just like the automatic nearby owner.
++                -- Do not wait for the next full poll merely because the
++                -- owner is a numbered priority. Recheck its active slot,
++                -- exact native destination and original owner before paint.
++                local q,owner,db,epoch=job.quest,AT.char,AT.db,nativePinPlacementRevision
++                local goal={map=job.best.map,x=job.best.x,y=job.best.y}
++                local log,maps=C_QuestLog,C_Map
++                local navigation,position=AT.GetWalkingNavigationID,AT.GetQuestOrderPosition
++                local index,info=log.GetLogIndexForQuestID,log.GetInfo
++                local general,scoped=log.GetNextWaypoint,log.GetNextWaypointForMap
++                local order,slot=safe(position,q),safe(index,q)
++                local entry=finite(slot) and slot>=1 and slot<=128 and safe(info,slot)
++                local title=clean(entry) and type(entry)=="table" and entry.title
++                if finite(order) and order>=1 and order<=10 and order%1==0 and finite(slot) and slot>=1
++                    and slot<=128 and slot%1==0 and clean(title) and type(title)=="string" and title~="" then
++                    local function bit(fn,want,...)
++                        local value=safe(fn,...)
++                        return clean(value) and value==want
++                    end
++                    local function current()
++                        local map,rank,atSlot=safe(maps.GetBestMapForUnit,"player"),safe(position,q),safe(index,q)
++                        if not (state==job and job.path==path and owner==AT.char and db==AT.db
++                            and epoch==nativePinPlacementRevision and rawequal(log,C_QuestLog) and rawequal(maps,C_Map)
++                            and rawequal(navigation,AT.GetWalkingNavigationID) and rawequal(position,AT.GetQuestOrderPosition)
++                            and rawequal(index,log.GetLogIndexForQuestID) and rawequal(info,log.GetInfo)
++                            and rawequal(general,log.GetNextWaypoint) and rawequal(scoped,log.GetNextWaypointForMap)
++                            and bit(InCombatLockdown,false) and not travelSuspension() and verifiedOutdoors()
++                            and finite(map) and map==job.from.map and bit(maps.HasUserWaypoint,false)
++                            and finite(rank) and rank==order and finite(atSlot) and atSlot==slot and exactDryRetryGoal(job.best,goal)
++                            and bit(log.IsOnQuest,true,q) and bit(log.IsFailed,false,q)
++                            and bit(log.IsQuestDisabledForSession,false,q) and bit(log.IsComplete,false,q)
++                            and bit(log.ReadyForTurnIn,false,q)) then return false end
++                        local id,kind=safe(navigation)
++                        local row=safe(info,slot)
++                        local m,u,v=safe(general,q);local x,y=safe(scoped,q,goal.map)
++                        return finite(id) and id==q and clean(kind) and kind=="order"
++                            and clean(row) and type(row)=="table" and finite(row.questID) and row.questID==q
++                            and clean(row.title) and row.title==title and clean(row.isHeader) and row.isHeader==false
++                            and clean(row.isHidden) and row.isHidden==false and clean(row.isTask) and row.isTask==false
++                            and clean(row.questLogIndex) and (row.questLogIndex==nil or row.questLogIndex==slot)
++                            and finite(m) and m==goal.map and finite(u) and u==goal.x and finite(v) and v==goal.y
++                            and finite(x) and x==u and finite(y) and y==v and valid(job)
++                    end
++                    if current() then AT.QueueCurrentAutoQuestPaint(path,current,nil,true) end
+                 end
+             elseif ownAutoQuest(job.quest,job.source) and AT.QueueCurrentAutoQuestPaint then
+                 local owner=AT.char
