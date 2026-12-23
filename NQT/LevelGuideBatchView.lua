@@ -17042,11 +17042,16 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         -- when the old XP totals put it below the first four. No map read
         -- or background scan: at most 36 previously confirmed quest IDs
         -- per explicit comparison/Leveling visit.
-        for i=1,math.min(10,#(prospectRank or {})) do
+        local count=math.min(10,#(prospectRank or {}))
+        local cursor,remaining={},10*16
+        local function probe(i,quota,limit)
             local area=prospectRank[i]
+            if area.confirmed==0 then return end
+            local j=cursor[i] or 1
             local perArea=0
-            for j,row in ipairs(area.rows) do
-                if j>16 or n>=36 or perArea>=(i<=4 and 6 or 2) then break end
+            while j<=limit and j<=#area.rows and remaining>0 and n<36 and perArea<quota do
+                local row=area.rows[j]
+                j,remaining=j+1,remaining-1
                 local q=row.id
                 local src=id(q) and area.sources[q]
                 local prior=src and src.quest
@@ -17063,6 +17068,21 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     if id(total) and total~=prior.exactXP then return true end
                 end
             end
+            cursor[i]=j
+        end
+        -- Keep each zone's original reservation. Sparse alternatives
+        -- leave room for later offers in a dense zone. Visit one more
+        -- eligible start per zone per round without rereading any row.
+        for i=1,count do
+            if probe(i,i<=4 and 6 or 2,16) then return true end
+        end
+        while n<36 and remaining>0 do
+            local before=n
+            for i=1,count do
+                if n>=36 or remaining==0 then break end
+                if probe(i,1,36) then return true end
+            end
+            if n==before then break end
         end
         return lateDungeonPickupInput(s,Q,open,reward)
     end
