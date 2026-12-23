@@ -6407,7 +6407,8 @@ function AT.InitQuestRoute()
             and not (scopeWaypoint or scopeGuide or exteriorWake or refreshing)
             and (not scopeTurnIn and (selectionSource=="selected" or selectionSource=="watched" or selectionSource=="nearby"
                 or selectionSource=="order"
-                or selectionSource=="hud" and watchedSwitch.poi and event~="SUPER_TRACKING_PATH_UPDATED")
+                or selectionSource=="hud" and watchedSwitch.poi and (event~="SUPER_TRACKING_PATH_UPDATED"
+                    or call(AT.CaptureCurrentDirectQuestOwner,scopeQuest,"hud")))
                 or scopeTurnIn and selectionSource=="turn-in" and watchedSwitch.poi)) then return end
         if not selectedTaxiEvents.recheck then
             selectedTaxiEvents.recheck=call(AT.CaptureDryObjectiveChange,scopeQuest,selectionSource)

@@ -3316,6 +3316,7 @@ function AT.CaptureDryObjectiveChange(quest,source)
     local ready=source=="turn-in"
     local manual=source=="hud" and AT.GetQuestHUDManualFocus
     local ordered=source=="order" and AT.GetQuestOrderPosition
+    local direct=not ready and not ordered and safe(AT.CaptureCurrentDirectQuestOwner,quest,source)
     if not (saved and saved.quest==quest and saved.turnIn==ready and saved.road==false
         and saved.path.current71542Graph==true
         and c and c.quest==quest and c.map==saved.map and c.key==saved.key
@@ -3323,7 +3324,7 @@ function AT.CaptureDryObjectiveChange(quest,source)
         and exactDryRetryGoal(c.points[1],saved.target)
         and (ready or source=="selected" or source=="watched" or source=="nearby" and c.autoAuthority
             or manual and saved.map==saved.target.map
-            or ordered and (saved.map==saved.target.map or saved.remoteChart))
+            or (ordered or direct) and (saved.map==saved.target.map or saved.remoteChart))
         and clean(OpenMap) and OpenMap==nil and clean(OpenMapAPI) and OpenMapAPI==nil
         and clean(MapWiseAPI) and MapWiseAPI==nil) then return end
     local log,maps,stock=C_QuestLog,C_Map,C_SuperTrack
@@ -3331,7 +3332,7 @@ function AT.CaptureDryObjectiveChange(quest,source)
     local old=saved.target
     -- A selected outdoor objective can be on the next chart. Consult
     -- the destination's scoped waypoint, never the origin's exit hint.
-    local world=(ready or source=="selected" or ordered)
+    local world=(ready or source=="selected" or ordered or direct)
         and (saved.nav=="NQTDB-world0-71542-strict-1" and 0
         or saved.nav=="NQTDB-world1-71542-strict-1" and 1)
     if ready and not (world and saved.primary and exactDryRetryGoal(saved.primary,old)
@@ -3431,7 +3432,8 @@ function AT.CaptureDryObjectiveChange(quest,source)
     return function()
         local now=time()
         local function current()
-            return heldManual() and lastPublished==saved and candidateCache==c and epoch==nativePinPlacementRevision
+            return heldManual() and (not direct or safe(direct)==true)
+                and lastPublished==saved and candidateCache==c and epoch==nativePinPlacementRevision
                 and owner and db and rawequal(owner,AT.char) and rawequal(db,AT.db)
                 and rawequal(log,C_QuestLog) and rawequal(maps,C_Map) and rawequal(stock,C_SuperTrack)
                 and rawequal(scoped,log.GetNextWaypointForMap) and rawequal(general,log.GetNextWaypoint)
@@ -3459,11 +3461,11 @@ function AT.CaptureDryObjectiveChange(quest,source)
         if not nextGoal then return end
         -- This check may expire a stale target observation only. A new
         -- walk still requires the ordinary resolver and terrain provider.
-        if remote and not AT.ReadRemoteDryChart(old,world,remote) and not ordered then return end
+        if remote and not AT.ReadRemoteDryChart(old,world,remote) and not (ordered or direct) then return end
         local proof
         if ready or chart~=saved.map then
             proof=AT.ReadRemoteDryChart(nextGoal,world)
-            -- A numbered owner and the exact paired native goal can
+            -- An exact explicit owner and the paired native goal can
             -- withdraw obsolete guidance even if the new ordinary
             -- destination chart is currently unreadable. This is not
             -- permission to solve: the new job must obtain its own
@@ -3471,10 +3473,10 @@ function AT.CaptureDryObjectiveChange(quest,source)
             -- Unsupported charts keep their separate transit/instance
             -- resolution path; a changed native pair may only retire
             -- the old numbered walk, never turn such a chart into ink.
-            if not proof and not ordered then return end
+            if not proof and not (ordered or direct) then return end
         end
         local id,list,other=safe(resolve,saved.map)
-        local empty=ordered and chart~=saved.map and not proof and clean(list)
+        local empty=(ordered or direct) and chart~=saved.map and not proof and clean(list)
             and type(list)=="table" and #list==0
         if not (finite(id) and id==quest and clean(list) and type(list)=="table"
             and clean(other) and type(other)=="table" and #other==0
@@ -3483,6 +3485,10 @@ function AT.CaptureDryObjectiveChange(quest,source)
             and (not proof or AT.ReadRemoteDryChart(nextGoal,world,proof))
             and exactDryRetryGoal(changed(),nextGoal) and current()) then return end
         candidateCache,lastGoodTargets=nil,nil
+        if direct then
+            AT.pendingDirectDryObjectiveWake={quest=quest,source=source,goal=nextGoal,owner=direct,
+                character=owner,db=db,epoch=epoch,at=now}
+        end
         return true
     end
 end
@@ -3506,6 +3512,7 @@ clear=function()
 end
 
 function AT.CancelQuestWalking()
+    AT.pendingDirectDryObjectiveWake=nil
     if AT.StopSW71542 then AT.StopSW71542() end
     explicit71427.stop()
     local db=AT.db
@@ -6224,6 +6231,36 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
                     end
                     if current() then AT.QueueCurrentAutoQuestPaint(path,current,nil,true) end
                 end
+            elseif AT.pendingDirectDryObjectiveWake and AT.QueueCurrentAutoQuestPaint and path.current71542Graph==true
+                and (job.source=="selected" or job.source=="watched" or job.source=="hud")
+                and not (job.turnIn or job.road or job.usingBackup or latest.stale or latest.liveUnit
+                    or job.from.selectedTaxiPaint or job.from.scopedSelectedPaint or job.from.pinClearReadyPaint)
+                and #latest.points==1 and #latest.backups==0 and exactDryRetryGoal(latest.points[1],job.best)
+                and (job.best.map==job.from.map or job.remoteChart and exactDryRetryGoal(job.best,job.remoteChart)) then
+                local wake=AT.pendingDirectDryObjectiveWake
+                local q,source=job.quest,job.source
+                AT.pendingDirectDryObjectiveWake=nil
+                if wake.quest==q and wake.source==source and exactDryRetryGoal(wake.goal,job.best) then
+                    local log,maps=C_QuestLog,C_Map
+                    local general,scoped=log.GetNextWaypoint,log.GetNextWaypointForMap
+                    local function current()
+                        local now=time()
+                        if not (state==job and job.path==path and wake.character==AT.char and wake.db==AT.db
+                            and wake.epoch==nativePinPlacementRevision and finite(now) and finite(wake.at)
+                            and now>=wake.at and now-wake.at<=2 and rawequal(log,C_QuestLog) and rawequal(maps,C_Map)
+                            and rawequal(general,log.GetNextWaypoint) and rawequal(scoped,log.GetNextWaypointForMap)
+                            and safe(InCombatLockdown)==false and not travelSuspension() and verifiedOutdoors()
+                            and safe(wake.owner)==true and exactDryRetryGoal(wake.goal,job.best)) then return false end
+                        local m,x,y=safe(general,q)
+                        local u,v=safe(scoped,q,wake.goal.map)
+                        local id,kind=safe(AT.GetWalkingNavigationID)
+                        return finite(id) and id==q and clean(kind) and kind==source
+                            and finite(m) and m==wake.goal.map and finite(x) and finite(y)
+                            and x==wake.goal.x and y==wake.goal.y and finite(u) and finite(v) and u==x and v==y
+                            and valid(job) and safe(wake.owner)==true
+                    end
+                    if current() then AT.QueueCurrentAutoQuestPaint(path,current,nil,true) end
+                end
             elseif ownAutoQuest(job.quest,job.source) and AT.QueueCurrentAutoQuestPaint then
                 local owner=AT.char
                 local checkPOI
@@ -8205,7 +8242,7 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic,X,
             if world then
                 remote=AT.ReadRemoteDryChart(cache.points[1],world)
                 if remote==false then return nil,nil,"projection" end
-                if source=="order" and remote==nil then
+                if remote==nil and (source=="order" or safe(AT.CaptureCurrentDirectQuestOwner,quest,source)) then
                     local destination=cache.points[1].map
                     local chart=safe(C_Map and C_Map.GetMapInfo,destination)
                     -- A normal foreign outdoor chart cannot lend this

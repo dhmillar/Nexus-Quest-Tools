@@ -1855,6 +1855,138 @@ local function run(early)
     return true
 end
 
+-- A single explicit stock watch is an owner, not an automatic-nearest
+-- candidate. Current ordinary mainland native evidence may preserve it
+-- across a zone boundary without moving the player's stock selection.
+function AT.CaptureCurrentManualWatchOwner(id)
+    local db,char,log,maps,stock=AT.db,AT.char,C_QuestLog,C_Map,C_SuperTrack
+    local types=field(Enum,"QuestWatchType")
+    local manual=field(types,"Manual")
+    if not (validID(id) and type(db)=="table" and type(char)=="table" and log==Q and maps==M and stock==S
+        and finite(manual) and db.enabled==true and db.autoFocus==false) then return end
+    local version,build=call(GetBuildInfo)
+    local side,guid=call(UnitFactionGroup,"player"),call(UnitGUID,"player")
+    local map=call(maps.GetBestMapForUnit,"player")
+    if not (version=="1.60.1" and (build=="71542" or build==71542)
+        and (side=="Alliance" or side=="Horde") and type(guid)=="string" and guid~="" and validID(map)) then return end
+    local count,index,watch=log.GetNumQuestWatches,log.GetQuestIDForQuestWatchIndex,log.GetQuestWatchType
+    local tracked,tracking=stock.GetSuperTrackedQuestID,stock.IsSuperTrackingQuest
+    local anything,priority=stock.IsSuperTrackingAnything,stock.GetHighestPrioritySuperTrackingType
+    local best,held,ready,failed,disabled=maps.GetBestMapForUnit,log.IsOnQuest,log.ReadyForTurnIn,log.IsFailed,log.IsQuestDisabledForSession
+    local rowIndex,rowInfo=log.GetLogIndexForQuestID,log.GetInfo
+    local slot=call(rowIndex,id)
+    local row=validID(slot) and slot<=128 and call(rowInfo,slot)
+    local title=field(row,"title")
+    if not (type(title)=="string" and title~="" and type(tracked)=="function") then return end
+    local function current()
+        local v,b=call(GetBuildInfo)
+        if v~=version or b~=build or not (rawequal(db,AT.db) and rawequal(char,AT.char)
+            and db.enabled==true and db.autoFocus==false and db.showQuestRoute~=false
+            and rawequal(log,C_QuestLog) and rawequal(log,Q) and rawequal(maps,C_Map) and rawequal(maps,M)
+            and rawequal(stock,C_SuperTrack) and rawequal(stock,S) and rawequal(types,field(Enum,"QuestWatchType"))
+            and field(types,"Manual")==manual
+            and rawequal(count,log.GetNumQuestWatches) and rawequal(index,log.GetQuestIDForQuestWatchIndex)
+            and rawequal(watch,log.GetQuestWatchType) and rawequal(tracked,stock.GetSuperTrackedQuestID)
+            and rawequal(tracking,stock.IsSuperTrackingQuest) and rawequal(best,maps.GetBestMapForUnit)
+            and rawequal(anything,stock.IsSuperTrackingAnything) and rawequal(priority,stock.GetHighestPrioritySuperTrackingType)
+            and (anything==nil or call(anything)==false)
+            and rawequal(held,log.IsOnQuest) and rawequal(ready,log.ReadyForTurnIn)
+            and rawequal(failed,log.IsFailed) and rawequal(disabled,log.IsQuestDisabledForSession)
+            and rawequal(rowIndex,log.GetLogIndexForQuestID) and rawequal(rowInfo,log.GetInfo)
+            and not manualHUDQuest and not ownedWatch and not ownedSuper and not AT.IsQuestExcluded(id)
+            and call(UnitFactionGroup,"player")==side and call(UnitGUID,"player")==guid and call(best,"player")==map
+            and call(count)==1 and call(index,1)==id and call(watch,id)==manual
+            and call(held,id)==true and call(ready,id)==false and call(failed,id)==false
+            and call(disabled,id)==false and call(tracking)==false and call(rowIndex,id)==slot
+            and call(maps.HasUserWaypoint)==false and call(IsInInstance)==false) then return false end
+        local entry=call(rowInfo,slot)
+        if not (field(entry,"questID")==id and field(entry,"title")==title and field(entry,"isHeader")==false
+            and field(entry,"isHidden")==false and field(entry,"isTask")==false
+            and ordinary(entry.questLogIndex) and (entry.questLogIndex==nil or entry.questLogIndex==slot)) then return false end
+        local ok,active=pcall(tracked)
+        if not (ok and ordinary(active) and (active==nil or active==0)) then return false end
+        if priority~=nil then
+            local read,kind=pcall(priority)
+            if not (read and ordinary(kind) and kind==nil) then return false end
+        end
+        return true
+    end
+    return current() and current or nil
+end
+-- Explicit HUD or selected native ownership for an already observed
+-- exact quest objective handoff. This does not establish a destination.
+function AT.CaptureCurrentDirectQuestOwner(id,source)
+    if source=="watched" then return AT.CaptureCurrentManualWatchOwner(id) end
+    local db,char,log,maps,stock=AT.db,AT.char,C_QuestLog,C_Map,C_SuperTrack
+    if not (source=="selected" or source=="hud") or not (validID(id) and type(db)=="table" and type(char)=="table"
+        and log==Q and maps==M and stock==S and db.enabled==true) then return end
+    local version,build=call(GetBuildInfo)
+    local side,guid=call(UnitFactionGroup,"player"),call(UnitGUID,"player")
+    local map=call(maps.GetBestMapForUnit,"player")
+    local auto=db.autoFocus
+    if not (version=="1.60.1" and (build=="71542" or build==71542)
+        and (side=="Alliance" or side=="Horde") and type(guid)=="string" and guid~="" and validID(map)
+        and (source=="hud" or auto==false)) then return end
+    local tracked,tracking=stock.GetSuperTrackedQuestID,stock.IsSuperTrackingQuest
+    local best,held,ready,failed,disabled=maps.GetBestMapForUnit,log.IsOnQuest,log.ReadyForTurnIn,log.IsFailed,log.IsQuestDisabledForSession
+    local rowIndex,rowInfo=log.GetLogIndexForQuestID,log.GetInfo
+    local nav,hud=AT.GetQuestNavigationID,AT.GetQuestHUDManualFocus
+    local slot=call(rowIndex,id)
+    local row=validID(slot) and slot<=128 and call(rowInfo,slot)
+    local title=field(row,"title")
+    if not (type(title)=="string" and title~="") then return end
+    local function current()
+        local v,b=call(GetBuildInfo)
+        if v~=version or b~=build or not (rawequal(db,AT.db) and rawequal(char,AT.char)
+            and db.enabled==true and db.autoFocus==auto and db.showQuestRoute~=false
+            and rawequal(log,C_QuestLog) and rawequal(log,Q) and rawequal(maps,C_Map) and rawequal(maps,M)
+            and rawequal(stock,C_SuperTrack) and rawequal(stock,S)
+            and rawequal(tracked,stock.GetSuperTrackedQuestID) and rawequal(tracking,stock.IsSuperTrackingQuest)
+            and rawequal(best,maps.GetBestMapForUnit) and rawequal(held,log.IsOnQuest) and rawequal(ready,log.ReadyForTurnIn)
+            and rawequal(failed,log.IsFailed) and rawequal(disabled,log.IsQuestDisabledForSession)
+            and rawequal(rowIndex,log.GetLogIndexForQuestID) and rawequal(rowInfo,log.GetInfo)
+            and rawequal(nav,AT.GetQuestNavigationID) and rawequal(hud,AT.GetQuestHUDManualFocus)
+            and not AT.IsQuestExcluded(id) and call(UnitFactionGroup,"player")==side
+            and call(UnitGUID,"player")==guid and call(best,"player")==map and call(held,id)==true
+            and call(ready,id)==false and call(failed,id)==false and call(disabled,id)==false
+            and call(rowIndex,id)==slot and call(maps.HasUserWaypoint)==false and call(IsInInstance)==false) then return false end
+        local entry=call(rowInfo,slot)
+        if not (field(entry,"questID")==id and field(entry,"title")==title and field(entry,"isHeader")==false
+            and field(entry,"isHidden")==false and field(entry,"isTask")==false
+            and ordinary(entry.questLogIndex) and (entry.questLogIndex==nil or entry.questLogIndex==slot)) then return false end
+        local q,kind=call(nav)
+        return q==id and kind==source and (source=="hud" and call(hud)==id
+            or source=="selected" and call(tracked)==id and call(tracking)==true)
+    end
+    return current() and current or nil
+end
+
+function runtime.remoteManualWatchGoal(id,ctx)
+    local owner=AT.CaptureCurrentManualWatchOwner(id)
+    if not owner or not ctx or zoneID(ctx.id)~=ctx.id then return end
+    local maps,log=M,Q
+    local general,scoped=log.GetNextWaypoint,log.GetNextWaypointForMap
+    local map,x,y=call(general,id)
+    if not (validID(map) and map~=ctx.id and xyValid(x,y) and zoneID(map)==map) then return end
+    local from,to=call(maps.GetMapInfo,ctx.id),call(maps.GetMapInfo,map)
+    local parent=field(from,"parentMapID")
+    if not (field(from,"mapID")==ctx.id and field(to,"mapID")==map
+        and (parent==1414 or parent==1415) and field(to,"parentMapID")==parent) then return end
+    local a,b=call(scoped,id,map)
+    if a~=x or b~=y then return end
+    local function current()
+        local m,u,v=call(general,id)
+        local i,j=call(scoped,id,map)
+        local f,t=call(maps.GetMapInfo,ctx.id),call(maps.GetMapInfo,map)
+        return owner() and rawequal(general,log.GetNextWaypoint) and rawequal(scoped,log.GetNextWaypointForMap)
+            and field(f,"mapID")==ctx.id and field(t,"mapID")==map
+            and field(f,"parentMapID")==parent and field(t,"parentMapID")==parent
+            and zoneID(ctx.id)==ctx.id and zoneID(map)==map
+            and m==map and u==x and v==y and i==x and j==y
+    end
+    return current() and {map=map,x=x,y=y,current=current} or nil
+end
+
 -- Navigation follows the first eligible order entry even if Blizzard's quest
 -- watch list is full or the UI watch API has not caught up with the queue.
 function AT.GetQuestNavigationID()
@@ -1931,6 +2063,8 @@ function AT.GetQuestNavigationID()
                     if zoneID(m)==zone then return id,"turn-in" end
                 end
             elseif held~=false and progressInZone(id,ctx,poiByID[id],parent,zone) then
+                return id,"watched"
+            elseif held==true and not blocked and runtime.remoteManualWatchGoal(id,ctx) then
                 return id,"watched"
             end
         end
@@ -4243,6 +4377,15 @@ function AT.GetFocusedQuestRouteTargets(mapID,priorDunemaul)
     if not id or (source=="selected" and AT.IsConfirmedFailedSelectedQuestRoute(id,source)) then return end
     local ctx = mapContext(mapID)
     if not ctx or ctx.id ~= mapID then return id end
+    local remoteWatch=source=="watched" and runtime.remoteManualWatchGoal(id,ctx)
+    if remoteWatch then
+        local world=getPlayerWorld(ctx)
+        local targetWorld=worldPosition(remoteWatch.map,remoteWatch.x,remoteWatch.y)
+        -- Do not borrow a stale local POI, recorded target, or untyped
+        -- transition marker when the sole manual watch owns a foreign chart.
+        return id,world~=nil and targetWorld==world and remoteWatch.current()
+            and {{map=remoteWatch.map,x=remoteWatch.x,y=remoteWatch.y}} or {},{}
+    end
     local split,point=readSplitObjective(id,ctx,source)
     if split then return id,point and {point} or {},{},point,true end
     local targets, seen, backups = {}, {}, {}
