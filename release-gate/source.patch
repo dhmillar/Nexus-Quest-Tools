@@ -1,96 +1,3 @@
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -23931,9 +23931,10 @@
-                 queueRefresh(false,true)
-             elseif w:IsShown() and w.partyAuto and w.result and validName(qid) and qid:match("^party[1-4]$") then
-                 local old=w.result.levelingNearbyParty
--                local ready=AT.ReadLevelGuideNearbyParty(w.result)
--                if (old and old.key)~=(ready and ready.key) then
--                    w.result.levelingNearbyParty=ready
-+                local ready,solo,unreadable=AT.ReadLevelGuideNearbyParty(w.result)
-+                if (old and old.key)~=(ready and ready.key) or w.result.levelingCatalogSolo~=solo
-+                    or w.result.levelingCatalogGroupUnreadable~=unreadable then
-+                    w.result.levelingNearbyParty,w.result.levelingCatalogSolo,w.result.levelingCatalogGroupUnreadable=ready,solo,unreadable
-                     if w.batchView and w.batchView.InvalidateLevelingPartyProspects then w.batchView:InvalidateLevelingPartyProspects() end
-                     queueRefresh(false,true)
-                 end
-diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -12569,7 +12569,7 @@
-             return self.levelingUnlockScope
-         end
-     end
--    function frame:RefreshNearbyPartyForVisit()
-+    function frame:RefreshNearbyPartyForVisit(rosterOnly)
-         local s=w.result
-         local stamp=s and s.levelingOfferIdentity
-         if not (stamp and stamp.owner==AT.char and stamp.guid==characterKey()
-@@ -12582,11 +12582,15 @@
-         -- changing the deliberate size, or rediscovering the same offers.
-         local old=s.levelingNearbyParty
-         local auto=w.partyAuto
--        local fresh=auto and read(AT.ReadLevelGuideNearbyParty,s)
--        local changed=self:RefreshForecastGroupAdvice(s)
--        local rosterChanged=auto and (old and old.key)~=(fresh and fresh.key)
-+        local fresh,solo,unreadable
-+        if auto then fresh,solo,unreadable=read(AT.ReadLevelGuideNearbyParty,s) end
-+        local changed=not rosterOnly and self:RefreshForecastGroupAdvice(s)
-+        local rosterChanged=auto and ((old and old.key)~=(fresh and fresh.key)
-+            or s.levelingCatalogSolo~=solo or s.levelingCatalogGroupUnreadable~=unreadable)
-         if not rosterChanged and not changed then return end
--        if auto then s.levelingNearbyParty=fresh end
-+        if auto then
-+            s.levelingNearbyParty,s.levelingCatalogSolo,s.levelingCatalogGroupUnreadable=fresh,solo,unreadable
-+        end
-         self:InvalidateLevelingPartyProspects()
-         if self.activityCache then self.activityCache.outdoors=nil end
-         return true
-@@ -16478,6 +16482,35 @@
-     end
-     function frame:RefreshForecastGroupAdvice(snapshot)
-         if prospectCensus==snapshot then return AT.RefreshLevelingForegroundGroupAdvice(snapshot,prospectRank) end
-+    end
-+    function frame:RefreshNearbyPartyPulse()
-+        -- Only the visible, automatic comparison owns a passive roster
-+        -- read. Manual party sizes, pinned journeys, detailed choices and
-+        -- dungeon preparations remain under the player's control.
-+        local s=w.result
-+        local scope=self:GetLevelingColdScope()
-+        if not (w.partyAuto and scope and s and prospectCensus==s
-+            and not self.dungeonManualOwner and not w:HasQueuedGuideCensus()
-+            and read(InCombatLockdown)==false and read(IsInInstance)==false
-+            and read(UnitOnTaxi,"player")==false) then
-+            self.nearbyPartyPulse=nil;return
-+        end
-+        local t=read(GetTime)
-+        if not ordinary(t) or type(t)~="number" or t~=t or t<0 or t>=math.huge then return end
-+        local pulse=self.nearbyPartyPulse
-+        if not pulse or pulse.scope~=scope or pulse.snapshot~=s or t<pulse.at then
-+            self.nearbyPartyPulse={scope=scope,snapshot=s,at=t};return
-+        end
-+        if t-pulse.at<3 then return end
-+        pulse.at=t
-+        -- A stable confirmed solo needs no party member API calls. When
-+        -- the roster changes, the existing helper validates at most four
-+        -- exact nearby player identities, levels, phase and range.
-+        if s.levelingCatalogSolo==true and not s.levelingNearbyParty and read(IsInGroup)==false then return end
-+        if self:RefreshNearbyPartyForVisit(true) then
-+            w.OnJourneyViewChanged()
-+            return true
-+        end
-     end
-     function frame:ReadKnownRemotePlan()
-         local s=w.result
-@@ -19187,6 +19220,7 @@
-                     or frame:RefreshSettledPickupCapacity(false) or frame:RefreshRankedHistory()
-                     or frame:RefreshRetiredForecastOffers()
-                     or frame:RefreshEnabledForecastOffer()
-+                    or frame:RefreshNearbyPartyPulse()
-                     or frame:RefreshSettlingLevelingWork() then fieldElapsed=0;return end
-                 if frame:RefreshSettlingMainTurnIn() then return end
-                 if emptyPane and emptyPane:RefreshFinalMarkerApproach() then fieldElapsed=0;return end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -98,8 +5,97 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2237
-+## Version: 1.5.2238
+-## Version: 1.5.2238
++## Version: 1.5.2239
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/Route.lua b/NQT/Route.lua
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -4989,6 +4989,18 @@
+     end
+ end
+ 
++-- MapCanvas can replace its chart-change method without replacing the
++-- root or dimensions. Compare only the method identity, not the chart or
++-- its geometry, on the existing route pulse.
++function padOpenWake.chartHookChanged(map)
++    if not ordinary(map) or not map then return false end
++    local installed=padOpenWake.mapHooks and padOpenWake.mapHooks[map]
++    if not (installed and installed.chart and installed.chartSignature) then return false end
++    local current=call(function()return map.OnMapChanged end)
++    return ordinary(current) and type(current)=="function"
++        and not rawequal(current,installed.chartSignature[1])
++end
++
+ local function pulseRoute()
+     -- A native selection event may have a proved replacement queued for
+     -- this same frame. Let the ordinary poll use that receipt before it
+@@ -4996,11 +5008,18 @@
+     -- Startup may finish after our native load notifications. The
+     -- same route poll can acquire optional minimap art without changing
+     -- the normal periodic world-route refresh or idle optimization.
++    local chartChanged=WorldMapFrame and padOpenWake.chartHookChanged(WorldMapFrame)
+     if not frame or WorldMapFrame and (padOpenWake.waitMap
+-        or not rawequal(mapHooked,WorldMapFrame) or rawequal(padOpenWake.mapHookPending,WorldMapFrame)) then
++        or not rawequal(mapHooked,WorldMapFrame) or rawequal(padOpenWake.mapHookPending,WorldMapFrame)
++        or chartChanged) then
+         call(padOpenWake.discoverRouteHosts)
+     end
+-    if not (eventPending and watchedSwitch.beforeSelectedPoll and watchedSwitch.beforeSelectedPoll()) then
++    -- One full repaint when a replaced callback was actually retired;
++    -- do not keep stale world ink behind an otherwise valid fast minimap
++    -- redraw. A still-forbidden method cannot force a fast-loop census.
++    local repaintWorld=chartChanged and not padOpenWake.chartHookChanged(WorldMapFrame)
++    local selectionPrepared=eventPending and watchedSwitch.beforeSelectedPoll and watchedSwitch.beforeSelectedPoll()
++    if not selectionPrepared and not repaintWorld then
+         local ok,cached=pcall(fastMinimap)
+         if ok and cached then return end
+     end
+@@ -5960,6 +5979,7 @@
+ local function hookMap()
+     local map=WorldMapFrame
+     if not map or not ordinary(map) or rawequal(map,mapHooked) and not rawequal(map,padOpenWake.mapHookPending)
++        and not padOpenWake.chartHookChanged(map)
+         or type(map.IsForbidden)=="function" and call(map.IsForbidden,map)~=false
+         or type(map.CanBeAccessedInContext)=="function" and call(map.CanBeAccessedInContext,map)~=true
+         or type(map.IsAnchoringRestricted)=="function" and call(map.IsAnchoringRestricted,map)~=false then return end
+@@ -5986,9 +6006,21 @@
+     end
+     if installed.show then
+         mapHooked=map
++        if padOpenWake.chartHookChanged(map) then
++            -- Do not let the previous post-hook run if an addon's new
++            -- wrapper still calls it. An opaque or failed registration
++            -- cannot own the next chart-change generation.
++            installed.chart,installed.chartToken,installed.chartSignature=nil,nil,nil
++            call(AT.InvalidateWorldRouteProjection)
++        end
+         if not installed.chart and type(hooksecurefunc)=="function" and type(map.OnMapChanged)=="function" then
+-            installed.chart=pcall(hooksecurefunc,map,"OnMapChanged",function(self)
+-                if not rawequal(self,map) or not rawequal(map,WorldMapFrame) then return end
++            local token={}
++            local ok=pcall(hooksecurefunc,map,"OnMapChanged",function(self)
++                if not rawequal(self,map) or not rawequal(map,WorldMapFrame)
++                    or installed.chartToken~=token or not installed.chartSignature then return end
++                local current=call(function()return map.OnMapChanged end)
++                if not ordinary(current) or type(current)~="function"
++                    or not rawequal(current,installed.chartSignature[1]) then return end
+                 if rawequal(self,map) then
+                     call(AT.InvalidateStitchedQuestClickLease,map)
+                     -- Drop only the old native overlay. The normal refresh
+@@ -6031,6 +6063,13 @@
+                     end
+                 end
+             end)
++            local current=call(function()return map.OnMapChanged end)
++            if ok and ordinary(current) and type(current)=="function" then
++                installed.chart,installed.chartToken=true,token
++                -- Weak signature does not keep an abandoned native root
++                -- alive through the wrapper that captures its callbacks.
++                installed.chartSignature=setmetatable({current},{__mode="v"})
++            end
+         end
+         if not installed.hide and type(AT.ClearClippedStitchedPin)=="function" then
+             installed.hide=pcall(map.HookScript,map,"OnHide",function(self)
