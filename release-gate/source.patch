@@ -1,413 +1,3141 @@
-diff --git a/NQT/Core.lua b/NQT/Core.lua
---- a/NQT/Core.lua
-+++ b/NQT/Core.lua
-@@ -26,7 +26,6 @@
-     playerILVLFloating = false,
-     flightTimerEnabled = true,
-     writCompletion = false,
--    gatherLevelEnabled = false,
-     playerXPPercent = false,
-     playerXPPercentSize = 12,
-     autoFocus = true,
-diff --git a/NQT/GatherLevel.lua b/NQT/GatherLevel.lua
-deleted file mode 100644
---- a/NQT/GatherLevel.lua
-+++ /dev/null
-@@ -1,394 +0,0 @@
---- Gather Level: presentation for *actually hovered*, readable gathering objects.
---- Native Minimap tracking blip names may be secret; never enumerate blips,
---- move a cursor, call SetMinimapMouseover, or change tracking to probe nodes.
---- API witness: Blizzard UI 1.60.1.71542, d3c9f5a2632e742b0314bd01ac547abf30d4b8f5,
---- MinimapDocumentation, MinimapFrameAPIDocumentation, TooltipInfoSharedDocumentation,
---- SkillInfoDocumentation and Blizzard_Minimap/Mainline/Minimap.lua.
--local _, AT = ...
--local function plain(v)
--    if type(issecretvalue) ~= "function" then return true end
--    local ok, secret = pcall(issecretvalue,v)
--    return ok and not secret
--end
--local function read(fn,...)
--    if type(fn)~="function" then return nil end
--    local ok,a,b,c,d=pcall(fn,...)
--    if not ok then return nil end
--    if not (plain(a) and plain(b) and plain(c) and plain(d)) then return nil end
--    return a,b,c,d
--end
--local function field(a,k)
--    if not plain(a) or type(a)~="table" then return nil end
--    local ok,v=pcall(function() return a[k] end)
--    if ok and plain(v) then return v end
--end
--local function integer(v,lo,hi)
--    return plain(v) and type(v)=="number" and v==v and v>=lo and v<=hi and v%1==0
--end
--local function text(v)
--    if not plain(v) or type(v)~="string" or #v==0 or #v>180 then return nil end
--    -- No secret-to-string conversion, pattern probing, hidden tooltip, or
--    -- fallback through the FontString that the native tooltip draws.
--    return v
--end
--local skillIDs={
--    {id=182,child=2944,track=2383,name="Herbalism"},
--    {id=186,child=2946,track=2580,name="Mining"},
--}
---- Exact-name standard resource facts. Minimums independently crosschecked
---- against 71542 Lock.csv skill lock classes 2 and 3. The per-name thresholds
---- are current Forever player-observed color boundaries (not server API):
---- https://www.wowhead.com/forever/guide/professions/herbalism/overview-leveling
---- Starlynk's direct observations, cross-checked against the current guides'
---- changed yellow-to-green behavior. Do not use Classic's 50-point green offset.
---- No fallback to a default skill for an unknown name; variants/ambiguous
---- names remain unknown unless the native requirement is readable.
--local nodes={}
--local function add(kind,need,names)
--    for name in names:gmatch("[^;]+") do nodes[name]={kind=kind,need=need} end
--end
--add(1,1,"Peacebloom;Silverleaf")
--add(1,15,"Earthroot")
--add(1,50,"Mageroyal")
--add(1,70,"Briarthorn")
--add(1,85,"Stranglekelp")
--add(1,100,"Bruiseweed")
--add(1,115,"Wild Steelbloom")
--add(1,120,"Grave Moss")
--add(1,125,"Kingsblood")
--add(1,150,"Liferoot")
--add(1,160,"Fadeleaf")
--add(1,170,"Goldthorn")
--add(1,185,"Khadgar's Whisker")
--add(1,195,"Wintersbite")
--add(1,205,"Firebloom")
--add(1,210,"Purple Lotus")
--add(1,220,"Arthas' Tears")
--add(1,230,"Sungrass")
--add(1,235,"Blindweed")
--add(1,245,"Ghost Mushroom")
--add(1,250,"Gromsblood")
--add(1,260,"Golden Sansam")
--add(1,270,"Dreamfoil")
--add(1,280,"Mountain Silversage")
--add(1,285,"Plaguebloom")
--add(1,290,"Icecap")
--add(1,300,"Black Lotus")
--add(2,1,"Copper Vein")
--add(2,65,"Tin Vein;Incendicite Mineral Vein")
--add(2,75,"Silver Vein;Ooze Covered Silver Vein;Lesser Bloodstone Deposit")
--add(2,125,"Iron Deposit")
--add(2,150,"Indurium Mineral Vein")
--add(2,155,"Gold Vein;Ooze Covered Gold Vein")
--add(2,175,"Mithril Deposit;Ooze Covered Mithril Deposit")
--add(2,230,"Dark Iron Deposit;Truesilver Deposit;Ooze Covered Truesilver Deposit")
--add(2,245,"Small Thorium Vein;Ooze Covered Thorium Vein")
---- Hakkari Thorium has conflicting public requirements; do not assume.
--add(2,275,"Rich Thorium Vein;Ooze Covered Rich Thorium Vein")
--add(2,305,"Small Obsidian Chunk;Large Obsidian Chunk")
--local colors={
--    red={1,.20,.20,"X","Skill too low"},
--    orange={1,.50,.15,"↑","Guaranteed tier"},
--    yellow={1,.84,.12,"↑","Good skill-up chance"},
--    green={.32,.96,.30,"↑","Low skill-up chance"},
--    gray={.62,.65,.65,"–","No skill-up"},
--}
--local function enabled()
--    return AT.db and AT.db.enabled~=false and AT.db.gatherLevelEnabled==true
--end
--local function currentBuild()
--    local version,build=read(GetBuildInfo)
--    return version=="1.60.1" and (build=="71542" or build=="71619")
--end
--local function activeTracking()
--    local out={}
--    local api=C_Minimap
--    local count=read(api and api.GetNumTrackingTypes)
--    if not integer(count,0,128) then return out end
--    for i=1,count do
--        local info=read(api.GetTrackingInfo,i)
--        local spelling=field(info,"spellID")
--        local active=field(info,"active")
--        if active==true then
--            for index,profession in ipairs(skillIDs) do
--                if spelling==profession.track then out[index]=true end
--            end
--        end
--    end
--    return out
--end
--local function skill(kind)
--    local line=skillIDs[kind]
--    local api=C_SkillInfo
--    local get=api and api.GetSkillLineInfoByID
--    if type(get)~="function" then return nil end
--    local ok,first=pcall(get,line.id)
--    if not ok or not plain(first) then return nil end
--    local ok2,second=pcall(get,line.child)
--    if not ok2 or not plain(second) then return nil end
--    for _,info in pairs({first=first,second=second}) do
--        if type(info)=="table" then
--            for _,key in ipairs({"rank","maxRank","modifier","name","skillID","isHeader"}) do
--                local success,value=pcall(function()return info[key]end)
--                if not success or not plain(value) then return nil end
--            end
--        end
--    end
--    local function valid(info,expected)
--        local rank,cap,bonus=field(info,"rank"),field(info,"maxRank"),field(info,"modifier")
--        local name=field(info,"name")
--        if field(info,"skillID")~=expected or field(info,"isHeader")~=false
--            or not text(name) or not integer(rank,1,1000) or not integer(cap,math.max(2,rank),1000)
--            or not integer(bonus,-1000,1000) then return nil end
--        return {rank=rank,cap=cap,effective=rank+bonus,name=name}
--    end
--    local a,b=valid(first,line.id),valid(second,line.child)
--    -- The 71542 native SkillsFrame displays the parent skill summary.
--    -- Exact SkillLineAbility progression points to 2944/2946 (children)
--    -- for gathering and the corresponding profession rank abilities.
--    -- Prefer the actual skill-up line's rank and cap; preserve the
--    -- parent's independently reported effective skill solely to detect
--    -- any disagreement on the required-skill boundary. Never add them.
--    if a and b then
--        if not currentBuild() then
--            -- No child-progression source proof for a different build.
--            if a.rank~=b.rank or a.cap~=b.cap or a.effective~=b.effective then return nil end
--            return a
--        end
--        b.parentEffective=a.effective
--        return b
--    end
--    return b or a
--end
--local function nativeRequirement(lines,profession)
--    local lineCount=#lines
--    if lineCount>24 then return nil,nil,true end
--    -- Accept only the exact localized client format, not a substring or
--    -- someone's unrelated tooltip augmentation. Native red requirement
--    -- wins even if the recorded numbers appear to allow gathering.
--    local format=text(ITEM_MIN_SKILL)
--    if not format then return nil,nil end
--    local requirement,red
--    local prefix=read(string.format,format,profession,123456)
--    if not prefix then return nil,nil end
--    local left,right=prefix:match("^(.-)123456(.-)$")
--    if not left then return nil,nil end
--    local function escape(s)return (s:gsub("(%W)","%%%1")) end
--    local pattern="^"..escape(left).."(%d+)"..escape(right).."$"
--    for i=2,lineCount do
--        local ok,raw=pcall(function()return lines[i]end)
--        if not ok or not plain(raw) then return nil,nil,true end
--        local line=field(lines,i)
--        if type(line)=="table" then
--            local success,leftText=pcall(function()return line.leftText end)
--            if not success or not plain(leftText) then return nil,nil,true end
--        end
--        local value=text(field(line,"leftText"))
--        if value then
--            local match=value:match(pattern)
--            local need=match and tonumber(match)
--            if integer(need,1,1000) then
--                if requirement and requirement~=need then return nil,nil,true end
--                requirement=need
--                local ok,rawColor=pcall(function()return line.leftColor end)
--                if not ok or not plain(rawColor) then return nil,nil,true end
--                local color=field(line,"leftColor")
--                local r,g,b=field(color,"r"),field(color,"g"),field(color,"b")
--                if type(r)=="number" and type(g)=="number" and type(b)=="number"
--                    and r>=.85 and g<=.35 and b<=.35 then red=true end
--            end
--        end
--    end
--    return requirement,red
--end
--local function evaluate(data,kindType)
--    if not enabled() or not plain(data) or type(data)~="table" then return nil end
--    local types=Enum and Enum.TooltipDataType
--    local t=field(data,"type")
--    if not types or t~=kindType or (t~=types.Object and t~=types.MinimapMouseover) then return nil end
--    local lines=field(data,"lines")
--    if type(lines)~="table" or #lines<1 or #lines>24 then return nil end
--    -- A minimap hover can include more than one object. Never put one
--    -- object's status beside another overlapping anonymous native dot.
--    if t==types.MinimapMouseover and #lines~=1 then return nil end
--    local name=text(field(field(lines,1),"leftText"))
--    if not name then return nil end
--    local tracking=activeTracking()
--    local record=currentBuild() and nodes[name] or nil
--    local found
--    for kind=1,2 do
--        if tracking[kind] and (not record or record.kind==kind) then
--            local s=skill(kind)
--            if s then
--                local native,red,conflict=nativeRequirement(lines,s.name)
--                if conflict then return nil end
--                local need=native or record and record.need
--                if need then
--                    if found then return nil end
--                    found={name=name,skill=s,kind=kind,need=need,native=native,red=red,
--                        modeled=record~=nil and (not native or native==record.need)}
--                end
--            end
--        end
--    end
--    if not found then return nil end
--    local f=found
--    local s=f.skill
--    local boundaryConflict=s.parentEffective~=nil and
--        ((s.effective>=f.need)~=(s.parentEffective>=f.need))
--    if f.red then f.tier="red";f.estimated=false
--    elseif boundaryConflict then
--        -- Client data proves the child is the skill-up source, not
--        -- which conflicting effective value the server uses for locks.
--        -- Only an explicit native red requirement resolves that case.
--        return nil
--    elseif f.native and s.effective<f.need then f.tier="red";f.estimated=false
--    elseif not f.modeled then
--        -- Native threshold without a matching current-build color model:
--        -- exact minimum/skill cap only; do not guess a skill-up tier.
--        if s.rank>=s.cap and f.native and s.effective>=f.need then f.tier="gray";f.estimated=false
--        else return nil end
--    elseif s.effective<f.need then
--        -- The public table indicates too low, not a guarantee against
--        -- specialized tool exceptions. Mark as an estimate unless native.
--        f.tier="red";f.estimated=not f.native
--    elseif s.rank>=s.cap then f.tier="gray";f.estimated=false
--    else
--        local base=f.need==1 and 0 or f.need
--        local rank=s.rank
--        if rank>=base+100 then f.tier="gray"
--        elseif rank>=base+65 then f.tier="green"
--        elseif rank>=base+25 then f.tier="yellow"
--        else f.tier="orange" end
--        f.estimated=true
--    end
--    if f.tier=="red" and f.native and not f.red and s.effective>=f.need then return nil end
--    return f
--end
--
--local widget,activeType
--local function hide()
--    activeType=nil
--    if widget then widget:Hide() end
--end
--local function ensureWidget()
--    if widget then return widget end
--    if not CreateFrame or not UIParent then return nil end
--    widget=CreateFrame("Frame",nil,UIParent,"BackdropTemplate")
--    widget:SetFrameStrata("TOOLTIP")
--    widget:EnableMouse(false)
--    widget:SetSize(182,38)
--    widget.fill=widget:CreateTexture(nil,"BACKGROUND")
--    widget.fill:SetAllPoints(widget)
--    widget.fill:SetColorTexture(.06,.06,.05,.94)
--    widget.icon=widget:CreateFontString(nil,"OVERLAY","GameFontNormalLarge")
--    widget.icon:SetPoint("LEFT",widget,"LEFT",4,0)
--    widget.icon:SetSize(23,25)
--    widget.icon:SetJustifyH("CENTER")
--    widget.caption=widget:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
--    widget.caption:SetPoint("TOPLEFT",widget,"TOPLEFT",30,-4)
--    widget.caption:SetWidth(148)
--    widget.caption:SetJustifyH("LEFT")
--    widget.details=widget:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
--    widget.details:SetPoint("TOPLEFT",widget,"TOPLEFT",30,-18)
--    widget.details:SetWidth(148)
--    widget.details:SetJustifyH("LEFT")
--    widget:Hide()
--    return widget
--end
--local function paint(data,kindType)
--    local types=Enum and Enum.TooltipDataType
--    local mini=types and kindType==types.MinimapMouseover
--    -- A chip follows the physical hover only if the game supplied a
--    -- readable, unique native tracking tooltip. No synthetic position.
--    if mini and not (Minimap and read(Minimap.IsMouseOver,Minimap)==true
--        and read(Minimap.IsVisible,Minimap)==true) then hide();return end
--    local f=evaluate(data,kindType)
--    if not f then hide();return end
--    local b=ensureWidget()
--    if not b then return end
--    local c=colors[f.tier]
--    b.icon:SetText(c[4]);b.icon:SetTextColor(c[1],c[2],c[3],1)
--    b.caption:SetText(c[5]..(f.estimated and " (est.)" or ""))
--    b.caption:SetTextColor(c[1],c[2],c[3],1)
--    if f.tier=="gray" and f.skill.rank>=f.skill.cap then b.caption:SetText("Profession cap reached") end
--    local bonus=f.skill.effective-f.skill.rank
--    b.details:SetText(bonus~=0 and ("%d (%+d) skill · Req %d"):format(f.skill.rank,bonus,f.need)
--        or ("%d/%d skill · Req %d"):format(f.skill.rank,f.skill.cap,f.need))
--    b:ClearAllPoints()
--    if mini then
--        local x,y=read(GetCursorPosition)
--        local scale=read(UIParent.GetEffectiveScale,UIParent)
--        if type(x)~="number" or type(y)~="number" or type(scale)~="number" or scale<=0
--            or x~=x or y~=y or x<0 or y<0 then hide();return end
--        -- Compact arrow is adjacent to the real pointer. The node's
--        -- coordinates are not provided by Blizzard, so do not cache it.
--        b:SetSize(25,25)
--        b.caption:Hide();b.details:Hide()
--        b.icon:ClearAllPoints();b.icon:SetPoint("CENTER",b,"CENTER",0,0)
--        b:SetPoint("RIGHT",UIParent,"BOTTOMLEFT",x/scale-8,y/scale)
--    else
--        b:SetSize(182,38);b.caption:Show();b.details:Show()
--        b.icon:ClearAllPoints();b.icon:SetPoint("LEFT",b,"LEFT",4,0)
--        b:SetPoint("TOPLEFT",GameTooltip,"BOTTOMLEFT",0,-2)
--    end
--    activeType=kindType
--    b:Show()
--end
--local function onTooltip(tooltip,data)
--    if tooltip~=GameTooltip then return end
--    if not enabled() or not plain(data) then hide();return end
--    local t=field(data,"type")
--    local types=Enum and Enum.TooltipDataType
--    if not types or (t~=types.Object and t~=types.MinimapMouseover) then hide();return end
--    paint(data,t)
--end
--local attached=false
--function AT.RefreshGatherLevel()
--    hide()
--    if attached or not (enabled() and GameTooltip and TooltipDataProcessor
--        and type(TooltipDataProcessor.AddTooltipPostCall)=="function"
--        and Enum and Enum.TooltipDataType) then return end
--    local types=Enum.TooltipDataType
--    -- AllTypes handles immediate invalidation when the tooltip changes to
--    -- an item/player etc. No scanning the world or minimap.
--    local all=TooltipDataProcessor.AllTypes
--    if all~=nil then
--        local ok=pcall(TooltipDataProcessor.AddTooltipPostCall,all,onTooltip)
--        if not ok then return end
--    else
--        if not integer(types.Object,0,128) then return end
--        if not pcall(TooltipDataProcessor.AddTooltipPostCall,types.Object,onTooltip) then return end
--        if integer(types.MinimapMouseover,0,128) then
--            pcall(TooltipDataProcessor.AddTooltipPostCall,types.MinimapMouseover,onTooltip)
--        end
--    end
--    attached=true
--    if GameTooltip.HookScript then
--        GameTooltip:HookScript("OnHide",hide)
--        pcall(GameTooltip.HookScript,GameTooltip,"OnTooltipCleared",hide)
--    end
--    if Minimap and Minimap.HookScript then Minimap:HookScript("OnLeave",hide) end
--    local b=ensureWidget()
--    if b then
--        local elapsed=0
--        b:SetScript("OnUpdate",function(_,dt)
--            elapsed=elapsed+dt
--            if elapsed<.15 then return end
--            elapsed=0
--            if not (enabled() and activeType and read(GameTooltip.IsShown,GameTooltip)==true) then hide();return end
--            local data=read(GameTooltip.GetTooltipData,GameTooltip)
--            if not data then hide();return end
--            paint(data,activeType)
--        end)
--    end
--end
--if CreateFrame then
--    local events=CreateFrame("Frame")
--    for _,event in ipairs({"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","SKILL_LINES_CHANGED","MINIMAP_UPDATE_TRACKING"}) do
--        pcall(events.RegisterEvent,events,event)
--    end
--    events:SetScript("OnEvent",function()
--        AT.RefreshGatherLevel()
--    end)
--end
+diff --git a/NQT/CityApproachProof.lua b/NQT/CityApproachProof.lua
+new file mode 100644
+--- /dev/null
++++ b/NQT/CityApproachProof.lua
+@@ -0,0 +1,269 @@
++-- SPDX-License-Identifier: GPL-3.0-or-later
++-- Read-only grounded-city approach proof. Display-only, no waypoint mutation
++-- or route/arrival authority.
++local _,AT=...
++local function ordinary(v)
++    return not issecretvalue or not issecretvalue(v)
++end
++local function finite(v)
++    return ordinary(v) and type(v)=="number" and v==v and math.abs(v)<math.huge
++end
++local function call(fn,...)
++    if type(fn)~="function" then return end
++    local ok,a,b,c,d=pcall(fn,...)
++    if not ok or not ordinary(a) or not ordinary(b) or not ordinary(c) or not ordinary(d) then return end
++    return a,b,c,d
++end
++local function field(t,k)
++    if ordinary(t) and type(t)=="table" then
++        local v=rawget(t,k)
++        if ordinary(v) then return v end
++    end
++end
++local function xy(v)
++    if not ordinary(v) or v==nil then return end
++    local a,b=call(function()return v:GetXY()end)
++    if finite(a) and finite(b) then return a,b end
++end
++local function pos(t,map,x,y)
++    local m,a,b=field(t,"map"),field(t,"x"),field(t,"y")
++    return finite(m) and finite(a) and finite(b) and m==map and a==x and b==y
++end
++local function supported()
++    local v,b=call(GetBuildInfo)
++    return v=="1.60.1" and (b=="71542" or b==71542 or b=="71619" or b==71619)
++end
++local function grounded()
++    local function off(fn,...)return call(fn,...)==false end
++    return off(IsIndoors) and off(IsInInstance) and off(IsSwimming) and off(IsFlying)
++        and off(UnitOnTaxi,"player") and off(UnitInVehicle,"player")
++        and off(UnitIsDeadOrGhost,"player") and off(IsFalling)
++        and call(UnitFactionGroup,"player")=="Alliance"
++end
++-- The exact 71542 and 71619 UiMapAssignment rows are byte-identical.
++-- Use this bound only after independent native round-trip agreement.
++local XMAX,YMAX,W,H=10238.31640625,2938.3627929688,1058.3332519532,705.7294921875
++local function staticUV(x,y)
++    return (YMAX-y)/W,(XMAX-x)/H
++end
++local function mapUV(maps,x,y)
++    local v=call(CreateVector2D,x,y)
++    if not v then return end
++    local m,p=call(maps.GetMapPosFromWorldPos,1,v,1457)
++    local u,w=xy(p)
++    if m~=1457 or not finite(u) or not finite(w) or u<0 or u>1 or w<0 or w>1 then return end
++    local a,b=staticUV(x,y)
++    if math.abs(u-a)>.000002 or math.abs(w-b)>.000002 then return end
++    return u,w
++end
++local function mapWorld(maps,v)
++    local world,point=call(maps.GetWorldPosFromMapPos,1457,v)
++    local x,y=xy(point)
++    if world==1 and finite(x) and finite(y) then return x,y end
++end
++local function body(maps)
++    if not supported() or not grounded() or call(maps.GetBestMapForUnit,"player")~=1457 then return end
++    local info=call(maps.GetMapInfo,1457)
++    if field(info,"mapID")~=1457 or field(info,"mapType")~=3 or field(info,"parentMapID")~=1414 then return end
++    local x,y,z,w=call(UnitPosition,"player")
++    if w~=1 or not finite(x) or not finite(y) or not finite(z) then return end
++    local pos=call(maps.GetPlayerMapPosition,1457,"player")
++    local u,v=xy(pos)
++    if not finite(u) or not finite(v) or u<=0 or u>=1 or v<=0 or v>=1 then return end
++    local a,b=mapWorld(maps,pos)
++    local U,V=mapUV(maps,x,y)
++    if not finite(a) or not finite(b) or not finite(U) or not finite(V)
++        or (a-x)^2+(b-y)^2>.20^2 or math.abs(U-u)>.000002 or math.abs(V-v)>.000002 then return end
++    return {x=x,y=y,z=z,u=u,v=v}
++end
++local function receipt(id,owner)
++    local graph,maps,settings,character=AT.CityApproachProofData,C_Map,AT.db,AT.char
++    local goal=graph and graph.anchors[id]
++    if not goal or not ordinary(owner) or type(owner)~="table" or not maps or not settings or not character
++        or settings.enabled==false or settings.showQuestRoute~=true
++        or field(owner,"name")~=goal.name or not pos(owner,1457,goal.x,goal.y) then return end
++    local read,confirmed,nav,selected=AT.GetTownServiceWaypoint,AT.GetConfirmedTownServiceNativeWaypoint,
++        AT.GetWalkingNavigationID,AT.GetSelectedUserWaypoint
++    local pinRead,pinHas=maps.GetUserWaypoint,maps.HasUserWaypoint
++    local poseRead,worldRead,mapRead,positionRead=UnitPosition,maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos,maps.GetPlayerMapPosition
++    local best,info,build,vec=maps.GetBestMapForUnit,maps.GetMapInfo,GetBuildInfo,CreateVector2D
++    local function current()
++        if not (AT.CityApproachProofData==graph and C_Map==maps and AT.db==settings and AT.char==character
++            and settings.enabled~=false and settings.showQuestRoute==true
++            and AT.GetTownServiceWaypoint==read and AT.GetConfirmedTownServiceNativeWaypoint==confirmed
++            and AT.GetWalkingNavigationID==nav and AT.GetSelectedUserWaypoint==selected
++            and maps.GetUserWaypoint==pinRead and maps.HasUserWaypoint==pinHas
++            and UnitPosition==poseRead and maps.GetWorldPosFromMapPos==worldRead and maps.GetMapPosFromWorldPos==mapRead
++            and maps.GetPlayerMapPosition==positionRead and maps.GetBestMapForUnit==best and maps.GetMapInfo==info
++            and GetBuildInfo==build and CreateVector2D==vec and supported() and grounded()) then return false end
++        if call(pinHas)~=true or not rawequal(call(read),owner) or not rawequal(call(confirmed),owner)
++            or field(owner,"name")~=goal.name or not pos(owner,1457,goal.x,goal.y) then return false end
++        local q,kind=call(nav)
++        if q~=-1 or kind~="waypoint" or not pos(call(selected),1457,goal.x,goal.y) then return false end
++        local p=call(pinRead)
++        local a,b=xy(field(p,"position"))
++        return field(p,"uiMapID")==1457 and finite(a) and finite(b) and a==goal.x and b==goal.y
++    end
++    if current() then return current,goal,graph,maps end
++end
++local function originNode(graph,pose)
++    local x,y=math.floor(pose.x/graph.step),math.floor(pose.y/graph.step)
++    local zlist=graph.surfaces[x..":"..y]
++    if not zlist then return end
++    local height,matches=nil,0
++    for _,z in ipairs(zlist) do
++        if math.abs(pose.z-z)<=1 then height,matches=z,matches+1 end
++    end
++    -- An unreadable or ambiguously close competing surface is never chosen
++    -- by XY alone, even if its alternative has no eligible route.
++    if matches~=1 then return end
++    local found
++    for i,row in ipairs(graph.nodes) do
++        if row[1]==x and row[2]==y and row[3]==height then
++            if found then return end
++            found=i
++        end
++    end
++    if not found then return end
++    -- The caller must additionally prove a centered or exact signed
++    -- centerline start; this lookup alone cannot authorize an edge.
++    return found
++end
++local function edgeCost(graph,a,b)
++    local x,y=graph.nodes[a],graph.nodes[b]
++    if not x or not y then return end
++    local dx,dy,dz=x[1]-y[1],x[2]-y[2],x[3]-y[3]
++    if math.abs(dx)+math.abs(dy)~=1 or math.abs(dz)>4 then return end
++    local reciprocal
++    for _,n in ipairs(y[5])do if n==a then reciprocal=true;break end end
++    if not reciprocal then return end
++    return math.sqrt(graph.step^2+dz^2)
++end
++local function route(graph,start,goal)
++    -- Small, bounded Dijkstra: edge weights include signed height changes;
++    -- heap is deliberately private to this invocation.
++    local distance,previous,heap={[start]=0},{},{{start,0}}
++    local function push(node,value)
++        local at=#heap+1
++        while at>1 do
++            local parent=math.floor(at/2)
++            if heap[parent][2]<=value then break end
++            heap[at]=heap[parent];at=parent
++        end
++        heap[at]={node,value}
++    end
++    local function pop()
++        local first,last=heap[1],table.remove(heap)
++        if #heap>0 then
++            local at=1
++            while at*2<=#heap do
++                local i=at*2
++                if i<#heap and heap[i+1][2]<heap[i][2] then i=i+1 end
++                if heap[i][2]>=last[2] then break end
++                heap[at]=heap[i];at=i
++            end
++            heap[at]=last
++        end
++        return first[1],first[2]
++    end
++    local visits=0
++    while #heap>0 do
++        local a,cost=pop()
++        if distance[a]==cost then
++            visits=visits+1
++            if visits>#graph.nodes then return end
++            if a==goal then
++                local chain={}
++                while a do table.insert(chain,1,a);a=previous[a] end
++                return chain,cost
++            end
++            for _,b in ipairs(graph.nodes[a][5]) do
++                local step=edgeCost(graph,a,b)
++                if step then
++                    local v=step+cost
++                    if not distance[b] or v<distance[b] then distance[b],previous[b]=v,a;push(b,v) end
++                end
++            end
++        end
++    end
++end
++-- A flat, signed centerline segment can also prove a moving body.
++-- No lateral connector is ever painted. The exact projected position
++-- starts the line; an arbitrary off-center body remains unsupported.
++local function projectedStart(graph,start,pose,target)
++    local a=graph.nodes[start]
++    local x,y=(a[1]+.5)*graph.step,(a[2]+.5)*graph.step
++    if (pose.x-x)^2+(pose.y-y)^2<=.65^2 then
++        local path,cost=route(graph,start,target)
++        return path,cost
++    end
++    local best,bestCost,point
++    for _,nextID in ipairs(a[5])do
++        local b=graph.nodes[nextID]
++        local cost=edgeCost(graph,start,nextID)
++        if cost and a[3]==b[3] and math.abs(pose.z-a[3])<=.25 then
++            local dx,dy=(b[1]-a[1])*graph.step,(b[2]-a[2])*graph.step
++            local t=((pose.x-x)*dx+(pose.y-y)*dy)/(graph.step^2)
++            local u,v=x+t*dx,y+t*dy
++            if t>0 and t<=.5 and (pose.x-u)^2+(pose.y-v)^2<=.15^2 then
++                for _,choice in ipairs({{start,t},{nextID,1-t}})do
++                    local path,yards=route(graph,choice[1],target)
++                    if path then
++                        local distance=yards+choice[2]*cost
++                        if not bestCost or distance<bestCost then
++                            best,bestCost,point=path,distance,{worldX=u,worldY=v,z=a[3],layer=a[4]}
++                        end
++                    end
++                end
++            end
++        end
++    end
++    return best,bestCost,point
++end
++-- A visual receipt never replaces the regular planner or its ownership.
++function AT.PlanVerifiedCityApproach(serviceID,owner)
++    if not finite(serviceID) then return nil,"unsupported service" end
++    local current,goal,graph,maps=receipt(serviceID,owner)
++    if not current then return nil,"no verified service owner" end
++    local p=body(maps)
++    if not p or not current() then return nil,"position or floor unavailable" end
++    local start=originNode(graph,p)
++    if not start then return nil,"no verified centered floor" end
++    local chain,yards,first=projectedStart(graph,start,p,goal.node)
++    if not chain or not current() then return nil,"no verified approach path" end
++    local points={}
++    if first then
++        local u,v=mapUV(maps,first.worldX,first.worldY)
++        if not finite(u) or not finite(v) then return nil,"projection unavailable" end
++        first.map,first.x,first.y=1457,u,v
++        points[1]=first
++    end
++    for _,id in ipairs(chain)do
++        local r=graph.nodes[id]
++        local x,y=(r[1]+.5)*graph.step,(r[2]+.5)*graph.step
++        local u,v=mapUV(maps,x,y)
++        if not finite(u) or not finite(v) then return nil,"projection unavailable" end
++        points[#points+1]={map=1457,x=u,y=v,worldX=x,worldY=y,z=r[3],layer=r[4]}
++    end
++    local function stillCurrent()
++        local q=body(maps)
++        return q~=nil and current() and (q.x-p.x)^2+(q.y-p.y)^2<=.20^2 and math.abs(q.z-p.z)<=.25
++    end
++    if not stillCurrent() then return nil,"owner or floor changed" end
++    return {points=points,yards=yards,origin={map=1457,x=p.u,y=p.v},width=W,height=H,serviceID=serviceID,status="approach_only",quality=goal.quality,
++        navVersion=graph.version,arrivalAllowed=false,finalConnectorVerified=false,current=stillCurrent}
++end
++
++-- Match the actual service owner, not a manually coincident pin.
++function AT.MatchCityApproachOwner(owner)
++    local graph=AT.CityApproachProofData
++    if not graph or not ordinary(owner) or type(owner)~="table" then return end
++    for id,a in pairs(graph.anchors) do
++        if field(owner,"name")==a.name and pos(owner,1457,a.x,a.y) then return id end
++    end
++end
++-- A catalog position is not an interaction floor. This guard remains
++-- independent of whether an approach is currently visible or solvable.
++function AT.IsCityApproachArrivalUnverified(owner)
++    return AT.MatchCityApproachOwner(owner)~=nil
++end
+diff --git a/NQT/CityApproachProofData.lua b/NQT/CityApproachProofData.lua
+new file mode 100644
+--- /dev/null
++++ b/NQT/CityApproachProofData.lua
+@@ -0,0 +1,2534 @@
++-- SPDX-License-Identifier: GPL-3.0-or-later
++-- Original conservative component derived from attributed SPF source c5f657d7f5b91d584e92b58371e7212191bb08ce.
++-- Unnumbered source candidate, exact current city approaches only.
++local _, AT=...
++AT.CityApproachProofData={
++map=1457,world=1,step=1600/201,version="city-dry-centered-v2",
++nodes={
++{1235,267,1330,0,{3,209}},
++{1236,266,1330,0,{3,4}},
++{1236,267,1330,0,{1,2,5,220}},
++{1237,266,1330,0,{2,5,7}},
++{1237,267,1328,0,{3,4,8,236}},
++{1238,265,1330,0,{7}},
++{1238,266,1330,0,{4,6,8,9}},
++{1238,267,1330,0,{5,7,10,253}},
++{1239,266,1330,0,{7,10,11}},
++{1239,267,1328,0,{8,9,12,264}},
++{1240,266,1330,0,{9,12,14}},
++{1240,267,1328,0,{10,11,15,272}},
++{1241,265,1330,0,{14}},
++{1241,266,1330,0,{11,13,15}},
++{1241,267,1330,0,{12,14,16,278}},
++{1242,267,1330,0,{15,17,286}},
++{1243,267,1330,0,{16,18,288}},
++{1244,267,1330,0,{17,298}},
++{1245,254,1346,0,{20,25}},
++{1245,255,1344,0,{19,26}},
++{1245,258,1336,0,{22,29}},
++{1245,259,1332,0,{21,30}},
++{1246,252,1346,0,{24,34}},
++{1246,253,1346,0,{23,25}},
++{1246,254,1344,0,{19,24,26}},
++{1246,255,1342,0,{20,25,27,35}},
++{1246,256,1338,0,{26,28,36}},
++{1246,257,1336,0,{27,29,37}},
++{1246,258,1334,0,{21,28,30,38}},
++{1246,259,1332,0,{22,29,39}},
++{1247,249,1348,0,{32,43}},
++{1247,250,1346,0,{31,33}},
++{1247,251,1344,0,{32,34,44}},
++{1247,252,1344,0,{23,33,45}},
++{1247,255,1338,0,{26,36,46}},
++{1247,256,1336,0,{27,35,37,47}},
++{1247,257,1334,0,{28,36,38,48}},
++{1247,258,1332,0,{29,37,39,49}},
++{1247,259,1330,0,{30,38,40,50}},
++{1247,260,1330,0,{39,51}},
++{1247,266,1330,0,{42,57}},
++{1247,267,1330,0,{41,58,359}},
++{1248,249,1348,0,{31,59}},
++{1248,251,1342,0,{33,45}},
++{1248,252,1340,0,{34,44}},
++{1248,255,1336,0,{35,47,60}},
++{1248,256,1334,0,{36,46,48,61}},
++{1248,257,1334,0,{37,47,49,62}},
++{1248,258,1332,0,{38,48,50,63}},
++{1248,259,1330,0,{39,49,51,64}},
++{1248,260,1328,0,{40,50,52,65}},
++{1248,261,1328,0,{51,53,66}},
++{1248,262,1330,0,{52,54,67}},
++{1248,263,1330,0,{53,55,68}},
++{1248,264,1330,0,{54,56,69}},
++{1248,265,1330,0,{55,57,70}},
++{1248,266,1330,0,{41,56,58,71}},
++{1248,267,1330,0,{42,57,72,383}},
++{1249,249,1352,0,{43}},
++{1249,255,1334,0,{46,61,73}},
++{1249,256,1332,0,{47,60,62,74}},
++{1249,257,1330,0,{48,61,63,75}},
++{1249,258,1330,0,{49,62,64,76}},
++{1249,259,1330,0,{50,63,65,77}},
++{1249,260,1328,0,{51,64,66,78}},
++{1249,261,1328,0,{52,65,67,79}},
++{1249,262,1328,0,{53,66,68}},
++{1249,263,1328,0,{54,67,69,80}},
++{1249,264,1328,0,{55,68,70,81}},
++{1249,265,1328,0,{56,69,71,82}},
++{1249,266,1328,0,{57,70,72,83}},
++{1249,267,1328,0,{58,71,84,405}},
++{1250,255,1332,0,{60,74,85}},
++{1250,256,1332,0,{61,73,75,86}},
++{1250,257,1330,0,{62,74,76,87}},
++{1250,258,1330,0,{63,75,77,88}},
++{1250,259,1328,0,{64,76,78,89}},
++{1250,260,1328,0,{65,77,79,90}},
++{1250,261,1328,0,{66,78,91}},
++{1250,263,1328,0,{68,81,92}},
++{1250,264,1328,0,{69,80,82,93}},
++{1250,265,1328,0,{70,81,83,94}},
++{1250,266,1328,0,{71,82,84,95}},
++{1250,267,1328,0,{72,83,96,457}},
++{1251,255,1330,0,{73,86,97}},
++{1251,256,1330,0,{74,85,87,98}},
++{1251,257,1330,0,{75,86,88,99}},
++{1251,258,1328,0,{76,87,89,100}},
++{1251,259,1328,0,{77,88,90,101}},
++{1251,260,1328,0,{78,89,91,102}},
++{1251,261,1328,0,{79,90,103}},
++{1251,263,1328,0,{80,93,105}},
++{1251,264,1328,0,{81,92,94,106}},
++{1251,265,1328,0,{82,93,95,107}},
++{1251,266,1328,0,{83,94,96,108}},
++{1251,267,1328,0,{84,95,109,498}},
++{1252,255,1330,0,{85,98,110}},
++{1252,256,1330,0,{86,97,99,111}},
++{1252,257,1328,0,{87,98,100,112}},
++{1252,258,1328,0,{88,99,101,113}},
++{1252,259,1328,0,{89,100,102}},
++{1252,260,1328,0,{90,101,103}},
++{1252,261,1330,0,{91,102,104}},
++{1252,262,1330,0,{103,105}},
++{1252,263,1330,0,{92,104,106}},
++{1252,264,1330,0,{93,105,107,114}},
++{1252,265,1330,0,{94,106,108,115}},
++{1252,266,1328,0,{95,107,109,116}},
++{1252,267,1328,0,{96,108,117,521}},
++{1253,255,1330,0,{97,111,121}},
++{1253,256,1328,0,{98,110,112,122}},
++{1253,257,1328,0,{99,111,113,123}},
++{1253,258,1328,0,{100,112}},
++{1253,264,1330,0,{106,115}},
++{1253,265,1330,0,{107,114,116,124}},
++{1253,266,1330,0,{108,115,117,125}},
++{1253,267,1330,0,{109,116,126,548}},
++{1254,252,1328,1,{119}},
++{1254,253,1329,1,{118,120}},
++{1254,254,1328,0,{119,121}},
++{1254,255,1330,0,{110,120,122,127}},
++{1254,256,1328,0,{111,121,123,128}},
++{1254,257,1330,0,{112,122,129}},
++{1254,265,1330,0,{115,125}},
++{1254,266,1330,0,{116,124,126,130}},
++{1254,267,1330,0,{117,125,131,574}},
++{1255,255,1332,0,{121,128}},
++{1255,256,1332,0,{122,127,129}},
++{1255,257,1330,0,{123,128}},
++{1255,266,1330,0,{125,131,132}},
++{1255,267,1330,0,{126,130,133,595}},
++{1256,266,1330,0,{130,133,134}},
++{1256,267,1330,0,{131,132}},
++{1257,266,1330,0,{132,136}},
++{1258,265,1332,0,{136,137}},
++{1258,266,1330,0,{134,135,138}},
++{1259,265,1332,0,{135,138,142}},
++{1259,266,1332,0,{136,137,139,143}},
++{1259,267,1332,0,{138,144}},
++{1260,263,1334,0,{141,145}},
++{1260,264,1332,0,{140,142,146}},
++{1260,265,1330,0,{137,141,143}},
++{1260,266,1330,0,{138,142,144,147}},
++{1260,267,1330,0,{139,143,148,646}},
++{1261,263,1336,0,{140,146,149}},
++{1261,264,1334,0,{141,145}},
++{1261,266,1330,0,{143,148,150}},
++{1261,267,1330,0,{144,147,151,659}},
++{1262,263,1338,0,{145,152}},
++{1262,266,1330,0,{147,151,153}},
++{1262,267,1332,0,{148,150,671}},
++{1263,263,1336,0,{149}},
++{1263,266,1332,0,{150,154}},
++{1264,266,1332,0,{153,155,158}},
++{1264,267,1332,0,{154,159,699}},
++{1265,264,1338,0,{157}},
++{1265,265,1334,0,{156,158}},
++{1265,266,1334,0,{154,157,159}},
++{1265,267,1334,0,{155,158,160,719}},
++{1266,267,1338,0,{159,744}},
++{1228,268,1336,0,{162,164}},
++{1228,269,1334,0,{161,163,165}},
++{1228,270,1332,0,{162,166}},
++{1229,268,1334,0,{161,165,167}},
++{1229,269,1332,0,{162,164,166,168}},
++{1229,270,1330,0,{163,165,169}},
++{1230,268,1332,0,{164,168,172}},
++{1230,269,1330,0,{165,167,169,173}},
++{1230,270,1328,0,{166,168,170,174}},
++{1230,271,1328,0,{169,171,175}},
++{1230,272,1330,0,{170,176}},
++{1231,268,1330,0,{167,173}},
++{1231,269,1328,0,{168,172,174,181}},
++{1231,270,1328,0,{169,173,175}},
++{1231,271,1328,0,{170,174,176,182}},
++{1231,272,1328,0,{171,175,177,183}},
++{1231,273,1330,0,{176,178,184}},
++{1231,274,1330,0,{177,179,185}},
++{1231,275,1330,0,{178,186}},
++{1231,287,1328,0,{188}},
++{1232,269,1328,0,{173,190}},
++{1232,271,1326,0,{175,183}},
++{1232,272,1326,0,{176,182,184}},
++{1232,273,1328,0,{177,183,185}},
++{1232,274,1328,0,{178,184,186}},
++{1232,275,1328,0,{179,185}},
++{1232,286,1328,0,{188,194}},
++{1232,287,1326,0,{180,187,189,195}},
++{1232,288,1324,0,{188,196}},
++{1233,269,1326,0,{181,198}},
++{1233,276,1328,0,{192,201}},
++{1233,277,1328,0,{191,193,202}},
++{1233,278,1328,0,{192,203}},
++{1233,286,1328,0,{187,195,205}},
++{1233,287,1326,0,{188,194,196,206}},
++{1233,288,1322,0,{189,195,197,207}},
++{1233,289,1320,0,{196,208}},
++{1234,269,1326,0,{190,199,210}},
++{1234,270,1324,0,{198,200,211}},
++{1234,271,1328,0,{199,212}},
++{1234,276,1328,0,{191,202}},
++{1234,277,1328,0,{192,201,203,213}},
++{1234,278,1328,0,{193,202,204,214}},
++{1234,279,1328,0,{203,215}},
++{1234,286,1328,0,{194,206,216}},
++{1234,287,1326,0,{195,205,207}},
++{1234,288,1322,0,{196,206,208,217}},
++{1234,289,1318,0,{197,207,218}},
++{1235,268,1326,0,{1,210,220}},
++{1235,269,1326,0,{198,209,211,221}},
++{1235,270,1326,0,{199,210,212,222}},
++{1235,271,1328,0,{200,211,223}},
++{1235,277,1328,0,{202,214,227}},
++{1235,278,1328,0,{203,213,215,228}},
++{1235,279,1328,0,{204,214}},
++{1235,286,1328,0,{205,232}},
++{1235,288,1322,0,{207,218,234}},
++{1235,289,1318,0,{208,217,219,235}},
++{1235,290,1318,0,{218}},
++{1236,268,1328,0,{3,209,221,236}},
++{1236,269,1326,0,{210,220,222,237}},
++{1236,270,1326,0,{211,221,223,238}},
++{1236,271,1328,0,{212,222,239}},
++{1236,274,1330,0,{225}},
++{1236,275,1330,0,{224,226}},
++{1236,276,1328,0,{225,227,240}},
++{1236,277,1328,0,{213,226,228,241}},
++{1236,278,1328,0,{214,227,242}},
++{1236,280,1328,0,{230,244}},
++{1236,281,1330,0,{229,231,245}},
++{1236,282,1328,0,{230,246}},
++{1236,286,1328,0,{216,233,250}},
++{1236,287,1324,0,{232,234,251}},
++{1236,288,1322,0,{217,233,235,252}},
++{1236,289,1320,0,{218,234}},
++{1237,268,1328,0,{5,220,237,253}},
++{1237,269,1328,0,{221,236,238,254}},
++{1237,270,1326,0,{222,237,239,255}},
++{1237,271,1328,0,{223,238,256}},
++{1237,276,1328,0,{226,241,257}},
++{1237,277,1328,0,{227,240,242,258}},
++{1237,278,1328,0,{228,241,243,259}},
++{1237,279,1328,0,{242,244,260}},
++{1237,280,1328,0,{229,243,245}},
++{1237,281,1330,0,{230,244,246}},
++{1237,282,1328,0,{231,245,247}},
++{1237,283,1328,0,{246,248}},
++{1237,284,1328,0,{247,249}},
++{1237,285,1328,0,{248,250}},
++{1237,286,1328,0,{232,249,251,261}},
++{1237,287,1326,0,{233,250,252,262}},
++{1237,288,1322,0,{234,251,263}},
++{1238,268,1328,0,{8,236,254,264}},
++{1238,269,1328,0,{237,253,255,265}},
++{1238,270,1328,0,{238,254,256,266}},
++{1238,271,1328,0,{239,255,267}},
++{1238,276,1328,0,{240,258,268}},
++{1238,277,1328,0,{241,257,259,269}},
++{1238,278,1328,0,{242,258,260}},
++{1238,279,1328,0,{243,259}},
++{1238,286,1328,0,{250,262,271}},
++{1238,287,1326,0,{251,261,263}},
++{1238,288,1324,0,{252,262}},
++{1239,268,1328,0,{10,253,265,272}},
++{1239,269,1328,0,{254,264,266,273}},
++{1239,270,1328,0,{255,265,267}},
++{1239,271,1328,0,{256,266}},
++{1239,276,1328,0,{257,269,274}},
++{1239,277,1328,0,{258,268,275}},
++{1239,285,1330,0,{271}},
++{1239,286,1330,0,{261,270,277}},
++{1240,268,1328,0,{12,264,273,278}},
++{1240,269,1328,0,{265,272,279}},
++{1240,276,1328,0,{268,275}},
++{1240,277,1328,0,{269,274,280}},
++{1240,279,1328,0,{282}},
++{1240,286,1332,0,{271,285}},
++{1241,268,1330,0,{15,272,279,286}},
++{1241,269,1330,0,{273,278,287}},
++{1241,277,1328,0,{275,281}},
++{1241,278,1328,0,{280,282}},
++{1241,279,1328,0,{276,281,283}},
++{1241,280,1328,0,{282,284}},
++{1241,281,1330,0,{283}},
++{1241,286,1336,0,{277}},
++{1242,268,1330,0,{16,278,287,288}},
++{1242,269,1330,0,{279,286,289}},
++{1243,268,1330,0,{17,286,289,298}},
++{1243,269,1332,0,{287,288,290,299}},
++{1243,270,1332,0,{289,300}},
++{1243,276,1328,0,{292,303}},
++{1243,277,1330,0,{291,293,304}},
++{1243,278,1330,0,{292,294,305}},
++{1243,279,1330,0,{293,295,306}},
++{1243,280,1330,0,{294,296,307}},
++{1243,281,1330,0,{295,297,308}},
++{1243,282,1330,0,{296,309}},
++{1244,268,1330,0,{18,288,299,314}},
++{1244,269,1330,0,{289,298,300,315}},
++{1244,270,1330,0,{290,299,316}},
++{1244,272,1330,0,{302,318}},
++{1244,273,1330,0,{301,319}},
++{1244,276,1328,0,{291,304}},
++{1244,277,1330,0,{292,303,305,320}},
++{1244,278,1330,0,{293,304,306,321}},
++{1244,279,1330,0,{294,305,307,322}},
++{1244,280,1330,0,{295,306,308,323}},
++{1244,281,1330,0,{296,307,309,324}},
++{1244,282,1330,0,{297,308,325}},
++{1244,292,1332,0,{329}},
++{1244,314,1318,0,{330}},
++{1244,316,1316,0,{332}},
++{1244,318,1316,0,{334}},
++{1245,268,1330,0,{298,315}},
++{1245,269,1330,0,{299,314,316,336}},
++{1245,270,1330,0,{300,315,317,337}},
++{1245,271,1330,0,{316,318,338}},
++{1245,272,1330,0,{301,317,319}},
++{1245,273,1330,0,{302,318}},
++{1245,277,1330,0,{304,321,341}},
++{1245,278,1330,0,{305,320,322,342}},
++{1245,279,1330,0,{306,321,323,343}},
++{1245,280,1330,0,{307,322,324,344}},
++{1245,281,1330,0,{308,323,325,345}},
++{1245,282,1330,0,{309,324,326,346}},
++{1245,283,1332,0,{325,327,347}},
++{1245,284,1332,0,{326,348}},
++{1245,291,1332,0,{329}},
++{1245,292,1332,0,{310,328,349}},
++{1245,314,1318,0,{311,331,353}},
++{1245,315,1318,0,{330,332,354}},
++{1245,316,1318,0,{312,331,333}},
++{1245,317,1318,0,{332,334,355}},
++{1245,318,1316,0,{313,333,335,356}},
++{1245,319,1316,0,{334,357}},
++{1246,269,1330,0,{315,337,360}},
++{1246,270,1330,0,{316,336,338,361}},
++{1246,271,1330,0,{317,337,362}},
++{1246,274,1328,0,{340}},
++{1246,275,1328,0,{339,363}},
++{1246,277,1328,0,{320,342,365}},
++{1246,278,1330,0,{321,341,343,366}},
++{1246,279,1330,0,{322,342,344,367}},
++{1246,280,1330,0,{323,343,345,368}},
++{1246,281,1330,0,{324,344,346,369}},
++{1246,282,1332,0,{325,345,347,370}},
++{1246,283,1332,0,{326,346,348,371}},
++{1246,284,1332,0,{327,347,372}},
++{1246,292,1332,0,{329,350}},
++{1246,293,1332,0,{349,351}},
++{1246,294,1332,0,{350,375}},
++{1246,313,1316,0,{353,376}},
++{1246,314,1318,0,{330,352,354}},
++{1246,315,1318,0,{331,353}},
++{1246,317,1318,0,{333,356}},
++{1246,318,1318,0,{334,355,357,377}},
++{1246,319,1318,0,{335,356,358}},
++{1246,320,1316,0,{357,378}},
++{1247,268,1330,0,{42,360,383}},
++{1247,269,1330,0,{336,359,361,384}},
++{1247,270,1330,0,{337,360,362,385}},
++{1247,271,1330,0,{338,361,386}},
++{1247,275,1328,0,{340,364,387}},
++{1247,276,1328,0,{363,365,388}},
++{1247,277,1328,0,{341,364,366,389}},
++{1247,278,1330,0,{342,365,367,390}},
++{1247,279,1330,0,{343,366,368,391}},
++{1247,280,1332,0,{344,367,369,392}},
++{1247,281,1332,0,{345,368,370,393}},
++{1247,282,1334,0,{346,369,371,394}},
++{1247,283,1334,0,{347,370,372}},
++{1247,284,1334,0,{348,371}},
++{1247,287,1342,0,{374}},
++{1247,288,1340,0,{373,396}},
++{1247,294,1332,0,{351,398}},
++{1247,313,1318,0,{352,400}},
++{1247,318,1320,0,{356}},
++{1247,320,1316,0,{358,401}},
++{1247,324,1314,0,{380}},
++{1247,325,1316,0,{379,381,402}},
++{1247,326,1316,0,{380,382,403}},
++{1247,327,1316,0,{381,404}},
++{1248,268,1330,0,{58,359,384,405}},
++{1248,269,1328,0,{360,383,385,406}},
++{1248,270,1328,0,{361,384,386,407}},
++{1248,271,1328,0,{362,385,408}},
++{1248,275,1328,0,{363,388,412}},
++{1248,276,1328,0,{364,387,389,413}},
++{1248,277,1328,0,{365,388,390,414}},
++{1248,278,1330,0,{366,389,391,415}},
++{1248,279,1330,0,{367,390,392,416}},
++{1248,280,1332,0,{368,391,393,417}},
++{1248,281,1334,0,{369,392,394,418}},
++{1248,282,1334,0,{370,393,419}},
++{1248,286,1342,0,{420}},
++{1248,288,1340,0,{374,397,421}},
++{1248,289,1338,0,{396,422}},
++{1248,294,1332,0,{375,427}},
++{1248,312,1318,0,{400,445}},
++{1248,313,1318,0,{376,399}},
++{1248,320,1318,0,{378,446}},
++{1248,325,1316,0,{380,403,451}},
++{1248,326,1316,0,{381,402,404,452}},
++{1248,327,1316,0,{382,403,453}},
++{1249,268,1328,0,{72,383,406,457}},
++{1249,269,1328,0,{384,405,407,458}},
++{1249,270,1328,0,{385,406,408,459}},
++{1249,271,1328,0,{386,407,409,460}},
++{1249,272,1328,0,{408,410,461}},
++{1249,273,1328,0,{409,411,462}},
++{1249,274,1328,0,{410,412,463}},
++{1249,275,1328,0,{387,411,413,464}},
++{1249,276,1328,0,{388,412,414,465}},
++{1249,277,1330,0,{389,413,415,466}},
++{1249,278,1330,0,{390,414,416,467}},
++{1249,279,1330,0,{391,415,417,468}},
++{1249,280,1332,0,{392,416,418,469}},
++{1249,281,1334,0,{393,417,419,470}},
++{1249,282,1336,0,{394,418,471}},
++{1249,286,1342,0,{395,475}},
++{1249,288,1340,0,{396,422}},
++{1249,289,1336,0,{397,421,423,476}},
++{1249,290,1336,0,{422,424,477}},
++{1249,291,1336,0,{423,425,478}},
++{1249,292,1334,0,{424,426,479}},
++{1249,293,1332,0,{425,427,480}},
++{1249,294,1332,0,{398,426,428,481}},
++{1249,295,1332,0,{427,429,482}},
++{1249,296,1330,0,{428,430,483}},
++{1249,297,1330,0,{429,431,484}},
++{1249,298,1330,0,{430,432,485}},
++{1249,299,1330,0,{431,433,486}},
++{1249,300,1330,0,{432,434,487}},
++{1249,301,1328,0,{433,435,488}},
++{1249,302,1328,0,{434,436,489}},
++{1249,303,1328,0,{435,437,490}},
++{1249,304,1326,0,{436,438,491}},
++{1249,305,1326,0,{437,439}},
++{1249,306,1324,0,{438,440}},
++{1249,307,1322,0,{439,441}},
++{1249,308,1322,0,{440,442}},
++{1249,309,1320,0,{441,443}},
++{1249,310,1318,0,{442,444}},
++{1249,311,1316,0,{443,445}},
++{1249,312,1318,0,{399,444,492}},
++{1249,320,1318,0,{401,447,494}},
++{1249,321,1316,0,{446,448}},
++{1249,322,1318,0,{447,449}},
++{1249,323,1318,0,{448,450}},
++{1249,324,1316,0,{449,451}},
++{1249,325,1316,0,{402,450,452,495}},
++{1249,326,1318,0,{403,451,453}},
++{1249,327,1316,0,{404,452,454,496}},
++{1249,328,1318,0,{453,455,497}},
++{1249,329,1318,0,{454,456}},
++{1249,330,1318,0,{455}},
++{1250,268,1328,0,{84,405,458,498}},
++{1250,269,1328,0,{406,457,459,499}},
++{1250,270,1328,0,{407,458,460,500}},
++{1250,271,1328,0,{408,459,461,501}},
++{1250,272,1328,0,{409,460,462,502}},
++{1250,273,1328,0,{410,461,463,503}},
++{1250,274,1328,0,{411,462,464}},
++{1250,275,1328,0,{412,463,465,504}},
++{1250,276,1328,0,{413,464,466,505}},
++{1250,277,1330,0,{414,465,467,506}},
++{1250,278,1330,0,{415,466,468,507}},
++{1250,279,1330,0,{416,467,469,508}},
++{1250,280,1332,0,{417,468,470,509}},
++{1250,281,1334,0,{418,469,471,510}},
++{1250,282,1336,0,{419,470,472,511}},
++{1250,283,1336,0,{471,473}},
++{1250,284,1338,0,{472,474}},
++{1250,285,1342,0,{473,475}},
++{1250,286,1342,0,{420,474,512}},
++{1250,289,1336,0,{422,477,513}},
++{1250,290,1336,0,{423,476,478}},
++{1250,291,1336,0,{424,477,479}},
++{1250,292,1334,0,{425,478,480}},
++{1250,293,1332,0,{426,479,481}},
++{1250,294,1332,0,{427,480,482,514}},
++{1250,295,1332,0,{428,481,483}},
++{1250,296,1332,0,{429,482,484}},
++{1250,297,1330,0,{430,483,485}},
++{1250,298,1330,0,{431,484,486}},
++{1250,299,1330,0,{432,485,487}},
++{1250,300,1330,0,{433,486,488}},
++{1250,301,1330,0,{434,487,489}},
++{1250,302,1328,0,{435,488,490}},
++{1250,303,1328,0,{436,489,491}},
++{1250,304,1326,0,{437,490}},
++{1250,312,1316,0,{445,493,515}},
++{1250,313,1318,0,{492,516}},
++{1250,320,1316,0,{446,519}},
++{1250,325,1318,0,{451}},
++{1250,327,1316,0,{453,497}},
++{1250,328,1318,0,{454,496,520}},
++{1251,268,1328,0,{96,457,499,521}},
++{1251,269,1328,0,{458,498,500,522}},
++{1251,270,1328,0,{459,499,501,523}},
++{1251,271,1328,0,{460,500,502,524}},
++{1251,272,1328,0,{461,501,503}},
++{1251,273,1328,0,{462,502}},
++{1251,275,1328,0,{464,505,525}},
++{1251,276,1328,0,{465,504,506,526}},
++{1251,277,1330,0,{466,505,507,527}},
++{1251,278,1330,0,{467,506,508,528}},
++{1251,279,1332,0,{468,507,509,529}},
++{1251,280,1332,0,{469,508,510,530}},
++{1251,281,1334,0,{470,509,511,531}},
++{1251,282,1334,0,{471,510,532}},
++{1251,286,1342,0,{475}},
++{1251,289,1336,0,{476,534}},
++{1251,294,1332,0,{481,535}},
++{1251,312,1316,0,{492,516}},
++{1251,313,1316,0,{493,515,517,536}},
++{1251,314,1318,0,{516,518,537}},
++{1251,315,1320,0,{517,538}},
++{1251,320,1316,0,{494,542}},
++{1251,328,1316,0,{497,544}},
++{1252,268,1328,0,{109,498,522,548}},
++{1252,269,1328,0,{499,521,523,549}},
++{1252,270,1328,0,{500,522,524,550}},
++{1252,271,1328,0,{501,523,551}},
++{1252,275,1328,0,{504,526,552}},
++{1252,276,1330,0,{505,525,527,553}},
++{1252,277,1330,0,{506,526,528,554}},
++{1252,278,1330,0,{507,527,529,555}},
++{1252,279,1330,0,{508,528,530,556}},
++{1252,280,1332,0,{509,529,531,557}},
++{1252,281,1334,0,{510,530,532,558}},
++{1252,282,1334,0,{511,531,533,559}},
++{1252,283,1336,0,{532,560}},
++{1252,289,1336,0,{513}},
++{1252,294,1332,0,{514,563}},
++{1252,313,1316,0,{516,537}},
++{1252,314,1316,0,{517,536,538,564}},
++{1252,315,1318,0,{518,537,539,565}},
++{1252,316,1320,0,{538,566}},
++{1252,318,1318,0,{541,567}},
++{1252,319,1316,0,{540,542,568}},
++{1252,320,1316,0,{519,541}},
++{1252,327,1316,0,{544,569}},
++{1252,328,1316,0,{520,543,545,570}},
++{1252,329,1318,0,{544,546,571}},
++{1252,330,1316,0,{545,547,572}},
++{1252,331,1316,0,{546,573}},
++{1253,268,1328,0,{117,521,549,574}},
++{1253,269,1328,0,{522,548,550,575}},
++{1253,270,1328,0,{523,549,551,576}},
++{1253,271,1330,0,{524,550,577}},
++{1253,275,1328,0,{525,553,578}},
++{1253,276,1328,0,{526,552,554,579}},
++{1253,277,1330,0,{527,553,555,580}},
++{1253,278,1330,0,{528,554,556,581}},
++{1253,279,1330,0,{529,555,557,582}},
++{1253,280,1332,0,{530,556,558,583}},
++{1253,281,1332,0,{531,557,559,584}},
++{1253,282,1334,0,{532,558,560,585}},
++{1253,283,1334,0,{533,559,561,586}},
++{1253,284,1334,0,{560}},
++{1253,293,1332,0,{563}},
++{1253,294,1332,0,{535,562}},
++{1253,314,1316,0,{537,565}},
++{1253,315,1316,0,{538,564,566,587}},
++{1253,316,1318,0,{539,565,588}},
++{1253,318,1318,0,{540,568,590}},
++{1253,319,1316,0,{541,567}},
++{1253,327,1316,0,{543,570}},
++{1253,328,1316,0,{544,569,571,591}},
++{1253,329,1318,0,{545,570,572,592}},
++{1253,330,1318,0,{546,571,573,593}},
++{1253,331,1318,0,{547,572,594}},
++{1254,268,1328,0,{126,548,575,595}},
++{1254,269,1328,0,{549,574,576,596}},
++{1254,270,1328,0,{550,575,577,597}},
++{1254,271,1328,0,{551,576,598}},
++{1254,275,1328,0,{552,579,602}},
++{1254,276,1328,0,{553,578,580,603}},
++{1254,277,1330,0,{554,579,581,604}},
++{1254,278,1330,0,{555,580,582,605}},
++{1254,279,1330,0,{556,581,583,606}},
++{1254,280,1330,0,{557,582,584,607}},
++{1254,281,1332,0,{558,583,585,608}},
++{1254,282,1332,0,{559,584,586,609}},
++{1254,283,1332,0,{560,585,610}},
++{1254,315,1316,0,{565,588}},
++{1254,316,1318,0,{566,587,589,611}},
++{1254,317,1316,0,{588,590}},
++{1254,318,1316,0,{567,589}},
++{1254,328,1316,0,{570,592}},
++{1254,329,1318,0,{571,591,593}},
++{1254,330,1318,0,{572,592,594,612}},
++{1254,331,1318,0,{573,593,613}},
++{1255,268,1330,0,{131,574,596}},
++{1255,269,1330,0,{575,595,597}},
++{1255,270,1330,0,{576,596,598}},
++{1255,271,1328,0,{577,597,599,614}},
++{1255,272,1328,0,{598,600,615}},
++{1255,273,1328,0,{599,601,616}},
++{1255,274,1328,0,{600,602,617}},
++{1255,275,1328,0,{578,601,603,618}},
++{1255,276,1328,0,{579,602,604,619}},
++{1255,277,1330,0,{580,603,605,620}},
++{1255,278,1330,0,{581,604,606,621}},
++{1255,279,1330,0,{582,605,607,622}},
++{1255,280,1330,0,{583,606,608,623}},
++{1255,281,1330,0,{584,607,609,624}},
++{1255,282,1330,0,{585,608,610,625}},
++{1255,283,1332,0,{586,609}},
++{1255,316,1316,0,{588}},
++{1255,330,1316,0,{593,613}},
++{1255,331,1316,0,{594,612}},
++{1256,271,1330,0,{598,615,626}},
++{1256,272,1328,0,{599,614,616,627}},
++{1256,273,1328,0,{600,615,617,628}},
++{1256,274,1328,0,{601,616,618}},
++{1256,275,1328,0,{602,617,619}},
++{1256,276,1328,0,{603,618,620,629}},
++{1256,277,1330,0,{604,619,621,630}},
++{1256,278,1330,0,{605,620,622,631}},
++{1256,279,1330,0,{606,621,623,632}},
++{1256,280,1330,0,{607,622,624}},
++{1256,281,1330,0,{608,623,625}},
++{1256,282,1330,0,{609,624}},
++{1257,271,1330,0,{614,627,635}},
++{1257,272,1328,0,{615,626,628,636}},
++{1257,273,1330,0,{616,627,637}},
++{1257,276,1328,0,{619,630}},
++{1257,277,1328,0,{620,629,631}},
++{1257,278,1330,0,{621,630,632}},
++{1257,279,1330,0,{622,631}},
++{1257,291,1318,0,{634,639}},
++{1257,292,1318,0,{633}},
++{1258,271,1328,0,{626,636,641}},
++{1258,272,1328,0,{627,635,637,642}},
++{1258,273,1328,0,{628,636,643}},
++{1258,290,1320,0,{639,644}},
++{1258,291,1316,0,{633,638,645}},
++{1259,270,1330,0,{641,648}},
++{1259,271,1328,0,{635,640,642,649}},
++{1259,272,1328,0,{636,641,643,650}},
++{1259,273,1328,0,{637,642,651}},
++{1259,290,1320,0,{638,645,657}},
++{1259,291,1316,0,{639,644,658}},
++{1260,268,1330,0,{144,647,659}},
++{1260,269,1330,0,{646,648,660}},
++{1260,270,1328,0,{640,647,649,661}},
++{1260,271,1328,0,{641,648,650,662}},
++{1260,272,1328,0,{642,649,651,663}},
++{1260,273,1328,0,{643,650,652}},
++{1260,274,1328,0,{651,653}},
++{1260,275,1328,0,{652}},
++{1260,286,1332,0,{655,665}},
++{1260,287,1330,0,{654,666}},
++{1260,289,1324,0,{657,668}},
++{1260,290,1322,0,{644,656,658,669}},
++{1260,291,1318,0,{645,657,670}},
++{1261,268,1330,0,{148,646,660,671}},
++{1261,269,1328,0,{647,659,661,672}},
++{1261,270,1328,0,{648,660,662,673}},
++{1261,271,1328,0,{649,661,663}},
++{1261,272,1330,0,{650,662}},
++{1261,285,1330,0,{665}},
++{1261,286,1330,0,{654,664,666,674}},
++{1261,287,1330,0,{655,665,667,675}},
++{1261,288,1328,0,{666,668,676}},
++{1261,289,1326,0,{656,667,669,677}},
++{1261,290,1322,0,{657,668,670,678}},
++{1261,291,1320,0,{658,669,679}},
++{1262,268,1330,0,{151,659,672,682}},
++{1262,269,1328,0,{660,671,673,683}},
++{1262,270,1328,0,{661,672,684}},
++{1262,286,1330,0,{665,675,687}},
++{1262,287,1328,0,{666,674,676,688}},
++{1262,288,1328,0,{667,675,677,689}},
++{1262,289,1328,0,{668,676,678,690}},
++{1262,290,1324,0,{669,677,679,691}},
++{1262,291,1320,0,{670,678,692}},
++{1262,321,1316,0,{681}},
++{1262,322,1316,0,{680,693}},
++{1263,268,1330,0,{671,683,699}},
++{1263,269,1328,0,{672,682,684,700}},
++{1263,270,1328,0,{673,683,701}},
++{1263,278,1329,1,{686,702}},
++{1263,279,1328,0,{685,703}},
++{1263,286,1330,0,{674,688}},
++{1263,287,1328,0,{675,687,689}},
++{1263,288,1328,0,{676,688,690,707}},
++{1263,289,1326,0,{677,689,691,708}},
++{1263,290,1324,0,{678,690,692,709}},
++{1263,291,1320,0,{679,691}},
++{1263,322,1316,0,{681,694,710}},
++{1263,323,1316,0,{693,695,711}},
++{1263,324,1316,0,{694,696,712}},
++{1263,325,1316,0,{695,713}},
++{1263,331,1316,0,{698,718}},
++{1263,332,1316,0,{697}},
++{1264,268,1330,0,{155,682,700,719}},
++{1264,269,1330,0,{683,699,701,720}},
++{1264,270,1328,0,{684,700,721}},
++{1264,278,1328,0,{685,703}},
++{1264,279,1328,0,{686,702,704,722}},
++{1264,280,1328,0,{703,705,723}},
++{1264,281,1328,0,{704,706,724}},
++{1264,282,1328,0,{705}},
++{1264,288,1328,0,{689,708,725}},
++{1264,289,1326,0,{690,707,709,726}},
++{1264,290,1324,0,{691,708,727}},
++{1264,322,1318,0,{693,711,734}},
++{1264,323,1318,0,{694,710,712,735}},
++{1264,324,1320,0,{695,711,713,736}},
++{1264,325,1318,0,{696,712,714,737}},
++{1264,326,1318,0,{713,738}},
++{1264,328,1318,0,{716,740}},
++{1264,329,1316,0,{715,717,741}},
++{1264,330,1316,0,{716,718,742}},
++{1264,331,1316,0,{697,717,743}},
++{1265,268,1334,0,{159,699,720,744}},
++{1265,269,1330,0,{700,719,721,745}},
++{1265,270,1328,0,{701,720,746}},
++{1265,279,1328,0,{703,723,747}},
++{1265,280,1328,0,{704,722,724}},
++{1265,281,1328,0,{705,723}},
++{1265,288,1330,0,{707,726,748}},
++{1265,289,1328,0,{708,725,727,749}},
++{1265,290,1326,0,{709,726,750}},
++{1265,307,1318,0,{729}},
++{1265,308,1318,0,{728,730,751}},
++{1265,309,1318,0,{729,731,752}},
++{1265,310,1318,0,{730,753}},
++{1265,313,1316,0,{733}},
++{1265,314,1316,0,{732,754}},
++{1265,322,1320,0,{710,735,759}},
++{1265,323,1320,0,{711,734,736,760}},
++{1265,324,1320,0,{712,735,737}},
++{1265,325,1320,0,{713,736,738}},
++{1265,326,1320,0,{714,737,739}},
++{1265,327,1320,0,{738,740}},
++{1265,328,1320,0,{715,739,741,761}},
++{1265,329,1318,0,{716,740,742,762}},
++{1265,330,1318,0,{717,741,743,763}},
++{1265,331,1318,0,{718,742,764}},
++{1266,268,1336,0,{160,719,745}},
++{1266,269,1332,0,{720,744,746,766}},
++{1266,270,1330,0,{721,745,767}},
++{1266,279,1328,0,{722,768}},
++{1266,288,1330,0,{725,749,769}},
++{1266,289,1330,0,{726,748,750,770}},
++{1266,290,1328,0,{727,749,771}},
++{1266,308,1318,0,{729,752,775}},
++{1266,309,1318,0,{730,751,753,776}},
++{1266,310,1318,0,{731,752,777}},
++{1266,314,1318,0,{733,779}},
++{1266,317,1318,0,{782}},
++{1266,319,1320,0,{757,784}},
++{1266,320,1320,0,{756,758}},
++{1266,321,1320,0,{757,759,785}},
++{1266,322,1320,0,{734,758,760,786}},
++{1266,323,1320,0,{735,759}},
++{1266,328,1320,0,{740,762,787}},
++{1266,329,1320,0,{741,761,763,788}},
++{1266,330,1320,0,{742,762,764,789}},
++{1266,331,1318,0,{743,763,765,790}},
++{1266,332,1318,0,{764,791}},
++{1267,269,1334,0,{745,767}},
++{1267,270,1332,0,{746,766,792}},
++{1267,279,1328,0,{747,796}},
++{1267,288,1330,0,{748,770}},
++{1267,289,1330,0,{749,769,771}},
++{1267,290,1330,0,{750,770,772}},
++{1267,291,1328,0,{771,773,799}},
++{1267,292,1328,0,{772,800}},
++{1267,307,1318,0,{775,805}},
++{1267,308,1318,0,{751,774,776,806}},
++{1267,309,1318,0,{752,775,777,807}},
++{1267,310,1320,0,{753,776,778,808}},
++{1267,311,1320,0,{777,809}},
++{1267,314,1318,0,{754,780,812}},
++{1267,315,1318,0,{779,781,813}},
++{1267,316,1318,0,{780,782,814}},
++{1267,317,1318,0,{755,781,783,815}},
++{1267,318,1318,0,{782,784,816}},
++{1267,319,1320,0,{756,783}},
++{1267,321,1320,0,{758,786,817}},
++{1267,322,1320,0,{759,785,818}},
++{1267,328,1322,0,{761,788}},
++{1267,329,1322,0,{762,787,789,819}},
++{1267,330,1320,0,{763,788,790,820}},
++{1267,331,1320,0,{764,789,791,821}},
++{1267,332,1318,0,{765,790,822}},
++{1268,270,1332,0,{767,793,824}},
++{1268,271,1328,0,{792,825}},
++{1268,277,1330,0,{795,828}},
++{1268,278,1328,0,{794,796,829}},
++{1268,279,1328,0,{768,795,797,830}},
++{1268,280,1328,0,{796,798,831}},
++{1268,281,1328,0,{797,832}},
++{1268,291,1330,0,{772,800,837}},
++{1268,292,1328,0,{773,799,801,838}},
++{1268,293,1328,0,{800,839}},
++{1268,297,1318,0,{803,843}},
++{1268,298,1318,0,{802,844}},
++{1268,306,1318,0,{805,850}},
++{1268,307,1318,0,{774,804,806,851}},
++{1268,308,1318,0,{775,805,807,852}},
++{1268,309,1318,0,{776,806,808,853}},
++{1268,310,1318,0,{777,807,809,854}},
++{1268,311,1318,0,{778,808,810,855}},
++{1268,312,1318,0,{809,811,856}},
++{1268,313,1318,0,{810,812,857}},
++{1268,314,1318,0,{779,811,813,858}},
++{1268,315,1320,0,{780,812,814,859}},
++{1268,316,1320,0,{781,813,815,860}},
++{1268,317,1320,0,{782,814,816,861}},
++{1268,318,1320,0,{783,815,862}},
++{1268,321,1320,0,{785,818,863}},
++{1268,322,1322,0,{786,817,864}},
++{1268,329,1322,0,{788,820,866}},
++{1268,330,1322,0,{789,819,821,867}},
++{1268,331,1320,0,{790,820,822,868}},
++{1268,332,1318,0,{791,821,823,869}},
++{1268,333,1318,0,{822,870}},
++{1269,270,1332,0,{792,825,871}},
++{1269,271,1330,0,{793,824,872}},
++{1269,275,1330,0,{827,876}},
++{1269,276,1330,0,{826,828}},
++{1269,277,1330,0,{794,827,829}},
++{1269,278,1328,0,{795,828,830}},
++{1269,279,1328,0,{796,829,831,877}},
++{1269,280,1328,0,{797,830,832,878}},
++{1269,281,1328,0,{798,831,879}},
++{1269,284,1328,0,{834,882}},
++{1269,285,1328,0,{833,883}},
++{1269,289,1330,0,{836}},
++{1269,290,1330,0,{835,837}},
++{1269,291,1330,0,{799,836,838,884}},
++{1269,292,1330,0,{800,837,839}},
++{1269,293,1330,0,{801,838,840,885}},
++{1269,294,1330,0,{839,841,886}},
++{1269,295,1326,0,{840,842,887}},
++{1269,296,1324,0,{841,843,888}},
++{1269,297,1320,0,{802,842,844,889}},
++{1269,298,1318,0,{803,843,845,890}},
++{1269,299,1318,0,{844}},
++{1269,302,1316,0,{847}},
++{1269,303,1316,0,{846,848}},
++{1269,304,1318,0,{847,849}},
++{1269,305,1318,0,{848,850}},
++{1269,306,1318,0,{804,849,851}},
++{1269,307,1318,0,{805,850,852,891}},
++{1269,308,1318,0,{806,851,853,892}},
++{1269,309,1318,0,{807,852,854,893}},
++{1269,310,1318,0,{808,853,855,894}},
++{1269,311,1318,0,{809,854,856,895}},
++{1269,312,1318,0,{810,855,857,896}},
++{1269,313,1318,0,{811,856,858,897}},
++{1269,314,1320,0,{812,857,859,898}},
++{1269,315,1320,0,{813,858,860,899}},
++{1269,316,1322,0,{814,859,861,900}},
++{1269,317,1322,0,{815,860,862,901}},
++{1269,318,1320,0,{816,861,902}},
++{1269,321,1320,0,{817,864,903}},
++{1269,322,1322,0,{818,863,865,904}},
++{1269,323,1324,0,{864}},
++{1269,329,1324,0,{819,867}},
++{1269,330,1322,0,{820,866,868,905}},
++{1269,331,1320,0,{821,867,869,906}},
++{1269,332,1318,0,{822,868,870,907}},
++{1269,333,1318,0,{823,869,908}},
++{1270,270,1336,0,{824,872}},
++{1270,271,1332,0,{825,871,873}},
++{1270,272,1330,0,{872,874,909}},
++{1270,273,1328,0,{873,875,910}},
++{1270,274,1328,0,{874,876}},
++{1270,275,1328,0,{826,875}},
++{1270,279,1328,0,{830,878,911}},
++{1270,280,1328,0,{831,877,879,912}},
++{1270,281,1328,0,{832,878,880,913}},
++{1270,282,1328,0,{879,881,914}},
++{1270,283,1328,0,{880,882,915}},
++{1270,284,1328,0,{833,881,883,916}},
++{1270,285,1330,0,{834,882}},
++{1270,291,1330,0,{837}},
++{1270,293,1330,0,{839,886,917}},
++{1270,294,1328,0,{840,885,887,918}},
++{1270,295,1326,0,{841,886,888,919}},
++{1270,296,1324,0,{842,887,889,920}},
++{1270,297,1320,0,{843,888,890,921}},
++{1270,298,1318,0,{844,889,922}},
++{1270,307,1318,0,{851,892}},
++{1270,308,1318,0,{852,891,893,925}},
++{1270,309,1318,0,{853,892,894,926}},
++{1270,310,1320,0,{854,893,895,927}},
++{1270,311,1318,0,{855,894,896,928}},
++{1270,312,1320,0,{856,895,897,929}},
++{1270,313,1320,0,{857,896,898,930}},
++{1270,314,1322,0,{858,897,899,931}},
++{1270,315,1322,0,{859,898,900}},
++{1270,316,1324,0,{860,899,901}},
++{1270,317,1322,0,{861,900,902,932}},
++{1270,318,1322,0,{862,901,933}},
++{1270,321,1322,0,{863,904,935}},
++{1270,322,1324,0,{864,903,936}},
++{1270,330,1322,0,{867,906}},
++{1270,331,1320,0,{868,905,907,938}},
++{1270,332,1318,0,{869,906,908,939}},
++{1270,333,1318,0,{870,907,940}},
++{1271,272,1332,0,{873,910}},
++{1271,273,1330,0,{874,909,941}},
++{1271,279,1330,0,{877,912}},
++{1271,280,1328,0,{878,911,913}},
++{1271,281,1328,0,{879,912,914,942}},
++{1271,282,1328,0,{880,913,915,943}},
++{1271,283,1328,0,{881,914,916,944}},
++{1271,284,1328,0,{882,915,945}},
++{1271,293,1328,0,{885,918}},
++{1271,294,1328,0,{886,917,919,946}},
++{1271,295,1326,0,{887,918,920,947}},
++{1271,296,1324,0,{888,919,921,948}},
++{1271,297,1320,0,{889,920,922,949}},
++{1271,298,1320,0,{890,921,923,950}},
++{1271,299,1318,0,{922,924}},
++{1271,300,1318,0,{923}},
++{1271,308,1320,0,{892,926,951}},
++{1271,309,1320,0,{893,925,927,952}},
++{1271,310,1320,0,{894,926,928,953}},
++{1271,311,1322,0,{895,927,929,954}},
++{1271,312,1322,0,{896,928,930,955}},
++{1271,313,1324,0,{897,929,931,956}},
++{1271,314,1324,0,{898,930,957}},
++{1271,317,1324,0,{901,933,958}},
++{1271,318,1322,0,{902,932,934,959}},
++{1271,319,1322,0,{933,960}},
++{1271,321,1322,0,{903,936,962}},
++{1271,322,1324,0,{904,935,937,963}},
++{1271,323,1324,0,{936,964}},
++{1271,331,1320,0,{906,939,965}},
++{1271,332,1318,0,{907,938,940,966}},
++{1271,333,1318,0,{908,939,967}},
++{1272,273,1332,0,{910}},
++{1272,281,1328,0,{913,943,968}},
++{1272,282,1328,0,{914,942,944,969}},
++{1272,283,1328,0,{915,943,945,970}},
++{1272,284,1328,0,{916,944,971}},
++{1272,294,1328,0,{918,947}},
++{1272,295,1326,0,{919,946,948}},
++{1272,296,1324,0,{920,947,949}},
++{1272,297,1320,0,{921,948,950}},
++{1272,298,1320,0,{922,949,973}},
++{1272,308,1322,0,{925,952,976}},
++{1272,309,1322,0,{926,951,953}},
++{1272,310,1322,0,{927,952,954}},
++{1272,311,1324,0,{928,953,955}},
++{1272,312,1326,0,{929,954,956,977}},
++{1272,313,1326,0,{930,955,957,978}},
++{1272,314,1328,0,{931,956}},
++{1272,317,1326,0,{932,959}},
++{1272,318,1324,0,{933,958,960,979}},
++{1272,319,1322,0,{934,959,961,980}},
++{1272,320,1322,0,{960,962,981}},
++{1272,321,1322,0,{935,961,963,982}},
++{1272,322,1324,0,{936,962,964,983}},
++{1272,323,1324,0,{937,963,984}},
++{1272,331,1320,0,{938,966,987}},
++{1272,332,1318,0,{939,965,967,988}},
++{1272,333,1318,0,{940,966,989}},
++{1273,281,1330,0,{942,969,990}},
++{1273,282,1328,0,{943,968,970,991}},
++{1273,283,1328,0,{944,969,971,992}},
++{1273,284,1328,0,{945,970,972,993}},
++{1273,285,1330,0,{971,994}},
++{1273,298,1322,0,{950,998}},
++{1273,305,1322,1,{999}},
++{1273,307,1322,0,{976,1001}},
++{1273,308,1324,0,{951,975,1002}},
++{1273,312,1328,0,{955,978}},
++{1273,313,1330,0,{956,977}},
++{1273,318,1324,0,{959,980,1003}},
++{1273,319,1324,0,{960,979,981,1004}},
++{1273,320,1324,0,{961,980,982,1005}},
++{1273,321,1322,0,{962,981,983,1006}},
++{1273,322,1324,0,{963,982,984,1007}},
++{1273,323,1324,0,{964,983,985}},
++{1273,324,1326,0,{984}},
++{1273,330,1324,0,{987,1008}},
++{1273,331,1322,0,{965,986,988,1009}},
++{1273,332,1320,0,{966,987,989,1010}},
++{1273,333,1320,0,{967,988}},
++{1274,281,1330,0,{968,991}},
++{1274,282,1330,0,{969,990,992,1011}},
++{1274,283,1330,0,{970,991,993,1012}},
++{1274,284,1328,0,{971,992,994}},
++{1274,285,1330,0,{972,993,995,1013}},
++{1274,286,1330,0,{994,996,1014}},
++{1274,287,1330,0,{995}},
++{1274,297,1322,0,{998,1015}},
++{1274,298,1322,0,{973,997,1016}},
++{1274,305,1321,1,{974,1000}},
++{1274,306,1322,0,{999,1001,1018}},
++{1274,307,1322,0,{975,1000,1002,1019}},
++{1274,308,1324,0,{976,1001,1020}},
++{1274,318,1326,0,{979,1004,1022}},
++{1274,319,1324,0,{980,1003,1005,1023}},
++{1274,320,1324,0,{981,1004,1006}},
++{1274,321,1322,0,{982,1005,1007}},
++{1274,322,1322,0,{983,1006}},
++{1274,330,1322,0,{986,1009,1024}},
++{1274,331,1322,0,{987,1008,1010,1025}},
++{1274,332,1320,0,{988,1009,1026}},
++{1275,282,1330,0,{991,1012,1028}},
++{1275,283,1330,0,{992,1011,1029}},
++{1275,285,1328,0,{994,1014,1031}},
++{1275,286,1330,0,{995,1013,1032}},
++{1275,297,1324,0,{997,1016,1033}},
++{1275,298,1324,0,{998,1015,1034}},
++{1275,303,1320,0,{1035}},
++{1275,306,1322,0,{1000,1019,1038}},
++{1275,307,1324,0,{1001,1018,1020,1039}},
++{1275,308,1326,0,{1002,1019,1021,1040}},
++{1275,309,1330,0,{1020}},
++{1275,318,1328,0,{1003,1023,1041}},
++{1275,319,1326,0,{1004,1022}},
++{1275,330,1322,0,{1008,1025,1043}},
++{1275,331,1322,0,{1009,1024,1026,1044}},
++{1275,332,1322,0,{1010,1025,1027,1045}},
++{1275,333,1322,0,{1026,1046}},
++{1276,282,1330,0,{1011,1029}},
++{1276,283,1330,0,{1012,1028,1030}},
++{1276,284,1330,0,{1029,1031}},
++{1276,285,1330,0,{1013,1030,1032,1047}},
++{1276,286,1328,0,{1014,1031,1048}},
++{1276,297,1324,0,{1015,1034,1052}},
++{1276,298,1324,0,{1016,1033,1053}},
++{1276,303,1320,0,{1017,1036,1055}},
++{1276,304,1320,0,{1035,1037,1056}},
++{1276,305,1322,0,{1036,1038,1057}},
++{1276,306,1324,0,{1018,1037,1039,1058}},
++{1276,307,1326,0,{1019,1038,1040,1059}},
++{1276,308,1328,0,{1020,1039,1060}},
++{1276,318,1328,0,{1022}},
++{1276,329,1322,0,{1043,1063}},
++{1276,330,1322,0,{1024,1042,1044,1064}},
++{1276,331,1322,0,{1025,1043,1045,1065}},
++{1276,332,1322,0,{1026,1044,1046,1066}},
++{1276,333,1322,0,{1027,1045,1067}},
++{1277,285,1330,0,{1031,1048}},
++{1277,286,1330,0,{1032,1047,1049}},
++{1277,287,1330,0,{1048,1068}},
++{1277,290,1330,0,{1071}},
++{1277,296,1326,0,{1052,1075}},
++{1277,297,1324,0,{1033,1051,1053,1076}},
++{1277,298,1324,0,{1034,1052,1077}},
++{1277,302,1322,0,{1055,1081}},
++{1277,303,1322,0,{1035,1054,1056,1082}},
++{1277,304,1322,0,{1036,1055,1057,1083}},
++{1277,305,1324,0,{1037,1056,1058,1084}},
++{1277,306,1324,0,{1038,1057,1059,1085}},
++{1277,307,1326,0,{1039,1058,1060,1086}},
++{1277,308,1328,0,{1040,1059,1087}},
++{1277,327,1322,0,{1062,1088}},
++{1277,328,1322,0,{1061,1063,1089}},
++{1277,329,1322,0,{1042,1062,1064,1090}},
++{1277,330,1322,0,{1043,1063,1065,1091}},
++{1277,331,1322,0,{1044,1064,1066,1092}},
++{1277,332,1322,0,{1045,1065,1067,1093}},
++{1277,333,1322,0,{1046,1066,1094}},
++{1278,287,1329,1,{1049,1069}},
++{1278,288,1328,0,{1068,1070,1095}},
++{1278,289,1328,0,{1069,1071,1096}},
++{1278,290,1328,0,{1050,1070,1097}},
++{1278,293,1328,0,{1073,1100}},
++{1278,294,1328,0,{1072,1074,1101}},
++{1278,295,1328,0,{1073,1075,1102}},
++{1278,296,1328,0,{1051,1074,1076,1103}},
++{1278,297,1326,0,{1052,1075,1077,1104}},
++{1278,298,1326,0,{1053,1076,1078,1105}},
++{1278,299,1324,0,{1077,1079,1106}},
++{1278,300,1324,0,{1078,1080,1107}},
++{1278,301,1324,0,{1079,1081,1108}},
++{1278,302,1324,0,{1054,1080,1082,1109}},
++{1278,303,1326,0,{1055,1081,1083,1110}},
++{1278,304,1324,0,{1056,1082,1084,1111}},
++{1278,305,1324,0,{1057,1083,1085,1112}},
++{1278,306,1326,0,{1058,1084,1086,1113}},
++{1278,307,1328,0,{1059,1085,1087,1114}},
++{1278,308,1328,0,{1060,1086,1115}},
++{1278,327,1322,0,{1061,1089,1117}},
++{1278,328,1322,0,{1062,1088,1090,1118}},
++{1278,329,1320,0,{1063,1089,1091,1119}},
++{1278,330,1322,0,{1064,1090,1092,1120}},
++{1278,331,1322,0,{1065,1091,1093,1121}},
++{1278,332,1322,0,{1066,1092,1094,1122}},
++{1278,333,1322,0,{1067,1093,1123}},
++{1279,288,1330,0,{1069,1096}},
++{1279,289,1328,0,{1070,1095,1097,1124}},
++{1279,290,1328,0,{1071,1096,1098,1125}},
++{1279,291,1328,0,{1097,1099,1126}},
++{1279,292,1328,0,{1098,1100,1127}},
++{1279,293,1328,0,{1072,1099,1101,1128}},
++{1279,294,1328,0,{1073,1100,1102,1129}},
++{1279,295,1328,0,{1074,1101,1103,1130}},
++{1279,296,1328,0,{1075,1102,1104,1131}},
++{1279,297,1328,0,{1076,1103,1105,1132}},
++{1279,298,1326,0,{1077,1104,1106,1133}},
++{1279,299,1326,0,{1078,1105,1107,1134}},
++{1279,300,1326,0,{1079,1106,1108,1135}},
++{1279,301,1326,0,{1080,1107,1109,1136}},
++{1279,302,1326,0,{1081,1108,1110,1137}},
++{1279,303,1326,0,{1082,1109,1111,1138}},
++{1279,304,1326,0,{1083,1110,1112,1139}},
++{1279,305,1326,0,{1084,1111,1113,1140}},
++{1279,306,1326,0,{1085,1112,1114,1141}},
++{1279,307,1328,0,{1086,1113,1115,1142}},
++{1279,308,1328,0,{1087,1114,1143}},
++{1279,326,1322,0,{1117,1145}},
++{1279,327,1322,0,{1088,1116,1118,1146}},
++{1279,328,1320,0,{1089,1117,1119,1147}},
++{1279,329,1320,0,{1090,1118,1120,1148}},
++{1279,330,1320,0,{1091,1119,1121,1149}},
++{1279,331,1322,0,{1092,1120,1122,1150}},
++{1279,332,1322,0,{1093,1121,1123,1151}},
++{1279,333,1322,0,{1094,1122,1152}},
++{1280,289,1330,0,{1096,1125,1153}},
++{1280,290,1330,0,{1097,1124,1126}},
++{1280,291,1328,0,{1098,1125,1127}},
++{1280,292,1328,0,{1099,1126,1128}},
++{1280,293,1328,0,{1100,1127,1129}},
++{1280,294,1328,0,{1101,1128,1130,1154}},
++{1280,295,1328,0,{1102,1129,1131,1155}},
++{1280,296,1328,0,{1103,1130,1132,1156}},
++{1280,297,1328,0,{1104,1131,1133}},
++{1280,298,1328,0,{1105,1132,1134,1157}},
++{1280,299,1328,0,{1106,1133,1135,1158}},
++{1280,300,1328,0,{1107,1134,1136,1159}},
++{1280,301,1328,0,{1108,1135,1137,1160}},
++{1280,302,1328,0,{1109,1136,1138,1161}},
++{1280,303,1328,0,{1110,1137,1139,1162}},
++{1280,304,1328,0,{1111,1138,1140,1163}},
++{1280,305,1328,0,{1112,1139,1141,1164}},
++{1280,306,1328,0,{1113,1140,1142,1165}},
++{1280,307,1328,0,{1114,1141,1143,1166}},
++{1280,308,1328,0,{1115,1142,1144,1167}},
++{1280,309,1328,0,{1143,1168}},
++{1280,326,1322,0,{1116,1146,1172}},
++{1280,327,1320,0,{1117,1145,1147,1173}},
++{1280,328,1320,0,{1118,1146,1148,1174}},
++{1280,329,1318,0,{1119,1147,1149,1175}},
++{1280,330,1318,0,{1120,1148,1150,1176}},
++{1280,331,1320,0,{1121,1149,1151,1177}},
++{1280,332,1320,0,{1122,1150,1152,1178}},
++{1280,333,1320,0,{1123,1151,1179}},
++{1281,289,1330,0,{1124,1181}},
++{1281,294,1328,0,{1129,1155}},
++{1281,295,1330,0,{1130,1154,1156}},
++{1281,296,1330,0,{1131,1155}},
++{1281,298,1330,0,{1133,1158,1182}},
++{1281,299,1328,0,{1134,1157,1159,1183}},
++{1281,300,1328,0,{1135,1158,1160,1184}},
++{1281,301,1328,0,{1136,1159,1161,1185}},
++{1281,302,1330,0,{1137,1160,1162,1186}},
++{1281,303,1330,0,{1138,1161,1163}},
++{1281,304,1328,0,{1139,1162,1164}},
++{1281,305,1328,0,{1140,1163,1165}},
++{1281,306,1328,0,{1141,1164,1166,1187}},
++{1281,307,1328,0,{1142,1165,1167,1188}},
++{1281,308,1328,0,{1143,1166,1168,1189}},
++{1281,309,1328,0,{1144,1167,1169,1190}},
++{1281,310,1328,0,{1168,1191}},
++{1281,324,1324,0,{1171,1195}},
++{1281,325,1324,0,{1170,1172,1196}},
++{1281,326,1324,0,{1145,1171,1173,1197}},
++{1281,327,1322,0,{1146,1172,1174,1198}},
++{1281,328,1320,0,{1147,1173,1175,1199}},
++{1281,329,1318,0,{1148,1174,1176,1200}},
++{1281,330,1318,0,{1149,1175,1177,1201}},
++{1281,331,1318,0,{1150,1176,1178,1202}},
++{1281,332,1320,0,{1151,1177,1179,1203}},
++{1281,333,1320,0,{1152,1178,1204}},
++{1282,288,1330,0,{1181}},
++{1282,289,1330,0,{1153,1180}},
++{1282,298,1330,0,{1157,1183,1205}},
++{1282,299,1328,0,{1158,1182,1184,1206}},
++{1282,300,1328,0,{1159,1183,1185,1207}},
++{1282,301,1330,0,{1160,1184,1186}},
++{1282,302,1330,0,{1161,1185}},
++{1282,306,1330,0,{1165,1188}},
++{1282,307,1330,0,{1166,1187,1189,1208}},
++{1282,308,1328,0,{1167,1188,1190,1209}},
++{1282,309,1328,0,{1168,1189,1191,1210}},
++{1282,310,1328,0,{1169,1190,1192,1211}},
++{1282,311,1328,0,{1191,1193,1212}},
++{1282,312,1328,0,{1192,1213}},
++{1282,323,1328,0,{1195,1215}},
++{1282,324,1326,0,{1170,1194,1196,1216}},
++{1282,325,1326,0,{1171,1195,1197,1217}},
++{1282,326,1326,0,{1172,1196,1198,1218}},
++{1282,327,1324,0,{1173,1197,1199,1219}},
++{1282,328,1322,0,{1174,1198,1200,1220}},
++{1282,329,1318,0,{1175,1199,1201,1221}},
++{1282,330,1318,0,{1176,1200,1202,1222}},
++{1282,331,1320,0,{1177,1201,1203,1223}},
++{1282,332,1320,0,{1178,1202,1204,1224}},
++{1282,333,1320,0,{1179,1203,1225}},
++{1283,298,1330,0,{1182,1206,1226}},
++{1283,299,1328,0,{1183,1205,1207,1227}},
++{1283,300,1328,0,{1184,1206,1228}},
++{1283,307,1330,0,{1188,1209}},
++{1283,308,1328,0,{1189,1208,1210}},
++{1283,309,1328,0,{1190,1209,1211,1229}},
++{1283,310,1328,0,{1191,1210,1212,1230}},
++{1283,311,1326,0,{1192,1211,1213,1231}},
++{1283,312,1328,0,{1193,1212,1214,1232}},
++{1283,313,1328,0,{1213,1233}},
++{1283,323,1330,0,{1194,1216,1236}},
++{1283,324,1330,0,{1195,1215,1217,1237}},
++{1283,325,1328,0,{1196,1216,1218,1238}},
++{1283,326,1328,0,{1197,1217,1219,1239}},
++{1283,327,1326,0,{1198,1218,1220,1240}},
++{1283,328,1322,0,{1199,1219,1221}},
++{1283,329,1320,0,{1200,1220,1222}},
++{1283,330,1320,0,{1201,1221,1223,1241}},
++{1283,331,1320,0,{1202,1222,1224,1242}},
++{1283,332,1320,0,{1203,1223,1225,1243}},
++{1283,333,1320,0,{1204,1224,1244}},
++{1284,298,1330,0,{1205,1227,1245}},
++{1284,299,1330,0,{1206,1226,1228,1246}},
++{1284,300,1330,0,{1207,1227}},
++{1284,309,1328,0,{1210,1230,1247}},
++{1284,310,1326,0,{1211,1229,1231,1248}},
++{1284,311,1326,0,{1212,1230,1232,1249}},
++{1284,312,1326,0,{1213,1231,1233,1250}},
++{1284,313,1326,0,{1214,1232,1234,1251}},
++{1284,314,1328,0,{1233,1252}},
++{1284,322,1332,0,{1236,1254}},
++{1284,323,1332,0,{1215,1235,1237,1255}},
++{1284,324,1330,0,{1216,1236,1238,1256}},
++{1284,325,1330,0,{1217,1237,1239,1257}},
++{1284,326,1330,0,{1218,1238,1240}},
++{1284,327,1328,0,{1219,1239}},
++{1284,330,1320,0,{1222,1242}},
++{1284,331,1322,0,{1223,1241,1243,1258}},
++{1284,332,1322,0,{1224,1242,1244}},
++{1284,333,1322,0,{1225,1243}},
++{1285,298,1330,0,{1226,1246}},
++{1285,299,1330,0,{1227,1245}},
++{1285,309,1328,0,{1229,1248}},
++{1285,310,1326,0,{1230,1247,1249}},
++{1285,311,1326,0,{1231,1248,1250}},
++{1285,312,1326,0,{1232,1249,1251}},
++{1285,313,1326,0,{1233,1250,1252}},
++{1285,314,1326,0,{1234,1251}},
++{1285,321,1332,0,{1254}},
++{1285,322,1332,0,{1235,1253,1255}},
++{1285,323,1332,0,{1236,1254,1256}},
++{1285,324,1332,0,{1237,1255,1257}},
++{1285,325,1332,0,{1238,1256}},
++{1285,331,1324,0,{1242}},
++},
++surfaces={
++["1235:267"]={1330},
++["1236:266"]={1330},
++["1236:267"]={1330},
++["1237:266"]={1330},
++["1237:267"]={1328},
++["1238:265"]={1330},
++["1238:266"]={1330},
++["1238:267"]={1330},
++["1239:266"]={1330},
++["1239:267"]={1328},
++["1240:266"]={1330},
++["1240:267"]={1328},
++["1241:265"]={1330},
++["1241:266"]={1330},
++["1241:267"]={1330},
++["1242:267"]={1330},
++["1243:267"]={1330},
++["1244:267"]={1330},
++["1245:254"]={1346},
++["1245:255"]={1344},
++["1245:258"]={1336},
++["1245:259"]={1332},
++["1246:252"]={1346},
++["1246:253"]={1346},
++["1246:254"]={1344},
++["1246:255"]={1342},
++["1246:256"]={1338},
++["1246:257"]={1336},
++["1246:258"]={1334},
++["1246:259"]={1332},
++["1247:249"]={1348},
++["1247:250"]={1346},
++["1247:251"]={1344},
++["1247:252"]={1344},
++["1247:255"]={1338},
++["1247:256"]={1336},
++["1247:257"]={1334},
++["1247:258"]={1332},
++["1247:259"]={1330},
++["1247:260"]={1330},
++["1247:266"]={1330},
++["1247:267"]={1330},
++["1248:249"]={1348},
++["1248:251"]={1342},
++["1248:252"]={1340},
++["1248:255"]={1336},
++["1248:256"]={1334},
++["1248:257"]={1334},
++["1248:258"]={1332},
++["1248:259"]={1330},
++["1248:260"]={1328},
++["1248:261"]={1328},
++["1248:262"]={1330},
++["1248:263"]={1330},
++["1248:264"]={1330},
++["1248:265"]={1330},
++["1248:266"]={1330},
++["1248:267"]={1330},
++["1249:249"]={1352},
++["1249:255"]={1334},
++["1249:256"]={1332},
++["1249:257"]={1330},
++["1249:258"]={1330},
++["1249:259"]={1330},
++["1249:260"]={1328},
++["1249:261"]={1328},
++["1249:262"]={1328},
++["1249:263"]={1328},
++["1249:264"]={1328},
++["1249:265"]={1328},
++["1249:266"]={1328},
++["1249:267"]={1328},
++["1250:255"]={1332},
++["1250:256"]={1332},
++["1250:257"]={1330},
++["1250:258"]={1330},
++["1250:259"]={1328},
++["1250:260"]={1328},
++["1250:261"]={1328},
++["1250:263"]={1328},
++["1250:264"]={1328},
++["1250:265"]={1328},
++["1250:266"]={1328},
++["1250:267"]={1328},
++["1251:255"]={1330},
++["1251:256"]={1330},
++["1251:257"]={1330},
++["1251:258"]={1328},
++["1251:259"]={1328},
++["1251:260"]={1328},
++["1251:261"]={1328},
++["1251:263"]={1328},
++["1251:264"]={1328},
++["1251:265"]={1328},
++["1251:266"]={1328},
++["1251:267"]={1328},
++["1252:255"]={1330},
++["1252:256"]={1330},
++["1252:257"]={1328},
++["1252:258"]={1328},
++["1252:259"]={1328},
++["1252:260"]={1328},
++["1252:261"]={1330},
++["1252:262"]={1330},
++["1252:263"]={1330},
++["1252:264"]={1330},
++["1252:265"]={1330},
++["1252:266"]={1328},
++["1252:267"]={1328},
++["1253:255"]={1330},
++["1253:256"]={1328},
++["1253:257"]={1328},
++["1253:258"]={1328},
++["1253:264"]={1330},
++["1253:265"]={1330},
++["1253:266"]={1330},
++["1253:267"]={1330},
++["1254:252"]={1354,1328},
++["1254:253"]={1356,1329},
++["1254:254"]={1328},
++["1254:255"]={1330},
++["1254:256"]={1328},
++["1254:257"]={1330},
++["1254:265"]={1330},
++["1254:266"]={1330},
++["1254:267"]={1330},
++["1255:255"]={1332},
++["1255:256"]={1332},
++["1255:257"]={1330},
++["1255:266"]={1330},
++["1255:267"]={1330},
++["1256:266"]={1330},
++["1256:267"]={1330},
++["1257:266"]={1330},
++["1258:265"]={1332},
++["1258:266"]={1330},
++["1259:265"]={1332},
++["1259:266"]={1332},
++["1259:267"]={1332},
++["1260:263"]={1334},
++["1260:264"]={1332},
++["1260:265"]={1330},
++["1260:266"]={1330},
++["1260:267"]={1330},
++["1261:263"]={1336},
++["1261:264"]={1334},
++["1261:266"]={1330},
++["1261:267"]={1330},
++["1262:263"]={1338},
++["1262:266"]={1330},
++["1262:267"]={1332},
++["1263:263"]={1336},
++["1263:266"]={1332},
++["1264:266"]={1332},
++["1264:267"]={1332},
++["1265:264"]={1338},
++["1265:265"]={1334},
++["1265:266"]={1334},
++["1265:267"]={1334},
++["1266:267"]={1338},
++["1228:268"]={1336},
++["1228:269"]={1334},
++["1228:270"]={1332},
++["1229:268"]={1334},
++["1229:269"]={1332},
++["1229:270"]={1330},
++["1230:268"]={1332},
++["1230:269"]={1330},
++["1230:270"]={1328},
++["1230:271"]={1328},
++["1230:272"]={1330,1339},
++["1231:268"]={1330},
++["1231:269"]={1328},
++["1231:270"]={1328},
++["1231:271"]={1328},
++["1231:272"]={1328},
++["1231:273"]={1330},
++["1231:274"]={1330},
++["1231:275"]={1330},
++["1231:287"]={1328},
++["1232:269"]={1328},
++["1232:271"]={1326},
++["1232:272"]={1326},
++["1232:273"]={1328},
++["1232:274"]={1328},
++["1232:275"]={1328},
++["1232:286"]={1328,1333},
++["1232:287"]={1326},
++["1232:288"]={1324},
++["1233:269"]={1326},
++["1233:276"]={1328},
++["1233:277"]={1328},
++["1233:278"]={1328},
++["1233:286"]={1328},
++["1233:287"]={1326},
++["1233:288"]={1322},
++["1233:289"]={1320},
++["1234:269"]={1326},
++["1234:270"]={1324},
++["1234:271"]={1328},
++["1234:276"]={1328},
++["1234:277"]={1328},
++["1234:278"]={1328},
++["1234:279"]={1328},
++["1234:286"]={1328},
++["1234:287"]={1326},
++["1234:288"]={1322},
++["1234:289"]={1318},
++["1235:268"]={1326},
++["1235:269"]={1326},
++["1235:270"]={1326},
++["1235:271"]={1328},
++["1235:277"]={1328},
++["1235:278"]={1328},
++["1235:279"]={1328},
++["1235:286"]={1328},
++["1235:288"]={1322},
++["1235:289"]={1318},
++["1235:290"]={1318},
++["1236:268"]={1328},
++["1236:269"]={1326},
++["1236:270"]={1326},
++["1236:271"]={1328},
++["1236:274"]={1330},
++["1236:275"]={1330},
++["1236:276"]={1328},
++["1236:277"]={1328},
++["1236:278"]={1328},
++["1236:280"]={1328},
++["1236:281"]={1330},
++["1236:282"]={1328},
++["1236:286"]={1328},
++["1236:287"]={1324},
++["1236:288"]={1322},
++["1236:289"]={1320},
++["1237:268"]={1328},
++["1237:269"]={1328},
++["1237:270"]={1326},
++["1237:271"]={1328},
++["1237:276"]={1328},
++["1237:277"]={1328},
++["1237:278"]={1328},
++["1237:279"]={1328},
++["1237:280"]={1328,1332},
++["1237:281"]={1330},
++["1237:282"]={1328},
++["1237:283"]={1328},
++["1237:284"]={1328},
++["1237:285"]={1328},
++["1237:286"]={1328},
++["1237:287"]={1326},
++["1237:288"]={1322},
++["1238:268"]={1328},
++["1238:269"]={1328},
++["1238:270"]={1328},
++["1238:271"]={1328},
++["1238:276"]={1328},
++["1238:277"]={1328},
++["1238:278"]={1328},
++["1238:279"]={1328},
++["1238:286"]={1328},
++["1238:287"]={1326},
++["1238:288"]={1324},
++["1239:268"]={1328},
++["1239:269"]={1328},
++["1239:270"]={1328},
++["1239:271"]={1328},
++["1239:276"]={1328},
++["1239:277"]={1328},
++["1239:285"]={1330},
++["1239:286"]={1330},
++["1240:268"]={1328},
++["1240:269"]={1328},
++["1240:276"]={1328},
++["1240:277"]={1328},
++["1240:279"]={1328},
++["1240:286"]={1332,1328},
++["1241:268"]={1330},
++["1241:269"]={1330},
++["1241:277"]={1328},
++["1241:278"]={1328},
++["1241:279"]={1328},
++["1241:280"]={1328},
++["1241:281"]={1330},
++["1241:286"]={1336,1328},
++["1242:268"]={1330},
++["1242:269"]={1330},
++["1243:268"]={1330},
++["1243:269"]={1332},
++["1243:270"]={1332},
++["1243:276"]={1328},
++["1243:277"]={1330},
++["1243:278"]={1330},
++["1243:279"]={1330},
++["1243:280"]={1330},
++["1243:281"]={1330},
++["1243:282"]={1330},
++["1244:268"]={1330},
++["1244:269"]={1330},
++["1244:270"]={1330},
++["1244:272"]={1330},
++["1244:273"]={1330},
++["1244:276"]={1328},
++["1244:277"]={1330},
++["1244:278"]={1330},
++["1244:279"]={1330},
++["1244:280"]={1330},
++["1244:281"]={1330},
++["1244:282"]={1330},
++["1244:292"]={1332,1318,1326},
++["1244:314"]={1318,1314},
++["1244:316"]={1316},
++["1244:318"]={1316},
++["1245:268"]={1330},
++["1245:269"]={1330},
++["1245:270"]={1330},
++["1245:271"]={1330},
++["1245:272"]={1330},
++["1245:273"]={1330},
++["1245:277"]={1330},
++["1245:278"]={1330},
++["1245:279"]={1330},
++["1245:280"]={1330},
++["1245:281"]={1330},
++["1245:282"]={1330},
++["1245:283"]={1332},
++["1245:284"]={1332},
++["1245:291"]={1332,1318},
++["1245:292"]={1332,1318},
++["1245:314"]={1318},
++["1245:315"]={1318},
++["1245:316"]={1318},
++["1245:317"]={1318},
++["1245:318"]={1316},
++["1245:319"]={1316},
++["1246:269"]={1330},
++["1246:270"]={1330},
++["1246:271"]={1330},
++["1246:274"]={1328},
++["1246:275"]={1328},
++["1246:277"]={1328},
++["1246:278"]={1330},
++["1246:279"]={1330},
++["1246:280"]={1330},
++["1246:281"]={1330},
++["1246:282"]={1332},
++["1246:283"]={1332},
++["1246:284"]={1332},
++["1246:292"]={1332,1318},
++["1246:293"]={1332,1318},
++["1246:294"]={1332,1318},
++["1246:313"]={1316},
++["1246:314"]={1318},
++["1246:315"]={1318},
++["1246:317"]={1318},
++["1246:318"]={1318},
++["1246:319"]={1318},
++["1246:320"]={1316},
++["1247:268"]={1330},
++["1247:269"]={1330},
++["1247:270"]={1330},
++["1247:271"]={1330},
++["1247:275"]={1328},
++["1247:276"]={1328},
++["1247:277"]={1328},
++["1247:278"]={1330},
++["1247:279"]={1330},
++["1247:280"]={1332},
++["1247:281"]={1332},
++["1247:282"]={1334},
++["1247:283"]={1334},
++["1247:284"]={1334},
++["1247:287"]={1342,1325},
++["1247:288"]={1340,1323},
++["1247:294"]={1332,1318},
++["1247:313"]={1318},
++["1247:318"]={1320},
++["1247:320"]={1316},
++["1247:324"]={1314},
++["1247:325"]={1316},
++["1247:326"]={1316},
++["1247:327"]={1316},
++["1248:268"]={1330},
++["1248:269"]={1328},
++["1248:270"]={1328},
++["1248:271"]={1328},
++["1248:275"]={1328},
++["1248:276"]={1328},
++["1248:277"]={1328},
++["1248:278"]={1330},
++["1248:279"]={1330},
++["1248:280"]={1332},
++["1248:281"]={1334},
++["1248:282"]={1334},
++["1248:286"]={1342,1329},
++["1248:288"]={1340,1324},
++["1248:289"]={1338,1322},
++["1248:294"]={1332,1318},
++["1248:312"]={1318},
++["1248:313"]={1318},
++["1248:320"]={1318},
++["1248:325"]={1316},
++["1248:326"]={1316},
++["1248:327"]={1316},
++["1249:268"]={1328},
++["1249:269"]={1328},
++["1249:270"]={1328},
++["1249:271"]={1328},
++["1249:272"]={1328},
++["1249:273"]={1328},
++["1249:274"]={1328},
++["1249:275"]={1328},
++["1249:276"]={1328},
++["1249:277"]={1330},
++["1249:278"]={1330},
++["1249:279"]={1330},
++["1249:280"]={1332},
++["1249:281"]={1334},
++["1249:282"]={1336},
++["1249:286"]={1342,1330},
++["1249:288"]={1340,1326},
++["1249:289"]={1336,1324},
++["1249:290"]={1336,1323},
++["1249:291"]={1336,1321},
++["1249:292"]={1334,1321},
++["1249:293"]={1332,1319},
++["1249:294"]={1332,1318},
++["1249:295"]={1332,1318},
++["1249:296"]={1330,1316},
++["1249:297"]={1330,1314},
++["1249:298"]={1330,1314},
++["1249:299"]={1330,1314},
++["1249:300"]={1330,1314},
++["1249:301"]={1328,1314},
++["1249:302"]={1328,1314},
++["1249:303"]={1328,1316},
++["1249:304"]={1326,1316},
++["1249:305"]={1326,1314},
++["1249:306"]={1324,1314},
++["1249:307"]={1322,1314},
++["1249:308"]={1322,1314},
++["1249:309"]={1320,1314},
++["1249:310"]={1318},
++["1249:311"]={1316},
++["1249:312"]={1318},
++["1249:320"]={1318},
++["1249:321"]={1316},
++["1249:322"]={1318,1314},
++["1249:323"]={1318,1314},
++["1249:324"]={1316},
++["1249:325"]={1316},
++["1249:326"]={1318},
++["1249:327"]={1316},
++["1249:328"]={1318},
++["1249:329"]={1318},
++["1249:330"]={1318},
++["1250:268"]={1328},
++["1250:269"]={1328},
++["1250:270"]={1328},
++["1250:271"]={1328},
++["1250:272"]={1328},
++["1250:273"]={1328},
++["1250:274"]={1328},
++["1250:275"]={1328},
++["1250:276"]={1328},
++["1250:277"]={1330},
++["1250:278"]={1330},
++["1250:279"]={1330},
++["1250:280"]={1332},
++["1250:281"]={1334},
++["1250:282"]={1336},
++["1250:283"]={1336},
++["1250:284"]={1338,1335},
++["1250:285"]={1342,1333},
++["1250:286"]={1342,1330},
++["1250:289"]={1336,1326},
++["1250:290"]={1336,1325},
++["1250:291"]={1336,1324},
++["1250:292"]={1334,1322},
++["1250:293"]={1332,1320},
++["1250:294"]={1332,1319},
++["1250:295"]={1332,1318},
++["1250:296"]={1332,1317},
++["1250:297"]={1330,1315},
++["1250:298"]={1330,1314},
++["1250:299"]={1330,1314},
++["1250:300"]={1330,1314},
++["1250:301"]={1330,1314},
++["1250:302"]={1328,1314},
++["1250:303"]={1328,1315},
++["1250:304"]={1326,1315},
++["1250:312"]={1316},
++["1250:313"]={1318},
++["1250:320"]={1316},
++["1250:325"]={1318},
++["1250:327"]={1316},
++["1250:328"]={1318},
++["1251:268"]={1328},
++["1251:269"]={1328},
++["1251:270"]={1328},
++["1251:271"]={1328},
++["1251:272"]={1328},
++["1251:273"]={1328},
++["1251:275"]={1328},
++["1251:276"]={1328},
++["1251:277"]={1330},
++["1251:278"]={1330},
++["1251:279"]={1332},
++["1251:280"]={1332},
++["1251:281"]={1334},
++["1251:282"]={1334},
++["1251:286"]={1342,1331},
++["1251:289"]={1336,1328},
++["1251:294"]={1332,1320},
++["1251:312"]={1316},
++["1251:313"]={1316},
++["1251:314"]={1318},
++["1251:315"]={1320},
++["1251:320"]={1316},
++["1251:328"]={1316},
++["1252:268"]={1328},
++["1252:269"]={1328},
++["1252:270"]={1328},
++["1252:271"]={1328},
++["1252:275"]={1328},
++["1252:276"]={1330},
++["1252:277"]={1330},
++["1252:278"]={1330},
++["1252:279"]={1330},
++["1252:280"]={1332},
++["1252:281"]={1334},
++["1252:282"]={1334},
++["1252:283"]={1336},
++["1252:289"]={1336,1328},
++["1252:294"]={1332,1319},
++["1252:313"]={1316},
++["1252:314"]={1316},
++["1252:315"]={1318},
++["1252:316"]={1320},
++["1252:318"]={1318},
++["1252:319"]={1316},
++["1252:320"]={1316},
++["1252:327"]={1316},
++["1252:328"]={1316},
++["1252:329"]={1318},
++["1252:330"]={1316},
++["1252:331"]={1316},
++["1253:268"]={1328},
++["1253:269"]={1328},
++["1253:270"]={1328},
++["1253:271"]={1330},
++["1253:275"]={1328},
++["1253:276"]={1328},
++["1253:277"]={1330},
++["1253:278"]={1330},
++["1253:279"]={1330},
++["1253:280"]={1332},
++["1253:281"]={1332},
++["1253:282"]={1334},
++["1253:283"]={1334},
++["1253:284"]={1334},
++["1253:293"]={1332,1320},
++["1253:294"]={1332,1318},
++["1253:314"]={1316},
++["1253:315"]={1316},
++["1253:316"]={1318},
++["1253:318"]={1318},
++["1253:319"]={1316},
++["1253:327"]={1316},
++["1253:328"]={1316},
++["1253:329"]={1318},
++["1253:330"]={1318},
++["1253:331"]={1318},
++["1254:268"]={1328},
++["1254:269"]={1328},
++["1254:270"]={1328},
++["1254:271"]={1328},
++["1254:275"]={1328},
++["1254:276"]={1328},
++["1254:277"]={1330},
++["1254:278"]={1330},
++["1254:279"]={1330},
++["1254:280"]={1330},
++["1254:281"]={1332},
++["1254:282"]={1332},
++["1254:283"]={1332},
++["1254:315"]={1316},
++["1254:316"]={1318},
++["1254:317"]={1316},
++["1254:318"]={1316},
++["1254:328"]={1316},
++["1254:329"]={1318},
++["1254:330"]={1318},
++["1254:331"]={1318},
++["1255:268"]={1330},
++["1255:269"]={1330},
++["1255:270"]={1330},
++["1255:271"]={1328},
++["1255:272"]={1328},
++["1255:273"]={1328},
++["1255:274"]={1328},
++["1255:275"]={1328},
++["1255:276"]={1328},
++["1255:277"]={1330},
++["1255:278"]={1330},
++["1255:279"]={1330},
++["1255:280"]={1330},
++["1255:281"]={1330},
++["1255:282"]={1330},
++["1255:283"]={1332},
++["1255:316"]={1316},
++["1255:330"]={1316},
++["1255:331"]={1316},
++["1256:271"]={1330},
++["1256:272"]={1328},
++["1256:273"]={1328},
++["1256:274"]={1328},
++["1256:275"]={1328},
++["1256:276"]={1328},
++["1256:277"]={1330},
++["1256:278"]={1330},
++["1256:279"]={1330},
++["1256:280"]={1330},
++["1256:281"]={1330},
++["1256:282"]={1330},
++["1257:271"]={1330},
++["1257:272"]={1328},
++["1257:273"]={1330},
++["1257:276"]={1328},
++["1257:277"]={1328},
++["1257:278"]={1330},
++["1257:279"]={1330},
++["1257:291"]={1318},
++["1257:292"]={1318},
++["1258:271"]={1328},
++["1258:272"]={1328},
++["1258:273"]={1328},
++["1258:290"]={1320},
++["1258:291"]={1316},
++["1259:270"]={1330},
++["1259:271"]={1328},
++["1259:272"]={1328},
++["1259:273"]={1328},
++["1259:290"]={1320},
++["1259:291"]={1316},
++["1260:268"]={1330},
++["1260:269"]={1330},
++["1260:270"]={1328},
++["1260:271"]={1328},
++["1260:272"]={1328},
++["1260:273"]={1328},
++["1260:274"]={1328},
++["1260:275"]={1328},
++["1260:286"]={1332},
++["1260:287"]={1330},
++["1260:289"]={1324},
++["1260:290"]={1322},
++["1260:291"]={1318},
++["1261:268"]={1330},
++["1261:269"]={1328},
++["1261:270"]={1328},
++["1261:271"]={1328,1339},
++["1261:272"]={1330,1340},
++["1261:285"]={1330},
++["1261:286"]={1330},
++["1261:287"]={1330},
++["1261:288"]={1328},
++["1261:289"]={1326},
++["1261:290"]={1322},
++["1261:291"]={1320},
++["1262:268"]={1330},
++["1262:269"]={1328},
++["1262:270"]={1328},
++["1262:286"]={1330},
++["1262:287"]={1328},
++["1262:288"]={1328},
++["1262:289"]={1328},
++["1262:290"]={1324},
++["1262:291"]={1320},
++["1262:321"]={1316},
++["1262:322"]={1316,1283},
++["1263:268"]={1330},
++["1263:269"]={1328},
++["1263:270"]={1328},
++["1263:278"]={1348,1329},
++["1263:279"]={1328,1346},
++["1263:286"]={1330},
++["1263:287"]={1328},
++["1263:288"]={1328},
++["1263:289"]={1326},
++["1263:290"]={1324},
++["1263:291"]={1320},
++["1263:322"]={1316,1283},
++["1263:323"]={1316,1284},
++["1263:324"]={1316,1284},
++["1263:325"]={1316},
++["1263:331"]={1316},
++["1263:332"]={1316},
++["1264:268"]={1330},
++["1264:269"]={1330},
++["1264:270"]={1328},
++["1264:278"]={1328},
++["1264:279"]={1328},
++["1264:280"]={1328},
++["1264:281"]={1328},
++["1264:282"]={1328},
++["1264:288"]={1328},
++["1264:289"]={1326},
++["1264:290"]={1324},
++["1264:322"]={1318,1284},
++["1264:323"]={1318,1284},
++["1264:324"]={1320,1284},
++["1264:325"]={1318},
++["1264:326"]={1318},
++["1264:328"]={1318},
++["1264:329"]={1316},
++["1264:330"]={1316},
++["1264:331"]={1316},
++["1265:268"]={1334},
++["1265:269"]={1330},
++["1265:270"]={1328},
++["1265:279"]={1328},
++["1265:280"]={1328},
++["1265:281"]={1328,1333},
++["1265:288"]={1330},
++["1265:289"]={1328},
++["1265:290"]={1326},
++["1265:307"]={1318},
++["1265:308"]={1318},
++["1265:309"]={1318},
++["1265:310"]={1318},
++["1265:313"]={1316},
++["1265:314"]={1316},
++["1265:322"]={1320},
++["1265:323"]={1320},
++["1265:324"]={1320},
++["1265:325"]={1320},
++["1265:326"]={1320},
++["1265:327"]={1320},
++["1265:328"]={1320},
++["1265:329"]={1318},
++["1265:330"]={1318},
++["1265:331"]={1318},
++["1266:268"]={1336},
++["1266:269"]={1332},
++["1266:270"]={1330},
++["1266:279"]={1328},
++["1266:288"]={1330},
++["1266:289"]={1330},
++["1266:290"]={1328},
++["1266:308"]={1318},
++["1266:309"]={1318},
++["1266:310"]={1318},
++["1266:314"]={1318},
++["1266:317"]={1318,1287},
++["1266:319"]={1320,1287,1296},
++["1266:320"]={1320,1296},
++["1266:321"]={1320,1297},
++["1266:322"]={1320,1298},
++["1266:323"]={1320,1299},
++["1266:328"]={1320},
++["1266:329"]={1320},
++["1266:330"]={1320},
++["1266:331"]={1318},
++["1266:332"]={1318},
++["1267:269"]={1334},
++["1267:270"]={1332},
++["1267:279"]={1328},
++["1267:288"]={1330},
++["1267:289"]={1330},
++["1267:290"]={1330},
++["1267:291"]={1328},
++["1267:292"]={1328},
++["1267:307"]={1318},
++["1267:308"]={1318},
++["1267:309"]={1318},
++["1267:310"]={1320},
++["1267:311"]={1320},
++["1267:314"]={1318},
++["1267:315"]={1318},
++["1267:316"]={1318,1288,1294},
++["1267:317"]={1318,1288},
++["1267:318"]={1318,1287,1290},
++["1267:319"]={1320,1288,1296},
++["1267:321"]={1320,1297},
++["1267:322"]={1320,1297,1302},
++["1267:328"]={1322},
++["1267:329"]={1322},
++["1267:330"]={1320},
++["1267:331"]={1320},
++["1267:332"]={1318},
++["1268:270"]={1332},
++["1268:271"]={1328},
++["1268:277"]={1330},
++["1268:278"]={1328},
++["1268:279"]={1328},
++["1268:280"]={1328},
++["1268:281"]={1328,1333,1341},
++["1268:291"]={1330},
++["1268:292"]={1328},
++["1268:293"]={1328},
++["1268:297"]={1318},
++["1268:298"]={1318},
++["1268:306"]={1318,1322},
++["1268:307"]={1318},
++["1268:308"]={1318},
++["1268:309"]={1318},
++["1268:310"]={1318},
++["1268:311"]={1318},
++["1268:312"]={1318},
++["1268:313"]={1318},
++["1268:314"]={1318},
++["1268:315"]={1320},
++["1268:316"]={1320,1289},
++["1268:317"]={1320,1291},
++["1268:318"]={1320,1286,1292},
++["1268:321"]={1320,1299},
++["1268:322"]={1322,1299,1302},
++["1268:329"]={1322},
++["1268:330"]={1322},
++["1268:331"]={1320},
++["1268:332"]={1318},
++["1268:333"]={1318},
++["1269:270"]={1332},
++["1269:271"]={1330},
++["1269:275"]={1330},
++["1269:276"]={1330},
++["1269:277"]={1330,1338},
++["1269:278"]={1328,1338},
++["1269:279"]={1328},
++["1269:280"]={1328},
++["1269:281"]={1328},
++["1269:284"]={1328,1344},
++["1269:285"]={1328},
++["1269:289"]={1330},
++["1269:290"]={1330},
++["1269:291"]={1330},
++["1269:292"]={1330},
++["1269:293"]={1330},
++["1269:294"]={1330},
++["1269:295"]={1326},
++["1269:296"]={1324},
++["1269:297"]={1320},
++["1269:298"]={1318},
++["1269:299"]={1318},
++["1269:302"]={1316,1322},
++["1269:303"]={1316},
++["1269:304"]={1318},
++["1269:305"]={1318},
++["1269:306"]={1318},
++["1269:307"]={1318},
++["1269:308"]={1318},
++["1269:309"]={1318},
++["1269:310"]={1318},
++["1269:311"]={1318},
++["1269:312"]={1318},
++["1269:313"]={1318},
++["1269:314"]={1320},
++["1269:315"]={1320},
++["1269:316"]={1322,1291},
++["1269:317"]={1322,1290},
++["1269:318"]={1320,1291},
++["1269:321"]={1320},
++["1269:322"]={1322},
++["1269:323"]={1324,1301,1331},
++["1269:329"]={1324},
++["1269:330"]={1322},
++["1269:331"]={1320},
++["1269:332"]={1318},
++["1269:333"]={1318},
++["1270:270"]={1336},
++["1270:271"]={1332},
++["1270:272"]={1330},
++["1270:273"]={1328},
++["1270:274"]={1328},
++["1270:275"]={1328,1337},
++["1270:279"]={1328},
++["1270:280"]={1328},
++["1270:281"]={1328},
++["1270:282"]={1328},
++["1270:283"]={1328},
++["1270:284"]={1328},
++["1270:285"]={1330,1340},
++["1270:291"]={1330,1333,1340},
++["1270:293"]={1330},
++["1270:294"]={1328},
++["1270:295"]={1326},
++["1270:296"]={1324},
++["1270:297"]={1320},
++["1270:298"]={1318},
++["1270:307"]={1318,1332},
++["1270:308"]={1318},
++["1270:309"]={1318},
++["1270:310"]={1320},
++["1270:311"]={1318},
++["1270:312"]={1320},
++["1270:313"]={1320},
++["1270:314"]={1322},
++["1270:315"]={1322,1291},
++["1270:316"]={1324,1291},
++["1270:317"]={1322,1290},
++["1270:318"]={1322},
++["1270:321"]={1322},
++["1270:322"]={1324},
++["1270:330"]={1322},
++["1270:331"]={1320},
++["1270:332"]={1318},
++["1270:333"]={1318},
++["1271:272"]={1332},
++["1271:273"]={1330},
++["1271:279"]={1330,1338},
++["1271:280"]={1328},
++["1271:281"]={1328},
++["1271:282"]={1328},
++["1271:283"]={1328},
++["1271:284"]={1328},
++["1271:293"]={1328,1333,1340},
++["1271:294"]={1328},
++["1271:295"]={1326},
++["1271:296"]={1324},
++["1271:297"]={1320},
++["1271:298"]={1320},
++["1271:299"]={1318},
++["1271:300"]={1318},
++["1271:308"]={1320},
++["1271:309"]={1320},
++["1271:310"]={1320},
++["1271:311"]={1322},
++["1271:312"]={1322},
++["1271:313"]={1324},
++["1271:314"]={1324},
++["1271:317"]={1324,1290},
++["1271:318"]={1322},
++["1271:319"]={1322},
++["1271:321"]={1322},
++["1271:322"]={1324},
++["1271:323"]={1324},
++["1271:331"]={1320},
++["1271:332"]={1318},
++["1271:333"]={1318},
++["1272:273"]={1332},
++["1272:281"]={1328},
++["1272:282"]={1328},
++["1272:283"]={1328},
++["1272:284"]={1328},
++["1272:294"]={1328},
++["1272:295"]={1326,1332},
++["1272:296"]={1324,1332},
++["1272:297"]={1320},
++["1272:298"]={1320},
++["1272:308"]={1322},
++["1272:309"]={1322},
++["1272:310"]={1322},
++["1272:311"]={1324},
++["1272:312"]={1326},
++["1272:313"]={1326},
++["1272:314"]={1328},
++["1272:317"]={1326},
++["1272:318"]={1324},
++["1272:319"]={1322},
++["1272:320"]={1322},
++["1272:321"]={1322},
++["1272:322"]={1324},
++["1272:323"]={1324},
++["1272:331"]={1320},
++["1272:332"]={1318},
++["1272:333"]={1318},
++["1273:281"]={1330},
++["1273:282"]={1328},
++["1273:283"]={1328},
++["1273:284"]={1328},
++["1273:285"]={1330},
++["1273:298"]={1322},
++["1273:305"]={1332,1322,1329},
++["1273:307"]={1322},
++["1273:308"]={1324},
++["1273:312"]={1328},
++["1273:313"]={1330},
++["1273:318"]={1324},
++["1273:319"]={1324},
++["1273:320"]={1324},
++["1273:321"]={1322},
++["1273:322"]={1324},
++["1273:323"]={1324},
++["1273:324"]={1326},
++["1273:330"]={1324},
++["1273:331"]={1322},
++["1273:332"]={1320},
++["1273:333"]={1320},
++["1274:281"]={1330,1338,1345},
++["1274:282"]={1330},
++["1274:283"]={1330},
++["1274:284"]={1328},
++["1274:285"]={1330},
++["1274:286"]={1330},
++["1274:287"]={1330},
++["1274:297"]={1322},
++["1274:298"]={1322},
++["1274:305"]={1330,1321,1333},
++["1274:306"]={1322,1328},
++["1274:307"]={1322},
++["1274:308"]={1324},
++["1274:318"]={1326},
++["1274:319"]={1324},
++["1274:320"]={1324},
++["1274:321"]={1322,1334},
++["1274:322"]={1322},
++["1274:330"]={1322},
++["1274:331"]={1322},
++["1274:332"]={1320},
++["1275:282"]={1330},
++["1275:283"]={1330},
++["1275:285"]={1328},
++["1275:286"]={1330},
++["1275:297"]={1324},
++["1275:298"]={1324},
++["1275:303"]={1320},
++["1275:306"]={1322},
++["1275:307"]={1324},
++["1275:308"]={1326},
++["1275:309"]={1330},
++["1275:318"]={1328},
++["1275:319"]={1326},
++["1275:330"]={1322},
++["1275:331"]={1322},
++["1275:332"]={1322},
++["1275:333"]={1322},
++["1276:282"]={1330},
++["1276:283"]={1330},
++["1276:284"]={1330},
++["1276:285"]={1330},
++["1276:286"]={1328},
++["1276:297"]={1324},
++["1276:298"]={1324},
++["1276:303"]={1320},
++["1276:304"]={1320},
++["1276:305"]={1322},
++["1276:306"]={1324},
++["1276:307"]={1326},
++["1276:308"]={1328},
++["1276:318"]={1328},
++["1276:329"]={1322},
++["1276:330"]={1322},
++["1276:331"]={1322},
++["1276:332"]={1322},
++["1276:333"]={1322},
++["1277:285"]={1330},
++["1277:286"]={1330},
++["1277:287"]={1330,1348},
++["1277:290"]={1330},
++["1277:296"]={1326},
++["1277:297"]={1324},
++["1277:298"]={1324},
++["1277:302"]={1322},
++["1277:303"]={1322},
++["1277:304"]={1322},
++["1277:305"]={1324},
++["1277:306"]={1324},
++["1277:307"]={1326},
++["1277:308"]={1328},
++["1277:327"]={1322},
++["1277:328"]={1322},
++["1277:329"]={1322},
++["1277:330"]={1322},
++["1277:331"]={1322},
++["1277:332"]={1322},
++["1277:333"]={1322},
++["1278:287"]={1348,1329},
++["1278:288"]={1328,1348},
++["1278:289"]={1328},
++["1278:290"]={1328},
++["1278:293"]={1328},
++["1278:294"]={1328},
++["1278:295"]={1328},
++["1278:296"]={1328},
++["1278:297"]={1326},
++["1278:298"]={1326},
++["1278:299"]={1324},
++["1278:300"]={1324},
++["1278:301"]={1324},
++["1278:302"]={1324},
++["1278:303"]={1326},
++["1278:304"]={1324},
++["1278:305"]={1324},
++["1278:306"]={1326},
++["1278:307"]={1328},
++["1278:308"]={1328},
++["1278:327"]={1322},
++["1278:328"]={1322},
++["1278:329"]={1320},
++["1278:330"]={1322},
++["1278:331"]={1322},
++["1278:332"]={1322},
++["1278:333"]={1322},
++["1279:288"]={1330},
++["1279:289"]={1328},
++["1279:290"]={1328},
++["1279:291"]={1328},
++["1279:292"]={1328},
++["1279:293"]={1328},
++["1279:294"]={1328},
++["1279:295"]={1328},
++["1279:296"]={1328},
++["1279:297"]={1328},
++["1279:298"]={1326},
++["1279:299"]={1326},
++["1279:300"]={1326},
++["1279:301"]={1326},
++["1279:302"]={1326},
++["1279:303"]={1326},
++["1279:304"]={1326},
++["1279:305"]={1326},
++["1279:306"]={1326},
++["1279:307"]={1328},
++["1279:308"]={1328},
++["1279:326"]={1322,1349},
++["1279:327"]={1322},
++["1279:328"]={1320},
++["1279:329"]={1320},
++["1279:330"]={1320},
++["1279:331"]={1322},
++["1279:332"]={1322},
++["1279:333"]={1322},
++["1280:289"]={1330},
++["1280:290"]={1330},
++["1280:291"]={1328},
++["1280:292"]={1328},
++["1280:293"]={1328},
++["1280:294"]={1328},
++["1280:295"]={1328},
++["1280:296"]={1328},
++["1280:297"]={1328},
++["1280:298"]={1328},
++["1280:299"]={1328},
++["1280:300"]={1328},
++["1280:301"]={1328},
++["1280:302"]={1328},
++["1280:303"]={1328},
++["1280:304"]={1328},
++["1280:305"]={1328},
++["1280:306"]={1328},
++["1280:307"]={1328},
++["1280:308"]={1328},
++["1280:309"]={1328},
++["1280:326"]={1322},
++["1280:327"]={1320},
++["1280:328"]={1320},
++["1280:329"]={1318},
++["1280:330"]={1318},
++["1280:331"]={1320},
++["1280:332"]={1320},
++["1280:333"]={1320},
++["1281:289"]={1330},
++["1281:294"]={1328},
++["1281:295"]={1330},
++["1281:296"]={1330},
++["1281:298"]={1330},
++["1281:299"]={1328},
++["1281:300"]={1328},
++["1281:301"]={1328},
++["1281:302"]={1330},
++["1281:303"]={1330},
++["1281:304"]={1328},
++["1281:305"]={1328},
++["1281:306"]={1328},
++["1281:307"]={1328},
++["1281:308"]={1328},
++["1281:309"]={1328},
++["1281:310"]={1328},
++["1281:324"]={1324},
++["1281:325"]={1324},
++["1281:326"]={1324},
++["1281:327"]={1322},
++["1281:328"]={1320},
++["1281:329"]={1318},
++["1281:330"]={1318},
++["1281:331"]={1318},
++["1281:332"]={1320},
++["1281:333"]={1320},
++["1282:288"]={1330},
++["1282:289"]={1330},
++["1282:298"]={1330},
++["1282:299"]={1328},
++["1282:300"]={1328},
++["1282:301"]={1330},
++["1282:302"]={1330},
++["1282:306"]={1330},
++["1282:307"]={1330},
++["1282:308"]={1328},
++["1282:309"]={1328},
++["1282:310"]={1328},
++["1282:311"]={1328},
++["1282:312"]={1328},
++["1282:323"]={1328},
++["1282:324"]={1326},
++["1282:325"]={1326},
++["1282:326"]={1326},
++["1282:327"]={1324},
++["1282:328"]={1322},
++["1282:329"]={1318},
++["1282:330"]={1318},
++["1282:331"]={1320},
++["1282:332"]={1320},
++["1282:333"]={1320},
++["1283:298"]={1330},
++["1283:299"]={1328},
++["1283:300"]={1328},
++["1283:307"]={1330},
++["1283:308"]={1328},
++["1283:309"]={1328},
++["1283:310"]={1328},
++["1283:311"]={1326},
++["1283:312"]={1328},
++["1283:313"]={1328},
++["1283:323"]={1330},
++["1283:324"]={1330},
++["1283:325"]={1328},
++["1283:326"]={1328},
++["1283:327"]={1326},
++["1283:328"]={1322},
++["1283:329"]={1320},
++["1283:330"]={1320},
++["1283:331"]={1320},
++["1283:332"]={1320},
++["1283:333"]={1320},
++["1284:298"]={1330},
++["1284:299"]={1330},
++["1284:300"]={1330},
++["1284:309"]={1328},
++["1284:310"]={1326},
++["1284:311"]={1326},
++["1284:312"]={1326},
++["1284:313"]={1326},
++["1284:314"]={1328},
++["1284:322"]={1332},
++["1284:323"]={1332},
++["1284:324"]={1330},
++["1284:325"]={1330},
++["1284:326"]={1330},
++["1284:327"]={1328},
++["1284:330"]={1320},
++["1284:331"]={1322},
++["1284:332"]={1322},
++["1284:333"]={1322},
++["1285:298"]={1330},
++["1285:299"]={1330},
++["1285:309"]={1328},
++["1285:310"]={1326},
++["1285:311"]={1326},
++["1285:312"]={1326},
++["1285:313"]={1326},
++["1285:314"]={1326},
++["1285:321"]={1332},
++["1285:322"]={1332},
++["1285:323"]={1332},
++["1285:324"]={1332},
++["1285:325"]={1332},
++["1285:331"]={1324},
++},
++anchors={
++[3562]={name="Alaindia",x=0.38590000,y=0.44990000,node=355,quality="catalog area only, confirmed Forever north location"},
++[4159]={name="Me'lynn",x=0.61000000,y=0.23000000,node=725,quality="catalog area only, current Forever sighting supports vicinity"},
++[4169]={name="Jaeana",x=0.62020000,y=0.56050000,node=232,quality="catalog area only, confirmed Forever north location"},
++[4241]={name="Mydrannul",x=0.71000000,y=0.45000000,node=339,quality="catalog area only, current Forever sighting supports vicinity"},
++[4730]={name="Lelanai",x=0.38070000,y=0.15420000,node=959,quality="observed service area, build 71542 2026-12-23"},
++[4753]={name="Jartsam",x=0.38000000,y=0.16000000,node=959,quality="observed service area, build 71542 2026-12-23"},
++}}
+diff --git a/NQT/ForeverTownPins.lua b/NQT/ForeverTownPins.lua
+--- a/NQT/ForeverTownPins.lua
++++ b/NQT/ForeverTownPins.lua
+@@ -9907,6 +9907,9 @@
+ AT.TownServiceData[#AT.TownServiceData+1]={map=1457,id=4213,name="Taladan",role="profession",x=0.6,y=0.12,faction=1,city=1457,group="Enchanting"}
+ -- https://guide.wow4ever.se/en/npc/4753
+ AT.TownServiceData[#AT.TownServiceData+1]={map=1457,id=4753,name="Jartsam",role="riding",x=0.38,y=0.16,faction=1,city=1457}
++-- Current Efficient Games NPC interaction, 71542, 2026-12-23, CC BY 4.0.
++-- Vendor gossip and observed player approach; not a trainer or an exact NPC floor.
++AT.TownServiceData[#AT.TownServiceData+1]={map=1457,id=4730,name="Lelanai",role="vendor",x=0.3807,y=0.1542,faction=1,city=1457,group="Mounts"}
+ -- https://guide.wow4ever.se/en/npc/11041
+ AT.TownServiceData[#AT.TownServiceData+1]={map=1457,id=11041,name="Milla Fairancora",role="profession",x=0.55,y=0.21,faction=1,city=1457,group="Alchemy"}
+ -- https://guide.wow4ever.se/en/npc/11042
+@@ -10635,8 +10638,6 @@
+  {map=1457,id=4231,name="Kieran",role="vendor",x=0.6499,y=0.6021,faction=1},
+  {map=1457,id=4233,name="Mythidan",role="vendor",x=0.6519,y=0.6072,faction=1},
+  {map=1457,id=4235,name="Turian",role="vendor",x=0.6267,y=0.6559,faction=1},
+- {map=1457,id=4730,name="Lelanai",role="innkeeper",x=0.3828,y=0.1536,faction=1},
+- {map=1457,id=4730,name="Lelanai",role="vendor",x=0.3828,y=0.1536,faction=1},
+  {map=1457,id=5191,name="Shalumon",role="vendor",x=0.7040,y=0.2340,faction=1},
+  {map=1457,id=8665,name="Shylenai",role="vendor",x=0.6964,y=0.4590,faction=1},
+  {map=1457,id=10089,name="Silvaria",role="pet",x=0.4247,y=0.0917,faction=1},
+diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -2632,7 +2632,7 @@
+ -- contact only where the exact quest's recorded NPC independently matches
+ -- this chart and native point. Classic/historical starts, objects and
+ -- incompatible faction variants are not a substitute for that evidence.
+-function AT.MatchLevelGuideMapOfferContact(q,map,x,y,side)
++function AT.MatchLevelGuideMapOfferContact(q,map,x,y,side,packetCheck)
+     if not (positive(q) and positive(map) and validPoint(x,y) and (side==1 or side==2)) then return end
+     local who,entity,conflict,primary
+     local function consider(rows,supplemental)
+@@ -2652,7 +2652,7 @@
+     consider(AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q])
+     if not conflict then consider(AT.LevelGuideMoreOffers and AT.LevelGuideMoreOffers[q],true) end
+     if not conflict then
+-        if not entity then who,entity=safe(AT.MatchCurrentNativeOfferContact,q,map,x,y,side,false) end
++        if not entity then who,entity=safe(AT.MatchCurrentNativeOfferContact,q,map,x,y,side,false,nil,nil,packetCheck) end
+         return who,entity
+     end
+ end
+@@ -4302,6 +4302,7 @@
+         local carriedPayoutBuild=plainBuild and type(b)=="string" and b=="71542" and locale=="enUS"
+         b=plainBuild and (type(b)=="string" or type(b)=="number") and tonumber(b)
+         if (locale=="enUS" or locale=="enGB") and plain(v) and v=="1.60.1" then
++            fieldPoints.currentContactBuild71619=locale=="enUS" and b==71619
+             if b==71139 or b==71309 or b==71346 then projectedOwner=b
+             elseif recordedBuild then fieldPoints.recordedSearchGivers71427=true
+             elseif carriedPayoutBuild then
+@@ -4533,7 +4534,7 @@
+         candidates[q]=true
+     end
+     local signedZoneCharts={}
+-    local function opposedMapGiver(q,nativeMap,v,offerPlace)
++    local function opposedMapGiver(q,nativeMap,v,offerPlace,packetCheck)
+         if side~=1 and side~=2 or not positive(q) then return false end
+         local x,y=field(v,"x"),field(v,"y")
+         local name=field(v,"questGiverName")
+@@ -4554,7 +4555,7 @@
+                 -- Exact current historical actor only corroborates the
+                 -- independently owned stock marker on this chart. Reject
+                 -- the opposing contact, never every instance of this quest.
+-                return safe(AT.MatchCurrentNativeOfferContact,q,nativeMap,x,y,side,true)~=nil
++                return safe(AT.MatchCurrentNativeOfferContact,q,nativeMap,x,y,side,true,nil,nil,packetCheck)~=nil
+             end
+             if signedZoneCharts[nativeMap]==nil then signedZoneCharts[nativeMap]=field(mapInfo(nativeMap),"mapType")==3 end
+             if not signedZoneCharts[nativeMap] then return false end
+@@ -4601,13 +4602,56 @@
+         end
+         if not opposed and not starters and offerPlace.kind=="zone" and offerPlace.map==nativeMap
+             and AT.LevelingCompareOwnedStart(v,nativeMap,offerPlace.map) then
+-            opposed=safe(AT.MatchCurrentNativeOfferContact,q,nativeMap,x,y,side,true,name)~=nil
++            opposed=safe(AT.MatchCurrentNativeOfferContact,q,nativeMap,x,y,side,true,name,nil,packetCheck)~=nil
+         end
+         return opposed==true
+     end
+     local function pinStarts(list,p,questLines,nativeMap,admissionOnly)
+         if type(list)~="table" then return end
+         local strictProof={}
++        -- New current-build contacts need structural corroboration.
++        -- Reuse this native packet, check at most once and only if needed.
++        local packetValid,questChecks=nil,{}
++        local function packetShape()
++            if packetValid~=nil then return packetValid end
++            packetValid=false
++            if not plain(list) or #list>128 then return false end
++            local count=0
++            for k,row in pairs(list) do
++                local q=field(row,"questID")
++                if not (positive(k) and k%1==0 and k<=#list and positive(q) and q%1==0) then return false end
++                count=count+1
++                if count>#list then return false end
++            end
++            packetValid=count==#list
++            return packetValid
++        end
++        local function packetCheck(q,wanted)
++            if not packetShape() then return false end
++            if not wanted then return true end
++            local info=questChecks[q]
++            if info==nil then
++                local held,paid,disabled,failed=safe(Q and Q.IsOnQuest,q),safe(Q and Q.IsQuestFlaggedCompleted,q),
++                    safe(Q and Q.IsQuestDisabledForSession,q),safe(Q and Q.IsFailed,q)
++                info={blocked=held==true or paid==true or disabled==true or failed==true,
++                    known=held==false and paid==false and disabled==false and failed==false}
++                questChecks[q]=info
++            end
++            if wanted=="blocked" then return info.blocked end
++            return info.known and positive(race) and positive(class) and pickupOwner==AT.char
++                and validName(pickupGUID) and level==reported and safe(UnitGUID,"player")==pickupGUID
++        end
++        local function currentContactBlocked(q,row)
++            -- An explicit contradictory state wins over this exact current
++            -- contact. An unrelated native alternative remains independent.
++            if not (fieldPoints.currentContactBuild71619 and AT.HasCurrent71619OfferContact and AT.HasCurrent71619OfferContact(q)==true
++                and p.kind=="zone" and p.map==nativeMap
++                and AT.LevelingCompareOwnedStart(row,nativeMap,p.map)
++                and plain(row.questGiverName) and (row.questGiverName==nil or validName(field(row,"questGiverName")))) then return false end
++            local x,y=field(row,"x"),field(row,"y")
++            if not safe(AT.MatchCurrentNativeOfferContact,q,nativeMap,x,y,side,false,field(row,"questGiverName"),71619,packetShape) then return false end
++            return packetCheck(q,"blocked")
++        end
+         local compareLocal
+         if not questLines and currentArea and p==currentArea and p.kind=="zone"
+             and (nativeMap==currentMap or admissionOnly and nativeMap==rawCurrent)
+@@ -4634,6 +4678,13 @@
+                         and plain(v.startMapID) and (v.startMapID==nil or actual==nativeMap)
+                         and plain(v.questGiverName) and (v.questGiverName==nil or validName(actor) and key(actor)==key(g.name)) then
+                         proof.verified=true
++                    elseif not g and AT.LevelingCompareOwnedStart(v,nativeMap,p.map)
++                        and plain(v.questGiverName) and (v.questGiverName==nil or validName(actor))
++                        and field(v,"isMapIndicatorQuest")==false and plain(v.childDepth) and (v.childDepth==nil or v.childDepth==0)
++                        and safe(AT.MatchCurrentNativeOfferContact,q,nativeMap,x,y,side,false,actor,71619,packetCheck) then
++                        -- The exact current 71619 contact corroborates a positive native
++                        -- marker only. The missing recorded starter is not an offer itself.
++                        proof.verified=true
+                     else proof.conflict=true end
+                 end
+             end
+@@ -4667,7 +4718,7 @@
+             local strictOK=not positive(q) or not strictChains[q] or proof and proof.verified and not proof.conflict
+             if questLines then
+                 if valid and positive(actual) then pin(q,p,known) end
+-            elseif valid and strictOK and not opposedMapGiver(q,nativeMap,v,p) then
++            elseif valid and strictOK and not opposedMapGiver(q,nativeMap,v,p,packetCheck) and not currentContactBlocked(q,v) then
+                 pin(q,p,live,"map_offer")
+                 local x,y=field(v,"x"),field(v,"y")
+                 local previous=positive(q) and nativeStarts[q]
+@@ -4693,7 +4744,7 @@
+                     local stockAnonymous=actor==nil and plain(v.questGiverName) and v.mapID==nativeMap and v.inProgress==false
+                         and v.isMapIndicatorQuest==false and plain(v.childDepth)
+                         and (v.childDepth==nil or v.childDepth==0)
+-                    if stockAnonymous then name,entity=AT.MatchLevelGuideMapOfferContact(q,nativeMap,x,y,side) end
++                    if stockAnonymous then name,entity=AT.MatchLevelGuideMapOfferContact(q,nativeMap,x,y,side,packetCheck) end
+                     local prior=points[p.id]
+                     if prior==nil then
+                         points[p.id]={map=nativeMap,x=x,y=y,catalogActor=name,catalogEntity=entity,stockAnonymous=stockAnonymous or nil}
+diff --git a/NQT/LevelGuideQuestSearchData.lua b/NQT/LevelGuideQuestSearchData.lua
+--- a/NQT/LevelGuideQuestSearchData.lua
++++ b/NQT/LevelGuideQuestSearchData.lua
+@@ -1826,11 +1826,38 @@
+     [91902]={"A Sealed Crate",256390,"Marcy Baker",1,1433,980,7112,0,0,60,0,"ffffffffffffffff",0},
+     [91907]={"A Sealed Crate",256390,"Marcy Baker",1,1433,980,7112,0,0,60,0,"ffffffffffffffff",0},
+ }
++-- Current 71619 offer observations, Efficient Games CC BY 4.0.
++-- https://github.com/JIVESCORP/eg-link-output-wowf/tree/ae3e0bd6a490924fc550dc2e6e4ec3224945d630/data/wowf/1.60.1.71619
++-- npcs.json blob ea5660e70470adca33decb1d10edf44bff0d00d0,
++-- SHA256 f9cded4ce52c9f3ea063eb9fb97635bd1f3e0d73414054b60086f6cc87c8f26a.
++-- Exact quest metadata from quests.enUS.json b568b4e5dc087055aeacd01fd5c19446f303ce61;
++-- all listed quest identities also exist in current native QuestV2.
++-- Approximate interaction positions, not spawn coordinates or proof of current availability.
++local currentRecordedOffers71619={
++    [1053]={"In the Name of the Light",3980,"Raleigh the Devout",1,1424,5144,5845,0,34,40,796,"ffffffffffffffff",0,81,7,3.25},
++    [1204]={"Mudrock Soup and Bugs",4794,"Morgan Stern",1,1445,6634,4544,1,33,38,15,"ffffffffffffffff",0,0,5,1.0},
++    [1220]={"Captain Vimes",4947,"Theramore Lieutenant",1,1445,6505,4707,1,30,35,15,"ffffffffffffffff",5917,0,5,1.0},
++    [1258]={"... and Bugs",4794,"Morgan Stern",1,1445,6634,4544,1,33,40,15,"ffffffffffffffff",0,0,5,1.0},
++    [1259]={"Lieutenant Paval Reethe",4944,"Captain Garran Vimes",1,1445,6821,4857,1,30,40,15,"ffffffffffffffff",0,0,1,1.0},
++    [1285]={"Daelin's Men",4948,"Adjutant Tesoran",1,1445,6804,4816,1,30,38,15,"ffffffffffffffff",0,0,1,1.0},
++    [1286]={"The Deserters",4944,"Captain Garran Vimes",1,1445,6821,4857,1,30,38,15,"ffffffffffffffff",0,0,5,1.0},
++    [1287]={"The Deserters",5089,"Balos Jacken",1,1445,3612,5429,1,30,38,15,"ffffffffffffffff",0,0,5,1.0},
++    [1319]={"The Black Shield",4944,"Captain Garran Vimes",1,1445,6821,4857,1,30,35,15,"ffffffffffffffff",5919,0,1,1.0},
++    [1320]={"The Black Shield",4941,"Caz Twosprocket",1,1445,6476,5038,1,30,35,15,"ffffffffffffffff",0,0,3,1.0},
++    [7070]={"Shadowshard Fragments",4967,"Archmage Tervosh",1,1445,6639,4928,1,39,42,2100,"ffffffffffffffff",0,81,5,1.95},
++    [96126]={"An Ogre's Captive",259057,"Dunston Willis",1,2548,6872,1254,0,38,44,16591,"55155555b1354c4d",0,0,5,1.0},
++    [96770]={"The Witch Doctor's Head",20735,"Archmage Lan'dalock",1,1416,1538,7391,0,39,46,1176,"55155555b1354c4d",0,81,6,2.0},
++    [96773]={"The Coldbringer's Eye",20735,"Archmage Lan'dalock",1,1416,1538,7391,0,34,41,722,"55155555b1354c4d",0,81,6,2.1},
++    [98233]={"Sword in the Slime",271167,"Guard Jameson",1,1445,6555,4556,1,36,42,15,"55155555b1354c4d",0,0,5,1.0},
++}
+ local function currentRecordedContact(q,opposing,nativeOnly)
+-    local r=id(q) and currentRecordedOffers[q]
+-    if not r or nativeOnly and r[13]>0 or call(GetLocale)~="enUS" or type(GetBuildInfo)~="function" then return end
++    if not id(q) or call(GetLocale)~="enUS" or type(GetBuildInfo)~="function" then return end
+     local ok,version,b=pcall(GetBuildInfo)
+-    if not (ok and plain(version) and version=="1.60.1" and plain(b) and (b==71542 or b=="71542")) then return end
++    if not (ok and plain(version) and version=="1.60.1" and plain(b)) then return end
++    local epoch=b==71542 or b=="71542"
++    epoch=epoch and 71542 or (b==71619 or b=="71619") and 71619 or nil
++    local r=epoch==71542 and currentRecordedOffers[q] or epoch==71619 and currentRecordedOffers71619[q]
++    if not r or nativeOnly and r[13]>0 then return end
+     local f=call(UnitFactionGroup,"player")
+     local side=f=="Alliance" and 1 or f=="Horde" and 2
+     local owner,character=player(),AT.char
+@@ -1839,7 +1866,8 @@
+     if not (owner and type(character)=="table" and side and r[4]==(opposing and 3-side or side)
+         and (nativeOnly or field(row,"source")=="catalog" and field(row,"title")==r[1] and field(row,"level")==r[10])
+         and field(d,9)==r[1] and field(d,1)==r[9] and field(d,2)==r[10]
+-        and field(d,3)==r[11] and field(d,5)==r[12] and allows(q,side,nativeOnly)==true) then return end
++        and field(d,3)==r[11] and field(d,5)==r[12] and allows(q,side,nativeOnly)==true
++        and (epoch==71542 or field(d,4)==r[14] and field(d,6)==r[15] and field(d,7)==r[16] and field(d,8)==0)) then return end
+     local function absent(t,k)
+         return plain(t) and type(t)=="table" and plain(t[k]) and t[k]==nil
+     end
+@@ -1862,22 +1890,23 @@
+     if not (area and field(info,"mapID")==map and field(info,"parentMapID")==continent
+         and (kind==3 or kind==2 and map>=1453 and map<=1458)
+         and coords(x,y) and x>0 and x<1 and y>0 and y<1) then return end
+-    for _,set in ipairs({AT.LevelGuideQuestGivers or false,AT.LevelGuideMoreOffers or false,field(db,"Starts") or false}) do
++    for _,set in ipairs({AT.LevelGuideQuestGivers or false,AT.LevelGuideMoreOffers or false,field(db,"Starts") or false,
++        epoch==71619 and (field(db,"ClassicStarts") or false) or nil}) do
+         if not plain(set) or type(set)~="table" then return end
+         local src=set[q]
+         if not plain(src) or src~=nil and type(src)~="table" then return end
+         for _,v in ipairs(src or {}) do
+             -- Existing direct NPC evidence may corroborate an item-contact
+             -- preview, never conflict with the actor or current observed area.
+-            if not (item and type(v)=="table" and plain(v[7]) and (v[7]==nil or v[7]==0)
+-                and field(v,1)==map and field(v,4)==side and field(v,5)==r[2] and field(v,6)==r[3]
++            if not ((item or nativeOnly and epoch==71619) and type(v)=="table" and plain(v[7]) and (v[7]==nil or v[7]==0)
++                and field(v,1)==map and field(v,4)==r[4] and field(v,5)==r[2] and field(v,6)==r[3]
+                 and coords(field(v,2),field(v,3))
+                 and math.abs(v[2]-x)+math.abs(v[3]-y)<=.004) then return end
+         end
+     end
+     if player()~=owner or not rawequal(AT.char,character) or call(UnitFactionGroup,"player")~=f then return end
+     return {quest=q,title=r[1],actor=r[2],name=r[3],map=map,x=x,y=y,area=area,item=item,
+-        owner=owner,character=character,side=r[4],currentRecordedOffer=true}
++        owner=owner,character=character,side=r[4],currentRecordedOffer=true,sourceBuild=epoch}
+ end
+ function AT.GetCurrentQuestSearchOfferPreview(q)
+     return currentRecordedContact(q,false,false)
+@@ -1917,12 +1946,19 @@
+     [5067]={"Leggings of Arcana",175927,"Malyfous's Catalogue",1452,6102,3876,1,57,60,618,"ffffffffffffffff"},
+     [5068]={"Breastplate of Bloodthirst",175927,"Malyfous's Catalogue",1452,6102,3876,1,57,60,618,"ffffffffffffffff"},
+ }
++local currentUnknownFactionOffers71619={
++    [1222]={"Stinky's Escape",4880,"\"Stinky\" Ignatz",1445,4686,1765,1,30,37,15,"55155555b1354c4d",0,5,1.0},
++}
+ function AT.GetCurrentQuestSearchPassiveOffer(q,object)
+-    local source=object==true and currentUnknownFactionObjects or currentUnknownFactionOffers
+-    local w=id(q) and source[q]
+-    if not w or call(GetLocale)~="enUS" or type(GetBuildInfo)~="function" then return end
++    if not id(q) or call(GetLocale)~="enUS" or type(GetBuildInfo)~="function" then return end
+     local ok,v,b=pcall(GetBuildInfo)
+-    if not (ok and plain(v) and v=="1.60.1" and plain(b) and (b==71542 or b=="71542")) then return end
++    if not (ok and plain(v) and v=="1.60.1" and plain(b)) then return end
++    local epoch=b==71542 or b=="71542"
++    epoch=epoch and 71542 or (b==71619 or b=="71619") and 71619 or nil
++    local source=epoch==71542 and (object==true and currentUnknownFactionObjects or currentUnknownFactionOffers)
++        or epoch==71619 and object~=true and currentUnknownFactionOffers71619
++    local w=source and source[q]
++    if not w then return end
+     local owner,character=player(),AT.char
+     local faction=call(UnitFactionGroup,"player")
+     local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+@@ -1932,7 +1968,8 @@
+         and field(row,"source")=="catalog" and field(row,"title")==w[1] and field(row,"level")==w[9]
+         and field(d,9)==w[1] and field(d,1)==w[8] and field(d,2)==w[9]
+         and field(d,3)==w[10] and field(d,5)==w[11] and allows(q,side)==true
+-        and call(AT.QuestCatalogRaceAllows,w[11],nil,side)==true) then return end
++        and call(AT.QuestCatalogRaceAllows,w[11],nil,side)==true
++        and (epoch==71542 or field(d,4)==w[12] and field(d,6)==w[13] and field(d,7)==w[14] and field(d,8)==0)) then return end
+     local function absent(t,k)
+         return plain(t) and type(t)=="table" and plain(t[k]) and t[k]==nil
+     end
+@@ -1941,7 +1978,7 @@
+         and absent(field(db,"Starts"),q) and absent(field(db,"ItemStarterWitnesses"),q)
+         and absent(field(db,"QuestSearchTradeCampEvidence"),q) and absent(AT.LevelGuideWorldStartAreas,q)
+         and absent(AT.LevelGuideItemStarts,q) and absent(AT.ForeverObservedOfferContacts,q)
+-        and not currentRecordedOffers[q]) then return end
++        and not (epoch==71542 and currentRecordedOffers[q] or epoch==71619 and currentRecordedOffers71619[q])) then return end
+     local map,x,y=w[4],w[5]/10000,w[6]/10000
+     local info=call(C_Map and C_Map.GetMapInfo,map)
+     local name,kind=caption(field(info,"name")),field(info,"mapType")
+@@ -1958,9 +1995,17 @@
+ currentContactWitness=function(q)
+     local contact=currentRecordedContact(q,false,true)
+     if not contact then return end
++    if contact.sourceBuild==71619 then
++        local native=C_QuestLog
++        local level=call(UnitLevel,"player")
++        if not (native and id(level) and level>=currentRecordedOffers71619[q][9]
++            and id(raceID()) and id(call(AT.ReadLevelGuideClassIdentity))
++            and call(native.IsOnQuest,q)==false and call(native.IsQuestFlaggedCompleted,q)==false
++            and call(native.IsQuestDisabledForSession,q)==false and call(native.IsFailed,q)==false) then return end
++    end
+     local w=currentContactWitnesses[q]
+-    if not w then
+-        w={contact.actor,contact.map,contact.side,contact.name,contact.title,71542,contact.x,contact.y}
++    if not w or w[6]~=contact.sourceBuild then
++        w={contact.actor,contact.map,contact.side,contact.name,contact.title,contact.sourceBuild,contact.x,contact.y}
+         currentContactWitnesses[q]=w
+     end
+     return w,contact
+@@ -1968,11 +2013,17 @@
+ -- Only corroborate an independently validated stock native offer point.
+ -- No item or uncertain starter enters this path; no historical position
+ -- is returned as a route. No Quest Search catalog build on the planner path.
+-function AT.MatchCurrentNativeOfferContact(q,map,x,y,side,opposing,actor)
++function AT.HasCurrent71619OfferContact(q)
++    local r=id(q) and currentRecordedOffers71619[q]
++    return r and r[13]==0 or false
++end
++function AT.MatchCurrentNativeOfferContact(q,map,x,y,side,opposing,actor,requiredBuild,packetCheck)
+     if not (id(q) and id(map) and coords(x,y) and x>0 and x<1 and y>0 and y<1
+         and (side==1 or side==2) and (opposing==true or opposing==false)) then return end
+     local contact=currentRecordedContact(q,opposing,true)
+-    if not (contact and contact.map==map and contact.side==(opposing and 3-side or side)) then return end
++    if not (contact and (requiredBuild==nil or contact.sourceBuild==requiredBuild)
++        and contact.map==map and contact.side==(opposing and 3-side or side)) then return end
++    if contact.sourceBuild==71619 and (type(packetCheck)~="function" or call(packetCheck,q,not opposing)~=true) then return end
+     local distance=math.abs(x-contact.x)+math.abs(y-contact.y)
+     if actor~=nil then
+         if not (caption(actor)==contact.name and distance<=.006) then return end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -415,96 +3143,317 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2294
-+## Version: 1.5.2295
+-## Version: 1.5.2295
++## Version: 1.5.2296
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-@@ -29,7 +29,6 @@
- BagItemLocks.lua
- BagItemLevels.lua
- WritCompletion.lua
--GatherLevel.lua
- DungeonCatalog.lua
- EverlootDrops.lua
- ForeverQuestFacts.lua
-diff --git a/NQT/Options.lua b/NQT/Options.lua
---- a/NQT/Options.lua
-+++ b/NQT/Options.lua
-@@ -553,11 +553,6 @@
-                 refreshPanel()
-                 return
-             end
--            if key == "gatherLevelEnabled" then
--                if AT.RefreshGatherLevel then AT.RefreshGatherLevel() end
--                refreshPanel()
--                return
--            end
-             if key == "flightTimerEnabled" then
-                 AT.RefreshFlightTimer(true)
-                 refreshPanel()
-@@ -572,7 +567,6 @@
-                 if not was and AT.db[key] and AT.ResetTownServicesPosition then AT.ResetTownServicesPosition() end
-                 if AT.UpdateTownServicesVisibility then AT.UpdateTownServicesVisibility() end
-             end
--            if key == "enabled" and AT.RefreshGatherLevel then AT.RefreshGatherLevel() end
-             if (key == "rankQuestPartyAnnouncements" or key == "enabled") and AT.RefreshRankQuestAnnouncements then AT.RefreshRankQuestAnnouncements() end
-             if (key == "questStartItemAlert" or key == "enabled") and AT.RefreshQuestStartItemAlert then AT.RefreshQuestStartItemAlert() end
-             updateState()
-@@ -958,8 +952,6 @@
+@@ -20,6 +20,8 @@
+ ForeverTaxiMeasured.lua
+ FlightTimerCompatibility.lua
+ FlightCountdown.lua
++CityApproachProofData.lua
++CityApproachProof.lua
+ Route.lua
+ WorldRoute.lua
+ PartyProgress.lua
+diff --git a/NQT/Route.lua b/NQT/Route.lua
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -3531,6 +3531,12 @@
+     if routeStatus=="routed" and painted and painted.turnSeenAt==lastRefreshAt and finite(yards) then
+         showTurnCue(painted.turn,painted.minimapSegment,painted.minimapFraction,true)
+     else clearTurnCue() end
++    local city=watchedSwitch.cityApproach
++    if city and call(city.current)==true then
++        setHudLabel(meter.label,"CITY APPROACH")
++        setHudLabel(meter.turnCue,math.floor(city.yards+.5).." yd | PIN KEPT")
++        meter.turnCue:Show();meter.turnCueVisible=true;meter:Show();return
++    end
+     if routeStatus=="sw_sector" then
+         setHudLabel(meter.label,"NO VERIFIED LINK");meter:Show();return
+     end
+@@ -4173,10 +4179,73 @@
+         return true
+     end
+ end
++function watchedSwitch.finishCityApproach()
++    local proof=watchedSwitch.cityApproach
++    if proof and call(proof.current)~=true then
++        watchedSwitch.cityApproach,watchedSwitch.cityApproachCached=nil,nil
++        hide()
++        if meter then call(meter.Hide,meter) end
++        call(AT.HideWorldQuestRoute,"city approach owner or floor changed")
++    end
++end
++
++function watchedSwitch.paintCityApproach(d)
++-- Independent city approach: not a walking path, never enters
++-- mapRoute/currentPath or grants quest / arrival authority.
++if scopeWaypoint and d.origin.map==1457 and d.rawPlayerChart==1457
++    and (routeStatus=="provider_missing" or routeStatus=="offmesh" or routeStatus=="unreachable") then
++    local owner=call(AT.GetTownServiceWaypoint)
++    local id=call(AT.MatchCityApproachOwner,owner)
++    local prior=watchedSwitch.cityApproachCached
++    local proof=id and prior and prior.serviceID==id and call(prior.current)==true and prior
++        or id and call(AT.PlanVerifiedCityApproach,id,owner)
++    watchedSwitch.cityApproachCached=proof
++    if proof and call(proof.current)==true then
++        watchedSwitch.cityApproach=proof
++        -- No estimated minimap scale: current city projection is
++        -- admitted only with a live native view radius/rotation.
++        local scale,xlim,ylim,mask
++        local rotating,uncertain=rotateEnabled()
++        if d.minimapProjection and not uncertain and rotating==d.rotating
++            and watchedSwitch.miniReady() then
++            scale,xlim,ylim,mask=minimapBounds(call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap),viewYards(true))
++        end
++        if scale then
++            local used=0
++            -- The proof origin and assignment dimensions are
++            -- independently round-tripped; no synthetic connector.
++            local projection={origin=proof.origin,w=proof.width,h=proof.height,cosine=d.cosine,sine=d.sine}
++            for i=1,#proof.points-1 do
++                local a,b=proof.points[i],proof.points[i+1]
++                local ax,ay=relative(projection,a.x,a.y)
++                local bx,by=relative(projection,b.x,b.y)
++                local x,y,u,v=clipMini(ax,ay,bx,by,xlim,ylim,mask)
++                if x then
++                    used=used+1
++                    local l=lineFor(used)
++                    l:SetColorTexture(.82,.45,1,.96)
++                    l.autoTrackGlow:SetColorTexture(.60,.24,1,.35)
++                    place(l,x*scale,y*scale,u*scale,v*scale)
++                end
++            end
++            clearLines(used+1)
++            local rotateNow,uncertainNow=rotateEnabled()
++            local sx,xx,yy,mm=minimapBounds(call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap),viewYards(true))
++            local facing=rotating and call(GetPlayerFacing) or 0
++            if used>0 and call(proof.current)==true and watchedSwitch.miniReady()
++                and not uncertainNow and rotateNow==rotating and sx==scale and xx==xlim and yy==ylim and mm==mask
++                and finite(facing) and math.cos(facing)==d.cosine and math.sin(facing)==d.sine then frame:Show()
++            else hide() end
++        end
++    end
++end
++end
++
+ local function draw(diagnostic)
+     watchedSwitch.emptyCredit=nil
+     if watchedSwitch.pending and not watchedSwitch.fresh(watchedSwitch.pending) then watchedSwitch.pending=nil end
+     travelDetail,mapRoute=nil,nil
++    watchedSwitch.cityApproach=nil
+     if delayedTaxiChart then
+         local now=call(GetTime)
+         if not finite(now) or now<delayedTaxiChart.at or now-delayedTaxiChart.at>.8 then delayedTaxiChart=nil end
+@@ -4421,6 +4490,7 @@
+         routeStatus=steadyStatus(routeStatus,d.origin.map)
+         painted=nil
+         hide()
++        watchedSwitch.paintCityApproach(d)
+         if pinOwner and routeStatus=="hostile_settlement" and d.rawPlayerChart==d.origin.map
+             and pinPoint.map==d.origin.map and rawequal(d.freshMaps,C_Map)
+             and finite(d.freshX) and finite(d.freshY) and finite(d.freshZ)
+@@ -4582,9 +4652,10 @@
+             location="recorded objective area (fallback)"
+         end
+     end
++    local city=call(AT.ReadCityApproachVisual)
+     local details=string.format("quest source: %s; location: %s; distance: %s; minimap: %s%s",
+-        selectionSource or "none",location,distanceSource or "unavailable",
+-        call(frame and frame.IsShown,frame)==true and "walking path" or "hidden",drawFailure and ("; rendering error: " .. drawFailure) or "")
++        selectionSource or "none",location,city and "verified city approach length; final connector unverified" or distanceSource or "unavailable",
++        call(frame and frame.IsShown,frame)==true and (city and "city approach only" or "walking path") or "hidden",drawFailure and ("; rendering error: " .. drawFailure) or "")
+     if routeStatus=="routed" and currentPath and currentPath.current71542Approach then
+         details=details.."; final step to objective not verified"
+     end
+@@ -4649,7 +4720,7 @@
+     watchedSwitch.travelCardDraw=nil
+     if not ok then
+         if ordinary(err) and type(err)=="string" then drawFailure=err:sub(1,140) end
+-        routeStatus,mapRoute="position",nil; hide()
++        routeStatus,mapRoute="position",nil; watchedSwitch.cityApproach=nil; hide()
+     end
+     local distanceOK,yards,estimated,direct,nearUnverified,blockedUnverified,serviceDirection=
+         pcall(distanceStatus,err,blockedOwner,blockedEpoch,blockedPin)
+@@ -4698,6 +4769,7 @@
+         end
+         if not mapOK and AT.HideWorldQuestRoute then pcall(AT.HideWorldQuestRoute) end
+     end
++    watchedSwitch.finishCityApproach()
+     if mapRoute and mapRoute.path and mapRoute.path.sw71542
+         and call(AT.CheckSW71542,mapRoute.path,1453)~=true then
+         mapRoute,painted,travelDetail,currentPath=nil,nil,nil,nil
+@@ -7056,3 +7128,11 @@
+     end
+     AT.RefreshQuestRoute()
+ end
++
++
++-- Display only; callers cannot acquire route authority from this receipt.
++function AT.ReadCityApproachVisual()
++    local proof=watchedSwitch.cityApproach
++    if scopeWaypoint and (routeStatus=="provider_missing" or routeStatus=="offmesh" or routeStatus=="unreachable")
++        and proof and call(proof.current)==true then return proof end
++end
+diff --git a/NQT/RouteData.Notice.md b/NQT/RouteData.Notice.md
+--- a/NQT/RouteData.Notice.md
++++ b/NQT/RouteData.Notice.md
+@@ -114,3 +114,41 @@
+ has no verified walk, the existing minimap meter labels the compass
+ bearing and horizontal map distance as destination-only, without
+ drawing invented walking geometry.
++
++## Darnassus verified service-area approach overlay (unnumbered candidate)
++
++CityApproachProofData.lua is an original conservative derived subset of the
++GPL-3.0-or-later SPF terrain sources at commit
++`c5f657d7f5b91d584e92b58371e7212191bb08ce`, with the same attribution,
++source files and static build parity described above. It contains 1,258
++grounded, centered cells and 3,918 reciprocal directed cardinal dry edges
++in three independently connected components, with all competing source
++surface heights retained. No raw terrain or runtime third-party route code
++is included in the new module. Every included edge has positive reciprocal
++signed source evidence; no diagonal, arbitrary corner, water, inferred
++doorway, or priced-only edge is admitted. Exact 71542 and 71619 only.
++
++Six service areas have a uniquely recorded center in these components:
++Jartsam, Lelanai, Me'lynn, Mydrannul, Alaindia's north location and Jaeana's
++north location. Jartsam and Lelanai have actual 71542 player interaction
++position reports dated 2026-12-23 from Efficient Games (CC BY 4.0),
++https://github.com/JIVESCORP/eg-link-output-wowf/blob/main/DATASETS.md .
++The source NPC snapshot SHA-256 is
++`bb00a3e0fcfd72834f4c0805615c2919c380263093165405fca713ddf48c612a`.
++Lelanai's reported vendor gossip and position supply a current vendor
++entry rather than a historical innkeeper reference. The other catalog
++vicinities are corroborated by Forever Scout player reports
++(https://guide.wow4ever.se/en/npc/4159, /4241, /3562, /4169).
++None supplies a verified NPC Z or final doorway/interaction connector.
++
++The separate purple CITY APPROACH visual is not an ordinary walking
++route, does not replace quest navigation, and never authorizes arrival,
++automatic pin removal, cross-component travel or the unverified last
++segment. It requires an exact NQT-owned native service pin and positive
++live reciprocal position, actual grounded body height and a unique
++signed center (or a narrowly measured flat signed centerline). Stock
++full-map and minimap projections are independently guarded. Unreadable,
++changed or contradictory owners, floors, charts or view geometry
++withdraw the display. Unsupported trainer floors, including Darnassus
++Druid trainers, retain destination-only pins. No actual game-client
++testing or full city-coverage claim.
+diff --git a/NQT/Walking.lua b/NQT/Walking.lua
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -2070,6 +2070,7 @@
+ -- A cross-wall detour is not arrival, even if the pin is close in a straight
+ -- line. Without a verified path, require the player to reach the pin itself.
+ function AT.WaypointArrivalReached(point,yards,native)
++    if safe(AT.IsCityApproachArrivalUnverified,point)==true then return false end
+     if not finite(yards) or yards>8 then return false end
+     if native==true then
+         -- Clearance changes the user's saved destination. Passing over the
+diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -595,9 +595,12 @@
+         glow:SetThickness(4/artScale)
+         region.nqtScale=artScale
+     end
+-    local style=waypoint and 3 or turnIn and 2 or 1
++    local style=waypoint=="city_approach" and 4 or waypoint and 3 or turnIn and 2 or 1
+     if region.nqtStyle~=style then
+-        if style==3 then
++        if style==4 then
++            region:SetColorTexture(.82,.45,1,.96)
++            glow:SetColorTexture(.60,.24,1,.35)
++        elseif style==3 then
+             region:SetColorTexture(.25,.65,1,1)
+             glow:SetColorTexture(.12,.43,1,.36)
+         elseif style==2 then
+@@ -903,6 +906,73 @@
+     if not ok or not clean(art) then return end
+     if art==nil then return false end
+     if finite(art) and art>=0 and art%1==0 then return art end
++end
++
++-- Separate city approach visual. No snapshot/path, quest, route or
++-- arrival authority. Use only the independently measured exact stock
++-- city canvas: alternate art, projection and missing viewport stay hidden.
++function stockChartInk.renderCityApproach(proof)
++    local map=WorldMapFrame
++    local function reject(reason)
++        suspendWorldProjection(reason or "city approach unavailable")
++        return true
++    end
++    if not (clean(proof) and type(proof)=="table" and proof.status=="approach_only"
++        and proof.arrivalAllowed==false and proof.finalConnectorVerified==false
++        and call(proof.current)==true and measurable(map) and call(map.IsVisible,map)==true
++        and call(map.GetMapID,map)==1457) then return reject() end
++    local function stockSurface()
++        if map~=WorldMapFrame or not measurable(map) or call(map.IsVisible,map)~=true
++            or call(map.GetMapID,map)~=1457 or mapWiseSurface(map)
++            or AT.IsOpenMapPadSurfaceActive() or AT.IsOpenMapDungeonSurfaceActive() then return end
++        local stitch,own,_,_,unavailable=openMapSurface(map,false)
++        if stitch or own or unavailable then return end
++        local id,parent=mapKind(1457)
++        if id~=3 or parent~=1414 then return end
++        local host=call(map.GetCanvas,map)
++        local port=call(frameMember,map,"ScrollContainer")
++        if not (measurable(host) and measurable(port) and call(host.IsVisible,host)==true) then return end
++        local art=displayedArt(map)
++        local w,h=call(host.GetWidth,host),call(host.GetHeight,host)
++        local l,b,pw,ph=call(port.GetRect,port)
++        local cl,cb,cw,ch=call(host.GetRect,host)
++        local ps,cs=call(port.GetEffectiveScale,port),call(host.GetEffectiveScale,host)
++        if art==nil or not (finite(w) and w>0 and finite(h) and h>0
++            and finite(l) and finite(b) and finite(pw) and pw>0 and finite(ph) and ph>0
++            and finite(cl) and finite(cb) and finite(cw) and cw>0 and finite(ch) and ch>0
++            and finite(ps) and ps>0 and finite(cs) and cs>0) then return end
++        local left,right=math.max(0,(l*ps-cl*cs)/(w*cs)),math.min(1,((l+pw)*ps-cl*cs)/(w*cs))
++        local top,bottom=math.max(0,((cb+ch)*cs-(b+ph)*ps)/(h*cs)),math.min(1,((cb+ch)*cs-b*ps)/(h*cs))
++        if left>=right or top>=bottom then return end
++        return {host=host,port=port,art=art,w=w,h=h,scale=math.max(.125,cs/ps),bounds={left,right,top,bottom}}
++    end
++    local s=stockSurface()
++    if not s then return reject() end
++    AT.InvalidateWorldRouteProjection()
++    controller,stitch,mapWise,mapWiseKey=nil,nil,nil,nil
++    if not setup(s.host) then return reject() end
++    local used=0
++    for i=1,#proof.points-1 do
++        local a,b=proof.points[i],proof.points[i+1]
++        if a.map~=1457 or b.map~=1457 or not fraction(a.x,a.y) or not fraction(b.x,b.y) then return reject() end
++        if line(used+1,s.w,s.h,a.x,a.y,b.x,b.y,false,s.scale,"city_approach",s.bounds) then used=used+1 end
++    end
++    for i=used+1,#lines do
++        local r=lines[i]
++        if r.nqtShown then r:Hide();r.autoTrackGlow:Hide();r.nqtShown=false end
++    end
++    local latest=stockSurface()
++    if not (latest and rawequal(latest.host,s.host) and rawequal(latest.port,s.port) and latest.art==s.art
++        and latest.w==s.w and latest.h==s.h and latest.scale==s.scale
++        and call(proof.current)==true) then return reject() end
++    for i=1,4 do if latest.bounds[i]~=s.bounds[i] then return reject() end end
++    legend:ClearAllPoints()
++    legend:SetPoint("TOP",s.host,"TOPLEFT",s.w*(s.bounds[1]+s.bounds[2])/2,-s.h*s.bounds[3]-15)
++    legend:SetTextColor(.82,.45,1)
++    legend:SetText("CITY APPROACH | "..math.floor(proof.yards+.5).." yd | FINAL CONNECTION UNVERIFIED")
++    worldRouteDisplay=used>0 and "city approach only (Blizzard)" or "city approach outside view or at approach point"
++    overlay:Show()
++    return true
+ end
  
-     option(general,"dungeonFinderTools","Enable LFG Filters",-257,
-         "Show NQT's role, class, search and zone filters beside Group Finder for dungeons and raids. Turn off to use Blizzard's results alone.",310,220)
--    option(general,"gatherLevelEnabled","Gather Level enabled",-292,
--        "While Find Herbs or Find Minerals is active, show a colored skill-up indicator for a hovered, readable gathering node. Known-node skill-up tiers are estimated; native skill restrictions take precedence. Native minimap dots may be private to WoW; no all-dot overlay or inferred locations. Off by default.",310,220)
-     makeText(finder,"GameFontHighlightSmall",-2,"Turn LFG filters on or off in General.")
-     setupButton(finder,"Open Dungeon Finder Filters",226,22,-39,function()
-         if AT.OpenDungeonFinderTools then AT.OpenDungeonFinderTools() end
-diff --git a/NQT/Quests.lua b/NQT/Quests.lua
---- a/NQT/Quests.lua
-+++ b/NQT/Quests.lua
-@@ -716,7 +716,7 @@
-         and w.readySeen and next(w.readySeen) and runtime.orderRecoveryCurrent(w,order)
-         and finite(w.heldCount) and w.heldCount>=1 and w.heldCount<=32) then return end
-     local version,build=call(GetBuildInfo)
--    if not (version=="1.60.1" and (build=="71542" or build==71542)
-+    if not (version=="1.60.1" and (build=="71542" or build==71542 or build=="71619" or build==71619)
-         and AT.GetCurrentOrdinaryReadyMainland()) then return end
-     local function eligible(id)
-         local position=validID(id) and AT.GetQuestOrderPosition(id)
-@@ -914,7 +914,7 @@
-         and field(row,"mapType")==3 and (parent==1414 or parent==1415) then return map,parent,map end
-     local version,build=call(GetBuildInfo)
-     local flags=field(row,"flags")
--    if not (version=="1.60.1" and (build=="71542" or build==71542)
-+    if not (version=="1.60.1" and (build=="71542" or build==71542 or build=="71619" or build==71619)
-         and validID(map) and field(row,"mapID")==map and field(row,"mapType")==5
-         and ordinary(row.flags) and (flags==nil or finite(flags) and flags>=0 and flags%1==0
-             and math.floor(flags/128)%2==0 and math.floor(flags/1048576)%2==0)
-@@ -1988,7 +1988,7 @@
-     local version,build=call(GetBuildInfo)
-     local side,guid=call(UnitFactionGroup,"player"),call(UnitGUID,"player")
-     local map=call(maps.GetBestMapForUnit,"player")
--    if not (version=="1.60.1" and (build=="71542" or build==71542)
-+    if not (version=="1.60.1" and (build=="71542" or build==71542 or build=="71619" or build==71619)
-         and (side=="Alliance" or side=="Horde") and type(guid)=="string" and guid~="" and validID(map)) then return end
-     local count,index,watch=log.GetNumQuestWatches,log.GetQuestIDForQuestWatchIndex,log.GetQuestWatchType
-     local tracked,tracking=stock.GetSuperTrackedQuestID,stock.IsSuperTrackingQuest
-@@ -2088,7 +2088,7 @@
-     local side,guid=call(UnitFactionGroup,"player"),call(UnitGUID,"player")
-     local map=call(maps.GetBestMapForUnit,"player")
-     local auto=db.autoFocus
--    if not (version=="1.60.1" and (build=="71542" or build==71542)
-+    if not (version=="1.60.1" and (build=="71542" or build==71542 or build=="71619" or build==71619)
-         and (side=="Alliance" or side=="Horde") and type(guid)=="string" and guid~="" and validID(map)
-         and (source=="hud" or auto==false)) then return end
-     local tracked,tracking=stock.GetSuperTrackedQuestID,stock.IsSuperTrackingQuest
-@@ -4750,7 +4750,7 @@
-         and Q==C_QuestLog and M==C_Map and S==C_SuperTrack and type(AT.char)=="table"
-         and type(AT.db)=="table" and AT.db.enabled==true and AT.db.showQuestRoute~=false) then return end
-     local version,build=call(GetBuildInfo)
--    if version~="1.60.1" or (build~="71542" and build~=71542) then return end
-+    if version~="1.60.1" or (build~="71542" and build~=71542 and build~="71619" and build~=71619) then return end
-     local maps,log,char,db=M,Q,AT.char,AT.db
-     local side,guid=call(UnitFactionGroup,"player"),call(UnitGUID,"player")
-     if not ((side=="Alliance" or side=="Horde") and type(guid)=="string" and guid~="") then return end
+ function stockChartInk.zoneBinding(quest,kind,selected)
+@@ -3899,6 +3969,11 @@
+     -- Cave/instance routes have no outdoor geometry. Do not query map
+     -- providers, inspect the canvas, or create an overlay just to hide it.
+     if not (chartInk or modeInk) then call(AT.UpdateWorldWaypointControl) end
++    if waypoint and quest==-1 and not snapshot and (status=="provider_missing" or status=="offmesh" or status=="unreachable")
++        and not (chartInk or modeInk) then
++        local city=call(AT.ReadCityApproachVisual)
++        if city and stockChartInk.renderCityApproach(city) then return end
++    end
+     if status=="interior" then
+         AT.HideWorldQuestRoute("no walking geometry")
+         return
