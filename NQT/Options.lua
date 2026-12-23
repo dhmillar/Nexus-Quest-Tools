@@ -272,6 +272,8 @@ function AT.CreateSettingsShell(name,title,subtitle,strata)
         panel:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
     end)
     panel:HookScript("OnHide", stopMoving)
+    panel.nqtStopMoving=stopMoving
+    panel.nqtResizing=false
     local titleDrag = CreateFrame("Frame", nil, panel)
     titleDrag:SetPoint("TOPLEFT", panel, "TOPLEFT", 12, -8)
     titleDrag:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -38, -8)
@@ -279,7 +281,7 @@ function AT.CreateSettingsShell(name,title,subtitle,strata)
     titleDrag:EnableMouse(true)
     titleDrag:RegisterForDrag("LeftButton")
     titleDrag:SetScript("OnDragStart", function()
-        if not moving then
+        if not moving and not panel.nqtResizing then
             moving = true
             panel:StartMoving()
         end
@@ -298,6 +300,151 @@ function AT.CreateSettingsShell(name,title,subtitle,strata)
     beam:SetHeight(1);beam:SetColorTexture(.50,.38,.21,.9)
     return panel
 end
+
+-- The main Settings window is larger than many game viewports. Keep the
+-- lettering and controls at their established scale; smaller windows scroll
+-- their content, rather than shrinking the mouse targets or clipping tabs.
+-- 806 leaves the widest 575px two-column controls intact alongside the
+-- scrollbar, instead of cropping them at the original 800px shell.
+local SETTINGS_MIN_WIDTH,SETTINGS_MIN_HEIGHT=806,340
+local SETTINGS_MAX_WIDTH,SETTINGS_MAX_HEIGHT=1400,1000
+local function saneSize(v,fallback)
+    if issecretvalue and issecretvalue(v) then return fallback end
+    if type(v)=="number" and v==v and v>0 and v<math.huge then return v end
+    return fallback
+end
+local function boundSize(v,minimum,maximum,default)
+    return math.floor(math.max(minimum,math.min(maximum,saneSize(v,default)))+.5)
+end
+local function enableSettingsResize(window)
+    window:SetResizable(true)
+    window.nqtResizing=false
+    local maxW,maxH=SETTINGS_MAX_WIDTH,SETTINGS_MAX_HEIGHT
+    local function bounds()
+        local vw=saneSize(UIParent:GetWidth(),PANEL_WIDTH*PANEL_SCALE+24)
+        local vh=saneSize(UIParent:GetHeight(),PANEL_HEIGHT*PANEL_SCALE+24)
+        local scale=math.min(PANEL_SCALE,math.max(1,vw-24)/SETTINGS_MIN_WIDTH,math.max(1,vh-24)/PANEL_HEIGHT)
+        window:SetScale(scale)
+        maxW=math.max(SETTINGS_MIN_WIDTH,math.min(SETTINGS_MAX_WIDTH,math.floor(math.max(1,vw-24)/scale)))
+        maxH=math.max(SETTINGS_MIN_HEIGHT,math.min(SETTINGS_MAX_HEIGHT,math.floor(math.max(1,vh-24)/scale)))
+        if window.SetResizeBounds then
+            window:SetResizeBounds(SETTINGS_MIN_WIDTH,SETTINGS_MIN_HEIGHT,maxW,maxH)
+        else
+            if window.SetMinResize then window:SetMinResize(SETTINGS_MIN_WIDTH,SETTINGS_MIN_HEIGHT) end
+            if window.SetMaxResize then window:SetMaxResize(maxW,maxH) end
+        end
+    end
+    local function stopSizing()
+        if not window.nqtResizing then return end
+        window:StopMovingOrSizing();window:SetUserPlaced(false)
+        window.nqtResizing=false
+        local w=boundSize(window:GetWidth(),SETTINGS_MIN_WIDTH,maxW,PANEL_WIDTH)
+        local h=boundSize(window:GetHeight(),SETTINGS_MIN_HEIGHT,maxH,PANEL_HEIGHT)
+        if AT.db then
+            AT.db.settingsWindowWidth=w;AT.db.settingsWindowHeight=h
+        end
+        if window:GetWidth()~=w or window:GetHeight()~=h then window:SetSize(w,h) end
+    end
+    local function applySize()
+        if window.nqtResizing then stopSizing() end
+        bounds()
+        local d=AT.db or {}
+        window:SetSize(boundSize(d.settingsWindowWidth,SETTINGS_MIN_WIDTH,maxW,PANEL_WIDTH),
+            boundSize(d.settingsWindowHeight,SETTINGS_MIN_HEIGHT,maxH,PANEL_HEIGHT))
+    end
+    local grip=CreateFrame("Button",nil,window)
+    grip:SetSize(18,18);grip:SetPoint("BOTTOMRIGHT",window,"BOTTOMRIGHT",-1,1)
+    if grip.SetFrameLevel and window.GetFrameLevel then grip:SetFrameLevel(window:GetFrameLevel()+10) end
+    grip:EnableMouse(true);grip:RegisterForDrag("LeftButton")
+    for row=1,3 do
+        for col=1,row do
+            local dot=grip:CreateTexture(nil,"ARTWORK")
+            dot:SetColorTexture(.86,.66,.36,1);dot:SetSize(3,3)
+            dot:SetPoint("BOTTOMRIGHT",grip,"BOTTOMRIGHT",-3-(col-1)*5,3+(3-row)*5)
+        end
+    end
+    grip:SetScript("OnDragStart",function()
+        if window.nqtResizing then return end
+        if window.nqtStopMoving then window.nqtStopMoving() end
+        bounds()
+        window.nqtResizing=true
+        window:StartSizing("BOTTOMRIGHT")
+    end)
+    grip:SetScript("OnDragStop",stopSizing)
+    grip:SetScript("OnMouseUp",stopSizing)
+    AT.AttachSettingsTooltip(grip,"Resize Settings","Drag this corner to change the window size. Your preferred dimensions are saved. Scroll the categories or settings when needed.","ANCHOR_LEFT")
+    local display=CreateFrame("Frame")
+    display:SetScript("OnEvent",function()
+        if window:IsShown() then
+            if window.nqtStopMoving then window.nqtStopMoving() end
+            applySize()
+            window:ClearAllPoints();window:SetPoint("CENTER",UIParent,"CENTER",0,0)
+        end
+    end)
+    window:HookScript("OnShow",function()
+        applySize()
+        display:RegisterEvent("DISPLAY_SIZE_CHANGED")
+        display:RegisterEvent("UI_SCALE_CHANGED")
+    end)
+    window:HookScript("OnHide",function()
+        stopSizing()
+        display:UnregisterEvent("DISPLAY_SIZE_CHANGED")
+        display:UnregisterEvent("UI_SCALE_CHANGED")
+    end)
+end
+
+-- Independent rail/content scroll views. Never make the scrollbar part of
+-- the moving child. Keeping its gutter reserved avoids a width jump when
+-- the user changes categories or when a scroll bar becomes necessary.
+local function settingsScrollBody(container,contentHeight)
+    local scroll=CreateFrame("ScrollFrame",nil,container)
+    scroll:SetPoint("TOPLEFT",container,"TOPLEFT",0,0)
+    scroll:SetPoint("BOTTOMRIGHT",container,"BOTTOMRIGHT",-14,0)
+    scroll:EnableMouseWheel(true)
+    local body=CreateFrame("Frame",nil,scroll)
+    body:SetSize(1,contentHeight)
+    scroll:SetScrollChild(body)
+    local bar=CreateFrame("Slider",nil,container,"BackdropTemplate")
+    bar:SetPoint("TOPRIGHT",container,"TOPRIGHT",-3,-8)
+    bar:SetPoint("BOTTOMRIGHT",container,"BOTTOMRIGHT",-3,8)
+    bar:SetWidth(9);bar:SetOrientation("VERTICAL")
+    surface(bar,.065,.055,.04)
+    bar:SetThumbTexture("Interface/Buttons/UI-SliderBar-Button-Vertical")
+    bar:SetMinMaxValues(0,1);bar:SetValueStep(1)
+    AT.AttachSettingsTooltip(bar,"Scroll Settings","Drag the scrollbar or use the mouse wheel to reveal the remaining settings.","ANCHOR_LEFT")
+    local maximum,offset,updating=0,0,false
+    local function setOffset(n)
+        offset=math.max(0,math.min(maximum,saneSize(n,0)))
+        updating=true;bar:SetValue(offset);scroll:SetVerticalScroll(offset);updating=false
+    end
+    local function layout()
+        local w,h=saneSize(scroll:GetWidth(),0),saneSize(scroll:GetHeight(),0)
+        if w<=0 or h<=0 then return end
+        maximum=math.max(0,contentHeight-h)
+        body:SetSize(w,math.max(contentHeight,h))
+        updating=true;bar:SetMinMaxValues(0,math.max(1,maximum));updating=false
+        bar:SetShown(maximum>0)
+        setOffset(offset)
+    end
+    bar:SetScript("OnValueChanged",function(_,n)
+        if not updating then setOffset(n) end
+    end)
+    local function wheel(_,delta)
+        if type(delta)=="number" and delta==delta then setOffset(offset-delta*36) end
+    end
+    scroll:SetScript("OnMouseWheel",wheel)
+    bar:EnableMouseWheel(true);bar:SetScript("OnMouseWheel",wheel)
+    scroll:SetScript("OnSizeChanged",layout)
+    scroll:HookScript("OnShow",layout)
+    container:HookScript("OnShow",layout)
+    local function setHeight(h)
+        contentHeight=h
+        setOffset(0);layout()
+    end
+    layout()
+    return body,setHeight,layout
+end
+
 -- The guide is an explicit planning surface, not a Nexus Quest or GPS
 -- module. Keep a second entry point available even if that HUD is hidden.
 local function openLevelGuide()
@@ -323,34 +470,44 @@ end
 
 local function buildPanel()
     panel=AT.CreateSettingsShell("AutoTrackOptionsFrame","Nexus Quest Tools","Settings")
+    enableSettingsResize(panel)
     panel:HookScript("OnShow",refreshPanel)
     checks = {}
-    local rail=CreateFrame("Frame",nil,panel,"BackdropTemplate")
-    rail:SetPoint("TOPLEFT",16,-86);rail:SetPoint("BOTTOMLEFT",16,16);rail:SetWidth(170)
-    surface(rail,.063,.056,.044)
+    local railContainer=CreateFrame("Frame",nil,panel,"BackdropTemplate")
+    railContainer:SetPoint("TOPLEFT",16,-86);railContainer:SetPoint("BOTTOMLEFT",16,16);railContainer:SetWidth(170)
+    surface(railContainer,.063,.056,.044)
+    local rail,_,railLayout=settingsScrollBody(railContainer,486)
     shellText(rail,"CATEGORIES",14,-14,12,{.82,.69,.48})
     local names={"General","Character","Auto Macro","Nexus Quest","Dungeons","Classes","Nameplates","Bags","Dungeon Finder"}
     local subtitles={"Core behavior and navigation.","Equipment details and your character stats.","Targeting, pings, and action-bar shortcuts.",
         "Quest tracking, drops, and party progress.","Instance maps, the live minimap, and boss markers.",
         "Buff reminders, Hunter Deadzone, and the Pet Bar.","Vendor displays and friendly or enemy player nameplates.","Item locks and gear item levels.","Find solo players in WoW Forever\'s Group Finder."}
-    local pages,tabs={},{}
+    local pages,tabs,containers,pageLayouts,pageHeights={},{},{},{},{}
+    local contentHeights={440,480,390,405,340,515,485,220,235}
     local function showPage(which)
-        for i,page in ipairs(pages) do
-            page:SetShown(i==which)
+        for i,container in ipairs(containers) do
+            container:SetShown(i==which)
+            pages[i]:SetShown(i==which)
             tabs[i]:SetNQTSelected(i==which)
         end
+        if pageLayouts[which] then pageLayouts[which]() end
         refreshPanel()
     end
     for i,name in ipairs(names) do
         local index=i
-        local page=CreateFrame("Frame",nil,panel,"BackdropTemplate")
-        page:SetPoint("TOPLEFT",198,-86);page:SetPoint("BOTTOMRIGHT",-16,16)
-        surface(page,.072,.064,.051)
+        local container=CreateFrame("Frame",nil,panel,"BackdropTemplate")
+        container:SetPoint("TOPLEFT",198,-86);container:SetPoint("BOTTOMRIGHT",-16,16)
+        surface(container,.072,.064,.051)
+        local page,setHeight,layout=settingsScrollBody(container,contentHeights[i])
         shellText(page,name,18,-15,20)
         if name~="Classes" then shellText(page,subtitles[i],19,-42,13,{.78,.72,.61}) end
-        pages[i]=page
-        tabs[i]=setupButton(rail,name,146,12,-38-(i-1)*49,function()showPage(index)end,true,subtitles[i])
+        pages[i],containers[i],pageHeights[i],pageLayouts[i]=page,container,setHeight,layout
+        tabs[i]=setupButton(rail,name,139,12,-38-(i-1)*49,function()showPage(index)end,true,subtitles[i])
     end
+    panel:HookScript("OnSizeChanged",function()
+        railLayout()
+        for _,layout in ipairs(pageLayouts) do layout() end
+    end)
     local general, character, macro, rank, dungeon, classes, nameplates, bags, finder = unpack(pages)
     local function option(page, key, label, y, hint, x, width)
         local check = CreateFrame("CheckButton", nil, page, "UICheckButtonTemplate")
@@ -456,7 +613,9 @@ local function buildPanel()
         "Choose which Druid buffs Smart Buff tracks and casts.",
     }
     local classPages,classTabs={},{}
+    local classContentHeights={480,515,255,255,320}
     local function showClassPage(which)
+        pageHeights[6](classContentHeights[which])
         for i,page in ipairs(classPages) do
             page:SetShown(i==which)
             classTabs[i]:SetNQTSelected(i==which)
@@ -861,6 +1020,7 @@ local function buildPanel()
     setupButton(macro, "Place primary macro", 139, 177, -192, placeSkullMacro)
     setupButton(macro, "Place mouseover Ping", 151, 18, -224, function() placeMouseoverMacro(AT.PickupPingMacro,"AT Ping") end)
     setupButton(macro, "Place secondary marker", 139, 177, -224, function() placeMouseoverMacro(AT.PickupCrossMacro,"AT X (secondary marker)") end)
+    pageHeights[6](classContentHeights[1])
     showPage(1)
 end
 
