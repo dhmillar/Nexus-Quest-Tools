@@ -1,1 +1,1 @@
-Refresh automatic solo Journey confirmed remote pickup choices with unrelated held quests and supported pace settings. Revalidate bounded log identity only for positive changes, preserve manual selections and uncertain offer evidence. No client test.
+Preserve a positively confirmed flight destination and transfer after a departure-only taxi board snapshot. Retain existing measured-duration estimates and owner, slot, time and arrival safeguards. No new flight-duration data or client test.

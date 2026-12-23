@@ -1,103 +1,55 @@
-diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -13887,16 +13887,20 @@
-         c.reviewed=active
-         return c
+diff --git a/NQT/FlightCountdown.lua b/NQT/FlightCountdown.lua
+--- a/NQT/FlightCountdown.lua
++++ b/NQT/FlightCountdown.lua
+@@ -511,6 +511,11 @@
+ end
+ 
+ local coldBoard
++local function rememberOpening(map,origin,slot,name)
++    coldBoard={map=map,api=C_TaxiMap,reader=C_TaxiMap.GetAllTaxiNodes,character=NQT.char,
++        side=faction(),at=clock(),view=TaxiFrame,settings=NQT.db,
++        master=origin,masterSlot=slot,masterName=name}
++end
+ local function snapshot(opening,expected)
+     coldBoard=nil
+     -- An incomplete refresh cannot prove a slot belongs to the old board.
+@@ -523,8 +528,7 @@
+     if expected and expected.map~=map then return end
+     local list = safe(C_TaxiMap.GetAllTaxiNodes, map)
+     if opening and currentBuild and NQT.char and (list==nil or type(list)=="table" and next(list)==nil) then
+-        coldBoard={map=map,api=C_TaxiMap,reader=C_TaxiMap.GetAllTaxiNodes,character=NQT.char,
+-            side=faction(),at=clock(),view=TaxiFrame,settings=NQT.db}
++        rememberOpening(map)
+         return
      end
--    -- Catalog-only comparison for a solo, empty log. No local weighting
--    -- of offers, paid chapters, material checks or earned rewards.
--    function comparison:LocalReview(s,solo)
-+    function comparison:ReviewIdentity(s,solo)
-         local stamp=solo and s.levelingOfferIdentity
--        return stamp and w.journeyStrategy=="balanced" and s.listedQuestCount==0
-+        return stamp
-             and not s.pickupCapacity and not frame.dungeonManualOwner and id(s.level) and s.level<60
-             and id(s.currentMap) and s.rawPlayerMap==s.currentMap and s.currentPlaceID=="zone:"..s.currentMap
-             and id(stamp.class) and id(stamp.race) and stamp.class==read(AT.ReadLevelGuideClassIdentity)
-             and stamp.race==read(AT.ReadLevelGuideRaceIdentity)
-             and read(UnitOnTaxi,"player")==false and read(IsInInstance)==false or false
+     if type(list) ~= "table" then return end
+@@ -554,6 +558,13 @@
+         end
+     end
+     if not origin then return end
++    if opening and currentBuild and NQT.char and next(list)==1 and next(list,1)==nil
++        and slots[originSlot].ordinary and slots[originSlot].state==0
++        and safe(TaxiNodeGetType,originSlot)=="CURRENT" and safe(TaxiNodeName,originSlot)==originName then
++        rememberOpening(map,origin,originSlot,originName)
++        return
 +    end
-+    -- Keep catalog-only comparisons restricted to Balanced with an
-+    -- empty log. Checking a live chart for changed offers is separate.
-+    function comparison:LocalReview(s,solo)
-+        return solo and s and w.journeyStrategy=="balanced" and s.listedQuestCount==0
-+            and self:ReviewIdentity(s,solo) or false
-     end
-     function comparison:LocalContact(s,a,row,stats)
-         local q=AT.GetLevelingTop10CatalogQuest(a,row)
-@@ -16668,15 +16672,25 @@
-             or comparison.catalogSnapshot==s and comparison.catalogOrder and comparison.catalogOrder[1]
-         if not (a and a.prospects and a.kind=="zone" and id(a.map) and a.id=="zone:"..a.map
-             and a.map~=s.currentMap and a.remoteStartKey~=nil) then return true end
-+        local count,pace,dungeons=s.listedQuestCount,w.journeyStrategy,dungeon
-+        if not (logCount(count) and count<=50 and isStrategy(pace)) then return true end
-         local function eligible()
-             local active,solo=self:CatalogReviewScope(s)
--            return active and comparison:LocalReview(s,solo) and C_QuestLog==Q and s==prospectCensus
--                and scope()
-+            return active and comparison:ReviewIdentity(s,solo) and C_QuestLog==Q and s==prospectCensus
-+                and w.journeyStrategy==pace and dungeon==dungeons and s.listedQuestCount==count
-+                and (count==0 and pace=="balanced" or dynamic and not current) and scope()
-         end
-         if not eligible() then return true end
-         local found
-         for _,area in ipairs(prospectAreas) do if a==area then found=true;break end end
-         if not found then return true end
-+        -- Reject inconsistent occupancy before requesting the chart.
-+        -- A stable visit only needs the aggregate, never a journal scan.
-+        local function rosterSize()
-+            local entries,n=read(Q.GetNumQuestLogEntries)
-+            if logCount(entries) and entries<=50 and entries>=count and n==count then return entries end
-+        end
-+        if count>0 and not rosterSize() then return true end
-         local key=read(AT.LevelGuideRemoteStartKey,a.map,read(Q.GetQuestsOnMap,a.map))
-         local paid
-         if not key or key=="" or key==a.remoteStartKey then
-@@ -16705,14 +16719,41 @@
-             end
-             if not paid then return true end
-         end
-+        -- Only a changed chart or a settled payment gets this bounded
-+        -- journal check. A matching count alone can hide a quest swap.
-+        -- No row here is evidence of a new offer or a recommendation.
-+        local function sameLog(result)
-+            if count==0 then return true end
-+            local entries=rosterSize()
-+            if not (entries and id(questlogSlots(Q,result)) and type(s.listedQuestIDs)=="table"
-+                and type(result.listedQuestIDs)=="table") then return false end
-+            local seen,total={},0
-+            for i=1,entries do
-+                local row=read(Q.GetInfo,i)
-+                if type(row)~="table" or not ordinary(row.isHeader) then return false end
-+                if row.isHeader==false then
-+                    local q=row.questID
-+                    if not (id(q) and not seen[q] and s.listedQuestIDs[q] and result.listedQuestIDs[q]
-+                        and ordinary(row.isHidden) and row.isHidden==false
-+                        and ordinary(row.isTask) and row.isTask==false
-+                        and not (s.hiddenQuestIDs[q] or s.pendingAccepted[q] or result.hiddenQuestIDs[q]
-+                            or result.pendingAccepted[q])
-+                        and read(Q.GetLogIndexForQuestID,q)==i and read(Q.IsOnQuest,q)==true) then return false end
-+                    seen[q],total=true,total+1
-+                elseif row.isHeader~=true then return false end
-+            end
-+            return total==count
-+        end
-+        if not sameLog(s) then return true end
-         local function matches(result)
-             if not (eligible() and result.historyLoaded==true and result.size==s.size
--                and result.listedQuestCount==0 and result.pendingLogSlots==0
-+                and result.listedQuestCount==count and result.pendingLogSlots==0
-                 and result.levelingOfferIdentity.class==s.levelingOfferIdentity.class
-                 and result.levelingOfferIdentity.race==s.levelingOfferIdentity.race
-                 and result.currentPlaceID==s.currentPlaceID and result.currentMap==s.currentMap
-                 and (not paid or result.completed[paid]==true)
--                and result.levelingCatalogSolo==s.levelingCatalogSolo) then return false end
-+                and result.levelingCatalogSolo==s.levelingCatalogSolo
-+                and sameLog(result) and eligible()) then return false end
-             for _,p in ipairs(result.places) do
-                 if p.id==a.id and p.kind=="zone" and p.map==a.map then return p.remoteStartKey==key end
-             end
++    if expected and expected.masterSlot and (originSlot~=expected.masterSlot or originName~=expected.masterName) then return end
+     local exactProfiles = not duplicateNode and observedProfiles(faction(), origin)
+     local pooledBuild = safe(GetBuildInfo)=="1.60.1" and NQT.ForeverTaxiPooled
+         and NQT.ForeverTaxiPooled[build]
+@@ -611,10 +622,11 @@
+ end
+ 
+ -- The secure post-hook may run after the taxi map has closed. Only a
+--- previously empty opening may take this one extra read, while still open.
++-- board opened without destinations may take this extra read, while open.
+ -- The countdown independently reconstructs the actual directed itinerary.
+ local function sameLateBoard(c,p)
+     return currentBuild and c.side and faction()==c.side and c.map==p.map
++        and c.masterSlot==p.masterSlot and c.masterName==p.masterName and (not c.master or c.master==p.from)
+         and rawequal(c.character,NQT.char) and rawequal(c.api,C_TaxiMap)
+         and rawequal(c.reader,C_TaxiMap.GetAllTaxiNodes) and rawequal(c.view,TaxiFrame)
+         and rawequal(c.settings,NQT.db) and safe(p.valid)==true
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -105,8 +57,53 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2200
-+## Version: 1.5.2201
+-## Version: 1.5.2201
++## Version: 1.5.2202
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/Transit.lua b/NQT/Transit.lua
+--- a/NQT/Transit.lua
++++ b/NQT/Transit.lua
+@@ -480,6 +480,18 @@
+                         terminalEpoch=not scoped and num(epoch) and epoch or nil,openScope=scoped or nil,
+                         swReaders=stormwindSamples and not scoped and result.id==2 and result.map==1415
+                             and buildEpoch()=="71542" and safe(stormwindBoardReaders) or nil}
++                    -- A single matching continent master has no destination yet.
++                    -- Keep its identity separate from the empty-parent retry.
++                    if num(openedAt) and city and manualBoardOpening.swReaders and result.isStop
++                        and next(result.rows)==1 and next(result.rows,1)==nil
++                        and field(result.rows[1],"slotIndex")==city.slot
++                        and safe(sameTaxiPose,city.point,result.current,world,X,Y) then
++                        local owner=safe(AT.GetSignedOverviewPinEpoch)
++                        if owner and num(epoch) and epoch>0 and owner.epoch==epoch and rawequal(owner.owner,AT.char) then
++                            manualBoardOpening.master=city
++                            manualBoardOpening.pinOwner=owner
++                        end
++                    end
+                     if city and emptyParent and result.map==1453 and not scoped and world==0 and num(epoch) then
+                         local owner=safe(AT.GetSignedOverviewPinEpoch)
+                         if owner and owner.epoch==epoch and epoch>0 and rawequal(owner.owner,AT.char) then
+@@ -3659,7 +3671,13 @@
+     local G,H=contains(goal)
+     local L,M=contains(choice.land)
+     if G~=gx or H~=gy or L~=lx or M~=ly or not current() or record(land)~=expected then return end
+-    if initial then
++    -- A master-only opening may settle the countdown only while both
++    -- projections still agree. Never change the ordinary landing cue.
++    local master=receipt.master
++    if initial or master and board.city and rawequal(owner,receipt.pinOwner)
++        and board.city.slot==master.slot and snapshot.slots[board.id]==master.slot
++        and safe(sameTaxiPose,master.point,board.city.point,receipt.world,receipt.bodyX,receipt.bodyY)
++        and safe(sameTaxiPose,master.point,snapshot.current,receipt.world,receipt.bodyX,receipt.bodyY) then
+         -- This receipt can refresh only the exact independently read slot.
+         -- A subsequent negative cue, even on the same screen, revokes it.
+         local proof=receipt.flight
+@@ -3681,6 +3699,7 @@
+                     and num(sample.seconds) and field(sample.row,"seconds")==sample.seconds
+             end
+             proof={map=board.map,from=board.id,to=land,slot=snapshot.slots[land],chain=expected,
++                masterSlot=master and master.slot,masterName=master and master.point.name,
+                 sample=sample.row,valid=valid}
+             receipt.flight=proof
+             safe(AT.SettleLateFlightBoard,proof)
