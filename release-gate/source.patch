@@ -1,113 +1,141 @@
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -2499,7 +2499,10 @@
-     end
-     consider(AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q])
-     if not conflict then consider(AT.LevelGuideMoreOffers and AT.LevelGuideMoreOffers[q],true) end
--    if not conflict then return who,entity end
-+    if not conflict then
-+        if not entity then who,entity=safe(AT.MatchCurrentNativeOfferContact,q,map,x,y,side,false) end
-+        return who,entity
-+    end
- end
- -- Separate scene evidence for object-starting offers. Original Forever
- -- ObjectTrace questStarts and the packed exact starter records corroborate
-@@ -4232,7 +4235,12 @@
-             end
-             local primary=AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q]
-             local more=AT.LevelGuideMoreOffers and AT.LevelGuideMoreOffers[q]
--            if not (primary or more) then return false end
-+            if not (primary or more) then
-+                -- Exact current historical actor only corroborates the
-+                -- independently owned stock marker on this chart. Reject
-+                -- the opposing contact, never every instance of this quest.
-+                return safe(AT.MatchCurrentNativeOfferContact,q,nativeMap,x,y,side,true)~=nil
-+            end
-             if signedZoneCharts[nativeMap]==nil then signedZoneCharts[nativeMap]=field(mapInfo(nativeMap),"mapType")==3 end
-             if not signedZoneCharts[nativeMap] then return false end
-             local actor,entity,exact,ambiguous,signed
-@@ -4275,6 +4283,10 @@
-                 if r[4]==0 or r[4]==side then return false end
-                 if r[4]==3-side then opposed=true end
-             end
+diff --git a/NQT/LevelGuideQuestSearch.lua b/NQT/LevelGuideQuestSearch.lua
+--- a/NQT/LevelGuideQuestSearch.lua
++++ b/NQT/LevelGuideQuestSearch.lua
+@@ -1129,6 +1129,11 @@
+         local outcome,confirmation=invoke(AT.PinLevelGuideQuestSearchGiver,pane.selected,pane.giverChoice,
+             pane.owner,pane.character,pane.giverConfirm)
+         pane.giverOutcome,pane.giverConfirm=outcome or "unavailable",confirmation
++        if outcome=="stale" and pane.giverData and pane.giverData.currentRecordedContact then
++            -- A failed click may never write a new point. Replace the stale
++            -- marker with the newly observed choice or passive evidence.
++            pane:LoadGiver()
 +        end
-+        if not opposed and not starters and offerPlace.kind=="zone" and offerPlace.map==nativeMap
-+            and AT.LevelingCompareOwnedStart(v,nativeMap,offerPlace.map) then
-+            opposed=safe(AT.MatchCurrentNativeOfferContact,q,nativeMap,x,y,side,true,name)~=nil
+         pane:PaintGiver()
+     end)
+     local cancelPin=command(giverView,"Cancel",function(self)
+@@ -1735,7 +1740,9 @@
+         local data=p.giverData
+         if absolute(giverView) and p.leftMode=="map" and p.giverQuest==p.selected and p.treeQuest==p.selected
+             and not p.giverChoice and not p.giverConfirm and group and #p.giverCharts==1 and #group.options==0
+-            and not (group.objectPreview or group.npcOfferPreview)
++            and not group.objectPreview and (not group.npcOfferPreview or data and data.currentRecordedContact
++                and group.npcOfferPreview.currentRecordedOffer and group.npcOfferPreview.actor==data.currentRecordedContact.actor
++                and group.npcOfferPreview.quest==p.selected)
+             and data and data.reason=="missing" and data.nativePOIWitness and data.previewMap==group.map then
+             return data,group
          end
-         return opposed==true
+@@ -1789,7 +1796,17 @@
+             hideTip(pin);hideTip(cancelPin)
+             group.options[1],data.options[1],self.giverChoice=nil,nil,nil
+             self.giverConfirm,self.giverOutcome=nil,nil
+-            data.reason="currentMapUnconfirmed"
++            if data.currentRecordedContact then
++                local contact=tab(invoke(AT.GetCurrentQuestSearchOfferPreview,token.quest))
++                if contact and contact.map==group.map and contact.actor==data.currentRecordedContact.actor then
++                    data.reason="missing"
++                    group.npcOfferPreview,data.npcOfferPreview=contact,contact
++                else
++                    data.reason="currentMapUnconfirmed"
++                end
++            else
++                data.reason="currentMapUnconfirmed"
++            end
+             self:PaintGiver(group)
+             return
+         end
+@@ -1800,6 +1817,7 @@
+         group.options[1],data.options[1],self.giverChoice=choice,choice,choice
+         data.reason=nil
+         data.recordedMissingContact=nil
++        if data.currentRecordedContact then group.npcOfferPreview,data.npcOfferPreview=nil,nil end
+         self:PaintGiver(group)
      end
+     function pane:PaintGiverMap()
+@@ -2003,7 +2021,8 @@
+         local active=groups[self.giverChart or 0]
+         local object=active and active.objectPreview
+         local npc=active and active.npcOfferPreview
+-        if (object or npc) and not currentObjectScope(object or npc) then
++        local current=data and data.currentRecordedContact
++        if (object or npc or current) and not currentObjectScope(object or npc or current) then
+             self:LoadGiver()
+             groups,data=self.giverCharts or {},self.giverData
+             active=groups[self.giverChart or 0]
 diff --git a/NQT/LevelGuideQuestSearchData.lua b/NQT/LevelGuideQuestSearchData.lua
 --- a/NQT/LevelGuideQuestSearchData.lua
 +++ b/NQT/LevelGuideQuestSearchData.lua
-@@ -1123,10 +1123,11 @@
-     local ok,_,_,race=pcall(UnitRace,"player")
-     return ok and id(race) and race or nil
- end
--local function allows(q,side)
-+local function allows(q,side,baseOnly)
-     local d=(AT.ForeverLevelGuideQuests or {})[q]
-     local mask=caption(field(d,5))
--    local exactSide,exactMask=currentFactionIdentity(build().byID[q])
-+    local exactSide,exactMask
-+    if not baseOnly then exactSide,exactMask=currentFactionIdentity(build().byID[q]) end
-     if exactSide then
-         local playerSide=side=="Alliance" and 1 or side=="Horde" and 2 or side
-         if playerSide~=1 and playerSide~=2 then return nil end
-@@ -1732,20 +1733,20 @@
-     [91902]={"A Sealed Crate",256390,"Marcy Baker",1,1433,980,7112,0,0,60,0,"ffffffffffffffff",0},
-     [91907]={"A Sealed Crate",256390,"Marcy Baker",1,1433,980,7112,0,0,60,0,"ffffffffffffffff",0},
- }
--function AT.GetCurrentQuestSearchOfferPreview(q)
-+local function currentRecordedContact(q,opposing,nativeOnly)
-     local r=id(q) and currentRecordedOffers[q]
--    if not r or call(GetLocale)~="enUS" or type(GetBuildInfo)~="function" then return end
-+    if not r or nativeOnly and r[13]>0 or call(GetLocale)~="enUS" or type(GetBuildInfo)~="function" then return end
-     local ok,version,b=pcall(GetBuildInfo)
-     if not (ok and plain(version) and version=="1.60.1" and plain(b) and (b==71542 or b=="71542")) then return end
-     local f=call(UnitFactionGroup,"player")
-     local side=f=="Alliance" and 1 or f=="Horde" and 2
-     local owner,character=player(),AT.char
--    local row=build().byID[q]
-+    local row=not nativeOnly and build().byID[q]
-     local d=field(AT.ForeverLevelGuideQuests,q)
--    if not (owner and type(character)=="table" and side==r[4] and field(row,"source")=="catalog"
--        and field(row,"title")==r[1] and field(row,"level")==r[10]
-+    if not (owner and type(character)=="table" and side and r[4]==(opposing and 3-side or side)
-+        and (nativeOnly or field(row,"source")=="catalog" and field(row,"title")==r[1] and field(row,"level")==r[10])
-         and field(d,9)==r[1] and field(d,1)==r[9] and field(d,2)==r[10]
--        and field(d,3)==r[11] and field(d,5)==r[12] and allows(q,side)==true) then return end
-+        and field(d,3)==r[11] and field(d,5)==r[12] and allows(q,side,nativeOnly)==true) then return end
-     local function absent(t,k)
-         return plain(t) and type(t)=="table" and plain(t[k]) and t[k]==nil
-     end
-@@ -1783,7 +1784,24 @@
-     end
-     if player()~=owner or not rawequal(AT.char,character) or call(UnitFactionGroup,"player")~=f then return end
-     return {quest=q,title=r[1],actor=r[2],name=r[3],map=map,x=x,y=y,area=area,item=item,
--        owner=owner,character=character,side=side,currentRecordedOffer=true}
-+        owner=owner,character=character,side=r[4],currentRecordedOffer=true}
-+end
-+function AT.GetCurrentQuestSearchOfferPreview(q)
-+    return currentRecordedContact(q,false,false)
-+end
-+-- Only corroborate an independently validated stock native offer point.
-+-- No item or uncertain starter enters this path; no historical position
-+-- is returned as a route. No Quest Search catalog build on the planner path.
-+function AT.MatchCurrentNativeOfferContact(q,map,x,y,side,opposing,actor)
-+    if not (id(q) and id(map) and coords(x,y) and x>0 and x<1 and y>0 and y<1
-+        and (side==1 or side==2) and (opposing==true or opposing==false)) then return end
-+    local contact=currentRecordedContact(q,opposing,true)
-+    if not (contact and contact.map==map and contact.side==(opposing and 3-side or side)) then return end
-+    local distance=math.abs(x-contact.x)+math.abs(y-contact.y)
-+    if actor~=nil then
-+        if not (caption(actor)==contact.name and distance<=.006) then return end
-+    elseif distance>(opposing and .0015 or .004) then return end
-+    return contact.name,contact.actor
+@@ -1237,6 +1237,7 @@
+     return ordered,complete
  end
  
- function AT.GetLevelGuideQuestSearchGivers(q,includeObject,includeRecordedContact,capturedWitness)
++local currentContactWitness
+ local function nativeContactWitness(q,row,side)
+     local w=(AT.ForeverObservedOfferContacts or {})[q]
+     if not w or w[3]~=side or w[5]~=row.title then return end
+@@ -1289,7 +1290,7 @@
+ end
+ function AT.IsLevelGuideCapturedQuestSearchGiverMissing(q,w,chartID,matches)
+     if not (id(q) and type(w)=="table" and plain(w)
+-        and rawequal(w,field(AT.ForeverObservedOfferContacts,q)) and w[2]==chartID
++        and (rawequal(w,field(AT.ForeverObservedOfferContacts,q)) or currentContactWitness and rawequal(w,currentContactWitness(q))) and w[2]==chartID
+         and completeNativeContactPacket(matches)) then return end
+     local seen,ownedOffer={},false
+     for _,r in ipairs(matches) do
+@@ -1305,7 +1306,7 @@
+ end
+ function AT.GetLevelGuideCapturedQuestSearchGiver(q,w,chartID,matches)
+     if not (id(q) and type(w)=="table" and plain(w)
+-        and rawequal(w,field(AT.ForeverObservedOfferContacts,q)) and w[2]==chartID
++        and (rawequal(w,field(AT.ForeverObservedOfferContacts,q)) or currentContactWitness and rawequal(w,currentContactWitness(q))) and w[2]==chartID
+         and completeNativeContactPacket(matches)) then return end
+     local native=matchNativeContact(q,w,matches,false)
+     if not native then return end
+@@ -1789,6 +1790,17 @@
+ function AT.GetCurrentQuestSearchOfferPreview(q)
+     return currentRecordedContact(q,false,false)
+ end
++local currentContactWitnesses={}
++currentContactWitness=function(q)
++    local contact=currentRecordedContact(q,false,true)
++    if not contact then return end
++    local w=currentContactWitnesses[q]
++    if not w then
++        w={contact.actor,contact.map,contact.side,contact.name,contact.title,71542,contact.x,contact.y}
++        currentContactWitnesses[q]=w
++    end
++    return w,contact
++end
+ -- Only corroborate an independently validated stock native offer point.
+ -- No item or uncertain starter enters this path; no historical position
+ -- is returned as a route. No Quest Search catalog build on the planner path.
+@@ -1880,16 +1892,25 @@
+         if #data.options==0 then
+             local native
+             local witness=nativeContactWitness(q,row,side)
++            local current,contact=currentContactWitness(q)
++            if current and not witness then
++                witness=current
++                data.currentRecordedContact=contact
++                -- The native chart is the only pickup authority. It may
++                -- differ from a quest's catalogue category.
++                data.previewMap,data.previewName=contact.map,contact.area
++            end
+             if witness and (not capturedWitness or rawequal(witness,capturedWitness)) then
+                 local matches=call(C_QuestLog and C_QuestLog.GetQuestsOnMap,witness[2])
+-                if not capturedWitness or completeNativeContactPacket(matches) then
++                if not (capturedWitness or current==witness) or completeNativeContactPacket(matches) then
+                     native,noCurrentOffer=matchNativeContact(q,witness,matches,(includeObject==true or includeRecordedContact==true)
+                         and recordedMissingSearchContacts[q]~=nil)
+                 end
+                 if native then
+                     offer(native,"current")
++                    if current==witness and #data.options==1 then data.options[1].capturedWitness=witness end
+                     if includeObject==true and #data.options==1 and data.previewMap==witness[2] then data.nativePOIWitness=witness end
+-                elseif includeObject==true and noCurrentOffer==true and data.previewMap==witness[2] then data.nativePOIWitness=witness end
++                elseif includeObject==true and (noCurrentOffer==true or current==witness) and data.previewMap==witness[2] then data.nativePOIWitness=witness end
+             end
+         end
+     end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -115,8 +143,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2258
-+## Version: 1.5.2259
+-## Version: 1.5.2259
++## Version: 1.5.2260
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
