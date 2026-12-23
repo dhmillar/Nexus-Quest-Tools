@@ -1,67 +1,108 @@
-diff --git a/NQT/CharacterStats.lua b/NQT/CharacterStats.lua
---- a/NQT/CharacterStats.lua
-+++ b/NQT/CharacterStats.lua
-@@ -592,18 +592,47 @@
-     return true
+diff --git a/NQT/CharacterGear.lua b/NQT/CharacterGear.lua
+--- a/NQT/CharacterGear.lua
++++ b/NQT/CharacterGear.lua
+@@ -873,6 +873,58 @@
+         and ch and shown(ch) and field(ch,"activeSubframe")=="PaperDollFrame"
+         and paper==_G.PaperDollFrame and shown(paper) then return ch,AT.char,guid end
  end
- 
--local function invalidateCombatWeaponRows(slot)
-+local function refreshCombatWeaponRows()
-     if not (UI.combatFrozen or UI.closedProjection) or not showEquippedSkills() then return end
-+    -- Keep the exact existing player projection and frozen layout. Read
-+    -- only the three public equipped weapon slots and their skill lines;
-+    -- never refresh protected stock stats, create rows or move frames.
-+    if not exactProjection() then release();return end
-+    local version,build=call(GetBuildInfo)
-+    build=tonumber(build)
-+    local verified={}
-+    if version=="1.60.1" and (build==71427 or build==71542) then
-+        local needed=false
-+        for _,panel in pairs(UI.panels or {}) do
-+            for _,card in ipairs(panel.cards) do
-+                local key=card.data and card.data.key
-+                if key and key:sub(1,#equippedSkillSection+1)==equippedSkillSection..":" then needed=true;break end
-+            end
-+            if needed then break end
-+        end
-+        if needed then
-+            local proof=call(AT.GetCharacterEquippedWeaponSkills)
-+            if type(proof)=="table" then
-+                insertWeaponSkills({},verified,1,nil,proof)
-+            end
-+        end
++-- A rigid movement of the entire paper doll is not a new gear layout.
++-- All note/bridge/badge anchors already follow their exact slot. Only
++-- retain that layout when every measured blocker and native root has
++-- the same translation, unchanged dimensions/scale and same identity.
++local function translationBounds(frame)
++    local source=safe(frame and frame.GetEffectiveScale,frame)
++    local dest=safe(UIParent and UIParent.GetEffectiveScale,UIParent)
++    local ratio=type(source)=="number" and type(dest)=="number" and dest>0 and source/dest
++    if not (ratio and ratio>=.3 and ratio<=3) then return end
++    return bounds(frame)
++end
++local function captureCombatLayout(ch,visible,geometry)
++    local original={character=translationBounds(ch),paper=translationBounds(paper),
++        host=CharacterFrameLeftPaneHost,slots={}}
++    if not original.character or not original.paper then return end
++    if original.host then
++        original.hostRect=translationBounds(original.host)
++        if not original.hostRect then return end
 +    end
-     for _,panel in pairs(UI.panels or {}) do
-         for _,card in ipairs(panel.cards) do
-             local key=card.data and card.data.key
-             local prefix=equippedSkillSection..":"
-             local n=key and key:sub(1,#prefix)==prefix and tonumber(key:sub(#prefix+1))
--            if n and (slot==nil or n==slot) and card.value then
--                local label=n==16 and (text(_G.INVTYPE_WEAPONMAINHAND) or "Main Hand")
-+            if n and card.value then
-+                local current=verified[key]
-+                -- Re-evaluate both hands so same-skill labels stay correct
-+                -- after replacing either weapon. Unreadable identities or
-+                -- ranks must show no stale value.
-+                local label=current and current.label or n==16 and (text(_G.INVTYPE_WEAPONMAINHAND) or "Main Hand")
-                     or n==17 and (text(_G.INVTYPE_WEAPONOFFHAND) or "Off Hand")
-                     or n==18 and (text(_G.INVTYPE_RANGED) or "Ranged")
--                if label then card.label:SetText(label);card.value:SetText("—") end
-+                if label then
-+                    card.label:SetText(label);card.value:SetText(current and current.value or "—")
-+                end
-             end
-         end
++    for token,info in pairs(visible) do
++        local r,now=geometry[token],translationBounds(info[1])
++        if not (r and now and r.l==now.l and r.r==now.r and r.b==now.b and r.t==now.t and r.s==now.s) then return end
++        original.slots[token]={button=info[1],slot=info[2],rect=r}
++    end
++    if next(original.slots) then return original end
++end
++local function translatedLayout(receipt)
++    local original=receipt.layout
++    if not original or original.host~=CharacterFrameLeftPaneHost then return end
++    local ch=translationBounds(receipt.frame)
++    if not ch or ch.s~=original.character.s then return end
++    local dx,dy=ch.l-original.character.l,ch.b-original.character.b
++    if dx==0 and dy==0 then return end
++    local function same(now,old)
++        -- UI coordinates can introduce subpixel roundoff after movement.
++        return now and old and now.s==old.s
++            and math.abs(now.l-old.l-dx)<.01 and math.abs(now.r-old.r-dx)<.01
++            and math.abs(now.b-old.b-dy)<.01 and math.abs(now.t-old.t-dy)<.01
++    end
++    if not same(ch,original.character) or not same(translationBounds(paper),original.paper)
++        or original.host and not same(translationBounds(original.host),original.hostRect) then return end
++    for _,known in ipairs(slots) do
++        local token=known[1]
++        local before=original.slots[token]
++        local button,slot=visibleSlot(token)
++        if before then
++            if button~=before.button or slot~=before.slot
++                or not same(translationBounds(button),before.rect) then return end
++        elseif button then return end
++    end
++    return same
++end
+ local function paintCombat(slotID,observeReopen)
+     stopHover()
+     local receipt=renderReceipt
+@@ -882,6 +934,7 @@
+         and receipt.guid==guid and receipt.paper==paper and receipt.db==AT.db
+         and receipt.level==checkLevel and receipt.detail==checkDetail) then hide();return end
+     local checked,geometryPending={},false
++    local translated,checkedTranslation
+     local function sameSlot(ui)
+         local ok=checked[ui]
+         if ok~=nil then return ok end
+@@ -892,6 +945,10 @@
+         local link=(now or observeReopen and bound) and safe(GetInventoryItemLink,"player",slot)
+         ok=not not (now and link and link==ui.link and now.l==rect.l and now.r==rect.r
+             and now.t==rect.t and now.b==rect.b and now.s==rect.s)
++        if not ok and now and link==ui.link then
++            if not checkedTranslation then translated=translatedLayout(receipt);checkedTranslation=true end
++            if translated and translated(now,rect) then ok=true end
++        end
+         if observeReopen and link and link==ui.link and not ok then geometryPending=true end
+         checked[ui]=ok
+         return ok
+@@ -955,7 +1012,10 @@
+         if checkDetail then
+             local info=visible[token]
+             if info then button,slot=info[1],info[2] end
+-        else button,slot=visibleSlot(token) end
++        else
++            button,slot=visibleSlot(token)
++            if button then visible[token]={button,slot};geometry[token]=bounds(button) end
++        end
+         local ui=displays[token]
+         if ui and ui.slot~=button then stopHover(ui);ui.frame:Hide();ui=nil;displays[token]=nil end
+         local link=slot and safe(GetInventoryItemLink,"player",slot)
+@@ -1054,7 +1114,10 @@
+     if wall then packNotes(notes,native,wall,noteSize) end
+     if (checkLevel or checkDetail) and (rules or knownRules(equippedWeaponSkillBuilds)) then
+         local ch,character,guid=gearOwner()
+-        if ch then renderReceipt={frame=ch,character=character,guid=guid,db=AT.db,paper=paper,level=checkLevel,detail=checkDetail} end
++        if ch then
++            renderReceipt={frame=ch,character=character,guid=guid,db=AT.db,paper=paper,level=checkLevel,detail=checkDetail,
++                layout=captureCombatLayout(ch,visible,geometry)}
++        end
      end
-@@ -2038,7 +2067,7 @@
-     if ev=="SKILL_LINES_CHANGED" or ev=="PLAYER_EQUIPMENT_CHANGED" then
-         if ev=="PLAYER_EQUIPMENT_CHANGED" and name~=16 and name~=17 and name~=18 then return end
-         local combat=combatState()
--        if combat==true then clearWeaponLoad();invalidateCombatWeaponRows(ev=="PLAYER_EQUIPMENT_CHANGED" and name or nil)
-+        if combat==true then clearWeaponLoad();refreshCombatWeaponRows()
-         elseif combat==false and showEquippedSkills() and canOverlay() and not UI.stockMode then refresh(true)
-         elseif UI.closedProjection then release() end
-         return
+     for id in pairs(oldItems) do if not items[id] then requested[id]=nil end end
+ end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -69,8 +110,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2223
-+## Version: 1.5.2224
+-## Version: 1.5.2224
++## Version: 1.5.2225
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
