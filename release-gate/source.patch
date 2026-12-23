@@ -1,125 +1,3 @@
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -1820,6 +1820,19 @@
-         [348]={47,1425,"Aerie Peak","The Hinterlands"},
-         [2361]={493,1450,"Nighthaven","Moonglade"},
-         [16848]={616,2482,"Elderwild","Mount Hyjal"},
-+        -- Direct current AreaTable children; this remains Search-only geography.
-+        [24]={12,1429,"Northshire Abbey","Elwynn Forest"},
-+        [35]={33,1434,"Booty Bay","Stranglethorn Vale"},
-+        [77]={1,1426,"Anvilmar","Dun Morogh"},
-+        [131]={1,1426,"Kharanos","Dun Morogh"},
-+        [146]={38,1432,"Stonewrought Dam","Loch Modan"},
-+        [221]={215,1412,"Camp Narache","Mulgore"},
-+        [702]={141,1438,"Rut'theran Village","Teldrassil"},
-+        [987]={440,1446,"Land's End Beach","Tanaris"},
-+        [1116]={357,1444,"Feathermoon Stronghold","Feralas"},
-+        [1769]={361,1448,"Timbermaw Hold","Felwood"},
-+        [2317]={440,1446,"South Seas","Tanaris"},
-+        [16335]={139,1423,"New Avalon","Eastern Plaguelands"},
-     }
-     local _,zones,categories,dungeonAreas,dungeons,_,names=mapSet()
-     local fromArea={}
-diff --git a/NQT/LevelGuideQuestSearchData.lua b/NQT/LevelGuideQuestSearchData.lua
---- a/NQT/LevelGuideQuestSearchData.lua
-+++ b/NQT/LevelGuideQuestSearchData.lua
-@@ -441,6 +441,74 @@
-     [95006]=2361,[96209]=2361,
-     [96622]=16848,[96674]=16848,
- }
-+-- Current 71542 native AreaTable and exact quest-template associations.
-+-- Data from Efficient Games, CC BY 4.0 (https://efficient.games).
-+-- JIVESCORP/eg-link-output-wowf 36695d3301cdd49d4787ae2cca20547ae95e7a7e,
-+-- quests.enUS.json blob a71a35bfdab00ee924c8b78cd7f382c7c4e01723.
-+-- AreaTable: wowsims/gamedata 187d644378bde069f1c9255b120d4737bf461dd9,
-+-- blob 21bf445b2adf97d62f7cb743a3658de1ca314819. Signed title, level and
-+-- area; exclude known dungeon, raid and duel records, never move a map pin.
-+local currentParentSearch={
-+    [15]={9,"Investigate Echo Ridge",3},
-+    [783]={9,"A Threat Within",1},
-+    [3904]={9,"Milly's Harvest",4},
-+    [3905]={9,"Grape Manifest",4},
-+    [7961]={9,"Waskily Wabbits!",1},
-+    [91743]={9,"Rascally Rodents",2},
-+    [91772]={9,"Shhh! We're Hunting Kobolds",4},
-+    [5805]={24,"Welcome!",1},
-+    [91741]={24,"Nibbled-On Book",2},
-+    [83934]={35,"Show Me the Money!",60},
-+    [97277]={77,"Grund and Gozwin",6},
-+    [6722]={131,"The Hunter's Path",10},
-+    [170]={132,"A New Threat",2},
-+    [179]={132,"Dwarven Outfitters",1},
-+    [218]={132,"The Stolen Journal",5},
-+    [79975]={146,"Eagle's Fist",32},
-+    [364]={154,"The Mindless Ones",2},
-+    [383]={154,"Vital Intelligence",5},
-+    [5847]={154,"Welcome!",1},
-+    [6395]={154,"Marla's Last Wish",5},
-+    [458]={188,"The Woodland Protector",1},
-+    [920]={188,"Tenaron's Summons",5},
-+    [921]={188,"Crown of the Earth",5},
-+    [928]={188,"Crown of the Earth",5},
-+    [3521]={188,"Iverron's Antidote",4},
-+    [3522]={188,"Iverron's Antidote",4},
-+    [4495]={188,"A Good Friend",4},
-+    [747]={220,"The Hunt Begins",2},
-+    [752]={220,"A Humble Task",2},
-+    [753]={220,"A Humble Task",3},
-+    [757]={220,"Rite of Strength",4},
-+    [763]={220,"Rites of the Earthmother",5},
-+    [781]={220,"Attack on Camp Narache",4},
-+    [1656]={220,"A Task Unfinished",5},
-+    [95805]={220,"Grace of An'she and Mu'sha",4},
-+    [5844]={221,"Welcome!",1},
-+    [86620]={348,"Fledgling Rescue",41},
-+    [787]={363,"The New Horde",1},
-+    [790]={363,"Sarkoth",5},
-+    [794]={363,"Burning Blade Medallion",5},
-+    [97279]={363,"Wayward Weapons",2},
-+    [978]={702,"Moontouched Wildkin",55},
-+    [979]={702,"Find Ranshalla",57},
-+    [3661]={702,"Favored of Elune?",47},
-+    [84135]={987,"Beach Bot",60},
-+    [3788]={1116,"Jonespyre's Request",50},
-+    [3791]={1116,"The Mystery of Morrowgrain",50},
-+    [8461]={1769,"Deadwood of the North",55},
-+    [8464]={1769,"Winterfall Activity",58},
-+    [8481]={1769,"The Root of All Evil",60},
-+    [8484]={1769,"The Brokering of Peace",60,true},
-+    [8485]={1769,"The Brokering of Peace",60},
-+    [86798]={1769,"Timbermaw Reinforcements",55},
-+    [84137]={2317,"Mechanical Romance",60},
-+    [84138]={2317,"Frosty Favors",60},
-+    [84213]={2317,"Rift Away",62},
-+    [89224]={16335,"Food Shortage",60,true},
-+    [89340]={16335,"Preposterously Prosed Postage",60},
-+    [89381]={16335,"Pin Cushion",60,true},
-+}
- local cache
- local function build()
-     if cache then return cache end
-@@ -501,10 +569,18 @@
-                 addToZone(key,label,row)
-                 -- A corroborated outdoor parent widens this Search filter only.
-                 -- Keep the authored area, preview and global directory identity intact.
--                if row.source=="catalog" and not linked and area and searchOutdoorCurrent[q]==area
-+                local parentWitness=currentParentSearch[q]
-+                local previousParent=area and searchOutdoorCurrent[q]==area
-+                    and field(old,3)==area and field(old,9)==name
-+                local exactParent=parentWitness and parentWitness[1]==area
-+                    and parentWitness[2]==name and parentWitness[3]==level
-+                    and (not parentWitness[4] and field(old,3)==area and field(old,9)==name
-+                        and field(old,2)==level or parentWitness[4] and not old
-+                        and not older[q] and field(live,3)==area and field(live,1)==name and field(live,2)==level)
-+                if row.source=="catalog" and not linked and (previousParent or exactParent)
-                     and key:sub(1,5)=="area:" then
-                     local parentKey=field(place,"searchParentKey")
--                    if parentKey and field(old,3)==area and field(old,9)==name then
-+                    if parentKey then
-                         local parentLabel=field(place,"searchParentLabel")
-                         if parentLabel then
-                             row.searchParentKey=parentKey
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -127,8 +5,140 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2269
-+## Version: 1.5.2270
+-## Version: 1.5.2270
++## Version: 1.5.2271
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/Quests.lua b/NQT/Quests.lua
+--- a/NQT/Quests.lua
++++ b/NQT/Quests.lua
+@@ -2131,25 +2131,40 @@
+ 
+ function runtime.remoteManualWatchGoal(id,ctx)
+     local owner=AT.CaptureCurrentManualWatchOwner(id)
+-    if not owner or not ctx or zoneID(ctx.id)~=ctx.id then return end
++    if not owner or not ctx then return end
+     local maps,log=M,Q
++    local origin,raw=ctx.id,call(maps.GetBestMapForUnit,"player")
++    local function exactOrigin()
++        if call(maps.GetBestMapForUnit,"player")~=raw then return false end
++        if raw==origin then return zoneID(origin)==origin end
++        local parent,_,current=AT.GetCurrentOrdinaryReadyMainland()
++        return parent==origin and current==raw
++    end
++    -- A sole manual native watch does not lose ownership simply because
++    -- the player stands on a verified outdoor child of the route chart.
++    if raw==origin and zoneID(origin)~=origin then
++        local parent,_,current=AT.GetCurrentOrdinaryReadyMainland()
++        if not parent or current~=raw then return end
++        origin=parent
++    end
++    if not exactOrigin() then return end
+     local general,scoped=log.GetNextWaypoint,log.GetNextWaypointForMap
+     local map,x,y=call(general,id)
+-    if not (validID(map) and map~=ctx.id and xyValid(x,y) and zoneID(map)==map) then return end
+-    local from,to=call(maps.GetMapInfo,ctx.id),call(maps.GetMapInfo,map)
++    if not (validID(map) and map~=origin and xyValid(x,y) and zoneID(map)==map) then return end
++    local from,to=call(maps.GetMapInfo,origin),call(maps.GetMapInfo,map)
+     local parent=field(from,"parentMapID")
+-    if not (field(from,"mapID")==ctx.id and field(to,"mapID")==map
++    if not (field(from,"mapID")==origin and field(to,"mapID")==map
+         and (parent==1414 or parent==1415) and field(to,"parentMapID")==parent) then return end
+     local a,b=call(scoped,id,map)
+     if a~=x or b~=y then return end
+     local function current()
+         local m,u,v=call(general,id)
+         local i,j=call(scoped,id,map)
+-        local f,t=call(maps.GetMapInfo,ctx.id),call(maps.GetMapInfo,map)
++        local f,t=call(maps.GetMapInfo,origin),call(maps.GetMapInfo,map)
+         return owner() and rawequal(general,log.GetNextWaypoint) and rawequal(scoped,log.GetNextWaypointForMap)
+-            and field(f,"mapID")==ctx.id and field(t,"mapID")==map
++            and field(f,"mapID")==origin and field(t,"mapID")==map
+             and field(f,"parentMapID")==parent and field(t,"parentMapID")==parent
+-            and zoneID(ctx.id)==ctx.id and zoneID(map)==map
++            and exactOrigin() and zoneID(map)==map
+             and m==map and u==x and v==y and i==x and j==y
+     end
+     return current() and {map=map,x=x,y=y,current=current} or nil
+diff --git a/NQT/Walking.lua b/NQT/Walking.lua
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -3481,6 +3481,15 @@
+         and clean(OpenMap) and OpenMap==nil and clean(OpenMapAPI) and OpenMapAPI==nil
+         and clean(MapWiseAPI) and MapWiseAPI==nil) then return end
+     local log,maps,stock=C_QuestLog,C_Map,C_SuperTrack
++    local raw=safe(maps.GetBestMapForUnit,"player")
++    local function sameOrigin()
++        if not finite(raw) or safe(maps.GetBestMapForUnit,"player")~=raw then return false end
++        if raw==saved.map then return true end
++        if ready or not (ordered or direct) then return false end
++        local map,_,actual=safe(AT.GetCurrentOrdinaryReadyMainland)
++        return map==saved.map and actual==raw
++    end
++    if not sameOrigin() then return end
+     local scoped,general=log.GetNextWaypointForMap,log.GetNextWaypoint
+     local old=saved.target
+     -- A selected outdoor objective can be on the next chart. Consult
+@@ -3596,7 +3605,7 @@
+         end
+         if not (current() and finite(now) and finite(at) and now>=at and now-at<=SAMPLE_SECONDS
+             and safe(InCombatLockdown)==false and not travelSuspension()
+-            and safe(maps.GetBestMapForUnit,"player")==saved.map and safe(maps.HasUserWaypoint)==false
++            and sameOrigin() and safe(maps.HasUserWaypoint)==false
+             and safe(log.IsOnQuest,quest)==true and safe(AT.IsQuestTurnInNavigation,quest)==ready) then return end
+         local version,build=safe(GetBuildInfo)
+         if not (clean(version) and version=="1.60.1" and clean(build) and (build=="71542" or build==71542)) then return end
+@@ -3636,7 +3645,7 @@
+             and (empty or #list==1 and exactDryRetryGoal(list[1],nextGoal)
+                 and not (ready and list[1].liveFinisher))
+             and (not proof or AT.ReadRemoteDryChart(nextGoal,world,proof))
+-            and exactDryRetryGoal(changed(),nextGoal) and current()) then return end
++            and exactDryRetryGoal(changed(),nextGoal) and current() and sameOrigin()) then return end
+         candidateCache,lastGoodTargets=nil,nil
+         if direct then
+             AT.pendingDirectDryObjectiveWake={quest=quest,source=source,goal=nextGoal,owner=direct,
+@@ -6376,6 +6385,13 @@
+                 local index,info=log.GetLogIndexForQuestID,log.GetInfo
+                 local general,scoped=log.GetNextWaypoint,log.GetNextWaypointForMap
+                 local order,slot=safe(position,q),safe(index,q)
++                local raw=safe(maps.GetBestMapForUnit,"player")
++                local function sameOrigin()
++                    if not finite(raw) or safe(maps.GetBestMapForUnit,"player")~=raw then return false end
++                    if raw==job.from.map then return true end
++                    local map,_,actual=safe(AT.GetCurrentOrdinaryReadyMainland)
++                    return map==job.from.map and actual==raw
++                end
+                 local entry=finite(slot) and slot>=1 and slot<=128 and safe(info,slot)
+                 local title=clean(entry) and type(entry)=="table" and entry.title
+                 if finite(order) and order>=1 and order<=10 and order%1==0 and finite(slot) and slot>=1
+@@ -6392,7 +6408,7 @@
+                             and rawequal(index,log.GetLogIndexForQuestID) and rawequal(info,log.GetInfo)
+                             and rawequal(general,log.GetNextWaypoint) and rawequal(scoped,log.GetNextWaypointForMap)
+                             and bit(InCombatLockdown,false) and not travelSuspension() and verifiedOutdoors()
+-                            and finite(map) and map==job.from.map and bit(maps.HasUserWaypoint,false)
++                            and finite(map) and sameOrigin() and bit(maps.HasUserWaypoint,false)
+                             and finite(rank) and rank==order and finite(atSlot) and atSlot==slot and exactDryRetryGoal(job.best,goal)
+                             and bit(log.IsOnQuest,true,q) and bit(log.IsFailed,false,q)
+                             and bit(log.IsQuestDisabledForSession,false,q) and bit(log.IsComplete,false,q)
+@@ -6406,7 +6422,7 @@
+                             and clean(row.isHidden) and row.isHidden==false and clean(row.isTask) and row.isTask==false
+                             and clean(row.questLogIndex) and (row.questLogIndex==nil or row.questLogIndex==slot)
+                             and finite(m) and m==goal.map and finite(u) and u==goal.x and finite(v) and v==goal.y
+-                            and finite(x) and x==u and finite(y) and y==v and valid(job)
++                            and finite(x) and x==u and finite(y) and y==v and valid(job) and sameOrigin()
+                     end
+                     if current() then AT.QueueCurrentAutoQuestPaint(path,current,nil,true) end
+                 end
+@@ -6430,6 +6446,11 @@
+                             and rawequal(general,log.GetNextWaypoint) and rawequal(scoped,log.GetNextWaypointForMap)
+                             and safe(InCombatLockdown)==false and not travelSuspension() and verifiedOutdoors()
+                             and safe(wake.owner)==true and exactDryRetryGoal(wake.goal,job.best)) then return false end
++                        local raw=safe(maps.GetBestMapForUnit,"player")
++                        if raw~=job.from.map then
++                            local parent,_,actual=safe(AT.GetCurrentOrdinaryReadyMainland)
++                            if parent~=job.from.map or actual~=raw then return false end
++                        end
+                         local m,x,y=safe(general,q)
+                         local u,v=safe(scoped,q,wake.goal.map)
+                         local id,kind=safe(AT.GetWalkingNavigationID)
