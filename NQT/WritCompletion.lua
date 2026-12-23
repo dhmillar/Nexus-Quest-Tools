@@ -21,7 +21,14 @@ end
 local function call(fn, ...)
     if type(fn) ~= "function" then return end
     local ok, a, b, c = pcall(fn, ...)
-    if ok then return a,b,c end
+    if ok then
+        if issecretvalue then
+            if issecretvalue(a) then a=nil end
+            if issecretvalue(b) then b=nil end
+            if issecretvalue(c) then c=nil end
+        end
+        return a,b,c
+    end
 end
 
 local function enabled()
@@ -36,12 +43,18 @@ local function completed(item)
     return (not issecretvalue or not issecretvalue(flag)) and flag == true
 end
 
+-- Other NQT item cues can defer only to an enabled, exactly completed
+-- Writ; no catalog relationship or discard evidence is changed.
+AT.IsCompletedWritItem=completed
+
 local overlays = setmetatable({}, {__mode="k"})
 local hooked = setmetatable({}, {__mode="k"})
 local tooltips = setmetatable({}, {__mode="k"})
+local bagOwners = setmetatable({}, {__mode="k"})
+local auctionClosed
 local tooltipLine = "Already Completed"
 local cleanTexture = "Interface\\AddOns\\NQT\\WritBlocked.tga"
-local eventFrame, scheduled, tooltipProcessor, classicHook
+local eventFrame, scheduled, tooltipProcessor, classicHook, classicToken
 local running=false
 local queueRefresh
 
@@ -76,7 +89,7 @@ local function paint(owner, icon, item)
 end
 
 local function paintBag(button)
-    if not enabled() then return end
+    if not enabled() or not bagOwners[button] then hide(button);return end
     local bag,slot=call(button.GetBagID,button),call(button.GetID,button)
     if type(bag)~="number" or bag%1~=0 or type(slot)~="number" or slot<1 or slot%1~=0
         or not (bag>=0 and bag<=(NUM_BAG_SLOTS or 4) or (Enum and Enum.BagIndex and bag==Enum.BagIndex.ReagentBag)) then
@@ -93,14 +106,25 @@ local function paintBag(button)
     paint(button,icon,id)
 end
 
+local function invalidateBags()
+    if not enabled() then return end
+    for owner in pairs(bagOwners) do hide(owner) end
+    bagOwners=setmetatable({}, {__mode="k"})
+    queueRefresh()
+end
+
 local function visitBag(button)
-    if not button or type(button.GetBagID)~="function" or type(button.GetID)~="function" then return end
+    if not button or type(button.GetBagID)~="function" or type(button.GetID)~="function"
+        or call(button.IsVisible,button)~=true or bagOwners[button] then return end
+    bagOwners[button]=true
     if not hooked[button] and not call(InCombatLockdown) then
         hooked[button]=true
         hook(button,"Update",paintBag)
         if type(button.HookScript)=="function" then
-            pcall(button.HookScript,button,"OnShow",paintBag)
-            pcall(button.HookScript,button,"OnHide",hideFromHook)
+            pcall(button.HookScript,button,"OnShow",queueRefresh)
+            pcall(button.HookScript,button,"OnHide",function(owner)
+                bagOwners[owner]=nil;hide(owner);queueRefresh()
+            end)
         end
     end
     paintBag(button)
@@ -110,8 +134,11 @@ local function visitBagFrame(frame)
     if not frame then return end
     if not hooked[frame] and not call(InCombatLockdown) then
         hooked[frame]=true
-        hook(frame,"UpdateItems",queueRefresh)
-        if type(frame.HookScript)=="function" then pcall(frame.HookScript,frame,"OnShow",queueRefresh) end
+        hook(frame,"UpdateItems",invalidateBags)
+        if type(frame.HookScript)=="function" then
+            pcall(frame.HookScript,frame,"OnShow",invalidateBags)
+            pcall(frame.HookScript,frame,"OnHide",invalidateBags)
+        end
     end
     if call(frame.IsVisible,frame)~=true then return end
     if type(frame.EnumerateValidItems)=="function" then
@@ -127,12 +154,19 @@ local function visitBagFrame(frame)
 end
 
 local function refreshBags()
+    local previous=bagOwners
+    bagOwners=setmetatable({}, {__mode="k"})
     visitBagFrame(_G.ContainerFrameCombinedBags)
     for i=1,(NUM_CONTAINER_FRAMES or 13) do visitBagFrame(_G["ContainerFrame"..i]) end
     if AT.VisitBaganatorBackpacks and AT.VisitBaganatorBagButtons then
         AT.VisitBaganatorBackpacks(function(frame)
             if hooked[frame] or call(InCombatLockdown) then return end
-            hooked[frame]=true; hook(frame,"OnFinished",queueRefresh)
+            local hookedFrame=hook(frame,"OnFinished",invalidateBags)
+            if type(frame.HookScript)=="function" then
+                hookedFrame=pcall(frame.HookScript,frame,"OnHide",invalidateBags) or hookedFrame
+                pcall(frame.HookScript,frame,"OnShow",invalidateBags)
+            end
+            if hookedFrame then hooked[frame]=true end
         end)
         AT.VisitBaganatorBagButtons(visitBag)
     end
@@ -140,7 +174,7 @@ local function refreshBags()
     local bags=q and q.Bags
     local core=bags and bags.Core
     if core and not hooked[core] and not call(InCombatLockdown) then
-        hooked[core]=hook(core,"AssignStableButtonsToLayout",queueRefresh) and true or nil
+        hooked[core]=hook(core,"AssignStableButtonsToLayout",invalidateBags) and true or nil
     end
     local state=bags and bags.variables and bags.variables.state
     for bag,row in pairs(state and state.itemButtonsByBag or {}) do
@@ -150,6 +184,7 @@ local function refreshBags()
             end
         end
     end
+    for owner in pairs(previous) do if not bagOwners[owner] then hide(owner) end end
 end
 
 local function addTooltip(tooltip, id)
@@ -179,7 +214,9 @@ local function hookTooltips()
                 if enabled() then addTooltip(t,call(_G.GetAuctionItemLink,kind,index)) end
             end)
             hook(tip,"SetItemKey",function(t,key)
-                if enabled() then addTooltip(t,type(key)=="table" and key.itemID or key) end
+                if enabled() and not (issecretvalue and issecretvalue(key)) then
+                    addTooltip(t,type(key)=="table" and key.itemID or key)
+                end
             end)
             hook(tip,"SetHyperlink",addTooltip)
         end
@@ -187,16 +224,29 @@ local function hookTooltips()
     if not tooltipProcessor and TooltipDataProcessor and Enum and Enum.TooltipDataType
         and Enum.TooltipDataType.Item and type(TooltipDataProcessor.AddTooltipPostCall)=="function" then
         tooltipProcessor=pcall(TooltipDataProcessor.AddTooltipPostCall,Enum.TooltipDataType.Item,function(t,data)
-            if enabled() then addTooltip(t,type(data)=="table" and data.id) end
+            if enabled() and not (issecretvalue and issecretvalue(data)) then
+                addTooltip(t,type(data)=="table" and data.id)
+            end
         end)
     end
 end
 
 local classicIcons = setmetatable({}, {__mode="k"})
 local modernOwners = setmetatable({}, {__mode="k"})
+local modernDisplays = setmetatable({}, {__mode="k"})
+local function clearModern()
+    for owner in pairs(modernOwners) do hide(owner) end
+    modernOwners,modernDisplays=setmetatable({}, {__mode="k"}),setmetatable({}, {__mode="k"})
+end
 local function clearAuction()
     for owner in pairs(classicIcons) do hide(owner) end
-    for owner in pairs(modernOwners) do hide(owner) end
+    classicIcons=setmetatable({}, {__mode="k"})
+    clearModern()
+end
+local function invalidateModern()
+    if not enabled() then return end
+    clearModern()
+    queueRefresh()
 end
 
 local function watchHide(frame, callback)
@@ -211,28 +261,35 @@ local function refreshClassicAuction()
     local browse=_G.AuctionFrameBrowse
     if not browse or call(browse.IsVisible,browse)~=true then
         for owner in pairs(classicIcons) do hide(owner) end
+        classicIcons=setmetatable({}, {__mode="k"})
         return
     end
     if not hooked[browse] then
         hooked[browse]=true
         watchHide(browse,function() for owner in pairs(classicIcons) do hide(owner) end end)
     end
-    if not classicHook and hooksecurefunc and type(_G.AuctionFrameBrowse_Update)=="function" then
-        classicHook=pcall(hooksecurefunc,"AuctionFrameBrowse_Update",function()
-            if not enabled() then return end
+    if classicHook~=_G.AuctionFrameBrowse_Update and hooksecurefunc and type(_G.AuctionFrameBrowse_Update)=="function" then
+        local token={}
+        local ok=pcall(hooksecurefunc,"AuctionFrameBrowse_Update",function()
+            if not enabled() or auctionClosed or classicToken~=token or classicHook~=_G.AuctionFrameBrowse_Update then return end
             -- A native row can already hold a different item before the queued
             -- sweep. Drop its old cue immediately; only fresh evidence repaints.
             for owner in pairs(classicIcons) do hide(owner) end
+            classicIcons=setmetatable({}, {__mode="k"})
             queueRefresh()
         end)
+        if ok then classicHook,classicToken=_G.AuctionFrameBrowse_Update,token end
     end
     local offset=call(_G.FauxScrollFrame_GetOffset,_G.BrowseScrollFrame)
     local count=call(_G.GetNumAuctionItems,"list")
     local max=NUM_BROWSE_TO_DISPLAY or 8
     if type(offset)~="number" or offset<0 or type(count)~="number" or max<1 or max>40 then
         for owner in pairs(classicIcons) do hide(owner) end
+        classicIcons=setmetatable({}, {__mode="k"})
         return
     end
+    local previous=classicIcons
+    classicIcons=setmetatable({}, {__mode="k"})
     for i=1,max do
         local key="BrowseButton"..i
         local row,owner=_G[key],_G[key.."Item"]
@@ -245,6 +302,7 @@ local function refreshClassicAuction()
             paint(owner,_G[key.."ItemIconTexture"] or owner.Icon or owner.icon,id)
         end
     end
+    for owner in pairs(previous) do if not classicIcons[owner] then hide(owner) end end
 end
 
 local function readable(v)
@@ -264,7 +322,7 @@ local function keyID(key)
 end
 
 local function paintCell(cell,itemKey)
-    if not enabled() then return end
+    if not enabled() or auctionClosed or not modernOwners[cell] then hide(cell);return end
     if hasPending(cell.pendingItemID) then hide(cell);return end
     local id=keyID(itemKey)
     if not questID(id) or id~=keyID(rowKey(cell.rowData)) then hide(cell);return end
@@ -279,6 +337,7 @@ local function paintCell(cell,itemKey)
 end
 
 local function visitCells(row,depth)
+    if not row or call(row.IsVisible,row)~=true then return end
     if type(row.UpdateDisplay)=="function" and type(row.ClearDisplay)=="function" and row.Icon then
         modernOwners[row]=true
         if not hooked[row] and not call(InCombatLockdown) then
@@ -288,7 +347,9 @@ local function visitCells(row,depth)
             hook(row,"Populate",function(cell,data)
                 if enabled() then paintCell(cell,rowKey(data)) end
             end)
-            watchHide(row,hide)
+            watchHide(row,function(owner)
+                modernOwners[owner]=nil;hide(owner);queueRefresh()
+            end)
         end
         paintCell(row,rowKey(row.rowData))
     elseif depth>0 and type(row.GetChildren)=="function" then
@@ -301,11 +362,14 @@ local function visitList(list)
     if not scroll or call(list.IsVisible,list)~=true then return end
     if not hooked[list] and not call(InCombatLockdown) then
         hooked[list]=true
-        hook(list,"RefreshScrollFrame",queueRefresh)
-        hook(list,"OnScrollBoxScroll",queueRefresh)
-        if type(list.HookScript)=="function" then pcall(list.HookScript,list,"OnShow",queueRefresh) end
+        hook(list,"RefreshScrollFrame",invalidateModern)
+        hook(list,"OnScrollBoxScroll",invalidateModern)
+        if type(list.HookScript)=="function" then
+            pcall(list.HookScript,list,"OnShow",invalidateModern)
+            pcall(list.HookScript,list,"OnHide",invalidateModern)
+        end
         if ScrollUtil and type(ScrollUtil.AddInitializedFrameCallback)=="function" then
-            pcall(ScrollUtil.AddInitializedFrameCallback,scroll,queueRefresh,nil,false)
+            pcall(ScrollUtil.AddInitializedFrameCallback,scroll,invalidateModern,nil,false)
         end
     end
     if type(scroll.ForEachFrame)=="function" then
@@ -314,10 +378,11 @@ local function visitList(list)
 end
 
 local function paintDisplay(display)
-    if not enabled() then return end
     local button=display.ItemButton
-    if not button then return end
-    modernOwners[button]=true
+    local admitted=modernDisplays[display]
+    if not enabled() or auctionClosed or not button or admitted~=button or not modernOwners[button] then
+        hide(admitted);hide(button);return
+    end
     -- SetItemKey can leave the last listing's link and icon visible until
     -- the selected item's metadata loads; never mark the previous listing.
     if hasPending(display.pendingItemKey) then hide(button);return end
@@ -325,26 +390,35 @@ local function paintDisplay(display)
 end
 
 local function visitDisplay(display)
-    if not display or not display.ItemButton then return end
+    if not display or not display.ItemButton or call(display.IsVisible,display)~=true then return end
+    modernDisplays[display]=display.ItemButton
+    modernOwners[display.ItemButton]=true
     if not hooked[display] and not call(InCombatLockdown) then
         hooked[display]=true
         hook(display,"SetItemInternal",paintDisplay)
         hook(display,"SetItemKey",paintDisplay)
         hook(display,"Reset",function(d) if enabled() then hide(d.ItemButton) end end)
-        watchHide(display,function(d) hide(d.ItemButton) end)
+        watchHide(display,function(d)
+            local owner=modernDisplays[d]
+            modernDisplays[d]=nil
+            if owner then modernOwners[owner]=nil;hide(owner) end
+            hide(d.ItemButton);queueRefresh()
+        end)
     end
     paintDisplay(display)
 end
 
 local function refreshModernAuction()
     local frame=_G.AuctionHouseFrame
-    if not frame or call(frame.IsVisible,frame)~=true then
-        for owner in pairs(modernOwners) do hide(owner) end
+    if auctionClosed or not frame or call(frame.IsVisible,frame)~=true then
+        clearModern()
         return
     end
+    local previous=modernOwners
+    modernOwners,modernDisplays=setmetatable({}, {__mode="k"}),setmetatable({}, {__mode="k"})
     if not hooked[frame] and not call(InCombatLockdown) then
         hooked[frame]=true
-        hook(frame,"SetDisplayMode",queueRefresh)
+        hook(frame,"SetDisplayMode",invalidateModern)
         watchHide(frame,clearAuction)
     end
     for _,section in pairs({frame.BrowseResultsFrame,frame.ItemBuyFrame,frame.CommoditiesBuyFrame,frame.AuctionsFrame}) do
@@ -353,6 +427,7 @@ local function refreshModernAuction()
             visitDisplay(section.ItemDisplay)
         elseif section.ItemDisplay then hide(section.ItemDisplay.ItemButton) end
     end
+    for owner in pairs(previous) do if not modernOwners[owner] then hide(owner) end end
 end
 
 local function cancelRefresh()
@@ -371,8 +446,10 @@ queueRefresh=function()
         if not running or not enabled() then return end
         hookTooltips()
         refreshBags()
-        refreshClassicAuction()
-        refreshModernAuction()
+        if not auctionClosed then
+            refreshClassicAuction()
+            refreshModernAuction()
+        end
     end
     if C_Timer and type(C_Timer.NewTimer)=="function" then ticket.timer=C_Timer.NewTimer(0,run)
     elseif C_Timer and type(C_Timer.After)=="function" then C_Timer.After(0,run)
@@ -391,20 +468,28 @@ function AT.RefreshWritCompletion()
         running=false
         if eventFrame then eventFrame:UnregisterAllEvents() end
         for owner in pairs(overlays) do hide(owner) end
+        bagOwners=setmetatable({}, {__mode="k"})
+        clearAuction()
         for tip in pairs(tooltips) do call(tip.Hide,tip);tooltips[tip]=nil end
+        call(AT.RefreshQuestLeftoverBadges)
         return
     end
     if not eventFrame then
         eventFrame=CreateFrame("Frame")
         eventFrame:SetScript("OnEvent",function(_,event)
             if not running or not enabled() then return end
-            if event=="AUCTION_HOUSE_CLOSED" then clearAuction();return end
+            if event=="AUCTION_HOUSE_CLOSED" then auctionClosed=true;clearAuction();return end
+            if event=="AUCTION_HOUSE_SHOW" then auctionClosed=false end
+            if event=="PLAYER_ENTERING_WORLD" then auctionClosed=true;clearAuction();invalidateBags() end
+            if event=="BAG_UPDATE_DELAYED" then invalidateBags() end
             queueRefresh()
         end)
     end
     if not running then
+        auctionClosed=nil -- a new enable can occur after an unobserved reopen
         running=true
         for _,event in ipairs(events) do pcall(eventFrame.RegisterEvent,eventFrame,event) end
+        call(AT.RefreshQuestLeftoverBadges)
     end
     queueRefresh()
 end

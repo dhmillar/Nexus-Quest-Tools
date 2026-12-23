@@ -220,7 +220,8 @@ local function hint(tip,bag,slot)
         tip:AddLine(...)
         added=true
     end
-    local quest,_,category=AT.GetLeftoverQuestBagHint(bag,slot)
+    local quest,item,category=AT.GetLeftoverQuestBagHint(bag,slot)
+    if call(AT.IsCompletedWritItem,item)==true then quest,category=nil,nil end
     if category=="review" then
         append("Nexus Quest: review before discarding",1,.74,.32)
         append("Its quest is no longer in your log and was not turned in. Keep this item if you plan to take that quest again.",.9,.89,.86,true)
@@ -281,8 +282,8 @@ local function paint(button)
     if not enabled() or not visibleButtons[button] or call(button.IsVisible,button)~=true
         or call(button.IsForbidden,button)==true then if mark then mark:Hide() end;return end
     local bag,slot=call(button.GetBagID,button),call(button.GetID,button)
-    local quest,_,category=AT.GetLeftoverQuestBagHint(bag,slot)
-    if not quest or category~="turned-in" then if mark then mark:Hide() end;return end
+    local quest,item,category=AT.GetLeftoverQuestBagHint(bag,slot)
+    if not quest or category~="turned-in" or call(AT.IsCompletedWritItem,item)==true then if mark then mark:Hide() end;return end
     local name=call(button.GetName,button)
     local icon=button.icon or button.Icon or (isa(name,"string") and _G[name.."IconTexture"])
     local host=icon and call(icon.GetParent,icon)==button and icon or button
@@ -344,6 +345,11 @@ local function refreshButtons()
         if AT.VisitBaganatorBagButtons then AT.VisitBaganatorBagButtons(visit) end
     end
     for button,mark in pairs(painted) do if not visibleButtons[button] then mark:Hide() end end
+end
+-- Writ toggle may change only which visual cue owns an item. Reuse
+-- the existing owner-validated census; never scan the log for a setting repaint.
+function AT.RefreshQuestLeftoverBadges()
+    refreshButtons()
 end
 local hookedTooltips=setmetatable({},{__mode="k"})
 local hookedFrames=setmetatable({},{__mode="k"})
