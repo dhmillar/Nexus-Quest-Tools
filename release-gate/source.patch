@@ -5,179 +5,95 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2225
-+## Version: 1.5.2226
+-## Version: 1.5.2226
++## Version: 1.5.2227
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/VendorIcons.lua b/NQT/VendorIcons.lua
---- a/NQT/VendorIcons.lua
-+++ b/NQT/VendorIcons.lua
-@@ -203,11 +203,12 @@
-     end
+diff --git a/NQT/Quests.lua b/NQT/Quests.lua
+--- a/NQT/Quests.lua
++++ b/NQT/Quests.lua
+@@ -197,6 +197,13 @@
+     return paid
  end
- local duplicateKeys={SoftTargetLowPriorityIcons="duplicateQuestIconLease",SoftTargetIconInteract="duplicateInteractIconLease"}
-+local pendingInteraction
- local function syncVendorEvents()
-     if not eventFrame then return end
-     local want=active()
-     for _,event in ipairs(vendorEvents) do
--        if event~="PLAYER_ENTERING_WORLD" then setVendorEvent(event,want) end
-+        if event~="PLAYER_ENTERING_WORLD" then setVendorEvent(event,want or event=="NAME_PLATE_UNIT_REMOVED" and pendingInteraction~=nil) end
-     end
-     local d=AT.db
-     local pending=d and (d.vendorWorldCaptionLease or d.vendorNameplateLease or d.duplicateQuestIconLease or d.duplicateInteractIconLease)
-@@ -223,9 +224,9 @@
-     end
-     -- Both cursor reads can be cold at login with vendor overlays off.
-     -- Keep the world-entry retry independent of the first read.
--    setVendorEvent("PLAYER_ENTERING_WORLD",want or pending or d and d.enabled~=false)
--    setVendorEvent("PLAYER_REGEN_ENABLED",want or pending or duplicateSupported or clickInUse>0)
--    setVendorEvent("CVAR_UPDATE",duplicateSupported)
-+    setVendorEvent("PLAYER_ENTERING_WORLD",want or pending or pendingInteraction~=nil or d and d.enabled~=false)
-+    setVendorEvent("PLAYER_REGEN_ENABLED",want or pending or pendingInteraction~=nil or duplicateSupported or clickInUse>0)
-+    setVendorEvent("CVAR_UPDATE",duplicateSupported or pendingInteraction~=nil)
- end
- local cvarKeys={"nameplateShowFriendlyNpcs","nameplateShowFriends"}
- -- These are the game-world friendly/interactive captions, separate from
-@@ -244,44 +245,80 @@
- -- does not repaint an existing cursor until the next soft-target event.
- -- Ask the stock driver to re-evaluate that one NPC after the cache settles.
- -- Leave friend/enemy selection and the actual texture entirely to Blizzard.
--local cursorChange=0
-+local function cancelInteraction(receipt)
-+    if not receipt or pendingInteraction==receipt then pendingInteraction=nil end
+ 
++function runtime.questRouteBlocked(id)
++    -- A failed or session-disabled held quest still belongs to its
++    -- numbered chain, but cannot own an objective walking destination.
++    -- Only a positive native answer blocks older/unavailable API readers.
++    return call(Q and Q.IsFailed,id)==true or call(Q and Q.IsQuestDisabledForSession,id)==true
 +end
- local function refreshInteraction(value)
--    cursorChange=cursorChange+1
--    local stamp=cursorChange
-+    cancelInteraction()
-     local guid=safe(UnitGUID,"softinteract")
--    if type(guid)~="string" or not guid:match("^Creature%-") or not C_Timer then return end
-+    if type(guid)~="string" or not guid:match("^Creature%-") or not (C_Timer and type(C_Timer.After)=="function") then return end
-     local plate=safe(C_NamePlate.GetNamePlateForUnit,"softinteract",false)
-     if not plate or safe(plate.IsForbidden,plate)~=false then return end
-     local frame=field(plate,"UnitFrame")
--    if not frame then return end
-+    local target=field(frame,"SoftTargetFrame")
-+    local icon=field(target,"Icon")
-+    local driver,mixin,baseMixin=NamePlateDriverFrame,NamePlateDriverMixin,NamePlateBaseMixin
-+    local unit=baseMixin and plate.GetUnit==baseMixin.GetUnit and safe(plate.GetUnit,plate)
-+    if not (frame and target and icon and driver and mixin and type(unit)=="string"
-+        and unit:match("^nameplate%d+$") and safe(UnitGUID,unit)==guid
-+        and safe(UnitIsUnit,unit,"softinteract")==true and safe(C_NamePlate.GetNamePlateForUnit,unit,false)==plate) then return end
-+    local receipt={value=value,unit=unit,db=AT.db,owner=AT.char,attempts=0}
-+    pendingInteraction=receipt
-+    -- One exact pending native repaint is not another setting change.
-+    -- Carry it through a short cache-settle delay or the next regen.
-+    setVendorEvent("NAME_PLATE_UNIT_REMOVED",true)
-+    setVendorEvent("PLAYER_ENTERING_WORLD",true)
-+    setVendorEvent("PLAYER_REGEN_ENABLED",true)
-+    local function finish()
-+        if pendingInteraction==receipt then
-+            cancelInteraction(receipt);syncVendorEvents()
-+        end
-+    end
-+    local run
-     local function repaint()
--        if stamp~=cursorChange or safe(InCombatLockdown)~=false or safe(UnitGUID,"softinteract")~=guid
--            or safe(C_NamePlate.GetNamePlateForUnit,"softinteract",false)~=plate then return end
--        local driver,mixin=NamePlateDriverFrame,NamePlateDriverMixin
-+        if pendingInteraction~=receipt then return end
-+        local key="SoftTargetIconInteract"
-+        if receipt.db~=AT.db or receipt.owner~=AT.char or safe(UnitGUID,"softinteract")~=guid
-+            or safe(C_NamePlate.GetNamePlateForUnit,"softinteract",false)~=plate
-+            or safe(C_CVar and C_CVar.GetCVar or GetCVar,key)~=value then return finish() end
-+        local state=safe(InCombatLockdown)
-+        if state==true then receipt.paused=true;return end
-+        if state~=false then return finish() end
-+        receipt.paused=nil
-         local function editable(f)
-             return f and safe(f.IsForbidden,f)==false and safe(f.IsProtected,f)==false
-         end
--        if not driver or not mixin or not NamePlateBaseMixin or not editable(plate)
--            or plate.driverFrame~=driver or plate.unitFrameTemplate~="NamePlateUnitFrameTemplate"
--            or plate.GetUnit~=NamePlateBaseMixin.GetUnit or field(plate,"UnitFrame")~=frame
--            or not editable(frame) or safe(frame.GetParent,frame)~=plate then return end
--        local unit=safe(plate.GetUnit,plate)
--        if type(unit)~="string" or not unit:match("^nameplate%d+$") or safe(UnitGUID,unit)~=guid
--            or safe(UnitIsUnit,unit,"softinteract")~=true or safe(C_NamePlate.GetNamePlateForUnit,unit,false)~=plate then return end
--        local target=field(frame,"SoftTargetFrame")
--        if not editable(target) or safe(target.GetParent,target)~=frame then return end
--        local icon=field(target,"Icon")
--        if not icon or safe(icon.GetParent,icon)~=target or safe(icon.GetObjectType,icon)~="Texture"
--            or safe(issecurevariable,frame,"SoftTargetFrame")~=true or safe(issecurevariable,target,"Icon")~=true then return end
--        for _,key in ipairs({"UpdateSoftTargetIcon","UpdateSoftTargetIconInternal"}) do
--            if driver[key]~=mixin[key] or safe(issecurevariable,driver,key)~=true then return end
--        end
--        local key="SoftTargetIconInteract"
--        if safe(C_CVar and C_CVar.GetCVar or GetCVar,key)~=value or not CVarCallbackRegistry
--            or safe(CVarCallbackRegistry.GetCVarValue,CVarCallbackRegistry,key)~=value then return end
-+        if driver~=NamePlateDriverFrame or mixin~=NamePlateDriverMixin or baseMixin~=NamePlateBaseMixin
-+            or not editable(plate) or plate.driverFrame~=driver or plate.unitFrameTemplate~="NamePlateUnitFrameTemplate"
-+            or plate.GetUnit~=baseMixin.GetUnit or field(plate,"UnitFrame")~=frame
-+            or not editable(frame) or safe(frame.GetParent,frame)~=plate then return finish() end
-+        if safe(plate.GetUnit,plate)~=unit or safe(UnitGUID,unit)~=guid
-+            or safe(UnitIsUnit,unit,"softinteract")~=true or safe(C_NamePlate.GetNamePlateForUnit,unit,false)~=plate then return finish() end
-+        if field(frame,"SoftTargetFrame")~=target or not editable(target) or safe(target.GetParent,target)~=frame
-+            or field(target,"Icon")~=icon or safe(icon.GetParent,icon)~=target or safe(icon.GetObjectType,icon)~="Texture"
-+            or safe(issecurevariable,frame,"SoftTargetFrame")~=true or safe(issecurevariable,target,"Icon")~=true then return finish() end
-+        for _,method in ipairs({"UpdateSoftTargetIcon","UpdateSoftTargetIconInternal"}) do
-+            if driver[method]~=mixin[method] or safe(issecurevariable,driver,method)~=true then return finish() end
-+        end
-+        local cached=safe(CVarCallbackRegistry and CVarCallbackRegistry.GetCVarValue,CVarCallbackRegistry,key)
-+        if cached~=value then
-+            -- A readable opposing value is positive proof of a cache
-+            -- delay, not a missing/secret API or a new user preference.
-+            if (cached=="0" or cached=="1") and receipt.attempts<2 then
-+                receipt.attempts=receipt.attempts+1
-+                if not pcall(C_Timer.After,receipt.attempts==1 and .05 or .2,run) then finish() end
-+                return
-+            end
-+            return finish()
-+        end
-+        finish()
-         safe(driver.UpdateSoftTargetIcon,driver,plate)
-     end
--    safe(C_Timer.After,0,function() safe(repaint) end)
-+    run=function()
-+        if pendingInteraction==receipt and not pcall(repaint) then finish() end
-+    end
-+    receipt.repaint=run
-+    if not pcall(C_Timer.After,0,run) then finish() end
- end
- local function syncAvailability()
-     local db=AT.db
-@@ -1614,14 +1651,18 @@
-     end
-     eventFrame:SetScript("OnEvent",function(_,event,token)
-         if event=="NAME_PLATE_UNIT_ADDED" then added(token)
--        elseif event=="NAME_PLATE_UNIT_REMOVED" and tokenOK(token) then clear(token)
-+        elseif event=="NAME_PLATE_UNIT_REMOVED" and tokenOK(token) then
-+            if pendingInteraction and pendingInteraction.unit==token then cancelInteraction();syncVendorEvents() end
-+            clear(token)
-         elseif event=="PLAYER_ENTERING_WORLD" then
--            duplicateEventSpent={};questMarkers=nil;AT.RefreshVendorIcons()
-+            cancelInteraction();duplicateEventSpent={};questMarkers=nil;AT.RefreshVendorIcons()
-         elseif event=="CVAR_UPDATE" then
-             -- Some nameplate addons load their interaction preference
-             -- after NQT. Reconcile it once per world entry, not a CVar war.
-             if not applying and plain(token) and type(token)=="string" then
-                 local get=C_CVar and C_CVar.GetCVar or GetCVar
-+                if pendingInteraction and token:lower()=="softtargeticoninteract"
-+                    and safe(get,"SoftTargetIconInteract")~=pendingInteraction.value then cancelInteraction();syncVendorEvents() end
-                 for key in pairs(duplicateKeys) do
-                     if token:lower()==key:lower() and not duplicateEventSpent[key]
-                         and safe(get,key)=="1" and safe(InCombatLockdown)~=true then
-@@ -1631,7 +1672,10 @@
++
+ local function orderSlot(anchor,wantDisplay)
+     local ids,closed=orderFamily(anchor)
+     local nextID,routeID,done,active= nil,nil,0,wantDisplay and {} or nil
+@@ -207,7 +214,7 @@
+             nextID=nextID or q
+             if held==true and not AT.IsQuestExcluded(q) then
+                 if active then active[#active+1]=q end
+-                if not routeID and not completed(q) then routeID=q end
++                if not routeID and not completed(q) and not runtime.questRouteBlocked(q) then routeID=q end
              end
-         elseif event=="MERCHANT_SHOW" then observeMerchant()
-         elseif event=="PLAYER_REGEN_ENABLED" then
--            syncAvailability();syncCompactNames()
-+            syncAvailability()
-+            local pending=pendingInteraction
-+            if pending and pending.paused then safe(pending.repaint) end
-+            syncCompactNames()
-             if not active() and clickInUse>0 then syncClickButtons() end
-             syncVendorEvents();syncVendorPoll()
-         elseif event=="PLAYER_REGEN_DISABLED" or event=="RAID_TARGET_UPDATE" or event=="PLAYER_TARGET_CHANGED" then syncCompactNames();syncVendorPoll()
+         end
+     end
+@@ -1601,7 +1608,7 @@
+         end
+     end
+     for id in pairs(ids) do
+-        if not AT.IsQuestExcluded(id) then
++        if not AT.IsQuestExcluded(id) and not runtime.questRouteBlocked(id) then
+             local d,turnIn
+             if completed(id) then
+                 if currentZone and activeQuest(id,ids) then
+@@ -1716,7 +1723,23 @@
+     if order and #order>0 and not AT.char.questOrderPaused and rawequal(runtime.orderOwner,AT.char)
+         and validID(ordered) and not AT.IsQuestExcluded(ordered)
+         and call(Q.IsOnQuest,ordered)==true and not completed(ordered)
+-        and AT.GetQuestOrderPosition(ordered) then return ordered,"order" end
++        and AT.GetQuestOrderPosition(ordered) then
++        if not runtime.questRouteBlocked(ordered) then return ordered,"order" end
++        -- The native disabled/failed bit may change before the coalesced
++        -- quest-log scan. Retire this stale GPS head immediately and read
++        -- the bounded existing priority families once for the next held
++        -- eligible destination. Do not renumber, remove, or acquire watches.
++        local nextHead
++        for i=1,math.min(#order,ORDER_LIMIT) do
++            local anchor=order[i]
++            if validID(anchor) then
++                local _,candidate=orderSlot(anchor)
++                if candidate then nextHead=candidate;break end
++            end
++        end
++        runtime.orderNav=nextHead
++        if nextHead then return nextHead,"order" end
++    end
+     if AT.db.autoFocus then
+         -- Blizzard can choose a new SuperTrackedQuest automatically after
+         -- an old watch is cleared. That is not a manual cross-zone choice.
+@@ -1725,7 +1748,7 @@
+         local map=call(M and M.GetBestMapForUnit,"player")
+         local area=zoneID(map) or map
+         if autoFocusArea and autoFocusArea==area and focus and not focusFromOrder
+-            and not AT.IsQuestExcluded(focus) and call(Q.IsOnQuest,focus)~=false then
++            and not AT.IsQuestExcluded(focus) and not runtime.questRouteBlocked(focus) and call(Q.IsOnQuest,focus)~=false then
+             if focusTurnIn and focusTurnIn.liveSight then
+                 if call(Q.IsOnQuest,focus)==true and call(Q.ReadyForTurnIn,focus)==true then return focus,"nearby-turn-in" end
+                 return
+@@ -1738,7 +1761,7 @@
+     -- With automatic Nexus Quest tracking off, keep existing stock
+     -- super-tracking behavior. Explicit NQT/HUD/map choices precede both modes.
+     local selected = S and call(S.GetSuperTrackedQuestID)
+-    if validID(selected) and not AT.IsQuestExcluded(selected) then
++    if validID(selected) and not AT.IsQuestExcluded(selected) and not runtime.questRouteBlocked(selected) then
+         if completed(selected) then
+             if selected~=ownedSuper and call(Q.IsOnQuest,selected)==true then return selected,"turn-in" end
+         elseif call(Q.IsOnQuest,selected) ~= false or (C_TaskQuest and call(C_TaskQuest.IsActive,selected) == true) then
+@@ -1749,7 +1772,7 @@
+     -- it is unambiguous which quest the player has asked to track.
+     if call(Q.GetNumQuestWatches)==1 then
+         local id = call(Q.GetQuestIDForQuestWatchIndex,1)
+-        if validID(id) and not AT.IsQuestExcluded(id) then
++        if validID(id) and not AT.IsQuestExcluded(id) and not runtime.questRouteBlocked(id) then
+             local held=call(Q.IsOnQuest,id)
+             local ctx,poiByID,parent,blocked=proximityContext()
+             local zone=not blocked and ctx and zoneID(ctx.id)
