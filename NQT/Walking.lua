@@ -3320,8 +3320,8 @@ function AT.CaptureExplicitReadyDryChange(quest,source)
         and #c.points==1 and #c.backups==0 and exactDryRetryGoal(c.points[1],saved.target)
         and clean(OpenMap) and OpenMap==nil and clean(OpenMapAPI) and OpenMapAPI==nil
         and clean(MapWiseAPI) and MapWiseAPI==nil) then return end
-    local origin,parent=safe(AT.GetCurrentOrdinaryReadyMainland)
-    if not (finite(origin) and origin==saved.map and (parent==1414 or parent==1415)) then return end
+    local origin,parent,raw=safe(AT.GetCurrentOrdinaryReadyMainland)
+    if not (finite(origin) and origin==saved.map and finite(raw) and (parent==1414 or parent==1415)) then return end
     -- Observe the current numbered head first: its objective-to-ready
     -- transition can happen before the native quest-log event settles.
     if source=="order" then
@@ -3369,7 +3369,8 @@ function AT.CaptureExplicitReadyDryChange(quest,source)
                     and rawequal(nav,AT.GetWalkingNavigationID) and rawequal(index,log.GetLogIndexForQuestID) and rawequal(info,log.GetInfo)
                     and lastPublished==saved and candidateCache==c and bit(UnitGUID,guid,"player") and bit(UnitFactionGroup,side,"player")
                     and finite(q) and q==id and clean(kind) and kind=="order" and bit(position,from,quest) and bit(position,to,id)
-                    and bit(maps.GetBestMapForUnit,saved.map,"player") and bit(maps.HasUserWaypoint,false)
+                    and bit(maps.GetBestMapForUnit,raw,"player") and bit(AT.GetCurrentOrdinaryReadyMainland,saved.map)
+                    and bit(maps.HasUserWaypoint,false)
                     and bit(InCombatLockdown,false) and not travelSuspension() and verifiedOutdoors()
                     and (saved.faction==1 or saved.faction==2) and walkingFaction(saved.api)==saved.faction
                     and active(quest,oldSlot,oldTitle,true) and active(id,newSlot,newTitle,false)
@@ -3406,7 +3407,8 @@ function AT.CaptureExplicitReadyDryChange(quest,source)
     end
     local prior=saved.readyNativeReceipt
     local lost=saved.turnIn and not receipt and prior and prior.id==quest and prior.source==kind
-        and exactDryRetryGoal(prior,saved.target) and safe(prior.owner)==true and safe(prior.current)~=true
+        and exactDryRetryGoal(prior,saved.target) and (safe(prior.owner)==true or raw~=origin and safe(owner)==true)
+        and safe(prior.current)~=true
     if saved.turnIn and not lost and (not receipt or exactDryRetryGoal(receipt,saved.target)) then return end
     local char,db,maps,log,epoch,at=AT.char,AT.db,C_Map,C_QuestLog,nativePinPlacementRevision,time()
     local expected=kind=="hud" and "hud" or "turn-in"
@@ -3417,11 +3419,12 @@ function AT.CaptureExplicitReadyDryChange(quest,source)
             and rawequal(char,AT.char) and rawequal(db,AT.db) and rawequal(maps,C_Map) and rawequal(log,C_QuestLog)
             and epoch==nativePinPlacementRevision and lastPublished==saved and candidateCache==c
             and safe(InCombatLockdown)==false and not travelSuspension()
-            and safe(maps.GetBestMapForUnit,"player")==saved.map and safe(maps.HasUserWaypoint)==false
+            and safe(maps.GetBestMapForUnit,"player")==raw
+            and safe(AT.GetCurrentOrdinaryReadyMainland)==saved.map and safe(maps.HasUserWaypoint)==false
             and finite(q) and q==quest and clean(mode) and mode==expected
             and safe(AT.IsQuestTurnInNavigation,quest)==true and safe(owner)==true) then return end
         if saved.turnIn and not (receipt and safe(receipt.current)==true
-            or lost and safe(prior.owner)==true and safe(prior.current)~=true) then return end
+            or lost and (safe(prior.owner)==true or raw~=origin and safe(owner)==true) and safe(prior.current)~=true) then return end
         -- On a proven role change an unavailable recipient does not
         -- justify keeping the obsolete objective's route. A fresh solve
         -- still needs the normal resolver and terrain validation.
@@ -3847,7 +3850,7 @@ end
 -- A published dry route can survive a short map gap. Before another
 -- full paint, check its actual provider, chart, faction and live origin
 -- with the same admission used for a new solve. Never start a search here.
-function AT.CheckPublishedDryWalk(path,quest,from,remoteGoal,remoteWorld)
+function AT.CheckPublishedDryWalk(path,quest,from,remoteGoal,remoteWorld,readyWitness)
     local saved,epoch=lastPublished,nativePinPlacementRevision
     if not (saved and saved.path==path and path.current71542Graph==true and saved.quest==quest
         and saved.map==from.map and saved.road==false and saved.api and saved.nav==path.navVersion
@@ -3857,7 +3860,9 @@ function AT.CheckPublishedDryWalk(path,quest,from,remoteGoal,remoteWorld)
     local proof=saved.remoteChart
     -- A town view can show the local part of a walk to another zone
     -- only with the exact destination chart witnessed at solve time.
-    if remoteGoal and not (proof and proof.world==remoteWorld and not saved.turnIn
+    if remoteGoal and not (proof and proof.world==remoteWorld
+        and (not saved.turnIn or type(readyWitness)=="function" and safe(readyWitness)==true
+            and exactDryRetryGoal(saved.primary,remoteGoal))
         and exactDryRetryGoal(remoteGoal,saved.target) and exactDryRetryGoal(remoteGoal,proof)) then return false end
     if proof then
         local same,readable=AT.ReadRemoteDryChart(saved.target,proof.world,proof)
@@ -3870,7 +3875,7 @@ function AT.CheckPublishedDryWalk(path,quest,from,remoteGoal,remoteWorld)
     end
     local nav=safe(api.NavVersion)
     return clean(nav) and nav==saved.nav and walkingFaction(api)==saved.faction and lastPublished==saved
-        and nativePinPlacementRevision==epoch
+        and nativePinPlacementRevision==epoch and (readyWitness==nil or safe(readyWitness)==true)
 end
 
 function AT.ReplanQuestWalking(path)

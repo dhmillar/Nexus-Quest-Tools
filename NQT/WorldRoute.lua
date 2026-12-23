@@ -3743,6 +3743,15 @@ function stockChartInk.outdoorChild(map,id,zone,snapshot,quest,kind)
     local remote=targetMap~=zone
     local owns=stockChartInk.childOwner(map,host,port,kind,targetMap)
     if not owns then return end
+    local ready
+    if (kind=="turn-in" or kind=="hud") and call(AT.IsQuestTurnInNavigation,quest)==true then
+        local source=kind=="hud" and "hud"
+            or call(AT.CaptureCurrentDirectQuestOwner,quest,"order",true) and "order"
+            or call(AT.CaptureCurrentDirectQuestOwner,quest,"selected",true) and "selected" or "watched"
+        ready=call(AT.CaptureCurrentReadyNativeRecipient,quest,source)
+        if not (ready and ready.id==quest and sameTravelPoint(ready,selected)
+            and call(ready.current)==true) then return end
+    end
     local function lit(f)
         local a=call(f.GetEffectiveAlpha or f.GetAlpha,f)
         return finite(a) and a>0
@@ -3795,11 +3804,15 @@ function stockChartInk.outdoorChild(map,id,zone,snapshot,quest,kind)
         local goal=snapshot.selected
         if not (goal and goal.map==targetMap and sameTravelPoint(goal,selected) and fraction(goal.x,goal.y)) then return false end
         if remote and not ((world==0 or world==1) and record(targetMap,3,root)
-            and call(AT.CheckPublishedDryWalk,path,quest,origin,goal,world)==true) then return false end
+            and call(AT.CheckPublishedDryWalk,path,quest,origin,goal,world,ready and ready.current or nil)==true) then return false end
         if kind=="waypoint" then
             local target,owner,raw=call(AT.GetSelectedUserWaypoint)
             if not (owner==nil and (raw==targetMap or not remote and raw==id) and sameTravelPoint(target,goal)
                 and call(AT.DoesPublishedWaypointMatch,path,owner,raw)==true) then return false end
+        elseif ready then
+            -- A current native ready row, not an objective waypoint or a
+            -- recorded NPC, owns the displayed local fraction of the route.
+            if call(AT.IsQuestTurnInNavigation,quest)~=true or call(ready.current)~=true then return false end
         else
             local log=C_QuestLog
             if not (log and (kind=="selected" or kind=="nearby" or kind=="watched" or kind=="hud" or kind=="order")

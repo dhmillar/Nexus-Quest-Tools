@@ -903,14 +903,64 @@ local function zoneID(id)
     end
 end
 
--- Current ordinary mainland chart only. The new explicit ready
--- transition does not alter Zephras, capitals, instances or transit.
+-- Exact ordinary mainland chart, including a positively grounded outdoor
+-- child standing on the same zone. A displayed child, a cave or an inferred
+-- transform is not a player origin. Return the actual raw chart separately.
 function AT.GetCurrentOrdinaryReadyMainland()
     local map=call(M and M.GetBestMapForUnit,"player")
     local row=validID(map) and call(M and M.GetMapInfo,map)
     local parent=field(row,"parentMapID")
     if validID(map) and not (map>=1453 and map<=1458) and field(row,"mapID")==map
-        and field(row,"mapType")==3 and (parent==1414 or parent==1415) then return map,parent end
+        and field(row,"mapType")==3 and (parent==1414 or parent==1415) then return map,parent,map end
+    local version,build=call(GetBuildInfo)
+    local flags=field(row,"flags")
+    if not (version=="1.60.1" and (build=="71542" or build==71542)
+        and validID(map) and field(row,"mapID")==map and field(row,"mapType")==5
+        and ordinary(row.flags) and (flags==nil or finite(flags) and flags>=0 and flags%1==0
+            and math.floor(flags/128)%2==0 and math.floor(flags/1048576)%2==0)
+        and validID(parent) and call(AT.GetOutdoorMicroRouteParent,map)==parent
+        and call(IsIndoors)==false and call(IsInInstance)==false
+        and call(UnitOnTaxi,"player")==false and call(IsFlying)==false and call(IsSwimming)==false
+        and call(IsFalling)==false and call(UnitInVehicle,"player")==false) then return end
+    local zone=call(M.GetMapInfo,parent)
+    local root=field(zone,"parentMapID")
+    if field(zone,"mapID")~=parent or field(zone,"mapType")~=3
+        or (root~=1414 and root~=1415) or parent>=1453 and parent<=1458 then return end
+    local ok,X,Y,Z,W=pcall(UnitPosition,"player")
+    if not (ok and finite(X) and finite(Y) and finite(Z) and Z~=0 and finite(W)
+        and (W==0 and root==1415 or W==1 and root==1414)) then return end
+    local function reciprocal(chart,pos)
+        local function xy(p)
+            if not ordinary(p) or p==nil then return end
+            local ok,a,b=pcall(function()return p:GetXY()end)
+            if ok and finite(a) and finite(b) then return a,b end
+        end
+        local u,v=xy(pos)
+        if not xyValid(u,v) then return end
+        local world,point=call(M.GetWorldPosFromMapPos,chart,pos)
+        local x,y=xy(point)
+        if world~=W or not finite(x) or not finite(y) or (x-X)^2+(y-Y)^2>.10^2 then return end
+        local id,other=call(M.GetMapPosFromWorldPos,W,point,chart)
+        local a,b=xy(other)
+        if id==chart and xyValid(a,b) and math.abs(a-u)<=.000001 and math.abs(b-v)<=.000001 then return u,v end
+    end
+    local child=call(M.GetPlayerMapPosition,map,"player")
+    if not reciprocal(map,child) then return end
+    local stockOK,stock=pcall(M.GetPlayerMapPosition,parent,"player")
+    if not stockOK or not ordinary(stock) then return end
+    local sx,sy
+    if stock~=nil then
+        stockOK,sx,sy=pcall(function()return stock:GetXY()end)
+        if not (stockOK and finite(sx) and finite(sy) and (xyValid(sx,sy) or sx==0 and sy==0)) then return end
+    end
+    local point=call(CreateVector2D,X,Y)
+    local id,zonePoint=call(M.GetMapPosFromWorldPos,W,point,parent)
+    if id~=parent then return end
+    local u,v=reciprocal(parent,zonePoint)
+    if not xyValid(u,v) or xyValid(sx,sy) and not reciprocal(parent,stock)
+        or call(AT.IsRecoveredWaypointOriginGround,{map=parent,x=u,y=v},W,X,Y,Z)~=true
+        or call(M.GetBestMapForUnit,"player")~=map then return end
+    return parent,root,map
 end
 
 local function worldPosition(mapID, x, y)
@@ -3063,8 +3113,8 @@ function AT.CaptureCurrentReadyNativeRecipient(id,source)
     local owner=AT.CaptureCurrentDirectQuestOwner(id,source,true)
     if not owner then return end
     local log,maps=Q,M
-    local origin=AT.GetCurrentOrdinaryReadyMainland()
-    if not origin then return end
+    local origin,root,raw=AT.GetCurrentOrdinaryReadyMainland()
+    if not origin or not raw then return end
     local m,x,y=resolveTurnInPoint(id,origin,false)
     if not (validID(origin) and zoneID(origin)==origin and validID(m) and zoneID(m)==m and xyValid(x,y)) then return end
     local read=log.GetQuestsOnMap
@@ -3096,8 +3146,9 @@ function AT.CaptureCurrentReadyNativeRecipient(id,source)
         return found==wanted
     end
     local function current()
+        local originNow,rootNow,rawNow=AT.GetCurrentOrdinaryReadyMainland()
         if not (owner() and rawequal(log,Q) and rawequal(maps,M) and rawequal(read,log.GetQuestsOnMap)
-            and call(maps.GetBestMapForUnit,"player")==origin and chart(origin,parent) and chart(m,parent)
+            and originNow==origin and rootNow==root and rawNow==raw and chart(origin,parent) and chart(m,parent)
             and unique(m,true) and (m==origin or unique(origin,false))) then return false end
         local a,b,c=resolveTurnInPoint(id,origin,false)
         return a==m and b==x and c==y and owner() and unique(m,true) and (m==origin or unique(origin,false))
@@ -3128,7 +3179,8 @@ function AT.GetQuestTurnInPoint(id,viewMap)
         if live and live.current() then return live.map,live.x,live.y end
         -- A previous actual receiver that is no longer uniquely readable
         -- cannot be replaced by a generic or recorded fallback.
-        if priorOwned and prior.source=="selected" then return end
+        local normalized,_,raw=AT.GetCurrentOrdinaryReadyMainland()
+        if normalized and normalized~=raw or priorOwned and prior.source=="selected" then return end
         local origin=call(M.GetBestMapForUnit,"player")
         local m=resolveTurnInPoint(id,origin,false)
         local parent=field(call(M.GetMapInfo,origin),"parentMapID")
@@ -3142,7 +3194,8 @@ function AT.GetQuestTurnInPoint(id,viewMap)
         if live and live.current() then return live.map,live.x,live.y end
         -- Preserve the pre-existing local watch fallback only. A newly
         -- retained foreign watch or HUD ready phase cannot borrow it.
-        if watchedReady and not (priorOwned and prior.source=="watched") then
+        local normalized,_,raw=AT.GetCurrentOrdinaryReadyMainland()
+        if watchedReady and normalized==raw and not (priorOwned and prior.source=="watched") then
             local origin=call(M.GetBestMapForUnit,"player")
             local hint=call(Q.GetNextWaypoint,id)
             if not validID(hint) or zoneID(hint)==zoneID(origin) then
