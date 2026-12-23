@@ -516,7 +516,21 @@ local function rememberOpening(map,origin,slot,name)
         side=faction(),at=clock(),view=TaxiFrame,settings=NQT.db,
         master=origin,masterSlot=slot,masterName=name}
 end
+-- A native status notification can precede the actual destination list.
+-- Keep only the exact opening receipt across another cold read of the
+-- same board; never renew its deadline or retain previously drawn slots.
+local function retainColdOpening(c,map,origin,slot,name)
+    local t=clock()
+    if not (c and currentBuild and boardOpen and c.side and faction()==c.side
+        and c.map==map and t and c.at and t>=c.at and t-c.at<=1.5
+        and rawequal(c.character,NQT.char) and rawequal(c.settings,NQT.db)
+        and rawequal(c.view,TaxiFrame) and rawequal(c.api,C_TaxiMap)
+        and rawequal(c.reader,C_TaxiMap.GetAllTaxiNodes)
+        and (not origin or origin==c.master and slot==c.masterSlot and name==c.masterName)) then return end
+    coldBoard=c
+end
 local function snapshot(opening,expected)
+    local priorCold=not opening and not expected and coldBoard
     coldBoard=nil
     -- An incomplete refresh cannot prove a slot belongs to the old board.
     -- A real TAXIMAP_CLOSED receipt is handled separately by take().
@@ -527,8 +541,9 @@ local function snapshot(opening,expected)
     if not id(map) or type(C_TaxiMap) ~= "table" then return end
     if expected and expected.map~=map then return end
     local list = safe(C_TaxiMap.GetAllTaxiNodes, map)
-    if opening and currentBuild and NQT.char and (list==nil or type(list)=="table" and next(list)==nil) then
-        rememberOpening(map)
+    if currentBuild and (list==nil or type(list)=="table" and next(list)==nil) then
+        if opening and NQT.char then rememberOpening(map)
+        elseif priorCold then retainColdOpening(priorCold,map) end
         return
     end
     if type(list) ~= "table" then return end
@@ -558,10 +573,11 @@ local function snapshot(opening,expected)
         end
     end
     if not origin then return end
-    if opening and currentBuild and NQT.char and next(list)==1 and next(list,1)==nil
+    if currentBuild and (opening or priorCold) and next(list)==1 and next(list,1)==nil
         and slots[originSlot].ordinary and slots[originSlot].state==0
         and safe(TaxiNodeGetType,originSlot)=="CURRENT" and safe(TaxiNodeName,originSlot)==originName then
-        rememberOpening(map,origin,originSlot,originName)
+        if opening and NQT.char then rememberOpening(map,origin,originSlot,originName)
+        elseif priorCold then retainColdOpening(priorCold,map,origin,originSlot,originName) end
         return
     end
     if expected and expected.masterSlot and (originSlot~=expected.masterSlot or originName~=expected.masterName) then return end
