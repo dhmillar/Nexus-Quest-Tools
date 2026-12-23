@@ -1,109 +1,3 @@
-diff --git a/NQT/LevelGuideQuestSearch.lua b/NQT/LevelGuideQuestSearch.lua
---- a/NQT/LevelGuideQuestSearch.lua
-+++ b/NQT/LevelGuideQuestSearch.lua
-@@ -2492,7 +2492,16 @@
-         else subtitle:SetText("Find a quest, check verified requirements, and preview its giver.") end
-         resultEmpty:SetText(err or "No quests found. Try another name, ID, or zone.")
-         resultEmpty:SetShown(#picks==0)
--        local indexed
-+        local indexed,visibleIndex
-+        -- The same typed native log sample already supplies exact ID and
-+        -- title evidence for the result page. Ordinary filters can display
-+        -- held/ready/failed status without another quest query or scan.
-+        if progress and progress.typedOpenLog==true and progress.historyAvailable==true
-+            and tab(self.owner) and rawequal(self.owner,AT.char) and rawequal(progress.owner,self.owner)
-+            and s(self.character,nil) and progress.guid==self.character
-+            and self.character==s(invoke(UnitGUID,"player")) then
-+            visibleIndex=tab(progress.indexedSearchRows)
-+        end
-         local total=self.resultTotal
-         local first=picks[1]
-         local ids=data and tab(data.matchedIDs)
-@@ -2501,7 +2510,7 @@
-             and progress and progress.typedOpenLog==true and progress.historyAvailable==true
-             and tab(self.owner) and rawequal(self.owner,AT.char) and rawequal(progress.owner,self.owner)
-             and s(self.character,nil) and progress.guid==self.character then
--            local native=tab(progress.indexedSearchRows)
-+            local native=visibleIndex
-             if native then
-                 local members,whole={},true
-                 for _,id in ipairs(ids) do
-@@ -2530,8 +2539,16 @@
-                 r.rule:SetShown(selected)
-                 place(r.rule,r,0,0,3,h)
-                 r.caption:SetTextColor(unpack(hit.completed and completedGreen or selected and gold or ink))
--                local badge=hit.completed and 94 or 0
--                textAt(r.caption,r,9,3,width-17-badge,17,hit.title)
-+                local phase
-+                if visibleIndex and hit.source=="catalog" and not (hit.completed or hit.currentPaidRepeat)
-+                    and visibleIndex[hit.id]==hit.title then
-+                    local native=progress.logged[hit.id]
-+                    local saved=tab(self.owner.levelGuideTurnIns)
-+                    if (native=="in_progress" or native=="ready" or native=="failed")
-+                        and progress.completed[hit.id]~=true and not (saved and saved[hit.id]==true) then
-+                        phase=native
-+                    end
-+                end
-                 local zoneText=priorZone~=hit.zoneKey and hit.zoneLabel.."  /  " or ""
-                 local identity="#"..hit.id..(hit.level and ("  /  Lv %d"):format(hit.level) or "")..(hit.observedBuild and "  /  Older" or "")
-                 local meta=(hit.factionLabel and hit.factionLabel.."  /  " or "")..zoneText..identity
-@@ -2539,24 +2556,25 @@
-                     -- Put the distinguishing label and ID first at narrow widths.
-                     meta=hit.variantLabel.."  /  "..identity..(priorZone~=hit.zoneKey and "  /  "..hit.zoneLabel or "")
-                 end
--                local held=false
--                if indexed and hit.source=="catalog" and not (hit.completed or hit.currentPaidRepeat)
--                    and indexed[hit.id]==hit.title then
--                    local native=progress.logged[hit.id]
--                    local saved=tab(self.owner.levelGuideTurnIns)
--                    -- Keep the full existing identity line. If a narrow
--                    -- row cannot spare a second-line badge, do not squeeze
--                    -- its ID, area or level to add one.
--                    held=(native=="in_progress" or native=="ready") and progress.completed[hit.id]~=true
--                        and not (saved and saved[hit.id]==true) and #meta*12<=width-17-70
--                end
--                if held~=r.inLogBadge then
--                    if held or r.inLogBadge then r.completedMark:SetTextColor(unpack(held and tone.in_progress[2] or completedGreen)) end
--                    r.inLogBadge=held
-+                -- Preserve the exact duplicate-title row's compact badge
-+                -- where its identity line can spare the space. Otherwise
-+                -- use the same top-right slot as the Completed badge, so
-+                -- every verified held phase retains its full area/ID line.
-+                local held=phase=="in_progress" and indexed and #meta*12<=width-17-70 or false
-+                local mark=hit.completed and "completed" or phase
-+                local badge=mark and not held and 94 or 0
-+                textAt(r.caption,r,9,3,width-17-badge,17,hit.title)
-+                if mark~=r.resultBadgeState then
-+                    r.completedMark:SetTextColor(unpack(mark and mark~="completed" and tone[mark][2] or completedGreen))
-+                    r.resultBadgeState=mark
-                 end
-                 if held then textAt(r.completedMark,r,width-71,21,63,15,"In log")
--                else textAt(r.completedMark,r,width-99,3,91,17,hit.completed and "- Completed" or "") end
--                r.completedMark:SetShown(hit.completed or held)
-+                else
-+                    local caption=mark=="completed" and "- Completed" or mark=="in_progress" and "In log"
-+                        or mark=="ready" and "Turn in" or mark=="failed" and "Failed" or ""
-+                    textAt(r.completedMark,r,width-99,3,91,17,caption)
-+                end
-+                r.completedMark:SetShown(mark~=nil)
-                 local metaWidth=width-17-(held and 70 or 0)
-                 local side=hit.branchFaction
-                 if not hit.factionLabel and (side=="Alliance" or side=="Horde") then
-diff --git a/NQT/LevelGuideQuestSearchData.lua b/NQT/LevelGuideQuestSearchData.lua
---- a/NQT/LevelGuideQuestSearchData.lua
-+++ b/NQT/LevelGuideQuestSearchData.lua
-@@ -1787,8 +1787,10 @@
-                 local bit=field(row,"isComplete")
-                 local failed=bit==-1 or field(row,"isFailed")==true or call(q and q.IsFailed,n)==true
-                 active[n]=failed and "failed" or (done==true or done~=false and (bit==true or bit==1)) and "ready" or "in_progress"
--                if indexedSearchRows and shownQuests<=total and header==false and hidden==false and not failed
-+                if indexedSearchRows and shownQuests<=total and header==false and hidden==false
-                     and field(row,"isTask")==false and field(row,"questLogIndex")==idx then
-+                    -- The exact indexed ID/title may label a failed quest
-+                    -- too. Keyboard selection still rejects failed rows.
-                     indexedSearchRows[n]=caption(field(row,"title"))
-                 end
-             end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -111,8 +5,76 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2208
-+## Version: 1.5.2209
+-## Version: 1.5.2209
++## Version: 1.5.2210
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/Route.lua b/NQT/Route.lua
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -4103,7 +4103,10 @@
+         local at=delayedSelectedTaxi.taxi.at
+         if not finite(now) or now<at or now-at>.8 then delayedSelectedTaxi=nil end
+     end
+-    if not (frame and Minimap and AT.db and AT.db.enabled ~= false and AT.db.showQuestRoute ~= false) then
++    -- The minimap global may briefly disappear during host recreation.
++    -- Only the minimap painter loses authority; the verified world route
++    -- still has its own player, target, chart and terrain witnesses.
++    if not (frame and AT.db and AT.db.enabled ~= false and AT.db.showQuestRoute ~= false) then
+         worldRetread,delayedTaxiChart,delayedSelectedTaxi=nil,nil,nil
+         if AT.CancelQuestWalking then AT.CancelQuestWalking() end
+         arrival,scopeQuest,scopeTurnIn,scopeGuide,scopeWaypoint,positionLost = nil,nil,nil,nil,nil,nil
+@@ -4120,14 +4123,14 @@
+     -- The native minimap can be recreated without a route target changing.
+     -- Existing line and meter parents belong to the old host, even when
+     -- the replacement has the same dimensions, zoom and rotation.
+-    if not rawequal(frame.nqtHost,Minimap) then
++    if not Minimap or not rawequal(frame.nqtHost,Minimap) then
+         hide()
+         if meter then call(meter.Hide,meter) end
+         if painted then painted.minimapAt=nil end
+         -- Reuse the existing guarded native reparent operation for all
+         -- route kinds. On a restricted/partial host, leave our art hidden
+         -- and continue the independently checked world route.
+-        call(swNotice.bind,Minimap)
++        if Minimap then call(swNotice.bind,Minimap) end
+     end
+     local source=AT.GetWalkingNavigationID or AT.GetQuestNavigationID or AT.GetFocusedQuestID
+     local quest,origin=call(source)
+@@ -4316,7 +4319,7 @@
+     taskArrivalAt=nil
+     if arrival and (arrival.quest~=d.quest or arrival.map~=d.origin.map) then arrival=nil end
+     local minimapScale,xLimit,yLimit,minimapMask
+-    if d.minimapProjection and rawequal(frame.nqtHost,Minimap) then
++    if Minimap and d.minimapProjection and rawequal(frame.nqtHost,Minimap) then
+         local width,height=call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap)
+         minimapScale,xLimit,yLimit,minimapMask=minimapBounds(width,height,viewYards(d.path and d.path.sw71542))
+     end
+@@ -4352,7 +4355,7 @@
+         hide()
+         return
+     end
+-    if not rawequal(frame.nqtHost,Minimap) then
++    if not Minimap or not rawequal(frame.nqtHost,Minimap) then
+         -- A route is independent of the minimap that displays it. If the
+         -- host changed during the full read, keep world-map progression
+         -- but never paint onto a retired native frame.
+@@ -4574,7 +4577,7 @@
+         if frame then frame:SetAlpha(mute and 0 or 1) end
+         if meter then meter:SetAlpha(mute and 0 or 1) end
+     end
+-    if meter and frame and not rawequal(frame.nqtHost,Minimap) then call(meter.Hide,meter)
++    if meter and frame and (not Minimap or not rawequal(frame.nqtHost,Minimap)) then call(meter.Hide,meter)
+     else pcall(drawMeter,yards,estimated,direct,nearUnverified,blockedUnverified) end
+     pcall(updateStockQuestArrow)
+     -- Share one same-pulse visibility read. Only terminal idle consumers
+@@ -4740,7 +4743,7 @@
+     if p then p.shortPending,p.shortProven=nil,nil end
+     if not (p and p.minimapAt and p.minimapData and trimSegment and finite(now) and finite(lastRefreshAt)
+         and now>=lastRefreshAt and now-lastRefreshAt<refreshPeriod-.001 and call(frame.IsShown,frame)~=false
+-        and rawequal(frame.nqtHost,Minimap)) then return false end
++        and Minimap and rawequal(frame.nqtHost,Minimap)) then return false end
+     local cached=p.minimapData
+     if cached.path.sw71542 or cached.path.explicit71427 then return false end -- keep the ordinary full-refresh cadence
+     local paintedX,paintedY=p.bodyX or p.cornerX,p.bodyY or p.cornerY
