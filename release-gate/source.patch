@@ -1,104 +1,237 @@
-diff --git a/NQT/CharacterGear.lua b/NQT/CharacterGear.lua
---- a/NQT/CharacterGear.lua
-+++ b/NQT/CharacterGear.lua
-@@ -699,7 +699,16 @@
- end
- local function weaponInstant(ok,...)
-     if not ok then return end
--    if select("#",...)==0 then return nil,nil,nil,nil,nil,nil,nil,true end
-+    local count=select("#",...)
-+    local absent=count<=7
-+    for i=1,count do
-+        local v=select(i,...)
-+        if not plain(v) or v~=nil then absent=false;break end
-+    end
-+    -- A successful no-value or explicit nil packet is a pending read,
-+    -- not a negative type result. Opaque, partial, or contradictory
-+    -- metadata is not a receipt.
-+    if absent then return nil,nil,nil,nil,nil,nil,nil,true end
-     local a,b,c,d,e,f,g=...
-     return own(a),own(b),own(c),own(d),own(e),own(f),own(g)
- end
-@@ -741,7 +750,7 @@
-     local out={}
-     local supported,_,build=knownRules(equippedWeaponSkillBuilds)
-     if not supported then return out end
--    local memo,receipt={},nil
-+    local memo,receipts={},{}
-     for _,slot in ipairs(equippedWeaponSlots) do
-         local native=safe(GetInventorySlotInfo,slot[2])
-         if native==nil or native==slot[1] then
-@@ -751,13 +760,14 @@
-                 local known,pending=weaponSkill(slot[2],link,id,memo,build==71542 and native==slot[1])
-                 if known then out[#out+1]={slot=slot[1],label=known.label,rank=known.rank}
-                 elseif pending and retryableWeaponLink(link) then
--                    -- Two unresolved slots are not this one-item retry.
--                    receipt=receipt==nil and {slot=slot[1],id=id,link=link} or false
-+                    -- At most the three exact equipped slots; equal base
-+                    -- IDs still carry their own slot and full item link.
-+                    receipts[#receipts+1]={slot=slot[1],id=id,link=link}
-                 end
-             end
-         end
+diff --git a/NQT/DungeonFinderTools.lua b/NQT/DungeonFinderTools.lua
+--- a/NQT/DungeonFinderTools.lua
++++ b/NQT/DungeonFinderTools.lua
+@@ -126,12 +126,18 @@
+     local getter=api and api.GetLfgCategoryInfo
+     if type(getter)~="function" then return nil,nil,"loading" end
+     local memo=lastBrowseCategory
+-    if not (memo and memo.known and memo.id==id and rawequal(memo.drop,drop) and rawequal(memo.api,api)
++    local now=call(GetTime)
++    -- A typed but obsolete category caption cannot suppress Raid forever.
++    -- Revalidate the native category on the same bounded three-second
++    -- lease as its results; loading still settles on the next native tick.
++    local timed=type(now)=="number" and now==now and now<math.huge
++    local expired=timed and (not memo or type(memo.at)~="number" or now<memo.at or now-memo.at>=3)
++    if not (memo and memo.known and not expired and memo.id==id and rawequal(memo.drop,drop) and rawequal(memo.api,api)
+         and rawequal(memo.getter,getter)) then
+         local name=zoneName(field(call(getter,id),"name"))
+         local raid=name~="" and (name=="raid" or name=="raids" or name==zoneName(RAID)
+             or name==zoneName(RAIDS) or name==zoneName(LFG_TYPE_RAID))
+-        memo={id=id,drop=drop,api=api,getter=getter,raid=raid,known=name~=""}
++        memo={id=id,drop=drop,api=api,getter=getter,raid=raid,known=name~="",at=timed and now or nil}
+         lastBrowseCategory=memo
      end
--    return out,receipt
-+    return out,#receipts>0 and receipts or nil
+     if memo.raid then return id,true,"supported" end
+@@ -170,6 +176,107 @@
+ local function listingArea(id,leader,member)
+     return clean(field(leader,"areaName"),180) or clean(field(member,"areaName"),180)
  end
- function AT.ResolveCharacterEquippedWeaponSkill(receipt)
-     local slotID,id,wanted=field(receipt,"slot"),field(receipt,"id"),field(receipt,"link")
-diff --git a/NQT/CharacterStats.lua b/NQT/CharacterStats.lua
---- a/NQT/CharacterStats.lua
-+++ b/NQT/CharacterStats.lua
-@@ -2035,24 +2035,40 @@
- 
- local function settleWeaponLoad(itemID,ok)
-     local retry=UI.weaponLoad
--    if not (retry and number(itemID)==retry.pending.id and plain(ok) and ok==true) then return end
--    clearWeaponLoad()
--    if UI.refreshing or not showEquippedSkills() or combatState()~=false then return end
-+    if not (retry and number(itemID) and plain(ok) and ok==true) then return end
-+    local matches,remaining={},{}
-+    for _,pending in ipairs(retry.pending) do
-+        local to=pending.id==itemID and matches or remaining
-+        to[#to+1]=pending
-+    end
-+    if #matches==0 then return end
-+    if UI.refreshing or not showEquippedSkills() or combatState()~=false then clearWeaponLoad();return end
-     local p,ch,paper,pane=exactProjection()
-     if not (p and visible(p) and visible(ch) and visible(paper) and visible(pane)
-         and UI.owner==retry.owner and UI.guid==retry.guid
--        and UI.groups==retry.groups and field(pane,"elementData")==retry.raw) then return end
--    local proof=call(AT.ResolveCharacterEquippedWeaponSkill,retry.pending)
--    if type(proof)~="table" or field(proof,"slot")~=retry.pending.slot then return end
-+        and UI.groups==retry.groups and field(pane,"elementData")==retry.raw) then clearWeaponLoad();return end
-+    -- Consume each matching item-ready receipt exactly once. Other cold
-+    -- slots may settle later and their receipts remain independently live.
-+    retry.pending=remaining
-+    if #remaining==0 then clearWeaponLoad() end
-+    local proved={}
-+    for _,pending in ipairs(matches) do
-+        local proof=call(AT.ResolveCharacterEquippedWeaponSkill,pending)
-+        if type(proof)=="table" and field(proof,"slot")==pending.slot then
-+            proved[#proved+1]=proof
++-- Forever 1.60.1.71542's generated C_LFGList documentation specifies
++-- optional direct leader and indexed member records of the same typed
++-- LfgSearchResultPlayerInfo. Never infer a leader from member order.
++local function raidGroupLeader(id,result,count,cache)
++    local api=C_LFGList
++    local get=api and api.GetSearchResultLeaderInfo
++    local absent=type(get)~="function"
++    local leaderName=clean(field(result,"leaderName"),100)
++    if not absent then
++        local ok,record=pcall(get,id)
++        if not ok or not public(record) then return end
++        if record~=nil then
++            if field(record,"isLeader")~=true then return end
++            local name=clean(field(record,"name"),100)
++            if leaderName and name and name~=leaderName then return end
++            return record
 +        end
 +    end
-+    if #proved==0 then return end
-     local section=UI.groups[retry.position]
-     if section and section.key==equippedSkillSection then
-         for _,row in ipairs(section.rows) do UI.index[row.key]=nil end
-         UI.live=UI.live-#section.rows
-         table.remove(UI.groups,retry.position)
-     end
--    -- This is our same projection, with one freshly verified skill; do not
--    -- call native stat formatters or reread the other equipped slots.
--    retry.data[#retry.data+1]=proof
-+    -- This is our same projection, with only the freshly verified
-+    -- matching slots; do not call native stat formatters or reread an
-+    -- unrelated equipped slot. Re-label equal skills as a pair.
-+    for _,proof in ipairs(proved) do retry.data[#retry.data+1]=proof end
-     UI.live=UI.live+insertWeaponSkills(UI.groups,UI.index,retry.position,retry.after,retry.data)
-     invalidate();repaint()
++    -- Recovery is only for a normal absent direct packet on this known
++    -- build and an exact, public grouped listing identity. Do not inspect
++    -- more data to work around protected, errored or contradictory reads.
++    local version,build=call(GetBuildInfo)
++    local guid=clean(field(result,"partyGUID"),128)
++    local ids=field(result,"activityIDs")
++    if version~="1.60.1" or tonumber(build)~=71542 or not (leaderName and guid
++        and field(result,"searchResultID")==id and field(result,"hasSelf")==false
++        and field(result,"isDelisted")==false and field(result,"censored")==false
++        and type(count)=="number" and count>=2 and count<=40 and count%1==0
++        and type(ids)=="table" and #ids>=1 and #ids<=96) then return end
++    local activities={}
++    for i=1,#ids do
++        local activity=field(ids,i)
++        if type(activity)~="number" or activity<=0 or activity%1~=0 then return end
++        activities[i]=activity
++    end
++    local member=api.GetSearchResultPlayerInfo
++    if type(member)~="function" then return end
++    local function readMember(i)
++        local ok,m=pcall(member,id,i)
++        if C_LFGList~=api or not ok or not public(m) or type(m)~="table"
++            or not public(m.isLeader) or type(m.isLeader)~="boolean" then return end
++        return m
++    end
++    local function exact(m)
++        return field(m,"isLeader")==true and clean(field(m,"name"),100)==leaderName
++            and public(m.isLeaver) and (m.isLeaver==nil or m.isLeaver==false)
++    end
++    local function sameActivities(current)
++        if type(current)~="table" or #current~=#activities then return end
++        for i=1,#activities do if field(current,i)~=activities[i] then return end end
++        return true
++    end
++    local function finish(m,index)
++        if not exact(m) then return end
++        -- A complete unique native leader record never crosses a reused
++        -- result ID, changed party/leader/count, activity or listing state.
++        local fresh=call(api.GetSearchResultInfo,id)
++        if C_LFGList~=api or field(fresh,"searchResultID")~=id or field(fresh,"partyGUID")~=guid
++            or field(fresh,"leaderName")~=leaderName or field(fresh,"numMembers")~=count
++            or field(fresh,"hasSelf")~=false or field(fresh,"isDelisted")~=false
++            or field(fresh,"censored")~=false or not sameActivities(field(fresh,"activityIDs")) or not exact(m) then return end
++        local nextHints=cache.nextRaidLeaderHints
++        if nextHints then
++            -- Only an index/identity witness is retained. Future snapshots
++            -- must read the current leader class, roles and area afresh.
++            nextHints[id]={guid=guid,name=leaderName,count=count,activities=activities,index=index}
++        end
++        return m
++    end
++    local hint=cache.raidLeaderHints and cache.raidLeaderHints[id]
++    if hint and hint.guid==guid and hint.name==leaderName and hint.count==count
++        and sameActivities(hint.activities) and hint.index>=1 and hint.index<=count then
++        local budget=cache.raidLeaderHintBudget
++        if budget==nil then budget=160 end
++        if budget<1 then return end
++        cache.raidLeaderHintBudget=budget-1
++        local m=readMember(hint.index)
++        if not m then return end
++        if m.isLeader then
++            if exact(m) then return finish(m,hint.index) end
++            return
++        end
++        -- The previously verified index now describes a different member.
++        -- A complete current scan may recover the moved exact leader.
++    end
++    local budget=cache.raidLeaderBudget
++    if budget==nil then budget=160 end
++    if budget<count then return end
++    local matched,index
++    for i=1,count do
++        budget=budget-1
++        cache.raidLeaderBudget=budget
++        local m=readMember(i)
++        if not m then return end
++        if m.isLeader then
++            if matched or not exact(m) then return end
++            matched,index=m,i
++        end
++    end
++    if matched then return finish(matched,index) end
++end
+ local function candidate(id,cache,zone,includeGroups,category,raid,observeDungeonZone)
+     local result=call(C_LFGList.GetSearchResultInfo,id)
+     local count=field(result,"numMembers")
+@@ -178,8 +285,9 @@
+         or field(result,"isDelisted")~=false or field(result,"censored")==true then return nil,result end
+     local dungeons=raid and activityList(result,cache,category,true) or nil
+     if raid and #dungeons==0 then return end
+-    local leader=(count>1 or zone and not raid) and call(C_LFGList.GetSearchResultLeaderInfo,id) or nil
+-    if raid and field(leader,"isLeader")~=true then leader=nil end
++    local leader
++    if raid and count>1 then leader=raidGroupLeader(id,result,count,cache)
++    elseif count>1 or zone and not raid then leader=call(C_LFGList.GetSearchResultLeaderInfo,id) end
+     local member
+     if count==1 then
+         member=call(C_LFGList.GetSearchResultPlayerInfo,id,1) or (not raid and leader)
+@@ -257,9 +365,10 @@
+     local ids=dropdown and dropdown.selectedValues
+     if public(ids) and type(ids)=="table" then return ids end
  end
+-local function finderEvidence(onlyZone,category,raid)
++local function finderEvidence(onlyZone,category,raid,leaderHints)
+     category=category or 2
+     local cache={}
++    if raid and leaderHints then cache.raidLeaderHints,cache.nextRaidLeaderHints=leaderHints,{} end
+     local packet={all={},own={},cache=cache,raid=raid,onlyZone=onlyZone}
+     if not supported() then packet.error,packet.unsupported="Unavailable",true;return packet end
+     packet.own=activeDungeons(cache,category,raid)
+@@ -374,9 +483,13 @@
+             local count=field(result,"numMembers")
+             if type(count)=="number" and count>=1 and field(result,"hasSelf")~=true and field(result,"isDelisted")~=true
+                 and (not raid or #activityList(result,cache,category,true)>0) then
+-                local leader=call(C_LFGList.GetSearchResultLeaderInfo,id)
++                local leader
++                if raid and count>1 then leader=raidGroupLeader(id,result,count,cache)
++                else
++                    leader=call(C_LFGList.GetSearchResultLeaderInfo,id)
++                    if raid and field(leader,"isLeader")~=true then leader=nil end
++                end
+                 local solo=count==1 and call(C_LFGList.GetSearchResultPlayerInfo,id,1) or nil
+-                if raid and field(leader,"isLeader")~=true then leader=nil end
+                 local area=listingArea(id,leader,solo)
+                 -- Keep unknown or unreadable locations on the established path.
+                 local key=not area and "missing" or areaMatches(zone,area) and "same" or "other"
+@@ -559,7 +672,7 @@
+     end)
+     f.footer=label("GameFontDisableSmall",17,-391)
+     f.footer:SetWidth(490);f.footer:SetWordWrap(false)
+-    f:SetScript("OnHide",function()f.search:ClearFocus();f:StopMovingOrSizing()end)
++    f:SetScript("OnHide",function()f.raidLeaderHints=nil;f.search:ClearFocus();f:StopMovingOrSizing()end)
+     f:Hide()
+     return f
+ end
+@@ -600,18 +713,26 @@
+             or now<e.at or now-e.at>=3
+         if force or expired or e.owner~=browse or e.category~=cat or e.raid~=raid or e.zone~=inZone
+             or e.api~=C_LFGList or not supported() then
++            local hintScope=f.raidLeaderHints
++            if raid and not (hintScope and hintScope.owner==browse and hintScope.category==cat
++                and hintScope.api==C_LFGList) then
++                hintScope={owner=browse,category=cat,api=C_LFGList,rows={}}
++            elseif not raid then hintScope=nil end
+             e={owner=browse,category=cat,raid=raid,zone=inZone,api=C_LFGList,at=now,
+-                data=finderEvidence(inZone,cat,raid)}
++                data=finderEvidence(inZone,cat,raid,hintScope and hintScope.rows)}
+             local live,liveCat,liveRaid=knownBrowse()
+             if live~=browse or liveCat~=cat or liveRaid~=raid or e.api~=C_LFGList
+                 or not public(browse.searching) or browse.searching==true
+                 or not public(browse.searchFailed) or browse.searchFailed==true then
+                 mode="Waiting for WoW's current search."
+                 f.evidence,f.cacheKey,f.cache=nil,nil,nil
++                f.raidLeaderHints=nil
+                 f.refreshRetryAt=type(now)=="number" and now==now and now<math.huge and now+3 or nil
+             else
+                 f.refreshRetryAt=nil
+                 f.evidence=e
++                if hintScope then hintScope.rows=e.data.cache.nextRaidLeaderHints or {} end
++                f.raidLeaderHints=hintScope
+                 f.cacheKey,f.cache=nil,nil
+             end
+         end
+@@ -623,7 +744,7 @@
+         elseif not mode then
+             local c=f.cache;rows,allowed,why,totals,zoneUnavailable=c[1],c[2],c[3],c[4],c[5]
+         end
+-    else f.cacheKey,f.cache,f.evidence=nil,nil,nil end
++    else f.cacheKey,f.cache,f.evidence,f.raidLeaderHints=nil,nil,nil,nil end
+     f.allowed=allowed or {"ALL"}
+     if keepClass then
+         local available=false
+@@ -693,6 +814,7 @@
+             local lostBrowse=panel.wasNative~=nil
+             panel.wasNative,panel.dismissed,panel.observedCategory,panel.categoryState,panel.hadSupported=nil,nil,nil,nil,nil
+             if lostBrowse then
++                panel.raidLeaderHints=nil
+                 panel.offset,panel.selected,panel.selectedIdentity,panel.cache,panel.cacheKey,panel.evidence,panel.refreshRetryAt=1,nil,nil,nil,nil,nil,nil
+                 panel.ready.entry=nil;panel.ready:SetEnabled(false)
+                 for _,row in ipairs(panel.rows) do row.entry=nil;row:Hide() end
+@@ -715,6 +837,7 @@
+     local stateChanged=f.nativeState~=state
+     f.nativeState=state
+     if changed then
++        f.raidLeaderHints=nil
+         f.offset,f.selected,f.selectedIdentity,f.cache,f.cacheKey,f.evidence,f.refreshRetryAt=1,nil,nil,nil,nil,nil,nil
+     end
+     f.wasNative,f.observedCategory,f.categoryState=browse,category,categoryState
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -106,8 +239,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2261
-+## Version: 1.5.2262
+-## Version: 1.5.2262
++## Version: 1.5.2263
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
