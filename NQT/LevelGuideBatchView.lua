@@ -17410,15 +17410,19 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 -- A paid non-repeatable is not a temporarily disabled
                 -- offer, so no re-enable receipt may be created.
                 if paid(qid) then probe.withdrawnContact=nil;return qid,true end
-            elseif completion==false and disabled==true
+            elseif completion==false and (disabled==true or (disabled==false
+                and read(Q.IsQuestTrivial,qid)==true and read(Q.IsFailed,qid)==false
+                and read(Q.IsRepeatableQuest,qid)==false and read(Q.IsQuestReplayable,qid)==false))
                 and read(Q.IsOnQuest,qid)==false then
+                local trivial=disabled==false
                 local native=q.journeyNativeOfferActors and q.journeyNativeOfferActors[src.offerPlaceID]
                 if safeTitle(native) then
                     probe.withdrawnContact={qid=qid,map=p.map,x=p.x,y=p.y,actor=native,named=true}
                 elseif p.stockAnonymous and safeTitle(p.catalogActor) and id(p.catalogEntity) then
                     probe.withdrawnContact={qid=qid,map=p.map,x=p.x,y=p.y,actor=p.catalogActor,entity=p.catalogEntity}
                 else probe.withdrawnContact=nil end
-                return qid
+                if probe.withdrawnContact then probe.withdrawnContact.trivial=trivial or nil end
+                return qid,nil,nil,nil,trivial
             elseif completion==false and disabled==false then
                 local holding=read(Q.IsOnQuest,qid)
                 local held=holding==true and nativePickup(qid,row.name,holding)
@@ -17440,12 +17444,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 end
             end
         end
-        local lost,lostPaid,reward,pickup
+        local lost,lostPaid,reward,pickup,lostTrivial
         if self.areaMode=="leveling" and desk:IsVisible() and desk.census==s then
-            lost,lostPaid,reward,pickup=retired(desk.area,desk.item)
+            lost,lostPaid,reward,pickup,lostTrivial=retired(desk.area,desk.item)
         elseif self.areaMode=="topZones" and prospectRank and prospectRank[1] then
             local first=prospectRank[1]
-            lost,lostPaid,reward,pickup=retired(first,first.rows[1])
+            lost,lostPaid,reward,pickup,lostTrivial=retired(first,first.rows[1])
         end
         if not lost then
             -- Every displayed Top 10 alternative needs the same native
@@ -17462,7 +17466,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 probe.cursor=cursor+1
                 local area=prospectRank[cursor%count+1]
                 local row=area.rows[math.floor(cursor/count)+1]
-                lost,lostPaid,reward,pickup=retired(area,row)
+                lost,lostPaid,reward,pickup,lostTrivial=retired(area,row)
                 -- If the next normal census cannot yet verify this exact
                 -- transition, retry the same slot on its existing bounded
                 -- attempt budget rather than delaying it for a full sweep.
@@ -17522,11 +17526,22 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     or result.listedQuestIDs and result.listedQuestIDs[lost]
                     or result.hiddenQuestIDs and result.hiddenQuestIDs[lost]
                     or result.pendingAccepted and result.pendingAccepted[lost] then return false end
+            elseif lostTrivial then
+                if read(Q.IsQuestDisabledForSession,lost)~=false or read(Q.IsQuestTrivial,lost)~=true
+                    or read(Q.IsOnQuest,lost)~=false or read(Q.IsQuestFlaggedCompleted,lost)~=false
+                    or read(Q.IsFailed,lost)~=false or read(Q.IsRepeatableQuest,lost)~=false
+                    or read(Q.IsQuestReplayable,lost)~=false
+                    or not (result.completed and result.completed[lost]==false)
+                    or result.listedQuestIDs and result.listedQuestIDs[lost]
+                    or result.hiddenQuestIDs and result.hiddenQuestIDs[lost]
+                    or result.pendingAccepted and result.pendingAccepted[lost] then return false end
             elseif read(Q.IsQuestDisabledForSession,lost)~=true or read(Q.IsOnQuest,lost)~=false
                 or read(Q.IsQuestFlaggedCompleted,lost)~=false then return false end
             for _,area in ipairs(result.places or {}) do
                 for _,q in ipairs(area.quests or {}) do
-                    if q.id==lost and q.confirmed and q.status=="Pick up" and not q.held then return false end
+                    if q.id==lost and q.confirmed and q.status=="Pick up" and not q.held
+                        and (not lostTrivial or not q.lowXP or q.fits or q.availableHere
+                            or q.exactXP~=nil or q.potential~=0) then return false end
                 end
             end
             return true
@@ -17591,6 +17606,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         local point=q.levelingOfferPoints and q.levelingOfferPoints[place]
                         if q.id==qid and q.confirmed and q.status=="Pick up" and not q.held
                             and q.journeyOffers and q.journeyOffers[place]=="map_offer"
+                            and (not p.trivial or q.fits and not q.lowXP)
                             and point and point.map==p.map and point.x==p.x and point.y==p.y
                             and result.completed and result.completed[qid]==false then
                             local actor,entity=read(AT.MatchLevelGuideMapOfferContact,qid,p.map,p.x,p.y,side)
