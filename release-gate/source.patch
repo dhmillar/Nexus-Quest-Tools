@@ -1,69 +1,70 @@
 diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
 --- a/NQT/LevelGuideBatchView.lua
 +++ b/NQT/LevelGuideBatchView.lua
-@@ -17241,6 +17241,86 @@
+@@ -17282,7 +17282,15 @@
+                     or s.pendingAccepted and s.pendingAccepted[qid])) then return end
+             checked[qid],n=true,n+1
+             if read(Q.IsQuestDisabledForSession,qid)==true and read(Q.IsOnQuest,qid)==false
+-                and read(Q.IsQuestFlaggedCompleted,qid)==false then return qid end
++                and read(Q.IsQuestFlaggedCompleted,qid)==false then
++                local native=q.journeyNativeOfferActors and q.journeyNativeOfferActors[src.offerPlaceID]
++                if safeTitle(native) then
++                    probe.withdrawnContact={qid=qid,map=p.map,x=p.x,y=p.y,actor=native,named=true}
++                elseif p.stockAnonymous and safeTitle(p.catalogActor) and id(p.catalogEntity) then
++                    probe.withdrawnContact={qid=qid,map=p.map,x=p.x,y=p.y,actor=p.catalogActor,entity=p.catalogEntity}
++                else probe.withdrawnContact=nil end
++                return qid
++            end
          end
-         return self:HasFreshLevelingEnabledStockInput(s)
-     end
-+    -- An unchanged map marker can outlive a positive native session
-+    -- disable. Check only the currently visible automatic forecast's
-+    -- existing exact map offers, not the catalogue or remote map API.
-+    -- A positive native change is only a wake for the normal census.
-+    function frame:RefreshDisabledForecastOffers()
+         local lost
+         if self.areaMode=="leveling" and desk:IsVisible() and desk.census==s then
+@@ -17317,6 +17325,80 @@
+             return true
+         end
+         if w:RefreshJourneyEvidence(s.level,stamp,accept) then
++            local proof=probe.withdrawnContact
++            if proof and proof.qid==lost then
++                self.enabledForecastProbe={snapshot=w.result,scope=scope,contact=proof,delay=8,attempts=0}
++            end
++            w.OnJourneyViewChanged()
++            return true
++        end
++    end
++    -- A named local or remote offer positively withdrawn by the forecast
++    -- may become enabled again without a second quest notification. Retain
++    -- only its exact contact for this one automatically rebuilt census.
++    -- No map reads until a positive enable bit wakes the normal census.
++    function frame:RefreshEnabledForecastOffer()
++        local probe=self.enabledForecastProbe
++        if not probe then return end
 +        local s,Q=autoProspectSnapshot(w)
 +        local scope=self:GetLevelingColdScope()
-+        if not (s and Q and scope and prospectCensus==s and s.rawPlayerMap==s.currentMap
++        if not (s and Q and scope and probe.snapshot==s and probe.scope==scope
++            and prospectCensus==s and s.rawPlayerMap==s.currentMap
 +            and not self.dungeonManualOwner and not w:HasQueuedGuideCensus()
-+            and read(InCombatLockdown)==false) then return end
-+        local stamp=s.levelingOfferIdentity
-+        local probe=self.disabledForecastProbe
-+        if not probe or probe.snapshot~=s then
-+            probe={snapshot=s,scope=scope,delay=4,attempts=0};self.disabledForecastProbe=probe
++            and read(InCombatLockdown)==false) then
++            if w.result~=probe.snapshot then self.enabledForecastProbe=nil end
++            return
 +        end
-+        if probe.scope~=scope or probe.attempts>=3 then return end
++        if probe.attempts>=3 then return end
 +        probe.delay=probe.delay-1
 +        if probe.delay>0 then return end
-+        probe.delay=4
-+        if (stamp.race and stamp.race~=read(AT.ReadLevelGuideRaceIdentity))
-+            or (stamp.class and stamp.class~=read(AT.ReadLevelGuideClassIdentity)) then return end
-+        local checked,n={},0
-+        local function disabled(a,row)
-+            if not (a and row and row.actionable and row.action=="pick_up" and not row.partyDeferred
-+                and id(row.id) and n<4 and not checked[row.id]) then return end
-+            local qid=row.id
-+            local src=a.sources and a.sources[qid]
-+            local q=src and src.quest
-+            local p=q and q.levelingOfferPoints and q.levelingOfferPoints[src.offerPlaceID]
-+            if not (q and q.id==qid and q.confirmed and not q.held and q.status=="Pick up"
-+                and id(src.offerMap) and src.offerPlaceID=="zone:"..src.offerMap
-+                and q.journeyOffers and q.journeyOffers[src.offerPlaceID]=="map_offer"
-+                and p and p.map==src.offerMap and ordinary(p.x) and ordinary(p.y)
-+                and type(p.x)=="number" and p.x>0 and p.x<1
-+                and type(p.y)=="number" and p.y>0 and p.y<1
-+                and s.completed and s.completed[qid]==false
++        probe.delay=8
++        local stamp,p=s.levelingOfferIdentity,probe.contact
++        local qid=p.qid
++        local function enabled()
++            return s.completed and s.completed[qid]==false
 +                and not (s.listedQuestIDs and s.listedQuestIDs[qid]
 +                    or s.hiddenQuestIDs and s.hiddenQuestIDs[qid]
-+                    or s.pendingAccepted and s.pendingAccepted[qid])) then return end
-+            checked[qid],n=true,n+1
-+            if read(Q.IsQuestDisabledForSession,qid)==true and read(Q.IsOnQuest,qid)==false
-+                and read(Q.IsQuestFlaggedCompleted,qid)==false then return qid end
++                    or s.pendingAccepted and s.pendingAccepted[qid])
++                and read(Q.IsQuestDisabledForSession,qid)==false
++                and read(Q.IsOnQuest,qid)==false and read(Q.IsQuestFlaggedCompleted,qid)==false
++                and read(Q.IsFailed,qid)==false and read(Q.IsRepeatableQuest,qid)==false
++                and read(Q.IsQuestReplayable,qid)~=true and read(Q.IsQuestTrivial,qid)==false
 +        end
-+        local lost
-+        if self.areaMode=="leveling" and desk:IsVisible() and desk.census==s then
-+            lost=disabled(desk.area,desk.item)
-+        end
-+        if not lost then
-+            for i=1,math.min(2,#(prospectRank or {})) do
-+                local area=prospectRank[i]
-+                for j,row in ipairs(area.rows) do
-+                    if j>12 or n>=4 or not row.actionable then break end
-+                    lost=disabled(area,row)
-+                    if lost then break end
-+                end
-+                if lost or n>=4 then break end
-+            end
-+        end
-+        if not lost then return end
++        if (stamp.race and stamp.race~=read(AT.ReadLevelGuideRaceIdentity))
++            or (stamp.class and stamp.class~=read(AT.ReadLevelGuideClassIdentity))
++            or not enabled() then return end
 +        probe.attempts=probe.attempts+1
 +        local function accept(result)
 +            local actual=result.levelingOfferIdentity
@@ -71,28 +72,38 @@ diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
 +                or self:GetLevelingColdScope()~=scope or w:HasQueuedGuideCensus() or not actual
 +                or stamp.race and (actual.race~=stamp.race or read(AT.ReadLevelGuideRaceIdentity)~=stamp.race)
 +                or stamp.class and (actual.class~=stamp.class or read(AT.ReadLevelGuideClassIdentity)~=stamp.class)
-+                or read(Q.IsQuestDisabledForSession,lost)~=true or read(Q.IsOnQuest,lost)~=false
-+                or read(Q.IsQuestFlaggedCompleted,lost)~=false then return false end
-+            for _,area in ipairs(result.places or {}) do
-+                for _,q in ipairs(area.quests or {}) do
-+                    if q.id==lost and q.confirmed and q.status=="Pick up" and not q.held then return false end
++                or not enabled() then return false end
++            local place="zone:"..p.map
++            local side=stamp.faction=="Alliance" and 1 or stamp.faction=="Horde" and 2
++            for _,a in ipairs(result.places or {}) do
++                if a.id==place and a.map==p.map then
++                    for _,q in ipairs(a.quests or {}) do
++                        local point=q.levelingOfferPoints and q.levelingOfferPoints[place]
++                        if q.id==qid and q.confirmed and q.status=="Pick up" and not q.held
++                            and q.journeyOffers and q.journeyOffers[place]=="map_offer"
++                            and point and point.map==p.map and point.x==p.x and point.y==p.y
++                            and result.completed and result.completed[qid]==false then
++                            local actor,entity=read(AT.MatchLevelGuideMapOfferContact,qid,p.map,p.x,p.y,side)
++                            local native=q.journeyNativeOfferActors and q.journeyNativeOfferActors[place]
++                            if p.named then return native==p.actor end
++                            return actor==p.actor and entity==p.entity and point.stockAnonymous
++                                and point.catalogActor==actor and point.catalogEntity==entity
++                        end
++                    end
 +                end
 +            end
-+            return true
++            return false
 +        end
 +        if w:RefreshJourneyEvidence(s.level,stamp,accept) then
-+            w.OnJourneyViewChanged()
-+            return true
-+        end
-+    end
-     -- Shared with the bounded visible settlement pulse. Keep the
-     -- existing deliberate-entry recheck, and require exact native
-     -- status (not missing or opaque data) for an automatic wake.
-@@ -18899,6 +18979,7 @@
-                 locationElapsed=0
++            self.enabledForecastProbe=nil
+             w.OnJourneyViewChanged()
+             return true
+         end
+@@ -18980,6 +19062,7 @@
                  if AT.FollowLevelingLocation(w) or frame:RefreshSettledLevelingRoster()
                      or frame:RefreshSettledPickupCapacity(false) or frame:RefreshRankedHistory()
-+                    or frame:RefreshDisabledForecastOffers()
+                     or frame:RefreshDisabledForecastOffers()
++                    or frame:RefreshEnabledForecastOffer()
                      or frame:RefreshSettlingLevelingWork() then fieldElapsed=0;return end
                  if frame:RefreshSettlingMainTurnIn() then return end
                  if emptyPane and emptyPane:RefreshFinalMarkerApproach() then fieldElapsed=0;return end
@@ -103,8 +114,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2214
-+## Version: 1.5.2215
+-## Version: 1.5.2215
++## Version: 1.5.2216
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
