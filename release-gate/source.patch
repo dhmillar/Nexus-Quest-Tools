@@ -1,54 +1,75 @@
-diff --git a/NQT/FlightCountdown.lua b/NQT/FlightCountdown.lua
---- a/NQT/FlightCountdown.lua
-+++ b/NQT/FlightCountdown.lua
-@@ -516,7 +516,21 @@
-         side=faction(),at=clock(),view=TaxiFrame,settings=NQT.db,
-         master=origin,masterSlot=slot,masterName=name}
- end
-+-- A native status notification can precede the actual destination list.
-+-- Keep only the exact opening receipt across another cold read of the
-+-- same board; never renew its deadline or retain previously drawn slots.
-+local function retainColdOpening(c,map,origin,slot,name)
-+    local t=clock()
-+    if not (c and currentBuild and boardOpen and c.side and faction()==c.side
-+        and c.map==map and t and c.at and t>=c.at and t-c.at<=1.5
-+        and rawequal(c.character,NQT.char) and rawequal(c.settings,NQT.db)
-+        and rawequal(c.view,TaxiFrame) and rawequal(c.api,C_TaxiMap)
-+        and rawequal(c.reader,C_TaxiMap.GetAllTaxiNodes)
-+        and (not origin or origin==c.master and slot==c.masterSlot and name==c.masterName)) then return end
-+    coldBoard=c
-+end
- local function snapshot(opening,expected)
-+    local priorCold=not opening and not expected and coldBoard
-     coldBoard=nil
-     -- An incomplete refresh cannot prove a slot belongs to the old board.
-     -- A real TAXIMAP_CLOSED receipt is handled separately by take().
-@@ -527,8 +541,9 @@
-     if not id(map) or type(C_TaxiMap) ~= "table" then return end
-     if expected and expected.map~=map then return end
-     local list = safe(C_TaxiMap.GetAllTaxiNodes, map)
--    if opening and currentBuild and NQT.char and (list==nil or type(list)=="table" and next(list)==nil) then
--        rememberOpening(map)
-+    if currentBuild and (list==nil or type(list)=="table" and next(list)==nil) then
-+        if opening and NQT.char then rememberOpening(map)
-+        elseif priorCold then retainColdOpening(priorCold,map) end
-         return
-     end
-     if type(list) ~= "table" then return end
-@@ -558,10 +573,11 @@
+diff --git a/NQT/LevelGuideQuestSearch.lua b/NQT/LevelGuideQuestSearch.lua
+--- a/NQT/LevelGuideQuestSearch.lua
++++ b/NQT/LevelGuideQuestSearch.lua
+@@ -2496,11 +2496,12 @@
+         -- The same typed native log sample already supplies exact ID and
+         -- title evidence for the result page. Ordinary filters can display
+         -- held/ready/failed status without another quest query or scan.
+-        if progress and progress.typedOpenLog==true and progress.historyAvailable==true
+-            and tab(self.owner) and rawequal(self.owner,AT.char) and rawequal(progress.owner,self.owner)
++        if progress and tab(self.owner) and rawequal(self.owner,AT.char) and rawequal(progress.owner,self.owner)
+             and s(self.character,nil) and progress.guid==self.character
+             and self.character==s(invoke(UnitGUID,"player")) then
+-            visibleIndex=tab(progress.indexedSearchRows)
++            if progress.typedOpenLog==true and progress.historyAvailable==true then
++                visibleIndex=tab(progress.indexedSearchRows)
++            else visibleIndex=tab(progress.indexedSearchHeld) end
          end
-     end
-     if not origin then return end
--    if opening and currentBuild and NQT.char and next(list)==1 and next(list,1)==nil
-+    if currentBuild and (opening or priorCold) and next(list)==1 and next(list,1)==nil
-         and slots[originSlot].ordinary and slots[originSlot].state==0
-         and safe(TaxiNodeGetType,originSlot)=="CURRENT" and safe(TaxiNodeName,originSlot)==originName then
--        rememberOpening(map,origin,originSlot,originName)
-+        if opening and NQT.char then rememberOpening(map,origin,originSlot,originName)
-+        elseif priorCold then retainColdOpening(priorCold,map,origin,originSlot,originName) end
-         return
-     end
-     if expected and expected.masterSlot and (originSlot~=expected.masterSlot or originName~=expected.masterName) then return end
+         local total=self.resultTotal
+         local first=picks[1]
+diff --git a/NQT/LevelGuideQuestSearchData.lua b/NQT/LevelGuideQuestSearchData.lua
+--- a/NQT/LevelGuideQuestSearchData.lua
++++ b/NQT/LevelGuideQuestSearchData.lua
+@@ -1749,6 +1749,11 @@
+     -- this is the visible Search list's normal bounded log sample.
+     local indexedSearchRows=visibleSearchRows==true and type(total)=="number"
+         and total>=1 and total<=64 and total%1==0 and {} or nil
++    -- The whole log need not be expanded to prove one ordinary visible
++    -- row. Keep duplicate detection separate from the strict keyboard
++    -- receipt, including an explicitly hidden copy of the same ID.
++    local searchSeen,searchDuplicate
++    if indexedSearchRows then searchSeen,searchDuplicate={},{} end
+     local singleIndexedRepeatGap
+     if type(count)=="number" and count>=0 and count<=1000 then
+         for idx=1,math.floor(count) do
+@@ -1767,6 +1772,10 @@
+             else row=call(q and q.GetInfo,idx) end
+             local n=field(row,"questID")
+             local header,hidden=field(row,"isHeader"),field(row,"isHidden")
++            if searchSeen and id(n) and header~=true then
++                if searchSeen[n] then searchDuplicate[n]=true end
++                searchSeen[n]=true
++            end
+             if header==true then
+                 local fold=field(row,"isCollapsed")
+                 if fold==true then collapsed=true end
+@@ -1815,6 +1824,26 @@
+         singleIndexedRepeatGap=singleIndexedRepeatGap or nil,
+         typedOpenLog=logComplete and typedRows and strictlyVisible and total==shownQuests or nil}
+     if snapshot.typedOpenLog then snapshot.indexedSearchRows=indexedSearchRows end
++    -- An unrelated collapsed category or unavailable bulk completion
++    -- packet is not evidence that an exact visible held row disappeared.
++    -- On those partial snapshots only, corroborate the indexed rows
++    -- with the positive native held API. No hidden or catalogue scan;
++    -- at most the existing <=64 visible quest IDs, once per snapshot.
++    -- This receipt labels current presence only, never completion or
++    -- a keyboard selection, and known historical payment still wins.
++    if indexedSearchRows and logComplete and typedRows and shownQuests<=total
++        and not (snapshot.typedOpenLog and holdWitness) then
++        local heldReader=field(q,"IsOnQuest")
++        local receipt,saved={},field(snapshot.owner,"levelGuideTurnIns")
++        if type(heldReader)=="function" then
++            for n,title in pairs(indexedSearchRows) do
++                if not (searchDuplicate[n] or field(hiddenLogged,n)==true or paid[n]==true
++                    or field(saved,n)==true) and active[n] and call(heldReader,n)==true then receipt[n]=title end
++            end
++            if rawequal(q,C_QuestLog) and rawequal(heldReader,field(q,"IsOnQuest"))
++                and rawequal(snapshot.owner,AT.char) and player()==guid then snapshot.indexedSearchHeld=receipt end
++        end
++    end
+     if (bulkPaid or nativeMatches) and logComplete and typedRows and not collapsed and total==shownQuests
+         and active[ID]==nil and field(hiddenLogged,ID)~=true then
+         local book=searchEarnedLedger(AT.char,guid)
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -56,8 +77,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2211
-+## Version: 1.5.2212
+-## Version: 1.5.2212
++## Version: 1.5.2213
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
