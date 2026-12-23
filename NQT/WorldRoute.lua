@@ -3662,7 +3662,7 @@ end
 -- OpenMap 0.8.19.2 does not stitch Micro charts. Showing()==false
 -- also describes a closed map, and its dungeon art has a separate owner.
 -- Pin this read-only witness to a single paint on the visible stock child.
-function stockChartInk.childOwner(map,host,port,kind,zone)
+function stockChartInk.childOwner(map,host,port,kind,pinMap)
     local api,addon,maps=OpenMapAPI,OpenMap,C_Map
     if not ordinaryStockNil(MapWiseAPI) then return end
     if ordinaryStockNil(api) and ordinaryStockNil(addon) then
@@ -3700,10 +3700,10 @@ function stockChartInk.childOwner(map,host,port,kind,zone)
         local point=owner and owner.placement
         if not (point and epoch>0 and owner.epoch==epoch and rawequal(owner.owner,AT.char)
             and rawequal(owner.maps,maps) and rawequal(owner.has,has) and rawequal(owner.get,get)
-            and call(has)==true and raw and raw.map==zone and point.map==zone
+            and call(has)==true and raw and raw.map==pinMap and point.map==pinMap
             and fraction(raw.x,raw.y) and raw.x==point.x and raw.y==point.y) then return false end
         local ok,m,x,y,owned=pcall(pin)
-        return ok and finite(m) and m==zone and finite(x) and finite(y)
+        return ok and finite(m) and m==pinMap and finite(x) and finite(y)
             and x==raw.x and y==raw.y and clean(owned) and owned==false
     end
     return function()
@@ -3737,7 +3737,11 @@ function stockChartInk.outdoorChild(map,id,zone,snapshot,quest,kind)
     local host,port=call(map.GetCanvas,map),map.ScrollContainer
     if not (measurable(host) and measurable(port) and rawequal(port.Child,host)
         and call(host.IsVisible,host)==true and call(port.IsVisible,port)==true) then return end
-    local owns=stockChartInk.childOwner(map,host,port,kind,zone)
+    local selected=snapshot.selected
+    if not (selected and finite(selected.map) and fraction(selected.x,selected.y)) then return end
+    local targetMap=selected.map
+    local remote=targetMap~=zone
+    local owns=stockChartInk.childOwner(map,host,port,kind,targetMap)
     if not owns then return end
     local function lit(f)
         local a=call(f.GetEffectiveAlpha or f.GetAlpha,f)
@@ -3774,6 +3778,9 @@ function stockChartInk.outdoorChild(map,id,zone,snapshot,quest,kind)
         local A,B=physical(id,a,b)
         if A and (A-x)^2+(B-y)^2<=.10^2 then return a,b end
     end
+    local u,v,why=call(AT.GetWaypointPlayerCoordinates,zone,true)
+    if why or not fraction(u,v) then return end
+    local origin={map=zone,x=u,y=v}
     local function current()
         if not (rawequal(map,WorldMapFrame) and rawequal(maps,C_Map) and rawequal(body,UnitPosition)
             and rawequal(pose,maps.GetPlayerMapPosition) and rawequal(meta,maps.GetMapInfo)
@@ -3786,31 +3793,34 @@ function stockChartInk.outdoorChild(map,id,zone,snapshot,quest,kind)
         local nav,source=call(AT.GetWalkingNavigationID)
         if nav~=quest or source~=kind or not rawequal(path,snapshot.path) then return false end
         local goal=snapshot.selected
-        if not (goal and goal.map==zone and fraction(goal.x,goal.y)) then return false end
+        if not (goal and goal.map==targetMap and sameTravelPoint(goal,selected) and fraction(goal.x,goal.y)) then return false end
+        if remote and not ((world==0 or world==1) and record(targetMap,3,root)
+            and call(AT.CheckPublishedDryWalk,path,quest,origin,goal,world)==true) then return false end
         if kind=="waypoint" then
             local target,owner,raw=call(AT.GetSelectedUserWaypoint)
-            if not (owner==nil and (raw==zone or raw==id) and sameTravelPoint(target,goal)
+            if not (owner==nil and (raw==targetMap or not remote and raw==id) and sameTravelPoint(target,goal)
                 and call(AT.DoesPublishedWaypointMatch,path,owner,raw)==true) then return false end
         else
             local log=C_QuestLog
             if not (log and (kind=="selected" or kind=="nearby" or kind=="watched" or kind=="hud" or kind=="order")
                 and call(log.IsOnQuest,quest)==true and call(AT.IsQuestTurnInNavigation,quest)==false) then return false end
             local m,x,y=call(log.GetNextWaypoint,quest)
-            if not (m==zone and x==goal.x and y==goal.y) then return false end
+            if not (m==targetMap and x==goal.x and y==goal.y) then return false end
         end
         local a,b,c,w=call(body,"player")
         return a==X and b==Y and c==Z and w==world
     end
     if not current() then return end
-    local u,v,why=call(AT.GetWaypointPlayerCoordinates,zone,true)
-    if why or not fraction(u,v) then return end
-    local origin={map=zone,x=u,y=v}
     local px,py=onChild(origin)
     local pos=call(pose,id,"player")
     if not (px and pos) then return end
     local a,b=call(pos.GetXY,pos)
     if not (fraction(a,b) and math.abs(px-a)<=.000001 and math.abs(py-b)<=.000001) then return end
-    if AT.CheckPublishedDryWalk then
+    if remote then
+        -- current() checks the remote proof again at commit. onChild
+        -- still projects only vertices belonging to the player's zone.
+        return {project=onChild,current=current,host=host,localOnly=true}
+    elseif AT.CheckPublishedDryWalk then
         if call(AT.CheckPublishedDryWalk,path,quest,origin)~=true then return end
     else
         local api=call(AT.GetBundledWalkingAPI,origin,false)
@@ -4637,6 +4647,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             headX,headY,tailX,tailY=nil,nil,nil,nil
         end
         for i=first,last-1 do
+            if child and child.localOnly and not a then break end
             local u,v,outside=at(i+1)
             if a and u then
                 local startX,startY=a,b
@@ -4689,7 +4700,8 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             if path.swApproach or path.current71542Approach then
                 text="VERIFIED APPROACH ONLY  |  FINAL WALK UNVERIFIED"
             end
-            if window and points.rectUsed and window.gap then text="PARTIAL WALKING ROUTE" end
+            if (child and child.localOnly and not path.current71542Approach)
+                or (window and points.rectUsed and window.gap) then text="PARTIAL WALKING ROUTE" end
             if pad and pad.town then text="WALK TO NEARBY SERVICE" end
             if pad and pad.authoredStand then text="WALK TO VERIFIED APPROACH  |  PIN BEYOND WALKABLE ROUTE" end
             if pad and pad.searchBookmark==true then text="WALK TO BOOKMARKED NPC" end

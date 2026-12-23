@@ -3631,7 +3631,7 @@ end
 -- A published dry route can survive a short map gap. Before another
 -- full paint, check its actual provider, chart, faction and live origin
 -- with the same admission used for a new solve. Never start a search here.
-function AT.CheckPublishedDryWalk(path,quest,from)
+function AT.CheckPublishedDryWalk(path,quest,from,remoteGoal,remoteWorld)
     local saved,epoch=lastPublished,nativePinPlacementRevision
     if not (saved and saved.path==path and path.current71542Graph==true and saved.quest==quest
         and saved.map==from.map and saved.road==false and saved.api and saved.nav==path.navVersion
@@ -3639,6 +3639,10 @@ function AT.CheckPublishedDryWalk(path,quest,from)
     local api=safe(AT.GetBundledWalkingAPI,from,false)
     if not clean(api) or not rawequal(api,saved.api) then return false end
     local proof=saved.remoteChart
+    -- A town view can show the local part of a walk to another zone
+    -- only with the exact destination chart witnessed at solve time.
+    if remoteGoal and not (proof and proof.world==remoteWorld and not saved.turnIn
+        and exactDryRetryGoal(remoteGoal,saved.target) and exactDryRetryGoal(remoteGoal,proof)) then return false end
     if proof then
         local same,readable=AT.ReadRemoteDryChart(saved.target,proof.world,proof)
         if not same then
