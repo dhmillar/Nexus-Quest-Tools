@@ -1,187 +1,61 @@
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -4326,6 +4326,11 @@
-     local remoteReady={}
-     local function capturePOIs(map,p)
-         local list=safe(Q and Q.GetQuestsOnMap,map)
-+        -- Keep only a comparison key from the existing POI pass. A key
-+        -- cannot award XP, unlock a quest or supply a pickup position.
-+        if map~=currentMap and p.kind=="zone" and size==1 then
-+            p.remoteStartKey=AT.LevelGuideRemoteStartKey(map,list)
-+        end
-         if map==currentMap then currentPOIs=list
-         elseif p.kind=="zone" and type(list)=="table" then
-             -- Keep only genuine ready POIs for held quests with a bundled
-@@ -21160,6 +21165,20 @@
-     end
-     return true -- A valid empty reply is different from no reply.
+diff --git a/NQT/FlightCountdown.lua b/NQT/FlightCountdown.lua
+--- a/NQT/FlightCountdown.lua
++++ b/NQT/FlightCountdown.lua
+@@ -648,8 +648,31 @@
+     armTicks(true)
  end
-+function AT.LevelGuideRemoteStartKey(map,rows)
-+    if not levelGuideReadableStarts(rows) then return false end
-+    local owned
-+    for _,row in ipairs(rows) do
-+        if AT.LevelingCompareOwnedStart(row,map,map) then
-+            owned=owned or {}
-+            owned[#owned+1]=row
-+        end
-+    end
-+    if not owned then return "" end
-+    local key=AT.LevelingOfferKey(owned)
-+    if #key<=2^15 then return key end
-+    return false
-+end
- local coldLevelingDelays={3,4,8,12}
- local function levelGuideColdInput(self,s,raw)
-     local stamp,view=s.levelingOfferIdentity,self.batchView
-@@ -22225,7 +22244,7 @@
-         end
-         return false,receipt
-     end
--    function w:RefreshJourneyEvidence(expectedLevel,expectedOwner)
-+    function w:RefreshJourneyEvidence(expectedLevel,expectedOwner,acceptResult)
-         AT.LevelGuidePartyPreference(self)
-         local result=safe(AT.BuildLevelGuide,nil,self.size)
-         if type(result)~="table" then return false end
-@@ -22244,6 +22263,7 @@
-             result.levelingNearbyParty,result.levelingCatalogSolo,result.levelingCatalogGroupUnreadable=
-                 AT.ReadLevelGuideNearbyParty(result)
-         end
-+        if acceptResult and safe(acceptResult,result)~=true then return false end
-         local previous=self.result
-         self.dungeonDossierInputEpoch=(self.dungeonDossierInputEpoch or 0)+1
-         self.result=result
-@@ -22280,6 +22300,7 @@
-                     or w.HasFreshLevelingRewardInput and w:HasFreshLevelingRewardInput()
-                     or w.HasFreshLevelingHeldInput and w:HasFreshLevelingHeldInput())
-                     and not w:RefreshJourneyEvidence() then return end
-+                if w.batchView.ReviewRemoteStarts and not w.batchView:ReviewRemoteStarts() then return end
-                 rememberCurrentBrowseTab()
-                 if w.partyMenu then w.partyMenu:Hide() end
-                 if w.scaleMenu then w.scaleMenu:Hide() end
-diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -2565,6 +2565,7 @@
-                 projectedCount=0,projectedEstimatedXP=0,projectedUnknown=0,projectedWork=0,
-                 preferredCount=0,preferredZero=0,preferredVerified=0,preferredEstimated=0,preferredUnknown=0,preferredWork=0,
-                 score=0,confirmed=0,counts={pick_up=0,turn_in=0,objective=0},mix={},prospects=true,nextUnlocks=unlocks,campaignNext=campaigns,
-+                remoteStartKey=p.remoteStartKey,
-                 recordedChapterPreview=p==playerPlace and recorded or nil,
-                 levelingFelflickLockedContact=p.levelingFelflickLockedContact}
-             if previewStamp and (p.map==1413 or p.map==1424) then
-@@ -3338,7 +3339,8 @@
-         parts={("%d in party plan"):format(count),("%d group not counted"):format(groups)}
-         partyPlan=true
-     else
--        parts={("%d available"):format(count+(area.reputationStarts or 0)+(area.feeStarts or 0))}
-+        local label=top and area.remoteStartKey==false and "%d available from confirmed sources" or "%d available"
-+        parts={label:format(count+(area.reputationStarts or 0)+(area.feeStarts or 0))}
-     end
-     if (area.reputationStarts or 0)>0 then parts[#parts+1]=("%d require reputation to earn XP"):format(area.reputationStarts) end
-     if (area.feeStarts or 0)>0 then parts[#parts+1]=("%d require coins before payout"):format(area.feeStarts) end
-@@ -14358,6 +14360,7 @@
-                         if who and stamp.guid and who~=stamp.guid then return end
-                     end
-                 end
-+                if row.area==row.item and row.preview:IsVisible() and not frame:ReviewRemoteStarts(row.area) then return end
-                 local nav=areaPicker.ordinaryTop10Paint
-                 frame:ForgetOrdinaryTop10Return()
-                 if nav and frame.areaMode=="topZones" and row.area==row.item and row.preview:IsVisible()
-@@ -16641,6 +16644,84 @@
-             and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false) then return end
-         return s,Q
-     end
-+    -- Preview and Leveling can race the POI event for a different
-+    -- chart. Recheck just the chosen zone or the displayed first plan.
-+    -- Empty replies never revoke an earlier offer. A positive change
-+    -- still needs the ordinary full census, including prior payments.
-+    function frame:ReviewRemoteStarts(chosen)
-+        local s,Q=autoProspectSnapshot(w)
-+        local function scope()
-+            if not areaChoice then return self:GetLevelingPassiveUnlockTabScope() end
-+            -- Leaving an ordinary read-only preview through Leveling.
-+            return not chosen and self:IsTopZonesShown() and w:IsShown() and focusedArea
-+                and focusedArea.prospects and focusedArea.id==areaChoice.id and focusedArea.map==areaChoice.map
-+                and not (nextAreaPreviewRecord or areaPicker.frontierMode or areaPicker.leadMode
-+                    or desk.focus or desk.reading or desk.legChoice or desk.pickupHandoff
-+                    or areaPicker.planBoard and areaPicker.planBoard:IsShown()
-+                    or areaPicker.expeditionFollow and areaPicker.expeditionFollow:HasAcceptedIntent())
-+        end
-+        if not (s and s==prospectCensus and scope()) then return true end
-+        local contact=self.areaMode=="leveling" and emptyPane and emptyPane:IsVisible()
-+            and comparison.catalogJourneySnapshot==s and comparison.catalogJourneyPlan
-+        local lead=prospectRank and prospectRank[1]
-+        local a=chosen or contact and contact.zoneSource or lead and AT.HasLiveLevelingZonePlan(lead) and lead
-+            or comparison.catalogSnapshot==s and comparison.catalogOrder and comparison.catalogOrder[1]
-+        if not (a and a.prospects and a.kind=="zone" and id(a.map) and a.id=="zone:"..a.map
-+            and a.map~=s.currentMap and a.remoteStartKey~=nil) then return true end
-+        local function eligible()
-+            local active,solo=self:CatalogReviewScope(s)
-+            return active and comparison:LocalReview(s,solo) and C_QuestLog==Q and s==prospectCensus
-+                and scope()
-+        end
-+        if not eligible() then return true end
-+        local found
-+        for _,area in ipairs(prospectAreas) do if a==area then found=true;break end end
-+        if not found then return true end
-+        local key=read(AT.LevelGuideRemoteStartKey,a.map,read(Q.GetQuestsOnMap,a.map))
-+        local paid
-+        if not key or key=="" or key==a.remoteStartKey then
-+            -- The offer list can stay empty while a recorded dependency
-+            -- is paid. Check a bounded prefix, never infer a child offer.
-+            if key~=a.remoteStartKey or not s.completed then return true end
-+            local checked,count={},0
-+            local function redeemed(q)
-+                if not id(q) or checked[q] or count>=6 or s.completed[q]~=false
-+                    or s.hiddenQuestIDs[q] or s.pendingAccepted[q] or s.retiredPending and s.retiredPending[q] then return end
-+                checked[q],count=true,count+1
-+                if exactFreshRedemption(Q,s,q) and read(Q.IsQuestReplayable,q)==false then return q end
-+            end
-+            for i,row in ipairs(a.rows) do
-+                if i>12 or count>=6 then break end
-+                local src=a.sources[row.id]
-+                local q=src and src.quest
-+                if q and row.name==q.name and row.id==q.id and q.eligible and q.fits and not q.held then
-+                    if row.catalogDeferred and q.status=="Recorded start" then
-+                        paid=redeemed(read(AT.GetLevelingCatalogPayoutPrerequisite,row.id,row.name))
-+                    elseif row.actionable and row.action=="pick_up" or row.action=="investigate" then
-+                        paid=redeemed(row.id)
-+                    end
-+                    if paid then break end
-+                end
-+            end
-+            if not paid then return true end
-+        end
-+        local function matches(result)
-+            if not (eligible() and result.historyLoaded==true and result.size==s.size
-+                and result.listedQuestCount==0 and result.pendingLogSlots==0
-+                and result.levelingOfferIdentity.class==s.levelingOfferIdentity.class
-+                and result.levelingOfferIdentity.race==s.levelingOfferIdentity.race
-+                and result.currentPlaceID==s.currentPlaceID and result.currentMap==s.currentMap
-+                and (not paid or result.completed[paid]==true)
-+                and result.levelingCatalogSolo==s.levelingCatalogSolo) then return false end
-+            for _,p in ipairs(result.places) do
-+                if p.id==a.id and p.kind=="zone" and p.map==a.map then return p.remoteStartKey==key end
-+            end
-+            return false
-+        end
-+        if not eligible() or not w:RefreshJourneyEvidence(s.level,s.levelingOfferIdentity,matches) then return false end
-+        self:ForgetOrdinaryTop10Return()
+ 
++-- A second board can open before the landing debounce finishes.
++-- Treat it as a separate booking only after control returns and the
++-- player is off the taxi. Never learn the interrupted sample or pass
++-- its clock, dismissal or route to the next request.
++local function separateBoard(request)
++    if not (currentBuild and trip and trip.boardAt) then return end
++    local t = clock()
++    if not t or t < trip.boardAt or trip.boardAt < trip.since or t - trip.boardAt > 1.5 then return end
++    local gained = trip.gainedAt
++    if gained and gained >= trip.since and t >= gained and t - gained < 1.25 and onTaxi() == false then
++        endTrip()
++    elseif request then
++        -- The second request overlaps ambiguous control/ground state.
++        -- Separate the clocks without attributing either journey.
++        endTrip()
++        current, coldBoard = nil, nil
++        waitForRide(t)
 +        return true
 +    end
-     -- A held local quest can become (or stop being) payable, fail or
-     -- recover before the usual quest event. Demand an exact native phase
-     -- or departure, then let one ordinary census own the new result.
-@@ -18154,6 +18235,8 @@
-             or top and not selected and (w.result.historyLoaded and
-                 "Completed and active quests excluded. Scouts are unconfirmed."
-                 or "History incomplete. Only confirmed offers count as available.")
-+            or top and selected and selected.prospects and selected.remoteStartKey==false
-+                and "Map offers unavailable. Only confirmed starts count. Catalog XP is conditional."
-             or selected and selected.prospects and "New quests only. Recorded starts are estimates until the game confirms the offer."
-             or showLeads and "Unconfirmed NPC offers. These do not count toward quest XP."
-             or recordedOnly and "No verified leveling steps. Check these NPCs to confirm their offers."
++end
++
+ local function take(slot)
+-    if not enabled() or trip then return end
++    if not enabled() then return end
++    if trip and id(slot) and separateBoard(true) then return end
++    if trip then return end
+     local t
+     local receipt = pending
+     if not receipt and dormant then
+@@ -730,6 +753,11 @@
+         getHooks()
+     elseif event == "TAXIMAP_OPENED" then
+         getHooks()
++        if currentBuild and trip then
++            local ground = onTaxi()
++            trip.boardAt = (ground == false or ground == nil and trip.absent) and clock() or nil
++            separateBoard()
++        end
+         current, dormant, boardOpen = nil, nil, true
+         if pending then
+             pending.cancelled=true
+@@ -793,7 +821,8 @@
+     elseif event == "PLAYER_CONTROL_GAINED" then
+         if trip then
+             trip.gainedAt = clock()
+-            tick(frame, 0.15)
++            separateBoard()
++            if trip then tick(frame, 0.15) end
+         elseif pending and pending.awaitingAt and onTaxi()~=true then
+             pending.awaitingAt=nil
+         elseif (unidentifiedAt or resumeProbe and resumeProbe.wait and onTaxi()==false) and not pending then
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -189,8 +63,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2192
-+## Version: 1.5.2193
+-## Version: 1.5.2193
++## Version: 1.5.2194
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
