@@ -2042,6 +2042,28 @@ local remoteFieldWork={
 -- Only these complete bundled item/chart joins are admitted after a
 -- matching acceptance. This neither adds work charts nor expands ranking.
 function AT.GetLevelingAcceptedAtlasFieldRule(q)
+    -- Extend only the current, signed ordinary one-item work joins.
+    -- Prior clients retain the original deliberately narrow six rows.
+    local version,build=read(GetBuildInfo)
+    if version=="1.60.1" and ordinary(build) and tonumber(build)==71542 then
+        local function ordinaryWorkCharts(r)
+            local a,b=r and read(C_Map and C_Map.GetMapInfo,r[1]),r and read(C_Map and C_Map.GetMapInfo,r[2])
+            return type(a)=="table" and type(b)=="table" and ordinary(a.mapType) and ordinary(b.mapType)
+                and ordinary(a.mapID) and ordinary(b.mapID) and a.mapID==r[1] and b.mapID==r[2]
+                and a.mapType==3 and b.mapType==3 and ordinary(a.parentMapID) and ordinary(b.parentMapID)
+                and (a.parentMapID==1414 or a.parentMapID==1415)
+                and (a.parentMapID==b.parentMapID
+                    -- Exact Tanaris/Hinterlands cross-world collection. This
+                    -- is the textual field continuation, never a route.
+                    or q==2641 and a.parentMapID==1414 and b.parentMapID==1415)
+        end
+        local r=remoteWorldWork[q]
+        if r and r[3]==2 and ordinaryWorkCharts(r) then return r[1],r[2],r[4],r[5],r[6] end
+        r=remoteFieldWork[q]
+        local o=r and r[6]==0 and #r[8]==1 and r[8][1]
+        if o and o[1]==2 and ordinaryWorkCharts(r) then return r[1],r[2],r[3],o[2],o[3] end
+        return
+    end
     if q==557 or q==580 or q==1116 or q==4061 or q==4504 then
         local r=remoteWorldWork[q]
         if r[3]==2 then return r[1],r[2],r[4],r[5],r[6] end
@@ -2084,19 +2106,13 @@ local evidence={
     [5726]={"Hidden Enemies",9,12,1637,"ffffffffffffffff",{{2,14544,1}}}, -- Skull Rock, Durotar
     [97985]={"Thundering Hearts",25,33,1497,"aa2aaaaa4e0ab3b2",{{2,279186,1}}}, -- Thousand Needles
 }
-function AT.HasCurrentLevelingWorkAreaEvidence(q,snapshot)
-    local r=evidence[q.id]
-    local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id]
+function AT.MatchCurrentLevelingWorkDefinition(q)
+    local r=type(q)=="table" and evidence[q.id]
+    local d=r and AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id]
     local version,build=read(GetBuildInfo)
     if not (r and d and version=="1.60.1" and ordinary(build) and tonumber(build)==71542
         and q.name==r[1] and d[9]==r[1] and d[1]==r[2] and d[2]==r[3] and d[3]==r[4] and d[5]==r[5]
-        and q.min==r[2] and q.level==r[3] and q.eligible==true and snapshot.historyLoaded==true
-        and snapshot.completed and snapshot.completed[q.id]==false
-        and read(C_QuestLog and C_QuestLog.IsOnQuest,q.id)==false
-        and read(C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted,q.id)==false
-        and read(C_QuestLog and C_QuestLog.IsQuestDisabledForSession,q.id)==false
-        and read(C_QuestLog and C_QuestLog.IsQuestTrivial,q.id)==false
-        and read(UnitOnTaxi,"player")==false) then return end
+        and q.min==r[2] and q.level==r[3] and q.eligible==true) then return end
     local tuple=d[10]
     if type(tuple)~="table" or #tuple~=#r[6] then return end
     for i,o in ipairs(r[6]) do
@@ -2104,6 +2120,16 @@ function AT.HasCurrentLevelingWorkAreaEvidence(q,snapshot)
         if not (type(t)=="table" and t[1]==o[1] and t[2]==o[2] and t[3]==o[3]) then return end
     end
     return true
+end
+
+function AT.HasCurrentLevelingWorkAreaEvidence(q,snapshot)
+    return AT.MatchCurrentLevelingWorkDefinition(q) and snapshot.historyLoaded==true
+        and snapshot.completed and snapshot.completed[q.id]==false
+        and read(C_QuestLog and C_QuestLog.IsOnQuest,q.id)==false
+        and read(C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted,q.id)==false
+        and read(C_QuestLog and C_QuestLog.IsQuestDisabledForSession,q.id)==false
+        and read(C_QuestLog and C_QuestLog.IsQuestTrivial,q.id)==false
+        and read(UnitOnTaxi,"player")==false
 end
 end
 local function workDestination(q,p,places,localArea,snapshot,materialCounts)
@@ -10505,6 +10531,13 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         local Q=C_QuestLog
         if not (stamp and Q and stamp~=r.source and stamp~=r.dirty) then return end
         if not q and r.checked==nil and s.pendingAccepted and s.pendingAccepted[r.id] then return end
+        if r.currentWork then
+            local ok,home,target,_,item,count=pcall(AT.GetLevelingAcceptedAtlasFieldRule,r.id)
+            if not (ok and ordinary(home) and ordinary(target) and ordinary(item) and ordinary(count) and q and read(AT.MatchCurrentLevelingWorkDefinition,q)==true
+                and home==r.origin and target==r.target and item==r.item and count==r.count) then
+                frame.acceptedAtlasField=nil;return
+            end
+        end
         if not (q and q.confirmed and q.eligible==true and q.held and q.status=="In log" and q.name==r.questName
             and q.journeyNativeMap==r.target and not (q.lowXP or q.journeyFailed or q.journeyUnavailable
                 or q.journeyActiveRepeat or q.levelingStandingGate or q.levelingPayoutDelay or q.journeyDialogActor)
@@ -11916,7 +11949,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and read(C_Map and C_Map.GetBestMapForUnit,"player")==home) then return end
         local version,build=read(GetBuildInfo)
         local locale=read(GetLocale)
-        if not (version=="1.60.1" and ordinary(build) and (tonumber(build)==71139 or tonumber(build)==71309 or tonumber(build)==71346)
+        local current=version=="1.60.1" and ordinary(build) and tonumber(build)==71542
+        if not (version=="1.60.1" and ordinary(build) and (tonumber(build)==71139 or tonumber(build)==71309 or tonumber(build)==71346
+            or current and read(AT.MatchCurrentLevelingWorkDefinition,quest)==true)
             and (locale=="enUS" or locale=="enGB")) then return end
         if not (quest and src.offerMap==home and src.offerPlaceID=="zone:"..home) then return end
         if detail then
@@ -11933,7 +11968,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             elseif shown~=false then return end
         end
         self.acceptedAtlasField={id=qid,scope=scope,source=stamp,origin=home,target=target,area=a.name,
-            owner=stamp.owner,guid=stamp.guid,faction=stamp.faction,level=stamp.level,questName=def[9],item=object,name=name,count=count}
+            owner=stamp.owner,guid=stamp.guid,faction=stamp.faction,level=stamp.level,questName=def[9],item=object,name=name,count=count,
+            currentWork=current and true or nil}
     end
     frame:HookScript("OnHide",function(self)
         self.acceptedAtlasField,self.atlasDetailScope=nil,nil
