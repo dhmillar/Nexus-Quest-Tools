@@ -1129,6 +1129,11 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         local outcome,confirmation=invoke(AT.PinLevelGuideQuestSearchGiver,pane.selected,pane.giverChoice,
             pane.owner,pane.character,pane.giverConfirm)
         pane.giverOutcome,pane.giverConfirm=outcome or "unavailable",confirmation
+        if outcome=="stale" and pane.giverData and pane.giverData.currentRecordedContact then
+            -- A failed click may never write a new point. Replace the stale
+            -- marker with the newly observed choice or passive evidence.
+            pane:LoadGiver()
+        end
         pane:PaintGiver()
     end)
     local cancelPin=command(giverView,"Cancel",function(self)
@@ -1735,7 +1740,9 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         local data=p.giverData
         if absolute(giverView) and p.leftMode=="map" and p.giverQuest==p.selected and p.treeQuest==p.selected
             and not p.giverChoice and not p.giverConfirm and group and #p.giverCharts==1 and #group.options==0
-            and not (group.objectPreview or group.npcOfferPreview)
+            and not group.objectPreview and (not group.npcOfferPreview or data and data.currentRecordedContact
+                and group.npcOfferPreview.currentRecordedOffer and group.npcOfferPreview.actor==data.currentRecordedContact.actor
+                and group.npcOfferPreview.quest==p.selected)
             and data and data.reason=="missing" and data.nativePOIWitness and data.previewMap==group.map then
             return data,group
         end
@@ -1789,7 +1796,17 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             hideTip(pin);hideTip(cancelPin)
             group.options[1],data.options[1],self.giverChoice=nil,nil,nil
             self.giverConfirm,self.giverOutcome=nil,nil
-            data.reason="currentMapUnconfirmed"
+            if data.currentRecordedContact then
+                local contact=tab(invoke(AT.GetCurrentQuestSearchOfferPreview,token.quest))
+                if contact and contact.map==group.map and contact.actor==data.currentRecordedContact.actor then
+                    data.reason="missing"
+                    group.npcOfferPreview,data.npcOfferPreview=contact,contact
+                else
+                    data.reason="currentMapUnconfirmed"
+                end
+            else
+                data.reason="currentMapUnconfirmed"
+            end
             self:PaintGiver(group)
             return
         end
@@ -1800,6 +1817,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         group.options[1],data.options[1],self.giverChoice=choice,choice,choice
         data.reason=nil
         data.recordedMissingContact=nil
+        if data.currentRecordedContact then group.npcOfferPreview,data.npcOfferPreview=nil,nil end
         self:PaintGiver(group)
     end
     function pane:PaintGiverMap()
@@ -2003,7 +2021,8 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         local active=groups[self.giverChart or 0]
         local object=active and active.objectPreview
         local npc=active and active.npcOfferPreview
-        if (object or npc) and not currentObjectScope(object or npc) then
+        local current=data and data.currentRecordedContact
+        if (object or npc or current) and not currentObjectScope(object or npc or current) then
             self:LoadGiver()
             groups,data=self.giverCharts or {},self.giverData
             active=groups[self.giverChart or 0]

@@ -1237,6 +1237,7 @@ function AT.GetTrackingOrderChain(anchor)
     return ordered,complete
 end
 
+local currentContactWitness
 local function nativeContactWitness(q,row,side)
     local w=(AT.ForeverObservedOfferContacts or {})[q]
     if not w or w[3]~=side or w[5]~=row.title then return end
@@ -1289,7 +1290,7 @@ local function completeNativeContactPacket(matches)
 end
 function AT.IsLevelGuideCapturedQuestSearchGiverMissing(q,w,chartID,matches)
     if not (id(q) and type(w)=="table" and plain(w)
-        and rawequal(w,field(AT.ForeverObservedOfferContacts,q)) and w[2]==chartID
+        and (rawequal(w,field(AT.ForeverObservedOfferContacts,q)) or currentContactWitness and rawequal(w,currentContactWitness(q))) and w[2]==chartID
         and completeNativeContactPacket(matches)) then return end
     local seen,ownedOffer={},false
     for _,r in ipairs(matches) do
@@ -1305,7 +1306,7 @@ function AT.IsLevelGuideCapturedQuestSearchGiverMissing(q,w,chartID,matches)
 end
 function AT.GetLevelGuideCapturedQuestSearchGiver(q,w,chartID,matches)
     if not (id(q) and type(w)=="table" and plain(w)
-        and rawequal(w,field(AT.ForeverObservedOfferContacts,q)) and w[2]==chartID
+        and (rawequal(w,field(AT.ForeverObservedOfferContacts,q)) or currentContactWitness and rawequal(w,currentContactWitness(q))) and w[2]==chartID
         and completeNativeContactPacket(matches)) then return end
     local native=matchNativeContact(q,w,matches,false)
     if not native then return end
@@ -1789,6 +1790,17 @@ end
 function AT.GetCurrentQuestSearchOfferPreview(q)
     return currentRecordedContact(q,false,false)
 end
+local currentContactWitnesses={}
+currentContactWitness=function(q)
+    local contact=currentRecordedContact(q,false,true)
+    if not contact then return end
+    local w=currentContactWitnesses[q]
+    if not w then
+        w={contact.actor,contact.map,contact.side,contact.name,contact.title,71542,contact.x,contact.y}
+        currentContactWitnesses[q]=w
+    end
+    return w,contact
+end
 -- Only corroborate an independently validated stock native offer point.
 -- No item or uncertain starter enters this path; no historical position
 -- is returned as a route. No Quest Search catalog build on the planner path.
@@ -1880,16 +1892,25 @@ function AT.GetLevelGuideQuestSearchGivers(q,includeObject,includeRecordedContac
         if #data.options==0 then
             local native
             local witness=nativeContactWitness(q,row,side)
+            local current,contact=currentContactWitness(q)
+            if current and not witness then
+                witness=current
+                data.currentRecordedContact=contact
+                -- The native chart is the only pickup authority. It may
+                -- differ from a quest's catalogue category.
+                data.previewMap,data.previewName=contact.map,contact.area
+            end
             if witness and (not capturedWitness or rawequal(witness,capturedWitness)) then
                 local matches=call(C_QuestLog and C_QuestLog.GetQuestsOnMap,witness[2])
-                if not capturedWitness or completeNativeContactPacket(matches) then
+                if not (capturedWitness or current==witness) or completeNativeContactPacket(matches) then
                     native,noCurrentOffer=matchNativeContact(q,witness,matches,(includeObject==true or includeRecordedContact==true)
                         and recordedMissingSearchContacts[q]~=nil)
                 end
                 if native then
                     offer(native,"current")
+                    if current==witness and #data.options==1 then data.options[1].capturedWitness=witness end
                     if includeObject==true and #data.options==1 and data.previewMap==witness[2] then data.nativePOIWitness=witness end
-                elseif includeObject==true and noCurrentOffer==true and data.previewMap==witness[2] then data.nativePOIWitness=witness end
+                elseif includeObject==true and (noCurrentOffer==true or current==witness) and data.previewMap==witness[2] then data.nativePOIWitness=witness end
             end
         end
     end
