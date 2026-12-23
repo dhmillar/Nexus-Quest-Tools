@@ -17387,7 +17387,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 indexReader=indexReader,infoReader=infoReader,countReader=countReader}
         end
         local function retired(a,row)
-            if not (a and row and row.actionable and row.action=="pick_up" and not row.partyDeferred
+            if not (a and row and row.actionable and row.action=="pick_up"
                 and id(row.id) and n<4 and not checked[row.id]) then return end
             local qid=row.id
             local src=a.sources and a.sources[qid]
@@ -17426,7 +17426,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     probe.withdrawnContact=nil
                     return qid,nil,nil,held
                 end
-                if holding~=false or q.lowXP or q.levelingNoPayout or q.levelingPayoutDelay then return end
+                -- Deferred group rows remain visible confirmed starts. A
+                -- paid/held/disabled phase is authoritative even when the
+                -- current party cannot do the quest. Never promote its XP
+                -- or spend a reward read while that party deferral remains.
+                if holding~=false or row.partyDeferred or q.lowXP or q.levelingNoPayout or q.levelingPayoutDelay then return end
                 -- Spend the same four row quota and use existing native
                 -- total evidence, never invent XP for an unconfirmed start.
                 local total=freshReward(qid,true,true)
