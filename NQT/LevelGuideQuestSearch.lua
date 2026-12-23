@@ -3753,9 +3753,9 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         local function add(row,snapshot,allowAcquire)
             local id=row and idOf(row.id)
             local title=row and s(row.title,nil)
-            local catalog=id and tab(AT.ForeverLevelGuideQuests) and tab(AT.ForeverLevelGuideQuests[id])
             local old=snapshot and tab(snapshot.logged) and snapshot.logged[id]
-            if id and not seen[id] and title and catalog and catalog[9]==title and snapshot and snapshot.owner==self.owner
+            if id and not seen[id] and title and invoke(AT.IsVisibleQuestSearchCatalogIdentity,id,title)==true
+                and snapshot and snapshot.owner==self.owner
                 and snapshot.guid==self.character then
                 local acquire=allowAcquire and not old and not row.completed and row.state~="completed"
                     and not (tab(snapshot.completed) and snapshot.completed[id]

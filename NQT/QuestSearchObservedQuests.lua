@@ -557,5 +557,166 @@ function AT.GetQuestSearchSupplement()
         [98899]=71309,[98900]=71309,[98902]=71309,[98906]=71309,[98910]=71309,[98918]=71309,[99073]=71309,[99158]=71309,
         [99193]=71309,[99195]=70938,[99200]=71037,[99210]=71309,[99218]=71309,[99233]=71309,[99366]=71309,
     }
+    -- Current enUS 1.60.1.71542 catalog reconciliation, Dec 18–22, 2026.
+    -- Data from Efficient Games (https://efficient.games), licensed under CC BY 4.0.
+    -- https://creativecommons.org/licenses/by/4.0/
+    -- https://github.com/JIVESCORP/eg-link-output-wowf/blob/36695d3301cdd49d4787ae2cca20547ae95e7a7e/data/wowf/1.60.1.71542/quests.enUS.json
+    -- Git blob a71a35bfdab00ee924c8b78cd7f382c7c4e01723 (5,767,373 bytes); verified content.
+    -- Only ID, title, positive level/AreaTable and recorded nextQuestId facts.
+    -- This is not a claim of native offer eligibility, quest-giver position or route.
+    -- Treat re-observed exact title/level/area records as current, retaining
+    -- historical data, internal tags and all independently authored corrections.
+    -- No dialogues or other raw assets are imported.
+    local current={
+        [5709]={"<NYI> Flirting With Darkness",35,nil},
+        [6983]={"You're a Mean One...",60,nil},
+        [6984]={"A Smokywood Pastures' Thank You!",60,nil},
+        [7043]={"You're a Mean One...",60,nil},
+        [7045]={"A Smokywood Pastures' Thank You!",60,nil},
+        [7061]={"The Feast of Winter Veil",60,nil},
+        [7063]={"The Feast of Winter Veil",60,nil},
+        [7496]={"Celebrating Good Times",60,1519},
+        [7497]={"The Journey Has Just Begun",60,1519},
+        [8763]={"The Hero of the Day",60,nil},
+        [8799]={"The Hero of the Day",60,nil},
+        [9178]={"Craftsman's Writ - Dense Weightstone",60,139},
+        [9179]={"Craftsman's Writ - Imperial Plate Chest",60,139},
+        [9181]={"Craftsman's Writ - Volcanic Hammer",60,139},
+        [9182]={"Craftsman's Writ - Huge Thorium Battleaxe",60,139},
+        [9183]={"Craftsman's Writ - Radiant Circlet",60,139},
+        [9184]={"Craftsman's Writ - Wicked Leather Headband",60,139},
+        [9187]={"Craftsman's Writ - Runic Leather Pants",60,139},
+        [9188]={"Craftsman's Writ - Brightcloth Pants",60,139},
+        [9190]={"Craftsman's Writ - Runecloth Boots",60,139},
+        [9191]={"Craftsman's Writ - Runecloth Bag",60,139},
+        [9194]={"Craftsman's Writ - Runecloth Robe",60,139},
+        [9195]={"Craftsman's Writ - Goblin Sapper Charge",60,139},
+        [9196]={"Craftsman's Writ - Thorium Grenade",60,139},
+        [9197]={"Craftsman's Writ - Gnomish Battle Chicken",60,139},
+        [9198]={"Craftsman's Writ - Thorium Tube",60,139},
+        [9200]={"Craftsman's Writ - Major Mana Potion",60,139},
+        [9201]={"Craftsman's Writ - Greater Arcane Protection Potion",60,139},
+        [9202]={"Craftsman's Writ - Major Healing Potion",60,139},
+        [9203]={"Craftsman's Writ - Flask of Petrification",60,139},
+        [9206]={"Craftsman's Writ - Lightning Eel",60,139},
+        [79953]={"A Luddite's Guide to Caring for Your Demonic Pet",35,nil},
+        [82081]={"A Broken Ritual",50,1477},
+        [84560]={"Celebrating Good Times",60,1519},
+        [84561]={"For All To See",60,1637},
+        [93162]={"Head of the Obliterator",50,51},
+        [93733]={"Greaser Greetings",60,16741},
+        [96344]={"Friendly Advice",60,616},
+        [96366]={"Honorable Mentions",60,616},
+        [96385]={"Legacy Reward: Reins of the Spectral Bear",60,17},
+        [96404]={"A Useful Concoction",60,616},
+        [96405]={"Another Useful Concoction",60,616},
+        [96415]={"Your Aim is Always True",60,616},
+        [96423]={"Essence to Essence",60,616},
+        [96769]={"The Darkened Glaive",60,616},
+        [96918]={"Field of Honor: Week 7",60,16606},
+        [97266]={"First One's Free",60,618},
+        [97272]={"The Darkened Glaive",60,616},
+        [98916]={"Take Full Control",60,16606},
+        [98969]={"The Eyes of the Spire",60,616},
+        [98970]={"The Eyes of the Spire",60,616},
+        [98974]={"The Eyes of the Spire",60,616},
+        [98979]={"The Weight of the World",60,616},
+        [99004]={"The Weight of the World",60,616},
+        [99039]={"The Path of Frost",60,616},
+    }
+    AT.QuestSearchCurrent71542={}
+    for q,row in pairs(current) do
+        quests[q]=row
+        if q~=5709 then AT.QuestSearchCurrent71542[q]=row[1] end
+    end
+    AT.QuestSearchInternal[5709]=true -- exact source explicitly NYI
+    local reobserved={
+        12,13,46,80,86,103,130,135,136,142,148,152,
+        153,154,179,211,218,254,258,262,265,266,285,291,
+        298,313,319,328,334,336,346,349,384,389,395,400,
+        412,415,419,436,458,468,475,476,488,497,511,512,
+        514,523,524,531,534,535,542,548,561,573,594,614,
+        620,636,667,726,727,730,737,739,757,769,777,781,
+        783,814,820,841,918,955,966,973,988,1001,1032,1065,
+        1092,1096,1117,1119,1126,1157,1163,1193,1202,1222,1239,1258,
+        1262,1279,1282,1284,1288,1294,1298,1299,1300,1363,1398,1423,
+        1425,1441,1456,1468,1469,1478,1504,1512,1582,1640,1665,1667,
+        1679,1681,1684,1686,1688,1689,1702,1703,1713,1716,1758,1784,
+        1803,1819,1821,1823,1841,1842,1843,1859,1879,1880,1898,1919,
+        1940,1950,1953,1959,1963,2139,2206,2218,2260,2279,2298,2300,
+        2378,2379,2383,2399,2459,2479,2499,2582,2586,2607,2622,2661,
+        2662,2743,2747,2748,2749,2750,2783,2868,2869,2870,2875,2934,
+        2946,2949,2952,2963,2972,3062,3089,3092,3114,3125,3130,3377,
+        3379,3381,3382,3383,3405,3421,3425,3441,3448,3453,3503,3515,
+        3518,3522,3526,3529,3563,3567,3625,3627,3632,3633,3641,3701,
+        3791,3804,3824,3842,3885,3904,3941,4102,4108,4127,4128,4131,
+        4185,4242,4261,4283,4341,4342,4381,4382,4383,4384,4385,4386,
+        4463,4481,4482,4483,4484,4489,4493,4495,4561,4621,4642,4661,
+        4722,4723,4725,4727,4733,4783,4784,4786,4810,4864,4967,4968,
+        4969,4970,4973,5021,5023,5059,5085,5092,5150,5205,5216,5219,
+        5228,5230,5233,5242,5245,5247,5264,5301,5402,5403,5404,5406,
+        5407,5408,5421,5464,5508,5509,5510,5521,5523,5525,5533,5624,
+        5626,5631,5633,5634,5640,5645,5658,5661,5669,5670,5671,5677,
+        5679,5691,5692,5742,5847,5883,5892,5926,5927,5928,5929,5932,
+        6066,6072,6082,6124,6147,6187,6285,6343,6361,6392,6421,6481,
+        6568,6612,6624,6625,6662,6961,6963,6982,7001,7027,7062,7122,
+        7162,7163,7168,7169,7181,7202,7222,7282,7301,7341,7342,7367,
+        7383,7462,7483,7484,7485,7490,7501,7541,7581,7602,7628,7630,
+        7648,7653,7654,7655,7656,7657,7738,7741,7785,7789,7790,7810,
+        7818,7819,7834,7865,7901,7904,7908,7961,8053,8054,8055,8056,
+        8063,8066,8070,8075,8121,8122,8149,8161,8162,8168,8183,8221,
+        8225,8230,8237,8240,8248,8256,8259,8260,8264,8268,8272,8287,
+        8312,8314,8331,8378,8382,8383,8400,8411,8424,8437,8459,8466,
+        8467,8469,8515,8517,8526,8532,8604,8613,8617,8635,8645,8650,
+        8654,8671,8676,8679,8681,8721,8726,8744,8746,8768,8794,8859,
+        8862,8866,8871,8874,8899,8900,8902,8904,8908,8911,8926,8932,
+        8933,8934,8935,8938,8939,8941,8955,8956,8957,8958,8964,8986,
+        8987,8997,9000,9008,9011,9012,9014,9016,9032,9063,9121,9126,
+        9141,9185,9186,9204,9205,9247,9250,9263,9264,9265,9272,9295,
+        9300,9301,9302,9326,9364,9665,60865,60866,66287,66288,66289,66290,
+        66317,66318,77690,79731,79945,79963,81740,81743,81768,81769,81771,81775,
+        81776,81777,81778,81780,81781,81783,81784,81826,81832,81837,81852,81856,
+        81866,81867,81870,81885,81944,81949,82060,82068,82083,82662,84153,84165,
+        84168,84170,84173,84176,84180,84184,84185,84189,84196,84548,85442,85713,
+        86620,86747,86752,86791,86927,87295,87362,88807,89038,89381,91569,91746,
+        91751,91882,92481,92699,92702,92727,92749,92751,92755,92811,92814,92817,
+        92893,92910,93016,93062,93089,93163,93173,93341,93450,93461,93521,93567,
+        93601,93689,93832,93925,93958,94239,94257,94260,94261,94267,94269,94277,
+        94279,94288,94298,94301,94305,94308,94311,94314,94317,94320,94322,94324,
+        94335,94338,94339,94345,94351,94369,94488,94497,94503,94776,94818,94843,
+        94892,94913,94931,94946,94947,94992,94997,95147,95196,95212,95217,95283,
+        95326,95555,95613,95753,95885,95957,95986,96102,96264,96265,96301,96476,
+        96561,96601,96783,96784,96798,96991,96992,97065,97066,97067,97178,97182,
+        97264,97933,97937,97963,98013,98021,98190,98191,98192,98322,98323,98391,
+        98426,98462,98685,98738,98898,98899,98900,98902,98906,98910,98918,99073,
+        99158,99193,99210,99218,99366,
+    }
+    for _,q in ipairs(reobserved) do
+        previous[q]=nil
+        -- This row was independently re-observed with identical title,
+        -- level and area. A supplemental-only identity can use the same
+        -- read-only exact phase proof as a newly observed row.
+        local row=quests[q]
+        if row and not AT.QuestSearchInternal[q] then AT.QuestSearchCurrent71542[q]=row[1] end
+    end
+    -- A current-build nextQuestId supplies sequence only, not a gate.
+    -- Missing endpoint records remain explicit partial chain coverage.
+    local currentSequence={
+        [6983]=6984,
+        [7043]=7045,
+        [96344]=96366,
+        [96366]=96367,
+        [96404]=96405,
+        [96405]=96406,
+        [96423]=96424,
+        [96769]=97272,
+        [97269]=96769,
+        [97272]=97273,
+        [99600]=99602,
+    }
+    for q,to in pairs(currentSequence) do
+        sequence[q]=to
+        AT.QuestSearchPriorWitness[q]=71542
+    end
     return quests,sequence,previous
 end

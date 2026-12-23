@@ -2017,11 +2017,20 @@ end
 -- One visible held row can prove a changed phase before the stock quest
 -- log emits its update. Never turn unreadable/secret responses into a
 -- recovery. This is a read-only exact indexed witness, not a catalogue scan.
+-- A current-build supplemental row has independent exact catalog
+-- identity even without leveling/terrain evidence. This authorizes only
+-- the existing read-only visible phase verifier, never a map destination.
+function AT.IsVisibleQuestSearchCatalogIdentity(q,title)
+    if not (id(q) and caption(title)) then return false end
+    local catalog=field(AT.ForeverLevelGuideQuests,q)
+    if field(catalog,9)==title then return true end
+    local row=build().byID[q]
+    return field(AT.QuestSearchCurrent71542,q)==title and row and row.source=="catalog" and row.title==title or false
+end
 function AT.ReadVisibleQuestSearchHeldPhase(q,title,snapshot,allowAcquire,acceptKnownCompletion)
     local owner,guid=AT.char,player()
     local oldHeld=field(field(snapshot,"logged"),q)
-    local catalog=field(AT.ForeverLevelGuideQuests,q)
-    if not (id(q) and caption(title) and field(catalog,9)==title and plain(snapshot) and type(snapshot)=="table"
+    if not (AT.IsVisibleQuestSearchCatalogIdentity(q,title) and plain(snapshot) and type(snapshot)=="table"
         and plain(owner) and type(owner)=="table" and snapshot.owner==owner and snapshot.guid==guid and guid
         and not field(snapshot.hiddenLogged,q)
         and (oldHeld or allowAcquire==true
