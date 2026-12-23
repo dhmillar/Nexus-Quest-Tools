@@ -120,11 +120,11 @@ local lastBrowseCategory
 local function browseCategory(browse)
     local drop=browse and browse.CategoryDropdown
     local id=drop and call(drop.GetValue,drop)
-    if id==2 then return 2,false end
-    if type(id)~="number" or id<=0 or id%1~=0 then return end
+    if id==2 then return 2,false,"supported" end
+    if type(id)~="number" or id<=0 or id%1~=0 then return nil,nil,"loading" end
     local api=C_LFGList
     local getter=api and api.GetLfgCategoryInfo
-    if type(getter)~="function" then return end
+    if type(getter)~="function" then return nil,nil,"loading" end
     local memo=lastBrowseCategory
     if not (memo and memo.known and memo.id==id and rawequal(memo.drop,drop) and rawequal(memo.api,api)
         and rawequal(memo.getter,getter)) then
@@ -134,7 +134,8 @@ local function browseCategory(browse)
         memo={id=id,drop=drop,api=api,getter=getter,raid=raid,known=name~=""}
         lastBrowseCategory=memo
     end
-    if memo.raid then return id,true end
+    if memo.raid then return id,true,"supported" end
+    return nil,nil,memo.known and "unsupported" or "loading"
 end
 local function activityList(entry,cache,category,raid,observeDungeonZone)
     category=category or 2
@@ -435,8 +436,8 @@ local function knownBrowse()
     local browse=LFGBrowseFrame
     if not browse or not LFGParentFrame or not call(LFGParentFrame.IsShown,LFGParentFrame)
         or call(browse.IsVisible,browse)~=true or call(browse.IsForbidden,browse)~=false then return end
-    local cat,raid=browseCategory(browse)
-    return browse,cat,raid
+    local cat,raid,state=browseCategory(browse)
+    return browse,cat,raid,state
 end
 local function active()
     return enabled() and panel and panel:IsShown()
@@ -535,7 +536,13 @@ local function makePanel()
         b:SetScript("OnClick",function(self)
             local entry=self.entry
             if entry and active() then
-                if f.selected==entry.id then f.selected=nil else f.selected=entry.id end
+                if f.selected==entry.id then
+                    f.selected,f.selectedIdentity=nil,nil
+                else
+                    f.selected=entry.id
+                    f.selectedIdentity={id=entry.id,name=entry.name,category=entry.category,solo=entry.solo,
+                        destination=entry.destination and entry.destination.id}
+                end
                 repaint(false)
             end
         end)
@@ -570,7 +577,7 @@ end
 repaint=function(force)
     if not panel or not panel:IsShown() or not enabled() then return end
     local f=panel
-    local browse,cat,raid=knownBrowse()
+    local browse,cat,raid,categoryState=knownBrowse()
     local searching,failed=false,false
     if browse then
         local s,f=browse.searching,browse.searchFailed
@@ -580,6 +587,7 @@ repaint=function(force)
     local keepClass=f.classChoiceRole==role and class~="ALL"
     local key=(cat and tostring(cat) or "none")..":"..role..":"..class..":"..query..":"..tostring(inZone)..":"..tostring(keepClass)
     local mode=not browse and "Open Browse in WoW Group Finder."
+        or categoryState=="loading" and "Waiting for WoW to identify the current category."
         or not cat and "Select Dungeons or Raids in WoW Group Finder."
         or searching and "Waiting for WoW to finish searching."
         or failed and "WoW search failed. Use the native Refresh button."
@@ -594,15 +602,25 @@ repaint=function(force)
             or e.api~=C_LFGList or not supported() then
             e={owner=browse,category=cat,raid=raid,zone=inZone,api=C_LFGList,at=now,
                 data=finderEvidence(inZone,cat,raid)}
-            f.evidence=e
-            f.cacheKey,f.cache=nil,nil
+            local live,liveCat,liveRaid=knownBrowse()
+            if live~=browse or liveCat~=cat or liveRaid~=raid or e.api~=C_LFGList
+                or not public(browse.searching) or browse.searching==true
+                or not public(browse.searchFailed) or browse.searchFailed==true then
+                mode="Waiting for WoW's current search."
+                f.evidence,f.cacheKey,f.cache=nil,nil,nil
+                f.refreshRetryAt=type(now)=="number" and now==now and now<math.huge and now+3 or nil
+            else
+                f.refreshRetryAt=nil
+                f.evidence=e
+                f.cacheKey,f.cache=nil,nil
+            end
         end
-        if f.cacheKey~=key or not f.cache then
+        if not mode and (f.cacheKey~=key or not f.cache) then
             rows,allowed,_,why,valid,totals,zoneUnavailable=filterEvidence(e.data,role,class,query,false,keepClass)
             class=valid or class
             if class=="ALL" then f.classChoiceRole=nil end
             f.cacheKey=key;f.cache={rows,allowed,why,totals,zoneUnavailable}
-        else
+        elseif not mode then
             local c=f.cache;rows,allowed,why,totals,zoneUnavailable=c[1],c[2],c[3],c[4],c[5]
         end
     else f.cacheKey,f.cache,f.evidence=nil,nil,nil end
@@ -637,8 +655,13 @@ repaint=function(force)
     rows=rows or {}
     f.offset=math.min(f.offset,math.max(1,#rows-#f.rows+1))
     local selected
-    for _,entry in ipairs(rows) do if entry.id==f.selected then selected=entry;break end end
-    if not selected then f.selected=nil end
+    local identity=f.selectedIdentity
+    for _,entry in ipairs(rows) do
+        if identity and entry.id==f.selected and entry.id==identity.id and entry.name==identity.name
+            and entry.category==identity.category and entry.solo==identity.solo
+            and (entry.destination and entry.destination.id)==identity.destination then selected=entry;break end
+    end
+    if not selected then f.selected,f.selectedIdentity=nil,nil end
     for i,b in ipairs(f.rows) do
         local entry=rows[i+f.offset-1]
         b.entry=entry
@@ -664,13 +687,15 @@ end
 
 local function observe(force)
     if not enabled() then return end
-    local browse,category=knownBrowse()
+    local browse,category,raid,categoryState=knownBrowse()
     if not browse then
         if panel then
             local lostBrowse=panel.wasNative~=nil
-            panel.wasNative,panel.dismissed,panel.observedCategory=nil,nil,nil
+            panel.wasNative,panel.dismissed,panel.observedCategory,panel.categoryState,panel.hadSupported=nil,nil,nil,nil,nil
             if lostBrowse then
-                panel.offset,panel.selected,panel.cache,panel.cacheKey,panel.evidence=1,nil,nil,nil,nil
+                panel.offset,panel.selected,panel.selectedIdentity,panel.cache,panel.cacheKey,panel.evidence,panel.refreshRetryAt=1,nil,nil,nil,nil,nil,nil
+                panel.ready.entry=nil;panel.ready:SetEnabled(false)
+                for _,row in ipairs(panel.rows) do row.entry=nil;row:Hide() end
             end
             if not panel.manual then panel:Hide() elseif force or lostBrowse then repaint(true) end
         end
@@ -681,21 +706,36 @@ local function observe(force)
         panel=makePanel();layoutNear(panel,LFGParentFrame)
     end
     local f=panel
-    local changed=f.observedCategory~=category or f.wasNative~=browse
+    local changed=f.observedCategory~=category or f.wasNative~=browse or f.categoryState~=categoryState
+    if f.wasNative~=browse or categoryState=="unsupported" then f.hadSupported=nil end
+    if category then f.hadSupported=true end
     local searching,failed=browse.searching,browse.searchFailed
     local state=not public(searching) and "pending" or searching==true and "pending"
         or not public(failed) and "failed" or failed==true and "failed" or "readable"
     local stateChanged=f.nativeState~=state
     f.nativeState=state
     if changed then
-        f.offset,f.selected,f.cache,f.cacheKey,f.evidence=1,nil,nil,nil,nil
+        f.offset,f.selected,f.selectedIdentity,f.cache,f.cacheKey,f.evidence,f.refreshRetryAt=1,nil,nil,nil,nil,nil,nil
     end
-    f.wasNative,f.observedCategory=browse,category
-    if category and not f.dismissed or f.manual then
+    f.wasNative,f.observedCategory,f.categoryState=browse,category,categoryState
+    -- A known Browse session can briefly lose its category ID/name while
+    -- Dungeons switches to Raids. Keep the filter shell and choices open,
+    -- but never keep the old results or their actions during the gap.
+    if (category or categoryState=="loading" and f.hadSupported) and not f.dismissed or f.manual then
         local shown=f:IsShown()
         if not shown then f:Show() end
-        if force or changed or stateChanged or not shown then repaint(true) end
-    else f:Hide() end
+        -- The existing three-second expiry used by repaint must also
+        -- work when the native result packet settles without an event.
+        -- No result read on a closed, dismissed, loading or failed view.
+        local e=f.evidence
+        local now=call(GetTime)
+        local expired=category and state=="readable" and type(now)=="number" and now==now and now<math.huge
+            and (not f.refreshRetryAt or now>=f.refreshRetryAt)
+            and (not e or e.api~=C_LFGList or type(e.at)~="number" or now<e.at or now-e.at>=3)
+        if force or changed or stateChanged or not shown or expired then repaint(true) end
+    else
+        if f:IsShown() then repaint(true);f:Hide() end
+    end
 end
 local enableHint="Select Enable LFG Filters in NQT Settings under General."
 function AT.OpenDungeonFinderTools()
@@ -717,8 +757,8 @@ function AT.RefreshDungeonFinderTools()
             f.paused=true
             f:Hide()
             -- Retain choices only. A listing ID can be reused by a new search.
-            f.offset,f.selected,f.cache,f.cacheKey,f.evidence=1,nil,nil,nil,nil
-            f.manual,f.wasNative,f.observedCategory,f.dismissed,f.nativeState=nil,nil,nil,nil,nil
+            f.offset,f.selected,f.selectedIdentity,f.cache,f.cacheKey,f.evidence,f.refreshRetryAt=1,nil,nil,nil,nil,nil,nil
+            f.manual,f.wasNative,f.observedCategory,f.dismissed,f.nativeState,f.categoryState,f.hadSupported=nil,nil,nil,nil,nil,nil,nil
             f.ready.entry=nil;f.ready:SetEnabled(false)
             for _,row in ipairs(f.rows) do row.entry=nil;row:Hide() end
             for _,button in ipairs({f.role,f.class}) do
