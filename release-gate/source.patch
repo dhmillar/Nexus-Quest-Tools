@@ -1,3 +1,60 @@
+diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -21237,6 +21237,42 @@
+     if s.awaitingClass and AT.ReadLevelGuideClassIdentity() then return true end
+     return s.localStarterUnreadable and levelGuideReadableStarts(safe(Q and Q.GetQuestsOnMap,s.currentMap))
+ end
++-- Race and class eligibility can arrive well after the bounded POI probes
++-- expire. Keep only a lightweight profile read on the visible unresolved
++-- forecast, not a repeating catalog or quest-map scan.
++function AT.RefreshLateLevelingProfile(self,s,raw,probe)
++    local c=probe.cold
++    if not c or c.delay or not (s.awaitingRace or s.awaitingClass) then return end
++    local p=c.profile
++    if not p or p.snapshot~=s then
++        p={snapshot=s,delay=4,attempts=0};c.profile=p
++    end
++    if p.attempts>=3 then return end
++    p.delay=p.delay-1
++    if p.delay>0 then return end
++    p.delay=4
++    local scope=levelGuideColdInput(self,s,raw)
++    if not scope then return end
++    local stamp=s.levelingOfferIdentity
++    local race,class=AT.ReadLevelGuideRaceIdentity(),AT.ReadLevelGuideClassIdentity()
++    if (stamp.race and race~=stamp.race) or (stamp.class and class~=stamp.class)
++        or (p.race and race~=p.race) or (p.class and class~=p.class)
++        or not (s.awaitingRace and race or s.awaitingClass and class) then return end
++    p.race,p.class=race,class
++    p.attempts=p.attempts+1
++    -- The new profile is a wake hint, never eligibility on its own.
++    -- Require a fresh census for the same character, chart and tab,
++    -- and prove both identity fields agree during that census.
++    local function accept(result)
++        local actual=result.levelingOfferIdentity
++        return self.result==s and not self:HasQueuedGuideCensus()
++            and levelGuideColdInput(self,s,raw)==scope
++            and actual and actual.race==race and actual.class==class
++            and AT.ReadLevelGuideRaceIdentity()==race and AT.ReadLevelGuideClassIdentity()==class
++            and not (race and result.awaitingRace or class and result.awaitingClass)
++    end
++    return self:RefreshJourneyEvidence(s.level,stamp,accept)
++end
+ -- A stationary chart's arrival window can be long exhausted when a
+ -- genuine level-up lands before the new level's native starter markers.
+ -- Reuse the existing visible forecast tick; no extra timer or map scan.
+@@ -21714,6 +21750,10 @@
+         changed=reconsiderColdLeveling(snap,probe)
+     end
+     if not changed and not watch and not probe.unlock then
++        if probe.left==0 and AT.RefreshLateLevelingProfile(self,snap,raw,probe) then
++            render()
++            return true
++        end
+         levelRefresh=AT.PeekColdLevelingHistory(self,snap,raw,probe)
+             or probe.left==0 and AT.PeekEnabledLevelingStocks(self,snap,raw,probe)
+             or probe.left==0 and AT.PeekLevelingCatalogHistory(self,snap,raw,probe)
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -5,98 +62,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2205
-+## Version: 1.5.2206
+-## Version: 1.5.2206
++## Version: 1.5.2207
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Route.lua b/NQT/Route.lua
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -3544,7 +3544,7 @@
- end
- 
- local function minimapProjectionMatches(p)
--    if not (p and p.minimapAt and Minimap) then return false end
-+    if not (p and p.minimapAt and Minimap and frame and rawequal(frame.nqtHost,Minimap)) then return false end
-     local w,h=call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap)
-     local scale,xLimit,yLimit,mask=minimapBounds(w,h,viewYards())
-     return scale~=nil and scale==p.minimapScale and xLimit==p.xLimit and yLimit==p.yLimit and mask==p.minimapMask
-@@ -3961,6 +3961,8 @@
-     local kind=call(host.GetObjectType,host)
-     if not (ordinary(kind) and kind=="Minimap" and call(host.IsForbidden,host)==false
-         and call(InCombatLockdown)==false) then return end
-+    if type(host.CanBeAccessedInContext)=="function" and call(host.CanBeAccessedInContext,host)~=true
-+        or type(host.IsAnchoringRestricted)=="function" and call(host.IsAnchoringRestricted,host)~=false then return end
-     local level=call(host.GetFrameLevel,host)
-     if not finite(level) then return end
-     frame.nqtHost=nil
-@@ -4114,6 +4116,18 @@
-         setIndoorPinReceipt(nil)
-         setVehiclePinReceipt(nil)
-         hide(); return
-+    end
-+    -- The native minimap can be recreated without a route target changing.
-+    -- Existing line and meter parents belong to the old host, even when
-+    -- the replacement has the same dimensions, zoom and rotation.
-+    if not rawequal(frame.nqtHost,Minimap) then
-+        hide()
-+        if meter then call(meter.Hide,meter) end
-+        if painted then painted.minimapAt=nil end
-+        -- Reuse the existing guarded native reparent operation for all
-+        -- route kinds. On a restricted/partial host, leave our art hidden
-+        -- and continue the independently checked world route.
-+        call(swNotice.bind,Minimap)
-     end
-     local source=AT.GetWalkingNavigationID or AT.GetQuestNavigationID or AT.GetFocusedQuestID
-     local quest,origin=call(source)
-@@ -4301,9 +4315,11 @@
-     end
-     taskArrivalAt=nil
-     if arrival and (arrival.quest~=d.quest or arrival.map~=d.origin.map) then arrival=nil end
--    local width,height=call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap)
-     local minimapScale,xLimit,yLimit,minimapMask
--    if d.minimapProjection then minimapScale,xLimit,yLimit,minimapMask=minimapBounds(width,height,viewYards(d.path and d.path.sw71542)) end
-+    if d.minimapProjection and rawequal(frame.nqtHost,Minimap) then
-+        local width,height=call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap)
-+        minimapScale,xLimit,yLimit,minimapMask=minimapBounds(width,height,viewYards(d.path and d.path.sw71542))
-+    end
-     -- No verified route means no geometry.
-     if not d.path then
-         worldRetread=nil
-@@ -4336,10 +4352,13 @@
-         hide()
-         return
-     end
--    if d.path.sw71542 and not rawequal(frame.nqtHost,Minimap) then
-+    if not rawequal(frame.nqtHost,Minimap) then
-+        -- A route is independent of the minimap that displays it. If the
-+        -- host changed during the full read, keep world-map progression
-+        -- but never paint onto a retired native frame.
-         hide()
--        if meter then meter:Hide() end
--        if call(swNotice.bind,Minimap)~=true then minimapScale=nil end
-+        if meter then call(meter.Hide,meter) end
-+        minimapScale=nil
-     end
-     local count,routeWait=walk(d,minimapScale,xLimit,yLimit,minimapMask)
-     if routeWait=="projection" then
-@@ -4555,7 +4574,7 @@
-         if frame then frame:SetAlpha(mute and 0 or 1) end
-         if meter then meter:SetAlpha(mute and 0 or 1) end
-     end
--    if meter and frame and currentPath and currentPath.sw71542 and not rawequal(frame.nqtHost,Minimap) then call(meter.Hide,meter)
-+    if meter and frame and not rawequal(frame.nqtHost,Minimap) then call(meter.Hide,meter)
-     else pcall(drawMeter,yards,estimated,direct,nearUnverified,blockedUnverified) end
-     pcall(updateStockQuestArrow)
-     -- Share one same-pulse visibility read. Only terminal idle consumers
-@@ -4720,7 +4739,8 @@
-     local accepted=p and p.shortProven
-     if p then p.shortPending,p.shortProven=nil,nil end
-     if not (p and p.minimapAt and p.minimapData and trimSegment and finite(now) and finite(lastRefreshAt)
--        and now>=lastRefreshAt and now-lastRefreshAt<refreshPeriod-.001 and call(frame.IsShown,frame)~=false) then return false end
-+        and now>=lastRefreshAt and now-lastRefreshAt<refreshPeriod-.001 and call(frame.IsShown,frame)~=false
-+        and rawequal(frame.nqtHost,Minimap)) then return false end
-     local cached=p.minimapData
-     if cached.path.sw71542 or cached.path.explicit71427 then return false end -- keep the ordinary full-refresh cadence
-     local paintedX,paintedY=p.bodyX or p.cornerX,p.bodyY or p.cornerY
