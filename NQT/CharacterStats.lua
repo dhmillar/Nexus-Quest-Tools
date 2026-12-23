@@ -2035,24 +2035,40 @@ end
 
 local function settleWeaponLoad(itemID,ok)
     local retry=UI.weaponLoad
-    if not (retry and number(itemID)==retry.pending.id and plain(ok) and ok==true) then return end
-    clearWeaponLoad()
-    if UI.refreshing or not showEquippedSkills() or combatState()~=false then return end
+    if not (retry and number(itemID) and plain(ok) and ok==true) then return end
+    local matches,remaining={},{}
+    for _,pending in ipairs(retry.pending) do
+        local to=pending.id==itemID and matches or remaining
+        to[#to+1]=pending
+    end
+    if #matches==0 then return end
+    if UI.refreshing or not showEquippedSkills() or combatState()~=false then clearWeaponLoad();return end
     local p,ch,paper,pane=exactProjection()
     if not (p and visible(p) and visible(ch) and visible(paper) and visible(pane)
         and UI.owner==retry.owner and UI.guid==retry.guid
-        and UI.groups==retry.groups and field(pane,"elementData")==retry.raw) then return end
-    local proof=call(AT.ResolveCharacterEquippedWeaponSkill,retry.pending)
-    if type(proof)~="table" or field(proof,"slot")~=retry.pending.slot then return end
+        and UI.groups==retry.groups and field(pane,"elementData")==retry.raw) then clearWeaponLoad();return end
+    -- Consume each matching item-ready receipt exactly once. Other cold
+    -- slots may settle later and their receipts remain independently live.
+    retry.pending=remaining
+    if #remaining==0 then clearWeaponLoad() end
+    local proved={}
+    for _,pending in ipairs(matches) do
+        local proof=call(AT.ResolveCharacterEquippedWeaponSkill,pending)
+        if type(proof)=="table" and field(proof,"slot")==pending.slot then
+            proved[#proved+1]=proof
+        end
+    end
+    if #proved==0 then return end
     local section=UI.groups[retry.position]
     if section and section.key==equippedSkillSection then
         for _,row in ipairs(section.rows) do UI.index[row.key]=nil end
         UI.live=UI.live-#section.rows
         table.remove(UI.groups,retry.position)
     end
-    -- This is our same projection, with one freshly verified skill; do not
-    -- call native stat formatters or reread the other equipped slots.
-    retry.data[#retry.data+1]=proof
+    -- This is our same projection, with only the freshly verified
+    -- matching slots; do not call native stat formatters or reread an
+    -- unrelated equipped slot. Re-label equal skills as a pair.
+    for _,proof in ipairs(proved) do retry.data[#retry.data+1]=proof end
     UI.live=UI.live+insertWeaponSkills(UI.groups,UI.index,retry.position,retry.after,retry.data)
     invalidate();repaint()
 end

@@ -699,7 +699,16 @@ local function eligible(token,link,iLevel,id,exactItem)
 end
 local function weaponInstant(ok,...)
     if not ok then return end
-    if select("#",...)==0 then return nil,nil,nil,nil,nil,nil,nil,true end
+    local count=select("#",...)
+    local absent=count<=7
+    for i=1,count do
+        local v=select(i,...)
+        if not plain(v) or v~=nil then absent=false;break end
+    end
+    -- A successful no-value or explicit nil packet is a pending read,
+    -- not a negative type result. Opaque, partial, or contradictory
+    -- metadata is not a receipt.
+    if absent then return nil,nil,nil,nil,nil,nil,nil,true end
     local a,b,c,d,e,f,g=...
     return own(a),own(b),own(c),own(d),own(e),own(f),own(g)
 end
@@ -741,7 +750,7 @@ function AT.GetCharacterEquippedWeaponSkills()
     local out={}
     local supported,_,build=knownRules(equippedWeaponSkillBuilds)
     if not supported then return out end
-    local memo,receipt={},nil
+    local memo,receipts={},{}
     for _,slot in ipairs(equippedWeaponSlots) do
         local native=safe(GetInventorySlotInfo,slot[2])
         if native==nil or native==slot[1] then
@@ -751,13 +760,14 @@ function AT.GetCharacterEquippedWeaponSkills()
                 local known,pending=weaponSkill(slot[2],link,id,memo,build==71542 and native==slot[1])
                 if known then out[#out+1]={slot=slot[1],label=known.label,rank=known.rank}
                 elseif pending and retryableWeaponLink(link) then
-                    -- Two unresolved slots are not this one-item retry.
-                    receipt=receipt==nil and {slot=slot[1],id=id,link=link} or false
+                    -- At most the three exact equipped slots; equal base
+                    -- IDs still carry their own slot and full item link.
+                    receipts[#receipts+1]={slot=slot[1],id=id,link=link}
                 end
             end
         end
     end
-    return out,receipt
+    return out,#receipts>0 and receipts or nil
 end
 function AT.ResolveCharacterEquippedWeaponSkill(receipt)
     local slotID,id,wanted=field(receipt,"slot"),field(receipt,"id"),field(receipt,"link")
