@@ -1,55 +1,111 @@
-diff --git a/NQT/FlightCountdown.lua b/NQT/FlightCountdown.lua
---- a/NQT/FlightCountdown.lua
-+++ b/NQT/FlightCountdown.lua
-@@ -511,6 +511,11 @@
- end
- 
- local coldBoard
-+local function rememberOpening(map,origin,slot,name)
-+    coldBoard={map=map,api=C_TaxiMap,reader=C_TaxiMap.GetAllTaxiNodes,character=NQT.char,
-+        side=faction(),at=clock(),view=TaxiFrame,settings=NQT.db,
-+        master=origin,masterSlot=slot,masterName=name}
-+end
- local function snapshot(opening,expected)
-     coldBoard=nil
-     -- An incomplete refresh cannot prove a slot belongs to the old board.
-@@ -523,8 +528,7 @@
-     if expected and expected.map~=map then return end
-     local list = safe(C_TaxiMap.GetAllTaxiNodes, map)
-     if opening and currentBuild and NQT.char and (list==nil or type(list)=="table" and next(list)==nil) then
--        coldBoard={map=map,api=C_TaxiMap,reader=C_TaxiMap.GetAllTaxiNodes,character=NQT.char,
--            side=faction(),at=clock(),view=TaxiFrame,settings=NQT.db}
-+        rememberOpening(map)
-         return
-     end
-     if type(list) ~= "table" then return end
-@@ -554,6 +558,13 @@
-         end
-     end
-     if not origin then return end
-+    if opening and currentBuild and NQT.char and next(list)==1 and next(list,1)==nil
-+        and slots[originSlot].ordinary and slots[originSlot].state==0
-+        and safe(TaxiNodeGetType,originSlot)=="CURRENT" and safe(TaxiNodeName,originSlot)==originName then
-+        rememberOpening(map,origin,originSlot,originName)
-+        return
+diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -3909,6 +3909,15 @@
+     local side=faction=="Alliance" and 1 or faction=="Horde" and 2 or -1
+     local pickupOwner,pickupGUID=AT.char,side>0 and level==reported and safe(UnitGUID,"player")
+     local fieldPoints={}
++    -- An arrival can supply a valid level before the faction or player ID.
++    -- Remember only the known fields, never a substitute offer identity.
++    if not playerLevel and type(pickupOwner)=="table"
++        and not (validName(pickupGUID) and pickupGUID:match("^Player%-%d+%-%x+$")) then
++        local guid=pickupGUID
++        if side<0 then guid=safe(UnitGUID,"player") end
++        fieldPoints.awaitingPlayer={coldOwner=pickupOwner,coldFaction=validName(faction) and faction or nil,
++            coldGUID=validName(guid) and guid:match("^Player%-%d+%-%x+$") and guid or nil,race=race,class=class}
 +    end
-+    if expected and expected.masterSlot and (originSlot~=expected.masterSlot or originName~=expected.masterName) then return end
-     local exactProfiles = not duplicateNode and observedProfiles(faction(), origin)
-     local pooledBuild = safe(GetBuildInfo)=="1.60.1" and NQT.ForeverTaxiPooled
-         and NQT.ForeverTaxiPooled[build]
-@@ -611,10 +622,11 @@
- end
- 
- -- The secure post-hook may run after the taxi map has closed. Only a
---- previously empty opening may take this one extra read, while still open.
-+-- board opened without destinations may take this extra read, while open.
- -- The countdown independently reconstructs the actual directed itinerary.
- local function sameLateBoard(c,p)
-     return currentBuild and c.side and faction()==c.side and c.map==p.map
-+        and c.masterSlot==p.masterSlot and c.masterName==p.masterName and (not c.master or c.master==p.from)
-         and rawequal(c.character,NQT.char) and rawequal(c.api,C_TaxiMap)
-         and rawequal(c.reader,C_TaxiMap.GetAllTaxiNodes) and rawequal(c.view,TaxiFrame)
-         and rawequal(c.settings,NQT.db) and safe(p.valid)==true
+     local projectedOwner
+     if type(pickupOwner)=="table" and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$")
+         and positive(race) and positive(class) and level==reported and level<60 and safe(IsInInstance)==false then
+@@ -5200,7 +5209,8 @@
+                 -- quests. Only a real held quest or live starting POI wins.
+                 local plausible=plausibleQuest(q,d and d[9])
+                 local repeatHeld=isDone==true and h~=nil and AT.IsLevelGuideActiveRepeat(q)
+-                local canConsider=factionOkay and raceOkay and eligible and level>=minLevel
++                -- A map marker alone cannot establish the current player.
++                local canConsider=(not fieldPoints.awaitingPlayer or h) and factionOkay and raceOkay and eligible and level>=minLevel
+                 if canConsider and not h and classMask and not class and isDone~=true and (liveStart or plausible) then
+                     awaitingClass=level==reported or awaitingClass
+                 end
+@@ -6421,6 +6431,7 @@
+     end)
+     return {level=level,size=size,places=places,currentMap=currentMap,currentPlaceID=currentArea and currentArea.id,
+         rawPlayerMap=rawCurrent,currentPlaceName=currentArea and currentArea.name,
++        awaitingPlayer=fieldPoints.awaitingPlayer,
+         dalaranContactChart=projectedOwner and currentArea and currentArea.kind=="zone"
+             and currentMap==rawCurrent and zones[1421] and zones[1421].dalaranContactChart or nil,
+         levelingLocalExclusions=currentArea and currentArea.levelingLocalExclusions,
+@@ -19344,6 +19355,7 @@
+         or w.size==1 and "Solo" or (w.size.." players"))
+     w.sectionNav:Paint(journey and (ranking and "rank" or "leveling") or w.mode)
+     local levelText=not positive(result.level) and "Level unavailable" or ("Level %d"):format(result.level)
++    if journey and result.awaitingPlayer then levelText=levelText.."   /   Waiting for player details" end
+     local section=journey and (ranking and "Top 10 Zones" or "Leveling")
+         or questSearch and "Quest Search" or w.mode=="dungeons" and "Dungeons" or "Zone details"
+     w.headerSub:SetText(questSearch and levelText or section.."   /   "..levelText)
+@@ -21542,26 +21554,46 @@
+         and view and view:IsShown() and view.areaPicker and view.areaPicker:IsShown()
+         and (view.areaMode=="leveling" or view.areaMode=="topZones")) then return end
+     local live=AT.GetLiveLevelGuideLevel()
+-    if not live or live==s.level then return end
+-    if s.contextMissing=="level" and not s.level then
++    local pending=s.awaitingPlayer
++    if not live or live==s.level and not pending then return end
++    if pending or s.contextMissing=="level" and not s.level then
+         -- A cold snapshot has no normal level/offer stamp. On the existing
+         -- visible tick only, recover once after the native identity is
+         -- coherent. Don't treat a tab opening, fallback value, or raw map
+         -- browse as evidence of the player's level.
+-        if self.levelingColdAttempt==s or type(s.coldOwner)~="table" or s.coldOwner~=AT.char
++        local cold=pending or s
++        if self.levelingColdAttempt==s or type(cold.coldOwner)~="table" or cold.coldOwner~=AT.char
+             or not (view.GetLevelingColdScope and view:GetLevelingColdScope())
+             or safe(UnitOnTaxi,"player")~=false then return end
+         local guid,faction=safe(UnitGUID,"player"),safe(UnitFactionGroup,"player")
+         local raw=safe(M and M.GetBestMapForUnit,"player")
+         if not (validName(guid) and guid:match("^Player%-%d+%-%x+$")
+             and (faction=="Alliance" or faction=="Horde") and positive(raw) and raw%1==0) then return end
+-        if (s.coldGUID and s.coldGUID~=guid) or (s.coldFaction and s.coldFaction~=faction)
+-            or (s.coldMap and s.coldMap~=raw) then
++        local scope
++        if pending then
++            scope=view.GetLevelingPassiveUnlockTabScope and view:GetLevelingPassiveUnlockTabScope()
++            if not scope or safe(IsInInstance)~=false or not positive(s.rawPlayerMap) then return end
++            if pending.race and not AT.ReadLevelGuideRaceIdentity()
++                or pending.class and not AT.ReadLevelGuideClassIdentity() then return end
++        end
++        if (cold.coldGUID and cold.coldGUID~=guid) or (cold.coldFaction and cold.coldFaction~=faction)
++            or (cold.coldMap and cold.coldMap~=raw) or pending and (s.rawPlayerMap~=raw
++            or pending.race and pending.race~=AT.ReadLevelGuideRaceIdentity()
++            or pending.class and pending.class~=AT.ReadLevelGuideClassIdentity()) then
+             self.levelingColdAttempt=s
+             return -- changed context is owned by the normal native event
+         end
+         self.levelingColdAttempt=s
+-        if self:RefreshJourneyEvidence(live,{owner=AT.char,guid=guid,faction=faction,rawMapID=raw}) then
++        local function unchanged(result)
++            local stamp=result.levelingOfferIdentity
++            return self.result==s and not self:HasQueuedGuideCensus() and not result.awaitingPlayer
++                and cold.coldOwner==AT.char and view==self.batchView and scope==view:GetLevelingPassiveUnlockTabScope()
++                and safe(UnitOnTaxi,"player")==false and safe(IsInInstance)==false
++                and (not pending.race or stamp.race==pending.race and AT.ReadLevelGuideRaceIdentity()==pending.race)
++                and (not pending.class or stamp.class==pending.class and AT.ReadLevelGuideClassIdentity()==pending.class)
++        end
++        if self:RefreshJourneyEvidence(live,{owner=AT.char,guid=guid,faction=faction,rawMapID=raw},
++            pending and unchanged or nil) then
+             self.levelingColdAttempt=nil
+             render()
+             return true
+@@ -21614,6 +21646,9 @@
+             or not zone and field(mapInfo(raw),"mapType")==4 and snap.currentPlaceID
+                 and snap.currentPlaceID:match("^zone:")
+     end
++    -- Reserve the arrival checks for this player. The local markers
++    -- can settle a tick after the identity, even on a stable chart.
++    if not changed and snap.awaitingPlayer then return end
+     if not changed and positive(raw) then AT.RearmLevelingTaxiArrival(self,snap,raw,probe) end
+     if not changed and probe.left==0 and watch and probe.unlock and probe.unlock.level~=snap.level then
+         AT.CarryLevelingPaidUnlockAtLevel(self,snap,probe,watch)
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -57,53 +113,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2201
-+## Version: 1.5.2202
+-## Version: 1.5.2202
++## Version: 1.5.2203
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Transit.lua b/NQT/Transit.lua
---- a/NQT/Transit.lua
-+++ b/NQT/Transit.lua
-@@ -480,6 +480,18 @@
-                         terminalEpoch=not scoped and num(epoch) and epoch or nil,openScope=scoped or nil,
-                         swReaders=stormwindSamples and not scoped and result.id==2 and result.map==1415
-                             and buildEpoch()=="71542" and safe(stormwindBoardReaders) or nil}
-+                    -- A single matching continent master has no destination yet.
-+                    -- Keep its identity separate from the empty-parent retry.
-+                    if num(openedAt) and city and manualBoardOpening.swReaders and result.isStop
-+                        and next(result.rows)==1 and next(result.rows,1)==nil
-+                        and field(result.rows[1],"slotIndex")==city.slot
-+                        and safe(sameTaxiPose,city.point,result.current,world,X,Y) then
-+                        local owner=safe(AT.GetSignedOverviewPinEpoch)
-+                        if owner and num(epoch) and epoch>0 and owner.epoch==epoch and rawequal(owner.owner,AT.char) then
-+                            manualBoardOpening.master=city
-+                            manualBoardOpening.pinOwner=owner
-+                        end
-+                    end
-                     if city and emptyParent and result.map==1453 and not scoped and world==0 and num(epoch) then
-                         local owner=safe(AT.GetSignedOverviewPinEpoch)
-                         if owner and owner.epoch==epoch and epoch>0 and rawequal(owner.owner,AT.char) then
-@@ -3659,7 +3671,13 @@
-     local G,H=contains(goal)
-     local L,M=contains(choice.land)
-     if G~=gx or H~=gy or L~=lx or M~=ly or not current() or record(land)~=expected then return end
--    if initial then
-+    -- A master-only opening may settle the countdown only while both
-+    -- projections still agree. Never change the ordinary landing cue.
-+    local master=receipt.master
-+    if initial or master and board.city and rawequal(owner,receipt.pinOwner)
-+        and board.city.slot==master.slot and snapshot.slots[board.id]==master.slot
-+        and safe(sameTaxiPose,master.point,board.city.point,receipt.world,receipt.bodyX,receipt.bodyY)
-+        and safe(sameTaxiPose,master.point,snapshot.current,receipt.world,receipt.bodyX,receipt.bodyY) then
-         -- This receipt can refresh only the exact independently read slot.
-         -- A subsequent negative cue, even on the same screen, revokes it.
-         local proof=receipt.flight
-@@ -3681,6 +3699,7 @@
-                     and num(sample.seconds) and field(sample.row,"seconds")==sample.seconds
-             end
-             proof={map=board.map,from=board.id,to=land,slot=snapshot.slots[land],chain=expected,
-+                masterSlot=master and master.slot,masterName=master and master.point.name,
-                 sample=sample.row,valid=valid}
-             receipt.flight=proof
-             safe(AT.SettleLateFlightBoard,proof)

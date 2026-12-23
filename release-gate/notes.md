@@ -1,1 +1,1 @@
-Preserve a positively confirmed flight destination and transfer after a departure-only taxi board snapshot. Retain existing measured-duration estimates and owner, slot, time and arrival safeguards. No new flight-duration data or client test.
+Recover automatic leveling recommendations when faction or player identity is delayed and becomes valid without a level or chart change. Preserve manual selections, prerequisite and completion checks, and explicit recorded versus live offer evidence. No client test.
