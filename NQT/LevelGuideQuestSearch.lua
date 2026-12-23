@@ -2623,6 +2623,20 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             local scene=currentFilterScene(self)
             if scene then shown.compact={scene=scene,rows=picks} end
         end
+        -- A broad filter already counted every match when these exact
+        -- page rows were rendered. Preserve only that page's membership
+        -- and aggregate, not thousands of hidden catalog IDs. A selected
+        -- chain can later confirm a newly complete row on this page.
+        if shown and not shown.compact and not self.paidFilterStats and complete
+            and total>0 and #picks>0 and earned and earned.total==total and earned.completed==completed
+            and progress and progress.owner==self.owner and progress.guid==self.character
+            and progress.typedOpenLog==true and progress.historyAvailable==true then
+            local scene=currentFilterScene(self)
+            if scene then
+                shown.broad={scene=scene,rows=picks,offset=self.resultOffset,limit=self.resultCap,
+                    total=total,count=completed,confirmed={}}
+            end
+        end
         -- The visible filter, not the catalogue, is the receipt. Every
         -- match must have been both sampled by Search and drawn here.
         local total=self.resultTotal
@@ -3188,7 +3202,65 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         local answer=invoke(fn,id)
         return payload(answer,"boolean") and answer==false
     end
+    function pane:RefreshVisibleBroadMapCompletion(shown)
+        local c=shown and shown.broad
+        local progress=self.treeXPSnapshot
+        local scene=currentFilterScene(self)
+        if not (c and scene and self.leftMode=="map" and not self.paidFilterStats and absolute(catalogStats)
+            and self.resultOffset==c.offset and self.resultCap==c.limit and self.resultTotal==c.total
+            and shown.query==trim(search:GetText() or "") and shown.zone==self.zone
+            and self.tree and self.treeQuest==self.selected and self.treeRevision==self.progressRevision
+            and progress and progress.typedOpenLog and progress.historyAvailable==true
+            and progress.owner==self.owner and progress.guid==self.character and progress~=c.last
+            and scene.owner==c.scene.owner and scene.guid==c.scene.guid and scene.faction==c.scene.faction
+            and scene.level==c.scene.level and scene.rawMapID==c.scene.rawMapID
+            and shown.earned and shown.earned.total==c.total and shown.earned.completed==c.count) then return end
+        -- The previous page is still the exact source of this header.
+        -- Other chain branches may not be in that filter: ignore them.
+        local pending={}
+        local api=C_QuestLog
+        for i,row in ipairs(c.rows) do
+            if not (rows[i] and rows[i].quest==row) then return end
+            local node=self.tree.rows[self.tree.index[row.id]]
+            if row.source=="catalog" and not row.completed and not row.currentPaidRepeat and not c.confirmed[row.id]
+                and node and node.id==row.id and node.title==row.title and node.state=="completed"
+                and (progress.completed[row.id]==true or progress.status[row.id]=="completed")
+                and not progress.logged[row.id]
+                and not (tab(progress.hiddenLogged) and progress.hiddenLogged[row.id])
+                and api and explicitFalse(api.IsOnQuest,row.id) and explicitFalse(api.IsFailed,row.id)
+                and invoke(api.IsQuestFlaggedCompleted,row.id)==true and explicitFalse(api.IsRepeatableQuest,row.id)
+                and (not api.IsQuestReplayable or explicitFalse(api.IsQuestReplayable,row.id)) then
+                -- A direct selected-chain read can already know the
+                -- native flag without a bulk entry. Preserve that exact
+                -- one-time receipt so returning to Search cannot roll
+                -- the observed completion back.
+                if progress.completed[row.id]==true
+                    or invoke(AT.ConfirmVisibleQuestSearchCompletion,row.id,row.title,progress,true,true)==true then
+                    pending[#pending+1]=row.id
+                end
+            end
+        end
+        c.last=progress
+        if #pending==0 or c.count+#pending>c.total or self.shownRewardFilter~=shown or api~=C_QuestLog
+            or currentFilterScene(self)~=scene then return end
+        local earned={}
+        for k,v in pairs(shown.earned) do earned[k]=v end
+        for _,id in ipairs(pending) do c.confirmed[id]=true end
+        c.count=c.count+#pending
+        -- One-time history confirms completion only. Do not claim an
+        -- earned payment or apply a hidden chain's future reward total.
+        earned.completed=c.count
+        self:PaintFilterStats(c.total,c.count,true,earned,nil)
+        self.shownRewardFilter.broad=c
+        if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(catalogStats) then
+            tip(catalogStats,"Current quest filter",self.resultXPFootnote)
+        end
+    end
     function pane:RefreshMapCompletion()
+        if self.shownRewardFilter and self.shownRewardFilter.broad then
+            self:RefreshVisibleBroadMapCompletion(self.shownRewardFilter)
+            return
+        end
         -- No hidden list refresh or second census. The selected chain must
         -- independently cover every drawn ID in this exact filter.
         local shown=self.shownRewardFilter
@@ -3626,7 +3698,8 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     theme.wheel(left,function(_,d) pane:StepResults(d>0 and -1 or 1) end)
     theme.wheel(right,function(_,d) pane:StepTree(d>0 and -1 or 1,1) end)
     theme.wheel(zoneMenu,function(_,d) pane:StepZones(d>0 and -1 or 1) end)
-    -- Only an already visible, previously held catalog row is eligible.
+    -- Only an already visible held row or the existing focused catalog
+    -- candidates can supply precise new native evidence.
     -- Rotate through result/chain cards at most once per 1.25 seconds;
     -- no full log/history query unless its exact new native phase differs.
     pane:SetScript("OnUpdate",function(self,dt)
@@ -3685,7 +3758,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         if rejected then for id in pairs(rejected) do if idOf(id) then rejectedCount=rejectedCount+1 end end end
         if phase and phase~=candidate.phase and rejectedCount<64 and not (rejected and rejected[candidate.id]==phase)
             and self.owner==AT.char and self.character==s(invoke(UnitGUID,"player")) then
-            if phase=="completed" and invoke(AT.ConfirmVisibleQuestSearchCompletion,candidate.id,candidate.title,candidate.snapshot)~=true then return end
+            if phase=="completed" and invoke(AT.ConfirmVisibleQuestSearchCompletion,candidate.id,candidate.title,candidate.snapshot,candidate.acquire)~=true then return end
             self:InvalidateProgress()
             self:Refresh(self.owner,self.character,self.guideXPSource)
             -- A fresh bounded census still owns the actual displayed

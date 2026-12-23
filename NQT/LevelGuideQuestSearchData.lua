@@ -2009,7 +2009,7 @@ end
 -- One visible held row can prove a changed phase before the stock quest
 -- log emits its update. Never turn unreadable/secret responses into a
 -- recovery. This is a read-only exact indexed witness, not a catalogue scan.
-function AT.ReadVisibleQuestSearchHeldPhase(q,title,snapshot,allowAcquire)
+function AT.ReadVisibleQuestSearchHeldPhase(q,title,snapshot,allowAcquire,acceptKnownCompletion)
     local owner,guid=AT.char,player()
     local oldHeld=field(field(snapshot,"logged"),q)
     local catalog=field(AT.ForeverLevelGuideQuests,q)
@@ -2017,30 +2017,42 @@ function AT.ReadVisibleQuestSearchHeldPhase(q,title,snapshot,allowAcquire)
         and plain(owner) and type(owner)=="table" and snapshot.owner==owner and snapshot.guid==guid and guid
         and not field(snapshot.hiddenLogged,q)
         and (oldHeld or allowAcquire==true
-            and field(snapshot.completed,q)~=true and field(snapshot.status,q)~="completed"
+            and field(snapshot.completed,q)~=true
+            and (field(snapshot.status,q)~="completed" or acceptKnownCompletion==true)
             and field(field(owner,"levelGuideTurnIns"),q)~=true)) then return end
     local api=C_QuestLog
     local indexReader,infoReader,heldReader=api and api.GetLogIndexForQuestID,api and api.GetInfo,api and api.IsOnQuest
     local failedReader,disabledReader,readyReader=api and api.IsFailed,api and api.IsQuestDisabledForSession,api and api.ReadyForTurnIn
     local held=call(heldReader,q)
-    -- A nil/zero index is useful only when it was actually returned by
-    -- the public native reader, not thrown, protected or contradicted.
-    -- Require an earlier exact visible hold and a current explicit departure.
-    if held==false and oldHeld and type(indexReader)=="function"
+    -- A focused, already visible unheld catalog row can also receive a
+    -- late one-time completion flag after the readable bulk packet. It
+    -- must still be unheld in a fully typed log, with an exact absent
+    -- native index. This is history evidence, not a turn-in reward.
+    local unheldCompletion=not oldHeld and allowAcquire==true
+        and snapshot.typedOpenLog==true and snapshot.historyAvailable==true
+    if held==false and (oldHeld or unheldCompletion) and type(indexReader)=="function"
         and (snapshot.typedOpenLog==true or field(snapshot.indexedSearchHeld,q)==title) then
         local priorTitle=field(snapshot.indexedSearchRows,q)
         if priorTitle and priorTitle~=title then return end
+        local flagReader,repeatReader,replayReader=api.IsQuestFlaggedCompleted,api.IsRepeatableQuest,api.IsQuestReplayable
+        -- For an unheld row do not ask for an index repeatedly when the
+        -- ordinary native one-time flag has not changed.
+        local flag
+        if unheldCompletion then
+            flag=call(flagReader,q)
+            if flag~=true or call(failedReader,q)~=false then return end
+        end
         local ok,index=pcall(indexReader,q)
         if not ok or not plain(index) or index~=nil and index~=0 then return end
-        local flagReader,repeatReader,replayReader=api.IsQuestFlaggedCompleted,api.IsRepeatableQuest,api.IsQuestReplayable
-        local flag=call(flagReader,q)
+        if oldHeld then flag=call(flagReader,q) end
         local phase
-        if flag==false then phase="not_completed"
+        if flag==false and oldHeld then phase="not_completed"
         elseif flag==true and call(repeatReader,q)==false
             and (not replayReader or call(replayReader,q)==false) then phase="completed" end
         if phase and api==C_QuestLog and indexReader==api.GetLogIndexForQuestID
             and heldReader==api.IsOnQuest and flagReader==api.IsQuestFlaggedCompleted
             and repeatReader==api.IsRepeatableQuest and replayReader==api.IsQuestReplayable
+            and (not unheldCompletion or failedReader==api.IsFailed)
             and owner==AT.char and guid==player() then return phase end
         return
     end
@@ -2076,10 +2088,10 @@ end
 -- completion count even if the bulk completion packet is delayed.
 -- It supplies no actual reward, never writes the earned-XP ledger, and
 -- is not recorded for an invented/ambiguous departure or repeat.
-function AT.ConfirmVisibleQuestSearchCompletion(q,title,snapshot)
+function AT.ConfirmVisibleQuestSearchCompletion(q,title,snapshot,allowUnheld,acceptKnownCompletion)
     local owner,guid=AT.char,player()
     if not guid or field(snapshot,"owner")~=owner or field(snapshot,"guid")~=guid
-        or AT.ReadVisibleQuestSearchHeldPhase(q,title,snapshot)~="completed"
+        or AT.ReadVisibleQuestSearchHeldPhase(q,title,snapshot,allowUnheld==true,acceptKnownCompletion==true)~="completed"
         or owner~=AT.char or guid~=player() then return false end
     if ownerKey~=guid or ownerRef~=owner then ownerKey,ownerRef,turnInEvidence=guid,owner,{} end
     turnInEvidence[q]=true
