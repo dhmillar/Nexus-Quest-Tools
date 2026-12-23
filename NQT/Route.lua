@@ -4989,6 +4989,18 @@ function watchedSwitch.subscribe(active)
     end
 end
 
+-- MapCanvas can replace its chart-change method without replacing the
+-- root or dimensions. Compare only the method identity, not the chart or
+-- its geometry, on the existing route pulse.
+function padOpenWake.chartHookChanged(map)
+    if not ordinary(map) or not map then return false end
+    local installed=padOpenWake.mapHooks and padOpenWake.mapHooks[map]
+    if not (installed and installed.chart and installed.chartSignature) then return false end
+    local current=call(function()return map.OnMapChanged end)
+    return ordinary(current) and type(current)=="function"
+        and not rawequal(current,installed.chartSignature[1])
+end
+
 local function pulseRoute()
     -- A native selection event may have a proved replacement queued for
     -- this same frame. Let the ordinary poll use that receipt before it
@@ -4996,11 +5008,18 @@ local function pulseRoute()
     -- Startup may finish after our native load notifications. The
     -- same route poll can acquire optional minimap art without changing
     -- the normal periodic world-route refresh or idle optimization.
+    local chartChanged=WorldMapFrame and padOpenWake.chartHookChanged(WorldMapFrame)
     if not frame or WorldMapFrame and (padOpenWake.waitMap
-        or not rawequal(mapHooked,WorldMapFrame) or rawequal(padOpenWake.mapHookPending,WorldMapFrame)) then
+        or not rawequal(mapHooked,WorldMapFrame) or rawequal(padOpenWake.mapHookPending,WorldMapFrame)
+        or chartChanged) then
         call(padOpenWake.discoverRouteHosts)
     end
-    if not (eventPending and watchedSwitch.beforeSelectedPoll and watchedSwitch.beforeSelectedPoll()) then
+    -- One full repaint when a replaced callback was actually retired;
+    -- do not keep stale world ink behind an otherwise valid fast minimap
+    -- redraw. A still-forbidden method cannot force a fast-loop census.
+    local repaintWorld=chartChanged and not padOpenWake.chartHookChanged(WorldMapFrame)
+    local selectionPrepared=eventPending and watchedSwitch.beforeSelectedPoll and watchedSwitch.beforeSelectedPoll()
+    if not selectionPrepared and not repaintWorld then
         local ok,cached=pcall(fastMinimap)
         if ok and cached then return end
     end
@@ -5960,6 +5979,7 @@ end
 local function hookMap()
     local map=WorldMapFrame
     if not map or not ordinary(map) or rawequal(map,mapHooked) and not rawequal(map,padOpenWake.mapHookPending)
+        and not padOpenWake.chartHookChanged(map)
         or type(map.IsForbidden)=="function" and call(map.IsForbidden,map)~=false
         or type(map.CanBeAccessedInContext)=="function" and call(map.CanBeAccessedInContext,map)~=true
         or type(map.IsAnchoringRestricted)=="function" and call(map.IsAnchoringRestricted,map)~=false then return end
@@ -5986,9 +6006,21 @@ local function hookMap()
     end
     if installed.show then
         mapHooked=map
+        if padOpenWake.chartHookChanged(map) then
+            -- Do not let the previous post-hook run if an addon's new
+            -- wrapper still calls it. An opaque or failed registration
+            -- cannot own the next chart-change generation.
+            installed.chart,installed.chartToken,installed.chartSignature=nil,nil,nil
+            call(AT.InvalidateWorldRouteProjection)
+        end
         if not installed.chart and type(hooksecurefunc)=="function" and type(map.OnMapChanged)=="function" then
-            installed.chart=pcall(hooksecurefunc,map,"OnMapChanged",function(self)
-                if not rawequal(self,map) or not rawequal(map,WorldMapFrame) then return end
+            local token={}
+            local ok=pcall(hooksecurefunc,map,"OnMapChanged",function(self)
+                if not rawequal(self,map) or not rawequal(map,WorldMapFrame)
+                    or installed.chartToken~=token or not installed.chartSignature then return end
+                local current=call(function()return map.OnMapChanged end)
+                if not ordinary(current) or type(current)~="function"
+                    or not rawequal(current,installed.chartSignature[1]) then return end
                 if rawequal(self,map) then
                     call(AT.InvalidateStitchedQuestClickLease,map)
                     -- Drop only the old native overlay. The normal refresh
@@ -6031,6 +6063,13 @@ local function hookMap()
                     end
                 end
             end)
+            local current=call(function()return map.OnMapChanged end)
+            if ok and ordinary(current) and type(current)=="function" then
+                installed.chart,installed.chartToken=true,token
+                -- Weak signature does not keep an abandoned native root
+                -- alive through the wrapper that captures its callbacks.
+                installed.chartSignature=setmetatable({current},{__mode="v"})
+            end
         end
         if not installed.hide and type(AT.ClearClippedStitchedPin)=="function" then
             installed.hide=pcall(map.HookScript,map,"OnHide",function(self)
