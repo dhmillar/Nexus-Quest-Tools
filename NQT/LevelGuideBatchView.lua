@@ -17242,10 +17242,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         return self:HasFreshLevelingEnabledStockInput(s)
     end
     -- An unchanged map marker can outlive a positive native session
-    -- disable. Check only the currently visible automatic forecast's
+    -- disable or a positively paid non-repeatable start. Check only the currently visible automatic forecast's
     -- existing exact map offers, not the catalogue or remote map API.
     -- A positive native change is only a wake for the normal census.
-    function frame:RefreshDisabledForecastOffers()
+    function frame:RefreshRetiredForecastOffers()
         local s,Q=autoProspectSnapshot(w)
         local scope=self:GetLevelingColdScope()
         if not (s and Q and scope and prospectCensus==s and s.rawPlayerMap==s.currentMap
@@ -17263,7 +17263,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if (stamp.race and stamp.race~=read(AT.ReadLevelGuideRaceIdentity))
             or (stamp.class and stamp.class~=read(AT.ReadLevelGuideClassIdentity)) then return end
         local checked,n={},0
-        local function disabled(a,row)
+        local function paid(qid)
+            return read(Q.IsQuestFlaggedCompleted,qid)==true and read(Q.IsOnQuest,qid)==false
+                and read(Q.IsFailed,qid)==false and read(Q.IsRepeatableQuest,qid)==false
+                and read(Q.IsQuestReplayable,qid)==false
+        end
+        local function retired(a,row)
             if not (a and row and row.actionable and row.action=="pick_up" and not row.partyDeferred
                 and id(row.id) and n<4 and not checked[row.id]) then return end
             local qid=row.id
@@ -17281,8 +17286,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     or s.hiddenQuestIDs and s.hiddenQuestIDs[qid]
                     or s.pendingAccepted and s.pendingAccepted[qid])) then return end
             checked[qid],n=true,n+1
-            if read(Q.IsQuestDisabledForSession,qid)==true and read(Q.IsOnQuest,qid)==false
-                and read(Q.IsQuestFlaggedCompleted,qid)==false then
+            local completion=read(Q.IsQuestFlaggedCompleted,qid)
+            if completion==true then
+                -- A paid non-repeatable is not a temporarily disabled
+                -- offer, so no re-enable receipt may be created.
+                if paid(qid) then probe.withdrawnContact=nil;return qid,true end
+            elseif completion==false and read(Q.IsQuestDisabledForSession,qid)==true
+                and read(Q.IsOnQuest,qid)==false then
                 local native=q.journeyNativeOfferActors and q.journeyNativeOfferActors[src.offerPlaceID]
                 if safeTitle(native) then
                     probe.withdrawnContact={qid=qid,map=p.map,x=p.x,y=p.y,actor=native,named=true}
@@ -17292,16 +17302,16 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 return qid
             end
         end
-        local lost
+        local lost,lostPaid
         if self.areaMode=="leveling" and desk:IsVisible() and desk.census==s then
-            lost=disabled(desk.area,desk.item)
+            lost,lostPaid=retired(desk.area,desk.item)
         end
         if not lost then
             for i=1,math.min(2,#(prospectRank or {})) do
                 local area=prospectRank[i]
                 for j,row in ipairs(area.rows) do
                     if j>12 or n>=4 or not row.actionable then break end
-                    lost=disabled(area,row)
+                    lost,lostPaid=retired(area,row)
                     if lost then break end
                 end
                 if lost or n>=4 then break end
@@ -17314,8 +17324,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             if autoProspectSnapshot(w)~=s or prospectCensus~=s or Q~=C_QuestLog
                 or self:GetLevelingColdScope()~=scope or w:HasQueuedGuideCensus() or not actual
                 or stamp.race and (actual.race~=stamp.race or read(AT.ReadLevelGuideRaceIdentity)~=stamp.race)
-                or stamp.class and (actual.class~=stamp.class or read(AT.ReadLevelGuideClassIdentity)~=stamp.class)
-                or read(Q.IsQuestDisabledForSession,lost)~=true or read(Q.IsOnQuest,lost)~=false
+                or stamp.class and (actual.class~=stamp.class or read(AT.ReadLevelGuideClassIdentity)~=stamp.class) then return false end
+            if lostPaid then
+                if not (paid(lost) and result.completed and result.completed[lost]==true)
+                    or result.listedQuestIDs and result.listedQuestIDs[lost]
+                    or result.hiddenQuestIDs and result.hiddenQuestIDs[lost]
+                    or result.pendingAccepted and result.pendingAccepted[lost] then return false end
+            elseif read(Q.IsQuestDisabledForSession,lost)~=true or read(Q.IsOnQuest,lost)~=false
                 or read(Q.IsQuestFlaggedCompleted,lost)~=false then return false end
             for _,area in ipairs(result.places or {}) do
                 for _,q in ipairs(area.quests or {}) do
@@ -19061,7 +19076,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 locationElapsed=0
                 if AT.FollowLevelingLocation(w) or frame:RefreshSettledLevelingRoster()
                     or frame:RefreshSettledPickupCapacity(false) or frame:RefreshRankedHistory()
-                    or frame:RefreshDisabledForecastOffers()
+                    or frame:RefreshRetiredForecastOffers()
                     or frame:RefreshEnabledForecastOffer()
                     or frame:RefreshSettlingLevelingWork() then fieldElapsed=0;return end
                 if frame:RefreshSettlingMainTurnIn() then return end
