@@ -3145,6 +3145,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     end
     function pane:InvalidateProgress(paid,event,accepted)
         self:HideSearchChainPaidTip()
+        if event then self.rejectedPhaseReceipt=nil end
         -- Carry only deliberate existing keyboard input across this stock log
         -- repaint. A changed filter or an untyped/recycled row cannot inherit it.
         if event=="QUEST_LOG_UPDATE" and keyboardRow and keyboardQuest and keyboardRow.quest==keyboardQuest
@@ -3639,33 +3640,72 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         local probe=AT.ReadVisibleQuestSearchHeldPhase
         if type(probe)~="function" then return end
         local candidates,seen={},{}
-        local function add(row,snapshot)
+        local selection
+        local function add(row,snapshot,allowAcquire)
             local id=row and idOf(row.id)
             local title=row and s(row.title,nil)
             local catalog=id and tab(AT.ForeverLevelGuideQuests) and tab(AT.ForeverLevelGuideQuests[id])
             local old=snapshot and tab(snapshot.logged) and snapshot.logged[id]
             if id and not seen[id] and title and catalog and catalog[9]==title and snapshot and snapshot.owner==self.owner
-                and snapshot.guid==self.character and (old=="in_progress" or old=="ready" or old=="failed" or old=="unavailable") then
-                seen[id]=true;candidates[#candidates+1]={id=id,title=title,snapshot=snapshot,phase=old}
+                and snapshot.guid==self.character then
+                local acquire=allowAcquire and not old and not row.completed and row.state~="completed"
+                    and not (tab(snapshot.completed) and snapshot.completed[id]
+                        or tab(snapshot.status) and snapshot.status[id]=="completed")
+                if acquire or old=="in_progress" or old=="ready" or old=="failed" or old=="unavailable" then
+                    local candidate={id=id,title=title,snapshot=snapshot,phase=old or "not_held",acquire=acquire==true}
+                    seen[id]=true;candidates[#candidates+1]=candidate
+                    if id==self.selected then selection=candidate end
+                end
             end
         end
         if self.leftMode=="search" then
-            for _,f in ipairs(rows) do if absolute(f) then add(f.quest,self.resultProgress) end end
+            -- A small deliberate filter or its selected row can also gain
+            -- an exact hold. Do not poll every unheld catalog row.
+            local small=self.resultOffset==0 and self.resultTotal>0 and self.resultTotal<=8 and trim(search:GetText() or "")~=""
+            for _,f in ipairs(rows) do
+                if absolute(f) and f.quest then add(f.quest,self.resultProgress,small or f.quest.id==self.selected) end
+            end
         end
         for _,f in ipairs(branches) do
-            if absolute(f) and f.row and not f.row.stub then add(f.row,self.treeXPSnapshot) end
+            if absolute(f) and f.row and not f.row.stub then add(f.row,self.treeXPSnapshot,true) end
         end
-        if #candidates==0 then self.phaseProbeCursor=0;return end
-        self.phaseProbeCursor=(self.phaseProbeCursor or 0)%#candidates+1
-        local candidate=candidates[self.phaseProbeCursor]
-        local phase=invoke(probe,candidate.id,candidate.title,candidate.snapshot)
-        if phase and phase~=candidate.phase and self.owner==AT.char and self.character==s(invoke(UnitGUID,"player")) then
+        if #candidates==0 then self.phaseProbeCursor,self.phaseProbeSelection=0,nil;return end
+        local candidate
+        if selection and not self.phaseProbeSelection then
+            candidate=selection;self.phaseProbeSelection=true
+        else
+            self.phaseProbeCursor=(self.phaseProbeCursor or 0)%#candidates+1
+            candidate=candidates[self.phaseProbeCursor];self.phaseProbeSelection=nil
+        end
+        local phase=invoke(probe,candidate.id,candidate.title,candidate.snapshot,candidate.acquire)
+        local rejected=self.rejectedPhaseReceipt
+        if rejected and (rejected.owner~=self.owner or rejected.guid~=self.character) then rejected=nil;self.rejectedPhaseReceipt=nil end
+        if phase and rejected and rejected[candidate.id] and rejected[candidate.id]~=phase then rejected[candidate.id]=nil end
+        local rejectedCount=0
+        if rejected then for id in pairs(rejected) do if idOf(id) then rejectedCount=rejectedCount+1 end end end
+        if phase and phase~=candidate.phase and rejectedCount<64 and not (rejected and rejected[candidate.id]==phase)
+            and self.owner==AT.char and self.character==s(invoke(UnitGUID,"player")) then
+            if phase=="completed" and invoke(AT.ConfirmVisibleQuestSearchCompletion,candidate.id,candidate.title,candidate.snapshot)~=true then return end
             self:InvalidateProgress()
             self:Refresh(self.owner,self.character,self.guideXPSource)
+            -- A fresh bounded census still owns the actual displayed
+            -- log. If it contradicts the witness, await a real event or
+            -- a different native phase, not repeated full snapshots.
+            local now=self.leftMode=="search" and self.resultProgress or self.treeXPSnapshot
+            local held=now and tab(now.logged) and now.logged[candidate.id]
+            local confirmed=now and now.owner==self.owner and now.guid==self.character
+                and (phase=="completed" and not held and tab(now.completed) and now.completed[candidate.id]==true
+                    or phase=="not_completed" and not held or held==phase)
+            if not confirmed then
+                rejected=rejected or {owner=self.owner,guid=self.character}
+                local count=0;for id in pairs(rejected) do if idOf(id) then count=count+1 end end
+                if count<64 or rejected[candidate.id] then rejected[candidate.id]=phase end
+                self.rejectedPhaseReceipt=rejected
+            end
         end
     end)
     pane:SetScript("OnHide",function()
-        pane.phaseProbeElapsed,pane.phaseProbeCursor=nil,nil
+        pane.phaseProbeElapsed,pane.phaseProbeCursor,pane.phaseProbeSelection,pane.rejectedPhaseReceipt=nil,nil,nil,nil
         pane:HideSearchChainPaidTip()
         hoveredRecordRow=nil
         pane.mapFilterReopen=nil

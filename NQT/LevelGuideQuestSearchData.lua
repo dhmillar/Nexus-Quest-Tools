@@ -2009,20 +2009,56 @@ end
 -- One visible held row can prove a changed phase before the stock quest
 -- log emits its update. Never turn unreadable/secret responses into a
 -- recovery. This is a read-only exact indexed witness, not a catalogue scan.
-function AT.ReadVisibleQuestSearchHeldPhase(q,title,snapshot)
+function AT.ReadVisibleQuestSearchHeldPhase(q,title,snapshot,allowAcquire)
     local owner,guid=AT.char,player()
-    if not (id(q) and caption(title) and type(snapshot)=="table"
-        and snapshot.owner==owner and snapshot.guid==guid and guid
-        and field(snapshot.logged,q) and not field(snapshot.hiddenLogged,q)) then return end
+    local oldHeld=field(field(snapshot,"logged"),q)
+    local catalog=field(AT.ForeverLevelGuideQuests,q)
+    if not (id(q) and caption(title) and field(catalog,9)==title and plain(snapshot) and type(snapshot)=="table"
+        and plain(owner) and type(owner)=="table" and snapshot.owner==owner and snapshot.guid==guid and guid
+        and not field(snapshot.hiddenLogged,q)
+        and (oldHeld or allowAcquire==true
+            and field(snapshot.completed,q)~=true and field(snapshot.status,q)~="completed"
+            and field(field(owner,"levelGuideTurnIns"),q)~=true)) then return end
     local api=C_QuestLog
     local indexReader,infoReader,heldReader=api and api.GetLogIndexForQuestID,api and api.GetInfo,api and api.IsOnQuest
     local failedReader,disabledReader,readyReader=api and api.IsFailed,api and api.IsQuestDisabledForSession,api and api.ReadyForTurnIn
+    local held=call(heldReader,q)
+    -- A nil/zero index is useful only when it was actually returned by
+    -- the public native reader, not thrown, protected or contradicted.
+    -- Require an earlier exact visible hold and a current explicit departure.
+    if held==false and oldHeld and type(indexReader)=="function"
+        and (snapshot.typedOpenLog==true or field(snapshot.indexedSearchHeld,q)==title) then
+        local priorTitle=field(snapshot.indexedSearchRows,q)
+        if priorTitle and priorTitle~=title then return end
+        local ok,index=pcall(indexReader,q)
+        if not ok or not plain(index) or index~=nil and index~=0 then return end
+        local flagReader,repeatReader,replayReader=api.IsQuestFlaggedCompleted,api.IsRepeatableQuest,api.IsQuestReplayable
+        local flag=call(flagReader,q)
+        local phase
+        if flag==false then phase="not_completed"
+        elseif flag==true and call(repeatReader,q)==false
+            and (not replayReader or call(replayReader,q)==false) then phase="completed" end
+        if phase and api==C_QuestLog and indexReader==api.GetLogIndexForQuestID
+            and heldReader==api.IsOnQuest and flagReader==api.IsQuestFlaggedCompleted
+            and repeatReader==api.IsRepeatableQuest and replayReader==api.IsQuestReplayable
+            and owner==AT.char and guid==player() then return phase end
+        return
+    end
+    if held~=true then return end
     local index=call(indexReader,q)
     local row=id(index) and index<=1000 and call(infoReader,index)
     if not (field(row,"questID")==q and field(row,"title")==title and field(row,"isHeader")==false
         and field(row,"isHidden")==false and field(row,"isTask")==false
-        and (field(row,"questLogIndex")==nil or field(row,"questLogIndex")==index)
-        and call(heldReader,q)==true) then return end
+        and (field(row,"questLogIndex")==nil or field(row,"questLogIndex")==index)) then return end
+    local countReader
+    if not oldHeld then
+        -- A newly accepted row must be in the ordinary visible log range.
+        -- Never enlarge/expand a collapsed log or manufacture an active row.
+        countReader=api.GetNumQuestLogEntries
+        local shown=call(countReader)
+        if type(shown)~="number" or shown%1~=0 or shown<index or shown>1000
+            or field(row,"questLogIndex")~=index then return end
+    end
     local failed,disabled,ready=call(failedReader,q),call(disabledReader,q),call(readyReader,q)
     local bit=field(row,"isComplete")
     local phase
@@ -2032,7 +2068,22 @@ function AT.ReadVisibleQuestSearchHeldPhase(q,title,snapshot)
     elseif failed==false and disabled==false and ready==false and bit~=true and bit~=1 then phase="in_progress" end
     if phase and api==C_QuestLog and indexReader==api.GetLogIndexForQuestID and infoReader==api.GetInfo
         and heldReader==api.IsOnQuest and failedReader==api.IsFailed and disabledReader==api.IsQuestDisabledForSession
-        and readyReader==api.ReadyForTurnIn and owner==AT.char and guid==player() then return phase end
+        and readyReader==api.ReadyForTurnIn and (not countReader or countReader==api.GetNumQuestLogEntries)
+        and owner==AT.char and guid==player() then return phase end
+end
+
+-- This native one-time completed flag is session evidence for the
+-- completion count even if the bulk completion packet is delayed.
+-- It supplies no actual reward, never writes the earned-XP ledger, and
+-- is not recorded for an invented/ambiguous departure or repeat.
+function AT.ConfirmVisibleQuestSearchCompletion(q,title,snapshot)
+    local owner,guid=AT.char,player()
+    if not guid or field(snapshot,"owner")~=owner or field(snapshot,"guid")~=guid
+        or AT.ReadVisibleQuestSearchHeldPhase(q,title,snapshot)~="completed"
+        or owner~=AT.char or guid~=player() then return false end
+    if ownerKey~=guid or ownerRef~=owner then ownerKey,ownerRef,turnInEvidence=guid,owner,{} end
+    turnInEvidence[q]=true
+    return true
 end
 
 local function progress(q,s,reopened)
