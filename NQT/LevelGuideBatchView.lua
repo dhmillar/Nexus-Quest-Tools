@@ -2565,6 +2565,7 @@ function AT.BuildLevelingProspects(snapshot)
                 projectedCount=0,projectedEstimatedXP=0,projectedUnknown=0,projectedWork=0,
                 preferredCount=0,preferredZero=0,preferredVerified=0,preferredEstimated=0,preferredUnknown=0,preferredWork=0,
                 score=0,confirmed=0,counts={pick_up=0,turn_in=0,objective=0},mix={},prospects=true,nextUnlocks=unlocks,campaignNext=campaigns,
+                remoteStartKey=p.remoteStartKey,
                 recordedChapterPreview=p==playerPlace and recorded or nil,
                 levelingFelflickLockedContact=p.levelingFelflickLockedContact}
             if previewStamp and (p.map==1413 or p.map==1424) then
@@ -3338,7 +3339,8 @@ local function prospectPreview(area,level,top,comparison)
         parts={("%d in party plan"):format(count),("%d group not counted"):format(groups)}
         partyPlan=true
     else
-        parts={("%d available"):format(count+(area.reputationStarts or 0)+(area.feeStarts or 0))}
+        local label=top and area.remoteStartKey==false and "%d available from confirmed sources" or "%d available"
+        parts={label:format(count+(area.reputationStarts or 0)+(area.feeStarts or 0))}
     end
     if (area.reputationStarts or 0)>0 then parts[#parts+1]=("%d require reputation to earn XP"):format(area.reputationStarts) end
     if (area.feeStarts or 0)>0 then parts[#parts+1]=("%d require coins before payout"):format(area.feeStarts) end
@@ -14358,6 +14360,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         if who and stamp.guid and who~=stamp.guid then return end
                     end
                 end
+                if row.area==row.item and row.preview:IsVisible() and not frame:ReviewRemoteStarts(row.area) then return end
                 local nav=areaPicker.ordinaryTop10Paint
                 frame:ForgetOrdinaryTop10Return()
                 if nav and frame.areaMode=="topZones" and row.area==row.item and row.preview:IsVisible()
@@ -16641,6 +16644,84 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false) then return end
         return s,Q
     end
+    -- Preview and Leveling can race the POI event for a different
+    -- chart. Recheck just the chosen zone or the displayed first plan.
+    -- Empty replies never revoke an earlier offer. A positive change
+    -- still needs the ordinary full census, including prior payments.
+    function frame:ReviewRemoteStarts(chosen)
+        local s,Q=autoProspectSnapshot(w)
+        local function scope()
+            if not areaChoice then return self:GetLevelingPassiveUnlockTabScope() end
+            -- Leaving an ordinary read-only preview through Leveling.
+            return not chosen and self:IsTopZonesShown() and w:IsShown() and focusedArea
+                and focusedArea.prospects and focusedArea.id==areaChoice.id and focusedArea.map==areaChoice.map
+                and not (nextAreaPreviewRecord or areaPicker.frontierMode or areaPicker.leadMode
+                    or desk.focus or desk.reading or desk.legChoice or desk.pickupHandoff
+                    or areaPicker.planBoard and areaPicker.planBoard:IsShown()
+                    or areaPicker.expeditionFollow and areaPicker.expeditionFollow:HasAcceptedIntent())
+        end
+        if not (s and s==prospectCensus and scope()) then return true end
+        local contact=self.areaMode=="leveling" and emptyPane and emptyPane:IsVisible()
+            and comparison.catalogJourneySnapshot==s and comparison.catalogJourneyPlan
+        local lead=prospectRank and prospectRank[1]
+        local a=chosen or contact and contact.zoneSource or lead and AT.HasLiveLevelingZonePlan(lead) and lead
+            or comparison.catalogSnapshot==s and comparison.catalogOrder and comparison.catalogOrder[1]
+        if not (a and a.prospects and a.kind=="zone" and id(a.map) and a.id=="zone:"..a.map
+            and a.map~=s.currentMap and a.remoteStartKey~=nil) then return true end
+        local function eligible()
+            local active,solo=self:CatalogReviewScope(s)
+            return active and comparison:LocalReview(s,solo) and C_QuestLog==Q and s==prospectCensus
+                and scope()
+        end
+        if not eligible() then return true end
+        local found
+        for _,area in ipairs(prospectAreas) do if a==area then found=true;break end end
+        if not found then return true end
+        local key=read(AT.LevelGuideRemoteStartKey,a.map,read(Q.GetQuestsOnMap,a.map))
+        local paid
+        if not key or key=="" or key==a.remoteStartKey then
+            -- The offer list can stay empty while a recorded dependency
+            -- is paid. Check a bounded prefix, never infer a child offer.
+            if key~=a.remoteStartKey or not s.completed then return true end
+            local checked,count={},0
+            local function redeemed(q)
+                if not id(q) or checked[q] or count>=6 or s.completed[q]~=false
+                    or s.hiddenQuestIDs[q] or s.pendingAccepted[q] or s.retiredPending and s.retiredPending[q] then return end
+                checked[q],count=true,count+1
+                if exactFreshRedemption(Q,s,q) and read(Q.IsQuestReplayable,q)==false then return q end
+            end
+            for i,row in ipairs(a.rows) do
+                if i>12 or count>=6 then break end
+                local src=a.sources[row.id]
+                local q=src and src.quest
+                if q and row.name==q.name and row.id==q.id and q.eligible and q.fits and not q.held then
+                    if row.catalogDeferred and q.status=="Recorded start" then
+                        paid=redeemed(read(AT.GetLevelingCatalogPayoutPrerequisite,row.id,row.name))
+                    elseif row.actionable and row.action=="pick_up" or row.action=="investigate" then
+                        paid=redeemed(row.id)
+                    end
+                    if paid then break end
+                end
+            end
+            if not paid then return true end
+        end
+        local function matches(result)
+            if not (eligible() and result.historyLoaded==true and result.size==s.size
+                and result.listedQuestCount==0 and result.pendingLogSlots==0
+                and result.levelingOfferIdentity.class==s.levelingOfferIdentity.class
+                and result.levelingOfferIdentity.race==s.levelingOfferIdentity.race
+                and result.currentPlaceID==s.currentPlaceID and result.currentMap==s.currentMap
+                and (not paid or result.completed[paid]==true)
+                and result.levelingCatalogSolo==s.levelingCatalogSolo) then return false end
+            for _,p in ipairs(result.places) do
+                if p.id==a.id and p.kind=="zone" and p.map==a.map then return p.remoteStartKey==key end
+            end
+            return false
+        end
+        if not eligible() or not w:RefreshJourneyEvidence(s.level,s.levelingOfferIdentity,matches) then return false end
+        self:ForgetOrdinaryTop10Return()
+        return true
+    end
     -- A held local quest can become (or stop being) payable, fail or
     -- recover before the usual quest event. Demand an exact native phase
     -- or departure, then let one ordinary census own the new result.
@@ -18154,6 +18235,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or top and not selected and (w.result.historyLoaded and
                 "Completed and active quests excluded. Scouts are unconfirmed."
                 or "History incomplete. Only confirmed offers count as available.")
+            or top and selected and selected.prospects and selected.remoteStartKey==false
+                and "Map offers unavailable. Only confirmed starts count. Catalog XP is conditional."
             or selected and selected.prospects and "New quests only. Recorded starts are estimates until the game confirms the offer."
             or showLeads and "Unconfirmed NPC offers. These do not count toward quest XP."
             or recordedOnly and "No verified leveling steps. Check these NPCs to confirm their offers."

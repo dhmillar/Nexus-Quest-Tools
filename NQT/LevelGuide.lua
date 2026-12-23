@@ -4326,6 +4326,11 @@ function AT.BuildLevelGuide(playerLevel,size)
     local remoteReady={}
     local function capturePOIs(map,p)
         local list=safe(Q and Q.GetQuestsOnMap,map)
+        -- Keep only a comparison key from the existing POI pass. A key
+        -- cannot award XP, unlock a quest or supply a pickup position.
+        if map~=currentMap and p.kind=="zone" and size==1 then
+            p.remoteStartKey=AT.LevelGuideRemoteStartKey(map,list)
+        end
         if map==currentMap then currentPOIs=list
         elseif p.kind=="zone" and type(list)=="table" then
             -- Keep only genuine ready POIs for held quests with a bundled
@@ -21160,6 +21165,20 @@ local function levelGuideReadableStarts(rows)
     end
     return true -- A valid empty reply is different from no reply.
 end
+function AT.LevelGuideRemoteStartKey(map,rows)
+    if not levelGuideReadableStarts(rows) then return false end
+    local owned
+    for _,row in ipairs(rows) do
+        if AT.LevelingCompareOwnedStart(row,map,map) then
+            owned=owned or {}
+            owned[#owned+1]=row
+        end
+    end
+    if not owned then return "" end
+    local key=AT.LevelingOfferKey(owned)
+    if #key<=2^15 then return key end
+    return false
+end
 local coldLevelingDelays={3,4,8,12}
 local function levelGuideColdInput(self,s,raw)
     local stamp,view=s.levelingOfferIdentity,self.batchView
@@ -22225,7 +22244,7 @@ local function buildWindow()
         end
         return false,receipt
     end
-    function w:RefreshJourneyEvidence(expectedLevel,expectedOwner)
+    function w:RefreshJourneyEvidence(expectedLevel,expectedOwner,acceptResult)
         AT.LevelGuidePartyPreference(self)
         local result=safe(AT.BuildLevelGuide,nil,self.size)
         if type(result)~="table" then return false end
@@ -22244,6 +22263,7 @@ local function buildWindow()
             result.levelingNearbyParty,result.levelingCatalogSolo,result.levelingCatalogGroupUnreadable=
                 AT.ReadLevelGuideNearbyParty(result)
         end
+        if acceptResult and safe(acceptResult,result)~=true then return false end
         local previous=self.result
         self.dungeonDossierInputEpoch=(self.dungeonDossierInputEpoch or 0)+1
         self.result=result
@@ -22280,6 +22300,7 @@ local function buildWindow()
                     or w.HasFreshLevelingRewardInput and w:HasFreshLevelingRewardInput()
                     or w.HasFreshLevelingHeldInput and w:HasFreshLevelingHeldInput())
                     and not w:RefreshJourneyEvidence() then return end
+                if w.batchView.ReviewRemoteStarts and not w.batchView:ReviewRemoteStarts() then return end
                 rememberCurrentBrowseTab()
                 if w.partyMenu then w.partyMenu:Hide() end
                 if w.scaleMenu then w.scaleMenu:Hide() end
