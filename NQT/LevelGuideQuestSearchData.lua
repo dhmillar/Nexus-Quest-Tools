@@ -1690,6 +1690,102 @@ local function isSuppliedShoreObject(q,row,data,side,db,item)
         and field(r,4)==0 and field(r,5)==w[3] and objectLabelKey(field(r,6))==w[6] and field(r,7)==1
 end
 
+-- Current exact historical NPC contacts from Efficient Games (CC BY 4.0).
+-- 36695d3301cdd49d4787ae2cca20547ae95e7a7e, 1.60.1.71542 npcs.json
+-- blob d8a0472c28a469b7e4714540a59c8bb4e968f1a6 and matching quests.enUS.json
+-- blob a71a35bfdab00ee924c8b78cd7f382c7c4e01723. Each currently observed
+-- actor offered this exact quest; positions are approximate interaction
+-- samples. No unlock, offer now, route or exact NPC coordinate is implied.
+local currentRecordedOffers={
+    [54]={"Report to Goldshire",197,"Marshal McBride",1,1429,4882,4166,0,1,5,9,"ffffffffffffffff",745},
+    [91775]={"Book Return",240,"Marshal Dughan",1,1429,4217,6589,0,1,6,12,"ffffffffffffffff",279935},
+    [157]={"Deliver the Thread",265,"Madame Eva",1,1431,7570,4533,0,20,24,10,"ffffffffffffffff",1596},
+    [154]={"Return the Comb",302,"Blind Mary",1,1431,8192,5906,0,20,24,10,"ffffffffffffffff",1518},
+    [1052]={"Down the Scarlet Path",1182,"Brother Anton",1,1443,6647,779,1,34,40,405,"ffffffffffffffff",5539},
+    [97171]={"Your First Horse",1460,"Unger Statforth",1,1437,861,5443,0,40,40,11,"0000000000000001",0},
+    [499]={"Elixir of Suffering",2216,"Apothecary Lydon",2,1424,6148,1918,0,19,22,267,"ffffffffffffffff",3495},
+    [95315]={"The Riverglades Report",2700,"Captain Nials",1,1417,4589,4759,0,36,38,45,"55155555b1354c4d",275994},
+    [97170]={"Learning to Ride",4732,"Randal Hunter",1,1429,8430,6489,0,40,40,12,"0000000000000001",0},
+    [3790]={"Assisting Arch Druid Staghelm",5111,"Innkeeper Firebrew",1,1455,1878,5155,0,47,50,1537,"ffffffffffffffff",0},
+    [93226]={"Buying Friendship: Magram",5396,"Captain Pentigast",1,1443,6666,1106,1,30,45,405,"ffffffffffffffff",257685},
+    [93227]={"Buying Friendship: Gelkis",5396,"Captain Pentigast",1,1443,6666,1106,1,30,45,405,"ffffffffffffffff",257685},
+    [1456]={"The Karnitol Shipwreck",5638,"Kreldig Ungor",1,1443,6622,979,1,30,39,405,"ffffffffffffffff",0},
+    [1459]={"Reagents for Reclaimers Inc.",5638,"Kreldig Ungor",1,1443,6622,979,1,30,35,405,"ffffffffffffffff",0},
+    [3568]={"Seeping Corruption",8390,"Chemist Cuely",2,1458,4834,7136,0,45,52,1497,"ffffffffffffffff",10695},
+    [3905]={"Grape Manifest",9296,"Milly Osworth",1,1429,5071,3944,0,2,4,9,"ffffffffffffffff",11125},
+    [4883]={"Guarding Secrets",10306,"Trull Failbane",2,1448,3472,5282,1,52,59,618,"ffffffffffffffff",12558},
+    [5342]={"The Last Barov",11022,"Alexi Barov",2,1420,8298,7157,0,52,60,28,"ffffffffffffffff",0},
+    [5235]={"Target: Gahrron's Withering",11055,"Shadow Priestess Vandis",2,1420,8299,7184,0,50,58,28,"ffffffffffffffff",13189},
+    [5901]={"A Plague Upon Thee",11615,"Mickey Levine",2,1420,8320,7235,0,48,55,85,"ffffffffffffffff",15042},
+    [6622]={"Triage",12920,"Doctor Gregory Victor",2,1417,7337,3696,0,35,45,0,"ffffffffffffffff",16991},
+    [7164]={"Honored Amongst the Clan",13840,"Warmaster Laggrond",2,1416,6232,5899,0,51,60,2597,"ffffffffffffffff",0},
+    [7813]={"A Donation of Wool",14729,"Ralston Farnsley",2,1458,7168,2905,0,12,60,1497,"ffffffffffffffff",0},
+    [7814]={"A Donation of Silk",14729,"Ralston Farnsley",2,1458,7168,2905,0,26,60,1497,"ffffffffffffffff",0},
+    [8430]={"Battle of Warsong Gulch",15350,"Horde Warbringer",2,1454,8051,3063,1,60,60,3277,"ffffffffffffffff",0},
+    [8439]={"Conquering Arathi Basin",15350,"Horde Warbringer",2,1454,8051,3063,1,60,60,3358,"ffffffffffffffff",0},
+    [98893]={"Conflict at Darkspear Islands",15350,"Horde Warbringer",2,1454,8051,3063,1,60,60,16606,"ffffffffffffffff",0},
+    [8960]={"Bodley's Unfortunate Fate",230317,"Mokvar",2,1454,3502,3811,1,58,60,25,"ffffffffffffffff",0},
+    [8929]={"In Search of Anthion",230319,"Deliana",1,1455,4343,5265,0,58,60,139,"55155555b1354c4d",22115},
+    [84163]={"Just Compensation",230319,"Deliana",1,1455,4343,5265,0,58,60,1537,"55155555b1354c4d",0},
+    [91568]={"Long Walks on the Beach",247473,"Izvi Gildfizz",2,1447,2246,5183,1,45,51,16,"aa2aaaaa4e0ab3b2",246683},
+    [91772]={"Shhh! We're Hunting Kobolds",248415,"Tordrin Sternblade",1,1429,5122,4075,0,1,4,9,"ffffffffffffffff",247970},
+    [91902]={"A Sealed Crate",256390,"Marcy Baker",1,1433,980,7112,0,0,60,0,"ffffffffffffffff",0},
+    [91907]={"A Sealed Crate",256390,"Marcy Baker",1,1433,980,7112,0,0,60,0,"ffffffffffffffff",0},
+}
+function AT.GetCurrentQuestSearchOfferPreview(q)
+    local r=id(q) and currentRecordedOffers[q]
+    if not r or call(GetLocale)~="enUS" or type(GetBuildInfo)~="function" then return end
+    local ok,version,b=pcall(GetBuildInfo)
+    if not (ok and plain(version) and version=="1.60.1" and plain(b) and (b==71542 or b=="71542")) then return end
+    local f=call(UnitFactionGroup,"player")
+    local side=f=="Alliance" and 1 or f=="Horde" and 2
+    local owner,character=player(),AT.char
+    local row=build().byID[q]
+    local d=field(AT.ForeverLevelGuideQuests,q)
+    if not (owner and type(character)=="table" and side==r[4] and field(row,"source")=="catalog"
+        and field(row,"title")==r[1] and field(row,"level")==r[10]
+        and field(d,9)==r[1] and field(d,1)==r[9] and field(d,2)==r[10]
+        and field(d,3)==r[11] and field(d,5)==r[12] and allows(q,side)==true) then return end
+    local function absent(t,k)
+        return plain(t) and type(t)=="table" and plain(t[k]) and t[k]==nil
+    end
+    local db=AT.NQTDB
+    if not (absent(field(db,"QuestSearchTradeCampEvidence"),q)
+        and absent(field(db,"ItemStarterWitnesses"),q) and absent(AT.LevelGuideWorldStartAreas,q)) then return end
+    local item
+    if r[13]>0 then
+        local raw=field(AT.LevelGuideItemStarts,q)
+        local places=field(raw,2)
+        if not (field(raw,1)==r[13] and type(places)=="table" and next(places)==nil
+            and absent(raw,3) and absent(AT.LiveOnlyItemStarterWitnesses,r[13])) then return end
+        item=r[13]
+    elseif not absent(AT.LevelGuideItemStarts,q) then return end
+    local map=r[5]
+    local x,y=r[6]/10000,r[7]/10000
+    local info=call(C_Map and C_Map.GetMapInfo,map)
+    local area,kind=caption(field(info,"name")),field(info,"mapType")
+    local continent=r[8]==0 and 1415 or r[8]==1 and 1414
+    if not (area and field(info,"mapID")==map and field(info,"parentMapID")==continent
+        and (kind==3 or kind==2 and map>=1453 and map<=1458)
+        and coords(x,y) and x>0 and x<1 and y>0 and y<1) then return end
+    for _,set in ipairs({AT.LevelGuideQuestGivers or false,AT.LevelGuideMoreOffers or false,field(db,"Starts") or false}) do
+        if not plain(set) or type(set)~="table" then return end
+        local src=set[q]
+        if not plain(src) or src~=nil and type(src)~="table" then return end
+        for _,v in ipairs(src or {}) do
+            -- Existing direct NPC evidence may corroborate an item-contact
+            -- preview, never conflict with the actor or current observed area.
+            if not (item and type(v)=="table" and plain(v[7]) and (v[7]==nil or v[7]==0)
+                and field(v,1)==map and field(v,4)==side and field(v,5)==r[2] and field(v,6)==r[3]
+                and coords(field(v,2),field(v,3))
+                and math.abs(v[2]-x)+math.abs(v[3]-y)<=.004) then return end
+        end
+    end
+    if player()~=owner or not rawequal(AT.char,character) or call(UnitFactionGroup,"player")~=f then return end
+    return {quest=q,title=r[1],actor=r[2],name=r[3],map=map,x=x,y=y,area=area,item=item,
+        owner=owner,character=character,side=side,currentRecordedOffer=true}
+end
+
 function AT.GetLevelGuideQuestSearchGivers(q,includeObject,includeRecordedContact,capturedWitness)
     local row=id(q) and build().byID[q]
     if not row then return end
@@ -1718,6 +1814,10 @@ function AT.GetLevelGuideQuestSearchGivers(q,includeObject,includeRecordedContac
         if includeObject==true then
             data.npcOfferPreview=recordedNpcDespiteItem(q,row,side,data.owner,db,camp,item)
             if not data.npcOfferPreview then previewDungeonOffer(q,row,data) end
+            if not data.npcOfferPreview then
+                local contact=AT.GetCurrentQuestSearchOfferPreview(q)
+                if contact and contact.item then data.npcOfferPreview=contact;data.itemRoleUnknown=true end
+            end
         end
         return data
     end
@@ -1793,7 +1893,13 @@ function AT.GetLevelGuideQuestSearchGivers(q,includeObject,includeRecordedContac
     end
     if (includeObject==true or includeRecordedContact==true) and data.reason=="missing" and camp==nil then
         data.recordedMissingContact=recordedMissingSearchContact(q,row,side,data.owner,db,noCurrentOffer)
-        if includeObject==true and not data.recordedMissingContact then previewDungeonOffer(q,row,data) end
+        if includeObject==true and not data.recordedMissingContact then
+            previewDungeonOffer(q,row,data)
+            if not data.npcOfferPreview then
+                local contact=AT.GetCurrentQuestSearchOfferPreview(q)
+                if contact and not contact.item then data.npcOfferPreview=contact end
+            end
+        end
     end
     return data
 end

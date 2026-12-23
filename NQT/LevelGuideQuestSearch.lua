@@ -1410,10 +1410,13 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     end
     local function currentObjectScope(object)
         if not object then return end
-        if object.recordedDungeon then
-            local proof=invoke(AT.GetDungeonRecordedOffer,object.quest)
+        if object.recordedDungeon or object.currentRecordedOffer then
+            local read=object.recordedDungeon and AT.GetDungeonRecordedOffer or AT.GetCurrentQuestSearchOfferPreview
+            local proof=invoke(read,object.quest)
             if not proof or not proof.map or proof.map~=object.map or proof.area~=object.area
-                or proof.x~=object.x or proof.y~=object.y or proof.actor~=object.actor then return end
+                or proof.x~=object.x or proof.y~=object.y or proof.actor~=object.actor
+                or object.currentRecordedOffer and (proof.owner~=object.owner or proof.side~=object.side
+                    or not rawequal(proof.character,object.character) or proof.item~=object.item) then return end
         end
         local side=s(invoke(UnitFactionGroup,"player"))
         local current=side=="Alliance" and 1 or side=="Horde" and 2
@@ -1450,7 +1453,8 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             local recorded=data and tab(data.npcOfferPreview)
             if #groups==0 and recorded and recorded.quest==self.selected and recorded.owner==self.character
                 and rawequal(recorded.character,self.owner) and idOf(recorded.actor)
-                and (idOf(recorded.item) or recorded.recordedDungeon and recorded.item==nil and data.reason=="missing")
+                and (idOf(recorded.item) or (recorded.recordedDungeon or recorded.currentRecordedOffer)
+                    and recorded.item==nil and data.reason=="missing")
                 and idOf(recorded.map) and s(recorded.name) and s(recorded.area)
                 and coordinate(recorded.x) and coordinate(recorded.y) then
                 groups[1]={map=recorded.map,name=recorded.area,options={},index=1,npcOfferPreview=recorded}
