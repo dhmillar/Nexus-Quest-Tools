@@ -17268,6 +17268,23 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 and read(Q.IsFailed,qid)==false and read(Q.IsRepeatableQuest,qid)==false
                 and read(Q.IsQuestReplayable,qid)==false
         end
+        local function freshReward(qid,phaseChecked)
+            -- A visible independent offer may gain a native reward total
+            -- without a quest event. No dialog, pending/held, failed,
+            -- disabled, replayable or trivial quest may qualify here.
+            for _,f in ipairs({_G.QuestFrame or false,_G.GossipFrame or false}) do
+                if f and read(f.IsVisible,f)~=false then return end
+            end
+            if type(_G.GetQuestLogRewardXP)~="function" and type(Q.GetQuestRewardXP)~="function" then return end
+            if read(Q.IsOnQuest,qid)~=false
+                or not phaseChecked and (read(Q.IsQuestFlaggedCompleted,qid)~=false or read(Q.IsQuestDisabledForSession,qid)~=false)
+                or read(Q.IsQuestTrivial,qid)~=false
+                or read(Q.IsFailed,qid)~=false or read(Q.IsRepeatableQuest,qid)~=false
+                or read(Q.IsQuestReplayable,qid)~=false then return end
+            local xp=read(_G.GetQuestLogRewardXP,qid)
+            if not id(xp) then xp=read(Q.GetQuestRewardXP,qid) end
+            if id(xp) then return xp end
+        end
         local function retired(a,row)
             if not (a and row and row.actionable and row.action=="pick_up" and not row.partyDeferred
                 and id(row.id) and n<4 and not checked[row.id]) then return end
@@ -17287,11 +17304,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     or s.pendingAccepted and s.pendingAccepted[qid])) then return end
             checked[qid],n=true,n+1
             local completion=read(Q.IsQuestFlaggedCompleted,qid)
+            local disabled=completion==false and read(Q.IsQuestDisabledForSession,qid)
             if completion==true then
                 -- A paid non-repeatable is not a temporarily disabled
                 -- offer, so no re-enable receipt may be created.
                 if paid(qid) then probe.withdrawnContact=nil;return qid,true end
-            elseif completion==false and read(Q.IsQuestDisabledForSession,qid)==true
+            elseif completion==false and disabled==true
                 and read(Q.IsOnQuest,qid)==false then
                 local native=q.journeyNativeOfferActors and q.journeyNativeOfferActors[src.offerPlaceID]
                 if safeTitle(native) then
@@ -17300,14 +17318,22 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     probe.withdrawnContact={qid=qid,map=p.map,x=p.x,y=p.y,actor=p.catalogActor,entity=p.catalogEntity}
                 else probe.withdrawnContact=nil end
                 return qid
+            elseif completion==false and disabled==false and not (q.lowXP or q.levelingNoPayout or q.levelingPayoutDelay) then
+                -- Spend the same four row quota and use existing native
+                -- total evidence, never invent XP for an unconfirmed start.
+                local total=freshReward(qid,true)
+                if total and total~=q.exactXP then
+                    probe.withdrawnContact=nil
+                    return qid,nil,{xp=total,place=src.offerPlaceID,map=p.map,x=p.x,y=p.y}
+                end
             end
         end
-        local lost,lostPaid
+        local lost,lostPaid,reward
         if self.areaMode=="leveling" and desk:IsVisible() and desk.census==s then
-            lost,lostPaid=retired(desk.area,desk.item)
+            lost,lostPaid,reward=retired(desk.area,desk.item)
         elseif self.areaMode=="topZones" and prospectRank and prospectRank[1] then
             local first=prospectRank[1]
-            lost,lostPaid=retired(first,first.rows[1])
+            lost,lostPaid,reward=retired(first,first.rows[1])
         end
         if not lost then
             -- Every displayed Top 10 alternative needs the same native
@@ -17324,7 +17350,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 probe.cursor=cursor+1
                 local area=prospectRank[cursor%count+1]
                 local row=area.rows[math.floor(cursor/count)+1]
-                lost,lostPaid=retired(area,row)
+                lost,lostPaid,reward=retired(area,row)
                 -- If the next normal census cannot yet verify this exact
                 -- transition, retry the same slot on its existing bounded
                 -- attempt budget rather than delaying it for a full sweep.
@@ -17340,7 +17366,25 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 or self:GetLevelingColdScope()~=scope or w:HasQueuedGuideCensus() or not actual
                 or stamp.race and (actual.race~=stamp.race or read(AT.ReadLevelGuideRaceIdentity)~=stamp.race)
                 or stamp.class and (actual.class~=stamp.class or read(AT.ReadLevelGuideClassIdentity)~=stamp.class) then return false end
-            if lostPaid then
+            if reward then
+                if freshReward(lost)~=reward.xp or not (result.completed and result.completed[lost]==false)
+                    or result.listedQuestIDs and result.listedQuestIDs[lost]
+                    or result.hiddenQuestIDs and result.hiddenQuestIDs[lost]
+                    or result.pendingAccepted and result.pendingAccepted[lost] then return false end
+                for _,area in ipairs(result.places or {}) do
+                    if area.id==reward.place then
+                        for _,q in ipairs(area.quests or {}) do
+                            if q.id==lost and q.confirmed and not q.held and q.status=="Pick up"
+                                and q.exactXP==reward.xp and not (q.lowXP or q.levelingNoPayout or q.levelingPayoutDelay)
+                                and q.journeyOffers and q.journeyOffers[reward.place]=="map_offer" then
+                                local p=q.levelingOfferPoints and q.levelingOfferPoints[reward.place]
+                                if p and p.map==reward.map and p.x==reward.x and p.y==reward.y then return true end
+                            end
+                        end
+                    end
+                end
+                return false
+            elseif lostPaid then
                 if not (paid(lost) and result.completed and result.completed[lost]==true)
                     or result.listedQuestIDs and result.listedQuestIDs[lost]
                     or result.hiddenQuestIDs and result.hiddenQuestIDs[lost]
