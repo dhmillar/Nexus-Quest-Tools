@@ -1,104 +1,3 @@
-diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
---- a/NQT/Gatherer.lua
-+++ b/NQT/Gatherer.lua
-@@ -6,6 +6,13 @@
- local watch, marker, probe, activePlate, activeUnit, activeStyle
- local livePreview, combatMarker, activeMode
- local samplePreviews={}
-+local learnedGathering={}
-+local professionDirty=true
-+local professionElapsed=0
-+-- SkillLine IDs from Forever 71619: native Herbalism/Mining headers and
-+-- their actual expansion skill rows. Positive player rank proves learning;
-+-- the existence of a row or native tracking icon alone does not.
-+local gatheringLines={herb={182,2944},ore={186,2946}}
- local observingNative=false
- local DEFAULT_SIZE,DEFAULT_OFFSET=112,-48
- local sessionPaused, changing, started, elapsed, cvarElapsed = false, false, false, 0, 0
-@@ -255,6 +262,29 @@
-     local ok,fn=pcall(function() return obj[k] end)
-     if ok and ordinary(fn) then return read(fn,obj,...) end
- end
-+local function skillField(row,key)
-+    if not ordinary(row) or type(row)~="table" then return nil end
-+    local ok,v=pcall(function() return row[key] end)
-+    if ok and ordinary(v) then return v end
-+end
-+local function learnedLine(id)
-+    local row=read(C_SkillInfo and C_SkillInfo.GetSkillLineInfoByID,id)
-+    local rank,cap=skillField(row,"rank"),skillField(row,"maxRank")
-+    return skillField(row,"skillID")==id and skillField(row,"isHeader")==false
-+        and type(rank)=="number" and rank>=1 and rank<=1000 and rank%1==0
-+        and type(cap)=="number" and cap>=rank and cap<=1000 and cap%1==0
-+end
-+local function refreshProfessions()
-+    for kind,ids in pairs(gatheringLines) do
-+        -- A parent and child can both be present and differ in rank. Either
-+        -- exact, readable positive native skill row proves the profession.
-+        learnedGathering[kind]=learnedLine(ids[1]) or learnedLine(ids[2])
-+    end
-+    professionDirty=false;professionElapsed=0
-+end
-+local function eligibleKind(kind)
-+    return kind~="herb" and kind~="ore" or learnedGathering[kind]==true
-+end
- local function notify(s) if AT.Say then AT.Say(s) end end
- local function outOfCombat() return read(InCombatLockdown)==false end
- local function enabled()
-@@ -478,7 +508,7 @@
-     if not p or read(UnitIsGameObject,u)~=true then return nil end
-     if requireReach and read(UnitIsInInteractRange,u)~=true then return nil end
-     local k,b=classify(u)
--    if k then return u,p,k,b end
-+    if k and eligibleKind(k) then return u,p,k,b end
- end
- local function resolve()
-     local soft=read(UnitIsGameObject,SOFT)
-@@ -764,12 +794,14 @@
-     if not enabled() or not inWorld or sessionPaused or lueurLoaded() or isGamepad() then hide();return end
-     local combat=read(InCombatLockdown)
-     if type(combat)~="boolean" or not started and not combat then hide();return end
-+    if professionDirty then refreshProfessions() end
-     local u,p,k,blocked=resolve()
-     if not u or not k then hide();return end
-     show(u,p,blocked)
- end
- local function tick(_,dt)
--    elapsed=elapsed+dt;cvarElapsed=cvarElapsed+dt
-+    elapsed=elapsed+dt;cvarElapsed=cvarElapsed+dt;professionElapsed=professionElapsed+dt
-+    if professionElapsed>=.5 then professionDirty=true end
-     if not enabled() or not inWorld or sessionPaused or lueurLoaded() or isGamepad() then
-         hide(); if sessionPaused or not enabled() then watch:SetScript("OnUpdate",nil) end
-         return
-@@ -834,6 +866,7 @@
- end
- function AT.RefreshGatherer(reset)
-     if not watch or not AT.db then return end
-+    professionDirty=true
-     if reset then sessionPaused=false end
-     hide()
-     if not enabled() then watch:SetScript("OnUpdate",nil);restore();return end
-@@ -861,14 +894,18 @@
-             if not old then return end
-             if unit==activeUnit or old==activePlate or activePlate and method(activePlate,"IsShown")~=true then hide() end
-             return
-+        elseif event=="SKILL_LINES_CHANGED" or event=="SPELLS_CHANGED" then
-+            professionDirty=true
-+            if enabled() then evaluate() else hide() end
-+            return
-         elseif event=="PLAYER_LOGOUT" then hide();restore();return
--        elseif event=="PLAYER_LEAVING_WORLD" then inWorld=false;visibleUnits={};hide();return
-+        elseif event=="PLAYER_LEAVING_WORLD" then inWorld=false;visibleUnits={};learnedGathering={};professionDirty=true;hide();return
-         elseif event=="PLAYER_REGEN_DISABLED" then hide();evaluate();return
-         elseif event=="PLAYER_ENTERING_WORLD" then inWorld=true;AT.RefreshGatherer();if enabled() and started then seedVisibleObjects();evaluate() end;return
-         elseif event=="PLAYER_REGEN_ENABLED" or event=="INPUT_INTERFACE_STYLE_CHANGED" then AT.RefreshGatherer();return
-         end
-         if enabled() and not sessionPaused then evaluate() else hide() end
-     end)
--    for _,event in ipairs({"PLAYER_SOFT_INTERACT_CHANGED","NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","PLAYER_LOGOUT","INPUT_INTERFACE_STYLE_CHANGED","CVAR_UPDATE"}) do pcall(watch.RegisterEvent,watch,event) end
-+    for _,event in ipairs({"PLAYER_SOFT_INTERACT_CHANGED","NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","PLAYER_LOGOUT","INPUT_INTERFACE_STYLE_CHANGED","CVAR_UPDATE","SKILL_LINES_CHANGED","SPELLS_CHANGED"}) do pcall(watch.RegisterEvent,watch,event) end
-     AT.RefreshGatherer()
- end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -106,20 +5,177 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2306
-+## Version: 1.5.2307
+-## Version: 1.5.2307
++## Version: 1.5.2308
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Options.lua b/NQT/Options.lua
---- a/NQT/Options.lua
-+++ b/NQT/Options.lua
-@@ -998,7 +998,7 @@
-     option(general,"dungeonFinderTools","Enable LFG Filters",-257,
-         "Show NQT's role, class, search and zone filters beside Group Finder for dungeons and raids. Turn off to use Blizzard's results alone.",310,220)
-     option(gather,"gathererEnabled","Enable Gatherer",-2,
--        "Highlight the native nearby herbalism or mining object with your chosen marker. Restores owned Interact settings when disabled. Off by default.")
-+        "Highlight nearby native gathering objects only for your learned Herbalism and/or Mining professions. Restores owned Interact settings when disabled. Off by default.")
-     shellText(gather,"Marker style",19,controlY(-37),15)
-     for i,spec in ipairs({{"arrow","Bouncing arrow"},{"circle","Red circle"},{"triangle","Green triangle"}}) do
-         local key=spec[1]
+diff --git a/NQT/VendorIcons.lua b/NQT/VendorIcons.lua
+--- a/NQT/VendorIcons.lua
++++ b/NQT/VendorIcons.lua
+@@ -621,32 +621,103 @@
+     return math.max(low,math.min(high,math.floor(v+.5)))
+ end
+ local questMarkers
++-- Asset names from Blizzard's current cursor/quest art paths (community
++-- listfile, verified through native GetFileIDFromPath where available).
++-- Only exact quest-status art: never generic quest objective, loot, or
++-- service icons. Recognize yellow/gray, repeatable, campaign and turn-in.
++local questAssets={
++    quest=true,questrepeatable=true,questturnin=true,
++    unablequest=true,unablequestrepeatable=true,unablequestturnin=true,
++    availablequesticon=true,activequesticon=true,incompletequesticon=true,
++    dailyquesticon=true,dailyactivequesticon=true,activelegendaryquesticon=true,availablelegendaryquesticon=true,
++    campaignactivequesticon=true,campaignavailablequesticon=true,campaignincompletequesticon=true,
++}
++local questFileIDs={
++    [131030]=true,[131031]=true,[131032]=true,[131057]=true,[131058]=true,[131059]=true,
++    [132048]=true,[132049]=true,[365195]=true,[368364]=true,[368577]=true,[646979]=true,[646980]=true,
++    [3532316]=true,[3532317]=true,[3532318]=true,
++    [4624272]=true,[4675649]=true,[4675651]=true,[4675652]=true,
++    [4675701]=true,[4675703]=true,[4675704]=true,[5148916]=true,
++    [5201666]=true,[5376505]=true,[5376508]=true,[6009167]=true,[6074836]=true,
++    [6074839]=true,[6074842]=true,[6074857]=true,[6074860]=true,[6074863]=true,
++}
++local function statusArt(v)
++    if not plain(v) then return false end
++    if type(v)=="number" then
++        if questFileIDs[v] then return true end
++        v=safe(C_Texture and C_Texture.GetFilenameFromFileDataID,v)
++    end
++    if type(v)~="string" or #v>200 then return false end
++    local k=v:lower():gsub("\\","/"):match("([^/]+)$")
++    if not k then return false end
++    k=k:gsub("%.blp$","")
++    if questAssets[k] then return true end
++    -- Standard native atlases for available, turn-in and incomplete status.
++    if k:match("^quest%-available") or k:match("^quest%-turnin") or k:match("^quest%-complete")
++        or k:match("^quest%-incomplete") or k:match("^quest%-inprogress")
++        or k:match("^quest%-[%a]+%-available") or k:match("^quest%-[%a]+%-turnin")
++        or k:match("^quest%-[%a]+%-incomplete") then return true end
++    if k:match("^cursor_crosshair_") then
++        local cue=k:gsub("^cursor_crosshair_",""):gsub("_%d+$","")
++        if questAssets[cue] then return true end
++    end
++    local prefix=k:match("^ui([%a]*quest)cursor2x$") or k:match("^ui([%a]*quest)crosshair2x$")
++    return prefix=="quest" or prefix=="campaignquest" or prefix=="legendaryquest" or prefix=="importantquest"
++        or prefix=="wrapperquest" or prefix=="repeatablequest" or prefix=="recurringquest"
++end
++local function readArt(icon)
++    if not plain(icon) or type(icon)~="table" or safe(icon.IsForbidden,icon)==true then return false end
++    -- Read only ordinary native artwork; no mutation of any stock region.
++    for _,key in ipairs({"GetAtlas","GetTexture","GetTextureFileID","GetTextureFilePath"}) do
++        local method=icon[key]
++        if plain(method) and type(method)=="function" then
++            local ok,v=pcall(method,icon)
++            if not ok or not plain(v) then return false end
++            if statusArt(v) then return true end
++        end
++    end
++    return false
++end
++local function shownQuestArt(icon)
++    return plain(icon) and type(icon)=="table" and safe(icon.IsForbidden,icon)~=true
++        and safe(icon.IsVisible or icon.IsShown,icon)==true and safe(icon.GetAlpha,icon)~=0
++        and safe(icon.GetEffectiveAlpha,icon)~=0 and readArt(icon)
++end
+ local function liveQuestMarker(plate)
+-    for _,owner in ipairs({plate,field(plate,"UnitFrame") or plate,field(plate,"unitFramePlater") or plate}) do
+-        for _,key in ipairs({"QuestIcon","questIcon","QuestMarker","questMarker","QuestIndicator","questIndicator"}) do
++    for _,owner in ipairs({plate,field(plate,"UnitFrame") or plate,field(plate,"unitFramePlater") or plate,
++        field(plate,"unitFrame") or plate}) do
++        for _,key in ipairs({"QuestIcon","questIcon","QuestMarker","questMarker","QuestIndicator","questIndicator",
++            "QuestMark","questMark","QuestStatusIcon","questStatusIcon"}) do
+             local icon=field(owner,key)
+-            if type(icon)=="table" and (not icon.IsForbidden or safe(icon.IsForbidden,icon)==false)
+-                and safe(icon.IsVisible or icon.IsShown,icon)==true and safe(icon.GetAlpha,icon)~=0 then
+-                local atlas=safe(icon.GetAtlas,icon)
+-                local texture=safe(icon.GetTexture,icon)
+-                if type(atlas)=="string" then
+-                    atlas=atlas:lower()
+-                    if atlas:match("^quest%-available") or atlas:match("^quest%-turnin") or atlas=="quest-recurring-available"
+-                        or atlas=="quest-recurring-turnin" or atlas:match("^quest%-legendary%-available") or atlas:match("^quest%-complete") then
+-                        return icon
+-                    end
+-                end
+-                if type(texture)=="string" then
+-                    local asset=texture:lower():match("([^/\\]+)$")
+-                    if asset=="availablequesticon" or asset=="activequesticon" or asset=="availablelegendaryquesticon"
+-                        or asset=="availablequesticon.blp" or asset=="activequesticon.blp" then
+-                            return icon
+-                        end
+-                end
+-            end
+-        end
++            if shownQuestArt(icon) then return true end
++            if type(icon)=="table" then
++                if shownQuestArt(field(icon,"Icon")) or shownQuestArt(field(icon,"Texture")) then return true end
++            end
++        end
++        -- Native SoftTargetFrame.Icon is an exposed status cursor, not the
++        -- engine-rendered main mark. Read its quest art without touching it.
++        local target=field(owner,"SoftTargetFrame")
++        if target and shownQuestArt(field(target,"Icon")) then return true end
+     end
+     return false
++end
++local questProbe
++local function nativeQuestCursor(entry)
++    -- The engine overhead marker need not be a Lua region. Query the public
++    -- native cursor status for this exact live NPC into OUR hidden texture.
++    -- No CVar changes, target changes, stock frame writes or secret probing.
++    if not entry.token or type(entry.guid)~="string" or type(SetUnitCursorTexture)~="function"
++        or safe(UnitGUID,entry.token)~=entry.guid then return false end
++    if not questProbe then
++        local ok,t=pcall(UIParent.CreateTexture,UIParent,nil,"BACKGROUND")
++        if not ok or not t then return false end
++        questProbe=t;questProbe:Hide()
++    end
++    -- Clear our probe first; a failed or partial query cannot reuse prior art.
++    if type(questProbe.SetTexture)~="function" or not pcall(questProbe.SetTexture,questProbe,nil) then return false end
++    local ok,has=pcall(SetUnitCursorTexture,questProbe,entry.token,nil,true,false)
++    if not ok or not plain(has) or has~=true then return false end
++    return readArt(questProbe)
+ end
+ 
+ local function markerIndex()
+@@ -668,13 +739,16 @@
+     end
+     local function offers(rows)
+         for _,p in ipairs(type(rows)=="table" and rows or {}) do
+-            local id,startMap=field(p,"questID"),field(p,"startMapID")
++            local id,startMap,poiMap=field(p,"questID"),field(p,"startMapID"),field(p,"mapID")
+             if field(p,"isQuestStart")==true and field(p,"isHidden")~=true and field(p,"inProgress")~=true
+-                and (not startMap or startMap==map) and type(id)=="number" and safe(q.IsOnQuest,id)~=true
++                and (not startMap or startMap==map) and (not poiMap or poiMap==map) and type(id)=="number" and safe(q.IsOnQuest,id)~=true
+                 and safe(q.IsQuestFlaggedCompleted,id)~=true then
+                 record(field(p,"questGiverCreatureID") or field(p,"questGiverNPCID"),field(p,"questGiverName"))
+-                for _,g in ipairs(AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[id] or {}) do
+-                    if g[1]==map and (g[4]==0 or g[4]==side) then record(g[5],g[6]) end
++                for _,db in ipairs({AT.LevelGuideQuestGivers or {},AT.LevelGuideMoreOffers or {},
++                    AT.NQTDB and AT.NQTDB.ClassicStarts or {}}) do
++                    for _,g in ipairs(db[id] or {}) do
++                        if g[1]==map and (g[4]==0 or g[4]==side) then record(g[5],g[6]) end
++                    end
+                 end
+             end
+         end
+@@ -714,7 +788,7 @@
+ end
+ 
+ local function questMarkerState(entry)
+-    if liveQuestMarker(entry.plate) then return true end
++    if liveQuestMarker(entry.plate) or nativeQuestCursor(entry) then return true end
+     local idx=markerIndex()
+     return idx.ids[entry.npcID]==true or idx.names[clean(entry.labelName)]==true
+ end
+@@ -1416,8 +1490,8 @@
+     if not pcall(entry.frame.SetPoint,entry.frame,"BOTTOM",plate,"TOP",0,2) then return false end
+     entry.roles,entry.labelName=roles,name or ""
+     entry.npcID,entry.guid=creatureID(guid),guid
++    entry.token=token
+     local beside=questMarkerState(entry)
+-    entry.token=token
+     paint(entry,beside,vendorNameAnchor(entry))
+     local previous=overlays[token]
+     if previous and previous~=entry then
