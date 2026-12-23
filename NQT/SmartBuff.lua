@@ -973,22 +973,23 @@ function AT.BuildSmartShiftMacro()
     local function add(test,form)
         clauses[#clauses+1]=test.." !"..form.name
     end
-    -- Aquatic has first priority in water. ! prevents a repeat press
-    -- from canceling the active form. Combat never selects travel.
-    if forms.aquatic then add("[swimming]",forms.aquatic) end
+    -- In water, the next native press alternates Aquatic and the
+    -- preferred learned combat form, even in combat. No automatic cast.
+    if forms.aquatic then
+        local water=preferred and "[swimming,noform:"..indices(forms.aquatic).."]" or "[swimming]"
+        add(water,forms.aquatic)
+    end
     if preferred then
-        local combatIndices={}
-        for _,key in ipairs({"bear","cat"}) do
-            local f=forms[key]
-            if f then for _,i in ipairs(f.indices) do combatIndices[#combatIndices+1]=i end end
-        end
-        local condition="[combat,noform:"..table.concat(combatIndices,"/").."]"
+        local alternate=preferred==forms.bear and forms.cat or preferred==forms.cat and forms.bear
+        local condition="[combat,noform:"..indices(preferred).."]"
         if forms.travel then
             condition=condition.."[nocombat,form:"..indices(forms.travel).."][nocombat,indoors,noform:"..indices(preferred).."]"
         else
             condition=condition.."[nocombat,noform:"..indices(preferred).."]"
         end
+        if forms.aquatic then condition="[swimming,form:"..indices(forms.aquatic).."]"..condition end
         add(condition,preferred)
+        if alternate then add("[combat,form:"..indices(preferred).."]",alternate) end
     end
     if forms.travel then
         -- The previous travel-form condition wins before this branch.

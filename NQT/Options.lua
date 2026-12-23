@@ -3,6 +3,7 @@ local panel, minimapButton, checks, status
 local deadzonePreviewButton, deadzonePreviewHint, buffPreviewButton, buffScaleText, warlockStoneButton, hunterAspectButton
 local playerILVLOpen
 local ammoPreviewButton
+local gatherStyleButtons={}
 local stoneNames={off="Off",spellstone="Spellstone",firestone="Firestone"}
 local titleColor={.97,.81,.50}
 local function controlY(y) return -73+math.floor(y*1.18) end
@@ -30,6 +31,10 @@ local function refreshPanel()
         local active=AT.db.enabled and AT.db.playerILVLEnabled
         checks.playerILVLFloating:SetEnabled(not not active)
         playerILVLOpen:SetEnabled(not not active)
+    end
+    if AT.GetGathererStyle then
+        local style=AT.GetGathererStyle()
+        for key,b in pairs(gatherStyleButtons) do b:SetNQTSelected(style==key);b:SetEnabled(AT.db.enabled~=false) end
     end
     if deadzonePreviewButton then
         local preview = AT.IsHunterDeadzonePreview and AT.IsHunterDeadzonePreview()
@@ -74,6 +79,8 @@ end
 local function updateState()
     -- Honor the global enable/pause immediately, even if a later unrelated
     -- settings refresh reports a client error.
+    if AT.RefreshGatherer then AT.RefreshGatherer() end
+    if AT.RefreshEscortConfirm then AT.RefreshEscortConfirm() end
     if AT.CancelTrainerRankPrompt and not AT.db.enabled then AT.CancelTrainerRankPrompt() end
     if AT.RefreshMapCoordinates then AT.RefreshMapCoordinates() end
     if AT.RefreshFlightTimer then AT.RefreshFlightTimer(true) end
@@ -477,14 +484,14 @@ local function buildPanel()
     local railContainer=CreateFrame("Frame",nil,panel,"BackdropTemplate")
     railContainer:SetPoint("TOPLEFT",16,-86);railContainer:SetPoint("BOTTOMLEFT",16,16);railContainer:SetWidth(170)
     surface(railContainer,.063,.056,.044)
-    local rail,_,railLayout=settingsScrollBody(railContainer,486)
+    local rail,_,railLayout=settingsScrollBody(railContainer,535)
     shellText(rail,"CATEGORIES",14,-14,12,{.82,.69,.48})
-    local names={"General","Character","Auto Macro","Nexus Quest","Dungeons","Classes","Nameplates","Bags","Dungeon Finder"}
+    local names={"General","Character","Auto Macro","Nexus Quest","Dungeons","Classes","Nameplates","Bags","Dungeon Finder","Gatherer"}
     local subtitles={"Core behavior and navigation.","Equipment details and your character stats.","Targeting, pings, and action-bar shortcuts.",
         "Quest tracking, drops, and party progress.","Instance maps, the live minimap, and boss markers.",
-        "Buff reminders, Hunter Deadzone, and the Pet Bar.","Vendor displays and friendly or enemy player nameplates.","Item locks and gear item levels.","Find solo players in WoW Forever\'s Group Finder."}
+        "Buff reminders, Hunter Deadzone, and the Pet Bar.","Vendor displays and friendly or enemy player nameplates.","Item locks and gear item levels.","Find solo players in WoW Forever\'s Group Finder.","Choose nearby gathering-object markers."}
     local pages,tabs,containers,pageLayouts,pageHeights={},{},{},{},{}
-    local contentHeights={470,480,390,405,340,515,485,220,235}
+    local contentHeights={470,480,390,405,340,515,485,220,235,405}
     local function showPage(which)
         for i,container in ipairs(containers) do
             container:SetShown(i==which)
@@ -509,7 +516,7 @@ local function buildPanel()
         railLayout()
         for _,layout in ipairs(pageLayouts) do layout() end
     end)
-    local general, character, macro, rank, dungeon, classes, nameplates, bags, finder = unpack(pages)
+    local general, character, macro, rank, dungeon, classes, nameplates, bags, finder, gather = unpack(pages)
     local function option(page, key, label, y, hint, x, width)
         local check = CreateFrame("CheckButton", nil, page, "UICheckButtonTemplate")
         check:SetPoint("TOPLEFT", x or 14, controlY(y))
@@ -542,6 +549,14 @@ local function buildPanel()
             local was=AT.db[key]
             local checked=self:GetChecked() and true or false
             if key=="enabled" then setGlobalEnabled(checked) else AT.db[key]=checked end
+            if key=="groupEscortConfirm" then
+                if AT.RefreshEscortConfirm then AT.RefreshEscortConfirm() end
+                refreshPanel();return
+            end
+            if key=="gathererEnabled" or key=="gathererQuestObjects" or key=="gathererLootables" then
+                if AT.RefreshGatherer then AT.RefreshGatherer(key=="gathererEnabled") end
+                refreshPanel(); return
+            end
             if key=="rankQuestLocked" then refreshPanel();return end
             if key=="nextMobHint" and not checked and AT.CancelNextMobHint then AT.CancelNextMobHint() end
             if key == "characterGearILVL" or key == "characterShowEnchants" then
@@ -834,7 +849,7 @@ local function buildPanel()
         local ok,why=AT.PickupSmartShiftMacro()
         if not ok and why and AT.Say then AT.Say(why) end
     end,false,"Drag the native Smart Shift macro to your action bar. Its tooltip/icon follows the next eligible cast.")
-    makeText(druid,"GameFontHighlightSmall",-277,"Water: Aquatic. Combat: preferred form if not already Bear/Cat.")
+    makeText(druid,"GameFontHighlightSmall",-277,"Water: Aquatic ↔ preferred. Combat: Bear ↔ Cat.")
     makeText(druid,"GameFontHighlightSmall",-298,"Out of combat: Travel; press again to return to your preferred form.")
 
     option(nameplates, "vendorIcons", "Vendor Icons", -12, "Show service icons for vendors and trainers with usable nameplates. Includes fixed-size NPC names and subtitles where WoW provides editable nameplates. The quest marker is untouched.")
@@ -974,8 +989,33 @@ local function buildPanel()
         "Snap Nearby Services flush to the nearest edge, or both edges when dragged to a corner. Expanded and minimized positions are saved separately.")
 
 
+    option(general,"groupEscortConfirm","Confirm group escort quests",-291,
+        "Ask Yes or No before starting escort or group-event quests from the normal quest Accept button. Uncataloged group offers are also confirmed. On by default.",310,250)
     option(general,"dungeonFinderTools","Enable LFG Filters",-257,
         "Show NQT's role, class, search and zone filters beside Group Finder for dungeons and raids. Turn off to use Blizzard's results alone.",310,220)
+    option(gather,"gathererEnabled","Enable Gatherer",-2,
+        "Highlight the native nearby herbalism or mining object with your chosen marker. Restores owned Interact settings when disabled. Off by default.")
+    shellText(gather,"Marker style",19,controlY(-37),15)
+    for i,spec in ipairs({{"arrow","Bouncing arrow"},{"circle","Red circle"},{"triangle","Green triangle"}}) do
+        local key=spec[1]
+        local x=19+(i-1)*165
+        local b=setupButton(gather,spec[2],151,x,-125,function()
+            if AT.SetGathererStyle then AT.SetGathererStyle(key) end
+            refreshPanel()
+        end,false,"Select this marker for detected gathering objects.")
+        gatherStyleButtons[key]=b
+        if AT.CreateGathererPreview then
+            local preview=AT.CreateGathererPreview(gather,key)
+            if preview then preview:SetPoint("CENTER",b,"TOP",0,35) end
+        end
+    end
+    option(gather,"gathererQuestObjects","Also highlight active quest objects",-171,
+        "Only game objects confirmed by the native active quest relationship.")
+    option(gather,"gathererLootables","Also highlight lootable objects",-202,
+        "Only world objects with an explicit native loot cursor.")
+    makeText(gather,"GameFontHighlightSmall",-235,"One native Interact target at a time, within about 15 yards.")
+    makeText(gather,"GameFontDisableSmall",-256,"Does not gather automatically or draw over NPCs.")
+    makeText(gather,"GameFontDisableSmall",-277,"Disable Lueur before enabling Gatherer to avoid duplicate markers.")
     makeText(finder,"GameFontHighlightSmall",-2,"Turn LFG filters on or off in General.")
     setupButton(finder,"Open Dungeon Finder Filters",226,22,-39,function()
         if AT.OpenDungeonFinderTools then AT.OpenDungeonFinderTools() end

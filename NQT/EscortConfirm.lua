@@ -1,0 +1,181 @@
+local _,AT=...
+-- This guards only the normal non-protected native quest Accept button.
+-- The game's party-start QUEST_ACCEPT_CONFIRM dialog remains untouched.
+-- Never accept from an event, timer, another addon, or a direct Lua action.
+local KEY="NQT_GROUP_ESCORT_CONFIRM"
+local frame,button,original,wrapper,pending
+local notified=false
+local function ordinary(v)
+    if type(issecretvalue)~="function" then return true end
+    local ok,s=pcall(issecretvalue,v)
+    return ok and s==false
+end
+local function read(f,...)
+    if type(f)~="function" then return nil end
+    local ok,v=pcall(f,...)
+    if ok and ordinary(v) then return v end
+end
+local function method(obj,k,...)
+    if not ordinary(obj) or not obj then return nil end
+    local ok,f=pcall(function()return obj[k]end)
+    if ok and ordinary(f) then return read(f,obj,...) end
+end
+local function say(msg)if AT.Say then AT.Say(msg)end end
+local function enabled()
+    return AT.db and AT.db.enabled~=false and AT.db.groupEscortConfirm~=false
+end
+local function grouped()
+    return read(IsInGroup)==true or read(IsInRaid)==true
+end
+local function qid(v)
+    return ordinary(v) and type(v)=="number" and v>0 and v%1==0 and v<2147483648
+end
+local function known(id)
+    local ranges=AT.EscortOfferKnownRanges or {}
+    local low,high=1,#ranges
+    while low<=high do
+        local mid=math.floor((low+high)/2)
+        local r=ranges[mid]
+        if id<r[1] then high=mid-1 elseif id>r[2] then low=mid+1 else return true end
+    end
+    return false
+end
+local function escortText(text)
+    if not ordinary(text) or type(text)~="string" or text=="" then return false end
+    -- Strong objective phrases, not quest title/description substring guesses.
+    text=text:lower()
+    if text:find("%f[%a]escort%f[%A]") or text:find("%f[%a]escorting%f[%A]") then return true end
+    if text:find("%f[%a]lead%f[%A].-to safety") or text:find("%f[%a]help%f[%A].-escape") or
+       text:find("%f[%a]protect%f[%A].-until") or text:find("%f[%a]protect%f[%A].-while") or
+       text:find("%f[%a]follow%f[%A].-protect") then return true end
+    return false
+end
+function AT.GetGroupEscortReason(id,objectiveText)
+    if not qid(id) then return nil end
+    local q=C_QuestLog
+    local tag=read(q and q.GetQuestTagInfo,id)
+    if ordinary(tag) and type(tag)=="table" then
+        local ok,v=pcall(function()return tag.tagID end)
+        if ok and ordinary(v) and v==84 then return "escort" end
+    end
+    if escortText(objectiveText) then return "escort" end
+    if AT.EscortOfferPartyStart and AT.EscortOfferPartyStart[id] then return "group-event" end
+    -- New or not-yet-cataloged quests are treated conservatively in groups.
+    -- This lets future escorts prompt even before the catalog is refreshed.
+    if not known(id) then return "unclassified" end
+    return nil
+end
+local function detail()
+    return method(QuestFrame,"IsShown")==true and method(QuestFrameDetailPanel,"IsShown")==true
+end
+local function manualOffer(id)
+    if not qid(id) or not detail() or read(GetQuestID)~=id then return false end
+    if read(QuestGetAutoAccept)~=false then return false end
+    if read(C_QuestLog and C_QuestLog.IsOnQuest,id)==true then return false end
+    return true
+end
+local function safeButton(b)
+    return b and method(b,"IsForbidden")==false and method(b,"IsProtected")==false
+        and type(b.GetScript)=="function" and type(b.SetScript)=="function"
+end
+local function clear()
+    if not pending then return end
+    pending=nil
+    if StaticPopup_Hide then pcall(StaticPopup_Hide,KEY) end
+end
+local function valid(data)
+    return data and data==pending and enabled() and grouped() and read(InCombatLockdown)==false
+        and manualOffer(data.id) and safeButton(button) and method(button,"GetScript","OnClick")==wrapper
+end
+local function installDialog()
+    if not StaticPopupDialogs or not StaticPopup_Show then return false end
+    if StaticPopupDialogs[KEY] then return true end
+    StaticPopupDialogs[KEY]={
+        text="%s\n\nIs your group ready to start this quest now?",
+        button1=YES or "Yes",button2=NO or "No",timeout=0,hideOnEscape=1,
+        OnAccept=function(_,data)
+            if not valid(data) then if pending==data then pending=nil end;return end
+            local callback=original;local b=button;local mouse=data.mouse
+            pending=nil
+            -- Native accept handler performs its own PvP confirmation and
+            -- server validation. This is the user's explicit Yes click.
+            if callback then pcall(callback,b,mouse) end
+        end,
+        OnCancel=function(_,data,reason)
+            if reason~="clicked" or not valid(data) then if pending==data then pending=nil end;return end
+            pending=nil
+            -- Only an explicit No/Escape for this still-open offer declines.
+            if DeclineQuest then pcall(DeclineQuest) end
+        end,
+        OnHide=function(_,data)if pending==data then pending=nil end end,
+    }
+    return true
+end
+local function guardedClick(self,mouse,...)
+    if not enabled() or not grouped() or not detail() then return original(self,mouse,...) end
+    local id=read(GetQuestID)
+    if not qid(id) then
+        say("Escort confirmation could not read this quest ID. Read the quest and use the native Accept button after disabling the guard if needed.")
+        return
+    end
+    -- Already auto-accepted offers must go through Blizzard's own acknowledgement.
+    if read(QuestGetAutoAccept)==true or read(C_QuestLog and C_QuestLog.IsOnQuest,id)==true then return original(self,mouse,...) end
+    local reason=AT.GetGroupEscortReason(id,read(GetObjectiveText))
+    if not reason then return original(self,mouse,...) end
+    if read(InCombatLockdown)~=false or not manualOffer(id) or not installDialog() then
+        say("Cannot confirm this group quest right now. Leave combat or open the quest offer again.")
+        return
+    end
+    if pending and pending.id==id then return end
+    clear()
+    local title=read(GetTitleText)
+    if type(title)~="string" or title=="" then title="Quest #"..id end
+    title=title:gsub("[%c]"," "):sub(1,200)
+    local label=reason=="escort" and "Escort quest" or reason=="group-event" and "Group event quest" or "Uncataloged group quest"
+    pending={id=id,mouse=mouse}
+    local shown=read(StaticPopup_Show,KEY,label..": "..title,nil,pending)
+    if not shown then pending=nil;say("Confirmation window was unavailable. Click Accept again after closing other dialogs.") end
+end
+wrapper=guardedClick
+function AT.RefreshEscortConfirm()
+    if not frame then return end
+    if not enabled() then
+        clear()
+        if button and read(InCombatLockdown)==false and safeButton(button)
+            and method(button,"GetScript","OnClick")==wrapper then
+            pcall(button.SetScript,button,"OnClick",original)
+        end
+        return
+    end
+    if read(InCombatLockdown)~=false then return end
+    local b=QuestFrameAcceptButton
+    if not safeButton(b) then return end
+    local current=method(b,"GetScript","OnClick")
+    if current==wrapper then return end
+    -- Do not replace a handler installed by another addon, or taint a
+    -- protected button. Native stock function is the only owned entry point.
+    if current~=QuestDetailAcceptButton_OnClick or type(current)~="function" then
+        if not notified then notified=true;say("Escort confirmation cannot guard a modified quest Accept button. Disable conflicting quest auto-accept addons.") end
+        return
+    end
+    button,original=b,current
+    if not installDialog() then return end
+    pcall(b.SetScript,b,"OnClick",wrapper)
+end
+function AT.InitEscortConfirm()
+    if frame then return end
+    frame=CreateFrame("Frame")
+    frame:SetScript("OnEvent",function(_,event)
+        if event=="PLAYER_REGEN_ENABLED" then AT.RefreshEscortConfirm();return end
+        if event=="GROUP_ROSTER_UPDATE" then clear();return end
+        if event=="QUEST_DETAIL" then clear();AT.RefreshEscortConfirm();return end
+        if event=="PLAYER_ENTERING_WORLD" then clear();AT.RefreshEscortConfirm();return end
+        -- Native QUEST_ACCEPT_CONFIRM is intentionally not intercepted.
+        clear()
+    end)
+    for _,event in ipairs({"QUEST_DETAIL","QUEST_FINISHED","QUEST_ACCEPTED","QUEST_GREETING","QUEST_PROGRESS","QUEST_COMPLETE",
+        "GOSSIP_SHOW","GROUP_ROSTER_UPDATE","PLAYER_REGEN_ENABLED","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD"}) do
+        pcall(frame.RegisterEvent,frame,event)
+    end
+    AT.RefreshEscortConfirm()
+end

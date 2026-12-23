@@ -77,6 +77,11 @@ local defaults = {
     smartBuffDruidThorns = false,
     smartShiftBear = true,
     smartShiftCat = false,
+    gathererEnabled = false,
+    groupEscortConfirm = true,
+    gathererStyle = "arrow",
+    gathererQuestObjects = false,
+    gathererLootables = false,
     dungeonFinderTools = false,
     dungeonFinderHomeEnabled = false,
     dungeonFinderHomeTab = "browser",
@@ -204,6 +209,8 @@ loader:SetScript("OnEvent", function(self, event, arg)
         safeInit("Enemy threat percentage", AT.RefreshEnemyThreatPercent)
         safeInit("Smart Buff", AT.InitSmartBuff)
         safeInit("Druid Smart Shift", AT.InitSmartShift)
+        safeInit("Gatherer", AT.InitGatherer)
+        safeInit("Group escort confirmation", AT.InitEscortConfirm)
         safeInit("Character gear", AT.RefreshCharacterGear)
         safeInit("Character stats", AT.RefreshCharacterStats)
         safeInit("Player ILVL", AT.RefreshPlayerILVL)
