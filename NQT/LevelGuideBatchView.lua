@@ -1734,6 +1734,18 @@ do
         end
     end
 end
+-- Ranking-only city classification. Current Forever 71542/71619 UiMap
+-- classifies the six exact stock capital charts as Type 3, just like zones
+-- (the same typed IDs verified by GetLevelGuideCapitalChartName). Do not
+-- depend on localized names or their broad catalog level ranges.
+-- Native city classification covers any additional actual city map.
+-- This is never used to filter quest census, city itinerary/hand-in steps,
+-- travel nodes, or dungeon entry/navigation.
+function AT.IsLevelingRankCityMap(map)
+    if not id(map) then return false end
+    if map>=1453 and map<=1458 then return true end
+    return read(C_Map and C_Map.IsCityMap,map)==true
+end
 -- Estimated rewards are useful, but never shown as verified or as XP/hour.
 function AT.RankJourneyLevelingZones(areas,level,preferNearby,snapshot,slots)
     -- These receipts belong to this ranking, not the census lifetime.
@@ -1755,7 +1767,7 @@ function AT.RankJourneyLevelingZones(areas,level,preferNearby,snapshot,slots)
         or (100+2.8*level*level)
     local workAnchor=18+level*.44
     for _,a in ipairs(areas or {}) do
-        local n=a.kind=="zone" and #(a.rows or {}) or 0
+        local n=a.kind=="zone" and not AT.IsLevelingRankCityMap(a.map) and #(a.rows or {}) or 0
         if n>0 then
             -- Actual offers and historical leads are different decisions.
             -- A conditional payout cannot make other confirmed stops look
@@ -3665,7 +3677,7 @@ do
             return best
         end
         for _,p in ipairs(snapshot.places or {}) do
-            if p.kind=="zone" and id(p.map) then byMap[p.map]=p
+            if p.kind=="zone" and id(p.map) and not AT.IsLevelingRankCityMap(p.map) then byMap[p.map]=p
             elseif p.kind=="dungeon" and safeTitle(p.name) then byName[p.name]=p end
             for _,q in ipairs(p.quests or {}) do
                 witness(q)
@@ -3733,25 +3745,86 @@ do
                     if amount~=nil then quality="archived" end
                 end
                 local membership=read(AT.ForeverDungeonsForQuest,qid)
-                local targets={}
-                if type(membership)=="table" then
-                    for _,name in ipairs(membership) do
-                        local instance=byName[name]
-                        local map=read(AT.GetDungeonEntranceZone,name)
-                        if not id(map) then map=instance and instance.map end
-                        if byMap[map] then
-                            local names=targets[map] or {}
-                            targets[map]=names
-                            local duplicate=false
-                            for _,n in ipairs(names) do if n==name then duplicate=true;break end end
-                            if not duplicate then names[#names+1]=name end
+                local targets,dungeonNames={},{}
+                local function addTarget(map,name)
+                    if not id(map) or not byMap[map] then return end
+                    local names=targets[map] or {}
+                    targets[map]=names
+                    if name then
+                        for _,n in ipairs(names) do if n==name then return end end
+                        names[#names+1]=name
+                    end
+                end
+                local function addDungeon(name)
+                    if not safeTitle(name) then return end
+                    for _,n in ipairs(dungeonNames) do if n==name then return end end
+                    dungeonNames[#dungeonNames+1]=name
+                    local instance=byName[name]
+                    local map=read(AT.GetDungeonEntranceZone,name)
+                    if not id(map) then map=instance and instance.map end
+                    if not id(map) and p.kind=="dungeon" and p.name==name then map=p.map end
+                    addTarget(map,name)
+                end
+                for _,name in ipairs(type(membership)=="table" and membership or {}) do addDungeon(name) end
+                if #dungeonNames==0 and p.kind=="dungeon" then addDungeon(p.name) end
+                local handinMap
+                if #dungeonNames>0 then
+                    -- A quest can be collected in a different zone from the
+                    -- instance entrance. Both are genuine dungeon quest
+                    -- associations. Keep it classified as dungeon XP on each
+                    -- chart, never as outdoor XP. The same payout is counted
+                    -- once within each independent zone (not additive across zones).
+                    local function contact(map)
+                        for _,name in ipairs(dungeonNames) do addTarget(map,name) end
+                    end
+                    local side=snapshot.levelingOfferIdentity.faction=="Alliance" and 1 or 2
+                    if p.kind=="zone" and exactData then contact(p.map) end
+                    -- Authoritative static quest-specific giver rows, not an
+                    -- arbitrary actor or the player's present location. A
+                    -- neutral/unspecified row cannot override opposing evidence.
+                    if exactData and exactData[1]==r.min then
+                        local sets={AT.LevelGuideQuestGivers or {},AT.LevelGuideMoreOffers or {},
+                            AT.NQTDB and AT.NQTDB.Starts or {}}
+                        local observed=AT.ForeverObservedOfferContacts and AT.ForeverObservedOfferContacts[qid]
+                        local function validPoint(x,y)
+                            return ordinary(x) and ordinary(y) and type(x)=="number" and type(y)=="number"
+                                and x>=0 and x<=1 and y>=0 and y<=1 and (x>0 or y>0)
+                        end
+                        local function opposing(map,actor)
+                            for _,source in ipairs(sets) do
+                                for _,row in ipairs(source[qid] or {}) do
+                                    if row[1]==map and row[4]==3-side and row[5]==actor then return true end
+                                end
+                            end
+                            return observed and observed[2]==map and observed[3]==3-side and observed[1]==actor
+                        end
+                        for _,source in ipairs(sets) do
+                            for _,row in ipairs(source[qid] or {}) do
+                                if id(row[1]) and byMap[row[1]] and id(row[5]) and safeTitle(row[6])
+                                    and validPoint(row[2],row[3]) and (row[7]==nil or row[7]==0 or row[7]==1)
+                                    and (row[4]==side or row[4]==0 and not opposing(row[1],row[5])) then contact(row[1]) end
+                            end
+                        end
+                        if observed and observed[5]==r.name and id(observed[1]) and safeTitle(observed[4])
+                            and id(observed[2]) and validPoint(observed[7],observed[8])
+                            and (observed[3]==side or observed[3]==0 and not opposing(observed[2],observed[1])) then contact(observed[2]) end
+                    end
+                    -- Exact native map-offer receipt is allowed even when the
+                    -- bundled static giver hasn't caught up; no new API calls.
+                    if q and q.confirmed and q.status=="Pick up" and r.offered and not q.held then
+                        for k,point in pairs(q.levelingOfferPoints or {}) do
+                            if type(point)=="table" and id(point.map) and k=="zone:"..point.map
+                                and q.journeyOffers and q.journeyOffers[k]=="map_offer" then contact(point.map) end
                         end
                     end
-                elseif p.kind=="dungeon" then
-                    local map=read(AT.GetDungeonEntranceZone,p.name)
-                    if not id(map) then map=p.map end
-                    if byMap[map] then targets[map]={p.name} end
-                elseif byMap[p.map] then targets[p.map]={} end
+                    -- A confirmed native hand-in can belong to a third zone.
+                    -- Only it may receive a ready dungeon payout in the solo-optimal
+                    -- score; pickup or entrance association alone is not a hand-in.
+                    if q and q.confirmed and q.held and r.held and q.status=="Turn in"
+                        and not q.journeyLiveIncomplete and id(q.journeyTurnInMap) and byMap[q.journeyTurnInMap] then
+                        handinMap=q.journeyTurnInMap;contact(handinMap)
+                    end
+                elseif byMap[p.map] then addTarget(p.map) end
                 for map,names in pairs(targets) do
                     local zone=result["zone:"..map]
                     if not zone then
@@ -3769,7 +3842,7 @@ do
                         local minutes,timing=AT.EstimateTop10QuestMinutes(r,q,exactData,#names>0,rewardLevel)
                         local instance=#names>0 and (byName[names[1]] or true) or nil
                         local fit=AT.ClassifyLevelingOptimalQuest and AT.ClassifyLevelingOptimalQuest(r,q,exactData,snapshot,instance)
-                        local now=fit and fit.bucket=="now"
+                        local now=fit and fit.bucket=="now" and (#names==0 or map==handinMap)
                         add(zone.total,amount,quality,minutes,timing,conditional)
                         add(now and zone.optimal or zone.deferred,amount,quality,minutes,timing,conditional)
                         if fit and fit.bandMin then
@@ -3815,10 +3888,14 @@ do
     -- Current feasible rate determines the ranking; future, group-dependent,
     -- trivial and unresolved opportunities never increase the ranked score.
     function AT.SortLevelingTop10ZoneTotals(areas,stats)
+        for i=#areas,1,-1 do
+            if AT.IsLevelingRankCityMap(areas[i].map) then table.remove(areas,i) end
+        end
         table.sort(areas,function(a,b)
             local x,y=stats[a.id],stats[b.id]
             if not x or not y then if not x and not y then return a.id<b.id end;return x~=nil end
-            x,y=x.optimal or x.total,y.optimal or y.total
+            x,y=x.optimal,y.optimal
+            if not x or not y then if not x and not y then return a.id<b.id end;return x~=nil end
             if (x.xp>0)~=(y.xp>0) then return x.xp>0 end
             if (x.known>0)~=(y.known>0) then return x.known>0 end
             if (x.xpHour~=nil)~=(y.xpHour~=nil) then return x.xpHour~=nil end
@@ -16078,6 +16155,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local c=v.stats
             if c and c.zoneTotal then
                 local z=c.zoneTotal
+                local o=z.optimal
+                if o then
+                    GameTooltip:AddLine(("Optimal now: %d quests · %s · %s"):format(o.count,top10XP(o),
+                        o.xpHour and rewardNumber(o.xpHour).." XP/hr" or "Rate unknown"),.53,.93,.68,true)
+                    GameTooltip:AddLine("Current solo-fit only · "..top10Duration(o),.53,.93,.68,true)
+                end
+                GameTooltip:AddLine("All remaining quest levels (not used for ranking)",.92,.77,.56,true)
                 GameTooltip:AddLine(("Regular quests: %d · %s"):format(z.outdoor.count,top10XP(z.outdoor)),.53,.87,.72,true)
                 GameTooltip:AddLine(("Dungeon quests: %d · %s"):format(z.dungeon.count,top10XP(z.dungeon)),.62,.78,.99,true)
                 local names={}
@@ -16094,9 +16178,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 if t.conditional>0 then GameTooltip:AddLine(t.conditional.." possible quests; availability and prerequisites may vary.",.92,.77,.56,true) end
                 if t.archived>0 then GameTooltip:AddLine(t.archived.." older-build XP estimates.",.92,.77,.56,true) end
                 if t.unknown>0 then GameTooltip:AddLine(t.unknown.." quest XP values unknown; subtotal only.",.92,.77,.56,true) end
-                local o=z.optimal
                 if o then
-                    GameTooltip:AddLine(("Optimal now: %d quests · %s · %s"):format(o.count,top10XP(o),o.xpHour and rewardNumber(o.xpHour).." XP/hr" or "Rate unknown"),.53,.93,.68,true)
                     for k=1,96,5 do local b=z.bands[k]
                         if b then GameTooltip:AddLine(("Levels %s: %d quests · %s (%d optimal)"):format(b.label,b.total.count,top10XP(b.total),b.optimal.count),.71,.78,.87,true) end
                     end
@@ -16182,34 +16264,34 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local z=catalog and catalog.zoneTotal
             if z then
                 local t=z.total
-                self.totalTag:SetText("TOTAL EST. XP")
-                self.total:SetText(t.known>0 and rewardNumber(t.xp)..(t.unknown>0 and "+" or "") or "Unknown")
-                self.caution:SetText(t.unknown>0 and (t.unknown.." XP unknown") or
-                    t.archived>0 and (t.archived.." older est.") or "Including possible quests")
-                self.live:SetText(("Quests · %d"):format(t.count))
-                self.catalog:SetText(("Plan · %d"):format(count))
-                column(self.splitOutdoor,row,10,79,width-20,15)
+                local o=z.optimal or {count=0,xp=0,known=0,unknown=0,minutes=0,timed=0}
+                self.totalTag:SetText("XP NOW")
+                self.total:SetText(o.count==0 and "0" or o.known>0 and rewardNumber(o.xp)..(o.unknown>0 and "+" or "") or "Unknown")
+                self.caution:SetText(o.xpHour and (rewardNumber(o.xpHour).." XP/hr")
+                    or o.count==0 and "No current fit" or o.unknown>0 and (o.unknown.." XP unknown") or "Rate unknown")
+                self.live:SetText(("Now · %d"):format(o.count))
+                self.catalog:SetText(("All levels · %d"):format(t.count))
+                column(self.timeRate,row,10,79,width-20,16)
+                self.timeRate:SetText("Current "..top10Duration(o).."  ·  "..(o.xpHour and rewardNumber(o.xpHour).." XP/hr" or "Rate unknown"));self.timeRate:Show()
+                column(self.optimal,row,10,114,width-20,16)
+                self.optimal:SetText(("All levels · %s · %s"):format(top10XP(t),top10Duration(t)));self.optimal:Show()
+                column(self.splitOutdoor,row,10,132,width-20,15)
                 self.splitOutdoor:SetText(("Regular · %d quests · %s"):format(z.outdoor.count,top10XP(z.outdoor)));self.splitOutdoor:Show()
-                column(self.splitDungeon,row,10,97,width-20,15)
+                column(self.splitDungeon,row,10,150,width-20,15)
                 self.splitDungeon:SetText(("Dungeon · %d quests · %s"):format(z.dungeon.count,top10XP(z.dungeon)));self.splitDungeon:Show()
                 local names={}
                 for n in pairs(z.dungeons) do names[#names+1]=n end
                 table.sort(names)
                 for i,n in ipairs(names) do names[i]=n.." · "..top10XP(z.dungeons[n]) end
-                column(self.dungeonNames,row,10,114,width-20,31)
+                column(self.dungeonNames,row,10,168,width-20,30)
                 self.dungeonNames:SetText(#names>0 and table.concat(names,"  •  ") or "No dungeon quests");self.dungeonNames:Show()
-                column(self.timeRate,row,10,146,width-20,16)
-                self.timeRate:SetText("Total "..top10Duration(t).."  ·  "..(t.xpHour and rewardNumber(t.xpHour).." XP/hr" or "Rate unknown"));self.timeRate:Show()
-                local o=z.optimal or t
-                column(self.optimal,row,10,164,width-20,16)
-                self.optimal:SetText(("Optimal now · %d quests · %s · %s"):format(o.count,top10XP(o),o.xpHour and rewardNumber(o.xpHour).." XP/hr" or "Rate unknown"));self.optimal:Show()
                 local function projection(g)
                     local pr=AT.ProjectCurrentLevelingZoneXP and AT.ProjectCurrentLevelingZoneXP(g.xp,level,{unknownRewards=g.unknown})
                     if not pr or pr.levelsGained==nil then return "unknown" end
                     return ((pr.minimumLevels or g.unknown>0) and "at least " or "")..tostring(pr.levelsGained).." levels"
                 end
-                column(self.projection,row,10,182,width-20,16)
-                self.projection:SetText("Gain: "..projection(o).." now / "..projection(t).." overall");self.projection:Show()
+                column(self.projection,row,10,96,width-20,16)
+                self.projection:SetText("Est. gain now: "..projection(o).."  ·  All levels: "..projection(t));self.projection:Show()
                 local bands={}
                 for k=1,96,5 do local b=z.bands and z.bands[k]
                     if b then bands[#bands+1]=("%s: %d · %s"):format(b.label,b.total.count,top10XP(b.total)) end
@@ -16223,8 +16305,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             end
             local denom=comparison.cardScale
             local bw=math.max(20,width-111)
-            local parts=z and {z.outdoor.xp,z.dungeon.xp,0} or {reported,estimated,catalog and catalog.estimated or 0}
-            local known=catalog and catalog.known>0 and id(denom)
+            local parts=z and {z.optimal and z.optimal.xp or 0,0,0} or {0,0,0}
+            local known=z and z.optimal and z.optimal.known>0 and id(denom)
             column(self.xpBack,row,10,z and 238 or 82,bw,7);self.xpBack:SetShown(not not known)
             local progress=0
             for i,n in ipairs(parts) do
@@ -16787,7 +16869,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local totals=AT.GetLevelingZoneOpportunityStats(w.result)
                 local currentZone
                 for _,p in ipairs(w.result.places or {}) do
-                    if p.kind=="zone" and p.map==w.result.currentMap then currentZone=p;break end
+                    if p.kind=="zone" and p.map==w.result.currentMap
+                        and (not AT.IsLevelingRankCityMap(p.map) or guide and actionPane) then currentZone=p;break end
                 end
                 local target=AT.GetOptimalLevelingZone(w.result)
                 local plan=self.adaptiveLevelingPlan
@@ -16796,7 +16879,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 if guide then
                     a=plan and target or currentZone;rank=plan and target and 1 or nil
                 elseif target then a=target;rank=1
-                elseif a and not totals[a.id] then a=nil end
+                elseif a and (not totals[a.id] or AT.IsLevelingRankCityMap(a.map)) then a=nil end
                 a=a or currentZone
                 if not a then return false end
                 local z=totals[a.id]
@@ -20710,7 +20793,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 zoneTotals=AT.GetLevelingTop10ZoneTotals(w.result,scope)
             end
             local candidates,existing={},{}
-            for _,a in ipairs(areas) do candidates[#candidates+1]=a;existing[a.id]=true end
+            for _,a in ipairs(areas) do
+                if not AT.IsLevelingRankCityMap(a.map) then candidates[#candidates+1]=a;existing[a.id]=true end
+            end
             for key,z in pairs(zoneTotals) do
                 if not existing[key] then
                     local p=z.place
@@ -20734,7 +20819,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 end
                 catalogByArea[a.id]=c
                 if a.here and a.id==w.result.currentPlaceID and AT.LevelingPartyDeferredArea(a) then current=a end
-                if c.totalCount>0 and c.known>0 and (not z or z.optimal and z.optimal.xp>0) then ranked[#ranked+1]=a
+                if c.totalCount>0 and z and z.optimal and z.optimal.known>0 and z.optimal.xp>0 then ranked[#ranked+1]=a
                 elseif c.totalCount>0 then other[#other+1]=a
                 elseif (a.materialChecks or 0)>0 then materials[#materials+1]=a
                 elseif c.deferred==0 or a.confirmed>0 or (a.reputationStarts or 0)>0 or (a.feeStarts or 0)>0 then
@@ -21116,7 +21201,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             comparison.cardScale=0
             for _,a in ipairs(output) do
                 local stats=catalogByArea and catalogByArea[a.id]
-                if stats and stats.known>0 then comparison.cardScale=math.max(comparison.cardScale,stats.totalXP) end
+                local o=stats and stats.zoneTotal and stats.zoneTotal.optimal
+                if o and o.known>0 then comparison.cardScale=math.max(comparison.cardScale,o.xp) end
             end
         elseif not (top or planner) then
             comparison.catalogAreas,comparison.catalogLevel,comparison.catalogOrder,comparison.catalogByArea=nil,nil,nil,nil
