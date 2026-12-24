@@ -1,14 +1,14 @@
-# Nexus Quest Tools 1.5.2319
+# Nexus Quest Tools 1.5.2320
 
-## Escort quest confirmation
-- Add independently verified, build-specific quest objective witnesses for Forever 71619 and 71542. When a native objective is temporarily unavailable or localized, a positively identified escort quest such as The Great Masquerade can still prompt the player before accepting within a group.
-- A retired confirmation cannot act upon a replacement native quest dialog (including a replacement with the same quest ID). Yes and No validate the exact native button, handler, current quest, group, and pending dialog. Normal offers and native acknowledgements remain unaffected. Unknown or restricted state never authorizes an automatic action.
+## Level Guide: level projections and separate chain rewards
+- Restored complete multi-level XP projections on Forever builds 71427, 71542 and 71619. The exact Wago LevelExperience data for all 59 progression thresholds matches the bundled curve on these builds. The native version, build and current XP-bar threshold must agree; unknown builds and mismatches still stop at the current threshold.
+- The preview now updates the estimated level gain as the XP bar changes and displays the estimated destination level when crossing a level boundary. It describes the current-level XP total, not a guarantee of later quest payouts.
+- Fixed an undercount of separate but similarly named locked follow-ups sharing an item. Exact current 71619 evidence supports two held/locked chains, including Prospect of Faith (+3,150 later XP) and The Black Shield (+280 later XP in the tested profiles). Nine independently validated prior-build 71542 pairs are supported. Current held reward and later reward remain separate; unconfirmed, completed, disabled, ambiguous or unsupported rows are not promoted to actionable quests.
 
-## Gatherer
-- Recover late native gathering-cursor artwork when the file-ID mapping was temporarily unavailable. Retry only a positively accessible, unclassified native numeric cursor, with a bounded three-pass budget per world entry or explicit reset. Existing exact object/locale, learned-profession, and native visibility guards remain intact.
-- Reconcile the exposed native nameplate list once per second if a marker depends on exactly one available in-range object. If a second node becomes visible without a fresh nameplate-add event, the ambiguous marker is removed; when uniqueness returns it can recover without toggling the feature.
-- No protected or hidden-node scans, no interaction automation, no extra CVar writes, and no change to existing marker styling, settings, or range.
+## Leveling preview polish
+- Replaced remaining tilde estimate labels in Level Guide previews, plan cards, dungeon dossiers, and chapter details with explicit, shorter estimated/reference labels.
+- Catalog XP is clearly distinguished from confirmed plan XP, and estimated zero, unrecorded earned XP and actual game-reported XP remain distinct. No eligibility or map/route authority was added.
 
 ## Verification
-- 22,217 escort assertions and 10,723 Gatherer assertions (including the retained catalog and native lifecycle suites, with baseline controls for the newly reproduced failures).
-- 345 additional packaged routing assertions passed. Deterministic reversible 161-file archive; all 136 Lua 5.1 modules compile. No actual WoW client or SavedVariables access. Actual in-game behavior remains for player verification.
+- 10,709 offline assertions including controlled baselines: 9,979 curve cases; 114 plan-board checks across three widths; 56 dungeon dossier checks; 18 actual Top 10 preview/XP refresh checks; 181 chain-census and scope guards; 16 area-browser checks; 345 packaged routing checks.
+- All 136 Lua 5.1 modules compiled, deterministic reversible 161-file archive. No actual WoW client or SavedVariables access; in-game behavior remains for player verification.
