@@ -598,12 +598,31 @@ end
 do
     local Q=C_QuestLog
     local prior,departed,queue,accepting={},{},{},{}
-    local active,scanPending,sendPending
+    local active,scanPending,sendPending,rosterKey
     local function id(v) return number(v) and v>0 and v%1==0 end
     local function partyChat()
         if not AT.db or AT.db.enabled==false or AT.db.rankQuestPartyAnnouncements~=true
             or not eq(call(IsInGroup),true) or not eq(call(IsInRaid),false) then return nil end
         return C_ChatInfo and C_ChatInfo.SendChatMessage or SendChatMessage
+    end
+    -- Party announcements do not depend on the optional party-progress
+    -- feature. Coalesce a roster notification only when the complete public
+    -- membership is positively unchanged (slot order is not membership).
+    local function rosterIdentity()
+        if type(GetNumSubgroupMembers)~="function" or type(UnitGUID)~="function" then return false end
+        local count=call(GetNumSubgroupMembers)
+        if not id(count) or count>4 then return end
+        local owner=call(UnitGUID,"player")
+        if not is(owner,"string") or not owner:match("^Player%-[%w%-]+$") then return end
+        local members,seen={}, {[owner]=true}
+        for i=1,count do
+            local guid=call(UnitGUID,"party"..i)
+            if not is(guid,"string") or not guid:match("^Player%-[%w%-]+$") or seen[guid] then return end
+            seen[guid]=true
+            members[#members+1]=guid
+        end
+        table.sort(members)
+        return owner..":"..table.concat(members,"|")
     end
     local function cleanChatText(text)
         if not is(text,"string") then return end
@@ -620,11 +639,17 @@ do
     end
     local function reset()
         prior,departed,queue,accepting={},{},{},{}
-        active,scanPending,sendPending=nil,nil,nil
+        active,scanPending,sendPending,rosterKey=nil,nil,nil,nil
     end
     local function sendNext()
         local send=partyChat()
         if type(send)~="function" then reset();return end
+        local live=rosterIdentity()
+        if live==nil or live~=rosterKey then
+            -- A timer can run before GROUP_ROSTER_UPDATE is delivered.
+            -- Keep the legacy event-only behavior only when APIs are absent.
+            queue={};scanPending=nil;rosterKey=live;return
+        end
         local message=table.remove(queue,1)
         if not message then return end
         call(send,message,"PARTY")
@@ -712,7 +737,7 @@ do
     end
     function AT.RefreshRankQuestAnnouncements()
         reset()
-        if type(partyChat())=="function" then active=true;activeQuestScan(false) end
+        if type(partyChat())=="function" then active=true;rosterKey=rosterIdentity();activeQuestScan(false) end
     end
     local function onEvent(_,event,a,b)
         if type(partyChat())~="function" then reset();return end
@@ -721,8 +746,11 @@ do
             if event~="QUEST_ACCEPTED" then return end
         end
         if event=="GROUP_ROSTER_UPDATE" then
-            queue={} -- do not replay pending chat to a changed roster
+            local live=rosterIdentity()
+            if type(live)=="string" and live==rosterKey then return end
+            queue={} -- do not replay pending chat to a changed or unknown roster
             scanPending=nil
+            rosterKey=live
             activeQuestScan(false)
             return
         end

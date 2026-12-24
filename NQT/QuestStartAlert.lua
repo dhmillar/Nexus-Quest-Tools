@@ -119,20 +119,29 @@ function AT.GetLevelGuideCarriedStarts()
     if not bags or not quests or type(bags.GetContainerItemQuestInfo)~="function" then return end
     local index=witnessIndex()
     if not guideSlots or guideSlotIndex~=index or guideSlotOwner~=AT.char then
-        guideSlots,guideSlotIndex,guideSlotOwner,guidePhaseCounts={},index,AT.char,{}
+        -- A partially loaded bag layout is not an empty bag census. Don't
+        -- cache it or authorize a single-copy phase while another bag is
+        -- unreadable. A later ordinary Guide refresh can recover without
+        -- requiring a bag move or a reload.
+        AT.InvalidateLevelGuideBagStarts()
+        local slots,phaseCounts={},{}
         if possibleGuideStarter(index) then
             local last=positive(NUM_BAG_SLOTS) and math.min(4,NUM_BAG_SLOTS) or 4
             for bag=0,last do
                 local size=call(bags.GetContainerNumSlots,bag)
-                for slot=1,positive(size) and math.min(100,size) or 0 do
+                if not readable(size,"number") or size<0 or size>100 or size%1~=0 then
+                    return {}
+                end
+                for slot=1,size do
                     local item=itemAt(bag,slot)
                     if positive(item) and (positive(index[item]) or guideNativePhases[item]) then
-                        guideSlots[#guideSlots+1]={bag=bag,slot=slot,item=item}
-                        if guideNativePhases[item] then guidePhaseCounts[item]=(guidePhaseCounts[item] or 0)+1 end
+                        slots[#slots+1]={bag=bag,slot=slot,item=item}
+                        if guideNativePhases[item] then phaseCounts[item]=(phaseCounts[item] or 0)+1 end
                     end
                 end
             end
         end
+        guideSlots,guideSlotIndex,guideSlotOwner,guidePhaseCounts=slots,index,AT.char,phaseCounts
     end
     local found={}
     for _,r in ipairs(guideSlots) do
