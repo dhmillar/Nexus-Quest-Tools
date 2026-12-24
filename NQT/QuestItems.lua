@@ -76,6 +76,12 @@ local function verifiedNearbyUnit(npc)
     end
 end
 local targetOnlyActions={capture="Capture target",recruit="Recruitment target",heal="Healing target",corpse="Quest remains"}
+-- Living objective creatures use the same save-then-keypress workflow as
+-- combat mobs. Keep corpse, exact dialogue, vendors and soul choices native.
+local objectiveMacroActions={heal=true,capture=true,recruit=true}
+function AT.IsQuestObjectiveMacroAction(action)
+    return readable(action,"string") and objectiveMacroActions[action]==true
+end
 local function currentVendorBinding(b)
     local t=b.tile
     return not suspended and b.row and not b.row.partyOnly and b.row.qid==b.qid
@@ -191,7 +197,8 @@ AT.GetRankQuestNPCMacro=npcMacro
 local inactiveObjectiveStates={"ReadyForTurnIn","IsFailed","IsQuestDisabledForSession","IsComplete"}
 local function liveObjectiveQuest(qid)
     local q=C_QuestLog
-    if not q or call(q.IsOnQuest,qid)~=true then return end
+    local active=q and call(q.IsOnQuest,qid)
+    if not readable(active,"boolean") or active~=true then return end
     -- Reject only invalid live snapshots, not a repeatable quest's historical
     -- completion on an earlier run. Unsupported optional readers are harmless.
     for _,key in ipairs(inactiveObjectiveStates) do
@@ -203,6 +210,25 @@ local function liveObjectiveQuest(qid)
         end
     end
     return true
+end
+
+-- The current quest list is the authority, not a cached portrait or a
+-- name-only heuristic. Recheck on both portrait click and Smart Target press.
+function AT.ValidateQuestObjectiveMacroTarget(qid,index,name,npc,action)
+    if not (finite(qid) and qid>0 and qid%1==0 and finite(index) and index>=1 and index<=64 and index%1==0
+        and finite(npc) and npc>0 and npc%1==0 and npc<2147483648 and readable(name,"string")
+        and AT.IsQuestObjectiveMacroAction(action) and liveObjectiveQuest(qid)) then return false end
+    local objectives=call(C_QuestLog.GetQuestObjectives,qid)
+    if not readable(objectives,"table") then return false end
+    local o=objectives[index]
+    if not readable(o,"table") or not readable(o.finished,"boolean") or o.finished or not readable(o.text,"string") then return false end
+    local have,need=o.numFulfilled,o.numRequired
+    if not (readable(have,"nil") or finite(have) and have>=0 and have%1==0)
+        or not (readable(need,"nil") or finite(need) and need>0 and need%1==0)
+        or have~=nil and need~=nil and have>=need then return false end
+    local liveName,liveNPC,_,liveAction=call(AT.GetRankQuestObjectiveNPC or AT.GetQuestObjectiveNPC,qid,o,o.text,objectives)
+    return readable(liveName,"string") and liveName==name and finite(liveNPC) and liveNPC==npc
+        and readable(liveAction,"string") and liveAction==action
 end
 
 local function validate(b)
@@ -355,7 +381,7 @@ function AT.SetRankQuestItemTargets(rows,scroll,callback)
         if not row.partyOnly and row.qid then
             local function npcTargets(buttons)
                 for _,tile in ipairs(buttons or {}) do
-                    if tile.questId==row.qid and (tile.vendorItem or tile.npcObjective) then
+                    if tile.questId==row.qid and (tile.vendorItem or tile.npcObjective) and not AT.IsQuestObjectiveMacroAction(tile.objectiveAction) then
                         local identity=identityActions[tile.objectiveAction] and tile.npcID
                         local token=identity or npcMacro(tile.mobName,true,tile.objectiveAction)
                         if token then

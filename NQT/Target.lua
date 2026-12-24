@@ -139,7 +139,7 @@ local function macroBody(name)
 end
 function AT.GetMarkerPingNotice()
     if not (AT.db and AT.db.enabled and AT.db.pressSkull) then return end
-    return "Smart Target marks only mobs your group can tag."
+    return "Smart Target marks tag-eligible mobs and verified living quest creature objectives."
 end
 
 function AT.IsOwnTargetMacro(id)
@@ -400,26 +400,26 @@ function AT.IsTargetNameLocked()
     return AT.char and AT.char.targetNameLocked == true or false
 end
 
-local function setName(value, partial, lock)
+local function setName(value, partial, lock, questScope)
     if not AT.char then return false, "Character settings are not loaded yet." end
     if InCombatLockdown() then return false, "Leave combat before changing the saved target." end
     local name = validName(value)
     local clear = not private(value) and type(value) == "string" and value:match("^ *$") ~= nil
     if not name and not clear then return false, ("Enter a plain monster name (up to %d bytes)."):format(maxNameLength) end
     if name and partial and not validPartial(name) then return false, "Enter literal name text, not a unit token or wildcard." end
-    local oldName, oldPartial, oldLock = AT.char.targetName, AT.char.targetPartial, AT.char.targetNameLocked
+    local oldName, oldPartial, oldLock, oldScope = AT.char.targetName, AT.char.targetPartial, AT.char.targetNameLocked, AT.char.targetQuestMob
     local newLock = AT.IsTargetNameLocked()
     if lock ~= nil then newLock = lock == true end
     newLock = (name and newLock) and true or nil
     local newPartial = (name and partial == true) and true or nil
-    if oldName == name and oldPartial == newPartial and oldLock == newLock then
+    if oldName == name and oldPartial == newPartial and oldLock == newLock and oldScope==questScope then
         local ok, err = AT.EnsureTargetMacro()
         if ok and AT.RefreshPortrait then AT.RefreshPortrait() end
         return ok, err
     end
-    AT.char.targetName, AT.char.targetPartial, AT.char.targetNameLocked = name, newPartial, newLock
+    AT.char.targetName, AT.char.targetPartial, AT.char.targetNameLocked, AT.char.targetQuestMob = name, newPartial, newLock, questScope
     local ok, err = AT.EnsureTargetMacro()
-    if not ok then AT.char.targetName, AT.char.targetPartial, AT.char.targetNameLocked = oldName, oldPartial, oldLock; return false, err end
+    if not ok then AT.char.targetName, AT.char.targetPartial, AT.char.targetNameLocked, AT.char.targetQuestMob = oldName, oldPartial, oldLock, oldScope; return false, err end
     say(name and ("Target saved: " .. name .. (newPartial and " (partial match)" or "")) or "Saved target cleared.")
     if AT.RefreshOptions then AT.RefreshOptions() end
     if AT.RefreshPortrait then AT.RefreshPortrait() end
@@ -436,6 +436,24 @@ function AT.SetQuestMobTarget(value)
     local ok,why=setName(name,false)
     if not ok and why then say(why) end
     return ok,why
+end
+
+function AT.GetQuestObjectiveMacroTarget()
+    local s=AT.char and AT.char.targetQuestMob
+    if private(s) then return nil,true end
+    if type(s)~="table" then return nil,s~=nil end
+    if private(s.name) or s.name~=AT.GetTargetName() or AT.IsPartialTarget() then return nil,true end
+    if not AT.ValidateQuestObjectiveMacroTarget or AT.ValidateQuestObjectiveMacroTarget(s.qid,s.index,s.name,s.npc,s.action)~=true then return nil,true end
+    return s,true
+end
+function AT.SetQuestObjectiveMacroTarget(qid,index,value,npc,action)
+    if not enabled() then return false,"Auto Macro is disabled." end
+    if AT.IsTargetNameLocked() then return false,"The saved target name is locked." end
+    if InCombatLockdown() then return false,"Leave combat before changing the saved target." end
+    local name=validName(value)
+    if not name or not validPartial(name) or not AT.ValidateQuestObjectiveMacroTarget
+        or AT.ValidateQuestObjectiveMacroTarget(qid,index,name,npc,action)~=true then return false,"This quest objective is no longer current." end
+    return setName(name,false,nil,{qid=qid,index=index,name=name,npc=npc,action=action})
 end
 
 local editor, input, warning, lockCheck
@@ -679,7 +697,7 @@ function AT.InitTarget()
         if command == "recall" or command == "r" or not enabled() then return end
         if command ~= "capture" and command ~= "c" then return end
         local combat = InCombatLockdown()
-        if AT.IsTargetNameLocked() then return end
+        if AT.IsTargetNameLocked() or AT.char and AT.char.targetQuestMob~=nil then return end
         local captured, corpse = selectedHostile(combat, true)
         if combat and not corpse then return end
         if not captured then return end

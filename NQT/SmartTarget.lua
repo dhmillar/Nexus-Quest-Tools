@@ -120,30 +120,34 @@ local function sampleRange(unit,ctx)
     return 0,ceiling
 end
 
-local function candidate(unit,ctx)
-    if read(UnitExists, unit) ~= true
-        or read(UnitCanAttack, "player", unit) ~= true
-        or read(UnitIsPlayer, unit) ~= false
-        or read(UnitIsDeadOrGhost, unit) ~= false
-        then return end
+local function candidate(unit,ctx,scope)
+    if read(UnitExists, unit) ~= true or read(UnitIsPlayer, unit) ~= false
+        or read(UnitIsDeadOrGhost, unit) ~= false then return end
+    local attack=read(UnitCanAttack,"player",unit)
+    if type(attack)~="boolean" or not attack and not scope then return end
+    if scope then
+        local guid=read(UnitGUID,unit)
+        local npc=type(guid)=="string" and tonumber(guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))
+        if npc~=scope.npc or read(UnitName,unit)~=scope.name or read(UnitPlayerControlled,unit)~=false then return end
+    end
     local tapped=read(UnitIsTapDenied,unit)
     if tapped~=false then return nil, tapped==true and "tagged by another group" or "tap status unavailable" end
     local name = read(UnitName, unit)
     if type(name) ~= "string" then return end
     local lo,hi=sampleRange(unit,ctx or sampleContext())
-    return {unit=unit,name=name,lo=lo,hi=hi}
+    return {unit=unit,name=name,lo=lo,hi=hi,attack=attack}
 end
 
 local function isNameplateToken(token)
     return readable(token) and type(token)=="string" and token:match("^nameplate%d+$")~=nil
 end
 
-local function closest()
+local function closest(scope)
     local candidates = {}
     local ctx=sampleContext()
     local blockedMatch=false
     local function check(unit)
-        local item, reason = candidate(unit,ctx)
+        local item, reason = candidate(unit,ctx,scope)
         if item and AT.MatchesSavedTarget(item.name) then candidates[#candidates+1] = item
         elseif reason=="tagged by another group" and AT.MatchesSavedTarget(read(UnitName,unit)) then blockedMatch=true end
     end
@@ -157,6 +161,7 @@ local function closest()
     scan("mouseover")
     scan("focus")
     scan("softenemy") -- available only when the client exposes a soft enemy
+    if scope then scan("softfriend");scan("softinteract") end
     local plateTokens={}
     for token in pairs(liveNameplates) do plateTokens[#plateTokens+1]=token end
     table.sort(plateTokens)
@@ -195,14 +200,14 @@ end
 local function action(item)
     if not item then return end
     local unit = item.unit
-    local conditions = "[@"..unit..",exists,harm,nodead]"
+    local conditions = "[@"..unit..",exists,"..(item.attack and "harm" or "noharm")..",nodead]"
     local body = OOC
     if unit ~= "target" then
         body = body .. "\n/target "..conditions.." "..unit
     end
     if AT.db.pressSkull then
         body = body .. "\n/tm "..conditions.." !"..AT.GetPrimaryMarker()
-        if AT.db.pingWithMarker then body = body .. "\n/ping "..conditions.." Attack" end
+        if AT.db.pingWithMarker then body = body .. "\n/ping "..conditions..(item.attack and " Attack" or " Assist") end
     end
     -- Never fall back to a blind by-name search after choosing an eligible unit.
     return body, item
@@ -221,7 +226,11 @@ local function prepare()
             return nil,nil,note or "no boss found"
         end
     end
-    local name, corpse=AT.GetSelectedMobForSmartTarget()
+    local scope,scoped
+    if AT.GetQuestObjectiveMacroTarget then scope,scoped=AT.GetQuestObjectiveMacroTarget() end
+    if scoped and not scope then return nil,nil,"quest objective no longer current" end
+    local name, corpse
+    if not scope then name,corpse=AT.GetSelectedMobForSmartTarget() end
     local selectedTapped=not corpse and read(UnitExists,"target")==true and read(UnitIsTapDenied,"target")==true
     if name and not selectedTapped and not AT.MatchesSavedTarget(name) then
         -- Keep the original select-then-press learning, including corpses.
@@ -231,7 +240,7 @@ local function prepare()
             return action(closest())
         end
     end
-    local found,blockedMatch=closest()
+    local found,blockedMatch=closest(scope)
     if found then return action(found) end
     -- Without a readable unit token, native search can find the name, but
     -- its result cannot be tap-checked before native mark/ping in this press.
@@ -271,7 +280,7 @@ local function initialize()
         end
         if (item or note=="search") and AT.MuteTargetMacroSounds then AT.MuteTargetMacroSounds() end
         pending={ran=false, unit=item and item.unit, wantsMark=AT.db.pressSkull==true,
-            wantsPing=AT.db.pressSkull==true and AT.db.pingWithMarker==true, search=note=="search"}
+            wantsPing=AT.db.pressSkull==true and AT.db.pingWithMarker==true, search=note=="search", assist=item and not item.attack}
         lastPress="Prepared a secure action."
         if (item or pending.search) and #body+9<=255 then
             body=body.."\n/atmob z"
@@ -303,7 +312,7 @@ local function initialize()
                 local mark=read(GetRaidTargetIndex,press.unit)
                 lastPress=(press.ran and "Secure macro ran. " or "Secure action dispatched. ")
                     ..(press.wantsMark and (mark==AT.GetPrimaryMarker() and "Marker confirmed. " or "Marker not confirmed. ") or "Marker disabled. ")
-                    ..(press.wantsPing and "Attack ping requested." or "Ping disabled.")
+                    ..(press.wantsPing and (press.assist and "Assist ping requested." or "Attack ping requested.") or "Ping disabled.")
             end
         end
         if C_Timer and C_Timer.After then C_Timer.After(.25,report) else report() end

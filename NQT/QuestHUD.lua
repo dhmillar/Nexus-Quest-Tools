@@ -3716,7 +3716,7 @@ local function showObjectiveMobTip(owner,liveCombat)
     tip:ClearAllPoints();tip:SetPoint("BOTTOMLEFT",owner,"TOPRIGHT",6,6)
     tip.mob:SetText(name)
     local actionLabel=targetOnlyLabels[owner.objectiveAction]
-    tip.instruction:SetText(actionLabel and (actionLabel[2]..((owner.objectiveAction=="exact" or owner.objectiveAction=="soul") and " - Click to select a verified nearby unit out of combat" or " - Click to select out of combat")) or owner.vendorItem and "Vendor (NPC) · Click to target, mark, and ping out of combat" or owner.npcObjective and "Quest NPC - Click to target, mark, and ping out of combat" or "Click to set Auto Macro")
+    tip.instruction:SetText(actionLabel and AT.IsQuestObjectiveMacroAction and AT.IsQuestObjectiveMacroAction(owner.objectiveAction) and (actionLabel[2].." - Click to set Auto Macro") or actionLabel and (actionLabel[2]..((owner.objectiveAction=="exact" or owner.objectiveAction=="soul") and " - Click to select a verified nearby unit out of combat" or " - Click to select out of combat")) or owner.vendorItem and "Vendor (NPC) · Click to target, mark, and ping out of combat" or owner.npcObjective and "Quest NPC - Click to target, mark, and ping out of combat" or "Click to set Auto Macro")
     local pixels=call(tip.mob.GetUnboundedStringWidth,tip.mob)
     local labelWidth=math.max(120,math.min(225,is(pixels,"number") and pixels or 175))
     local recorded,liveEvidence,liveEvidenceList
@@ -3830,6 +3830,13 @@ local function chooseQuestMob(name)
     if not ok and why and UIErrorsFrame and UIErrorsFrame.AddMessage then
         UIErrorsFrame:AddMessage(why,1,.3,.3,1)
     end
+end
+local function chooseQuestLivingObjective(tile)
+    if not (AT.IsQuestObjectiveMacroAction and AT.IsQuestObjectiveMacroAction(tile.objectiveAction)
+        and tile.npcObjective and not tile.vendorItem and AT.SetQuestObjectiveMacroTarget) then return false end
+    local ok,why=AT.SetQuestObjectiveMacroTarget(tile.questId,tile.npcObjective,tile.mobName,tile.npcID,tile.objectiveAction)
+    if not ok and why and UIErrorsFrame and UIErrorsFrame.AddMessage then UIErrorsFrame:AddMessage(why,1,.3,.3,1) end
+    return true
 end
 local function objectiveMobIsCurrent(self,b)
     return self.questId and self.questId==b.qid and (not self.IsVisible or self:IsVisible())
@@ -5884,6 +5891,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
             icon:SetScript("OnClick",function(self)
                 if not objectiveMobIsCurrent(self,b) then return end
                 hideObjectiveMobTip(self)
+                if chooseQuestLivingObjective(self) then return end
                 if self.mobName and not self.vendorItem and not self.npcObjective then
                     if lifecycle.lootClickCurrent(self) then chooseQuestMob(self.mobName) end
                 elseif self.overflow then lifecycle.openOverflow(self,b)
@@ -5925,6 +5933,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                 if key=="RightButton" then
                     if lifecycle.combatClickCurrent(self) and (not self.authoredMobIDs
                         or not self.authoredMobIDs[self.mobName] or lifecycle.lootClickCurrent(self)) then openRowMenu(b) end
+                elseif chooseQuestLivingObjective(self) then return
                 elseif self.mobName and not self.vendorItem and not self.npcObjective
                     and lifecycle.lootClickCurrent(self) then chooseQuestMob(self.mobName) end
             end)
